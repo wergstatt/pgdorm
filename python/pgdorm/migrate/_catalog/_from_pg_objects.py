@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
-from pgdorm.enums import JoinKind
+from pgdorm.enums import JoinKind, PolicyCmd, Privilege
 from pgdorm.migrate._catalog._ext_filter import IntrospectedRel
 from pgdorm.migrate._catalog._models import normalize_sql_expr
 from pgdorm.migrate._catalog._models_objects import GrantSnapshot, PolicySnapshot, RoleSnapshot
@@ -15,36 +15,43 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgRoles,
 )
 from pgdorm.migrate._catalog._pooler import as_int, as_int_list, catalog_pipeline
+from pgdorm.migrate.enums import GrantTargetKind
 from pgdorm.query import ResultRow, cast, func, select
 from pgdorm.runtime import Pool, Transaction
 
 _FALSE = False
 _POLCMD_LABELS = frozendict(
-    {"*": "ALL", "r": "SELECT", "a": "INSERT", "w": "UPDATE", "d": "DELETE"}
-)
-_SCHEMA_PRIV_NAMES: tuple[str, ...] = ("USAGE", "CREATE")
-_TABLE_PRIV_NAMES: tuple[str, ...] = (
-    "SELECT",
-    "INSERT",
-    "UPDATE",
-    "DELETE",
-    "TRUNCATE",
-    "REFERENCES",
-    "TRIGGER",
-)
-_SEQ_PRIV_NAMES: tuple[str, ...] = ("USAGE", "SELECT", "UPDATE")
-_TABLE_ACL_MAP = frozendict(
     {
-        "r": "SELECT",
-        "a": "INSERT",
-        "w": "UPDATE",
-        "d": "DELETE",
-        "D": "TRUNCATE",
-        "x": "REFERENCES",
-        "t": "TRIGGER",
+        "*": PolicyCmd.ALL,
+        "r": PolicyCmd.SELECT,
+        "a": PolicyCmd.INSERT,
+        "w": PolicyCmd.UPDATE,
+        "d": PolicyCmd.DELETE,
     }
 )
-_SEQ_ACL_MAP = frozendict({"U": "USAGE", "r": "SELECT", "w": "UPDATE"})
+_SCHEMA_PRIV_NAMES: tuple[Privilege, ...] = (Privilege.USAGE, Privilege.CREATE)
+_TABLE_PRIV_NAMES: tuple[Privilege, ...] = (
+    Privilege.SELECT,
+    Privilege.INSERT,
+    Privilege.UPDATE,
+    Privilege.DELETE,
+    Privilege.TRUNCATE,
+    Privilege.REFERENCES,
+    Privilege.TRIGGER,
+)
+_SEQ_PRIV_NAMES: tuple[Privilege, ...] = (Privilege.USAGE, Privilege.SELECT, Privilege.UPDATE)
+_TABLE_ACL_MAP = frozendict(
+    {
+        "r": Privilege.SELECT,
+        "a": Privilege.INSERT,
+        "w": Privilege.UPDATE,
+        "d": Privilege.DELETE,
+        "D": Privilege.TRUNCATE,
+        "x": Privilege.REFERENCES,
+        "t": Privilege.TRIGGER,
+    }
+)
+_SEQ_ACL_MAP = frozendict({"U": Privilege.USAGE, "r": Privilege.SELECT, "w": Privilege.UPDATE})
 
 
 async def _resolve_external_fk_targets(
@@ -99,11 +106,15 @@ def _collect_policies(
         oids = as_int_list(roles_r)
         raw_roles = tuple("PUBLIC" if oid == 0 else role_names.get(oid, str(oid)) for oid in oids)
         roles = tuple(sorted(set(raw_roles))) if raw_roles else ("PUBLIC",)
+        polcmd_str = str(polcmd_r)
+        cmd = _POLCMD_LABELS.get(polcmd_str)
+        if cmd is None:  # pragma: no cover - PG pg_policy.polcmd is always *, r, a, w, or d
+            cmd = PolicyCmd(polcmd_str.upper())
         policies_raw[as_int(relid_r)].append(
             PolicySnapshot(
                 name=str(polname_r),
                 permissive=bool(perm_r),
-                cmd=_POLCMD_LABELS.get(str(polcmd_r), str(polcmd_r).upper()),
+                cmd=cmd,
                 roles=roles,
                 using_sql=normalize_sql_expr(str(qual_r)) if qual_r is not None else None,
                 with_check_sql=normalize_sql_expr(str(wc_r)) if wc_r is not None else None,
@@ -122,7 +133,9 @@ def _find_acl_eq_quoted(entry: str) -> int:  # pragma: no cover - out-of-band qu
     return -1
 
 
-def _parse_acl_entry(entry: str, priv_map: Mapping[str, str]) -> tuple[str, set[str]] | None:
+def _parse_acl_entry(
+    entry: str, priv_map: Mapping[str, Privilege]
+) -> tuple[str, set[Privilege]] | None:
     eq_pos = _find_acl_eq_quoted(entry) if '"' in entry else entry.find("=")
     if eq_pos < 0:  # pragma: no cover - pg_default_acl aclitem::text always contains '='
         return None
@@ -142,10 +155,10 @@ def _parse_acl_entry(entry: str, priv_map: Mapping[str, str]) -> tuple[str, set[
 
 def _decode_acl_for_roles(
     acl_items: Sequence[str],
-    priv_map: Mapping[str, str],
+    priv_map: Mapping[str, Privilege],
     allowed_roles: frozenset[str],
-) -> dict[str, set[str]]:
-    by_role: dict[str, set[str]] = defaultdict(set)
+) -> dict[str, set[Privilege]]:
+    by_role: dict[str, set[Privilege]] = defaultdict(set)
     for entry in acl_items:
         parsed = _parse_acl_entry(entry, priv_map)
         if parsed is not None and parsed[0] in allowed_roles:
@@ -162,32 +175,32 @@ def _as_acl_list(raw: object) -> tuple[str, ...]:
 
 def _collect_schema_priv_rows(
     rows: Sequence[ResultRow],
-    merged: dict[tuple[str, str, str, str | None], set[str]],
+    merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]],
 ) -> None:
     for row in rows:
         role, sch = str(row[0]), str(row[1])
         privs = {p for p, flag in zip(_SCHEMA_PRIV_NAMES, row[2:], strict=True) if bool(flag)}
         if privs:
-            merged[(role, "schema", sch, None)].update(privs)
+            merged[(role, GrantTargetKind.SCHEMA, sch, None)].update(privs)
 
 
 def _collect_table_priv_rows(
     rows: Sequence[ResultRow],
-    merged: dict[tuple[str, str, str, str | None], set[str]],
+    merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]],
 ) -> None:
     for row in rows:
         role, sch, tbl = str(row[0]), str(row[1]), str(row[2])
         privs = {p for p, flag in zip(_TABLE_PRIV_NAMES, row[3:], strict=True) if bool(flag)}
         if privs:
-            merged[(role, "table", sch, tbl)].update(privs)
+            merged[(role, GrantTargetKind.TABLE, sch, tbl)].update(privs)
 
 
 def _collect_sequence_priv_rows(
     rows: Sequence[ResultRow],
     allowed_roles: frozenset[str],
-    merged: dict[tuple[str, str, str, str | None], set[str]],
+    merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]],
 ) -> None:
-    by_schema_seq: dict[str, dict[str, dict[str, set[str]]]] = defaultdict(
+    by_schema_seq: dict[str, dict[str, dict[str, set[Privilege]]]] = defaultdict(
         lambda: defaultdict(dict)
     )
     for row in rows:
@@ -199,20 +212,20 @@ def _collect_sequence_priv_rows(
         for role in allowed_roles:
             common = set.intersection(*(d.get(role, set()) for d in seq_dicts))
             if common:
-                merged[(role, "sequences", sch, None)].update(common)
+                merged[(role, GrantTargetKind.SEQUENCES, sch, None)].update(common)
 
 
 def _collect_default_acl_grants(
     def_rows: Sequence[ResultRow],
     allowed_roles: frozenset[str],
-    merged: dict[tuple[str, str, str, str | None], set[str]],
+    merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]],
 ) -> None:
     for nsp_r, objtype_r, raw_acl in def_rows:
         objtype = str(objtype_r)
         if objtype == "r":
-            kind, pmap = "default_tables", _TABLE_ACL_MAP
+            kind, pmap = GrantTargetKind.DEFAULT_TABLES, _TABLE_ACL_MAP
         elif objtype == "S":
-            kind, pmap = "default_sequences", _SEQ_ACL_MAP
+            kind, pmap = GrantTargetKind.DEFAULT_SEQUENCES, _SEQ_ACL_MAP
         else:  # pragma: no cover - non-table/sequence pg_default_acl entries (e.g. functions)
             continue
         decoded = _decode_acl_for_roles(_as_acl_list(raw_acl), pmap, allowed_roles)
@@ -340,7 +353,7 @@ async def _introspect_roles_and_grants(
     if not existing_role_names:
         return (), ()
     allowed = frozenset(existing_role_names)
-    merged: dict[tuple[str, str, str, str | None], set[str]] = defaultdict(set)
+    merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]] = defaultdict(set)
     if h_ns_privs is not None:
         _collect_schema_priv_rows(h_ns_privs.all(), merged)
     if h_tbl_privs is not None:

@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from pgdorm.enums import PartitionStrategy
 from pgdorm.migrate._catalog._ext_filter import IntrospectedRel, classify_table_indexes
 from pgdorm.migrate._catalog._models import normalize_sql_expr
 from pgdorm.migrate._catalog._models_objects import (
@@ -31,7 +32,9 @@ _CHECK_WRAP_RE = re.compile(
     r"^CHECK\s*\((.*)\)(?:\s+NOT\s+(?:VALID|ENFORCED))?$", re.IGNORECASE | re.DOTALL
 )
 _WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
-_PART_STRATEGIES = frozendict({"r": "RANGE", "l": "LIST", "h": "HASH"})
+_PART_STRATEGIES = frozendict(
+    {"r": PartitionStrategy.RANGE, "l": PartitionStrategy.LIST, "h": PartitionStrategy.HASH}
+)
 
 type TableConstraints = tuple[
     tuple[FkSnapshot, ...],
@@ -204,7 +207,11 @@ def _build_table_snapshot(
     indexes, unmanaged = classify_table_indexes(lookup.idxs_by_rel[rel.oid], col_map)
     part_spec = (
         PartitionSnapshot(
-            strategy=_PART_STRATEGIES.get(part_info[0], part_info[0].upper()),
+            strategy=(
+                _PART_STRATEGIES[part_info[0]]
+                if part_info[0] in _PART_STRATEGIES
+                else PartitionStrategy(part_info[0].lower())
+            ),
             columns=tuple(col_map[n] for n in part_info[1] if n > 0 and n in col_map),
         )
         if part_info is not None

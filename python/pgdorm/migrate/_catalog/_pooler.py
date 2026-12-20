@@ -4,7 +4,7 @@ from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 
 from pgdorm._pgdorm import quote_ident
-from pgdorm.enums import PoolMode
+from pgdorm.enums import IndexOrder, PoolMode
 from pgdorm.migrate._catalog._models import (
     _balanced_outer_parens,
     normalize_pg_type,
@@ -65,9 +65,11 @@ async def catalog_pipeline(conn: Pool | Transaction) -> AsyncGenerator[Pipeline]
             yield pipe
 
 
-def decode_indoptions(raw_opts: list[int], nkey: int) -> tuple[str, ...]:
+def decode_indoptions(raw_opts: list[int], nkey: int) -> tuple[IndexOrder, ...]:
     orders = tuple(
-        ("DESC" if o & 2 else "DESC NULLS LAST") if o & 1 else ("ASC NULLS FIRST" if o & 2 else "")
+        (IndexOrder.DESC if o & 2 else IndexOrder.DESC_NULLS_LAST)
+        if o & 1
+        else (IndexOrder.ASC_NULLS_FIRST if o & 2 else IndexOrder.ASC)
         for o in raw_opts[:nkey]
     )
     return orders if any(orders) else ()

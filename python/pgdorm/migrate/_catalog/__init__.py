@@ -18,6 +18,7 @@ from pgdorm.migrate._catalog._canon import (
     canonicalize_snapshot_with_pg,
     clear_canon_cache,
 )
+from pgdorm.migrate._catalog._canon_ddl import can_canon_index_opclasses
 from pgdorm.migrate._catalog._ext_filter import (
     build_ext_owner_map,
     extension_installed,
@@ -179,6 +180,7 @@ __all__ = [
     "UnsafeMigrationError",
     "as_int",
     "build_ext_owner_map",
+    "can_canon_index_opclasses",
     "canonicalize_snapshot_with_pg",
     "catalog_pipeline",
     "check_desired_fk_closure",

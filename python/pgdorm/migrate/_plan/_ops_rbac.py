@@ -1,6 +1,6 @@
 """Declarative RBAC role and privilege migration operations."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -23,17 +23,30 @@ from pgdorm.migrate._plan._op_base import (
     dep,
     dep_absent,
     hazard,
+    resolve_table_ref,
     split_table,
 )
 from pgdorm.model import Role
 
 type RoleRef = Role | str
+type PrivInput = tuple[Privilege | str, ...] | list[Privilege | str]
 
-_SCHEMA_PRIVS: frozenset[str] = frozenset({"USAGE", "CREATE"})
-_TABLE_PRIVS: frozenset[str] = frozenset(
-    {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "ALL"}
+_SCHEMA_PRIVS: frozenset[Privilege] = frozenset({Privilege.USAGE, Privilege.CREATE})
+_TABLE_PRIVS: frozenset[Privilege] = frozenset(
+    {
+        Privilege.SELECT,
+        Privilege.INSERT,
+        Privilege.UPDATE,
+        Privilege.DELETE,
+        Privilege.TRUNCATE,
+        Privilege.REFERENCES,
+        Privilege.TRIGGER,
+        Privilege.ALL,
+    }
 )
-_SEQUENCE_PRIVS: frozenset[str] = frozenset({"USAGE", "SELECT", "UPDATE", "ALL"})
+_SEQUENCE_PRIVS: frozenset[Privilege] = frozenset(
+    {Privilege.USAGE, Privilege.SELECT, Privilege.UPDATE, Privilege.ALL}
+)
 
 
 def resolve_role_ref(role: RoleRef, *, allow_public: bool = True, label: str = "role") -> str:
@@ -54,25 +67,31 @@ def resolve_role_ref(role: RoleRef, *, allow_public: bool = True, label: str = "
 
 
 def _normalize_privs(
-    privileges: Sequence[Privilege | str], *, allowed: frozenset[str], label: str
-) -> tuple[str, ...]:
+    privileges: PrivInput, *, allowed: frozenset[Privilege], label: str
+) -> tuple[Privilege, ...]:
     if isinstance(privileges, (str, bytes)):
         raise TypeError(f"{label} privileges must be a sequence of Privilege or str, not str.")
-    out: list[str] = []
+    out: list[Privilege] = []
     for raw in privileges:
         if isinstance(raw, Privilege):
-            up = raw.value
+            priv = raw
         elif isinstance(raw, str):
-            up = raw.strip().upper()
+            try:
+                priv = Privilege(raw.strip().upper())
+            except ValueError:
+                expected = ", ".join(sorted(p.value for p in allowed))
+                raise ValueError(
+                    f"Invalid {label} privilege {raw!r}; expected one of {expected}."
+                ) from None
         else:
             raise TypeError(
                 f"{label} privileges entries must be Privilege or str, got {type(raw).__name__}."
             )
-        if up not in allowed:
-            expected = ", ".join(sorted(allowed))
+        if priv not in allowed:
+            expected = ", ".join(sorted(p.value for p in allowed))
             raise ValueError(f"Invalid {label} privilege {raw!r}; expected one of {expected}.")
-        if up not in out:
-            out.append(up)
+        if priv not in out:
+            out.append(priv)
     if not out:
         raise ValueError(f"{label} privileges must not be empty.")
     return tuple(out)
@@ -84,12 +103,12 @@ def _normalize_schema_name(schema: str) -> str:
     return schema.strip()
 
 
-def _normalize_object_kind(raw: DefaultPrivilegeObject | str) -> str:
+def _normalize_object_kind(raw: DefaultPrivilegeObject | str) -> DefaultPrivilegeObject:
     if isinstance(raw, DefaultPrivilegeObject):
-        return raw.value
+        return raw
     if isinstance(raw, str):
         try:
-            return DefaultPrivilegeObject(raw.strip().upper()).value
+            return DefaultPrivilegeObject(raw.strip().upper())
         except ValueError:
             pass
     raise ValueError(
@@ -101,8 +120,8 @@ def _role_dep(role_name: str) -> frozenset[OperationDependency]:
     return frozenset() if role_name == "PUBLIC" else frozenset({dep("role", "", "", role_name)})
 
 
-def _priv_list(privileges: tuple[Privilege | str, ...]) -> list[str]:
-    return [str(p) for p in privileges]
+def _priv_list(privileges: tuple[Privilege, ...]) -> list[str]:
+    return [p.value for p in privileges]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -208,9 +227,9 @@ class RevokeRole(_RolePairOp):
         )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class _SchemaPrivOp(_BaseOp):
-    _allowed: ClassVar[frozenset[str]]
+    _allowed: ClassVar[frozenset[Privilege]]
     _label: ClassVar[str]
     _dep_kind: ClassVar[str]
     _obj_noun: ClassVar[str]
@@ -219,15 +238,21 @@ class _SchemaPrivOp(_BaseOp):
     _ddl_fn: ClassVar[Callable[[str, str, list[str]], RustCompiledDdl]]
     schema: str
     role: RoleRef
-    privileges: tuple[Privilege | str, ...]
+    privileges: tuple[Privilege, ...]
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "schema", _normalize_schema_name(self.schema))
-        object.__setattr__(self, "role", resolve_role_ref(self.role))
+    def __init__(
+        self,
+        *,
+        schema: str,
+        role: RoleRef,
+        privileges: PrivInput,
+    ) -> None:
+        object.__setattr__(self, "schema", _normalize_schema_name(schema))
+        object.__setattr__(self, "role", resolve_role_ref(role))
         object.__setattr__(
             self,
             "privileges",
-            _normalize_privs(self.privileges, allowed=self._allowed, label=self._label),
+            _normalize_privs(privileges, allowed=self._allowed, label=self._label),
         )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
@@ -278,12 +303,12 @@ class _SchemaPrivOp(_BaseOp):
         return (self._step(ddl, desc, lock=LockMode.NONE, hazard=lvl),)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class GrantSchema(_SchemaPrivOp):
     """Grant schema privileges (`USAGE`, `CREATE`) to a role."""
 
     op_kind: ClassVar[str] = "grant_schema"
-    _allowed: ClassVar[frozenset[str]] = _SCHEMA_PRIVS
+    _allowed: ClassVar[frozenset[Privilege]] = _SCHEMA_PRIVS
     _label: ClassVar[str] = "schema"
     _dep_kind: ClassVar[str] = "schema_grant"
     _obj_noun: ClassVar[str] = "schema"
@@ -293,12 +318,12 @@ class GrantSchema(_SchemaPrivOp):
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class RevokeSchema(_SchemaPrivOp):
     """Revoke schema privileges (`USAGE`, `CREATE`) from a role."""
 
     op_kind: ClassVar[str] = "revoke_schema"
-    _allowed: ClassVar[frozenset[str]] = _SCHEMA_PRIVS
+    _allowed: ClassVar[frozenset[Privilege]] = _SCHEMA_PRIVS
     _label: ClassVar[str] = "schema"
     _dep_kind: ClassVar[str] = "schema_grant"
     _obj_noun: ClassVar[str] = "schema"
@@ -308,24 +333,32 @@ class RevokeSchema(_SchemaPrivOp):
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class _TablePrivOp(_TableOp):
     _revoke: ClassVar[bool]
     _ddl_fn: ClassVar[Callable[[str, str, str, list[str]], RustCompiledDdl]]
     table: TableRef
     schema: str | None = None
     role: RoleRef
-    privileges: tuple[Privilege | str, ...]
+    privileges: tuple[Privilege, ...]
 
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        if self.schema is not None:
-            object.__setattr__(self, "schema", _normalize_schema_name(self.schema))
-        object.__setattr__(self, "role", resolve_role_ref(self.role))
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        role: RoleRef,
+        privileges: PrivInput,
+        schema: str | None = None,
+    ) -> None:
+        object.__setattr__(self, "table", resolve_table_ref(table))
+        object.__setattr__(
+            self, "schema", _normalize_schema_name(schema) if schema is not None else None
+        )
+        object.__setattr__(self, "role", resolve_role_ref(role))
         object.__setattr__(
             self,
             "privileges",
-            _normalize_privs(self.privileges, allowed=_TABLE_PRIVS, label="table"),
+            _normalize_privs(privileges, allowed=_TABLE_PRIVS, label="table"),
         )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
@@ -382,7 +415,7 @@ class _TablePrivOp(_TableOp):
         return (self._step(ddl, desc, lock=LockMode.NONE, hazard=lvl),)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class GrantTable(_TablePrivOp):
     """Grant DML/DDL privileges on a table to a role."""
 
@@ -393,7 +426,7 @@ class GrantTable(_TablePrivOp):
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class RevokeTable(_TablePrivOp):
     """Revoke DML/DDL privileges on a table from a role."""
 
@@ -404,12 +437,12 @@ class RevokeTable(_TablePrivOp):
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class GrantSchemaSequences(_SchemaPrivOp):
     """Grant privileges on all sequences in a schema to a role."""
 
     op_kind: ClassVar[str] = "grant_schema_sequences"
-    _allowed: ClassVar[frozenset[str]] = _SEQUENCE_PRIVS
+    _allowed: ClassVar[frozenset[Privilege]] = _SEQUENCE_PRIVS
     _label: ClassVar[str] = "sequences"
     _dep_kind: ClassVar[str] = "schema_sequences_grant"
     _obj_noun: ClassVar[str] = "sequences in schema"
@@ -419,12 +452,12 @@ class GrantSchemaSequences(_SchemaPrivOp):
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class RevokeSchemaSequences(_SchemaPrivOp):
     """Revoke privileges on all sequences in a schema from a role."""
 
     op_kind: ClassVar[str] = "revoke_schema_sequences"
-    _allowed: ClassVar[frozenset[str]] = _SEQUENCE_PRIVS
+    _allowed: ClassVar[frozenset[Privilege]] = _SEQUENCE_PRIVS
     _label: ClassVar[str] = "sequences"
     _dep_kind: ClassVar[str] = "schema_sequences_grant"
     _obj_noun: ClassVar[str] = "sequences in schema"
@@ -435,29 +468,38 @@ class RevokeSchemaSequences(_SchemaPrivOp):
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class AlterDefaultPrivileges(_BaseOp):
     """Alter PostgreSQL default privileges for future tables or sequences in a schema."""
 
     op_kind: ClassVar[str] = "alter_default_privileges"
     schema: str
     role: RoleRef
-    object_kind: DefaultPrivilegeObject | str
-    privileges: tuple[Privilege | str, ...]
+    object_kind: DefaultPrivilegeObject
+    privileges: tuple[Privilege, ...]
     revoke: bool = False
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "schema", _normalize_schema_name(self.schema))
-        object.__setattr__(self, "role", resolve_role_ref(self.role))
-        kind = _normalize_object_kind(self.object_kind)
-        allowed = _TABLE_PRIVS if kind == DefaultPrivilegeObject.TABLES.value else _SEQUENCE_PRIVS
-        label = "table" if kind == DefaultPrivilegeObject.TABLES.value else "sequences"
+    def __init__(
+        self,
+        *,
+        schema: str,
+        role: RoleRef,
+        object_kind: DefaultPrivilegeObject | str,
+        privileges: PrivInput,
+        revoke: bool = False,
+    ) -> None:
+        object.__setattr__(self, "schema", _normalize_schema_name(schema))
+        object.__setattr__(self, "role", resolve_role_ref(role))
+        kind = _normalize_object_kind(object_kind)
+        allowed = _TABLE_PRIVS if kind is DefaultPrivilegeObject.TABLES else _SEQUENCE_PRIVS
+        label = "table" if kind is DefaultPrivilegeObject.TABLES else "sequences"
         object.__setattr__(self, "object_kind", kind)
         object.__setattr__(
             self,
             "privileges",
-            _normalize_privs(self.privileges, allowed=allowed, label=label),
+            _normalize_privs(privileges, allowed=allowed, label=label),
         )
+        object.__setattr__(self, "revoke", revoke)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table

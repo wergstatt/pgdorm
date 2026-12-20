@@ -195,8 +195,12 @@ async def test_create_role_tolerates_duplicate_object_concurrently_live(pg_db: T
     live = await pgm.introspect_schema(pg_db, "workspace", roles=(role_name,))
     assert [r.name for r in live.roles] == [role_name]
     grant_map = {(g.role, g.target_kind, g.schema): g.privileges for g in live.grants}
-    assert grant_map[(role_name, "schema", "workspace")] == ("USAGE",)
-    assert grant_map[(role_name, "default_tables", "workspace")] == ("SELECT",)
+    assert grant_map[(role_name, pgm.enums.GrantTargetKind.SCHEMA, "workspace")] == (
+        Privilege.USAGE,
+    )
+    assert grant_map[(role_name, pgm.enums.GrantTargetKind.DEFAULT_TABLES, "workspace")] == (
+        Privilege.SELECT,
+    )
 
 
 async def test_migration_app_preserves_roles_end_to_end_live(pg_db: TestDB) -> None:

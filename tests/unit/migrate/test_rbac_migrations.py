@@ -7,7 +7,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.enums import DefaultPrivilegeObject, Privilege
-from pgdorm.migrate.enums import PolicyCmd
+from pgdorm.migrate.enums import GrantTargetKind, PolicyCmd
 from tests.test_support.dorm import DoorEvent, Dormitory, Guest, Region
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
@@ -243,7 +243,7 @@ def test_rbac_ops_and_create_policy_validation_errors() -> None:
     # CreatePolicy.from_snapshot validates name and clauses cleanly
     snap_pol = pgm.PolicySnapshot(
         name="p_snap",
-        cmd="SELECT",
+        cmd=PolicyCmd.SELECT,
         permissive=True,
         roles=("app_user",),
         using_sql="is_public",
@@ -372,24 +372,34 @@ def test_snapshot_from_tables_roles_grants_rls_and_serde() -> None:
 
     # Grant.tables expands across all tables in workspace, schema, sequences, and defaults
     grant_keys = {(g.role, g.target_kind, g.schema, g.table): g.privileges for g in snap.grants}
-    assert grant_keys[("app_user", "schema", "workspace", None)] == ("USAGE",)
-    assert grant_keys[("app_user", "table", "workspace", "document")] == (
-        "DELETE",
-        "INSERT",
-        "SELECT",
-        "UPDATE",
+    assert grant_keys[("app_user", GrantTargetKind.SCHEMA, "workspace", None)] == (Privilege.USAGE,)
+    assert grant_keys[("app_user", GrantTargetKind.TABLE, "workspace", "document")] == (
+        Privilege.DELETE,
+        Privilege.INSERT,
+        Privilege.SELECT,
+        Privilege.UPDATE,
     )
-    assert grant_keys[("app_user", "sequences", "workspace", None)] == ("SELECT", "USAGE")
-    assert grant_keys[("app_user", "default_tables", "workspace", None)] == (
-        "DELETE",
-        "INSERT",
-        "SELECT",
-        "UPDATE",
+    assert grant_keys[("app_user", GrantTargetKind.SEQUENCES, "workspace", None)] == (
+        Privilege.SELECT,
+        Privilege.USAGE,
     )
-    assert grant_keys[("app_user", "default_sequences", "workspace", None)] == ("SELECT", "USAGE")
+    assert grant_keys[("app_user", GrantTargetKind.DEFAULT_TABLES, "workspace", None)] == (
+        Privilege.DELETE,
+        Privilege.INSERT,
+        Privilege.SELECT,
+        Privilege.UPDATE,
+    )
+    assert grant_keys[("app_user", GrantTargetKind.DEFAULT_SEQUENCES, "workspace", None)] == (
+        Privilege.SELECT,
+        Privilege.USAGE,
+    )
     # Privilege.ALL expands into concrete PG privilege tuples
-    assert len(grant_keys[("app_all", "table", "workspace", "workspace")]) == 7
-    assert grant_keys[("app_all", "sequences", "workspace", None)] == ("SELECT", "UPDATE", "USAGE")
+    assert len(grant_keys[("app_all", GrantTargetKind.TABLE, "workspace", "workspace")]) == 7
+    assert grant_keys[("app_all", GrantTargetKind.SEQUENCES, "workspace", None)] == (
+        Privilege.SELECT,
+        Privilege.UPDATE,
+        Privilege.USAGE,
+    )
 
     # Backwards-compatible JSON round-trip and canonical hash sensitivity
     as_dict = snap.to_dict()
@@ -504,16 +514,16 @@ def test_diff_snapshots_rbac_rls_and_drift() -> None:
         grants=(
             pgm.GrantSnapshot(
                 role="app_user",
-                target_kind="table",
+                target_kind=GrantTargetKind.TABLE,
                 schema="public",
                 table="guest",
-                privileges=("ALL",),
+                privileges=(Privilege.ALL,),
             ),
             pgm.GrantSnapshot(
                 role="app_user",
-                target_kind="sequences",
+                target_kind=GrantTargetKind.SEQUENCES,
                 schema="public",
-                privileges=("ALL",),
+                privileges=(Privilege.ALL,),
             ),
         ),
     )
@@ -522,24 +532,24 @@ def test_diff_snapshots_rbac_rls_and_drift() -> None:
         grants=(
             pgm.GrantSnapshot(
                 role="app_user",
-                target_kind="table",
+                target_kind=GrantTargetKind.TABLE,
                 schema="public",
                 table="guest",
                 privileges=(
-                    "DELETE",
-                    "INSERT",
-                    "REFERENCES",
-                    "SELECT",
-                    "TRIGGER",
-                    "TRUNCATE",
-                    "UPDATE",
+                    Privilege.DELETE,
+                    Privilege.INSERT,
+                    Privilege.REFERENCES,
+                    Privilege.SELECT,
+                    Privilege.TRIGGER,
+                    Privilege.TRUNCATE,
+                    Privilege.UPDATE,
                 ),
             ),
             pgm.GrantSnapshot(
                 role="app_user",
-                target_kind="sequences",
+                target_kind=GrantTargetKind.SEQUENCES,
                 schema="public",
-                privileges=("SELECT", "UPDATE", "USAGE"),
+                privileges=(Privilege.SELECT, Privilege.UPDATE, Privilege.USAGE),
             ),
         ),
     )
@@ -588,7 +598,7 @@ def test_diff_snapshots_rbac_rls_and_drift() -> None:
 
     # Adding a brand-new policy on an existing table emits CreatePolicy
     extra_pol = pgm.PolicySnapshot(
-        name="extra_read", cmd="SELECT", roles=("app_user",), using_sql="is_public"
+        name="extra_read", cmd=PolicyCmd.SELECT, roles=("app_user",), using_sql="is_public"
     )
     added_pol_des = replace(
         desired,

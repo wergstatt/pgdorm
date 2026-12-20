@@ -134,7 +134,7 @@ def _diff_table_rls(
     if not cur.rls_enabled and des.rls_enabled:
         ops.append(EnableRls(table=tname, force=des.rls_forced))
     elif cur.rls_enabled and not des.rls_enabled:
-        ops.append(DisableRls(table=tname, disable=True, no_force=cur.rls_forced))
+        ops.append(DisableRls(table=tname, no_force=cur.rls_forced))
     elif cur.rls_forced != des.rls_forced:
         ops.append(ForceRls(table=tname, force=des.rls_forced))
 

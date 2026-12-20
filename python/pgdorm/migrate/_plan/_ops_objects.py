@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, create_extension_ddl
+from pgdorm.enums import _require_enum
 from pgdorm.migrate._catalog import (
     CreateCollationDdlSpec,
     HazardLevel,
@@ -30,6 +31,7 @@ from pgdorm.migrate._plan._op_base import (
     resolve_column_ref,
     split_table,
 )
+from pgdorm.migrate.enums import CollationProvider
 from pgdorm.model import EXTENSION_SCHEMA, SchemaLintError
 
 
@@ -267,15 +269,18 @@ class CreateExtension(_BaseOp):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateCollation(_BaseOp):
-    """Create a PostgreSQL collation (default `provider='icu'`)."""
+    """Create a PostgreSQL collation (default `provider=CollationProvider.ICU`)."""
 
     op_kind: ClassVar[str] = "create_collation"
     name: str
     locale: str
-    provider: str = "icu"
+    provider: CollationProvider = CollationProvider.ICU
     deterministic: bool = True
     schema: str | None = None
     if_not_exists: bool = True
+
+    def __post_init__(self) -> None:
+        _require_enum(self.provider, CollationProvider, param="provider")
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None

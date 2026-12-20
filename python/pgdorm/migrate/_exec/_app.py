@@ -54,6 +54,9 @@ def _has_migration_files(directory: Path) -> bool:
     return directory.is_dir() and any(not p.name.startswith("_") for p in directory.glob("*.py"))
 
 
+_DEFAULT_APP_POLICY = MigrationPolicy()
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationApp:
     """Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`."""
@@ -68,15 +71,15 @@ class MigrationApp:
     extensions: Sequence[Extension | str] = ()
     migrations_dir: str | Path = "migrations"
     schema: str = ""
-    ignore_tables: frozenset[str] = frozenset()
-    online: bool = True
-    lock_timeout: str = "2s"
-    statement_timeout: str = "30s"
-    lock_retries: int = 3
-    lock_retry_delay: float = 0.2
+    policy: MigrationPolicy = _DEFAULT_APP_POLICY
     _extension_specs: tuple[Extension, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.policy, MigrationPolicy):
+            raise TypeError(
+                f"MigrationApp(policy=...) must be a MigrationPolicy, "
+                f"got {type(self.policy).__name__}."
+            )
         tables = tuple(self.tables)
         roles = tuple(self.roles)
         reg_exts: tuple[Extension, ...] = ()
@@ -92,7 +95,7 @@ class MigrationApp:
         object.__setattr__(self, "tables", tables)
         object.__setattr__(self, "roles", roles)
 
-        raw_schemas = self.schemas
+        raw_schemas = self.schemas or (self.policy.schemas or ())
         if not raw_schemas and self.registry is not None:
             raw_schemas = infer_table_schemas(tables, self.schema or "public")
         norm_schemas = normalize_managed_schemas(raw_schemas)
@@ -104,6 +107,7 @@ class MigrationApp:
                 f"{norm_schemas!r}."
             )
         object.__setattr__(self, "schema", eff_schema)
+        object.__setattr__(self, "policy", replace(self.policy, schemas=norm_schemas))
         ext_specs = merge_extension_specs(reg_exts, self.extensions)
         object.__setattr__(self, "_extension_specs", ext_specs)
         object.__setattr__(self, "extensions", tuple(e.name for e in ext_specs))
@@ -128,20 +132,24 @@ class MigrationApp:
         return ()
 
     @property
-    def lock_policy(self) -> LockPolicy:
-        return LockPolicy(
-            lock_timeout=self.lock_timeout,
-            statement_timeout=self.statement_timeout,
-            lock_retries=self.lock_retries,
-            lock_retry_delay=self.lock_retry_delay,
-        )
+    def online(self) -> bool:
+        return self.policy.online
 
-    def _policy(self) -> MigrationPolicy:
-        return MigrationPolicy(
-            schemas=self.schemas,
-            online=self.online,
-            lock_policy=self.lock_policy,
-            ignore_tables=self.ignore_tables,
+    @property
+    def ignore_tables(self) -> frozenset[str]:
+        return self.policy.ignore_tables
+
+    @property
+    def lock_policy(self) -> LockPolicy:
+        return self.policy.lock_policy
+
+    def _effective_policy(self, policy: MigrationPolicy | None) -> MigrationPolicy:
+        if policy is None:
+            return self.policy
+        return replace(
+            policy,
+            schemas=self.schemas if policy.schemas is None else policy.schemas,
+            ignore_tables=self.ignore_tables | policy.ignore_tables,
         )
 
     def _schema_source(self) -> tuple[AnyTable, ...] | Registry:
@@ -155,6 +163,7 @@ class MigrationApp:
         *,
         title: str = "plan",
         online: bool | None = None,
+        policy: MigrationPolicy | None = None,
     ) -> MigrationPlan:
         return await plan_migration(
             pool,
@@ -163,7 +172,7 @@ class MigrationApp:
             schemas=self.schemas,
             title=title,
             online=online,
-            policy=self._policy(),
+            policy=self._effective_policy(policy),
         )
 
     async def upgrade(
@@ -172,10 +181,7 @@ class MigrationApp:
         *,
         migrations: Sequence[Migration] | None = None,
         to: str | None = None,
-        allow_destructive: bool = False,
-        allow_breaking: bool = False,
-        allow_newer_migrations: bool = False,
-        verify_checksums: bool = True,
+        policy: MigrationPolicy | None = None,
     ) -> list[MigrationRecord]:
         return await upgrade_schema(
             pool,
@@ -184,13 +190,7 @@ class MigrationApp:
             schemas=self.schemas,
             tables=self._schema_source(),
             to=to,
-            policy=replace(
-                self._policy(),
-                allow_destructive=allow_destructive,
-                allow_breaking=allow_breaking,
-                allow_newer_migrations=allow_newer_migrations,
-                verify_checksums=verify_checksums,
-            ),
+            policy=self._effective_policy(policy),
         )
 
     async def sync(
@@ -198,9 +198,7 @@ class MigrationApp:
         pool: Pool,
         *,
         title: str,
-        allow_destructive: bool = False,
-        allow_breaking: bool = False,
-        allow_drift: bool = False,
+        policy: MigrationPolicy | None = None,
     ) -> MigrationRecord | None:
         return await sync_schema(
             pool,
@@ -208,12 +206,7 @@ class MigrationApp:
             title=title,
             schema=self.schema,
             schemas=self.schemas,
-            policy=replace(
-                self._policy(),
-                allow_destructive=allow_destructive,
-                allow_breaking=allow_breaking,
-                allow_drift=allow_drift,
-            ),
+            policy=self._effective_policy(policy),
         )
 
     async def baseline(

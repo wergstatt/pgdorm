@@ -7,6 +7,7 @@ from enum import IntEnum, StrEnum
 from functools import cache
 from typing import ClassVar, Protocol, Self, get_type_hints
 
+from pgdorm.enums import IndexMethod, IndexOrder, PolicyCmd
 from pgdorm.migrate._catalog._ident_norm import (
     collapse_ws_outside_quotes,
     is_builtin_pg_type_base,
@@ -15,6 +16,7 @@ from pgdorm.migrate._catalog._ident_norm import (
     split_type_schema,
     unquote_simple_idents,
 )
+from pgdorm.migrate.enums import CollationProvider
 from pgdorm.model import PgdormError
 
 type JsonScalar = bool | int | float | str | None
@@ -425,6 +427,25 @@ class DdlCheckSpec:
     enforced: bool = True
 
 
+_BUILTIN_INDEX_METHOD_VALUES = frozenset(m.value for m in IndexMethod)
+
+
+def normalize_index_using(raw: IndexMethod | str) -> IndexMethod | str:
+    """Normalize built-in access methods to `IndexMethod` while preserving custom extension AMs."""
+    if isinstance(raw, IndexMethod):
+        return raw
+    low = str(raw).strip().lower()
+    return IndexMethod(low) if low in _BUILTIN_INDEX_METHOD_VALUES else low
+
+
+def normalize_index_order_enum(raw: IndexOrder | str) -> IndexOrder:
+    """Normalize index sort-order values (mapping `'ASC'` to `IndexOrder.ASC`)."""
+    if isinstance(raw, IndexOrder):
+        return raw
+    cleaned = " ".join(str(raw).strip().upper().split())
+    return IndexOrder.ASC if cleaned in ("", "ASC") else IndexOrder(cleaned)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreatePolicyDdlSpec:
     schema: str
@@ -432,7 +453,7 @@ class CreatePolicyDdlSpec:
     name: str
     using_sql: str | None = None
     with_check_sql: str | None = None
-    cmd: str = "ALL"
+    cmd: PolicyCmd = PolicyCmd.ALL
     permissive: bool = True
     roles: tuple[str, ...] = ()
 
@@ -441,7 +462,7 @@ class CreatePolicyDdlSpec:
 class CreateCollationDdlSpec:
     schema: str
     name: str
-    provider: str
+    provider: CollationProvider
     locale: str
     deterministic: bool = True
     if_not_exists: bool = True

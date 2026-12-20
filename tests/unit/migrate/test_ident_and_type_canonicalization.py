@@ -61,14 +61,12 @@ def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
         == "custom_ops"
     )
 
-    from pgdorm.migrate._catalog._canon_ddl import can_canon_index_opclasses
-
-    assert can_canon_index_opclasses(("public.gin_trgm_ops",), has_pg_trgm=False, using="gin") is (
-        False
-    )
-    assert can_canon_index_opclasses(("public.gin_trgm_ops",), has_pg_trgm=True, using="gin") is (
-        True
-    )
+    assert pgm_catalog.can_canon_index_opclasses(
+        ("public.gin_trgm_ops",), has_pg_trgm=False, using="gin"
+    ) is (False)
+    assert pgm_catalog.can_canon_index_opclasses(
+        ("public.gin_trgm_ops",), has_pg_trgm=True, using="gin"
+    ) is (True)
 
     # Non-public schema table: unqualified extension type & qualified HNSW opclasses match live PG.
     live_tbl = pgm.TableSnapshot(

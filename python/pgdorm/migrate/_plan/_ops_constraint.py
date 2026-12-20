@@ -2,7 +2,7 @@ from dataclasses import dataclass, replace
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
-from pgdorm.enums import _require_enum
+from pgdorm.enums import IndexMethod, UniqueNulls, _require_enum
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     CreateIndexDdlSpec,
@@ -16,6 +16,7 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
+    normalize_sql_expr,
     validate_sql_fragment,
 )
 from pgdorm.migrate._plan._op_base import (
@@ -33,10 +34,20 @@ from pgdorm.migrate._plan._op_base import (
     ident_len_hazards,
     resolve_column_ref,
     resolve_table_key,
+    resolve_table_ref,
     split_table,
     uq_cols_key,
 )
 from pgdorm.migrate.enums import ConstraintKind
+from pgdorm.model import (
+    Check,
+    Exclude,
+    IndexAccessMethod,
+    Unique,
+    auto_ck_ident,
+    auto_ex_ident,
+    auto_uq_ident,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -88,11 +99,78 @@ class AddForeignKey(_TableOp):
         )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+def _coerce_check_snapshot(
+    raw: CheckSnapshot | Check, *, bare_table: str, name: str | None
+) -> CheckSnapshot:
+    if isinstance(raw, CheckSnapshot):
+        return replace(raw, name=name) if name is not None else raw
+    if isinstance(raw, Check):
+        expr = normalize_sql_expr(raw.expr_sql) or raw.expr_sql
+        return CheckSnapshot(
+            name=name or auto_ck_ident(bare_table, raw.expr_sql),
+            expr_sql=expr,
+            validated=raw.enforced,
+            enforced=raw.enforced,
+        )
+    raise TypeError(
+        f"AddCheck(check=...) expected CheckSnapshot or pg.Check, got {type(raw).__name__}."
+    )
+
+
+def _coerce_unique_snapshot(
+    raw: UniqueSnapshot | Unique, *, table: str, bare_table: str, name: str | None
+) -> UniqueSnapshot:
+    if isinstance(raw, UniqueSnapshot):
+        return replace(raw, name=name) if name is not None else raw
+    if isinstance(raw, Unique):
+        cols = tuple(resolve_column_ref(c, table) for c in raw.col_refs)
+        return UniqueSnapshot(
+            name=name or auto_uq_ident(bare_table, cols),
+            columns=cols,
+            nulls_not_distinct=raw.nulls is UniqueNulls.NOT_DISTINCT,
+        )
+    raise TypeError(
+        f"AddUnique(unique=...) expected UniqueSnapshot or pg.Unique, got {type(raw).__name__}."
+    )
+
+
+def _coerce_exclude_snapshot(
+    raw: ExcludeSnapshot | Exclude, *, table: str, bare_table: str, name: str | None
+) -> ExcludeSnapshot:
+    if isinstance(raw, ExcludeSnapshot):
+        return replace(raw, name=name) if name is not None else raw
+    if isinstance(raw, Exclude):
+        elems = tuple((resolve_column_ref(c, table), op) for c, op in raw.elements)
+        using_val: IndexMethod | str = (
+            raw.using.name if isinstance(raw.using, IndexAccessMethod) else raw.using
+        )
+        where_sql = normalize_sql_expr(raw.where_sql)
+        return ExcludeSnapshot(
+            name=name or auto_ex_ident(bare_table, str(using_val), elems, where_sql=where_sql),
+            using=using_val,
+            elements=elems,
+            where_sql=where_sql,
+        )
+    raise TypeError(
+        f"AddExclude(exclude=...) expected ExcludeSnapshot or pg.Exclude, got {type(raw).__name__}."
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class AddCheck(_TableOp):
     op_kind: ClassVar[str] = "add_check"
     table: TableRef
     check: CheckSnapshot
+
+    def __init__(
+        self, *, table: TableRef, check: CheckSnapshot | Check, name: str | None = None
+    ) -> None:
+        object.__setattr__(self, "table", resolve_table_ref(table))
+        object.__setattr__(
+            self,
+            "check",
+            _coerce_check_snapshot(check, bare_table=self._bare_table(), name=name),
+        )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.check.name, self._table_str())
@@ -101,49 +179,46 @@ class AddCheck(_TableOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         tname = self._table_str()
+        chk = self.check
         eff, bare = split_table(tname, schema)
         known = known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())
         return frozenset(
             {
                 dep("table", eff, bare),
-                dep_absent("constraint", eff, bare, self.check.name),
-                *(
-                    dep("col", eff, bare, c)
-                    for c in expr_referenced_columns(self.check.expr_sql, known)
-                ),
+                dep_absent("constraint", eff, bare, chk.name),
+                *(dep("col", eff, bare, c) for c in expr_referenced_columns(chk.expr_sql, known)),
             }
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        validate_sql_fragment(self.check.expr_sql, label=f"CHECK {self.check.name!r}")
+        chk = self.check
+        validate_sql_fragment(chk.expr_sql, label=f"CHECK {chk.name!r}")
         eff, bare = split_table(self._table_str(), ctx.schema)
-        if ctx.online and not ctx.is_new_table and self.check.enforced:
+        if ctx.online and not ctx.is_new_table and chk.enforced:
             return self._two_phase(
                 eff,
-                self.check.name,
+                chk.name,
                 RustCompiledDdl.add_check(
-                    eff, bare, self.check.name, self.check.expr_sql, not_valid=True, enforced=True
+                    eff, bare, chk.name, chk.expr_sql, not_valid=True, enforced=True
                 ),
-                f"Add NOT VALID CHECK {self.check.name} on {bare}",
-                f"Validate CHECK {self.check.name} on {bare}",
+                f"Add NOT VALID CHECK {chk.name} on {bare}",
+                f"Validate CHECK {chk.name} on {bare}",
                 lock=LockMode.SHARE_ROW_EXCLUSIVE,
             )
         ddl = RustCompiledDdl.add_check(
             eff,
             bare,
-            self.check.name,
-            self.check.expr_sql,
+            chk.name,
+            chk.expr_sql,
             not_valid=False,
-            enforced=self.check.enforced,
+            enforced=chk.enforced,
         )
         return (
-            self._step(
-                ddl, f"Add CHECK {self.check.name} on {bare}", lock=LockMode.SHARE_ROW_EXCLUSIVE
-            ),
+            self._step(ddl, f"Add CHECK {chk.name} on {bare}", lock=LockMode.SHARE_ROW_EXCLUSIVE),
         )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class AddUnique(_TableOp):
     op_kind: ClassVar[str] = "add_unique"
     table: TableRef
@@ -151,10 +226,27 @@ class AddUnique(_TableOp):
     transactional_only: bool = False
     using_index: str | None = None
 
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        if self.using_index is not None and not self.using_index.strip():
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        unique: UniqueSnapshot | Unique,
+        transactional_only: bool = False,
+        using_index: str | None = None,
+        name: str | None = None,
+    ) -> None:
+        if using_index is not None and not using_index.strip():
             raise ValueError("AddUnique(using_index=...) must be a non-empty index name.")
+        object.__setattr__(self, "table", resolve_table_ref(table))
+        object.__setattr__(
+            self,
+            "unique",
+            _coerce_unique_snapshot(
+                unique, table=self._table_str(), bare_table=self._bare_table(), name=name
+            ),
+        )
+        object.__setattr__(self, "transactional_only", transactional_only)
+        object.__setattr__(self, "using_index", using_index)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.unique.name, self._table_str())
@@ -169,11 +261,12 @@ class AddUnique(_TableOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         eff, bare = split_table(self._table_str(), schema)
+        uq = self.unique
         return frozenset(
             {
                 dep("table", eff, bare),
-                dep_absent("constraint", eff, bare, self.unique.name),
-                *(dep("col", eff, bare, c) for c in self.unique.columns),
+                dep_absent("constraint", eff, bare, uq.name),
+                *(dep("col", eff, bare, c) for c in uq.columns),
             }
         )
 
@@ -320,11 +413,23 @@ class AddTemporalConstraint(_TableOp):
         return (self._step(ddl, f"Add temporal constraint {tc.name} on {bare}", retry=True),)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class AddExclude(_TableOp):
     op_kind: ClassVar[str] = "add_exclude"
     table: TableRef
     exclude: ExcludeSnapshot
+
+    def __init__(
+        self, *, table: TableRef, exclude: ExcludeSnapshot | Exclude, name: str | None = None
+    ) -> None:
+        object.__setattr__(self, "table", resolve_table_ref(table))
+        object.__setattr__(
+            self,
+            "exclude",
+            _coerce_exclude_snapshot(
+                exclude, table=self._table_str(), bare_table=self._bare_table(), name=name
+            ),
+        )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.exclude.name, self._table_str())
