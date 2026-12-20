@@ -272,8 +272,10 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         schema="app",
     )
     assert any(h.code == "identifier_too_long" for h in pol_plan.hazards)
-    with pytest.raises(pgm.MigrationError, match="cannot be auto-rendered"):
-        pgm.render_python_migration(pol_plan)
+    rendered_pol = pgm.render_python_migration(pol_plan)
+    assert "pgm.CreatePolicy(" in rendered_pol
+    assert "pgm.PolicySnapshot.from_dict(" in rendered_pol
+    compile(rendered_pol, "<policy_migration>", "exec")
 
     # Offline compilation covers non-concurrent / single-phase branches of _ddl_ops.py
     plan_offline = pgm.compile_plan(

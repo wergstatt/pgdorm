@@ -2,7 +2,7 @@
 
 import asyncio
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -389,3 +389,109 @@ async def test_partition_bounds_attach_detach_and_finalize_auto_resume(
         await pg_db.detach_partition(
             DoorEvent, "door_event_2026_05", concurrently=True, finalize=True
         )
+
+
+async def test_declarative_create_partitions_and_rendered_policy_live(
+    pg_db: TestDB, tmp_path: Path
+) -> None:
+    for sch in ("security", "desk", "ops", "core"):
+        await pg_db.drop_schema(sch, cascade=True)
+
+    reg = pg.Registry(
+        Region,
+        Dormitory,
+        RoomCategoryType,
+        Room,
+        SpeciesType,
+        LoyaltyTierType,
+        Guest,
+        SecurityShift,
+        DoorEvent,
+        SecurityAlert,
+        KeycardIssue,
+    )
+    desired = pgm.snapshot_from_tables(reg, schema="core")
+    base_ops = pgm.diff_snapshots(
+        pgm.SchemaSnapshot(schema="core", tables={}),
+        desired,
+    )
+    part_ops: tuple[pgm.MigrationOp, ...] = (
+        pgm.CreatePartitions(
+            table=DoorEvent,
+            partitions=(
+                (
+                    "door_event_2026_05",
+                    pg.PartitionBounds.range(
+                        datetime(2026, 5, 1, tzinfo=UTC), datetime(2026, 6, 1, tzinfo=UTC)
+                    ),
+                ),
+                ("door_event_default", pg.PartitionBounds.default()),
+            ),
+        ),
+        pgm.CreatePartitions(
+            table=SecurityAlert,
+            partitions=(("security_alert_east", pg.PartitionBounds.list("EAST")),),
+        ),
+        pgm.CreatePartitions(
+            table=KeycardIssue,
+            partitions=(
+                ("keycard_issue_h0", pg.PartitionBounds.hash(modulus=2, remainder=0)),
+                ("keycard_issue_h1", pg.PartitionBounds.hash(modulus=2, remainder=1)),
+            ),
+        ),
+        pgm.EnableRls(table=Region, force=False),
+        pgm.CreatePolicy(
+            table=Region,
+            name="region_read_all",
+            cmd=pgm.PolicyCmd.SELECT,
+            using=pg.lit(True),
+        ),
+    )
+    plan = pgm.compile_plan(
+        (*base_ops, *part_ops),
+        schema="core",
+        version="20261220_000001",
+        title="declarative_partitions_and_rls",
+    )
+    mig_dir = tmp_path / "migs"
+    mig_dir.mkdir()
+    rendered = pgm.render_python_migration(plan)
+    assert "pgm.CreatePartitions(" in rendered
+    assert "pgm.CreatePolicy(" in rendered
+    (mig_dir / f"{plan.slug}.py").write_text(rendered, encoding="utf-8")
+
+    discovered = pgm.discover_migrations(mig_dir)
+    assert len(discovered) == 1
+    recs = await pgm.upgrade_schema(
+        pg_db,
+        discovered,
+        schema="core",
+        schemas=("core", "ops", "desk", "security"),
+    )
+    assert [r.version for r in recs] == ["20261220_000001"]
+
+    # Live inserts route into declaratively created partitions and RLS policy is present in catalog
+    region = await pg_db.insert(Region(code="SAV", name="Savanna"))
+    dorm = await pg_db.insert(
+        Dormitory(
+            region_id=region.region_id,
+            code="EH",
+            name="East Hall",
+            city="Nairobi",
+            country="KE",
+            timezone="Africa/Nairobi",
+            opened_on=date(2026, 1, 1),
+        )
+    )
+    alert = await pg_db.insert(
+        SecurityAlert(
+            wing="EAST",
+            dormitory_id=dorm.dormitory_id,
+            message="Trunk detector tripped",
+            logged_by="ranger",
+            shift_code="DAY",
+        )
+    )
+    assert alert.wing == "EAST"
+    live_core = await pgm.introspect_schema(pg_db, "core")
+    assert [p.name for p in live_core.tables["region"].policies] == ["region_read_all"]

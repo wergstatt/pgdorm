@@ -4,38 +4,23 @@ import importlib.util
 import itertools
 import pkgutil
 from collections.abc import Sequence
-from dataclasses import dataclass, fields
-from enum import StrEnum
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
 from pgdorm.migrate._catalog import (
-    CheckSnapshot,
-    ColumnSnapshot,
-    ExcludeSnapshot,
-    FkSnapshot,
-    GrantSnapshot,
     HazardLevel,
     HistoryDivergenceError,
-    IndexSnapshot,
-    MigrationError,
     MigrationHazard,
     MigrationStep,
-    PolicySnapshot,
-    RoleSnapshot,
     SchemaSnapshot,
-    TableSnapshot,
-    TemporalSnapshot,
-    UniqueSnapshot,
 )
 from pgdorm.migrate._plan._ops import (
-    CreatePolicy,
     MigrationOp,
-    RunPython,
     compute_checksum,
 )
+from pgdorm.migrate._plan._render import render_migration_source
 from pgdorm.migrate._plan._version import (
-    _NON_ALNUM_RE,
     format_migration_slug,
     validate_migration_title,
     validate_migration_versions,
@@ -196,58 +181,14 @@ def discover_migrations(source: str | Path, *, verify_chain: bool = True) -> tup
     return tuple(found)
 
 
-_SNAPSHOT_TYPES = (
-    TableSnapshot,
-    ColumnSnapshot,
-    TemporalSnapshot,
-    ExcludeSnapshot,
-    FkSnapshot,
-    CheckSnapshot,
-    UniqueSnapshot,
-    IndexSnapshot,
-    PolicySnapshot,
-    RoleSnapshot,
-    GrantSnapshot,
-)
-
-
 def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None) -> str:
-    """Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`."""
-    ident = var_name or f"M_{_NON_ALNUM_RE.sub('_', plan.slug).strip('_').upper()}"
-    lines = [
-        "import pgdorm.migrate as pgm",
-        "",
-        f"{ident} = pgm.Migration(",
-        f"    version={plan.version!r},",
-        f"    title={plan.title!r},",
-        "    ops=(",
-        *(f"        {_render_op_expr(op)}," for op in plan.ops),
-        "    ),",
-    ]
-    if plan.before_snapshot_hash is not None:
-        lines.append(f"    before_snapshot_hash={plan.before_snapshot_hash!r},")
-    if plan.after_snapshot_hash is not None:
-        lines.append(f"    after_snapshot_hash={plan.after_snapshot_hash!r},")
-    lines.extend([")", ""])
-    return "\n".join(lines)
-
-
-def _render_value(val: object) -> str:
-    if isinstance(val, _SNAPSHOT_TYPES):
-        return f"pgm.{type(val).__name__}.from_dict({val.to_dict()!r})"
-    if isinstance(val, StrEnum):
-        return f"pgm.enums.{type(val).__name__}.{val.name}"
-    return repr(val)
-
-
-def _render_op_expr(op: MigrationOp) -> str:
-    if isinstance(op, CreatePolicy):
-        raise MigrationError(
-            f"CreatePolicy {op.name!r} on {op.table!r} uses typed pg.Expr predicates "
-            "and cannot be auto-rendered; author CreatePolicy directly in Python."
-        )
-    if isinstance(op, RunPython):
-        atom = ", atomic=False" if not op.atomic else ""
-        return f"pgm.RunPython(name={op.name!r}, fn={getattr(op.fn, '__name__', op.name)}{atom})"
-    args = ", ".join(f"{f.name}={_render_value(getattr(op, f.name))}" for f in fields(op))
-    return f"pgm.{type(op).__name__}({args})"
+    """Render a human-reviewable, self-contained `pgm.Migration` data value from `plan`."""
+    return render_migration_source(
+        version=plan.version,
+        title=plan.title,
+        slug=plan.slug,
+        ops=plan.ops,
+        before_snapshot_hash=plan.before_snapshot_hash,
+        after_snapshot_hash=plan.after_snapshot_hash,
+        var_name=var_name,
+    )

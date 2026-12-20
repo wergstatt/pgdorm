@@ -27,6 +27,7 @@ from pgdorm.migrate._plan._ops_constraint import (
     ValidateConstraint,
 )
 from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex, ReindexIndex
+from pgdorm.migrate._plan._ops_lifecycle import CreatePartitions
 from pgdorm.migrate._plan._ops_misc import (
     CreatePolicy,
     DisableRls,
@@ -72,6 +73,7 @@ type MigrationOp = (
     | CreateSchema
     | DropSchema
     | CreateTable
+    | CreatePartitions
     | DropTable
     | RenameTable
     | AddColumn

@@ -355,34 +355,44 @@ def test_squash_prefix_concatenation_model_diff_and_guards(tmp_path: Path) -> No
     )
     assert len(forced.squashed_versions) == 2
 
-    # 4. Refuse RunPython & CreatePolicy in sequential op concatenation
-    for kind, body in (
-        (
-            "RunPython",
-            "async def fn(tx): pass\n"
-            "M2 = pgm.Migration(version='20260102_aaaaaa', title='py', "
-            "ops=(pgm.RunPython(name='fn', fn=fn),))\n",
-        ),
-        (
-            "CreatePolicy",
-            "import pgdorm as pg\n"
-            "M2 = pgm.Migration(version='20260102_aaaaaa', title='pol', "
-            "ops=(pgm.CreatePolicy(table='region', name='p', using=pg.lit(True)),))\n",
-        ),
-    ):
-        d_bad = tmp_path / f"bad_{kind}"
-        d_bad.mkdir()
-        (d_bad / "20260101_aaaaaa_m1.py").write_text(
-            "import pgdorm.migrate as pgm\n"
-            "M1 = pgm.Migration(version='20260101_aaaaaa', title='m1', ops=())\n",
-            encoding="utf-8",
-        )
-        (d_bad / "20260102_aaaaaa_m2.py").write_text(
-            f"import pgdorm.migrate as pgm\n{body}",
-            encoding="utf-8",
-        )
-        with pytest.raises(pgm.MigrationError, match=kind):
-            pgm_plan.squash_migration_files(d_bad, through="20260102_aaaaaa")
+    # 4. Refuse RunPython in sequential op concatenation; CreatePolicy squashes cleanly
+    d_bad_py = tmp_path / "bad_RunPython"
+    d_bad_py.mkdir()
+    (d_bad_py / "20260101_aaaaaa_m1.py").write_text(
+        "import pgdorm.migrate as pgm\n"
+        "M1 = pgm.Migration(version='20260101_aaaaaa', title='m1', ops=())\n",
+        encoding="utf-8",
+    )
+    (d_bad_py / "20260102_aaaaaa_m2.py").write_text(
+        "import pgdorm.migrate as pgm\n"
+        "async def fn(tx): pass\n"
+        "M2 = pgm.Migration(version='20260102_aaaaaa', title='py', "
+        "ops=(pgm.RunPython(name='fn', fn=fn),))\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(pgm.MigrationError, match="RunPython"):
+        pgm_plan.squash_migration_files(d_bad_py, through="20260102_aaaaaa")
+
+    d_pol = tmp_path / "squash_policy"
+    d_pol.mkdir()
+    (d_pol / "20260101_aaaaaa_m1.py").write_text(
+        "import pgdorm.migrate as pgm\n"
+        "M1 = pgm.Migration(version='20260101_aaaaaa', title='m1', ops=())\n",
+        encoding="utf-8",
+    )
+    (d_pol / "20260102_aaaaaa_m2.py").write_text(
+        "import pgdorm as pg\n"
+        "import pgdorm.migrate as pgm\n"
+        "M2 = pgm.Migration(version='20260102_aaaaaa', title='pol', "
+        "ops=(pgm.CreatePolicy(table='region', name='p', using=pg.lit(True)),))\n",
+        encoding="utf-8",
+    )
+    pol_res = pgm_plan.squash_migration_files(d_pol, through="20260102_aaaaaa")
+    assert len(pol_res.squashed_versions) == 2
+    squashed_migs = pgm.discover_migrations(d_pol)
+    assert len(squashed_migs) == 1
+    assert isinstance(squashed_migs[0].ops[0], pgm.CreatePolicy)
+    assert squashed_migs[0].ops[0].name == "p"
 
 
 async def test_cli_rebase_and_squash_offline(
