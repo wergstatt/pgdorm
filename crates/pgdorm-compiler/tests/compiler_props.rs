@@ -323,6 +323,7 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                 }],
                 checks: vec![(format!("chk_{idx}"), "\"id\" > 0".into(), true)],
                 partition_by: None,
+                unlogged: rng.coin(),
             },
             1 => DdlStmt::AddColumn {
                 schema,

@@ -31,6 +31,7 @@ fn create_table_check_keeps_multiline_literal() {
         fks: vec![],
         checks: vec![("ck_note".into(), format!("message <> {NOTE}"), true)],
         partition_by: None,
+        unlogged: false,
     });
     assert!(sql.contains(NOTE), "{sql}");
 }

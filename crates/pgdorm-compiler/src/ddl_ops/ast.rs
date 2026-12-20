@@ -70,6 +70,7 @@ pub enum DdlStmt {
         fks: Vec<DdlFk>,
         checks: Vec<(String, String, bool)>,
         partition_by: Option<pgdorm_ir::PartitionSpec>,
+        unlogged: bool,
     },
     CreateTempScratch {
         name: String,

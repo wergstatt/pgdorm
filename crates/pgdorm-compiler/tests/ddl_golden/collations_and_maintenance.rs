@@ -23,6 +23,7 @@ fn compiles_column_collations_and_collation_ddl() -> Result<(), Box<dyn std::err
         fks: vec![],
         checks: vec![],
         partition_by: None,
+        unlogged: false,
     })?;
     assert!(
         ct.contains("name TEXT COLLATE dorm.case_insensitive NOT NULL"),
@@ -101,6 +102,7 @@ fn compiles_column_collations_and_collation_ddl() -> Result<(), Box<dyn std::err
             fks: vec![],
             checks: vec![],
             partition_by: None,
+            unlogged: false,
         }),
         Err(IrError::InvalidCollation { .. })
     ));

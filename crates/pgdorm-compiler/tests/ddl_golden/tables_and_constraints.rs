@@ -262,6 +262,7 @@ fn compiles_create_table_explicit_primary_key_name() {
         fks: vec![],
         checks: vec![],
         partition_by: None,
+        unlogged: false,
     });
     assert!(
         ct.contains("CONSTRAINT pk_guest_custom PRIMARY KEY (guest_id)"),
@@ -280,9 +281,30 @@ fn compiles_create_table_explicit_primary_key_name() {
         fks: vec![],
         checks: vec![],
         partition_by: None,
+        unlogged: false,
     });
     assert!(
         ct_quoted.contains("CONSTRAINT \"GuestPK\" PRIMARY KEY (guest_id)"),
         "{ct_quoted}"
     );
+
+    let ct_unlogged = compile_ddl(&DdlStmt::CreateTable {
+        schema: "public".into(),
+        name: "kv_cache".into(),
+        columns: vec![col("kv_cache_id", "bigint"), col("cache_key", "text")],
+        primary_key_name: None,
+        pk_columns: vec!["kv_cache_id".into()],
+        uniques: vec![("uq_kv_cache_key".into(), vec!["cache_key".into()], false)],
+        temporals: vec![],
+        excludes: vec![],
+        fks: vec![],
+        checks: vec![],
+        partition_by: None,
+        unlogged: true,
+    });
+    assert!(
+        ct_unlogged.starts_with("CREATE UNLOGGED TABLE IF NOT EXISTS public.kv_cache ("),
+        "{ct_unlogged}"
+    );
+    assert_ddl_snapshot!("create_unlogged_table", ct_unlogged);
 }
