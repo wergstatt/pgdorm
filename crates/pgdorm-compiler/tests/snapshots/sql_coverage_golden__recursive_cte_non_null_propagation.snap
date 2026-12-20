@@ -1,0 +1,105 @@
+---
+source: crates/pgdorm-compiler/tests/sql_coverage_golden/join_and_recursive_cte_nullability.rs
+expression: probe.probe_query.as_ref().unwrap().sql
+---
+WITH RECURSIVE hub_nodes AS (
+  SELECT src_key AS node_key
+  FROM cg_edge
+  GROUP BY src_key
+  HAVING count(*) > $1
+),
+impact_walk (node_key, depth) AS (
+  SELECT node_key, $2 AS depth
+  FROM cg_node
+  WHERE node_key = $3
+  UNION ALL
+  SELECT cg_edge.dst_key, impact_walk.depth + $4 AS depth
+  FROM impact_walk
+  JOIN cg_edge ON cg_edge.src_key = impact_walk.node_key
+  LEFT JOIN hub_nodes ON hub_nodes.node_key = impact_walk.node_key
+  WHERE impact_walk.depth < $5 AND hub_nodes.node_key IS NULL
+)
+SEARCH DEPTH FIRST BY node_key SET seq
+CYCLE node_key SET is_cycle USING path,
+_cov_nc_impact_walk AS (
+  SELECT *
+  FROM impact_walk
+  WHERE is_cycle IS FALSE
+),
+_cov_p0 AS (
+  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0] AS b
+  FROM (
+    SELECT ((count(*) > $1) IS TRUE) AS _c0, ((count(*) > $1) IS FALSE) AS _c1
+    FROM cg_edge
+    GROUP BY src_key
+  ) AS _cov_g
+),
+_cov_p1 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (node_key = $3) IS TRUE) > 0,
+    count(*) FILTER (WHERE (node_key = $3) IS FALSE) > 0
+  ] AS b
+  FROM cg_node
+),
+_cov_p2 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (cg_edge.src_key = impact_walk.node_key) IS TRUE) > 0,
+    count(*) FILTER (WHERE (cg_edge.src_key = impact_walk.node_key) IS FALSE) > 0
+  ] AS b
+  FROM _cov_nc_impact_walk AS impact_walk
+  CROSS JOIN cg_edge
+),
+_cov_p3 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (hub_nodes.node_key = impact_walk.node_key) IS TRUE) > 0,
+    count(*) FILTER (WHERE (hub_nodes.node_key = impact_walk.node_key) IS FALSE) > 0
+  ] AS b
+  FROM _cov_nc_impact_walk AS impact_walk
+  JOIN cg_edge ON cg_edge.src_key = impact_walk.node_key
+  CROSS JOIN hub_nodes
+),
+_cov_p4 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE hub_nodes._cov_j1 IS NOT NULL) > 0,
+    count(*) FILTER (WHERE hub_nodes._cov_j1 IS NULL) > 0,
+    count(*) FILTER (WHERE (impact_walk.depth < $5 AND hub_nodes.node_key IS NULL) IS TRUE) > 0,
+    count(*) FILTER (WHERE (impact_walk.depth < $5 AND hub_nodes.node_key IS NULL) IS NOT TRUE) > 0,
+    count(*) FILTER (WHERE (impact_walk.depth < $5) IS TRUE) > 0,
+    count(*) FILTER (WHERE (impact_walk.depth < $5) IS FALSE) > 0,
+    count(*) FILTER (WHERE CASE WHEN (impact_walk.depth < $5) IS NOT FALSE THEN (hub_nodes.node_key IS NULL) IS TRUE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN (impact_walk.depth < $5) IS NOT FALSE THEN (hub_nodes.node_key IS NULL) IS FALSE ELSE false END) > 0
+  ] AS b
+  FROM _cov_nc_impact_walk AS impact_walk
+  JOIN cg_edge ON cg_edge.src_key = impact_walk.node_key
+  LEFT JOIN (SELECT true AS _cov_j1, * FROM hub_nodes) AS hub_nodes ON hub_nodes.node_key = impact_walk.node_key
+),
+_cov_p5 AS (
+  SELECT ARRAY[EXISTS (
+    SELECT node_key, $2 AS depth
+    FROM cg_node
+    WHERE node_key = $3
+  ), EXISTS (
+    SELECT cg_edge.dst_key, impact_walk.depth + $4 AS depth
+    FROM _cov_nc_impact_walk AS impact_walk
+    JOIN cg_edge ON cg_edge.src_key = impact_walk.node_key
+    LEFT JOIN hub_nodes ON hub_nodes.node_key = impact_walk.node_key
+    WHERE impact_walk.depth < $5 AND hub_nodes.node_key IS NULL
+  ), EXISTS (
+    SELECT $4
+    FROM impact_walk
+    WHERE is_cycle IS TRUE
+  )] AS b
+),
+_cov_p6 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (NOT (is_cycle) AND seq > $2) IS TRUE) > 0,
+    count(*) FILTER (WHERE (NOT (is_cycle) AND seq > $2) IS NOT TRUE) > 0,
+    count(*) FILTER (WHERE (NOT (is_cycle)) IS TRUE) > 0,
+    count(*) FILTER (WHERE (NOT (is_cycle)) IS FALSE) > 0,
+    count(*) FILTER (WHERE CASE WHEN (NOT (is_cycle)) IS NOT FALSE THEN (seq > $2) IS TRUE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN (NOT (is_cycle)) IS NOT FALSE THEN (seq > $2) IS FALSE ELSE false END) > 0
+  ] AS b
+  FROM impact_walk
+)
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b || _cov_p5.b || _cov_p6.b
+FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6

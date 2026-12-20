@@ -2,7 +2,7 @@
 
 use pgdorm_compiler::{
     compile_coverage_probe, BinOp, CteDef, DeleteStmt, Expr, FromTable, GroupByItem, JoinClause,
-    JoinCondition, JoinKind, ProbeSkipReason, QueryAst, SchemaNullability, SelectStmt,
+    JoinCondition, JoinKind, ProbeSkipReason, QueryAst, SchemaNullability, SelectItem, SelectStmt,
     SqlBranchKind, UnnestTable, UpdateStmt, UpdateValue, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
@@ -262,14 +262,20 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
         assert_eq!(err, ProbeSkipReason::VolatileFunction(xact_fn.to_owned()));
     }
 
-    // 4) LEFT JOIN CTE named "room" (shadowing physical table `room`) must wrap with `_cov_j0`
-    //    instead of referencing physical PK `room.room_id`, and keep `unknown` on CTE columns.
+    // 4) LEFT JOIN CTE named "room" (shadowing physical table `room` with a nullable `room_id`)
+    //    must wrap with `_cov_j0` instead of referencing physical PK `room.room_id`, and keep
+    //    `unknown` on the nullable CTE column.
+    let mut room_cte_base = base_select("booking");
+    room_cte_base.items = vec![SelectItem::Expr {
+        expr: col(Some("booking"), "notes"),
+        alias: Some("room_id".into()),
+    }];
     let room_cte = CteDef {
         name: "room".into(),
         columns: vec![],
         recursive: false,
         materialized: None,
-        base: QueryAst::Select(Box::new(base_select("room"))),
+        base: QueryAst::Select(Box::new(room_cte_base)),
         recursive_step: None,
         search: None,
         cycle: None,

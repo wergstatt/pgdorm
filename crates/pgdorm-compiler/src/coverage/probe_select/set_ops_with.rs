@@ -8,7 +8,7 @@ use crate::compose::{CteDef, QueryAst, SetOpKind, SetOpStmt, WithStmt};
 use crate::coverage::extract::{
     extract_expr_branches, BranchCatalog, ExtractCtx, ProbeBool, StageProbes,
 };
-use crate::coverage::nullability::NullabilityEnv;
+use crate::coverage::nullability::{register_cte_nullability, NullabilityEnv};
 use crate::coverage::types::{SchemaNullability, SqlBranchKind};
 
 /// Collect probe stages for `UNION` / `INTERSECT` / `EXCEPT` and both operand ASTs.
@@ -300,23 +300,31 @@ pub(crate) fn collect_with_probe_with_outer(
         }
         probed_steps.push(probed_step);
     }
+    let mut cur_schema = schema.clone();
     let prev_active_len = plan.active_ctes.len();
     for (cte, probed_step) in stmt.ctes.iter().zip(probed_steps.iter()) {
-        crate::coverage::collect_ast_probe(&cte.base, schema, catalog, plan);
+        crate::coverage::collect_ast_probe(&cte.base, &cur_schema, catalog, plan);
+        register_cte_nullability(cte, outer_env, &mut cur_schema, &plan.active_ctes);
         plan.active_ctes.push(cte.name.clone());
         if cte.recursive && cte.cycle.is_some() {
             plan.active_ctes.push(format!("_cov_nc_{}", cte.name));
         }
         if let Some(step) = probed_step {
-            crate::coverage::collect_ast_probe(step, schema, catalog, plan);
+            crate::coverage::collect_ast_probe(step, &cur_schema, catalog, plan);
         } else if let Some((_, step)) = &cte.recursive_step {
-            crate::coverage::collect_ast_probe(step, schema, catalog, plan);
+            crate::coverage::collect_ast_probe(step, &cur_schema, catalog, plan);
         }
     }
     if !rec_probes.is_empty() {
         plan.push_stage(ProbeStage::DirectBools { probes: rec_probes }, Vec::new());
     }
-    crate::coverage::collect_ast_probe_with_outer(&stmt.main, outer_env, schema, catalog, plan);
+    crate::coverage::collect_ast_probe_with_outer(
+        &stmt.main,
+        outer_env,
+        &cur_schema,
+        catalog,
+        plan,
+    );
     plan.active_ctes.truncate(prev_active_len);
 }
 
