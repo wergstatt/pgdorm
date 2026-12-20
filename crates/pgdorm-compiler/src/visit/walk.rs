@@ -83,6 +83,7 @@ pub(crate) fn walk_expr_children<V: AstVisitor + ?Sized>(
         | Expr::Cast { expr: e, .. }
         | Expr::Extract { source: e, .. }
         | Expr::Annotated { expr: e, .. } => walk_expr(e, v),
+        Expr::SqlKeyword(kw) => v.visit_func_name(kw.as_key()),
         Expr::Column { .. }
         | Expr::Param { .. }
         | Expr::ParamSlot { .. }

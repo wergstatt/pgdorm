@@ -22,6 +22,7 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
         | Expr::Currval { .. } => false,
 
         Expr::Null => true,
+        Expr::SqlKeyword(kw) => kw.can_be_null(),
 
         Expr::Column { table, name } => env.is_column_nullable(table.as_deref(), name),
         Expr::Excluded(name) => env.is_column_nullable(None, name),

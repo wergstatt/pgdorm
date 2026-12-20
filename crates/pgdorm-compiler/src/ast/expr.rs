@@ -162,6 +162,59 @@ impl DmlOrigin {
     }
 }
 
+/// Parentheseless SQL-standard niladic session, role, and catalog value keywords.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SqlKeyword {
+    CurrentUser,
+    SessionUser,
+    CurrentRole,
+    CurrentSchema,
+    CurrentCatalog,
+}
+
+impl SqlKeyword {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            Self::CurrentUser => "CURRENT_USER",
+            Self::SessionUser => "SESSION_USER",
+            Self::CurrentRole => "CURRENT_ROLE",
+            Self::CurrentSchema => "CURRENT_SCHEMA",
+            Self::CurrentCatalog => "CURRENT_CATALOG",
+        }
+    }
+
+    pub const fn as_key(self) -> &'static str {
+        match self {
+            Self::CurrentUser => "current_user",
+            Self::SessionUser => "session_user",
+            Self::CurrentRole => "current_role",
+            Self::CurrentSchema => "current_schema",
+            Self::CurrentCatalog => "current_catalog",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        if key.eq_ignore_ascii_case("current_user") {
+            Some(Self::CurrentUser)
+        } else if key.eq_ignore_ascii_case("session_user") {
+            Some(Self::SessionUser)
+        } else if key.eq_ignore_ascii_case("current_role") {
+            Some(Self::CurrentRole)
+        } else if key.eq_ignore_ascii_case("current_schema") {
+            Some(Self::CurrentSchema)
+        } else if key.eq_ignore_ascii_case("current_catalog") {
+            Some(Self::CurrentCatalog)
+        } else {
+            None
+        }
+    }
+
+    /// `CURRENT_SCHEMA` returns `NULL` when `search_path` is empty; the other four never return `NULL`.
+    pub const fn can_be_null(self) -> bool {
+        matches!(self, Self::CurrentSchema)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Column {
@@ -179,6 +232,8 @@ pub enum Expr {
     },
     /// Bare SQL `NULL` literal (emits `NULL`, zero params, always nullable).
     Null,
+    /// Niladic SQL-standard value keyword (`CURRENT_USER`, `SESSION_USER`, etc., zero parens).
+    SqlKeyword(SqlKeyword),
     /// Table-qualified wildcard (`tbl.*`).
     QualifiedStar(String),
     /// Non-literal unary numeric negation (`-expr`).

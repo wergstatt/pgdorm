@@ -3,7 +3,7 @@
 use pgdorm_compiler::{
     collect_policy_subqueries, compile_ddl_expr, compile_policy_expr, referenced_columns,
     referenced_functions, BinOp, CompileError, Expr, ExprOrigin, ExtractField, FuncExpr, FuncName,
-    SelectStmt, TableFilterKind,
+    SelectStmt, SqlKeyword, TableFilterKind,
 };
 use pgdorm_ir::{PgType, Value};
 use pyo3::exceptions::PyValueError;
@@ -71,6 +71,16 @@ impl PyExpr {
             table,
             column,
         })
+    }
+
+    #[staticmethod]
+    fn sql_keyword(name: &str) -> PyResult<Self> {
+        let kw = SqlKeyword::from_key(name).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "unknown niladic SQL keyword: {name:?} (expected one of: current_user, session_user, current_role, current_schema, current_catalog)"
+            ))
+        })?;
+        Ok(Self::wrap(Expr::SqlKeyword(kw)))
     }
 
     #[staticmethod]
