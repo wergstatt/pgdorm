@@ -6,14 +6,6 @@ from pgdorm.migrate._exec._adopt import (
 )
 from pgdorm.migrate._exec._app import MigrationApp
 from pgdorm.migrate._exec._backfill import backfill_batches
-from pgdorm.migrate._exec._batch import (
-    HazardPolicy,
-    ManagedScope,
-    MigrationPolicy,
-    introspect_for_tables,
-    plan_with_snapshot,
-    unpack_schema_source,
-)
 from pgdorm.migrate._exec._dry_run import (
     PlannedMigrationUpgrade,
     UpgradeDryRunPlan,
@@ -31,6 +23,18 @@ from pgdorm.migrate._exec._ledger import (
     migration_history,
     migration_steps,
     record_step,
+)
+from pgdorm.migrate._exec._policy import (
+    HazardPolicy,
+    ManagedScope,
+    MigrationPolicy,
+    MigrationTarget,
+    PlanExecutionSpec,
+    StepRecordEvent,
+    introspect_for_tables,
+    plan_with_snapshot,
+    resolve_target,
+    unpack_schema_source,
 )
 from pgdorm.migrate._exec._runner import (
     apply_ddl,
@@ -74,8 +78,11 @@ __all__ = [
     "MigrationRecord",
     "MigrationStatus",
     "MigrationStepRecord",
+    "MigrationTarget",
+    "PlanExecutionSpec",
     "PlannedMigrationUpgrade",
     "SnapshotTables",
+    "StepRecordEvent",
     "UpgradeDryRunPlan",
     "UpgradeStepGroup",
     "_group_steps",
@@ -103,6 +110,7 @@ __all__ = [
     "plan_with_snapshot",
     "record_step",
     "resolve_managed_schemas",
+    "resolve_target",
     "sync_schema",
     "type_tables",
     "unpack_schema_source",

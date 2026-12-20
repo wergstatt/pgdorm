@@ -15,11 +15,6 @@ from pgdorm.migrate._catalog import (
     parse_cross_boundary_fk_rows,
     raise_if_fk_violations,
 )
-from pgdorm.migrate._exec._batch import (
-    HazardPolicy,
-    MigrationPolicy,
-    unpack_schema_source,
-)
 from pgdorm.migrate._exec._ledger import (
     _applied_and_failed_query,
     _applied_query,
@@ -31,8 +26,15 @@ from pgdorm.migrate._exec._ledger import (
     list_applied,
     list_applied_and_failed,
 )
+from pgdorm.migrate._exec._policy import (
+    DEFAULT_POLICY,
+    HazardPolicy,
+    MigrationPolicy,
+    MigrationTarget,
+    unpack_schema_source,
+)
 from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord, MigrationStatusType
-from pgdorm.migrate._exec._step_exec import enforce_hazards
+from pgdorm.migrate._exec._step_groups import enforce_hazards
 from pgdorm.migrate._exec._verify import (
     check_migration_ops_fk_closure,
     resolve_managed_schemas,
@@ -46,11 +48,10 @@ from pgdorm.migrate._plan import (
     compute_checksum,
     validate_migration_versions,
 )
-from pgdorm.model import AnyTable, FrozenRegistry, Registry
 from pgdorm.query import Select
 from pgdorm.runtime import Pool, ReadPool
 
-_DEFAULT_POLICY = MigrationPolicy()
+_DEFAULT_POLICY = DEFAULT_POLICY
 
 
 class _Unset:
@@ -318,9 +319,7 @@ async def prepare_pending_plans(
     pool: ReadPool,
     migrations: Sequence[Migration],
     *,
-    schema: str | None = None,
-    schemas: Sequence[str] | None = None,
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    target: MigrationTarget,
     to: str | None = None,
     policy: MigrationPolicy = _DEFAULT_POLICY,
     dry_run: bool = False,
@@ -334,11 +333,11 @@ async def prepare_pending_plans(
     """Validate, check FK closure, and compile pending migrations (shared by upgrade & dry-run)."""
     caller = "plan_upgrade" if dry_run else "upgrade_schema"
     validate_migrations(migrations, caller=caller)
-    phys_tables, _, _ = unpack_schema_source(tables)
-    eff_schemas = _effective_schemas(schemas, policy)
+    phys_tables, _, _ = unpack_schema_source(target.tables)
+    eff_schemas = _effective_schemas(target.schemas, policy)
     all_ops = _collect_chain_ops(migrations)
     target_schema = resolve_schema(
-        pool, schema, tables=phys_tables, schemas=eff_schemas, ops=all_ops
+        pool, target.schema, tables=phys_tables, schemas=eff_schemas, ops=all_ops
     )
     managed = resolve_managed_schemas(target_schema, phys_tables, eff_schemas, ops=all_ops)
     all_records, live_violations = await _fetch_records_and_fks(

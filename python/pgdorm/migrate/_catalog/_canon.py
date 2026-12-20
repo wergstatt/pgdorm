@@ -22,11 +22,7 @@ from pgdorm.migrate._catalog._canon_ddl import (
     clear_canon_cache,
 )
 from pgdorm.migrate._catalog._from_pg_tables import strip_check_wrapper
-from pgdorm.migrate._catalog._models import (
-    CreatePolicyDdlSpec,
-    is_builtin_pg_type,
-    normalize_sql_expr,
-)
+from pgdorm.migrate._catalog._models import CreatePolicyDdlSpec
 from pgdorm.migrate._catalog._models_objects import TableSnapshot
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAttrdef,
@@ -39,6 +35,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
 )
 from pgdorm.migrate._catalog._pooler import as_int, pooler_search_path
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
+from pgdorm.migrate._catalog._sql_norm import is_builtin_pg_type, normalize_sql_expr
 from pgdorm.query import func, select
 from pgdorm.runtime import PipeHandle, Pipeline, Pool, Transaction
 
@@ -324,6 +321,14 @@ def _has_non_builtin_col_type(tbl: TableSnapshot) -> bool:
     return any(not is_builtin_pg_type(c.pg_type) for c in tbl.columns)
 
 
+def _uses_trgm_opclass(tbl: TableSnapshot) -> bool:
+    return any(
+        oc is not None and oc.rsplit(".", 1)[-1].lower() in ("gin_trgm_ops", "gist_trgm_ops")
+        for idx in tbl.indexes
+        for oc in idx.opclasses
+    )
+
+
 async def canonicalize_snapshot_with_pg(
     pool: Pool,
     desired: SchemaSnapshot,
@@ -350,7 +355,8 @@ async def canonicalize_snapshot_with_pg(
     results: dict[str, _CanonTableResult] = {}
     uncached: list[tuple[str, TableSnapshot, _CanonCacheKey]] = []
     for tname, tbl in targets:
-        cache_key = (ver, search_path, desired.schema, has_pg_trgm, _table_ddl_key(tbl))
+        tbl_trgm = has_pg_trgm if _uses_trgm_opclass(tbl) else True
+        cache_key = (ver, search_path, desired.schema, tbl_trgm, _table_ddl_key(tbl))
         if (cached := _CANON_CACHE.get(cache_key)) is not None:
             results[tname] = cached
         else:

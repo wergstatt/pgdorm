@@ -26,13 +26,14 @@ from pgdorm.migrate._catalog._ext_filter import (
 )
 from pgdorm.migrate._catalog._from_pg import introspect_schema, introspect_schemas
 from pgdorm.migrate._catalog._from_tables import merge_extension_specs, snapshot_from_tables
-from pgdorm.migrate._catalog._ident_norm import normalize_opclass
+from pgdorm.migrate._catalog._ident_norm import (
+    normalize_opclass,
+    peel_array_suffix,
+    split_type_schema,
+)
 from pgdorm.migrate._catalog._models import (
-    CHAR_LEN_RE,
-    NUMERIC_PREC_RE,
     PG_MAX_IDENT_BYTES,
     PGDORM_SCHEMA,
-    VARCHAR_LEN_RE,
     ChecksumMismatchError,
     CreateCollationDdlSpec,
     CreatePolicyDdlSpec,
@@ -51,15 +52,6 @@ from pgdorm.migrate._catalog._models import (
     MigrationStatusEnum,
     _ToDictMixin,
     dataclass_to_json_dict,
-    is_builtin_pg_type,
-    normalize_pg_type,
-    normalize_pg_type_for_schema,
-    normalize_sql_expr,
-    normalize_sql_sig,
-    peel_array_suffix,
-    split_type_schema,
-    validate_opclass,
-    validate_sql_fragment,
 )
 from pgdorm.migrate._catalog._models_objects import (
     CheckSnapshot,
@@ -113,6 +105,18 @@ from pgdorm.migrate._catalog._snapshot import (
     SchemaSnapshot,
     UnsafeMigrationError,
     normalize_storage_param_value,
+)
+from pgdorm.migrate._catalog._sql_norm import (
+    CHAR_LEN_RE,
+    NUMERIC_PREC_RE,
+    VARCHAR_LEN_RE,
+    is_builtin_pg_type,
+    normalize_pg_type,
+    normalize_pg_type_for_schema,
+    normalize_sql_expr,
+    normalize_sql_sig,
+    validate_opclass,
+    validate_sql_fragment,
 )
 
 __all__ = [

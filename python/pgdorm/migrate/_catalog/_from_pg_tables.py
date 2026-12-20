@@ -7,7 +7,6 @@ from dataclasses import dataclass, replace
 
 from pgdorm.enums import PartitionStrategy
 from pgdorm.migrate._catalog._ext_filter import IntrospectedRel, classify_table_indexes
-from pgdorm.migrate._catalog._models import normalize_sql_expr
 from pgdorm.migrate._catalog._models_objects import (
     CheckSnapshot,
     ExcludeSnapshot,
@@ -25,6 +24,7 @@ from pgdorm.migrate._catalog._pooler import (
     decode_confdeltype,
     parse_exclude_condef,
 )
+from pgdorm.migrate._catalog._sql_norm import normalize_sql_expr
 from pgdorm.model import AnyTable
 from pgdorm.query import ResultRow
 

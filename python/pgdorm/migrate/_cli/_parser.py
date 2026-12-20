@@ -1,17 +1,24 @@
-import importlib.metadata
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from cyclopts import App, Group, Parameter
+from cyclopts import App, Parameter
 
-from pgdorm.enums import PoolMode
-from pgdorm.migrate._cli._config import normalize_schemas
+from pgdorm.migrate._cli._parser_opts import (
+    CORE_GROUP,
+    DEFAULT_APP_OPTIONS,
+    DEFAULT_DB_OPTIONS,
+    GROUPS_GROUP,
+    AllowBreaking,
+    AllowDestructive,
+    AppOptions,
+    DbOptions,
+    ParsedCli,
+    pgdorm_version,
+)
 from pgdorm.migrate._cli._types import (
     AdoptCmd,
     BaselineCmd,
-    CliCmd,
     CommonOptions,
     DoctorCmd,
     DriftCmd,
@@ -27,131 +34,23 @@ from pgdorm.migrate._cli._types import (
     UpgradeCmd,
 )
 
-_CONN_GROUP = Group("Connection & Project Options", sort_key=20)
-_CORE_GROUP = Group("Core Commands", sort_key=-20)
-_GROUPS_GROUP = Group("Command Groups", sort_key=-10)
-
-
-def _pgdorm_version() -> str:
-    try:
-        return importlib.metadata.version("pgdorm")
-    except importlib.metadata.PackageNotFoundError:  # pragma: no cover - uninstalled source tree
-        return "0.0.0+dev"
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ParsedCli:
-    common: CommonOptions
-    cmd: CliCmd
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DbOptions:
-    config: Annotated[
-        Path | None,
-        Parameter(group=_CONN_GROUP, help="Path to pyproject.toml containing [tool.pgdorm]."),
-    ] = None
-    dsn: Annotated[
-        str | None,
-        Parameter(
-            group=_CONN_GROUP, help="PostgreSQL DSN (default: $DATABASE_URL or [tool.pgdorm].dsn)."
-        ),
-    ] = None
-    schema: Annotated[
-        tuple[str, ...],
-        Parameter(
-            name="--schema",
-            negative="",
-            group=_CONN_GROUP,
-            help="Target PostgreSQL schema (repeatable or comma-separated).",
-        ),
-    ] = ()
-    ignore_table: Annotated[
-        tuple[str, ...],
-        Parameter(
-            name="--ignore-table",
-            negative="",
-            group=_CONN_GROUP,
-            help="Table name to leave untouched during introspection/diffing (repeatable).",
-        ),
-    ] = ()
-    pool_mode: Annotated[
-        PoolMode,
-        Parameter(
-            group=_CONN_GROUP, help="Connection pool mode (use 'transaction' for PgBouncer)."
-        ),
-    ] = PoolMode.DIRECT
-    as_json: Annotated[
-        bool, Parameter(name="--json", negative="", group=_CONN_GROUP, help="Emit JSON output.")
-    ] = False
-    migrations_dir: Annotated[
-        Path | None,
-        Parameter(name="--dir", group=_CONN_GROUP, help="Override migrations directory."),
-    ] = None
-    prepared_statements: Annotated[
-        bool,
-        Parameter(
-            name=(),
-            negative="--no-prepared-statements",
-            group=_CONN_GROUP,
-            help="Run with unnamed statements (for max_prepared_statements=0 proxies).",
-        ),
-    ] = True
-
-    def to_common(self, *, app: str | None = None) -> CommonOptions:
-        schemas = normalize_schemas(self.schema)
-        return CommonOptions(
-            app=app,
-            config=self.config,
-            dsn=self.dsn,
-            schema=schemas[0] if schemas else None,
-            schemas=schemas,
-            ignore_tables=self.ignore_table,
-            pool_mode=self.pool_mode,
-            as_json=self.as_json,
-            migrations_dir=self.migrations_dir,
-            prepared_statements=self.prepared_statements,
-        )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AppOptions:
-    app: Annotated[
-        str | None,
-        Parameter(
-            group=_CONN_GROUP,
-            help="Dotted Python target 'module:attr' pointing to a `pgm.MigrationApp` "
-            "(default: [tool.pgdorm].app in pyproject.toml).",
-        ),
-    ] = None
-    db: Annotated[DbOptions, Parameter(name="*")] = DbOptions()
-
-    def to_common(self) -> CommonOptions:
-        return self.db.to_common(app=self.app)
-
-
-type _AllowDestructive = Annotated[
-    bool, Parameter(negative="", help="Permit DESTRUCTIVE operations.")
-]
-type _AllowBreaking = Annotated[bool, Parameter(negative="", help="Permit BREAKING operations.")]
-
 _APP = App(
     name="pgdorm",
     help="PostgreSQL self-hosted (_pgdorm) migration CLI for pgdorm.",
-    version=f"pgdorm {_pgdorm_version()}",
+    version=f"pgdorm {pgdorm_version()}",
     version_flags=("-V", "--version"),
 )
 _MIGRATION_APP = App(
     name="migration",
     help="Versioned migration authoring, upgrades, and history.",
-    group=_GROUPS_GROUP,
+    group=GROUPS_GROUP,
 )
 _APP.command(_MIGRATION_APP)
 
 
 @_APP.command(
     name="init",
-    group=_CORE_GROUP,
+    group=CORE_GROUP,
     help="Scaffold a starter pgdorm project layout (no DB connection required).",
 )
 def _cmd_init(
@@ -166,7 +65,7 @@ def _cmd_init(
 
 @_APP.command(
     name="doctor",
-    group=_CORE_GROUP,
+    group=CORE_GROUP,
     help="Probe live PostgreSQL compatibility (works without --app).",
 )
 def _cmd_doctor(
@@ -178,32 +77,36 @@ def _cmd_doctor(
             help="Also exercise pg_temp, UNNEST, and RETURNING OLD/NEW inside a rolled-back tx.",
         ),
     ] = False,
-    db: Annotated[DbOptions, Parameter(name="*")] = DbOptions(),
+    db: Annotated[DbOptions, Parameter(name="*")] = DEFAULT_DB_OPTIONS,
 ) -> ParsedCli:
     return ParsedCli(common=db.to_common(), cmd=DoctorCmd(write_probe=write_probe))
 
 
 @_APP.command(
     name="status",
-    group=_CORE_GROUP,
+    group=CORE_GROUP,
     help="Show latest applied migration, drift, and pending op count.",
 )
-def _cmd_status(*, opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions()) -> ParsedCli:
+def _cmd_status(
+    *, opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS
+) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=StatusCmd())
 
 
 @_APP.command(
     name="drift",
-    group=_CORE_GROUP,
+    group=CORE_GROUP,
     help="Compare last recorded _pgdorm snapshot hash against live pg_catalog "
     "(exit 2 on drift, 3 if no baseline; use 'plan' to compare against models).",
 )
-def _cmd_drift(*, opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions()) -> ParsedCli:
+def _cmd_drift(
+    *, opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS
+) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=DriftCmd())
 
 
 @_APP.command(
-    name="plan", group=_CORE_GROUP, help="Dry-run schema diff and print PostgreSQL compiled steps."
+    name="plan", group=CORE_GROUP, help="Dry-run schema diff and print PostgreSQL compiled steps."
 )
 def _cmd_plan(
     *,
@@ -215,23 +118,23 @@ def _cmd_plan(
         bool,
         Parameter(name="--sql", negative="", help="Emit pure reviewable SQL statements."),
     ] = False,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+    opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS,
 ) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=PlanCmd(title=title, check=check, as_sql=as_sql))
 
 
 @_APP.command(
-    name="sync", group=_CORE_GROUP, help="Zero-file declarative sync encoded directly in _pgdorm."
+    name="sync", group=CORE_GROUP, help="Zero-file declarative sync encoded directly in _pgdorm."
 )
 def _cmd_sync(
     *,
     title: Annotated[str, Parameter(help="Human title for the migration.")],
-    allow_destructive: _AllowDestructive = False,
-    allow_breaking: _AllowBreaking = False,
+    allow_destructive: AllowDestructive = False,
+    allow_breaking: AllowBreaking = False,
     allow_drift: Annotated[
         bool, Parameter(negative="", help="Proceed despite live catalog drift.")
     ] = False,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+    opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS,
 ) -> ParsedCli:
     return ParsedCli(
         common=opts.to_common(),
@@ -244,7 +147,7 @@ def _cmd_sync(
     )
 
 
-@_APP.command(name="baseline", group=_CORE_GROUP, help="Adopt an existing schema into _pgdorm.")
+@_APP.command(name="baseline", group=CORE_GROUP, help="Adopt an existing schema into _pgdorm.")
 def _cmd_baseline(
     *,
     title: Annotated[str, Parameter(help="Human title for the baseline entry.")] = "baseline",
@@ -254,14 +157,14 @@ def _cmd_baseline(
             help="Optional existing Migration version in app.migrations to mark as the baseline."
         ),
     ] = None,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+    opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS,
 ) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=BaselineCmd(title=title, as_of=as_of))
 
 
 @_APP.command(
     name="adopt",
-    group=_CORE_GROUP,
+    group=CORE_GROUP,
     help="Adopt an existing Alembic or Django schema into _pgdorm.",
 )
 def _cmd_adopt(
@@ -296,7 +199,7 @@ def _cmd_adopt(
         str | None,
         Parameter(help="Optional title for the baseline/initial migration."),
     ] = None,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+    opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS,
 ) -> ParsedCli:
     return ParsedCli(
         common=opts.to_common(),
@@ -368,7 +271,7 @@ def _cmd_migration_render(
             ),
         ),
     ] = False,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+    opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS,
 ) -> ParsedCli:
     return ParsedCli(
         common=opts.to_common(),
@@ -387,8 +290,8 @@ def _cmd_migration_render(
 @_MIGRATION_APP.command(name="upgrade", help="Apply code-defined `pgm.Migration` values.")
 def _cmd_migration_upgrade(
     *,
-    allow_destructive: _AllowDestructive = False,
-    allow_breaking: _AllowBreaking = False,
+    allow_destructive: AllowDestructive = False,
+    allow_breaking: AllowBreaking = False,
     allow_newer_migrations: Annotated[
         bool,
         Parameter(
@@ -425,7 +328,7 @@ def _cmd_migration_upgrade(
             help="Exit 2 when pending migrations exist (requires --dry-run).",
         ),
     ] = False,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+    opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS,
 ) -> ParsedCli:
     return ParsedCli(
         common=opts.to_common(),
@@ -443,7 +346,7 @@ def _cmd_migration_upgrade(
 
 @_MIGRATION_APP.command(name="history", help="Print DB-stored migration history.")
 def _cmd_migration_history(
-    *, opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions()
+    *, opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS
 ) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=HistoryCmd())
 
@@ -468,7 +371,7 @@ def _cmd_migration_rebase(
             help="Specific local migration version(s) to rebase (repeatable).",
         ),
     ] = (),
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+    opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS,
 ) -> ParsedCli:
     return ParsedCli(
         common=opts.to_common(),
@@ -497,7 +400,7 @@ def _cmd_migration_squash(
             help="Allow squashing migrations already recorded as live-applied VERSIONED.",
         ),
     ] = False,
-    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+    opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS,
 ) -> ParsedCli:
     return ParsedCli(
         common=opts.to_common(),

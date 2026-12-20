@@ -17,24 +17,20 @@ from pgdorm.migrate._plan._ops_column import (
 )
 from pgdorm.migrate._plan._ops_constraint import (
     AddCheck,
-    AddExclude,
     AddForeignKey,
     AddPrimaryKey,
-    AddTemporalConstraint,
     AddUnique,
+)
+from pgdorm.migrate._plan._ops_constraint_ext import (
+    AddExclude,
+    AddTemporalConstraint,
     AlterConstraintEnforced,
     DropConstraint,
     ValidateConstraint,
 )
 from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex, ReindexIndex
 from pgdorm.migrate._plan._ops_lifecycle import CreatePartitions
-from pgdorm.migrate._plan._ops_misc import (
-    CreatePolicy,
-    DisableRls,
-    DropPolicy,
-    EnableRls,
-    ForceRls,
-)
+from pgdorm.migrate._plan._ops_misc import CreatePolicy
 from pgdorm.migrate._plan._ops_objects import (
     AnalyzeTable,
     CreateCollation,
@@ -46,16 +42,15 @@ from pgdorm.migrate._plan._ops_objects import (
 )
 from pgdorm.migrate._plan._ops_rbac import (
     AlterDefaultPrivileges,
-    CreateRole,
-    GrantRole,
     GrantSchema,
     GrantSchemaSequences,
     GrantTable,
-    RevokeRole,
     RevokeSchema,
     RevokeSchemaSequences,
     RevokeTable,
 )
+from pgdorm.migrate._plan._ops_rbac_roles import CreateRole, GrantRole, RevokeRole
+from pgdorm.migrate._plan._ops_rls import DisableRls, DropPolicy, EnableRls, ForceRls
 from pgdorm.migrate._plan._ops_table import (
     CreateSchema,
     CreateTable,

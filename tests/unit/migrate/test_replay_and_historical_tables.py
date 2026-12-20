@@ -144,6 +144,17 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
             pgm.GrantTable(
                 table="scratch_sch.scratch", role="app_rw", privileges=(Privilege.SELECT,)
             ),
+            pgm.GrantTable(table="app.account", role="app_rw", privileges=(Privilege.SELECT,)),
+            pgm.GrantSchema(schema="scratch_sch", role="app_rw", privileges=(Privilege.USAGE,)),
+            pgm.CreateTable(
+                table=pgm.TableSnapshot(
+                    name="scratch_orphan",
+                    schema="scratch_sch",
+                    columns=(pgm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),),
+                )
+            ),
+            pgm.GrantTable(table="app.status_type", role="app_rw", privileges=(Privilege.SELECT,)),
+            pgm.RevokeTable(table="app.status_type", role="app_rw", privileges=(Privilege.SELECT,)),
         ),
     )
     m2 = pgm.Migration(
@@ -309,6 +320,8 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
     )
     assert grants[("app_rw", GrantTargetKind.DEFAULT_TABLES, "app", None)] == (Privilege.SELECT,)
     assert grants[("app_rw", GrantTargetKind.DEFAULT_SEQUENCES, "app", None)] == (Privilege.USAGE,)
+    assert grants[("app_rw", GrantTargetKind.TABLE, "app", "ledger_account")] == (Privilege.SELECT,)
+    assert ("app_rw", GrantTargetKind.TABLE, "app", "status_type") not in grants
 
     # Error branches: unknown table / unknown column
     bad_tbl = pgm.Migration(
@@ -463,6 +476,72 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
     assert "--offline" in err_msg
     assert "--from-empty" in err_msg
 
+    # Auto-offline without --dir uses app.migrations_path; --offline with empty --dir falls back
+    rc_auto, out_auto, err_auto = await _invoke(
+        capsys,
+        "migration",
+        "render",
+        "--title",
+        "auto_no_dir",
+        "--app",
+        "offline_evol_app:APP",
+        "--config",
+        str(tmp_path / "missing.toml"),
+    )
+    assert rc_auto == 0, err_auto
+    assert "ops=()," in out_auto
+
+    rc_empty, out_empty, err_empty = await _invoke(
+        capsys,
+        "migration",
+        "render",
+        "--offline",
+        "--title",
+        "empty_dir_fallback",
+        "--dir",
+        str(empty_dir),
+        "--app",
+        "offline_evol_app:APP",
+        "--config",
+        str(tmp_path / "missing.toml"),
+    )
+    assert rc_empty == 0, err_empty
+    assert "Wrote " in out_empty
+    assert '"region"' in next(empty_dir.glob("*.py")).read_text(encoding="utf-8")
+
+    # Inline app.migrations auto-triggers offline render without --dir or DSN
+    inline_mod = tmp_path / "inline_mig_app.py"
+    inline_mod.write_text(
+        "import pgdorm as pg\n"
+        "import pgdorm.migrate as pgm\n"
+        "from tests.test_support.dorm import Region\n\n"
+        "_P = pgm.MigrationApp(pg.Registry(Region), schema='core').plan_offline("
+        "title='inline_init', from_empty=True)\n"
+        "_M = pgm.Migration(version=_P.version, title=_P.title, ops=_P.ops)\n"
+        "APP = pgm.MigrationApp(pg.Registry(Region), schema='core', migrations=(_M,))\n",
+        encoding="utf-8",
+    )
+    rc_inline, out_inline, err_inline = await _invoke(
+        capsys,
+        "migration",
+        "render",
+        "--title",
+        "inline_noop",
+        "--app",
+        "inline_mig_app:APP",
+        "--config",
+        str(tmp_path / "missing.toml"),
+    )
+    assert rc_inline == 0, err_inline
+    assert "ops=()," in out_inline
+
+    # plan_offline enforces closed-world FK boundary (Room in ops references Dormitory in core)
+    bad_scope_app = pgm.MigrationApp(
+        pg.Registry(Room), schemas=("ops",), schema="ops", migrations_dir=mig_dir
+    )
+    with pytest.raises(pgm.MigrationError, match="Closed-world FK boundary violation"):
+        bad_scope_app.plan_offline(title="bad_fk_boundary", from_empty=True)
+
 
 def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
     rich_tbl = pgm.TableSnapshot(
@@ -476,27 +555,46 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
             pgm.ColumnSnapshot(name="ratio", pg_type="numeric(10,2)"),
             pgm.ColumnSnapshot(name="tags", pg_type="text[]"),
             pgm.ColumnSnapshot(name="payload", pg_type="jsonb", nullable=True),
+            pgm.ColumnSnapshot(name="payload_list", pg_type="jsonb[]", nullable=True),
             pgm.ColumnSnapshot(name="raw_json", pg_type="json", nullable=True),
             pgm.ColumnSnapshot(name="raw_json_list", pg_type="json[]", nullable=True),
             pgm.ColumnSnapshot(name="span", pg_type="daterange", nullable=True),
             pgm.ColumnSnapshot(name="vec", pg_type="vector(3)", nullable=True),
             pgm.ColumnSnapshot(
-                name="computed", pg_type="integer", generated_expr="1 + 1", generated_stored=True
+                name="computed",
+                pg_type="integer",
+                generated_expr="1 + 1",
+                generated_stored=True,
+                server_managed=True,
             ),
             pgm.ColumnSnapshot(name="created_at", pg_type="timestamptz", default_sql="now()"),
         ),
-        primary_key_columns=("audit_type_id",),
-        unique_constraints=(pgm.UniqueSnapshot(name="uq_audit_code", columns=("code",)),),
-        indexes=(pgm.IndexSnapshot(name="ix_audit_code", columns=("code",)),),
+        primary_key_columns=("audit_type_id", "stale_pk_col"),
+        unique_constraints=(
+            pgm.UniqueSnapshot(name="uq_audit_code", columns=("code",)),
+            pgm.UniqueSnapshot(name="uq_stale_col", columns=("stale_col",)),
+        ),
+        indexes=(
+            pgm.IndexSnapshot(name="ix_audit_code", columns=("code",)),
+            pgm.IndexSnapshot(name="ix_audit_lower", columns=("expr_0",), exprs=("lower(code)",)),
+        ),
     )
     snap = pgm.SchemaSnapshot(schema="vault", schemas=("vault",), tables={"audit_type": rich_tbl})
 
     Hist = pgm.historical_table(rich_tbl)
     assert Hist.__pg_table__ == "audit_type"
     assert Hist.__pg_schema__ == "vault"
-    assert Hist.__pg_pk_order__ == ("audit_type_id",)
+    assert Hist.__pg_pk_order__ == ("audit_type_id", "stale_pk_col")
     assert Hist.__pg_read_only__ is False
     assert set(Hist.__pg_columns__) == {c.name for c in rich_tbl.columns}
+    assert Hist.__pg_columns__["computed"].server_managed is True
+    payload_dec = Hist.__pg_columns__["payload"].type_decorator
+    assert isinstance(payload_dec, pg.TypeDecorator)
+    assert payload_dec.process_result_value('{"a": [1, true, null, {"b": "x"}]}') == {
+        "a": [1, True, None, {"b": "x"}]
+    }
+    assert payload_dec.process_result_value({"already": 1}) == {"already": 1}
+    assert Hist.__pg_columns__["payload_list"].type_decorator is None
     assert Hist.__pg_columns__["raw_json"].pg_type == "json"
     raw_json_dec = Hist.__pg_columns__["raw_json"].type_decorator
     assert isinstance(raw_json_dec, pg.TypeDecorator)
@@ -545,6 +643,9 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
         pgm.historical_table(snap)
     with pytest.raises(KeyError, match="not found"):
         pgm.historical_table(snap, "missing")
+    with pytest.raises(KeyError, match="not found"):
+        pgm.historical_table(snap, "other_schema.audit_type")
+
     # Multi-schema lookup disambiguates same bare table name across schemas
     t_pub = pgm.TableSnapshot(
         name="event",

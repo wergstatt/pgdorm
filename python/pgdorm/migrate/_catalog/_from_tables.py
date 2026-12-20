@@ -1,30 +1,26 @@
-from collections import defaultdict
 from collections.abc import Sequence
 
 from pgdorm._pgdorm import auto_fk_indexes, clamp_pg_ident, quote_ident
-from pgdorm.enums import IndexMethod, PartitionStrategy, Privilege
-from pgdorm.migrate._catalog._models import normalize_pg_type, normalize_sql_expr
+from pgdorm.enums import IndexMethod, PartitionStrategy
+from pgdorm.migrate._catalog._from_tables_rbac import expand_roles_and_grants, merge_roles
 from pgdorm.migrate._catalog._models_objects import (
     CheckSnapshot,
     ColumnSnapshot,
     ExcludeSnapshot,
     FkSnapshot,
-    GrantSnapshot,
     IndexSnapshot,
     PartitionSnapshot,
     PolicySnapshot,
-    RoleSnapshot,
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
-from pgdorm.migrate.enums import GrantTargetKind
+from pgdorm.migrate._catalog._sql_norm import normalize_pg_type, normalize_sql_expr
 from pgdorm.model import (
     AnyTable,
     Extension,
     FrozenRegistry,
-    Grant,
     Registry,
     Role,
     SchemaLintError,
@@ -44,17 +40,6 @@ from pgdorm.model import (
 _SIMPLE_ON_DELETE: frozendict[str, str] = frozendict(
     {"cascade": "CASCADE", "restrict": "RESTRICT", "set_default": "SET DEFAULT"}
 )
-_ALL_TABLE_PRIVS: tuple[Privilege, ...] = (
-    Privilege.DELETE,
-    Privilege.INSERT,
-    Privilege.REFERENCES,
-    Privilege.SELECT,
-    Privilege.TRIGGER,
-    Privilege.TRUNCATE,
-    Privilege.UPDATE,
-)
-_ALL_SEQUENCE_PRIVS: tuple[Privilege, ...] = (Privilege.SELECT, Privilege.UPDATE, Privilege.USAGE)
-_DEFAULT_SEQUENCE_PRIVS: tuple[Privilege, ...] = (Privilege.SELECT, Privilege.USAGE)
 
 
 def _canonical_on_delete(action: str | None, cols: tuple[str, ...]) -> str | None:
@@ -276,132 +261,6 @@ def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
     )
 
 
-def _expand_privs(privs: tuple[Privilege, ...], *, target_kind: GrantTargetKind) -> set[Privilege]:
-    out: set[Privilege] = set()
-    for p in privs:
-        if p is Privilege.ALL:
-            out.update(_ALL_TABLE_PRIVS if "table" in target_kind else _ALL_SEQUENCE_PRIVS)
-        else:
-            out.add(p)
-    return out
-
-
-def _expand_tables_grant(
-    grant: Grant,
-    *,
-    role_name: str,
-    tables_by_schema: dict[str, list[str]],
-    schemas_with_identity: set[str],
-    merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]],
-) -> None:
-    sch = grant.schema_name
-    tprivs = _expand_privs(grant.privileges, target_kind=GrantTargetKind.TABLE)
-    for tbl_name in tables_by_schema.get(sch, ()):
-        merged[(role_name, GrantTargetKind.TABLE, sch, tbl_name)].update(tprivs)
-    if grant.include_schema:
-        merged[(role_name, GrantTargetKind.SCHEMA, sch, None)].add(Privilege.USAGE)
-    if grant.include_sequences and sch in schemas_with_identity:
-        merged[(role_name, GrantTargetKind.SEQUENCES, sch, None)].update(_DEFAULT_SEQUENCE_PRIVS)
-    if grant.default_privileges:
-        merged[(role_name, GrantTargetKind.DEFAULT_TABLES, sch, None)].update(tprivs)
-        if grant.include_sequences:
-            merged[(role_name, GrantTargetKind.DEFAULT_SEQUENCES, sch, None)].update(
-                _DEFAULT_SEQUENCE_PRIVS
-            )
-
-
-def _expand_grant_into(
-    grant: Grant,
-    *,
-    role_name: str,
-    tables_by_schema: dict[str, list[str]],
-    schemas_with_identity: set[str],
-    merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]],
-) -> None:
-    sch = grant.schema_name
-    if grant.kind == "schema":
-        merged[(role_name, GrantTargetKind.SCHEMA, sch, None)].update(
-            _expand_privs(grant.privileges, target_kind=GrantTargetKind.SCHEMA)
-        )
-        if grant.include_sequences and sch in schemas_with_identity:
-            merged[(role_name, GrantTargetKind.SEQUENCES, sch, None)].update(
-                _DEFAULT_SEQUENCE_PRIVS
-            )
-    elif grant.kind == "table":
-        merged[(role_name, GrantTargetKind.TABLE, sch, grant.table_name)].update(
-            _expand_privs(grant.privileges, target_kind=GrantTargetKind.TABLE)
-        )
-    elif grant.kind == "tables":
-        _expand_tables_grant(
-            grant,
-            role_name=role_name,
-            tables_by_schema=tables_by_schema,
-            schemas_with_identity=schemas_with_identity,
-            merged=merged,
-        )
-    elif grant.kind == "sequences":  # pragma: no branch - closed GrantKind union
-        merged[(role_name, GrantTargetKind.SEQUENCES, sch, None)].update(
-            _expand_privs(grant.privileges, target_kind=GrantTargetKind.SEQUENCES)
-        )
-
-
-def _expand_roles_and_grants(
-    roles: Sequence[Role],
-    table_snaps: dict[str, TableSnapshot],
-    *,
-    default_schema: str,
-) -> tuple[tuple[RoleSnapshot, ...], tuple[GrantSnapshot, ...]]:
-    if not roles:
-        return (), ()
-    tables_by_schema: dict[str, list[str]] = defaultdict(list)
-    schemas_with_identity: set[str] = set()
-    for tbl in table_snaps.values():
-        eff_sch = tbl.schema or default_schema
-        tables_by_schema[eff_sch].append(tbl.name)
-        if any(c.identity for c in tbl.columns):
-            schemas_with_identity.add(eff_sch)
-    merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]] = defaultdict(set)
-    role_snaps = tuple(RoleSnapshot(name=r.name) for r in sorted(roles, key=lambda r: r.name))
-    for role in roles:
-        for grant in role.grants:
-            _expand_grant_into(
-                grant,
-                role_name=role.name,
-                tables_by_schema=tables_by_schema,
-                schemas_with_identity=schemas_with_identity,
-                merged=merged,
-            )
-    grant_snaps = tuple(
-        GrantSnapshot(
-            role=r,
-            target_kind=kind,
-            schema=sch,
-            table=tbl_name,
-            privileges=tuple(sorted(privs)),
-        )
-        for (r, kind, sch, tbl_name), privs in sorted(
-            merged.items(), key=lambda item: (item[0][0], item[0][1], item[0][2], item[0][3] or "")
-        )
-        if privs  # pragma: no branch
-    )
-    return role_snaps, grant_snaps
-
-
-def _merge_roles(base: Sequence[Role], extra: Sequence[Role]) -> tuple[Role, ...]:
-    by_name: dict[str, Role] = {}
-    out: list[Role] = []
-    for role in (*base, *extra):
-        prev = by_name.get(role.name)
-        if prev is None:
-            by_name[role.name] = role
-            out.append(role)
-        elif prev != role:
-            raise SchemaLintError(
-                f"Conflicting pg.Role definitions for {role.name!r} in snapshot_from_tables()."
-            )
-    return tuple(out)
-
-
 def merge_extension_specs(*sources: Sequence[Extension | str]) -> tuple[Extension, ...]:
     """Merge declared and auto-detected extensions into sorted unique `Extension` specs."""
     by_name: dict[str, Extension] = {}
@@ -445,7 +304,7 @@ def snapshot_from_tables(
 ) -> SchemaSnapshot:
     """Convert `pg.Table` classes or a `pg.Registry` into a canonical `SchemaSnapshot`."""
     phys_tables, reg_roles, reg_extensions = _unpack_snapshot_inputs(tables)
-    all_roles = _merge_roles(reg_roles, roles)
+    all_roles = merge_roles(reg_roles, roles)
     validate_schema_set(phys_tables, roles=all_roles)
     active = [
         tbl
@@ -466,9 +325,7 @@ def snapshot_from_tables(
         for eff_schema in (tbl.__pg_schema__ or schema,)
         for snap in (_snapshot_one_table(tbl, eff_schema),)
     }
-    role_snaps, grant_snaps = _expand_roles_and_grants(
-        all_roles, table_snaps, default_schema=schema
-    )
+    role_snaps, grant_snaps = expand_roles_and_grants(all_roles, table_snaps, default_schema=schema)
     all_exts = merge_extension_specs(
         required_extension_specs(phys_tables), reg_extensions, extensions
     )

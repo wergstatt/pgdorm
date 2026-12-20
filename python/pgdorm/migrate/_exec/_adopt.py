@@ -7,8 +7,8 @@ from functools import cache
 from pathlib import Path
 
 from pgdorm.migrate._catalog import MigrationError
-from pgdorm.migrate._exec._batch import unpack_schema_source
 from pgdorm.migrate._exec._ledger import read_ledger, table_exists
+from pgdorm.migrate._exec._policy import unpack_schema_source
 from pgdorm.migrate._exec._runner import baseline_schema
 from pgdorm.migrate._exec._schema import LegacyMigrationRecord, MigrationRecord
 from pgdorm.migrate._exec._verify import require_write_pool, resolve_schema
