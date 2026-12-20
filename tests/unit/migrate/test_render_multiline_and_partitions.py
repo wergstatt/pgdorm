@@ -233,3 +233,153 @@ def test_create_partitions_spec_compile_order_render_and_validation() -> None:
         )
     with pytest.raises(ValueError, match="at least one partition specification"):
         pgm.CreatePartitions(table="t", partitions=())
+
+
+def test_append_only_trigger_ops_compile_order_render_replay_and_validation() -> None:
+    create_trg = pgm.CreateAppendOnlyTrigger(table=DoorEvent)
+    assert create_trg.table == "security.door_event"
+    assert create_trg.name == "trg_door_event_append_only"
+    assert create_trg.function_name == "fn_door_event_append_only"
+    assert create_trg.message is None
+    assert create_trg.schema is None
+
+    drop_trg = pgm.DropAppendOnlyTrigger(table=DoorEvent)
+    assert drop_trg.table == "security.door_event"
+    assert drop_trg.name == "trg_door_event_append_only"
+    assert drop_trg.function_name == "fn_door_event_append_only"
+    assert drop_trg.if_exists is True
+
+    # Topological ordering: CreateTable -> DropAppendOnlyTrigger -> CreateAppendOnlyTrigger
+    log_snap = pgm.snapshot_from_tables(DoorEvent, schema="security").tables["door_event"]
+    create_tbl = pgm.CreateTable(table=log_snap)
+    ordered = pgm.order_ops_by_dependencies((create_trg, create_tbl), schema="security")
+    assert [op.op_kind for op in ordered] == ["create_table", "create_append_only_trigger"]
+
+    reinstall_ordered = pgm.order_ops_by_dependencies(
+        (create_trg, drop_trg, create_tbl), schema="security"
+    )
+    assert [op.op_kind for op in reinstall_ordered] == [
+        "create_table",
+        "drop_append_only_trigger",
+        "create_append_only_trigger",
+    ]
+
+    # Compile defaults (new table -> SAFE) and hostile custom message (existing -> LOCK_SENSITIVE)
+    new_plan = pgm.compile_plan(
+        (create_tbl, create_trg),
+        schema="security",
+        version="20261220_aaaab1",
+        title="install_append_only",
+    )
+    trg_steps = [s for s in new_plan.steps if s.op_kind == "create_append_only_trigger"]
+    assert len(trg_steps) == 2
+    assert trg_steps[0].lock_mode is pgm.LockMode.NONE
+    assert trg_steps[1].lock_mode is pgm.LockMode.SHARE_ROW_EXCLUSIVE
+    assert trg_steps[1].hazard_level is pgm.HazardLevel.SAFE
+    assert "CREATE OR REPLACE FUNCTION security.fn_door_event_append_only()" in (
+        trg_steps[0].sql or ""
+    )
+    assert "SET search_path = ''" in (trg_steps[0].sql or "")
+    assert "BEFORE UPDATE OR DELETE ON security.door_event" in (trg_steps[1].sql or "")
+
+    custom_create = pgm.CreateAppendOnlyTrigger(
+        table="audit_events",
+        schema="compliance",
+        name="trg_audit_immutable",
+        function_name="fn_audit_immutable",
+        message="$pgdorm$ Don't mutate audit_events!",
+    )
+    custom_drop = pgm.DropAppendOnlyTrigger(
+        table="audit_events",
+        schema="compliance",
+        name="trg_audit_immutable",
+        function_name="fn_audit_immutable",
+        if_exists=False,
+    )
+    existing_plan = pgm.compile_plan(
+        (custom_create,),
+        schema="public",
+        version="20261220_aaaab2",
+        title="custom_append_only",
+    )
+    assert existing_plan.steps[1].hazard_level is pgm.HazardLevel.LOCK_SENSITIVE
+    assert existing_plan.steps[1].retry_on_lock_timeout is True
+    assert "$pgdorm_1$" in (existing_plan.steps[0].sql or "")
+
+    drop_plan = pgm.compile_plan(
+        (custom_drop,),
+        schema="public",
+        version="20261220_aaaab3",
+        title="drop_append_only",
+    )
+    assert any(
+        h.code == "drop_append_only_trigger" and h.level is pgm.HazardLevel.BREAKING
+        for h in drop_plan.hazards
+    )
+    assert drop_plan.steps[0].sql == "DROP TRIGGER trg_audit_immutable ON compliance.audit_events"
+    assert drop_plan.steps[1].sql == "DROP FUNCTION compliance.fn_audit_immutable()"
+    assert drop_plan.steps[0].lock_mode is pgm.LockMode.ACCESS_EXCLUSIVE
+
+    # Overlong custom trigger & function names trigger identifier_too_long hazards
+    long_op = pgm.CreateAppendOnlyTrigger(
+        table="audit_events",
+        name="trg_" + "a" * 64,
+        function_name="fn_" + "b" * 64,
+    )
+    long_plan = pgm.compile_plan((long_op,), schema="public")
+    assert sum(1 for h in long_plan.hazards if h.code == "identifier_too_long") == 2
+
+    # Multi-line rendering & replay round-trip cleanly (including mixed-quote Ruff parity)
+    quote_plan = pgm.compile_plan(
+        (
+            pgm.CreateAppendOnlyTrigger(
+                table="audit_events",
+                message='Don\'t mutate "audit"!',
+            ),
+            pgm.CreateAppendOnlyTrigger(
+                table="audit_notes",
+                message="Don't touch 'audit' \"now\"!",
+            ),
+        ),
+        schema="public",
+        version="20261220_aaaab5",
+        title="mixed_quotes",
+    )
+    quote_src = pgm.render_python_migration(quote_plan, var_name="M_QUOTES")
+    assert """message='Don\\'t mutate "audit"!'""" in quote_src
+    assert '''message="Don't touch 'audit' \\"now\\"!"''' in quote_src
+    assert _exec_migration(quote_src, "M_QUOTES").ops == quote_plan.ops
+
+    for plan, var in (
+        (new_plan, "M_TRG_NEW"),
+        (existing_plan, "M_TRG_CUST"),
+        (drop_plan, "M_TRG_DR"),
+    ):
+        src = pgm.render_python_migration(plan, var_name=var)
+        rehydrated = _exec_migration(src, var)
+        assert rehydrated.ops == plan.ops
+        assert rehydrated.checksum == plan.checksum
+
+    mig_replay = pgm.Migration(
+        version="20261220_aaaab4",
+        title="replay_append_only",
+        ops=(create_tbl, create_trg, drop_trg),
+    )
+    replayed = pgm.replay_migrations_to_snapshot((mig_replay,), schema="security")
+    assert "door_event" in replayed.tables
+
+    # Validation errors
+    with pytest.raises(ValueError, match="non-empty PostgreSQL identifier"):
+        pgm.CreateAppendOnlyTrigger(table="audit_events", name="  ")
+    with pytest.raises(ValueError, match="non-empty PostgreSQL identifier"):
+        pgm.CreateAppendOnlyTrigger(table="audit_events", function_name="fn\x00bad")
+    with pytest.raises(ValueError, match="non-empty string without NUL bytes"):
+        pgm.CreateAppendOnlyTrigger(table="audit_events", message="   ")
+    with pytest.raises(ValueError, match="non-empty string without NUL bytes"):
+        pgm.CreateAppendOnlyTrigger(table="audit_events", message="bad\x00msg")
+    with pytest.raises(ValueError, match="non-empty schema name"):
+        pgm.CreateAppendOnlyTrigger(table="audit_events", schema=" ")
+    with pytest.raises(ValueError, match="non-empty PostgreSQL identifier"):
+        pgm.DropAppendOnlyTrigger(table="audit_events", name="")
+    with pytest.raises(ValueError, match="non-empty schema name"):
+        pgm.DropAppendOnlyTrigger(table="audit_events", schema="bad\x00sch")

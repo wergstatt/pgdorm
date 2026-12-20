@@ -495,3 +495,81 @@ async def test_declarative_create_partitions_and_rendered_policy_live(
     assert alert.wing == "EAST"
     live_core = await pgm.introspect_schema(pg_db, "core")
     assert [p.name for p in live_core.tables["region"].policies] == ["region_read_all"]
+
+
+async def test_append_only_trigger_enforces_immutability_and_drops_cleanly(
+    pg_db: TestDB,
+    tmp_path: Path,
+) -> None:
+    """CreateAppendOnlyTrigger blocks UPDATE/DELETE in PG 19 and DropAppendOnlyTrigger lifts it."""
+    await pg_db.drop_schema("core", cascade=True)
+    reg = pg.Registry(Region)
+    base_ops = pgm.diff_snapshots(
+        pgm.SchemaSnapshot(schema="core", tables={}),
+        pgm.snapshot_from_tables(reg, schema="core"),
+    )
+    install_trg = pgm.CreateAppendOnlyTrigger(
+        table=Region,
+        message="Region ledger is append-only; mutations are forbidden.",
+    )
+    plan_v1 = pgm.compile_plan(
+        (*base_ops, install_trg),
+        schema="core",
+        version="20261221_000001",
+        title="region_append_only",
+    )
+    mig_dir = tmp_path / "append_only_migs"
+    mig_dir.mkdir()
+    src_v1 = pgm.render_python_migration(plan_v1)
+    assert "pgm.CreateAppendOnlyTrigger(" in src_v1
+    (mig_dir / f"{plan_v1.slug}.py").write_text(src_v1, encoding="utf-8")
+
+    drop_trg = pgm.DropAppendOnlyTrigger(table=Region)
+    plan_v2 = pgm.compile_plan(
+        (drop_trg,),
+        schema="core",
+        version="20261221_000002",
+        title="drop_region_append_only",
+    )
+    src_v2 = pgm.render_python_migration(plan_v2)
+    assert "pgm.DropAppendOnlyTrigger(" in src_v2
+    (mig_dir / f"{plan_v2.slug}.py").write_text(src_v2, encoding="utf-8")
+
+    m1, m2 = pgm.discover_migrations(mig_dir)
+    await pgm.upgrade_schema(pg_db, (m1,), schema="core", tables=reg)
+
+    # INSERT succeeds; UPDATE and DELETE fail with P0001 and our custom message
+    inserted = await pg_db.insert(Region(code="IMM", name="Immutable"))
+    with pytest.raises(pg.PostgresError, match="append-only; mutations are forbidden") as upd_exc:
+        await pg_db.execute(
+            pg.update(Region).where(Region.region_id == inserted.region_id).set(name="Tampered")
+        )
+    assert upd_exc.value.sqlstate == "P0001"
+
+    with pytest.raises(pg.PostgresError, match="append-only; mutations are forbidden") as del_exc:
+        await pg_db.execute(pg.delete(Region).where(Region.region_id == inserted.region_id))
+    assert del_exc.value.sqlstate == "P0001"
+
+    # Zero drift against model registry
+    drift = await pgm.check_drift(pg_db, schema="core", tables=reg)
+    assert drift.in_sync
+
+    # Dropping the trigger requires allow_breaking=True, then UPDATE & DELETE succeed
+    with pytest.raises(pgm.UnsafeMigrationError):
+        await pgm.upgrade_schema(pg_db, (m1, m2), schema="core", tables=reg)
+
+    await pgm.upgrade_schema(
+        pg_db,
+        (m1, m2),
+        schema="core",
+        tables=reg,
+        policy=pgm.MigrationPolicy(allow_breaking=True),
+    )
+    updated_count = await pg_db.execute(
+        pg.update(Region).where(Region.region_id == inserted.region_id).set(name="Mutable")
+    )
+    assert updated_count == 1
+    deleted_count = await pg_db.execute(
+        pg.delete(Region).where(Region.region_id == inserted.region_id)
+    )
+    assert deleted_count == 1

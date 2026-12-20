@@ -1,4 +1,4 @@
-"""Declarative table partition and lifecycle migration operations."""
+"""Declarative table partition and append-only trigger migration operations."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -12,6 +12,7 @@ from pgdorm.migrate._catalog import (
     MigrationStep,
     SchemaSnapshot,
     _ToDictMixin,
+    clamp_pg_ident,
     validate_sql_fragment,
 )
 from pgdorm.migrate._plan._op_base import (
@@ -20,6 +21,8 @@ from pgdorm.migrate._plan._op_base import (
     TableRef,
     _TableOp,
     dep,
+    dep_absent,
+    hazard,
     ident_len_hazards,
     resolve_table_ref,
     split_table,
@@ -70,6 +73,22 @@ class PartitionSpec(_ToDictMixin):
 
 
 type PartitionInput = PartitionSpec | tuple[str, PartitionBounds]
+
+
+def _validate_opt_schema(schema: str | None, *, caller: str) -> str | None:
+    if schema is None:
+        return None
+    if not isinstance(schema, str) or not schema.strip() or "\x00" in schema:
+        raise ValueError(f"{caller}(schema=...) must be a non-empty schema name.")
+    return schema.strip()
+
+
+def _resolve_opt_ident(raw: str | None, *, default: str, label: str) -> str:
+    if raw is None:
+        return default
+    if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
+        raise ValueError(f"{label} must be a non-empty PostgreSQL identifier.")
+    return raw.strip()
 
 
 def _expected_partition_strategy(table: TableRef) -> str | None:
@@ -132,12 +151,11 @@ class CreatePartitions(_TableOp):
     ) -> None:
         resolved = resolve_table_ref(table)
         expected_strategy = _expected_partition_strategy(table)
-        if schema is not None and (not isinstance(schema, str) or not schema.strip()):
-            raise ValueError("CreatePartitions(schema=...) must be a non-empty schema name.")
+        clean_schema = _validate_opt_schema(schema, caller="CreatePartitions")
         specs = _coerce_partition_specs(partitions, expected_strategy=expected_strategy)
         object.__setattr__(self, "table", resolved)
         object.__setattr__(self, "partitions", specs)
-        object.__setattr__(self, "schema", schema.strip() if schema is not None else None)
+        object.__setattr__(self, "schema", clean_schema)
         object.__setattr__(self, "if_not_exists", bool(if_not_exists))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
@@ -177,4 +195,190 @@ class CreatePartitions(_TableOp):
                 retry=not ctx.is_new_table,
             )
             for spec in self.partitions
+        )
+
+
+def _default_append_only_names(bare_table: str) -> tuple[str, str]:
+    return (
+        clamp_pg_ident(f"trg_{bare_table}_append_only"),
+        clamp_pg_ident(f"fn_{bare_table}_append_only"),
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class CreateAppendOnlyTrigger(_TableOp):
+    """Install a `BEFORE UPDATE OR DELETE` immutability guard trigger on an append-only table."""
+
+    op_kind: ClassVar[str] = "create_append_only_trigger"
+    table: TableRef
+    name: str
+    function_name: str
+    message: str | None = None
+    schema: str | None = None
+
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        name: str | None = None,
+        function_name: str | None = None,
+        message: str | None = None,
+        schema: str | None = None,
+    ) -> None:
+        resolved = resolve_table_ref(table)
+        bare = resolved.rsplit(".", 1)[-1]
+        default_trg, default_fn = _default_append_only_names(bare)
+        trg_name = _resolve_opt_ident(
+            name, default=default_trg, label="CreateAppendOnlyTrigger(name=...)"
+        )
+        fn_name = _resolve_opt_ident(
+            function_name,
+            default=default_fn,
+            label="CreateAppendOnlyTrigger(function_name=...)",
+        )
+        if message is not None and (
+            not isinstance(message, str) or not message.strip() or "\x00" in message
+        ):
+            raise ValueError(
+                "CreateAppendOnlyTrigger(message=...) must be a non-empty string without NUL bytes."
+            )
+        clean_schema = _validate_opt_schema(schema, caller="CreateAppendOnlyTrigger")
+        object.__setattr__(self, "table", resolved)
+        object.__setattr__(self, "name", trg_name)
+        object.__setattr__(self, "function_name", fn_name)
+        object.__setattr__(self, "message", message)
+        object.__setattr__(self, "schema", clean_schema)
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        del is_new_table
+        tname = self._table_str()
+        return (
+            *ident_len_hazards(self.name, tname),
+            *ident_len_hazards(self.function_name, tname),
+        )
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        del current
+        eff, bare = split_table(self._table_str(), schema, self.schema)
+        return frozenset({dep("append_only_trigger", eff, bare, self.name)})
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        del known_cols_by_table
+        eff, bare = split_table(self._table_str(), schema, self.schema)
+        return frozenset(
+            {dep("table", eff, bare), dep_absent("append_only_trigger", eff, bare, self.name)}
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self._table_str(), ctx.schema, self.schema)
+        msg = self.message or f"Table {eff}.{bare} is append-only; UPDATE and DELETE are forbidden."
+        fn_ddl, trg_ddl = RustCompiledDdl.create_append_only_trigger(
+            eff, bare, self.name, self.function_name, msg
+        )
+        return (
+            self._step(
+                fn_ddl,
+                f"Create append-only trigger function {self.function_name} in {eff}",
+                lock=LockMode.NONE,
+                hazard=HazardLevel.SAFE,
+            ),
+            self._step(
+                trg_ddl,
+                f"Create append-only trigger {self.name} on {bare}",
+                lock=LockMode.SHARE_ROW_EXCLUSIVE,
+                hazard=HazardLevel.SAFE if ctx.is_new_table else HazardLevel.LOCK_SENSITIVE,
+                retry=not ctx.is_new_table,
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class DropAppendOnlyTrigger(_TableOp):
+    """Drop an append-only immutability trigger and its backing PL/pgSQL trigger function."""
+
+    op_kind: ClassVar[str] = "drop_append_only_trigger"
+    table: TableRef
+    name: str
+    function_name: str
+    schema: str | None = None
+    if_exists: bool = True
+
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        name: str | None = None,
+        function_name: str | None = None,
+        schema: str | None = None,
+        if_exists: bool = True,
+    ) -> None:
+        resolved = resolve_table_ref(table)
+        bare = resolved.rsplit(".", 1)[-1]
+        default_trg, default_fn = _default_append_only_names(bare)
+        trg_name = _resolve_opt_ident(
+            name, default=default_trg, label="DropAppendOnlyTrigger(name=...)"
+        )
+        fn_name = _resolve_opt_ident(
+            function_name,
+            default=default_fn,
+            label="DropAppendOnlyTrigger(function_name=...)",
+        )
+        clean_schema = _validate_opt_schema(schema, caller="DropAppendOnlyTrigger")
+        object.__setattr__(self, "table", resolved)
+        object.__setattr__(self, "name", trg_name)
+        object.__setattr__(self, "function_name", fn_name)
+        object.__setattr__(self, "schema", clean_schema)
+        object.__setattr__(self, "if_exists", bool(if_exists))
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        del is_new_table
+        tname = self._table_str()
+        return (
+            hazard(
+                HazardLevel.BREAKING,
+                "drop_append_only_trigger",
+                tname,
+                f"Dropping append-only trigger {self.name!r} on {tname!r} "
+                "allows UPDATE and DELETE mutations.",
+                "Verify audit immutability requirements or pass allow_breaking=True.",
+            ),
+        )
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        del current
+        eff, bare = split_table(self._table_str(), schema, self.schema)
+        return frozenset({dep_absent("append_only_trigger", eff, bare, self.name)})
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        del known_cols_by_table
+        eff, bare = split_table(self._table_str(), schema, self.schema)
+        return frozenset({dep("table", eff, bare)})
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self._table_str(), ctx.schema, self.schema)
+        trg_ddl, fn_ddl = RustCompiledDdl.drop_append_only_trigger(
+            eff, bare, self.name, self.function_name, if_exists=self.if_exists
+        )
+        return (
+            self._step(
+                trg_ddl,
+                f"Drop append-only trigger {self.name} on {bare}",
+                lock=LockMode.ACCESS_EXCLUSIVE,
+                hazard=HazardLevel.BREAKING,
+                retry=True,
+            ),
+            self._step(
+                fn_ddl,
+                f"Drop append-only trigger function {self.function_name} in {eff}",
+                lock=LockMode.NONE,
+                hazard=HazardLevel.BREAKING,
+            ),
         )
