@@ -494,3 +494,252 @@ def persist(rows):
 
     writes_col = {e.target_key for e in det.result.edges if e.kind_id == EdgeKind.WRITES_COLUMN}
     assert "py:shop.models.Order.total_cents" in writes_col
+
+
+def test_nested_route_closures_local_imports_and_isolated_complexity() -> None:
+    src = """
+import pgdorm as pg
+from fastapi import FastAPI
+
+SCHEMA = "vault"
+
+
+class BaseVault(pg.Table, abstract=True, schema=SCHEMA):
+    pass
+
+
+class Board(BaseVault):
+    board_id: pg.Col[int] = pg.pk()
+    public_id: pg.Col[str] = pg.col(unique=pg.UniqueNulls.NOT_DISTINCT)
+    title: pg.Col[str] = pg.col()
+
+
+class StageBoard(pg.Table, temp=pg.OnCommit.DROP):
+    title: pg.Col[str] = pg.col()
+
+
+class DynamicSchemaBoard(pg.Table, schema=UNKNOWN_SCHEMA):
+    board_id: pg.Col[int] = pg.pk()
+
+
+def create_app(pool, debug: bool = False) -> FastAPI:
+    from shop.models import Account
+    import json as js
+
+    app = FastAPI()
+
+    class LocalPayload:
+        pass
+
+    def _helper() -> str:
+        return js.dumps({})
+
+    @app.get("/boards/{uid}")
+    async def get_board(uid: str, active: bool = True):
+        if active:
+            board = await pool.get(Board.public_id, uid)
+            if board is None:
+                return None
+        return await pool.all(
+            pg.select(Board)
+            .include(Account, through=Board, alias="accounts")
+            .columns(Board.public_id, Board.title)
+            .where(Board.public_id == uid)
+        )
+
+    if debug:
+        @app.post("/boards")
+        async def create_board(body: pg.Create[Board]):
+            from shop.models import *
+            from . import *
+            return await pool.insert(body)
+
+    try:
+        pass
+    except ValueError:
+        def _recover() -> str:
+            return _helper()
+
+    match debug:
+        case True:
+            def _matched() -> None:
+                return None
+
+    return app
+"""
+    det = extract_python_details("python/vault/app.py", src, root_names=("python",))
+    res = det.result
+    by_q = {s.qualified_name: s for s in res.symbols}
+
+    assert ("schema_name", "vault") in by_q["vault.app.Board"].metadata
+    assert ("schema_name", "pg_temp") in by_q["vault.app.StageBoard"].metadata
+    assert ("is_unique", True) in by_q["vault.app.Board.public_id"].metadata
+
+    # Outer factory excludes nested route bodies from its own complexity score.
+    create_app_sym = by_q["vault.app.create_app"]
+    get_board_sym = by_q["vault.app.create_app.get_board"]
+    create_board_sym = by_q["vault.app.create_app.create_board"]
+    assert get_board_sym.kind_id == NodeKind.ENTRYPOINT
+    assert ("route_path", "/boards/{uid}") in get_board_sym.metadata
+    assert (get_board_sym.cognitive_complexity or 0) == 3
+    assert create_board_sym.kind_id == NodeKind.ENTRYPOINT
+    assert (create_app_sym.cognitive_complexity or 0) < 6
+    assert get_board_sym.is_exported is False
+
+    reads_col = {
+        (e.source_key, e.target_key) for e in res.edges if e.kind_id == EdgeKind.READS_COLUMN
+    }
+    assert ("py:vault.app.create_app.get_board", "py:vault.app.Board.public_id") in reads_col
+    assert ("py:vault.app.create_app.get_board", "py:vault.app.Board.title") in reads_col
+
+    reads_tbl = {
+        (e.source_key, e.target_key) for e in res.edges if e.kind_id == EdgeKind.READS_TABLE
+    }
+    assert ("py:vault.app.create_app.get_board", "py:vault.app.Board") in reads_tbl
+    assert ("py:vault.app.create_app.get_board", "py:shop.models.Account") in reads_tbl
+
+    writes_tbl = {
+        (e.source_key, e.target_key) for e in res.edges if e.kind_id == EdgeKind.WRITES_TABLE
+    }
+    assert ("py:vault.app.create_app.create_board", "py:vault.app.Board") in writes_tbl
+
+    local_imports = {
+        (e.source_key, e.target_key) for e in res.edges if e.kind_id == EdgeKind.IMPORTS
+    }
+    assert ("py:vault.app.create_app", "py:shop.models.Account") in local_imports
+    assert ("py:vault.app.create_app", "py:json") in local_imports
+    assert ("py:vault.app.create_app.create_board", "py:shop.models") in local_imports
+
+    # Bare module local `from . import *` with empty module_name exercises empty-base branch.
+    bare = extract_python_details(
+        "standalone.py", "def f():\n    from . import *\n    return 1\n", module_name=""
+    )
+    assert not any(e.kind_id == EdgeKind.IMPORTS for e in bare.result.edges)
+
+
+def test_executor_write_read_methods_pipeline_context_and_non_table_guards() -> None:
+    src = """
+import pgdorm as pg
+from pgdorm.runtime import Pipeline, Pool
+from shop.models import Item, Order
+
+ALL_CONST = 1
+
+
+class DAG(pg.Table):
+    name: pg.Col[str] = pg.col()
+
+
+async def executor_mutations(
+    pool: Pool,
+    patch: pg.Patch[Order],
+    rows: list[Item],
+    plain: int,
+) -> None:
+    row: Order = Order(total=10)
+    inferred_ann: object = Item(sku="A")
+    bare_ann: object
+    obj.x: int = 1
+    draft = Order(total=20)
+    a, b = (1, 2)
+    await pool.insert(Order(total=30))
+    await pool.insert(DAG(name="etl"))
+    await pool.insert(row)
+    await pool.insert(draft)
+    await pool.insert_many([Item(sku="B"), Item(sku="C"), helper(), get_fn()()])
+    await pool.insert_many(rows)
+    await pool.insert_many(Item, [Item(sku="D")])
+    await pool.update(Order.patch(total=40), 1)
+    await pool.update(patch, 1, by=Order.code)
+    await pool.update(inferred_ann, patch)
+    await pool.update(plain, Order.patch(total=50))
+    await pool.delete(Order, 1)
+    await pool.delete(Order.code, "X")
+    await pool.get(Order, 1)
+    await pool.get(Order.code, "X")
+    await pool.exists(Order.code, "X")
+    await pool.execute(pg.insert(Order).values(Order(total=60)))
+    await pool.execute(pg.insert(Order).values(make_row()))
+    await pool.execute(pg.update(Order).set(total=Order.total + 1))
+
+    # Non-table calls that must NOT emit WRITES_TABLE / READS_TABLE.
+    items = []
+    items.insert(0, Order(total=1))
+    items.insert()
+    items.insert(plain)
+    items.update()
+    items.update(ALL_CONST)
+    items.update(UnknownModel)
+    items.update(plain, plain, by=plain)
+    items.update(plain, by=Order._priv)
+    items.delete("/orders/1")
+    items.delete(123)
+    items.delete(plain.x)
+    items.get()
+    items.get(123)
+    items.get(Order._priv)
+    items.get(plain.x)
+
+
+async def in_pipeline_param(pipe: Pipeline) -> None:
+    pipe.insert(Order(total=70))
+    pipe.stage(Item, [Item(sku="S")])
+
+
+async def nested_pipeline_in_tx(pool: Pool) -> None:
+    async with pool.transaction() as tx:
+        async with tx.pipeline() as pipe:
+            pipe.insert(Order(total=80))
+    async with pool.pipeline() as pipe2:
+        pipe2.insert(Item(sku="P"))
+"""
+    det = extract_python_details("python/shop/exec_ops.py", src, root_names=("python",))
+    edges = det.result.edges
+
+    writes_tbl = [e for e in edges if e.kind_id == EdgeKind.WRITES_TABLE]
+    exec_writes = [e for e in writes_tbl if e.source_key == "py:shop.exec_ops.executor_mutations"]
+    assert {e.target_key for e in exec_writes} == {
+        "py:shop.models.Order",
+        "py:shop.models.Item",
+        "py:shop.exec_ops.DAG",
+    }
+    assert not any(e.target_key == "py:ALL_CONST" for e in writes_tbl)
+    assert not any(e.target_key == "py:UnknownModel" for e in writes_tbl)
+
+    writes_col = {
+        (e.source_key, e.target_key) for e in edges if e.kind_id == EdgeKind.WRITES_COLUMN
+    }
+    assert ("py:shop.exec_ops.executor_mutations", "py:shop.models.Order.total") in writes_col
+    assert ("py:shop.exec_ops.executor_mutations", "py:shop.models.Item.sku") in writes_col
+    assert ("py:shop.exec_ops.executor_mutations", "py:shop.exec_ops.DAG.name") in writes_col
+
+    reads_col = {(e.source_key, e.target_key) for e in edges if e.kind_id == EdgeKind.READS_COLUMN}
+    assert ("py:shop.exec_ops.executor_mutations", "py:shop.models.Order.code") in reads_col
+    assert ("py:shop.exec_ops.executor_mutations", "py:shop.models.Order.total") in reads_col
+
+    reads_tbl = {(e.source_key, e.target_key) for e in edges if e.kind_id == EdgeKind.READS_TABLE}
+    assert ("py:shop.exec_ops.executor_mutations", "py:shop.models.Order") in reads_tbl
+
+    pipe_writes = {
+        (e.source_key, e.target_key, e.detail)
+        for e in writes_tbl
+        if e.source_key
+        in ("py:shop.exec_ops.in_pipeline_param", "py:shop.exec_ops.nested_pipeline_in_tx")
+    }
+    assert ("py:shop.exec_ops.in_pipeline_param", "py:shop.models.Order", "pipeline") in pipe_writes
+    assert ("py:shop.exec_ops.in_pipeline_param", "py:shop.models.Item", "pipeline") in pipe_writes
+    assert (
+        "py:shop.exec_ops.nested_pipeline_in_tx",
+        "py:shop.models.Order",
+        "transaction",
+    ) in pipe_writes
+    assert (
+        "py:shop.exec_ops.nested_pipeline_in_tx",
+        "py:shop.models.Item",
+        "pipeline",
+    ) in pipe_writes
+
+    ctxs = {(e.source_key, e.detail) for e in edges if e.kind_id == EdgeKind.WITHIN_CONTEXT}
+    assert ("py:shop.exec_ops.in_pipeline_param", "pipeline") in ctxs
+    assert ("py:shop.exec_ops.nested_pipeline_in_tx", "transaction") in ctxs
+    assert ("py:shop.exec_ops.nested_pipeline_in_tx", "pipeline") in ctxs

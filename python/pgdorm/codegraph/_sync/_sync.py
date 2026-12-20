@@ -25,13 +25,14 @@ from pgdorm.codegraph._sync._diff import (
     compute_overlay_diff,
 )
 from pgdorm.codegraph._sync._protocols import (
+    DeltaBatchProto,
     EdgeRecordProto,
     ExtractionResultProto,
     FileRecordProto,
     SymbolRecordProto,
     SyncStats,
 )
-from pgdorm.codegraph._sync._workspace_ctx import BASE_WORKSPACE
+from pgdorm.codegraph._sync._workspace_ctx import BASE_WORKSPACE, WorkspaceScope
 from pgdorm.migrate import PgClass, PgNamespace
 from pgdorm.query import delete, insert, insert_many, select
 from pgdorm.runtime import Pool, Transaction
@@ -299,30 +300,10 @@ async def _write_edges(
     return len(rows)
 
 
-async def _apply_file_changes(
-    tx: Transaction,
-    *,
-    ws_id: int,
-    upsert_files: Sequence[FileRecordProto],
-    tombstone_files: Sequence[str],
-    delete_files: Sequence[str],
-    symbols: Sequence[SymbolRecordProto],
-    edges: Sequence[EdgeRecordProto],
-) -> tuple[int, int]:
-    await _delete_workspace_files(tx, ws_id, delete_files)
-    replaced_paths = tuple(f.file_path for f in upsert_files)
-    await _clear_file_children(tx, ws_id, (*replaced_paths, *tombstone_files))
-    await _upsert_graph_files(tx, ws_id, upsert_files, tombstone_files)
-    target_set = frozenset(replaced_paths)
-    symbols_written = await _write_symbols(tx, ws_id, symbols, target_set)
-    edges_written = await _write_edges(tx, ws_id, edges, target_set)
-    return symbols_written, edges_written
-
-
-async def _load_base_hashes(tx: Transaction, repo_id: int) -> dict[str, str]:
-    base_ws_id = await _find_base_workspace_id(tx, repo_id=repo_id)
-    base_rows = await _load_workspace_files(tx, base_ws_id) if base_ws_id is not None else {}
-    return {fp: h for fp, (h, tomb) in base_rows.items() if not tomb}
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _WritePayload:
+    symbols: Sequence[SymbolRecordProto]
+    edges: Sequence[EdgeRecordProto]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -335,22 +316,35 @@ class _SyncPlan:
     unchanged_count: int
 
 
+async def _apply_file_changes(
+    tx: Transaction,
+    ws_id: int,
+    plan: _SyncPlan,
+    payload: _WritePayload,
+) -> tuple[int, int]:
+    await _delete_workspace_files(tx, ws_id, plan.delete_files)
+    replaced_paths = tuple(f.file_path for f in plan.upsert_files)
+    await _clear_file_children(tx, ws_id, (*replaced_paths, *plan.tombstone_files))
+    await _upsert_graph_files(tx, ws_id, plan.upsert_files, plan.tombstone_files)
+    target_set = frozenset(replaced_paths)
+    symbols_written = await _write_symbols(tx, ws_id, payload.symbols, target_set)
+    edges_written = await _write_edges(tx, ws_id, payload.edges, target_set)
+    return symbols_written, edges_written
+
+
+async def _load_base_hashes(tx: Transaction, repo_id: int) -> dict[str, str]:
+    base_ws_id = await _find_base_workspace_id(tx, repo_id=repo_id)
+    base_rows = await _load_workspace_files(tx, base_ws_id) if base_ws_id is not None else {}
+    return {fp: h for fp, (h, tomb) in base_rows.items() if not tomb}
+
+
 async def _persist_plan(
     tx: Transaction,
     ws_id: int,
     plan: _SyncPlan,
-    symbols: Sequence[SymbolRecordProto],
-    edges: Sequence[EdgeRecordProto],
+    payload: _WritePayload,
 ) -> SyncStats:
-    symbols_written, edges_written = await _apply_file_changes(
-        tx,
-        ws_id=ws_id,
-        upsert_files=plan.upsert_files,
-        tombstone_files=plan.tombstone_files,
-        delete_files=plan.delete_files,
-        symbols=symbols,
-        edges=edges,
-    )
+    symbols_written, edges_written = await _apply_file_changes(tx, ws_id, plan, payload)
     return SyncStats(
         workspace=plan.workspace,
         is_base=plan.is_base,
@@ -394,43 +388,47 @@ async def sync_extraction(
                 tombstone_files=ov.tombstone_files, delete_files=ov.delete_overlay_files,
                 unchanged_count=ov.unchanged_count,
             )  # fmt: skip
-        return await _persist_plan(tx, ws_id, plan, result.symbols, result.edges)
+        return await _persist_plan(
+            tx, ws_id, plan, _WritePayload(symbols=result.symbols, edges=result.edges)
+        )
 
 
 async def sync_delta_extraction(
     pool: Pool,
     *,
-    repo_key: str,
+    scope: WorkspaceScope,
     root_path: str,
-    workspace: str,
-    present_paths: frozenset[str],
-    changed_files: Sequence[FileRecordProto],
-    symbols: Sequence[SymbolRecordProto],
-    edges: Sequence[EdgeRecordProto],
+    delta: DeltaBatchProto,
 ) -> SyncStats:
     """Persist an incremental extraction delta into `main` or a CoW overlay workspace."""
-    is_base = workspace == BASE_WORKSPACE
+    is_base = scope.workspace == BASE_WORKSPACE
     async with pool.transaction() as tx:
-        repo_id = await _upsert_repo(tx, repo_key=repo_key, root_path=root_path, is_base=is_base)
-        ws_id = await _upsert_workspace(tx, repo_id=repo_id, name=workspace)
+        repo_id = await _upsert_repo(
+            tx, repo_key=scope.repo_key, root_path=root_path, is_base=is_base
+        )
+        ws_id = await _upsert_workspace(tx, repo_id=repo_id, name=scope.workspace)
         existing_rows = await _load_workspace_files(tx, ws_id)
 
         if is_base:
             existing_hashes = {fp: h for fp, (h, _) in existing_rows.items()}
-            diff = compute_base_delta_diff(existing_hashes, present_paths, changed_files)
+            diff = compute_base_delta_diff(
+                existing_hashes, delta.present_paths, delta.changed_files
+            )
             plan = _SyncPlan(
-                workspace=workspace, is_base=True, upsert_files=diff.upsert_files,
+                workspace=scope.workspace, is_base=True, upsert_files=diff.upsert_files,
                 tombstone_files=(), delete_files=diff.delete_files,
                 unchanged_count=diff.unchanged_count,
             )  # fmt: skip
         else:
             base_hashes = await _load_base_hashes(tx, repo_id)
             ov = compute_overlay_delta_diff(
-                base_hashes, existing_rows, present_paths, changed_files
+                base_hashes, existing_rows, delta.present_paths, delta.changed_files
             )
             plan = _SyncPlan(
-                workspace=workspace, is_base=False, upsert_files=ov.upsert_files,
+                workspace=scope.workspace, is_base=False, upsert_files=ov.upsert_files,
                 tombstone_files=ov.tombstone_files, delete_files=ov.delete_overlay_files,
                 unchanged_count=ov.unchanged_count,
             )  # fmt: skip
-        return await _persist_plan(tx, ws_id, plan, symbols, edges)
+        return await _persist_plan(
+            tx, ws_id, plan, _WritePayload(symbols=delta.symbols, edges=delta.edges)
+        )

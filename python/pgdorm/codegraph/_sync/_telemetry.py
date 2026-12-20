@@ -274,6 +274,14 @@ class _ShapeIngestCtx:
     edges: list[SymbolEdge]
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _ShapeEdgeSpec:
+    shape_key: str
+    sql: str
+    op_tag: str
+    cov_detail: str
+
+
 def _build_sql_shape_records(
     ws_id: int,
     queries: Sequence[object],
@@ -318,16 +326,19 @@ def _build_sql_shape_records(
                 executions=execs,
             ),
         )
-        _append_shape_edges(ctx, shape_key, sql, op_tag, f"{covered}/{total}", callsites)
+        _append_shape_edges(
+            ctx,
+            _ShapeEdgeSpec(
+                shape_key=shape_key, sql=sql, op_tag=op_tag, cov_detail=f"{covered}/{total}"
+            ),
+            callsites,
+        )
     return list(nodes_by_key.values()), edges
 
 
 def _append_shape_edges(
     ctx: _ShapeIngestCtx,
-    shape_key: str,
-    sql: str,
-    op_tag: str,
-    cov_detail: str,
+    spec: _ShapeEdgeSpec,
     callsites: Sequence[tuple[str, int]],
 ) -> None:
     seen_callers: set[tuple[str, int]] = set()
@@ -341,30 +352,30 @@ def _append_shape_edges(
                 code_workspace_id=ctx.ws_id,
                 file_path=TELEMETRY_SQL_COV_FILE,
                 source_key=enclosing,
-                target_key=shape_key,
+                target_key=spec.shape_key,
                 edge_kind_type_id=EdgeKindType.EXECUTES_SHAPE,
                 provenance_type_id=ProvenanceType.RUNTIME_OBSERVED,
                 line=ln,
                 confidence=100,
-                detail=cov_detail,
+                detail=spec.cov_detail,
             )
         )
-    is_write = sql.lstrip().upper().startswith(_WRITE_SQL_PREFIXES)
+    is_write = spec.sql.lstrip().upper().startswith(_WRITE_SQL_PREFIXES)
     tbl_edge_kind = EdgeKindType.WRITES_TABLE if is_write else EdgeKindType.READS_TABLE
-    for tbl_sql_name in _extract_sql_table_names(sql):
+    for tbl_sql_name in _extract_sql_table_names(spec.sql):
         if (tbl_key := ctx.table_by_sql.get(tbl_sql_name)) is None:
             continue
         ctx.edges.append(
             SymbolEdge(
                 code_workspace_id=ctx.ws_id,
                 file_path=TELEMETRY_SQL_COV_FILE,
-                source_key=shape_key,
+                source_key=spec.shape_key,
                 target_key=tbl_key,
                 edge_kind_type_id=tbl_edge_kind,
                 provenance_type_id=ProvenanceType.RUNTIME_OBSERVED,
                 line=1,
                 confidence=100,
-                detail=op_tag,
+                detail=spec.op_tag,
             )
         )
 

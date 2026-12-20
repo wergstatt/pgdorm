@@ -135,11 +135,14 @@ async def test_hybrid_fts_telemetry_schema_audit_and_viz_live(
     await cg.init_codegraph(pool)
 
     # Unindexed checks first.
+    dorm_scope = cg.WorkspaceScope(repo_key="dorm")
     un_sch = await cg.inspect_schema(pool, repo_key="dorm")
     assert un_sch.indexed is False
     un_aud = await cg.audit_codegraph(pool, repo_key="dorm")
     assert un_aud.indexed is False
-    un_viz = await cg.render_codegraph_viz(pool, repo_key="dorm", mode="fullstack")
+    un_viz = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="fullstack")
+    )
     assert 'digraph "fullstack:dorm"' in un_viz
     assert (
         await cg.ingest_sql_coverage(pool, {"queries": []}, repo_key="dorm")
@@ -199,7 +202,7 @@ async def test_hybrid_fts_telemetry_schema_audit_and_viz_live(
     assert det.escape_hatches[0].detail == "small roster"
 
     # Explore & impact surface health/hotspot telemetry.
-    exp = await cg.explore_area(pool, "list_guests", repo_key="dorm")
+    exp = await cg.explore_area(pool, "list_guests", scope=dorm_scope)
     assert "health:" in exp
     imp = await cg.compute_impact(pool, "Stay", repo_key="dorm")
     assert any(s.name == "book_stay_tx" for s in imp.impacted)
@@ -232,34 +235,48 @@ async def test_hybrid_fts_telemetry_schema_audit_and_viz_live(
     assert len(audit.top_hotspots) >= 1
 
     # Graphviz export: all 4 modes + validation errors + hermetic SVG shim.
-    dot_full = await cg.render_codegraph_viz(pool, repo_key="dorm", mode="fullstack")
+    dot_full = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="fullstack")
+    )
     assert "digraph" in dot_full
     assert "list_guests" in dot_full
-    dot_sch = await cg.render_codegraph_viz(pool, repo_key="dorm", mode="schema")
+    dot_sch = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="schema")
+    )
     assert "FK:guest_id" in dot_sch
-    dot_imp = await cg.render_codegraph_viz(pool, repo_key="dorm", mode="impact", target="Guest")
+    dot_imp = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="impact", target="Guest")
+    )
     assert 'digraph "impact:Guest"' in dot_imp
     dot_tr = await cg.render_codegraph_viz(
-        pool, repo_key="dorm", mode="trace", target="list_guests->Guest"
+        pool,
+        scope=dorm_scope,
+        options=cg.VizOptions(mode="trace", target="list_guests->Guest"),
     )
     assert 'digraph "trace:list_guests->Guest"' in dot_tr
 
     with pytest.raises(ValueError, match="requires --target"):
-        await cg.render_codegraph_viz(pool, repo_key="dorm", mode="impact")
+        await cg.render_codegraph_viz(pool, scope=dorm_scope, options=cg.VizOptions(mode="impact"))
     with pytest.raises(ValueError, match="source->target"):
-        await cg.render_codegraph_viz(pool, repo_key="dorm", mode="trace", target="no_arrow")
+        await cg.render_codegraph_viz(
+            pool, scope=dorm_scope, options=cg.VizOptions(mode="trace", target="no_arrow")
+        )
     with pytest.raises(ValueError, match="source->target"):
-        await cg.render_codegraph_viz(pool, repo_key="dorm", mode="trace", target="a->")
+        await cg.render_codegraph_viz(
+            pool, scope=dorm_scope, options=cg.VizOptions(mode="trace", target="a->")
+        )
     with pytest.raises(ValueError, match="Unsupported viz mode"):
-        await _viz.render_codegraph_viz(pool, repo_key="dorm", mode="bad")
+        await _viz.render_codegraph_viz(pool, scope=dorm_scope, options=_viz.VizOptions(mode="bad"))
     with pytest.raises(ValueError, match="Unsupported viz format"):
-        await _viz.render_codegraph_viz(pool, repo_key="dorm", fmt="png")
+        await _viz.render_codegraph_viz(pool, scope=dorm_scope, options=_viz.VizOptions(fmt="png"))
 
     bin_dir = tmp_path / "viz_bin"
     _make_exec_shim(bin_dir, "tred", "import sys; sys.stdout.write(sys.stdin.read())")
     _make_exec_shim(bin_dir, "dot", 'print("<svg>schema</svg>")')
     monkeypatch.setenv("PATH", str(bin_dir))
-    svg_out = await cg.render_codegraph_viz(pool, repo_key="dorm", mode="schema", fmt="svg")
+    svg_out = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="schema", fmt="svg")
+    )
     assert "<svg>schema</svg>" in svg_out
 
     # Secondary workspace overlay telemetry ingestion (base_ws_id != ws_id path)
@@ -420,3 +437,141 @@ async def test_cli_and_mcp_schema_audit_viz_and_telemetry_live(
     )
     assert a_resp["result"]["isError"] is False
     assert "quick_insert_guest" in a_resp["result"]["content"][0]["text"]
+
+
+def _write_fastapi_guardrail_repo(root: Path) -> None:
+    (root / "pyproject.toml").write_text(
+        '[tool.maturin]\npython-source = "python"\n', encoding="utf-8"
+    )
+    app = root / "python" / "vault"
+    migs = app / "migrations"
+    migs.mkdir(parents=True)
+    (app / "__init__.py").write_text("", encoding="utf-8")
+    (app / "models.py").write_text(
+        "import pgdorm as pg\n\n"
+        'SCHEMA = "vault"\n\n'
+        "class Board(pg.Table, schema=SCHEMA):\n"
+        "    board_id: pg.Col[int] = pg.pk()\n"
+        "    public_id: pg.Col[str] = pg.col()\n"
+        "    title: pg.Col[str] = pg.col()\n\n"
+        "class StageUpload(pg.Table, temp=True):\n"
+        "    title: pg.Col[str] = pg.col()\n\n"
+        "VAULT_REG = pg.Registry(Board)\n",
+        encoding="utf-8",
+    )
+    (app / "models_legacy.py").write_text(
+        "import pgdorm as pg\n\n"
+        'class Board(pg.Table, schema="vault"):\n'
+        "    board_id: pg.Col[int] = pg.pk()\n",
+        encoding="utf-8",
+    )
+    (app / "app.py").write_text(
+        "import pgdorm as pg\n"
+        "from fastapi import FastAPI\n"
+        "from vault.models import Board\n\n"
+        "def create_app(pool) -> FastAPI:\n"
+        "    app = FastAPI()\n\n"
+        '    @app.get("/boards/{uid}")\n'
+        "    async def get_board(uid: str, verbose: bool = False):\n"
+        "        board = await pool.get(Board.public_id, uid)\n"
+        "        if verbose and board:\n"
+        "            if uid:\n"
+        "                return await pool.all(pg.select(Board).columns(Board.title))\n"
+        "        return board\n\n"
+        '    @app.post("/boards")\n'
+        "    async def create_board(title: str):\n"
+        "        return await pool.insert(Board(public_id='u1', title=title))\n\n"
+        '    @app.post("/boards/batch")\n'
+        "    async def batch_boards_untransacted():\n"
+        "        await pool.insert(Board(public_id='u2', title='a'))\n"
+        "        await pool.insert(Board(public_id='u3', title='b'))\n\n"
+        '    @app.post("/boards/pipelined")\n'
+        "    async def batch_boards_pipelined():\n"
+        "        async with pool.pipeline() as pipe:\n"
+        "            pipe.insert(Board(public_id='u4', title='c'))\n"
+        "            pipe.insert(Board(public_id='u5', title='d'))\n\n"
+        '    @app.post("/boards/mixed")\n'
+        "    async def mixed_tx_and_untransacted():\n"
+        "        async with pool.transaction() as tx:\n"
+        "            await tx.insert(Board(public_id='u6', title='e'))\n"
+        "        await pool.insert(Board(public_id='u7', title='f'))\n"
+        "        await pool.insert(Board(public_id='u8', title='g'))\n\n"
+        "    return app\n",
+        encoding="utf-8",
+    )
+    (migs / "m0002_backfill.py").write_text(
+        "import pgdorm.migrate as pgm\n"
+        "from vault.models import SCHEMA, VAULT_REG\n\n"
+        "def _backfill():\n"
+        "    from vault.models import Board\n"
+        "    snap = pgm.snapshot_from_tables(VAULT_REG, schema=SCHEMA)\n"
+        "    return pgm.diff_snapshots(snap, snap), Board\n",
+        encoding="utf-8",
+    )
+
+
+async def test_fastapi_closures_multiwrite_and_migration_guardrails_live(
+    pg_db: TestDB, tmp_path: Path
+) -> None:
+    pool = pg_db
+    repo = tmp_path / "vault_repo"
+    repo.mkdir()
+    _write_fastapi_guardrail_repo(repo)
+    await cg.init_codegraph(pool)
+    await cg.sync_workspace(pool, repo, repo_key="vault", workspace="main")
+
+    # Nested endpoints are indexed independently with isolated cognitive complexity.
+    factory = await cg.get_node(pool, "create_app", repo_key="vault")
+    route = await cg.get_node(pool, "get_board", repo_key="vault")
+    assert factory is not None
+    assert route is not None
+    assert factory.symbol.cognitive_complexity == 0
+    assert (route.symbol.cognitive_complexity or 0) >= 3
+
+    audit = await cg.audit_codegraph(pool, repo_key="vault")
+    assert audit.indexed is True
+
+    # Columns read/written inside nested FastAPI route closures are NOT flagged unreferenced.
+    unref_names = {c.qualified_name for c in audit.unreferenced_columns}
+    assert "vault.models.Board.public_id" not in unref_names
+    assert "vault.models.Board.title" not in unref_names
+
+    # Single-statement pool.insert and pipelined multi-write are NOT flagged;
+    # 2+ untransacted pool.insert calls (even after a transaction block) ARE flagged.
+    untx_names = {w.source.name for w in audit.untransacted_writes}
+    assert untx_names == {"batch_boards_untransacted", "mixed_tx_and_untransacted"}
+
+    # Duplicate (vault, board) across models.py + models_legacy.py is flagged.
+    assert [(d.schema_name, d.table_name) for d in audit.duplicate_tables] == [("vault", "board")]
+
+    # Migration importing live Board, VAULT_REG, and runtime diff/snapshot is flagged.
+    mig_kinds = {(m.kind, m.target) for m in audit.live_models_in_migrations}
+    assert ("live_model_import", "vault.models.Board") in mig_kinds
+    assert ("live_registry_import", "vault.models.VAULT_REG") in mig_kinds
+    assert ("runtime_snapshot_call", "snapshot_from_tables") in mig_kinds
+    assert ("runtime_snapshot_call", "diff_snapshots") in mig_kinds
+    assert not any(m.target == "vault.models.SCHEMA" for m in audit.live_models_in_migrations)
+
+    # CLI & MCP surface the new guardrail sections cleanly.
+    out, err = io.StringIO(), io.StringIO()
+    rc = await _cli.run_cli(
+        ["audit", "--repo-key", "vault", "--dsn", pool.dsn], out_stream=out, err_stream=err
+    )
+    assert rc == 0
+    assert "Duplicate PG Tables (1)" in out.getvalue()
+    assert "Live Models in Migrations (4)" in out.getvalue()
+
+    mcp_resp = await _mcp.dispatch_mcp_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "pgdorm_cg_audit", "arguments": {}},
+        },
+        pool=pool,
+        repo_key="vault",
+    )
+    assert mcp_resp["result"]["isError"] is False
+    mcp_text = mcp_resp["result"]["content"][0]["text"]
+    assert "duplicate_tables=1" in mcp_text
+    assert "live_models_in_migrations=4" in mcp_text

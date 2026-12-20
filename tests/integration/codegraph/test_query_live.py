@@ -111,7 +111,9 @@ async def test_unindexed_queries_return_empty_or_guidance(pg_db: TestDB) -> None
     assert await cg.get_node(pool, "foo", repo_key="missing") is None
     assert await cg.find_callers(pool, "foo", repo_key="missing") == ([], 0)
     assert await cg.find_callees(pool, "foo", repo_key="missing") == ([], 0)
-    assert "not indexed yet" in await cg.explore_area(pool, "foo", repo_key="missing")
+    assert "not indexed yet" in await cg.explore_area(
+        pool, "foo", scope=cg.WorkspaceScope(repo_key="missing")
+    )
     imp = await cg.compute_impact(pool, "foo", repo_key="missing")
     assert imp.focal_symbols == ()
     assert (await cg.find_affected(pool, [], repo_key="missing")).changed_files == ()
@@ -153,7 +155,9 @@ async def test_query_impact_and_cow_overlay_live(pg_db: TestDB, tmp_path: Path) 
     assert await cg.get_node(pool, "   ", repo_key=repo_key) is None
     assert await cg.get_node(pool, "no_such_sym", repo_key=repo_key) is None
     assert await cg.find_callers(pool, "no_such_sym", repo_key=repo_key) == ([], 0)
-    assert "No symbols matched" in await cg.explore_area(pool, "zzz_none", repo_key=repo_key)
+    assert "No symbols matched" in await cg.explore_area(
+        pool, "zzz_none", scope=cg.WorkspaceScope(repo_key=repo_key)
+    )
 
     # Callable node returns snippet, callers, callees; container node returns member outline.
     fn_detail = await cg.get_node(pool, "run_query", repo_key=repo_key, include_code=True)
@@ -181,10 +185,14 @@ async def test_query_impact_and_cow_overlay_live(pg_db: TestDB, tmp_path: Path) 
     assert any(c.name in ("Widget", "execute", "RustPool", "select") for c in callees)
 
     # Explore shows container outline + callable snippet + neighborhood.
-    explored = await cg.explore_area(pool, "run_query", repo_key=repo_key, limit=3)
+    explored = await cg.explore_area(
+        pool, "run_query", scope=cg.WorkspaceScope(repo_key=repo_key), limit=3
+    )
     assert "Explore 'run_query'" in explored
     assert "run_query" in explored
-    explored_cls = await cg.explore_area(pool, "RustPool", repo_key=repo_key, limit=2)
+    explored_cls = await cg.explore_area(
+        pool, "RustPool", scope=cg.WorkspaceScope(repo_key=repo_key), limit=2
+    )
     assert "members:" in explored_cls
 
     # Impact traversal crosses FFI_BINDS, QUERIES_TABLE, and DOCUMENTS + handles cycles.

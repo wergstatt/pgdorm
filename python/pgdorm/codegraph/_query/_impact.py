@@ -6,7 +6,7 @@ from dataclasses import replace
 from pgdorm.codegraph._query._inspect import resolve_focal_symbols
 from pgdorm.codegraph._query._overlay import (
     EdgeHopSpec,
-    WorkspaceScope,
+    ResolvedWorkspace,
     build_edge_hop_query,
     build_overlay_bundle,
     hydrate_symbols,
@@ -27,7 +27,7 @@ from pgdorm.codegraph._query._types import (
     kind_name,
 )
 from pgdorm.codegraph._schema import EdgeKindType, NodeKindType, SymbolNode
-from pgdorm.codegraph._sync import BASE_WORKSPACE
+from pgdorm.codegraph._sync import BASE_WORKSPACE, WorkspaceScope
 from pgdorm.query import select, with_
 from pgdorm.runtime import Pool
 
@@ -68,7 +68,7 @@ def _expand_impact_level(
 
 async def _walk_impact(
     pool: Pool,
-    scope: WorkspaceScope,
+    scope: ResolvedWorkspace,
     seed_keys: tuple[str, ...],
     *,
     max_depth: int,
@@ -198,7 +198,9 @@ async def compute_impact(
     workspace: str = BASE_WORKSPACE,
     max_depth: int = 4,
 ) -> ImpactResult:
-    scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
+    scope = await resolve_workspace_scope(
+        pool, WorkspaceScope(repo_key=repo_key, workspace=workspace)
+    )
     if scope is None:
         return ImpactResult(
             focal_symbols=(), impacted=(), rust_crates=(), rust_files=(), ffi_hops=(),
@@ -245,7 +247,9 @@ async def find_affected(
             changed_files=(), rust_crates=(), ffi_hops=(), python_files=(),
             unit_tests=(), integration_tests=(), affected_docs=(), max_depth=max_depth,
         )  # fmt: skip
-    scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
+    scope = await resolve_workspace_scope(
+        pool, WorkspaceScope(repo_key=repo_key, workspace=workspace)
+    )
     if scope is None:
         return AffectedResult(
             changed_files=normalized, rust_crates=(), ffi_hops=(), python_files=(),

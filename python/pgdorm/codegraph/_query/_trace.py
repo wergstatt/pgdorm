@@ -7,7 +7,7 @@ from typing import Literal
 from pgdorm.codegraph._query._inspect import resolve_focal_symbols
 from pgdorm.codegraph._query._overlay import (
     EdgeHopSpec,
-    WorkspaceScope,
+    ResolvedWorkspace,
     build_edge_hop_query,
     hydrate_symbols,
     resolve_workspace_scope,
@@ -19,13 +19,25 @@ from pgdorm.codegraph._query._types import (
     is_test_path,
 )
 from pgdorm.codegraph._schema import EdgeKindType
-from pgdorm.codegraph._sync import BASE_WORKSPACE
+from pgdorm.codegraph._sync import WorkspaceScope
 from pgdorm.runtime import Pool
 
 TraceDirection = Literal["both", "forward", "reverse"]
 
 # Caps expanded nodes per BFS level after checking every returned edge for target hits.
 MAX_TRACE_FRONTIER = 512
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TraceOptions:
+    """Traversal direction, depth bound, and test inclusion for `trace_path`."""
+
+    direction: TraceDirection = "both"
+    max_depth: int = 6
+    include_tests: bool = False
+
+
+_DEFAULT_TRACE_OPTIONS = TraceOptions()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -115,33 +127,31 @@ def _reconstruct_meeting_path(
 
 async def _search_shortest_path(
     pool: Pool,
-    scope: WorkspaceScope,
+    resolved: ResolvedWorkspace,
     src_keys: frozenset[str],
     tgt_keys: frozenset[str],
     *,
-    direction: TraceDirection,
-    max_depth: int,
-    include_tests: bool,
+    options: TraceOptions,
 ) -> list[tuple[str, str, int]]:
     fwd_frontier = tuple(sorted(src_keys))
     rev_frontier = tuple(sorted(tgt_keys))
     fwd_parent: dict[str, tuple[str, str, int] | None] = dict.fromkeys(fwd_frontier)
     rev_parent: dict[str, tuple[str, str, int] | None] = dict.fromkeys(rev_frontier)
 
-    for _ in range(max_depth):
+    for _ in range(options.max_depth):
         if not fwd_frontier or not rev_frontier:
             return []
         expand_fwd = len(fwd_frontier) <= len(rev_frontier)
         frontier = fwd_frontier if expand_fwd else rev_frontier
-        fwd_ids, rev_ids = _direction_edge_ids(direction, expand_fwd=expand_fwd)
+        fwd_ids, rev_ids = _direction_edge_ids(options.direction, expand_fwd=expand_fwd)
         rows = await pool.all(
             build_edge_hop_query(
-                scope,
+                resolved,
                 EdgeHopSpec(
                     frontier=frontier,
                     fwd_ids=fwd_ids,
                     rev_ids=rev_ids,
-                    include_tests=include_tests,
+                    include_tests=options.include_tests,
                 ),
             )
         )
@@ -207,46 +217,39 @@ async def trace_path(
     source: str,
     target: str,
     *,
-    repo_key: str,
-    workspace: str = BASE_WORKSPACE,
-    direction: TraceDirection = "both",
-    max_depth: int = 6,
-    include_tests: bool = False,
+    scope: WorkspaceScope,
+    options: TraceOptions = _DEFAULT_TRACE_OPTIONS,
 ) -> TraceResult:
     """Find the shortest dependency path between `source` and `target` via bounded BFS."""
-    if direction not in ("both", "forward", "reverse"):
+    if options.direction not in ("both", "forward", "reverse"):
         raise ValueError(
-            f"Invalid direction {direction!r}; expected 'both', 'forward', or 'reverse'."
+            f"Invalid direction {options.direction!r}; expected 'both', 'forward', or 'reverse'."
         )
-    scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
-    if scope is None:
-        return _trace_miss(None, None, max_depth)
-    sources = await resolve_focal_symbols(pool, scope, source)
-    targets = await resolve_focal_symbols(pool, scope, target)
-    early = _trivial_trace(sources, targets, max_depth)
+    resolved = await resolve_workspace_scope(pool, scope)
+    if resolved is None:
+        return _trace_miss(None, None, options.max_depth)
+    sources = await resolve_focal_symbols(pool, resolved, source)
+    targets = await resolve_focal_symbols(pool, resolved, target)
+    early = _trivial_trace(sources, targets, options.max_depth)
     if early is not None:
         return early
     src_keys = frozenset(s.symbol_key for s in sources)
     tgt_keys = frozenset(t.symbol_key for t in targets)
-    raw_path = await _search_shortest_path(
-        pool,
-        scope,
-        src_keys,
-        tgt_keys,
-        direction=direction,
-        max_depth=max_depth,
-        include_tests=include_tests,
-    )
+    raw_path = await _search_shortest_path(pool, resolved, src_keys, tgt_keys, options=options)
     hydrated = (
-        await hydrate_symbols(pool, scope, tuple(step[0] for step in raw_path)) if raw_path else {}
+        await hydrate_symbols(pool, resolved, tuple(step[0] for step in raw_path))
+        if raw_path
+        else {}
     )
-    steps = _assemble_steps(raw_path, hydrated, include_tests=include_tests) if raw_path else ()
+    steps = (
+        _assemble_steps(raw_path, hydrated, include_tests=options.include_tests) if raw_path else ()
+    )
     if not steps:
-        return _trace_miss(sources[0], targets[0], max_depth)
+        return _trace_miss(sources[0], targets[0], options.max_depth)
     return TraceResult(
         source=steps[0].symbol,
         target=steps[-1].symbol,
         steps=steps,
         found=True,
-        max_depth=max_depth,
+        max_depth=options.max_depth,
     )

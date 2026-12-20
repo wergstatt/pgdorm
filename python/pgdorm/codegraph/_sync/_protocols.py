@@ -106,7 +106,7 @@ class SeedSymbolProto(Protocol):
     def qualified_name(self) -> str: ...
 
 
-class IncrementalExtractionResultProto(Protocol):
+class DeltaBatchProto(Protocol):
     @property
     def present_paths(self) -> frozenset[str]: ...
     @property
@@ -115,6 +115,9 @@ class IncrementalExtractionResultProto(Protocol):
     def symbols(self) -> Sequence[SymbolRecordProto]: ...
     @property
     def edges(self) -> Sequence[EdgeRecordProto]: ...
+
+
+class IncrementalExtractionResultProto(DeltaBatchProto, Protocol):
     @property
     def unchanged_count(self) -> int: ...
 
@@ -151,6 +154,16 @@ class SeedSymbolSeed:
     language_id: int
     name: str
     qualified_name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DeltaBatch:
+    """Incremental extraction delta payload passed to `sync_delta_extraction`."""
+
+    present_paths: frozenset[str]
+    changed_files: Sequence[FileRecordProto]
+    symbols: Sequence[SymbolRecordProto]
+    edges: Sequence[EdgeRecordProto]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

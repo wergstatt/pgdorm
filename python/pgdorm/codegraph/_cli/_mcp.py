@@ -16,7 +16,9 @@ from pgdorm.codegraph._cli._format import (
 )
 from pgdorm.codegraph._cli._format_audit import format_audit_report, format_schema_inspect
 from pgdorm.codegraph._query import (
+    PageSpec,
     TraceDirection,
+    TraceOptions,
     audit_codegraph,
     compute_impact,
     explore_area,
@@ -28,7 +30,7 @@ from pgdorm.codegraph._query import (
     search_symbols,
     trace_path,
 )
-from pgdorm.codegraph._sync import BASE_WORKSPACE
+from pgdorm.codegraph._sync import BASE_WORKSPACE, WorkspaceScope
 from pgdorm.runtime import Pool
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
@@ -169,8 +171,9 @@ MCP_TOOLS: tuple[dict[str, object], ...] = (
     {
         "name": "pgdorm_cg_audit",
         "description": (
-            "Audit untransacted writes, Rung-2 escape hatches, unreferenced PG columns, "
-            "uncovered SQL shapes, and complexity/churn hotspots."
+            "Audit multi-write untransacted mutations, Rung-2 escape hatches, unreferenced PG "
+            "columns, duplicate PG tables, live models in migrations, uncovered SQL shapes, and "
+            "complexity/churn hotspots."
         ),
         "inputSchema": {
             "type": "object",
@@ -239,49 +242,43 @@ def _direction_arg(args: Mapping[str, object]) -> TraceDirection:
 async def _exec_graph_tool(
     pool: Pool,
     *,
-    repo_key: str,
+    scope: WorkspaceScope,
     name: str,
     args: Mapping[str, object],
-    workspace: str,
 ) -> dict[str, object]:
     if name == "pgdorm_cg_impact":
         sym = _str_arg(args, "symbol")
         depth = _int_arg(args, "max_depth", 4)
         res = await compute_impact(
-            pool, sym, repo_key=repo_key, workspace=workspace, max_depth=depth
+            pool, sym, repo_key=scope.repo_key, workspace=scope.workspace, max_depth=depth
         )
         return _tool_text(format_impact(res, symbol=sym, surface="mcp"))
     if name == "pgdorm_cg_affected":
         files = _str_list_arg(args, "files")
         depth = _int_arg(args, "max_depth", 4)
         res_aff = await find_affected(
-            pool, files, repo_key=repo_key, workspace=workspace, max_depth=depth
+            pool, files, repo_key=scope.repo_key, workspace=scope.workspace, max_depth=depth
         )
         return _tool_text(format_affected(res_aff))
     if name == "pgdorm_cg_trace":
         src = _str_arg(args, "source")
         tgt = _str_arg(args, "target")
-        direction = _direction_arg(args)
-        depth = _int_arg(args, "max_depth", 6)
-        inc_tests = _bool_arg(args, "include_tests", False)
-        tr = await trace_path(
-            pool,
-            src,
-            tgt,
-            repo_key=repo_key,
-            workspace=workspace,
-            direction=direction,
-            max_depth=depth,
-            include_tests=inc_tests,
+        opts = TraceOptions(
+            direction=_direction_arg(args),
+            max_depth=_int_arg(args, "max_depth", 6),
+            include_tests=_bool_arg(args, "include_tests", False),
         )
+        tr = await trace_path(pool, src, tgt, scope=scope, options=opts)
         return _tool_text(format_trace(tr, source=src, target=tgt, surface="mcp"))
     if name == "pgdorm_cg_schema":
         raw_tgt = args.get("target")
         tgt_val = raw_tgt.strip() if isinstance(raw_tgt, str) and raw_tgt.strip() else None
-        schema_res = await inspect_schema(pool, tgt_val, repo_key=repo_key, workspace=workspace)
+        schema_res = await inspect_schema(
+            pool, tgt_val, repo_key=scope.repo_key, workspace=scope.workspace
+        )
         return _tool_text(format_schema_inspect(schema_res, target=tgt_val, surface="mcp"))
     if name == "pgdorm_cg_audit":
-        report = await audit_codegraph(pool, repo_key=repo_key, workspace=workspace)
+        report = await audit_codegraph(pool, repo_key=scope.repo_key, workspace=scope.workspace)
         return _tool_text(format_audit_report(report, surface="mcp"))
     return _tool_text(f"Unknown tool: {name!r}", is_error=True)
 
@@ -293,63 +290,60 @@ async def _exec_tool(
     name: str,
     args: Mapping[str, object],
 ) -> dict[str, object]:
-    workspace = _str_arg(args, "workspace", BASE_WORKSPACE)
+    scope = WorkspaceScope(repo_key=repo_key, workspace=_str_arg(args, "workspace", BASE_WORKSPACE))
     if name == "pgdorm_cg_explore":
         q = _str_arg(args, "query")
         limit = _int_arg(args, "limit", 5)
-        text = await explore_area(
-            pool, q, repo_key=repo_key, workspace=workspace, limit=limit, surface="mcp"
-        )
+        text = await explore_area(pool, q, scope=scope, limit=limit, surface="mcp")
         return _tool_text(text)
     if name == "pgdorm_cg_node":
         sym = _str_arg(args, "symbol")
         inc = _bool_arg(args, "include_code", True)
-        detail = await get_node(pool, sym, repo_key=repo_key, workspace=workspace, include_code=inc)
+        detail = await get_node(
+            pool, sym, repo_key=scope.repo_key, workspace=scope.workspace, include_code=inc
+        )
         return _tool_text(format_node_detail(detail, symbol=sym, repo_key=repo_key, surface="mcp"))
     if name == "pgdorm_cg_search":
         q = _str_arg(args, "query")
-        limit = _int_arg(args, "limit", 20)
-        offset = _int_arg(args, "offset", 0)
+        page = PageSpec(limit=_int_arg(args, "limit", 20), offset=_int_arg(args, "offset", 0))
         items, total = await search_symbols(
-            pool, q, repo_key=repo_key, workspace=workspace, limit=limit, offset=offset
+            pool, q, repo_key=scope.repo_key, workspace=scope.workspace, page=page
         )
         return _tool_text(
-            format_symbol_list(items, total, header=f"Search {q!r} ({workspace})", offset=offset)
+            format_symbol_list(
+                items, total, header=f"Search {q!r} ({scope.workspace})", offset=page.offset
+            )
         )
     if name in ("pgdorm_cg_callers", "pgdorm_cg_callees"):
-        return await _exec_neighbor_tool(
-            pool, repo_key=repo_key, name=name, args=args, workspace=workspace
-        )
-    return await _exec_graph_tool(
-        pool, repo_key=repo_key, name=name, args=args, workspace=workspace
-    )
+        return await _exec_neighbor_tool(pool, scope=scope, name=name, args=args)
+    return await _exec_graph_tool(pool, scope=scope, name=name, args=args)
 
 
 async def _exec_neighbor_tool(
     pool: Pool,
     *,
-    repo_key: str,
+    scope: WorkspaceScope,
     name: str,
     args: Mapping[str, object],
-    workspace: str,
 ) -> dict[str, object]:
     sym = _str_arg(args, "symbol")
-    limit = _int_arg(args, "limit", 50)
-    offset = _int_arg(args, "offset", 0)
+    page = PageSpec(limit=_int_arg(args, "limit", 50), offset=_int_arg(args, "offset", 0))
     if name == "pgdorm_cg_callers":
         items, total = await find_callers(
-            pool, sym, repo_key=repo_key, workspace=workspace, limit=limit, offset=offset
+            pool, sym, repo_key=scope.repo_key, workspace=scope.workspace, page=page
         )
         noun = "callers"
         label = "Callers"
     else:
         items, total = await find_callees(
-            pool, sym, repo_key=repo_key, workspace=workspace, limit=limit, offset=offset
+            pool, sym, repo_key=scope.repo_key, workspace=scope.workspace, page=page
         )
         noun = "callees"
         label = "Callees"
-    header = f"{label} of {sym} ({workspace})"
-    return _tool_text(format_symbol_list(items, total, header=header, noun=noun, offset=offset))
+    header = f"{label} of {sym} ({scope.workspace})"
+    return _tool_text(
+        format_symbol_list(items, total, header=header, noun=noun, offset=page.offset)
+    )
 
 
 async def _handle_tool_call(

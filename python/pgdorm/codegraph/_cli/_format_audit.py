@@ -38,19 +38,8 @@ def _format_column_lines(info: TableSchemaInfo) -> list[str]:
     return lines
 
 
-def _format_table_block(info: TableSchemaInfo) -> list[str]:
-    tbl = info.table
-    schema_tag = f" schema={tbl.metadata.schema_name}" if tbl.metadata.schema_name else ""
-    ro_tag = " [read_only]" if tbl.metadata.is_read_only else ""
-    lines = [
-        f"## {tbl.qualified_name}{schema_tag}{ro_tag} — `{tbl.file_path}:{tbl.start_line}`",
-        *_format_column_lines(info),
-    ]
-    if info.constraints:
-        c_list = ", ".join(
-            f"{c.name}({c.metadata.constraint_kind})" for c in info.constraints[:_CAP]
-        )
-        lines.append(f"constraints: {c_list}")
+def _format_table_relations(info: TableSchemaInfo) -> list[str]:
+    lines: list[str] = []
     if info.outgoing_fks:
         fk_list = ", ".join(
             f"{fk.column_name}->{fk.target_table}" + (f" ({fk.detail})" if fk.detail else "")
@@ -69,6 +58,23 @@ def _format_table_block(info: TableSchemaInfo) -> list[str]:
     if info.escape_hatches:
         h_list = ", ".join(f"{h.target_key}({h.detail})" for h in info.escape_hatches)
         lines.append(f"escape_hatches: {h_list}")
+    return lines
+
+
+def _format_table_block(info: TableSchemaInfo) -> list[str]:
+    tbl = info.table
+    schema_tag = f" schema={tbl.metadata.schema_name}" if tbl.metadata.schema_name else ""
+    ro_tag = " [read_only]" if tbl.metadata.is_read_only else ""
+    lines = [
+        f"## {tbl.qualified_name}{schema_tag}{ro_tag} — `{tbl.file_path}:{tbl.start_line}`",
+        *_format_column_lines(info),
+    ]
+    if info.constraints:
+        c_list = ", ".join(
+            f"{c.name}({c.metadata.constraint_kind})" for c in info.constraints[:_CAP]
+        )
+        lines.append(f"constraints: {c_list}")
+    lines.extend(_format_table_relations(info))
     return lines
 
 
@@ -120,6 +126,8 @@ def format_audit_report(report: AuditReport, *, surface: Surface = "cli") -> str
             f"escape_hatches={len(report.escape_hatches)} "
             f"unreferenced_columns={len(report.unreferenced_columns)} "
             f"uncovered_sql_shapes={len(report.uncovered_sql_shapes)} "
+            f"duplicate_tables={len(report.duplicate_tables)} "
+            f"live_models_in_migrations={len(report.live_models_in_migrations)} "
             f"hotspots={len(report.top_hotspots)}"
         ),
     ]
@@ -129,6 +137,23 @@ def format_audit_report(report: AuditReport, *, surface: Surface = "cli") -> str
         [
             f"- {f.source.qualified_name} `{f.source.file_path}:{f.line}` -> {f.target_table}"
             for f in report.untransacted_writes
+        ],
+    )
+    _append_audit_section(
+        lines,
+        "Duplicate PG Tables",
+        [
+            f"- {d.schema_name}.{d.table_name}: "
+            + ", ".join(f"{s.qualified_name} (`{s.file_path}:{s.start_line}`)" for s in d.symbols)
+            for d in report.duplicate_tables
+        ],
+    )
+    _append_audit_section(
+        lines,
+        "Live Models in Migrations",
+        [
+            f"- `{m.file_path}:{m.line}` [{m.kind}] {m.target}: {m.detail}"
+            for m in report.live_models_in_migrations
         ],
     )
     _append_audit_section(

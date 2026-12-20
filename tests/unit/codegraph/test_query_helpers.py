@@ -50,6 +50,8 @@ def test_query_type_and_path_helpers() -> None:
     assert _types.is_unit_test_path("pkg/helper.py") is False
     assert _types.is_test_path("tests/integration/test_a.py") is True
     assert _types.is_test_path("tests/unit/test_b.py") is True
+    assert _types.is_test_path("tests/test_support/pg_catalog.py") is True
+    assert _types.is_test_path("tests/conftest.py") is True
     assert _types.is_test_path("python/a.py") is False
 
     assert _types.extract_rust_crate("crates/pgdorm-py/src/lib.rs") == "pgdorm-py"

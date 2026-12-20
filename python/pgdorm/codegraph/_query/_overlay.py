@@ -19,7 +19,7 @@ from pgdorm.codegraph._schema import (
     SymbolNode,
     symbol_meta_from_raw,
 )
-from pgdorm.codegraph._sync import BASE_WORKSPACE
+from pgdorm.codegraph._sync import BASE_WORKSPACE, WorkspaceScope
 from pgdorm.query import (
     Cte,
     ResultRow,
@@ -71,7 +71,7 @@ FILE_COLS = (
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WorkspaceScope:
+class ResolvedWorkspace:
     """Resolved workspace ids for base or CoW overlay queries."""
 
     repo_id: int
@@ -100,14 +100,12 @@ class OverlayBundle:
 
 async def resolve_workspace_scope(
     pool: Pool,
-    *,
-    repo_key: str,
-    workspace: str = BASE_WORKSPACE,
-) -> WorkspaceScope | None:
+    scope: WorkspaceScope,
+) -> ResolvedWorkspace | None:
     repo_row = await pool.one_or_none(
         select(CodeRepo)
         .columns(CodeRepo.code_repo_id, CodeRepo.root_path)
-        .where(CodeRepo.repo_key == repo_key)
+        .where(CodeRepo.repo_key == scope.repo_key)
     )
     if repo_row is None:
         return None
@@ -119,38 +117,38 @@ async def resolve_workspace_scope(
         .columns(CodeWorkspace.code_workspace_id, CodeWorkspace.name, CodeWorkspace.is_base)
         .where(
             (CodeWorkspace.code_repo_id == repo_id)
-            & CodeWorkspace.name.in_any((workspace, BASE_WORKSPACE))
+            & CodeWorkspace.name.in_any((scope.workspace, BASE_WORKSPACE))
         )
     )
     by_name = {str(r[1]): (int(r[0]), bool(r[2])) for r in ws_rows}
     base_entry = by_name.get(BASE_WORKSPACE)
     base_ws_id = base_entry[0] if base_entry is not None else None
-    if workspace not in by_name:
+    if scope.workspace not in by_name:
         if base_ws_id is None:
             return None
-        return WorkspaceScope(
+        return ResolvedWorkspace(
             repo_id=repo_id,
-            repo_key=repo_key,
+            repo_key=scope.repo_key,
             root_path=root_path,
-            workspace=workspace,
+            workspace=scope.workspace,
             ws_id=base_ws_id,
             base_ws_id=base_ws_id,
             is_base=False,
             fallback_to_base=True,
         )
-    ws_id, is_base = by_name[workspace]
-    return WorkspaceScope(
+    ws_id, is_base = by_name[scope.workspace]
+    return ResolvedWorkspace(
         repo_id=repo_id,
-        repo_key=repo_key,
+        repo_key=scope.repo_key,
         root_path=root_path,
-        workspace=workspace,
+        workspace=scope.workspace,
         ws_id=ws_id,
         base_ws_id=base_ws_id,
         is_base=is_base,
     )
 
 
-def build_overlay_bundle(scope: WorkspaceScope) -> OverlayBundle:
+def build_overlay_bundle(scope: ResolvedWorkspace) -> OverlayBundle:
     ws_nodes = (
         select(SymbolNode)
         .columns(*NODE_CTE_COLS)
@@ -355,7 +353,7 @@ def _edge_hop_branch(
 
 
 def build_edge_hop_query(
-    scope: WorkspaceScope,
+    scope: ResolvedWorkspace,
     spec: EdgeHopSpec,
 ) -> SetOp[ResultRow] | WithQuery[ResultRow]:
     """Build an index-pushed forward+reverse edge hop query for base or CoW overlay scopes."""
@@ -383,7 +381,7 @@ def build_edge_hop_query(
 
 async def hydrate_symbols(
     pool: Pool,
-    scope: WorkspaceScope,
+    scope: ResolvedWorkspace,
     keys: tuple[str, ...],
 ) -> dict[str, SymbolMatch]:
     """Hydrate `SymbolMatch` records for a set of symbol keys under `scope`."""

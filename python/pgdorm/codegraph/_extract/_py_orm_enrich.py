@@ -1,6 +1,7 @@
 """Pure-stdlib pgdorm ORM schema extractor: tables, columns, FKs, constraints, registries."""
 
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from pgdorm.codegraph._extract._types import (
@@ -19,6 +20,8 @@ __all__ = [
     "extract_pg_constraints",
     "extract_pg_table_meta",
     "extract_registry_edges",
+    "extract_table_schema",
+    "is_pascal_name",
     "is_pgdorm_leaf",
     "kw_str",
     "orm_edge",
@@ -97,6 +100,11 @@ def resolve_target(dotted: str, aliases: dict[str, str], local_keys: dict[str, s
     return f"py:{resolve_dotted(dotted, aliases)}"
 
 
+def is_pascal_name(name: str) -> bool:
+    """Return True for PascalCase class identifiers (excluding `ALL_CAPS` constants)."""
+    return bool(name) and name[0].isupper() and any(c.islower() for c in name)
+
+
 def is_pgdorm_leaf(
     dotted: str | None, aliases: dict[str, str], targets: frozenset[str]
 ) -> str | None:
@@ -123,6 +131,10 @@ def _kw_bool(call: ast.Call, name: str) -> bool | None:
     if isinstance(val, ast.Constant) and isinstance(val.value, bool):
         return val.value
     return None
+
+
+def _is_enabled_expr(val: ast.expr | None) -> bool:
+    return val is not None and not (isinstance(val, ast.Constant) and val.value in (False, None))
 
 
 def kw_str(call: ast.Call, name: str) -> str:
@@ -155,25 +167,41 @@ def orm_edge(
     )
 
 
+def extract_table_schema(
+    node: ast.ClassDef,
+    *,
+    str_consts: Mapping[str, str] | None = None,
+    inherited_schema: str = "",
+) -> str:
+    """Resolve explicit, constant-referenced, temp, or inherited schema name for a `pg.Table`."""
+    is_temp = False
+    for kw in node.keywords:
+        if kw.arg == "schema":
+            if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                return kw.value.value
+            if isinstance(kw.value, ast.Name) and str_consts and kw.value.id in str_consts:
+                return str_consts[kw.value.id]
+        elif kw.arg == "temp" and _is_enabled_expr(kw.value):
+            is_temp = True
+    return "pg_temp" if is_temp else inherited_schema
+
+
 def extract_pg_table_meta(
     node: ast.ClassDef,
     *,
     file_path: str,
     cls_key: str,
+    str_consts: Mapping[str, str] | None = None,
+    inherited_schema: str = "",
 ) -> tuple[tuple[tuple[str, str | int | bool], ...], list[ExtractedEdge]]:
     """Extract schema/read_only metadata and escape hatches for a `pg.Table` class."""
     meta: list[tuple[str, str | int | bool]] = []
     edges: list[ExtractedEdge] = []
+    schema = extract_table_schema(node, str_consts=str_consts, inherited_schema=inherited_schema)
+    if schema:
+        meta.append(("schema_name", schema))
     for kw in node.keywords:
-        if (
-            kw.arg == "schema"
-            and isinstance(kw.value, ast.Constant)
-            and isinstance(kw.value.value, str)
-        ):
-            meta.append(("schema_name", kw.value.value))
-        elif (
-            kw.arg == "read_only" and isinstance(kw.value, ast.Constant) and kw.value.value is True
-        ):
+        if kw.arg == "read_only" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
             meta.append(("is_read_only", True))
             edges.append(
                 orm_edge(
@@ -342,7 +370,9 @@ def extract_pg_column(
     sql_type, is_nullable = _infer_sql_type(inner_ann, builder)
     is_pk = builder == "pk"
     is_unique = (
-        is_pk or builder == "public_id" or (call is not None and _kw_bool(call, "unique") is True)
+        is_pk
+        or builder == "public_id"
+        or (call is not None and _is_enabled_expr(_kw_value(call, "unique")))
     )
     is_fk, fk_target, edges = _column_fk_and_hatches(builder, call, col_key, stmt.lineno, ctx)
     meta: list[tuple[str, str | int | bool]] = [("sql_type", sql_type)]

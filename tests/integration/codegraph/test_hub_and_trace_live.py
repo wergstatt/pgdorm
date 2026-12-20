@@ -240,82 +240,124 @@ async def _sync_feat_overlay(pool: TestDB, tmp_path: Path, fixture: _FullResult)
     present = frozenset((*(f.file_path for f in fixture.files), "python/pkg/test_ov_helper.py"))
     await cg.sync_delta_extraction(
         pool,
-        repo_key="hubrepo",
+        scope=cg.WorkspaceScope(repo_key="hubrepo", workspace="feat"),
         root_path=str(tmp_path),
-        workspace="feat",
-        present_paths=present,
-        changed_files=(
-            _FileRec(file_path="python/pkg/entry.py", content_hash="he_ov"),
-            _FileRec(
-                file_path="crates/pgdorm-py/src/lib.rs", language_id=rs_lang, content_hash="hr_ov"
+        delta=cg.DeltaBatch(
+            present_paths=present,
+            changed_files=(
+                _FileRec(file_path="python/pkg/entry.py", content_hash="he_ov"),
+                _FileRec(
+                    file_path="crates/pgdorm-py/src/lib.rs",
+                    language_id=rs_lang,
+                    content_hash="hr_ov",
+                ),
+                _FileRec(file_path="tests/unit/test_direct.py", content_hash="hu1_ov"),
+                _FileRec(file_path="python/pkg/test_ov_helper.py", content_hash="htov"),
             ),
-            _FileRec(file_path="tests/unit/test_direct.py", content_hash="hu1_ov"),
-            _FileRec(file_path="python/pkg/test_ov_helper.py", content_hash="htov"),
+            symbols=(
+                _SymbolRec(
+                    file_path="python/pkg/entry.py",
+                    symbol_key="entry::py_entry",
+                    name="py_entry",
+                    qualified_name="pkg.py_entry",
+                ),
+                _SymbolRec(
+                    file_path="crates/pgdorm-py/src/lib.rs",
+                    symbol_key="rs::py_bind",
+                    language_id=rs_lang,
+                    name="py_bind",
+                    qualified_name="pgdorm_py.py_bind",
+                ),
+                _SymbolRec(
+                    file_path="tests/unit/test_direct.py",
+                    symbol_key="tu::test_direct",
+                    name="test_direct",
+                    qualified_name="tests.test_direct",
+                ),
+                _SymbolRec(
+                    file_path="python/pkg/test_ov_helper.py",
+                    symbol_key="th::test_ov",
+                    name="test_ov",
+                    qualified_name="pkg.test_ov",
+                ),
+            ),
+            edges=(
+                _EdgeRec(
+                    file_path="python/pkg/entry.py",
+                    source_key="entry::py_entry",
+                    target_key="core::method_one",
+                ),
+                _EdgeRec(
+                    file_path="python/pkg/entry.py",
+                    source_key="entry::py_entry",
+                    target_key="pyi::stub_fn",
+                ),
+                _EdgeRec(
+                    file_path="python/pkg/entry.py",
+                    source_key="entry::py_entry",
+                    target_key="core::BigBox",
+                    kind_id=contains,
+                ),
+                _EdgeRec(
+                    file_path="python/pkg/entry.py",
+                    kind_id=contains,
+                    source_key="file:python/pkg/entry.py",
+                    target_key="entry::py_entry",
+                ),
+                _EdgeRec(
+                    file_path="crates/pgdorm-py/src/lib.rs",
+                    source_key="rs::py_bind",
+                    target_key="pyi::stub_fn",
+                    kind_id=int(cg.EdgeKindType.FFI_BINDS),
+                ),
+                _EdgeRec(
+                    file_path="crates/pgdorm-py/src/lib.rs",
+                    source_key="rs::py_bind",
+                    target_key="rs::core_fn",
+                ),
+                _EdgeRec(
+                    file_path="tests/unit/test_direct.py",
+                    source_key="tu::test_direct",
+                    target_key="entry::py_entry",
+                ),
+                _EdgeRec(
+                    file_path="python/pkg/test_ov_helper.py",
+                    source_key="th::test_ov",
+                    target_key="entry::py_entry",
+                ),
+            ),
         ),
-        symbols=(
-            _SymbolRec(
-                file_path="python/pkg/entry.py", symbol_key="entry::py_entry",
-                name="py_entry", qualified_name="pkg.py_entry",
-            ),
-            _SymbolRec(
-                file_path="crates/pgdorm-py/src/lib.rs", symbol_key="rs::py_bind",
-                language_id=rs_lang, name="py_bind", qualified_name="pgdorm_py.py_bind",
-            ),
-            _SymbolRec(
-                file_path="tests/unit/test_direct.py", symbol_key="tu::test_direct",
-                name="test_direct", qualified_name="tests.test_direct",
-            ),
-            _SymbolRec(
-                file_path="python/pkg/test_ov_helper.py", symbol_key="th::test_ov",
-                name="test_ov", qualified_name="pkg.test_ov",
-            ),
-        ),
-        edges=(
-            _EdgeRec(
-                file_path="python/pkg/entry.py",
-                source_key="entry::py_entry", target_key="core::method_one",
-            ),
-            _EdgeRec(
-                file_path="python/pkg/entry.py",
-                source_key="entry::py_entry", target_key="pyi::stub_fn",
-            ),
-            _EdgeRec(
-                file_path="python/pkg/entry.py",
-                source_key="entry::py_entry", target_key="core::BigBox", kind_id=contains,
-            ),
-            _EdgeRec(
-                file_path="python/pkg/entry.py", kind_id=contains,
-                source_key="file:python/pkg/entry.py", target_key="entry::py_entry",
-            ),
-            _EdgeRec(
-                file_path="crates/pgdorm-py/src/lib.rs",
-                source_key="rs::py_bind", target_key="pyi::stub_fn",
-                kind_id=int(cg.EdgeKindType.FFI_BINDS),
-            ),
-            _EdgeRec(
-                file_path="crates/pgdorm-py/src/lib.rs",
-                source_key="rs::py_bind", target_key="rs::core_fn",
-            ),
-            _EdgeRec(
-                file_path="tests/unit/test_direct.py",
-                source_key="tu::test_direct", target_key="entry::py_entry",
-            ),
-            _EdgeRec(
-                file_path="python/pkg/test_ov_helper.py",
-                source_key="th::test_ov", target_key="entry::py_entry",
-            ),
-        ),
-    )  # fmt: skip
+    )
 
 
 async def _assert_overlay_traces(pool: TestDB) -> None:
-    kw: dict[str, Any] = {"repo_key": "hubrepo", "workspace": "feat"}
+    feat_scope = cg.WorkspaceScope(repo_key="hubrepo", workspace="feat")
     tr = cg.trace_path
-    assert (await tr(pool, "py_entry", "core_fn", direction="forward", max_depth=5, **kw)).found
-    assert not (await tr(pool, "py_entry", "core_fn", direction="forward", max_depth=1, **kw)).found
+    assert (
+        await tr(
+            pool,
+            "py_entry",
+            "core_fn",
+            scope=feat_scope,
+            options=cg.TraceOptions(direction="forward", max_depth=5),
+        )
+    ).found
     assert not (
         await tr(
-            pool, "py_entry", "core_fn", direction="forward", max_depth=1, include_tests=True, **kw
+            pool,
+            "py_entry",
+            "core_fn",
+            scope=feat_scope,
+            options=cg.TraceOptions(direction="forward", max_depth=1),
+        )
+    ).found
+    assert not (
+        await tr(
+            pool,
+            "py_entry",
+            "core_fn",
+            scope=feat_scope,
+            options=cg.TraceOptions(direction="forward", max_depth=1, include_tests=True),
         )
     ).found
     for src in (
@@ -327,7 +369,15 @@ async def _assert_overlay_traces(pool: TestDB) -> None:
         "method_one",
         "MegaHub",
     ):
-        assert not (await tr(pool, src, "method_two", direction="both", max_depth=2, **kw)).found
+        assert not (
+            await tr(
+                pool,
+                src,
+                "method_two",
+                scope=feat_scope,
+                options=cg.TraceOptions(direction="both", max_depth=2),
+            )
+        ).found
 
 
 async def test_hub_dampening_hunk_affected_and_trace_live(
@@ -359,40 +409,75 @@ async def test_hub_dampening_hunk_affected_and_trace_live(
     assert sum(1 for p in imp_hub.python_files if p.startswith("python/fanout/")) == 42
 
     # trace_path across Python -> PyO3 stub <-> Rust -> Rust core.
+    main_scope = cg.WorkspaceScope(repo_key="hubrepo")
     tr_fwd = await cg.trace_path(
-        pool, "py_entry", "core_fn", repo_key="hubrepo", direction="forward", max_depth=5
+        pool,
+        "py_entry",
+        "core_fn",
+        scope=main_scope,
+        options=cg.TraceOptions(direction="forward", max_depth=5),
     )
     assert tr_fwd.found is True
     assert [s.symbol.name for s in tr_fwd.steps] == ["py_entry", "stub_fn", "py_bind", "core_fn"]
     assert any(s.edge_kind == "FFI_BINDS" for s in tr_fwd.steps)
 
     tr_rev = await cg.trace_path(
-        pool, "core_fn", "py_entry", repo_key="hubrepo", direction="reverse", max_depth=5
+        pool,
+        "core_fn",
+        "py_entry",
+        scope=main_scope,
+        options=cg.TraceOptions(direction="reverse", max_depth=5),
     )
     assert tr_rev.found is True
     assert [s.symbol.name for s in tr_rev.steps] == ["core_fn", "py_bind", "stub_fn", "py_entry"]
 
     tr = cg.trace_path
-    assert not (await tr(pool, "test_direct", "core_fn", repo_key="hubrepo", max_depth=6)).found
+    assert not (
+        await tr(
+            pool, "test_direct", "core_fn", scope=main_scope, options=cg.TraceOptions(max_depth=6)
+        )
+    ).found
     assert (
         await tr(
-            pool, "test_direct", "core_fn", repo_key="hubrepo", max_depth=6, include_tests=True
+            pool,
+            "test_direct",
+            "core_fn",
+            scope=main_scope,
+            options=cg.TraceOptions(max_depth=6, include_tests=True),
         )
     ).found
     for src in ("py_entry", "test_helper", "method_one"):
         assert not (
-            await tr(pool, src, "method_two", repo_key="hubrepo", direction="both", max_depth=2)
+            await tr(
+                pool,
+                src,
+                "method_two",
+                scope=main_scope,
+                options=cg.TraceOptions(direction="both", max_depth=2),
+            )
         ).found
     # Same-symbol, max_depth=0, unreachable, missing, invalid direction, unindexed repo.
-    tr_same = await tr(pool, "py_entry", "py_entry", repo_key="hubrepo")
+    tr_same = await tr(pool, "py_entry", "py_entry", scope=main_scope)
     assert tr_same.found
     assert len(tr_same.steps) == 1
-    assert not (await tr(pool, "py_entry", "core_fn", repo_key="hubrepo", max_depth=0)).found
-    assert not (await tr(pool, "py_entry", "method_two", repo_key="hubrepo")).found
-    assert not (await tr(pool, "missing", "core_fn", repo_key="hubrepo")).found
-    assert not (await tr(pool, "py_entry", "core_fn", repo_key="no_repo")).found
+    assert not (
+        await tr(
+            pool, "py_entry", "core_fn", scope=main_scope, options=cg.TraceOptions(max_depth=0)
+        )
+    ).found
+    assert not (await tr(pool, "py_entry", "method_two", scope=main_scope)).found
+    assert not (await tr(pool, "missing", "core_fn", scope=main_scope)).found
+    assert not (
+        await tr(pool, "py_entry", "core_fn", scope=cg.WorkspaceScope(repo_key="no_repo"))
+    ).found
     with pytest.raises(ValueError, match="Invalid direction"):
-        await tr(pool, "a", "b", repo_key="hubrepo", direction="up")  # ty: ignore[invalid-argument-type]
+        await tr(
+            pool,
+            "a",
+            "b",
+            scope=main_scope,
+            options=cg.TraceOptions(direction="up"),  # ty: ignore[invalid-argument-type]
+        )
 
     # Empty frontier break in level-synchronous impact BFS when a leaf symbol has no callers.
     assert (
@@ -412,7 +497,13 @@ async def test_hub_dampening_hunk_affected_and_trace_live(
     await _assert_overlay_traces(pool)
 
     # Exercise reverse frontier expansion and MegaHub traversal without blowing up.
-    tr_hub = await tr(pool, "fan_00", "core_fn", repo_key="hubrepo", direction="both", max_depth=6)
+    tr_hub = await tr(
+        pool,
+        "fan_00",
+        "core_fn",
+        scope=main_scope,
+        options=cg.TraceOptions(direction="both", max_depth=6),
+    )
     assert tr_hub.found
     assert (tr_hub.steps[0].symbol.name, tr_hub.steps[-1].symbol.name) == ("fan_00", "core_fn")
 
