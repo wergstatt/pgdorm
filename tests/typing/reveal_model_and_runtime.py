@@ -126,12 +126,16 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
 
     async def _exercise() -> None:
         async with pool.transaction(
-            local_settings={dorm_id_setting: 1, role_setting: "desk", "statement_timeout": "2s"}
+            pg.TxOptions(
+                local_settings={dorm_id_setting: 1, role_setting: "desk", "statement_timeout": "2s"}
+            )
         ) as wtx:
             assert_type(wtx, pg.Transaction)
-        async with pool.read_transaction(local_settings={dorm_id_setting: 2}) as rtx1:
+        async with pool.read_transaction(pg.TxOptions(local_settings={dorm_id_setting: 2})) as rtx1:
             assert_type(rtx1, pgt.ReadTransaction)
-        async with read_pool.read_transaction(local_settings={dorm_id_setting: 3}) as rtx2:
+        async with read_pool.read_transaction(
+            pg.TxOptions(local_settings={dorm_id_setting: 3})
+        ) as rtx2:
             assert_type(rtx2, pgt.ReadTransaction)
 
         # ReadPool.explain accepts ReadQuery
@@ -166,11 +170,11 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
         assert_type(g_card, GuestCard)
 
         g_patch = pg.Patch(Guest, peanut_points=10)
-        assert_type(await pool.update(g_patch, 1), Guest)
-        assert_type(await pool.update(g_patch, 1, into=GuestCard), GuestCard)
-        assert_type(await pool.update(g_patch, "a@b.org", by=Guest.email), Guest)
+        assert_type(await pool.update(1, g_patch), Guest)
+        assert_type(await pool.update(1, g_patch, into=GuestCard), GuestCard)
+        assert_type(await pool.update("a@b.org", g_patch, by=Guest.email), Guest)
         assert_type(
-            await pool.update(g_patch, "a@b.org", by=Guest.email, into=GuestCard, tag="g.upd"),
+            await pool.update("a@b.org", g_patch, by=Guest.email, into=GuestCard, tag="g.upd"),
             GuestCard,
         )
         assert_type(await pool.update(g_ins, g_patch), Guest)
@@ -203,7 +207,7 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
             assert_type(wpipe, pgt.Pipeline)
             assert_type(wpipe.insert(g_create, into=GuestCard), pgt.PipeHandle[GuestCard])
             assert_type(
-                wpipe.update(g_patch, "a@b.org", by=Guest.email, into=GuestCard),
+                wpipe.update("a@b.org", g_patch, by=Guest.email, into=GuestCard),
                 pgt.PipeHandle[GuestCard],
             )
             assert_type(wpipe.update(g_ins, g_patch), pgt.PipeHandle[Guest])
@@ -283,7 +287,9 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
         _t_scoped_ro: type[pgt.ScopedReadPool] = pg.ScopedReadPool
         _ = (_t_scoped_rw, _t_scoped_ro)
 
-        async with pool.transaction(role=_role, local_settings={dorm_id_setting: 1}) as role_tx:
+        async with pool.transaction(
+            pg.TxOptions(local_settings={dorm_id_setting: 1}), role=_role
+        ) as role_tx:
             assert_type(role_tx, pg.Transaction)
         async with pool.transaction(role=_role, read_only=True) as role_rtx:
             assert_type(role_rtx, pgt.ReadTransaction)

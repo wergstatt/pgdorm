@@ -23,8 +23,10 @@ async def test_recursive_cte_search_depth_and_cycle_guard(dorm_seeded: DormSeede
             .join_cte(self_ref, Region.parent_region_id, self_ref[Region.region_id])
         ),
         columns=("region_id", "name", "parent_region_id"),
-        search=(pg.enums.SearchOrder.DEPTH, (Region.region_id,), "order_col"),
-        cycle=((Region.region_id,), "is_cycle", "path"),
+        search=pg.SearchClause(
+            order=pg.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col"
+        ),
+        cycle=pg.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path"),
     )
     q = pg.with_(
         region_tree,

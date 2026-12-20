@@ -158,7 +158,7 @@ async def _retry_transaction_examples(
     transfer_balance = _transfer_balance
     # --- doc:bad_raw_serializable_tx ---
     # Raw transaction without retry — crashes on transient 40001 / 40P01
-    async with pool.transaction(isolation=pg.enums.IsolationLevel.SERIALIZABLE) as tx:
+    async with pool.transaction(pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)) as tx:
         await transfer_balance(tx, from_id, to_id, amount)
     # --- /doc:bad_raw_serializable_tx ---
 
@@ -168,7 +168,7 @@ async def _retry_transaction_examples(
 
     await pool.retry_transaction(
         _step,
-        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+        options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE),
         retry=pg.RetryPolicy(max_attempts=5),
     )
     # --- /doc:good_retry_transaction ---

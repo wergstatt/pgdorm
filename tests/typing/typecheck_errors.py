@@ -137,14 +137,14 @@ async def check_compile_fail_guardrails(
         rpipe.add(pg.delete(Guest).where(Guest.guest_id == 1))  # ty: ignore[invalid-argument-type]
         rpipe.scalar(pg.insert(Guest).values(g_row).returning(Guest.guest_id))  # ty: ignore[invalid-argument-type]
         rpipe.insert(g_row)  # ty: ignore[missing-attribute]
-        rpipe.update(pg.Patch(Guest, peanut_points=1), 1)  # ty: ignore[missing-attribute]
+        rpipe.update(1, pg.Patch(Guest, peanut_points=1))  # ty: ignore[missing-attribute]
 
     # 20. Overloaded get / exists / keyed update enforce column value and owner table types
     _g_patch = pg.Patch(Guest, peanut_points=1)
     await pool.get(Guest.email, 123)  # ty: ignore[no-matching-overload]
     await pool.exists(Guest.email, 123)  # ty: ignore[no-matching-overload]
-    await pool.update(_g_patch, 123, by=Guest.email)  # ty: ignore[no-matching-overload]
-    await pool.update(_g_patch, "EU", by=Region.code)  # ty: ignore[no-matching-overload]
+    await pool.update(123, _g_patch, by=Guest.email)  # ty: ignore[no-matching-overload]
+    await pool.update("EU", _g_patch, by=Region.code)  # ty: ignore[no-matching-overload]
     await pool.update(Region(region_id=1, code="EU", name="Europe"), _g_patch)  # ty: ignore[no-matching-overload]
 
     # 21. Non-bool columns rejected in boolean operators; missing Col/Expr attrs still rejected

@@ -70,7 +70,7 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(pg_db: 
     assert await pg_db.all(q_may) == [("MAY-1",)]
 
     # Live PostgreSQL 18 partition pruning: ONLY `door_event_2026_05` appears in EXPLAIN!
-    plan_may = await pg_db.explain(q_may, disable_seqscan=True)
+    plan_may = await pg_db.explain(q_may, pg.ExplainOptions(disable_seqscan=True))
     plan_may.assert_no_seq_scan()
     assert "door_event_2026_05" in plan_may.raw_json
     assert "door_event_2026_06" not in plan_may.raw_json

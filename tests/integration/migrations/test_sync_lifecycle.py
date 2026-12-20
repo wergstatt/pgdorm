@@ -183,7 +183,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     async with pg_db.trace() as tr:
         await pg_db.all(stmt)
     assert tr.rtts == 1
-    assert await pg_db.explain(stmt, disable_seqscan=True) is not None
+    assert await pg_db.explain(stmt, pg.ExplainOptions(disable_seqscan=True)) is not None
 
 
 # ---------------------------------------------------------------------------

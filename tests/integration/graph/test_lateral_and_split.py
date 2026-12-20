@@ -101,7 +101,8 @@ async def test_include_single_rtt_empty_and_explain_helpers(
     assert "Flush 1" in report_txt
 
     plan_desc = await dorm_seeded.pool.explain(
-        pg.select(Dormitory).order_by(Dormitory.dormitory_id.desc()), disable_seqscan=True
+        pg.select(Dormitory).order_by(Dormitory.dormitory_id.desc()),
+        pg.ExplainOptions(disable_seqscan=True),
     )
     assert plan_desc.total_cost >= 0.0
     assert len(plan_desc.node_types) >= 1
@@ -109,7 +110,9 @@ async def test_include_single_rtt_empty_and_explain_helpers(
     with pytest.raises(AssertionError, match="Expected index"):
         plan_desc.assert_uses_index("nonexistent_idx_xyz")
 
-    plan_seq = await dorm_seeded.pool.explain(pg.select(Dormitory), disable_seqscan=False)
+    plan_seq = await dorm_seeded.pool.explain(
+        pg.select(Dormitory), pg.ExplainOptions(disable_seqscan=False)
+    )
     with pytest.raises(AssertionError, match="Unexpected Seq Scan"):
         plan_seq.assert_no_seq_scan()
 
@@ -147,6 +150,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
     assert [t.tag for t in tagged[0].tags] == ["mud", "spa"]
 
     plan_del = await dorm_db.explain(
-        pg.delete(Dormitory).where(Dormitory.dormitory_id == -999), disable_seqscan=True
+        pg.delete(Dormitory).where(Dormitory.dormitory_id == -999),
+        pg.ExplainOptions(disable_seqscan=True),
     )
     assert "(Delete)" in plan_del.format_structure()

@@ -254,9 +254,9 @@ async def test_fixture_composition_and_sti_tasks(
     )
     assert await pg_db.all(pg.select(Bath)) == []
 
-    plan_baths = await pg_db.explain(q_big_baths, disable_seqscan=True)
+    plan_baths = await pg_db.explain(q_big_baths, pg.ExplainOptions(disable_seqscan=True))
     plan_baths.assert_no_seq_scan()
-    plan_clean = await pg_db.explain(q_clean_room, disable_seqscan=True)
+    plan_clean = await pg_db.explain(q_clean_room, pg.ExplainOptions(disable_seqscan=True))
     plan_clean.assert_no_seq_scan()
     assert any(name.startswith("pk_") for name in plan_clean.index_names)
 

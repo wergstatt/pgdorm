@@ -13,6 +13,7 @@ from pgdorm import typing as pgt
 from pgdorm.testing import (
     PG18_IMAGE,
     PgContainerInfo,
+    SqlCoverageConfig,
     TemplateDatabase,
     assert_compiles,
     make_syrupy_extension,
@@ -294,7 +295,7 @@ def test_pg_container_info_and_sql_coverage_context() -> None:
     assert overridden.pool_mode is pg.enums.PoolMode.DIRECT
     assert overridden.is_external is True
 
-    with sql_coverage(sources=("pgdorm.testing",)) as recorder:
+    with sql_coverage(SqlCoverageConfig(sources=("pgdorm.testing",))) as recorder:
         report = recorder.report()
     assert report.total_branches == 0
 

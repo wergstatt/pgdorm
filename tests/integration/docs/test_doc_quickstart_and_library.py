@@ -256,7 +256,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(pg.UniqueViolationError)
     async def _conflict(_req: Request, exc: pg.UniqueViolationError) -> JSONResponse:
-        return JSONResponse({"detail": exc.constraint or "Already exists"}, status_code=409)
+        return JSONResponse({"detail": exc.constraint_name or "Already exists"}, status_code=409)
 
     @app.exception_handler(pg.OptimisticLockError)
     async def _stale(_req: Request, _exc: pg.OptimisticLockError) -> JSONResponse:
@@ -278,7 +278,9 @@ def create_app() -> FastAPI:
 
     @app.get("/tenants/{tenant_id}/guests/{guest_id}")
     async def get_tenant_guest(tenant_id: str, guest_id: int, pool: PoolDep) -> GuestSummaryOut:
-        async with pool.read_transaction(local_settings={"app.tenant_id": tenant_id}) as tx:
+        async with pool.read_transaction(
+            pg.TxOptions(local_settings={"app.tenant_id": tenant_id})
+        ) as tx:
             return await tx.one(
                 pg.select(DormGuest)
                 .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)

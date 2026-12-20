@@ -10,7 +10,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
 import pgdorm.migrate._exec as pgm_exec
-from pgdorm.testing import PgContainerInfo, SqlCoverageRecorder, TestDB
+from pgdorm.testing import PgContainerInfo, SqlCoverageConfig, SqlCoverageRecorder, TestDB
 from tests.test_support.dorm import (
     Dormitory,
     Region,
@@ -27,7 +27,7 @@ pytestmark = pytest.mark.integration
 
 
 async def test_extension_installed_covers_true_and_false_branches(pg_db: TestDB) -> None:
-    with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
+    with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
         assert await pgm_catalog.extension_installed(pg_db, "plpgsql") is True
         assert await pgm_catalog.extension_installed(pg_db, "plpgsql_check") is False
 
@@ -70,7 +70,7 @@ async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> 
         pgm_catalog.clear_canon_cache()
         desired = pgm_catalog.snapshot_from_tables(Room, schema=pg_db.schema)
 
-        with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
+        with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
             canon = await pgm_catalog.canonicalize_snapshot_with_pg(single_pool, desired)
 
         assert canon.tables["room"].checks
@@ -120,7 +120,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
         )
     )
 
-    with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
+    with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
         # Case A: NULL lease_expires_at -> lease_expires_at < $1 is UNKNOWN (never reclaimed).
         null_lease_row = await pg_db.one(
             pg.insert(pgm_exec.MigrationRecord)
@@ -313,7 +313,7 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
                 assert isinstance(step.action, pgm_catalog.DdlAction)
                 await tx._rust.execute_ddl(step.action.ddl)
 
-        with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
+        with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
             cross_fks = await pgm_catalog.find_live_cross_boundary_fks(pg_db, (pg_db.schema,))
             live_snap = await pgm.introspect_schema(pg_db, pg_db.schema)
 

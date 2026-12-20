@@ -211,7 +211,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
         .where(Payment.payment_id == card.payment_id)
         .tag("inheritance.get_payment")
     )
-    plan_pk = await dorm_db.explain(q_pk, disable_seqscan=True)
+    plan_pk = await dorm_db.explain(q_pk, pg.ExplainOptions(disable_seqscan=True))
     plan_pk.assert_no_seq_scan()
     assert pay_snap.primary_key_name is not None
     plan_pk.assert_uses_index(pay_snap.primary_key_name)

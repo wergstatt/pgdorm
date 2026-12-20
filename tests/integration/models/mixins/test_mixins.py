@@ -94,7 +94,7 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
         .where(GuestReview.guest_review_id == review.guest_review_id)
         .tag("mixins.get_review")
     )
-    plan = await pg_db.explain(q_by_id, disable_seqscan=True)
+    plan = await pg_db.explain(q_by_id, pg.ExplainOptions(disable_seqscan=True))
     plan.assert_no_seq_scan()
     assert any(name.startswith("pk_") for name in plan.index_names)
 

@@ -378,7 +378,7 @@ async def test_pg_truncate_temp_table_and_1rtt_create_partitions(pg_db: TestDB) 
             await tx.stage(
                 StageRegionDepth,
                 [{"region_id": 1, "depth": 0}, {"region_id": 2, "depth": 1}],
-                by_name=True,
+                pg.StageOptions(by_name=True),
             )
             assert len(await tx.all(pg.select(StageRegionDepth))) == 2
             await tx.execute(pg.truncate(StageRegionDepth))

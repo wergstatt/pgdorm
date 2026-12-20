@@ -7,7 +7,7 @@ import pytest
 
 import pgdorm.migrate as pgm
 import pgdorm.migrate._exec as pgm_exec
-from pgdorm.testing import PgContainerInfo, SqlCoverageRecorder, TestDB
+from pgdorm.testing import PgContainerInfo, SqlCoverageConfig, SqlCoverageRecorder, TestDB
 from tests.integration.migrations.schema import Account, Order, OrderStatusType
 from tests.test_support.onboarding import load_sql_schema
 
@@ -54,7 +54,7 @@ async def test_adopt_alembic_multi_head_render_initial_and_history_live(
     with pytest.raises(pgm.MigrationError, match="Unsupported adoption source"):
         await pgm_exec.adopt_schema(pg_db, (OrderStatusType, Account, Order), source="flyway")
 
-    with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
+    with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
         # Missing alembic_version -> crisp MigrationError (not raw 42P01!)
         rc_miss, _, err_miss = await _invoke(capsys, "adopt", "--from-alembic", *common)
         assert rc_miss == 1

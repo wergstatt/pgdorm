@@ -358,7 +358,7 @@ async def test_partition_bounds_attach_detach_and_finalize_auto_resume(
         )
         try:
             async with snap_pool.transaction(
-                isolation=pg.enums.IsolationLevel.REPEATABLE_READ
+                pg.TxOptions(isolation=pg.enums.IsolationLevel.REPEATABLE_READ)
             ) as tx:
                 await tx.all(pg.select(DoorEvent))
                 with pytest.raises(pg.QueryCanceledError):

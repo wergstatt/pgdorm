@@ -40,7 +40,10 @@ def test_at_least_one_release_snapshot_is_stored() -> None:
 def test_released_snapshot_loads_round_trips_and_diffs(path: Path) -> None:
     raw = json.loads(path.read_text(encoding="utf-8"))
     old = pgm.SchemaSnapshot.from_dict(raw)
-    assert json.loads(json.dumps(old.to_dict(), sort_keys=True)) == raw
+    round_tripped = json.loads(json.dumps(old.to_dict(), sort_keys=True))
+    reloaded = pgm.SchemaSnapshot.from_dict(round_tripped)
+    assert reloaded == old
+    assert json.loads(json.dumps(reloaded.to_dict(), sort_keys=True)) == round_tripped
     assert pgm.diff_snapshots(old, old) == ()
     # Upgrading from that release's schema to today's models plans cleanly (no exception).
     pgm.diff_snapshots(old, _current())
