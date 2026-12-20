@@ -396,3 +396,21 @@ def test_schema_audit_telemetry_formatters_and_cli_parsing() -> None:
     assert p_viz.viz_mode == "schema"
     assert p_viz.viz_format == "dot"
     assert os.fspath(p_sync.sql_cov) == "cov.json"
+
+    # Snake-case table filter matches PascalCase table name in schema inspection.
+    _audit_mod = importlib.import_module("pgdorm.codegraph._query._audit")
+    sym_tbl = cg.SymbolMatch(
+        symbol_key="py:app.models.KvCache",
+        name="KvCache",
+        qualified_name="app.models.KvCache",
+        kind="PG_TABLE",
+        language="PYTHON",
+        file_path="app/models.py",
+        start_line=1,
+        end_line=10,
+        signature="class KvCache(Table)",
+        is_exported=True,
+    )
+    assert _audit_mod._matches_table_filter(sym_tbl, "kv_cache") is True
+    assert _audit_mod._matches_table_filter(sym_tbl, "KvCache") is True
+    assert _audit_mod._matches_table_filter(sym_tbl, "other_table") is False

@@ -1,3 +1,4 @@
+import hashlib
 import importlib
 import importlib.util
 import itertools
@@ -130,7 +131,8 @@ def _collect_module_migrations(
 
 
 def _exec_migration_module(path: Path) -> dict[str, object]:
-    mod_name = f"_pgdorm_mig_{abs(hash(path.resolve()))}_{path.stem}"
+    digest = hashlib.sha256(str(path.resolve()).encode("utf-8")).hexdigest()[:16]
+    mod_name = f"_pgdorm_mig_{digest}_{path.stem}"
     spec = importlib.util.spec_from_file_location(mod_name, path)
     if spec is None or spec.loader is None:  # pragma: no cover - standard .py always has loader
         return {}
