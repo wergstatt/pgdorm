@@ -1,4 +1,9 @@
+import os
 import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
 
 from archmap import loc_chart
 from archmap.loc_chart import Category, Slice
@@ -7,9 +12,15 @@ _VIEWBOX_RE = re.compile(r'viewBox="0 0 860 (\d+)"')
 _LEGEND_TEXT_Y_RE = re.compile(r'<text x="(?:453|467|830)" y="([0-9.]+)"')
 
 
-def test_collect_categories_splits_rust_and_python_with_sql_coverage() -> None:
-    categories = loc_chart.collect_categories()
-    by_name = {cat.name: cat for cat in categories}
+@pytest.fixture(scope="module")
+def repo_categories() -> tuple[Category, ...]:
+    return loc_chart.collect_categories()
+
+
+def test_collect_categories_splits_rust_and_python_with_sql_coverage(
+    repo_categories: tuple[Category, ...],
+) -> None:
+    by_name = {cat.name: cat for cat in repo_categories}
 
     assert "Core" not in by_name
     assert {"Rust", "Python", "Tests", "Docs & Examples", "Tools & Bench"} <= set(by_name)
@@ -35,7 +46,7 @@ def test_collect_categories_splits_rust_and_python_with_sql_coverage() -> None:
     test_labels = {s.label for s in by_name["Tests"].slices}
     assert "SQL branch coverage tests" in test_labels
 
-    for cat in categories:
+    for cat in repo_categories:
         assert cat.sloc > 0
         assert cat.sloc == sum(s.sloc for s in cat.slices)
         assert all(s.sloc > 0 for s in cat.slices)
@@ -96,11 +107,97 @@ def test_label_classifiers_bucket_sql_coverage_paths() -> None:
     assert loc_chart.tests_label(("tests", "unit", "query", "test_query_compile.py")) == (
         "ORM & runtime tests"
     )
+    assert loc_chart.tests_label(("tests", "cases", "test_case.py")) == "Real-app cases"
+    assert loc_chart.tests_label(("tests", "architecture", "test_layers.py")) == (
+        "Architecture & support"
+    )
 
 
-def test_render_svg_height_fits_all_legend_rows_and_tracks_non_prod_pct() -> None:
-    categories = loc_chart.collect_categories()
-    svg = loc_chart.render_svg(categories)
+def _write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_collect_categories_prunes_skipped_dirs_and_splits_rust_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_text(
+        tmp_path / "crates/pgdorm-compiler/src/ddl.rs",
+        "// comment\npub fn emit() {}\n\n"
+        "#[cfg(test)]\nmod tests {\n    fn it_works() {}\n}\n"
+        "#[cfg(test)] use super::emit;\n"
+        "#[cfg(test)] fn inline_helper() { emit(); }\n",
+    )
+    _write_text(
+        tmp_path / "crates/pgdorm-compiler/src/coverage/extract.rs",
+        "pub fn probe() -> usize {\n    1\n}\n",
+    )
+    _write_text(tmp_path / "crates/pgdorm-compiler/tests/sql_coverage_test.rs", "fn t() {}\n")
+    _write_text(tmp_path / "python/pgdorm/query/_select.py", "# comment\nx = 1\ny = 2\n")
+    _write_text(tmp_path / "tests/unit/migrate/test_plan.py", "assert True\n")
+    _write_text(tmp_path / "docs/index.md", "# Title\n\nBody\n")
+    _write_text(tmp_path / "examples/demo.py", "print(1)\n")
+    _write_text(tmp_path / "tools/check.py", "VALUE = 1\n")
+    _write_text(tmp_path / "bench/run.py", "RUN = 1\n")
+    _write_text(tmp_path / "top_level_ignored.py", "IGNORED = 1\n")
+
+    # Populate top-level and nested skipped directories with noise files.
+    skipped_files = (
+        "target/debug/huge.rs",
+        ".venv/lib/site.py",
+        ".research/notes.md",
+        ".git/config.txt",
+        ".jj/repo/op.txt",
+        "dist/pkg.py",
+        ".cache/entry.py",
+        "bench/rust_seaorm/target/release/generated.rs",
+        "crates/pgdorm-compiler/target/debug/build.rs",
+        "python/pgdorm/__pycache__/stale.py",
+    )
+    for rel in skipped_files:
+        _write_text(tmp_path / rel, "line1\nline2\nline3\nline4\n")
+
+    visited_dirs: list[Path] = []
+    real_walk = os.walk
+
+    def _recording_walk(
+        top: Path | str,
+    ) -> Iterator[tuple[str, list[str], list[str]]]:
+        for dirpath, dirnames, filenames in real_walk(top):
+            visited_dirs.append(Path(dirpath))
+            yield dirpath, dirnames, filenames
+
+    monkeypatch.setattr(loc_chart.os, "walk", _recording_walk)
+    categories = loc_chart.collect_categories(tmp_path)
+
+    for visited in visited_dirs:
+        rel_parts = visited.relative_to(tmp_path).parts
+        assert not any(part in loc_chart._SKIP_DIRS for part in rel_parts), (
+            f"os.walk descended into skipped directory: {visited}"
+        )
+
+    by_name = {cat.name: {s.label: s.sloc for s in cat.slices} for cat in categories}
+    assert by_name == {
+        "Rust": {"SQL & DDL compiler": 1, "SQL branch coverage": 3},
+        "Python": {"Typed query builder": 2},
+        "Tests": {
+            "Migration tests": 1,
+            "SQL branch coverage tests": 1,
+            "Rust crate tests": 6,
+        },
+        "Docs & Examples": {"Documentation": 2, "Executable examples & wire SQL": 1},
+        "Tools & Bench": {"Docsgen, archmap & CI tools": 1, "ORM benchmark suite": 1},
+    }
+
+    out_svg = loc_chart.write_loc_chart(tmp_path, tmp_path / "out" / "codebase_loc.svg")
+    assert out_svg.is_file()
+    assert _VIEWBOX_RE.search(out_svg.read_text(encoding="utf-8")) is not None
+
+
+def test_render_svg_height_fits_all_legend_rows_and_tracks_non_prod_pct(
+    repo_categories: tuple[Category, ...],
+) -> None:
+    svg = loc_chart.render_svg(repo_categories)
 
     vb = _VIEWBOX_RE.search(svg)
     assert vb is not None

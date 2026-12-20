@@ -51,9 +51,16 @@ Versioned migrations are planned from your models, checked for lock hazards, and
 
 ## 7. Benchmarks, with the method shown
 
-5 ORMs run 13 workloads through a wire proxy that counts every round trip, byte, hardware CPU instruction, and Python heap allocation — with full contender code shown side by side, including workloads where `pgdorm` does not win.
+5 ORMs — including a native compiled Rust ORM — run 13 workloads against live PostgreSQL through a wire proxy that counts every round trip, byte, hardware CPU instruction (client + PostgreSQL server), and Python heap allocation, with full contender implementations extracted side by side:
 
-- See it: [Benchmarks](../benchmarks/index.md).
+- **#1 fastest on 12 of 13 workloads at 1 ms/RTT** (one-zone latency), leading by **1.1×–4.0×** thanks to 1-RTT transaction pipelining, constant `UNNEST` / `= ANY($1)` shapes, and Rust wire-to-JSON encoding.
+- **Faster than a native compiled Rust ORM on raw 0 ms localhost wall time in 8 of 13 workloads** — and fewer wire round trips across **all 13 of 13** workloads — because protocol round trips and binary batch encoding dominate even on loopback.
+- **Honest trade-offs published alongside the wins:** single-row ad-hoc AST cost (solved by `pg.prepare()`) and repeated-PK session-cache workloads where Identity Map ORMs win are measured and documented explicitly.
+
+> [!TIP]
+> **Built for humans and coding agents (`pgdorm[codegraph]`):** Strict schemas, zero raw SQL, and deterministic ASTs also power `pgdorm[codegraph]`, indexing Rust crates, PyO3 FFI bindings, Python `pg.Table` models, and live Markdown docs directly inside PostgreSQL's disposable `cg` schema — with Copy-on-Write worktree overlays, `schema` topology queries, architectural `audit` checks, Graphviz `viz` diagrams, and a **10-tool MCP server** ([Postgres CodeGraph](codegraph.md)).
+
+- See it: [Benchmarks](../benchmarks/index.md), [Where pgdorm Does Not Win](../benchmarks/trade-offs.md).
 
 ## Where to go next
 
