@@ -17,6 +17,7 @@ from pgdorm.codegraph._schema import (
     NodeKindType,
     SymbolEdge,
     SymbolNode,
+    symbol_meta_from_raw,
 )
 from pgdorm.codegraph._sync import BASE_WORKSPACE
 from pgdorm.query import (
@@ -45,7 +46,13 @@ NODE_COLS = (
     SymbolNode.end_line,
     SymbolNode.signature,
     SymbolNode.is_exported,
+    SymbolNode.cognitive_complexity,
+    SymbolNode.param_count,
+    SymbolNode.hotspot_score,
+    SymbolNode.metadata_json,
 )
+
+NODE_CTE_COLS = (*NODE_COLS, SymbolNode.search_tsv)
 
 EDGE_COLS = (
     SymbolEdge.file_path,
@@ -53,6 +60,8 @@ EDGE_COLS = (
     SymbolEdge.target_key,
     SymbolEdge.edge_kind_type_id,
     SymbolEdge.line,
+    SymbolEdge.confidence,
+    SymbolEdge.detail,
 )
 
 FILE_COLS = (
@@ -143,7 +152,9 @@ async def resolve_workspace_scope(
 
 def build_overlay_bundle(scope: WorkspaceScope) -> OverlayBundle:
     ws_nodes = (
-        select(SymbolNode).columns(*NODE_COLS).where(SymbolNode.code_workspace_id == scope.ws_id)
+        select(SymbolNode)
+        .columns(*NODE_CTE_COLS)
+        .where(SymbolNode.code_workspace_id == scope.ws_id)
     )
     ws_edges = (
         select(SymbolEdge).columns(*EDGE_COLS).where(SymbolEdge.code_workspace_id == scope.ws_id)
@@ -187,7 +198,7 @@ def build_overlay_bundle(scope: WorkspaceScope) -> OverlayBundle:
     )
     base_nodes = (
         select(SymbolNode)
-        .columns(*NODE_COLS)
+        .columns(*NODE_CTE_COLS)
         .where(
             (SymbolNode.code_workspace_id == scope.base_ws_id)
             & not_exists(
@@ -217,6 +228,10 @@ def build_overlay_bundle(scope: WorkspaceScope) -> OverlayBundle:
     )
 
 
+def _opt_int(val: object) -> int | None:
+    return int(str(val)) if val is not None else None
+
+
 def row_to_symbol_match(
     row: tuple[object, ...],
     *,
@@ -238,14 +253,19 @@ def row_to_symbol_match(
         depth=depth,
         edge_kind=edge_kind,
         line=line,
+        cognitive_complexity=_opt_int(row[10]) if len(row) > 10 else None,
+        param_count=_opt_int(row[11]) if len(row) > 11 else None,
+        hotspot_score=_opt_int(row[12]) if len(row) > 12 else None,
+        metadata=symbol_meta_from_raw(row[13]) if len(row) > 13 else symbol_meta_from_raw(None),
     )
 
 
 def row_to_neighbor_match(row: tuple[object, ...]) -> SymbolMatch:
+    n = len(NODE_COLS)
     return row_to_symbol_match(
-        row[:10],
-        edge_kind=edge_kind_name(int(str(row[10]))),
-        line=int(str(row[11])),
+        row[:n],
+        edge_kind=edge_kind_name(int(str(row[n]))),
+        line=int(str(row[n + 1])),
     )
 
 

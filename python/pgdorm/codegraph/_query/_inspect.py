@@ -17,6 +17,7 @@ from pgdorm.codegraph._query._overlay import (
 from pgdorm.codegraph._query._types import (
     CONTAINER_KIND_IDS,
     NEIGHBORHOOD_EDGE_IDS,
+    EscapeHatchRef,
     GraphStatus,
     NodeDetail,
     SymbolMatch,
@@ -24,7 +25,7 @@ from pgdorm.codegraph._query._types import (
 )
 from pgdorm.codegraph._schema import EdgeKindType, GraphFile, NodeKindType, SymbolEdge, SymbolNode
 from pgdorm.codegraph._sync import BASE_WORKSPACE
-from pgdorm.model import ColBase, ExprBase
+from pgdorm.model import ColBase, ExprBase, plainto_tsquery, ts_rank
 from pgdorm.query import count, select, with_
 from pgdorm.runtime import Pool
 
@@ -229,6 +230,36 @@ async def codegraph_status(
     )  # fmt: skip
 
 
+async def _fetch_escape_hatches(
+    pool: Pool,
+    bundle: OverlayBundle,
+    owner_key: str,
+) -> tuple[EscapeHatchRef, ...]:
+    edges = bundle.edges
+    rows = await pool.all(
+        with_(
+            edges,
+            query=(
+                select(edges)
+                .columns(
+                    edges[SymbolEdge.target_key],
+                    edges[SymbolEdge.detail],
+                    edges[SymbolEdge.line],
+                )
+                .where(
+                    (edges[SymbolEdge.source_key] == owner_key)
+                    & (edges[SymbolEdge.edge_kind_type_id] == EdgeKindType.USES_ESCAPE_HATCH)
+                )
+            ),
+        )
+    )
+    items = [
+        EscapeHatchRef(target_key=str(r[0]), detail=str(r[1]), line=int(str(r[2]))) for r in rows
+    ]
+    items.sort(key=lambda h: (h.line, h.target_key, h.detail))
+    return tuple(items)
+
+
 async def search_symbols(
     pool: Pool,
     query: str,
@@ -247,22 +278,35 @@ async def search_symbols(
     bundle = build_overlay_bundle(scope)
     nodes = bundle.nodes
     pattern = f"%{escape_like(needle)}%"
+    tsq = plainto_tsquery(needle, config="simple")
+    n_cols = len(NODE_COLS)
     rows = await pool.all(
         with_(
             nodes,
             query=(
                 select(nodes)
-                .columns(*_node_exprs(bundle))
+                .columns(
+                    *_node_exprs(bundle),
+                    ts_rank(nodes[SymbolNode.search_tsv], tsq).alias("fts_rank"),
+                )
                 .where(
-                    nodes[SymbolNode.name].ilike(pattern)
+                    nodes[SymbolNode.search_tsv].ts_match(tsq)
+                    | nodes[SymbolNode.name].ilike(pattern)
                     | nodes[SymbolNode.qualified_name].ilike(pattern)
                     | nodes[SymbolNode.file_path].ilike(pattern)
                 )
             ),
         )
     )
-    matches = [row_to_symbol_match(r) for r in rows]
-    matches.sort(key=lambda s: symbol_sort_key(s, focal_query=needle))
+    ranked = [(row_to_symbol_match(r[:n_cols]), float(str(r[n_cols]))) for r in rows]
+    ranked.sort(
+        key=lambda pair: (
+            symbol_sort_key(pair[0], focal_query=needle)[0],
+            -pair[1],
+            *symbol_sort_key(pair[0], focal_query=needle)[1:],
+        )
+    )
+    matches = [pair[0] for pair in ranked]
     total = len(matches)
     return matches[offset : offset + max(0, limit)], total
 
@@ -290,7 +334,10 @@ async def _build_node_detail(
                 max_lines=max_snippet_lines, pad_short=pad_short,
             )  # fmt: skip
     callers = tuple(await _fetch_neighbors(pool, bundle, (target.symbol_key,), incoming=True))
-    callees = tuple(await _fetch_neighbors(pool, bundle, (target.symbol_key,), incoming=False))
+    raw_callees = await _fetch_neighbors(pool, bundle, (target.symbol_key,), incoming=False)
+    sql_shapes = tuple(c for c in raw_callees if c.kind == NodeKindType.SQL_SHAPE.name)
+    callees = tuple(c for c in raw_callees if c.kind != NodeKindType.SQL_SHAPE.name)
+    escape_hatches = await _fetch_escape_hatches(pool, bundle, target.symbol_key)
     return NodeDetail(
         symbol=target,
         snippet=snippet,
@@ -298,6 +345,8 @@ async def _build_node_detail(
         callers=callers,
         callees=callees,
         is_container=is_container,
+        sql_shapes=sql_shapes,
+        escape_hatches=escape_hatches,
     )
 
 

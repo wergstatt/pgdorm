@@ -10,7 +10,9 @@ from pgdorm.codegraph._schema._tables import (
     NodeKindType,
     ProvenanceType,
     SymbolEdge,
+    SymbolMeta,
     SymbolNode,
+    symbol_meta_from_raw,
 )
 
 __all__ = [
@@ -25,5 +27,7 @@ __all__ = [
     "NodeKindType",
     "ProvenanceType",
     "SymbolEdge",
+    "SymbolMeta",
     "SymbolNode",
+    "symbol_meta_from_raw",
 ]

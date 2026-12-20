@@ -248,30 +248,36 @@ export PGDORM_CODEGRAPH_DSN="postgresql://localhost:5432/pgd"
 | Command | Description |
 | :--- | :--- |
 | `pgdorm-codegraph init [--reset] [--dsn DSN]` | Create the disposable `cg` schema idempotently (`--reset` drops and rebuilds cleanly without touching `_pgdorm`). |
-| `pgdorm-codegraph sync [--workspace NAME] [--root PATH] [--dsn DSN]` | Stat-skipped incremental extraction and sync into `workspace="main"` (default) or a Copy-on-Write delta overlay workspace (writes only dirty/tombstoned deltas, prunes reverted overlays, and preserves `main`'s `root_path`). |
+| `pgdorm-codegraph sync [--with-metrics] [--sql-cov PATH] [--workspace NAME] [--root PATH] [--dsn DSN]` | Stat-skipped incremental extraction and sync into `workspace="main"` (default) or a Copy-on-Write delta overlay workspace, with optional VCS churn hotspot and SQL branch coverage telemetry ingestion. |
+| `pgdorm-codegraph ingest-telemetry [--sql-cov PATH] [--workspace NAME] [--root PATH] [--dsn DSN]` | Ingest `_pgdorm_pytest` SQL coverage JSON (`SQL_SHAPE` nodes & `EXECUTES_SHAPE` edges) and VCS churn hotspots (`hotspot_score`) without re-syncing files. |
 | `pgdorm-codegraph status [--workspace NAME] [--root PATH] [--dsn DSN]` | Print repository, workspace, file, symbol, and edge counts stored in `cg.*`. Fresh secondary workspaces automatically fall back to reading `main` before their first `sync`. |
-| `pgdorm-codegraph query <text> [--workspace NAME] [--limit N] [--offset N]` | Search symbols across Rust, Python, `pg.Table`, and Markdown `DOC_SECTION` nodes with exact filename/symbol boosts. |
-| `pgdorm-codegraph explore <text> [--workspace NAME] [--limit N]` | Render a token-lean area overview of matching symbols, compact 35-line snippets, and local neighborhood (source code prioritized over tests and docs). |
-| `pgdorm-codegraph node <symbol> [--workspace NAME]` | Show a container's structural outline or a symbol's line-numbered snippet (up to 120 lines) plus grouped direct callers and callees. |
+| `pgdorm-codegraph query <text> [--workspace NAME] [--limit N] [--offset N]` | Hybrid GIN `TsVector` full-text (`ts_rank`) and substring search across Rust, Python, `pg.Table`, `PG_COLUMN`, `SQL_SHAPE`, and Markdown `DOC_SECTION` nodes. |
+| `pgdorm-codegraph explore <text> [--workspace NAME] [--limit N]` | Render a token-lean area overview of matching symbols, health badges, compact 35-line snippets, and local neighborhood (source code prioritized over tests and docs). |
+| `pgdorm-codegraph node <symbol> [--workspace NAME]` | Show a container's structural outline or a symbol's line-numbered snippet (up to 120 lines) plus complexity/param/hotspot/SQL-shape/escape-hatch badges and grouped direct callers/callees. |
 | `pgdorm-codegraph callers <symbol> [--workspace NAME] [--limit N] [--offset N]` | List incoming callers and cross-layer references for `<symbol>`, deduplicated with grouped call-site lines. |
-| `pgdorm-codegraph callees <symbol> [--workspace NAME] [--limit N] [--offset N]` | List outgoing calls, table queries, and bindings from `<symbol>` with target definition spans separated from caller call-site lines. |
-| `pgdorm-codegraph impact <symbol> [--workspace NAME] [--max-depth N]` | Summary-first recursive blast radius with mega-hub dampening, ordered by Rust crates, FFI hops, unit/integration tests, docs, and Python files. |
+| `pgdorm-codegraph callees <symbol> [--workspace NAME] [--limit N] [--offset N]` | List outgoing calls, table/column reads and writes, and bindings from `<symbol>` with target definition spans separated from caller call-site lines. |
+| `pgdorm-codegraph impact <symbol> [--workspace NAME] [--max-depth N]` | Summary-first transitive blast radius with mega-hub dampening and hotspot badges, ordered by Rust crates, FFI hops, unit/integration tests, docs, and Python files. |
 | `pgdorm-codegraph affected [<files...>] [--diff] [--rev REV] [--workspace NAME] [--max-depth N]` | Map changed file paths, `file:start-end` span specs (innermost-enclosing scoping), or `--diff` hunks (auto-detecting `.jj` and `.git`) to impacted Rust crates, FFI hops, depth-ranked unit/integration tests, docs, and Python files. |
 | `pgdorm-codegraph trace <source> <target> [--direction {both,forward,reverse}] [--max-depth N] [--include-tests] [--workspace NAME]` | Find the shortest cycle-safe cross-layer path between `<source>` and `<target>` across Rust, PyO3 FFI (`FFI_BINDS` bidirectional), Python, and Markdown docs (default `--direction both`, `--max-depth 6`, tests excluded unless `--include-tests`). |
+| `pgdorm-codegraph schema [target] [--workspace NAME] [--root PATH] [--dsn DSN]` | Inspect `PG_TABLE` models, `PG_COLUMN` types/flags, `PG_CONSTRAINT` definitions, outgoing/incoming FKs, readers/writers, and escape hatches. |
+| `pgdorm-codegraph audit [--workspace NAME] [--root PATH] [--dsn DSN]` | Audit untransacted table writes, Rung-2 escape hatches with reasons, unreferenced `PG_COLUMN`s, uncovered `SQL_SHAPE` branches, and top complexity/churn hotspots. |
+| `pgdorm-codegraph viz [--mode {fullstack,schema,impact,trace}] [--target SYM] [--format {dot,svg}] [--max-depth N] [--workspace NAME]` | Render pure-Python Graphviz DOT (or `tred` + `dot -Tsvg` SVG when `--format svg` is requested) for full-stack, schema, impact, or trace views. |
 | `pgdorm-codegraph drop-workspace <workspace> [--repo-key KEY] [--dsn DSN]` | Delete a secondary workspace overlay in 1 RTT via `ON DELETE CASCADE` (`main` is protected). |
-| `pgdorm-codegraph serve --mcp [--dsn DSN]` | Start the 8-tool stdio JSON-RPC MCP server. |
+| `pgdorm-codegraph serve --mcp [--dsn DSN]` | Start the 10-tool stdio JSON-RPC MCP server. |
 
 ### MCP Tools
 
-All 8 tools served by `pgdorm-codegraph serve --mcp` accept an optional `workspace` argument (default `"main"`):
+All 10 tools served by `pgdorm-codegraph serve --mcp` accept an optional `workspace` argument (default `"main"`):
 
 | Tool | Required Args | Optional Args | Description |
 | :--- | :--- | :--- | :--- |
-| `pgdorm_cg_explore` | `query` | `workspace`, `limit` | Ranked area overview with compact 35-line snippets and local neighborhood. |
-| `pgdorm_cg_node` | `symbol` | `workspace`, `include_code` | Container outline or symbol snippet (up to 120 lines) with grouped direct neighbors. |
-| `pgdorm_cg_search` | `query` | `workspace`, `limit`, `offset` | Paginated symbol search with exact-match and source-priority ranking. |
+| `pgdorm_cg_explore` | `query` | `workspace`, `limit` | Ranked area overview with health badges, compact 35-line snippets, and local neighborhood. |
+| `pgdorm_cg_node` | `symbol` | `workspace`, `include_code` | Container outline or symbol snippet (up to 120 lines) with health/SQL-shape/escape-hatch badges and grouped direct neighbors. |
+| `pgdorm_cg_search` | `query` | `workspace`, `limit`, `offset` | Paginated hybrid GIN `TsVector` + substring symbol search with exact-match and source-priority ranking. |
 | `pgdorm_cg_callers` | `symbol` | `workspace`, `limit`, `offset` | Paginated incoming callers and references, deduplicated with grouped call-site lines. |
 | `pgdorm_cg_callees` | `symbol` | `workspace`, `limit`, `offset` | Paginated outgoing targets with definition spans separated from caller lines. |
-| `pgdorm_cg_impact` | `symbol` | `workspace`, `max_depth` | Summary-first recursive blast radius with mega-hub dampening. |
+| `pgdorm_cg_impact` | `symbol` | `workspace`, `max_depth` | Summary-first transitive blast radius with mega-hub dampening and hotspot badges. |
 | `pgdorm_cg_affected` | `files` | `workspace`, `max_depth` | Maps file paths or `file:start-end` span specs to impacted crates, FFI hops, tests, and docs. |
 | `pgdorm_cg_trace` | `source`, `target` | `workspace`, `direction`, `max_depth`, `include_tests` | Shortest cycle-safe cross-layer path across Rust, PyO3 FFI, Python, and Markdown docs. |
+| `pgdorm_cg_schema` | — | `target`, `workspace` | Inspect `PG_TABLE` schemas, columns, constraints, FKs, readers, writers, and escape hatches. |
+| `pgdorm_cg_audit` | — | `workspace` | Architectural audit of untransacted writes, escape hatches, unreferenced columns, uncovered SQL shapes, and hotspots. |

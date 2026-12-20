@@ -144,8 +144,10 @@ async def mutate() -> None:
     assert det.aliases["P"] == "pathlib.Path"
     assert det.exported_names == frozenset({"User", "fetch_users"})
 
-    queries = [e for e in res.edges if e.kind_id == EdgeKind.QUERIES_TABLE]
-    assert {e.target_key for e in queries} >= {"py:app.users.User", "py:app.users.StatusType"}
+    reads = [e for e in res.edges if e.kind_id == EdgeKind.READS_TABLE]
+    writes = [e for e in res.edges if e.kind_id == EdgeKind.WRITES_TABLE]
+    assert {e.target_key for e in reads} >= {"py:app.users.User"}
+    assert {e.target_key for e in writes} >= {"py:app.users.User", "py:app.users.StatusType"}
     assert any(
         e.kind_id == EdgeKind.EXTENDS and e.target_key == "py:pgdorm.Table" for e in res.edges
     )

@@ -1,4 +1,4 @@
-"""Lean 8-tool stdio JSON-RPC 2.0 MCP server for `pgdorm.codegraph`."""
+"""Lean 10-tool stdio JSON-RPC 2.0 MCP server for `pgdorm.codegraph`."""
 
 import json
 import sys
@@ -14,14 +14,17 @@ from pgdorm.codegraph._cli._format import (
     format_trace,
     truncate_output,
 )
+from pgdorm.codegraph._cli._format_audit import format_audit_report, format_schema_inspect
 from pgdorm.codegraph._query import (
     TraceDirection,
+    audit_codegraph,
     compute_impact,
     explore_area,
     find_affected,
     find_callees,
     find_callers,
     get_node,
+    inspect_schema,
     search_symbols,
     trace_path,
 )
@@ -152,6 +155,30 @@ MCP_TOOLS: tuple[dict[str, object], ...] = (
             "required": ["source", "target"],
         },
     },
+    {
+        "name": "pgdorm_cg_schema",
+        "description": "Inspect PG_TABLE models, columns, constraints, FKs, readers, and writers.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string"},
+                "workspace": {"type": "string", "default": BASE_WORKSPACE},
+            },
+        },
+    },
+    {
+        "name": "pgdorm_cg_audit",
+        "description": (
+            "Audit untransacted writes, Rung-2 escape hatches, unreferenced PG columns, "
+            "uncovered SQL shapes, and complexity/churn hotspots."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workspace": {"type": "string", "default": BASE_WORKSPACE},
+            },
+        },
+    },
 )
 
 
@@ -248,6 +275,14 @@ async def _exec_graph_tool(
             include_tests=inc_tests,
         )
         return _tool_text(format_trace(tr, source=src, target=tgt, surface="mcp"))
+    if name == "pgdorm_cg_schema":
+        raw_tgt = args.get("target")
+        tgt_val = raw_tgt.strip() if isinstance(raw_tgt, str) and raw_tgt.strip() else None
+        schema_res = await inspect_schema(pool, tgt_val, repo_key=repo_key, workspace=workspace)
+        return _tool_text(format_schema_inspect(schema_res, target=tgt_val, surface="mcp"))
+    if name == "pgdorm_cg_audit":
+        report = await audit_codegraph(pool, repo_key=repo_key, workspace=workspace)
+        return _tool_text(format_audit_report(report, surface="mcp"))
     return _tool_text(f"Unknown tool: {name!r}", is_error=True)
 
 

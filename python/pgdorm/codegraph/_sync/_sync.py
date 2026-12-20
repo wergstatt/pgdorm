@@ -16,6 +16,7 @@ from pgdorm.codegraph._schema import (
     ProvenanceType,
     SymbolEdge,
     SymbolNode,
+    symbol_meta_from_raw,
 )
 from pgdorm.codegraph._sync._diff import (
     compute_base_delta_diff,
@@ -254,6 +255,9 @@ async def _write_symbols(
             start_line=s.start_line,
             end_line=s.end_line,
             is_exported=s.is_exported,
+            metadata_json=symbol_meta_from_raw(dict(s.metadata)),
+            cognitive_complexity=s.cognitive_complexity,
+            param_count=s.param_count,
         )
     rows = list(deduped.values())
     for start in range(0, len(rows), _BATCH_SIZE):
@@ -284,6 +288,8 @@ async def _write_edges(
             edge_kind_type_id=EdgeKindType(e.kind_id),
             provenance_type_id=ProvenanceType(e.provenance_id),
             line=e.line,
+            confidence=e.confidence,
+            detail=e.detail,
         )
         for e in edges
         if e.file_path in target_files

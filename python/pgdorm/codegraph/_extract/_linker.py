@@ -115,6 +115,13 @@ def _star_match(pkg: str, leaf: str, st: RepoState, seen: set[str]) -> str | Non
     return None
 
 
+def _resolve_member_facade(pkg: str, leaf: str, st: RepoState) -> str | None:
+    if "." not in pkg:
+        return None
+    parent_sym = _resolve_py_facade(pkg, st)
+    return st.py_symbols.get(f"{parent_sym[3:]}.{leaf}") if parent_sym.startswith("py:") else None
+
+
 def _resolve_py_facade(target: str, st: RepoState) -> str:
     cur, seen = target, set[str]()
     for _ in range(_MAX_FACADE_DEPTH):
@@ -124,11 +131,10 @@ def _resolve_py_facade(target: str, st: RepoState) -> str:
             break
         seen.add(cur)
         pkg, leaf = cur.rsplit(".", maxsplit=1)
-        mapped = st.py_reexports.get(pkg, {}).get(leaf)
+        mapped = st.py_reexports.get(pkg, {}).get(leaf) or _star_match(pkg, leaf, st, {pkg})
         if mapped is None:
-            mapped = _star_match(pkg, leaf, st, {pkg})
-        if mapped is None or mapped == cur:
-            break
+            member = _resolve_member_facade(pkg, leaf, st)
+            return member if member is not None else f"py:{cur}"
         cur = mapped
     return st.py_symbols.get(cur, f"py:{cur}")
 
@@ -247,21 +253,28 @@ def emit_ffi_edges(
     return edges
 
 
+def _rewrite_edge(edge: ExtractedEdge, src: str, tgt: str) -> ExtractedEdge:
+    if src == edge.source_key and tgt == edge.target_key:
+        return edge
+    return ExtractedEdge(
+        file_path=edge.file_path, source_key=src, target_key=tgt,
+        kind_id=edge.kind_id, provenance_id=edge.provenance_id, line=edge.line,
+        confidence=edge.confidence, detail=edge.detail,
+    )  # fmt: skip
+
+
 def _link_single_edge(edge: ExtractedEdge, st: RepoState) -> ExtractedEdge | None:
     src, tgt = edge.source_key, edge.target_key
     if edge.kind_id == EdgeKind.CONTAINS:
-        src = resolve_rust_owner(src, edge.file_path, st.rs_scope)
-        if src == edge.source_key:
-            return edge
-        return ExtractedEdge(
-            file_path=edge.file_path, source_key=src, target_key=tgt,
-            kind_id=edge.kind_id, provenance_id=edge.provenance_id, line=edge.line,
-        )  # fmt: skip
+        return _rewrite_edge(edge, resolve_rust_owner(src, edge.file_path, st.rs_scope), tgt)
+    if tgt.startswith(("ctx:", "hatch:")):
+        return edge
+    if edge.kind_id == EdgeKind.REGISTERS_IN and src.startswith("py:"):
+        src = _resolve_py_for_file(src[3:], edge.file_path, st)
     if tgt.startswith(("doc_code:", "doc_test:", "doc_ref:", "doc_bare:")):
-        if (resolved := _resolve_doc_target(tgt, st)) is None:
-            return None
-        tgt = resolved
-    elif tgt.startswith("py:"):
+        resolved = _resolve_doc_target(tgt, st)
+        return _rewrite_edge(edge, src, resolved) if resolved is not None else None
+    if tgt.startswith("py:"):
         tgt = _resolve_py_for_file(tgt[3:], edge.file_path, st)
         if edge.kind_id == EdgeKind.REFERENCES and tgt in st.py_file_key_set:
             return None
@@ -269,12 +282,7 @@ def _link_single_edge(edge: ExtractedEdge, st: RepoState) -> ExtractedEdge | Non
         if edge.kind_id == EdgeKind.IMPLEMENTS:
             src = resolve_rust_owner(src, edge.file_path, st.rs_scope)
         tgt = resolve_rust_target(tgt.removeprefix("rs:"), edge.file_path, st.rs_scope)
-    if src == edge.source_key and tgt == edge.target_key:
-        return edge
-    return ExtractedEdge(
-        file_path=edge.file_path, source_key=src, target_key=tgt,
-        kind_id=edge.kind_id, provenance_id=edge.provenance_id, line=edge.line,
-    )  # fmt: skip
+    return _rewrite_edge(edge, src, tgt)
 
 
 def link_edges(raw_edges: list[ExtractedEdge], st: RepoState) -> list[ExtractedEdge]:

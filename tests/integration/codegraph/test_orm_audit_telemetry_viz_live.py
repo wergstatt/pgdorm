@@ -1,0 +1,422 @@
+"""Live PG integration tests for ORM schema/column graph, FTS, telemetry, audit, viz, CLI & MCP."""
+
+import importlib
+import io
+import json
+import stat
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import pgdorm.codegraph as cg
+from pgdorm.testing import TestDB
+
+_cli: Any = importlib.import_module("pgdorm.codegraph._cli._app")
+_mcp: Any = importlib.import_module("pgdorm.codegraph._cli._mcp")
+_viz: Any = importlib.import_module("pgdorm.codegraph._query._viz")
+
+pytestmark = pytest.mark.integration
+
+
+def _write_rich_dorm_repo(root: Path) -> None:
+    (root / "pyproject.toml").write_text(
+        '[tool.maturin]\npython-source = "python"\n', encoding="utf-8"
+    )
+    app = root / "python" / "dorm"
+    app.mkdir(parents=True)
+    (app / "__init__.py").write_text("from .models import Guest, Room, Stay\n", encoding="utf-8")
+    (app / "models.py").write_text(
+        "import pgdorm as pg\n"
+        "from pgdorm.enums import OnDelete\n\n"
+        'class Room(pg.Table, schema="dorm", read_only=True):\n'
+        "    room_id: pg.Col[int] = pg.pk()\n"
+        "    room_code: pg.Col[str] = pg.col(unique=True, immutable=True)\n"
+        "    RAW_CONST = 1\n\n"
+        'class Guest(pg.Table, schema="dorm"):\n'
+        "    guest_id: pg.Col[int] = pg.pk()\n"
+        "    full_name: pg.Col[str] = pg.col()\n"
+        "    unused_note: pg.Col[str | None] = pg.col(default=None)\n\n"
+        'class Stay(pg.Table, schema="dorm"):\n'
+        "    stay_id: pg.Col[int] = pg.pk()\n"
+        "    guest_id: pg.Col[int] = pg.fk(Guest, on_delete=OnDelete.CASCADE)\n"
+        "    room_id: pg.Col[int] = pg.logical_fk(Room, reason='sharded rooms')\n\n"
+        "    @classmethod\n"
+        "    def __constraints__(cls):\n"
+        "        return (pg.Unique(cls.guest_id, cls.room_id, name='uq_stay_pair'),)\n\n"
+        "DORM_REG = pg.Registry(Room, Guest, Stay)\n",
+        encoding="utf-8",
+    )
+    (app / "service.py").write_text(
+        "import pgdorm as pg\n"
+        "from dorm.models import Guest, Room, Stay\n\n"
+        '@app.get("/guests")\n'
+        "async def list_guests(pool):\n"
+        "    q = (\n"
+        "        pg.select(Guest)\n"
+        "        .join(Stay)\n"
+        "        .columns(Guest.full_name, Stay.room_id)\n"
+        "        .allow_seq_scan(reason='small roster')\n"
+        "    )\n"
+        "    return await pool.all(q)\n\n"
+        "async def book_stay_tx(pool):\n"
+        "    async with pool.transaction() as tx:\n"
+        "        if pool:\n"
+        "            await tx.execute(pg.insert(Stay(guest_id=1, room_id=2)))\n\n"
+        "async def quick_insert_guest(pool):\n"
+        "    if pool:\n"
+        "        await pool.execute(pg.insert(Guest(full_name='Dumbo')))\n"
+        "        await pool.execute(pg.insert(Guest(full_name='Babar')))\n\n"
+        "TOP_QUERY = pg.select(Guest)\n",
+        encoding="utf-8",
+    )
+    tests_dir = root / "tests" / "unit"
+    tests_dir.mkdir(parents=True)
+    (tests_dir / "test_service.py").write_text(
+        "from dorm.service import list_guests\n\ndef test_guests():\n    return list_guests\n",
+        encoding="utf-8",
+    )
+
+
+def _sample_cov_payload(root: Path) -> dict[str, object]:
+    svc = str((root / "python" / "dorm" / "service.py").resolve())
+    return {
+        "schema_version": 1,
+        "root": str(root.resolve()),
+        "queries": [
+            {
+                "shape_hash": "aabbccddeeff0011",
+                "sql": (
+                    'SELECT full_name FROM "dorm"."guest" '
+                    'JOIN "dorm"."stay" ON true JOIN "dorm"."ghost_tbl" ON true'
+                ),
+                "op_tag": "select",
+                "total_count": 2,
+                "covered_count": 1,
+                "executions": 4,
+                "callsites": [
+                    {"file": svc, "line": 6, "function": "list_guests"},
+                    {"file": svc, "line": 6, "function": "list_guests"},
+                    {"file": svc, "line": 999, "function": "missing_span"},
+                ],
+            },
+            {
+                "shape_hash": "1122334455667788",
+                "sql": 'INSERT INTO "dorm"."stay" (guest_id, room_id) VALUES ($1, $2)',
+                "op_tag": "insert",
+                "total_count": 1,
+                "covered_count": 1,
+                "executions": 2,
+                "callsites": [{"file": svc, "line": 16, "function": "book_stay_tx"}],
+            },
+            "ignored-non-mapping",
+            {"shape_hash": ""},
+        ],
+    }
+
+
+def _make_exec_shim(bin_dir: Path, name: str, body: str) -> None:
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    p = bin_dir / name
+    p.write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
+    p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+async def test_hybrid_fts_telemetry_schema_audit_and_viz_live(
+    pg_db: TestDB,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pool = pg_db
+    repo = tmp_path / "dorm_repo"
+    repo.mkdir()
+    _write_rich_dorm_repo(repo)
+    await cg.init_codegraph(pool)
+
+    # Unindexed checks first.
+    un_sch = await cg.inspect_schema(pool, repo_key="dorm")
+    assert un_sch.indexed is False
+    un_aud = await cg.audit_codegraph(pool, repo_key="dorm")
+    assert un_aud.indexed is False
+    un_viz = await cg.render_codegraph_viz(pool, repo_key="dorm", mode="fullstack")
+    assert 'digraph "fullstack:dorm"' in un_viz
+    assert (
+        await cg.ingest_sql_coverage(pool, {"queries": []}, repo_key="dorm")
+    ).sql_shapes_upserted == 0
+    assert await cg.ingest_churn_hotspots(pool, {"a.py": 2}, repo_key="dorm") == 0
+
+    stats = await cg.sync_workspace(pool, repo, repo_key="dorm", workspace="main")
+    assert stats.files_upserted == 4
+
+    # Exercise ALL OR-branches of hybrid FTS search for 100% SQL AST branch coverage:
+    # 1. FTS ts_match hit ("list_guests")
+    m_fts, _ = await cg.search_symbols(pool, "list_guests", repo_key="dorm")
+    assert any(m.name == "list_guests" for m in m_fts)
+    # 2. Substring in name NOT matched by whole-token FTS ("uest")
+    m_name, _ = await cg.search_symbols(pool, "uest", repo_key="dorm")
+    assert any(m.name == "Guest" for m in m_name)
+    # 3. Substring in qualified_name NOT in name or FTS ("dorm.models.Gu")
+    m_qname, _ = await cg.search_symbols(pool, "dorm.models.Gu", repo_key="dorm")
+    assert any(m.qualified_name == "dorm.models.Guest" for m in m_qname)
+    # 4. Substring in file_path NOT in name/qname/FTS ("models.py")
+    m_fp, _ = await cg.search_symbols(pool, "models.py", repo_key="dorm")
+    assert any(m.file_path.endswith("models.py") for m in m_fp)
+    # 5. Complete miss (all OR arms FALSE)
+    m_none, total_none = await cg.search_symbols(pool, "zzzz_no_such_symbol_zzzz", repo_key="dorm")
+    assert m_none == []
+    assert total_none == 0
+
+    # Telemetry ingestion: SQL coverage + churn hotspots (base + overlay).
+    cov_payload = _sample_cov_payload(repo)
+    t_stats = await cg.ingest_sql_coverage(pool, cov_payload, repo_key="dorm", workspace="main")
+    assert t_stats.sql_shapes_upserted == 2
+    assert t_stats.sql_edges_written >= 4
+    # Idempotent re-ingest clears prior telemetry rows and writes identical counts.
+    t_stats2 = await cg.ingest_sql_coverage(pool, cov_payload, repo_key="dorm", workspace="main")
+    assert t_stats2 == t_stats
+
+    with pytest.raises(TypeError, match="missing a 'queries' list"):
+        await cg.ingest_sql_coverage(pool, {"queries": "bad"}, repo_key="dorm")
+
+    assert await cg.ingest_churn_hotspots(pool, {}, repo_key="dorm") == 0
+    assert await cg.ingest_churn_hotspots(pool, {"python/dorm/service.py": 0}, repo_key="dorm") == 0
+    hot_count = await cg.ingest_churn_hotspots(
+        pool,
+        {"python/dorm/service.py": 5, "python/dorm/models.py": 2},
+        repo_key="dorm",
+        workspace="main",
+    )
+    assert hot_count >= 2
+
+    # Node detail surfaces complexity, params, hotspot, SQL shapes, and escape hatches.
+    det = await cg.get_node(pool, "list_guests", repo_key="dorm")
+    assert det is not None
+    assert det.symbol.param_count == 1
+    assert det.symbol.hotspot_score is not None
+    assert len(det.sql_shapes) == 1
+    assert len(det.escape_hatches) == 1
+    assert det.escape_hatches[0].detail == "small roster"
+
+    # Explore & impact surface health/hotspot telemetry.
+    exp = await cg.explore_area(pool, "list_guests", repo_key="dorm")
+    assert "health:" in exp
+    imp = await cg.compute_impact(pool, "Stay", repo_key="dorm")
+    assert any(s.name == "book_stay_tx" for s in imp.impacted)
+
+    # Schema inspector: all tables + filtered table.
+    schema_all = await cg.inspect_schema(pool, repo_key="dorm")
+    assert schema_all.indexed is True
+    assert {t.table.name for t in schema_all.tables} == {"Room", "Guest", "Stay"}
+    stay_info = next(t for t in schema_all.tables if t.table.name == "Stay")
+    assert {c.name for c in stay_info.columns} == {"stay_id", "guest_id", "room_id"}
+    assert len(stay_info.constraints) == 1
+    assert len(stay_info.outgoing_fks) == 2
+    assert any(r.name == "list_guests" for r in stay_info.readers)
+    assert any(w.name == "book_stay_tx" for w in stay_info.writers)
+    assert any(h.detail == "sharded rooms" for h in stay_info.escape_hatches)
+
+    guest_only = await cg.inspect_schema(pool, "Guest", repo_key="dorm")
+    assert [t.table.name for t in guest_only.tables] == ["Guest"]
+    assert len(guest_only.tables[0].incoming_fks) == 1
+
+    # Architectural audit catches all 5 categories.
+    audit = await cg.audit_codegraph(pool, repo_key="dorm")
+    assert audit.indexed is True
+    assert any(w.source.name == "quick_insert_guest" for w in audit.untransacted_writes)
+    assert not any(w.source.name == "book_stay_tx" for w in audit.untransacted_writes)
+    assert any(h.reason == "small roster" for h in audit.escape_hatches)
+    assert any(h.reason == "sharded rooms" for h in audit.escape_hatches)
+    assert any(c.name == "unused_note" for c in audit.unreferenced_columns)
+    assert len(audit.uncovered_sql_shapes) == 1
+    assert len(audit.top_hotspots) >= 1
+
+    # Graphviz export: all 4 modes + validation errors + hermetic SVG shim.
+    dot_full = await cg.render_codegraph_viz(pool, repo_key="dorm", mode="fullstack")
+    assert "digraph" in dot_full
+    assert "list_guests" in dot_full
+    dot_sch = await cg.render_codegraph_viz(pool, repo_key="dorm", mode="schema")
+    assert "FK:guest_id" in dot_sch
+    dot_imp = await cg.render_codegraph_viz(pool, repo_key="dorm", mode="impact", target="Guest")
+    assert 'digraph "impact:Guest"' in dot_imp
+    dot_tr = await cg.render_codegraph_viz(
+        pool, repo_key="dorm", mode="trace", target="list_guests->Guest"
+    )
+    assert 'digraph "trace:list_guests->Guest"' in dot_tr
+
+    with pytest.raises(ValueError, match="requires --target"):
+        await cg.render_codegraph_viz(pool, repo_key="dorm", mode="impact")
+    with pytest.raises(ValueError, match="source->target"):
+        await cg.render_codegraph_viz(pool, repo_key="dorm", mode="trace", target="no_arrow")
+    with pytest.raises(ValueError, match="source->target"):
+        await cg.render_codegraph_viz(pool, repo_key="dorm", mode="trace", target="a->")
+    with pytest.raises(ValueError, match="Unsupported viz mode"):
+        await _viz.render_codegraph_viz(pool, repo_key="dorm", mode="bad")
+    with pytest.raises(ValueError, match="Unsupported viz format"):
+        await _viz.render_codegraph_viz(pool, repo_key="dorm", fmt="png")
+
+    bin_dir = tmp_path / "viz_bin"
+    _make_exec_shim(bin_dir, "tred", "import sys; sys.stdout.write(sys.stdin.read())")
+    _make_exec_shim(bin_dir, "dot", 'print("<svg>schema</svg>")')
+    monkeypatch.setenv("PATH", str(bin_dir))
+    svg_out = await cg.render_codegraph_viz(pool, repo_key="dorm", mode="schema", fmt="svg")
+    assert "<svg>schema</svg>" in svg_out
+
+    # Secondary workspace overlay telemetry ingestion (base_ws_id != ws_id path)
+    # plus second repo & missing workspace to cover every SQL WHERE false/zero-rows arm.
+    (repo / "python" / "dorm" / "service.py").write_text(
+        (repo / "python" / "dorm" / "service.py").read_text(encoding="utf-8")
+        + "\n# overlay touch\n",
+        encoding="utf-8",
+    )
+    await cg.sync_workspace(pool, repo, repo_key="dorm", workspace="feat-ov")
+    await cg.sync_workspace(pool, repo, repo_key="other-repo", workspace="main")
+
+    # Missing repo / missing workspace on populated DB covers SQL WHERE FALSE arms.
+    assert (
+        await cg.ingest_sql_coverage(pool, {"queries": []}, repo_key="absent")
+    ).sql_shapes_upserted == 0
+    assert (
+        await cg.ingest_sql_coverage(pool, {"queries": []}, repo_key="dorm", workspace="absent-ws")
+    ).sql_shapes_upserted == 0
+    assert (
+        await cg.ingest_sql_coverage(pool, {"queries": []}, repo_key="dorm", workspace="feat-ov")
+    ).sql_shapes_upserted == 0
+    # Non-matching SQL shape (0 edges) hits `if edges:` false branch.
+    assert (
+        await cg.ingest_sql_coverage(
+            pool,
+            {"queries": [{"shape_hash": "0000111122223333", "sql": "SELECT 1", "total_count": 0}]},
+            repo_key="dorm",
+            workspace="feat-ov",
+        )
+    ).sql_edges_written == 0
+
+    ov_stats = await cg.ingest_sql_coverage(pool, cov_payload, repo_key="dorm", workspace="feat-ov")
+    assert ov_stats.sql_shapes_upserted == 2
+    # Node detail on overlay workspace hits overlay `_fetch_escape_hatches` TRUE branch.
+    ov_det = await cg.get_node(pool, "list_guests", repo_key="dorm", workspace="feat-ov")
+    assert ov_det is not None
+    assert len(ov_det.escape_hatches) == 1
+    # Churn hotspots on populated multi-workspace DB including a file with 0 callables.
+    assert (
+        await cg.ingest_churn_hotspots(
+            pool,
+            {"python/dorm/service.py": 3, "nonexistent/file.md": 2},
+            repo_key="dorm",
+            workspace="main",
+        )
+        >= 1
+    )
+    # Audit on both overlay & base workspace (multi-workspace DB covers SQL WHERE FALSE arms).
+    ov_audit = await cg.audit_codegraph(pool, repo_key="dorm", workspace="feat-ov")
+    assert ov_audit.indexed is True
+    base_audit = await cg.audit_codegraph(pool, repo_key="dorm", workspace="main")
+    assert base_audit.indexed is True
+
+
+async def test_cli_and_mcp_schema_audit_viz_and_telemetry_live(
+    pg_db: TestDB,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pool = pg_db
+    dsn = pool.dsn
+    repo = tmp_path / "cli_dorm"
+    repo.mkdir()
+    _write_rich_dorm_repo(repo)
+    cov_file = tmp_path / "sql_cov.json"
+    cov_file.write_text(json.dumps(_sample_cov_payload(repo)), encoding="utf-8")
+
+    # Hermetic VCS shim so `sync --with-metrics` exercises churn ingestion without host git/jj.
+    bin_dir = tmp_path / "vcs_bin"
+    _make_exec_shim(bin_dir, "git", 'print("python/dorm/service.py")')
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+    async def run_cmd(*args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        rc = await _cli.run_cli(list(args), out_stream=out, err_stream=err)
+        return rc, out.getvalue(), err.getvalue()
+
+    rc, out, _ = await run_cmd(
+        "sync",
+        "--with-metrics",
+        "--sql-cov",
+        str(cov_file),
+        "--root",
+        str(repo),
+        "--repo-key",
+        "clidorm",
+        "--dsn",
+        dsn,
+    )
+    assert rc == 0
+    assert "Synced clidorm" in out
+    assert "sql_shapes=2" in out
+
+    rc, out, _ = await run_cmd(
+        "ingest-telemetry",
+        "--sql-cov",
+        str(cov_file),
+        "--root",
+        str(repo),
+        "--repo-key",
+        "clidorm",
+        "--dsn",
+        dsn,
+    )
+    assert rc == 0
+    assert "Ingested telemetry" in out
+
+    rc, out, _ = await run_cmd(
+        "ingest-telemetry",
+        "--root",
+        str(repo),
+        "--repo-key",
+        "clidorm",
+        "--dsn",
+        dsn,
+    )
+    assert rc == 0
+    assert "Ingested telemetry" in out
+
+    rc, out, _ = await run_cmd("schema", "--repo-key", "clidorm", "--dsn", dsn)
+    assert rc == 0
+    assert "Stay" in out
+    assert "uq_stay_pair" in out
+
+    rc, out, _ = await run_cmd("audit", "--repo-key", "clidorm", "--dsn", dsn)
+    assert rc == 0
+    assert "Untransacted Table Writes" in out
+    assert "quick_insert_guest" in out
+
+    rc, out, _ = await run_cmd("viz", "--mode", "schema", "--repo-key", "clidorm", "--dsn", dsn)
+    assert rc == 0
+    assert 'digraph "schema:clidorm"' in out
+
+    # MCP calls for pgdorm_cg_schema & pgdorm_cg_audit.
+    s_resp = await _mcp.dispatch_mcp_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "pgdorm_cg_schema", "arguments": {"target": "Stay"}},
+        },
+        pool=pool,
+        repo_key="clidorm",
+    )
+    assert s_resp["result"]["isError"] is False
+    assert "Stay" in s_resp["result"]["content"][0]["text"]
+
+    a_resp = await _mcp.dispatch_mcp_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "pgdorm_cg_audit", "arguments": {}},
+        },
+        pool=pool,
+        repo_key="clidorm",
+    )
+    assert a_resp["result"]["isError"] is False
+    assert "quick_insert_guest" in a_resp["result"]["content"][0]["text"]

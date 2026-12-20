@@ -1,6 +1,6 @@
 # Postgres CodeGraph
 
-Large repositories span multiple layers — native Rust extensions, typed FFI stubs, Python ORM models, tests, and live Markdown documentation. **`pgdorm[codegraph]`** indexes all four layers directly into a disposable **`cg` schema** inside PostgreSQL, supports **Copy-on-Write multi-workspace overlays** for parallel development branches and AI agent worktrees, and serves token-lean blast-radius analysis and cross-layer path tracing over CLI and an **8-tool MCP server** with **zero raw SQL**.
+Large repositories span multiple layers — native Rust extensions, typed FFI stubs, Python ORM models (tables, columns, foreign keys, constraints), runtime SQL shapes, tests, and live Markdown documentation. **`pgdorm[codegraph]`** indexes all layers directly into a disposable **`cg` schema** inside PostgreSQL, supports **Copy-on-Write multi-workspace overlays** for parallel development branches and AI agent worktrees, and serves hybrid full-text search, schema inspection, architectural health audits, Graphviz diagrams, and cross-layer path tracing over CLI and a **10-tool MCP server** with **zero raw SQL**.
 
 *Want to prove every SQL branch ran too? Pair CodeGraph with [Structural SQL AST Branch Coverage](sql-branch-coverage.md).*
 
@@ -25,7 +25,7 @@ Most code-navigation indexes stop at single-language syntax trees. `pgdorm[codeg
 flowchart LR
     RS["Rust core<br/>(#[pyfunction], structs, traits)"] -->|"FFI_BINDS"| PYI["PyO3 .pyi stubs<br/>& Python bindings"]
     PYI -->|"CALLS / IMPORTS"| PY["Python modules<br/>& services"]
-    PY -->|"QUERIES_TABLE"| TBL["pg.Table models<br/>& schemas"]
+    PY -->|"READS_TABLE / WRITES_TABLE"| TBL["pg.Table models<br/>& PG_COLUMN schemas"]
     MD["Live Markdown docs<br/>(DOC_SECTION)"] -->|"DOCUMENTS"| PY
     MD -->|"DOCUMENTS"| TBL
 ```
@@ -34,7 +34,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **Native Rust core** | `STRUCT`, `ENUM`, `TRAIT`, `FUNCTION`, `METHOD`, `VARIABLE`, `FFI_BINDS` | Crate-DAG-scoped callees, `impl` hierarchies (`Self::method` / `Type::method`), `const`/`static` items, and `pub use` re-exports feeding Python bindings |
 | **PyO3 FFI boundary** | `FFI_BINDS` (`ProvenanceType.FFI_BRIDGE`) | Exact cross-language hops bridging native Rust code to Python call sites (traversed bidirectionally during path tracing) |
-| **Python & `pg.Table` models** | `PG_TABLE`, `CLASS`, `FUNCTION`, `METHOD`, `VARIABLE`, `QUERIES_TABLE`, `REFERENCES` | Services, routes, class-body attributes, module constants, `import pgdorm as pg` aliases, star re-exports, and `tools/` scripts touching a schema or symbol |
+| **Python & `pg.Table` models** | `PG_TABLE`, `PG_COLUMN`, `PG_CONSTRAINT`, `ENTRYPOINT`, `SQL_SHAPE`, `CLASS`, `FUNCTION`, `METHOD`, `VARIABLE`, `READS_TABLE`, `WRITES_TABLE`, `READS_COLUMN`, `WRITES_COLUMN`, `FK_REFERENCES`, `WITHIN_CONTEXT`, `USES_ESCAPE_HATCH`, `REGISTERS_IN`, `EXECUTES_SHAPE`, `TYPE_ONLY_IMPORT` | Table/column read & write access, foreign keys, constraints, transaction/pipeline/RLS scopes, Rung-2 escape hatches, static complexity/param counts, runtime SQL coverage shapes, entrypoints, `import pgdorm as pg` aliases, and star re-exports |
 | **Live Markdown docs** | `DOC_SECTION`, `DOCUMENTS` (`ProvenanceType.DOC_LINK`) | Explicit code bindings (`dorm:code`, qualified references) and unambiguous exported API mentions pointing to guides and reference sections |
 
 Every edge carries its **source-side `file_path`** in `cg.symbol_edge`, so replacing or deleting a single file cleanly swaps its outgoing edges without rewriting the rest of the graph.
@@ -76,18 +76,21 @@ export PGDORM_CODEGRAPH_DSN="postgresql://localhost:5432/pgd"
 # Create the disposable `cg` schema (safe alongside `_pgdorm` migrations)
 pgdorm-codegraph init
 
-# Index the current repository into `workspace="main"`
-pgdorm-codegraph sync
+# Index the current repository into `workspace="main"` (with optional VCS churn & SQL coverage telemetry)
+pgdorm-codegraph sync --with-metrics --sql-cov sql_cov.json
 
-# Inspect graph counts and trace impact across Rust, Python, tables, and docs
+# Inspect graph counts, schema topology, architectural audit, and Graphviz diagrams
 # (on fresh .jj/.git worktrees, reads fall back to `main` automatically before first sync)
 pgdorm-codegraph status
+pgdorm-codegraph schema Guest
+pgdorm-codegraph audit
+pgdorm-codegraph viz --mode schema --format dot
 pgdorm-codegraph impact Guest
 pgdorm-codegraph affected python/myapp/service.py:10-42
 pgdorm-codegraph affected --diff
 pgdorm-codegraph trace rank_guests compute_score
 
-# Start the stdio JSON-RPC MCP server for coding agents
+# Start the stdio JSON-RPC MCP server for coding agents (10 tools)
 pgdorm-codegraph serve --mcp
 ```
 
@@ -102,20 +105,22 @@ For full subcommand flags and environment details, see the [CLI Reference](../re
 - **Shortest cross-layer path (`trace` & `pgdorm_cg_trace`)**: Runs a single cycle-safe recursive CTE across the effective overlay graph (traversing `FFI_BINDS` bidirectionally and excluding test files unless `--include-tests` is passed) to trace the shortest path linking any two Rust, PyO3 FFI, Python, or Markdown symbols.
 - **Grouped callsites & surface-aware hints**: `callers` and `callees` deduplicate by `(file_path, symbol_key, edge_kind)` with grouped call-site line lists (`@L12,L18,...`). `callees` prints each target's definition span separately from caller call-site lines, module-level callers display as `<module>`, `explore` prioritizes exact filename/symbol matches in source code with compact 35-line snippets (`node` shows up to 120), and follow-up hints match the active surface (`pgdorm-codegraph` in CLI, `pgdorm_cg_*` in MCP).
 
-### The 8 MCP tools
+### The 10 MCP tools
 
-`pgdorm-codegraph serve --mcp` exposes eight focused, pagination-aware tools over stdio JSON-RPC. Each tool accepts an optional `workspace` argument (default `"main"`) and returns token-lean output capped at line boundaries:
+`pgdorm-codegraph serve --mcp` exposes ten focused, pagination-aware tools over stdio JSON-RPC. Each tool accepts an optional `workspace` argument (default `"main"`) and returns token-lean output capped at line boundaries:
 
 | MCP Tool | Purpose |
 | :--- | :--- |
-| `pgdorm_cg_explore` | Ranked area overview with exact-match boosts, compact 35-line snippets, and local neighborhood (source code prioritized over tests and docs). |
-| `pgdorm_cg_node` | Structural member outline for containers (`CLASS`, `STRUCT`, `ENUM`, `TRAIT`, `MODULE`, `PG_TABLE`) or line-numbered source snippet (up to 120 lines) plus grouped direct callers and callees. |
-| `pgdorm_cg_search` | Paginated symbol search across Rust, Python, `pg.Table`, and `DOC_SECTION` nodes. |
+| `pgdorm_cg_explore` | Ranked area overview with hybrid GIN `TsVector` + exact-match boosts, health badges, compact 35-line snippets, and local neighborhood (source code prioritized over tests and docs). |
+| `pgdorm_cg_node` | Structural member outline for containers (`CLASS`, `STRUCT`, `ENUM`, `TRAIT`, `MODULE`, `PG_TABLE`) or line-numbered source snippet (up to 120 lines) plus complexity/param/hotspot/SQL-shape/escape-hatch badges and grouped direct callers/callees. |
+| `pgdorm_cg_search` | Paginated hybrid full-text (`TsVector` GIN + `ts_rank`) and substring symbol search across Rust, Python, `pg.Table`, `PG_COLUMN`, `SQL_SHAPE`, and `DOC_SECTION` nodes. |
 | `pgdorm_cg_callers` | Paginated incoming callers and cross-layer references, deduplicated with grouped call-site lines. |
-| `pgdorm_cg_callees` | Paginated outgoing calls, table queries, and bindings with target definition spans separated from caller call-site lines. |
-| `pgdorm_cg_impact` | Summary-first recursive blast-radius trace with mega-hub dampening across `CALLS`, `REFERENCES`, `INSTANTIATES`, `EXTENDS`, `IMPLEMENTS`, `FFI_BINDS`, `QUERIES_TABLE`, and `DOCUMENTS`, ordered by Rust crates, FFI hops, tests, docs, and Python files. |
+| `pgdorm_cg_callees` | Paginated outgoing calls, table/column reads and writes, and bindings with target definition spans separated from caller call-site lines. |
+| `pgdorm_cg_impact` | Summary-first transitive blast-radius trace with mega-hub dampening and hotspot badges across `CALLS`, `REFERENCES`, `INSTANTIATES`, `EXTENDS`, `IMPLEMENTS`, `FFI_BINDS`, `READS_TABLE`, `WRITES_TABLE`, `READS_COLUMN`, `WRITES_COLUMN`, `FK_REFERENCES`, `REGISTERS_IN`, `EXECUTES_SHAPE`, and `DOCUMENTS`. |
 | `pgdorm_cg_affected` | Maps changed file paths or `file:start-end` span specs (with innermost-enclosing scoping) to impacted Rust crates, FFI hops, depth-ranked unit and integration tests, and affected Markdown doc sections. |
 | `pgdorm_cg_trace` | Finds the shortest cycle-safe cross-layer path between `source` and `target` across Rust, PyO3 FFI (`FFI_BINDS` bidirectional), Python, and docs. |
+| `pgdorm_cg_schema` | Inspects `PG_TABLE` models, `PG_COLUMN` types/flags, `PG_CONSTRAINT` definitions, outgoing/incoming foreign keys, table readers/writers, and escape hatches. |
+| `pgdorm_cg_audit` | Runs architectural health checks: untransacted table writes, Rung-2 escape hatches with reasons, unreferenced `PG_COLUMN`s, uncovered `SQL_SHAPE` branches, and top complexity/churn hotspots. |
 
 ---
 
@@ -162,12 +167,12 @@ async def index_main_workspace(pool: pg.Pool, repo_root: Path) -> None:
         f"main: upserted={stats.files_upserted} unchanged={stats.files_unchanged} "
         f"symbols={stats.symbols_written} edges={stats.edges_written}"
     )
-    # => main: upserted=5 unchanged=0 symbols=12 edges=18
+    # => main: upserted=5 unchanged=0 symbols=12 edges=21
     print(
         f"cross-layer: ffi={counts['FFI_BINDS']} "
-        f"queries_table={counts['QUERIES_TABLE']} documents={counts['DOCUMENTS']}"
+        f"reads_table={counts['READS_TABLE']} documents={counts['DOCUMENTS']}"
     )
-    # => cross-layer: ffi=1 queries_table=1 documents=0
+    # => cross-layer: ffi=1 reads_table=1 documents=0
 ```
 <!-- /dorm:code -->
 
@@ -249,7 +254,7 @@ async def query_table_callers(pool: pg.Pool) -> None:
             (CodeRepo.repo_key == REPO_KEY)
             & (CodeWorkspace.name == "main")
             & SymbolEdge.edge_kind_type_id.in_any(
-                (EdgeKindType.FFI_BINDS, EdgeKindType.QUERIES_TABLE)
+                (EdgeKindType.FFI_BINDS, EdgeKindType.READS_TABLE)
             )
         )
         .order_by(SymbolEdge.edge_kind_type_id.asc(), SymbolNode.qualified_name.asc())
@@ -257,7 +262,7 @@ async def query_table_callers(pool: pg.Pool) -> None:
     for kind_id, source_name, target_key in rows:
         print(f"{EdgeKindType(int(kind_id)).name}: {source_name} -> {target_key}")
         # => FFI_BINDS: compute_score -> py:python.myapp._core.compute_score
-        # => QUERIES_TABLE: python.myapp.service.rank_guests -> py:myapp.models.Guest
+        # => READS_TABLE: python.myapp.service.rank_guests -> py:myapp.models.Guest
 ```
 <!-- /dorm:code -->
 
@@ -267,12 +272,12 @@ async def query_table_callers(pool: pg.Pool) -> None:
 
 | Table | Role |
 | :--- | :--- |
-| `cg.language_type`, `cg.node_kind_type`, `cg.edge_kind_type`, `cg.provenance_type` | `TypeTable` lookup enumerations for languages (`PYTHON`, `RUST`, `MARKDOWN`), 12 node kinds, 10 edge kinds, and 4 provenance tags. |
+| `cg.language_type`, `cg.node_kind_type`, `cg.edge_kind_type`, `cg.provenance_type` | `TypeTable` lookup enumerations for languages (`PYTHON`, `RUST`, `MARKDOWN`), 16 node kinds, 19 edge kinds, and 8 provenance tags. |
 | `cg.code_repo` | Registered repository keyed by `repo_key`, `root_path`, and `schema_version`. |
 | `cg.code_workspace` | Base (`main`) or Copy-on-Write delta overlay workspace per repository. |
 | `cg.graph_file` | Indexed file metadata, SHA-256 `content_hash`, `is_tombstone` marker, and `source_text` snapshot. |
-| `cg.symbol_node` | Canonical symbol node keyed by `(code_workspace_id, symbol_key)` with line spans and signatures. |
-| `cg.symbol_edge` | Directed edge carrying source-side `file_path`, `edge_kind_type_id`, and `provenance_type_id`. |
+| `cg.symbol_node` | Canonical symbol node keyed by `(code_workspace_id, symbol_key)` with typed JSONB `metadata_json`, `cognitive_complexity`, `param_count`, `hotspot_score`, and GIN-indexed stored `search_tsv` (`TsVector`). |
+| `cg.symbol_edge` | Directed edge carrying source-side `file_path`, `edge_kind_type_id`, `provenance_type_id`, `confidence`, and `detail`. |
 
 <!-- dorm:nav -->
 ---

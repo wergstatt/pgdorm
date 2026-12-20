@@ -117,12 +117,12 @@ async def index_main_workspace(pool: pg.Pool, repo_root: Path) -> None:
         f"main: upserted={stats.files_upserted} unchanged={stats.files_unchanged} "
         f"symbols={stats.symbols_written} edges={stats.edges_written}"
     )
-    # => main: upserted=5 unchanged=0 symbols=12 edges=18
+    # => main: upserted=5 unchanged=0 symbols=12 edges=21
     print(
         f"cross-layer: ffi={counts['FFI_BINDS']} "
-        f"queries_table={counts['QUERIES_TABLE']} documents={counts['DOCUMENTS']}"
+        f"reads_table={counts['READS_TABLE']} documents={counts['DOCUMENTS']}"
     )
-    # => cross-layer: ffi=1 queries_table=1 documents=0
+    # => cross-layer: ffi=1 reads_table=1 documents=0
 
 
 async def apply_cow_overlay(pool: pg.Pool, repo_root: Path) -> None:
@@ -189,7 +189,7 @@ async def query_table_callers(pool: pg.Pool) -> None:
             (CodeRepo.repo_key == REPO_KEY)
             & (CodeWorkspace.name == "main")
             & SymbolEdge.edge_kind_type_id.in_any(
-                (EdgeKindType.FFI_BINDS, EdgeKindType.QUERIES_TABLE)
+                (EdgeKindType.FFI_BINDS, EdgeKindType.READS_TABLE)
             )
         )
         .order_by(SymbolEdge.edge_kind_type_id.asc(), SymbolNode.qualified_name.asc())
@@ -197,7 +197,7 @@ async def query_table_callers(pool: pg.Pool) -> None:
     for kind_id, source_name, target_key in rows:
         print(f"{EdgeKindType(int(kind_id)).name}: {source_name} -> {target_key}")
         # => FFI_BINDS: compute_score -> py:python.myapp._core.compute_score
-        # => QUERIES_TABLE: python.myapp.service.rank_guests -> py:myapp.models.Guest
+        # => READS_TABLE: python.myapp.service.rank_guests -> py:myapp.models.Guest
 
 
 async def setup(pool: pg.Pool) -> Path:
