@@ -9,9 +9,9 @@ pub mod types;
 pub mod value;
 
 pub use ident::{
-    auto_ck_ident, auto_fk_ident, auto_ix_ident, auto_nn_ident, auto_pg_ident, auto_pk_ident,
-    auto_temporal_ident, auto_uq_ident, clamp_pg_ident, push_quoted_ident, quote_ident,
-    ConstraintKind, PG_MAX_IDENT_BYTES,
+    auto_ck_ident, auto_fk_ident, auto_ix_ident, auto_ix_ident_with_opclasses, auto_nn_ident,
+    auto_pg_ident, auto_pk_ident, auto_temporal_ident, auto_uq_ident, clamp_pg_ident,
+    push_quoted_ident, quote_ident, AutoIndexIdentSpec, ConstraintKind, PG_MAX_IDENT_BYTES,
 };
 pub use keywords::{
     is_pg_keyword, is_safe_unquoted_ident, is_valid_pgdorm_ident, PG18_RESTRICTED_KEYWORDS,

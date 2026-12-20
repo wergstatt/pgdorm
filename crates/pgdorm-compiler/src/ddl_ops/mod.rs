@@ -2,7 +2,9 @@
 
 mod alter;
 mod ast;
+pub(crate) mod index_admin;
 mod rbac;
+mod security;
 pub(crate) mod table;
 
 pub use ast::{CreatePolicySpec, DdlColumn, DdlFk, DdlStmt};
@@ -128,7 +130,7 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::AddPrimaryKey { .. }
         | DdlStmt::AlterConstraintEnforced { .. } => alter::compile_constraint_ddl(stmt),
         DdlStmt::RenameConstraint { .. } | DdlStmt::RenameIndex { .. } => {
-            table::compile_rename_ddl(stmt)
+            index_admin::compile_rename_ddl(stmt)
         }
         DdlStmt::DropConstraint { .. }
         | DdlStmt::ValidateConstraint { .. }
@@ -141,11 +143,11 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::AnalyzeTable { .. }
         | DdlStmt::CommentOnTable { .. }
         | DdlStmt::CommentOnColumn { .. }
-        | DdlStmt::DeallocateAll => table::compile_index_and_admin_ddl(stmt),
+        | DdlStmt::DeallocateAll => index_admin::compile_index_and_admin_ddl(stmt),
         DdlStmt::EnableRls { .. }
         | DdlStmt::DisableRls { .. }
         | DdlStmt::CreatePolicy { .. }
-        | DdlStmt::DropPolicy { .. } => table::compile_security_ddl(stmt),
+        | DdlStmt::DropPolicy { .. } => security::compile_security_ddl(stmt),
         DdlStmt::CreateRole { .. }
         | DdlStmt::GrantRole { .. }
         | DdlStmt::RevokeRole { .. }

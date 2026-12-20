@@ -66,33 +66,40 @@ fn ensure_column_formats(
     Arc::new(updated)
 }
 
-fn encode_stmt_frames(
-    query: &CompiledQuery,
-    stmt_name: &str,
-    param_oids: &[u32],
+struct StmtFrameSpec<'a> {
+    query: &'a CompiledQuery,
+    stmt_name: &'a str,
+    param_oids: &'a [u32],
     need_parse: bool,
     need_describe_p: bool,
-    result_formats: &[i16],
-    frame: &mut BytesMut,
-) -> Result<(), WireError> {
-    if need_parse {
-        frontend::parse(stmt_name, &query.sql, param_oids.iter().copied(), frame)?;
-        frontend::describe(b'S', stmt_name, frame)?;
+    result_formats: &'a [i16],
+}
+
+fn encode_stmt_frames(spec: &StmtFrameSpec<'_>, frame: &mut BytesMut) -> Result<(), WireError> {
+    if spec.need_parse {
+        frontend::parse(
+            spec.stmt_name,
+            &spec.query.sql,
+            spec.param_oids.iter().copied(),
+            frame,
+        )?;
+        frontend::describe(b'S', spec.stmt_name, frame)?;
     }
-    let param_formats = query
+    let param_formats = spec
+        .query
         .param_types
         .iter()
         .map(|ty| i16::from(!ty.uses_text_param_format()));
     frontend::bind(
         "",
-        stmt_name,
+        spec.stmt_name,
         param_formats,
-        query.params.iter(),
+        spec.query.params.iter(),
         |val, buf| {
             encode_value(val, buf)
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Sync + Send>)
         },
-        result_formats.iter().copied(),
+        spec.result_formats.iter().copied(),
         frame,
     )
     .map_err(|e| match e {
@@ -100,7 +107,7 @@ fn encode_stmt_frames(
         frontend::BindError::Serialization(io) => WireError::Io(io),
     })?;
     // Transaction pooling (PgBouncer) can switch backends after ALTER COLUMN TYPE without 0A000.
-    if need_describe_p {
+    if spec.need_describe_p {
         frontend::describe(b'P', "", frame)?;
     }
     frontend::execute("", 0, frame)?;
@@ -251,15 +258,15 @@ impl PgConn {
         );
         let saved_len = bufs.stmts.len();
         let need_describe_p = !need_parse && self.pool_mode == PoolMode::Transaction;
-        if let Err(err) = encode_stmt_frames(
+        let frame_spec = StmtFrameSpec {
             query,
-            &stmt_name,
-            &cache_key.1,
+            stmt_name: &stmt_name,
+            param_oids: &cache_key.1,
             need_parse,
             need_describe_p,
-            &result_formats,
-            &mut bufs.stmts,
-        ) {
+            result_formats: &result_formats,
+        };
+        if let Err(err) = encode_stmt_frames(&frame_spec, &mut bufs.stmts) {
             bufs.stmts.truncate(saved_len);
             return Err(err);
         }

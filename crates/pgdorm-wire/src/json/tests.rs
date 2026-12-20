@@ -310,3 +310,75 @@ fn sparse_binary_numeric_formats_in_o1_matching_display() {
         assert_eq!(std::str::from_utf8(&stack[..len]).unwrap(), expected);
     }
 }
+
+#[test]
+fn binary_numeric_stack_overflow_sparse_edge_cases_and_malformed_errors() {
+    let encode_raw = |ndigits: u16, weight: i16, sign: u16, dscale: u16, digits: &[u16]| {
+        let mut buf = Vec::with_capacity(8 + digits.len() * 2);
+        buf.extend_from_slice(&ndigits.to_be_bytes());
+        buf.extend_from_slice(&weight.to_be_bytes());
+        buf.extend_from_slice(&sign.to_be_bytes());
+        buf.extend_from_slice(&dscale.to_be_bytes());
+        for &d in digits {
+            buf.extend_from_slice(&d.to_be_bytes());
+        }
+        buf
+    };
+
+    // Malformed header, body length mismatch, out-of-range digit, and unknown sign.
+    assert!(write_pg_numeric_ascii(&[0, 1, 2], &mut Vec::new()).is_err());
+    assert!(write_pg_numeric_ascii(&encode_raw(2, 0, 0x0000, 0, &[1]), &mut Vec::new()).is_err());
+    assert!(
+        write_pg_numeric_ascii(&encode_raw(1, 0, 0x0000, 0, &[10_000]), &mut Vec::new()).is_err()
+    );
+    assert!(write_pg_numeric_ascii(&encode_raw(0, 0, 0x1234, 0, &[]), &mut Vec::new()).is_err());
+
+    // Sparse fractional edge cases: dscale=0, dscale<=leading_zeros, and all-zero digits.
+    let mut out = Vec::new();
+    let sparse_zero_dscale = encode_raw(1, -40, 0x0000, 0, &[1]);
+    write_pg_numeric_ascii(&sparse_zero_dscale, &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "0");
+
+    out.clear();
+    let sparse_underflow = encode_raw(1, -40, 0x0000, 100, &[1]);
+    write_pg_numeric_ascii(&sparse_underflow, &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "0E-100");
+
+    out.clear();
+    let sparse_all_zero_digits = encode_raw(1, -40, 0x0000, 160, &[0]);
+    write_pg_numeric_ascii(&sparse_all_zero_digits, &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "0E-160");
+
+    out.clear();
+    let sparse_padded_zero_digit = encode_raw(2, -40, 0x4000, 168, &[1, 2]);
+    write_pg_numeric_ascii(&sparse_padded_zero_digit, &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "-100020000E-168");
+
+    // Exhaustive StackBuf overflow checks across negative, fractional, and sparse paths.
+    let samples = [
+        encode_raw(2, 1, 0x4000, 6, &[12, 3456]),
+        encode_raw(2, -3, 0x0000, 12, &[5, 6789]),
+        encode_raw(2, 40, 0x4000, 0, &[12, 34]),
+        sparse_padded_zero_digit,
+        encode_raw(1, 0, 0x0000, 2, &[1]),
+    ];
+    for wire in &samples {
+        let mut full = Vec::new();
+        write_pg_numeric_ascii(wire, &mut full).unwrap();
+        for cap in 0..full.len() {
+            let mut small = vec![0u8; cap];
+            assert_eq!(
+                write_pg_numeric_buf(wire, &mut small).unwrap(),
+                None,
+                "expected overflow for cap={cap} full={}",
+                std::str::from_utf8(&full).unwrap()
+            );
+        }
+        let mut exact = vec![0u8; full.len()];
+        assert_eq!(
+            write_pg_numeric_buf(wire, &mut exact).unwrap(),
+            Some(full.len())
+        );
+        assert_eq!(exact, full);
+    }
+}

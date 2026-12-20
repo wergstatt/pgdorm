@@ -2,6 +2,7 @@
 
 pub(crate) mod pipeline;
 pub mod probe;
+mod sasl;
 mod simple_exec;
 pub(crate) mod sql_lex;
 mod startup;
