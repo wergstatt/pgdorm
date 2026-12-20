@@ -180,6 +180,7 @@ def _matches_table_filter(tbl: SymbolMatch, target: str | None) -> bool:
     needle = (target or "").strip().lower()
     if not needle:
         return True
+    compact = needle.replace("_", "")
     return (
         needle
         in (
@@ -187,6 +188,7 @@ def _matches_table_filter(tbl: SymbolMatch, target: str | None) -> bool:
             tbl.qualified_name.lower(),
             tbl.symbol_key.lower(),
         )
+        or compact == tbl.name.lower()
         or needle in tbl.qualified_name.lower()
     )
 

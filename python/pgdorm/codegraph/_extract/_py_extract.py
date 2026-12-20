@@ -74,6 +74,7 @@ class _PyAcc:
     star_imports: list[str] = field(default_factory=list)
     local_kinds: dict[str, int] = field(default_factory=dict)
     local_keys: dict[str, str] = field(default_factory=dict)
+    pg_table_bases: set[str] = field(default_factory=set)
     explicit_all: set[str] = field(default_factory=set)
     has_all: bool = False
 
@@ -393,8 +394,20 @@ def _emit_func_annotations(
     )
 
 
-def _is_pg_table(bases: list[str], aliases: dict[str, str]) -> bool:
-    return any(_is_pgdorm_symbol(_resolve_dotted(b, aliases), _PG_TABLE_BASES) for b in bases)
+def _is_abstract_table(node: ast.ClassDef) -> bool:
+    for kw in node.keywords:
+        if kw.arg == "abstract" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+            return True
+    return False
+
+
+def _is_pg_table(
+    bases: list[str], aliases: dict[str, str], pg_bases: set[str] | None = None
+) -> bool:
+    extra = pg_bases or set()
+    return any(
+        b in extra or _is_pgdorm_symbol(_resolve_dotted(b, aliases), _PG_TABLE_BASES) for b in bases
+    )
 
 
 def _callable_kind_and_meta(
@@ -469,7 +482,11 @@ def _record_class_body(
 
 def _record_class(acc: _PyAcc, node: ast.ClassDef) -> None:
     raw_bases = [d for b in node.bases if (d := _attr_dotted(b)) is not None]
-    is_pg = _is_pg_table(raw_bases, acc.aliases)
+    inherits_pg = _is_pg_table(raw_bases, acc.aliases, acc.pg_table_bases)
+    is_abstract = inherits_pg and _is_abstract_table(node)
+    if inherits_pg:
+        acc.pg_table_bases.add(node.name)
+    is_pg = inherits_pg and not is_abstract
     kind = NodeKind.PG_TABLE if is_pg else NodeKind.CLASS
     qname = _qual(acc.module_name, node.name)
     base_sig = ", ".join(ast.unparse(b) for b in node.bases)

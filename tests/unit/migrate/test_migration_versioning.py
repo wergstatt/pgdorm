@@ -342,3 +342,37 @@ async def test_migration_app_resolve_migrations_precedence(tmp_path: Path) -> No
         await app_inline.baseline(bad_pool, as_of="20990101_999999")
     with pytest.raises(TypeError, match="read-write"):
         await app_inline.baseline(bad_pool, as_of="20261203_aaaaaa")
+
+
+def test_run_python_migration_checksum_is_deterministic_across_hash_seeds(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    mig_dir = tmp_path / "migs"
+    mig_dir.mkdir()
+    (mig_dir / "20261220_abcdef_seed_hook.py").write_text(
+        "import pgdorm.migrate as pgm\n\n"
+        "async def _apply_hook(pool):\n"
+        "    return None\n\n"
+        "MIGRATION = pgm.Migration(\n"
+        "    version='20261220_abcdef',\n"
+        "    title='seed_hook',\n"
+        "    ops=(pgm.RunPython(name='apply_hook', fn=_apply_hook),),\n"
+        ")\n",
+        encoding="utf-8",
+    )
+
+    script = (
+        "from pathlib import Path\n"
+        "import pgdorm.migrate as pgm\n"
+        f"migs = pgm.discover_migrations(Path({str(mig_dir)!r}))\n"
+        "print(migs[0].checksum)\n"
+    )
+    checksums = []
+    for seed in ("1", "42"):
+        env = dict(os.environ, PYTHONHASHSEED=seed)
+        out = subprocess.check_output([sys.executable, "-c", script], env=env, text=True).strip()
+        checksums.append(out)
+    assert checksums[0] == checksums[1]
+    assert len(checksums[0]) == 36

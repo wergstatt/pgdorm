@@ -463,3 +463,34 @@ def non_ep(a: sub.Thing, b: sub.Thing) -> None:
     assert _sem.has_property_decorator(m_node) is False
     assert _sem.detect_entrypoint(m_node, {}) is None
     assert _sem._expr_complexity(None, 0) == 0
+
+
+def test_abstract_table_subclasses_insert_many_and_imported_model_kwargs() -> None:
+    src = """
+import pgdorm as pg
+from shop.models import Order
+
+class BaseDomainTable(pg.Table, abstract=True, schema="grid"):
+    pass
+
+class Substation(BaseDomainTable):
+    substation_id: pg.Col[int] = pg.pk()
+    code: pg.Col[str] = pg.col()
+
+def persist(rows):
+    item = Order(total_cents=500)
+    pg.insert_many(Substation, rows)
+    return item
+"""
+    det = extract_python_details("python/grid/models.py", src, root_names=("python",))
+    by_name = {s.name: s for s in det.result.symbols}
+    assert by_name["BaseDomainTable"].kind_id == NodeKind.CLASS
+    assert by_name["Substation"].kind_id == NodeKind.PG_TABLE
+    assert by_name["code"].kind_id == NodeKind.PG_COLUMN
+
+    writes_tbl = {e.target_key for e in det.result.edges if e.kind_id == EdgeKind.WRITES_TABLE}
+    assert "py:grid.models.Substation" in writes_tbl
+    assert "py:rows" not in writes_tbl
+
+    writes_col = {e.target_key for e in det.result.edges if e.kind_id == EdgeKind.WRITES_COLUMN}
+    assert "py:shop.models.Order.total_cents" in writes_col

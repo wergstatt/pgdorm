@@ -198,7 +198,8 @@ def _handle_query_func_call(
     is_write = leaf in _WRITE_FUNCS
     edge_kind = EdgeKind.WRITES_TABLE if is_write else EdgeKind.READS_TABLE
     detail = "transaction" if (is_write and in_tx) else ""
-    for arg in call.args:
+    target_args = call.args[:1] if leaf == "insert_many" else call.args
+    for arg in target_args:
         _handle_query_arg(arg, leaf, edge_kind, detail, call.lineno, ctx, edges)
     if leaf == "insert_many":
         _emit_insert_many_col_writes(call, ctx, edges)
@@ -296,12 +297,14 @@ def _inspect_call_node(
     if isinstance(call.func, ast.Attribute):
         _handle_chain_method(call, call.func.attr, ctx, edges)
         return
-    if (
-        isinstance(call.func, ast.Name)
-        and ctx.local_kinds.get(call.func.id) == NodeKind.PG_TABLE
-        and call.keywords
-    ):
-        _emit_table_kw_writes(call, ctx.local_keys[call.func.id], ctx, edges)
+    if isinstance(call.func, ast.Name) and call.keywords:
+        name = call.func.id
+        if ctx.local_kinds.get(name) == NodeKind.PG_TABLE:
+            _emit_table_kw_writes(call, ctx.local_keys[name], ctx, edges)
+        elif name in ctx.aliases and name[0].isupper():
+            _emit_table_kw_writes(
+                call, resolve_target(name, ctx.aliases, ctx.local_keys), ctx, edges
+            )
 
 
 def _walk_expr_calls(
