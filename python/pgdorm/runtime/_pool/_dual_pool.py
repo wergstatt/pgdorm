@@ -21,6 +21,7 @@ from pgdorm.runtime._exec import (
 from pgdorm.runtime._pool._dual_pool_admin import _DualPoolDirectMixin
 from pgdorm.runtime._pool._pool import _DEFAULT_RETRY, Pool, RetryPolicy
 from pgdorm.runtime._pool._read_pool import _DEFAULT_EXPLAIN_OPTIONS, PoolConfig, ReadPool
+from pgdorm.runtime._primitives import PgKeyValue
 lazy from pgdorm.runtime._primitives import (
     ExplainPlan,
     NotifyPayload,
@@ -265,7 +266,7 @@ class DualPool(_DualPoolDirectMixin):
     @overload
     async def update[T: Table](
         self,
-        target: PgValue,
+        target: PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -276,7 +277,7 @@ class DualPool(_DualPoolDirectMixin):
     @overload
     async def update[T: Table, OutT](
         self,
-        target: PgValue,
+        target: PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,

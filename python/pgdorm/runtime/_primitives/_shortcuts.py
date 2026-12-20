@@ -7,7 +7,19 @@ caching and keeps `--pgdorm-sql-cov-source=pgdorm` attribution on a single state
 
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from enum import Enum
+from ipaddress import (
+    IPv4Address,
+    IPv4Interface,
+    IPv4Network,
+    IPv6Address,
+    IPv6Interface,
+    IPv6Network,
+)
 from typing import overload
+from uuid import UUID
 from weakref import WeakKeyDictionary
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, ddl_as_query
@@ -23,6 +35,15 @@ from pgdorm.query import exists as pg_exists
 from pgdorm.query import insert as build_insert
 from pgdorm.query import select as build_select
 from pgdorm.query import update as build_update
+
+# Scalar PK value types for single-column PK updates (excludes Table/dataclass DTOs).
+# fmt: off
+type PgKeyValue = (
+    bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
+    | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
+    | IPv4Network | IPv6Network | Enum
+)
+# fmt: on
 
 _COL_TEMPLATE_CACHE: WeakKeyDictionary[
     type[Table],

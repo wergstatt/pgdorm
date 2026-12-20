@@ -10,7 +10,6 @@ from pgdorm.model import (
     Create,
     Expr,
     Patch,
-    PgValue,
     Table,
 )
 from pgdorm.query import (
@@ -26,6 +25,7 @@ from pgdorm.query import (
 from pgdorm.runtime._exec._pipeline_read import PipeHandle, ReadPipeline
 from pgdorm.runtime._primitives import (
     AdvisoryLockKey,
+    PgKeyValue,
     build_advisory_xact_lock_query,
     build_insert_stmt,
     build_update_stmt,
@@ -87,7 +87,7 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table](
         self,
-        target: PgValue,
+        target: PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -98,7 +98,7 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table, OutT](
         self,
-        target: PgValue,
+        target: PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,

@@ -13,6 +13,7 @@ from pgdorm.runtime._primitives._pg_catalog import (
     PgRoles,
 )
 from pgdorm.runtime._primitives._shortcuts import (
+    PgKeyValue,
     build_insert_stmt,
     build_update_stmt,
     compile_create_partitions_batch,
@@ -53,6 +54,7 @@ __all__ = [
     "PgClass",
     "PgExtension",
     "PgInherits",
+    "PgKeyValue",
     "PgNamespace",
     "PgPolicy",
     "PgProc",
