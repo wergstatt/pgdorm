@@ -396,3 +396,28 @@ def ts_headline(
     if options is not None:
         args.append(make_lit_expr(options, pg_type="text"))
     return build_func_expr("ts_headline", args, options=FuncCallOptions(pg_type="text"))
+
+
+def current_user() -> Expr[str]:
+    """Emit parentheseless SQL-standard `current_user` session role expression."""
+    return Expr(RustExpr.sql_keyword("current_user"), pg_type="name")
+
+
+def session_user() -> Expr[str]:
+    """Emit parentheseless SQL-standard `session_user` login role expression."""
+    return Expr(RustExpr.sql_keyword("session_user"), pg_type="name")
+
+
+def current_role() -> Expr[str]:
+    """Emit parentheseless SQL-standard `current_role` session role expression."""
+    return Expr(RustExpr.sql_keyword("current_role"), pg_type="name")
+
+
+def current_schema() -> Expr[str | None]:
+    """Emit parentheseless SQL-standard `current_schema` active schema expression."""
+    return Expr(RustExpr.sql_keyword("current_schema"), pg_type="name")
+
+
+def current_catalog() -> Expr[str]:
+    """Emit parentheseless SQL-standard `current_catalog` active database expression."""
+    return Expr(RustExpr.sql_keyword("current_catalog"), pg_type="name")

@@ -63,6 +63,19 @@ class ExplainOptions:
 _DEFAULT_EXPLAIN_OPTIONS = ExplainOptions()
 
 
+def _validate_resolved_tx_options(
+    options: TxOptions, *, read_only: bool, role: Role | None, force_read_only: bool
+) -> tuple[bool, Role | None]:
+    if role is not None and options.role is not None:
+        raise ValueError("Cannot pass role= both inside TxOptions and as a keyword argument.")
+    eff_ro = True if force_read_only else (read_only or options.read_only)
+    if options.deferrable and not eff_ro:
+        raise ValueError(
+            "deferrable=True requires isolation=IsolationLevel.SERIALIZABLE and read_only=True"
+        )
+    return eff_ro, (role if role is not None else options.role)
+
+
 def resolve_tx_options(
     options: TxOptions | None,
     *,
@@ -72,19 +85,17 @@ def resolve_tx_options(
 ) -> TxOptions:
     """Merge ergonomic `read_only` / `role` overrides with an optional `TxOptions` dataclass."""
     if options is None:
-        if not (read_only or force_read_only) and role is None:
-            return _DEFAULT_TX_OPTIONS
-        return TxOptions(read_only=(read_only or force_read_only), role=role)
+        eff_ro = read_only or force_read_only
+        return (
+            _DEFAULT_TX_OPTIONS
+            if not eff_ro and role is None
+            else TxOptions(read_only=eff_ro, role=role)
+        )
     if not isinstance(options, TxOptions):
         raise TypeError(f"options must be a TxOptions instance, got {type(options).__name__}")
-    if role is not None and options.role is not None:
-        raise ValueError("Cannot pass role= both inside TxOptions and as a keyword argument.")
-    eff_ro = True if force_read_only else (read_only or options.read_only)
-    if options.deferrable and not eff_ro:
-        raise ValueError(
-            "deferrable=True requires isolation=IsolationLevel.SERIALIZABLE and read_only=True"
-        )
-    eff_role = role if role is not None else options.role
+    eff_ro, eff_role = _validate_resolved_tx_options(
+        options, read_only=read_only, role=role, force_read_only=force_read_only
+    )
     if eff_ro == options.read_only and eff_role is options.role:
         return options
     return replace(options, read_only=eff_ro, role=eff_role)

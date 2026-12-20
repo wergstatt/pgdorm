@@ -22,6 +22,7 @@ from pgdorm.query import (
     Executable,
     compile_attach_partition,
     compile_create_partition,
+    current_schema,
     func,
     lit,
     select_expr,
@@ -204,7 +205,7 @@ class Pool(_WriteExecutor, ReadPool):
         explicit_schema = table.__pg_schema__ or (
             self._search_path.split(",", 1)[0].strip() if self._search_path else None
         )
-        schema_arg = lit(explicit_schema) if explicit_schema else func("current_schema")
+        schema_arg = lit(explicit_schema) if explicit_schema else current_schema()
         stmt = select_expr(
             func(
                 "pg_restore_relation_stats",

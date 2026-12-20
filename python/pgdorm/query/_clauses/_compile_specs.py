@@ -17,6 +17,7 @@ class FromTableCompileSpec:
     table: str
     alias: str | None = None
     is_cte_ref: bool = False
+    unnest: UnnestCompileSpec | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

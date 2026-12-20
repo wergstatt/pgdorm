@@ -144,7 +144,7 @@ def check_row_lock_compatibility(stmt: _RowLockCheckable) -> None:
 
 
 def encode_from_tables(
-    sources: tuple[AnyTable | CteTarget, ...],
+    sources: tuple[AnyTable | CteTarget | UnnestSource, ...],
     *,
     resolve_schema_fn: Callable[[AnyTable], str | None],
 ) -> list[FromTableCompileSpec] | None:
@@ -152,7 +152,9 @@ def encode_from_tables(
         return None
     specs: list[FromTableCompileSpec] = []
     for s in sources:
-        if isinstance(s, CteTarget):
+        if isinstance(s, UnnestSource):
+            specs.append(FromTableCompileSpec(table=s.alias, unnest=s._to_compile_spec()))
+        elif isinstance(s, CteTarget):
             specs.append(FromTableCompileSpec(table=s.name, is_cte_ref=True))
         else:
             base, alias = unwrap_table_alias(s)

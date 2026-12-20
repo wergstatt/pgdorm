@@ -42,6 +42,7 @@ from pgdorm.query._clauses import (
     MergeSourceCompileSpec,
     OnConflictCompileSpec,
     ReturningRefBase,
+    UnnestSource,
     UnsafeDmlError,
     UpdateCompileSpec,
     UpdateSetSpec,
@@ -251,15 +252,14 @@ def compile_insert_many[T: Table](
 
 
 def _apply_source_filters(
-    sources: Sequence[object],
+    sources: Sequence[AnyTable | CteTarget | UnnestSource],
     eff_filter: Expr[bool] | None,
     *,
     include_user_filters: bool,
 ) -> Expr[bool] | None:
     for src in sources:
-        if not getattr(src, "__pg_is_cte__", False):
-            # typing-boundary: non-CTE FROM/USING source is AnyTable
-            base, alias = unwrap_table_alias(src)  # ty: ignore[invalid-argument-type]
+        if not isinstance(src, (CteTarget, UnnestSource)):
+            base, alias = unwrap_table_alias(src)
             eff_filter = and_filter(
                 eff_filter,
                 relation_filter(base, qualifier=alias, include_user_filters=include_user_filters),
@@ -282,7 +282,7 @@ def _prepare_filtered_dml[T: Table](
     op: str,
     tbl: type[Table],
     stmt: Update[T] | Delete[T],
-    sources: tuple[AnyTable | CteTarget, ...],
+    sources: tuple[AnyTable | CteTarget | UnnestSource, ...],
     *,
     search_path: str | None,
 ) -> tuple[

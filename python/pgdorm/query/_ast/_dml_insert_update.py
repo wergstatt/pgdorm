@@ -27,6 +27,7 @@ from pgdorm.query._clauses import (
     CteTarget,
     Executable,
     InsertOverrideValue,
+    UnnestSource,
     UpdateValue,
     _and_preds,
     _FilterableReturningMixin,
@@ -177,12 +178,14 @@ class _FilteredDmlMixin[T: Table](_AllowFullTableMixin[T]):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
     _sets: tuple[tuple[str, UpdateValue], ...] = ()
-    _from_tables: tuple[AnyTable | CteTarget, ...] = ()
+    _from_tables: tuple[AnyTable | CteTarget | UnnestSource, ...] = ()
     _origin: Literal["shortcut_update_by_pk", "optimistic_lock_update"] | None = None
 
-    def from_(self, *sources: AnyTable | CteTarget) -> Update[T]:
+    def from_(self, *sources: AnyTable | CteTarget | UnnestSource) -> Update[T]:
         if not sources:
-            raise QueryBuildError("Update.from_(...) requires at least one source table or CTE")
+            raise QueryBuildError(
+                "Update.from_(...) requires at least one source table, CTE, or unnest source"
+            )
         return replace(self, _from_tables=(*self._from_tables, *sources))
 
     def set(self, *assignments: Assign[T], **values: UpdateValue | UnsetType) -> Update[T]:
