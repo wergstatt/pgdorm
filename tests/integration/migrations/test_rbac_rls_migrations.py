@@ -11,7 +11,6 @@ from pgdorm.runtime import Connection
 from pgdorm.testing import TestDB
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
-    AUDITOR_ROLE,
     Document,
     DocumentTemporalAccess,
     DocumentUnforced,
@@ -25,14 +24,20 @@ pytestmark = pytest.mark.integration
 
 async def test_declarative_rbac_and_correlated_rls_full_lifecycle_live(pg_db: TestDB) -> None:
     await pg_db.drop_schema("workspace", cascade=True)
+    suffix = uuid4().hex[:8]
+    auditor_role = pg.Role(
+        f"rbac_auditor_{suffix}",
+        grants=(pg.Grant.schema("workspace", include_sequences=False),),
+    )
 
-    reg = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE, AUDITOR_ROLE))
+    reg = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE, auditor_role))
     plan = await pgm.plan_migration(pg_db, reg, title="init_rbac_workspace")
     assert not plan.is_empty
     assert not plan.has_breaking
     assert not plan.has_destructive
 
     op_kinds = [op.op_kind for op in plan.ops]
+    assert "create_role" in op_kinds
     assert "create_schema" in op_kinds
     assert "create_table" in op_kinds
     assert "grant_schema" in op_kinds
@@ -139,7 +144,7 @@ async def test_declarative_rbac_and_correlated_rls_full_lifecycle_live(pg_db: Te
     readonly_app = pg.Role("app_user").grant(
         pg.Grant.tables("workspace", privileges=(Privilege.SELECT,))
     )
-    narrow_reg = pg.Registry(Workspace, Member, Document, roles=(readonly_app, AUDITOR_ROLE))
+    narrow_reg = pg.Registry(Workspace, Member, Document, roles=(readonly_app, auditor_role))
     revoke_plan = await pgm.plan_migration(pg_db, narrow_reg, title="narrow_app_user")
     assert revoke_plan.has_breaking
     assert any(isinstance(op, pgm.RevokeTable) for op in revoke_plan.ops)
@@ -149,7 +154,7 @@ async def test_declarative_rbac_and_correlated_rls_full_lifecycle_live(pg_db: Te
     )
     assert (await pgm.plan_migration(pg_db, narrow_reg)).is_empty
 
-    # Removing AUDITOR_ROLE from Registry NEVER emits DropRole (cluster-global safety)
+    # Removing auditor_role from Registry NEVER emits DropRole (cluster-global safety)
     no_auditor_reg = pg.Registry(Workspace, Member, Document, roles=(readonly_app,))
     rem_plan = await pgm.plan_migration(pg_db, no_auditor_reg, title="drop_auditor_from_reg")
     assert all(op.op_kind != "drop_role" for op in rem_plan.ops)
@@ -196,7 +201,8 @@ async def test_create_role_tolerates_duplicate_object_concurrently_live(pg_db: T
 
 async def test_migration_app_preserves_roles_end_to_end_live(pg_db: TestDB) -> None:
     await pg_db.drop_schema("workspace", cascade=True)
-    reg = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
+    isolated_role = pg.Role(f"rbac_app_{uuid4().hex[:8]}").grant(pg.Grant.tables("workspace"))
+    reg = pg.Registry(Workspace, Member, DocumentUnforced, roles=(isolated_role,))
     app = pgm.MigrationApp(reg)
 
     plan = await app.plan(pg_db, title="app_init")

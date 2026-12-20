@@ -173,7 +173,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 <details class="contender" data-label="Postgres CodeGraph (MCP)" markdown="1">
 <summary>Postgres CodeGraph (MCP)</summary>
 
-Index Rust, PyO3 FFI stubs, Python `pg.Table` models, and live Markdown docs into a disposable `cg` schema with Copy-on-Write workspace overlays, diff-hunk impact analysis, cross-layer path tracing, and an 8-tool MCP server — [Postgres CodeGraph](guide/codegraph.md).
+Index Rust, PyO3 FFI stubs, Python `pg.Table` models, and live Markdown docs into a disposable `cg` schema with Copy-on-Write workspace overlays, diff-hunk impact analysis, schema inspection (`schema`), architectural health audits (`audit`), Graphviz diagrams (`viz`), cross-layer path tracing, and a **10-tool MCP server** built for low-token agentic development — [Postgres CodeGraph](guide/codegraph.md).
 
 <!-- dorm:code codegraph_on_postgres#apply_cow_overlay -->
 ```python title="examples/codegraph_on_postgres.py · apply_cow_overlay" hl_lines="17"
@@ -203,10 +203,11 @@ async def apply_cow_overlay(pool: pg.Pool, repo_root: Path) -> None:
 ## Why teams pick a 100%-PostgreSQL ORM
 
 - **Tested Inside PostgreSQL (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
-- **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes and assert `tr.rtts == 1` in CI. **[See Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
+- **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)`, `pool.json()` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes, transcode PostgreSQL binary rows straight to UTF-8 JSON bytes in Rust, and outpace multi-RTT stacks — including a native compiled Rust ORM on 8 of 13 localhost workloads (12 of 13 at 1 ms/RTT) — while asserting `tr.rtts == 1` in CI. **[See Benchmarks →](benchmarks/index.md)** · **[Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
+- **Postgres CodeGraph (`pgdorm[codegraph]` &amp; 10-Tool MCP Server)**: index Rust, PyO3 FFI, Python `pg.Table` models, and live Markdown docs into a disposable `cg` schema with Copy-on-Write worktree overlays, `schema` topology inspection, architectural `audit` checks, and Graphviz `viz` diagrams for coding agents and engineers. **[Explore Postgres CodeGraph →](guide/codegraph.md)**
 - **Guardrails Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous or unindexed joins at compile time and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
 - **Production FastAPI, Typed JSONB & Extensions (`Select.into()`, `pg.jsonb()`, `pg.DualPool`)**: wire zero-dict FastAPI routes with `pg.Create[T]` / `pg.Patch[T]`, Pydantic-validated `pg.jsonb()` columns, custom extension operators (`pg.InfixOp`), and `pg.DualPool` behind PgBouncer. **[Production Apps →](guide/production-apps.md)** · **[Extensions & Typed JSONB →](guide/extensions-and-jsonb.md)**
-- **Online Migrations &amp; Direct Wire JSON (`pgdorm plan` &amp; `pool.json()`)**: run lock-safe `CONCURRENTLY` + `NOT VALID` schema plans with `pgm.backfill_batches(...)`, and transcode PostgreSQL binary rows directly into UTF-8 JSON bytes in Rust. **[Explore Migrations →](migrations/index.md)**
+- **Online Migrations (`pgdorm plan` &amp; `pgm.backfill_batches(...)`)**: run lock-safe `CONCURRENTLY` + `NOT VALID` schema plans, fail closed on table rewrites and destructive drops, and verify live catalog drift. **[Explore Migrations →](migrations/index.md)**
 
 ## A tutorial that can't lie to you
 

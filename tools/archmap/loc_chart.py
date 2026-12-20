@@ -1,5 +1,7 @@
 import math
+import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
@@ -10,20 +12,32 @@ LOC_CHART_SVG = DIAGRAMS_DIR / "codebase_loc.svg"
 
 _SKIP_DIRS = frozenset(
     {
+        ".cache",
+        ".codegraph",
+        ".complexipy_cache",
         ".git",
+        ".grimp_cache",
+        ".hypothesis",
+        ".idea",
+        ".import_linter_cache",
         ".jj",
-        ".research",
-        ".venv",
-        "target",
-        "node_modules",
-        "__pycache__",
-        ".pytest_cache",
         ".mypy_cache",
+        ".pytest_cache",
+        ".research",
         ".ruff_cache",
+        ".venv",
+        "__pycache__",
+        "build",
+        "dist",
+        "htmlcov",
+        "node_modules",
         "site",
+        "site-check",
+        "target",
         "upstream",
     }
 )
+_SCAN_TOP_DIRS = ("bench", "crates", "docs", "examples", "python", "tests", "tools")
 _TEXT_SUFFIXES = frozenset(
     {".py", ".pyi", ".rs", ".md", ".sql", ".ambr", ".toml", ".txt", ".css", ".js", ".html"}
 )
@@ -262,14 +276,26 @@ def _classify_path(
         _add(buckets, cat, label, sloc)
 
 
+def _walk_top_dir(root: Path, top_dir: Path) -> Iterator[tuple[Path, tuple[str, ...]]]:
+    for dirpath, dirnames, filenames in os.walk(top_dir):
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
+        rel_dir = Path(dirpath).relative_to(root).parts
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if path.suffix in _TEXT_SUFFIXES and path.is_file():
+                yield path, (*rel_dir, name)
+
+
+def _iter_source_files(root: Path) -> Iterator[tuple[Path, tuple[str, ...]]]:
+    for top in _SCAN_TOP_DIRS:
+        top_dir = root / top
+        if top_dir.is_dir():
+            yield from _walk_top_dir(root, top_dir)
+
+
 def collect_categories(root: Path = REPO_ROOT) -> tuple[Category, ...]:
     buckets: dict[tuple[str, str], int] = {}
-    for path in sorted(root.rglob("*")):
-        rel_parts = path.relative_to(root).parts
-        if any(part in _SKIP_DIRS for part in rel_parts) or not path.is_file():
-            continue
-        if path.suffix not in _TEXT_SUFFIXES or len(rel_parts) < 2:
-            continue
+    for path, rel_parts in _iter_source_files(root):
         _classify_path(path, rel_parts, buckets)
 
     categories: list[Category] = []
