@@ -49,6 +49,7 @@ __all__ = [
     "ingest_python_facade",
     "link_edges",
     "new_repo_state",
+    "promote_cross_file_tables",
     "record_api_short_name",
 ]
 
@@ -72,6 +73,7 @@ class RepoState:
     py_file_stars: dict[str, tuple[str, ...]]
     py_file_keys: dict[str, str]
     py_anchors: dict[str, str]
+    py_pg_bases: dict[str, str]
     rs_scope: RustScopeIndex
     api_short_names: dict[str, str | None]
 
@@ -81,7 +83,7 @@ def new_repo_state(resolved_root: Path) -> RepoState:
         py_details=[], rs_details=[], all_files=[], all_symbols=[], raw_edges=[],
         py_symbols={}, py_sym_keys=set(), py_file_key_set=set(),
         py_reexports={}, py_star_reexports={}, py_exports={}, py_seed_exports={},
-        py_file_stars={}, py_file_keys={}, py_anchors={},
+        py_file_stars={}, py_file_keys={}, py_anchors={}, py_pg_bases={},
         rs_scope=RustScopeIndex(crate_deps=load_crate_deps(resolved_root)),
         api_short_names={},
     )  # fmt: skip
@@ -298,6 +300,85 @@ def ingest_python_facade(det: PythonFileDetails, st: RepoState) -> None:
         st.py_exports[det.module_name] = det.exported_names
 
 
+def _symbol_pg_base_schema(sym: ExtractedSymbol) -> str | None:
+    meta = dict(sym.metadata)
+    if sym.kind_id == NodeKind.PG_TABLE or meta.get("is_abstract_table") is True:
+        val = meta.get("schema_name")
+        return val if isinstance(val, str) else ""
+    return None
+
+
+def _register_python_symbols(det: PythonFileDetails, st: RepoState) -> None:
+    top_prefix = f"{det.module_name}." if det.module_name else ""
+    for sym in det.result.symbols:
+        if sym.kind_id == NodeKind.FILE:
+            continue
+        st.py_symbols[sym.qualified_name] = sym.symbol_key
+        st.py_sym_keys.add(sym.symbol_key)
+        if (schema := _symbol_pg_base_schema(sym)) is not None:
+            st.py_pg_bases[sym.symbol_key] = schema
+        is_top = sym.qualified_name == f"{top_prefix}{sym.name}"
+        exported = (sym.name in det.exported_names) if is_top else sym.is_exported
+        record_api_short_name(
+            st.api_short_names, sym.qualified_name, sym.name, sym.symbol_key, exported
+        )
+
+
+def _collect_promoted_bases(
+    st: RepoState, seen_bases: dict[str, dict[str, str]]
+) -> dict[str, dict[str, str]]:
+    to_promote: dict[str, dict[str, str]] = {}
+    for det in st.py_details:
+        rel = det.result.files[0].file_path
+        known = seen_bases.get(rel, {})
+        local_keys = {s.symbol_key for s in det.result.symbols}
+        for edge in det.result.edges:
+            if edge.kind_id != EdgeKind.EXTENDS:
+                continue
+            raw_target = edge.target_key.removeprefix("py:")
+            resolved = _resolve_py_for_file(raw_target, rel, st)
+            if resolved in local_keys or resolved not in st.py_pg_bases:
+                continue
+            schema = st.py_pg_bases[resolved]
+            if known.get(raw_target) != schema:
+                to_promote.setdefault(rel, {})[raw_target] = schema
+    return to_promote
+
+
+def promote_cross_file_tables(py_roots: tuple[str, ...], st: RepoState) -> None:
+    """Re-extract Python modules whose classes inherit from cross-file `pg.Table` bases."""
+    if not st.py_pg_bases:
+        return
+    cumulative: dict[str, dict[str, str]] = {}
+    while pending := _collect_promoted_bases(st, cumulative):
+        for idx, det in enumerate(st.py_details):
+            rel = det.result.files[0].file_path
+            new_bases = pending.get(rel)
+            if new_bases is None:
+                continue
+            merged = cumulative.setdefault(rel, {})
+            merged.update(new_bases)
+            frec = det.result.files[0]
+            updated = extract_python_details(
+                rel,
+                frec.source_text,
+                mtime_ns=frec.mtime_ns,
+                root_names=py_roots,
+                external_pg_bases=merged,
+            )
+            st.py_details[idx] = updated
+            _register_python_symbols(updated, st)
+    if not cumulative:
+        return
+    promoted = set(cumulative)
+    st.all_symbols[:] = [s for s in st.all_symbols if s.file_path not in promoted]
+    st.raw_edges[:] = [e for e in st.raw_edges if e.file_path not in promoted]
+    for det in st.py_details:
+        if det.result.files[0].file_path in promoted:
+            st.all_symbols.extend(det.result.symbols)
+            st.raw_edges.extend(det.result.edges)
+
+
 def _ingest_python(
     rel: str, text: str, mtime_ns: int, py_roots: tuple[str, ...], st: RepoState
 ) -> None:
@@ -317,16 +398,7 @@ def _ingest_python(
         ingest_python_facade(det, st)
     for anchor, sym_key in det.doc_anchors.items():
         st.py_anchors[f"{rel}::{anchor}"] = sym_key
-    for sym in det.result.symbols:
-        if sym.kind_id != NodeKind.FILE:
-            st.py_symbols[sym.qualified_name] = sym.symbol_key
-            st.py_sym_keys.add(sym.symbol_key)
-            top_prefix = f"{det.module_name}." if det.module_name else ""
-            is_top = sym.qualified_name == f"{top_prefix}{sym.name}"
-            exported = (sym.name in det.exported_names) if is_top else sym.is_exported
-            record_api_short_name(
-                st.api_short_names, sym.qualified_name, sym.name, sym.symbol_key, exported
-            )
+    _register_python_symbols(det, st)
 
 
 def ingest_file_content(
@@ -357,6 +429,7 @@ def extract_repository(root: Path, *, paths: Sequence[str] | None = None) -> Ext
         rel = fpath.relative_to(resolved_root).as_posix()
         text = fpath.read_bytes().decode("utf-8", errors="replace")
         ingest_file_content(rel, text, fpath.stat().st_mtime_ns, py_roots, st)
+    promote_cross_file_tables(py_roots, st)
     linked = link_edges(st.raw_edges, st)
     linked.extend(emit_ffi_edges(st.rs_details, build_pyi_map(st.py_details)))
     return ExtractionResult(

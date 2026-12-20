@@ -1,6 +1,7 @@
 """Pure-stdlib Python 3.15 AST extractor for `.py` and `.pyi` modules."""
 
 import ast
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -73,13 +74,20 @@ def _is_abstract_table(node: ast.ClassDef) -> bool:
     return False
 
 
-def _is_pg_table(
-    bases: list[str], aliases: dict[str, str], pg_bases: set[str] | None = None
-) -> bool:
-    extra = pg_bases or set()
-    return any(
-        b in extra or is_pgdorm_symbol(resolve_dotted(b, aliases), _PG_TABLE_BASES) for b in bases
-    )
+def _resolve_pg_base(raw_bases: list[str], acc: PyAcc) -> tuple[bool, str]:
+    inherits_pg = False
+    inherited_schema = ""
+    for base in raw_bases:
+        resolved = resolve_dotted(base, acc.aliases)
+        if base in acc.pg_table_bases:
+            inherits_pg = True
+            inherited_schema = inherited_schema or acc.pg_base_schemas.get(base, "")
+        elif is_pgdorm_symbol(resolved, _PG_TABLE_BASES):
+            inherits_pg = True
+        elif resolved in acc.external_pg_bases:
+            inherits_pg = True
+            inherited_schema = inherited_schema or acc.external_pg_bases[resolved]
+    return inherits_pg, inherited_schema
 
 
 def _callable_kind_and_meta(
@@ -192,11 +200,9 @@ def _record_class_body(
 
 def _record_class(acc: PyAcc, node: ast.ClassDef) -> None:
     raw_bases = [d for b in node.bases if (d := attr_dotted(b)) is not None]
-    inherits_pg = _is_pg_table(raw_bases, acc.aliases, acc.pg_table_bases)
+    inherits_pg, inherited_schema = _resolve_pg_base(raw_bases, acc)
     is_abstract = inherits_pg and _is_abstract_table(node)
-    inherited_schema = next(
-        (acc.pg_base_schemas[b] for b in raw_bases if b in acc.pg_base_schemas), ""
-    )
+    schema = ""
     if inherits_pg:
         acc.pg_table_bases.add(node.name)
         schema = extract_table_schema(
@@ -220,6 +226,11 @@ def _record_class(acc: PyAcc, node: ast.ClassDef) -> None:
             str_consts=acc.str_consts,
             inherited_schema=inherited_schema,
         )
+    elif is_abstract:
+        abs_meta: list[tuple[str, str | int | bool]] = [("is_abstract_table", True)]
+        if schema:
+            abs_meta.append(("schema_name", schema))
+        tbl_meta = tuple(abs_meta)
     record_symbol(
         acc, kind, node.name, qname, sig, node, acc.file_key, extra=SymExtra(metadata=tbl_meta)
     )
@@ -293,6 +304,7 @@ def extract_python_details(
     mtime_ns: int = 0,
     module_name: str | None = None,
     root_names: tuple[str, ...] = (),
+    external_pg_bases: Mapping[str, str] | None = None,
 ) -> PythonFileDetails:
     raw = source_text.encode("utf-8")
     mod = module_name if module_name is not None else module_name_for_path(file_path, root_names)
@@ -325,6 +337,7 @@ def extract_python_details(
         is_init=is_init,
         symbols=[file_node],
         type_only_imports=type_only,
+        external_pg_bases=dict(external_pg_bases) if external_pg_bases else {},
     )
     _prescan_declarations(acc, tree.body)
     acc = _walk_body(acc, tree.body, is_init)

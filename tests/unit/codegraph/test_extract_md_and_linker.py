@@ -291,3 +291,104 @@ def test_extract_repository_rust_module_link_and_bare_root(tmp_path: Path) -> No
         for e in res.edges
     )
     assert any(e.kind_id == EdgeKind.IMPORTS and e.target_key == "rs:top" for e in res.edges)
+
+
+def test_cross_file_abstract_table_promotion_and_schema_inheritance(tmp_path: Path) -> None:
+    pkg = tmp_path / "python" / "dorm"
+    pkg.mkdir(parents=True)
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.pyright]\nextraPaths = ["python"]\n', encoding="utf-8"
+    )
+    (pkg / "__init__.py").write_text(
+        'from dorm._bases import DeskTable, PlainMixin\n__all__ = ["DeskTable", "PlainMixin"]\n',
+        encoding="utf-8",
+    )
+    (pkg / "_bases.py").write_text(
+        "import pgdorm as pg\n\n"
+        "class PlainMixin(pg.Table, abstract=True):\n"
+        "    pass\n\n"
+        'class DeskTable(pg.Table, abstract=True, schema="desk"):\n'
+        "    pass\n",
+        encoding="utf-8",
+    )
+    (pkg / "_audited.py").write_text(
+        "from dorm import DeskTable\n\nclass AuditedDesk(DeskTable, abstract=True):\n    pass\n",
+        encoding="utf-8",
+    )
+    (pkg / "desk.py").write_text(
+        "import pgdorm as pg\n"
+        "from dorm._audited import AuditedDesk\n"
+        "from dorm import PlainMixin\n\n"
+        "class PlainHelper:\n"
+        "    pass\n\n"
+        "class Guest(PlainMixin, AuditedDesk):\n"
+        "    guest_id: pg.Col[int] = pg.pk()\n"
+        "    email: pg.Col[str] = pg.col(unique=True)\n\n"
+        'class CustomDesk(AuditedDesk, schema="custom"):\n'
+        "    item_id: pg.Col[int] = pg.pk()\n\n"
+        "class VipGuest(Guest):\n"
+        "    tier: pg.Col[str] = pg.col()\n",
+        encoding="utf-8",
+    )
+    (pkg / "star_desk.py").write_text(
+        "import pgdorm as pg\n"
+        "from dorm._bases import *\n"
+        "from dorm.desk import Guest\n\n"
+        "class Booking(DeskTable):\n"
+        "    booking_id: pg.Col[int] = pg.pk()\n"
+        "    guest_id: pg.Col[int] = pg.fk(Guest)\n\n"
+        "class CorporateGuest(Guest):\n"
+        "    company: pg.Col[str] = pg.col()\n",
+        encoding="utf-8",
+    )
+
+    res = extract_repository(tmp_path)
+    by_q = {s.qualified_name: s for s in res.symbols}
+
+    assert by_q["dorm._bases.PlainMixin"].kind_id == NodeKind.CLASS
+    assert ("is_abstract_table", True) in by_q["dorm._bases.PlainMixin"].metadata
+    assert "schema_name" not in dict(by_q["dorm._bases.PlainMixin"].metadata)
+
+    assert by_q["dorm._bases.DeskTable"].kind_id == NodeKind.CLASS
+    assert ("is_abstract_table", True) in by_q["dorm._bases.DeskTable"].metadata
+    assert ("schema_name", "desk") in by_q["dorm._bases.DeskTable"].metadata
+
+    assert by_q["dorm._audited.AuditedDesk"].kind_id == NodeKind.CLASS
+    assert ("is_abstract_table", True) in by_q["dorm._audited.AuditedDesk"].metadata
+    assert ("schema_name", "desk") in by_q["dorm._audited.AuditedDesk"].metadata
+
+    assert by_q["dorm.desk.PlainHelper"].kind_id == NodeKind.CLASS
+    assert by_q["dorm.desk.Guest"].kind_id == NodeKind.PG_TABLE
+    assert ("schema_name", "desk") in by_q["dorm.desk.Guest"].metadata
+    assert by_q["dorm.desk.Guest.email"].kind_id == NodeKind.PG_COLUMN
+    assert ("is_unique", True) in by_q["dorm.desk.Guest.email"].metadata
+
+    assert by_q["dorm.desk.CustomDesk"].kind_id == NodeKind.PG_TABLE
+    assert ("schema_name", "custom") in by_q["dorm.desk.CustomDesk"].metadata
+
+    assert by_q["dorm.desk.VipGuest"].kind_id == NodeKind.PG_TABLE
+    assert ("schema_name", "desk") in by_q["dorm.desk.VipGuest"].metadata
+    assert by_q["dorm.desk.VipGuest.tier"].kind_id == NodeKind.PG_COLUMN
+
+    assert by_q["dorm.star_desk.Booking"].kind_id == NodeKind.PG_TABLE
+    assert ("schema_name", "desk") in by_q["dorm.star_desk.Booking"].metadata
+    assert by_q["dorm.star_desk.Booking.guest_id"].kind_id == NodeKind.PG_COLUMN
+    assert by_q["dorm.star_desk.CorporateGuest"].kind_id == NodeKind.PG_TABLE
+    assert ("schema_name", "desk") in by_q["dorm.star_desk.CorporateGuest"].metadata
+
+    assert any(
+        e.kind_id == EdgeKind.FK_REFERENCES
+        and e.source_key == "py:dorm.star_desk.Booking.guest_id"
+        and e.target_key == "py:dorm.desk.Guest"
+        for e in res.edges
+    )
+
+    # Verify the live Elephant Dormitory schema extracts all DeskTable subclasses cleanly.
+    repo_root = Path(__file__).resolve().parents[3]
+    dorm_res = extract_repository(repo_root, paths=["examples/schema"])
+    dorm_by_q = {s.qualified_name: s for s in dorm_res.symbols}
+    assert dorm_by_q["schema.desk.Guest"].kind_id == NodeKind.PG_TABLE
+    assert ("schema_name", "desk") in dorm_by_q["schema.desk.Guest"].metadata
+    assert dorm_by_q["schema.desk.Guest.email"].kind_id == NodeKind.PG_COLUMN
+    assert dorm_by_q["schema.desk.CardPayment"].kind_id == NodeKind.PG_TABLE
+    assert ("schema_name", "desk") in dorm_by_q["schema.desk.CardPayment"].metadata

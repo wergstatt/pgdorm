@@ -144,6 +144,8 @@ class SeedSymbol:
     language_id: int
     name: str
     qualified_name: str
+    schema_name: str = ""
+    is_abstract_table: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -12,7 +12,7 @@ from pgdorm.codegraph._extract import (
     extract_repository,
 )
 from pgdorm.codegraph._query._overlay import ResolvedWorkspace, resolve_workspace_scope
-from pgdorm.codegraph._schema import GraphFile, SymbolNode
+from pgdorm.codegraph._schema import GraphFile, SymbolNode, symbol_meta_from_raw
 from pgdorm.codegraph._sync import (
     ExistingFileMetaProto,
     ExistingFileMetaSeed,
@@ -44,6 +44,7 @@ _SEED_COLS = (
     SymbolNode.language_type_id,
     SymbolNode.name,
     SymbolNode.qualified_name,
+    SymbolNode.metadata_json,
 )
 
 
@@ -86,6 +87,8 @@ def _default_extract_incremental(
             language_id=s.language_id,
             name=s.name,
             qualified_name=s.qualified_name,
+            schema_name=s.schema_name,
+            is_abstract_table=s.is_abstract_table,
         )
         for s in seed_symbols
     ]
@@ -165,17 +168,21 @@ async def _load_effective_seed(
         )
         for r in h_files.all()
     }
-    seed_symbols = [
-        SeedSymbolSeed(
-            file_path=str(r[0]),
-            symbol_key=str(r[1]),
-            kind_id=int(str(r[2])),
-            language_id=int(str(r[3])),
-            name=str(r[4]),
-            qualified_name=str(r[5]),
+    seed_symbols: list[SeedSymbolSeed] = []
+    for r in h_syms.all():
+        meta = symbol_meta_from_raw(r[6])
+        seed_symbols.append(
+            SeedSymbolSeed(
+                file_path=str(r[0]),
+                symbol_key=str(r[1]),
+                kind_id=int(str(r[2])),
+                language_id=int(str(r[3])),
+                name=str(r[4]),
+                qualified_name=str(r[5]),
+                schema_name=meta.schema_name,
+                is_abstract_table=meta.is_abstract_table,
+            )
         )
-        for r in h_syms.all()
-    ]
     return existing_files, seed_symbols
 
 
