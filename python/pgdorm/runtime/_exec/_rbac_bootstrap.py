@@ -1,6 +1,6 @@
 """Declarative RBAC and RLS bootstrap for `Pool.create_all(...)`."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import assert_never
 
@@ -18,7 +18,27 @@ from pgdorm.query import compile_statement, func, select, select_expr
 from pgdorm.runtime._primitives import PgClass, PgNamespace, PgPolicy, PgRoles
 
 _DUPLICATE_OBJECT_SQLSTATE = "42710"
+_UNIQUE_VIOLATION_SQLSTATE = "23505"
+_PG_AUTHID_ROLNAME_INDEX = "pg_authid_rolname_index"
 _DEFAULT_SEQUENCE_PRIVS: tuple[str, ...] = ("USAGE", "SELECT")
+
+
+def is_role_exists_race(
+    err: PostgresError,
+    *,
+    role_sqls: Collection[str] | None = None,
+) -> bool:
+    """Return True when PG reports a concurrent `CREATE ROLE` race (`42710` or `23505`)."""
+    if err.sqlstate == _UNIQUE_VIOLATION_SQLSTATE:
+        return (
+            err.constraint_name == _PG_AUTHID_ROLNAME_INDEX
+            or _PG_AUTHID_ROLNAME_INDEX in err.message
+        )
+    if err.sqlstate == _DUPLICATE_OBJECT_SQLSTATE:
+        if role_sqls is None:
+            return True
+        return err.sql in role_sqls if err.sql else "role" in err.message.lower()
+    return False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -252,10 +272,19 @@ async def _exec_ddl_if_absent(rust_pool: RustPool, ddl: RustCompiledDdl) -> bool
     try:
         await rust_pool.execute_ddl(ddl)
     except PostgresError as err:
-        if err.sqlstate == _DUPLICATE_OBJECT_SQLSTATE:
+        if is_role_exists_race(err):
             return False
         raise
     return True
+
+
+async def ensure_roles_exist(
+    rust_pool: RustPool,
+    role_ddls: Sequence[RustCompiledDdl],
+) -> None:
+    """Execute each `CREATE ROLE` DDL idempotently, tolerating concurrent `42710`/`23505` races."""
+    for ddl in role_ddls:
+        await _exec_ddl_if_absent(rust_pool, ddl)
 
 
 async def _fetch_rbac_existing_state(
@@ -329,7 +358,7 @@ async def _fetch_rbac_existing_state(
     return current_user, existing_roles, existing_policies
 
 
-def _filter_missing_roles_and_policies(
+def _split_missing_roles_and_policies(
     tables: Sequence[AnyTable],
     roles: Sequence[Role],
     *,
@@ -337,7 +366,7 @@ def _filter_missing_roles_and_policies(
     existing_roles: frozenset[str],
     existing_policies: frozenset[tuple[str, str, str]],
     search_path: str | None,
-) -> tuple[RustCompiledDdl, ...]:
+) -> tuple[tuple[RustCompiledDdl, ...], tuple[RustCompiledDdl, ...]]:
     missing_roles = [role for role in roles if role.name not in existing_roles]
     plan = plan_rbac_bootstrap_ddls(
         tables,
@@ -366,10 +395,32 @@ def _filter_missing_roles_and_policies(
                 roles=pol.roles,
             )
             _append_unique(policy_ddls, seen_policies, RustCompiledDdl.create_policy(spec))
-    return (
-        *(ddl for ddl in plan.role_ddls if ddl.sql in missing_role_sqls),
-        *plan.grant_and_rls_ddls,
-        *policy_ddls,
+    role_ddls = tuple(ddl for ddl in plan.role_ddls if ddl.sql in missing_role_sqls)
+    other_ddls = (*plan.grant_and_rls_ddls, *policy_ddls)
+    return role_ddls, other_ddls
+
+
+async def prepare_rbac_bootstrap_plan(
+    rust_pool: RustPool,
+    tables: Sequence[AnyTable],
+    roles: Sequence[Role],
+    *,
+    search_path: str | None = None,
+) -> tuple[tuple[RustCompiledDdl, ...], tuple[RustCompiledDdl, ...]]:
+    """Fetch existing roles/policies in <= 1 RTT and return `(role_ddls, grant_rls_policy_ddls)`."""
+    current_user, existing_roles, existing_policies = await _fetch_rbac_existing_state(
+        rust_pool,
+        tables,
+        roles,
+        search_path=search_path,
+    )
+    return _split_missing_roles_and_policies(
+        tables,
+        roles,
+        current_user=current_user,
+        existing_roles=existing_roles,
+        existing_policies=existing_policies,
+        search_path=search_path,
     )
 
 
@@ -381,17 +432,10 @@ async def prepare_rbac_bootstrap_ddls(
     search_path: str | None = None,
 ) -> tuple[RustCompiledDdl, ...]:
     """Fetch existing roles/policies in at most 1 RTT and return missing RBAC/RLS DDLs."""
-    current_user, existing_roles, existing_policies = await _fetch_rbac_existing_state(
+    role_ddls, other_ddls = await prepare_rbac_bootstrap_plan(
         rust_pool,
         tables,
         roles,
         search_path=search_path,
     )
-    return _filter_missing_roles_and_policies(
-        tables,
-        roles,
-        current_user=current_user,
-        existing_roles=existing_roles,
-        existing_policies=existing_policies,
-        search_path=search_path,
-    )
+    return (*role_ddls, *other_ddls)

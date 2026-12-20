@@ -19,6 +19,7 @@ from pgdorm.typing import (
     SqlCoverageReport,
     SqlQueryCoverage,
     Table,
+    TxOptions,
 )
 
 
@@ -139,7 +140,7 @@ async def run_rls_coverage(
     handles: list[tuple[ResolvedPolicy, PipeHandle[tuple[bool | None, bool | None]]]] = []
     with SqlCoverageRecorder.pause():
         async with (
-            admin_pool.read_transaction(local_settings=local_settings) as tx,
+            admin_pool.read_transaction(TxOptions(local_settings=local_settings)) as tx,
             tx.pipeline() as pipe,
         ):
             for pol in matched:

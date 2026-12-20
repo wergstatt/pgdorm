@@ -11,6 +11,7 @@ import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
     SqlBranchKind,
+    SqlCoverageConfig,
     SqlCoverageRecorder,
     SqlCoverageReport,
     TestDB,
@@ -173,7 +174,7 @@ async def test_sql_coverage_live_dml_on_conflict_and_pipeline_trace(
 
 async def test_sql_coverage_live_sources_filter(dorm_db: TestDB) -> None:
     # `sources=("pgdorm",)` excludes test-originated queries and attributes internal ORM queries.
-    with sql_coverage(sources=("pgdorm",)) as cov:
+    with sql_coverage(SqlCoverageConfig(sources=("pgdorm",))) as cov:
         await dorm_db.all(pg.select(Guest).where(Guest.email == "missing@savanna.org"))
         await pg.doctor(dorm_db)
 

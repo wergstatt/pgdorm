@@ -1,7 +1,6 @@
 """Pytest plugin (`pytest11` entry point) for structural SQL AST branch coverage."""
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -15,6 +14,7 @@ from pgdorm.testing._pytest_options import (
     _parse_cli_options,
 )
 from pgdorm.typing import (
+    SqlCoverageConfig,
     SqlCoverageDiff,
     SqlCoverageRecorder,
     SqlCoverageReport,
@@ -76,13 +76,15 @@ def pytest_configure(config: pytest.Config) -> None:
     is_worker = hasattr(config, "workerinput")
     baseline = None if is_worker else _load_baseline_report(options.baseline_path)
     recorder = SqlCoverageRecorder(
-        sources=options.sources,
-        omit=options.omit,
-        capture_probe_sql=options.targets.needs_probe_sql,
-        root=options.base_dir,
-        strict=options.strict,
-        include_unexecuted_prepared=bool(options.sources),
-        exact_counts=options.exact_counts,
+        SqlCoverageConfig(
+            sources=options.sources,
+            omit=options.omit,
+            capture_probe_sql=options.targets.needs_probe_sql,
+            root=options.base_dir,
+            strict=options.strict,
+            include_unexecuted_prepared=bool(options.sources),
+            exact_counts=options.exact_counts,
+        )
     )
     recorder.install_session()
     config.stash[_STATE_KEY] = _PluginState(
@@ -192,18 +194,6 @@ def _marker_str_seq(raw: object, *, name: str) -> tuple[str, ...]:
     raise pytest.UsageError(f"@pytest.mark.sql_cov({name}=...) expects a sequence of str.")
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _RecorderSpec:
-    sources: tuple[str, ...] = ()
-    omit: tuple[str, ...] = ()
-    capture_probe_sql: bool = False
-    root: Path | str | None = None
-    strict: bool = False
-    exact_counts: bool = False
-    include_internal: bool = False
-    include_unexecuted_prepared: bool = False
-
-
 _MARKER_BOOL_KEYS = frozenset(
     {
         "capture_probe_sql",
@@ -224,7 +214,7 @@ def _marker_bool(kw: Mapping[str, object], key: str, default: bool) -> bool:
     return default if raw is _MISSING else bool(raw)
 
 
-def _marker_seq(kw: Mapping[str, object], key: str, default: tuple[str, ...]) -> tuple[str, ...]:
+def _marker_seq(kw: Mapping[str, object], key: str, default: Sequence[str]) -> Sequence[str]:
     raw = kw.get(key, _MISSING)
     return default if raw is _MISSING else _marker_str_seq(raw, name=key)
 
@@ -238,13 +228,13 @@ def _marker_root(kw: Mapping[str, object], default: Path | str | None) -> Path |
     return raw
 
 
-def _apply_marker_overrides(spec: _RecorderSpec, kw: Mapping[str, object]) -> _RecorderSpec:
+def _apply_marker_overrides(spec: SqlCoverageConfig, kw: Mapping[str, object]) -> SqlCoverageConfig:
     unknown = sorted(set(kw) - _MARKER_VALID_KEYS)
     if unknown:
         raise pytest.UsageError(
             f"@pytest.mark.sql_cov got unknown keyword argument(s): {', '.join(unknown)}."
         )
-    return _RecorderSpec(
+    return SqlCoverageConfig(
         sources=_marker_seq(kw, "sources", spec.sources),
         omit=_marker_seq(kw, "omit", spec.omit),
         capture_probe_sql=_marker_bool(kw, "capture_probe_sql", spec.capture_probe_sql),
@@ -260,11 +250,11 @@ def _apply_marker_overrides(spec: _RecorderSpec, kw: Mapping[str, object]) -> _R
 
 def make_sql_cov_recorder(request: pytest.FixtureRequest | None = None) -> SqlCoverageRecorder:
     """Build a per-test `SqlCoverageRecorder` inheriting session config (excluding sources)."""
-    spec = _RecorderSpec()
+    spec = SqlCoverageConfig()
     if request is not None:
         state = request.config.stash.get(_STATE_KEY, None)
         if state is not None:
-            spec = _RecorderSpec(
+            spec = SqlCoverageConfig(
                 omit=state.options.omit,
                 capture_probe_sql=state.options.targets.needs_probe_sql,
                 root=state.options.base_dir,
@@ -275,16 +265,7 @@ def make_sql_cov_recorder(request: pytest.FixtureRequest | None = None) -> SqlCo
         if marker is not None:
             spec = _apply_marker_overrides(spec, marker.kwargs)
 
-    return SqlCoverageRecorder(
-        sources=spec.sources,
-        omit=spec.omit,
-        include_internal=spec.include_internal,
-        capture_probe_sql=spec.capture_probe_sql,
-        root=spec.root,
-        strict=spec.strict,
-        include_unexecuted_prepared=spec.include_unexecuted_prepared,
-        exact_counts=spec.exact_counts,
-    )
+    return SqlCoverageRecorder(spec)
 
 
 def sql_cov_impl(

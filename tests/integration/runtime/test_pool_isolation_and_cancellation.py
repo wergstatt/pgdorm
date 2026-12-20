@@ -4,6 +4,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
+from pgdorm.runtime import TxOptions
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Region
 
@@ -21,12 +22,16 @@ async def test_cancelled_query_in_transaction_cannot_shift_responses_or_swallow_
 
     async def _run_conflicting_tx() -> None:
         nonlocal shifted
-        async with pool.transaction(isolation=pg.enums.IsolationLevel.SERIALIZABLE) as tx1:
+        async with pool.transaction(
+            TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)
+        ) as tx1:
             tx1.on_commit(lambda: on_commit_events.append("committed"))
             _ = await tx1.all(pg.select(Region).where(Region.name == "on"))
             await tx1.execute(pg.update(Region).set(name="off").where(Region.code == "WS-A"))
 
-            async with pool.transaction(isolation=pg.enums.IsolationLevel.SERIALIZABLE) as tx2:
+            async with pool.transaction(
+                TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)
+            ) as tx2:
                 _ = await tx2.all(pg.select(Region).where(Region.name == "on"))
                 await tx2.execute(pg.update(Region).set(name="off").where(Region.code == "WS-B"))
 
@@ -69,7 +74,7 @@ async def test_query_timeout_in_transaction_preserves_session_and_local_statemen
         )
         assert before == ("60ms",)
 
-        async with pool.transaction(local_settings={"statement_timeout": "40ms"}) as tx:
+        async with pool.transaction(TxOptions(local_settings={"statement_timeout": "40ms"})) as tx:
             await tx.one(pg.select_expr(pg.lit(1)).timeout(0.5))
             during = await tx.one(
                 pg.select_expr(pg.func("current_setting", pg.lit("statement_timeout")))

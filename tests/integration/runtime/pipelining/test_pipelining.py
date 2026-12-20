@@ -6,7 +6,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
-from pgdorm.runtime import RetryPolicy
+from pgdorm.runtime import ExplainOptions, RetryPolicy, TxOptions
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -54,7 +54,7 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
     # INSERT child (via currval) + INSERT region + COMMIT = 1 SINGLE RTT!
     async with (
         pg_db.trace() as tr,
-        pg_db.transaction(role=rls_role, local_settings={"app.tenant_id": "DE"}) as tx,
+        pg_db.transaction(TxOptions(local_settings={"app.tenant_id": "DE"}), role=rls_role) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         h_dorm = pipe.add(
@@ -93,16 +93,16 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
 
     # Verify real PG RLS isolation: another tenant sees 0 rows; `DE` sees its row!
     async with pg_db.transaction(
+        TxOptions(local_settings={"app.tenant_id": "FR"}),
         read_only=True,
         role=rls_role,
-        local_settings={"app.tenant_id": "FR"},
     ) as tx_other:
         assert await tx_other.all(pg.select(Dormitory)) == []
 
     async with pg_db.transaction(
+        TxOptions(local_settings={"app.tenant_id": "DE"}),
         read_only=True,
         role=rls_role,
-        local_settings={"app.tenant_id": "DE"},
     ) as tx_de:
         visible = await tx_de.all(pg.select(Dormitory))
         assert [d.code for d in visible] == ["DORM-001"]
@@ -163,7 +163,7 @@ async def test_wavefront_two_wave_pipeline(dorm_db: TestDB, pg_snapshot: Any) ->
 
 
 async def test_savepoints_subxact_guardrail_and_retry_transaction(dorm_db: TestDB) -> None:
-    async with dorm_db.transaction(max_savepoints=3) as tx:
+    async with dorm_db.transaction(TxOptions(max_savepoints=3)) as tx:
         kept = await tx.one(
             pg.insert(Region).values(Region(code="SP-1", name="Primary")).returning(Region)
         )
@@ -230,7 +230,7 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(dorm_db: TestD
     outcome = await dorm_db.retry_transaction(
         flaky_serializable_work,
         retry=RetryPolicy(max_attempts=3),
-        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+        options=TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE),
     )
     assert outcome == "committed_on_attempt_2"
     assert attempts == 2
@@ -311,7 +311,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     )
     from pgdorm.migrate import snapshot_from_tables
 
-    plan_fk = await pg_db.explain(q_fk, disable_seqscan=True)
+    plan_fk = await pg_db.explain(q_fk, ExplainOptions(disable_seqscan=True))
     plan_fk.assert_no_seq_scan()
     rp_snap = snapshot_from_tables(RatePlan, schema="desk").tables["rate_plan"]
     fk_idx = next(u.name for u in rp_snap.unique_constraints if u.columns[0] == "dormitory_id")
@@ -322,7 +322,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         .where(Region.region_id.in_any(inserted_ids[:10]))
         .tag("pipelining.o1_in_any")
     )
-    plan_any = await pg_db.explain(q_any, disable_seqscan=True)
+    plan_any = await pg_db.explain(q_any, ExplainOptions(disable_seqscan=True))
     plan_any.assert_no_seq_scan()
     assert any(name.startswith("pk_") for name in plan_any.index_names)
 

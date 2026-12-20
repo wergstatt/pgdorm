@@ -1,6 +1,7 @@
 import pytest
 
 import pgdorm as pg
+from pgdorm.runtime import ExplainOptions, TxOptions
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Region, StageGuestFeed
 
@@ -34,7 +35,7 @@ async def test_read_pool_explain_analyze_rejects_dml_mutations(
     with pytest.raises(pg.ReadOnlyTransactionError) as exc_info:
         await ro.explain(
             pg.insert(Region).values(Region(code="SEQ-RO", name="ExplainWrite")),  # ty: ignore[invalid-argument-type]
-            analyze=True,
+            ExplainOptions(analyze=True),
         )
     assert exc_info.value.sqlstate == "25006"
 
@@ -72,12 +73,14 @@ async def test_transaction_lifecycle_guards_and_typed_local_settings(
 
     # 1. Typed Setting[T] local_settings across Pool.transaction, Pool.read_transaction, ReadPool
     async with dorm_db.transaction(
-        local_settings={
-            dorm_id_setting: 42,
-            label_setting: "lisbon",
-            flag_setting: True,
-            "app.raw_key": "ok",
-        }
+        TxOptions(
+            local_settings={
+                dorm_id_setting: 42,
+                label_setting: "lisbon",
+                flag_setting: True,
+                "app.raw_key": "ok",
+            }
+        )
     ) as tx:
         got = await tx.one(
             pg.select_expr(
@@ -88,11 +91,11 @@ async def test_transaction_lifecycle_guards_and_typed_local_settings(
         )
         assert got == (42, "lisbon", True)
 
-    async with dorm_db.read_transaction(local_settings={dorm_id_setting: 99}) as rtx:
+    async with dorm_db.read_transaction(TxOptions(local_settings={dorm_id_setting: 99})) as rtx:
         assert await rtx.one(pg.select_expr(dorm_id_setting.current(missing_ok=False))) == (99,)
 
     ro = dorm_db.read_only()
-    async with ro.read_transaction(local_settings={dorm_id_setting: 101}) as ro_tx:
+    async with ro.read_transaction(TxOptions(local_settings={dorm_id_setting: 101})) as ro_tx:
         assert await ro_tx.one(pg.select_expr(dorm_id_setting.current(missing_ok=False))) == (101,)
 
     # 2. pipeline(commit=True) forbidden inside active savepoint(), allowed after exit

@@ -8,6 +8,7 @@ from pgdorm.enums import SqlBranchKind
 from pgdorm.runtime import (
     SqlBranch,
     SqlCallsite,
+    SqlCoverageConfig,
     SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
@@ -18,10 +19,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_recorder_lifecycle_and_sources_filtering(tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="SqlCoverageConfig instance"):
+        SqlCoverageRecorder("bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="not a bare str"):
-        SqlCoverageRecorder(sources="pgdorm")
+        SqlCoverageRecorder(SqlCoverageConfig(sources="pgdorm"))
     with pytest.raises(ValueError, match="non-empty"):
-        SqlCoverageRecorder(sources=("   ",))
+        SqlCoverageRecorder(SqlCoverageConfig(sources=("   ",)))
 
     app_dir = tmp_path / "myapp"
     app_dir.mkdir()
@@ -42,7 +45,7 @@ def test_recorder_lifecycle_and_sources_filtering(tmp_path: Path) -> None:
     cs_doctor = SqlCallsite(file=pgdorm_doctor_file, line=147, function="doctor")
 
     # sources=("pgdorm",): attributes migrate + doctor, excludes tests & myapp
-    rec_pgdorm = SqlCoverageRecorder(sources=("pgdorm",))
+    rec_pgdorm = SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm",)))
     assert rec_pgdorm._match_callsites(cs_migrate, None) == (cs_migrate,)
     assert rec_pgdorm._match_callsites(cs_doctor, None) == (cs_doctor,)
     assert rec_pgdorm._match_callsites(cs_test, None) is None
@@ -50,12 +53,12 @@ def test_recorder_lifecycle_and_sources_filtering(tmp_path: Path) -> None:
     assert rec_pgdorm._match_callsites(None, None) is None
 
     # sources=("pgdorm.migrate",): attributes migrate only, excludes doctor
-    rec_migrate = SqlCoverageRecorder(sources=("pgdorm.migrate",))
+    rec_migrate = SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",)))
     assert rec_migrate._match_callsites(cs_migrate, None) == (cs_migrate,)
     assert rec_migrate._match_callsites(cs_doctor, None) is None
 
     # sources=(str(app_dir),): attributes myapp/, excludes tests & pgdorm; catches hoisted def_cs
-    rec_app = SqlCoverageRecorder(sources=(str(app_dir), str(app_dir)))
+    rec_app = SqlCoverageRecorder(SqlCoverageConfig(sources=(str(app_dir), str(app_dir))))
     assert rec_app._match_callsites(cs_app, None) == (cs_app,)
     assert rec_app._match_callsites(cs_test, None) is None
     assert rec_app._match_callsites(cs_migrate, None) is None
@@ -69,14 +72,16 @@ def test_recorder_lifecycle_and_sources_filtering(tmp_path: Path) -> None:
     assert rec_default._match_callsites(None, None) == ()
 
     # include_internal=True: includes pgdorm too
-    rec_all = SqlCoverageRecorder(include_internal=True)
+    rec_all = SqlCoverageRecorder(SqlCoverageConfig(include_internal=True))
     assert rec_all._match_callsites(cs_migrate, None) == (cs_migrate,)
     assert rec_all._match_callsites(cs_doctor, None) == (cs_doctor,)
 
     # Unresolvable / single-module / built-in / invalid-name sources resolve cleanly
-    rec_missing = SqlCoverageRecorder(sources=("nonexistent_pkg_xyz_999", "bad..mod", "sys"))
+    rec_missing = SqlCoverageRecorder(
+        SqlCoverageConfig(sources=("nonexistent_pkg_xyz_999", "bad..mod", "sys"))
+    )
     assert rec_missing._match_callsites(cs_test, None) is None
-    rec_enums = SqlCoverageRecorder(sources=("pgdorm.enums",))
+    rec_enums = SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.enums",)))
     enums_file = str((Path(pg.__file__).resolve().parent / "enums.py").resolve())
     cs_enums = SqlCallsite(file=enums_file, line=1, function="x")
     assert rec_enums._match_callsites(cs_enums, None) == (cs_enums,)

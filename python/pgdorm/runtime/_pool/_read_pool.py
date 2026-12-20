@@ -1,7 +1,7 @@
-import math
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
+from datetime import timedelta
 from types import TracebackType
 from typing import ClassVar, Self
 
@@ -10,26 +10,38 @@ from pgdorm._pgdorm import (
     RustPool,
     RustSession,
 )
-from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
+from pgdorm.enums import PoolMode, _require_enum
 from pgdorm.model import Role
 from pgdorm.query import Executable, HydrationTarget, ReadQuery
 from pgdorm.runtime._exec import (
     Connection,
+    ExplainOptions,
     LocalSettings,
     ReadPipeline,
     ReadTransaction,
     RowStream,
     ScopedReadPool,
+    TxOptions,
     _PipelineContext,
     _ReadExecutor,
     _TxContext,
     open_ro_tx_stream,
     prepare_tx_settings,
+    resolve_tx_options,
     run_explain_compiled,
     run_ro_pipeline_one,
 )
-from pgdorm.runtime._primitives import ExplainPlan, Trace, trace_context, wire_flush_from_raw
-lazy from pgdorm.runtime._primitives import PoolStats, TelemetryHook
+from pgdorm.runtime._primitives import normalize_timeout_seconds
+lazy from pgdorm.runtime._primitives import (
+    ExplainPlan,
+    PoolStats,
+    TelemetryHook,
+    Trace,
+    trace_context,
+    wire_flush_from_raw,
+)
+
+_DEFAULT_EXPLAIN_OPTIONS = ExplainOptions()
 
 
 def _require_int_min(value: int | None, name: str, *, minimum: int) -> None:
@@ -52,27 +64,15 @@ def _normalize_search_path(
     return default_schema, schemas or None
 
 
-def _require_pos_float(value: float | None, name: str) -> None:
-    if value is None:
-        return
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value <= 0
-    ):
-        raise ValueError(f"{name} must be a finite number > 0, got {value!r}")
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PoolConfig:
     """Connection-lifecycle and tuning options passed via `Pool.connect(..., config=...)`."""
 
-    acquire_timeout: float | None = 30.0
+    acquire_timeout: float | timedelta | None = 30.0
     max_waiting: int | None = None
     max_queries: int | None = None
-    max_lifetime: float | None = None
-    idle_timeout: float | None = None
+    max_lifetime: float | timedelta | None = None
+    idle_timeout: float | timedelta | None = None
     test_before_acquire: bool = False
     prepared_statements: bool = True
     prepare_threshold: int = 1
@@ -85,9 +85,9 @@ class PoolConfig:
         _require_int_min(self.prepare_threshold, "prepare_threshold", minimum=1)
         _require_int_min(self.max_waiting, "max_waiting", minimum=0)
         _require_int_min(self.max_queries, "max_queries", minimum=1)
-        _require_pos_float(self.acquire_timeout, "acquire_timeout")
-        _require_pos_float(self.max_lifetime, "max_lifetime")
-        _require_pos_float(self.idle_timeout, "idle_timeout")
+        normalize_timeout_seconds(self.acquire_timeout, "acquire_timeout")
+        normalize_timeout_seconds(self.max_lifetime, "max_lifetime")
+        normalize_timeout_seconds(self.idle_timeout, "idle_timeout")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -170,7 +170,7 @@ class ReadPool(_ReadExecutor):
             raise ValueError(
                 "after_connect is incompatible with pool_mode=PoolMode.TRANSACTION "
                 "(session state leaks across pooled transactions); "
-                "use transaction(local_settings=...) instead."
+                "use transaction(TxOptions(local_settings=...)) instead."
             )
         default_schema, wire_search_path = _normalize_search_path(search_path)
         wrapped_hook: Callable[[RustSession], Awaitable[None]] | None = None
@@ -188,11 +188,11 @@ class ReadPool(_ReadExecutor):
             pool_mode=pool_mode,
             prepared_statements=prepared_statements and cfg.prepared_statements,
             prepare_threshold=cfg.prepare_threshold,
-            acquire_timeout=cfg.acquire_timeout,
+            acquire_timeout=normalize_timeout_seconds(cfg.acquire_timeout, "acquire_timeout"),
             max_waiting=cfg.max_waiting,
             max_queries=cfg.max_queries,
-            max_lifetime=cfg.max_lifetime,
-            idle_timeout=cfg.idle_timeout,
+            max_lifetime=normalize_timeout_seconds(cfg.max_lifetime, "max_lifetime"),
+            idle_timeout=normalize_timeout_seconds(cfg.idle_timeout, "idle_timeout"),
             test_before_acquire=cfg.test_before_acquire,
             application_name=cfg.application_name,
             after_connect=wrapped_hook,
@@ -331,17 +331,14 @@ class ReadPool(_ReadExecutor):
     async def _exec_explain(
         self,
         stmt: Executable[object],
-        *,
-        disable_seqscan: bool = True,
-        analyze: bool = False,
-        buffers: bool = False,
-        generic_plan: bool = False,
-        local_settings: LocalSettings | None = None,
-        role: Role | None = None,
+        options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan:
-        if generic_plan and analyze:
-            raise ValueError("explain() cannot combine generic_plan=True with analyze=True")
-        prepared = prepare_tx_settings(local_settings, role=role)
+        if not isinstance(options, ExplainOptions):
+            raise TypeError(
+                f"explain(options=...) expects an ExplainOptions instance, "
+                f"got {type(options).__name__}"
+            )
+        prepared = prepare_tx_settings(options.local_settings, role=options.role)
         compiled = self._compile(stmt)
         needs_tx = prepared is not None or (
             self._read_only_wrap and not isinstance(stmt, ReadQuery)
@@ -352,45 +349,17 @@ class ReadPool(_ReadExecutor):
                 local_settings=None if prepared is None else list(prepared.pairs),
             )
             try:
-                return await run_explain_compiled(
-                    rust_tx,
-                    compiled,
-                    disable_seqscan=disable_seqscan,
-                    analyze=analyze,
-                    buffers=buffers,
-                    generic_plan=generic_plan,
-                )
+                return await run_explain_compiled(rust_tx, compiled, options)
             finally:
                 await rust_tx.rollback()
-        return await run_explain_compiled(
-            self._rust,
-            compiled,
-            disable_seqscan=disable_seqscan,
-            analyze=analyze,
-            buffers=buffers,
-            generic_plan=generic_plan,
-        )
+        return await run_explain_compiled(self._rust, compiled, options)
 
     async def explain(
         self,
         stmt: ReadQuery[object],
-        *,
-        disable_seqscan: bool = True,
-        analyze: bool = False,
-        buffers: bool = False,
-        generic_plan: bool = False,
-        local_settings: LocalSettings | None = None,
-        role: Role | None = None,
+        options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan:
-        return await self._exec_explain(
-            stmt,
-            disable_seqscan=disable_seqscan,
-            analyze=analyze,
-            buffers=buffers,
-            generic_plan=generic_plan,
-            local_settings=local_settings,
-            role=role,
-        )
+        return await self._exec_explain(stmt, options)
 
     def as_role(
         self,
@@ -409,21 +378,16 @@ class ReadPool(_ReadExecutor):
 
     def read_transaction(
         self,
+        options: TxOptions | None = None,
         *,
-        isolation: IsolationLevel | None = None,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
         role: Role | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
-        prepared = prepare_tx_settings(local_settings, role=role)
+        resolved = resolve_tx_options(options, role=role, force_read_only=True)
         return _TxContext(
             self._rust,
             search_path=self._search_path,
             pool_mode=self._pool_mode,
-            isolation=isolation,
-            read_only=True,
-            deferrable=deferrable,
-            local_settings=prepared,
+            options=resolved,
         )
 
     def trace(self) -> AbstractAsyncContextManager[Trace]:

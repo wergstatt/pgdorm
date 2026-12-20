@@ -70,6 +70,11 @@ class _WriteExecutor(_ReadExecutor):
         self._ensure_open()
         return await exec_compiled_affected(self._rust, stmt, search_path=self._search_path)
 
+    async def _exec_insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
+    ) -> T | OutT:
+        return await self.one(build_insert_stmt(row, into=into, tag=tag))
+
     @overload
     async def insert[T: Table](
         self, row: T | Create[T], *, into: None = None, tag: str | None = None
@@ -83,14 +88,33 @@ class _WriteExecutor(_ReadExecutor):
     async def insert[T: Table, OutT](
         self, row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
     ) -> T | OutT:
-        stmt = build_insert_stmt(row, into=into, tag=tag)
-        return await self.one(stmt)
+        return await self._exec_insert(row, into=into, tag=tag)
 
     @overload
     async def update[T: Table](
         self,
+        target: T,
         patch: Patch[T],
-        key: PgValue,
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        target: T,
+        patch: Patch[T],
+        *,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+
+    @overload
+    async def update[T: Table](
+        self,
+        target: PgValue,
+        patch: Patch[T],
         *,
         by: None = None,
         into: None = None,
@@ -100,8 +124,8 @@ class _WriteExecutor(_ReadExecutor):
     @overload
     async def update[T: Table, OutT](
         self,
+        target: PgValue,
         patch: Patch[T],
-        key: PgValue,
         *,
         by: None = None,
         into: type[OutT],
@@ -111,8 +135,8 @@ class _WriteExecutor(_ReadExecutor):
     @overload
     async def update[T: Table, V](
         self,
+        target: V,
         patch: Patch[T],
-        key: V,
         *,
         by: BoundCol[T, V],
         into: None = None,
@@ -122,44 +146,35 @@ class _WriteExecutor(_ReadExecutor):
     @overload
     async def update[T: Table, V, OutT](
         self,
+        target: V,
         patch: Patch[T],
-        key: V,
         *,
         by: BoundCol[T, V],
         into: type[OutT],
         tag: str | None = None,
     ) -> OutT: ...
 
-    @overload
-    async def update[T: Table](
+    async def _exec_update(
         self,
-        instance: T,
-        patch: Patch[T],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, OutT](
-        self,
-        instance: T,
-        patch: Patch[T],
-        *,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> OutT: ...
-
-    async def update(
-        self,
-        first: Patch[Table] | Table,
-        second: object,
+        target: object,
+        patch: Patch[Table],
         *,
         by: ColBase | None = None,
         into: type[object] | None = None,
         tag: str | None = None,
     ) -> object:
-        return await self.one(build_update_stmt(first, second, by=by, into=into, tag=tag))
+        return await self.one(build_update_stmt(target, patch, by=by, into=into, tag=tag))
+
+    async def update(
+        self,
+        target: object,
+        patch: Patch[Table],
+        *,
+        by: ColBase | None = None,
+        into: type[object] | None = None,
+        tag: str | None = None,
+    ) -> object:
+        return await self._exec_update(target, patch, by=by, into=into, tag=tag)
 
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]:
         self._ensure_open()

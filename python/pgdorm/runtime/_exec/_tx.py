@@ -3,16 +3,16 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import timedelta
 from types import TracebackType
-from typing import Literal, overload
 
 from pgdorm._pgdorm import RustPool, RustTx
-from pgdorm.enums import IsolationLevel, PoolMode, TableLockMode, _require_opt_enum
-from pgdorm.model import ColBase, PartitionBounds, Table
+from pgdorm.enums import PoolMode, TableLockMode
+from pgdorm.model import PartitionBounds, Table
 from pgdorm.query import (
     Executable,
     KeyedSeed,
     KeyedStepInput,
     ReadQuery,
+    StageOptions,
     build_keyed_fixpoint_plan,
     compile_lock_table_batch,
     compile_stage_batch,
@@ -22,19 +22,26 @@ from pgdorm.runtime._exec._pipeline import Pipeline
 from pgdorm.runtime._exec._pipeline_read import ReadPipeline
 from pgdorm.runtime._exec._read_executor import _ReadExecutor
 from pgdorm.runtime._exec._tx_settings import (
-    LocalSettings,
+    _DEFAULT_EXPLAIN_OPTIONS,
+    _DEFAULT_TX_OPTIONS,
+    ExplainOptions,
+    TxOptions,
     _normalize_local_settings,
+    _NormalizedSettings,
     extract_active_role,
+    prepare_tx_settings,
     run_explain_compiled,
 )
 from pgdorm.runtime._exec._write_executor import _WriteExecutor
 from pgdorm.runtime._primitives import (
     AdvisoryLockKey,
-    ExplainPlan,
     build_advisory_xact_lock_query,
     build_try_advisory_xact_lock_query,
     compile_create_partitions_batch,
 )
+lazy from pgdorm.runtime._primitives import ExplainPlan
+
+_DEFAULT_STAGE_OPTIONS = StageOptions()
 
 
 class _PipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
@@ -115,41 +122,28 @@ class ReadTransaction(_ReadExecutor):
     async def _exec_explain(
         self,
         stmt: Executable[object],
-        *,
-        disable_seqscan: bool = True,
-        analyze: bool = False,
-        buffers: bool = False,
-        generic_plan: bool = False,
+        options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan:
-        if generic_plan and analyze:
-            raise ValueError("explain() cannot combine generic_plan=True with analyze=True")
+        if not isinstance(options, ExplainOptions):
+            raise TypeError(
+                f"explain(options=...) expects an ExplainOptions instance, "
+                f"got {type(options).__name__}"
+            )
+        if options.local_settings is not None or options.role is not None:
+            raise ValueError(
+                "Transaction.explain() inherits the active transaction's role and local_settings; "
+                "omit local_settings and role from ExplainOptions."
+            )
         compiled = self._compile(stmt)
-        return await run_explain_compiled(
-            self._rust,
-            compiled,
-            disable_seqscan=disable_seqscan,
-            analyze=analyze,
-            buffers=buffers,
-            generic_plan=generic_plan,
-        )
+        return await run_explain_compiled(self._rust, compiled, options)
 
     async def explain(
         self,
         stmt: ReadQuery[object],
-        *,
-        disable_seqscan: bool = True,
-        analyze: bool = False,
-        buffers: bool = False,
-        generic_plan: bool = False,
+        options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan:
         """Run `EXPLAIN (FORMAT JSON)` inside this transaction's active role and local settings."""
-        return await self._exec_explain(
-            stmt,
-            disable_seqscan=disable_seqscan,
-            analyze=analyze,
-            buffers=buffers,
-            generic_plan=generic_plan,
-        )
+        return await self._exec_explain(stmt, options)
 
 
 class Transaction(_WriteExecutor, ReadTransaction):
@@ -220,7 +214,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         self,
         *tables: type[Table],
         mode: TableLockMode,
-        timeout: str | timedelta | None = None,  # noqa: ASYNC109 — PG SET LOCAL lock_timeout
+        timeout: float | timedelta | None = None,  # noqa: ASYNC109 — PG SET LOCAL lock_timeout
         nowait: bool = False,
         reason: str | None = None,
     ) -> None:
@@ -236,38 +230,11 @@ class Transaction(_WriteExecutor, ReadTransaction):
         )
         await self._rust.execute_pipeline(queries, commit=False)
 
-    @overload
-    async def stage[T: Table](
-        self,
-        table: type[T],
-        rows: Sequence[T],
-        *,
-        index_on: Sequence[ColBase] = (),
-        analyze: bool = True,
-        by_name: Literal[False] = False,
-    ) -> None: ...
-
-    @overload
     async def stage[T: Table](
         self,
         table: type[T],
         rows: Sequence[object],
-        *,
-        index_on: Sequence[ColBase] = (),
-        analyze: bool = True,
-        by_name: Literal[True],
-        exclude: Sequence[ColBase | str] = (),
-    ) -> None: ...
-
-    async def stage[T: Table](
-        self,
-        table: type[T],
-        rows: Sequence[object],
-        *,
-        index_on: Sequence[ColBase] = (),
-        analyze: bool = True,
-        by_name: bool = False,
-        exclude: Sequence[ColBase | str] = (),
+        options: StageOptions = _DEFAULT_STAGE_OPTIONS,
     ) -> None:
         self._ensure_open()
         queries = compile_stage_batch(
@@ -275,10 +242,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
             rows,
             search_path=self._search_path,
             pool_mode=self._pool_mode,
-            index_on=index_on,
-            analyze=analyze,
-            by_name=by_name,
-            exclude=exclude,
+            options=options,
         )
         await self._rust.execute_pipeline(queries, commit=False)
 
@@ -330,20 +294,10 @@ class Transaction(_WriteExecutor, ReadTransaction):
     async def explain(
         self,
         stmt: Executable[object],
-        *,
-        disable_seqscan: bool = True,
-        analyze: bool = False,
-        buffers: bool = False,
-        generic_plan: bool = False,
+        options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan:
         """Run `EXPLAIN (FORMAT JSON)` inside this transaction's active role and local settings."""
-        return await self._exec_explain(
-            stmt,
-            disable_seqscan=disable_seqscan,
-            analyze=analyze,
-            buffers=buffers,
-            generic_plan=generic_plan,
-        )
+        return await self._exec_explain(stmt, options)
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncGenerator[str]:
@@ -367,12 +321,9 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
     """Slotted tx CM shared by `ReadPool` and `Pool`; skips commit after `pipeline(commit=True)`."""
 
     __slots__ = (
-        "_deferrable",
-        "_isolation",
         "_local_settings",
-        "_max_savepoints",
+        "_options",
         "_pool_mode",
-        "_read_only",
         "_rust_pool",
         "_rust_tx",
         "_search_path",
@@ -385,40 +336,33 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
         *,
         search_path: str | None,
         pool_mode: PoolMode,
-        isolation: IsolationLevel | None,
-        read_only: bool,
-        deferrable: bool,
-        local_settings: LocalSettings | None,
-        max_savepoints: int = 64,
+        options: TxOptions = _DEFAULT_TX_OPTIONS,
     ) -> None:
-        _require_opt_enum(isolation, IsolationLevel, param="isolation")
-        if deferrable and (isolation is not IsolationLevel.SERIALIZABLE or not read_only):
-            raise ValueError(
-                "deferrable=True requires isolation=IsolationLevel.SERIALIZABLE and read_only=True"
-            )
         self._rust_pool = rust_pool
         self._search_path = search_path
         self._pool_mode = pool_mode
-        self._isolation = isolation
-        self._read_only = read_only
-        self._deferrable = deferrable
-        self._local_settings: list[tuple[str, str]] | None = _normalize_local_settings(
-            local_settings
-        )
-        self._max_savepoints = max_savepoints
+        self._options = options
+        if isinstance(options.local_settings, _NormalizedSettings):
+            self._local_settings: list[tuple[str, str]] | None = _normalize_local_settings(
+                options.local_settings
+            )
+        else:
+            prepared = prepare_tx_settings(options.local_settings, role=options.role)
+            self._local_settings = _normalize_local_settings(prepared)
         self._rust_tx: RustTx | None = None
         self._tx: ReadTransaction | None = None
 
     async def __aenter__(self) -> ReadTransaction:
+        opts = self._options
         rust_tx = await self._rust_pool.begin(
-            isolation=self._isolation,
-            read_only=self._read_only,
-            deferrable=self._deferrable,
+            isolation=opts.isolation,
+            read_only=opts.read_only,
+            deferrable=opts.deferrable,
             local_settings=self._local_settings,
-            max_savepoints=self._max_savepoints,
+            max_savepoints=opts.max_savepoints,
         )
         self._rust_tx = rust_tx
-        tx_cls: type[ReadTransaction] = ReadTransaction if self._read_only else Transaction
+        tx_cls: type[ReadTransaction] = ReadTransaction if opts.read_only else Transaction
         active_role = extract_active_role(self._local_settings)
         tx = tx_cls(
             rust_tx,

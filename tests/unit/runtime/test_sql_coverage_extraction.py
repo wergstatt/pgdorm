@@ -203,7 +203,9 @@ def test_sql_cov_internal_edge_branches() -> None:
     assert frozen.probe_errors == ("probe boom",)
 
     # capture_probe_sql=True + explicit root
-    rec_probe = SqlCoverageRecorder(capture_probe_sql=True, root=Path.cwd())
+    from pgdorm.runtime import SqlCoverageConfig
+
+    rec_probe = SqlCoverageRecorder(SqlCoverageConfig(capture_probe_sql=True, root=Path.cwd()))
     assert rec_probe._capture_probe_sql is True
 
     # prepare_query_probe returns (compiled, None) when no recorder is active

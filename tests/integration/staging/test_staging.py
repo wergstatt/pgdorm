@@ -6,6 +6,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate._catalog as pgm_catalog
+from pgdorm.query import StageOptions
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -81,8 +82,7 @@ async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
                     opened_on=date(2025, 3, 15),
                 ),
             ],
-            index_on=(StageDormitoryDeleteRows.code,),
-            analyze=True,
+            StageOptions(index_on=(StageDormitoryDeleteRows.code,), analyze=True),
         )
         h_wave1 = pipe.add(merge_stmt)
 
@@ -118,8 +118,7 @@ async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
                     opened_on=date(2025, 9, 1),
                 ),
             ],
-            index_on=(StageDormitoryDeleteRows.code,),
-            analyze=True,
+            StageOptions(index_on=(StageDormitoryDeleteRows.code,), analyze=True),
         )
         h_wave2 = pipe.add(merge_stmt)
 
@@ -165,8 +164,7 @@ async def test_pg_temp_on_commit_drop_and_readme(
                     peanut_points=1,
                 )
             ],
-            index_on=(StageGuestFeed.email,),
-            analyze=True,
+            StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
         )
         res = await tx.all(merge_drop)
         assert res == [("INSERT", "drop-1@herd.org")]
@@ -317,8 +315,7 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(
                     country="TZ",
                 ),
             ],
-            index_on=(StageGuestFeed.email,),
-            analyze=True,
+            StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
         )
         h_res = pipe.add(merge_stmt)
 
@@ -417,7 +414,7 @@ async def test_nightly_guest_feed_merges_through_a_dropped_temp_stage(dorm_db: T
         dorm_db.transaction() as tx,
         tx.pipeline(commit=True) as pipe,
     ):
-        pipe.stage(StageGuestFeed, feed, index_on=(StageGuestFeed.email,))
+        pipe.stage(StageGuestFeed, feed, StageOptions(index_on=(StageGuestFeed.email,)))
         actions = pipe.add(merge)
     assert tr.rtts == 1
     assert sorted(actions.all()) == [

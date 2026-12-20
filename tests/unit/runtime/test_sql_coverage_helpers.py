@@ -9,7 +9,7 @@ from pgdorm.query import (
     prepare,
 )
 from pgdorm.runtime import SqlCoverageRecorder
-from pgdorm.testing import discover_queries, sql_coverage
+from pgdorm.testing import SqlCoverageConfig, discover_queries, sql_coverage
 from tests.test_support.dorm import (
     Guest,
     StageGuestFeed,
@@ -25,8 +25,24 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     from typing import Any, cast
 
     import _variants as variants_mod
-    import extensions_and_jsonb as ext_mod
     from tests.test_support.model_fixtures import RangeOnlyBooking
+
+    class PartialHold(pg.Table, schema="ops"):
+        partial_hold_id: pg.Col[int] = pg.pk()
+        slot_id: pg.Col[int] = pg.col()
+        period: pg.Col[pg.Range[int]] = pg.col()
+        active: pg.Col[bool] = pg.col(default=True)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Exclude(
+                    (cls.slot_id, "="),
+                    (cls.period, "&&"),
+                    using=pg.enums.IndexMethod.GIST,
+                    where=cls.active,
+                ),
+            )
 
     rec_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
     run_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._probe_runner")
@@ -76,11 +92,13 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     dup_a = prepare(lambda n: pg.select(Guest).where(Guest.peanut_points > n).tag("dup.prep"))
     dup_b = prepare(lambda n: pg.select(Guest).where(Guest.peanut_points > n).tag("dup.prep"))
     this_file = str(Path(__file__).resolve())
-    with sql_coverage(sources=(this_file,), include_unexecuted_prepared=True) as cov_dup:
+    with sql_coverage(
+        SqlCoverageConfig(sources=(this_file,), include_unexecuted_prepared=True)
+    ) as cov_dup:
         pass
     assert sum(1 for q in cov_dup.report().queries if q.op_tag == "dup.prep") == 1
     with sql_coverage(
-        sources=(str(tmp_path / "other.py"),), include_unexecuted_prepared=True
+        SqlCoverageConfig(sources=(str(tmp_path / "other.py"),), include_unexecuted_prepared=True)
     ) as cov_miss:
         pass
     assert cov_miss.report().queries == ()
@@ -196,7 +214,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
             _ErrRust(), RangeOnlyBooking, search_path=None, record_rollup=_rec_cb
         )
         await sch_mod._probe_exclude_predicates(
-            _ErrRust(), ext_mod.CabanaHold, search_path=None, record_rollup=_rec_cb
+            _ErrRust(), PartialHold, search_path=None, record_rollup=_rec_cb
         )
         await sch_mod._probe_generated_columns(
             _ErrRust(), variants_mod.Step2.Room, search_path=None, record_rollup=_rec_cb

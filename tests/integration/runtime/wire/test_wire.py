@@ -7,6 +7,7 @@ from examples.schema_guardrails import AccessZoneType, Keycard, KeycardBatch
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
+from pgdorm.query import StageOptions
 from pgdorm.runtime import RetryPolicy
 from pgdorm.testing import (
     PgContainerInfo,
@@ -180,7 +181,11 @@ async def test_temp_table_rollback_recreation_on_single_connection(
         async def _abort_stage_tx() -> None:
             async with pool.transaction() as tx:
                 async with tx.pipeline() as p:
-                    p.stage(StageTransfer, [StageTransfer(code="X", delta=5)], analyze=False)
+                    p.stage(
+                        StageTransfer,
+                        [StageTransfer(code="X", delta=5)],
+                        StageOptions(analyze=False),
+                    )
                 raise RuntimeError("abort-tx1")
 
         with pytest.raises(RuntimeError, match="abort-tx1"):
@@ -192,7 +197,11 @@ async def test_temp_table_rollback_recreation_on_single_connection(
             pool.transaction() as tx,
             tx.pipeline(commit=True) as p,
         ):
-            p.stage(StageTransfer, [StageTransfer(code="Y", delta=7)], analyze=False)
+            p.stage(
+                StageTransfer,
+                [StageTransfer(code="Y", delta=7)],
+                StageOptions(analyze=False),
+            )
             rows_h = p.add(pg.select(StageTransfer))
         assert [r.code for r in rows_h.all()] == ["Y"]
         assert any("CREATE TEMP TABLE" in s.sql for s in tr_tx2.statements)
@@ -203,7 +212,7 @@ async def test_temp_table_rollback_recreation_on_single_connection(
             pool.transaction() as tx,
             tx.pipeline(commit=True) as p,
         ):
-            p.stage(StageTransfer, [], analyze=False)
+            p.stage(StageTransfer, [], StageOptions(analyze=False))
             rows_h3 = p.add(pg.select(StageTransfer))
         assert rows_h3.all() == []
         assert not any("CREATE TEMP TABLE" in s.sql for s in tr_tx3.statements)

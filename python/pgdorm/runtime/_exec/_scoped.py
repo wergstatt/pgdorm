@@ -1,5 +1,6 @@
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
+from dataclasses import replace
 from types import TracebackType
 from typing import ClassVar, Literal, overload
 
@@ -8,7 +9,7 @@ from pgdorm._pgdorm import (
     RustPool,
     RustTx,
 )
-from pgdorm.enums import IsolationLevel, PoolMode
+from pgdorm.enums import PoolMode
 from pgdorm.model import Role
 from pgdorm.query import Executable, HydrationTarget, ReadQuery, func, select_expr
 from pgdorm.runtime._exec._exec_helpers import (
@@ -27,16 +28,25 @@ from pgdorm.runtime._exec._tx import (
     _TxContext,
 )
 from pgdorm.runtime._exec._tx_settings import (
+    _DEFAULT_EXPLAIN_OPTIONS,
+    ExplainOptions,
     LocalSettings,
+    TxOptions,
     _normalize_local_settings,
     _NormalizedSettings,
     extract_active_role,
     prepare_tx_settings,
+    resolve_tx_options,
     run_explain_compiled,
 )
 from pgdorm.runtime._exec._write_executor import _WriteExecutor
-from pgdorm.runtime._primitives import ExplainPlan, Trace, trace_context
-lazy from pgdorm.runtime._primitives import NotifyPayload, encode_notify_payload
+lazy from pgdorm.runtime._primitives import (
+    ExplainPlan,
+    NotifyPayload,
+    Trace,
+    encode_notify_payload,
+    trace_context,
+)
 
 
 def _merge_scoped_settings(
@@ -58,6 +68,23 @@ def _merge_scoped_settings(
     for key, val in extra_pairs:
         merged[key.lower()] = (key, val)
     return _NormalizedSettings(tuple(merged.values()))
+
+
+def _prepare_scoped_tx_options(
+    base_settings: tuple[tuple[str, str], ...],
+    options: TxOptions | None,
+    *,
+    read_only: bool = False,
+    force_read_only: bool = False,
+) -> TxOptions:
+    resolved = resolve_tx_options(options, read_only=read_only, force_read_only=force_read_only)
+    if resolved.role is not None:
+        raise ValueError(
+            "Cannot override 'role' inside a role-scoped pool view; "
+            "call pool.as_role(...) on the root Pool instead."
+        )
+    merged = _merge_scoped_settings(base_settings, resolved.local_settings)
+    return replace(resolved, local_settings=merged, role=None)
 
 
 class _ScopedPipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
@@ -223,20 +250,14 @@ class ScopedReadPool(_ReadExecutor):
 
     def read_transaction(
         self,
-        *,
-        isolation: IsolationLevel | None = None,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
+        options: TxOptions | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
-        merged = _merge_scoped_settings(self._base_settings, local_settings)
+        tx_opts = _prepare_scoped_tx_options(self._base_settings, options, force_read_only=True)
         return _TxContext(
             self._rust,
             search_path=self._search_path,
             pool_mode=self._pool_mode,
-            isolation=isolation,
-            read_only=True,
-            deferrable=deferrable,
-            local_settings=merged,
+            options=tx_opts,
         )
 
     def pipeline(self) -> AbstractAsyncContextManager[ReadPipeline]:
@@ -252,51 +273,35 @@ class ScopedReadPool(_ReadExecutor):
     async def _exec_explain(
         self,
         stmt: Executable[object],
-        *,
-        disable_seqscan: bool = True,
-        analyze: bool = False,
-        buffers: bool = False,
-        generic_plan: bool = False,
-        local_settings: LocalSettings | None = None,
+        options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan:
-        if generic_plan and analyze:
-            raise ValueError("explain() cannot combine generic_plan=True with analyze=True")
-        merged = _merge_scoped_settings(self._base_settings, local_settings)
+        if not isinstance(options, ExplainOptions):
+            raise TypeError(
+                f"explain(options=...) expects an ExplainOptions instance, "
+                f"got {type(options).__name__}"
+            )
+        if options.role is not None:
+            raise ValueError(
+                "Cannot override 'role' inside a role-scoped pool view; "
+                "call pool.as_role(...) on the root Pool instead."
+            )
+        merged = _merge_scoped_settings(self._base_settings, options.local_settings)
         compiled = self._compile(stmt)
         rust_tx = await self._rust.begin(
             read_only=self._read_only_wrap,
             local_settings=list(merged.pairs),
         )
         try:
-            return await run_explain_compiled(
-                rust_tx,
-                compiled,
-                disable_seqscan=disable_seqscan,
-                analyze=analyze,
-                buffers=buffers,
-                generic_plan=generic_plan,
-            )
+            return await run_explain_compiled(rust_tx, compiled, options)
         finally:
             await rust_tx.rollback()
 
     async def explain(
         self,
         stmt: ReadQuery[object],
-        *,
-        disable_seqscan: bool = True,
-        analyze: bool = False,
-        buffers: bool = False,
-        generic_plan: bool = False,
-        local_settings: LocalSettings | None = None,
+        options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan:
-        return await self._exec_explain(
-            stmt,
-            disable_seqscan=disable_seqscan,
-            analyze=analyze,
-            buffers=buffers,
-            generic_plan=generic_plan,
-            local_settings=local_settings,
-        )
+        return await self._exec_explain(stmt, options)
 
     def trace(self) -> AbstractAsyncContextManager[Trace]:
         return trace_context(self._rust)
@@ -353,72 +358,44 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
     async def explain(
         self,
         stmt: Executable[object],
-        *,
-        disable_seqscan: bool = True,
-        analyze: bool = False,
-        buffers: bool = False,
-        generic_plan: bool = False,
-        local_settings: LocalSettings | None = None,
+        options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan:
-        return await self._exec_explain(
-            stmt,
-            disable_seqscan=disable_seqscan,
-            analyze=analyze,
-            buffers=buffers,
-            generic_plan=generic_plan,
-            local_settings=local_settings,
-        )
+        return await self._exec_explain(stmt, options)
 
     @overload
     def transaction(
         self,
+        options: TxOptions | None = None,
         *,
-        isolation: IsolationLevel | None = None,
         read_only: Literal[True],
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
 
     @overload
     def transaction(
         self,
+        options: TxOptions | None = None,
         *,
-        isolation: IsolationLevel | None = None,
         read_only: Literal[False] = False,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[Transaction]: ...
 
     @overload
     def transaction(
         self,
+        options: TxOptions | None = None,
         *,
-        isolation: IsolationLevel | None = None,
         read_only: bool,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
 
     def transaction(
         self,
+        options: TxOptions | None = None,
         *,
-        isolation: IsolationLevel | None = None,
         read_only: bool = False,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
-        merged = _merge_scoped_settings(self._base_settings, local_settings)
+        tx_opts = _prepare_scoped_tx_options(self._base_settings, options, read_only=read_only)
         return _TxContext(
             self._rust,
             search_path=self._search_path,
             pool_mode=self._pool_mode,
-            isolation=isolation,
-            read_only=read_only,
-            deferrable=deferrable,
-            local_settings=merged,
-            max_savepoints=max_savepoints,
+            options=tx_opts,
         )

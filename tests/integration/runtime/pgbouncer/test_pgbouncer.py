@@ -7,7 +7,8 @@ import pytest
 import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.migrate import CreateSchema, DropSchema, apply_ddl
-from pgdorm.runtime import DualPool, DualPoolStats, WireFlushInfo
+from pgdorm.query import StageOptions
+from pgdorm.runtime import DualPool, DualPoolStats, ExplainOptions, TxOptions, WireFlushInfo
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.integration.runtime.pgbouncer.schema import StageDeleteRows
 from tests.test_support.dorm import Guest, Species, StageGuestFeed
@@ -87,7 +88,7 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
                         peanut_points=200,
                     ),
                 ],
-                analyze=False,
+                StageOptions(analyze=False),
             )
             h1 = pipe.add(merge_stmt)
         assert tr1.rtts == 1
@@ -109,7 +110,7 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
                         peanut_points=150,
                     )
                 ],
-                analyze=False,
+                StageOptions(analyze=False),
             )
             h2 = pipe.add(merge_stmt)
         assert tr2.rtts == 1
@@ -122,7 +123,7 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
 
         from pgdorm.migrate import snapshot_from_tables
 
-        plan_select = await pool.explain(q_select, disable_seqscan=True)
+        plan_select = await pool.explain(q_select, ExplainOptions(disable_seqscan=True))
         email_uq = next(
             uq.name
             for uq in snapshot_from_tables(Guest, schema="desk").tables["guest"].unique_constraints
@@ -149,7 +150,7 @@ async def test_unnamed_prepared_statements_mode(
         # 1-RTT transaction pipeline with RLS local_settings + INSERT + COMMIT using unnamed ""
         async with (
             pool.trace() as tr_ins,
-            pool.transaction(local_settings={"app.tenant_id": "t-unnamed"}) as tx,
+            pool.transaction(TxOptions(local_settings={"app.tenant_id": "t-unnamed"})) as tx,
             tx.pipeline(commit=True) as pipe,
         ):
             h = pipe.add(
@@ -244,7 +245,9 @@ async def test_live_pgbouncer_multiplexing_and_rls_isolation(
                 tag: str = prefix,
             ) -> tuple[str, int]:
                 tenant = f"tenant-{tag}-{idx}"
-                async with active_pool.transaction(local_settings={"app.tenant_id": tenant}) as tx:
+                async with active_pool.transaction(
+                    TxOptions(local_settings={"app.tenant_id": tenant})
+                ) as tx:
                     await tx.execute(
                         pg.insert(Guest).values(
                             Guest(
@@ -430,7 +433,7 @@ async def test_dual_pool_routes_tx_and_direct_and_cleans_up_on_partial_failure(
             await dtx.stage(
                 StageDeleteRows,
                 [StageDeleteRows(email="direct-stage@dorm.test")],
-                analyze=False,
+                StageOptions(analyze=False),
             )
 
         stats = dual.stats()

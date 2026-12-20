@@ -16,7 +16,12 @@ from pgdorm.runtime._sql_cov._report_model import (
     SqlCallsite,
     SqlQueryCoverage,
 )
-from pgdorm.runtime._sql_cov._sql_cov import _STATE, SqlCoverageRecorder, _PendingProbe
+from pgdorm.runtime._sql_cov._sql_cov import (
+    _STATE,
+    SqlCoverageConfig,
+    SqlCoverageRecorder,
+    _PendingProbe,
+)
 from pgdorm.runtime._sql_cov._sql_cov_catalog import (
     SafeFunctionList,
     ensure_safe_functions,
@@ -29,6 +34,7 @@ __all__ = [
     "SqlBranch",
     "SqlBranchDelta",
     "SqlCallsite",
+    "SqlCoverageConfig",
     "SqlCoverageDiff",
     "SqlCoverageRecorder",
     "SqlCoverageReport",

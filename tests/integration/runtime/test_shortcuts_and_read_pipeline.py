@@ -6,6 +6,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
+from pgdorm.runtime import TxOptions
 from pgdorm.testing import TestDB, assert_sql_cov, sql_coverage
 from tests.test_support.dorm import Guest, Region, SecurityAlert
 from tests.test_support.factories import seed_full_dorm
@@ -113,14 +114,14 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
 
     # 6. Single-row keyed update — hit AND miss for every form!
     bump_patch = pg.Patch(Guest, peanut_points=55)
-    upd_pk = await dorm_db.update(bump_patch, jumbo.guest_id)
+    upd_pk = await dorm_db.update(jumbo.guest_id, bump_patch)
     assert upd_pk.peanut_points == 55
     with pytest.raises(pg.NoResultError):
-        await dorm_db.update(bump_patch, miss_id)
+        await dorm_db.update(miss_id, bump_patch)
 
     upd_by = await dorm_db.update(
-        bump_patch,
         created.email,
+        bump_patch,
         by=Guest.email,
         into=_GuestSummary,
         tag="runtime.upd_by_email",
@@ -128,8 +129,8 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
     assert upd_by == _GuestSummary(guest_id=created.guest_id, email=created.email, peanut_points=55)
     with pytest.raises(pg.NoResultError):
         await dorm_db.update(
-            bump_patch,
             miss_email,
+            bump_patch,
             by=Guest.email,
             into=_GuestSummary,
             tag="runtime.upd_by_email",
@@ -144,15 +145,15 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
     # Pipeline.update (1 RTT) for hit & miss
     async with dorm_db.trace() as tr_upd, dorm_db.pipeline() as wpipe:
         h_upd_hit = wpipe.update(
-            pg.Patch(Guest, peanut_points=88),
             piped_summary.email,
+            pg.Patch(Guest, peanut_points=88),
             by=Guest.email,
             into=_GuestSummary,
             tag="runtime.upd_by_email",
         )
         h_upd_miss = wpipe.update(
-            pg.Patch(Guest, peanut_points=88),
             miss_email,
+            pg.Patch(Guest, peanut_points=88),
             by=Guest.email,
             into=_GuestSummary,
             tag="runtime.upd_by_email",
@@ -266,7 +267,7 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
     tenant_setting = pg.setting("app.tenant_id", str)
     async with (
         dorm_db.trace() as tr_rtx_fused,
-        dorm_db.read_transaction(local_settings={tenant_setting: "DE"}) as rtx_fused,
+        dorm_db.read_transaction(TxOptions(local_settings={tenant_setting: "DE"})) as rtx_fused,
     ):
         async with rtx_fused.pipeline(commit=True) as rpipe_fused:
             h_tenant = rpipe_fused.scalar(tenant_setting.current(missing_ok=False))

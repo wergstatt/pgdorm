@@ -127,14 +127,14 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     assert "RETURNING guest_id, email" in ins_into.sql
     assert "/* op:guests.summary */" in ins_into.sql
 
-    # Keyed single-row update(patch, key, *, by=, into=, tag=)
+    # Keyed single-row update(target, patch, *, by=, into=, tag=)
     patch = pg.Patch(Guest, peanut_points=10)
-    upd_pk = pg.compile(sc.build_update_stmt(patch, 7, tag="guests.bump"))
+    upd_pk = pg.compile(sc.build_update_stmt(7, patch, tag="guests.bump"))
     assert "WHERE guest_id = $2" in upd_pk.sql
     assert "/* op:guests.bump */" in upd_pk.sql
 
     upd_by = pg.compile(
-        sc.build_update_stmt(patch, "a@b.org", by=Guest.email, into=_GuestSummary, tag="guests.uq")
+        sc.build_update_stmt("a@b.org", patch, by=Guest.email, into=_GuestSummary, tag="guests.uq")
     )
     assert "WHERE email = $2" in upd_by.sql
     assert "RETURNING guest_id, email" in upd_by.sql
@@ -158,17 +158,19 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
 
     # update() guardrails
     with pytest.raises(pg.QueryBuildError, match="key cannot be None"):
-        sc.build_update_stmt(patch, None)
+        sc.build_update_stmt(None, patch)
     with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
-        sc.build_update_stmt(pg.Patch(DoorEvent, granted=True), 1)
+        sc.build_update_stmt(1, pg.Patch(DoorEvent, granted=True))
     with pytest.raises(pg.QueryBuildError, match="expects a Table column"):
-        sc.build_update_stmt(patch, "a@b.org", by="email")  # ty: ignore[invalid-argument-type]
+        sc.build_update_stmt("a@b.org", patch, by="email")  # ty: ignore[invalid-argument-type]
     with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
-        sc.build_update_stmt(patch, "A", by=Guest.first_name)
+        sc.build_update_stmt("A", patch, by=Guest.first_name)
     with pytest.raises(pg.QueryBuildError, match="does not belong to patch target"):
-        sc.build_update_stmt(patch, "EU", by=Region.code)
+        sc.build_update_stmt("EU", patch, by=Region.code)
     with pytest.raises(pg.QueryBuildError, match="does not accept by="):
         sc.build_update_stmt(g_inst, patch, by=Guest.email)
+    with pytest.raises(pg.QueryBuildError, match="instead of update\\(patch, key\\)"):
+        sc.build_update_stmt(patch, 7)
     with pytest.raises(pg.QueryBuildError, match="expects a Patch"):
         sc.build_update_stmt(g_inst, 123)
     with pytest.raises(pg.QueryBuildError, match="table mismatch"):
@@ -187,8 +189,8 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     unsaved = Guest(email="a@b.org", first_name="A", last_name="B")
     with pytest.raises(pg.QueryBuildError, match="unset primary key"):
         sc.build_update_stmt(unsaved, patch)
-    with pytest.raises(pg.QueryBuildError, match=r"expects \(Patch, key\) or \(Table, Patch\)"):
-        sc.build_update_stmt("bad", patch)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pg.QueryBuildError, match="expects a Patch"):
+        sc.build_update_stmt("bad", "not-a-patch")
 
     # PipeHandle scalar / scalar_or_none (both tuple-unwrapped and pre-unwrapped)
     h_tup: PipeHandle[tuple[int]] = PipeHandle()

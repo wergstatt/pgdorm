@@ -3,7 +3,7 @@ from typing import assert_type
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from pgdorm.runtime import DualPool, RetryPolicy
+from pgdorm.runtime import DualPool, ExplainOptions, RetryPolicy, TxOptions
 from tests.test_support.dorm import Dormitory, RatePlan
 
 
@@ -12,9 +12,11 @@ async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
     assert_type(ref, int)
 
     async with pool.transaction(
-        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
-        local_settings={"app.tenant_id": "DE"},
-        max_savepoints=64,
+        TxOptions(
+            isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+            local_settings={"app.tenant_id": "DE"},
+            max_savepoints=64,
+        )
     ) as tx:
         assert_type(tx, pg.Transaction)
 
@@ -64,7 +66,9 @@ async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
     # tx.explain() & Pool/ReadPool/Scoped explain() typing
     app_role = pg.Role("app_reader")
     assert_type(
-        await pool.explain(pg.select(Dormitory), local_settings={"app.x": "1"}, role=app_role),
+        await pool.explain(
+            pg.select(Dormitory), ExplainOptions(local_settings={"app.x": "1"}, role=app_role)
+        ),
         pgt.ExplainPlan,
     )
     scoped = pool.as_role(app_role)
@@ -109,7 +113,7 @@ async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
     await pool.scalars(q_two)  # ty: ignore[invalid-argument-type]
     await pool.scalars(pg.select(Dormitory))  # ty: ignore[invalid-argument-type]
 
-    async with pool.read_transaction(local_settings={"app.tenant_id": "DE"}) as rtx:
+    async with pool.read_transaction(TxOptions(local_settings={"app.tenant_id": "DE"})) as rtx:
         assert_type(rtx, pgt.ReadTransaction)
         assert_type(await rtx.scalars(q_ids), list[int])
         await rtx.scalars(ins_id)  # ty: ignore[invalid-argument-type]

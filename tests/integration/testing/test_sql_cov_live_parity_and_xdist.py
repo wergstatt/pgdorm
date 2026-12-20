@@ -11,6 +11,7 @@ import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
     SqlBranchKind,
+    SqlCoverageConfig,
     SqlCoverageRecorder,
     TestDB,
     sql_coverage,
@@ -80,7 +81,7 @@ async def test_sql_coverage_static_vs_live_parity_across_executors(
     assert static_in_unbound.shape_hash == static_in_bound.shape_hash
     assert static_in_unbound.branches == static_in_bound.branches
 
-    with SqlCoverageRecorder(capture_probe_sql=True) as cov:
+    with SqlCoverageRecorder(SqlCoverageConfig(capture_probe_sql=True)) as cov:
         await dorm_db.all(sel_q)
         await dorm_db.one(prep_q.bind(email=guest.email))
         await dorm_db.all(prep_in.bind(ids=[guest.guest_id]))
@@ -212,10 +213,10 @@ async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
     await dorm_db.insert(MaintenanceTask(room_id=room.room_id, summary="Fix tap", done=False))
 
     with sql_coverage() as cov:
-        # 1. Shortcut update(Patch, key): only DML_MATCH branches (no redundant PK WHERE branches).
-        await dorm_db.update(pg.Patch(Guest, peanut_points=99), g.guest_id, tag="sc.upd")
+        # 1. Shortcut update(key, Patch): only DML_MATCH branches (no redundant PK WHERE branches).
+        await dorm_db.update(g.guest_id, pg.Patch(Guest, peanut_points=99), tag="sc.upd")
         with pytest.raises(pg.NoResultError):
-            await dorm_db.update(pg.Patch(Guest, peanut_points=100), -999, tag="sc.upd")
+            await dorm_db.update(-999, pg.Patch(Guest, peanut_points=100), tag="sc.upd")
 
         # 2. update_versioned: emits OPTIMISTIC_LOCK (matched + conflict).
         fresh = await dorm_db.update_versioned(note, pg.Patch(FrontDeskNote, message="Updated"))

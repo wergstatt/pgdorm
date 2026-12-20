@@ -1,5 +1,6 @@
 from pgdorm.runtime._exec import (
     Connection,
+    ExplainOptions,
     KeyedFixpointResult,
     LocalSettings,
     PipeHandle,
@@ -9,7 +10,9 @@ from pgdorm.runtime._exec import (
     RowStream,
     ScopedPool,
     ScopedReadPool,
+    StageOptions,
     Transaction,
+    TxOptions,
 )
 from pgdorm.runtime._pool import (
     DualPool,
@@ -19,20 +22,24 @@ from pgdorm.runtime._pool import (
     ReadPool,
     RetryPolicy,
 )
-from pgdorm.runtime._primitives import (
+lazy from pgdorm.runtime._pool import DoctorCheck, DoctorReport, doctor
+lazy from pgdorm.runtime._primitives import (
     ExecutedStmtInfo,
     ExplainPlan,
+    Listener,
+    Notification,
     NPlusOnePattern,
     PlanNode,
+    PoolStats,
+    TelemetryHook,
     Trace,
     WireFlushInfo,
 )
-lazy from pgdorm.runtime._pool import DoctorCheck, DoctorReport, doctor
-lazy from pgdorm.runtime._primitives import Listener, Notification, PoolStats, TelemetryHook
 lazy from pgdorm.runtime._sql_cov import (
     SqlBranch,
     SqlBranchDelta,
     SqlCallsite,
+    SqlCoverageConfig,
     SqlCoverageDiff,
     SqlCoverageRecorder,
     SqlCoverageReport,
@@ -48,6 +55,7 @@ __all__ = [
     "DualPool",
     "DualPoolStats",
     "ExecutedStmtInfo",
+    "ExplainOptions",
     "ExplainPlan",
     "KeyedFixpointResult",
     "Listener",
@@ -70,14 +78,17 @@ __all__ = [
     "SqlBranch",
     "SqlBranchDelta",
     "SqlCallsite",
+    "SqlCoverageConfig",
     "SqlCoverageDiff",
     "SqlCoverageRecorder",
     "SqlCoverageReport",
     "SqlQueryCoverage",
     "SqlReportTargets",
+    "StageOptions",
     "TelemetryHook",
     "Trace",
     "Transaction",
+    "TxOptions",
     "WireFlushInfo",
     "doctor",
     "inspect_coverage",

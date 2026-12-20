@@ -8,6 +8,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import Range
+from pgdorm.runtime import ExplainOptions
 from pgdorm.testing import (
     TestDB,
 )
@@ -78,7 +79,7 @@ async def test_uuidv7_virtual_generated_and_returning_old_new(
         .returning(pg.old(Guest.full_name), pg.new(Guest.full_name))
         .tag("pg18.update_guest_returning_old_new")
     )
-    assert await pg_db.explain(q_upd_old_new, disable_seqscan=True) is not None
+    assert await pg_db.explain(q_upd_old_new, ExplainOptions(disable_seqscan=True)) is not None
 
 
 async def test_temporal_without_overlaps_and_range_codec(dorm_db: TestDB) -> None:
@@ -124,7 +125,7 @@ async def test_temporal_without_overlaps_and_range_codec(dorm_db: TestDB) -> Non
         adjacent,
     ]
 
-    plan_overlap = await dorm_db.explain(q_overlap, disable_seqscan=True)
+    plan_overlap = await dorm_db.explain(q_overlap, ExplainOptions(disable_seqscan=True))
     plan_overlap.assert_no_seq_scan()
     plan_overlap.assert_uses_index(tpk_name)
 

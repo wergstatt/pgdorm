@@ -4,7 +4,8 @@ from uuid import UUID
 
 from pgdorm.enums import CheckStatus, OnCommit, PoolMode
 from pgdorm.model import Col, JsonObject, Table, col
-from pgdorm.query import func, lit, new, old, select, select_expr, update
+from pgdorm.query import StageOptions, func, lit, new, old, select, select_expr, update
+from pgdorm.runtime._exec import ExplainOptions, TxOptions
 from pgdorm.runtime._pool._pool import Pool
 from pgdorm.runtime._pool._read_pool import ReadPool
 from pgdorm.runtime._primitives import PgExtension, PgNamespace
@@ -193,7 +194,7 @@ async def _probe_read_checks(pool: ReadPool) -> tuple[list[DoctorCheck], list[Do
     generated_uuid = h_uuid.scalar()
     uuid_ok = isinstance(generated_uuid, UUID) and generated_uuid.version == 7
     cat_rows = h_cat.all()
-    plan = await pool.explain(select_expr(lit(1)), disable_seqscan=False)
+    plan = await pool.explain(select_expr(lit(1)), ExplainOptions(disable_seqscan=False))
     installed = {row.extname: row.extversion for row in h_ext.all()}
     ext_summary = (
         ", ".join(f"{k} {v}" for k, v in sorted(installed.items()))
@@ -256,7 +257,7 @@ async def _probe_prepared_and_rls(pool: ReadPool) -> list[DoctorCheck]:
         )
 
     async with (
-        pool.read_transaction(local_settings={"pgdorm.doctor_probe": "ok"}) as tx,
+        pool.read_transaction(TxOptions(local_settings={"pgdorm.doctor_probe": "ok"})) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         h_probe = pipe.scalar(select_expr(func("current_setting", "pgdorm.doctor_probe", True)))
@@ -284,7 +285,7 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
                         PgdormDoctorStage(code="probe-a", val=1),
                         PgdormDoctorStage(code="probe-b", val=2),
                     ],
-                    analyze=False,
+                    StageOptions(analyze=False),
                 )
                 h_hit = pipe.add(
                     update(PgdormDoctorStage)

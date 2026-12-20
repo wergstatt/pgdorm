@@ -30,7 +30,7 @@ def test_compile_lock_table_batch_rules_and_ordering() -> None:
     qs = compile_lock_table_batch(
         (Room, Booking, CardPayment),
         mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE,
-        timeout="2s",
+        timeout=2.0,
     )
     assert len(qs) == 2
     assert "set_config($1, $2, $3)" in qs[0].sql
@@ -61,16 +61,22 @@ def test_compile_lock_table_batch_rules_and_ordering() -> None:
         compile_lock_table_batch((SecurityDeskLog,), mode=pg.enums.TableLockMode.SHARE, nowait=True)
     with pytest.raises(ValueError, match="cannot combine timeout= with nowait=True"):
         compile_lock_table_batch(
-            (Room,), mode=pg.enums.TableLockMode.SHARE, timeout="1s", nowait=True
+            (Room,), mode=pg.enums.TableLockMode.SHARE, timeout=1.0, nowait=True
         )
     with pytest.raises(ValueError, match=r"requires either timeout=.* or nowait=True"):
         compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE)
     with pytest.raises(ValueError, match="ACCESS_EXCLUSIVE requires a non-empty reason"):
         compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.ACCESS_EXCLUSIVE, nowait=True)
-    with pytest.raises(ValueError, match="> 0ms"):
-        compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE, timeout=timedelta(0))
-    with pytest.raises(ValueError, match="non-empty PostgreSQL duration"):
-        compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE, timeout="   ")
+    for bad_dur in (0, -1.0, float("nan"), float("inf"), timedelta(0), timedelta(seconds=-1)):
+        with pytest.raises(ValueError, match="positive finite duration"):
+            compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE, timeout=bad_dur)
+    for bad_type in ("2s", "   ", True, False):
+        with pytest.raises(TypeError, match="float seconds or timedelta"):
+            compile_lock_table_batch(
+                (Room,),
+                mode=pg.enums.TableLockMode.SHARE,
+                timeout=bad_type,  # ty: ignore[invalid-argument-type]
+            )
 
 
 def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:

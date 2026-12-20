@@ -89,6 +89,23 @@ class _PendingProbe:
     prepared: PreparedQuery[object] | None = None
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlCoverageConfig:
+    """Configuration for `SqlCoverageRecorder` and `pgdorm.testing.sql_coverage`."""
+
+    sources: Sequence[str] = ()
+    include_internal: bool = False
+    capture_probe_sql: bool = False
+    root: Path | str | None = None
+    strict: bool = False
+    include_unexecuted_prepared: bool = False
+    exact_counts: bool = False
+    omit: Sequence[str] = ()
+
+
+_DEFAULT_SQL_COV_CONFIG = SqlCoverageConfig()
+
+
 class SqlCoverageRecorder:
     """Collects structural SQL AST branch coverage across executed pgdorm queries."""
 
@@ -108,27 +125,23 @@ class SqlCoverageRecorder:
         "_strict",
     )
 
-    def __init__(
-        self,
-        *,
-        sources: Sequence[str] = (),
-        include_internal: bool = False,
-        capture_probe_sql: bool = False,
-        root: Path | str | None = None,
-        strict: bool = False,
-        include_unexecuted_prepared: bool = False,
-        exact_counts: bool = False,
-        omit: Sequence[str] = (),
-    ) -> None:
-        self._source_roots = _resolve_source_roots(sources)
-        self._sources = tuple(sources)
-        self._omit = _normalize_omit_globs(omit)
-        self._include_internal = include_internal
-        self._capture_probe_sql = capture_probe_sql
-        self._root = _norm_path(str(root)) if root is not None else _norm_path(str(Path.cwd()))
-        self._strict = strict
-        self._include_unexecuted_prepared = include_unexecuted_prepared
-        self._exact_counts = exact_counts
+    def __init__(self, config: SqlCoverageConfig = _DEFAULT_SQL_COV_CONFIG) -> None:
+        if not isinstance(config, SqlCoverageConfig):
+            raise TypeError(
+                f"SqlCoverageRecorder expects a SqlCoverageConfig instance, "
+                f"got {type(config).__name__}"
+            )
+        self._source_roots = _resolve_source_roots(config.sources)
+        self._sources = tuple(config.sources)
+        self._omit = _normalize_omit_globs(config.omit)
+        self._include_internal = config.include_internal
+        self._capture_probe_sql = config.capture_probe_sql
+        self._root = (
+            _norm_path(str(config.root)) if config.root is not None else _norm_path(str(Path.cwd()))
+        )
+        self._strict = config.strict
+        self._include_unexecuted_prepared = config.include_unexecuted_prepared
+        self._exact_counts = config.exact_counts
         self._entries: dict[str, _MutableQueryEntry] = {}
         self._executed_prepared: WeakSet[PreparedQuery[object]] = WeakSet()
         self._ctx_tokens: list[Token[tuple[SqlCoverageRecorder, ...]]] = []

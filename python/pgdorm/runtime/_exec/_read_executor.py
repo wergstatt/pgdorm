@@ -201,13 +201,7 @@ class _ReadExecutor:
     async def scalars[T](self, stmt: ReadQuery[tuple[T]]) -> list[T]:
         return await self._exec_scalars(stmt)
 
-    @overload
-    async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
-
-    @overload
-    async def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> T | None: ...
-
-    async def get[T: Table](self, table: type[T] | ColBase, pk_value: object) -> T | None:
+    async def _exec_get[T: Table](self, table: type[T] | ColBase, pk_value: object) -> T | None:
         self._ensure_open()
         hydrate_tbl, stmt, bound = prepare_get_query(table, pk_value, search_path=self._search_path)
         compiled, pending = await _probe_compiled(
@@ -221,6 +215,38 @@ class _ReadExecutor:
             self._rust, pending, self._fetch_compiled(compiled, hydrate_cls=hydrate_tbl)
         )
         return rows[0] if rows else None
+
+    @overload
+    async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
+
+    @overload
+    async def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> T | None: ...
+
+    async def get[T: Table](self, table: type[T] | ColBase, pk_value: object) -> T | None:
+        return await self._exec_get(table, pk_value)
+
+    async def _exec_exists(
+        self,
+        target: Select[object] | type[Table] | ColBase,
+        value: object = None,
+        *,
+        has_value: bool = False,
+    ) -> bool:
+        self._ensure_open()
+        stmt, bound = prepare_exists_query(
+            target, value, has_value=has_value, search_path=self._search_path
+        )
+        compiled, pending = await _probe_compiled(
+            self._rust,
+            stmt,
+            bound,
+            search_path=self._search_path,
+            active_role=self._active_role,
+        )
+        rows: list[tuple[bool]] = await _run_with_probe(
+            self._rust, pending, self._fetch_compiled(compiled, hydrate_cls=None)
+        )
+        return bool(pick_one(rows)[0])
 
     @overload
     async def exists(self, stmt: Select[object], /) -> bool: ...
@@ -237,21 +263,7 @@ class _ReadExecutor:
         value: object = _MISSING,
         /,
     ) -> bool:
-        self._ensure_open()
-        stmt, bound = prepare_exists_query(
-            target, value, has_value=(value is not _MISSING), search_path=self._search_path
-        )
-        compiled, pending = await _probe_compiled(
-            self._rust,
-            stmt,
-            bound,
-            search_path=self._search_path,
-            active_role=self._active_role,
-        )
-        rows: list[tuple[bool]] = await _run_with_probe(
-            self._rust, pending, self._fetch_compiled(compiled, hydrate_cls=None)
-        )
-        return bool(pick_one(rows)[0])
+        return await self._exec_exists(target, value, has_value=(value is not _MISSING))
 
     def _stream_compiled[RetT](
         self,

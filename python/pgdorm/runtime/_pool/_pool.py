@@ -3,11 +3,14 @@ import random
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import ClassVar, Literal, cast, overload
 
-from pgdorm._pgdorm import RetryablePgError, RustCompiledDdl
-from pgdorm.enums import IsolationLevel, OnCommit, PoolMode
+from pgdorm._pgdorm import PostgresError, RetryablePgError, RustCompiledDdl
+from pgdorm.enums import OnCommit, PoolMode
 from pgdorm.model import (
+    AnyTable,
+    Extension,
     PartitionBounds,
     RegistryItem,
     Role,
@@ -25,29 +28,33 @@ from pgdorm.query import (
 )
 from pgdorm.query import cast as sql_cast
 from pgdorm.runtime._exec import (
+    ExplainOptions,
     LocalSettings,
     Pipeline,
     ReadTransaction,
     ScopedPool,
     Transaction,
+    TxOptions,
     _PipelineContext,
     _TxContext,
     _WriteExecutor,
     build_create_all_batch,
     drop_all_tables,
+    ensure_roles_exist,
     execute_create_all_batch,
     extract_registry_extensions,
     extract_registry_roles,
+    is_role_exists_race,
     needs_rbac_bootstrap,
-    prepare_rbac_bootstrap_ddls,
-    prepare_tx_settings,
+    prepare_rbac_bootstrap_plan,
+    resolve_tx_options,
     unpack_schema_targets,
     validate_retry_args,
 )
 from pgdorm.runtime._pool._partitions import execute_detach_partition
-from pgdorm.runtime._pool._read_pool import ReadPool
-from pgdorm.runtime._primitives import ExplainPlan, compile_create_partitions_batch
-lazy from pgdorm.runtime._primitives import Listener, build_payload_decoder
+from pgdorm.runtime._pool._read_pool import _DEFAULT_EXPLAIN_OPTIONS, ReadPool
+from pgdorm.runtime._primitives import compile_create_partitions_batch
+lazy from pgdorm.runtime._primitives import ExplainPlan, Listener, build_payload_decoder
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -55,8 +62,8 @@ class RetryPolicy:
     """Retry and exponential-backoff configuration for `Pool.retry_transaction(...)`."""
 
     max_attempts: int = 3
-    base_delay: float = 0.05
-    max_delay: float = 1.0
+    base_delay: float | timedelta = 0.05
+    max_delay: float | timedelta = 1.0
 
     def __post_init__(self) -> None:
         validate_retry_args(self.max_attempts, self.base_delay, self.max_delay)
@@ -131,6 +138,37 @@ class Pool(_WriteExecutor, ReadPool):
     async def _debug_leave_conn_in_tx(self) -> None:
         await self._rust._debug_leave_conn_in_tx()
 
+    async def _run_create_all_batch(
+        self,
+        phys: tuple[AnyTable, ...],
+        roles: tuple[Role, ...],
+        extensions: tuple[Extension, ...],
+        role_ddls: tuple[RustCompiledDdl, ...],
+        other_ddls: tuple[RustCompiledDdl, ...],
+    ) -> list[str]:
+        batch = build_create_all_batch(
+            phys, search_path=self._search_path, extensions=extensions, prefix_ddls=role_ddls
+        )
+        for ddl in other_ddls:
+            batch.add(ddl)
+        try:
+            async with self.transaction() as tx:
+                return await execute_create_all_batch(tx, batch)
+        except PostgresError as err:
+            if not role_ddls or not is_role_exists_race(err, role_sqls={d.sql for d in role_ddls}):
+                raise
+        await ensure_roles_exist(self._rust, role_ddls)
+        _, other_ddls = await prepare_rbac_bootstrap_plan(
+            self._rust, phys, roles, search_path=self._search_path
+        )
+        retry_batch = build_create_all_batch(
+            phys, search_path=self._search_path, extensions=extensions
+        )
+        for ddl in other_ddls:
+            retry_batch.add(ddl)
+        async with self.transaction() as tx:
+            return await execute_create_all_batch(tx, retry_batch)
+
     async def create_all(self, *tables: RegistryItem) -> list[str]:
         phys = unpack_schema_targets(tables, method_name="create_all")
         roles = extract_registry_roles(tables)
@@ -144,18 +182,16 @@ class Pool(_WriteExecutor, ReadPool):
                 "incompatible with pool_mode=PoolMode.TRANSACTION; use "
                 "temp=OnCommit.DROP instead."
             )
-        batch = build_create_all_batch(phys, search_path=self._search_path, extensions=extensions)
+        role_ddls: tuple[RustCompiledDdl, ...] = ()
+        other_ddls: tuple[RustCompiledDdl, ...] = ()
         if needs_rbac_bootstrap(phys, roles):
-            rbac_ddls = await prepare_rbac_bootstrap_ddls(
+            role_ddls, other_ddls = await prepare_rbac_bootstrap_plan(
                 self._rust,
                 phys,
                 roles,
                 search_path=self._search_path,
             )
-            for ddl in rbac_ddls:
-                batch.add(ddl)
-        async with self.transaction() as tx:
-            return await execute_create_all_batch(tx, batch)
+        return await self._run_create_all_batch(phys, roles, extensions, role_ddls, other_ddls)
 
     async def simulate_scale(
         self,
@@ -299,81 +335,78 @@ class Pool(_WriteExecutor, ReadPool):
     async def explain(
         self,
         stmt: Executable[object],
-        *,
-        disable_seqscan: bool = True,
-        analyze: bool = False,
-        buffers: bool = False,
-        generic_plan: bool = False,
-        local_settings: LocalSettings | None = None,
-        role: Role | None = None,
+        options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan:
-        return await self._exec_explain(
-            stmt,
-            disable_seqscan=disable_seqscan,
-            analyze=analyze,
-            buffers=buffers,
-            generic_plan=generic_plan,
-            local_settings=local_settings,
-            role=role,
-        )
+        return await self._exec_explain(stmt, options)
 
     @overload
     def transaction(
         self,
+        options: TxOptions | None = None,
         *,
-        isolation: IsolationLevel | None = None,
         read_only: Literal[True],
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
         role: Role | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
 
     @overload
     def transaction(
         self,
+        options: TxOptions | None = None,
         *,
-        isolation: IsolationLevel | None = None,
         read_only: Literal[False] = False,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
         role: Role | None = None,
     ) -> AbstractAsyncContextManager[Transaction]: ...
 
     @overload
     def transaction(
         self,
+        options: TxOptions | None = None,
         *,
-        isolation: IsolationLevel | None = None,
         read_only: bool,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
         role: Role | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
 
     def transaction(
         self,
+        options: TxOptions | None = None,
         *,
-        isolation: IsolationLevel | None = None,
         read_only: bool = False,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
         role: Role | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
-        prepared = prepare_tx_settings(local_settings, role=role)
+        resolved = resolve_tx_options(options, read_only=read_only, role=role)
         return _TxContext(
             self._rust,
             search_path=self._search_path,
             pool_mode=self._pool_mode,
-            isolation=isolation,
-            read_only=read_only,
-            deferrable=deferrable,
-            local_settings=prepared,
-            max_savepoints=max_savepoints,
+            options=resolved,
         )
+
+    async def _exec_retry_transaction[R](
+        self,
+        fn: Callable[[ReadTransaction], Awaitable[R]] | Callable[[Transaction], Awaitable[R]],
+        *,
+        retry: RetryPolicy = _DEFAULT_RETRY,
+        options: TxOptions | None = None,
+        read_only: bool = False,
+        role: Role | None = None,
+    ) -> R:
+        if not isinstance(retry, RetryPolicy):
+            raise TypeError(f"retry must be a RetryPolicy instance, got {type(retry).__name__}")
+        base_s, max_s = validate_retry_args(retry.max_attempts, retry.base_delay, retry.max_delay)
+        for attempt in range(1, retry.max_attempts + 1):
+            try:
+                async with self.transaction(options, read_only=read_only, role=role) as tx:
+                    # typing-boundary: overload correlates read_only bool with tx callback type
+                    return await cast(Callable[[ReadTransaction], Awaitable[R]], fn)(tx)
+            except RetryablePgError:
+                if attempt == retry.max_attempts:
+                    raise
+                if base_s > 0 and max_s > 0:
+                    cap = min(max_s, base_s * (2 ** (attempt - 1)))
+                    await asyncio.sleep(random.uniform(0.0, cap))  # noqa: S311 — backoff jitter
+        raise AssertionError(
+            "unreachable"
+        )  # pragma: no cover - max_attempts >= 1 always exits loop
 
     @overload
     async def retry_transaction[R](
@@ -381,11 +414,8 @@ class Pool(_WriteExecutor, ReadPool):
         fn: Callable[[ReadTransaction], Awaitable[R]],
         *,
         retry: RetryPolicy = _DEFAULT_RETRY,
-        isolation: IsolationLevel | None = None,
+        options: TxOptions | None = None,
         read_only: Literal[True],
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
         role: Role | None = None,
     ) -> R: ...
 
@@ -395,11 +425,8 @@ class Pool(_WriteExecutor, ReadPool):
         fn: Callable[[Transaction], Awaitable[R]],
         *,
         retry: RetryPolicy = _DEFAULT_RETRY,
-        isolation: IsolationLevel | None = None,
+        options: TxOptions | None = None,
         read_only: Literal[False] = False,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
         role: Role | None = None,
     ) -> R: ...
 
@@ -408,33 +435,10 @@ class Pool(_WriteExecutor, ReadPool):
         fn: Callable[[ReadTransaction], Awaitable[R]] | Callable[[Transaction], Awaitable[R]],
         *,
         retry: RetryPolicy = _DEFAULT_RETRY,
-        isolation: IsolationLevel | None = None,
+        options: TxOptions | None = None,
         read_only: bool = False,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
         role: Role | None = None,
     ) -> R:
-        if not isinstance(retry, RetryPolicy):
-            raise TypeError(f"retry must be a RetryPolicy instance, got {type(retry).__name__}")
-        for attempt in range(1, retry.max_attempts + 1):
-            try:
-                async with self.transaction(
-                    isolation=isolation,
-                    read_only=read_only,
-                    deferrable=deferrable,
-                    local_settings=local_settings,
-                    max_savepoints=max_savepoints,
-                    role=role,
-                ) as tx:
-                    # typing-boundary: overload correlates read_only bool with tx callback type
-                    return await cast(Callable[[ReadTransaction], Awaitable[R]], fn)(tx)
-            except RetryablePgError:
-                if attempt == retry.max_attempts:
-                    raise
-                if retry.base_delay > 0 and retry.max_delay > 0:
-                    cap = min(retry.max_delay, retry.base_delay * (2 ** (attempt - 1)))
-                    await asyncio.sleep(random.uniform(0.0, cap))  # noqa: S311 — backoff jitter
-        raise AssertionError(
-            "unreachable"
-        )  # pragma: no cover - max_attempts >= 1 always exits loop
+        return await self._exec_retry_transaction(
+            fn, retry=retry, options=options, read_only=read_only, role=role
+        )
