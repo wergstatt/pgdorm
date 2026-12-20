@@ -1655,6 +1655,14 @@ class RustPool:
     ) -> None: ...
     def stats(self) -> RustPoolStats: ...
     def execute_ddl(self, ddl: RustCompiledDdl) -> Awaitable[None]: ...
+    def copy_in(
+        self,
+        schema: _PgIdent | None,
+        table: _PgIdent,
+        columns: list[_PgIdent],
+        column_types: list[RustPgType],
+        column_arrays: list[list[_PgValue]],
+    ) -> Awaitable[int]: ...
     def _debug_leave_conn_in_tx(self) -> Awaitable[None]: ...
     def execute_compiled(
         self, query: RustCompiledQuery, hydrate_cls: _HydrateTarget = None
@@ -1725,6 +1733,14 @@ class RustTx:
         hydrate_classes: Sequence[_HydrateTarget] | None = None,
     ) -> Awaitable[list[tuple[list[_HydrateRow], int]]]: ...
     def execute_ddl(self, ddl: RustCompiledDdl) -> Awaitable[None]: ...
+    def copy_in(
+        self,
+        schema: _PgIdent | None,
+        table: _PgIdent,
+        columns: list[_PgIdent],
+        column_types: list[RustPgType],
+        column_arrays: list[list[_PgValue]],
+    ) -> Awaitable[int]: ...
     def explain_compiled(
         self,
         query: RustCompiledQuery,

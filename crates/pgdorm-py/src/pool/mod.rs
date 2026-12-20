@@ -15,7 +15,7 @@ use pgdorm_wire::{
 };
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyString;
+use pyo3::types::{PyList, PyString};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::ddl::PyCompiledDdl;
@@ -384,6 +384,19 @@ impl PyPool {
 
     fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
         self.target(py)?.execute_ddl(py, ddl)
+    }
+
+    fn copy_in<'py>(
+        &self,
+        py: Python<'py>,
+        schema: Option<String>,
+        table: String,
+        columns: Vec<String>,
+        column_types: &Bound<'py, PyList>,
+        column_arrays: &Bound<'py, PyList>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.target(py)?
+            .copy_in(py, schema, table, columns, column_types, column_arrays)
     }
 
     /// Whitebox test helper: leave a checked-out connection inside an unclosed tx (`tx_status='T'`)

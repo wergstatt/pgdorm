@@ -11,7 +11,7 @@ use crate::query::compose::{parse_on_conflict, parse_returning_items};
 use crate::query::specs::{PyInsertManySpec, PyInsertValueSpec};
 use crate::query::PyCompiledQuery;
 
-pub(super) fn parse_typed_column_arrays<'py>(
+pub(crate) fn parse_typed_column_arrays<'py>(
     table: &str,
     columns: &[String],
     column_types: impl ExactSizeIterator<Item = Bound<'py, PyAny>>,
