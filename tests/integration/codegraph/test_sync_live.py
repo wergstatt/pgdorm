@@ -286,20 +286,21 @@ async def test_sync_conflict_update_and_absent_delete_live(pg_db: TestDB) -> Non
     # Re-emitting an existing symbol_key from another changed file hits ON CONFLICT DO UPDATE.
     stats = await cg.sync_delta_extraction(
         pool,
-        repo_key="r",
+        scope=cg.WorkspaceScope(repo_key="r", workspace="main"),
         root_path="/repo",
-        workspace="main",
-        present_paths=frozenset({"a.py", "b.py"}),
-        changed_files=(_FileRec(file_path="b.py", content_hash="hb2"),),
-        symbols=(
-            _SymbolRec(
-                file_path="b.py",
-                symbol_key="a.py::a",
-                name="a",
-                qualified_name="b.a",
+        delta=cg.DeltaBatch(
+            present_paths=frozenset({"a.py", "b.py"}),
+            changed_files=(_FileRec(file_path="b.py", content_hash="hb2"),),
+            symbols=(
+                _SymbolRec(
+                    file_path="b.py",
+                    symbol_key="a.py::a",
+                    name="a",
+                    qualified_name="b.a",
+                ),
             ),
+            edges=(),
         ),
-        edges=(),
     )
     assert stats.symbols_written == 1
     owner_row = await pool.one(

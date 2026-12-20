@@ -11,7 +11,7 @@ from pgdorm.codegraph._extract import (
     extract_incremental,
     extract_repository,
 )
-from pgdorm.codegraph._query._overlay import WorkspaceScope, resolve_workspace_scope
+from pgdorm.codegraph._query._overlay import ResolvedWorkspace, resolve_workspace_scope
 from pgdorm.codegraph._schema import GraphFile, SymbolNode
 from pgdorm.codegraph._sync import (
     ExistingFileMetaProto,
@@ -21,6 +21,7 @@ from pgdorm.codegraph._sync import (
     SeedSymbolProto,
     SeedSymbolSeed,
     SyncStats,
+    WorkspaceScope,
     detect_workspace_context,
     sync_delta_extraction,
     sync_extraction,
@@ -93,7 +94,7 @@ def _default_extract_incremental(
 
 async def _load_effective_seed(
     pool: Pool,
-    scope: WorkspaceScope,
+    scope: ResolvedWorkspace,
 ) -> tuple[dict[str, ExistingFileMetaSeed], list[SeedSymbolSeed]]:
     if not scope.is_overlay:
         files_q = (
@@ -192,9 +193,10 @@ async def sync_workspace(
     )
     root_path = str(resolved_root)
 
-    scope = await resolve_workspace_scope(pool, repo_key=key, workspace=ws)
-    if scope is not None:
-        existing_files, seed_symbols = await _load_effective_seed(pool, scope)
+    ws_scope = WorkspaceScope(repo_key=key, workspace=ws)
+    resolved = await resolve_workspace_scope(pool, ws_scope)
+    if resolved is not None:
+        existing_files, seed_symbols = await _load_effective_seed(pool, resolved)
         if existing_files:
             delta = await asyncio.to_thread(
                 incremental_extractor,
@@ -204,13 +206,9 @@ async def sync_workspace(
             )
             return await sync_delta_extraction(
                 pool,
-                repo_key=key,
+                scope=ws_scope,
                 root_path=root_path,
-                workspace=ws,
-                present_paths=delta.present_paths,
-                changed_files=delta.changed_files,
-                symbols=delta.symbols,
-                edges=delta.edges,
+                delta=delta,
             )
 
     result = await asyncio.to_thread(_extract_root, resolved_root)

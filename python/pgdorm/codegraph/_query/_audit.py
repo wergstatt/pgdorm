@@ -2,10 +2,24 @@
 
 from dataclasses import dataclass
 
+from pgdorm.codegraph._query._audit_checks import (
+    AuditReport,
+    DuplicateTableFinding,
+    EdgeView,
+    EscapeHatchFinding,
+    MigrationGuardrailFinding,
+    UntransactedWriteFinding,
+    find_duplicate_tables,
+    find_escape_hatches,
+    find_live_models_in_migrations,
+    find_top_hotspots,
+    find_unreferenced_columns,
+    find_untransacted_writes,
+)
 from pgdorm.codegraph._query._overlay import (
     EDGE_COLS,
     NODE_COLS,
-    WorkspaceScope,
+    ResolvedWorkspace,
     build_overlay_bundle,
     resolve_workspace_scope,
     row_to_symbol_match,
@@ -14,12 +28,26 @@ from pgdorm.codegraph._query._types import (
     EscapeHatchRef,
     SymbolMatch,
     edge_kind_name,
-    is_test_path,
 )
 from pgdorm.codegraph._schema import EdgeKindType, NodeKindType, SymbolEdge, SymbolNode
-from pgdorm.codegraph._sync import BASE_WORKSPACE
+from pgdorm.codegraph._sync import BASE_WORKSPACE, WorkspaceScope
 from pgdorm.query import select, with_
 from pgdorm.runtime import Pool
+
+__all__ = [
+    "AuditReport",
+    "DuplicateTableFinding",
+    "EdgeView",
+    "EscapeHatchFinding",
+    "ForeignKeyInfo",
+    "MigrationGuardrailFinding",
+    "SchemaInspectResult",
+    "TableSchemaInfo",
+    "UntransactedWriteFinding",
+    "audit_codegraph",
+    "inspect_schema",
+    "load_effective_graph_slice",
+]
 
 _SCHEMA_NODE_KINDS: tuple[NodeKindType, ...] = (
     NodeKindType.PG_TABLE,
@@ -43,18 +71,13 @@ _SCHEMA_EDGE_KINDS: tuple[EdgeKindType, ...] = (
     EdgeKindType.EXECUTES_SHAPE,
 )
 
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class EdgeView:
-    """Hydrated effective edge row for schema inspection, audit, and visualization."""
-
-    file_path: str
-    source_key: str
-    target_key: str
-    edge_kind: str
-    line: int
-    confidence: int
-    detail: str
+_AUDIT_EDGE_KINDS: tuple[EdgeKindType, ...] = (
+    *_SCHEMA_EDGE_KINDS,
+    EdgeKindType.IMPORTS,
+    EdgeKindType.CALLS,
+    EdgeKindType.REFERENCES,
+    EdgeKindType.REGISTERS_IN,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -91,40 +114,6 @@ class SchemaInspectResult:
     tables: tuple[TableSchemaInfo, ...]
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class UntransactedWriteFinding:
-    """Function or method writing to a table outside a transaction context."""
-
-    source: SymbolMatch
-    target_table: str
-    line: int
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class EscapeHatchFinding:
-    """Recorded Rung-2 escape hatch usage across the workspace."""
-
-    source_name: str
-    file_path: str
-    line: int
-    hatch_target: str
-    reason: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AuditReport:
-    """Architectural health findings across the effective workspace codegraph."""
-
-    repo_key: str
-    workspace: str
-    indexed: bool
-    untransacted_writes: tuple[UntransactedWriteFinding, ...]
-    escape_hatches: tuple[EscapeHatchFinding, ...]
-    unreferenced_columns: tuple[SymbolMatch, ...]
-    uncovered_sql_shapes: tuple[SymbolMatch, ...]
-    top_hotspots: tuple[SymbolMatch, ...]
-
-
 def _row_to_edge_view(row: tuple[object, ...]) -> EdgeView:
     return EdgeView(
         file_path=str(row[0]),
@@ -139,7 +128,7 @@ def _row_to_edge_view(row: tuple[object, ...]) -> EdgeView:
 
 async def load_effective_graph_slice(
     pool: Pool,
-    scope: WorkspaceScope,
+    scope: ResolvedWorkspace,
     *,
     node_kinds: tuple[NodeKindType, ...],
     edge_kinds: tuple[EdgeKindType, ...],
@@ -324,11 +313,13 @@ async def inspect_schema(
     workspace: str = BASE_WORKSPACE,
 ) -> SchemaInspectResult:
     """Inspect `PG_TABLE` models, columns, constraints, FKs, readers, and writers."""
-    scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
-    if scope is None:
+    resolved = await resolve_workspace_scope(
+        pool, WorkspaceScope(repo_key=repo_key, workspace=workspace)
+    )
+    if resolved is None:
         return SchemaInspectResult(repo_key=repo_key, workspace=workspace, indexed=False, tables=())
     node_map, edges = await load_effective_graph_slice(
-        pool, scope, node_kinds=_SCHEMA_NODE_KINDS, edge_kinds=_SCHEMA_EDGE_KINDS
+        pool, resolved, node_kinds=_SCHEMA_NODE_KINDS, edge_kinds=_SCHEMA_EDGE_KINDS
     )
     tables = [
         sym
@@ -340,104 +331,6 @@ async def inspect_schema(
     return SchemaInspectResult(repo_key=repo_key, workspace=workspace, indexed=True, tables=infos)
 
 
-def _find_untransacted_writes(
-    node_map: dict[str, SymbolMatch],
-    edges: list[EdgeView],
-) -> tuple[UntransactedWriteFinding, ...]:
-    tx_sources = {
-        e.source_key
-        for e in edges
-        if e.edge_kind == EdgeKindType.WITHIN_CONTEXT.name and e.detail == "transaction"
-    }
-    findings: list[UntransactedWriteFinding] = []
-    seen: set[tuple[str, str]] = set()
-    for edge in edges:
-        if edge.edge_kind != EdgeKindType.WRITES_TABLE.name:
-            continue
-        if edge.detail == "transaction" or edge.source_key in tx_sources:
-            continue
-        src = node_map.get(edge.source_key)
-        if src is None or src.kind == NodeKindType.SQL_SHAPE.name or is_test_path(src.file_path):
-            continue
-        key = (src.symbol_key, edge.target_key)
-        if key in seen:
-            continue
-        seen.add(key)
-        tgt = node_map.get(edge.target_key)
-        findings.append(
-            UntransactedWriteFinding(
-                source=src,
-                target_table=tgt.qualified_name if tgt else edge.target_key,
-                line=edge.line,
-            )
-        )
-    findings.sort(key=lambda f: (f.source.file_path, f.line, f.target_table))
-    return tuple(findings)
-
-
-def _find_escape_hatches(
-    node_map: dict[str, SymbolMatch],
-    edges: list[EdgeView],
-) -> tuple[EscapeHatchFinding, ...]:
-    findings: list[EscapeHatchFinding] = []
-    for edge in edges:
-        if edge.edge_kind != EdgeKindType.USES_ESCAPE_HATCH.name:
-            continue
-        src = node_map.get(edge.source_key)
-        findings.append(
-            EscapeHatchFinding(
-                source_name=src.qualified_name if src else edge.source_key,
-                file_path=edge.file_path,
-                line=edge.line,
-                hatch_target=edge.target_key,
-                reason=edge.detail,
-            )
-        )
-    findings.sort(key=lambda f: (f.file_path, f.line, f.hatch_target))
-    return tuple(findings)
-
-
-def _find_unreferenced_columns(
-    node_map: dict[str, SymbolMatch],
-    edges: list[EdgeView],
-) -> tuple[SymbolMatch, ...]:
-    used_cols = {
-        e.target_key
-        for e in edges
-        if e.edge_kind in (EdgeKindType.READS_COLUMN.name, EdgeKindType.WRITES_COLUMN.name)
-    }
-    unused = [
-        sym
-        for sym in node_map.values()
-        if sym.kind == NodeKindType.PG_COLUMN.name
-        and not sym.metadata.is_pk
-        and sym.symbol_key not in used_cols
-    ]
-    unused.sort(key=lambda s: (s.file_path, s.start_line, s.name))
-    return tuple(unused)
-
-
-def _find_top_hotspots(
-    node_map: dict[str, SymbolMatch],
-    limit: int,
-) -> tuple[SymbolMatch, ...]:
-    scored = [
-        s
-        for s in node_map.values()
-        if (s.hotspot_score is not None and s.hotspot_score > 0)
-        or (s.cognitive_complexity is not None and s.cognitive_complexity > 0)
-    ]
-    scored.sort(
-        key=lambda s: (
-            -(s.hotspot_score or 0),
-            -(s.cognitive_complexity or 0),
-            s.file_path,
-            s.start_line,
-        )
-    )
-    return tuple(scored[: max(0, limit)])
-
-
 async def audit_codegraph(
     pool: Pool,
     *,
@@ -446,8 +339,10 @@ async def audit_codegraph(
     hotspot_limit: int = 10,
 ) -> AuditReport:
     """Run architectural health checks across the effective workspace code graph."""
-    scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
-    if scope is None:
+    resolved = await resolve_workspace_scope(
+        pool, WorkspaceScope(repo_key=repo_key, workspace=workspace)
+    )
+    if resolved is None:
         return AuditReport(
             repo_key=repo_key,
             workspace=workspace,
@@ -457,9 +352,11 @@ async def audit_codegraph(
             unreferenced_columns=(),
             uncovered_sql_shapes=(),
             top_hotspots=(),
+            duplicate_tables=(),
+            live_models_in_migrations=(),
         )
     node_map, edges = await load_effective_graph_slice(
-        pool, scope, node_kinds=_SCHEMA_NODE_KINDS, edge_kinds=_SCHEMA_EDGE_KINDS
+        pool, resolved, node_kinds=_SCHEMA_NODE_KINDS, edge_kinds=_AUDIT_EDGE_KINDS
     )
     uncovered_shapes = sorted(
         (
@@ -473,9 +370,11 @@ async def audit_codegraph(
         repo_key=repo_key,
         workspace=workspace,
         indexed=True,
-        untransacted_writes=_find_untransacted_writes(node_map, edges),
-        escape_hatches=_find_escape_hatches(node_map, edges),
-        unreferenced_columns=_find_unreferenced_columns(node_map, edges),
+        untransacted_writes=find_untransacted_writes(node_map, edges),
+        escape_hatches=find_escape_hatches(node_map, edges),
+        unreferenced_columns=find_unreferenced_columns(node_map, edges),
         uncovered_sql_shapes=tuple(uncovered_shapes),
-        top_hotspots=_find_top_hotspots(node_map, hotspot_limit),
+        top_hotspots=find_top_hotspots(node_map, hotspot_limit),
+        duplicate_tables=find_duplicate_tables(node_map),
+        live_models_in_migrations=find_live_models_in_migrations(node_map, edges),
     )

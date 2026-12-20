@@ -2,9 +2,11 @@
 
 from pgdorm.codegraph._query._audit import (
     AuditReport,
+    DuplicateTableFinding,
     EdgeView,
     EscapeHatchFinding,
     ForeignKeyInfo,
+    MigrationGuardrailFinding,
     SchemaInspectResult,
     TableSchemaInfo,
     UntransactedWriteFinding,
@@ -21,7 +23,13 @@ from pgdorm.codegraph._query._inspect import (
     search_symbols,
 )
 from pgdorm.codegraph._query._spans import FileSpan, merge_file_specs, parse_file_spec
-from pgdorm.codegraph._query._trace import TraceDirection, TraceResult, TraceStep, trace_path
+from pgdorm.codegraph._query._trace import (
+    TraceDirection,
+    TraceOptions,
+    TraceResult,
+    TraceStep,
+    trace_path,
+)
 from pgdorm.codegraph._query._types import (
     AffectedResult,
     EscapeHatchRef,
@@ -29,6 +37,7 @@ from pgdorm.codegraph._query._types import (
     ImpactResult,
     NeighborGroup,
     NodeDetail,
+    PageSpec,
     SymbolMatch,
     format_callsite_lines,
     format_health_badges,
@@ -41,6 +50,7 @@ from pgdorm.codegraph._query._viz import (
     GraphvizRunner,
     VizFormat,
     VizMode,
+    VizOptions,
     render_codegraph_viz,
     render_dot_graph,
     render_svg_from_dot,
@@ -53,6 +63,7 @@ __all__ = [
     "AuditReport",
     "DotEdge",
     "DotNode",
+    "DuplicateTableFinding",
     "EdgeView",
     "EscapeHatchFinding",
     "EscapeHatchRef",
@@ -61,17 +72,21 @@ __all__ = [
     "GraphStatus",
     "GraphvizRunner",
     "ImpactResult",
+    "MigrationGuardrailFinding",
     "NeighborGroup",
     "NodeDetail",
+    "PageSpec",
     "SchemaInspectResult",
     "SymbolMatch",
     "TableSchemaInfo",
     "TraceDirection",
+    "TraceOptions",
     "TraceResult",
     "TraceStep",
     "UntransactedWriteFinding",
     "VizFormat",
     "VizMode",
+    "VizOptions",
     "audit_codegraph",
     "codegraph_status",
     "compute_impact",

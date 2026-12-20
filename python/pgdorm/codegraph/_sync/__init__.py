@@ -8,6 +8,8 @@ from pgdorm.codegraph._sync._diff import (
 )
 from pgdorm.codegraph._sync._dsn import ENV_DSN_VAR, ensure_database, resolve_dsn
 from pgdorm.codegraph._sync._protocols import (
+    DeltaBatch,
+    DeltaBatchProto,
     EdgeRecordProto,
     ExistingFileMetaProto,
     ExistingFileMetaSeed,
@@ -40,6 +42,7 @@ from pgdorm.codegraph._sync._telemetry import (
 from pgdorm.codegraph._sync._workspace_ctx import (
     BASE_WORKSPACE,
     ENV_WORKSPACE_VAR,
+    WorkspaceScope,
     detect_workspace_context,
 )
 
@@ -50,6 +53,8 @@ __all__ = [
     "TELEMETRY_SQL_COV_FILE",
     "BaseDiff",
     "ChurnRunner",
+    "DeltaBatch",
+    "DeltaBatchProto",
     "EdgeRecordProto",
     "ExistingFileMetaProto",
     "ExistingFileMetaSeed",
@@ -63,6 +68,7 @@ __all__ = [
     "SymbolRecordProto",
     "SyncStats",
     "TelemetryStats",
+    "WorkspaceScope",
     "collect_vcs_churn",
     "compute_base_delta_diff",
     "compute_base_diff",

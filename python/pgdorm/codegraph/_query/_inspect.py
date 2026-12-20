@@ -1,12 +1,13 @@
 """Read queries for status, search, node details, neighborhood, and area exploration."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Literal
 
 from pgdorm.codegraph._query._overlay import (
     NODE_COLS,
     OverlayBundle,
-    WorkspaceScope,
+    ResolvedWorkspace,
     build_overlay_bundle,
     escape_like,
     resolve_workspace_scope,
@@ -20,11 +21,12 @@ from pgdorm.codegraph._query._types import (
     EscapeHatchRef,
     GraphStatus,
     NodeDetail,
+    PageSpec,
     SymbolMatch,
     format_explore_block,
 )
 from pgdorm.codegraph._schema import EdgeKindType, GraphFile, NodeKindType, SymbolEdge, SymbolNode
-from pgdorm.codegraph._sync import BASE_WORKSPACE
+from pgdorm.codegraph._sync import BASE_WORKSPACE, WorkspaceScope
 from pgdorm.model import ColBase, ExprBase, plainto_tsquery, ts_rank
 from pgdorm.query import count, select, with_
 from pgdorm.runtime import Pool
@@ -32,6 +34,18 @@ from pgdorm.runtime import Pool
 _MAX_SNIPPET_LINES = 120
 _EXPLORE_SNIPPET_LINES = 35
 _EXPLORE_FETCH_LIMIT = 20
+_DEFAULT_SEARCH_PAGE = PageSpec(limit=20, offset=0)
+_DEFAULT_NEIGHBOR_PAGE = PageSpec(limit=50, offset=0)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _SnippetSpec:
+    max_lines: int = _MAX_SNIPPET_LINES
+    pad_short: bool = False
+
+
+_DEFAULT_SNIPPET = _SnippetSpec()
+_EXPLORE_SNIPPET = _SnippetSpec(max_lines=_EXPLORE_SNIPPET_LINES, pad_short=True)
 
 
 def _node_exprs(bundle: OverlayBundle) -> tuple[ColBase | ExprBase, ...]:
@@ -75,7 +89,7 @@ def _dedup_symbols(items: Sequence[SymbolMatch]) -> list[SymbolMatch]:
 
 async def resolve_focal_symbols(
     pool: Pool,
-    scope: WorkspaceScope,
+    scope: ResolvedWorkspace,
     symbol_or_name: str,
 ) -> list[SymbolMatch]:
     needle = symbol_or_name.strip()
@@ -187,7 +201,9 @@ async def codegraph_status(
     repo_key: str,
     workspace: str = BASE_WORKSPACE,
 ) -> GraphStatus:
-    scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
+    scope = await resolve_workspace_scope(
+        pool, WorkspaceScope(repo_key=repo_key, workspace=workspace)
+    )
     if scope is None:
         return GraphStatus(
             repo_key=repo_key,
@@ -266,13 +282,14 @@ async def search_symbols(
     *,
     repo_key: str,
     workspace: str = BASE_WORKSPACE,
-    limit: int = 20,
-    offset: int = 0,
+    page: PageSpec = _DEFAULT_SEARCH_PAGE,
 ) -> tuple[list[SymbolMatch], int]:
     needle = query.strip()
     if not needle:
         return [], 0
-    scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
+    scope = await resolve_workspace_scope(
+        pool, WorkspaceScope(repo_key=repo_key, workspace=workspace)
+    )
     if scope is None:
         return [], 0
     bundle = build_overlay_bundle(scope)
@@ -308,7 +325,7 @@ async def search_symbols(
     )
     matches = [pair[0] for pair in ranked]
     total = len(matches)
-    return matches[offset : offset + max(0, limit)], total
+    return matches[page.offset : page.offset + max(0, page.limit)], total
 
 
 async def _build_node_detail(
@@ -317,8 +334,7 @@ async def _build_node_detail(
     target: SymbolMatch,
     *,
     include_code: bool,
-    max_snippet_lines: int = _MAX_SNIPPET_LINES,
-    pad_short: bool = False,
+    snippet_spec: _SnippetSpec = _DEFAULT_SNIPPET,
 ) -> NodeDetail:
     kind_id = int(NodeKindType[target.kind])
     is_container = kind_id in CONTAINER_KIND_IDS
@@ -331,7 +347,7 @@ async def _build_node_detail(
             source_text = await _fetch_file_source(pool, bundle, target.file_path)
             snippet = _format_snippet(
                 source_text, target.start_line, target.end_line,
-                max_lines=max_snippet_lines, pad_short=pad_short,
+                max_lines=snippet_spec.max_lines, pad_short=snippet_spec.pad_short,
             )  # fmt: skip
     callers = tuple(await _fetch_neighbors(pool, bundle, (target.symbol_key,), incoming=True))
     raw_callees = await _fetch_neighbors(pool, bundle, (target.symbol_key,), incoming=False)
@@ -358,7 +374,9 @@ async def get_node(
     workspace: str = BASE_WORKSPACE,
     include_code: bool = True,
 ) -> NodeDetail | None:
-    scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
+    scope = await resolve_workspace_scope(
+        pool, WorkspaceScope(repo_key=repo_key, workspace=workspace)
+    )
     if scope is None:
         return None
     focals = await resolve_focal_symbols(pool, scope, symbol_or_name)
@@ -372,19 +390,17 @@ async def _find_direction(
     pool: Pool,
     symbol_or_name: str,
     *,
-    repo_key: str,
-    workspace: str,
+    scope: WorkspaceScope,
     incoming: bool,
-    limit: int,
-    offset: int,
+    page: PageSpec,
 ) -> tuple[list[SymbolMatch], int]:
-    scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
-    if scope is None:
+    resolved = await resolve_workspace_scope(pool, scope)
+    if resolved is None:
         return [], 0
-    focals = await resolve_focal_symbols(pool, scope, symbol_or_name)
+    focals = await resolve_focal_symbols(pool, resolved, symbol_or_name)
     if not focals:
         return [], 0
-    bundle = build_overlay_bundle(scope)
+    bundle = build_overlay_bundle(resolved)
     items = await _fetch_neighbors(
         pool,
         bundle,
@@ -392,7 +408,7 @@ async def _find_direction(
         incoming=incoming,
     )
     total = len(items)
-    return items[offset : offset + max(0, limit)], total
+    return items[page.offset : page.offset + max(0, page.limit)], total
 
 
 async def find_callers(
@@ -401,12 +417,11 @@ async def find_callers(
     *,
     repo_key: str,
     workspace: str = BASE_WORKSPACE,
-    limit: int = 50,
-    offset: int = 0,
+    page: PageSpec = _DEFAULT_NEIGHBOR_PAGE,
 ) -> tuple[list[SymbolMatch], int]:
     return await _find_direction(
-        pool, symbol_or_name, repo_key=repo_key, workspace=workspace,
-        incoming=True, limit=limit, offset=offset,
+        pool, symbol_or_name, scope=WorkspaceScope(repo_key=repo_key, workspace=workspace),
+        incoming=True, page=page,
     )  # fmt: skip
 
 
@@ -416,12 +431,11 @@ async def find_callees(
     *,
     repo_key: str,
     workspace: str = BASE_WORKSPACE,
-    limit: int = 50,
-    offset: int = 0,
+    page: PageSpec = _DEFAULT_NEIGHBOR_PAGE,
 ) -> tuple[list[SymbolMatch], int]:
     return await _find_direction(
-        pool, symbol_or_name, repo_key=repo_key, workspace=workspace,
-        incoming=False, limit=limit, offset=offset,
+        pool, symbol_or_name, scope=WorkspaceScope(repo_key=repo_key, workspace=workspace),
+        incoming=False, page=page,
     )  # fmt: skip
 
 
@@ -429,41 +443,38 @@ async def explore_area(
     pool: Pool,
     query: str,
     *,
-    repo_key: str,
-    workspace: str = BASE_WORKSPACE,
+    scope: WorkspaceScope,
     limit: int = 5,
     surface: Literal["cli", "mcp"] = "cli",
 ) -> str:
-    scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
-    if scope is None:
+    resolved = await resolve_workspace_scope(pool, scope)
+    if resolved is None:
         hint = "pgdorm-codegraph sync" if surface == "cli" else "pgdorm_cg_search"
         return (
-            f"Repository {repo_key!r} (workspace {workspace!r}) is not indexed yet. "
+            f"Repository {scope.repo_key!r} (workspace {scope.workspace!r}) is not indexed yet. "
             f"Run `{hint}` to populate or inspect the code graph."
         )
     matches, total = await search_symbols(
         pool,
         query,
-        repo_key=repo_key,
-        workspace=workspace,
-        limit=max(limit, _EXPLORE_FETCH_LIMIT),
+        repo_key=scope.repo_key,
+        workspace=scope.workspace,
+        page=PageSpec(limit=max(limit, _EXPLORE_FETCH_LIMIT)),
     )
     if not matches:
-        return f"No symbols matched {query!r} in {repo_key!r} ({workspace})."
+        return f"No symbols matched {query!r} in {scope.repo_key!r} ({scope.workspace})."
     selected = matches[: max(0, limit)]
-    bundle = build_overlay_bundle(scope)
+    bundle = build_overlay_bundle(resolved)
     sections = [
         format_explore_block(
             await _build_node_detail(
-                pool,
-                bundle,
-                sym,
-                include_code=True,
-                max_snippet_lines=_EXPLORE_SNIPPET_LINES,
-                pad_short=True,
+                pool, bundle, sym, include_code=True, snippet_spec=_EXPLORE_SNIPPET
             )
         )
         for sym in selected
     ]
-    header = f"Explore {query!r} in {repo_key} ({workspace}): showing {len(selected)} of {total}"
+    header = (
+        f"Explore {query!r} in {scope.repo_key} ({scope.workspace}): "
+        f"showing {len(selected)} of {total}"
+    )
     return f"{header}\n\n" + "\n\n".join(sections)

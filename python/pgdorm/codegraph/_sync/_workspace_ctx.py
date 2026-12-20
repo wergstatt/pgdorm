@@ -1,10 +1,19 @@
 """Zero-subprocess repository key and workspace overlay auto-detection."""
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 BASE_WORKSPACE = "main"
 ENV_WORKSPACE_VAR = "PGDORM_CODEGRAPH_WORKSPACE"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WorkspaceScope:
+    """Repository key and workspace selector for codegraph sync and queries."""
+
+    repo_key: str
+    workspace: str = BASE_WORKSPACE
 
 
 def _detect_jj_base_repo(resolved: Path) -> Path | None:

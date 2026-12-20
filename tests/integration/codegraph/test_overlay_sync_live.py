@@ -272,13 +272,14 @@ async def test_sync_delta_and_incremental_workspace_live(pg_db: TestDB, tmp_path
     # Base delta sync with modified file exercises sync_delta_extraction is_base=True directly.
     b_delta = await cg.sync_delta_extraction(
         pool,
-        repo_key="empty",
+        scope=cg.WorkspaceScope(repo_key="empty", workspace="main"),
         root_path=str(repo),
-        workspace="main",
-        present_paths=frozenset({"python/a.py", "python/b.py"}),
-        changed_files=(_FileRec(file_path="python/a.py", content_hash="h_base_new"),),
-        symbols=(),
-        edges=(),
+        delta=cg.DeltaBatch(
+            present_paths=frozenset({"python/a.py", "python/b.py"}),
+            changed_files=(_FileRec(file_path="python/a.py", content_hash="h_base_new"),),
+            symbols=(),
+            edges=(),
+        ),
     )
     assert b_delta.is_base is True
     assert b_delta.files_upserted == 1

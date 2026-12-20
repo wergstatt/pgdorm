@@ -122,8 +122,6 @@ def _stmts_complexity(stmts: list[ast.stmt], nesting: int) -> int:
             score += _if_complexity(stmt, nesting)
         elif isinstance(stmt, _NESTING_STMTS):
             score += _nested_block_complexity(stmt, nesting)
-        elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            score += _stmts_complexity(stmt.body, nesting + 1)
         elif isinstance(stmt, (ast.Return, ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr)):
             score += _expr_complexity(stmt.value, nesting)
     return score

@@ -41,6 +41,14 @@ NEIGHBORHOOD_EDGE_IDS: tuple[EdgeKindType, ...] = (
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class PageSpec:
+    """Pagination window (`limit`, `offset`) for list queries."""
+
+    limit: int = 20
+    offset: int = 0
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class GraphStatus:
     """Summary counts for a repository workspace in `cg`."""
 
@@ -155,7 +163,14 @@ def is_unit_test_path(file_path: str) -> bool:
 
 
 def is_test_path(file_path: str) -> bool:
-    return is_integration_test_path(file_path) or is_unit_test_path(file_path)
+    return file_path.startswith("tests/") or is_unit_test_path(file_path)
+
+
+def is_migration_path(file_path: str) -> bool:
+    """Return True for non-test Python modules located under a `migrations/` directory."""
+    if is_test_path(file_path):
+        return False
+    return "migrations" in file_path.split("/")[:-1]
 
 
 def extract_rust_crate(file_path: str) -> str | None:

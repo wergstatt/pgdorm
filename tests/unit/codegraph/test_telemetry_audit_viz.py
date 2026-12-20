@@ -414,3 +414,306 @@ def test_schema_audit_telemetry_formatters_and_cli_parsing() -> None:
     assert _audit_mod._matches_table_filter(sym_tbl, "kv_cache") is True
     assert _audit_mod._matches_table_filter(sym_tbl, "KvCache") is True
     assert _audit_mod._matches_table_filter(sym_tbl, "other_table") is False
+
+
+def test_audit_guardrails_multiwrite_duplicate_tables_and_migrations() -> None:
+    checks: Any = importlib.import_module("pgdorm.codegraph._query._audit_checks")
+
+    def _mk_sym(
+        key: str,
+        name: str,
+        *,
+        kind: str,
+        file_path: str,
+        line: int = 1,
+        schema_name: str = "",
+    ) -> Any:
+        return cg.SymbolMatch(
+            symbol_key=key,
+            name=name,
+            qualified_name=key.removeprefix("py:"),
+            kind=kind,
+            language="PYTHON",
+            file_path=file_path,
+            start_line=line,
+            end_line=line + 3,
+            signature="",
+            is_exported=True,
+            metadata=cg.SymbolMeta(schema_name=schema_name),
+        )
+
+    def _mk_edge(
+        file_path: str, src: str, tgt: str, kind: str, *, line: int = 1, detail: str = ""
+    ) -> Any:
+        return checks.EdgeView(
+            file_path=file_path,
+            source_key=src,
+            target_key=tgt,
+            edge_kind=kind,
+            line=line,
+            confidence=100,
+            detail=detail,
+        )
+
+    assert _qtypes.is_migration_path("migrations/0001_init.py") is True
+    assert _qtypes.is_migration_path("app/migrations/m0002.py") is True
+    assert _qtypes.is_migration_path("app/migrations.py") is False
+    assert _qtypes.is_migration_path("tests/integration/migrations/schema.py") is False
+    assert _qtypes.is_migration_path("tests/migrations/helper.py") is False
+
+    node_map = {
+        "py:app.models.Dag": _mk_sym(
+            "py:app.models.Dag",
+            "Dag",
+            kind="PG_TABLE",
+            file_path="app/models.py",
+            schema_name="ops",
+        ),
+        "py:app.models_v1.Dag": _mk_sym(
+            "py:app.models_v1.Dag",
+            "Dag",
+            kind="PG_TABLE",
+            file_path="app/models_v1.py",
+            schema_name="ops",
+        ),
+        "py:app.other.UniqueTbl": _mk_sym(
+            "py:app.other.UniqueTbl",
+            "UniqueTbl",
+            kind="PG_TABLE",
+            file_path="app/other.py",
+            schema_name="other",
+        ),
+        "py:app.stage.TempRow": _mk_sym(
+            "py:app.stage.TempRow",
+            "TempRow",
+            kind="PG_TABLE",
+            file_path="app/stage.py",
+            schema_name="pg_temp",
+        ),
+        "py:app.cat_a.PgClass": _mk_sym(
+            "py:app.cat_a.PgClass",
+            "PgClass",
+            kind="PG_TABLE",
+            file_path="app/cat_a.py",
+            schema_name="pg_catalog",
+        ),
+        "py:app.cat_b.PgClass": _mk_sym(
+            "py:app.cat_b.PgClass",
+            "PgClass",
+            kind="PG_TABLE",
+            file_path="app/cat_b.py",
+            schema_name="pg_catalog",
+        ),
+        "py:app.info_a.Tables": _mk_sym(
+            "py:app.info_a.Tables",
+            "Tables",
+            kind="PG_TABLE",
+            file_path="app/info_a.py",
+            schema_name="information_schema",
+        ),
+        "py:app.info_b.Tables": _mk_sym(
+            "py:app.info_b.Tables",
+            "Tables",
+            kind="PG_TABLE",
+            file_path="app/info_b.py",
+            schema_name="information_schema",
+        ),
+        "py:tests.test_support.fixtures.Dag": _mk_sym(
+            "py:tests.test_support.fixtures.Dag",
+            "Dag",
+            kind="PG_TABLE",
+            file_path="tests/test_support/fixtures.py",
+            schema_name="ops",
+        ),
+        "py:tests.unit.test_x.Dag": _mk_sym(
+            "py:tests.unit.test_x.Dag",
+            "Dag",
+            kind="PG_TABLE",
+            file_path="tests/unit/test_x.py",
+            schema_name="ops",
+        ),
+        "py:app.svc.single_write": _mk_sym(
+            "py:app.svc.single_write", "single_write", kind="FUNCTION", file_path="app/svc.py"
+        ),
+        "py:app.svc.multi_write": _mk_sym(
+            "py:app.svc.multi_write", "multi_write", kind="FUNCTION", file_path="app/svc.py"
+        ),
+        "py:app.svc.mixed_tx": _mk_sym(
+            "py:app.svc.mixed_tx", "mixed_tx", kind="FUNCTION", file_path="app/svc.py"
+        ),
+        "py:app.svc.pipe_write": _mk_sym(
+            "py:app.svc.pipe_write", "pipe_write", kind="FUNCTION", file_path="app/svc.py"
+        ),
+        "py:app.svc.tx_write": _mk_sym(
+            "py:app.svc.tx_write", "tx_write", kind="FUNCTION", file_path="app/svc.py"
+        ),
+        "sql:abc": _mk_sym("sql:abc", "ins", kind="SQL_SHAPE", file_path="__telemetry__/sql_cov"),
+    }
+    edges = [
+        # Single atomic write -> must NOT be flagged.
+        _mk_edge(
+            "app/svc.py", "py:app.svc.single_write", "py:app.models.Dag", "WRITES_TABLE", line=5
+        ),
+        # Multi-write (2 writes to same table + 1 to another) -> MUST be flagged.
+        _mk_edge(
+            "app/svc.py", "py:app.svc.multi_write", "py:app.models.Dag", "WRITES_TABLE", line=10
+        ),
+        _mk_edge(
+            "app/svc.py", "py:app.svc.multi_write", "py:app.models.Dag", "WRITES_TABLE", line=11
+        ),
+        _mk_edge(
+            "app/svc.py", "py:app.svc.multi_write", "py:ext.ExternalTbl", "WRITES_TABLE", line=12
+        ),
+        # Pipeline & transaction writes -> must NOT be flagged.
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.pipe_write",
+            "ctx:pipeline",
+            "WITHIN_CONTEXT",
+            detail="pipeline",
+        ),
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.pipe_write",
+            "py:app.models.Dag",
+            "WRITES_TABLE",
+            detail="pipeline",
+        ),
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.tx_write",
+            "ctx:transaction",
+            "WITHIN_CONTEXT",
+            detail="transaction",
+        ),
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.tx_write",
+            "py:app.models.Dag",
+            "WRITES_TABLE",
+            detail="transaction",
+        ),
+        # Mixed function: 1 transacted write + 2 untransacted writes -> MUST flag untransacted ones.
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.mixed_tx",
+            "ctx:transaction",
+            "WITHIN_CONTEXT",
+            detail="transaction",
+        ),
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.mixed_tx",
+            "py:app.other.UniqueTbl",
+            "WRITES_TABLE",
+            line=18,
+            detail="transaction",
+        ),
+        _mk_edge("app/svc.py", "py:app.svc.mixed_tx", "py:app.models.Dag", "WRITES_TABLE", line=20),
+        _mk_edge(
+            "app/svc.py", "py:app.svc.mixed_tx", "py:ext.ExternalTbl", "WRITES_TABLE", line=21
+        ),
+        # SQL_SHAPE write -> ignored.
+        _mk_edge("__telemetry__/sql_cov", "sql:abc", "py:app.models.Dag", "WRITES_TABLE"),
+        # Registry registration.
+        _mk_edge("app/models.py", "py:app.models.Dag", "py:app.models.REGISTRY", "REGISTERS_IN"),
+        # Migration importing live table (twice -> deduped), live registry, runtime snapshot call,
+        # and a harmless constant / CONTAINS edge (ignored).
+        _mk_edge(
+            "app/migrations/0002_bad.py",
+            "file:app/migrations/0002_bad.py",
+            "py:app.models.Dag",
+            "IMPORTS",
+            line=4,
+        ),
+        _mk_edge(
+            "app/migrations/0002_bad.py",
+            "py:app.migrations.0002_bad.backfill",
+            "py:app.models.Dag",
+            "READS_TABLE",
+            line=20,
+        ),
+        _mk_edge(
+            "app/migrations/0002_bad.py",
+            "file:app/migrations/0002_bad.py",
+            "py:app.models.REGISTRY",
+            "IMPORTS",
+            line=5,
+        ),
+        _mk_edge(
+            "app/migrations/0002_bad.py",
+            "file:app/migrations/0002_bad.py",
+            "py:pgdorm.migrate.diff_snapshots",
+            "CALLS",
+            line=12,
+        ),
+        _mk_edge(
+            "app/migrations/0002_bad.py",
+            "file:app/migrations/0002_bad.py",
+            "py:pgdorm.migrate.snapshot_from_tables",
+            "CALLS",
+            line=15,
+        ),
+        _mk_edge(
+            "app/migrations/0002_bad.py",
+            "file:app/migrations/0002_bad.py",
+            "py:app.models.SCHEMA",
+            "IMPORTS",
+            line=2,
+        ),
+        _mk_edge(
+            "app/migrations/0002_bad.py",
+            "file:app/migrations/0002_bad.py",
+            "py:pgdorm.migrate.Migration",
+            "CALLS",
+            line=8,
+        ),
+        _mk_edge(
+            "app/migrations/0002_bad.py",
+            "file:app/migrations/0002_bad.py",
+            "py:app.migrations.0002_bad.backfill",
+            "CONTAINS",
+            line=10,
+        ),
+    ]
+
+    untx = checks.find_untransacted_writes(node_map, edges)
+    assert [(u.source.name, u.target_table, u.line) for u in untx] == [
+        ("multi_write", "app.models.Dag", 10),
+        ("multi_write", "py:ext.ExternalTbl", 12),
+        ("mixed_tx", "app.models.Dag", 20),
+        ("mixed_tx", "py:ext.ExternalTbl", 21),
+    ]
+
+    dups = checks.find_duplicate_tables(node_map)
+    assert len(dups) == 1
+    assert dups[0].schema_name == "ops"
+    assert dups[0].table_name == "dag"
+    assert [s.file_path for s in dups[0].symbols] == ["app/models.py", "app/models_v1.py"]
+
+    migs = checks.find_live_models_in_migrations(node_map, edges)
+    assert [(m.kind, m.target, m.line) for m in migs] == [
+        ("live_model_import", "app.models.Dag", 4),
+        ("live_registry_import", "app.models.REGISTRY", 5),
+        ("runtime_snapshot_call", "diff_snapshots", 12),
+        ("runtime_snapshot_call", "snapshot_from_tables", 15),
+    ]
+
+    report = cg.AuditReport(
+        repo_key="demo",
+        workspace="main",
+        indexed=True,
+        untransacted_writes=untx,
+        escape_hatches=(),
+        unreferenced_columns=(),
+        uncovered_sql_shapes=(),
+        top_hotspots=(),
+        duplicate_tables=dups,
+        live_models_in_migrations=migs,
+    )
+    rendered = _fmt_audit.format_audit_report(report)
+    assert "duplicate_tables=1 live_models_in_migrations=4" in rendered
+    assert "## Duplicate PG Tables (1)" in rendered
+    assert "ops.dag:" in rendered
+    assert "## Live Models in Migrations (4)" in rendered
+    assert "runtime_snapshot_call" in rendered
