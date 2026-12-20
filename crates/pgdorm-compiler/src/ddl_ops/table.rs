@@ -56,6 +56,7 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
         fks,
         checks,
         partition_by,
+        unlogged,
     } = stmt
     else {
         unreachable!("expected DdlStmt::CreateTable");
@@ -97,8 +98,9 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
             .collect(),
     });
     let part_sql = format_partition_clause(partition_by.as_ref());
+    let unlogged_kw = if *unlogged { "UNLOGGED " } else { "" };
     format!(
-        "CREATE TABLE IF NOT EXISTS {} ({}){part_sql}",
+        "CREATE {unlogged_kw}TABLE IF NOT EXISTS {} ({}){part_sql}",
         qualify_table(Some(schema), name),
         format_table_body(&col_defs, &con_defs)
     )

@@ -1,0 +1,11 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden/tables_and_constraints.rs
+expression: ct_unlogged
+---
+CREATE UNLOGGED TABLE IF NOT EXISTS public.kv_cache (
+  kv_cache_id BIGINT NOT NULL,
+  cache_key TEXT NOT NULL,
+
+  CONSTRAINT pk__kv_cache__ynivll PRIMARY KEY (kv_cache_id),
+  CONSTRAINT uq_kv_cache_key UNIQUE (cache_key)
+)

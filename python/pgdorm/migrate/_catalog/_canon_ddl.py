@@ -55,6 +55,7 @@ class _StubTableDdlSpec:
     fks: tuple[DdlFkSpec, ...] = ()
     checks: tuple[DdlCheckSpec, ...] = ()
     partition_by: None = None
+    unlogged: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

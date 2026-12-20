@@ -60,6 +60,7 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
             strategy: pgdorm_ir::PartitionStrategy::Range,
             columns: vec!["room_id".into()],
         }),
+        unlogged: false,
     });
     assert_ddl_snapshot!("create_table_pg18_full", ct);
 

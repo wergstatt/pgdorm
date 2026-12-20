@@ -41,6 +41,8 @@ pub(crate) struct PyCreateTableSpec {
     pub(crate) fks: Vec<PyForeignKeyIrSpec>,
     pub(crate) checks: Vec<PyCheckIrSpec>,
     pub(crate) partition_by: Option<PyPartitionSpec>,
+    #[pyo3(default)]
+    pub(crate) unlogged: bool,
 }
 
 #[derive(FromPyObject)]
@@ -172,6 +174,7 @@ pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> PyResult<DdlStmt> {
         fks,
         checks,
         partition_by,
+        unlogged: spec.unlogged,
     })
 }
 

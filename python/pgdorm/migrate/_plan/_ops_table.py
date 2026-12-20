@@ -52,6 +52,7 @@ class CreateTableDdlSpec:
     fks: Sequence[DdlFkSpec]
     checks: Sequence[CheckSnapshot]
     partition_by: PartitionBy | None = None
+    unlogged: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -191,6 +192,7 @@ class CreateTable(_BaseOp):
                     fks=[fk_spec(fk) for fk in tbl.foreign_keys if fk.name not in defer],
                     checks=tbl.checks,
                     partition_by=part,
+                    unlogged=tbl.unlogged,
                 )
             ),
             *(
