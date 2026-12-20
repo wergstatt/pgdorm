@@ -13,7 +13,7 @@ from pgdorm.migrate._catalog._sql_norm import (
 )
 from pgdorm.model import PgValue, expr_slug
 from pgdorm.query import ResultRow
-from pgdorm.runtime import Pipeline, Pool, Transaction
+from pgdorm.runtime import Pipeline, Pool, Transaction, TxOptions
 
 
 def as_int(v: PgValue) -> int:
@@ -58,7 +58,10 @@ def pooler_search_path(pool: Pool) -> dict[str, str]:
 async def catalog_pipeline(conn: Pool | Transaction) -> AsyncGenerator[Pipeline]:
     """`conn.pipeline()` whose server-rendered catalog text matches direct mode on a pooler."""
     if isinstance(conn, Pool) and (pinned := pooler_search_path(conn)):
-        async with conn.transaction(local_settings=pinned) as tx, tx.pipeline(commit=True) as pipe:
+        async with (
+            conn.transaction(TxOptions(local_settings=pinned)) as tx,
+            tx.pipeline(commit=True) as pipe,
+        ):
             yield pipe
     else:
         async with conn.pipeline() as pipe:

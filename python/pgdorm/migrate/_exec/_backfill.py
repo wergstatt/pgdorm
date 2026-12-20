@@ -21,7 +21,7 @@ from pgdorm.model import (
     Table,
 )
 from pgdorm.query import ResultRow, WriteWithQuery, cte, select, update, with_
-from pgdorm.runtime import Pool
+from pgdorm.runtime import Pool, TxOptions
 
 type BackfillValue = PgValue | ExprBase | ColBase | ParamRefBase
 
@@ -145,7 +145,12 @@ async def _run_one_batch[T: Table](
         try:
             async with (
                 pool.transaction(
-                    local_settings={"lock_timeout": spec.lock_timeout, **pooler_search_path(pool)}
+                    TxOptions(
+                        local_settings={
+                            "lock_timeout": spec.lock_timeout,
+                            **pooler_search_path(pool),
+                        }
+                    )
                 ) as tx,
                 tx.pipeline(commit=True) as pipe,
             ):

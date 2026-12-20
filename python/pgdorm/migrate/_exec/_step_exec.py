@@ -41,7 +41,7 @@ from pgdorm.migrate._exec._step_groups import (
     group_steps,
 )
 from pgdorm.migrate._plan import MigrationPlan
-from pgdorm.runtime import Pool, Transaction
+from pgdorm.runtime import Pool, Transaction, TxOptions
 
 _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
 _group_steps = group_steps
@@ -96,11 +96,13 @@ async def _run_tx_group(
         failed_step_ref = [group[0]]
         try:
             async with pool.transaction(
-                local_settings={
-                    "lock_timeout": lock_policy.lock_timeout,
-                    "statement_timeout": lock_policy.statement_timeout,
-                    **pooler_search_path(pool),
-                }
+                TxOptions(
+                    local_settings={
+                        "lock_timeout": lock_policy.lock_timeout,
+                        "statement_timeout": lock_policy.statement_timeout,
+                        **pooler_search_path(pool),
+                    }
+                )
             ) as tx:
                 await run_steps_committed(
                     tx,
