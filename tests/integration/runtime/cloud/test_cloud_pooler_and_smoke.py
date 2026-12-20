@@ -14,6 +14,7 @@ from tests.test_support.dorm import (
 )
 
 
+@pytest.mark.pool_mode("direct")
 async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo) -> None:
     if pg_info.is_external:
         pytest.skip("Spins up a local PgBouncer (MAX_PREPARED_STATEMENTS=0) stack")

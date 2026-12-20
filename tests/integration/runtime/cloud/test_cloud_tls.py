@@ -171,6 +171,7 @@ def _b64(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
+@pytest.mark.pool_mode("direct")
 async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
     tmp_path: Path,
     pg_info: PgContainerInfo,
@@ -396,6 +397,7 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
         container.stop()
 
 
+@pytest.mark.pool_mode("direct")
 async def test_connect_timeout_and_multihost_failover(pg_info: PgContainerInfo) -> None:
     if pg_info.is_external:
         pytest.skip("Uses raw host/port failover against local TCP stall socket")

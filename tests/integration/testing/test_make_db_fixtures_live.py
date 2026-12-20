@@ -81,6 +81,7 @@ async def test_reset_tables_populated_and_empty_branches(pg_db: TestDB) -> None:
     assert cleared_populated == cleared_empty
 
 
+@pytest.mark.pool_mode("direct")
 async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     pg_info: PgContainerInfo,
     tmp_path: Path,

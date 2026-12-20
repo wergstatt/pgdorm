@@ -107,6 +107,7 @@ async def test_sql_coverage_static_vs_live_parity_across_executors(
         assert live.probe_timing == static.probe_timing
 
 
+@pytest.mark.pool_mode("direct")
 def test_sql_coverage_xdist_fail_closed_unprobeable_ack_live(
     pg_info: PgContainerInfo,
     dorm_seeded: DormSeededEnv,

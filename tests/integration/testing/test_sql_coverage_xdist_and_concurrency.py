@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from typing import Protocol, cast
 
+import pytest
+
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
@@ -35,6 +37,7 @@ def _current_session_recorder() -> SqlCoverageRecorder | None:
     return mod._STATE.session
 
 
+@pytest.mark.pool_mode("direct")
 async def test_live_over_64_branch_dormitory_case_and_xdist_merge(
     pg_info: PgContainerInfo,
     dorm_db: TestDB,
@@ -229,6 +232,7 @@ async def test_live_concurrent_asyncio_gather_scoped_and_session_recorders(
     assert sess_by_tag["room.capacity"].executions == 3
 
 
+@pytest.mark.pool_mode("direct")
 def test_live_cross_module_prepared_callable_and_pytest_cov_xdist(
     pg_info: PgContainerInfo,
     dorm_seeded: DormSeededEnv,
@@ -327,6 +331,7 @@ async def test_exec_{side}() -> None:
     )
 
 
+@pytest.mark.pool_mode("direct")
 def test_live_cross_module_prepared_statement_attribution(
     pg_info: PgContainerInfo,
     dorm_seeded: DormSeededEnv,
@@ -388,6 +393,7 @@ def test_live_cross_module_prepared_statement_attribution(
     assert proc.returncode == 0, proc.stdout
 
 
+@pytest.mark.pool_mode("direct")
 def test_live_all_unprobeable_run_fail_under_zero_vs_positive(
     pg_info: PgContainerInfo,
     dorm_seeded: DormSeededEnv,

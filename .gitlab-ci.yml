@@ -647,7 +647,7 @@ integration-pg19:
   script:
     - uv pip install --python .venv/bin/python --reinstall --no-deps dist-cov/pgdorm-*.whl
     - mkdir -p rust-prof
-    - COVERAGE_FILE=integration.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/integration-%p-%m.profraw" uv run --no-sync pytest -n 4 --pg=19 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=term-missing --pgdorm-sql-cov-report=json:sql-integration.json --junitxml=junit-pg19.xml -v
+    - COVERAGE_FILE=integration.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/integration-%p-%m.profraw" uv run --no-sync pytest -n 4 --dist=worksteal --pg=19 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=term-missing --pgdorm-sql-cov-report=json:sql-integration.json --junitxml=junit-pg19.xml -v
   artifacts:
     when: always
     paths:
@@ -660,7 +660,7 @@ integration-pg19:
 integration-pg18-smoke:
   extends: .integration-base
   script:
-    - uv run --no-sync pytest -n 4 --pg=18 tests/integration/migrations/test_online_ddl_and_hazards.py tests/integration/runtime/test_concurrency_anomalies.py tests/integration/query/test_expressions_casts_and_enums.py tests/integration/migrations/test_cli.py --junitxml=junit-pg18-smoke.xml -v
+    - uv run --no-sync pytest -n 4 --dist=worksteal --pg=18 tests/integration/migrations/test_online_ddl_and_hazards.py tests/integration/runtime/test_concurrency_anomalies.py tests/integration/query/test_expressions_casts_and_enums.py tests/integration/migrations/test_cli.py --junitxml=junit-pg18-smoke.xml -v
   artifacts:
     when: always
     reports:
@@ -765,7 +765,7 @@ rust-coverage-combine:
 integration-pgbouncer:
   extends: .integration-base
   script:
-    - uv run --no-sync pytest -n 4 --pg=19 --pgbouncer -m integration --check-readmes --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-pgbouncer.json --junitxml=junit-pgbouncer.xml -v
+    - uv run --no-sync pytest -n 4 --dist=worksteal --pg=19 --pgbouncer -m integration --check-readmes --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-pgbouncer.json --junitxml=junit-pgbouncer.xml -v
   artifacts:
     when: always
     paths:
