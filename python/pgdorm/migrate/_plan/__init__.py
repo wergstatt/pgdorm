@@ -92,6 +92,7 @@ from pgdorm.migrate._plan._renames import (
     apply_rename_overrides,
     format_rename_hints,
 )
+from pgdorm.migrate._plan._replay import replay_migrations_to_snapshot
 from pgdorm.migrate._plan._squash import (
     SquashModelContext,
     SquashResult,
@@ -194,6 +195,7 @@ __all__ = [
     "parse_migration_version",
     "rebase_migration_files",
     "render_python_migration",
+    "replay_migrations_to_snapshot",
     "resolve_alembic_lineage",
     "slugify_title",
     "squash_migration_files",

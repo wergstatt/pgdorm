@@ -358,6 +358,16 @@ def _cmd_migration_render(
             help="Render an initial migration from an empty schema (no DB connection required).",
         ),
     ] = False,
+    offline: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help=(
+                "Replay committed migrations offline instead of connecting to PostgreSQL "
+                "(live DB remains preferred when PG expression canonicalization is needed)."
+            ),
+        ),
+    ] = False,
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
 ) -> ParsedCli:
     return ParsedCli(
@@ -369,6 +379,7 @@ def _cmd_migration_render(
             renames=rename,
             rename_tables=rename_table,
             from_empty=from_empty,
+            offline=offline,
         ),
     )
 

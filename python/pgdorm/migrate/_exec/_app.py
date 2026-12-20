@@ -7,8 +7,12 @@ from pgdorm.migrate._catalog import (
     HistoryDivergenceError,
     LockPolicy,
     MigrationError,
+    SchemaSnapshot,
+    check_desired_fk_closure,
+    format_fk_closure_error,
     merge_extension_specs,
     normalize_managed_schemas,
+    snapshot_from_tables,
 )
 from pgdorm.migrate._exec._batch import MigrationPolicy
 from pgdorm.migrate._exec._runner import (
@@ -24,10 +28,21 @@ from pgdorm.migrate._exec._verify import infer_table_schemas
 from pgdorm.migrate._plan import (
     Migration,
     MigrationPlan,
+    compile_plan,
+    diff_snapshots,
     discover_migrations,
+    replay_migrations_to_snapshot,
     validate_migration_versions,
 )
-from pgdorm.model import AnyTable, Extension, FrozenRegistry, Registry, Role
+from pgdorm.model import (
+    EXTENSION_SCHEMA,
+    AnyTable,
+    Extension,
+    FrozenRegistry,
+    Registry,
+    Role,
+    required_extension_specs,
+)
 from pgdorm.runtime import Pool
 
 
@@ -156,6 +171,48 @@ class MigrationApp:
         if self.roles or self._extension_specs:
             return Registry(*self.tables, roles=self.roles, extensions=self._extension_specs)
         return self.tables
+
+    def plan_offline(
+        self,
+        *,
+        migrations: Sequence[Migration] | None = None,
+        title: str = "plan",
+        online: bool | None = None,
+        from_empty: bool = False,
+    ) -> MigrationPlan:
+        """Compute a `MigrationPlan` offline by replaying committed migrations (or from empty)."""
+        raw_desired = snapshot_from_tables(
+            *self.tables,
+            schema=self.schema,
+            roles=self.roles,
+            extensions=self._extension_specs,
+        )
+        if violations := check_desired_fk_closure(raw_desired, frozenset(self.schemas)):
+            raise MigrationError(format_fk_closure_error(violations, sorted(self.schemas)))
+        if from_empty:
+            current = SchemaSnapshot(schema=self.schema, tables={})
+        else:
+            committed = self.resolve_migrations() if migrations is None else tuple(migrations)
+            current = replay_migrations_to_snapshot(
+                committed, schema=self.schema, schemas=self.schemas
+            )
+        ext_specs = merge_extension_specs(
+            required_extension_specs(self.tables), self._extension_specs
+        )
+        ext_schemas = {
+            e.name: e.schema or EXTENSION_SCHEMA for e in ext_specs if e.schema != EXTENSION_SCHEMA
+        }
+        ops = diff_snapshots(current, raw_desired, extension_schemas=ext_schemas)
+        eff_online = self.online if online is None else online
+        compiled = compile_plan(
+            ops,
+            schema=self.schema,
+            title=title,
+            online=eff_online,
+            current_snapshot=current,
+            target_snapshot=raw_desired,
+        )
+        return replace(compiled, before_snapshot_hash=None, after_snapshot_hash=None)
 
     async def plan(
         self,

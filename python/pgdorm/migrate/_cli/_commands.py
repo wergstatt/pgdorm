@@ -72,8 +72,10 @@ from pgdorm.migrate._plan import (
     apply_rename_overrides,
     compile_plan,
     diff_snapshots,
+    discover_migrations,
     rebase_migration_files,
     render_python_migration,
+    replay_migrations_to_snapshot,
     squash_migration_files,
 )
 from pgdorm.model import EXTENSION_SCHEMA, required_extension_specs
@@ -88,6 +90,7 @@ __all__ = [
     "run_new_command",
     "run_rebase_command",
     "run_render_from_empty_offline",
+    "run_render_offline",
     "run_squash_command",
 ]
 
@@ -272,6 +275,76 @@ def run_squash_command(
     return CmdResult(output=format_squash(res, as_json=as_json))
 
 
+def _apply_render_renames(
+    plan: MigrationPlan, cmd: RenderCmd, *, target_schema: str, online: bool
+) -> MigrationPlan:
+    if not (cmd.renames or cmd.rename_tables):
+        return plan
+    ops = apply_rename_overrides(
+        plan.ops,
+        schema=target_schema,
+        current=plan.current_snapshot,
+        renames=cmd.renames,
+        rename_tables=cmd.rename_tables,
+    )
+    return replace(
+        compile_plan(
+            ops,
+            schema=target_schema,
+            title=cmd.title,
+            online=online,
+            current_snapshot=plan.current_snapshot,
+            target_snapshot=plan.target_snapshot,
+        ),
+        before_snapshot_hash=plan.before_snapshot_hash,
+        after_snapshot_hash=plan.after_snapshot_hash,
+    )
+
+
+def _discover_offline_migrations(
+    app: MigrationApp, migrations_dir: Path | None
+) -> tuple[Migration, ...]:
+    if migrations_dir is not None:
+        if migrations_dir.is_dir() and any(
+            not p.name.startswith("_") for p in migrations_dir.glob("*.py")
+        ):
+            return discover_migrations(migrations_dir)
+        return app.migrations
+    return app.resolve_migrations()
+
+
+def run_render_offline(
+    app: MigrationApp,
+    *,
+    target_schema: str,
+    managed: tuple[str, ...],
+    cmd: RenderCmd,
+    migrations_dir: Path | None = None,
+) -> CmdResult:
+    """Render an initial or incremental migration offline by replaying committed migrations."""
+    empty_snap, raw_desired, ext_schemas = _prepare_from_empty_inputs(app, target_schema, managed)
+    if cmd.from_empty:
+        current = empty_snap
+    else:
+        committed = _discover_offline_migrations(app, migrations_dir)
+        current = replay_migrations_to_snapshot(committed, schema=target_schema, schemas=managed)
+    ops = diff_snapshots(current, raw_desired, extension_schemas=ext_schemas)
+    plan = replace(
+        compile_plan(
+            ops,
+            schema=target_schema,
+            title=cmd.title,
+            online=app.online,
+            current_snapshot=current,
+            target_snapshot=raw_desired,
+        ),
+        before_snapshot_hash=None,
+        after_snapshot_hash=None,
+    )
+    plan = _apply_render_renames(plan, cmd, target_schema=target_schema, online=app.online)
+    return render_migration_output(plan, cmd)
+
+
 def run_render_from_empty_offline(
     app: MigrationApp,
     *,
@@ -280,10 +353,12 @@ def run_render_from_empty_offline(
     cmd: RenderCmd,
 ) -> CmdResult:
     """Render an initial migration purely from Python models without a live DB connection."""
-    empty_snap, raw_desired, ext_schemas = _prepare_from_empty_inputs(app, target_schema, managed)
-    ops = diff_snapshots(empty_snap, raw_desired, extension_schemas=ext_schemas)
-    plan = compile_plan(ops, schema=target_schema, title=cmd.title, online=app.online)
-    return render_migration_output(plan, cmd)
+    return run_render_offline(
+        app,
+        target_schema=target_schema,
+        managed=managed,
+        cmd=replace(cmd, from_empty=True),
+    )
 
 
 async def canonicalize_for_pool(pool: Pool, raw_desired: SchemaSnapshot) -> SchemaSnapshot:
@@ -326,26 +401,7 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
             policy=_app_policy(ctx),
         )
     )
-    if cmd.renames or cmd.rename_tables:
-        ops = apply_rename_overrides(
-            plan.ops,
-            schema=ctx.schema,
-            current=plan.current_snapshot,
-            renames=cmd.renames,
-            rename_tables=cmd.rename_tables,
-        )
-        plan = replace(
-            compile_plan(
-                ops,
-                schema=ctx.schema,
-                title=cmd.title,
-                online=ctx.app.online,
-                current_snapshot=plan.current_snapshot,
-                target_snapshot=plan.target_snapshot,
-            ),
-            before_snapshot_hash=plan.before_snapshot_hash,
-            after_snapshot_hash=plan.after_snapshot_hash,
-        )
+    plan = _apply_render_renames(plan, cmd, target_schema=ctx.schema, online=ctx.app.online)
     return render_migration_output(plan, cmd)
 
 
