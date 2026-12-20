@@ -6,6 +6,8 @@ use crate::writer::SqlWriter;
 use pgdorm_ir::Value;
 
 mod ops_funcs;
+#[cfg(test)]
+mod tests;
 
 impl SqlWriter {
     fn try_write_cached_group_expr(
@@ -81,6 +83,7 @@ impl SqlWriter {
                 }
             }
             Expr::Null => self.sql.push_str("NULL"),
+            Expr::SqlKeyword(kw) => self.sql.push_str(kw.as_sql()),
             Expr::QualifiedStar(tbl) => self.write_whole_row_or_star(Some(tbl), true),
             Expr::Binary { left, op, right } => {
                 self.write_binary_expr(left, op, right, parent_prec, qualify_tables);

@@ -28,8 +28,8 @@ pub use ast::{
     InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind, JoinOrigin,
     LockMode, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt,
     MergeValue, OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait,
-    SelectColumn, SelectItem, SelectStmt, TableFilterKind, TruncateStmt, UnnestTable, UpdateStmt,
-    UpdateValue, WindowFrame, WindowSpec,
+    SelectColumn, SelectItem, SelectStmt, SqlKeyword, TableFilterKind, TruncateStmt, UnnestTable,
+    UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
 };
 pub use compose::{
     compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, QueryAst,

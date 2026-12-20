@@ -12,8 +12,8 @@ pub use dml::{
     MergeValue, OnConflict, OnConflictAction, ReturningItem, TruncateStmt, UpdateStmt, UpdateValue,
 };
 pub use expr::{
-    DmlOrigin, Expr, ExprOrigin, FrameBound, FrameUnits, FuncExpr, JoinOrigin, TableFilterKind,
-    WindowFrame, WindowSpec,
+    DmlOrigin, Expr, ExprOrigin, FrameBound, FrameUnits, FuncExpr, JoinOrigin, SqlKeyword,
+    TableFilterKind, WindowFrame, WindowSpec,
 };
 pub use select::{
     FromSource, GroupByItem, JoinClause, JoinCondition, JoinKind, OrderBy, RowLock, RowLockWait,

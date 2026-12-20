@@ -111,7 +111,11 @@ impl SqlWriter {
         let need_bool_parens = |e: &Expr| {
             !matches!(
                 e.peel(),
-                Expr::Column { .. } | Expr::Param { .. } | Expr::Func(_) | Expr::Exists { .. }
+                Expr::Column { .. }
+                    | Expr::Param { .. }
+                    | Expr::Func(_)
+                    | Expr::SqlKeyword(_)
+                    | Expr::Exists { .. }
             )
         };
         self.with_parens(prec < parent_prec, |w| {

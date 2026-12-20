@@ -102,6 +102,7 @@ pub(crate) fn extract_expr_branches(
         | Expr::Param { .. }
         | Expr::ParamSlot { .. }
         | Expr::Null
+        | Expr::SqlKeyword(_)
         | Expr::Star
         | Expr::QualifiedStar(_)
         | Expr::Excluded(_)
