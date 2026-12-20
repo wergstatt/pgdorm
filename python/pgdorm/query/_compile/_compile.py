@@ -53,6 +53,7 @@ from pgdorm.query._compile._compile_ctes import (
     compile_set_op,
     compile_with_query,
 )
+from pgdorm.query._compile._compile_ddl import resolve_schema
 from pgdorm.query._compile._compile_dml import (
     _compile_on_conflict,
     compile_delete,
@@ -67,7 +68,6 @@ from pgdorm.query._compile._compile_hydrate import (
     _result_formats_for_stmt,
     hydration_target,
 )
-from pgdorm.query._compile._compile_joins import resolve_schema
 from pgdorm.query._compile._compile_select import compile_select
 
 __all__ = [

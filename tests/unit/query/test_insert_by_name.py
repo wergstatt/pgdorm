@@ -227,7 +227,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
         sku: Col[str] = pg.col()
         ts: Col[datetime] = pg.col(default=pg.now())
 
-    class BnDatedStage(pg.Table, temp=True):
+    class BnDatedStage(pg.Table, temp=pg.enums.OnCommit.DROP):
         sku: Col[str] = pg.col()
         ts: Col[datetime] = pg.col(default=pg.now())
 
@@ -340,7 +340,7 @@ def test_insert_and_conflict_by_name_error_guards() -> None:
             by_name=True,
         )
 
-    class BnBadStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+    class BnBadStage(pg.Table, temp=pg.enums.OnCommit.DROP):
         email: Col[int] = pg.col()
         first_name: Col[str] = pg.col()
         last_name: Col[str] = pg.col()

@@ -109,7 +109,7 @@ async def test_temporal_without_overlaps_and_range_codec(dorm_db: TestDB) -> Non
     tpk_name = RoomAssignment.__pg_resolved_temporal__[0].name
     assert tpk_name is not None
     assert exc_info.value.sqlstate == "23P01"
-    assert exc_info.value.constraint == tpk_name
+    assert exc_info.value.constraint_name == tpk_name
 
     # Range overlap query (`&&`) hits the PG 18 temporal GiST PK index!
     q_overlap = (

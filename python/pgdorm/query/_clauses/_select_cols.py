@@ -13,7 +13,6 @@ from pgdorm.model import (
     ColBase,
     Expr,
     ExprBase,
-    NamedExpr,
     OrderSpec,
     ParamRefBase,
     PgValue,
@@ -27,20 +26,11 @@ from pgdorm.query._clauses._into_targets import (
     resolve_field_post,
     wrap_flat_into_target,
 )
-from pgdorm.query._clauses._joins import (
-    CteTarget,
-    FromSource,
-    FuncSource,
-    TableSource,
-    UnnestSource,
-    normalize_order_spec,
-)
+from pgdorm.query._clauses._joins import normalize_order_spec
 
 type ResultRow = tuple[PgValue, ...]
 type QueryRow = Table | TypeTable | ResultRow
 type UpdateValue = PgValue | ExprBase | ColBase | ParamRefBase | CurrvalRef
-type CteJoinCol = ColBase | ExprBase | str
-type CteJoinKey = CteJoinCol | Sequence[CteJoinCol]
 
 
 class UnsafeDmlError(QueryBuildError):
@@ -54,13 +44,13 @@ def validate_temp_table_for_pool_mode(
     _require_enum(pool_mode, PoolMode, param="pool_mode")
     if table.__pg_temp_mode__ is None:
         raise QueryBuildError(
-            f"{table.__name__} must be declared with `temp=True` to use {context}"
+            f"{table.__name__} must be declared with `temp=OnCommit.*` to use {context}"
         )
     if pool_mode is PoolMode.TRANSACTION and table.__pg_temp_mode__ is OnCommit.DELETE_ROWS:
         raise QueryBuildError(
-            f"{table.__name__} uses `on_commit=OnCommit.DELETE_ROWS`, which is incompatible with "
+            f"{table.__name__} uses `temp=OnCommit.DELETE_ROWS`, which is incompatible with "
             "pool_mode=PoolMode.TRANSACTION (PgBouncer can swap backend connections between "
-            f"transactions). Declare the {kind} table with `on_commit=OnCommit.DROP` instead."
+            f"transactions). Declare the {kind} table with `temp=OnCommit.DROP` instead."
         )
 
 
@@ -111,6 +101,8 @@ class ReadQuery[RetT](Executable[RetT]):
 
 
 def _parse_timeout_ms(timeout: float | timedelta) -> int:
+    if isinstance(timeout, bool):
+        raise TypeError(f"statement timeout must be float seconds or timedelta, got {timeout!r}")
     secs = timeout.total_seconds() if isinstance(timeout, timedelta) else float(timeout)
     if not math.isfinite(secs) or secs <= 0:
         raise ValueError(f"statement timeout must be a positive finite duration, got {timeout!r}")
@@ -261,201 +253,3 @@ class RowLockSpec:
     mode: RowLockMode
     of_tables: tuple[str, ...] = ()
     wait: RowLockWait = RowLockWait.WAIT
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AllTableCols:
-    pass
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SelectedCols:
-    cols: tuple[tuple[str | None, str], ...]
-    pg_types: tuple[str | None, ...] = ()
-    col_descs: tuple[ColBase | None, ...] = ()
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SelectedExprs:
-    exprs: tuple[tuple[RustExpr, str | None], ...]
-    meta: tuple[tuple[str | None, str | None], ...] = ()
-    subqueries: tuple[object, ...] = ()
-    raw_items: tuple[ColBase | ExprBase, ...] = ()
-    col_descs: tuple[ColBase | None, ...] = ()
-    col_refs: tuple[tuple[str | None, str] | None, ...] = ()
-
-
-type Projection = AllTableCols | SelectedCols | SelectedExprs
-
-
-_PG_TYPE_FAMILY: frozendict[str, str] = frozendict(
-    {
-        alias: fam
-        for fam, names in (
-            ("string", "text|varchar|character varying|char|character|bpchar|citext"),
-            ("int", "int2|smallint|int4|int|integer|int8|bigint"),
-            ("number", "float4|real|float8|double precision|numeric|decimal"),
-            (
-                "timestamp",
-                "timestamp|timestamptz|timestamp without time zone|timestamp with time zone",
-            ),
-            ("bool", "bool|boolean"),
-        )
-        for alias in names.split("|")
-    }
-)
-
-
-def pg_type_family(pg_type: str) -> str:
-    norm = pg_type.strip().lower()
-    if norm.startswith("custom:"):
-        return norm
-    if norm.endswith("[]"):
-        return f"{pg_type_family(norm[:-2])}[]"
-    base = norm.split("(", 1)[0].strip()
-    return _PG_TYPE_FAMILY.get(base, base)
-
-
-def extract_select_projected_cols(
-    source: FromSource, projection: object
-) -> list[tuple[str | None, str | None]]:
-    if isinstance(projection, AllTableCols):
-        if isinstance(source, TableSource):
-            tbl = source.table
-            cols: list[tuple[str | None, str | None]] = [
-                (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
-            ]
-            if tbl.__pg_optimistic_lock__:
-                cols.append(("xmin", "xid"))
-            return cols
-        if isinstance(source, UnnestSource):
-            return [
-                (name, ty.canonical)
-                for name, ty in zip(source.columns, source.column_types, strict=True)
-            ]
-        if isinstance(source, FuncSource):
-            return [(source.alias, source.func_expr._pg_type)]
-        return []
-    if isinstance(projection, SelectedCols):
-        return [
-            (name, ty) for (_, name), ty in zip(projection.cols, projection.pg_types, strict=True)
-        ]
-    assert isinstance(projection, SelectedExprs)
-    return list(projection.meta)
-
-
-def build_projected_cols_map(
-    owner_desc: str,
-    raw_cols: Sequence[tuple[str | None, str | None]],
-    *,
-    explicit_columns: Sequence[str] = (),
-) -> frozendict[str, str | None]:
-    if explicit_columns:
-        if raw_cols and len(explicit_columns) != len(raw_cols):
-            raise QueryBuildError(
-                f"{owner_desc} declares {len(explicit_columns)} explicit column(s) "
-                f"but query projects {len(raw_cols)}"
-            )
-        entries: Sequence[tuple[str | None, str | None]] = [
-            (col_name, raw_cols[idx][1] if idx < len(raw_cols) else None)
-            for idx, col_name in enumerate(explicit_columns)
-        ]
-    else:
-        entries = raw_cols
-    out: dict[str, str | None] = {}
-    for col_name, pg_ty in entries:
-        if col_name is None:
-            continue
-        if not col_name.strip():
-            raise QueryBuildError(f"{owner_desc} contains an empty/whitespace column name")
-        if col_name in out:
-            raise QueryBuildError(
-                f"{owner_desc} projects duplicate column name {col_name!r}; "
-                "add .alias(...) to disambiguate"
-            )
-        out[col_name] = pg_ty
-    return frozendict(out)
-
-
-def resolve_projected_col_ref[T](
-    owner_desc: str,
-    qualifier: str,
-    projected: frozendict[str, str | None],
-    key: Col[T] | NamedExpr[T],
-) -> NamedExpr[T]:
-    if not isinstance(key, (ColBase, NamedExpr)):
-        raise QueryBuildError(
-            f"{owner_desc}[...] expects a Col or aliased Expr (.alias(...)), "
-            f"got {type(key).__name__}"
-        )
-    col_name = key.name
-    if col_name not in projected:
-        raise QueryBuildError(
-            f"Column {col_name!r} is not projected by {owner_desc} (available: {sorted(projected)})"
-        )
-    proj_ty = projected[col_name]
-    key_ty = key.pg_type if isinstance(key, ColBase) else key._pg_type
-    if (
-        proj_ty is not None
-        and key_ty is not None
-        and pg_type_family(proj_ty) != pg_type_family(key_ty)
-    ):
-        raise QueryBuildError(
-            f"Column {col_name!r} on {owner_desc} has PostgreSQL type {proj_ty!r}, "
-            f"which is incompatible with key type {key_ty!r}"
-        )
-    return NamedExpr(
-        RustExpr.column(col_name, qualifier),
-        pg_type=proj_ty or key_ty,
-        col_ref=(qualifier, col_name),
-    )
-
-
-def _extract_cte_join_col(
-    item: CteJoinCol, *, side: str, default_qual: str = ""
-) -> tuple[str, str]:
-    raw: object = item  # typing-boundary: runtime guard for untyped callers
-    match raw:
-        case ColBase():
-            return raw.qualifier, raw.name
-        case ExprBase(_col_ref=(q, name)):
-            return q or default_qual, name
-        case str() if raw:
-            return default_qual, raw
-        case _:
-            raise TypeError(f"Unsupported {side} join column: {item!r}")
-
-
-def _to_col_seq(val: CteJoinKey) -> tuple[CteJoinCol, ...]:
-    return (val,) if isinstance(val, (ColBase, ExprBase, str)) else tuple(val)
-
-
-def normalize_cte_join_pairs(
-    target: CteTarget,
-    left: CteJoinKey | None,
-    right: CteJoinKey | None,
-    on: Sequence[tuple[CteJoinCol, CteJoinCol]] | None,
-) -> tuple[tuple[str, str, str, str], ...]:
-    if on is not None:
-        if left is not None or right is not None:
-            raise QueryBuildError("Select.join_cte(...) accepts (left, right) or on=..., not both")
-        if not on:
-            raise QueryBuildError("Select.join_cte(..., on=...) requires at least one column pair")
-        raw_pairs = tuple(on)
-    else:
-        if left is None or right is None:
-            raise QueryBuildError("Select.join_cte(...) requires (left, right) or on=[...]")
-        lseq, rseq = _to_col_seq(left), _to_col_seq(right)
-        if not lseq or len(lseq) != len(rseq):
-            raise QueryBuildError(
-                f"Select.join_cte(...) left/right key lengths must be non-empty and equal "
-                f"(got {len(lseq)} and {len(rseq)})"
-            )
-        raw_pairs = tuple(zip(lseq, rseq, strict=True))
-    return tuple(
-        (
-            *_extract_cte_join_col(l_col, side="left"),
-            *_extract_cte_join_col(r_col, side="right", default_qual=target.name),
-        )
-        for l_col, r_col in raw_pairs
-    )

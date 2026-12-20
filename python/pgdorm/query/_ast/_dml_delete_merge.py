@@ -318,7 +318,7 @@ class Truncate[T: Table](_TaggableMixin, Executable[T]):
 
 
 def truncate[T: Table](table: type[T]) -> Truncate[T]:
-    """Build a `TRUNCATE TABLE` statement restricted strictly to `temp=True` tables."""
+    """Build a `TRUNCATE TABLE` statement restricted strictly to `temp=OnCommit.*` tables."""
     if (
         not (isinstance(table, type) and issubclass(table, Table))
         or table is Table
@@ -327,7 +327,7 @@ def truncate[T: Table](table: type[T]) -> Truncate[T]:
         raise QueryBuildError("pg.truncate(...) requires a concrete pg.Table subclass")
     if table.__pg_temp_mode__ is None:
         raise QueryBuildError(
-            f"{table.__name__} must be declared with `temp=True` to use pg.truncate(...)"
+            f"{table.__name__} must be declared with `temp=OnCommit.*` to use pg.truncate(...)"
         )
     ensure_writable(table, "TRUNCATE")
     return Truncate(_table=table)

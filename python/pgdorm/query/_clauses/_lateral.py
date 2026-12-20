@@ -38,17 +38,19 @@ from pgdorm.query._clauses._joins import (
     opt_bool_pred,
     pairs_expr,
 )
-from pgdorm.query._clauses._select_cols import (
+from pgdorm.query._clauses._projection import (
     CteJoinCol,
     CteJoinKey,
     Projection,
-    RowLockSpec,
     SelectedExprs,
-    _WhereOrderLimitMixin,
     build_projected_cols_map,
     extract_select_projected_cols,
     normalize_cte_join_pairs,
     resolve_projected_col_ref,
+)
+from pgdorm.query._clauses._select_cols import (
+    RowLockSpec,
+    _WhereOrderLimitMixin,
 )
 
 

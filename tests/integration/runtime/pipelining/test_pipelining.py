@@ -182,7 +182,7 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(dorm_db: TestD
             snapshot_from_tables(Region, schema="core").tables["region"].unique_constraints[0].name
         )
         assert uq_exc.value.sqlstate == "23505"
-        assert uq_exc.value.constraint == reg_uq
+        assert uq_exc.value.constraint_name == reg_uq
 
         # Savepoints 2 & 3 succeed within limit
         async with tx.savepoint():

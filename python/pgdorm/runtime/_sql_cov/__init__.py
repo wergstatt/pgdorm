@@ -6,6 +6,10 @@ from pgdorm.runtime._sql_cov._probe_runner import (
     prepare_query_probe,
 )
 from pgdorm.runtime._sql_cov._recorder import _capture_caller_callsite
+from pgdorm.runtime._sql_cov._report_diff import (
+    SqlCoverageDiff,
+    SqlReportTargets,
+)
 from pgdorm.runtime._sql_cov._report_model import (
     SqlBranch,
     SqlBranchDelta,
@@ -17,11 +21,7 @@ from pgdorm.runtime._sql_cov._sql_cov_catalog import (
     SafeFunctionList,
     ensure_safe_functions,
 )
-from pgdorm.runtime._sql_cov._sql_cov_report import (
-    SqlCoverageDiff,
-    SqlCoverageReport,
-    SqlReportTargets,
-)
+from pgdorm.runtime._sql_cov._sql_cov_report import SqlCoverageReport
 
 __all__ = [
     "_STATE",

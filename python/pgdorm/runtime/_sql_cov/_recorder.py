@@ -50,6 +50,7 @@ _PLUMBING_FILES = frozenset(
                 "_sql_cov/_probe_runner.py",
                 "_sql_cov/_sql_cov_catalog.py",
                 "_sql_cov/_sql_cov_report.py",
+                "_sql_cov/_report_diff.py",
                 "_sql_cov/_report_model.py",
                 "_sql_cov/_report_merge.py",
                 "_sql_cov/_sql_cov_schema.py",

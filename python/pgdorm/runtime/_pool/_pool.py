@@ -140,9 +140,9 @@ class Pool(_WriteExecutor, ReadPool):
             bad := next((t for t in phys if t.__pg_temp_mode__ is OnCommit.DELETE_ROWS), None)
         ):
             raise SchemaLintError(
-                f"{bad.__name__} uses on_commit=OnCommit.DELETE_ROWS, which is "
+                f"{bad.__name__} uses temp=OnCommit.DELETE_ROWS, which is "
                 "incompatible with pool_mode=PoolMode.TRANSACTION; use "
-                "on_commit=OnCommit.DROP instead."
+                "temp=OnCommit.DROP instead."
             )
         batch = build_create_all_batch(phys, search_path=self._search_path, extensions=extensions)
         if needs_rbac_bootstrap(phys, roles):

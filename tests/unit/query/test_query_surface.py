@@ -46,7 +46,7 @@ class FilteredAccount(pg.Table, schema="public"):
         return cls.active.is_true()
 
 
-class StageDel(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
+class StageDel(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
     email: pg.Col[str] = pg.col()
     first_name: pg.Col[str] = pg.col()
 
@@ -375,7 +375,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         )
         == 1
     )
-    with pytest.raises(ValueError, match="temp=True"):
+    with pytest.raises(ValueError, match=r"temp=OnCommit\.\*"):
         compile_stage_batch(Guest, [])
     with pytest.raises(ValueError, match=r"pool_mode=PoolMode\.TRANSACTION"):
         compile_stage_batch(StageDel, [], pool_mode=pg.enums.PoolMode.TRANSACTION)

@@ -15,7 +15,7 @@ from pgdorm.testing import (
 from tests.test_support.dorm import Guest, RatePlan, Region
 
 
-class StageTransfer(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
+class StageTransfer(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
     """Minimal local temp table for ON COMMIT DELETE ROWS rollback/recreation tests."""
 
     code: pg.Col[str] = pg.col()
@@ -65,8 +65,8 @@ async def test_mid_pipeline_failure_recovers_on_single_connection(
             snapshot_from_tables(Region, schema="core").tables["region"].unique_constraints[0].name
         )
         assert exc_info.value.sqlstate == "23505"
-        assert exc_info.value.table == "region"
-        assert exc_info.value.constraint == reg_uq
+        assert exc_info.value.table_name == "region"
+        assert exc_info.value.constraint_name == reg_uq
         assert exc_info.value.detail is not None
         assert "A1" in exc_info.value.detail
 
@@ -154,8 +154,8 @@ async def test_typed_postgres_error_subclasses(dorm_db: TestDB) -> None:
     assert isinstance(fk_exc.value, pg.IntegrityError)
     assert isinstance(fk_exc.value, pg.PostgresError)
     assert fk_exc.value.sqlstate == "23503"
-    assert fk_exc.value.table == "rate_plan"
-    assert fk_exc.value.constraint is not None
+    assert fk_exc.value.table_name == "rate_plan"
+    assert fk_exc.value.constraint_name is not None
 
     # NotNullViolationError (23502) exposes table + column
     with pytest.raises(pg.NotNullViolationError) as nn_exc:
@@ -165,8 +165,8 @@ async def test_typed_postgres_error_subclasses(dorm_db: TestDB) -> None:
             )
         )
     assert nn_exc.value.sqlstate == "23502"
-    assert nn_exc.value.table == "region"
-    assert nn_exc.value.column == "code"
+    assert nn_exc.value.table_name == "region"
+    assert nn_exc.value.column_name == "code"
 
 
 async def test_temp_table_rollback_recreation_on_single_connection(
