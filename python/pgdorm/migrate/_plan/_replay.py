@@ -19,6 +19,7 @@ from pgdorm.migrate._plan._ops import (
     AlterConstraintEnforced,
     AlterDefaultPrivileges,
     AnalyzeTable,
+    CreateAppendOnlyTrigger,
     CreateCollation,
     CreateExtension,
     CreateIndex,
@@ -28,6 +29,7 @@ from pgdorm.migrate._plan._ops import (
     CreateSchema,
     CreateTable,
     DisableRls,
+    DropAppendOnlyTrigger,
     DropCollation,
     DropColumn,
     DropColumnDefault,
@@ -152,7 +154,9 @@ def _apply_op(state: ReplayState, op: MigrationOp) -> None:
         ):
             apply_rbac_op(state, op)
         case (
-            CreatePartitions()
+            CreateAppendOnlyTrigger()
+            | DropAppendOnlyTrigger()
+            | CreatePartitions()
             | ReindexIndex()
             | RepackTable()
             | CreateCollation()

@@ -17,9 +17,11 @@ from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import (
     AddForeignKey,
     AlterDefaultPrivileges,
+    CreateAppendOnlyTrigger,
     CreatePartitions,
     CreateSchema,
     CreateTable,
+    DropAppendOnlyTrigger,
     DropConstraint,
     DropTable,
     GrantSchema,
@@ -53,7 +55,9 @@ def forbid_reserved_schema(*schemas: str) -> None:
 
 _SCOPED_OPS = (
     AddForeignKey,
+    CreateAppendOnlyTrigger,
     CreatePartitions,
+    DropAppendOnlyTrigger,
     DropConstraint,
     DropTable,
     GrantTable,
@@ -64,7 +68,6 @@ _SCOPED_OPS = (
 )
 _SCHEMA_OPS = (
     AlterDefaultPrivileges,
-    CreatePartitions,
     CreateSchema,
     GrantSchema,
     GrantSchemaSequences,

@@ -29,7 +29,11 @@ from pgdorm.migrate._plan._ops_constraint_ext import (
     ValidateConstraint,
 )
 from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex, ReindexIndex
-from pgdorm.migrate._plan._ops_lifecycle import CreatePartitions
+from pgdorm.migrate._plan._ops_lifecycle import (
+    CreateAppendOnlyTrigger,
+    CreatePartitions,
+    DropAppendOnlyTrigger,
+)
 from pgdorm.migrate._plan._ops_misc import CreatePolicy
 from pgdorm.migrate._plan._ops_objects import (
     AnalyzeTable,
@@ -69,6 +73,8 @@ type MigrationOp = (
     | DropSchema
     | CreateTable
     | CreatePartitions
+    | CreateAppendOnlyTrigger
+    | DropAppendOnlyTrigger
     | DropTable
     | RenameTable
     | AddColumn
