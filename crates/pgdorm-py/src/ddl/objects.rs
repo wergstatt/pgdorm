@@ -103,6 +103,48 @@ pub(super) fn drop_policy(
     })
 }
 
+pub(super) fn create_append_only_trigger(
+    schema: String,
+    table: String,
+    name: String,
+    function_name: String,
+    message: String,
+) -> PyResult<Vec<PyCompiledDdl>> {
+    let fn_ddl = PyCompiledDdl::from_checked_stmt(&DdlStmt::CreateAppendOnlyTriggerFn {
+        schema: schema.clone(),
+        function_name: function_name.clone(),
+        message,
+    })?;
+    let trig_ddl = PyCompiledDdl::from_checked_stmt(&DdlStmt::CreateAppendOnlyTrigger {
+        schema,
+        table,
+        name,
+        function_name,
+    })?;
+    Ok(vec![fn_ddl, trig_ddl])
+}
+
+pub(super) fn drop_append_only_trigger(
+    schema: String,
+    table: String,
+    name: String,
+    function_name: String,
+    if_exists: bool,
+) -> PyResult<Vec<PyCompiledDdl>> {
+    let trig_ddl = PyCompiledDdl::from_checked_stmt(&DdlStmt::DropTrigger {
+        schema: schema.clone(),
+        table,
+        name,
+        if_exists,
+    })?;
+    let fn_ddl = PyCompiledDdl::from_checked_stmt(&DdlStmt::DropFunction {
+        schema,
+        function_name,
+        if_exists,
+    })?;
+    Ok(vec![trig_ddl, fn_ddl])
+}
+
 pub(super) fn create_role(name: String) -> PyResult<PyCompiledDdl> {
     PyCompiledDdl::from_rbac_stmt(&DdlStmt::CreateRole { name })
 }

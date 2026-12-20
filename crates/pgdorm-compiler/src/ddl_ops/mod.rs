@@ -147,7 +147,11 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         DdlStmt::EnableRls { .. }
         | DdlStmt::DisableRls { .. }
         | DdlStmt::CreatePolicy { .. }
-        | DdlStmt::DropPolicy { .. } => security::compile_security_ddl(stmt),
+        | DdlStmt::DropPolicy { .. }
+        | DdlStmt::CreateAppendOnlyTriggerFn { .. }
+        | DdlStmt::CreateAppendOnlyTrigger { .. }
+        | DdlStmt::DropTrigger { .. }
+        | DdlStmt::DropFunction { .. } => security::compile_security_ddl(stmt),
         DdlStmt::CreateRole { .. }
         | DdlStmt::GrantRole { .. }
         | DdlStmt::RevokeRole { .. }
@@ -215,6 +219,48 @@ pub fn compile_ddl_checked(stmt: &DdlStmt) -> Result<String, pgdorm_ir::IrError>
             if name.trim().is_empty() || name.contains('\0') {
                 return Err(pgdorm_ir::IrError::InvalidCollation { raw: name.clone() });
             }
+            Ok(compile_ddl(stmt))
+        }
+        DdlStmt::CreateAppendOnlyTriggerFn {
+            schema,
+            function_name,
+            message,
+        } => {
+            security::validate_trigger_ident("schema", schema)?;
+            security::validate_trigger_ident("function_name", function_name)?;
+            security::validate_trigger_message(message)?;
+            Ok(compile_ddl(stmt))
+        }
+        DdlStmt::CreateAppendOnlyTrigger {
+            schema,
+            table,
+            name,
+            function_name,
+        } => {
+            security::validate_trigger_ident("schema", schema)?;
+            security::validate_trigger_ident("table", table)?;
+            security::validate_trigger_ident("trigger name", name)?;
+            security::validate_trigger_ident("function_name", function_name)?;
+            Ok(compile_ddl(stmt))
+        }
+        DdlStmt::DropTrigger {
+            schema,
+            table,
+            name,
+            ..
+        } => {
+            security::validate_trigger_ident("schema", schema)?;
+            security::validate_trigger_ident("table", table)?;
+            security::validate_trigger_ident("trigger name", name)?;
+            Ok(compile_ddl(stmt))
+        }
+        DdlStmt::DropFunction {
+            schema,
+            function_name,
+            ..
+        } => {
+            security::validate_trigger_ident("schema", schema)?;
+            security::validate_trigger_ident("function_name", function_name)?;
             Ok(compile_ddl(stmt))
         }
         _ => Ok(compile_ddl(stmt)),

@@ -308,6 +308,28 @@ pub enum DdlStmt {
         name: String,
         if_exists: bool,
     },
+    CreateAppendOnlyTriggerFn {
+        schema: String,
+        function_name: String,
+        message: String,
+    },
+    CreateAppendOnlyTrigger {
+        schema: String,
+        table: String,
+        name: String,
+        function_name: String,
+    },
+    DropTrigger {
+        schema: String,
+        table: String,
+        name: String,
+        if_exists: bool,
+    },
+    DropFunction {
+        schema: String,
+        function_name: String,
+        if_exists: bool,
+    },
     CreateRole {
         name: String,
     },
