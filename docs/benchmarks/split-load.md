@@ -11,10 +11,11 @@ Load **200 bookings + 2,000 charges** (10 charges per booking) without N+1 queri
 <!-- dorm:bench split_load -->
 | ORM | Instr (Client + PG) | RTTs | Peak Py | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **69.8M** (26.5M + 43.2M) | 1 | 672.3 KiB | 3.08 ms | 5.44 ms |
-| SQLAlchemy 2 | **135.4M** (121.3M + 14.1M) | 4 | 4.42 MiB | 0.73 ms | 11.71 ms |
-| SQLModel | **156.5M** (142.3M + 14.1M) | 4 | 4.86 MiB | 0.80 ms | 14.59 ms |
-| Django ORM | **180.9M** (166.0M + 14.8M) | 2 | 2.21 MiB | 0.71 ms | 12.44 ms |
+| SeaORM (Rust) | **32.7M** (18.1M + 14.6M) | 6 | 0 B | 0.69 ms | 3.02 ms |
+| **pgdorm** | **69.0M** (26.8M + 42.2M) | 1 | 672.2 KiB | 3.10 ms | 5.53 ms |
+| SQLAlchemy 2 | **136.6M** (121.5M + 15.0M) | 4 | 4.40 MiB | 1.37 ms | 11.98 ms |
+| SQLModel | **156.7M** (142.2M + 14.5M) | 4 | 4.92 MiB | 0.76 ms | 13.65 ms |
+| Django ORM | **181.0M** (165.4M + 15.6M) | 2 | 2.21 MiB | 0.77 ms | 12.80 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -30,7 +31,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **1 RTT** · **26.5M** instr · 5.44 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.125.0` (pgdorm-wire (Rust)) · **1 RTT** · **26.8M** instr · 5.53 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _BOOKINGS_WITH_CHARGES_STMT = (
@@ -52,10 +53,38 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 
 </details>
 
+<details class="contender" data-label="SeaORM (Rust)" markdown="1">
+<summary>SeaORM (Rust)</summary>
+
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **18.1M** instr · 3.02 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+
+```rust title="bench/rust_seaorm/src/scenarios/core.rs"
+pub async fn load_bookings_with_charges(
+    db: &DatabaseConnection,
+) -> Result<Vec<(String, usize)>, String> {
+    let bookings = checkout_booking::Entity::find()
+        .order_by_asc(checkout_booking::Column::CheckoutBookingId)
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    let charges = bookings
+        .load_many(checkout_charge::Entity, db)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(bookings
+        .into_iter()
+        .zip(charges)
+        .map(|(b, chs)| (b.reference_code, chs.len()))
+        .collect())
+}
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **121.3M** instr · 11.71 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **121.5M** instr · 11.98 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -76,7 +105,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **142.3M** instr · 14.59 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **142.2M** instr · 13.65 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -97,7 +126,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **2 RTTs** · **166.0M** instr · 12.44 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **2 RTTs** · **165.4M** instr · 12.80 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:

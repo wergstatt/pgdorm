@@ -2,7 +2,7 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 14 · Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 
-Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), read all rows visible under PostgreSQL `FORCE ROW LEVEL SECURITY` (**no** `WHERE tenant_id = …` clause — the database policy enforces isolation), update one item's balance with `RETURNING`, and commit. `pgdorm` fuses `BEGIN`, both transaction-scoped `set_config(..., true)` calls (designed for PgBouncer transaction pooling; measured here on direct PostgreSQL), the `SELECT`, the `UPDATE … RETURNING`, and `COMMIT` into **<!-- dorm:benchval rls_tenant_query.pgdorm.rtts -->1<!-- /dorm:benchval --> single round trip**. Peers require **<!-- dorm:benchval rls_tenant_query.peers.rtts_range -->5–6<!-- /dorm:benchval --> RTTs** per request.
+Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), read all rows visible under PostgreSQL `FORCE ROW LEVEL SECURITY` (**no** `WHERE tenant_id = …` clause — the database policy enforces isolation), update one item's balance with `RETURNING`, and commit. `pgdorm` fuses `BEGIN`, both transaction-scoped `set_config(..., true)` calls (designed for PgBouncer transaction pooling; measured here on direct PostgreSQL), the `SELECT`, the `UPDATE … RETURNING`, and `COMMIT` into **<!-- dorm:benchval rls_tenant_query.pgdorm.rtts -->1<!-- /dorm:benchval --> single round trip**. Peers require **<!-- dorm:benchval rls_tenant_query.peers.rtts_range -->5–7<!-- /dorm:benchval --> RTTs** per request.
 
 ## Chart & metrics
 
@@ -11,10 +11,11 @@ Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), 
 <!-- dorm:bench rls_tenant_query -->
 | ORM | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **3.2M** (1.5M + 1.7M) | 0.11 ms | 351 B / 1.7 KiB | 1.41 ms |
-| SQLAlchemy 2 | **5** | **9.7M** (5.9M + 3.8M) | 0.12 ms | 287 B / 1.7 KiB | 3.53 ms |
-| SQLModel | **5** | **10.0M** (6.1M + 3.9M) | 0.12 ms | 287 B / 1.7 KiB | 3.70 ms |
-| Django ORM | **6** | **9.0M** (4.0M + 5.0M) | 0.11 ms | 686 B / 1.8 KiB | 3.55 ms |
+| **pgdorm** | **1** | **3.2M** (1.6M + 1.6M) | 0.12 ms | 361 B / 1.7 KiB | 1.33 ms |
+| SQLAlchemy 2 | **5** | **9.4M** (5.9M + 3.5M) | 0.10 ms | 287 B / 1.7 KiB | 3.32 ms |
+| SQLModel | **5** | **14.7M** (6.1M + 8.6M) | 0.10 ms | 287 B / 1.7 KiB | 3.88 ms |
+| Django ORM | **6** | **8.7M** (4.0M + 4.7M) | 0.12 ms | 686 B / 1.8 KiB | 3.40 ms |
+| SeaORM (Rust) | **7** | **5.3M** (890k + 4.4M) | 0.09 ms | 269 B / 1.8 KiB | 1.96 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -30,7 +31,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.5M** instr · 1.41 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.125.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.6M** instr · 1.33 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def rls_tenant_request(
@@ -59,10 +60,56 @@ async def rls_tenant_request(
 
 </details>
 
+<details class="contender" data-label="SeaORM (Rust)" markdown="1">
+<summary>SeaORM (Rust)</summary>
+
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **7 RTTs** · **890k** instr · 1.96 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+
+```rust title="bench/rust_seaorm/src/scenarios/core.rs"
+pub async fn rls_tenant_request(
+    db: &DatabaseConnection,
+    tenant_id: &str,
+    target_code: &str,
+    delta: Decimal,
+) -> Result<(usize, Decimal), String> {
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    let set_stmt = Query::select()
+        .expr(Func::cust("set_config").args(["role".into(), RLS_ROLE.into(), true.into()]))
+        .expr(Func::cust("set_config").args(["app.tenant_id".into(), tenant_id.into(), true.into()]))
+        .to_owned();
+    txn.execute(DbBackend::Postgres.build(&set_stmt))
+        .await
+        .map_err(|e| e.to_string())?;
+    let rows = front_desk_note::Entity::find()
+        .order_by_asc(front_desk_note::Column::FrontDeskNoteId)
+        .all(&txn)
+        .await
+        .map_err(|e| e.to_string())?;
+    let updated = front_desk_note::Entity::update_many()
+        .col_expr(
+            front_desk_note::Column::Balance,
+            Expr::col(front_desk_note::Column::Balance).add(delta),
+        )
+        .filter(front_desk_note::Column::Code.eq(target_code))
+        .exec_with_returning(&txn)
+        .await
+        .map_err(|e| e.to_string())?;
+    txn.commit().await.map_err(|e| e.to_string())?;
+    let new_bal = updated
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("RLS update matched no row for code={target_code}"))?
+        .balance;
+    Ok((rows.len(), new_bal))
+}
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **5.9M** instr · 3.53 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **5 RTTs** · **5.9M** instr · 3.32 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def rls_tenant_request(
@@ -94,7 +141,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **6.1M** instr · 3.70 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **6.1M** instr · 3.88 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def rls_tenant_request(
@@ -126,7 +173,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **6 RTTs** · **4.0M** instr · 3.55 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **6 RTTs** · **4.0M** instr · 3.40 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def rls_tenant_request(

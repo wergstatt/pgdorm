@@ -16,10 +16,11 @@ Hydrate **200 active Elephant Dormitory stays** across **7 linked tables** witho
 <!-- dorm:bench deep_join_graph -->
 | ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **49.9M** (31.6M + 18.3M) | 2.6 KiB | 2 | 0 | 1.09 ms | 4.95 ms |
-| SQLAlchemy 2 | **140.0M** (109.6M + 30.3M) | 17.2 KiB | 5 | 0 | 1.63 ms | 14.73 ms |
-| Django ORM | **145.3M** (120.8M + 24.5M) | 6.8 KiB | 3 | 6 | 1.01 ms | 12.05 ms |
-| SQLModel | **158.1M** (127.2M + 30.9M) | 19.2 KiB | 5 | 0 | 1.86 ms | 15.78 ms |
+| SeaORM (Rust) | **48.0M** (18.4M + 29.6M) | 0 B | 24 | 8 | 1.13 ms | 7.22 ms |
+| **pgdorm** | **51.4M** (32.6M + 18.7M) | 2.6 KiB | 2 | 3 | 1.13 ms | 4.99 ms |
+| SQLAlchemy 2 | **140.3M** (109.5M + 30.8M) | 17.2 KiB | 5 | 6 | 1.53 ms | 14.56 ms |
+| Django ORM | **145.2M** (120.4M + 24.8M) | 6.8 KiB | 3 | 6 | 1.11 ms | 12.48 ms |
+| SQLModel | **159.1M** (127.9M + 31.2M) | 19.4 KiB | 5 | 6 | 1.82 ms | 15.91 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -37,7 +38,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **2 RTTs** · **31.6M** instr · 4.95 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.125.0` (pgdorm-wire (Rust)) · **2 RTTs** · **32.6M** instr · 4.99 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -93,10 +94,95 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 
 </details>
 
+<details class="contender" data-label="SeaORM (Rust)" markdown="1">
+<summary>SeaORM (Rust)</summary>
+
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **24 RTTs** · **18.4M** instr · 7.22 ms · [`scenarios/stay.rs`](../../bench/rust_seaorm/src/scenarios/stay.rs)
+
+```rust title="bench/rust_seaorm/src/scenarios/stay.rs"
+pub async fn load_deep_stay_graph(
+    db: &DatabaseConnection,
+    region_codes: &[String],
+) -> Result<Vec<StayGraphRow>, String> {
+    let bookings = booking::Entity::find()
+        .join(JoinType::InnerJoin, booking::Relation::RoomAssignment.def())
+        .join(JoinType::InnerJoin, room_assignment::Relation::Room.def())
+        .join(JoinType::InnerJoin, room::Relation::Dormitory.def())
+        .join(JoinType::InnerJoin, dormitory::Relation::Region.def())
+        .filter(booking::Column::StatusId.eq(STATUS_CONFIRMED))
+        .filter(region::Column::Code.is_in(region_codes.iter().cloned()))
+        .order_by_asc(booking::Column::BookingId)
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    if bookings.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let guests = bookings.load_one(guest::Entity, db).await.map_err(|e| e.to_string())?;
+    let assignments = bookings
+        .load_one(room_assignment::Entity, db)
+        .await
+        .map_err(|e| e.to_string())?;
+    let room_ids: Vec<i64> =
+        assignments.iter().filter_map(|a| a.as_ref().map(|x| x.room_id)).collect();
+    let rooms: HashMap<i64, room::Model> = room::Entity::find()
+        .filter(room::Column::RoomId.is_in(room_ids))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|r| (r.room_id, r))
+        .collect();
+    let dorm_ids: Vec<i64> = rooms.values().map(|r| r.dormitory_id).collect();
+    let dorms: HashMap<i64, dormitory::Model> = dormitory::Entity::find()
+        .filter(dormitory::Column::DormitoryId.is_in(dorm_ids))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|d| (d.dormitory_id, d))
+        .collect();
+    let reg_ids: Vec<i64> = dorms.values().map(|d| d.region_id).collect();
+    let regions: HashMap<i64, region::Model> = region::Entity::find()
+        .filter(region::Column::RegionId.is_in(reg_ids))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|r| (r.region_id, r))
+        .collect();
+    let charges_by_bk = bookings.load_many(charge::Entity, db).await.map_err(|e| e.to_string())?;
+    let payments_by_bk =
+        bookings.load_many(payment::Entity, db).await.map_err(|e| e.to_string())?;
+
+    let mut out = Vec::with_capacity(bookings.len());
+    for ((((bk, g_opt), a_opt), chs), pms) in bookings
+        .into_iter()
+        .zip(guests)
+        .zip(assignments)
+        .zip(charges_by_bk)
+        .zip(payments_by_bk)
+    {
+        let guest = g_opt.ok_or_else(|| format!("missing guest for booking {}", bk.booking_id))?;
+        let asn = a_opt.ok_or_else(|| format!("missing assignment for booking {}", bk.booking_id))?;
+        let room = rooms.get(&asn.room_id).cloned().ok_or_else(|| "missing room".to_string())?;
+        let dorm =
+            dorms.get(&room.dormitory_id).cloned().ok_or_else(|| "missing dorm".to_string())?;
+        let region =
+            regions.get(&dorm.region_id).cloned().ok_or_else(|| "missing region".to_string())?;
+        out.push(StayGraphRow { booking: bk, guest, room, dorm, region, charges: chs, payments: pms });
+    }
+    Ok(out)
+}
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **109.6M** instr · 14.73 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **5 RTTs** · **109.5M** instr · 14.56 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
 
 ```python title="bench/adapters/stay_sa.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -131,7 +217,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **127.2M** instr · 15.78 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **127.9M** instr · 15.91 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
 
 ```python title="bench/adapters/stay_sqlmodel.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -166,7 +252,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **120.8M** instr · 12.05 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
+**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **120.4M** instr · 12.48 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
 
 ```python title="bench/adapters/stay_django.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:

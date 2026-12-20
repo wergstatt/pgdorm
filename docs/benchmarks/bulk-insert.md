@@ -11,10 +11,11 @@ Insert **5,000 rows** with mixed types (`TEXT`, `INT4`, `NUMERIC(12,2)`, `BOOLEA
 <!-- dorm:bench bulk_insert -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | Sent | Ins / IN Shapes | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | :---: | ---: |
-| **pgdorm** | **251.1M** (128.7M + 122.4M) | 1 | 8.51 ms | 264.3 KiB | 1 / 1 | 19.42 ms |
-| SQLModel | **667.2M** (389.3M + 278.0M) | 3 | 11.31 ms | 528.0 KiB | 1 / 5 | 47.91 ms |
-| SQLAlchemy 2 | **671.9M** (392.3M + 279.6M) | 3 | 12.23 ms | 528.0 KiB | 1 / 5 | 48.72 ms |
-| Django ORM | **1.32B** (1.06B + 263.7M) | 3 | 9.01 ms | 253.2 KiB | 5 / 5 | 80.94 ms |
+| **pgdorm** | **248.5M** (127.8M + 120.7M) | 1 | 6.70 ms | 264.3 KiB | 1 / 1 | 16.93 ms |
+| SeaORM (Rust) | **257.8M** (66.0M + 191.9M) | 5 | 9.16 ms | 264.3 KiB | 5 / 5 | 21.13 ms |
+| SQLAlchemy 2 | **665.9M** (389.8M + 276.1M) | 3 | 11.16 ms | 528.0 KiB | 1 / 5 | 47.33 ms |
+| SQLModel | **667.0M** (391.2M + 275.8M) | 3 | 10.91 ms | 528.0 KiB | 1 / 5 | 47.60 ms |
+| Django ORM | **1.20B** (1.05B + 156.0M) | 3 | 9.01 ms | 253.2 KiB | 5 / 5 | 81.48 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -30,7 +31,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **1 RTT** · **128.7M** instr · 19.42 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.125.0` (pgdorm-wire (Rust)) · **1 RTT** · **127.8M** instr · 16.93 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -46,10 +47,55 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 
 </details>
 
+<details class="contender" data-label="SeaORM (Rust)" markdown="1">
+<summary>SeaORM (Rust)</summary>
+
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **5 RTTs** · **66.0M** instr · 21.13 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+
+```rust title="bench/rust_seaorm/src/scenarios/core.rs"
+pub async fn bulk_insert_events(
+    db: &DatabaseConnection,
+    rows: &[EventInput],
+) -> Result<usize, String> {
+    let chunk_size = PG_MAX_PARAMS / 5;
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    for chunk in rows.chunks(chunk_size) {
+        let models: Vec<door_event::ActiveModel> = chunk
+            .iter()
+            .map(|r| door_event::ActiveModel {
+                category: Set(r.category.clone()),
+                code: Set(r.code),
+                amount: Set(r.amount),
+                active: Set(r.active),
+                recorded_at: Set(r.recorded_at),
+                ..Default::default()
+            })
+            .collect();
+        door_event::Entity::insert_many(models)
+            .exec(&txn)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    txn.commit().await.map_err(|e| e.to_string())?;
+    Ok(rows.len())
+}
+
+pub async fn in_lookup_events(db: &DatabaseConnection, codes: &[i32]) -> Result<usize, String> {
+    let rows = door_event::Entity::find()
+        .filter(door_event::Column::Code.is_in(codes.iter().copied()))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(rows.len())
+}
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **392.3M** instr · 48.72 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **389.8M** instr · 47.33 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -74,7 +120,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **389.3M** instr · 47.91 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **391.2M** instr · 47.60 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -99,7 +145,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **1.06B** instr · 80.94 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **1.05B** instr · 81.48 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
