@@ -1,13 +1,88 @@
 //! Structured PostgreSQL exception hierarchy exposed to Python.
 
+use std::ffi::CStr;
+
 use pgdorm_ir::IrError;
 use pgdorm_wire::WireError;
-use pyo3::exceptions::{PyRuntimeError, PyTimeoutError};
+use pyo3::exceptions::{PyException, PyRuntimeError, PyTimeoutError};
 use pyo3::prelude::*;
+use pyo3::types::{PyTuple, PyType};
 
-pyo3::create_exception!(_pgdorm, SubtransactionLimitError, PyRuntimeError);
-pyo3::create_exception!(_pgdorm, TooManyRequestsError, PyRuntimeError);
-pyo3::create_exception!(_pgdorm, PostgresError, PyRuntimeError);
+fn new_multi_base_exception(
+    py: Python<'_>,
+    name: &CStr,
+    bases: &[Bound<'_, PyType>],
+) -> PyResult<Py<PyType>> {
+    let base_tuple = PyTuple::new(py, bases)?;
+    // SAFETY: `name` is a valid NUL-terminated C string and `base_tuple` is a valid Python tuple
+    // of exception classes; `PyErr_NewExceptionWithDoc` returns a new owned reference to the
+    // created exception type or NULL with a Python exception set.
+    let raw = unsafe {
+        pyo3::ffi::PyErr_NewExceptionWithDoc(
+            name.as_ptr(),
+            std::ptr::null(),
+            base_tuple.as_ptr(),
+            std::ptr::null_mut(),
+        )
+    };
+    // SAFETY: `raw` is either NULL (with a Python error set) or a freshly owned `PyObject*`
+    // returned by `PyErr_NewExceptionWithDoc`.
+    let obj = unsafe { Bound::from_owned_ptr_or_err(py, raw)? };
+    Ok(obj.cast_into::<PyType>()?.unbind())
+}
+
+macro_rules! create_exception {
+    ($module:expr, $name:ident, ($($base:ty),+ $(,)?)) => {
+        #[repr(transparent)]
+        pub struct $name(pyo3::PyAny);
+
+        pyo3::impl_exception_boilerplate!($name);
+        pyo3::pyobject_native_type_named!($name);
+
+        // SAFETY: `new_multi_base_exception` creates a Python exception subclass whose object
+        // layout matches `PyBaseExceptionObject`, and `PyOnceLock` caches the type for the
+        // interpreter lifetime.
+        unsafe impl pyo3::type_object::PyTypeInfo for $name {
+            #[inline]
+            fn type_object_raw(py: pyo3::Python<'_>) -> *mut pyo3::ffi::PyTypeObject {
+                use pyo3::sync::PyOnceLock;
+                static TYPE_OBJECT: PyOnceLock<pyo3::Py<pyo3::types::PyType>> =
+                    PyOnceLock::new();
+
+                TYPE_OBJECT
+                    .get_or_init(py, || {
+                        let bases = [$(py.get_type::<$base>()),+];
+                        match new_multi_base_exception(
+                            py,
+                            pyo3::ffi::c_str!(concat!(
+                                stringify!($module),
+                                ".",
+                                stringify!($name)
+                            )),
+                            &bases,
+                        ) {
+                            Ok(ty) => ty,
+                            Err(err) => panic!(
+                                "Failed to initialize exception type {}: {err}",
+                                stringify!($name)
+                            ),
+                        }
+                    })
+                    .as_ptr()
+                    .cast()
+            }
+        }
+    };
+}
+
+pyo3::create_exception!(_pgdorm, PgdormError, PyException);
+create_exception!(
+    _pgdorm,
+    SubtransactionLimitError,
+    (PgdormError, PyRuntimeError)
+);
+create_exception!(_pgdorm, TooManyRequestsError, (PgdormError, PyRuntimeError));
+create_exception!(_pgdorm, PostgresError, (PgdormError, PyRuntimeError));
 pyo3::create_exception!(_pgdorm, IntegrityError, PostgresError);
 pyo3::create_exception!(_pgdorm, RestrictViolationError, IntegrityError);
 pyo3::create_exception!(_pgdorm, NotNullViolationError, IntegrityError);
@@ -29,6 +104,7 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
         ($($ty:ident),* $(,)?) => { $(m.add(stringify!($ty), py.get_type::<$ty>())?;)* };
     }
     reg!(
+        PgdormError,
         SubtransactionLimitError,
         TooManyRequestsError,
         PostgresError,
@@ -85,13 +161,9 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
                     ("message", Some(pg.message.as_str())),
                     ("detail", pg.detail.as_deref()),
                     ("hint", pg.hint.as_deref()),
-                    ("schema", pg.schema.as_deref()),
                     ("schema_name", pg.schema.as_deref()),
-                    ("table", pg.table.as_deref()),
                     ("table_name", pg.table.as_deref()),
-                    ("column", pg.column.as_deref()),
                     ("column_name", pg.column.as_deref()),
-                    ("constraint", pg.constraint.as_deref()),
                     ("constraint_name", pg.constraint.as_deref()),
                     ("context", pg.context.as_deref()),
                     ("op_tag", pg.op_tag.as_deref()),

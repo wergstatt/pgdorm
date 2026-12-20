@@ -187,7 +187,7 @@ def _record_check_outcomes(
         if wrote_rows:
             record_rollup(dml_table, rkey, branches, [True, False])
         elif isinstance(exc, CheckViolationError) and (
-            exc.constraint == ck.name or exc.matches(ck)
+            exc.constraint_name == ck.name or exc.matches(ck)
         ):
             record_rollup(dml_table, rkey, branches, [False, True])
 
@@ -201,7 +201,7 @@ def _record_exclude_violation(
     for ex in dml_table.__pg_resolved_excludes__:
         if ex.where_expr is None or ex.where_sql is None:
             continue
-        if exc.constraint is None or exc.constraint == ex.name:
+        if exc.constraint_name is None or exc.constraint_name == ex.name:
             rkey = f"schema_exclude:{tkey}:{ex.name}"
             record_rollup(
                 dml_table,
