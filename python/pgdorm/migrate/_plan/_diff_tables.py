@@ -7,7 +7,10 @@ from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     TableSnapshot,
     clamp_pg_ident,
+    normalize_pg_type_for_schema,
     normalize_sql_sig,
+    peel_array_suffix,
+    split_type_schema,
 )
 from pgdorm.migrate._plan._ops import (
     AddColumn,
@@ -126,16 +129,28 @@ _DEFAULT_TEMPORAL_PRECISION: frozendict[str, str] = frozendict(
 )
 
 
-def _pg_types_equal(old_ty: str, new_ty: str, *, schema: str) -> bool:
+def _pg_types_equal(
+    old_ty: str,
+    new_ty: str,
+    *,
+    schema: str,
+    extra_schemas: frozenset[str] = frozenset(),
+) -> bool:
     if old_ty == new_ty:
         return True
-    if old_ty.endswith("[]") != new_ty.endswith("[]"):
+    old_base, old_arr = peel_array_suffix(old_ty)
+    new_base, new_arr = peel_array_suffix(new_ty)
+    if old_arr != new_arr:
         return False
-    old_base = _DEFAULT_TEMPORAL_PRECISION.get(old_ty.removesuffix("[]"), old_ty.removesuffix("[]"))
-    new_base = _DEFAULT_TEMPORAL_PRECISION.get(new_ty.removesuffix("[]"), new_ty.removesuffix("[]"))
-    return (old_base if "." in old_base else f"{schema}.{old_base}") == (
-        new_base if "." in new_base else f"{schema}.{new_base}"
-    )
+    old_base = _DEFAULT_TEMPORAL_PRECISION.get(old_base, old_base)
+    new_base = _DEFAULT_TEMPORAL_PRECISION.get(new_base, new_base)
+    old_nsp, old_rest = split_type_schema(old_base)
+    new_nsp, new_rest = split_type_schema(new_base)
+    if old_nsp is not None and new_nsp is not None:
+        return old_nsp == new_nsp and old_rest == new_rest
+    return normalize_pg_type_for_schema(
+        old_base, table_schema=schema, extra_schemas=extra_schemas
+    ) == normalize_pg_type_for_schema(new_base, table_schema=schema, extra_schemas=extra_schemas)
 
 
 def _add_column_ops(tname: str, col: ColumnSnapshot) -> list[MigrationOp]:
@@ -152,6 +167,7 @@ def _diff_existing_column(
     cmp_col: ColumnSnapshot,
     *,
     schema: str,
+    extra_schemas: frozenset[str] = frozenset(),
     cur_col_names: set[str],
     altered_type_cols: set[str],
 ) -> list[MigrationOp]:
@@ -168,7 +184,7 @@ def _diff_existing_column(
             gen_ops.append(SetComment(table=tname, column=col.name, comment=col.comment))
         return gen_ops
     ops: list[MigrationOp] = list(gen_ops)
-    if not _pg_types_equal(old.pg_type, col.pg_type, schema=schema):
+    if not _pg_types_equal(old.pg_type, col.pg_type, schema=schema, extra_schemas=extra_schemas):
         ops.append(
             AlterColumnType(
                 table=tname, column=col.name, old_type=old.pg_type, new_type=col.pg_type
@@ -187,6 +203,7 @@ def diff_table_columns(
     des: TableSnapshot,
     *,
     schema: str = "public",
+    extra_schemas: frozenset[str] = frozenset(),
     canon_des: TableSnapshot | None = None,
 ) -> list[MigrationOp]:
     ops: list[MigrationOp] = []
@@ -206,7 +223,9 @@ def diff_table_columns(
         if (old := cur_cols.get(col.name)) is not None
         and old.generated_expr is None
         and col.generated_expr is None
-        and not _pg_types_equal(old.pg_type, col.pg_type, schema=schema)
+        and not _pg_types_equal(
+            old.pg_type, col.pg_type, schema=schema, extra_schemas=extra_schemas
+        )
     }
     cur_col_names = set(cur_cols)
     for col in des.columns:
@@ -219,6 +238,7 @@ def diff_table_columns(
                 col,
                 canon_cols[col.name] if canon_cols is not None else col,
                 schema=schema,
+                extra_schemas=extra_schemas,
                 cur_col_names=cur_col_names,
                 altered_type_cols=altered_type_cols,
             )

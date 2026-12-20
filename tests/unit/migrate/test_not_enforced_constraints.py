@@ -47,10 +47,17 @@ def test_model_constraint_builders_accept_enforced_flag() -> None:
     assert fk_default.enforced is True
     assert fk_un.enforced is False
 
-    inline_fk = pg.fk(Dormitory.dormitory_id, on_delete=pg.enums.OnDelete.CASCADE, enforced=False)
+    inline_fk = pg.fk(
+        Dormitory.dormitory_id,
+        on_delete=pg.enums.OnDelete.CASCADE,
+        options=pg.FkOptions(enforced=False),
+    )
     assert inline_fk.fk.enforced is False
 
-    self_fk = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, enforced=False)
+    self_fk = pg.self_fk(
+        on_delete=pg.enums.OnDelete.SET_NULL,
+        options=pg.FkOptions(enforced=False),
+    )
     assert self_fk.self_fk.enforced is False
 
 

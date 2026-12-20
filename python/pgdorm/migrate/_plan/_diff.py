@@ -160,6 +160,7 @@ def _diff_existing_table(
     des: TableSnapshot,
     *,
     schema: str,
+    extra_schemas: frozenset[str] = frozenset(),
     canon_des: TableSnapshot | None = None,
 ) -> list[MigrationOp]:
     if cur.partition_by != des.partition_by:
@@ -181,7 +182,11 @@ def _diff_existing_table(
         else:
             cur_valid_indexes.append(idx)
 
-    ops.extend(diff_table_columns(tname, cur, des, schema=schema, canon_des=canon_des))
+    ops.extend(
+        diff_table_columns(
+            tname, cur, des, schema=schema, extra_schemas=extra_schemas, canon_des=canon_des
+        )
+    )
     ops.extend(
         diff_table_constraints(tname, cur, des, schema=schema, canon_des=canon_des, is_part=is_part)
     )
@@ -193,6 +198,8 @@ def _diff_existing_table(
             des,
             dropped_col_names=dropped_col_names,
             is_part=is_part,
+            schema=schema,
+            extra_schemas=extra_schemas,
             canon_des=canon_des,
         )
     )
@@ -239,6 +246,7 @@ def diff_snapshots(
     if new_table_names:
         ops.extend(diff_new_tables({n: desired.tables[n] for n in new_table_names}, schema=schema))
 
+    extra_schemas = frozenset(extension_schemas.values())
     for tname in shared_table_names:
         canon_tbl = canonical_desired.tables[tname] if canonical_desired is not None else None
         cur, des = current.tables[tname], desired.tables[tname]
@@ -248,6 +256,7 @@ def diff_snapshots(
                 cur,
                 des,
                 schema=des.schema or schema,
+                extra_schemas=extra_schemas,
                 canon_des=canon_tbl,
             )
         )

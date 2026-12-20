@@ -80,6 +80,30 @@ def type_tables(tables: Sequence[AnyTable]) -> tuple[AnyTable, ...]:
 
 
 _DUPLICATE_OBJECT_SQLSTATE = "42710"
+_UNIQUE_VIOLATION_SQLSTATE = "23505"
+_ROLE_UNIQUE_CONSTRAINT = "pg_authid_rolname_index"
+
+
+def is_duplicate_role_error(exc: PostgresError) -> bool:
+    """Return True when PostgreSQL reports a role already exists (42710 or concurrent 23505)."""
+    if exc.sqlstate == _DUPLICATE_OBJECT_SQLSTATE:
+        return True
+    return exc.sqlstate == _UNIQUE_VIOLATION_SQLSTATE and (
+        exc.constraint_name == _ROLE_UNIQUE_CONSTRAINT or _ROLE_UNIQUE_CONSTRAINT in exc.message
+    )
+
+
+async def run_idempotent_create_role(conn: Pool | Transaction, ddl: RustCompiledDdl) -> None:
+    """Execute `CREATE ROLE`, tolerating concurrent already-exists errors (42710 / 23505)."""
+    try:
+        if isinstance(conn, Transaction):
+            async with conn.savepoint():
+                await conn._execute_ddl(ddl)
+        else:
+            await conn._execute_ddl(ddl)
+    except PostgresError as exc:
+        if not is_duplicate_role_error(exc):
+            raise
 
 
 def _schema_lock_query(target_schema: str, lock_schemas: Sequence[str]) -> Select[ResultRow]:
@@ -103,12 +127,7 @@ async def _flush_batch(
 
 
 async def _run_create_role_savepoint(tx: Transaction, ddl: RustCompiledDdl) -> None:
-    try:
-        async with tx.savepoint():
-            await tx._execute_ddl(ddl)
-    except PostgresError as exc:
-        if exc.sqlstate != _DUPLICATE_OBJECT_SQLSTATE:
-            raise
+    await run_idempotent_create_role(tx, ddl)
 
 
 _OBJECT_NOT_IN_PREREQ_SQLSTATE = "55000"

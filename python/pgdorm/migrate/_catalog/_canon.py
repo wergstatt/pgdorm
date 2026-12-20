@@ -22,7 +22,11 @@ from pgdorm.migrate._catalog._canon_ddl import (
     clear_canon_cache,
 )
 from pgdorm.migrate._catalog._from_pg_tables import strip_check_wrapper
-from pgdorm.migrate._catalog._models import CreatePolicyDdlSpec, normalize_sql_expr
+from pgdorm.migrate._catalog._models import (
+    CreatePolicyDdlSpec,
+    is_builtin_pg_type,
+    normalize_sql_expr,
+)
 from pgdorm.migrate._catalog._models_objects import TableSnapshot
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAttrdef,
@@ -316,6 +320,10 @@ async def _fetch_uncached_canon(
     return fetched
 
 
+def _has_non_builtin_col_type(tbl: TableSnapshot) -> bool:
+    return any(not is_builtin_pg_type(c.pg_type) for c in tbl.columns)
+
+
 async def canonicalize_snapshot_with_pg(
     pool: Pool,
     desired: SchemaSnapshot,
@@ -324,10 +332,16 @@ async def canonicalize_snapshot_with_pg(
     known_existing: KnownExistingCatalog | None = None,
 ) -> SchemaSnapshot:
     """Canonicalize CHECK/DEFAULT/generated/index/policy expressions on PostgreSQL."""
+    missing_exts = (
+        frozenset(desired.extensions) - installed_extensions
+        if installed_extensions is not None
+        else frozenset()
+    )
     targets = [
         (tname, tbl)
         for tname, tbl in desired.tables.items()
-        if _needs_expr_canon(tbl) or tbl.policies
+        if (_needs_expr_canon(tbl) or tbl.policies)
+        and not (missing_exts and _has_non_builtin_col_type(tbl))
     ]
     if not targets:
         return desired

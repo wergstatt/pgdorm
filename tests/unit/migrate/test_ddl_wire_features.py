@@ -38,9 +38,9 @@ def test_unlogged_table_lint_and_ddl() -> None:
     assert RoomAvailability.__pg_unlogged__ is True
     assert RoomAvailability._to_ir_spec().unlogged is True
 
-    with pytest.raises(pg.SchemaLintError, match=r"unlogged=True.*temp=True"):
+    with pytest.raises(pg.SchemaLintError, match=r"unlogged=True.*temp=OnCommit"):
 
-        class BadTempUnlogged(pg.Table, unlogged=True, temp=True):
+        class BadTempUnlogged(pg.Table, unlogged=True, temp=pg.enums.OnCommit.DELETE_ROWS):
             bad_temp_unlogged_id: pg.Col[int] = pg.pk()
 
     with pytest.raises(pg.SchemaLintError, match=r"unlogged=True.*PartitionBy"):
