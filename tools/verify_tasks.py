@@ -210,6 +210,8 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         ' && whl=$(echo "$tmp"/dist/pgdorm-*.whl)'
         ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[cli]"'
         ' && "$tmp/venv/bin/pgdorm" --help >/dev/null'
+        ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[codegraph]"'
+        ' && "$tmp/venv/bin/pgdorm-codegraph" --help >/dev/null'
         ' && if uv python find 3.15t >/dev/null 2>&1; then uv venv "$tmp/ft" --python 3.15t'
         ' && uv pip install --python "$tmp/ft/bin/python" "$tmp"/dist/pgdorm-*.whl'
         ' && "$tmp/ft/bin/python" -c "'

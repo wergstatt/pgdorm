@@ -22,6 +22,7 @@ from pgdorm.testing import (
     make_syrupy_extension,
     postgres_container,
 )
+from tests.test_support import hermetic
 lazy import pgdorm.migrate as pgm
 lazy import pgdorm.migrate._catalog as pgm_catalog
 
@@ -440,3 +441,19 @@ async def pg_db(pg_info: PgContainerInfo, admin_pool: pg.Pool) -> AsyncIterator[
 @pytest.fixture
 def pg_snapshot(snapshot: Any) -> Any:
     return snapshot.use_extension(_PgdormSnapshotExt)
+
+
+def pytest_configure() -> None:
+    hermetic.install_hermetic_subprocess_guard()
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    hermetic.set_active_test_relpath(hermetic.resolve_test_relpath(item.path, item.nodeid))
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_teardown() -> Iterator[None]:
+    try:
+        yield
+    finally:
+        hermetic.set_active_test_relpath(None)

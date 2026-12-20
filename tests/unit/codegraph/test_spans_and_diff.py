@@ -1,7 +1,8 @@
 """Unit tests for span parsing, hunk-to-symbol seeding, diff parsing, and trace reconstruction."""
 
 import importlib
-import subprocess
+import os
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -178,20 +179,44 @@ def test_parse_unified_diff_spans_and_vcs_detection(tmp_path: Path) -> None:
     assert _diff_parse.collect_diff_spans(jj_dir, rev="@", runner=_runner) == spans
     assert seen == [(["jj", "--no-pager", "diff", "--git", "--context=0", "-r", "@"], jj_dir)]
 
-    # Real git subprocess runner against a temporary git repo exercises _default_diff_runner.
-    subprocess.run(["git", "init", "-q"], cwd=git_dir, check=True)
-    tracked = git_dir / "mod.py"
-    tracked.write_text("a = 1\nb = 2\n", encoding="utf-8")
-    subprocess.run(["git", "add", "mod.py"], cwd=git_dir, check=True)
-    subprocess.run(
-        ["git", "-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-qm", "init"],
-        cwd=git_dir,
-        check=True,
+
+def test_default_diff_runner_and_collect_diff_spans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    diff_out = _diff_parse._default_diff_runner(
+        [sys.executable, "-c", "print('--- a/mod.py\\n+++ b/mod.py\\n@@ -1 +1 @@')"],
+        cwd=tmp_path,
     )
-    tracked.write_text("a = 10\nb = 2\n", encoding="utf-8")
-    assert _diff_parse.collect_diff_spans(git_dir) == ("mod.py:1",)
+    assert _diff_parse.parse_unified_diff_spans(diff_out) == ("mod.py:1",)
+
+    with pytest.raises(ValueError, match="bad rev"):
+        _diff_parse._default_diff_runner(
+            [sys.executable, "-c", "import sys; sys.stderr.write('bad rev'); sys.exit(2)"],
+            cwd=tmp_path,
+        )
+    with pytest.raises(ValueError, match="exit code 3"):
+        _diff_parse._default_diff_runner(
+            [sys.executable, "-c", "import sys; sys.exit(3)"],
+            cwd=tmp_path,
+        )
     with pytest.raises(ValueError, match="Diff command failed"):
-        _diff_parse.collect_diff_spans(git_dir, rev="nonexistent_rev_xyz")
+        _diff_parse._default_diff_runner(
+            ["pgdorm_nonexistent_vcs_binary_xyz"],
+            cwd=tmp_path,
+        )
+
+    git_dir = tmp_path / "git_repo"
+    git_dir.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_git = bin_dir / "git"
+    fake_git.write_text(
+        f"#!{sys.executable}\nprint('--- a/mod.py\\n+++ b/mod.py\\n@@ -1 +1 @@')\n",
+        encoding="utf-8",
+    )
+    fake_git.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    assert _diff_parse.collect_diff_spans(git_dir) == ("mod.py:1",)
 
 
 def test_trace_path_reconstruction_and_step_assembly() -> None:

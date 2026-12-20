@@ -1,11 +1,15 @@
 import shlex
+import subprocess
 import tomllib
 from pathlib import Path
 
+import pytest
 from tools.verify_tasks import build_tasks
 
 from repo_lint import lint_repo_cached
+from repo_lint_subproc import INTEGRATION_TEST_ALLOWED_BINARIES, UNIT_TEST_ALLOWED_BINARIES
 from tests.architecture._common import REPO_ROOT
+from tests.test_support.hermetic import check_subprocess_event
 
 
 def test_no_future_annotations_import() -> None:
@@ -386,3 +390,46 @@ def test_ci_freethreaded_315t_and_pyright_jobs_wired(tmp_path: Path) -> None:
     verify_tasks = {t.name: t for t in build_tasks(stage="pre-commit", cpus=4, cov_dir=tmp_path)}
     assert "pyright-check" in verify_tasks
     assert "tests/typing/test_pyright_surface.py" in verify_tasks["pyright-check"].cmd
+
+
+def _extract_apt_packages(ci_text: str, section_name: str) -> frozenset[str]:
+    body = ci_text.split(f"\n{section_name}:\n", 1)[1].split("\n\n", 1)[0]
+    pkgs: set[str] = set()
+    for line in body.splitlines():
+        if "apt-get install" not in line:
+            continue
+        after = line.split("apt-get install", 1)[1]
+        for tok in shlex.split(after):
+            if not tok.startswith("-"):
+                pkgs.add(tok)
+    return frozenset(pkgs)
+
+
+def test_ci_container_binaries_match_scoped_subprocess_allowlists() -> None:
+    """CI `apt-get install` packages match `repo_lint_subproc` container allowlists."""
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    assert _extract_apt_packages(ci_text, "unit-and-architecture") == UNIT_TEST_ALLOWED_BINARIES
+    assert _extract_apt_packages(ci_text, ".integration-base") == INTEGRATION_TEST_ALLOWED_BINARIES
+
+
+def test_ci_and_pre_push_codegraph_wheel_smoke_parity(tmp_path: Path) -> None:
+    """`wheel-smoke`, `wheel-smoke-test`, and `release-smoke-test` smoke `[codegraph]`."""
+    tasks = {t.name: t for t in build_tasks(stage="pre-push", cpus=8, cov_dir=tmp_path)}
+    wheel_cmd = " ".join(tasks["wheel-smoke"].cmd)
+    assert '"${whl}[codegraph]"' in wheel_cmd
+    assert 'pgdorm-codegraph" --help >/dev/null' in wheel_cmd
+
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    for job_name in ("wheel-smoke-test", "release-smoke-test"):
+        job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
+        assert '"${whl}[codegraph]"' in job_body
+        assert "pgdorm-codegraph --help >/dev/null" in job_body
+
+
+def test_hermetic_subprocess_guard_blocks_host_binary() -> None:
+    """Runtime audit hook blocks host binaries absent from minimal CI containers."""
+    host_sh = str(Path("/") / "bin" / "sh")
+    with pytest.raises(RuntimeError, match="CI container hermeticity violation"):
+        subprocess.run([host_sh, "-c", "exit 0"], check=False)
+    with pytest.raises(RuntimeError, match="CI container hermeticity violation"):
+        check_subprocess_event(None, ["/usr/bin/git", "--version"], "tests/unit/test_sample.py")
