@@ -341,3 +341,27 @@ async def test_rbac_introspection_filtering_policy_canon_and_role_errors_live(
             )
     finally:
         await nonpriv_pool.close()
+
+
+async def test_introspect_missing_roles_and_consecutive_create_role_ops_live(
+    pg_db: TestDB,
+) -> None:
+    suffix = uuid4().hex[:8]
+    role_a = pg.Role(f"pgdorm_cov_a_{suffix}")
+    role_b = pg.Role(f"pgdorm_cov_b_{suffix}")
+
+    missing = await pgm.introspect_schema(pg_db, "public", roles=(role_a.name,))
+    assert missing.roles == ()
+
+    m_roles = pgm.Migration(
+        version="20260712_aaaaaa",
+        title="consecutive_create_role_ops",
+        ops=(pgm.CreateRole(name=role_a), pgm.CreateRole(name=role_b)),
+    )
+    recs = await pgm.upgrade_schema(
+        pg_db, (m_roles,), schema=f"cov_roles_{suffix}", schemas=(f"cov_roles_{suffix}",)
+    )
+    assert [r.version for r in recs] == ["20260712_aaaaaa"]
+
+    created = await pgm.introspect_schema(pg_db, "public", roles=(role_a.name, role_b.name))
+    assert {r.name for r in created.roles} == {role_a.name, role_b.name}
