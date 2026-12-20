@@ -4,6 +4,7 @@
 //! contiguous UTF-8 JSON buffer (`Vec<u8>`) without allocating Python row objects, dicts, or
 //! intermediate `serde_json::Value` trees.
 
+pub(crate) mod numeric;
 pub mod scalars;
 
 use std::fmt::Write as _;

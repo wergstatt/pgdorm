@@ -307,4 +307,22 @@ fn compiles_create_table_explicit_primary_key_name() {
         "{ct_unlogged}"
     );
     assert_ddl_snapshot!("create_unlogged_table", ct_unlogged);
+
+    assert_eq!(
+        compile_ddl(&DdlStmt::RenameConstraint {
+            schema: "dorm".into(),
+            table: "guest".into(),
+            old_name: "uq_old".into(),
+            new_name: "uq_new".into(),
+        }),
+        "ALTER TABLE dorm.guest\n  RENAME CONSTRAINT uq_old TO uq_new"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::RenameIndex {
+            schema: "dorm".into(),
+            old_name: "ix_old".into(),
+            new_name: "ix_new".into(),
+        }),
+        "ALTER INDEX dorm.ix_old\n  RENAME TO ix_new"
+    );
 }

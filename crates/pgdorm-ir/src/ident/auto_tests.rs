@@ -211,60 +211,25 @@ fn auto_ix_ident_with_opclasses_distinguishes_positions_and_preserves_scalar() {
         None,
         Some("text_pattern_ops"),
     );
-    let first_only = auto_ix_ident_with_opclasses(
-        "guest",
-        &["first_name", "last_name"],
-        &[],
-        false,
-        None,
-        None,
-        &[Some("text_pattern_ops"), None],
-    );
-    let second_only = auto_ix_ident_with_opclasses(
-        "guest",
-        &["first_name", "last_name"],
-        &[],
-        false,
-        None,
-        None,
-        &[None, Some("text_pattern_ops")],
-    );
-    let both_same = auto_ix_ident_with_opclasses(
-        "guest",
-        &["first_name", "last_name"],
-        &[],
-        false,
-        None,
-        None,
-        &[Some("text_pattern_ops"), Some("text_pattern_ops")],
-    );
-    let both_swapped = auto_ix_ident_with_opclasses(
-        "guest",
-        &["first_name", "last_name"],
-        &[],
-        false,
-        None,
-        None,
-        &[Some("text_pattern_ops"), Some("varchar_pattern_ops")],
-    );
-    let both_reversed = auto_ix_ident_with_opclasses(
-        "guest",
-        &["first_name", "last_name"],
-        &[],
-        false,
-        None,
-        None,
-        &[Some("varchar_pattern_ops"), Some("text_pattern_ops")],
-    );
-    let none_all = auto_ix_ident_with_opclasses(
-        "guest",
-        &["first_name", "last_name"],
-        &[],
-        false,
-        None,
-        None,
-        &[None, Some("   ")],
-    );
+    let spec = |opclasses| AutoIndexIdentSpec {
+        table: "guest",
+        cols: &["first_name", "last_name"],
+        opclasses,
+        ..AutoIndexIdentSpec::default()
+    };
+    let first_only = auto_ix_ident_with_opclasses(&spec(&[Some("text_pattern_ops"), None]));
+    let second_only = auto_ix_ident_with_opclasses(&spec(&[None, Some("text_pattern_ops")]));
+    let both_same =
+        auto_ix_ident_with_opclasses(&spec(&[Some("text_pattern_ops"), Some("text_pattern_ops")]));
+    let both_swapped = auto_ix_ident_with_opclasses(&spec(&[
+        Some("text_pattern_ops"),
+        Some("varchar_pattern_ops"),
+    ]));
+    let both_reversed = auto_ix_ident_with_opclasses(&spec(&[
+        Some("varchar_pattern_ops"),
+        Some("text_pattern_ops"),
+    ]));
+    let none_all = auto_ix_ident_with_opclasses(&spec(&[None, Some("   ")]));
     let base = auto_ix_ident(
         "guest",
         &["first_name", "last_name"],

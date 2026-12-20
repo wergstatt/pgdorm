@@ -29,6 +29,12 @@ impl FlushMetrics {
             wall_us: 0,
         }
     }
+
+    pub(super) fn record_transport(&mut self, flush: &RawSlotFlush) {
+        self.bytes_sent += flush.bytes_sent;
+        self.bytes_recv += flush.bytes_recv;
+        self.wall_us += flush.wall_us;
+    }
 }
 
 pub(super) struct RawSlotFlush {
@@ -100,16 +106,30 @@ pub(crate) fn standalone_begin_sql(items: &[ProbedQuery]) -> &'static str {
     }
 }
 
-pub(super) fn collect_completed_slots(
-    slots: &[WireSlot],
-    pending: &[PreparedBind],
-    results: Vec<QueryResult>,
-    completed_count: usize,
-    user_results: &mut [Option<QueryResult>],
-    probe_outcomes: &mut [WireProbeOutcome],
-    metrics: &mut FlushMetrics,
-) {
-    for (i, res) in results.into_iter().take(completed_count).enumerate() {
+pub(super) struct CompletedSlotInput<'a> {
+    pub(super) slots: &'a [WireSlot],
+    pub(super) pending: &'a [PreparedBind],
+    pub(super) results: Vec<QueryResult>,
+}
+
+pub(super) struct CompletedSlotOut<'a> {
+    pub(super) user_results: &'a mut [Option<QueryResult>],
+    pub(super) probe_outcomes: &'a mut [WireProbeOutcome],
+    pub(super) metrics: &'a mut FlushMetrics,
+}
+
+pub(super) fn collect_completed_slots(input: CompletedSlotInput<'_>, out: CompletedSlotOut<'_>) {
+    let CompletedSlotInput {
+        slots,
+        pending,
+        results,
+    } = input;
+    let CompletedSlotOut {
+        user_results,
+        probe_outcomes,
+        metrics,
+    } = out;
+    for (i, res) in results.into_iter().enumerate() {
         let slot = &slots[i];
         let prep = &pending[i];
         if slot.kind.is_visible() {

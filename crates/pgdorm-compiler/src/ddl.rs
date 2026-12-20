@@ -188,7 +188,7 @@ pub(crate) fn format_check_clause(name: Option<&str>, expr_sql: &str, enforced: 
     format!("{}CHECK ({expr_sql}){suffix}", constraint_prefix(name))
 }
 
-pub use crate::ddl_ops::table::{
+pub use crate::ddl_ops::index_admin::{
     format_create_index_sql, format_create_index_sql_checked, CreateIndexSqlSpec,
 };
 

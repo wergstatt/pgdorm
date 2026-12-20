@@ -15,7 +15,8 @@ pub use salvage::decode_probe_result;
 pub(crate) use salvage::standalone_begin_sql;
 use salvage::{
     collect_completed_probes, collect_completed_slots, emit_probed_hooks,
-    record_and_remap_failed_slots, FlushMetrics, RawSlotFlush,
+    record_and_remap_failed_slots, CompletedSlotInput, CompletedSlotOut, FlushMetrics,
+    RawSlotFlush,
 };
 
 const COV_SAVEPOINT: &str = "SAVEPOINT _pgdorm_cov";
@@ -299,20 +300,18 @@ impl PgConn {
                 suffix.clone(),
             );
             let flush = self.flush_wire_slots(&slots).await?;
-            metrics.bytes_sent += flush.bytes_sent;
-            metrics.bytes_recv += flush.bytes_recv;
-            metrics.wall_us += flush.wall_us;
-
-            let completed_count = flush.results.len();
-            collect_completed_slots(
-                &slots,
-                &flush.pending,
-                flush.results,
-                completed_count,
-                &mut user_results,
-                &mut probe_outcomes,
-                &mut metrics,
-            );
+            metrics.record_transport(&flush);
+            let slot_in = CompletedSlotInput {
+                slots: &slots,
+                pending: &flush.pending,
+                results: flush.results,
+            };
+            let slot_out = CompletedSlotOut {
+                user_results: &mut user_results,
+                probe_outcomes: &mut probe_outcomes,
+                metrics: &mut metrics,
+            };
+            collect_completed_slots(slot_in, slot_out);
 
             let Some((err_idx, mut err)) = flush.pg_err else {
                 break;

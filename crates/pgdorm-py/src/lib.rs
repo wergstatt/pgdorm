@@ -6,6 +6,7 @@ mod ddl;
 mod decode_py;
 mod errors;
 mod expr;
+mod expr_window;
 mod hydrate;
 mod listen;
 mod pool;

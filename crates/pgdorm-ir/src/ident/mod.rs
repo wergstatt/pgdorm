@@ -105,7 +105,7 @@ mod auto_tests;
 
 pub use auto::{
     auto_ck_ident, auto_fk_ident, auto_ix_ident, auto_ix_ident_with_opclasses, auto_nn_ident,
-    auto_pg_ident, auto_pk_ident, auto_temporal_ident, auto_uq_ident,
+    auto_pg_ident, auto_pk_ident, auto_temporal_ident, auto_uq_ident, AutoIndexIdentSpec,
 };
 
 #[cfg(test)]

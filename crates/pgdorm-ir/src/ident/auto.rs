@@ -155,6 +155,18 @@ pub fn auto_fk_ident(table: &str, cols: &[&str], ref_table: &str, ref_cols: &[&s
     auto_pg_ident(ConstraintKind::Fk, table, &parts)
 }
 
+/// Typed specification for deterministic PostgreSQL index identifier generation.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AutoIndexIdentSpec<'a> {
+    pub table: &'a str,
+    pub cols: &'a [&'a str],
+    pub orders: &'a [&'a str],
+    pub unique: bool,
+    pub where_sql: Option<&'a str>,
+    pub using: Option<&'a str>,
+    pub opclasses: &'a [Option<&'a str>],
+}
+
 pub fn auto_ix_ident(
     table: &str,
     cols: &[&str],
@@ -164,23 +176,24 @@ pub fn auto_ix_ident(
     using: Option<&str>,
     opclass: Option<&str>,
 ) -> String {
-    auto_ix_ident_with_opclasses(table, cols, orders, unique, where_sql, using, &[opclass])
+    auto_ix_ident_with_opclasses(&AutoIndexIdentSpec {
+        table,
+        cols,
+        orders,
+        unique,
+        where_sql,
+        using,
+        opclasses: &[opclass],
+    })
 }
 
 /// Deterministic auto-index identifier incorporating per-column operator classes.
 ///
 /// Trailing `None` / whitespace-only entries are dropped so `[Some("foo"), None]` matches scalar
 /// `Some("foo")`, while positional differences such as `[None, Some("foo")]` stay distinct.
-pub fn auto_ix_ident_with_opclasses(
-    table: &str,
-    cols: &[&str],
-    orders: &[&str],
-    unique: bool,
-    where_sql: Option<&str>,
-    using: Option<&str>,
-    opclasses: &[Option<&str>],
-) -> String {
-    let normalized_ocs: Vec<&str> = opclasses
+pub fn auto_ix_ident_with_opclasses(spec: &AutoIndexIdentSpec<'_>) -> String {
+    let normalized_ocs: Vec<&str> = spec
+        .opclasses
         .iter()
         .map(|oc| oc.map_or("", str::trim))
         .collect();
@@ -190,15 +203,16 @@ pub fn auto_ix_ident_with_opclasses(
         .map_or(0, |i| i + 1);
     let active_ocs = &normalized_ocs[..end];
 
-    let mut parts = Vec::with_capacity(cols.len() + orders.len() + active_ocs.len() + 8);
-    parts.extend_from_slice(cols);
+    let mut parts = Vec::with_capacity(spec.cols.len() + spec.orders.len() + active_ocs.len() + 8);
+    parts.extend_from_slice(spec.cols);
     parts.push("|");
-    parts.extend_from_slice(orders);
+    parts.extend_from_slice(spec.orders);
     parts.push("|");
-    parts.push(if unique { "u" } else { "n" });
+    parts.push(if spec.unique { "u" } else { "n" });
     parts.push("|");
-    parts.push(where_sql.map_or("", str::trim));
-    let using_owned = using
+    parts.push(spec.where_sql.map_or("", str::trim));
+    let using_owned = spec
+        .using
         .map(str::trim)
         .filter(|u| !u.is_empty() && !u.eq_ignore_ascii_case("btree"))
         .map(str::to_ascii_lowercase);
@@ -210,7 +224,7 @@ pub fn auto_ix_ident_with_opclasses(
         parts.push("|oc:");
         parts.extend_from_slice(active_ocs);
     }
-    auto_pg_ident(ConstraintKind::Ix, table, &parts)
+    auto_pg_ident(ConstraintKind::Ix, spec.table, &parts)
 }
 
 pub fn auto_ck_ident(table: &str, expr_sql: &str) -> String {
