@@ -118,8 +118,8 @@ def test_migration_manifest_order_slug_and_md5_uuid_checksum_ignores_title() -> 
     # Rendered Python variable name & kwargs
     rendered = pgm.render_python_migration(plan1)
     assert "M_20261203_AAAAAA_INIT_SCHEMA = pgm.Migration(" in rendered
-    assert "version='20261203_aaaaaa'," in rendered
-    assert "title='Init Schema'," in rendered
+    assert 'version="20261203_aaaaaa",' in rendered
+    assert 'title="Init Schema",' in rendered
 
     # MigrationRecord.slug formats version + slugified title
     rec = pgm.MigrationRecord(

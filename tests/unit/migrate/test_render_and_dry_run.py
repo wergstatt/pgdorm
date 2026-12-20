@@ -53,8 +53,8 @@ async def test_render_from_empty_offline_stdout_and_out_dir(
     )
     assert rc == 0, err
     assert "pgm.Migration(" in out
-    assert "title='initial_schema'" in out
-    assert "pgm.CreateSchema(schema='core'" in out
+    assert 'title="initial_schema"' in out
+    assert 'pgm.CreateSchema(schema="core"' in out
     assert "pgm.CreateTable(" in out
     # Offline render omits snapshot hashes to avoid false DriftError without PG canonicalization.
     assert "before_snapshot_hash" not in out

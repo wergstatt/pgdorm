@@ -12,7 +12,7 @@ from pgdorm.migrate._plan._manifest import (
     discover_migration_files,
     render_python_migration,
 )
-from pgdorm.migrate._plan._ops import CreatePolicy, MigrationOp, RunPython
+from pgdorm.migrate._plan._ops import MigrationOp, RunPython
 
 __all__ = [
     "SquashModelContext",
@@ -47,12 +47,6 @@ def _concat_prefix_ops(items: Sequence[DiscoveredMigration]) -> tuple[MigrationO
     ops: list[MigrationOp] = []
     for item in items:
         for op in item.migration.ops:
-            if isinstance(op, CreatePolicy):
-                raise MigrationError(
-                    f"Cannot squash migration {item.migration.version!r} containing "
-                    f"CreatePolicy {op.name!r} on {op.table!r}; author policies separately "
-                    "or squash through the tip from models."
-                )
             if isinstance(op, RunPython):
                 raise MigrationError(
                     f"Cannot squash migration {item.migration.version!r} containing "

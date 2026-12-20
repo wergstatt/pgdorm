@@ -56,7 +56,7 @@ async def test_cli_end_to_end(
     rc, out, err = await _invoke(capsys, "migration", "render", "--title", "cli_init", *common)
     assert rc == 0, err
     assert "_CLI_INIT = pgm.Migration(" in out
-    assert "title='cli_init'" in out
+    assert 'title="cli_init"' in out
     assert "after_snapshot_hash=" in out
 
     out_dir = tmp_path / "rendered_migs"

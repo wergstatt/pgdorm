@@ -35,6 +35,7 @@ from pgdorm.migrate._plan._ops import (
     CreateCollation,
     CreateExtension,
     CreateIndex,
+    CreatePartitions,
     CreatePolicy,
     CreateRole,
     CreateSchema,
@@ -76,6 +77,7 @@ from pgdorm.migrate._plan._ops import (
     normalize_migration_ops,
     op_to_dict,
 )
+from pgdorm.migrate._plan._ops_lifecycle import PartitionSpec
 from pgdorm.migrate._plan._order import (
     OperationDependency,
     expr_referenced_columns,
@@ -123,6 +125,7 @@ __all__ = [
     "CreateCollation",
     "CreateExtension",
     "CreateIndex",
+    "CreatePartitions",
     "CreatePolicy",
     "CreateRole",
     "CreateSchema",
@@ -148,6 +151,7 @@ __all__ = [
     "MigrationOp",
     "MigrationPlan",
     "OperationDependency",
+    "PartitionSpec",
     "RebaseResult",
     "RebasedMigration",
     "ReindexIndex",

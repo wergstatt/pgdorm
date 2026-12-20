@@ -69,7 +69,7 @@ def test_create_extension_compiles_and_renders() -> None:
         "CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public"
     ]
     rendered = pgm.render_python_migration(plan)
-    assert "pgm.CreateExtension(name='btree_gist', schema='public')" in rendered
+    assert 'pgm.CreateExtension(name="btree_gist", schema="public")' in rendered
 
 
 def test_registry_and_migration_app_extensions_and_custom_extension_schema() -> None:

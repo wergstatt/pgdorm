@@ -107,5 +107,5 @@ async def test_starter_project_cli_end_to_end(
     )
     rendered_rename = capsys.readouterr().out
     assert "pgm.RenameColumn(" in rendered_rename
-    assert "old_name='legacy_name'" in rendered_rename
-    assert "new_name='name'" in rendered_rename
+    assert 'old_name="legacy_name"' in rendered_rename
+    assert 'new_name="name"' in rendered_rename

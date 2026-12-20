@@ -216,7 +216,7 @@ def test_period_fk_snapshot_diff_compile_order_and_render() -> None:
     )
     assert "FOREIGN KEY (resource_id, PERIOD during)" in (add_fk_plan.steps[0].sql or "")
     rendered = pgm.render_python_migration(add_fk_plan)
-    assert "'period': True" in rendered
+    assert '"period": True' in rendered
     compile(rendered, "<period_fk_migration>", "exec")
 
     # AddTemporalConstraint orders before AddForeignKey targeting the temporal key,
