@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
+from pgdorm.migrate._catalog._ident_norm import normalize_opclass
 from pgdorm.migrate._catalog._models import (
     HazardLevel,
     JsonData,
@@ -17,7 +18,7 @@ from pgdorm.migrate._catalog._models import (
     _from_seq,
     _str_tuple,
     dataclass_to_json_dict,
-    normalize_pg_type,
+    normalize_pg_type_for_schema,
     normalize_sql_expr,
 )
 from pgdorm.migrate._catalog._models_objects import (
@@ -41,10 +42,10 @@ def normalize_storage_param_value(val: str) -> str:
     return _STORAGE_BOOL_NORM.get(s.lower(), s)
 
 
-def _norm_column(c: ColumnSnapshot) -> JsonDict:
+def _norm_column(c: ColumnSnapshot, *, table_schema: str) -> JsonDict:
     return {
         "name": c.name,
-        "pg_type": normalize_pg_type(c.pg_type),
+        "pg_type": normalize_pg_type_for_schema(c.pg_type, table_schema=table_schema),
         "nullable": c.nullable,
         "primary_key": c.primary_key,
         "identity": c.identity,
@@ -56,7 +57,8 @@ def _norm_column(c: ColumnSnapshot) -> JsonDict:
     }
 
 
-def _norm_index(idx: IndexSnapshot) -> JsonDict:
+def _norm_index(idx: IndexSnapshot, *, table_schema: str) -> JsonDict:
+    norm_ocs = [normalize_opclass(oc, table_schema=table_schema) for oc in idx.opclasses]
     return {
         "name": idx.name,
         "columns": list(idx.columns),
@@ -65,7 +67,7 @@ def _norm_index(idx: IndexSnapshot) -> JsonDict:
         "nulls_not_distinct": idx.nulls_not_distinct,
         "where_sql": normalize_sql_expr(idx.where_sql),
         "using": idx.using.lower(),
-        **({"opclasses": list(idx.opclasses)} if any(idx.opclasses) else {}),
+        **({"opclasses": norm_ocs} if any(norm_ocs) else {}),
         **({"include": list(idx.include)} if idx.include else {}),
         "exprs": [normalize_sql_expr(e) if e is not None else None for e in idx.exprs],
         **(
@@ -86,7 +88,10 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
     return {
         "schema": eff_schema,
         "name": tbl.name,
-        "columns": [_norm_column(c) for c in sorted(tbl.columns, key=lambda c: c.name)],
+        "columns": [
+            _norm_column(c, table_schema=eff_schema)
+            for c in sorted(tbl.columns, key=lambda c: c.name)
+        ],
         "primary_key_columns": list(tbl.pk_columns()),
         "foreign_keys": [
             {
@@ -139,7 +144,10 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
             if tbl.excludes
             else {}
         ),
-        "indexes": [_norm_index(idx) for idx in sorted(tbl.indexes, key=lambda i: i.name)],
+        "indexes": [
+            _norm_index(idx, table_schema=eff_schema)
+            for idx in sorted(tbl.indexes, key=lambda i: i.name)
+        ],
         "partition_by": (
             {
                 "strategy": tbl.partition_by.strategy.upper(),

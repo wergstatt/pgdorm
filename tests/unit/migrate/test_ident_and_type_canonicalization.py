@@ -19,6 +19,142 @@ def test_unquote_simple_idents_preserves_sql_types_keywords_and_multiline_litera
         )
         == "title <> 'No peanuts\nafter  midnight' AND \"odd\n col\" > 0"
     )
+    # Double-quoted JSON keys inside single-quoted SQL literals stay byte-for-byte intact.
+    assert pgm_catalog.normalize_sql_expr('\'{"kind":"srv"}\'::jsonb') == '\'{"kind":"srv"}\''
+    assert (
+        pgm_catalog.normalize_sql_expr('"payload" = \'{"kind":"srv"}\'::jsonb')
+        == 'payload = \'{"kind":"srv"}\''
+    )
+    assert (
+        pgm_catalog.normalize_sql_expr(
+            "\"a'b\" = 'it''s \"quoted\"' AND \"MixedCase\" <> E'foo\\' \"bar\"'"
+        )
+        == "\"a'b\" = 'it''s \"quoted\"' AND \"MixedCase\" <> E'foo\\' \"bar\"'"
+    )
+    assert pgm_catalog.normalize_sql_expr("plain_col > 0") == "plain_col > 0"
+
+
+def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
+    assert pgm_catalog.split_type_schema("public.vector(384)") == ("public", "vector(384)")
+    assert pgm_catalog.split_type_schema('"public".vector(384)') == ("public", "vector(384)")
+    assert pgm_catalog.split_type_schema("numeric(10,2)") == (None, "numeric(10,2)")
+    assert pgm_catalog.split_type_schema("vector(384)") == (None, "vector(384)")
+
+    assert pgm_catalog.is_builtin_pg_type("bigint") is True
+    assert pgm_catalog.is_builtin_pg_type("pg_catalog.text[]") is True
+    assert pgm_catalog.is_builtin_pg_type("timestamp(3) with time zone") is True
+    assert pgm_catalog.is_builtin_pg_type("vector(384)") is False
+    assert pgm_catalog.is_builtin_pg_type("public.vector(384)[]") is False
+
+    assert pgm_catalog.normalize_opclass(None) is None
+    assert pgm_catalog.normalize_opclass("public.vector_cosine_ops", table_schema="vault") == (
+        "vector_cosine_ops"
+    )
+    assert pgm_catalog.normalize_opclass("pg_catalog.varchar_pattern_ops") == "varchar_pattern_ops"
+    assert pgm_catalog.normalize_opclass("ext.custom_ops", table_schema="vault") == (
+        "ext.custom_ops"
+    )
+    assert (
+        pgm_catalog.normalize_opclass(
+            "ext.custom_ops", table_schema="vault", extra_schemas=frozenset({"ext"})
+        )
+        == "custom_ops"
+    )
+
+    from pgdorm.migrate._catalog._canon_ddl import can_canon_index_opclasses
+
+    assert can_canon_index_opclasses(("public.gin_trgm_ops",), has_pg_trgm=False, using="gin") is (
+        False
+    )
+    assert can_canon_index_opclasses(("public.gin_trgm_ops",), has_pg_trgm=True, using="gin") is (
+        True
+    )
+
+    # Non-public schema table: unqualified extension type & qualified HNSW opclasses match live PG.
+    live_tbl = pgm.TableSnapshot(
+        name="embedding",
+        schema="vault",
+        columns=(
+            pgm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="v", pg_type="public.vector(384)"),
+            pgm.ColumnSnapshot(name="vs", pg_type="public.vector(384)[]"),
+            pgm.ColumnSnapshot(name="mood", pg_type="vault.mood"),
+        ),
+        primary_key_columns=("embedding_id",),
+        indexes=(
+            pgm.IndexSnapshot(
+                name="ix_embedding_v_cos",
+                columns=("v",),
+                using="hnsw",
+                opclasses=("vector_cosine_ops",),
+                storage_params=(("ef_construction", "64"), ("m", "16")),
+            ),
+        ),
+    )
+    des_tbl = pgm.TableSnapshot(
+        name="embedding",
+        schema="vault",
+        columns=(
+            pgm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="v", pg_type="vector(384)"),
+            pgm.ColumnSnapshot(name="vs", pg_type="vector(384)[]"),
+            pgm.ColumnSnapshot(name="mood", pg_type="mood"),
+        ),
+        primary_key_columns=("embedding_id",),
+        indexes=(
+            pgm.IndexSnapshot(
+                name="ix_embedding_v_cos",
+                columns=("v",),
+                using="hnsw",
+                opclasses=("public.vector_cosine_ops",),
+                storage_params=(("ef_construction", "64"), ("m", "16")),
+            ),
+        ),
+    )
+    live_snap = pgm.SchemaSnapshot(
+        schema="vault", schemas=("vault",), tables={"embedding": live_tbl}, extensions=("vector",)
+    )
+    des_snap = pgm.SchemaSnapshot(
+        schema="vault", schemas=("vault",), tables={"embedding": des_tbl}, extensions=("vector",)
+    )
+    assert live_snap.canonical_hash() == des_snap.canonical_hash()
+    assert pgm.diff_snapshots(live_snap, des_snap) == ()
+    assert pgm.detect_drift(des_snap, live_snap).in_sync
+
+    # Genuine changes still emit DDL: dimension, explicit schema, array rank, and opclass.
+    changed_tbl = pgm.TableSnapshot(
+        name="embedding",
+        schema="vault",
+        columns=(
+            pgm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="v", pg_type="vector(768)"),
+            pgm.ColumnSnapshot(name="vs", pg_type="vector(384)"),
+            pgm.ColumnSnapshot(name="mood", pg_type="public.mood"),
+        ),
+        primary_key_columns=("embedding_id",),
+        indexes=(
+            pgm.IndexSnapshot(
+                name="ix_embedding_v_cos",
+                columns=("v",),
+                using="hnsw",
+                opclasses=("public.vector_ip_ops",),
+                storage_params=(("ef_construction", "64"), ("m", "16")),
+            ),
+        ),
+    )
+    changed_ops = pgm.diff_snapshots(
+        live_snap,
+        pgm.SchemaSnapshot(
+            schema="vault",
+            schemas=("vault",),
+            tables={"embedding": changed_tbl},
+            extensions=("vector",),
+        ),
+    )
+    altered_cols = {op.column for op in changed_ops if isinstance(op, pgm.AlterColumnType)}
+    assert altered_cols == {"v", "vs", "mood"}
+    assert any(isinstance(op, pgm.DropIndex) for op in changed_ops)
+    assert any(isinstance(op, pgm.CreateIndex) for op in changed_ops)
 
 
 def test_normalize_pg_type_quotes_char_time_and_numeric() -> None:

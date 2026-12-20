@@ -144,7 +144,10 @@ def can_canon_index_opclasses(
 ) -> bool:
     if not any(opclasses) or using.lower() not in _BUILTIN_INDEX_METHODS:
         return False
-    if any(oc in ("gin_trgm_ops", "gist_trgm_ops") for oc in opclasses):
+    if any(
+        oc is not None and oc.rsplit(".", 1)[-1].lower() in ("gin_trgm_ops", "gist_trgm_ops")
+        for oc in opclasses
+    ):
         return has_pg_trgm
     return True
 

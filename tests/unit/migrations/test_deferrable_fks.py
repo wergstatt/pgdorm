@@ -17,23 +17,30 @@ from tests.test_support.dorm import Dormitory, RatePlan, Region, StayQuote
 pytestmark = pytest.mark.unit
 
 
-def test_initially_deferred_without_deferrable_raises_schema_lint_error() -> None:
-    with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
-        pg.fk(Region.region_id, initially_deferred=True, on_delete=pg.enums.OnDelete.NO_ACTION)
+def test_defer_mode_validation_on_fk_builders() -> None:
+    fk_def = pg.fk(
+        Region.region_id,
+        defer=pg.enums.DeferMode.DEFERRED,
+        on_delete=pg.enums.OnDelete.NO_ACTION,
+    )
+    assert fk_def.fk.defer is pg.enums.DeferMode.DEFERRED
+    assert fk_def.fk.defer.is_deferrable is True
+    assert fk_def.fk.defer.is_initially_deferred is True
 
-    with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
+    fk_imm = pg.ForeignKey(
+        local_refs=(Dormitory.region_id,),
+        ref_cols=(Region.region_id,),
+        defer=pg.enums.DeferMode.IMMEDIATE,
+        on_delete=pg.enums.OnDelete.NO_ACTION,
+    )
+    assert fk_imm.defer is pg.enums.DeferMode.IMMEDIATE
+    assert fk_imm.defer.is_deferrable is True
+    assert fk_imm.defer.is_initially_deferred is False
+
+    with pytest.raises(TypeError, match="defer must be a DeferMode"):
         pg.fk(
             Region.region_id,
-            deferrable=False,
-            initially_deferred=True,
-            on_delete=pg.enums.OnDelete.NO_ACTION,
-        )
-
-    with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
-        pg.ForeignKey(
-            local_refs=(Dormitory.region_id,),
-            ref_cols=(Region.region_id,),
-            initially_deferred=True,
+            defer="deferred",  # ty: ignore[invalid-argument-type]
             on_delete=pg.enums.OnDelete.NO_ACTION,
         )
 

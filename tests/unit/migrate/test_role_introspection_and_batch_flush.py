@@ -13,8 +13,9 @@ pytestmark = pytest.mark.unit
 
 
 class _RecordingRustTx:
-    def __init__(self) -> None:
+    def __init__(self, responses: Sequence[list[tuple[object, ...]]] | None = None) -> None:
         self.calls: list[tuple[tuple[object, ...], bool]] = []
+        self._responses = list(responses or ())
 
     async def execute_pipeline(
         self,
@@ -25,11 +26,15 @@ class _RecordingRustTx:
     ) -> list[tuple[list[tuple[object, ...]], int]]:
         _ = hydrate_classes
         self.calls.append((tuple(batch), commit))
+        if self._responses:
+            return [(self._responses.pop(0) if self._responses else [], 0) for _ in batch]
         return [([], 0) for _ in batch]
 
 
-def _make_stub_tx() -> tuple[pg.Transaction, _RecordingRustTx]:
-    recorder = _RecordingRustTx()
+def _make_stub_tx(
+    responses: Sequence[list[tuple[object, ...]]] | None = None,
+) -> tuple[pg.Transaction, _RecordingRustTx]:
+    recorder = _RecordingRustTx(responses)
     tx = pg.Transaction(recorder)  # ty: ignore[invalid-argument-type]
     return tx, recorder
 
@@ -67,6 +72,18 @@ async def test_introspect_roles_and_grants_returns_empty_when_no_tracked_roles_e
     assert len(recorder.calls) == 2
     assert len(recorder.calls[1][0]) == 1
 
+    tx_existing, rec_existing = _make_stub_tx(responses=[[("existing_role",)]])
+    roles_only, grants_only = await introspect(
+        tx_existing,
+        existing_schemas=(),
+        target_rels=(),
+        tracked_roles=frozenset({"existing_role"}),
+    )
+    assert [r.name for r in roles_only] == ["existing_role"]
+    assert grants_only == ()
+    assert len(rec_existing.calls) == 1
+    assert len(rec_existing.calls[0][0]) == 1
+
 
 async def test_flush_batch_skips_empty_batch_and_executes_nonempty_batch() -> None:
     batch_mod = importlib.import_module("pgdorm.migrate._exec._batch")
@@ -88,3 +105,77 @@ async def test_flush_batch_skips_empty_batch_and_executes_nonempty_batch() -> No
     assert recorder.calls == [((compiled,), False)]
     assert pending_batch == []
     assert pending_owners == []
+
+
+class _FakePgError(pg.PostgresError):
+    def __init__(
+        self,
+        sqlstate: str,
+        message: str = "",
+        constraint_name: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.sqlstate = sqlstate
+        self.message = message
+        self.constraint_name = constraint_name
+
+
+class _RaisingRolePool:
+    def __init__(self, exc: Exception | None) -> None:
+        self._exc = exc
+        self.calls = 0
+
+    async def _execute_ddl(self, _ddl: object) -> None:
+        self.calls += 1
+        if self._exc is not None:
+            raise self._exc
+
+
+async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -> None:
+    batch_mod = importlib.import_module("pgdorm.migrate._exec._batch")
+    is_dup = batch_mod.is_duplicate_role_error
+    run_role = batch_mod.run_idempotent_create_role
+    ddl = pg._pgdorm.RustCompiledDdl.create_role("concurrent_worker_role")
+
+    assert is_dup(_FakePgError("42710", 'role "x" already exists')) is True
+    assert (
+        is_dup(
+            _FakePgError(
+                "23505",
+                "duplicate key value violates unique constraint",
+                constraint_name="pg_authid_rolname_index",
+            )
+        )
+        is True
+    )
+    assert (
+        is_dup(
+            _FakePgError(
+                "23505",
+                'duplicate key value violates unique constraint "pg_authid_rolname_index"',
+            )
+        )
+        is True
+    )
+    assert (
+        is_dup(
+            _FakePgError(
+                "23505",
+                "duplicate key value",
+                constraint_name="other_unique_idx",
+            )
+        )
+        is False
+    )
+    assert is_dup(_FakePgError("42501", "permission denied")) is False
+
+    # Tolerated concurrent 23505 does not raise; unrelated 23505 re-raises.
+    ok_pool = _RaisingRolePool(
+        _FakePgError("23505", "dup", constraint_name="pg_authid_rolname_index")
+    )
+    await run_role(ok_pool, ddl)  # ty: ignore[invalid-argument-type]
+    assert ok_pool.calls == 1
+
+    bad_pool = _RaisingRolePool(_FakePgError("23505", "dup", constraint_name="some_other_idx"))
+    with pytest.raises(pg.PostgresError):
+        await run_role(bad_pool, ddl)  # ty: ignore[invalid-argument-type]

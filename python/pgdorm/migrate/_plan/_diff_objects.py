@@ -12,6 +12,7 @@ from pgdorm.migrate._catalog import (
     PolicySnapshot,
     TableSnapshot,
     clamp_pg_ident,
+    normalize_opclass,
     normalize_sql_sig,
     normalize_storage_param_value,
 )
@@ -77,13 +78,23 @@ def _check_sig(chk: CheckSnapshot) -> str:
     return normalize_sql_sig(chk.expr_sql) or chk.expr_sql
 
 
-def _index_sig(idx: IndexSnapshot) -> _IdxSig:
+def _index_sig(
+    idx: IndexSnapshot,
+    *,
+    table_schema: str = "public",
+    extra_schemas: frozenset[str] = frozenset(),
+) -> _IdxSig:
     exprs = tuple(normalize_sql_sig(e) for e in idx.exprs)
     cols = tuple(
         "" if (i < len(exprs) and exprs[i] is not None) else c for i, c in enumerate(idx.columns)
     )
     storage = tuple(
         sorted((k.lower(), normalize_storage_param_value(v)) for k, v in idx.storage_params)
+    )
+    raw_ocs = index_opclasses(idx)
+    norm_ocs = tuple(
+        normalize_opclass(oc, table_schema=table_schema, extra_schemas=extra_schemas)
+        for oc in raw_ocs
     )
     return (
         cols,
@@ -92,7 +103,7 @@ def _index_sig(idx: IndexSnapshot) -> _IdxSig:
         idx.nulls_not_distinct,
         normalize_sql_sig(idx.where_sql),
         idx.using.lower(),
-        index_opclasses(idx),
+        norm_ocs if any(norm_ocs) else (),
         index_include(idx),
         exprs,
         storage,
@@ -150,13 +161,21 @@ def diff_table_indexes(
     *,
     dropped_col_names: set[str],
     is_part: bool,
+    schema: str = "public",
+    extra_schemas: frozenset[str] = frozenset(),
     canon_des: TableSnapshot | None = None,
 ) -> list[MigrationOp]:
     ops: list[MigrationOp] = []
     des_by_name = {i.name: i for i in des.indexes}
     cmp_indexes = canon_des.indexes if canon_des is not None else des.indexes
-    cur_idx_by_sig = {_index_sig(i): i for i in cur_valid_indexes}
-    des_idx_by_sig = {_index_sig(i): des_by_name.get(i.name, i) for i in cmp_indexes}
+    cur_idx_by_sig = {
+        _index_sig(i, table_schema=schema, extra_schemas=extra_schemas): i
+        for i in cur_valid_indexes
+    }
+    des_idx_by_sig = {
+        _index_sig(i, table_schema=schema, extra_schemas=extra_schemas): des_by_name.get(i.name, i)
+        for i in cmp_indexes
+    }
     for sig, idx in cur_idx_by_sig.items():
         if sig not in des_idx_by_sig:
             if not (set(idx.columns) & dropped_col_names):

@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import time
 from decimal import Decimal
 from typing import Annotated
@@ -75,9 +76,14 @@ async def test_multiline_literals_survive_ddl_layout_without_drift(pg_db: TestDB
     """Line-broken DDL must keep the bytes of a multi-line CHECK literal and column default."""
     house_rule = "No peanuts\nafter midnight"
 
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class RuleMeta:
+        kind: str
+
     class HouseRule(pg.Table, schema="public"):
         house_rule_id: pg.Col[int] = pg.pk()
         rule: pg.Col[str] = pg.col(default=house_rule)
+        meta: pg.Col[RuleMeta] = pg.jsonb(default=pg.ServerDefault(sql='\'{"kind":"srv"}\'::jsonb'))
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.Check, ...]:
@@ -87,9 +93,12 @@ async def test_multiline_literals_survive_ddl_layout_without_drift(pg_db: TestDB
     assert (
         await pgm.sync_schema(pg_db, (HouseRule,), title="noop_rule", schema=pg_db.schema) is None
     )
+    assert (await pgm.plan_migration(pg_db, (HouseRule,), schema=pg_db.schema)).is_empty
+    assert (await pgm.check_drift(pg_db, tables=(HouseRule,), schema=pg_db.schema)).in_sync
 
     row = await pg_db.one(pg.insert(HouseRule).returning(HouseRule))
     assert row.rule == house_rule
+    assert row.meta == RuleMeta(kind="srv")
     with pytest.raises(pg.CheckViolationError):
         await pg_db.execute(pg.insert(HouseRule).values(HouseRule(rule=f"{house_rule}!")))
 
@@ -104,18 +113,14 @@ async def test_unique_nulls_and_keyword_like_columns_round_trip_without_drift(
         locker_slot_id: pg.Col[int] = pg.pk()
         name: pg.Col[str]
         type: pg.Col[str]
-        key: pg.Col[str | None] = pg.col(
-            unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT, default=None
-        )
-        value: pg.Col[str | None] = pg.col(
-            unique=True, nulls=pg.enums.UniqueNulls.DISTINCT, default=None
-        )
+        key: pg.Col[str | None] = pg.col(unique=pg.enums.UniqueNulls.NOT_DISTINCT, default=None)
+        value: pg.Col[str | None] = pg.col(unique=pg.enums.UniqueNulls.DISTINCT, default=None)
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (
                 pg.Unique(cls.name, cls.value, nulls=pg.enums.UniqueNulls.NOT_DISTINCT),
-                pg.Index(cls.type, cls.key, unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT),
+                pg.Index(cls.type, cls.key, unique=pg.enums.UniqueNulls.NOT_DISTINCT),
             )
 
     await pg_db.create_all(LockerSlot)

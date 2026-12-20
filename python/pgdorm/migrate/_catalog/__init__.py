@@ -25,6 +25,7 @@ from pgdorm.migrate._catalog._ext_filter import (
 )
 from pgdorm.migrate._catalog._from_pg import introspect_schema, introspect_schemas
 from pgdorm.migrate._catalog._from_tables import merge_extension_specs, snapshot_from_tables
+from pgdorm.migrate._catalog._ident_norm import normalize_opclass
 from pgdorm.migrate._catalog._models import (
     CHAR_LEN_RE,
     NUMERIC_PREC_RE,
@@ -48,9 +49,13 @@ from pgdorm.migrate._catalog._models import (
     MigrationModeEnum,
     MigrationStatusEnum,
     dataclass_to_json_dict,
+    is_builtin_pg_type,
     normalize_pg_type,
+    normalize_pg_type_for_schema,
     normalize_sql_expr,
     normalize_sql_sig,
+    peel_array_suffix,
+    split_type_schema,
     validate_opclass,
     validate_sql_fragment,
 )
@@ -187,18 +192,23 @@ __all__ = [
     "format_fk_closure_error",
     "introspect_schema",
     "introspect_schemas",
+    "is_builtin_pg_type",
     "merge_extension_specs",
     "normalize_managed_schemas",
+    "normalize_opclass",
     "normalize_pg_type",
+    "normalize_pg_type_for_schema",
     "normalize_sql_expr",
     "normalize_sql_sig",
     "normalize_storage_param_value",
     "parse_cross_boundary_fk_rows",
     "parse_exclude_condef",
     "parse_reloptions",
+    "peel_array_suffix",
     "pooler_search_path",
     "raise_if_fk_violations",
     "snapshot_from_tables",
+    "split_type_schema",
     "validate_external_fks",
     "validate_opclass",
     "validate_sql_fragment",

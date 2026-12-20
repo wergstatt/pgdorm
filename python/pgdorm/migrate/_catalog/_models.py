@@ -9,7 +9,10 @@ from typing import ClassVar, Protocol, Self, get_type_hints
 
 from pgdorm.migrate._catalog._ident_norm import (
     collapse_ws_outside_quotes,
+    is_builtin_pg_type_base,
     lowercase_outside_quotes,
+    peel_array_suffix,
+    split_type_schema,
     unquote_simple_idents,
 )
 from pgdorm.model import PgdormError
@@ -230,6 +233,26 @@ _SQL_CANON_LITERALS: frozendict[str, str] = frozendict(
         "false": "false",
     }
 )
+
+
+def normalize_pg_type_for_schema(
+    pg_type: str,
+    *,
+    table_schema: str = "public",
+    extra_schemas: frozenset[str] = frozenset(),
+) -> str:
+    """Canonicalize redundant `pg_catalog.`/`public.`/own/extension schema prefixes on types."""
+    norm = normalize_pg_type(pg_type)
+    base, arr_suffix = peel_array_suffix(norm)
+    nsp, rest = split_type_schema(base)
+    if nsp is not None and nsp in {"pg_catalog", "public", table_schema, *extra_schemas}:
+        base = rest
+    return f"{base}{arr_suffix}"
+
+
+def is_builtin_pg_type(pg_type: str) -> bool:
+    """Return True when `pg_type` names a core `pg_catalog` PostgreSQL type."""
+    return is_builtin_pg_type_base(normalize_pg_type(pg_type))
 
 
 def normalize_pg_type(raw: str) -> str:

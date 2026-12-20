@@ -34,6 +34,7 @@ from pgdorm.migrate._exec._batch import (
     introspect_for_tables,
     parse_add_nn_nv,
     parse_validate_con,
+    run_idempotent_create_role,
     run_idempotent_not_null,
     run_steps_committed,
 )
@@ -51,7 +52,6 @@ from pgdorm.query import select
 from pgdorm.runtime import Pool, Transaction
 
 _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
-_DUPLICATE_OBJECT_SQLSTATE = "42710"
 _DEFAULT_POLICY = MigrationPolicy()
 
 
@@ -104,15 +104,7 @@ async def _execute_ddl_step(
     ):
         return
     if step.op_kind == "create_role":
-        try:
-            if isinstance(conn, Transaction):
-                async with conn.savepoint():
-                    await conn._execute_ddl(action.ddl)
-            else:
-                await conn._execute_ddl(action.ddl)
-        except PostgresError as exc:
-            if exc.sqlstate != _DUPLICATE_OBJECT_SQLSTATE:
-                raise
+        await run_idempotent_create_role(conn, action.ddl)
         return
     if step.op_kind == "set_not_null" and (parsed := parse_add_nn_nv(action.ddl.sql)) is not None:
         await run_idempotent_not_null(conn, action.ddl, parsed)

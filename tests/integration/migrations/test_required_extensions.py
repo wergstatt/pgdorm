@@ -284,3 +284,132 @@ async def test_registry_extensions_index_storage_params_and_apply_ddl_sequence(
         live, replace(live, tables={**live.tables, "region": retuned_tbl})
     )
     assert [op.op_kind for op in retune_ops] == ["drop_index", "create_index"]
+
+
+class _RollbackProbeError(Exception):
+    pass
+
+
+async def _probe_create_extension(pool: pg.Pool, ext_name: str) -> None:
+    async with pool.transaction() as tx:
+        await pgm.apply_ddl(tx, pgm.CreateExtension(name=ext_name))
+        raise _RollbackProbeError
+
+
+async def _extension_available(pool: pg.Pool, ext_name: str) -> bool:
+    try:
+        await _probe_create_extension(pool, ext_name)
+    except _RollbackProbeError:
+        return True
+    except pg.PostgresError as exc:
+        if exc.sqlstate == "0A000":
+            return False
+        raise
+    return True
+
+
+async def test_non_public_schema_pgvector_type_and_hnsw_opclass_convergence(
+    fresh_pool: pg.Pool,
+) -> None:
+    if not await _extension_available(fresh_pool, "vector"):
+        pytest.skip("pgvector extension not available on this PostgreSQL server")
+
+    assert "vector" not in await _installed(fresh_pool)
+    tbl_v1 = pgm.TableSnapshot(
+        name="embedding",
+        schema="vault",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="embedding_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="v", pg_type="vector(3)"),
+            pgm.ColumnSnapshot(name="score", pg_type="integer", default_sql="0"),
+        ),
+        primary_key_columns=("embedding_id",),
+        primary_key_name="pk__embedding__embedding_id",
+        indexes=(
+            pgm.IndexSnapshot(
+                name="ix__embedding__v__cos",
+                columns=("v",),
+                using="hnsw",
+                opclasses=("public.vector_cosine_ops",),
+                storage_params=(("ef_construction", "64"), ("m", "16")),
+            ),
+            pgm.IndexSnapshot(
+                name="ix__embedding__v__ip",
+                columns=("v",),
+                using="hnsw",
+                opclasses=("public.vector_ip_ops",),
+                storage_params=(("ef_construction", "64"), ("m", "16")),
+            ),
+        ),
+    )
+    snap_v1 = pgm.SchemaSnapshot(
+        schema="vault",
+        schemas=("vault",),
+        tables={"embedding": tbl_v1},
+        extensions=("vector",),
+    )
+    empty = pgm.SchemaSnapshot(schema="vault", tables={})
+    # Pre-install canonicalization skips tables with uninstalled extension types cleanly.
+    canon_v1 = await pgm.canonicalize_snapshot_with_pg(
+        fresh_pool, snap_v1, installed_extensions=frozenset({"plpgsql"})
+    )
+    plan_v1 = pgm.compile_plan(
+        pgm.diff_snapshots(empty, snap_v1),
+        schema="vault",
+        title="init_vault_vectors",
+        target_snapshot=canon_v1,
+        current_snapshot=empty,
+    )
+    m_v1 = pgm.Migration(
+        version=plan_v1.version,
+        title=plan_v1.title,
+        ops=plan_v1.ops,
+        after_snapshot_hash=plan_v1.after_snapshot_hash,
+    )
+    applied = await pgm.upgrade_schema(fresh_pool, [m_v1], schema="vault", schemas=("vault",))
+    assert len(applied) == 1
+
+    # Live catalog returns public.vector(3) and unqualified vector_*_ops; zero diff & zero drift!
+    live_v1 = await pgm.introspect_schema(fresh_pool, "vault")
+    assert {c.name: c.pg_type for c in live_v1.tables["embedding"].columns}["v"] == (
+        "public.vector(3)"
+    )
+    assert pgm.diff_snapshots(live_v1, snap_v1) == ()
+    assert (await pgm.check_drift(fresh_pool, schema="vault", schemas=("vault",))).in_sync
+
+    # Adding an unrelated column must NOT drop & recreate unchanged HNSW indexes!
+    tbl_v2 = replace(
+        tbl_v1,
+        columns=(
+            *tbl_v1.columns,
+            pgm.ColumnSnapshot(name="label", pg_type="text", nullable=True),
+        ),
+    )
+    snap_v2 = replace(snap_v1, tables={"embedding": tbl_v2})
+    canon_v2 = await pgm.canonicalize_snapshot_with_pg(
+        fresh_pool, snap_v2, installed_extensions=frozenset(live_v1.extensions)
+    )
+    ops_v2 = pgm.diff_snapshots(live_v1, snap_v2, canonical_desired=canon_v2)
+    assert [op.op_kind for op in ops_v2] == ["add_column"]
+
+    plan_v2 = pgm.compile_plan(
+        ops_v2,
+        schema="vault",
+        title="add_label",
+        current_snapshot=live_v1,
+        target_snapshot=canon_v2,
+    )
+    m_v2 = pgm.Migration(
+        version=plan_v2.version,
+        title=plan_v2.title,
+        ops=plan_v2.ops,
+        before_snapshot_hash=plan_v2.before_snapshot_hash,
+        after_snapshot_hash=plan_v2.after_snapshot_hash,
+    )
+    applied_v2 = await pgm.upgrade_schema(
+        fresh_pool, [m_v1, m_v2], schema="vault", schemas=("vault",)
+    )
+    assert len(applied_v2) == 1
+    assert (await pgm.check_drift(fresh_pool, schema="vault", schemas=("vault",))).in_sync

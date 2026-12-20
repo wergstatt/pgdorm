@@ -41,8 +41,7 @@ async def test_deferrable_initially_immediate_checks_immediately(pg_db: TestDB) 
         immediate_child_id: pg.Col[int] = pg.pk()
         region_id: pg.Col[int] = pg.fk(
             Region.region_id,
-            deferrable=True,
-            initially_deferred=False,
+            defer=pg.enums.DeferMode.IMMEDIATE,
             on_delete=pg.enums.OnDelete.NO_ACTION,
         )
 
