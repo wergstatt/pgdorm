@@ -168,59 +168,76 @@ impl PgConn {
                     state.rows_affected = body.tag().ok().map(parse_command_tag_rows).unwrap_or(0);
                 }
                 Message::ErrorResponse(err) if state.pg_err.is_none() => {
-                    state.pg_err = Some(parse_pg_error(&err));
-                }
-                Message::ReadyForQuery(rfq) => {
-                    self.mark_ready(rfq.status());
-                    state.finished = true;
-                    if state.need_parse && state.cacheable {
-                        if state.parse_complete && state.described {
-                            self.stmt_cache.put(
-                                state.cache_key.clone(),
-                                PreparedEntry {
-                                    name: state.stmt_name.clone(),
-                                    columns: Arc::clone(&state.columns),
-                                },
-                            );
-                        } else if state.parse_complete {
-                            self.pending_close_stmts.push(state.stmt_name.clone());
+                    let mut parsed = parse_pg_error(&err);
+                    if state.skip_results == 0 {
+                        if let WireError::Postgres(ref mut pg) = parsed {
+                            pg.op_tag = state.op_tag.clone();
+                            pg.sql = Some(state.sql.clone());
                         }
                     }
-                    hooks.emit_result(
-                        FlushSummary {
-                            stmt_count: 1,
-                            hits: u64::from(!state.need_parse),
-                            bytes_sent: state.bytes_sent,
-                            bytes_recv: self.bytes_read_counter.saturating_sub(state.recv_before),
-                            wall_us: state.started.elapsed().as_micros() as u64,
-                            err: state.pg_err.as_ref(),
-                        },
-                        || {
-                            vec![ExecutedStmt {
-                                sql: state.sql.clone(),
-                                op_tag: state.op_tag.clone(),
-                                shape_hash: state.shape_hash,
-                                prepared_hit: !state.need_parse,
-                                rows: state.total_rows,
-                                rows_affected: state.rows_affected,
-                            }]
-                        },
-                    );
-                    if let Some(err) = state.pg_err.take() {
-                        return Err(err);
-                    }
-                    if rows.is_empty() {
-                        return Ok(None);
-                    }
-                    return Ok(Some(QueryResult {
-                        columns: Arc::clone(&state.columns),
-                        rows,
-                        rows_affected: state.rows_affected,
-                    }));
+                    state.pg_err = Some(parsed);
+                }
+                Message::ReadyForQuery(rfq) => {
+                    return self.finish_stream(state, rfq.status(), hooks, rows);
                 }
                 _ => {}
             }
         }
+    }
+
+    fn finish_stream(
+        &mut self,
+        state: &mut PgStreamState,
+        rfq_status: u8,
+        hooks: &FlushHooks,
+        rows: Vec<PgRow>,
+    ) -> Result<Option<QueryResult>, WireError> {
+        self.mark_ready(rfq_status);
+        state.finished = true;
+        if state.need_parse && state.cacheable {
+            if state.parse_complete && state.described {
+                self.stmt_cache.put(
+                    state.cache_key.clone(),
+                    PreparedEntry {
+                        name: state.stmt_name.clone(),
+                        columns: Arc::clone(&state.columns),
+                    },
+                );
+            } else if state.parse_complete {
+                self.pending_close_stmts.push(state.stmt_name.clone());
+            }
+        }
+        hooks.emit_result(
+            FlushSummary {
+                stmt_count: 1,
+                hits: u64::from(!state.need_parse),
+                bytes_sent: state.bytes_sent,
+                bytes_recv: self.bytes_read_counter.saturating_sub(state.recv_before),
+                wall_us: state.started.elapsed().as_micros() as u64,
+                err: state.pg_err.as_ref(),
+            },
+            || {
+                vec![ExecutedStmt {
+                    sql: state.sql.clone(),
+                    op_tag: state.op_tag.clone(),
+                    shape_hash: state.shape_hash,
+                    prepared_hit: !state.need_parse,
+                    rows: state.total_rows,
+                    rows_affected: state.rows_affected,
+                }]
+            },
+        );
+        if let Some(err) = state.pg_err.take() {
+            return Err(err);
+        }
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(QueryResult {
+            columns: Arc::clone(&state.columns),
+            rows,
+            rows_affected: state.rows_affected,
+        }))
     }
 
     /// Drain remaining messages until `ReadyForQuery` so an interrupted transaction stream stays synced.
