@@ -30,6 +30,7 @@ from pgdorm.query._clauses import (
     NearestLateralSpec,
     Returning,
     TableSource,
+    UnnestSource,
 )
 from pgdorm.query._compile._compile_cov_nulls import (
     _record_cte_not_null,
@@ -96,7 +97,7 @@ def _collect_select_not_null(node: Select[object], out: _SchemaColAcc, seen: set
 
 
 def _collect_dml_sources_not_null(
-    srcs: Sequence[AnyTable | CteTarget], out: _SchemaColAcc, seen: set[int]
+    srcs: Sequence[AnyTable | CteTarget | UnnestSource], out: _SchemaColAcc, seen: set[int]
 ) -> None:
     for src in srcs:
         if isinstance(src, Cte):

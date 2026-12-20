@@ -10,8 +10,15 @@ from pgdorm._pgdorm import (
     RustTx,
 )
 from pgdorm.enums import PoolMode
-from pgdorm.model import Role
-from pgdorm.query import Executable, HydrationTarget, ReadQuery, func, select_expr
+from pgdorm.model import ColBase, Role, Table
+from pgdorm.query import (
+    Executable,
+    HydrationTarget,
+    ReadQuery,
+    func,
+    prepare_copy_in,
+    select_expr,
+)
 from pgdorm.runtime._exec._exec_helpers import (
     RowStream,
     _probe_compiled,
@@ -344,6 +351,39 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
         encoded = encode_notify_payload(payload)
         compiled = self._compile(select_expr(func("pg_notify", channel, encoded)))
         await self._run_scoped_pipeline(compiled, hydrate_cls=None)
+
+    async def _exec_copy_in(
+        self,
+        table: type[Table],
+        rows: Sequence[object],
+        *,
+        by_name: bool = False,
+        exclude: Sequence[ColBase | str] = (),
+    ) -> int:
+        payload = prepare_copy_in(
+            table,
+            rows,
+            by_name=by_name,
+            exclude=exclude,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+        )
+        if payload is None:
+            return 0
+        rust_tx = await self._rust.begin(read_only=False, local_settings=list(self._base_settings))
+        try:
+            count = await rust_tx.copy_in(
+                payload.schema,
+                payload.table,
+                payload.columns,
+                payload.column_types,
+                payload.column_arrays,
+            )
+            await rust_tx.commit()
+        except BaseException:
+            await rust_tx.rollback()
+            raise
+        return count
 
     def pipeline(self) -> AbstractAsyncContextManager[Pipeline]:
         return _ScopedPipelineContext(

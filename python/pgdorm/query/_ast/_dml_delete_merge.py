@@ -42,6 +42,7 @@ from pgdorm.query._clauses import (
     Executable,
     ReturningRefBase,
     ReturningTarget,
+    UnnestSource,
     _TaggableMixin,
     ensure_writable,
     extract_excluded,
@@ -302,11 +303,13 @@ def merge[T: Table](target: type[T]) -> Merge[T, Table]:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
-    _using_tables: tuple[AnyTable | CteTarget, ...] = ()
+    _using_tables: tuple[AnyTable | CteTarget | UnnestSource, ...] = ()
 
-    def using(self, *sources: AnyTable | CteTarget) -> Delete[T]:
+    def using(self, *sources: AnyTable | CteTarget | UnnestSource) -> Delete[T]:
         if not sources:
-            raise QueryBuildError("Delete.using(...) requires at least one source table or CTE")
+            raise QueryBuildError(
+                "Delete.using(...) requires at least one source table, CTE, or unnest source"
+            )
         return replace(self, _using_tables=(*self._using_tables, *sources))
 
 

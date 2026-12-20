@@ -7,7 +7,7 @@ from pgdorm._pgdorm import (
     RustRowStream,
     RustTx,
 )
-from pgdorm.enums import JsonMode
+from pgdorm.enums import JsonMode, PoolMode
 from pgdorm.model import (
     BoundCol,
     ColBase,
@@ -62,6 +62,7 @@ class _ReadExecutor:
     __slots__ = ()
     _rust: RustPool | RustTx
     _search_path: str | None
+    _pool_mode: PoolMode
     _active_role: str | None = None
 
     def _ensure_open(self) -> None:

@@ -15,6 +15,7 @@ from pgdorm.model._expr._types_custom import (
     JsonValue,
     PgValue,
     QueryBuildError,
+    SchemaLintError,
     is_plain_int,
     reject_setting_in_expr,
 )
@@ -321,17 +322,34 @@ class _FuncCallSpec:
         )
 
 
+_NILADIC_SQL_KEYWORDS = frozenset(
+    {
+        "current_catalog",
+        "current_role",
+        "current_schema",
+        "current_user",
+        "session_user",
+    }
+)
+
+
 def _check_session_safe_func(name: str, args: Sequence[object]) -> None:
+    bare = name.rsplit(".", 1)[-1].lower()
+    if bare in _NILADIC_SQL_KEYWORDS:
+        raise SchemaLintError(
+            f"pg.func({name!r}) emits invalid parenthesized SQL `{bare}()`; "
+            f"use pg.{bare}() instead."
+        )
     if is_session_mutating_builtin(name):
         raise QueryBuildError(
             f"pg.func({name!r}, ...) is forbidden because it mutates session state across pooled "
             "connections; use transaction-scoped alternatives (e.g. tx.advisory_xact_lock())."
         )
-    if name.rsplit(".", 1)[-1].lower() == "set_config" and (len(args) < 3 or args[2] is not True):
+    if bare == "set_config" and (len(args) < 3 or args[2] is not True):
         raise QueryBuildError(
             "pg.func('set_config', ...) requires literal True for is_local so settings stay "
-            "transaction-scoped; use pool.transaction(local_settings=...) or Connection.set_config "
-            "inside an after_connect hook."
+            "transaction-scoped; use pool.transaction(TxOptions(local_settings=...)) or "
+            "Connection.set_config inside an after_connect hook."
         )
 
 

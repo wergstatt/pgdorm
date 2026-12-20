@@ -1138,6 +1138,8 @@ class _FromTableCompileSpecProto(Protocol):
     def alias(self) -> _PgIdent | None: ...
     @property
     def is_cte_ref(self) -> bool: ...
+    @property
+    def unnest(self) -> _UnnestCompileSpecProto | None: ...
 
 class _JoinOnPairSpecProto(Protocol):
     @property
@@ -1659,9 +1661,9 @@ class RustPool:
         self,
         schema: _PgIdent | None,
         table: _PgIdent,
-        columns: list[_PgIdent],
-        column_types: list[RustPgType],
-        column_arrays: list[list[_PgValue]],
+        columns: Sequence[_PgIdent],
+        column_types: Sequence[RustPgType],
+        column_arrays: Sequence[Sequence[_PgValue]],
     ) -> Awaitable[int]: ...
     def _debug_leave_conn_in_tx(self) -> Awaitable[None]: ...
     def execute_compiled(
@@ -1737,9 +1739,9 @@ class RustTx:
         self,
         schema: _PgIdent | None,
         table: _PgIdent,
-        columns: list[_PgIdent],
-        column_types: list[RustPgType],
-        column_arrays: list[list[_PgValue]],
+        columns: Sequence[_PgIdent],
+        column_types: Sequence[RustPgType],
+        column_arrays: Sequence[Sequence[_PgValue]],
     ) -> Awaitable[int]: ...
     def explain_compiled(
         self,

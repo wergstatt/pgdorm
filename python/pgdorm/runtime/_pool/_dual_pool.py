@@ -97,34 +97,6 @@ class DualPool(_DualPoolDirectMixin):
         """Direct `Pool` (`PoolMode.DIRECT`) for `listen()`, DDL, migrations, and session locks."""
         return self._direct
 
-    @property
-    def server_version(self) -> str:
-        return self._tx.server_version
-
-    @property
-    def server_version_num(self) -> int:
-        return self._tx.server_version_num
-
-    @property
-    def is_pg19(self) -> bool:
-        return self._tx.is_pg19
-
-    @property
-    def tls_active(self) -> bool:
-        return self._tx.tls_active
-
-    @property
-    def channel_binding(self) -> bool:
-        return self._tx.channel_binding
-
-    @property
-    def search_path(self) -> str | None:
-        return self._tx.search_path
-
-    @property
-    def prepared_statements(self) -> bool:
-        return self._tx.prepared_statements
-
     async def __aenter__(self) -> Self:
         return self
 
@@ -239,6 +211,36 @@ class DualPool(_DualPoolDirectMixin):
 
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]:
         return await self._tx.insert_many(rows)
+
+    @overload
+    async def copy_in[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[T],
+        *,
+        by_name: Literal[False] = False,
+    ) -> int: ...
+
+    @overload
+    async def copy_in[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        by_name: Literal[True],
+        exclude: Sequence[ColBase | str] = (),
+    ) -> int: ...
+
+    async def copy_in[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        by_name: bool = False,
+        exclude: Sequence[ColBase | str] = (),
+    ) -> int:
+        """Bulk-load rows via PostgreSQL `COPY FROM STDIN` (binary PGCOPY with text fallback)."""
+        return await self._tx._exec_copy_in(table, rows, by_name=by_name, exclude=exclude)
 
     @overload
     async def update[T: Table](

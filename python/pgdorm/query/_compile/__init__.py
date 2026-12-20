@@ -1,10 +1,12 @@
 from pgdorm.query._compile._compile import (
     CompiledQuery,
+    CopyInPayload,
     StageOptions,
     compile,
     compile_lock_table_batch,
     compile_stage_batch,
     compile_statement,
+    prepare_copy_in,
 )
 from pgdorm.query._compile._compile_coverage import (
     extract_coverage_cols,
@@ -45,6 +47,7 @@ from pgdorm.query._compile._prepare import (
 __all__ = [
     "BoundQuery",
     "CompiledQuery",
+    "CopyInPayload",
     "HydrationTarget",
     "PreparedQuery",
     "ReadBoundQuery",
@@ -69,6 +72,7 @@ __all__ = [
     "not_exists",
     "not_in_subquery",
     "prepare",
+    "prepare_copy_in",
     "registered_prepared_queries",
     "resolve_partition_target",
     "subquery",

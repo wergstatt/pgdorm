@@ -10,10 +10,39 @@ lazy from pgdorm.runtime._primitives import Listener
 
 
 class _DualPoolDirectMixin:
-    """Routes session-scoped LISTEN and DDL/partition admin methods to `DualPool._direct`."""
+    """Routes server properties, LISTEN, and DDL/partition admin methods for `DualPool`."""
 
     __slots__ = ()
     _direct: Pool
+    _tx: Pool
+
+    @property
+    def server_version(self) -> str:
+        return self._tx.server_version
+
+    @property
+    def server_version_num(self) -> int:
+        return self._tx.server_version_num
+
+    @property
+    def is_pg19(self) -> bool:
+        return self._tx.is_pg19
+
+    @property
+    def tls_active(self) -> bool:
+        return self._tx.tls_active
+
+    @property
+    def channel_binding(self) -> bool:
+        return self._tx.channel_binding
+
+    @property
+    def search_path(self) -> str | None:
+        return self._tx.search_path
+
+    @property
+    def prepared_statements(self) -> bool:
+        return self._tx.prepared_statements
 
     @overload
     def listen(

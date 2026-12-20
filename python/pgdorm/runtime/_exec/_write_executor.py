@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import overload
+from typing import Literal, overload
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm.enums import JsonMode
@@ -16,7 +16,7 @@ from pgdorm.model import (
     Table,
     xmin,
 )
-from pgdorm.query import Executable, func, select_expr, update
+from pgdorm.query import Executable, func, prepare_copy_in, select_expr, update
 from pgdorm.query import insert_many as build_insert_many
 from pgdorm.runtime._exec._exec_helpers import exec_compiled_affected, pick_one
 from pgdorm.runtime._exec._read_executor import _ReadExecutor
@@ -182,6 +182,63 @@ class _WriteExecutor(_ReadExecutor):
             return []
         tbl = type(rows[0])
         return await self.all(build_insert_many(tbl, rows).returning(tbl))
+
+    async def _exec_copy_in(
+        self,
+        table: type[Table],
+        rows: Sequence[object],
+        *,
+        by_name: bool = False,
+        exclude: Sequence[ColBase | str] = (),
+    ) -> int:
+        self._ensure_open()
+        payload = prepare_copy_in(
+            table,
+            rows,
+            by_name=by_name,
+            exclude=exclude,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+        )
+        if payload is None:
+            return 0
+        return await self._rust.copy_in(
+            payload.schema,
+            payload.table,
+            payload.columns,
+            payload.column_types,
+            payload.column_arrays,
+        )
+
+    @overload
+    async def copy_in[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[T],
+        *,
+        by_name: Literal[False] = False,
+    ) -> int: ...
+
+    @overload
+    async def copy_in[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        by_name: Literal[True],
+        exclude: Sequence[ColBase | str] = (),
+    ) -> int: ...
+
+    async def copy_in[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        by_name: bool = False,
+        exclude: Sequence[ColBase | str] = (),
+    ) -> int:
+        """Bulk-load rows via PostgreSQL `COPY FROM STDIN` (binary PGCOPY with text fallback)."""
+        return await self._exec_copy_in(table, rows, by_name=by_name, exclude=exclude)
 
     async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T:
         """Apply a `Patch[T]` guarded by PostgreSQL `xmin` optimistic concurrency in 1 RTT (E9)."""

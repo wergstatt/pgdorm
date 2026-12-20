@@ -11,6 +11,7 @@ from pgdorm.migrate import (
     IndexSnapshot,
     apply_ddl,
 )
+from pgdorm.query import current_schema
 from pgdorm.runtime import ExplainOptions
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Region
@@ -31,15 +32,13 @@ async def test_transaction_pool_mode_stream_and_explain_enforce_search_path(
         pool_mode=pg.enums.PoolMode.TRANSACTION,
     )
     try:
-        assert await pool.one(pg.select_expr(pg.func("current_schema"))) == (schema_name,)
+        assert await pool.one(pg.select_expr(current_schema())) == (schema_name,)
 
-        streamed = [batch async for batch in pool.stream(pg.select_expr(pg.func("current_schema")))]
+        streamed = [batch async for batch in pool.stream(pg.select_expr(current_schema()))]
         assert streamed == [[(schema_name,)]]
 
         plan = await pool.explain(
-            pg.select_expr(pg.func("current_schema")).where(
-                pg.func("current_schema") == pg.lit(schema_name)
-            ),
+            pg.select_expr(current_schema()).where(current_schema() == pg.lit(schema_name)),
             ExplainOptions(analyze=True),
         )
         plan_json = json.loads(plan.raw_json)
@@ -150,7 +149,7 @@ async def test_direct_pool_search_path_with_spaces_connects_cleanly(
             pool_mode=pg.enums.PoolMode.DIRECT,
         )
         try:
-            assert await pool.one(pg.select_expr(pg.func("current_schema"))) == (schema_name,)
+            assert await pool.one(pg.select_expr(current_schema())) == (schema_name,)
         finally:
             await pool.close()
     finally:

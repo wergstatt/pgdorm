@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
-from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm._pgdorm import RustCompiledQuery, RustPgType
 from pgdorm.enums import OnCommit, PoolMode, TableLockMode, _require_enum
 from pgdorm.model import (
     ColBase,
@@ -36,7 +36,12 @@ from pgdorm.query._clauses import (
     Executable,
     Returning,
     _TaggableMixin,
+    build_insert_many_plan,
+    ensure_writable,
+    extract_plan_columns,
+    extract_table_columns,
     reject_str_exclude,
+    resolve_typed_insert_many,
     validate_temp_table_for_pool_mode,
 )
 from pgdorm.query._compile._compile_coverage import (
@@ -251,6 +256,64 @@ def compile_stage_batch[T: Table](
     if options.analyze:
         batch.append(RustCompiledQuery.compile_temp_analyze(table.__pg_table__))
     return batch
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CopyInPayload:
+    """Validated columnar arrays ready for PostgreSQL binary/text `COPY FROM STDIN`."""
+
+    schema: str | None
+    table: str
+    columns: list[str]
+    column_types: list[RustPgType]
+    column_arrays: list[list[PgValue]]
+
+
+def prepare_copy_in[T: Table](
+    table: type[T],
+    rows: Sequence[object],
+    *,
+    by_name: bool = False,
+    exclude: Sequence[ColBase | str] = (),
+    search_path: str | None = None,
+    pool_mode: PoolMode = PoolMode.DIRECT,
+) -> CopyInPayload | None:
+    """Validate and extract columnar arrays for `COPY FROM STDIN`; returns `None` when empty."""
+    if table.__pg_abstract__:
+        raise QueryBuildError(f"Cannot COPY into abstract table {table.__name__!r}")
+    ensure_writable(table, "COPY into")
+    if table.__pg_temp_mode__ is not None:
+        validate_temp_table_for_pool_mode(table, pool_mode, context="copy_in()", kind="COPY")
+    if by_name:
+        reject_str_exclude(exclude, "copy_in")
+    elif exclude:
+        raise QueryBuildError("copy_in(exclude=...) requires by_name=True")
+    if not rows:
+        return None
+    if by_name:
+        plan = build_insert_many_plan(table, tuple(rows), exclude=exclude)
+        cols, col_arrays, col_defaults = extract_plan_columns(table, plan)
+    else:
+        typed_rows = resolve_typed_insert_many(table, rows)
+        cols, col_arrays, col_defaults = extract_table_columns(table, typed_rows)
+    if col_defaults is not None:
+        raise QueryBuildError(
+            "copy_in() cannot mix omitted server-default values with explicit values in the same "
+            "column across rows; pass uniform columns or use insert_many() instead."
+        )
+    if not cols:
+        raise QueryBuildError(
+            f"copy_in({table.__name__}, ...) requires at least one populated column; "
+            "use insert_many() for all-default rows."
+        )
+    col_types = [table.__pg_columns__[name].rust_pg_type for name in cols]
+    return CopyInPayload(
+        schema=resolve_schema(table, search_path),
+        table=table.__pg_table__,
+        columns=cols,
+        column_types=col_types,
+        column_arrays=col_arrays,
+    )
 
 
 def _compile_raw(
