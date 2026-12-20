@@ -6,6 +6,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.enums import PoolMode, Privilege
+from pgdorm.runtime import ExplainOptions, TxOptions
 from tests.test_support.dorm import READ_ONLY_TABLES, StageGuestFeed
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
@@ -140,29 +141,39 @@ def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
     # Role escalation/override is forbidden on both ScopedReadPool and ScopedPool.
     for bad_extra in ({"role": "postgres"}, {"ROLE": "postgres"}, {pg.setting("role", str): "x"}):
         with pytest.raises(ValueError, match="Cannot override 'role'"):
-            scoped_ro.read_transaction(local_settings=bad_extra)
+            scoped_ro.read_transaction(TxOptions(local_settings=bad_extra))
         with pytest.raises(ValueError, match="Cannot override 'role'"):
-            scoped_rw.transaction(local_settings=bad_extra)
+            scoped_rw.transaction(TxOptions(local_settings=bad_extra))
+    with pytest.raises(ValueError, match="Cannot override 'role'"):
+        scoped_ro.read_transaction(TxOptions(role=AUDITOR_ROLE))
+    with pytest.raises(ValueError, match="Cannot override 'role'"):
+        scoped_rw.transaction(TxOptions(role=AUDITOR_ROLE))
 
     # Valid transaction contexts carry the merged local settings with role first.
-    tx_ctx = scoped_rw.transaction(local_settings={CURRENT_USER: 5})
+    tx_ctx = scoped_rw.transaction(TxOptions(local_settings={CURRENT_USER: 5}))
     assert isinstance(tx_ctx, tx_mod._TxContext)
     assert tx_ctx._local_settings == [
         ("role", "app_user"),
         ("app.tenant_id", "11"),
         ("app.user_id", "5"),
     ]
-    rtx_ctx = scoped_ro.read_transaction(local_settings={CURRENT_USER: 8})
+    rtx_ctx = scoped_ro.read_transaction(TxOptions(local_settings={CURRENT_USER: 8}))
     assert isinstance(rtx_ctx, tx_mod._TxContext)
     assert rtx_ctx._local_settings == [("role", "app_auditor"), ("app.user_id", "8")]
 
     # Direct Pool.transaction(role=...) and ReadPool.read_transaction(role=...) validate too.
-    direct_tx = raw_pool.transaction(role=APP_ROLE, local_settings={CURRENT_TENANT: 3})
+    direct_tx = raw_pool.transaction(TxOptions(local_settings={CURRENT_TENANT: 3}), role=APP_ROLE)
     assert isinstance(direct_tx, tx_mod._TxContext)
     assert direct_tx._local_settings == [("role", "app_user"), ("app.tenant_id", "3")]
-    direct_rtx = raw_ro.read_transaction(role=AUDITOR_ROLE, local_settings={CURRENT_TENANT: 4})
+    direct_rtx = raw_ro.read_transaction(
+        TxOptions(local_settings={CURRENT_TENANT: 4}), role=AUDITOR_ROLE
+    )
     assert isinstance(direct_rtx, tx_mod._TxContext)
     assert direct_rtx._local_settings == [("role", "app_auditor"), ("app.tenant_id", "4")]
+    with pytest.raises(ValueError, match="both inside TxOptions"):
+        raw_pool.transaction(TxOptions(role=APP_ROLE), role=AUDITOR_ROLE)
+    with pytest.raises(TypeError, match="TxOptions instance"):
+        raw_pool.transaction("bad")  # ty: ignore[invalid-argument-type]
 
 
 def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
@@ -309,16 +320,66 @@ async def test_create_all_rejects_undeclared_policy_role_before_io() -> None:
     scoped_rw = raw_pool.as_role(APP_ROLE, local_settings={CURRENT_TENANT: 1})
     scoped_ro = scoped_rw.read_only()
     with pytest.raises(ValueError, match="cannot combine generic_plan=True with analyze=True"):
-        await scoped_rw.explain(pg.select(Document), generic_plan=True, analyze=True)
-    with pytest.raises(ValueError, match="cannot combine generic_plan=True with analyze=True"):
-        await scoped_ro.explain(pg.select(Document), generic_plan=True, analyze=True)
+        ExplainOptions(generic_plan=True, analyze=True)
+    with pytest.raises(TypeError, match="ExplainOptions instance"):
+        await raw_pool.explain(pg.select(Document), "bad")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match="ExplainOptions instance"):
+        await scoped_rw.explain(pg.select(Document), "bad")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match="ExplainOptions instance"):
+        await scoped_ro.explain(pg.select(Document), "bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError, match="Cannot override 'role'"):
-        await scoped_rw.explain(pg.select(Document), local_settings={"role": "postgres"})
+        await scoped_rw.explain(pg.select(Document), ExplainOptions(role=AUDITOR_ROLE))
+    with pytest.raises(ValueError, match="Cannot override 'role'"):
+        await scoped_rw.explain(
+            pg.select(Document), ExplainOptions(local_settings={"role": "postgres"})
+        )
 
     rtx = tx_mod.ReadTransaction(
         object(),  # ty: ignore[invalid-argument-type]
         search_path=None,
         pool_mode=PoolMode.DIRECT,
     )
-    with pytest.raises(ValueError, match="cannot combine generic_plan=True with analyze=True"):
-        await rtx.explain(pg.select(Document), generic_plan=True, analyze=True)
+    with pytest.raises(TypeError, match="ExplainOptions instance"):
+        await rtx.explain(pg.select(Document), "bad")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(ValueError, match="inherits the active transaction"):
+        await rtx.explain(pg.select(Document), ExplainOptions(role=APP_ROLE))
+    with pytest.raises(ValueError, match="inherits the active transaction"):
+        await rtx.explain(pg.select(Document), ExplainOptions(local_settings={"app.x": "1"}))
+
+
+def test_is_role_exists_race_detection() -> None:
+    boot = importlib.import_module("pgdorm.runtime._exec._rbac_bootstrap")
+    is_race = boot.is_role_exists_race
+
+    class _FakeErr(pg.PostgresError):
+        def __init__(
+            self,
+            sqlstate: str,
+            message: str,
+            *,
+            constraint_name: str | None = None,
+            sql: str | None = None,
+        ) -> None:
+            self.sqlstate = sqlstate
+            self.message = message
+            self.constraint_name = constraint_name
+            self.sql = sql
+
+    role_sql = "CREATE ROLE app_user NOLOGIN NOBYPASSRLS"
+    assert is_race(_FakeErr("23505", "dup", constraint_name="pg_authid_rolname_index")) is True
+    assert is_race(_FakeErr("23505", 'duplicate key "pg_authid_rolname_index"')) is True
+    assert is_race(_FakeErr("23505", "dup", constraint_name="uq_guest_email")) is False
+    assert is_race(_FakeErr("42710", 'role "app_user" already exists')) is True
+    assert is_race(_FakeErr("42710", "dup", sql=role_sql), role_sqls={role_sql}) is True
+    assert (
+        is_race(_FakeErr("42710", "dup", sql="CREATE POLICY p ON t"), role_sqls={role_sql}) is False
+    )
+    assert (
+        is_race(_FakeErr("42710", 'role "app_user" already exists', sql=None), role_sqls={role_sql})
+        is True
+    )
+    assert (
+        is_race(_FakeErr("42710", 'policy "p" already exists', sql=""), role_sqls={role_sql})
+        is False
+    )
+    assert is_race(_FakeErr("42501", "permission denied")) is False

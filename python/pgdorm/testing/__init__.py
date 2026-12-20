@@ -42,11 +42,6 @@ from pgdorm.testing._fixtures import (
     reset_tables,
 )
 from pgdorm.testing._rls_cov import run_rls_coverage
-from pgdorm.testing._snapshot import (
-    SnapshotValue,
-    make_syrupy_extension,
-    normalize_sql_for_docs,
-)
 from pgdorm.testing._sql_cov import (
     assert_sql_cov,
     sql_coverage,
@@ -59,10 +54,16 @@ from pgdorm.typing import (
     SqlBranch,
     SqlBranchKind,
     SqlCallsite,
+    SqlCoverageConfig,
     SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
     Table,
+)
+lazy from pgdorm.testing._snapshot import (
+    SnapshotValue,
+    make_syrupy_extension,
+    normalize_sql_for_docs,
 )
 
 _set_insufficient_privilege_error(InsufficientPrivilegeError)
@@ -75,6 +76,7 @@ __all__ = [
     "SqlBranch",
     "SqlBranchKind",
     "SqlCallsite",
+    "SqlCoverageConfig",
     "SqlCoverageRecorder",
     "SqlCoverageReport",
     "SqlQueryCoverage",

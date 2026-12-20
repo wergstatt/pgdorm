@@ -8,6 +8,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
+from pgdorm.query import StageOptions
 from pgdorm.testing import TestDB, sql_coverage
 from schema.core import StageRegionDepth
 from tests.integration.testing._isolation_helpers import (
@@ -323,7 +324,7 @@ async def test_transaction_pool_mode_staging_merge_under_sql_coverage(
                             peanut_points=10,
                         )
                     ],
-                    analyze=False,
+                    StageOptions(analyze=False),
                 )
                 h1 = pipe.add(merge_stmt)
             assert tr1.rtts == 1
@@ -345,7 +346,7 @@ async def test_transaction_pool_mode_staging_merge_under_sql_coverage(
                             peanut_points=25,
                         )
                     ],
-                    analyze=False,
+                    StageOptions(analyze=False),
                 )
                 h2 = pipe.add(merge_stmt)
             assert tr2.rtts == 1

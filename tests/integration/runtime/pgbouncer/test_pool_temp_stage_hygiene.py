@@ -1,6 +1,7 @@
 import pytest
 
 import pgdorm as pg
+from pgdorm.query import StageOptions
 from pgdorm.testing import TestDB
 from tests.integration.runtime.pgbouncer.schema import StageDeleteRows
 
@@ -19,7 +20,7 @@ async def test_savepoint_rollback_does_not_poison_pooled_temp_table_cache(
                     await tx1.stage(
                         StageDeleteRows,
                         [StageDeleteRows(email="rolled-back@dorm.test")],
-                        analyze=False,
+                        StageOptions(analyze=False),
                     )
                     raise RuntimeError("abort_savepoint")
 
@@ -30,7 +31,7 @@ async def test_savepoint_rollback_does_not_poison_pooled_temp_table_cache(
             await tx2.stage(
                 StageDeleteRows,
                 [StageDeleteRows(email="subsequent@dorm.test")],
-                analyze=False,
+                StageOptions(analyze=False),
             )
             staged = await tx2.all(pg.select(StageDeleteRows))
             assert [r.email for r in staged] == ["subsequent@dorm.test"]
@@ -47,7 +48,7 @@ async def test_drop_all_temp_table_clears_pooled_temp_table_cache(
             await tx1.stage(
                 StageDeleteRows,
                 [StageDeleteRows(email="first@dorm.test")],
-                analyze=False,
+                StageOptions(analyze=False),
             )
 
         await pool.drop_all(StageDeleteRows)
@@ -56,7 +57,7 @@ async def test_drop_all_temp_table_clears_pooled_temp_table_cache(
             await tx2.stage(
                 StageDeleteRows,
                 [StageDeleteRows(email="second@dorm.test")],
-                analyze=False,
+                StageOptions(analyze=False),
             )
             staged = await tx2.all(pg.select(StageDeleteRows))
             assert [r.email for r in staged] == ["second@dorm.test"]

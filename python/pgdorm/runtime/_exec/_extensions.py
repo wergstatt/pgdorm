@@ -172,10 +172,13 @@ def build_create_all_batch(
     *,
     search_path: str | None,
     extensions: Sequence[Extension] = (),
+    prefix_ddls: Sequence[RustCompiledDdl] = (),
 ) -> _DdlBatch:
-    """Compile extensions, schemas, tables, and TypeTable seeds into one ordered DDL batch."""
+    """Compile optional prefix DDLs, extensions, schemas, tables, and TypeTable seeds."""
     ordered, deferred_fks = order_tables_for_ddl(tables, default_schema=search_path)
     batch = _DdlBatch()
+    for ddl in prefix_ddls:
+        batch.add(ddl)
     created_schemas: set[str] = set()
     for ext in merge_extension_specs(extensions, required_extension_specs(ordered)):
         if ext.schema != "public" and ext.schema not in created_schemas:

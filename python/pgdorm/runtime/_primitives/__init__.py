@@ -21,24 +21,25 @@ from pgdorm.runtime._primitives._shortcuts import (
     scalar_shape_error,
     unwrap_scalar_row,
 )
-from pgdorm.runtime._primitives._trace import (
-    ExecutedStmtInfo,
-    ExplainPlan,
-    NPlusOnePattern,
-    PlanNode,
-    PoolStats,
-    TelemetryHook,
-    Trace,
-    WireFlushInfo,
-    trace_context,
-    wire_flush_from_raw,
-)
+from pgdorm.runtime._primitives._timeout import normalize_timeout_seconds
 lazy from pgdorm.runtime._primitives._listen import (
     Listener,
     Notification,
     NotifyPayload,
     build_payload_decoder,
     encode_notify_payload,
+)
+lazy from pgdorm.runtime._primitives._stats import PoolStats
+lazy from pgdorm.runtime._primitives._trace import (
+    ExecutedStmtInfo,
+    ExplainPlan,
+    NPlusOnePattern,
+    PlanNode,
+    TelemetryHook,
+    Trace,
+    WireFlushInfo,
+    trace_context,
+    wire_flush_from_raw,
 )
 
 __all__ = [
@@ -68,6 +69,7 @@ __all__ = [
     "build_update_stmt",
     "compile_create_partitions_batch",
     "encode_notify_payload",
+    "normalize_timeout_seconds",
     "prepare_exists_query",
     "prepare_get_query",
     "scalar_shape_error",

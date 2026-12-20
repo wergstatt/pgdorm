@@ -4,6 +4,8 @@ from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 import pgdorm as pg
+from pgdorm.query import StageOptions
+from pgdorm.runtime import ExplainOptions, TxOptions
 from pgdorm.testing import PG18_IMAGE, PgContainerInfo, TestDB, postgres_container
 from tests.test_support.dorm import (
     Guest,
@@ -79,7 +81,7 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
                                     peanut_points=50,
                                 )
                             ],
-                            analyze=False,
+                            StageOptions(analyze=False),
                         )
                         h = pipe.add(
                             pg.merge(Guest)
@@ -136,7 +138,7 @@ async def test_cloud_conformance_smoke(
     # 1-RTT transaction pipeline with RLS local_settings + PG 18 RETURNING OLD/NEW
     async with (
         pg_db.trace() as tr,
-        pg_db.transaction(local_settings={"app.tenant": "alpha"}) as tx,
+        pg_db.transaction(TxOptions(local_settings={"app.tenant": "alpha"})) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         h_rls = pipe.add(pg.select_expr(pg.func("current_setting", "app.tenant", True)))
@@ -190,7 +192,7 @@ async def test_cloud_conformance_smoke(
                     peanut_points=500,
                 ),
             ],
-            analyze=False,
+            StageOptions(analyze=False),
         )
         h_m = pipe.add(merge_stmt)
     assert tr_m.rtts == 1
@@ -208,7 +210,7 @@ async def test_cloud_conformance_smoke(
     if pg_info.major_version >= 18 and not pg_info.is_external:
         from pgdorm.migrate import snapshot_from_tables
 
-        plan_lookup = await pg_db.explain(q_lookup, disable_seqscan=True)
+        plan_lookup = await pg_db.explain(q_lookup, ExplainOptions(disable_seqscan=True))
         email_uq = next(
             uq.name
             for uq in snapshot_from_tables(Guest, schema="desk").tables["guest"].unique_constraints

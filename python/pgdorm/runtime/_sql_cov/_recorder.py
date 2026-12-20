@@ -67,6 +67,7 @@ _PLUMBING_FILES = frozenset(
                 "_exec/_scoped.py",
                 "_pool/_pool.py",
                 "_pool/_dual_pool.py",
+                "_pool/_dual_pool_admin.py",
                 "_pool/_read_pool.py",
                 "_primitives/_shortcuts.py",
             )

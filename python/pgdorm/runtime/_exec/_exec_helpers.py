@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from datetime import timedelta
 from typing import Self, assert_never, cast
 
 from pgdorm._pgdorm import (
@@ -20,6 +21,7 @@ from pgdorm.query import (
     compile_statement,
     hydration_target,
 )
+from pgdorm.runtime._primitives import normalize_timeout_seconds
 from pgdorm.runtime._sql_cov import (
     _STATE,
     _PendingProbe,
@@ -135,11 +137,17 @@ def translate_json_lookup_error(exc: LookupError) -> NoResultError | MultipleRes
     return NoResultError(msg) if "got 0" in msg else MultipleResultsError(msg)
 
 
-def validate_retry_args(max_attempts: int, base_delay: float, max_delay: float) -> None:
-    if max_attempts < 1:
+def validate_retry_args(
+    max_attempts: int,
+    base_delay: float | timedelta,
+    max_delay: float | timedelta,
+) -> tuple[float, float]:
+    if isinstance(max_attempts, bool) or max_attempts < 1:
         raise ValueError("max_attempts must be >= 1")
-    if base_delay < 0 or max_delay < 0:
-        raise ValueError("base_delay and max_delay must be >= 0")
+    base_s = normalize_timeout_seconds(base_delay, "base_delay", allow_zero=True)
+    max_s = normalize_timeout_seconds(max_delay, "max_delay", allow_zero=True)
+    assert base_s is not None and max_s is not None
+    return base_s, max_s
 
 
 class RowStream[RetT](AsyncIterator[list[RetT]]):

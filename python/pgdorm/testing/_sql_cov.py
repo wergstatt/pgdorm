@@ -1,36 +1,24 @@
 import math
-from collections.abc import Generator, Sequence
+from collections.abc import Generator
 from contextlib import contextmanager
-from pathlib import Path
 
-from pgdorm.typing import SqlCoverageRecorder, SqlCoverageReport, SqlQueryCoverage
+from pgdorm.typing import (
+    SqlCoverageConfig,
+    SqlCoverageRecorder,
+    SqlCoverageReport,
+    SqlQueryCoverage,
+)
 
 _MAX_SQL_SNIPPET_LEN = 160
+_DEFAULT_SQL_COV_CONFIG = SqlCoverageConfig()
 
 
 @contextmanager
 def sql_coverage(
-    *,
-    sources: Sequence[str] = (),
-    include_internal: bool = False,
-    capture_probe_sql: bool = False,
-    root: Path | str | None = None,
-    strict: bool = False,
-    include_unexecuted_prepared: bool = False,
-    exact_counts: bool = False,
-    omit: Sequence[str] = (),
+    config: SqlCoverageConfig = _DEFAULT_SQL_COV_CONFIG,
 ) -> Generator[SqlCoverageRecorder]:
     """Collect structural SQL AST branch coverage for queries executed inside this block."""
-    recorder = SqlCoverageRecorder(
-        sources=sources,
-        include_internal=include_internal,
-        capture_probe_sql=capture_probe_sql,
-        root=root,
-        strict=strict,
-        include_unexecuted_prepared=include_unexecuted_prepared,
-        exact_counts=exact_counts,
-        omit=omit,
-    )
+    recorder = SqlCoverageRecorder(config)
     with recorder:
         yield recorder
 

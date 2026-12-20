@@ -11,6 +11,7 @@ from pgdorm.migrate import (
     IndexSnapshot,
     apply_ddl,
 )
+from pgdorm.runtime import ExplainOptions
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Region
 from tests.test_support.onboarding import load_sql_schema
@@ -39,7 +40,7 @@ async def test_transaction_pool_mode_stream_and_explain_enforce_search_path(
             pg.select_expr(pg.func("current_schema")).where(
                 pg.func("current_schema") == pg.lit(schema_name)
             ),
-            analyze=True,
+            ExplainOptions(analyze=True),
         )
         plan_json = json.loads(plan.raw_json)
         assert plan_json[0]["Plan"]["Actual Rows"] == 1

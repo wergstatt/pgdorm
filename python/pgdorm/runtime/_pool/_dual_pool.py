@@ -1,23 +1,33 @@
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from types import TracebackType
 from typing import Literal, Self, overload
 
-from pgdorm.enums import IsolationLevel, PoolMode
-from pgdorm.model import Expr, Role
-from pgdorm.query import Executable
+from pgdorm.enums import JsonMode, PoolMode
+from pgdorm.model import BoundCol, ColBase, Create, Expr, Patch, PgValue, Role, Table
+from pgdorm.query import CompiledQuery, Executable, ReadQuery, Select
 from pgdorm.runtime._exec import (
+    _MISSING,
+    ExplainOptions,
     LocalSettings,
     Pipeline,
     ReadTransaction,
+    RowStream,
     ScopedPool,
     Transaction,
+    TxOptions,
 )
-from pgdorm.runtime._pool._pool import Pool
-from pgdorm.runtime._pool._read_pool import PoolConfig
-from pgdorm.runtime._primitives import PoolStats, TelemetryHook
-lazy from pgdorm.runtime._primitives import Listener
+from pgdorm.runtime._pool._dual_pool_admin import _DualPoolDirectMixin
+from pgdorm.runtime._pool._pool import _DEFAULT_RETRY, Pool, RetryPolicy
+from pgdorm.runtime._pool._read_pool import _DEFAULT_EXPLAIN_OPTIONS, PoolConfig, ReadPool
+lazy from pgdorm.runtime._primitives import (
+    ExplainPlan,
+    NotifyPayload,
+    PoolStats,
+    TelemetryHook,
+    Trace,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -28,7 +38,7 @@ class DualPoolStats:
     direct: PoolStats
 
 
-class DualPool:
+class DualPool(_DualPoolDirectMixin):
     """Paired transaction-pooled (`tx`) and direct (`direct`) pools for PgBouncer deployments."""
 
     __slots__ = ("_direct", "_tx")
@@ -87,6 +97,34 @@ class DualPool:
         """Direct `Pool` (`PoolMode.DIRECT`) for `listen()`, DDL, migrations, and session locks."""
         return self._direct
 
+    @property
+    def server_version(self) -> str:
+        return self._tx.server_version
+
+    @property
+    def server_version_num(self) -> int:
+        return self._tx.server_version_num
+
+    @property
+    def is_pg19(self) -> bool:
+        return self._tx.is_pg19
+
+    @property
+    def tls_active(self) -> bool:
+        return self._tx.tls_active
+
+    @property
+    def channel_binding(self) -> bool:
+        return self._tx.channel_binding
+
+    @property
+    def search_path(self) -> str | None:
+        return self._tx.search_path
+
+    @property
+    def prepared_statements(self) -> bool:
+        return self._tx.prepared_statements
+
     async def __aenter__(self) -> Self:
         return self
 
@@ -115,6 +153,9 @@ class DualPool:
         self._tx.set_telemetry(hook)
         self._direct.set_telemetry(hook)
 
+    def compile(self, stmt: Executable[object]) -> CompiledQuery:
+        return self._tx.compile(stmt)
+
     async def one[RetT](self, stmt: Executable[RetT]) -> RetT:
         return await self._tx.one(stmt)
 
@@ -127,84 +168,159 @@ class DualPool:
     async def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T:
         return await self._tx.scalar(target)
 
+    async def scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> T | None:
+        return await self._tx.scalar_or_none(target)
+
     async def scalars[T](self, stmt: Executable[tuple[T]]) -> list[T]:
         return await self._tx.scalars(stmt)
+
+    @overload
+    async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
+
+    @overload
+    async def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> T | None: ...
+
+    async def get[T: Table](self, table: type[T] | ColBase, pk_value: object) -> T | None:
+        return await self._tx._exec_get(table, pk_value)
+
+    @overload
+    async def exists(self, stmt: Select[object], /) -> bool: ...
+
+    @overload
+    async def exists[T: Table](self, table: type[T], pk_value: PgValue, /) -> bool: ...
+
+    @overload
+    async def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> bool: ...
+
+    async def exists(
+        self,
+        target: Select[object] | type[Table] | ColBase,
+        value: object = _MISSING,
+        /,
+    ) -> bool:
+        return await self._tx._exec_exists(target, value, has_value=(value is not _MISSING))
+
+    def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]:
+        return self._tx.stream(stmt, batch_size=batch_size)
+
+    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
+        return await self._tx.json(stmt, mode=mode)
+
+    async def json_one(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+    ) -> bytes:
+        return await self._tx.json_one(stmt, mode=mode)
+
+    async def json_one_or_none(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+    ) -> bytes | None:
+        return await self._tx.json_one_or_none(stmt, mode=mode)
 
     async def execute(self, stmt: Executable[object]) -> int:
         return await self._tx.execute(stmt)
 
-    @overload
-    def transaction(
-        self,
-        *,
-        isolation: IsolationLevel | None = None,
-        read_only: Literal[True],
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
-        role: Role | None = None,
-    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
+    async def notify(self, channel: str, payload: NotifyPayload = "") -> None:
+        await self._tx.notify(channel, payload)
 
     @overload
-    def transaction(
-        self,
-        *,
-        isolation: IsolationLevel | None = None,
-        read_only: Literal[False] = False,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
-        role: Role | None = None,
-    ) -> AbstractAsyncContextManager[Transaction]: ...
+    async def insert[T: Table](
+        self, row: T | Create[T], *, into: None = None, tag: str | None = None
+    ) -> T: ...
 
     @overload
-    def transaction(
-        self,
-        *,
-        isolation: IsolationLevel | None = None,
-        read_only: bool,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
-        role: Role | None = None,
-    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
+    async def insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT], tag: str | None = None
+    ) -> OutT: ...
 
-    def transaction(
-        self,
-        *,
-        isolation: IsolationLevel | None = None,
-        read_only: bool = False,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        max_savepoints: int = 64,
-        role: Role | None = None,
-    ) -> AbstractAsyncContextManager[ReadTransaction]:
-        return self._tx.transaction(
-            isolation=isolation,
-            read_only=read_only,
-            deferrable=deferrable,
-            local_settings=local_settings,
-            max_savepoints=max_savepoints,
-            role=role,
-        )
+    async def insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
+    ) -> T | OutT:
+        return await self._tx._exec_insert(row, into=into, tag=tag)
 
-    def read_transaction(
-        self,
-        *,
-        isolation: IsolationLevel | None = None,
-        deferrable: bool = False,
-        local_settings: LocalSettings | None = None,
-        role: Role | None = None,
-    ) -> AbstractAsyncContextManager[ReadTransaction]:
-        return self._tx.read_transaction(
-            isolation=isolation,
-            deferrable=deferrable,
-            local_settings=local_settings,
-            role=role,
-        )
+    async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]:
+        return await self._tx.insert_many(rows)
 
-    def pipeline(self) -> AbstractAsyncContextManager[Pipeline]:
-        return self._tx.pipeline()
+    @overload
+    async def update[T: Table](
+        self,
+        target: T,
+        patch: Patch[T],
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        target: T,
+        patch: Patch[T],
+        *,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+
+    @overload
+    async def update[T: Table](
+        self,
+        target: PgValue,
+        patch: Patch[T],
+        *,
+        by: None = None,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        target: PgValue,
+        patch: Patch[T],
+        *,
+        by: None = None,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+
+    @overload
+    async def update[T: Table, V](
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, V, OutT](
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+
+    async def update(
+        self,
+        target: object,
+        patch: Patch[Table],
+        *,
+        by: ColBase | None = None,
+        into: type[object] | None = None,
+        tag: str | None = None,
+    ) -> object:
+        return await self._tx._exec_update(target, patch, by=by, into=into, tag=tag)
+
+    async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T:
+        return await self._tx.update_versioned(instance, patch)
+
+    def read_only(self) -> ReadPool:
+        """Return a zero-copy `ReadPool` view sharing the transaction-pooled `tx` pool."""
+        return self._tx.read_only()
 
     def as_role(
         self,
@@ -214,33 +330,94 @@ class DualPool:
     ) -> ScopedPool:
         return self._tx.as_role(role, local_settings=local_settings)
 
-    @overload
-    def listen(
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: None = None,
-        auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[str]]: ...
+    def pipeline(self) -> AbstractAsyncContextManager[Pipeline]:
+        return self._tx.pipeline()
 
     @overload
-    def listen[T](
+    def transaction(
         self,
-        channel: str,
-        *extra_channels: str,
-        into: type[T],
-        auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+        options: TxOptions | None = None,
+        *,
+        read_only: Literal[True],
+        role: Role | None = None,
+    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
 
-    def listen[T](
+    @overload
+    def transaction(
         self,
-        channel: str,
-        *extra_channels: str,
-        into: type[T] | None = None,
-        auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[T]] | AbstractAsyncContextManager[Listener[str]]:
-        if into is None:
-            return self._direct.listen(channel, *extra_channels, auto_reconnect=auto_reconnect)
-        return self._direct.listen(
-            channel, *extra_channels, into=into, auto_reconnect=auto_reconnect
+        options: TxOptions | None = None,
+        *,
+        read_only: Literal[False] = False,
+        role: Role | None = None,
+    ) -> AbstractAsyncContextManager[Transaction]: ...
+
+    @overload
+    def transaction(
+        self,
+        options: TxOptions | None = None,
+        *,
+        read_only: bool,
+        role: Role | None = None,
+    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
+
+    def transaction(
+        self,
+        options: TxOptions | None = None,
+        *,
+        read_only: bool = False,
+        role: Role | None = None,
+    ) -> AbstractAsyncContextManager[ReadTransaction]:
+        return self._tx.transaction(options, read_only=read_only, role=role)
+
+    def read_transaction(
+        self,
+        options: TxOptions | None = None,
+        *,
+        role: Role | None = None,
+    ) -> AbstractAsyncContextManager[ReadTransaction]:
+        return self._tx.read_transaction(options, role=role)
+
+    @overload
+    async def retry_transaction[R](
+        self,
+        fn: Callable[[ReadTransaction], Awaitable[R]],
+        *,
+        retry: RetryPolicy = _DEFAULT_RETRY,
+        options: TxOptions | None = None,
+        read_only: Literal[True],
+        role: Role | None = None,
+    ) -> R: ...
+
+    @overload
+    async def retry_transaction[R](
+        self,
+        fn: Callable[[Transaction], Awaitable[R]],
+        *,
+        retry: RetryPolicy = _DEFAULT_RETRY,
+        options: TxOptions | None = None,
+        read_only: Literal[False] = False,
+        role: Role | None = None,
+    ) -> R: ...
+
+    async def retry_transaction[R](
+        self,
+        fn: Callable[[ReadTransaction], Awaitable[R]] | Callable[[Transaction], Awaitable[R]],
+        *,
+        retry: RetryPolicy = _DEFAULT_RETRY,
+        options: TxOptions | None = None,
+        read_only: bool = False,
+        role: Role | None = None,
+    ) -> R:
+        return await self._tx._exec_retry_transaction(
+            fn, retry=retry, options=options, read_only=read_only, role=role
         )
+
+    async def explain(
+        self,
+        stmt: Executable[object],
+        options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
+    ) -> ExplainPlan:
+        return await self._tx.explain(stmt, options)
+
+    def trace(self) -> AbstractAsyncContextManager[Trace]:
+        return self._tx.trace()

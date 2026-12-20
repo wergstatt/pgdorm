@@ -193,14 +193,14 @@ def build_insert_stmt[T: Table, OutT](
     return stmt
 
 
-def _update_pred_for_patch[T: Table](
-    patch: Patch[T], key: object, by: ColBase | None
+def _update_pred_for_key[T: Table](
+    key: object, patch: Patch[T], by: ColBase | None
 ) -> tuple[type[T], Expr[bool]]:
     tbl = patch.target
     if key is None:
         raise QueryBuildError(f"update({tbl.__name__}, ...) key cannot be None")
     if by is None:
-        key_col = _require_single_pk_col(tbl, op="update(patch, key)")
+        key_col = _require_single_pk_col(tbl, op="update(key, patch)")
     else:
         if not isinstance(by, ColBase):
             raise QueryBuildError(
@@ -217,17 +217,13 @@ def _update_pred_for_patch[T: Table](
 
 
 def _update_pred_for_instance(
-    instance: Table, second: object, by: ColBase | None
+    instance: Table, patch: Patch[Table], by: ColBase | None
 ) -> tuple[type[Table], Patch[Table], Expr[bool]]:
     if by is not None:
         raise QueryBuildError(
-            "update(instance, patch) does not accept by=; pass update(patch, key, by=...) instead"
+            "update(instance, patch) does not accept by=; pass update(key, patch, by=...) instead"
         )
-    if not isinstance(second, Patch):
-        raise QueryBuildError(
-            f"update(instance, patch) expects a Patch, got {type(second).__name__}"
-        )
-    tbl = second.target
+    tbl = patch.target
     if not isinstance(instance, tbl):
         raise QueryBuildError(
             f"update(instance, patch) table mismatch: instance is {type(instance).__name__}, "
@@ -250,7 +246,7 @@ def _update_pred_for_instance(
         eq_expr = _col_eq_param(pk_col, val)
         pred = eq_expr if pred is None else (pred & eq_expr)
     assert pred is not None
-    return tbl, second, pred
+    return tbl, patch, pred
 
 
 def _finalize_update_stmt[T: Table](
@@ -274,23 +270,28 @@ def _finalize_update_stmt[T: Table](
     return stmt
 
 
-def build_update_stmt[T: Table](
-    first: Patch[T] | T,
-    second: object,
+def build_update_stmt(
+    target: object,
+    patch: object,
     *,
     by: ColBase | None = None,
     into: type[object] | None = None,
     tag: str | None = None,
 ) -> Returning[object]:
-    if isinstance(first, Patch):
-        tbl_p, pred_p = _update_pred_for_patch(first, second, by)
-        return _finalize_update_stmt(tbl_p, first, pred_p, into=into, tag=tag)
-    if isinstance(first, Table):
-        tbl_i, patch_i, pred_i = _update_pred_for_instance(first, second, by)
+    if not isinstance(patch, Patch):
+        if isinstance(target, Patch):
+            raise QueryBuildError(
+                "update() expects (target, patch) — pass update(key, patch, by=...) or "
+                "update(instance, patch) instead of update(patch, key)"
+            )
+        raise QueryBuildError(
+            f"update(target, patch) expects a Patch as second argument, got {type(patch).__name__}"
+        )
+    if isinstance(target, Table):
+        tbl_i, patch_i, pred_i = _update_pred_for_instance(target, patch, by)
         return _finalize_update_stmt(tbl_i, patch_i, pred_i, into=into, tag=tag)
-    raise QueryBuildError(
-        f"update() expects (Patch, key) or (Table, Patch), got {type(first).__name__}"
-    )
+    tbl_p, pred_p = _update_pred_for_key(target, patch, by)
+    return _finalize_update_stmt(tbl_p, patch, pred_p, into=into, tag=tag)
 
 
 def compile_create_partitions_batch(

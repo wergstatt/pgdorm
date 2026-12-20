@@ -14,6 +14,7 @@ from tools.sql_cov_combine import main as combine_main
 from pgdorm.testing import (
     SqlBranchKind,
     SqlCallsite,
+    SqlCoverageConfig,
     SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
@@ -47,7 +48,7 @@ def test_testing_import_does_not_load_pytest() -> None:
 
 def test_sql_coverage_context_manager_and_exports() -> None:
     assert SqlBranchKind.WHERE_PREDICATE.value == "where_predicate"
-    with sql_coverage(sources=("pgdorm",), include_internal=True) as cov:
+    with sql_coverage(SqlCoverageConfig(sources=("pgdorm",), include_internal=True)) as cov:
         assert isinstance(cov, SqlCoverageRecorder)
         report = cov.report()
         assert isinstance(report, SqlCoverageReport)
@@ -305,14 +306,16 @@ def test_normalize_sql_for_docs_parameterized_schema_patterns() -> None:
 
 
 def test_sql_cov_omit_globs_and_validation(tmp_path: Path) -> None:
-    with pytest.raises(TypeError, match="bare str"), sql_coverage(omit="*.py"):
+    with pytest.raises(TypeError, match="bare str"), sql_coverage(SqlCoverageConfig(omit="*.py")):
         pass
 
     app_dir = tmp_path / "app"
     gen_dir = app_dir / "generated"
     rec = SqlCoverageRecorder(
-        root=tmp_path,
-        omit=("app/generated/**", "**/migrations/*.py"),
+        SqlCoverageConfig(
+            root=tmp_path,
+            omit=("app/generated/**", "**/migrations/*.py"),
+        )
     )
     assert not rec._matches_callsite(
         SqlCallsite(file=str(gen_dir / "queries.py"), line=10, function="fn")

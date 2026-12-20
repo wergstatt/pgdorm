@@ -8,6 +8,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
+from pgdorm.runtime import TxOptions
 from pgdorm.testing import PgContainerInfo, TestDB, sql_coverage
 from tests.integration.testing._isolation_helpers import (
     _dorm,
@@ -251,7 +252,7 @@ async def test_nested_savepoints_and_max_savepoints_hygiene(
 
     with sql_coverage() as cov:
         # max_savepoints=2 proves internal `_pgdorm_cov` never consumes user savepoint budget.
-        async with dorm_db.transaction(max_savepoints=2) as tx:
+        async with dorm_db.transaction(TxOptions(max_savepoints=2)) as tx:
             outer_rows = await tx.all(
                 pg.select(Guest).where(Guest.peanut_points >= 10).tag("safety.sp_outer_sel")
             )
@@ -320,8 +321,8 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
     )
     with sql_coverage() as cov_de:
         async with pg_db.transaction(
+            TxOptions(local_settings={"app.tenant_id": "DE"}),
             role=pg.Role("pgdorm_rls_user"),
-            local_settings={"app.tenant_id": "DE"},
         ) as tx:
             assert await tx.execute(upd_fr) == 0
 
@@ -335,8 +336,8 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
     # MUST see FR's row and hit where_predicate:true + dml_match:non_zero_rows.
     with sql_coverage() as cov_fr:
         async with pg_db.transaction(
+            TxOptions(local_settings={"app.tenant_id": "DE"}),
             role=pg.Role("pgdorm_rls_user"),
-            local_settings={"app.tenant_id": "DE"},
         ) as tx:
             await tx.execute(
                 pg.select_expr(

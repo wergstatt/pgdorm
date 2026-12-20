@@ -1,17 +1,93 @@
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPool, RustSession, RustTx
+from pgdorm.enums import IsolationLevel, _require_opt_enum
 from pgdorm.model import Expr, Role, SettingBase, SettingValue, lit
 from pgdorm.query import Executable, compile_statement, select_expr
 from pgdorm.runtime._exec._exec_helpers import exec_compiled_affected, exec_compiled_all
-from pgdorm.runtime._primitives import ExplainPlan
+lazy from pgdorm.runtime._primitives import ExplainPlan
 
 
 class LocalSettings(Protocol):
     """Covariant mapping view accepting `str` and typed `Setting[T]` GUC keys."""
 
     def items(self) -> Iterable[tuple[str | SettingBase, SettingValue]]: ...
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TxOptions:
+    """Transaction options for `Pool.transaction`, `read_transaction`, and `retry_transaction`."""
+
+    isolation: IsolationLevel | None = None
+    read_only: bool = False
+    deferrable: bool = False
+    local_settings: LocalSettings | None = None
+    max_savepoints: int = 64
+    role: Role | None = None
+
+    def __post_init__(self) -> None:
+        _require_opt_enum(self.isolation, IsolationLevel, param="isolation")
+        if self.deferrable and self.isolation is not IsolationLevel.SERIALIZABLE:
+            raise ValueError(
+                "deferrable=True requires isolation=IsolationLevel.SERIALIZABLE and read_only=True"
+            )
+        if (
+            isinstance(self.max_savepoints, bool)
+            or not isinstance(self.max_savepoints, int)
+            or self.max_savepoints < 0
+        ):
+            raise ValueError(f"max_savepoints must be >= 0, got {self.max_savepoints!r}")
+
+
+_DEFAULT_TX_OPTIONS = TxOptions()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExplainOptions:
+    """Options for `explain(stmt, options=ExplainOptions(...))` across pools and transactions."""
+
+    disable_seqscan: bool = True
+    analyze: bool = False
+    buffers: bool = False
+    generic_plan: bool = False
+    local_settings: LocalSettings | None = None
+    role: Role | None = None
+
+    def __post_init__(self) -> None:
+        if self.generic_plan and self.analyze:
+            raise ValueError("explain() cannot combine generic_plan=True with analyze=True")
+
+
+_DEFAULT_EXPLAIN_OPTIONS = ExplainOptions()
+
+
+def resolve_tx_options(
+    options: TxOptions | None,
+    *,
+    read_only: bool = False,
+    role: Role | None = None,
+    force_read_only: bool = False,
+) -> TxOptions:
+    """Merge ergonomic `read_only` / `role` overrides with an optional `TxOptions` dataclass."""
+    if options is None:
+        if not (read_only or force_read_only) and role is None:
+            return _DEFAULT_TX_OPTIONS
+        return TxOptions(read_only=(read_only or force_read_only), role=role)
+    if not isinstance(options, TxOptions):
+        raise TypeError(f"options must be a TxOptions instance, got {type(options).__name__}")
+    if role is not None and options.role is not None:
+        raise ValueError("Cannot pass role= both inside TxOptions and as a keyword argument.")
+    eff_ro = True if force_read_only else (read_only or options.read_only)
+    if options.deferrable and not eff_ro:
+        raise ValueError(
+            "deferrable=True requires isolation=IsolationLevel.SERIALIZABLE and read_only=True"
+        )
+    eff_role = role if role is not None else options.role
+    if eff_ro == options.read_only and eff_role is options.role:
+        return options
+    return replace(options, read_only=eff_ro, role=eff_role)
 
 
 def _normalize_local_settings(
@@ -56,18 +132,14 @@ def extract_active_role(pairs: Sequence[tuple[str, str]] | None) -> str | None:
 async def run_explain_compiled(
     rust: RustPool | RustTx,
     compiled: RustCompiledQuery,
-    *,
-    disable_seqscan: bool = True,
-    analyze: bool = False,
-    buffers: bool = False,
-    generic_plan: bool = False,
+    options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
 ) -> ExplainPlan:
     raw_json = await rust.explain_compiled(
         compiled,
-        disable_seqscan=disable_seqscan,
-        analyze=analyze,
-        buffers=buffers,
-        generic_plan=generic_plan,
+        disable_seqscan=options.disable_seqscan,
+        analyze=options.analyze,
+        buffers=options.buffers,
+        generic_plan=options.generic_plan,
     )
     return ExplainPlan(compiled.sql, raw_json)
 

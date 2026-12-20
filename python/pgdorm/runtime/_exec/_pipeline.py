@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from datetime import timedelta
-from typing import Literal, overload
+from typing import overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustTx
 from pgdorm.enums import TableLockMode
@@ -16,6 +16,7 @@ from pgdorm.model import (
 from pgdorm.query import (
     Executable,
     ResultRow,
+    StageOptions,
     compile_lock_table_batch,
     compile_stage_batch,
     compile_statement,
@@ -30,6 +31,8 @@ from pgdorm.runtime._primitives import (
     build_update_stmt,
 )
 lazy from pgdorm.runtime._primitives import NotifyPayload, encode_notify_payload
+
+_DEFAULT_STAGE_OPTIONS = StageOptions()
 
 
 class Pipeline(ReadPipeline):
@@ -64,8 +67,28 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table](
         self,
+        target: T,
         patch: Patch[T],
-        key: PgValue,
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> PipeHandle[T]: ...
+
+    @overload
+    def update[T: Table, OutT](
+        self,
+        target: T,
+        patch: Patch[T],
+        *,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> PipeHandle[OutT]: ...
+
+    @overload
+    def update[T: Table](
+        self,
+        target: PgValue,
+        patch: Patch[T],
         *,
         by: None = None,
         into: None = None,
@@ -75,8 +98,8 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table, OutT](
         self,
+        target: PgValue,
         patch: Patch[T],
-        key: PgValue,
         *,
         by: None = None,
         into: type[OutT],
@@ -86,8 +109,8 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table, V](
         self,
+        target: V,
         patch: Patch[T],
-        key: V,
         *,
         by: BoundCol[T, V],
         into: None = None,
@@ -97,44 +120,24 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table, V, OutT](
         self,
+        target: V,
         patch: Patch[T],
-        key: V,
         *,
         by: BoundCol[T, V],
         into: type[OutT],
         tag: str | None = None,
     ) -> PipeHandle[OutT]: ...
 
-    @overload
-    def update[T: Table](
-        self,
-        instance: T,
-        patch: Patch[T],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-
-    @overload
-    def update[T: Table, OutT](
-        self,
-        instance: T,
-        patch: Patch[T],
-        *,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> PipeHandle[OutT]: ...
-
     def update(
         self,
-        first: Patch[Table] | Table,
-        second: object,
+        target: object,
+        patch: Patch[Table],
         *,
         by: ColBase | None = None,
         into: type[object] | None = None,
         tag: str | None = None,
     ) -> PipeHandle[object]:
-        return self.add(build_update_stmt(first, second, by=by, into=into, tag=tag))
+        return self.add(build_update_stmt(target, patch, by=by, into=into, tag=tag))
 
     def advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> None:
         """Queue a transaction-scoped advisory lock inside a transaction pipeline."""
@@ -160,7 +163,7 @@ class Pipeline(ReadPipeline):
         self,
         *tables: type[Table],
         mode: TableLockMode,
-        timeout: str | timedelta | None = None,
+        timeout: float | timedelta | None = None,
         nowait: bool = False,
         reason: str | None = None,
     ) -> None:
@@ -181,47 +184,17 @@ class Pipeline(ReadPipeline):
         ):
             self._add_compiled(q)
 
-    @overload
-    def stage[T: Table](
-        self,
-        table: type[T],
-        rows: Sequence[T],
-        *,
-        index_on: Sequence[ColBase] = (),
-        analyze: bool = True,
-        by_name: Literal[False] = False,
-    ) -> None: ...
-
-    @overload
     def stage[T: Table](
         self,
         table: type[T],
         rows: Sequence[object],
-        *,
-        index_on: Sequence[ColBase] = (),
-        analyze: bool = True,
-        by_name: Literal[True],
-        exclude: Sequence[ColBase | str] = (),
-    ) -> None: ...
-
-    def stage[T: Table](
-        self,
-        table: type[T],
-        rows: Sequence[object],
-        *,
-        index_on: Sequence[ColBase] = (),
-        analyze: bool = True,
-        by_name: bool = False,
-        exclude: Sequence[ColBase | str] = (),
+        options: StageOptions = _DEFAULT_STAGE_OPTIONS,
     ) -> None:
         for compiled in compile_stage_batch(
             table,
             rows,
             search_path=self._search_path,
             pool_mode=self._pool_mode,
-            index_on=index_on,
-            analyze=analyze,
-            by_name=by_name,
-            exclude=exclude,
+            options=options,
         ):
             self._add_compiled(compiled)

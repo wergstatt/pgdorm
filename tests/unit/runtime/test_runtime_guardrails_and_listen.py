@@ -5,7 +5,7 @@ import inspect
 import subprocess
 import sys
 from dataclasses import FrozenInstanceError, dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
@@ -16,7 +16,7 @@ from pydantic import BaseModel
 import pgdorm as pg
 from pgdorm.enums import IsolationLevel, PoolMode
 from pgdorm.model import Extension
-from pgdorm.runtime import DualPool, Notification, ReadPool, RetryPolicy
+from pgdorm.runtime import DualPool, Notification, ReadPool, RetryPolicy, TxOptions
 
 pytestmark = pytest.mark.unit
 
@@ -88,13 +88,24 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
     assert pg.PoolConfig(max_waiting=0).max_waiting == 0
 
     for field_name in ("acquire_timeout", "max_lifetime", "idle_timeout"):
-        for bad_flt in (0, -0.5, float("nan"), float("inf"), float("-inf"), True, False):
-            with pytest.raises(ValueError, match=f"{field_name} must be a finite number > 0"):
-                pg.PoolConfig(**{field_name: bad_flt})  # ty: ignore[invalid-argument-type]
+        for bad_val in (
+            0,
+            -0.5,
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+            timedelta(0),
+            timedelta(seconds=-1),
+        ):
+            with pytest.raises(ValueError, match=f"{field_name} must be a finite duration > 0"):
+                pg.PoolConfig(**{field_name: bad_val})  # ty: ignore[invalid-argument-type]
+        for bad_type in (True, False, "5s"):
+            with pytest.raises(TypeError, match=f"{field_name} must be float seconds or timedelta"):
+                pg.PoolConfig(**{field_name: bad_type})  # ty: ignore[invalid-argument-type]
 
     valid_cfg = pg.PoolConfig(
-        acquire_timeout=5.0,
-        max_lifetime=60.0,
+        acquire_timeout=timedelta(seconds=5),
+        max_lifetime=timedelta(minutes=1),
         idle_timeout=15.0,
         max_queries=100,
         max_waiting=32,
@@ -152,14 +163,22 @@ async def test_pool_direct_construction_dual_pool_and_retry_policy_guardrails() 
 
     policy = RetryPolicy()
     assert (policy.max_attempts, policy.base_delay, policy.max_delay) == (3, 0.05, 1.0)
+    td_policy = RetryPolicy(
+        max_attempts=4,
+        base_delay=timedelta(milliseconds=50),
+        max_delay=timedelta(seconds=2),
+    )
+    assert td_policy.base_delay == timedelta(milliseconds=50)
     with pytest.raises(FrozenInstanceError):
         policy.max_attempts = 5  # ty: ignore[invalid-assignment]
     with pytest.raises(ValueError, match="max_attempts must be >= 1"):
         RetryPolicy(max_attempts=0)
-    with pytest.raises(ValueError, match="base_delay and max_delay must be >= 0"):
+    with pytest.raises(ValueError, match="base_delay must be a finite duration >= 0"):
         RetryPolicy(base_delay=-0.1)
-    with pytest.raises(ValueError, match="base_delay and max_delay must be >= 0"):
+    with pytest.raises(ValueError, match="max_delay must be a finite duration >= 0"):
         RetryPolicy(max_delay=-1.0)
+    with pytest.raises(TypeError, match="base_delay must be float seconds or timedelta"):
+        RetryPolicy(base_delay="50ms")  # ty: ignore[invalid-argument-type]
 
     stub_pool = pg.Pool.__new__(pg.Pool)
     with pytest.raises(TypeError, match="retry must be a RetryPolicy instance"):
@@ -204,36 +223,87 @@ def test_registry_extension_extraction_and_merging() -> None:
 
 def test_tx_deferrable_guardrail() -> None:
     tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
+    tx_settings_mod = importlib.import_module("pgdorm.runtime._exec._tx_settings")
     tx_ctx = tx_mod._TxContext
+    resolve = tx_settings_mod.resolve_tx_options
 
-    for iso, ro in (
-        (None, False),
-        (None, True),
-        (IsolationLevel.SERIALIZABLE, False),
-        (IsolationLevel.REPEATABLE_READ, True),
-        (IsolationLevel.READ_COMMITTED, True),
-    ):
+    for iso in (None, IsolationLevel.REPEATABLE_READ, IsolationLevel.READ_COMMITTED):
         with pytest.raises(ValueError, match="deferrable=True requires"):
-            tx_ctx(
-                object(),  # ty: ignore[invalid-argument-type]
-                search_path=None,
-                pool_mode=PoolMode.DIRECT,
-                isolation=iso,
-                read_only=ro,
-                deferrable=True,
-                local_settings=None,
-            )
+            TxOptions(isolation=iso, read_only=True, deferrable=True)
+
+    ser_def = TxOptions(isolation=IsolationLevel.SERIALIZABLE, deferrable=True)
+    with pytest.raises(ValueError, match="deferrable=True requires"):
+        resolve(ser_def, read_only=False)
+    for bad_sp in (-1, True, False):
+        with pytest.raises(ValueError, match="max_savepoints must be >= 0"):
+            TxOptions(max_savepoints=bad_sp)
+
+    resolved_ro = resolve(ser_def, force_read_only=True)
+    assert resolved_ro.read_only is True
+    assert resolved_ro.deferrable is True
 
     valid = tx_ctx(
         object(),  # ty: ignore[invalid-argument-type]
         search_path=None,
         pool_mode=PoolMode.DIRECT,
-        isolation=IsolationLevel.SERIALIZABLE,
-        read_only=True,
-        deferrable=True,
-        local_settings=None,
+        options=TxOptions(
+            isolation=IsolationLevel.SERIALIZABLE,
+            read_only=True,
+            deferrable=True,
+        ),
     )
-    assert valid._deferrable is True
+    assert valid._options.deferrable is True
+
+
+def test_trace_module_is_lazily_imported_on_startup() -> None:
+    import inspect
+
+    import pgdorm.query as pg_query
+    import pgdorm.runtime as pg_runtime
+
+    assert pg_runtime.StageOptions is pg_query.StageOptions
+    assert inspect.signature(pg.Pool.exists) == inspect.signature(pg.DualPool.exists)
+    for method in (
+        "get",
+        "one_or_none",
+        "exists",
+        "update",
+        "transaction",
+        "read_transaction",
+        "retry_transaction",
+        "explain",
+    ):
+        pool_params = [
+            (p.name, p.kind, p.default)
+            for p in inspect.signature(getattr(pg.Pool, method)).parameters.values()
+        ]
+        dual_params = [
+            (p.name, p.kind, p.default)
+            for p in inspect.signature(getattr(pg.DualPool, method)).parameters.values()
+        ]
+        assert pool_params == dual_params, f"signature mismatch on {method}"
+
+    res = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys\n"
+                "import pgdorm\n"
+                "assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
+                "import pgdorm.query, pgdorm.runtime, pgdorm.typing\n"
+                "assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
+                "import pgdorm.testing, pgdorm.testing._pytest_plugin\n"
+                "assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
+                "_ = pgdorm.runtime.ExplainPlan\n"
+                "assert 'pgdorm.runtime._primitives._trace' in sys.modules\n"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
 
 
 def test_local_settings_normalization_for_typed_settings_and_strings() -> None:

@@ -1,3 +1,4 @@
+from pgdorm.query import StageOptions
 from pgdorm.runtime._exec._exec_helpers import (
     RowStream,
     exec_compiled_affected,
@@ -23,11 +24,14 @@ from pgdorm.runtime._exec._keyed import (
 from pgdorm.runtime._exec._pipeline import Pipeline
 from pgdorm.runtime._exec._pipeline_read import PipeHandle, ReadPipeline
 from pgdorm.runtime._exec._rbac_bootstrap import (
+    ensure_roles_exist,
     extract_registry_roles,
+    is_role_exists_race,
     needs_rbac_bootstrap,
     prepare_rbac_bootstrap_ddls,
+    prepare_rbac_bootstrap_plan,
 )
-from pgdorm.runtime._exec._read_executor import _ReadExecutor
+from pgdorm.runtime._exec._read_executor import _MISSING, _ReadExecutor
 from pgdorm.runtime._exec._scoped import ScopedPool, ScopedReadPool
 from pgdorm.runtime._exec._tx import (
     ReadTransaction,
@@ -37,15 +41,20 @@ from pgdorm.runtime._exec._tx import (
 )
 from pgdorm.runtime._exec._tx_settings import (
     Connection,
+    ExplainOptions,
     LocalSettings,
+    TxOptions,
     extract_active_role,
     prepare_tx_settings,
+    resolve_tx_options,
     run_explain_compiled,
 )
 from pgdorm.runtime._exec._write_executor import _WriteExecutor
 
 __all__ = [
+    "_MISSING",
     "Connection",
+    "ExplainOptions",
     "KeyedFixpointResult",
     "LocalSettings",
     "PipeHandle",
@@ -55,13 +64,16 @@ __all__ = [
     "RowStream",
     "ScopedPool",
     "ScopedReadPool",
+    "StageOptions",
     "Transaction",
+    "TxOptions",
     "_PipelineContext",
     "_ReadExecutor",
     "_TxContext",
     "_WriteExecutor",
     "build_create_all_batch",
     "drop_all_tables",
+    "ensure_roles_exist",
     "exec_compiled_affected",
     "exec_compiled_all",
     "execute_create_all_batch",
@@ -69,12 +81,15 @@ __all__ = [
     "extract_active_role",
     "extract_registry_extensions",
     "extract_registry_roles",
+    "is_role_exists_race",
     "needs_rbac_bootstrap",
     "open_ro_tx_stream",
     "pick_one",
     "prepare_json_query",
     "prepare_rbac_bootstrap_ddls",
+    "prepare_rbac_bootstrap_plan",
     "prepare_tx_settings",
+    "resolve_tx_options",
     "run_explain_compiled",
     "run_ro_pipeline_one",
     "translate_json_lookup_error",

@@ -2,6 +2,7 @@ from typing import assert_type
 
 import pgdorm as pg
 from pgdorm import typing as pgt
+from pgdorm.query import StageOptions
 from tests.test_support.dorm import Guest, Species, StageGuestFeed
 
 
@@ -42,8 +43,7 @@ async def verify_staging_and_merge_types(pool: pg.Pool) -> None:
                     peanut_points=10,
                 )
             ],
-            index_on=(StageGuestFeed.email,),
-            analyze=True,
+            StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
         )
         h = pipe.add(stmt)
         assert_type(h, pgt.PipeHandle[tuple[str, str, int, int]])

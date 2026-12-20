@@ -11,6 +11,7 @@ import pytest
 from pgdorm.query import compile_statement
 from pgdorm.testing import (
     SqlCallsite,
+    SqlCoverageConfig,
     SqlCoverageRecorder,
     sql_coverage,
 )
@@ -58,11 +59,13 @@ def test_sources_resolution_symlinks_sibling_prefix_and_missing_modules(tmp_path
     cs_real = SqlCallsite(file=str(real_q), line=1, function="q")
     cs_sibling = SqlCallsite(file=str(sibling_q), line=1, function="q")
 
-    rec_link = SqlCoverageRecorder(sources=(str(link_app),))
+    rec_link = SqlCoverageRecorder(SqlCoverageConfig(sources=(str(link_app),)))
     assert rec_link._match_callsites(cs_real, None) == (cs_real,)
     assert rec_link._match_callsites(cs_sibling, None) is None
 
-    rec_missing = SqlCoverageRecorder(sources=("definitely_nonexistent_pkg_987654",))
+    rec_missing = SqlCoverageRecorder(
+        SqlCoverageConfig(sources=("definitely_nonexistent_pkg_987654",))
+    )
     assert rec_missing._match_callsites(cs_real, None) is None
 
 
@@ -79,11 +82,11 @@ def test_relative_source_path_respects_cwd_change(
     q2.write_text("# 2\n", encoding="utf-8")
 
     monkeypatch.chdir(run1)
-    rec1 = SqlCoverageRecorder(sources=("rel_cov_app",))
+    rec1 = SqlCoverageRecorder(SqlCoverageConfig(sources=("rel_cov_app",)))
     assert rec1._match_callsites(SqlCallsite(file=str(q1), line=1, function="f"), None) is not None
 
     monkeypatch.chdir(run2)
-    rec2 = SqlCoverageRecorder(sources=("rel_cov_app",))
+    rec2 = SqlCoverageRecorder(SqlCoverageConfig(sources=("rel_cov_app",)))
     assert rec2._match_callsites(SqlCallsite(file=str(q2), line=1, function="f"), None) is not None
     assert rec2._match_callsites(SqlCallsite(file=str(q1), line=1, function="f"), None) is None
 
@@ -108,7 +111,7 @@ def test_prepared_callable_defined_in_module_a_attributed_when_run_in_module_b(
         mod_a = importlib.import_module("adv_pkg_callable_a.queries")
         bound = mod_a.FIND_GUEST_FN.bind("jumbo@savanna.org")
         compiled = compile_statement(bound)
-        with sql_coverage(sources=("adv_pkg_callable_a",)) as cov:
+        with sql_coverage(SqlCoverageConfig(sources=("adv_pkg_callable_a",))) as cov:
             _, pending = _load_sql_cov_internal().prepare_query_probe(bound, compiled)
             assert pending is not None
             assert len(pending.targets) == 1
@@ -142,7 +145,7 @@ def test_prepared_statement_defined_in_module_a_attributed_when_run_in_module_b(
         mod_a = importlib.import_module("adv_pkg_stmt_a.queries")
         bound = mod_a.FIND_GUEST_STMT.bind(email="jumbo@savanna.org")
         compiled = compile_statement(bound)
-        with sql_coverage(sources=("adv_pkg_stmt_a",)) as cov:
+        with sql_coverage(SqlCoverageConfig(sources=("adv_pkg_stmt_a",))) as cov:
             _, pending = _load_sql_cov_internal().prepare_query_probe(bound, compiled)
             assert pending is not None
             assert any(
@@ -188,7 +191,7 @@ def test_prepared_decorated_callable_unwraps_to_defining_module_a(
         mod_a = importlib.import_module("adv_pkg_dec_a.queries")
         bound = mod_a.FIND_GUEST_DEC.bind("jumbo@savanna.org")
         compiled = compile_statement(bound)
-        with sql_coverage(sources=("adv_pkg_dec_a",)):
+        with sql_coverage(SqlCoverageConfig(sources=("adv_pkg_dec_a",))):
             _, pending = _load_sql_cov_internal().prepare_query_probe(bound, compiled)
             assert pending is not None
             assert any(

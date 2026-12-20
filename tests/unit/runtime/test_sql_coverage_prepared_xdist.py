@@ -11,7 +11,7 @@ from pgdorm.runtime import (
     SqlCoverageReport,
     SqlQueryCoverage,
 )
-from pgdorm.testing import discover_queries, sql_coverage
+from pgdorm.testing import SqlCoverageConfig, discover_queries, sql_coverage
 from tests.test_support.dorm import Booking, Guest
 from tests.unit.runtime._sql_cov_helpers import make_branch
 
@@ -37,7 +37,9 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
     # 2. Unexecuted PreparedQuery injected when include_unexecuted_prepared=True & matching sources.
     dead_q = prepare(lambda pts: pg.select(Guest).where(Guest.peanut_points > pts).tag("prep.dead"))
     this_file = str(Path(__file__).resolve())
-    with sql_coverage(sources=(this_file,), include_unexecuted_prepared=True) as cov_dead:
+    with sql_coverage(
+        SqlCoverageConfig(sources=(this_file,), include_unexecuted_prepared=True)
+    ) as cov_dead:
         pass
     rep_dead = cov_dead.report()
     dead_entries = [q for q in rep_dead.queries if q.op_tag == "prep.dead"]
@@ -48,7 +50,7 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
     assert dead_entries[0].param_names == ("pts",)
 
     # Default include_unexecuted_prepared=False does not inject unexecuted PreparedQueries.
-    with sql_coverage(sources=(this_file,)) as cov_off:
+    with sql_coverage(SqlCoverageConfig(sources=(this_file,))) as cov_off:
         pass
     assert all(q.op_tag != "prep.dead" for q in cov_off.report().queries)
 

@@ -1,5 +1,6 @@
 from pgdorm.query._compile._compile import (
     CompiledQuery,
+    StageOptions,
     compile,
     compile_lock_table_batch,
     compile_stage_batch,
@@ -48,6 +49,7 @@ __all__ = [
     "PreparedQuery",
     "ReadBoundQuery",
     "ReadPreparedQuery",
+    "StageOptions",
     "compile",
     "compile_attach_partition",
     "compile_create_partition",

@@ -1,9 +1,9 @@
 """Statement compilation coordinator, hydration targets, and wire result formats."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Literal, overload
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.enums import OnCommit, PoolMode, TableLockMode, _require_enum
@@ -73,6 +73,7 @@ from pgdorm.query._compile._compile_select import compile_select
 __all__ = [
     "CompiledQuery",
     "HydrationTarget",
+    "StageOptions",
     "compile",
     "compile_lock_table_batch",
     "compile_stage_batch",
@@ -117,27 +118,44 @@ def compile(
     )
 
 
-def _validate_stage_args(
-    table: type[Table], pool_mode: PoolMode, by_name: bool, exclude: Sequence[ColBase | str]
-) -> None:
-    validate_temp_table_for_pool_mode(table, pool_mode, context="stage()", kind="staging")
-    if not by_name and exclude:
-        raise QueryBuildError("stage(exclude=...) requires by_name=True")
-    reject_str_exclude(exclude, "stage")
+@dataclass(frozen=True, kw_only=True, slots=True)
+class StageOptions:
+    """Options for `tx.stage(...)`, `pipe.stage(...)`, and `compile_stage_batch(...)`."""
+
+    index_on: Sequence[ColBase] = ()
+    analyze: bool = True
+    by_name: bool = False
+    exclude: Sequence[ColBase | str] = ()
+
+    def __post_init__(self) -> None:
+        if not self.by_name and self.exclude:
+            raise QueryBuildError("StageOptions(exclude=...) requires by_name=True")
+        reject_str_exclude(self.exclude, "stage")
 
 
-def _normalize_lock_timeout(timeout: str | timedelta) -> str:
-    if isinstance(timeout, timedelta):
-        ms = int(timeout.total_seconds() * 1000)
-        if ms <= 0:
-            raise QueryBuildError("Transaction.lock(timeout=...) must be > 0ms")
-        return f"{ms}ms"
-    text = timeout.strip()
-    if not text:
-        raise QueryBuildError(
-            "Transaction.lock(timeout=...) must be a non-empty PostgreSQL duration"
+_DEFAULT_STAGE_OPTIONS = StageOptions()
+
+
+def _normalize_lock_timeout(timeout: float | timedelta) -> str:
+    if isinstance(timeout, bool):
+        raise TypeError(
+            f"Transaction.lock(timeout=...) expects float seconds or timedelta, got {timeout!r}"
         )
-    return text
+    if isinstance(timeout, timedelta):
+        secs = timeout.total_seconds()
+    elif isinstance(timeout, (int, float)):
+        secs = float(timeout)
+    else:
+        raise TypeError(
+            "Transaction.lock(timeout=...) expects float seconds or timedelta, "
+            f"got {type(timeout).__name__} ({timeout!r})"
+        )
+    if not math.isfinite(secs) or secs <= 0:
+        raise QueryBuildError(
+            f"Transaction.lock(timeout=...) must be a positive finite duration, got {timeout!r}"
+        )
+    ms = max(1, round(secs * 1000))
+    return f"{ms}ms"
 
 
 def _resolve_lock_targets(
@@ -162,7 +180,7 @@ def compile_lock_table_batch(
     tables: Sequence[type[Table]],
     *,
     mode: TableLockMode,
-    timeout: str | timedelta | None = None,
+    timeout: float | timedelta | None = None,
     nowait: bool = False,
     reason: str | None = None,
     search_path: str | None = None,
@@ -192,33 +210,6 @@ def compile_lock_table_batch(
     return [set_q, lock_q]
 
 
-@overload
-def compile_stage_batch[T: Table](
-    table: type[T],
-    rows: Sequence[T],
-    *,
-    search_path: str | None = None,
-    pool_mode: PoolMode = PoolMode.DIRECT,
-    index_on: Sequence[ColBase] = (),
-    analyze: bool = True,
-    by_name: Literal[False] = False,
-) -> list[RustCompiledQuery]: ...
-
-
-@overload
-def compile_stage_batch[T: Table](
-    table: type[T],
-    rows: Sequence[object],
-    *,
-    search_path: str | None = None,
-    pool_mode: PoolMode = PoolMode.DIRECT,
-    index_on: Sequence[ColBase] = (),
-    analyze: bool = True,
-    by_name: bool,
-    exclude: Sequence[ColBase | str] = (),
-) -> list[RustCompiledQuery]: ...
-
-
 def _compile_stage_index(
     table: type[Table], index_on: Sequence[ColBase], init_key: str | None
 ) -> RustCompiledQuery:
@@ -233,15 +224,17 @@ def _compile_stage_index(
 def compile_stage_batch[T: Table](
     table: type[T],
     rows: Sequence[object],
+    options: StageOptions = _DEFAULT_STAGE_OPTIONS,
     *,
     search_path: str | None = None,
     pool_mode: PoolMode = PoolMode.DIRECT,
-    index_on: Sequence[ColBase] = (),
-    analyze: bool = True,
-    by_name: bool = False,
-    exclude: Sequence[ColBase | str] = (),
 ) -> list[RustCompiledQuery]:
-    _validate_stage_args(table, pool_mode, by_name, exclude)
+    if not isinstance(options, StageOptions):
+        raise TypeError(
+            f"compile_stage_batch(options=...) expects a StageOptions instance, "
+            f"got {type(options).__name__}"
+        )
+    validate_temp_table_for_pool_mode(table, pool_mode, context="stage()", kind="staging")
     init_key = (
         f"temp:{table.__pg_table__}" if table.__pg_temp_mode__ is OnCommit.DELETE_ROWS else None
     )
@@ -249,13 +242,13 @@ def compile_stage_batch[T: Table](
     if rows:
         batch.append(
             compile_statement(
-                _build_insert_many(table, rows, by_name=by_name, exclude=exclude),
+                _build_insert_many(table, rows, by_name=options.by_name, exclude=options.exclude),
                 search_path=search_path,
             )
         )
-    if index_on:
-        batch.append(_compile_stage_index(table, index_on, init_key))
-    if analyze:
+    if options.index_on:
+        batch.append(_compile_stage_index(table, options.index_on, init_key))
+    if options.analyze:
         batch.append(RustCompiledQuery.compile_temp_analyze(table.__pg_table__))
     return batch
 

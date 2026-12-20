@@ -7,7 +7,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import Col
-from pgdorm.query import compile_stage_batch
+from pgdorm.query import StageOptions, compile_stage_batch
 from tests.test_support.dorm import (
     CardPayment,
     Guest,
@@ -261,19 +261,21 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     with pytest.raises(ValueError, match="at least 1 row"):
         pg.compile(empty_stmt)
 
-    # 8. compile_stage_batch(..., by_name=True, exclude=...) & empty stage
+    # 8. compile_stage_batch(..., StageOptions(by_name=True, exclude=...)) & empty stage
     batch = compile_stage_batch(
         StageGuestFeed,
         [ExtraGuestDto(email="s1@herd.org", first_name="One", last_name="Herd", scratch="drop")],
-        by_name=True,
-        exclude=("scratch",),
-        index_on=(StageGuestFeed.email,),
-        analyze=True,
+        StageOptions(
+            by_name=True,
+            exclude=("scratch",),
+            index_on=(StageGuestFeed.email,),
+            analyze=True,
+        ),
     )
     assert len(batch) == 4
     assert "FROM unnest(" in batch[1].sql
 
-    empty_batch = compile_stage_batch(StageGuestFeed, [], by_name=True, analyze=False)
+    empty_batch = compile_stage_batch(StageGuestFeed, [], StageOptions(by_name=True, analyze=False))
     assert len(empty_batch) == 1
 
     # 9. Normal InsertMany with TypeDecorator fast/slow paths
@@ -425,11 +427,13 @@ def test_insert_and_conflict_by_name_error_guards() -> None:
             )
         )
 
-    # compile_stage_batch guards
+    # compile_stage_batch / StageOptions guards
     with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
-        compile_stage_batch(StageGuestFeed, [], exclude=("country",))  # ty: ignore[no-matching-overload]
+        StageOptions(exclude=("country",))
     with pytest.raises(pg.QueryBuildError, match="not a bare str"):
-        compile_stage_batch(StageGuestFeed, [], by_name=True, exclude=bad_exclude)
+        StageOptions(by_name=True, exclude=bad_exclude)
+    with pytest.raises(TypeError, match="StageOptions instance"):
+        compile_stage_batch(StageGuestFeed, [], "bad")  # ty: ignore[invalid-argument-type]
 
     # on_conflict_do_update guards
     with pytest.raises(pg.QueryBuildError, match="does not belong"):

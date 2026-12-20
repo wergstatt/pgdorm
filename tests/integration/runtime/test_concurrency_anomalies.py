@@ -1,9 +1,10 @@
 import asyncio
+from datetime import timedelta
 
 import pytest
 
 import pgdorm as pg
-from pgdorm.runtime import RetryPolicy
+from pgdorm.runtime import RetryPolicy, TxOptions
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Guest
 
@@ -50,7 +51,9 @@ async def test_serializable_write_skew_raises_40001(dorm_db: TestDB) -> None:
     barrier = _AsyncBarrier(2)
 
     async def leave_shift(guest_email: str) -> str:
-        async with dorm_db.transaction(isolation=pg.enums.IsolationLevel.SERIALIZABLE) as tx:
+        async with dorm_db.transaction(
+            TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)
+        ) as tx:
             active = await tx.all(pg.select(Guest).where(Guest.marketing_opt_in.is_true()))
             assert len(active) >= 2
             await barrier.wait()
@@ -100,8 +103,8 @@ async def test_serializable_retry_transaction_converges(dorm_db: TestDB) -> None
 
         return await dorm_db.retry_transaction(
             _body,
-            retry=RetryPolicy(max_attempts=5, base_delay=0.005),
-            isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+            retry=RetryPolicy(max_attempts=5, base_delay=timedelta(milliseconds=5)),
+            options=TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE),
         )
 
     outcomes = await asyncio.gather(
@@ -221,7 +224,7 @@ async def test_transaction_lock_modes_timeout_nowait_and_1rtt_pipeline(dorm_db: 
                 Room,
                 Guest,
                 mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE,
-                timeout="2s",
+                timeout=2.0,
             )
             h = pipe.add(pg.select(Guest).columns(pg.count()))
         assert h.one() == (1,)
@@ -239,7 +242,7 @@ async def test_transaction_lock_modes_timeout_nowait_and_1rtt_pipeline(dorm_db: 
 
     async def holder() -> None:
         async with dorm_db.transaction() as tx:
-            await tx.lock(Guest, mode=pg.enums.TableLockMode.EXCLUSIVE, timeout="2s")
+            await tx.lock(Guest, mode=pg.enums.TableLockMode.EXCLUSIVE, timeout=2.0)
             locked.set()
             await release.wait()
 
@@ -260,7 +263,9 @@ async def test_transaction_lock_modes_timeout_nowait_and_1rtt_pipeline(dorm_db: 
         with pytest.raises(pg.LockNotAvailableError) as to_exc:
             async with dorm_db.transaction() as tx3:
                 await tx3.lock(
-                    Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout="50ms"
+                    Guest,
+                    mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE,
+                    timeout=timedelta(milliseconds=50),
                 )
         assert to_exc.value.sqlstate == "55P03"
     finally:

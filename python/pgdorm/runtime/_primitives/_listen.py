@@ -4,7 +4,7 @@ import types
 import typing
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import Field, dataclass, is_dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from typing import Protocol, overload
@@ -14,6 +14,7 @@ lazy from pydantic import TypeAdapter
 
 from pgdorm._pgdorm import RustListener
 from pgdorm.model import dump_json
+from pgdorm.runtime._primitives._timeout import normalize_timeout_seconds
 
 _PG_NOTIFY_MAX_BYTES = 8000
 
@@ -159,9 +160,10 @@ class Listener[T = str]:
     async def recv(
         self,
         *,
-        timeout: float | None = None,  # noqa: ASYNC109 — forwarded to Rust Tokio recv wait
+        timeout: float | timedelta | None = None,  # noqa: ASYNC109 — forwarded to Rust Tokio recv wait
     ) -> Notification[T] | None:
-        timeout_ms = None if timeout is None else max(0, int(timeout * 1000))
+        secs = normalize_timeout_seconds(timeout, "Listener.recv(timeout=...)", allow_zero=True)
+        timeout_ms = None if secs is None else round(secs * 1000)
         raw = await self._rust.recv(timeout_ms=timeout_ms)
         if raw is None:
             return None

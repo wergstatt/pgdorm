@@ -10,6 +10,7 @@ import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.model import CustomType
 from pgdorm.query import (
+    StageOptions,
     compile_create_partition,
     compile_stage_batch,
     compile_statement,
@@ -359,22 +360,23 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     batch_del = compile_stage_batch(
         StageDel,
         [StageDel(email="a@herd.org", first_name="Ada")],
-        index_on=(StageDel.email,),
-        analyze=True,
+        StageOptions(index_on=(StageDel.email,), analyze=True),
     )
     assert len(batch_del) == 4
     batch_drop = compile_stage_batch(
         StageGuestFeed,
         [],
+        StageOptions(index_on=(StageGuestFeed.email,), analyze=False),
         pool_mode=pg.enums.PoolMode.TRANSACTION,
-        index_on=(StageGuestFeed.email,),
-        analyze=False,
     )
     assert len(batch_drop) == 2
     assert (
         len(
             compile_stage_batch(
-                StageGuestFeed, [], pool_mode=pg.enums.PoolMode.TRANSACTION, analyze=False
+                StageGuestFeed,
+                [],
+                StageOptions(analyze=False),
+                pool_mode=pg.enums.PoolMode.TRANSACTION,
             )
         )
         == 1

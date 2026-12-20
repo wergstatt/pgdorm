@@ -13,6 +13,7 @@ import pgdorm as pg
 from pgdorm.migrate._catalog import PgNamespace
 from pgdorm.testing import (
     PgContainerInfo,
+    SqlCoverageConfig,
     SqlCoverageRecorder,
     TemplateDatabase,
     TestDB,
@@ -224,7 +225,7 @@ async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_c
                 peanut_points=10,
             )
         )
-        with SqlCoverageRecorder(sources=("pgdorm.testing",)) as cov:
+        with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.testing",))) as cov:
             cleared_populated = await reset_tables(db, Region, Dormitory, Room, Guest)
             cleared_empty = await reset_tables(db, Region, Dormitory, Room, Guest)
         assert set(cleared_populated) == {"region", "dormitory", "room", "guest"}

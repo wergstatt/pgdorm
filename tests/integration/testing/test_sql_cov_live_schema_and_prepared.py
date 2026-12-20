@@ -8,6 +8,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.testing import (
     SqlBranchKind,
+    SqlCoverageConfig,
     TestDB,
     assert_rls_coverage,
     sql_coverage,
@@ -29,7 +30,6 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     dorm_db: TestDB,
     pg_db: TestDB,
 ) -> None:
-    import extensions_and_jsonb as ext_mod
     from tests.test_support.rbac_fixtures import (
         APP_ROLE,
         CURRENT_TENANT,
@@ -37,6 +37,37 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
         Member,
         Workspace,
     )
+
+    class CabanaWindow(pg.Table, schema="ext_cov"):
+        cabana_window_id: pg.Col[int] = pg.pk()
+        cabana_code: pg.Col[str]
+        during: pg.Col[pg.Range[date]]
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.TemporalUnique(cls.cabana_code, cls.during),)
+
+    class CabanaHold(pg.Table, schema="ext_cov"):
+        cabana_hold_id: pg.Col[int] = pg.pk()
+        cabana_code: pg.Col[str]
+        during: pg.Col[pg.Range[date]]
+        confirmed: pg.Col[bool] = pg.col(default=True)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.TemporalForeignKey(
+                    (cls.cabana_code, cls.during),
+                    (CabanaWindow.cabana_code, CabanaWindow.during),
+                    on_delete=pg.enums.OnDelete.NO_ACTION,
+                ),
+                pg.Exclude(
+                    (cls.cabana_code, "="),
+                    (cls.during, "&&"),
+                    using=pg.enums.IndexMethod.GIST,
+                    where=cls.confirmed,
+                ),
+            )
 
     # 1. Check.expr on Room (passed + violated via CheckViolationError).
     dorm = await dorm_db.insert(
@@ -78,14 +109,14 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     assert weight_chk.covered_count == weight_chk.total_count == 2
 
     # 2. Exclude.where_expr on CabanaHold (checked + exempt + ExclusionViolationError 23P01).
-    await pg_db.create_all(ext_mod.EXT_REGISTRY)
+    await pg_db.create_all(CabanaWindow, CabanaHold)
     stay = pg.Range(date(2026, 6, 1), date(2026, 6, 5))
-    await pg_db.insert(ext_mod.CabanaWindow(cabana_code="CAB-1", during=stay))
+    await pg_db.insert(CabanaWindow(cabana_code="CAB-1", during=stay))
     with sql_coverage() as cov_ex:
-        await pg_db.insert(ext_mod.CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True))
-        await pg_db.insert(ext_mod.CabanaHold(cabana_code="CAB-1", during=stay, confirmed=False))
+        await pg_db.insert(CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True))
+        await pg_db.insert(CabanaHold(cabana_code="CAB-1", during=stay, confirmed=False))
         with pytest.raises(pg.ExclusionViolationError):
-            await pg_db.insert(ext_mod.CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True))
+            await pg_db.insert(CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True))
     ex_entries = [
         q for q in cov_ex.report().queries if (q.op_tag or "").startswith("schema_exclude:")
     ]
@@ -255,7 +286,10 @@ async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
     q_dist = pg.select(Guest).columns(Guest.country).distinct().tag("strict.distinct")
     q_any = pg.select(Guest).where(Guest.country.in_any(["PT", "KE"])).tag("strict.any")
 
-    with sql_coverage() as cov_default, sql_coverage(strict=True) as cov_strict:
+    with (
+        sql_coverage() as cov_default,
+        sql_coverage(SqlCoverageConfig(strict=True)) as cov_strict,
+    ):
         await dorm_db.all(q_gl)
         await dorm_db.all(q_inner)
         await dorm_db.all(q_lim)
@@ -301,7 +335,9 @@ async def test_prepared_query_executed_vs_unexecuted_live(dorm_db: TestDB) -> No
     q_dead = pg.prepare(
         lambda pts: pg.select(Guest).where(Guest.peanut_points > pts).tag("prep.live.dead")
     )
-    with sql_coverage(sources=(_THIS_FILE,), include_unexecuted_prepared=True) as cov:
+    with sql_coverage(
+        SqlCoverageConfig(sources=(_THIS_FILE,), include_unexecuted_prepared=True)
+    ) as cov:
         rows = await dorm_db.all(q_used.bind("PT"))
         assert len(rows) == 1
 
@@ -350,7 +386,7 @@ async def test_saturation_skips_redundant_probes_unless_exact_counts(dorm_db: Te
     assert q_fast.hit_counts == (1, 1)
 
     # 2. exact_counts=True: probes every execution so hit_counts tracks all 4 runs.
-    with sql_coverage(exact_counts=True) as cov_exact:
+    with sql_coverage(SqlCoverageConfig(exact_counts=True)) as cov_exact:
         for _ in range(4):
             await dorm_db.all(q)
     rep_exact = cov_exact.report()
@@ -398,7 +434,7 @@ async def test_saturation_skips_redundant_probes_unless_exact_counts(dorm_db: Te
     assert by_tag_more["table_filter:ops.task:sti_discriminator"].executions == 2
 
     # exact_counts=True with STI query re-probes existing rollup_hashes without duplicating them.
-    with sql_coverage(exact_counts=True) as cov_sti_exact:
+    with sql_coverage(SqlCoverageConfig(exact_counts=True)) as cov_sti_exact:
         await dorm_db.all(q_sti)
         await dorm_db.all(q_sti)
     assert any(

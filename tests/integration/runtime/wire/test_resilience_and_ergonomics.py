@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 
 import pgdorm as pg
+from pgdorm.runtime import ExplainOptions, TxOptions
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Dormitory, Region
 
@@ -128,9 +129,11 @@ async def test_tx_on_commit_callbacks_savepoints_and_rollback(dorm_db: TestDB) -
 
     # 5. SERIALIZABLE READ ONLY DEFERRABLE succeeds end-to-end on PostgreSQL
     async with dorm_db.transaction(
-        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+        TxOptions(
+            isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+            deferrable=True,
+        ),
         read_only=True,
-        deferrable=True,
     ) as ro_tx:
         rows = await ro_tx.all(pg.select(Region))
         assert len(rows) >= 2
@@ -209,7 +212,7 @@ async def test_simulate_scale_and_oid_drift_and_n_plus_1(pg_db: TestDB) -> None:
     await pg_db.simulate_scale(Dormitory, relpages=1, reltuples=100_000.0)
     plan = await pg_db.explain(
         pg.select(Dormitory).where(Dormitory.code == "S-1"),
-        disable_seqscan=False,
+        ExplainOptions(disable_seqscan=False),
     )
     from pgdorm.migrate import snapshot_from_tables
 

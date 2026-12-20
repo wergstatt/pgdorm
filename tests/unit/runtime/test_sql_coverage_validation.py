@@ -367,6 +367,8 @@ def test_assert_sql_cov_and_report_fail_on_probe_errors_by_default(tmp_path: Pat
         report.assert_min_coverage(100.0)
     report.assert_min_coverage(100.0, allow_probe_errors=True)
 
-    with sql_coverage(capture_probe_sql=True, root=tmp_path) as cov:
+    from pgdorm.testing import SqlCoverageConfig
+
+    with sql_coverage(SqlCoverageConfig(capture_probe_sql=True, root=tmp_path)) as cov:
         assert cov._capture_probe_sql is True
         assert cov._root == str(tmp_path.resolve())
