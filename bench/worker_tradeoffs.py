@@ -10,6 +10,7 @@ from bench.stay_graph import make_stay_graph_dataset
 from bench.worker_workflows import (
     WORKFLOW_RUNNERS,
     WORKFLOW_SCENARIO_NAMES,
+    maybe_measure_native,
     measure_wire,
 )
 
@@ -55,19 +56,24 @@ async def run_point_lookup(
     async def op() -> list[str]:
         return await adapter.point_lookup_guests(ids)
 
-    work = await measure_work(
-        op,
-        verify=verify,
-        read_server_ms=probes.read_ms,
-        read_server_instr=probes.read_instr,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
-    mem = await measure_memory(op, verify=verify, rows=expected_len)
+    native = await maybe_measure_native(adapter, "point_lookup", cfg)
+    if native is not None:
+        work_d, mem_d = native["work"], native["memory"]
+    else:
+        work = await measure_work(
+            op,
+            verify=verify,
+            read_server_ms=probes.read_ms,
+            read_server_instr=probes.read_instr,
+            warmup=cfg.warmup,
+            repeats=cfg.repeats,
+        )
+        mem = await measure_memory(op, verify=verify, rows=expected_len)
+        work_d, mem_d = work.to_dict(), mem.to_dict()
     wire = await measure_wire(adapter, dsn, schema, lambda a: a.point_lookup_guests(ids))
     out: dict[str, Any] = {
-        "work": work.to_dict(),
-        "memory": mem.to_dict(),
+        "work": work_d,
+        "memory": mem_d,
         "wire": wire.to_dict(),
     }
 
@@ -113,19 +119,24 @@ async def run_identity_map_read(
     async def op() -> list[str]:
         return await adapter.repeated_pk_service_reads(ids)
 
-    work = await measure_work(
-        op,
-        verify=verify,
-        read_server_ms=probes.read_ms,
-        read_server_instr=probes.read_instr,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
-    mem = await measure_memory(op, verify=verify, rows=expected_len)
+    native = await maybe_measure_native(adapter, "identity_map_read", cfg)
+    if native is not None:
+        work_d, mem_d = native["work"], native["memory"]
+    else:
+        work = await measure_work(
+            op,
+            verify=verify,
+            read_server_ms=probes.read_ms,
+            read_server_instr=probes.read_instr,
+            warmup=cfg.warmup,
+            repeats=cfg.repeats,
+        )
+        mem = await measure_memory(op, verify=verify, rows=expected_len)
+        work_d, mem_d = work.to_dict(), mem.to_dict()
     wire = await measure_wire(adapter, dsn, schema, lambda a: a.repeated_pk_service_reads(ids))
     return {
-        "work": work.to_dict(),
-        "memory": mem.to_dict(),
+        "work": work_d,
+        "memory": mem_d,
         "wire": wire.to_dict(),
     }
 

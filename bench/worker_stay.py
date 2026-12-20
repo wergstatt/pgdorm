@@ -16,6 +16,7 @@ from bench.stay_graph import (
     make_stay_graph_dataset,
     verify_stay_graph,
 )
+from bench.worker_workflows import maybe_measure_native
 
 
 async def _wire_audit_stay(
@@ -41,8 +42,10 @@ async def _wire_audit_stay(
         await asyncio.sleep(0.01)
         wire = proxy.snapshot()
 
-        # Plan-hygiene audit: run with 1 region (~half parents) then 2 regions (full parents).
-        await adapter.load_deep_stay_graph(("REG-00",))
+        # Plan-hygiene audit: capture distinct SQL shapes across 1 region vs 2 regions
+        # on a fresh connection so driver-level prepared statement caches do not hide shapes.
+        await adapter.close()
+        await adapter.connect(proxy_dsn, schema)
         await asyncio.sleep(0.01)
         proxy.reset(capture_sql=True)
         await adapter.load_deep_stay_graph(("REG-00",))
@@ -88,23 +91,28 @@ async def run_deep_join_graph(
     def verify(stays: Sequence[Any]) -> None:
         verify_stay_graph(stays, expected)
 
-    work = await measure_work(
-        op,
-        verify=verify,
-        read_server_ms=probes.read_ms,
-        read_server_instr=probes.read_instr,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
-    mem = await measure_memory(op, verify=verify, rows=len(expected))
+    native = await maybe_measure_native(adapter, "deep_join_graph", cfg)
+    if native is not None:
+        work_d, mem_d = native["work"], native["memory"]
+    else:
+        work = await measure_work(
+            op,
+            verify=verify,
+            read_server_ms=probes.read_ms,
+            read_server_instr=probes.read_instr,
+            warmup=cfg.warmup,
+            repeats=cfg.repeats,
+        )
+        mem = await measure_memory(op, verify=verify, rows=len(expected))
+        work_d, mem_d = work.to_dict(), mem.to_dict()
 
     async def wire_run(a: OrmAdapter) -> None:
         verify(await a.load_deep_stay_graph(TARGET_REGION_CODES))
 
     wire, sql_shapes = await _wire_audit_stay(adapter, dsn, schema, wire_run)
     return {
-        "work": work.to_dict(),
-        "memory": mem.to_dict(),
+        "work": work_d,
+        "memory": mem_d,
         "wire": wire.to_dict(),
         "plan_hygiene": {
             "select_sql_shapes": sql_shapes,

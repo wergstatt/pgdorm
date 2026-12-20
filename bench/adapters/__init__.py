@@ -6,6 +6,7 @@ from bench.base import OrmAdapter
 
 ADAPTER_ORDER: tuple[str, ...] = (
     "pgdorm",
+    "seaorm",
     "sqlalchemy",
     "sqlmodel",
     "django",
@@ -15,6 +16,7 @@ ADAPTER_ORDER: tuple[str, ...] = (
 def load_adapter(name: str) -> OrmAdapter:
     loaders: dict[str, Callable[[], OrmAdapter]] = {
         "pgdorm": _load_pgdorm,
+        "seaorm": _load_seaorm,
         "sqlalchemy": _load_sqlalchemy,
         "sqlmodel": _load_sqlmodel,
         "django": _load_django,
@@ -28,6 +30,12 @@ def _load_pgdorm() -> OrmAdapter:
     from bench.adapters.pgdorm_adapter import PgdormAdapter
 
     return PgdormAdapter()
+
+
+def _load_seaorm() -> OrmAdapter:
+    from bench.adapters.seaorm_adapter import SeaOrmAdapter
+
+    return SeaOrmAdapter()
 
 
 def _load_sqlalchemy() -> OrmAdapter:

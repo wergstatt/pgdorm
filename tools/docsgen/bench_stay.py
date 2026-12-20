@@ -63,6 +63,12 @@ def maybe_add_deep_join_chart(
 
 
 def adapter_path_for(scenario_key: str, name: str) -> Path:
+    if name == "seaorm":
+        if scenario_key in WORKFLOW_SCENARIO_KEYS:
+            return BENCH_DIR / "rust_seaorm" / "src" / "scenarios" / "workflow.rs"
+        if scenario_key in {"deep_join_graph", "point_lookup", "identity_map_read"}:
+            return BENCH_DIR / "rust_seaorm" / "src" / "scenarios" / "stay.rs"
+        return BENCH_DIR / "rust_seaorm" / "src" / "scenarios" / "core.rs"
     if scenario_key in WORKFLOW_SCENARIO_KEYS:
         mod = "workflow_sa" if name == "sqlalchemy" else f"workflow_{name}"
         return BENCH_DIR / "adapters" / f"{mod}.py"

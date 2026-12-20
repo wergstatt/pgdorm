@@ -184,14 +184,61 @@ def _extract_methods(
     return out
 
 
+def _find_rust_fn_end(source: str, open_brace: int) -> int:
+    depth = 0
+    in_str = False
+    escaped = False
+    for idx in range(open_brace, len(source)):
+        ch = source[idx]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return idx + 1
+    raise ValueError("unterminated Rust function body")
+
+
+def _extract_rust_methods(
+    source: str,
+    method_names: tuple[str, ...],
+    filename: str,
+) -> str:
+    """Extract `pub async fn <name>(...) { ... }` blocks from a Rust scenario module."""
+    out: list[str] = []
+    for m_name in method_names:
+        marker = f"pub async fn {m_name}("
+        start = source.find(marker)
+        if start < 0:
+            raise KeyError(f"Rust function {m_name!r} not found in {filename}")
+        open_brace = source.find("{", start)
+        if open_brace < 0:
+            raise ValueError(f"Missing body for Rust function {m_name!r} in {filename}")
+        end = _find_rust_fn_end(source, open_brace)
+        out.append(source[start:end].rstrip())
+    return "\n\n".join(out)
+
+
 def _extract_adapter_snippets(
     adapter_path: Path,
     *,
     helper_names: tuple[str, ...],
     method_names: tuple[str, ...],
 ) -> str:
-    """AST-extract module-level helper assignments and OrmAdapter methods from an adapter file."""
+    """AST-extract module-level helper assignments and OrmAdapter methods (or Rust pub async fn)."""
     source = adapter_path.read_text(encoding="utf-8")
+    if adapter_path.suffix == ".rs":
+        return _extract_rust_methods(source, method_names, adapter_path.name)
     lines = source.splitlines()
     tree = ast.parse(source, filename=str(adapter_path))
 
@@ -203,7 +250,9 @@ def _extract_adapter_snippets(
     return "\n\n\n".join(parts)
 
 
-def _render_scenario_tile(src: Path, meta: BenchScenarioMeta, spec: dict[str, Any]) -> list[str]:
+def _render_scenario_tile(
+    src: Path, meta: BenchScenarioMeta, spec: dict[str, Any], *, adapter_count: int
+) -> list[str]:
     detail_href = rel_link(src, DOCS_DIR / "benchmarks" / f"{meta.slug}.md")
     chart_href = rel_link(src, DIAGRAMS_DIR / meta.chart)
     pill_txt, pill_tone = bench_interactive.duration_headline_pill(spec)
@@ -220,7 +269,7 @@ def _render_scenario_tile(src: Path, meta: BenchScenarioMeta, spec: dict[str, An
         f"![{meta.title} benchmark chart]({chart_href})\n</div>\n",
         f'<p class="dorm-tile__blurb" markdown="span">{meta.blurb}</p>\n',
         '<div class="dorm-tile__cta" aria-hidden="true">'
-        "Open breakdown &amp; 4 contender implementations →</div>",
+        f"Open breakdown &amp; {adapter_count} contender implementations →</div>",
         "</article>\n",
     ]
 
@@ -231,6 +280,7 @@ def render_mosaic(src: Path, data: dict[str, Any] | None = None) -> str:
     if loaded is None:
         return "> *No benchmark snapshot found (`bench/results.json`).*"
     payload = bench_interactive.build_bench_payload(loaded)
+    adapter_count = len(bench.ordered_adapters(loaded))
     lines: list[str] = []
     for group in BENCH_GROUPS:
         lines.extend(
@@ -242,7 +292,7 @@ def render_mosaic(src: Path, data: dict[str, Any] | None = None) -> str:
             spec = payload.get(key)
             if meta is None or spec is None:
                 continue
-            lines.extend(_render_scenario_tile(src, meta, spec))
+            lines.extend(_render_scenario_tile(src, meta, spec, adapter_count=adapter_count))
         if group.title == "Honest Trade-Offs":
             lines.extend([render_tradeoffs_tile(src), ""])
         lines.extend(["</div>", ""])
@@ -253,6 +303,7 @@ def _contender_stats_line(
     name: str,
     info: dict[str, Any],
     key: str,
+    adapter_path: Path,
     adapter_href: str,
 ) -> str:
     sc = info["scenarios"][key]
@@ -277,7 +328,10 @@ def _contender_stats_line(
         wall = bench.fmt_ms(float(sc["work"]["wall_ms_median"]))
         rtt_lbl = "RTT" if rtts == 1 else "RTTs"
         stats = f"**{rtts} {rtt_lbl}** · **{instr}** instr · {wall}"
-    return f"{head} · {stats} · [`{name}_adapter.py`]({adapter_href})"
+    display = (
+        f"scenarios/{adapter_path.name}" if adapter_path.suffix == ".rs" else f"{name}_adapter.py"
+    )
+    return f"{head} · {stats} · [`{display}`]({adapter_href})"
 
 
 def render_contender_code(
@@ -285,7 +339,7 @@ def render_contender_code(
     scenario_key: str,
     data: dict[str, Any] | None = None,
 ) -> str:
-    """Render all 4 contenders' AST-extracted code as `<details class="contender">` blocks."""
+    """Render all contenders' extracted code as `<details class="contender">` blocks."""
     meta = SCENARIO_BY_KEY[scenario_key]
     loaded = bench.load_results() if data is None else data
     if loaded is None:
@@ -305,7 +359,14 @@ def render_contender_code(
             method_names=methods,
         )
         label = info["label"]
-        stats_line = _contender_stats_line(name, info, scenario_key, adapter_href)
+        stats_line = _contender_stats_line(name, info, scenario_key, adapter_path, adapter_href)
+        is_rust = adapter_path.suffix == ".rs"
+        fence_lang = "rust" if is_rust else "python"
+        fence_title = (
+            f"bench/rust_seaorm/src/scenarios/{adapter_path.name}"
+            if is_rust
+            else f"bench/adapters/{adapter_path.name}"
+        )
         blocks.append(
             "\n".join(
                 (
@@ -314,7 +375,7 @@ def render_contender_code(
                     "",
                     stats_line,
                     "",
-                    f'```python title="bench/adapters/{adapter_path.name}"',
+                    f'```{fence_lang} title="{fence_title}"',
                     code,
                     "```",
                     "",
