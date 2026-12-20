@@ -97,7 +97,7 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     roster = await dorm_db.all(q_roster)
     assert roster == pg_snapshot(name="ternary_project_roster")
 
-    plan_roster = await dorm_db.explain(q_roster, disable_seqscan=True)
+    plan_roster = await dorm_db.explain(q_roster, pg.ExplainOptions(disable_seqscan=True))
     plan_roster.assert_no_seq_scan()
     # Every table in the 4-way USING join uses an index (zero Seq Scans!)
     rp_uq = RatePlan.__pg_resolved_uniques__[0].name
@@ -113,7 +113,7 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
         )
         .tag("links.stay_quotes_by_plan")
     )
-    plan_by_plan = await dorm_db.explain(q_by_plan, disable_seqscan=True)
+    plan_by_plan = await dorm_db.explain(q_by_plan, pg.ExplainOptions(disable_seqscan=True))
     plan_by_plan.assert_no_seq_scan()
     plan_fk_idx = next(
         i.name for i in sq_snap.indexes if i.columns == ("dormitory_id", "rate_plan_id")

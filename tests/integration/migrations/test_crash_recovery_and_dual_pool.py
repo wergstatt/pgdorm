@@ -10,7 +10,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.runtime import DualPool
-from pgdorm.testing import PgContainerInfo, SqlCoverageRecorder, TestDB
+from pgdorm.testing import PgContainerInfo, SqlCoverageConfig, SqlCoverageRecorder, TestDB
 from tests.test_support.dorm import Dormitory, Region
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
@@ -119,7 +119,7 @@ async def test_interrupted_concurrent_index_invalid_recovery(pg_db: TestDB) -> N
         )
     )
 
-    with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
+    with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
         # Step 1: CREATE UNIQUE INDEX CONCURRENTLY fails on duplicates -> leaves an INVALID index.
         with pytest.raises(pg.UniqueViolationError):
             await app.upgrade(pg_db)

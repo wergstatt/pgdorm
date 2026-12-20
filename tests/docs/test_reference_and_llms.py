@@ -34,6 +34,7 @@ def test_testing_module_all_is_explicit_and_sorted() -> None:
         "SqlBranch",
         "SqlBranchKind",
         "SqlCallsite",
+        "SqlCoverageConfig",
         "SqlCoverageRecorder",
         "SqlCoverageReport",
         "SqlQueryCoverage",

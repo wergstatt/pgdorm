@@ -83,7 +83,7 @@ async def test_using_joins_and_join_lint(dorm_db: TestDB) -> None:
     )
     assert await dorm_db.all(q_using) == [("Lisbon Summer", Decimal("240.00"))]
     assert "USING (dormitory_id, rate_plan_id)" in dorm_db._compile(q_using).sql
-    plan_using = await dorm_db.explain(q_using, disable_seqscan=True)
+    plan_using = await dorm_db.explain(q_using, pg.ExplainOptions(disable_seqscan=True))
     plan_using.assert_no_seq_scan()
 
     # Role-named asymmetric FK (`primary_guest_id` -> `guest_id`):
@@ -100,7 +100,7 @@ async def test_using_joins_and_join_lint(dorm_db: TestDB) -> None:
     )
     leads = await dorm_db.all(q_on)
     assert [name for _, name in leads] == ["Jumbo", "Bram", "Ada"]
-    plan_on = await dorm_db.explain(q_on, disable_seqscan=True)
+    plan_on = await dorm_db.explain(q_on, pg.ExplainOptions(disable_seqscan=True))
     plan_on.assert_no_seq_scan()
 
     # Unindexed FK (guest_review_archive -> guest): blocked by JoinLint until acknowledged!

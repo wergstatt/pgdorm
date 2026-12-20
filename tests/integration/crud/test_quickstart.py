@@ -425,9 +425,11 @@ async def test_insert_stage_and_upsert_by_name_live_single_rtt(pg_db: TestDB) ->
                     email="s3@herd.org", first_name="Third", last_name="H", peanut_points=1
                 ),
             ],
-            by_name=True,
-            index_on=(StageGuestFeed.email,),
-            analyze=True,
+            pg.StageOptions(
+                by_name=True,
+                index_on=(StageGuestFeed.email,),
+                analyze=True,
+            ),
         )
         h_merged = pipe.add(
             pg.merge(Guest)

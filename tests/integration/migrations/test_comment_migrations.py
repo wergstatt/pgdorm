@@ -8,7 +8,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.migrate._catalog import introspect_schemas
 from pgdorm.migrate._plan import SetComment
-from pgdorm.testing import SqlCoverageRecorder, TestDB
+from pgdorm.testing import SqlCoverageConfig, SqlCoverageRecorder, TestDB
 from tests.test_support.dorm import (
     Dormitory,
     Guest,
@@ -51,7 +51,7 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
     assert rec is not None
 
     # 2. Introspect live PG in 2 RTTs (0 extra RTTs for pg_description) with 100% SQL AST cov.
-    with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
+    with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
         async with pg_db.trace() as tr_all:
             live_all = await introspect_schemas(
                 pg_db,

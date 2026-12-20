@@ -17,6 +17,7 @@ from docsgen import probes, wire
 from pgdorm import typing as pgt
 from pgdorm.testing import (
     PgContainerInfo,
+    SqlCoverageConfig,
     SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
@@ -332,10 +333,12 @@ async def test_example_sqllogictest(
     extra_sources = _PROBE_EXAMPLE_EXTRA_SOURCES.get(slug_name)
     probe_recorder = (
         SqlCoverageRecorder(
-            sources=(str(example_path), *extra_sources),
-            capture_probe_sql=True,
-            root=REPO_ROOT,
-            exact_counts=True,
+            SqlCoverageConfig(
+                sources=(str(example_path), *extra_sources),
+                capture_probe_sql=True,
+                root=REPO_ROOT,
+                exact_counts=True,
+            )
         )
         if canonical_wire and extra_sources is not None
         else None

@@ -72,20 +72,17 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
 
     bad_search: Any = "depth"
     with pytest.raises(TypeError, match="SearchOrder"):
-        pg.recursive_cte(
-            "r",
-            pg.select(Region),
-            lambda _ref: pg.select(Region),
-            search=(bad_search, ["code"], "ord"),
-        )
+        pg.SearchClause(order=bad_search, by=("code",), set_col="ord")
 
     valid_cte = pg.recursive_cte(
         "r",
         pg.select(Region),
         lambda _ref: pg.select(Region),
-        search=(pg.enums.SearchOrder.DEPTH, ["code"], "ord"),
+        search=pg.SearchClause(order=pg.enums.SearchOrder.DEPTH, by=("code",), set_col="ord"),
     )
-    assert valid_cte.search == (pg.enums.SearchOrder.DEPTH, ("code",), "ord")
+    assert valid_cte.search == pg.SearchClause(
+        order=pg.enums.SearchOrder.DEPTH, by=("code",), set_col="ord"
+    )
 
     bad_units: Any = "rows"
     with pytest.raises(TypeError, match="FrameUnits"):

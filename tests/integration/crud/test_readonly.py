@@ -41,7 +41,7 @@ async def test_readonly_pool_and_transaction_capabilities(
         await ro.one_or_none(stmt)
     with pytest.raises(LookupError, match="exactly 1"):
         await ro.one(stmt)
-    plan = await ro.explain(stmt, disable_seqscan=False)
+    plan = await ro.explain(stmt, pg.ExplainOptions(disable_seqscan=False))
     assert plan.summary()
     async with ro:
         found = await ro.one(one_stmt)
