@@ -2,10 +2,10 @@
 
 import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlparse
 
 from cyclopts import App, Parameter
@@ -34,6 +34,7 @@ from bench.worker_tradeoffs import (
     TRADEOFF_RUNNERS,
     TRADEOFF_SCENARIO_NAMES,
 )
+from bench.worker_workflows import maybe_measure_native
 
 ALL_SCENARIOS: tuple[str, ...] = (
     "pipeline_tx",
@@ -104,6 +105,25 @@ async def _wire_audit(
         await adapter.connect(dsn, schema)
 
 
+async def _measure_pair(
+    adapter: OrmAdapter,
+    scenario: str,
+    op: Any,
+    probes: ServerProbes,
+    cfg: ScaleConfig,
+    *,
+    rows: int,
+    before_each: Any = None,
+    verify: Any = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    native = await maybe_measure_native(adapter, scenario, cfg)
+    if native is not None:
+        return dict(native["work"]), dict(native["memory"])
+    work = await _measure(op, probes, cfg, before_each=before_each, verify=verify)
+    mem = await measure_memory(op, before_each=before_each, verify=verify, rows=rows)
+    return work.to_dict(), mem.to_dict()
+
+
 async def _run_pipeline_tx(
     adapter: OrmAdapter,
     dsn: str,
@@ -124,8 +144,9 @@ async def _run_pipeline_tx(
         assert bid > 0 and n_charges == 3, f"bad checkout result: {res}"
 
     await adapter.clear_bookings()
-    work = await _measure(op, probes, cfg, verify=verify)
-    mem = await measure_memory(op, verify=verify, rows=4)
+    work_d, mem_d = await _measure_pair(
+        adapter, "pipeline_tx", op, probes, cfg, rows=4, verify=verify
+    )
 
     async def wire_run(a: OrmAdapter) -> None:
         nonlocal seq
@@ -135,8 +156,8 @@ async def _run_pipeline_tx(
 
     wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
     result: dict[str, Any] = {
-        "work": work.to_dict(),
-        "memory": mem.to_dict(),
+        "work": work_d,
+        "memory": mem_d,
         "wire": wire.to_dict(),
     }
 
@@ -182,9 +203,15 @@ async def _run_bulk_insert(
     def verify(n: int) -> None:
         assert n == cfg.oltp_rows, f"inserted {n}, expected {cfg.oltp_rows}"
 
-    work = await _measure(op, probes, cfg, before_each=adapter.clear_events, verify=verify)
-    mem = await measure_memory(
-        op, before_each=adapter.clear_events, verify=verify, rows=cfg.oltp_rows
+    work_d, mem_d = await _measure_pair(
+        adapter,
+        "bulk_insert",
+        op,
+        probes,
+        cfg,
+        rows=cfg.oltp_rows,
+        before_each=adapter.clear_events,
+        verify=verify,
     )
 
     async def wire_setup(a: OrmAdapter) -> None:
@@ -245,8 +272,8 @@ async def _run_bulk_insert(
         await adapter.connect(dsn, schema)
 
     return {
-        "work": work.to_dict(),
-        "memory": mem.to_dict(),
+        "work": work_d,
+        "memory": mem_d,
         "wire": wire.to_dict(),
         "plan_hygiene": {
             "batch_sizes": list(cfg.batch_sizes),
@@ -270,14 +297,21 @@ async def _run_bulk_read_oltp(
     def verify(rows: Any) -> None:
         assert len(rows) == cfg.oltp_rows, f"read {len(rows)}, expected {cfg.oltp_rows}"
 
-    work = await _measure(adapter.bulk_read_events, probes, cfg, verify=verify)
-    mem = await measure_memory(adapter.bulk_read_events, verify=verify, rows=cfg.oltp_rows)
+    work_d, mem_d = await _measure_pair(
+        adapter,
+        "bulk_read_oltp",
+        adapter.bulk_read_events,
+        probes,
+        cfg,
+        rows=cfg.oltp_rows,
+        verify=verify,
+    )
 
     async def wire_run(a: OrmAdapter) -> None:
         verify(await a.bulk_read_events())
 
     wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
-    return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
+    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
 
 
 async def _run_api_json(
@@ -296,16 +330,17 @@ async def _run_api_json(
     def verify(payload: bytes) -> None:
         verify_json_payload(payload, cfg.json_rows)
 
-    work = await _measure(op, probes, cfg, verify=verify)
-    mem = await measure_memory(op, verify=verify, rows=cfg.json_rows)
+    work_d, mem_d = await _measure_pair(
+        adapter, "api_json", op, probes, cfg, rows=cfg.json_rows, verify=verify
+    )
 
     async def wire_run(a: OrmAdapter) -> None:
         verify(await a.api_json_events(cfg.json_rows))
 
     wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
     result: dict[str, Any] = {
-        "work": work.to_dict(),
-        "memory": mem.to_dict(),
+        "work": work_d,
+        "memory": mem_d,
         "wire": wire.to_dict(),
     }
 
@@ -369,16 +404,21 @@ async def _run_split_load(
                 f"expected {cfg.split_children_per_parent} charges, got {n_ch}"
             )
 
-    work = await _measure(adapter.load_bookings_with_charges, probes, cfg, verify=verify)
-    mem = await measure_memory(
-        adapter.load_bookings_with_charges, verify=verify, rows=expected_total_rows
+    work_d, mem_d = await _measure_pair(
+        adapter,
+        "split_load",
+        adapter.load_bookings_with_charges,
+        probes,
+        cfg,
+        rows=expected_total_rows,
+        verify=verify,
     )
 
     async def wire_run(a: OrmAdapter) -> None:
         verify(await a.load_bookings_with_charges())
 
     wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
-    return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
+    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
 
 
 async def _run_staging_merge(
@@ -402,8 +442,16 @@ async def _run_staging_merge(
     def verify(deltas: Any) -> None:
         verify_merge_deltas(deltas, expected)
 
-    work = await _measure(op, probes, cfg, before_each=reset_feed, verify=verify)
-    mem = await measure_memory(op, before_each=reset_feed, verify=verify, rows=len(feed))
+    work_d, mem_d = await _measure_pair(
+        adapter,
+        "staging_merge",
+        op,
+        probes,
+        cfg,
+        rows=len(feed),
+        before_each=reset_feed,
+        verify=verify,
+    )
 
     async def wire_setup(a: OrmAdapter) -> None:
         await a.clear_feed_items()
@@ -413,7 +461,7 @@ async def _run_staging_merge(
         verify(await a.merge_feed_items(feed))
 
     wire = await _wire_audit(adapter, dsn, schema, wire_setup, wire_run)
-    return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
+    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
 
 
 async def _run_rls_tenant_query(
@@ -445,8 +493,15 @@ async def _run_rls_tenant_query(
         )
         assert updated_bal > Decimal("100.00"), f"unexpected RLS updated balance: {updated_bal}"
 
-    work = await _measure(op, probes, cfg, verify=verify)
-    mem = await measure_memory(op, verify=verify, rows=cfg.rls_rows_per_tenant)
+    work_d, mem_d = await _measure_pair(
+        adapter,
+        "rls_tenant_query",
+        op,
+        probes,
+        cfg,
+        rows=cfg.rls_rows_per_tenant,
+        verify=verify,
+    )
 
     async def wire_run(a: OrmAdapter) -> None:
         nonlocal seq
@@ -455,7 +510,7 @@ async def _run_rls_tenant_query(
         verify(await a.rls_tenant_request(f"TEN-{t:03d}", f"T{t:03d}-ITEM-000", delta))
 
     wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
-    return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
+    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
 
 
 async def _run_nested_json_api(
@@ -473,16 +528,21 @@ async def _run_nested_json_api(
     def verify(payload: bytes) -> None:
         verify_nested_json_payload(payload, cfg.split_parents, cfg.split_children_per_parent)
 
-    work = await _measure(adapter.nested_json_bookings, probes, cfg, verify=verify)
-    mem = await measure_memory(
-        adapter.nested_json_bookings, verify=verify, rows=expected_total_rows
+    work_d, mem_d = await _measure_pair(
+        adapter,
+        "nested_json_api",
+        adapter.nested_json_bookings,
+        probes,
+        cfg,
+        rows=expected_total_rows,
+        verify=verify,
     )
 
     async def wire_run(a: OrmAdapter) -> None:
         verify(await a.nested_json_bookings())
 
     wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
-    return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
+    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
 
 
 SCENARIO_RUNNERS = {
@@ -539,6 +599,9 @@ async def run_worker(
     finally:
         server_reader.close()
         await adapter.close()
+        shutdown_fn = getattr(adapter, "shutdown", None)
+        if callable(shutdown_fn):
+            await cast(Callable[[], Awaitable[None]], shutdown_fn)()
 
 
 _APP = App(

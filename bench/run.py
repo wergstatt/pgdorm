@@ -111,8 +111,11 @@ def _ensure_rls_role(dsn: str) -> None:
             f"CREATE ROLE {RLS_ROLE} NOLOGIN NOBYPASSRLS; "
             "END IF; "
             f"GRANT pg_read_all_data, pg_write_all_data TO {RLS_ROLE}; "
-            f"ALTER DEFAULT PRIVILEGES FOR ROLE postgres "
+            f"ALTER DEFAULT PRIVILEGES GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {RLS_ROLE}; "
+            "IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN "
+            "ALTER DEFAULT PRIVILEGES FOR ROLE postgres "
             f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {RLS_ROLE}; "
+            "END IF; "
             "END $$;"
         )
 
@@ -303,6 +306,10 @@ def _run_cli(
     scenario_list = [s.strip() for s in scenarios.split(",") if s.strip()]
     if "pgdorm" in adapter_list:
         ensure_release_pgdorm(allow_debug=allow_debug)
+    if "seaorm" in adapter_list:
+        from bench.adapters.seaorm_adapter import ensure_seaorm_release_binary
+
+        ensure_seaorm_release_binary()
 
     if dsn:
         report = _run_suite(

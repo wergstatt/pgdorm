@@ -1,9 +1,9 @@
 """Worker runners for Workloads 14 & 15 (The Multi-Step Workflow)."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlparse
 
 from bench.base import OrmAdapter
@@ -55,6 +55,17 @@ async def _ensure_workflow_seeded(adapter: OrmAdapter, cfg: ScaleConfig) -> tupl
     return await adapter.list_stay_workflow_seeds()
 
 
+async def maybe_measure_native(
+    adapter: OrmAdapter, scenario: str, cfg: ScaleConfig
+) -> dict[str, Any] | None:
+    """Delegate work/memory measurement to a native Rust adapter binary when available."""
+    fn = getattr(adapter, "measure_native", None)
+    if not callable(fn):
+        return None
+    coro = cast(Callable[[str, ScaleConfig], Awaitable[dict[str, Any]]], fn)(scenario, cfg)
+    return await coro
+
+
 async def run_workflow_checkin(
     adapter: OrmAdapter,
     dsn: str,
@@ -80,15 +91,20 @@ async def run_workflow_checkin(
     async def op() -> tuple[int, Decimal]:
         return await adapter.workflow_checkin(guest_id, assignment_id, next_ref(), 3)
 
-    work = await measure_work(
-        op,
-        verify=verify,
-        read_server_ms=probes.read_ms,
-        read_server_instr=probes.read_instr,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
-    mem = await measure_memory(op, verify=verify, rows=6)
+    native = await maybe_measure_native(adapter, "workflow_checkin", cfg)
+    if native is not None:
+        work_d, mem_d = native["work"], native["memory"]
+    else:
+        work = await measure_work(
+            op,
+            verify=verify,
+            read_server_ms=probes.read_ms,
+            read_server_instr=probes.read_instr,
+            warmup=cfg.warmup,
+            repeats=cfg.repeats,
+        )
+        mem = await measure_memory(op, verify=verify, rows=6)
+        work_d, mem_d = work.to_dict(), mem.to_dict()
     wire = await measure_wire(
         adapter,
         dsn,
@@ -96,8 +112,8 @@ async def run_workflow_checkin(
         lambda a: a.workflow_checkin(guest_id, assignment_id, next_ref(), 3),
     )
     out: dict[str, Any] = {
-        "work": work.to_dict(),
-        "memory": mem.to_dict(),
+        "work": work_d,
+        "memory": mem_d,
         "wire": wire.to_dict(),
     }
 
@@ -150,19 +166,24 @@ async def run_workflow_escalation(
     async def op() -> tuple[int, Decimal, int]:
         return await adapter.workflow_escalation(booking_id)
 
-    work = await measure_work(
-        op,
-        verify=verify,
-        read_server_ms=probes.read_ms,
-        read_server_instr=probes.read_instr,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
-    mem = await measure_memory(op, verify=verify, rows=6)
+    native = await maybe_measure_native(adapter, "workflow_escalation", cfg)
+    if native is not None:
+        work_d, mem_d = native["work"], native["memory"]
+    else:
+        work = await measure_work(
+            op,
+            verify=verify,
+            read_server_ms=probes.read_ms,
+            read_server_instr=probes.read_instr,
+            warmup=cfg.warmup,
+            repeats=cfg.repeats,
+        )
+        mem = await measure_memory(op, verify=verify, rows=6)
+        work_d, mem_d = work.to_dict(), mem.to_dict()
     wire = await measure_wire(adapter, dsn, schema, lambda a: a.workflow_escalation(booking_id))
     return {
-        "work": work.to_dict(),
-        "memory": mem.to_dict(),
+        "work": work_d,
+        "memory": mem_d,
         "wire": wire.to_dict(),
     }
 

@@ -18,7 +18,8 @@ __all__ = (
 BANNED_COMPETITOR_RE = re.compile(
     r"\b(?:"
     r"SQLAlchemy|SQLModel|Django|Tortoise|Piccolo|Peewee|Prisma|Drizzle|Alembic|"
-    r"EdgeDB|Gel|ActiveRecord|TypeORM|Hibernate|Entity\s+Framework|Kysely|jOOQ|Diesel|Entgo"
+    r"EdgeDB|Gel|ActiveRecord|TypeORM|Hibernate|Entity\s+Framework|Kysely|jOOQ|Diesel|Entgo|"
+    r"SeaORM|SQLx"
     r")\b",
     re.IGNORECASE,
 )
