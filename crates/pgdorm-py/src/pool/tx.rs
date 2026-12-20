@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use pgdorm_wire::{ExplainOptions, PgRowStream, PgTx, TraceRecorder};
 use pyo3::prelude::*;
+use pyo3::types::PyList;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::ddl::PyCompiledDdl;
@@ -93,6 +94,19 @@ impl PyTx {
 
     fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
         self.target(py)?.execute_ddl(py, ddl)
+    }
+
+    fn copy_in<'py>(
+        &self,
+        py: Python<'py>,
+        schema: Option<String>,
+        table: String,
+        columns: Vec<String>,
+        column_types: &Bound<'py, PyList>,
+        column_arrays: &Bound<'py, PyList>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.target(py)?
+            .copy_in(py, schema, table, columns, column_types, column_arrays)
     }
 
     #[pyo3(signature = (query, disable_seqscan=true, analyze=false, buffers=false, generic_plan=false))]

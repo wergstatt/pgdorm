@@ -12,6 +12,7 @@
 pub mod codec;
 pub mod config;
 pub mod conn;
+pub mod copy;
 pub mod error;
 pub mod json;
 pub mod listen;
@@ -30,6 +31,7 @@ pub use conn::probe::{
     CompletedProbe, ProbeSpec, ProbedPipelineError, ProbedQuery, WireProbeOutcome,
 };
 pub use conn::PgConn;
+pub use copy::CopyInSpec;
 pub use error::WireError;
 pub use json::{
     civil_from_pg_micros, query_result_to_json_array, query_result_to_json_object,

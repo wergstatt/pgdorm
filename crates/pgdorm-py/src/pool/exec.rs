@@ -5,12 +5,12 @@ use std::sync::Arc;
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_wire::conn::probe::ProbedPipelineError;
 use pgdorm_wire::{
-    query_result_to_json_array, query_result_to_json_object, PgPool, PgTx, ProbedQuery,
+    query_result_to_json_array, query_result_to_json_object, CopyInSpec, PgPool, PgTx, ProbedQuery,
     QueryResult, TraceRecorder, WireProbeOutcome,
 };
 use pyo3::exceptions::{PyLookupError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBytes, PyList};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::ddl::PyCompiledDdl;
@@ -342,6 +342,42 @@ impl ExecTarget {
                 inner: Arc::new(AsyncMutex::new(backend)),
                 hydrate_cls,
             })
+        })
+    }
+
+    pub(super) fn copy_in<'py>(
+        self,
+        py: Python<'py>,
+        schema: Option<String>,
+        table: String,
+        columns: Vec<String>,
+        column_types: &Bound<'py, PyList>,
+        column_arrays: &Bound<'py, PyList>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let (parsed_types, parsed_arrays) = crate::query::insert_select::parse_typed_column_arrays(
+            &table,
+            &columns,
+            column_types.iter(),
+            column_arrays.iter(),
+        )?;
+        let spec = CopyInSpec {
+            schema,
+            table,
+            columns,
+            column_types: parsed_types,
+            column_arrays: parsed_arrays,
+        };
+        crate::spawn_py_future(py, async move {
+            match &self.kind {
+                ExecTargetKind::Pool(pool) => pool.copy_in_with_traces(&spec, &self.traces).await,
+                ExecTargetKind::Tx(tx) => {
+                    tx.lock()
+                        .await
+                        .copy_in_with_traces(&spec, &self.traces)
+                        .await
+                }
+            }
+            .map_err(wire_err_to_py)
         })
     }
 }

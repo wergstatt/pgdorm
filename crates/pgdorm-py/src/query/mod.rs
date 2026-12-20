@@ -2,7 +2,7 @@
 
 mod compose;
 pub(crate) mod coverage;
-mod insert_select;
+pub(crate) mod insert_select;
 mod joins;
 pub(crate) mod specs;
 

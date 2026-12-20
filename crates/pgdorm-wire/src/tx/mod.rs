@@ -204,6 +204,13 @@ impl PgTx {
         Ok(())
     }
 
+    pub(crate) fn ensure_not_finished(&self) -> Result<(), WireError> {
+        if self.finished {
+            return Err(WireError::Protocol("transaction already finished".into()));
+        }
+        Ok(())
+    }
+
     pub(crate) fn conn_mut(&mut self) -> Result<&mut crate::conn::PgConn, WireError> {
         self.conn
             .as_mut()
