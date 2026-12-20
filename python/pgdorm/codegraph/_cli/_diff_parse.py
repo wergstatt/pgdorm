@@ -103,13 +103,16 @@ def detect_vcs_diff_command(root: Path, *, rev: str | None = None) -> list[str]:
 
 
 def _default_diff_runner(argv: Sequence[str], *, cwd: Path) -> str:
-    proc = subprocess.run(  # noqa: S603
-        list(argv),
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(  # noqa: S603
+            list(argv),
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise ValueError(f"Diff command failed: {exc}") from exc
     if proc.returncode != 0:
         detail = proc.stderr.strip() or f"exit code {proc.returncode}"
         raise ValueError(f"Diff command failed: {detail}")

@@ -2,7 +2,8 @@
 
 import importlib
 import io
-import subprocess
+import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -58,22 +59,17 @@ class _FullResult:
     edges: tuple[_EdgeRec, ...]
 
 
-def _init_git_diff_fixture(git_repo: Path) -> None:
-    (git_repo / "python" / "pkg").mkdir(parents=True)
-    subprocess.run(["git", "init", "-q"], cwd=git_repo, check=True)
-    core_file = git_repo / "python" / "pkg" / "core.py"
-    core_file.write_text(
-        "\n".join(f"line_{i} = {i}" for i in range(1, 51)) + "\n", encoding="utf-8"
+def _install_fake_git_diff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    fake_git = bin_dir / "git"
+    fake_git.write_text(
+        f"#!{sys.executable}\n"
+        "print('--- a/python/pkg/core.py\\n+++ b/python/pkg/core.py\\n@@ -12,4 +12,4 @@')\n",
+        encoding="utf-8",
     )
-    subprocess.run(["git", "add", "python/pkg/core.py"], cwd=git_repo, check=True)
-    subprocess.run(
-        ["git", "-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-qm", "init"],
-        cwd=git_repo,
-        check=True,
-    )
-    lines = core_file.read_text(encoding="utf-8").splitlines()
-    lines[11] = "line_12 = 999"
-    core_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    fake_git.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
 def _build_hub_fixture() -> _FullResult:
@@ -329,7 +325,9 @@ async def _assert_overlay_traces(pool: TestDB) -> None:
         assert not (await tr(pool, src, "method_two", direction="both", max_depth=2, **kw)).found
 
 
-async def test_hub_dampening_hunk_affected_and_trace_live(pg_db: TestDB, tmp_path: Path) -> None:
+async def test_hub_dampening_hunk_affected_and_trace_live(
+    pg_db: TestDB, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pool = pg_db
     await cg.init_codegraph(pool)
     fixture = _build_hub_fixture()
@@ -413,9 +411,10 @@ async def test_hub_dampening_hunk_affected_and_trace_live(pg_db: TestDB, tmp_pat
     assert tr_hub.found
     assert (tr_hub.steps[0].symbol.name, tr_hub.steps[-1].symbol.name) == ("fan_00", "core_fn")
 
-    # CLI trace + affected --diff against a real temporary git repo.
+    # CLI trace + affected --diff using a temporary executable git shim in tmp_path.
     git_repo = tmp_path / "git_diff_repo"
-    _init_git_diff_fixture(git_repo)
+    git_repo.mkdir()
+    _install_fake_git_diff(tmp_path, monkeypatch)
     out = io.StringIO()
     err = io.StringIO()
     rc_tr = await _cli.run_cli(

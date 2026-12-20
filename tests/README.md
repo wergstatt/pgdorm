@@ -24,7 +24,7 @@ Tests that need PostgreSQL start a throwaway container on their own (pass `--pg=
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 4 |
 | [`tests/architecture/`](./architecture/) | `architecture` | no | Layering, size budgets and repository-wide rules hold | 9 |
-| [`tests/test_support/`](./test_support/) | `—` | — | Shared Dormitory schema (`dorm.py`), fixtures, seed data and database helpers (no tests) | 13 |
+| [`tests/test_support/`](./test_support/) | `—` | — | Shared Dormitory schema (`dorm.py`), fixtures, seed data and database helpers (no tests) | 14 |
 
 ## Where the code lives
 
@@ -139,18 +139,18 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
-| [`tests/architecture/`](./architecture/) | `_common`, `test_archmap`, `test_ci_parity`, `test_invariants`, `test_layers`, `test_packaging`, `test_readme`, `test_schema_consistency`, `test_typing_invariants` | `test_support` |
+| [`tests/architecture/`](./architecture/) | `_common`, `test_archmap`, `test_ci_parity`, `test_invariants`, `test_layers`, `test_packaging`, `test_readme`, `test_schema_consistency`, `test_typing_invariants` | `test_support`, `test_support.hermetic` |
 
 </details>
 
 <details>
-<summary><strong><code>tests/test_support/</code></strong> — 2 scopes · 13 modules</summary>
+<summary><strong><code>tests/test_support/</code></strong> — 2 scopes · 14 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`tests/` (root)](./) | `conftest` | — |
-| [`tests/test_support/`](./test_support/) | `__init__`, `abstract_types`, `dorm`, `external_fk_fixtures`, `factories`, `fixtures`, `model_fixtures`, `onboarding`, `pg_catalog`, `rbac_fixtures`, `readme`, `sql` | — |
+| [`tests/test_support/`](./test_support/) | `__init__`, `abstract_types`, `dorm`, `external_fk_fixtures`, `factories`, `fixtures`, `hermetic`, `model_fixtures`, `onboarding`, `pg_catalog`, `rbac_fixtures`, `readme`, `sql` | — |
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (285 test modules across 46 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (286 test modules across 46 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

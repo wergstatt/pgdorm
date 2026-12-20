@@ -25,15 +25,29 @@ from repo_lint_ast import (
     is_typing_cast_call,
     load_lint_limits,
 )
+from repo_lint_subproc import (
+    ALLOWED_BINARIES,
+    BANNED_BINARIES,
+    BENCH_ALLOWED_BINARIES,
+    INTEGRATION_TEST_ALLOWED_BINARIES,
+    LIBRARY_ALLOWED_BINARIES,
+    PSQL_SUBPROCESS_ALLOWLIST,
+    UNIT_TEST_ALLOWED_BINARIES,
+    check_subprocess,
+)
 
 __all__ = [
     "ALLOWED_BINARIES",
     "BANNED_BINARIES",
+    "BENCH_ALLOWED_BINARIES",
     "CORE_BENCH_FILES",
+    "INTEGRATION_TEST_ALLOWED_BINARIES",
+    "LIBRARY_ALLOWED_BINARIES",
     "PSQL_SUBPROCESS_ALLOWLIST",
     "REPO_ROOT",
     "SQL_DEDENT_ALLOWLIST",
     "STR_SUBSCRIPT_ALLOWLIST",
+    "UNIT_TEST_ALLOWED_BINARIES",
     "LintIssue",
     "LintLimits",
     "LintReport",
@@ -60,17 +74,6 @@ __all__ = [
     "load_lint_limits",
 ]
 
-# Strict allowlist of external binaries permitted in static subprocess invocations.
-ALLOWED_BINARIES: frozenset[str] = frozenset(
-    {
-        "cargo", "dot", "git", "glab", "griffe", "jj", "openssl",
-        "ps", "rustc", "sysctl", "tred", "ty", "uv",
-    }
-)  # fmt: skip
-BANNED_BINARIES: frozenset[str] = frozenset({"docker", "psql"})
-PSQL_SUBPROCESS_ALLOWLIST: frozenset[str] = frozenset(
-    {"tests/test_support/onboarding.py", "tests/unit/docs/test_doc_guide_snippets.py"}
-)
 # Verbatim doc snippets illustrating user-facing SQL execution (not brownfield test fixtures).
 SQL_DEDENT_ALLOWLIST: frozenset[str] = frozenset({"tests/unit/docs/test_doc_guide_snippets.py"})
 # Explicit JSON / metaclass / dunder boundary files permitted to subscript dicts by string literal.
@@ -99,74 +102,9 @@ _SQL_START_RE = re.compile(
     re.IGNORECASE,
 )
 _MOCK_MODULES: frozenset[str] = frozenset({"unittest.mock", "mock", "pytest_mock"})
-_SUBPROCESS_FUNCS: frozenset[str] = frozenset(
-    {"run", "Popen", "call", "check_call", "check_output"}
-)
 _TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
 _RAW_SQL_ATTRS: frozenset[str] = frozenset({"query_raw", "execute_raw", "compile_raw"})
 _DDL_PREFIXES: tuple[str, ...] = ("CREATE ", "ALTER ", "DROP ", "GRANT ", "ANALYZE ")
-
-
-def _extract_static_exe(node: ast.expr) -> str | None:
-    first = node.elts[0] if isinstance(node, (ast.List, ast.Tuple)) and node.elts else node
-    if isinstance(first, ast.Constant) and isinstance(first.value, str):
-        return first.value
-    if (
-        isinstance(first, ast.Attribute)
-        and isinstance(first.value, ast.Name)
-        and first.value.id == "sys"
-        and first.attr == "executable"
-    ):
-        return "sys.executable"
-    return None
-
-
-def _is_subprocess_call(node: ast.Call) -> ast.expr | None:
-    func = node.func
-    if (
-        isinstance(func, ast.Attribute)
-        and isinstance(func.value, ast.Name)
-        and func.value.id == "subprocess"
-        and func.attr in _SUBPROCESS_FUNCS
-        and node.args
-    ):
-        return node.args[0]
-    if isinstance(func, ast.Attribute) and func.attr == "create_subprocess_exec" and node.args:
-        return node.args[0]
-    return None
-
-
-def check_subprocess(node: ast.Call, rel: str, out: list[LintIssue]) -> None:
-    cmd_arg = _is_subprocess_call(node)
-    if cmd_arg is None:
-        return
-    exe = _extract_static_exe(cmd_arg)
-    if exe is None or exe == "sys.executable":
-        return
-    base = Path(exe).name
-    if base == "psql" and rel in PSQL_SUBPROCESS_ALLOWLIST:
-        return
-    if base in BANNED_BINARIES:
-        out.append(
-            LintIssue(
-                rule="subprocess-binary",
-                path=rel,
-                line=node.lineno,
-                message=f"banned subprocess binary {base!r}",
-            )
-        )
-        return
-    if base not in ALLOWED_BINARIES:
-        out.append(
-            LintIssue(
-                rule="subprocess-binary",
-                path=rel,
-                line=node.lineno,
-                message=(
-                    f"unapproved subprocess binary {base!r} (allowed: {sorted(ALLOWED_BINARIES)})"
-                ),
-            )
-        )
 
 
 def _is_mock_module(name: str | None) -> bool:
