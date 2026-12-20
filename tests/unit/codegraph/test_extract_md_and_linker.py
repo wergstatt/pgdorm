@@ -221,7 +221,7 @@ def test_discover_and_extract_repository_full_stack(tmp_path: Path) -> None:
     res = extract_repository(tmp_path)
     assert any(s.kind_id == NodeKind.PG_TABLE and s.name == "Elephant" for s in res.symbols)
     assert any(
-        e.kind_id == EdgeKind.QUERIES_TABLE and e.target_key == "py:app.domain.Elephant"
+        e.kind_id == EdgeKind.READS_TABLE and e.target_key == "py:app.domain.Elephant"
         for e in res.edges
     )
 

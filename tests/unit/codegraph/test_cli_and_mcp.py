@@ -312,7 +312,7 @@ def test_truncation_pagination_and_formatters() -> None:
 
 
 async def test_mcp_protocol_and_error_handling() -> None:
-    assert len(_mcp.MCP_TOOLS) == 8
+    assert len(_mcp.MCP_TOOLS) == 10
     tool_names = {t["name"] for t in _mcp.MCP_TOOLS}
     assert tool_names == {
         "pgdorm_cg_explore",
@@ -323,6 +323,8 @@ async def test_mcp_protocol_and_error_handling() -> None:
         "pgdorm_cg_impact",
         "pgdorm_cg_affected",
         "pgdorm_cg_trace",
+        "pgdorm_cg_schema",
+        "pgdorm_cg_audit",
     }
 
     init_resp = await _mcp.dispatch_mcp_message(
@@ -344,7 +346,7 @@ async def test_mcp_protocol_and_error_handling() -> None:
     list_resp = await _mcp.dispatch_mcp_message(
         {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, pool=None, repo_key="demo"
     )
-    assert len(list_resp["result"]["tools"]) == 8
+    assert len(list_resp["result"]["tools"]) == 10
 
     assert (
         await _mcp.dispatch_mcp_message({"jsonrpc": "2.0", "id": 4}, pool=None, repo_key="demo")

@@ -40,6 +40,9 @@ class _SymbolRec:
     start_line: int = 1
     end_line: int = 5
     is_exported: bool = True
+    metadata: tuple[tuple[str, str | int | bool], ...] = ()
+    cognitive_complexity: int | None = None
+    param_count: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -50,6 +53,8 @@ class _EdgeRec:
     kind_id: int = int(cg.EdgeKindType.CALLS)
     provenance_id: int = int(cg.ProvenanceType.AST)
     line: int = 2
+    confidence: int = 100
+    detail: str = ""
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

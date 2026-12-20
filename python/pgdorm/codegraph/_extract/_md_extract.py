@@ -67,6 +67,7 @@ def _doc_edge(file_path: str, source_key: str, target_key: str, line: int) -> Ex
         kind_id=EdgeKind.DOCUMENTS,
         provenance_id=ProvenanceKind.DOC_LINK,
         line=line,
+        confidence=60,
     )
 
 

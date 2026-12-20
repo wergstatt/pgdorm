@@ -3,7 +3,9 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from pgdorm.codegraph._schema import EdgeKindType, LanguageType, NodeKindType
+from pgdorm.codegraph._schema import EdgeKindType, LanguageType, NodeKindType, SymbolMeta
+
+_EMPTY_META = SymbolMeta()
 
 CONTAINER_KIND_IDS: frozenset[int] = frozenset(
     {
@@ -22,7 +24,13 @@ REVERSE_IMPACT_EDGE_IDS: tuple[EdgeKindType, ...] = (
     EdgeKindType.INSTANTIATES,
     EdgeKindType.EXTENDS,
     EdgeKindType.IMPLEMENTS,
-    EdgeKindType.QUERIES_TABLE,
+    EdgeKindType.READS_TABLE,
+    EdgeKindType.WRITES_TABLE,
+    EdgeKindType.READS_COLUMN,
+    EdgeKindType.WRITES_COLUMN,
+    EdgeKindType.FK_REFERENCES,
+    EdgeKindType.REGISTERS_IN,
+    EdgeKindType.EXECUTES_SHAPE,
     EdgeKindType.DOCUMENTS,
 )
 
@@ -66,11 +74,24 @@ class SymbolMatch:
     depth: int = 0
     edge_kind: str = ""
     line: int = 0
+    cognitive_complexity: int | None = None
+    param_count: int | None = None
+    hotspot_score: int | None = None
+    metadata: SymbolMeta = _EMPTY_META
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class EscapeHatchRef:
+    """Recorded Rung-2 escape hatch usage on a symbol."""
+
+    target_key: str
+    detail: str
+    line: int
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class NodeDetail:
-    """Detailed view of one symbol with outline/snippet and direct neighbors."""
+    """Detailed view of one symbol with outline/snippet, neighbors, and telemetry."""
 
     symbol: SymbolMatch
     snippet: str
@@ -78,6 +99,8 @@ class NodeDetail:
     callers: tuple[SymbolMatch, ...]
     callees: tuple[SymbolMatch, ...]
     is_container: bool
+    sql_shapes: tuple[SymbolMatch, ...] = ()
+    escape_hatches: tuple[EscapeHatchRef, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -215,6 +238,27 @@ def format_callsite_lines(lines: Sequence[int], *, max_shown: int = 5) -> str:
     return f"@{shown},+{extra}" if extra > 0 else f"@{shown}"
 
 
+def format_health_badges(
+    sym: SymbolMatch,
+    *,
+    sql_shapes: Sequence[SymbolMatch] = (),
+    escape_hatches: Sequence[EscapeHatchRef] = (),
+) -> str:
+    """Render compact complexity/params/hotspot/SQL-shape/escape-hatch badges."""
+    parts: list[str] = []
+    if sym.cognitive_complexity is not None:
+        parts.append(f"complexity={sym.cognitive_complexity}")
+    if sym.param_count is not None:
+        parts.append(f"params={sym.param_count}")
+    if sym.hotspot_score is not None:
+        parts.append(f"hotspot={sym.hotspot_score}")
+    if sql_shapes:
+        parts.append(f"sql_shapes={len(sql_shapes)}")
+    if escape_hatches:
+        parts.append(f"escape_hatches={len(escape_hatches)}")
+    return " ".join(parts)
+
+
 def _format_explore_neighbors(items: Sequence[SymbolMatch], *, callee: bool) -> str:
     parts: list[str] = []
     for g in group_neighbors(items)[:8]:
@@ -235,6 +279,11 @@ def format_explore_block(detail: NodeDetail) -> str:
     lines = [header]
     if s.signature:
         lines.append(f"sig: `{s.signature}`")
+    health = format_health_badges(
+        s, sql_shapes=detail.sql_shapes, escape_hatches=detail.escape_hatches
+    )
+    if health:
+        lines.append(f"health: {health}")
     if detail.is_container and detail.members:
         member_list = ", ".join(f"{m.name}:{m.start_line}" for m in detail.members[:15])
         lines.append(f"members: {member_list}")

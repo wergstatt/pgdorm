@@ -12,6 +12,7 @@ from pgdorm.codegraph._query import (
     SymbolMatch,
     TraceResult,
     format_callsite_lines,
+    format_health_badges,
     group_neighbors,
     neighbor_label,
 )
@@ -158,6 +159,27 @@ def format_symbol_list(
     return truncate_output("\n".join(lines))
 
 
+def _append_node_telemetry(lines: list[str], detail: NodeDetail) -> None:
+    health = format_health_badges(
+        detail.symbol, sql_shapes=detail.sql_shapes, escape_hatches=detail.escape_hatches
+    )
+    if health:
+        lines.append(f"health: {health}")
+    if detail.sql_shapes:
+        lines.append("")
+        lines.append(f"## SQL Shapes ({len(detail.sql_shapes)})")
+        for sh in detail.sql_shapes:
+            lines.append(
+                f"- {sh.name} ({sh.metadata.covered_branches}/{sh.metadata.total_branches} "
+                f"branches, {sh.metadata.executions} execs)"
+            )
+    if detail.escape_hatches:
+        lines.append("")
+        lines.append(f"## Escape Hatches ({len(detail.escape_hatches)})")
+        for h in detail.escape_hatches:
+            lines.append(f"- {h.target_key} @L{h.line}: {h.detail}")
+
+
 def format_node_detail(
     detail: NodeDetail | None,
     *,
@@ -177,6 +199,7 @@ def format_node_detail(
     ]
     if s.signature:
         lines.append(f"signature: `{s.signature}`")
+    _append_node_telemetry(lines, detail)
     if detail.is_container and detail.members:
         lines.append("")
         lines.append(f"## Members ({len(detail.members)})")
@@ -260,6 +283,11 @@ def format_impact(
     if not result.focal_symbols:
         return f"Symbol {symbol!r} not found for impact analysis. Try `{_search_hint(surface)}`."
     focal_desc = ", ".join(f"{s.qualified_name} ({s.file_path})" for s in result.focal_symbols[:5])
+    hot = [
+        f"{s.qualified_name} (hotspot={s.hotspot_score}, complexity={s.cognitive_complexity})"
+        for s in result.impacted
+        if s.hotspot_score is not None and s.hotspot_score > 0
+    ]
     lines = [
         f"# Impact of {symbol} (max_depth={result.max_depth})",
         _summary_counts_line(
@@ -274,6 +302,7 @@ def format_impact(
         f"focal: {focal_desc}",
         f"total impacted symbols: {len(result.impacted)}",
     ]
+    _append_section(lines, "Hotspots", hot)
     _append_section(lines, "Rust Crates", result.rust_crates)
     _append_section(lines, "Rust Files", result.rust_files)
     _append_symbol_section(lines, "FFI Hops", result.ffi_hops)

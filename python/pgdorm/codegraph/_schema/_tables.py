@@ -1,21 +1,29 @@
 """Typed PostgreSQL schema (`cg`) for code graph storage."""
 
-from pgdorm.enums import OnDelete
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from pgdorm.enums import GeneratedMode, IndexMethod, OnDelete
 from pgdorm.model import (
     Col,
+    Generated,
     Index,
     Registry,
     Table,
     TableConstraint,
+    TsVector,
     TypeTable,
     Unique,
     col,
     fk,
+    generated,
+    jsonb,
     pk,
+    to_tsvector,
 )
 
 CODEGRAPH_SCHEMA = "cg"
-CODEGRAPH_SCHEMA_VERSION = 1
+CODEGRAPH_SCHEMA_VERSION = 2
 
 
 class LanguageType(TypeTable, schema=CODEGRAPH_SCHEMA):
@@ -37,6 +45,10 @@ class NodeKindType(TypeTable, schema=CODEGRAPH_SCHEMA):
     TYPE_ALIAS = 10
     PG_TABLE = 11
     DOC_SECTION = 12
+    PG_COLUMN = 13
+    PG_CONSTRAINT = 14
+    ENTRYPOINT = 15
+    SQL_SHAPE = 16
 
 
 class EdgeKindType(TypeTable, schema=CODEGRAPH_SCHEMA):
@@ -48,8 +60,17 @@ class EdgeKindType(TypeTable, schema=CODEGRAPH_SCHEMA):
     EXTENDS = 6
     IMPLEMENTS = 7
     FFI_BINDS = 8
-    QUERIES_TABLE = 9
+    READS_TABLE = 9
     DOCUMENTS = 10
+    WRITES_TABLE = 11
+    READS_COLUMN = 12
+    WRITES_COLUMN = 13
+    FK_REFERENCES = 14
+    WITHIN_CONTEXT = 15
+    USES_ESCAPE_HATCH = 16
+    REGISTERS_IN = 17
+    EXECUTES_SHAPE = 18
+    TYPE_ONLY_IMPORT = 19
 
 
 class ProvenanceType(TypeTable, schema=CODEGRAPH_SCHEMA):
@@ -57,6 +78,77 @@ class ProvenanceType(TypeTable, schema=CODEGRAPH_SCHEMA):
     STRUCTURAL = 2
     FFI_BRIDGE = 3
     DOC_LINK = 4
+    ORM_SCHEMA = 5
+    TYPE_RESOLVED = 6
+    RUNTIME_OBSERVED = 7
+    HEURISTIC = 8
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SymbolMeta:
+    """Typed JSONB payload describing ORM schema, entrypoint, or SQL telemetry metadata."""
+
+    sql_type: str = ""
+    is_pk: bool = False
+    is_fk: bool = False
+    is_unique: bool = False
+    is_nullable: bool = False
+    fk_target: str = ""
+    schema_name: str = ""
+    is_read_only: bool = False
+    is_property: bool = False
+    constraint_kind: str = ""
+    entrypoint_kind: str = ""
+    route_path: str = ""
+    shape_hash: str = ""
+    compiled_sql: str = ""
+    total_branches: int = 0
+    covered_branches: int = 0
+    missed_branches: int = 0
+    executions: int = 0
+
+
+def _meta_str(raw: Mapping[str, object], key: str) -> str:
+    val = raw.get(key)
+    return val if isinstance(val, str) else ""
+
+
+def _meta_bool(raw: Mapping[str, object], key: str) -> bool:
+    val = raw.get(key)
+    return val if isinstance(val, bool) else False
+
+
+def _meta_int(raw: Mapping[str, object], key: str) -> int:
+    val = raw.get(key)
+    return val if isinstance(val, int) and not isinstance(val, bool) else 0
+
+
+def symbol_meta_from_raw(raw: object) -> SymbolMeta:
+    """Hydrate a `SymbolMeta` from a dataclass instance, mapping, or key-value pair sequence."""
+    if isinstance(raw, SymbolMeta):
+        return raw
+    if not isinstance(raw, Mapping):
+        return SymbolMeta()
+    return SymbolMeta(
+        sql_type=_meta_str(raw, "sql_type"),
+        is_pk=_meta_bool(raw, "is_pk"),
+        is_fk=_meta_bool(raw, "is_fk"),
+        is_unique=_meta_bool(raw, "is_unique"),
+        is_nullable=_meta_bool(raw, "is_nullable"),
+        fk_target=_meta_str(raw, "fk_target"),
+        schema_name=_meta_str(raw, "schema_name"),
+        is_read_only=_meta_bool(raw, "is_read_only"),
+        is_property=_meta_bool(raw, "is_property"),
+        constraint_kind=_meta_str(raw, "constraint_kind"),
+        entrypoint_kind=_meta_str(raw, "entrypoint_kind"),
+        route_path=_meta_str(raw, "route_path"),
+        shape_hash=_meta_str(raw, "shape_hash"),
+        compiled_sql=_meta_str(raw, "compiled_sql"),
+        total_branches=_meta_int(raw, "total_branches"),
+        covered_branches=_meta_int(raw, "covered_branches"),
+        missed_branches=_meta_int(raw, "missed_branches"),
+        executions=_meta_int(raw, "executions"),
+    )
 
 
 class CodeRepo(Table, schema=CODEGRAPH_SCHEMA):
@@ -114,6 +206,23 @@ class SymbolNode(Table, schema=CODEGRAPH_SCHEMA):
     start_line: Col[int] = col()
     end_line: Col[int] = col()
     is_exported: Col[bool] = col(default=True)
+    metadata_json: Col[SymbolMeta] = jsonb(default_factory=SymbolMeta)
+    cognitive_complexity: Col[int | None] = col(default=None)
+    param_count: Col[int | None] = col(default=None)
+    hotspot_score: Col[int | None] = col(default=None)
+    search_tsv: Col[TsVector] = generated(mode=GeneratedMode.STORED)
+
+    @classmethod
+    def __generated__(cls) -> tuple[Generated, ...]:
+        doc = (
+            cls.name.concat(" ")
+            .concat(cls.qualified_name)
+            .concat(" ")
+            .concat(cls.file_path)
+            .concat(" ")
+            .concat(cls.signature)
+        )
+        return (Generated(cls.search_tsv, to_tsvector(doc, config="simple")),)
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
@@ -121,6 +230,7 @@ class SymbolNode(Table, schema=CODEGRAPH_SCHEMA):
             Unique(cls.code_workspace_id, cls.symbol_key),
             Index(cls.code_workspace_id, cls.name),
             Index(cls.code_workspace_id, cls.file_path),
+            Index(cls.search_tsv, using=IndexMethod.GIN),
         )
 
 
@@ -135,6 +245,8 @@ class SymbolEdge(Table, schema=CODEGRAPH_SCHEMA):
     edge_kind_type_id: Col[EdgeKindType] = fk(EdgeKindType, on_delete=OnDelete.RESTRICT)
     provenance_type_id: Col[ProvenanceType] = fk(ProvenanceType, on_delete=OnDelete.RESTRICT)
     line: Col[int] = col(default=1)
+    confidence: Col[int] = col(default=100)
+    detail: Col[str] = col(default="")
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:

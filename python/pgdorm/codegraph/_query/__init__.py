@@ -1,5 +1,16 @@
-"""Typed `pgdorm` CoW overlay queries, impact analysis, and workspace sync helper."""
+"""Typed `pgdorm` CoW overlay queries, impact analysis, audit, viz, and workspace sync helper."""
 
+from pgdorm.codegraph._query._audit import (
+    AuditReport,
+    EdgeView,
+    EscapeHatchFinding,
+    ForeignKeyInfo,
+    SchemaInspectResult,
+    TableSchemaInfo,
+    UntransactedWriteFinding,
+    audit_codegraph,
+    inspect_schema,
+)
 from pgdorm.codegraph._query._impact import HUB_FANIN_THRESHOLD, compute_impact, find_affected
 from pgdorm.codegraph._query._inspect import (
     codegraph_status,
@@ -13,29 +24,55 @@ from pgdorm.codegraph._query._spans import FileSpan, merge_file_specs, parse_fil
 from pgdorm.codegraph._query._trace import TraceDirection, TraceResult, TraceStep, trace_path
 from pgdorm.codegraph._query._types import (
     AffectedResult,
+    EscapeHatchRef,
     GraphStatus,
     ImpactResult,
     NeighborGroup,
     NodeDetail,
     SymbolMatch,
     format_callsite_lines,
+    format_health_badges,
     group_neighbors,
     neighbor_label,
+)
+from pgdorm.codegraph._query._viz import (
+    DotEdge,
+    DotNode,
+    GraphvizRunner,
+    VizFormat,
+    VizMode,
+    render_codegraph_viz,
+    render_dot_graph,
+    render_svg_from_dot,
 )
 from pgdorm.codegraph._query._workspace import sync_workspace
 
 __all__ = [
     "HUB_FANIN_THRESHOLD",
     "AffectedResult",
+    "AuditReport",
+    "DotEdge",
+    "DotNode",
+    "EdgeView",
+    "EscapeHatchFinding",
+    "EscapeHatchRef",
     "FileSpan",
+    "ForeignKeyInfo",
     "GraphStatus",
+    "GraphvizRunner",
     "ImpactResult",
     "NeighborGroup",
     "NodeDetail",
+    "SchemaInspectResult",
     "SymbolMatch",
+    "TableSchemaInfo",
     "TraceDirection",
     "TraceResult",
     "TraceStep",
+    "UntransactedWriteFinding",
+    "VizFormat",
+    "VizMode",
+    "audit_codegraph",
     "codegraph_status",
     "compute_impact",
     "explore_area",
@@ -43,11 +80,16 @@ __all__ = [
     "find_callees",
     "find_callers",
     "format_callsite_lines",
+    "format_health_badges",
     "get_node",
     "group_neighbors",
+    "inspect_schema",
     "merge_file_specs",
     "neighbor_label",
     "parse_file_spec",
+    "render_codegraph_viz",
+    "render_dot_graph",
+    "render_svg_from_dot",
     "search_symbols",
     "sync_workspace",
     "trace_path",

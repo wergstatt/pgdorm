@@ -21,7 +21,7 @@ class _FileRec:
 
 def test_codegraph_schema_registry_and_type_tables() -> None:
     assert cg.CODEGRAPH_SCHEMA == "cg"
-    assert cg.CODEGRAPH_SCHEMA_VERSION == 1
+    assert cg.CODEGRAPH_SCHEMA_VERSION == 2
     assert cg.BASE_WORKSPACE == "main"
     assert len(cg.CODEGRAPH_REGISTRY.tables) == 9
     for tbl in cg.CODEGRAPH_REGISTRY.tables:
@@ -32,9 +32,16 @@ def test_codegraph_schema_registry_and_type_tables() -> None:
     assert cg.LanguageType.MARKDOWN == 3
     assert cg.NodeKindType.PG_TABLE == 11
     assert cg.NodeKindType.DOC_SECTION == 12
-    assert cg.EdgeKindType.QUERIES_TABLE == 9
+    assert cg.NodeKindType.PG_COLUMN == 13
+    assert cg.NodeKindType.PG_CONSTRAINT == 14
+    assert cg.NodeKindType.ENTRYPOINT == 15
+    assert cg.NodeKindType.SQL_SHAPE == 16
+    assert cg.EdgeKindType.READS_TABLE == 9
     assert cg.EdgeKindType.DOCUMENTS == 10
+    assert cg.EdgeKindType.WRITES_TABLE == 11
+    assert cg.EdgeKindType.TYPE_ONLY_IMPORT == 19
     assert cg.ProvenanceType.DOC_LINK == 4
+    assert cg.ProvenanceType.HEURISTIC == 8
 
 
 def test_resolve_dsn_explicit_env_and_missing(monkeypatch: pytest.MonkeyPatch) -> None:
