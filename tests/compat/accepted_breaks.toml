@@ -4,5 +4,7 @@
 # Announce each one with a `BREAKING CHANGE:` footer in the commit that introduces it.
 
 [api]
+"EdgeKindType.QUERIES_TABLE" = "Split coarse QUERIES_TABLE into READS_TABLE and WRITES_TABLE in cg schema version 2"
 
 [examples]
+"codegraph_on_postgres.py" = "Uses v0.125.0 EdgeKindType.QUERIES_TABLE, split into READS_TABLE and WRITES_TABLE in v0.126.0"
