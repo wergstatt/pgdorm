@@ -3,6 +3,7 @@
 use super::collect_select_probe;
 use super::lateral::{
     collect_lateral_join_subquery_probes, collect_single_join_on_probes, select_has_grouping,
+    JoinOnProbeCtx,
 };
 use super::{compile_correlated_laterals, CorrelatedLateral, ProbePlan, ProbeStage};
 use crate::ast::{Expr, GroupByItem, SelectItem, SelectStmt};
@@ -134,7 +135,17 @@ pub(super) fn collect_join_and_where_probes(
 ) {
     let (env, outer_env, schema) = env_schema;
     for (idx, j) in stmt.joins.iter().enumerate() {
-        collect_single_join_on_probes(stmt, idx, j, outer_env, schema, catalog, plan);
+        collect_single_join_on_probes(
+            JoinOnProbeCtx {
+                stmt,
+                idx,
+                join: j,
+                outer_env,
+                schema,
+            },
+            catalog,
+            plan,
+        );
         if let Some(lat) = &j.lateral_subquery {
             collect_lateral_join_subquery_probes(
                 stmt,

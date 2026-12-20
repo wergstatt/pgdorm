@@ -244,17 +244,56 @@ pub(super) fn collect_lateral_join_subquery_probes(
     }
 }
 
+pub(super) struct JoinOnProbeCtx<'a, 'b> {
+    pub(super) stmt: &'a SelectStmt,
+    pub(super) idx: usize,
+    pub(super) join: &'a JoinClause,
+    pub(super) outer_env: Option<&'a NullabilityEnv<'b>>,
+    pub(super) schema: &'a SchemaNullability,
+}
+
+fn join_on_pairs_expr(pairs: &[(String, String, String, String)]) -> Option<Expr> {
+    let mut iter = pairs.iter().map(|(lt, lc, rt, rc)| Expr::Binary {
+        left: Box::new(Expr::Column {
+            table: Some(lt.clone()),
+            name: lc.clone(),
+        }),
+        op: BinOp::Eq,
+        right: Box::new(Expr::Column {
+            table: Some(rt.clone()),
+            name: rc.clone(),
+        }),
+    });
+    let first = iter.next()?;
+    Some(iter.fold(first, |acc, rhs| Expr::Binary {
+        left: Box::new(acc),
+        op: BinOp::And,
+        right: Box::new(rhs),
+    }))
+}
+
+fn join_condition_expr(cond: &JoinCondition) -> Option<Expr> {
+    match cond {
+        JoinCondition::On(pairs) => join_on_pairs_expr(pairs),
+        JoinCondition::OnExpr(e) => Some(e.clone()),
+        JoinCondition::Using(_) | JoinCondition::None => None,
+    }
+}
+
 pub(super) fn collect_single_join_on_probes(
-    stmt: &SelectStmt,
-    idx: usize,
-    j: &JoinClause,
-    outer_env: Option<&NullabilityEnv<'_>>,
-    schema: &SchemaNullability,
+    probe_ctx: JoinOnProbeCtx<'_, '_>,
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
 ) {
-    let has_on_expr = matches!(&j.condition, JoinCondition::OnExpr(_));
-    if !has_on_expr && j.extra_filter.is_none() {
+    let JoinOnProbeCtx {
+        stmt,
+        idx,
+        join: j,
+        outer_env,
+        schema,
+    } = probe_ctx;
+    let cond_expr = join_condition_expr(&j.condition);
+    if cond_expr.is_none() && j.extra_filter.is_none() {
         return;
     }
     let base_join_env =
@@ -273,11 +312,14 @@ pub(super) fn collect_single_join_on_probes(
             catalog,
             stage: &mut join_stage,
         };
-        if let JoinCondition::OnExpr(e) = &j.condition {
+        if let Some(e) = &cond_expr {
             extract_pred_tree(e, SqlBranchKind::JoinPredicate, &[], &mut ctx);
         }
         if let Some(extra) = &j.extra_filter {
-            let extra_guards = join_extra_guards(&j.condition);
+            let extra_guards = cond_expr
+                .as_ref()
+                .map(|e| vec![ProbeBool::IsNotFalse(e.clone())])
+                .unwrap_or_default();
             extract_pred_tree(extra, SqlBranchKind::JoinPredicate, &extra_guards, &mut ctx);
         }
     }
@@ -315,36 +357,6 @@ pub(super) fn collect_single_join_on_probes(
         join_stage.gates,
     );
     plan.collect_deferred_subqueries(join_stage.subqueries, stage_idx, schema, catalog);
-}
-
-fn join_extra_guards(cond: &JoinCondition) -> Vec<ProbeBool> {
-    match cond {
-        JoinCondition::On(pairs) if !pairs.is_empty() => {
-            let mut iter = pairs.iter().map(|(lt, lc, rt, rc)| Expr::Binary {
-                left: Box::new(Expr::Column {
-                    table: Some(lt.clone()),
-                    name: lc.clone(),
-                }),
-                op: BinOp::Eq,
-                right: Box::new(Expr::Column {
-                    table: Some(rt.clone()),
-                    name: rc.clone(),
-                }),
-            });
-            if let Some(first) = iter.next() {
-                let combined = iter.fold(first, |acc, rhs| Expr::Binary {
-                    left: Box::new(acc),
-                    op: BinOp::And,
-                    right: Box::new(rhs),
-                });
-                vec![ProbeBool::IsNotFalse(combined)]
-            } else {
-                Vec::new()
-            }
-        }
-        JoinCondition::OnExpr(e) => vec![ProbeBool::IsNotFalse(e.clone())],
-        _ => Vec::new(),
-    }
 }
 
 pub(super) fn select_has_grouping(stmt: &SelectStmt, schema: &SchemaNullability) -> bool {

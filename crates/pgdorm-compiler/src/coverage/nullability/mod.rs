@@ -2,8 +2,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+mod cte_null;
 mod expr_null;
 
+pub(crate) use cte_null::register_cte_nullability;
 pub use expr_null::{expr_can_be_null, is_cte_relation};
 
 use crate::ast::{Expr, FromSource, GroupByItem, JoinClause, JoinKind, SelectStmt};
