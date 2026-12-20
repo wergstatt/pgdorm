@@ -21,3 +21,4 @@ mod probes_abort_recovery;
 mod probes_pipeline;
 mod probes_streams;
 mod probes_tx_recovery;
+mod sasl_and_stream_errors;
