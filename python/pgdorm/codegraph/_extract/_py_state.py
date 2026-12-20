@@ -70,6 +70,7 @@ class PyAcc:
     local_keys: dict[str, str] = field(default_factory=dict)
     pg_table_bases: set[str] = field(default_factory=set)
     pg_base_schemas: dict[str, str] = field(default_factory=dict)
+    external_pg_bases: dict[str, str] = field(default_factory=dict)
     str_consts: dict[str, str] = field(default_factory=dict)
     explicit_all: set[str] = field(default_factory=set)
     has_all: bool = False

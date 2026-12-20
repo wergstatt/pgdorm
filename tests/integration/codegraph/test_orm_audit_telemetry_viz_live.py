@@ -575,3 +575,78 @@ async def test_fastapi_closures_multiwrite_and_migration_guardrails_live(
     mcp_text = mcp_resp["result"]["content"][0]["text"]
     assert "duplicate_tables=1" in mcp_text
     assert "live_models_in_migrations=4" in mcp_text
+
+
+async def test_cross_file_abstract_table_inheritance_and_incremental_sync_live(
+    pg_db: TestDB, tmp_path: Path
+) -> None:
+    pool = pg_db
+    repo = tmp_path / "dorm_repo"
+    pkg = repo / "python" / "dorm"
+    migs = pkg / "migrations"
+    migs.mkdir(parents=True)
+    (repo / "pyproject.toml").write_text(
+        '[tool.pyright]\nextraPaths = ["python"]\n', encoding="utf-8"
+    )
+    (pkg / "__init__.py").write_text(
+        'from dorm._bases import DeskTable\n__all__ = ["DeskTable"]\n', encoding="utf-8"
+    )
+    (pkg / "_bases.py").write_text(
+        "import pgdorm as pg\n\n"
+        'class DeskTable(pg.Table, abstract=True, schema="desk"):\n'
+        "    pass\n",
+        encoding="utf-8",
+    )
+    (pkg / "desk.py").write_text(
+        "import pgdorm as pg\n"
+        "from dorm import DeskTable\n\n"
+        "class Guest(DeskTable):\n"
+        "    guest_id: pg.Col[int] = pg.pk()\n"
+        "    email: pg.Col[str] = pg.col(unique=True)\n\n"
+        "class Booking(DeskTable):\n"
+        "    booking_id: pg.Col[int] = pg.pk()\n"
+        "    guest_id: pg.Col[int] = pg.fk(Guest)\n",
+        encoding="utf-8",
+    )
+    (pkg / "legacy_desk.py").write_text(
+        "import pgdorm as pg\n"
+        "from dorm._bases import DeskTable\n\n"
+        "class Guest(DeskTable):\n"
+        "    guest_id: pg.Col[int] = pg.pk()\n",
+        encoding="utf-8",
+    )
+    (migs / "m0001_seed.py").write_text(
+        "from dorm.desk import Guest\n\ndef run():\n    return Guest\n",
+        encoding="utf-8",
+    )
+
+    await cg.init_codegraph(pool)
+    await cg.sync_workspace(pool, repo, repo_key="dorm", workspace="main")
+
+    schema_res = await cg.inspect_schema(pool, "Guest", repo_key="dorm")
+    desk_guest = next(t for t in schema_res.tables if t.table.file_path == "python/dorm/desk.py")
+    assert desk_guest.table.metadata.schema_name == "desk"
+    assert [c.name for c in desk_guest.columns] == ["guest_id", "email"]
+    assert [fk.source_table for fk in desk_guest.incoming_fks] == ["dorm.desk.Booking"]
+
+    audit = await cg.audit_codegraph(pool, repo_key="dorm")
+    assert [(d.schema_name, d.table_name) for d in audit.duplicate_tables] == [("desk", "guest")]
+    assert any(
+        m.kind == "live_model_import" and m.target == "dorm.desk.Guest"
+        for m in audit.live_models_in_migrations
+    )
+
+    # Incremental overlay sync adding a new subclass while _bases.py stays unchanged in main.
+    (pkg / "vip.py").write_text(
+        "import pgdorm as pg\n"
+        "from dorm import DeskTable\n\n"
+        "class VipGuest(DeskTable):\n"
+        "    vip_id: pg.Col[int] = pg.pk()\n"
+        "    badge: pg.Col[str] = pg.col()\n",
+        encoding="utf-8",
+    )
+    await cg.sync_workspace(pool, repo, repo_key="dorm", workspace="ws-vip")
+    vip_schema = await cg.inspect_schema(pool, "VipGuest", repo_key="dorm", workspace="ws-vip")
+    assert len(vip_schema.tables) == 1
+    assert vip_schema.tables[0].table.metadata.schema_name == "desk"
+    assert [c.name for c in vip_schema.tables[0].columns] == ["vip_id", "badge"]

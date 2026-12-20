@@ -12,6 +12,7 @@ from pgdorm.codegraph._extract._linker import (
     ingest_python_facade,
     link_edges,
     new_repo_state,
+    promote_cross_file_tables,
     record_api_short_name,
 )
 from pgdorm.codegraph._extract._py_extract import detect_python_roots, extract_python_details
@@ -69,6 +70,8 @@ def _seed_python_symbol(
         return
     st.py_symbols[sym.qualified_name] = sym.symbol_key
     st.py_sym_keys.add(sym.symbol_key)
+    if sym.kind_id == NodeKind.PG_TABLE or sym.is_abstract_table:
+        st.py_pg_bases[sym.symbol_key] = sym.schema_name
     is_exported = not sym.name.startswith("_")
     record_api_short_name(
         st.api_short_names, sym.qualified_name, sym.name, sym.symbol_key, is_exported
@@ -163,6 +166,7 @@ def extract_incremental(
     _load_facades(resolved_root, py_roots, changed_rels, st)
     for rel, raw, mtime_ns in changed:
         ingest_file_content(rel, raw.decode("utf-8", errors="replace"), mtime_ns, py_roots, st)
+    promote_cross_file_tables(py_roots, st)
     linked = link_edges(st.raw_edges, st)
     if st.rs_details:
         pyi_map = build_pyi_map(st.py_details)

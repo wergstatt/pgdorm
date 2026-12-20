@@ -104,6 +104,10 @@ class SeedSymbolProto(Protocol):
     def name(self) -> str: ...
     @property
     def qualified_name(self) -> str: ...
+    @property
+    def schema_name(self) -> str: ...
+    @property
+    def is_abstract_table(self) -> bool: ...
 
 
 class DeltaBatchProto(Protocol):
@@ -154,6 +158,8 @@ class SeedSymbolSeed:
     language_id: int
     name: str
     qualified_name: str
+    schema_name: str = ""
+    is_abstract_table: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

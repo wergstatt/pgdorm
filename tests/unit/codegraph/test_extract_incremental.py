@@ -305,3 +305,74 @@ def test_edge_cases_for_branch_completeness(tmp_path: Path) -> None:
         )
         is None
     )
+
+
+def test_incremental_promotes_cross_file_abstract_table_from_seed(tmp_path: Path) -> None:
+    _ext = importlib.import_module("pgdorm.codegraph._extract")
+    ExistingFileMeta = _ext.ExistingFileMeta
+    NodeKind = _ext.NodeKind
+    SeedSymbol = _ext.SeedSymbol
+    extract_incremental = _ext.extract_incremental
+    extract_repository = _ext.extract_repository
+
+    pkg = tmp_path / "python" / "dorm"
+    pkg.mkdir(parents=True)
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.pyright]\nextraPaths = ["python"]\n', encoding="utf-8"
+    )
+    (pkg / "__init__.py").write_text(
+        'from dorm._bases import DeskTable\n__all__ = ["DeskTable"]\n', encoding="utf-8"
+    )
+    (pkg / "_bases.py").write_text(
+        "import pgdorm as pg\n\n"
+        'class DeskTable(pg.Table, abstract=True, schema="desk"):\n'
+        "    pass\n",
+        encoding="utf-8",
+    )
+    (pkg / "desk.py").write_text(
+        "import pgdorm as pg\n"
+        "from dorm import DeskTable\n\n"
+        "class Guest(DeskTable):\n"
+        "    guest_id: pg.Col[int] = pg.pk()\n",
+        encoding="utf-8",
+    )
+    full = extract_repository(tmp_path)
+    meta = {
+        f.file_path: ExistingFileMeta(
+            file_path=f.file_path,
+            content_hash=f.content_hash,
+            size_bytes=f.size_bytes,
+            mtime_ns=f.mtime_ns,
+            language_id=f.language_id,
+        )
+        for f in full.files
+    }
+    seeds = [
+        SeedSymbol(
+            file_path=s.file_path,
+            symbol_key=s.symbol_key,
+            kind_id=s.kind_id,
+            language_id=s.language_id,
+            name=s.name,
+            qualified_name=s.qualified_name,
+            schema_name=str(dict(s.metadata).get("schema_name", "")),
+            is_abstract_table=dict(s.metadata).get("is_abstract_table") is True,
+        )
+        for s in full.symbols
+    ]
+
+    # Edit only a new/modified subclass file while _bases.py and __init__.py stay unchanged.
+    (pkg / "vip.py").write_text(
+        "import pgdorm as pg\n"
+        "from dorm import DeskTable\n\n"
+        "class VipGuest(DeskTable):\n"
+        "    vip_id: pg.Col[int] = pg.pk()\n"
+        "    badge: pg.Col[str] = pg.col()\n",
+        encoding="utf-8",
+    )
+    inc = extract_incremental(tmp_path, existing_files=meta, seed_symbols=seeds)
+    assert {f.file_path for f in inc.changed_files} == {"python/dorm/vip.py"}
+    by_q = {s.qualified_name: s for s in inc.symbols}
+    assert by_q["dorm.vip.VipGuest"].kind_id == NodeKind.PG_TABLE
+    assert ("schema_name", "desk") in by_q["dorm.vip.VipGuest"].metadata
+    assert by_q["dorm.vip.VipGuest.badge"].kind_id == NodeKind.PG_COLUMN
