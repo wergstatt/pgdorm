@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Self, assert_never, overload
+from typing import Literal, Self, assert_never, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind
@@ -14,7 +14,6 @@ from pgdorm.model import (
     Table,
 )
 from pgdorm.query._clauses import (
-    CrossJoin,
     CteJoinCol,
     CteJoinKey,
     CteTarget,
@@ -25,7 +24,6 @@ from pgdorm.query._clauses import (
     JoinSpec,
     JoinSugarMixin,
     LateralSubquery,
-    OnExprJoin,
     Projection,
     SeekCursorVal,
     SelectedCols,
@@ -37,6 +35,7 @@ from pgdorm.query._clauses import (
     build_cte_join,
     build_include_spec,
     build_lateral_join,
+    build_non_table_join,
     build_seek_predicate,
     build_semi_join,
     build_table_join,
@@ -57,30 +56,28 @@ class SelectClausesMixin(JoinSugarMixin):
 
     def join(
         self,
-        target: AnyTable | UnnestSource,
+        target: AnyTable | UnnestSource | CteTarget,
         *,
         kind: JoinKind = JoinKind.INNER,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         on: BoolPredicate | None = None,
         require_using: bool = False,
     ) -> Self:
-        if isinstance(target, UnnestSource):
-            if via is not None or require_using:
-                raise QueryBuildError(
-                    "Joining an UnnestSource does not support via= or require_using="
-                )
-            on_expr = opt_bool_pred(on, context="Select.join(on=...)")
-            if on_expr is None and kind is not JoinKind.CROSS:
-                raise QueryBuildError(
-                    "Joining an UnnestSource requires on=<predicate> or kind=JoinKind.CROSS"
-                )
-            pred = OnExprJoin(expr=on_expr) if on_expr is not None else CrossJoin()
-            spec = JoinSpec(kind=kind, target=target, predicate=pred)
+        if isinstance(target, UnnestSource) or getattr(target, "__pg_is_cte__", False):
+            # typing-boundary: __pg_is_cte__ sentinel narrows CteTarget without Protocol MRO walk
+            spec = build_non_table_join(
+                self._source,
+                target,  # ty: ignore[invalid-argument-type]
+                kind=kind,
+                via=via,
+                on=on,
+                require_using=require_using,
+            )
             return replace(self, _joins=(*self._joins, spec))
         spec = build_table_join(
             self._source,
             self._joins,
-            target,
+            target,  # ty: ignore[invalid-argument-type]
             kind=kind,
             via=via,
             on=on,
@@ -90,9 +87,9 @@ class SelectClausesMixin(JoinSugarMixin):
 
     def left_join(
         self,
-        target: AnyTable | UnnestSource,
+        target: AnyTable | UnnestSource | CteTarget,
         *,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         on: BoolPredicate | None = None,
         require_using: bool = False,
     ) -> Self:
@@ -103,7 +100,7 @@ class SelectClausesMixin(JoinSugarMixin):
         target: AnyTable,
         *,
         negated: bool,
-        via: ColBase | tuple[ColBase, ...] | None,
+        via: ColBase | Sequence[ColBase] | None,
         on: BoolPredicate | None,
         where: BoolPredicate | None,
     ) -> Self:
@@ -121,7 +118,7 @@ class SelectClausesMixin(JoinSugarMixin):
         self,
         target: AnyTable,
         *,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         on: BoolPredicate | None = None,
         where: BoolPredicate | None = None,
     ) -> Self:
@@ -131,7 +128,7 @@ class SelectClausesMixin(JoinSugarMixin):
         self,
         target: AnyTable,
         *,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         on: BoolPredicate | None = None,
         where: BoolPredicate | None = None,
     ) -> Self:
@@ -178,6 +175,23 @@ class SelectClausesMixin(JoinSugarMixin):
     def join_cte(
         self,
         target: CteTarget,
+        *,
+        on: BoolPredicate,
+        kind: JoinKind = JoinKind.INNER,
+    ) -> Self: ...
+
+    @overload
+    def join_cte(
+        self,
+        target: CteTarget,
+        *,
+        kind: Literal[JoinKind.CROSS],
+    ) -> Self: ...
+
+    @overload
+    def join_cte(
+        self,
+        target: CteTarget,
         left: CteJoinKey,
         right: CteJoinKey,
         *,
@@ -199,10 +213,10 @@ class SelectClausesMixin(JoinSugarMixin):
         left: CteJoinKey | None = None,
         right: CteJoinKey | None = None,
         *,
-        on: Sequence[tuple[CteJoinCol, CteJoinCol]] | None = None,
+        on: BoolPredicate | Sequence[tuple[CteJoinCol, CteJoinCol]] | None = None,
         kind: JoinKind = JoinKind.INNER,
     ) -> Self:
-        """Join a transient `Cte` or recursive `CteRef` on one or more column pairs."""
+        """Join a transient `Cte` or recursive `CteRef` on a predicate, key pair, or CROSS."""
         spec = build_cte_join(target, left, right, on=on, kind=kind)
         return replace(self, _joins=(*self._joins, spec))
 

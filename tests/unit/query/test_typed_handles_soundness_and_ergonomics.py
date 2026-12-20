@@ -264,6 +264,8 @@ def test_typed_cte_and_lateral_handles_validation_and_recursive_props() -> None:
     )
     assert w_xmin[pg.xmin(FrontDeskNote)]._pg_type == "xid"
 
+    from pgdorm.query import CycleClause, SearchClause
+
     # Recursive CTE search/cycle properties & validation
     depth_alias = pg.lit(0).alias("depth")
     rec = pg.recursive_cte(
@@ -274,8 +276,12 @@ def test_typed_cte_and_lateral_handles_validation_and_recursive_props() -> None:
             .join_cte(r, Region.parent_region_id, r[Region.region_id])
             .columns(Region.region_id, Region.name, (r[depth_alias] + 1).alias("depth"))
         ),
-        search=(pg.enums.SearchOrder.DEPTH, (Region.name, depth_alias), "ord_col"),
-        cycle=((Region.region_id,), "is_cyc", "cyc_path"),
+        search=SearchClause(
+            order=pg.enums.SearchOrder.DEPTH,
+            by=(Region.name, depth_alias),
+            set_col="ord_col",
+        ),
+        cycle=CycleClause(columns=Region.region_id, set_col="is_cyc", using_col="cyc_path"),
     )
     assert rec.search_col.name == "ord_col"
     assert rec.cycle_flag.name == "is_cyc"
@@ -298,32 +304,50 @@ def test_typed_cte_and_lateral_handles_validation_and_recursive_props() -> None:
     with pytest.raises(pg.QueryBuildError, match="has no CYCLE clause"):
         _ = plain_cte.cycle_path
 
-    # Invalid search/cycle keys & colliding extra column names
+    # Invalid SearchClause / CycleClause keys, empty/duplicate output names, and raw tuple rejection
     with pytest.raises(pg.QueryBuildError, match="expects Col, aliased Expr"):
+        SearchClause(order=pg.enums.SearchOrder.DEPTH, by=("  ",), set_col="ord_col")
+    with pytest.raises(pg.QueryBuildError, match="expects Col, aliased Expr"):
+        SearchClause(
+            order=pg.enums.SearchOrder.DEPTH,
+            by=123,  # ty: ignore[invalid-argument-type]
+            set_col="ord_col",
+        )
+    with pytest.raises(pg.QueryBuildError, match="at least one column"):
+        SearchClause(order=pg.enums.SearchOrder.DEPTH, by=(), set_col="ord_col")
+    with pytest.raises(pg.QueryBuildError, match="non-empty output column"):
+        SearchClause(order=pg.enums.SearchOrder.DEPTH, by=Region.region_id, set_col="  ")
+    with pytest.raises(pg.QueryBuildError, match="non-empty output column"):
+        CycleClause(columns=Region.region_id, set_col="  ")
+    with pytest.raises(pg.QueryBuildError, match="non-empty output column"):
+        CycleClause(columns=Region.region_id, using_col="  ")
+    with pytest.raises(pg.QueryBuildError, match="must differ"):
+        CycleClause(columns=Region.region_id, set_col="dup", using_col="dup")
+    with pytest.raises(TypeError, match="SearchClause"):
         pg.recursive_cte(
-            "bad_k",
+            "bad_raw_search",
             pg.select(Region).columns(Region.region_id),
             lambda _r: pg.select(Region).columns(Region.region_id),
-            search=(pg.enums.SearchOrder.DEPTH, ("  ",), "ord_col"),
+            search=(pg.enums.SearchOrder.DEPTH, (Region.region_id,), "ord_col"),  # ty: ignore[invalid-argument-type]
+        )
+    with pytest.raises(TypeError, match="CycleClause"):
+        pg.recursive_cte(
+            "bad_raw_cycle",
+            pg.select(Region).columns(Region.region_id),
+            lambda _r: pg.select(Region).columns(Region.region_id),
+            cycle=((Region.region_id,), "is_cyc", "path"),  # ty: ignore[invalid-argument-type]
         )
     with pytest.raises(pg.QueryBuildError, match="is not projected by base query"):
         pg.recursive_cte(
             "bad_missing",
             pg.select(Region).columns(Region.region_id),
             lambda _r: pg.select(Region).columns(Region.region_id),
-            cycle=((Region.name,), "is_cyc", "path"),
-        )
-    with pytest.raises(pg.QueryBuildError, match="non-empty output column name"):
-        pg.recursive_cte(
-            "bad_out",
-            pg.select(Region).columns(Region.region_id),
-            lambda _r: pg.select(Region).columns(Region.region_id),
-            search=(pg.enums.SearchOrder.DEPTH, (Region.region_id,), "  "),
+            cycle=CycleClause(columns=(Region.name,), set_col="is_cyc", using_col="path"),
         )
     with pytest.raises(pg.QueryBuildError, match="collides with an existing projected column"):
         pg.recursive_cte(
             "bad_collide",
             pg.select(Region).columns(Region.region_id),
             lambda _r: pg.select(Region).columns(Region.region_id),
-            cycle=((Region.region_id,), "region_id", "path"),
+            cycle=CycleClause(columns=(Region.region_id,), set_col="region_id", using_col="path"),
         )

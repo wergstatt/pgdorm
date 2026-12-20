@@ -1,4 +1,4 @@
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from pgdorm.enums import JoinKind
@@ -140,13 +140,13 @@ def _via_parent_hint(
 
 def _filter_via_candidates(
     candidates: list[_FkCandidate],
-    via: ColBase | tuple[ColBase, ...],
+    via: ColBase | Sequence[ColBase],
     existing_tables: tuple[AnyTable, ...],
     target_qual: str,
 ) -> list[_FkCandidate]:
     via_cols = (via,) if isinstance(via, ColBase) else tuple(via)
     if not via_cols or not all(isinstance(c, ColBase) for c in via_cols):
-        raise TypeError("join(via=...) expects a Col or non-empty tuple of Col references")
+        raise TypeError("join(via=...) expects a Col or non-empty sequence of Col references")
     qualifiers = {c.qualifier for c in via_cols}
     if len(qualifiers) != 1:
         raise JoinLintError("join(via=...) columns must belong to a single table")
@@ -186,7 +186,7 @@ def resolve_join(
     target: AnyTable,
     *,
     kind: JoinKind,
-    via: ColBase | tuple[ColBase, ...] | None = None,
+    via: ColBase | Sequence[ColBase] | None = None,
     require_using: bool,
     prefer_using: bool = True,
     coalesced_using_cols: tuple[str, ...] = (),

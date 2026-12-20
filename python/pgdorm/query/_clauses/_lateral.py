@@ -34,6 +34,7 @@ from pgdorm.query._clauses._joins import (
     SelectSubquery,
     SemiJoinSpec,
     TableSource,
+    UnnestSource,
     UsingJoin,
     opt_bool_pred,
     pairs_expr,
@@ -206,7 +207,7 @@ def build_table_join(
     target: AnyTable,
     *,
     kind: JoinKind,
-    via: ColBase | tuple[ColBase, ...] | None,
+    via: ColBase | Sequence[ColBase] | None,
     on: BoolPredicate | None,
     require_using: bool,
     prefer_using: bool = True,
@@ -276,7 +277,7 @@ def build_semi_join(
     target: AnyTable,
     *,
     negated: bool,
-    via: ColBase | tuple[ColBase, ...] | None,
+    via: ColBase | Sequence[ColBase] | None,
     on: BoolPredicate | None,
 ) -> SemiJoinSpec:
     if not getattr(target, "__pg_is_cte__", False):
@@ -307,12 +308,44 @@ def build_semi_join(
     )
 
 
+def build_non_table_join(
+    source: FromSource,
+    target: UnnestSource | CteTarget,
+    *,
+    kind: JoinKind,
+    via: ColBase | Sequence[ColBase] | None,
+    on: BoolPredicate | None,
+    require_using: bool,
+) -> JoinSpec:
+    """Build a join against an `UnnestSource` or `CteTarget` using unified `on=` / `CROSS` rules."""
+    if isinstance(source, ScalarSource):
+        raise TypeError("Cannot join onto a table-less Select")
+    _require_enum(kind, JoinKind, param="kind")
+    is_unnest = isinstance(target, UnnestSource)
+    label = "an UnnestSource" if is_unnest else "a Cte"
+    if via is not None or require_using:
+        raise QueryBuildError(f"Joining {label} does not support via= or require_using=")
+    on_expr = opt_bool_pred(on, context="Select.join(on=...)")
+    if kind is JoinKind.CROSS:
+        if on_expr is not None:
+            raise QueryBuildError("CROSS JOIN cannot specify on=")
+        pred: JoinPredicate = CrossJoin()
+    else:
+        if on_expr is None:
+            raise QueryBuildError(f"Joining {label} requires on=<predicate> or kind=JoinKind.CROSS")
+        pred = OnExprJoin(expr=on_expr)
+    join_target: UnnestSource | CteSource = (
+        target if is_unnest else CteSource(name=target.name, target=target)
+    )
+    return JoinSpec(kind=kind, target=join_target, predicate=pred)
+
+
 def build_cte_join(
     target: CteTarget,
     left: CteJoinKey | None,
     right: CteJoinKey | None,
     *,
-    on: Sequence[tuple[CteJoinCol, CteJoinCol]] | None,
+    on: BoolPredicate | Sequence[tuple[CteJoinCol, CteJoinCol]] | None,
     kind: JoinKind,
 ) -> JoinSpec:
     _require_enum(kind, JoinKind, param="kind")
@@ -320,6 +353,29 @@ def build_cte_join(
         raise TypeError(
             "Select.join_cte(...) only accepts a Cte or CteRef target; "
             "use .join(Table) for foreign-key table joins."
+        )
+    if kind is JoinKind.CROSS:
+        if left is not None or right is not None or on is not None:
+            raise QueryBuildError("CROSS JOIN cannot specify left/right or on=")
+        return JoinSpec(
+            kind=JoinKind.CROSS,
+            target=CteSource(name=target.name, target=target),
+            predicate=CrossJoin(),
+        )
+    if isinstance(on, (str, bytes, bytearray)):
+        raise TypeError(
+            "Select.join_cte(on=...) expects a boolean Expr or sequence of column pairs, "
+            f"got {type(on).__name__}"
+        )
+    if on is not None and not isinstance(on, Sequence):
+        if left is not None or right is not None:
+            raise QueryBuildError("Select.join_cte(...) accepts (left, right) or on=..., not both")
+        on_expr = opt_bool_pred(on, context="Select.join_cte(on=...)")
+        assert on_expr is not None
+        return JoinSpec(
+            kind=kind,
+            target=CteSource(name=target.name, target=target),
+            predicate=OnExprJoin(expr=on_expr),
         )
     pairs = normalize_cte_join_pairs(target, left, right, on)
     return JoinSpec(

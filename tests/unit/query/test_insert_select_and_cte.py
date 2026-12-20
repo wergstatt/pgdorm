@@ -143,6 +143,10 @@ def test_multi_column_join_cte_and_validation() -> None:
         )
     with pytest.raises(pg.QueryBuildError, match="at least one column pair"):
         pg.select(DoorEvent).join_cte(counts, on=[])
+    with pytest.raises(TypeError, match=r"Select\.join_cte\(on=\.\.\.\)"):
+        pg.select(DoorEvent).join_cte(counts, on="bad_str")  # ty: ignore[no-matching-overload]
+    with pytest.raises(TypeError, match=r"Select\.join_cte\(on=\.\.\.\)"):
+        pg.select(DoorEvent).join_cte(counts, on=b"bad")  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="requires"):
         pg.select(DoorEvent).join_cte(counts)  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="non-empty and equal"):
@@ -151,6 +155,79 @@ def test_multi_column_join_cte_and_validation() -> None:
         )
     with pytest.raises(TypeError, match="Unsupported right join column"):
         pg.select(DoorEvent).join_cte(counts, DoorEvent.badge_code, "")
+
+    # Unified join-key conventions: join_cte(on=BoolPredicate), CROSS, and Select.join(cte)
+    q_pred = pg.compile(
+        pg.with_(
+            counts,
+            query=pg.select(DoorEvent).join_cte(
+                counts,
+                on=(DoorEvent.badge_code == counts[DoorEvent.badge_code])
+                & (DoorEvent.room_id == counts[DoorEvent.room_id]),
+                kind=pg.enums.JoinKind.LEFT,
+            ),
+        )
+    )
+    assert "LEFT JOIN counts ON" in q_pred.sql
+    assert "door_event.badge_code = counts.badge_code" in q_pred.sql
+
+    q_cross_cte = pg.compile(
+        pg.with_(
+            counts,
+            query=pg.select(DoorEvent).join_cte(counts, kind=pg.enums.JoinKind.CROSS),
+        )
+    )
+    assert "CROSS JOIN counts" in q_cross_cte.sql
+
+    q_join_cte_direct = pg.compile(
+        pg.select(DoorEvent).join(
+            counts,
+            on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
+        )
+    )
+    assert "JOIN counts ON door_event.badge_code = counts.badge_code" in q_join_cte_direct.sql
+
+    q_left_cte_direct = pg.compile(
+        pg.select(DoorEvent).left_join(
+            counts,
+            on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
+        )
+    )
+    assert "LEFT JOIN counts ON door_event.badge_code = counts.badge_code" in q_left_cte_direct.sql
+
+    q_cross_direct = pg.compile(pg.select(DoorEvent).join(counts, kind=pg.enums.JoinKind.CROSS))
+    assert "CROSS JOIN counts" in q_cross_direct.sql
+
+    u_src = pg.unnest(code=["A", "B"])
+    with pytest.raises(pg.QueryBuildError, match="CROSS JOIN cannot specify on="):
+        pg.select(DoorEvent).join(
+            u_src, kind=pg.enums.JoinKind.CROSS, on=DoorEvent.badge_code == u_src.code
+        )
+    with pytest.raises(pg.QueryBuildError, match="CROSS JOIN cannot specify on="):
+        pg.select(DoorEvent).join(
+            counts,
+            kind=pg.enums.JoinKind.CROSS,
+            on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
+        )
+    with pytest.raises(pg.QueryBuildError, match="CROSS JOIN cannot specify"):
+        pg.select(DoorEvent).join_cte(
+            counts,
+            kind=pg.enums.JoinKind.CROSS,
+            on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
+        )
+    with pytest.raises(pg.QueryBuildError, match="not both"):
+        pg.select(DoorEvent).join_cte(  # ty: ignore[no-matching-overload]
+            counts,
+            DoorEvent.badge_code,
+            counts[DoorEvent.badge_code],
+            on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
+        )
+    with pytest.raises(pg.QueryBuildError, match="does not support via= or require_using="):
+        pg.select(DoorEvent).join(counts, via=DoorEvent.room_id)
+    with pytest.raises(TypeError, match="table-less Select"):
+        pg.select_expr(pg.lit(1)).join(counts, kind=pg.enums.JoinKind.CROSS)
+    with pytest.raises(TypeError, match="float seconds or timedelta"):
+        pg.select(DoorEvent).timeout(True)
 
 
 def test_eight_column_select_and_server_json_wrapping() -> None:
