@@ -68,6 +68,7 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
             table: "booking".into(),
             alias: Some("b".into()),
             is_cte_ref: false,
+            unnest: None,
         }],
         filter: Some(Expr::Binary {
             left: Box::new(col(Some("room"), "room_id")),
@@ -103,6 +104,7 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
             table: "booking".into(),
             alias: Some("b".into()),
             is_cte_ref: false,
+            unnest: None,
         }],
         filter: Some(Expr::Binary {
             left: Box::new(col(Some("room"), "room_id")),

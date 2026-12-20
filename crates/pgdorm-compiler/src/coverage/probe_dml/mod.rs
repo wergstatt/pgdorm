@@ -30,7 +30,9 @@ fn register_from_tables(
     active_ctes: &[String],
 ) {
     for ft in tables {
-        if ft.is_cte_ref || is_cte_relation(ft.schema.as_deref(), &ft.table, active_ctes) {
+        if let Some(u) = &ft.unnest {
+            env.shadowed_relations.insert(u.alias.clone());
+        } else if ft.is_cte_ref || is_cte_relation(ft.schema.as_deref(), &ft.table, active_ctes) {
             let rel = ft.alias.as_deref().unwrap_or(&ft.table).to_owned();
             env.shadowed_relations.insert(rel.clone());
             env.cte_aliases.insert(rel, ft.table.clone());

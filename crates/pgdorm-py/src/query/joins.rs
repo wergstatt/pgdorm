@@ -12,11 +12,13 @@ use crate::query::specs::{PyGroupBySpec, PyUnnestSpec};
 use crate::query::PyCompiledQuery;
 
 #[derive(FromPyObject)]
-pub(super) struct PyFromTableSpec {
+pub(super) struct PyFromTableSpec<'py> {
     pub(super) schema: Option<String>,
     pub(super) table: String,
     pub(super) alias: Option<String>,
     pub(super) is_cte_ref: bool,
+    #[pyo3(default)]
+    pub(super) unnest: Option<PyUnnestSpec<'py>>,
 }
 
 #[derive(FromPyObject)]
@@ -59,15 +61,21 @@ pub(super) fn parse_unnest_table(spec: PyUnnestSpec<'_>) -> PyResult<UnnestTable
     })
 }
 
-pub(super) fn parse_from_tables(tables: Option<Vec<PyFromTableSpec>>) -> Vec<FromTable> {
+pub(super) fn parse_from_tables(
+    tables: Option<Vec<PyFromTableSpec<'_>>>,
+) -> PyResult<Vec<FromTable>> {
     tables
         .unwrap_or_default()
         .into_iter()
-        .map(|t| FromTable {
-            schema: t.schema,
-            table: t.table,
-            alias: t.alias,
-            is_cte_ref: t.is_cte_ref,
+        .map(|t| {
+            let unnest = t.unnest.map(parse_unnest_table).transpose()?;
+            Ok(FromTable {
+                schema: t.schema,
+                table: t.table,
+                alias: t.alias,
+                is_cte_ref: t.is_cte_ref,
+                unnest,
+            })
         })
         .collect()
 }

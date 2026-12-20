@@ -74,6 +74,7 @@ fn golden_multi_table_update_and_delete() {
             table: "candidate".into(),
             alias: None,
             is_cte_ref: false,
+            unnest: None,
         }],
         filter: Some(Expr::Binary {
             left: Box::new(col(Some("job"), "job_id")),
@@ -98,6 +99,7 @@ fn golden_multi_table_update_and_delete() {
             table: "old_batch".into(),
             alias: Some("b".into()),
             is_cte_ref: false,
+            unnest: None,
         }],
         filter: Some(Expr::Binary {
             left: Box::new(col(Some("job"), "batch_id")),

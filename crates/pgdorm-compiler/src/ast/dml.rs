@@ -4,7 +4,7 @@ use pgdorm_ir::{PgType, Value};
 
 use crate::compose::QueryAst;
 
-use super::{sql_enum, DmlOrigin, Expr, SelectStmt};
+use super::{sql_enum, DmlOrigin, Expr, SelectStmt, UnnestTable};
 
 /// Projection item inside a `RETURNING` clause (including PG 18 `OLD` / `NEW`!).
 #[derive(Debug, Clone, PartialEq)]
@@ -119,13 +119,14 @@ pub struct InsertFromSelectStmt {
     pub tag: Option<String>,
 }
 
-/// Table or CTE relation referenced in `UPDATE ... FROM` or `DELETE ... USING`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Table, CTE, or `UNNEST(...)` relation referenced in `UPDATE ... FROM` or `DELETE ... USING`.
+#[derive(Debug, Clone, PartialEq)]
 pub struct FromTable {
     pub schema: Option<String>,
     pub table: String,
     pub alias: Option<String>,
     pub is_cte_ref: bool,
+    pub unnest: Option<UnnestTable>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

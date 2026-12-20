@@ -17,6 +17,10 @@ pub(crate) fn write_from_tables(w: &mut SqlWriter, kw: &str, tables: &[FromTable
     }
     w.push_str(kw);
     w.write_sep(tables, ", ", |w, t| {
+        if let Some(u) = &t.unnest {
+            crate::emit::select::write_unnest_table(w, u);
+            return;
+        }
         let eff_schema = t.schema.as_deref().or(if t.is_cte_ref {
             None
         } else {
