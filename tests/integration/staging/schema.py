@@ -4,7 +4,7 @@ import pgdorm as pg
 from tests.test_support.dorm import Code, Country, Money
 
 
-class StageDormitoryDeleteRows(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
+class StageDormitoryDeleteRows(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
     """Session-scoped temp table for testing zero-catalog-churn ON COMMIT DELETE ROWS."""
 
     code: pg.Col[Code]

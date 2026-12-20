@@ -53,10 +53,10 @@ from pgdorm.query._clauses import (
     extract_table_columns,
     is_col_omitted,
 )
+from pgdorm.query._compile._compile_ddl import resolve_schema
 from pgdorm.query._compile._compile_joins import (
     and_filter,
     relation_filter,
-    resolve_schema,
 )
 from pgdorm.query._compile._compile_select import compile_select, compile_table_select
 

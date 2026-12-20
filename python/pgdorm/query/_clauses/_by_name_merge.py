@@ -15,10 +15,10 @@ from pgdorm.model import (
     UnsetType,
 )
 from pgdorm.query._clauses._funcs import excluded
+from pgdorm.query._clauses._projection import pg_type_family
 from pgdorm.query._clauses._select_cols import (
     CurrvalRef,
     UpdateValue,
-    pg_type_family,
 )
 
 type InsertOverrideValue = PgValue | ExprBase | CurrvalRef | ParamRefBase | UnsetType

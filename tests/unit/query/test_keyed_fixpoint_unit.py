@@ -40,7 +40,7 @@ def test_validate_keyed_state_table_guardrails() -> None:
         validate_keyed_state_table(CoreTable, PoolMode.DIRECT)
     with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table"):
         validate_keyed_state_table(cast(type[pg.Table], object), PoolMode.DIRECT)
-    with pytest.raises(pg.QueryBuildError, match="temp=True"):
+    with pytest.raises(pg.QueryBuildError, match=r"temp=OnCommit\.\*"):
         validate_keyed_state_table(Region, PoolMode.DIRECT)
     with pytest.raises(pg.QueryBuildError, match=r"OnCommit\.DROP"):
         validate_keyed_state_table(StageRegionDepthSession, PoolMode.TRANSACTION)

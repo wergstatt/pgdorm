@@ -81,7 +81,7 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
     assert hydration_target(trunc) is None
     assert target_table_of(trunc) is StageDel
 
-    with pytest.raises(pg.QueryBuildError, match="temp=True"):
+    with pytest.raises(pg.QueryBuildError, match=r"temp=OnCommit\.\*"):
         truncate(Guest)
     with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table"):
         truncate(pg.Table)

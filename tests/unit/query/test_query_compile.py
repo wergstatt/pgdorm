@@ -20,15 +20,21 @@ from tests.test_support.dorm import (
 )
 
 
-class JoinCovSample(pg.Table, temp=True):
+class JoinCovSample(pg.Table, temp=pg.enums.OnCommit.DROP):
     region_id: pg.Col[int] = pg.fk(
-        Region.region_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
+        Region.region_id,
+        options=pg.FkOptions(auto_index=False),
+        on_delete=pg.enums.OnDelete.NO_ACTION,
     )
     dormitory_id: pg.Col[int] = pg.fk(
-        Dormitory.dormitory_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
+        Dormitory.dormitory_id,
+        options=pg.FkOptions(auto_index=False),
+        on_delete=pg.enums.OnDelete.NO_ACTION,
     )
     room_id: pg.Col[int] = pg.fk(
-        Room.room_id, auto_index=False, on_delete=pg.enums.OnDelete.NO_ACTION
+        Room.room_id,
+        options=pg.FkOptions(auto_index=False),
+        on_delete=pg.enums.OnDelete.NO_ACTION,
     )
     extra_id: pg.Col[int] = pg.col()
 

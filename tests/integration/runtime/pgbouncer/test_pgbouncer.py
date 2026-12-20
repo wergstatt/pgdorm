@@ -33,14 +33,14 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
         assert pool.prepared_statements is True
 
         # ON COMMIT DELETE ROWS relies on cross-tx session state -> fails loudly!
-        with pytest.raises(ValueError, match=r"on_commit=OnCommit\.DROP"):
+        with pytest.raises(ValueError, match=r"temp=OnCommit\.DROP"):
             async with pool.transaction() as tx:
                 await tx.stage(
                     StageDeleteRows,
                     [StageDeleteRows(email="bad@dorm.test")],
                 )
 
-        with pytest.raises(ValueError, match=r"on_commit=OnCommit\.DROP"):
+        with pytest.raises(ValueError, match=r"temp=OnCommit\.DROP"):
             async with pool.transaction() as tx, tx.pipeline() as pipe:
                 pipe.stage(
                     StageDeleteRows,

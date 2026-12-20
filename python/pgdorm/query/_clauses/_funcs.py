@@ -12,6 +12,7 @@ from pgdorm.model import (
     Expr,
     ExprArg,
     ExprBase,
+    FuncCallOptions,
     JsonValue,
     OrderByArg,
     OrderSpec,
@@ -20,9 +21,9 @@ from pgdorm.model import (
     RegConfig,
     TypedOperand,
     ValueExpr,
+    build_func_expr,
     cast,
     coerce_bool_predicate,
-    make_func_expr,
     make_lit_expr,
 )
 
@@ -62,8 +63,16 @@ def count(
 ) -> Expr[int]:
     filt = _agg_filter(filter, "count")
     if col is None:
-        return make_func_expr("count", [Expr(RustExpr.star())], pg_type="int8", filter_expr=filt)
-    return make_func_expr("count", [col], pg_type="int8", distinct=distinct, filter_expr=filt)
+        return build_func_expr(
+            "count",
+            [Expr(RustExpr.star())],
+            options=FuncCallOptions(pg_type="int8", filter_expr=filt),
+        )
+    return build_func_expr(
+        "count",
+        [col],
+        options=FuncCallOptions(pg_type="int8", distinct=distinct, filter_expr=filt),
+    )
 
 
 _SUM_RESULT_TYPES: frozendict[str, str] = frozendict(
@@ -119,8 +128,12 @@ def sum(
 ) -> ExprBase:
     in_ty = col.pg_type if isinstance(col, ColBase) else col._pg_type
     pg_ty = _SUM_RESULT_TYPES.get(in_ty, in_ty) if in_ty is not None else None
-    return make_func_expr(
-        "sum", [col], pg_type=pg_ty, distinct=distinct, filter_expr=_agg_filter(filter, "sum")
+    return build_func_expr(
+        "sum",
+        [col],
+        options=FuncCallOptions(
+            pg_type=pg_ty, distinct=distinct, filter_expr=_agg_filter(filter, "sum")
+        ),
     )
 
 
@@ -130,8 +143,12 @@ def avg(
     distinct: bool = False,
     filter: BoolPredicate | None = None,
 ) -> Expr[Decimal | None]:
-    return make_func_expr(
-        "avg", [col], pg_type="numeric", distinct=distinct, filter_expr=_agg_filter(filter, "avg")
+    return build_func_expr(
+        "avg",
+        [col],
+        options=FuncCallOptions(
+            pg_type="numeric", distinct=distinct, filter_expr=_agg_filter(filter, "avg")
+        ),
     )
 
 
@@ -140,19 +157,23 @@ def _col_pg_type(expr: object) -> str | None:
 
 
 def min[T: PgValue](col: ValueExpr[T], *, filter: BoolPredicate | None = None) -> Expr[T | None]:
-    return make_func_expr(
-        "min", [col], pg_type=_col_pg_type(col), filter_expr=_agg_filter(filter, "min")
+    return build_func_expr(
+        "min",
+        [col],
+        options=FuncCallOptions(pg_type=_col_pg_type(col), filter_expr=_agg_filter(filter, "min")),
     )
 
 
 def max[T: PgValue](col: ValueExpr[T], *, filter: BoolPredicate | None = None) -> Expr[T | None]:
-    return make_func_expr(
-        "max", [col], pg_type=_col_pg_type(col), filter_expr=_agg_filter(filter, "max")
+    return build_func_expr(
+        "max",
+        [col],
+        options=FuncCallOptions(pg_type=_col_pg_type(col), filter_expr=_agg_filter(filter, "max")),
     )
 
 
 def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]:
-    return make_func_expr("grouping", (first, *rest), pg_type="int4")
+    return build_func_expr("grouping", (first, *rest), options=FuncCallOptions(pg_type="int4"))
 
 
 def rollup(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec:
@@ -162,23 +183,23 @@ def rollup(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec:
 
 
 def row_number() -> Expr[int]:
-    return make_func_expr("row_number", (), pg_type="int8")
+    return build_func_expr("row_number", (), options=FuncCallOptions(pg_type="int8"))
 
 
 def rank() -> Expr[int]:
-    return make_func_expr("rank", (), pg_type="int8")
+    return build_func_expr("rank", (), options=FuncCallOptions(pg_type="int8"))
 
 
 def dense_rank() -> Expr[int]:
-    return make_func_expr("dense_rank", (), pg_type="int8")
+    return build_func_expr("dense_rank", (), options=FuncCallOptions(pg_type="int8"))
 
 
 def percent_rank() -> Expr[float]:
-    return make_func_expr("percent_rank", (), pg_type="float8")
+    return build_func_expr("percent_rank", (), options=FuncCallOptions(pg_type="float8"))
 
 
 def cume_dist() -> Expr[float]:
-    return make_func_expr("cume_dist", (), pg_type="float8")
+    return build_func_expr("cume_dist", (), options=FuncCallOptions(pg_type="float8"))
 
 
 def _offset_window_fn[T: PgValue](
@@ -193,7 +214,7 @@ def _offset_window_fn[T: PgValue](
         args.append(make_lit_expr(1 if offset is None else offset, pg_type="int4"))
     if default is not None:
         args.append(default)
-    return make_func_expr(fn_name, args, pg_type=_col_pg_type(col))
+    return build_func_expr(fn_name, args, options=FuncCallOptions(pg_type=_col_pg_type(col)))
 
 
 def lag[T: PgValue](
@@ -213,11 +234,11 @@ def lead[T: PgValue](
 
 
 def first_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
-    return make_func_expr("first_value", [col], pg_type=_col_pg_type(col))
+    return build_func_expr("first_value", [col], options=FuncCallOptions(pg_type=_col_pg_type(col)))
 
 
 def last_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
-    return make_func_expr("last_value", [col], pg_type=_col_pg_type(col))
+    return build_func_expr("last_value", [col], options=FuncCallOptions(pg_type=_col_pg_type(col)))
 
 
 def _normalize_order_by(order_by: OrderByArg) -> tuple[OrderSpec, ...]:
@@ -238,13 +259,15 @@ def array_agg[T: PgValue](
 ) -> Expr[list[T] | None]:
     """Emit PostgreSQL `array_agg([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
     in_ty = _col_pg_type(expr)
-    return make_func_expr(
+    return build_func_expr(
         "array_agg",
         (expr,),
-        pg_type=f"{in_ty}[]" if in_ty is not None else None,
-        distinct=distinct,
-        filter_expr=_agg_filter(filter, "array_agg"),
-        agg_order_by=_normalize_order_by(order_by),
+        options=FuncCallOptions(
+            pg_type=f"{in_ty}[]" if in_ty is not None else None,
+            distinct=distinct,
+            filter_expr=_agg_filter(filter, "array_agg"),
+            agg_order_by=_normalize_order_by(order_by),
+        ),
     )
 
 
@@ -257,13 +280,15 @@ def string_agg(
     filter: BoolPredicate | None = None,
 ) -> Expr[str | None]:
     """Emit PostgreSQL `string_agg([DISTINCT] expr, sep [ORDER BY ...]) [FILTER (WHERE ...)]`."""
-    return make_func_expr(
+    return build_func_expr(
         "string_agg",
         (expr, sep),
-        pg_type="text",
-        distinct=distinct,
-        filter_expr=_agg_filter(filter, "string_agg"),
-        agg_order_by=_normalize_order_by(order_by),
+        options=FuncCallOptions(
+            pg_type="text",
+            distinct=distinct,
+            filter_expr=_agg_filter(filter, "string_agg"),
+            agg_order_by=_normalize_order_by(order_by),
+        ),
     )
 
 
@@ -275,13 +300,15 @@ def jsonb_agg(
     filter: BoolPredicate | None = None,
 ) -> Expr[JsonValue | None]:
     """Emit PostgreSQL `jsonb_agg([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
-    return make_func_expr(
+    return build_func_expr(
         "jsonb_agg",
         (expr,),
-        pg_type="jsonb",
-        distinct=distinct,
-        filter_expr=_agg_filter(filter, "jsonb_agg"),
-        agg_order_by=_normalize_order_by(order_by),
+        options=FuncCallOptions(
+            pg_type="jsonb",
+            distinct=distinct,
+            filter_expr=_agg_filter(filter, "jsonb_agg"),
+            agg_order_by=_normalize_order_by(order_by),
+        ),
     )
 
 
@@ -289,8 +316,10 @@ def bool_and(
     expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: BoolPredicate | None = None
 ) -> Expr[bool | None]:
     """Emit PostgreSQL `bool_and(expr) [FILTER (WHERE ...)]`."""
-    return make_func_expr(
-        "bool_and", (expr,), pg_type="bool", filter_expr=_agg_filter(filter, "bool_and")
+    return build_func_expr(
+        "bool_and",
+        (expr,),
+        options=FuncCallOptions(pg_type="bool", filter_expr=_agg_filter(filter, "bool_and")),
     )
 
 
@@ -298,8 +327,10 @@ def bool_or(
     expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: BoolPredicate | None = None
 ) -> Expr[bool | None]:
     """Emit PostgreSQL `bool_or(expr) [FILTER (WHERE ...)]`."""
-    return make_func_expr(
-        "bool_or", (expr,), pg_type="bool", filter_expr=_agg_filter(filter, "bool_or")
+    return build_func_expr(
+        "bool_or",
+        (expr,),
+        options=FuncCallOptions(pg_type="bool", filter_expr=_agg_filter(filter, "bool_or")),
     )
 
 
@@ -313,11 +344,10 @@ def percentile_cont(
     order_by: OrderByArg,
 ) -> Expr[float | None]:
     """Emit PostgreSQL `percentile_cont(fraction) WITHIN GROUP (ORDER BY ...)`."""
-    return make_func_expr(
+    return build_func_expr(
         "percentile_cont",
         (_percentile_arg(fraction),),
-        pg_type="float8",
-        within_group=_normalize_order_by(order_by),
+        options=FuncCallOptions(pg_type="float8", within_group=_normalize_order_by(order_by)),
     )
 
 
@@ -327,10 +357,10 @@ def percentile_disc[T: PgValue](
     order_by: OrderByArg,
 ) -> Expr[T | None]:
     """Emit PostgreSQL `percentile_disc(fraction) WITHIN GROUP (ORDER BY ...)`."""
-    return make_func_expr(
+    return build_func_expr(
         "percentile_disc",
         (_percentile_arg(fraction),),
-        within_group=_normalize_order_by(order_by),
+        options=FuncCallOptions(within_group=_normalize_order_by(order_by)),
     )
 
 
@@ -365,4 +395,4 @@ def ts_headline(
     args.extend((doc, query))
     if options is not None:
         args.append(make_lit_expr(options, pg_type="text"))
-    return make_func_expr("ts_headline", args, pg_type="text")
+    return build_func_expr("ts_headline", args, options=FuncCallOptions(pg_type="text"))

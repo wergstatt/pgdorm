@@ -217,7 +217,7 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
         ext_id: Col[UUID] = pg.col()
         tags: Col[list[str]] = pg.col()
 
-    class MatchingCustomStage(pg.Table, temp=True):
+    class MatchingCustomStage(pg.Table, temp=pg.enums.OnCommit.DROP):
         code: Col[str] = pg.col()
         mood: Col[Annotated[str, pg.CustomType(pg_type="mood_enum")]] = pg.col()
         flag: Col[bool] = pg.col()
@@ -251,7 +251,7 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
     with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
         pg.merge(Guest).using(bad_bool_to_int).on(Guest.email).when_matched_update(by_name=True)
 
-    class BadCustomStage(pg.Table, temp=True):
+    class BadCustomStage(pg.Table, temp=pg.enums.OnCommit.DROP):
         code: Col[str] = pg.col()
         mood: Col[Annotated[str, pg.CustomType(pg_type="other_enum")]] = pg.col()
         flag: Col[bool] = pg.col()

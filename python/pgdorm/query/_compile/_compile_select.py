@@ -26,6 +26,7 @@ from pgdorm.query._clauses import (
     UnnestSource,
     check_row_lock_compatibility,
 )
+from pgdorm.query._compile._compile_ddl import resolve_schema
 from pgdorm.query._compile._compile_joins import (
     _apply_semi_joins,
     _check_join_lint,
@@ -33,7 +34,6 @@ from pgdorm.query._compile._compile_joins import (
     _compile_join_spec,
     and_filter,
     relation_filter,
-    resolve_schema,
 )
 
 

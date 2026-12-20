@@ -230,7 +230,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
         fake_tbl, "fake", wrote_rows=True, exc=None, record_rollup=_rec_cb
     )
     sch_mod._record_exclude_violation(
-        fake_tbl, "fake", SimpleNamespace(constraint="other_ex"), _rec_cb
+        fake_tbl, "fake", SimpleNamespace(constraint_name="other_ex"), _rec_cb
     )
     sch_mod._record_policy_with_check(
         fake_tbl,
