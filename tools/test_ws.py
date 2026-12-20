@@ -11,8 +11,6 @@ from ws import add_workspace, clean_workspaces, list_workspaces, main, seed_work
 
 def _make_source(root: Path) -> Path:
     src = root / "source"
-    (src / ".codegraph").mkdir(parents=True)
-    (src / ".codegraph" / "codegraph.db").write_bytes(b"sqlite-db")
     ext_dir = src / "python" / "pgdorm"
     ext_dir.mkdir(parents=True)
     (ext_dir / "_pgdorm.abi3.so").write_bytes(b"so-abi3")
@@ -21,7 +19,7 @@ def _make_source(root: Path) -> Path:
     return src
 
 
-def test_seed_workspace_copies_db_and_extensions_and_skips_self(tmp_path: Path) -> None:
+def test_seed_workspace_copies_extensions_and_skips_self(tmp_path: Path) -> None:
     src = _make_source(tmp_path)
     dst = tmp_path / "target"
     dst.mkdir()
@@ -30,24 +28,21 @@ def test_seed_workspace_copies_db_and_extensions_and_skips_self(tmp_path: Path) 
 
     def fake_sync(cg_bin: Path, target: Path) -> subprocess.CompletedProcess[str]:
         sync_calls.append((cg_bin, target))
-        return subprocess.CompletedProcess([str(cg_bin), "sync", str(target)], 0, "", "")
+        return subprocess.CompletedProcess([str(cg_bin), "sync", "--root", str(target)], 0, "", "")
 
     res = seed_workspace(
         target=dst,
         source=src,
-        codegraph_bin=tmp_path / "codegraph",
+        codegraph_bin=tmp_path / "pgdorm-codegraph",
         sync_runner=fake_sync,
     )
-    assert res.copied_db is True
     assert res.copied_extensions == ("_pgdorm.abi3.so", "_pgdorm.cpython-315-darwin.so")
     assert res.synced_codegraph is True
-    assert (dst / ".codegraph" / "codegraph.db").read_bytes() == b"sqlite-db"
     assert (dst / "python" / "pgdorm" / "_pgdorm.abi3.so").read_bytes() == b"so-abi3"
     assert not (dst / "python" / "pgdorm" / "other.py").exists()
-    assert sync_calls == [(tmp_path / "codegraph", dst.resolve())]
+    assert sync_calls == [(tmp_path / "pgdorm-codegraph", dst.resolve())]
 
     self_res = seed_workspace(target=src, source=src, sync_codegraph=False)
-    assert self_res.copied_db is False
     assert self_res.copied_extensions == ()
     assert self_res.synced_codegraph is False
 
@@ -63,11 +58,11 @@ def test_seed_workspace_errors_on_missing_target_or_failed_sync(tmp_path: Path) 
     def failing_sync(cg_bin: Path, _target: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess([str(cg_bin)], 2, "", "sync boom")
 
-    with pytest.raises(RuntimeError, match="codegraph sync failed"):
+    with pytest.raises(RuntimeError, match="pgdorm-codegraph sync failed"):
         seed_workspace(
             target=dst,
             source=src,
-            codegraph_bin=tmp_path / "codegraph",
+            codegraph_bin=tmp_path / "pgdorm-codegraph",
             sync_runner=failing_sync,
         )
 
@@ -95,8 +90,8 @@ def test_add_list_and_clean_workspaces(tmp_path: Path) -> None:
         sync_codegraph=False,
         runner=fake_jj,
     )
-    assert res.copied_db is True
-    assert (base / "alpha" / ".codegraph" / "codegraph.db").is_file()
+    assert res.copied_extensions == ("_pgdorm.abi3.so", "_pgdorm.cpython-315-darwin.so")
+    assert (base / "alpha" / "python" / "pgdorm" / "_pgdorm.abi3.so").is_file()
     assert commands[0] == [
         "--no-pager",
         "workspace",
@@ -138,7 +133,7 @@ def test_clean_empty_base_and_invalid_names_and_cli_seed(tmp_path: Path) -> None
     dst.mkdir()
     rc = main(["seed", "--target", str(dst), "--source", str(src), "--no-sync"])
     assert rc == 0
-    assert (dst / ".codegraph" / "codegraph.db").is_file()
+    assert (dst / "python" / "pgdorm" / "_pgdorm.abi3.so").is_file()
 
 
 def test_clean_codegraph_drop_hook_unset_ok_and_warning(

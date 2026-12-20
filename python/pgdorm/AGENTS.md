@@ -5,13 +5,15 @@ This guide applies to all modules under `python/pgdorm/`.
 ## Strict Layer DAG
 
 ```
-_pgdorm <- model/ <- query/ <- runtime/ <- migrate/ <- typing <- pgdorm <- testing
+_pgdorm <- enums <- model/ <- query/ <- runtime/ <- migrate/ <- typing <- pgdorm <- testing <- codegraph/
 ```
 
+- Depth-3 sub-layers flow strictly downward (`model`: `_schema > _rules > _fields > _expr`; `query`: `_compile > _ast > _clauses`; `runtime`: `_pool > _exec > _sql_cov > _primitives`; `migrate`: `_cli > _exec > _plan > _catalog > enums`; `codegraph`: `__main__ > _cli > _query > _sync > _schema > _extract`), and every `.py` file stays `<= 800` lines / `<= 46,080` bytes (target `<= 450` lines).
 - Cross-package imports must go through package facades only (enforced by `import-linter` and `tests/architecture/test_layers.py`).
 - Sibling modules within a package must remain acyclic; private implementation modules are `_`-prefixed; never import ancestor facades; zero `if TYPE_CHECKING:` blocks.
 - Keep subpackage `__all__` sorted (`RUF022`) and `pgdorm.typing` pure types only.
 - Telemetry uses `TelemetryHook` + `set_telemetry` directly. Validation raises `QueryBuildError` / `SchemaLintError`; `.one()` / `.one_or_none()` raise `NoResultError` / `MultipleResultsError`.
+- **SQL coverage & lint helpers:** Prefer `not_exists(...)` over `not_in_subquery(...)` to avoid unreachable 3VL `NULL` probes; keep SQL coverage plumbing files listed in `runtime/_sql_cov/_recorder.py:_PLUMBING_FILES`; `STR_SUBSCRIPT_ALLOWLIST` in `tools/repo_lint_rules.py` supports relative path suffixes; use `cyclopts.Parameter(name="*")` with frozen `@dataclass` option groups to stay `<= 8` parameters on CLI commands.
 
 ## Opinionated Ergonomics & Zero Raw SQL
 

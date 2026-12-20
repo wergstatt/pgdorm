@@ -32,12 +32,12 @@ Python user code (model/, query/, runtime/)
 
 ## CodeGraph Navigation & Fast Verification Loop
 
-Prefer **CodeGraph** over blind grep/glob loops to preserve context and find exact call paths:
+Prefer **`pgdorm[codegraph]`** (`pgd.cg` on PostgreSQL 18/19) over blind grep/glob loops to preserve context and find exact cross-layer paths:
 
-- **MCP tools** (in main workspace) or **CLI** (`~/.local/bin/codegraph`, works in every workspace):
-  - Prefer exact symbol/stem queries: `codegraph query <name>` (FTS5 across Python + Rust), `codegraph node <symbol>`, `codegraph callers <symbol>`, `codegraph impact <symbol>` (avoid broad natural-language `explore` queries, which return noisy multi-file dumps).
-  - Note: CodeGraph indexes functions, methods, classes, structs, enums, and variables — **not** Rust struct fields; `rg` a struct field to get its accessor method, then pass the method to `codegraph callers`.
-- **PyO3 FFI Boundary Rule:** Static Tree-sitter edges stop at `python/pgdorm/_pgdorm.pyi` <-> `crates/pgdorm-py/src/`. Whenever editing or tracing across the extension boundary, run `codegraph query <stem>` (e.g. `Returning` to catch both `ReturningRef` and `ReturningItem`) OR run `tools/impact.py` (which bridges `_pgdorm.pyi` <-> `crates/pgdorm-py/src/` automatically).
+- **MCP tools** (`pgdorm-codegraph` server: `pgdorm_cg_explore`, `pgdorm_cg_node`, `pgdorm_cg_search`, `pgdorm_cg_callers`, `pgdorm_cg_callees`, `pgdorm_cg_impact`, `pgdorm_cg_affected`, `pgdorm_cg_trace`, `pgdorm_cg_schema`, `pgdorm_cg_audit`) or **CLI** (`uv run --no-sync pgdorm-codegraph ...`, auto-detects `.jj/repo` workspace overlay with transparent cold-overlay fallback to `main`):
+  - Sync & telemetry: `pgdorm-codegraph sync --with-metrics` (`<0.8s` incremental CoW overlay sync).
+  - Diff blast radius & tracing: `pgdorm-codegraph affected --diff` (`<0.9s`), `pgdorm-codegraph trace <src> <dst>` (`<0.5s`), `pgdorm-codegraph schema <TableOrCol>`, `pgdorm-codegraph audit`, `pgdorm-codegraph viz`.
+  - PyO3 FFI edges (`_pgdorm.pyi` ↔ `crates/pgdorm-py/src/`) and Markdown doc links are natively indexed via `FFI_BINDS` and `DOCUMENTS`.
 - **Fast Inner Loop (seconds, 0 Docker):**
   - Inspect impacted crates, FFI hops, and exact tests:
     `uv run --no-sync python tools/impact.py` (or `--files ...` / `--symbol ...`)
@@ -45,10 +45,10 @@ Prefer **CodeGraph** over blind grep/glob loops to preserve context and find exa
     `uv run --no-sync python tools/impact.py --run` (add `--integration` for impacted live-PG tests)
 - **Rebuild editable Rust extension** (Homebrew `rustup` before `~/.cargo/bin`; always pass `--no-sync` to `uv run` afterward):
   `PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop`
-- **Sync generated artifacts** (`gen-erds` -> `docsgen sync` -> `tests/README.md` -> `archmap update`):
-  `uv run --no-sync python tools/sync.py` (pass `--live` for PG 19 examples/plans/onboarding snapshots).
-- **Ruff & `ty` scope:** Run Ruff only on code directories (`python tests examples tools bench`) — bare `ruff format` touches fenced code inside `docs/**/*.md`. Run `ty` with the explicit target list in `.pre-commit-config.yaml`.
-- **Full pre-push DAG (32 tasks, run at stack tip / before push):**
+- **Sync generated artifacts** (`gen-erds` -> `archmap update` -> `docsgen sync` -> `tests/README.md`):
+  `uv run --no-sync python tools/sync.py` (pass `--live` for PG 19 examples/plans/onboarding snapshots). When `archmap update` renders a new `arch-<pkg>.svg`, add its `<details>` link in `docs/backstage/architecture.md`.
+- **Ruff, `ty` & VCS hygiene:** Always pass `jj --no-pager`. Run Ruff only on code directories (`python tests examples tools bench`) — bare `ruff format` touches fenced code inside `docs/**/*.md`. Run `ty` with the explicit target list in `.pre-commit-config.yaml` (in `/tmp/pgdorm-ws/*`, pass `--python /Users/jawerg/wergstatt/pgdorm/.venv/bin/python`).
+- **Full pre-push DAG (33 tasks, supports comma-separated `--only a,b`, run at stack tip / before push):**
   `uv run --no-sync python tools/verify.py --stage pre-push`
 
 ---
@@ -56,9 +56,10 @@ Prefer **CodeGraph** over blind grep/glob loops to preserve context and find exa
 ## Timeless Essence, Budgets & Toolchain Hygiene
 
 - **Timeless domain essence:** Code, modules, tests, schemas, and comments express timeless PG/domain concepts — never conversation history, waves (`wave2`), priorities (`p0`), ticket/MR numbers (`Issue #10`, `bug_33`), or `*_fixes` / `*_bugs` names (AST-enforced). Put history and issue links in commit messages and MR descriptions.
-- **Complexity & size budgets (`tools/archmap/budget.toml`):** Cognitive complexity `<= 15` (`complexipy`, 0 exceptions), `<= 8` non-`self`/`cls` parameters (`function_args = 8`). Grandfathered caps only shrink — never pass `--accept-new-debt` without explicit justification. Keep new/refactored files focused (~300–800 LOC).
-- **Stacked Conventional Commits (`jj`) & single release MR:** Never auto-merge MRs into `main` (merging into `main` triggers tagged GitLab Releases and PyPI OIDC publishing). Always run `tools/verify.py --stage pre-push` after any `jj rebase` / `jj duplicate` stack before pushing.
+- **Complexity & size budgets (`tools/archmap/budget.toml` & `tools/repo_hygiene.py`):** Cognitive complexity `<= 15` (`complexipy`, 0 exceptions), `<= 8` non-`self`/`cls` parameters (`function_args = 8`), and hard file cap `<= 800` lines / `<= 46,080` bytes on `.py`/`.rs` files (target `<= 450` lines). Grandfathered caps only shrink — never pass `--accept-new-debt` without explicit justification.
+- **Container-scoped subprocess hermeticity (`tools/repo_lint_subproc.py` + `tests/test_support/hermetic.py`):** Bare `trixie-slim` CI containers lack `git`, `jj`, `dot`, `tred`, `cargo`, and `glab`. Unit/integration tests must never spawn unallowlisted host CLIs (use `sys.executable` / `#!{sys.executable}` shims in `tmp_path/bin`).
+- **Stacked Conventional Commits (`jj`) & single release MR:** Never auto-merge MRs into `main` (merging into `main` triggers tagged GitLab Releases and PyPI OIDC publishing). Always run `tools/verify.py --stage pre-push` after any `jj --no-pager rebase` / `jj --no-pager duplicate` stack before pushing.
 - **CI bash hygiene:** Under `set -o pipefail`, never pipe Python/Rich CLI output directly into `grep -q` (buffer first: `out=$(...) && printf '%s\n' "$out" | grep ... >/dev/null`). Never introduce a new PyPI package name without verifying OIDC Pending Publisher registration first.
-- **Multi-workspace isolation (`JJ_Git`):** Isolate parallel workers in `/tmp/pgdorm-ws/<ws>` (`jj workspace add --name <ws> -r <rev> /tmp/pgdorm-ws/<ws>`) with dedicated `CARGO_TARGET_DIR` and standard CPython `3.15` (non-`3.15t`) `.venv`. Parallel workers must not edit shared generated/ratchet files (`tools/archmap/{budget.toml,snapshot.json}`, `docs/assets/art/diagrams/*.svg`); run `tools/sync.py --live` once at the stack tip.
+- **Multi-workspace isolation (`JJ_Git`):** Isolate parallel workers with `uv run --no-sync python tools/ws.py add <ws> -r <rev>` (creates `/tmp/pgdorm-ws/<ws>`, seeds `_pgdorm*.so`, and cleans up `cg` overlays via `tools/ws.py clean <ws>`) with dedicated `CARGO_TARGET_DIR=/tmp/pgdorm-ws/<ws>/target` and standard CPython `3.15` (non-`3.15t`) `.venv`. Parallel workers must not edit shared generated/ratchet files (`tools/archmap/{budget.toml,snapshot.json}`, `docs/assets/art/diagrams/*.svg`); run `tools/sync.py --live` once at the stack tip.
 - **Proactive issue filing (`wergstatt/pgdorm` via `glab`):** When spotting suspicious behavior or out-of-scope hazards, check `glab issue list --repo wergstatt/pgdorm` for duplicates and file a crisp issue (`glab issue create`) with `file:line` citations and repro steps.
 - **`AGENTS.md` governance & worker feedback:** Workers must not edit `AGENTS.md` files during feature/bugfix tasks unless explicitly assigned. Instead, every worker's final handoff includes a 3-bullet **AGENTS.md Friction Check** (stale guidance with `file:line`, missing fast-loop/guardrail shortcut, proposed 1–2 line patch — or *"None — docs matched reality"*). The orchestrator deduplicates high-signal proposals into GitLab issues labeled `agents-md` (`uv run --no-sync python tools/agents_status.py propose ...`) and holds rewrites until reviewed with the user in a `/grill-me` session. View pending proposals anytime via `uv run --no-sync python tools/agents_status.py`.

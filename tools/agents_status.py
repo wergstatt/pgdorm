@@ -13,8 +13,9 @@ Usage:
         --proposal "Add 1-line rule Z"
 """
 
+import asyncio
 import json
-import sqlite3
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -23,9 +24,13 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
+from pgdorm.codegraph import codegraph_status, detect_workspace_context, extract_repository
+from pgdorm.runtime import Pool
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GITLAB_REPO = "wergstatt/pgdorm"
 AGENTS_LABEL = "agents-md"
+_CG_DSN_ENV = "PGDORM_CODEGRAPH_DSN"
 
 app = App(help="Inspect queued AGENTS.md proposals and codebase-accessibility status.")
 
@@ -51,21 +56,33 @@ def list_agents_files(root: Path = REPO_ROOT) -> list[tuple[str, int]]:
     return results
 
 
-def read_codegraph_stats(root: Path = REPO_ROOT) -> tuple[int, int, int] | None:
-    """Return `(files, nodes, edges)` from `.codegraph/codegraph.db`, or `None`."""
-    db_path = root / ".codegraph" / "codegraph.db"
-    if not db_path.is_file():
-        return None
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+async def _query_live_codegraph_stats(dsn: str, root: Path) -> tuple[int, int, int] | None:
+    repo_key, workspace = detect_workspace_context(root)
     try:
-        files_n = int(con.execute("SELECT COUNT(*) FROM files").fetchone()[0])
-        nodes_n = int(con.execute("SELECT COUNT(*) FROM nodes").fetchone()[0])
-        edges_n = int(con.execute("SELECT COUNT(*) FROM edges").fetchone()[0])
-    except sqlite3.Error:
+        async with await Pool.connect(dsn, max_size=1) as pool:
+            st = await codegraph_status(pool, repo_key=repo_key, workspace=workspace)
+    except Exception:  # noqa: BLE001
         return None
-    finally:
-        con.close()
-    return (files_n, nodes_n, edges_n)
+    if not st.indexed:
+        return None
+    return (st.file_count, st.node_count, st.edge_count)
+
+
+def read_codegraph_stats(
+    root: Path = REPO_ROOT,
+    *,
+    dsn: str | None = None,
+) -> tuple[int, int, int] | None:
+    """Return `(files, nodes, edges)` from live `pgdorm.codegraph` (`cg`) or offline extraction."""
+    resolved_dsn = (dsn if dsn is not None else os.environ.get(_CG_DSN_ENV, "")).strip()
+    if resolved_dsn:
+        live = asyncio.run(_query_live_codegraph_stats(resolved_dsn, root))
+        if live is not None:
+            return live
+    extracted = extract_repository(root)
+    if not extracted.files:
+        return None
+    return (len(extracted.files), len(extracted.symbols), len(extracted.edges))
 
 
 def parse_glab_issues(raw_json: str) -> list[AgentsProposal]:
@@ -139,7 +156,7 @@ def status(
 
     stats = read_codegraph_stats(resolved)
     if stats is None:
-        print("\nCodeGraph index: not initialized (run `codegraph init`)")
+        print("\nCodeGraph index: not initialized (run `pgdorm-codegraph sync`)")
     else:
         print(f"\nCodeGraph index: {stats[0]:,} files, {stats[1]:,} nodes, {stats[2]:,} edges")
 
