@@ -238,15 +238,20 @@ async def test_migration_app_async_methods_policy_and_write_pool_guard() -> None
         schemas=("core", "ops"),
         tables=(Region, Dormitory, Room),
         migrations=(m1,),
-        ignore_tables=frozenset({"legacy_audit"}),
-        online=False,
-        lock_timeout="5s",
+        policy=pgm.MigrationPolicy(
+            ignore_tables=frozenset({"legacy_audit"}),
+            online=False,
+            lock_policy=pgm.LockPolicy(lock_timeout="5s"),
+        ),
     )
-    pol = app._policy()
+    pol = app._effective_policy(None)
     assert pol.schemas == ("core", "ops")
     assert pol.online is False
     assert pol.ignore_tables == frozenset({"legacy_audit"})
     assert pol.lock_policy.lock_timeout == "5s"
+    assert app.online is False
+    assert app.ignore_tables == frozenset({"legacy_audit"})
+    assert app.lock_policy.lock_timeout == "5s"
 
     bad_pool = object()
     with pytest.raises(TypeError, match=r"read-write `pgdorm\.Pool`"):

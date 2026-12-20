@@ -48,7 +48,9 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         name="pk_item_span", columns=("item_id",), range_column="span", is_primary_key=True
     )
     idx_snap = pgm.IndexSnapshot(name="idx_item_name", columns=("name",), unique=False)
-    part_snap = pgm.PartitionSnapshot(strategy="RANGE", columns=("day_key",))
+    part_snap = pgm.PartitionSnapshot(
+        strategy=pgm.enums.PartitionStrategy.RANGE, columns=("day_key",)
+    )
     tbl_snap = pgm.TableSnapshot(
         name="item",
         columns=(col_id, col_name),
@@ -237,8 +239,8 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         pgm.EnableRls(table="existing_v2", force=True),
         pgm.ForceRls(table="existing_v2", force=True),
         pgm.ForceRls(table="existing_v2", force=False),
-        pgm.DisableRls(table="existing_v2", no_force=True, disable=True),
-        pgm.DisableRls(table="existing_v2", no_force=False, disable=False),
+        pgm.DisableRls(table="existing_v2", no_force=True),
+        pgm.DisableRls(table="existing_v2", no_force=False),
         pgm.DropPolicy(table="existing_v2", name="pol_old"),
         pgm.AddForeignKey(
             table="existing_v2",

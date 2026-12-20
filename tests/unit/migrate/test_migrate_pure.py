@@ -19,7 +19,7 @@ from tests.test_support.dorm import (
 
 
 def test_snapshot_serialization_and_unvalidated_constraints() -> None:
-    s_part = pgm.PartitionSnapshot(strategy="range", columns=("ts",))
+    s_part = pgm.PartitionSnapshot(strategy=pgm.enums.PartitionStrategy.RANGE, columns=("ts",))
     s_temp = pgm.TemporalSnapshot(
         name="tpk", columns=("room_id",), range_column="during", is_primary_key=True
     )
@@ -557,7 +557,9 @@ def test_identity_temporal_check_sig_and_rename_hints() -> None:
             "ev": pgm.TableSnapshot(
                 name="ev",
                 columns=(pgm.ColumnSnapshot(name="ev_id", pg_type="bigint", primary_key=True),),
-                partition_by=pgm.PartitionSnapshot(strategy="range", columns=("ev_id",)),
+                partition_by=pgm.PartitionSnapshot(
+                    strategy=pgm.enums.PartitionStrategy.RANGE, columns=("ev_id",)
+                ),
             ),
             "node": pgm.TableSnapshot(
                 name="node",

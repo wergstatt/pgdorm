@@ -1,7 +1,7 @@
 """Row-level security (RLS) and policy migration operations."""
 
 from collections.abc import Sequence
-from dataclasses import InitVar, dataclass, field
+from dataclasses import dataclass
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
@@ -18,7 +18,6 @@ from pgdorm.migrate._plan._op_base import (
     OperationDependency,
     TableRef,
     _TableOp,
-    as_str,
     compile_policy_expr,
     dep,
     dep_absent,
@@ -29,7 +28,7 @@ from pgdorm.migrate._plan._op_base import (
     split_table,
 )
 from pgdorm.migrate.enums import PolicyCmd
-from pgdorm.model import Expr, Role
+from pgdorm.model import Expr, Policy, Role
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -150,16 +149,13 @@ class ForceRls(_TableOp):
 class DisableRls(_TableOp):
     op_kind: ClassVar[str] = "disable_rls"
     table: TableRef
-    disable: bool = True
     no_force: bool = True
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
         eff, bare = split_table(self._table_str(), schema)
-        out: set[OperationDependency] = set()
-        if self.disable:
-            out.add(dep_absent("rls", eff, bare))
+        out: set[OperationDependency] = {dep_absent("rls", eff, bare)}
         if self.no_force:
             out.add(dep_absent("rls_force", eff, bare))
         return frozenset(out)
@@ -195,15 +191,14 @@ class DisableRls(_TableOp):
                     retry=True,
                 )
             )
-        if self.disable:
-            steps.append(
-                self._step(
-                    RustCompiledDdl.disable_rls(eff, bare, no_force=False),
-                    f"Disable RLS on {bare}",
-                    hazard=HazardLevel.BREAKING,
-                    retry=True,
-                )
+        steps.append(
+            self._step(
+                RustCompiledDdl.disable_rls(eff, bare, no_force=False),
+                f"Disable RLS on {bare}",
+                hazard=HazardLevel.BREAKING,
+                retry=True,
             )
+        )
         return tuple(steps)
 
 
@@ -258,65 +253,128 @@ def _normalize_policy_roles(roles: Sequence[Role | str]) -> tuple[str, ...]:
     return tuple(out)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+def _build_validated_policy_snapshot(
+    *,
+    name: str,
+    raw_cmd: PolicyCmd | str,
+    permissive: bool,
+    roles: Sequence[Role | str],
+    using_sql: str | None,
+    with_check_sql: str | None,
+) -> PolicySnapshot:
+    if not name.strip():
+        raise ValueError("CreatePolicy requires a non-empty policy `name`.")
+    cmd = _normalize_policy_cmd(raw_cmd)
+    _validate_policy_clauses(cmd, using_sql, with_check_sql)
+    norm_roles = _normalize_policy_roles(roles) or ("PUBLIC",)
+    return PolicySnapshot(
+        name=name,
+        permissive=permissive,
+        cmd=cmd,
+        roles=norm_roles,
+        using_sql=using_sql,
+        with_check_sql=with_check_sql,
+    )
+
+
+def _coerce_policy_input(
+    policy: PolicySnapshot | Policy,
+    *,
+    has_inline_kwargs: bool,
+) -> PolicySnapshot:
+    if has_inline_kwargs:
+        raise ValueError(
+            "CreatePolicy(policy=...) cannot be combined with inline `name`/`using`/`with_check`."
+        )
+    if isinstance(policy, Policy):
+        return _build_validated_policy_snapshot(
+            name=policy.name,
+            raw_cmd=policy.cmd,
+            permissive=policy.permissive,
+            roles=policy.roles,
+            using_sql=policy.using_sql,
+            with_check_sql=policy.with_check_sql,
+        )
+    if isinstance(policy, PolicySnapshot):
+        return _build_validated_policy_snapshot(
+            name=policy.name,
+            raw_cmd=policy.cmd,
+            permissive=policy.permissive,
+            roles=policy.roles,
+            using_sql=policy.using_sql,
+            with_check_sql=policy.with_check_sql,
+        )
+    raise TypeError(
+        "CreatePolicy(policy=...) expected PolicySnapshot or pg.Policy, "
+        f"got {type(policy).__name__}."
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class CreatePolicy(_TableOp):
     op_kind: ClassVar[str] = "create_policy"
     table: TableRef
-    name: str
-    using: InitVar[Expr[bool] | None] = None
-    with_check: InitVar[Expr[bool] | None] = None
-    cmd: PolicyCmd | str = PolicyCmd.ALL
-    permissive: bool = True
-    roles: tuple[Role | str, ...] = ()
-    using_sql: str | None = field(init=False)
-    with_check_sql: str | None = field(init=False)
+    policy: PolicySnapshot
 
-    def _init_validated(
+    def __init__(
         self,
         *,
-        name: str,
-        raw_cmd: PolicyCmd | str,
-        using_sql: str | None,
-        with_check_sql: str | None,
-        roles: Sequence[Role | str],
+        table: TableRef,
+        policy: PolicySnapshot | Policy | None = None,
+        name: str | None = None,
+        using: Expr[bool] | None = None,
+        with_check: Expr[bool] | None = None,
+        cmd: PolicyCmd | str | None = None,
+        permissive: bool | None = None,
+        roles: Sequence[Role | str] = (),
     ) -> None:
-        if not name.strip():
-            raise ValueError("CreatePolicy requires a non-empty policy `name`.")
-        cmd = _normalize_policy_cmd(raw_cmd)
-        _validate_policy_clauses(cmd, using_sql, with_check_sql)
-        object.__setattr__(self, "cmd", cmd)
-        object.__setattr__(self, "roles", _normalize_policy_roles(roles))
-        object.__setattr__(self, "using_sql", using_sql)
-        object.__setattr__(self, "with_check_sql", with_check_sql)
-
-    def __post_init__(self, using: Expr[bool] | None, with_check: Expr[bool] | None) -> None:
-        super().__post_init__()
-        self._init_validated(
-            name=self.name,
-            raw_cmd=self.cmd,
-            using_sql=compile_policy_expr(using, label="using"),
-            with_check_sql=compile_policy_expr(with_check, label="with_check"),
-            roles=self.roles,
-        )
+        object.__setattr__(self, "table", resolve_table_ref(table))
+        if policy is not None:
+            has_inline = any(
+                v is not None for v in (name, using, with_check, cmd, permissive)
+            ) or bool(roles)
+            snap = _coerce_policy_input(policy, has_inline_kwargs=has_inline)
+        else:
+            if name is None:
+                raise ValueError("CreatePolicy requires either `policy=` or a non-empty `name=`.")
+            snap = _build_validated_policy_snapshot(
+                name=name,
+                raw_cmd=PolicyCmd.ALL if cmd is None else cmd,
+                permissive=True if permissive is None else permissive,
+                roles=roles,
+                using_sql=compile_policy_expr(using, label="using"),
+                with_check_sql=compile_policy_expr(with_check, label="with_check"),
+            )
+        object.__setattr__(self, "policy", snap)
 
     @classmethod
     def from_snapshot(cls, table: TableRef, policy: PolicySnapshot) -> CreatePolicy:
         """Build a `CreatePolicy` op from a compiled `PolicySnapshot` (declarative diffing)."""
-        inst = object.__new__(cls)
-        object.__setattr__(inst, "table", resolve_table_ref(table))
-        object.__setattr__(inst, "name", policy.name)
-        object.__setattr__(inst, "permissive", policy.permissive)
-        inst._init_validated(
-            name=policy.name,
-            raw_cmd=policy.cmd,
-            using_sql=policy.using_sql,
-            with_check_sql=policy.with_check_sql,
-            roles=policy.roles,
-        )
-        return inst
+        return cls(table=table, policy=policy)
 
-    def _role_names(self) -> tuple[str, ...]:
-        return tuple(as_str(r) for r in self.roles)
+    @property
+    def name(self) -> str:
+        return self.policy.name
+
+    @property
+    def cmd(self) -> PolicyCmd:
+        return self.policy.cmd
+
+    @property
+    def permissive(self) -> bool:
+        return self.policy.permissive
+
+    @property
+    def roles(self) -> tuple[str, ...]:
+        return self.policy.roles
+
+    @property
+    def using_sql(self) -> str | None:
+        return self.policy.using_sql
+
+    @property
+    def with_check_sql(self) -> str | None:
+        return self.policy.with_check_sql
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
@@ -329,6 +387,7 @@ class CreatePolicy(_TableOp):
     ) -> frozenset[OperationDependency]:
         tname = self._table_str()
         eff, bare = split_table(tname, schema)
+        pol = self.policy
         req = {
             dep("table", eff, bare),
             dep("all_tables", "", ""),
@@ -336,11 +395,11 @@ class CreatePolicy(_TableOp):
             dep("rls_force", eff, bare),
             dep("rbac_grants", eff, ""),
             dep("rbac_grants", eff, bare),
-            dep_absent("policy", eff, bare, self.name),
-            *(dep("role", "", "", r) for r in self._role_names() if r != "PUBLIC"),
+            dep_absent("policy", eff, bare, pol.name),
+            *(dep("role", "", "", r) for r in pol.roles if r != "PUBLIC"),
         }
         known = known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())
-        for expr_sql in (self.using_sql, self.with_check_sql):
+        for expr_sql in (pol.using_sql, pol.with_check_sql):
             if expr_sql is not None:
                 req.update(
                     dep("col", eff, bare, c) for c in expr_referenced_columns(expr_sql, known)
@@ -352,22 +411,23 @@ class CreatePolicy(_TableOp):
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self._table_str(), ctx.schema)
+        pol = self.policy
         ddl = RustCompiledDdl.create_policy(
             CreatePolicyDdlSpec(
                 schema=eff,
                 table=bare,
-                name=self.name,
-                using_sql=self.using_sql,
-                with_check_sql=self.with_check_sql,
-                cmd=self.cmd,
-                permissive=self.permissive,
-                roles=self._role_names(),
+                name=pol.name,
+                using_sql=pol.using_sql,
+                with_check_sql=pol.with_check_sql,
+                cmd=pol.cmd,
+                permissive=pol.permissive,
+                roles=pol.roles,
             )
         )
         return (
             self._step(
                 ddl,
-                f"Create RLS policy {self.name} on {bare}",
+                f"Create RLS policy {pol.name} on {bare}",
                 hazard=HazardLevel.LOCK_SENSITIVE,
                 retry=True,
             ),

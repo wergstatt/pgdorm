@@ -376,10 +376,6 @@ def index_ddl_spec(
     validate_sql_fragment(idx.where_sql, label=f"index WHERE on {idx.name!r}")
     for e in idx.exprs:
         validate_sql_fragment(e, label=f"index expression on {idx.name!r}")
-    using_raw = idx.using.lower()
-    using: IndexMethod | str = (
-        IndexMethod(using_raw) if using_raw in _BUILTIN_INDEX_METHODS else using_raw
-    )
     return CreateIndexDdlSpec(
         schema=schema,
         table=table,
@@ -389,8 +385,8 @@ def index_ddl_spec(
         nulls_not_distinct=idx.nulls_not_distinct,
         concurrently=concurrently,
         where_sql=idx.where_sql,
-        column_orders=[normalize_index_order(o) for o in idx.column_orders] or None,
-        using=using,
+        column_orders=list(idx.column_orders) or None,
+        using=idx.using,
         opclasses=opclasses,
         include=index_include(idx),
         exprs=list(idx.exprs),

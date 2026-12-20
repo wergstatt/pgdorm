@@ -481,7 +481,14 @@ async def test_migration_app_disk_discovery_upgrade_flags_and_baseline_as_of_str
 
     # allow_newer_migrations=True lets an older image (only m1) succeed without divergence
     m1_only = app.resolve_migrations()[0]
-    assert await app.upgrade(pg_db, migrations=(m1_only,), allow_newer_migrations=True) == []
+    assert (
+        await app.upgrade(
+            pg_db,
+            migrations=(m1_only,),
+            policy=pgm.MigrationPolicy(allow_newer_migrations=True),
+        )
+        == []
+    )
 
     # verify_checksums=False bypasses checksum mismatch cleanly
     m2_tampered = pgm.Migration(
@@ -491,7 +498,14 @@ async def test_migration_app_disk_discovery_upgrade_flags_and_baseline_as_of_str
     )
     with pytest.raises(pgm.ChecksumMismatchError):
         await app.upgrade(pg_db, migrations=(m1_only, m2_tampered))
-    assert await app.upgrade(pg_db, migrations=(m1_only, m2_tampered), verify_checksums=False) == []
+    assert (
+        await app.upgrade(
+            pg_db,
+            migrations=(m1_only, m2_tampered),
+            policy=pgm.MigrationPolicy(verify_checksums=False),
+        )
+        == []
+    )
 
     # Fresh schema: baseline(as_of="<version>") resolves via resolve_migrations()
     await pg_db.drop_schema("core", cascade=True)

@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
+from pgdorm.enums import DefaultPrivilegeObject, Privilege
 from pgdorm.migrate._catalog import (
     DriftItem,
     DriftReport,
@@ -45,10 +46,18 @@ from pgdorm.migrate._plan._ops import (
 from pgdorm.migrate._plan._ops_objects import build_sync_type_table_diff, extension_ops
 from pgdorm.migrate._plan._ops_rbac import role_ops
 from pgdorm.migrate._plan._order import order_ops_by_dependencies
-from pgdorm.model import DefaultPrivilegeObject
+from pgdorm.migrate.enums import GrantTargetKind
 
-_GRANT_ALL_TABLE = ("DELETE", "INSERT", "REFERENCES", "SELECT", "TRIGGER", "TRUNCATE", "UPDATE")
-_GRANT_ALL_SEQ = ("SELECT", "UPDATE", "USAGE")
+_GRANT_ALL_TABLE = (
+    Privilege.DELETE,
+    Privilege.INSERT,
+    Privilege.REFERENCES,
+    Privilege.SELECT,
+    Privilege.TRIGGER,
+    Privilege.TRUNCATE,
+    Privilege.UPDATE,
+)
+_GRANT_ALL_SEQ = (Privilege.SELECT, Privilege.UPDATE, Privilege.USAGE)
 
 
 def detect_potential_renames(
@@ -77,42 +86,41 @@ def detect_potential_renames(
 
 def _index_grants(
     grants: Sequence[GrantSnapshot],
-) -> dict[tuple[str, str, str, str | None], set[str]]:
-    out: dict[tuple[str, str, str, str | None], set[str]] = defaultdict(set)
+) -> dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]]:
+    out: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]] = defaultdict(set)
     for g in grants:
         bucket = out[(g.role, g.target_kind, g.schema, g.table)]
-        for raw in g.privileges:
-            up = raw.upper()
-            if up == "ALL":
+        for priv in g.privileges:
+            if priv is Privilege.ALL:
                 bucket.update(_GRANT_ALL_TABLE if "table" in g.target_kind else _GRANT_ALL_SEQ)
             else:
-                bucket.add(up)
+                bucket.add(priv)
     return out
 
 
 def _grant_op(
-    kind: str,
+    kind: GrantTargetKind,
     role: str,
     sch: str,
     tbl: str | None,
-    privs: tuple[str, ...],
+    privs: tuple[Privilege, ...],
     *,
     revoke: bool,
 ) -> MigrationOp:
-    if kind == "schema":
+    if kind is GrantTargetKind.SCHEMA:
         return (
             RevokeSchema(schema=sch, role=role, privileges=privs)
             if revoke
             else GrantSchema(schema=sch, role=role, privileges=privs)
         )
-    if kind == "table":
+    if kind is GrantTargetKind.TABLE:
         tref = f"{sch}.{tbl}" if sch != "public" else (tbl or "")
         return (
             RevokeTable(table=tref, role=role, privileges=privs)
             if revoke
             else GrantTable(table=tref, role=role, privileges=privs)
         )
-    if kind == "sequences":
+    if kind is GrantTargetKind.SEQUENCES:
         return (
             RevokeSchemaSequences(schema=sch, role=role, privileges=privs)
             if revoke
@@ -120,7 +128,7 @@ def _grant_op(
         )
     obj_kind = (
         DefaultPrivilegeObject.TABLES
-        if kind == "default_tables"
+        if kind is GrantTargetKind.DEFAULT_TABLES
         else DefaultPrivilegeObject.SEQUENCES
     )
     return AlterDefaultPrivileges(
@@ -148,7 +156,7 @@ def _diff_grants(
         if missing := tuple(sorted(des_p - cur_p)):
             ops.append(_grant_op(kind, role, sch, tbl, missing, revoke=False))
         if extra := tuple(sorted(cur_p - des_p)):
-            if kind == "table" and (sch, tbl or "") in dropped_table_keys:
+            if kind is GrantTargetKind.TABLE and (sch, tbl or "") in dropped_table_keys:
                 continue
             ops.append(_grant_op(kind, role, sch, tbl, extra, revoke=True))
     return ops

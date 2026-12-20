@@ -171,16 +171,16 @@ def test_rls_op_dependency_ordering() -> None:
     # Teardown orders DropPolicy -> DisableRls regardless of input order
     drop_p1 = pgm.DropPolicy(table=Dormitory, name="p1")
     drop_p2 = pgm.DropPolicy(table=Dormitory, name="p2")
-    disable_rls = pgm.DisableRls(table=Dormitory, disable=True, no_force=True)
+    disable_rls = pgm.DisableRls(table=Dormitory, no_force=True)
     teardown = pgm.order_ops_by_dependencies((disable_rls, drop_p1, drop_p2), schema="core")
     assert teardown == [drop_p1, drop_p2, disable_rls]
 
-    # Exercise ForceRls(force=False) and DisableRls(disable=False, no_force=False) dep hooks
+    # Exercise ForceRls(force=False) and DisableRls(no_force=False) dep hooks
     unforce = pgm.ForceRls(table=Dormitory, force=False)
-    noop_disable = pgm.DisableRls(table=Dormitory, disable=False, no_force=False)
-    assert pgm.order_ops_by_dependencies((unforce, noop_disable), schema="core") == [
+    disable_only = pgm.DisableRls(table=Dormitory, no_force=False)
+    assert pgm.order_ops_by_dependencies((unforce, disable_only), schema="core") == [
         unforce,
-        noop_disable,
+        disable_only,
     ]
 
     # Policy replacement orders DropPolicy -> CreatePolicy for the same policy name

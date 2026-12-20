@@ -101,7 +101,7 @@ async def test_introspect_include_opclasses_and_collations_zero_extra_rtts(
             pgm.CreateCollation(
                 schema="core",
                 name="ci_name",
-                provider="icu",
+                provider=pgm.enums.CollationProvider.ICU,
                 locale="und-u-ks-level2",
                 deterministic=False,
             ),
@@ -236,7 +236,7 @@ async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
         pgm.CreateCollation(
             schema="core",
             name="nat_sort",
-            provider="icu",
+            provider=pgm.enums.CollationProvider.ICU,
             locale="und-u-kn-true",
             deterministic=False,
         ),

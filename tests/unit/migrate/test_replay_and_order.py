@@ -210,16 +210,22 @@ def test_order_ops_breaks_mutual_create_table_fk_cycles() -> None:
 
 
 def test_index_order_asc_normalization_and_drop_constraint_contracts() -> None:
-    idx_asc = pgm.IndexSnapshot(
-        name="ix_item_label",
-        columns=("label", "created_at"),
-        column_orders=("ASC", "desc"),
+    idx_asc = pgm.IndexSnapshot.from_dict(
+        {
+            "name": "ix_item_label",
+            "columns": ["label", "created_at"],
+            "column_orders": ["ASC", "desc"],
+        }
     )
-    idx_default = pgm.IndexSnapshot(
-        name="ix_item_label",
-        columns=("label", "created_at"),
-        column_orders=("", "DESC"),
+    idx_default = pgm.IndexSnapshot.from_dict(
+        {
+            "name": "ix_item_label",
+            "columns": ["label", "created_at"],
+            "column_orders": ["", "DESC"],
+        }
     )
+    assert idx_asc.column_orders == (pgm.enums.IndexOrder.ASC, pgm.enums.IndexOrder.DESC)
+    assert idx_default.column_orders == (pgm.enums.IndexOrder.ASC, pgm.enums.IndexOrder.DESC)
     plan = pgm.compile_plan((pgm.CreateIndex(table="item", index=idx_asc),), schema="app")
     assert plan.steps[0].sql == (
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_item_label\n"

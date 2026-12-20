@@ -3,6 +3,14 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from pgdorm.enums import (
+    IndexMethod,
+    IndexOrder,
+    PartitionStrategy,
+    PolicyCmd,
+    Privilege,
+    _require_enum,
+)
 from pgdorm.migrate._catalog._models import (
     JsonData,
     _as_mapping,
@@ -13,8 +21,11 @@ from pgdorm.migrate._catalog._models import (
     _req,
     _str_tuple,
     _ToDictMixin,
+    normalize_index_order_enum,
+    normalize_index_using,
     normalize_pg_type,
 )
+from pgdorm.migrate.enums import GrantTargetKind
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -93,15 +104,18 @@ class TemporalSnapshot(_ToDictMixin):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ExcludeSnapshot(_ToDictMixin):
     name: str
-    using: str = "gist"
+    using: IndexMethod | str = IndexMethod.GIST
     elements: tuple[tuple[str, str], ...]
     where_sql: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "using", normalize_index_using(self.using))
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonData]) -> ExcludeSnapshot:
         return cls(
             name=str(_req(data, "name")),
-            using=str(data.get("using", "gist")),
+            using=normalize_index_using(str(data.get("using", IndexMethod.GIST))),
             elements=_as_str_pairs(_req(data, "elements"), "elements"),
             where_sql=_opt_str(data.get("where_sql")),
         )
@@ -111,16 +125,27 @@ class ExcludeSnapshot(_ToDictMixin):
 class IndexSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
-    column_orders: tuple[str, ...] = ()
+    column_orders: tuple[IndexOrder, ...] = ()
     unique: bool = False
     nulls_not_distinct: bool = False
     where_sql: str | None = None
     valid: bool = True
-    using: str = "btree"
+    using: IndexMethod | str = IndexMethod.BTREE
     opclasses: tuple[str | None, ...] = ()
     include: tuple[str, ...] = ()
     exprs: tuple[str | None, ...] = ()
     storage_params: tuple[tuple[str, str], ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "using", normalize_index_using(self.using))
+        if self.column_orders:
+            object.__setattr__(
+                self,
+                "column_orders",
+                tuple(
+                    _require_enum(o, IndexOrder, param="column_orders") for o in self.column_orders
+                ),
+            )
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonData]) -> IndexSnapshot:
@@ -137,12 +162,14 @@ class IndexSnapshot(_ToDictMixin):
         return cls(
             name=str(_req(data, "name")),
             columns=_str_tuple(_req(data, "columns")),
-            column_orders=_str_tuple(data.get("column_orders", ())),
+            column_orders=tuple(
+                normalize_index_order_enum(o) for o in _str_tuple(data.get("column_orders", ()))
+            ),
             unique=bool(data.get("unique", False)),
             nulls_not_distinct=bool(data.get("nulls_not_distinct", False)),
             where_sql=_opt_str(data.get("where_sql")),
             valid=bool(data.get("valid", True)),
-            using=str(data.get("using", "btree")),
+            using=normalize_index_using(str(data.get("using", IndexMethod.BTREE))),
             opclasses=opclasses,
             include=include,
             exprs=exprs,
@@ -162,13 +189,16 @@ class UnmanagedIndexSnapshot(_ToDictMixin):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PartitionSnapshot(_ToDictMixin):
-    strategy: str
+    strategy: PartitionStrategy
     columns: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _require_enum(self.strategy, PartitionStrategy, param="strategy")
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonData]) -> PartitionSnapshot:
         return cls(
-            strategy=str(_req(data, "strategy")).upper(),
+            strategy=PartitionStrategy(str(_req(data, "strategy")).strip().lower()),
             columns=_str_tuple(_req(data, "columns")),
         )
 
@@ -179,10 +209,24 @@ class PolicySnapshot(_ToDictMixin):
 
     name: str
     permissive: bool = True
-    cmd: str = "ALL"
+    cmd: PolicyCmd = PolicyCmd.ALL
     roles: tuple[str, ...] = ("PUBLIC",)
     using_sql: str | None = None
     with_check_sql: str | None = None
+
+    def __post_init__(self) -> None:
+        _require_enum(self.cmd, PolicyCmd, param="cmd")
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonData]) -> PolicySnapshot:
+        return cls(
+            name=str(_req(data, "name")),
+            permissive=bool(data.get("permissive", True)),
+            cmd=PolicyCmd(str(data.get("cmd", PolicyCmd.ALL)).strip().upper()),
+            roles=_str_tuple(data.get("roles", ("PUBLIC",))),
+            using_sql=_opt_str(data.get("using_sql")),
+            with_check_sql=_opt_str(data.get("with_check_sql")),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -197,10 +241,30 @@ class GrantSnapshot(_ToDictMixin):
     """PostgreSQL privilege grant snapshot for a role on a schema, table, sequence, or default."""
 
     role: str
-    target_kind: str
+    target_kind: GrantTargetKind
     schema: str
     table: str | None = None
-    privileges: tuple[str, ...]
+    privileges: tuple[Privilege, ...]
+
+    def __post_init__(self) -> None:
+        _require_enum(self.target_kind, GrantTargetKind, param="target_kind")
+        object.__setattr__(
+            self,
+            "privileges",
+            tuple(_require_enum(p, Privilege, param="privileges") for p in self.privileges),
+        )
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonData]) -> GrantSnapshot:
+        return cls(
+            role=str(_req(data, "role")),
+            target_kind=GrantTargetKind(str(_req(data, "target_kind")).strip().lower()),
+            schema=str(_req(data, "schema")),
+            table=_opt_str(data.get("table")),
+            privileges=tuple(
+                Privilege(p.strip().upper()) for p in _str_tuple(_req(data, "privileges"))
+            ),
+        )
 
 
 def _parse_policies(raw: JsonData) -> tuple[PolicySnapshot, ...]:
