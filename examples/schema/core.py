@@ -12,8 +12,7 @@ class Region(CoreTable):
     name: Col[str]
     parent_region_id: Col[int | None] = pg.self_fk(
         on_delete=pg.enums.OnDelete.SET_NULL,
-        deferrable=True,
-        initially_deferred=True,
+        defer=pg.enums.DeferMode.DEFERRED,
         default=None,
     )
 
@@ -32,14 +31,14 @@ class Dormitory(CoreTable):
     opened_on: Col[date]
 
 
-class StageRegionDepth(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class StageRegionDepth(pg.Table, temp=pg.enums.OnCommit.DROP):
     """Keyed `pg_temp` state table (`USING KEY (region_id)`) for region-tree depth recursion."""
 
     region_id: Col[int] = pg.pk()
     depth: Col[int] = pg.col()
 
 
-class StageRegionDepthSession(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
+class StageRegionDepthSession(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
     """Direct-pool `ON COMMIT DELETE ROWS` variant of `StageRegionDepth`."""
 
     region_id: Col[int] = pg.pk()

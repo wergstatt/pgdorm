@@ -27,7 +27,9 @@ from pgdorm.model._expr._core import (
     _validate_expr_alias,
 )
 from pgdorm.model._expr._defaults import (
+    DEFAULT_FK_OPTIONS,
     DiscriminatorSpec,
+    FkOptions,
     ForeignKeySpec,
     GeneratedSpec,
     LogicalForeignKeySpec,
@@ -38,11 +40,19 @@ from pgdorm.model._expr._defaults import (
     current_date,
     finalize_field_defaults,
     new_uuidv7,
+    normalize_unique_arg,
     now,
     uuidv4,
     uuidv7,
     validate_comment,
-    validate_fk_deferrable,
+    validate_fk_options,
+)
+from pgdorm.model._expr._expr_build import NamedExprBase
+from pgdorm.model._expr._expr_carrier import (
+    _binary_expr,
+    _make_expr,
+    _SubqueryCarrierExpr,
+    _unary_expr,
 )
 from pgdorm.model._expr._expr_ops import (
     _FUNC_NAME_RE,
@@ -63,17 +73,13 @@ from pgdorm.model._expr._expr_ops import (
     range_between,
     rows_between,
 )
+from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._jsonb_dc import _DataclassJsonbAdapter, _unwrap_hint
 from pgdorm.model._expr._methods import (
     AliasedExpr,
     Expr,
     NamedExpr,
-    NamedExprBase,
-    _binary_expr,
     _ExprOpsMixin,
-    _make_expr,
-    _SubqueryCarrierExpr,
-    _unary_expr,
 )
 from pgdorm.model._expr._partition import PartitionBounds
 from pgdorm.model._expr._rbac import (
@@ -147,6 +153,7 @@ from pgdorm.model._expr._types_custom import (
 )
 
 __all__ = [
+    "DEFAULT_FK_OPTIONS",
     "RANGE_PG_TYPE_NAMES",
     "SCALAR_PG_TYPES",
     "UNSET",
@@ -154,6 +161,7 @@ __all__ = [
     "AliasedExpr",
     "BigInt",
     "BoolPredicate",
+    "Box",
     "Cidr",
     "CmpOp",
     "Collate",
@@ -163,6 +171,7 @@ __all__ = [
     "ExprArg",
     "ExprBase",
     "Extension",
+    "FkOptions",
     "Float4",
     "ForeignKeySpec",
     "FrameBound",
@@ -198,6 +207,7 @@ __all__ = [
     "PgScalar",
     "PgValue",
     "PgdormError",
+    "Point",
     "QueryBuildError",
     "Range",
     "RegConfig",
@@ -259,6 +269,7 @@ __all__ = [
     "groups_between",
     "is_plain_int",
     "new_uuidv7",
+    "normalize_unique_arg",
     "now",
     "or_",
     "range_between",
@@ -269,7 +280,7 @@ __all__ = [
     "uuidv4",
     "uuidv7",
     "validate_comment",
-    "validate_fk_deferrable",
+    "validate_fk_options",
     "validate_identifier",
     "validate_pg_operator",
     "validate_pg_type_name",

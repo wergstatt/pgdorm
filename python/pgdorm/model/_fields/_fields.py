@@ -2,10 +2,18 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any, Literal, overload
 
-from pgdorm.enums import GeneratedMode, OnDelete, UniqueNulls, _require_enum, _require_opt_enum
+from pgdorm.enums import (
+    DeferMode,
+    GeneratedMode,
+    OnDelete,
+    UniqueNulls,
+    _require_enum,
+)
 from pgdorm.model._expr import (
+    DEFAULT_FK_OPTIONS,
     UNSET,
     DiscriminatorSpec,
+    FkOptions,
     ForeignKeySpec,
     GeneratedSpec,
     LogicalForeignKeySpec,
@@ -18,6 +26,7 @@ from pgdorm.model._expr import (
     UnsetType,
     _FieldSpec,
     is_plain_int,
+    normalize_unique_arg,
 )
 from pgdorm.model._fields._columns import ColBase
 
@@ -63,19 +72,22 @@ def _with_default(
     default_factory: Callable[[], PgValue] | None = None,
 ) -> _FieldSpec:
     if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
+        if default.client_factory is not None and default_factory is not None:
+            raise SchemaLintError(
+                "Cannot combine ServerDefault(client_factory=...) with default_factory=...."
+            )
         return replace(
             spec,
             identity=default.is_identity,
             default_sql=default.sql,
-            default_factory=default.client_factory,
+            default_factory=default.client_factory or default_factory,
         )
     return replace(spec, default=default, default_factory=default_factory)
 
 
-def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
+def col(
     *,
-    unique: bool = False,
-    nulls: UniqueNulls | None = None,
+    unique: bool | UniqueNulls = False,
     index: bool = False,
     server_managed: bool = False,
     immutable: bool = False,
@@ -84,10 +96,10 @@ def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
     default_factory: Callable[[], PgValue] | None = None,
     comment: str | None = None,
 ) -> _FieldSpecReturn:
-    _require_opt_enum(nulls, UniqueNulls, param="nulls")
+    is_unique, nulls = normalize_unique_arg(unique, context="pg.col(unique=...)")
     return _with_default(
         _FieldSpec(
-            unique=unique,
+            unique=is_unique,
             nulls=nulls,
             index=index,
             server_managed=server_managed,
@@ -102,20 +114,22 @@ def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
 
 def jsonb(
     *,
-    default: PgValue | UnsetType = UNSET,
+    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
     index: bool = False,
     immutable: bool = False,
     comment: str | None = None,
 ) -> _FieldSpecReturn:
     """Declare a typed PostgreSQL `JSONB` column."""
-    return _FieldSpec(
-        is_jsonb=True,
-        index=index,
-        immutable=immutable,
-        default=default,
-        default_factory=default_factory,
-        comment=comment,
+    return _with_default(
+        _FieldSpec(
+            is_jsonb=True,
+            index=index,
+            immutable=immutable,
+            comment=comment,
+        ),
+        default,
+        default_factory,
     )
 
 
@@ -181,25 +195,29 @@ def public_id(
     )
 
 
+def _require_fk_options(options: FkOptions) -> FkOptions:
+    if not isinstance(options, FkOptions):
+        raise TypeError(f"options must be a pg.FkOptions instance, got {type(options).__name__}")
+    return options
+
+
 def _build_fk_spec(
     target: ColBase | TableRef,
     *,
     on_delete: OnDelete,
-    auto_index: bool = True,
-    deferrable: bool = False,
-    initially_deferred: bool = False,
-    enforced: bool = True,
+    defer: DeferMode = DeferMode.NOT_DEFERRABLE,
+    options: FkOptions = DEFAULT_FK_OPTIONS,
 ) -> ForeignKeySpec:
+    opts = _require_fk_options(options)
     ref_schema, ref_table, ref_col, ref_tt, ref_ro, ref_pg_type = _resolve_fk_target(target)
     return ForeignKeySpec(
         ref_table=ref_table,
         ref_column=ref_col,
         ref_schema=ref_schema,
         on_delete=on_delete,
-        auto_index=auto_index,
-        deferrable=deferrable,
-        initially_deferred=initially_deferred,
-        enforced=enforced,
+        auto_index=opts.auto_index,
+        defer=defer,
+        enforced=opts.enforced,
         ref_type_table=ref_tt,
         ref_read_only=ref_ro,
         ref_pg_type=ref_pg_type,
@@ -222,7 +240,7 @@ def partition_key(
                 "pg.partition_key(fk, ...) requires an explicit `on_delete=pg.enums.OnDelete.*`."
             )
         _require_enum(on_delete, OnDelete, param="on_delete")
-        fk_spec = _build_fk_spec(fk, on_delete=on_delete, auto_index=auto_index)
+        fk_spec = _build_fk_spec(fk, on_delete=on_delete, options=FkOptions(auto_index=auto_index))
     elif on_delete is not None:
         raise SchemaLintError("pg.partition_key(on_delete=...) is only valid when `fk` is given.")
     return _with_default(
@@ -256,32 +274,22 @@ def _resolve_fk_target(
     return owner.__pg_schema__, owner.__pg_table__, col_name, ref_tt, ref_ro, ref_pg_type
 
 
-def fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 11)
+def fk(
     target: ColBase | TableRef,
     *,
     on_delete: OnDelete,
-    auto_index: bool = True,
-    unique: bool = False,
-    nulls: UniqueNulls | None = None,
-    deferrable: bool = False,
-    initially_deferred: bool = False,
-    enforced: bool = True,
+    unique: bool | UniqueNulls = False,
+    defer: DeferMode = DeferMode.NOT_DEFERRABLE,
     immutable: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     comment: str | None = None,
+    options: FkOptions = DEFAULT_FK_OPTIONS,
 ) -> _FieldSpecReturn:
     _require_enum(on_delete, OnDelete, param="on_delete")
-    _require_opt_enum(nulls, UniqueNulls, param="nulls")
-    fk_spec = _build_fk_spec(
-        target,
-        on_delete=on_delete,
-        auto_index=auto_index,
-        deferrable=deferrable,
-        initially_deferred=initially_deferred,
-        enforced=enforced,
-    )
+    is_unique, nulls = normalize_unique_arg(unique, context="pg.fk(unique=...)")
+    fk_spec = _build_fk_spec(target, on_delete=on_delete, defer=defer, options=options)
     return _with_default(
-        _FieldSpec(unique=unique, nulls=nulls, immutable=immutable, fk=fk_spec, comment=comment),
+        _FieldSpec(unique=is_unique, nulls=nulls, immutable=immutable, fk=fk_spec, comment=comment),
         default,
     )
 
@@ -290,14 +298,13 @@ def logical_fk(
     target: ColBase | TableRef,
     *,
     auto_index: bool = True,
-    unique: bool = False,
-    nulls: UniqueNulls | None = None,
+    unique: bool | UniqueNulls = False,
     immutable: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     comment: str | None = None,
 ) -> _FieldSpecReturn:
     """Declare a logical (non-DDL) foreign key to an external `read_only=True` table."""
-    _require_opt_enum(nulls, UniqueNulls, param="nulls")
+    is_unique, nulls = normalize_unique_arg(unique, context="pg.logical_fk(unique=...)")
     ref_schema, ref_table, ref_col, _ref_tt, ref_ro, ref_pg_type = _resolve_fk_target(target)
     if not ref_ro:
         raise SchemaLintError(
@@ -314,38 +321,37 @@ def logical_fk(
     )
     return _with_default(
         _FieldSpec(
-            unique=unique, nulls=nulls, immutable=immutable, logical_fk=lfk_spec, comment=comment
+            unique=is_unique, nulls=nulls, immutable=immutable, logical_fk=lfk_spec, comment=comment
         ),
         default,
     )
 
 
-def self_fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 11)
+def self_fk(
     *,
     on_delete: OnDelete,
     target_col: str | None = None,
-    auto_index: bool = True,
-    unique: bool = False,
-    nulls: UniqueNulls | None = None,
-    deferrable: bool = False,
-    initially_deferred: bool = False,
-    enforced: bool = True,
+    unique: bool | UniqueNulls = False,
+    defer: DeferMode = DeferMode.NOT_DEFERRABLE,
     immutable: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     comment: str | None = None,
+    options: FkOptions = DEFAULT_FK_OPTIONS,
 ) -> _FieldSpecReturn:
     _require_enum(on_delete, OnDelete, param="on_delete")
-    _require_opt_enum(nulls, UniqueNulls, param="nulls")
+    is_unique, nulls = normalize_unique_arg(unique, context="pg.self_fk(unique=...)")
+    opts = _require_fk_options(options)
     sfk = SelfForeignKeySpec(
         ref_column=target_col,
         on_delete=on_delete,
-        auto_index=auto_index,
-        deferrable=deferrable,
-        initially_deferred=initially_deferred,
-        enforced=enforced,
+        auto_index=opts.auto_index,
+        defer=defer,
+        enforced=opts.enforced,
     )
     return _with_default(
-        _FieldSpec(unique=unique, nulls=nulls, immutable=immutable, self_fk=sfk, comment=comment),
+        _FieldSpec(
+            unique=is_unique, nulls=nulls, immutable=immutable, self_fk=sfk, comment=comment
+        ),
         default,
     )
 

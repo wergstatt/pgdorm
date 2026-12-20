@@ -48,8 +48,8 @@ def _fk_from_spec(table_name: str, col_name: str, fk: ForeignKeySpec) -> Resolve
         ref_columns=(fk.ref_column,),
         on_delete=fk.on_delete,
         auto_index=fk.auto_index,
-        deferrable=fk.deferrable,
-        initially_deferred=fk.initially_deferred,
+        deferrable=fk.defer.is_deferrable,
+        initially_deferred=fk.defer.is_initially_deferred,
         enforced=fk.enforced,
     )
 
@@ -68,8 +68,6 @@ def _logical_fk_from_spec(col_name: str, lfk: LogicalForeignKeySpec) -> Resolved
 
 def resolve_self_fks(
     cls: SchemaTableCls,
-    table_name: str,
-    schema_name: str | None,
     columns: dict[str, ColBase],
     order: list[str],
     pk_order: tuple[str, ...],
@@ -77,6 +75,8 @@ def resolve_self_fks(
 ) -> list[ResolvedForeignKey]:
     out: list[ResolvedForeignKey] = []
     cls_name = cls.__name__
+    table_name = cls.__pg_table__
+    schema_name = cls.__pg_schema__
     for col_name in order:
         c = columns[col_name]
         if (sfk := c.self_fk) is None:
@@ -106,8 +106,7 @@ def resolve_self_fks(
             ref_schema=schema_name,
             on_delete=sfk.on_delete,
             auto_index=sfk.auto_index,
-            deferrable=sfk.deferrable,
-            initially_deferred=sfk.initially_deferred,
+            defer=sfk.defer,
             enforced=sfk.enforced,
         )
         rfk = _fk_from_spec(table_name, c.name, c.fk)
@@ -202,8 +201,8 @@ def _resolve_foreign_key_constraint(
         on_delete=on_del,
         on_delete_columns=on_del_cols,
         auto_index=constraint.auto_index,
-        deferrable=constraint.deferrable,
-        initially_deferred=constraint.initially_deferred,
+        deferrable=constraint.defer.is_deferrable,
+        initially_deferred=constraint.defer.is_initially_deferred,
         enforced=constraint.enforced,
         period=is_period,
     )
@@ -223,6 +222,7 @@ def _resolve_unique_constraint(
         unique=True,
         nullable=any(columns[c].nullable for c in ucols),
         nulls=constraint.nulls,
+        param_label="nulls",
     )
     return ResolvedUnique(
         name=auto_uq_ident(cls.__pg_table__, ucols), columns=ucols, nulls_not_distinct=nnd

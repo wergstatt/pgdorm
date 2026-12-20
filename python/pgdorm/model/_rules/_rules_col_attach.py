@@ -234,14 +234,12 @@ def build_and_attach_col[TableClsT: TableRef](
             nullable=resolved.nullable,
             nulls=spec.nulls,
         )
+    eff_resolved = replace(resolved, pg_type=pg_ty, py_type=py_ty, enum_type=enum_ty)
     descriptor: ColBase = Col.from_resolved(
         name=field_name,
-        resolved=resolved,
+        resolved=eff_resolved,
         owner=cls,
         spec=spec,
-        pg_type=pg_ty,
-        py_type=py_ty,
-        enum_type=enum_ty,
     )
     _validate_attached_fk_pg_type(cls.__name__, field_name, descriptor, spec)
     setattr(cls, field_name, descriptor)

@@ -86,14 +86,15 @@ def test_column_first_sugar_validation_errors() -> None:
         pg.Numeric(5, 6)
     with pytest.raises(pg.SchemaLintError, match="0 <= scale <= 5"):
         pg.Numeric(5, -1)
-    with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
-        pg.self_fk(initially_deferred=True, on_delete=pg.enums.OnDelete.NO_ACTION)
+    bad_defer: Any = "immediate"
+    with pytest.raises(TypeError, match="DeferMode"):
+        pg.self_fk(defer=bad_defer, on_delete=pg.enums.OnDelete.NO_ACTION)
 
-    with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
+    with pytest.raises(TypeError, match="DeferMode"):
         pg.ForeignKey(
             (DoorEvent.door_event_id,),
             (DoorEvent.scanned_at,),
-            initially_deferred=True,
+            defer=bad_defer,
             on_delete=pg.enums.OnDelete.NO_ACTION,
         )
 
@@ -133,7 +134,7 @@ def test_column_first_sugar_validation_errors() -> None:
 
     with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
 
-        class BadSelfFkMultiPk(pg.Table, temp=True):
+        class BadSelfFkMultiPk(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
             a: pg.Col[int] = pg.pk()
             b: pg.Col[int] = pg.pk()
             parent_id: pg.Col[int | None] = pg.self_fk(

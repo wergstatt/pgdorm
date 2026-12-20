@@ -3,9 +3,9 @@
 from collections.abc import Sequence
 from typing import Literal, overload
 
+from pgdorm.model._expr._expr_carrier import _binary_expr
 from pgdorm.model._expr._methods import (
     Expr,
-    _binary_expr,
     _ExprOpsMixin,
 )
 

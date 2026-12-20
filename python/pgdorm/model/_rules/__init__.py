@@ -23,7 +23,10 @@ from pgdorm.model._rules._rules import (
     validate_unique_nulls,
     validate_variant_member,
 )
-from pgdorm.model._rules._rules_columns import validate_unlogged_table
+from pgdorm.model._rules._rules_columns import (
+    resolve_preserved_constraints,
+    validate_unlogged_table,
+)
 from pgdorm.model._rules._rules_indexes import all_table_indexes
 
 __all__ = [
@@ -38,6 +41,7 @@ __all__ = [
     "resolve_discriminator_pg_type",
     "resolve_generated",
     "resolve_policies",
+    "resolve_preserved_constraints",
     "resolve_table_index_entries",
     "validate_fk_column_name",
     "validate_identifier",

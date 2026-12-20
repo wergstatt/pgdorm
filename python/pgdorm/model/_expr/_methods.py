@@ -4,71 +4,34 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from datetime import timedelta as _td
 from decimal import Decimal as _Dc
-from typing import Literal, Self, TypeForm, overload
+from typing import Literal, Protocol, Self, TypeForm, overload
 
+import pgdorm.model._expr._core as _c
+import pgdorm.model._expr._expr_build as _eb
 import pgdorm.model._expr._expr_ops as _eo
 from pgdorm._pgdorm import RustExpr
-from pgdorm.model._expr._core import (
-    BinaryExprOp,
-    CmpOp,
-    ExprArg,
-    ExprBase,
-    OrderByArg,
-    PartitionByArg,
-    _apply_filter_spec,
-    _apply_over_spec,
-    _apply_within_group_spec,
-    _ArithOp,
-    _build_arith_operands,
-    _build_floordiv_rust,
-    _build_in_any_rust,
-    _build_ne_all_rust,
-    _collect_subqueries,
-    _json_contains_rust,
-    _json_key_rust,
-    _json_keys_rust,
-    _json_str_key_rust,
-    _resolve_cast_pg_type,
-    _resolve_cmp_rhs_override,
-    _resolve_contains_rhs,
-    _resolve_rust_sp,
-    _to_rust_or_param,
-    _validate_expr_alias,
-    _validate_infix_op,
-)
-from pgdorm.model._expr._expr_ops import (
-    VE as _VE,
-)
-from pgdorm.model._expr._expr_ops import (
-    OrderSpec,
-    ParamRef,
-    TypedOperand,
-    UntypedParamRef,
-    ValueExpr,
-    WindowFrame,
-)
-from pgdorm.model._expr._types import SCALAR_PG_TYPES, CustomType
-from pgdorm.model._expr._types_custom import (
-    InfixOp,
-    JsonValue,
-    PgValue,
-    TypeFormLike,
-)
+from pgdorm.model._expr._expr_ops import VE as _VE
+from pgdorm.model._expr._types import CustomType
+from pgdorm.model._expr._types_custom import InfixOp, PgValue, TypeFormLike
 
 type _M[X] = _ExprOpsMixin[X]
 type _MOpt[X] = _ExprOpsMixin[X] | _ExprOpsMixin[X | None]
 type _NumMixin = _MOpt[_Dc] | _MOpt[float] | _MOpt[int]
-type _TOp[X] = TypedOperand[X]
-type _JsonKey = str | int | ValueExpr[str] | ValueExpr[int] | UntypedParamRef
-type _StrSeq = (
-    Sequence[str]
-    | ValueExpr[list[str]]
-    | ParamRef[Sequence[str]]
-    | ParamRef[list[str]]
-    | UntypedParamRef
-)
-type _FDivRhs = _eo.IntOpt | _eo.Val[_Dc] | _VE[_Dc | None]
-type _FDivN[N] = _eo.Val[N] | _VE[N | None]
+type _TOp[X] = _eo.TypedOperand[X]
+type _A = _c.ExprArg
+type _EB = Expr[bool]
+type _JK = _eo.JsonKey
+type _Rec = Callable[[str | None], RustExpr]
+
+
+class _CarrierFn(Protocol):
+    def __call__[R](
+        self, rust: RustExpr, subs: tuple[object, ...], rec: _Rec, ty: str | None, /
+    ) -> Expr[R]: ...
+
+
+_carrier: list[_CarrierFn] = []
+_register_carrier_builder = _carrier.append
 
 
 class _ExprOpsMixin[T]:
@@ -83,75 +46,66 @@ class _ExprOpsMixin[T]:
     def _expr_pg_type(self) -> str | None: raise NotImplementedError  # pragma: no cover
     def _null_cmp_error(self, op: str) -> TypeError: raise NotImplementedError  # pragma: no cover
     def _cmp_rhs(self, other: object) -> RustExpr:
-        ov = _resolve_cmp_rhs_override(self._expr_pg_type(), other)
+        ov = _c._resolve_cmp_rhs_override(self._expr_pg_type(), other)
         # typing-boundary: overloaded operand delegated to subclass _rhs_rust
         return ov if ov is not None else self._rhs_rust(other)  # ty: ignore[invalid-argument-type]
-    def _cmp(self, op: CmpOp, other: object) -> Expr[bool]:
-        return _binary_expr(op, self, self._lhs_rust(), other, self._cmp_rhs(other))
-    def _null_cmp(self, op: Literal["=", "<>"], err_op: str, other: object) -> Expr[bool]:
-        if other is None or (isinstance(other, ExprBase) and other._is_null_lit):
+    def _cmp(self, op: _c.CmpOp, other: object) -> _EB:
+        return _bin(op, self, self._lhs_rust(), other, self._cmp_rhs(other))
+    def _null_cmp(self, op: Literal["=", "<>"], err_op: str, other: object) -> _EB:
+        if other is None or (isinstance(other, _c.ExprBase) and other._is_null_lit):
             raise self._null_cmp_error(err_op)
         return self._cmp(op, other)
     @overload
-    def __eq__(self: _NumMixin, other: _eo.NumAny) -> Expr[bool]: ...
+    def __eq__(self: _NumMixin, other: _eo.NumAny) -> _EB: ...
     @overload
-    def __eq__(self, other: _TOp[T] | _VE[T | None]) -> Expr[bool]: ...
-    def __eq__(self, o: object) -> Expr[bool]: return self._null_cmp("=", "==", o)  # ty: ignore[incompatible-method-override]
+    def __eq__(self, other: _TOp[T] | _VE[T | None]) -> _EB: ...
+    def __eq__(self, o: object) -> _EB: return self._null_cmp("=", "==", o)  # ty: ignore[incompatible-method-override]
     @overload
-    def __ne__(self: _NumMixin, other: _eo.NumAny) -> Expr[bool]: ...
+    def __ne__(self: _NumMixin, other: _eo.NumAny) -> _EB: ...
     @overload
-    def __ne__(self, other: _TOp[T] | _VE[T | None]) -> Expr[bool]: ...
-    def __ne__(self, o: object) -> Expr[bool]: return self._null_cmp("<>", "!=", o)  # ty: ignore[incompatible-method-override]
+    def __ne__(self, other: _TOp[T] | _VE[T | None]) -> _EB: ...
+    def __ne__(self, o: object) -> _EB: return self._null_cmp("<>", "!=", o)  # ty: ignore[incompatible-method-override]
     @overload
-    def __lt__(self: _NumMixin, other: _eo.NumAny) -> Expr[bool]: ...
+    def __lt__(self: _NumMixin, other: _eo.NumAny) -> _EB: ...
     @overload
-    def __lt__(self, other: _TOp[T] | _VE[T | None]) -> Expr[bool]: ...
-    def __lt__(self, other: object) -> Expr[bool]: return self._cmp("<", other)
+    def __lt__(self, other: _TOp[T] | _VE[T | None]) -> _EB: ...
+    def __lt__(self, other: object) -> _EB: return self._cmp("<", other)
     @overload
-    def __le__(self: _NumMixin, other: _eo.NumAny) -> Expr[bool]: ...
+    def __le__(self: _NumMixin, other: _eo.NumAny) -> _EB: ...
     @overload
-    def __le__(self, other: _TOp[T] | _VE[T | None]) -> Expr[bool]: ...
-    def __le__(self, other: object) -> Expr[bool]: return self._cmp("<=", other)
+    def __le__(self, other: _TOp[T] | _VE[T | None]) -> _EB: ...
+    def __le__(self, other: object) -> _EB: return self._cmp("<=", other)
     @overload
-    def __gt__(self: _NumMixin, other: _eo.NumAny) -> Expr[bool]: ...
+    def __gt__(self: _NumMixin, other: _eo.NumAny) -> _EB: ...
     @overload
-    def __gt__(self, other: _TOp[T] | _VE[T | None]) -> Expr[bool]: ...
-    def __gt__(self, other: object) -> Expr[bool]: return self._cmp(">", other)
+    def __gt__(self, other: _TOp[T] | _VE[T | None]) -> _EB: ...
+    def __gt__(self, other: object) -> _EB: return self._cmp(">", other)
     @overload
-    def __ge__(self: _NumMixin, other: _eo.NumAny) -> Expr[bool]: ...
+    def __ge__(self: _NumMixin, other: _eo.NumAny) -> _EB: ...
     @overload
-    def __ge__(self, other: _TOp[T] | _VE[T | None]) -> Expr[bool]: ...
-    def __ge__(self, other: object) -> Expr[bool]: return self._cmp(">=", other)
-    def is_null(self) -> Expr[bool]: return _unary_expr(RustExpr.is_null, self, self._lhs_rust())
-    def is_not_null(self) -> Expr[bool]:
-        return _unary_expr(RustExpr.is_not_null, self, self._lhs_rust())
-    def is_distinct_from(self, o: _TOp[T]) -> Expr[bool]: return self._cmp("IS DISTINCT FROM", o)
-    def is_not_distinct_from(self, o: _TOp[T]) -> Expr[bool]:
-        return self._cmp("IS NOT DISTINCT FROM", o)
-    def like(self, p: str | _VE[str]) -> Expr[bool]: return self._cmp("LIKE", p)
-    def not_like(self, p: str | _VE[str]) -> Expr[bool]: return self._cmp("NOT LIKE", p)
-    def ilike(self, p: str | _VE[str]) -> Expr[bool]: return self._cmp("ILIKE", p)
-    def _arith_expr(self, op: _ArithOp, other: object, *, rev: bool = False) -> ExprBase:
+    def __ge__(self, other: _TOp[T] | _VE[T | None]) -> _EB: ...
+    def __ge__(self, other: object) -> _EB: return self._cmp(">=", other)
+    def is_null(self) -> _EB: return _un(RustExpr.is_null, self, self._lhs_rust())
+    def is_not_null(self) -> _EB: return _un(RustExpr.is_not_null, self, self._lhs_rust())
+    def is_distinct_from(self, o: _TOp[T]) -> _EB: return self._cmp("IS DISTINCT FROM", o)
+    def is_not_distinct_from(self, o: _TOp[T]) -> _EB: return self._cmp("IS NOT DISTINCT FROM", o)
+    def like(self, p: str | _VE[str]) -> _EB: return self._cmp("LIKE", p)
+    def not_like(self, p: str | _VE[str]) -> _EB: return self._cmp("NOT LIKE", p)
+    def ilike(self, p: str | _VE[str]) -> _EB: return self._cmp("ILIKE", p)
+    def _arith_expr(self, op: _c._ArithOp, other: object, *, rev: bool = False) -> _c.ExprBase:
         # typing-boundary: fallback scalar/UntypedParamRef delegated to subclass _rhs_rust
-        lo, lr, ro, rr, pg = _build_arith_operands(
+        lo, lr, ro, rr, pg = _c._build_arith_operands(
             self, self._lhs_rust(), self._expr_pg_type(), op, other,
             lambda: self._rhs_rust(other), rev=rev,  # ty: ignore[invalid-argument-type]
         )
-        return _binary_expr(op, lo, lr, ro, rr, pg_type=pg)
-    def _floordiv_expr(self, other: object, *, rev: bool = False) -> ExprBase:
+        return _bin(op, lo, lr, ro, rr, pg)
+    def _floordiv_expr(self, other: object, *, rev: bool = False) -> _c.ExprBase:
         # typing-boundary: fallback scalar/UntypedParamRef delegated to subclass _rhs_rust
-        lo, lr, ro, rr, pg = _build_arith_operands(
-            self, self._lhs_rust(), self._expr_pg_type(), "/", other,
+        rust, lo, ro, res_pg, rec = _eb.build_floordiv_parts(
+            self, self._lhs_rust(), self._expr_pg_type(), other,
             lambda: self._rhs_rust(other), rev=rev,  # ty: ignore[invalid-argument-type]
         )
-        is_int = pg not in ("numeric", "float8")
-        return _make_expr(
-            _build_floordiv_rust(lr, rr, is_int=is_int), lo, ro,
-            pg_type="int8" if is_int else pg,
-            recompile=lambda sp: _build_floordiv_rust(
-                _resolve_rust_sp(lo, sp, lr), _resolve_rust_sp(ro, sp, rr), is_int=is_int
-            ),
-        )
+        return _wrap_expr(rust, _c._collect_subqueries(lo, ro), rec, res_pg)
     @overload
     def __add__(self, other: _TOp[T]) -> Expr[T]: ...
     @overload
@@ -174,7 +128,7 @@ class _ExprOpsMixin[T]:
     def __add__(self: _M[datetime], other: _eo.Td) -> Expr[datetime]: ...
     @overload
     def __add__(self: _M[datetime | None], other: _eo.Td) -> Expr[datetime | None]: ...
-    def __add__(self, other: object) -> ExprBase: return self._arith_expr("+", other)
+    def __add__(self, other: object) -> _c.ExprBase: return self._arith_expr("+", other)
     @overload
     def __sub__(self: _M[datetime], other: _eo.Dt) -> Expr[_td]: ...
     @overload
@@ -205,7 +159,7 @@ class _ExprOpsMixin[T]:
     def __sub__(self: _M[datetime], other: _eo.Td) -> Expr[datetime]: ...
     @overload
     def __sub__(self: _M[datetime | None], other: _eo.Td) -> Expr[datetime | None]: ...
-    def __sub__(self, other: object) -> ExprBase: return self._arith_expr("-", other)
+    def __sub__(self, other: object) -> _c.ExprBase: return self._arith_expr("-", other)
     @overload
     def __mul__(self, other: _TOp[T]) -> Expr[T]: ...
     @overload
@@ -230,7 +184,7 @@ class _ExprOpsMixin[T]:
     def __mul__(self: _M[int] | _M[float], other: _eo.Td) -> Expr[_td]: ...
     @overload
     def __mul__(self: _M[int | None] | _M[float | None], o: _eo.Td) -> Expr[_td | None]: ...
-    def __mul__(self, other: object) -> ExprBase: return self._arith_expr("*", other)
+    def __mul__(self, other: object) -> _c.ExprBase: return self._arith_expr("*", other)
     @overload
     def __truediv__(self, other: _TOp[T]) -> Expr[T]: ...
     @overload
@@ -251,7 +205,7 @@ class _ExprOpsMixin[T]:
     def __truediv__[N: (_Dc, float)](self: _M[int], other: _VE[N | None]) -> Expr[N | None]: ...
     @overload
     def __truediv__[N: (_Dc, float)](self: _M[int | None], o: _eo.Val[N]) -> Expr[N | None]: ...
-    def __truediv__(self, other: object) -> ExprBase: return self._arith_expr("/", other)
+    def __truediv__(self, other: object) -> _c.ExprBase: return self._arith_expr("/", other)
     @overload
     def __radd__(self, other: _TOp[T]) -> Expr[T]: ...
     @overload
@@ -264,7 +218,7 @@ class _ExprOpsMixin[T]:
     def __radd__[N: (_Dc, float)](self: _M[int], other: N) -> Expr[N]: ...
     @overload
     def __radd__[N: (_Dc, float)](self: _M[int | None], other: N) -> Expr[N | None]: ...
-    def __radd__(self, other: object) -> ExprBase: return self._arith_expr("+", other, rev=True)
+    def __radd__(self, other: object) -> _c.ExprBase: return self._arith_expr("+", other, rev=True)
     @overload
     def __rsub__(self, other: _TOp[T]) -> Expr[T]: ...
     @overload
@@ -277,7 +231,7 @@ class _ExprOpsMixin[T]:
     def __rsub__[N: (_Dc, float)](self: _M[int], other: N) -> Expr[N]: ...
     @overload
     def __rsub__[N: (_Dc, float)](self: _M[int | None], other: N) -> Expr[N | None]: ...
-    def __rsub__(self, other: object) -> ExprBase: return self._arith_expr("-", other, rev=True)
+    def __rsub__(self, other: object) -> _c.ExprBase: return self._arith_expr("-", other, rev=True)
     @overload
     def __rmul__(self, other: _TOp[T]) -> Expr[T]: ...
     @overload
@@ -292,7 +246,7 @@ class _ExprOpsMixin[T]:
     def __rmul__[N: (_Dc, float)](self: _M[int], other: N) -> Expr[N]: ...
     @overload
     def __rmul__[N: (_Dc, float)](self: _M[int | None], other: N) -> Expr[N | None]: ...
-    def __rmul__(self, other: object) -> ExprBase: return self._arith_expr("*", other, rev=True)
+    def __rmul__(self, other: object) -> _c.ExprBase: return self._arith_expr("*", other, rev=True)
     @overload
     def __rtruediv__(self, other: _TOp[T]) -> Expr[T]: ...
     @overload
@@ -305,7 +259,7 @@ class _ExprOpsMixin[T]:
     def __rtruediv__[N: (_Dc, float)](self: _M[int], other: N) -> Expr[N]: ...
     @overload
     def __rtruediv__[N: (_Dc, float)](self: _M[int | None], other: N) -> Expr[N | None]: ...
-    def __rtruediv__(self, o: object) -> ExprBase: return self._arith_expr("/", o, rev=True)
+    def __rtruediv__(self, o: object) -> _c.ExprBase: return self._arith_expr("/", o, rev=True)
     @overload
     def __floordiv__[N: (int, float, _Dc)](self: _M[N], other: _TOp[N]) -> Expr[N]: ...
     @overload
@@ -325,10 +279,10 @@ class _ExprOpsMixin[T]:
     @overload
     def __floordiv__[N: (_Dc, float)](self: _M[int], other: _VE[N | None]) -> Expr[N | None]: ...
     @overload
-    def __floordiv__[N: (_Dc, float)](self: _M[int | None], o: _FDivN[N]) -> Expr[N | None]: ...
+    def __floordiv__[N: (_Dc, float)](self: _M[int | None], o: _eo.FDivN[N]) -> Expr[N | None]: ...
     @overload
-    def __floordiv__(self: _M[int | _Dc | None], o: _FDivRhs) -> Expr[int | _Dc | None]: ...
-    def __floordiv__(self, other: object) -> ExprBase: return self._floordiv_expr(other)
+    def __floordiv__(self: _M[int | _Dc | None], o: _eo.FDivRhs) -> Expr[int | _Dc | None]: ...
+    def __floordiv__(self, other: object) -> _c.ExprBase: return self._floordiv_expr(other)
     @overload
     def __rfloordiv__[N: (int, float, _Dc)](self: _M[N], other: _TOp[N]) -> Expr[N]: ...
     @overload
@@ -343,96 +297,74 @@ class _ExprOpsMixin[T]:
     def __rfloordiv__[N: (_Dc, float)](self: _M[int | None], other: N) -> Expr[N | None]: ...
     @overload
     def __rfloordiv__(self: _M[int | _Dc | None], o: int | _Dc) -> Expr[int | _Dc | None]: ...
-    def __rfloordiv__(self, o: object) -> ExprBase: return self._floordiv_expr(o, rev=True)
-    def _bin(self, op: Literal["%", "||"], other: _TOp[T]) -> Expr[T]:
-        return _binary_expr(
-            op, self, self._lhs_rust(), other, self._rhs_rust(other), pg_type=self._expr_pg_type()
-        )
+    def __rfloordiv__(self, o: object) -> _c.ExprBase: return self._floordiv_expr(o, rev=True)
+    def _bin(self, op: Literal["%", "||"], o: _TOp[T]) -> Expr[T]:
+        return _bin(op, self, self._lhs_rust(), o, self._rhs_rust(o), self._expr_pg_type())
     def __mod__(self, other: _TOp[T]) -> Expr[T]: return self._bin("%", other)
     def concat(self, other: _TOp[T]) -> Expr[T]: return self._bin("||", other)
-    def _between(self, lo: _TOp[T], hi: _TOp[T], neg: bool) -> Expr[bool]:
-        lr, lo_r, hi_r = self._lhs_rust(), self._rhs_rust(lo), self._rhs_rust(hi)
-        return _make_expr(
-            RustExpr.between(lr, lo_r, hi_r, neg), self, lo, hi,
-            recompile=lambda sp: RustExpr.between(
-                _resolve_rust_sp(self, sp, lr), _resolve_rust_sp(lo, sp, lo_r),
-                _resolve_rust_sp(hi, sp, hi_r), neg,
-            ),
+    def _between(self, lo: _TOp[T], hi: _TOp[T], neg: bool) -> _EB:
+        rust, rec = _eb.build_between_parts(
+            self, self._lhs_rust(), lo, self._rhs_rust(lo), hi, self._rhs_rust(hi), neg=neg
         )
-    def between(self, lo: _TOp[T], hi: _TOp[T]) -> Expr[bool]: return self._between(lo, hi, False)
-    def not_between(self, lo: _TOp[T], hi: _TOp[T]) -> Expr[bool]:
-        return self._between(lo, hi, True)
-    def _isb(self, v: bool, neg: bool) -> Expr[bool]:
-        return _unary_expr(lambda r: RustExpr.is_bool(r, v, neg), self, self._lhs_rust())
-    def is_true(self) -> Expr[bool]: return self._isb(True, False)
-    def is_false(self) -> Expr[bool]: return self._isb(False, False)
-    def is_not_true(self) -> Expr[bool]: return self._isb(True, True)
-    def is_not_false(self) -> Expr[bool]: return self._isb(False, True)
-    def not_ilike(self, p: str | _VE[str]) -> Expr[bool]: return self._cmp("NOT ILIKE", p)
-    def regex(self, p: str | _VE[str]) -> Expr[bool]: return self._cmp("~", p)
-    def iregex(self, p: str | _VE[str]) -> Expr[bool]: return self._cmp("~*", p)
-    def not_regex(self, p: str | _VE[str]) -> Expr[bool]: return self._cmp("!~", p)
-    def not_iregex(self, p: str | _VE[str]) -> Expr[bool]: return self._cmp("!~*", p)
-    def overlaps(self, other: _TOp[T]) -> Expr[bool]:
-        return _binary_expr("&&", self, self._lhs_rust(), other, self._rhs_rust(other))
-    def contains(self, other: ExprArg) -> Expr[bool]:
+        return _wrap_expr(rust, _c._collect_subqueries(self, lo, hi), rec, None)
+    def between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: return self._between(lo, hi, False)
+    def not_between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: return self._between(lo, hi, True)
+    def _isb(self, v: bool, neg: bool) -> _EB:
+        return _un(lambda r: RustExpr.is_bool(r, v, neg), self, self._lhs_rust())
+    def is_true(self) -> _EB: return self._isb(True, False)
+    def is_false(self) -> _EB: return self._isb(False, False)
+    def is_not_true(self) -> _EB: return self._isb(True, True)
+    def is_not_false(self) -> _EB: return self._isb(False, True)
+    def not_ilike(self, p: str | _VE[str]) -> _EB: return self._cmp("NOT ILIKE", p)
+    def regex(self, p: str | _VE[str]) -> _EB: return self._cmp("~", p)
+    def iregex(self, p: str | _VE[str]) -> _EB: return self._cmp("~*", p)
+    def not_regex(self, p: str | _VE[str]) -> _EB: return self._cmp("!~", p)
+    def not_iregex(self, p: str | _VE[str]) -> _EB: return self._cmp("!~*", p)
+    def overlaps(self, other: _TOp[T]) -> _EB:
+        return _bin("&&", self, self._lhs_rust(), other, self._rhs_rust(other))
+    def contains(self, other: _A) -> _EB:
         # typing-boundary: non-range fallback operand delegated to subclass _rhs_rust
-        rhs = _resolve_contains_rhs(self._expr_pg_type(), other, lambda: self._rhs_rust(other))  # ty: ignore[invalid-argument-type]
-        return _binary_expr("@>", self, self._lhs_rust(), other, rhs)
-    def contained_by(self, other: ExprArg) -> Expr[bool]: return self._cmp("<@", other)
-    def inet_contained_by(self, other: ExprArg) -> Expr[bool]: return self._cmp("<<", other)
-    def inet_contained_by_or_eq(self, other: ExprArg) -> Expr[bool]: return self._cmp("<<=", other)
-    def inet_contains(self, other: ExprArg) -> Expr[bool]: return self._cmp(">>", other)
-    def inet_contains_or_eq(self, other: ExprArg) -> Expr[bool]: return self._cmp(">>=", other)
-    def _bin_ty[R](self, op: BinaryExprOp, other: object, rhs: RustExpr, ty: str) -> Expr[R]:
-        return _binary_expr(op, self, self._lhs_rust(), other, rhs, pg_type=ty)
-    def ltree_ancestor_of(self, o: ExprArg) -> Expr[bool]:
-        return self._bin_ty("@>", o, _to_rust_or_param(o, "ltree"), "bool")
-    def ltree_descendant_of(self, o: ExprArg) -> Expr[bool]:
-        return self._bin_ty("<@", o, _to_rust_or_param(o, "ltree"), "bool")
-    def ltree_match(self, p: ExprArg) -> Expr[bool]:
-        return self._bin_ty("~", p, _to_rust_or_param(p, "lquery"), "bool")
-    def ltree_concat(self, o: ExprArg) -> Expr[str]:
-        return self._bin_ty("||", o, _to_rust_or_param(o, "ltree"), "ltree")
-    def ts_match(self, q: str | _VE[str] | _VE[str | None]) -> Expr[bool]:
-        return self._bin_ty("@@", q, _to_rust_or_param(q, "tsquery"), "bool")
-    def json_get(self, k: _JsonKey) -> Expr[JsonValue]:
-        return self._bin_ty("->", k, _json_key_rust(k), "jsonb")
-    def json_text(self, k: _JsonKey) -> Expr[str | None]:
-        return self._bin_ty("->>", k, _json_key_rust(k), "text")
-    def json_contains(self, v: object) -> Expr[bool]:
-        return self._bin_ty("@>", v, _json_contains_rust(v), "bool")
-    def json_has_key(self, k: str | _VE[str] | UntypedParamRef) -> Expr[bool]:
-        return self._bin_ty("?", k, _json_str_key_rust(k), "bool")
-    def json_has_any_key(self, ks: _StrSeq) -> Expr[bool]:
-        return self._bin_ty("?|", ks, _json_keys_rust(ks, method="json_has_any_key"), "bool")
-    def json_has_all_keys(self, ks: _StrSeq) -> Expr[bool]:
-        return self._bin_ty("?&", ks, _json_keys_rust(ks, method="json_has_all_keys"), "bool")
-    def op[R = PgValue](self, operator: InfixOp[R], rhs: ExprArg) -> Expr[R]:
-        op_desc = _validate_infix_op(operator, rhs)
-        lr = self._lhs_rust()
+        rhs = _c._resolve_contains_rhs(self._expr_pg_type(), other, lambda: self._rhs_rust(other))  # ty: ignore[invalid-argument-type]
+        return _bin("@>", self, self._lhs_rust(), other, rhs)
+    def contained_by(self, other: _A) -> _EB:
+        # typing-boundary: geometric/generic containment operand delegated to subclass _rhs_rust
+        rhs = _c._resolve_contained_by_rhs(
+            self._expr_pg_type(), other, lambda: self._rhs_rust(other)  # ty: ignore[invalid-argument-type]
+        )
+        return _bin("<@", self, self._lhs_rust(), other, rhs)
+    def inet_contained_by(self, other: _A) -> _EB: return self._cmp("<<", other)
+    def inet_contained_by_or_eq(self, other: _A) -> _EB:
+        return self._cmp("<<=", other)
+    def inet_contains(self, other: _A) -> _EB: return self._cmp(">>", other)
+    def inet_contains_or_eq(self, other: _A) -> _EB: return self._cmp(">>=", other)
+    def _bt[R](self, op: _c.BinaryExprOp, o: object, rhs: RustExpr, ty: str) -> Expr[R]:
+        return _bin(op, self, self._lhs_rust(), o, rhs, ty)
+    def ltree_ancestor_of(self, o: _A) -> _EB: return self._bt("@>", o, _rp(o, "ltree"), "bool")
+    def ltree_descendant_of(self, o: _A) -> _EB: return self._bt("<@", o, _rp(o, "ltree"), "bool")
+    def ltree_match(self, p: _A) -> _EB: return self._bt("~", p, _rp(p, "lquery"), "bool")
+    def ltree_concat(self, o: _A) -> Expr[str]: return self._bt("||", o, _rp(o, "ltree"), "ltree")
+    def ts_match(self, q: _eo.TsArg) -> _EB: return self._bt("@@", q, _rp(q, "tsquery"), "bool")
+    def json_get(self, k: _JK) -> Expr[_eo.JsonVal]: return self._bt("->", k, _jk(k), "jsonb")
+    def json_text(self, k: _JK) -> Expr[str | None]: return self._bt("->>", k, _jk(k), "text")
+    def json_contains(self, v: object) -> _EB: return self._bt("@>", v, _jc(v), "bool")
+    def json_has_key(self, k: _eo.JsonStrKey) -> _EB: return self._bt("?", k, _jsk(k), "bool")
+    def json_has_any_key(self, ks: _eo.StrSeq) -> _EB:
+        return self._bt("?|", ks, _jks(ks, method="json_has_any_key"), "bool")
+    def json_has_all_keys(self, ks: _eo.StrSeq) -> _EB:
+        return self._bt("?&", ks, _jks(ks, method="json_has_all_keys"), "bool")
+    def op[R = PgValue](self, operator: InfixOp[R], rhs: _A) -> Expr[R]:
         # typing-boundary: InfixOp operand validated by PostgreSQL operator type rules
-        rr = self._rhs_rust(rhs)  # ty: ignore[invalid-argument-type]
-        return _make_expr(
-            RustExpr.custom_op(lr, op_desc.symbol, rr), self, rhs,
-            pg_type=SCALAR_PG_TYPES.get(op_desc.returns),
-            recompile=lambda sp: RustExpr.custom_op(
-                _resolve_rust_sp(self, sp, lr), op_desc.symbol, _resolve_rust_sp(rhs, sp, rr)
-            ),
+        rust, pg_ty, rec = _eb.build_custom_op_parts(
+            self, self._lhs_rust(), operator, rhs, lambda: self._rhs_rust(rhs)  # ty: ignore[invalid-argument-type]
         )
+        return _wrap_expr(rust, _c._collect_subqueries(self, rhs), rec, pg_ty)
     def collate(self, collation: str) -> Expr[T]:
-        def _col(r: RustExpr) -> RustExpr:
-            return RustExpr.collate(r, collation)
-        return _unary_expr(_col, self, self._lhs_rust(), pg_type=self._expr_pg_type())
-    def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]:
-        lr = self._lhs_rust()
-        rr = tz._rust if isinstance(tz, ExprBase) else RustExpr.param(tz, "text")
-        return _make_expr(
-            RustExpr.at_time_zone(lr, rr), self, tz,
-            recompile=lambda sp: RustExpr.at_time_zone(
-                _resolve_rust_sp(self, sp, lr), _resolve_rust_sp(tz, sp, rr)
-            ),
+        return _un(
+            lambda r: RustExpr.collate(r, collation), self, self._lhs_rust(), self._expr_pg_type()
         )
+    def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]:
+        rust, rec = _eb.build_at_tz_parts(self, self._lhs_rust(), tz)
+        return _wrap_expr(rust, _c._collect_subqueries(self, tz), rec, None)
     @overload
     def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> Expr[R]: ...
     @overload
@@ -442,188 +374,74 @@ class _ExprOpsMixin[T]:
     def cast[R: PgValue](
         self, pg_type: str | CustomType | TypeFormLike, *, returns: type[R] | None = None
     ) -> Expr[R] | Expr[PgValue]:
-        ty = _resolve_cast_pg_type(pg_type, has_returns=returns is not None)
-        return _unary_expr(lambda r: RustExpr.cast(r, ty), self, self._lhs_rust(), pg_type=ty)
-    def __and__(self: _M[bool], o: _M[bool]) -> Expr[bool]:
-        return _binary_expr("AND", self, self._to_rust_value(), o, o._to_rust_value())
-    def __or__(self: _M[bool], o: _M[bool]) -> Expr[bool]:
-        return _binary_expr("OR", self, self._to_rust_value(), o, o._to_rust_value())
-    def __invert__(self: _M[bool]) -> Expr[bool]:
-        return _unary_expr(RustExpr.not_, self, self._to_rust_value())
+        ty, fn = _eb.build_cast_parts(pg_type, has_returns=returns is not None)
+        return _un(fn, self, self._lhs_rust(), ty)
+    def __and__(self: _M[bool], o: _M[bool]) -> _EB:
+        return _bin("AND", self, self._to_rust_value(), o, o._to_rust_value())
+    def __or__(self: _M[bool], o: _M[bool]) -> _EB:
+        return _bin("OR", self, self._to_rust_value(), o, o._to_rust_value())
+    def __invert__(self: _M[bool]) -> _EB: return _un(RustExpr.not_, self, self._to_rust_value())
     @overload
     def __neg__[N: (int, float, _Dc, _td)](self: _M[N]) -> Expr[N]: ...
     @overload
     def __neg__[N: (int, float, _Dc, _td)](self: _M[N | None]) -> Expr[N | None]: ...
-    def __neg__(self) -> ExprBase:
-        return _unary_expr(RustExpr.neg, self, self._lhs_rust(), pg_type=self._expr_pg_type())
+    def __neg__(self) -> _c.ExprBase:
+        return _un(RustExpr.neg, self, self._lhs_rust(), self._expr_pg_type())
     # fmt: on
 
 
-class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
+_rp, _jk, _jc = _c._to_rust_or_param, _c._json_key_rust, _c._json_contains_rust
+_jsk, _jks = _c._json_str_key_rust, _c._json_keys_rust
+
+
+class Expr[T = PgValue](_c.ExprBase, _ExprOpsMixin[T], _eo.ValueExpr[T]):
     __slots__ = ()
 
-    def _rhs_rust(self, other: TypedOperand[T]) -> RustExpr:
-        return self._coerce_rhs(other)
-
+    # fmt: off
+    def _rhs_rust(self, other: _TOp[T]) -> RustExpr: return self._coerce_rhs(other)
     def alias(self, name: str) -> AliasedExpr[T]:
-        _validate_expr_alias(name)
         return AliasedExpr(
-            self._rust,
-            pg_type=self._pg_type,
-            alias=name,
-            col_ref=self._col_ref,
-            tuple_types=self._tuple_types,
-            func=self._func,
+            self._rust, pg_type=self._pg_type, alias=_c._validate_expr_alias(name),
+            col_ref=self._col_ref, tuple_types=self._tuple_types, func=self._func,
         )
-
     def _with_func(self, spec: _eo._FuncCallSpec) -> Self:
         return type(self)(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
-
     def filter(self, predicate: _M[bool]) -> Self:
-        return self._with_func(_apply_filter_spec(self._func, predicate))
-
-    def within_group(self, *order_by: OrderSpec | _eo.Orderable) -> Self:
-        return self._with_func(_apply_within_group_spec(self._func, order_by))
-
+        return self._with_func(_c._apply_filter_spec(self._func, predicate))
+    def within_group(self, *order_by: _eo.OrderSpec | _eo.Orderable) -> Self:
+        return self._with_func(_c._apply_within_group_spec(self._func, order_by))
     def over(
-        self,
-        *,
-        partition_by: PartitionByArg = (),
-        order_by: OrderByArg = (),
-        frame: WindowFrame | None = None,
+        self, *, partition_by: _c.PartitionByArg = (), order_by: _c.OrderByArg = (),
+        frame: _eo.WindowFrame | None = None,
     ) -> Self:
-        return self._with_func(_apply_over_spec(self._func, partition_by, order_by, frame))
-
-    def in_any(
-        self, values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef
-    ) -> Expr[bool]:
-        return _unary_expr(
-            lambda r: _build_in_any_rust(r, self._pg_type, values), self, self._cmp_lhs()
-        )
-
-    def ne_all(self, values: Sequence[T]) -> Expr[bool]:
-        return _unary_expr(
-            lambda r: _build_ne_all_rust(r, self._pg_type, values), self, self._cmp_lhs()
-        )
+        return self._with_func(_c._apply_over_spec(self._func, partition_by, order_by, frame))
+    def in_any(self, values: _eo.InAnyArg[T]) -> _EB:
+        return _un(lambda r: _c._build_in_any_rust(r, self._pg_type, values), self, self._cmp_lhs())
+    def ne_all(self, values: Sequence[T]) -> _EB:
+        return _un(lambda r: _c._build_ne_all_rust(r, self._pg_type, values), self, self._cmp_lhs())
+    # fmt: on
 
 
-class NamedExprBase(ExprBase):
-    """Non-generic base for expressions carrying a known SQL output column name."""
-
-    __slots__ = ()
-
-    @property
-    def name(self) -> str:
-        if self._alias is not None:
-            return self._alias
-        assert self._col_ref is not None
-        return self._col_ref[1]
-
-
-class NamedExpr[T = PgValue](Expr[T], NamedExprBase):
-    """Expression with a known SQL output column name (aliased expression or CTE/LATERAL ref)."""
-
+class NamedExpr[T = PgValue](Expr[T], _eb.NamedExprBase):
     __slots__ = ()
 
 
 class AliasedExpr[T = PgValue](NamedExpr[T]):
-    """Expression explicitly bound to an SQL `AS <alias>` output column name."""
-
     __slots__ = ()
 
 
-class _SubqueryCarrierExpr[T = PgValue, S = object](Expr[T]):
-    __slots__ = ("_recompile", "_subqueries")
-    _subqueries: tuple[S, ...]
-    _recompile: Callable[[str | None], RustExpr]
-
-    def __init__(
-        self,
-        rust: RustExpr,
-        *,
-        subqueries: tuple[S, ...],
-        recompile: Callable[[str | None], RustExpr],
-        pg_type: str | None = None,
-        alias: str | None = None,
-        tuple_types: tuple[str, ...] | None = None,
-        func: _eo._FuncCallSpec | None = None,
-    ) -> None:
-        super().__init__(rust, pg_type=pg_type, alias=alias, tuple_types=tuple_types, func=func)
-        self._subqueries = subqueries
-        self._recompile = recompile
-
-    def _rust_for_search_path(self, search_path: str | None) -> RustExpr:
-        return self._rust if search_path is None else self._recompile(search_path)
-
-    def alias(self, name: str) -> AliasedExpr[T]:
-        _validate_expr_alias(name)
-        return _AliasedSubqueryCarrierExpr(
-            self._rust,
-            subqueries=self._subqueries,
-            recompile=self._recompile,
-            pg_type=self._pg_type,
-            alias=name,
-            func=self._func,
-        )
+def _wrap_expr[R](rust: RustExpr, subs: tuple[object, ...], rec: _Rec, ty: str | None) -> Expr[R]:
+    return _carrier[0](rust, subs, rec, ty) if subs else Expr(rust, pg_type=ty)
 
 
-class _AliasedSubqueryCarrierExpr[T = PgValue, S = object](
-    _SubqueryCarrierExpr[T, S], AliasedExpr[T]
-):
-    __slots__ = ()
-
-
-def _make_expr[R](
-    rust_expr: RustExpr,
-    *sources: object,
-    pg_type: str | None = None,
-    recompile: Callable[[str | None], RustExpr],
+def _bin[R](
+    op: _c.BinaryExprOp, lhs: object, lr: RustExpr, rhs: object, rr: RustExpr, ty: str | None = None
 ) -> Expr[R]:
-    subs = _collect_subqueries(*sources)
-    if subs:
-        return _SubqueryCarrierExpr(
-            rust_expr, subqueries=subs, recompile=recompile, pg_type=pg_type
-        )
-    return Expr(rust_expr, pg_type=pg_type)
+    return _wrap_expr(*_eb.build_binary_parts(op, lhs, lr, rhs, rr), ty)
 
 
-def _binary_expr[R](
-    op: BinaryExprOp,
-    lhs: object,
-    lhs_rust: RustExpr,
-    rhs: object,
-    rhs_rust: RustExpr,
-    *,
-    pg_type: str | None = None,
+def _un[R](
+    fn: Callable[[RustExpr], RustExpr], src: object, sr: RustExpr, ty: str | None = None
 ) -> Expr[R]:
-    rust = RustExpr.binary(lhs_rust, op, rhs_rust)
-    subs = _collect_subqueries(lhs, rhs)
-    if not subs:
-        return Expr(rust, pg_type=pg_type)
-    return _SubqueryCarrierExpr(
-        rust,
-        subqueries=subs,
-        pg_type=pg_type,
-        recompile=lambda sp: RustExpr.binary(
-            _resolve_rust_sp(lhs, sp, lhs_rust), op, _resolve_rust_sp(rhs, sp, rhs_rust)
-        ),
-    )
-
-
-def _unary_expr[R](
-    fn: Callable[[RustExpr], RustExpr],
-    src: object,
-    src_rust: RustExpr,
-    *,
-    pg_type: str | None = None,
-) -> Expr[R]:
-    rust = fn(src_rust)
-    subs = _collect_subqueries(src)
-    if not subs:
-        return Expr(rust, pg_type=pg_type)
-    return _SubqueryCarrierExpr(
-        rust,
-        subqueries=subs,
-        pg_type=pg_type,
-        recompile=lambda sp: fn(_resolve_rust_sp(src, sp, src_rust)),
-    )
+    subs = _c._collect_subqueries(src)
+    return _wrap_expr(fn(sr), subs, lambda sp: fn(_c._resolve_rust_sp(src, sp, sr)), ty)

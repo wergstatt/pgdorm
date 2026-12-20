@@ -1,7 +1,7 @@
 """Column type modifiers, typed JSONB resolution, and Python-to-PostgreSQL type mapping."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, is_dataclass, replace
+from dataclasses import is_dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum, IntEnum
@@ -27,138 +27,50 @@ from uuid import UUID
 
 lazy from pydantic import BaseModel, RootModel, TypeAdapter
 
+from pgdorm.model._expr._geom import (
+    _BOX_CODEC,
+    _POINT_CODEC,
+    Box,
+    Point,
+    geom_array_decorator,
+)
 from pgdorm.model._expr._jsonb_dc import _DataclassJsonbAdapter, _unwrap_hint
+from pgdorm.model._expr._type_mods import (
+    Collate,
+    CustomType,
+    MaxLen,
+    Numeric,
+    Range,
+    TypeDecorator,
+)
 from pgdorm.model._expr._types_custom import (
     _JSON_FORBIDDEN_MSG,
-    Extension,
     PgValue,
     ResolvedColType,
     SchemaLintError,
     TypeFormLike,
     _PgTypeHint,
-    _reject_json_pg_type,
-    _require_opt_extension,
     is_plain_int,
-    validate_pg_type_name,
-    validate_qual_ident,
 )
+
+__all__ = [
+    "RANGE_PG_TYPE_NAMES",
+    "SCALAR_PG_TYPES",
+    "Collate",
+    "CustomType",
+    "MaxLen",
+    "Numeric",
+    "Range",
+    "TypeDecorator",
+    "_JsonbTypeAdapter",
+    "resolve_jsonb_type",
+    "resolve_pg_type",
+]
 
 
 @runtime_checkable
 class _TypeModifier(Protocol):
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType: ...
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CustomType:
-    """Bind a custom/extension PostgreSQL type (PG enum, domain, citext, vector, geometry)."""
-
-    pg_type: str = field(kw_only=False)
-    extension: Extension | None = None
-
-    def __post_init__(self) -> None:
-        _reject_json_pg_type(self.pg_type)
-        _require_opt_extension(self.extension, owner="CustomType")
-
-    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
-        validated = validate_pg_type_name(self.pg_type)
-        return replace(
-            inner,
-            pg_type=f"custom:{validated}",
-            extension=self.extension or inner.extension,
-        )
-
-
-class TypeDecorator[PyT, WireT: PgValue]:
-    """App-level Python <-> PostgreSQL type adapter attached via `Annotated[PyT, MyDecorator()]`."""
-
-    impl: str = "text"
-
-    def process_bind_param(self, value: PyT) -> WireT:
-        raise NotImplementedError  # pragma: no cover
-
-    def process_result_value(self, value: WireT) -> PyT:
-        raise NotImplementedError  # pragma: no cover
-
-    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
-        pg_ty = validate_pg_type_name(self.impl, allow_custom_prefix=True)
-        _reject_json_pg_type(pg_ty)
-        return replace(inner, pg_type=pg_ty, type_decorator=self)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MaxLen:
-    length: int
-
-    def __init__(self, length: int) -> None:
-        if not is_plain_int(length) or length <= 0:
-            raise SchemaLintError(f"pg.MaxLen(...) must be a positive int, got {length!r}")
-        object.__setattr__(self, "length", length)
-
-    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
-        if inner.pg_type != "text":
-            raise SchemaLintError(
-                f"pg.MaxLen({self.length}) only applies to str/TEXT columns, got {inner.pg_type!r}"
-            )
-        return replace(inner, pg_type=f"varchar({self.length})", max_length=self.length)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Numeric:
-    precision: int
-    scale: int | None = None
-
-    def __init__(self, precision: int, scale: int | None = None) -> None:
-        if not is_plain_int(precision) or precision < 1:
-            raise SchemaLintError(f"pg.Numeric(precision=...) must be >= 1, got {precision!r}")
-        if scale is not None and (not is_plain_int(scale) or scale < 0 or scale > precision):
-            raise SchemaLintError(
-                f"pg.Numeric({precision}, scale=...) requires 0 <= scale <= {precision}, "
-                f"got {scale!r}"
-            )
-        object.__setattr__(self, "precision", precision)
-        object.__setattr__(self, "scale", scale)
-
-    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
-        if inner.pg_type != "numeric":
-            raise SchemaLintError(
-                f"pg.Numeric({self.precision}) only applies to Decimal/NUMERIC columns, "
-                f"got {inner.pg_type!r}"
-            )
-        pg_ty = (
-            f"numeric({self.precision},{self.scale})"
-            if self.scale is not None
-            else f"numeric({self.precision})"
-        )
-        return replace(
-            inner, pg_type=pg_ty, numeric_precision=self.precision, numeric_scale=self.scale
-        )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Range[T]:
-    lower: T | None = field(default=None, kw_only=False)
-    upper: T | None = field(default=None, kw_only=False)
-    lower_inc: bool = True
-    upper_inc: bool = False
-    empty: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Collate:
-    """`Annotated` metadata marker attaching a PostgreSQL `COLLATE` clause to a column."""
-
-    name: str
-
-    def __init__(self, name: str) -> None:
-        if not isinstance(name, str):
-            raise TypeError(f"pg.Collate name must be a str, got {type(name).__name__}")
-        if "\0" in name:
-            raise SchemaLintError(f"Invalid PostgreSQL collation identifier: {name!r}")
-        object.__setattr__(self, "name", validate_qual_ident("collation", name))
-
-    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
-        return replace(inner, collation=self.name)
 
 
 _JSONB_TYPED_ONLY_MSG = (
@@ -414,31 +326,56 @@ def _resolve_union(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Res
     raise TypeError(f"Unsupported union type for PG column: {annotation!r}")
 
 
+_GEOM_COL_TYPES: frozendict[object, ResolvedColType] = frozendict(
+    {
+        Point: ResolvedColType(
+            pg_type="custom:point", nullable=False, py_type=Point, type_decorator=_POINT_CODEC
+        ),
+        Box: ResolvedColType(
+            pg_type="custom:box", nullable=False, py_type=Box, type_decorator=_BOX_CODEC
+        ),
+    }
+)
+
+
+def _resolve_leaf_pg_type(annotation: TypeFormLike) -> ResolvedColType:
+    if (geom := _GEOM_COL_TYPES.get(annotation)) is not None:
+        return geom
+    if isinstance(annotation, type) and issubclass(annotation, Enum):
+        return _resolve_enum(annotation)
+    if (scalar_pg := SCALAR_PG_TYPES.get(annotation)) is not None:
+        return ResolvedColType(pg_type=scalar_pg, nullable=False, py_type=annotation)
+    raise TypeError(f"Unsupported Python type for PostgreSQL column: {annotation!r}")
+
+
+def _resolve_list_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
+    el = resolve_pg_type(get_args(annotation)[0], col_origin=col_origin)
+    arr_dec = geom_array_decorator(el.type_decorator, array_dims=el.array_dims)
+    return replace(
+        el,
+        pg_type=f"{el.pg_type}[]",
+        py_type=annotation,
+        type_decorator=arr_dec or el.type_decorator,
+        array_dims=el.array_dims + 1,
+    )
+
+
 def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
     annotation = _unwrap_type_alias(annotation)
     origin = get_origin(annotation)
     if origin is col_origin:
-        out = resolve_pg_type(get_args(annotation)[0], col_origin=col_origin)
-    elif origin in (Union, UnionType):
-        out = _resolve_union(annotation, col_origin=col_origin)
-    elif origin in (dict, Mapping, frozendict) or annotation in (dict, Mapping, frozendict):
+        return resolve_pg_type(get_args(annotation)[0], col_origin=col_origin)
+    if origin in (Union, UnionType):
+        return _resolve_union(annotation, col_origin=col_origin)
+    if origin in (dict, Mapping, frozendict) or annotation in (dict, Mapping, frozendict):
         raise SchemaLintError(_JSON_FORBIDDEN_MSG)
-    elif origin is Annotated:
-        out = _resolve_annotated(annotation, col_origin=col_origin)
-    elif origin is Range:
+    if origin is Annotated:
+        return _resolve_annotated(annotation, col_origin=col_origin)
+    if origin is Range:
         elem = get_args(annotation)[0]
         if not (rty := _RANGE_PG_TYPES.get(resolve_pg_type(elem, col_origin=col_origin).pg_type)):
             raise TypeError(f"Unsupported PostgreSQL Range element type: {elem!r}")
-        out = ResolvedColType(pg_type=rty, nullable=False, py_type=annotation)
-    elif origin is list:
-        el = resolve_pg_type(get_args(annotation)[0], col_origin=col_origin)
-        out = replace(
-            el, pg_type=f"{el.pg_type}[]", py_type=annotation, array_dims=el.array_dims + 1
-        )
-    elif isinstance(annotation, type) and issubclass(annotation, Enum):
-        out = _resolve_enum(annotation)
-    elif (scalar_pg := SCALAR_PG_TYPES.get(annotation)) is not None:
-        out = ResolvedColType(pg_type=scalar_pg, nullable=False, py_type=annotation)
-    else:
-        raise TypeError(f"Unsupported Python type for PostgreSQL column: {annotation!r}")
-    return out
+        return ResolvedColType(pg_type=rty, nullable=False, py_type=annotation)
+    if origin is list:
+        return _resolve_list_pg_type(annotation, col_origin=col_origin)
+    return _resolve_leaf_pg_type(annotation)

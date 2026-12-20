@@ -9,8 +9,10 @@ from typing import Protocol
 
 from pgdorm._pgdorm import RustExpr, is_session_mutating_builtin
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, _require_enum
+from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._types import SCALAR_PG_TYPES
 from pgdorm.model._expr._types_custom import (
+    JsonValue,
     PgValue,
     QueryBuildError,
     is_plain_int,
@@ -243,7 +245,14 @@ type TypedOperand[T] = T | ValueExpr[T] | UntypedParamRef
 
 
 _VALUE_PG_TYPES: frozendict[object, str] = frozendict(
-    {**SCALAR_PG_TYPES, bytearray: "bytea", dict: "jsonb", list: "jsonb"}
+    {
+        **SCALAR_PG_TYPES,
+        Point: "custom:point",
+        Box: "custom:box",
+        bytearray: "bytea",
+        dict: "jsonb",
+        list: "jsonb",
+    }
 )
 
 
@@ -338,6 +347,20 @@ type Date = date | ValueExpr[date]
 type Int = int | ValueExpr[int]
 type IntOpt = Int | ValueExpr[int | None]
 type OptOp[U] = TypedOperand[U] | ValueExpr[U | None]
+type JsonKey = str | int | ValueExpr[str] | ValueExpr[int] | UntypedParamRef
+type StrSeq = (
+    Sequence[str]
+    | ValueExpr[list[str]]
+    | ParamRef[Sequence[str]]
+    | ParamRef[list[str]]
+    | UntypedParamRef
+)
+type FDivRhs = IntOpt | Val[Decimal] | VE[Decimal | None]
+type FDivN[N] = Val[N] | VE[N | None]
+type JsonVal = JsonValue
+type JsonStrKey = str | ValueExpr[str] | UntypedParamRef
+type TsArg = str | ValueExpr[str] | ValueExpr[str | None]
+type InAnyArg[X] = Sequence[X] | ParamRef[Sequence[X]] | ParamRef[list[X]] | UntypedParamRef
 
 
 def _to_rust_arg(item: object) -> RustExpr:

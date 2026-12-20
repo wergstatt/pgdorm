@@ -43,6 +43,7 @@ from pgdorm.model._rules._rules_columns import (
     reject_virtual_generated_cols,
     resolve_col_ref,
     resolve_generated,
+    resolve_preserved_constraints,
     validate_external_partition,
     validate_fk_column_name,
     validate_partition_by,
@@ -149,7 +150,12 @@ def _seed_one_column_inline_constraints(
             register_constraint_name(cls_name, table_name, rfk.name, bucket.seen_constraint_names)
         bucket.fks.append(rfk)
     if col.indexed:
-        ix_using = IndexMethod.GIN if col.pg_type == "jsonb" else IndexMethod.BTREE
+        if col.pg_type == "jsonb":
+            ix_using = IndexMethod.GIN
+        elif col.pg_type in ("custom:point", "custom:box"):
+            ix_using = IndexMethod.GIST
+        else:
+            ix_using = IndexMethod.BTREE
         ix_name = auto_ix_ident(table_name, (col.name,), using=str(ix_using))
         bucket.seen_index_names[ix_name] = format_index_details((col.name,), using=str(ix_using))
         bucket.indexes.append(ResolvedIndex(name=ix_name, columns=(col.name,), using=ix_using))
@@ -263,17 +269,7 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
         _apply_one_constraint(cls, constraint, columns, bucket)
 
     pk_order = tuple(n for n in order if columns[n].primary_key)
-    bucket.fks.extend(
-        resolve_self_fks(
-            cls,
-            cls.__pg_table__,
-            cls.__pg_schema__,
-            columns,
-            order,
-            pk_order,
-            seen_constraint_names,
-        )
-    )
+    bucket.fks.extend(resolve_self_fks(cls, columns, order, pk_order, seen_constraint_names))
     logical_fks = [
         _logical_fk_from_spec(col_name, lfk)
         for col_name in order
@@ -289,6 +285,7 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
         logical_fks,
     )
     cls.__pg_pk_order__ = pk_order
+    cls.__pg_preserved_constraints__ = resolve_preserved_constraints(cls)
     cls.__pg_resolved_fks__ = tuple(bucket.fks)
     cls.__pg_logical_fks__ = tuple(logical_fks)
     cls.__pg_resolved_uniques__ = tuple(bucket.uniques)

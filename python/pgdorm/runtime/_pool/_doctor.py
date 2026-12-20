@@ -71,7 +71,7 @@ class DoctorReport:
         return "\n".join(lines)
 
 
-class PgdormDoctorStage(Table, temp=True, on_commit=OnCommit.DROP):
+class PgdormDoctorStage(Table, temp=OnCommit.DROP):
     code: Col[str] = col()
     val: Col[int] = col()
 

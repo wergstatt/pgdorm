@@ -9,6 +9,7 @@ from pgdorm.model._fields._columns import (
     alias_table,
     param,
     unwrap_table_alias,
+    xmax,
     xmin,
 )
 from pgdorm.model._fields._constraints import (
@@ -149,5 +150,6 @@ __all__ = [
     "self_fk",
     "unwrap_table_alias",
     "updated_at",
+    "xmax",
     "xmin",
 ]

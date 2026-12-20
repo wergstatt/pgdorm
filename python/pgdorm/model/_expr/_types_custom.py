@@ -24,6 +24,7 @@ from pgdorm._pgdorm import (
     validate_pg_operator as _rust_validate_pg_operator,
 )
 from pgdorm.enums import PgInfinity
+from pgdorm.model._expr._geom import Box, Point
 
 type JsonScalar = bool | int | float | str | None
 type JsonValue = JsonScalar | Sequence[JsonValue] | Mapping[str, JsonValue]
@@ -57,7 +58,7 @@ class _DataclassLike(Protocol):
 type PgScalar = (
     bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
     | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
-    | IPv4Network | IPv6Network | PgInfinity | Enum
+    | IPv4Network | IPv6Network | PgInfinity | Point | Box | Enum
     | _RangeLike | _ModelDumpable | _DataclassLike | None
 )
 # fmt: on

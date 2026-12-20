@@ -212,13 +212,13 @@ async def test_schema_set_rejects_colliding_temp_tables_across_schemas(pg_db: Te
     _ = pg_db
 
     def _make_temp_a() -> type[pg.Table]:
-        class SharedTemp(pg.Table, temp=True, schema="alpha_s"):
+        class SharedTemp(pg.Table, temp=pg.enums.OnCommit.DROP, schema="alpha_s"):
             first_col: Col[int]
 
         return SharedTemp
 
     def _make_temp_b() -> type[pg.Table]:
-        class SharedTemp(pg.Table, temp=True, schema="beta_s"):
+        class SharedTemp(pg.Table, temp=pg.enums.OnCommit.DROP, schema="beta_s"):
             second_col: Col[str]
 
         return SharedTemp

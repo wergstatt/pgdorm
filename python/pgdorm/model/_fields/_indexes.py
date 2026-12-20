@@ -11,7 +11,6 @@ from pgdorm.enums import (
     IndexOrder,
     UniqueNulls,
     _require_enum,
-    _require_opt_enum,
 )
 from pgdorm.model._expr import (
     BoolPredicate,
@@ -21,6 +20,7 @@ from pgdorm.model._expr import (
     InfixOpBase,
     SchemaLintError,
     coerce_bool_predicate,
+    normalize_unique_arg,
     validate_pg_operator,
     validate_qual_ident,
 )
@@ -159,14 +159,13 @@ class Index:
         self,
         first: IndexColArg,
         *rest: IndexColArg,
-        unique: bool = False,
-        nulls: UniqueNulls | None = None,
+        unique: bool | UniqueNulls = False,
         where: BoolPredicate | None = None,
         using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE,
         include: Sequence[ColRefArg] = (),
         with_: Mapping[str, StorageParamValue] | None = None,
     ) -> None:
-        _require_opt_enum(nulls, UniqueNulls, param="nulls")
+        is_unique, nulls = normalize_unique_arg(unique, context="pg.Index(unique=...)")
         validated_using = _validate_index_using(using)
         include_refs = _normalize_include_refs(include)
         coerced_where = (
@@ -177,7 +176,7 @@ class Index:
         _set_attrs(
             self,
             col_refs=(first, *rest),
-            unique=unique,
+            unique=is_unique,
             nulls=nulls,
             where_sql=coerced_where._rust.to_ddl_sql() if coerced_where is not None else None,
             where_cols=(

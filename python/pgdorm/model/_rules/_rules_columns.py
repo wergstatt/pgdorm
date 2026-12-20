@@ -69,6 +69,9 @@ class SchemaTableCls(Protocol):
     def __generated__(cls) -> Sequence[Generated]: ...
 
     @classmethod
+    def __preserved_constraints__(cls) -> Sequence[str]: ...
+
+    @classmethod
     def _to_ir_spec(cls) -> TableIrSpec: ...
 
 
@@ -126,25 +129,23 @@ def validate_unique_nulls(
     nullable: bool,
     nulls: UniqueNulls | None,
     guarded: bool = False,
+    param_label: str = "unique",
 ) -> bool:
     """Enforce explicit `UniqueNulls` on nullable UNIQUE constraints/indexes."""
-    if nulls is not None:
-        _require_enum(nulls, UniqueNulls, param="nulls")
     if not unique:
-        if nulls is not None:
-            raise SchemaLintError(
-                f"{owner}.{target_desc}: `nulls=` is only valid when `unique=True`."
-            )
         return False
+    if nulls is not None:
+        _require_enum(nulls, UniqueNulls, param=param_label)
     if not guarded:
         if nullable and nulls is None:
             raise SchemaLintError(
                 f"{owner}.{target_desc}: UNIQUE on nullable column(s) must specify "
-                "`nulls=pg.enums.UniqueNulls.DISTINCT` or `pg.enums.UniqueNulls.NOT_DISTINCT`."
+                f"`{param_label}=pg.enums.UniqueNulls.DISTINCT` or "
+                f"`{param_label}=pg.enums.UniqueNulls.NOT_DISTINCT`."
             )
         if not nullable and nulls is not None:
             raise SchemaLintError(
-                f"{owner}.{target_desc}: `nulls=` is redundant when all UNIQUE columns "
+                f"{owner}.{target_desc}: `UniqueNulls` is redundant when all UNIQUE columns "
                 "are NOT NULL."
             )
     return nulls is UniqueNulls.NOT_DISTINCT
@@ -333,6 +334,19 @@ def reject_virtual_generated_cols(
             )
 
 
+def resolve_preserved_constraints(cls: SchemaTableCls) -> tuple[str, ...]:
+    items = invoke_table_hook(cls, "__preserved_constraints__", cls.__preserved_constraints__)
+    out: list[str] = []
+    for item in items:
+        if not isinstance(item, str) or not item.strip():
+            raise SchemaLintError(
+                f"{cls.__name__}.__preserved_constraints__() entries must be non-empty str, "
+                f"got {item!r}."
+            )
+        out.append(item)
+    return tuple(out)
+
+
 def validate_unlogged_table(
     cls_name: str,
     *,
@@ -342,7 +356,10 @@ def validate_unlogged_table(
     external_partition: bool = False,
 ) -> None:
     if unlogged and temp:
-        raise SchemaLintError(f"{cls_name}: `unlogged=True` cannot be combined with `temp=True`.")
+        raise SchemaLintError(
+            f"{cls_name}: `unlogged=True` cannot be combined with temporary tables "
+            "(`temp=OnCommit.*`)."
+        )
     if unlogged and external_partition:
         raise SchemaLintError(
             f"{cls_name}: `unlogged=True` cannot be combined with `pg.ExternalPartition(...)` "

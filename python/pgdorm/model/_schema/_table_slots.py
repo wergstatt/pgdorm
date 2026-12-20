@@ -143,7 +143,7 @@ def _reject_unsupported_rls_target(
         return True
     if read_only or is_temp:
         if wants_rls:
-            kind = "read_only=True" if read_only else "temp=True"
+            kind = "read_only=True" if read_only else "temp"
             raise SchemaLintError(
                 f"{cls_name}: {kind} tables cannot enable RLS or declare pg.Policy."
             )
@@ -392,7 +392,11 @@ def validate_table_class_attrs(cls_name: str, cls_dict: Mapping[str, object]) ->
             "`@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`."
         )
     for attr_name, val in cls_dict.items():
-        if attr_name in ("__constraints__", "__policies__") or attr_name.startswith("__pg_"):
+        if attr_name in (
+            "__constraints__",
+            "__policies__",
+            "__preserved_constraints__",
+        ) or attr_name.startswith("__pg_"):
             continue
         if (bad_type := _find_bare_constraint(val)) is not None:
             hook = (

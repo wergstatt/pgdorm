@@ -3,6 +3,7 @@
 from datetime import date
 
 import pgdorm as pg
+from pgdorm.model import FkOptions
 
 CURRENT_TENANT = pg.setting("app.tenant_id", int)
 CURRENT_USER = pg.setting("app.user_id", int)
@@ -103,7 +104,7 @@ class Member(pg.Table, schema="workspace"):
 class MembershipWindow(pg.Table, schema="workspace"):
     membership_window_id: pg.Col[int] = pg.pk()
     workspace_id: pg.Col[int] = pg.fk(
-        Workspace, on_delete=pg.enums.OnDelete.CASCADE, auto_index=False
+        Workspace, on_delete=pg.enums.OnDelete.CASCADE, options=FkOptions(auto_index=False)
     )
     valid_during: pg.Col[pg.Range[date]] = pg.col()
 
