@@ -1,6 +1,8 @@
 use pgdorm_compiler::{
-    compile_insert, compile_insert_many, compile_select, Expr, InsertManyStmt, InsertStmt,
-    InsertValue, ReturningItem, SelectColumn, SelectItem, SelectStmt, UnnestTable,
+    compile_coverage_probe, compile_delete, compile_insert, compile_insert_many, compile_select,
+    compile_update, BinOp, DeleteStmt, Expr, FromTable, InsertManyStmt, InsertStmt, InsertValue,
+    QueryAst, ReturningItem, SchemaNullability, SelectColumn, SelectItem, SelectStmt, UnnestTable,
+    UpdateStmt, UpdateValue,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -89,4 +91,105 @@ fn emits_unnest_from_offset_and_returning_expr() {
         tag: None,
     });
     assert!(ins.sql.ends_with("\nRETURNING id, $2 AS answer"));
+}
+
+#[test]
+fn update_from_unnest_and_delete_using_unnest_emit_and_probe_cleanly() {
+    let col = |table: Option<&str>, name: &str| Expr::Column {
+        table: table.map(str::to_owned),
+        name: name.to_owned(),
+    };
+    let make_unnest = |ids: Vec<i32>, scores: Vec<i32>| FromTable {
+        schema: None,
+        table: "patch".into(),
+        alias: None,
+        is_cte_ref: false,
+        unnest: Some(UnnestTable {
+            alias: "patch".into(),
+            columns: vec!["job_id".into(), "score".into()],
+            column_types: vec![PgType::Int4, PgType::Int4],
+            column_arrays: vec![
+                ids.into_iter().map(Value::Int4).collect(),
+                scores.into_iter().map(Value::Int4).collect(),
+            ],
+        }),
+    };
+    let upd_small = UpdateStmt {
+        schema: Some("core".into()),
+        table: "job".into(),
+        table_alias: None,
+        sets: vec![(
+            "score".into(),
+            UpdateValue::Expr(col(Some("patch"), "score")),
+        )],
+        from: vec![make_unnest(vec![1], vec![90])],
+        filter: Some(Expr::Binary {
+            left: Box::new(col(Some("job"), "job_id")),
+            op: BinOp::Eq,
+            right: Box::new(col(Some("patch"), "job_id")),
+        }),
+        returning: vec![ReturningItem::Column("job_id".into())],
+        tag: None,
+        origin: None,
+    };
+    let mut upd_big = upd_small.clone();
+    upd_big.from = vec![make_unnest(vec![1, 2, 3], vec![90, 80, 70])];
+    let c_small = compile_update(&upd_small);
+    let c_big = compile_update(&upd_big);
+    assert_eq!(c_small.shape_hash, c_big.shape_hash);
+    assert_eq!(
+        c_small.sql,
+        "UPDATE core.job\nSET score = patch.score\nFROM unnest($1, $2) WITH ORDINALITY AS patch(job_id, score, ord)\nWHERE job.job_id = patch.job_id\nRETURNING job_id"
+    );
+
+    let del = DeleteStmt {
+        schema: Some("core".into()),
+        table: "job".into(),
+        table_alias: None,
+        using: vec![make_unnest(vec![1, 2], vec![0, 0])],
+        filter: Some(Expr::Binary {
+            left: Box::new(col(Some("job"), "job_id")),
+            op: BinOp::Eq,
+            right: Box::new(col(Some("patch"), "job_id")),
+        }),
+        returning: vec![],
+        tag: None,
+    };
+    let c_del = compile_delete(&del);
+    assert_eq!(
+        c_del.sql,
+        "DELETE FROM core.job\nUSING unnest($1, $2) WITH ORDINALITY AS patch(job_id, score, ord)\nWHERE job.job_id = patch.job_id"
+    );
+
+    // Shadowing: even if a physical table named `patch` has NOT NULL `job_id` and `FromTable.alias`
+    // differs from `UnnestTable.alias`, UNNEST emits `AS patch(...)` and must shadow `patch` so
+    // `:unknown` is preserved.
+    let mut upd_mismatched_alias = upd_small.clone();
+    upd_mismatched_alias.from[0].alias = Some("other_alias".into());
+    let mut del_mismatched_alias = del.clone();
+    del_mismatched_alias.using[0].alias = Some("other_alias".into());
+    let schema = SchemaNullability::from_not_null([
+        ("core.job".into(), vec!["job_id".into()]),
+        ("patch".into(), vec!["job_id".into()]),
+    ]);
+    let Ok(p_upd) =
+        compile_coverage_probe(&QueryAst::Update(Box::new(upd_mismatched_alias)), &schema)
+    else {
+        panic!("expected Ok update probe");
+    };
+    let Ok(p_del) =
+        compile_coverage_probe(&QueryAst::Delete(Box::new(del_mismatched_alias)), &schema)
+    else {
+        panic!("expected Ok delete probe");
+    };
+    assert!(p_upd
+        .probe_query
+        .as_ref()
+        .is_some_and(|q| q.sql.contains("AS patch(")));
+    assert!(p_del
+        .probe_query
+        .as_ref()
+        .is_some_and(|q| q.sql.contains("AS patch(")));
+    assert!(p_upd.branches.iter().any(|b| b.outcome == "unknown"));
+    assert!(p_del.branches.iter().any(|b| b.outcome == "unknown"));
 }

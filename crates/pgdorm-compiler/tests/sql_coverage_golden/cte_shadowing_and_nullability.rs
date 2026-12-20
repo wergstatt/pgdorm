@@ -361,6 +361,7 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
                 table: "room".into(),
                 alias: None,
                 is_cte_ref: true,
+                unnest: None,
             }],
             filter: Some(Expr::Binary {
                 left: Box::new(col(Some("room"), "room_id")),
@@ -390,6 +391,7 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
                 table: "room".into(),
                 alias: Some("rc".into()),
                 is_cte_ref: true,
+                unnest: None,
             }],
             filter: Some(Expr::Binary {
                 left: Box::new(col(Some("rc"), "room_id")),

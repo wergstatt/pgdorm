@@ -209,7 +209,7 @@ pub(super) struct PyUpdateSpec<'py> {
     pub(super) schema: Option<String>,
     pub(super) table: String,
     pub(super) sets: Vec<PyUpdateSetSpec<'py>>,
-    pub(super) from_tables: Option<Vec<PyFromTableSpec>>,
+    pub(super) from_tables: Option<Vec<PyFromTableSpec<'py>>>,
     pub(super) filter: Option<PyExpr>,
     pub(super) returning: Option<Vec<PyReturningSpec>>,
     pub(super) tag: Option<String>,

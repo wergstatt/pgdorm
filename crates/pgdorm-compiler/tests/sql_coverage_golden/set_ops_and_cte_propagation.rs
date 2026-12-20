@@ -171,6 +171,7 @@ fn cte_not_null_propagation_prunes_unknown_while_respecting_outer_joins_and_shad
                 table: "gp".into(),
                 alias: None,
                 is_cte_ref: true,
+                unnest: None,
             }],
             filter: Some(Expr::Binary {
                 left: Box::new(Expr::Binary {
