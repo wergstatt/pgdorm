@@ -10,14 +10,17 @@ All typed `MigrationOp` dataclasses, helper constructors, and brownfield `legacy
 
 <!-- dorm:sig pgdorm.migrate:AddCheck -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class AddCheck(_TableOp):
+    def __init__(
+        self, *, table: TableRef, check: CheckSnapshot | Check, name: str | None = None
+    ) -> None: ...
     op_kind: ClassVar[str] = "add_check"
     table: TableRef
     check: CheckSnapshot
 ```
 
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 AddCheck(*, table: str, check: pgdorm.migrate._catalog._models.CheckSnapshot)
@@ -33,7 +36,7 @@ class AddColumn(_TableOp):
     column: ColumnSnapshot
 ```
 
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
 <!-- /dorm:sig -->
 
 AddColumn(*, table: str, column: pgdorm.migrate._catalog._models.ColumnSnapshot)
@@ -42,8 +45,11 @@ AddColumn(*, table: str, column: pgdorm.migrate._catalog._models.ColumnSnapshot)
 
 <!-- dorm:sig pgdorm.migrate:AddExclude -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class AddExclude(_TableOp):
+    def __init__(
+        self, *, table: TableRef, exclude: ExcludeSnapshot | Exclude, name: str | None = None
+    ) -> None: ...
     op_kind: ClassVar[str] = "add_exclude"
     table: TableRef
     exclude: ExcludeSnapshot
@@ -102,8 +108,17 @@ AddTemporalConstraint(*, table: str, temporal: pgdorm.migrate._catalog._models.T
 
 <!-- dorm:sig pgdorm.migrate:AddUnique -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class AddUnique(_TableOp):
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        unique: UniqueSnapshot | Unique,
+        transactional_only: bool = False,
+        using_index: str | None = None,
+        name: str | None = None,
+    ) -> None: ...
     op_kind: ClassVar[str] = "add_unique"
     table: TableRef
     unique: UniqueSnapshot
@@ -186,15 +201,23 @@ AnalyzeTable(*, table: str)
 
 <!-- dorm:sig pgdorm.migrate:CreateIndex -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class CreateIndex(_TableOp):
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        index: IndexSnapshot | Index,
+        partitioned: bool = False,
+        name: str | None = None,
+    ) -> None: ...
     op_kind: ClassVar[str] = "create_index"
     table: TableRef
     index: IndexSnapshot
     partitioned: bool = False
 ```
 
-Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 CreateIndex(*, table: str, index: pgdorm.migrate._catalog._models.IndexSnapshot, partitioned: bool = False)
@@ -203,18 +226,23 @@ CreateIndex(*, table: str, index: pgdorm.migrate._catalog._models.IndexSnapshot,
 
 <!-- dorm:sig pgdorm.migrate:CreatePolicy -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class CreatePolicy(_TableOp):
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        policy: PolicySnapshot | Policy | None = None,
+        name: str | None = None,
+        using: Expr[bool] | None = None,
+        with_check: Expr[bool] | None = None,
+        cmd: PolicyCmd | str | None = None,
+        permissive: bool | None = None,
+        roles: Sequence[Role | str] = (),
+    ) -> None: ...
     op_kind: ClassVar[str] = "create_policy"
     table: TableRef
-    name: str
-    using: InitVar[Expr[bool] | None] = None
-    with_check: InitVar[Expr[bool] | None] = None
-    cmd: PolicyCmd | str = PolicyCmd.ALL
-    permissive: bool = True
-    roles: tuple[Role | str, ...] = ()
-    using_sql: str | None = field(init=False)
-    with_check_sql: str | None = field(init=False)
+    policy: PolicySnapshot
 ```
 
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
@@ -231,7 +259,7 @@ class CreateCollation(_BaseOp):
     op_kind: ClassVar[str] = "create_collation"
     name: str
     locale: str
-    provider: str = "icu"
+    provider: CollationProvider = CollationProvider.ICU
     deterministic: bool = True
     schema: str | None = None
     if_not_exists: bool = True
@@ -241,6 +269,76 @@ Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/
 <!-- /dorm:sig -->
 
 Creates a PostgreSQL collation (such as a deterministic or natural-sort ICU collation). See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+
+### `PartitionSpec` {#PartitionSpec}
+
+<!-- dorm:sig pgdorm.migrate:PartitionSpec -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PartitionSpec(_ToDictMixin):
+    name: str
+    for_values: str | None = None
+    is_default: bool = False
+```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+<!-- /dorm:sig -->
+
+Serializable child-partition specification (`name`, `for_values`, `is_default`, plus `PartitionSpec.from_bounds(...)`) passed to `CreatePartitions`. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+
+### `CreatePartitions` {#CreatePartitions}
+
+<!-- dorm:sig pgdorm.migrate:CreatePartitions -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class CreatePartitions(_TableOp):
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        partitions: Sequence[PartitionInput],
+        schema: str | None = None,
+        if_not_exists: bool = True,
+    ) -> None: ...
+    op_kind: ClassVar[str] = "create_partitions"
+    table: TableRef
+    partitions: tuple[PartitionSpec, ...]
+    schema: str | None = None
+    if_not_exists: bool = True
+```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+<!-- /dorm:sig -->
+
+Declarative migration operation creating one or more child partitions (`CREATE TABLE [IF NOT EXISTS] <name> PARTITION OF <parent> ...`) on a partitioned table. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+
+### `CreateAppendOnlyTrigger` {#CreateAppendOnlyTrigger}
+
+<!-- dorm:sig pgdorm.migrate:CreateAppendOnlyTrigger -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class CreateAppendOnlyTrigger(_TableOp):
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        name: str | None = None,
+        function_name: str | None = None,
+        message: str | None = None,
+        schema: str | None = None,
+    ) -> None: ...
+    op_kind: ClassVar[str] = "create_append_only_trigger"
+    table: TableRef
+    name: str
+    function_name: str
+    message: str | None = None
+    schema: str | None = None
+```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+<!-- /dorm:sig -->
+
+Declarative migration operation installing a `BEFORE UPDATE OR DELETE` immutability guard function and trigger on an append-only table (zero raw SQL strings). See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
 ### `CreateExtension` {#CreateExtension}
 
@@ -296,7 +394,6 @@ CreateTable(*, table: pgdorm.migrate._catalog._models.TableSnapshot, defer_fks: 
 class DisableRls(_TableOp):
     op_kind: ClassVar[str] = "disable_rls"
     table: TableRef
-    disable: bool = True
     no_force: bool = True
 ```
 
@@ -419,6 +516,34 @@ Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/
 
 Drop a PostgreSQL RLS policy (`DROP POLICY [IF EXISTS] <name> ON <table>`); emitted automatically when reversing `CreatePolicy` (`HazardLevel.BREAKING`, itself irreversible).
 
+### `DropAppendOnlyTrigger` {#DropAppendOnlyTrigger}
+
+<!-- dorm:sig pgdorm.migrate:DropAppendOnlyTrigger -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class DropAppendOnlyTrigger(_TableOp):
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        name: str | None = None,
+        function_name: str | None = None,
+        schema: str | None = None,
+        if_exists: bool = True,
+    ) -> None: ...
+    op_kind: ClassVar[str] = "drop_append_only_trigger"
+    table: TableRef
+    name: str
+    function_name: str
+    schema: str | None = None
+    if_exists: bool = True
+```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+<!-- /dorm:sig -->
+
+Declarative migration operation removing an append-only guard trigger and its backing function created by `CreateAppendOnlyTrigger`. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+
 ### `DropSchema` {#DropSchema}
 
 <!-- dorm:sig pgdorm.migrate:DropSchema -->
@@ -496,7 +621,7 @@ class Migration:
     after_snapshot_hash: str | None = None
 ```
 
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · +2 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +3 more
 <!-- /dorm:sig -->
 
 Pure immutable migration value (no subclassing ceremony required). Exposes `.checksum` (deterministic MD5 `UUID` over `(version, ops)`), `.to_dict()` / `.from_dict(..., verify_checksum=True)`, and `.to_json()` / `.from_json(..., verify_checksum=True)` for tamper-sealed structural JSON manifests.
@@ -517,12 +642,7 @@ class MigrationApp:
     extensions: Sequence[Extension | str] = ()
     migrations_dir: str | Path = "migrations"
     schema: str = ""
-    ignore_tables: frozenset[str] = frozenset()
-    online: bool = True
-    lock_timeout: str = "2s"
-    statement_timeout: str = "30s"
-    lock_retries: int = 3
-    lock_retry_delay: float = 0.2
+    policy: MigrationPolicy = _DEFAULT_APP_POLICY
 ```
 
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -539,6 +659,9 @@ type MigrationOp = (
     | CreateSchema
     | DropSchema
     | CreateTable
+    | CreatePartitions
+    | CreateAppendOnlyTrigger
+    | DropAppendOnlyTrigger
     | DropTable
     | RenameTable
     | AddColumn
@@ -659,7 +782,7 @@ class RunPython(_BaseOp):
     atomic: bool = True
 ```
 
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 RunPython(*, name: str, fn: collections.abc.Callable[[pgdorm.runtime._executors.Transaction], collections.abc.Awaitable[None]], target_table: str | None = None)
@@ -878,8 +1001,9 @@ Revoke membership in a capability role from a grantee role.
 
 <!-- dorm:sig pgdorm.migrate:GrantSchema -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class GrantSchema(_SchemaPrivOp):
+    def __init__(self, *, schema: str, role: RoleRef, privileges: PrivInput) -> None: ...
     op_kind: ClassVar[str] = "grant_schema"
 ```
 
@@ -892,8 +1016,9 @@ Grant schema-level privileges (`USAGE`, `CREATE`) to a role.
 
 <!-- dorm:sig pgdorm.migrate:RevokeSchema -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class RevokeSchema(_SchemaPrivOp):
+    def __init__(self, *, schema: str, role: RoleRef, privileges: PrivInput) -> None: ...
     op_kind: ClassVar[str] = "revoke_schema"
 ```
 
@@ -906,8 +1031,16 @@ Revoke schema-level privileges (`USAGE`, `CREATE`) from a role.
 
 <!-- dorm:sig pgdorm.migrate:GrantTable -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class GrantTable(_TablePrivOp):
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        role: RoleRef,
+        privileges: PrivInput,
+        schema: str | None = None,
+    ) -> None: ...
     op_kind: ClassVar[str] = "grant_table"
 ```
 
@@ -920,8 +1053,16 @@ Grant DML/DDL privileges on a table to a role.
 
 <!-- dorm:sig pgdorm.migrate:RevokeTable -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class RevokeTable(_TablePrivOp):
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        role: RoleRef,
+        privileges: PrivInput,
+        schema: str | None = None,
+    ) -> None: ...
     op_kind: ClassVar[str] = "revoke_table"
 ```
 
@@ -934,8 +1075,9 @@ Revoke DML/DDL privileges on a table from a role.
 
 <!-- dorm:sig pgdorm.migrate:GrantSchemaSequences -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class GrantSchemaSequences(_SchemaPrivOp):
+    def __init__(self, *, schema: str, role: RoleRef, privileges: PrivInput) -> None: ...
     op_kind: ClassVar[str] = "grant_schema_sequences"
 ```
 
@@ -948,8 +1090,9 @@ Grant privileges on all sequences in a schema to a role.
 
 <!-- dorm:sig pgdorm.migrate:RevokeSchemaSequences -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class RevokeSchemaSequences(_SchemaPrivOp):
+    def __init__(self, *, schema: str, role: RoleRef, privileges: PrivInput) -> None: ...
     op_kind: ClassVar[str] = "revoke_schema_sequences"
 ```
 
@@ -962,13 +1105,22 @@ Revoke privileges on all sequences in a schema from a role.
 
 <!-- dorm:sig pgdorm.migrate:AlterDefaultPrivileges -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class AlterDefaultPrivileges(_BaseOp):
+    def __init__(
+        self,
+        *,
+        schema: str,
+        role: RoleRef,
+        object_kind: DefaultPrivilegeObject | str,
+        privileges: PrivInput,
+        revoke: bool = False,
+    ) -> None: ...
     op_kind: ClassVar[str] = "alter_default_privileges"
     schema: str
     role: RoleRef
-    object_kind: DefaultPrivilegeObject | str
-    privileges: tuple[Privilege | str, ...]
+    object_kind: DefaultPrivilegeObject
+    privileges: tuple[Privilege, ...]
     revoke: bool = False
 ```
 

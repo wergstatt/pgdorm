@@ -75,7 +75,7 @@ _REMOVED_FEATURE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("StayPreferences", re.compile(r"\bStayPreferences\b")),
     ("typed PL/pgSQL trigger", re.compile(re.escape("typed PL/pgSQL trigger"))),
     ("shifts & triggers", re.compile(re.escape("shifts & triggers"))),
-    ("--offline", re.compile(r"(?<![A-Za-z0-9-])--offline\b")),
+    ("pgdorm plan --offline", re.compile(r"\bpgdorm plan --offline\b")),
 )
 _BENCHMARK_SLUG_EXEMPT = frozenset({"split_load"})
 

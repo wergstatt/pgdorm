@@ -58,7 +58,8 @@ async def demo(dsn: str) -> None:
         report = cov.report()
         assert_sql_cov(report, fail_under=50.0)
         plan = await pool.explain(
-            pg.select(Guest).where(Guest.email == "ada@pg.dev"), disable_seqscan=True
+            pg.select(Guest).where(Guest.email == "ada@pg.dev"),
+            pg.ExplainOptions(disable_seqscan=True),
         )
         plan.assert_no_seq_scan()
 

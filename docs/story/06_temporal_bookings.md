@@ -136,7 +136,7 @@ async def guard_room_assignments(
             )
         )
     except pg.ExclusionViolationError as err:
-        print(f"blocked: sqlstate={err.sqlstate} constraint={err.constraint}")
+        print(f"blocked: sqlstate={err.sqlstate} constraint={err.constraint_name}")
         # => blocked: sqlstate=23P01 constraint=tu__room_assignment__room_id__stay__mdbeyd
 
     # The front desk moves Bram to [Jul 16, Jul 18): pgdorm re-stamps the opt-in `updated_at`
@@ -168,7 +168,7 @@ async def guard_room_assignments(
 
     tuq_name = RoomAssignment.__pg_resolved_temporal__[0].name
     assert tuq_name is not None
-    plan = await pool.explain(conflicts_q, disable_seqscan=True)
+    plan = await pool.explain(conflicts_q, pg.ExplainOptions(disable_seqscan=True))
     plan.assert_uses_index(tuq_name)
     print(f"overlap query used temporal unique index: {tuq_name in plan.summary()}")
     # => overlap query used temporal unique index: True
@@ -179,7 +179,7 @@ async def guard_room_assignments(
 
 - `pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))` defaults to half-open `[lower, upper)` bounds, the exact mathematical match for hotel nights: Jumbo checks out on July 13 morning, Pip checks in on July 13 afternoon, and `[10, 13)` does **not** overlap `[13, 16)`.
 - When Bram tries `[Jul 12, Jul 14)`, PostgreSQL rejects the `INSERT` with SQLSTATE `23P01`, which pgdorm surfaces as `pg.ExclusionViolationError`. No Python lock, no race window.
-- Searching for conflicting stays uses `RoomAssignment.stay.overlaps(...)` (`&&`), and `pool.explain(..., disable_seqscan=True)` proves the query hits the very same GiST index backing the temporal unique constraint.
+- Searching for conflicting stays uses `RoomAssignment.stay.overlaps(...)` (`&&`), and `pool.explain(..., pg.ExplainOptions(disable_seqscan=True))` proves the query hits the very same GiST index backing the temporal unique constraint.
 - Moving Bram to `[Jul 16, Jul 18)` is an ordinary `pg.update(Booking)`. `Booking` opts into both stamps: `created_at: Col[datetime] = pg.created_at()` and `updated_at: Col[datetime] = pg.updated_at()`. PostgreSQL fills both on `INSERT`. pgdorm then appends `updated_at = now()` to every `UPDATE`, upsert and `MERGE` it compiles, and refuses any attempt to write either stamp by hand. Only `Booking` carries `updated_at`, because front-desk amendments are what the dormitory audits. `Guest` keeps just `created_at`, and rooms carry no stamps at all. `now()` is the transaction start time, and writes from outside pgdorm don't re-stamp, so reach for change data capture when you need a full history ([reference](../reference/models-and-types.md#updated_at)).
 
 ## 2. Non-overlapping seasonal rates

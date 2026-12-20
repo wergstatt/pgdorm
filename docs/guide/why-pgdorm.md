@@ -26,7 +26,7 @@ There is no `execute_raw` or `pg.raw(...)`. Queries, DDL, catalog introspection,
 
 - **Structural SQL AST branch coverage (`pytest --pgdorm-sql-cov`)**: computes a deterministic, `NOT NULL`-pruned branch catalog and probes every SQL branch directly in PostgreSQL — impossible in raw-SQL or string-templated ORMs — pinpointing missed SQL arms to exact Python callsites for both CI gates and agentic coding loops.
 - **1-RTT wire budgets (`pool.trace()`)**: asserts exact network round trips (`tr.rtts == 1`) and constant prepared-statement shapes in CI, without probe interference.
-- **Compile-time & live index proofs (`JoinLintError` + `pool.explain()`)**: rejects unindexed joins before anything hits the wire and asserts PostgreSQL uses your index under `disable_seqscan=True`.
+- **Compile-time & live index proofs (`JoinLintError` + `pool.explain()`)**: rejects unindexed joins before anything hits the wire and asserts PostgreSQL uses your index under `pg.ExplainOptions(disable_seqscan=True)`.
 - **Zero-mock live wire & probe transcripts (`__wire__/` & `__probes__/`)**: executes every tutorial chapter against live PostgreSQL and diffs outputs, wire SQL, and coverage probes on every build.
 - **Zero-lock `pg_temp` resets (`pg.truncate()`)**: resets ephemeral staging and graph-algorithm working tables cleanly while refusing permanent tables at compile time.
 

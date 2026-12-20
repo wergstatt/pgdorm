@@ -44,8 +44,7 @@ class Region(CoreTable):
     name: Col[str]
     parent_region_id: Col[int | None] = pg.self_fk(
         on_delete=pg.enums.OnDelete.SET_NULL,
-        deferrable=True,
-        initially_deferred=True,
+        defer=pg.enums.DeferMode.DEFERRED,
         default=None,
     )
 ```
@@ -126,7 +125,7 @@ async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
 Now traverse the entire empire without a single recursive Python call or raw SQL string:
 
 <!-- dorm:code hierarchy_regions_cte#traverse_regions_and_set_ops -->
-```python title="examples/hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="57 59 61 63"
+```python title="examples/hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="59 61 63 65"
 async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]) -> None:
     # 1. Typed self-join via `Region.alias("parent")` lists each region with its direct parent.
     parent = Region.alias("parent")
@@ -149,8 +148,10 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
             .join_cte(self_ref, Region.parent_region_id, self_ref[Region.region_id])
         ),
         columns=("region_id", "code", "name", "parent_region_id"),
-        search=(pg.enums.SearchOrder.DEPTH, (Region.region_id,), "order_col"),
-        cycle=((Region.region_id,), "is_cycle", "path"),
+        search=pg.SearchClause(
+            order=pg.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col"
+        ),
+        cycle=pg.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path"),
     )
     depth = pg.func("cardinality", region_tree.cycle_path, returns=int).alias("depth")
     tree_q = pg.with_(
@@ -196,8 +197,8 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
 **What just happened**
 
 - `parent = Region.alias("parent")` creates a typed table alias so `.left_join(parent, via=Region.parent_region_id)` joins `Region` to itself cleanly (`EU<-ROOT`, `IBER<-EU`, `PT<-IBER`, …).
-- `pg.recursive_cte("region_tree", base=..., step=...)` emits a real `WITH RECURSIVE` query. Passing `search=(pg.enums.SearchOrder.DEPTH, (Region.region_id,), "order_col")` adds SQL-standard `SEARCH DEPTH FIRST BY region_id SET order_col`, so sorting by `region_tree.search_col.asc()` yields `['EU@1', 'IBER@2', 'PT@3', 'PT-LIS@4', 'ES@3', 'ES-MAD@4']` automatically!
-- Passing `cycle=((Region.region_id,), "is_cycle", "path")` adds PostgreSQL's `CYCLE region_id SET is_cycle USING path`, exposing typed `region_tree.cycle_flag` and `region_tree.cycle_path` handles while stopping any accidental loop dead in its tracks.
+- `pg.recursive_cte("region_tree", base=..., step=...)` emits a real `WITH RECURSIVE` query. Passing `search=pg.SearchClause(order=pg.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col")` adds SQL-standard `SEARCH DEPTH FIRST BY region_id SET order_col`, so sorting by `region_tree.search_col.asc()` yields `['EU@1', 'IBER@2', 'PT@3', 'PT-LIS@4', 'ES@3', 'ES-MAD@4']` automatically!
+- Passing `cycle=pg.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path")` adds PostgreSQL's `CYCLE region_id SET is_cycle USING path`, exposing typed `region_tree.cycle_flag` and `region_tree.cycle_path` handles while stopping any accidental loop dead in its tracks.
 - `pg.except_(all_regions, hosted_regions)` subtracts regions that already have a dormitory from all regions, returning `['ES', 'EU', 'IBER', 'PT']`.
 - `pg.union_all(...)` combines two parameterized queries while pgdorm's compiler automatically renumbers `$1` and `$2` across arms so parameters never collide.
 
@@ -297,7 +298,7 @@ ORDER BY name ASC;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Change `search=("depth", ("region_id",), "order_col")` to `search=("breadth", ("region_id",), "order_col")` in `traverse_regions_and_set_ops`. How does the traversal order of `PT-LIS` and `ES` change?
+> Change `order=pg.enums.SearchOrder.DEPTH` to `order=pg.enums.SearchOrder.BREADTH` inside `pg.SearchClause(...)` in `traverse_regions_and_set_ops`. How does the traversal order of `PT-LIS` and `ES` change?
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/graph/test_recursive_cte.py`](../../tests/integration/graph/test_recursive_cte.py) · [`tests/integration/graph/test_set_ops.py`](../../tests/integration/graph/test_set_ops.py) (live PostgreSQL test suites & snapshots)

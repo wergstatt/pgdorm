@@ -39,8 +39,7 @@ class Region(CoreTable):
     name: Col[str]
     parent_region_id: Col[int | None] = pg.self_fk(
         on_delete=pg.enums.OnDelete.SET_NULL,
-        deferrable=True,
-        initially_deferred=True,
+        defer=pg.enums.DeferMode.DEFERRED,
         default=None,
     )
 ```

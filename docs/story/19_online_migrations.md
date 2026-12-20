@@ -21,20 +21,20 @@
 
 Schema changes under live traffic are where careless DDL causes outages. `pgdorm.migrate` (`pgm`) inspects the live PostgreSQL catalog, diffs it against your Python tables, flags destructive hazards, and expands changes into **lock-friendly online steps**:
 
-1. create the canonical `guest` table (plus its lookup tables) and record migration `0001_init` in `_pgdorm`,
+1. create the canonical `guest` table (plus its lookup tables) via a `pgm.MigrationTarget` and record the initial revision in `_pgdorm`,
 2. prove idempotency (`replan.is_empty == True`) and zero catalog drift (`check_drift().in_sync == True`),
-3. evolve canonical `Guest` → `V2.Guest` using `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT … NOT VALID`, and `VALIDATE CONSTRAINT` — keeping every live row and every lobby request moving.
+3. evolve `desk.guest` with a self-contained online `pgm.Migration` (the exact output of editing `Guest` in `models.py` and running `pgdorm migration render --title add_badge_and_tusk`, without ever duplicating a `V2` model class) using `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT … NOT VALID`, and `VALIDATE CONSTRAINT`, then verify Jumbo's live row via `pgm.SnapshotTables`.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
 >
 > Run naive blocking `ALTER TABLE` statements at noon: `ADD CONSTRAINT ... CHECK (...)` holds an `ACCESS EXCLUSIVE` lock while scanning every row on disk, queuing every incoming `SELECT`, `INSERT`, and `UPDATE` behind it until connection pools time out.
 
-## 1. Two versions of the same table
+## 1. One `models.py`, online-safe migration steps
 
 ![Blocking ACCESS EXCLUSIVE migration versus online-safe CONCURRENTLY index and NOT VALID then VALIDATE constraint steps](../assets/art/diagrams/online-migration.svg)
 
-Here is canonical `Guest` from `examples/schema/__init__.py` alongside `V2.Guest` (adding `badge_code` with a unique index and `tusk_span_cm` with a `CHECK` constraint):
+Real projects keep **one** canonical `Guest` model in `models.py` — never copy-pasted `V1` / `V2` wrapper classes. When you add `badge_code: Col[str | None] = pg.col(default=None, unique=pg.enums.UniqueNulls.DISTINCT)` and `tusk_span_cm` with a `CHECK` constraint to `Guest` and run `pgdorm migration render --title add_badge_and_tusk` (or `pgdorm migration render --offline --title add_badge_and_tusk`), `pgdorm.migrate` emits a self-contained `pgm.Migration` targeting `desk.guest`:
 
 <!-- dorm:schema Guest -->
 ```python title="examples/schema/ · Guest"
@@ -76,130 +76,123 @@ class Guest(DeskTable, comment="Registered elephant guests across all dormitorie
 ```
 <!-- /dorm:schema -->
 
-<!-- dorm:code online_migrations#V2 -->
-```python title="examples/online_migrations.py · V2"
-class V2:
-    class Guest(
-        pg.Table, schema="desk", comment="Registered elephant guests across all dormitories."
-    ):
-        guest_id: Col[int] = pg.pk()
-        public_id: Col[UUID] = pg.public_id()
-        email: Col[Email] = pg.col(
-            unique=True, comment="Primary contact email for booking confirmations."
-        )
-        first_name: Col[str]
-        last_name: Col[str]
-        full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
-        phone: Col[str | None] = pg.col(default=None)
-        country: Col[Country | None] = pg.col(default=None)
-        birth_date: Col[date | None] = pg.col(default=None)
-        loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
-        peanut_points: Col[int] = pg.col(default=0)
-        reinforced_floor: Col[bool] = pg.col(default=False)
-        extra_peanuts: Col[bool] = pg.col(default=False)
-        mud_bath_access: Col[bool] = pg.col(default=False)
-        pillow: Col[str | None] = pg.col(default=None)
-        marketing_opt_in: Col[bool] = pg.col(default=False)
-        created_at: Col[datetime] = pg.created_at()
-        badge_code: Col[str | None] = pg.col(
-            default=None, unique=True, nulls=pg.enums.UniqueNulls.DISTINCT
-        )
-        tusk_span_cm: Col[int | None] = pg.col(default=None)
-
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Index(cls.last_name, cls.guest_id),
-                pg.Index(
-                    pg.Index.col(pg.func("lower", cls.last_name), opclass="gin_trgm_ops"),
-                    using=pg.enums.IndexMethod.GIN,
-                ),
-                pg.Check(cls.tusk_span_cm.is_null() | (cls.tusk_span_cm > 0)),
-            )
-```
-<!-- /dorm:code -->
-
 ## 2. Plan, inspect hazards, apply online, and verify zero drift
 
 All migration primitives live in `pgdorm.migrate` (intentionally separated from the runtime query surface on root `pgdorm`):
 
 <!-- dorm:code online_migrations#evolve_schema_online -->
-```python title="examples/online_migrations.py · evolve_schema_online" hl_lines="6 12 32 43 56"
+```python title="examples/online_migrations.py · evolve_schema_online" hl_lines="7 13 65 79 97"
 async def evolve_schema_online(pool: pg.Pool) -> None:
     # 1. Initial schema sync creates canonical `guest` (+ lookup tables) and records in `_pgdorm`.
-    rec1 = await pgm.sync_schema(pool, V1_TABLES, title="init_guests")
+    target = pgm.MigrationTarget(tables=BASE_TABLES, schema="desk", schemas=("core", "desk"))
+    rec1 = await pgm.sync_schema(pool, target, title="init_guests")
     assert rec1 is not None
     print(f"applied {rec1.slug}: status={rec1.migration_status_type_id.name}")
     # => applied <UTC_VER>_init_guests: status=APPLIED
 
     # Golden rule of schema diffing: immediate re-plan produces zero ops and zero drift.
-    replan = await pgm.plan_migration(pool, V1_TABLES)
-    drift1 = await pgm.check_drift(pool, tables=V1_TABLES, schema="desk")
+    replan = await pgm.plan_migration(pool, target)
+    drift1 = await pgm.check_drift(pool, tables=target, schema="desk")
     print(f"v1 idempotent={replan.is_empty} in_sync={drift1.in_sync}")
     # => v1 idempotent=True in_sync=True
 
-    # Seed live production data before evolving v1 -> v2.
+    # Seed live production data before evolving `desk.guest` online.
     await pool.execute(
         pg.insert(Guest).values(
             Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Kalahari")
         )
     )
 
-    # 2. Plan v1 -> v2 online: inspects hazards and expands into online-safe steps
-    #    (CREATE UNIQUE INDEX CONCURRENTLY + ADD CHECK NOT VALID + VALIDATE CONSTRAINT).
-    plan_v2 = await pgm.plan_migration(pool, V2_TABLES, title="add_badge_and_tusk")
+    # 2. Author a self-contained online migration (the exact shape `pgdorm migration render` emits
+    #    after editing `Guest` in `models.py` — no duplicated `V2` model wrapper required).
+    m_evolve = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="add_badge_and_tusk",
+        ops=(
+            pgm.AddColumn(
+                table="desk.guest",
+                column=pgm.ColumnSnapshot(name="badge_code", pg_type="TEXT", nullable=True),
+            ),
+            pgm.AddColumn(
+                table="desk.guest",
+                column=pgm.ColumnSnapshot(name="tusk_span_cm", pg_type="BIGINT", nullable=True),
+            ),
+            pgm.CreateIndex(
+                table="desk.guest",
+                index=pgm.IndexSnapshot(
+                    name="uq__guest__badge_code",
+                    columns=("badge_code",),
+                    unique=True,
+                    nulls_not_distinct=False,
+                ),
+            ),
+            pgm.AddCheck(
+                table="desk.guest",
+                check=pgm.CheckSnapshot(
+                    name="ck__guest__tusk_positive",
+                    expr_sql="tusk_span_cm IS NULL OR tusk_span_cm > 0",
+                ),
+            ),
+        ),
+    )
+
+    # Compile online plan: expands into CONCURRENTLY index + NOT VALID check + VALIDATE CONSTRAINT.
+    plan_v2 = pgm.compile_plan(m_evolve.ops, schema="desk", title=m_evolve.title, online=True)
     sqls = [step.sql for step in plan_v2.steps if step.sql]
     has_concurrent_idx = any("CREATE UNIQUE INDEX CONCURRENTLY" in s for s in sqls)
     has_not_valid = any("NOT VALID" in s for s in sqls)
     has_validate = any("VALIDATE CONSTRAINT" in s for s in sqls)
     print(
-        f"v2 plan: destructive={plan_v2.has_destructive}, "
+        f"online plan: destructive={plan_v2.has_destructive}, "
         f"concurrent_idx={has_concurrent_idx}, not_valid={has_not_valid}, validate={has_validate}"
     )
-    # => v2 plan: destructive=False, concurrent_idx=True, not_valid=True, validate=True
+    # => online plan: destructive=False, concurrent_idx=True, not_valid=True, validate=True
 
-    rec2 = await pgm.sync_schema(
+    # Apply online with lock-timeout retries so brief ACCESS EXCLUSIVE locks never stall traffic.
+    applied = await pgm.upgrade_schema(
         pool,
-        V2_TABLES,
-        title="add_badge_and_tusk",
-        policy=pgm.MigrationPolicy(lock_policy=pgm.LockPolicy(lock_timeout="2s", lock_retries=3)),
+        (m_evolve,),
+        schema="desk",
+        policy=pgm.MigrationPolicy(
+            schemas=("core", "desk"),
+            lock_policy=pgm.LockPolicy(lock_timeout="2s", lock_retries=3),
+        ),
     )
-    assert rec2 is not None
-    drift2 = await pgm.check_drift(pool, tables=V2_TABLES, schema="desk")
-    print(f"applied {rec2.slug}: in_sync={drift2.in_sync}")
-    # => applied <UTC_VER>_add_badge_and_tusk: in_sync=True
+    assert len(applied) == 1
+    print(f"applied {applied[0].slug}: status={applied[0].migration_status_type_id.name}")
+    # => applied <UTC_VER>_add_badge_and_tusk: status=APPLIED
 
-    # Existing row survived the online migration intact and accepts the new columns.
-    upgraded = await pool.one(
-        pg.update(V2.Guest)
+    # Query the evolved table using SnapshotTables built from live catalog introspection
+    # (no copy-pasted V2 Table class needed).
+    live = await pgm.introspect_schema(pool, "desk")
+    hist = pgm.SnapshotTables(live)
+    guest_tbl = hist.table("guest", schema="desk")
+    full_name, badge_code, tusk_span_cm = await pool.one(
+        pg.update(guest_tbl)
         .set(badge_code="BADGE-JUMBO", tusk_span_cm=185)
-        .where(V2.Guest.email == "jumbo@savanna.org")
-        .returning(V2.Guest)
+        .where(hist.col("guest", "email", schema="desk") == "jumbo@savanna.org")
+        .returning(
+            hist.col("guest", "full_name", schema="desk"),
+            hist.col("guest", "badge_code", schema="desk"),
+            hist.col("guest", "tusk_span_cm", schema="desk"),
+        )
     )
-    print(
-        f"live row preserved: {upgraded.full_name} "
-        f"({upgraded.badge_code}, {upgraded.tusk_span_cm}cm)"
-    )
+    print(f"live row preserved: {full_name} ({badge_code}, {tusk_span_cm}cm)")
     # => live row preserved: Jumbo Kalahari (BADGE-JUMBO, 185cm)
 ```
 <!-- /dorm:code -->
 
 **What just happened**
 
-- `pgm.sync_schema(pool, (Guest,), ...)` creates `guest` and tracks the initial revision in pgdorm's internal migration ledger (`status=APPLIED`).
-- Immediately re-planning against `Guest` returns `is_empty=True`, and `pgm.check_drift(...)` confirms `in_sync=True` — the golden rule of trustworthy schema diffing.
-- When planning `Guest` → `GuestV2.Guest`, `pgm.plan_migration(...)` automatically breaks the changes into PostgreSQL's zero-downtime choreography:
+- `pgm.sync_schema(pool, target, ...)` creates `guest` and tracks the initial revision in pgdorm's internal migration ledger (`status=APPLIED`).
+- Immediately re-planning against `target` returns `is_empty=True`, and `pgm.check_drift(...)` confirms `in_sync=True` — the golden rule of trustworthy schema diffing.
+- When compiling `m_evolve.ops` with `online=True`, `pgm.compile_plan(...)` automatically breaks the changes into PostgreSQL's zero-downtime choreography:
   1. `ADD COLUMN` for nullable columns (metadata-only, though it still acquires a brief `ACCESS EXCLUSIVE` lock),
   2. `CREATE UNIQUE INDEX CONCURRENTLY` (builds the index without blocking reads or writes),
-  3. `ADD CONSTRAINT "guest_tusk_positive" CHECK (...) NOT VALID` (metadata-only brief `ACCESS EXCLUSIVE` lock; enforces for all *new* writes immediately without scanning existing rows),
-  4. `VALIDATE CONSTRAINT "guest_tusk_positive"` (scans existing rows under a lighter `SHARE UPDATE EXCLUSIVE` lock so live traffic keeps flowing!).
-- Because even brief `ACCESS EXCLUSIVE` locks queue behind long-running queries, `pgdorm.migrate` guards DDL execution with built-in `lock_timeout="2s"`, `statement_timeout="30s"`, and automatic lock-timeout retries (`lock_retries=3` on `MigrationApp`) so a migration never stalls your lobby.
-- Jumbo's live row survives intact and immediately accepts `badge_code="BADGE-JUMBO"` and `tusk_span_cm=185`.
+  3. `ADD CONSTRAINT "ck__guest__tusk_positive" CHECK (...) NOT VALID` (metadata-only brief `ACCESS EXCLUSIVE` lock; enforces for all *new* writes immediately without scanning existing rows),
+  4. `VALIDATE CONSTRAINT "ck__guest__tusk_positive"` (scans existing rows under a lighter `SHARE UPDATE EXCLUSIVE` lock so live traffic keeps flowing!).
+- Because even brief `ACCESS EXCLUSIVE` locks queue behind long-running queries, `pgdorm.migrate` guards DDL execution with `pgm.MigrationPolicy(lock_policy=pgm.LockPolicy(lock_timeout="2s", lock_retries=3))` and `statement_timeout="30s"` so a migration never stalls your lobby.
+- Jumbo's live row survives intact and immediately accepts `badge_code="BADGE-JUMBO"` and `tusk_span_cm=185` via a frozen `pgm.SnapshotTables` handle built straight from the introspected catalog.
 
 > [!TIP]
 > **🦛 Otis's basement: why `CONCURRENTLY` steps run outside transactions**
@@ -210,7 +203,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
 <!-- dorm:wire online_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 185 statements in 36 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 141 statements in 30 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -304,7 +297,7 @@ VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_re
 BEGIN;
 SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
 -- → 2 rows
-SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3));
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2));
 -- → 1 row
 CREATE SCHEMA IF NOT EXISTS core;
 CREATE SCHEMA IF NOT EXISTS desk;
@@ -400,7 +393,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 145 more statements in examples/__wire__/online_migrations.sql
+-- … 101 more statements in examples/__wire__/online_migrations.sql
 ```
 
 </details>

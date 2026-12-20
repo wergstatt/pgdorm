@@ -132,19 +132,30 @@ async def typed_role_read_pipeline(pool: pg.Pool) -> None:
     async with (
         pool.trace() as tr,
         pool.read_transaction(
+            pg.TxOptions(local_settings={CURRENT_STAFF: "maya"}),
             role=WING_AUDITOR_ROLE,
-            local_settings={CURRENT_STAFF: "maya"},
         ) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         h_entries = pipe.add(
             pg.select(WingJournal).columns(WingJournal.entry).order_by(WingJournal.entry.asc())
         )
-        h_count = pipe.scalar(pg.select(WingJournal).columns(pg.count()))
+        h_summary = pipe.add(
+            pg.select(WingJournal).columns(
+                pg.count(),
+                pg.current_user(),
+                pg.current_role(),
+                pg.session_user(),
+                pg.current_catalog(),
+            )
+        )
 
     assert tr.rtts == 1
     entries = h_entries.scalars()
-    print(f"auditor ({tr.rtts} RTT): count={h_count.scalar()} entries={entries}")
+    row_count, cur_user, cur_role, sess_user, catalog = h_summary.one()
+    assert cur_user == cur_role == WING_AUDITOR_ROLE.name
+    assert sess_user != cur_user and bool(catalog)
+    print(f"auditor ({tr.rtts} RTT): count={row_count} entries={entries}")
     # => auditor (1 RTT): count=2 entries=['Lisbon night shift handoff', 'Porto public menu']
 
 

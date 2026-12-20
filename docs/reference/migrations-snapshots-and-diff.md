@@ -22,7 +22,7 @@ def compile_plan(
 ) -> MigrationPlan: ...
 ```
 
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · +1 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +2 more
 <!-- /dorm:sig -->
 
 Compile typed `MigrationOp`s into online lock-safe `MigrationStep`s + hazards.
@@ -67,7 +67,7 @@ def diff_snapshots(
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
-Compute ordered declarative `MigrationOp`s transforming `current` into `desired`.
+Low-level structural diff primitive computing ordered `MigrationOp`s transforming `current` into `desired`. Application workflows should prefer [`plan_migration`](migrations-runner.md#plan_migration), [`MigrationApp.plan_offline`](migrations-ops.md#MigrationApp), and `pgdorm migration render --offline` rather than constructing manual model snapshots.
 
 ### `order_ops_by_dependencies` {#order_ops_by_dependencies}
 
@@ -93,6 +93,66 @@ Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_m
 
 Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`.
 
+### `replay_migrations_to_snapshot` {#replay_migrations_to_snapshot}
+
+<!-- dorm:sig pgdorm.migrate:replay_migrations_to_snapshot -->
+```python title="signature"
+def replay_migrations_to_snapshot(
+    migrations: Sequence[Migration],
+    *,
+    schema: str = "public",
+    schemas: Sequence[str] = (),
+) -> SchemaSnapshot: ...
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Deterministically replay a committed sequence of `pgm.Migration` values from empty into a `SchemaSnapshot` entirely offline (zero database connection). Powers `MigrationApp.plan_offline()`, `pgdorm migration render --offline`, and `SnapshotTables.from_migrations()`. See [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md).
+
+### `SnapshotTables` {#SnapshotTables}
+
+<!-- dorm:sig pgdorm.migrate:SnapshotTables -->
+```python title="signature"
+class SnapshotTables(Mapping[str, type[Table]]):
+    @classmethod
+    def from_migrations(
+        cls,
+        migrations: Sequence[Migration],
+        *,
+        schema: str = "public",
+        schemas: Sequence[str] = (),
+        read_only: bool = False,
+    ) -> SnapshotTables: ...
+    @property
+    def snapshot(self) -> SchemaSnapshot: ...
+    def table(self, name: str, *, schema: str | None = None) -> type[Table]: ...
+    def col(self, table: str, column: str, *, schema: str | None = None) -> Col[PgValue]: ...
+```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Frozen mapping of snapshot-bound `pg.Table` handles and typed `Col` descriptors (`tables.table(...)`, `tables.col(...)`, `SnapshotTables.from_migrations(...)`) for zero-raw-SQL `RunPython` backfills that stay immune to future edits in live `models.py`. See [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md).
+
+### `historical_table` {#historical_table}
+
+<!-- dorm:sig pgdorm.migrate:historical_table -->
+```python title="signature"
+def historical_table(
+    source: TableSnapshot | SchemaSnapshot,
+    table: str | None = None,
+    *,
+    schema: str | None = None,
+    read_only: bool = False,
+) -> type[Table]: ...
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Build a frozen, queryable `pg.Table` subclass directly from a `TableSnapshot` or `SchemaSnapshot` for `RunPython` data backfills without coupling historical migrations to live `models.py`. See [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md).
+
 ---
 
 ## Catalog Introspection Models
@@ -109,7 +169,7 @@ class CheckSnapshot(_ToDictMixin):
     enforced: bool = True
 ```
 
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 CheckSnapshot(*, name: str, expr_sql: str, validated: bool = True)
@@ -135,7 +195,7 @@ class ColumnSnapshot(_ToDictMixin):
     collation: str | None = None
 ```
 
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +1 more
 <!-- /dorm:sig -->
 
 ColumnSnapshot(*, name: str, pg_type: str, nullable: bool = False, not_null_constraint: str | None = None, not_null_validated: bool = True, primary_key: bool = False, identity: bool = False, default_sql: str | None = None, generated_expr: str | None = None, generated_stored: bool = False)
@@ -147,7 +207,7 @@ ColumnSnapshot(*, name: str, pg_type: str, nullable: bool = False, not_null_cons
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ExcludeSnapshot(_ToDictMixin):
     name: str
-    using: str = "gist"
+    using: IndexMethod | str = IndexMethod.GIST
     elements: tuple[tuple[str, str], ...]
     where_sql: str | None = None
 ```
@@ -233,19 +293,19 @@ Migration hazard severity level (`SAFE`, `LOCK_SENSITIVE`, `BREAKING`, `DESTRUCT
 class IndexSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
-    column_orders: tuple[str, ...] = ()
+    column_orders: tuple[IndexOrder, ...] = ()
     unique: bool = False
     nulls_not_distinct: bool = False
     where_sql: str | None = None
     valid: bool = True
-    using: str = "btree"
+    using: IndexMethod | str = IndexMethod.BTREE
     opclasses: tuple[str | None, ...] = ()
     include: tuple[str, ...] = ()
     exprs: tuple[str | None, ...] = ()
     storage_params: tuple[tuple[str, str], ...] = ()
 ```
 
-Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 IndexSnapshot(*, name: str, columns: tuple[str, ...], column_orders: tuple[str, ...] = (), unique: bool = False, where_sql: str | None = None, valid: bool = True)
@@ -307,7 +367,7 @@ MigrationStep(*, action: StepAction, description: str, op_kind: str, target_tabl
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PartitionSnapshot(_ToDictMixin):
-    strategy: str
+    strategy: PartitionStrategy
     columns: tuple[str, ...]
 ```
 <!-- /dorm:sig -->
@@ -479,7 +539,7 @@ async def introspect_schema(
 ) -> SchemaSnapshot: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
 Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
@@ -496,7 +556,7 @@ def snapshot_from_tables(
 ) -> SchemaSnapshot: ...
 ```
 
-Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · +2 more
+Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · +1 more
 <!-- /dorm:sig -->
 
 Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection.
@@ -536,7 +596,7 @@ class PartitionBounds:
     remainder: int | None = None
 ```
 
-Used in: [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md)
+Used in: [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Typed partition bound specification (`PartitionBounds.range(...)`, `.list(...)`, `.hash(...)`, `.default()`) for `Pool.create_partition(...)` and `Pool.attach_partition(...)`.
@@ -549,7 +609,7 @@ Typed partition bound specification (`PartitionBounds.range(...)`, `.list(...)`,
 class PolicySnapshot(_ToDictMixin):
     name: str
     permissive: bool = True
-    cmd: str = "ALL"
+    cmd: PolicyCmd = PolicyCmd.ALL
     roles: tuple[str, ...] = ("PUBLIC",)
     using_sql: str | None = None
     with_check_sql: str | None = None
@@ -581,10 +641,10 @@ Immutable snapshot of a declarative PostgreSQL capability role (`name`) captured
 @dataclass(frozen=True, kw_only=True, slots=True)
 class GrantSnapshot(_ToDictMixin):
     role: str
-    target_kind: str
+    target_kind: GrantTargetKind
     schema: str
     table: str | None = None
-    privileges: tuple[str, ...]
+    privileges: tuple[Privilege, ...]
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)

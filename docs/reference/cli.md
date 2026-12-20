@@ -169,7 +169,7 @@ Create an empty or data-backfill `pgm.Migration` skeleton (no DB connection requ
 ### `migration render`
 
 <!-- dorm:cli-usage migration render -->
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md) · +1 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · +2 more
 <!-- /dorm:cli-usage -->
 
 Render a code-defined Python `pgm.Migration` module from the current schema diff with an automatically generated UTC version (`YYYYMMDD_<6-char base-26 ms>`).
@@ -180,6 +180,7 @@ Render a code-defined Python `pgm.Migration` module from the current schema diff
 - `--rename` (repeatable, `table.old_col=new_col` or `schema.table.old_col=new_col`): Emit `RenameColumn` instead of drop+add. Multi-schema apps enforce strict qualification when a table name is ambiguous across schemas and reject unmatched or invalid rename overrides.
 - `--rename-table` (repeatable, `old_table=new_table` or `schema.old_table=new_table`): Emit `RenameTable` instead of drop+create (strictly validated across multi-schema boundaries).
 - `--from-empty`: Render an initial migration directly from an empty schema offline (no database connection required).
+- `--offline`: Replay committed migrations offline via `replay_migrations_to_snapshot()` instead of connecting to PostgreSQL (a live database remains preferred whenever PostgreSQL expression canonicalization is needed).
 
 ### `migration upgrade`
 

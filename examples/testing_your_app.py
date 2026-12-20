@@ -71,7 +71,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     dir_idx = next(
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
-    plan = await pool.explain(dir_q, disable_seqscan=True)
+    plan = await pool.explain(dir_q, pg.ExplainOptions(disable_seqscan=True))
     plan.assert_no_seq_scan()
     plan.assert_uses_index(dir_idx)
     print(f"planner index verified: {dir_idx in plan.summary()}")
@@ -86,6 +86,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
 async def verify_testing_toolkit(pool: pg.Pool) -> None:
     # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
+    assert pg.engine_version() and pg.min_postgres_version() >= 18
     probe_q = (
         pg.select(Dormitory)
         .columns(Dormitory.code)

@@ -87,7 +87,7 @@ async def guard_room_assignments(
             )
         )
     except pg.ExclusionViolationError as err:
-        print(f"blocked: sqlstate={err.sqlstate} constraint={err.constraint}")
+        print(f"blocked: sqlstate={err.sqlstate} constraint={err.constraint_name}")
         # => blocked: sqlstate=23P01 constraint=tu__room_assignment__room_id__stay__mdbeyd
 
     # The front desk moves Bram to [Jul 16, Jul 18): pgdorm re-stamps the opt-in `updated_at`
@@ -119,7 +119,7 @@ async def guard_room_assignments(
 
     tuq_name = RoomAssignment.__pg_resolved_temporal__[0].name
     assert tuq_name is not None
-    plan = await pool.explain(conflicts_q, disable_seqscan=True)
+    plan = await pool.explain(conflicts_q, pg.ExplainOptions(disable_seqscan=True))
     plan.assert_uses_index(tuq_name)
     print(f"overlap query used temporal unique index: {tuq_name in plan.summary()}")
     # => overlap query used temporal unique index: True

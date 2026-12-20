@@ -8,7 +8,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from _seed import seed_lisbon_dorm
 from pgdorm.query import WithQuery
-from pgdorm.testing import sql_coverage
+from pgdorm.testing import SqlCoverageConfig, sql_coverage
 from schema import (
     ACT1_TABLES,
     DATABASE_URL,
@@ -94,7 +94,7 @@ async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
         f"sparse seed: rows={len(sparse_rows)} "
         f"branches={sparse_q.covered_count}/{sparse_q.total_count} ({sparse_q.coverage_pct:.1f}%)"
     )
-    # => sparse seed: rows=1 branches=8/17 (47.1%)
+    # => sparse seed: rows=1 branches=9/19 (47.4%)
 
     # Add an empty planned dorm (OPO), a 1-room boutique dorm (MAD), and a non-Iberian dorm (PAR).
     (guest_id,) = await pool.one(
@@ -182,7 +182,7 @@ async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
         f"full seed: rows={len(all_iberian)} hubs={[r[0] for r in hubs_only]} "
         f"branches={full_q.covered_count}/{full_q.total_count} ({full_q.coverage_pct:.1f}%)"
     )
-    # => full seed: rows=3 hubs=['LIS'] branches=17/17 (100.0%)
+    # => full seed: rows=3 hubs=['LIS'] branches=19/19 (100.0%)
 
 
 async def probe_pipelined_merge_arms(pool: pg.Pool) -> None:
@@ -255,7 +255,7 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
         ),
     )
 
-    with sql_coverage(sources=("pgdorm.migrate",)) as mig_cov:
+    with sql_coverage(SqlCoverageConfig(sources=("pgdorm.migrate",))) as mig_cov:
         await pgm.baseline_schema(
             pool,
             RECIPE_TABLES,
@@ -280,7 +280,7 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
         f"branches={report.covered_branches}/{report.total_branches} ({report.coverage_pct:.1f}%) "
         f"applied={len(applied)} drift_in_sync={drift.in_sync}"
     )
-    # => pgdorm.migrate: queries=25 branches=92/121 (76.0%) applied=1 drift_in_sync=True
+    # => pgdorm.migrate: queries=25 branches=98/127 (77.2%) applied=1 drift_in_sync=True
 
 
 async def setup(pool: pg.Pool) -> None:

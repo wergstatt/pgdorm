@@ -22,7 +22,11 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 
     # BEGIN + CREATE TEMP (ON COMMIT DROP) + UNNEST + INDEX + ANALYZE + MERGE + COMMIT = 1 RTT!
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.stage(StageGuestFeed, feed_rows, index_on=(StageGuestFeed.email,), analyze=True)
+        pipe.stage(
+            StageGuestFeed,
+            feed_rows,
+            pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
+        )
         h_deltas = pipe.add(merge_stmt)
 
     deltas = sorted(h_deltas.all(), key=lambda r: r[1])

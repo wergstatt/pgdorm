@@ -234,9 +234,9 @@
 /migrations/03_versioned_migrations/
 /migrations/03_versioned_migrations/#chapter-3-signed-work-orders
 /migrations/03_versioned_migrations/#the-mission
-/migrations/03_versioned_migrations/#1-editing-guest-in-place-a-column-rename
-/migrations/03_versioned_migrations/#2-rendering-applying-a-code-defined-migration
-/migrations/03_versioned_migrations/#3-detecting-renames-bundling-a-migrationapp
+/migrations/03_versioned_migrations/#1-one-modelspy-offline-incremental-rendering-offline
+/migrations/03_versioned_migrations/#2-rendering-applying-an-initial-migration-offline
+/migrations/03_versioned_migrations/#3-offline-replay-explicit-renames-frozen-snapshottables-backfills
 /migrations/03_versioned_migrations/#4-checksum-history-divergence-guards
 /migrations/03_versioned_migrations/#5-discovering-verifying-python-migration-chains
 /migrations/03_versioned_migrations/#6-production-project-layout-mode-a-vs-mode-b-deploys
@@ -461,7 +461,7 @@
 /story/19_online_migrations/
 /story/19_online_migrations/#chapter-19-renovating-while-open
 /story/19_online_migrations/#the-mission
-/story/19_online_migrations/#1-two-versions-of-the-same-table
+/story/19_online_migrations/#1-one-modelspy-online-safe-migration-steps
 /story/19_online_migrations/#2-plan-inspect-hazards-apply-online-and-verify-zero-drift
 /story/19_online_migrations/#what-postgresql-actually-received
 /story/epilogue/
@@ -735,6 +735,8 @@
 /reference/models-and-types/#xmin-xmin
 /reference/models-and-types/#table-constraints-partitioning
 /reference/models-and-types/#foreignkey-foreignkey
+/reference/models-and-types/#fkoptions-fkoptions
+/reference/models-and-types/#defermode-defermode
 /reference/models-and-types/#unique-unique
 /reference/models-and-types/#check-check
 /reference/models-and-types/#index-index
@@ -767,6 +769,8 @@
 /reference/models-and-types/#cidr-cidr
 /reference/models-and-types/#pginfinity-pginfinity
 /reference/models-and-types/#range-range
+/reference/models-and-types/#point-point
+/reference/models-and-types/#box-box
 /reference/models-and-types/#jsonvalue-jsonvalue
 /reference/models-and-types/#jsonobject-jsonobject
 /reference/models-and-types/#jsonmode-jsonmode
@@ -827,6 +831,8 @@
 /reference/queries-and-dml/#ctes-lateral-set-operations-subqueries
 /reference/queries-and-dml/#cte-cte
 /reference/queries-and-dml/#recursive_cte-recursive_cte
+/reference/queries-and-dml/#searchclause-searchclause
+/reference/queries-and-dml/#cycleclause-cycleclause
 /reference/queries-and-dml/#cte-cte_1
 /reference/queries-and-dml/#writecte-writecte
 /reference/queries-and-dml/#cteref-cteref
@@ -936,6 +942,13 @@
 /reference/expressions-and-functions/#row_to_json-row_to_json
 /reference/expressions-and-functions/#to_jsonb-to_jsonb
 /reference/expressions-and-functions/#json_object-json_object
+/reference/expressions-and-functions/#session-identity-system-columns
+/reference/expressions-and-functions/#current_user-current_user
+/reference/expressions-and-functions/#session_user-session_user
+/reference/expressions-and-functions/#current_role-current_role
+/reference/expressions-and-functions/#current_schema-current_schema
+/reference/expressions-and-functions/#current_catalog-current_catalog
+/reference/expressions-and-functions/#xmax-xmax
 /reference/runtime-and-pool/
 /reference/runtime-and-pool/#runtime-pool
 /reference/runtime-and-pool/#pools-connections
@@ -950,6 +963,9 @@
 /reference/runtime-and-pool/#dualpool-dualpool
 /reference/runtime-and-pool/#dualpoolstats-dualpoolstats
 /reference/runtime-and-pool/#retrypolicy-retrypolicy
+/reference/runtime-and-pool/#txoptions-txoptions
+/reference/runtime-and-pool/#explainoptions-explainoptions
+/reference/runtime-and-pool/#stageoptions-stageoptions
 /reference/runtime-and-pool/#transactions-pipelining
 /reference/runtime-and-pool/#transaction-transaction
 /reference/runtime-and-pool/#keyedfixpointresult-keyedfixpointresult
@@ -1026,6 +1042,7 @@
 /reference/migrations-runner/#new_migration_version-new_migration_version
 /reference/migrations-runner/#run_cli-run_cli
 /reference/migrations-runner/#lockpolicy-lockpolicy
+/reference/migrations-runner/#migrationtarget-migrationtarget
 /reference/migrations-runner/#sync_schema-sync_schema
 /reference/migrations-runner/#plan_upgrade-plan_upgrade
 /reference/migrations-runner/#upgradedryrunplan-upgradedryrunplan
@@ -1051,6 +1068,8 @@
 /reference/migrations-runner/#enums-enums
 /reference/migrations-runner/#constraintkind-constraintkind
 /reference/migrations-runner/#dependencystate-dependencystate
+/reference/migrations-runner/#collationprovider-collationprovider
+/reference/migrations-runner/#granttargetkind-granttargetkind
 /reference/migrations-snapshots-and-diff/
 /reference/migrations-snapshots-and-diff/#migrations-snapshots-diff-introspection
 /reference/migrations-snapshots-and-diff/#planning-drift-snapshots
@@ -1060,6 +1079,9 @@
 /reference/migrations-snapshots-and-diff/#diff_snapshots-diff_snapshots
 /reference/migrations-snapshots-and-diff/#order_ops_by_dependencies-order_ops_by_dependencies
 /reference/migrations-snapshots-and-diff/#render_python_migration-render_python_migration
+/reference/migrations-snapshots-and-diff/#replay_migrations_to_snapshot-replay_migrations_to_snapshot
+/reference/migrations-snapshots-and-diff/#snapshottables-snapshottables
+/reference/migrations-snapshots-and-diff/#historical_table-historical_table
 /reference/migrations-snapshots-and-diff/#catalog-introspection-models
 /reference/migrations-snapshots-and-diff/#checksnapshot-checksnapshot
 /reference/migrations-snapshots-and-diff/#columnsnapshot-columnsnapshot
@@ -1106,6 +1128,9 @@
 /reference/migrations-ops/#createindex-createindex
 /reference/migrations-ops/#createpolicy-createpolicy
 /reference/migrations-ops/#createcollation-createcollation
+/reference/migrations-ops/#partitionspec-partitionspec
+/reference/migrations-ops/#createpartitions-createpartitions
+/reference/migrations-ops/#createappendonlytrigger-createappendonlytrigger
 /reference/migrations-ops/#createextension-createextension
 /reference/migrations-ops/#createschema-createschema
 /reference/migrations-ops/#createtable-createtable
@@ -1117,6 +1142,7 @@
 /reference/migrations-ops/#dropindex-dropindex
 /reference/migrations-ops/#dropnotnull-dropnotnull
 /reference/migrations-ops/#droppolicy-droppolicy
+/reference/migrations-ops/#dropappendonlytrigger-dropappendonlytrigger
 /reference/migrations-ops/#dropschema-dropschema
 /reference/migrations-ops/#droptable-droptable
 /reference/migrations-ops/#enablerls-enablerls
@@ -1223,6 +1249,7 @@
 /reference/typing-and-testing/#snapshotvalue-snapshotvalue
 /reference/typing-and-testing/#sqlbranch-sqlbranch
 /reference/typing-and-testing/#sqlcallsite-sqlcallsite
+/reference/typing-and-testing/#sqlcoverageconfig-sqlcoverageconfig
 /reference/typing-and-testing/#sqlcoveragerecorder-sqlcoveragerecorder
 /reference/typing-and-testing/#sqlcoveragereport-sqlcoveragereport
 /reference/typing-and-testing/#make_db_fixtures-make_db_fixtures

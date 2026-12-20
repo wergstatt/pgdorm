@@ -96,8 +96,10 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
             .join_cte(self_ref, Region.parent_region_id, self_ref[Region.region_id])
         ),
         columns=("region_id", "code", "name", "parent_region_id"),
-        search=(pg.enums.SearchOrder.DEPTH, (Region.region_id,), "order_col"),
-        cycle=((Region.region_id,), "is_cycle", "path"),
+        search=pg.SearchClause(
+            order=pg.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col"
+        ),
+        cycle=pg.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path"),
     )
     depth = pg.func("cardinality", region_tree.cycle_path, returns=int).alias("depth")
     tree_q = pg.with_(

@@ -138,7 +138,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
     try:
         await pool.execute(pg.insert(Room).values(room_101))
     except pg.UniqueViolationError as err:
-        print(f"duplicate room blocked: {err.constraint}")
+        print(f"duplicate room blocked: {err.constraint_name}")
         # => cleared phone: phone=None, country=MY
 
     try:
@@ -154,7 +154,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
             )
         )
     except pg.CheckViolationError as err:
-        print(f"overcrowded room blocked: {err.constraint}")
+        print(f"overcrowded room blocked: {err.constraint_name}")
         # => peanut points: 0 -> 1250 (2x=2500, 1 RTT)
 
     try:
@@ -170,7 +170,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
             )
         )
     except pg.ForeignKeyViolationError as err:
-        print(f"orphan room blocked: {err.constraint}")
+        print(f"orphan room blocked: {err.constraint_name}")
         # => duplicate room blocked: uq__room__dormitory_id__number__shlxfd
 
     # Bare DELETE / UPDATE without WHERE is refused at compile time unless explicitly justified.
@@ -184,7 +184,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
 
 **What just happened**
 
-- Room `101` already exists in Lisbon, so `UNIQUE (dormitory_id, number)` fires and you catch `pg.UniqueViolationError` with `err.constraint == "room_dormitory_id_number_key"`.
+- Room `101` already exists in Lisbon, so `UNIQUE (dormitory_id, number)` fires and you catch `pg.UniqueViolationError` with `err.constraint_name == "room_dormitory_id_number_key"`.
 - Twenty guests in one room breaks `CHECK (max_guests BETWEEN 1 AND 8)`, raised as `pg.CheckViolationError`.
 - A room in dormitory `-1` has no parent, so the foreign key raises `pg.ForeignKeyViolationError`.
 - `pg.delete(Room)` with **no `.where(...)`** never reaches the network: `pg.compile(...)` raises `pg.UnsafeDmlError` immediately.

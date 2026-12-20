@@ -81,7 +81,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     dir_idx = next(
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
-    plan = await pool.explain(page2_q, disable_seqscan=True)
+    plan = await pool.explain(page2_q, pg.ExplainOptions(disable_seqscan=True))
     plan.assert_uses_index(dir_idx)
     print(f"keyset query hit composite index: {dir_idx in plan.summary()}")
     # => keyset query hit composite index: True
@@ -124,9 +124,9 @@ async def nested_rooms_with_include(pool: pg.Pool) -> None:
 - Even if a dormitory has zero rooms, the scalar `coalesce(jsonb_agg(...), jsonb_build_array())` aggregate inside `CROSS JOIN LATERAL` always emits one row per parent — preserving the dormitory with an empty list instead of dropping it.
 
 > [!TIP]
-> **🦛 Otis's basement: why `disable_seqscan=True` in `explain()`?**
+> **🦛 Otis's basement: why `ExplainOptions(disable_seqscan=True)` in `explain()`?**
 >
-> On a tiny 6-row test table, PostgreSQL's cost planner rightly decides a sequential scan of one 8 KB heap page is cheaper than touching an index page plus a heap page. Passing `disable_seqscan=True` runs `SET LOCAL enable_seqscan = off` inside a rolled-back `EXPLAIN` transaction so you verify that your index is **structurally usable** (matching columns, operator class, and predicate) without needing to seed a million rows in every unit test.
+> On a tiny 6-row test table, PostgreSQL's cost planner rightly decides a sequential scan of one 8 KB heap page is cheaper than touching an index page plus a heap page. Passing `pg.ExplainOptions(disable_seqscan=True)` (the default) runs `SET LOCAL enable_seqscan = off` inside a rolled-back `EXPLAIN` transaction so you verify that your index is **structurally usable** (matching columns, operator class, and predicate) without needing to seed a million rows in every unit test.
 
 ## What PostgreSQL actually received
 

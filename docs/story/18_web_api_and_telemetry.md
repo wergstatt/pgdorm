@@ -87,7 +87,7 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
 
     @app.patch("/guests/{guest_id}")
     async def patch_guest(guest_id: int, body: pg.Patch[Guest], db: PoolDep) -> PatchGuestOut:
-        updated = await db.update(body, guest_id, tag="api.patch_guest")
+        updated = await db.update(guest_id, body, tag="api.patch_guest")
         return PatchGuestOut(
             full_name=updated.full_name,
             phone=updated.phone,

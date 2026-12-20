@@ -1,6 +1,7 @@
 # Advanced PG evolution: SyncTypeTable, self-FK, RLS policies, partitions & extensions.
 
 import asyncio
+from datetime import UTC, datetime
 from typing import Annotated
 
 import pgdorm as pg
@@ -211,6 +212,21 @@ def verify_not_enforced_constraint_plan() -> None:
             pgm.DropConstraint(
                 table=Room, name=dorm_fk, constraint_kind=pgm.enums.ConstraintKind.FK
             ),
+            pgm.CreatePartitions(
+                table=DoorEvent,
+                partitions=(
+                    (
+                        "door_event_2026_05",
+                        pg.PartitionBounds.range(
+                            datetime(2026, 5, 1, tzinfo=UTC),
+                            datetime(2026, 6, 1, tzinfo=UTC),
+                        ),
+                    ),
+                    pgm.PartitionSpec(name="door_event_default", is_default=True),
+                ),
+            ),
+            pgm.CreateAppendOnlyTrigger(table=DoorEvent, message="door_event rows are immutable"),
+            pgm.DropAppendOnlyTrigger(table=DoorEvent),
         ),
         schema="ops",
     )
@@ -224,6 +240,12 @@ def verify_not_enforced_constraint_plan() -> None:
         "create_table",
         "drop_not_null",
         "drop_constraint",
+        "create_partitions",
+        "create_partitions",
+        "create_append_only_trigger",
+        "create_append_only_trigger",
+        "drop_append_only_trigger",
+        "drop_append_only_trigger",
     ]
 
 
@@ -234,7 +256,7 @@ async def collations_covering_and_opclasses(pool: pg.Pool) -> None:
         pgm.CreateCollation(
             schema="ops",
             name="room_natural",
-            provider="icu",
+            provider=pgm.enums.CollationProvider.ICU,
             locale="und-u-kn-true",
             deterministic=False,
         ),

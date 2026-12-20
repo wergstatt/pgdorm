@@ -33,11 +33,12 @@ class TaggedReview:
 
 
 async def full_text_search(pool: pg.Pool) -> None:
-    # Rank guest reviews using English tsvector, websearch/plain/phrase tsquery, and ts_rank_cd.
-    vec = pg.to_tsvector(GuestReview.body, config="english")
+    # Rank guest reviews using English tsvector, websearch/plain/phrase/raw tsquery, and ts_rank_cd.
+    vec: pg.Expr[pg.TsVector] = pg.to_tsvector(GuestReview.body, config="english")
     q_web = pg.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
     q_plain = pg.plainto_tsquery("mud bath", config="english")
     q_phrase = pg.phraseto_tsquery("warm mud spa", config="english")
+    q_ts = pg.to_tsquery("mud & spa", config="english")
 
     async with pool.trace() as tr:
         ranked = await pool.all(
@@ -47,7 +48,7 @@ async def full_text_search(pool: pg.Pool) -> None:
                 pg.ts_rank(vec, q_web).alias("rank"),
                 pg.ts_rank_cd(vec, q_phrase).alias("cd_rank"),
             )
-            .where(pg.or_(vec.ts_match(q_web), vec.ts_match(q_plain)))
+            .where(pg.or_(vec.ts_match(q_web), vec.ts_match(q_plain), vec.ts_match(q_ts)))
             .order_by(pg.ts_rank(vec, q_web).desc(), GuestReview.guest_review_id.asc())
         )
     assert tr.rtts == 1
@@ -127,7 +128,7 @@ async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
 
 
 async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
-    # Compute ordered string_agg and continuous P95 review score in 1 RTT.
+    # Compute ordered string_agg, array_agg, jsonb_agg, and continuous P95 review score in 1 RTT.
     async with pool.trace() as tr:
         row = await pool.one(
             pg.select(GuestReview).columns(
@@ -137,10 +138,18 @@ async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
                     order_by=[GuestReview.score.desc()],
                 ).alias("titles"),
                 pg.percentile_cont(0.95, order_by=GuestReview.score.asc()).alias("p95"),
+                pg.array_agg(GuestReview.title, order_by=[GuestReview.score.desc()]).alias(
+                    "titles_arr"
+                ),
+                pg.jsonb_agg(
+                    pg.to_jsonb(GuestReview.title), order_by=[GuestReview.score.desc()]
+                ).alias("titles_json"),
             )
         )
     assert tr.rtts == 1
-    titles, p95 = row
+    titles, p95, titles_arr, titles_json = row
+    assert isinstance(titles_arr, list) and len(titles_arr) == 3
+    assert isinstance(titles_json, list) and len(titles_json) == 3
     print(f"agg ({tr.rtts} RTT): p95={p95:.2f} titles={titles}")
     # => agg (1 RTT): p95=91.20 titles=Warm Mud Spa Guide | Mud Bath Checklist | Sunset Terrace
 

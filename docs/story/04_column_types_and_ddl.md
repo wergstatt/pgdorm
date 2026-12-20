@@ -207,7 +207,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     # => available mud-spa penthouses: ['301']
 
     partial_idx = next(i.name for i in Room.__pg_resolved_indexes__ if i.where_sql is not None)
-    plan = await pool.explain(open_penthouses, disable_seqscan=True)
+    plan = await pool.explain(open_penthouses, pg.ExplainOptions(disable_seqscan=True))
     plan.assert_uses_index(partial_idx)
     print(f"planner used partial index: {partial_idx in plan.summary()}")
     # => planner used partial index: True
@@ -236,7 +236,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
 
 - `Room.amenities.contains(["mud_spa"])` compiles to PostgreSQL's array containment operator `@>`.
 - `Room.out_of_service.is_false()` matches the partial index's `WHERE` clause, so the planner can use the small index that skips broken rooms.
-- `pool.explain(..., disable_seqscan=True)` asks PostgreSQL for its plan, and `plan.assert_uses_index(...)` turns "is my index used?" into an assertion your tests can run.
+- `pool.explain(..., pg.ExplainOptions(disable_seqscan=True))` asks PostgreSQL for its plan, and `plan.assert_uses_index(...)` turns "is my index used?" into an assertion your tests can run.
 
 > [!TIP]
 > **🦛 Otis's basement: why integer lookup keys instead of PostgreSQL enums?**
@@ -338,7 +338,7 @@ WHERE room_id = $1;
 <!-- /dorm:dives -->
 
 > [!NOTE]
-> **Also in `pgdorm`:** Declare `ForeignKey(deferrable=True, initially_deferred=True)` for cyclic/deferred constraints and typed `TsVector` columns for full-text search — see the [Models & Types Reference](../reference/models-and-types.md).
+> **Also in `pgdorm`:** Declare `ForeignKey(..., defer=pg.enums.DeferMode.DEFERRED)` for cyclic/deferred constraints and typed `TsVector` columns for full-text search — see the [Models & Types Reference](../reference/models-and-types.md).
 
 > [!NOTE]
 > **📝 Sticky note from Management**

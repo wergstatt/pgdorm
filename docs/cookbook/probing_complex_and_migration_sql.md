@@ -22,7 +22,7 @@ async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
         f"sparse seed: rows={len(sparse_rows)} "
         f"branches={sparse_q.covered_count}/{sparse_q.total_count} ({sparse_q.coverage_pct:.1f}%)"
     )
-    # => sparse seed: rows=1 branches=8/17 (47.1%)
+    # => sparse seed: rows=1 branches=9/19 (47.4%)
 
     # Add an empty planned dorm (OPO), a 1-room boutique dorm (MAD), and a non-Iberian dorm (PAR).
     (guest_id,) = await pool.one(
@@ -110,7 +110,7 @@ async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
         f"full seed: rows={len(all_iberian)} hubs={[r[0] for r in hubs_only]} "
         f"branches={full_q.covered_count}/{full_q.total_count} ({full_q.coverage_pct:.1f}%)"
     )
-    # => full seed: rows=3 hubs=['LIS'] branches=17/17 (100.0%)
+    # => full seed: rows=3 hubs=['LIS'] branches=19/19 (100.0%)
 ```
 <!-- /dorm:code -->
 
@@ -121,7 +121,7 @@ Notice how `pgdorm` hoists the user's CTE (`dorm_stays`), wraps the outer query'
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="dorm_stays" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · dorm_stays"
 -- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:91 (probe_cte_aggregates_and_having) ══
--- coverage: 17/17 branches (100.0%) · 3 execs · timing: read_only
+-- coverage: 19/19 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
 --   WITH dorm_stays AS (
@@ -139,7 +139,7 @@ Notice how `pgdorm` hoists the user's CTE (`dorm_stays`), wraps the outer query'
 --   HAVING count(room.room_id) >= $10
 --   ORDER BY dormitory.code ASC
 --
--- branches (17 total):
+-- branches (19 total):
 --   [ 1] [HIT  3x] where_predicate:true       — reference_code <> $1
 --   [ 2] [HIT  2x] where_predicate:false      — reference_code <> $1
 --   [ 3] [HIT  3x] agg_filter_predicate:true  — booking_status_type_id = $1
@@ -148,15 +148,17 @@ Notice how `pgdorm` hoists the user's CTE (`dorm_stays`), wraps the outer query'
 --   [ 6] [HIT  2x] join_match:unmatched       — LEFT JOIN room
 --   [ 7] [HIT  3x] join_match:matched         — LEFT JOIN dorm_stays
 --   [ 8] [HIT  2x] join_match:unmatched       — LEFT JOIN dorm_stays
---   [ 9] [HIT  3x] where_predicate:true       — dormitory.country = ANY($1)
---   [10] [HIT  2x] where_predicate:false      — dormitory.country = ANY($1)
---   [11] [HIT  3x] coalesce_arg:arg[0]        — dorm_stays.confirmed_stays
---   [12] [HIT  1x] coalesce_arg:arg[1]        — $1
---   [13] [HIT  3x] case_arm:when[0]           — count(room.room_id) >= $1
---   [14] [HIT  1x] case_arm:when[1]           — count(room.room_id) >= $1
---   [15] [HIT  1x] case_arm:else              — ELSE $1
---   [16] [HIT  3x] having_predicate:true      — count(room.room_id) >= $1
---   [17] [HIT  1x] having_predicate:false     — count(room.room_id) >= $1
+--   [ 9] [HIT  3x] join_predicate:true        — dormitory.dormitory_id = dorm_stays.dormitory_id
+--   [10] [HIT  2x] join_predicate:false       — dormitory.dormitory_id = dorm_stays.dormitory_id
+--   [11] [HIT  3x] where_predicate:true       — dormitory.country = ANY($1)
+--   [12] [HIT  2x] where_predicate:false      — dormitory.country = ANY($1)
+--   [13] [HIT  3x] coalesce_arg:arg[0]        — dorm_stays.confirmed_stays
+--   [14] [HIT  1x] coalesce_arg:arg[1]        — $1
+--   [15] [HIT  3x] case_arm:when[0]           — count(room.room_id) >= $1
+--   [16] [HIT  1x] case_arm:when[1]           — count(room.room_id) >= $1
+--   [17] [HIT  1x] case_arm:else              — ELSE $1
+--   [18] [HIT  3x] having_predicate:true      — count(room.room_id) >= $1
+--   [19] [HIT  1x] having_predicate:false     — count(room.room_id) >= $1
 --
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
 WITH dorm_stays AS (
@@ -176,19 +178,28 @@ _cov_p0 AS (
 ),
 _cov_p1 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE room.room_id IS NOT NULL) > 0, -- [ 6] HIT
-    count(*) FILTER (WHERE room.room_id IS NULL) > 0, -- [ 7] HIT
-    count(*) FILTER (WHERE dorm_stays._cov_j1 IS NOT NULL) > 0, -- [ 8] HIT
-    count(*) FILTER (WHERE dorm_stays._cov_j1 IS NULL) > 0, -- [ 9] HIT
-    count(*) FILTER (WHERE (dormitory.country = ANY($3)) IS TRUE) > 0, -- [10] HIT
-    count(*) FILTER (WHERE (dormitory.country = ANY($3)) IS FALSE) > 0 -- [11] HIT
+    count(*) FILTER (WHERE (dormitory.dormitory_id = dorm_stays.dormitory_id) IS TRUE) > 0, -- [ 6] HIT
+    count(*) FILTER (WHERE (dormitory.dormitory_id = dorm_stays.dormitory_id) IS FALSE) > 0 -- [ 7] HIT
+  ] AS b
+  FROM core.dormitory
+  LEFT JOIN ops.room USING (dormitory_id)
+  CROSS JOIN dorm_stays
+),
+_cov_p2 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE room.room_id IS NOT NULL) > 0, -- [ 8] HIT
+    count(*) FILTER (WHERE room.room_id IS NULL) > 0, -- [ 9] HIT
+    count(*) FILTER (WHERE dorm_stays._cov_j1 IS NOT NULL) > 0, -- [10] HIT
+    count(*) FILTER (WHERE dorm_stays._cov_j1 IS NULL) > 0, -- [11] HIT
+    count(*) FILTER (WHERE (dormitory.country = ANY($3)) IS TRUE) > 0, -- [12] HIT
+    count(*) FILTER (WHERE (dormitory.country = ANY($3)) IS FALSE) > 0 -- [13] HIT
   ] AS b
   FROM core.dormitory
   LEFT JOIN ops.room USING (dormitory_id)
   LEFT JOIN (SELECT true AS _cov_j1, * FROM dorm_stays) AS dorm_stays ON dormitory.dormitory_id = dorm_stays.dormitory_id
 ),
-_cov_p2 AS (
-  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0, count(*) FILTER (WHERE _c4) > 0, count(*) FILTER (WHERE _c5) > 0, count(*) FILTER (WHERE _c6) > 0] AS b -- [12] HIT
+_cov_p3 AS (
+  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0, count(*) FILTER (WHERE _c4) > 0, count(*) FILTER (WHERE _c5) > 0, count(*) FILTER (WHERE _c6) > 0] AS b -- [14] HIT
   FROM (
     SELECT ((count(room.room_id) >= $4) IS TRUE) AS _c0, ((count(room.room_id) >= $4) IS FALSE) AS _c1, (CASE WHEN (count(room.room_id) >= $4) IS TRUE THEN (dorm_stays.confirmed_stays) IS NOT NULL ELSE false END) AS _c2, (CASE WHEN (count(room.room_id) >= $4) IS TRUE THEN CASE WHEN (dorm_stays.confirmed_stays) IS NULL THEN ($4) IS NOT NULL ELSE false END ELSE false END) AS _c3, (CASE WHEN (count(room.room_id) >= $4) IS TRUE THEN (count(room.room_id) >= $5) IS TRUE ELSE false END) AS _c4, (CASE WHEN (count(room.room_id) >= $4) IS TRUE THEN CASE WHEN (count(room.room_id) >= $5) IS NOT TRUE THEN (count(room.room_id) >= $6) IS TRUE ELSE false END ELSE false END) AS _c5, (CASE WHEN (count(room.room_id) >= $4) IS TRUE THEN CASE WHEN (count(room.room_id) >= $5) IS NOT TRUE THEN CASE WHEN (count(room.room_id) >= $6) IS NOT TRUE THEN true ELSE false END ELSE false END ELSE false END) AS _c6
     FROM core.dormitory
@@ -198,8 +209,8 @@ _cov_p2 AS (
     GROUP BY dormitory.dormitory_id, dormitory.code, dorm_stays.confirmed_stays
   ) AS _cov_g
 )
-SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
-FROM _cov_p0, _cov_p1, _cov_p2;
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
+FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 ```
 <!-- /dorm:probe -->
 
@@ -316,7 +327,7 @@ FROM _cov_p0;
 
 ## 3. Turning `sql_coverage` onto `pgdorm.migrate` itself
 
-Because `pgdorm.migrate` expresses every catalog lookup, lease claim, and ledger transition through `pgdorm`'s own typed ORM (zero raw SQL), pointing `sql_coverage(sources=("pgdorm.migrate",))` at `pgm.baseline_schema`, `pgm.upgrade_schema`, and `pgm.check_drift` probes the migration engine itself:
+Because `pgdorm.migrate` expresses every catalog lookup, lease claim, and ledger transition through `pgdorm`'s own typed ORM (zero raw SQL), pointing `sql_coverage(SqlCoverageConfig(sources=("pgdorm.migrate",)))` at `pgm.baseline_schema`, `pgm.upgrade_schema`, and `pgm.check_drift` probes the migration engine itself:
 
 <!-- dorm:code cookbook_probing_complex_and_migration_sql#probe_migration_framework_internals -->
 ```python title="examples/cookbook_probing_complex_and_migration_sql.py · probe_migration_framework_internals" hl_lines="40"
@@ -334,7 +345,7 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
         ),
     )
 
-    with sql_coverage(sources=("pgdorm.migrate",)) as mig_cov:
+    with sql_coverage(SqlCoverageConfig(sources=("pgdorm.migrate",))) as mig_cov:
         await pgm.baseline_schema(
             pool,
             RECIPE_TABLES,
@@ -359,7 +370,7 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
         f"branches={report.covered_branches}/{report.total_branches} ({report.coverage_pct:.1f}%) "
         f"applied={len(applied)} drift_in_sync={drift.in_sync}"
     )
-    # => pgdorm.migrate: queries=25 branches=92/121 (76.0%) applied=1 drift_in_sync=True
+    # => pgdorm.migrate: queries=25 branches=98/127 (77.2%) applied=1 drift_in_sync=True
 ```
 <!-- /dorm:code -->
 
@@ -369,7 +380,7 @@ To enforce closed-world FK boundaries across managed schemas in a single round t
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="pg_class AS src_cls" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · pg_class AS src_cls"
--- ══ query 33 · python/pgdorm/migrate/_exec/_runner_steps.py:102 (_fetch_records_and_fks) ══
+-- ══ query 33 · python/pgdorm/migrate/_exec/_runner_steps.py:103 (_fetch_records_and_fks) ══
 -- coverage: 16/20 branches (80.0%) · 2 execs · timing: read_only
 --
 -- application SQL:
@@ -475,7 +486,7 @@ Before acquiring a `RUNNING` migration slot, `acquire_running` pipelines a lease
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="dml_match:zero_rows" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · dml_match:zero_rows"
--- ══ query 26 · python/pgdorm/migrate/_exec/_ledger.py:252 (acquire_running) ══
+-- ══ query 25 · python/pgdorm/migrate/_exec/_ledger.py:183 (acquire_running) ══
 -- coverage: 5/11 branches (45.5%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -521,7 +532,7 @@ In the same 1-RTT pipeline, `_event_insert` chains `currval()` to the preceding 
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="volatile_function:currval" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · volatile_function:currval"
--- ══ query 28 · python/pgdorm/migrate/_exec/_ledger.py:254 (acquire_running) ══
+-- ══ query 27 · python/pgdorm/migrate/_exec/_ledger.py:185 (acquire_running) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -816,11 +827,11 @@ ORDER BY pg_constraint.conname ASC;
 
 <!-- dorm:probes cookbook_probing_complex_and_migration_sql -->
 <details class="wire" markdown="1">
-<summary>🔬 Compiled SQL coverage probes: 117/148 branches (79.1%) across 33 queries (captured live on PostgreSQL)</summary>
+<summary>🔬 Compiled SQL coverage probes: 125/156 branches (80.1%) across 33 queries (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:91 (probe_cte_aggregates_and_having) ══
--- coverage: 17/17 branches (100.0%) · 3 execs · timing: read_only
+-- coverage: 19/19 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
 --   WITH dorm_stays AS (
@@ -838,7 +849,7 @@ ORDER BY pg_constraint.conname ASC;
 --   HAVING count(room.room_id) >= $10
 --   ORDER BY dormitory.code ASC
 --
--- branches (17 total):
+-- branches (19 total):
 --   [ 1] [HIT  3x] where_predicate:true       — reference_code <> $1
 --   [ 2] [HIT  2x] where_predicate:false      — reference_code <> $1
 --   [ 3] [HIT  3x] agg_filter_predicate:true  — booking_status_type_id = $1
@@ -847,15 +858,17 @@ ORDER BY pg_constraint.conname ASC;
 --   [ 6] [HIT  2x] join_match:unmatched       — LEFT JOIN room
 --   [ 7] [HIT  3x] join_match:matched         — LEFT JOIN dorm_stays
 --   [ 8] [HIT  2x] join_match:unmatched       — LEFT JOIN dorm_stays
---   [ 9] [HIT  3x] where_predicate:true       — dormitory.country = ANY($1)
---   [10] [HIT  2x] where_predicate:false      — dormitory.country = ANY($1)
---   [11] [HIT  3x] coalesce_arg:arg[0]        — dorm_stays.confirmed_stays
---   [12] [HIT  1x] coalesce_arg:arg[1]        — $1
---   [13] [HIT  3x] case_arm:when[0]           — count(room.room_id) >= $1
---   [14] [HIT  1x] case_arm:when[1]           — count(room.room_id) >= $1
---   [15] [HIT  1x] case_arm:else              — ELSE $1
---   [16] [HIT  3x] having_predicate:true      — count(room.room_id) >= $1
---   [17] [HIT  1x] having_predicate:false     — count(room.room_id) >= $1
+--   [ 9] [HIT  3x] join_predicate:true        — dormitory.dormitory_id = dorm_stays.dormitory_id
+--   [10] [HIT  2x] join_predicate:false       — dormitory.dormitory_id = dorm_stays.dormitory_id
+--   [11] [HIT  3x] where_predicate:true       — dormitory.country = ANY($1)
+--   [12] [HIT  2x] where_predicate:false      — dormitory.country = ANY($1)
+--   [13] [HIT  3x] coalesce_arg:arg[0]        — dorm_stays.confirmed_stays
+--   [14] [HIT  1x] coalesce_arg:arg[1]        — $1
+--   [15] [HIT  3x] case_arm:when[0]           — count(room.room_id) >= $1
+--   [16] [HIT  1x] case_arm:when[1]           — count(room.room_id) >= $1
+--   [17] [HIT  1x] case_arm:else              — ELSE $1
+--   [18] [HIT  3x] having_predicate:true      — count(room.room_id) >= $1
+--   [19] [HIT  1x] having_predicate:false     — count(room.room_id) >= $1
 --
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
 WITH dorm_stays AS (
@@ -875,19 +888,28 @@ _cov_p0 AS (
 ),
 _cov_p1 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE room.room_id IS NOT NULL) > 0, -- [ 6] HIT
-    count(*) FILTER (WHERE room.room_id IS NULL) > 0, -- [ 7] HIT
-    count(*) FILTER (WHERE dorm_stays._cov_j1 IS NOT NULL) > 0, -- [ 8] HIT
-    count(*) FILTER (WHERE dorm_stays._cov_j1 IS NULL) > 0, -- [ 9] HIT
-    count(*) FILTER (WHERE (dormitory.country = ANY($3)) IS TRUE) > 0, -- [10] HIT
-    count(*) FILTER (WHERE (dormitory.country = ANY($3)) IS FALSE) > 0 -- [11] HIT
+    count(*) FILTER (WHERE (dormitory.dormitory_id = dorm_stays.dormitory_id) IS TRUE) > 0, -- [ 6] HIT
+    count(*) FILTER (WHERE (dormitory.dormitory_id = dorm_stays.dormitory_id) IS FALSE) > 0 -- [ 7] HIT
+  ] AS b
+  FROM core.dormitory
+  LEFT JOIN ops.room USING (dormitory_id)
+  CROSS JOIN dorm_stays
+),
+_cov_p2 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE room.room_id IS NOT NULL) > 0, -- [ 8] HIT
+    count(*) FILTER (WHERE room.room_id IS NULL) > 0, -- [ 9] HIT
+    count(*) FILTER (WHERE dorm_stays._cov_j1 IS NOT NULL) > 0, -- [10] HIT
+    count(*) FILTER (WHERE dorm_stays._cov_j1 IS NULL) > 0, -- [11] HIT
+    count(*) FILTER (WHERE (dormitory.country = ANY($3)) IS TRUE) > 0, -- [12] HIT
+    count(*) FILTER (WHERE (dormitory.country = ANY($3)) IS FALSE) > 0 -- [13] HIT
   ] AS b
   FROM core.dormitory
   LEFT JOIN ops.room USING (dormitory_id)
   LEFT JOIN (SELECT true AS _cov_j1, * FROM dorm_stays) AS dorm_stays ON dormitory.dormitory_id = dorm_stays.dormitory_id
 ),
-_cov_p2 AS (
-  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0, count(*) FILTER (WHERE _c4) > 0, count(*) FILTER (WHERE _c5) > 0, count(*) FILTER (WHERE _c6) > 0] AS b -- [12] HIT
+_cov_p3 AS (
+  SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0, count(*) FILTER (WHERE _c4) > 0, count(*) FILTER (WHERE _c5) > 0, count(*) FILTER (WHERE _c6) > 0] AS b -- [14] HIT
   FROM (
     SELECT ((count(room.room_id) >= $4) IS TRUE) AS _c0, ((count(room.room_id) >= $4) IS FALSE) AS _c1, (CASE WHEN (count(room.room_id) >= $4) IS TRUE THEN (dorm_stays.confirmed_stays) IS NOT NULL ELSE false END) AS _c2, (CASE WHEN (count(room.room_id) >= $4) IS TRUE THEN CASE WHEN (dorm_stays.confirmed_stays) IS NULL THEN ($4) IS NOT NULL ELSE false END ELSE false END) AS _c3, (CASE WHEN (count(room.room_id) >= $4) IS TRUE THEN (count(room.room_id) >= $5) IS TRUE ELSE false END) AS _c4, (CASE WHEN (count(room.room_id) >= $4) IS TRUE THEN CASE WHEN (count(room.room_id) >= $5) IS NOT TRUE THEN (count(room.room_id) >= $6) IS TRUE ELSE false END ELSE false END) AS _c5, (CASE WHEN (count(room.room_id) >= $4) IS TRUE THEN CASE WHEN (count(room.room_id) >= $5) IS NOT TRUE THEN CASE WHEN (count(room.room_id) >= $6) IS NOT TRUE THEN true ELSE false END ELSE false END ELSE false END) AS _c6
     FROM core.dormitory
@@ -897,8 +919,8 @@ _cov_p2 AS (
     GROUP BY dormitory.dormitory_id, dormitory.code, dorm_stays.confirmed_stays
   ) AS _cov_g
 )
-SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
-FROM _cov_p0, _cov_p1, _cov_p2;
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
+FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
 -- ══ query 2 · examples/cookbook_probing_complex_and_migration_sql.py:100 (probe_cte_aggregates_and_having) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
@@ -1019,7 +1041,7 @@ FROM _cov_p0;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 9 · python/pgdorm/migrate/_catalog/_ext_filter.py:135 (fetch_schemas_rels_and_exts) ══
+-- ══ query 9 · python/pgdorm/migrate/_catalog/_ext_filter.py:136 (fetch_schemas_rels_and_exts) ══
 -- coverage: 2/2 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1039,8 +1061,8 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_namespace;
 
--- ══ query 10 · python/pgdorm/migrate/_catalog/_ext_filter.py:141 (fetch_schemas_rels_and_exts) ══
--- coverage: 7/8 branches (87.5%) · 3 execs · timing: read_only
+-- ══ query 10 · python/pgdorm/migrate/_catalog/_ext_filter.py:142 (fetch_schemas_rels_and_exts) ══
+-- coverage: 9/10 branches (90.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
 --   SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
@@ -1049,31 +1071,45 @@ FROM pg_catalog.pg_namespace;
 --   WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 --   ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
 --
--- branches (8 total):
---   [ 1] [HIT  3x] where_clause:kept         — pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
---   [ 2] [HIT  3x] where_clause:filtered_out — pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
---   [ 3] [HIT  3x] where_predicate:true      — pg_namespace.nspname = ANY($1)
---   [ 4] [HIT  3x] where_predicate:false     — pg_namespace.nspname = ANY($1)
---   [ 5] [HIT  3x] where_predicate:true      — pg_class.relkind = ANY($1)
---   [ 6] [HIT  3x] where_predicate:false     — pg_class.relkind = ANY($1)
---   [ 7] [HIT  3x] where_predicate:true      — pg_class.relispartition = $1
---   [ 8] [MISS 0x] where_predicate:false     — pg_class.relispartition = $1                                                                    (always true)
+-- branches (10 total):
+--   [ 1] [HIT  3x] join_predicate:true       — pg_class.relnamespace = pg_namespace.oid
+--   [ 2] [HIT  3x] join_predicate:false      — pg_class.relnamespace = pg_namespace.oid
+--   [ 3] [HIT  3x] where_clause:kept         — pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+--   [ 4] [HIT  3x] where_clause:filtered_out — pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+--   [ 5] [HIT  3x] where_predicate:true      — pg_namespace.nspname = ANY($1)
+--   [ 6] [HIT  3x] where_predicate:false     — pg_namespace.nspname = ANY($1)
+--   [ 7] [HIT  3x] where_predicate:true      — pg_class.relkind = ANY($1)
+--   [ 8] [HIT  3x] where_predicate:false     — pg_class.relkind = ANY($1)
+--   [ 9] [HIT  3x] where_predicate:true      — pg_class.relispartition = $1
+--   [10] [MISS 0x] where_predicate:false     — pg_class.relispartition = $1                                                                    (always true)
 --
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
-SELECT ARRAY[
-  count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3) IS TRUE) > 0, -- [ 1] HIT
-  count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3) IS NOT TRUE) > 0, -- [ 2] HIT
-  count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1)) IS TRUE) > 0, -- [ 3] HIT
-  count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1)) IS FALSE) > 0, -- [ 4] HIT
-  count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($1)) IS NOT FALSE THEN (pg_class.relkind = ANY($2)) IS TRUE ELSE false END) > 0, -- [ 5] HIT
-  count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($1)) IS NOT FALSE THEN (pg_class.relkind = ANY($2)) IS FALSE ELSE false END) > 0, -- [ 6] HIT
-  count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)) IS NOT FALSE THEN (pg_class.relispartition = $3) IS TRUE ELSE false END) > 0, -- [ 7] HIT
-  count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)) IS NOT FALSE THEN (pg_class.relispartition = $3) IS FALSE ELSE false END) > 0 -- [ 8] MISS
-]
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid;
+WITH _cov_p0 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_class.relnamespace = pg_namespace.oid) IS TRUE) > 0, -- [ 1] HIT
+    count(*) FILTER (WHERE (pg_class.relnamespace = pg_namespace.oid) IS FALSE) > 0 -- [ 2] HIT
+  ] AS b
+  FROM pg_catalog.pg_class
+  CROSS JOIN pg_catalog.pg_namespace
+),
+_cov_p1 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3) IS TRUE) > 0, -- [ 3] HIT
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3) IS NOT TRUE) > 0, -- [ 4] HIT
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1)) IS TRUE) > 0, -- [ 5] HIT
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1)) IS FALSE) > 0, -- [ 6] HIT
+    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($1)) IS NOT FALSE THEN (pg_class.relkind = ANY($2)) IS TRUE ELSE false END) > 0, -- [ 7] HIT
+    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($1)) IS NOT FALSE THEN (pg_class.relkind = ANY($2)) IS FALSE ELSE false END) > 0, -- [ 8] HIT
+    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)) IS NOT FALSE THEN (pg_class.relispartition = $3) IS TRUE ELSE false END) > 0, -- [ 9] HIT
+    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)) IS NOT FALSE THEN (pg_class.relispartition = $3) IS FALSE ELSE false END) > 0 -- [10] MISS
+  ] AS b
+  FROM pg_catalog.pg_class
+  JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+)
+SELECT _cov_p0.b || _cov_p1.b
+FROM _cov_p0, _cov_p1;
 
--- ══ query 11 · python/pgdorm/migrate/_catalog/_ext_filter.py:159 (fetch_schemas_rels_and_exts) ══
+-- ══ query 11 · python/pgdorm/migrate/_catalog/_ext_filter.py:160 (fetch_schemas_rels_and_exts) ══
 -- coverage: 6/6 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1100,7 +1136,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_depend;
 
--- ══ query 12 · python/pgdorm/migrate/_catalog/_ext_filter.py:164 (fetch_schemas_rels_and_exts) ══
+-- ══ query 12 · python/pgdorm/migrate/_catalog/_ext_filter.py:165 (fetch_schemas_rels_and_exts) ══
 -- coverage: 0/0 branches (100.0%) · 3 execs
 --
 -- application SQL:
@@ -1274,7 +1310,7 @@ SELECT ARRAY[
 FROM pg_catalog.pg_constraint;
 
 -- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:173 (_introspect_target_schemas) ══
--- coverage: 6/6 branches (100.0%) · 3 execs · timing: read_only
+-- coverage: 10/10 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
 --   SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
@@ -1284,26 +1320,51 @@ FROM pg_catalog.pg_constraint;
 --   WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
 --   ORDER BY idx_cls.relname ASC
 --
--- branches (6 total):
---   [ 1] [HIT  3x] where_clause:kept         — pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
---   [ 2] [HIT  3x] where_clause:filtered_out — pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
---   [ 3] [HIT  3x] where_predicate:true      — pg_index.indrelid = ANY($1)
---   [ 4] [HIT  3x] where_predicate:false     — pg_index.indrelid = ANY($1)
---   [ 5] [HIT  3x] where_predicate:true      — pg_index.indisprimary = $1
---   [ 6] [HIT  3x] where_predicate:false     — pg_index.indisprimary = $1
+-- branches (10 total):
+--   [ 1] [HIT  3x] join_predicate:true       — pg_index.indexrelid = idx_cls.oid
+--   [ 2] [HIT  3x] join_predicate:false      — pg_index.indexrelid = idx_cls.oid
+--   [ 3] [HIT  3x] join_predicate:true       — idx_cls.relam = pg_am.oid
+--   [ 4] [HIT  3x] join_predicate:false      — idx_cls.relam = pg_am.oid
+--   [ 5] [HIT  3x] where_clause:kept         — pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+--   [ 6] [HIT  3x] where_clause:filtered_out — pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+--   [ 7] [HIT  3x] where_predicate:true      — pg_index.indrelid = ANY($1)
+--   [ 8] [HIT  3x] where_predicate:false     — pg_index.indrelid = ANY($1)
+--   [ 9] [HIT  3x] where_predicate:true      — pg_index.indisprimary = $1
+--   [10] [HIT  3x] where_predicate:false     — pg_index.indisprimary = $1
 --
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
-SELECT ARRAY[
-  count(*) FILTER (WHERE (pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2) IS TRUE) > 0, -- [ 1] HIT
-  count(*) FILTER (WHERE (pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2) IS NOT TRUE) > 0, -- [ 2] HIT
-  count(*) FILTER (WHERE (pg_index.indrelid = ANY($1)) IS TRUE) > 0, -- [ 3] HIT
-  count(*) FILTER (WHERE (pg_index.indrelid = ANY($1)) IS FALSE) > 0, -- [ 4] HIT
-  count(*) FILTER (WHERE CASE WHEN (pg_index.indrelid = ANY($1)) IS NOT FALSE THEN (pg_index.indisprimary = $2) IS TRUE ELSE false END) > 0, -- [ 5] HIT
-  count(*) FILTER (WHERE CASE WHEN (pg_index.indrelid = ANY($1)) IS NOT FALSE THEN (pg_index.indisprimary = $2) IS FALSE ELSE false END) > 0 -- [ 6] HIT
-]
-FROM pg_catalog.pg_index
-JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid;
+WITH _cov_p0 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_index.indexrelid = idx_cls.oid) IS TRUE) > 0, -- [ 1] HIT
+    count(*) FILTER (WHERE (pg_index.indexrelid = idx_cls.oid) IS FALSE) > 0 -- [ 2] HIT
+  ] AS b
+  FROM pg_catalog.pg_index
+  CROSS JOIN pg_catalog.pg_class AS idx_cls
+),
+_cov_p1 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (idx_cls.relam = pg_am.oid) IS TRUE) > 0, -- [ 3] HIT
+    count(*) FILTER (WHERE (idx_cls.relam = pg_am.oid) IS FALSE) > 0 -- [ 4] HIT
+  ] AS b
+  FROM pg_catalog.pg_index
+  JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+  CROSS JOIN pg_catalog.pg_am
+),
+_cov_p2 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2) IS TRUE) > 0, -- [ 5] HIT
+    count(*) FILTER (WHERE (pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2) IS NOT TRUE) > 0, -- [ 6] HIT
+    count(*) FILTER (WHERE (pg_index.indrelid = ANY($1)) IS TRUE) > 0, -- [ 7] HIT
+    count(*) FILTER (WHERE (pg_index.indrelid = ANY($1)) IS FALSE) > 0, -- [ 8] HIT
+    count(*) FILTER (WHERE CASE WHEN (pg_index.indrelid = ANY($1)) IS NOT FALSE THEN (pg_index.indisprimary = $2) IS TRUE ELSE false END) > 0, -- [ 9] HIT
+    count(*) FILTER (WHERE CASE WHEN (pg_index.indrelid = ANY($1)) IS NOT FALSE THEN (pg_index.indisprimary = $2) IS FALSE ELSE false END) > 0 -- [10] HIT
+  ] AS b
+  FROM pg_catalog.pg_index
+  JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+  JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+)
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
+FROM _cov_p0, _cov_p1, _cov_p2;
 
 -- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:197 (_introspect_target_schemas) ══
 -- coverage: 0/2 branches (0.0%) · 3 execs · timing: read_only
@@ -1431,36 +1492,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 25 · python/pgdorm/migrate/_exec/_ledger.py:139 (read_ledger) ══
--- coverage: 5/6 branches (83.3%) · 1 exec · timing: read_only
---
--- application SQL:
---   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
---   FROM _pgdorm.migration_record
---   WHERE target_schema = $1 AND migration_status_type_id = $2
---   ORDER BY migration_record_id DESC
---   LIMIT $3
---
--- branches (6 total):
---   [ 1] [HIT  1x] where_clause:kept         — target_schema = $1 AND migration_status_type_id = $2
---   [ 2] [HIT  1x] where_clause:filtered_out — target_schema = $1 AND migration_status_type_id = $2
---   [ 3] [HIT  1x] where_predicate:true      — target_schema = $1
---   [ 4] [HIT  1x] where_predicate:false     — target_schema = $1
---   [ 5] [HIT  1x] where_predicate:true      — migration_status_type_id = $1
---   [ 6] [MISS 0x] where_predicate:false     — migration_status_type_id = $1                         (always true)
---
--- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
-SELECT ARRAY[
-  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS TRUE) > 0, -- [ 1] HIT
-  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS NOT TRUE) > 0, -- [ 2] HIT
-  count(*) FILTER (WHERE (target_schema = $1) IS TRUE) > 0, -- [ 3] HIT
-  count(*) FILTER (WHERE (target_schema = $1) IS FALSE) > 0, -- [ 4] HIT
-  count(*) FILTER (WHERE CASE WHEN (target_schema = $1) IS NOT FALSE THEN (migration_status_type_id = $2) IS TRUE ELSE false END) > 0, -- [ 5] HIT
-  count(*) FILTER (WHERE CASE WHEN (target_schema = $1) IS NOT FALSE THEN (migration_status_type_id = $2) IS FALSE ELSE false END) > 0 -- [ 6] MISS
-]
-FROM _pgdorm.migration_record;
-
--- ══ query 26 · python/pgdorm/migrate/_exec/_ledger.py:252 (acquire_running) ══
+-- ══ query 25 · python/pgdorm/migrate/_exec/_ledger.py:183 (acquire_running) ══
 -- coverage: 5/11 branches (45.5%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -1498,7 +1530,7 @@ SELECT ARRAY[
 ]
 FROM _pgdorm.migration_record;
 
--- ══ query 27 · python/pgdorm/migrate/_exec/_ledger.py:253 (acquire_running) ══
+-- ══ query 26 · python/pgdorm/migrate/_exec/_ledger.py:184 (acquire_running) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1510,7 +1542,7 @@ FROM _pgdorm.migration_record;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 28 · python/pgdorm/migrate/_exec/_ledger.py:254 (acquire_running) ══
+-- ══ query 27 · python/pgdorm/migrate/_exec/_ledger.py:185 (acquire_running) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1519,7 +1551,7 @@ FROM _pgdorm.migration_record;
 --
 -- SKIP: unprobeable (volatile_function:currval, ack: uses currval() chained to preceding pipelined migration INSERT in 1 RTT) — excluded from coverable denominator
 
--- ══ query 29 · python/pgdorm/migrate/_exec/_ledger.py:416 (complete_migration) ══
+-- ══ query 28 · python/pgdorm/migrate/_exec/_ledger.py:263 (complete_migration) ══
 -- coverage: 3/4 branches (75.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -1548,7 +1580,7 @@ SELECT ARRAY[
 ]
 FROM _pgdorm.migration_record;
 
--- ══ query 30 · python/pgdorm/migrate/_exec/_ledger.py:417 (complete_migration) ══
+-- ══ query 29 · python/pgdorm/migrate/_exec/_ledger.py:264 (complete_migration) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1559,7 +1591,36 @@ FROM _pgdorm.migration_record;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 31 · python/pgdorm/migrate/_exec/_runner_steps.py:101 (_fetch_records_and_fks) ══
+-- ══ query 30 · python/pgdorm/migrate/_exec/_ledger_queries.py:123 (read_ledger) ══
+-- coverage: 5/6 branches (83.3%) · 1 exec · timing: read_only
+--
+-- application SQL:
+--   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+--   FROM _pgdorm.migration_record
+--   WHERE target_schema = $1 AND migration_status_type_id = $2
+--   ORDER BY migration_record_id DESC
+--   LIMIT $3
+--
+-- branches (6 total):
+--   [ 1] [HIT  1x] where_clause:kept         — target_schema = $1 AND migration_status_type_id = $2
+--   [ 2] [HIT  1x] where_clause:filtered_out — target_schema = $1 AND migration_status_type_id = $2
+--   [ 3] [HIT  1x] where_predicate:true      — target_schema = $1
+--   [ 4] [HIT  1x] where_predicate:false     — target_schema = $1
+--   [ 5] [HIT  1x] where_predicate:true      — migration_status_type_id = $1
+--   [ 6] [MISS 0x] where_predicate:false     — migration_status_type_id = $1                         (always true)
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS NOT TRUE) > 0, -- [ 2] HIT
+  count(*) FILTER (WHERE (target_schema = $1) IS TRUE) > 0, -- [ 3] HIT
+  count(*) FILTER (WHERE (target_schema = $1) IS FALSE) > 0, -- [ 4] HIT
+  count(*) FILTER (WHERE CASE WHEN (target_schema = $1) IS NOT FALSE THEN (migration_status_type_id = $2) IS TRUE ELSE false END) > 0, -- [ 5] HIT
+  count(*) FILTER (WHERE CASE WHEN (target_schema = $1) IS NOT FALSE THEN (migration_status_type_id = $2) IS FALSE ELSE false END) > 0 -- [ 6] MISS
+]
+FROM _pgdorm.migration_record;
+
+-- ══ query 31 · python/pgdorm/migrate/_exec/_runner_steps.py:102 (_fetch_records_and_fks) ══
 -- coverage: 2/6 branches (33.3%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -1587,7 +1648,7 @@ SELECT ARRAY[
 ]
 FROM _pgdorm.migration_record;
 
--- ══ query 32 · python/pgdorm/migrate/_exec/_runner_steps.py:101 (_fetch_records_and_fks) ══
+-- ══ query 32 · python/pgdorm/migrate/_exec/_runner_steps.py:102 (_fetch_records_and_fks) ══
 -- coverage: 5/6 branches (83.3%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -1615,7 +1676,7 @@ SELECT ARRAY[
 ]
 FROM _pgdorm.migration_record;
 
--- ══ query 33 · python/pgdorm/migrate/_exec/_runner_steps.py:102 (_fetch_records_and_fks) ══
+-- ══ query 33 · python/pgdorm/migrate/_exec/_runner_steps.py:103 (_fetch_records_and_fks) ══
 -- coverage: 16/20 branches (80.0%) · 2 execs · timing: read_only
 --
 -- application SQL:

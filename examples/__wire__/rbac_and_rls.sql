@@ -73,7 +73,7 @@ SELECT entry
 FROM rbac_wing.wing_journal
 ORDER BY entry ASC
 -- [4] → 1 row
-SELECT count(*)
+SELECT count(*), CURRENT_USER, CURRENT_ROLE, SESSION_USER, CURRENT_CATALOG
 FROM rbac_wing.wing_journal
 -- [5]
 COMMIT

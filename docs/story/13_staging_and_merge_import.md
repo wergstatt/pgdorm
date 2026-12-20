@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act III · Chapter 13** · 🕛 Month 6 · 00:00 · ⏱ 6 min read · 🥜🥜🥜🥜◌
 
-`temp=True tables` · `pipe.stage()` · `pg.merge()` · `merge_action()` · `MERGE … RETURNING`
+`temp=OnCommit.DROP tables` · `pipe.stage()` · `pg.merge()` · `merge_action()` · `MERGE … RETURNING`
 
 ▶ Run it yourself: [`examples/staging_and_merge_import.py`](../../examples/staging_and_merge_import.py)
 <!-- /dorm:hero -->
@@ -21,7 +21,7 @@
 
 Nightly batch syncs are the classic place where `for`-loops turn into 30-minute lock storms. Maya needs a feed importer that:
 
-1. declares a typed ephemeral staging table (`temp=True, on_commit=pg.enums.OnCommit.DROP`) that is safe even behind PgBouncer transaction pooling,
+1. declares a typed ephemeral staging table (`temp=pg.enums.OnCommit.DROP`) that is safe even behind PgBouncer transaction pooling,
 2. creates, populates (via `UNNEST`), indexes, and `ANALYZE`s the staging table inside a pipelined transaction,
 3. reconciles the staged rows into `Guest` with `pg.merge(...)`, reporting every `INSERT` / `UPDATE` action and `OLD → NEW` change in the **same 1 RTT**.
 
@@ -32,11 +32,11 @@ Nightly batch syncs are the classic place where `for`-loops turn into 30-minute 
 
 ## 1. Define a typed `pg_temp` staging table
 
-Temporary staging tables don't need a permanent `<table_name>_id` primary key (`temp=True` is an explicit exemption). Setting `on_commit=pg.enums.OnCommit.DROP` ensures PostgreSQL drops the table automatically when the transaction finishes — required whenever you sit behind a transaction pooler like PgBouncer:
+Temporary staging tables don't need a permanent `<table_name>_id` primary key (`temp=pg.enums.OnCommit.*` is an explicit exemption). Setting `temp=pg.enums.OnCommit.DROP` ensures PostgreSQL drops the table automatically when the transaction finishes — required whenever you sit behind a transaction pooler like PgBouncer:
 
 <!-- dorm:schema StageGuestFeed -->
 ```python title="examples/schema/ · StageGuestFeed"
-class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class StageGuestFeed(pg.Table, temp=pg.enums.OnCommit.DROP):
     email: Col[str]
     first_name: Col[str]
     last_name: Col[str]
@@ -57,7 +57,7 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
 Now combine `pipe.stage(...)` with `pg.merge(Guest)` inside `tx.pipeline(commit=True)`:
 
 <!-- dorm:code staging_and_merge_import#sync_ota_feed -->
-```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="19 22 23"
+```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="23 26 27"
 async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
     merge_stmt = (
         pg.merge(Guest)
@@ -71,7 +71,11 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 
     # BEGIN + CREATE TEMP (ON COMMIT DROP) + UNNEST + INDEX + ANALYZE + MERGE + COMMIT = 1 RTT!
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.stage(StageGuestFeed, feed_rows, index_on=(StageGuestFeed.email,), analyze=True)
+        pipe.stage(
+            StageGuestFeed,
+            feed_rows,
+            pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
+        )
         h_deltas = pipe.add(merge_stmt)
 
     deltas = sorted(h_deltas.all(), key=lambda r: r[1])
@@ -86,7 +90,7 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 
 **What just happened**
 
-- `pipe.stage(StageGuestFeed, feed_rows, index_on=(StageGuestFeed.email,), analyze=True)` queues `CREATE TEMP TABLE … ON COMMIT DROP`, bulk `UNNEST` insert, `CREATE INDEX`, and `ANALYZE` directly into the pipeline.
+- `pipe.stage(StageGuestFeed, feed_rows, pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True))` queues `CREATE TEMP TABLE … ON COMMIT DROP`, bulk `UNNEST` insert, `CREATE INDEX`, and `ANALYZE` directly into the pipeline.
 - Immediately after, `pipe.add(merge_stmt)` runs `MERGE INTO "guest" USING "pg_temp"."stage_guest_feed"` with `WHEN MATCHED THEN UPDATE` and `WHEN NOT MATCHED THEN INSERT`. Passing `by_name=True` resolves every `StageGuestFeed` column onto `Guest` automatically at query-build time — catching typos, incompatible PG types, or missing required columns early while letting new columns added to both tables propagate automatically (with `exclude=(...)` and explicit keyword overrides when needed).
 - `.returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))` pairs `merge_action()` with PostgreSQL's `OLD`/`NEW` `RETURNING` aliases so you know both the exact action (`UPDATE` vs `INSERT`) and the before/after surname (`Kalahari -> Kalahari-Okavango`, `None -> Serengeti`).
 - Count the network cost: **7 statements (`BEGIN`, `CREATE TEMP TABLE`, `INSERT`, `CREATE INDEX`, `ANALYZE`, `MERGE`, `COMMIT`) in 1 single round trip** (`tr.rtts == 1`)!
@@ -118,7 +122,7 @@ RETURNING
 > [!TIP]
 > **🦛 Otis's basement: `OnCommit.DROP` vs `OnCommit.DELETE_ROWS`**
 >
-> On a direct connection pool, `on_commit=pg.enums.OnCommit.DELETE_ROWS` lets pgdorm create a temp table once per backend connection and reuse it across transactions. Behind a transaction pooler (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`), every transaction might land on a different PostgreSQL backend — so pgdorm refuses `OnCommit.DELETE_ROWS` loudly at runtime and steers you to `OnCommit.DROP`, which leaves every connection spotless at `COMMIT`.
+> On a direct connection pool, `temp=pg.enums.OnCommit.DELETE_ROWS` lets pgdorm create a temp table once per backend connection and reuse it across transactions. Behind a transaction pooler (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`), every transaction might land on a different PostgreSQL backend — so pgdorm refuses `OnCommit.DELETE_ROWS` loudly at runtime and steers you to `OnCommit.DROP`, which leaves every connection spotless at `COMMIT`.
 
 ## What PostgreSQL actually received
 
@@ -182,7 +186,7 @@ FROM desk.guest;
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Declared a typed `pg_temp` staging table with `on_commit=pg.enums.OnCommit.DROP`
+> - [x] Declared a typed `pg_temp` staging table with `temp=pg.enums.OnCommit.DROP`
 > - [x] Staged, indexed, and analyzed partner rows inside a 1-RTT pipeline with `pipe.stage()`
 > - [x] Reconciled inserts and updates atomically with `pg.merge()`
 > - [x] Audited exact actions (`merge_action()`) and before/after deltas (`OLD`/`NEW`)

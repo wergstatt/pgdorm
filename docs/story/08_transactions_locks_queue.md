@@ -71,7 +71,7 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
         return updated[0]
 
     total_pts = await pool.retry_transaction(
-        award_bonus, isolation=pg.enums.IsolationLevel.SERIALIZABLE
+        award_bonus, options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)
     )
     print(f"after serializable retry_transaction: {total_pts} pts")
     # => after serializable retry_transaction: 250 pts
@@ -82,7 +82,7 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
 
 - `tx.advisory_xact_lock("guest:1:loyalty")` hashes the string key into a PostgreSQL advisory lock that releases **automatically** when the transaction commits or rolls back — no leaked locks on crash.
 - Inside `async with tx.savepoint():`, the bogus `+9,999` bonus raises `ValueError`. PostgreSQL rolls back **only** to the savepoint, leaving Jumbo's earlier `+200` points intact.
-- `pool.retry_transaction(award_bonus, isolation=pg.enums.IsolationLevel.SERIALIZABLE)` runs the callback under `SERIALIZABLE` isolation and transparently retries PostgreSQL serialization failures (`40001`) and deadlocks (`40P01`) with backoff.
+- `pool.retry_transaction(award_bonus, options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE))` runs the callback under `SERIALIZABLE` isolation and transparently retries PostgreSQL serialization failures (`40001`) and deadlocks (`40P01`) with backoff.
 
 ## 2. A transactional work queue with `SKIP LOCKED` and `LISTEN/NOTIFY`
 
@@ -241,15 +241,18 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
 When a batch job needs a deterministic table-level lock without risking unbounded lock waits or AB-BA lock-order deadlocks, `tx.lock(...)` and `pipe.lock(...)` sort target tables deterministically, require an explicit `timeout=` or `nowait=True`, and fuse `set_config('lock_timeout', ..., true)` with `LOCK TABLE ...` into a single 1-RTT pipeline:
 
 <!-- dorm:code transactions_locks_queue#table_locks_with_timeout -->
-```python title="examples/transactions_locks_queue.py · table_locks_with_timeout" hl_lines="10"
+```python title="examples/transactions_locks_queue.py · table_locks_with_timeout" hl_lines="13"
 async def table_locks_with_timeout(pool: pg.Pool, guest: Guest) -> None:
     # Acquire a deterministic, timeout-guarded table lock fused with the query + COMMIT in 1 RTT.
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.lock(Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout="2s")
+        pipe.lock(Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout=2.0)
         h_pts = pipe.add(
-            pg.select(Guest).columns(Guest.peanut_points).where(Guest.guest_id == guest.guest_id)
+            pg.select(Guest)
+            .columns(Guest.peanut_points, pg.xmax(Guest))
+            .where(Guest.guest_id == guest.guest_id)
         )
-    (pts,) = h_pts.one()
+    pts, row_xmax = h_pts.one()
+    assert isinstance(row_xmax, int) and row_xmax >= 0
     print(f"pipelined table lock verified peanut_points: {pts}")
     # => pipelined table lock verified peanut_points: 250
 ```
@@ -429,7 +432,7 @@ BEGIN;
 SELECT set_config($1, $2, $3);
 -- → 1 row
 LOCK TABLE desk.guest IN SHARE ROW EXCLUSIVE MODE;
-SELECT peanut_points
+SELECT peanut_points, xmax
 FROM desk.guest
 WHERE guest_id = $1;
 -- → 1 row

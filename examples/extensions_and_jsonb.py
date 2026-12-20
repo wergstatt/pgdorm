@@ -65,6 +65,8 @@ class CabanaWindow(pg.Table, schema=SCHEMA):
     cabana_window_id: pg.Col[int] = pg.pk()
     cabana_code: pg.Col[str]
     during: pg.Col[pg.Range[date]]
+    location: pg.Col[pg.Point | None] = pg.col(default=None)
+    bounds: pg.Col[pg.Box | None] = pg.col(default=None)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
@@ -117,10 +119,10 @@ class ExternalOrder(pg.Table, schema=SCHEMA):
     )
     origin_code: pg.Col[str] = pg.col(immutable=True)
     delta_cents: pg.Col[int]
-    notes: pg.Col[str] = pg.col(default="")
+    notes: pg.Col[str] = pg.col(default=pg.ServerDefault(sql="'initial'"))
 
 
-class StageNodeRoot(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class StageNodeRoot(pg.Table, temp=pg.enums.OnCommit.DROP):
     node_id: pg.Col[int] = pg.pk()
     root_id: pg.Col[int] = pg.col()
 
@@ -257,7 +259,7 @@ async def dual_pool_retry_and_tx_explain(pool: pg.Pool) -> None:
 
     active = await pool.retry_transaction(
         _count_active,
-        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+        options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE),
         retry=pg.RetryPolicy(max_attempts=3),
     )
 
@@ -387,14 +389,20 @@ async def setup(pool: pg.Pool) -> None:
             ],
         )
     )
-    await pool.execute(
-        pg.insert(CabanaWindow).values(
+    win = await pool.one(
+        pg.insert(CabanaWindow)
+        .values(
             CabanaWindow(
                 cabana_code="CAB-1",
                 during=pg.Range(date(2026, 7, 1), date(2026, 7, 10)),
+                location=pg.Point(38.72, -9.14),
+                bounds=pg.Box(pg.Point(12.0, 6.0), pg.Point(0.0, 0.0)),
             )
         )
+        .returning(CabanaWindow)
     )
+    assert win.location == pg.Point(38.72, -9.14)
+    assert win.bounds == pg.Box.from_bounds(0.0, 0.0, 12.0, 6.0)
     await pool.execute(
         pg.insert(CabanaHold).values(
             CabanaHold(
