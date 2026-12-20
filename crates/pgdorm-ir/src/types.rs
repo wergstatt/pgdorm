@@ -292,8 +292,7 @@ impl PgType {
                     PgType::Numeric { .. } => oid::NUMERIC_ARRAY,
                     PgType::Range(sub) => sub.array_oid(),
                     PgType::Array(inner) => inner.array_oid(),
-                    PgType::Custom(_) => oid::TEXT_ARRAY,
-                    PgType::Unknown => 0,
+                    PgType::Custom(_) | PgType::Unknown => 0,
                 }
             };
         }

@@ -175,3 +175,74 @@ fn probe_mode_dedupes_all_remaining_value_variants() {
     let q = w.finish();
     assert_eq!(q.params.len(), pairs.len());
 }
+
+#[test]
+fn custom_array_binds_emit_explicit_casts_and_zero_array_oid() {
+    use crate::ast::{InsertManyStmt, InsertStmt, InsertValue};
+    use crate::emit::{compile_insert, compile_insert_many};
+
+    let pt = PgType::Custom("point".into());
+    let pt_arr = PgType::Array(Box::new(pt.clone()));
+    let pt_2d = PgType::Array(Box::new(pt_arr.clone()));
+    assert_eq!(pt.array_oid(), 0);
+    assert_eq!(pt_arr.pg_oid(), 0);
+    assert_eq!(pt_2d.pg_oid(), 0);
+
+    let ins = compile_insert(&InsertStmt {
+        schema: None,
+        table: "geo_arr".into(),
+        columns: vec!["pts".into(), "grid".into(), "opt_pts".into()],
+        values: vec![
+            InsertValue::Param(
+                Value::Array(pt.clone(), vec![Value::Text("(1,2)".into())]),
+                pt_arr.clone(),
+            ),
+            InsertValue::Param(
+                Value::Array(
+                    pt_arr.clone(),
+                    vec![Value::Array(pt.clone(), vec![Value::Text("(3,4)".into())])],
+                ),
+                pt_2d,
+            ),
+            InsertValue::Param(Value::Null, pt_arr.clone()),
+        ],
+        on_conflict: None,
+        returning: vec![],
+        tag: None,
+    });
+    assert_eq!(
+        ins.sql,
+        "INSERT INTO geo_arr (pts, grid, opt_pts)\nVALUES (cast($1 AS point[]), cast($2 AS point[][]), cast($3 AS point[]))"
+    );
+    assert_eq!(
+        ins.param_types,
+        vec![
+            PgType::Array(Box::new(PgType::Text)),
+            PgType::Array(Box::new(PgType::Array(Box::new(PgType::Text)))),
+            PgType::Array(Box::new(PgType::Text)),
+        ]
+    );
+
+    let ins_many = compile_insert_many(&InsertManyStmt {
+        schema: None,
+        table: "geo_arr".into(),
+        columns: vec!["pts".into()],
+        column_types: vec![pt_arr],
+        column_arrays: vec![vec![Value::Array(
+            pt,
+            vec![Value::Text("(1,2)".into()), Value::Text("(3,4)".into())],
+        )]],
+        column_defaults: vec![],
+        on_conflict: None,
+        returning: vec![],
+        tag: None,
+    });
+    assert_eq!(
+        ins_many.sql,
+        "INSERT INTO geo_arr (pts)\nVALUES (cast($1 AS point[]))"
+    );
+    assert_eq!(
+        ins_many.param_types,
+        vec![PgType::Array(Box::new(PgType::Text))]
+    );
+}

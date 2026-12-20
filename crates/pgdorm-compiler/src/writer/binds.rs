@@ -7,6 +7,35 @@ use siphasher::sip::SipHasher24;
 
 use super::SqlWriter;
 
+fn leaf_elem_type(mut ty: &PgType) -> &PgType {
+    while let PgType::Array(inner) = ty {
+        ty = inner;
+    }
+    ty
+}
+
+fn replace_leaf_with_text(ty: &PgType) -> PgType {
+    match ty {
+        PgType::Array(inner) => PgType::Array(Box::new(replace_leaf_with_text(inner))),
+        _ => PgType::Text,
+    }
+}
+
+fn retag_array_value_to_text(value: Value) -> Value {
+    match value {
+        Value::Array(inner_ty, items) => {
+            let new_ty = replace_leaf_with_text(&inner_ty);
+            let new_items = if matches!(inner_ty, PgType::Array(_)) {
+                items.into_iter().map(retag_array_value_to_text).collect()
+            } else {
+                items
+            };
+            Value::Array(new_ty, new_items)
+        }
+        other => other,
+    }
+}
+
 impl SqlWriter {
     pub(crate) fn push_array_bind(
         &mut self,
@@ -34,15 +63,13 @@ impl SqlWriter {
             }
             return;
         }
-        if matches!(elem_type, PgType::Unknown) {
-            let arr_ty = PgType::Array(Box::new(PgType::Unknown));
+        let leaf = leaf_elem_type(elem_type);
+        if matches!(leaf, PgType::Unknown) {
+            let arr_ty = PgType::Array(Box::new(elem_type.clone()));
             self.push_bind(value, arr_ty, slot);
-        } else if elem_type.uses_text_param_format() {
-            let bind_ty = PgType::Array(Box::new(PgType::Text));
-            let bound_val = match value {
-                Value::Array(_, items) => Value::Array(PgType::Text, items),
-                other => other,
-            };
+        } else if leaf.uses_text_param_format() {
+            let bind_ty = PgType::Array(Box::new(replace_leaf_with_text(elem_type)));
+            let bound_val = retag_array_value_to_text(value);
             self.sql.push_str("cast(");
             self.push_bind(bound_val, bind_ty, slot);
             self.sql.push_str(" AS ");
@@ -70,6 +97,13 @@ impl SqlWriter {
                 self.record_inline_err(err);
             }
             return;
+        }
+        if let PgType::Array(ref inner) = pg_type {
+            let leaf = leaf_elem_type(inner);
+            if leaf.uses_text_param_format() && !matches!(leaf, PgType::Unknown) {
+                self.push_array_bind(value, inner, slot);
+                return;
+            }
         }
         if let Some(dedupe) = self.probe_bind_dedupe.as_mut() {
             if slot.is_none() && pg_type.pg_oid() != 0 {
