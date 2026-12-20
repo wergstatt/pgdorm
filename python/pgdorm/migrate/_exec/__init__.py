@@ -20,6 +20,7 @@ from pgdorm.migrate._exec._dry_run import (
     UpgradeStepGroup,
     plan_upgrade,
 )
+from pgdorm.migrate._exec._historical import SnapshotTables, historical_table
 from pgdorm.migrate._exec._ledger import (
     acquire_running,
     complete_migration,
@@ -74,6 +75,7 @@ __all__ = [
     "MigrationStatus",
     "MigrationStepRecord",
     "PlannedMigrationUpgrade",
+    "SnapshotTables",
     "UpgradeDryRunPlan",
     "UpgradeStepGroup",
     "_group_steps",
@@ -89,6 +91,7 @@ __all__ = [
     "execute_plan",
     "execute_step",
     "fail_migration",
+    "historical_table",
     "infer_target_schema",
     "introspect_for_tables",
     "latest_applied",

@@ -16,7 +16,7 @@ from pgdorm.migrate._cli._commands import (
     run_init_command,
     run_new_command,
     run_rebase_command,
-    run_render_from_empty_offline,
+    run_render_offline,
     run_squash_command,
 )
 from pgdorm.migrate._cli._config import import_migration_app, load_pyproject_config
@@ -179,26 +179,56 @@ async def _run_online_app(
         return await _run_handled(_exec_app_cmd(ctx, cmd))
 
 
-async def _run_render_from_empty(
+def _has_committed_migrations(app: MigrationApp, migrations_dir: Path | None) -> bool:
+    if migrations_dir is not None:
+        return migrations_dir.is_dir() and any(
+            not p.name.startswith("_") for p in migrations_dir.glob("*.py")
+        )
+    if app.migrations:
+        return True
+    p = app.migrations_path
+    return p.is_dir() and any(not f.name.startswith("_") for f in p.glob("*.py"))
+
+
+def _exec_render_offline(
     app: MigrationApp,
     common: CommonOptions,
-    cfg: PyprojectConfig,
     cmd: RenderCmd,
 ) -> int:
-    if (dsn := _optional_dsn(common, cfg)) is not None:
-        return await _run_online_app(app, common, cfg, cmd, dsn)
     try:
         return _emit_result(
-            run_render_from_empty_offline(
+            run_render_offline(
                 app,
                 target_schema=common.schema or app.schema,
                 managed=_effective_schemas(app, common),
                 cmd=cmd,
+                migrations_dir=common.migrations_dir,
             )
         )
     except MigrationError as exc:
         print(f"MigrationError: {exc}", file=sys.stderr)
         return 1
+
+
+async def _run_render(
+    app: MigrationApp,
+    common: CommonOptions,
+    cfg: PyprojectConfig,
+    cmd: RenderCmd,
+) -> int:
+    if cmd.offline:
+        return _exec_render_offline(app, common, cmd)
+    if (dsn := _optional_dsn(common, cfg)) is not None:
+        return await _run_online_app(app, common, cfg, cmd, dsn)
+    if cmd.from_empty or _has_committed_migrations(app, common.migrations_dir):
+        return _exec_render_offline(app, common, cmd)
+    print(
+        "Error: no database DSN configured and no committed migrations found. "
+        "Pass --dsn / DATABASE_URL for live PostgreSQL diffing, --from-empty for an "
+        "initial offline migration, or --offline to replay committed migrations.",
+        file=sys.stderr,
+    )
+    return 1
 
 
 def _optional_app(common: CommonOptions, cfg: PyprojectConfig) -> MigrationApp | None:
@@ -291,8 +321,8 @@ async def _dispatch_app(common: CommonOptions, cfg: PyprojectConfig, cmd: AppCmd
             file=sys.stderr,
         )
         return 1
-    if isinstance(cmd, RenderCmd) and cmd.from_empty:
-        return await _run_render_from_empty(import_migration_app(str(app_target)), common, cfg, cmd)
+    if isinstance(cmd, RenderCmd):
+        return await _run_render(import_migration_app(str(app_target)), common, cfg, cmd)
     dsn = _resolve_dsn(common, cfg)
     return (
         1

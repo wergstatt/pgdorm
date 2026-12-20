@@ -111,6 +111,7 @@ class RenderCmd:
     renames: tuple[str, ...] = ()
     rename_tables: tuple[str, ...] = ()
     from_empty: bool = False
+    offline: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
