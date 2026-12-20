@@ -4,11 +4,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
-from pgdorm.migrate._exec._batch import MigrationPolicy
+from pgdorm.migrate._exec._policy import (
+    DEFAULT_POLICY,
+    MigrationPolicy,
+    TargetSource,
+    resolve_target,
+)
 from pgdorm.migrate._exec._runner_steps import prepare_pending_plans
-from pgdorm.migrate._exec._step_exec import _group_steps
+from pgdorm.migrate._exec._step_groups import group_steps
 from pgdorm.migrate._plan import Migration, MigrationPlan
-from pgdorm.model import AnyTable, FrozenRegistry, Registry
 from pgdorm.runtime import ReadPool
 
 __all__ = [
@@ -18,7 +22,7 @@ __all__ = [
     "plan_upgrade",
 ]
 
-_DEFAULT_POLICY = MigrationPolicy()
+_DEFAULT_POLICY = DEFAULT_POLICY
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -64,17 +68,16 @@ async def plan_upgrade(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    tables: TargetSource = (),
     to: str | None = None,
     policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> UpgradeDryRunPlan:
     """Preview pending migrations, TX groups, lock modes, hazards, and SQL without mutating PG."""
+    resolved_target = resolve_target(tables, schema=schema, schemas=schemas)
     target_schema, _, _, _, compiled = await prepare_pending_plans(
         pool,
         migrations,
-        schema=schema,
-        schemas=schemas,
-        tables=tables,
+        target=resolved_target,
         to=to,
         policy=policy,
         dry_run=True,
@@ -85,7 +88,7 @@ async def plan_upgrade(
             plan=plan,
             groups=tuple(
                 UpgradeStepGroup(transactional=is_tx, steps=tuple(step for _, step in grp))
-                for is_tx, grp in _group_steps(plan.steps)
+                for is_tx, grp in group_steps(plan.steps)
             ),
         )
         for mig, plan in compiled

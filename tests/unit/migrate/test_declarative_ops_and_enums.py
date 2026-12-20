@@ -13,6 +13,12 @@ from pgdorm.enums import (
     Privilege,
     UniqueNulls,
 )
+from pgdorm.migrate._catalog import (
+    MigrationEventTypeEnum,
+    MigrationModeEnum,
+    MigrationStatusEnum,
+)
+from pgdorm.migrate._exec import ManagedScope, PlanExecutionSpec, StepRecordEvent, resolve_target
 from pgdorm.migrate.enums import CollationProvider, GrantTargetKind
 from tests.test_support.dorm import Dormitory, Region, Room
 from tests.test_support.rbac_fixtures import APP_ROLE
@@ -37,6 +43,10 @@ def test_snapshot_strenum_validation_and_from_dict_coercion() -> None:
     )
     assert idx.using is IndexMethod.BTREE
     assert idx.column_orders == (IndexOrder.ASC, IndexOrder.DESC_NULLS_LAST)
+    idx_enum = pgm.IndexSnapshot.from_dict(
+        {"name": "ix_enum_ord", "columns": ["name"], "column_orders": [IndexOrder.DESC]}
+    )
+    assert idx_enum.column_orders == (IndexOrder.DESC,)
 
     ext_idx = pgm.IndexSnapshot(name="ix_room_hnsw", columns=("code",), using="HNSW")
     assert ext_idx.using == "hnsw"
@@ -241,8 +251,10 @@ def test_declarative_create_policy_rbac_enums_and_migration_app_policy() -> None
     assert op_from_model.table == "core.dormitory"
     assert op_from_model.name == "dorm_select_app"
     assert op_from_model.cmd is PolicyCmd.SELECT
+    assert op_from_model.permissive is True
     assert op_from_model.roles == ("app_user",)
     assert op_from_model.using_sql is not None
+    assert op_from_model.with_check_sql is None
 
     op_from_snap = pgm.CreatePolicy(table=Dormitory, policy=op_from_model.policy)
     assert op_from_snap == op_from_model
@@ -296,3 +308,45 @@ def test_declarative_create_policy_rbac_enums_and_migration_app_policy() -> None
             pg.Registry(Region),
             policy="bad",  # ty: ignore[invalid-argument-type]
         )
+
+
+def test_migration_target_and_execution_dataclasses() -> None:
+    reg = pg.Registry(Region, Dormitory)
+    from_seq = resolve_target((Region,), schema="core", ignore_tables=frozenset({"legacy"}))
+    assert from_seq.tables == (Region,)
+    assert from_seq.schema == "core"
+    assert from_seq.ignore_tables == frozenset({"legacy"})
+
+    base_target = pgm.MigrationTarget(
+        tables=reg,
+        schema="core",
+        schemas=("core", "ops"),
+        ignore_tables=frozenset({"audit_legacy"}),
+    )
+    merged = resolve_target(
+        base_target,
+        schema="custom",
+        ignore_tables=frozenset({"temp_import"}),
+    )
+    assert merged.tables is reg
+    assert merged.schema == "custom"
+    assert merged.schemas == ("core", "ops")
+    assert merged.ignore_tables == frozenset({"audit_legacy", "temp_import"})
+
+    kept = resolve_target(base_target)
+    assert kept == base_target
+
+    plan = pgm.compile_plan((pgm.CreateSchema(schema="core"),), schema="core")
+    step_event = StepRecordEvent(
+        migration_record_id=1,
+        step_index=0,
+        step=plan.steps[0],
+        status=MigrationStatusEnum.APPLIED,
+        duration_ms=4,
+        event_type=MigrationEventTypeEnum.STEP_OK,
+    )
+    assert step_event.error_detail is None
+    scope = ManagedScope(target_schema="core", tables=(Region,))
+    exec_spec = PlanExecutionSpec(scope=scope, mode=MigrationModeEnum.VERSIONED)
+    assert exec_spec.policy == pgm.MigrationPolicy()
+    assert exec_spec.already_applied_steps == frozenset()

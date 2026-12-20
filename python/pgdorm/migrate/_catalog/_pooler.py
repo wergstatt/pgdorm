@@ -5,12 +5,12 @@ from contextlib import asynccontextmanager
 
 from pgdorm._pgdorm import quote_ident
 from pgdorm.enums import IndexOrder, PoolMode
-from pgdorm.migrate._catalog._models import (
-    _balanced_outer_parens,
+from pgdorm.migrate._catalog._models_objects import ColumnSnapshot
+from pgdorm.migrate._catalog._sql_norm import (
+    balanced_outer_parens,
     normalize_pg_type,
     normalize_sql_expr,
 )
-from pgdorm.migrate._catalog._models_objects import ColumnSnapshot
 from pgdorm.model import PgValue, expr_slug
 from pgdorm.query import ResultRow
 from pgdorm.runtime import Pipeline, Pool, Transaction
@@ -224,7 +224,7 @@ def _extract_expr_and_opclass(raw_k: str) -> tuple[str, str, str | None]:
         if _is_expr_opclass_split(head, tail):
             opclass = tail
             expr_txt = head
-    if expr_txt.startswith("(") and expr_txt.endswith(")") and _balanced_outer_parens(expr_txt):
+    if expr_txt.startswith("(") and expr_txt.endswith(")") and balanced_outer_parens(expr_txt):
         expr_txt = expr_txt[1:-1].strip()
     return expr_slug(expr_txt), expr_txt, opclass
 

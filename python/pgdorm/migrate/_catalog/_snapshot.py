@@ -18,8 +18,6 @@ from pgdorm.migrate._catalog._models import (
     _from_seq,
     _str_tuple,
     dataclass_to_json_dict,
-    normalize_pg_type_for_schema,
-    normalize_sql_expr,
 )
 from pgdorm.migrate._catalog._models_objects import (
     ColumnSnapshot,
@@ -28,6 +26,7 @@ from pgdorm.migrate._catalog._models_objects import (
     RoleSnapshot,
     TableSnapshot,
 )
+from pgdorm.migrate._catalog._sql_norm import normalize_pg_type_for_schema, normalize_sql_expr
 from pgdorm.runtime import Pool, Transaction
 
 _OMIT_WHEN_EMPTY = ("extensions", "schemas", "roles", "grants")

@@ -21,6 +21,8 @@ from pgdorm.migrate._catalog._models import (
     _req,
     _str_tuple,
     _ToDictMixin,
+)
+from pgdorm.migrate._catalog._sql_norm import (
     normalize_index_order_enum,
     normalize_index_using,
     normalize_pg_type,

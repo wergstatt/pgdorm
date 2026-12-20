@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 
 from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
 from pgdorm.enums import IndexMethod, IndexOrder
-from pgdorm.migrate._catalog._models import DdlCheckSpec, DdlColSpec, normalize_sql_expr
+from pgdorm.migrate._catalog._models import DdlCheckSpec, DdlColSpec
 from pgdorm.migrate._catalog._models_objects import (
     IndexSnapshot,
     TableSnapshot,
@@ -14,6 +14,7 @@ from pgdorm.migrate._catalog._models_objects import (
 )
 from pgdorm.migrate._catalog._pooler import as_int, as_int_list, parse_indexdef_keys
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
+from pgdorm.migrate._catalog._sql_norm import normalize_sql_expr
 from pgdorm.model import DdlFkSpec
 from pgdorm.query import ResultRow
 from pgdorm.runtime import Pipeline

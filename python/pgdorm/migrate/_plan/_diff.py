@@ -44,7 +44,7 @@ from pgdorm.migrate._plan._ops import (
     ValidateConstraint,
 )
 from pgdorm.migrate._plan._ops_objects import build_sync_type_table_diff, extension_ops
-from pgdorm.migrate._plan._ops_rbac import role_ops
+from pgdorm.migrate._plan._ops_rbac_roles import role_ops
 from pgdorm.migrate._plan._order import order_ops_by_dependencies
 from pgdorm.migrate.enums import GrantTargetKind
 

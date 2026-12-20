@@ -14,7 +14,7 @@ from pgdorm.migrate._catalog import (
     normalize_managed_schemas,
     snapshot_from_tables,
 )
-from pgdorm.migrate._exec._batch import MigrationPolicy
+from pgdorm.migrate._exec._policy import DEFAULT_POLICY, MigrationPolicy
 from pgdorm.migrate._exec._runner import (
     baseline_schema,
     check_drift,
@@ -69,7 +69,7 @@ def _has_migration_files(directory: Path) -> bool:
     return directory.is_dir() and any(not p.name.startswith("_") for p in directory.glob("*.py"))
 
 
-_DEFAULT_APP_POLICY = MigrationPolicy()
+_DEFAULT_APP_POLICY = DEFAULT_POLICY
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

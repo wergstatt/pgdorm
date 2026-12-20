@@ -62,11 +62,13 @@ from pgdorm.migrate._plan._ops import (
     ValidateConstraint,
 )
 from pgdorm.migrate._plan._replay_ops import (
-    ReplayState,
-    apply_column_op,
     apply_constraint_op,
     apply_index_or_meta_op,
     apply_rbac_op,
+)
+from pgdorm.migrate._plan._replay_state import (
+    ReplayState,
+    apply_column_op,
     drop_schema_state,
     drop_table_state,
     rename_table_state,

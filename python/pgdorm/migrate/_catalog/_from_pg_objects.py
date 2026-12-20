@@ -5,7 +5,6 @@ from collections.abc import Mapping, Sequence
 
 from pgdorm.enums import JoinKind, PolicyCmd, Privilege
 from pgdorm.migrate._catalog._ext_filter import IntrospectedRel
-from pgdorm.migrate._catalog._models import normalize_sql_expr
 from pgdorm.migrate._catalog._models_objects import GrantSnapshot, PolicySnapshot, RoleSnapshot
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAttribute,
@@ -15,6 +14,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgRoles,
 )
 from pgdorm.migrate._catalog._pooler import as_int, as_int_list, catalog_pipeline
+from pgdorm.migrate._catalog._sql_norm import normalize_sql_expr
 from pgdorm.migrate.enums import GrantTargetKind
 from pgdorm.query import ResultRow, cast, func, select
 from pgdorm.runtime import Pool, Transaction

@@ -2,7 +2,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._catalog._models import MigrationError, normalize_sql_expr
+from pgdorm.migrate._catalog._models import MigrationError
 from pgdorm.migrate._catalog._models_objects import IndexSnapshot, UnmanagedIndexSnapshot
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAttribute,
@@ -20,6 +20,7 @@ from pgdorm.migrate._catalog._pooler import (
     parse_reloptions,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
+from pgdorm.migrate._catalog._sql_norm import normalize_sql_expr
 from pgdorm.query import ResultRow, select
 from pgdorm.runtime import Pool, Transaction
 
