@@ -17,10 +17,11 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **4.8M** (1.5M + 3.3M) | 2 | 0.27 ms | 1.92 ms |
-| Django ORM | **14.8M** (7.0M + 7.8M) | 9 | 0.17 ms | 5.12 ms |
-| SQLAlchemy 2 | **15.7M** (8.6M + 7.1M) | 9 | 0.26 ms | 6.04 ms |
-| SQLModel | **15.9M** (9.4M + 6.6M) | 9 | 0.26 ms | 6.30 ms |
+| **pgdorm** | **4.7M** (1.5M + 3.2M) | 2 | 0.23 ms | 1.76 ms |
+| SeaORM (Rust) | **9.0M** (1.3M + 7.7M) | 11 | 0.17 ms | 3.18 ms |
+| Django ORM | **14.9M** (7.0M + 7.9M) | 9 | 0.16 ms | 4.89 ms |
+| SQLAlchemy 2 | **15.3M** (8.4M + 6.9M) | 9 | 0.23 ms | 5.74 ms |
+| SQLModel | **16.3M** (9.3M + 7.0M) | 9 | 0.26 ms | 6.00 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -39,7 +40,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **2 RTTs** · **4.1M** instr · 2.10 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.125.0` (pgdorm-wire (Rust)) · **2 RTTs** · **4.7M** instr · 2.22 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 _PREP_WF_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
@@ -206,10 +207,97 @@ async def workflow_checkin_prepared(
 
 </details>
 
+<details class="contender" data-label="SeaORM (Rust)" markdown="1">
+<summary>SeaORM (Rust)</summary>
+
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **11 RTTs** · **1.3M** instr · 3.18 ms · [`scenarios/workflow.rs`](../../bench/rust_seaorm/src/scenarios/workflow.rs)
+
+```rust title="bench/rust_seaorm/src/scenarios/workflow.rs"
+pub async fn workflow_checkin(
+    db: &DatabaseConnection,
+    guest_id: i64,
+    assignment_id: i64,
+    ref_code: &str,
+    nights: i32,
+) -> Result<(i64, Decimal), String> {
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    let g = guest::Entity::find_by_id(guest_id)
+        .one(&txn)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("guest {guest_id} not found"))?;
+    let (floor, room_number): (i32, String) = room::Entity::find()
+        .select_only()
+        .column(room::Column::Floor)
+        .column(room::Column::Number)
+        .join(JoinType::InnerJoin, room::Relation::Assignments.def())
+        .filter(room_assignment::Column::RoomAssignmentId.eq(assignment_id))
+        .into_tuple()
+        .one(&txn)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("assignment {assignment_id} not found"))?;
+    let prior_ids: Vec<i64> = booking::Entity::find()
+        .select_only()
+        .column(booking::Column::BookingId)
+        .filter(booking::Column::GuestId.eq(guest_id))
+        .limit(10)
+        .into_tuple()
+        .all(&txn)
+        .await
+        .map_err(|e| e.to_string())?;
+    let (charges, total_eur, new_tier) =
+        compute_checkin_billing(floor, &room_number, g.loyalty_tier_id, prior_ids.len(), nights);
+
+    let created = booking::Entity::insert(booking::ActiveModel {
+        guest_id: Set(guest_id),
+        reference_code: Set(ref_code.to_string()),
+        status_id: Set(STATUS_CHECKED_IN),
+        nights: Set(nights),
+        ..Default::default()
+    })
+    .exec_with_returning(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+    let charge_models: Vec<charge::ActiveModel> = charges
+        .into_iter()
+        .map(|(desc, amount)| charge::ActiveModel {
+            booking_id: Set(created.booking_id),
+            description: Set(desc),
+            amount: Set(amount),
+            ..Default::default()
+        })
+        .collect();
+    charge::Entity::insert_many(charge_models)
+        .exec(&txn)
+        .await
+        .map_err(|e| e.to_string())?;
+    payment::Entity::insert(payment::ActiveModel {
+        booking_id: Set(created.booking_id),
+        payment_method_id: Set(PAYMENT_CARD),
+        amount: Set(total_eur),
+        ..Default::default()
+    })
+    .exec(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+    guest::Entity::update_many()
+        .col_expr(guest::Column::LoyaltyTierId, sea_orm::sea_query::Expr::value(new_tier))
+        .filter(guest::Column::GuestId.eq(guest_id))
+        .exec(&txn)
+        .await
+        .map_err(|e| e.to_string())?;
+    txn.commit().await.map_err(|e| e.to_string())?;
+    Ok((created.booking_id, total_eur))
+}
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **9 RTTs** · **8.6M** instr · 6.04 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/workflow_sa.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **9 RTTs** · **8.4M** instr · 5.74 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/workflow_sa.py)
 
 ```python title="bench/adapters/workflow_sa.py"
 async def workflow_checkin(
@@ -266,7 +354,7 @@ async def workflow_checkin(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **9 RTTs** · **9.4M** instr · 6.30 ms · [`sqlmodel_adapter.py`](../../bench/adapters/workflow_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **9 RTTs** · **9.3M** instr · 6.00 ms · [`sqlmodel_adapter.py`](../../bench/adapters/workflow_sqlmodel.py)
 
 ```python title="bench/adapters/workflow_sqlmodel.py"
 async def workflow_checkin(
@@ -328,7 +416,7 @@ async def workflow_checkin(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **9 RTTs** · **7.0M** instr · 5.12 ms · [`django_adapter.py`](../../bench/adapters/workflow_django.py)
+**Django ORM** `6.1.3` (psycopg3) · **9 RTTs** · **7.0M** instr · 4.89 ms · [`django_adapter.py`](../../bench/adapters/workflow_django.py)
 
 ```python title="bench/adapters/workflow_django.py"
 async def workflow_checkin(

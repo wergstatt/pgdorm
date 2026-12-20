@@ -211,7 +211,7 @@ async def apply_cow_overlay(pool: pg.Pool, repo_root: Path) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**49** runnable programs · **362** outputs verified on every test run · **3,090** SQL statements captured live from PostgreSQL
+**49** runnable programs · **362** outputs verified on every test run · **3,091** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

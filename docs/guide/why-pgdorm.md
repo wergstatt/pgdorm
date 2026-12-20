@@ -51,7 +51,7 @@ Versioned migrations are planned from your models, checked for lock hazards, and
 
 ## 7. Benchmarks, with the method shown
 
-4 ORMs run 13 workloads through a wire proxy that counts every round trip, byte, hardware CPU instruction, and Python heap allocation — with full contender code shown side by side, including workloads where `pgdorm` does not win.
+5 ORMs run 13 workloads through a wire proxy that counts every round trip, byte, hardware CPU instruction, and Python heap allocation — with full contender code shown side by side, including workloads where `pgdorm` does not win.
 
 - See it: [Benchmarks](../benchmarks/index.md).
 

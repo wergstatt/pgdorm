@@ -302,7 +302,7 @@
 /guide/codegraph/#copy-on-write-multi-workspace-overlays
 /guide/codegraph/#60-second-setup
 /guide/codegraph/#agent-focused-impact-tracing-workflows
-/guide/codegraph/#the-8-mcp-tools
+/guide/codegraph/#the-10-mcp-tools
 /guide/codegraph/#live-walkthrough-indexing-and-cow-overlays
 /guide/codegraph/#1-bootstrap-the-disposable-cg-schema
 /guide/codegraph/#2-index-all-4-layers-into-workspacemain
@@ -636,7 +636,7 @@
 /benchmarks/trade-offs/#3-server-side-jsonb-offloading-workload-8-nested-json-api
 /benchmarks/trade-offs/#4-sql-shape-parity-when-peers-opt-into-any-workload-2-bulk-insert
 /benchmarks/package-footprint/
-/benchmarks/package-footprint/#package-wheel-footprint-4-orms
+/benchmarks/package-footprint/#package-wheel-footprint-4-python-orms
 /benchmarks/package-footprint/#compressed-wheel-download-size
 /benchmarks/package-footprint/#unpacked-on-disk-install-size
 /benchmarks/package-footprint/#summary-comparison
@@ -1277,6 +1277,7 @@
 /backstage/architecture/#backstage-architecture-map-code-health
 /backstage/architecture/#codebase-footprint
 /backstage/architecture/#how-to-read-the-maps
+/backstage/architecture/#cross-ffi-full-stack-architecture
 /backstage/architecture/#python-package-layers
 /backstage/architecture/#inside-each-package
 /backstage/architecture/#coupling

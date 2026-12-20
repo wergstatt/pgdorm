@@ -22,7 +22,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Multi-Statement Transaction](pipeline-tx.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="pipeline_tx">pgdorm 2.8× faster · 1.73 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="pipeline_tx">pgdorm 3.1× faster · 1.53 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Multi-Statement Transaction benchmark chart](../assets/art/diagrams/bench-pipeline-tx.svg)
@@ -30,7 +30,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">Insert 1 booking + 3 charges + commit: 1-RTT pipeline vs 4–5 RTT peers.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -38,7 +38,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Bulk Insert & Plan Hygiene](bulk-insert.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="bulk_insert">pgdorm 2.4× faster · 17.5 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="bulk_insert">pgdorm 1.2× faster · 15.3 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Bulk Insert & Plan Hygiene benchmark chart](../assets/art/diagrams/bench-bulk-insert.svg)
@@ -46,7 +46,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">Insert 5,000 rows and audit SQL shapes across 5 batch sizes and 5 IN/ANY lengths.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -54,7 +54,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Bulk OLTP Read & Slotted Memory](bulk-read-oltp.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="bulk_read_oltp">pgdorm 2.5× faster · 6.69 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="bulk_read_oltp">pgdorm 1.3× faster · 6.92 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Bulk OLTP Read & Slotted Memory benchmark chart](../assets/art/diagrams/bench-oltp-read.svg)
@@ -62,7 +62,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">Hydrate 5,000 typed ORM instances in order: binary decode CPU and heap/model.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 </div>
@@ -78,7 +78,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Parent + Children Graph Load](split-load.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="split_load">pgdorm 2.1× faster · 6.51 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="split_load">pgdorm 1.3× faster · 6.52 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Parent + Children Graph Load benchmark chart](../assets/art/diagrams/bench-split-load.svg)
@@ -86,7 +86,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">Load 200 bookings + 2,000 charges with zero N+1 queries and zero Cartesian blowup: `Select.include().into()` (1 RTT) vs `selectinload()` / `prefetch_related()`.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -94,7 +94,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Deep Multi-Join Stay Graph](deep-join-graph.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="deep_join_graph">pgdorm 2.2× faster · 6.08 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="deep_join_graph">pgdorm 2.2× faster · 6.21 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Deep Multi-Join Stay Graph benchmark chart](../assets/art/diagrams/bench-deep-join-graph.svg)
@@ -102,7 +102,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">Hydrate 200 active stays across 7 tables (4-hop N:1 chain + 2 parallel 1:N branches): nested `.into()` + `= ANY($1)` pipeline (2 RTT) vs ORM eager loaders.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -110,7 +110,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [API JSON Endpoint](api-json.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="api_json">pgdorm 2.7× faster · 2.93 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="api_json">pgdorm 2.0× faster · 2.91 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![API JSON Endpoint benchmark chart](../assets/art/diagrams/bench-api-json.svg)
@@ -118,7 +118,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">Query 2,000 rows and emit verified UTF-8 JSON bytes ready for HTTP — comparing Rust wire-encoded `pool.json()` and OLTP+Pydantic.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -126,7 +126,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Nested Parent + Children JSON API](nested-json-api.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="nested_json_api">pgdorm 2.0× faster · 7.74 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="nested_json_api">pgdorm 1.1× faster · 7.68 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Nested Parent + Children JSON API benchmark chart](../assets/art/diagrams/bench-nested-json.svg)
@@ -134,7 +134,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — 1-RTT `LATERAL jsonb_agg` + `pool.json()` vs prefetch + Python encode.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 </div>
@@ -150,7 +150,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Nightly Feed Merge](staging-merge.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="staging_merge">pgdorm 2.4× faster · 19.2 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="staging_merge">pgdorm 2.3× faster · 17.9 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Nightly Feed Merge benchmark chart](../assets/art/diagrams/bench-staging-merge.svg)
@@ -158,7 +158,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">Sync 1,000 updates + 1,000 new SKUs and return `(action, sku, old_rate, new_rate)` deltas in 1 fused temp-stage + `MERGE … RETURNING OLD/NEW` round trip.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -174,7 +174,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">Switch role + `app.tenant_id` via transaction-local settings, run an RLS-enforced SELECT + UPDATE RETURNING, and commit in 1 PgBouncer-safe RTT.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 </div>
@@ -190,7 +190,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Check-In & Billing Workflow](workflow-checkin.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_checkin">pgdorm 3.9× faster · 2.84 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_checkin">pgdorm 4.0× faster · 2.76 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Check-In & Billing Workflow benchmark chart](../assets/art/diagrams/bench-workflow-checkin.svg)
@@ -198,7 +198,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">3 independent reads → Python billing rules → 6 writes + commit: 2-RTT pipelined waves vs 9–10 RTT sequential peers.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -206,7 +206,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Sequential Chain Escalation](workflow-escalation.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_escalation">pgdorm 1.4× faster · 7.57 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_escalation">pgdorm 1.4× faster · 7.55 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Sequential Chain Escalation benchmark chart](../assets/art/diagrams/bench-workflow-escalation.svg)
@@ -214,7 +214,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">5 strictly data-dependent lookup hops → Python policy → write + commit: 6 RTTs (pipelined final write) vs 8–10 RTTs — showing the network floor.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 </div>
@@ -230,7 +230,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Single-Row Ad-Hoc Point Lookup](point-lookup.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="point_lookup">pgdorm 1.1× faster · 1.29 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="point_lookup">pgdorm 1.1× faster · 1.31 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Single-Row Ad-Hoc Point Lookup benchmark chart](../assets/art/diagrams/bench-point-lookup.svg)
@@ -238,7 +238,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">1 single-row PK lookup with a fresh ad-hoc query (no `pg.prepare()`): measures per-call AST compilation cost vs lightweight peers.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -254,7 +254,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 <p class="dorm-tile__blurb" markdown="span">3 layered service helpers fetching the same 30 PKs in one transaction: stateless `pgdorm` (90 DB reads) vs Identity Map ORMs (30 DB reads + RAM cache).</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 4 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
 
 <article class="dorm-tile dorm-tile--warn dorm-tile--summary" markdown="1">
@@ -312,7 +312,7 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 
 1. **Interactive Total Duration (`Client CPU + PG Server + RTTs × latency`)** — use the sticky toggle above to switch between **Total Duration** at **Localhost (`0 ms`)**, **One-Zone (`1 ms/RTT`)**, and **Remote (`10 ms/RTT`)**, or flip directly to raw **Hardware Instructions** and **Wire Round-Trips**. Every bar uses three distinct shadings (**solid** = Client CPU, **45° hatch** = PG Server, **dotted** = Network) and reveals exact numbers on hover or keyboard focus.
 2. **Exact wire round trips (RTTs) & bytes** — counted objectively off the PostgreSQL v3 TCP stream by a local proxy (`bench/proxy.py`) as **network turnarounds** (each client→server write burst that begins after server bytes have arrived, post-startup). We never inject fake sleep delays during measurement: the `0 / 1 / 10 ms` latency toggle multiplies measured RTTs against clean Client CPU + PG Server execution times so the network crossover stays exact.
-3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native Rust/C extensions: `pgdorm-wire`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->2.3%<!-- /dorm:benchval --> on the 4-row checkout).
+3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native Rust/C extensions: `pgdorm-wire`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->5.9%<!-- /dorm:benchval --> on the 4-row checkout).
 4. **PostgreSQL server execution time (`Server ms`)** — measured via `pg_stat_statements.total_exec_time` (`WHERE toplevel`, avoiding nested `COPY (SELECT ...)` double-counting) outside client CPU/time brackets so work moved onto PostgreSQL (`UNNEST`, `MERGE`, `ANALYZE`) stays visible alongside client CPU.
 5. **Memory in a strictly separate pass** — `tracemalloc` slows Python allocations ~3×, so retained Python heap (`Heap/row`) and peak Python heap (`Peak Py`) are always measured separately from CPU/time. (Note: `tracemalloc` measures Python heap only; native Rust/C buffers live outside it.)
 6. **SQL shape stability** — counted directly from `Parse` (`P`) and `Query` (`Q`) wire frames across 5 varying batch sizes and 5 varying `IN` / `= ANY($1)` list lengths.
@@ -330,15 +330,15 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 - **Machine:** Apple M1 Pro (8 cores · 32 GiB RAM) · Darwin 25.6.0 (arm64)
 - **Runtime:** Python `3.15.2` · PostgreSQL `19.0` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`) (client + PostgreSQL server)
 - **Scale (`full`):** 5,000 OLTP/bulk · 2,000 JSON · 200×10 split/nested · 1,000u+1,000i merge · 20×25 RLS · warmup=2, repeats=7 (medians)
-- **Libraries:** **pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **SQLAlchemy 2** `2.1.10` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.4` (psycopg3)
-- **Snapshot:** `2026-12-15T20:16:27+00:00` · rev `sopsqnvwnntv/c07842f7c5b9`
+- **Libraries:** **pgdorm** `0.125.0` (pgdorm-wire (Rust)) · **SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **SQLAlchemy 2** `2.1.9` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.3` (psycopg3)
+- **Snapshot:** `2026-12-20T19:29:47+00:00` · rev `szzyvszxuywz/d4422cad2540`
 <!-- /dorm:bench -->
 
 ---
 
 ## Benchmark Schema Projection
 
-All 4 ORMs execute against the exact same PostgreSQL 18 schema — a simplified **benchmark projection** of the canonical Elephant Dormitory model documented in the [Dormitory Schema (Full Example)](../reference/dormitory-schema.md).
+All 5 ORMs execute against the exact same PostgreSQL 18+ schema — a simplified **benchmark projection** of the canonical Elephant Dormitory model documented in the [Dormitory Schema (Full Example)](../reference/dormitory-schema.md).
 
 The 8-table Stay Graph (`region`, `dormitory`, `room`, `guest`, `booking`, `room_assignment`, `charge`, `payment`) and the focused microbenchmark tables (`door_event`, `checkout_booking`, `checkout_charge`, `rate_feed`, `front_desk_note`, `revenue_summary`) use the same table names, primary-key names, foreign-key direction (`room_assignment.booking_id → booking.booking_id`), and column names as the canonical model, while intentionally omitting PostgreSQL-18-specific features that general-purpose peer ORMs cannot express identically:
 
@@ -384,7 +384,7 @@ Every adapter, harness script, and raw measurement lives in [`bench/`](../../ben
 uv sync --group dev --group docs --group bench
 uv run --no-sync maturin develop --release
 
-# Quick smoke run (~15s across all 4 ORMs on a local testcontainers PostgreSQL)
+# Quick smoke run (~15s across all 5 ORMs on a local testcontainers PostgreSQL)
 uv run --no-sync python -m bench.run --scale quick
 
 # Full published run and regenerate charts + tables + mosaic

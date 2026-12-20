@@ -16,10 +16,11 @@ This is a **genuine, everyday architectural trade-off where Identity Map ORMs ou
 <!-- dorm:bench identity_map_read -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| SQLAlchemy 2 | **46.3M** (27.3M + 19.0M) | 32 | 0.38 ms | 14.88 ms |
-| SQLModel | **46.9M** (27.7M + 19.1M) | 32 | 0.40 ms | 16.43 ms |
-| **pgdorm** | **99.0M** (53.4M + 45.6M) | 91 | 1.15 ms | 28.43 ms |
-| Django ORM | **142.7M** (79.6M + 63.1M) | 92 | 1.14 ms | 40.03 ms |
+| SQLAlchemy 2 | **43.3M** (26.6M + 16.7M) | 32 | 0.34 ms | 13.66 ms |
+| SQLModel | **45.9M** (27.0M + 18.9M) | 32 | 0.34 ms | 13.69 ms |
+| SeaORM (Rust) | **65.5M** (13.2M + 52.3M) | 94 | 1.10 ms | 19.93 ms |
+| **pgdorm** | **111.9M** (59.5M + 52.4M) | 91 | 1.10 ms | 29.53 ms |
+| Django ORM | **142.5M** (79.3M + 63.2M) | 92 | 1.08 ms | 41.21 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -35,7 +36,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **91 RTTs** · **53.4M** instr · 28.43 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.125.0` (pgdorm-wire (Rust)) · **91 RTTs** · **59.5M** instr · 29.53 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
@@ -51,10 +52,39 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 
 </details>
 
+<details class="contender" data-label="SeaORM (Rust)" markdown="1">
+<summary>SeaORM (Rust)</summary>
+
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **94 RTTs** · **13.2M** instr · 19.93 ms · [`scenarios/stay.rs`](../../bench/rust_seaorm/src/scenarios/stay.rs)
+
+```rust title="bench/rust_seaorm/src/scenarios/stay.rs"
+pub async fn repeated_pk_service_reads(
+    db: &DatabaseConnection,
+    ids: &[i64],
+) -> Result<Vec<String>, String> {
+    let mut out = Vec::with_capacity(ids.len() * 3);
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    for _layer in 0..3 {
+        for &gid in ids {
+            let row = guest::Entity::find_by_id(gid)
+                .one(&txn)
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("guest {gid} not found"))?;
+            out.push(format!("{} {}", row.first_name, row.last_name));
+        }
+    }
+    txn.commit().await.map_err(|e| e.to_string())?;
+    Ok(out)
+}
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **32 RTTs** · **27.3M** instr · 14.88 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **32 RTTs** · **26.6M** instr · 13.66 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
 
 ```python title="bench/adapters/stay_sa.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
@@ -76,7 +106,7 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **32 RTTs** · **27.7M** instr · 16.43 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **32 RTTs** · **27.0M** instr · 13.69 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
 
 ```python title="bench/adapters/stay_sqlmodel.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
@@ -98,7 +128,7 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **92 RTTs** · **79.6M** instr · 40.03 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
+**Django ORM** `6.1.3` (psycopg3) · **92 RTTs** · **79.3M** instr · 41.21 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
 
 ```python title="bench/adapters/stay_django.py"
 async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
