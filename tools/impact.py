@@ -24,21 +24,11 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
-from pgdorm.codegraph import (
-    EdgeKindType,
-    ExtractedSymbol,
-    NodeKindType,
-    detect_workspace_context,
-    extract_repository,
-    sync_workspace,
-)
-from pgdorm.codegraph import (
-    compute_impact as cg_compute_impact,
-)
-from pgdorm.codegraph import (
-    find_affected as cg_find_affected,
-)
-from pgdorm.runtime import Pool
+from cg_offline import EdgeKind, ExtractedSymbol, NodeKind, extract_repository
+lazy from pgdorm.codegraph import compute_impact as cg_compute_impact
+lazy from pgdorm.codegraph import detect_workspace_context, sync_workspace
+lazy from pgdorm.codegraph import find_affected as cg_find_affected
+lazy from pgdorm.runtime import Pool
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUSTUP_BIN = "/opt/homebrew/opt/rustup/bin"
@@ -48,9 +38,7 @@ MAX_TEST_HOPS = 4
 MAX_DISPLAY_HOPS = 25
 
 _TRAVERSE_EDGES: frozenset[int] = frozenset(
-    int(e)
-    for e in EdgeKindType
-    if e not in (EdgeKindType.CONTAINS, EdgeKindType.IMPORTS, EdgeKindType.DOCUMENTS)
+    int(e) for e in EdgeKind if e not in (EdgeKind.CONTAINS, EdgeKind.IMPORTS, EdgeKind.DOCUMENTS)
 )
 
 app = App(help="CodeGraph-backed symbol impact analysis and fast inner-loop test runner.")
@@ -200,7 +188,7 @@ def _offline_neighbors(
     fwd_adj: dict[str, list[tuple[str, int]]],
 ) -> list[tuple[str, int]]:
     neighbors: list[tuple[str, int]] = list(rev_adj.get(cur_key, ()))
-    ffi_id = int(EdgeKindType.FFI_BINDS)
+    ffi_id = int(EdgeKind.FFI_BINDS)
     for tgt_key, kind_id in fwd_adj.get(cur_key, ()):
         tgt_sym = sym_by_key.get(tgt_key)
         if kind_id == ffi_id or (tgt_sym is not None and tgt_sym.file_path.startswith("crates/")):
@@ -213,7 +201,7 @@ def _maybe_ffi_hop(
     nxt_sym: ExtractedSymbol,
     kind_id: int,
 ) -> FfiHop | None:
-    if kind_id != int(EdgeKindType.FFI_BINDS) or cur_sym is None:
+    if kind_id != int(EdgeKind.FFI_BINDS) or cur_sym is None:
         return None
     return FfiHop(symbol=nxt_sym.name, from_path=cur_sym.file_path, to_path=nxt_sym.file_path)
 
@@ -229,7 +217,7 @@ def _walk_offline_graph(
     visited: dict[str, ExtractedSymbol] = {s.symbol_key: s for s in seeds}
     ffi_hops: list[FfiHop] = []
     queue: deque[tuple[str, int]] = deque((s.symbol_key, 0) for s in seeds)
-    file_kind = int(NodeKindType.FILE)
+    file_kind = int(NodeKind.FILE)
     while queue:
         cur_key, depth = queue.popleft()
         if depth >= max_depth:
@@ -272,7 +260,7 @@ def compute_impact_offline(
     seeds = [
         s
         for s in extracted.symbols
-        if s.kind_id != int(NodeKindType.FILE)
+        if s.kind_id != int(NodeKind.FILE)
         and (
             s.file_path in file_set
             or s.name in sym_set

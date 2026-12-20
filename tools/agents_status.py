@@ -24,8 +24,9 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
-from pgdorm.codegraph import codegraph_status, detect_workspace_context, extract_repository
-from pgdorm.runtime import Pool
+from cg_offline import extract_repository
+lazy from pgdorm.codegraph import codegraph_status, detect_workspace_context
+lazy from pgdorm.runtime import Pool
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GITLAB_REPO = "wergstatt/pgdorm"

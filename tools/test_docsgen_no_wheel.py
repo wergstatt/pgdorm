@@ -61,6 +61,76 @@ def test_docsgen_and_examples_check_run_without_pgdorm_wheel() -> None:
     assert proc.returncode == 0, f"Wheel-free check failed:\n{proc.stdout}\n{proc.stderr}"
 
 
+_TIER0_TOOLS_NO_WHEEL_CHECK = """\
+import importlib.abc
+import importlib.machinery
+import os
+import sys
+from pathlib import Path
+
+os.environ.pop("PGDORM_CODEGRAPH_DSN", None)
+repo = Path.cwd()
+py_src = str((repo / "python").resolve())
+sys.path = [p for p in sys.path if Path(p).resolve() != Path(py_src)]
+
+
+class _NoEditableOrRustExtFinder(importlib.abc.MetaPathFinder):
+    def find_spec(
+        self,
+        fullname: str,
+        path: object = None,
+        target: object = None,
+    ) -> importlib.machinery.ModuleSpec | None:
+        if fullname == "pgdorm._pgdorm" or fullname.startswith("pgdorm._pgdorm."):
+            raise ModuleNotFoundError("No module named 'pgdorm._pgdorm'", name="pgdorm._pgdorm")
+        if fullname == "pgdorm" and path is None:
+            raise ModuleNotFoundError("No module named 'pgdorm'", name="pgdorm")
+        return None
+
+
+for loaded in [k for k in sys.modules if k == "pgdorm" or k.startswith("pgdorm.")]:
+    del sys.modules[loaded]
+sys.meta_path.insert(0, _NoEditableOrRustExtFinder())
+
+try:
+    import pgdorm
+except ModuleNotFoundError:
+    pass
+else:
+    raise AssertionError("Expected top-level pgdorm import to be blocked")
+
+import pytest
+
+rc = pytest.main(
+    [
+        "-q",
+        "-p",
+        "no:pgdorm",
+        "tools/test_archmap_dot.py",
+        "tools/test_impact.py",
+        "tools/test_agents_status.py",
+        "tools/test_ws.py",
+    ]
+)
+assert rc == 0, f"Tier-0 wheel-free tool tests failed with exit code {rc}"
+assert "pgdorm" not in sys.modules
+assert "pgdorm._pgdorm" not in sys.modules
+"""
+
+
+def test_tier0_tool_suites_run_without_installed_pgdorm_or_compiled_wheel() -> None:
+    proc = subprocess.run(
+        [sys.executable, "-c", _TIER0_TOOLS_NO_WHEEL_CHECK],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        f"Tier-0 wheel-free tool tests failed:\n{proc.stdout}\n{proc.stderr}"
+    )
+
+
 def test_sig_sync_collapses_multiline_constants_and_suppresses_builtin_docs() -> None:
     sys.path.insert(0, str(REPO_ROOT / "tools"))
     from docsgen import sig_sync
