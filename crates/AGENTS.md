@@ -40,11 +40,12 @@ PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop
 
 ## PyO3 FFI Boundary (`pgdorm-py`)
 
-- Keep every FFI boundary call `<= 8` args+kwargs via `#[derive(FromPyObject)]` specs.
-- Maintain exact field & signature parity between `crates/pgdorm-py/src/` and `python/pgdorm/_pgdorm.pyi` (zero `Any`, zero dead public symbols).
-- Because CodeGraph's Tree-sitter parser cannot link `#[pyfunction]`/`#[pyclass]` across FFI, run `codegraph query <symbol>` or `uv run --no-sync python tools/impact.py --files <changed>` whenever modifying FFI symbols.
+- Keep every FFI boundary call `<= 8` args+kwargs via `#[derive(FromPyObject)]` specs; note that PyO3 Rust parameter names define the Python keyword-argument surface (`#[pyo3(signature = ...)]`).
+- Maintain exact field & signature parity between `crates/pgdorm-py/src/` and `python/pgdorm/_pgdorm.pyi` (zero `Any`, zero dead public symbols). `tests/architecture/test_invariants.py::test_rust_py_import_targets_exist` verifies every `py.import("pgdorm.*")` target exists.
+- Run `pgdorm-codegraph impact <symbol>` (which traverses `FFI_BINDS` natively across `_pgdorm.pyi` ↔ `crates/pgdorm-py/src/`) or `uv run --no-sync python tools/impact.py --files <changed>` whenever modifying FFI symbols.
 
-## Rust Coverage & Snapshots
+## Rust Coverage, Workspaces & Snapshots
 
+- In parallel `/tmp/pgdorm-ws/<ws>` checkouts, always set `CARGO_TARGET_DIR=/tmp/pgdorm-ws/<ws>/target` to prevent build-lock contention and stale `.so` artifacts.
 - `tools/rust_cov_check.py --diff-base auto` enforces per-crate floors, `>= 90%` diff coverage (`rust_diff_cov`), zero 0%-covered new files, and non-lowering of floors.
-- Use `insta` full-SQL snapshots, `proptest`, and the sanctioned loopback `TcpListener` fault injector in `crates/pgdorm-wire/tests/protocol_faults/`.
+- Use `insta` full-SQL snapshots (for split integration test modules, pin `insta::with_settings!({ snapshot_path => "../snapshots", prepend_module_to_snapshot => false }, ...)`), `proptest`, and the sanctioned loopback `TcpListener` fault injector in `crates/pgdorm-wire/tests/protocol_faults/`.

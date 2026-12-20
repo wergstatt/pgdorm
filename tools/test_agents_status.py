@@ -1,7 +1,6 @@
 """Unit tests for `tools/agents_status.py`."""
 
 import json
-import sqlite3
 from pathlib import Path
 
 from agents_status import (
@@ -23,24 +22,18 @@ def test_list_agents_files_skips_ignored_dirs(tmp_path: Path) -> None:
 
 
 def test_read_codegraph_stats(tmp_path: Path) -> None:
-    assert read_codegraph_stats(tmp_path) is None
-    cg_dir = tmp_path / ".codegraph"
-    cg_dir.mkdir()
-    con = sqlite3.connect(cg_dir / "codegraph.db")
-    con.executescript(
-        """
-        CREATE TABLE files (path TEXT);
-        CREATE TABLE nodes (id TEXT);
-        CREATE TABLE edges (id INTEGER);
-        INSERT INTO files VALUES ('a.py'), ('b.rs');
-        INSERT INTO nodes VALUES ('n1'), ('n2'), ('n3');
-        INSERT INTO edges VALUES (1);
-        """
+    assert read_codegraph_stats(tmp_path, dsn="") is None
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "mod.py").write_text(
+        "def helper() -> int:\n    return 1\n\ndef entry() -> int:\n    return helper()\n",
+        encoding="utf-8",
     )
-    con.commit()
-    con.close()
-
-    assert read_codegraph_stats(tmp_path) == (2, 3, 1)
+    stats = read_codegraph_stats(tmp_path, dsn="")
+    assert stats is not None
+    files_n, nodes_n, edges_n = stats
+    assert files_n == 1
+    assert nodes_n >= 3
+    assert edges_n >= 3
 
 
 def test_parse_glab_issues_and_format_body() -> None:

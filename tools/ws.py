@@ -26,7 +26,6 @@ type CgDropRunner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[
 
 DEFAULT_SOURCE = Path("/Users/jawerg/wergstatt/pgdorm")
 DEFAULT_WS_BASE = Path("/tmp/pgdorm-ws")  # noqa: S108
-_CODEGRAPH_DB_REL = Path(".codegraph") / "codegraph.db"
 _EXT_DIR_REL = Path("python") / "pgdorm"
 _EXT_GLOB = "_pgdorm*.so"
 _CG_DSN_ENV = "PGDORM_CODEGRAPH_DSN"
@@ -41,7 +40,6 @@ app = App(
 class SeedResult:
     target: Path
     source: Path
-    copied_db: bool
     copied_extensions: tuple[str, ...]
     synced_codegraph: bool
 
@@ -57,18 +55,14 @@ def _default_jj_runner(args: Sequence[str], cwd: Path) -> subprocess.CompletedPr
     return run_jj(args, cwd=cwd)
 
 
-def find_codegraph_bin() -> Path | None:
-    """Locate the `codegraph` CLI on PATH or under `~/.local/bin`."""
-    found = shutil.which("codegraph")
-    if found:
-        return Path(found)
-    local_bin = Path.home() / ".local" / "bin" / "codegraph"
-    return local_bin if local_bin.is_file() else None
+def find_codegraph_bin(source: Path = REPO_ROOT) -> Path | None:
+    """Locate `pgdorm-codegraph` in `<source>/.venv/bin` or on `PATH`."""
+    return find_pgdorm_codegraph_bin(source)
 
 
 def _default_sync_runner(codegraph_bin: Path, target: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(codegraph_bin), "sync", str(target)],
+        [str(codegraph_bin), "sync", "--root", str(target)],
         cwd=target,
         text=True,
         capture_output=True,
@@ -105,18 +99,21 @@ def _copy_extensions(src_dir: Path, dst_dir: Path) -> tuple[str, ...]:
 
 def _maybe_sync_codegraph(
     target: Path,
+    source: Path,
     *,
     codegraph_bin: Path | None,
     sync_runner: SyncRunner | None,
 ) -> bool:
-    cg_bin = codegraph_bin if codegraph_bin is not None else find_codegraph_bin()
+    if codegraph_bin is None and not os.environ.get(_CG_DSN_ENV, "").strip():
+        return False
+    cg_bin = codegraph_bin if codegraph_bin is not None else find_codegraph_bin(source)
     if cg_bin is None:
         return False
     runner = sync_runner or _default_sync_runner
     proc = runner(cg_bin, target)
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()
-        raise RuntimeError(f"codegraph sync failed (exit {proc.returncode}): {detail}")
+        raise RuntimeError(f"pgdorm-codegraph sync failed (exit {proc.returncode}): {detail}")
     return True
 
 
@@ -128,19 +125,20 @@ def seed_workspace(
     codegraph_bin: Path | None = None,
     sync_runner: SyncRunner | None = None,
 ) -> SeedResult:
-    """Copy `.codegraph/codegraph.db` and `_pgdorm*.so` into `target`, then sync CodeGraph."""
+    """Copy `_pgdorm*.so` into `target` and optionally sync the `cg` workspace overlay."""
     resolved_target = target.resolve()
     resolved_source = source.resolve()
     if not resolved_target.is_dir():
         raise FileNotFoundError(f"Target workspace directory does not exist: {resolved_target}")
 
-    copied_db = _copy_if_different(
-        resolved_source / _CODEGRAPH_DB_REL,
-        resolved_target / _CODEGRAPH_DB_REL,
-    )
     copied_exts = _copy_extensions(resolved_source / _EXT_DIR_REL, resolved_target / _EXT_DIR_REL)
     synced = (
-        _maybe_sync_codegraph(resolved_target, codegraph_bin=codegraph_bin, sync_runner=sync_runner)
+        _maybe_sync_codegraph(
+            resolved_target,
+            resolved_source,
+            codegraph_bin=codegraph_bin,
+            sync_runner=sync_runner,
+        )
         if sync_codegraph
         else False
     )
@@ -148,7 +146,6 @@ def seed_workspace(
     return SeedResult(
         target=resolved_target,
         source=resolved_source,
-        copied_db=copied_db,
         copied_extensions=copied_exts,
         synced_codegraph=synced,
     )
@@ -278,14 +275,13 @@ def clean_workspaces(
 
 def _format_seed_summary(res: SeedResult) -> str:
     parts = [
-        f"db={'copied' if res.copied_db else 'skipped'}",
         f"ext={len(res.copied_extensions)}",
         f"codegraph_sync={'ok' if res.synced_codegraph else 'skipped'}",
     ]
     return f"Seeded {res.target} ({', '.join(parts)})"
 
 
-@app.command(name="seed", help="Copy CodeGraph DB and _pgdorm*.so into a workspace.")
+@app.command(name="seed", help="Copy _pgdorm*.so into a workspace and sync `cg` overlay.")
 def _cmd_seed(
     *,
     target: Annotated[
@@ -294,11 +290,14 @@ def _cmd_seed(
     ] = None,
     source: Annotated[
         Path,
-        Parameter(help="Source repository containing pre-seeded DB and extension."),
+        Parameter(help="Source repository containing pre-built extension."),
     ] = DEFAULT_SOURCE,
     sync: Annotated[
         bool,
-        Parameter(negative="--no-sync", help="Run `codegraph sync <target>` when installed."),
+        Parameter(
+            negative="--no-sync",
+            help="Run `pgdorm-codegraph sync --root <target>` when PGDORM_CODEGRAPH_DSN is set.",
+        ),
     ] = True,
 ) -> int:
     resolved_target = target if target is not None else Path.cwd()

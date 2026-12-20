@@ -1,21 +1,19 @@
-"""Symbol-level impact analysis & fast inner-loop verifier powered by CodeGraph.
+"""Symbol-level impact analysis & fast inner-loop verifier powered by `pgdorm.codegraph`.
 
-Bridges the PyO3 FFI boundary bidirectionally (`python/pgdorm/_pgdorm.pyi` <->
-`crates/pgdorm-py/src/`) and avoids Python `__init__.py` barrel-import fan-out by
-traversing symbol edges (`calls`, `references`, `instantiates`, `extends`, `implements`)
-in `.codegraph/codegraph.db`.
+Uses the live PostgreSQL `cg` index when `PGDORM_CODEGRAPH_DSN` is configured, and falls back to
+pure-Python `pgdorm.codegraph.extract_repository` (native Rust <-> PyO3 `.pyi` <-> Python <-> Docs)
+when offline or inside hermetic CI containers.
 
 Usage:
     uv run --no-sync python tools/impact.py
-    uv run --no-sync python tools/impact.py --files python/pgdorm/query/_select_cols.py
+    uv run --no-sync python tools/impact.py --files python/pgdorm/query/_clauses/_select_cols.py
     uv run --no-sync python tools/impact.py --symbol ReturningRef
     uv run --no-sync python tools/impact.py --run
 """
 
+import asyncio
 import json
 import os
-import shutil
-import sqlite3
 import subprocess
 import sys
 from collections import deque
@@ -26,69 +24,43 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
-from impact_ffi import (
-    PYI_PATH,
-    DbSchema,
-    FfiBridgeCtx,
-    FfiHop,
-    NodeRec,
-    bridge_python_to_rust,
-    bridge_rust_to_python,
-    inspect_db_schema,
-    iter_pyi_fallback_callers,
-    parse_pyi_symbols,
-    parse_pyo3_exports,
+from pgdorm.codegraph import (
+    EdgeKindType,
+    ExtractedSymbol,
+    NodeKindType,
+    detect_workspace_context,
+    extract_repository,
+    sync_workspace,
 )
+from pgdorm.codegraph import (
+    compute_impact as cg_compute_impact,
+)
+from pgdorm.codegraph import (
+    find_affected as cg_find_affected,
+)
+from pgdorm.runtime import Pool
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUSTUP_BIN = "/opt/homebrew/opt/rustup/bin"
-SYMBOL_NODE_KINDS_JSON = json.dumps(
-    ["class", "enum", "function", "method", "struct", "trait", "type_alias", "variable"]
-)
-SYMBOL_EDGE_KINDS_JSON = json.dumps(
-    ["calls", "extends", "implements", "instantiates", "references"]
-)
+PYI_PATH = "python/pgdorm/_pgdorm.pyi"
+_CG_DSN_ENV = "PGDORM_CODEGRAPH_DSN"
 MAX_TEST_HOPS = 4
 MAX_DISPLAY_HOPS = 25
 
-_SQL_SEED_FILES = (
-    "SELECT id, name, qualified_name, file_path FROM nodes "
-    "WHERE file_path IN (SELECT value FROM json_each(?)) "
-    "AND kind IN (SELECT value FROM json_each(?))",
-    "SELECT id, name, name, file_path FROM nodes "
-    "WHERE file_path IN (SELECT value FROM json_each(?)) "
-    "AND kind IN (SELECT value FROM json_each(?))",
-)
-_SQL_SEED_SYMS = (
-    "SELECT id, name, qualified_name, file_path FROM nodes "
-    "WHERE (name IN (SELECT value FROM json_each(?)) "
-    "OR qualified_name IN (SELECT value FROM json_each(?))) "
-    "AND kind IN (SELECT value FROM json_each(?))",
-    "SELECT id, name, name, file_path FROM nodes "
-    "WHERE name IN (SELECT value FROM json_each(?)) AND kind IN (SELECT value FROM json_each(?))",
-)
-_SQL_STEP_REV = (
-    "SELECT DISTINCT n.id, n.name, n.qualified_name, n.file_path "
-    "FROM edges e JOIN nodes n ON n.id = e.source "
-    "WHERE e.target = ? AND e.kind IN (SELECT value FROM json_each(?)) "
-    "AND n.kind NOT IN ('file', 'import')",
-    "SELECT DISTINCT n.id, n.name, n.name, n.file_path "
-    "FROM edges e JOIN nodes n ON n.id = e.source "
-    "WHERE e.target = ? AND e.kind IN (SELECT value FROM json_each(?)) "
-    "AND n.kind NOT IN ('file', 'import')",
-)
-_SQL_STEP_FWD_CRATES = (
-    "SELECT DISTINCT n.id, n.name, n.qualified_name, n.file_path "
-    "FROM edges e JOIN nodes n ON n.id = e.target "
-    "WHERE e.source = ? AND e.kind IN (SELECT value FROM json_each(?)) "
-    "AND n.kind NOT IN ('file', 'import') AND n.file_path LIKE 'crates/%'",
-    "SELECT DISTINCT n.id, n.name, n.name, n.file_path "
-    "FROM edges e JOIN nodes n ON n.id = e.target "
-    "WHERE e.source = ? AND e.kind IN (SELECT value FROM json_each(?)) "
-    "AND n.kind NOT IN ('file', 'import') AND n.file_path LIKE 'crates/%'",
+_TRAVERSE_EDGES: frozenset[int] = frozenset(
+    int(e)
+    for e in EdgeKindType
+    if e not in (EdgeKindType.CONTAINS, EdgeKindType.IMPORTS, EdgeKindType.DOCUMENTS)
 )
 
 app = App(help="CodeGraph-backed symbol impact analysis and fast inner-loop test runner.")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FfiHop:
+    symbol: str
+    from_path: str
+    to_path: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -120,20 +92,16 @@ class ImpactReport:
         }
 
 
-def _find_codegraph_bin() -> str | None:
-    if found := shutil.which("codegraph"):
-        return found
-    local_bin = Path.home() / ".local" / "bin" / "codegraph"
-    return str(local_bin) if local_bin.is_file() else None
-
-
 def detect_changed_files(root: Path) -> list[str]:
     """Return workspace-relative changed file paths via `jj` (fallback: `git`)."""
     for cmd in (
         ["jj", "--no-pager", "diff", "--name-only"],
         ["git", "diff", "--name-only", "HEAD"],
     ):
-        proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
+        try:
+            proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
+        except OSError:
+            continue
         if proc.returncode == 0:
             return sorted({line.strip() for line in proc.stdout.splitlines() if line.strip()})
     return []
@@ -161,70 +129,21 @@ def _is_py_test(rel_path: str, prefixes: tuple[str, ...]) -> bool:
     )
 
 
-def _fetch_seed_nodes(
-    con: sqlite3.Connection, schema: DbSchema, files: Sequence[str], symbols: Sequence[str]
-) -> list[NodeRec]:
-    seeds: dict[str, NodeRec] = {}
-    q_idx = 0 if schema.has_qualified_name else 1
-    if files:
-        for nid, name, qname, fpath in con.execute(
-            _SQL_SEED_FILES[q_idx], (json.dumps(list(files)), SYMBOL_NODE_KINDS_JSON)
-        ):
-            seeds[nid] = NodeRec(node_id=nid, name=name, qname=qname, file_path=fpath)
-    if symbols:
-        sym_json = json.dumps(list(symbols))
-        params = (
-            (sym_json, sym_json, SYMBOL_NODE_KINDS_JSON)
-            if schema.has_qualified_name
-            else (sym_json, SYMBOL_NODE_KINDS_JSON)
-        )
-        for nid, name, qname, fpath in con.execute(_SQL_SEED_SYMS[q_idx], params):
-            seeds[nid] = NodeRec(node_id=nid, name=name, qname=qname, file_path=fpath)
-    return list(seeds.values())
-
-
-def _bfs_into(
-    con: sqlite3.Connection,
-    schema: DbSchema,
-    seeds: Sequence[NodeRec],
-    visited: dict[str, NodeRec],
-    *,
-    max_depth: int,
-    reverse: bool,
-) -> None:
-    """Walk symbol edges (`reverse=True` callers, `reverse=False` `crates/` callees)."""
-    if not seeds:
-        return
-    q_idx = 0 if schema.has_qualified_name else 1
-    queue: deque[tuple[str, int]] = deque()
-    for node in seeds:
-        visited.setdefault(node.node_id, node)
-        queue.append((node.node_id, 0))
-
-    step_sql = (_SQL_STEP_REV if reverse else _SQL_STEP_FWD_CRATES)[q_idx]
-    while queue:
-        cur_id, depth = queue.popleft()
-        if depth >= max_depth:
-            continue
-        for nid, name, qname, fpath in con.execute(step_sql, (cur_id, SYMBOL_EDGE_KINDS_JSON)):
-            if nid not in visited:
-                visited[nid] = NodeRec(node_id=nid, name=name, qname=qname, file_path=fpath)
-                queue.append((nid, depth + 1))
-
-
-def _collect_rust_import_tests(con: sqlite3.Connection, crates: set[str]) -> set[tuple[str, str]]:
+def _collect_rust_tests_on_disk(root: Path, crates: set[str]) -> set[tuple[str, str]]:
     targets: set[tuple[str, str]] = set()
     for crate in crates:
-        for (fpath,) in con.execute(
-            "SELECT path FROM files WHERE path LIKE ?", (f"crates/{crate}/tests/%",)
-        ):
-            if (target := _rust_test_target(fpath)) is not None:
+        tests_dir = root / "crates" / crate / "tests"
+        if not tests_dir.is_dir():
+            continue
+        for path in sorted(tests_dir.glob("*.rs")):
+            rel = path.relative_to(root).as_posix()
+            if (target := _rust_test_target(rel)) is not None:
                 targets.add(target)
     return targets
 
 
 def _classify_paths(
-    impacted_paths: set[str], con: sqlite3.Connection
+    impacted_paths: set[str], root: Path
 ) -> tuple[set[str], set[tuple[str, str]], set[str], set[str], set[str]]:
     rust_crates, rust_targets = set[str](), set[tuple[str, str]]()
     py_unit, py_integ, py_docs = set[str](), set[str](), set[str]()
@@ -240,61 +159,29 @@ def _classify_paths(
         elif _is_py_test(path, ("tests/docs/",)):
             py_docs.add(path)
     if rust_crates and not rust_targets:
-        rust_targets.update(_collect_rust_import_tests(con, rust_crates))
+        rust_targets.update(_collect_rust_tests_on_disk(root, rust_crates))
     return rust_crates, rust_targets, py_unit, py_integ, py_docs
 
 
-def compute_impact(
-    db_path: Path,
+def _build_report(
     *,
-    files: Sequence[str] = (),
-    symbols: Sequence[str] = (),
-    max_depth: int = MAX_TEST_HOPS,
-    root: Path | None = None,
+    root: Path,
+    norm_files: tuple[str, ...],
+    seed_symbols: tuple[str, ...],
+    impacted_paths: set[str],
+    ffi_hops: list[FfiHop],
 ) -> ImpactReport:
-    """Compute impacted Rust crates/tests, Python tests, and bidirectional PyO3 FFI hops."""
-    norm_files = tuple(sorted({f.lstrip("./") for f in files if f.strip()}))
-    norm_symbols = tuple(sorted({s.strip() for s in symbols if s.strip()}))
-    ws_root = root or (
-        db_path.parent.parent if db_path.parent.name == ".codegraph" else db_path.parent
-    )
-
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    try:
-        schema = inspect_db_schema(con)
-        ctx = FfiBridgeCtx(
-            con=con,
-            schema=schema,
-            ffi=parse_pyo3_exports(ws_root),
-            pyi_symbols=parse_pyi_symbols(ws_root),
-        )
-        seeds = _fetch_seed_nodes(con, schema, norm_files, norm_symbols)
-        visited: dict[str, NodeRec] = {}
-        _bfs_into(con, schema, seeds, visited, max_depth=max_depth, reverse=True)
-        if PYI_PATH in norm_files and not schema.has_pyi_nodes:
-            fb = iter_pyi_fallback_callers(ctx, visited)
-            _bfs_into(con, schema, fb, visited, max_depth=max_depth, reverse=True)
-        py_nodes, hops_rs_py = bridge_rust_to_python(ctx, norm_files, visited)
-        _bfs_into(con, schema, py_nodes, visited, max_depth=max_depth, reverse=True)
-        rs_nodes, hops_py_rs = bridge_python_to_rust(ctx, seeds, norm_files, visited)
-        _bfs_into(con, schema, rs_nodes, visited, max_depth=max_depth, reverse=False)
-        impacted_paths = set(norm_files) | {n.file_path for n in visited.values()}
-        rust_crates, rust_targets, py_unit, py_integ, py_docs = _classify_paths(impacted_paths, con)
-        if PYI_PATH in norm_files:
-            py_unit.add("tests/architecture/test_typing_invariants.py")
-    finally:
-        con.close()
-
-    dedup_hops = tuple(
-        sorted(set(hops_rs_py + hops_py_rs), key=lambda h: (h.symbol, h.from_path, h.to_path))
-    )
+    rust_crates, rust_targets, py_unit, py_integ, py_docs = _classify_paths(impacted_paths, root)
+    if PYI_PATH in norm_files:
+        py_unit.add("tests/architecture/test_typing_invariants.py")
+    dedup_hops = tuple(sorted(set(ffi_hops), key=lambda h: (h.symbol, h.from_path, h.to_path)))
     py_changed = tuple(
         f for f in norm_files if f.endswith((".py", ".pyi")) and not f.startswith("docs/")
     )
     rust_touched = any(f.startswith("crates/") for f in norm_files)
     return ImpactReport(
         changed_files=norm_files,
-        seed_symbols=tuple(sorted({s.name for s in seeds})),
+        seed_symbols=seed_symbols,
         ffi_hops=dedup_hops,
         rust_crates=tuple(sorted(rust_crates)),
         rust_test_targets=tuple(sorted(rust_targets)),
@@ -306,11 +193,189 @@ def compute_impact(
     )
 
 
-def _sync_codegraph(root: Path, db_path: Path) -> None:
-    if (cg_bin := _find_codegraph_bin()) is None:
-        return
-    cmd = [cg_bin, "sync", str(root)] if db_path.is_file() else [cg_bin, "init", str(root)]
-    subprocess.run(cmd, cwd=root, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def _offline_neighbors(
+    cur_key: str,
+    sym_by_key: dict[str, ExtractedSymbol],
+    rev_adj: dict[str, list[tuple[str, int]]],
+    fwd_adj: dict[str, list[tuple[str, int]]],
+) -> list[tuple[str, int]]:
+    neighbors: list[tuple[str, int]] = list(rev_adj.get(cur_key, ()))
+    ffi_id = int(EdgeKindType.FFI_BINDS)
+    for tgt_key, kind_id in fwd_adj.get(cur_key, ()):
+        tgt_sym = sym_by_key.get(tgt_key)
+        if kind_id == ffi_id or (tgt_sym is not None and tgt_sym.file_path.startswith("crates/")):
+            neighbors.append((tgt_key, kind_id))
+    return neighbors
+
+
+def _maybe_ffi_hop(
+    cur_sym: ExtractedSymbol | None,
+    nxt_sym: ExtractedSymbol,
+    kind_id: int,
+) -> FfiHop | None:
+    if kind_id != int(EdgeKindType.FFI_BINDS) or cur_sym is None:
+        return None
+    return FfiHop(symbol=nxt_sym.name, from_path=cur_sym.file_path, to_path=nxt_sym.file_path)
+
+
+def _walk_offline_graph(
+    seeds: list[ExtractedSymbol],
+    sym_by_key: dict[str, ExtractedSymbol],
+    rev_adj: dict[str, list[tuple[str, int]]],
+    fwd_adj: dict[str, list[tuple[str, int]]],
+    *,
+    max_depth: int,
+) -> tuple[set[str], list[FfiHop]]:
+    visited: dict[str, ExtractedSymbol] = {s.symbol_key: s for s in seeds}
+    ffi_hops: list[FfiHop] = []
+    queue: deque[tuple[str, int]] = deque((s.symbol_key, 0) for s in seeds)
+    file_kind = int(NodeKindType.FILE)
+    while queue:
+        cur_key, depth = queue.popleft()
+        if depth >= max_depth:
+            continue
+        cur_sym = sym_by_key.get(cur_key)
+        for nxt_key, kind_id in _offline_neighbors(cur_key, sym_by_key, rev_adj, fwd_adj):
+            nxt_sym = sym_by_key.get(nxt_key)
+            if nxt_sym is None or nxt_sym.kind_id == file_kind:
+                continue
+            if (hop := _maybe_ffi_hop(cur_sym, nxt_sym, kind_id)) is not None:
+                ffi_hops.append(hop)
+            if nxt_key not in visited:
+                visited[nxt_key] = nxt_sym
+                queue.append((nxt_key, depth + 1))
+    return {s.file_path for s in visited.values()}, ffi_hops
+
+
+def compute_impact_offline(
+    root: Path,
+    *,
+    files: Sequence[str] = (),
+    symbols: Sequence[str] = (),
+    max_depth: int = MAX_TEST_HOPS,
+) -> ImpactReport:
+    """Compute impacted Rust crates, FFI hops, and tests via pure-Python `pgdorm.codegraph`."""
+    resolved = root.resolve()
+    norm_files = tuple(sorted({f.lstrip("./") for f in files if f.strip()}))
+    norm_symbols = tuple(sorted({s.strip() for s in symbols if s.strip()}))
+    extracted = extract_repository(resolved)
+    sym_by_key = {s.symbol_key: s for s in extracted.symbols}
+    rev_adj: dict[str, list[tuple[str, int]]] = {}
+    fwd_adj: dict[str, list[tuple[str, int]]] = {}
+    for edge in extracted.edges:
+        if edge.kind_id not in _TRAVERSE_EDGES:
+            continue
+        rev_adj.setdefault(edge.target_key, []).append((edge.source_key, edge.kind_id))
+        fwd_adj.setdefault(edge.source_key, []).append((edge.target_key, edge.kind_id))
+
+    file_set, sym_set = set(norm_files), set(norm_symbols)
+    seeds = [
+        s
+        for s in extracted.symbols
+        if s.kind_id != int(NodeKindType.FILE)
+        and (
+            s.file_path in file_set
+            or s.name in sym_set
+            or s.qualified_name in sym_set
+            or s.symbol_key in sym_set
+        )
+    ]
+    visited_paths, ffi_hops = _walk_offline_graph(
+        seeds, sym_by_key, rev_adj, fwd_adj, max_depth=max_depth
+    )
+    return _build_report(
+        root=resolved,
+        norm_files=norm_files,
+        seed_symbols=tuple(sorted({s.name for s in seeds})),
+        impacted_paths=set(norm_files) | visited_paths,
+        ffi_hops=ffi_hops,
+    )
+
+
+async def _compute_impact_live(
+    dsn: str,
+    root: Path,
+    *,
+    files: tuple[str, ...],
+    symbols: tuple[str, ...],
+    max_depth: int,
+    sync: bool,
+) -> ImpactReport | None:
+    repo_key, workspace = detect_workspace_context(root)
+    try:
+        async with await Pool.connect(dsn, max_size=2) as pool:
+            if sync:
+                await sync_workspace(pool, root, repo_key=repo_key, workspace=workspace)
+            impacted_paths: set[str] = set(files)
+            seed_names: set[str] = set(symbols)
+            ffi_hops: list[FfiHop] = []
+            if files:
+                aff = await cg_find_affected(
+                    pool, files, repo_key=repo_key, workspace=workspace, max_depth=max_depth
+                )
+                impacted_paths.update(aff.python_files)
+                impacted_paths.update(aff.unit_tests)
+                impacted_paths.update(aff.integration_tests)
+                for crate in aff.rust_crates:
+                    impacted_paths.add(f"crates/{crate}/src/lib.rs")
+                for hop in aff.ffi_hops:
+                    ffi_hops.append(
+                        FfiHop(symbol=hop.name, from_path=PYI_PATH, to_path=hop.file_path)
+                    )
+            for sym in symbols:
+                res = await cg_compute_impact(
+                    pool, sym, repo_key=repo_key, workspace=workspace, max_depth=max_depth
+                )
+                seed_names.update(f.name for f in res.focal_symbols)
+                impacted_paths.update(res.rust_files)
+                impacted_paths.update(res.python_files)
+                impacted_paths.update(res.unit_tests)
+                impacted_paths.update(res.integration_tests)
+                for hop in res.ffi_hops:
+                    ffi_hops.append(
+                        FfiHop(symbol=hop.name, from_path=PYI_PATH, to_path=hop.file_path)
+                    )
+    except Exception:  # noqa: BLE001
+        return None
+    return _build_report(
+        root=root,
+        norm_files=files,
+        seed_symbols=tuple(sorted(seed_names)),
+        impacted_paths=impacted_paths,
+        ffi_hops=ffi_hops,
+    )
+
+
+def compute_impact(
+    root: Path = REPO_ROOT,
+    *,
+    files: Sequence[str] = (),
+    symbols: Sequence[str] = (),
+    max_depth: int = MAX_TEST_HOPS,
+    dsn: str | None = None,
+    sync: bool = False,
+) -> ImpactReport:
+    """Compute impact via live `pgdorm.codegraph` (`cg`) with offline extractor fallback."""
+    resolved = root.resolve()
+    norm_files = tuple(sorted({f.lstrip("./") for f in files if f.strip()}))
+    norm_symbols = tuple(sorted({s.strip() for s in symbols if s.strip()}))
+    resolved_dsn = (dsn if dsn is not None else os.environ.get(_CG_DSN_ENV, "")).strip()
+    if resolved_dsn:
+        live = asyncio.run(
+            _compute_impact_live(
+                resolved_dsn,
+                resolved,
+                files=norm_files,
+                symbols=norm_symbols,
+                max_depth=max_depth,
+                sync=sync,
+            )
+        )
+        if live is not None:
+            return live
+    return compute_impact_offline(
+        resolved, files=norm_files, symbols=norm_symbols, max_depth=max_depth
+    )
 
 
 def _build_commands(
@@ -420,14 +485,13 @@ def main(
     as_json: Annotated[bool, _JSON_OPT] = False,
 ) -> int:
     resolved_root = root.resolve()
-    db_path = resolved_root / ".codegraph" / "codegraph.db"
-    if sync:
-        _sync_codegraph(resolved_root, db_path)
-    if not db_path.is_file():
-        print(f"CodeGraph DB not found at {db_path}. Run `codegraph init` first.", file=sys.stderr)
-        return 2
     target_files = list(files) if files else ([] if symbol else detect_changed_files(resolved_root))
-    report = compute_impact(db_path, files=target_files, symbols=symbol or (), root=resolved_root)
+    report = compute_impact(
+        resolved_root,
+        files=target_files,
+        symbols=symbol or (),
+        sync=sync,
+    )
     allow_maturin = maturin and resolved_root == REPO_ROOT
     if as_json:
         print(json.dumps(report.to_dict(), indent=2))
