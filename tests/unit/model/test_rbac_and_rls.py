@@ -335,9 +335,9 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
             flag: pg.Col[bool] = pg.col()
             p = pg.Policy("bare_pol", using=Document.is_public)
 
-    with pytest.raises(pg.SchemaLintError, match="temp=True tables cannot enable RLS"):
+    with pytest.raises(pg.SchemaLintError, match="temp tables cannot enable RLS"):
 
-        class BadTempRls(pg.Table, temp=True, rls=True):
+        class BadTempRls(pg.Table, temp=pg.enums.OnCommit.DROP, rls=True):
             val: pg.Col[str] = pg.col()
 
     with pytest.raises(pg.SchemaLintError, match="read_only=True tables cannot enable RLS"):

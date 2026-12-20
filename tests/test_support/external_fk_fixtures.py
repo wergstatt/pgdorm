@@ -65,11 +65,11 @@ class ExternalOrderMirror(pg.Table, schema="ext"):
     auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser)
 
 
-class ExternalOrderTemp(pg.Table, temp=True):
+class ExternalOrderTemp(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
     user_id: pg.Col[int] = pg.logical_fk(AuthUser)
 
 
-class TempTreeNode(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class TempTreeNode(pg.Table, temp=pg.enums.OnCommit.DROP):
     node_id: pg.Col[int] = pg.pk()
     parent_id: pg.Col[int] = pg.col()
 

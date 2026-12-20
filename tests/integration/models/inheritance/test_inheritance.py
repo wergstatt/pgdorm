@@ -188,7 +188,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
     ]
     card_chk = next(c.name for c in pay_snap.checks if "card_last4 IS NOT NULL" in c.expr_sql)
     assert chk_card.value.sqlstate == "23514"
-    assert chk_card.value.constraint == card_chk
+    assert chk_card.value.constraint_name == card_chk
 
     # Strict disjointness: a CARD row cannot also populate the transfer-only `iban` column!
     with pytest.raises(pg.CheckViolationError) as chk_disjoint:
@@ -196,7 +196,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
             pg.update(Payment).set(iban="DE89").where(Payment.payment_id == card.payment_id)
         )
     assert chk_disjoint.value.sqlstate == "23514"
-    assert chk_disjoint.value.constraint == card_chk
+    assert chk_disjoint.value.constraint_name == card_chk
 
     # Unknown numeric type ID rejected by CHECK / FK before hitting the table
     with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):

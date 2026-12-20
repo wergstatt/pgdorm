@@ -2,6 +2,8 @@
 
 from pgdorm.model._schema._dto import Create, Patch
 from pgdorm.model._schema._expr_builders import (
+    FuncCallOptions,
+    build_func_expr,
     case,
     cast,
     coalesce,
@@ -48,6 +50,7 @@ __all__ = [
     "ConstraintKindArg",
     "Create",
     "FrozenRegistry",
+    "FuncCallOptions",
     "Patch",
     "Registry",
     "RegistryItem",
@@ -55,6 +58,7 @@ __all__ = [
     "SettingValue",
     "Table",
     "TypeTable",
+    "build_func_expr",
     "case",
     "cast",
     "coalesce",

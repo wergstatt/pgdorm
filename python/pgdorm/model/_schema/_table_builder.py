@@ -1,6 +1,7 @@
 """STI variant propagation, mixin column assembly, and table subclass identity validation."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from enum import Enum
 
 from pgdorm.enums import OnCommit
@@ -104,16 +105,22 @@ def scoped_variant_constraints[TableClsT: TableRef](
     return checks, indexes
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TableIdentitySpec:
+    """Physical/STI table identity options for `configure_sti_or_physical_identity`."""
+
+    variant: Enum | PgValue | None = None
+    schema: str | None = None
+    temp: OnCommit | None = None
+    is_type_table: bool = False
+    read_only: bool = False
+
+
 def configure_sti_or_physical_identity[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     *,
     sti_found: tuple[InheritanceTableCls[TableClsT], DiscriminatedRootInfo] | None,
-    variant: Enum | PgValue | None,
-    schema: str | None,
-    temp: bool,
-    on_commit: OnCommit,
-    is_type_table: bool,
-    read_only: bool,
+    spec: TableIdentitySpec,
 ) -> Enum | None:
     if sti_found is not None:
         sti_root, sti_disc_info = sti_found
@@ -123,24 +130,24 @@ def configure_sti_or_physical_identity[TableClsT: TableRef](
                 f"{sti_root.__name__!r}; import all variants before calling Registry.freeze()."
             )
         validated_variant = validate_variant_member(
-            cls.__name__, variant, sti_disc_info.discriminator_spec, sti_root.__pg_variants__
+            cls.__name__, spec.variant, sti_disc_info.discriminator_spec, sti_root.__pg_variants__
         )
         cls.__pg_schema__ = sti_root.__pg_schema__
         cls.__pg_table__ = sti_root.__pg_table__
         cls.__pg_temp_mode__ = sti_root.__pg_temp_mode__
         return validated_variant
 
-    if not temp:
-        validate_required_schema(cls.__name__, schema)
-    cls.__pg_schema__ = schema
+    if spec.temp is None:
+        validate_required_schema(cls.__name__, spec.schema)
+    cls.__pg_schema__ = spec.schema
     cls.__pg_table__ = camel_to_snake(cls.__name__)
-    cls.__pg_temp_mode__ = on_commit if temp else None
+    cls.__pg_temp_mode__ = spec.temp
     validate_table_naming(
         cls.__name__,
         cls.__pg_table__,
-        is_type_table=is_type_table,
+        is_type_table=spec.is_type_table,
         temp_mode=cls.__pg_temp_mode__,
-        read_only=read_only,
+        read_only=spec.read_only,
     )
     return None
 

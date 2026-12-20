@@ -6,6 +6,7 @@ from enum import Enum
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import (
+    DeferMode,
     OnDelete,
     PolicyCmd,
     UniqueNulls,
@@ -21,7 +22,7 @@ from pgdorm.model._expr import (
     SchemaLintError,
     ValueExpr,
     coerce_bool_predicate,
-    validate_fk_deferrable,
+    validate_fk_options,
     validate_identifier,
     validate_role_name,
 )
@@ -94,8 +95,7 @@ class ForeignKey:
     ref_cols: tuple[ColRefArg, ...]
     on_delete: OnDelete | SetNull
     auto_index: bool = True
-    deferrable: bool = False
-    initially_deferred: bool = False
+    defer: DeferMode = DeferMode.NOT_DEFERRABLE
     enforced: bool = True
 
     def __init__(
@@ -105,21 +105,19 @@ class ForeignKey:
         *,
         on_delete: OnDelete | SetNull,
         auto_index: bool = True,
-        deferrable: bool = False,
-        initially_deferred: bool = False,
+        defer: DeferMode = DeferMode.NOT_DEFERRABLE,
         enforced: bool = True,
     ) -> None:
         if not isinstance(on_delete, SetNull):
             _require_enum(on_delete, OnDelete, param="on_delete")
-        validate_fk_deferrable(None, deferrable=deferrable, initially_deferred=initially_deferred)
+        validate_fk_options(None, defer=defer)
         _set_attrs(
             self,
             local_refs=local_refs,
             ref_cols=ref_cols,
             on_delete=on_delete,
             auto_index=auto_index,
-            deferrable=deferrable,
-            initially_deferred=initially_deferred,
+            defer=defer,
             enforced=enforced,
         )
 
@@ -135,8 +133,7 @@ class TemporalForeignKey(ForeignKey):
         *,
         on_delete: OnDelete | SetNull,
         auto_index: bool = True,
-        deferrable: bool = False,
-        initially_deferred: bool = False,
+        defer: DeferMode = DeferMode.NOT_DEFERRABLE,
         enforced: bool = True,
     ) -> None:
         if on_delete is OnDelete.RESTRICT:
@@ -155,8 +152,7 @@ class TemporalForeignKey(ForeignKey):
             ref_cols,
             on_delete=on_delete,
             auto_index=auto_index,
-            deferrable=deferrable,
-            initially_deferred=initially_deferred,
+            defer=defer,
             enforced=enforced,
         )
 

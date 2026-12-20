@@ -1,13 +1,11 @@
 import copy
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
-from enum import Enum
+from dataclasses import dataclass
 from typing import Any, Never, Protocol, TypeForm, cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.enums import UniqueNulls
 from pgdorm.model._expr import (
-    UNSET,
     AliasedExpr,
     Expr,
     ExprArg,
@@ -280,24 +278,9 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         resolved: ResolvedColType,
         owner: TableRef,
         spec: _FieldSpec,
-        pg_type: str | None = None,
-        nullable: bool | None = None,
-        py_type: TypeFormLike | UnsetType | None = UNSET,
-        enum_type: type[Enum] | UnsetType | None = UNSET,
     ) -> ColBase:
-        resolved_enum: type[Enum] | None = (
-            resolved.enum_type if isinstance(enum_type, UnsetType) else enum_type
-        )
-        eff_pg = resolved.pg_type if pg_type is None else pg_type
-        eff_spec = finalize_field_defaults(spec, eff_pg)
-        eff_resolved = replace(
-            resolved,
-            pg_type=eff_pg,
-            nullable=resolved.nullable if nullable is None else nullable,
-            py_type=resolved.py_type if isinstance(py_type, UnsetType) else py_type,
-            enum_type=resolved_enum,
-        )
-        return cls(name=name, resolved=eff_resolved, owner=owner, spec=eff_spec)
+        eff_spec = finalize_field_defaults(spec, resolved.pg_type)
+        return cls(name=name, resolved=resolved, owner=owner, spec=eff_spec)
 
     # typing-boundary: Python descriptor protocol binds `instance` and `owner` dynamically
     @overload
@@ -347,14 +330,30 @@ def param(
     return ParamRef(name=name, pg_type=resolved_pg)
 
 
+def _system_xid_col(table: TableRef, name: str) -> Col[int]:
+    raw: object = table
+    if isinstance(raw, TableAlias):
+        owner: TableRef = raw.__pg_alias_target__  # ty: ignore[invalid-assignment]
+        table_alias: str | None = raw.__pg_alias__
+    else:
+        owner, table_alias = table, None
+    return Col(
+        name=name,
+        resolved=ResolvedColType(pg_type="xid", nullable=False, py_type=int),
+        owner=owner,
+        spec=_FieldSpec(server_managed=True),
+        table_alias=table_alias,
+    )
+
+
 def xmin(table: TableRef) -> Col[int]:
     """Return a typed descriptor for PostgreSQL's system `xmin` column (E9)."""
-    return Col(
-        name="xmin",
-        resolved=ResolvedColType(pg_type="xid", nullable=False, py_type=int),
-        owner=table,
-        spec=_FieldSpec(server_managed=True),
-    )
+    return _system_xid_col(table, "xmin")
+
+
+def xmax(table: TableRef) -> Col[int]:
+    """Return a typed descriptor for PostgreSQL's system `xmax` column."""
+    return _system_xid_col(table, "xmax")
 
 
 class _AliasableTable(Protocol):

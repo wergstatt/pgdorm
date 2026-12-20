@@ -1,13 +1,14 @@
 import dataclasses
+import importlib
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from pgdorm.model import resolve_pg_type
+from pgdorm.model import Box, FkOptions, Point, resolve_pg_type
 from tests.test_support.dorm import (
     DORM_CORE_TABLES,
     Bath,
@@ -33,6 +34,7 @@ from tests.test_support.dorm import (
     Task,
     TaskKindType,
 )
+from tests.test_support.model_fixtures import ProfilePrefs
 
 
 def test_registry_freeze_locks_sti_and_cti_against_late_registration(
@@ -338,7 +340,11 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
         legacy_stay_memo_id: pg.Col[int] = pg.pk()
         author: pg.Col[int]
         reply_to: pg.Col[int | None] = pg.self_fk(
-            on_delete=pg.enums.OnDelete.NO_ACTION, default=None
+            on_delete=pg.enums.OnDelete.NO_ACTION,
+            unique=pg.enums.UniqueNulls.NOT_DISTINCT,
+            defer=pg.enums.DeferMode.DEFERRED,
+            options=FkOptions(auto_index=False, enforced=False),
+            default=None,
         )
 
         @classmethod
@@ -348,11 +354,27 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
                     (cls.author,),
                     (Guest.guest_id,),
                     on_delete=pg.enums.OnDelete.NO_ACTION,
+                    defer=pg.enums.DeferMode.IMMEDIATE,
                 ),
             )
 
-    class StageStayMemoType(pg.Table, temp=True):
+    class StageStayMemoType(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
         author: pg.Col[int]
+        center: pg.Col[Point] = pg.col(default=Point(1, 2), index=True)
+        bounds: pg.Col[Box] = pg.col(default=Box.from_bounds(0, 0, 10, 20), index=True)
+        prefs: pg.Col[ProfilePrefs] = pg.jsonb(default=pg.ServerDefault(sql="'{}'::jsonb"))
+        prefs_with_factory: pg.Col[ProfilePrefs] = pg.jsonb(
+            default=pg.ServerDefault(sql="'{}'::jsonb"), default_factory=ProfilePrefs
+        )
+        prefs_client: pg.Col[ProfilePrefs] = pg.jsonb(
+            default=pg.ServerDefault(sql="'{}'::jsonb", client_factory=ProfilePrefs)
+        )
+        pt_arr: pg.Col[list[Point]] = pg.col(default_factory=list)
+        bx_arr: pg.Col[list[Box]] = pg.col(default_factory=list)
+
+        @classmethod
+        def __preserved_constraints__(cls) -> tuple[str, ...]:
+            return ("ck_legacy_keep",)
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
@@ -368,7 +390,105 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
         ("author",),
         ("reply_to",),
     }
+    by_col = {fk.columns: fk for fk in LegacyStayMemo.__pg_resolved_fks__}
+    assert by_col[("reply_to",)].deferrable is True
+    assert by_col[("reply_to",)].initially_deferred is True
+    assert by_col[("reply_to",)].auto_index is False
+    assert by_col[("reply_to",)].enforced is False
+    assert by_col[("author",)].deferrable is True
+    assert by_col[("author",)].initially_deferred is False
+    assert StageStayMemoType.__pg_preserved_constraints__ == ("ck_legacy_keep",)
+    assert StageStayMemoType._to_ir_spec().preserved_constraints == ("ck_legacy_keep",)
+
     assert [fk.columns for fk in StageStayMemoType.__pg_resolved_fks__] == [("author",)]
+    assert StageStayMemoType.__pg_temp_mode__ is pg.enums.OnCommit.DELETE_ROWS
+    assert StageStayMemoType.center.default_sql == "'(1.0,2.0)'::point"
+    assert StageStayMemoType.bounds.default_sql == "'((10.0,20.0),(0.0,0.0))'::box"
+    assert StageStayMemoType.prefs.default_sql == "'{}'::jsonb"
+    assert StageStayMemoType.prefs.default is pg.UNSET
+    assert StageStayMemoType.prefs_with_factory.default_sql == "'{}'::jsonb"
+    assert StageStayMemoType.prefs_client.default_sql == "'{}'::jsonb"
+    gist_cols = {
+        idx.columns: idx.using
+        for idx in StageStayMemoType.__pg_resolved_indexes__
+        if idx.columns in (("center",), ("bounds",))
+    }
+    assert gist_cols == {
+        ("center",): pg.enums.IndexMethod.GIST,
+        ("bounds",): pg.enums.IndexMethod.GIST,
+    }
+    row = StageStayMemoType(author=7)
+    assert row.center == Point(1.0, 2.0)
+    assert row.bounds == Box.from_bounds(0, 0, 10, 20)
+    assert row.prefs_with_factory == ProfilePrefs()
+    assert row.prefs_client == ProfilePrefs()
+    assert row._pg_omitted_mask != 0
+    explicit = StageStayMemoType(author=7, prefs=ProfilePrefs(theme="dark"))
+    assert explicit.prefs == ProfilePrefs(theme="dark")
+    dto = pg.Create(StageStayMemoType, author=7)
+    assert dto.prefs is pg.UNSET
+    ddl_mod = importlib.import_module("pgdorm._pgdorm")
+    ddls = [
+        d.sql for d in ddl_mod.RustCompiledDdl.create_table_from_ir(StageStayMemoType._to_ir_spec())
+    ]
+    assert any("prefs JSONB NOT NULL DEFAULT '{}'::jsonb" in s for s in ddls)
+    assert any("USING gist (center)" in s for s in ddls)
+    assert any("USING gist (bounds)" in s for s in ddls)
+    # Geometric predicates & param slots compile with explicit casts for PG operator resolution
+    assert (
+        "cast($1 AS point)"
+        in pg.compile(
+            pg.select(StageStayMemoType).where(StageStayMemoType.bounds.contains(Point(5, 5)))
+        ).sql
+    )
+    assert (
+        "cast($1 AS point)"
+        in pg.compile(
+            pg.select(StageStayMemoType).where(
+                StageStayMemoType.bounds.contains(pg.param("pt", Point))
+            )
+        ).sql
+    )
+    assert (
+        "@>"
+        in pg.compile(
+            pg.select(StageStayMemoType).where(
+                StageStayMemoType.bounds.contains(Box.from_bounds(1, 1, 2, 2))
+            )
+        ).sql
+    )
+    assert (
+        "cast($1 AS box)"
+        in pg.compile(
+            pg.select(StageStayMemoType).where(
+                StageStayMemoType.center.contained_by(Box.from_bounds(0, 0, 10, 10))
+            )
+        ).sql
+    )
+    assert (
+        "cast($1 AS box)"
+        in pg.compile(
+            pg.select(StageStayMemoType).where(
+                StageStayMemoType.center.contained_by(pg.param("vp", Box))
+            )
+        ).sql
+    )
+    assert (
+        "<@"
+        in pg.compile(
+            pg.select(StageStayMemoType).where(
+                StageStayMemoType.center.contained_by(StageStayMemoType.bounds)
+            )
+        ).sql
+    )
+    assert (
+        "&&"
+        in pg.compile(
+            pg.select(StageStayMemoType).where(
+                StageStayMemoType.bounds.overlaps(Box.from_bounds(0, 0, 5, 5))
+            )
+        ).sql
+    )
 
 
 def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() -> None:
@@ -378,17 +498,15 @@ def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() ->
             missing_nulls_col_id: pg.Col[int] = pg.pk()
             ext: pg.Col[str | None] = pg.col(unique=True, default=None)
 
-    with pytest.raises(pg.SchemaLintError, match="only valid when `unique=True`"):
-
-        class NullsWithoutUnique(pg.Table, schema="public"):
-            nulls_without_unique_id: pg.Col[int] = pg.pk()
-            ext: pg.Col[str | None] = pg.col(nulls=pg.enums.UniqueNulls.DISTINCT, default=None)
+    bad_unique: Any = "distinct"
+    with pytest.raises(TypeError, match="bool or UniqueNulls"):
+        pg.col(unique=bad_unique)
 
     with pytest.raises(pg.SchemaLintError, match="redundant when all UNIQUE columns are NOT NULL"):
 
         class RedundantNullsNotNull(pg.Table, schema="public"):
             redundant_nulls_not_null_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col(unique=True, nulls=pg.enums.UniqueNulls.DISTINCT)
+            code: pg.Col[str] = pg.col(unique=pg.enums.UniqueNulls.DISTINCT)
 
     with pytest.raises(pg.SchemaLintError, match="UNIQUE on nullable column"):
 

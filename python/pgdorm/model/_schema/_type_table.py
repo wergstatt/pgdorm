@@ -1,4 +1,5 @@
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from enum import Enum, EnumType, IntEnum
 from typing import Any, ClassVar, Self, overload
 
@@ -89,35 +90,38 @@ def _resolve_unified_seeds[E: IntEnum](
     return tuple(seeds)
 
 
-def _validate_type_table_args(
-    cls_name: str,
-    module_name: object,
-    classdict: Mapping[str, object],
-    schema: str | None,
-    kwargs: Mapping[str, object],
-    *,
-    abstract: bool,
-    codes: Mapping[int | str, str] | None,
-) -> None:
-    if "name" in kwargs:
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _TypeTableArgsSpec:
+    cls_name: str
+    module_name: object
+    classdict: Mapping[str, object]
+    schema: str | None
+    kwargs: Mapping[str, object]
+    abstract: bool
+    codes: Mapping[int | str, str] | None
+
+
+def _validate_type_table_args(spec: _TypeTableArgsSpec) -> None:
+    cls_name = spec.cls_name
+    if "name" in spec.kwargs:
         raise SchemaLintError(
             f"{cls_name}: explicit `name=` table overrides are forbidden; "
             "table names are derived strictly from the class name in snake_case."
         )
-    if "enum" in kwargs:
+    if "enum" in spec.kwargs:
         raise SchemaLintError(
             f"TypeTable {cls_name!r}: `enum=` is no longer accepted; "
             "TypeTable subclasses IntEnum directly — declare members on the class body."
         )
-    if abstract and codes is not None:
+    if spec.abstract and spec.codes is not None:
         raise SchemaLintError(
             f"Abstract TypeTable {cls_name!r} cannot specify `codes=` "
             "(abstract TypeTables define no members)."
         )
-    if not abstract:
-        validate_required_schema(cls_name, schema)
-    validate_reserved_schema(cls_name, schema, module=module_name)
-    own_anns = extract_class_annotations(classdict)
+    if not spec.abstract:
+        validate_required_schema(cls_name, spec.schema)
+    validate_reserved_schema(cls_name, spec.schema, module=spec.module_name)
+    own_anns = extract_class_annotations(spec.classdict)
     if own_anns:
         bad = ", ".join(sorted(own_anns))
         raise SchemaLintError(
@@ -265,13 +269,15 @@ class TypeTableMeta(EnumType):
         )
         if is_type_table_sub:
             _validate_type_table_args(
-                cls_name,
-                classdict.get("__module__"),
-                dict(classdict),
-                resolved_schema,
-                kwargs,
-                abstract=abstract,
-                codes=codes,
+                _TypeTableArgsSpec(
+                    cls_name=cls_name,
+                    module_name=classdict.get("__module__"),
+                    classdict=dict(classdict),
+                    schema=resolved_schema,
+                    kwargs=kwargs,
+                    abstract=abstract,
+                    codes=codes,
+                )
             )
         created = super().__new__(cls, cls_name, bases, classdict, **kwargs)
         if is_type_table_sub:
@@ -313,6 +319,10 @@ class _TableSchemaAttrs:
 
     @classmethod
     def __generated__(cls) -> tuple[Generated, ...]:
+        return ()
+
+    @classmethod
+    def __preserved_constraints__(cls) -> tuple[str, ...]:
         return ()
 
 

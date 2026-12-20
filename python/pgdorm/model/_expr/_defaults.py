@@ -10,7 +10,8 @@ from typing import Literal
 from uuid import UUID, uuid4, uuid7
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.enums import OnDelete, UniqueNulls, _require_opt_enum
+from pgdorm.enums import DeferMode, OnDelete, UniqueNulls, _require_enum, _require_opt_enum
+from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._methods import Expr
 from pgdorm.model._expr._types_custom import (
     UNSET,
@@ -39,14 +40,43 @@ def validate_comment(comment: str | None, *, context: str) -> str | None:
     return comment
 
 
-def validate_fk_deferrable(
-    on_delete: OnDelete | None, *, deferrable: bool, initially_deferred: bool
-) -> None:
+def validate_fk_options(on_delete: OnDelete | None, *, defer: DeferMode) -> None:
     _require_opt_enum(on_delete, OnDelete, param="on_delete")
-    if initially_deferred and not deferrable:
-        raise SchemaLintError(
-            "ForeignKey with initially_deferred=True must also set deferrable=True."
-        )
+    _require_enum(defer, DeferMode, param="defer")
+
+
+def normalize_unique_arg(
+    unique: bool | UniqueNulls, *, context: str = "unique"
+) -> tuple[bool, UniqueNulls | None]:
+    if isinstance(unique, bool):
+        return unique, None
+    if isinstance(unique, UniqueNulls):
+        return True, unique
+    raise TypeError(
+        f"{context} must be a bool or UniqueNulls enum member, "
+        f"got {type(unique).__name__} ({unique!r})"
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FkOptions:
+    """Rung-2 PostgreSQL foreign-key DDL opt-outs (`auto_index`, `enforced`)."""
+
+    auto_index: bool = True
+    enforced: bool = True
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.auto_index, bool):
+            raise TypeError(
+                f"FkOptions(auto_index=...) must be a bool, got {type(self.auto_index).__name__}"
+            )
+        if not isinstance(self.enforced, bool):
+            raise TypeError(
+                f"FkOptions(enforced=...) must be a bool, got {type(self.enforced).__name__}"
+            )
+
+
+DEFAULT_FK_OPTIONS = FkOptions()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -60,14 +90,11 @@ class GeneratedSpec:
 class _FkSpecBase:
     on_delete: OnDelete | None = None
     auto_index: bool = True
-    deferrable: bool = False
-    initially_deferred: bool = False
+    defer: DeferMode = DeferMode.NOT_DEFERRABLE
     enforced: bool = True
 
     def __post_init__(self) -> None:
-        validate_fk_deferrable(
-            self.on_delete, deferrable=self.deferrable, initially_deferred=self.initially_deferred
-        )
+        validate_fk_options(self.on_delete, defer=self.defer)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -250,6 +277,10 @@ def scalar_default_sql(value: PgValue, pg_type: str) -> str | None:
             out = _scalar_numeric_sql(value)
         case str():
             out = _quote_sql_str(value)
+        case Point():
+            out = f"'{value}'::point"
+        case Box():
+            out = f"'{value}'::box"
         case list() | tuple() if pg_type.endswith("[]") and not value:
             out = "'{}'"
     return out

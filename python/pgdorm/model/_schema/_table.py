@@ -1,4 +1,5 @@
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
+from dataclasses import dataclass
 from enum import Enum
 from typing import (
     Any,
@@ -10,7 +11,7 @@ from typing import (
 )
 
 import pgdorm.model._fields as _spec
-from pgdorm.enums import OnCommit, _require_enum
+from pgdorm.enums import OnCommit, _require_opt_enum
 from pgdorm.model._expr import (
     BoolPredicate,
     Extension,
@@ -47,10 +48,12 @@ from pgdorm.model._rules import (
     resolve_constraints,
     resolve_generated,
     resolve_policies,
+    resolve_preserved_constraints,
     validate_primary_key,
     validate_unlogged_table,
 )
 from pgdorm.model._schema._table_builder import (
+    TableIdentitySpec,
     collect_table_own_columns,
     configure_sti_or_physical_identity,
     propagate_sti_variant_constraints,
@@ -75,6 +78,17 @@ from pgdorm.model._schema._table_slots import (
     validate_table_class_attrs,
 )
 from pgdorm.model._schema._type_table import TypeTable, _TableSchemaAttrs
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _TableFinalizeCtx:
+    all_hints: dict[str, TypeFormLike]
+    own_anns: dict[str, TypeFormLike]
+    sti_root: type[Table] | None
+    validated_variant: Enum | None
+    read_only: bool
+    rls: bool | None
+    force_rls: bool | None
 
 
 @disjoint_base
@@ -135,7 +149,6 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
         abstract: bool,
         read_only: bool,
         optimistic_lock: bool,
-        preserved_constraints: Sequence[str],
     ) -> None:
         cls.__pg_abstract__, cls.__pg_read_only__, cls.__pg_frozen__ = abstract, read_only, False
         cls.__pg_optimistic_lock__ = optimistic_lock or any(
@@ -146,7 +159,7 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
         cls.__pg_external_partition__, cls.__pg_extensions__ = None, ()
         cls.__pg_resolved_excludes__ = ()
         cls.__pg_logical_fks__ = ()
-        cls.__pg_preserved_constraints__ = tuple(preserved_constraints)
+        cls.__pg_preserved_constraints__ = ()
         cls.__pg_inheritance__ = PLAIN_INHERITANCE
         cls.__pg_variants__ = {}
         cls.__pg_variant_own_cols__, cls.__pg_variant_required_cols__ = {}, {}
@@ -155,24 +168,24 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
         cls.__pg_rls_enabled__, cls.__pg_rls_forced__ = False, False
         cls.__pg_filters__ = collect_default_filters(cls.__name__, cls.__mro__, Table)
 
-    def __init_subclass__(  # noqa: PLR0913 — grandfathered public API (archmap budget: 10)
+    def __init_subclass__(
         cls,
         *,
         schema: str | None = None,
-        temp: bool = False,
-        on_commit: OnCommit = OnCommit.DELETE_ROWS,
+        temp: OnCommit | None = None,
         abstract: bool = False,
         read_only: bool = False,
         variant: Enum | PgValue | None = None,
-        preserved_constraints: Sequence[str] = (),
         optimistic_lock: bool = False,
         unlogged: bool = False,
         comment: str | None = None,
         **kwargs: Any,  # typing-boundary: cooperative super().__init_subclass__ forwarding
     ) -> None:
-        _require_enum(on_commit, OnCommit, param="on_commit")
+        _require_opt_enum(temp, OnCommit, param="temp")
         rls, force_rls = extract_rls_kwargs(cls.__name__, kwargs)
-        validate_unlogged_table(cls.__name__, unlogged=unlogged, temp=temp, partitioned=False)
+        validate_unlogged_table(
+            cls.__name__, unlogged=unlogged, temp=temp is not None, partitioned=False
+        )
         resolved_schema = schema if schema is not None else find_abstract_schema(cls.__mro__, Table)
         validate_table_subclass_kwargs(cls.__name__, cls.__module__, resolved_schema, kwargs)
         validate_table_class_attrs(cls.__name__, cls.__dict__)
@@ -181,7 +194,6 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
             abstract=abstract,
             read_only=read_only,
             optimistic_lock=optimistic_lock,
-            preserved_constraints=preserved_constraints,
         )
         cls.__pg_unlogged__ = unlogged
         cls.__pg_comment__ = validate_comment(comment, context=f"Table {cls.__name__!r}")
@@ -212,12 +224,13 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
         validated_variant = configure_sti_or_physical_identity(
             cls,
             sti_found=sti_found,
-            variant=variant,
-            schema=resolved_schema,
-            temp=temp,
-            on_commit=on_commit,
-            is_type_table=False,
-            read_only=read_only,
+            spec=TableIdentitySpec(
+                variant=variant,
+                schema=resolved_schema,
+                temp=temp,
+                is_type_table=False,
+                read_only=read_only,
+            ),
         )
         sti_root: type[Table] | None = None
         if sti_found is not None and validated_variant is not None:
@@ -228,55 +241,48 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
                 discriminator_col=sti_disc_info.discriminator_col,
             )
         cls._finalize_table_columns(
-            all_hints=all_hints,
-            own_anns=own_anns,
-            sti_root=sti_root,
-            validated_variant=validated_variant,
-            read_only=read_only,
-            rls=rls,
-            force_rls=force_rls,
+            _TableFinalizeCtx(
+                all_hints=all_hints,
+                own_anns=own_anns,
+                sti_root=sti_root,
+                validated_variant=validated_variant,
+                read_only=read_only,
+                rls=rls,
+                force_rls=force_rls,
+            )
         )
 
     @classmethod
-    def _finalize_table_columns(
-        cls,
-        *,
-        all_hints: dict[str, TypeFormLike],
-        own_anns: dict[str, TypeFormLike],
-        sti_root: type[Table] | None,
-        validated_variant: Enum | None,
-        read_only: bool,
-        rls: bool | None,
-        force_rls: bool | None,
-    ) -> None:
+    def _finalize_table_columns(cls, ctx: _TableFinalizeCtx) -> None:
         columns: dict[str, ColBase] = {}
         order: list[str] = []
-        seed_inherited_columns(cls, cls.__mro__, Table, columns, order, own_anns, sti_root)
+        seed_inherited_columns(cls, cls.__mro__, Table, columns, order, ctx.own_anns, ctx.sti_root)
         own_var_cols, own_var_req = collect_table_own_columns(
             cls,
-            own_anns=own_anns,
-            all_hints=all_hints,
+            own_anns=ctx.own_anns,
+            all_hints=ctx.all_hints,
             columns=columns,
             order=order,
-            sti_root=sti_root,
+            sti_root=ctx.sti_root,
         )
         cls.__pg_columns__ = columns
         cls.__pg_column_order__ = cls.__pg_own_columns__ = tuple(order)
-        if sti_root is not None and validated_variant is not None:
-            sti_root.__pg_variants__[validated_variant] = cls
-            sti_root.__pg_variant_own_cols__[validated_variant] = tuple(own_var_cols)
-            sti_root.__pg_variant_required_cols__[validated_variant] = tuple(own_var_req)
+        if ctx.sti_root is not None and ctx.validated_variant is not None:
+            ctx.sti_root.__pg_variants__[ctx.validated_variant] = cls
+            ctx.sti_root.__pg_variant_own_cols__[ctx.validated_variant] = tuple(own_var_cols)
+            ctx.sti_root.__pg_variant_required_cols__[ctx.validated_variant] = tuple(own_var_req)
         resolve_generated(cls, columns)
         resolve_constraints(cls, columns, order)
-        resolve_policies(cls, cls.__mro__, Table, rls=rls)
+        cls.__pg_preserved_constraints__ = resolve_preserved_constraints(cls)
+        resolve_policies(cls, cls.__mro__, Table, rls=ctx.rls)
         configure_table_rls(
             cls,
             cls.__mro__,
             Table,
-            rls=rls,
-            force_rls=force_rls,
-            sti_root=sti_root,
-            read_only=read_only,
+            rls=ctx.rls,
+            force_rls=ctx.force_rls,
+            sti_root=ctx.sti_root,
+            read_only=ctx.read_only,
         )
         validate_unlogged_table(
             cls.__name__,
@@ -285,9 +291,9 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
             partitioned=cls.__pg_partition_by__ is not None,
             external_partition=cls.__pg_external_partition__ is not None,
         )
-        if sti_root is not None:
-            propagate_sti_variant_constraints(sti_root, cls)
-        elif not read_only and cls.__pg_temp_mode__ is None:
+        if ctx.sti_root is not None:
+            propagate_sti_variant_constraints(ctx.sti_root, cls)
+        elif not ctx.read_only and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
         validate_default_filters(cls, cls.__pg_filters__)
 

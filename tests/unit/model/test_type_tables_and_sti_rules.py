@@ -295,17 +295,14 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
         ratio: pg.Col[Annotated[Decimal, pg.Numeric(6)]] = pg.col(default=Decimal(1))
         fallback_schema_rule_sample_id: pg.Col[int | None] = pg.self_fk(
             target_col="schema_rule_sample_id",
-            deferrable=True,
-            initially_deferred=True,
+            defer=pg.enums.DeferMode.DEFERRED,
             default=None,
             on_delete=pg.enums.OnDelete.NO_ACTION,
         )
         ext_distinct: pg.Col[str | None] = pg.col(
-            unique=True, nulls=pg.enums.UniqueNulls.DISTINCT, default=None
+            unique=pg.enums.UniqueNulls.DISTINCT, default=None
         )
-        ext_nnd: pg.Col[str | None] = pg.col(
-            unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT, default=None
-        )
+        ext_nnd: pg.Col[str | None] = pg.col(unique=pg.enums.UniqueNulls.NOT_DISTINCT, default=None)
         tenant_code: pg.Col[str] = pg.col(default="t1")
         rank: pg.Col[int | None] = pg.col(default=None)
 
@@ -323,8 +320,7 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
                 pg.Index(
                     cls.tenant_code,
                     cls.ext_distinct,
-                    unique=True,
-                    nulls=pg.enums.UniqueNulls.NOT_DISTINCT,
+                    unique=pg.enums.UniqueNulls.NOT_DISTINCT,
                 ),
                 pg.Index(
                     cls.tenant_code,

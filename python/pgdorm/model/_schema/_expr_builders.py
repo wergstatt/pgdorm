@@ -1,7 +1,7 @@
 """Stateless scalar expression helpers shared by `model/` DDL hooks and `query/`."""
 
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import TypeForm, overload
 
@@ -10,6 +10,7 @@ from pgdorm.enums import ExtractField, _require_enum
 from pgdorm.model._expr import (
     _FUNC_NAME_RE,
     UNSET,
+    BoolPredicate,
     CustomType,
     Expr,
     ExprArg,
@@ -41,15 +42,25 @@ from pgdorm.model._expr import (
 from pgdorm.model._fields import Col, ColBase
 
 
-def make_func_expr[R = PgValue](
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FuncCallOptions:
+    """Options controlling SQL function emission (`pg_type`, `distinct`, `filter`, ordering)."""
+
+    pg_type: str | None = None
+    distinct: bool = False
+    filter_expr: Expr[bool] | None = None
+    agg_order_by: Sequence[OrderSpec] = ()
+    within_group: Sequence[OrderSpec] = ()
+
+
+_DEFAULT_FUNC_OPTIONS = FuncCallOptions()
+
+
+def build_func_expr[R = PgValue](
     name: str,
     args: Sequence[ExprArg],
     *,
-    pg_type: str | None = None,
-    distinct: bool = False,
-    filter_expr: Expr[bool] | None = None,
-    agg_order_by: Sequence[OrderSpec] = (),
-    within_group: Sequence[OrderSpec] = (),
+    options: FuncCallOptions = _DEFAULT_FUNC_OPTIONS,
 ) -> Expr[R]:
     if not _FUNC_NAME_RE.match(name):
         raise ValueError(
@@ -57,13 +68,14 @@ def make_func_expr[R = PgValue](
         )
     _check_session_safe_func(name, args)
     rust_args = tuple(_to_rust_arg(a) for a in args)
+    filter_expr = options.filter_expr
     spec = _FuncCallSpec(
         name=name,
         args=rust_args,
-        distinct=distinct,
+        distinct=options.distinct,
         filter_expr=filter_expr._rust if filter_expr is not None else None,
-        agg_order_by=tuple(agg_order_by) if agg_order_by else None,
-        within_group=tuple(within_group) if within_group else None,
+        agg_order_by=tuple(options.agg_order_by) if options.agg_order_by else None,
+        within_group=tuple(options.within_group) if options.within_group else None,
     )
     subs = _collect_subqueries(*args, filter_expr)
     if subs:
@@ -79,10 +91,33 @@ def make_func_expr[R = PgValue](
                     filter_expr._rust_for_search_path(sp) if filter_expr is not None else None
                 ),
             ).to_rust(),
-            pg_type=pg_type,
+            pg_type=options.pg_type,
             func=spec,
         )
-    return Expr(spec.to_rust(), pg_type=pg_type, func=spec)
+    return Expr(spec.to_rust(), pg_type=options.pg_type, func=spec)
+
+
+def make_func_expr[R = PgValue](
+    name: str,
+    args: Sequence[ExprArg],
+    *,
+    pg_type: str | None = None,
+    distinct: bool = False,
+    filter_expr: Expr[bool] | None = None,
+    agg_order_by: Sequence[OrderSpec] = (),
+    within_group: Sequence[OrderSpec] = (),
+) -> Expr[R]:
+    return build_func_expr(
+        name,
+        args,
+        options=FuncCallOptions(
+            pg_type=pg_type,
+            distinct=distinct,
+            filter_expr=filter_expr,
+            agg_order_by=agg_order_by,
+            within_group=within_group,
+        ),
+    )
 
 
 def _resolve_lit_pg_type(pg_type: str | CustomType | TypeFormLike | None) -> str | None:
@@ -104,24 +139,38 @@ def make_lit_expr[T: PgValue](
     return Expr(RustExpr.param(value, ty), pg_type=ty, is_null_lit=value is None)
 
 
+def _to_case_rust_arg(item: object) -> RustExpr:
+    if item is None:
+        return RustExpr.null()
+    return _to_rust_arg(item)
+
+
 @overload
 def case[R: PgValue](
-    *whens: tuple[Expr[bool], TypedOperand[R]],
+    *whens: tuple[BoolPredicate, ValueExpr[R]],
+    else_: UnsetType | None = UNSET,
+    pg_type: str | CustomType | TypeFormLike | None = None,
+) -> Expr[R | None]: ...
+
+
+@overload
+def case[R: PgValue](
+    *whens: tuple[BoolPredicate, TypedOperand[R]],
+    else_: UnsetType | None = UNSET,
+    pg_type: str | CustomType | TypeFormLike | None = None,
+) -> Expr[R | None]: ...
+
+
+@overload
+def case[R: PgValue](
+    *whens: tuple[BoolPredicate, TypedOperand[R]],
     else_: TypedOperand[R],
     pg_type: str | CustomType | TypeFormLike | None = None,
 ) -> Expr[R]: ...
 
 
-@overload
-def case[R: PgValue](
-    *whens: tuple[Expr[bool], TypedOperand[R]],
-    else_: UnsetType = UNSET,
-    pg_type: str | CustomType | TypeFormLike | None = None,
-) -> Expr[R | None]: ...
-
-
 def case(
-    *whens: tuple[Expr[bool], ExprArg],
+    *whens: tuple[BoolPredicate, ExprArg],
     else_: ExprArg | UnsetType = UNSET,
     pg_type: str | CustomType | TypeFormLike | None = None,
 ) -> ExprBase:
@@ -129,8 +178,8 @@ def case(
     if not whens:
         raise ValueError("pg.case(...) requires at least one (condition, result) tuple")
     resolved_ty = _resolve_lit_pg_type(pg_type)
-    rust_whens = [(cond._rust, _to_rust_arg(val)) for cond, val in whens]
-    rust_else = None if isinstance(else_, UnsetType) else _to_rust_arg(else_)
+    rust_whens = [(cond._to_rust_value(), _to_case_rust_arg(val)) for cond, val in whens]
+    rust_else = None if isinstance(else_, UnsetType) else _to_case_rust_arg(else_)
     return _make_expr(
         RustExpr.case(rust_whens, rust_else),
         *(item for pair in whens for item in pair),
@@ -138,8 +187,8 @@ def case(
         pg_type=resolved_ty,
         recompile=lambda sp: RustExpr.case(
             [
-                (cond._rust_for_search_path(sp), _resolve_rust_sp(val, sp, rv))
-                for (cond, val), (_, rv) in zip(whens, rust_whens, strict=True)
+                (_resolve_rust_sp(cond, sp, rc), _resolve_rust_sp(val, sp, rv))
+                for (cond, val), (rc, rv) in zip(whens, rust_whens, strict=True)
             ],
             None if rust_else is None else _resolve_rust_sp(else_, sp, rust_else),
         ),
@@ -183,8 +232,10 @@ def func[R: PgValue](
 ) -> Expr[R] | Expr[PgValue]:
     """Call any PostgreSQL function with typed `Col`/`Expr`/parameter arguments."""
     _ = returns
-    return make_func_expr(
-        name, args, pg_type=pg_type, agg_order_by=_normalize_order_by_arg(order_by)
+    return build_func_expr(
+        name,
+        args,
+        options=FuncCallOptions(pg_type=pg_type, agg_order_by=_normalize_order_by_arg(order_by)),
     )
 
 
@@ -283,7 +334,9 @@ def tuple_(
 def _multi_arg_func[R](name: str, first: ExprArg, rest: tuple[ExprArg, ...]) -> Expr[R]:
     if not rest:
         raise QueryBuildError(f"pg.{name}(...) requires at least two arguments")
-    return make_func_expr(name, (first, *rest), pg_type=_expr_pg_type(first))
+    return build_func_expr(
+        name, (first, *rest), options=FuncCallOptions(pg_type=_expr_pg_type(first))
+    )
 
 
 def coalesce[T: PgValue](
@@ -295,7 +348,7 @@ def coalesce[T: PgValue](
 
 def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]) -> Expr[T | None]:
     """Emit PostgreSQL `nullif(a, b)` returning `NULL` when `a = b`."""
-    return make_func_expr("nullif", (a, b), pg_type=_expr_pg_type(a))
+    return build_func_expr("nullif", (a, b), options=FuncCallOptions(pg_type=_expr_pg_type(a)))
 
 
 def greatest[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]:

@@ -3,7 +3,8 @@ from decimal import Decimal
 from uuid import UUID
 
 import pgdorm as pg
-from pgdorm import Col, Range
+from pgdorm import Col
+from pgdorm.model import FkOptions, Range
 from schema._types import (
     BookingChannel,
     BookingStatus,
@@ -195,13 +196,15 @@ class GuestReviewTag(DeskTable):
 
 class GuestReviewArchive(DeskTable):
     guest_review_archive_id: Col[int] = pg.pk()
-    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE, auto_index=False)
+    guest_id: Col[int] = pg.fk(
+        Guest, on_delete=pg.enums.OnDelete.CASCADE, options=FkOptions(auto_index=False)
+    )
     title: Col[str]
     score: Col[Decimal]
     archived_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class StageGuestFeed(pg.Table, temp=pg.enums.OnCommit.DROP):
     email: Col[str]
     first_name: Col[str]
     last_name: Col[str]

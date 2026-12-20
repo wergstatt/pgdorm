@@ -26,12 +26,8 @@ class Keycard(pg.Table, schema="ops"):
     keycard_batch_id: Col[int] = pg.fk(KeycardBatch, on_delete=pg.enums.OnDelete.CASCADE)
     primary_access_zone_type_id: Col[AccessZoneType] = pg.col(default=AccessZoneType.LOBBY)
     backup_access_zone_type_id: Col[AccessZoneType | None] = pg.col(default=None)
-    nfc_uid: Col[str | None] = pg.col(
-        default=None, unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT
-    )
-    printed_label: Col[str | None] = pg.col(
-        default=None, unique=True, nulls=pg.enums.UniqueNulls.DISTINCT
-    )
+    nfc_uid: Col[str | None] = pg.col(default=None, unique=pg.enums.UniqueNulls.NOT_DISTINCT)
+    printed_label: Col[str | None] = pg.col(default=None, unique=pg.enums.UniqueNulls.DISTINCT)
 
 
 async def create_and_insert_defaults(pool: pg.Pool) -> None:

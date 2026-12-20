@@ -17,6 +17,8 @@ import pytest
 from pydantic import BaseModel
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
+from pgdorm.model import Box, InfixOp, Point, xmax
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -26,6 +28,7 @@ from tests.test_support.dorm import (
     DoorEvent,
     GuestReview,
     Region,
+    SecurityShift,
     Species,
 )
 from tests.test_support.factories import seed_lisbon
@@ -353,8 +356,8 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB)
 
 
 class _PayloadModel(BaseModel):
-    label: str
-    count: int
+    label: str = "default"
+    count: int = 0
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -428,6 +431,20 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
         uid: pg.Col[UUID | None] = pg.col(default=None)
         ratio: pg.Col[float | None] = pg.col(default=None)
         tags: pg.Col[list[str] | None] = pg.col(default=None)
+        center: pg.Col[Point | None] = pg.col(default=None)
+        bounds: pg.Col[Box | None] = pg.col(default=None, index=True)
+        center_box: pg.Col[Box | None] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+        prefs: pg.Col[_PayloadModel] = pg.jsonb(default=pg.ServerDefault(sql="'{}'::jsonb"))
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (
+                pg.Generated(cls.center_box, pg.func("box", cls.center, cls.center, returns=Box)),
+            )
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Exclude((cls.bounds, "&&"), using=pg.enums.IndexMethod.GIST),)
 
     await pg_db.create_all(Region, ExtendedCodecRow)
 
@@ -439,6 +456,10 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     # TypeDecorator bound "MIXED" into PG and hydrated "mixed" back
     assert inserted.decorated == "mixed"
     assert inserted.mac == "08:00:2b:01:02:03"
+    assert inserted.prefs == _PayloadModel(label="default", count=0)
+    assert inserted.center is None
+    assert inserted.bounds is None
+    assert inserted.center_box is None
 
     # Verify TypeDecorator hydrates on .columns() AND actually stored uppercase in PostgreSQL
     hydrated_col = await pg_db.all(
@@ -522,6 +543,8 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
                 uid=uid_val,
                 ratio=2.0,
                 tags=["alpha", "beta"],
+                center=Point(2.5, -1.5),
+                bounds=Box.from_bounds(0, -5, 10, 10),
             )
         )
     )
@@ -565,3 +588,114 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert got.uid == uid_val
     assert got.ratio == 2.0
     assert got.tags == ["alpha", "beta"]
+    assert got.center == Point(2.5, -1.5)
+    assert got.bounds == Box.from_bounds(0, -5, 10, 10)
+    assert got.center_box == Box.from_bounds(2.5, -1.5, 2.5, -1.5)
+    assert got.prefs == _PayloadModel(label="default", count=0)
+
+    # Native Point/Box spatial predicates, KNN distance, batch UNNEST, Exclusion & zero drift
+    knn_dist = InfixOp("<->", returns=float)
+    overlap_hits = await pg_db.all(
+        pg.select(ExtendedCodecRow).where(
+            ExtendedCodecRow.bounds.overlaps(Box.from_bounds(5, 0, 15, 15))
+        )
+    )
+    assert len(overlap_hits) == 1
+    assert overlap_hits[0].bounds == Box.from_bounds(0, -5, 10, 10)
+    contains_pt = await pg_db.all(
+        pg.select(ExtendedCodecRow).where(ExtendedCodecRow.bounds.contains(Point(2.5, -1.5)))
+    )
+    assert len(contains_pt) == 1
+    in_box = await pg_db.all(
+        pg.select(ExtendedCodecRow).where(
+            ExtendedCodecRow.center.contained_by(Box.from_bounds(0, -5, 10, 10))
+        )
+    )
+    assert len(in_box) == 1
+    [(dist_val,)] = await pg_db.all(
+        pg.select(ExtendedCodecRow)
+        .columns(ExtendedCodecRow.center.op(knn_dist, Point(5.5, 2.5)))
+        .where(ExtendedCodecRow.center.is_not_null())
+    )
+    assert dist_val == pytest.approx(5.0)
+
+    batch_geo = await pg_db.all(
+        pg.insert_many(
+            ExtendedCodecRow,
+            [
+                ExtendedCodecRow(
+                    decorated="B1",
+                    mac="08:00:2b:01:02:05",
+                    center=Point(25, 25),
+                    bounds=Box.from_bounds(20, 20, 30, 30),
+                ),
+                ExtendedCodecRow(
+                    decorated="B2",
+                    mac="08:00:2b:01:02:06",
+                    center=Point(45, 45),
+                    bounds=Box.from_bounds(40, 40, 50, 50),
+                ),
+            ],
+        ).returning(ExtendedCodecRow)
+    )
+    assert [r.bounds for r in batch_geo] == [
+        Box.from_bounds(20, 20, 30, 30),
+        Box.from_bounds(40, 40, 50, 50),
+    ]
+    with pytest.raises(pg.ExclusionViolationError):
+        await pg_db.execute(
+            pg.insert(ExtendedCodecRow).values(
+                ExtendedCodecRow(
+                    decorated="Overlap",
+                    mac="08:00:2b:01:02:07",
+                    bounds=Box.from_bounds(25, 25, 35, 35),
+                )
+            )
+        )
+    # Schema plan against live catalog confirms zero drift for point/box and jsonb ServerDefault
+    plan = await pgm.plan_migration(pg_db, pg.Registry(Region, ExtendedCodecRow))
+    assert plan.steps == ()
+
+
+async def test_xmax_upsert_and_case_else_null_live(dorm_db: TestDB) -> None:
+    [(rid1, created1)] = await dorm_db.all(
+        pg.insert(Region)
+        .values(Region(code="XMAX", name="Initial"))
+        .on_conflict_do_update(Region.code, name="Updated")
+        .returning(Region.region_id, (xmax(Region) == 0).alias("created"))
+    )
+    [(rid2, created2)] = await dorm_db.all(
+        pg.insert(Region)
+        .values(Region(code="XMAX", name="Initial"))
+        .on_conflict_do_update(Region.code, name="Updated Again")
+        .returning(Region.region_id, (xmax(Region) == 0).alias("created"))
+    )
+    assert rid1 == rid2
+    assert created1 is True
+    assert created2 is False
+
+    r_alias = Region.alias("r")
+    [(xm_val,)] = await dorm_db.all(
+        pg.select(r_alias).columns(xmax(r_alias)).where(r_alias.region_id == rid1)
+    )
+    assert isinstance(xm_val, int)
+
+    shift = await dorm_db.one(
+        pg.insert(SecurityShift)
+        .values(SecurityShift(shift_code="NIGHT-1"))
+        .returning(SecurityShift)
+    )
+    closed = await dorm_db.one(
+        pg.update(SecurityShift)
+        .set(closed_at=pg.case((SecurityShift.shift_code == "NIGHT-1", pg.now()), else_=None))
+        .where(SecurityShift.security_shift_id == shift.security_shift_id)
+        .returning(SecurityShift)
+    )
+    assert closed.closed_at is not None
+    reopened = await dorm_db.one(
+        pg.update(SecurityShift)
+        .set(closed_at=pg.case((SecurityShift.shift_code == "OTHER", pg.now()), else_=None))
+        .where(SecurityShift.security_shift_id == shift.security_shift_id)
+        .returning(SecurityShift)
+    )
+    assert reopened.closed_at is None

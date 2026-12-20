@@ -25,8 +25,26 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
     bad_commit: Any = "drop"
     with pytest.raises(TypeError, match="OnCommit"):
 
-        class BadTemp(pg.Table, temp=True, on_commit=bad_commit):
+        class BadTemp(pg.Table, temp=bad_commit):
             code: pg.Col[str]
+
+    with pytest.raises(TypeError, match="OnCommit"):
+
+        class BadTempBool(pg.Table, temp=True):  # ty: ignore[invalid-argument-type]
+            code: pg.Col[str]
+
+    bad_defer: Any = "deferred"
+    with pytest.raises(TypeError, match="DeferMode"):
+        pg.fk(Region, on_delete=pg.enums.OnDelete.NO_ACTION, defer=bad_defer)
+    with pytest.raises(TypeError, match="DeferMode"):
+        pg.self_fk(on_delete=pg.enums.OnDelete.NO_ACTION, defer=bad_defer)
+    with pytest.raises(TypeError, match="DeferMode"):
+        pg.ForeignKey(
+            (Region.code,),
+            (Region.region_id,),
+            on_delete=pg.enums.OnDelete.NO_ACTION,
+            defer=bad_defer,
+        )
 
     bad_gen: Any = "stored"
     with pytest.raises(TypeError, match="GeneratedMode"):

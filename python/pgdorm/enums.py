@@ -12,6 +12,7 @@ __all__ = [
     "CheckStatus",
     "ConstraintKind",
     "DefaultPrivilegeObject",
+    "DeferMode",
     "ExtractField",
     "FrameBoundKind",
     "FrameOffsetDir",
@@ -63,6 +64,22 @@ class OnDelete(StrEnum):
     CASCADE = "cascade"
     SET_NULL = "set_null"
     SET_DEFAULT = "set_default"
+
+
+class DeferMode(StrEnum):
+    """FK deferrability mode (`NOT DEFERRABLE`, `INITIALLY IMMEDIATE`, `INITIALLY DEFERRED`)."""
+
+    NOT_DEFERRABLE = "not_deferrable"
+    IMMEDIATE = "immediate"
+    DEFERRED = "deferred"
+
+    @property
+    def is_deferrable(self) -> bool:
+        return self is not DeferMode.NOT_DEFERRABLE
+
+    @property
+    def is_initially_deferred(self) -> bool:
+        return self is DeferMode.DEFERRED
 
 
 class OnCommit(StrEnum):

@@ -18,6 +18,7 @@ from pgdorm.model._expr._expr_ops import (
     resolve_arith_pg_types,
     resolve_cmp_param_pg_type,
 )
+from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._types import CustomType, Range, resolve_pg_type
 from pgdorm.model._expr._types_custom import (
     InfixOp,
@@ -398,12 +399,28 @@ def _resolve_rust_sp(val: object, search_path: str | None, fallback: RustExpr) -
 def _resolve_contains_rhs(
     lhs_pg: str | None, other: object, fallback_rhs: Callable[[], RustExpr]
 ) -> RustExpr:
+    if lhs_pg == "custom:box":
+        if isinstance(other, Point):
+            return RustExpr.cast(RustExpr.param(str(other), "custom:point"), "point")
+        if isinstance(other, ParamRefBase) and other.pg_type == "custom:point":
+            return RustExpr.cast(RustExpr.param_slot(other.name, "custom:point"), "point")
     elem_pg = _RANGE_ELEM_PG_TYPE.get((lhs_pg or "").removeprefix("custom:").upper())
     if elem_pg is not None and not (
         isinstance(other, (ParamRefBase, ExprBase, Range)) or hasattr(other, "_to_rust_value")
     ):
         # typing-boundary: range containment scalar operand verified by PG range element type
         return RustExpr.param(other, elem_pg)  # ty: ignore[invalid-argument-type]
+    return fallback_rhs()
+
+
+def _resolve_contained_by_rhs(
+    lhs_pg: str | None, other: object, fallback_rhs: Callable[[], RustExpr]
+) -> RustExpr:
+    if lhs_pg == "custom:point":
+        if isinstance(other, Box):
+            return RustExpr.cast(RustExpr.param(str(other), "custom:box"), "box")
+        if isinstance(other, ParamRefBase) and other.pg_type == "custom:box":
+            return RustExpr.cast(RustExpr.param_slot(other.name, "custom:box"), "box")
     return fallback_rhs()
 
 
