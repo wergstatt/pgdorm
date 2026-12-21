@@ -335,9 +335,13 @@ def _run_cli(
                 flush=True,
             )
             t0 = time.monotonic()
-            results = run_dag(
-                tasks, max_weight=max(3, cpus), fail_fast=fail_fast, on_result=_print_result
-            )
+            try:
+                results = run_dag(
+                    tasks, max_weight=max(3, cpus), fail_fast=fail_fast, on_result=_print_result
+                )
+            finally:
+                for stray in REPO_ROOT.glob("default_*.profraw"):
+                    stray.unlink(missing_ok=True)
             return _print_summary(results, time.monotonic() - t0)
 
 
