@@ -24,17 +24,8 @@
   gap: 0.45rem;
 }
 
-.dorm-bbar__group[hidden],
-.dorm-bbar__sep[hidden] {
+.dorm-bbar__group[hidden] {
   display: none;
-}
-
-.dorm-bbar__sep {
-  font-size: 1rem;
-  font-weight: 700;
-  color: var(--dorm-muted);
-  user-select: none;
-  line-height: 1;
 }
 
 .dorm-bbar__label {
@@ -71,7 +62,7 @@
     box-shadow 0.14s ease;
 }
 
-.dorm-bbar__btn:hover:not(:disabled) {
+.dorm-bbar__btn:hover:not(:disabled):not([aria-checked="true"]) {
   border-color: color-mix(in srgb, var(--dorm-primary) 50%, transparent);
   background: color-mix(in srgb, var(--dorm-primary) 10%, transparent);
   color: var(--dorm-primary);

@@ -522,9 +522,7 @@
     });
     const showScale = state.metric !== "rtts";
     const scaleGroup = document.querySelector(".dorm-bbar__scale");
-    const scaleSep = document.querySelector('[data-bench-sep="scale"]');
     if (scaleGroup) scaleGroup.hidden = !showScale;
-    if (scaleSep) scaleSep.hidden = !showScale;
     document.querySelectorAll("[data-bench-scale]").forEach((btn) => {
       btn.setAttribute("aria-checked", String(btn.dataset.benchScale === state.scale));
       btn.disabled = !showScale;
@@ -532,9 +530,7 @@
 
     const showLat = state.metric === "duration";
     const latGroup = document.querySelector(".dorm-bbar__lat");
-    const latSep = document.querySelector('[data-bench-sep="latency"]');
     if (latGroup) latGroup.hidden = !showLat;
-    if (latSep) latSep.hidden = !showLat;
     const pos = latencyToPos(state.latency);
     document.querySelectorAll("[data-bench-latency-slider]").forEach((sl) => {
       sl.value = String(pos);

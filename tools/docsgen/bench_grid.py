@@ -131,10 +131,6 @@ def _radio(attr: str, val: str, label: str, *, checked: bool = False) -> str:
     )
 
 
-def _sep(key: str) -> str:
-    return f'<span class="dorm-bbar__sep" data-bench-sep="{key}" aria-hidden="true">&rsaquo;</span>'
-
-
 def toolbar_html() -> str:
     metrics = "".join(
         [
@@ -174,11 +170,11 @@ def toolbar_html() -> str:
         '<div class="dorm-bbar" role="region" aria-label="Benchmark chart controls">'
         '<div class="dorm-bbar__group" role="radiogroup" aria-label="Benchmark metric">'
         '<span class="dorm-bbar__label">Metric</span>'
-        f'<div class="dorm-bbar__track">{metrics}</div></div>{_sep("scale")}'
+        f'<div class="dorm-bbar__track">{metrics}</div></div>'
         '<div class="dorm-bbar__group dorm-bbar__scale" role="radiogroup" '
         'aria-label="Benchmark scale">'
         '<span class="dorm-bbar__label">Scale</span>'
-        f'<div class="dorm-bbar__track">{scales}</div></div>{_sep("latency")}'
+        f'<div class="dorm-bbar__track">{scales}</div></div>'
         '<div class="dorm-bbar__group dorm-bbar__lat" aria-label="Network round-trip latency">'
         '<span class="dorm-bbar__label">Latency</span>'
         f"{lat_slider}</div>"
