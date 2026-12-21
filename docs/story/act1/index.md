@@ -28,7 +28,7 @@ Three house rules make the schema boring in the best way:
 
 - **Every table has a `<table_name>_id` primary key.** `guest_id`, `room_id`, `dormitory_id`. You never have to guess which `id` a join refers to, and pgdorm can write `JOIN … USING (guest_id)` for you.
 - **Lookup values live in `TypeTable`s, never in strings.** `SpeciesType`, `RoomCategoryType` and `LoyaltyTierType` are real tables seeded from Python enums, and every reference to them is a foreign key.
-- **No raw SQL.** Tables, constraints, defaults and indexes are all typed Python, compiled to SQL by pgdorm's Rust compiler.
+- **Typed end to end.** Tables, constraints, defaults and indexes are all typed Python, compiled to SQL by pgdorm's Rust compiler.
 
 <!-- dorm:schema SpeciesType, Dormitory, Room, Guest -->
 ```python title="examples/schema/ · SpeciesType, Dormitory, Room, Guest"

@@ -23,7 +23,7 @@ class DormWithRooms:
 
 
 async def paginate_guest_directory(pool: pg.Pool) -> None:
-    # Page 1: deterministic tie-breaker on `(last_name, guest_id)` matches `idx_guest_directory`.
+    # Page 1: deterministic tie-breaker on `(last_name, guest_id)` matches the composite index.
     page1 = await pool.all(
         pg.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc()).limit(2)
     )

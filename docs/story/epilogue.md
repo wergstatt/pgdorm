@@ -5,7 +5,7 @@
 >
 > **🐘 Jumbo (happy):** Splendid night's rest! Not a single double booking, my loyalty points updated immediately, and my suitcase arrived intact.
 >
-> **🦛 Otis (happy):** Seventeen shifts, zero raw SQL strings, and look at `pg_stat_statements` — spotless.
+> **🦛 Otis (happy):** Seventeen shifts, fully typed queries end to end, and look at `pg_stat_statements` — spotless.
 >
 > **👩‍💻 Maya (happy):** Remember when the spreadsheet crashed under Bram? We've come a long way since 23:45.
 >

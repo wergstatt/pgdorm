@@ -218,7 +218,7 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
 - `Select.include(...)` + `.into(BookingFolio)` compiles each 1:N child collection (`Charge` and `BookingGuest`) into an isolated `CROSS JOIN LATERAL` `jsonb_agg(jsonb_build_array(...))` subquery — fetching bookings, charges, and co-travellers in **1 round trip** with zero Cartesian explosion.
 
 > [!TIP]
-> **💡 Why `auto_index_fk` matters for joins**
+> **💡 Why `FkOptions(auto_index=True)` matters for joins**
 >
 > Every foreign key in `examples/schema/__init__.py` automatically gets a B-tree index unless it's already covered by the leftmost prefix of a primary key or `UNIQUE` constraint. If you ever join over an unindexed foreign key, pgdorm raises `JoinLintError` at compile time unless you explicitly opt in with `.allow_seq_scan(reason="...")`.
 

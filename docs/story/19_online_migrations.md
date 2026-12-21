@@ -78,7 +78,7 @@ class Guest(DeskTable, comment="Registered elephant guests across all dormitorie
 
 ## 2. Plan, inspect hazards, apply online, and verify zero drift
 
-All migration primitives live in `pgdorm.migrate` (intentionally separated from the runtime query surface on root `pgdorm`):
+All migration primitives live in the dedicated `pgdorm.migrate` namespace:
 
 <!-- dorm:code online_migrations#evolve_schema_online -->
 ```python title="examples/online_migrations.py · evolve_schema_online" hl_lines="7 13 65 79 97"
@@ -410,7 +410,7 @@ ORDER BY extname ASC;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> After `evolve_schema_online` finishes, try updating Jumbo's badge with `tusk_span_cm=-5`. Watch PostgreSQL's newly validated `badge_tusk_positive` constraint reject it with `pg.CheckViolationError`.
+> After `evolve_schema_online` finishes, try updating Jumbo's badge with `tusk_span_cm=-5`. Watch PostgreSQL's newly validated `ck__guest__tusk_positive` constraint reject it with `pg.CheckViolationError`.
 
 > [!TIP]
 > **🏗️ Want the full 8-chapter migration story?**

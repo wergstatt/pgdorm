@@ -26,7 +26,7 @@ FLOOR_LAYOUT = (
 
 
 async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
-    # Create the Lisbon dormitory and bulk-insert all 12 rooms via UNNEST in one transaction.
+    # Create the Lisbon dormitory and insert all 12 rooms in one transaction (multi-row VALUES).
     async with pool.transaction() as tx:
         dorm = await tx.one(
             pg.insert(Dormitory)

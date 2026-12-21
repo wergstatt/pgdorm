@@ -109,7 +109,7 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
 
 ## 3. Arrays and a partial index for the mud-spa search
 
-Room 302 is closed for floor reinforcement. The `Room` table declares a **partial index**, `idx_room_available_by_category`, that only covers rooms in service, plus a `TEXT[]` column of amenities:
+Room 302 is closed for floor reinforcement. The `Room` table declares an unnamed **partial index** (`pg.Index(cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false())`) that only covers rooms in service, plus a `TEXT[]` column of amenities:
 
 <!-- dorm:schema Room -->
 ```python title="examples/schema/ · Room"
@@ -243,9 +243,9 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
 >
 > PostgreSQL has native `ENUM` types, but adding or renaming a value is a schema migration, and other tables can't hold extra columns about each value. A TypeTable is a plain table: it can carry descriptions or sort orders, it's joined like any other table, and pgdorm keeps it in sync with your `IntEnum` every time `create_all()` runs. TypeTable keys default to `INTEGER`; regular entity keys default to `BIGINT` identities.
 
-## 3. Extension & custom PostgreSQL types (`pg.CustomType`)
+## 4. Extension & custom PostgreSQL types (`pg.CustomType`)
 
-When your schema uses a PostgreSQL extension type (`citext`, `ltree`, `vector(384)`, or a custom `DOMAIN`), wrap the Python carrier type in `Annotated[..., pg.CustomType(pg_type="<pg_type>")]`. Here `DirectoryEntry` is a standalone custom-type side example (not part of the core Dormitory schema):
+When your schema uses a PostgreSQL extension type (`citext`, `ltree`, `vector(384)`, or a custom `DOMAIN`), wrap the Python carrier type in `Annotated[..., pg.CustomType(pg_type="<pg_type>")]`:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story04_custom_type -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · story04_custom_type"

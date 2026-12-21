@@ -153,8 +153,8 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
 **What just happened**
 
 - `CardPayment`, `BankTransfer`, and `VoucherPayment` all live in the single `payment` table. pgdorm generates `CHECK` constraints guaranteeing that a `CARD` row has `card_last4 IS NOT NULL` while `iban` and `voucher_code` are `NULL` (and likewise for the other variants).
-- `pg.select(Payment)` returns a heterogeneous Python list containing actual `CardPayment`, `BankTransfer`, and `VoucherPayment` instances — hydrated straight from the `payment_method_id` discriminator!
-- `pg.select(CardPayment)` automatically injects `WHERE "payment_method_id" = $1`, so you never forget the discriminator filter.
+- `pg.select(Payment)` returns a heterogeneous Python list containing actual `CardPayment`, `BankTransfer`, and `VoucherPayment` instances — hydrated straight from the `payment_method_type_id` discriminator!
+- `pg.select(CardPayment)` automatically injects `WHERE "payment_method_type_id" = $1`, so you never forget the discriminator filter.
 - Joining `PaymentMethodType` lets reports print human-readable codes (`card`, `transfer`, `voucher`) backed by a real foreign key.
 
 ## 3. Single-table tasks with polymorphic queries
@@ -436,7 +436,7 @@ FROM ops.room_fixture;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Open the wire transcript above and find the `CREATE TABLE "payment"` setup in `examples/__wire__/inheritance_payments_tasks.sql`. Look at the disjoint `CHECK` constraints pgdorm generated automatically for each payment variant.
+> Open `examples/__wire__/inheritance_payments_tasks.sql` to inspect the full `CREATE TABLE "payment"` setup and the disjoint `CHECK` constraints pgdorm generated automatically for each payment variant.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/models/inheritance/test_inheritance.py`](../../tests/integration/models/inheritance/test_inheritance.py) · [`tests/integration/models/grid/test_grid.py`](../../tests/integration/models/grid/test_grid.py) (live PostgreSQL test suites & snapshots)
