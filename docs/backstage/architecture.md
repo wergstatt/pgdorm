@@ -37,11 +37,12 @@ Generated deterministically offline from `pgdorm.codegraph.extract_repository` (
 | :--- | :--- |
 | Subpackages flow strictly downward (codegraph > testing > typing > migrate > runtime > query > model > enums) | `layers` |
 | pgdorm.model sub-layers flow strictly downward (_schema > _rules > _fields > _expr) | `layers` |
-| pgdorm.query sub-layers flow strictly downward (_compile > _ast > _clauses) | `layers` |
+| pgdorm.query sub-layers flow strictly downward (_internal > _compile > _ast > _clauses) | `layers` |
 | pgdorm.runtime sub-layers flow strictly downward (_pool > _exec > _sql_cov > _primitives) | `layers` |
 | pgdorm.migrate sub-layers flow strictly downward (_cli > _exec > _plan > _catalog > enums) | `layers` |
 | pgdorm.codegraph sub-layers flow strictly downward (__main__ > _cli > _query > _sync > _schema > _extract) | `layers` |
 | Private `_modules` are imported only inside their own package (cross-package imports use facades) | `private modules` |
+| pgdorm.query._internal is only imported by pgdorm.runtime and pgdorm.migrate | `protected` |
 | No import cycles between sibling modules at any depth | `acyclic siblings` |
 | pgdorm.testing builds only on the root `pgdorm` and `pgdorm.typing` facades | `forbidden` |
 | Only pgdorm.testing and pgdorm.codegraph import the root `pgdorm` facade (no internal module reaches back up) | `protected` |
@@ -121,14 +122,15 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._catalog` | 18 | `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
 | `migrate.enums` | 1 | `enums` | 4 | 0.20 |
 | `runtime` | 1 | `runtime._pool`, `runtime._exec`, `runtime._sql_cov`, `runtime._primitives`, `_pgdorm` | 8 | 0.38 |
-| `runtime._pool` | 7 | `runtime._exec`, `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.86 |
-| `runtime._exec` | 13 | `runtime._sql_cov`, `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.75 |
-| `runtime._sql_cov` | 12 | `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.71 |
-| `runtime._primitives` | 8 | `query`, `model`, `_pgdorm` | 4 | 0.43 |
-| `query` | 1 | `query._compile`, `query._ast`, `query._clauses`, `model`, `_pgdorm` | 11 | 0.31 |
-| `query._compile` | 11 | `query._ast`, `query._clauses`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
-| `query._ast` | 9 | `query._clauses`, `model`, `enums`, `_pgdorm` | 2 | 0.67 |
-| `query._clauses` | 17 | `model`, `enums`, `_pgdorm` | 3 | 0.50 |
+| `runtime._pool` | 7 | `runtime._exec`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_pgdorm` | 1 | 0.88 |
+| `runtime._exec` | 13 | `runtime._sql_cov`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
+| `runtime._sql_cov` | 12 | `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_pgdorm` | 2 | 0.75 |
+| `runtime._primitives` | 8 | `query`, `query._internal`, `model`, `_pgdorm` | 4 | 0.50 |
+| `query` | 1 | `query._compile`, `query._ast`, `query._clauses`, `model` | 11 | 0.27 |
+| `query._internal` | 1 | `query._compile`, `query._ast`, `query._clauses` | 4 | 0.43 |
+| `query._compile` | 11 | `query._ast`, `query._clauses`, `model`, `enums`, `_pgdorm` | 2 | 0.71 |
+| `query._ast` | 9 | `query._clauses`, `model`, `enums`, `_pgdorm` | 3 | 0.57 |
+| `query._clauses` | 17 | `model`, `enums`, `_pgdorm` | 4 | 0.43 |
 | `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr`, `enums` | 16 | 0.24 |
 | `model._schema` | 12 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `model._rules` | 8 | `model._fields`, `model._expr`, `enums`, `_pgdorm` | 2 | 0.67 |
@@ -136,9 +138,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model._expr` | 16 | `enums`, `_pgdorm` | 4 | 0.33 |
 | `enums` | 1 | — | 19 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (101), `pgdorm.model` (94), `pgdorm.enums` (87), `pgdorm.migrate._catalog` (50), `pgdorm.query` (49).
+**Most imported from other packages:** `pgdorm._pgdorm` (100), `pgdorm.model` (94), `pgdorm.enums` (87), `pgdorm.migrate._catalog` (50), `pgdorm.query` (48).
 
-**Widest importers:** `pgdorm.migrate._catalog` (15), `pgdorm.model._expr` (14), `pgdorm.query._clauses` (14), `pgdorm.runtime._exec` (13), `pgdorm.runtime._exec._scoped` (13).
+**Widest importers:** `pgdorm.migrate._catalog` (15), `pgdorm.model._expr` (14), `pgdorm.query._clauses` (14), `pgdorm.runtime._exec._scoped` (14), `pgdorm.runtime._exec` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates

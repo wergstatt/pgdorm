@@ -70,7 +70,7 @@
     "fan_in": [
       [
         "pgdorm._pgdorm",
-        101
+        100
       ],
       [
         "pgdorm.model",
@@ -86,7 +86,7 @@
       ],
       [
         "pgdorm.query",
-        49
+        48
       ]
     ],
     "fan_out": [
@@ -103,11 +103,11 @@
         14
       ],
       [
-        "pgdorm.runtime._exec",
-        13
+        "pgdorm.runtime._exec._scoped",
+        14
       ],
       [
-        "pgdorm.runtime._exec._scoped",
+        "pgdorm.runtime._exec",
         13
       ]
     ],
@@ -395,7 +395,7 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm.migrate.enums",
-        10
+        9
       ],
       [
         "pgdorm.migrate._plan",
@@ -504,11 +504,6 @@
       ],
       [
         "pgdorm.query",
-        "pgdorm._pgdorm",
-        1
-      ],
-      [
-        "pgdorm.query",
         "pgdorm.model",
         1
       ],
@@ -588,6 +583,21 @@
         9
       ],
       [
+        "pgdorm.query._internal",
+        "pgdorm.query._ast",
+        1
+      ],
+      [
+        "pgdorm.query._internal",
+        "pgdorm.query._clauses",
+        1
+      ],
+      [
+        "pgdorm.query._internal",
+        "pgdorm.query._compile",
+        1
+      ],
+      [
         "pgdorm.runtime",
         "pgdorm._pgdorm",
         1
@@ -630,7 +640,12 @@
       [
         "pgdorm.runtime._exec",
         "pgdorm.query",
-        12
+        11
+      ],
+      [
+        "pgdorm.runtime._exec",
+        "pgdorm.query._internal",
+        11
       ],
       [
         "pgdorm.runtime._exec",
@@ -664,6 +679,11 @@
       ],
       [
         "pgdorm.runtime._pool",
+        "pgdorm.query._internal",
+        2
+      ],
+      [
+        "pgdorm.runtime._pool",
         "pgdorm.runtime._exec",
         4
       ],
@@ -688,6 +708,11 @@
         2
       ],
       [
+        "pgdorm.runtime._primitives",
+        "pgdorm.query._internal",
+        1
+      ],
+      [
         "pgdorm.runtime._sql_cov",
         "pgdorm._pgdorm",
         5
@@ -705,6 +730,11 @@
       [
         "pgdorm.runtime._sql_cov",
         "pgdorm.query",
+        5
+      ],
+      [
+        "pgdorm.runtime._sql_cov",
+        "pgdorm.query._internal",
         5
       ],
       [
@@ -778,6 +808,7 @@
       "pgdorm.query._ast": 9,
       "pgdorm.query._clauses": 17,
       "pgdorm.query._compile": 11,
+      "pgdorm.query._internal": 1,
       "pgdorm.runtime": 1,
       "pgdorm.runtime._exec": 13,
       "pgdorm.runtime._pool": 7,

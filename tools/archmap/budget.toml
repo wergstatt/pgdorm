@@ -56,18 +56,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 # automatically shrunk by `tools/archmap update` as tutorials cover more symbols.
 [unreferenced_public_api]
 "pgdorm" = [
-  "AdminShutdownError",
-  "Float4",
-  "InsufficientPrivilegeError",
-  "LockNotAvailableError",
-  "PgdormError",
-  "QueryCanceledError",
-  "ReadOnlyTransactionError",
-  "RetryablePgError",
-  "SubtransactionLimitError",
-  "Timestamp",
-  "TooManyRequestsError",
-  "TsQuery",
   "cube",
   "current_date",
   "extract",
@@ -90,7 +78,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
   "DropSchema",
   "HazardLevel",
   "LockMode",
-  "MigrationOp",
   "PartitionSnapshot",
   "RenameConstraint",
   "RenameIndex",
