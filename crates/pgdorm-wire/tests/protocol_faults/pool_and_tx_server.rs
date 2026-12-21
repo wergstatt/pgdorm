@@ -16,36 +16,7 @@ pub(super) async fn spawn_pool_exec_fault_server() -> (u16, tokio::task::JoinHan
                 let mut in_tx = false;
                 let mut stale_once = false;
 
-                loop {
-                    let mut hdr = [0u8; 5];
-                    if s.read_exact(&mut hdr).await.is_err() {
-                        break;
-                    }
-                    let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-                    let mut body = vec![0u8; len - 4];
-                    if s.read_exact(&mut body).await.is_err() {
-                        break;
-                    }
-                    // Collect every frontend message up to Sync ('S') or Flush ('H')
-                    let mut msgs: Vec<(u8, Vec<u8>)> = vec![(hdr[0], body)];
-                    if hdr[0] != b'Q' && hdr[0] != b'S' && hdr[0] != b'H' {
-                        loop {
-                            let mut h2 = [0u8; 5];
-                            if s.read_exact(&mut h2).await.is_err() {
-                                return;
-                            }
-                            let l2 = i32::from_be_bytes([h2[1], h2[2], h2[3], h2[4]]) as usize;
-                            let mut b2 = vec![0u8; l2 - 4];
-                            if s.read_exact(&mut b2).await.is_err() {
-                                return;
-                            }
-                            let tag = h2[0];
-                            msgs.push((tag, b2));
-                            if tag == b'S' || tag == b'H' {
-                                break;
-                            }
-                        }
-                    }
+                while let Some(msgs) = read_batch_msgs(&mut s, true).await {
                     let mut resp = Vec::new();
                     let mut failed = false;
                     let mut cur_sql = String::new();

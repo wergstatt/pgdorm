@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use pgdorm_wire::{PgConfig, PgConn, TargetSessionAttrs, WireError};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 
 use crate::harness::*;
 
@@ -159,12 +159,7 @@ fn scram_rejects_auth_ok_and_ready_for_query_without_sasl_final() {
                 s.write_all(&frame).await.unwrap();
 
                 // Read client SASLInitialResponse ('p')
-                let mut hdr = [0u8; 5];
-                s.read_exact(&mut hdr).await.unwrap();
-                assert_eq!(hdr[0], b'p');
-                let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-                let mut body = vec![0u8; len - 4];
-                s.read_exact(&mut body).await.unwrap();
+                let _ = read_sasl_msg(&mut s).await;
 
                 // Skip AuthenticationSaslFinal and send AuthenticationOk or ReadyForQuery directly!
                 let mut reply = Vec::new();
@@ -194,42 +189,6 @@ fn scram_rejects_auth_ok_and_ready_for_query_without_sasl_final() {
 #[test]
 fn oauthbearer_sasl_happy_path_provider_discovery_and_protocol_rejections() {
     block_on(async {
-        // Helper to read one framed frontend message ('p')
-        async fn read_sasl_msg(s: &mut TcpStream) -> Vec<u8> {
-            let mut hdr = [0u8; 5];
-            s.read_exact(&mut hdr).await.unwrap();
-            assert_eq!(hdr[0], b'p');
-            let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-            let mut body = vec![0u8; len - 4];
-            s.read_exact(&mut body).await.unwrap();
-            body
-        }
-        fn sasl_offer(mechs: &[&str]) -> Vec<u8> {
-            let mut p = 10i32.to_be_bytes().to_vec();
-            for m in mechs {
-                p.extend_from_slice(m.as_bytes());
-                p.push(0);
-            }
-            p.push(0);
-            let mut out = Vec::new();
-            put_msg(&mut out, b'R', &p);
-            out
-        }
-        fn sasl_continue(data: &[u8]) -> Vec<u8> {
-            let mut p = 11i32.to_be_bytes().to_vec();
-            p.extend_from_slice(data);
-            let mut out = Vec::new();
-            put_msg(&mut out, b'R', &p);
-            out
-        }
-        fn sasl_final(data: &[u8]) -> Vec<u8> {
-            let mut p = 12i32.to_be_bytes().to_vec();
-            p.extend_from_slice(data);
-            let mut out = Vec::new();
-            put_msg(&mut out, b'R', &p);
-            out
-        }
-
         // 1. Happy path with static token + dynamic async provider
         for use_provider in [false, true] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

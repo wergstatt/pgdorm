@@ -7,7 +7,6 @@ use pgdorm_wire::{
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 
 use crate::harness::*;
@@ -24,38 +23,19 @@ fn stale_plan_0a000_pins_unnamed_and_retries_cleanly() {
 
             let _ = read_until_sync(&mut s).await;
             let mut ok1 = Vec::new();
-            put_msg(&mut ok1, b'1', &[]);
-            put_msg(&mut ok1, b't', &0i16.to_be_bytes());
-            ok1.extend_from_slice(&row_desc_int8_text());
-            put_msg(&mut ok1, b'2', &[]);
-            ok1.extend_from_slice(&data_row_int8_text(1, "first"));
-            ok1.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut ok1, b'3', &[]);
-            ok1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&ok1).await.unwrap();
+            push_select_int8_text_ok(&mut ok1, 1, "first");
+            write_ready_wave(&mut s, &mut ok1, b'I').await;
 
             let _ = read_until_sync(&mut s).await;
             let mut stale = Vec::new();
-            stale.extend_from_slice(&error_frame_with_routine(
-                "0A000",
-                "cached plan must not change result type",
-                "RevalidateCachedQuery",
-            ));
-            stale.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&stale).await.unwrap();
+            push_stale_plan_err(&mut stale);
+            write_ready_wave(&mut s, &mut stale, b'I').await;
 
             let _ = read_until_sync(&mut s).await;
             let mut ok2 = Vec::new();
             put_msg(&mut ok2, b'3', &[]); // CloseComplete for queued evicted statement
-            put_msg(&mut ok2, b'1', &[]);
-            put_msg(&mut ok2, b't', &0i16.to_be_bytes());
-            ok2.extend_from_slice(&row_desc_int8_text());
-            put_msg(&mut ok2, b'2', &[]);
-            ok2.extend_from_slice(&data_row_int8_text(2, "retried"));
-            ok2.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut ok2, b'3', &[]);
-            ok2.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&ok2).await.unwrap();
+            push_select_int8_text_ok(&mut ok2, 2, "retried");
+            write_ready_wave(&mut s, &mut ok2, b'I').await;
         });
 
         let mut cfg =
@@ -96,15 +76,8 @@ fn non_revalidate_0a000_does_not_retry_or_pin_unnamed() {
             assert!(tags1.contains(&b'P'));
             waves_srv.fetch_add(1, Ordering::SeqCst);
             let mut ok1 = Vec::new();
-            put_msg(&mut ok1, b'1', &[]);
-            put_msg(&mut ok1, b't', &0i16.to_be_bytes());
-            ok1.extend_from_slice(&row_desc_int8_text());
-            put_msg(&mut ok1, b'2', &[]);
-            ok1.extend_from_slice(&data_row_int8_text(1, "ok"));
-            ok1.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut ok1, b'3', &[]);
-            ok1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&ok1).await.unwrap();
+            push_select_int8_text_ok(&mut ok1, 1, "ok");
+            write_ready_wave(&mut s, &mut ok1, b'I').await;
 
             // Wave 2: Return a non-RevalidateCachedQuery 0A000 error; client MUST NOT close or retry.
             let tags2 = read_until_sync(&mut s).await;
@@ -113,14 +86,12 @@ fn non_revalidate_0a000_does_not_retry_or_pin_unnamed() {
                 "second call must reuse cached statement"
             );
             waves_srv.fetch_add(1, Ordering::SeqCst);
-            let mut err_resp = Vec::new();
-            err_resp.extend_from_slice(&error_frame_with_routine(
+            let mut err_resp = error_frame_with_routine(
                 "0A000",
                 "cannot truncate a table referenced in a foreign key constraint",
                 "ExecuteTruncateGuts",
-            ));
-            err_resp.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&err_resp).await.unwrap();
+            );
+            write_ready_wave(&mut s, &mut err_resp, b'I').await;
 
             // Wave 3: Subsequent call must STILL reuse cached named statement (not evicted/pinned unnamed).
             let tags3 = read_until_sync(&mut s).await;
@@ -135,8 +106,7 @@ fn non_revalidate_0a000_does_not_retry_or_pin_unnamed() {
             ok3.extend_from_slice(&data_row_int8_text(2, "still-cached"));
             ok3.extend_from_slice(&command_complete_frame("SELECT 1"));
             put_msg(&mut ok3, b'3', &[]);
-            ok3.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&ok3).await.unwrap();
+            write_ready_wave(&mut s, &mut ok3, b'I').await;
         });
 
         let mut cfg =
@@ -180,9 +150,7 @@ fn caller_relative_stmt_index_remaps_across_tx_and_pool_wrappers() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let srv = tokio::spawn(async move {
-            let (mut s, _) = listener.accept().await.unwrap();
-            let _ = read_startup(&mut s).await;
-            write_handshake(&mut s, "19.0").await;
+            let mut s = accept_and_handshake(&listener).await;
 
             // Wave 1: PgTx lazy BEGIN + local_settings + q0 (timeout) + q1 (fails) -> stmt_index=Some(1)
             let _ = read_wave_sqls(&mut s).await;
@@ -193,15 +161,11 @@ fn caller_relative_stmt_index_remaps_across_tx_and_pool_wrappers() {
             push_cmd_ok(&mut r1, "INSERT 0 1"); // q0
             push_cmd_ok(&mut r1, "SELECT 1"); // restore timeout
             r1.extend_from_slice(&error_frame("23505", "dup at q1"));
-            r1.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&r1).await.unwrap();
+            write_ready_wave(&mut s, &mut r1, b'E').await;
 
             // Rollback tx 1
             let _ = read_wave_sqls(&mut s).await;
-            let mut rb1 = Vec::new();
-            push_cmd_ok(&mut rb1, "ROLLBACK");
-            rb1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&rb1).await.unwrap();
+            reply_ext_cmd(&mut s, "ROLLBACK", b'I').await;
 
             // Wave 2: PgTx deferred COMMIT failure -> stmt_index=None
             let _ = read_wave_sqls(&mut s).await;
@@ -210,8 +174,7 @@ fn caller_relative_stmt_index_remaps_across_tx_and_pool_wrappers() {
             push_cmd_ok(&mut r2, "INSERT 0 1");
             push_cmd_ok(&mut r2, "INSERT 0 1");
             r2.extend_from_slice(&error_frame("23503", "deferred commit fk"));
-            r2.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r2).await.unwrap();
+            write_ready_wave(&mut s, &mut r2, b'I').await;
 
             // Wave 3: Initialize temp_k
             let _ = read_wave_sqls(&mut s).await;
@@ -219,43 +182,32 @@ fn caller_relative_stmt_index_remaps_across_tx_and_pool_wrappers() {
             push_cmd_ok(&mut r3, "BEGIN");
             push_cmd_ok(&mut r3, "CREATE TABLE");
             push_cmd_ok(&mut r3, "COMMIT");
-            r3.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r3).await.unwrap();
+            write_ready_wave(&mut s, &mut r3, b'I').await;
 
             // Wave 4a: Start tx, then Wave 4b runs [temp_k (skipped), failing_q] -> combined len 1, stmt_index=Some(1)
             let _ = read_wave_sqls(&mut s).await;
             let mut r4a = Vec::new();
             push_cmd_ok(&mut r4a, "BEGIN");
             push_cmd_ok(&mut r4a, "SELECT 1");
-            r4a.extend_from_slice(&ready_frame(b'T'));
-            s.write_all(&r4a).await.unwrap();
+            write_ready_wave(&mut s, &mut r4a, b'T').await;
 
             let _ = read_wave_sqls(&mut s).await;
-            let mut r4b = Vec::new();
-            r4b.extend_from_slice(&error_frame("23505", "dup after skipped temp"));
-            r4b.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&r4b).await.unwrap();
+            let mut r4b = error_frame("23505", "dup after skipped temp");
+            write_ready_wave(&mut s, &mut r4b, b'E').await;
 
             // Rollback tx 4
             let _ = read_wave_sqls(&mut s).await;
-            let mut rb4 = Vec::new();
-            push_cmd_ok(&mut rb4, "ROLLBACK");
-            rb4.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&rb4).await.unwrap();
+            reply_ext_cmd(&mut s, "ROLLBACK", b'I').await;
 
             // Wave 5: Probed tx with [temp_k (skipped), failing_q] -> active_items.len()==1, caller len==2 -> stmt_index=Some(1)
             let _ = read_wave_sqls(&mut s).await;
             let mut r5 = Vec::new();
             push_cmd_ok(&mut r5, "BEGIN");
             r5.extend_from_slice(&error_frame("23505", "probed dup after skipped temp"));
-            r5.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&r5).await.unwrap();
+            write_ready_wave(&mut s, &mut r5, b'E').await;
 
             let _ = read_wave_sqls(&mut s).await;
-            let mut rb5 = Vec::new();
-            push_cmd_ok(&mut rb5, "ROLLBACK");
-            rb5.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&rb5).await.unwrap();
+            reply_ext_cmd(&mut s, "ROLLBACK", b'I').await;
 
             // Wave 6: Pool exec_batch_on_guard with statement_timeout_ms: user query fails -> Some(1)
             let _ = read_wave_sqls(&mut s).await;
@@ -265,28 +217,20 @@ fn caller_relative_stmt_index_remaps_across_tx_and_pool_wrappers() {
             push_cmd_ok(&mut r6, "INSERT 0 1"); // q0
             push_cmd_ok(&mut r6, "SELECT 1"); // restore timeout
             r6.extend_from_slice(&error_frame("23505", "pool batch dup"));
-            r6.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&r6).await.unwrap();
+            write_ready_wave(&mut s, &mut r6, b'E').await;
 
             let _ = read_wave_sqls(&mut s).await;
-            let mut rb6 = Vec::new();
-            push_cmd_ok(&mut rb6, "ROLLBACK");
-            rb6.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&rb6).await.unwrap();
+            reply_ext_cmd(&mut s, "ROLLBACK", b'I').await;
 
             // Wave 7: Pool exec_batch_on_guard control failure (save timeout) -> None
             let _ = read_wave_sqls(&mut s).await;
             let mut r7 = Vec::new();
             push_cmd_ok(&mut r7, "BEGIN");
             r7.extend_from_slice(&error_frame("57014", "timeout wrapper err"));
-            r7.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&r7).await.unwrap();
+            write_ready_wave(&mut s, &mut r7, b'E').await;
 
             let _ = read_wave_sqls(&mut s).await;
-            let mut rb7 = Vec::new();
-            push_cmd_ok(&mut rb7, "ROLLBACK");
-            rb7.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&rb7).await.unwrap();
+            reply_ext_cmd(&mut s, "ROLLBACK", b'I').await;
         });
 
         let cfg = PgConfig::from_dsn(

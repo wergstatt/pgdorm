@@ -12,6 +12,7 @@ mod copy_in;
 mod copy_in_cancel;
 mod framing_and_cancel;
 mod harness;
+mod harness_replies;
 mod listener_reconnect;
 mod pipeline_and_retries;
 mod pipeline_reconcile;

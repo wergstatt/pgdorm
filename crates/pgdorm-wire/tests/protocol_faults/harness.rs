@@ -6,6 +6,8 @@ use pgdorm_compiler::{compile_raw, CompiledQuery};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+pub(crate) use crate::harness_replies::*;
+
 pub(crate) fn block_on<F: Future>(f: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -155,22 +157,11 @@ pub(crate) async fn read_startup(stream: &mut TcpStream) -> Vec<u8> {
 }
 
 pub(crate) async fn read_until_sync(stream: &mut TcpStream) -> Vec<u8> {
-    let mut tags = Vec::new();
-    loop {
-        let mut hdr = [0u8; 5];
-        if stream.read_exact(&mut hdr).await.is_err() {
-            break;
-        }
-        let tag = hdr[0];
-        let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-        let mut body = vec![0u8; len - 4];
-        stream.read_exact(&mut body).await.unwrap();
-        tags.push(tag);
-        if tag == b'S' || tag == b'Q' {
-            break;
-        }
-    }
-    tags
+    read_wave_msgs(stream)
+        .await
+        .into_iter()
+        .map(|(tag, _)| tag)
+        .collect()
 }
 
 pub(crate) async fn write_handshake(stream: &mut TcpStream, version: &str) {
@@ -270,31 +261,11 @@ pub(crate) fn data_row_probe(bools: &[bool], attempted: Option<i64>) -> Vec<u8> 
 }
 
 pub(crate) async fn read_wave_sqls(stream: &mut TcpStream) -> Vec<String> {
-    let mut sqls = Vec::new();
-    loop {
-        let mut hdr = [0u8; 5];
-        if stream.read_exact(&mut hdr).await.is_err() {
-            break;
-        }
-        let tag = hdr[0];
-        let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-        let mut body = vec![0u8; len - 4];
-        stream.read_exact(&mut body).await.unwrap();
-        if tag == b'P' {
-            // Parse: stmt_name\0sql\0...
-            let parts: Vec<&[u8]> = body.split(|&b| b == 0).collect();
-            if parts.len() >= 2 {
-                sqls.push(String::from_utf8_lossy(parts[1]).into_owned());
-            }
-        } else if tag == b'Q' {
-            let trimmed = body.split(|&b| b == 0).next().unwrap_or(&[]);
-            sqls.push(String::from_utf8_lossy(trimmed).into_owned());
-            break;
-        } else if tag == b'S' {
-            break;
-        }
-    }
-    sqls
+    read_wave_parses(stream)
+        .await
+        .into_iter()
+        .map(|(_, sql)| sql)
+        .collect()
 }
 
 pub(crate) fn push_cmd_ok(buf: &mut Vec<u8>, tag: &str) {
@@ -328,15 +299,7 @@ pub(crate) fn push_probe_ok(buf: &mut Vec<u8>, bools: &[bool], attempted: Option
 
 pub(crate) async fn read_wave_parses(stream: &mut TcpStream) -> Vec<(String, String)> {
     let mut parses = Vec::new();
-    loop {
-        let mut hdr = [0u8; 5];
-        if stream.read_exact(&mut hdr).await.is_err() {
-            break;
-        }
-        let tag = hdr[0];
-        let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-        let mut body = vec![0u8; len - 4];
-        stream.read_exact(&mut body).await.unwrap();
+    for (tag, body) in read_wave_msgs(stream).await {
         if tag == b'P' {
             let parts: Vec<&[u8]> = body.split(|&b| b == 0).collect();
             if parts.len() >= 2 {
@@ -348,9 +311,6 @@ pub(crate) async fn read_wave_parses(stream: &mut TcpStream) -> Vec<(String, Str
         } else if tag == b'Q' {
             let trimmed = body.split(|&b| b == 0).next().unwrap_or(&[]);
             parses.push((String::new(), String::from_utf8_lossy(trimmed).into_owned()));
-            break;
-        } else if tag == b'S' {
-            break;
         }
     }
     parses
@@ -372,28 +332,13 @@ pub(crate) async fn read_pg_msg(s: &mut TcpStream) -> Option<(u8, Vec<u8>)> {
 pub(crate) async fn accept_and_handshake(listener: &TcpListener) -> TcpStream {
     let (mut s, _) = listener.accept().await.unwrap();
     let _ = read_startup(&mut s).await;
-    let mut greet = Vec::new();
-    greet.extend_from_slice(&auth_ok_frame());
-    greet.extend_from_slice(&param_status_frame("server_version", "19.0"));
-    greet.extend_from_slice(&backend_key_frame(1234, 5678));
-    greet.extend_from_slice(&ready_frame(b'I'));
-    s.write_all(&greet).await.unwrap();
+    write_handshake(&mut s, "19.0").await;
     s
 }
 
 pub(crate) async fn read_wave_msgs(stream: &mut TcpStream) -> Vec<(u8, Vec<u8>)> {
     let mut msgs = Vec::new();
-    loop {
-        let mut hdr = [0u8; 5];
-        if stream.read_exact(&mut hdr).await.is_err() {
-            break;
-        }
-        let tag = hdr[0];
-        let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-        let mut body = vec![0u8; len.saturating_sub(4)];
-        if !body.is_empty() {
-            stream.read_exact(&mut body).await.unwrap();
-        }
+    while let Some((tag, body)) = read_pg_msg(stream).await {
         msgs.push((tag, body));
         if tag == b'S' || tag == b'Q' {
             break;
