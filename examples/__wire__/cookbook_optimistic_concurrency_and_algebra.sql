@@ -3,33 +3,33 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 6
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM ops.front_desk_note
 WHERE front_desk_note_id = $1
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT front_desk_note_id, xmin
 FROM ops.front_desk_note
 WHERE front_desk_note_id = $1
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 UPDATE ops.front_desk_note
 SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 UPDATE ops.front_desk_note
 SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT number
 FROM ops.room
@@ -95,7 +95,7 @@ INTERSECT
 )
 ORDER BY number ASC
 
--- flush 6 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT bool_and(out_of_service IS FALSE) AS all_in_service, bool_or(max_weight_kg >= $1) AS has_heavy_duty, min(max_weight_kg) AS min_kg, max(max_weight_kg) AS max_kg, avg(max_weight_kg) AS avg_kg
 FROM ops.room

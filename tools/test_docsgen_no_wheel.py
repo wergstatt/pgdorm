@@ -324,3 +324,22 @@ def test_test_code_sync_strips_noqa_and_preserves_explanatory_comments() -> None
         "import asyncio\nimport os\n\nimport pgdorm as pg\n\n\nclass Guest"
     )
     assert "noqa" not in quickstart.lower()
+
+
+def test_wire_transcript_uses_unnumbered_flush_headers_and_parses_legacy() -> None:
+    from docsgen import wire
+
+    flushes = [
+        wire.Flush(rtts=1, statements=(wire.Stmt(sql="SELECT 1", rows=1),)),
+        wire.Flush(rtts=1, error="23505", statements=(wire.Stmt(sql="INSERT INTO t VALUES (1)"),)),
+    ]
+    rendered = wire.format_transcript("demo", flushes)
+    assert "\n-- flush · 1 RTT\n" in rendered
+    assert "\n-- flush · 1 RTT · error 23505\n" in rendered
+    assert "-- flush 1" not in rendered
+    assert wire.parse_transcript(rendered) == flushes
+
+    legacy = rendered.replace("-- flush · 1 RTT", "-- flush 1 · 1 RTT", 1).replace(
+        "-- flush · 1 RTT · error 23505", "-- flush 2 · 1 RTT · error 23505", 1
+    )
+    assert wire.parse_transcript(legacy) == flushes

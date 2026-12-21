@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 5
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 3 rows
 SELECT guest_id, CASE WHEN peanut_points >= $1 THEN $2 ELSE $3 END, coalesce(phone, $4), nullif(country, $5)
 FROM desk.guest
@@ -11,14 +11,14 @@ WHERE country = $6 OR peanut_points >= $7
 ORDER BY guest_id ASC
 /* op:desk.guest_branch_summary */
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 12 rows
 SELECT dormitory.code, room.number
 FROM core.dormitory
 LEFT JOIN ops.room USING (dormitory_id)
 ORDER BY dormitory.dormitory_id ASC
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -34,7 +34,7 @@ RETURNING guest_id
 -- [4]
 COMMIT
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10, u.c11, u.c12, u.c13
@@ -56,7 +56,7 @@ ON CONFLICT (email) DO UPDATE SET
   marketing_opt_in = EXCLUDED.marketing_opt_in
 RETURNING email
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN READ ONLY
 -- [2] → 1 row

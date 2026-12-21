@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 23
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 WITH dorm_stays AS (
   SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
@@ -20,13 +20,13 @@ GROUP BY dormitory.dormitory_id, dormitory.code, dorm_stays.confirmed_stays
 HAVING count(room.room_id) >= $10
 ORDER BY dormitory.code ASC
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT guest_id
 FROM desk.guest
 WHERE email = $1
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 3 rows
@@ -36,23 +36,23 @@ FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(c0, c1
 ORDER BY u.ord
 RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 affected
 INSERT INTO ops.room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 affected
 INSERT INTO desk.booking (dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5
 FROM unnest($1, $2, $3, $4, $5, $6) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, ord)
 ORDER BY u.ord
 
--- flush 6 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 COMMIT
 
--- flush 7 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 3 rows
 WITH dorm_stays AS (
   SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
@@ -69,7 +69,7 @@ GROUP BY dormitory.dormitory_id, dormitory.code, dorm_stays.confirmed_stays
 HAVING count(room.room_id) >= $10
 ORDER BY dormitory.code ASC
 
--- flush 8 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 WITH dorm_stays AS (
   SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
@@ -86,7 +86,7 @@ GROUP BY dormitory.dormitory_id, dormitory.code, dorm_stays.confirmed_stays
 HAVING count(room.room_id) >= $10
 ORDER BY dormitory.code ASC
 
--- flush 9 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -125,7 +125,7 @@ RETURNING merge_action(), t.email
 -- [6]
 COMMIT
 
--- flush 10 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -141,7 +141,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 11 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 3 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -162,7 +162,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 12 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 61 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -222,7 +222,7 @@ SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
--- flush 13 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration_record
 SET
@@ -238,7 +238,7 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
 
--- flush 14 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration_record
 SET
@@ -255,7 +255,7 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 15 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -271,7 +271,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 16 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration_record
 SET
@@ -287,7 +287,7 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
 
--- flush 17 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 2 rows
@@ -308,7 +308,7 @@ FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
 -- [7]
 COMMIT
 
--- flush 18 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 3 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -329,7 +329,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 19 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 62 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -369,7 +369,7 @@ SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2)
 
--- flush 20 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration_record
 SET
@@ -386,7 +386,7 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 21 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -394,7 +394,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 
--- flush 22 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 3 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -415,7 +415,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 23 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 62 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute

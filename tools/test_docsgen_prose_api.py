@@ -11,7 +11,9 @@ from docsgen.prose_truth_check import (
     check_stale_count_phrases,
     check_unreferenced_public_api,
 )
-from docsgen.sig_sync import render_symbol_code
+from docsgen.regions import Region
+from docsgen.sig_sync import render_sig, render_symbol_code
+from docsgen.usage_index import collect_unreferenced_public_api
 
 _FAKE_DOC = REPO_ROOT / "docs" / "guide" / "_sample.md"
 
@@ -115,20 +117,49 @@ def test_checks_module_testing_and_instance_call_kwargs() -> None:
         assert expected in joined, f"missing {expected} in:\n{joined}"
 
 
-def test_sig_sync_renders_inherited_executor_methods_on_pool_and_tx() -> None:
+def test_sig_sync_deduplicates_inherited_executor_methods_across_handles() -> None:
     pool_sig = render_symbol_code("pgdorm", "Pool")
     for method in (
         "async def one[RetT](",
         "async def all[RetT](",
-        "async def get[T: Table](",
         "async def update_versioned[T: Table](",
         "async def json_one(",
         "async def notify(",
     ):
         assert method in pool_sig, f"missing {method} from Pool signature"
+    # Read-only `_ReadExecutor` methods are rendered once on `ReadPool`, not duplicated on `Pool`.
+    assert "async def get[T: Table](" not in pool_sig
+
     read_sig = render_symbol_code("pgdorm.typing", "ReadPool")
     assert "async def one[RetT](" in read_sig
+    assert "async def get[T: Table](" in read_sig
     assert "async def update_versioned" not in read_sig
+
+    # Secondary handles skip both shared mixins and link to canonical `ReadPool`/`Pool` anchors.
+    tx_sig = render_symbol_code("pgdorm", "Transaction")
+    assert "async def update_versioned" not in tx_sig
+    assert "async def get[T: Table](" not in tx_sig
+    read_tx_sig = render_symbol_code("pgdorm.typing", "ReadTransaction")
+    assert "async def one[RetT](" not in read_tx_sig
+
+    runtime_ctx = type("_Ctx", (), {"src": REPO_ROOT / "docs/reference/runtime-and-pool.md"})()
+    tx_block = render_sig(
+        runtime_ctx, Region(kind="sig", arg="pgdorm:Transaction", body="", start=0, end=0)
+    )
+    assert "[`ReadPool`](#ReadPool) and [`Pool`](#Pool)" in tx_block
+    read_tx_block = render_sig(
+        runtime_ctx,
+        Region(kind="sig", arg="pgdorm.typing:ReadTransaction", body="", start=0, end=0),
+    )
+    assert "[`ReadPool`](#ReadPool)" in read_tx_block
+    assert "[`Pool`](#Pool)" not in read_tx_block
+
+    testing_ctx = type("_Ctx", (), {"src": REPO_ROOT / "docs/reference/typing-and-testing.md"})()
+    testdb_block = render_sig(
+        testing_ctx, Region(kind="sig", arg="pgdorm.testing:TestDB", body="", start=0, end=0)
+    )
+    assert "[`ReadPool`](runtime-and-pool.md#ReadPool)" in testdb_block
+    assert "[`Pool`](runtime-and-pool.md#Pool)" in testdb_block
 
 
 def test_sig_sync_renders_custom_init_on_dataclass_constraints() -> None:
@@ -218,6 +249,13 @@ def test_unreferenced_public_api_ratchet_catches_new_symbols(tmp_path: Path) -> 
         "cli": ("objects-check",),
     }
     assert check_unreferenced_public_api(budget, current=shrunk) == []
+
+
+def test_unreferenced_public_api_excludes_exceptions_and_type_aliases() -> None:
+    live = collect_unreferenced_public_api()
+    for excluded in ("PgdormError", "AdminShutdownError", "Float4", "Timestamp", "TsQuery"):
+        assert excluded not in live["pgdorm"]
+    assert "MigrationOp" not in live["pgdorm.migrate"]
 
 
 def test_check_readme_prose_passes_on_repo_readme() -> None:

@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 1
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT booking.reference_code, tariff_quote.nightly_rate
 FROM desk.booking

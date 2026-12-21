@@ -6,8 +6,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from docsgen.paths import REPO_ROOT
-from docsgen.reference_check import BUILTIN_DOC_PREFIXES
+from docsgen.paths import REPO_ROOT, rel_link
+from docsgen.reference_check import BUILTIN_DOC_PREFIXES, REFERENCE_DIR
 from docsgen.regions import Region
 from docsgen.test_code_sync import strip_noqa_comments
 from docsgen.usage_index import render_symbol_used_in
@@ -26,6 +26,14 @@ VALID_PACKAGES = frozenset(
 _KEEP_METHOD_DECORATORS = frozenset({"overload", "classmethod", "staticmethod", "property"})
 _ENUM_BASES = frozenset({"Enum", "IntEnum", "StrEnum"})
 _MAX_CONSTANT_LINES = 3
+_RUNTIME_REF_DOC = REFERENCE_DIR / "runtime-and-pool.md"
+_SHARED_EXECUTOR_MIXINS: frozendict[str, tuple[str, str]] = frozendict(
+    {
+        "_ReadExecutor": ("ReadPool", "ReadPool"),
+        "_WriteExecutor": ("Pool", "Pool"),
+    }
+)
+_SHARED_MIXIN_ORDER: tuple[str, ...] = ("_ReadExecutor", "_WriteExecutor")
 
 
 @cache
@@ -236,9 +244,13 @@ def _inherited_private_mixin_methods(
     def_mod: str,
     seen_methods: set[str],
     seen_classes: set[str],
+    *,
+    owner_name: str,
 ) -> list[str]:
     out: list[str] = []
     for base in _base_names(node):
+        if base in _SHARED_EXECUTOR_MIXINS and _SHARED_EXECUTOR_MIXINS[base][0] != owner_name:
+            continue
         if not (base.startswith("_") or base.endswith("Mixin")) or base in seen_classes:
             continue
         seen_classes.add(base)
@@ -258,10 +270,47 @@ def _inherited_private_mixin_methods(
         out.extend(_render_method_groups(groups, base_lines))
         out.extend(
             _inherited_private_mixin_methods(
-                base_cls, _module_name_from_path(base_path), seen_methods, seen_classes
+                base_cls,
+                _module_name_from_path(base_path),
+                seen_methods,
+                seen_classes,
+                owner_name=owner_name,
             )
         )
     return out
+
+
+def _collect_shared_mixins(
+    node: ast.ClassDef,
+    def_mod: str,
+    found: set[str],
+    seen_classes: set[str],
+) -> None:
+    for base in _base_names(node):
+        if base in seen_classes:
+            continue
+        seen_classes.add(base)
+        if base in _SHARED_EXECUTOR_MIXINS:
+            found.add(base)
+        try:
+            base_path, _, base_defs = resolve_symbol(def_mod, base)
+        except ValueError:
+            continue
+        base_cls = next((d for d in base_defs if isinstance(d, ast.ClassDef)), None)
+        if base_cls is not None:
+            _collect_shared_mixins(base_cls, _module_name_from_path(base_path), found, seen_classes)
+
+
+def _format_inherited_mixin_links(mixins: tuple[str, ...], *, src: Path | None) -> str:
+    if not mixins:
+        return ""
+    prefix = "" if src is None or src == _RUNTIME_REF_DOC else rel_link(src, _RUNTIME_REF_DOC)
+    links = [
+        f"[`{_SHARED_EXECUTOR_MIXINS[m][0]}`]({prefix}#{_SHARED_EXECUTOR_MIXINS[m][1]})"
+        for m in mixins
+    ]
+    joined = " and ".join(links)
+    return f"Inherited executor methods: see {joined}."
 
 
 def _class_methods(
@@ -269,7 +318,7 @@ def _class_methods(
 ) -> list[str]:
     groups = _collect_method_groups(node, is_protocol=is_protocol)
     return _render_method_groups(groups, lines) + _inherited_private_mixin_methods(
-        node, def_mod, set(groups), {node.name}
+        node, def_mod, set(groups), {node.name}, owner_name=node.name
     )
 
 
@@ -395,6 +444,18 @@ def render_symbol_code(pkg: str, symbol: str) -> str:
     return strip_noqa_comments(rendered)
 
 
+def _inherited_shared_mixins_for(pkg: str, symbol: str) -> tuple[str, ...]:
+    path, _, nodes = resolve_symbol(pkg, symbol)
+    first = nodes[0]
+    if not isinstance(first, ast.ClassDef):
+        return ()
+    found: set[str] = set()
+    _collect_shared_mixins(first, _module_name_from_path(path), found, {first.name})
+    return tuple(
+        m for m in _SHARED_MIXIN_ORDER if m in found and _SHARED_EXECUTOR_MIXINS[m][0] != first.name
+    )
+
+
 def render_sig(ctx: Any, region: Region) -> str:
     """Render a `<!-- dorm:sig <pkg>:<Symbol> -->` region."""
     if not region.positional:
@@ -402,6 +463,12 @@ def render_sig(ctx: Any, region: Region) -> str:
     pkg, sep, symbol = region.positional[0].partition(":")
     if not sep or not pkg or not symbol:
         raise ValueError(f"dorm:sig: invalid target `{region.positional[0]}`")
-    block = f'```python title="signature"\n{render_symbol_code(pkg, symbol)}\n```'
-    used_in = render_symbol_used_in(pkg, symbol, src=ctx.src) if hasattr(ctx, "src") else ""
-    return f"{block}\n\n{used_in}" if used_in else block
+    parts = [f'```python title="signature"\n{render_symbol_code(pkg, symbol)}\n```']
+    src = ctx.src if hasattr(ctx, "src") else None
+    if inherited := _format_inherited_mixin_links(
+        _inherited_shared_mixins_for(pkg, symbol), src=src
+    ):
+        parts.append(inherited)
+    if src is not None and (used_in := render_symbol_used_in(pkg, symbol, src=src)):
+        parts.append(used_in)
+    return "\n\n".join(parts)

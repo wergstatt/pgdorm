@@ -3,32 +3,32 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 7
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE guest_id = $1
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 UPDATE desk.guest
 SET phone = $1
 WHERE guest_id = $2
 RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE guest_id = $1
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE guest_id = $1
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 UPDATE desk.guest
 SET
@@ -38,7 +38,7 @@ SET
 WHERE guest_id = $4
 RETURNING OLD.peanut_points, NEW.peanut_points, full_name
 
--- flush 6 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -60,7 +60,7 @@ RETURNING charge_id, booking_id, charge_kind_type_id, description, quantity, uni
 -- [6]
 COMMIT
 
--- flush 7 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10, u.c11, u.c12, u.c13

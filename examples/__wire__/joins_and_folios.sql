@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 3
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 4 rows
 SELECT booking.reference_code, guest.full_name
 FROM desk.booking_guest
@@ -16,7 +16,7 @@ FROM desk.booking
 JOIN desk.guest ON booking.primary_guest_id = guest.guest_id
 ORDER BY booking.reference_code ASC
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT booking.booking_id, booking.reference_code, _inc_charges.items, _inc_members.items
 FROM desk.booking
@@ -32,7 +32,7 @@ CROSS JOIN LATERAL (
 ) AS _inc_members
 ORDER BY booking.reference_code ASC
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 3 rows
 SELECT charge_kind_type.code, charge.amount
 FROM desk.charge

@@ -3,14 +3,14 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 5
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT guest_review_id, guest_id, title, score
 FROM desk.guest_review
 WHERE score < $1
 ORDER BY guest_review_id ASC
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -20,16 +20,16 @@ FROM desk.guest_review
 WHERE score < $1
 RETURNING guest_review_archive_id, title, score
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 affected
 DELETE FROM desk.guest_review
 WHERE score < $1
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 COMMIT
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT count(*)
 FROM desk.booking

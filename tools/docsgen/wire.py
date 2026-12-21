@@ -5,7 +5,7 @@ from pathlib import Path
 
 from docsgen.paths import WIRE_DIR
 
-_FLUSH_RE = re.compile(r"^-- flush (\d+) · (\d+) RTT(?: · error (\w+))?$")
+_FLUSH_RE = re.compile(r"^-- flush(?: \d+)? · (\d+) RTT(?: · error (\w+))?$")
 _STMT_RE = re.compile(r"^-- \[(\d+)\](?: → (\d+) (rows?|affected))?$")
 _SETUP_RE = re.compile(r"^(BEGIN|COMMIT|CREATE |ALTER |COMMENT )")
 _TYPE_SEED_RE = re.compile(
@@ -49,9 +49,9 @@ def format_transcript(slug: str, flushes: list[Flush]) -> str:
         "-- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples",
         f"-- round trips: {sum(fl.rtts for fl in flushes)}",
     ]
-    for i, fl in enumerate(flushes, start=1):
+    for fl in flushes:
         err = f" · error {fl.error}" if fl.error else ""
-        lines.extend(("", f"-- flush {i} · {fl.rtts} RTT{err}"))
+        lines.extend(("", f"-- flush · {fl.rtts} RTT{err}"))
         for j, st in enumerate(fl.statements, start=1):
             lines.append(_stmt_meta(j, st))
             lines.append(st.sql.rstrip())
@@ -127,7 +127,7 @@ def parse_transcript(text: str) -> list[Flush]:
     for line in text.splitlines():
         if m := _FLUSH_RE.match(line):
             close_flush()
-            header = (int(m.group(2)), m.group(3))
+            header = (int(m.group(1)), m.group(2))
         elif m := _STMT_RE.match(line):
             close_stmt()
             count = int(m.group(2) or 0)

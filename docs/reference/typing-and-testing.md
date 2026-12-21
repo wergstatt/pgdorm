@@ -788,6 +788,8 @@ Session-scoped async context manager that creates a dedicated template database,
 class TestDB(Pool): ...
 ```
 
+Inherited executor methods: see [`ReadPool`](runtime-and-pool.md#ReadPool) and [`Pool`](runtime-and-pool.md#Pool).
+
 Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 

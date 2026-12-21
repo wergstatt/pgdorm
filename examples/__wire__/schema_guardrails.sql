@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 6
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -61,30 +61,30 @@ CREATE INDEX IF NOT EXISTS ix__keycard__backup_access_zone_type_id__awichq
 -- [11]
 COMMIT
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 INSERT INTO ops.keycard_batch
 DEFAULT VALUES
 RETURNING keycard_batch_id, created_at
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 INSERT INTO ops.keycard (keycard_batch_id, primary_access_zone_type_id, backup_access_zone_type_id, nfc_uid, printed_label)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING keycard_id, keycard_batch_id, primary_access_zone_type_id, backup_access_zone_type_id, nfc_uid, printed_label
 
--- flush 4 · 1 RTT · error 23505
+-- flush · 1 RTT · error 23505
 -- [1]
 INSERT INTO ops.keycard (keycard_batch_id, primary_access_zone_type_id, backup_access_zone_type_id, nfc_uid, printed_label)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 INSERT INTO ops.keycard (keycard_batch_id, primary_access_zone_type_id, backup_access_zone_type_id, nfc_uid, printed_label)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING keycard_id, nfc_uid
 
--- flush 6 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
