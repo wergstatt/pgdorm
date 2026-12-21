@@ -188,45 +188,6 @@ pub async fn measure_point_lookup(
     Ok(MeasuredScenario { work, memory })
 }
 
-pub async fn measure_identity_map_read(
-    db: &DatabaseConnection,
-    stats_db: Option<&DatabaseConnection>,
-    scale: &ScaleSpec,
-    server_pids: &[i32],
-) -> Result<MeasuredScenario, String> {
-    let mut ids = stay::list_stay_guest_ids(db, scale.identity_map_ids as u64).await?;
-    if ids.len() < scale.identity_map_ids {
-        ensure_stay_seeded(db, scale).await?;
-        ids = stay::list_stay_guest_ids(db, scale.identity_map_ids as u64).await?;
-    }
-    let expected = ids.len() * 3;
-    let verify = |names: &Vec<String>| {
-        if names.len() != expected || names.iter().any(|s| s.is_empty()) {
-            Err(format!("identity_map_read expected {expected} names, got {}", names.len()))
-        } else {
-            Ok(())
-        }
-    };
-    let work = measure_work(
-        scale.warmup,
-        scale.repeats,
-        server_pids,
-        || async { Ok(()) },
-        || stay::repeated_pk_service_reads(db, &ids),
-        verify,
-        || read_server_ms(stats_db),
-    )
-    .await?;
-    let memory = measure_memory(
-        expected,
-        || async { Ok(()) },
-        || stay::repeated_pk_service_reads(db, &ids),
-        verify,
-    )
-    .await?;
-    Ok(MeasuredScenario { work, memory })
-}
-
 async fn ensure_stay_seeds(db: &DatabaseConnection, scale: &ScaleSpec) -> Result<(i64, i64, i64), String> {
     if let Ok(seeds) = workflow::list_stay_workflow_seeds(db).await {
         return Ok(seeds);

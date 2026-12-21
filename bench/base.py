@@ -134,9 +134,6 @@ class OrmAdapter(ABC):
     async def point_lookup_guests_prepared(self, ids: list[int]) -> list[str]:
         raise NotImplementedError
 
-    @abstractmethod
-    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]: ...
-
     # Multi-step workflows: pipelineable 2-wave vs strictly serial chain
     @abstractmethod
     async def list_stay_workflow_seeds(self) -> tuple[int, int, int]: ...

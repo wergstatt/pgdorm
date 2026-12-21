@@ -21,7 +21,7 @@ from cyclopts import App, Parameter
 from bench.base import RLS_ROLE
 from bench.metrics import ensure_release_pgdorm
 from bench.worker import ALL_SCENARIOS, run_worker
-from pgdorm.testing import postgres_container
+from pgdorm.testing import PG19_IMAGE, postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = REPO_ROOT / "bench" / "results.json"
@@ -36,6 +36,7 @@ EXPECTED_RTTS: dict[str, int] = {
     "rls_tenant_query": 1,
     "nested_json_api": 1,
     "deep_join_graph": 2,
+    "point_lookup": 1,
     "workflow_checkin": 2,
     "workflow_escalation": 6,
 }
@@ -204,6 +205,7 @@ def _run_cli(
         return _run_check(target_dsn, check_cpu=check_cpu)
 
     with postgres_container(
+        image=PG19_IMAGE,
         password="pgdorm_bench_password",
         command="postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off",
     ) as pg_ctr:

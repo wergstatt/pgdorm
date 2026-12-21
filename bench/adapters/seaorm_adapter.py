@@ -80,7 +80,6 @@ def _scale_to_dict(cfg: ScaleConfig) -> dict[str, Any]:
         "stay_charges_per_booking": cfg.stay_charges_per_booking,
         "stay_payments_per_booking": cfg.stay_payments_per_booking,
         "point_lookup_count": cfg.point_lookup_count,
-        "identity_map_ids": cfg.identity_map_ids,
         "warmup": cfg.warmup,
         "repeats": cfg.repeats,
     }
@@ -443,10 +442,6 @@ class SeaOrmAdapter(OrmAdapter):
 
     async def point_lookup_guests(self, ids: list[int]) -> list[str]:
         rows = await self._rpc({"op": "point_lookup_guests", "ids": ids})
-        return [str(x) for x in rows]
-
-    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
-        rows = await self._rpc({"op": "repeated_pk_service_reads", "ids": ids})
         return [str(x) for x in rows]
 
     async def list_stay_workflow_seeds(self) -> tuple[int, int, int]:

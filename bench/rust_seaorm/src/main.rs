@@ -181,10 +181,6 @@ async fn dispatch(state: &mut ServerState, req: Request) -> Result<Value, String
             let names = stay::point_lookup_guests(state.db()?, &ids).await?;
             Ok(json!(names))
         }
-        Request::RepeatedPkServiceReads { ids } => {
-            let names = stay::repeated_pk_service_reads(state.db()?, &ids).await?;
-            Ok(json!(names))
-        }
         Request::ListStayWorkflowSeeds => {
             let (g, a, b) = workflow::list_stay_workflow_seeds(state.db()?).await?;
             Ok(json!([g, a, b]))

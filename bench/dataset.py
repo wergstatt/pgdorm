@@ -25,7 +25,6 @@ class ScaleConfig:
     stay_charges_per_booking: int
     stay_payments_per_booking: int
     point_lookup_count: int
-    identity_map_ids: int
     batch_sizes: tuple[int, ...]
     in_list_sizes: tuple[int, ...]
     warmup: int
@@ -52,7 +51,6 @@ SCALES: dict[str, ScaleConfig] = {
         stay_charges_per_booking=5,
         stay_payments_per_booking=1,
         point_lookup_count=1,
-        identity_map_ids=15,
         batch_sizes=(10, 23, 50, 80, 120),
         in_list_sizes=(3, 11, 25, 60, 100),
         warmup=1,
@@ -77,7 +75,6 @@ SCALES: dict[str, ScaleConfig] = {
         stay_charges_per_booking=5,
         stay_payments_per_booking=1,
         point_lookup_count=1,
-        identity_map_ids=30,
         batch_sizes=(10, 37, 100, 250, 500),
         in_list_sizes=(3, 17, 50, 120, 300),
         warmup=2,

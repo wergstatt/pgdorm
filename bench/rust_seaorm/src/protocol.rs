@@ -23,7 +23,6 @@ pub struct ScaleSpec {
     pub stay_charges_per_booking: usize,
     pub stay_payments_per_booking: usize,
     pub point_lookup_count: usize,
-    pub identity_map_ids: usize,
     pub warmup: usize,
     pub repeats: usize,
 }
@@ -86,9 +85,6 @@ pub enum Request {
         limit: u64,
     },
     PointLookupGuests {
-        ids: Vec<i64>,
-    },
-    RepeatedPkServiceReads {
         ids: Vec<i64>,
     },
     ListStayWorkflowSeeds,

@@ -248,13 +248,3 @@ class DjangoStayMixin(DjangoWorkflowMixin):
             g = guest_m.objects.get(pk=gid)
             out.append(f"{g.first_name} {g.last_name}")
         return out
-
-    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
-        _, _, _, guest_m, _, _, _, _ = build_django_stay_models()
-        out: list[str] = []
-        with transaction.atomic():
-            for _layer in range(3):
-                for gid in ids:
-                    g = guest_m.objects.get(pk=gid)
-                    out.append(f"{g.first_name} {g.last_name}")
-        return out

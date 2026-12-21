@@ -172,7 +172,7 @@ def _run_suite(
                 cmd += ["--allow-debug"]
 
             env = os.environ.copy()
-            env["PYTHONPATH"] = str(REPO_ROOT)
+            env["PYTHONPATH"] = f"{REPO_ROOT / 'python'}{os.pathsep}{REPO_ROOT}"
             subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=True)
             data = json.loads(out_path.read_text(encoding="utf-8"))
 
