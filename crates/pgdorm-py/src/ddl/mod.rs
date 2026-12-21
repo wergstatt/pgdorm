@@ -1,14 +1,14 @@
 //! Sealed PyO3 DDL handle (`RustCompiledDdl`) — Python cannot pass raw SQL strings to `execute_ddl`.
 
-mod objects;
+pub(crate) mod objects;
 mod schema_ops;
 pub(crate) mod specs;
 
-use pgdorm_compiler::{
-    compile_create_extension, compile_ddl, compile_ddl_checked, compile_rbac_ddl, DdlStmt,
-};
+use pgdorm_compiler::{compile_create_extension, compile_ddl_checked, DdlStmt};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+
+type Res = PyResult<PyCompiledDdl>;
 
 use crate::query::PyCompiledQuery;
 use crate::schema::{PyForeignKeyIrSpec, PyTableIrSpec};
@@ -24,17 +24,6 @@ pub struct PyCompiledDdl {
 }
 
 impl PyCompiledDdl {
-    pub(crate) fn from_stmt(stmt: &DdlStmt) -> Self {
-        Self {
-            sql: compile_ddl(stmt),
-        }
-    }
-
-    pub(crate) fn from_rbac_stmt(stmt: &DdlStmt) -> PyResult<Self> {
-        let sql = compile_rbac_ddl(stmt).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(Self { sql })
-    }
-
     pub(crate) fn from_checked_stmt(stmt: &DdlStmt) -> PyResult<Self> {
         let sql = compile_ddl_checked(stmt).map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(Self { sql })
@@ -62,12 +51,12 @@ impl PyCompiledDdl {
         name: String,
         columns: Vec<PyDdlColSpec>,
         checks: Vec<(String, String)>,
-    ) -> Self {
+    ) -> PyResult<Self> {
         schema_ops::create_temp_scratch(name, columns, checks)
     }
 
     #[staticmethod]
-    fn alter_column_expression(s: String, t: String, c: String, expr_sql: String) -> Self {
+    fn alter_column_expression(s: String, t: String, c: String, expr_sql: String) -> Res {
         schema_ops::alter_column_expression(s, t, c, expr_sql)
     }
 
@@ -79,7 +68,7 @@ impl PyCompiledDdl {
         columns: Vec<String>,
         range_column: String,
         is_primary_key: bool,
-    ) -> Self {
+    ) -> PyResult<Self> {
         schema_ops::add_temporal_constraint(
             schema,
             table,
@@ -105,25 +94,25 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     #[pyo3(signature = (name, template=None))]
-    fn create_database(name: String, template: Option<String>) -> Self {
+    fn create_database(name: String, template: Option<String>) -> PyResult<Self> {
         schema_ops::create_database(name, template)
     }
 
     #[staticmethod]
     #[pyo3(signature = (name, if_exists=true, force=false))]
-    fn drop_database(name: String, if_exists: bool, force: bool) -> Self {
+    fn drop_database(name: String, if_exists: bool, force: bool) -> PyResult<Self> {
         schema_ops::drop_database(name, if_exists, force)
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, if_not_exists=true))]
-    fn create_schema(schema: String, if_not_exists: bool) -> Self {
+    fn create_schema(schema: String, if_not_exists: bool) -> PyResult<Self> {
         schema_ops::create_schema(schema, if_not_exists)
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, if_exists=true, cascade=false))]
-    fn drop_schema(schema: String, if_exists: bool, cascade: bool) -> Self {
+    fn drop_schema(schema: String, if_exists: bool, cascade: bool) -> PyResult<Self> {
         schema_ops::drop_schema(schema, if_exists, cascade)
     }
 
@@ -157,12 +146,12 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     #[pyo3(signature = (schema, table, cascade=false))]
-    fn drop_table(schema: Option<String>, table: String, cascade: bool) -> Self {
+    fn drop_table(schema: Option<String>, table: String, cascade: bool) -> PyResult<Self> {
         schema_ops::drop_table(schema, table, cascade)
     }
 
     #[staticmethod]
-    fn rename_table(schema: String, old_name: String, new_name: String) -> Self {
+    fn rename_table(schema: String, old_name: String, new_name: String) -> PyResult<Self> {
         schema_ops::rename_table(schema, old_name, new_name)
     }
 
@@ -172,12 +161,12 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn drop_column(schema: String, table: String, column: String) -> Self {
+    fn drop_column(schema: String, table: String, column: String) -> PyResult<Self> {
         schema_ops::drop_column(schema, table, column)
     }
 
     #[staticmethod]
-    fn rename_column(schema: String, table: String, old_name: String, new_name: String) -> Self {
+    fn rename_column(schema: String, table: String, old_name: String, new_name: String) -> Res {
         schema_ops::rename_column(schema, table, old_name, new_name)
     }
 
@@ -189,32 +178,32 @@ impl PyCompiledDdl {
         column: String,
         new_type: String,
         using_sql: Option<String>,
-    ) -> Self {
+    ) -> PyResult<Self> {
         schema_ops::alter_column_type(schema, table, column, new_type, using_sql)
     }
 
     #[staticmethod]
-    fn set_column_default(s: String, t: String, c: String, default_sql: String) -> Self {
+    fn set_column_default(s: String, t: String, c: String, default_sql: String) -> PyResult<Self> {
         schema_ops::set_column_default(s, t, c, default_sql)
     }
 
     #[staticmethod]
-    fn drop_column_default(schema: String, table: String, column: String) -> Self {
+    fn drop_column_default(schema: String, table: String, column: String) -> PyResult<Self> {
         schema_ops::drop_column_default(schema, table, column)
     }
 
     #[staticmethod]
-    fn add_not_null_not_valid(s: String, t: String, c: String, constraint_name: String) -> Self {
+    fn add_not_null_not_valid(s: String, t: String, c: String, constraint_name: String) -> Res {
         schema_ops::add_not_null_not_valid(s, t, c, constraint_name)
     }
 
     #[staticmethod]
-    fn set_not_null(s: String, t: String, column: String) -> Self {
+    fn set_not_null(s: String, t: String, column: String) -> PyResult<Self> {
         schema_ops::set_not_null(s, t, column)
     }
 
     #[staticmethod]
-    fn drop_not_null(s: String, t: String, column: String) -> Self {
+    fn drop_not_null(s: String, t: String, column: String) -> PyResult<Self> {
         schema_ops::drop_not_null(s, t, column)
     }
 
@@ -239,7 +228,7 @@ impl PyCompiledDdl {
         expr: String,
         not_valid: bool,
         enforced: bool,
-    ) -> Self {
+    ) -> PyResult<Self> {
         schema_ops::add_check(s, t, n, expr, not_valid, enforced)
     }
 
@@ -249,7 +238,7 @@ impl PyCompiledDdl {
         table: String,
         name: String,
         enforced: bool,
-    ) -> Self {
+    ) -> PyResult<Self> {
         schema_ops::alter_constraint_enforced(schema, table, name, enforced)
     }
 
@@ -261,37 +250,37 @@ impl PyCompiledDdl {
         name: String,
         columns: Vec<String>,
         nulls_not_distinct: bool,
-    ) -> Self {
+    ) -> PyResult<Self> {
         schema_ops::add_unique(schema, table, name, columns, nulls_not_distinct)
     }
 
     #[staticmethod]
-    fn add_unique_using_index(s: String, t: String, name: String, index_name: String) -> Self {
+    fn add_unique_using_index(s: String, t: String, name: String, index_name: String) -> Res {
         schema_ops::add_unique_using_index(s, t, name, index_name)
     }
 
     #[staticmethod]
-    fn add_primary_key(schema: String, table: String, name: String, columns: Vec<String>) -> Self {
+    fn add_primary_key(schema: String, table: String, name: String, columns: Vec<String>) -> Res {
         schema_ops::add_primary_key(schema, table, name, columns)
     }
 
     #[staticmethod]
-    fn drop_constraint(schema: String, table: String, name: String) -> Self {
+    fn drop_constraint(schema: String, table: String, name: String) -> Res {
         schema_ops::drop_constraint(schema, table, name)
     }
 
     #[staticmethod]
-    fn rename_constraint(s: String, t: String, old_name: String, new_name: String) -> Self {
+    fn rename_constraint(s: String, t: String, old_name: String, new_name: String) -> Res {
         schema_ops::rename_constraint(s, t, old_name, new_name)
     }
 
     #[staticmethod]
-    fn rename_index(s: String, old_name: String, new_name: String) -> Self {
+    fn rename_index(s: String, old_name: String, new_name: String) -> PyResult<Self> {
         schema_ops::rename_index(s, old_name, new_name)
     }
 
     #[staticmethod]
-    fn validate_constraint(schema: String, table: String, name: String) -> Self {
+    fn validate_constraint(schema: String, table: String, name: String) -> PyResult<Self> {
         schema_ops::validate_constraint(schema, table, name)
     }
 
@@ -302,13 +291,13 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     #[pyo3(signature = (schema, name, concurrently=false))]
-    fn drop_index(schema: String, name: String, concurrently: bool) -> Self {
+    fn drop_index(schema: String, name: String, concurrently: bool) -> PyResult<Self> {
         objects::drop_index(schema, name, concurrently)
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, name, concurrently=false))]
-    fn reindex_index(schema: String, name: String, concurrently: bool) -> Self {
+    fn reindex_index(schema: String, name: String, concurrently: bool) -> PyResult<Self> {
         objects::reindex_index(schema, name, concurrently)
     }
 
@@ -320,7 +309,7 @@ impl PyCompiledDdl {
         using_index: Option<String>,
         concurrently: bool,
         analyze: bool,
-    ) -> Self {
+    ) -> PyResult<Self> {
         objects::repack_table(schema, table, using_index, concurrently, analyze)
     }
 
@@ -341,19 +330,19 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn analyze_table(schema: String, table: String) -> Self {
+    fn analyze_table(schema: String, table: String) -> PyResult<Self> {
         objects::analyze_table(schema, table)
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, table, force=false))]
-    fn enable_rls(schema: String, table: String, force: bool) -> Self {
+    fn enable_rls(schema: String, table: String, force: bool) -> PyResult<Self> {
         objects::enable_rls(schema, table, force)
     }
 
     #[staticmethod]
     #[pyo3(signature = (schema, table, no_force=false))]
-    fn disable_rls(schema: String, table: String, no_force: bool) -> Self {
+    fn disable_rls(schema: String, table: String, no_force: bool) -> PyResult<Self> {
         objects::disable_rls(schema, table, no_force)
     }
 
@@ -364,7 +353,7 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     #[pyo3(signature = (schema, table, name, if_exists=true))]
-    fn drop_policy(schema: String, table: String, name: String, if_exists: bool) -> Self {
+    fn drop_policy(schema: String, table: String, name: String, if_exists: bool) -> PyResult<Self> {
         objects::drop_policy(schema, table, name, if_exists)
     }
 
@@ -488,8 +477,8 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn deallocate_all() -> Self {
-        Self::from_stmt(&DdlStmt::DeallocateAll)
+    fn deallocate_all() -> PyResult<Self> {
+        Self::from_checked_stmt(&DdlStmt::DeallocateAll)
     }
 }
 

@@ -15,16 +15,24 @@ pub(super) fn create_index(spec: PyCreateIndexSpec) -> PyResult<PyCompiledDdl> {
     })
 }
 
-pub(super) fn drop_index(schema: String, name: String, concurrently: bool) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropIndex {
+pub(super) fn drop_index(
+    schema: String,
+    name: String,
+    concurrently: bool,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::DropIndex {
         schema,
         name,
         concurrently,
     })
 }
 
-pub(super) fn reindex_index(schema: String, name: String, concurrently: bool) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::ReindexIndex {
+pub(super) fn reindex_index(
+    schema: String,
+    name: String,
+    concurrently: bool,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::ReindexIndex {
         schema,
         name,
         concurrently,
@@ -37,8 +45,8 @@ pub(super) fn repack_table(
     using_index: Option<String>,
     concurrently: bool,
     analyze: bool,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::RepackTable {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::RepackTable {
         schema,
         table,
         using_index,
@@ -65,20 +73,24 @@ pub(super) fn drop_collation(
     })
 }
 
-pub(super) fn analyze_table(schema: String, table: String) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AnalyzeTable { schema, table })
+pub(super) fn analyze_table(schema: String, table: String) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AnalyzeTable { schema, table })
 }
 
-pub(super) fn enable_rls(schema: String, table: String, force: bool) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::EnableRls {
+pub(super) fn enable_rls(schema: String, table: String, force: bool) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::EnableRls {
         schema,
         table,
         force,
     })
 }
 
-pub(super) fn disable_rls(schema: String, table: String, no_force: bool) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DisableRls {
+pub(super) fn disable_rls(
+    schema: String,
+    table: String,
+    no_force: bool,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::DisableRls {
         schema,
         table,
         no_force,
@@ -86,7 +98,7 @@ pub(super) fn disable_rls(schema: String, table: String, no_force: bool) -> PyCo
 }
 
 pub(super) fn create_policy(spec: PyCreatePolicySpec) -> PyResult<PyCompiledDdl> {
-    Ok(PyCompiledDdl::from_stmt(&build_create_policy(spec)?))
+    PyCompiledDdl::from_checked_stmt(&build_create_policy(spec)?)
 }
 
 pub(super) fn drop_policy(
@@ -94,8 +106,8 @@ pub(super) fn drop_policy(
     table: String,
     name: String,
     if_exists: bool,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropPolicy {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::DropPolicy {
         schema,
         table,
         name,
@@ -146,15 +158,15 @@ pub(super) fn drop_append_only_trigger(
 }
 
 pub(super) fn create_role(name: String) -> PyResult<PyCompiledDdl> {
-    PyCompiledDdl::from_rbac_stmt(&DdlStmt::CreateRole { name })
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::CreateRole { name })
 }
 
 pub(super) fn grant_role(role: String, grantee: String) -> PyResult<PyCompiledDdl> {
-    PyCompiledDdl::from_rbac_stmt(&DdlStmt::GrantRole { role, grantee })
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::GrantRole { role, grantee })
 }
 
 pub(super) fn revoke_role(role: String, grantee: String) -> PyResult<PyCompiledDdl> {
-    PyCompiledDdl::from_rbac_stmt(&DdlStmt::RevokeRole { role, grantee })
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::RevokeRole { role, grantee })
 }
 
 pub(super) fn grant_schema(
@@ -162,7 +174,7 @@ pub(super) fn grant_schema(
     role: String,
     privileges: Vec<String>,
 ) -> PyResult<PyCompiledDdl> {
-    PyCompiledDdl::from_rbac_stmt(&DdlStmt::GrantSchema {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::GrantSchema {
         schema,
         role,
         privileges,
@@ -174,7 +186,7 @@ pub(super) fn revoke_schema(
     role: String,
     privileges: Vec<String>,
 ) -> PyResult<PyCompiledDdl> {
-    PyCompiledDdl::from_rbac_stmt(&DdlStmt::RevokeSchema {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::RevokeSchema {
         schema,
         role,
         privileges,
@@ -187,7 +199,7 @@ pub(super) fn grant_table(
     role: String,
     privileges: Vec<String>,
 ) -> PyResult<PyCompiledDdl> {
-    PyCompiledDdl::from_rbac_stmt(&DdlStmt::GrantTable {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::GrantTable {
         schema,
         table,
         role,
@@ -201,7 +213,7 @@ pub(super) fn revoke_table(
     role: String,
     privileges: Vec<String>,
 ) -> PyResult<PyCompiledDdl> {
-    PyCompiledDdl::from_rbac_stmt(&DdlStmt::RevokeTable {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::RevokeTable {
         schema,
         table,
         role,
@@ -214,7 +226,7 @@ pub(super) fn grant_schema_sequences(
     role: String,
     privileges: Vec<String>,
 ) -> PyResult<PyCompiledDdl> {
-    PyCompiledDdl::from_rbac_stmt(&DdlStmt::GrantSchemaSequences {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::GrantSchemaSequences {
         schema,
         role,
         privileges,
@@ -226,7 +238,7 @@ pub(super) fn revoke_schema_sequences(
     role: String,
     privileges: Vec<String>,
 ) -> PyResult<PyCompiledDdl> {
-    PyCompiledDdl::from_rbac_stmt(&DdlStmt::RevokeSchemaSequences {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::RevokeSchemaSequences {
         schema,
         role,
         privileges,
@@ -240,7 +252,7 @@ pub(super) fn alter_default_privileges(
     privileges: Vec<String>,
     revoke: bool,
 ) -> PyResult<PyCompiledDdl> {
-    PyCompiledDdl::from_rbac_stmt(&DdlStmt::AlterDefaultPrivileges {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AlterDefaultPrivileges {
         schema,
         role,
         object_kind,
@@ -273,4 +285,33 @@ pub(super) fn comment_on_column(
         column,
         comment,
     })
+}
+
+pub(crate) fn compile_temp_index_sql(
+    table: String,
+    name: String,
+    columns: Vec<String>,
+) -> PyResult<String> {
+    Ok(PyCompiledDdl::from_checked_stmt(&DdlStmt::CreateIndex {
+        schema: "pg_temp".to_string(),
+        table,
+        name,
+        columns,
+        unique: false,
+        nulls_not_distinct: false,
+        concurrently: false,
+        where_sql: None,
+        method: pgdorm_ir::IndexMethod::Btree,
+        opclasses: Vec::new(),
+        include: Vec::new(),
+    })?
+    .sql)
+}
+
+pub(crate) fn compile_temp_analyze_sql(table: String) -> PyResult<String> {
+    Ok(PyCompiledDdl::from_checked_stmt(&DdlStmt::AnalyzeTable {
+        schema: "pg_temp".to_string(),
+        table,
+    })?
+    .sql)
 }

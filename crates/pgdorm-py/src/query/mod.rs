@@ -21,11 +21,11 @@ use joins::{
     parse_from_tables, parse_group_by, parse_join_clauses, parse_unnest_table, PyFromTableSpec,
 };
 use pgdorm_compiler::{
-    compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_from_select,
+    compile_create_table, compile_delete, compile_insert, compile_insert_from_select,
     compile_select, compile_truncate, compile_type_table_prune, compile_type_table_seed,
     compile_update, query_referenced_functions, query_unknown_func_names, wrap_server_json,
-    CompiledQuery, DdlStmt, DeleteStmt, DmlOrigin, InsertFromSelectStmt, InsertStmt, QueryAst,
-    SelectColumn, SelectItem, SelectStmt, TruncateStmt, UpdateStmt,
+    CompiledQuery, DeleteStmt, DmlOrigin, InsertFromSelectStmt, InsertStmt, QueryAst, SelectColumn,
+    SelectItem, SelectStmt, TruncateStmt, UpdateStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -300,30 +300,18 @@ impl PyCompiledQuery {
         name: String,
         columns: Vec<String>,
         temp_init_key: Option<String>,
-    ) -> Self {
-        let sql = compile_ddl(&DdlStmt::CreateIndex {
-            schema: "pg_temp".to_string(),
-            table,
-            name,
-            columns,
-            unique: false,
-            nulls_not_distinct: false,
-            concurrently: false,
-            where_sql: None,
-            method: pgdorm_ir::IndexMethod::Btree,
-            opclasses: Vec::new(),
-            include: Vec::new(),
-        });
-        Self::from_compiled(CompiledQuery::from_ddl_sql(sql, temp_init_key))
+    ) -> PyResult<Self> {
+        let sql = crate::ddl::objects::compile_temp_index_sql(table, name, columns)?;
+        Ok(Self::from_compiled(CompiledQuery::from_ddl_sql(
+            sql,
+            temp_init_key,
+        )))
     }
 
     #[staticmethod]
-    fn compile_temp_analyze(table: String) -> Self {
-        let sql = compile_ddl(&DdlStmt::AnalyzeTable {
-            schema: "pg_temp".to_string(),
-            table,
-        });
-        Self::from_compiled(CompiledQuery::from_ddl_sql(sql, None))
+    fn compile_temp_analyze(table: String) -> PyResult<Self> {
+        let sql = crate::ddl::objects::compile_temp_analyze_sql(table)?;
+        Ok(Self::from_compiled(CompiledQuery::from_ddl_sql(sql, None)))
     }
 
     #[staticmethod]
