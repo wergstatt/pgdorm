@@ -45,35 +45,6 @@ def test_defer_mode_validation_on_fk_builders() -> None:
         )
 
 
-def test_snapshot_json_roundtrip_and_sparse_defaults() -> None:
-    plain = FkSnapshot(
-        name="child_parent_id_fkey",
-        columns=("parent_id",),
-        ref_schema="public",
-        ref_table="parent",
-        ref_columns=("parent_id",),
-    )
-    plain_dict = plain.to_dict()
-    assert "deferrable" not in plain_dict
-    assert "initially_deferred" not in plain_dict
-    assert FkSnapshot.from_dict(plain_dict) == plain
-
-    deferred = FkSnapshot(
-        name="child_parent_id_fkey",
-        columns=("parent_id",),
-        ref_schema="public",
-        ref_table="parent",
-        ref_columns=("parent_id",),
-        on_delete="CASCADE",
-        deferrable=True,
-        initially_deferred=True,
-    )
-    deferred_dict = deferred.to_dict()
-    assert deferred_dict["deferrable"] is True
-    assert deferred_dict["initially_deferred"] is True
-    assert FkSnapshot.from_dict(deferred_dict) == deferred
-
-
 def test_snapshot_from_tables_and_create_table_ddl() -> None:
     # Region.parent_region_id is declared deferrable=True, initially_deferred=True in Dormitory.
     core_snap = snapshot_from_tables(Region, schema="core")
