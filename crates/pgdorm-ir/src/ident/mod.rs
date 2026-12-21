@@ -113,7 +113,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clamps_long_identifiers_deterministically_matching_sha256() {
+    fn clamps_quotes_and_parses_all_constraint_kinds() {
         assert_eq!(clamp_pg_ident("short_ident"), "short_ident");
         let long = "idx_very_long_table_name_with_many_segments_and_composite_foreign_key_cols";
         let clamped = clamp_pg_ident(long);
@@ -122,17 +122,41 @@ mod tests {
             clamped,
             "idx_very_long_table_name_with_many_segments_and_compos_7301ace6"
         );
-    }
 
-    #[test]
-    fn quotes_and_escapes_identifiers() {
-        assert_eq!(quote_ident("guest_id"), "guest_id");
-        assert_eq!(quote_ident("order"), "\"order\"");
-        assert_eq!(quote_ident("User"), "\"User\"");
-        assert_eq!(quote_ident("a\"b\"c"), "\"a\"\"b\"\"c\"");
+        for (raw, expected) in [
+            ("guest_id", "guest_id"),
+            ("order", "\"order\""),
+            ("User", "\"User\""),
+            ("a\"b\"c", "\"a\"\"b\"\"c\""),
+        ] {
+            assert_eq!(quote_ident(raw), expected);
+        }
         let mut buf = String::from("SELECT ");
         push_quoted_ident(&mut buf, "weird\"col");
         assert_eq!(buf, "SELECT \"weird\"\"col\"");
+
+        for (raw, kind) in [
+            ("pk", ConstraintKind::Pk),
+            ("uq", ConstraintKind::Uq),
+            ("fk", ConstraintKind::Fk),
+            ("ix", ConstraintKind::Ix),
+            ("ck", ConstraintKind::Ck),
+            ("tp", ConstraintKind::Tp),
+            ("tu", ConstraintKind::Tu),
+            ("nn", ConstraintKind::Nn),
+            ("ex", ConstraintKind::Ex),
+        ] {
+            assert_eq!(raw.parse::<ConstraintKind>(), Ok(kind));
+            assert_eq!(
+                format!(" {} ", raw.to_ascii_uppercase()).parse::<ConstraintKind>(),
+                Ok(kind)
+            );
+            assert_eq!(kind.prefix(), raw);
+        }
+        assert!(matches!(
+            "bogus".parse::<ConstraintKind>(),
+            Err(crate::IrError::InvalidConstraintKind { .. })
+        ));
     }
 
     mod prop {

@@ -345,6 +345,7 @@ mod tests {
             "42",
             "-12345.6789",
             "0.00000001",
+            "0.000000001234",
             "0.00001234",
             "99999999.99",
             "1000000000000000000000000000000",
@@ -358,6 +359,34 @@ mod tests {
         }
         let sci: PgNumeric = "1E+30".parse().unwrap();
         assert_eq!(sci.to_string(), "1000000000000000000000000000000");
+
+        // Multi-zero-group fractional value with dscale truncating mid-group
+        let deep_frac = PgNumeric::Finite {
+            negative: false,
+            weight: -3,
+            dscale: 10,
+            digits: vec![1234],
+        };
+        assert_eq!(deep_frac.to_string(), "0.0000000012");
+
+        // Typed IrError parsing boundaries (empty, extra dots, non-digits, scale/weight overflow)
+        for bad in ["", "   ", ".", "1.2.3", "12a.34", "12.3a", "1eabc"] {
+            assert!(
+                matches!(
+                    bad.parse::<PgNumeric>(),
+                    Err(IrError::InvalidNumeric { .. })
+                ),
+                "expected InvalidNumeric for {bad:?}"
+            );
+        }
+        assert!(matches!(
+            "1E-16384".parse::<PgNumeric>(),
+            Err(IrError::NumericScaleOverflow { .. })
+        ));
+        assert!(matches!(
+            "1E+200000".parse::<PgNumeric>(),
+            Err(IrError::NumericWeightOutOfRange { .. })
+        ));
     }
 
     #[test]

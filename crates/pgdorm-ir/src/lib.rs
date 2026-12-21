@@ -185,8 +185,10 @@ mod tests {
         assert!(rendered.contains("postgres:19-alpine"));
         assert_eq!(format_pg_version(90_624), "9.6.24");
         let pg18 = PgCapabilities::from_version_num(180_000).unwrap();
+        assert_eq!(pg18.server_version_num(), 180_000);
         assert!(!pg18.is_pg19_or_newer());
         let pg19 = PgCapabilities::from_version_num(190_000).unwrap();
+        assert_eq!(pg19.server_version_num(), 190_000);
         assert!(pg19.is_pg19_or_newer());
     }
 
@@ -201,18 +203,6 @@ mod tests {
         assert!(matches!(
             validate_opt_comment(Some("bad\0comment")),
             Err(IrError::InvalidDdlExpression { .. })
-        ));
-    }
-
-    #[test]
-    fn numeric_errors_are_typed_ir_errors() {
-        assert!(matches!(
-            "".parse::<PgNumeric>(),
-            Err(IrError::InvalidNumeric { .. })
-        ));
-        assert!(matches!(
-            "1.2.3".parse::<PgNumeric>(),
-            Err(IrError::InvalidNumeric { .. })
         ));
     }
 }

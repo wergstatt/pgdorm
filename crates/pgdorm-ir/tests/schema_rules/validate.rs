@@ -192,6 +192,7 @@ fn validates_pg_operators_excludes_and_comma_typmods() {
     ] {
         assert!(validate_pg_operator(ok_op).is_ok());
     }
+    assert!(validate_pg_operator(&"=".repeat(63)).is_ok());
     for bad_op in [
         "",
         "--",
@@ -209,10 +210,15 @@ fn validates_pg_operators_excludes_and_comma_typmods() {
         "=-",
         "<+-",
         ">-",
-        &"+".repeat(64),
     ] {
         assert!(matches!(
             validate_pg_operator(bad_op),
+            Err(IrError::InvalidOperator { .. })
+        ));
+    }
+    for len in [64, 65] {
+        assert!(matches!(
+            validate_pg_operator(&"=".repeat(len)),
             Err(IrError::InvalidOperator { .. })
         ));
     }
@@ -333,6 +339,10 @@ fn validates_collation_names_and_definitions() {
         parse_collation_name("\"a\"\"b\""),
         Ok((None, "a\"b".into()))
     );
+    assert_eq!(
+        parse_collation_name("\"a\"\"\".b"),
+        Ok((Some("a\"".into()), "b".into()))
+    );
     for bad in [
         "",
         "   ",
@@ -381,5 +391,42 @@ fn validates_collation_names_and_definitions() {
             ),
             "expected InvalidCollation for ({s:?}, {n:?}, {p:?}, {l:?})"
         );
+    }
+}
+
+#[test]
+fn pg_type_text_param_format_and_array_dims_match_wire_contract() {
+    use pgdorm_ir::{PgType, RangeSubType};
+
+    let arr = |ty: PgType| PgType::Array(Box::new(ty));
+    for (ty, expected_text) in [
+        (PgType::Custom("citext".into()), true),
+        (PgType::Unknown, true),
+        (PgType::Jsonpath, true),
+        (PgType::Tsvector, true),
+        (PgType::Tsquery, true),
+        (PgType::Regconfig, true),
+        (arr(PgType::Unknown), true),
+        (PgType::Int4, false),
+        (PgType::Text, false),
+        (PgType::Jsonb, false),
+        (PgType::Range(RangeSubType::Int4), false),
+        (arr(PgType::Text), false),
+        (arr(PgType::Custom("point".into())), false),
+    ] {
+        assert_eq!(
+            ty.uses_text_param_format(),
+            expected_text,
+            "uses_text_param_format({ty:?})"
+        );
+    }
+
+    for (ty, expected_dims) in [
+        (PgType::Int4, 0u8),
+        (arr(PgType::Int4), 1),
+        (arr(arr(PgType::Int4)), 2),
+        (arr(arr(arr(PgType::Text))), 3),
+    ] {
+        assert_eq!(ty.array_dims(), expected_dims, "array_dims({ty:?})");
     }
 }
