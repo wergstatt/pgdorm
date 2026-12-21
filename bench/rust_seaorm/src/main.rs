@@ -229,6 +229,22 @@ async fn dispatch(state: &mut ServerState, req: Request) -> Result<Value, String
             let rows = pg_native::load_nested_m2m_bookings(state.db()?).await?;
             Ok(json!(rows.len()))
         }
+        Request::ClearTariffData => {
+            measure_pg_native::clear_tariff_data(state.db()?).await?;
+            Ok(json!({ "ok": true }))
+        }
+        Request::SeedTariffQuotes { quotes } => {
+            measure_pg_native::seed_tariff_quotes(state.db()?, &quotes).await?;
+            Ok(json!({ "ok": true }))
+        }
+        Request::QueryLatestTariffs => {
+            let rows = pg_native::query_latest_tariffs(state.db()?).await?;
+            let out: Vec<_> = rows
+                .into_iter()
+                .map(|r| json!([r.site_num, r.nightly_rate.to_string()]))
+                .collect();
+            Ok(json!(out))
+        }
         Request::MeasureScenario { scenario, scale, server_pids } => {
             let db = state.db()?;
             let measured = measure::run_measure_scenario(

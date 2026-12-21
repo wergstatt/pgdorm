@@ -17,7 +17,11 @@ from bench.adapters.pg_native_sa import (
 )
 from bench.adapters.stay_django import build_django_stay_models
 from bench.dataset import FeedItemInput
-from bench.pg_native_dataset import JobTaskInput, make_booking_companions
+from bench.pg_native_dataset import (
+    JobTaskInput,
+    TariffQuoteInput,
+    make_booking_companions,
+)
 from bench.stay_graph import BookingStatus
 
 
@@ -42,6 +46,19 @@ def build_django_native_models() -> tuple[Any, ...]:
                 )
             ]
 
+    class DjTariffQuote(models.Model):
+        tariff_quote_id = models.BigAutoField(primary_key=True)
+        site_num = models.IntegerField()
+        effective_at = models.DateTimeField()
+        nightly_rate = models.DecimalField(max_digits=10, decimal_places=2)
+
+        class Meta:
+            app_label = "bench"
+            db_table = "tariff_quote"
+            indexes: ClassVar[list[models.Index]] = [
+                models.Index(fields=["site_num", "effective_at"], name="idx_dj_tariff_site_eff"),
+            ]
+
     class DjBookingCompanion(models.Model):
         booking_companion_id = models.BigAutoField(primary_key=True)
         booking = models.ForeignKey(
@@ -53,7 +70,7 @@ def build_django_native_models() -> tuple[Any, ...]:
             app_label = "bench"
             db_table = "booking_companion"
 
-    return (DjJobTask, DjBookingCompanion)
+    return (DjJobTask, DjTariffQuote, DjBookingCompanion)
 
 
 class DjangoNativeMixin:
@@ -73,11 +90,11 @@ class DjangoNativeMixin:
         return [(int(rid), str(sku)) for rid, sku in rows]
 
     async def clear_job_tasks(self) -> None:
-        task_m, _ = build_django_native_models()
+        task_m, _, _ = build_django_native_models()
         task_m.objects.all().delete()
 
     async def seed_job_tasks(self, tasks: list[JobTaskInput]) -> None:
-        task_m, _ = build_django_native_models()
+        task_m, _, _ = build_django_native_models()
         with transaction.atomic():
             task_m.objects.bulk_create(
                 [
@@ -87,13 +104,13 @@ class DjangoNativeMixin:
             )
 
     async def reset_claimed_tasks(self) -> None:
-        task_m, _ = build_django_native_models()
+        task_m, _, _ = build_django_native_models()
         task_m.objects.exclude(state_code=0).update(claimed_by=None, state_code=0)
 
     async def claim_job_batch(
         self, queue_name: str, worker_id: str, limit: int
     ) -> list[tuple[int, str]]:
-        task_m, _ = build_django_native_models()
+        task_m, _, _ = build_django_native_models()
         with transaction.atomic():
             claimed = list(
                 task_m.objects.select_for_update(skip_locked=True)
@@ -107,12 +124,12 @@ class DjangoNativeMixin:
         return [(int(t.job_task_id), str(t.payload)) for t in claimed]
 
     async def clear_booking_companions(self) -> None:
-        _, comp_m = build_django_native_models()
+        _, _, comp_m = build_django_native_models()
         comp_m.objects.all().delete()
 
     async def seed_booking_companions(self, companions_per_booking: int) -> None:
         _, _, _, guest_m, bk_m, _, _, _ = build_django_stay_models()
-        _, comp_m = build_django_native_models()
+        _, _, comp_m = build_django_native_models()
         bk_ids = list(bk_m.objects.order_by("booking_id").values_list("booking_id", flat=True))
         guest_ids = list(guest_m.objects.order_by("guest_id").values_list("guest_id", flat=True))
         pairs = make_booking_companions(len(bk_ids), len(guest_ids), companions_per_booking)
@@ -123,7 +140,7 @@ class DjangoNativeMixin:
 
     async def load_nested_m2m_bookings(self) -> Sequence[Any]:
         _, _, _, _, _, asn_m, _, pm_m = build_django_stay_models()
-        _, comp_m = build_django_native_models()
+        _, _, comp_m = build_django_native_models()
         asns = list(
             asn_m.objects.filter(booking__status_id=int(BookingStatus.CONFIRMED))
             .select_related("booking", "booking__guest", "room", "room__dormitory")
@@ -151,3 +168,26 @@ class DjangoNativeMixin:
             )
             for a in asns
         ]
+
+    async def clear_tariff_data(self) -> None:
+        _, q_m, _ = build_django_native_models()
+        q_m.objects.all().delete()
+
+    async def seed_tariff_quotes(self, quotes: list[TariffQuoteInput]) -> None:
+        _, q_m, _ = build_django_native_models()
+        with transaction.atomic():
+            q_m.objects.bulk_create(
+                [
+                    q_m(
+                        site_num=q.site_num,
+                        effective_at=q.effective_at,
+                        nightly_rate=q.nightly_rate,
+                    )
+                    for q in quotes
+                ],
+                batch_size=2000,
+            )
+
+    async def query_latest_tariffs(self) -> Sequence[Any]:
+        _, q_m, _ = build_django_native_models()
+        return list(q_m.objects.order_by("site_num", "-effective_at").distinct("site_num"))

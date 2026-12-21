@@ -1,3 +1,5 @@
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use sea_orm::entity::prelude::*;
 
 pub mod job_task {
@@ -12,6 +14,26 @@ pub mod job_task {
         pub payload: String,
         pub claimed_by: Option<String>,
         pub state_code: i32,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+pub mod tariff_quote {
+    use super::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "tariff_quote")]
+    pub struct Model {
+        #[sea_orm(primary_key)]
+        pub tariff_quote_id: i64,
+        pub site_num: i32,
+        pub effective_at: DateTime<Utc>,
+        #[sea_orm(column_type = "Decimal(Some((10, 2)))")]
+        pub nightly_rate: Decimal,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

@@ -43,6 +43,7 @@ EXPECTED_RTTS: dict[str, int] = {
     "get_or_create_batch": 1,
     "work_queue_claim": 1,
     "nested_m2m_api": 1,
+    "distinct_on_latest": 1,
 }
 MAX_RETAINED_BYTES_PER_ROW = 450.0
 MAX_CPU_REGRESSION_RATIO = 1.35

@@ -13,7 +13,7 @@ from bench.dataset import (
     FeedItemInput,
     TenantItemInput,
 )
-from bench.pg_native_dataset import JobTaskInput
+from bench.pg_native_dataset import JobTaskInput, TariffQuoteInput
 from bench.stay_graph import StayGraphDataset
 
 RLS_ROLE = "bench_rls_user"
@@ -180,6 +180,15 @@ class OrmAdapter(ABC):
         raise NotImplementedError
 
     async def load_nested_m2m_bookings(self) -> Sequence[Any]:
+        raise NotImplementedError
+
+    async def clear_tariff_data(self) -> None:
+        raise NotImplementedError
+
+    async def seed_tariff_quotes(self, quotes: list[TariffQuoteInput]) -> None:
+        raise NotImplementedError
+
+    async def query_latest_tariffs(self) -> Sequence[Any]:
         raise NotImplementedError
 
 

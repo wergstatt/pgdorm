@@ -1,11 +1,15 @@
-use crate::dataset::{FeedItemInput, STATUS_CONFIRMED, dec, make_events, make_stay_graph_dataset};
-use crate::entities::pg_native::{booking_companion, job_task};
+use crate::dataset::{
+    FeedItemInput, STATUS_CONFIRMED, dec, make_events, make_stay_graph_dataset,
+};
+use crate::entities::pg_native::{booking_companion, job_task, tariff_quote};
 use crate::entities::stay::{booking, guest};
 use crate::measure::{MeasuredScenario, read_server_ms};
 use crate::metrics::{measure_memory, measure_work};
 use crate::protocol::ScaleSpec;
 use crate::scenarios::{core, pg_native};
 use crate::schema;
+use chrono::{DateTime, Duration, TimeZone, Utc};
+use rust_decimal::Decimal;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
@@ -20,6 +24,37 @@ pub struct JobTaskInput {
     pub state_code: i32,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct TariffQuoteInput {
+    pub site_num: i32,
+    pub effective_at: DateTime<Utc>,
+    pub nightly_rate: Decimal,
+}
+
+pub fn make_get_or_create_dataset(
+    total_batch: usize,
+) -> (Vec<FeedItemInput>, Vec<FeedItemInput>, Vec<String>) {
+    let existing_count = (total_batch * 8) / 10;
+    let seed: Vec<FeedItemInput> = (0..existing_count)
+        .map(|i| FeedItemInput {
+            sku: format!("GOC-{i:06}"),
+            label: format!("Canonical SKU {i}"),
+            rate: dec(&format!("{}.00", 60 + (i % 100))),
+            active: true,
+        })
+        .collect();
+    let batch: Vec<FeedItemInput> = (0..total_batch)
+        .map(|i| FeedItemInput {
+            sku: format!("GOC-{i:06}"),
+            label: format!("Incoming SKU {i}"),
+            rate: dec(&format!("{}.00", 60 + (i % 100))),
+            active: true,
+        })
+        .collect();
+    let expected = batch.iter().map(|r| r.sku.clone()).collect();
+    (seed, batch, expected)
+}
+
 pub fn make_job_tasks(n: usize) -> Vec<JobTaskInput> {
     (0..n)
         .map(|i| JobTaskInput {
@@ -28,6 +63,27 @@ pub fn make_job_tasks(n: usize) -> Vec<JobTaskInput> {
             state_code: 0,
         })
         .collect()
+}
+
+pub fn make_latest_tariff_dataset(
+    n_sites: usize,
+    quotes_per_site: usize,
+) -> (Vec<TariffQuoteInput>, Vec<(i32, Decimal)>) {
+    let base_ts = Utc.with_ymd_and_hms(2026, 7, 1, 0, 0, 0).unwrap();
+    let mut quotes = Vec::with_capacity(n_sites * quotes_per_site);
+    let mut expected = Vec::with_capacity(n_sites);
+    for d in 0..n_sites {
+        let site_num = (d + 1) as i32;
+        let mut last_rate = Decimal::ZERO;
+        for q in 0..quotes_per_site {
+            let ts = base_ts + Duration::minutes((q * 60 + d) as i64);
+            let rate = dec(&format!("{}.{:02}", 80 + (d * 3 + q) % 120, (q * 13) % 100));
+            quotes.push(TariffQuoteInput { site_num, effective_at: ts, nightly_rate: rate });
+            last_rate = rate;
+        }
+        expected.push((site_num, last_rate));
+    }
+    (quotes, expected)
 }
 
 pub async fn clear_job_tasks(db: &DatabaseConnection) -> Result<(), String> {
@@ -112,28 +168,32 @@ pub async fn seed_booking_companions(
     txn.commit().await.map_err(|e| e.to_string())
 }
 
-pub fn make_get_or_create_dataset(
-    total_batch: usize,
-) -> (Vec<FeedItemInput>, Vec<FeedItemInput>, Vec<String>) {
-    let existing_count = (total_batch * 8) / 10;
-    let seed: Vec<FeedItemInput> = (0..existing_count)
-        .map(|i| FeedItemInput {
-            sku: format!("GOC-{i:06}"),
-            label: format!("Canonical SKU {i}"),
-            rate: dec(&format!("{}.00", 60 + (i % 100))),
-            active: true,
+pub async fn clear_tariff_data(db: &DatabaseConnection) -> Result<(), String> {
+    tariff_quote::Entity::delete_many().exec(db).await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub async fn seed_tariff_quotes(
+    db: &DatabaseConnection,
+    quotes: &[TariffQuoteInput],
+) -> Result<(), String> {
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    let q_models: Vec<tariff_quote::ActiveModel> = quotes
+        .iter()
+        .map(|q| tariff_quote::ActiveModel {
+            site_num: Set(q.site_num),
+            effective_at: Set(q.effective_at),
+            nightly_rate: Set(q.nightly_rate),
+            ..Default::default()
         })
         .collect();
-    let batch: Vec<FeedItemInput> = (0..total_batch)
-        .map(|i| FeedItemInput {
-            sku: format!("GOC-{i:06}"),
-            label: format!("Incoming SKU {i}"),
-            rate: dec(&format!("{}.00", 60 + (i % 100))),
-            active: true,
-        })
-        .collect();
-    let expected = batch.iter().map(|r| r.sku.clone()).collect();
-    (seed, batch, expected)
+    for chunk in q_models.chunks(10_000) {
+        tariff_quote::Entity::insert_many(chunk.to_vec())
+            .exec(&txn)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    txn.commit().await.map_err(|e| e.to_string())
 }
 
 pub async fn run_measure_pg_native(
@@ -273,6 +333,43 @@ pub async fn run_measure_pg_native(
                 expected,
                 || async { Ok(()) },
                 || pg_native::load_nested_m2m_bookings(db),
+                verify,
+            )
+            .await?;
+            Ok(MeasuredScenario { work, memory })
+        }
+        "distinct_on_latest" => {
+            let (quotes, expected) =
+                make_latest_tariff_dataset(scale.distinct_sites, scale.distinct_quotes_per_site);
+            clear_tariff_data(db).await?;
+            seed_tariff_quotes(db, &quotes).await?;
+            let verify = |rows: &Vec<tariff_quote::Model>| {
+                let got: Vec<(i32, Decimal)> =
+                    rows.iter().map(|r| (r.site_num, r.nightly_rate)).collect();
+                if got != expected {
+                    Err(format!(
+                        "distinct_on_latest mismatch: got {} vs {}",
+                        got.len(),
+                        expected.len()
+                    ))
+                } else {
+                    Ok(())
+                }
+            };
+            let work = measure_work(
+                scale.warmup,
+                scale.repeats,
+                server_pids,
+                || async { Ok(()) },
+                || pg_native::query_latest_tariffs(db),
+                verify,
+                || read_server_ms(stats_db),
+            )
+            .await?;
+            let memory = measure_memory(
+                expected.len(),
+                || async { Ok(()) },
+                || pg_native::query_latest_tariffs(db),
                 verify,
             )
             .await?;

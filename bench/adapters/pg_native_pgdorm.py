@@ -1,7 +1,9 @@
 """PostgreSQL-native expansion benchmarks mixin for pgdorm."""
 
 from collections.abc import Sequence
-from typing import Any
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any
 
 from pydantic import BaseModel
 
@@ -15,7 +17,11 @@ from bench.adapters.stay_pgdorm import (
     RoomAssignment,
 )
 from bench.dataset import EventInput, FeedItemInput
-from bench.pg_native_dataset import JobTaskInput, make_booking_companions
+from bench.pg_native_dataset import (
+    JobTaskInput,
+    TariffQuoteInput,
+    make_booking_companions,
+)
 from bench.stay_graph import BookingStatus
 from pgdorm import Col
 
@@ -32,13 +38,28 @@ class JobTask(pg.Table, schema="bench_pgdorm"):
         return (pg.Index(cls.queue_name, cls.state_code, cls.job_task_id),)
 
 
+class TariffQuote(pg.Table, schema="bench_pgdorm"):
+    tariff_quote_id: Col[int] = pg.pk()
+    site_num: Col[pg.Int4]
+    effective_at: Col[datetime]
+    nightly_rate: Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.site_num, cls.effective_at),)
+
+
 class BookingCompanion(pg.Table, schema="public"):
     booking_companion_id: Col[int] = pg.pk()
     booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
 
 
-PG_NATIVE_TABLES: tuple[type[pg.Table], ...] = (JobTask, BookingCompanion)
+PG_NATIVE_TABLES: tuple[type[pg.Table], ...] = (
+    JobTask,
+    TariffQuote,
+    BookingCompanion,
+)
 
 
 class BookingM2mDetail(BaseModel):
@@ -63,6 +84,12 @@ _NESTED_M2M_STMT = (
     .where(Booking.status_id == int(BookingStatus.CONFIRMED))
     .order_by(Booking.booking_id.asc())
     .into(BookingM2mDetail)
+)
+
+_LATEST_TARIFF_STMT = (
+    pg.select(TariffQuote)
+    .distinct(TariffQuote.site_num)
+    .order_by(TariffQuote.site_num.asc(), TariffQuote.effective_at.desc())
 )
 
 
@@ -147,3 +174,15 @@ class PgdormNativeMixin:
     async def load_nested_m2m_bookings(self) -> Sequence[Any]:
         assert self._pool is not None
         return await self._pool.all(_NESTED_M2M_STMT)
+
+    async def clear_tariff_data(self) -> None:
+        assert self._pool is not None
+        await self._pool.execute(pg.delete(TariffQuote).allow_full_table(reason="benchmark reset"))
+
+    async def seed_tariff_quotes(self, quotes: list[TariffQuoteInput]) -> None:
+        assert self._pool is not None
+        await self._pool.copy_in(TariffQuote, quotes, by_name=True)
+
+    async def query_latest_tariffs(self) -> Sequence[Any]:
+        assert self._pool is not None
+        return await self._pool.all(_LATEST_TARIFF_STMT)

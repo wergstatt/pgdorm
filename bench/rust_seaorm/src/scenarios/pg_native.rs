@@ -1,6 +1,6 @@
 use crate::dataset::{FeedItemInput, STATUS_CONFIRMED};
 use crate::entities::core::rate_feed;
-use crate::entities::pg_native::{booking_companion, job_task};
+use crate::entities::pg_native::{booking_companion, job_task, tariff_quote};
 use crate::entities::stay::{booking, dormitory, guest, payment, room, room_assignment};
 use sea_orm::sea_query::{Expr, LockBehavior, LockType, OnConflict};
 use sea_orm::{
@@ -161,4 +161,16 @@ pub async fn load_nested_m2m_bookings(
         out.push(NestedM2mRow { booking: bk, lead, room: rm, dormitory: dorm, companions, payments: pms });
     }
     Ok(out)
+}
+
+pub async fn query_latest_tariffs(
+    db: &DatabaseConnection,
+) -> Result<Vec<tariff_quote::Model>, String> {
+    tariff_quote::Entity::find()
+        .distinct_on([tariff_quote::Column::SiteNum])
+        .order_by_asc(tariff_quote::Column::SiteNum)
+        .order_by_desc(tariff_quote::Column::EffectiveAt)
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())
 }
