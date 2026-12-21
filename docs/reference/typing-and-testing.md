@@ -58,7 +58,7 @@ class LockMode(IntEnum):
 ```
 <!-- /dorm:sig -->
 
-Lock severity level (`ACCESS_SHARE`, `SHARE_UPDATE_EXCLUSIVE`, `SHARE`, `SHARE_ROW_EXCLUSIVE`, `ACCESS_EXCLUSIVE`) attached to compiled `MigrationStep` entries.
+Lock severity level (`NONE`, `SHARE_UPDATE_EXCLUSIVE`, `SHARE`, `SHARE_ROW_EXCLUSIVE`, `ACCESS_EXCLUSIVE`) attached to compiled `MigrationStep` entries.
 
 ### `LocalSettings` {#LocalSettings}
 

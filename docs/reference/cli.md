@@ -23,7 +23,8 @@ Shared connection and project options are passed **after the leaf subcommand**, 
 ```bash
 pgdorm <subcommand> [subcommand-options] [--app MODULE:ATTR] [--config PATH]
        [--dsn DSN] [--schema SCHEMA ...] [--dir PATH] [--ignore-table TABLE ...]
-       [--pool-mode {direct,transaction}] [--json]
+       [--pool-mode {direct,transaction}] [--prepared-statements | --no-prepared-statements]
+       [--json]
 ```
 
 | Flag | Type / Values | Default | Description |
@@ -33,9 +34,10 @@ pgdorm <subcommand> [subcommand-options] [--app MODULE:ATTR] [--config PATH]
 | `--config` | `PATH` | `./pyproject.toml` | Path to `pyproject.toml` containing `[tool.pgdorm]`. |
 | `--dsn` | `str` | `$DATABASE_URL` or `[tool.pgdorm].dsn` | PostgreSQL connection DSN. |
 | `--schema` | `str` (repeatable) | App schema / `public` | Target PostgreSQL schema(s). |
-| `--dir` | `PATH` | App `migrations_dir` / `.` | Override migrations directory (or target directory for `pgdorm init`). |
+| `--dir` | `PATH` | App `migrations_dir` / `.` | Override migrations directory. (For `pgdorm init`, use `--project-dir`.) |
 | `--ignore-table` | `str` (repeatable) | `[]` | Table name to leave untouched during introspection and diffing. Merged with `app.ignore_tables` and `[tool.pgdorm].ignore_tables`. |
 | `--pool-mode` | `direct` \| `transaction` | `direct` | Connection pool mode. Use `transaction` behind PgBouncer transaction pooling. |
+| `--prepared-statements` / `--no-prepared-statements` | flag | `--prepared-statements` | Toggle unnamed statements (use `--no-prepared-statements` for proxies with `max_prepared_statements = 0`, such as `doctor` and `drift`). |
 | `--json` | flag | `false` | Emit machine-readable JSON output. |
 
 ### Environment Variables & `pyproject.toml`
@@ -57,6 +59,7 @@ ignore_tables = ["legacy_audit"]
 | `0` | Success (or clean check with no drift). |
 | `1` | Configuration error, missing `[cli]` extra, missing DSN/app, failed `doctor` probe, or `MigrationError`. |
 | `2` | `drift` detected live `pg_catalog` divergence from `_pgdorm`, or `plan --check` found pending changes (or invalid CLI usage). |
+| `3` | `drift` found no recorded `_pgdorm` baseline (use `pgdorm baseline` or `pgdorm plan` to compare against models). |
 
 ---
 
@@ -98,7 +101,7 @@ Show the latest applied migration in `_pgdorm`, whether live `pg_catalog` has dr
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cookbook](../cookbook/index.md) · [Cookbook · Migration Recovery & DualPool](../cookbook/migration-recovery-and-pgbouncer.md) · +5 more
 <!-- /dorm:cli-usage -->
 
-Compare live `pg_catalog` against the last recorded `_pgdorm` snapshot. Exits with code `0` when clean or `2` when drift is detected.
+Compare live `pg_catalog` against the last recorded `_pgdorm` snapshot. Exits with code `0` when clean, `2` when drift is detected, or `3` when no baseline exists (use `pgdorm plan` to compare against models).
 
 ### `plan`
 

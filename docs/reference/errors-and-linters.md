@@ -22,8 +22,8 @@ See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md) for 
 | `InsufficientPrivilegeError` | `PostgresError` | `42501` | No |
 | `DatumVersionMismatchError` | `PostgresError` | `22P07` (`datum_version_mismatch`) | No |
 | `AdminShutdownError` | `PostgresError` | `57P01`, `57P02`, `57P03` | Reconnect / retry |
-| `TooManyRequestsError` | `RuntimeError` | Pool wait queue full (`max_waiting`) | Backoff & retry |
-| `SubtransactionLimitError` | `RuntimeError` | Client/runtime savepoint guard (`max_savepoints`) | No |
+| `TooManyRequestsError` | `PgdormError`, `RuntimeError` | Pool wait queue full (`max_waiting`) | Backoff & retry |
+| `SubtransactionLimitError` | `PgdormError`, `RuntimeError` | Client/runtime savepoint guard (`max_savepoints`) | No |
 
 ---
 
@@ -303,7 +303,7 @@ class TooManyRequestsError(PgdormError, RuntimeError): ...
 ```
 <!-- /dorm:sig -->
 
-Inherits directly from `RuntimeError`. Raised when the connection pool wait queue reaches `max_waiting` and rejects additional waiters (load shedding).
+Inherits from `PgdormError` and `RuntimeError`. Raised when the connection pool wait queue reaches `max_waiting` and rejects additional waiters (load shedding).
 
 ### `SubtransactionLimitError` {#SubtransactionLimitError}
 
@@ -313,4 +313,4 @@ class SubtransactionLimitError(PgdormError, RuntimeError): ...
 ```
 <!-- /dorm:sig -->
 
-Inherits directly from `RuntimeError`. Raised when a transaction exceeds `max_savepoints` (default `64`), protecting PostgreSQL from subtransaction overflow (`SubtransControlLock` contention).
+Inherits from `PgdormError` and `RuntimeError`. Raised when a transaction exceeds `max_savepoints` (default `64`), protecting PostgreSQL from subtransaction overflow (`SubtransControlLock` contention).

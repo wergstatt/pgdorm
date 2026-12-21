@@ -12,6 +12,7 @@ For concepts, tutorials, and end-to-end walkthroughs, start with [First Shift](.
 | `pgdorm.typing` | Strictly typed protocols, type aliases, and helper types (zero runtime helper functions) | [Typing](typing-and-testing.md) |
 | `pgdorm.migrate` | Online schema migrations, AST diffing, lock-timeout guards, and drift verification | [Runner](migrations-runner.md), [Snapshots & Diff](migrations-snapshots-and-diff.md), [Ops](migrations-ops.md) |
 | `pgdorm.testing` | Zero-mock test helpers, PostgreSQL container factories, and schema isolation fixtures | [Testing](typing-and-testing.md) |
+| `pgdorm.codegraph` | Optional PostgreSQL-backed code graph extractor, CLI, and 10-tool MCP server (`pgdorm[codegraph]`) | [Postgres CodeGraph Guide](../guide/codegraph.md), [`pgdorm-codegraph` CLI](cli.md#pgdorm-codegraph) |
 | `pgdorm` CLI | Command-line migration runner, schema inspection, and `doctor` diagnostics | [CLI](cli.md) |
 
 ## Type-Checker Guarantees
