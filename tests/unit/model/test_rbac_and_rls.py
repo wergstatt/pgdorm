@@ -469,3 +469,110 @@ def test_registry_roles_merging_and_rbac_schema_linting() -> None:
     # Policy correlated subquery on expression-only indexed column raises SchemaLintError
     with pytest.raises(pg.SchemaLintError, match=r"none of which is the leftmost column"):
         pg.Registry(Workspace, Member, DocumentExprIndexOnly, roles=(APP_ROLE,)).freeze()
+
+
+@pytest.mark.parametrize(
+    ("name", "cmd", "permissive", "roles", "has_using", "has_check", "subquery_count"),
+    [
+        pytest.param(
+            "workspace_select",
+            pg.enums.PolicyCmd.SELECT,
+            True,
+            ("app_user", "PUBLIC"),
+            True,
+            False,
+            1,
+            id="select_permissive_subquery",
+        ),
+        pytest.param(
+            "workspace_insert",
+            pg.enums.PolicyCmd.INSERT,
+            True,
+            ("app_user",),
+            False,
+            True,
+            0,
+            id="insert_with_check",
+        ),
+        pytest.param(
+            "workspace_restrictive",
+            pg.enums.PolicyCmd.UPDATE,
+            False,
+            ("app_user",),
+            True,
+            True,
+            0,
+            id="update_restrictive",
+        ),
+        pytest.param(
+            "workspace_delete",
+            pg.enums.PolicyCmd.DELETE,
+            True,
+            (),
+            True,
+            False,
+            0,
+            id="delete_public_default",
+        ),
+    ],
+)
+def test_resolved_policy_fields_preserve_all_attributes(
+    name: str,
+    cmd: pg.enums.PolicyCmd,
+    permissive: bool,
+    roles: tuple[str, ...],
+    has_using: bool,
+    has_check: bool,
+    subquery_count: int,
+) -> None:
+    pol = next(p for p in Document.__pg_resolved_policies__ if p.name == name)
+    assert pol.cmd is cmd
+    assert pol.permissive is permissive
+    assert pol.roles == roles
+    assert (pol.using_sql is not None) is has_using
+    assert (pol.using_expr is not None) is has_using
+    assert (pol.with_check_sql is not None) is has_check
+    assert (pol.with_check_expr is not None) is has_check
+    assert len(pol.subquery_checks) == subquery_count
+
+
+@pytest.mark.negative_guardrail
+def test_policy_63_byte_collision_and_abstract_merge_order() -> None:
+    prefix = "pol_" + "a" * 59
+    with pytest.raises(pg.SchemaLintError, match="Duplicate policy name"):
+
+        class TruncatedDupPolicy(pg.Table, schema="workspace"):
+            truncated_dup_policy_id: pg.Col[int] = pg.pk()
+            flag: pg.Col[bool] = pg.col()
+
+            @classmethod
+            def __policies__(cls) -> tuple[pg.Policy, ...]:
+                return (
+                    pg.Policy(f"{prefix}_one", using=cls.flag),
+                    pg.Policy(f"{prefix}_two", cmd=pg.enums.PolicyCmd.SELECT, using=cls.flag),
+                )
+
+    class MergedPolBase(pg.Table, abstract=True, schema="workspace", rls=True):
+        flag: pg.Col[bool] = pg.col(default=True)
+
+        @classmethod
+        def __policies__(cls) -> tuple[pg.Policy, ...]:
+            return (pg.Policy("base_pol", using=cls.flag),)
+
+    class MergedPolChild(MergedPolBase):
+        merged_pol_child_id: pg.Col[int] = pg.pk()
+
+        @classmethod
+        def __policies__(cls) -> tuple[pg.Policy, ...]:
+            return (pg.Policy("child_pol", cmd=pg.enums.PolicyCmd.SELECT, using=cls.flag),)
+
+    assert [p.name for p in MergedPolChild.__pg_resolved_policies__] == ["base_pol", "child_pol"]
+
+    with pytest.raises(pg.SchemaLintError, match="Duplicate policy name 'base_pol'"):
+
+        class DupInheritedPolChild(MergedPolBase):
+            dup_inherited_pol_child_id: pg.Col[int] = pg.pk()
+
+            @classmethod
+            def __policies__(cls) -> tuple[pg.Policy, ...]:
+                return (pg.Policy("base_pol", cmd=pg.enums.PolicyCmd.SELECT, using=cls.flag),)

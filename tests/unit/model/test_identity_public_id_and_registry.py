@@ -1,7 +1,8 @@
 """Unit tests for BIGINT identity PK enforcement, public_id, JSON ban, Registry, and lookup."""
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import date, datetime
+from enum import IntEnum
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
@@ -9,18 +10,29 @@ import pytest
 from pydantic import TypeAdapter
 
 import pgdorm as pg
+from pgdorm.enums import DeferMode, OnCommit, OnDelete
+from pgdorm.model import ColBase, DiscriminatedRootInfo, FkOptions, SetNull, auto_fk_ident
 from tests.test_support.dorm import (
     Booking,
     DoorEvent,
     Dormitory,
     Guest,
     KeycardIssue,
+    Payment,
+    PaymentMethodType,
     Region,
     Room,
     RoomAssignment,
     SecurityShift,
+    SpeciesType,
+    StageGuestFeed,
 )
-from tests.test_support.external_fk_fixtures import ExternalOrder, OrderAuditMeta
+from tests.test_support.external_fk_fixtures import (
+    AuthUser,
+    ExternalOrder,
+    OrderAuditMeta,
+    TempTreeNode,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -349,3 +361,281 @@ def test_registry_to_svg_erd_and_focus(monkeypatch: pytest.MonkeyPatch) -> None:
     frozen = pg.Registry(Region, Dormitory, SecurityShift).freeze()
     assert frozen.to_svg_erd(focus=(Dormitory,)) == focused_method
     assert pg.to_svg_erd(frozen, focus=(Dormitory,)) == focused_method
+
+
+@pytest.mark.parametrize(
+    ("col", "expected_identity", "expected_pg_type"),
+    [
+        pytest.param(Region.region_id, True, "int8", id="managed_own_pk"),
+        pytest.param(DoorEvent.door_event_id, True, "int8", id="partitioned_own_pk"),
+        pytest.param(DoorEvent.scanned_at, False, "timestamptz", id="partition_key_not_identity"),
+        pytest.param(AuthUser.id, False, "int8", id="read_only_not_identity"),
+        pytest.param(TempTreeNode.node_id, False, "int8", id="temp_not_identity"),
+        pytest.param(SpeciesType.pk, False, "int4", id="type_table_not_identity"),
+    ],
+)
+def test_pk_identity_auto_promotion_and_type_table_fk_invariants(
+    col: ColBase, expected_identity: bool, expected_pg_type: str
+) -> None:
+    assert col.identity is expected_identity
+    assert col.pg_type == expected_pg_type
+
+    # Managed TypeTable col auto-attaches RESTRICT FK; temp skips it; discriminator sets info.
+    species_fk = Guest.species_type_id.fk
+    assert species_fk is not None
+    assert (species_fk.ref_schema, species_fk.ref_table, species_fk.ref_column) == (
+        "core",
+        "species_type",
+        "species_type_id",
+    )
+    assert species_fk.on_delete is OnDelete.RESTRICT
+    assert Guest.species_type_id.pg_type == "int4"
+    assert StageGuestFeed.species_type_id.fk is None
+
+    assert isinstance(Payment.__pg_inheritance__, DiscriminatedRootInfo)
+    assert Payment.__pg_inheritance__.discriminator_col == "payment_method_type_id"
+    assert Payment.payment_method_type_id.pg_type == "int4"
+    assert Payment.payment_method_type_id.py_type is PaymentMethodType
+
+    # Self-FK resolved metadata on Region.parent_region_id
+    self_rfk = next(fk for fk in Region.__pg_resolved_fks__ if fk.columns == ("parent_region_id",))
+    assert self_rfk.name == auto_fk_ident("region", ("parent_region_id",), "region", ("region_id",))
+    assert self_rfk.ref_schema == "core"
+    assert self_rfk.ref_table == "region"
+    assert self_rfk.ref_columns == ("region_id",)
+    assert self_rfk.on_delete is OnDelete.SET_NULL
+    assert self_rfk.auto_index is True
+    assert self_rfk.deferrable is True
+    assert self_rfk.initially_deferred is True
+    assert self_rfk.enforced is True
+    assert self_rfk.period is False
+    assert Region.parent_region_id.fk is not None
+    assert Region.parent_region_id.fk.ref_column == "region_id"
+    assert DoorEvent.__pg_pk_order__ == ("door_event_id", "scanned_at")
+
+
+@pytest.mark.negative_guardrail
+@pytest.mark.parametrize(
+    ("col_name", "col_ann", "col_spec", "match_pat"),
+    [
+        pytest.param(
+            "species_type_id",
+            pg.Col[SpeciesType | None],
+            pg.discriminator(SpeciesType),
+            "cannot be nullable",
+            id="discriminator_nullable",
+        ),
+        pytest.param(
+            "species_type_id",
+            pg.Col[str],
+            pg.discriminator(SpeciesType),
+            "cannot be a string type",
+            id="discriminator_text",
+        ),
+        pytest.param(
+            "species_type_id",
+            pg.Col[Annotated[str, pg.MaxLen(8)]],
+            pg.discriminator(SpeciesType),
+            "cannot be a string type",
+            id="discriminator_varchar",
+        ),
+        pytest.param(
+            "kind_id",
+            pg.Col[SpeciesType],
+            pg.discriminator(SpeciesType),
+            "must be named 'species_type_id'",
+            id="discriminator_wrong_name",
+        ),
+        pytest.param(
+            "species_type_id",
+            pg.Col[PaymentMethodType],
+            pg.discriminator(SpeciesType),
+            r"must be annotated with Col\[SpeciesType\]",
+            id="discriminator_wrong_enum",
+        ),
+        pytest.param(
+            "created_at",
+            pg.Col[str],
+            pg.created_at(),
+            r"pg\.created_at\(\) requires `Col\[datetime\]`",
+            id="created_at_wrong_type",
+        ),
+        pytest.param(
+            "created_at",
+            pg.Col[datetime | None],
+            pg.created_at(),
+            r"pg\.created_at\(\) requires `Col\[datetime\]`",
+            id="created_at_nullable",
+        ),
+        pytest.param(
+            "updated_at",
+            pg.Col[date],
+            pg.updated_at(),
+            r"pg\.updated_at\(\) requires `Col\[datetime\]`",
+            id="updated_at_wrong_type",
+        ),
+        pytest.param(
+            "updated_at",
+            pg.Col[datetime | None],
+            pg.updated_at(),
+            r"pg\.updated_at\(\) requires `Col\[datetime\]`",
+            id="updated_at_nullable",
+        ),
+        pytest.param(
+            "region_id",
+            pg.Col[str],
+            pg.fk(Region, on_delete=OnDelete.RESTRICT),
+            "does not match referenced column",
+            id="fk_pg_type_mismatch_str",
+        ),
+        pytest.param(
+            "region_id",
+            pg.Col[pg.Int4],
+            pg.fk(Region, on_delete=OnDelete.RESTRICT),
+            "does not match referenced column",
+            id="fk_pg_type_mismatch_int4",
+        ),
+        pytest.param(
+            "auth_user_id",
+            pg.Col[int],
+            pg.fk(AuthUser, on_delete=OnDelete.RESTRICT),
+            "read_only=True table 'auth_user'",
+            id="closed_world_fk_to_read_only",
+        ),
+        pytest.param(
+            "uid",
+            pg.Col[int],
+            pg.logical_fk(AuthUser),
+            "must be named 'auth_user_id'",
+            id="logical_fk_bad_name",
+        ),
+        pytest.param(
+            "auth_user_id",
+            pg.Col[str],
+            pg.logical_fk(AuthUser),
+            "does not match referenced column",
+            id="logical_fk_bad_type",
+        ),
+        pytest.param(
+            "parent_col_attach_probe_id",
+            pg.Col[str | None],
+            pg.self_fk(on_delete=OnDelete.SET_NULL, default=None),
+            "does not match referenced column",
+            id="self_fk_bad_type",
+        ),
+        pytest.param(
+            "parent_missing_col",
+            pg.Col[int | None],
+            pg.self_fk(on_delete=OnDelete.SET_NULL, target_col="missing_col", default=None),
+            "references unknown column 'missing_col'",
+            id="self_fk_unknown_target_col",
+        ),
+    ],
+)
+def test_col_attach_and_fk_guardrail_matrix(
+    col_name: str, col_ann: Any, col_spec: Any, match_pat: str
+) -> None:
+    ns: dict[str, Any] = {
+        "__annotations__": {"col_attach_probe_id": pg.Col[int], col_name: col_ann},
+        "col_attach_probe_id": pg.pk(),
+        col_name: col_spec,
+    }
+    with pytest.raises(pg.SchemaLintError, match=match_pat):
+        type("ColAttachProbe", (pg.Table,), ns, schema="public")
+
+
+@pytest.mark.negative_guardrail
+def test_self_fk_target_col_set_null_cols_and_read_only_exemptions() -> None:
+    class _PlainIntEnum(IntEnum):
+        A = 1
+
+    # Explicit self_fk(target_col=...) + table-level ForeignKey with SetNull(cols) + plain IntEnum
+    class SelfFkAndSetNullProbe(pg.Table, schema="public"):
+        self_fk_and_set_null_probe_id: pg.Col[int] = pg.pk()
+        code: pg.Col[str] = pg.col(unique=True)
+        parent_code: pg.Col[str | None] = pg.self_fk(
+            target_col="code",
+            on_delete=OnDelete.SET_NULL,
+            defer=DeferMode.DEFERRED,
+            options=FkOptions(auto_index=False, enforced=False),
+            default=None,
+        )
+        region_id: pg.Col[int | None] = pg.col(default=None)
+        plain_enum: pg.Col[_PlainIntEnum] = pg.col(default=_PlainIntEnum.A)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.ForeignKey(
+                    (cls.region_id,),
+                    (Region.region_id,),
+                    on_delete=SetNull(cls.region_id),
+                    defer=DeferMode.IMMEDIATE,
+                    auto_index=False,
+                    enforced=False,
+                ),
+            )
+
+    assert SelfFkAndSetNullProbe.plain_enum.fk is None
+    assert SelfFkAndSetNullProbe.parent_code.fk is not None
+    assert SelfFkAndSetNullProbe.parent_code.fk.ref_column == "code"
+    assert SelfFkAndSetNullProbe.parent_code.fk.ref_schema == "public"
+
+    by_cols = {fk.columns: fk for fk in SelfFkAndSetNullProbe.__pg_resolved_fks__}
+    sfk = by_cols[("parent_code",)]
+    assert sfk.ref_columns == ("code",)
+    assert sfk.on_delete is OnDelete.SET_NULL
+    assert sfk.auto_index is False
+    assert sfk.deferrable is True
+    assert sfk.initially_deferred is True
+    assert sfk.enforced is False
+
+    sn_fk = by_cols[("region_id",)]
+    assert sn_fk.on_delete is OnDelete.SET_NULL
+    assert sn_fk.on_delete_columns == ("region_id",)
+    assert sn_fk.deferrable is True
+    assert sn_fk.initially_deferred is False
+    assert sn_fk.auto_index is False
+    assert sn_fk.enforced is False
+    assert sn_fk.period is False
+
+    # read_only=True exempts keyword/case identifier lints, UniqueNulls, and auto TypeTable FKs
+    class LegacyReadOnlyProbe(pg.Table, schema="legacy", read_only=True):
+        order: pg.Col[int] = pg.pk()
+        CamelCode: pg.Col[str | None] = pg.col(unique=True, default=None)
+        species_type_id: pg.Col[SpeciesType] = pg.col()
+
+    assert LegacyReadOnlyProbe.species_type_id.fk is None
+    assert LegacyReadOnlyProbe.order.identity is False
+
+    # Composite-PK self_fk without target_col=, table-level FK to read_only, and FK pg_type mismatch
+    with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
+
+        class CompositePkSelfFk(pg.Table, temp=OnCommit.DROP):
+            a: pg.Col[int] = pg.pk()
+            b: pg.Col[int] = pg.pk()
+            parent_a: pg.Col[int | None] = pg.self_fk(on_delete=OnDelete.SET_NULL, default=None)
+
+    with pytest.raises(pg.SchemaLintError, match="read_only=True table 'auth_user'"):
+
+        class TableFkToReadOnly(pg.Table, schema="public"):
+            table_fk_to_read_only_id: pg.Col[int] = pg.pk()
+            id: pg.Col[int] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.ForeignKey((cls.id,), (AuthUser.id,), on_delete=OnDelete.RESTRICT),)
+
+    with pytest.raises(pg.SchemaLintError, match="does not match referenced column"):
+
+        class TableFkTypeMismatch(pg.Table, schema="public"):
+            table_fk_type_mismatch_id: pg.Col[int] = pg.pk()
+            region_id: pg.Col[pg.Int4] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.ForeignKey(
+                        (cls.region_id,), (Region.region_id,), on_delete=OnDelete.RESTRICT
+                    ),
+                )
