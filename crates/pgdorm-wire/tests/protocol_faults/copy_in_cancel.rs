@@ -3,7 +3,8 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::task::Poll;
+use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
 use pgdorm_ir::{PgType, Value};
 use pgdorm_wire::{CopyInSpec, PgConfig, PgPool, TxOptions, WireError};
@@ -12,6 +13,18 @@ use tokio::net::TcpListener;
 
 use crate::copy_in::{copy_in_response_frame, read_copy_stream};
 use crate::harness::*;
+
+struct NotifyWaker(tokio::sync::Notify);
+
+impl std::task::Wake for NotifyWaker {
+    fn wake(self: Arc<Self>) {
+        self.0.notify_one();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.notify_one();
+    }
+}
 
 async fn cancel_on<F: Future>(mut stop: tokio::sync::oneshot::Receiver<()>, fut: F) {
     let mut fut = std::pin::pin!(fut);
@@ -27,6 +40,64 @@ async fn cancel_on<F: Future>(mut stop: tokio::sync::oneshot::Receiver<()>, fut:
     .await;
 }
 
+/// Drive `fut` through `COPY` send -> `CopyInResponse` -> chunk 1 `CopyData` flush, then pause
+/// polling `fut` until the loopback server confirms receipt of chunk 1 (`chunk_seen`).
+///
+/// Isolating `fut`'s waker prevents `stream_copy_rows`'s post-chunk `yield_now()` from re-polling
+/// `fut` into subsequent chunks under CPU contention (which could fill the loopback TCP buffer
+/// and drop `fut` mid-`write_all` with `write_dirty = true`).
+async fn cancel_after_first_copy_chunk<F: Future>(
+    q_seen: tokio::sync::oneshot::Receiver<()>,
+    send_resp: tokio::sync::oneshot::Sender<()>,
+    chunk_seen: tokio::sync::oneshot::Receiver<()>,
+    fut: F,
+) {
+    let mut fut = std::pin::pin!(fut);
+    let wake = Arc::new(NotifyWaker(tokio::sync::Notify::new()));
+    let waker = Waker::from(Arc::clone(&wake));
+
+    {
+        let mut q_seen = std::pin::pin!(q_seen);
+        let mut wake_notified = std::pin::pin!(wake.0.notified());
+        std::future::poll_fn(|cx| {
+            if q_seen.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(());
+            }
+            loop {
+                if fut
+                    .as_mut()
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_ready()
+                {
+                    panic!("copy_in unexpectedly completed before CopyInResponse");
+                }
+                if wake_notified.as_mut().poll(cx).is_ready() {
+                    wake_notified.set(wake.0.notified());
+                    if q_seen.as_mut().poll(cx).is_ready() {
+                        return Poll::Ready(());
+                    }
+                    continue;
+                }
+                return Poll::Pending;
+            }
+        })
+        .await;
+    }
+
+    let mut resp_ready = std::pin::pin!(wake.0.notified());
+    resp_ready.as_mut().enable();
+    send_resp.send(()).unwrap();
+    resp_ready.await;
+    if fut
+        .as_mut()
+        .poll(&mut Context::from_waker(&waker))
+        .is_ready()
+    {
+        panic!("copy_in unexpectedly completed before chunk 1 cancel");
+    }
+    chunk_seen.await.unwrap();
+}
+
 #[test]
 fn copy_in_tx_cancel_both_windows_and_simple_exec_error_sql() {
     block_on(async {
@@ -34,6 +105,8 @@ fn copy_in_tx_cancel_both_windows_and_simple_exec_error_sql() {
         let port = listener.local_addr().unwrap().port();
         let (a_seen_tx, a_seen_rx) = tokio::sync::oneshot::channel::<()>();
         let (a_drop_tx, a_drop_rx) = tokio::sync::oneshot::channel::<()>();
+        let (b_q_seen_tx, b_q_seen_rx) = tokio::sync::oneshot::channel::<()>();
+        let (b_send_resp_tx, b_send_resp_rx) = tokio::sync::oneshot::channel::<()>();
         let (b_chunk_tx, b_chunk_rx) = tokio::sync::oneshot::channel::<()>();
         let (b_drop_tx, b_drop_rx) = tokio::sync::oneshot::channel::<()>();
 
@@ -99,14 +172,19 @@ fn copy_in_tx_cancel_both_windows_and_simple_exec_error_sql() {
             assert_eq!(read_wave_sqls(&mut s).await, vec!["BEGIN"]);
             s.write_all(&rb).await.unwrap();
             assert_eq!(read_pg_msg(&mut s).await.unwrap().0, b'Q');
+            let _ = b_q_seen_tx.send(());
+            let _ = b_send_resp_rx.await;
             s.write_all(&copy_in_response_frame(1, 2)).await.unwrap();
+            s.flush().await.unwrap();
             assert_eq!(read_pg_msg(&mut s).await.unwrap().0, b'd');
             let _ = b_chunk_tx.send(());
             let _ = b_drop_rx.await;
-            assert_eq!(
-                read_copy_stream(&mut s).await.1.as_deref(),
-                Some("cancelled")
+            let (trailing_copy_data, cancel_reason) = read_copy_stream(&mut s).await;
+            assert!(
+                trailing_copy_data.is_empty(),
+                "expected cancellation right after chunk 1 without trailing CopyData"
             );
+            assert_eq!(cancel_reason.as_deref(), Some("cancelled"));
             s.write_all(&r_fail).await.unwrap();
             assert_eq!(
                 read_wave_sqls(&mut s).await,
@@ -149,19 +227,25 @@ fn copy_in_tx_cancel_both_windows_and_simple_exec_error_sql() {
             .unwrap();
         tx_a.commit_with_traces(&[]).await.unwrap();
 
-        let big = "x".repeat(70_000);
+        let big = "x".repeat(66_000);
         let multi_chunk = CopyInSpec {
             schema: None,
             table: "items".into(),
             columns: vec!["id".into(), "payload".into()],
             column_types: vec![PgType::Int4, PgType::Text],
             column_arrays: vec![
-                (1..=8).map(Value::Int4).collect(),
-                (1..=8).map(|_| Value::Text(big.clone())).collect(),
+                (1..=2).map(Value::Int4).collect(),
+                (1..=2).map(|_| Value::Text(big.clone())).collect(),
             ],
         };
         let mut tx_b = pool.begin(TxOptions::default()).await.unwrap();
-        cancel_on(b_chunk_rx, tx_b.copy_in_with_traces(&multi_chunk, &[])).await;
+        cancel_after_first_copy_chunk(
+            b_q_seen_rx,
+            b_send_resp_tx,
+            b_chunk_rx,
+            tx_b.copy_in_with_traces(&multi_chunk, &[]),
+        )
+        .await;
         let _ = b_drop_tx.send(());
         tx_b.rollback_to_savepoint_with_traces("sp2", &[])
             .await
