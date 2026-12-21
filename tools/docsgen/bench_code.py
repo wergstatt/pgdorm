@@ -10,7 +10,6 @@ from docsgen.bench_meta import BenchScenarioMeta
 from docsgen.bench_stay import (
     EXTRA_SCENARIOS,
     adapter_path_for,
-    render_tradeoffs_tile,
 )
 from docsgen.bench_workflows import BENCH_GROUPS
 from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, rel_link
@@ -57,7 +56,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="api_json",
         slug="api-json",
-        number=4,
+        number=9,
         title="API JSON Endpoint",
         short_title="API JSON",
         chart="bench-api-json.svg",
@@ -90,7 +89,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="staging_merge",
         slug="staging-merge",
-        number=6,
+        number=12,
         title="Nightly Feed Merge",
         short_title="Nightly Merge",
         chart="bench-staging-merge.svg",
@@ -106,7 +105,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="rls_tenant_query",
         slug="rls-tenant-query",
-        number=7,
+        number=14,
         title="Multi-Tenant RLS Request",
         short_title="Multi-Tenant RLS",
         chart="bench-rls-tenant.svg",
@@ -121,7 +120,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="nested_json_api",
         slug="nested-json-api",
-        number=8,
+        number=10,
         title="Nested Parent + Children JSON API",
         short_title="Nested JSON API",
         chart="bench-nested-json.svg",
@@ -158,7 +157,9 @@ def _assigned_names(node: ast.stmt) -> set[str]:
 def _extract_helpers(tree: ast.Module, lines: list[str], wanted: set[str]) -> list[str]:
     out: list[str] = []
     for node in tree.body:
-        if _assigned_names(node) & wanted:
+        if (_assigned_names(node) & wanted) or (
+            isinstance(node, ast.ClassDef) and node.name in wanted
+        ):
             end = node.end_lineno or node.lineno
             out.append("\n".join(lines[node.lineno - 1 : end]))
     return out
@@ -250,21 +251,13 @@ def _extract_adapter_snippets(
     return "\n\n\n".join(parts)
 
 
-def _render_scenario_tile(
-    src: Path, meta: BenchScenarioMeta, spec: dict[str, Any], *, adapter_count: int
-) -> list[str]:
+def _render_scenario_tile(src: Path, meta: BenchScenarioMeta, *, adapter_count: int) -> list[str]:
     detail_href = rel_link(src, DOCS_DIR / "benchmarks" / f"{meta.slug}.md")
     chart_href = rel_link(src, DIAGRAMS_DIR / meta.chart)
-    pill_txt, pill_tone = bench_interactive.duration_headline_pill(spec)
-    pill_html = (
-        f'<span class="dorm-pill dorm-pill--{pill_tone}" '
-        f'data-bench-pill="{meta.key}">{pill_txt}</span>'
-    )
     return [
         '<article class="dorm-tile" markdown="1">',
         f'<div class="dorm-tile__kicker">Workload {meta.number:02d}</div>\n',
         f"### [{meta.title}]({detail_href}){{ .dorm-tile__link }}\n",
-        f'<div class="dorm-tile__pills">{pill_html}</div>\n',
         '<div class="dorm-tile__chart" markdown="1">',
         f"![{meta.title} benchmark chart]({chart_href})\n</div>\n",
         f'<p class="dorm-tile__blurb" markdown="span">{meta.blurb}</p>\n',
@@ -275,27 +268,20 @@ def _render_scenario_tile(
 
 
 def render_mosaic(src: Path, data: dict[str, Any] | None = None) -> str:
-    """Render the 4 thematic benchmark groups from `bench/results.json`."""
+    """Render all benchmark workloads as a single homogenous mosaic from `bench/results.json`."""
     loaded = bench.load_results() if data is None else data
     if loaded is None:
         return "> *No benchmark snapshot found (`bench/results.json`).*"
     payload = bench_interactive.build_bench_payload(loaded)
     adapter_count = len(bench.ordered_adapters(loaded))
-    lines: list[str] = []
+    lines: list[str] = ['<div class="dorm-mosaic" markdown="1">', ""]
     for group in BENCH_GROUPS:
-        lines.extend(
-            [f"## {group.title}", "", f'<p class="dorm-bgroup__blurb">{group.blurb}</p>', ""]
-        )
-        lines.extend(['<div class="dorm-mosaic" markdown="1">', ""])
         for key in group.keys:
             meta = SCENARIO_BY_KEY.get(key)
-            spec = payload.get(key)
-            if meta is None or spec is None:
+            if meta is None or key not in payload:
                 continue
-            lines.extend(_render_scenario_tile(src, meta, spec, adapter_count=adapter_count))
-        if group.title == "Honest Trade-Offs":
-            lines.extend([render_tradeoffs_tile(src), ""])
-        lines.extend(["</div>", ""])
+            lines.extend(_render_scenario_tile(src, meta, adapter_count=adapter_count))
+    lines.append("</div>")
     return "\n".join(lines).rstrip()
 
 
@@ -329,9 +315,15 @@ def _contender_stats_line(
         rtt_lbl = "RTT" if rtts == 1 else "RTTs"
         stats = f"**{rtts} {rtt_lbl}** · **{instr}** instr · {wall}"
     display = (
-        f"scenarios/{adapter_path.name}" if adapter_path.suffix == ".rs" else f"{name}_adapter.py"
+        f"scenarios/{adapter_path.name}" if adapter_path.suffix == ".rs" else adapter_path.name
     )
     return f"{head} · {stats} · [`{display}`]({adapter_href})"
+
+
+def _methods_for(meta: BenchScenarioMeta, scenario_key: str, name: str) -> tuple[str, ...]:
+    if scenario_key == "copy_ingest" and name != "pgdorm":
+        return ("bulk_insert_events",)
+    return (*meta.methods, *meta.pgdorm_extra_methods) if name == "pgdorm" else meta.methods
 
 
 def render_contender_code(
@@ -351,7 +343,7 @@ def render_contender_code(
             continue
         adapter_path = adapter_path_for(scenario_key, name)
         adapter_href = rel_link(src, adapter_path)
-        methods = (*meta.methods, *meta.pgdorm_extra_methods) if name == "pgdorm" else meta.methods
+        methods = _methods_for(meta, scenario_key, name)
         helpers = meta.pgdorm_helpers if name == "pgdorm" else ()
         code = _extract_adapter_snippets(
             adapter_path,

@@ -16,28 +16,38 @@ WORKFLOW_SCENARIO_KEYS: frozenset[str] = frozenset({"workflow_checkin", "workflo
 BENCH_GROUPS: tuple[BenchGroup, ...] = (
     BenchGroup(
         title="Everyday OLTP & CRUD",
-        blurb="Transactions, bulk writes, and slotted row hydration.",
-        keys=("pipeline_tx", "bulk_insert", "bulk_read_oltp"),
+        blurb="Transactions, bulk writes, slotted hydration, and prepared single-row lookups.",
+        keys=("pipeline_tx", "bulk_insert", "bulk_read_oltp", "point_lookup"),
     ),
     BenchGroup(
-        title="Graphs & APIs",
-        blurb="Relational graphs, nested JSON endpoints, and zero-hydration wire encoding.",
-        keys=("split_load", "deep_join_graph", "api_json", "nested_json_api"),
+        title="Graphs, Joins & APIs",
+        blurb=(
+            "Relational graphs, M:N Pydantic DTOs, time-series ASOF joins, and wire-encoded JSON."
+        ),
+        keys=(
+            "split_load",
+            "deep_join_graph",
+            "nested_m2m_api",
+            "distinct_on_latest",
+            "api_json",
+            "nested_json_api",
+        ),
     ),
     BenchGroup(
         title="PG Native & Data Pipelines",
-        blurb="Temp-staged MERGE and multi-tenant RLS behind PgBouncer.",
-        keys=("staging_merge", "rls_tenant_query"),
+        blurb=(
+            "Binary COPY ingest, staged MERGE, PG 19 ON CONFLICT DO SELECT, "
+            "and transaction-safe RLS."
+        ),
+        keys=("copy_ingest", "staging_merge", "get_or_create_batch", "rls_tenant_query"),
     ),
     BenchGroup(
-        title="The Multi-Step Workflow",
-        blurb="Network-dominant workflows: pipelineable 2-wave vs strictly serial 6-hop chains.",
-        keys=("workflow_checkin", "workflow_escalation"),
-    ),
-    BenchGroup(
-        title="Honest Trade-Offs",
-        blurb="Everyday cases where stateless architecture or ad-hoc AST compilation costs more.",
-        keys=("point_lookup", "identity_map_read"),
+        title="Queues & Multi-Step Workflows",
+        blurb=(
+            "Atomic SKIP LOCKED job queues, 2-wave pipelined workflows, serial floors, and "
+            "architectural trade-offs."
+        ),
+        keys=("work_queue_claim", "workflow_checkin", "workflow_escalation"),
     ),
 )
 
@@ -45,13 +55,13 @@ WORKFLOW_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="workflow_checkin",
         slug="workflow-checkin",
-        number=12,
+        number=16,
         title="Check-In & Billing Workflow",
         short_title="Check-In Workflow",
         chart="bench-workflow-checkin.svg",
         blurb=(
             "3 independent reads \u2192 Python billing rules \u2192 6 writes + commit: "
-            "2-RTT pipelined waves vs 9\u201310 RTT sequential peers."
+            "2-RTT pipelined waves vs 9\u201311 RTT sequential peers."
         ),
         methods=("workflow_checkin",),
         pgdorm_extra_methods=("workflow_checkin_prepared",),
@@ -70,13 +80,13 @@ WORKFLOW_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="workflow_escalation",
         slug="workflow-escalation",
-        number=13,
+        number=17,
         title="Sequential Chain Escalation",
         short_title="Escalation Chain",
         chart="bench-workflow-escalation.svg",
         blurb=(
             "5 strictly data-dependent lookup hops \u2192 Python policy \u2192 write + commit: "
-            "6 RTTs (pipelined final write) vs 8\u201310 RTTs \u2014 showing the network floor."
+            "6 RTTs (pipelined final write) vs 8\u201311 RTTs \u2014 showing the network floor."
         ),
         methods=("workflow_escalation",),
         story_path="story/field_notes_nested_hydration.md",

@@ -207,21 +207,24 @@ nav:
           - "1 · Multi-Stmt Tx": benchmarks/pipeline-tx.md
           - "2 · Bulk Insert": benchmarks/bulk-insert.md
           - "3 · OLTP Read": benchmarks/bulk-read-oltp.md
-      - "Graphs & APIs":
+          - "4 · Point Lookup": benchmarks/point-lookup.md
+      - "Graphs, Joins & APIs":
           - "5 · Split Load": benchmarks/split-load.md
-          - "9 · Deep Stay Graph": benchmarks/deep-join-graph.md
-          - "4 · API JSON": benchmarks/api-json.md
-          - "8 · Nested JSON API": benchmarks/nested-json-api.md
+          - "6 · Deep Stay Graph": benchmarks/deep-join-graph.md
+          - "7 · M:N Pydantic DTO": benchmarks/nested-m2m-api.md
+          - "8 · DISTINCT ON Latest": benchmarks/distinct-on-latest.md
+          - "9 · API JSON": benchmarks/api-json.md
+          - "10 · Nested JSON API": benchmarks/nested-json-api.md
       - "PG Native & Data Pipelines":
-          - "6 · Nightly Merge": benchmarks/staging-merge.md
-          - "7 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
-      - "The Multi-Step Workflow":
-          - "12 · Check-In Workflow": benchmarks/workflow-checkin.md
-          - "13 · Escalation Chain": benchmarks/workflow-escalation.md
-      - "Honest Trade-Offs":
-          - "10 · Single-Row Lookup": benchmarks/point-lookup.md
-          - "11 · Identity Map Reads": benchmarks/identity-map-read.md
-          - "Where pgdorm Does Not Win": benchmarks/trade-offs.md
+          - "11 · Binary COPY": benchmarks/copy-ingest.md
+          - "12 · Nightly Merge": benchmarks/staging-merge.md
+          - "13 · ON CONFLICT DO SELECT": benchmarks/get-or-create-batch.md
+          - "14 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
+      - "Queues & Multi-Step Workflows":
+          - "15 · Job Queue Claim": benchmarks/work-queue-claim.md
+          - "16 · Check-In Workflow": benchmarks/workflow-checkin.md
+          - "17 · Escalation Chain": benchmarks/workflow-escalation.md
+          - "Honest Trade-Offs": benchmarks/trade-offs.md
       - "Install Footprint":
           - "Package & Wheel Footprint": benchmarks/package-footprint.md
       - "Real-World Case Studies":

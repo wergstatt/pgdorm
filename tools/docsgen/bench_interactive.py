@@ -23,14 +23,18 @@ CHART_FILE_TO_SCENARIO: frozendict[str, str] = frozendict(
         "bench-pipeline-tx.svg": "pipeline_tx",
         "bench-bulk-insert.svg": "bulk_insert",
         "bench-oltp-read.svg": "bulk_read_oltp",
-        "bench-api-json.svg": "api_json",
-        "bench-split-load.svg": "split_load",
-        "bench-staging-merge.svg": "staging_merge",
-        "bench-rls-tenant.svg": "rls_tenant_query",
-        "bench-nested-json.svg": "nested_json_api",
-        "bench-deep-join-graph.svg": "deep_join_graph",
         "bench-point-lookup.svg": "point_lookup",
-        "bench-identity-map.svg": "identity_map_read",
+        "bench-split-load.svg": "split_load",
+        "bench-deep-join-graph.svg": "deep_join_graph",
+        "bench-nested-m2m.svg": "nested_m2m_api",
+        "bench-distinct-on.svg": "distinct_on_latest",
+        "bench-api-json.svg": "api_json",
+        "bench-nested-json.svg": "nested_json_api",
+        "bench-copy-ingest.svg": "copy_ingest",
+        "bench-staging-merge.svg": "staging_merge",
+        "bench-get-or-create.svg": "get_or_create_batch",
+        "bench-rls-tenant.svg": "rls_tenant_query",
+        "bench-work-queue.svg": "work_queue_claim",
         "bench-workflow-checkin.svg": "workflow_checkin",
         "bench-workflow-escalation.svg": "workflow_escalation",
     }
@@ -43,16 +47,26 @@ _SCENARIO_TITLES: frozendict[str, tuple[str, str]] = frozendict(
         "pipeline_tx": ("1. Multi-Statement Transaction", "1 booking + 3 charges + commit"),
         "bulk_insert": ("2. Bulk Insert & Plan Hygiene", "Insert rows in one batch"),
         "bulk_read_oltp": ("3. Bulk OLTP Read", "Hydrate typed ORM instances in order"),
-        "api_json": ("4. API JSON Endpoint", "Query 2,000 rows -> UTF-8 JSON bytes"),
+        "point_lookup": ("4. Single-Row Point Lookup", "1 PK lookup (prepared vs ad-hoc)"),
         "split_load": ("5. Parent + Children Graph Load", "200 bookings + 2,000 charges"),
-        "staging_merge": ("6. Nightly Feed Merge", "1,000 updates + 1,000 inserts + deltas"),
-        "rls_tenant_query": ("7. Multi-Tenant RLS Request", "Tenant context + SELECT + UPDATE"),
-        "nested_json_api": ("8. Nested Parent + Children JSON", "200 bookings + 2,000 charges"),
-        "deep_join_graph": ("9. Deep 7-Table Stay Graph", "200 stays across 7 linked tables"),
-        "point_lookup": ("10. Single-Row Ad-Hoc Point Lookup", "1 PK lookup (no batching)"),
-        "identity_map_read": ("11. Repeated-PK Service Lookups", "3 layers x 30 PKs in 1 tx"),
-        "workflow_checkin": ("12. Check-In & Billing Workflow", "3 reads -> billing -> 6 writes"),
-        "workflow_escalation": ("13. Sequential Chain Escalation", "5 dependent hops -> write"),
+        "deep_join_graph": ("6. Deep 7-Table Stay Graph", "200 stays across 7 linked tables"),
+        "nested_m2m_api": ("7. M:N Junction & Pydantic DTO", "200 stays + M:N companions -> DTO"),
+        "distinct_on_latest": (
+            "8. Latest per Group (DISTINCT ON)",
+            "1,000 latest tariffs across 20,000 rows",
+        ),
+        "api_json": ("9. API JSON Endpoint", "Query 2,000 rows -> UTF-8 JSON bytes"),
+        "nested_json_api": ("10. Nested Parent + Children JSON", "200 bookings + 2,000 charges"),
+        "copy_ingest": ("11. Native Binary COPY Ingest", "Stream 20,000 rows via binary COPY"),
+        "staging_merge": ("12. Nightly Feed Merge", "1,000 updates + 1,000 inserts + deltas"),
+        "get_or_create_batch": (
+            "13. PG 19 ON CONFLICT DO SELECT",
+            "500 SKUs (80% existing) in 1 RTT",
+        ),
+        "rls_tenant_query": ("14. Multi-Tenant RLS Request", "Tenant context + SELECT + UPDATE"),
+        "work_queue_claim": ("15. SKIP LOCKED Job Queue Claim", "Claim 10 tasks in 1 writable CTE"),
+        "workflow_checkin": ("16. Check-In & Billing Workflow", "3 reads -> billing -> 6 writes"),
+        "workflow_escalation": ("17. Sequential Chain Escalation", "5 dependent hops -> write"),
     }
 )
 
@@ -85,8 +99,7 @@ def _pgdorm_rows(key: str, sc: dict[str, Any], label: str) -> list[dict[str, Any
         return [_entry(label, "fast", best, is_pgdorm=True, is_primary=True)]
     if key == "api_json":
         return [_entry(label, "fast", sc, is_pgdorm=True, is_primary=True)]
-    tone = "pgdorm" if key == "identity_map_read" else "fast"
-    return [_entry(label, tone, sc, is_pgdorm=True, is_primary=True)]
+    return [_entry(label, "fast", sc, is_pgdorm=True, is_primary=True)]
 
 
 def _single_entries(key: str, adapters: list[tuple[str, dict[str, Any]]]) -> list[dict[str, Any]]:
@@ -143,37 +156,6 @@ def build_bench_payload(data: dict[str, Any] | None = None) -> dict[str, dict[st
     return payload
 
 
-def _fmt_ratio(a: float, b: float) -> str:
-    if b <= 0.0:
-        return "1.0\u00d7"
-    r = a / b
-    return f"{r:.0f}\u00d7" if r >= 10.0 else f"{r:.1f}\u00d7"
-
-
-def duration_headline_pill(spec: dict[str, Any], *, latency_ms: float = 1.0) -> tuple[str, str]:
-    """Compute the default Duration @ 1 ms headline pill `(text, tone)` matching bench_charts.js."""
-    if spec["kind"] == "dual":
-        lm = {e["label"]: _duration_row(e, latency_ms).value for e in spec["left"]}
-        rm = {e["label"]: _duration_row(e, latency_ms).value for e in spec["right"]}
-        totals = [(e, lm[e["label"]] + rm[e["label"]]) for e in spec["left"]]
-    else:
-        totals = [(e, _duration_row(e, latency_ms).value) for e in spec["rows"]]
-    pg = next((t for t in totals if t[0]["is_primary"]), None)
-    peers = [t for t in totals if not t[0]["is_pgdorm"]]
-    if pg is None or not peers:
-        return ("", "muted")
-    best_peer = min(peers, key=lambda t: t[1])
-    pg_val = fmt_duration_ms(pg[1])
-    if pg[1] <= best_peer[1]:
-        if pg[1] == best_peer[1]:
-            return (f"Tie · {pg_val}", "ok")
-        return (f"pgdorm {_fmt_ratio(best_peer[1], pg[1])} faster · {pg_val}", "ok")
-    return (
-        f"{best_peer[0]['label']} {_fmt_ratio(pg[1], best_peer[1])} faster · pgdorm {pg_val}",
-        "warn",
-    )
-
-
 def _duration_row(e: dict[str, Any], latency_ms: float = 1.0, base: float = 0.0) -> BarRow:
     c, s = float(e["cpu_ms"]), float(e["server_ms"])
     n = int(e["rtts"]) * latency_ms
@@ -207,7 +189,7 @@ def _duration_base(entries: list[dict[str, Any]], latency_ms: float = 1.0) -> fl
 
 
 def render_duration_svg_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
-    """Render Normalized Duration @ 1 ms SVG fallbacks (pgdorm = 100) for all 13 charts."""
+    """Render Normalized Duration @ 1 ms SVG fallbacks (pgdorm = 100) for all benchmark charts."""
     payload = build_bench_payload(data)
     out: dict[Path, str] = {}
     footer = (

@@ -1,0 +1,150 @@
+# 11 · Native Binary COPY Ingest (`copy_ingest`)
+
+[← All benchmarks](index.md) · **Related chapter:** [Chapter 3 · The 01:00 Herd](../story/03_bulk_insert_and_upsert.md)
+
+Ingest **20,000 typed event rows** into `door_event`. `pgdorm` streams PostgreSQL's native binary `COPY FROM STDIN (FORMAT binary)` protocol directly from Rust via a single line: `await pool.copy_in(DoorEvent, rows, by_name=True)`. Peer ORMs must serialize parameters into chunked multi-row `INSERT` batches (`<= 65,535` bind parameters per statement), paying SQL parsing, planning, and dictionary allocation overhead on both client and server.
+
+## Chart & metrics
+
+![Native binary COPY ingest benchmark chart](../assets/art/diagrams/bench-copy-ingest.svg)
+
+<!-- dorm:bench copy_ingest -->
+| ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **pgdorm** | **2** | **749.8M** (461.9M + 287.9M) | 1004.4 KiB | 21.46 ms | 1.07 MiB / 40 B | 51.18 ms |
+| Django ORM | **3** | **4.82B** (4.23B + 588.5M) | 12.70 MiB | 26.24 ms | 1.00 MiB / 332.1 KiB | 309.2 ms |
+| SQLModel | **4** | **2.65B** (1.58B + 1.07B) | 14.00 MiB | 45.39 ms | 2.08 MiB / 410.2 KiB | 191.8 ms |
+| SQLAlchemy 2 | **4** | **2.66B** (1.56B + 1.11B) | 13.99 MiB | 44.80 ms | 2.08 MiB / 410.2 KiB | 185.1 ms |
+| SeaORM (Rust) | **6** | **973.3M** (262.4M + 710.9M) | 0 B | 32.92 ms | 1.03 MiB / 371.2 KiB | 73.85 ms |
+<!-- /dorm:bench -->
+
+> [!IMPORTANT]
+> **Under the hood: Why binary `COPY` beats even compiled Rust multi-row `INSERT`**
+>
+> PostgreSQL's binary `COPY` path bypasses the SQL parser, planner, and parameter-binding machinery entirely. Streaming binary `PGCOPY` frames straight from `pgdorm-wire` cuts PostgreSQL server CPU **2.0×–3.9×** versus every peer (including Rust `SeaORM`), shrinks Python peak heap by **>12×**, and reduces wire bytes to the smallest payload in the suite — all in **one line of Python**.
+
+## Contender implementations
+
+Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py) — zero hand-copied snippets.
+
+<!-- dorm:bench-code copy_ingest -->
+<details class="contender" data-label="pgdorm" markdown="1">
+<summary>pgdorm</summary>
+
+**pgdorm** `0.127.0` (pgdorm-wire (Rust)) · **2 RTTs** · **461.9M** instr · 51.18 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+
+```python title="bench/adapters/pg_native_pgdorm.py"
+async def copy_ingest_events(self, rows: list[EventInput]) -> int:
+    from bench.adapters.pgdorm_adapter import DoorEvent
+
+    assert self._pool is not None
+    return await self._pool.copy_in(DoorEvent, rows, by_name=True)
+```
+
+</details>
+
+<details class="contender" data-label="SeaORM (Rust)" markdown="1">
+<summary>SeaORM (Rust)</summary>
+
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **262.4M** instr · 73.85 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+
+```rust title="bench/rust_seaorm/src/scenarios/core.rs"
+pub async fn bulk_insert_events(
+    db: &DatabaseConnection,
+    rows: &[EventInput],
+) -> Result<usize, String> {
+    let chunk_size = PG_MAX_PARAMS / 5;
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+    for chunk in rows.chunks(chunk_size) {
+        let models: Vec<door_event::ActiveModel> = chunk
+            .iter()
+            .map(|r| door_event::ActiveModel {
+                category: Set(r.category.clone()),
+                code: Set(r.code),
+                amount: Set(r.amount),
+                active: Set(r.active),
+                recorded_at: Set(r.recorded_at),
+                ..Default::default()
+            })
+            .collect();
+        door_event::Entity::insert_many(models)
+            .exec(&txn)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    txn.commit().await.map_err(|e| e.to_string())?;
+    Ok(rows.len())
+}
+```
+
+</details>
+
+<details class="contender" data-label="SQLAlchemy 2" markdown="1">
+<summary>SQLAlchemy 2</summary>
+
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **1.56B** instr · 185.1 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+
+```python title="bench/adapters/sqlalchemy_adapter.py"
+async def bulk_insert_events(self, rows: list[EventInput]) -> int:
+    assert self._session_factory is not None
+    dicts = event_dicts(rows)
+    chunk_size = PG_MAX_PARAMS // 5
+    async with self._session_factory() as s, s.begin():
+        for i in range(0, len(dicts), chunk_size):
+            await s.execute(insert(_Event), dicts[i : i + chunk_size])
+    return len(rows)
+```
+
+</details>
+
+<details class="contender" data-label="SQLModel" markdown="1">
+<summary>SQLModel</summary>
+
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **1.58B** instr · 191.8 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+
+```python title="bench/adapters/sqlmodel_adapter.py"
+async def bulk_insert_events(self, rows: list[EventInput]) -> int:
+    assert self._session_factory is not None
+    dicts = event_dicts(rows)
+    chunk_size = PG_MAX_PARAMS // 5
+    async with self._session_factory() as s, s.begin():
+        for i in range(0, len(dicts), chunk_size):
+            await s.execute(insert(_SMEvent), dicts[i : i + chunk_size])
+    return len(rows)
+```
+
+</details>
+
+<details class="contender" data-label="Django ORM" markdown="1">
+<summary>Django ORM</summary>
+
+**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **4.23B** instr · 309.2 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+
+```python title="bench/adapters/django_adapter.py"
+async def bulk_insert_events(self, rows: list[EventInput]) -> int:
+    assert self._Event is not None
+    objs = [
+        self._Event(
+            category=r.category,
+            code=r.code,
+            amount=r.amount,
+            active=r.active,
+            recorded_at=r.recorded_at,
+        )
+        for r in rows
+    ]
+    with transaction.atomic():
+        self._Event.objects.bulk_create(objs)
+    return len(rows)
+```
+
+</details>
+<!-- /dorm:bench-code -->
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← 10 · Nested JSON API](nested-json-api.md) | [12 · Nightly Merge →](staging-merge.md) |
+<!-- /dorm:nav -->
