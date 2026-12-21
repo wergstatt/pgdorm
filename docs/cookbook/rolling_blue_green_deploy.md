@@ -12,7 +12,7 @@
 
 ---
 
-## 1. Define the `MigrationApp` and run the blue/green rollout
+## 1. Run the blue/green rollout and drift check
 
 <!-- dorm:code cookbook_rolling_blue_green_deploy#run_blue_green_deploy -->
 ```python title="examples/cookbook_rolling_blue_green_deploy.py · run_blue_green_deploy" hl_lines="12 21 30 35 51"
@@ -69,6 +69,9 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
     # => cli drift rc=3 in_sync=True
 ```
 <!-- /dorm:code -->
+
+> [!NOTE]
+> **Why `pgdorm drift` prints `rc=3` here:** `pgdorm drift` returns exit code `0` when a baseline exists and `in_sync` is `True`, `2` when live schema state has drifted, and `3` when no baseline has been recorded yet. In CI, call `pgm.baseline_schema(...)` (or `pgdorm baseline`) once during initial provisioning so subsequent `pgdorm drift` checks return `0` on success.
 
 ---
 

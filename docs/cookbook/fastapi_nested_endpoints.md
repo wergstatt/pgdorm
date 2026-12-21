@@ -190,7 +190,7 @@ async def verify_fastapi_lifecycle(
 
 ---
 
-## What PostgreSQL actually received
+## Live wire transcript
 
 <!-- dorm:wire cookbook_fastapi_nested_endpoints -->
 <details class="wire" markdown="1">

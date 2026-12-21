@@ -3,7 +3,7 @@
 **Problem:** The [SQL Branch Coverage guide](../guide/sql-branch-coverage.md) introduces `sql_coverage()` on compact `WHERE`, `CASE`, `LEFT JOIN`, and `ON CONFLICT` examples. What do compiled shadow probes look like when you throw genuinely elaborate multi-clause SQL at them — `WITH` CTEs, aggregate `FILTER (WHERE ...)`, `GROUP BY` / `HAVING`, pipelined `MERGE` with guarded arms, or `pgdorm.migrate`'s own `pg_catalog` introspection and migration ledger queries?
 
 > [!NOTE]
-> **Why `examples/__probes__/` is source-scoped by default:** Normal tutorial examples scope `SqlCoverageRecorder` to `sources=(example_path,)` — just like `pytest --cov=myapp` excludes standard-library and ORM internals — so application readers see *their* SQL branches rather than dozens of internal `pg_catalog` lookups. This recipe explicitly passes `sources=("pgdorm.migrate",)` as well, spotlighting the most instructive probes inline and keeping the complete live transcript in one collapsible block at the bottom.
+> Standard tutorial examples scope `SqlCoverageRecorder` to `sources=(example_path,)` so they focus on application queries. This recipe additionally passes `sources=("pgdorm.migrate",)`, spotlighting key probes inline and collecting the full live transcript in a single collapsible block at the bottom.
 
 ---
 
@@ -327,7 +327,7 @@ FROM _cov_p0;
 
 ## 3. Turning `sql_coverage` onto `pgdorm.migrate` itself
 
-Because `pgdorm.migrate` expresses every catalog lookup, lease claim, and ledger transition through `pgdorm`'s own typed ORM (zero raw SQL), pointing `sql_coverage(SqlCoverageConfig(sources=("pgdorm.migrate",)))` at `pgm.baseline_schema`, `pgm.upgrade_schema`, and `pgm.check_drift` probes the migration engine itself:
+Because `pgdorm.migrate` expresses every catalog lookup, lease claim, and ledger transition through `pgdorm`'s typed ORM, pointing `sql_coverage(SqlCoverageConfig(sources=("pgdorm.migrate",)))` at `pgm.baseline_schema`, `pgm.upgrade_schema`, and `pgm.check_drift` probes the migration engine itself:
 
 <!-- dorm:code cookbook_probing_complex_and_migration_sql#probe_migration_framework_internals -->
 ```python title="examples/cookbook_probing_complex_and_migration_sql.py · probe_migration_framework_internals" hl_lines="40"
@@ -482,7 +482,7 @@ FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4;
 
 ### Spotlight B: Short-circuit `AND` guarding in lease-reclaim (`acquire_running`)
 
-Before acquiring a `RUNNING` migration slot, `acquire_running` pipelines a lease-reclaim `UPDATE _pgdorm.migration_record SET status = FAILED WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6`. Inside this standalone recipe no expired lease exists, so `dml_match:non_zero_rows` and the short-circuited `lease_expires_at < $6` predicates stay `MISS` — illustrating how `pgdorm` surfaces untested recovery paths without inflating numbers (while the full integration suite exercises expired leases to reach 100%):
+Before acquiring a `RUNNING` migration slot, `acquire_running` pipelines a lease-reclaim `UPDATE _pgdorm.migration_record SET status = FAILED WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6`. Because this standalone recipe creates no expired lease, `dml_match:non_zero_rows` and the short-circuited `lease_expires_at < $6` predicates stay `MISS` (the integration suite exercises expired leases to reach 100%):
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="dml_match:zero_rows" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · dml_match:zero_rows"
@@ -545,11 +545,12 @@ In the same 1-RTT pipeline, `_event_insert` chains `currval()` to the preceding 
 
 ### Scorecard: `pgdorm`'s own 100.0% SQL branch coverage CI gate
 
-Across `pgdorm`'s entire internal runtime and migration test battery, CI enforces `--fail-on-unprobeable`, `--fail-on-probe-error`, and a `100.0%` SQL AST branch coverage floor (`sql_branch_cov = 100.0` in `tools/archmap/budget.toml`). Every coverable SQL branch in `pgdorm` is hit, and the only two queries excluded from the coverable denominator carry explicit `.allow_unprobeable(reason=...)` acknowledgements:
+Across `pgdorm`'s entire internal runtime and migration test battery, CI enforces `--fail-on-unprobeable`, `--fail-on-probe-error`, and a `100.0%` SQL AST branch coverage floor (`sql_branch_cov = 100.0` in `tools/archmap/budget.toml`). Every coverable SQL branch in `pgdorm` is hit, and the only three queries excluded from the coverable denominator carry explicit `.allow_unprobeable(reason=...)` acknowledgements:
 
 | Query | Status | Why it is explicitly acknowledged |
 | :--- | :--- | :--- |
 | `_ledger.py:acquire_running` (`_event_insert`) | `SKIP (ack)` · `volatile_function:currval` | Uses `currval()` chained to the preceding pipelined migration `INSERT` in 1 RTT. |
+| `_ledger_queries.py:ensure_pgdorm_schema` | `SKIP (ack)` · `pg_advisory_xact_lock` | Serializes `_pgdorm` bootstrap across concurrent workers. |
 | `_doctor.py:_probe_pg18_and_catalog` | `SKIP (ack)` · `volatile_function:uuidv7` | Probes native PostgreSQL volatile `uuidv7()` generation. |
 
 ---

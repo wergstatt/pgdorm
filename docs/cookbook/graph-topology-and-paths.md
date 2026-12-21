@@ -2,13 +2,13 @@
 
 **Problem:** Standard `WITH RECURSIVE` CTEs are append-only — they cannot overwrite a node's best cost or union-find parent in place, so weighted shortest paths and connected components on cyclic graphs either blow up exponentially or force you to ship the entire graph into Python RAM.
 
-With `tx.iterate_keyed()`, `pgdorm` gives you one general, PgBouncer-safe pure-SQL primitive (`USING KEY` keyed fixpoint recursion over a `pg_temp` table with `OnCommit.DROP`). Because `tx.iterate_keyed()` stays lean and general, you can build domain-specific graph algorithms **100% in userland** — zero core graph bloat, zero raw SQL, and constant prepared-plan shapes.
+With `tx.iterate_keyed()`, `pgdorm` provides one general, PgBouncer-safe pure-SQL primitive (`USING KEY` keyed fixpoint recursion over a `pg_temp` table with `OnCommit.DROP`) so you can express domain-specific graph algorithms directly in typed Python with constant prepared-plan shapes.
 
 ---
 
 ## Architecture at a glance
 
-- **Zero graph primitives in core**: Every table (`SpEdge`, `SpState`, `SvBarrier`, `SvParent`, `SvHook`, `SvSnap`) is an ordinary `pg.Table(..., temp=pg.enums.OnCommit.DROP)` declared right next to your domain code.
+- **Ordinary temporary tables**: Every table (`SpEdge`, `SpState`, `SvBarrier`, `SvParent`, `SvHook`, `SvSnap`) is a standard `pg.Table(..., temp=pg.enums.OnCommit.DROP)` declared next to your domain code.
 - **Multi-source Voronoi shortest paths**: Stage directed weighted edges once in 1 pipelined RTT, seed active pumps into `SpState`, and let `tx.iterate_keyed()` relax `DISTINCT ON (dst_id)` + `ON CONFLICT (node_id) DO UPDATE ... WHERE excluded.min_cost < SpState.min_cost` until `rows_affected == 0`.
 - **Shiloach-Vishkin barrier-cut connected components**: Strip edges touching barrier nodes (such as `Manifold`s or `PressureReducer` inlets) from the union-find edge set, run Hook + Pointer-Jumping rounds inside `tx.iterate_keyed()` (`O(log V)` rounds), and classify radial branches, rings, internal cycles, meshes, and dry islands in 1 SQL query.
 - **What-if valve shutoff simulation**: Filter out one `PipeValve` in the edge query and re-run the same userland solver inside a fresh transaction to verify how supply zones partition before closing a valve in production.
@@ -228,7 +228,7 @@ async def simulate_valve_shutoff_zones(pool: pg.Pool, seeded: SeededWaterworks) 
 
 ---
 
-## What PostgreSQL actually received
+## Live wire transcript
 
 <!-- dorm:wire cookbook_graph_topology_and_paths -->
 <details class="wire" markdown="1">

@@ -1,13 +1,13 @@
 # Cookbook — Problem-First PostgreSQL Recipes
 
-Every recipe in this cookbook solves a concrete production PostgreSQL problem end-to-end using the Elephant Dormitory schema. Each script is self-contained, executes against a live PostgreSQL instance, verifies its printed `# =>` outputs, and records its exact wire SQL transcript.
+Every recipe in this cookbook solves a concrete production PostgreSQL problem end-to-end using the Elephant Dormitory schema. Scripted recipes (`examples/cookbook_*.py`) execute against a live PostgreSQL instance, verify their printed `# =>` outputs, and record exact wire SQL transcripts; the production runbook is backed by live integration tests in `tests/integration/migrations/`.
 
 | Recipe | Production Problem | Key Primitives |
 | :--- | :--- | :--- |
 | [Disputed Folio Archival](disputed_folio_archival.md) | Soft-archive & audit disputed guest folios without breaking FK integrity | `Select.select_except`, `Insert.from_select`, `Returning` |
 | [Rolling Blue/Green Deploy](rolling_blue_green_deploy.md) | Zero-downtime expand/contract migrations across rolling pods & live drift checks | `MigrationApp`, `upgrade_schema(..., allow_newer_migrations=True)`, `check_drift`, `pgdorm drift` |
 | [Occupancy Gaps & Percentiles](occupancy_gaps_and_windows.md) | Compute room-occupancy gaps, islands, running totals & revenue percentiles in 1 RTT | `lag`, `lead`, `dense_rank`, `range_between`, `percentile_disc`, `coalesce`, `nullif` |
-| [Bulk Reconciliation & Staging](bulk_reconciliation_staging.md) | 1-RTT set-oriented OTA batch reconciliation, Pydantic delta hydration & `NOT ENFORCED` constraint promotion | `temp=OnCommit.DROP`, `pipe.stage`, `StageOptions`, `merge`, `Assign`, `excluded`, `least`, `greatest`, `Check(..., enforced=False)`, `AlterConstraintEnforced` |
+| [Bulk Reconciliation & Staging](bulk_reconciliation_staging.md) | 1-RTT set-oriented OTA batch reconciliation, Pydantic delta hydration & `NOT ENFORCED` constraint promotion | `temp=OnCommit.DROP`, `pipe.stage`, `StageOptions`, `merge`, `Assign`, `excluded`, `least`, `greatest`, `pg.FkOptions(enforced=False)`, `AlterConstraintEnforced` |
 | [Optimistic Concurrency & Algebra](optimistic_concurrency_and_algebra.md) | Concurrent front-desk room allocation with `xmin` locking, set algebra & fleet ranking | `xmin`, `exists`, `not_exists`, `in_subquery`, `not_in_subquery`, `union`, `intersect`, `bool_and`, `bool_or`, `avg`, `min`, `max`, `rank`, `first_value`, `last_value` |
 | [Operational Doctor & Types](operational_doctor_and_types.md) | Production readiness probes, custom PG types, frozen schema registries & typed error handling | `doctor`, `DoctorReport`, `DoctorCheck`, `TypeDecorator`, `CustomType`, `Registry`, `IntegrityError`, `NotNullViolationError`, `QueryBuildError`, `SchemaLintError`, `MultipleResultsError` |
 | [Probing Complex & Migration SQL](probing_complex_and_migration_sql.md) | Inspect compiled shadow probes on multi-clause CTE/HAVING/FILTER queries, 1-RTT `MERGE`, and `pgdorm.migrate` internals | `sql_coverage`, `SqlCoverageRecorder`, `cte`, `with_`, `merge`, `baseline_schema`, `upgrade_schema` |

@@ -132,7 +132,7 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
         print("query build caught: QueryBuildError")
         # => query build caught: QueryBuildError
 
-    # 4. SchemaLintError when registering an invalid class or mutating a frozen Registry.
+    # 4. SchemaLintError when registering an invalid class.
     try:
         pg.Registry(Guest).freeze()
         pg.Registry(pg.Table)

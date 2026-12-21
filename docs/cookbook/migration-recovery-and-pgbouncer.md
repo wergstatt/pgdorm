@@ -21,7 +21,7 @@ Every `MigrationApp.upgrade()` / `sync()` / `upgrade_schema()` run records a dur
 
 ### Operator inspection & manual intervention
 
-Before intervening manually, confirm the original pod (`locked_by`) is genuinely dead (not still running a long `CREATE INDEX CONCURRENTLY` or backfill). Inspect the ledger with typed ORM queries (zero raw SQL):
+Before intervening manually, confirm the original pod (`locked_by`) is genuinely dead (not still running a long `CREATE INDEX CONCURRENTLY` or backfill). Inspect the ledger with typed ORM queries:
 
 - List recent runs: `await pgm.migration_history(pool, schema="core")`
 - Inspect per-step outcomes for a specific record: `await pgm.migration_steps(pool, migration_record_id=rec.migration_record_id)`
@@ -237,7 +237,7 @@ async def test_interrupted_concurrent_index_invalid_recovery(pg_db: TestDB) -> N
 
 ## 3. Production PgBouncer `DualPool` Architecture
 
-Behind PgBouncer (or RDS Proxy / Supavisor) in transaction-pooling mode, pair a high-concurrency transaction pool with a small direct admin pool via `pg.DualPool.connect(tx_dsn, direct_dsn)`:
+Behind PgBouncer (or RDS Proxy / Supavisor) in transaction-pooling mode, pair a high-concurrency transaction pool with a small direct admin pool via `pg.DualPool.connect(tx_dsn, direct_dsn)` (also importable directly as `from pgdorm import DualPool`, as in the integration test below):
 
 | Pool handle | Mode | Sizing | Responsibilities |
 | :--- | :--- | :--- | :--- |
