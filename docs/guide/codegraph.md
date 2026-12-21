@@ -21,14 +21,33 @@ Instead of maintaining a fragile sidecar index file or running a second database
 
 Most code-navigation indexes stop at single-language syntax trees. `pgdorm[codegraph]` links all four layers of a typed database application so a single change immediately surfaces affected source modules, tests, **and** documentation:
 
-```mermaid
-flowchart LR
-    RS["Rust core<br/>(#[pyfunction], structs, traits)"] -->|"FFI_BINDS"| PYI["PyO3 .pyi stubs<br/>& Python bindings"]
-    PYI -->|"CALLS / IMPORTS"| PY["Python modules<br/>& services"]
-    PY -->|"READS_TABLE / WRITES_TABLE"| TBL["pg.Table models<br/>& PG_COLUMN schemas"]
-    MD["Live Markdown docs<br/>(DOC_SECTION)"] -->|"DOCUMENTS"| PY
-    MD -->|"DOCUMENTS"| TBL
-```
+<div class="dorm-flow" role="figure" aria-label="4-layer CodeGraph architecture">
+  <div class="dorm-flow__steps">
+    <div class="dorm-flow__node">
+      <span class="dorm-flow__kicker">1 · Rust Core</span>
+      <span class="dorm-flow__title"><code>#[pyfunction]</code>, structs &amp; traits</span>
+      <span class="dorm-flow__desc">Linked via <code>FFI_BINDS</code></span>
+    </div>
+    <span class="dorm-flow__arrow" aria-hidden="true"></span>
+    <div class="dorm-flow__node">
+      <span class="dorm-flow__kicker">2 · PyO3 Boundary</span>
+      <span class="dorm-flow__title"><code>.pyi</code> stubs &amp; bindings</span>
+      <span class="dorm-flow__desc">Linked via <code>CALLS</code> / <code>IMPORTS</code></span>
+    </div>
+    <span class="dorm-flow__arrow" aria-hidden="true"></span>
+    <div class="dorm-flow__node dorm-flow__node--amber">
+      <span class="dorm-flow__kicker">3 · Python &amp; Schema</span>
+      <span class="dorm-flow__title"><code>pg.Table</code> &amp; <code>PG_COLUMN</code></span>
+      <span class="dorm-flow__desc"><code>READS_TABLE</code> / <code>WRITES_TABLE</code></span>
+    </div>
+    <span class="dorm-flow__arrow" aria-hidden="true"></span>
+    <div class="dorm-flow__node dorm-flow__node--ok">
+      <span class="dorm-flow__kicker">4 · Markdown Docs</span>
+      <span class="dorm-flow__title"><code>DOC_SECTION</code> nodes</span>
+      <span class="dorm-flow__desc"><code>DOCUMENTS</code> Python &amp; tables</span>
+    </div>
+  </div>
+</div>
 
 | Layer | Node & Edge Kinds | What impact analysis catches |
 | :--- | :--- | :--- |
@@ -141,7 +160,9 @@ async def bootstrap_codegraph(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-### 2. Index all 4 layers into `workspace="main"`
+### 2. Index the repository into `workspace="main"`
+
+Extract the sample repository's Rust core, PyO3 stub, Python `pg.Table` model, and Markdown file into `workspace="main"`. *(Because this compact fixture's Markdown doc does not reference a symbol by qualified name, `documents=0` while `ffi=1` and `reads_table=1` resolve across languages.)*
 
 <!-- dorm:code codegraph_on_postgres#index_main_workspace -->
 ```python title="examples/codegraph_on_postgres.py · index_main_workspace" hl_lines="23 28"

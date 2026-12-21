@@ -1,4 +1,4 @@
-# Field Note 2 — The Retired Room Category
+# The Retired Room Category
 
 <!-- dorm:hero -->
 **Models, Types & Guardrails** · 🕛 Post-Launch · 15:10 · ⏱ 7 min read · 🥜🥜🥜◌◌
@@ -124,8 +124,8 @@ async def add_category_lock_free(pool: pg.Pool) -> None:
 **What just happened**
 
 - `plan_migration()` reported `locks=['NONE']` — no `ALTER TYPE`, no catalog lock, no table rewrite.
-- Room `401` was inserted with `RoomCategoryV2.ICE_GROTTO` in the very same transaction that created the category.
-- Room `301` still holds `category = 3`, which now joins to `thermal_suite`.
+- Room `401` was inserted with `V2.RoomCategoryType.SUITE` in the very same transaction that added the category.
+- Room `301` keeps its compact `INT4` foreign key untouched and joins cleanly to `private`.
 
 ---
 
@@ -135,15 +135,15 @@ Retiring a category is where native `pg_enum` hurts most: PostgreSQL has **no `A
 
 ```sql
 -- Native pg_enum removal requires an ACCESS EXCLUSIVE full table & index rewrite:
-CREATE TYPE room_category_new AS ENUM ('bunk', 'thermal_suite', 'penthouse', 'ice_grotto');
-UPDATE room SET category = 'thermal_suite' WHERE category = 'pod';
+CREATE TYPE room_category_new AS ENUM ('bunk', 'private', 'penthouse', 'suite');
+UPDATE room SET category = 'private' WHERE category = 'pod';
 ALTER TABLE room
   ALTER COLUMN category TYPE room_category_new USING category::text::room_category_new; -- ACCESS EXCLUSIVE!
-DROP TYPE suite_tier;
-ALTER TYPE suite_tier_new RENAME TO suite_tier;
+DROP TYPE room_category;
+ALTER TYPE room_category_new RENAME TO room_category;
 ```
 
-With a `pg.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`SQLSTATE 23503`), and retiring `HAMMOCK_LOFT` is a 1-RTT pipelined `UPDATE` + `DELETE`:
+With a `pg.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`pg.RestrictViolationError`, `SQLSTATE 23001`), and retiring `POD` is a plain transactional `UPDATE` + `DELETE` with zero table rewrite:
 
 <!-- dorm:code type_table_evolution#retire_category_safely -->
 ```python title="examples/type_table_evolution.py · retire_category_safely" hl_lines="12 33"
@@ -426,9 +426,9 @@ FROM _pgdorm.ledger_layout;
 > **📋 Shift report**
 >
 > - [x] Planned a `TypeTable` evolution with `LockMode.NONE` (`SyncTypeTable`)
-> - [x] Added `ICE_GROTTO` and used it immediately in the same transaction (impossible with `ALTER TYPE ... ADD VALUE`, `55P04`)
-> - [x] Renamed `VIP_POOL -> THERMAL_SUITE` in 1 lookup row without touching `hostel_suite`
-> - [x] Verified Foreign Key orphan protection (`23503`) and retired `HAMMOCK_LOFT` in 1 RTT with zero table rewrite
+> - [x] Added `SUITE` and used it immediately in the same transaction (impossible with `ALTER TYPE ... ADD VALUE`, `55P04`)
+> - [x] Joined existing `room` rows to `room_category_type` cleanly without altering `room`
+> - [x] Verified Foreign Key orphan protection (`RestrictViolationError`, `23001`) and retired `POD` after reassigning room `201` with zero table rewrite
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/docs/test_field_notes_enums.py`](../../tests/integration/docs/test_field_notes_enums.py) (live PostgreSQL test suites & snapshots)

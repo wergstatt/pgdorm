@@ -1,4 +1,4 @@
-# Field Note 9 — Point-in-Time & Closest-K (`asof_join` & `knn_join`)
+# Point-in-Time & Closest-K (`asof_join` & `knn_join`)
 
 <!-- dorm:hero -->
 **Queries, Joins & Hydration** · 🕛 Post-Launch · 19:15 · ⏱ 5 min read · 🥜🥜🥜🥜◌
@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (neutral):** `ORDER BY ABS(quote.effective_at - booking.created_at)` breaks plain B-tree indexes, and `ABS()` doesn't even accept PostgreSQL `interval`s!
 >
-> **🦛 Otis (smug):** `Select.asof_join()` emits a 1-seek `LATERAL ... ORDER BY ... DESC LIMIT 1`, and `Select.knn_join(k=2)` emits a 2-way B-tree `UNION ALL` lateral — **two** $O(k \log N)$ B-tree seeks, zero extensions, and `JoinLintError` refuses to compile if you forget the composite `(dormitory_id, effective_at)` index.
+> **🦛 Otis (smug):** `Select.asof_join()` emits a 1-seek `LATERAL ... ORDER BY ... DESC LIMIT 1`, and `Select.knn_join(k=2)` emits a 2-way B-tree `UNION ALL` lateral — **two** `O(k log N)` B-tree seeks, zero extensions, and `JoinLintError` refuses to compile if you forget the composite `(dormitory_id, effective_at)` index.
 
 ## 1. Index-Enforced `asof_join()` and `knn_join(k=...)`
 
@@ -137,9 +137,9 @@ LEFT JOIN LATERAL (
 
 | Join Primitive | Wire Shape | Required B-Tree Prefix | Planner Cost per Outer Row |
 | :--- | :--- | :--- | :--- |
-| `.asof_join(T, by=..., on_at=...)` | `LEFT JOIN LATERAL (SELECT ... ORDER BY at DESC LIMIT 1)` | `(*eq_cols, at)` | 1 B-tree seek ($O(\log N)$), zero sort |
-| `.knn_join(T, by=..., on_at=..., k=K)` | `LEFT JOIN LATERAL ((<= LIMIT K) UNION ALL (> LIMIT K) ORDER BY _pgdorm_dist LIMIT K)` | `(*eq_cols, at)` | 2 B-tree seeks ($O(K \log N)$), tiny $2K$-row merge |
-| Missing composite index | Raises `JoinLintError` at compile time | Add `pg.Index(cls.key, cls.at)` or `.allow_seq_scan(reason=...)` | Prevents accidental $O(N \times M)$ scans |
+| `.asof_join(T, by=..., on_at=...)` | `LEFT JOIN LATERAL (SELECT ... ORDER BY at DESC LIMIT 1)` | `(*eq_cols, at)` | 1 B-tree seek (`O(log N)`), zero sort |
+| `.knn_join(T, by=..., on_at=..., k=K)` | `LEFT JOIN LATERAL ((<= LIMIT K) UNION ALL (> LIMIT K) ORDER BY _pgdorm_dist LIMIT K)` | `(*eq_cols, at)` | 2 B-tree seeks (`O(K log N)`), tiny `2K`-row merge |
+| Missing composite index | Raises `JoinLintError` at compile time | Add `pg.Index(cls.key, cls.at)` or `.allow_seq_scan(reason=...)` | Prevents accidental `O(N × M)` scans |
 
 <!-- dorm:nav -->
 ---

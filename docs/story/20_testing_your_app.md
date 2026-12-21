@@ -19,7 +19,7 @@
 
 ## The mission
 
-Mocking your database hides every bug that matters: missing indexes, N+1 round trips, broken constraints, and drifted SQL shapes. In the final shift, Maya locks down four production invariants in CI against a live PostgreSQL:
+Mocking your database hides every bug that matters: missing indexes, N+1 round trips, broken constraints, and drifted SQL shapes. In the final shift, Maya locks down five production invariants in CI against a live PostgreSQL:
 
 1. **Static SQL shape & tags:** assert `= ANY($1)` and trailing `/* op:... */` comments via `pool.compile(...)` with zero DB cost,
 2. **Hard RTT budgets:** assert `tr.rtts == 1` across a 3-query pipeline with `pool.trace()`,
@@ -73,7 +73,7 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 ```
 <!-- /dorm:test-code -->
 
-## 2. Four invariants every production app should assert
+## 2. Five invariants every production app should assert
 
 <!-- dorm:code testing_your_app#verify_app_invariants -->
 ```python title="examples/testing_your_app.py · verify_app_invariants" hl_lines="13 32 48 54"
@@ -222,7 +222,7 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
 
 - `compile_query()` and `assert_compiles()` compile queries locally in Rust and verify exact SQL, parameter OID types, and prepared-statement cacheability with zero database connection.
 - `normalize_sql_for_docs()` strips ephemeral `t_<hex>` schema prefixes so snapshots and docs stay deterministic across parallel workers, while `make_syrupy_extension()` teaches Syrupy to format typed `Table` rows, `Trace` waves, and `ExplainPlan` trees cleanly.
-- `postgres_container(image=PG18_IMAGE)` constructs a consistent PostgreSQL test container without duplicating image strings or driver flags across test suites.
+- `postgres_container(image=PG19_IMAGE)` (or `PG18_IMAGE`) constructs a consistent PostgreSQL test container without duplicating image strings or driver flags across test suites.
 - `TemplateDatabase(dsn, tables=..., setup=...)` runs your schema setup once on a dedicated template database and clones fresh isolated `TestDB` databases per test via `async with tpl.clone() as db:` (with automatic schema fallback on `42501` insufficient privilege and teardown connection-leak checks).
 - `isolated_db(dsn, tables=..., setup=...)` provisions a standalone per-test database (or fallback schema) in one context manager, and `reset_tables(pool, *tables, exclude=...)` clears mutable rows in reverse FK dependency order inside a single 1-RTT pipeline while leaving `TypeTable` lookup rows untouched.
 

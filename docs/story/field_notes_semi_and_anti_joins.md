@@ -1,4 +1,4 @@
-# Field Note 8 — Who's Actually Checked In? (Semi-Joins & Anti-Joins)
+# Who's Actually Checked In? (Semi-Joins & Anti-Joins)
 
 <!-- dorm:hero -->
 **Queries, Joins & Hydration** · 🕛 Post-Launch · 18:45 · ⏱ 4 min read · 🥜🥜🥜◌◌
