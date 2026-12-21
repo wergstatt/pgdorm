@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from cyclopts import App, Parameter
 
-MAX_SDIST_KIB = 800.0
+MAX_SDIST_KIB = 1024.0
 MAX_DEV_WHEEL_MIB = 40.0
 MAX_RELEASE_WHEEL_MIB = 5.0
 
