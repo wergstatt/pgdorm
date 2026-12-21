@@ -9,7 +9,7 @@
 - **`temp=pg.enums.OnCommit.DROP` + `pipe.stage(..., pg.StageOptions(index_on=..., analyze=True))`** streams the batch into an ephemeral `pg_temp` table via `UNNEST(...) WITH ORDINALITY`, indexes the join key, runs `ANALYZE`, and fuses the `MERGE` and `COMMIT` into **1 RTT**.
 - **`pg.least` & `pg.greatest`** clamp point balances inside SQL before hydration into **`ReconciliationDelta` (`BaseModel`)** via `.into(ReconciliationDelta)`.
 - **`pgt.Assign` & `pg.excluded`** express type-checked `ON CONFLICT DO UPDATE` high-water-mark updates on `ReconciliationBatch`.
-- **`Check(..., enforced=False)` & `AlterConstraintEnforced`** defer constraint enforcement during ingestion and promote the foreign key to `ENFORCED` once verified.
+- **`pg.FkOptions(enforced=False)` & `AlterConstraintEnforced`** defer foreign-key enforcement during ingestion and promote the constraint to `ENFORCED` once verified.
 
 ---
 

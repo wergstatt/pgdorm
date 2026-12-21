@@ -1,6 +1,6 @@
 # Composite-FK 1:1 Subtype Composition vs. Single-Table Inheritance
 
-**Problem:** Some domain hierarchies fit cleanly inside one table with a typed `pg.discriminator()` column (Single-Table Inheritance — see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)). Other hierarchies carry wide, diverging subtype payloads, independent constraints, or separate lifecycle policies where sparse nullable columns bloat one wide table. How do you split subtypes into separate extension tables while guaranteeing **strict 1:1 exclusivity inside PostgreSQL** — with zero triggers and **1-RTT** single-row and bulk writes?
+**Problem:** Some domain hierarchies fit cleanly inside one table with a typed `pg.discriminator()` column (Single-Table Inheritance — see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)). Other hierarchies carry wide, diverging subtype payloads, independent constraints, or separate lifecycle policies where sparse nullable columns bloat one wide table. How do you split subtypes into separate extension tables while guaranteeing **strict 1:1 exclusivity inside PostgreSQL** using declarative constraints and **1-RTT** single-row and bulk writes?
 
 ---
 
@@ -14,7 +14,7 @@
 > [!TIP]
 > **Why `GeneratedMode.STORED` instead of `VIRTUAL`?**
 >
-> PostgreSQL does not allow `FOREIGN KEY`, `UNIQUE`, or `INDEX` definitions to reference a `VIRTUAL` generated column. `pgdorm` fails fast with `SchemaLintError` at model definition time and steers you to `pg.generated(mode=pg.enums.GeneratedMode.STORED)` for the constant subtype tag column — zero redundant application boilerplate and zero trigger maintenance.
+> PostgreSQL does not allow `FOREIGN KEY`, `UNIQUE`, or `INDEX` definitions to reference a `VIRTUAL` generated column. `pgdorm` fails fast with `SchemaLintError` at model definition time and steers you to `pg.generated(mode=pg.enums.GeneratedMode.STORED)` for the constant subtype tag column.
 
 ---
 
@@ -223,7 +223,7 @@ async def verify_db_enforced_exclusivity(
 
 ---
 
-## What PostgreSQL actually received
+## Live wire transcript
 
 <!-- dorm:wire cookbook_composite_fk_subtypes -->
 <details class="wire" markdown="1">

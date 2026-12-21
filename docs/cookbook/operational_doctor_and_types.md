@@ -96,7 +96,7 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
         print("query build caught: QueryBuildError")
         # => query build caught: QueryBuildError
 
-    # 4. SchemaLintError when registering an invalid class or mutating a frozen Registry.
+    # 4. SchemaLintError when registering an invalid class.
     try:
         pg.Registry(Guest).freeze()
         pg.Registry(pg.Table)
@@ -123,6 +123,9 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
 ---
 
 ## Live wire transcript
+
+> [!NOTE]
+> Round trips 9–10 below (`ops.room_availability`) come from the script's `cache_room_availability()` helper (`examples/cookbook_operational_doctor_and_types.py:84`), which exercises cached/unlogged room-availability reads and writes alongside the three steps above.
 
 <!-- dorm:wire cookbook_operational_doctor_and_types -->
 <details class="wire" markdown="1">
