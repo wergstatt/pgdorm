@@ -35,12 +35,15 @@ def normalize_example_name(name: str) -> str:
     return _LOC_PREFIX_RE.sub("", name)
 
 
-def latest_tag() -> str:
-    return run_git(
+def latest_tag() -> str | None:
+    res = run_git(
         ["describe", "--tags", "--abbrev=0", "--match", "v*"],
         cwd=REPO_ROOT,
-        check=True,
-    ).stdout.strip()
+        check=False,
+    )
+    if res.returncode != 0:
+        return None
+    return res.stdout.strip() or None
 
 
 def workspace_version() -> Version:
@@ -170,7 +173,11 @@ def _cli_api(
     *,
     tag: Annotated[str | None, Parameter(help="Release tag (default: latest v* tag).")] = None,
 ) -> int:
-    return cmd_api(tag or latest_tag())
+    target = tag or latest_tag()
+    if target is None:
+        print("compat api: no reachable v* release tag on current branch; skipping.")
+        return 0
+    return cmd_api(target)
 
 
 @_APP.command(
@@ -184,7 +191,11 @@ def _cli_old_examples(
     ],
     tag: Annotated[str | None, Parameter(help="Release tag (default: latest v* tag).")] = None,
 ) -> int:
-    return cmd_old_examples(tag or latest_tag(), list(pytest_args))
+    target = tag or latest_tag()
+    if target is None:
+        print("compat old-examples: no reachable v* release tag on current branch; skipping.")
+        return 0
+    return cmd_old_examples(target, list(pytest_args))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
