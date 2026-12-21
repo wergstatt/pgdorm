@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 import pytest
 
 import pgdorm as pg
@@ -61,35 +59,93 @@ def test_model_constraint_builders_accept_enforced_flag() -> None:
     assert self_fk.self_fk.enforced is False
 
 
-def test_snapshot_json_roundtrip_sparse_enforced() -> None:
-    chk_default = CheckSnapshot(name="ck_wt", expr_sql="max_weight_kg >= 500")
-    chk_dict = chk_default.to_dict()
-    assert "enforced" not in chk_dict
-    assert CheckSnapshot.from_dict(chk_dict) == chk_default
-
-    chk_un = CheckSnapshot(
-        name="ck_wt", expr_sql="max_weight_kg >= 500", validated=False, enforced=False
-    )
-    chk_un_dict = chk_un.to_dict()
-    assert chk_un_dict["enforced"] is False
-    assert CheckSnapshot.from_dict(chk_un_dict) == chk_un
-
-    fk_default = FkSnapshot(
-        name="fk_dorm",
-        columns=("dormitory_id",),
-        ref_schema="core",
-        ref_table="dormitory",
-        ref_columns=("dormitory_id",),
-        on_delete="CASCADE",
-    )
-    fk_dict = fk_default.to_dict()
-    assert "enforced" not in fk_dict
-    assert FkSnapshot.from_dict(fk_dict) == fk_default
-
-    fk_un = replace(fk_default, validated=False, enforced=False)
-    fk_un_dict = fk_un.to_dict()
-    assert fk_un_dict["enforced"] is False
-    assert FkSnapshot.from_dict(fk_un_dict) == fk_un
+@pytest.mark.parametrize(
+    ("snapshot", "present", "absent"),
+    [
+        pytest.param(
+            CheckSnapshot(name="ck_wt", expr_sql="max_weight_kg >= 500"),
+            {},
+            ("enforced",),
+            id="check-defaults",
+        ),
+        pytest.param(
+            CheckSnapshot(
+                name="ck_wt", expr_sql="max_weight_kg >= 500", validated=False, enforced=False
+            ),
+            {"enforced": False, "validated": False},
+            (),
+            id="check-not-enforced",
+        ),
+        pytest.param(
+            FkSnapshot(
+                name="fk_dorm",
+                columns=("dormitory_id",),
+                ref_schema="core",
+                ref_table="dormitory",
+                ref_columns=("dormitory_id",),
+                on_delete="CASCADE",
+            ),
+            {},
+            ("enforced", "deferrable", "initially_deferred"),
+            id="fk-defaults",
+        ),
+        pytest.param(
+            FkSnapshot(
+                name="fk_dorm",
+                columns=("dormitory_id",),
+                ref_schema="core",
+                ref_table="dormitory",
+                ref_columns=("dormitory_id",),
+                on_delete="CASCADE",
+                validated=False,
+                enforced=False,
+            ),
+            {"enforced": False, "validated": False},
+            ("deferrable", "initially_deferred"),
+            id="fk-not-enforced",
+        ),
+        pytest.param(
+            FkSnapshot(
+                name="child_parent_id_fkey",
+                columns=("parent_id",),
+                ref_schema="public",
+                ref_table="parent",
+                ref_columns=("parent_id",),
+                on_delete="CASCADE",
+                deferrable=True,
+                initially_deferred=True,
+            ),
+            {"deferrable": True, "initially_deferred": True},
+            ("enforced",),
+            id="fk-deferrable-deferred",
+        ),
+        pytest.param(
+            FkSnapshot(
+                name="child_parent_id_fkey",
+                columns=("parent_id",),
+                ref_schema="public",
+                ref_table="parent",
+                ref_columns=("parent_id",),
+                deferrable=True,
+                initially_deferred=False,
+            ),
+            {"deferrable": True},
+            ("initially_deferred", "enforced"),
+            id="fk-deferrable-immediate",
+        ),
+    ],
+)
+def test_snapshot_json_roundtrip_sparse_defaults(
+    snapshot: CheckSnapshot | FkSnapshot,
+    present: dict[str, object],
+    absent: tuple[str, ...],
+) -> None:
+    payload = snapshot.to_dict()
+    for key, expected in present.items():
+        assert payload[key] is expected
+    for key in absent:
+        assert key not in payload
+    assert type(snapshot).from_dict(payload) == snapshot
 
 
 def _sample_snapshots(
