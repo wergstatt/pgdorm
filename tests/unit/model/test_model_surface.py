@@ -9,7 +9,7 @@ from pydantic import BaseModel, TypeAdapter
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from pgdorm.model import CustomType, UnsetType, dump_json, resolve_pg_type, to_svg_erd
+from pgdorm.model import CustomType, PgValue, UnsetType, dump_json, resolve_pg_type, to_svg_erd
 from tests.test_support.dorm import (
     Booking,
     CardPayment,
@@ -394,7 +394,7 @@ def test_func_session_state_guardrails() -> None:
     ok_lock = pg.func("pg_advisory_xact_lock", 42)
     assert "pg_advisory_xact_lock" in pg.compile(pg.select_expr(ok_lock)).sql
 
-    bad_calls: tuple[tuple[str, tuple[pg.PgValue, ...]], ...] = (
+    bad_calls: tuple[tuple[str, tuple[PgValue, ...]], ...] = (
         ("set_config", ("work_mem", "16MB", False)),
         ("pg_catalog.set_config", ("work_mem", "16MB")),
         ("pg_advisory_lock", (1,)),

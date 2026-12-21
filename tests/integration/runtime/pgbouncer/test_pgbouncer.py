@@ -203,7 +203,7 @@ async def test_unnamed_prepared_statements_custom_enum_and_domain_params(
     )
     try:
 
-        def build_query(mood: str, badge: str) -> pgt.Select[pg.ResultRow]:
+        def build_query(mood: str, badge: str) -> pgt.Select[pgt.ResultRow]:
             return pg.select_expr(
                 pg.cast(pg.lit(mood, pg_type="unnamed_mood"), "unnamed_mood", returns=str),
                 pg.cast(pg.lit(badge, pg_type="unnamed_badge"), "unnamed_badge", returns=str),

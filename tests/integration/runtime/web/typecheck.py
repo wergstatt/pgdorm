@@ -16,7 +16,7 @@ def check_dto_static_types() -> None:
         .set(Guest.peanut_points, 0)
         .set(Guest.phone, None)
     )
-    pts: int | pg.UnsetType = patch.get(Guest.peanut_points)
+    pts: int | pgt.UnsetType = patch.get(Guest.peanut_points)
     upd_stmt: pgt.Returning[Guest] = (
         pg.update(Guest).patch(patch).where(Guest.guest_id == 1).returning(Guest)
     )

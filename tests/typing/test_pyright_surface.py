@@ -203,8 +203,8 @@ def check_pyright_surface() -> None:
 async def check_pyright_runtime_surface(pool: pg.Pool, dual: pg.DualPool, role: pg.Role) -> None:
     rep_pool = await pg.doctor(pool)
     rep_dual = await pg.doctor(dual, write_probe=True)
-    assert_type(rep_pool, pg.DoctorReport)
-    assert_type(rep_dual, pg.DoctorReport)
+    assert_type(rep_pool, pgt.DoctorReport)
+    assert_type(rep_dual, pgt.DoctorReport)
 
     scoped = pool.as_role(role)
     ro_count = await scoped.retry_transaction(lambda rtx: rtx.scalar(pg.count()), read_only=True)

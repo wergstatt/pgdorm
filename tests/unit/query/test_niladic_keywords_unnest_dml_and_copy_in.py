@@ -15,6 +15,7 @@ from pgdorm.query import (
     session_user,
 )
 from pgdorm.runtime import ReadPool, ReadTransaction, ScopedReadPool
+from pgdorm.testing import inspect_coverage
 from tests.test_support.dorm import (
     READ_ONLY_TABLES,
     Guest,
@@ -53,11 +54,11 @@ def test_niladic_sql_keywords_emit_parentheseless_sql_and_func_lint_hint() -> No
     assert "()" not in compiled.sql
 
     # Probeable static coverage with 0 unprobeable queries and 3VL nullability on current_schema.
-    cov_sel = pg.inspect_coverage(stmt)
+    cov_sel = inspect_coverage(stmt)
     assert cov_sel.is_probeable is True
     assert cov_sel.unprobeable_reason is None
 
-    cov_schema = pg.inspect_coverage(pg.select(Guest).where(current_schema() == pg.lit("desk")))
+    cov_schema = inspect_coverage(pg.select(Guest).where(current_schema() == pg.lit("desk")))
     assert cov_schema.is_probeable is True
     assert {b.outcome for b in cov_schema.branches} >= {"true", "false"}
 
@@ -90,7 +91,7 @@ def test_update_from_and_delete_using_accept_unnest_source() -> None:
     assert "SET peanut_points = u.pts" in upd_compiled.sql
     assert "WHERE guest.guest_id = u.gid" in upd_compiled.sql
     assert "RETURNING guest.guest_id, guest.peanut_points, u.pts" in upd_compiled.sql
-    assert pg.inspect_coverage(upd).is_probeable is True
+    assert inspect_coverage(upd).is_probeable is True
 
     assert resolve_partition_target("ops.part_a", "fallback") == ("ops", "part_a")
     assert resolve_partition_target("part_b", "fallback") == ("fallback", "part_b")
@@ -104,7 +105,7 @@ def test_update_from_and_delete_using_accept_unnest_source() -> None:
     assert "USING unnest($1) WITH ORDINALITY AS d(email, ord)" in del_compiled.sql
     assert del_compiled.param_types == ("TEXT[]",)
     assert "WHERE guest.email = d.email" in del_compiled.sql
-    assert pg.inspect_coverage(del_stmt).is_probeable is True
+    assert inspect_coverage(del_stmt).is_probeable is True
 
     # Mixing UnnestSource + Table + CTE in Update.from_ compiles cleanly.
     room_cte = pg.cte("active_rooms", pg.select(Room).columns(Room.room_id))

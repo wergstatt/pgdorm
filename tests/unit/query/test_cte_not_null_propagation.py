@@ -7,6 +7,7 @@ from pgdorm.query import (
     extract_not_null_cols,
     select_from_func,
 )
+from pgdorm.testing import inspect_coverage
 from tests.test_support.dorm import (
     Dormitory,
     FrontDeskNote,
@@ -189,7 +190,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
     nn_stage = dict(extract_not_null_cols(shadow_q))
     assert "pillow" in nn_stage["cte:stage_guest_feed"]
     assert "pillow" not in nn_stage["stage_guest_feed"]
-    cov_stage = pg.inspect_coverage(shadow_q)
+    cov_stage = inspect_coverage(shadow_q)
     assert any(b.kind == "where_predicate" and b.outcome == "unknown" for b in cov_stage.branches)
 
     # 9. GROUP BY ROLLUP / CUBE / GROUPING SETS keeps non-count CTE projections nullable
@@ -206,7 +207,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
     )
     nn_rollup = dict(extract_not_null_cols(rollup_outer))
     assert nn_rollup["cte:c_rollup_expr"] == ("cnt",)
-    cov_rollup = pg.inspect_coverage(rollup_outer)
+    cov_rollup = inspect_coverage(rollup_outer)
     assert any(b.kind == "where_predicate" and b.outcome == "unknown" for b in cov_rollup.branches)
 
     c_rollup_cols = pg.cte(

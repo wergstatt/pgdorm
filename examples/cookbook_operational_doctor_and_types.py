@@ -7,7 +7,7 @@ from typing import Annotated
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
-from pgdorm.runtime import DoctorCheck, DoctorReport
+from pgdorm.typing import DoctorCheck, DoctorReport
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, RoomAvailability
 
 SCHEMA = "ex_cookbook_operational_doctor_and_types"

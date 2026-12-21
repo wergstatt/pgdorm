@@ -17,13 +17,11 @@ from pgdorm._pgdorm import (
     SubtransactionLimitError,
     TooManyRequestsError,
     UniqueViolationError,
-    engine_version,
-    min_postgres_version,
 )
+from pgdorm._pgdorm import engine_version as _engine_version
 from pgdorm.model import (
     UNSET,
     AnyTable,
-    Assign,
     BigInt,
     Box,
     Check,
@@ -47,8 +45,6 @@ from pgdorm.model import (
     InfixOp,
     Int2,
     Int4,
-    JsonObject,
-    JsonValue,
     MaxLen,
     MultipleResultsError,
     NoResultError,
@@ -60,7 +56,6 @@ from pgdorm.model import (
     Patch,
     PgdormError,
     PgLsn,
-    PgValue,
     Point,
     Policy,
     QueryBuildError,
@@ -82,7 +77,6 @@ from pgdorm.model import (
     TypeDecorator,
     TypeTable,
     Unique,
-    UnsetType,
     Xid8,
     and_,
     case,
@@ -128,10 +122,7 @@ from pgdorm.model import (
 )
 from pgdorm.query import (
     CycleClause,
-    Executable,
-    FuncSelect,
     JoinLintError,
-    ResultRow,
     SearchClause,
     StageOptions,
     UnsafeDmlError,
@@ -208,7 +199,6 @@ from pgdorm.query import (
 )
 from pgdorm.runtime import (
     DualPool,
-    DualPoolStats,
     ExplainOptions,
     Pool,
     PoolConfig,
@@ -218,50 +208,46 @@ from pgdorm.runtime import (
     Transaction,
     TxOptions,
 )
-lazy from pgdorm.runtime import (
-    DoctorCheck,
-    DoctorReport,
-    doctor,
-    inspect_coverage,
+lazy from pgdorm.runtime import doctor
+lazy from pgdorm.runtime import (  # noqa: F401 — lazy re-export for pgdorm.testing
+    inspect_coverage as _inspect_coverage,
 )
 
 # fmt: off
 __all__ = [
-    "UNSET", "AdminShutdownError", "AnyTable", "Assign", "BigInt", "Box",
+    "UNSET", "AdminShutdownError", "AnyTable", "BigInt", "Box",
     "Check", "CheckViolationError", "Cidr", "Col", "Collate", "Create", "CustomType",
-    "CycleClause", "DatumVersionMismatchError", "DoctorCheck", "DoctorReport",
-    "DualPool", "DualPoolStats",
-    "Exclude", "ExclusionViolationError", "Executable", "ExplainOptions", "Expr", "Extension",
+    "CycleClause", "DatumVersionMismatchError", "DualPool",
+    "Exclude", "ExclusionViolationError", "ExplainOptions", "Expr", "Extension",
     "ExternalPartition", "FkOptions", "Float4",
-    "ForeignKey", "ForeignKeyViolationError", "FuncSelect", "Generated", "Grant",
+    "ForeignKey", "ForeignKeyViolationError", "Generated", "Grant",
     "Index", "IndexAccessMethod", "Inet", "InfixOp",
     "InsufficientPrivilegeError", "Int2", "Int4", "IntegrityError",
-    "JoinLintError", "JsonObject", "JsonValue",
-    "LockNotAvailableError",
+    "JoinLintError", "LockNotAvailableError",
     "MaxLen", "MultipleResultsError",
     "NoResultError", "NotNullViolationError", "Numeric", "Oid8",
-    "OptimisticLockError", "PartitionBounds", "PartitionBy", "Patch", "PgLsn", "PgValue",
+    "OptimisticLockError", "PartitionBounds", "PartitionBy", "Patch", "PgLsn",
     "PgdormError", "Point", "Policy", "Pool", "PoolConfig",
     "PostgresError", "QueryBuildError", "QueryCanceledError",
     "Range", "ReadOnlyTransactionError", "RegConfig",
-    "Registry", "RestrictViolationError", "ResultRow",
+    "Registry", "RestrictViolationError",
     "RetryPolicy", "RetryablePgError", "Role",
     "SchemaLintError", "ScopedPool", "ScopedReadPool", "SearchClause", "ServerDefault", "SetNull",
     "StageOptions", "SubtransactionLimitError", "Table", "TableConstraint",
     "TemporalForeignKey", "TemporalUnique", "Tid",
     "Timestamp", "TooManyRequestsError", "Transaction", "TsQuery", "TsVector", "TxOptions",
     "TypeDecorator", "TypeTable", "Unique", "UniqueViolationError", "UnsafeDmlError",
-    "UnsetType", "Xid8",
+    "Xid8",
     "and_", "array_agg", "avg", "bool_and", "bool_or", "case", "cast", "coalesce", "col",
     "compile", "constraint_name", "count", "created_at", "cte", "cube", "cume_dist",
     "current_catalog", "current_date", "current_role", "current_schema", "current_user", "currval",
-    "delete", "dense_rank", "discriminator", "doctor", "engine_version", "enums", "except_",
+    "delete", "dense_rank", "discriminator", "doctor", "enums", "except_",
     "excluded", "exists", "extract", "first_value", "fk", "func", "generated", "greatest",
     "grouping", "grouping_sets", "groups_between", "in_subquery", "index_name", "insert",
-    "insert_many", "inspect_coverage", "intersect", "json_object", "jsonb", "jsonb_agg",
+    "insert_many", "intersect", "json_object", "jsonb", "jsonb_agg",
     "lag", "last_value",
     "lateral", "lead", "least", "lit", "logical_fk", "max", "merge",
-    "merge_action", "min", "min_postgres_version", "new", "new_uuidv7", "not_exists",
+    "merge_action", "min", "new", "new_uuidv7", "not_exists",
     "not_in_subquery", "now", "nullif",
     "old", "or_", "param", "partition_key", "percent_rank", "percentile_cont", "percentile_disc",
     "phraseto_tsquery", "pk", "plainto_tsquery", "prepare", "public_id", "range_between", "rank",
@@ -273,4 +259,4 @@ __all__ = [
     "uuidv7", "websearch_to_tsquery", "with_", "xmax", "xmin",
 ]
 # fmt: on
-__version__ = engine_version()
+__version__ = _engine_version()

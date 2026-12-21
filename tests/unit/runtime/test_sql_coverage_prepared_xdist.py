@@ -11,7 +11,7 @@ from pgdorm.runtime import (
     SqlCoverageReport,
     SqlQueryCoverage,
 )
-from pgdorm.testing import SqlCoverageConfig, discover_queries, sql_coverage
+from pgdorm.testing import SqlCoverageConfig, discover_queries, inspect_coverage, sql_coverage
 from tests.test_support.dorm import Booking, Guest
 from tests.unit.runtime._sql_cov_helpers import make_branch
 
@@ -115,7 +115,7 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
 
     # Exercise semi_join(where=...) and subquery-carrying default filter tagging.
     semi_where = pg.select(Guest).semi_join(Booking, where=Booking.reference_code != "")
-    semi_cov = pg.inspect_coverage(semi_where)
+    semi_cov = inspect_coverage(semi_where)
     assert any(b.kind is SqlBranchKind.WHERE_PREDICATE for b in semi_cov.branches)
     cs_mod = importlib.import_module("pgdorm.query._compile._compile_joins")
     sub_expr = pg.exists(pg.select(Guest))

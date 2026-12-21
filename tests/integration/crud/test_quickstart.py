@@ -9,6 +9,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm import typing as pgt
+from pgdorm.runtime import min_postgres_version
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -222,7 +223,7 @@ async def test_auto_fk_index_created_and_container_ready(
     )
     ver = rows[0][0]
     assert isinstance(ver, int)
-    assert ver >= pg.min_postgres_version()
+    assert ver >= min_postgres_version()
     assert pg_db.schema == "public"
     assert pg_info.major_version >= 18
 
