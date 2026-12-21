@@ -124,12 +124,14 @@ _PYO3_ATTR_RE = re.compile(r'attribute\("([^"]+)"\)')
 _RUST_ONLY_DEFAULTED_RATCHET: dict[tuple[str, str], frozenset[str]] = {
     ("PyForeignKeyIrSpec", "_DdlFkSpecProto"): frozenset({"auto_index"}),
 }
-_STUB_ONLY_DEAD_RATCHET: dict[tuple[str, str], frozenset[str]] = {
-    ("PyCheckIrSpec", "_CheckIrSpecProto"): frozenset({"expr"}),
-    ("PyExcludeIrSpec", "_ExcludeIrSpecProto"): frozenset({"where_expr"}),
-    ("PyGeneratedSpec", "_GeneratedSpecProto"): frozenset({"expr"}),
-    ("PyReturningSpec", "_ReturningSpecProto"): frozenset({"pg_type"}),
-    ("PyTableIrSpec", "_TableIrSpecProto"): frozenset({"preserved_constraints"}),
+# Python-only metadata carried on spec dataclasses for SQL coverage / hydration / migrations
+# that does not cross FFI (and therefore must NOT appear in `_pgdorm.pyi` or Rust `FromPyObject`).
+_PYTHON_ONLY_METADATA_FIELDS: dict[tuple[str, str], frozenset[str]] = {
+    ("ResolvedCheck", "_CheckIrSpecProto"): frozenset({"expr"}),
+    ("ResolvedExclude", "_ExcludeIrSpecProto"): frozenset({"where_expr"}),
+    ("GeneratedSpec", "_GeneratedSpecProto"): frozenset({"expr"}),
+    ("ReturningRefBase", "_ReturningSpecProto"): frozenset({"pg_type"}),
+    ("TableIrSpec", "_TableIrSpecProto"): frozenset({"preserved_constraints"}),
 }
 
 
@@ -184,9 +186,9 @@ def _check_rust_stub_parity(
             issues.append(
                 f"{rust_name} vs {proto_name} defaulted-only drift: got={sorted(def_only)}"
             )
-        stub_only = frozenset(s_all - r_all)
-        if stub_only != _STUB_ONLY_DEAD_RATCHET.get(key, frozenset()):
-            issues.append(f"{rust_name} vs {proto_name} stub-only drift: got={sorted(stub_only)}")
+        stub_only = sorted(s_all - r_all)
+        if stub_only:
+            issues.append(f"{rust_name} vs {proto_name} dead stub-only properties: {stub_only}")
     return issues
 
 
@@ -291,10 +293,13 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
     for dc_name, proto_name, _ in triples:
         expected = dc_fields.get(dc_name, set())
         actual = proto_props.get(proto_name, set())
-        if not expected or expected != actual:
-            missing = sorted(expected - actual)
-            extra = sorted(actual - expected)
-            mismatches.append(f"{proto_name} vs {dc_name}: missing={missing}, extra={extra}")
+        py_only_allowed = _PYTHON_ONLY_METADATA_FIELDS.get((dc_name, proto_name), frozenset())
+        extra = sorted(actual - expected)
+        py_only = frozenset(expected - actual)
+        if not expected or extra or py_only != py_only_allowed:
+            mismatches.append(
+                f"{proto_name} vs {dc_name}: py_only={sorted(py_only)}, extra={extra}"
+            )
     rust_specs = _parse_rust_from_py_specs(PKG_ROOT.parent.parent / "crates" / "pgdorm-py" / "src")
     mismatches.extend(_check_rust_stub_parity(triples, proto_props, rust_specs))
     assert not mismatches, "FFI spec 3-way parity drift detected:\n  " + "\n  ".join(mismatches)

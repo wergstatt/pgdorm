@@ -27,8 +27,8 @@ pub(super) fn create_temp_scratch(
     name: String,
     columns: Vec<PyDdlColSpec>,
     checks: Vec<(String, String)>,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::CreateTempScratch {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::CreateTempScratch {
         name,
         columns: columns.into_iter().map(Into::into).collect(),
         checks,
@@ -40,8 +40,8 @@ pub(super) fn alter_column_expression(
     t: String,
     c: String,
     expr_sql: String,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AlterColumnExpression {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AlterColumnExpression {
         schema: s,
         table: t,
         column: c,
@@ -56,8 +56,8 @@ pub(super) fn add_temporal_constraint(
     columns: Vec<String>,
     range_column: String,
     is_primary_key: bool,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AddTemporalConstraint {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AddTemporalConstraint {
         schema,
         table,
         name,
@@ -81,34 +81,38 @@ pub(super) fn add_exclude(
         elements,
         where_sql,
     })?;
-    Ok(PyCompiledDdl::from_stmt(&DdlStmt::AddExclude {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AddExclude {
         schema,
         table,
         exclude,
-    }))
+    })
 }
 
-pub(super) fn create_database(name: String, template: Option<String>) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::CreateDatabase { name, template })
+pub(super) fn create_database(name: String, template: Option<String>) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::CreateDatabase { name, template })
 }
 
-pub(super) fn drop_database(name: String, if_exists: bool, force: bool) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropDatabase {
+pub(super) fn drop_database(name: String, if_exists: bool, force: bool) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::DropDatabase {
         name,
         if_exists,
         force,
     })
 }
 
-pub(super) fn create_schema(schema: String, if_not_exists: bool) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::CreateSchema {
+pub(super) fn create_schema(schema: String, if_not_exists: bool) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::CreateSchema {
         schema,
         if_not_exists,
     })
 }
 
-pub(super) fn drop_schema(schema: String, if_exists: bool, cascade: bool) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropSchema {
+pub(super) fn drop_schema(
+    schema: String,
+    if_exists: bool,
+    cascade: bool,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::DropSchema {
         schema,
         if_exists,
         cascade,
@@ -127,28 +131,42 @@ pub(super) fn create_partition(
     is_default: bool,
     if_not_exists: bool,
 ) -> PyResult<PyCompiledDdl> {
-    build_create_partition(schema, parent, name, for_values, is_default, if_not_exists)
-        .map(|s| PyCompiledDdl::from_stmt(&s))
+    PyCompiledDdl::from_checked_stmt(&build_create_partition(
+        schema,
+        parent,
+        name,
+        for_values,
+        is_default,
+        if_not_exists,
+    )?)
 }
 
 pub(super) fn attach_partition(spec: PyAttachPartitionSpec) -> PyResult<PyCompiledDdl> {
-    build_attach_partition(spec).map(|s| PyCompiledDdl::from_stmt(&s))
+    PyCompiledDdl::from_checked_stmt(&build_attach_partition(spec)?)
 }
 
 pub(super) fn detach_partition(spec: PyDetachPartitionSpec) -> PyResult<PyCompiledDdl> {
-    build_detach_partition(spec).map(|s| PyCompiledDdl::from_stmt(&s))
+    PyCompiledDdl::from_checked_stmt(&build_detach_partition(spec)?)
 }
 
-pub(super) fn drop_table(schema: Option<String>, table: String, cascade: bool) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropTable {
+pub(super) fn drop_table(
+    schema: Option<String>,
+    table: String,
+    cascade: bool,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::DropTable {
         schema,
         table,
         cascade,
     })
 }
 
-pub(super) fn rename_table(schema: String, old_name: String, new_name: String) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::RenameTable {
+pub(super) fn rename_table(
+    schema: String,
+    old_name: String,
+    new_name: String,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::RenameTable {
         schema,
         old_name,
         new_name,
@@ -167,8 +185,12 @@ pub(super) fn add_column(
     })
 }
 
-pub(super) fn drop_column(schema: String, table: String, column: String) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropColumn {
+pub(super) fn drop_column(
+    schema: String,
+    table: String,
+    column: String,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::DropColumn {
         schema,
         table,
         column,
@@ -180,8 +202,8 @@ pub(super) fn rename_column(
     table: String,
     old_name: String,
     new_name: String,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::RenameColumn {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::RenameColumn {
         schema,
         table,
         old_name,
@@ -195,8 +217,8 @@ pub(super) fn alter_column_type(
     column: String,
     new_type: String,
     using_sql: Option<String>,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AlterColumnType {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AlterColumnType {
         schema,
         table,
         column,
@@ -210,8 +232,8 @@ pub(super) fn set_column_default(
     t: String,
     c: String,
     default_sql: String,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::SetColumnDefault {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::SetColumnDefault {
         schema: s,
         table: t,
         column: c,
@@ -219,8 +241,12 @@ pub(super) fn set_column_default(
     })
 }
 
-pub(super) fn drop_column_default(schema: String, table: String, column: String) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropColumnDefault {
+pub(super) fn drop_column_default(
+    schema: String,
+    table: String,
+    column: String,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::DropColumnDefault {
         schema,
         table,
         column,
@@ -232,8 +258,8 @@ pub(super) fn add_not_null_not_valid(
     t: String,
     c: String,
     constraint_name: String,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AddNotNullNotValid {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AddNotNullNotValid {
         schema: s,
         table: t,
         column: c,
@@ -241,16 +267,16 @@ pub(super) fn add_not_null_not_valid(
     })
 }
 
-pub(super) fn set_not_null(s: String, t: String, column: String) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::SetNotNull {
+pub(super) fn set_not_null(s: String, t: String, column: String) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::SetNotNull {
         schema: s,
         table: t,
         column,
     })
 }
 
-pub(super) fn drop_not_null(s: String, t: String, column: String) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropNotNull {
+pub(super) fn drop_not_null(s: String, t: String, column: String) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::DropNotNull {
         schema: s,
         table: t,
         column,
@@ -264,13 +290,13 @@ pub(super) fn add_foreign_key(
     not_valid: bool,
     enforced: bool,
 ) -> PyResult<PyCompiledDdl> {
-    Ok(PyCompiledDdl::from_stmt(&DdlStmt::AddForeignKey {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AddForeignKey {
         schema,
         table,
         fk: fk.try_into()?,
         not_valid,
         enforced,
-    }))
+    })
 }
 
 pub(super) fn add_check(
@@ -280,8 +306,8 @@ pub(super) fn add_check(
     expr: String,
     not_valid: bool,
     enforced: bool,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AddCheck {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AddCheck {
         schema: s,
         table: t,
         name: n,
@@ -296,8 +322,8 @@ pub(super) fn alter_constraint_enforced(
     table: String,
     name: String,
     enforced: bool,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AlterConstraintEnforced {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AlterConstraintEnforced {
         schema,
         table,
         name,
@@ -311,8 +337,8 @@ pub(super) fn add_unique(
     name: String,
     columns: Vec<String>,
     nulls_not_distinct: bool,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AddUnique {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AddUnique {
         schema,
         table,
         name,
@@ -326,8 +352,8 @@ pub(super) fn add_unique_using_index(
     t: String,
     name: String,
     index_name: String,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AddUniqueUsingIndex {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AddUniqueUsingIndex {
         schema: s,
         table: t,
         name,
@@ -340,8 +366,8 @@ pub(super) fn add_primary_key(
     table: String,
     name: String,
     columns: Vec<String>,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::AddPrimaryKey {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AddPrimaryKey {
         schema,
         table,
         name,
@@ -349,8 +375,12 @@ pub(super) fn add_primary_key(
     })
 }
 
-pub(super) fn drop_constraint(schema: String, table: String, name: String) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::DropConstraint {
+pub(super) fn drop_constraint(
+    schema: String,
+    table: String,
+    name: String,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::DropConstraint {
         schema,
         table,
         name,
@@ -362,8 +392,8 @@ pub(super) fn rename_constraint(
     t: String,
     old_name: String,
     new_name: String,
-) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::RenameConstraint {
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::RenameConstraint {
         schema: s,
         table: t,
         old_name,
@@ -371,16 +401,24 @@ pub(super) fn rename_constraint(
     })
 }
 
-pub(super) fn rename_index(s: String, old_name: String, new_name: String) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::RenameIndex {
+pub(super) fn rename_index(
+    s: String,
+    old_name: String,
+    new_name: String,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::RenameIndex {
         schema: s,
         old_name,
         new_name,
     })
 }
 
-pub(super) fn validate_constraint(schema: String, table: String, name: String) -> PyCompiledDdl {
-    PyCompiledDdl::from_stmt(&DdlStmt::ValidateConstraint {
+pub(super) fn validate_constraint(
+    schema: String,
+    table: String,
+    name: String,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::ValidateConstraint {
         schema,
         table,
         name,
