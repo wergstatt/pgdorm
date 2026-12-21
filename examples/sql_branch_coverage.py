@@ -158,7 +158,7 @@ async def merge_and_enforce_reports(
 
 def inspect_static_coverage() -> None:
     # Statically inspect verifiable and acknowledged unprobeable queries without PostgreSQL.
-    verifiable = pg.inspect_coverage(pg.select(Guest).where(Guest.peanut_points >= 50))
+    verifiable = inspect_coverage(pg.select(Guest).where(Guest.peanut_points >= 50))
     assert verifiable.is_probeable is True
     assert verifiable.probe_sql is not None
     unprobeable = inspect_coverage(

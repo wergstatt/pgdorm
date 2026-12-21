@@ -35,8 +35,8 @@ Passing your `SCHEMA = pg.Registry(...)` manifest directly to `pgm.MigrationApp(
 
 In tests, startup hooks, and admin scripts you do not have to shell out to the CLI — `pgm.MigrationApp` exposes async methods that carry your manifest's `tables`, `roles`, `schemas`, `lock_policy`, and `ignore_tables` automatically:
 
-- `await app.plan(pool, title="...")` — diff live `pg_catalog` against your registry and return a `pgm.MigrationPlan`
-- `await app.upgrade(pool, to=..., allow_destructive=..., allow_breaking=...)` — apply pending versioned migrations
+- `await app.plan(pool, title="...")` — diff live `pg_catalog` against your registry and return a `pgdorm.typing.MigrationPlan`
+- `await app.upgrade(pool, to=..., policy=pgm.MigrationPolicy(...))` — apply pending versioned migrations
 - `await app.sync(pool, title="...")` — Mode A declarative sync for local/scratch databases
 - `await app.baseline(pool, title="...")` — record a Mode B baseline snapshot on an existing database
 - `await app.check_drift(pool)` — verify live `pg_catalog` matches your declared registry (`DriftReport.in_sync`)

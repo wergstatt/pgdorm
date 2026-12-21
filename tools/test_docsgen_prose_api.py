@@ -66,6 +66,55 @@ def test_checks_orm_class_methods_and_kwargs() -> None:
     assert "`Select.join_lateral(...)`" in joined
 
 
+def test_checks_module_testing_and_instance_call_kwargs() -> None:
+    good = (
+        "Use `pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE, "
+        "options=pg.FkOptions(auto_index=True))`, "
+        "`pg.col(unique=pg.enums.UniqueNulls.DISTINCT)`, "
+        "`pgm.MigrationApp(SCHEMA, policy=pgm.MigrationPolicy())`, "
+        "`pool.explain(q, pg.ExplainOptions(disable_seqscan=True))`, "
+        "`pool.transaction(pg.TxOptions(local_settings={}))`, "
+        "`tx.explain(q, pg.ExplainOptions(analyze=True))`, "
+        "`pipe.stage(StageTbl, rows, pg.StageOptions(index_on=(StageTbl.email,), analyze=True))`, "
+        "`sql_coverage(SqlCoverageConfig(exact_counts=True))`, and "
+        "`SqlCoverageRecorder(SqlCoverageConfig(sources=('pgdorm.migrate',)))`."
+    )
+    assert check_prose_api_names(_FAKE_DOC, good) == []
+
+    bad = (
+        "Bad: `pg.fk(Guest, auto_index=True)`, `pg.col(nulls=pg.enums.UniqueNulls.DISTINCT)`, "
+        "`pgm.MigrationApp(SCHEMA, lock_timeout='2s')`, "
+        "`pool.explain(q, disable_seqscan=True)`, `pool.transaction(local_settings={})`, "
+        "`tx.explain(q, disable_seqscan=True)`, `pipe.stage(StageTbl, rows, index_on=())`, "
+        "`pgdorm.testing.assert_sql_cov(rep, bogus=1)`, "
+        "`sql_coverage(exact_counts=True)`, and `SqlCoverageRecorder(sources=('pgdorm.migrate',))`."
+    )
+    errors = check_prose_api_names(_FAKE_DOC, bad)
+    joined = "\n".join(errors)
+    for expected in (
+        "`auto_index=`",
+        "`pg.fk(...)`",
+        "`nulls=`",
+        "`pg.col(...)`",
+        "`lock_timeout=`",
+        "`pgm.MigrationApp(...)`",
+        "`disable_seqscan=`",
+        "`pool.explain(...)`",
+        "`local_settings=`",
+        "`pool.transaction(...)`",
+        "`tx.explain(...)`",
+        "`index_on=`",
+        "`pipe.stage(...)`",
+        "`bogus=`",
+        "`pgt.assert_sql_cov(...)`",
+        "`exact_counts=`",
+        "`sql_coverage(...)`",
+        "`sources=`",
+        "`SqlCoverageRecorder(...)`",
+    ):
+        assert expected in joined, f"missing {expected} in:\n{joined}"
+
+
 def test_sig_sync_renders_inherited_executor_methods_on_pool_and_tx() -> None:
     pool_sig = render_symbol_code("pgdorm", "Pool")
     for method in (
@@ -132,8 +181,13 @@ def test_stale_count_phrases_flags_outside_regions_only() -> None:
     assert "10-minute read" in errors[0]
     assert "8 ORMs" in errors[1]
 
-    ok = "All 7 ORMs execute against PostgreSQL 18.\n"
+    ok = "All 7 ORMs execute against PostgreSQL 18 across 10 ORM/migration stacks.\n"
     assert check_stale_count_phrases(_FAKE_DOC, ok, live_orm_count=7) == []
+
+    hyphen_bad = "Dive into the [4-ORM Benchmarks](https://example.com) now.\n"
+    hyphen_errs = check_stale_count_phrases(_FAKE_DOC, hyphen_bad, live_orm_count=5)
+    assert len(hyphen_errs) == 1
+    assert "4-ORM" in hyphen_errs[0]
 
 
 def test_unreferenced_public_api_ratchet_catches_new_symbols(tmp_path: Path) -> None:

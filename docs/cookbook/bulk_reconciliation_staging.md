@@ -8,7 +8,7 @@
 
 - **`temp=pg.enums.OnCommit.DROP` + `pipe.stage(..., pg.StageOptions(index_on=..., analyze=True))`** streams the batch into an ephemeral `pg_temp` table via `UNNEST(...) WITH ORDINALITY`, indexes the join key, runs `ANALYZE`, and fuses the `MERGE` and `COMMIT` into **1 RTT**.
 - **`pg.least` & `pg.greatest`** clamp point balances inside SQL before hydration into **`ReconciliationDelta` (`BaseModel`)** via `.into(ReconciliationDelta)`.
-- **`pg.Assign` & `pg.excluded`** express type-checked `ON CONFLICT DO UPDATE` high-water-mark updates on `ReconciliationBatch`.
+- **`pgt.Assign` & `pg.excluded`** express type-checked `ON CONFLICT DO UPDATE` high-water-mark updates on `ReconciliationBatch`.
 - **`Check(..., enforced=False)` & `AlterConstraintEnforced`** defer constraint enforcement during ingestion and promote the foreign key to `ENFORCED` once verified.
 
 ---
@@ -99,7 +99,7 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 ```python title="examples/cookbook_bulk_reconciliation_staging.py · record_batch_and_enforce_fk" hl_lines="24 54"
 async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_rows: int) -> None:
     # Upsert the batch audit row with typed Assign, excluded, and greatest for a high-water mark.
-    keep_high_water: pg.Assign = ReconciliationBatch.row_count.to(
+    keep_high_water: pgt.Assign = ReconciliationBatch.row_count.to(
         pg.greatest(
             ReconciliationBatch.row_count,
             pg.excluded(ReconciliationBatch.row_count),

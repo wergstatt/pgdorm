@@ -836,7 +836,7 @@ Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM` (tables, `Table.
 
 ### `Assign` {#Assign}
 
-<!-- dorm:sig pgdorm:Assign -->
+<!-- dorm:sig pgdorm.typing:Assign -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Assign[OwnerT = Never]:
@@ -847,7 +847,7 @@ class Assign[OwnerT = Never]:
 Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
 <!-- /dorm:sig -->
 
-Column assignment pair constructed with `pg.Assign(column=..., value=...)` and passed to `Update.set(...)` or `Insert.on_conflict_do_update(assignments=(...))`.
+Column assignment pair constructed with `pgt.Assign(column=..., value=...)` and passed to `Update.set(...)` or `Insert.on_conflict_do_update(assignments=(...))`.
 
 ### `delete` {#delete}
 
@@ -1678,7 +1678,7 @@ Compiles any `Executable` query or DML builder in Rust without a database connec
 
 ### `inspect_coverage` {#inspect_coverage}
 
-<!-- dorm:sig pgdorm:inspect_coverage -->
+<!-- dorm:sig pgdorm.testing:inspect_coverage -->
 ```python title="signature"
 def inspect_coverage(
     stmt: Executable[object] | PreparedQuery[object],
@@ -1784,7 +1784,7 @@ Read-only specialization of `BoundQuery[RetT]` accepted by `ReadPool` and `ReadT
 
 ### `Executable` {#Executable}
 
-<!-- dorm:sig pgdorm:Executable -->
+<!-- dorm:sig pgdorm.typing:Executable -->
 ```python title="signature"
 class Executable[RetT]:
     def pipe[R](self, fn: Callable[[Self], R]) -> R: ...
@@ -1792,6 +1792,8 @@ class Executable[RetT]:
     def when[R](self, cond: bool, fn: Callable[[Self], R]) -> Self | R: ...
     def fold[V](self, items: Iterable[V], fn: Callable[[Self, V], Self]) -> Self: ...
 ```
+
+Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
 <!-- /dorm:sig -->
 
 Base type for all executable statements (reads and writes) accepted by `Pool` and `Transaction`.
@@ -1808,12 +1810,12 @@ Base type for read-only queries (`Select`, `SetOp`, `WithQuery`, `ReadBoundQuery
 
 ### `ResultRow` {#ResultRow}
 
-<!-- dorm:sig pgdorm:ResultRow -->
+<!-- dorm:sig pgdorm.typing:ResultRow -->
 ```python title="signature"
 type ResultRow = tuple[PgValue, ...]
 ```
 
-Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
 <!-- /dorm:sig -->
 
 Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and custom `RETURNING` projections. Supports both positional indexing and attribute/key access.
@@ -1857,7 +1859,7 @@ Builds a `FuncSelect` reading rows from a PostgreSQL set-returning function (`SE
 
 ### `FuncSelect` {#FuncSelect}
 
-<!-- dorm:sig pgdorm:FuncSelect -->
+<!-- dorm:sig pgdorm.typing:FuncSelect -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class FuncSelect[RetT](Select[RetT]):

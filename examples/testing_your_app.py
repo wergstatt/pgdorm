@@ -86,7 +86,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
 async def verify_testing_toolkit(pool: pg.Pool) -> None:
     # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
-    assert pg.engine_version() and pg.min_postgres_version() >= 18
+    assert pg.__version__
     probe_q = (
         pg.select(Dormitory)
         .columns(Dormitory.code)

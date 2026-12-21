@@ -7,6 +7,7 @@ from typing import Annotated
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
+from pgdorm.runtime import DoctorCheck, DoctorReport
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, RoomAvailability
 
 SCHEMA = "ex_cookbook_operational_doctor_and_types"
@@ -48,9 +49,9 @@ class GatewaySubnet(pg.Table, schema="ops"):
 
 async def run_production_doctor(pool: pg.Pool) -> None:
     # Execute pg.doctor with write_probe=True to verify PG 18 wire, RLS, and staging readiness.
-    report: pg.DoctorReport = await pg.doctor(pool, write_probe=True)
-    assert isinstance(report, pg.DoctorReport)
-    assert all(isinstance(chk, pg.DoctorCheck) for chk in report.checks)
+    report: DoctorReport = await pg.doctor(pool, write_probe=True)
+    assert isinstance(report, DoctorReport)
+    assert all(isinstance(chk, DoctorCheck) for chk in report.checks)
     failed = [c.name for c in report.checks if c.status is pg.enums.CheckStatus.FAIL]
     print(f"doctor ok={report.ok} checks={len(report.checks)} failed={failed}")
     # => doctor ok=True checks=13 failed=[]

@@ -255,7 +255,11 @@ def collect_unreferenced_public_api() -> dict[str, tuple[str, ...]]:
     out: dict[str, tuple[str, ...]] = {}
     for mod in ("pgdorm", "pgdorm.migrate", "pgdorm.testing"):
         syms = sorted(exports.get(mod, ()))
-        out[mod] = tuple(s for s in syms if (mod, s) not in usage)
+        out[mod] = tuple(
+            s
+            for s in syms
+            if not any((cand, s) in usage for cand in (mod, "pgdorm.typing", "pgdorm.testing"))
+        )
     cli_subs, _ = collect_cli_surface()
     cli_usage = build_cli_usage_index()
     out["cli"] = tuple(sorted(s for s in cli_subs if s not in cli_usage))

@@ -4,10 +4,13 @@ import pytest
 
 from archmap.metrics import load_budget
 from repo_hygiene import (
+    GRANDFATHERED_SOURCE_FILE_LINES,
     MAX_CODE_FILE_BYTES,
     MAX_CODE_FILE_LINES,
     MAX_FILE_BYTES,
+    MAX_SOURCE_FILE_LINES,
     MAX_SVG_BYTES,
+    REPO_ROOT,
     check_files,
     is_allowed_path,
 )
@@ -85,6 +88,40 @@ def test_code_file_line_and_byte_ceilings(tmp_path: Path) -> None:
     example_py = _write("examples/long_story.py", (b"x" * 100 + b"\n") * (MAX_CODE_FILE_LINES + 10))
     long_md = _write("docs/long.md", b"text\n" * (MAX_CODE_FILE_LINES + 10))
     assert check_files([pyi_stub, example_py, long_md], root=tmp_path) == []
+
+    # Proactive <= 450 LOC ceiling applies to python/ and crates/ source files.
+    src_at_limit = _write("python/pgdorm/demo.py", b"x = 1\n" * MAX_SOURCE_FILE_LINES)
+    assert check_files([src_at_limit], root=tmp_path) == []
+
+    src_over_limit = _write("python/pgdorm/too_big.py", b"x = 1\n" * (MAX_SOURCE_FILE_LINES + 1))
+    errs_src = check_files([src_over_limit], root=tmp_path)
+    assert any(f"{MAX_SOURCE_FILE_LINES}-line source file ceiling" in e for e in errs_src)
+
+    rs_over_limit = _write("crates/demo/src/too_big.rs", b"// ok\n" * (MAX_SOURCE_FILE_LINES + 1))
+    errs_rs = check_files([rs_over_limit], root=tmp_path)
+    assert any(f"{MAX_SOURCE_FILE_LINES}-line source file ceiling" in e for e in errs_rs)
+
+    # Non-source paths (tools/, tests/) remain governed by the 800-line ceiling.
+    tool_mid = _write("tools/mid_size.py", b"x = 1\n" * (MAX_SOURCE_FILE_LINES + 50))
+    assert check_files([tool_mid], root=tmp_path) == []
+
+    # Grandfathered source files pass up to their pinned cap and fail if grown by even 1 line.
+    sample_gf, gf_cap = next(iter(GRANDFATHERED_SOURCE_FILE_LINES.items()))
+    gf_at_cap = _write(sample_gf, b"// ok\n" * gf_cap)
+    assert check_files([gf_at_cap], root=tmp_path) == []
+
+    gf_grown = _write(sample_gf, b"// ok\n" * (gf_cap + 1))
+    errs_gf = check_files([gf_grown], root=tmp_path)
+    assert any("grandfathered source file grew" in e for e in errs_gf)
+
+
+def test_grandfathered_source_caps_match_live_repo() -> None:
+    for rel, cap in GRANDFATHERED_SOURCE_FILE_LINES.items():
+        path = REPO_ROOT / rel
+        assert path.is_file(), f"Stale grandfathered entry (missing file): {rel}"
+        live_lines = len(path.read_bytes().splitlines())
+        assert cap > MAX_SOURCE_FILE_LINES, f"Unnecessary grandfather cap <= 450: {rel}"
+        assert live_lines <= cap, f"Live file {rel} ({live_lines}) exceeds cap ({cap})"
 
 
 def test_svg_hygiene_checks(tmp_path: Path) -> None:

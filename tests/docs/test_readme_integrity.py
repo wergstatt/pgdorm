@@ -3,6 +3,7 @@
 import ast
 import inspect
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,13 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.testing as pgt
+import pgdorm.typing as pg_typing
+
+_TOOLS_DIR = str(Path(__file__).resolve().parents[2] / "tools")
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from docsgen.prose_truth_check import check_stale_count_phrases  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -30,6 +38,7 @@ _MODULE_BY_IMPORT: frozendict[str, Any] = frozendict(
         "pgdorm": pg,
         "pgdorm.migrate": pgm,
         "pgdorm.testing": pgt,
+        "pgdorm.typing": pg_typing,
     }
 )
 _FORBIDDEN_EXACT_TOKENS: tuple[str, ...] = (
@@ -97,27 +106,84 @@ def _resolve_attr_chain(node: ast.expr, aliases: dict[str, Any]) -> tuple[str, A
     return ".".join(chain), obj
 
 
-def _validate_call_kwargs(label: str, target: Any, call: ast.Call) -> None:
+def _record_typed_annotation(
+    name: str,
+    annotation: ast.expr | None,
+    aliases: dict[str, Any],
+    typed: dict[str, Any],
+) -> None:
+    if annotation is None:
+        return
+    resolved = _resolve_attr_chain(annotation, aliases)
+    if resolved is not None and isinstance(resolved[1], type):
+        typed[name] = resolved[1]
+
+
+def _collect_typed_vars(tree: ast.Module, aliases: dict[str, Any]) -> dict[str, Any]:
+    """Map annotated function params and variables (e.g. `pool: pg.Pool`) to live classes."""
+    typed: dict[str, Any] = {"pool": pg.Pool, "tx": pg.Transaction, "pipe": pg_typing.Pipeline}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+                _record_typed_annotation(arg.arg, arg.annotation, aliases, typed)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            _record_typed_annotation(node.target.id, node.annotation, aliases, typed)
+    return typed
+
+
+def _validate_call_kwargs(
+    label: str, target: Any, call: ast.Call, errors: list[str], *, skip_self: bool = False
+) -> None:
     if not callable(target):
         return
     try:
         sig = inspect.signature(target)
     except ValueError, TypeError:
         return
-    params = sig.parameters
-    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+    params = list(sig.parameters.values())
+    if skip_self and params and params[0].name in {"self", "cls"}:
+        params = params[1:]
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params):
         return
     accepted = {
-        name
-        for name, p in params.items()
+        p.name
+        for p in params
         if p.kind in {inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY}
     }
     for kw in call.keywords:
-        if kw.arg is not None:
-            assert kw.arg in accepted, (
+        if kw.arg is not None and kw.arg not in accepted:
+            errors.append(
                 f"README call `{label}(..., {kw.arg}=...)` uses unknown kwarg "
                 f"(accepted: {sorted(accepted)})"
             )
+
+
+def _check_snippet_node(
+    node: ast.AST,
+    aliases: dict[str, Any],
+    typed_vars: dict[str, Any],
+    errors: list[str],
+) -> None:
+    if isinstance(node, ast.Attribute):
+        _resolve_attr_chain(node, aliases)
+    elif isinstance(node, ast.Call):
+        resolved = _resolve_attr_chain(node.func, aliases)
+        if resolved is not None:
+            _validate_call_kwargs(resolved[0], resolved[1], node, errors)
+        elif (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in typed_vars
+        ):
+            var_name = node.func.value.id
+            cls = typed_vars[var_name]
+            attr = node.func.attr
+            if not hasattr(cls, attr):
+                errors.append(f"README call `{var_name}.{attr}(...)` missing on `{cls.__name__}`")
+            else:
+                _validate_call_kwargs(
+                    f"{var_name}.{attr}", getattr(cls, attr), node, errors, skip_self=True
+                )
 
 
 def test_readme_docs_urls_resolve_in_manifest() -> None:
@@ -141,16 +207,19 @@ def test_readme_has_no_relative_links_or_images() -> None:
 def test_readme_python_snippets_parse_and_match_live_signatures() -> None:
     snippets = [m.group("code") for m in _FENCED_PY_RE.finditer(_readme_text())]
     assert len(snippets) >= 2, "README.md must include at least two fenced Python examples"
+    errors: list[str] = []
     for idx, code in enumerate(snippets, start=1):
         tree = ast.parse(code, filename=f"README.md#snippet-{idx}")
         aliases = _alias_modules(tree)
+        typed_vars = _collect_typed_vars(tree, aliases)
         for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute):
-                _resolve_attr_chain(node, aliases)
-            elif isinstance(node, ast.Call):
-                resolved = _resolve_attr_chain(node.func, aliases)
-                if resolved is not None:
-                    _validate_call_kwargs(resolved[0], resolved[1], node)
+            _check_snippet_node(node, aliases, typed_vars, errors)
+    assert not errors, "\n".join(errors)
+
+
+def test_readme_has_no_stale_counts() -> None:
+    errors = check_stale_count_phrases(README_PATH, _readme_text())
+    assert not errors, "\n".join(errors)
 
 
 def test_readme_forbids_removed_features_and_retired_mascots() -> None:

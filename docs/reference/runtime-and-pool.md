@@ -910,7 +910,7 @@ Paired connection pool manager for PgBouncer and transaction-pooler deployments:
 
 ### `DualPoolStats` {#DualPoolStats}
 
-<!-- dorm:sig pgdorm:DualPoolStats -->
+<!-- dorm:sig pgdorm.typing:DualPoolStats -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DualPoolStats:

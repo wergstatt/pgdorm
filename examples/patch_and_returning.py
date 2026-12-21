@@ -4,6 +4,7 @@ import asyncio
 from datetime import date
 
 import pgdorm as pg
+import pgdorm.typing as pgt
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, RoomCategory, Species
 
 SCHEMA = "ex_patch_and_returning"
@@ -13,9 +14,9 @@ async def patch_guest(
     pool: pg.Pool,
     guest_id: int,
     *,
-    phone: str | pg.UnsetType | None = pg.UNSET,
-    country: str | pg.UnsetType | None = pg.UNSET,
-    marketing_opt_in: bool | pg.UnsetType = pg.UNSET,
+    phone: str | pgt.UnsetType | None = pg.UNSET,
+    country: str | pgt.UnsetType | None = pg.UNSET,
+    marketing_opt_in: bool | pgt.UnsetType = pg.UNSET,
 ) -> Guest:
     # UNSET skips the column, None writes SQL NULL, and a concrete value overwrites it.
     return await pool.one(

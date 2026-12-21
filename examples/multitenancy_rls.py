@@ -57,7 +57,7 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
         pgm.CreatePolicy(
             table=FrontDeskNote,
             name="dorm_isolation",
-            cmd=pgm.PolicyCmd.ALL,
+            cmd=pgm.enums.PolicyCmd.ALL,
             using=tenant_pred,
             with_check=tenant_pred,
         ),

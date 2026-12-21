@@ -233,7 +233,7 @@ DriftItem(*, kind: str, table: str, detail: str)
 
 ### `DriftReport` {#DriftReport}
 
-<!-- dorm:sig pgdorm.migrate:DriftReport -->
+<!-- dorm:sig pgdorm.typing:DriftReport -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DriftReport:
@@ -327,7 +327,7 @@ PostgreSQL lock mode acquired by a migration DDL step.
 
 ### `MigrationHazard` {#MigrationHazard}
 
-<!-- dorm:sig pgdorm.migrate:MigrationHazard -->
+<!-- dorm:sig pgdorm.typing:MigrationHazard -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationHazard:
@@ -343,7 +343,7 @@ MigrationHazard(*, level: pgdorm.migrate._catalog._models.HazardLevel, code: str
 
 ### `MigrationStep` {#MigrationStep}
 
-<!-- dorm:sig pgdorm.migrate:MigrationStep -->
+<!-- dorm:sig pgdorm.typing:MigrationStep -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationStep:

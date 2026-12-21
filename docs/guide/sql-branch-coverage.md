@@ -281,15 +281,15 @@ Every PostgreSQL operation in `pgdorm` falls into one of three explicit, non-ove
 | **Tier 2** | **AST-Skipped / `.allow_unprobeable(reason=...)` Arm** | Writable CTEs (`writable_cte`), volatile or deceptive-stable built-ins (`volatile_function:<name>` such as `uuidv7()`, `random()`, `nextval()`, `set_config()`, `pg_notify()`), and `FOR UPDATE SKIP LOCKED` (`skip_locked`) | Never double-executed and never counted as covered; reported under `report.unprobeable_queries`. Under `--pgdorm-sql-cov-fail-on-unprobeable` (or `tools/sql_cov_combine.py --fail-on-unprobeable`), every unprobeable query must either be refactored into Tier 1 or explicitly acknowledged with `.allow_unprobeable(reason="...")`. |
 | **Tier 3** | **Out-of-Band DDL & Locks** | `CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX CONCURRENTLY`, `LOCK TABLE`, `LISTEN/NOTIFY`, `CREATE/DROP DATABASE` | Not query-AST statements; verified directly by PostgreSQL execution, planner/schema tests, `pgdorm drift`, and ledger snapshot hashes rather than branch probes. |
 
-### Zero-Docker static inspection with `pg.inspect_coverage(stmt)`
+### Zero-Docker static inspection with `inspect_coverage(stmt)`
 
-Call `pg.inspect_coverage(stmt)` (also re-exported from `pgdorm.testing`) in pure unit tests to inspect a query's static `SqlBranch` catalog, compiled `probe_sql`, `is_probeable`, `unprobeable_reason`, and `.allow_unprobeable(reason=...)` acknowledgement without connecting to PostgreSQL:
+Call `inspect_coverage(stmt)` (exported from `pgdorm.testing`) in pure unit tests to inspect a query's static `SqlBranch` catalog, compiled `probe_sql`, `is_probeable`, `unprobeable_reason`, and `.allow_unprobeable(reason=...)` acknowledgement without connecting to PostgreSQL:
 
 <!-- dorm:code sql_branch_coverage#inspect_static_coverage -->
 ```python title="examples/sql_branch_coverage.py · inspect_static_coverage" hl_lines="18"
 def inspect_static_coverage() -> None:
     # Statically inspect verifiable and acknowledged unprobeable queries without PostgreSQL.
-    verifiable = pg.inspect_coverage(pg.select(Guest).where(Guest.peanut_points >= 50))
+    verifiable = inspect_coverage(pg.select(Guest).where(Guest.peanut_points >= 50))
     assert verifiable.is_probeable is True
     assert verifiable.probe_sql is not None
     unprobeable = inspect_coverage(

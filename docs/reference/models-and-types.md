@@ -729,7 +729,7 @@ Singleton sentinel indicating an omitted field in a `Patch` or column default.
 
 ### `UnsetType` {#UnsetType}
 
-<!-- dorm:sig pgdorm:UnsetType -->
+<!-- dorm:sig pgdorm.typing:UnsetType -->
 ```python title="signature"
 class UnsetType: ...
 ```
@@ -1010,7 +1010,7 @@ Native PostgreSQL `box` rectangle canonicalized to opposite `(high, low)` `Point
 
 ### `JsonValue` {#JsonValue}
 
-<!-- dorm:sig pgdorm:JsonValue -->
+<!-- dorm:sig pgdorm.typing:JsonValue -->
 ```python title="signature"
 type JsonValue = JsonScalar | Sequence[JsonValue] | Mapping[str, JsonValue]
 ```
@@ -1020,7 +1020,7 @@ Recursive type alias for any JSON-compatible value.
 
 ### `JsonObject` {#JsonObject}
 
-<!-- dorm:sig pgdorm:JsonObject -->
+<!-- dorm:sig pgdorm.typing:JsonObject -->
 ```python title="signature"
 type JsonObject = dict[str, JsonValue]
 ```
@@ -1064,7 +1064,7 @@ Maps a `str` field or parameter to PostgreSQL `tsquery`.
 
 ### `PgValue` {#PgValue}
 
-<!-- dorm:sig pgdorm:PgValue -->
+<!-- dorm:sig pgdorm.typing:PgValue -->
 ```python title="signature"
 type PgValue = PgScalar | Sequence[PgValue] | Mapping[str, PgValue]
 ```
@@ -1240,8 +1240,6 @@ Pass `focus=(...)` to draw an *excerpt*: the focus tables in full with a highlig
 ```python title="signature"
 def engine_version() -> _FreeText: ...
 ```
-
-Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Returns the compiled `pgdorm` Rust/Python package version string.
@@ -1252,8 +1250,6 @@ Returns the compiled `pgdorm` Rust/Python package version string.
 ```python title="signature"
 def min_postgres_version() -> int: ...
 ```
-
-Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Returns the minimum supported PostgreSQL `server_version_num` (see [Requirements](../guide/first-shift.md#requirements)).
