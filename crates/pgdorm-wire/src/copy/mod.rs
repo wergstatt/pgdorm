@@ -109,6 +109,9 @@ impl PgConn {
         }
         *bytes_sent += self.write_buf.len();
         self.flush_write().await?;
+        if finish {
+            self.in_copy_in = false;
+        }
         chunk.clear();
         Ok(())
     }
@@ -143,6 +146,7 @@ impl PgConn {
                 }
                 if chunk.len() >= COPY_CHUNK_BYTES {
                     self.flush_copy_chunk(&mut chunk, false, bytes_sent).await?;
+                    tokio::task::yield_now().await;
                 }
             }
             chunk.put_i16(-1);
@@ -157,10 +161,20 @@ impl PgConn {
                 chunk.put_u8(b'\n');
                 if chunk.len() >= COPY_CHUNK_BYTES {
                     self.flush_copy_chunk(&mut chunk, false, bytes_sent).await?;
+                    tokio::task::yield_now().await;
                 }
             }
         }
         self.flush_copy_chunk(&mut chunk, true, bytes_sent).await
+    }
+
+    pub(crate) async fn send_copy_fail(&mut self, reason: &str) -> Result<usize, WireError> {
+        self.write_buf.clear();
+        push_copy_fail_frame(reason, &mut self.write_buf)?;
+        let sent = self.write_buf.len();
+        self.flush_write().await?;
+        self.in_copy_in = false;
+        Ok(sent)
     }
 
     async fn abort_copy_in(
@@ -168,10 +182,7 @@ impl PgConn {
         reason: &str,
         bytes_sent: &mut usize,
     ) -> Result<(), WireError> {
-        self.write_buf.clear();
-        push_copy_fail_frame(reason, &mut self.write_buf)?;
-        *bytes_sent += self.write_buf.len();
-        self.flush_write().await?;
+        *bytes_sent += self.send_copy_fail(reason).await?;
         loop {
             if let Message::ReadyForQuery(rfq) = self.read_message().await? {
                 self.mark_ready(rfq.status());
@@ -184,7 +195,10 @@ impl PgConn {
         let mut pg_err: Option<WireError> = None;
         loop {
             match self.read_message().await? {
-                Message::CopyInResponse(_) => return Ok(None),
+                Message::CopyInResponse(_) => {
+                    self.in_copy_in = true;
+                    return Ok(None);
+                }
                 Message::ErrorResponse(err) if pg_err.is_none() => {
                     let mut parsed = parse_pg_error(&err);
                     attach_sql_if_pg(&mut parsed, sql);

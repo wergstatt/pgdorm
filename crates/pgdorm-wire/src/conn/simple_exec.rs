@@ -36,7 +36,11 @@ impl PgConn {
                     break;
                 }
                 Message::ErrorResponse(err) if pg_err.is_none() => {
-                    pg_err = Some(parse_pg_error(&err));
+                    let mut parsed = parse_pg_error(&err);
+                    if let WireError::Postgres(ref mut pg) = parsed {
+                        pg.sql = Some(sql.to_owned());
+                    }
+                    pg_err = Some(parsed);
                 }
                 other if handler_err.is_none() => {
                     if let Err(err) = on_msg(other) {

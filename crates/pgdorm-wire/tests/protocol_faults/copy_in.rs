@@ -8,7 +8,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::harness::*;
 
-fn copy_in_response_frame(format: u8, ncols: i16) -> Vec<u8> {
+pub(crate) fn copy_in_response_frame(format: u8, ncols: i16) -> Vec<u8> {
     let mut payload = Vec::with_capacity(3 + (ncols as usize) * 2);
     payload.push(format);
     payload.extend_from_slice(&ncols.to_be_bytes());
@@ -20,7 +20,7 @@ fn copy_in_response_frame(format: u8, ncols: i16) -> Vec<u8> {
     out
 }
 
-async fn read_copy_stream(s: &mut TcpStream) -> (Vec<u8>, Option<String>) {
+pub(crate) async fn read_copy_stream(s: &mut TcpStream) -> (Vec<u8>, Option<String>) {
     let mut data = Vec::new();
     while let Some((tag, body)) = read_pg_msg(s).await {
         match tag {

@@ -9,6 +9,7 @@
 mod auth_handshake;
 mod cloud_resilience;
 mod copy_in;
+mod copy_in_cancel;
 mod framing_and_cancel;
 mod harness;
 mod listener_reconnect;
