@@ -154,3 +154,34 @@ def test_merge_not_matched_by_source_and_conditional_clauses() -> None:
         pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_not_matched_by_source_update(
             first_name=StageGuestFeed.first_name
         )
+
+
+@pytest.mark.parametrize(
+    ("bad_source", "expected_type"),
+    [
+        (pg.unnest(email=["a@herd.org"]), "UnnestSource"),
+        ("stage_guest_feed", "str"),
+        (42, "int"),
+        (pg.Table, "TableMeta"),
+        (
+            StageGuestFeed(
+                email="a@herd.org",
+                first_name="A",
+                last_name="B",
+                species_type_id=Species.SAVANNA,
+            ),
+            "StageGuestFeed",
+        ),
+    ],
+)
+def test_merge_using_rejects_unsupported_sources_eagerly(
+    bad_source: object, expected_type: str
+) -> None:
+    with pytest.raises(
+        pg.QueryBuildError,
+        match=(
+            rf"Merge\.using\(\.\.\.\) expects a pg\.Table subclass, Select, or CTE, "
+            rf"got {expected_type}"
+        ),
+    ):
+        pg.merge(Guest).using(bad_source)  # ty: ignore[no-matching-overload]

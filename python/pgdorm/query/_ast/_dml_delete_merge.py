@@ -110,9 +110,20 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
     def using(self, source: type[Table] | Select[QueryRow] | CteTarget) -> Merge[TargetT, Table]:
         if isinstance(source, Select):
             return self._with_source(MergeSelectSource(stmt=source))
-        if isinstance(source, type) and issubclass(source, Table):
+        if (
+            isinstance(source, type)
+            and issubclass(source, Table)
+            and source is not Table
+            and not source.__pg_abstract__
+        ):
             return self._with_source(source)
-        return self._with_source(MergeCteSource(cte=source))
+        if isinstance(source, CteTarget):
+            return self._with_source(MergeCteSource(cte=source))
+        raise QueryBuildError(
+            f"Merge.using(...) expects a pg.Table subclass, Select, or CTE, got "
+            f"{type(source).__name__}; use Merge.using_rows(...) for inline row batches "
+            "or wrap pg.unnest(...) in pg.select(...)"
+        )
 
     def using_rows[S: Table](self, rows: Sequence[S]) -> Merge[TargetT, S]:
         """Merge directly from an inline `UNNEST(...)` batch in 1 RTT (zero staging table, O5)."""
