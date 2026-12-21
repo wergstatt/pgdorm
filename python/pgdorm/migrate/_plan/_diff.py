@@ -107,6 +107,7 @@ def _grant_op(
     privs: tuple[Privilege, ...],
     *,
     revoke: bool,
+    default_schema: str = "public",
 ) -> MigrationOp:
     if kind is GrantTargetKind.SCHEMA:
         return (
@@ -115,7 +116,7 @@ def _grant_op(
             else GrantSchema(schema=sch, role=role, privileges=privs)
         )
     if kind is GrantTargetKind.TABLE:
-        tref = f"{sch}.{tbl}" if sch != "public" else (tbl or "")
+        tref = f"{sch}.{tbl}" if sch != "public" or default_schema != "public" else (tbl or "")
         return (
             RevokeTable(table=tref, role=role, privileges=privs)
             if revoke
@@ -155,11 +156,17 @@ def _diff_grants(
         cur_p = cur_map.get((role, kind, sch, tbl), set())
         des_p = des_map.get((role, kind, sch, tbl), set())
         if missing := tuple(sorted(des_p - cur_p)):
-            ops.append(_grant_op(kind, role, sch, tbl, missing, revoke=False))
+            ops.append(
+                _grant_op(
+                    kind, role, sch, tbl, missing, revoke=False, default_schema=desired.schema
+                )
+            )
         if extra := tuple(sorted(cur_p - des_p)):
             if kind is GrantTargetKind.TABLE and (sch, tbl or "") in dropped_table_keys:
                 continue
-            ops.append(_grant_op(kind, role, sch, tbl, extra, revoke=True))
+            ops.append(
+                _grant_op(kind, role, sch, tbl, extra, revoke=True, default_schema=desired.schema)
+            )
     return ops
 
 
