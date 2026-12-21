@@ -1,6 +1,6 @@
 //! Helpers for SELECT projection lists and GROUP BY expression parameter deduplication.
 
-use pgdorm_ir::Value;
+use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
     Expr, FromSource, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectColumn, SelectItem,
@@ -135,7 +135,72 @@ pub(crate) fn write_from_source(w: &mut SqlWriter, src: &FromSource) {
     }
 }
 
+fn leaf_pg_type(mut ty: &PgType) -> &PgType {
+    while let PgType::Array(inner) = ty {
+        ty = inner;
+    }
+    ty
+}
+
+fn write_unnest_values_param(w: &mut SqlWriter, val: Value, ty: &PgType) {
+    let leaf = leaf_pg_type(ty);
+    let already_cast = matches!(ty, PgType::Array(_))
+        && leaf.uses_text_param_format()
+        && !matches!(leaf, PgType::Unknown);
+    if already_cast || matches!(leaf, PgType::Unknown) {
+        w.push_param(val, ty.clone());
+    } else {
+        w.push_str("cast(");
+        w.push_param(val, ty.clone());
+        w.push_str(" AS ");
+        w.push_str(&ty.sql_name());
+        w.push_str(")");
+    }
+}
+
+fn write_unnest_values_fallback(w: &mut SqlWriter, u: &UnnestTable) {
+    w.mark_uncacheable();
+    let row_count = u.column_arrays.first().map_or(0, Vec::len);
+    if row_count == 0 {
+        w.push_str("(SELECT ");
+        for ty in &u.column_types {
+            if matches!(leaf_pg_type(ty), PgType::Unknown) {
+                w.push_str("NULL, ");
+            } else {
+                w.push_str("cast(NULL AS ");
+                w.push_str(&ty.sql_name());
+                w.push_str("), ");
+            }
+        }
+        w.push_str("0::bigint WHERE FALSE) AS ");
+    } else {
+        w.push_str("(VALUES ");
+        let mut ord_buf = itoa::Buffer::new();
+        for row_idx in 0..row_count {
+            if row_idx > 0 {
+                w.push_str(", ");
+            }
+            w.push_str("(");
+            for (ty, arr) in u.column_types.iter().zip(u.column_arrays.iter()) {
+                write_unnest_values_param(w, arr[row_idx].clone(), ty);
+                w.push_str(", ");
+            }
+            w.push_str(ord_buf.format(row_idx + 1));
+            w.push_str("::bigint)");
+        }
+        w.push_str(") AS ");
+    }
+    w.push_str(&quote_ident(&u.alias));
+    w.push_str("(");
+    w.write_idents(&u.columns);
+    w.push_str(", ord)");
+}
+
 pub(crate) fn write_unnest_table(w: &mut SqlWriter, u: &UnnestTable) {
+    if u.column_types.iter().any(|t| matches!(t, PgType::Array(_))) {
+        write_unnest_values_fallback(w, u);
+        return;
+    }
     w.push_str("unnest(");
     for (i, (ty, arr)) in u
         .column_types

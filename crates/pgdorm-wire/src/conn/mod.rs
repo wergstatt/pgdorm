@@ -70,6 +70,8 @@ pub struct PgConn {
     /// True from the moment bytes are flushed to PostgreSQL until the terminal `ReadyForQuery` arrives.
     /// Guards against returning a desynchronized socket to the pool when an async task is cancelled.
     pub(crate) in_flight: bool,
+    /// True after receiving `CopyInResponse` and before flushing `CopyDone`/`CopyFail` or `ReadyForQuery`.
+    pub(crate) in_copy_in: bool,
     /// True while `write_all` is mid-flight; if cancelled before completion, framing cannot be drained.
     pub(crate) write_dirty: bool,
     /// `(process_id, secret_key)` from `BackendKeyData` for out-of-band `CancelRequest`.
@@ -111,6 +113,7 @@ impl PgConn {
             initialized_temp_tables: HashSet::new(),
             tx_status: b'I',
             in_flight: false,
+            in_copy_in: false,
             write_dirty: false,
             backend_key: None,
             cancel_host: host.clone(),
@@ -347,6 +350,7 @@ impl PgConn {
     pub(crate) fn mark_ready(&mut self, status: u8) {
         self.tx_status = status;
         self.in_flight = false;
+        self.in_copy_in = false;
     }
 
     pub(crate) fn cancel_info(&self) -> Option<(PgHost, i32, i32)> {
@@ -398,10 +402,20 @@ impl PgConn {
                 "connection desynchronized during cancelled write".into(),
             ));
         }
+        if self.in_copy_in {
+            let _ = self.send_copy_fail("cancelled").await?;
+        }
         loop {
-            if let Message::ReadyForQuery(rfq) = self.read_message().await? {
-                self.mark_ready(rfq.status());
-                return Ok(());
+            match self.read_message().await? {
+                Message::CopyInResponse(_) => {
+                    self.in_copy_in = true;
+                    let _ = self.send_copy_fail("cancelled").await?;
+                }
+                Message::ReadyForQuery(rfq) => {
+                    self.mark_ready(rfq.status());
+                    return Ok(());
+                }
+                _ => {}
             }
         }
     }
