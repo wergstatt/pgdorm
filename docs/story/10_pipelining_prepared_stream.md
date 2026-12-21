@@ -181,7 +181,7 @@ async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
 
 ## What PostgreSQL actually received
 
-Open the transcript and notice `round trip 6 · 4 statements pipelined` — `BEGIN`, both `INSERT`s, and `COMMIT` riding inside a single flush:
+Open the transcript and notice `round trip 2 · 4 statements pipelined` — `BEGIN`, both `INSERT`s, and `COMMIT` riding inside a single flush:
 
 <!-- dorm:wire pipelining_prepared_stream -->
 <details class="wire" markdown="1">

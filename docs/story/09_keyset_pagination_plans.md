@@ -39,7 +39,7 @@ In [`examples/schema/__init__.py`](../../examples/schema/__init__.py), `Guest` d
 <!-- dorm:code keyset_pagination_plans#paginate_guest_directory -->
 ```python title="examples/keyset_pagination_plans.py · paginate_guest_directory" hl_lines="7 20 29 39 47"
 async def paginate_guest_directory(pool: pg.Pool) -> None:
-    # Page 1: deterministic tie-breaker on `(last_name, guest_id)` matches `idx_guest_directory`.
+    # Page 1: deterministic tie-breaker on `(last_name, guest_id)` matches the composite index.
     page1 = await pool.all(
         pg.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc()).limit(2)
     )
@@ -91,10 +91,10 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
 **What just happened**
 
 - `.seek_after(last_name, guest_id)` compiles to a sound B-tree keyset predicate matching `.order_by(...)` (falling back cleanly to lexicographic predicates for mixed `ASC`/`DESC` or nullable keys).
-- Because the tuple order matches `idx_guest_directory (last_name, guest_id)`, PostgreSQL jumps straight into the B-tree at the cursor — page 10,000 does the exact same work as page 1.
+- Because the tuple order matches the composite index `(last_name, guest_id)`, PostgreSQL jumps straight into the B-tree at the cursor — page 10,000 does the exact same work as page 1.
 - Notice Pip Kinabatangan (`page 2`) and Dumbo Kinabatangan (`page 3`): identical `last_name`, cleanly split by `guest_id` with zero skipped or duplicated rows.
 - `.tag("examples.guest_keyset_page")` appends a trailing `/* op:examples.guest_keyset_page */` comment so `pg_stat_statements` attributes latency straight back to this code path.
-- `plan.assert_uses_index("idx_guest_directory")` turns the planner's index choice into a real assertion you can run in CI.
+- `plan.assert_uses_index(dir_idx)` turns the planner's index choice into a real assertion you can run in CI.
 
 ## 2. Nested child collections with `Select.include()`
 
@@ -194,7 +194,7 @@ WHERE dormitory.code = $1
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Change the `order_by` on `page2_q` to `Guest.first_name.asc(), Guest.guest_id.asc()` and run the script. Watch `plan.assert_uses_index("idx_guest_directory")` catch the mismatch immediately.
+> Change the `order_by` on `page2_q` to `Guest.first_name.asc(), Guest.guest_id.asc()` and run the script. Watch `plan.assert_uses_index(dir_idx)` catch the mismatch immediately.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/analytics/test_keyset_and_locks.py`](../../tests/integration/analytics/test_keyset_and_locks.py) · [`tests/integration/plans/test_plans.py`](../../tests/integration/plans/test_plans.py) (live PostgreSQL test suites & snapshots)

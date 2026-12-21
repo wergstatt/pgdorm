@@ -110,7 +110,7 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
 
 ## 2. `ROLLUP`, `FILTER`, window frames, and CTE ranking
 
-Now both reports run directly on PostgreSQL in two crisp typed queries — zero raw SQL strings:
+Now both reports run directly on PostgreSQL as typed queries:
 
 <!-- dorm:code analytics_revenue_report#run_revenue_reports -->
 ```python title="examples/analytics_revenue_report.py · run_revenue_reports" hl_lines="109 113 114 115 118 121 122 125 128 129 132 138 139 140 141"
@@ -260,11 +260,11 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `pg.sum(Charge.amount).filter(Charge.kind == ChargeKind.PEANUT_BAR)` compiles to PostgreSQL's crisp SQL-standard `sum(charge.amount) FILTER (WHERE charge.kind = $1)` — no ugly `sum(CASE WHEN ...)` boilerplate.
+- `pg.sum(Charge.amount).filter(Charge.charge_kind_type_id == ChargeKind.PEANUT_BAR)` compiles to PostgreSQL's crisp SQL-standard `sum(charge.amount) FILTER (WHERE charge.charge_kind_type_id = $1)` — no ugly `sum(CASE WHEN ...)` boilerplate.
 - `.group_by(pg.rollup(Dormitory.city))` computes per-city rows **plus** the `ALL CITIES` grand total in a single scan. `pg.grouping(Dormitory.city)` returns `1` on the rollup subtotal row and `0` on real cities, so you never confuse a grand total with a `NULL` city!
 - In the second query, `pg.row_number().over(partition_by=Dormitory.city, ...)` ranks charges within each city, while `pg.sum(Charge.amount).over(..., frame=pg.rows_between(pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW))` maintains a running city total.
 - Wrapping the window query in `pg.cte("ranked_charges", ...)` + `.where(ranked_charges[rn] == 1)` keeps only the top charge per city using standard PostgreSQL CTE syntax with full static typing.
-- In the third query, `pg.subquery(pg.select(Charge).columns(pg.avg(Charge.amount)))` embeds a typed scalar subquery in the `WHERE` predicate — all three queries run together in 1 RTT.
+- In the third query, `pg.subquery(pg.select(Charge).columns(pg.avg(Charge.amount)))` embeds a typed scalar subquery in the `WHERE` predicate — all four queries run together in 1 RTT.
 
 Look at the actual `ROLLUP` SQL PostgreSQL received:
 

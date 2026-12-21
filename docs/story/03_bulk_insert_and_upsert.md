@@ -46,7 +46,7 @@ Two jobs before the herd reaches the door:
 <!-- dorm:code bulk_insert_and_upsert#outfit_dormitory -->
 ```python title="examples/bulk_insert_and_upsert.py · outfit_dormitory" hl_lines="32"
 async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
-    # Create the Lisbon dormitory and bulk-insert all 12 rooms via UNNEST in one transaction.
+    # Create the Lisbon dormitory and insert all 12 rooms in one transaction (multi-row VALUES).
     async with pool.transaction() as tx:
         dorm = await tx.one(
             pg.insert(Dormitory)
@@ -84,7 +84,7 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
 **What just happened**
 
 - `async with pool.transaction() as tx:` opens a transaction. Either the dormitory **and** all twelve rooms exist afterwards, or none of them do. If anything inside the block raises, everything is rolled back.
-- `pg.insert_many(Room, rooms)` sends all twelve rooms in **one statement**, and `.returning(Room)` hands them back **in input order**, with their new `room_id`s.
+- `pg.insert_many(Room, rooms)` sends all twelve rooms in **one statement** (multi-row `VALUES` for this small batch with `RETURNING`, switching to `UNNEST` for larger or non-`VALUES` batches like `Guest` below), and `.returning(Room)` hands them back **in input order**, with their new `room_id`s.
 - The list comprehension builds plain `Room` objects. There's no session to attach them to and nothing to flush. What you build is what gets sent.
 
 ## 2. Import, look up and sync the herd
@@ -199,7 +199,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
 
 - `insert_many` compiled to `INSERT … SELECT … FROM unnest($1, $2, …) WITH ORDINALITY … ORDER BY u.ord`. Each parameter is **one array per column**, and `WITH ORDINALITY` keeps the rows in your order. The example prints `UNNEST=True` because it checks the compiled SQL.
 - `Guest.email.in_any([...])` always compiles to `= ANY($1)` with a single array parameter. Two emails or two hundred, the SQL text never changes.
-- `.on_conflict_do_update(Guest.email, by_name=True, exclude=(Guest.loyalty_tier, Guest.peanut_points))` is an **upsert**: `by_name=True` updates every writable column present in the `INSERT` from `EXCLUDED`, automatically skipping omitted SQL defaults like `public_id` (`uuidv7()`), generated columns, and the excluded loyalty fields. Koko keeps her `SILVER` tier while her name and phone refresh; Pip is new, so she's inserted. (When you only want to touch one or two columns, pass `update_cols=(...)` for a tiny allowlist.)
+- `.on_conflict_do_update(Guest.email, by_name=True, exclude=(Guest.loyalty_tier_type_id, Guest.peanut_points))` is an **upsert**: `by_name=True` updates every writable column present in the `INSERT` from `EXCLUDED`, automatically skipping omitted SQL defaults like `public_id` (`uuidv7()`), generated columns, and the excluded loyalty fields. Koko keeps her `SILVER` tier while her name and phone refresh; Pip is new, so she's inserted. (When you only want to touch one or two columns, pass `update_cols=(...)` for a tiny allowlist.)
 
 Here's the upsert exactly as PostgreSQL received it, captured during the last test run:
 
@@ -229,7 +229,7 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 > [!TIP]
 > **🦛 Otis's basement: one SQL text, forever**
 >
-> One SQL text means **one client-side prepared statement** and **one cached plan** per query, so PostgreSQL runs `Parse` once regardless of list or batch length. (modern PostgreSQL also squashes variable `IN` lists inside `pg_stat_statements`; `pgdorm` gives you the same shape stability at the wire protocol level, in query logs, and for bulk `UNNEST` inserts too — which `IN`-list squashing doesn't cover.) This is a house rule of pgdorm: no variable-length `IN (…)` lists, ever.
+> One SQL text means **one client-side prepared statement** and **one cached plan** per query, so PostgreSQL runs `Parse` once regardless of list or batch length, keeping query logs and `pg_stat_statements` entries stable across both `= ANY($1)` lookups and bulk `UNNEST` inserts.
 
 ## What PostgreSQL actually received
 

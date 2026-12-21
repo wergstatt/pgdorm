@@ -42,7 +42,7 @@ class PatchGuestOut(BaseModel):
 ```
 <!-- /dorm:code -->
 
-Now build the three routes — notice `Guest` itself is both the database table **and** the FastAPI response model:
+Now build the four routes — notice `Guest` itself is both the database table **and** the FastAPI response model:
 
 <!-- dorm:code web_api_and_telemetry#build_app -->
 ```python title="examples/web_api_and_telemetry.py · build_app"
@@ -111,12 +111,12 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
 - `lifespan` opens `pg.Pool.connect(dsn)` on startup and closes it cleanly on shutdown (accepting an injected `pool` in tests), while `PoolDep = Annotated[pg.Pool, Depends(get_pool)]` injects `request.app.state.pool` into every route without global singletons.
 - `@app.exception_handler(pg.NoResultError)` and `@app.exception_handler(pg.UniqueViolationError)` translate database errors into `404` and `409` JSON responses once at the app boundary, keeping route handlers free of repetitive `try`/`except` blocks.
 - `body: pg.Create[Guest]` generates a Pydantic-validated input schema automatically, **excluding** server-generated columns (`guest_id`, `public_id`, `full_name`, `created_at`) while enforcing required fields and types.
-- `body: pg.Patch[Guest]` generates a partial-update schema that tracks `body.dirty_fields()` accurately. Passing it to `pg.update(Guest).patch(body)` emits SQL `SET` clauses **only** for the keys that actually arrived in the JSON request body (distinguishing omitted fields from explicit `null`!).
+- `body: pg.Patch[Guest]` generates a partial-update schema that tracks `body.dirty_fields()` accurately. Passing it to `await db.update(guest_id, body, tag=...)` emits SQL `SET` clauses **only** for the keys that actually arrived in the JSON request body (distinguishing omitted fields from explicit `null`!).
 - `await db.json(pg.select(Guest)...)` executes the normal typed `SELECT`, reads PostgreSQL's binary wire rows inside Rust, and encodes them directly into ready-to-send UTF-8 JSON `bytes` for `Response(content=payload, media_type="application/json")` — skipping Python model hydration and Pydantic serialization altogether.
 
 ## 2. Exercise the API and inspect `pool.stats()`
 
-Using `httpx.ASGITransport`, Maya exercises all three routes in-process and checks live pool telemetry:
+Using `httpx.ASGITransport`, Maya exercises all four routes in-process and checks live pool telemetry:
 
 <!-- dorm:code web_api_and_telemetry#exercise_desk_api -->
 ```python title="examples/web_api_and_telemetry.py · exercise_desk_api" hl_lines="24 30 39 47 53 60 66 86 91"
@@ -219,8 +219,8 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
 - `"Raja@Savanna.ORG"` passed straight through `LowerEmail` on insert and returned `raja@savanna.org` plus the PostgreSQL virtual `full_name` (`Raja Ngorongoro`) and `UUIDv7` badge; re-posting the same email triggered `@app.exception_handler(pg.UniqueViolationError)` and returned `409`.
 - `PATCH /guests/{id}` with `{"phone": "+255 754 000 111"}` marked **only** `dirty=['phone']`, and a follow-up `PATCH` with `{"phone": None}` cleared `phone` back to `None` while still leaving every omitted column untouched. Patching a missing ID triggered `@app.exception_handler(pg.NoResultError)` for a clean `404`.
 - `GET /guests-raw` returned valid UTF-8 JSON encoded in Rust directly from PostgreSQL's binary wire rows without constructing a single Python `Guest` object.
-- `GET /openapi.json` confirmed FastAPI's generated OpenAPI contract exposes all three routes and that `GuestCreate` includes `email` while excluding server-generated columns (`guest_id`, `full_name`).
-- `pool.stats()` confirmed `+6 queries executed, open_conns=1` — and every query carried its `/* op:api.* */` comment tag for `pg_stat_statements` and APM dashboards.
+- `GET /openapi.json` confirmed FastAPI's generated OpenAPI contract exposes all four routes and that `GuestCreate` includes `email` while excluding server-generated columns (`guest_id`, `full_name`).
+- `pool.stats()` confirmed `+7 queries executed, open_conns=1` — and every query carried its `/* op:api.* */` comment tag for `pg_stat_statements` and APM dashboards.
 
 > [!TIP]
 > **🦛 Otis's basement: zero-hydration JSON vs typed models**
@@ -403,7 +403,7 @@ WHERE email = $1;
 > - [x] Managed the pool lifecycle with FastAPI `lifespan` and `Depends(get_pool)`
 > - [x] Mapped `pg.NoResultError` → `404` and `pg.UniqueViolationError` → `409` via `@app.exception_handler`
 > - [x] Derived FastAPI request & OpenAPI schemas automatically with `pg.Create[T]` and `pg.Patch[T]`
-> - [x] Applied dirty-only updates (including explicit `null` clears) with `pg.update(T).patch(body)`
+> - [x] Applied dirty-only updates (including explicit `null` clears) with `db.update(guest_id, body)`
 > - [x] Encoded JSON bytes directly in Rust from PG binary rows with `pool.json()`
 > - [x] Monitored query counts and open connections with `pool.stats()` and `.tag()`
 

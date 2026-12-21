@@ -100,7 +100,7 @@ async def check_in(pool: pg.Pool) -> Guest:
 
 **What just happened**
 
-- `.returning(Guest)` asks PostgreSQL to send back the **whole row it just stored**, including everything *it* generated: the identity `guest_id`, a time-ordered UUIDv7 `public_id` badge, the default `loyalty_tier` (`CALF`) and `full_name`, a PostgreSQL **virtual generated column** that is computed on read and never stored.
+- `.returning(Guest)` asks PostgreSQL to send back the **whole row it just stored**, including everything *it* generated: the identity `guest_id`, a time-ordered UUIDv7 `public_id` badge, the default `loyalty_tier_type_id` (`CALF`) and `full_name`, a PostgreSQL **virtual generated column** that is computed on read and never stored.
 - All of that arrives **in the same round trip** as the insert. Gerald's second trip simply doesn't exist.
 - `pool.one(...)` means "exactly one row, please", and you get a real `Guest` object back, not a dictionary.
 
@@ -123,8 +123,7 @@ async def look_up(pool: pg.Pool, guest_id: int) -> None:
 **What just happened**
 
 - `.where(Guest.guest_id == guest_id)` is ordinary Python comparison syntax that compiles into a parameterised `WHERE "guest_id" = $1`. Values travel separately from the SQL text, so there's no string concatenation and no SQL injection.
-- `pool.one(...)` raises `pg.NoResultError` if nothing matches. Use it when "not found" is a bug.
-- `pool.one_or_none(...)` returns `Guest | None`. Use it when "not found" is a perfectly normal answer, like a ghost who never checked in.
+- `pool.pipeline()` batches both `SELECT` queries into one round trip; `h_found.one()` enforces "exactly one row" (raising `pg.NoResultError` when nothing matches), while `next(iter(h_missing.all()), None)` handles an expected miss. Outside a pipeline, `pool.one_or_none(...)` returns `Guest | None` directly.
 
 ## 4. Upgrade, then check out
 
@@ -163,7 +162,7 @@ async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
 
 ## What PostgreSQL actually received
 
-Every statement this chapter sent was captured from a live PostgreSQL while the test suite ran. Open it up. This is the real SQL, not a hand-written approximation:
+Every statement this chapter sent was captured live from PostgreSQL during the test suite:
 
 <!-- dorm:wire hello_dorm -->
 <details class="wire" markdown="1">
@@ -214,7 +213,7 @@ WHERE guest_id = $1;
 >
 > - [x] Created tables and seeded lookup values with `create_all()`
 > - [x] Inserted a typed row and received server-generated values with `.returning()`
-> - [x] Told "exactly one" (`one`) apart from "maybe none" (`one_or_none`)
+> - [x] Handled both "exactly one row" (`one`) and expected misses (or `one_or_none()` outside a pipeline)
 > - [x] Updated and deleted one row by primary key
 
 > [!TIP]

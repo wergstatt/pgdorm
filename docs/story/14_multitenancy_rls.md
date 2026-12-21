@@ -41,7 +41,7 @@ Application-level `WHERE tenant_id = ...` filters fail open: forget it once and 
 
 ![Transaction-scoped set_config setting app.dormitory_id so PostgreSQL RLS hides Porto rows from Lisbon and resets on COMMIT](../assets/art/diagrams/rls.svg)
 
-Notice we use `pgdorm.migrate` (`pgm`) for DDL operations — zero raw SQL strings even when granting permissions or creating RLS policies:
+Notice we use `pgdorm.migrate` (`pgm`) for typed DDL operations, including grants and RLS policies:
 
 <!-- dorm:schema FrontDeskNote -->
 ```python title="examples/schema/ · FrontDeskNote"
@@ -105,7 +105,7 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
 
 **What just happened**
 
-- `pgm.EnableRls(table=FrontDeskNote.__pg_table__, force=True)` turns on Row-Level Security **and** `FORCE ROW LEVEL SECURITY` so even the table owner obeys the policy when assuming `pgdorm_rls_user` (`NOBYPASSRLS`).
+- `pgm.EnableRls(table=FrontDeskNote, force=True)` turns on Row-Level Security **and** `FORCE ROW LEVEL SECURITY` so even the table owner obeys the policy when assuming `pgdorm_rls_user` (`NOBYPASSRLS`).
 - `pgm.CreatePolicy(...)` defines both `USING` (filters reads/updates/deletes) and `WITH CHECK` (rejects cross-tenant inserts/updates) against PostgreSQL's `current_setting('app.dormitory_id', true)::bigint`.
 - Putting the tenant key (`dormitory_id`) first in the composite index `pg.Index(cls.dormitory_id, cls.room_id)` lets PostgreSQL serve RLS-filtered queries straight from the index.
 
@@ -394,7 +394,7 @@ WHERE stay_quote_id = $1;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Look at `round trip 1` in the wire transcript above. Notice how `BEGIN`, the `set_config` calls, the `INSERT`, and `COMMIT` all travel in one flush. What would happen if a developer forgot `local_settings={"app.dorm_code": ...}` completely? (Hint: `current_setting('app.dorm_code', true)` returns `NULL`, and `dorm_code = NULL` is never true — fail-closed!)
+> Look at `round trip 1` in the wire transcript above. Notice how `BEGIN`, the `set_config` calls, the `INSERT`, and `COMMIT` all travel in one flush. What would happen if a developer forgot `local_settings={DORM_ID_SETTING: ...}` completely? (Hint: `current_setting('app.dormitory_id', true)` returns `NULL`, and `dormitory_id = NULL` is never true — fail-closed!)
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/runtime/pipelining/test_pipelining.py`](../../tests/integration/runtime/pipelining/test_pipelining.py) · [`tests/integration/runtime/pgbouncer/test_pgbouncer.py`](../../tests/integration/runtime/pgbouncer/test_pgbouncer.py) (live PostgreSQL test suites & snapshots)

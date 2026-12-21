@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act III · Chapter 15** · 🕛 Month 6 · 00:00 on the 1st · ⏱ 12 min read · 🥜🥜🥜◌◌
 
-`PartitionBy.range()` · `create_partition()` · `default partition` · `partition pruning`
+`PartitionBy.range()` · `create_partitions()` · `default partition` · `partition pruning`
 
 ▶ Run it yourself: [`examples/partitioning_door_events.py`](../../examples/partitioning_door_events.py)
 <!-- /dorm:hero -->
@@ -22,7 +22,7 @@
 Time-series telemetry like `DoorEvent` begs for PostgreSQL's built-in declarative partitioning. Maya configures it cleanly in Python:
 
 1. declare `DoorEvent` with `pg.PartitionBy.range(cls.scanned_at)` inside `@classmethod def __constraints__(cls)`,
-2. attach monthly child partitions (`door_event_2026_05`, `door_event_2026_06`) plus a safety-net `default=True` partition so an unexpected future date never fails an insert,
+2. attach monthly child partitions (`door_event_2026_05`, `door_event_2026_06`) plus a safety-net `pg.PartitionBounds.default()` partition so an unexpected future date never fails an insert,
 3. prove with `pool.explain()` that querying June **prunes** May completely and scans only `door_event_2026_06`.
 
 > [!WARNING]
@@ -404,8 +404,8 @@ ORDER BY u.ord;
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Declared a range-partitioned table (`PartitionBy.range("scanned_at")`)
-> - [x] Created monthly partitions plus a safety-net `default=True` partition
+> - [x] Declared a range-partitioned table (`PartitionBy.range(cls.scanned_at)`)
+> - [x] Created monthly partitions plus a safety-net `pg.PartitionBounds.default()` partition
 > - [x] Inserted rows transparently into the parent `DoorEvent` table
 > - [x] Verified with `pool.explain()` that untouched months are pruned from the query plan
 

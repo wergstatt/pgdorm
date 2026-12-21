@@ -184,7 +184,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
 
 **What just happened**
 
-- Room `101` already exists in Lisbon, so `UNIQUE (dormitory_id, number)` fires and you catch `pg.UniqueViolationError` with `err.constraint_name == "room_dormitory_id_number_key"`.
+- Room `101` already exists in Lisbon, so `UNIQUE (dormitory_id, number)` fires and you catch `pg.UniqueViolationError` with `err.constraint_name == "uq__room__dormitory_id__number__shlxfd"`.
 - Twenty guests in one room breaks `CHECK (max_guests BETWEEN 1 AND 8)`, raised as `pg.CheckViolationError`.
 - A room in dormitory `-1` has no parent, so the foreign key raises `pg.ForeignKeyViolationError`.
 - `pg.delete(Room)` with **no `.where(...)`** never reaches the network: `pg.compile(...)` raises `pg.UnsafeDmlError` immediately.
@@ -197,7 +197,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
 > [!TIP]
 > **🦛 Otis's basement: why RETURNING OLD/NEW matters**
 >
-> In older PostgreSQL releases, getting the previous value of an updated row meant either a second `SELECT … FOR UPDATE` round trip before the update, or a self-joining CTE trick. `RETURNING old.col, new.col` does it natively. pgdorm assumes modern PostgreSQL as its baseline so it can use syntax like this everywhere, while capability-gating newer server features before anything hits the wire.
+> Earlier PostgreSQL releases required either a second `SELECT … FOR UPDATE` round trip before the update or a self-joining CTE to read the previous row value. PostgreSQL 18+ supports `RETURNING old.col, new.col` natively, and pgdorm capability-gates newer server features before anything hits the wire.
 
 ## What PostgreSQL actually received
 
