@@ -6,6 +6,7 @@ from enum import Enum
 
 from pgdorm.enums import OnCommit
 from pgdorm.model._expr import (
+    ForeignKeySpec,
     PgValue,
     SchemaLintError,
     TableRef,
@@ -207,11 +208,21 @@ def _check_sti_redeclared_attrs[TableClsT: TableRef](
         )
 
 
-def _propagate_sti_variant_column[TableClsT: TableRef](
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PendingStiVariant:
+    own_cols: tuple[str, ...]
+    required_cols: tuple[str, ...]
+    new_root_cols: tuple[tuple[str, ColBase], ...]
+    root_fk_updates: tuple[tuple[ColBase, ForeignKeySpec], ...]
+
+
+def _stage_sti_variant_column[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     sti_root: InheritanceTableCls[TableClsT],
     descriptor: ColBase,
     spec: _FieldSpec,
+    new_root_cols: list[tuple[str, ColBase]],
+    root_fk_updates: list[tuple[ColBase, ForeignKeySpec]],
 ) -> None:
     field_name = descriptor.name
     _validate_sti_variant_col_attrs(cls, sti_root, field_name, spec)
@@ -227,27 +238,56 @@ def _propagate_sti_variant_column[TableClsT: TableRef](
             immutable=spec.immutable,
             secret=spec.secret,
         )
-        sti_root.__pg_columns__[field_name] = descriptor._clone(
-            owner=sti_root, nullable=True, spec=root_spec
+        cloned = descriptor._clone(owner=sti_root, nullable=True, spec=root_spec)
+        new_root_cols.append((field_name, cloned))
+        return
+    _check_sti_redeclared_attrs(cls, sti_root, existing, descriptor)
+    if spec.fk is None:
+        return
+    if existing.fk is None:
+        root_fk_updates.append((existing, spec.fk))
+    elif (existing.fk.ref_schema, existing.fk.ref_table, existing.fk.ref_column) != (
+        spec.fk.ref_schema,
+        spec.fk.ref_table,
+        spec.fk.ref_column,
+    ):
+        raise SchemaLintError(
+            f"STI variant {cls.__name__!r} redeclares column {field_name!r} with "
+            f"conflicting foreign key target {spec.fk.ref_table}.{spec.fk.ref_column} "
+            f"(existing on {sti_root.__name__!r}: {existing.fk.ref_table}.{existing.fk.ref_column})"
         )
+
+
+def commit_sti_variant_columns[TableClsT: TableRef](
+    sti_root: InheritanceTableCls[TableClsT], pending: PendingStiVariant
+) -> None:
+    for field_name, root_col in pending.new_root_cols:
+        sti_root.__pg_columns__[field_name] = root_col
         setattr(sti_root, f"_col_{field_name}", None)
         sti_root.__pg_column_order__ = (*sti_root.__pg_column_order__, field_name)
         sti_root.__pg_own_columns__ = sti_root.__pg_column_order__
-        return
-    _check_sti_redeclared_attrs(cls, sti_root, existing, descriptor)
-    if spec.fk is not None:
-        if existing.fk is None:
-            existing.fk = spec.fk
-        elif (existing.fk.ref_schema, existing.fk.ref_table, existing.fk.ref_column) != (
-            spec.fk.ref_schema,
-            spec.fk.ref_table,
-            spec.fk.ref_column,
-        ):
+    for existing, fk_spec in pending.root_fk_updates:
+        existing.fk = fk_spec
+
+
+def validate_sti_variant_constraints[TableClsT: TableRef](
+    sti_root: InheritanceTableCls[TableClsT], variant_cls: InheritanceTableCls[TableClsT]
+) -> None:
+    checks = (
+        (bool(variant_cls.__pg_resolved_temporal__), "TemporalUnique", "temporal constraints"),
+        (
+            variant_cls.__pg_partition_by__ is not None
+            or variant_cls.__pg_external_partition__ is not None,
+            "PartitionBy/ExternalPartition",
+            "partitioning",
+        ),
+        (bool(variant_cls.__pg_resolved_excludes__), "Exclude", "exclusion constraints"),
+    )
+    for invalid, what, scope in checks:
+        if invalid:
             raise SchemaLintError(
-                f"STI variant {cls.__name__!r} redeclares column {field_name!r} with "
-                f"conflicting foreign key target {spec.fk.ref_table}.{spec.fk.ref_column} "
-                f"(existing on {sti_root.__name__!r}: "
-                f"{existing.fk.ref_table}.{existing.fk.ref_column})"
+                f"STI variant {variant_cls.__name__!r} cannot declare {what}; "
+                f"declare {scope} on STI root {sti_root.__name__!r}."
             )
 
 
@@ -255,25 +295,7 @@ def propagate_sti_variant_constraints[TableClsT: TableRef](
     sti_root: InheritanceTableCls[TableClsT],
     variant_cls: InheritanceTableCls[TableClsT],
 ) -> None:
-    """Merge a variant's FKs, indexes, CHECKs, and UNIQUEs onto its physical root table."""
-    if variant_cls.__pg_resolved_temporal__:
-        raise SchemaLintError(
-            f"STI variant {variant_cls.__name__!r} cannot declare TemporalUnique; "
-            f"declare temporal constraints on STI root {sti_root.__name__!r}."
-        )
-    if (
-        variant_cls.__pg_partition_by__ is not None
-        or variant_cls.__pg_external_partition__ is not None
-    ):
-        raise SchemaLintError(
-            f"STI variant {variant_cls.__name__!r} cannot declare PartitionBy/ExternalPartition; "
-            f"declare partitioning on STI root {sti_root.__name__!r}."
-        )
-    if variant_cls.__pg_resolved_excludes__:
-        raise SchemaLintError(
-            f"STI variant {variant_cls.__name__!r} cannot declare Exclude; "
-            f"declare exclusion constraints on STI root {sti_root.__name__!r}."
-        )
+    """Merge a validated variant's FKs, indexes, CHECKs, and UNIQUEs onto its physical root."""
     existing_fks = {fk.name for fk in sti_root.__pg_resolved_fks__}
     sti_root.__pg_resolved_fks__ = (
         *sti_root.__pg_resolved_fks__,
@@ -314,9 +336,11 @@ def collect_table_own_columns[TableClsT: TableRef](
     columns: dict[str, ColBase],
     order: list[str],
     sti_root: InheritanceTableCls[TableClsT] | None,
-) -> tuple[list[str], list[str]]:
+) -> PendingStiVariant | None:
     own_variant_cols: list[str] = []
     own_variant_required_cols: list[str] = []
+    new_root_cols: list[tuple[str, ColBase]] = []
+    root_fk_updates: list[tuple[ColBase, ForeignKeySpec]] = []
     for field_name, ann, raw_spec in iter_own_field_specs(cls.__dict__, own_anns, all_hints):
         descriptor, spec = build_and_attach_col(cls, field_name, ann, raw_spec)
         columns[field_name] = descriptor
@@ -326,8 +350,17 @@ def collect_table_own_columns[TableClsT: TableRef](
             own_variant_cols.append(field_name)
             if not descriptor.nullable:
                 own_variant_required_cols.append(field_name)
-            _propagate_sti_variant_column(cls, sti_root, descriptor, spec)
-    return own_variant_cols, own_variant_required_cols
+            _stage_sti_variant_column(
+                cls, sti_root, descriptor, spec, new_root_cols, root_fk_updates
+            )
+    if sti_root is None:
+        return None
+    return PendingStiVariant(
+        own_cols=tuple(own_variant_cols),
+        required_cols=tuple(own_variant_required_cols),
+        new_root_cols=tuple(new_root_cols),
+        root_fk_updates=tuple(root_fk_updates),
+    )
 
 
 def apply_abstract_mixins[TableClsT: TableRef](

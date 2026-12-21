@@ -598,3 +598,60 @@ def test_table_init_rejects_unknown_keyword_arguments() -> None:
     kwargs: dict[str, Any] = {"code": "EU", "name": "ok", "nmae_typo": True}
     with pytest.raises(TypeError, match="nmae_typo"):
         Region(**kwargs)
+
+
+@pytest.mark.negative_guardrail
+def test_failed_sti_variant_does_not_leak_onto_parent_and_allows_repeat_calls() -> None:
+    from datetime import date
+
+    class StiLeakKindType(pg.TypeTable, schema="public"):
+        ALPHA = 1
+        BETA = 2
+
+    class StiLeakRoot(pg.Table, schema="public"):
+        sti_leak_root_id: pg.Col[int] = pg.pk()
+        sti_leak_kind_type_id: pg.Col[StiLeakKindType] = pg.discriminator(StiLeakKindType)
+
+    base_cols = tuple(StiLeakRoot.__pg_column_order__)
+
+    # Repeating failed variant definitions (Exclude, RLS, TemporalUnique, bad default_filter)
+    # in one process must never leak variant registrations or columns onto the STI root.
+    for _ in range(2):
+        with pytest.raises(pg.SchemaLintError, match=r"STI variant .* cannot declare Exclude"):
+
+            class BadStiExclude(StiLeakRoot, variant=StiLeakKindType.ALPHA):
+                span: pg.Col[pg.Range[date]] = pg.col()
+
+                @classmethod
+                def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                    return (pg.Exclude((cls.span, "&&")),)
+
+        with pytest.raises(pg.SchemaLintError, match=r"STI variant .* cannot enable RLS"):
+
+            class BadStiRls(StiLeakRoot, variant=StiLeakKindType.ALPHA, rls=True):
+                extra_note: pg.Col[str] = pg.col()
+
+        with pytest.raises(pg.SchemaLintError, match=r"__default_filter__ must return"):
+
+            class BadStiFilter(StiLeakRoot, variant=StiLeakKindType.ALPHA):
+                extra_flag: pg.Col[str] = pg.col()
+
+                @classmethod
+                def __default_filter__(cls) -> Any:
+                    return 123
+
+    assert StiLeakRoot.__pg_variants__ == {}
+    assert StiLeakRoot.__pg_variant_own_cols__ == {}
+    assert StiLeakRoot.__pg_variant_required_cols__ == {}
+    assert StiLeakRoot.__pg_column_order__ == base_cols
+    for leaked in ("span", "extra_note", "extra_flag"):
+        assert leaked not in StiLeakRoot.__pg_columns__
+        assert not hasattr(StiLeakRoot, f"_col_{leaked}")
+
+    # A valid variant for the same enum member can still register cleanly afterward.
+    class ValidStiAlpha(StiLeakRoot, variant=StiLeakKindType.ALPHA):
+        valid_note: pg.Col[str] = pg.col()
+
+    assert StiLeakRoot.__pg_variants__[StiLeakKindType.ALPHA] is ValidStiAlpha
+    assert StiLeakRoot.__pg_variant_own_cols__[StiLeakKindType.ALPHA] == ("valid_note",)
+    assert "valid_note" in StiLeakRoot.__pg_columns__

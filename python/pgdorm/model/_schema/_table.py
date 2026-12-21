@@ -55,10 +55,12 @@ from pgdorm.model._rules import (
 from pgdorm.model._schema._table_builder import (
     TableIdentitySpec,
     collect_table_own_columns,
+    commit_sti_variant_columns,
     configure_sti_or_physical_identity,
     propagate_sti_variant_constraints,
     register_mixin_specs,
     seed_inherited_columns,
+    validate_sti_variant_constraints,
     validate_table_subclass_kwargs,
 )
 from pgdorm.model._schema._table_slots import (
@@ -257,7 +259,7 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
         columns: dict[str, ColBase] = {}
         order: list[str] = []
         seed_inherited_columns(cls, cls.__mro__, Table, columns, order, ctx.own_anns, ctx.sti_root)
-        own_var_cols, own_var_req = collect_table_own_columns(
+        pending_sti = collect_table_own_columns(
             cls,
             own_anns=ctx.own_anns,
             all_hints=ctx.all_hints,
@@ -267,10 +269,6 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
         )
         cls.__pg_columns__ = columns
         cls.__pg_column_order__ = cls.__pg_own_columns__ = tuple(order)
-        if ctx.sti_root is not None and ctx.validated_variant is not None:
-            ctx.sti_root.__pg_variants__[ctx.validated_variant] = cls
-            ctx.sti_root.__pg_variant_own_cols__[ctx.validated_variant] = tuple(own_var_cols)
-            ctx.sti_root.__pg_variant_required_cols__[ctx.validated_variant] = tuple(own_var_req)
         resolve_generated(cls, columns)
         resolve_constraints(cls, columns, order)
         cls.__pg_preserved_constraints__ = resolve_preserved_constraints(cls)
@@ -292,10 +290,20 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
             external_partition=cls.__pg_external_partition__ is not None,
         )
         if ctx.sti_root is not None:
-            propagate_sti_variant_constraints(ctx.sti_root, cls)
+            validate_sti_variant_constraints(ctx.sti_root, cls)
         elif not ctx.read_only and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
         validate_default_filters(cls, cls.__pg_filters__)
+        if ctx.sti_root is not None:
+            assert ctx.validated_variant is not None
+            assert pending_sti is not None
+            commit_sti_variant_columns(ctx.sti_root, pending_sti)
+            ctx.sti_root.__pg_variants__[ctx.validated_variant] = cls
+            ctx.sti_root.__pg_variant_own_cols__[ctx.validated_variant] = pending_sti.own_cols
+            ctx.sti_root.__pg_variant_required_cols__[ctx.validated_variant] = (
+                pending_sti.required_cols
+            )
+            propagate_sti_variant_constraints(ctx.sti_root, cls)
 
     def __init__(self, **kwargs: PgValue | UnsetType) -> None:
         cls = type(self)
