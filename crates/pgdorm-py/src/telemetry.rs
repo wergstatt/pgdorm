@@ -3,9 +3,9 @@
 
 use pgdorm_wire::{PoolStatsSnapshot, TraceRecorder, WireFlushEvent};
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
 use pyo3::types::PyTuple;
 
+use crate::convert::ReloadableModuleCache;
 use crate::pool::PyPool;
 
 #[pyclass(name = "RustPoolStats", frozen, get_all)]
@@ -134,29 +134,20 @@ impl PyTraceRecorder {
     }
 }
 
-static ACTIVE_TRACES_CVAR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static ACTIVE_TRACES_CVAR: ReloadableModuleCache<Py<PyAny>> = ReloadableModuleCache::new();
 
 pub(crate) fn active_traces(
     py: Python<'_>,
     pool_id: Option<usize>,
 ) -> PyResult<Vec<TraceRecorder>> {
-    let cvar = match ACTIVE_TRACES_CVAR.get(py) {
-        Some(cv) => cv,
-        None => {
-            let modules = py
-                .import(pyo3::intern!(py, "sys"))?
-                .getattr(pyo3::intern!(py, "modules"))?;
-            let trace_mod = modules.call_method1(
-                pyo3::intern!(py, "get"),
-                ("pgdorm.runtime._primitives._trace",),
-            )?;
-            if trace_mod.is_none() {
-                return Ok(Vec::new());
-            }
-            ACTIVE_TRACES_CVAR.get_or_try_init(py, || -> PyResult<Py<PyAny>> {
-                Ok(trace_mod.getattr("_ACTIVE_TRACES")?.unbind())
-            })?
-        }
+    let Some(cvar) = ACTIVE_TRACES_CVAR.get_if_loaded(
+        py,
+        "pgdorm.runtime._primitives._trace",
+        |m| Ok(m.getattr("_ACTIVE_TRACES")?.unbind()),
+        |cv| cv.clone_ref(py),
+    )?
+    else {
+        return Ok(Vec::new());
     };
     let val = cvar.bind(py).call_method0(pyo3::intern!(py, "get"))?;
     let tup = val.cast::<PyTuple>()?;

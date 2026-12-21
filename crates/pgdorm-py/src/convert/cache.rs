@@ -36,20 +36,35 @@ impl<T> ReloadableModuleCache<T> {
         extract: impl FnOnce(&Bound<'_, PyModule>) -> PyResult<T>,
         use_val: impl FnOnce(&T) -> R,
     ) -> PyResult<R> {
-        let live_opt = py_types(py)?.live_module(py, mod_name)?;
-        self.get_or_refresh_with_live(py, live_opt, import_fn, extract, use_val)
+        let live_mod = match py_types(py)?.live_module(py, mod_name)? {
+            Some(m) => m,
+            None => import_fn(py)?,
+        };
+        self.get_or_refresh_live(live_mod, extract, use_val)
     }
 
-    pub(crate) fn get_or_refresh_with_live<R>(
+    pub(crate) fn get_if_loaded<R>(
         &self,
         py: Python<'_>,
-        live_opt: Option<Bound<'_, PyModule>>,
-        import_fn: impl FnOnce(Python<'_>) -> PyResult<Bound<'_, PyModule>>,
+        mod_name: &str,
+        extract: impl FnOnce(&Bound<'_, PyModule>) -> PyResult<T>,
+        use_val: impl FnOnce(&T) -> R,
+    ) -> PyResult<Option<R>> {
+        let Some(live_mod) = py_types(py)?.live_module(py, mod_name)? else {
+            return Ok(None);
+        };
+        self.get_or_refresh_live(live_mod, extract, use_val)
+            .map(Some)
+    }
+
+    pub(crate) fn get_or_refresh_live<R>(
+        &self,
+        live_mod: Bound<'_, PyModule>,
         extract: impl FnOnce(&Bound<'_, PyModule>) -> PyResult<T>,
         use_val: impl FnOnce(&T) -> R,
     ) -> PyResult<R> {
-        if let Some(live_mod) = &live_opt {
-            let live_ptr = live_mod.as_ptr();
+        let live_ptr = live_mod.as_ptr();
+        {
             let guard = self.slot.lock();
             if let Some(entry) = guard.as_ref() {
                 if entry.module.as_ptr() == live_ptr {
@@ -58,14 +73,10 @@ impl<T> ReloadableModuleCache<T> {
             }
         }
         // Cache miss or module reloaded: resolve outside the lock to prevent re-entrancy deadlocks.
-        let module = match live_opt {
-            Some(m) => m,
-            None => import_fn(py)?,
-        };
-        let value = extract(&module)?;
+        let value = extract(&live_mod)?;
         let result = use_val(&value);
         let old = self.slot.lock().replace(ModuleSlot {
-            module: module.into_any().unbind(),
+            module: live_mod.into_any().unbind(),
             value,
         });
         drop(old);
@@ -179,13 +190,7 @@ impl PyTypeCache {
             let guard = PGDORM_ENUMS_CACHE.slot.lock();
             return Ok(guard.as_ref().and_then(|e| e.value.match_obj(obj)));
         };
-        PGDORM_ENUMS_CACHE.get_or_refresh_with_live(
-            py,
-            Some(live_mod),
-            |py| py.import("pgdorm.enums"),
-            extract_pgdorm_enums,
-            |v| v.match_obj(obj),
-        )
+        PGDORM_ENUMS_CACHE.get_or_refresh_live(live_mod, extract_pgdorm_enums, |v| v.match_obj(obj))
     }
 
     pub(crate) fn range_cls(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
