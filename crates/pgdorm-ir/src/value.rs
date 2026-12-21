@@ -167,6 +167,8 @@ pub enum Value {
     },
     Range(RangeSubType, PgRange),
     Array(PgType, Vec<Value>),
+    /// PostgreSQL 32-bit unsigned transaction identifier (`XID`, OID 28).
+    Xid(u32),
     /// PostgreSQL 19 64-bit unsigned object identifier (`OID8`, OID 6437).
     Oid8(u64),
     /// PostgreSQL 64-bit unsigned full transaction identifier (`XID8`, OID 5069).

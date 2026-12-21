@@ -146,7 +146,10 @@ fn write_raw_int_or_float(slice: &[u8], pg_oid: u32, out: &mut Vec<u8>) -> Resul
         2278 /* VOID */ => out.extend_from_slice(b"null"),
         oid::INT2 => out.extend_from_slice(ibuf.format(i16::from_be_bytes(fixed_slice(slice, "int2")?)).as_bytes()),
         oid::INT4 => out.extend_from_slice(ibuf.format(i32::from_be_bytes(fixed_slice(slice, "int4")?)).as_bytes()),
-        26 /* OID */ => out.extend_from_slice(ibuf.format(u32::from_be_bytes(fixed_slice(slice, "oid")?)).as_bytes()),
+        oid::OID | oid::XID | oid::CID => out.extend_from_slice(
+            ibuf.format(u32::from_be_bytes(fixed_slice(slice, "oid/xid")?))
+                .as_bytes(),
+        ),
         oid::OID8 | oid::XID8 => out.extend_from_slice(ibuf.format(u64::from_be_bytes(fixed_slice(slice, "oid8/xid8")?)).as_bytes()),
         oid::INT8 => out.extend_from_slice(ibuf.format(i64::from_be_bytes(fixed_slice(slice, "int8")?)).as_bytes()),
         oid::FLOAT4 => write_json_f64(f64::from(f32::from_be_bytes(fixed_slice(slice, "float4")?)), out),
@@ -270,6 +273,9 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
             write_json_str(&ip_str, out);
         }
         Value::Range(_, range) => write_json_range(range, out)?,
+        Value::Xid(v) => {
+            out.extend_from_slice(itoa::Buffer::new().format(*v).as_bytes());
+        }
         Value::Oid8(v) | Value::Xid8(v) => {
             out.extend_from_slice(itoa::Buffer::new().format(*v).as_bytes());
         }

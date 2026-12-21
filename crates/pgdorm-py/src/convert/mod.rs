@@ -182,6 +182,7 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
         Value::Inet { family, bits, addr } => inet_to_py(py, family, bits, &addr),
         Value::Cidr { bits, addr, .. } => cidr_to_py(py, bits, &addr),
         Value::Range(_, range) => range_to_py(py, range),
+        Value::Xid(v) => Ok(PyInt::new(py, v).into_any().unbind()),
         Value::Oid8(v) | Value::Xid8(v) => Ok(PyInt::new(py, v).into_any().unbind()),
         Value::PgLsn(v) => {
             let s = pgdorm_ir::value::format_pg_lsn(v);

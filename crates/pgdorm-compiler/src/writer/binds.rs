@@ -230,6 +230,7 @@ fn eq_value(a: &Value, b: &Value) -> bool {
 fn eq_value_ids_and_time(a: &Value, b: &Value) -> bool {
     match a {
         Value::Uuid(x) => matches!(b, Value::Uuid(y) if x == y),
+        Value::Xid(x) => matches!(b, Value::Xid(y) if x == y),
         Value::Oid8(x) => matches!(b, Value::Oid8(y) if x == y),
         Value::Xid8(x) => matches!(b, Value::Xid8(y) if x == y),
         Value::PgLsn(x) => matches!(b, Value::PgLsn(y) if x == y),
@@ -342,6 +343,7 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
                 hash_value(item, state);
             }
         }
+        Value::Xid(v) => v.hash(state),
         Value::Oid8(v) | Value::Xid8(v) | Value::PgLsn(v) => v.hash(state),
         Value::Tid(b, o) => {
             b.hash(state);
