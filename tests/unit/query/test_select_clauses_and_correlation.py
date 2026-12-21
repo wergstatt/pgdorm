@@ -1,7 +1,7 @@
 import pytest
 
 import pgdorm as pg
-from pgdorm.query import compile_statement as compile_stmt
+from pgdorm.query._internal import compile_statement as compile_stmt
 from tests.test_support.dorm import CleaningTask, Dormitory, Guest, Region, Room, Task
 
 pytestmark = pytest.mark.unit

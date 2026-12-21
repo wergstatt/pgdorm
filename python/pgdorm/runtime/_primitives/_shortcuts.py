@@ -24,17 +24,12 @@ from weakref import WeakKeyDictionary
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, ddl_as_query
 from pgdorm.model import ColBase, Create, Expr, PartitionBounds, Patch, QueryBuildError, Table
-from pgdorm.query import (
-    Returning,
-    Select,
-    compile_create_partition,
-    compile_statement,
-    select_expr,
-)
+from pgdorm.query import Returning, Select, select_expr
 from pgdorm.query import exists as pg_exists
 from pgdorm.query import insert as build_insert
 from pgdorm.query import select as build_select
 from pgdorm.query import update as build_update
+from pgdorm.query._internal import compile_create_partition, compile_statement
 
 # Scalar PK value types for single-column PK updates (excludes Table/dataclass DTOs).
 # fmt: off

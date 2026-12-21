@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from pgdorm.query import compile_statement
+from pgdorm.query._internal import compile_statement
 from pgdorm.testing import (
     SqlCallsite,
     SqlCoverageConfig,

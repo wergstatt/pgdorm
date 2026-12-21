@@ -9,8 +9,8 @@ from pydantic import BaseModel
 import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.model import CustomType
-from pgdorm.query import (
-    StageOptions,
+from pgdorm.query import StageOptions
+from pgdorm.query._internal import (
     compile_create_partition,
     compile_stage_batch,
     compile_statement,
@@ -413,3 +413,21 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         pq_stmt.bind(1, gid=2)
     with pytest.raises(TypeError, match="does not support \\*args"):
         pg.prepare(lambda *_args: pg.select(Guest))
+
+
+def test_query_internal_bridge_is_disjoint_from_public_query_facade() -> None:
+    import pgdorm.query as pq
+    import pgdorm.query._internal as pqi
+
+    assert set(pq.__all__).isdisjoint(pqi.__all__)
+    assert len(pq.__all__) == 112
+    for sym in (
+        "compile_stage_batch",
+        "compile_lock_table_batch",
+        "compile_type_table_seed",
+        "extract_coverage_meta",
+        "prepare_copy_in",
+        "build_keyed_fixpoint_plan",
+    ):
+        assert hasattr(pqi, sym)
+        assert not hasattr(pq, sym)

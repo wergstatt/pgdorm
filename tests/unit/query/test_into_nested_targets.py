@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 
 import pgdorm as pg
-from pgdorm.query import hydration_target
+from pgdorm.query._internal import hydration_target
 from tests.test_support.dorm import (
     Booking,
     BookingStatusType,

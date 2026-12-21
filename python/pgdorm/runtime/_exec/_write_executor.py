@@ -16,8 +16,9 @@ from pgdorm.model import (
     Table,
     xmin,
 )
-from pgdorm.query import Executable, func, prepare_copy_in, select_expr, update
+from pgdorm.query import Executable, func, select_expr, update
 from pgdorm.query import insert_many as build_insert_many
+from pgdorm.query._internal import prepare_copy_in
 from pgdorm.runtime._exec._exec_helpers import exec_compiled_affected, pick_one
 from pgdorm.runtime._exec._read_executor import _ReadExecutor
 from pgdorm.runtime._primitives import PgKeyValue, build_insert_stmt, build_update_stmt

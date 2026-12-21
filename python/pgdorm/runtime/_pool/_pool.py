@@ -14,16 +14,9 @@ from pgdorm.model import (
     Table,
     validate_schema_set,
 )
-from pgdorm.query import (
-    Executable,
-    compile_attach_partition,
-    compile_create_partition,
-    current_schema,
-    func,
-    lit,
-    select_expr,
-)
+from pgdorm.query import Executable, current_schema, func, lit, select_expr
 from pgdorm.query import cast as sql_cast
+from pgdorm.query._internal import compile_attach_partition, compile_create_partition
 from pgdorm.runtime._exec import (
     _DEFAULT_RETRY,
     ExplainOptions,

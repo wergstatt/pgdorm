@@ -20,7 +20,7 @@ from pgdorm.model import (
     order_tables_for_ddl,
     required_extension_specs,
 )
-from pgdorm.query import compile_type_table_seed
+from pgdorm.query._internal import compile_type_table_seed
 from pgdorm.runtime._exec._tx import Transaction
 
 

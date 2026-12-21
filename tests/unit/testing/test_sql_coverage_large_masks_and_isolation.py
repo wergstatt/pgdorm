@@ -14,7 +14,8 @@ from typing import Any, Protocol, cast
 import pytest
 
 import pgdorm as pg
-from pgdorm.query import Executable, compile_statement, extract_not_null_cols
+from pgdorm.query import Executable
+from pgdorm.query._internal import compile_statement, extract_not_null_cols
 from pgdorm.testing import (
     SqlBranch,
     SqlBranchKind,

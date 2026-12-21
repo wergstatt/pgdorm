@@ -13,15 +13,8 @@ from pgdorm.model import (
     NoResultError,
     Table,
 )
-from pgdorm.query import (
-    Executable,
-    HydrationTarget,
-    ReadQuery,
-    Select,
-    compile_statement,
-    hydration_target,
-    select_expr,
-)
+from pgdorm.query import Executable, HydrationTarget, ReadQuery, Select, select_expr
+from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._read_executor import _MISSING
 from pgdorm.runtime._primitives import (
     PgKeyValue,

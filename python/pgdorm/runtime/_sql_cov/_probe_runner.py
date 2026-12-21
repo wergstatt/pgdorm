@@ -8,9 +8,8 @@ from pgdorm._pgdorm import (
     RustTx,
 )
 from pgdorm.model import Table
-from pgdorm.query import (
-    Executable,
-    PreparedQuery,
+from pgdorm.query import Executable, PreparedQuery
+from pgdorm.query._internal import (
     compile_statement,
     extract_coverage_cols,
     extract_coverage_meta,

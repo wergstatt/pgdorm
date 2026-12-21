@@ -5,9 +5,8 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.enums import SqlBranchKind
-from pgdorm.query import (
-    prepare,
-)
+from pgdorm.query import prepare
+from pgdorm.query._internal import compile_statement
 from pgdorm.runtime import SqlCoverageRecorder
 from pgdorm.testing import SqlCoverageConfig, discover_queries, sql_coverage
 from tests.test_support.dorm import (
@@ -139,7 +138,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     assert "public.clash_fn" not in safe_map
     cat_mod.clear_safe_function_cache()
 
-    compiled_unknown = pg.query.compile_statement(
+    compiled_unknown = compile_statement(
         pg.select(Guest).where(pg.func("custom_scalar_fn", Guest.peanut_points) > 0)
     )
 

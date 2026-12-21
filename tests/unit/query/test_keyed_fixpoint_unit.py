@@ -6,9 +6,8 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.enums import PoolMode
-from pgdorm.query import (
-    KeyedSeed,
-    KeyedStepInput,
+from pgdorm.query import KeyedSeed, KeyedStepInput
+from pgdorm.query._internal import (
     build_keyed_fixpoint_plan,
     target_table_of,
     validate_keyed_state_table,

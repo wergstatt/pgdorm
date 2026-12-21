@@ -15,12 +15,8 @@ from pgdorm.model import (
     NoResultError,
     QueryBuildError,
 )
-from pgdorm.query import (
-    Executable,
-    HydrationTarget,
-    compile_statement,
-    hydration_target,
-)
+from pgdorm.query import Executable, HydrationTarget
+from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._primitives import normalize_timeout_seconds
 from pgdorm.runtime._sql_cov import (
     _STATE,

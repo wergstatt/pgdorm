@@ -7,7 +7,8 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import Col
-from pgdorm.query import StageOptions, compile_stage_batch
+from pgdorm.query import StageOptions
+from pgdorm.query._internal import compile_stage_batch
 from tests.test_support.dorm import (
     CardPayment,
     Guest,

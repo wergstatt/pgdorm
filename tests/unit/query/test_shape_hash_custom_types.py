@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 import pgdorm as pg
-from pgdorm.query import compile_statement
+from pgdorm.query._internal import compile_statement
 from tests.test_support.dorm import Guest
 
 

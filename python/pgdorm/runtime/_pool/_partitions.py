@@ -1,12 +1,8 @@
 """Partition attach/detach helpers with `pg_inherits.inhdetachpending` FINALIZE auto-resume."""
 
 from pgdorm.model import Table
-from pgdorm.query import (
-    compile_detach_partition,
-    current_schema,
-    resolve_partition_target,
-    select,
-)
+from pgdorm.query import current_schema, select
+from pgdorm.query._internal import compile_detach_partition, resolve_partition_target
 from pgdorm.runtime._pool._read_pool import ReadPool
 from pgdorm.runtime._primitives import PgClass, PgInherits, PgNamespace
 

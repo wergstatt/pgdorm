@@ -7,7 +7,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 import pgdorm as pg
-from pgdorm.query import compile_pydantic_tuple_validator
+from pgdorm.query._internal import compile_pydantic_tuple_validator
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
     Booking,

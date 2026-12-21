@@ -1,7 +1,7 @@
 import pytest
 
 import pgdorm as pg
-from pgdorm.query import compile_statement, hydration_target
+from pgdorm.query._internal import compile_statement, hydration_target
 from tests.test_support.dorm import DoorEvent, Guest
 
 

@@ -17,17 +17,9 @@ from pgdorm.model import (
     NoResultError,
     Table,
 )
-from pgdorm.query import (
-    CompiledQuery,
-    Executable,
-    HydrationTarget,
-    ReadQuery,
-    Select,
-    compile_statement,
-    hydration_target,
-    select_expr,
-)
+from pgdorm.query import CompiledQuery, Executable, HydrationTarget, ReadQuery, Select, select_expr
 from pgdorm.query import compile as compile_query
+from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._exec_helpers import (
     RowStream,
     _cast_hydrated_rows,

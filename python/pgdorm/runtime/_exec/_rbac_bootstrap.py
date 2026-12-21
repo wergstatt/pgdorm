@@ -14,7 +14,8 @@ from pgdorm.model import (
     Role,
     SchemaLintError,
 )
-from pgdorm.query import compile_statement, func, select, select_expr
+from pgdorm.query import func, select, select_expr
+from pgdorm.query._internal import compile_statement
 from pgdorm.runtime._primitives import PgClass, PgNamespace, PgPolicy, PgRoles
 
 _DUPLICATE_OBJECT_SQLSTATE = "42710"

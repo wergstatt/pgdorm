@@ -10,7 +10,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.model import PartitionBounds
-from pgdorm.query import (
+from pgdorm.query._internal import (
     compile_attach_partition,
     compile_create_partition,
     compile_detach_partition,

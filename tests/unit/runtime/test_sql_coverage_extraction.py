@@ -4,12 +4,8 @@ from pathlib import Path
 import pytest
 
 import pgdorm as pg
-from pgdorm.query import (
-    extract_not_null_cols,
-    lateral,
-    prepare,
-    table_not_null_cols,
-)
+from pgdorm.query import lateral, prepare
+from pgdorm.query._internal import extract_not_null_cols, table_not_null_cols, table_range_cols
 from pgdorm.runtime import SqlCoverageRecorder, inspect_coverage
 from tests.test_support.dorm import (
     Booking,
@@ -179,10 +175,10 @@ def test_sql_cov_internal_edge_branches() -> None:
     sql_cov_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
     sch_mod = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov_schema")
     # cols_for_tables with schema-qualified and schema-less tables
-    nn_map = dict(sch_mod.cols_for_tables((Region, StageGuestFeed), pg.query.table_not_null_cols))
+    nn_map = dict(sch_mod.cols_for_tables((Region, StageGuestFeed), table_not_null_cols))
     assert "region" in nn_map
     assert "stage_guest_feed" in nn_map
-    rng_map = dict(sch_mod.cols_for_tables((Booking, StageGuestFeed), pg.query.table_range_cols))
+    rng_map = dict(sch_mod.cols_for_tables((Booking, StageGuestFeed), table_range_cols))
     assert rng_map["booking"] == ("stay",)
     assert rng_map["desk.booking"] == ("stay",)
     assert rng_map["stage_guest_feed"] == ()
@@ -209,7 +205,7 @@ def test_sql_cov_internal_edge_branches() -> None:
     assert rec_probe._capture_probe_sql is True
 
     # prepare_query_probe returns (compiled, None) when no recorder is active
-    from pgdorm.query import compile_statement
+    from pgdorm.query._internal import compile_statement
 
     compiled = compile_statement(pg.select(Region))
     probed, pending = importlib.import_module(

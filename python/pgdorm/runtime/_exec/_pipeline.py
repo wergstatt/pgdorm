@@ -12,16 +12,8 @@ from pgdorm.model import (
     Patch,
     Table,
 )
-from pgdorm.query import (
-    Executable,
-    ResultRow,
-    StageOptions,
-    compile_lock_table_batch,
-    compile_stage_batch,
-    compile_statement,
-    func,
-    select_expr,
-)
+from pgdorm.query import Executable, ResultRow, StageOptions, func, select_expr
+from pgdorm.query._internal import compile_lock_table_batch, compile_stage_batch, compile_statement
 from pgdorm.runtime._exec._pipeline_read import PipeHandle, ReadPipeline
 from pgdorm.runtime._primitives import (
     AdvisoryLockKey,

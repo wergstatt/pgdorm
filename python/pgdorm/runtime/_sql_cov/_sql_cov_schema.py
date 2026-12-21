@@ -28,11 +28,9 @@ from pgdorm.query import (
     Select,
     Update,
     bool_or,
-    compile_statement,
     select,
-    table_not_null_cols,
-    table_range_cols,
 )
+from pgdorm.query._internal import compile_statement, table_not_null_cols, table_range_cols
 from pgdorm.runtime._sql_cov._report_model import SqlBranch
 from pgdorm.runtime._sql_cov._sql_cov_catalog import SafeFunctionList
 

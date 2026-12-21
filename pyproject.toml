@@ -306,10 +306,10 @@ exhaustive = true
 
 [[tool.importlinter.contracts]]
 id = "query-layers"
-name = "pgdorm.query sub-layers flow strictly downward (_compile > _ast > _clauses)"
+name = "pgdorm.query sub-layers flow strictly downward (_internal > _compile > _ast > _clauses)"
 type = "layers"
 containers = ["pgdorm.query"]
-layers = ["_compile", "_ast", "_clauses"]
+layers = ["_internal", "_compile", "_ast", "_clauses"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -340,6 +340,18 @@ exhaustive = true
 id = "facades"
 name = "Private `_modules` are imported only inside their own package (cross-package imports use facades)"
 type = "private_modules"
+ignore_imports = [
+    "pgdorm.runtime.** -> pgdorm.query._internal",
+    "pgdorm.migrate.** -> pgdorm.query._internal",
+]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+id = "query-internal-bridge"
+name = "pgdorm.query._internal is only imported by pgdorm.runtime and pgdorm.migrate"
+type = "protected"
+protected_modules = ["pgdorm.query._internal"]
+allowed_importers = ["pgdorm.runtime", "pgdorm.migrate"]
 
 [[tool.importlinter.contracts]]
 id = "acyclic"

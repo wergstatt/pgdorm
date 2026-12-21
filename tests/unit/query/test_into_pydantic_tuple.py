@@ -14,7 +14,7 @@ from pydantic import (
     model_validator,
 )
 
-from pgdorm.query import compile_pydantic_tuple_validator
+from pgdorm.query._internal import compile_pydantic_tuple_validator
 
 pytestmark = pytest.mark.unit
 

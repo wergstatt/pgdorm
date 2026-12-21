@@ -10,14 +10,8 @@ from pgdorm._pgdorm import (
 )
 from pgdorm.enums import PoolMode
 from pgdorm.model import ColBase, Role, Table
-from pgdorm.query import (
-    Executable,
-    HydrationTarget,
-    ReadQuery,
-    func,
-    prepare_copy_in,
-    select_expr,
-)
+from pgdorm.query import Executable, HydrationTarget, ReadQuery, func, select_expr
+from pgdorm.query._internal import prepare_copy_in
 from pgdorm.runtime._exec._exec_helpers import (
     RowStream,
     _probe_compiled,
