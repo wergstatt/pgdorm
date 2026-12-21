@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from bench.base import OrmAdapter
 from bench.dataset import ScaleConfig, make_events
 from bench.metrics import measure_memory, measure_work
+from bench.pg_native_dataset import make_get_or_create_dataset
 from bench.proxy import PgWireProxy, WireStats, rewrite_dsn_for_proxy
 from bench.server_counters import ServerProbes
 from bench.worker_workflows import maybe_measure_native
@@ -98,5 +99,44 @@ async def run_copy_ingest(
     return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
 
 
-PG_NATIVE_SCENARIO_NAMES: tuple[str, ...] = ("copy_ingest",)
-PG_NATIVE_RUNNERS = {"copy_ingest": run_copy_ingest}
+async def run_get_or_create_batch(
+    adapter: OrmAdapter, dsn: str, schema: str, cfg: ScaleConfig, probes: ServerProbes
+) -> dict[str, Any]:
+    seed, batch, expected_skus = make_get_or_create_dataset(cfg.get_or_create_batch)
+
+    async def reset() -> None:
+        await adapter.clear_feed_items()
+        await adapter.seed_feed_items(seed)
+
+    def verify(rows: list[tuple[int, str]]) -> None:
+        got = sorted(sku for _, sku in rows)
+        assert got == expected_skus, (
+            f"get_or_create_batch mismatch: {len(got)} vs {len(expected_skus)}"
+        )
+
+    work_d, mem_d = await _run_pair(
+        adapter,
+        "get_or_create_batch",
+        lambda: adapter.get_or_create_feed_items(batch),
+        probes,
+        cfg,
+        rows=len(batch),
+        before_each=reset,
+        verify=verify,
+    )
+
+    async def wire_reset(a: OrmAdapter) -> None:
+        await a.clear_feed_items()
+        await a.seed_feed_items(seed)
+
+    wire = await _wire_with_setup(
+        adapter, dsn, schema, wire_reset, lambda a: a.get_or_create_feed_items(batch)
+    )
+    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+
+
+PG_NATIVE_SCENARIO_NAMES: tuple[str, ...] = ("copy_ingest", "get_or_create_batch")
+PG_NATIVE_RUNNERS = {
+    "copy_ingest": run_copy_ingest,
+    "get_or_create_batch": run_get_or_create_batch,
+}

@@ -26,6 +26,7 @@ class ScaleConfig:
     stay_payments_per_booking: int
     point_lookup_count: int
     copy_rows: int
+    get_or_create_batch: int
     batch_sizes: tuple[int, ...]
     in_list_sizes: tuple[int, ...]
     warmup: int
@@ -53,6 +54,7 @@ SCALES: dict[str, ScaleConfig] = {
         stay_payments_per_booking=1,
         point_lookup_count=1,
         copy_rows=2_000,
+        get_or_create_batch=100,
         batch_sizes=(10, 23, 50, 80, 120),
         in_list_sizes=(3, 11, 25, 60, 100),
         warmup=1,
@@ -78,6 +80,7 @@ SCALES: dict[str, ScaleConfig] = {
         stay_payments_per_booking=1,
         point_lookup_count=1,
         copy_rows=20_000,
+        get_or_create_batch=500,
         batch_sizes=(10, 37, 100, 250, 500),
         in_list_sizes=(3, 17, 50, 120, 300),
         warmup=2,

@@ -81,6 +81,7 @@ def _scale_to_dict(cfg: ScaleConfig) -> dict[str, Any]:
         "stay_payments_per_booking": cfg.stay_payments_per_booking,
         "point_lookup_count": cfg.point_lookup_count,
         "copy_rows": cfg.copy_rows,
+        "get_or_create_batch": cfg.get_or_create_batch,
         "warmup": cfg.warmup,
         "repeats": cfg.repeats,
     }
@@ -468,3 +469,9 @@ class SeaOrmAdapter(OrmAdapter):
             {"op": "workflow_escalation", "booking_id": booking_id}
         )
         return int(cid), Decimal(str(surcharge)), int(status_id)
+
+    async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
+        rows = await self._rpc(
+            {"op": "get_or_create_feed_items", "batch": [_feed_payload(r) for r in batch]}
+        )
+        return [(int(rid), str(sku)) for rid, sku in rows]

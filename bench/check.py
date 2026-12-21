@@ -40,6 +40,7 @@ EXPECTED_RTTS: dict[str, int] = {
     "workflow_checkin": 2,
     "workflow_escalation": 6,
     "copy_ingest": 2,
+    "get_or_create_batch": 1,
 }
 MAX_RETAINED_BYTES_PER_ROW = 450.0
 MAX_CPU_REGRESSION_RATIO = 1.35

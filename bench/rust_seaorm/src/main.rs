@@ -10,7 +10,7 @@ mod schema;
 mod stay_dataset;
 
 use protocol::{Request, Response};
-use scenarios::{core, stay, workflow};
+use scenarios::{core, pg_native, stay, workflow};
 use sea_orm::{ConnectOptions, Database, DatabaseConnection};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
@@ -196,6 +196,10 @@ async fn dispatch(state: &mut ServerState, req: Request) -> Result<Value, String
             let (cid, surcharge, status_id) =
                 workflow::workflow_escalation(state.db()?, booking_id).await?;
             Ok(json!([cid, surcharge.to_string(), status_id]))
+        }
+        Request::GetOrCreateFeedItems { batch } => {
+            let res = pg_native::get_or_create_feed_items(state.db()?, &batch).await?;
+            Ok(json!(res))
         }
         Request::MeasureScenario { scenario, scale, server_pids } => {
             let db = state.db()?;

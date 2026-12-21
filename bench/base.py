@@ -155,6 +155,9 @@ class OrmAdapter(ABC):
     async def copy_ingest_events(self, rows: list[EventInput]) -> int:
         return await self.bulk_insert_events(rows)
 
+    async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
+        raise NotImplementedError
+
 
 def verify_nested_json_payload(
     payload: bytes, expected_parents: int, expected_children: int
