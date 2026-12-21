@@ -9,18 +9,13 @@ source =
 omit =
     */pgdorm/migrate/_catalog/_boundary_pg.py
     */pgdorm/migrate/_catalog/_canon.py
+    */pgdorm/migrate/_catalog/_canon_ddl.py
     */pgdorm/migrate/_catalog/_ext_filter.py
     */pgdorm/migrate/_catalog/_from_pg.py
+    */pgdorm/migrate/_catalog/_from_pg_objects.py
+    */pgdorm/migrate/_catalog/_from_pg_tables.py
     */pgdorm/migrate/_catalog/_pooler.py
-    */pgdorm/migrate/_exec/_adopt.py
-    */pgdorm/migrate/_exec/_backfill.py
-    */pgdorm/migrate/_exec/_batch.py
-    */pgdorm/migrate/_exec/_dry_run.py
-    */pgdorm/migrate/_exec/_ledger.py
-    */pgdorm/migrate/_exec/_roundtrip.py
-    */pgdorm/migrate/_exec/_runner.py
-    */pgdorm/migrate/_exec/_step_exec.py
-    */pgdorm/migrate/_exec/_verify.py
+    */pgdorm/migrate/_exec/*
     */pgdorm/migrate/_cli/*
     */pgdorm/migrate/__main__.py
 
