@@ -19,11 +19,11 @@
 
 ## The mission
 
-Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you typed Python `pgm.Migration` modules bundled in a `pgm.MigrationApp` — zero template files, zero raw SQL:
+Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you typed Python `pgm.Migration` modules bundled in a `pgm.MigrationApp`:
 
 1. plan and render Python migration modules offline from a single `models.py` with `app.plan_offline()` and `pgm.render_python_migration()` (`pgdorm migration render --offline`), loading directories or packages via `pgm.discover_migrations(Path | str)`,
 2. apply versioned releases with `pgm.upgrade_schema()` (`pgdorm migration upgrade`, `mode=VERSIONED`),
-3. replay committed migrations offline via `pgm.replay_migrations_to_snapshot()`, catch accidental drop+recreate renames with `pgm.detect_potential_renames()`, author explicit `pgm.RenameColumn(...)` and `pgm.CreatePolicy(...)` ops, and run zero-raw-SQL `pgm.RunPython` backfills against frozen `pgm.SnapshotTables` / `pgm.historical_table()` handles so historical migrations never break when `models.py` evolves,
+3. replay committed migrations offline via `pgm.replay_migrations_to_snapshot()`, catch accidental drop+recreate renames with `pgm.detect_potential_renames()`, author explicit `pgm.RenameColumn(...)` and `pgm.CreatePolicy(...)` ops, and run typed `pgm.RunPython` backfills against frozen `pgm.SnapshotTables` / `pgm.historical_table()` handles so historical migrations keep running when `models.py` evolves,
 4. verify tamper-proof history via `pgm.ChecksumMismatchError`, `pgm.HistoryDivergenceError`, and `pgm.verify_migration_chain()`.
 
 > [!WARNING]
@@ -232,11 +232,11 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 >
 > When adopting a database that already matches an existing revision, pass `pgm.baseline_schema(..., as_of=M_BASE)` (or `pgdorm baseline --as-of <version>`). `pgm.upgrade_schema()` automatically skips every migration at or before the baseline version and applies only newer revisions.
 >
-> By design, `pgdorm` exposes **no** `timezone`, `file_template`, `truncate_slug_length`, or `down_revision` DAG knobs: every version is UTC (`YYYYMMDD_<6-char base-26 ms>`, lossless bijection to UTC ms), titles slugify cleanly to `<= 40` chars, and `MigrationApp.migrations` keeps history strictly linear.
+> Every migration version is a canonical UTC millisecond stamp (`YYYYMMDD_<6-char base-26 ms>`, lossless bijection to UTC ms), titles slugify to `<= 40` characters, and `MigrationApp.migrations` keeps history strictly linear.
 
 ## 5. Discovering & verifying Python migration chains
 
-`pgdorm migration render` writes a pure Python `pgm.Migration` module (never dual JSON manifests) with deterministic MD5-UUID checksums. `pgm.discover_migrations(path_or_package)` loads every `.py` revision in UTC version order, and `pgm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
+`pgdorm migration render` writes a pure Python `pgm.Migration` module with deterministic MD5-UUID checksums. `pgm.discover_migrations(path_or_package)` loads every `.py` revision in UTC version order, and `pgm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
 
 <!-- dorm:code mig_versioned_migrations#python_migration_files_and_chain_verification -->
 ```python title="examples/mig_versioned_migrations.py · python_migration_files_and_chain_verification" hl_lines="36"
@@ -553,7 +553,7 @@ ORDER BY pg_constraint.conname ASC;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Print the full string returned by `pgm.render_python_migration(plan1)` — notice it stamps an automatic UTC version (`YYYYMMDD_<6-char a-z>`), emits typed `pgm.CreateTable` / `pgm.ColumnSnapshot` dataclasses with zero raw SQL strings, and passes a strict type check.
+> Print the full string returned by `pgm.render_python_migration(plan1)` — notice it stamps an automatic UTC version (`YYYYMMDD_<6-char a-z>`), emits typed `pgm.CreateTable` / `pgm.ColumnSnapshot` dataclasses, and passes a strict type check.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_versioned_and_evolution.py`](../../tests/integration/migrations/test_versioned_and_evolution.py) (live PostgreSQL test suites & snapshots)

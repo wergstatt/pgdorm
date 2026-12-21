@@ -130,6 +130,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
 | `0` | Clean / succeeded (no drift) |
 | `1` | Configuration error, missing `[cli]` extra or DSN/`--app`, failed `doctor` probe, or `MigrationError` |
 | `2` | `pgdorm drift` detected live `pg_catalog` divergence from `_pgdorm`, or `plan --check` found pending changes |
+| `3` | `pgdorm drift` found no baseline recorded in `_pgdorm` |
 
 ## 3. Static safety in CI: `ReadPool` rejected before tests even run
 

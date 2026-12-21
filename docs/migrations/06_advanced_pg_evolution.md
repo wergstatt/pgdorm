@@ -11,7 +11,7 @@
 <!-- dorm:comic scene=launch -->
 > *Year 2 · Autumn, 10:00. The estate expands across Lisbon and Porto: new suite tiers, multi-tenant Row-Level Security policies, deferrable foreign-key graphs, and partitioned door-scan tables.*
 >
-> **👩‍💻 Maya (neutral):** We need to rename `POD` to `CAPSULE` and add `LOFT` to our room categories without taking an `ACCESS EXCLUSIVE` lock on a native PostgreSQL `ENUM`!
+> **👩‍💻 Maya (neutral):** We need to add `SUITE` to our room categories without taking an `ACCESS EXCLUSIVE` lock on a native PostgreSQL `ENUM`!
 >
 > **🦏 Rocco (smug):** And every `front_desk_note` row needs Row-Level Security enabled in a tracked migration — not pasted manually in `psql`.
 >
@@ -21,7 +21,7 @@
 
 Real PostgreSQL schemas go far beyond plain columns and single-table indexes. In this renovation, Maya exercises `pgdorm.migrate`'s advanced PostgreSQL-native primitives:
 
-1. **Lock-free `TypeTable` evolution (`SyncTypeTable`)**: rename `POD → CAPSULE` and add `LOFT` on the `RoomCategory` `IntEnum` `TypeTable` at `LockMode.NONE` — zero DDL table locks,
+1. **Lock-free `TypeTable` evolution (`SyncTypeTable`)**: add `SUITE` on the `RoomCategory` `IntEnum` `TypeTable` at `LockMode.NONE` — zero DDL table locks,
 2. **Self-referential & `DEFERRABLE INITIALLY DEFERRED` foreign keys**: order dependencies cleanly (`order_ops_by_dependencies`) and commit nested `Region` rows in a single transaction,
 3. **Security in migrations (`EnableRls`, `CreatePolicy`, `CreateSchema`)**: enable Row-Level Security and tenant policies on `FrontDeskNote` as checksummed, versioned `Migration` ops,
 4. **Partitioned tables**: sync and introspect `PartitionBy.range(...)` parent tables (`DoorEvent`) idempotently.
@@ -33,7 +33,7 @@ Real PostgreSQL schemas go far beyond plain columns and single-table indexes. In
 
 ## 1. Living lookups (`TypeTable`), self-FKs, and partitioned tables
 
-Edit `RoomCategory` and `RoomCategoryType` in place to rename `POD` → `CAPSULE` and add `LOFT`:
+Edit `RoomCategory` and `RoomCategoryType` in place to add `SUITE = 5`:
 
 <!-- dorm:schema-diff mig_advanced_pg_evolution#EvolvedCategories.RoomCategoryType -->
 ```diff title="models.py · RoomCategoryType"
@@ -164,7 +164,7 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 
 ## 4. Extensions: explicit `pgm.CreateExtension` and inferred `btree_gist`
 
-Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalUnique` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
+Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** when a table requires one that is not yet installed — for example, adding a `TemporalUnique` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table (when `btree_gist` is already installed on the database, as in the captured output below, the planner skips the redundant `create_extension` step):
 
 <!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
 ```python title="examples/mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="15 21"

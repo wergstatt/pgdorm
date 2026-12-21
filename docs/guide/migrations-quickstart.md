@@ -70,8 +70,8 @@ When calling the low-level runner functions directly (`pgm.plan_migration`, `pgm
    ```
 3. **Render a versioned migration file** (stamped automatically with a monotonic UTC version and auto-discovered by `pgm.discover_migrations`; pass `--from-empty` for an offline initial migration with zero database connection):
    ```bash
-   pgdorm migration render --title "add_quiet_hours" --out-dir dorm/migrations --dsn "$DATABASE_URL"
-   pgdorm migration render --from-empty --title "initial_schema" --out-dir dorm/migrations
+   pgdorm migration render --title "add_quiet_hours" --dir dorm/migrations --dsn "$DATABASE_URL"
+   pgdorm migration render --from-empty --title "initial_schema" --dir dorm/migrations
    ```
 4. **Dry-run and deploy** via `pgdorm migration upgrade`:
    ```bash
@@ -87,7 +87,7 @@ If an existing database was created with `create_all()` or `pgdorm sync`, adopt 
 
 ```bash
 pgdorm baseline --title "adopt_existing" --dsn "$DATABASE_URL"
-pgdorm migration render --title "next_change" --out-dir dorm/migrations --dsn "$DATABASE_URL"
+pgdorm migration render --title "next_change" --dir dorm/migrations --dsn "$DATABASE_URL"
 ```
 
 Adopting a database with an existing external migration ledger (`alembic_version` or `django_migrations`)? Use `pgdorm adopt --from-alembic` or `pgdorm adopt --from-django` to record the baseline and import full revision provenance into `_pgdorm.legacy_migration_record` in one command (see [Coming From Another ORM?](coming-from-other-orms.md) and [Adopting Existing Databases](../assimilation/index.md)).
@@ -99,9 +99,9 @@ Adopting a database with an existing external migration ledger (`alembic_version
 - **Live & offline diff rendering:** `pgdorm migration render` diffs your typed `pg.Registry` against live `pg_catalog` by default, or renders an initial migration offline with `--from-empty`.
 - **Rebasing & squashing local branches:** When parallel branches collide on UTC timestamps, run `pgdorm migration rebase` (or `--after <version>` offline) to re-stamp unapplied local revisions cleanly. Collapse a long prefix of revisions into one file with `pgdorm migration squash --through <version>`.
 - **Comments as schema state:** Declaring `comment="..."` on `pg.Table`, `pg.TypeTable`, or column helpers emits declarative `pgm.SetComment` operations and includes `pg_description` comments in canonical snapshot hashes.
-- **Renames:** `plan` prints column and table rename hints. Pass `--rename table.old=new` (or `schema.table.old=new`) and `--rename-table old=new` to `pgdorm migration render` — multi-schema apps validate overrides strictly so data is preserved instead of emitting `DROP` + `ADD`.
+- **Renames:** `plan` prints column and table rename hints. Pass `--rename table.old=new` (or `schema.table.old=new`) and `--rename-table old=new` to `pgdorm migration render` — multi-schema apps validate overrides strictly so data is preserved as a rename rather than a `DROP` + `ADD`.
 - **Crash-safe partial resume:** If a mixed transactional and non-transactional migration fails mid-way, re-running `pgdorm migration upgrade` resumes from the first incomplete step and logs already-committed steps as `MigrationEventType.STEP_SKIP`.
 - **Destructive changes:** `DROP COLUMN` / `DROP TABLE` require `--allow-destructive` and an app-first deploy ordering (stop reading the column before dropping it).
-- **Data backfills:** Use `pgdorm migration new --title "backfill_phones" --out-dir dorm/migrations` to scaffold a `pgm.RunPython` migration. For large live tables, set `pgm.RunPython(..., atomic=False)` and drive chunked, PK-ordered updates via `pgm.backfill_batches(...)` — each batch commits its own short transaction with `55P03` lock-timeout retries and automatic migration-lease renewal instead of holding row locks for the entire backfill. See **[Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)**.
+- **Data backfills:** Use `pgdorm migration new --title "backfill_phones" --dir dorm/migrations` to scaffold a `pgm.RunPython` migration. For large live tables, set `pgm.RunPython(..., atomic=False)` and drive chunked, PK-ordered updates via `pgm.backfill_batches(...)` — each batch commits its own short transaction with `55P03` lock-timeout retries and automatic migration-lease renewal instead of holding row locks for the entire backfill. See **[Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)**.
 
 For copy-paste recipes covering every common schema change, see the **[Migration Cookbook](../migrations/cookbook.md)**.

@@ -9,7 +9,7 @@ Copy-paste recipes for every common PostgreSQL schema change on canonical `Dormi
 PostgreSQL adds nullable columns and columns with non-volatile `DEFAULT` values as metadata-only operations (brief `ACCESS EXCLUSIVE` lock, zero table rewrite).
 
 ```bash
-pgdorm migration render --title "add_quiet_hours" --out-dir dorm/migrations --dsn "$DATABASE_URL"
+pgdorm migration render --title "add_quiet_hours" --dir dorm/migrations --dsn "$DATABASE_URL"
 pgdorm migration upgrade --dsn "$DATABASE_URL"
 ```
 
@@ -23,7 +23,7 @@ pgdorm migration upgrade --dsn "$DATABASE_URL"
 Adding `NOT NULL` without a `DEFAULT` raises `add_not_null_without_default` (`BREAKING`). Split it into three safe steps:
 
 1. Add the column as nullable (`Col[str | None] = pg.col(default=None)`), render, and `upgrade`.
-2. Create a data backfill with `pgdorm migration new --title "backfill_phone_e164" --out-dir dorm/migrations` using `pgm.RunPython`.
+2. Create a data backfill with `pgdorm migration new --title "backfill_phone_e164" --dir dorm/migrations` using `pgm.RunPython`.
 3. Change the column to `Col[str]` (non-null) and render — `pgdorm` emits `pgm.SetNotNull(...)` using `CHECK (...) NOT VALID` + `VALIDATE CONSTRAINT` (online `SHARE UPDATE EXCLUSIVE` scan).
 
 ---
@@ -34,7 +34,7 @@ Widening `varchar(16)` → `text` or changing a column `DEFAULT` is metadata-onl
 
 ```bash
 pgdorm plan --dsn "$DATABASE_URL"
-pgdorm migration render --title "widen_dormitory_code" --out-dir dorm/migrations --dsn "$DATABASE_URL"
+pgdorm migration render --title "widen_dormitory_code" --dir dorm/migrations --dsn "$DATABASE_URL"
 ```
 
 ---
@@ -52,7 +52,7 @@ Narrowing a type triggers a table rewrite under `ACCESS EXCLUSIVE` (`BREAKING`).
 1. **Deploy 1 (app):** Remove all reads/writes to the column and deploy.
 2. **Deploy 2 (migration):** Delete the field from `models.py`, render, and run:
    ```bash
-   pgdorm migration render --title "drop_legacy_column" --out-dir dorm/migrations --dsn "$DATABASE_URL"
+   pgdorm migration render --title "drop_legacy_column" --dir dorm/migrations --dsn "$DATABASE_URL"
    pgdorm migration upgrade --allow-destructive --dsn "$DATABASE_URL"
    ```
 
@@ -65,7 +65,7 @@ Narrowing a type triggers a table rewrite under `ACCESS EXCLUSIVE` (`BREAKING`).
 ```bash
 pgdorm migration render --title "rename_guest_phone" \
   --rename guest.phone=contact_phone \
-  --out-dir dorm/migrations --dsn "$DATABASE_URL"
+  --dir dorm/migrations --dsn "$DATABASE_URL"
 ```
 
 ---
@@ -77,7 +77,7 @@ Pass `--rename-table old=new` to `pgdorm migration render` to emit `pgm.RenameTa
 ```bash
 pgdorm migration render --title "rename_dorm_note" \
   --rename-table front_desk_note=desk_note \
-  --out-dir dorm/migrations --dsn "$DATABASE_URL"
+  --dir dorm/migrations --dsn "$DATABASE_URL"
 ```
 
 ---
@@ -87,7 +87,7 @@ pgdorm migration render --title "rename_dorm_note" \
 Remove the table from `TABLES` in `models.py`, verify no app code or foreign keys reference it, render, and apply with `--allow-destructive`:
 
 ```bash
-pgdorm migration render --title "drop_old_table" --out-dir dorm/migrations --dsn "$DATABASE_URL"
+pgdorm migration render --title "drop_old_table" --dir dorm/migrations --dsn "$DATABASE_URL"
 pgdorm migration upgrade --allow-destructive --dsn "$DATABASE_URL"
 ```
 
@@ -116,7 +116,7 @@ Add or rename a member on the backing `IntEnum` (e.g. `RoomCategory.SUITE = 5`) 
 Scaffold an empty migration skeleton without touching `models.py`:
 
 ```bash
-pgdorm migration new --title "backfill_guest_phones" --out-dir dorm/migrations
+pgdorm migration new --title "backfill_guest_phones" --dir dorm/migrations
 ```
 
 Uncomment the `pgm.RunPython(name="backfill", fn=backfill)` stub and implement your idempotent batch update.
@@ -238,7 +238,7 @@ async def test_starter_project_cli_end_to_end(
 Render an initial migration without connecting to a database, or inspect pure reviewable PostgreSQL DDL before running against staging/production:
 
 ```bash
-pgdorm migration render --from-empty --title "initial_schema" --out-dir dorm/migrations
+pgdorm migration render --from-empty --title "initial_schema" --dir dorm/migrations
 pgdorm plan --sql --dsn "$DATABASE_URL"
 pgdorm migration upgrade --dry-run --sql --dsn "$DATABASE_URL"
 ```

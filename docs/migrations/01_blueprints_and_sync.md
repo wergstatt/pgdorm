@@ -61,7 +61,7 @@ class Dormitory(CoreTable):
 <!-- /dorm:schema -->
 
 > [!NOTE]
-> **About the runnable script for this chapter:** In a real codebase you edit `Dormitory` in place in Git and run the CLI. Because this chapter's script runs all six steps end-to-end inside a single Python file, it keeps each step's `Dormitory` snapshot in memory (`BASE_TABLES`, `AFTER_ADD`, `AFTER_UPDATE`, `AFTER_DROP`) and calls the underlying `pgm.*` functions directly — the exact programmatic API you also use in tests and custom runners.
+> **About the runnable script:** Because this chapter's script runs all six steps end-to-end inside one Python file, it keeps each step's `Dormitory` snapshot in memory (`BASE_TABLES`, `AFTER_ADD`, `AFTER_UPDATE`, `AFTER_DROP`) and calls the underlying `pgm.*` functions directly.
 
 ## 2. Everyday edits: add, update, and delete a column
 
@@ -299,9 +299,9 @@ async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `pgm.baseline_schema()` bootstrapped the self-hosted `_pgdorm` ledger (`migration`, `migration_step`, `migration_event`, plus five `TypeTable` lookups) and recorded an automatic UTC-indexed revision with `mode=BASELINE`.
+- `pgm.baseline_schema()` bootstrapped the self-hosted `_pgdorm` ledger (`migration_record`, `migration_step_record`, `migration_event_record`, `ledger_layout`, and `legacy_migration_record`, plus five `TypeTable` lookups) and recorded an automatic UTC-indexed revision with `mode=BASELINE`.
 - `pgm.canonicalize_snapshot_with_pg()` normalized default/check expressions through PostgreSQL's own parser so `pgm.diff_snapshots(live, canon)` compares canonical PostgreSQL definitions rather than raw text.
-- `pool.read_only()` queried `pg_catalog.pg_class` joined to `pg_catalog.pg_namespace` using typed `pgdorm` models — zero raw SQL strings, hydrated straight into slotted `PgClass` instances.
+- `pool.read_only()` queried `pg_catalog.pg_class` joined to `pg_catalog.pg_namespace` using typed `pgdorm` models, hydrated straight into slotted `PgClass` instances.
 
 ## 4. Three-way drift detection (`pgdorm drift`, `--ignore-table`, `--allow-drift`)
 
