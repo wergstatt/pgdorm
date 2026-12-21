@@ -13,6 +13,7 @@ from pgdorm.codegraph._query._overlay import (
     resolve_workspace_scope,
     row_to_neighbor_match,
     row_to_symbol_match,
+    select_explore_matches,
     symbol_sort_key,
 )
 from pgdorm.codegraph._query._types import (
@@ -455,15 +456,12 @@ async def explore_area(
             f"Run `{hint}` to populate or inspect the code graph."
         )
     matches, total = await search_symbols(
-        pool,
-        query,
-        repo_key=scope.repo_key,
-        workspace=scope.workspace,
+        pool, query, repo_key=scope.repo_key, workspace=scope.workspace,
         page=PageSpec(limit=max(limit, _EXPLORE_FETCH_LIMIT)),
-    )
+    )  # fmt: skip
     if not matches:
         return f"No symbols matched {query!r} in {scope.repo_key!r} ({scope.workspace})."
-    selected = matches[: max(0, limit)]
+    selected = select_explore_matches(matches, limit)
     bundle = build_overlay_bundle(resolved)
     sections = [
         format_explore_block(

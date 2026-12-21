@@ -12,6 +12,9 @@ from pgdorm.testing import PgContainerInfo, TestDB
 from tests.integration.codegraph._helpers import _EdgeRec, _Extraction, _FileRec, _SymbolRec
 from tests.test_support.dorm import DORM_CORE_TABLES
 
+_schema: Any = importlib.import_module("pgdorm.codegraph._schema")
+_sync: Any = importlib.import_module("pgdorm.codegraph._sync")
+
 pytestmark = pytest.mark.integration
 
 
@@ -52,14 +55,14 @@ async def test_ensure_database_creates_missing_db_and_validates_dsn(
     base_dsn = pg_info.admin_dsn or pg_info.dsn
     target_dsn = _replace_db(base_dsn, db_name)
     try:
-        assert await cg.ensure_database(target_dsn) is True
-        assert await cg.ensure_database(target_dsn) is False
+        assert await _sync.ensure_database(target_dsn) is True
+        assert await _sync.ensure_database(target_dsn) is False
     finally:
         await admin_pool.drop_database(db_name, if_exists=True, force=True)
 
     missing_db_dsn = _replace_db(base_dsn, "")
     with pytest.raises(ValueError, match="missing a database name"):
-        await cg.ensure_database(missing_db_dsn)
+        await _sync.ensure_database(missing_db_dsn)
 
     bad_user_parsed = urlsplit(base_dsn)
     bad_auth_netloc = f"no_such_user:wrong@{bad_user_parsed.hostname}:{bad_user_parsed.port}"
@@ -67,7 +70,7 @@ async def test_ensure_database_creates_missing_db_and_validates_dsn(
         (bad_user_parsed.scheme, bad_auth_netloc, "/postgres", bad_user_parsed.query, "")
     )
     with pytest.raises(pg.PostgresError) as exc_info:
-        await cg.ensure_database(bad_auth_dsn)
+        await _sync.ensure_database(bad_auth_dsn)
     assert exc_info.value.sqlstate != "3D000"
 
 
@@ -88,7 +91,7 @@ async def test_init_codegraph_idempotent_reset_and_version_mismatch(pg_db: TestD
     # Version mismatch triggers clean rebuild.
     await pool.execute(
         pg.update(cg.CodeRepo)
-        .set(schema_version=cg.CODEGRAPH_SCHEMA_VERSION + 1)
+        .set(schema_version=_schema.CODEGRAPH_SCHEMA_VERSION + 1)
         .where(cg.CodeRepo.repo_key == "r")
     )
     await cg.init_codegraph(pool)
@@ -238,11 +241,11 @@ async def test_sync_conflict_update_and_absent_delete_live(pg_db: TestDB) -> Non
     )
 
     # Re-emitting an existing symbol_key from another changed file hits ON CONFLICT DO UPDATE.
-    stats = await cg.sync_delta_extraction(
+    stats = await _sync.sync_delta_extraction(
         pool,
         scope=cg.WorkspaceScope(repo_key="r", workspace="main"),
         root_path="/repo",
-        delta=cg.DeltaBatch(
+        delta=_sync.DeltaBatch(
             present_paths=frozenset({"a.py", "b.py"}),
             changed_files=(_FileRec(file_path="b.py", content_hash="hb2"),),
             symbols=(

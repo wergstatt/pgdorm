@@ -22,10 +22,6 @@ _NESTING_STMTS = (
     ast.For,
     ast.AsyncFor,
     ast.While,
-    ast.Try,
-    ast.TryStar,
-    ast.With,
-    ast.AsyncWith,
     ast.Match,
 )
 
@@ -63,20 +59,22 @@ def compute_param_count(args: ast.arguments, *, is_method: bool = False) -> int:
     return total
 
 
-def _expr_complexity(expr: ast.expr | None, nesting: int) -> int:
-    if expr is None:
+def _expr_complexity(node: ast.AST | None, nesting: int) -> int:
+    if node is None:
         return 0
-    score = 0
-    for sub in ast.walk(expr):
-        if isinstance(sub, ast.BoolOp):
-            score += 1
-        elif isinstance(sub, ast.IfExp):
-            score += 1 + nesting
-        elif isinstance(sub, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-            score += sum(1 + len(gen.ifs) for gen in sub.generators)
-        elif isinstance(sub, ast.Lambda):
-            score += 1
-    return score
+    if isinstance(node, ast.Lambda):
+        return _expr_complexity(node.body, nesting + 1)
+    if isinstance(node, ast.IfExp):
+        return (
+            1
+            + nesting
+            + _expr_complexity(node.test, nesting)
+            + _expr_complexity(node.body, nesting)
+            + _expr_complexity(node.orelse, nesting)
+        )
+    if isinstance(node, ast.BoolOp):
+        return 1 + sum(_expr_complexity(v, nesting) for v in node.values)
+    return sum(_expr_complexity(child, nesting) for child in ast.iter_child_nodes(node))
 
 
 def _if_complexity(stmt: ast.If, nesting: int) -> int:
@@ -93,6 +91,14 @@ def _if_complexity(stmt: ast.If, nesting: int) -> int:
     return score
 
 
+def _try_complexity(stmt: ast.Try | ast.TryStar, nesting: int) -> int:
+    score = _stmts_complexity(stmt.body, nesting)
+    score += sum(1 + nesting + _stmts_complexity(h.body, nesting + 1) for h in stmt.handlers)
+    if stmt.orelse:
+        score += 1 + _stmts_complexity(stmt.orelse, nesting + 1)
+    return score + _stmts_complexity(stmt.finalbody, nesting)
+
+
 def _nested_block_complexity(stmt: ast.stmt, nesting: int) -> int:
     score = 1 + nesting
     if isinstance(stmt, (ast.For, ast.AsyncFor)):
@@ -101,16 +107,6 @@ def _nested_block_complexity(stmt: ast.stmt, nesting: int) -> int:
     if isinstance(stmt, ast.While):
         score += _expr_complexity(stmt.test, nesting) + _stmts_complexity(stmt.body, nesting + 1)
         return score + (1 + _stmts_complexity(stmt.orelse, nesting + 1) if stmt.orelse else 0)
-    if isinstance(stmt, (ast.Try, ast.TryStar)):
-        score += _stmts_complexity(stmt.body, nesting + 1)
-        score += sum(1 + _stmts_complexity(h.body, nesting + 1) for h in stmt.handlers)
-        return (
-            score
-            + _stmts_complexity(stmt.orelse, nesting + 1)
-            + _stmts_complexity(stmt.finalbody, nesting + 1)
-        )
-    if isinstance(stmt, (ast.With, ast.AsyncWith)):
-        return score + _stmts_complexity(stmt.body, nesting + 1)
     assert isinstance(stmt, ast.Match)
     return score + sum(_stmts_complexity(c.body, nesting + 1) for c in stmt.cases)
 
@@ -120,6 +116,11 @@ def _stmts_complexity(stmts: list[ast.stmt], nesting: int) -> int:
     for stmt in stmts:
         if isinstance(stmt, ast.If):
             score += _if_complexity(stmt, nesting)
+        elif isinstance(stmt, (ast.Try, ast.TryStar)):
+            score += _try_complexity(stmt, nesting)
+        elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+            score += sum(_expr_complexity(item.context_expr, nesting) for item in stmt.items)
+            score += _stmts_complexity(stmt.body, nesting)
         elif isinstance(stmt, _NESTING_STMTS):
             score += _nested_block_complexity(stmt, nesting)
         elif isinstance(stmt, (ast.Return, ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr)):

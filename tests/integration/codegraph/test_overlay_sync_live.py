@@ -1,5 +1,6 @@
 """Live PostgreSQL tests for cold-overlay fallback, root_path preservation, and delta sync."""
 
+import importlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,8 @@ import pgdorm as pg
 import pgdorm.codegraph as cg
 from pgdorm.testing import TestDB
 from tests.integration.codegraph._helpers import _EdgeRec, _Extraction, _FileRec, _SymbolRec
+
+_sync: Any = importlib.import_module("pgdorm.codegraph._sync")
 
 pytestmark = pytest.mark.integration
 
@@ -30,8 +33,8 @@ def _make_incremental_extractor(
     def _extract_inc(
         root: Path,
         *,
-        existing_files: Mapping[str, cg.ExistingFileMetaProto],
-        seed_symbols: Sequence[cg.SeedSymbolProto] = (),
+        existing_files: Mapping[str, Any],
+        seed_symbols: Sequence[Any] = (),
         paths: Sequence[str] | None = None,
     ) -> _DeltaResult:
         _ = (seed_symbols, paths)
@@ -225,11 +228,11 @@ async def test_sync_delta_and_incremental_workspace_live(pg_db: TestDB, tmp_path
     assert st_feat.overlay_file_count == 0
 
     # Base delta sync with modified file exercises sync_delta_extraction is_base=True directly.
-    b_delta = await cg.sync_delta_extraction(
+    b_delta = await _sync.sync_delta_extraction(
         pool,
         scope=cg.WorkspaceScope(repo_key="empty", workspace="main"),
         root_path=str(repo),
-        delta=cg.DeltaBatch(
+        delta=_sync.DeltaBatch(
             present_paths=frozenset({"python/a.py", "python/b.py"}),
             changed_files=(_FileRec(file_path="python/a.py", content_hash="h_base_new"),),
             symbols=(),

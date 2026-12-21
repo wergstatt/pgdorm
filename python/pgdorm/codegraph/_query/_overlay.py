@@ -1,5 +1,6 @@
 """Copy-on-Write workspace resolution and overlay CTE bundles for `cg`."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.codegraph._query._types import (
@@ -286,17 +287,37 @@ def _match_tier(sym: SymbolMatch, needle: str) -> int:
     )
 
 
+def _is_private_stub(sym: SymbolMatch) -> bool:
+    return sym.file_path.endswith(".pyi") and not sym.is_exported
+
+
+def select_explore_matches(matches: Sequence[SymbolMatch], limit: int) -> list[SymbolMatch]:
+    """Filter private `.pyi` stub aliases from `explore_area` when primary matches exist."""
+    primary = [
+        m
+        for m in matches
+        if not (
+            _is_private_stub(m)
+            and (m.kind == NodeKindType.TYPE_ALIAS.name or m.name.startswith("_"))
+        )
+    ]
+    pool = primary or list(matches)
+    return pool[: max(0, limit)]
+
+
 def symbol_sort_key(
     sym: SymbolMatch,
     *,
     focal_query: str = "",
-) -> tuple[int, int, int, str, int]:
-    """Deterministic ranking: exact matches -> impl files -> path:line."""
+) -> tuple[int, int, int, int, str, int]:
+    """Deterministic ranking: exact matches -> impl files -> exported before private stubs."""
     is_file = 1 if sym.kind == NodeKindType.FILE.name else 0
+    is_private_stub = 1 if _is_private_stub(sym) else 0
     return (
         _match_tier(sym, focal_query),
         is_file,
         file_priority_rank(sym.file_path),
+        is_private_stub,
         sym.file_path,
         sym.start_line,
     )

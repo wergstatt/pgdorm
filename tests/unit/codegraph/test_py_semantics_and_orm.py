@@ -315,7 +315,7 @@ def test_smoke() -> None:
 
     assert ("is_property", True) in by_name["label"].metadata
     assert by_name["complex_method"].param_count == 4
-    assert (by_name["complex_method"].cognitive_complexity or 0) >= 15
+    assert by_name["complex_method"].cognitive_complexity == 14
 
     assert by_name["list_guests"].kind_id == NodeKind.ENTRYPOINT
     assert ("entrypoint_kind", "route") in by_name["list_guests"].metadata
@@ -743,3 +743,57 @@ async def nested_pipeline_in_tx(pool: Pool) -> None:
     assert ("py:shop.exec_ops.in_pipeline_param", "pipeline") in ctxs
     assert ("py:shop.exec_ops.nested_pipeline_in_tx", "transaction") in ctxs
     assert ("py:shop.exec_ops.nested_pipeline_in_tx", "pipeline") in ctxs
+
+
+def test_cognitive_complexity_aligns_with_complexipy_rules() -> None:
+    import ast as _ast
+
+    def _score(src: str) -> int:
+        fn = _ast.parse(src).body[0]
+        assert isinstance(fn, (_ast.FunctionDef, _ast.AsyncFunctionDef))
+        return int(_sem.compute_cognitive_complexity(fn))
+
+    # `with` / `async with` add 0 structural points and 0 nesting penalty.
+    assert _score("def f(a):\n    with ctx():\n        if a:\n            return 1\n") == 1
+    assert (
+        _score("async def f(a):\n    async with ctx():\n        if a:\n            return 1\n") == 1
+    )
+    assert (
+        _score(
+            "def f(a, b):\n"
+            "    if a:\n"
+            "        with ctx():\n"
+            "            if b:\n"
+            "                return 1\n"
+        )
+        == 3
+    )
+
+    # Comprehensions add 0 structural points, while BoolOp / IfExp inside still count.
+    assert _score("def f(xs):\n    return [y for x in xs for y in x if y]\n") == 0
+    assert _score("def f(xs):\n    return [x for x in xs if x > 0 and x < 5]\n") == 1
+    assert _score("def f(xs):\n    return [1 if x else 0 for x in xs]\n") == 1
+
+    # Lambdas add 0 structural points, +1 nesting for expressions inside their body.
+    assert _score("def f():\n    return (lambda x: x + 1)(2)\n") == 0
+    assert _score("def f():\n    return (lambda x: 1 if x else 0)(2)\n") == 2
+
+    # `try`/`finally` add 0 structural/nesting; `except` adds 1+nesting; `try..else` adds 1.
+    assert (
+        _score(
+            "def f(a, b, c, d):\n"
+            "    try:\n"
+            "        if a:\n"
+            "            pass\n"
+            "    except ValueError:\n"
+            "        if b:\n"
+            "            pass\n"
+            "    else:\n"
+            "        if c:\n"
+            "            pass\n"
+            "    finally:\n"
+            "        if d:\n"
+            "            pass\n"
+        )
+        == 8
+    )
