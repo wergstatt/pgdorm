@@ -3,7 +3,7 @@
 How much code and how many transitive packages does each ORM pull into a clean PostgreSQL application environment?
 
 > [!NOTE]
-> **Honest accounting:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` bundles its compiled Rust PostgreSQL wire protocol, TLS (`rustls`), SQL compiler, and migration engine inside one wheel (`0.00 MiB` external driver), so its *ORM* share is really *ORM + driver*. Optional extras (`pgdorm[pydantic]` at `+2.56 MiB`) are documented on the [API JSON](api-json.md) benchmark page.
+> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` bundles its compiled Rust PostgreSQL wire protocol, TLS (`rustls`), SQL compiler, and migration engine inside one wheel (`0.00 MiB` external driver), so its *ORM* share is really *ORM + driver*. Rust `SeaORM` is excluded because it is distributed as a Cargo crate rather than a Python wheel. Optional extras (`pgdorm[pydantic]` at `+2.56 MiB`) are documented on the [API JSON](api-json.md) benchmark page.
 
 ## Compressed Wheel Download Size
 
@@ -26,7 +26,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 
 ### Key Observations
 
-- **Smallest wheel download & on-disk install, driver included:** `pgdorm`'s required install is a single stripped wheel (`2.48 MiB` wheel / `5.51 MiB` unpacked, `1` package) — PostgreSQL wire client, TLS, and compiler included. That is **26% smaller** than **SQLAlchemy 2 + asyncpg** (`3.35 MiB`), and the **smallest unpacked footprint of all 4 Python ORMs** (`5.51 MiB` vs SQLAlchemy 2's `13.06 MiB`).
+- **Smallest wheel download & on-disk install, driver included:** `pgdorm`'s required install is a single stripped wheel (`2.48 MiB` wheel / `5.51 MiB` unpacked, `1` package) — PostgreSQL wire client, TLS, and compiler included. That is **26% smaller** than **SQLAlchemy 2 + asyncpg** (`3.36 MiB`), and the **smallest unpacked footprint of all 4 Python ORMs** (`5.51 MiB` vs SQLAlchemy 2's `13.08 MiB`).
 - **Opt-in extras stay off the default install:** `pgdorm[pydantic]` adds `+2.56 MiB` wheel (`+6.83 MiB` unpacked; zero extra cost if your app already uses Pydantic/FastAPI) for dataclass JSON validation and FastAPI DTOs.
 - **Dependency-graph breadth:** **pgdorm** (`1` package), **SQLAlchemy 2** (`4`), and **Django** (`5`) keep small, auditable base dependency trees, whereas **SQLModel** pulls `9` transitive packages (`sqlalchemy`, `asyncpg`, `pydantic`, `pydantic-core`, `greenlet`, ...).
 

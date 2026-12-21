@@ -3,9 +3,9 @@
 <div class="dorm-bscope" markdown="1">
 
 > [!NOTE]
-> **An openly opinionated PostgreSQL benchmark.** Multi-database ORMs make battle-tested trade-offs to support many backends and decades of ecosystem plugins. Here we ask a narrower question: *if you commit 100% to PostgreSQL + Python + Rust, how much work disappears?*
+> **A PostgreSQL-focused benchmark.** Multi-database ORMs make battle-tested trade-offs to support many backends and decades of ecosystem plugins. This suite measures a narrower question: *when you commit to PostgreSQL + Python + Rust, how much client and network work disappears?*
 >
-> Let the interactive charts below speak for themselves — switch between **Total Duration** (across Localhost, One-Zone, and Remote network latencies), **Hardware Instructions**, and **Wire Round-Trips**, or click any tile to inspect the full metrics table and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py).
+> Use the interactive charts below to switch between **Total Duration** (across Localhost, One-Zone, and Remote network latencies), **Hardware Instructions**, and **Wire Round-Trips**, or click any tile to inspect the full metrics table and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py). Runtime workloads run on **PostgreSQL 19.0**; the brownfield [OSS Assimilation Case Studies](assimilation-case-studies.md) were recorded on **PostgreSQL 18**.
 
 ## Workloads
 
@@ -23,7 +23,7 @@
 ![Multi-Statement Transaction benchmark chart](../assets/art/diagrams/bench-pipeline-tx.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Insert 1 booking + 3 charges + commit: 1-RTT pipeline vs 4–5 RTT peers.</p>
+<p class="dorm-tile__blurb" markdown="span">Insert 1 booking + 3 charges + commit: 1-RTT pipeline vs 4–6 RTT peers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
 </article>
@@ -258,21 +258,21 @@
 
 ---
 
-## Honest Trade-Offs & Design Choices
+## Trade-Offs & Design Choices
 
-Single-database specialization and zero-state purity are deliberate engineering choices, not free lunches:
+Single-database specialization and statelessness are deliberate engineering choices with concrete trade-offs:
 
 - **Stateless by design (no hidden Identity Map):** `pgdorm` never silently caches rows across calls inside a transaction, eliminating stale-object bugs and implicit flushes. When multiple layers need the same rows, load them once with `in_any()` in 1 RTT and pass the slotted objects explicitly.
 - **Loopback crossover vs compiled Rust & ad-hoc AST cost:** On `0 ms` localhost, pure compiled Rust (`SeaORM`) avoids Python/PyO3 crossings on tiny CPU-bound queries before real network latency (`1 ms/RTT`) flips every workload to `pgdorm`'s 1–2 RTT pipelining; use `pg.prepare()` on hot single-row paths.
 - **Server-side JSONB assembly:** `Select.include()` and `LATERAL jsonb_agg` move nested JSON assembly onto PostgreSQL (`Server ms`) to slash client CPU and round trips.
 
-Read the full architectural discussion and remedies in **[Honest Trade-Offs & Design Choices](trade-offs.md)**.
+Read the full architectural discussion and remedies in **[Trade-Offs & Design Choices](trade-offs.md)**.
 
 ---
 
 ## Install Footprint
 
-Transitive wheel download and on-disk install footprint (`MiB`, lower is better) — kept separate from the runtime toggle above.
+Transitive wheel download and on-disk install footprint (`MiB`, lower is better) — kept separate from the runtime toggle above. This section compares the **4 Python ORMs** only; Rust `SeaORM` is excluded because it ships as a compiled Rust crate rather than a Python wheel.
 
 <div class="dorm-mosaic dorm-mosaic--single" markdown="1">
 <!-- dorm:bench-footprint-tile -->
