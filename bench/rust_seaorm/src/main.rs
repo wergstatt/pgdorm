@@ -201,6 +201,22 @@ async fn dispatch(state: &mut ServerState, req: Request) -> Result<Value, String
             let res = pg_native::get_or_create_feed_items(state.db()?, &batch).await?;
             Ok(json!(res))
         }
+        Request::ClearJobTasks => {
+            measure_pg_native::clear_job_tasks(state.db()?).await?;
+            Ok(json!({ "ok": true }))
+        }
+        Request::SeedJobTasks { tasks } => {
+            measure_pg_native::seed_job_tasks(state.db()?, &tasks).await?;
+            Ok(json!({ "ok": true }))
+        }
+        Request::ResetClaimedTasks => {
+            measure_pg_native::reset_claimed_tasks(state.db()?).await?;
+            Ok(json!({ "ok": true }))
+        }
+        Request::ClaimJobBatch { queue_name, worker_id, limit } => {
+            let res = pg_native::claim_job_batch(state.db()?, &queue_name, &worker_id, limit).await?;
+            Ok(json!(res))
+        }
         Request::MeasureScenario { scenario, scale, server_pids } => {
             let db = state.db()?;
             let measured = measure::run_measure_scenario(
