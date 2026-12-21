@@ -297,13 +297,8 @@ def test_rls_ops_hazards_dependencies_and_steps(
         pytest.param(
             pgm.RenameTable(old_name="old_item", new_name="new_item", schema="app"),
             ((pgm.HazardLevel.BREAKING, "rename_table", "old_item"),),
-            frozenset(
-                {
-                    _dep("table", "app", "old_item", state=DependencyState.ABSENT),
-                    _dep("table", "app", "new_item"),
-                }
-            ),
-            frozenset(),
+            frozenset({_dep("table", "app", "new_item")}),
+            frozenset({_dep("schema", "app", ""), _dep("table", "app", "old_item")}),
             (
                 pgm.LockMode.ACCESS_EXCLUSIVE,
                 pgm.HazardLevel.BREAKING,
@@ -354,13 +349,8 @@ def test_rls_ops_hazards_dependencies_and_steps(
         pytest.param(
             pgm.RenameColumn(table="item", schema="app", old_name="old_c", new_name="new_c"),
             ((pgm.HazardLevel.BREAKING, "rename_column", "item"),),
-            frozenset(
-                {
-                    _dep("col", "app", "item", "old_c", DependencyState.ABSENT),
-                    _dep("col", "app", "item", "new_c"),
-                }
-            ),
-            frozenset(),
+            frozenset({_dep("col", "app", "item", "new_c")}),
+            frozenset({_dep("table", "app", "item"), _dep("col", "app", "item", "old_c")}),
             (
                 pgm.LockMode.ACCESS_EXCLUSIVE,
                 pgm.HazardLevel.BREAKING,
@@ -521,4 +511,140 @@ def test_create_table_target_provides_requires_and_long_ident_hazards() -> None:
     ] == [
         (pgm.HazardLevel.BREAKING, "identifier_too_long", "app.a"),
         (pgm.HazardLevel.BREAKING, "rename_column", "app.a"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("op", "expected_target"),
+    [
+        pytest.param(pgm.DropTable(table="item", schema="desk"), "desk.item", id="drop-table"),
+        pytest.param(pgm.DropTable(table="item"), "item", id="drop-table-bare"),
+        pytest.param(
+            pgm.RenameTable(old_name="item", new_name="item_v2", schema="desk"),
+            "desk.item",
+            id="rename-table-schema",
+        ),
+        pytest.param(
+            pgm.RenameTable(old_name="item", new_name="item_v2"),
+            "item",
+            id="rename-table-bare",
+        ),
+        pytest.param(
+            pgm.RenameColumn(table="item", schema="desk", old_name="a", new_name="b"),
+            "desk.item",
+            id="rename-column",
+        ),
+        pytest.param(
+            pgm.AddForeignKey(
+                table="item",
+                schema="desk",
+                fk=pgm.FkSnapshot(
+                    name="fk_x",
+                    columns=("p_id",),
+                    ref_table="p",
+                    ref_columns=("p_id",),
+                ),
+            ),
+            "desk.item",
+            id="add-fk",
+        ),
+        pytest.param(
+            pgm.DropConstraint(table="item", schema="desk", name="ck_x"),
+            "desk.item",
+            id="drop-constraint",
+        ),
+        pytest.param(
+            pgm.GrantTable(table="item", schema="desk", role="app_rw", privileges=("SELECT",)),
+            "desk.item",
+            id="grant-table",
+        ),
+        pytest.param(
+            pgm.RevokeTable(table="item", schema="desk", role="app_rw", privileges=("SELECT",)),
+            "desk.item",
+            id="revoke-table",
+        ),
+    ],
+)
+def test_explicit_schema_qualifies_target_table(
+    op: pgm.MigrationOp,
+    expected_target: str,
+) -> None:
+    assert op.target_table == expected_target
+
+
+def test_multischema_drop_table_drift_preserves_schema_prefix() -> None:
+    rec = pgm.SchemaSnapshot(
+        schema="core",
+        schemas=("core", "desk"),
+        tables={
+            "core.item": _base_tbl("item", schema="core"),
+            "desk.item": _base_tbl("item", schema="desk"),
+        },
+    )
+    live = pgm.SchemaSnapshot(
+        schema="core",
+        schemas=("core", "desk"),
+        tables={"core.item": _base_tbl("item", schema="core")},
+    )
+    drift = pgm.detect_drift(rec, live)
+    assert [(it.kind, it.table) for it in drift.items] == [("drop_table", "desk.item")]
+
+
+def test_rename_table_and_column_dependency_ordering_and_chains() -> None:
+    t_a = _base_tbl("a", schema="app")
+    # CreateSchema -> CreateTable -> RenameTable -> chained RenameTable
+    ordered_tbls = pgm.order_ops_by_dependencies(
+        (
+            pgm.RenameTable(old_name="b", new_name="c", schema="app"),
+            pgm.RenameTable(old_name="a", new_name="b", schema="app"),
+            pgm.CreateTable(table=t_a),
+            pgm.CreateSchema(schema="app"),
+        ),
+        schema="app",
+    )
+    assert [op.op_kind for op in ordered_tbls] == [
+        "create_schema",
+        "create_table",
+        "rename_table",
+        "rename_table",
+    ]
+    assert isinstance(ordered_tbls[2], pgm.RenameTable)
+    assert ordered_tbls[2].old_name == "a"
+    assert isinstance(ordered_tbls[3], pgm.RenameTable)
+    assert ordered_tbls[3].old_name == "b"
+
+    # CreateTable -> AddColumn -> RenameColumn -> chained RenameColumn
+    ordered_cols = pgm.order_ops_by_dependencies(
+        (
+            pgm.RenameColumn(table="a", schema="app", old_name="y", new_name="z"),
+            pgm.RenameColumn(table="a", schema="app", old_name="x", new_name="y"),
+            pgm.AddColumn(table="app.a", column=_col("x", "text")),
+            pgm.CreateTable(table=t_a),
+        ),
+        schema="app",
+    )
+    assert [op.op_kind for op in ordered_cols] == [
+        "create_table",
+        "add_column",
+        "rename_column",
+        "rename_column",
+    ]
+    assert isinstance(ordered_cols[2], pgm.RenameColumn)
+    assert ordered_cols[2].old_name == "x"
+    assert isinstance(ordered_cols[3], pgm.RenameColumn)
+    assert ordered_cols[3].old_name == "y"
+
+    # RenameTable -> RenameColumn on the renamed table
+    ordered_combo = pgm.order_ops_by_dependencies(
+        (
+            pgm.RenameColumn(table="b", schema="app", old_name="code", new_name="slug"),
+            pgm.RenameTable(old_name="a", new_name="b", schema="app"),
+            pgm.CreateTable(table=t_a),
+        ),
+        schema="app",
+    )
+    assert [op.op_kind for op in ordered_combo] == [
+        "create_table",
+        "rename_table",
+        "rename_column",
     ]
