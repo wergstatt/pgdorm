@@ -43,6 +43,7 @@ TOOL_TESTS: tuple[str, ...] = (
     "tools/test_docsgen_schema_diff.py",
     "tools/test_docsgen_timeless.py",
     "tools/test_verify.py",
+    "tools/test_archmap_constellation.py",
     "tools/test_archmap_dot.py",
     "tools/test_archmap_local_tables.py",
     "tools/test_loc_chart.py",

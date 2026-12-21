@@ -170,8 +170,12 @@ def render(dot_text: str, *, title: str) -> str:
     return head + body
 
 
+def stamp_text(text: str) -> str | None:
+    m = _STAMP_RE.search(text[:200])
+    return m["digest"] if m else None
+
+
 def stamp(path: Path) -> str | None:
     if not path.is_file():
         return None
-    m = _STAMP_RE.search(path.read_text(encoding="utf-8")[:200])
-    return m["digest"] if m else None
+    return stamp_text(path.read_text(encoding="utf-8")[:200])

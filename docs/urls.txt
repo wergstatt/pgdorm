@@ -1303,7 +1303,7 @@
 /backstage/architecture/#backstage-architecture-map-code-health
 /backstage/architecture/#codebase-footprint
 /backstage/architecture/#how-to-read-the-maps
-/backstage/architecture/#cross-ffi-full-stack-architecture
+/backstage/architecture/#cross-ffi-codebase-constellation
 /backstage/architecture/#python-package-layers
 /backstage/architecture/#inside-each-package
 /backstage/architecture/#coupling

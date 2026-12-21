@@ -1,12 +1,7 @@
-import tomllib
 from collections import Counter
-from functools import cache
-from pathlib import Path
 
-from archmap.paths import CRATES_DIR, REPO_ROOT
 from archmap.pygraph import GROUPS, RUST_EXT, PyGraph, group_of
 from archmap.rustgraph import Crate, RustModules
-from cg_offline import EdgeKind, ExtractedEdge, ExtractedFile, extract_repository
 
 HEADER = (
     "graph [rankdir=TB, newrank=true, compound=true, concentrate=true, nodesep=0.22,"
@@ -29,13 +24,6 @@ RUST_HEADER = (
     ' margin="0.09,0.04", penwidth=1.0]',
     "edge [arrowsize=0.48, penwidth=0.85]",
 )
-FULLSTACK_HEADER = (
-    "graph [rankdir=TB, newrank=true, compound=true, concentrate=true, nodesep=0.28,"
-    ' ranksep=0.50, pad=0.20, bgcolor="white", fontname="Helvetica", fontsize=11, labeljust=l]',
-    'node [shape=box, style="rounded,filled", fontname="Courier", fontsize=10, height=0.36,'
-    ' margin="0.12,0.06", penwidth=1.1]',
-    'edge [arrowsize=0.55, penwidth=0.95, fontname="Helvetica", fontsize=9.5]',
-)
 
 _PACKAGE_CLUSTERS: tuple[tuple[str, str, str, str, bool], ...] = (
     ("codegraph", "pgdorm.codegraph", "c-codegraph", "k-codegraph", True),
@@ -52,17 +40,6 @@ _PACKAGE_BANDS: tuple[tuple[str, ...], ...] = (
     ("pgdorm.migrate", "pgdorm.runtime"),
     ("pgdorm.query", "pgdorm.model"),
     ("pgdorm.enums", RUST_EXT),
-)
-_FULLSTACK_PY_BANDS: tuple[tuple[str, ...], ...] = (
-    ("codegraph", "testing", "typing", "pgdorm"),
-    ("migrate", "runtime", "query", "model", "enums"),
-)
-_RUST_CRATE_ORDER: tuple[str, ...] = (
-    "pgdorm-py",
-    "pgdorm-wire",
-    "pgdorm-compiler",
-    "pgdorm-erd",
-    "pgdorm-ir",
 )
 
 
@@ -310,166 +287,4 @@ def rust_modules_dot(mods: RustModules) -> str:
         if dst != root
     )
     lines.append("}")
-    return "\n".join(lines) + "\n"
-
-
-def _workspace_crate_edges(crates_dir: Path = CRATES_DIR) -> list[tuple[str, str]]:
-    known = set(_RUST_CRATE_ORDER)
-    edges: list[tuple[str, str]] = []
-    for crate in _RUST_CRATE_ORDER:
-        manifest = crates_dir / crate / "Cargo.toml"
-        if not manifest.is_file():
-            continue
-        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
-        deps = data.get("dependencies", {})
-        for dep in sorted(deps):
-            if dep in known and dep != crate:
-                edges.append((crate, dep))
-    return edges
-
-
-def _collect_fullstack_paths(root: Path) -> list[str]:
-    paths: list[str] = []
-    for base in ("python/pgdorm", "crates"):
-        base_dir = root / base
-        if not base_dir.is_dir():
-            continue
-        for p in base_dir.rglob("*"):
-            if p.is_file() and p.suffix in {".py", ".pyi", ".rs", ".toml"}:
-                paths.append(p.relative_to(root).as_posix())
-    return sorted(paths)
-
-
-def _count_fullstack_files(
-    files: tuple[ExtractedFile, ...],
-) -> tuple[dict[str, int], dict[str, int]]:
-    py_counts: Counter[str] = Counter()
-    rs_counts: Counter[str] = Counter()
-    for f in files:
-        if f.file_path.startswith("python/pgdorm/") and f.file_path.endswith(".py"):
-            top = f.file_path.removeprefix("python/pgdorm/").split("/")[0].removesuffix(".py")
-            if top != "__init__":
-                py_counts[top] += 1
-        elif f.file_path.startswith("crates/") and f.file_path.endswith(".rs"):
-            rs_counts[f.file_path.split("/")[1]] += 1
-    return dict(py_counts), dict(rs_counts)
-
-
-def _count_fullstack_ffi(edges: tuple[ExtractedEdge, ...]) -> tuple[dict[str, int], int]:
-    stub_imports: Counter[str] = Counter()
-    ffi_count = 0
-    for e in edges:
-        if e.kind_id == EdgeKind.FFI_BINDS:
-            ffi_count += 1
-            continue
-        if (
-            e.kind_id == EdgeKind.IMPORTS
-            and e.file_path.startswith("python/pgdorm/")
-            and e.file_path != "python/pgdorm/_pgdorm.pyi"
-            and e.target_key.startswith("py:pgdorm._pgdorm")
-        ):
-            top = e.file_path.removeprefix("python/pgdorm/").split("/")[0].removesuffix(".py")
-            stub_imports[top] += 1
-    return dict(stub_imports), ffi_count
-
-
-@cache
-def _fullstack_facts(
-    root: Path,
-) -> tuple[
-    dict[str, int],
-    dict[str, int],
-    dict[str, int],
-    int,
-    tuple[tuple[str, str], ...],
-]:
-    extraction = extract_repository(root, paths=_collect_fullstack_paths(root))
-    py_counts, rs_counts = _count_fullstack_files(extraction.files)
-    stub_imports, ffi_count = _count_fullstack_ffi(extraction.edges)
-    crate_edges = tuple(_workspace_crate_edges(root / "crates"))
-    return py_counts, stub_imports, rs_counts, ffi_count, crate_edges
-
-
-def _py_stack_cls(pkg: str) -> str:
-    return {
-        "codegraph": "k-codegraph",
-        "testing": "k-testing",
-        "migrate": "k-migrate",
-        "pgdorm": "k-facade",
-        "typing": "k-surface",
-        "enums": "k-rust",
-    }.get(pkg, "k-core")
-
-
-def _emit_fullstack_py_cluster(py_counts: dict[str, int]) -> list[str]:
-    lines = [
-        'subgraph cluster_py { style="rounded,filled"; class="c-facades";'
-        ' label="Python surface (python/pgdorm/)";'
-    ]
-    for band in _FULLSTACK_PY_BANDS:
-        row: list[str] = []
-        for pkg in band:
-            n = 1 if pkg == "pgdorm" else py_counts.get(pkg, 0)
-            label = f"{pkg}\n{n} file{'s' if n != 1 else ''}"
-            row.append(f"{_q('py:' + pkg)} {_attrs(label=label, **{'class': _py_stack_cls(pkg)})};")
-        lines.append("  { rank=same; " + " ".join(row) + " }")
-    lines.append("}")
-    return lines
-
-
-def _emit_fullstack_edges(
-    stub_imports: dict[str, int],
-    ffi_count: int,
-    crate_edges: tuple[tuple[str, str], ...],
-) -> list[str]:
-    lines: list[str] = []
-    for pkg in (*_FULLSTACK_PY_BANDS[0], *_FULLSTACK_PY_BANDS[1]):
-        weight = stub_imports.get("__init__" if pkg == "pgdorm" else pkg, 0)
-        if weight > 0:
-            lines.append(
-                f"{_q('py:' + pkg)} -> {_q('ffi:stub')} "
-                f"{_attrs(label=f' {weight}', penwidth=_pen(weight // 6), **{'class': 'e-ffi'})};"
-            )
-    lines.append(
-        f"{_q('ffi:stub')} -> {_q('pgdorm-py')} "
-        f"{_attrs(label=f' {ffi_count} FFI_BINDS', penwidth=2.8, **{'class': 'e-ffi'})};"
-    )
-    lines.extend(
-        f"{_q(src)} -> {_q(dst)} {_attrs(penwidth=1.6, **{'class': 'e-dep'})};"
-        for src, dst in crate_edges
-    )
-    lines.append(
-        f"{_q('pgdorm-wire')} -> {_q('pg:wire')} "
-        f"{_attrs(label=' 1-RTT pipeline', penwidth=2.2, **{'class': 'e-wire'})};"
-    )
-    return lines
-
-
-def fullstack_dot(root: Path = REPO_ROOT) -> str:
-    """Offline Cross-FFI full-stack DOT graph powered by `pgdorm.codegraph.extract_repository`."""
-    py_counts, stub_imports, rs_counts, ffi_count, crate_edges = _fullstack_facts(root.resolve())
-    stub_label = f"_pgdorm.pyi\n{ffi_count} FFI_BINDS"
-    rust_nodes = [
-        f"  {_q(crate)} "
-        f"{_attrs(label=f'{crate}\n{rs_counts.get(crate, 0)} .rs', **{'class': 'k-rust'})};"
-        for crate in _RUST_CRATE_ORDER
-    ]
-    lines = [
-        "digraph fullstack {",
-        *FULLSTACK_HEADER,
-        *_emit_fullstack_py_cluster(py_counts),
-        'subgraph cluster_ffi { style="rounded,filled"; class="c-ffi"; label="PyO3 FFI boundary";',
-        f"  {_q('ffi:stub')} {_attrs(label=stub_label, **{'class': 'k-ffi'})};",
-        "}",
-        'subgraph cluster_rust { style="rounded,filled"; class="c-rust";'
-        ' label="Rust Cargo workspace (crates/)";',
-        *rust_nodes,
-        "}",
-        'subgraph cluster_pg { style="rounded,filled"; class="c-pg"; label="Database engine";',
-        f"  {_q('pg:wire')} "
-        f"{_attrs(label='PostgreSQL 18/19\nv3 binary wire + COPY', **{'class': 'k-pg'})};",
-        "}",
-        *_emit_fullstack_edges(stub_imports, ffi_count, crate_edges),
-        "}",
-    ]
     return "\n".join(lines) + "\n"

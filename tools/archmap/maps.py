@@ -3,12 +3,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from archmap.dot import crates_dot, fullstack_dot, modules_dot, packages_dot, rust_modules_dot
+from archmap.constellation import render_constellation_svg
+from archmap.dot import crates_dot, modules_dot, packages_dot, rust_modules_dot
 from archmap.paths import DIAGRAMS_DIR
 from archmap.pygraph import python_graph
 from archmap.rustgraph import crates, rust_modules
 
 type Source = Literal["python", "cargo", "cargo-modules"]
+type DiagramKind = Literal["dot", "svg"]
 MODEL = tuple(f"pgdorm.model.{n}" for n in ("_expr", "_fields", "_rules", "_schema"))
 QUERY = tuple(f"pgdorm.query.{n}" for n in ("_clauses", "_ast", "_compile"))
 RUNTIME = tuple(f"pgdorm.runtime.{n}" for n in ("_primitives", "_sql_cov", "_exec", "_pool"))
@@ -31,6 +33,7 @@ class Diagram:
     title: str
     source: Source
     build: Callable[[], str]
+    kind: DiagramKind = "dot"
 
     @property
     def path(self) -> Path:
@@ -90,13 +93,11 @@ DIAGRAMS: tuple[Diagram, ...] = (
         build=lambda: modules_dot(python_graph(), CODEGRAPH, "codegraph"),
     ),
     Diagram(
-        stem="arch-fullstack",
-        title=(
-            "Cross-FFI full-stack architecture from Python packages through "
-            "_pgdorm.pyi and Rust crates to PostgreSQL"
-        ),
+        stem="arch-constellation",
+        title="pgdorm Codebase Constellation — Python, PyO3 FFI & Rust",
         source="python",
-        build=fullstack_dot,
+        kind="svg",
+        build=render_constellation_svg,
     ),
     Diagram(
         stem="arch-crates",
