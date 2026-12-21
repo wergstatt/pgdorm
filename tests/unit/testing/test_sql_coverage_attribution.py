@@ -4,7 +4,7 @@ import importlib
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -16,7 +16,7 @@ from pgdorm.testing import (
     sql_coverage,
 )
 from tests.unit.testing._plugin_helpers import (
-    _load_plugin_module,
+    _subprocess_env_without_cov,
 )
 
 pytestmark = pytest.mark.unit
@@ -36,10 +36,6 @@ def _load_sql_cov_internal() -> Any:
             "prepare_query_probe": staticmethod(runner.prepare_query_probe),
         },
     )()
-
-
-def _load_plugin() -> Any:
-    return _load_plugin_module(cast(pytest.Config, None))
 
 
 def test_sources_resolution_symlinks_sibling_prefix_and_missing_modules(tmp_path: Path) -> None:
@@ -81,14 +77,20 @@ def test_relative_source_path_respects_cwd_change(
     q1.write_text("# 1\n", encoding="utf-8")
     q2.write_text("# 2\n", encoding="utf-8")
 
-    monkeypatch.chdir(run1)
-    rec1 = SqlCoverageRecorder(SqlCoverageConfig(sources=("rel_cov_app",)))
-    assert rec1._match_callsites(SqlCallsite(file=str(q1), line=1, function="f"), None) is not None
+    with monkeypatch.context() as m:
+        m.chdir(run1)
+        rec1 = SqlCoverageRecorder(SqlCoverageConfig(sources=("rel_cov_app",)))
+        assert (
+            rec1._match_callsites(SqlCallsite(file=str(q1), line=1, function="f"), None) is not None
+        )
 
-    monkeypatch.chdir(run2)
-    rec2 = SqlCoverageRecorder(SqlCoverageConfig(sources=("rel_cov_app",)))
-    assert rec2._match_callsites(SqlCallsite(file=str(q2), line=1, function="f"), None) is not None
-    assert rec2._match_callsites(SqlCallsite(file=str(q1), line=1, function="f"), None) is None
+    with monkeypatch.context() as m:
+        m.chdir(run2)
+        rec2 = SqlCoverageRecorder(SqlCoverageConfig(sources=("rel_cov_app",)))
+        assert (
+            rec2._match_callsites(SqlCallsite(file=str(q2), line=1, function="f"), None) is not None
+        )
+        assert rec2._match_callsites(SqlCallsite(file=str(q1), line=1, function="f"), None) is None
 
 
 def test_prepared_callable_defined_in_module_a_attributed_when_run_in_module_b(
@@ -205,7 +207,7 @@ def test_prepared_decorated_callable_unwraps_to_defining_module_a(
                 sys.modules.pop(key, None)
 
 
-def test_pytest_cov_and_pgdorm_sql_cov_together_clean_100_pct() -> None:
+def test_pytest_cov_and_pgdorm_sql_cov_together_clean_100_pct(tmp_path: Path) -> None:
     proc = subprocess.run(
         [
             sys.executable,
@@ -230,6 +232,7 @@ def test_pytest_cov_and_pgdorm_sql_cov_together_clean_100_pct() -> None:
             "tests/unit/testing/test_sql_coverage_plugin_xdist.py",
             "tests/unit/testing/test_sql_coverage_plugin_reports.py",
         ],
+        env=_subprocess_env_without_cov(coverage_file=tmp_path / ".coverage"),
         capture_output=True,
         text=True,
         check=False,
