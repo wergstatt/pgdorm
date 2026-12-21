@@ -51,6 +51,7 @@ from pgdorm.model._expr import (
     SchemaLintError,
     ServerDefault,
     SettingBase,
+    SlotBinder,
     TableRef,
     Tid,
     Timestamp,
@@ -90,6 +91,7 @@ from pgdorm.model._expr import (
     _SubqueryCarrierExpr as _SubqueryCarrierExpr,
 )
 from pgdorm.model._fields import (
+    SYSTEM_XID_COLS,
     Assign,
     BoundCol,
     Check,
@@ -171,7 +173,6 @@ from pgdorm.model._schema import (
     json_object,
     least,
     lit,
-    make_func_expr,
     make_lit_expr,
     nullif,
     order_tables_for_ddl,
@@ -194,6 +195,7 @@ from pgdorm.model._schema import (
 
 __all__ = [
     "EXTENSION_SCHEMA",
+    "SYSTEM_XID_COLS",
     "UNSET",
     "AliasedExpr",
     "AnyTable",
@@ -280,6 +282,7 @@ __all__ = [
     "Setting",
     "SettingBase",
     "SettingValue",
+    "SlotBinder",
     "StiVariantInfo",
     "Table",
     "TableConstraint",
@@ -337,7 +340,6 @@ __all__ = [
     "least",
     "lit",
     "logical_fk",
-    "make_func_expr",
     "make_lit_expr",
     "new_uuidv7",
     "now",

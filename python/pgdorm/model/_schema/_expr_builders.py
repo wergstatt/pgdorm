@@ -17,6 +17,7 @@ from pgdorm.model._expr import (
     ExprBase,
     OrderByArg,
     OrderSpec,
+    ParamRefBase,
     PgValue,
     QueryBuildError,
     TypedOperand,
@@ -35,6 +36,7 @@ from pgdorm.model._expr import (
     _SubqueryCarrierExpr,
     _to_rust_arg,
     _unary_expr,
+    collect_slot_binders,
     reject_setting_in_expr,
     resolve_pg_type,
     validate_pg_type_name,
@@ -78,6 +80,7 @@ def build_func_expr[R = PgValue](
         within_group=tuple(options.within_group) if options.within_group else None,
     )
     subs = _collect_subqueries(*args, filter_expr)
+    binders = collect_slot_binders(*args, filter_expr, *options.agg_order_by, *options.within_group)
     if subs:
         return _SubqueryCarrierExpr(
             spec.to_rust(),
@@ -93,31 +96,9 @@ def build_func_expr[R = PgValue](
             ).to_rust(),
             pg_type=options.pg_type,
             func=spec,
+            slot_binders=binders,
         )
-    return Expr(spec.to_rust(), pg_type=options.pg_type, func=spec)
-
-
-def make_func_expr[R = PgValue](
-    name: str,
-    args: Sequence[ExprArg],
-    *,
-    pg_type: str | None = None,
-    distinct: bool = False,
-    filter_expr: Expr[bool] | None = None,
-    agg_order_by: Sequence[OrderSpec] = (),
-    within_group: Sequence[OrderSpec] = (),
-) -> Expr[R]:
-    return build_func_expr(
-        name,
-        args,
-        options=FuncCallOptions(
-            pg_type=pg_type,
-            distinct=distinct,
-            filter_expr=filter_expr,
-            agg_order_by=agg_order_by,
-            within_group=within_group,
-        ),
-    )
+    return Expr(spec.to_rust(), pg_type=options.pg_type, func=spec, slot_binders=binders)
 
 
 def _resolve_lit_pg_type(pg_type: str | CustomType | TypeFormLike | None) -> str | None:
@@ -169,6 +150,15 @@ def case[R: PgValue](
 ) -> Expr[R]: ...
 
 
+def _infer_case_pg_type(
+    whens: tuple[tuple[BoolPredicate, ExprArg], ...], else_: ExprArg | UnsetType
+) -> str | None:
+    for _, val in whens:
+        if (pg_ty := _expr_pg_type(val)) is not None:
+            return pg_ty
+    return None if isinstance(else_, UnsetType) else _expr_pg_type(else_)
+
+
 def case(
     *whens: tuple[BoolPredicate, ExprArg],
     else_: ExprArg | UnsetType = UNSET,
@@ -177,7 +167,7 @@ def case(
     """Build a typed PostgreSQL `CASE WHEN cond THEN val ... [ELSE ...] END` expression (E2)."""
     if not whens:
         raise ValueError("pg.case(...) requires at least one (condition, result) tuple")
-    resolved_ty = _resolve_lit_pg_type(pg_type)
+    resolved_ty = _resolve_lit_pg_type(pg_type) or _infer_case_pg_type(whens, else_)
     rust_whens = [(cond._to_rust_value(), _to_case_rust_arg(val)) for cond, val in whens]
     rust_else = None if isinstance(else_, UnsetType) else _to_case_rust_arg(else_)
     return _make_expr(
@@ -200,6 +190,8 @@ def _expr_pg_type(item: object) -> str | None:
         return item.pg_type
     if isinstance(item, ExprBase):
         return item._pg_type
+    if isinstance(item, ParamRefBase):
+        return item.pg_type
     return None
 
 
@@ -319,6 +311,7 @@ def tuple_(
         (c.pg_type if isinstance(c, ColBase) else (c._pg_type or "text")) for c in items
     )
     subs = _collect_subqueries(*items)
+    binders = collect_slot_binders(*items)
     if subs:
         return _SubqueryCarrierExpr(
             RustExpr.tuple_(rust_items),
@@ -327,8 +320,9 @@ def tuple_(
                 [_resolve_rust_sp(c, sp, rc) for c, rc in zip(items, rust_items, strict=True)]
             ),
             tuple_types=item_types,
+            slot_binders=binders,
         )
-    return Expr(RustExpr.tuple_(rust_items), tuple_types=item_types)
+    return Expr(RustExpr.tuple_(rust_items), tuple_types=item_types, slot_binders=binders)
 
 
 def _multi_arg_func[R](name: str, first: ExprArg, rest: tuple[ExprArg, ...]) -> Expr[R]:

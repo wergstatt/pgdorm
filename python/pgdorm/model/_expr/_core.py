@@ -9,6 +9,7 @@ from pgdorm.model._expr._expr_ops import (
     Orderable,
     OrderSpec,
     ParamRefBase,
+    SlotBinder,
     UntypedParamRef,
     WindowFrame,
     _call_to_rust_value,
@@ -81,7 +82,16 @@ def _raise_missing_expr_attr(cls_name: str, name: str) -> Never:
 
 
 class ExprBase:
-    __slots__ = ("_alias", "_col_ref", "_func", "_is_null_lit", "_pg_type", "_rust", "_tuple_types")
+    __slots__ = (
+        "_alias",
+        "_col_ref",
+        "_func",
+        "_is_null_lit",
+        "_pg_type",
+        "_rust",
+        "_slot_binders",
+        "_tuple_types",
+    )
 
     def __init__(
         self,
@@ -93,6 +103,7 @@ class ExprBase:
         tuple_types: tuple[str, ...] | None = None,
         func: _FuncCallSpec | None = None,
         is_null_lit: bool = False,
+        slot_binders: tuple[tuple[str, SlotBinder], ...] = (),
     ) -> None:
         self._rust = rust_expr
         self._pg_type = pg_type
@@ -101,6 +112,7 @@ class ExprBase:
         self._tuple_types = tuple_types
         self._func = func
         self._is_null_lit = is_null_lit
+        self._slot_binders = slot_binders
 
     def _cmp_lhs(self) -> RustExpr:
         if (
@@ -175,7 +187,7 @@ class ExprBase:
             nulls_last=nulls_last,
             table=table,
             expr=self._rust,
-        )
+        )._with_slot_binders(self._slot_binders)
 
     def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
         return self._order_spec(descending=False, nulls_first=nulls_first, nulls_last=nulls_last)
@@ -399,7 +411,7 @@ def _resolve_rust_sp(val: object, search_path: str | None, fallback: RustExpr) -
 def _resolve_contains_rhs(
     lhs_pg: str | None, other: object, fallback_rhs: Callable[[], RustExpr]
 ) -> RustExpr:
-    if lhs_pg == "custom:box":
+    if lhs_pg in ("custom:box", "box"):
         if isinstance(other, Point):
             return RustExpr.cast(RustExpr.param(str(other), "custom:point"), "point")
         if isinstance(other, ParamRefBase) and other.pg_type == "custom:point":
@@ -416,7 +428,7 @@ def _resolve_contains_rhs(
 def _resolve_contained_by_rhs(
     lhs_pg: str | None, other: object, fallback_rhs: Callable[[], RustExpr]
 ) -> RustExpr:
-    if lhs_pg == "custom:point":
+    if lhs_pg in ("custom:point", "point"):
         if isinstance(other, Box):
             return RustExpr.cast(RustExpr.param(str(other), "custom:box"), "box")
         if isinstance(other, ParamRefBase) and other.pg_type == "custom:box":

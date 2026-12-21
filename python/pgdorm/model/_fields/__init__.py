@@ -1,6 +1,7 @@
 """Second model sub-layer: columns, IR specs, indexes, constraints, field helpers, and metadata."""
 
 from pgdorm.model._fields._columns import (
+    SYSTEM_XID_COLS,
     Assign,
     BoundCol,
     Col,
@@ -86,6 +87,7 @@ from pgdorm.model._fields._pydantic import (
 __all__ = [
     "FIELD_SPECIFIERS",
     "PLAIN_INHERITANCE",
+    "SYSTEM_XID_COLS",
     "Assign",
     "BoundCol",
     "Check",

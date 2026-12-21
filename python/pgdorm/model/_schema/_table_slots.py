@@ -6,6 +6,8 @@ from enum import Enum
 from pgdorm.model._expr import (
     UNSET,
     Expr,
+    ExprBase,
+    ParamRefBase,
     PgValue,
     SchemaLintError,
     TableRef,
@@ -277,8 +279,10 @@ def _apply_fixed_variant[T](
 
 
 def _validate_col_value(c: ColBase, value: object) -> object:
-    if isinstance(c.type_decorator, (_JsonbTypeAdapter, _DataclassJsonbAdapter)) and (
-        value is not None or not c.nullable
+    if (
+        isinstance(c.type_decorator, (_JsonbTypeAdapter, _DataclassJsonbAdapter))
+        and not isinstance(value, (ParamRefBase, ExprBase))
+        and (value is not None or not c.nullable)
     ):
         return c.type_decorator.validate_value(value)
     return value

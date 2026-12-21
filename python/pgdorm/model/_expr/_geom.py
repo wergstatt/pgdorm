@@ -4,6 +4,7 @@ import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 _NUM_RE = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 _POINT_RE = re.compile(rf"^\s*\(\s*({_NUM_RE})\s*,\s*({_NUM_RE})\s*\)\s*$")
@@ -147,6 +148,7 @@ def _split_pg_geom_array(raw: str, *, sep: str) -> list[str | None]:
 class _GeomArrayCodec[T: (Point, Box)]:
     """Array codec for `list[Point]` (`point[]`, `,`) and `list[Box]` (`box[]`, `;`)."""
 
+    _binds_sequence: ClassVar[bool] = True
     __slots__ = ("_elem", "_sep")
 
     def __init__(self, elem: _PointCodec | _BoxCodec, *, sep: str) -> None:

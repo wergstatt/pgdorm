@@ -1,7 +1,7 @@
 import math
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
@@ -12,6 +12,7 @@ from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, _require_en
 from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._types import SCALAR_PG_TYPES
 from pgdorm.model._expr._types_custom import (
+    BindParamProto,
     JsonValue,
     PgValue,
     QueryBuildError,
@@ -220,9 +221,46 @@ class Orderable(Protocol):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class SlotBinder:
+    """Bind-time `TypeDecorator` hook attached to a named `PreparedQuery` parameter slot."""
+
+    decorator: BindParamProto
+    elementwise: bool = False
+
+    @classmethod
+    def from_col(cls, col: object) -> SlotBinder | None:
+        if (dec := getattr(col, "type_decorator", None)) is None:
+            return None
+        elem = getattr(col, "pg_type", "").endswith("[]") and not getattr(
+            dec, "_binds_sequence", False
+        )
+        return cls(decorator=dec, elementwise=elem)
+
+    def bind(self, value: PgValue) -> PgValue:
+        if value is None:
+            return None
+        if self.elementwise:
+            if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
+                raise TypeError(
+                    f"Prepared array parameter expects a sequence, got {type(value).__name__}"
+                )
+            return [
+                None if item is None else self.decorator.process_bind_param(item) for item in value
+            ]
+        return self.decorator.process_bind_param(value)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ParamRefBase:
     name: str
     pg_type: str | None = None
+    type_decorator: BindParamProto | None = field(default=None, repr=False, compare=False)
+    elementwise: bool = field(default=False, repr=False, compare=False)
+
+    def _slot_binder(self) -> SlotBinder | None:
+        if self.type_decorator is None:
+            return None
+        return SlotBinder(decorator=self.type_decorator, elementwise=self.elementwise)
 
     def _to_rust_value(self) -> RustExpr:
         if self.pg_type is None:
@@ -276,6 +314,30 @@ class OrderSpec:
         if self.nulls_first and self.nulls_last:
             raise ValueError("OrderSpec cannot set both nulls_first=True and nulls_last=True")
 
+    def _get_slot_binders(self) -> tuple[tuple[str, SlotBinder], ...]:
+        return ()
+
+    def _with_slot_binders(self, binders: tuple[tuple[str, SlotBinder], ...]) -> OrderSpec:
+        if not binders:
+            return self
+        return _BoundOrderSpec(
+            column=self.column,
+            descending=self.descending,
+            nulls_first=self.nulls_first,
+            nulls_last=self.nulls_last,
+            table=self.table,
+            expr=self.expr,
+            _slot_binders=binders,
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _BoundOrderSpec(OrderSpec):
+    _slot_binders: tuple[tuple[str, SlotBinder], ...] = field(default=(), repr=False, compare=False)
+
+    def _get_slot_binders(self) -> tuple[tuple[str, SlotBinder], ...]:
+        return self._slot_binders
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WindowCompileSpec:
@@ -323,13 +385,7 @@ class _FuncCallSpec:
 
 
 _NILADIC_SQL_KEYWORDS = frozenset(
-    {
-        "current_catalog",
-        "current_role",
-        "current_schema",
-        "current_user",
-        "session_user",
-    }
+    {"current_catalog", "current_role", "current_schema", "current_user", "session_user"}
 )
 
 

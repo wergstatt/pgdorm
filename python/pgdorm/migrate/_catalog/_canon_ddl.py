@@ -7,6 +7,7 @@ from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
 from pgdorm.enums import IndexMethod, IndexOrder
 from pgdorm.migrate._catalog._models import DdlCheckSpec, DdlColSpec
 from pgdorm.migrate._catalog._models_objects import (
+    ExcludeSnapshot,
     IndexSnapshot,
     TableSnapshot,
     TemporalSnapshot,
@@ -53,6 +54,7 @@ class _StubTableDdlSpec:
     pk_columns: list[str] = field(default_factory=list)
     uniques: tuple[UniqueSnapshot, ...] = ()
     temporals: tuple[TemporalSnapshot, ...] = ()
+    excludes: tuple[ExcludeSnapshot, ...] = ()
     fks: tuple[DdlFkSpec, ...] = ()
     checks: tuple[DdlCheckSpec, ...] = ()
     partition_by: None = None

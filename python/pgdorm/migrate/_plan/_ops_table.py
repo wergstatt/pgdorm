@@ -49,15 +49,11 @@ class CreateTableDdlSpec:
     primary_key_name: str | None = None
     uniques: Sequence[UniqueSnapshot]
     temporals: Sequence[TemporalSnapshot]
+    excludes: Sequence[ExcludeSnapshot] = ()
     fks: Sequence[DdlFkSpec]
     checks: Sequence[CheckSnapshot]
     partition_by: PartitionBy | None = None
     unlogged: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _CreateTableWithExcludesSpec(CreateTableDdlSpec):
-    excludes: Sequence[ExcludeSnapshot] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -180,7 +176,7 @@ class CreateTable(_BaseOp):
         )
         ddls = [
             RustCompiledDdl.create_table(
-                _CreateTableWithExcludesSpec(
+                CreateTableDdlSpec(
                     schema=eff_schema,
                     name=tbl.name,
                     columns=[col_spec(c) for c in tbl.columns],

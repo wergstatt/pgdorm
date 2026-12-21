@@ -166,12 +166,12 @@ def _validate_server_default(expr: str) -> str:
     cleaned = expr.strip()
     no_str = re.sub(r"'(?:''|[^'])*'", "", cleaned)
     flat = no_str
-    while (nxt := re.sub(r"\([^()]*\)", "", flat)) != flat:
+    while (nxt := re.sub(r"\([^()\[\]]*\)|\[[^()\[\]]*\]", "", flat)) != flat:
         flat = nxt
     if (
         not cleaned
         or any(tok in no_str for tok in ("'", ";", "--", "/*", "$"))
-        or any(ch in flat for ch in "(),")
+        or any(ch in flat for ch in "()[],")
     ):
         raise SchemaLintError(
             f"ServerDefault requires a single valid non-empty SQL expression: {expr!r}"

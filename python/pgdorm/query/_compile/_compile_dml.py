@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
 from pgdorm.model import (
+    SYSTEM_XID_COLS,
     AnyTable,
     ColBase,
     Expr,
@@ -92,7 +93,7 @@ def _qualify_returning(
         if (
             ref.table is None
             and ref.kind == "col"
-            and (ref.column in tbl.__pg_columns__ or ref.column == "xmin")
+            and (ref.column in tbl.__pg_columns__ or ref.column in SYSTEM_XID_COLS)
         ):
             out.append(replace(ref, table=tname))
         else:
