@@ -64,6 +64,26 @@ def test_query_type_and_path_helpers() -> None:
     assert _overlay.symbol_sort_key(s_p, focal_query="sync.py")[0] == 6
     assert _overlay.symbol_sort_key(s_key)[0] == 0
 
+    # Private .pyi stub type aliases rank below impl symbols and are filtered in explore_area.
+    priv_stub = cg.SymbolMatch(
+        symbol_key="py:pgdorm._pgdorm._RawSelectSpec",
+        name="_RawSelectSpec",
+        qualified_name="pgdorm._pgdorm._RawSelectSpec",
+        kind="TYPE_ALIAS",
+        language="PYTHON",
+        file_path="python/pgdorm/_pgdorm.pyi",
+        start_line=10,
+        end_line=10,
+        signature="type _RawSelectSpec = ...",
+        is_exported=False,
+    )
+    pub_impl = _sym("Pool", path="python/pgdorm/runtime/_pool/_pool.py", kind="CLASS")
+    assert _overlay.symbol_sort_key(pub_impl, focal_query="python/pgdorm") < (
+        _overlay.symbol_sort_key(priv_stub, focal_query="python/pgdorm")
+    )
+    assert _overlay.select_explore_matches([priv_stub, pub_impl], 5) == [pub_impl]
+    assert _overlay.select_explore_matches([priv_stub], 5) == [priv_stub]
+
     assert _inspect._format_snippet("", 1, 3) == ""
     assert _inspect._format_snippet("line1\nline2", 10, 12) == ""
     assert _inspect._format_snippet("a\nb\nc", 2, 3) == "   2| b\n   3| c"

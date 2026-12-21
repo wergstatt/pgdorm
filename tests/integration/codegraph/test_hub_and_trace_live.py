@@ -14,6 +14,7 @@ from pgdorm.testing import TestDB
 from tests.integration.codegraph._helpers import _EdgeRec, _Extraction, _FileRec, _SymbolRec
 
 _cli: Any = importlib.import_module("pgdorm.codegraph._cli._app")
+_sync: Any = importlib.import_module("pgdorm.codegraph._sync")
 
 pytestmark = pytest.mark.integration
 
@@ -192,11 +193,11 @@ async def _sync_feat_overlay(pool: TestDB, tmp_path: Path, fixture: _Extraction)
     rs_lang = int(cg.LanguageType.RUST)
     contains = int(cg.EdgeKindType.CONTAINS)
     present = frozenset((*(f.file_path for f in fixture.files), "python/pkg/test_ov_helper.py"))
-    await cg.sync_delta_extraction(
+    await _sync.sync_delta_extraction(
         pool,
         scope=cg.WorkspaceScope(repo_key="hubrepo", workspace="feat"),
         root_path=str(tmp_path),
-        delta=cg.DeltaBatch(
+        delta=_sync.DeltaBatch(
             present_paths=present,
             changed_files=(
                 _FileRec(file_path="python/pkg/entry.py", content_hash="he_ov"),

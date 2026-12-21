@@ -126,15 +126,15 @@ def test_vcs_churn_parsing_and_hermetic_shims(
     bin_dir = tmp_path / "bin"
     _make_exec_shim(bin_dir, "jj", 'print("M python/app/mod.py")')
     monkeypatch.setenv("PATH", str(bin_dir))
-    assert cg.collect_vcs_churn(tmp_path) == {"python/app/mod.py": 1}
+    assert _tel.collect_vcs_churn(tmp_path) == {"python/app/mod.py": 1}
 
     # Non-zero exit returns empty dict cleanly.
     _make_exec_shim(bin_dir, "jj", "import sys; sys.exit(1)")
-    assert cg.collect_vcs_churn(tmp_path) == {}
+    assert _tel.collect_vcs_churn(tmp_path) == {}
 
     # Missing binary (OSError) returns empty dict cleanly.
     monkeypatch.setenv("PATH", str(tmp_path / "empty_bin"))
-    assert cg.collect_vcs_churn(tmp_path) == {}
+    assert _tel.collect_vcs_churn(tmp_path) == {}
 
 
 def test_sql_coverage_payload_helpers(tmp_path: Path) -> None:
@@ -178,7 +178,7 @@ def test_graphviz_dot_and_hermetic_svg_shims(
         _viz.DotEdge(source_id="b", target_id="a", label="READS_TABLE"),
         _viz.DotEdge(source_id="b", target_id="a", label="READS_TABLE"),
     )
-    dot = cg.render_dot_graph("demo", nodes, edges)
+    dot = _viz.render_dot_graph("demo", nodes, edges)
     assert 'digraph "demo"' in dot
     assert dot.count("READS_TABLE") == 1
 

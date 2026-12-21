@@ -1,10 +1,15 @@
+import importlib
 import subprocess
 import sys
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 
 import pgdorm.codegraph as cg
+
+_schema: Any = importlib.import_module("pgdorm.codegraph._schema")
+_sync: Any = importlib.import_module("pgdorm.codegraph._sync")
 
 pytestmark = pytest.mark.unit
 
@@ -21,7 +26,7 @@ class _FileRec:
 
 def test_codegraph_schema_registry_and_type_tables() -> None:
     assert cg.CODEGRAPH_SCHEMA == "cg"
-    assert cg.CODEGRAPH_SCHEMA_VERSION == 2
+    assert _schema.CODEGRAPH_SCHEMA_VERSION == 2
     assert cg.BASE_WORKSPACE == "main"
     assert len(cg.CODEGRAPH_REGISTRY.tables) == 9
     for tbl in cg.CODEGRAPH_REGISTRY.tables:
@@ -46,17 +51,17 @@ def test_codegraph_schema_registry_and_type_tables() -> None:
 
 def test_resolve_dsn_explicit_env_and_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(cg.ENV_DSN_VAR, raising=False)
-    assert cg.resolve_dsn("  postgresql://u:p@h:5432/db  ") == "postgresql://u:p@h:5432/db"
+    assert _sync.resolve_dsn("  postgresql://u:p@h:5432/db  ") == "postgresql://u:p@h:5432/db"
 
     monkeypatch.setenv(cg.ENV_DSN_VAR, "postgresql://env@localhost:5432/cg")
-    assert cg.resolve_dsn() == "postgresql://env@localhost:5432/cg"
+    assert _sync.resolve_dsn() == "postgresql://env@localhost:5432/cg"
 
     monkeypatch.delenv(cg.ENV_DSN_VAR, raising=False)
     with pytest.raises(ValueError, match=cg.ENV_DSN_VAR):
-        cg.resolve_dsn()
+        _sync.resolve_dsn()
 
     with pytest.raises(ValueError, match=cg.ENV_DSN_VAR):
-        cg.resolve_dsn("   ")
+        _sync.resolve_dsn("   ")
 
 
 def test_compute_base_diff_tracks_adds_updates_unchanged_and_deletes() -> None:
@@ -66,7 +71,7 @@ def test_compute_base_diff_tracks_adds_updates_unchanged_and_deletes() -> None:
         _FileRec(file_path="b.py", content_hash="h2-new"),
         _FileRec(file_path="added.py", content_hash="h4"),
     ]
-    diff = cg.compute_base_diff(existing, incoming)
+    diff = _sync.compute_base_diff(existing, incoming)
     assert [f.file_path for f in diff.upsert_files] == ["b.py", "added.py"]
     assert diff.delete_files == ("removed.py",)
     assert diff.unchanged_count == 1
@@ -94,7 +99,7 @@ def test_compute_overlay_diff_handles_cow_tombstones_and_reverts() -> None:
         _FileRec(file_path="still_mod.py", content_hash="h_sm_ov"),
         _FileRec(file_path="ws_new.py", content_hash="h_ws_new"),
     ]
-    diff = cg.compute_overlay_diff(base_hashes, overlay_rows, incoming)
+    diff = _sync.compute_overlay_diff(base_hashes, overlay_rows, incoming)
     assert [f.file_path for f in diff.upsert_files] == ["modified.py", "ws_new.py"]
     assert diff.tombstone_files == ("deleted.py",)
     assert diff.delete_overlay_files == ("reverted.py", "ws_dropped.py")
@@ -110,13 +115,15 @@ def test_compute_delta_diffs_base_and_overlay() -> None:
         _FileRec(file_path="b.py", content_hash="h2-new"),
         _FileRec(file_path="added.py", content_hash="h4"),
     ]
-    bdiff = cg.compute_base_delta_diff(base_existing, base_present, base_changed)
+    bdiff = _sync.compute_base_delta_diff(base_existing, base_present, base_changed)
     assert [f.file_path for f in bdiff.upsert_files] == ["b.py", "added.py"]
     assert bdiff.delete_files == ("removed.py",)
     assert bdiff.unchanged_count == 1
 
     # Zero-change base delta produces zero writes.
-    noop = cg.compute_base_delta_diff({"a.py": "h1", "b.py": "h2"}, frozenset({"a.py", "b.py"}), ())
+    noop = _sync.compute_base_delta_diff(
+        {"a.py": "h1", "b.py": "h2"}, frozenset({"a.py", "b.py"}), ()
+    )
     assert noop.upsert_files == ()
     assert noop.delete_files == ()
     assert noop.unchanged_count == 2
@@ -142,7 +149,7 @@ def test_compute_delta_diffs_base_and_overlay() -> None:
         _FileRec(file_path="modified.py", content_hash="h_mod_ov"),
         _FileRec(file_path="ws_new.py", content_hash="h_ws_new"),
     ]
-    odiff = cg.compute_overlay_delta_diff(base_hashes, overlay_rows, present, changed)
+    odiff = _sync.compute_overlay_delta_diff(base_hashes, overlay_rows, present, changed)
     assert [f.file_path for f in odiff.upsert_files] == ["modified.py", "ws_new.py"]
     assert odiff.tombstone_files == ("deleted.py",)
     assert odiff.delete_overlay_files == ("reverted.py", "ws_dropped.py")
@@ -163,14 +170,31 @@ def test_codegraph_main_entrypoint() -> None:
 def test_codegraph_public_all_excludes_internal_sync_protocols_and_diffs() -> None:
     trimmed = {
         "BaseDiff",
-        "OverlayDiff",
+        "CODEGRAPH_SCHEMA_VERSION",
+        "DeltaBatch",
         "DeltaBatchProto",
         "EdgeRecordProto",
+        "ExistingFileMeta",
+        "ExistingFileMetaProto",
         "ExtractionResultProto",
         "FileRecordProto",
+        "IncrementalExtractionResult",
         "IncrementalExtractionResultProto",
         "IncrementalExtractorFn",
+        "OverlayDiff",
+        "SeedSymbol",
+        "SeedSymbolProto",
         "SymbolRecordProto",
+        "collect_vcs_churn",
+        "compute_base_delta_diff",
+        "compute_base_diff",
+        "compute_overlay_delta_diff",
+        "compute_overlay_diff",
+        "ensure_database",
+        "extract_incremental",
+        "render_dot_graph",
+        "resolve_dsn",
+        "sync_delta_extraction",
     }
     assert trimmed.isdisjoint(cg.__all__)
-    assert len(cg.__all__) == 80
+    assert len(cg.__all__) == 63
