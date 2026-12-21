@@ -94,5 +94,5 @@ Every tagged release is gated on building and smoke-testing **all five** POSIX w
 
 | Previous | Next |
 | :--- | ---: |
-| [← Building Libraries on pgdorm](library-authors.md) | [TypeTable vs. ENUM Evolution →](../story/field_notes_type_tables_and_enums.md) |
+| [← Building Libraries on pgdorm](library-authors.md) |  |
 <!-- /dorm:nav -->

@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Renovations · Act I · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 11 min read · 🥜🥜🥜◌◌
 
-`LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID`
+`LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
 ▶ Run it yourself: [`examples/mig_online_ddl_and_hazards.py`](../../examples/mig_online_ddl_and_hazards.py)
 <!-- /dorm:hero -->

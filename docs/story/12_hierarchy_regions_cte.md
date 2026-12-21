@@ -233,7 +233,7 @@ ORDER BY order_col ASC;
 
 <!-- dorm:wire hierarchy_regions_cte -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 4 statements in 1 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 4 statements in 1 round trip (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──

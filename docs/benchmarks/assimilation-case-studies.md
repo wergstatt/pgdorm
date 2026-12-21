@@ -69,5 +69,5 @@ For step-by-step migration playbooks, see [Adopting Existing Databases](../assim
 
 | Previous | Next |
 | :--- | ---: |
-| [← Package & Wheel Footprint](package-footprint.md) | [Adopting Existing Databases →](../assimilation/index.md) |
+| [← Package & Wheel Footprint](package-footprint.md) |  |
 <!-- /dorm:nav -->
