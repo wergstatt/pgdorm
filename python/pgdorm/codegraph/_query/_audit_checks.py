@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pgdorm.codegraph._query._types import SymbolMatch, is_migration_path, is_test_path
 from pgdorm.codegraph._schema import EdgeKindType, NodeKindType
 
-_SAFE_WRITE_CONTEXTS: frozenset[str] = frozenset({"transaction", "pipeline"})
+_SAFE_WRITE_CONTEXTS: frozenset[str] = frozenset({"transaction", "pipeline", "builder"})
 _SYSTEM_TABLE_SCHEMAS: frozenset[str] = frozenset({"pg_temp", "pg_catalog", "information_schema"})
 _RUNTIME_MIGRATION_CALLS: frozenset[str] = frozenset({"diff_snapshots", "snapshot_from_tables"})
 _MIGRATION_REF_EDGES: frozenset[str] = frozenset(
@@ -112,6 +112,17 @@ def _group_untransacted_write_edges(
     return by_src
 
 
+def _untransacted_write_unit_count(write_edges: list[EdgeView]) -> int:
+    cte_groups: set[str] = set()
+    standalone = 0
+    for edge in write_edges:
+        if edge.detail.startswith("cte:"):
+            cte_groups.add(edge.detail)
+        else:
+            standalone += 1
+    return standalone + len(cte_groups)
+
+
 def find_untransacted_writes(
     node_map: dict[str, SymbolMatch],
     edges: list[EdgeView],
@@ -119,7 +130,7 @@ def find_untransacted_writes(
     """Flag non-test callables performing 2+ table writes outside a transaction or pipeline."""
     findings: list[UntransactedWriteFinding] = []
     for src_key, write_edges in _group_untransacted_write_edges(node_map, edges).items():
-        if len(write_edges) < 2:
+        if _untransacted_write_unit_count(write_edges) < 2:
             continue
         src = node_map[src_key]
         seen_targets: set[str] = set()

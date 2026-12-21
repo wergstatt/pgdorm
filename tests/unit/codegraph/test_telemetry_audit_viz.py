@@ -547,6 +547,15 @@ def test_audit_guardrails_multiwrite_duplicate_tables_and_migrations() -> None:
         "py:app.svc.tx_write": _mk_sym(
             "py:app.svc.tx_write", "tx_write", kind="FUNCTION", file_path="app/svc.py"
         ),
+        "py:app.svc.single_cte": _mk_sym(
+            "py:app.svc.single_cte", "single_cte", kind="FUNCTION", file_path="app/svc.py"
+        ),
+        "py:app.svc.two_ctes": _mk_sym(
+            "py:app.svc.two_ctes", "two_ctes", kind="FUNCTION", file_path="app/svc.py"
+        ),
+        "py:app.svc.sync_builder": _mk_sym(
+            "py:app.svc.sync_builder", "sync_builder", kind="FUNCTION", file_path="app/svc.py"
+        ),
         "sql:abc": _mk_sym("sql:abc", "ins", kind="SQL_SHAPE", file_path="__telemetry__/sql_cov"),
     }
     edges = [
@@ -612,6 +621,57 @@ def test_audit_guardrails_multiwrite_duplicate_tables_and_migrations() -> None:
         _mk_edge("app/svc.py", "py:app.svc.mixed_tx", "py:app.models.Dag", "WRITES_TABLE", line=20),
         _mk_edge(
             "app/svc.py", "py:app.svc.mixed_tx", "py:ext.ExternalTbl", "WRITES_TABLE", line=21
+        ),
+        # Single atomic writable CTE (2 tables, same cte:30 unit) -> must NOT be flagged.
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.single_cte",
+            "py:app.models.Dag",
+            "WRITES_TABLE",
+            line=30,
+            detail="cte:30",
+        ),
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.single_cte",
+            "py:ext.ExternalTbl",
+            "WRITES_TABLE",
+            line=32,
+            detail="cte:30",
+        ),
+        # Two separate writable CTEs (cte:40 + cte:50) -> MUST be flagged.
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.two_ctes",
+            "py:app.models.Dag",
+            "WRITES_TABLE",
+            line=40,
+            detail="cte:40",
+        ),
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.two_ctes",
+            "py:ext.ExternalTbl",
+            "WRITES_TABLE",
+            line=50,
+            detail="cte:50",
+        ),
+        # Pure sync AST builder -> must NOT be flagged.
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.sync_builder",
+            "py:app.models.Dag",
+            "WRITES_TABLE",
+            line=60,
+            detail="builder",
+        ),
+        _mk_edge(
+            "app/svc.py",
+            "py:app.svc.sync_builder",
+            "py:ext.ExternalTbl",
+            "WRITES_TABLE",
+            line=61,
+            detail="builder",
         ),
         # SQL_SHAPE write -> ignored.
         _mk_edge("__telemetry__/sql_cov", "sql:abc", "py:app.models.Dag", "WRITES_TABLE"),
@@ -683,6 +743,8 @@ def test_audit_guardrails_multiwrite_duplicate_tables_and_migrations() -> None:
         ("multi_write", "py:ext.ExternalTbl", 12),
         ("mixed_tx", "app.models.Dag", 20),
         ("mixed_tx", "py:ext.ExternalTbl", 21),
+        ("two_ctes", "app.models.Dag", 40),
+        ("two_ctes", "py:ext.ExternalTbl", 50),
     ]
 
     dups = checks.find_duplicate_tables(node_map)

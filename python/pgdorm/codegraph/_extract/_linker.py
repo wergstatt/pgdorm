@@ -265,6 +265,15 @@ def _rewrite_edge(edge: ExtractedEdge, src: str, tgt: str) -> ExtractedEdge:
     )  # fmt: skip
 
 
+def _link_rust_edge(edge: ExtractedEdge, src: str, tgt: str, st: RepoState) -> ExtractedEdge | None:
+    if edge.kind_id == EdgeKind.IMPLEMENTS:
+        src = resolve_rust_owner(src, edge.file_path, st.rs_scope)
+    resolved = resolve_rust_target(tgt.removeprefix("rs:"), edge.file_path, st.rs_scope)
+    if edge.kind_id == EdgeKind.CALLS and resolved in st.rs_scope.module_sym_keys:
+        return None
+    return _rewrite_edge(edge, src, resolved)
+
+
 def _link_single_edge(edge: ExtractedEdge, st: RepoState) -> ExtractedEdge | None:
     src, tgt = edge.source_key, edge.target_key
     if edge.kind_id == EdgeKind.CONTAINS:
@@ -276,14 +285,11 @@ def _link_single_edge(edge: ExtractedEdge, st: RepoState) -> ExtractedEdge | Non
     if tgt.startswith(("doc_code:", "doc_test:", "doc_ref:", "doc_bare:")):
         resolved = _resolve_doc_target(tgt, st)
         return _rewrite_edge(edge, src, resolved) if resolved is not None else None
-    if tgt.startswith("py:"):
-        tgt = _resolve_py_for_file(tgt[3:], edge.file_path, st)
-        if edge.kind_id == EdgeKind.REFERENCES and tgt in st.py_file_key_set:
-            return None
-    else:
-        if edge.kind_id == EdgeKind.IMPLEMENTS:
-            src = resolve_rust_owner(src, edge.file_path, st.rs_scope)
-        tgt = resolve_rust_target(tgt.removeprefix("rs:"), edge.file_path, st.rs_scope)
+    if not tgt.startswith("py:"):
+        return _link_rust_edge(edge, src, tgt, st)
+    tgt = _resolve_py_for_file(tgt[3:], edge.file_path, st)
+    if edge.kind_id == EdgeKind.REFERENCES and tgt in st.py_file_key_set:
+        return None
     return _rewrite_edge(edge, src, tgt)
 
 

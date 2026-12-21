@@ -32,6 +32,7 @@ class RustScopeIndex:
     file_symbols: dict[str, dict[str, str]] = field(default_factory=dict)
     file_use_imports: dict[str, dict[str, str]] = field(default_factory=dict)
     all_sym_keys: set[str] = field(default_factory=set)
+    module_sym_keys: set[str] = field(default_factory=set)
 
 
 def _norm_crate(name: str) -> str:
@@ -90,7 +91,7 @@ def load_crate_deps(root: Path) -> dict[str, frozenset[str]]:
 def _record_short_name(
     short_map: dict[str, str | None], name: str, sym_key: str, kind_id: int
 ) -> None:
-    if kind_id == NodeKind.METHOD:
+    if kind_id in (NodeKind.METHOD, NodeKind.MODULE):
         return
     if name not in short_map:
         short_map[name] = sym_key
@@ -113,6 +114,8 @@ def _index_symbol(
             scope.crate_modules.setdefault(crate, {})[mod_prefix] = sym_key
         return
     scope.all_sym_keys.add(sym_key)
+    if kind_id == NodeKind.MODULE:
+        scope.module_sym_keys.add(sym_key)
     scope.crate_symbols.setdefault(crate, {})[qname] = sym_key
     file_map = scope.file_symbols.setdefault(file_path, {})
     file_map[name] = sym_key
