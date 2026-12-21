@@ -289,6 +289,9 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
         shift_code: pg.Col[Code] = pg.col(default="NIGHT")
         species_type_id: pg.Col[SpeciesType | None] = pg.col(default=None)
         primary_species_type_id: pg.Col[SpeciesType] = pg.col(default=SpeciesType.SAVANNA)
+        stored_species_type_id: pg.Col[SpeciesType] = pg.generated(
+            mode=pg.enums.GeneratedMode.STORED
+        )
         unbound: pg.Col[UnboundCode] = pg.col(default=UnboundCode.X)
         email: pg.Col[Annotated[str, pg.MaxLen(120)]] = pg.col(unique=True)
         balance: pg.Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col(default=Decimal("0.00"))
@@ -307,10 +310,14 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
         rank: pg.Col[int | None] = pg.col(default=None)
 
         @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.stored_species_type_id, pg.lit(SpeciesType.SAVANNA)),)
+
+        @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (
                 pg.ForeignKey(
-                    (cls.species_type_id,),
+                    (cls.stored_species_type_id,),
                     (SpeciesType.pk,),
                     on_delete=pg.enums.OnDelete.NO_ACTION,
                 ),
@@ -414,6 +421,23 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
                         (cls.species_type_id,),
                         (SpeciesType.pk,),
                         on_delete=pg.enums.OnDelete.NO_ACTION,
+                    ),
+                )
+
+    # 4b. Redundant table-level ForeignKey on an auto-FK TypeTable column fails as duplicate name.
+    with pytest.raises(pg.SchemaLintError, match="Duplicate constraint name"):
+
+        class DupAutoAndTableTypeFk(pg.Table, schema="public"):
+            dup_auto_and_table_type_fk_id: pg.Col[int] = pg.pk()
+            species_type_id: pg.Col[SpeciesType]
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.ForeignKey(
+                        (cls.species_type_id,),
+                        (SpeciesType.pk,),
+                        on_delete=pg.enums.OnDelete.RESTRICT,
                     ),
                 )
 

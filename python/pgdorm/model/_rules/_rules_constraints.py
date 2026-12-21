@@ -145,9 +145,8 @@ def _seed_one_column_inline_constraints(
         reject_virtual_generated_cols(cls_name, col.name, (col.name,), columns)
     if col.fk is not None:
         rfk = _fk_from_spec(table_name, col.name, col.fk)
-        if col.fk.ref_type_table is None:
-            assert rfk.name is not None
-            register_constraint_name(cls_name, table_name, rfk.name, bucket.seen_constraint_names)
+        assert rfk.name is not None
+        register_constraint_name(cls_name, table_name, rfk.name, bucket.seen_constraint_names)
         bucket.fks.append(rfk)
     if col.indexed:
         if col.pg_type == "jsonb":
