@@ -320,15 +320,5 @@ class PgdormStayMixin:
             out.append(f"{row.first_name} {row.last_name}")
         return out
 
-    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
-        assert self._pool is not None
-        out: list[str] = []
-        async with self._pool.transaction() as tx:
-            for _layer in range(3):
-                for gid in ids:
-                    row = await tx.one(pg.select(Guest).where(Guest.guest_id == gid))
-                    out.append(f"{row.first_name} {row.last_name}")
-        return out
-
 
 _PREP_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))

@@ -122,9 +122,6 @@ pub async fn run_measure_scenario(
         "point_lookup" => {
             measure_extended::measure_point_lookup(db, stats_db, scale, server_pids).await
         }
-        "identity_map_read" => {
-            measure_extended::measure_identity_map_read(db, stats_db, scale, server_pids).await
-        }
         "workflow_checkin" => {
             measure_extended::measure_workflow_checkin(db, stats_db, scale, server_pids).await
         }

@@ -276,16 +276,3 @@ class SaStayMixin:
                 assert row is not None
                 out.append(f"{row.first_name} {row.last_name}")
         return out
-
-    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
-        assert self._session_factory is not None
-        out: list[str] = []
-        kept: list[SaGuest] = []
-        async with self._session_factory() as s:
-            for _layer in range(3):
-                for gid in ids:
-                    row = await s.get(SaGuest, gid)
-                    assert row is not None
-                    kept.append(row)
-                    out.append(f"{row.first_name} {row.last_name}")
-        return out

@@ -1,4 +1,4 @@
-"""Worker runners for Workloads 12 & 13 (honest everyday ORM trade-offs)."""
+"""Worker runners for point lookups and multi-step workflows."""
 
 from typing import Any
 
@@ -100,54 +100,11 @@ async def run_point_lookup(
     return out
 
 
-async def run_identity_map_read(
-    adapter: OrmAdapter,
-    dsn: str,
-    schema: str,
-    cfg: ScaleConfig,
-    probes: ServerProbes,
-) -> dict[str, Any]:
-    """Workload 13: 3 layered service helpers fetching the same M PKs inside one transaction."""
-    ids = await _ensure_guests_seeded(adapter, cfg, cfg.identity_map_ids)
-    expected_len = len(ids) * 3
-
-    def verify(names: list[str]) -> None:
-        if len(names) != expected_len or any(not n for n in names):
-            msg = f"identity_map_read expected {expected_len} names, got {len(names)}"
-            raise AssertionError(msg)
-
-    async def op() -> list[str]:
-        return await adapter.repeated_pk_service_reads(ids)
-
-    native = await maybe_measure_native(adapter, "identity_map_read", cfg)
-    if native is not None:
-        work_d, mem_d = native["work"], native["memory"]
-    else:
-        work = await measure_work(
-            op,
-            verify=verify,
-            read_server_ms=probes.read_ms,
-            read_server_instr=probes.read_instr,
-            warmup=cfg.warmup,
-            repeats=cfg.repeats,
-        )
-        mem = await measure_memory(op, verify=verify, rows=expected_len)
-        work_d, mem_d = work.to_dict(), mem.to_dict()
-    wire = await measure_wire(adapter, dsn, schema, lambda a: a.repeated_pk_service_reads(ids))
-    return {
-        "work": work_d,
-        "memory": mem_d,
-        "wire": wire.to_dict(),
-    }
-
-
 TRADEOFF_SCENARIO_NAMES: tuple[str, ...] = (
     "point_lookup",
-    "identity_map_read",
     *WORKFLOW_SCENARIO_NAMES,
 )
 TRADEOFF_RUNNERS = {
     "point_lookup": run_point_lookup,
-    "identity_map_read": run_identity_map_read,
     **WORKFLOW_RUNNERS,
 }

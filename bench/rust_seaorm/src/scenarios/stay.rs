@@ -5,7 +5,7 @@ use crate::entities::stay::{
 use rust_decimal::Decimal;
 use sea_orm::{
     ColumnTrait, DatabaseConnection, EntityTrait, JoinType, LoaderTrait, QueryFilter, QueryOrder,
-    QuerySelect, RelationTrait, TransactionTrait,
+    QuerySelect, RelationTrait,
 };
 use std::collections::HashMap;
 
@@ -139,25 +139,5 @@ pub async fn point_lookup_guests(
             .ok_or_else(|| format!("guest {gid} not found"))?;
         out.push(format!("{} {}", row.first_name, row.last_name));
     }
-    Ok(out)
-}
-
-pub async fn repeated_pk_service_reads(
-    db: &DatabaseConnection,
-    ids: &[i64],
-) -> Result<Vec<String>, String> {
-    let mut out = Vec::with_capacity(ids.len() * 3);
-    let txn = db.begin().await.map_err(|e| e.to_string())?;
-    for _layer in 0..3 {
-        for &gid in ids {
-            let row = guest::Entity::find_by_id(gid)
-                .one(&txn)
-                .await
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| format!("guest {gid} not found"))?;
-            out.push(format!("{} {}", row.first_name, row.last_name));
-        }
-    }
-    txn.commit().await.map_err(|e| e.to_string())?;
     Ok(out)
 }
