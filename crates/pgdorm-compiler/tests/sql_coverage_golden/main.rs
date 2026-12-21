@@ -1,6 +1,8 @@
 //! Golden SQL and soundness invariant tests for structural SQL AST branch coverage.
 #![allow(clippy::unwrap_used, clippy::too_many_lines)]
 
+#[path = "../common/mod.rs"]
+mod common;
 #[macro_use]
 mod helpers;
 

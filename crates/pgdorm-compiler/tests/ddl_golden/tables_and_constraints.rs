@@ -2,66 +2,38 @@
 
 use pgdorm_compiler::{compile_create_extension, compile_ddl, DdlFk, DdlStmt};
 
+use crate::common::{plain_col, plain_create_table, plain_table};
 use crate::helpers::col;
 
 #[test]
 fn emits_create_table_and_auto_fk_index() {
     use pgdorm_compiler::compile_create_table;
     use pgdorm_ir::{
-        auto_fk_ident, auto_ix_ident, auto_pk_ident, ColumnDef, ForeignKeyDef, PgType,
-        ReferentialAction, TableDef,
+        auto_fk_ident, auto_ix_ident, auto_pk_ident, ForeignKeyDef, PgType, ReferentialAction,
     };
 
-    fn tcol(name: &str, pg_type: PgType, pk: bool, identity: bool) -> ColumnDef {
-        ColumnDef {
-            name: name.into(),
-            pg_type,
-            nullable: false,
-            primary_key: pk,
-            unique: false,
-            nulls_not_distinct: false,
-            identity,
-            is_discriminator: false,
-            default_sql: None,
-            generated: None,
-            collation: None,
-            comment: None,
-        }
-    }
-
-    let post = TableDef {
-        schema: None,
-        name: "posts".into(),
-        columns: vec![
-            tcol("id", PgType::Int8, true, true),
-            tcol("author_id", PgType::Int8, false, false),
-            tcol("title", PgType::Text, false, false),
+    let mut post = plain_table(
+        None,
+        "posts",
+        vec![
+            plain_col("id", PgType::Int8, true, true),
+            plain_col("author_id", PgType::Int8, false, false),
+            plain_col("title", PgType::Text, false, false),
         ],
-        foreign_keys: vec![ForeignKeyDef {
-            name: None,
-            columns: vec!["author_id".into()],
-            ref_schema: None,
-            ref_table: "users".into(),
-            ref_columns: vec!["id".into()],
-            on_delete: Some(ReferentialAction::Cascade),
-            auto_index: true,
-            deferrable: false,
-            initially_deferred: false,
-            enforced: true,
-            period: false,
-        }],
-        unique_constraints: vec![],
-        pk_order: vec![],
-        indexes: vec![],
-        temporal_constraints: vec![],
-        excludes: vec![],
-        checks: vec![],
-        partition_by: None,
-        external_partition: false,
-        temp_mode: None,
-        unlogged: false,
-        comment: None,
-    };
+    );
+    post.foreign_keys.push(ForeignKeyDef {
+        name: None,
+        columns: vec!["author_id".into()],
+        ref_schema: None,
+        ref_table: "users".into(),
+        ref_columns: vec!["id".into()],
+        on_delete: Some(ReferentialAction::Cascade),
+        auto_index: true,
+        deferrable: false,
+        initially_deferred: false,
+        enforced: true,
+        period: false,
+    });
 
     let stmts = compile_create_table(&post, Some("t_test"));
     let pk_name = auto_pk_ident("posts", &["id"]);
@@ -96,86 +68,69 @@ fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partiti
 ) -> Result<(), Box<dyn std::error::Error>> {
     use pgdorm_compiler::compile_create_table;
     use pgdorm_ir::{
-        ColumnDef, ExcludeConstraintDef, ForeignKeyDef, IndexDef, IndexMethod, PartitionSpec,
-        PartitionStrategy, PgType, RangeSubType, ReferentialAction, StorageParam, TableDef,
+        ExcludeConstraintDef, ForeignKeyDef, IndexDef, IndexMethod, PartitionSpec,
+        PartitionStrategy, PgType, RangeSubType, ReferentialAction, StorageParam,
     };
 
-    let tcol = |name: &str, pg_type: PgType, pk: bool| ColumnDef {
-        name: name.into(),
-        pg_type,
-        nullable: false,
-        primary_key: pk,
+    let mut booking = plain_table(
+        Some("dorm"),
+        "booking",
+        vec![
+            plain_col("booking_id", PgType::Int8, true, false),
+            plain_col("room_id", PgType::Int8, false, false),
+            plain_col("during", PgType::Range(RangeSubType::Date), false, false),
+            plain_col(
+                "embedding",
+                PgType::Custom("vector(1536)".into()),
+                false,
+                false,
+            ),
+            plain_col("active", PgType::Bool, false, false),
+        ],
+    );
+    booking.foreign_keys.push(ForeignKeyDef {
+        name: Some("fk_booking_room_slot".into()),
+        columns: vec!["room_id".into(), "during".into()],
+        ref_schema: Some("dorm".into()),
+        ref_table: "room_slot".into(),
+        ref_columns: vec!["room_id".into(), "during".into()],
+        on_delete: Some(ReferentialAction::Restrict),
+        auto_index: true,
+        deferrable: false,
+        initially_deferred: false,
+        enforced: true,
+        period: true,
+    });
+    booking.indexes.push(IndexDef {
+        name: "ix_booking_embedding_hnsw".into(),
+        columns: vec!["embedding".into()],
+        column_orders: vec![],
         unique: false,
         nulls_not_distinct: false,
-        identity: false,
-        is_discriminator: false,
-        default_sql: None,
-        generated: None,
-        collation: None,
-        comment: None,
-    };
-
-    let booking = TableDef {
-        schema: Some("dorm".into()),
-        name: "booking".into(),
-        columns: vec![
-            tcol("booking_id", PgType::Int8, true),
-            tcol("room_id", PgType::Int8, false),
-            tcol("during", PgType::Range(RangeSubType::Date), false),
-            tcol("embedding", PgType::Custom("vector(1536)".into()), false),
-            tcol("active", PgType::Bool, false),
+        where_sql: Some("active IS TRUE".into()),
+        method: IndexMethod::Custom("hnsw".into()),
+        opclasses: vec![Some("vector_cosine_ops".into())],
+        include: vec![],
+        exprs: vec![],
+        storage_params: vec![
+            StorageParam::new("m", "16")?,
+            StorageParam::new("ef_construction", "64")?,
         ],
-        pk_order: vec![],
-        foreign_keys: vec![ForeignKeyDef {
-            name: Some("fk_booking_room_slot".into()),
-            columns: vec!["room_id".into(), "during".into()],
-            ref_schema: Some("dorm".into()),
-            ref_table: "room_slot".into(),
-            ref_columns: vec!["room_id".into(), "during".into()],
-            on_delete: Some(ReferentialAction::Restrict),
-            auto_index: true,
-            deferrable: false,
-            initially_deferred: false,
-            enforced: true,
-            period: true,
-        }],
-        unique_constraints: vec![],
-        indexes: vec![IndexDef {
-            name: "ix_booking_embedding_hnsw".into(),
-            columns: vec!["embedding".into()],
-            column_orders: vec![],
-            unique: false,
-            nulls_not_distinct: false,
-            where_sql: Some("active IS TRUE".into()),
-            method: IndexMethod::Custom("hnsw".into()),
-            opclasses: vec![Some("vector_cosine_ops".into())],
-            include: vec![],
-            exprs: vec![],
-            storage_params: vec![
-                StorageParam::new("m", "16")?,
-                StorageParam::new("ef_construction", "64")?,
-            ],
-        }],
-        temporal_constraints: vec![],
-        excludes: vec![ExcludeConstraintDef {
-            name: "ex_booking_room_during".into(),
-            using: IndexMethod::Gist,
-            elements: vec![
-                ("room_id".into(), "=".into()),
-                ("during".into(), "&&".into()),
-            ],
-            where_sql: Some("active IS TRUE".into()),
-        }],
-        checks: vec![],
-        partition_by: Some(PartitionSpec {
-            strategy: PartitionStrategy::Range,
-            columns: vec!["booking_id".into()],
-        }),
-        external_partition: true,
-        temp_mode: None,
-        unlogged: false,
-        comment: None,
-    };
+    });
+    booking.excludes.push(ExcludeConstraintDef {
+        name: "ex_booking_room_during".into(),
+        using: IndexMethod::Gist,
+        elements: vec![
+            ("room_id".into(), "=".into()),
+            ("during".into(), "&&".into()),
+        ],
+        where_sql: Some("active IS TRUE".into()),
+    });
+    booking.partition_by = Some(PartitionSpec {
+        strategy: PartitionStrategy::Range,
+        columns: vec!["booking_id".into()],
+    });
+    booking.external_partition = true;
 
     let stmts = compile_create_table(&booking, Some("dorm"));
     assert_eq!(stmts.len(), 3);
@@ -250,58 +205,60 @@ fn compiles_alter_table_add_period_fk_and_add_exclude() {
 
 #[test]
 fn compiles_create_table_explicit_primary_key_name() {
-    let ct = compile_ddl(&DdlStmt::CreateTable {
-        schema: "dorm".into(),
-        name: "guest".into(),
-        columns: vec![col("guest_id", "bigint"), col("name", "text")],
-        primary_key_name: Some("pk_guest_custom".into()),
-        pk_columns: vec!["guest_id".into()],
-        uniques: vec![],
-        temporals: vec![],
-        excludes: vec![],
-        fks: vec![],
-        checks: vec![],
-        partition_by: None,
-        unlogged: false,
-    });
+    let mut ct_stmt = plain_create_table(
+        "dorm",
+        "guest",
+        vec![col("guest_id", "bigint"), col("name", "text")],
+        &["guest_id"],
+    );
+    if let DdlStmt::CreateTable {
+        ref mut primary_key_name,
+        ..
+    } = ct_stmt
+    {
+        *primary_key_name = Some("pk_guest_custom".into());
+    }
+    let ct = compile_ddl(&ct_stmt);
     assert!(
         ct.contains("CONSTRAINT pk_guest_custom PRIMARY KEY (guest_id)"),
         "{ct}"
     );
 
-    let ct_quoted = compile_ddl(&DdlStmt::CreateTable {
-        schema: "dorm".into(),
-        name: "guest".into(),
-        columns: vec![col("guest_id", "bigint")],
-        primary_key_name: Some("GuestPK".into()),
-        pk_columns: vec!["guest_id".into()],
-        uniques: vec![],
-        temporals: vec![],
-        excludes: vec![],
-        fks: vec![],
-        checks: vec![],
-        partition_by: None,
-        unlogged: false,
-    });
+    let mut ct_q_stmt = plain_create_table(
+        "dorm",
+        "guest",
+        vec![col("guest_id", "bigint")],
+        &["guest_id"],
+    );
+    if let DdlStmt::CreateTable {
+        ref mut primary_key_name,
+        ..
+    } = ct_q_stmt
+    {
+        *primary_key_name = Some("GuestPK".into());
+    }
+    let ct_quoted = compile_ddl(&ct_q_stmt);
     assert!(
         ct_quoted.contains("CONSTRAINT \"GuestPK\" PRIMARY KEY (guest_id)"),
         "{ct_quoted}"
     );
 
-    let ct_unlogged = compile_ddl(&DdlStmt::CreateTable {
-        schema: "public".into(),
-        name: "kv_cache".into(),
-        columns: vec![col("kv_cache_id", "bigint"), col("cache_key", "text")],
-        primary_key_name: None,
-        pk_columns: vec!["kv_cache_id".into()],
-        uniques: vec![("uq_kv_cache_key".into(), vec!["cache_key".into()], false)],
-        temporals: vec![],
-        excludes: vec![],
-        fks: vec![],
-        checks: vec![],
-        partition_by: None,
-        unlogged: true,
-    });
+    let mut ct_u_stmt = plain_create_table(
+        "public",
+        "kv_cache",
+        vec![col("kv_cache_id", "bigint"), col("cache_key", "text")],
+        &["kv_cache_id"],
+    );
+    if let DdlStmt::CreateTable {
+        ref mut uniques,
+        ref mut unlogged,
+        ..
+    } = ct_u_stmt
+    {
+        *uniques = vec![("uq_kv_cache_key".into(), vec!["cache_key".into()], false)];
+        *unlogged = true;
+    }
+    let ct_unlogged = compile_ddl(&ct_u_stmt);
     assert!(
         ct_unlogged.starts_with("CREATE UNLOGGED TABLE IF NOT EXISTS public.kv_cache ("),
         "{ct_unlogged}"

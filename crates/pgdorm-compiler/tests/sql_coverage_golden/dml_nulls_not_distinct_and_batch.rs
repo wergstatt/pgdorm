@@ -1,77 +1,77 @@
 //! DML NULLS NOT DISTINCT, RETURNING post-images, and INSERT MANY tests.
 
 use pgdorm_compiler::{
-    compile_coverage_probe, BinOp, Expr, InsertFromSelectStmt, InsertManyStmt, InsertStmt,
-    InsertValue, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource,
-    MergeStmt, MergeValue, OnConflict, OnConflictAction, ProbeSkipReason, QueryAst, ReturningItem,
-    SqlBranchKind, UpdateStmt, UpdateValue,
+    compile_coverage_probe, BinOp, Expr, InsertFromSelectStmt, InsertStmt, InsertValue,
+    MergeAction, MergeMatchKind, MergeReturningItem, MergeValue, OnConflict, OnConflictAction,
+    ProbeSkipReason, QueryAst, ReturningItem, SqlBranchKind, UpdateValue,
 };
 use pgdorm_ir::{PgType, Value};
 
-use crate::helpers::{base_select, col, dorm_schema, func};
+use crate::common::{
+    bin, insert_many_stmt, merge_clause, merge_stmt, p_i32, p_i64, p_text, qcol, src_col,
+    temp_merge_source, ucol, update_stmt,
+};
+use crate::helpers::{base_select, dorm_schema, func};
+
+fn room_insert_many(
+    name_vals: Vec<Value>,
+    id_vals: Vec<Value>,
+    defaults: Vec<Option<(Vec<bool>, Option<String>)>>,
+    on_conflict: Option<OnConflict>,
+    returning: Vec<ReturningItem>,
+) -> QueryAst {
+    let mut im = insert_many_stmt(
+        Some("dorm"),
+        "room",
+        &["room_id", "name"],
+        vec![PgType::Int8, PgType::Text],
+        vec![id_vals, name_vals],
+    );
+    im.column_defaults = defaults;
+    im.on_conflict = on_conflict;
+    im.returning = returning;
+    QueryAst::InsertMany(Box::new(im))
+}
 
 #[test]
 fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
     let schema = dorm_schema();
-    let i32_p = |n: i32| Expr::Param {
-        value: Value::Int4(n),
-        pg_type: PgType::Int4,
-    };
-    let txt_p = |s: &str| Expr::Param {
-        value: Value::Text(s.into()),
-        pg_type: PgType::Text,
-    };
     let ret_case = |col_name: &str| ReturningItem::Expr {
         expr: Expr::Case {
             whens: vec![(
-                Expr::Binary {
-                    left: Box::new(col(Some("room"), col_name)),
-                    op: BinOp::Gt,
-                    right: Box::new(i32_p(50)),
-                },
-                txt_p("hi"),
+                bin(qcol("room", col_name), BinOp::Gt, p_i32(50)),
+                p_text("hi"),
             )],
-            else_expr: Some(Box::new(txt_p("lo"))),
+            else_expr: Some(Box::new(p_text("lo"))),
         },
         alias: None,
     };
 
-    // 1) UPDATE ... RETURNING post-image (Param + Expr sets + EqIsTrue/And/Or/Not coverage).
-    let upd = QueryAst::Update(Box::new(UpdateStmt {
-        schema: Some("dorm".into()),
-        table: "room".into(),
-        table_alias: None,
-        sets: vec![
+    // 1) UPDATE ... RETURNING post-image
+    let upd = QueryAst::Update(Box::new(update_stmt(
+        Some("dorm"),
+        "room",
+        vec![
             (
                 "capacity".into(),
                 UpdateValue::Param(Value::Int4(100), PgType::Int4),
             ),
             (
                 "notes".into(),
-                UpdateValue::Expr(func(
-                    "coalesce",
-                    vec![col(Some("room"), "notes"), txt_p("n")],
-                )),
+                UpdateValue::Expr(func("coalesce", vec![qcol("room", "notes"), p_text("n")])),
             ),
         ],
-        from: Vec::new(),
-        filter: Some(Expr::Binary {
-            left: Box::new(col(Some("room"), "room_id")),
-            op: BinOp::Eq,
-            right: Box::new(i32_p(1)),
-        }),
-        returning: vec![
+        Some(bin(qcol("room", "room_id"), BinOp::Eq, p_i32(1))),
+        vec![
             ret_case("capacity"),
             ReturningItem::Expr {
-                expr: func("nullif", vec![col(Some("room"), "notes"), txt_p("x")]),
+                expr: func("nullif", vec![qcol("room", "notes"), p_text("x")]),
                 alias: None,
             },
         ],
-        tag: None,
-        origin: None,
-    }));
-    let p_upd = compile_coverage_probe(&upd, &schema).unwrap();
-    assert!(p_upd
+    )));
+    assert!(compile_coverage_probe(&upd, &schema)
+        .unwrap()
         .probe_query
         .as_ref()
         .unwrap()
@@ -86,7 +86,7 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
         values: vec![
             InsertValue::Param(Value::Int8(1), PgType::Int8),
             InsertValue::ParamSlot("cap".into(), PgType::Int4),
-            InsertValue::Expr(txt_p("hi")),
+            InsertValue::Expr(p_text("hi")),
         ],
         on_conflict: None,
         returning: vec![
@@ -94,9 +94,9 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
             ret_case("unlisted_col"),
             ReturningItem::Expr {
                 expr: Expr::Between {
-                    expr: Box::new(col(Some("room"), "capacity")),
-                    low: Box::new(i32_p(0)),
-                    high: Box::new(i32_p(99)),
+                    expr: Box::new(qcol("room", "capacity")),
+                    low: Box::new(p_i32(0)),
+                    high: Box::new(p_i32(99)),
                     negated: false,
                 },
                 alias: None,
@@ -104,40 +104,39 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
             ReturningItem::Expr {
                 expr: Expr::Tuple(vec![Expr::AtTimeZone {
                     expr: Box::new(Expr::Cast {
-                        expr: Box::new(col(Some("room"), "notes")),
+                        expr: Box::new(qcol("room", "notes")),
                         pg_type: PgType::Text,
                     }),
-                    tz: Box::new(txt_p("UTC")),
+                    tz: Box::new(p_text("UTC")),
                 }]),
                 alias: None,
             },
         ],
         tag: None,
     }));
-    let p_ir = compile_coverage_probe(&ins_ret, &schema).unwrap();
-    assert!(p_ir
+    assert!(compile_coverage_probe(&ins_ret, &schema)
+        .unwrap()
         .branches
         .iter()
         .any(|b| b.kind == SqlBranchKind::CaseArm));
 
-    let im_ret = QueryAst::InsertMany(Box::new(InsertManyStmt {
-        schema: Some("dorm".into()),
-        table: "room".into(),
-        columns: vec!["room_id".into(), "capacity".into()],
-        column_types: vec![PgType::Int8, PgType::Int4],
-        column_arrays: vec![vec![Value::Int8(1)], vec![Value::Int4(100)]],
-        column_defaults: Vec::new(),
-        on_conflict: None,
-        returning: vec![ret_case("capacity")],
-        tag: None,
-    }));
-    let p_imr = compile_coverage_probe(&im_ret, &schema).unwrap();
-    assert!(p_imr
-        .probe_query
-        .as_ref()
-        .unwrap()
-        .sql
-        .contains("FROM _cov_msrc_0 AS s"));
+    let mut im_ret = insert_many_stmt(
+        Some("dorm"),
+        "room",
+        &["room_id", "capacity"],
+        vec![PgType::Int8, PgType::Int4],
+        vec![vec![Value::Int8(1)], vec![Value::Int4(100)]],
+    );
+    im_ret.returning = vec![ret_case("capacity")];
+    assert!(
+        compile_coverage_probe(&QueryAst::InsertMany(Box::new(im_ret)), &schema)
+            .unwrap()
+            .probe_query
+            .as_ref()
+            .unwrap()
+            .sql
+            .contains("FROM _cov_msrc_0 AS s")
+    );
 
     let ifs_ret = QueryAst::InsertFromSelect(Box::new(InsertFromSelectStmt {
         schema: Some("dorm".into()),
@@ -148,15 +147,15 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
         returning: vec![ret_case("capacity")],
         tag: None,
     }));
-    let p_ifsr = compile_coverage_probe(&ifs_ret, &schema).unwrap();
-    assert!(p_ifsr
+    assert!(compile_coverage_probe(&ifs_ret, &schema)
+        .unwrap()
         .probe_query
         .as_ref()
         .unwrap()
         .sql
         .contains("FROM _cov_ssrc_0 AS s"));
 
-    // 3) ON CONFLICT on nullable column `notes` (NULLS NOT DISTINCT check + RETURNING across DO NOTHING / DO UPDATE / DO SELECT).
+    // 3) ON CONFLICT on nullable column `notes` (NULLS NOT DISTINCT check + RETURNING).
     for action in [
         OnConflictAction::DoNothing,
         OnConflictAction::DoSelect { lock: None },
@@ -165,288 +164,223 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
                 "capacity".into(),
                 UpdateValue::Expr(Expr::Excluded("capacity".into())),
             )],
-            where_clause: Some(Box::new(Expr::Binary {
-                left: Box::new(col(Some("room"), "capacity")),
-                op: BinOp::Lt,
-                right: Box::new(Expr::Excluded("capacity".into())),
-            })),
+            where_clause: Some(Box::new(bin(
+                qcol("room", "capacity"),
+                BinOp::Lt,
+                Expr::Excluded("capacity".into()),
+            ))),
         },
     ] {
-        let im_nnd = QueryAst::InsertMany(Box::new(InsertManyStmt {
-            schema: Some("dorm".into()),
-            table: "room".into(),
-            columns: vec!["notes".into(), "capacity".into()],
-            column_types: vec![PgType::Text, PgType::Int4],
-            column_arrays: vec![
+        let mut im_nnd = insert_many_stmt(
+            Some("dorm"),
+            "room",
+            &["notes", "capacity"],
+            vec![PgType::Text, PgType::Int4],
+            vec![
                 vec![Value::Null, Value::Null],
                 vec![Value::Int4(10), Value::Int4(20)],
             ],
-            column_defaults: Vec::new(),
-            on_conflict: Some(OnConflict {
-                target_columns: vec!["notes".into()],
-                action,
-            }),
-            returning: vec![ret_case("capacity")],
-            tag: None,
-        }));
-        let p_nnd = compile_coverage_probe(&im_nnd, &schema).unwrap();
+        );
+        im_nnd.on_conflict = Some(OnConflict {
+            target_columns: vec!["notes".into()],
+            action,
+        });
+        im_nnd.returning = vec![ret_case("capacity")];
+        let p_nnd =
+            compile_coverage_probe(&QueryAst::InsertMany(Box::new(im_nnd)), &schema).unwrap();
         let sql = &p_nnd.probe_query.as_ref().unwrap().sql;
-        assert!(sql.contains("indnullsnotdistinct"));
-        assert!(sql.contains("IS NOT DISTINCT FROM"));
+        assert!(sql.contains("indnullsnotdistinct") && sql.contains("IS NOT DISTINCT FROM"));
     }
 
-    // 4) MERGE RETURNING: (Update + DoNothing), (Delete + Insert + merge_action()), (DoNothing + DoNothing).
+    // 4) MERGE RETURNING across action combinations.
     for clauses in [
         vec![
-            MergeClause {
-                kind: MergeMatchKind::Matched,
-                condition: None,
-                action: MergeAction::Update {
+            merge_clause(
+                MergeMatchKind::Matched,
+                None,
+                MergeAction::Update {
                     sets: vec![
-                        ("notes".into(), MergeValue::Expr(txt_p("VIP"))),
-                        ("capacity".into(), MergeValue::SourceCol("capacity".into())),
+                        ("notes".into(), MergeValue::Expr(p_text("VIP"))),
+                        src_col("capacity"),
                     ],
                 },
-            },
-            MergeClause {
-                kind: MergeMatchKind::NotMatchedByTarget,
-                condition: None,
-                action: MergeAction::DoNothing,
-            },
+            ),
+            merge_clause(
+                MergeMatchKind::NotMatchedByTarget,
+                None,
+                MergeAction::DoNothing,
+            ),
         ],
         vec![
-            MergeClause {
-                kind: MergeMatchKind::Matched,
-                condition: None,
-                action: MergeAction::Delete,
-            },
-            MergeClause {
-                kind: MergeMatchKind::NotMatchedByTarget,
-                condition: None,
-                action: MergeAction::Insert {
-                    columns: vec![("notes".into(), MergeValue::SourceCol("notes".into()))],
+            merge_clause(MergeMatchKind::Matched, None, MergeAction::Delete),
+            merge_clause(
+                MergeMatchKind::NotMatchedByTarget,
+                None,
+                MergeAction::Insert {
+                    columns: vec![src_col("notes")],
                 },
-            },
+            ),
         ],
         vec![
-            MergeClause {
-                kind: MergeMatchKind::Matched,
-                condition: None,
-                action: MergeAction::DoNothing,
-            },
-            MergeClause {
-                kind: MergeMatchKind::NotMatchedByTarget,
-                condition: None,
-                action: MergeAction::DoNothing,
-            },
+            merge_clause(MergeMatchKind::Matched, None, MergeAction::DoNothing),
+            merge_clause(
+                MergeMatchKind::NotMatchedByTarget,
+                None,
+                MergeAction::DoNothing,
+            ),
         ],
     ] {
-        let mg = QueryAst::Merge(Box::new(MergeStmt {
-            target_schema: Some("dorm".into()),
-            target_table: "room".into(),
-            source: MergeSource::Table {
-                schema: None,
-                table: "staging".into(),
-                is_temp: true,
-            },
-            on: vec![("room_id".into(), "room_id".into())],
-            on_never: false,
-            target_filter: None,
+        let mut mg = merge_stmt(
+            Some("dorm"),
+            "room",
+            temp_merge_source("staging"),
+            &[("room_id", "room_id")],
             clauses,
-            returning: vec![MergeReturningItem::Expr {
-                expr: Expr::Case {
-                    whens: vec![(
-                        Expr::Binary {
-                            left: Box::new(func("merge_action", Vec::new())),
-                            op: BinOp::Eq,
-                            right: Box::new(txt_p("UPDATE")),
-                        },
-                        col(Some("room"), "notes"),
-                    )],
-                    else_expr: Some(Box::new(txt_p("other"))),
-                },
-                alias: None,
-            }],
-            tag: None,
-        }));
-        let p_mg = compile_coverage_probe(&mg, &schema).unwrap();
-        assert!(p_mg.probe_query.is_some());
+        );
+        mg.returning = vec![MergeReturningItem::Expr {
+            expr: Expr::Case {
+                whens: vec![(
+                    bin(
+                        func("merge_action", Vec::new()),
+                        BinOp::Eq,
+                        p_text("UPDATE"),
+                    ),
+                    qcol("room", "notes"),
+                )],
+                else_expr: Some(Box::new(p_text("other"))),
+            },
+            alias: None,
+        }];
+        assert!(
+            compile_coverage_probe(&QueryAst::Merge(Box::new(mg)), &schema)
+                .unwrap()
+                .probe_query
+                .is_some()
+        );
     }
 }
 
 #[test]
 fn insert_many_column_defaults_unnest_values_and_volatility() {
     let schema = dorm_schema();
-    // 1) Mixed default SQL expression in unnest mode emits CASE WHEN u.p{i} THEN u.c{i} ELSE ({def}) END.
-    let ins_unnest = InsertManyStmt {
-        schema: Some("dorm".into()),
-        table: "room".into(),
-        columns: vec!["room_id".into(), "name".into()],
-        column_types: vec![PgType::Int8, PgType::Text],
-        column_arrays: vec![
-            vec![Value::Int8(1), Value::Int8(2)],
-            vec![Value::Text("A".into()), Value::Null],
-        ],
-        column_defaults: vec![
+    let do_nothing = || {
+        Some(OnConflict {
+            target_columns: vec!["room_id".into()],
+            action: OnConflictAction::DoNothing,
+        })
+    };
+    let ids = || vec![Value::Int8(1), Value::Int8(2)];
+    let names = || vec![Value::Text("A".into()), Value::Null];
+
+    // 1) Mixed default SQL expression in unnest mode.
+    let ins_unnest = room_insert_many(
+        names(),
+        ids(),
+        vec![
             None,
             Some((vec![true, false], Some("'default_room'::text".into()))),
         ],
-        on_conflict: Some(OnConflict {
-            target_columns: vec!["room_id".into()],
-            action: OnConflictAction::DoNothing,
-        }),
-        returning: vec![],
-        tag: None,
-    };
-    let p_unnest =
-        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_unnest)), &schema).unwrap();
-    let sql_unnest = &p_unnest.probe_query.as_ref().unwrap().sql;
-    assert!(
-        sql_unnest.contains("CASE WHEN u.p1 THEN u.c1 ELSE ('default_room'::text) END AS name"),
-        "expected CASE WHEN default mask in unnest CTE:\n{sql_unnest}"
+        do_nothing(),
+        vec![],
     );
-    assert!(
-        sql_unnest.contains("AS u(c0, c1, p1, _cov_ord)"),
-        "expected bool mask column in unnest alias:\n{sql_unnest}"
-    );
+    let sql_unnest = compile_coverage_probe(&ins_unnest, &schema)
+        .unwrap()
+        .probe_query
+        .unwrap()
+        .sql;
+    assert!(sql_unnest.contains("CASE WHEN u.p1 THEN u.c1 ELSE ('default_room'::text) END AS name"));
+    assert!(sql_unnest.contains("AS u(c0, c1, p1, _cov_ord)"));
 
-    // 2) Mixed default SQL expression in VALUES mode (triggered by array column) emits ({def})::<ty>.
-    let ins_values = InsertManyStmt {
-        schema: Some("dorm".into()),
-        table: "room".into(),
-        columns: vec!["room_id".into(), "tags".into(), "name".into()],
-        column_types: vec![
+    // 2) Mixed default SQL expression in VALUES mode (triggered by array column).
+    let mut ins_values = insert_many_stmt(
+        Some("dorm"),
+        "room",
+        &["room_id", "tags", "name"],
+        vec![
             PgType::Int8,
             PgType::Array(Box::new(PgType::Text)),
             PgType::Text,
         ],
-        column_arrays: vec![
-            vec![Value::Int8(1), Value::Int8(2)],
+        vec![
+            ids(),
             vec![
                 Value::Array(PgType::Text, vec![Value::Text("x".into())]),
                 Value::Array(PgType::Text, vec![]),
             ],
-            vec![Value::Text("A".into()), Value::Null],
+            names(),
         ],
-        column_defaults: vec![
-            None,
-            None,
-            Some((vec![true, false], Some("lower('VIP')".into()))),
-        ],
-        on_conflict: Some(OnConflict {
-            target_columns: vec!["room_id".into()],
-            action: OnConflictAction::DoNothing,
-        }),
-        returning: vec![],
-        tag: None,
-    };
-    let p_values =
-        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_values)), &schema).unwrap();
-    let sql_values = &p_values.probe_query.as_ref().unwrap().sql;
-    assert!(
-        sql_values.contains("(lower('VIP'))::TEXT"),
-        "expected typed default expr in VALUES CTE:\n{sql_values}"
     );
+    ins_values.column_defaults = vec![
+        None,
+        None,
+        Some((vec![true, false], Some("lower('VIP')".into()))),
+    ];
+    ins_values.on_conflict = do_nothing();
+    let sql_values = compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_values)), &schema)
+        .unwrap()
+        .probe_query
+        .unwrap()
+        .sql;
+    assert!(sql_values.contains("(lower('VIP'))::TEXT"));
 
-    // 3) Volatile default callee (e.g. uuidv7() / nextval(...)) is rejected as VolatileFunction,
-    //    while string literals containing "random()" and SQL keywords CAST/COALESCE are allowed.
-    let ins_vol = InsertManyStmt {
-        schema: Some("dorm".into()),
-        table: "room".into(),
-        columns: vec!["room_id".into(), "name".into()],
-        column_types: vec![PgType::Int8, PgType::Text],
-        column_arrays: vec![
-            vec![Value::Int8(1), Value::Int8(2)],
-            vec![Value::Text("A".into()), Value::Null],
-        ],
-        column_defaults: vec![
+    // 3) Volatile default rejected; string literal containing "random()" + CAST/COALESCE allowed.
+    let ins_vol = room_insert_many(
+        names(),
+        ids(),
+        vec![
             None,
             Some((vec![true, false], Some("uuidv7()::text".into()))),
         ],
-        on_conflict: None,
-        returning: vec![],
-        tag: None,
-    };
+        None,
+        vec![],
+    );
     assert_eq!(
-        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_vol)), &schema).unwrap_err(),
+        compile_coverage_probe(&ins_vol, &schema).unwrap_err(),
         ProbeSkipReason::VolatileFunction("uuidv7".into())
     );
 
-    let ins_lit_kw = InsertManyStmt {
-        schema: Some("dorm".into()),
-        table: "room".into(),
-        columns: vec!["room_id".into(), "name".into()],
-        column_types: vec![PgType::Int8, PgType::Text],
-        column_arrays: vec![
-            vec![Value::Int8(1), Value::Int8(2)],
-            vec![Value::Text("A".into()), Value::Null],
-        ],
-        column_defaults: vec![
+    let ins_lit_kw = room_insert_many(
+        names(),
+        ids(),
+        vec![
             None,
             Some((
                 vec![true, false],
                 Some("COALESCE(CAST('random()' AS varchar(32)), 'x'::varchar(10))".into()),
             )),
         ],
-        on_conflict: None,
-        returning: vec![],
-        tag: None,
-    };
-    assert!(compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_lit_kw)), &schema).is_ok());
+        None,
+        vec![],
+    );
+    assert!(compile_coverage_probe(&ins_lit_kw, &schema).is_ok());
 
-    // 4) Omitted server-managed default (`Some((provided, None))`) referenced in ON CONFLICT or
-    //    RETURNING marks query unprobeable.
-    let ins_srv_conflict = InsertManyStmt {
-        schema: Some("dorm".into()),
-        table: "room".into(),
-        columns: vec!["room_id".into(), "name".into()],
-        column_types: vec![PgType::Int8, PgType::Text],
-        column_arrays: vec![
-            vec![Value::Int8(1), Value::Null],
-            vec![Value::Text("A".into()), Value::Text("B".into())],
-        ],
-        column_defaults: vec![Some((vec![true, false], None)), None],
-        on_conflict: Some(OnConflict {
-            target_columns: vec!["room_id".into()],
-            action: OnConflictAction::DoNothing,
-        }),
-        returning: vec![],
-        tag: None,
-    };
+    // 4) Omitted server-managed default referenced in ON CONFLICT or RETURNING marks unprobeable.
+    let srv_ids = || vec![Value::Int8(1), Value::Null];
+    let srv_names = || vec![Value::Text("A".into()), Value::Text("B".into())];
+    let ins_srv_conflict = room_insert_many(
+        srv_names(),
+        srv_ids(),
+        vec![Some((vec![true, false], None)), None],
+        do_nothing(),
+        vec![],
+    );
     assert!(matches!(
-        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_srv_conflict)), &schema)
-            .unwrap_err(),
+        compile_coverage_probe(&ins_srv_conflict, &schema).unwrap_err(),
         ProbeSkipReason::UnsupportedSql(_)
     ));
 
-    let ins_srv_ret = InsertManyStmt {
-        schema: Some("dorm".into()),
-        table: "room".into(),
-        columns: vec!["room_id".into(), "name".into()],
-        column_types: vec![PgType::Int8, PgType::Text],
-        column_arrays: vec![
-            vec![Value::Int8(1), Value::Null],
-            vec![Value::Text("A".into()), Value::Text("B".into())],
-        ],
-        column_defaults: vec![Some((vec![true, false], None)), None],
-        on_conflict: None,
-        returning: vec![ReturningItem::Expr {
-            expr: func(
-                "coalesce",
-                vec![
-                    col(None, "room_id"),
-                    Expr::Param {
-                        value: Value::Int8(0),
-                        pg_type: PgType::Int8,
-                    },
-                ],
-            ),
+    let ins_srv_ret = room_insert_many(
+        srv_names(),
+        srv_ids(),
+        vec![Some((vec![true, false], None)), None],
+        None,
+        vec![ReturningItem::Expr {
+            expr: func("coalesce", vec![ucol("room_id"), p_i64(0)]),
             alias: Some("rid".into()),
         }],
-        tag: None,
-    };
+    );
     assert!(matches!(
-        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_srv_ret)), &schema).unwrap_err(),
+        compile_coverage_probe(&ins_srv_ret, &schema).unwrap_err(),
         ProbeSkipReason::UnsupportedSql(_)
     ));
 }

@@ -2,29 +2,22 @@
 
 use pgdorm_compiler::{compile_ddl, DdlStmt};
 
+use crate::common::{plain_col, plain_create_table, plain_table};
 use crate::helpers::col;
 
 #[test]
 fn compiles_column_collations_and_collation_ddl() -> Result<(), Box<dyn std::error::Error>> {
     use pgdorm_compiler::{compile_create_table, compile_ddl_checked};
-    use pgdorm_ir::{ColumnDef, IrError, PgType, TableDef};
+    use pgdorm_ir::{IrError, PgType};
 
     let mut name_col = col("name", "text");
     name_col.collation = Some("dorm.case_insensitive".into());
-    let ct = compile_ddl_checked(&DdlStmt::CreateTable {
-        schema: "dorm".into(),
-        name: "guest".into(),
-        columns: vec![col("guest_id", "bigint"), name_col],
-        primary_key_name: None,
-        pk_columns: vec!["guest_id".into()],
-        uniques: vec![],
-        temporals: vec![],
-        excludes: vec![],
-        fks: vec![],
-        checks: vec![],
-        partition_by: None,
-        unlogged: false,
-    })?;
+    let ct = compile_ddl_checked(&plain_create_table(
+        "dorm",
+        "guest",
+        vec![col("guest_id", "bigint"), name_col],
+        &["guest_id"],
+    ))?;
     assert!(
         ct.contains("name TEXT COLLATE dorm.case_insensitive NOT NULL"),
         "{ct}"
@@ -42,36 +35,9 @@ fn compiles_column_collations_and_collation_ddl() -> Result<(), Box<dyn std::err
         "ALTER TABLE dorm.guest\n  ADD COLUMN label TEXT COLLATE \"en-US\" NOT NULL"
     );
 
-    let tbl = TableDef {
-        schema: Some("dorm".into()),
-        name: "guest".into(),
-        columns: vec![ColumnDef {
-            name: "email".into(),
-            pg_type: PgType::Text,
-            nullable: false,
-            primary_key: false,
-            unique: false,
-            nulls_not_distinct: false,
-            identity: false,
-            is_discriminator: false,
-            default_sql: None,
-            generated: None,
-            collation: Some("dorm.\"CaseInsensitive\"".into()),
-            comment: None,
-        }],
-        pk_order: vec![],
-        foreign_keys: vec![],
-        unique_constraints: vec![],
-        indexes: vec![],
-        temporal_constraints: vec![],
-        excludes: vec![],
-        checks: vec![],
-        partition_by: None,
-        external_partition: false,
-        temp_mode: None,
-        unlogged: false,
-        comment: None,
-    };
+    let mut email_col = plain_col("email", PgType::Text, false, false);
+    email_col.collation = Some("dorm.\"CaseInsensitive\"".into());
+    let tbl = plain_table(Some("dorm"), "guest", vec![email_col]);
     let table_sql = compile_create_table(&tbl, None);
     assert!(
         table_sql[0].contains("email TEXT COLLATE dorm.\"CaseInsensitive\" NOT NULL"),
@@ -90,20 +56,12 @@ fn compiles_column_collations_and_collation_ddl() -> Result<(), Box<dyn std::err
         Err(IrError::InvalidCollation { .. })
     ));
     assert!(matches!(
-        compile_ddl_checked(&DdlStmt::CreateTable {
-            schema: "dorm".into(),
-            name: "guest".into(),
-            columns: vec![bad_col.clone()],
-            primary_key_name: None,
-            pk_columns: vec![],
-            uniques: vec![],
-            temporals: vec![],
-            excludes: vec![],
-            fks: vec![],
-            checks: vec![],
-            partition_by: None,
-            unlogged: false,
-        }),
+        compile_ddl_checked(&plain_create_table(
+            "dorm",
+            "guest",
+            vec![bad_col.clone()],
+            &[]
+        )),
         Err(IrError::InvalidCollation { .. })
     ));
     let safe_fallback = compile_ddl(&DdlStmt::AddColumn {
