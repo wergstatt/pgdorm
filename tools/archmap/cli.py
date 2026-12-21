@@ -11,19 +11,25 @@ from archmap.metrics import budget_violations, load_budget, render_budget
 from archmap.paths import BUDGET_TOML, SNAPSHOT_JSON, rel
 from archmap.rustgraph import cargo_available, cargo_modules_available
 from archmap.snapshot import build, drift, dump
-from archmap.svg import digest, graphviz_available, render, stamp
+from archmap.svg import digest, graphviz_available, render, stamp, stamp_text
 from docsgen.sync import sync
 
 
+def _is_stale(d: Diagram) -> bool:
+    built = d.build()
+    expected = stamp_text(built) if d.kind == "svg" else digest(built)
+    return stamp(d.path) != expected
+
+
 def stale_diagrams(*, rust_modules: bool) -> list[str]:
-    """Diagrams whose committed SVG was rendered from a different DOT source."""
+    """Diagrams whose committed SVG was rendered from a different source."""
     stale: list[str] = []
     for d in DIAGRAMS:
         if d.source == "cargo-modules" and not rust_modules:
             continue
         if d.source == "cargo" and not cargo_available():
             continue
-        if stamp(d.path) != digest(d.build()):
+        if _is_stale(d):
             stale.append(rel(d.path))
     return stale
 
@@ -55,10 +61,12 @@ def _update(
         print("archmap: cargo-modules not found; keeping the Rust module maps as they are")
     targets: list[Diagram] = [d for d in DIAGRAMS if d.source != "cargo-modules" or with_rust]
     for d in targets:
-        dot_text = d.build()
-        if stamp(d.path) == digest(dot_text):
+        built = d.build()
+        expected = stamp_text(built) if d.kind == "svg" else digest(built)
+        if stamp(d.path) == expected:
             continue
-        d.path.write_text(render(dot_text, title=d.title), encoding="utf-8")
+        rendered = built if d.kind == "svg" else render(built, title=d.title)
+        d.path.write_text(rendered, encoding="utf-8")
         print(f"archmap: rendered {rel(d.path)}")
     _write(SNAPSHOT_JSON, dump(build()))
     _write(BUDGET_TOML, render_budget(load_budget(), accept_new_debt=accept_new_debt))

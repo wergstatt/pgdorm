@@ -20,11 +20,11 @@ Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/
 - Each map is drawn as a **transitive reduction**: an import that a longer chain of arrows already implies is left out. The full import counts are in the [coupling table](#coupling).
 - **Bold blue boxes** are package facades (`__init__.py` or `lib.rs`). **Tinted rounded clusters** group related packages or Rust namespaces, and each node on the package map shows its module count and instability (`I = Ce/(Ca+Ce)`). **Dashed arrows** are `lazy` imports. **Dashed grey boxes** are external packages imported by the group.
 
-## Cross-FFI full-stack architecture
+## Cross-FFI codebase constellation
 
-![Cross-FFI full-stack architecture from Python packages through _pgdorm.pyi and Rust crates to PostgreSQL](../assets/art/diagrams/arch-fullstack.svg)
+![pgdorm Codebase Constellation — Python, PyO3 FFI & Rust](../assets/art/diagrams/arch-constellation.svg)
 
-Generated deterministically offline from `pgdorm.codegraph.extract_repository` (zero live database required) and workspace `Cargo.toml` manifests: Python packages call into the typed `_pgdorm.pyi` stub (edge labels show import reference counts), which maps onto `pgdorm-py` via `FFI_BINDS` edges, down through the Rust compiler and Tokio wire client to PostgreSQL 18/19 over the 1-RTT v3 binary wire protocol.
+Generated deterministically offline from `pgdorm.codegraph.extract_repository` (zero live database or Graphviz required) across all production source files (`python/pgdorm/**` and `crates/*/src/**`, excluding tests). Rather than collapsing every Python-to-Rust call onto the single `_pgdorm.pyi` stub, each reference is resolved one hop through its exact `FFI_BINDS` edge into the owning `crates/pgdorm-py/src/` binding lane (`py/ddl`, `py/pool+tel`, `py/query+hyd`, `py/expr+core`), exposing the parallel lanes from the `import-linter` Python spine down through PyO3 FFI into `pgdorm-compiler`, `pgdorm-wire`, `pgdorm-ir`, and `pgdorm-erd`. Inside each banded card, files are stratified top-to-bottom and shaded light-to-dark from outer facades to deep sub-layers; flow width scales with total cross-component semantic references and arrows show dependency direction (`A → B`).
 
 ## Python package layers
 
