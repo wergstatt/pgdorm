@@ -1,4 +1,4 @@
-<!-- archmap source sha256=e69f6b4b93e431c1058ac1c5e530782d75249fa0f50d22bc27ac462544ff5ef8 -->
+<!-- archmap source sha256=3963d73dd390d370cefedee2d81ba61595eba6b21e9ca900402600a763660d73 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 626.00 615.00" role="img" aria-label="Module dependencies inside the pgdorm-py crate" style="max-width:835px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
