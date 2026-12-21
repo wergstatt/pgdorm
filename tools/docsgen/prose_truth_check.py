@@ -21,7 +21,7 @@ _FROM_PGDORM_RE = re.compile(
     re.MULTILINE,
 )
 _MINUTE_READ_RE = re.compile(r"\b\d+-minute read\b", re.IGNORECASE)
-_ORM_COUNT_RE = re.compile(r"\b(\d+)\s+ORMs\b")
+_ORM_COUNT_RE = re.compile(r"\b(\d+)(?:\s+ORMs|-ORM)\b")
 
 _SUBPACKAGES: frozendict[str, frozenset[str]] = frozendict(
     {

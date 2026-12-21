@@ -231,7 +231,7 @@ Union of scalar Python types natively encoded/decoded by `pgdorm-wire`.
 
 ### `PolicyCmd` {#PolicyCmd}
 
-<!-- dorm:sig pgdorm.migrate:PolicyCmd -->
+<!-- dorm:sig pgdorm.typing:PolicyCmd -->
 ```python title="signature"
 class PolicyCmd(StrEnum):
     ALL = "ALL"
@@ -859,7 +859,7 @@ def discover_queries(module_or_pkg: ModuleType | str) -> tuple[DiscoveredQuery, 
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
-Import a Python module or package recursively and return a deduplicated tuple of all public module-level `PreparedQuery` objects, `Executable` statement constants, and zero-argument synchronous query-builder functions whose return annotation names a `pgdorm` query type. Useful in dead-query CI gates alongside `include_unexecuted_prepared=True` and `pg.inspect_coverage(...)`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Import a Python module or package recursively and return a deduplicated tuple of all public module-level `PreparedQuery` objects, `Executable` statement constants, and zero-argument synchronous query-builder functions whose return annotation names a `pgdorm` query type. Useful in dead-query CI gates alongside `include_unexecuted_prepared=True` and `inspect_coverage(...)`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `compile_query` {#compile_query}
 

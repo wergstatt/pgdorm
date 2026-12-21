@@ -7,6 +7,12 @@ from functools import lru_cache
 from pathlib import Path
 
 from docsgen.paths import REPO_ROOT
+from docsgen.prose_sig_check import (
+    CallSig,
+    check_prose_call_kwargs,
+    extract_call_kwargs,
+    merge_call_sigs,
+)
 
 _PGDORM_DIR = REPO_ROOT / "python" / "pgdorm"
 _FENCED_RE = re.compile(r"^```.*?^```", re.DOTALL | re.MULTILINE)
@@ -17,6 +23,7 @@ _PG_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pg\.([A-Za-z_][A-Za-z0-9_]*)")
 _PGM_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pgm\.([A-Za-z_][A-Za-z0-9_]*)")
 _POOL_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])pool\.([A-Za-z_][A-Za-z0-9_]*)\(")
 _TX_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])tx\.([A-Za-z_][A-Za-z0-9_]*)\(")
+_PIPE_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])pipe\.([A-Za-z_][A-Za-z0-9_]*)\(")
 _ALLOW_CALL_RE = re.compile(r"\.(allow_[a-z0-9_]+)\(")
 _CAPWORD_RE = re.compile(r"\b([A-Z][a-z]+[A-Z][A-Za-z0-9]*)\b")
 _ORM_CLASSES = frozenset(
@@ -32,9 +39,13 @@ _ORM_CLASSES = frozenset(
         "Merge",
         "Pool",
         "ReadPool",
+        "DualPool",
+        "ScopedPool",
+        "ScopedReadPool",
         "Transaction",
         "ReadTransaction",
         "Pipeline",
+        "ReadPipeline",
     }
 )
 _ORM_ATTR_RE = re.compile(
@@ -43,15 +54,9 @@ _ORM_ATTR_RE = re.compile(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _MethodSig:
-    kwarg_names: frozenset[str]
-    has_var_kw: bool
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class _ClassInfo:
     bases: tuple[str, ...]
-    members: frozendict[str, _MethodSig | None]
+    members: frozendict[str, CallSig | None]
 
 
 # Retired / nonexistent table or error names that must never reappear in prose.
@@ -143,32 +148,48 @@ def _collect_allow_methods() -> frozenset[str]:
 
 @lru_cache(maxsize=1)
 def _public_surface() -> tuple[
-    frozenset[str], frozenset[str], frozenset[str], frozenset[str], frozenset[str]
+    frozenset[str],
+    frozenset[str],
+    frozenset[str],
+    frozenset[str],
+    frozenset[str],
+    frozenset[str],
 ]:
     pg_all = _parse_all(_PGDORM_DIR / "__init__.py") | {"enums", "migrate", "testing", "typing"}
     pgm_all = _parse_all(_PGDORM_DIR / "migrate" / "__init__.py") | {"enums"}
     exec_files = tuple(sorted((_PGDORM_DIR / "runtime").rglob("*.py")))
     base_exec = _collect_class_methods(exec_files, frozenset({"_ReadExecutor", "_WriteExecutor"}))
-    pool_methods = base_exec | _collect_class_methods(exec_files, frozenset({"ReadPool", "Pool"}))
+    pool_methods = base_exec | _collect_class_methods(
+        exec_files, frozenset({"ReadPool", "Pool", "DualPool", "ScopedPool", "ScopedReadPool"})
+    )
     tx_methods = base_exec | _collect_class_methods(
         exec_files, frozenset({"ReadTransaction", "Transaction"})
     )
+    pipe_methods = _collect_class_methods(exec_files, frozenset({"ReadPipeline", "Pipeline"}))
     allow_methods = _collect_allow_methods()
-    return pg_all, pgm_all, pool_methods, tx_methods, allow_methods
+    return pg_all, pgm_all, pool_methods, tx_methods, pipe_methods, allow_methods
 
 
 def _check_snippet(
     rel: str,
     snippet: str,
-    surface: tuple[frozenset[str], frozenset[str], frozenset[str], frozenset[str], frozenset[str]],
+    surface: tuple[
+        frozenset[str],
+        frozenset[str],
+        frozenset[str],
+        frozenset[str],
+        frozenset[str],
+        frozenset[str],
+    ],
 ) -> list[str]:
-    pg_all, pgm_all, pool_methods, tx_methods, allow_methods = surface
+    pg_all, pgm_all, pool_methods, tx_methods, pipe_methods, allow_methods = surface
     errors: list[str] = []
     checks: tuple[tuple[re.Pattern[str], frozenset[str], frozenset[str], str], ...] = (
         (_PG_ATTR_RE, pg_all, _FORBIDDEN_EXAMPLES_PG, "pg."),
         (_PGM_ATTR_RE, pgm_all, _FORBIDDEN_EXAMPLES_PGM, "pgm."),
         (_POOL_CALL_RE, pool_methods, _FORBIDDEN_EXAMPLES_EXEC, "pool."),
         (_TX_CALL_RE, tx_methods, _FORBIDDEN_EXAMPLES_EXEC, "tx."),
+        (_PIPE_CALL_RE, pipe_methods, _FORBIDDEN_EXAMPLES_EXEC, "pipe."),
         (_ALLOW_CALL_RE, allow_methods, frozenset(), "."),
     )
     for pattern, valid, allowed_missing, prefix in checks:
@@ -193,29 +214,20 @@ def _is_staticmethod(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return any(isinstance(d, ast.Name) and d.id == "staticmethod" for d in fn.decorator_list)
 
 
-def _extract_method_sig(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> _MethodSig:
+def _extract_method_sig(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> CallSig:
     pos_args = fn.args.args if _is_staticmethod(fn) else fn.args.args[1:]
     names = {a.arg for a in pos_args} | {a.arg for a in fn.args.kwonlyargs}
-    return _MethodSig(kwarg_names=frozenset(names), has_var_kw=fn.args.kwarg is not None)
-
-
-def _merge_sig(prev: _MethodSig | None, cur: _MethodSig) -> _MethodSig:
-    if prev is None:
-        return cur
-    return _MethodSig(
-        kwarg_names=prev.kwarg_names | cur.kwarg_names,
-        has_var_kw=prev.has_var_kw or cur.has_var_kw,
-    )
+    return CallSig(kwarg_names=frozenset(names), has_var_kw=fn.args.kwarg is not None)
 
 
 def _parse_class_info(cls_node: ast.ClassDef) -> _ClassInfo:
     bases = tuple(b for expr in cls_node.bases if (b := _base_name(expr)) is not None)
-    members: dict[str, _MethodSig | None] = {}
+    members: dict[str, CallSig | None] = {}
     for item in cls_node.body:
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith(
             "_"
         ):
-            members[item.name] = _merge_sig(members.get(item.name), _extract_method_sig(item))
+            members[item.name] = merge_call_sigs(members.get(item.name), _extract_method_sig(item))
         elif (
             isinstance(item, ast.AnnAssign)
             and isinstance(item.target, ast.Name)
@@ -227,8 +239,8 @@ def _parse_class_info(cls_node: ast.ClassDef) -> _ClassInfo:
 
 def _resolve_class_members(
     raw: dict[str, _ClassInfo], cls_name: str
-) -> frozendict[str, _MethodSig | None]:
-    merged: dict[str, _MethodSig | None] = {}
+) -> frozendict[str, CallSig | None]:
+    merged: dict[str, CallSig | None] = {}
     stack = [cls_name]
     visited: set[str] = set()
     while stack:
@@ -244,7 +256,7 @@ def _resolve_class_members(
 
 
 @lru_cache(maxsize=1)
-def _orm_class_members() -> frozendict[str, frozendict[str, _MethodSig | None]]:
+def _orm_class_members() -> frozendict[str, frozendict[str, CallSig | None]]:
     raw: dict[str, _ClassInfo] = {}
     for path in sorted(_PGDORM_DIR.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -252,30 +264,6 @@ def _orm_class_members() -> frozendict[str, frozendict[str, _MethodSig | None]]:
             if isinstance(node, ast.ClassDef):
                 raw[node.name] = _parse_class_info(node)
     return frozendict({name: _resolve_class_members(raw, name) for name in sorted(_ORM_CLASSES)})
-
-
-def _extract_call_kwargs(snippet: str, lparen_idx: int) -> tuple[str, ...]:
-    depth = 0
-    end_idx = -1
-    for idx in range(lparen_idx, len(snippet)):
-        ch = snippet[idx]
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-            if depth == 0:
-                end_idx = idx
-                break
-    if end_idx < 0:
-        return ()
-    call_src = f"_f{snippet[lparen_idx : end_idx + 1]}"
-    try:
-        expr = ast.parse(call_src, mode="eval").body
-    except SyntaxError:
-        return ()
-    if not isinstance(expr, ast.Call):
-        return ()
-    return tuple(kw.arg for kw in expr.keywords if kw.arg is not None)
 
 
 def _check_orm_methods(rel: str, snippet: str) -> list[str]:
@@ -293,7 +281,7 @@ def _check_orm_methods(rel: str, snippet: str) -> list[str]:
         end = match.end()
         if sig is None or sig.has_var_kw or end >= len(snippet) or snippet[end] != "(":
             continue
-        for kw in _extract_call_kwargs(snippet, end):
+        for kw in extract_call_kwargs(snippet, end):
             if kw not in sig.kwarg_names:
                 errors.append(
                     f"{rel}: prose passes unknown kwarg `{kw}=` to `{cls_name}.{attr_name}(...)`"
@@ -324,9 +312,14 @@ def check_prose_api_names(src: Path, text: str) -> list[str]:
     surface = _public_surface()
     seen: set[str] = set()
     errors: list[str] = []
+    orm_members = _orm_class_members()
     for match in _INLINE_CODE_RE.finditer(prose):
         snippet = match.group(1)
-        for err in (*_check_snippet(rel, snippet, surface), *_check_orm_methods(rel, snippet)):
+        for err in (
+            *_check_snippet(rel, snippet, surface),
+            *_check_orm_methods(rel, snippet),
+            *check_prose_call_kwargs(rel, snippet, orm_members),
+        ):
             if err not in seen:
                 seen.add(err)
                 errors.append(err)

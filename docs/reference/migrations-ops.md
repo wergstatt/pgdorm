@@ -717,7 +717,7 @@ Type alias.
 
 ### `MigrationPlan` {#MigrationPlan}
 
-<!-- dorm:sig pgdorm.migrate:MigrationPlan -->
+<!-- dorm:sig pgdorm.typing:MigrationPlan -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationPlan:

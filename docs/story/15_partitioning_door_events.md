@@ -146,7 +146,7 @@ async def setup_partitions_and_events(
 **What just happened**
 
 - `pool.create_partitions(DoorEvent, [...])` attaches typed child tables for May, June, and the default catch-all partition in **1 RTT**.
-- `pool.create_partition(DoorEvent, name="door_event_default", default=True)` creates a safety net: when the August 1 scan arrives before August's partition exists, PostgreSQL routes it safely into `door_event_default` instead of throwing an error at midnight on the 1st!
+- `pool.create_partition(DoorEvent, "door_event_default", pg.PartitionBounds.default())` creates a safety net: when the August 1 scan arrives before August's partition exists, PostgreSQL routes it safely into `door_event_default` instead of throwing an error at midnight on the 1st!
 - Your application code inserts into and queries **only** `DoorEvent` — partition routing is 100% transparent.
 
 ## 2. Prove partition pruning with `EXPLAIN`

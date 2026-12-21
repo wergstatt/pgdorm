@@ -154,7 +154,7 @@ Beyond live traces and `EXPLAIN` proofs, `pgdorm.testing` ships first-class help
 ```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="20 40 58 63"
 async def verify_testing_toolkit(pool: pg.Pool) -> None:
     # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
-    assert pg.engine_version() and pg.min_postgres_version() >= 18
+    assert pg.__version__
     probe_q = (
         pg.select(Dormitory)
         .columns(Dormitory.code)

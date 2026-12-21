@@ -285,7 +285,7 @@
 /guide/sql-branch-coverage/#3-dml-on-conflict-pipelines-and-readpool
 /guide/sql-branch-coverage/#4-merging-reports-across-suites-and-enforcing-floors
 /guide/sql-branch-coverage/#5-3-tier-verifiability-matrix-inspect_coverage-and-the-562-builtin-catalog
-/guide/sql-branch-coverage/#zero-docker-static-inspection-with-pginspect_coveragestmt
+/guide/sql-branch-coverage/#zero-docker-static-inspection-with-inspect_coveragestmt
 /guide/sql-branch-coverage/#562-pg_proc-verified-postgresql-built-in-catalog-lazy-extension-volatility-cache
 /guide/sql-branch-coverage/#semantic-provenance-schema-side-coverage-strict-mode-dead-queries-saturation-fast-path
 /guide/sql-branch-coverage/#6-ci-pipeline-integration-agentic-coding-loops

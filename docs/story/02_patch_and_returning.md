@@ -49,9 +49,9 @@ async def patch_guest(
     pool: pg.Pool,
     guest_id: int,
     *,
-    phone: str | pg.UnsetType | None = pg.UNSET,
-    country: str | pg.UnsetType | None = pg.UNSET,
-    marketing_opt_in: bool | pg.UnsetType = pg.UNSET,
+    phone: str | pgt.UnsetType | None = pg.UNSET,
+    country: str | pgt.UnsetType | None = pg.UNSET,
+    marketing_opt_in: bool | pgt.UnsetType = pg.UNSET,
 ) -> Guest:
     # UNSET skips the column, None writes SQL NULL, and a concrete value overwrites it.
     return await pool.one(
@@ -87,7 +87,7 @@ async def run(pool: pg.Pool, ctx: tuple[Dormitory, Guest]) -> None:
 
 - `patch_guest(pool, pip.guest_id, marketing_opt_in=True)` left `phone` and `country` as `pg.UNSET`, so the generated `UPDATE` only contains `"marketing_opt_in" = $1`. Check the SQL at the end of the chapter.
 - `phone=None` is not the same as "not sent". It produced `"phone" = $1` with `NULL` as the value, exactly as intended.
-- The type hints (`str | pg.UnsetType | None`) make the three states visible in your editor, and type checkers enforce them.
+- The type hints (`str | pgt.UnsetType | None`) make the three states visible in your editor, and type checkers enforce them.
 
 ## 2. Arithmetic on the server, old and new values in one trip
 

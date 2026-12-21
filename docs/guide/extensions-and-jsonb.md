@@ -86,7 +86,7 @@ async def typed_jsonb_evolution(pool: pg.Pool) -> None:
 
 Declare extension dependencies (`pg.Extension`), custom index access methods (`pg.IndexAccessMethod`), index storage parameters (`pg.Index(..., using=..., with_=...)`), and typed infix operators (`pg.InfixOp` + `Expr.op()`) so PostgreSQL GiST, GIN, HNSW, and IVFFlat indexes fire naturally from typed Python queries.
 
-Use `pg.lit(..., pg_type=pg.Int4)`, `pg.lit(..., pg_type=list[str])`, `pg.RegConfig`, `pg.ts_headline()`, `pg.select_from_func()` (returning a `pg.FuncSelect`), and `pg.ExternalPartition` for extension-managed partitions (such as hypertables):
+Use `pg.lit(..., pg_type=pg.Int4)`, `pg.lit(..., pg_type=list[str])`, `pg.RegConfig`, `pg.ts_headline()`, `pg.select_from_func()` (returning a `pgt.FuncSelect`), and `pg.ExternalPartition` for extension-managed partitions (such as hypertables):
 
 <!-- dorm:code extensions_and_jsonb#extension_toolkit_and_srfs -->
 ```python title="examples/extensions_and_jsonb.py · extension_toolkit_and_srfs" hl_lines="18 31 35"
@@ -109,7 +109,7 @@ async def extension_toolkit_and_srfs(pool: pg.Pool) -> None:
     print(f"trgm+headline={[(r[0], r[1]) for r in ranked]}")
     # => trgm+headline=[('jumbo', 'Loves quiet <b>savanna</b> mornings')]
 
-    series_q: pg.FuncSelect = pg.select_from_func(
+    series_q: pgt.FuncSelect = pg.select_from_func(
         pg.func("generate_series", pg.lit(1, pg_type=pg.Int4), pg.lit(3, pg_type=pg.Int4)),
         alias="gs",
     )
@@ -229,7 +229,7 @@ async def temporal_fk_and_exclude(pool: pg.Pool) -> None:
 ## 4. Dedicated `__policies__`, `pg.DualPool`, `pg.RetryPolicy` & `tx.explain()`
 
 - **Dedicated RLS hook:** Declare Row-Level Security policies inside `@classmethod def __policies__(cls) -> tuple[pg.Policy, ...]` (inheritable from abstract base mixins, with `rls=False` opt-out). See **[Declarative RBAC & Row-Level Security](rbac-and-rls.md)**.
-- **Transactional `EXPLAIN` & PgBouncer routing:** Inspect query plans inside an open transaction via `await tx.explain(...)` (savepoint-isolated, preserving active `local_settings` and `role`), configure retries cleanly with `pg.RetryPolicy`, and pair transaction-pooled and direct connections behind PgBouncer with `pg.DualPool` and `pg.DualPoolStats`:
+- **Transactional `EXPLAIN` & PgBouncer routing:** Inspect query plans inside an open transaction via `await tx.explain(...)` (savepoint-isolated, preserving active `local_settings` and `role`), configure retries cleanly with `pg.RetryPolicy`, and pair transaction-pooled and direct connections behind PgBouncer with `pg.DualPool` and `pgt.DualPoolStats`:
 
 <!-- dorm:code extensions_and_jsonb#dual_pool_retry_and_tx_explain -->
 ```python title="examples/extensions_and_jsonb.py · dual_pool_retry_and_tx_explain" hl_lines="6 30"
@@ -254,7 +254,7 @@ async def dual_pool_retry_and_tx_explain(pool: pg.Pool) -> None:
 
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
     async with await pg.DualPool.connect(dsn, dsn) as dual:
-        stats: pg.DualPoolStats = dual.stats()
+        stats: pgt.DualPoolStats = dual.stats()
         count_via_tx = await dual.scalar(
             pg.select(GuestPreference).columns(pg.count()).where(GuestPreference.is_active)
         )
