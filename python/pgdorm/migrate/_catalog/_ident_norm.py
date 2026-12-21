@@ -214,3 +214,23 @@ def normalize_opclass(
         }
         return bare_low if nsp_low in visible else f"{nsp_low}.{bare_low}"
     return cleaned.lower()
+
+
+def _unquote_ident(raw: str) -> str:
+    s = raw.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        return s[1:-1].replace('""', '"')
+    return s
+
+
+def normalize_collation(collation: str | None, *, table_schema: str = "public") -> str | None:
+    """Canonicalize PostgreSQL collation identifiers across model and catalog representations."""
+    if collation is None:
+        return None
+    nsp, bare = split_type_schema(collation.strip())
+    bare_clean = _unquote_ident(bare)
+    if nsp is None or nsp == "pg_catalog":
+        return None if bare_clean == "default" else bare_clean
+    if nsp == table_schema.lower():
+        return bare_clean
+    return f"{nsp}.{bare_clean}"

@@ -104,13 +104,8 @@ def test_add_primary_key_and_unmanaged_index() -> None:
     rendered = pgm.render_python_migration(plan, var_name="M_TEST")
     assert "pgm.AddPrimaryKey(" in rendered
 
-    # Unmanaged indexes serialize cleanly and are never dropped by diff_snapshots.
-    unmanaged = pgm.UnmanagedIndexSnapshot(
-        name="idx_demo_tags_gin",
-        access_method="gin",
-        indexdef="CREATE INDEX idx_demo_tags_gin ON app.demo_item USING gin (tags)",
-        reason="non_btree:gin",
-    )
+    # Legacy snapshots carrying `unmanaged_indexes` deserialize cleanly; empty
+    # `preserved_constraints` is omitted from sparse `to_dict()` payloads.
     cur_tbl = pgm.TableSnapshot(
         name="demo_item",
         columns=(
@@ -121,11 +116,22 @@ def test_add_primary_key_and_unmanaged_index() -> None:
                 identity=True,
             ),
         ),
-        unmanaged_indexes=(unmanaged,),
     )
-    assert unmanaged.to_dict()["access_method"] == "gin"
-    roundtrip = pgm.TableSnapshot.from_dict(cur_tbl.to_dict())
-    assert roundtrip.unmanaged_indexes == (unmanaged,)
+    raw_legacy = {
+        **cur_tbl.to_dict(),
+        "unmanaged_indexes": [
+            {
+                "name": "idx_demo_tags_gin",
+                "access_method": "gin",
+                "indexdef": "CREATE INDEX idx_demo_tags_gin ON app.demo_item USING gin (tags)",
+                "reason": "non_btree:gin",
+            }
+        ],
+    }
+    assert "unmanaged_indexes" not in cur_tbl.to_dict()
+    assert "preserved_constraints" not in cur_tbl.to_dict()
+    roundtrip = pgm.TableSnapshot.from_dict(raw_legacy)
+    assert roundtrip == cur_tbl
 
     des_tbl = pgm.TableSnapshot(
         name="demo_item",

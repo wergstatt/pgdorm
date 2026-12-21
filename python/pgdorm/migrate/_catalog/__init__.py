@@ -27,6 +27,7 @@ from pgdorm.migrate._catalog._ext_filter import (
 from pgdorm.migrate._catalog._from_pg import introspect_schema, introspect_schemas
 from pgdorm.migrate._catalog._from_tables import merge_extension_specs, snapshot_from_tables
 from pgdorm.migrate._catalog._ident_norm import (
+    normalize_collation,
     normalize_opclass,
     peel_array_suffix,
     split_type_schema,
@@ -66,7 +67,6 @@ from pgdorm.migrate._catalog._models_objects import (
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
-    UnmanagedIndexSnapshot,
 )
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAm,
@@ -181,7 +181,6 @@ __all__ = [
     "TableSnapshot",
     "TemporalSnapshot",
     "UniqueSnapshot",
-    "UnmanagedIndexSnapshot",
     "UnsafeMigrationError",
     "_ToDictMixin",
     "as_int",
@@ -202,6 +201,7 @@ __all__ = [
     "introspect_schemas",
     "is_builtin_pg_type",
     "merge_extension_specs",
+    "normalize_collation",
     "normalize_managed_schemas",
     "normalize_opclass",
     "normalize_pg_type",

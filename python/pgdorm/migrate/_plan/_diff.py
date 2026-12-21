@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog import (
     DriftReport,
     GrantSnapshot,
     IndexSnapshot,
+    MigrationError,
     SchemaSnapshot,
     TableSnapshot,
 )
@@ -178,6 +179,11 @@ def _diff_existing_table(
             *_comment_ops_for_new_table(tname, des),
             *_rls_ops_for_new_table(tname, des),
         ]
+    if cur.unlogged != des.unlogged:
+        raise MigrationError(
+            f"Table {tname!r}: changing unlogged ({cur.unlogged} -> {des.unlogged}) "
+            "in place is not supported by automatic diff."
+        )
     ops: list[MigrationOp] = []
     is_part = des.partition_by is not None
     des_cols = des.column_map()

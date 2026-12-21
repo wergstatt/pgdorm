@@ -23,26 +23,26 @@ async def test_rls_dependency_ordering_and_policy_cmds_live(pg_db: TestDB) -> No
             table=Dormitory,
             name="dorm_select_iso",
             using=Dormitory.dormitory_id > 0,
-            cmd=pgm.PolicyCmd.SELECT,
+            cmd=pgm.enums.PolicyCmd.SELECT,
         ),
         pgm.CreatePolicy(
             table=Dormitory,
             name="dorm_insert_iso",
             with_check=Dormitory.dormitory_id > 0,
-            cmd=pgm.PolicyCmd.INSERT,
+            cmd=pgm.enums.PolicyCmd.INSERT,
         ),
         pgm.CreatePolicy(
             table=Dormitory,
             name="dorm_update_iso",
             using=Dormitory.dormitory_id > 0,
             with_check=Dormitory.dormitory_id > 0,
-            cmd=pgm.PolicyCmd.UPDATE,
+            cmd=pgm.enums.PolicyCmd.UPDATE,
         ),
         pgm.CreatePolicy(
             table=Dormitory,
             name="dorm_delete_iso",
             using=Dormitory.dormitory_id > 0,
-            cmd=pgm.PolicyCmd.DELETE,
+            cmd=pgm.enums.PolicyCmd.DELETE,
         ),
         pgm.ForceRls(table=Dormitory, force=True),
         pgm.EnableRls(table=Dormitory, force=False),
@@ -72,10 +72,10 @@ async def test_rls_dependency_ordering_and_policy_cmds_live(pg_db: TestDB) -> No
     assert dorm_tbl.rls_forced is True
     pols = {p.name: p for p in dorm_tbl.policies}
     assert {k: v.cmd for k, v in pols.items()} == {
-        "dorm_select_iso": pgm.PolicyCmd.SELECT,
-        "dorm_insert_iso": pgm.PolicyCmd.INSERT,
-        "dorm_update_iso": pgm.PolicyCmd.UPDATE,
-        "dorm_delete_iso": pgm.PolicyCmd.DELETE,
+        "dorm_select_iso": pgm.enums.PolicyCmd.SELECT,
+        "dorm_insert_iso": pgm.enums.PolicyCmd.INSERT,
+        "dorm_update_iso": pgm.enums.PolicyCmd.UPDATE,
+        "dorm_delete_iso": pgm.enums.PolicyCmd.DELETE,
     }
 
     # Intentional RLS + policies on managed tables do not trigger false-positive drift
@@ -123,7 +123,7 @@ async def test_check_drift_and_plan_migration_rls_parity_live(pg_db: TestDB) -> 
                 name="dorm_tenant_iso",
                 using=Dormitory.dormitory_id > 0,
                 with_check=Dormitory.dormitory_id > 0,
-                cmd=pgm.PolicyCmd.ALL,
+                cmd=pgm.enums.PolicyCmd.ALL,
             ),
         ),
     )
@@ -215,7 +215,7 @@ async def test_create_policy_with_correlated_exists_subquery_live(pg_db: TestDB)
                         Room.max_guests >= 2,
                     )
                 ),
-                cmd=pgm.PolicyCmd.SELECT,
+                cmd=pgm.enums.PolicyCmd.SELECT,
             ),
         ),
     )
@@ -224,7 +224,7 @@ async def test_create_policy_with_correlated_exists_subquery_live(pg_db: TestDB)
     live = await pgm.introspect_schema(pg_db, "core")
     pols = {p.name: p for p in live.tables["dormitory"].policies}
     assert "dorm_with_matching_room" in pols
-    assert pols["dorm_with_matching_room"].cmd == pgm.PolicyCmd.SELECT
+    assert pols["dorm_with_matching_room"].cmd == pgm.enums.PolicyCmd.SELECT
     assert "EXISTS" in (pols["dorm_with_matching_room"].using_sql or "")
 
     # Verify policy enforces correlated EXISTS filtering live on PostgreSQL 19

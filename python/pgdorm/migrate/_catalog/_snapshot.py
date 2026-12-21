@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
-from pgdorm.migrate._catalog._ident_norm import normalize_opclass
+from pgdorm.migrate._catalog._ident_norm import normalize_collation, normalize_opclass
 from pgdorm.migrate._catalog._models import (
     HazardLevel,
     JsonData,
@@ -42,6 +42,7 @@ def normalize_storage_param_value(val: str) -> str:
 
 
 def _norm_column(c: ColumnSnapshot, *, table_schema: str) -> JsonDict:
+    norm_coll = normalize_collation(c.collation, table_schema=table_schema)
     return {
         "name": c.name,
         "pg_type": normalize_pg_type_for_schema(c.pg_type, table_schema=table_schema),
@@ -51,7 +52,7 @@ def _norm_column(c: ColumnSnapshot, *, table_schema: str) -> JsonDict:
         "default_sql": normalize_sql_expr(c.default_sql),
         "generated_expr": normalize_sql_expr(c.generated_expr),
         "generated_stored": c.generated_stored,
-        **({"collation": c.collation} if c.collation is not None else {}),
+        **({"collation": norm_coll} if norm_coll is not None else {}),
         **({"comment": c.comment} if c.comment is not None else {}),
     }
 

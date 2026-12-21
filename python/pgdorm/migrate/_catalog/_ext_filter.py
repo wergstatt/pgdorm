@@ -3,7 +3,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from pgdorm.migrate._catalog._models import MigrationError
-from pgdorm.migrate._catalog._models_objects import IndexSnapshot, UnmanagedIndexSnapshot
+from pgdorm.migrate._catalog._models_objects import IndexSnapshot
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAttribute,
     PgClass,
@@ -191,9 +191,8 @@ async def fetch_schemas_rels_and_exts(
 
 def classify_table_indexes(
     idx_rows: Sequence[ResultRow], col_map: dict[int, str]
-) -> tuple[tuple[IndexSnapshot, ...], tuple[UnmanagedIndexSnapshot, ...]]:
+) -> tuple[IndexSnapshot, ...]:
     indexes: list[IndexSnapshot] = []
-    unmanaged: list[UnmanagedIndexSnapshot] = []
     for row in idx_rows:
         iname, am_str, nkey, natts = str(row[2]), str(row[10]), as_int(row[5]), as_int(row[4])
         all_attnums = as_int_list(row[3])
@@ -219,10 +218,7 @@ def classify_table_indexes(
                 storage_params=parse_reloptions(row[14]) if len(row) > 14 else (),
             )
         )
-    return (
-        tuple(sorted(indexes, key=lambda i: i.name)),
-        tuple(sorted(unmanaged, key=lambda i: i.name)),
-    )
+    return tuple(sorted(indexes, key=lambda i: i.name))
 
 
 def index_rows_by_rel(

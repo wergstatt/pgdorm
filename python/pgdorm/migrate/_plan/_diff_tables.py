@@ -5,8 +5,10 @@ from graphlib import CycleError, TopologicalSorter
 
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
+    MigrationError,
     TableSnapshot,
     clamp_pg_ident,
+    normalize_collation,
     normalize_pg_type_for_schema,
     normalize_sql_sig,
     peel_array_suffix,
@@ -183,6 +185,18 @@ def _diff_existing_column(
         if col.comment is not None:
             gen_ops.append(SetComment(table=tname, column=col.name, comment=col.comment))
         return gen_ops
+    if old.identity != col.identity:
+        raise MigrationError(
+            f"Column {tname}.{col.name!r}: changing identity "
+            f"({old.identity} -> {col.identity}) in place is not supported by automatic diff."
+        )
+    if normalize_collation(old.collation, table_schema=schema) != normalize_collation(
+        col.collation, table_schema=schema
+    ):
+        raise MigrationError(
+            f"Column {tname}.{col.name!r}: changing collation "
+            f"({old.collation!r} -> {col.collation!r}) in place is not supported by automatic diff."
+        )
     ops: list[MigrationOp] = list(gen_ops)
     if not _pg_types_equal(old.pg_type, col.pg_type, schema=schema, extra_schemas=extra_schemas):
         ops.append(

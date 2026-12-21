@@ -57,7 +57,7 @@ def test_render_python_migration_handles_quotes_run_python_and_policies() -> Non
     pol_op = pgm.CreatePolicy(
         table=Document,
         name="workspace_doc_select",
-        cmd=pgm.PolicyCmd.SELECT,
+        cmd=pgm.enums.PolicyCmd.SELECT,
         permissive=False,
         roles=(APP_ROLE, "PUBLIC"),
         using=Document.is_public.is_true(),

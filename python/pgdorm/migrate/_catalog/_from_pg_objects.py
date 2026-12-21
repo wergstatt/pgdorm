@@ -11,6 +11,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgClass,
     PgDefaultAcl,
     PgNamespace,
+    PgNamespaceAcl,
     PgRoles,
 )
 from pgdorm.migrate._catalog._pooler import as_int, as_int_list, catalog_pipeline
@@ -29,7 +30,7 @@ _POLCMD_LABELS = frozendict(
         "d": PolicyCmd.DELETE,
     }
 )
-_SCHEMA_PRIV_NAMES: tuple[Privilege, ...] = (Privilege.USAGE, Privilege.CREATE)
+_SCHEMA_ACL_MAP = frozendict({"U": Privilege.USAGE, "C": Privilege.CREATE})
 _TABLE_PRIV_NAMES: tuple[Privilege, ...] = (
     Privilege.SELECT,
     Privilege.INSERT,
@@ -173,15 +174,15 @@ def _as_acl_list(raw: object) -> tuple[str, ...]:
     return ()  # pragma: no cover - pg_default_acl.defaclacl::text[] always hydrates as list[str]
 
 
-def _collect_schema_priv_rows(
+def _collect_schema_acl_grants(
     rows: Sequence[ResultRow],
+    allowed_roles: frozenset[str],
     merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]],
 ) -> None:
-    for row in rows:
-        role, sch = str(row[0]), str(row[1])
-        privs = {p for p, flag in zip(_SCHEMA_PRIV_NAMES, row[2:], strict=True) if bool(flag)}
-        if privs:
-            merged[(role, GrantTargetKind.SCHEMA, sch, None)].update(privs)
+    for nsp_r, raw_acl in rows:
+        decoded = _decode_acl_for_roles(_as_acl_list(raw_acl), _SCHEMA_ACL_MAP, allowed_roles)
+        for role, privs in decoded.items():
+            merged[(role, GrantTargetKind.SCHEMA, str(nsp_r), None)].update(privs)
 
 
 def _collect_table_priv_rows(
@@ -254,25 +255,9 @@ async def _introspect_roles_and_grants(
         )
         h_ns_privs = (
             pipe.add(
-                select(PgRoles)
-                .join(PgNamespace, kind=JoinKind.CROSS)
-                .columns(
-                    PgRoles.rolname,
-                    PgNamespace.nspname,
-                    *(
-                        func(
-                            "pg_catalog.has_schema_privilege",
-                            PgRoles.oid,
-                            PgNamespace.oid,
-                            priv,
-                        )
-                        for priv in _SCHEMA_PRIV_NAMES
-                    ),
-                )
-                .where(PgRoles.rolname.in_any(role_list) & PgNamespace.nspname.in_any(schema_list))
-                .allow_seq_scan(
-                    reason="catalog privilege check for declared roles on managed schemas"
-                )
+                select(PgNamespaceAcl)
+                .columns(PgNamespaceAcl.nspname, cast(PgNamespaceAcl.nspacl, "text[]"))
+                .where(PgNamespaceAcl.nspname.in_any(schema_list))
             )
             if schema_list
             else None
@@ -355,7 +340,7 @@ async def _introspect_roles_and_grants(
     allowed = frozenset(existing_role_names)
     merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]] = defaultdict(set)
     if h_ns_privs is not None:
-        _collect_schema_priv_rows(h_ns_privs.all(), merged)
+        _collect_schema_acl_grants(h_ns_privs.all(), allowed, merged)
     if h_tbl_privs is not None:
         _collect_table_priv_rows(h_tbl_privs.all(), merged)
     if h_seq_privs is not None:

@@ -22,7 +22,7 @@ _SPARSE_DEFAULTS = frozenset({
     "column_orders", "deferrable", "initially_deferred", "period",
     "server_managed", "nulls_not_distinct", "comment", "collation", "unlogged",
     "opclasses", "include", "exprs", "storage_params", "excludes",
-    "rls_enabled", "rls_forced", "policies",
+    "preserved_constraints", "rls_enabled", "rls_forced", "policies",
 })
 # fmt: on
 

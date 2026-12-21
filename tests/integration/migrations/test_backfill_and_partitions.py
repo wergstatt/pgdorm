@@ -443,7 +443,7 @@ async def test_declarative_create_partitions_and_rendered_policy_live(
         pgm.CreatePolicy(
             table=Region,
             name="region_read_all",
-            cmd=pgm.PolicyCmd.SELECT,
+            cmd=pgm.enums.PolicyCmd.SELECT,
             using=pg.lit(True),
         ),
     )

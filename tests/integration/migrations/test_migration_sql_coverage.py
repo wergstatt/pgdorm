@@ -10,6 +10,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
 import pgdorm.migrate._exec as pgm_exec
+from pgdorm import typing as pgt
 from pgdorm.testing import PgContainerInfo, SqlCoverageConfig, SqlCoverageRecorder, TestDB
 from tests.test_support.dorm import (
     Dormitory,
@@ -93,7 +94,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
     seed_parent = seed_latest.version
 
     snap = pgm_catalog.snapshot_from_tables(Region, SpeciesType, schema=pg_db.schema)
-    empty_plan = pgm.MigrationPlan(
+    empty_plan = pgt.MigrationPlan(
         version="20990101_000001",
         title="cov_empty",
         ops=(),

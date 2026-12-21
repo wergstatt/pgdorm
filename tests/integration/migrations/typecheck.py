@@ -51,8 +51,8 @@ async def check_functional_dop_types(pool: pg.Pool, ro: pgt.ReadPool) -> None:
         migrations=(SAMPLE_MIGRATION,),
     )
     snap: pgm.SchemaSnapshot = await pgm.introspect_schema(pool, "public")
-    report: pgm.DriftReport = await pgm.check_drift(pool, tables=app.tables)
-    plan: pgm.MigrationPlan = await pgm.plan_migration(pool, app.tables)
+    report: pgt.DriftReport = await pgm.check_drift(pool, tables=app.tables)
+    plan: pgt.MigrationPlan = await pgm.plan_migration(pool, app.tables)
     rendered: str = pgm.render_python_migration(plan)
     synced: pgm.MigrationRecord | None = await pgm.sync_schema(pool, app.tables, title="sync")
     applied: list[pgm.MigrationRecord] = await pgm.upgrade_schema(pool, app.migrations)

@@ -180,16 +180,6 @@ class IndexSnapshot(_ToDictMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class UnmanagedIndexSnapshot(_ToDictMixin):
-    """Index preserved untouched by `pgdorm.migrate` (non-B-tree, expression, or INCLUDE)."""
-
-    name: str
-    access_method: str
-    indexdef: str
-    reason: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class PartitionSnapshot(_ToDictMixin):
     strategy: PartitionStrategy
     columns: tuple[str, ...]
@@ -292,7 +282,6 @@ class TableSnapshot(_ToDictMixin):
     temporal_constraints: tuple[TemporalSnapshot, ...] = ()
     excludes: tuple[ExcludeSnapshot, ...] = ()
     indexes: tuple[IndexSnapshot, ...] = ()
-    unmanaged_indexes: tuple[UnmanagedIndexSnapshot, ...] = ()
     preserved_constraints: tuple[str, ...] = ()
     partition_by: PartitionSnapshot | None = None
     type_seeds: tuple[tuple[str, str], ...] = ()
@@ -330,7 +319,6 @@ class TableSnapshot(_ToDictMixin):
             temporal_constraints=_from_seq(data, "temporal_constraints", TemporalSnapshot),
             excludes=_from_seq(data, "excludes", ExcludeSnapshot),
             indexes=_from_seq(data, "indexes", IndexSnapshot),
-            unmanaged_indexes=_from_seq(data, "unmanaged_indexes", UnmanagedIndexSnapshot),
             preserved_constraints=_str_tuple(data.get("preserved_constraints", ())),
             partition_by=PartitionSnapshot.from_dict(_as_mapping(part_val, "partition_by"))
             if part_val

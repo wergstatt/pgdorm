@@ -9,6 +9,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._plan as pgm_plan
+from pgdorm import typing as pgt
 from tests.test_support.dorm import Dormitory, Region
 
 pytestmark = pytest.mark.unit
@@ -276,7 +277,7 @@ def test_squash_prefix_concatenation_model_diff_and_guards(tmp_path: Path) -> No
             (m3_plan, "h2", "h3"),
         ):
             src = pgm.render_python_migration(
-                pgm.MigrationPlan(
+                pgt.MigrationPlan(
                     version=plan.version,
                     title=plan.title,
                     ops=plan.ops,
