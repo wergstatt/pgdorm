@@ -29,6 +29,7 @@ from bench.dataset import (
 from bench.metrics import WorkStats, ensure_release_pgdorm, measure_memory, measure_work
 from bench.proxy import PgWireProxy, WireStats, normalize_sql_shape, rewrite_dsn_for_proxy
 from bench.server_counters import ServerInstructionReader, ServerProbes, ServerTimeReader
+from bench.worker_pg_native import PG_NATIVE_RUNNERS, PG_NATIVE_SCENARIO_NAMES
 from bench.worker_stay import run_deep_join_graph
 from bench.worker_tradeoffs import (
     TRADEOFF_RUNNERS,
@@ -47,6 +48,7 @@ ALL_SCENARIOS: tuple[str, ...] = (
     "nested_json_api",
     "deep_join_graph",
     *TRADEOFF_SCENARIO_NAMES,
+    *PG_NATIVE_SCENARIO_NAMES,
 )
 
 
@@ -556,6 +558,7 @@ SCENARIO_RUNNERS = {
     "nested_json_api": _run_nested_json_api,
     "deep_join_graph": run_deep_join_graph,
     **TRADEOFF_RUNNERS,
+    **PG_NATIVE_RUNNERS,
 }
 
 

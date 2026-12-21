@@ -80,6 +80,7 @@ def _scale_to_dict(cfg: ScaleConfig) -> dict[str, Any]:
         "stay_charges_per_booking": cfg.stay_charges_per_booking,
         "stay_payments_per_booking": cfg.stay_payments_per_booking,
         "point_lookup_count": cfg.point_lookup_count,
+        "copy_rows": cfg.copy_rows,
         "warmup": cfg.warmup,
         "repeats": cfg.repeats,
     }

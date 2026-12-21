@@ -10,6 +10,7 @@ from pydantic import TypeAdapter
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from bench.adapters.pg_native_pgdorm import PG_NATIVE_TABLES, PgdormNativeMixin
 from bench.adapters.stay_pgdorm import STAY_TABLES, PgdormStayMixin
 from bench.adapters.workflow_pgdorm import PgdormWorkflowMixin
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter
@@ -173,7 +174,7 @@ _MERGE_FEED_STMT = (
 )
 
 
-class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
+class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
     name = "pgdorm"
     label = "pgdorm"
     driver = "pgdorm-wire (Rust)"
@@ -194,7 +195,7 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
         await self._pool.drop_schema(self._schema, cascade=True)
         await self._pool.create_schema(self._schema)
         await self._pool.create_all(DoorEvent, CheckoutBooking, CheckoutCharge, RateFeed)
-        await self._pool.create_all(FrontDeskNote, *STAY_TABLES)
+        await self._pool.create_all(FrontDeskNote, *STAY_TABLES, *PG_NATIVE_TABLES)
         pred = FrontDeskNote.tenant_id == pg.func(
             "current_setting", "app.tenant_id", True, returns=str
         )

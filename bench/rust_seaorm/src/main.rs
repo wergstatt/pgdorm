@@ -2,6 +2,7 @@ mod dataset;
 mod entities;
 mod measure;
 mod measure_extended;
+mod measure_pg_native;
 mod metrics;
 mod protocol;
 mod scenarios;

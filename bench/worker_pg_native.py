@@ -1,0 +1,102 @@
+"""Worker runners for PostgreSQL-native benchmarks."""
+
+import asyncio
+from typing import Any
+from urllib.parse import urlparse
+
+from bench.base import OrmAdapter
+from bench.dataset import ScaleConfig, make_events
+from bench.metrics import measure_memory, measure_work
+from bench.proxy import PgWireProxy, WireStats, rewrite_dsn_for_proxy
+from bench.server_counters import ServerProbes
+from bench.worker_workflows import maybe_measure_native
+
+
+async def _wire_with_setup(
+    adapter: OrmAdapter,
+    dsn: str,
+    schema: str,
+    setup_fn: Any,
+    run_fn: Any,
+) -> WireStats:
+    parsed = urlparse(dsn)
+    proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
+    proxy_port = await proxy.start()
+    proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
+    await adapter.close()
+    try:
+        await adapter.connect(proxy_dsn, schema)
+        for _ in range(3):
+            if setup_fn is not None:
+                await setup_fn(adapter)
+            await run_fn(adapter)
+        if setup_fn is not None:
+            await setup_fn(adapter)
+        await asyncio.sleep(0.01)
+        proxy.reset(capture_sql=False)
+        await run_fn(adapter)
+        await asyncio.sleep(0.01)
+        return proxy.snapshot()
+    finally:
+        await adapter.close()
+        await proxy.close()
+        await adapter.connect(dsn, schema)
+
+
+async def _run_pair(
+    adapter: OrmAdapter,
+    scenario: str,
+    op: Any,
+    probes: ServerProbes,
+    cfg: ScaleConfig,
+    *,
+    rows: int,
+    before_each: Any = None,
+    verify: Any = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    native = await maybe_measure_native(adapter, scenario, cfg)
+    if native is not None:
+        return dict(native["work"]), dict(native["memory"])
+    work = await measure_work(
+        op,
+        before_each=before_each,
+        verify=verify,
+        read_server_ms=probes.read_ms,
+        read_server_instr=probes.read_instr,
+        warmup=cfg.warmup,
+        repeats=cfg.repeats,
+    )
+    mem = await measure_memory(op, before_each=before_each, verify=verify, rows=rows)
+    return work.to_dict(), mem.to_dict()
+
+
+async def run_copy_ingest(
+    adapter: OrmAdapter, dsn: str, schema: str, cfg: ScaleConfig, probes: ServerProbes
+) -> dict[str, Any]:
+    events = make_events(cfg.copy_rows)
+
+    def verify(n: int) -> None:
+        assert n == cfg.copy_rows, f"copy_ingest inserted {n}, expected {cfg.copy_rows}"
+
+    work_d, mem_d = await _run_pair(
+        adapter,
+        "copy_ingest",
+        lambda: adapter.copy_ingest_events(events),
+        probes,
+        cfg,
+        rows=cfg.copy_rows,
+        before_each=adapter.clear_events,
+        verify=verify,
+    )
+    wire = await _wire_with_setup(
+        adapter,
+        dsn,
+        schema,
+        lambda a: a.clear_events(),
+        lambda a: a.copy_ingest_events(events),
+    )
+    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+
+
+PG_NATIVE_SCENARIO_NAMES: tuple[str, ...] = ("copy_ingest",)
+PG_NATIVE_RUNNERS = {"copy_ingest": run_copy_ingest}

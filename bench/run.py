@@ -236,6 +236,7 @@ def _run_suite(
             "stay_bookings": cfg.stay_bookings,
             "stay_charges_per_booking": cfg.stay_charges_per_booking,
             "stay_payments_per_booking": cfg.stay_payments_per_booking,
+            "copy_rows": cfg.copy_rows,
             "batch_sizes": list(cfg.batch_sizes),
             "in_list_sizes": list(cfg.in_list_sizes),
             "warmup": warmup if warmup is not None else cfg.warmup,

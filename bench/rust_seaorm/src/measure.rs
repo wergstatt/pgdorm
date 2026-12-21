@@ -128,7 +128,16 @@ pub async fn run_measure_scenario(
         "workflow_escalation" => {
             measure_extended::measure_workflow_escalation(db, stats_db, scale, server_pids).await
         }
-        other => Err(format!("unknown scenario: {other}")),
+        other => {
+            crate::measure_pg_native::run_measure_pg_native(
+                db,
+                stats_db,
+                other,
+                scale,
+                server_pids,
+            )
+            .await
+        }
     }
 }
 
