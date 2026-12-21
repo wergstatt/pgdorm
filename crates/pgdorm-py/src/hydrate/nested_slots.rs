@@ -3,21 +3,24 @@
 use pgdorm_wire::PgRow;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
+use crate::convert::ReloadableModuleCache;
 use crate::decode_py::decode_row_col_to_py;
 use crate::hydrate::json_coerce::{coerce_json_cell, JsonColKind};
 use crate::hydrate::table::{get_or_build_plan, TableHydrationPlan};
 use crate::hydrate::{ColPostProcess, RowHydrateCtx};
 
-static TUPLE_VALIDATOR_HELPER: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static TUPLE_VALIDATOR_HELPER: ReloadableModuleCache<Py<PyAny>> = ReloadableModuleCache::new();
 
-fn tuple_validator_helper(py: Python<'_>) -> PyResult<&Py<PyAny>> {
-    TUPLE_VALIDATOR_HELPER.get_or_try_init(py, || {
-        let m = py.import("pgdorm.query._clauses._into_targets")?;
-        Ok(m.getattr("compile_pydantic_tuple_validator")?.unbind())
-    })
+fn tuple_validator_helper(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    TUPLE_VALIDATOR_HELPER.get_or_refresh(
+        py,
+        "pgdorm.query._clauses._into_targets",
+        |py| py.import("pgdorm.query._clauses._into_targets"),
+        |m| Ok(m.getattr("compile_pydantic_tuple_validator")?.unbind()),
+        |v| v.clone_ref(py),
+    )
 }
 
 pub(super) fn pydantic_tuple_validate_fn(

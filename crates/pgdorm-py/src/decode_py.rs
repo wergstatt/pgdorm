@@ -145,10 +145,10 @@ fn decode_temporal_to_py(
         oid::DATE => {
             let days = i32::from_be_bytes(fixed_bytes(slice, "date")?);
             if days == i32::MAX {
-                return Ok(cache.pg_inf_pos.clone_ref(py));
+                return cache.pg_inf_pos(py);
             }
             if days == i32::MIN {
-                return Ok(cache.pg_inf_neg.clone_ref(py));
+                return cache.pg_inf_neg(py);
             }
             let (y, m, d) = civil_from_pg_days(days);
             if !(1..=9999).contains(&y) {
@@ -182,10 +182,10 @@ fn decode_temporal_to_py(
         oid::TIMESTAMP | oid::TIMESTAMPTZ => {
             let pg_us = i64::from_be_bytes(fixed_bytes(slice, "timestamp")?);
             if pg_us == i64::MAX {
-                return Ok(cache.pg_inf_pos.clone_ref(py));
+                return cache.pg_inf_pos(py);
             }
             if pg_us == i64::MIN {
-                return Ok(cache.pg_inf_neg.clone_ref(py));
+                return cache.pg_inf_neg(py);
             }
             let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us).ok_or_else(|| {
                 PyValueError::new_err(
