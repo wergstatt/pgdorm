@@ -146,6 +146,8 @@ from pgdorm.query import (
     WriteWithQuery,
 )
 lazy from pgdorm.migrate import (
+    CrossBoundaryFk,
+    DriftItem,
     DriftReport,
     ExcludeSnapshot,
     HazardLevel,
@@ -172,6 +174,8 @@ lazy from pgdorm.migrate.enums import (
 )
 lazy from pgdorm.runtime import (
     Connection,
+    DoctorCheck,
+    DoctorReport,
     DualPool,
     DualPoolStats,
     ExecutedStmtInfo,
@@ -229,6 +233,7 @@ __all__ = [
     "Connection",
     "ConstraintKind",
     "Create",
+    "CrossBoundaryFk",
     "Cte",
     "CteRef",
     "CteTarget",
@@ -241,6 +246,9 @@ __all__ = [
     "Delete",
     "DependencyState",
     "DmlStatement",
+    "DoctorCheck",
+    "DoctorReport",
+    "DriftItem",
     "DriftReport",
     "DualPool",
     "DualPoolStats",

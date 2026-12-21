@@ -1,8 +1,11 @@
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.enums import SqlBranchKind
 from pgdorm.query import prepare
+from pgdorm.runtime import inspect_coverage as runtime_inspect_coverage
+from pgdorm.testing import inspect_coverage
 from tests.test_support.dorm import (
     Booking,
     Dormitory,
@@ -18,14 +21,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
-
-    from pgdorm.testing import inspect_coverage as testing_inspect_coverage
-
-    assert pg.inspect_coverage is testing_inspect_coverage
+    assert runtime_inspect_coverage is inspect_coverage
+    assert not hasattr(pg, "inspect_coverage")
 
     # Verifiable SELECT with WHERE branches
     sel = pg.select(Guest).where(Guest.peanut_points > 10).tag("desk.vip_guests")
-    cov_sel = pg.inspect_coverage(sel)
+    cov_sel = inspect_coverage(sel)
     assert cov_sel.is_probeable is True
     assert cov_sel.unprobeable_reason is None
     assert cov_sel.unprobeable_ack_reason is None
@@ -37,7 +38,7 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
     assert cov_sel.probe_timing == "read_only"
 
     # Branchless SELECT -> probe_sql=None, probe_timing=None
-    cov_branchless = pg.inspect_coverage(pg.select(Region))
+    cov_branchless = inspect_coverage(pg.select(Region))
     assert cov_branchless.is_probeable is True
     assert cov_branchless.branches == ()
     assert cov_branchless.probe_sql is None
@@ -45,12 +46,12 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
 
     # Verifiable UPDATE, MERGE, SetOp, WithQuery, Returning
     upd = pg.update(Guest).set(peanut_points=10).where(Guest.guest_id == 1)
-    cov_upd = pg.inspect_coverage(upd)
+    cov_upd = inspect_coverage(upd)
     assert cov_upd.is_probeable is True
     assert cov_upd.probe_timing == "before_main"
     assert any(b.kind is SqlBranchKind.DML_MATCH for b in cov_upd.branches)
 
-    cov_ret = pg.inspect_coverage(upd.returning(Guest.guest_id))
+    cov_ret = inspect_coverage(upd.returning(Guest.guest_id))
     assert cov_ret.is_probeable is True
     assert len(cov_ret.branches) == len(cov_upd.branches)
 
@@ -60,16 +61,16 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
         .on(Guest.email)
         .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
     )
-    assert pg.inspect_coverage(mrg).is_probeable is True
+    assert inspect_coverage(mrg).is_probeable is True
 
     set_op = pg.union_all(
         pg.select(Region).where(Region.code == "EU"),
         pg.select(Region).where(Region.code == "NA"),
     )
-    assert pg.inspect_coverage(set_op).is_probeable is True
+    assert inspect_coverage(set_op).is_probeable is True
 
     read_cte = pg.cte("eu_regions", pg.select(Region).where(Region.code == "EU"))
-    cov_with = pg.inspect_coverage(
+    cov_with = inspect_coverage(
         pg.with_(read_cte, query=pg.select(read_cte).columns(read_cte[Region.region_id]))
     )
     assert cov_with.is_probeable is True
@@ -82,11 +83,11 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
             .allow_unprobeable(reason="  stale check  ")
         )
     )
-    cov_prep = pg.inspect_coverage(prep)
+    cov_prep = inspect_coverage(prep)
     assert cov_prep.is_probeable is True
     assert len(cov_prep.branches) >= 2
     assert cov_prep.unprobeable_ack_reason == "stale check"
-    cov_bound = pg.inspect_coverage(prep.bind(min_pts=25))
+    cov_bound = inspect_coverage(prep.bind(min_pts=25))
     assert cov_bound.shape_hash == cov_prep.shape_hash
     assert cov_bound.unprobeable_ack_reason == "stale check"
 
@@ -98,7 +99,7 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
         .where(Guest.guest_id == 1)
         .returning(Guest.guest_id),
     )
-    cov_wcte = pg.inspect_coverage(
+    cov_wcte = inspect_coverage(
         pg.with_(wcte, query=pg.select(wcte).columns(wcte[Guest.guest_id])).allow_unprobeable(
             reason="atomic bump"
         )
@@ -107,21 +108,21 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
     assert cov_wcte.unprobeable_reason == "writable_cte"
     assert cov_wcte.unprobeable_ack_reason == "atomic bump"
 
-    cov_vol = pg.inspect_coverage(pg.select_expr(pg.func("uuidv7")))
+    cov_vol = inspect_coverage(pg.select_expr(pg.func("uuidv7")))
     assert cov_vol.is_probeable is False
     assert cov_vol.unprobeable_reason == "volatile_function:uuidv7"
 
-    cov_srf = pg.inspect_coverage(pg.select_expr(pg.func("generate_series", 1, 3)))
+    cov_srf = inspect_coverage(pg.select_expr(pg.func("generate_series", 1, 3)))
     assert cov_srf.is_probeable is False
     assert cov_srf.unprobeable_reason == "set_returning_expr:generate_series"
 
-    cov_skip = pg.inspect_coverage(
+    cov_skip = inspect_coverage(
         pg.select(Task).where(Task.done.is_false()).for_update(skip_locked=True)
     )
     assert cov_skip.is_probeable is False
     assert cov_skip.unprobeable_reason == "skip_locked"
 
-    cov_ack = pg.inspect_coverage(
+    cov_ack = inspect_coverage(
         pg.select(Task)
         .where(Task.done.is_false())
         .for_update(skip_locked=True)
@@ -165,7 +166,7 @@ def test_allow_unprobeable_all_builders_wrappers_and_validation() -> None:
     )
     rcte = pg.cte("r", pg.select(Region))
 
-    builders: list[pg.Executable[object]] = [
+    builders: list[pgt.Executable[object]] = [
         pg.select(Region).allow_unprobeable(reason="sel"),
         pg.union_all(pg.select(Region), pg.select(Region)).allow_unprobeable(reason="setop"),
         pg.with_(rcte, query=pg.select(rcte)).allow_unprobeable(reason="with"),
@@ -292,7 +293,7 @@ def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
         ),
     ]
     for stmt, expected_reason in nested_unprobeable:
-        cov = pg.inspect_coverage(stmt)
+        cov = inspect_coverage(stmt)
         assert cov.is_probeable is False
         assert cov.unprobeable_reason == expected_reason
         assert cov.unprobeable_ack_reason is None

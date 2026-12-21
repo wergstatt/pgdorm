@@ -13,6 +13,8 @@ from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
 
 import pgdorm as pg
 from pgdorm.model import (
+    JsonObject,
+    JsonValue,
     jsonb,
     resolve_jsonb_type,
 )
@@ -97,8 +99,8 @@ def test_typed_jsonb_rejects_untyped_bags_and_missing_pydantic(
     bad_types: tuple[Any, ...] = (
         dict,
         dict[str, Any],
-        pg.JsonObject,
-        pg.JsonValue,
+        JsonObject,
+        JsonValue,
         list[int],
         list[ProfilePrefs],
         object,

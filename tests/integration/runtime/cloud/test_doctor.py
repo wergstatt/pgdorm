@@ -4,6 +4,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm import typing as pgt
 from pgdorm.testing import PgContainerInfo, TestDB, make_syrupy_extension, postgres_container
 
 
@@ -137,14 +138,14 @@ def test_pg_container_info_external_dsn_and_doctor_report_dataclasses() -> None:
     assert "Range(" in ext_inst.serialize(pg.Range(lower=1, upper=5))
     assert "Range(empty)" in ext_inst.serialize(pg.Range(empty=True))
 
-    failing = pg.DoctorReport(
+    failing = pgt.DoctorReport(
         server_version="18.3",
         server_version_num=180_003,
         pool_mode=pg.enums.PoolMode.DIRECT,
         tls_active=False,
         channel_binding=False,
         checks=(
-            pg.DoctorCheck(
+            pgt.DoctorCheck(
                 name="pipeline_1rtt",
                 status=pg.enums.CheckStatus.FAIL,
                 detail="pipeline took 2 RTTs",

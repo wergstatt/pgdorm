@@ -1236,7 +1236,7 @@ Pass `focus=(...)` to draw an *excerpt*: the focus tables in full with a highlig
 
 ### `engine_version` {#engine_version}
 
-<!-- dorm:sig pgdorm:engine_version -->
+<!-- dorm:sig pgdorm.runtime:engine_version -->
 ```python title="signature"
 def engine_version() -> _FreeText: ...
 ```
@@ -1246,7 +1246,7 @@ Returns the compiled `pgdorm` Rust/Python package version string.
 
 ### `min_postgres_version` {#min_postgres_version}
 
-<!-- dorm:sig pgdorm:min_postgres_version -->
+<!-- dorm:sig pgdorm.runtime:min_postgres_version -->
 ```python title="signature"
 def min_postgres_version() -> int: ...
 ```

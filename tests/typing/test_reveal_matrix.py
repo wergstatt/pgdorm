@@ -72,8 +72,8 @@ def check_positive_type_reveals(
     assert_type(p_tags, pgt.ParamRef[list[str]])
 
     assign = Guest.first_name.to("Kofi")
-    assert_type(assign, pg.Assign[Guest])
-    _assign_compat: pg.Assign = assign
+    assert_type(assign, pgt.Assign[Guest])
+    _assign_compat: pgt.Assign = assign
     _ = _assign_compat
 
     # SetOps and CTEs
@@ -294,8 +294,8 @@ def check_positive_type_reveals(
     q_ts = pg.websearch_to_tsquery("kofi", config="english")
     assert_type(vec.ts_match(q_ts), pg.Expr[bool])
     assert_type(pg.ts_rank(vec, q_ts), pg.Expr[float])
-    assert_type(pg.row_to_json(Guest), pg.Expr[pg.JsonObject])
-    assert_type(pg.json_object(id=Guest.guest_id, name=Guest.first_name), pg.Expr[pg.JsonObject])
+    assert_type(pg.row_to_json(Guest), pg.Expr[pgt.JsonObject])
+    assert_type(pg.json_object(id=Guest.guest_id, name=Guest.first_name), pg.Expr[pgt.JsonObject])
 
     # Multi-table DML, writable CTEs, lateral, combinators, funcs, and operators
     w_cte = pg.cte("del_g", pg.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id))

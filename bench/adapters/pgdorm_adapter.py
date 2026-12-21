@@ -183,7 +183,7 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
         self._schema = ""
 
     def version(self) -> str:
-        return pg.engine_version()
+        return pg.__version__
 
     async def connect(self, dsn: str, schema: str) -> None:
         self._schema = schema

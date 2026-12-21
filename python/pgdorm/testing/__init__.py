@@ -1,12 +1,11 @@
 from collections.abc import Sequence
 
 from pgdorm import (
-    Executable,
     InsufficientPrivilegeError,
     bool_or,
-    inspect_coverage,
     select,
 )
+from pgdorm import _inspect_coverage as inspect_coverage
 from pgdorm import compile as compile_query
 from pgdorm.testing._container import (
     PG18_IMAGE,
@@ -48,6 +47,7 @@ from pgdorm.testing._sql_cov import (
 )
 from pgdorm.typing import (
     CompiledQuery,
+    Executable,
     LocalSettings,
     ReadPool,
     Role,

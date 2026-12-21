@@ -14,6 +14,7 @@ from pgdorm.testing import (
     SqlCoverageConfig,
     SqlCoverageRecorder,
     TestDB,
+    inspect_coverage,
     sql_coverage,
 )
 from tests.test_support.dorm import (
@@ -67,14 +68,14 @@ async def test_sql_coverage_static_vs_live_parity_across_executors(
     upd_mud_q = pg.update(MudBath).set(mud_temp_c=40).where(MudBath.bath_id == -1)
     unp_q = pg.select_expr(pg.func("uuidv7")).allow_unprobeable(reason="parity ack")
 
-    static_sel = pg.inspect_coverage(sel_q)
-    static_prep_unbound = pg.inspect_coverage(prep_q)
-    static_prep_bound = pg.inspect_coverage(prep_q.bind(email=guest.email))
-    static_in_unbound = pg.inspect_coverage(prep_in)
-    static_in_bound = pg.inspect_coverage(prep_in.bind(ids=[guest.guest_id]))
-    static_upd_alias = pg.inspect_coverage(upd_alias_q)
-    static_upd_mud = pg.inspect_coverage(upd_mud_q)
-    static_unp = pg.inspect_coverage(unp_q)
+    static_sel = inspect_coverage(sel_q)
+    static_prep_unbound = inspect_coverage(prep_q)
+    static_prep_bound = inspect_coverage(prep_q.bind(email=guest.email))
+    static_in_unbound = inspect_coverage(prep_in)
+    static_in_bound = inspect_coverage(prep_in.bind(ids=[guest.guest_id]))
+    static_upd_alias = inspect_coverage(upd_alias_q)
+    static_upd_mud = inspect_coverage(upd_mud_q)
+    static_unp = inspect_coverage(unp_q)
 
     assert static_prep_unbound.shape_hash == static_prep_bound.shape_hash == static_sel.shape_hash
     assert static_prep_unbound.branches == static_prep_bound.branches == static_sel.branches

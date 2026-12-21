@@ -14,7 +14,14 @@ from docsgen.usage_index import render_symbol_used_in
 
 PYTHON_ROOT = REPO_ROOT / "python"
 VALID_PACKAGES = frozenset(
-    {"pgdorm", "pgdorm.enums", "pgdorm.migrate", "pgdorm.typing", "pgdorm.testing"}
+    {
+        "pgdorm",
+        "pgdorm.enums",
+        "pgdorm.migrate",
+        "pgdorm.runtime",
+        "pgdorm.typing",
+        "pgdorm.testing",
+    }
 )
 _KEEP_METHOD_DECORATORS = frozenset({"overload", "classmethod", "staticmethod", "property"})
 _ENUM_BASES = frozenset({"Enum", "IntEnum", "StrEnum"})

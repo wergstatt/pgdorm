@@ -219,7 +219,7 @@ Immutable `pg_catalog` snapshot of a PostgreSQL `EXCLUDE` constraint (`name`, `u
 
 ### `DriftItem` {#DriftItem}
 
-<!-- dorm:sig pgdorm.migrate:DriftItem -->
+<!-- dorm:sig pgdorm.typing:DriftItem -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DriftItem:
@@ -445,7 +445,6 @@ class TableSnapshot(_ToDictMixin):
     temporal_constraints: tuple[TemporalSnapshot, ...] = ()
     excludes: tuple[ExcludeSnapshot, ...] = ()
     indexes: tuple[IndexSnapshot, ...] = ()
-    unmanaged_indexes: tuple[UnmanagedIndexSnapshot, ...] = ()
     preserved_constraints: tuple[str, ...] = ()
     partition_by: PartitionSnapshot | None = None
     type_seeds: tuple[tuple[str, str], ...] = ()
@@ -459,7 +458,7 @@ class TableSnapshot(_ToDictMixin):
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
-TableSnapshot(*, name: str, schema: str | None = None, columns: tuple[pgdorm.migrate._catalog._models.ColumnSnapshot, ...], primary_key_columns: tuple[str, ...] = (), primary_key_name: str | None = None, foreign_keys: tuple[pgdorm.migrate._catalog._models.FkSnapshot, ...] = (), unique_constraints: tuple[pgdorm.migrate._catalog._models.UniqueSnapshot, ...] = (), checks: tuple[pgdorm.migrate._catalog._models.CheckSnapshot, ...] = (), temporal_constraints: tuple[pgdorm.migrate._catalog._models.TemporalSnapshot, ...] = (), indexes: tuple[pgdorm.migrate._catalog._models.IndexSnapshot, ...] = (), unmanaged_indexes: tuple[pgdorm.migrate._catalog._models.UnmanagedIndexSnapshot, ...] = (), preserved_constraints: tuple[str, ...] = (), partition_by: pgdorm.migrate._catalog._models.PartitionSnapshot | None = None, type_seeds: tuple[tuple[str, str], ...] = ())
+TableSnapshot(*, name: str, schema: str | None = None, columns: tuple[pgdorm.migrate._catalog._models.ColumnSnapshot, ...], primary_key_columns: tuple[str, ...] = (), primary_key_name: str | None = None, foreign_keys: tuple[pgdorm.migrate._catalog._models.FkSnapshot, ...] = (), unique_constraints: tuple[pgdorm.migrate._catalog._models.UniqueSnapshot, ...] = (), checks: tuple[pgdorm.migrate._catalog._models.CheckSnapshot, ...] = (), temporal_constraints: tuple[pgdorm.migrate._catalog._models.TemporalSnapshot, ...] = (), indexes: tuple[pgdorm.migrate._catalog._models.IndexSnapshot, ...] = (), preserved_constraints: tuple[str, ...] = (), partition_by: pgdorm.migrate._catalog._models.PartitionSnapshot | None = None, type_seeds: tuple[tuple[str, str], ...] = ())
 
 ### `TemporalSnapshot` {#TemporalSnapshot}
 
@@ -491,21 +490,6 @@ Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_onl
 <!-- /dorm:sig -->
 
 UniqueSnapshot(*, name: str, columns: tuple[str, ...])
-
-### `UnmanagedIndexSnapshot` {#UnmanagedIndexSnapshot}
-
-<!-- dorm:sig pgdorm.migrate:UnmanagedIndexSnapshot -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class UnmanagedIndexSnapshot(_ToDictMixin):
-    name: str
-    access_method: str
-    indexdef: str
-    reason: str
-```
-<!-- /dorm:sig -->
-
-Index preserved untouched by `pgdorm.migrate` (non-B-tree, expression, or INCLUDE).
 
 ### `canonicalize_snapshot_with_pg` {#canonicalize_snapshot_with_pg}
 
@@ -565,7 +549,7 @@ Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live intro
 
 ### `CrossBoundaryFk` {#CrossBoundaryFk}
 
-<!-- dorm:sig pgdorm.migrate:CrossBoundaryFk -->
+<!-- dorm:sig pgdorm.typing:CrossBoundaryFk -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CrossBoundaryFk:

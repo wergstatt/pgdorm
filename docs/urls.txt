@@ -1101,7 +1101,6 @@
 /reference/migrations-snapshots-and-diff/#tablesnapshot-tablesnapshot
 /reference/migrations-snapshots-and-diff/#temporalsnapshot-temporalsnapshot
 /reference/migrations-snapshots-and-diff/#uniquesnapshot-uniquesnapshot
-/reference/migrations-snapshots-and-diff/#unmanagedindexsnapshot-unmanagedindexsnapshot
 /reference/migrations-snapshots-and-diff/#canonicalize_snapshot_with_pg-canonicalize_snapshot_with_pg
 /reference/migrations-snapshots-and-diff/#introspect_schema-introspect_schema
 /reference/migrations-snapshots-and-diff/#snapshot_from_tables-snapshot_from_tables

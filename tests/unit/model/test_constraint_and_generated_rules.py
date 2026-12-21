@@ -5,6 +5,7 @@ from typing import Annotated, Any, cast
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from tests.test_support.dorm import (
     DoorEvent,
     PaymentMethodType,
@@ -232,7 +233,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
     class _DcItem:
         x: int
 
-    payload: dict[str, pg.PgValue] = {
+    payload: dict[str, pgt.PgValue] = {
         "d": date(2026, 1, 2),
         "t": time(3, 4, 5),
         "u": UUID("00000000-0000-0000-0000-000000000001"),
@@ -252,7 +253,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
     assert compiled_json.param_types == ("JSONB", "JSONB", "JSON")
 
     with pytest.raises(TypeError, match="not JSON serializable"):
-        pg.compile(pg.select_expr(pg.lit(cast(pg.PgValue, {"bad": object()}), pg_type="jsonb")))
+        pg.compile(pg.select_expr(pg.lit(cast(pgt.PgValue, {"bad": object()}), pg_type="jsonb")))
 
     with pytest.raises(ValueError, match="Out of range float"):
         pg.compile(pg.select_expr(pg.lit({"bad": float("nan")}, pg_type="jsonb")))

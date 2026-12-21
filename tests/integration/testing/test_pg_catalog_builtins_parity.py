@@ -7,6 +7,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate._catalog as pgm_catalog
+from pgdorm import typing as pgt
 from pgdorm.testing import TestDB
 
 _PGDORM_EXT = importlib.import_module("pgdorm._pgdorm")
@@ -141,7 +142,7 @@ _EXCLUDED_LEGACY_INTERNAL: frozenset[str] = frozenset(
 )
 
 
-def _oid(col: pg.Col[int]) -> pg.Expr[pg.PgValue]:
+def _oid(col: pg.Col[int]) -> pg.Expr[pgt.PgValue]:
     return pg.cast(col, "oid")
 
 

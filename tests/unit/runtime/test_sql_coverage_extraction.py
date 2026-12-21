@@ -10,7 +10,7 @@ from pgdorm.query import (
     prepare,
     table_not_null_cols,
 )
-from pgdorm.runtime import SqlCoverageRecorder
+from pgdorm.runtime import SqlCoverageRecorder, inspect_coverage
 from tests.test_support.dorm import (
     Booking,
     DoorEvent,
@@ -252,7 +252,7 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
     for stmt in (upd_alias, del_alias):
         nn_tables = {tbl for tbl, _ in extract_not_null_cols(stmt)}
         assert {"booking", "guest", "g2"}.issubset(nn_tables)
-        cov = pg.inspect_coverage(stmt)
+        cov = inspect_coverage(stmt)
         assert cov.is_probeable is True
         assert all(b.outcome != "unknown" for b in cov.branches)
 
@@ -263,7 +263,7 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
     sel_sub = pg.select(Dormitory).columns(Dormitory.code, scalar_expr, carrier_expr)
     nn_sub = {tbl for tbl, _ in extract_not_null_cols(sel_sub)}
     assert {"dormitory", "room"}.issubset(nn_sub)
-    cov_sub = pg.inspect_coverage(sel_sub)
+    cov_sub = inspect_coverage(sel_sub)
     assert cov_sub.is_probeable is True
     assert all(b.outcome != "unknown" for b in cov_sub.branches if "room_id" in b.sql_fragment)
 

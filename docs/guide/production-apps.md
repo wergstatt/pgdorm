@@ -216,7 +216,7 @@ def create_pgbouncer_app() -> FastAPI:
     @app.get("/healthz")
     async def dual_healthz(db: DualPoolDep) -> DualHealthResponse:
         report = await pg.doctor(db.direct)
-        stats: pg.DualPoolStats = db.stats()
+        stats: pgt.DualPoolStats = db.stats()
         return DualHealthResponse(
             ok=report.ok,
             tx_open_conns=stats.tx.connections_open,

@@ -290,8 +290,8 @@ def check_sig_region_coverage(
     docs: RefDocs | None = None,
 ) -> list[str]:
     loaded = docs if docs is not None else _load_reference_docs(ref_dir)
-    enum_exports = collect_public_exports(("pgdorm.enums",))
-    all_sig_exports = {**enum_exports, **exports}
+    extra_exports = collect_public_exports(("pgdorm.enums", "pgdorm.runtime"))
+    all_sig_exports = {**extra_exports, **exports}
     covered: set[str] = set()
     errors: list[str] = []
     for name, text in loaded:

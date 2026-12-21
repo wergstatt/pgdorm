@@ -38,13 +38,15 @@ def test_auto_hoist_read_cte_topological_diamond_and_dedup() -> None:
 
 
 def test_auto_hoist_read_cte_duplicate_name_raises() -> None:
-    c1 = pg.cte("dup", pg.select(Room).columns(Room.room_id))
-    c2 = pg.cte("dup", pg.select(Dormitory).columns(Dormitory.dormitory_id))
+    dup1 = pg.cte("dup", pg.select(Room).columns(Room.room_id))
+    dup2 = pg.cte("dup", pg.select(Dormitory).columns(Dormitory.dormitory_id))
+    left = pg.cte("left_c", pg.select(dup1).columns(dup1[Room.room_id]))
+    right = pg.cte("right_c", pg.select(dup2).columns(dup2[Dormitory.dormitory_id]))
     with pytest.raises(QueryBuildError, match="Duplicate CTE name"):
         pg.compile(
-            pg.select(c1)
-            .join_cte(c2, c1[Room.room_id], c2[Dormitory.dormitory_id])
-            .columns(c1[Room.room_id])
+            pg.select(left)
+            .join_cte(right, left[Room.room_id], right[Dormitory.dormitory_id])
+            .columns(left[Room.room_id])
         )
 
 

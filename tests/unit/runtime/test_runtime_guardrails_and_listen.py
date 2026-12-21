@@ -484,8 +484,10 @@ async def test_listener_recv_clamps_sub_ms_timeout_and_runtime_exports_versions(
     assert await listener.recv(timeout=timedelta(milliseconds=25)) is None
     assert seen_ms == [None, 0, 0, 1, 1, 25]
 
-    assert pg_runtime.engine_version() == pg.engine_version()
-    assert pg_runtime.min_postgres_version() == pg.min_postgres_version()
+    assert pg_runtime.engine_version() == pg.__version__
+    assert pg_runtime.min_postgres_version() >= 180_000
+    assert not hasattr(pg, "engine_version")
+    assert not hasattr(pg, "min_postgres_version")
 
 
 async def test_copy_in_temp_drop_rejected_outside_transaction_and_scoped_retry_validation() -> None:
