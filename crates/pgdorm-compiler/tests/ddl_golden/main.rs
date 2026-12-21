@@ -1,6 +1,8 @@
 //! Canonical PostgreSQL 18+ DDL golden snapshot and validation tests.
 #![allow(clippy::cognitive_complexity, clippy::too_many_lines)]
 
+#[path = "../common/mod.rs"]
+mod common;
 #[macro_use]
 mod helpers;
 

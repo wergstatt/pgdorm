@@ -3,95 +3,67 @@
 use std::collections::HashMap;
 
 use pgdorm_compiler::{
-    compile_coverage_probe, compile_coverage_probe_with_slots, BinOp, CteDef, Expr, InsertStmt,
-    InsertValue, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource,
-    MergeStmt, MergeValue, ProbeSkipReason, QueryAst, ReturningItem, SchemaNullability,
-    SelectColumn, SelectItem, SelectStmt, SqlBranchKind, WithStmt,
+    compile_coverage_probe, compile_coverage_probe_with_slots, BinOp, Expr, InsertStmt,
+    InsertValue, MergeAction, MergeMatchKind, MergeReturningItem, MergeSource, ProbeSkipReason,
+    QueryAst, ReturningItem, SchemaNullability, SqlBranchKind, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
 
-use crate::helpers::{base_select, col, dorm_schema, func};
+use crate::common::{
+    base_select as mk_select, bin, cte_def, merge_clause, merge_stmt, p_bool, p_i32, p_text, qcol,
+    select_col, src_col,
+};
+use crate::helpers::{base_select, dorm_schema, func};
 
 #[test]
 fn merge_conditional_fallthrough_and_not_matched_by_source_full_outer_probes() {
     let schema = dorm_schema();
-    let i32_p = |v: i32| Expr::Param {
-        value: Value::Int4(v),
-        pg_type: PgType::Int4,
+    let stage_src = MergeSource::Table {
+        schema: Some("dorm".into()),
+        table: "room_stage".into(),
+        is_temp: false,
     };
-    let txt_p = |s: &str| Expr::Param {
-        value: Value::Text(s.into()),
-        pg_type: PgType::Text,
-    };
-
-    // Conditional WHEN MATCHED + WHEN NOT MATCHED + WHEN NOT MATCHED BY SOURCE (with fallthroughs & RETURNING).
-    let merge = MergeStmt {
-        target_schema: Some("dorm".into()),
-        target_table: "room".into(),
-        source: MergeSource::Table {
-            schema: Some("dorm".into()),
-            table: "room_stage".into(),
-            is_temp: false,
-        },
-        on: vec![("room_id".into(), "room_id".into())],
-        on_never: false,
-        target_filter: None,
-        clauses: vec![
-            MergeClause {
-                kind: MergeMatchKind::Matched,
-                condition: Some(Expr::Binary {
-                    left: Box::new(col(Some("room_stage"), "capacity")),
-                    op: BinOp::Gt,
-                    right: Box::new(i32_p(0)),
-                }),
-                action: MergeAction::Update {
-                    sets: vec![("capacity".into(), MergeValue::SourceCol("capacity".into()))],
+    let mut merge = merge_stmt(
+        Some("dorm"),
+        "room",
+        stage_src.clone(),
+        &[("room_id", "room_id")],
+        vec![
+            merge_clause(
+                MergeMatchKind::Matched,
+                Some(bin(qcol("room_stage", "capacity"), BinOp::Gt, p_i32(0))),
+                MergeAction::Update {
+                    sets: vec![src_col("capacity")],
                 },
-            },
-            MergeClause {
-                kind: MergeMatchKind::NotMatchedByTarget,
-                condition: Some(Expr::Binary {
-                    left: Box::new(Expr::Binary {
-                        left: Box::new(col(Some("room_stage"), "capacity")),
-                        op: BinOp::Gt,
-                        right: Box::new(i32_p(0)),
-                    }),
-                    op: BinOp::And,
-                    right: Box::new(Expr::IsNotNull(Box::new(col(Some("room_stage"), "name")))),
-                }),
-                action: MergeAction::Insert {
-                    columns: vec![
-                        ("room_id".into(), MergeValue::SourceCol("room_id".into())),
-                        ("capacity".into(), MergeValue::SourceCol("capacity".into())),
-                    ],
+            ),
+            merge_clause(
+                MergeMatchKind::NotMatchedByTarget,
+                Some(bin(
+                    bin(qcol("room_stage", "capacity"), BinOp::Gt, p_i32(0)),
+                    BinOp::And,
+                    Expr::IsNotNull(Box::new(qcol("room_stage", "name"))),
+                )),
+                MergeAction::Insert {
+                    columns: vec![src_col("room_id"), src_col("capacity")],
                 },
-            },
-            MergeClause {
-                kind: MergeMatchKind::NotMatchedBySource,
-                condition: Some(Expr::Binary {
-                    left: Box::new(col(Some("room"), "capacity")),
-                    op: BinOp::Eq,
-                    right: Box::new(i32_p(0)),
-                }),
-                action: MergeAction::Delete,
-            },
+            ),
+            merge_clause(
+                MergeMatchKind::NotMatchedBySource,
+                Some(bin(qcol("room", "capacity"), BinOp::Eq, p_i32(0))),
+                MergeAction::Delete,
+            ),
         ],
-        returning: vec![MergeReturningItem::Expr {
-            expr: Expr::Case {
-                whens: vec![(
-                    Expr::Binary {
-                        left: Box::new(func("merge_action", vec![])),
-                        op: BinOp::Eq,
-                        right: Box::new(txt_p("DELETE")),
-                    },
-                    txt_p("gone"),
-                )],
-                else_expr: Some(Box::new(txt_p("kept"))),
-            },
-            alias: Some("act".into()),
-        }],
-        tag: None,
-    };
+    );
+    merge.returning = vec![MergeReturningItem::Expr {
+        expr: Expr::Case {
+            whens: vec![(
+                bin(func("merge_action", vec![]), BinOp::Eq, p_text("DELETE")),
+                p_text("gone"),
+            )],
+            else_expr: Some(Box::new(p_text("kept"))),
+        },
+        alias: Some("act".into()),
+    }];
     let probe = compile_coverage_probe(&QueryAst::Merge(Box::new(merge)), &schema).unwrap();
     let sql = &probe.probe_query.as_ref().unwrap().sql;
     assert!(sql.contains("SELECT true AS _cov_sp, _ms.* FROM"), "{sql}");
@@ -113,37 +85,26 @@ fn merge_conditional_fallthrough_and_not_matched_by_source_full_outer_probes() {
             "not_matched_by_source_fallthrough",
         ]
     );
+
     // Unconditional catch-all suppresses fallthrough.
-    let merge_catchall = MergeStmt {
-        target_schema: Some("dorm".into()),
-        target_table: "room".into(),
-        source: MergeSource::Table {
-            schema: Some("dorm".into()),
-            table: "room_stage".into(),
-            is_temp: false,
-        },
-        on: vec![("room_id".into(), "room_id".into())],
-        on_never: false,
-        target_filter: None,
-        clauses: vec![
-            MergeClause {
-                kind: MergeMatchKind::NotMatchedBySource,
-                condition: Some(Expr::Binary {
-                    left: Box::new(col(Some("room"), "capacity")),
-                    op: BinOp::Eq,
-                    right: Box::new(i32_p(0)),
-                }),
-                action: MergeAction::Delete,
-            },
-            MergeClause {
-                kind: MergeMatchKind::NotMatchedBySource,
-                condition: None,
-                action: MergeAction::DoNothing,
-            },
+    let merge_catchall = merge_stmt(
+        Some("dorm"),
+        "room",
+        stage_src,
+        &[("room_id", "room_id")],
+        vec![
+            merge_clause(
+                MergeMatchKind::NotMatchedBySource,
+                Some(bin(qcol("room", "capacity"), BinOp::Eq, p_i32(0))),
+                MergeAction::Delete,
+            ),
+            merge_clause(
+                MergeMatchKind::NotMatchedBySource,
+                None,
+                MergeAction::DoNothing,
+            ),
         ],
-        returning: Vec::new(),
-        tag: None,
-    };
+    );
     let p_ca = compile_coverage_probe(&QueryAst::Merge(Box::new(merge_catchall)), &schema).unwrap();
     assert!(p_ca
         .branches
@@ -154,47 +115,37 @@ fn merge_conditional_fallthrough_and_not_matched_by_source_full_outer_probes() {
 #[test]
 fn merge_cte_on_never_and_source_returning_probe_and_writable_cte_skip() {
     let schema = dorm_schema();
-
-    // 1) Read-only CTE -> MERGE USING cte AS s ON FALSE RETURNING t.room_id, s.code
-    let src_sel = base_select("guest");
-    let merge_cte = MergeStmt {
-        target_schema: Some("dorm".into()),
-        target_table: "room".into(),
-        source: MergeSource::Cte("input_rows".into()),
-        on: vec![],
-        on_never: true,
-        target_filter: None,
-        clauses: vec![MergeClause {
-            kind: MergeMatchKind::NotMatchedByTarget,
-            condition: Some(Expr::Binary {
-                left: Box::new(col(Some("input_rows"), "capacity")),
-                op: BinOp::Gt,
-                right: Box::new(Expr::ParamSlot {
+    let mut merge_cte = merge_stmt(
+        Some("dorm"),
+        "room",
+        MergeSource::Cte("input_rows".into()),
+        &[],
+        vec![merge_clause(
+            MergeMatchKind::NotMatchedByTarget,
+            Some(bin(
+                qcol("input_rows", "capacity"),
+                BinOp::Gt,
+                Expr::ParamSlot {
                     name: "min_cap".into(),
                     pg_type: PgType::Int4,
-                }),
-            }),
-            action: MergeAction::Insert {
-                columns: vec![("capacity".into(), MergeValue::SourceCol("capacity".into()))],
+                },
+            )),
+            MergeAction::Insert {
+                columns: vec![src_col("capacity")],
             },
-        }],
-        returning: vec![
-            MergeReturningItem::TargetCol("room_id".into()),
-            MergeReturningItem::SourceCol("source_key".into()),
-        ],
-        tag: None,
-    };
+        )],
+    );
+    merge_cte.on_never = true;
+    merge_cte.returning = vec![
+        MergeReturningItem::TargetCol("room_id".into()),
+        MergeReturningItem::SourceCol("source_key".into()),
+    ];
+
     let with_ro = QueryAst::With(Box::new(WithStmt {
-        ctes: vec![CteDef {
-            name: "input_rows".into(),
-            columns: vec![],
-            recursive: false,
-            materialized: None,
-            base: QueryAst::Select(Box::new(src_sel)),
-            recursive_step: None,
-            search: None,
-            cycle: None,
-        }],
+        ctes: vec![cte_def(
+            "input_rows",
+            QueryAst::Select(Box::new(base_select("guest"))),
+        )],
         main: QueryAst::Merge(Box::new(merge_cte.clone())),
         tag: None,
     }));
@@ -212,7 +163,7 @@ fn merge_cte_on_never_and_source_returning_probe_and_writable_cte_skip() {
     assert!(probe_sql.contains("s.capacity > $1"), "{probe_sql}");
     assert_golden_snapshot!("cov_merge_cte_on_never_probe", probe_sql);
 
-    // 2) Writable CTE -> MERGE USING cte AS s ON FALSE skips cleanly as WritableCte.
+    // Writable CTE -> MERGE USING cte AS s ON FALSE skips cleanly as WritableCte.
     let ins_base = InsertStmt {
         schema: Some("dorm".into()),
         table: "guest".into(),
@@ -226,16 +177,7 @@ fn merge_cte_on_never_and_source_returning_probe_and_writable_cte_skip() {
         tag: None,
     };
     let with_writable = QueryAst::With(Box::new(WithStmt {
-        ctes: vec![CteDef {
-            name: "input_rows".into(),
-            columns: vec![],
-            recursive: false,
-            materialized: None,
-            base: QueryAst::Insert(Box::new(ins_base)),
-            recursive_step: None,
-            search: None,
-            cycle: None,
-        }],
+        ctes: vec![cte_def("input_rows", QueryAst::Insert(Box::new(ins_base)))],
         main: QueryAst::Merge(Box::new(merge_cte)),
         tag: None,
     }));
@@ -251,132 +193,63 @@ fn merge_on_never_skips_target_filter_and_preserves_same_name_source_alias() {
         ("dorm.room".into(), vec!["room_id".into(), "active".into()]),
         ("staging.room".into(), vec!["room_id".into()]),
     ]);
-    let eq_bool = |lhs: Expr, v: bool| Expr::Binary {
-        left: Box::new(lhs),
-        op: BinOp::Eq,
-        right: Box::new(Expr::Param {
-            value: Value::Bool(v),
-            pg_type: PgType::Bool,
-        }),
-    };
-    let gt_i32 = |lhs: Expr, v: i32| Expr::Binary {
-        left: Box::new(lhs),
-        op: BinOp::Gt,
-        right: Box::new(Expr::Param {
-            value: Value::Int4(v),
-            pg_type: PgType::Int4,
-        }),
-    };
 
-    // 1) MERGE ON FALSE with target_filter: skips target_filter stage and omits AND (<tf>).
-    let merge_on_never_tf = MergeStmt {
-        target_schema: Some("dorm".into()),
-        target_table: "room".into(),
-        source: MergeSource::Cte("room".into()),
-        on: vec![],
-        on_never: true,
-        target_filter: Some(eq_bool(col(Some("t"), "active"), true)),
-        clauses: vec![MergeClause {
-            kind: MergeMatchKind::NotMatchedByTarget,
-            condition: Some(gt_i32(col(Some("s"), "capacity"), 0)),
-            action: MergeAction::Insert {
-                columns: vec![("capacity".into(), MergeValue::SourceCol("capacity".into()))],
+    let mut merge_on_never_tf = merge_stmt(
+        Some("dorm"),
+        "room",
+        MergeSource::Cte("room".into()),
+        &[],
+        vec![merge_clause(
+            MergeMatchKind::NotMatchedByTarget,
+            Some(bin(qcol("s", "capacity"), BinOp::Gt, p_i32(0))),
+            MergeAction::Insert {
+                columns: vec![src_col("capacity")],
             },
-        }],
-        returning: vec![MergeReturningItem::TargetCol("room_id".into())],
-        tag: None,
-    };
+        )],
+    );
+    merge_on_never_tf.on_never = true;
+    merge_on_never_tf.target_filter = Some(bin(qcol("t", "active"), BinOp::Eq, p_bool(true)));
+    merge_on_never_tf.returning = vec![MergeReturningItem::TargetCol("room_id".into())];
+
+    let mut cte_sel = mk_select(Some("dorm"), "room", &[]);
+    cte_sel.items = vec![select_col(None, "capacity")];
     let with_same_cte = QueryAst::With(Box::new(WithStmt {
-        ctes: vec![CteDef {
-            name: "room".into(),
-            columns: vec![],
-            recursive: false,
-            materialized: None,
-            base: QueryAst::Select(Box::new(SelectStmt {
-                schema: Some("dorm".into()),
-                table: "room".into(),
-                table_alias: None,
-                is_cte_ref: false,
-                unnest_from: None,
-                from_source: None,
-                items: vec![SelectItem::Column(SelectColumn {
-                    table: None,
-                    name: "capacity".into(),
-                })],
-                joins: vec![],
-                filter: None,
-                group_by: vec![],
-                having: None,
-                order_by: vec![],
-                limit: None,
-                offset: None,
-                for_lock: None,
-                tag: None,
-            })),
-            recursive_step: None,
-            search: None,
-            cycle: None,
-        }],
+        ctes: vec![cte_def("room", QueryAst::Select(Box::new(cte_sel)))],
         main: QueryAst::Merge(Box::new(merge_on_never_tf)),
         tag: None,
     }));
     let probe = compile_coverage_probe(&with_same_cte, &schema).unwrap();
     let probe_sql = &probe.probe_query.as_ref().unwrap().sql;
-    assert!(
-        !probe
-            .branches
-            .iter()
-            .any(|b| b.kind == SqlBranchKind::JoinPredicate),
-        "on_never must skip target_filter JoinPredicate stage: {:?}",
-        probe.branches
-    );
-    assert!(
-        probe_sql.contains("LEFT JOIN dorm.room AS t ON FALSE"),
-        "on_never must emit ON FALSE:\n{probe_sql}"
-    );
-    assert!(
-        !probe_sql.contains("ON FALSE AND"),
-        "on_never must not append AND (<tf>) after ON FALSE:\n{probe_sql}"
-    );
-    // CTE "room" aliased as "s" is shadowed (not falling back to dorm.room), so s.capacity is nullable.
-    assert!(
-        probe
-            .branches
-            .iter()
-            .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"),
-        "same-name CTE source alias `s` must shadow physical table nullability: {:?}",
-        probe.branches
-    );
+    assert!(!probe
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::JoinPredicate));
+    assert!(probe_sql.contains("LEFT JOIN dorm.room AS t ON FALSE"));
+    assert!(!probe_sql.contains("ON FALSE AND"));
+    assert!(probe
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
 
-    // 2) Cross-schema same-table-name MERGE: staging.room -> dorm.room preserves src_schema on `s`.
-    let merge_cross_schema = MergeStmt {
-        target_schema: Some("dorm".into()),
-        target_table: "room".into(),
-        source: MergeSource::Table {
+    let merge_cross_schema = merge_stmt(
+        Some("dorm"),
+        "room",
+        MergeSource::Table {
             schema: Some("staging".into()),
             table: "room".into(),
             is_temp: false,
         },
-        on: vec![("room_id".into(), "room_id".into())],
-        on_never: false,
-        target_filter: None,
-        clauses: vec![MergeClause {
-            kind: MergeMatchKind::Matched,
-            // `active` is NOT NULL on dorm.room (t) but NULLABLE on staging.room (s).
-            condition: Some(eq_bool(col(Some("s"), "active"), true)),
-            action: MergeAction::DoNothing,
-        }],
-        returning: vec![],
-        tag: None,
-    };
+        &[("room_id", "room_id")],
+        vec![merge_clause(
+            MergeMatchKind::Matched,
+            Some(bin(qcol("s", "active"), BinOp::Eq, p_bool(true))),
+            MergeAction::DoNothing,
+        )],
+    );
     let probe_cs =
         compile_coverage_probe(&QueryAst::Merge(Box::new(merge_cross_schema)), &schema).unwrap();
-    assert!(
-        probe_cs
-            .branches
-            .iter()
-            .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"),
-        "cross-schema source alias `s` must use staging.room nullability (active nullable): {:?}",
-        probe_cs.branches
-    );
+    assert!(probe_cs
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
 }
