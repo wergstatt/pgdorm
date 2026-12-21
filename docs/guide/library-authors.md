@@ -8,7 +8,7 @@ This guide covers the exact contracts for embedding `pgdorm` inside a downstream
 
 ## 1. Isolated `pg.Registry()` & `FrozenRegistry`
 
-`pgdorm` does **not** require a global metaclass registry. Construct a private `pg.Registry()`, register your library's tables into it, and call `.freeze()` to produce an immutable `FrozenRegistry` validated by `validate_schema_set`:
+Construct a private `pg.Registry()`, register your library's tables into it, and call `.freeze()` to produce an immutable `FrozenRegistry` validated by `validate_schema_set`:
 
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_registry -->
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_registry"

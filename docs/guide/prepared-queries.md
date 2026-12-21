@@ -20,8 +20,8 @@ Every ad-hoc `pg.select(...)` or `pg.insert(...)` call builds a fresh typed Pyth
 >     return await pool.one(pg.select(Guest).where(Guest.email == email))
 > ```
 <!-- /dorm:test-code -->
->
-> Calling `pg.select(Guest).where(...)` inside a 10,000 req/s handler is completely safe and still uses PostgreSQL's server-side `Parse` cache — but Python reconstructs the AST and re-runs the Rust compiler on every single request.
+
+Calling `pg.select(Guest).where(...)` inside a 10,000 req/s handler is completely safe and still uses PostgreSQL's server-side `Parse` cache — but Python reconstructs the AST and re-runs the Rust compiler on every single request.
 
 Hoisting `pg.prepare(...)` to module scope turns that work into a one-time import cost.
 
@@ -130,7 +130,7 @@ async def read_pool_type_safety(pool: pg.Pool) -> None:
 
 ## 4. Two layers of "prepared" — and why transaction poolers still benefit
 
-A common misconception is that `pg.prepare()` stops working behind PgBouncer, AWS RDS Proxy, or Supabase Supavisor in transaction-pooling mode. In reality, `pgdorm` separates preparation into **two independent layers**:
+`pg.prepare()` stays fast behind PgBouncer, AWS RDS Proxy, and Supabase Supavisor in transaction-pooling mode because `pgdorm` separates preparation into **two independent layers**:
 
 <div class="dorm-flow" role="figure" aria-label="Two layers of prepared queries across direct and PgBouncer pools">
   <div class="dorm-flow__steps">

@@ -6,7 +6,7 @@ This document defines what `pgdorm` treats as its stable public contract, how br
 
 ## 1. Public Facades Covered by Stability
 
-`pgdorm` enforces strict package layering and exposes **five** public Python facades plus the `pgdorm` CLI:
+`pgdorm` enforces strict package layering and exposes **six** public Python facades plus its CLIs:
 
 | Surface | Stability scope |
 | :--- | :--- |
@@ -15,7 +15,9 @@ This document defines what `pgdorm` treats as its stable public contract, how br
 | `pgdorm.typing` | Static typing protocols and generic aliases (`Select`, `Insert`, `Update`, `Delete`, `Merge`, `Executable`, etc.) |
 | `pgdorm.enums` | Public `StrEnum` / `IntEnum` definitions (`OnDelete`, `PoolMode`, `OnCommit`, `GeneratedMode`, `IndexMethod`, `FrameBoundKind`, `FrameOffsetDir`, `UniqueNulls`, etc.) |
 | `pgdorm.testing` | Container helpers (`postgres_container`, `make_db_fixtures`), `TestDB`, `SqlCoverageRecorder`, pytest plugin hooks |
-| `pgdorm` CLI (`pgdorm[cli]`) | `init`, `plan`, `sync`, `baseline`, `drift`, `doctor`, `migration render/new/upgrade/history` |
+| `pgdorm.codegraph` (`pgdorm[codegraph]`) | Repository indexing into PostgreSQL `cg` schema, CoW workspace overlays, impact/trace/audit/viz helpers, 10-tool MCP server |
+| `pgdorm` CLI (`pgdorm[cli]`) | `init`, `doctor`, `status`, `drift`, `plan`, `sync`, `baseline`, `adopt`, `migration new/render/upgrade/history/rebase/squash` |
+| `pgdorm-codegraph` CLI (`pgdorm[codegraph]`) | `init`, `sync`, `status`, `query`, `explore`, `node`, `callers`, `callees`, `impact`, `affected`, `trace`, `schema`, `audit`, `viz`, `drop-workspace`, `serve` |
 
 ### Out of scope (internal)
 
@@ -76,7 +78,7 @@ Exact supported minimum versions of **PostgreSQL** and **CPython** are maintaine
 
 ## 6. Official Platform Support (POSIX-Only)
 
-`pgdorm` compiles its Rust wire protocol, SQL AST compiler, and Arrow COPY engine into native `abi3t` wheels (supporting both standard and free-threaded CPython builds in the same binary):
+`pgdorm` compiles its Rust wire protocol, SQL AST compiler, and native binary PGCOPY engine into native `abi3t` wheels (supporting both standard and free-threaded CPython builds in the same binary):
 
 | Platform | Architecture | Wheel tag | Support status |
 | :--- | :--- | :--- | :--- |

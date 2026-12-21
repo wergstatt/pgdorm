@@ -4,7 +4,7 @@ Sixty seconds from now you'll have a live PostgreSQL container running on localh
 
 ## Try It in 60 Seconds (Zero-Install Sandbox)
 
-Want to verify **1-RTT wire pipelining** (`tr.rtts == 1`), PostgreSQL 18 `RETURNING OLD/NEW`, live **Structural SQL AST Branch Coverage**, and an `EXPLAIN` index proof before installing anything? Run the standalone PEP 723 script [`examples/try_pgdorm.py`](../../examples/try_pgdorm.py) directly with `uv` (it boots a throwaway PostgreSQL 19 container via Docker automatically, or reuses your existing `DATABASE_URL`):
+Want to verify **1-RTT wire pipelining** (`tr.rtts == 1`), PostgreSQL 18 `RETURNING OLD/NEW`, live **Structural SQL AST Branch Coverage**, and an `EXPLAIN` index proof before installing anything? Run the standalone PEP 723 script [`examples/try_pgdorm.py`](../../examples/try_pgdorm.py) directly with `uv` (it boots a throwaway PostgreSQL 19 container via Docker automatically — `pgdorm` itself supports PostgreSQL 18+ — or reuses your existing `DATABASE_URL`):
 
 ```bash
 uv run https://gitlab.com/wergstatt/pgdorm/-/raw/main/examples/try_pgdorm.py
@@ -26,7 +26,7 @@ less try_pgdorm.py && uv run try_pgdorm.py
 ```bash
 uv python install 3.15
 uv init my-pgdorm-app --python 3.15 && cd my-pgdorm-app
-uv add pgdorm  # includes SQL AST branch coverage out of the box; optional extras: [cli], [pydantic], [all]
+uv add pgdorm  # includes SQL AST branch coverage out of the box; optional extras: [cli], [pydantic], [codegraph], [testing], [all]
 
 docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18-alpine
 export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"
@@ -102,14 +102,14 @@ See **[Migrations Quickstart](migrations-quickstart.md)** for the full `plan` �
 
 ## Optional: Clone the Dormitory Repo to Run the Full Book
 
-Want to run all 17 standalone story chapters (plus 8 migration chapters, field notes, and cookbook recipes — 44 scripts in total) from **The Elephant Dormitory** locally?
+Want to run all 17 standalone story chapters (plus 8 migration chapters, field notes, and cookbook recipes — 49 scripts in total) from **The Elephant Dormitory** locally?
 
 ### Requirements
 
 - **Python 3.15+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships free-threaded `abi3t` wheels)
 - **PostgreSQL 18 or newer** (run `pgdorm doctor` to verify server compatibility)
 - **`uv`** (recommended Python package manager)
-- **Prebuilt wheels vs. Rust toolchain** — prebuilt free-threaded `abi3t` wheels are published for Linux (`x86_64`/`aarch64` `manylinux` & `musllinux`) and Apple Silicon macOS (`arm64` when published); otherwise `uv` builds from source and requires Rust `>= 1.95` (minimum edition in [`Cargo.toml`](../../Cargo.toml))
+- **Prebuilt wheels vs. Rust toolchain** — prebuilt free-threaded `abi3t` wheels are published for Linux (`x86_64`/`aarch64` `manylinux` & `musllinux`) and Apple Silicon macOS (`arm64` when published); otherwise `uv` builds from source and requires Rust `>= 1.95` (MSRV declared as `rust-version` in [`Cargo.toml`](../../Cargo.toml); Rust edition `2021`)
 
 ### Clone and build the Rust extension
 

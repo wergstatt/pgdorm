@@ -10,9 +10,7 @@ If your project falls into one of the categories below, stop here and choose a t
 
 **`pgdorm` forbids untyped `dict` / `JsonObject` `JSONB` columns at class-definition time (`SchemaLintError`).**
 
-- `pgdorm` **does** support **typed, Pydantic-validated `pg.jsonb()` columns** (`BaseModel`, `@dataclass`, and discriminated `Union` models for zero-downtime schema evolution, with `.json_get()`, `.json_text()`, `.json_contains()`, `.json_has_key()`, and `GIN` indexes — see [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md)).
-- What `pgdorm` refuses is **schemaless document bags** (`Col[dict[str, object]]` or `Col[JsonObject]`). If your domain genuinely revolves around arbitrary user-defined document blobs with unpredictable keys or heavy `jsonb_path_query` scripting, use a driver or ORM designed for schemaless document storage in PostgreSQL.
-- **When `pgdorm` still fits:** structured relational schemas with either normalized columns, `TypeTable` lookups, or strongly typed versioned `pg.jsonb()` payloads.
+If your domain revolves around arbitrary, user-defined document blobs with unpredictable keys or heavy `jsonb_path_query` scripting, use a driver or ORM designed for schemaless document storage. For structured relational schemas with typed, Pydantic-validated payloads (`BaseModel`, `@dataclass`, discriminated `Union`), see `pg.jsonb()` in [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md).
 
 ---
 
@@ -32,8 +30,7 @@ If you are inheriting a large legacy database with UUID primary keys, composite 
 
 **`pgdorm` has zero public raw SQL execution APIs** — `execute_raw`, `query_raw`, and `pg.raw` do not exist. Every query is built from typed Python AST primitives so the compiler can enforce join lints, SQL shape stability, and branch-coverage probing.
 
-- **Extensions are first-class:** `pgdorm` ships the **Extension Author Toolkit** (`pg.Extension`, `pg.IndexAccessMethod`, `pg.InfixOp`, `Expr.op()`, `pg.CustomType` with comma typmods, `pg.Index(using=..., with_=...)`, `pg.select_from_func()`, `pg.Exclude`, and `pg.ExternalPartition`) so indexed extension queries (`pgvector` `<->` / `<=>`, PostGIS `&&`, `pg_trgm` `%`) run natively through PostgreSQL GiST, GIN, IVFFlat, and HNSW indexes. See [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md).
-- **Where a sidecar pool is still needed:** if your workload depends heavily on `FDW` foreign tables, legacy `INHERITS` hierarchies, or `CALL` stored procedures — or you prefer writing arbitrary hand-tuned SQL strings directly — keep your core relational domain in `pgdorm` and open a small sidecar `psycopg` pool for those routines. See [Production Apps: Query Boundaries](production-apps.md#5-query-boundaries-what-pgdorm-can-cannot-express).
+If your workload depends heavily on `FDW` foreign tables, legacy `INHERITS` hierarchies, `CALL` stored procedures, or arbitrary hand-tuned SQL strings, keep your core relational domain in `pgdorm` and use a small sidecar `psycopg` pool for those routines (see [Production Apps: Query Boundaries](production-apps.md#5-query-boundaries-what-pgdorm-can-cannot-express)). For indexed PostgreSQL extension operators (`pgvector`, PostGIS, `pg_trgm`), see [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md).
 
 ---
 
@@ -57,8 +54,8 @@ If you are inheriting a large legacy database with UUID primary keys, composite 
 
 `pgdorm` speaks the PostgreSQL v3 binary wire protocol directly in Rust (`pgdorm-wire`) rather than wrapping `libpq`.
 
-- **Supported today:** `SCRAM-SHA-256`, `SCRAM-SHA-256-PLUS` (TLS channel binding), `MD5`, cleartext, and `trust` authentication; TLS via `rustls` (`sslmode=disable|prefer|require|verify-ca|verify-full`, client certificates); and PgBouncer transaction pooling (`PoolMode.TRANSACTION`).
-- **Not yet supported:** Kerberos / `GSSAPI`, `SSPI`, `OAuth` bearer tokens, `~/.pgpass` / `pg_service.conf` files, and multi-host failover DSN lists (`host1,host2`). If your enterprise environment mandates Kerberos/GSSAPI or `libpq`-specific auth plugins, use a `libpq`-backed driver until support lands.
+- **Supported today:** `SCRAM-SHA-256`, `SCRAM-SHA-256-PLUS` (TLS channel binding), `OAUTHBEARER` SASL (`PoolConfig(oauth_token=...)`), `MD5`, cleartext, and `trust` authentication; TLS via `rustls` (`sslmode=disable|prefer|require|verify-ca|verify-full`, client certificates); multi-host failover DSN lists (`host1,host2?target_session_attrs=...`); and PgBouncer transaction pooling (`PoolMode.TRANSACTION`).
+- **Not yet supported:** Kerberos / `GSSAPI`, `SSPI`, and `~/.pgpass` / `pg_service.conf` files. If your enterprise environment mandates Kerberos/GSSAPI or `libpq`-specific auth plugins, use a `libpq`-backed driver until support lands.
 
 ---
 

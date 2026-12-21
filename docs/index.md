@@ -13,7 +13,7 @@
 
 ## Live-verified PostgreSQL showcase
 
-Every snippet below runs verbatim against live PostgreSQL — switch tabs to inspect nested joins, SQL branch coverage, 1-RTT pipelined `MERGE`, and zero-downtime migrations.
+Every snippet below runs verbatim against live PostgreSQL — switch tabs to inspect nested joins, SQL branch coverage, 1-RTT pipelined `MERGE`, zero-downtime migrations, and Postgres CodeGraph (MCP).
 
 <details class="contender" data-label="1:N .include() &amp; FastAPI" markdown="1">
 <summary>1:N .include() &amp; FastAPI</summary>
