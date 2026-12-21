@@ -1,5 +1,7 @@
 """Live PostgreSQL 19 branch-evaluation semantics for structural SQL AST branch coverage."""
 
+import pytest
+
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
@@ -127,71 +129,53 @@ async def test_dml_on_conflict_where_excluded_not_null_must_not_emit_unknown(
     assert "unknown" not in where_hits
 
 
-async def test_dml_insert_many_null_keys_distinct(pg_db: TestDB) -> None:
+@pytest.mark.parametrize(
+    ("nulls_not_distinct", "expected_rows", "expected_conflicted"),
+    [
+        pytest.param(False, 2, False, id="nulls_distinct"),
+        pytest.param(True, 1, True, id="nulls_not_distinct"),
+    ],
+)
+async def test_dml_insert_many_null_keys_conflict_modes(
+    pg_db: TestDB,
+    nulls_not_distinct: bool,
+    expected_rows: int,
+    expected_conflicted: bool,
+) -> None:
     await create_dorm_schema(pg_db)
 
-    idx_distinct = pgm.CreateIndex(
+    suffix = "nnd" if nulls_not_distinct else "distinct"
+    idx = pgm.CreateIndex(
         table="guest",
         index=pgm.IndexSnapshot(
-            name="uq_guest_phone_distinct",
+            name=f"uq_guest_phone_{suffix}",
             columns=("phone",),
             unique=True,
-            nulls_not_distinct=False,
+            nulls_not_distinct=nulls_not_distinct,
         ),
     )
-    plan_d = pgm.compile_plan((idx_distinct,), schema="desk", title="add_phone_uq_distinct")
-    for step in plan_d.steps:
+    plan = pgm.compile_plan((idx,), schema="desk", title=f"add_phone_uq_{suffix}")
+    for step in plan.steps:
         await pgm.execute_step(pg_db, step)
 
-    with sql_coverage() as cov_d:
+    with sql_coverage() as cov:
         res = await pg_db.all(
             pg.insert_many(
                 Guest,
-                [_guest("n1@savanna.org", phone=None), _guest("n2@savanna.org", phone=None)],
+                [
+                    _guest(f"{suffix}1@savanna.org", phone=None),
+                    _guest(f"{suffix}2@savanna.org", phone=None),
+                ],
             )
             .on_conflict_do_nothing(Guest.phone)
             .returning(Guest.email)
         )
-    assert len(res) == 2
-    q_d = _single_query(cov_d)
-    assert q_d.probe_errors == ()
-    assert _hits_by_outcome(q_d, SqlBranchKind.ON_CONFLICT_OUTCOME) == {
+    assert len(res) == expected_rows
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert _hits_by_outcome(q, SqlBranchKind.ON_CONFLICT_OUTCOME) == {
         "inserted": True,
-        "conflicted": False,
-    }
-
-
-async def test_dml_insert_many_null_keys_nulls_not_distinct_conflict(pg_db: TestDB) -> None:
-    await create_dorm_schema(pg_db)
-
-    idx_nnd = pgm.CreateIndex(
-        table="guest",
-        index=pgm.IndexSnapshot(
-            name="uq_guest_phone_nnd",
-            columns=("phone",),
-            unique=True,
-            nulls_not_distinct=True,
-        ),
-    )
-    plan_nnd = pgm.compile_plan((idx_nnd,), schema="desk", title="add_phone_uq_nnd")
-    for step in plan_nnd.steps:
-        await pgm.execute_step(pg_db, step)
-
-    with sql_coverage() as cov_nnd:
-        res = await pg_db.all(
-            pg.insert_many(
-                Guest,
-                [_guest("nnd1@savanna.org", phone=None), _guest("nnd2@savanna.org", phone=None)],
-            )
-            .on_conflict_do_nothing(Guest.phone)
-            .returning(Guest.email)
-        )
-    assert len(res) == 1
-    q_nnd = _single_query(cov_nnd)
-    assert q_nnd.probe_errors == ()
-    assert _hits_by_outcome(q_nnd, SqlBranchKind.ON_CONFLICT_OUTCOME) == {
-        "inserted": True,
-        "conflicted": True,
+        "conflicted": expected_conflicted,
     }
 
 

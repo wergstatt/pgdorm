@@ -41,7 +41,7 @@ def test_merge_on_never_and_cte_source_compilation() -> None:
     inp = pg.cte("input", pg.select(u))
 
     # Standalone Merge.using(cte).on_never() auto-hoists the read CTE and emits SourceCol.
-    merge_stmt = (
+    base_merge = (
         pg.merge(Guest)
         .using(inp)
         .on_never()
@@ -50,12 +50,12 @@ def test_merge_on_never_and_cte_source_compilation() -> None:
             first_name=inp[Guest.first_name],
             last_name=inp[Guest.last_name],
         )
-        .returning(
-            Guest.guest_id,
-            inp[GuestReview.title],
-            inp[GuestReview.body].alias("review_body"),
-            pg.merge_action(),
-        )
+    )
+    merge_stmt = base_merge.returning(
+        Guest.guest_id,
+        inp[GuestReview.title],
+        inp[GuestReview.body].alias("review_body"),
+        pg.merge_action(),
     )
     compiled = pg.compile(merge_stmt)
     assert "WITH input AS (" in compiled.sql
@@ -68,41 +68,20 @@ def test_merge_on_never_and_cte_source_compilation() -> None:
     not_null, _ = extract_coverage_cols(merge_stmt)
     assert any(tbl == "guest" for tbl, _ in not_null)
 
-    # Writable CTE wrapping Merge with SourceCol + TargetCol + Old/New + MergeAction + Expr.
+    # Writable CTE wrapping Merge feeding Insert.from_select preserves GuestReview hydration.
+    review_cols = (GuestReview.guest_id, GuestReview.title, GuestReview.body, GuestReview.score)
+    src_cols = (Guest.guest_id, GuestReview.title, GuestReview.body, GuestReview.score)
     ins_parent = pg.cte(
         "ins_parent",
-        pg.merge(Guest)
-        .using(inp)
-        .on_never()
-        .when_not_matched_insert(
-            email=inp[Guest.email],
-            first_name=inp[Guest.first_name],
-            last_name=inp[Guest.last_name],
-        )
-        .returning(
-            Guest.guest_id,
-            inp[GuestReview.title],
-            inp[GuestReview.body],
-            inp[GuestReview.score],
-        ),
+        base_merge.returning(Guest.guest_id, *(inp[c] for c in src_cols[1:])),
     )
     child_stmt = pg.with_(
         inp,
         ins_parent,
         query=pg.insert(GuestReview)
         .from_select(
-            pg.select(ins_parent).columns(
-                ins_parent[Guest.guest_id],
-                ins_parent[GuestReview.title],
-                ins_parent[GuestReview.body],
-                ins_parent[GuestReview.score],
-            ),
-            columns=[
-                GuestReview.guest_id,
-                GuestReview.title,
-                GuestReview.body,
-                GuestReview.score,
-            ],
+            pg.select(ins_parent).columns(*(ins_parent[c] for c in src_cols)),
+            columns=review_cols,
         )
         .returning(GuestReview),
     )
