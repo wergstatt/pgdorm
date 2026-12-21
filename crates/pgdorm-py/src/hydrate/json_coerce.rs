@@ -214,6 +214,10 @@ fn decode_range_str(
 ) -> PyResult<Py<PyAny>> {
     let kwargs = PyDict::new(py);
     if s == "empty" {
+        kwargs.set_item("lower", py.None())?;
+        kwargs.set_item("upper", py.None())?;
+        kwargs.set_item("lower_inc", false)?;
+        kwargs.set_item("upper_inc", false)?;
         kwargs.set_item("empty", true)?;
         let range_cls = cache.range_cls(py)?;
         return Ok(range_cls.bind(py).call((), Some(&kwargs))?.unbind());
