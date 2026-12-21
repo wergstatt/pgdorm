@@ -6,8 +6,8 @@ from collections.abc import Sequence
 import pytest
 
 import pgdorm as pg
-from pgdorm.migrate._catalog import MigrationStep
-from pgdorm.query import compile_statement
+import pgdorm.migrate as pgm
+from pgdorm.migrate._catalog import MigrationStep, QueryAction
 
 pytestmark = pytest.mark.unit
 
@@ -90,7 +90,23 @@ async def test_flush_batch_skips_empty_batch_and_executes_nonempty_batch() -> No
     flush_batch = batch_mod._flush_batch
 
     tx, recorder = _make_stub_tx()
-    compiled = compile_statement(pg.select_expr(pg.lit(1)))
+    action = (
+        pgm.compile_plan(
+            (
+                pgm.SyncTypeTable(
+                    table="status_type",
+                    pk_column="status_type_id",
+                    pk_pg_type="integer",
+                    seeds=(("1", "a"),),
+                ),
+            ),
+            schema="public",
+        )
+        .steps[0]
+        .action
+    )
+    assert isinstance(action, QueryAction)
+    compiled = action.query
     empty_batch = [compiled]
     empty_batch.clear()
     empty_owners: list[tuple[int, MigrationStep] | None] = []
