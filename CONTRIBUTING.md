@@ -15,6 +15,7 @@ Thank you for your interest in contributing to `pgdorm`!
 uv sync --no-install-project --group dev --group docs
 uv run --no-sync maturin develop
 uv run --no-sync pre-commit install
+uv run --no-sync pre-commit install --hook-type commit-msg
 uv run --no-sync pre-commit install --hook-type pre-push
 ```
 
@@ -47,6 +48,7 @@ See [`AGENTS.md`](AGENTS.md) for architectural invariants, including:
   - `feat:` → **minor** bump (`0.1.0` → `0.2.0`)
   - `feat!:` / `fix!:` or `BREAKING CHANGE:` footer → **major** bump (pre-1.0 bumps minor unless promoting to `1.0.0`)
   - `docs:`, `test:`, `ci:`, `chore:`, `refactor:` (without `!`) → no version bump
+- **Do not bump `Cargo.toml` or `Cargo.lock` in feature/fix PRs.** Submit Conventional Commits (`feat:`, `fix:`, `docs:`, etc.) — maintainers cherry-pick or merge contributor PRs into the next `release/vX.Y.Z` branch with full attribution and run `tools/release.py bump auto` as the final commit before merging to `main`.
 - Check your commits and implied SemVer bump at any time:
   ```bash
   uv run --no-sync python tools/release.py check-commits

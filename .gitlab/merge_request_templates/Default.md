@@ -12,6 +12,7 @@
 ## Pre-Review Checklist
 
 - [ ] Commits follow Conventional Commits (`uv run --no-sync python tools/release.py check-commits`)
+- [ ] For feature/fix MRs: `Cargo.toml` / `Cargo.lock` versions were **not** bumped (maintainers bump versions on `release/vX.Y.Z` branches)
 - [ ] `uv run --no-sync pre-commit run --all-files` passes locally
 - [ ] No raw SQL execution APIs added; architectural tests pass
 - [ ] Generated docs/ERDs/architecture maps synced (`uv run --no-sync python tools/sync.py`) if applicable

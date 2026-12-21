@@ -109,6 +109,14 @@ repos:
         pass_filenames: false
         always_run: true
 
+      # ── Commit message validation (Conventional Commits) ────────────────────────
+      - id: conventional-commit-msg
+        name: conventional commit message check
+        entry: uv run --no-sync python tools/release.py check-msg
+        language: system
+        stages: [commit-msg]
+        always_run: true
+
       # ── Full parallel fail-slow DAG verification (pre-push / before advancing main) ──
       - id: verify-pre-push
         name: parallel DAG pre-push verification (lint, Rust, PG 19 core 100% cov, PgBouncer, docs, bench, compat, a11y)

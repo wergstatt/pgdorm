@@ -9,3 +9,8 @@ Thanks for contributing to `pgdorm`!
 ### Summary of changes
 
 - 
+
+### Checklist
+
+- [ ] Commits follow Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, etc.)
+- [ ] `Cargo.toml` / `Cargo.lock` versions were **not** bumped (maintainers handle SemVer bumps on release branches)

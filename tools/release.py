@@ -69,6 +69,27 @@ _APP = App(
 )
 
 
+@_APP.command(name="check-msg", help="Validate a single commit message file (commit-msg hook).")
+def _cmd_check_msg(
+    path: Annotated[Path, Parameter(help="Path to the commit message file.")],
+) -> int:
+    raw_lines = path.read_text(encoding="utf-8").splitlines()
+    lines = [ln for ln in raw_lines if not ln.startswith("#")]
+    msg = "\n".join(lines).strip()
+    if not msg:
+        print("ERROR: empty commit message.", file=sys.stderr)
+        return 1
+    first = msg.splitlines()[0].strip()
+    if first.startswith(("Merge ", "Revert ")):
+        return 0
+    try:
+        parse_conventional_commit(msg)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 @_APP.command(name="check-commits", help="Validate Conventional Commits in a git range.")
 def _cmd_check_commits(
     *,

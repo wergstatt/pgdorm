@@ -205,7 +205,14 @@ python-lint:
     - |
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
         git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --tags --depth=50 || true
-        uv run --no-sync python tools/release.py check-mr --base-ref "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+        case "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME" in
+          release/*)
+            uv run --no-sync python tools/release.py check-mr --base-ref "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+            ;;
+          *)
+            uv run --no-sync python tools/release.py check-commits --range "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}..HEAD"
+            ;;
+        esac
       fi
     # Keep only locally built wheels: re-downloading prebuilt ones beats restoring them.
     - uv cache prune --ci

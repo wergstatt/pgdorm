@@ -378,3 +378,26 @@ def test_build_macos_wheel_commands_and_error_guards(tmp_path: Path) -> None:
             platform_name="darwin",
             runner=_fail_twine,
         )
+
+
+def test_check_msg_validates_conventional_commits(tmp_path: Path) -> None:
+    from release import main as release_main
+
+    msg_file = tmp_path / "COMMIT_EDITMSG"
+    for valid in (
+        "fix(query): handle empty IN list\n# Please enter the commit message\n",
+        "feat!: drop legacy option\n\nBREAKING CHANGE: removed old flag\n",
+        "Merge branch 'main' into feature\n",
+        'Revert "feat: something"\n',
+    ):
+        msg_file.write_text(valid, encoding="utf-8")
+        assert release_main(["check-msg", str(msg_file)]) == 0
+
+    for invalid in (
+        "",
+        "# comment only\n",
+        "wip stuff\n",
+        "updated readme\n",
+    ):
+        msg_file.write_text(invalid, encoding="utf-8")
+        assert release_main(["check-msg", str(msg_file)]) == 1
