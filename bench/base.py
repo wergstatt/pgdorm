@@ -173,6 +173,15 @@ class OrmAdapter(ABC):
     ) -> list[tuple[int, str]]:
         raise NotImplementedError
 
+    async def clear_booking_companions(self) -> None:
+        raise NotImplementedError
+
+    async def seed_booking_companions(self, companions_per_booking: int) -> None:
+        raise NotImplementedError
+
+    async def load_nested_m2m_bookings(self) -> Sequence[Any]:
+        raise NotImplementedError
+
 
 def verify_nested_json_payload(
     payload: bytes, expected_parents: int, expected_children: int

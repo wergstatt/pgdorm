@@ -113,6 +113,7 @@ class SaBooking(StaySaBase):
     room_assignment: Mapped[SaRoomAssignment] = relationship(uselist=False)
     charges: Mapped[list[SaCharge]] = relationship()
     payments: Mapped[list[SaPayment]] = relationship()
+    companions: Mapped[list[SaGuest]] = relationship(secondary="booking_companion")
 
 
 class SaStayMixin:

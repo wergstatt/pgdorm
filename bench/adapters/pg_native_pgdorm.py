@@ -1,8 +1,22 @@
 """PostgreSQL-native expansion benchmarks mixin for pgdorm."""
 
+from collections.abc import Sequence
+from typing import Any
+
+from pydantic import BaseModel
+
 import pgdorm as pg
+from bench.adapters.stay_pgdorm import (
+    Booking,
+    Dormitory,
+    Guest,
+    Payment,
+    Room,
+    RoomAssignment,
+)
 from bench.dataset import EventInput, FeedItemInput
-from bench.pg_native_dataset import JobTaskInput
+from bench.pg_native_dataset import JobTaskInput, make_booking_companions
+from bench.stay_graph import BookingStatus
 from pgdorm import Col
 
 
@@ -18,7 +32,38 @@ class JobTask(pg.Table, schema="bench_pgdorm"):
         return (pg.Index(cls.queue_name, cls.state_code, cls.job_task_id),)
 
 
-PG_NATIVE_TABLES: tuple[type[pg.Table], ...] = (JobTask,)
+class BookingCompanion(pg.Table, schema="public"):
+    booking_companion_id: Col[int] = pg.pk()
+    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
+    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
+
+
+PG_NATIVE_TABLES: tuple[type[pg.Table], ...] = (JobTask, BookingCompanion)
+
+
+class BookingM2mDetail(BaseModel):
+    booking: Booking
+    lead: Guest
+    room: Room
+    dormitory: Dormitory
+    companions: list[Guest]
+    payments: list[Payment]
+
+
+LeadGuest = Guest.alias("lead")
+
+_NESTED_M2M_STMT = (
+    pg.select(Booking)
+    .join(LeadGuest, via=Booking.guest_id)
+    .join(RoomAssignment)
+    .join(Room)
+    .join(Dormitory)
+    .include(Guest, through=BookingCompanion, alias="companions", order_by=Guest.guest_id.asc())
+    .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+    .where(Booking.status_id == int(BookingStatus.CONFIRMED))
+    .order_by(Booking.booking_id.asc())
+    .into(BookingM2mDetail)
+)
 
 
 class PgdormNativeMixin:
@@ -80,3 +125,25 @@ class PgdormNativeMixin:
         )
         rows = await self._pool.all(stmt)
         return [(int(tid), str(p)) for tid, p in rows]
+
+    async def clear_booking_companions(self) -> None:
+        assert self._pool is not None
+        await self._pool.execute(
+            pg.delete(BookingCompanion).allow_full_table(reason="benchmark reset")
+        )
+
+    async def seed_booking_companions(self, companions_per_booking: int) -> None:
+        assert self._pool is not None
+        bk_ids = await self._pool.scalars(
+            pg.select(Booking).columns(Booking.booking_id).order_by(Booking.booking_id.asc())
+        )
+        guest_ids = await self._pool.scalars(
+            pg.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc())
+        )
+        pairs = make_booking_companions(len(bk_ids), len(guest_ids), companions_per_booking)
+        rows = [BookingCompanion(booking_id=bk_ids[b], guest_id=guest_ids[g]) for b, g in pairs]
+        await self._pool.execute(pg.insert_many(BookingCompanion, rows))
+
+    async def load_nested_m2m_bookings(self) -> Sequence[Any]:
+        assert self._pool is not None
+        return await self._pool.all(_NESTED_M2M_STMT)

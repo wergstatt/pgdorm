@@ -19,3 +19,48 @@ pub mod job_task {
 
     impl ActiveModelBehavior for ActiveModel {}
 }
+
+pub mod booking_companion {
+    use super::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "booking_companion")]
+    pub struct Model {
+        #[sea_orm(primary_key)]
+        pub booking_companion_id: i64,
+        pub booking_id: i64,
+        pub guest_id: i64,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {
+        #[sea_orm(
+            belongs_to = "crate::entities::stay::booking::Entity",
+            from = "Column::BookingId",
+            to = "crate::entities::stay::booking::Column::BookingId",
+            on_delete = "Cascade"
+        )]
+        Booking,
+        #[sea_orm(
+            belongs_to = "crate::entities::stay::guest::Entity",
+            from = "Column::GuestId",
+            to = "crate::entities::stay::guest::Column::GuestId",
+            on_delete = "Cascade"
+        )]
+        Guest,
+    }
+
+    impl Related<crate::entities::stay::booking::Entity> for Entity {
+        fn to() -> RelationDef {
+            Relation::Booking.def()
+        }
+    }
+
+    impl Related<crate::entities::stay::guest::Entity> for Entity {
+        fn to() -> RelationDef {
+            Relation::Guest.def()
+        }
+    }
+
+    impl ActiveModelBehavior for ActiveModel {}
+}

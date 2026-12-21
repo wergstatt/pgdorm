@@ -1,14 +1,24 @@
 """PostgreSQL-native expansion benchmarks mixin for SQLAlchemy 2."""
 
+from collections.abc import Sequence
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, Index, Integer, Text, delete, insert, select, update
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import BigInteger, ForeignKey, Index, Integer, Text, delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, joinedload, mapped_column, selectinload
 
-from bench.adapters.stay_sa import StaySaBase
+from bench.adapters.stay_sa import (
+    SaBooking,
+    SaGuest,
+    SaRoom,
+    SaRoomAssignment,
+    StaySaBase,
+)
 from bench.dataset import FeedItemInput
-from bench.pg_native_dataset import JobTaskInput
+from bench.pg_native_dataset import JobTaskInput, make_booking_companions
+from bench.stay_graph import BookingStatus
 
 
 class SaJobTask(StaySaBase):
@@ -20,6 +30,69 @@ class SaJobTask(StaySaBase):
     payload: Mapped[str] = mapped_column(Text, nullable=False)
     claimed_by: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     state_code: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class SaBookingCompanion(StaySaBase):
+    __tablename__ = "booking_companion"
+
+    booking_companion_id: Mapped[int] = mapped_column(
+        BigInteger, primary_key=True, autoincrement=True
+    )
+    booking_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("booking.booking_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    guest_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("guest.guest_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+
+
+class _GuestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    guest_id: int
+    first_name: str
+    last_name: str
+    loyalty_tier_id: int
+
+
+class _DormOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    dormitory_id: int
+    region_id: int
+    name: str
+
+
+class _RoomOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    room_id: int
+    dormitory_id: int
+    number: str
+    floor: int
+
+
+class _PaymentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    payment_id: int
+    booking_id: int
+    payment_method_id: int
+    amount: Decimal
+
+
+class _BookingCoreOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    booking_id: int
+    guest_id: int
+    reference_code: str
+    status_id: int
+    nights: int
+
+
+class SaBookingM2mOut(BaseModel):
+    booking: _BookingCoreOut
+    lead: _GuestOut
+    room: _RoomOut
+    dormitory: _DormOut
+    companions: list[_GuestOut]
+    payments: list[_PaymentOut]
 
 
 class SaNativeMixin:
@@ -93,3 +166,52 @@ class SaNativeMixin:
                 )
             ).all()
         return [(int(tid), str(p)) for tid, p in rows]
+
+    async def clear_booking_companions(self) -> None:
+        assert self._session_factory is not None
+        async with self._session_factory() as s, s.begin():
+            await s.execute(delete(SaBookingCompanion))
+
+    async def seed_booking_companions(self, companions_per_booking: int) -> None:
+        assert self._session_factory is not None
+        async with self._session_factory() as s, s.begin():
+            bk_ids = list(
+                (await s.scalars(select(SaBooking.booking_id).order_by(SaBooking.booking_id))).all()
+            )
+            guest_ids = list(
+                (await s.scalars(select(SaGuest.guest_id).order_by(SaGuest.guest_id))).all()
+            )
+            pairs = make_booking_companions(len(bk_ids), len(guest_ids), companions_per_booking)
+            await s.execute(
+                insert(SaBookingCompanion),
+                [{"booking_id": bk_ids[b], "guest_id": guest_ids[g]} for b, g in pairs],
+            )
+
+    async def load_nested_m2m_bookings(self) -> Sequence[Any]:
+        assert self._session_factory is not None
+        stmt = (
+            select(SaBooking)
+            .where(SaBooking.status_id == int(BookingStatus.CONFIRMED))
+            .options(
+                joinedload(SaBooking.guest),
+                joinedload(SaBooking.room_assignment)
+                .joinedload(SaRoomAssignment.room)
+                .joinedload(SaRoom.dormitory),
+                selectinload(SaBooking.payments),
+                selectinload(SaBooking.companions),
+            )
+            .order_by(SaBooking.booking_id)
+        )
+        async with self._session_factory() as s:
+            bookings = list((await s.scalars(stmt)).unique().all())
+        return [
+            SaBookingM2mOut(
+                booking=_BookingCoreOut.model_validate(b),
+                lead=_GuestOut.model_validate(b.guest),
+                room=_RoomOut.model_validate(b.room_assignment.room),
+                dormitory=_DormOut.model_validate(b.room_assignment.room.dormitory),
+                companions=[_GuestOut.model_validate(g) for g in b.companions],
+                payments=[_PaymentOut.model_validate(p) for p in b.payments],
+            )
+            for b in bookings
+        ]

@@ -4,7 +4,7 @@ use crate::dataset::{
 use crate::entities::core::{
     checkout_booking, checkout_charge, door_event, front_desk_note, rate_feed,
 };
-use crate::entities::pg_native::job_task;
+use crate::entities::pg_native::{booking_companion, job_task};
 use crate::entities::stay::{
     booking, charge, dormitory, guest, payment, region, room, room_assignment,
 };
@@ -63,6 +63,7 @@ pub async fn setup_schema(db: &DatabaseConnection, schema: &str) -> Result<(), S
         sc.create_table_from_entity(charge::Entity),
         sc.create_table_from_entity(payment::Entity),
         sc.create_table_from_entity(job_task::Entity),
+        sc.create_table_from_entity(booking_companion::Entity),
     ];
     for create_tbl in stmts {
         let sql = builder.build(&create_tbl);
@@ -81,6 +82,12 @@ pub async fn setup_schema(db: &DatabaseConnection, schema: &str) -> Result<(), S
         format!("CREATE INDEX idx_payment_booking ON {q_schema}.payment (booking_id)"),
         format!(
             "CREATE INDEX idx_job_task_queue ON {q_schema}.job_task (queue_name, state_code, job_task_id)"
+        ),
+        format!(
+            "CREATE INDEX idx_booking_companion_booking ON {q_schema}.booking_companion (booking_id)"
+        ),
+        format!(
+            "CREATE INDEX idx_booking_companion_guest ON {q_schema}.booking_companion (guest_id)"
         ),
         format!("GRANT USAGE ON SCHEMA {q_schema} TO {RLS_ROLE}"),
         format!("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {q_schema} TO {RLS_ROLE}"),
