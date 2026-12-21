@@ -198,7 +198,12 @@ mod tests {
             "0/",
             "/0",
             "123456789/0",
+            "000000001/0",
             "0/123456789",
+            "0/000000001",
+            "+1/0",
+            "0/+1",
+            "GG/0",
             "0/GG",
             "0/1/2",
         ] {
@@ -214,10 +219,15 @@ mod tests {
             "",
             "0,1",
             "(0)",
+            "(1,)",
+            "(,1)",
             "(-1,1)",
+            "(+1,1)",
+            "(1,+1)",
             "(0,65536)",
             "(4294967296,0)",
             "(a,1)",
+            "(1,a)",
         ] {
             assert_eq!(parse_tid(bad), None, "should reject {bad:?}");
         }
@@ -235,5 +245,47 @@ mod tests {
             assert_eq!(PgType::from_oid(pg_oid), Some(ty.clone()));
             assert_eq!(PgType::from_oid(arr_oid), Some(PgType::Array(Box::new(ty))));
         }
+    }
+
+    #[test]
+    fn civil_calendar_and_ipv6_inet_boundaries() {
+        // Civil calendar boundaries: leap era end (doe=146096), century boundary (2100),
+        // February (mp=11), Unix epoch, BC date, and full H:M:S.us decomposition.
+        for (pg_days, expected) in [
+            (0, (2000, 1, 1)),
+            (45, (2000, 2, 15)),
+            (59, (2000, 2, 29)),
+            (36_584, (2100, 3, 1)),
+            (146_096, (2399, 12, 31)),
+            (-10_957, (1970, 1, 1)),
+            (-730_485, (0, 1, 1)),
+        ] {
+            assert_eq!(civil_from_pg_days(pg_days), expected, "pg_days={pg_days}");
+        }
+        assert_eq!(
+            civil_from_pg_micros((13 * 3_600 + 47 * 60 + 53) * 1_000_000 + 654_321),
+            Some((2000, 1, 1, 13, 47, 53, 654_321))
+        );
+        assert_eq!(
+            civil_from_pg_micros(-1),
+            Some((1999, 12, 31, 23, 59, 59, 999_999))
+        );
+        assert_eq!(civil_from_pg_micros(i64::MAX), None);
+        assert_eq!(civil_from_pg_micros(i64::MIN), None);
+
+        // IPv6 INET vs CIDR host-mask boundary
+        let v6_lo = std::net::Ipv6Addr::LOCALHOST.octets();
+        assert_eq!(
+            format_inet_addr(3, 128, &v6_lo, false).as_deref(),
+            Some("::1")
+        );
+        assert_eq!(
+            format_inet_addr(3, 64, &v6_lo, false).as_deref(),
+            Some("::1/64")
+        );
+        assert_eq!(
+            format_inet_addr(3, 128, &v6_lo, true).as_deref(),
+            Some("::1/128")
+        );
     }
 }

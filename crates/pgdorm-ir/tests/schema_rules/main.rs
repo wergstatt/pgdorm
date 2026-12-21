@@ -77,6 +77,10 @@ fn parses_and_formats_referential_actions() {
         ReferentialAction::parse("SET NULL (\"a, b\", \"c\")", vec![]),
         Ok(ReferentialAction::SetNull(vec!["a, b".into(), "c".into()]))
     );
+    assert_eq!(
+        ReferentialAction::parse("SET NULL (col\")", vec![]),
+        Ok(ReferentialAction::SetNull(vec!["col\"".into()]))
+    );
     assert!(matches!(
         ReferentialAction::parse("INVALID", vec![]),
         Err(IrError::InvalidReferentialAction { .. })
