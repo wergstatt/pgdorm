@@ -25,7 +25,7 @@ Raised when a `pg.Table` or `pg.TypeTable` violates `pgdorm`'s schema hygiene ru
 
 Explicit `name="..."` overrides raise `SchemaLintError` at class definition; table names always derive strictly 1-to-1 from the singular `PascalCase` class name.
 
-**What your AI agent wrote:**
+**Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_table_name -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_table_name"
@@ -36,7 +36,7 @@ class _Users(
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Name the class in singular `PascalCase`; `pgdorm` derives singular `snake_case`, as the Dormitory's `BookingGuest` -> `booking_guest` shows. Avoid PostgreSQL reserved/type/column keywords (`user`, `order`, `group`, `window`, etc.) — they raise `SchemaLintError` so compiled SQL stays cleanly unquoted:
+**Fix:** Name the class in singular `PascalCase`; `pgdorm` derives singular `snake_case`, as the Dormitory's `BookingGuest` -> `booking_guest` shows. Avoid PostgreSQL reserved/type/column keywords (`user`, `order`, `group`, `window`, etc.) — they raise `SchemaLintError` so compiled SQL stays cleanly unquoted:
 
 <!-- dorm:schema BookingGuest -->
 ```python title="examples/schema/ · BookingGuest"
@@ -53,7 +53,7 @@ class BookingGuest(DeskTable):
 
 ### 2. Generic `id` primary key instead of `<table_name>_id`
 
-**What your AI agent wrote:**
+**Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_pk_name -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_pk_name"
@@ -62,7 +62,7 @@ class _Guest(pg.Table, schema="public"):
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Declare `<table_name>_id` (the Dormitory's `Region` owns `region_id`) so joins emit `JOIN ... USING (region_id)` cleanly. For existing brownfield databases with non-conforming legacy schemas, keep legacy tables in their own schema and build new `pgdorm`-owned schemas alongside them (see [Adopting Existing Databases](../assimilation/index.md)):
+**Fix:** Declare `<table_name>_id` (the Dormitory's `Region` owns `region_id`) so joins emit `JOIN ... USING (region_id)` cleanly. For existing brownfield databases with non-conforming legacy schemas, keep legacy tables in their own schema and build new `pgdorm`-owned schemas alongside them (see [Adopting Existing Databases](../assimilation/index.md)):
 
 <!-- dorm:schema Region -->
 ```python title="examples/schema/ · Region"
@@ -80,7 +80,7 @@ class Region(CoreTable):
 
 ### 3. `TypeTable` missing `*Type` suffix (or regular `Table` ending in `Type`)
 
-**What your AI agent wrote:**
+**Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_type_table_suffix -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_type_table_suffix"
@@ -91,7 +91,7 @@ class _BadRoomStatus(
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** `pg.TypeTable` subclasses must end with `Type` (`_type`), and regular `pg.Table` subclasses cannot. Every `TypeTable` has strictly `(<table_name>_id, code)` — attach extra domain metadata via Python `@property` methods on the `IntEnum` subclass, customize code formatting with `code_fn=`, or share a schema and code convention across lookup tables via an abstract base `pg.TypeTable(..., abstract=True, schema=..., code_fn=...)` (if stateful columns are needed, model them in a separate `pg.Table`):
+**Fix:** `pg.TypeTable` subclasses must end with `Type` (`_type`), and regular `pg.Table` subclasses cannot. Every `TypeTable` has strictly `(<table_name>_id, code)` — attach extra domain metadata via Python `@property` methods on the `IntEnum` subclass, customize code formatting with `code_fn=`, or share a schema and code convention across lookup tables via an abstract base `pg.TypeTable(..., abstract=True, schema=..., code_fn=...)` (if stateful columns are needed, model them in a separate `pg.Table`):
 
 <!-- dorm:schema SpeciesType -->
 ```python title="examples/schema/ · SpeciesType"
@@ -135,7 +135,7 @@ class InheritedLookupType(AbstractUpperTypeBase):
 
 ### 4. String discriminators on polymorphic tables
 
-**What your AI agent wrote:**
+**Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_discriminator -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_discriminator"
@@ -145,7 +145,7 @@ class _Payment(pg.Table, schema="public"):
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Point `pg.discriminator(...)` at a `TypeTable` primary key backed by an `IntEnum` (see [Chapter 7](../story/07_inheritance_payments_tasks.md)):
+**Fix:** Point `pg.discriminator(...)` at a `TypeTable` primary key backed by an `IntEnum` (see [Chapter 7](../story/07_inheritance_payments_tasks.md)):
 
 <!-- dorm:schema Payment -->
 ```python title="examples/schema/ · Payment"
@@ -175,7 +175,7 @@ PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned t
 
 `pgdorm` rejects untyped `dict`, `Mapping`, `frozendict`, and `json`/`jsonb`/`jsonpath` `CustomType` or `TypeDecorator` table columns with `SchemaLintError`.
 
-**Idiomatic `pgdorm` fix:** Use `pg.jsonb()` with a Pydantic `BaseModel` or `@dataclass` schema for validated JSONB payloads (see [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md)), or model structured variants with typed relational columns, Single-Table Inheritance (`pg.discriminator()` — see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)), or composite-FK 1:1 extension tables (see [Composite-FK 1:1 Subtype Composition](../cookbook/composite-fk-subtypes.md)).
+**Fix:** Use `pg.jsonb()` with a Pydantic `BaseModel` or `@dataclass` schema for validated JSONB payloads (see [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md)), or model structured variants with typed relational columns, Single-Table Inheritance (`pg.discriminator()` — see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)), or composite-FK 1:1 extension tables (see [Composite-FK 1:1 Subtype Composition](../cookbook/composite-fk-subtypes.md)).
 
 ### 8. Unreferenced `*_id` columns & ghost entities (`validate_schema_set`)
 
@@ -209,7 +209,7 @@ Raised at query-build time when a `.join(...)` is ambiguous, unindexed, or viola
 
 ### 1. Multiple foreign keys between the same two tables
 
-**What your AI agent wrote:**
+**Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_ambiguous_join -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_ambiguous_join"
@@ -218,7 +218,7 @@ pg.select(Booking).join(BookingGuest).join(Guest)  # JoinLintError: ambiguous FK
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Name the foreign key to follow with `via=` (or pass an explicit `on=` condition, and alias the table with `.alias(...)` if joining twice):
+**Fix:** Name the foreign key to follow with `via=` (or pass an explicit `on=` condition, and alias the table with `.alias(...)` if joining twice):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_ambiguous_join -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_ambiguous_join"
@@ -228,9 +228,9 @@ party = pg.select(Booking).join(BookingGuest).join(Guest, via=BookingGuest.guest
 
 ### 2. Joining on an unindexed foreign key
 
-By default `auto_index_fk = True` indexes foreign keys automatically. If no index covers the foreign key you join on (for example, when you disabled `auto_index_fk=False` on an append-only archive table such as `GuestReviewArchive`), `pgdorm` refuses to silently trigger a sequential scan.
+By default `FkOptions(auto_index=True)` indexes foreign keys automatically. If no index covers the foreign key you join on (for example, when you disabled `FkOptions(auto_index=False)` on an append-only archive table such as `GuestReviewArchive`), `pgdorm` refuses to silently trigger a sequential scan.
 
-**Idiomatic `pgdorm` fix:** Either add an index on the FK column, or explicitly acknowledge the sequential scan with a reason:
+**Fix:** Either add an index on the FK column, or explicitly acknowledge the sequential scan with a reason:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_allow_seq_scan -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_allow_seq_scan"
@@ -252,7 +252,7 @@ When `require_using=True` is set on a join, both sides must share the exact `<ta
 
 Raised at query-build time when `pg.update(T)` or `pg.delete(T)` has no `.where(...)` predicate.
 
-**What your AI agent wrote:**
+**Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_unsafe_dml -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_unsafe_dml"
@@ -260,7 +260,7 @@ pg.compile(pg.delete(GuestReviewArchive))  # UnsafeDmlError: full-table DELETE b
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Add a `.where(...)` clause — or, if a full-table mutation is genuinely intentional, opt in explicitly with `.allow_full_table(reason="...")`:
+**Fix:** Add a `.where(...)` clause — or, if a full-table mutation is genuinely intentional, opt in explicitly with `.allow_full_table(reason="...")`:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_safe_dml -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_safe_dml"
@@ -282,7 +282,7 @@ Raised at query-build time for structurally invalid SQL that would otherwise fai
 
 ### 1. Writable CTE (`pg.cte`) without `.returning(...)`
 
-**What your AI agent wrote:**
+**Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_write_cte -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_write_cte"
@@ -291,7 +291,7 @@ pg.cte("claimed", pg.update(Task).set(claimed_by="night-shift").where(Task.done.
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Always attach `.returning(...)` to a data-modifying CTE so its columns are typed and selectable downstream:
+**Fix:** Always attach `.returning(...)` to a data-modifying CTE so its columns are typed and selectable downstream:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_write_cte -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_write_cte"
@@ -321,7 +321,7 @@ Raised at execution time by cardinality-checked helpers:
 | `pool.one_or_none(q)` | returns `None` | returns row | `MultipleResultsError` |
 | `pool.all(q)` | returns `[]` | returns `[row]` | returns `[...]` |
 
-**Idiomatic `pgdorm` fix:** Use `pool.one_or_none(q)` for lookups that may legitimately miss (e.g., `GET /guests/{id}` -> HTTP 404), and add a unique filter or `.limit(1)` when calling `.one()`.
+**Fix:** Use `pool.one_or_none(q)` for lookups that may legitimately miss (e.g., `GET /guests/{id}` -> HTTP 404), and add a unique filter or `.limit(1)` when calling `.one()`.
 
 ---
 
@@ -329,7 +329,7 @@ Raised at execution time by cardinality-checked helpers:
 
 PostgreSQL raises SQLSTATE `40001` (`serialization_failure`) under `SERIALIZABLE` / `REPEATABLE READ` contention and `40P01` (`deadlock_detected`) under conflicting lock orders. Both inherit from `pg.RetryablePgError`.
 
-**What your AI agent wrote:**
+**Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_raw_serializable_tx -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_raw_serializable_tx"
@@ -339,7 +339,7 @@ async with pool.transaction(pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIA
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Wrap idempotent transactional work in `pool.retry_transaction(...)`, which catches `RetryablePgError` and retries with bounded backoff:
+**Fix:** Wrap idempotent transactional work in `pool.retry_transaction(...)`, which catches `RetryablePgError` and retries with bounded backoff:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_retry_transaction -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_retry_transaction"

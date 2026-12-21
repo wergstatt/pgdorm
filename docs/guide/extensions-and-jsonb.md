@@ -6,7 +6,7 @@ Model strongly typed, version-evolving `JSONB` payloads with `pg.jsonb()`, decla
 
 ## 1. Typed `pg.jsonb()` with Schema Evolution & JSONB Operators
 
-`pgdorm` keeps untyped `dict` / `JsonObject` document bags forbidden (`SchemaLintError`) while supporting **strongly typed `pg.jsonb()` columns** backed by Pydantic `BaseModel` (non-`RootModel`), `@dataclass`, or a discriminated `Union` for zero-downtime schema evolution. Pydantic stays lazily imported (`pydantic` is not loaded on `import pgdorm`), and every write and read is validated through a cached `TypeAdapter`:
+Model **strongly typed `pg.jsonb()` columns** backed by Pydantic `BaseModel` (non-`RootModel`), `@dataclass`, or a discriminated `Union` for zero-downtime schema evolution. Pydantic stays lazily imported (`pydantic` is not loaded on `import pgdorm`), and every write and read is validated through a cached `TypeAdapter` (for untyped `dict` / `JsonObject` document bags, see [When NOT to Use `pgdorm`](when-not-to-use.md#1-untyped-document-centric-jsonb-schemas)):
 
 <!-- dorm:code extensions_and_jsonb#ComfortPrefsV1 -->
 ```python title="examples/extensions_and_jsonb.py · ComfortPrefsV1"
