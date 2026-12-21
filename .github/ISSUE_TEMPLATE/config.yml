@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation & Quickstart
+    url: https://pgdorm.wergstatt.eu/
+    about: Interactive benchmarks, quickstart, API reference, and The Elephant Dormitory book.
+  - name: Canonical GitLab Repository & CI
+    url: https://gitlab.com/wergstatt/pgdorm/-/issues
+    about: Primary source of truth, CI pipelines, and merge requests live on GitLab (issues filed here on GitHub are triaged too!).
