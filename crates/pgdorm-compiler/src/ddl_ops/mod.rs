@@ -186,7 +186,7 @@ pub fn compile_ddl_checked(stmt: &DdlStmt) -> Result<String, pgdorm_ir::IrError>
             pgdorm_ir::validate_opclasses(opclasses)?;
             Ok(compile_ddl(stmt))
         }
-        DdlStmt::CreateTable { columns, .. } => {
+        DdlStmt::CreateTable { columns, .. } | DdlStmt::CreateTempScratch { columns, .. } => {
             for col in columns {
                 if let Some(coll) = col.collation.as_deref() {
                     pgdorm_ir::parse_collation_name(coll)?;
