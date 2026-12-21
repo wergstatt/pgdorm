@@ -1,6 +1,7 @@
 use crate::dataset::{
     BookingInput, ChargeInput, EventInput, FeedItemInput, StayGraphDataset, TenantItemInput,
 };
+use crate::measure_pg_native::JobTaskInput;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +28,10 @@ pub struct ScaleSpec {
     pub copy_rows: usize,
     #[serde(default)]
     pub get_or_create_batch: usize,
+    #[serde(default)]
+    pub queue_tasks: usize,
+    #[serde(default)]
+    pub queue_claim_batch: usize,
     pub warmup: usize,
     pub repeats: usize,
 }
@@ -103,6 +108,16 @@ pub enum Request {
     },
     GetOrCreateFeedItems {
         batch: Vec<FeedItemInput>,
+    },
+    ClearJobTasks,
+    SeedJobTasks {
+        tasks: Vec<JobTaskInput>,
+    },
+    ResetClaimedTasks,
+    ClaimJobBatch {
+        queue_name: String,
+        worker_id: String,
+        limit: u64,
     },
     MeasureScenario {
         scenario: String,

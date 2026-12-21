@@ -20,6 +20,7 @@ from bench.dataset import (
     ScaleConfig,
     TenantItemInput,
 )
+from bench.pg_native_dataset import JobTaskInput
 from bench.server_counters import ServerInstructionReader
 from bench.stay_graph import StayGraphDataset
 
@@ -82,6 +83,8 @@ def _scale_to_dict(cfg: ScaleConfig) -> dict[str, Any]:
         "point_lookup_count": cfg.point_lookup_count,
         "copy_rows": cfg.copy_rows,
         "get_or_create_batch": cfg.get_or_create_batch,
+        "queue_tasks": cfg.queue_tasks,
+        "queue_claim_batch": cfg.queue_claim_batch,
         "warmup": cfg.warmup,
         "repeats": cfg.repeats,
     }
@@ -475,3 +478,37 @@ class SeaOrmAdapter(OrmAdapter):
             {"op": "get_or_create_feed_items", "batch": [_feed_payload(r) for r in batch]}
         )
         return [(int(rid), str(sku)) for rid, sku in rows]
+
+    async def clear_job_tasks(self) -> None:
+        await self._rpc({"op": "clear_job_tasks"})
+
+    async def seed_job_tasks(self, tasks: list[JobTaskInput]) -> None:
+        await self._rpc(
+            {
+                "op": "seed_job_tasks",
+                "tasks": [
+                    {
+                        "queue_name": t.queue_name,
+                        "payload": t.payload,
+                        "state_code": t.state_code,
+                    }
+                    for t in tasks
+                ],
+            }
+        )
+
+    async def reset_claimed_tasks(self) -> None:
+        await self._rpc({"op": "reset_claimed_tasks"})
+
+    async def claim_job_batch(
+        self, queue_name: str, worker_id: str, limit: int
+    ) -> list[tuple[int, str]]:
+        rows = await self._rpc(
+            {
+                "op": "claim_job_batch",
+                "queue_name": queue_name,
+                "worker_id": worker_id,
+                "limit": limit,
+            }
+        )
+        return [(int(tid), str(p)) for tid, p in rows]

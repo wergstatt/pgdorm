@@ -1,8 +1,16 @@
 """Deterministic datasets for PostgreSQL-native benchmarks."""
 
+from dataclasses import dataclass
 from decimal import Decimal
 
 from bench.dataset import FeedItemInput
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class JobTaskInput:
+    queue_name: str
+    payload: str
+    state_code: int = 0
 
 
 def make_get_or_create_dataset(
@@ -32,3 +40,15 @@ def make_get_or_create_dataset(
     ]
     expected_skus = [r.sku for r in batch]
     return seed, batch, expected_skus
+
+
+def make_job_tasks(n: int, *, queue_name: str = "housekeeping") -> list[JobTaskInput]:
+    """Build N unclaimed queue tasks."""
+    return [
+        JobTaskInput(
+            queue_name=queue_name,
+            payload=f"clean-room-{(i % 200) + 1:03d}:shift-{i:05d}",
+            state_code=0,
+        )
+        for i in range(n)
+    ]

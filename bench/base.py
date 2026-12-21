@@ -13,6 +13,7 @@ from bench.dataset import (
     FeedItemInput,
     TenantItemInput,
 )
+from bench.pg_native_dataset import JobTaskInput
 from bench.stay_graph import StayGraphDataset
 
 RLS_ROLE = "bench_rls_user"
@@ -156,6 +157,20 @@ class OrmAdapter(ABC):
         return await self.bulk_insert_events(rows)
 
     async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
+        raise NotImplementedError
+
+    async def clear_job_tasks(self) -> None:
+        raise NotImplementedError
+
+    async def seed_job_tasks(self, tasks: list[JobTaskInput]) -> None:
+        raise NotImplementedError
+
+    async def reset_claimed_tasks(self) -> None:
+        raise NotImplementedError
+
+    async def claim_job_batch(
+        self, queue_name: str, worker_id: str, limit: int
+    ) -> list[tuple[int, str]]:
         raise NotImplementedError
 
 

@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from bench.base import OrmAdapter
 from bench.dataset import ScaleConfig, make_events
 from bench.metrics import measure_memory, measure_work
-from bench.pg_native_dataset import make_get_or_create_dataset
+from bench.pg_native_dataset import make_get_or_create_dataset, make_job_tasks
 from bench.proxy import PgWireProxy, WireStats, rewrite_dsn_for_proxy
 from bench.server_counters import ServerProbes
 from bench.worker_workflows import maybe_measure_native
@@ -135,8 +135,44 @@ async def run_get_or_create_batch(
     return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
 
 
-PG_NATIVE_SCENARIO_NAMES: tuple[str, ...] = ("copy_ingest", "get_or_create_batch")
+async def run_work_queue_claim(
+    adapter: OrmAdapter, dsn: str, schema: str, cfg: ScaleConfig, probes: ServerProbes
+) -> dict[str, Any]:
+    tasks = make_job_tasks(cfg.queue_tasks)
+    await adapter.clear_job_tasks()
+    await adapter.seed_job_tasks(tasks)
+    k = cfg.queue_claim_batch
+
+    def verify(rows: list[tuple[int, str]]) -> None:
+        assert len(rows) == k, f"work_queue_claim got {len(rows)}, expected {k}"
+
+    work_d, mem_d = await _run_pair(
+        adapter,
+        "work_queue_claim",
+        lambda: adapter.claim_job_batch("housekeeping", "worker-1", k),
+        probes,
+        cfg,
+        rows=k,
+        before_each=adapter.reset_claimed_tasks,
+        verify=verify,
+    )
+    wire = await _wire_with_setup(
+        adapter,
+        dsn,
+        schema,
+        lambda a: a.reset_claimed_tasks(),
+        lambda a: a.claim_job_batch("housekeeping", "worker-1", k),
+    )
+    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+
+
+PG_NATIVE_SCENARIO_NAMES: tuple[str, ...] = (
+    "copy_ingest",
+    "get_or_create_batch",
+    "work_queue_claim",
+)
 PG_NATIVE_RUNNERS = {
     "copy_ingest": run_copy_ingest,
     "get_or_create_batch": run_get_or_create_batch,
+    "work_queue_claim": run_work_queue_claim,
 }
