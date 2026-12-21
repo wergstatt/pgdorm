@@ -3,7 +3,7 @@ from docsgen.story_types import Page
 BENCHMARK_PAGES: tuple[Page, ...] = (
     Page(
         path="benchmarks/index.md",
-        title="Benchmarks — Specialization Measured",
+        title="Benchmarks — What Specialization Buys",
         nav="Benchmarks",
         kind="ref",
         section="Benchmarks",
@@ -146,8 +146,8 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
     ),
     Page(
         path="benchmarks/trade-offs.md",
-        title="Honest Trade-Offs & Design Choices",
-        nav="Honest Trade-Offs",
+        title="Trade-Offs & Design Choices",
+        nav="Trade-Offs & Design Choices",
         kind="ref",
         section="Benchmarks",
         group="Queues & Multi-Step Workflows",

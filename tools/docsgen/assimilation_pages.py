@@ -8,14 +8,14 @@ ASSIMILATION_PAGES: tuple[Page, ...] = (
         title="Adopting Existing Databases",
         nav="Adopting Existing Databases",
         kind="ref",
-        section="Assimilation",
+        section="Adopt Existing Databases",
     ),
     Page(
         path="guide/porting-existing-apps.md",
         title="Porting Existing Apps",
         nav="Porting Existing Apps",
         kind="guide",
-        section="Assimilation",
+        section="Adopt Existing Databases",
         tech_nav="Async-Only Bridging, StrEnum, Slotted Models & Cutover",
     ),
 )

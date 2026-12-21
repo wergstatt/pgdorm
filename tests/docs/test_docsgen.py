@@ -269,7 +269,7 @@ def test_story_registry_and_cast_invariants() -> None:
         "The Story",
         "Cookbook",
         "Benchmarks",
-        "Assimilation",
+        "Adopt Existing Databases",
         "Reference",
     )
     chs = story.chapters()
@@ -281,12 +281,18 @@ def test_story_registry_and_cast_invariants() -> None:
     assert story.chapter_for_example("hello_dorm") == chs[0]
     fn_page = story.chapter_for_example("uow_and_identity_map")
     assert fn_page is not None
-    assert fn_page.section == "Assimilation"
+    assert fn_page.section == "Adopt Existing Databases"
     assert fn_page.group == "Field Notes · Assimilation & Design"
     prev_p, next_p = story.neighbours(chs[0])
     assert prev_p is not None
     assert prev_p.kind == "act"
     assert next_p == chs[1]
+    story_index = story.page_by_path("story/index.md")
+    assert story_index is not None
+    assert story.neighbours(story_index)[0] is None
+    epilogue = story.page_by_path("story/epilogue.md")
+    assert epilogue is not None
+    assert story.neighbours(epilogue)[1] is None
 
     assert character("Jumbo Kalahari") is not None
     assert character("Otis") is not None
@@ -549,3 +555,65 @@ def test_bench_stacked_server_instructions_hatch_svg(tmp_path: Path) -> None:
     dual_path = tmp_path / "bench-oltp-read.svg"
     dual_path.write_text(dual, encoding="utf-8")
     assert lint.check_svg(dual_path) == []
+
+
+def test_urls_slugify_strips_attr_list_blocks() -> None:
+    from docsgen import urls
+
+    assert (
+        urls.slugify_heading("[Multi-Statement Transaction](pipeline-tx.md){ .dorm-tile__link }")
+        == "multi-statement-transaction"
+    )
+    assert (
+        urls.slugify_heading("PG 19 ON CONFLICT DO SELECT { #custom .cls }")
+        == "pg-19-on-conflict-do-select"
+    )
+    assert urls.slugify_heading("Plain `code` Heading") == "plain-code-heading"
+
+
+def test_render_wire_singular_and_plural(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = render.Ctx(src=Path("docs/story/01_hello_dorm.md"), page=None)
+    region = regions.find_regions("<!-- dorm:wire demo -->\n<!-- /dorm:wire -->")[0]
+    monkeypatch.setattr(wire, "load", lambda _slug: [wire.Flush(rtts=1, statements=())])
+    monkeypatch.setattr(wire, "render_book_sql", lambda _s, _f: ("SELECT 1;", 1, 1))
+    one = render.render_wire(ctx, region)
+    assert "1 statement in 1 round trip (" in one
+
+    monkeypatch.setattr(wire, "render_book_sql", lambda _s, _f: ("SELECT 1;\nSELECT 2;", 2, 3))
+    many = render.render_wire(ctx, region)
+    assert "2 statements in 3 round trips (" in many
+
+
+def test_llms_txt_includes_missing_guides_and_adopt_section() -> None:
+    from docsgen import mkdocs_hooks
+
+    txt = mkdocs_hooks.render_llms_txt("https://pgdorm.wergstatt.eu")
+    assert "## Adopt Existing Databases" in txt
+    assert "guide/codegraph.md" in txt
+    assert "guide/rbac-and-rls.md" in txt
+    assert "guide/extensions-and-jsonb.md" in txt
+    assert "guide/stability-and-semver.md" in txt
+    assert "Benchmarks — What Specialization Buys" in txt
+    adopt_block = txt.split("## Adopt Existing Databases", 1)[1].split("## ", 1)[0]
+    assert "assimilation/index.md" in adopt_block
+    assert "guide/porting-existing-apps.md" in adopt_block
+    assert "guide/coming-from-other-orms.md" in adopt_block
+
+
+def test_patch_and_returning_expect_comments_match_print_lines() -> None:
+    ex_path = Path(__file__).resolve().parents[2] / "examples" / "patch_and_returning.py"
+    lines = ex_path.read_text(encoding="utf-8").splitlines()
+    checked = 0
+    for idx, line in enumerate(lines):
+        stripped = line.lstrip()
+        if not stripped.startswith("# => "):
+            continue
+        expected_prefix = stripped.removeprefix("# => ").split(":", 1)[0]
+        prev = lines[idx - 1].lstrip()
+        assert prev.startswith("print("), f"line {idx + 1}: expected print() before # =>"
+        if ":" in stripped.removeprefix("# => "):
+            assert expected_prefix in prev, (
+                f"line {idx + 1}: # => prefix {expected_prefix!r} does not match {prev!r}"
+            )
+        checked += 1
+    assert checked == 7

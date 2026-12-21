@@ -106,7 +106,7 @@ def test_check_competitor_positioning_scans_docs_overrides_readme_and_pages(
             title="Coming From SQLAlchemy or Django",
             nav="Coming From Another ORM?",
             kind="guide",
-            section="Assimilation",
+            section="Adopt Existing Databases",
             tech_nav="SQLAlchemy, Django & Prisma Map",
         ),
         Page(
