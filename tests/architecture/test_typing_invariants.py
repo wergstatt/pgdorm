@@ -1,6 +1,8 @@
 import ast
 import importlib
+import re
 import typing
+from pathlib import Path
 
 from archmap.metrics import load_budget
 from repo_lint import lint_repo_cached
@@ -111,10 +113,86 @@ def test_pgdorm_forbids_internal_typed_dict() -> None:
     )
 
 
-def test_pgdorm_ffi_spec_stub_field_parity() -> None:
-    """`_pgdorm.pyi` `_*Proto` FFI spec properties must stay in exact parity with dataclasses."""
-    stub_tree = ast.parse((PKG_ROOT / "_pgdorm.pyi").read_text(encoding="utf-8"))
+_RUST_STRUCT_RE = re.compile(
+    r"#\[derive\([^)]*FromPyObject[^)]*\)\]\s*"
+    r"(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?struct\s+(\w+)(?:<[^>]*>)?\s*\{([^}]*)\}",
+    re.DOTALL,
+)
+_RUST_FIELD_RE = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:")
+_PYO3_ATTR_RE = re.compile(r'attribute\("([^"]+)"\)')
 
+_RUST_ONLY_DEFAULTED_RATCHET: dict[tuple[str, str], frozenset[str]] = {
+    ("PyForeignKeyIrSpec", "_DdlFkSpecProto"): frozenset({"auto_index"}),
+    ("PyCreateTableSpec", "_CreateTableDdlSpecProto"): frozenset({"excludes"}),
+}
+_STUB_ONLY_DEAD_RATCHET: dict[tuple[str, str], frozenset[str]] = {
+    ("PyCheckIrSpec", "_CheckIrSpecProto"): frozenset({"expr"}),
+    ("PyExcludeIrSpec", "_ExcludeIrSpecProto"): frozenset({"where_expr"}),
+    ("PyGeneratedSpec", "_GeneratedSpecProto"): frozenset({"expr"}),
+    ("PyReturningSpec", "_ReturningSpecProto"): frozenset({"pg_type"}),
+    ("PyTableIrSpec", "_TableIrSpecProto"): frozenset({"preserved_constraints"}),
+}
+
+
+def _parse_rust_struct_fields(body: str) -> tuple[set[str], set[str]]:
+    fields, defaults = set(), set()
+    pending_default, pending_attr = False, None
+    for raw in body.splitlines():
+        line = raw.strip()
+        if line.startswith("#[pyo3("):
+            pending_default = pending_default or "default" in line
+            if attr_m := _PYO3_ATTR_RE.search(line):
+                pending_attr = attr_m.group(1)
+        elif field_m := _RUST_FIELD_RE.match(line):
+            name = pending_attr or field_m.group(1)
+            fields.add(name)
+            if pending_default:
+                defaults.add(name)
+            pending_default, pending_attr = False, None
+    return fields, defaults
+
+
+def _parse_rust_from_py_specs(crates_py_src: Path) -> dict[str, tuple[set[str], set[str]]]:
+    specs: dict[str, tuple[set[str], set[str]]] = {}
+    for p in sorted(crates_py_src.rglob("*.rs")):
+        for m in _RUST_STRUCT_RE.finditer(p.read_text(encoding="utf-8")):
+            specs[m.group(1)] = _parse_rust_struct_fields(m.group(2))
+    return specs
+
+
+def _check_rust_stub_parity(
+    triples: tuple[tuple[str, str, str], ...],
+    proto_props: dict[str, set[str]],
+    rust_specs: dict[str, tuple[set[str], set[str]]],
+) -> list[str]:
+    issues: list[str] = []
+    registered_rust = {r for _, _, r in triples}
+    unregistered = sorted(set(rust_specs) - registered_rust)
+    if unregistered:
+        issues.append(f"Unregistered Rust FromPyObject structs: {unregistered}")
+    for _, proto_name, rust_name in triples:
+        if rust_name not in rust_specs:
+            issues.append(f"Missing Rust FromPyObject struct {rust_name} for {proto_name}")
+            continue
+        r_all, r_defs = rust_specs[rust_name]
+        s_all = proto_props.get(proto_name, set())
+        req_missing = sorted((r_all - r_defs) - s_all)
+        if req_missing:
+            issues.append(f"{rust_name} required fields missing in {proto_name}: {req_missing}")
+        key = (rust_name, proto_name)
+        def_only = frozenset((r_all & r_defs) - s_all)
+        if def_only != _RUST_ONLY_DEFAULTED_RATCHET.get(key, frozenset()):
+            issues.append(
+                f"{rust_name} vs {proto_name} defaulted-only drift: got={sorted(def_only)}"
+            )
+        stub_only = frozenset(s_all - r_all)
+        if stub_only != _STUB_ONLY_DEAD_RATCHET.get(key, frozenset()):
+            issues.append(f"{rust_name} vs {proto_name} stub-only drift: got={sorted(stub_only)}")
+    return issues
+
+
+def _collect_dc_and_proto_fields() -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    stub_tree = ast.parse((PKG_ROOT / "_pgdorm.pyi").read_text(encoding="utf-8"))
     dc_fields: dict[str, set[str]] = {}
     for p in sorted(PKG_ROOT.rglob("*.py")):
         tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
@@ -127,68 +205,78 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
                 }
                 if fields:
                     dc_fields[node.name] = fields
+    proto_props = {
+        node.name: {
+            stmt.name
+            for stmt in node.body
+            if isinstance(stmt, ast.FunctionDef)
+            and any(isinstance(d, ast.Name) and d.id == "property" for d in stmt.decorator_list)
+        }
+        for node in stub_tree.body
+        if isinstance(node, ast.ClassDef)
+    }
+    return dc_fields, proto_props
 
-    proto_props: dict[str, set[str]] = {}
-    for node in stub_tree.body:
-        if isinstance(node, ast.ClassDef):
-            proto_props[node.name] = {
-                stmt.name
-                for stmt in node.body
-                if isinstance(stmt, ast.FunctionDef)
-                and any(isinstance(d, ast.Name) and d.id == "property" for d in stmt.decorator_list)
-            }
 
-    pairs = (
-        ("GeneratedSpec", "_GeneratedSpecProto"),
-        ("ColumnIrSpec", "_ColumnIrSpecProto"),
-        ("ResolvedForeignKey", "_ForeignKeyIrSpecProto"),
-        ("ResolvedUnique", "_UniqueIrSpecProto"),
-        ("ResolvedIndex", "_IndexIrSpecProto"),
-        ("ResolvedExclude", "_ExcludeIrSpecProto"),
-        ("ResolvedTemporal", "_TemporalIrSpecProto"),
-        ("ResolvedCheck", "_CheckIrSpecProto"),
-        ("PartitionBy", "_PartitionByProto"),
-        ("TableIrSpec", "_TableIrSpecProto"),
-        ("WindowFrame", "_WindowFrameProto"),
-        ("WindowCompileSpec", "_WindowCompileSpecProto"),
-        ("DdlColSpec", "_DdlColSpecProto"),
-        ("DdlFkSpec", "_DdlFkSpecProto"),
-        ("UniqueSnapshot", "_DdlUniqueSpecProto"),
-        ("TemporalSnapshot", "_DdlTemporalSpecProto"),
-        ("DdlCheckSpec", "_DdlCheckSpecProto"),
-        ("CreateTableDdlSpec", "_CreateTableDdlSpecProto"),
-        ("CreateIndexDdlSpec", "_CreateIndexDdlSpecProto"),
-        ("AttachPartitionDdlSpec", "_AttachPartitionDdlSpecProto"),
-        ("DetachPartitionDdlSpec", "_DetachPartitionDdlSpecProto"),
-        ("CreatePolicyDdlSpec", "_CreatePolicyDdlSpecProto"),
-        ("CreateCollationDdlSpec", "_CreateCollationSpecProto"),
-        ("OrderSpec", "_OrderBySpecProto"),
-        ("GroupBySpec", "_GroupBySpecProto"),
-        ("RowLockSpec", "_RowLockSpecProto"),
-        ("ReturningRefBase", "_ReturningSpecProto"),
-        ("UnnestCompileSpec", "_UnnestCompileSpecProto"),
-        ("FromTableCompileSpec", "_FromTableCompileSpecProto"),
-        ("JoinOnPairSpec", "_JoinOnPairSpecProto"),
-        ("InsertValueSpec", "_InsertValueSpecProto"),
-        ("UpdateSetSpec", "_UpdateSetSpecProto"),
-        ("OnConflictCompileSpec", "_OnConflictCompileSpecProto"),
-        ("MergeSourceCompileSpec", "_MergeSourceCompileSpecProto"),
-        ("MergeAssignSpec", "_MergeAssignSpecProto"),
-        ("MergeClauseCompileSpec", "_MergeClauseCompileSpecProto"),
-        ("CteSearchSpec", "_CteSearchSpecProto"),
-        ("CteCycleSpec", "_CteCycleSpecProto"),
-        ("CteCompileSpec", "_CteCompileSpecProto"),
-        ("JoinCompileSpec", "_JoinCompileSpecProto"),
-        ("SelectCompileSpec", "_SelectCompileSpecProto"),
-        ("InsertCompileSpec", "_InsertCompileSpecProto"),
-        ("InsertManyCompileSpec", "_InsertManyCompileSpecProto"),
-        ("InsertFromSelectCompileSpec", "_InsertFromSelectCompileSpecProto"),
-        ("UpdateCompileSpec", "_UpdateCompileSpecProto"),
-        ("MergeCompileSpec", "_MergeCompileSpecProto"),
-        ("ConnectSpec", "_ConnectSpecProto"),
-        ("CoverageSchemaSpec", "_CoverageSchemaSpecProto"),
+def test_pgdorm_ffi_spec_stub_field_parity() -> None:
+    """3-way FFI parity: Python dataclasses <-> `_pgdorm.pyi` `_*Proto` <-> Rust `FromPyObject`."""
+    dc_fields, proto_props = _collect_dc_and_proto_fields()
+
+    triples = (
+        ("GeneratedSpec", "_GeneratedSpecProto", "PyGeneratedSpec"),
+        ("ColumnIrSpec", "_ColumnIrSpecProto", "PyColumnIrSpec"),
+        ("ResolvedForeignKey", "_ForeignKeyIrSpecProto", "PyForeignKeyIrSpec"),
+        ("ResolvedUnique", "_UniqueIrSpecProto", "PyUniqueIrSpec"),
+        ("ResolvedIndex", "_IndexIrSpecProto", "PyIndexIrSpec"),
+        ("ResolvedExclude", "_ExcludeIrSpecProto", "PyExcludeIrSpec"),
+        ("ResolvedTemporal", "_TemporalIrSpecProto", "PyTemporalIrSpec"),
+        ("ResolvedCheck", "_CheckIrSpecProto", "PyCheckIrSpec"),
+        ("PartitionBy", "_PartitionByProto", "PyPartitionSpec"),
+        ("TableIrSpec", "_TableIrSpecProto", "PyTableIrSpec"),
+        ("WindowFrame", "_WindowFrameProto", "PyWindowFrame"),
+        ("WindowCompileSpec", "_WindowCompileSpecProto", "PyWindowSpec"),
+        ("DdlColSpec", "_DdlColSpecProto", "PyDdlColSpec"),
+        ("DdlFkSpec", "_DdlFkSpecProto", "PyForeignKeyIrSpec"),
+        ("UniqueSnapshot", "_DdlUniqueSpecProto", "PyUniqueIrSpec"),
+        ("TemporalSnapshot", "_DdlTemporalSpecProto", "PyTemporalIrSpec"),
+        ("DdlCheckSpec", "_DdlCheckSpecProto", "PyCheckIrSpec"),
+        ("CreateTableDdlSpec", "_CreateTableDdlSpecProto", "PyCreateTableSpec"),
+        ("CreateIndexDdlSpec", "_CreateIndexDdlSpecProto", "PyCreateIndexSpec"),
+        ("AttachPartitionDdlSpec", "_AttachPartitionDdlSpecProto", "PyAttachPartitionSpec"),
+        ("DetachPartitionDdlSpec", "_DetachPartitionDdlSpecProto", "PyDetachPartitionSpec"),
+        ("CreatePolicyDdlSpec", "_CreatePolicyDdlSpecProto", "PyCreatePolicySpec"),
+        ("CreateCollationDdlSpec", "_CreateCollationSpecProto", "PyCreateCollationSpec"),
+        ("OrderSpec", "_OrderBySpecProto", "PyOrderBySpec"),
+        ("GroupBySpec", "_GroupBySpecProto", "PyGroupBySpec"),
+        ("RowLockSpec", "_RowLockSpecProto", "PyRowLockSpec"),
+        ("ReturningRefBase", "_ReturningSpecProto", "PyReturningSpec"),
+        ("UnnestCompileSpec", "_UnnestCompileSpecProto", "PyUnnestSpec"),
+        ("FromTableCompileSpec", "_FromTableCompileSpecProto", "PyFromTableSpec"),
+        ("JoinOnPairSpec", "_JoinOnPairSpecProto", "PyJoinOnPairSpec"),
+        ("InsertValueSpec", "_InsertValueSpecProto", "PyInsertValueSpec"),
+        ("UpdateSetSpec", "_UpdateSetSpecProto", "PyUpdateSetSpec"),
+        ("OnConflictCompileSpec", "_OnConflictCompileSpecProto", "PyOnConflictSpec"),
+        ("MergeSourceCompileSpec", "_MergeSourceCompileSpecProto", "PyMergeSourceSpec"),
+        ("MergeAssignSpec", "_MergeAssignSpecProto", "PyMergeAssignSpec"),
+        ("MergeClauseCompileSpec", "_MergeClauseCompileSpecProto", "PyMergeClauseSpec"),
+        ("CteSearchSpec", "_CteSearchSpecProto", "PyCteSearchSpec"),
+        ("CteCycleSpec", "_CteCycleSpecProto", "PyCteCycleSpec"),
+        ("CteCompileSpec", "_CteCompileSpecProto", "PyCteDefSpec"),
+        ("JoinCompileSpec", "_JoinCompileSpecProto", "PyJoinSpec"),
+        ("SelectCompileSpec", "_SelectCompileSpecProto", "PySelectSpec"),
+        ("InsertCompileSpec", "_InsertCompileSpecProto", "PyInsertSpec"),
+        ("InsertManyCompileSpec", "_InsertManyCompileSpecProto", "PyInsertManySpec"),
+        (
+            "InsertFromSelectCompileSpec",
+            "_InsertFromSelectCompileSpecProto",
+            "PyInsertFromSelectSpec",
+        ),
+        ("UpdateCompileSpec", "_UpdateCompileSpecProto", "PyUpdateSpec"),
+        ("MergeCompileSpec", "_MergeCompileSpecProto", "PyMergeSpec"),
+        ("ConnectSpec", "_ConnectSpecProto", "PyConnectSpec"),
+        ("CoverageSchemaSpec", "_CoverageSchemaSpecProto", "PyCoverageSchemaSpec"),
     )
-    registered_protos = {proto_name for _, proto_name in pairs}
+    registered_protos = {proto_name for _, proto_name, _ in triples}
     unregistered_protos = sorted(
         name
         for name in proto_props
@@ -200,14 +288,16 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         f"Unregistered FFI spec protocols in _pgdorm.pyi: {unregistered_protos}"
     )
     mismatches: list[str] = []
-    for dc_name, proto_name in pairs:
+    for dc_name, proto_name, _ in triples:
         expected = dc_fields.get(dc_name, set())
         actual = proto_props.get(proto_name, set())
         if not expected or expected != actual:
             missing = sorted(expected - actual)
             extra = sorted(actual - expected)
             mismatches.append(f"{proto_name} vs {dc_name}: missing={missing}, extra={extra}")
-    assert not mismatches, "FFI spec stub parity drift detected:\n  " + "\n  ".join(mismatches)
+    rust_specs = _parse_rust_from_py_specs(PKG_ROOT.parent.parent / "crates" / "pgdorm-py" / "src")
+    mismatches.extend(_check_rust_stub_parity(triples, proto_props, rust_specs))
+    assert not mismatches, "FFI spec 3-way parity drift detected:\n  " + "\n  ".join(mismatches)
 
 
 def test_forbids_mypy_type_ignore_comments() -> None:
