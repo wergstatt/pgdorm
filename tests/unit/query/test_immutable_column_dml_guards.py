@@ -1,57 +1,9 @@
-from dataclasses import dataclass
-from typing import ClassVar
 from uuid import uuid4
 
 import pytest
 
 import pgdorm as pg
-from tests.test_support.dorm import (
-    Species,
-)
 from tests.test_support.external_fk_fixtures import ExternalOrder, OrderAuditMeta
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class GuestDto:
-    email: str
-    first_name: str
-    last_name: str
-    peanut_points: int = 1
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class StageGuestDto:
-    email: str
-    first_name: str
-    last_name: str
-    species_type_id: Species = Species.SAVANNA
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ExtraGuestDto:
-    email: str
-    first_name: str
-    last_name: str
-    species_type_id: Species = Species.SAVANNA
-    scratch: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class KeyOnlyDto:
-    email: str
-
-
-class DuckBaseModel:
-    model_fields: ClassVar[dict[str, object]] = {
-        "email": object(),
-        "first_name": object(),
-        "last_name": object(),
-    }
-
-    def __init__(self, *, email: str, first_name: str, last_name: str) -> None:
-        self.email = email
-        self.first_name = first_name
-        self.last_name = last_name
 
 
 def test_immutable_column_dml_guards_and_auto_skip() -> None:

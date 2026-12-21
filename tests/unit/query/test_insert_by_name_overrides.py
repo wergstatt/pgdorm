@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 
@@ -13,50 +13,7 @@ from tests.test_support.dorm import (
     Species,
     StageGuestFeed,
 )
-from tests.unit.query.test_insert_by_name import BnOptionalOnly
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class GuestDto:
-    email: str
-    first_name: str
-    last_name: str
-    peanut_points: int = 1
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class StageGuestDto:
-    email: str
-    first_name: str
-    last_name: str
-    species_type_id: Species = Species.SAVANNA
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ExtraGuestDto:
-    email: str
-    first_name: str
-    last_name: str
-    species_type_id: Species = Species.SAVANNA
-    scratch: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class KeyOnlyDto:
-    email: str
-
-
-class DuckBaseModel:
-    model_fields: ClassVar[dict[str, object]] = {
-        "email": object(),
-        "first_name": object(),
-        "last_name": object(),
-    }
-
-    def __init__(self, *, email: str, first_name: str, last_name: str) -> None:
-        self.email = email
-        self.first_name = first_name
-        self.last_name = last_name
+from tests.unit.query.test_insert_by_name import BnOptionalOnly, DuckBaseModel, GuestDto
 
 
 def test_insert_values_by_name_all_sources_and_overrides() -> None:
