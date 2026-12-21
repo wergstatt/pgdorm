@@ -49,7 +49,7 @@ fn assert_exhaustive_variants(ty: &PgType, val: &Value, sub: RangeSubType) {
         V::Text(_), V::Bytea(_), V::Uuid(_), V::DateDays(_), V::TimeMicros(_),
         V::TimestampMicros(_), V::TimestamptzMicros(_), V::Interval { .. }, V::Numeric(_),
         V::Json(_), V::Jsonb(_), V::Inet { .. }, V::Cidr { .. }, V::Range(_, _), V::Array(_, _),
-        V::Oid8(_), V::Xid8(_), V::PgLsn(_), V::Tid(_, _), V::Record(_)
+        V::Xid(_), V::Oid8(_), V::Xid8(_), V::PgLsn(_), V::Tid(_, _), V::Record(_)
     );
     exhaustive_match!(sub; R::Int4, R::Int8, R::Numeric, R::Timestamp, R::Timestamptz, R::Date);
 }
@@ -151,7 +151,7 @@ fn scalar_and_temporal_cases() -> TestResult<Vec<MatrixCase>> {
         mcase!("jsonb", PgType::Jsonb, Value::Jsonb("{\"ok\":true}".into()), bin oid::JSONB => "{\"ok\":true}", "{\"ok\":true}", "'{\"ok\":true}'::jsonb"),
         mcase!("inet_v4", PgType::Inet, Value::Inet { family: 2, bits: 32, addr: vec![10, 0, 0, 1] }, bin oid::INET => "\"10.0.0.1\"", "10.0.0.1", "'10.0.0.1/32'::inet"),
         mcase!("cidr_v6", PgType::Cidr, Value::Cidr { family: 3, bits: 48, addr: v6 }, bin oid::CIDR => "\"2001:db8::/48\"", "2001:db8::/48", "'2001:db8::/48'::cidr"),
-        mcase!("xid", PgType::Xid, Value::Int8(42), bin oid::INT8 => "42", "42", "42"),
+        mcase!("xid", PgType::Xid, Value::Xid(3_000_000_000), bin oid::XID => "3000000000", "3000000000", "'3000000000'::xid"),
         mcase!("oid8", PgType::Oid8, Value::Oid8(u64::MAX), bin oid::OID8 => "18446744073709551615", "18446744073709551615", "'18446744073709551615'::oid8"),
         mcase!("xid8", PgType::Xid8, Value::Xid8(u64::MAX), bin oid::XID8 => "18446744073709551615", "18446744073709551615", "'18446744073709551615'::xid8"),
         mcase!("pg_lsn", PgType::PgLsn, Value::PgLsn(0x0000_0016_016B_3748), bin oid::PG_LSN => "\"16/16B3748\"", "16/16B3748", "'16/16B3748'::pg_lsn"),
@@ -202,6 +202,7 @@ fn range_custom_and_array_cases() -> TestResult<Vec<MatrixCase>> {
         mcase!("arr_point", PgType::Array(Box::new(pt)), arr_pt, CodecCheck::CustomArrayTextOid, (oid::TEXT_ARRAY, 1) => "[\"(1,2)\",null]", "{\"(1,2)\",NULL}", "ARRAY['(1,2)'::point, NULL]::point[]"),
         mcase!("arr_box", PgType::Array(Box::new(bx)), arr_bx, CodecCheck::CustomArrayTextOid, (oid::TEXT_ARRAY, 1) => "[\"((1,1),(0,0))\",\"((2,2),(1,1))\"]", "{\"((1,1),(0,0))\";\"((2,2),(1,1))\"}", "ARRAY['((1,1),(0,0))'::box, '((2,2),(1,1))'::box]::box[]"),
         mcase!("arr_2d_i4", PgType::Array(Box::new(PgType::Array(Box::new(PgType::Int4)))), arr_2d, bin oid::INT4_ARRAY => "[[1,null],[2,3]]", "{{\"1\",NULL},{\"2\",\"3\"}}", "ARRAY[ARRAY[1, NULL]::INTEGER[], ARRAY[2, 3]::INTEGER[]]::INTEGER[][]"),
+        mcase!("arr_xid", PgType::Array(Box::new(PgType::Xid)), Value::Array(PgType::Xid, vec![Value::Xid(42), Value::Null, Value::Xid(3_000_000_000)]), bin oid::XID_ARRAY => "[42,null,3000000000]", "{\"42\",NULL,\"3000000000\"}", "ARRAY['42'::xid, NULL, '3000000000'::xid]::XID[]"),
         mcase!("jsonpath", PgType::Jsonpath, Value::Text("$.a".into()), CodecCheck::EncodeOnlyText, (oid::JSONPATH, 0) => "\"$.a\"", "$.a", "'$.a'"),
         mcase!("tsvector", PgType::Tsvector, Value::Text("'dorm':1".into()), CodecCheck::EncodeOnlyText, (oid::TSVECTOR, 0) => "\"'dorm':1\"", "'dorm':1", "'''dorm'':1'"),
         mcase!("tsquery", PgType::Tsquery, Value::Text("dorm & room".into()), CodecCheck::EncodeOnlyText, (oid::TSQUERY, 0) => "\"dorm & room\"", "dorm & room", "'dorm & room'"),
@@ -443,6 +444,6 @@ fn all_four_rust_encoders_agree_exhaustively_across_pg_types_and_values() -> Tes
             Err(IrError::InvalidDdlExpression { .. })
         ));
     }
-    assert_eq!((types.len(), vals.len(), rngs.len()), (34, 27, 6));
+    assert_eq!((types.len(), vals.len(), rngs.len()), (34, 28, 6));
     Ok(())
 }

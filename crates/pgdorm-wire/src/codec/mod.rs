@@ -35,6 +35,7 @@ const fn is_array_oid(pg_oid: u32) -> bool {
             | oid::MACADDR_ARRAY
             | oid::MACADDR8_ARRAY
             | oid::OID_ARRAY
+            | oid::XID_ARRAY
             | oid::OID8_ARRAY
             | oid::XID8_ARRAY
             | oid::PG_LSN_ARRAY
@@ -138,6 +139,7 @@ pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireErr
         }
         Value::Range(_, range) => encode_range(range, buf)?,
         Value::Array(elem_ty, items) => encode_array(elem_ty, items, buf)?,
+        Value::Xid(v) => buf.put_u32(*v),
         Value::Oid8(v) | Value::Xid8(v) | Value::PgLsn(v) => buf.put_u64(*v),
         Value::Tid(block, offset) => {
             buf.put_u32(*block);
@@ -292,19 +294,20 @@ fn decode_tsvector(bytes: &[u8]) -> Result<Value, WireError> {
 
 /// Decode a PostgreSQL binary wire slice using the column's OID.
 pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
+    let i64_be = |l| read_fixed(bytes, l).map(i64::from_be_bytes);
+    let u64_be = |l| read_fixed(bytes, l).map(u64::from_be_bytes);
     match pg_oid {
         oid::BOOL => Ok(Value::Bool(read_fixed::<1>(bytes, "bool")?[0] != 0)),
         2278 /* VOID */ => Ok(Value::Null),
         oid::INT2 => Ok(Value::Int2(i16::from_be_bytes(read_fixed(bytes, "int2")?))),
         oid::INT4 => Ok(Value::Int4(i32::from_be_bytes(read_fixed(bytes, "int4")?))),
-        oid::OID | oid::XID | oid::CID => Ok(Value::Int8(i64::from(u32::from_be_bytes(
-            read_fixed(bytes, "oid/xid")?,
-        )))),
-        oid::OID8 => Ok(Value::Oid8(u64::from_be_bytes(read_fixed(bytes, "oid8")?))),
-        oid::XID8 => Ok(Value::Xid8(u64::from_be_bytes(read_fixed(bytes, "xid8")?))),
-        oid::PG_LSN => Ok(Value::PgLsn(u64::from_be_bytes(read_fixed(
-            bytes, "pg_lsn",
-        )?))),
+        oid::OID | oid::CID => Ok(Value::Int8(i64::from(u32::from_be_bytes(read_fixed(
+            bytes, "oid/cid",
+        )?)))),
+        oid::XID => Ok(Value::Xid(u32::from_be_bytes(read_fixed(bytes, "xid")?))),
+        oid::OID8 => Ok(Value::Oid8(u64_be("oid8")?)),
+        oid::XID8 => Ok(Value::Xid8(u64_be("xid8")?)),
+        oid::PG_LSN => Ok(Value::PgLsn(u64_be("pg_lsn")?)),
         oid::TID => {
             let raw = read_fixed::<6>(bytes, "tid")?;
             Ok(Value::Tid(
@@ -313,33 +316,19 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
             ))
         }
         18 /* "char" (internal 1-byte pg_catalog enum tag) */ => decode_pg_char(bytes),
-        oid::INT8 => Ok(Value::Int8(i64::from_be_bytes(read_fixed(bytes, "int8")?))),
-        oid::FLOAT4 => Ok(Value::Float4(f32::from_be_bytes(read_fixed(
-            bytes, "float4",
-        )?))),
-        oid::FLOAT8 => Ok(Value::Float8(f64::from_be_bytes(read_fixed(
-            bytes, "float8",
-        )?))),
+        oid::INT8 => Ok(Value::Int8(i64_be("int8")?)),
+        oid::FLOAT4 => Ok(Value::Float4(f32::from_be_bytes(read_fixed(bytes, "float4")?))),
+        oid::FLOAT8 => Ok(Value::Float8(f64::from_be_bytes(read_fixed(bytes, "float8")?))),
         oid::TEXT | 19 /* NAME */ | 1042 /* BPCHAR */ | 1043 /* VARCHAR */ => {
             Ok(Value::Text(decode_utf8(bytes, "text")?))
         }
         oid::JSON => Ok(Value::Json(decode_utf8(bytes, "json")?)),
         oid::BYTEA => Ok(Value::Bytea(bytes.to_vec())),
         oid::UUID => Ok(Value::Uuid(Uuid::from_bytes(read_fixed(bytes, "uuid")?))),
-        oid::DATE => Ok(Value::DateDays(i32::from_be_bytes(read_fixed(
-            bytes, "date",
-        )?))),
-        oid::TIME => Ok(Value::TimeMicros(i64::from_be_bytes(read_fixed(
-            bytes, "time",
-        )?))),
-        oid::TIMESTAMP => Ok(Value::TimestampMicros(i64::from_be_bytes(read_fixed(
-            bytes,
-            "timestamp",
-        )?))),
-        oid::TIMESTAMPTZ => Ok(Value::TimestamptzMicros(i64::from_be_bytes(read_fixed(
-            bytes,
-            "timestamptz",
-        )?))),
+        oid::DATE => Ok(Value::DateDays(i32::from_be_bytes(read_fixed(bytes, "date")?))),
+        oid::TIME => Ok(Value::TimeMicros(i64_be("time")?)),
+        oid::TIMESTAMP => Ok(Value::TimestampMicros(i64_be("timestamp")?)),
+        oid::TIMESTAMPTZ => Ok(Value::TimestamptzMicros(i64_be("timestamptz")?)),
         oid::INTERVAL => decode_interval(bytes),
         oid::NUMERIC => decode_numeric(bytes).map(Value::Numeric),
         oid::JSONB => decode_jsonb(bytes),

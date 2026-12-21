@@ -254,7 +254,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
         }
         PgType::Int2 => Ok(Value::Int2(obj.extract::<i16>()?)),
         PgType::Int4 => Ok(Value::Int4(obj.extract::<i32>()?)),
-        PgType::Xid => Ok(Value::Int4(obj.extract::<u32>()? as i32)),
+        PgType::Xid => Ok(Value::Xid(obj.extract::<u32>()?)),
         PgType::Oid8 => Ok(Value::Oid8(obj.extract::<u64>()?)),
         PgType::Xid8 => Ok(Value::Xid8(obj.extract::<u64>()?)),
         PgType::PgLsn => py_to_pg_lsn(obj),

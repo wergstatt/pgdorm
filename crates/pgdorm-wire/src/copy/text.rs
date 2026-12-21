@@ -120,6 +120,7 @@ fn format_plain_scalar(val: &Value, out: &mut String) -> Result<(), WireError> {
             out.push_str(&s);
         }
         Value::Range(_, range) => format_range_str(range, out)?,
+        Value::Xid(v) => out.push_str(itoa::Buffer::new().format(*v)),
         Value::Oid8(v) | Value::Xid8(v) => out.push_str(itoa::Buffer::new().format(*v)),
         Value::PgLsn(v) => {
             let _ = write!(out, "{:X}/{:X}", (v >> 32) as u32, *v as u32);
@@ -211,6 +212,9 @@ pub(super) fn encode_copy_text_value(val: &Value, out: &mut BytesMut) -> Result<
         Value::Int2(v) => out.put_slice(itoa::Buffer::new().format(*v).as_bytes()),
         Value::Int4(v) => out.put_slice(itoa::Buffer::new().format(*v).as_bytes()),
         Value::Int8(v) => out.put_slice(itoa::Buffer::new().format(*v).as_bytes()),
+        Value::Xid(v) => {
+            out.put_slice(itoa::Buffer::new().format(*v).as_bytes());
+        }
         Value::Oid8(v) | Value::Xid8(v) => {
             out.put_slice(itoa::Buffer::new().format(*v).as_bytes());
         }

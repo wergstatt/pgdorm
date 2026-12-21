@@ -222,6 +222,9 @@ fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError
             let _ = write!(out, "'{formatted}'::{pg_type}");
         }
         Value::Range(sub, r) => write_range(*sub, r, out)?,
+        Value::Xid(v) => {
+            let _ = write!(out, "'{v}'::xid");
+        }
         Value::Oid8(v) => {
             if *v > i64::MAX as u64 {
                 let _ = write!(out, "'{v}'::oid8");
