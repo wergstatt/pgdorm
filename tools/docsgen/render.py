@@ -112,8 +112,10 @@ def render_wire(_ctx: Ctx, region: Region) -> str:
             f"missing wire snapshot {wire.wire_path(slug).relative_to(REPO_ROOT)}"
         )
     body, n_stmts, n_rtts = wire.render_book_sql(slug, flushes)
+    stmt_word = "statement" if n_stmts == 1 else "statements"
+    rtt_word = "round trip" if n_rtts == 1 else "round trips"
     summary = (
-        f"🔭 What PostgreSQL received: {n_stmts} statements in {n_rtts} round trips "
+        f"🔭 What PostgreSQL received: {n_stmts} {stmt_word} in {n_rtts} {rtt_word} "
         "(captured live on PostgreSQL)"
     )
     return "\n".join(

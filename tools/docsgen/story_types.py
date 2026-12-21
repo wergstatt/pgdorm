@@ -14,7 +14,7 @@ type Section = Literal[
     "The Story",
     "Cookbook",
     "Benchmarks",
-    "Assimilation",
+    "Adopt Existing Databases",
     "Reference",
 ]
 

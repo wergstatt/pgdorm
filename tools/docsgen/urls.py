@@ -15,6 +15,7 @@ _FENCED_RE = re.compile(r"^```.*?^```", re.DOTALL | re.MULTILINE)
 _HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*#*$", re.MULTILINE)
 _NON_SLUG_RE = re.compile(r"[^\w\s-]")
 _SPACE_RE = re.compile(r"[-\s]+")
+_ATTR_LIST_RE = re.compile(r"\s*\{[^{}]*\}\s*$")
 
 
 def site_url_for_page(doc_path: str) -> str:
@@ -26,7 +27,8 @@ def site_url_for_page(doc_path: str) -> str:
 
 
 def slugify_heading(text: str) -> str:
-    cleaned = re.sub(r"`([^`]*)`", r"\1", text)
+    cleaned = _ATTR_LIST_RE.sub("", text)
+    cleaned = re.sub(r"`([^`]*)`", r"\1", cleaned)
     cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cleaned)
     cleaned = _NON_SLUG_RE.sub("", cleaned.lower()).strip()
     return _SPACE_RE.sub("-", cleaned).strip("-")

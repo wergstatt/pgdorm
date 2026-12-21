@@ -146,7 +146,7 @@ TESTING_GUIDE_PAGES: tuple[Page, ...] = (
         group="SQL Branch Coverage & Testing",
         example="codegraph_on_postgres",
         wire=False,
-        tech_nav="4-Layer CoW Code Graph, CLI & 7-Tool MCP Server",
+        tech_nav="4-Layer CoW Code Graph, CLI & 10-Tool MCP Server",
     ),
     Page(
         path="story/20_testing_your_app.md",
@@ -178,7 +178,7 @@ ASSIMILATION_GUIDE_PAGES: tuple[Page, ...] = (
         title="Coming From Another ORM?",
         nav="Coming From Another ORM?",
         kind="guide",
-        section="Assimilation",
+        section="Adopt Existing Databases",
         tech_nav="SQLAlchemy, Django, Prisma & SQLModel Map",
     ),
 )

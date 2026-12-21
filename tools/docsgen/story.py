@@ -54,7 +54,7 @@ SECTIONS: tuple[Section, ...] = (
     "The Story",
     "Cookbook",
     "Benchmarks",
-    "Assimilation",
+    "Adopt Existing Databases",
     "Reference",
 )
 
@@ -72,8 +72,12 @@ def page_by_path(path: str) -> Page | None:
 
 
 def neighbours(page: Page) -> tuple[Page | None, Page | None]:
-    idx = PAGES.index(page)
-    return (PAGES[idx - 1] if idx > 0 else None, PAGES[idx + 1] if idx + 1 < len(PAGES) else None)
+    section_pages = [p for p in PAGES if p.section == page.section]
+    idx = section_pages.index(page)
+    return (
+        section_pages[idx - 1] if idx > 0 else None,
+        section_pages[idx + 1] if idx + 1 < len(section_pages) else None,
+    )
 
 
 def chapters(act: int | None = None, *, section: Section = "The Story") -> list[Page]:
