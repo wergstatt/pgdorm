@@ -3,10 +3,8 @@
 use pgdorm_compiler::{compile_raw, CompiledQuery, ProbeTiming};
 use pgdorm_ir::Value;
 use pgdorm_wire::{
-    PgConfig, PgPool, PoolMode, ProbeSpec, ProbedQuery, TraceRecorder, TxOptions, WireError,
-    WireProbeOutcome,
+    PgPool, PoolMode, ProbeSpec, ProbedQuery, TraceRecorder, TxOptions, WireError, WireProbeOutcome,
 };
-use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 
 use crate::harness::*;
@@ -17,9 +15,7 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let srv = tokio::spawn(async move {
-            let (mut s, _) = listener.accept().await.unwrap();
-            let _ = read_startup(&mut s).await;
-            write_handshake(&mut s, "19.0").await;
+            let mut s = accept_and_handshake(&listener).await;
 
             // Wave 1: Mixed [probed ReadOnly SELECT, probe=None SELECT FOR UPDATE] -> plain BEGIN!
             let sqls1 = read_wave_sqls(&mut s).await;
@@ -32,8 +28,7 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             push_cmd_ok(&mut r1, "RELEASE");
             push_select_text_ok(&mut r1, "b");
             push_cmd_ok(&mut r1, "COMMIT");
-            r1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r1).await.unwrap();
+            write_ready_wave(&mut s, &mut r1, b'I').await;
 
             // Wave 2: PgTx deferred COMMIT failure -> VisibleControl stmt_index=None + completed_probes
             let _sqls2 = read_wave_sqls(&mut s).await;
@@ -45,15 +40,12 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             push_cmd_ok(&mut r2, "RELEASE");
             push_cmd_ok(&mut r2, "INSERT 0 1");
             r2.extend_from_slice(&error_frame("23503", "deferred fk violation"));
-            r2.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r2).await.unwrap();
+            write_ready_wave(&mut s, &mut r2, b'I').await;
 
             // Wave 3: WrapperControl failure (BEGIN fails on standalone pool) -> stmt_index=None
             let _sqls3 = read_wave_sqls(&mut s).await;
-            let mut r3 = Vec::new();
-            r3.extend_from_slice(&error_frame("25006", "wrapper begin failed"));
-            r3.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r3).await.unwrap();
+            let mut r3 = error_frame("25006", "wrapper begin failed");
+            write_ready_wave(&mut s, &mut r3, b'I').await;
 
             // Wave 4: Direct pool query with statement_timeout_ms isolated to UserExec only + ReadOnly probe error recovery
             let sqls4a = read_wave_sqls(&mut s).await;
@@ -69,23 +61,18 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             push_cmd_ok(&mut r4a, "SELECT 1"); // restore timeout before shadow probe!
             push_cmd_ok(&mut r4a, "SAVEPOINT");
             r4a.extend_from_slice(&error_frame("22012", "probe timeout err"));
-            r4a.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&r4a).await.unwrap();
+            write_ready_wave(&mut s, &mut r4a, b'E').await;
 
             let _sqls4b = read_wave_sqls(&mut s).await;
             let mut r4b = Vec::new();
             push_cmd_ok(&mut r4b, "ROLLBACK");
             push_cmd_ok(&mut r4b, "RELEASE");
-            r4b.extend_from_slice(&ready_frame(b'T'));
-            s.write_all(&r4b).await.unwrap();
+            write_ready_wave(&mut s, &mut r4b, b'T').await;
 
             // Wave 4c emits COMMIT only (restore timeout already ran before SAVEPOINT!)
             let sqls4c = read_wave_sqls(&mut s).await;
             assert_eq!(sqls4c, vec!["COMMIT"]);
-            let mut r4c = Vec::new();
-            push_cmd_ok(&mut r4c, "COMMIT");
-            r4c.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r4c).await.unwrap();
+            reply_ext_cmd(&mut s, "COMMIT", b'I').await;
 
             // Wave 5: PgTx partial failure with skipped temp_init_key at index 0 remaps user_idx
             // First tx initializes temp_k and commits.
@@ -94,8 +81,7 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             push_cmd_ok(&mut r5a, "BEGIN");
             push_cmd_ok(&mut r5a, "CREATE TABLE");
             push_cmd_ok(&mut r5a, "COMMIT");
-            r5a.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r5a).await.unwrap();
+            write_ready_wave(&mut s, &mut r5a, b'I').await;
 
             // Second tx skips idx 0 (temp_k), runs idx 1 (probed SELECT), fails at idx 2 (dup INSERT)
             let _sqls5b = read_wave_sqls(&mut s).await;
@@ -106,20 +92,16 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             push_probe_ok(&mut r5b, &[false, true], None);
             push_cmd_ok(&mut r5b, "RELEASE");
             r5b.extend_from_slice(&error_frame("23505", "dup key"));
-            r5b.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&r5b).await.unwrap();
+            write_ready_wave(&mut s, &mut r5b, b'E').await;
 
             // Tx rollback on drop/explicit rollback
             let _sqls5c = read_wave_sqls(&mut s).await;
-            let mut r5c = Vec::new();
-            push_cmd_ok(&mut r5c, "ROLLBACK");
-            r5c.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r5c).await.unwrap();
+            reply_ext_cmd(&mut s, "ROLLBACK", b'I').await;
         });
 
-        let cfg =
-            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
-        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        let pool = PgPool::connect(loopback_cfg(port, None, None), 1)
+            .await
+            .unwrap();
         let tr = TraceRecorder::new();
         pool.set_observer(Some(tr.clone()));
 
@@ -286,9 +268,7 @@ fn probed_transaction_pool_mode_observability_and_0a000_unnamed_recovery() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let srv = tokio::spawn(async move {
-            let (mut s, _) = listener.accept().await.unwrap();
-            let _ = read_startup(&mut s).await;
-            write_handshake(&mut s, "19.0").await;
+            let mut s = accept_and_handshake(&listener).await;
 
             // Wave 1: PoolMode::Transaction + search_path -> parses named s1 (set_config) & s2 (SELECT)
             let p1 = read_wave_parses(&mut s).await;
@@ -303,34 +283,20 @@ fn probed_transaction_pool_mode_observability_and_0a000_unnamed_recovery() {
             push_probe_ok(&mut r1, &[true], None);
             push_cmd_ok(&mut r1, "RELEASE");
             push_cmd_ok(&mut r1, "COMMIT");
-            r1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r1).await.unwrap();
+            write_ready_wave(&mut s, &mut r1, b'I').await;
 
             // Wave 2: Cached s1 + s2 hit PgBouncer stale plan 0A000 on SELECT!
             let _p2 = read_wave_parses(&mut s).await;
             let mut r2 = Vec::new();
             push_cmd_ok(&mut r2, "BEGIN");
-            // Cached set_config under PoolMode::Transaction sends Bind + Describe(P) + Execute + Close(P)
-            put_msg(&mut r2, b'2', &[]);
-            put_msg(&mut r2, b'n', &[]);
-            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut r2, b'3', &[]);
-            // Cached SELECT hits 0A000
-            r2.extend_from_slice(&error_frame_with_routine(
-                "0A000",
-                "cached plan must not change result type",
-                "RevalidateCachedQuery",
-            ));
-            r2.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&r2).await.unwrap();
+            push_cached_cmd_ok(&mut r2, "SELECT 1");
+            push_stale_plan_err(&mut r2);
+            write_ready_wave(&mut s, &mut r2, b'E').await;
 
             // Rollback wrapper tx
             let rb = read_wave_parses(&mut s).await;
             assert_eq!(rb[0].1, "ROLLBACK");
-            let mut r_rb = Vec::new();
-            r_rb.extend_from_slice(&command_complete_frame("ROLLBACK"));
-            r_rb.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r_rb).await.unwrap();
+            reply_simple_cmd(&mut s, "ROLLBACK", b'I').await;
 
             // Wave 3: Retry MUST queue Close(S) for evicted s1 & s2 in the same flush and parse
             // unnamed "" for both set_config and SELECT!
@@ -348,17 +314,15 @@ fn probed_transaction_pool_mode_observability_and_0a000_unnamed_recovery() {
             push_probe_ok(&mut r3, &[true], None);
             push_cmd_ok(&mut r3, "RELEASE");
             push_cmd_ok(&mut r3, "COMMIT");
-            r3.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r3).await.unwrap();
+            write_ready_wave(&mut s, &mut r3, b'I').await;
         });
 
-        let cfg = PgConfig::from_dsn(
-            &format!("postgresql://u:p@127.0.0.1:{port}/db"),
-            Some("core".into()),
+        let pool = PgPool::connect(
+            loopback_cfg(port, Some("core"), Some(PoolMode::Transaction)),
+            1,
         )
-        .unwrap()
-        .with_pool_mode(PoolMode::Transaction);
-        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        .await
+        .unwrap();
         let tr = TraceRecorder::new();
         pool.set_observer(Some(tr.clone()));
 

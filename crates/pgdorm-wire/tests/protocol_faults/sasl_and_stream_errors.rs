@@ -7,7 +7,7 @@ use std::time::Duration;
 use pgdorm_wire::{ChannelBindingMode, PgConfig, PgConn, PgPool, WireError};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 
 use crate::harness::*;
 
@@ -74,75 +74,6 @@ fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32]
         }
     }
     out
-}
-
-fn sasl_offer(mechs: &[&str]) -> Vec<u8> {
-    let mut p = 10i32.to_be_bytes().to_vec();
-    for m in mechs {
-        p.extend_from_slice(m.as_bytes());
-        p.push(0);
-    }
-    p.push(0);
-    let mut out = Vec::new();
-    put_msg(&mut out, b'R', &p);
-    out
-}
-
-fn sasl_continue(data: &[u8]) -> Vec<u8> {
-    let mut p = 11i32.to_be_bytes().to_vec();
-    p.extend_from_slice(data);
-    let mut out = Vec::new();
-    put_msg(&mut out, b'R', &p);
-    out
-}
-
-fn sasl_final(data: &[u8]) -> Vec<u8> {
-    let mut p = 12i32.to_be_bytes().to_vec();
-    p.extend_from_slice(data);
-    let mut out = Vec::new();
-    put_msg(&mut out, b'R', &p);
-    out
-}
-
-fn error_frame_rich(
-    sqlstate: &str,
-    message: &str,
-    detail: Option<&str>,
-    position: Option<u32>,
-) -> Vec<u8> {
-    let mut payload = Vec::new();
-    payload.push(b'S');
-    payload.extend_from_slice(b"ERROR\0");
-    payload.push(b'C');
-    payload.extend_from_slice(sqlstate.as_bytes());
-    payload.push(0);
-    payload.push(b'M');
-    payload.extend_from_slice(message.as_bytes());
-    payload.push(0);
-    if let Some(d) = detail {
-        payload.push(b'D');
-        payload.extend_from_slice(d.as_bytes());
-        payload.push(0);
-    }
-    if let Some(pos) = position {
-        payload.push(b'P');
-        payload.extend_from_slice(pos.to_string().as_bytes());
-        payload.push(0);
-    }
-    payload.push(0);
-    let mut out = Vec::new();
-    put_msg(&mut out, b'E', &payload);
-    out
-}
-
-async fn read_sasl_msg(s: &mut TcpStream) -> Vec<u8> {
-    let mut hdr = [0u8; 5];
-    s.read_exact(&mut hdr).await.unwrap();
-    assert_eq!(hdr[0], b'p');
-    let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-    let mut body = vec![0u8; len - 4];
-    s.read_exact(&mut body).await.unwrap();
-    body
 }
 
 #[test]
@@ -383,10 +314,7 @@ fn stream_error_response_attaches_op_tag_sql_and_caret_snippet_only_for_user_que
             // Implicit tx ROLLBACK after wave 3 error.
             let rb = read_wave_sqls(&mut s).await;
             assert_eq!(rb, vec!["ROLLBACK"]);
-            let mut rrb = Vec::new();
-            rrb.extend_from_slice(&command_complete_frame("ROLLBACK"));
-            rrb.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&rrb).await.unwrap();
+            reply_simple_cmd(&mut s, "ROLLBACK", b'I').await;
         });
 
         let cfg =

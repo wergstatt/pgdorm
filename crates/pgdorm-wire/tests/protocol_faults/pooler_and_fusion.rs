@@ -2,8 +2,7 @@
 
 use pgdorm_compiler::{compile_raw, ProbeTiming};
 use pgdorm_ir::Value;
-use pgdorm_wire::{PgConfig, PgPool, PoolMode, ProbeSpec, ProbedQuery, TraceRecorder, TxOptions};
-use tokio::io::AsyncWriteExt;
+use pgdorm_wire::{PgPool, PoolMode, ProbeSpec, ProbedQuery, TraceRecorder, TxOptions};
 use tokio::net::TcpListener;
 
 use crate::harness::*;
@@ -14,9 +13,7 @@ fn pooler_batch_text_fallback_never_reexecutes_committed_dml() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let srv = tokio::spawn(async move {
-            let (mut s, _) = listener.accept().await.unwrap();
-            let _ = read_startup(&mut s).await;
-            write_handshake(&mut s, "19.0").await;
+            let mut s = accept_and_handshake(&listener).await;
 
             // Wave 1: BEGIN + set_config('search_path', ...) + INSERT + SELECT(unknown OID) + COMMIT
             let w1 = read_wave_sqls(&mut s).await;
@@ -26,53 +23,28 @@ fn pooler_batch_text_fallback_never_reexecutes_committed_dml() {
             push_cmd_ok(&mut r1, "BEGIN");
             push_cmd_ok(&mut r1, "SELECT 1");
             push_cmd_ok(&mut r1, "INSERT 0 1");
-            put_msg(&mut r1, b'1', &[]);
-            put_msg(&mut r1, b't', &0i16.to_be_bytes());
-            r1.extend_from_slice(&row_desc_single("x", 99_999, 1));
-            put_msg(&mut r1, b'2', &[]);
-            r1.extend_from_slice(&data_row_single_text("raw"));
-            r1.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut r1, b'3', &[]);
+            push_select_single_ok(&mut r1, "x", 99_999, 1, "raw", "SELECT 1");
             push_cmd_ok(&mut r1, "COMMIT");
-            r1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r1).await.unwrap();
+            write_ready_wave(&mut s, &mut r1, b'I').await;
 
             // Wave 2: Retry MUST run ONLY the SELECT wrapped in BEGIN + set_config (cached Bind) + COMMIT, never INSERT!
             let w2 = read_wave_msgs(&mut s).await;
-            let w2_binds = w2.iter().filter(|(tag, _)| *tag == b'B').count();
-            let w2_parses: Vec<String> = w2
-                .iter()
-                .filter(|(tag, _)| *tag == b'P')
-                .map(|(_, body)| {
-                    let parts: Vec<&[u8]> = body.split(|&b| b == 0).collect();
-                    String::from_utf8_lossy(parts.get(1).copied().unwrap_or(&[])).into_owned()
-                })
-                .collect();
-            assert_eq!(w2_binds, 4); // BEGIN, cached set_config, cached SELECT, COMMIT
-            assert_eq!(w2_parses, vec!["BEGIN", "COMMIT"]);
+            assert_eq!(w2.iter().filter(|(tag, _)| *tag == b'B').count(), 4);
+            assert_eq!(extract_parse_sqls(&w2), vec!["BEGIN", "COMMIT"]);
             let mut r2 = Vec::new();
             push_cmd_ok(&mut r2, "BEGIN");
-            put_msg(&mut r2, b'2', &[]);
-            put_msg(&mut r2, b'n', &[]);
-            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut r2, b'3', &[]);
-            put_msg(&mut r2, b'2', &[]);
-            r2.extend_from_slice(&row_desc_single("x", 99_999, 0));
-            r2.extend_from_slice(&data_row_single_text("clean-text"));
-            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut r2, b'3', &[]);
+            push_cached_cmd_ok(&mut r2, "SELECT 1");
+            push_cached_select_row(&mut r2, "x", 99_999, 0, "clean-text");
             push_cmd_ok(&mut r2, "COMMIT");
-            r2.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r2).await.unwrap();
+            write_ready_wave(&mut s, &mut r2, b'I').await;
         });
 
-        let cfg = PgConfig::from_dsn(
-            &format!("postgresql://u:p@127.0.0.1:{port}/db"),
-            Some("core".into()),
+        let pool = PgPool::connect(
+            loopback_cfg(port, Some("core"), Some(PoolMode::Transaction)),
+            1,
         )
-        .unwrap()
-        .with_pool_mode(PoolMode::Transaction);
-        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        .await
+        .unwrap();
         let tr = TraceRecorder::new();
         pool.set_observer(Some(tr.clone()));
 
@@ -102,65 +74,38 @@ fn probed_pooler_text_fallback_preserves_search_path() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let srv = tokio::spawn(async move {
-            let (mut s, _) = listener.accept().await.unwrap();
-            let _ = read_startup(&mut s).await;
-            write_handshake(&mut s, "19.0").await;
+            let mut s = accept_and_handshake(&listener).await;
 
             // Wave 1: probed batch returning unknown OID 99999
             let _w1 = read_wave_sqls(&mut s).await;
             let mut r1 = Vec::new();
             push_cmd_ok(&mut r1, "BEGIN");
             push_cmd_ok(&mut r1, "SELECT 1");
-            put_msg(&mut r1, b'1', &[]);
-            put_msg(&mut r1, b't', &0i16.to_be_bytes());
-            r1.extend_from_slice(&row_desc_single("x", 99_999, 1));
-            put_msg(&mut r1, b'2', &[]);
-            r1.extend_from_slice(&data_row_single_text("raw"));
-            r1.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut r1, b'3', &[]);
+            push_select_single_ok(&mut r1, "x", 99_999, 1, "raw", "SELECT 1");
             push_cmd_ok(&mut r1, "SAVEPOINT");
             push_probe_ok(&mut r1, &[true], None);
             push_cmd_ok(&mut r1, "RELEASE");
             push_cmd_ok(&mut r1, "COMMIT");
-            r1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r1).await.unwrap();
+            write_ready_wave(&mut s, &mut r1, b'I').await;
 
             // Wave 2: Retry MUST re-establish transaction-local search_path (cached set_config Bind)!
             let w2 = read_wave_msgs(&mut s).await;
-            let w2_binds = w2.iter().filter(|(tag, _)| *tag == b'B').count();
-            let w2_parses: Vec<String> = w2
-                .iter()
-                .filter(|(tag, _)| *tag == b'P')
-                .map(|(_, body)| {
-                    let parts: Vec<&[u8]> = body.split(|&b| b == 0).collect();
-                    String::from_utf8_lossy(parts.get(1).copied().unwrap_or(&[])).into_owned()
-                })
-                .collect();
-            assert_eq!(w2_binds, 4); // BEGIN, cached set_config, cached SELECT, COMMIT
-            assert_eq!(w2_parses, vec!["BEGIN", "COMMIT"]);
+            assert_eq!(w2.iter().filter(|(tag, _)| *tag == b'B').count(), 4);
+            assert_eq!(extract_parse_sqls(&w2), vec!["BEGIN", "COMMIT"]);
             let mut r2 = Vec::new();
             push_cmd_ok(&mut r2, "BEGIN");
-            put_msg(&mut r2, b'2', &[]);
-            put_msg(&mut r2, b'n', &[]);
-            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut r2, b'3', &[]);
-            put_msg(&mut r2, b'2', &[]);
-            r2.extend_from_slice(&row_desc_single("x", 99_999, 0));
-            r2.extend_from_slice(&data_row_single_text("probed-text"));
-            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut r2, b'3', &[]);
+            push_cached_cmd_ok(&mut r2, "SELECT 1");
+            push_cached_select_row(&mut r2, "x", 99_999, 0, "probed-text");
             push_cmd_ok(&mut r2, "COMMIT");
-            r2.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r2).await.unwrap();
+            write_ready_wave(&mut s, &mut r2, b'I').await;
         });
 
-        let cfg = PgConfig::from_dsn(
-            &format!("postgresql://u:p@127.0.0.1:{port}/db"),
-            Some("core".into()),
+        let pool = PgPool::connect(
+            loopback_cfg(port, Some("core"), Some(PoolMode::Transaction)),
+            1,
         )
-        .unwrap()
-        .with_pool_mode(PoolMode::Transaction);
-        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        .await
+        .unwrap();
         let item = ProbedQuery {
             query: simple_select_query("SELECT x FROM t"),
             probe: Some(ProbeSpec {
@@ -188,9 +133,7 @@ fn pooler_batch_stale_plan_retry_emits_hooks_once_and_queues_closes() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let srv = tokio::spawn(async move {
-            let (mut s, _) = listener.accept().await.unwrap();
-            let _ = read_startup(&mut s).await;
-            write_handshake(&mut s, "19.0").await;
+            let mut s = accept_and_handshake(&listener).await;
 
             // Wave 1: warm cache for set_config (s1) & SELECT (s2)
             let _w1 = read_wave_msgs(&mut s).await;
@@ -199,32 +142,20 @@ fn pooler_batch_stale_plan_retry_emits_hooks_once_and_queues_closes() {
             push_cmd_ok(&mut r1, "SELECT 1");
             push_select_text_ok(&mut r1, "v1");
             push_cmd_ok(&mut r1, "COMMIT");
-            r1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r1).await.unwrap();
+            write_ready_wave(&mut s, &mut r1, b'I').await;
 
             // Wave 2: 0A000 stale plan on SELECT
             let _w2 = read_wave_msgs(&mut s).await;
             let mut r2 = Vec::new();
             push_cmd_ok(&mut r2, "BEGIN");
-            put_msg(&mut r2, b'2', &[]);
-            put_msg(&mut r2, b'n', &[]);
-            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut r2, b'3', &[]);
-            r2.extend_from_slice(&error_frame_with_routine(
-                "0A000",
-                "cached plan must not change result type",
-                "RevalidateCachedQuery",
-            ));
-            r2.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&r2).await.unwrap();
+            push_cached_cmd_ok(&mut r2, "SELECT 1");
+            push_stale_plan_err(&mut r2);
+            write_ready_wave(&mut s, &mut r2, b'E').await;
 
             // Rollback
             let rb = read_wave_msgs(&mut s).await;
             assert_eq!(rb[0].0, b'Q');
-            let mut r_rb = Vec::new();
-            r_rb.extend_from_slice(&command_complete_frame("ROLLBACK"));
-            r_rb.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r_rb).await.unwrap();
+            reply_simple_cmd(&mut s, "ROLLBACK", b'I').await;
 
             // Wave 3: Retry MUST carry Close(S) frames inline before Parse("", ...) — 0 extra RTTs!
             let w3 = read_wave_msgs(&mut s).await;
@@ -240,17 +171,15 @@ fn pooler_batch_stale_plan_retry_emits_hooks_once_and_queues_closes() {
             push_cmd_ok(&mut r3, "SELECT 1");
             push_select_text_ok(&mut r3, "v2");
             push_cmd_ok(&mut r3, "COMMIT");
-            r3.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r3).await.unwrap();
+            write_ready_wave(&mut s, &mut r3, b'I').await;
         });
 
-        let cfg = PgConfig::from_dsn(
-            &format!("postgresql://u:p@127.0.0.1:{port}/db"),
-            Some("core".into()),
+        let pool = PgPool::connect(
+            loopback_cfg(port, Some("core"), Some(PoolMode::Transaction)),
+            1,
         )
-        .unwrap()
-        .with_pool_mode(PoolMode::Transaction);
-        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        .await
+        .unwrap();
         let tr = TraceRecorder::new();
         pool.set_observer(Some(tr.clone()));
 
@@ -277,9 +206,7 @@ fn coalesces_multiple_local_settings_and_fuses_tx_stream_and_explain_into_one_rt
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let srv = tokio::spawn(async move {
-            let (mut s, _) = listener.accept().await.unwrap();
-            let _ = read_startup(&mut s).await;
-            write_handshake(&mut s, "19.0").await;
+            let mut s = accept_and_handshake(&listener).await;
 
             // Wave 1: 3 local_settings MUST coalesce into 1 unnest WITH ORDINALITY set_config stmt!
             let w1 = read_wave_sqls(&mut s).await;
@@ -293,8 +220,7 @@ fn coalesces_multiple_local_settings_and_fuses_tx_stream_and_explain_into_one_rt
             push_cmd_ok(&mut r1, "SELECT 3");
             push_select_text_ok(&mut r1, "ok");
             push_cmd_ok(&mut r1, "COMMIT");
-            r1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r1).await.unwrap();
+            write_ready_wave(&mut s, &mut r1, b'I').await;
 
             // Wave 2: unstarted PgTx::start_stream fuses BEGIN + coalesced set_config + SELECT into 1 RTT
             let w2 = read_wave_sqls(&mut s).await;
@@ -306,15 +232,11 @@ fn coalesces_multiple_local_settings_and_fuses_tx_stream_and_explain_into_one_rt
             push_cmd_ok(&mut r2, "BEGIN");
             push_cmd_ok(&mut r2, "SELECT 2");
             push_select_text_ok(&mut r2, "streamed");
-            r2.extend_from_slice(&ready_frame(b'T'));
-            s.write_all(&r2).await.unwrap();
+            write_ready_wave(&mut s, &mut r2, b'T').await;
 
             // Wave 3: tx rollback
             let _rb = read_wave_sqls(&mut s).await;
-            let mut r_rb = Vec::new();
-            push_cmd_ok(&mut r_rb, "ROLLBACK");
-            r_rb.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r_rb).await.unwrap();
+            reply_ext_cmd(&mut s, "ROLLBACK", b'I').await;
 
             // Wave 4: explain_compiled pipelines BEGIN + SET LOCAL + EXPLAIN + ROLLBACK into 1 RTT!
             let w4 = read_wave_sqls(&mut s).await;
@@ -327,13 +249,12 @@ fn coalesces_multiple_local_settings_and_fuses_tx_stream_and_explain_into_one_rt
             push_cmd_ok(&mut r4, "SET");
             push_select_text_ok(&mut r4, "[{\"Plan\": {}}]");
             push_cmd_ok(&mut r4, "ROLLBACK");
-            r4.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r4).await.unwrap();
+            write_ready_wave(&mut s, &mut r4, b'I').await;
         });
 
-        let cfg =
-            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
-        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        let pool = PgPool::connect(loopback_cfg(port, None, None), 1)
+            .await
+            .unwrap();
 
         let mut tx1 = pool
             .begin(TxOptions {
@@ -391,84 +312,58 @@ fn covers_explain_in_tx_errors_and_stale_plan_retry_failure() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let srv = tokio::spawn(async move {
-            let (mut s, _) = listener.accept().await.unwrap();
-            let _ = read_startup(&mut s).await;
-            write_handshake(&mut s, "19.0").await;
+            let mut s = accept_and_handshake(&listener).await;
 
             // 1. Unstarted tx explain generic_plan=true -> preamble pipeline then simple EXPLAIN
             let _p1 = read_wave_sqls(&mut s).await;
-            let mut rp1 = Vec::new();
-            push_cmd_ok(&mut rp1, "BEGIN");
-            rp1.extend_from_slice(&ready_frame(b'T'));
-            s.write_all(&rp1).await.unwrap();
+            reply_ext_cmd(&mut s, "BEGIN", b'T').await;
 
             let _ex1 = read_wave_msgs(&mut s).await;
-            let mut rex1 = Vec::new();
-            rex1.extend_from_slice(&data_row_single_text("Generic Plan"));
+            let mut rex1 = data_row_single_text("Generic Plan");
             push_cmd_ok(&mut rex1, "ROLLBACK");
-            rex1.extend_from_slice(&ready_frame(b'T'));
-            s.write_all(&rex1).await.unwrap();
+            write_ready_wave(&mut s, &mut rex1, b'T').await;
 
             // 2. Active tx explain generic_plan=false fails -> ROLLBACK TO SAVEPOINT recovery
             let _ex2 = read_wave_sqls(&mut s).await;
             let mut rex2 = Vec::new();
             push_cmd_ok(&mut rex2, "SAVEPOINT");
             rex2.extend_from_slice(&error_frame("42601", "bad explain"));
-            rex2.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&rex2).await.unwrap();
+            write_ready_wave(&mut s, &mut rex2, b'E').await;
 
             let _rec2 = read_wave_msgs(&mut s).await;
-            let mut rrec2 = Vec::new();
-            push_cmd_ok(&mut rrec2, "ROLLBACK");
-            rrec2.extend_from_slice(&ready_frame(b'T'));
-            s.write_all(&rrec2).await.unwrap();
+            reply_ext_cmd(&mut s, "ROLLBACK", b'T').await;
 
             // Commit tx
             let _c = read_wave_sqls(&mut s).await;
-            let mut rc = Vec::new();
-            push_cmd_ok(&mut rc, "COMMIT");
-            rc.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&rc).await.unwrap();
+            reply_ext_cmd(&mut s, "COMMIT", b'I').await;
 
             // 3. Stale-plan 0A000 on uncached query (!evicted) returns err directly
             let _u1 = read_wave_msgs(&mut s).await;
             let mut ru1 = Vec::new();
-            ru1.extend_from_slice(&error_frame_with_routine(
-                "0A000",
-                "stale",
-                "RevalidateCachedQuery",
-            ));
-            ru1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&ru1).await.unwrap();
+            push_stale_plan_err(&mut ru1);
+            write_ready_wave(&mut s, &mut ru1, b'I').await;
 
             // 4. Warm cached query, then 0A000 triggers retry which ALSO fails
             let _w1 = read_wave_msgs(&mut s).await;
             let mut rw1 = Vec::new();
             push_select_text_ok(&mut rw1, "warm");
-            rw1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&rw1).await.unwrap();
+            write_ready_wave(&mut s, &mut rw1, b'I').await;
 
             let _w2 = read_wave_msgs(&mut s).await;
             let mut rw2 = Vec::new();
-            rw2.extend_from_slice(&error_frame_with_routine(
-                "0A000",
-                "stale",
-                "RevalidateCachedQuery",
-            ));
-            rw2.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&rw2).await.unwrap();
+            push_stale_plan_err(&mut rw2);
+            write_ready_wave(&mut s, &mut rw2, b'I').await;
 
             let _w3 = read_wave_msgs(&mut s).await;
             let mut rw3 = Vec::new();
             put_msg(&mut rw3, b'3', &[]);
             rw3.extend_from_slice(&error_frame("42601", "retry failed"));
-            rw3.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&rw3).await.unwrap();
+            write_ready_wave(&mut s, &mut rw3, b'I').await;
         });
 
-        let cfg =
-            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
-        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        let pool = PgPool::connect(loopback_cfg(port, None, None), 1)
+            .await
+            .unwrap();
 
         let mut tx = pool.begin(TxOptions::default()).await.unwrap();
         let g = tx

@@ -25,13 +25,7 @@ fn one_byte_tcp_fragmentation_reassembles_binary_rows() {
             assert!(tags.contains(&b'P') && tags.contains(&b'B') && tags.contains(&b'E'));
 
             let mut resp = Vec::new();
-            put_msg(&mut resp, b'1', &[]); // ParseComplete
-            put_msg(&mut resp, b't', &0i16.to_be_bytes()); // ParameterDescription
-            resp.extend_from_slice(&row_desc_int8_text());
-            put_msg(&mut resp, b'2', &[]); // BindComplete
-            resp.extend_from_slice(&data_row_int8_text(7, "Jumbo"));
-            resp.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut resp, b'3', &[]); // CloseComplete
+            push_select_int8_text_ok(&mut resp, 7, "Jumbo");
             resp.extend_from_slice(&ready_frame(b'I'));
 
             for b in resp {
@@ -176,13 +170,7 @@ fn cancelled_in_flight_future_evicts_conn_and_sends_cancel_request() {
                         tokio::time::sleep(Duration::from_secs(5)).await;
                     } else {
                         let mut ok = Vec::new();
-                        put_msg(&mut ok, b'1', &[]);
-                        put_msg(&mut ok, b't', &0i16.to_be_bytes());
-                        ok.extend_from_slice(&row_desc_int8_text());
-                        put_msg(&mut ok, b'2', &[]);
-                        ok.extend_from_slice(&data_row_int8_text(99, "fresh"));
-                        ok.extend_from_slice(&command_complete_frame("SELECT 1"));
-                        put_msg(&mut ok, b'3', &[]);
+                        push_select_int8_text_ok(&mut ok, 99, "fresh");
                         ok.extend_from_slice(&ready_frame(b'I'));
                         let _ = s.write_all(&ok).await;
                     }
@@ -234,28 +222,14 @@ fn cancelled_in_flight_tx_query_drains_pending_reply_cleanly() {
             let _ = read_until_sync(&mut s).await;
             send_late_srv.notified().await;
             let mut late = Vec::new();
-            put_msg(&mut late, b'1', &[]);
-            put_msg(&mut late, b't', &0i16.to_be_bytes());
-            late.extend_from_slice(&row_desc_single("v", 25, 0));
-            put_msg(&mut late, b'2', &[]);
-            late.extend_from_slice(&data_row_single_text("STALE_ROW"));
-            late.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut late, b'3', &[]);
-            late.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&late).await.unwrap();
+            push_select_single_ok(&mut late, "v", 25, 0, "STALE_ROW", "SELECT 1");
+            write_ready_wave(&mut s, &mut late, b'I').await;
 
             // Wave 2 (fresh query after cancellation — must get FRESH_ROW, not STALE_ROW!)
             let _ = read_until_sync(&mut s).await;
             let mut fresh = Vec::new();
-            put_msg(&mut fresh, b'1', &[]);
-            put_msg(&mut fresh, b't', &0i16.to_be_bytes());
-            fresh.extend_from_slice(&row_desc_single("v", 25, 0));
-            put_msg(&mut fresh, b'2', &[]);
-            fresh.extend_from_slice(&data_row_single_text("FRESH_ROW"));
-            fresh.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut fresh, b'3', &[]);
-            fresh.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&fresh).await.unwrap();
+            push_select_single_ok(&mut fresh, "v", 25, 0, "FRESH_ROW", "SELECT 1");
+            write_ready_wave(&mut s, &mut fresh, b'I').await;
         });
 
         let cfg =
@@ -295,15 +269,8 @@ fn unknown_oid_text_fallback_retries_select_and_skips_dml() {
             // Wave 1: SELECT returning unknown OID 99999 in binary format -> triggers retry
             let _ = read_until_sync(&mut s).await;
             let mut r1 = Vec::new();
-            put_msg(&mut r1, b'1', &[]);
-            put_msg(&mut r1, b't', &0i16.to_be_bytes());
-            r1.extend_from_slice(&row_desc_single("x", 99_999, 1));
-            put_msg(&mut r1, b'2', &[]);
-            r1.extend_from_slice(&data_row_single_text("raw"));
-            r1.extend_from_slice(&command_complete_frame("SELECT 1"));
-            put_msg(&mut r1, b'3', &[]);
-            r1.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r1).await.unwrap();
+            push_select_single_ok(&mut r1, "x", 99_999, 1, "raw", "SELECT 1");
+            write_ready_wave(&mut s, &mut r1, b'I').await;
 
             // Wave 2: Retry of SELECT with text format (prepared hit -> no ParseComplete)
             let _ = read_until_sync(&mut s).await;
@@ -312,21 +279,13 @@ fn unknown_oid_text_fallback_retries_select_and_skips_dml() {
             r2.extend_from_slice(&data_row_single_text("clean-text"));
             r2.extend_from_slice(&command_complete_frame("SELECT 1"));
             put_msg(&mut r2, b'3', &[]);
-            r2.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r2).await.unwrap();
+            write_ready_wave(&mut s, &mut r2, b'I').await;
 
             // Wave 3: Writable CTE / INSERT RETURNING unknown OID -> must NOT retry
             let _ = read_until_sync(&mut s).await;
             let mut r3 = Vec::new();
-            put_msg(&mut r3, b'1', &[]);
-            put_msg(&mut r3, b't', &0i16.to_be_bytes());
-            r3.extend_from_slice(&row_desc_single("x", 99_999, 1));
-            put_msg(&mut r3, b'2', &[]);
-            r3.extend_from_slice(&data_row_single_text("once"));
-            r3.extend_from_slice(&command_complete_frame("INSERT 0 1"));
-            put_msg(&mut r3, b'3', &[]);
-            r3.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&r3).await.unwrap();
+            push_select_single_ok(&mut r3, "x", 99_999, 1, "once", "INSERT 0 1");
+            write_ready_wave(&mut s, &mut r3, b'I').await;
         });
 
         let cfg =

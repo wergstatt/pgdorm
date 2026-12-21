@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_wire::{PgConfig, PgPool, PoolMode, TxOptions};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 
 use crate::harness::*;
@@ -102,35 +102,7 @@ fn drop_table_only_clears_temp_cache_on_owning_connection() {
                     let _ = read_startup(&mut s).await;
                     write_handshake(&mut s, "19.0").await;
                     let mut in_tx = false;
-                    loop {
-                        let mut hdr = [0u8; 5];
-                        if s.read_exact(&mut hdr).await.is_err() {
-                            break;
-                        }
-                        let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-                        let mut body = vec![0u8; len - 4];
-                        if s.read_exact(&mut body).await.is_err() {
-                            break;
-                        }
-                        let mut msgs: Vec<(u8, Vec<u8>)> = vec![(hdr[0], body)];
-                        if hdr[0] != b'Q' && hdr[0] != b'S' {
-                            loop {
-                                let mut h2 = [0u8; 5];
-                                if s.read_exact(&mut h2).await.is_err() {
-                                    return;
-                                }
-                                let l2 = i32::from_be_bytes([h2[1], h2[2], h2[3], h2[4]]) as usize;
-                                let mut b2 = vec![0u8; l2 - 4];
-                                if s.read_exact(&mut b2).await.is_err() {
-                                    return;
-                                }
-                                let tag = h2[0];
-                                msgs.push((tag, b2));
-                                if tag == b'S' {
-                                    break;
-                                }
-                            }
-                        }
+                    while let Some(msgs) = read_batch_msgs(&mut s, false).await {
                         let mut resp = Vec::new();
                         for (tag, payload) in &msgs {
                             match *tag {
