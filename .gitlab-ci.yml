@@ -566,7 +566,7 @@ build-wheel-windows-x86_64:
     - uv pip install --python /tmp/maturin-venv/bin/python maturin cargo-xwin
   script:
     - export PATH="/tmp/maturin-venv/bin:$PATH"
-    - maturin build --locked --release --strip --target x86_64-pc-windows-msvc --out dist
+    - maturin build --locked --release --strip --target x86_64-pc-windows-msvc -i python3.15 --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-wheel-windows-x86_64-${RELEASE_TAG}"
