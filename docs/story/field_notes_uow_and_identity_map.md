@@ -1,4 +1,4 @@
-# Field Note 1 — The Phantom Guestbook
+# The Phantom Guestbook — Unit of Work & Identity Map
 
 <!-- dorm:hero -->
 **Field Notes · Assimilation & Design** · 🕛 Post-Launch · 14:30 · ⏱ 13 min read · 🥜🥜🥜🥜◌
@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (worried):** Otis, I just finished reading the classic ORM architecture chapters — Identity Maps, Unit of Work, `AsyncSession.flush()`. Did we take a shortcut by skipping all of that?
 >
-> **🦛 Otis (neutral):** Fair question. Classic Unit-of-Work ORMs like SQLAlchemy's `Session` solve a real problem — mutating sprawling object graphs in RAM. We didn't forget them; we made the opposite bet.
+> **🦛 Otis (neutral):** Fair question. Classic Unit-of-Work ORMs like SQLAlchemy's `Session` solve a real problem — mutating sprawling object graphs in RAM. `pgdorm` takes the opposite approach: stateless values and explicit SQL commands.
 >
 > **👩‍💻 Maya (happy):** Show me on our actual hostel tables. Same four shifts, side by side.
 
@@ -319,7 +319,7 @@ async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
 > [!NOTE]
 > **💡 Maya's tip: Pick the model that fits your domain**
 >
-> Skipping Identity Maps and Unit of Work is an architectural trade-off, not a free lunch. A classic SQLAlchemy `Session` genuinely shines when you are maintaining a sprawling **Domain-Driven Design (DDD)** aggregate — say, an enterprise order or ERP graph of 15+ interconnected entities passed through ten pure-Python business-rule services that mutate attributes and child collections arbitrarily in memory without knowing about SQL or write ordering.
+> Skipping Identity Maps and Unit of Work is a deliberate architectural trade-off. A classic SQLAlchemy `Session` shines when you are maintaining a sprawling **Domain-Driven Design (DDD)** aggregate — say, an enterprise order or ERP graph of 15+ interconnected entities passed through ten pure-Python business-rule services that mutate attributes and child collections arbitrarily in memory without knowing about SQL or write ordering.
 >
 > For stateless HTTP/gRPC APIs, batch ETL/reverse-ETL feeds, high-concurrency PostgreSQL services behind PgBouncer, and latency-sensitive multi-statement writes, explicit commands (`Patch[T]`, `currval()` pipelines, `on_conflict_do_update(..., by_name=True)`, `pg.merge(...)`) eliminate hidden queries, accidental writes, stale caches, and per-row state-tracking overhead.
 

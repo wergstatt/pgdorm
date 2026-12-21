@@ -2,12 +2,12 @@
 
 Already comfortable with SQLAlchemy 2, SQLModel, Django ORM, Prisma, Supabase SDK, or Psycopg 3? Welcome — this page translates your mental model onto **pgdorm** in five minutes so you can jump straight to the chapters you care about.
 
-Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[Field Note 6 · Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)** for side-by-side Python and compiled SQL, or browse exact signatures in the **[API Reference](../reference/index.md)**.
+For side-by-side Python and compiled SQL across search, `LATERAL` joins, and DML, see **[Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)**, or browse exact signatures in the **[API Reference](../reference/index.md)**.
 
 ## The three biggest shifts
 
 1. **No Session, no identity map, no hidden lazy loads.** Models are lightweight `__slots__` objects. A `Guest` never quietly fires a SQL query when you access an attribute. If you want related rows, ask explicitly with `.join(...)` or `Select.include(...)` (see [Chapter 5](../story/05_joins_and_folios.md)), or read the full side-by-side comparison against SQLAlchemy 2 `AsyncSession` in [Field Note 1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md).
-2. **PostgreSQL only — by design.** Instead of lowest-common-denominator abstractions across five SQL dialects, pgdorm builds directly on modern PostgreSQL primitives (`RETURNING OLD/NEW`, `WITHOUT OVERLAPS`, `uuidv7()`, virtual generated columns, `MERGE … RETURNING`, `LISTEN/NOTIFY`, `UNNEST WITH ORDINALITY`, and `= ANY($1)`).
+2. **PostgreSQL only.** `pgdorm` targets modern PostgreSQL directly and exposes native primitives (`RETURNING OLD/NEW`, `WITHOUT OVERLAPS`, `uuidv7()`, virtual generated columns, `MERGE … RETURNING`, `LISTEN/NOTIFY`, `UNNEST WITH ORDINALITY`, and `= ANY($1)`) as first-class typed APIs.
 3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature — from recursive CTEs with `SEARCH`/`CYCLE` to `LATERAL` top-K, `ROLLUP`, RLS policies, and online migrations — is expressed in typed Python so your editor and type checker catches type errors before runtime.
 
 ## Quick stack comparison (SQLModel, Prisma, Supabase SDK & classic ORMs)
