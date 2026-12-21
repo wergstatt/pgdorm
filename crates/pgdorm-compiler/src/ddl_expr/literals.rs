@@ -3,8 +3,19 @@
 use std::fmt::Write;
 
 use pgdorm_ir::{
-    civil_from_pg_days, format_inet_addr, IrError, PgRange, PgType, RangeSubType, Value,
+    civil_from_pg_days, civil_from_pg_micros, format_inet_addr, IrError, PgRange, PgType,
+    RangeSubType, Value,
 };
+
+const PG_TIME_MAX_MICROS: i64 = 86_400_000_000;
+
+fn contains_unknown_pg_type(ty: &PgType) -> bool {
+    match ty {
+        PgType::Unknown => true,
+        PgType::Array(inner) => contains_unknown_pg_type(inner),
+        _ => false,
+    }
+}
 
 use super::ddl_err;
 
@@ -31,6 +42,9 @@ pub(crate) fn write_ddl_array(
     items: &[Value],
     out: &mut String,
 ) -> Result<(), IrError> {
+    if contains_unknown_pg_type(elem_type) {
+        return Err(ddl_err("UNKNOWN[] arrays are not valid in DDL expressions"));
+    }
     out.push_str("ARRAY[");
     for (idx, item) in items.iter().enumerate() {
         if idx > 0 {
@@ -110,6 +124,17 @@ fn write_numeric(s: &str, out: &mut String) {
     }
 }
 
+fn push_pg_ymd(year: i32, month: u8, day: u8, out: &mut String) -> bool {
+    let is_bc = year <= 0;
+    let display_year = if is_bc { 1 - year } else { year };
+    if (0..=9999).contains(&display_year) {
+        let _ = write!(out, "{display_year:04}-{month:02}-{day:02}");
+    } else {
+        let _ = write!(out, "{display_year}-{month:02}-{day:02}");
+    }
+    is_bc
+}
+
 fn write_pg_date_body(d: i32, out: &mut String) {
     if d == i32::MAX {
         out.push_str("infinity");
@@ -117,25 +142,33 @@ fn write_pg_date_body(d: i32, out: &mut String) {
         out.push_str("-infinity");
     } else {
         let (y, m, day) = civil_from_pg_days(d);
-        let _ = write!(out, "{y:04}-{m:02}-{day:02}");
+        if push_pg_ymd(y, m, day, out) {
+            out.push_str(" BC");
+        }
     }
 }
 
-fn write_pg_ts_body(us: i64, tz: bool, out: &mut String) {
+fn write_pg_ts_body(us: i64, tz: bool, out: &mut String) -> Result<(), IrError> {
     if us == i64::MAX {
         out.push_str("infinity");
     } else if us == i64::MIN {
         out.push_str("-infinity");
     } else {
-        let days = us.div_euclid(86_400_000_000) as i32;
-        let rem = us.rem_euclid(86_400_000_000);
-        let (y, m, day) = civil_from_pg_days(days);
-        let _ = write!(out, "{y:04}-{m:02}-{day:02} ");
-        write_time_micros(rem, out);
+        let (y, m, day, h, min, s, frac) = civil_from_pg_micros(us)
+            .ok_or_else(|| ddl_err("PostgreSQL TIMESTAMP/TIMESTAMPTZ out of valid range"))?;
+        let is_bc = push_pg_ymd(y, m, day, out);
+        let _ = write!(out, " {h:02}:{min:02}:{s:02}");
+        if frac != 0 {
+            let _ = write!(out, ".{frac:06}");
+        }
         if tz {
             out.push_str("+00");
         }
+        if is_bc {
+            out.push_str(" BC");
+        }
     }
+    Ok(())
 }
 
 fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError> {
@@ -146,14 +179,19 @@ fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError
             out.push_str("'::date");
         }
         Value::TimeMicros(us) => {
+            if !(0..=PG_TIME_MAX_MICROS).contains(us) {
+                return Err(ddl_err(format!(
+                    "PostgreSQL TIME microseconds {us} out of valid range 0..={PG_TIME_MAX_MICROS}"
+                )));
+            }
             out.push('\'');
-            write_time_micros(*us, out);
+            write_time_micros(*us, out)?;
             out.push_str("'::time");
         }
         Value::TimestampMicros(us) | Value::TimestamptzMicros(us) => {
             let is_tz = matches!(val, Value::TimestamptzMicros(_));
             out.push('\'');
-            write_pg_ts_body(*us, is_tz, out);
+            write_pg_ts_body(*us, is_tz, out)?;
             out.push_str(if is_tz {
                 "'::timestamptz"
             } else {
@@ -205,7 +243,12 @@ fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError
     Ok(())
 }
 
-fn write_time_micros(us: i64, out: &mut String) {
+fn write_time_micros(us: i64, out: &mut String) -> Result<(), IrError> {
+    if !(0..=PG_TIME_MAX_MICROS).contains(&us) {
+        return Err(ddl_err(format!(
+            "PostgreSQL TIME microseconds {us} out of valid range 0..={PG_TIME_MAX_MICROS}"
+        )));
+    }
     let total_secs = us / 1_000_000;
     let frac = us % 1_000_000;
     let (h, m, s) = (total_secs / 3600, (total_secs / 60) % 60, total_secs % 60);
@@ -213,6 +256,7 @@ fn write_time_micros(us: i64, out: &mut String) {
     if frac != 0 {
         let _ = write!(out, ".{frac:06}");
     }
+    Ok(())
 }
 
 fn write_range(sub: RangeSubType, r: &PgRange, out: &mut String) -> Result<(), IrError> {
@@ -246,8 +290,8 @@ fn write_range_bound(val: &Value, out: &mut String) -> Result<(), IrError> {
             let _ = write!(out, "{n}");
         }
         Value::DateDays(d) => write_pg_date_body(*d, out),
-        Value::TimestampMicros(us) => write_pg_ts_body(*us, false, out),
-        Value::TimestamptzMicros(us) => write_pg_ts_body(*us, true, out),
+        Value::TimestampMicros(us) => write_pg_ts_body(*us, false, out)?,
+        Value::TimestamptzMicros(us) => write_pg_ts_body(*us, true, out)?,
         Value::Numeric(n) => {
             let _ = write!(out, "{n}");
         }
