@@ -25,6 +25,8 @@ pub struct ScaleSpec {
     pub point_lookup_count: usize,
     #[serde(default)]
     pub copy_rows: usize,
+    #[serde(default)]
+    pub get_or_create_batch: usize,
     pub warmup: usize,
     pub repeats: usize,
 }
@@ -98,6 +100,9 @@ pub enum Request {
     },
     WorkflowEscalation {
         booking_id: i64,
+    },
+    GetOrCreateFeedItems {
+        batch: Vec<FeedItemInput>,
     },
     MeasureScenario {
         scenario: String,

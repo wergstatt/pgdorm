@@ -18,6 +18,7 @@ from bench.adapters._common import (
     event_dicts,
 )
 from bench.adapters._sa_base import PG_MAX_PARAMS, SqlAlchemyFamilyBase
+from bench.adapters.pg_native_sqlmodel import SmNativeMixin
 from bench.adapters.stay_sqlmodel import SmStayMixin
 from bench.adapters.workflow_sqlmodel import SmWorkflowMixin
 from bench.base import RLS_ROLE, MergeDelta
@@ -103,7 +104,7 @@ class _SMTenantItem(_SMBase, table=True):
 _TA_SM_EVENTS = TypeAdapter(list[_SMEvent])
 
 
-class SqlModelAdapter(SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
+class SqlModelAdapter(SmNativeMixin, SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
     name = "sqlmodel"
     label = "SQLModel"
     _metadata = SQLModel.metadata

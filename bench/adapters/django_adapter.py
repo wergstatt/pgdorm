@@ -15,6 +15,7 @@ from django.db import connection, models, transaction
 from django.db.models import F
 
 from bench.adapters._common import json_default, rls_setup_ddl
+from bench.adapters.pg_native_django import DjangoNativeMixin, build_django_native_models
 from bench.adapters.stay_django import DjangoStayMixin, build_django_stay_models
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter
 from bench.dataset import (
@@ -26,7 +27,7 @@ from bench.dataset import (
 )
 
 
-class DjangoAdapter(DjangoStayMixin, OrmAdapter):
+class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
     name = "django"
     label = "Django ORM"
     driver = "psycopg3"
@@ -180,6 +181,7 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
             self._FeedItem,
             self._TenantItem,
             *build_django_stay_models(),
+            *build_django_native_models(),
         )
         with connection.cursor() as cur:
             cur.execute(f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE')
