@@ -158,3 +158,19 @@ def test_codegraph_main_entrypoint() -> None:
     )
     assert proc.returncode == 0
     assert "pgdorm-codegraph" in proc.stdout
+
+
+def test_codegraph_public_all_excludes_internal_sync_protocols_and_diffs() -> None:
+    trimmed = {
+        "BaseDiff",
+        "OverlayDiff",
+        "DeltaBatchProto",
+        "EdgeRecordProto",
+        "ExtractionResultProto",
+        "FileRecordProto",
+        "IncrementalExtractionResultProto",
+        "IncrementalExtractorFn",
+        "SymbolRecordProto",
+    }
+    assert trimmed.isdisjoint(cg.__all__)
+    assert len(cg.__all__) == 80

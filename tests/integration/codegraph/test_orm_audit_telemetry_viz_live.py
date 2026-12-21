@@ -496,7 +496,33 @@ def _write_fastapi_guardrail_repo(root: Path) -> None:
         "            await tx.insert(Board(public_id='u6', title='e'))\n"
         "        await pool.insert(Board(public_id='u7', title='f'))\n"
         "        await pool.insert(Board(public_id='u8', title='g'))\n\n"
-        "    return app\n",
+        '    @app.post("/boards/wcte")\n'
+        "    async def single_writable_cte():\n"
+        "        staged = pg.cte('staged', pg.insert(Board).values(public_id='u9', title='h'))\n"
+        "        stmt = pg.with_(\n"
+        "            staged, query=pg.insert(Board).values(public_id='u10', title='i')\n"
+        "        )\n"
+        "        await pool.all(stmt)\n\n"
+        '    @app.post("/boards/two-wcte")\n'
+        "    async def two_writable_ctes():\n"
+        "        await pool.all(\n"
+        "            pg.with_(\n"
+        "                pg.cte('c1', pg.insert(Board).values(public_id='u11', title='j')),\n"
+        "                query=pg.insert(Board).values(public_id='u12', title='k'),\n"
+        "            )\n"
+        "        )\n"
+        "        await pool.all(\n"
+        "            pg.with_(\n"
+        "                pg.cte('c2', pg.insert(Board).values(public_id='u13', title='l')),\n"
+        "                query=pg.insert(Board).values(public_id='u14', title='m'),\n"
+        "            )\n"
+        "        )\n\n"
+        "    return app\n\n"
+        "def build_board_pair():\n"
+        "    return (\n"
+        "        pg.insert(Board).values(public_id='b1', title='x'),\n"
+        "        pg.insert(Board).values(public_id='b2', title='y'),\n"
+        "    )\n",
         encoding="utf-8",
     )
     (migs / "m0002_backfill.py").write_text(
@@ -536,10 +562,14 @@ async def test_fastapi_closures_multiwrite_and_migration_guardrails_live(
     assert "vault.models.Board.public_id" not in unref_names
     assert "vault.models.Board.title" not in unref_names
 
-    # Single-statement pool.insert and pipelined multi-write are NOT flagged;
-    # 2+ untransacted pool.insert calls (even after a transaction block) ARE flagged.
+    # Single-statement pool.insert, pipelined writes, single writable CTE, and sync builders
+    # are NOT flagged; 2+ untransacted writes or 2+ separate writable CTEs ARE flagged.
     untx_names = {w.source.name for w in audit.untransacted_writes}
-    assert untx_names == {"batch_boards_untransacted", "mixed_tx_and_untransacted"}
+    assert untx_names == {
+        "batch_boards_untransacted",
+        "mixed_tx_and_untransacted",
+        "two_writable_ctes",
+    }
 
     # Duplicate (vault, board) across models.py + models_legacy.py is flagged.
     assert [(d.schema_name, d.table_name) for d in audit.duplicate_tables] == [("vault", "board")]

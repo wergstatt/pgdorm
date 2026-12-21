@@ -264,3 +264,83 @@ class Later:
         "python/pkg/__init__.py", "import pkg.enums as enums\n", root_names=("python",)
     )
     assert init_det.reexports == {"enums": "pkg.enums"}
+
+
+def test_writable_cte_atomic_grouping_and_sync_ast_builder_tagging() -> None:
+    src = """
+import pgdorm as pg
+
+class Parent(pg.Table):
+    parent_id: pg.Col[int] = pg.pk()
+
+class Child(pg.Table):
+    child_id: pg.Col[int] = pg.pk()
+
+
+async def single_var_writable_cte(pool) -> None:
+    inp = pg.cte("inp", pg.select(Parent))
+    ins: object = pg.cte("ins", pg.merge(Parent).returning(Parent.parent_id))
+    a, b = pg.cte("tup", pg.select(Parent)), 1
+    stmt = pg.with_(inp, ins, query=pg.insert(Child).values(child_id=1))
+    await pool.all(stmt)
+
+
+async def two_writable_ctes(pool) -> None:
+    await pool.all(
+        pg.with_(
+            pg.cte("p1", pg.insert(Parent).values(parent_id=1)),
+            query=pg.insert(Child).values(child_id=1),
+        )
+    )
+    await pool.all(
+        pg.with_(
+            pg.cte("p2", pg.delete(Parent)),
+            query=pg.insert(Child).values(child_id=2),
+        )
+    )
+
+
+def pure_sync_builder():
+    opts = {}
+    opts.update({"k": 1})
+    return pg.insert(Parent).values(parent_id=1), pg.insert(Child).values(child_id=2)
+
+
+def sync_executor_writer(conn) -> None:
+    conn.insert(Parent(parent_id=1))
+    conn.insert(Child(child_id=2))
+
+
+def sync_tx_builder(pool) -> None:
+    with pool.transaction():
+        pg.insert(Parent).values(parent_id=1)
+"""
+    det = extract_python_details("python/app/wcte.py", src, root_names=("python",))
+    writes = [
+        (
+            e.source_key.rsplit(".", maxsplit=1)[-1],
+            e.target_key.rsplit(".", maxsplit=1)[-1],
+            e.detail,
+        )
+        for e in det.result.edges
+        if e.kind_id == EdgeKind.WRITES_TABLE
+    ]
+
+    var_cte = [d for fn, _, d in writes if fn == "single_var_writable_cte"]
+    assert len(var_cte) == 2
+    assert var_cte[0] == var_cte[1]
+    assert var_cte[0].startswith("cte:")
+
+    two_cte = [d for fn, _, d in writes if fn == "two_writable_ctes"]
+    assert len(two_cte) == 4
+    assert len(set(two_cte)) == 2
+    assert all(d.startswith("cte:") for d in two_cte)
+
+    builder = [(t, d) for fn, t, d in writes if fn == "pure_sync_builder"]
+    assert builder == [("Parent", "builder"), ("Child", "builder")]
+
+    sync_exec = [(t, d) for fn, t, d in writes if fn == "sync_executor_writer"]
+    assert sync_exec == [("Parent", ""), ("Child", "")]
+
+    sync_tx = [(t, d) for fn, t, d in writes if fn == "sync_tx_builder"]
+    assert sync_tx == [("Parent", "transaction")]

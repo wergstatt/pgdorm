@@ -181,3 +181,36 @@ def test_crate_dag_isolation_star_reexports_and_doc_collisions(tmp_path: Path) -
     assert "py:pgdorm.b.Collide" not in doc_tgts
     assert "py:pgdorm._internal.HiddenApi" not in doc_tgts
     assert "py:pgdorm.star_pkg.leaf.Secret" not in doc_tgts
+
+
+def test_rust_module_short_name_does_not_collide_with_calls(tmp_path: Path) -> None:
+    src_dir = tmp_path / "crates" / "comp" / "src"
+    visit_dir = src_dir / "visit"
+    visit_dir.mkdir(parents=True)
+    (tmp_path / "crates" / "comp" / "Cargo.toml").write_text(
+        '[package]\nname = "comp"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (visit_dir / "mod.rs").write_text("pub mod map;\n", encoding="utf-8")
+    (visit_dir / "map.rs").write_text("pub fn rewrite() {}\n", encoding="utf-8")
+    (src_dir / "lib.rs").write_text(
+        "pub mod visit;\n"
+        "pub mod other;\n"
+        "use crate::visit::map;\n"
+        "pub fn transform(xs: Vec<i32>) -> Vec<i32> {\n"
+        "    map::rewrite();\n"
+        "    xs.into_iter().map(|x| x + 1).collect()\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (src_dir / "other.rs").write_text(
+        "pub fn map_items(xs: Vec<i32>) -> Vec<i32> {\n"
+        "    xs.into_iter().map(|x| x * 2).collect()\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    res = extract_repository(tmp_path)
+    calls = {(e.source_key, e.target_key) for e in res.edges if e.kind_id == EdgeKind.CALLS}
+    assert not any(tgt == "rs:visit::map" for _, tgt in calls)
+    assert ("rs:transform", "rs:visit::map::rewrite") in calls
+    assert ("rs:other::map_items", "rs:map") in calls
