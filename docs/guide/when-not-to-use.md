@@ -41,7 +41,7 @@ If you are inheriting a large legacy database with UUID primary keys, composite 
 
 `pgdorm` models are stateless, `__slots__`-backed Python objects (`zero __dict__`). There is **no** session-scoped Identity Map, **no** lazy attribute loading on attribute access, and **no** implicit Unit-of-Work dirty tracking.
 
-- If your architecture relies on calling `get_by_pk()` across multiple decoupled service layers inside one transaction and expecting the ORM to deduplicate those reads in RAM, a session-based ORM with an Identity Map will beat `pgdorm` in both CPU and RTTs — measured openly in [Workload 11 · Repeated-PK Service Lookups](../benchmarks/identity-map-read.md) and [Where `pgdorm` Does Not Win](../benchmarks/trade-offs.md).
+- If your architecture relies on calling `get_by_pk()` across multiple decoupled service layers inside one transaction and expecting the ORM to deduplicate those reads in RAM, a session-based ORM with an Identity Map will beat `pgdorm` in both CPU and RTTs — discussed openly in [Honest Trade-Offs & Design Choices](../benchmarks/trade-offs.md).
 - **Idiomatic `pgdorm` pattern:** fetch required entities explicitly at the request boundary (`in_any(ids)` in **1 RTT**) and pass the slotted objects down to pure domain functions.
 
 ---

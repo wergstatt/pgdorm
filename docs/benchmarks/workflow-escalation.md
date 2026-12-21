@@ -1,4 +1,4 @@
-# 13 · Sequential Chain Escalation (`workflow_escalation`)
+# 17 · Sequential Chain Escalation (`workflow_escalation`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Field Note 3 · Nested Hydration & Graphs](../story/field_notes_nested_hydration.md)
 
@@ -20,11 +20,11 @@ Because hops 1–5 are strictly serial, **no ORM can pipeline them away**. `pgdo
 <!-- dorm:bench workflow_escalation -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **8.3M** (1.3M + 7.1M) | 11 | 0.10 ms | 3.12 ms |
-| **pgdorm** | **9.1M** (4.6M + 4.5M) | 6 | 0.15 ms | 3.60 ms |
-| SQLAlchemy 2 | **11.9M** (6.4M + 5.5M) | 8 | 0.12 ms | 4.79 ms |
-| SQLModel | **12.2M** (6.7M + 5.5M) | 8 | 0.12 ms | 4.71 ms |
-| Django ORM | **13.0M** (6.1M + 6.9M) | 9 | 0.13 ms | 4.41 ms |
+| SeaORM (Rust) | **8.2M** (1.3M + 7.0M) | 11 | 0.16 ms | 3.01 ms |
+| **pgdorm** | **9.0M** (4.8M + 4.3M) | 6 | 0.16 ms | 3.67 ms |
+| Django ORM | **12.3M** (6.2M + 6.2M) | 9 | 0.14 ms | 5.52 ms |
+| SQLModel | **13.1M** (7.0M + 6.1M) | 8 | 0.20 ms | 7.20 ms |
+| SQLAlchemy 2 | **23.5M** (6.6M + 16.9M) | 8 | 0.15 ms | 5.24 ms |
 <!-- /dorm:bench -->
 
 > [!NOTE]
@@ -40,7 +40,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.125.0` (pgdorm-wire (Rust)) · **6 RTTs** · **4.6M** instr · 3.60 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.127.0` (pgdorm-wire (Rust)) · **6 RTTs** · **4.8M** instr · 3.67 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -85,7 +85,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **11 RTTs** · **1.3M** instr · 3.12 ms · [`scenarios/workflow.rs`](../../bench/rust_seaorm/src/scenarios/workflow.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **11 RTTs** · **1.3M** instr · 3.01 ms · [`scenarios/workflow.rs`](../../bench/rust_seaorm/src/scenarios/workflow.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/workflow.rs"
 pub async fn workflow_escalation(
@@ -145,7 +145,7 @@ pub async fn workflow_escalation(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **8 RTTs** · **6.4M** instr · 4.79 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/workflow_sa.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **8 RTTs** · **6.6M** instr · 5.24 ms · [`workflow_sa.py`](../../bench/adapters/workflow_sa.py)
 
 ```python title="bench/adapters/workflow_sa.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -182,7 +182,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **8 RTTs** · **6.7M** instr · 4.71 ms · [`sqlmodel_adapter.py`](../../bench/adapters/workflow_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **8 RTTs** · **7.0M** instr · 7.20 ms · [`workflow_sqlmodel.py`](../../bench/adapters/workflow_sqlmodel.py)
 
 ```python title="bench/adapters/workflow_sqlmodel.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -220,7 +220,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **9 RTTs** · **6.1M** instr · 4.41 ms · [`django_adapter.py`](../../bench/adapters/workflow_django.py)
+**Django ORM** `6.1.3` (psycopg3) · **9 RTTs** · **6.2M** instr · 5.52 ms · [`workflow_django.py`](../../bench/adapters/workflow_django.py)
 
 ```python title="bench/adapters/workflow_django.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -251,5 +251,5 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 
 | Previous | Next |
 | :--- | ---: |
-| [← 12 · Check-In Workflow](workflow-checkin.md) | [10 · Single-Row Lookup →](point-lookup.md) |
+| [← 16 · Check-In Workflow](workflow-checkin.md) | [Honest Trade-Offs →](trade-offs.md) |
 <!-- /dorm:nav -->

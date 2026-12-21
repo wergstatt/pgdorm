@@ -16,6 +16,7 @@
 "/story/act5/" = "../act4/"
 "/story/schema_reference/" = "../../reference/dormitory-schema/"
 "/benchmarks/orm-benchmarks/" = "../"
+"/benchmarks/identity-map-read/" = "../trade-offs/"
 "/migrations/act1/" = "../"
 "/migrations/act2/" = "../"
 "/migrations/act3/" = "../"

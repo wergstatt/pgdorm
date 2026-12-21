@@ -16,11 +16,16 @@ from docsgen.bench import (
     render_single_chart,
 )
 from docsgen.bench_meta import BenchScenarioMeta
+from docsgen.bench_pg_native import (
+    PG_NATIVE_SCENARIO_KEYS,
+    PG_NATIVE_SCENARIOS,
+    maybe_add_pg_native_charts,
+    render_pg_native_table,
+)
 from docsgen.bench_tradeoffs import (
     TRADEOFF_SCENARIOS,
     maybe_add_tradeoff_charts,
     render_tradeoff_table,
-    render_tradeoffs_tile,
     tradeoff_pills,
 )
 from docsgen.bench_workflows import (
@@ -35,7 +40,7 @@ EXTRA_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="deep_join_graph",
         slug="deep-join-graph",
-        number=9,
+        number=6,
         title="Deep Multi-Join Stay Graph",
         short_title="Deep Stay Graph",
         chart="bench-deep-join-graph.svg",
@@ -49,6 +54,7 @@ EXTRA_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     ),
     *TRADEOFF_SCENARIOS,
     *WORKFLOW_SCENARIOS,
+    *PG_NATIVE_SCENARIOS,
 )
 
 
@@ -60,22 +66,36 @@ def maybe_add_deep_join_chart(
     if any("deep_join_graph" in info["scenarios"] for _, info in adapters):
         out[DIAGRAMS_DIR / "bench-deep-join-graph.svg"] = render_deep_join_chart(adapters, scale)
     maybe_add_tradeoff_charts(out, adapters, scale)
+    maybe_add_pg_native_charts(out, adapters)
+
+
+def _seaorm_scenario_path(scenario_key: str) -> Path:
+    base = BENCH_DIR / "rust_seaorm" / "src" / "scenarios"
+    if scenario_key == "copy_ingest":
+        return base / "core.rs"
+    if scenario_key in PG_NATIVE_SCENARIO_KEYS:
+        return base / "pg_native.rs"
+    if scenario_key in WORKFLOW_SCENARIO_KEYS:
+        return base / "workflow.rs"
+    if scenario_key in {"deep_join_graph", "point_lookup"}:
+        return base / "stay.rs"
+    return base / "core.rs"
 
 
 def adapter_path_for(scenario_key: str, name: str) -> Path:
     if name == "seaorm":
-        if scenario_key in WORKFLOW_SCENARIO_KEYS:
-            return BENCH_DIR / "rust_seaorm" / "src" / "scenarios" / "workflow.rs"
-        if scenario_key in {"deep_join_graph", "point_lookup", "identity_map_read"}:
-            return BENCH_DIR / "rust_seaorm" / "src" / "scenarios" / "stay.rs"
-        return BENCH_DIR / "rust_seaorm" / "src" / "scenarios" / "core.rs"
+        return _seaorm_scenario_path(scenario_key)
+    adapters_dir = BENCH_DIR / "adapters"
+    if scenario_key == "copy_ingest":
+        return adapters_dir / ("pg_native_pgdorm.py" if name == "pgdorm" else f"{name}_adapter.py")
+    suffix = "sa" if name == "sqlalchemy" else name
+    if scenario_key in PG_NATIVE_SCENARIO_KEYS:
+        return adapters_dir / f"pg_native_{suffix}.py"
     if scenario_key in WORKFLOW_SCENARIO_KEYS:
-        mod = "workflow_sa" if name == "sqlalchemy" else f"workflow_{name}"
-        return BENCH_DIR / "adapters" / f"{mod}.py"
-    if scenario_key in {"deep_join_graph", "point_lookup", "identity_map_read"}:
-        mod = "stay_sa" if name == "sqlalchemy" else f"stay_{name}"
-        return BENCH_DIR / "adapters" / f"{mod}.py"
-    return BENCH_DIR / "adapters" / f"{name}_adapter.py"
+        return adapters_dir / f"workflow_{suffix}.py"
+    if scenario_key in {"deep_join_graph", "point_lookup"}:
+        return adapters_dir / f"stay_{suffix}.py"
+    return adapters_dir / f"{name}_adapter.py"
 
 
 def deep_join_pills(
@@ -83,7 +103,7 @@ def deep_join_pills(
 ) -> list[tuple[str, str]]:
     if key in WORKFLOW_SCENARIO_KEYS:
         return workflow_pills(key, pg_sc, peers)
-    if key in {"point_lookup", "identity_map_read"}:
+    if key == "point_lookup":
         return tradeoff_pills(key, pg_sc, peers)
     best_cpu = min(instr_key(p) for p in peers)
     pg_cpu = instr_key(pg_sc)
@@ -142,8 +162,10 @@ def render_extra_scenario_table(section: str, adapters: list[tuple[str, dict[str
         return render_deep_join_table(adapters)
     if section in WORKFLOW_SCENARIO_KEYS:
         return render_workflow_table(section, adapters)
-    if section in {"point_lookup", "identity_map_read"}:
+    if section == "point_lookup":
         return render_tradeoff_table(section, adapters)
+    if section in PG_NATIVE_SCENARIO_KEYS:
+        return render_pg_native_table(section, adapters)
     raise KeyError(f"Unknown bench region section: {section!r}")
 
 
@@ -155,7 +177,6 @@ __all__ = (
     "render_deep_join_chart",
     "render_deep_join_table",
     "render_extra_scenario_table",
-    "render_tradeoffs_tile",
 )
 
 

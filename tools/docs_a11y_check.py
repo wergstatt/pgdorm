@@ -141,9 +141,9 @@ def _check_benchmarks_interactive(page: Any) -> list[str]:
     errors: list[str] = []
     if page.locator(".dorm-bbar").count() != 1:
         return ["[light-1440] /benchmarks/: expected 1 .dorm-bbar control bar"]
-    if page.locator(".dorm-bchart").count() != 13:
+    if page.locator(".dorm-bchart").count() != 17:
         errors.append(
-            f"[light-1440] /benchmarks/: expected 13 .dorm-bchart widgets, "
+            f"[light-1440] /benchmarks/: expected 17 .dorm-bchart widgets, "
             f"got {page.locator('.dorm-bchart').count()}"
         )
     row = page.locator('.dorm-bchart[data-bench-scenario="point_lookup"] .b-row').first
@@ -153,18 +153,18 @@ def _check_benchmarks_interactive(page: Any) -> list[str]:
     )
     if "ms" not in tip_text or "RTT" not in tip_text:
         errors.append(f"[light-1440] /benchmarks/: hover tooltip missing ms/RTT ({tip_text!r})")
-    pill = page.locator('[data-bench-pill="pipeline_tx"]')
-    before_1ms = pill.inner_text()
+    chart = page.locator('.dorm-bchart[data-bench-scenario="pipeline_tx"]')
+    before_1ms = chart.inner_text()
     page.locator('[data-bench-latency="10"]').click()
-    at_10ms = pill.inner_text()
+    at_10ms = chart.inner_text()
     if at_10ms == before_1ms:
-        errors.append(f"[light-1440] /benchmarks/: 10ms switch did not update pill ({at_10ms!r})")
+        errors.append(f"[light-1440] /benchmarks/: 10ms switch did not update chart ({at_10ms!r})")
     page.locator('[data-bench-metric="rtts"]').click()
     if not page.locator('[data-bench-latency="1"]').is_disabled():
         errors.append("[light-1440] /benchmarks/: latency buttons stayed enabled in RTT mode")
-    if "RTT" not in pill.inner_text():
+    if "RTT" not in chart.inner_text():
         errors.append(
-            f"[light-1440] /benchmarks/: RTT mode pill missing 'RTT' ({pill.inner_text()!r})"
+            f"[light-1440] /benchmarks/: RTT mode chart missing 'RTT' ({chart.inner_text()!r})"
         )
     page.locator('[data-bench-metric="duration"]').click()
     page.locator('[data-bench-latency="1"]').click()

@@ -39,12 +39,6 @@
     return `${Math.round(v).toLocaleString("en-US")}`;
   };
 
-  const fmtRatio = (a, b) => {
-    if (!b || b <= 0) return "1.0×";
-    const r = a / b;
-    return r >= 10 ? `${r.toFixed(0)}×` : `${r.toFixed(1)}×`;
-  };
-
   const posToLatency = (pos) => {
     if (pos <= 0) return 0;
     const raw = 0.25 * (Math.pow(101, pos / 100) - 1);
@@ -494,35 +488,6 @@
     `paint-order:stroke;stroke:var(--dorm-d-bg,#fff);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none}` +
     `</style><defs>${defs.join("")}</defs>${body.join("")}</svg>`;
 
-  const updatePill = (sc, plan, state) => {
-    const pill = document.querySelector(`[data-bench-pill="${sc}"]`);
-    if (!pill) return;
-    let pg, bestPeer;
-    if (plan.left) {
-      const sumBy = (arr) => Object.fromEntries(arr.map((r) => [r.label, r.rawTotal]));
-      const lm = sumBy(plan.left), rm = sumBy(plan.right);
-      const totals = plan.left.map((r) => ({ ...r, rawTotal: lm[r.label] + rm[r.label] }));
-      pg = totals.find((r) => r.is_primary);
-      bestPeer = totals.filter((r) => !r.is_pgdorm).sort((a, b) => a.rawTotal - b.rawTotal)[0];
-    } else {
-      pg = plan.rows.find((r) => r.is_primary);
-      bestPeer = plan.rows.filter((r) => !r.is_pgdorm).sort((a, b) => a.rawTotal - b.rawTotal)[0];
-    }
-    if (!pg || !bestPeer) return;
-    const pgVal = state.metric === "duration" ? fmtMs(pg.rawTotal) : state.metric === "instructions" ? fmtInstr(pg.rawTotal) : `${pg.rawTotal} RTT${pg.rawTotal === 1 ? "" : "s"}`;
-    const verb = state.metric === "duration" ? "faster" : state.metric === "instructions" ? "less instr" : "fewer RTTs";
-    if (pg.rawTotal <= bestPeer.rawTotal) {
-      pill.className = "dorm-pill dorm-pill--ok";
-      pill.textContent =
-        pg.rawTotal === bestPeer.rawTotal
-          ? `Tie · ${pgVal}`
-          : `pgdorm ${fmtRatio(bestPeer.rawTotal, pg.rawTotal)} ${verb} · ${pgVal}`;
-    } else {
-      pill.className = "dorm-pill dorm-pill--warn";
-      pill.textContent = `${bestPeer.label} ${fmtRatio(pg.rawTotal, bestPeer.rawTotal)} ${verb} · pgdorm ${pgVal}`;
-    }
-  };
-
   const bindTooltips = (root, tip) => {
     const show = (row, ev) => {
       const title = row.getAttribute("data-tip-title");
@@ -618,7 +583,6 @@
         if (!spec) return;
         const plan = spec.kind === "dual" ? planDual(spec, state) : planSingle(spec, state);
         const prev = prevFrames.get(sc);
-        updatePill(sc, plan, state);
         items.push({ box, sc, plan, prev });
       });
 
