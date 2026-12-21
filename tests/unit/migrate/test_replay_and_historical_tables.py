@@ -552,6 +552,8 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
                 name="audit_type_id", pg_type="bigint", primary_key=True, identity=True
             ),
             pgm.ColumnSnapshot(name="code", pg_type="character varying(16)"),
+            pgm.ColumnSnapshot(name="ext_ref", pg_type="text", nullable=True),
+            pgm.ColumnSnapshot(name="badge_code", pg_type="text", nullable=True),
             pgm.ColumnSnapshot(name="ratio", pg_type="numeric(10,2)"),
             pgm.ColumnSnapshot(name="tags", pg_type="text[]"),
             pgm.ColumnSnapshot(name="payload", pg_type="jsonb", nullable=True),
@@ -572,10 +574,39 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
         primary_key_columns=("audit_type_id", "stale_pk_col"),
         unique_constraints=(
             pgm.UniqueSnapshot(name="uq_audit_code", columns=("code",)),
+            pgm.UniqueSnapshot(name="uq_audit_code_dup", columns=("code",)),
+            pgm.UniqueSnapshot(
+                name="uq_audit_ext_ref", columns=("ext_ref",), nulls_not_distinct=False
+            ),
+            pgm.UniqueSnapshot(
+                name="uq_audit_badge", columns=("badge_code",), nulls_not_distinct=True
+            ),
             pgm.UniqueSnapshot(name="uq_stale_col", columns=("stale_col",)),
         ),
         indexes=(
             pgm.IndexSnapshot(name="ix_audit_code", columns=("code",)),
+            pgm.IndexSnapshot(name="ix_audit_code_hash", columns=("code",), using="hash"),
+            pgm.IndexSnapshot(name="ix_audit_code_uniq", columns=("code",), unique=True),
+            pgm.IndexSnapshot(
+                name="ix_audit_ext_ref_uniq",
+                columns=("ext_ref",),
+                unique=True,
+                where_sql="ext_ref IS NOT NULL",
+                nulls_not_distinct=False,
+            ),
+            pgm.IndexSnapshot(
+                name="ix_audit_ext_ref_uniq_pending",
+                columns=("ext_ref",),
+                unique=True,
+                where_sql="code <> ''",
+                nulls_not_distinct=False,
+            ),
+            pgm.IndexSnapshot(
+                name="ix_audit_badge_uniq",
+                columns=("badge_code",),
+                unique=True,
+                nulls_not_distinct=True,
+            ),
             pgm.IndexSnapshot(name="ix_audit_lower", columns=("expr_0",), exprs=("lower(code)",)),
         ),
     )
@@ -601,6 +632,20 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
     assert raw_json_dec.impl == "json"
     assert Hist.__pg_columns__["raw_json_list"].pg_type == "json[]"
     assert Hist.__pg_columns__["raw_json_list"].type_decorator is None
+    ir_spec = Hist._to_ir_spec()
+    hist_uqs = {u.columns: u.nulls_not_distinct for u in ir_spec.unique_constraints}
+    assert hist_uqs == {
+        ("code",): False,
+        ("ext_ref",): False,
+        ("badge_code",): True,
+    }
+    hist_ixs = {(ix.columns, ix.unique): ix.nulls_not_distinct for ix in ir_spec.indexes}
+    assert hist_ixs == {
+        (("code",), False): False,
+        (("code",), True): False,
+        (("ext_ref",), True): False,
+        (("badge_code",), True): True,
+    }
 
     # SnapshotTables caches handles, supports Mapping protocol and from_migrations()
     reg_tables = pgm.SnapshotTables(snap)

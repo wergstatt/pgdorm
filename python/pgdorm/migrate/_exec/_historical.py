@@ -8,6 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from pgdorm._pgdorm import RustPgType
+from pgdorm.enums import UniqueNulls
 from pgdorm.migrate._catalog import (
     NUMERIC_PREC_RE,
     VARCHAR_LEN_RE,
@@ -25,6 +26,7 @@ from pgdorm.model import (
     Box,
     Cidr,
     Col,
+    ColBase,
     CustomType,
     Float4,
     Index,
@@ -247,16 +249,51 @@ def _resolve_snapshot_table(
     return _lookup_schema_table(source, table, schema)
 
 
+def _unique_nulls_for_cols(
+    cols: Mapping[str, ColBase], names: tuple[str, ...], *, nulls_not_distinct: bool
+) -> UniqueNulls | None:
+    if not any(cols[c].nullable for c in names):
+        return None
+    return UniqueNulls.NOT_DISTINCT if nulls_not_distinct else UniqueNulls.DISTINCT
+
+
 def _make_constraints_method(tbl_snap: TableSnapshot) -> object:
     def _constraints(cls: type[Table]) -> tuple[TableConstraint, ...]:
         out: list[TableConstraint] = []
         cols = cls.__pg_columns__
+        seen_uniques: set[tuple[str, ...]] = set()
         for uq in tbl_snap.unique_constraints:
-            if all(c in cols for c in uq.columns):
-                out.append(Unique(*(cols[c] for c in uq.columns)))
+            if uq.columns not in seen_uniques and all(c in cols for c in uq.columns):
+                seen_uniques.add(uq.columns)
+                out.append(
+                    Unique(
+                        *(cols[c] for c in uq.columns),
+                        nulls=_unique_nulls_for_cols(
+                            cols, uq.columns, nulls_not_distinct=uq.nulls_not_distinct
+                        ),
+                    )
+                )
+        seen_indexes: set[tuple[tuple[str, ...], bool]] = set()
         for idx in tbl_snap.indexes:
-            if idx.columns and not idx.exprs and all(c in cols for c in idx.columns):
-                out.append(Index(*(cols[c] for c in idx.columns), unique=idx.unique))
+            idx_key = (idx.columns, idx.unique)
+            if (
+                idx.columns
+                and not idx.exprs
+                and idx_key not in seen_indexes
+                and all(c in cols for c in idx.columns)
+            ):
+                seen_indexes.add(idx_key)
+                unique_arg: bool | UniqueNulls = (
+                    (
+                        _unique_nulls_for_cols(
+                            cols, idx.columns, nulls_not_distinct=idx.nulls_not_distinct
+                        )
+                        or True
+                    )
+                    if idx.unique
+                    else False
+                )
+                out.append(Index(*(cols[c] for c in idx.columns), unique=unique_arg))
         return tuple(out)
 
     return classmethod(_constraints)
