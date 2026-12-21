@@ -93,21 +93,31 @@ impl PyWireFlush {
     }
 }
 
+#[derive(FromPyObject)]
+enum PyTracePoolTarget {
+    Single(Py<PyPool>),
+    Many(Vec<Py<PyPool>>),
+}
+
 #[pyclass(name = "RustTraceRecorder", from_py_object)]
 #[derive(Clone)]
 pub struct PyTraceRecorder {
     pub inner: TraceRecorder,
-    pub pool_id: Option<usize>,
+    pub pool_ids: Option<Vec<usize>>,
 }
 
 #[pymethods]
 impl PyTraceRecorder {
     #[new]
     #[pyo3(signature = (pool=None))]
-    fn new(pool: Option<&PyPool>) -> Self {
+    fn new(py: Python<'_>, pool: Option<PyTracePoolTarget>) -> Self {
+        let pool_ids = pool.map(|target| match target {
+            PyTracePoolTarget::Single(p) => vec![p.borrow(py).pool_id()],
+            PyTracePoolTarget::Many(ps) => ps.into_iter().map(|p| p.borrow(py).pool_id()).collect(),
+        });
         Self {
             inner: TraceRecorder::new(),
-            pool_id: pool.map(PyPool::pool_id),
+            pool_ids,
         }
     }
 
@@ -130,10 +140,24 @@ pub(crate) fn active_traces(
     py: Python<'_>,
     pool_id: Option<usize>,
 ) -> PyResult<Vec<TraceRecorder>> {
-    let cvar = ACTIVE_TRACES_CVAR.get_or_try_init(py, || -> PyResult<Py<PyAny>> {
-        let mod_trace = py.import("pgdorm.runtime._primitives._trace")?;
-        Ok(mod_trace.getattr("_ACTIVE_TRACES")?.unbind())
-    })?;
+    let cvar = match ACTIVE_TRACES_CVAR.get(py) {
+        Some(cv) => cv,
+        None => {
+            let modules = py
+                .import(pyo3::intern!(py, "sys"))?
+                .getattr(pyo3::intern!(py, "modules"))?;
+            let trace_mod = modules.call_method1(
+                pyo3::intern!(py, "get"),
+                ("pgdorm.runtime._primitives._trace",),
+            )?;
+            if trace_mod.is_none() {
+                return Ok(Vec::new());
+            }
+            ACTIVE_TRACES_CVAR.get_or_try_init(py, || -> PyResult<Py<PyAny>> {
+                Ok(trace_mod.getattr("_ACTIVE_TRACES")?.unbind())
+            })?
+        }
+    };
     let val = cvar.bind(py).call_method0(pyo3::intern!(py, "get"))?;
     let tup = val.cast::<PyTuple>()?;
     if tup.is_empty() {
@@ -142,7 +166,11 @@ pub(crate) fn active_traces(
     let mut out = Vec::with_capacity(tup.len());
     for item in tup.iter() {
         let rec = item.cast::<PyTraceRecorder>()?.borrow();
-        if rec.pool_id.is_none() || pool_id.is_none() || rec.pool_id == pool_id {
+        let matches = match (&rec.pool_ids, pool_id) {
+            (None, _) | (_, None) => true,
+            (Some(ids), Some(pid)) => ids.contains(&pid),
+        };
+        if matches {
             out.push(rec.inner.clone());
         }
     }

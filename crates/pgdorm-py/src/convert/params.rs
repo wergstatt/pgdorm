@@ -188,6 +188,27 @@ fn py_to_tid(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     Ok(Value::Tid(block, offset))
 }
 
+fn py_to_array(obj: &Bound<'_, PyAny>, inner: &PgType) -> PyResult<Value> {
+    if let Ok(list) = obj.cast::<PyList>() {
+        let mut out = Vec::with_capacity(list.len());
+        for item in list.iter() {
+            out.push(py_to_value(&item, inner)?);
+        }
+        Ok(Value::Array(inner.clone(), out))
+    } else if let Ok(tup) = obj.cast::<PyTuple>() {
+        let mut out = Vec::with_capacity(tup.len());
+        for item in tup.iter() {
+            out.push(py_to_value(&item, inner)?);
+        }
+        Ok(Value::Array(inner.clone(), out))
+    } else {
+        let ty = obj.get_type().name()?;
+        Err(PyTypeError::new_err(format!(
+            "expected list or tuple for PostgreSQL array parameter, got {ty}"
+        )))
+    }
+}
+
 /// Convert a Python object into a typed Rust `Value`.
 pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> {
     if obj.is_none() {
@@ -277,14 +298,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
         PgType::Inet => py_to_inet(py, obj, cache, false),
         PgType::Cidr => py_to_inet(py, obj, cache, true),
         PgType::Range(sub) => py_to_range(obj, *sub),
-        PgType::Array(inner) => {
-            let seq = obj.cast::<PyList>()?;
-            let mut out = Vec::with_capacity(seq.len());
-            for item in seq.iter() {
-                out.push(py_to_value(&item, inner)?);
-            }
-            Ok(Value::Array((**inner).clone(), out))
-        }
+        PgType::Array(inner) => py_to_array(obj, inner),
     }
 }
 

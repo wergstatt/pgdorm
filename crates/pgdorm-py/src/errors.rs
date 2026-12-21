@@ -126,6 +126,45 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
+struct PgErrorAttrs<'a> {
+    sqlstate: &'a str,
+    message: &'a str,
+    detail: Option<&'a str>,
+    hint: Option<&'a str>,
+    schema_name: Option<&'a str>,
+    table_name: Option<&'a str>,
+    column_name: Option<&'a str>,
+    constraint_name: Option<&'a str>,
+    context: Option<&'a str>,
+    op_tag: Option<&'a str>,
+    sql: Option<&'a str>,
+    position: Option<u32>,
+    stmt_index: Option<usize>,
+}
+
+fn attach_pg_error_attrs(py_err: &PyErr, attrs: PgErrorAttrs<'_>) {
+    Python::attach(|py| {
+        let val = py_err.value(py);
+        for (name, v) in [
+            ("sqlstate", Some(attrs.sqlstate)),
+            ("message", Some(attrs.message)),
+            ("detail", attrs.detail),
+            ("hint", attrs.hint),
+            ("schema_name", attrs.schema_name),
+            ("table_name", attrs.table_name),
+            ("column_name", attrs.column_name),
+            ("constraint_name", attrs.constraint_name),
+            ("context", attrs.context),
+            ("op_tag", attrs.op_tag),
+            ("sql", attrs.sql),
+        ] {
+            let _ = val.setattr(name, v);
+        }
+        let _ = val.setattr("position", attrs.position);
+        let _ = val.setattr("stmt_index", attrs.stmt_index);
+    });
+}
+
 pub fn wire_err_to_py(err: WireError) -> PyErr {
     match &err {
         WireError::AcquireTimeout(_) | WireError::ConnectTimeout(_) => {
@@ -134,7 +173,29 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
         WireError::TooManyWaiters(_) => TooManyRequestsError::new_err(err.to_string()),
         WireError::SubtransactionLimit { .. } => SubtransactionLimitError::new_err(err.to_string()),
         WireError::Ir(IrError::UnsupportedServerVersion { .. })
-        | WireError::UnsupportedFeature { .. } => PostgresError::new_err(err.to_string()),
+        | WireError::UnsupportedFeature { .. } => {
+            let display = err.to_string();
+            let py_err = PostgresError::new_err(display.clone());
+            attach_pg_error_attrs(
+                &py_err,
+                PgErrorAttrs {
+                    sqlstate: "0A000",
+                    message: &display,
+                    detail: None,
+                    hint: None,
+                    schema_name: None,
+                    table_name: None,
+                    column_name: None,
+                    constraint_name: None,
+                    context: None,
+                    op_tag: None,
+                    sql: None,
+                    position: None,
+                    stmt_index: None,
+                },
+            );
+            py_err
+        }
         WireError::Postgres(pg) => {
             let display = err.to_string();
             let py_err = match pg.sqlstate.as_str() {
@@ -154,26 +215,24 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
                 s if s.starts_with("23") => IntegrityError::new_err(display),
                 _ => PostgresError::new_err(display),
             };
-            Python::attach(|py| {
-                let val = py_err.value(py);
-                for (attr, v) in [
-                    ("sqlstate", Some(pg.sqlstate.as_str())),
-                    ("message", Some(pg.message.as_str())),
-                    ("detail", pg.detail.as_deref()),
-                    ("hint", pg.hint.as_deref()),
-                    ("schema_name", pg.schema.as_deref()),
-                    ("table_name", pg.table.as_deref()),
-                    ("column_name", pg.column.as_deref()),
-                    ("constraint_name", pg.constraint.as_deref()),
-                    ("context", pg.context.as_deref()),
-                    ("op_tag", pg.op_tag.as_deref()),
-                    ("sql", pg.sql.as_deref()),
-                ] {
-                    let _ = val.setattr(attr, v);
-                }
-                let _ = val.setattr("position", pg.position);
-                let _ = val.setattr("stmt_index", pg.stmt_index);
-            });
+            attach_pg_error_attrs(
+                &py_err,
+                PgErrorAttrs {
+                    sqlstate: pg.sqlstate.as_str(),
+                    message: pg.message.as_str(),
+                    detail: pg.detail.as_deref(),
+                    hint: pg.hint.as_deref(),
+                    schema_name: pg.schema.as_deref(),
+                    table_name: pg.table.as_deref(),
+                    column_name: pg.column.as_deref(),
+                    constraint_name: pg.constraint.as_deref(),
+                    context: pg.context.as_deref(),
+                    op_tag: pg.op_tag.as_deref(),
+                    sql: pg.sql.as_deref(),
+                    position: pg.position,
+                    stmt_index: pg.stmt_index,
+                },
+            );
             py_err
         }
         _ => PyRuntimeError::new_err(err.to_string()),
