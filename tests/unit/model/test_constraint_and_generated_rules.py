@@ -1,4 +1,5 @@
 import dataclasses
+from collections.abc import Callable
 from datetime import date
 from typing import Annotated, Any, cast
 
@@ -361,7 +362,7 @@ def test_generated_type_table_skips_auto_fk_and_rejects_virtual_constraints() ->
     assert VirtualNote.entry_type_id.fk is None
     assert VirtualNote.__pg_resolved_fks__ == ()
 
-    # PG 18 fail-fast lints: VIRTUAL generated columns cannot be targeted by constraints/indexes.
+    # PG 18 fail-fast lints: VIRTUAL generated columns cannot participate in FKs (local or parent).
     with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
 
         class VirtualFkChild(pg.Table, schema="app"):
@@ -399,162 +400,6 @@ def test_generated_type_table_skips_auto_fk_and_rejects_virtual_constraints() ->
                     ),
                 )
 
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualUniqueTable(pg.Table, schema="app"):
-            virtual_unique_table_id: pg.Col[int] = pg.pk()
-            a: pg.Col[int] = pg.col()
-            v: pg.Col[int] = pg.generated()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.v, cls.a + 1),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Unique(cls.v),)
-
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualIndexTable(pg.Table, schema="app"):
-            virtual_index_table_id: pg.Col[int] = pg.pk()
-            a: pg.Col[int] = pg.col()
-            v: pg.Col[int] = pg.generated()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.v, cls.a + 1),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(cls.v),)
-
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualExprIndexTable(pg.Table, schema="app"):
-            virtual_expr_index_table_id: pg.Col[int] = pg.pk()
-            raw: pg.Col[str] = pg.col()
-            v: pg.Col[str] = pg.generated()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.v, pg.func("lower", cls.raw, returns=str)),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(pg.func("lower", cls.v, returns=str)),)
-
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualInlineUniqueTable(pg.Table, schema="app"):
-            virtual_inline_unique_table_id: pg.Col[int] = pg.pk()
-            a: pg.Col[int] = pg.col()
-            v: pg.Col[int] = dataclasses.replace(pg.generated(), unique=True)
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.v, cls.a + 1),)
-
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualInlineIndexTable(pg.Table, schema="app"):
-            virtual_inline_index_table_id: pg.Col[int] = pg.pk()
-            a: pg.Col[int] = pg.col()
-            v: pg.Col[int] = dataclasses.replace(pg.generated(), index=True)
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.v, cls.a + 1),)
-
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualTemporalUniqueTable(pg.Table, schema="app"):
-            virtual_temporal_unique_table_id: pg.Col[int] = pg.pk()
-            k: pg.Col[int] = pg.generated()
-            span: pg.Col[pg.Range[date]] = pg.col()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.k, pg.lit(1)),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.TemporalUnique(cls.k, cls.span),)
-
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualExcludeTable(pg.Table, schema="app"):
-            virtual_exclude_table_id: pg.Col[int] = pg.pk()
-            k: pg.Col[int] = pg.generated()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.k, pg.lit(1)),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Exclude((cls.k, "=")),)
-
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualPartialIndexPredTable(pg.Table, schema="app"):
-            virtual_partial_index_pred_table_id: pg.Col[int] = pg.pk()
-            a: pg.Col[int] = pg.col()
-            v: pg.Col[int] = pg.generated()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.v, cls.a + 1),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(cls.a, where=cls.v > 0),)
-
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualPartialIndexBareBoolTable(pg.Table, schema="app"):
-            virtual_partial_index_bare_bool_table_id: pg.Col[int] = pg.pk()
-            a: pg.Col[int] = pg.col()
-            is_active: pg.Col[bool] = pg.generated()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.is_active, cls.a > 0),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(cls.a, where=cls.is_active),)
-
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualPartialIndexCompoundTable(pg.Table, schema="app"):
-            virtual_partial_index_compound_table_id: pg.Col[int] = pg.pk()
-            a: pg.Col[int] = pg.col()
-            v: pg.Col[int] = pg.generated()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.v, cls.a * 2),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(cls.a, where=(cls.a > 0) & (cls.v < 100)),)
-
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-
-        class VirtualPartialExcludeTable(pg.Table, schema="app"):
-            virtual_partial_exclude_table_id: pg.Col[int] = pg.pk()
-            a: pg.Col[int] = pg.col()
-            is_active: pg.Col[bool] = pg.generated()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.is_active, cls.a > 0),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Exclude((cls.a, "="), where=cls.is_active),)
-
     # Positive case: STORED generated columns are allowed inside partial Index and Exclude `where=`.
     class StoredPartialPredTable(pg.Table, schema="app"):
         stored_partial_pred_table_id: pg.Col[int] = pg.pk()
@@ -576,3 +421,136 @@ def test_generated_type_table_skips_auto_fk_and_rejects_virtual_constraints() ->
     assert StoredPartialPredTable.__pg_resolved_indexes__[0].where_sql == "is_active"
     assert len(StoredPartialPredTable.__pg_resolved_excludes__) == 1
     assert StoredPartialPredTable.__pg_resolved_excludes__[0].where_sql == "is_active"
+
+
+def _build_virtual_gen_ns(
+    pk_name: str,
+    extra_cols: dict[str, tuple[Any, Any]],
+    gen_fn: Callable[[Any], tuple[pg.Generated, ...]],
+    constraints_fn: Callable[[Any], tuple[pg.TableConstraint, ...]] | None = None,
+) -> dict[str, Any]:
+    annotations: dict[str, Any] = {pk_name: pg.Col[int]}
+    ns: dict[str, Any] = {pk_name: pg.pk()}
+    for col_name, (col_ann, col_spec) in extra_cols.items():
+        annotations[col_name] = col_ann
+        ns[col_name] = col_spec
+    ns["__annotations__"] = annotations
+    ns["__generated__"] = classmethod(gen_fn)
+    if constraints_fn is not None:
+        ns["__constraints__"] = classmethod(constraints_fn)
+    return ns
+
+
+@pytest.mark.negative_guardrail
+@pytest.mark.parametrize(
+    ("case_id", "extra_cols", "gen_fn", "constraints_fn"),
+    [
+        pytest.param(
+            "unique_table",
+            {"a": (pg.Col[int], pg.col()), "v": (pg.Col[int], pg.generated())},
+            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
+            lambda cls: (pg.Unique(cls.v),),
+            id="unique_table",
+        ),
+        pytest.param(
+            "index_col",
+            {"a": (pg.Col[int], pg.col()), "v": (pg.Col[int], pg.generated())},
+            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
+            lambda cls: (pg.Index(cls.v),),
+            id="index_col",
+        ),
+        pytest.param(
+            "index_expr",
+            {"raw": (pg.Col[str], pg.col()), "v": (pg.Col[str], pg.generated())},
+            lambda cls: (pg.Generated(cls.v, pg.func("lower", cls.raw, returns=str)),),
+            lambda cls: (pg.Index(pg.func("lower", cls.v, returns=str)),),
+            id="index_expr",
+        ),
+        pytest.param(
+            "index_ordered_expr",
+            {"raw": (pg.Col[str], pg.col()), "v": (pg.Col[str], pg.generated())},
+            lambda cls: (pg.Generated(cls.v, pg.func("lower", cls.raw, returns=str)),),
+            lambda cls: (pg.Index(pg.Index.col(pg.func("lower", cls.v, returns=str))),),
+            id="index_ordered_expr",
+        ),
+        pytest.param(
+            "index_include",
+            {"a": (pg.Col[int], pg.col()), "v": (pg.Col[int], pg.generated())},
+            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
+            lambda cls: (pg.Index(cls.a, include=(cls.v,)),),
+            id="index_include",
+        ),
+        pytest.param(
+            "inline_unique",
+            {
+                "a": (pg.Col[int], pg.col()),
+                "v": (pg.Col[int], dataclasses.replace(pg.generated(), unique=True)),
+            },
+            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
+            None,
+            id="inline_unique",
+        ),
+        pytest.param(
+            "inline_index",
+            {
+                "a": (pg.Col[int], pg.col()),
+                "v": (pg.Col[int], dataclasses.replace(pg.generated(), index=True)),
+            },
+            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
+            None,
+            id="inline_index",
+        ),
+        pytest.param(
+            "temporal_unique",
+            {"k": (pg.Col[int], pg.generated()), "span": (pg.Col[pg.Range[date]], pg.col())},
+            lambda cls: (pg.Generated(cls.k, pg.lit(1)),),
+            lambda cls: (pg.TemporalUnique(cls.k, cls.span),),
+            id="temporal_unique",
+        ),
+        pytest.param(
+            "exclude_elem",
+            {"k": (pg.Col[int], pg.generated())},
+            lambda cls: (pg.Generated(cls.k, pg.lit(1)),),
+            lambda cls: (pg.Exclude((cls.k, "=")),),
+            id="exclude_elem",
+        ),
+        pytest.param(
+            "partial_index_cmp",
+            {"a": (pg.Col[int], pg.col()), "v": (pg.Col[int], pg.generated())},
+            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
+            lambda cls: (pg.Index(cls.a, where=cls.v > 0),),
+            id="partial_index_cmp",
+        ),
+        pytest.param(
+            "partial_index_bool",
+            {"a": (pg.Col[int], pg.col()), "is_active": (pg.Col[bool], pg.generated())},
+            lambda cls: (pg.Generated(cls.is_active, cls.a > 0),),
+            lambda cls: (pg.Index(cls.a, where=cls.is_active),),
+            id="partial_index_bool",
+        ),
+        pytest.param(
+            "partial_index_compound",
+            {"a": (pg.Col[int], pg.col()), "v": (pg.Col[int], pg.generated())},
+            lambda cls: (pg.Generated(cls.v, cls.a * 2),),
+            lambda cls: (pg.Index(cls.a, where=(cls.a > 0) & (cls.v < 100)),),
+            id="partial_index_compound",
+        ),
+        pytest.param(
+            "partial_exclude_bool",
+            {"a": (pg.Col[int], pg.col()), "is_active": (pg.Col[bool], pg.generated())},
+            lambda cls: (pg.Generated(cls.is_active, cls.a > 0),),
+            lambda cls: (pg.Exclude((cls.a, "="), where=cls.is_active),),
+            id="partial_exclude_bool",
+        ),
+    ],
+)
+def test_virtual_generated_column_rejected_by_constraints_and_indexes(
+    case_id: str,
+    extra_cols: dict[str, tuple[Any, Any]],
+    gen_fn: Callable[[Any], tuple[pg.Generated, ...]],
+    constraints_fn: Callable[[Any], tuple[pg.TableConstraint, ...]] | None,
+) -> None:
+    cls_name = f"Virt{''.join(part.title() for part in case_id.split('_'))}"
+    ns = _build_virtual_gen_ns(f"virt_{case_id}_id", extra_cols, gen_fn, constraints_fn)
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+        type(cls_name, (pg.Table,), ns, schema="app")
