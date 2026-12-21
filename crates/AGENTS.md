@@ -4,8 +4,8 @@ This guide applies to all workspace crates under `crates/`:
 - `pgdorm-ir` — schema IR, identifier quoting/clamping, typed `IrError`
 - `pgdorm-erd` — pure-Rust SVG ERD layout engine
 - `pgdorm-compiler` — `SqlWriter`, AST, DDL/DML/SELECT emitters, `ShapeHash`, SQL branch coverage probes
-- `pgdorm-wire` — Tokio PG v3 binary wire protocol, pipelining, pool, streaming Arrow `COPY`, `WireError`
-- `pgdorm-py` — PyO3 (`abi3t-py315`) FFI specs & slot/JSON/Arrow hydration (`hydrate.rs`)
+- `pgdorm-wire` — Tokio PG v3 binary wire protocol, pipelining, pool, native binary `PGCOPY` & text `COPY FROM STDIN` (`copy_in`), `WireError`
+- `pgdorm-py` — PyO3 (`abi3t-py315`) FFI specs & slot/JSON hydration (`hydrate.rs`)
 
 ## Fast Inner Loop
 
@@ -41,7 +41,7 @@ PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop
 ## PyO3 FFI Boundary (`pgdorm-py`)
 
 - Keep every FFI boundary call `<= 8` args+kwargs via `#[derive(FromPyObject)]` specs; note that PyO3 Rust parameter names define the Python keyword-argument surface (`#[pyo3(signature = ...)]`).
-- Maintain exact field & signature parity between `crates/pgdorm-py/src/` and `python/pgdorm/_pgdorm.pyi` (zero `Any`, zero dead public symbols). `tests/architecture/test_invariants.py::test_rust_py_import_targets_exist` verifies every `py.import("pgdorm.*")` target exists.
+- Maintain exact 3-way field & signature parity across `crates/pgdorm-py/src/` (`#[derive(FromPyObject)]`), `python/pgdorm/_pgdorm.pyi` (zero `Any`, zero dead public symbols), and Python spec dataclasses — enforced in `<20ms` without a wheel rebuild by `tests/architecture/test_typing_invariants.py` (`test_rust_py_import_targets_exist` in `test_invariants.py` also verifies every `py.import("pgdorm.*")` target).
 - Run `pgdorm-codegraph impact <symbol>` (which traverses `FFI_BINDS` natively across `_pgdorm.pyi` ↔ `crates/pgdorm-py/src/`) or `uv run --no-sync python tools/impact.py --files <changed>` whenever modifying FFI symbols.
 
 ## Rust Coverage, Workspaces & Snapshots
