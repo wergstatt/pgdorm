@@ -92,5 +92,5 @@ uv run --no-sync python tools/docsgen sync
 
 | Previous | Next |
 | :--- | ---: |
-| [← Trade-Offs & Design Choices](trade-offs.md) | [OSS Assimilation Case Studies →](assimilation-case-studies.md) |
+| [← Trade-Offs & Design Choices](trade-offs.md) |  |
 <!-- /dorm:nav -->

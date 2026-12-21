@@ -7,23 +7,26 @@
     <div class="md-grid dorm-home__hero">
       <div class="dorm-home__copy">
         <p class="dorm-home__eyebrow">
-          <span>100% PostgreSQL 18+</span><span>Zero Raw SQL</span><span>1-RTT Rust Wire</span><span>100% SQL AST Branch Coverage</span>
+          <span>100% PostgreSQL 18+</span><span>Typed Rust AST</span><span>1-RTT Rust Wire</span><span>100% SQL AST Branch Coverage</span>
         </p>
         <h1>pgdorm — The <span class="dorm-gradient-text">100%-PostgreSQL Typed ORM</span> for Python 3.15+</h1>
         <p class="dorm-home__lead">
-          One database, zero compromises: typed <code>__slots__</code> models, 1-RTT Rust binary wire
+          One database, deliberate trade-offs: typed <code>__slots__</code> models, 1-RTT Rust binary wire
           pipelines, lock-safe online migrations, and structural SQL AST branch coverage proven
           directly inside live PostgreSQL.
         </p>
         <div class="dorm-home__ctas">
           <a class="dorm-btn dorm-btn--primary" href="{{ 'guide/first-shift/' | url }}">60-Second Quickstart →</a>
-          <a class="dorm-btn" href="{{ 'guide/sql-branch-coverage/' | url }}">Explore Feature Guides</a>
+          <a class="dorm-btn" href="{{ 'benchmarks/' | url }}">Interactive Benchmarks</a>
           <a class="dorm-btn" href="{{ 'story/00_prologue/' | url }}">Read The Story</a>
         </div>
         <p class="dorm-home__proof">
           <strong>{{ dorm.stats.examples }}</strong> runnable chapters ·
           <strong>{{ dorm.stats.outputs }}</strong> verified outputs ·
           <strong>{{ "{:,}".format(dorm.stats.statements) }}</strong> SQL statements captured live
+        </p>
+        <p class="dorm-home__meta">
+          <code>uv add pgdorm</code> · Pre-v1 · MIT · <a href="{{ 'guide/when-not-to-use/' | url }}">When NOT to Use pgdorm →</a>
         </p>
       </div>
       <div class="dorm-home__demo">
@@ -38,7 +41,7 @@
 {% block content %}
   <div class="md-typeset dorm-home-body">
     <section id="edge" class="dorm-edge" aria-label="The pgdorm Edge">
-      <h2 class="dorm-section-title">Why teams pick a 100%-PostgreSQL ORM</h2>
+      <h2 class="dorm-section-title">What committing to PostgreSQL unlocks</h2>
       <p class="dorm-section-lead">Built from the ground up in Rust and Python 3.15+ around PostgreSQL 18+ — so every query, migration, and test stays typed, fast, and verifiable end to end.</p>
       <div class="dorm-edge__grid">
         <a class="dorm-edge__card dorm-edge__card--cov" href="{{ 'guide/sql-branch-coverage/' | url }}">
@@ -56,7 +59,7 @@
         <a class="dorm-edge__card dorm-edge__card--guard" href="{{ 'guide/house-rules-and-errors/' | url }}">
           <span class="dorm-edge__kicker">Compile-Time &amp; Planner Proofs</span>
           <strong>Guardrails Before the Wire</strong>
-          <span class="dorm-edge__desc">Zero raw SQL strings. Catch ambiguous FKs and unindexed joins at compile time via <code>JoinLintError</code>, enforce explicit nullable <code>UNIQUE</code> semantics, and assert live <code>EXPLAIN</code> index usage under <code>disable_seqscan=True</code>.</span>
+          <span class="dorm-edge__desc">Typed Rust AST with no raw SQL strings. Catch ambiguous FKs and unindexed joins at compile time via <code>JoinLintError</code>, enforce explicit nullable <code>UNIQUE</code> semantics, and assert live <code>EXPLAIN</code> index usage under <code>disable_seqscan=True</code>.</span>
           <span class="dorm-edge__chips"><code>JoinLintError</code><code>pool.explain()</code></span>
         </a>
         <a class="dorm-edge__card dorm-edge__card--ops" href="{{ 'migrations/' | url }}">
@@ -72,19 +75,19 @@
       <h2 class="dorm-section-title">Pick your door</h2>
       <div class="dorm-doors__grid">
         <a class="dorm-door" href="{{ 'guide/first-shift/' | url }}">
-          <span class="dorm-door__icon" aria-hidden="true">🐣</span>
-          <strong>First project ever?</strong>
-          <span>Install Python 3.15, start PostgreSQL 18, and run your first typed query and migration plan in 60 seconds.</span>
+          <span class="dorm-door__icon" aria-hidden="true">🚀</span>
+          <strong>Greenfield async service?</strong>
+          <span>Install Python 3.15, start PostgreSQL 18+, and run your first 1-RTT typed query and migration plan in 60 seconds.</span>
         </a>
         <a class="dorm-door" href="{{ 'assimilation/' | url }}">
           <span class="dorm-door__icon" aria-hidden="true">🧳</span>
-          <strong>Adopting an existing DB?</strong>
+          <strong>Coexisting with an existing DB?</strong>
           <span>Adopt existing PostgreSQL schemas incrementally with <code>schemas=</code>, <code>read_only=True</code> FK stubs, and <code>baseline_schema()</code>.</span>
         </a>
-        <a class="dorm-door" href="{{ 'backstage/' | url }}">
-          <span class="dorm-door__icon" aria-hidden="true">🛠️</span>
-          <strong>Want to contribute?</strong>
-          <span>See how every chapter is executed, diffed and snapshotted against live PostgreSQL, and how to add your own.</span>
+        <a class="dorm-door" href="{{ 'benchmarks/' | url }}">
+          <span class="dorm-door__icon" aria-hidden="true">📊</span>
+          <strong>Skeptical? Audit benchmarks</strong>
+          <span>Slide <code>0 / 1 / 10 ms</code> latency across 17 workloads, inspect all 5 contender adapters, and read our candid trade-offs.</span>
         </a>
       </div>
     </section>

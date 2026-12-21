@@ -123,6 +123,27 @@
 .dorm-home__proof strong {
   color: var(--dorm-ink);
 }
+.dorm-home__meta {
+  margin: 0.55rem 0 0;
+  color: var(--dorm-muted);
+  font-size: 0.72rem;
+}
+.dorm-home__meta code {
+  font-family: var(--dorm-inline-code-font);
+  font-size: 0.92em;
+  padding: 0.1em 0.36em;
+  border-radius: 4px;
+  background: var(--dorm-code-wash);
+  color: var(--dorm-code-ink);
+}
+.dorm-home__meta a {
+  color: var(--dorm-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.dorm-home__meta a:hover {
+  text-decoration: underline;
+}
 
 /* Above-the-fold 5-tab live code showcase */
 .dorm-home__demo {

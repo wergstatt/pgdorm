@@ -227,8 +227,6 @@ nav:
           - "Trade-Offs & Design Choices": benchmarks/trade-offs.md
       - "Install Footprint":
           - "Package & Wheel Footprint": benchmarks/package-footprint.md
-      - "Real-World Case Studies":
-          - "OSS Assimilation Case Studies": benchmarks/assimilation-case-studies.md
   - "Adopt Existing Databases":
       - assimilation/index.md
       - "Porting Existing Apps": guide/porting-existing-apps.md

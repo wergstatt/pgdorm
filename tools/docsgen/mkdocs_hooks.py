@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from docsgen import bench_interactive, callouts, comics, components, urls
 from docsgen.cast import CAST
-from docsgen.paths import DOCS_DIR
+from docsgen.paths import DOCS_DIR, EXAMPLES_DIR
 from docsgen.render import stats
 from docsgen.story import ACTS, PAGES, chapters, page_by_path
 
@@ -200,6 +200,12 @@ def on_post_build(*, config: Any) -> None:
         twin.write_text(cleaned, encoding="utf-8")
     (site_dir / "llms.txt").write_text(render_llms_txt(site_url), encoding="utf-8")
     (site_dir / "llms-full.txt").write_text(render_llms_full_txt(), encoding="utf-8")
+    for src_name, dst_name in (("try_pgdorm.py", "try.py"), ("audit_postgres.py", "audit.py")):
+        script_src = EXAMPLES_DIR / src_name
+        if script_src.is_file():
+            (site_dir / dst_name).write_text(
+                script_src.read_text(encoding="utf-8"), encoding="utf-8"
+            )
     urls.emit_redirects(site_dir)
 
 

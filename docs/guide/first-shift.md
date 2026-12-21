@@ -4,17 +4,23 @@ Sixty seconds from now you'll have a live PostgreSQL container running on localh
 
 ## Try It in 60 Seconds (Zero-Install Sandbox)
 
-Want to verify **1-RTT wire pipelining** (`tr.rtts == 1`), PostgreSQL 18 `RETURNING OLD/NEW`, live **Structural SQL AST Branch Coverage**, and an `EXPLAIN` index proof before installing anything? Run the standalone PEP 723 script [`examples/try_pgdorm.py`](../../examples/try_pgdorm.py) directly with `uv` (it boots a throwaway PostgreSQL 19 container via Docker automatically — `pgdorm` itself supports PostgreSQL 18+ — or reuses your existing `DATABASE_URL`):
+Want to verify **1-RTT wire pipelining** (`tr.rtts == 1`), PostgreSQL 18 `RETURNING OLD/NEW`, a live caught **SQL AST branch coverage miss** flipping to 100%, and an `EXPLAIN` index proof before installing anything? Run the standalone PEP 723 script [`examples/try_pgdorm.py`](../../examples/try_pgdorm.py) directly with `uv` (boots a throwaway PostgreSQL 19 container via Docker automatically — `pgdorm` itself supports PostgreSQL 18+ — or reuses your existing `DATABASE_URL`):
 
 ```bash
-uv run https://gitlab.com/wergstatt/pgdorm/-/raw/main/examples/try_pgdorm.py
+uv run https://pgdorm.wergstatt.eu/try.py
 ```
 
-Prefer to inspect remote scripts before executing them? Download and review it first:
+Want a zero-lock-in read-only **PostgreSQL Hygiene Report** (unindexed foreign keys, tables missing primary keys, nullable `UNIQUE` traps, naive timestamps, unvalidated constraints) on any dev `DATABASE_URL` (or a throwaway demo database)?
 
 ```bash
-curl -fsSL https://gitlab.com/wergstatt/pgdorm/-/raw/main/examples/try_pgdorm.py -o try_pgdorm.py
-less try_pgdorm.py && uv run try_pgdorm.py
+uv run https://pgdorm.wergstatt.eu/audit.py
+```
+
+Prefer to inspect remote scripts before executing them? Download and review them first:
+
+```bash
+curl -fsSL https://pgdorm.wergstatt.eu/try.py -o try.py
+less try.py && uv run try.py
 ```
 
 ## 60-Second Single-File Quickstart

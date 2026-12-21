@@ -5,7 +5,7 @@
 > [!NOTE]
 > **A PostgreSQL-focused benchmark.** Multi-database ORMs make battle-tested trade-offs to support many backends and decades of ecosystem plugins. This suite measures a narrower question: *when you commit to PostgreSQL + Python + Rust, how much client and network work disappears?*
 >
-> Use the interactive charts below to switch between **Total Duration** (across Localhost, One-Zone, and Remote network latencies), **Hardware Instructions**, and **Wire Round-Trips**, or click any tile to inspect the full metrics table and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py). Runtime workloads run on **PostgreSQL 19.0**; the brownfield [OSS Assimilation Case Studies](assimilation-case-studies.md) were recorded on **PostgreSQL 18**.
+> Use the interactive charts below to switch between **Total Duration** (an analytical model over proxy-counted wire RTTs across Localhost, One-Zone, and Remote latencies), **Hardware Instructions**, and **Wire Round-Trips**, or click any tile to inspect the full metrics table and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py). All 17 runtime workloads run on **PostgreSQL 19.0**.
 
 ## Workloads
 

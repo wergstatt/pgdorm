@@ -26,7 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 README_PATH = REPO_ROOT / "README.md"
 URLS_MANIFEST_PATH = REPO_ROOT / "docs" / "urls.txt"
 DOCS_SITE_ORIGIN = "https://pgdorm.wergstatt.eu"
-_EXTRA_SITE_PATHS = frozenset({"/llms.txt", "/llms-full.txt"})
+_EXTRA_SITE_PATHS = frozenset({"/llms.txt", "/llms-full.txt", "/try.py", "/audit.py"})
 
 _FENCED_RE = re.compile(r"^```[^\n]*\n.*?^```", re.DOTALL | re.MULTILINE)
 _FENCED_PY_RE = re.compile(r"^```python[^\n]*\n(?P<code>.*?)^```", re.DOTALL | re.MULTILINE)

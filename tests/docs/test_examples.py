@@ -92,7 +92,7 @@ class _WireRecorder:
         )
 
 
-_STANDALONE_EXAMPLES: frozenset[str] = frozenset({"try_pgdorm.py"})
+_STANDALONE_EXAMPLES: frozenset[str] = frozenset({"try_pgdorm.py", "audit_postgres.py"})
 
 
 def _discover_example_paths() -> list[Path]:

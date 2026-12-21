@@ -3,7 +3,7 @@
 
 ![The Elephant Dormitory, a hostel for elephants in Lisbon, at night](assets/art/brand/cover.svg)
 
-**pgdorm is the 100%-PostgreSQL typed ORM for Python.** One database, zero compromises: typed `__slots__` models, 1-RTT Rust binary wire pipelines, lock-safe online migrations, and structural SQL AST branch coverage proven directly inside live PostgreSQL.
+**pgdorm is the 100%-PostgreSQL typed ORM for Python.** One database, deliberate trade-offs: typed `__slots__` models, 1-RTT Rust binary wire pipelines, lock-safe online migrations, and structural SQL AST branch coverage proven directly inside live PostgreSQL.
 
 **[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Postgres CodeGraph](guide/codegraph.md) · [Why pgdorm?](guide/why-pgdorm.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md)
 
@@ -13,7 +13,7 @@
 
 ## Live-verified PostgreSQL showcase
 
-Every snippet below runs verbatim against live PostgreSQL — switch tabs to inspect nested joins, SQL branch coverage, 1-RTT pipelined `MERGE`, zero-downtime migrations, and Postgres CodeGraph (MCP).
+Every snippet below runs verbatim against live PostgreSQL — switch tabs to inspect nested joins, SQL branch coverage, 1-RTT pipelined `MERGE`, and zero-downtime migrations.
 
 <details class="contender" data-label="1:N .include() &amp; FastAPI" markdown="1">
 <summary>1:N .include() &amp; FastAPI</summary>
@@ -98,7 +98,7 @@ async def merge_and_enforce_reports(
 <details class="contender" data-label="1-RTT Pipelined MERGE" markdown="1">
 <summary>1-RTT Pipelined MERGE</summary>
 
-Stage a partner feed in `pg_temp`, reconcile inserts and updates with `MERGE … RETURNING OLD/NEW`, and commit — **7 statements fused into 1 RTT** ([Ch. 13](story/13_staging_and_merge_import.md) · [Benchmark #7](benchmarks/staging-merge.md)).
+Stage a partner feed in `pg_temp`, reconcile inserts and updates with `MERGE … RETURNING OLD/NEW`, and commit — **7 statements fused into 1 RTT** ([Ch. 13](story/13_staging_and_merge_import.md) · [Workload 12](benchmarks/staging-merge.md)).
 
 <!-- dorm:code staging_and_merge_import#sync_ota_feed -->
 ```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="23 26 27"
@@ -174,40 +174,11 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 
 </details>
 
-<details class="contender" data-label="Postgres CodeGraph (MCP)" markdown="1">
-<summary>Postgres CodeGraph (MCP)</summary>
-
-Index Rust, PyO3 FFI stubs, Python `pg.Table` models, and live Markdown docs into a disposable `cg` schema with Copy-on-Write workspace overlays, diff-hunk impact analysis, schema inspection (`schema`), architectural health audits (`audit`), Graphviz diagrams (`viz`), cross-layer path tracing, and a **10-tool MCP server** built for low-token agentic development — [Postgres CodeGraph](guide/codegraph.md).
-
-<!-- dorm:code codegraph_on_postgres#apply_cow_overlay -->
-```python title="examples/codegraph_on_postgres.py · apply_cow_overlay" hl_lines="17"
-async def apply_cow_overlay(pool: pg.Pool, repo_root: Path) -> None:
-    # Mutate 1 file and delete 1 doc; Copy-on-Write stores only the dirty/tombstoned deltas.
-    (repo_root / "python/myapp/service.py").write_text(_SERVICE_MODIFIED_PY, encoding="utf-8")
-    (repo_root / "docs/guide/scoring.md").unlink()
-    overlay_stats = await sync_extraction(
-        pool,
-        repo_key=REPO_KEY,
-        root_path=str(repo_root),
-        workspace="feature-branch",
-        result=extract_repository(repo_root),
-    )
-    print(
-        f"overlay: upserted={overlay_stats.files_upserted} "
-        f"tombstoned={overlay_stats.files_tombstoned} "
-        f"unchanged={overlay_stats.files_unchanged}"
-    )
-    # => overlay: upserted=1 tombstoned=1 unchanged=3
-```
-<!-- /dorm:code -->
-
-</details>
-
 <!-- site:skip -->
-## Why teams pick a 100%-PostgreSQL ORM
+## What committing to PostgreSQL unlocks
 
 - **Tested Inside PostgreSQL (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
-- **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)`, `pool.json()` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes, transcode PostgreSQL binary rows straight to UTF-8 JSON bytes in Rust, and outpace multi-RTT stacks — including a native compiled Rust ORM on 8 of 13 localhost workloads (12 of 13 at 1 ms/RTT) — while asserting `tr.rtts == 1` in CI. **[See Benchmarks →](benchmarks/index.md)** · **[Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
+- **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)`, `pool.json()` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes, transcode PostgreSQL binary rows straight to UTF-8 JSON bytes in Rust, and outpace multi-RTT stacks — including a multi-DB Rust ORM on 11 of 17 localhost workloads (17 of 17 at 1 ms/RTT) — while asserting `tr.rtts == 1` in CI. **[See Benchmarks →](benchmarks/index.md)** · **[Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
 - **Postgres CodeGraph (`pgdorm[codegraph]` &amp; 10-Tool MCP Server)**: index Rust, PyO3 FFI, Python `pg.Table` models, and live Markdown docs into a disposable `cg` schema with Copy-on-Write worktree overlays, `schema` topology inspection, architectural `audit` checks, and Graphviz `viz` diagrams for coding agents and engineers. **[Explore Postgres CodeGraph →](guide/codegraph.md)**
 - **Guardrails Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous or unindexed joins at compile time and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
 - **Production FastAPI, Typed JSONB & Extensions (`Select.into()`, `pg.jsonb()`, `pg.DualPool`)**: wire zero-dict FastAPI routes with `pg.Create[T]` / `pg.Patch[T]`, Pydantic-validated `pg.jsonb()` columns, custom extension operators (`pg.InfixOp`), and `pg.DualPool` behind PgBouncer. **[Production Apps →](guide/production-apps.md)** · **[Extensions & Typed JSONB →](guide/extensions-and-jsonb.md)**

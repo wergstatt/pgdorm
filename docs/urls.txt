@@ -1,7 +1,7 @@
 /
 /#pgdorm-the-100-postgresql-typed-orm-for-python
 /#live-verified-postgresql-showcase
-/#why-teams-pick-a-100-postgresql-orm
+/#what-committing-to-postgresql-unlocks
 /#a-tutorial-that-cant-lie-to-you
 /#seventeen-chapters-seventeen-superpowers
 /#learn-by-building-the-elephant-dormitory
@@ -663,12 +663,6 @@
 /benchmarks/package-footprint/#sqlalchemy-2-2110-asyncpg-336-mib-wheel-1308-mib-unpacked-4-packages
 /benchmarks/package-footprint/#sqlmodel-0050-asyncpg-590-mib-wheel-1984-mib-unpacked-9-packages
 /benchmarks/package-footprint/#django-orm-614-psycopgbinary-1228-mib-wheel-3350-mib-unpacked-5-packages
-/benchmarks/assimilation-case-studies/
-/benchmarks/assimilation-case-studies/#brownfield-open-source-assimilation-case-studies
-/benchmarks/assimilation-case-studies/#headline-results
-/benchmarks/assimilation-case-studies/#tier-a-full-brownfield-assimilations-7-production-oss-apps
-/benchmarks/assimilation-case-studies/#tier-b-mega-app-vertical-slices-full-schema-gap-maps-3
-/benchmarks/assimilation-case-studies/#recurring-brownfield-patterns-discovered
 /assimilation/
 /assimilation/#adopting-existing-databases
 /assimilation/#the-three-step-adoption-pattern

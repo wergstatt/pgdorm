@@ -7,7 +7,7 @@ from pathlib import Path
 from docsgen.paths import EXAMPLES_DIR
 
 EXAMPLE_FILE_RE = re.compile(r"^([a-z][a-z0-9_]*)\.py$")
-STANDALONE_EXAMPLES: frozenset[str] = frozenset({"try_pgdorm.py"})
+STANDALONE_EXAMPLES: frozenset[str] = frozenset({"try_pgdorm.py", "audit_postgres.py"})
 EXPECT_RE = re.compile(r"^\s*# =>")
 
 
