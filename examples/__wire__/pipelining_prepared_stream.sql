@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 5
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
 FROM core.dormitory
@@ -18,7 +18,7 @@ SELECT guest_id, public_id, email, first_name, last_name, full_name, species_typ
 FROM desk.guest
 ORDER BY guest_id ASC
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -32,7 +32,7 @@ RETURNING charge_id, booking_id, charge_kind_type_id, description, quantity, uni
 -- [4]
 COMMIT
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN READ ONLY
 -- [2] → 1 row
@@ -51,12 +51,12 @@ FROM ops.room
 -- [5]
 COMMIT
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 12 rows
 SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service
 FROM ops.room
 ORDER BY number ASC
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 ROLLBACK

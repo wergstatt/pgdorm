@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 41
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 SELECT pg_index.indisvalid
 FROM pg_catalog.pg_index
@@ -11,17 +11,17 @@ JOIN pg_catalog.pg_class ON pg_index.indexrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 2 · 1 RTT · error 23505
+-- flush · 1 RTT · error 23505
 -- [1]
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_booking_guest_bad
   ON desk.booking (primary_guest_id)
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 ALTER TABLE desk.guest
   ADD CONSTRAINT guest_phone_not_null NOT NULL phone NOT VALID
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -29,7 +29,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -50,7 +50,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 6 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 50 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -106,7 +106,7 @@ SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
--- flush 7 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -157,7 +157,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- [8]
 COMMIT
 
--- flush 8 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -178,7 +178,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 9 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 50 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -234,7 +234,7 @@ SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
--- flush 10 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
@@ -245,7 +245,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 11 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -296,7 +296,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- [8]
 COMMIT
 
--- flush 12 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -317,7 +317,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 13 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 50 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -373,7 +373,7 @@ SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
--- flush 14 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
@@ -384,7 +384,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 15 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -392,7 +392,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 
--- flush 16 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration_record
 SET
@@ -408,11 +408,11 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
 
--- flush 17 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 DROP INDEX CONCURRENTLY IF EXISTS desk.idx_booking_guest_bad
 
--- flush 18 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 affected
 UPDATE _pgdorm.migration_record
 SET lease_expires_at = $1
@@ -424,7 +424,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 19 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 2 rows
@@ -445,7 +445,7 @@ FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
 -- [7]
 COMMIT
 
--- flush 20 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -466,7 +466,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 21 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 50 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -522,7 +522,7 @@ SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
--- flush 22 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration_record
 SET
@@ -539,7 +539,7 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 23 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -547,7 +547,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 
--- flush 24 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -568,7 +568,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 25 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 50 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -624,16 +624,16 @@ SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
--- flush 26 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT CURRENT_SCHEMA
 
--- flush 27 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 
--- flush 28 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -654,7 +654,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 29 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 50 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -710,7 +710,7 @@ SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
--- flush 30 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -727,7 +727,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 31 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -761,7 +761,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- [6]
 COMMIT
 
--- flush 32 · 1 RTT · error 23505
+-- flush · 1 RTT · error 23505
 -- [1]
 UPDATE _pgdorm.migration_record
 SET
@@ -777,13 +777,13 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
 
--- flush 33 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 affected
 UPDATE _pgdorm.migration_record
 SET lease_expires_at = $1
 WHERE target_schema = $2 AND version = $3
 
--- flush 34 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -804,7 +804,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 35 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 50 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -860,7 +860,7 @@ SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
--- flush 36 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -877,7 +877,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 37 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 affected
 UPDATE _pgdorm.migration_record
 SET
@@ -893,7 +893,7 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
 
--- flush 38 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 2 rows
@@ -914,7 +914,7 @@ FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
 -- [7]
 COMMIT
 
--- flush 39 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -935,7 +935,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 40 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 51 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -991,7 +991,7 @@ SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
--- flush 41 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration_record
 SET

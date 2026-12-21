@@ -15,6 +15,7 @@ from docsgen.reference_check import (
     collect_reference_anchors,
 )
 from docsgen.story import PAGES, Page, chapter_for_example
+lazy from docsgen.sig_sync import resolve_symbol
 
 MAX_USED_IN_LINKS = 4
 
@@ -248,6 +249,28 @@ UNREFERENCED_API_SECTIONS: tuple[str, ...] = (
 )
 
 
+def _base_name(expr: ast.expr) -> str | None:
+    target = expr.value if isinstance(expr, ast.Subscript) else expr
+    if isinstance(target, ast.Name):
+        return target.id
+    return target.attr if isinstance(target, ast.Attribute) else None
+
+
+def _is_exception_or_type_alias(mod: str, sym: str) -> bool:
+    """Return True for pure `Exception` subclasses and `type X = ...` aliases."""
+    try:
+        _, _, defs = resolve_symbol(mod, sym)
+    except ValueError:
+        return False
+    first = defs[0]
+    if isinstance(first, ast.TypeAlias):
+        return True
+    if not isinstance(first, ast.ClassDef):
+        return False
+    bases = {name for b in first.bases if (name := _base_name(b)) is not None}
+    return any(b.endswith(("Error", "Exception")) for b in bases)
+
+
 def collect_unreferenced_public_api() -> dict[str, tuple[str, ...]]:
     """Return sorted unreferenced public symbols per package (excluding `pgdorm.typing`) + CLI."""
     exports = collect_public_exports()
@@ -259,6 +282,7 @@ def collect_unreferenced_public_api() -> dict[str, tuple[str, ...]]:
             s
             for s in syms
             if not any((cand, s) in usage for cand in (mod, "pgdorm.typing", "pgdorm.testing"))
+            and not _is_exception_or_type_alias(mod, s)
         )
     cli_subs, _ = collect_cli_surface()
     cli_usage = build_cli_usage_index()

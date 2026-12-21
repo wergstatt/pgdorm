@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 3
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
@@ -18,7 +18,7 @@ FROM desk.guest
 WHERE email = ANY($1)
 ORDER BY guest_id ASC
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -37,7 +37,7 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 -- [5]
 COMMIT
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN READ ONLY
 -- [2] → 1 row

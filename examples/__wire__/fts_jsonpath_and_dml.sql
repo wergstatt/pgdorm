@@ -3,14 +3,14 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 12
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT title, ts_rank(to_tsvector(cast($1 AS REGCONFIG), body), websearch_to_tsquery(cast($2 AS REGCONFIG), $3)) AS rank, ts_rank_cd(to_tsvector(cast($4 AS REGCONFIG), body), phraseto_tsquery(cast($5 AS REGCONFIG), $6)) AS cd_rank
 FROM desk.guest_review
 WHERE to_tsvector(cast($7 AS REGCONFIG), body) @@ websearch_to_tsquery(cast($8 AS REGCONFIG), $9) OR to_tsvector(cast($10 AS REGCONFIG), body) @@ plainto_tsquery(cast($11 AS REGCONFIG), $12) OR to_tsvector(cast($13 AS REGCONFIG), body) @@ to_tsquery(cast($14 AS REGCONFIG), $15)
 ORDER BY ts_rank(to_tsvector(cast($16 AS REGCONFIG), body), websearch_to_tsquery(cast($17 AS REGCONFIG), $18)) DESC, guest_review_id ASC
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT guest_review.title, guest_review.score, _inc_tags.items
 FROM desk.guest_review
@@ -22,7 +22,7 @@ CROSS JOIN LATERAL (
 WHERE guest_review.score >= $1
 ORDER BY guest_review.guest_review_id ASC
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 SELECT guest.first_name, top_note.title, top_note.score
 FROM desk.guest
@@ -36,7 +36,7 @@ LEFT JOIN LATERAL (
 WHERE guest.peanut_points >= $2
 ORDER BY guest.guest_id ASC
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 WITH ranked_reviews AS (
   SELECT title, score, row_number() OVER (PARTITION BY guest_id ORDER BY score DESC) AS rn
@@ -47,12 +47,12 @@ FROM ranked_reviews
 WHERE rn = $1
 ORDER BY score DESC
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT string_agg(title, $1 ORDER BY score DESC) AS titles, percentile_cont($2) WITHIN GROUP (ORDER BY score ASC) AS p95, array_agg(title ORDER BY score DESC) AS titles_arr, jsonb_agg(to_jsonb(title) ORDER BY score DESC) AS titles_json
 FROM desk.guest_review
 
--- flush 6 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 INSERT INTO desk.guest_review_archive (guest_id, title, score)
 SELECT guest_id, title, score
@@ -60,7 +60,7 @@ FROM desk.guest_review
 WHERE score >= $1
 RETURNING title
 
--- flush 7 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 UPDATE desk.guest_review
 SET
@@ -70,14 +70,14 @@ FROM desk.guest
 WHERE guest_review.guest_id = guest.guest_id AND guest.peanut_points >= $3
 RETURNING guest_review.title, guest_review.score
 
--- flush 8 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT guest_id
 FROM desk.guest
 ORDER BY guest_id ASC
 LIMIT $1
 
--- flush 9 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 WITH purged AS (
   DELETE FROM desk.guest_review
@@ -90,7 +90,7 @@ SELECT $2, title, score
 FROM purged
 RETURNING title, score
 
--- flush 10 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 2 affected
@@ -99,11 +99,11 @@ SELECT u.c0, u.c1, u.c2, u.c3
 FROM unnest($1, $2, $3, $4) WITH ORDINALITY AS u(c0, c1, c2, c3, ord)
 ORDER BY u.ord
 
--- flush 11 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 COMMIT
 
--- flush 12 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT code, parent_region_id
 FROM core.region

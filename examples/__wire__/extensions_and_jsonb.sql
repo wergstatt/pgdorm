@@ -3,47 +3,47 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 22
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT guest_preference_id, guest_handle, bio, is_active, prefs
 FROM ext_jsonb.guest_preference
 WHERE is_active AND prefs @> $1 AND prefs ? $2
 ORDER BY guest_handle ASC
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT guest_handle
 FROM ext_jsonb.guest_preference
 WHERE prefs ?& $1 AND prefs ->> $2 = $3
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT guest_handle, ts_headline(cast($1 AS REGCONFIG), bio, plainto_tsquery(cast($2 AS REGCONFIG), $3)) AS snippet
 FROM ext_jsonb.guest_preference
 WHERE bio %> $4
 ORDER BY bio <-> $5 ASC
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 3 rows
 SELECT gs.gs
 FROM generate_series($1, $2) AS gs
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT tag.tag
 FROM unnest($1) AS tag
 
--- flush 6 · 1 RTT · error 23P01
+-- flush · 1 RTT · error 23P01
 -- [1]
 INSERT INTO ext_jsonb.cabana_hold (cabana_code, during, confirmed)
 VALUES ($1, $2, $3)
 
--- flush 7 · 1 RTT · error 23503
+-- flush · 1 RTT · error 23503
 -- [1]
 INSERT INTO ext_jsonb.cabana_hold (cabana_code, during, confirmed)
 VALUES ($1, $2, $3)
 
--- flush 8 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -64,7 +64,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 9 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 20 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -104,11 +104,11 @@ SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2)
 
--- flush 10 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 COMMIT
 
--- flush 11 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN ISOLATION LEVEL SERIALIZABLE
 -- [2] → 1 row
@@ -116,30 +116,30 @@ SELECT count(*)
 FROM ext_jsonb.guest_preference
 WHERE is_active
 
--- flush 12 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 COMMIT
 
--- flush 13 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT legacy_customer_id, email
 FROM ext_legacy.legacy_customer
 ORDER BY legacy_customer_id ASC
 
--- flush 14 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 INSERT INTO ext_jsonb.external_order (order_uuid, legacy_customer_id, origin_code, delta_cents, notes)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING external_order_id, order_uuid, legacy_customer_id, origin_code, delta_cents, notes
 
--- flush 15 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT legacy_customer.email, -external_order.delta_cents
 FROM ext_jsonb.external_order
 JOIN ext_legacy.legacy_customer USING (legacy_customer_id)
 WHERE external_order.order_uuid = $1
 
--- flush 16 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 INSERT INTO ext_jsonb.external_order (order_uuid, legacy_customer_id, origin_code, delta_cents, notes)
 VALUES ($1, $2, $3, $4, $5)
@@ -148,7 +148,7 @@ ON CONFLICT (order_uuid) DO UPDATE SET
   notes = EXCLUDED.notes
 RETURNING external_order_id, order_uuid, legacy_customer_id, origin_code, delta_cents, notes
 
--- flush 17 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -169,31 +169,31 @@ SET root_id = gp.root_id
 FROM pg_temp.stage_node_root AS gp
 WHERE stage_node_root.root_id = gp.node_id AND gp.root_id <> stage_node_root.root_id
 
--- flush 18 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 affected
 UPDATE pg_temp.stage_node_root
 SET root_id = gp.root_id
 FROM pg_temp.stage_node_root AS gp
 WHERE stage_node_root.root_id = gp.node_id AND gp.root_id <> stage_node_root.root_id
 
--- flush 19 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 UPDATE pg_temp.stage_node_root
 SET root_id = gp.root_id
 FROM pg_temp.stage_node_root AS gp
 WHERE stage_node_root.root_id = gp.node_id AND gp.root_id <> stage_node_root.root_id
 
--- flush 20 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT count(*)
 FROM pg_temp.stage_node_root
 
--- flush 21 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 5 rows
 SELECT node_id, root_id
 FROM pg_temp.stage_node_root
 ORDER BY node_id ASC
 
--- flush 22 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 COMMIT

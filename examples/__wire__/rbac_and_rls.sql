@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 15
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 3 rows
@@ -15,7 +15,7 @@ RETURNING wing_journal_id, dorm_wing_id, is_public, entry
 -- [4]
 COMMIT
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN READ ONLY
 -- [2] → 3 rows
@@ -27,7 +27,7 @@ ORDER BY entry ASC
 -- [4]
 COMMIT
 
--- flush 3 · 1 RTT · error 42501
+-- flush · 1 RTT · error 42501
 -- [1]
 BEGIN
 -- [2]
@@ -38,11 +38,11 @@ VALUES ($1, $2, $3)
 -- [4]
 COMMIT
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 ROLLBACK
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN READ ONLY
 -- [2] → 1 row
@@ -59,11 +59,11 @@ SELECT bool_or((is_public OR EXISTS (
 )) IS NOT TRUE)
 FROM rbac_wing.wing_journal
 
--- flush 6 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 COMMIT
 
--- flush 7 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN READ ONLY
 -- [2] → 2 rows
@@ -78,7 +78,7 @@ FROM rbac_wing.wing_journal
 -- [5]
 COMMIT
 
--- flush 8 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -99,7 +99,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 9 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 9 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
@@ -139,13 +139,13 @@ SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2)
 
--- flush 10 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT oid, rolname
 FROM pg_catalog.pg_roles
 WHERE oid = ANY($1)
 
--- flush 11 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT rolname
 FROM pg_catalog.pg_roles
@@ -173,7 +173,7 @@ FROM pg_catalog.pg_default_acl
 JOIN pg_catalog.pg_namespace ON pg_default_acl.defaclnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1)
 
--- flush 12 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
@@ -184,7 +184,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 13 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -212,7 +212,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- [6]
 COMMIT
 
--- flush 14 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -234,6 +234,6 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema()
 -- [6]
 DROP TABLE IF EXISTS pg_temp.wing_journal
 
--- flush 15 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 ROLLBACK

@@ -3,25 +3,25 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 10
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING guest_id, email, full_name
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 INSERT INTO desk.booking (dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code)
 VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING booking_id, reference_code, stay
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 INSERT INTO desk.booking (dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code)
 VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING booking_id, reference_code, stay
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 UPDATE desk.booking
 SET
@@ -30,17 +30,17 @@ SET
 WHERE booking_id = $2
 RETURNING booking_id, reference_code, stay
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 affected
 INSERT INTO desk.room_assignment (room_id, stay, booking_id)
 VALUES ($1, $2, $3)
 
--- flush 6 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 affected
 INSERT INTO desk.booking_guest (booking_id, guest_id)
 VALUES ($1, $2)
 
--- flush 7 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 affected
 INSERT INTO desk.payment (payment_method_type_id, booking_id, amount, iban)
 VALUES ($1, $2, $3, $4)
@@ -48,7 +48,7 @@ VALUES ($1, $2, $3, $4)
 INSERT INTO desk.payment (payment_method_type_id, booking_id, amount, card_last4)
 VALUES ($1, $2, $3, $4)
 
--- flush 8 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT booking.booking_id, booking.dormitory_id, booking.primary_guest_id, booking.booking_status_type_id, booking.booking_channel_type_id, booking.stay, booking.reference_code, booking.created_at, booking.updated_at, dormitory.dormitory_id, dormitory.region_id, dormitory.code, dormitory.name, dormitory.city, dormitory.country, dormitory.timezone, dormitory.check_in, dormitory.check_out, dormitory.city_tax, dormitory.opened_on, lead.guest_id, lead.public_id, lead.email, lead.first_name, lead.last_name, lead.full_name, lead.species_type_id, lead.phone, lead.country, lead.birth_date, lead.loyalty_tier_type_id, lead.peanut_points, lead.reinforced_floor, lead.extra_peanuts, lead.mud_bath_access, lead.pillow, lead.marketing_opt_in, lead.created_at, room.room_id, room.dormitory_id, room.number, room.floor, room.room_category_type_id, room.max_weight_kg, room.max_guests, room.amenities, room.out_of_service, _inc_companions.items, _inc_payments.items
 FROM desk.booking
@@ -69,7 +69,7 @@ CROSS JOIN LATERAL (
 ) AS _inc_payments
 ORDER BY booking.reference_code ASC
 
--- flush 9 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT booking.booking_id, booking.dormitory_id, booking.primary_guest_id, booking.booking_status_type_id, booking.booking_channel_type_id, booking.stay, booking.reference_code, booking.created_at, booking.updated_at, dormitory.dormitory_id, dormitory.region_id, dormitory.code, dormitory.name, dormitory.city, dormitory.country, dormitory.timezone, dormitory.check_in, dormitory.check_out, dormitory.city_tax, dormitory.opened_on, lead.guest_id, lead.public_id, lead.email, lead.first_name, lead.last_name, lead.full_name, lead.species_type_id, lead.phone, lead.country, lead.birth_date, lead.loyalty_tier_type_id, lead.peanut_points, lead.reinforced_floor, lead.extra_peanuts, lead.mud_bath_access, lead.pillow, lead.marketing_opt_in, lead.created_at, room.room_id, room.dormitory_id, room.number, room.floor, room.room_category_type_id, room.max_weight_kg, room.max_guests, room.amenities, room.out_of_service, _inc_companions.items, _inc_payments.items
 FROM desk.booking
@@ -90,7 +90,7 @@ CROSS JOIN LATERAL (
 ) AS _inc_payments
 ORDER BY booking.reference_code ASC
 
--- flush 10 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 DELETE FROM desk.booking
 WHERE booking_id = $1

@@ -3,15 +3,15 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 26
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 DROP SCHEMA IF EXISTS cg CASCADE
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 CREATE SCHEMA IF NOT EXISTS cg
 
--- flush 3 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -191,7 +191,7 @@ CREATE INDEX IF NOT EXISTS ix__symbol_edge__provenance_type_id__trjpll
 -- [27]
 COMMIT
 
--- flush 4 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -202,30 +202,30 @@ ON CONFLICT (repo_key) DO UPDATE SET
   schema_version = $5
 RETURNING code_repo_id
 
--- flush 5 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 INSERT INTO cg.code_workspace (code_repo_id, name, is_base)
 VALUES ($1, $2, $3)
 ON CONFLICT (code_repo_id, name) DO UPDATE SET is_base = $4
 RETURNING code_workspace_id
 
--- flush 6 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 SELECT file_path, content_hash, is_tombstone
 FROM cg.graph_file
 WHERE code_workspace_id = $1
 
--- flush 7 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 DELETE FROM cg.symbol_edge
 WHERE code_workspace_id = $1 AND file_path = ANY($2)
 
--- flush 8 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 DELETE FROM cg.symbol_node
 WHERE code_workspace_id = $1 AND file_path = ANY($2)
 
--- flush 9 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 5 affected
 INSERT INTO cg.graph_file (code_workspace_id, file_path, language_type_id, content_hash, size_bytes, mtime_ns, is_tombstone, source_text)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7
@@ -239,7 +239,7 @@ ON CONFLICT (code_workspace_id, file_path) DO UPDATE SET
   is_tombstone = EXCLUDED.is_tombstone,
   source_text = EXCLUDED.source_text
 
--- flush 10 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 12 affected
 INSERT INTO cg.symbol_node (code_workspace_id, file_path, symbol_key, node_kind_type_id, language_type_id, name, qualified_name, signature, start_line, end_line, is_exported, metadata_json, cognitive_complexity, param_count, hotspot_score)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10, u.c11, u.c12, u.c13, u.c14
@@ -260,18 +260,18 @@ ON CONFLICT (code_workspace_id, symbol_key) DO UPDATE SET
   param_count = EXCLUDED.param_count,
   hotspot_score = EXCLUDED.hotspot_score
 
--- flush 11 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 21 affected
 INSERT INTO cg.symbol_edge (code_workspace_id, file_path, source_key, target_key, edge_kind_type_id, provenance_type_id, line, confidence, detail)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, ord)
 ORDER BY u.ord
 
--- flush 12 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 COMMIT
 
--- flush 13 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 21 rows
 SELECT symbol_edge.edge_kind_type_id
 FROM cg.symbol_edge
@@ -279,7 +279,7 @@ JOIN cg.code_workspace USING (code_workspace_id)
 JOIN cg.code_repo USING (code_repo_id)
 WHERE code_repo.repo_key = $1 AND code_workspace.name = $2
 
--- flush 14 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -288,42 +288,42 @@ VALUES ($1, $2, $3)
 ON CONFLICT (repo_key) DO UPDATE SET schema_version = $4
 RETURNING code_repo_id
 
--- flush 15 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 INSERT INTO cg.code_workspace (code_repo_id, name, is_base)
 VALUES ($1, $2, $3)
 ON CONFLICT (code_repo_id, name) DO UPDATE SET is_base = $4
 RETURNING code_workspace_id
 
--- flush 16 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 SELECT file_path, content_hash, is_tombstone
 FROM cg.graph_file
 WHERE code_workspace_id = $1
 
--- flush 17 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT code_workspace_id
 FROM cg.code_workspace
 WHERE code_repo_id = $1 AND name = $2
 
--- flush 18 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 5 rows
 SELECT file_path, content_hash, is_tombstone
 FROM cg.graph_file
 WHERE code_workspace_id = $1
 
--- flush 19 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 DELETE FROM cg.symbol_edge
 WHERE code_workspace_id = $1 AND file_path = ANY($2)
 
--- flush 20 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 DELETE FROM cg.symbol_node
 WHERE code_workspace_id = $1 AND file_path = ANY($2)
 
--- flush 21 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 affected
 INSERT INTO cg.graph_file (code_workspace_id, file_path, language_type_id, content_hash, size_bytes, mtime_ns, is_tombstone, source_text)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7
@@ -337,7 +337,7 @@ ON CONFLICT (code_workspace_id, file_path) DO UPDATE SET
   is_tombstone = EXCLUDED.is_tombstone,
   source_text = EXCLUDED.source_text
 
--- flush 22 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 affected
 INSERT INTO cg.symbol_node (code_workspace_id, file_path, symbol_key, node_kind_type_id, language_type_id, name, qualified_name, signature, start_line, end_line, is_exported, metadata_json, cognitive_complexity, param_count, hotspot_score)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10, u.c11, u.c12, u.c13, u.c14
@@ -358,18 +358,18 @@ ON CONFLICT (code_workspace_id, symbol_key) DO UPDATE SET
   param_count = EXCLUDED.param_count,
   hotspot_score = EXCLUDED.hotspot_score
 
--- flush 23 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 12 affected
 INSERT INTO cg.symbol_edge (code_workspace_id, file_path, source_key, target_key, edge_kind_type_id, provenance_type_id, line, confidence, detail)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, ord)
 ORDER BY u.ord
 
--- flush 24 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 COMMIT
 
--- flush 25 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 7 rows
 SELECT code_workspace.name, graph_file.file_path, graph_file.is_tombstone
 FROM cg.graph_file
@@ -378,7 +378,7 @@ JOIN cg.code_repo USING (code_repo_id)
 WHERE code_repo.repo_key = $1
 ORDER BY code_workspace.name ASC, graph_file.file_path ASC
 
--- flush 26 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 2 rows
 SELECT symbol_edge.edge_kind_type_id, symbol_node.qualified_name, symbol_edge.target_key
 FROM cg.symbol_edge

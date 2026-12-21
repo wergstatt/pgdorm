@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 -- round trips: 2
 
--- flush 1 · 1 RTT
+-- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -51,7 +51,7 @@ RETURNING
 -- [7]
 COMMIT
 
--- flush 2 · 1 RTT
+-- flush · 1 RTT
 -- [1] → 1 row
 SELECT count(*)
 FROM desk.guest
