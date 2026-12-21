@@ -151,11 +151,10 @@ SELECT rolname
 FROM pg_catalog.pg_roles
 WHERE rolname = ANY($1)
 ORDER BY rolname ASC
--- [2] → 2 rows
-SELECT pg_roles.rolname, pg_namespace.nspname, pg_catalog.has_schema_privilege(pg_roles.oid, pg_namespace.oid, $1), pg_catalog.has_schema_privilege(pg_roles.oid, pg_namespace.oid, $2)
-FROM pg_catalog.pg_roles
-CROSS JOIN pg_catalog.pg_namespace
-WHERE pg_roles.rolname = ANY($3) AND pg_namespace.nspname = ANY($4)
+-- [2] → 1 row
+SELECT nspname, cast(nspacl AS TEXT[])
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
 -- [3] → 6 rows
 SELECT pg_roles.rolname, pg_namespace.nspname, pg_class.relname, pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $1), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $2), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $3), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $4), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $5), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $6), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $7)
 FROM pg_catalog.pg_roles
