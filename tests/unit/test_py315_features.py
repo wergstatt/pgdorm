@@ -1,7 +1,10 @@
 """Unit tests verifying Python 3.15+ native features adopted by pgdorm."""
 
+import os
 import subprocess
 import sys
+
+import pytest
 
 import pgdorm as pg
 from pgdorm.migrate import SchemaSnapshot
@@ -31,39 +34,48 @@ def test_typeform_param_preserves_union_and_generic_pg_types() -> None:
     assert p_tags.pg_type == "text[]"
 
 
-def test_lazy_imports_defer_pydantic_and_optional_runtime_modules() -> None:
-    code = (
-        "import sys, pgdorm\n"
-        "assert 'pydantic' not in sys.modules, 'pydantic was imported eagerly'\n"
-        "assert 'pydantic_core' not in sys.modules, 'pydantic_core was imported eagerly'\n"
-        "assert 'pgdorm.runtime._pool._doctor' not in sys.modules, '_doctor was imported eagerly'\n"
-        "assert 'pgdorm.runtime._primitives._listen' not in sys.modules, "
-        "'_listen was imported eagerly'\n"
-        "assert 'pgdorm.runtime._sql_cov._sql_cov_export' not in sys.modules, "
-        "'_sql_cov_export was imported eagerly'\n"
+@pytest.mark.parametrize(
+    ("imported_module", "forbidden_modules"),
+    [
+        pytest.param(
+            "pgdorm",
+            (
+                "pydantic",
+                "pydantic_core",
+                "pgdorm.runtime._pool._doctor",
+                "pgdorm.runtime._primitives._listen",
+                "pgdorm.runtime._sql_cov._sql_cov_export",
+            ),
+            id="pgdorm",
+        ),
+        pytest.param(
+            "pgdorm.typing",
+            (
+                "pgdorm.migrate",
+                "pgdorm.runtime._primitives._listen",
+                "pgdorm.runtime._sql_cov._sql_cov_export",
+                "pydantic",
+                "pydantic_core",
+            ),
+            id="pgdorm_typing",
+        ),
+        pytest.param("pgdorm.testing", ("pytest",), id="pgdorm_testing"),
+        pytest.param("_pgdorm_pytest", ("pgdorm",), id="pytest11_shim"),
+    ],
+)
+def test_lazy_import_boundaries(
+    imported_module: str,
+    forbidden_modules: tuple[str, ...],
+) -> None:
+    checks = "\n".join(
+        f"assert {mod!r} not in sys.modules, {f'{mod} was imported eagerly by {imported_module}'!r}"
+        for mod in forbidden_modules
     )
+    code = f"import importlib, sys\nimportlib.import_module({imported_module!r})\n{checks}\n"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_", "COVERAGE_"))}
     res = subprocess.run(
         [sys.executable, "-c", code],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, res.stderr
-
-
-def test_lazy_imports_defer_migrate_and_pydantic_on_pgdorm_typing_import() -> None:
-    code = (
-        "import sys, pgdorm.typing\n"
-        "assert 'pgdorm.migrate' not in sys.modules, 'pgdorm.migrate was imported eagerly'\n"
-        "assert 'pgdorm.runtime._primitives._listen' not in sys.modules, "
-        "'_listen was imported eagerly'\n"
-        "assert 'pgdorm.runtime._sql_cov._sql_cov_export' not in sys.modules, "
-        "'_sql_cov_export was imported eagerly'\n"
-        "assert 'pydantic' not in sys.modules, 'pydantic was imported eagerly'\n"
-        "assert 'pydantic_core' not in sys.modules, 'pydantic_core was imported eagerly'\n"
-    )
-    res = subprocess.run(
-        [sys.executable, "-c", code],
+        env=env,
         capture_output=True,
         text=True,
         check=False,

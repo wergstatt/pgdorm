@@ -1,5 +1,3 @@
-import subprocess
-import sys
 from dataclasses import dataclass
 from typing import Self
 
@@ -19,22 +17,6 @@ from pydantic import (
 from pgdorm.query import compile_pydantic_tuple_validator
 
 pytestmark = pytest.mark.unit
-
-
-def test_import_pgdorm_keeps_pydantic_lazy() -> None:
-    res = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import sys, pgdorm; "
-            "assert 'pydantic' not in sys.modules; "
-            "assert 'pydantic_core' not in sys.modules",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, res.stderr
 
 
 def test_compile_pydantic_tuple_validator_fast_paths_and_caching() -> None:

@@ -1,8 +1,6 @@
 """Unit tests for the `pgdorm.testing` SQL branch coverage plugin and combine helper."""
 
 import importlib
-import subprocess
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
@@ -30,20 +28,6 @@ from tests.unit.testing._plugin_helpers import (
     _PluginProto,
     _sample_report,
 )
-
-
-def test_testing_import_does_not_load_pytest() -> None:
-    res = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import sys, pgdorm.testing; assert 'pytest' not in sys.modules",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, res.stderr
 
 
 def test_sql_coverage_context_manager_and_exports() -> None:
@@ -268,20 +252,6 @@ def test_fail_on_unprobeable_plugin_and_combine_cli(
     _, _, fail_msg = combine_sql_coverage([p_unack], fail_under=100.0, fail_on_unprobeable=True)
     assert fail_msg is not None
     assert "--fail-on-unprobeable" in fail_msg
-
-
-def test_pytest11_shim_does_not_import_pgdorm_eagerly() -> None:
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import sys, _pgdorm_pytest; assert 'pgdorm' not in sys.modules",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr
 
 
 def test_normalize_sql_for_docs_parameterized_schema_patterns() -> None:

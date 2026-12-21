@@ -5,10 +5,25 @@ from decimal import Decimal
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import DoorEvent, Guest, GuestReview, Species, StageGuestFeed
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
+
+
+def _guest_merge_from_feeds(feeds: list[StageGuestFeed]) -> pgt.Merge[Guest, StageGuestFeed]:
+    return (
+        pg.merge(Guest)
+        .using_rows(feeds)
+        .on(Guest.email)
+        .when_matched_update(first_name=StageGuestFeed.first_name)
+        .when_not_matched_insert(
+            email=StageGuestFeed.email,
+            first_name=StageGuestFeed.first_name,
+            last_name=StageGuestFeed.last_name,
+        )
+    )
 
 
 async def test_merge_on_never_parent_child_bulk_insert_1rtt(dorm_db: TestDB) -> None:
@@ -141,16 +156,9 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
         ),
     ]
     rows = await dorm_db.all(
-        pg.merge(Guest)
-        .using_rows(feeds)
-        .on(Guest.email)
-        .when_matched_update(first_name=StageGuestFeed.first_name)
-        .when_not_matched_insert(
-            email=StageGuestFeed.email,
-            first_name=StageGuestFeed.first_name,
-            last_name=StageGuestFeed.last_name,
+        _guest_merge_from_feeds(feeds).returning(
+            Guest.guest_id, StageGuestFeed.email, pg.merge_action()
         )
-        .returning(Guest.guest_id, StageGuestFeed.email, pg.merge_action())
     )
     by_email = {email: (gid, action) for gid, email, action in rows}
     assert by_email["existing@dorm.test"] == (existing.guest_id, "UPDATE")
@@ -271,23 +279,12 @@ async def test_merge_returning_qualified_overlapping_expressions_live(dorm_db: T
             species_type_id=Species.FOREST,
         ),
     ]
-    stmt = (
-        pg.merge(Guest)
-        .using_rows(feeds)
-        .on(Guest.email)
-        .when_matched_update(first_name=StageGuestFeed.first_name)
-        .when_not_matched_insert(
-            email=StageGuestFeed.email,
-            first_name=StageGuestFeed.first_name,
-            last_name=StageGuestFeed.last_name,
-        )
-        .returning(
-            pg.merge_action(),
-            pg.func(
-                "concat", Guest.first_name, pg.lit("/"), StageGuestFeed.first_name, returns=str
-            ).alias("name_pair"),
-            pg.func("upper", Guest.email, returns=str).alias("upper_email"),
-        )
+    stmt = _guest_merge_from_feeds(feeds).returning(
+        pg.merge_action(),
+        pg.func(
+            "concat", Guest.first_name, pg.lit("/"), StageGuestFeed.first_name, returns=str
+        ).alias("name_pair"),
+        pg.func("upper", Guest.email, returns=str).alias("upper_email"),
     )
     rows = await dorm_db.all(stmt)
     by_email = {upper_email: (action, pair) for action, pair, upper_email in rows}
