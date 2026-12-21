@@ -1,0 +1,524 @@
+"""Table-driven mutation-hardening contracts for RLS and table migration ops."""
+
+import pytest
+
+import pgdorm.migrate as pgm
+from pgdorm.migrate._plan import OperationDependency
+from pgdorm.migrate.enums import DependencyState
+
+pytestmark = pytest.mark.unit
+
+
+def _dep(
+    kind: str,
+    schema: str,
+    table: str,
+    name: str = "",
+    state: DependencyState = DependencyState.PRESENT,
+) -> OperationDependency:
+    return OperationDependency(kind=kind, schema=schema, table=table, name=name, state=state)
+
+
+def _col(name: str, pg_type: str = "bigint", *, primary_key: bool = False) -> pgm.ColumnSnapshot:
+    return pgm.ColumnSnapshot(
+        name=name, pg_type=pg_type, nullable=not primary_key, primary_key=primary_key
+    )
+
+
+def _base_tbl(name: str = "item", *, schema: str = "app") -> pgm.TableSnapshot:
+    return pgm.TableSnapshot(
+        name=name,
+        schema=schema,
+        columns=(_col(f"{name}_id", primary_key=True), _col("code", "text")),
+        primary_key_columns=(f"{name}_id",),
+    )
+
+
+@pytest.mark.parametrize(
+    ("op", "expected_hazards", "expected_provides", "expected_requires", "expected_steps"),
+    [
+        pytest.param(
+            pgm.EnableRls(table="app.item", force=False),
+            (),
+            frozenset({_dep("rls", "app", "item")}),
+            frozenset(
+                {
+                    _dep("table", "app", "item"),
+                    _dep("rbac_grants", "app", ""),
+                    _dep("rbac_grants", "app", "item"),
+                }
+            ),
+            (
+                (
+                    pgm.LockMode.ACCESS_EXCLUSIVE,
+                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    True,
+                    "ENABLE ROW LEVEL SECURITY",
+                ),
+            ),
+            id="enable-rls-unforced",
+        ),
+        pytest.param(
+            pgm.EnableRls(table="app.item", force=True),
+            (),
+            frozenset({_dep("rls", "app", "item"), _dep("rls_force", "app", "item")}),
+            frozenset(
+                {
+                    _dep("table", "app", "item"),
+                    _dep("rbac_grants", "app", ""),
+                    _dep("rbac_grants", "app", "item"),
+                }
+            ),
+            (
+                (
+                    pgm.LockMode.ACCESS_EXCLUSIVE,
+                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    True,
+                    "ENABLE ROW LEVEL SECURITY",
+                ),
+                (
+                    pgm.LockMode.ACCESS_EXCLUSIVE,
+                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    True,
+                    "FORCE ROW LEVEL SECURITY",
+                ),
+            ),
+            id="enable-rls-forced",
+        ),
+        pytest.param(
+            pgm.ForceRls(table="app.item", force=True),
+            (),
+            frozenset({_dep("rls_force", "app", "item")}),
+            frozenset(
+                {
+                    _dep("table", "app", "item"),
+                    _dep("rls", "app", "item"),
+                    _dep("rbac_grants", "app", ""),
+                    _dep("rbac_grants", "app", "item"),
+                }
+            ),
+            (
+                (
+                    pgm.LockMode.ACCESS_EXCLUSIVE,
+                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    True,
+                    "FORCE ROW LEVEL SECURITY",
+                ),
+            ),
+            id="force-rls-true",
+        ),
+        pytest.param(
+            pgm.ForceRls(table="app.item", force=False),
+            ((pgm.HazardLevel.BREAKING, "no_force_rls", "app.item"),),
+            frozenset({_dep("rls_force", "app", "item", state=DependencyState.ABSENT)}),
+            frozenset({_dep("table", "app", "item")}),
+            (
+                (
+                    pgm.LockMode.ACCESS_EXCLUSIVE,
+                    pgm.HazardLevel.BREAKING,
+                    True,
+                    "NO FORCE ROW LEVEL SECURITY",
+                ),
+            ),
+            id="force-rls-false",
+        ),
+        pytest.param(
+            pgm.DisableRls(table="app.item", no_force=True),
+            ((pgm.HazardLevel.BREAKING, "disable_rls", "app.item"),),
+            frozenset(
+                {
+                    _dep("rls", "app", "item", state=DependencyState.ABSENT),
+                    _dep("rls_force", "app", "item", state=DependencyState.ABSENT),
+                }
+            ),
+            frozenset(
+                {
+                    _dep("table", "app", "item"),
+                    _dep("policy", "app", "item", state=DependencyState.ABSENT),
+                }
+            ),
+            (
+                (
+                    pgm.LockMode.ACCESS_EXCLUSIVE,
+                    pgm.HazardLevel.BREAKING,
+                    True,
+                    "NO FORCE ROW LEVEL SECURITY",
+                ),
+                (
+                    pgm.LockMode.ACCESS_EXCLUSIVE,
+                    pgm.HazardLevel.BREAKING,
+                    True,
+                    "DISABLE ROW LEVEL SECURITY",
+                ),
+            ),
+            id="disable-rls-with-no-force",
+        ),
+        pytest.param(
+            pgm.DisableRls(table="app.item", no_force=False),
+            ((pgm.HazardLevel.BREAKING, "disable_rls", "app.item"),),
+            frozenset({_dep("rls", "app", "item", state=DependencyState.ABSENT)}),
+            frozenset(
+                {
+                    _dep("table", "app", "item"),
+                    _dep("policy", "app", "item", state=DependencyState.ABSENT),
+                }
+            ),
+            (
+                (
+                    pgm.LockMode.ACCESS_EXCLUSIVE,
+                    pgm.HazardLevel.BREAKING,
+                    True,
+                    "DISABLE ROW LEVEL SECURITY",
+                ),
+            ),
+            id="disable-rls-keep-force",
+        ),
+        pytest.param(
+            pgm.DropPolicy(table="app.item", name="p_read", if_exists=True),
+            ((pgm.HazardLevel.BREAKING, "drop_policy", "app.item"),),
+            frozenset(
+                {
+                    _dep("policy", "app", "item", "p_read", DependencyState.ABSENT),
+                    _dep("policy", "app", "item", state=DependencyState.ABSENT),
+                }
+            ),
+            frozenset(
+                {
+                    _dep("table", "app", "item"),
+                    _dep("rbac_grants", "app", ""),
+                    _dep("rbac_grants", "app", "item"),
+                }
+            ),
+            (
+                (
+                    pgm.LockMode.ACCESS_EXCLUSIVE,
+                    pgm.HazardLevel.BREAKING,
+                    True,
+                    "DROP POLICY IF EXISTS p_read ON app.item",
+                ),
+            ),
+            id="drop-policy-if-exists",
+        ),
+        pytest.param(
+            pgm.DropPolicy(table="app.item", name="p_read", if_exists=False),
+            ((pgm.HazardLevel.BREAKING, "drop_policy", "app.item"),),
+            frozenset(
+                {
+                    _dep("policy", "app", "item", "p_read", DependencyState.ABSENT),
+                    _dep("policy", "app", "item", state=DependencyState.ABSENT),
+                }
+            ),
+            frozenset(
+                {
+                    _dep("table", "app", "item"),
+                    _dep("rbac_grants", "app", ""),
+                    _dep("rbac_grants", "app", "item"),
+                }
+            ),
+            (
+                (
+                    pgm.LockMode.ACCESS_EXCLUSIVE,
+                    pgm.HazardLevel.BREAKING,
+                    True,
+                    "DROP POLICY p_read ON app.item",
+                ),
+            ),
+            id="drop-policy-strict",
+        ),
+    ],
+)
+def test_rls_ops_hazards_dependencies_and_steps(
+    op: pgm.MigrationOp,
+    expected_hazards: tuple[tuple[pgm.HazardLevel, str, str], ...],
+    expected_provides: frozenset[OperationDependency],
+    expected_requires: frozenset[OperationDependency],
+    expected_steps: tuple[tuple[pgm.LockMode, pgm.HazardLevel, bool, str], ...],
+) -> None:
+    assert tuple((h.level, h.code, h.table) for h in op.hazards(is_new_table=False)) == (
+        expected_hazards
+    )
+    assert op.provides("app") == expected_provides
+    assert op.requires("app", known_cols_by_table={}) == expected_requires
+    plan = pgm.compile_plan((op,), schema="app")
+    assert len(plan.steps) == len(expected_steps)
+    for step, (lock, h_lvl, retry, sql_frag) in zip(plan.steps, expected_steps, strict=True):
+        assert step.lock_mode is lock
+        assert step.hazard_level is h_lvl
+        assert step.retry_on_lock_timeout is retry
+        assert step.sql is not None
+        assert sql_frag in step.sql
+
+
+@pytest.mark.parametrize(
+    (
+        "op",
+        "expected_hazards",
+        "expected_provides",
+        "expected_requires",
+        "expected_step",
+    ),
+    [
+        pytest.param(
+            pgm.CreateSchema(schema="billing", if_not_exists=False),
+            (),
+            frozenset({_dep("schema", "billing", "")}),
+            frozenset({_dep("cluster_roles", "", "")}),
+            (pgm.LockMode.NONE, pgm.HazardLevel.SAFE, True, False, "CREATE SCHEMA billing"),
+            id="create-schema-strict",
+        ),
+        pytest.param(
+            pgm.DropSchema(schema="billing", if_exists=False, cascade=True),
+            ((pgm.HazardLevel.DESTRUCTIVE, "drop_schema", None),),
+            frozenset(),
+            frozenset(),
+            (
+                pgm.LockMode.ACCESS_EXCLUSIVE,
+                pgm.HazardLevel.DESTRUCTIVE,
+                True,
+                True,
+                "DROP SCHEMA billing CASCADE",
+            ),
+            id="drop-schema-cascade",
+        ),
+        pytest.param(
+            pgm.DropTable(table="item", schema="app", cascade=True),
+            ((pgm.HazardLevel.DESTRUCTIVE, "drop_table", "item"),),
+            frozenset({_dep("table", "app", "item", state=DependencyState.ABSENT)}),
+            frozenset({_dep("incoming_fk", "app", "item", state=DependencyState.ABSENT)}),
+            (
+                pgm.LockMode.ACCESS_EXCLUSIVE,
+                pgm.HazardLevel.DESTRUCTIVE,
+                True,
+                True,
+                "DROP TABLE IF EXISTS app.item CASCADE",
+            ),
+            id="drop-table-cascade",
+        ),
+        pytest.param(
+            pgm.RenameTable(old_name="old_item", new_name="new_item", schema="app"),
+            ((pgm.HazardLevel.BREAKING, "rename_table", "old_item"),),
+            frozenset(
+                {
+                    _dep("table", "app", "old_item", state=DependencyState.ABSENT),
+                    _dep("table", "app", "new_item"),
+                }
+            ),
+            frozenset(),
+            (
+                pgm.LockMode.ACCESS_EXCLUSIVE,
+                pgm.HazardLevel.BREAKING,
+                True,
+                True,
+                "ALTER TABLE app.old_item\n  RENAME TO new_item",
+            ),
+            id="rename-table",
+        ),
+        pytest.param(
+            pgm.RenameConstraint(table="app.item", old_name="ck_a", new_name="ck_b"),
+            (),
+            frozenset(
+                {
+                    _dep("constraint", "app", "item", "ck_a", DependencyState.ABSENT),
+                    _dep("constraint", "app", "item", "ck_b"),
+                }
+            ),
+            frozenset({_dep("table", "app", "item")}),
+            (
+                pgm.LockMode.ACCESS_EXCLUSIVE,
+                pgm.HazardLevel.LOCK_SENSITIVE,
+                True,
+                True,
+                "ALTER TABLE app.item\n  RENAME CONSTRAINT ck_a TO ck_b",
+            ),
+            id="rename-constraint",
+        ),
+        pytest.param(
+            pgm.RenameIndex(table="app.item", old_name="ix_a", new_name="ix_b"),
+            (),
+            frozenset(
+                {
+                    _dep("index", "app", "item", "ix_a", DependencyState.ABSENT),
+                    _dep("index", "app", "item", "ix_b"),
+                }
+            ),
+            frozenset({_dep("table", "app", "item")}),
+            (
+                pgm.LockMode.ACCESS_EXCLUSIVE,
+                pgm.HazardLevel.LOCK_SENSITIVE,
+                True,
+                True,
+                "ALTER INDEX app.ix_a\n  RENAME TO ix_b",
+            ),
+            id="rename-index",
+        ),
+        pytest.param(
+            pgm.RenameColumn(table="item", schema="app", old_name="old_c", new_name="new_c"),
+            ((pgm.HazardLevel.BREAKING, "rename_column", "item"),),
+            frozenset(
+                {
+                    _dep("col", "app", "item", "old_c", DependencyState.ABSENT),
+                    _dep("col", "app", "item", "new_c"),
+                }
+            ),
+            frozenset(),
+            (
+                pgm.LockMode.ACCESS_EXCLUSIVE,
+                pgm.HazardLevel.BREAKING,
+                True,
+                True,
+                "ALTER TABLE app.item\n  RENAME COLUMN old_c TO new_c",
+            ),
+            id="rename-column",
+        ),
+        pytest.param(
+            pgm.RepackTable(table="app.item", concurrently=True, using_index="ix_a", analyze=True),
+            (),
+            frozenset(),
+            frozenset(),
+            (
+                pgm.LockMode.SHARE_UPDATE_EXCLUSIVE,
+                pgm.HazardLevel.SAFE,
+                False,
+                False,
+                "REPACK (CONCURRENTLY, ANALYZE) app.item USING INDEX ix_a",
+            ),
+            id="repack-concurrently",
+        ),
+        pytest.param(
+            pgm.RepackTable(table="app.item", concurrently=False),
+            (),
+            frozenset(),
+            frozenset(),
+            (
+                pgm.LockMode.ACCESS_EXCLUSIVE,
+                pgm.HazardLevel.LOCK_SENSITIVE,
+                False,
+                False,
+                "REPACK app.item",
+            ),
+            id="repack-blocking",
+        ),
+    ],
+)
+def test_table_ops_hazards_dependencies_and_steps(
+    op: pgm.MigrationOp,
+    expected_hazards: tuple[tuple[pgm.HazardLevel, str, str | None], ...],
+    expected_provides: frozenset[OperationDependency],
+    expected_requires: frozenset[OperationDependency],
+    expected_step: tuple[pgm.LockMode, pgm.HazardLevel, bool, bool, str],
+) -> None:
+    expected_lock, expected_step_hazard, expected_transactional, expected_retry, sql_frag = (
+        expected_step
+    )
+    assert tuple((h.level, h.code, h.table) for h in op.hazards(is_new_table=False)) == (
+        expected_hazards
+    )
+    assert op.provides("app") == expected_provides
+    assert op.requires("app", known_cols_by_table={}) == expected_requires
+    plan = pgm.compile_plan((op,), schema="app")
+    assert len(plan.steps) == 1
+    step = plan.steps[0]
+    assert step.lock_mode is expected_lock
+    assert step.hazard_level is expected_step_hazard
+    assert step.transactional is expected_transactional
+    assert step.retry_on_lock_timeout is expected_retry
+    assert step.sql is not None
+    assert sql_frag in step.sql
+
+
+def test_create_table_target_provides_requires_and_long_ident_hazards() -> None:
+    fk_parent = pgm.FkSnapshot(
+        name="fk_item_parent",
+        columns=("parent_id",),
+        ref_schema="core",
+        ref_table="parent",
+        ref_columns=("parent_id",),
+    )
+    tq = pgm.TemporalSnapshot(
+        name="tq_item_span", columns=("code",), range_column="span", is_primary_key=False
+    )
+    tbl = pgm.TableSnapshot(
+        name="child",
+        schema="app",
+        columns=(_col("child_id", primary_key=True), _col("parent_id"), _col("code", "text")),
+        primary_key_columns=("child_id",),
+        unique_constraints=(pgm.UniqueSnapshot(name="uq_child_code", columns=("code",)),),
+        temporal_constraints=(tq,),
+        foreign_keys=(
+            fk_parent,
+            pgm.FkSnapshot(
+                name="fk_deferred",
+                columns=("parent_id",),
+                ref_schema="core",
+                ref_table="other",
+                ref_columns=("other_id",),
+            ),
+            pgm.FkSnapshot(
+                name="fk_self",
+                columns=("parent_id",),
+                ref_schema="app",
+                ref_table="child",
+                ref_columns=("child_id",),
+            ),
+        ),
+        indexes=(pgm.IndexSnapshot(name="ix_child_code", columns=("code",)),),
+    )
+    op = pgm.CreateTable(table=tbl, defer_fks=("fk_deferred",))
+    assert op.target_table == "app.child"
+    assert pgm.CreateTable(table=_base_tbl("bare", schema="")).target_table == "bare"
+    assert op.provides("app") == frozenset(
+        {
+            _dep("table", "app", "child"),
+            _dep("schema_tables", "app", ""),
+            _dep("all_tables", "", ""),
+            _dep("col", "app", "child", "child_id"),
+            _dep("col", "app", "child", "parent_id"),
+            _dep("col", "app", "child", "code"),
+            _dep("unique", "app", "child", "child_id"),
+            _dep("unique", "app", "child", "code"),
+            _dep("unique", "app", "child", "code,span"),
+        }
+    )
+    assert op.requires("app", known_cols_by_table={}) == frozenset(
+        {
+            _dep("extensions", "", ""),
+            _dep("schema", "app", ""),
+            _dep("table", "app", "child", state=DependencyState.ABSENT),
+            _dep("table", "core", "parent"),
+            _dep("col", "core", "parent", "parent_id"),
+            _dep("unique", "core", "parent", "parent_id"),
+        }
+    )
+    plan = pgm.compile_plan((op,), schema="app")
+    assert len(plan.steps) == 2
+    assert all(
+        s.lock_mode is pgm.LockMode.ACCESS_EXCLUSIVE
+        and s.hazard_level is pgm.HazardLevel.SAFE
+        and s.retry_on_lock_timeout is False
+        for s in plan.steps
+    )
+    assert plan.steps[0].sql is not None
+    assert "fk_deferred" not in plan.steps[0].sql
+    assert "fk_item_parent" in plan.steps[0].sql
+
+    long_t = "t" * 64
+    assert [
+        (h.level, h.code, h.table)
+        for h in pgm.CreateTable(table=_base_tbl(long_t, schema="app")).hazards(is_new_table=True)
+    ] == [(pgm.HazardLevel.BREAKING, "identifier_too_long", long_t)]
+    assert [
+        (h.level, h.code, h.table)
+        for h in pgm.RenameTable(old_name="a", new_name=long_t).hazards(is_new_table=False)
+    ] == [
+        (pgm.HazardLevel.BREAKING, "identifier_too_long", "a"),
+        (pgm.HazardLevel.BREAKING, "rename_table", "a"),
+    ]
+    assert [
+        (h.level, h.code, h.table)
+        for h in pgm.RenameColumn(table="app.a", old_name="x", new_name=long_t).hazards(
+            is_new_table=False
+        )
+    ] == [
+        (pgm.HazardLevel.BREAKING, "identifier_too_long", "app.a"),
+        (pgm.HazardLevel.BREAKING, "rename_column", "app.a"),
+    ]
