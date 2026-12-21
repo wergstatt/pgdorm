@@ -1,13 +1,18 @@
 """Worker runners for PostgreSQL-native benchmarks."""
 
 import asyncio
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urlparse
 
 from bench.base import OrmAdapter
 from bench.dataset import ScaleConfig, make_events
 from bench.metrics import measure_memory, measure_work
-from bench.pg_native_dataset import make_get_or_create_dataset, make_job_tasks
+from bench.pg_native_dataset import (
+    make_get_or_create_dataset,
+    make_job_tasks,
+    make_latest_tariff_dataset,
+)
 from bench.proxy import PgWireProxy, WireStats, rewrite_dsn_for_proxy
 from bench.server_counters import ServerProbes
 from bench.stay_graph import BookingStatus, make_stay_graph_dataset
@@ -205,15 +210,41 @@ async def run_nested_m2m_api(
     return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
 
 
+async def run_distinct_on_latest(
+    adapter: OrmAdapter, dsn: str, schema: str, cfg: ScaleConfig, probes: ServerProbes
+) -> dict[str, Any]:
+    quotes, expected = make_latest_tariff_dataset(cfg.distinct_sites, cfg.distinct_quotes_per_site)
+    await adapter.clear_tariff_data()
+    await adapter.seed_tariff_quotes(quotes)
+
+    def verify(rows: Any) -> None:
+        got = [(int(r.site_num), Decimal(r.nightly_rate)) for r in rows]
+        assert got == expected, f"distinct_on_latest mismatch: got {len(got)} vs {len(expected)}"
+
+    work_d, mem_d = await _run_pair(
+        adapter,
+        "distinct_on_latest",
+        adapter.query_latest_tariffs,
+        probes,
+        cfg,
+        rows=len(expected),
+        verify=verify,
+    )
+    wire = await _wire_with_setup(adapter, dsn, schema, None, lambda a: a.query_latest_tariffs())
+    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+
+
 PG_NATIVE_SCENARIO_NAMES: tuple[str, ...] = (
     "copy_ingest",
     "get_or_create_batch",
     "work_queue_claim",
     "nested_m2m_api",
+    "distinct_on_latest",
 )
 PG_NATIVE_RUNNERS = {
     "copy_ingest": run_copy_ingest,
     "get_or_create_batch": run_get_or_create_batch,
     "work_queue_claim": run_work_queue_claim,
     "nested_m2m_api": run_nested_m2m_api,
+    "distinct_on_latest": run_distinct_on_latest,
 }

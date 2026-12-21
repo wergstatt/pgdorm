@@ -1,14 +1,27 @@
 """PostgreSQL-native expansion benchmarks mixin for SQLModel."""
 
 from collections.abc import Sequence
+from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy import BigInteger, Column, ForeignKey, Index, delete, insert, update
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Numeric,
+    delete,
+    insert,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import joinedload, selectinload
 from sqlmodel import Field, SQLModel, col, select
 
+from bench.adapters._sa_base import PG_MAX_PARAMS
 from bench.adapters.pg_native_sa import (
     SaBookingM2mOut,
     _BookingCoreOut,
@@ -17,9 +30,18 @@ from bench.adapters.pg_native_sa import (
     _PaymentOut,
     _RoomOut,
 )
-from bench.adapters.stay_sqlmodel import SmBooking, SmGuest, SmRoom, SmRoomAssignment
+from bench.adapters.stay_sqlmodel import (
+    SmBooking,
+    SmGuest,
+    SmRoom,
+    SmRoomAssignment,
+)
 from bench.dataset import FeedItemInput
-from bench.pg_native_dataset import JobTaskInput, make_booking_companions
+from bench.pg_native_dataset import (
+    JobTaskInput,
+    TariffQuoteInput,
+    make_booking_companions,
+)
 from bench.stay_graph import BookingStatus
 
 
@@ -34,6 +56,18 @@ class SmJobTask(SQLModel, table=True):
     payload: str
     claimed_by: str | None = None
     state_code: int = 0
+
+
+class SmTariffQuote(SQLModel, table=True):
+    __tablename__ = "tariff_quote"
+    __table_args__ = (Index("idx_sm_tariff_quote_site_eff", "site_num", "effective_at"),)
+
+    tariff_quote_id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
+    site_num: int
+    effective_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    nightly_rate: Decimal = Field(sa_column=Column(Numeric(10, 2), nullable=False))
 
 
 class SmBookingCompanion(SQLModel, table=True):
@@ -198,3 +232,33 @@ class SmNativeMixin:
             )
             for b in bookings
         ]
+
+    async def clear_tariff_data(self) -> None:
+        assert self._session_factory is not None
+        async with self._session_factory() as s, s.begin():
+            await s.execute(delete(SmTariffQuote))
+
+    async def seed_tariff_quotes(self, quotes: list[TariffQuoteInput]) -> None:
+        assert self._session_factory is not None
+        q_dicts = [
+            {
+                "site_num": q.site_num,
+                "effective_at": q.effective_at,
+                "nightly_rate": q.nightly_rate,
+            }
+            for q in quotes
+        ]
+        chunk = PG_MAX_PARAMS // 3
+        async with self._session_factory() as s, s.begin():
+            for i in range(0, len(q_dicts), chunk):
+                await s.execute(insert(SmTariffQuote), q_dicts[i : i + chunk])
+
+    async def query_latest_tariffs(self) -> Sequence[Any]:
+        assert self._session_factory is not None
+        stmt = (
+            select(SmTariffQuote)
+            .distinct(col(SmTariffQuote.site_num))
+            .order_by(col(SmTariffQuote.site_num), col(SmTariffQuote.effective_at).desc())
+        )
+        async with self._session_factory() as s:
+            return list((await s.exec(stmt)).all())

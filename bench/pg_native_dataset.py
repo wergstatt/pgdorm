@@ -1,9 +1,12 @@
 """Deterministic datasets for PostgreSQL-native benchmarks."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from bench.dataset import FeedItemInput
+
+PG_NATIVE_BASE_TS = datetime(2026, 7, 1, 0, 0, 0, tzinfo=UTC)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -11,6 +14,13 @@ class JobTaskInput:
     queue_name: str
     payload: str
     state_code: int = 0
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TariffQuoteInput:
+    site_num: int
+    effective_at: datetime
+    nightly_rate: Decimal
 
 
 def make_get_or_create_dataset(
@@ -52,6 +62,25 @@ def make_job_tasks(n: int, *, queue_name: str = "housekeeping") -> list[JobTaskI
         )
         for i in range(n)
     ]
+
+
+def make_latest_tariff_dataset(
+    n_sites: int,
+    quotes_per_site: int,
+) -> tuple[list[TariffQuoteInput], list[tuple[int, Decimal]]]:
+    """Build historical tariff quotes per site and the expected latest rate per site."""
+    quotes: list[TariffQuoteInput] = []
+    expected: list[tuple[int, Decimal]] = []
+    for d in range(n_sites):
+        site_num = d + 1
+        last_rate = Decimal("0.00")
+        for q in range(quotes_per_site):
+            ts = PG_NATIVE_BASE_TS + timedelta(minutes=q * 60 + d)
+            rate = Decimal(f"{80 + (d * 3 + q) % 120}.{(q * 13) % 100:02d}")
+            quotes.append(TariffQuoteInput(site_num=site_num, effective_at=ts, nightly_rate=rate))
+            last_rate = rate
+        expected.append((site_num, last_rate))
+    return quotes, expected
 
 
 def make_booking_companions(

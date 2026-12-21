@@ -1,7 +1,7 @@
 use crate::dataset::{
     BookingInput, ChargeInput, EventInput, FeedItemInput, StayGraphDataset, TenantItemInput,
 };
-use crate::measure_pg_native::JobTaskInput;
+use crate::measure_pg_native::{JobTaskInput, TariffQuoteInput};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +32,10 @@ pub struct ScaleSpec {
     pub queue_tasks: usize,
     #[serde(default)]
     pub queue_claim_batch: usize,
+    #[serde(default)]
+    pub distinct_sites: usize,
+    #[serde(default)]
+    pub distinct_quotes_per_site: usize,
     pub warmup: usize,
     pub repeats: usize,
 }
@@ -124,6 +128,11 @@ pub enum Request {
         companions_per_booking: usize,
     },
     LoadNestedM2mBookings,
+    ClearTariffData,
+    SeedTariffQuotes {
+        quotes: Vec<TariffQuoteInput>,
+    },
+    QueryLatestTariffs,
     MeasureScenario {
         scenario: String,
         scale: ScaleSpec,

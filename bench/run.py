@@ -240,6 +240,8 @@ def _run_suite(
             "get_or_create_batch": cfg.get_or_create_batch,
             "queue_tasks": cfg.queue_tasks,
             "queue_claim_batch": cfg.queue_claim_batch,
+            "distinct_sites": cfg.distinct_sites,
+            "distinct_quotes_per_site": cfg.distinct_quotes_per_site,
             "batch_sizes": list(cfg.batch_sizes),
             "in_list_sizes": list(cfg.in_list_sizes),
             "warmup": warmup if warmup is not None else cfg.warmup,

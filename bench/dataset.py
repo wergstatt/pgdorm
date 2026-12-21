@@ -29,6 +29,8 @@ class ScaleConfig:
     get_or_create_batch: int
     queue_tasks: int
     queue_claim_batch: int
+    distinct_sites: int
+    distinct_quotes_per_site: int
     batch_sizes: tuple[int, ...]
     in_list_sizes: tuple[int, ...]
     warmup: int
@@ -59,6 +61,8 @@ SCALES: dict[str, ScaleConfig] = {
         get_or_create_batch=100,
         queue_tasks=100,
         queue_claim_batch=10,
+        distinct_sites=100,
+        distinct_quotes_per_site=20,
         batch_sizes=(10, 23, 50, 80, 120),
         in_list_sizes=(3, 11, 25, 60, 100),
         warmup=1,
@@ -87,6 +91,8 @@ SCALES: dict[str, ScaleConfig] = {
         get_or_create_batch=500,
         queue_tasks=500,
         queue_claim_batch=10,
+        distinct_sites=1_000,
+        distinct_quotes_per_site=20,
         batch_sizes=(10, 37, 100, 250, 500),
         in_list_sizes=(3, 17, 50, 120, 300),
         warmup=2,

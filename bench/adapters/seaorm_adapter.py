@@ -20,7 +20,7 @@ from bench.dataset import (
     ScaleConfig,
     TenantItemInput,
 )
-from bench.pg_native_dataset import JobTaskInput
+from bench.pg_native_dataset import JobTaskInput, TariffQuoteInput
 from bench.server_counters import ServerInstructionReader
 from bench.stay_graph import StayGraphDataset
 
@@ -85,6 +85,8 @@ def _scale_to_dict(cfg: ScaleConfig) -> dict[str, Any]:
         "get_or_create_batch": cfg.get_or_create_batch,
         "queue_tasks": cfg.queue_tasks,
         "queue_claim_batch": cfg.queue_claim_batch,
+        "distinct_sites": cfg.distinct_sites,
+        "distinct_quotes_per_site": cfg.distinct_quotes_per_site,
         "warmup": cfg.warmup,
         "repeats": cfg.repeats,
     }
@@ -185,6 +187,12 @@ def _stay_dataset_payload(ds: StayGraphDataset) -> dict[str, Any]:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _StubAmount:
     amount: Decimal
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _StubTariffQuote:
+    site_num: int
+    nightly_rate: Decimal
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -524,3 +532,25 @@ class SeaOrmAdapter(OrmAdapter):
     async def load_nested_m2m_bookings(self) -> Sequence[Any]:
         n = int(await self._rpc({"op": "load_nested_m2m_bookings"}))
         return range(n)
+
+    async def clear_tariff_data(self) -> None:
+        await self._rpc({"op": "clear_tariff_data"})
+
+    async def seed_tariff_quotes(self, quotes: list[TariffQuoteInput]) -> None:
+        await self._rpc(
+            {
+                "op": "seed_tariff_quotes",
+                "quotes": [
+                    {
+                        "site_num": q.site_num,
+                        "effective_at": q.effective_at.isoformat(),
+                        "nightly_rate": str(q.nightly_rate),
+                    }
+                    for q in quotes
+                ],
+            }
+        )
+
+    async def query_latest_tariffs(self) -> Sequence[Any]:
+        rows = await self._rpc({"op": "query_latest_tariffs"})
+        return [_StubTariffQuote(site_num=int(s), nightly_rate=Decimal(str(r))) for s, r in rows]

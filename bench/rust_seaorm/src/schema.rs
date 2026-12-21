@@ -1,10 +1,10 @@
 use crate::dataset::{
     BookingInput, ChargeInput, FeedItemInput, RLS_ROLE, StayGraphDataset, TenantItemInput,
 };
+use crate::entities::pg_native::{booking_companion, job_task, tariff_quote};
 use crate::entities::core::{
     checkout_booking, checkout_charge, door_event, front_desk_note, rate_feed,
 };
-use crate::entities::pg_native::{booking_companion, job_task};
 use crate::entities::stay::{
     booking, charge, dormitory, guest, payment, region, room, room_assignment,
 };
@@ -63,6 +63,7 @@ pub async fn setup_schema(db: &DatabaseConnection, schema: &str) -> Result<(), S
         sc.create_table_from_entity(charge::Entity),
         sc.create_table_from_entity(payment::Entity),
         sc.create_table_from_entity(job_task::Entity),
+        sc.create_table_from_entity(tariff_quote::Entity),
         sc.create_table_from_entity(booking_companion::Entity),
     ];
     for create_tbl in stmts {
@@ -82,6 +83,9 @@ pub async fn setup_schema(db: &DatabaseConnection, schema: &str) -> Result<(), S
         format!("CREATE INDEX idx_payment_booking ON {q_schema}.payment (booking_id)"),
         format!(
             "CREATE INDEX idx_job_task_queue ON {q_schema}.job_task (queue_name, state_code, job_task_id)"
+        ),
+        format!(
+            "CREATE INDEX idx_tariff_quote_site_eff ON {q_schema}.tariff_quote (site_num, effective_at DESC)"
         ),
         format!(
             "CREATE INDEX idx_booking_companion_booking ON {q_schema}.booking_companion (booking_id)"

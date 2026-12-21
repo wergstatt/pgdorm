@@ -1,14 +1,28 @@
 """PostgreSQL-native expansion benchmarks mixin for SQLAlchemy 2."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import BigInteger, ForeignKey, Index, Integer, Text, delete, insert, select, update
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    Text,
+    delete,
+    insert,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Mapped, joinedload, mapped_column, selectinload
 
+from bench.adapters._sa_base import PG_MAX_PARAMS
 from bench.adapters.stay_sa import (
     SaBooking,
     SaGuest,
@@ -17,7 +31,11 @@ from bench.adapters.stay_sa import (
     StaySaBase,
 )
 from bench.dataset import FeedItemInput
-from bench.pg_native_dataset import JobTaskInput, make_booking_companions
+from bench.pg_native_dataset import (
+    JobTaskInput,
+    TariffQuoteInput,
+    make_booking_companions,
+)
 from bench.stay_graph import BookingStatus
 
 
@@ -30,6 +48,16 @@ class SaJobTask(StaySaBase):
     payload: Mapped[str] = mapped_column(Text, nullable=False)
     claimed_by: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     state_code: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class SaTariffQuote(StaySaBase):
+    __tablename__ = "tariff_quote"
+    __table_args__ = (Index("idx_sa_tariff_quote_site_eff", "site_num", "effective_at"),)
+
+    tariff_quote_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    site_num: Mapped[int] = mapped_column(Integer, nullable=False)
+    effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    nightly_rate: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 
 
 class SaBookingCompanion(StaySaBase):
@@ -215,3 +243,33 @@ class SaNativeMixin:
             )
             for b in bookings
         ]
+
+    async def clear_tariff_data(self) -> None:
+        assert self._session_factory is not None
+        async with self._session_factory() as s, s.begin():
+            await s.execute(delete(SaTariffQuote))
+
+    async def seed_tariff_quotes(self, quotes: list[TariffQuoteInput]) -> None:
+        assert self._session_factory is not None
+        q_dicts = [
+            {
+                "site_num": q.site_num,
+                "effective_at": q.effective_at,
+                "nightly_rate": q.nightly_rate,
+            }
+            for q in quotes
+        ]
+        chunk = PG_MAX_PARAMS // 3
+        async with self._session_factory() as s, s.begin():
+            for i in range(0, len(q_dicts), chunk):
+                await s.execute(insert(SaTariffQuote), q_dicts[i : i + chunk])
+
+    async def query_latest_tariffs(self) -> Sequence[Any]:
+        assert self._session_factory is not None
+        stmt = (
+            select(SaTariffQuote)
+            .distinct(SaTariffQuote.site_num)
+            .order_by(SaTariffQuote.site_num, SaTariffQuote.effective_at.desc())
+        )
+        async with self._session_factory() as s:
+            return list((await s.scalars(stmt)).all())
