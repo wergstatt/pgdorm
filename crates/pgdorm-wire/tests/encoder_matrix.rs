@@ -70,15 +70,18 @@ struct MatrixCase {
     json_oid_fmt: (u32, i16),
     json: &'static str,
     copy: &'static str,
-    ddl: &'static str,
+    ddl: Option<&'static str>,
 }
 
 macro_rules! mcase {
     ($l:expr, $t:expr, $v:expr, bin $o:expr => $j:expr, $c:expr, $d:expr) => {
         mcase!($l, $t, $v, CodecCheck::Roundtrip($o), ($o, 1) => $j, $c, $d)
     };
+    ($l:expr, $t:expr, $v:expr, $k:expr, $jf:expr => $j:expr, $c:expr, err_ddl) => {
+        MatrixCase { label: $l, pg_type: $t, value: $v, codec: $k, json_oid_fmt: $jf, json: $j, copy: $c, ddl: None }
+    };
     ($l:expr, $t:expr, $v:expr, $k:expr, $jf:expr => $j:expr, $c:expr, $d:expr) => {
-        MatrixCase { label: $l, pg_type: $t, value: $v, codec: $k, json_oid_fmt: $jf, json: $j, copy: $c, ddl: $d }
+        MatrixCase { label: $l, pg_type: $t, value: $v, codec: $k, json_oid_fmt: $jf, json: $j, copy: $c, ddl: Some($d) }
     };
 }
 
@@ -132,9 +135,13 @@ fn scalar_and_temporal_cases() -> TestResult<Vec<MatrixCase>> {
         mcase!("num_pinf", num_ps, Value::Numeric(PgNumeric::PosInfinity), bin oid::NUMERIC => "\"Infinity\"", "Infinity", "'Infinity'::numeric"),
         mcase!("num_nan", num, Value::Numeric(PgNumeric::NaN), bin oid::NUMERIC => "\"NaN\"", "NaN", "'NaN'::numeric"),
         mcase!("date", PgType::Date, Value::DateDays(0), bin oid::DATE => "\"2000-01-01\"", "2000-01-01", "'2000-01-01'::date"),
+        mcase!("date_bc", PgType::Date, Value::DateDays(-730_485), bin oid::DATE => "\"0001-01-01 BC\"", "0001-01-01 BC", "'0001-01-01 BC'::date"),
         mcase!("date_pinf", PgType::Date, Value::DateDays(i32::MAX), bin oid::DATE => "\"infinity\"", "infinity", "'infinity'::date"),
         mcase!("date_ninf", PgType::Date, Value::DateDays(i32::MIN), bin oid::DATE => "\"-infinity\"", "-infinity", "'-infinity'::date"),
         mcase!("time", PgType::Time, Value::TimeMicros(3_661_000_005), bin oid::TIME => "\"01:01:01.000005\"", "01:01:01.000005", "'01:01:01.000005'::time"),
+        mcase!("time_24h", PgType::Time, Value::TimeMicros(86_400_000_000), bin oid::TIME => "\"24:00:00.000000\"", "24:00:00.000000", "'24:00:00'::time"),
+        mcase!("ts_bc", PgType::Timestamp, Value::TimestampMicros(-730_485_i64 * 86_400_000_000), bin oid::TIMESTAMP => "\"0001-01-01T00:00:00 BC\"", "0001-01-01T00:00:00 BC", "'0001-01-01 00:00:00 BC'::timestamp"),
+        mcase!("tstz_bc", PgType::Timestamptz, Value::TimestamptzMicros(-730_485_i64 * 86_400_000_000), bin oid::TIMESTAMPTZ => "\"0001-01-01T00:00:00Z BC\"", "0001-01-01T00:00:00Z BC", "'0001-01-01 00:00:00+00 BC'::timestamptz"),
         mcase!("ts_pinf", PgType::Timestamp, Value::TimestampMicros(i64::MAX), bin oid::TIMESTAMP => "\"infinity\"", "infinity", "'infinity'::timestamp"),
         mcase!("tstz_ninf", PgType::Timestamptz, Value::TimestamptzMicros(i64::MIN), bin oid::TIMESTAMPTZ => "\"-infinity\"", "-infinity", "'-infinity'::timestamptz"),
         mcase!("iv_fin", PgType::Interval, iv(1, 2, 500), bin oid::INTERVAL => "{\"months\":1,\"days\":2,\"microseconds\":500}", "1 mons 2 days 500 us", "'1 mon 2 day 500 us'::interval"),
@@ -200,7 +207,7 @@ fn range_custom_and_array_cases() -> TestResult<Vec<MatrixCase>> {
         mcase!("tsquery", PgType::Tsquery, Value::Text("dorm & room".into()), CodecCheck::EncodeOnlyText, (oid::TSQUERY, 0) => "\"dorm & room\"", "dorm & room", "'dorm & room'"),
         mcase!("regconfig", PgType::Regconfig, Value::Text("english".into()), CodecCheck::EncodeOnlyText, (oid::REGCONFIG, 0) => "\"english\"", "english", "'english'"),
         mcase!("unknown", PgType::Unknown, Value::Text("lit".into()), CodecCheck::EncodeOnlyText, (0, 0) => "\"lit\"", "lit", "'lit'"),
-        mcase!("arr_unknown", PgType::Array(Box::new(PgType::Unknown)), arr_unk, CodecCheck::TextArrayLiteral("{\"a\",NULL}"), (0, 0) => "\"{\\\"a\\\",NULL}\"", "{\"a\",NULL}", "ARRAY['a', NULL]::UNKNOWN[]"),
+        mcase!("arr_unknown", PgType::Array(Box::new(PgType::Unknown)), arr_unk, CodecCheck::TextArrayLiteral("{\"a\",NULL}"), (0, 0) => "\"{\\\"a\\\",NULL}\"", "{\"a\",NULL}", err_ddl),
     ])
 }
 
@@ -358,7 +365,16 @@ fn verify_case_encoders(c: &MatrixCase, copy_cell: &str) -> TestResult {
         value: c.value.clone(),
         pg_type: c.pg_type.clone(),
     };
-    assert_eq!(compile_ddl_expr(&param)?, c.ddl, "ddl_expr: {lbl}");
+    match c.ddl {
+        Some(expected) => assert_eq!(compile_ddl_expr(&param)?, expected, "ddl_expr: {lbl}"),
+        None => assert!(
+            matches!(
+                compile_ddl_expr(&param),
+                Err(IrError::InvalidDdlExpression { .. })
+            ),
+            "ddl_expr should reject {lbl}"
+        ),
+    }
     Ok(())
 }
 
@@ -417,6 +433,16 @@ fn all_four_rust_encoders_agree_exhaustively_across_pg_types_and_values() -> Tes
         json_cell(oid::RECORD, 1, Some(&w))?,
         "{\"v\":[7,\"dorm\",null]}"
     );
+    for bad_us in [-1_000_000_i64, -1, 86_400_000_001] {
+        let bad_time = Expr::Param {
+            value: Value::TimeMicros(bad_us),
+            pg_type: PgType::Time,
+        };
+        assert!(matches!(
+            compile_ddl_expr(&bad_time),
+            Err(IrError::InvalidDdlExpression { .. })
+        ));
+    }
     assert_eq!((types.len(), vals.len(), rngs.len()), (34, 27, 6));
     Ok(())
 }
