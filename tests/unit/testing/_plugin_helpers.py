@@ -1,7 +1,9 @@
 """Shared stubs and helpers for SQL coverage pytest plugin unit tests."""
 
 import importlib
+import os
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any, Protocol, cast
 
 import pytest
@@ -136,3 +138,11 @@ class _DummyWorkerNode:
 
 def _set_xdist_attr(cfg: pytest.Config, attr: str, value: object) -> None:
     setattr(cfg, attr, value)
+
+
+def _subprocess_env_without_cov(*, coverage_file: Path | None = None) -> dict[str, str]:
+    """Return an env dict stripped of parent coverage.py / pytest-cov variables."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_", "COVERAGE_"))}
+    if coverage_file is not None:
+        env["COVERAGE_FILE"] = str(coverage_file)
+    return env

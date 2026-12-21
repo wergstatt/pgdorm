@@ -30,6 +30,7 @@ from tests.unit.testing._plugin_helpers import (
     _DummyWorkerNode,
     _load_plugin_module,
     _make_config,
+    _subprocess_env_without_cov,
 )
 
 pytestmark = pytest.mark.unit
@@ -349,6 +350,7 @@ def test_xdist_worker_crash_surfaces_incomplete_worker_warning(tmp_path: Path) -
             "--pgdorm-sql-cov-report=term",
             str(crash_test),
         ],
+        env=_subprocess_env_without_cov(),
         capture_output=True,
         text=True,
         check=False,
