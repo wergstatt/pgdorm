@@ -550,6 +550,7 @@
 /cookbook/migration-recovery-and-pgbouncer/#3-production-pgbouncer-dualpool-architecture
 /benchmarks/
 /benchmarks/#benchmarks-what-specialization-buys
+/benchmarks/#workloads
 /benchmarks/#multi-statement-transaction-dorm-tile__link
 /benchmarks/#bulk-insert-plan-hygiene-dorm-tile__link
 /benchmarks/#bulk-oltp-read-slotted-memory-dorm-tile__link
