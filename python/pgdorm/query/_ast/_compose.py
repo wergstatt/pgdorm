@@ -5,6 +5,7 @@ from typing import ClassVar, overload
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import SetOpKind
 from pgdorm.model import (
+    SYSTEM_XID_COLS,
     Col,
     NamedExpr,
     PgValue,
@@ -126,7 +127,11 @@ def _returning_ref_col_type(
     if ref.kind == "source_col":
         return (ref.output_alias or ref.column, ref.pg_type)
     col_desc = tbl.__pg_columns__.get(ref.column)
-    pg_ty = col_desc.pg_type if col_desc is not None else ("xid" if ref.column == "xmin" else None)
+    pg_ty = (
+        col_desc.pg_type
+        if col_desc is not None
+        else ("xid" if ref.column in SYSTEM_XID_COLS else None)
+    )
     return (ref.output_alias or ref.column, pg_ty)
 
 

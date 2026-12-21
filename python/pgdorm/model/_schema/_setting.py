@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model._expr import Expr, PgValue, SchemaLintError, SettingBase, is_plain_int
-from pgdorm.model._schema._expr_builders import make_func_expr
+from pgdorm.model._schema._expr_builders import FuncCallOptions, build_func_expr
 
 type SettingValue = str | int | bool | UUID | Decimal | IntEnum
 
@@ -101,11 +101,13 @@ class Setting[T = PgValue](SettingBase):
         self, *, missing_ok: bool = True, empty_as_null: bool = False
     ) -> Expr[T] | Expr[T | None]:
         """Build a typed `current_setting(...)` expression, optionally casting from text."""
-        raw: Expr[T | None] = make_func_expr(
-            "current_setting", (self.name, missing_ok), pg_type="text"
+        raw: Expr[T | None] = build_func_expr(
+            "current_setting",
+            (self.name, missing_ok),
+            options=FuncCallOptions(pg_type="text"),
         )
         if empty_as_null:
-            raw = make_func_expr("nullif", (raw, ""), pg_type="text")
+            raw = build_func_expr("nullif", (raw, ""), options=FuncCallOptions(pg_type="text"))
         if self.pg_type == "text":
             return raw
         return Expr(RustExpr.cast(raw._rust, self.pg_type), pg_type=self.pg_type)

@@ -52,7 +52,7 @@ def _any(val: object) -> Any:
 
 def test_rbac_enums_and_facade_identity() -> None:
     assert pg.enums.PolicyCmd is pgm.enums.PolicyCmd
-    assert pg.enums.PolicyCmd is pgm.PolicyCmd
+    assert not hasattr(pgm, "PolicyCmd")
     assert pg.enums.PolicyCmd is pgt.PolicyCmd
     assert pg.enums.Privilege is pgt.Privilege
     assert pg.enums.DefaultPrivilegeObject is pgt.DefaultPrivilegeObject

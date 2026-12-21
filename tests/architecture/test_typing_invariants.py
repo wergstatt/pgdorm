@@ -123,7 +123,6 @@ _PYO3_ATTR_RE = re.compile(r'attribute\("([^"]+)"\)')
 
 _RUST_ONLY_DEFAULTED_RATCHET: dict[tuple[str, str], frozenset[str]] = {
     ("PyForeignKeyIrSpec", "_DdlFkSpecProto"): frozenset({"auto_index"}),
-    ("PyCreateTableSpec", "_CreateTableDdlSpecProto"): frozenset({"excludes"}),
 }
 _STUB_ONLY_DEAD_RATCHET: dict[tuple[str, str], frozenset[str]] = {
     ("PyCheckIrSpec", "_CheckIrSpecProto"): frozenset({"expr"}),
@@ -239,6 +238,7 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("DdlFkSpec", "_DdlFkSpecProto", "PyForeignKeyIrSpec"),
         ("UniqueSnapshot", "_DdlUniqueSpecProto", "PyUniqueIrSpec"),
         ("TemporalSnapshot", "_DdlTemporalSpecProto", "PyTemporalIrSpec"),
+        ("ExcludeSnapshot", "_DdlExcludeSpecProto", "PyExcludeIrSpec"),
         ("DdlCheckSpec", "_DdlCheckSpecProto", "PyCheckIrSpec"),
         ("CreateTableDdlSpec", "_CreateTableDdlSpecProto", "PyCreateTableSpec"),
         ("CreateIndexDdlSpec", "_CreateIndexDdlSpecProto", "PyCreateIndexSpec"),

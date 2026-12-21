@@ -26,7 +26,7 @@ type _Rec = Callable[[str | None], RustExpr]
 
 class _CarrierFn(Protocol):
     def __call__[R](
-        self, rust: RustExpr, subs: tuple[object, ...], rec: _Rec, ty: str | None, /
+        self, r: RustExpr, s: tuple[object, ...], rec: _Rec, b: _eb.SlotBinders, ty: str | None, /
     ) -> Expr[R]: ...
 
 
@@ -101,11 +101,10 @@ class _ExprOpsMixin[T]:
         return _bin(op, lo, lr, ro, rr, pg)
     def _floordiv_expr(self, other: object, *, rev: bool = False) -> _c.ExprBase:
         # typing-boundary: fallback scalar/UntypedParamRef delegated to subclass _rhs_rust
-        rust, lo, ro, res_pg, rec = _eb.build_floordiv_parts(
+        return _wrap_expr(*_eb.build_floordiv_parts(
             self, self._lhs_rust(), self._expr_pg_type(), other,
             lambda: self._rhs_rust(other), rev=rev,  # ty: ignore[invalid-argument-type]
-        )
-        return _wrap_expr(rust, _c._collect_subqueries(lo, ro), rec, res_pg)
+        ))
     @overload
     def __add__(self, other: _TOp[T]) -> Expr[T]: ...
     @overload
@@ -303,10 +302,9 @@ class _ExprOpsMixin[T]:
     def __mod__(self, other: _TOp[T]) -> Expr[T]: return self._bin("%", other)
     def concat(self, other: _TOp[T]) -> Expr[T]: return self._bin("||", other)
     def _between(self, lo: _TOp[T], hi: _TOp[T], neg: bool) -> _EB:
-        rust, rec = _eb.build_between_parts(
+        return _wrap_expr(*_eb.build_between_parts(
             self, self._lhs_rust(), lo, self._rhs_rust(lo), hi, self._rhs_rust(hi), neg=neg
-        )
-        return _wrap_expr(rust, _c._collect_subqueries(self, lo, hi), rec, None)
+        ), None)
     def between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: return self._between(lo, hi, False)
     def not_between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: return self._between(lo, hi, True)
     def _isb(self, v: bool, neg: bool) -> _EB:
@@ -333,12 +331,11 @@ class _ExprOpsMixin[T]:
         )
         return _bin("<@", self, self._lhs_rust(), other, rhs)
     def inet_contained_by(self, other: _A) -> _EB: return self._cmp("<<", other)
-    def inet_contained_by_or_eq(self, other: _A) -> _EB:
-        return self._cmp("<<=", other)
+    def inet_contained_by_or_eq(self, other: _A) -> _EB: return self._cmp("<<=", other)
     def inet_contains(self, other: _A) -> _EB: return self._cmp(">>", other)
     def inet_contains_or_eq(self, other: _A) -> _EB: return self._cmp(">>=", other)
     def _bt[R](self, op: _c.BinaryExprOp, o: object, rhs: RustExpr, ty: str) -> Expr[R]:
-        return _bin(op, self, self._lhs_rust(), o, rhs, ty)
+        return _wrap_expr(*_bp(op, self, self._lhs_rust(), o, rhs, inherit_decorator=False), ty)
     def ltree_ancestor_of(self, o: _A) -> _EB: return self._bt("@>", o, _rp(o, "ltree"), "bool")
     def ltree_descendant_of(self, o: _A) -> _EB: return self._bt("<@", o, _rp(o, "ltree"), "bool")
     def ltree_match(self, p: _A) -> _EB: return self._bt("~", p, _rp(p, "lquery"), "bool")
@@ -354,17 +351,13 @@ class _ExprOpsMixin[T]:
         return self._bt("?&", ks, _jks(ks, method="json_has_all_keys"), "bool")
     def op[R = PgValue](self, operator: InfixOp[R], rhs: _A) -> Expr[R]:
         # typing-boundary: InfixOp operand validated by PostgreSQL operator type rules
-        rust, pg_ty, rec = _eb.build_custom_op_parts(
+        return _wrap_expr(*_eb.build_custom_op_parts(
             self, self._lhs_rust(), operator, rhs, lambda: self._rhs_rust(rhs)  # ty: ignore[invalid-argument-type]
-        )
-        return _wrap_expr(rust, _c._collect_subqueries(self, rhs), rec, pg_ty)
+        ))
     def collate(self, collation: str) -> Expr[T]:
-        return _un(
-            lambda r: RustExpr.collate(r, collation), self, self._lhs_rust(), self._expr_pg_type()
-        )
+        return _un(_eb.build_collate_fn(collation), self, self._lhs_rust(), self._expr_pg_type())
     def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]:
-        rust, rec = _eb.build_at_tz_parts(self, self._lhs_rust(), tz)
-        return _wrap_expr(rust, _c._collect_subqueries(self, tz), rec, None)
+        return _wrap_expr(*_eb.build_at_tz_parts(self, self._lhs_rust(), tz), None)
     @overload
     def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> Expr[R]: ...
     @overload
@@ -392,6 +385,8 @@ class _ExprOpsMixin[T]:
 
 _rp, _jk, _jc = _c._to_rust_or_param, _c._json_key_rust, _c._json_contains_rust
 _jsk, _jks = _c._json_str_key_rust, _c._json_keys_rust
+_bp, _bi = _eb.build_binary_parts, _eb.build_in_any_parts
+_csb, _cwb = _eb.collect_slot_binders, _eb.collect_window_slot_binders
 
 
 class Expr[T = PgValue](_c.ExprBase, _ExprOpsMixin[T], _eo.ValueExpr[T]):
@@ -403,20 +398,25 @@ class Expr[T = PgValue](_c.ExprBase, _ExprOpsMixin[T], _eo.ValueExpr[T]):
         return AliasedExpr(
             self._rust, pg_type=self._pg_type, alias=_c._validate_expr_alias(name),
             col_ref=self._col_ref, tuple_types=self._tuple_types, func=self._func,
+            slot_binders=self._slot_binders,
         )
-    def _with_func(self, spec: _eo._FuncCallSpec) -> Self:
-        return type(self)(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
+    def _with_func(self, spec: _eo._FuncCallSpec, extra: _eb.SlotBinders = ()) -> Self:
+        return type(self)(
+            spec.to_rust(), pg_type=self._pg_type, alias=self._alias,
+            func=spec, slot_binders=(*self._slot_binders, *extra),
+        )
     def filter(self, predicate: _M[bool]) -> Self:
-        return self._with_func(_c._apply_filter_spec(self._func, predicate))
+        return self._with_func(_c._apply_filter_spec(self._func, predicate), _csb(predicate))
     def within_group(self, *order_by: _eo.OrderSpec | _eo.Orderable) -> Self:
-        return self._with_func(_c._apply_within_group_spec(self._func, order_by))
+        return self._with_func(_c._apply_within_group_spec(self._func, order_by), _csb(*order_by))
     def over(
         self, *, partition_by: _c.PartitionByArg = (), order_by: _c.OrderByArg = (),
         frame: _eo.WindowFrame | None = None,
     ) -> Self:
-        return self._with_func(_c._apply_over_spec(self._func, partition_by, order_by, frame))
+        s = _c._apply_over_spec(self._func, partition_by, order_by, frame)
+        return self._with_func(s, _cwb(partition_by, order_by))
     def in_any(self, values: _eo.InAnyArg[T]) -> _EB:
-        return _un(lambda r: _c._build_in_any_rust(r, self._pg_type, values), self, self._cmp_lhs())
+        return _wrap_expr(*_bi(self, self._cmp_lhs(), self._pg_type, values), None)
     def ne_all(self, values: Sequence[T]) -> _EB:
         return _un(lambda r: _c._build_ne_all_rust(r, self._pg_type, values), self, self._cmp_lhs())
     # fmt: on
@@ -430,18 +430,19 @@ class AliasedExpr[T = PgValue](NamedExpr[T]):
     __slots__ = ()
 
 
-def _wrap_expr[R](rust: RustExpr, subs: tuple[object, ...], rec: _Rec, ty: str | None) -> Expr[R]:
-    return _carrier[0](rust, subs, rec, ty) if subs else Expr(rust, pg_type=ty)
+def _wrap_expr[R](
+    rust: RustExpr, subs: tuple[object, ...], rec: _Rec, b: _eb.SlotBinders, ty: str | None
+) -> Expr[R]:
+    return _carrier[0](rust, subs, rec, b, ty) if subs else Expr(rust, pg_type=ty, slot_binders=b)
 
 
 def _bin[R](
     op: _c.BinaryExprOp, lhs: object, lr: RustExpr, rhs: object, rr: RustExpr, ty: str | None = None
 ) -> Expr[R]:
-    return _wrap_expr(*_eb.build_binary_parts(op, lhs, lr, rhs, rr), ty)
+    return _wrap_expr(*_bp(op, lhs, lr, rhs, rr), ty)
 
 
 def _un[R](
     fn: Callable[[RustExpr], RustExpr], src: object, sr: RustExpr, ty: str | None = None
 ) -> Expr[R]:
-    subs = _c._collect_subqueries(src)
-    return _wrap_expr(fn(sr), subs, lambda sp: fn(_c._resolve_rust_sp(src, sp, sr)), ty)
+    return _wrap_expr(*_eb.build_unary_parts(fn, src, sr), ty)

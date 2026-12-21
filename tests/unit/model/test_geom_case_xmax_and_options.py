@@ -1,6 +1,7 @@
 """Unit tests for native geometric codecs, `case` NULL handling, `xmax`, and FK/Table options."""
 
 import importlib
+from datetime import date
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -8,23 +9,33 @@ from uuid import UUID
 import pytest
 
 import pgdorm as pg
-from pgdorm.enums import DeferMode, FrameBoundKind, FrameOffsetDir, OnCommit, OnDelete, UniqueNulls
+import pgdorm.migrate as pgm
+from pgdorm.enums import (
+    DeferMode,
+    FrameBoundKind,
+    FrameOffsetDir,
+    IndexMethod,
+    OnCommit,
+    OnDelete,
+    UniqueNulls,
+)
 from pgdorm.model import (
+    SYSTEM_XID_COLS,
     Box,
     FkOptions,
     FuncCallOptions,
     NamedExpr,
     Point,
     Range,
+    SlotBinder,
     build_func_expr,
-    make_func_expr,
     resolve_pg_type,
     xmax,
     xmin,
 )
-from tests.test_support.dorm import Guest, Region, Room
+from tests.test_support.dorm import Booking, Email, Guest, Region, Room
 from tests.test_support.external_fk_fixtures import LegacyCustomer
-from tests.test_support.model_fixtures import ProfilePrefs
+from tests.test_support.model_fixtures import AuditTag, EventPayload, ProfilePrefs
 
 _DEFAULTS_MOD = importlib.import_module("pgdorm.model._expr._defaults")
 _GEOM_MOD = importlib.import_module("pgdorm.model._expr._geom")
@@ -173,7 +184,9 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
     assert fn_sub.alias("co").name == "co"
     assert "coalesce(" in pg.compile(pg.select(Guest).columns(fn_sub)).sql
 
-    fn_plain = make_func_expr("lower", (Guest.first_name,), pg_type="text")
+    fn_plain = build_func_expr(
+        "lower", (Guest.first_name,), options=FuncCallOptions(pg_type="text")
+    )
     assert "lower(" in pg.compile(pg.select(Guest).columns(fn_plain)).sql
 
     between_sub = sub.between(False, True)
@@ -331,3 +344,200 @@ def test_fk_options_defer_mode_defaults_and_negative_guardrails() -> None:
     with pytest.raises(TypeError, match="bool or UniqueNulls"):
         pg.logical_fk(Region, unique="distinct")  # ty: ignore[invalid-argument-type]
     assert pg.logical_fk(LegacyCustomer, unique=UniqueNulls.DISTINCT).nulls is UniqueNulls.DISTINCT
+
+
+def test_case_pg_type_inference_and_geom_containment() -> None:
+    box_expr = pg.cast(pg.lit("((10,10),(0,0))"), Box)
+    case_box = pg.case((Region.region_id > 0, box_expr), else_=None)
+    assert case_box._pg_type == "box"
+    compiled_box = pg.compile(pg.select(Region).where(case_box.contains(Point(5, 5))))
+    assert "cast($3 AS point)" in compiled_box.sql
+
+    pt_expr = pg.cast(pg.lit("(5,5)"), Point)
+    case_pt = pg.case((Region.region_id > 0, pt_expr), else_=None)
+    assert case_pt._pg_type == "point"
+    compiled_pt = pg.compile(
+        pg.select(Region).where(case_pt.contained_by(Box.from_bounds(0, 0, 10, 10)))
+    )
+    assert "cast($3 AS box)" in compiled_pt.sql
+
+    case_range = pg.case((Booking.booking_id > 0, None), else_=Booking.stay)
+    assert case_range._pg_type == "daterange"
+    compiled_range = pg.compile(pg.select(Booking).where(case_range.contains(date(2026, 6, 15))))
+    assert "@>" in compiled_range.sql
+
+    case_param = pg.case((Region.region_id > 0, pg.param("bx", Box)), else_=None)
+    assert case_param._pg_type == "custom:box"
+    assert (
+        "cast($3 AS point)"
+        in pg.compile(pg.select(Region).where(case_param.contains(pg.param("pt", Point)))).sql
+    )
+
+    assert pg.case((Region.region_id > 0, 1), else_=2)._pg_type is None
+    assert pg.case((Region.region_id > 0, 1))._pg_type is None
+    assert pg.case((Region.region_id > 0, 1), pg_type=Box)._pg_type == "box"
+
+
+def test_server_default_array_literals_and_historical_table_roundtrip() -> None:
+    valid_exprs = (
+        "ARRAY['a', 'b']::text[]",
+        "ARRAY[ARRAY[1, 2], ARRAY[3, 4]]::int[][]",
+        "coalesce(ARRAY['a', 'b'], ARRAY[]::text[])",
+        "ARRAY[(1, 2)]",
+    )
+    for sql_expr in valid_exprs:
+        assert pg.ServerDefault(sql=sql_expr).sql == sql_expr
+
+    invalid_exprs = (
+        "ARRAY['a', 'b'",
+        "ARRAY['a']]",
+        "ARRAY[(1]",
+        "(ARRAY[1)",
+        "ARRAY['a']::text[], evil text",
+        "ARRAY['a']; DROP TABLE x",
+    )
+    for bad_expr in invalid_exprs:
+        with pytest.raises(pg.SchemaLintError, match="ServerDefault requires"):
+            pg.ServerDefault(sql=bad_expr)
+
+    snap = pgm.TableSnapshot(
+        schema="public",
+        name="tagged_note",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="tagged_note_id", pg_type="int8", primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(
+                name="tags", pg_type="text[]", default_sql="ARRAY['a', 'b']::text[]"
+            ),
+        ),
+        excludes=(
+            pgm.ExcludeSnapshot(
+                name="ex_tagged_note_id",
+                using=IndexMethod.GIST,
+                elements=(("tagged_note_id", "="),),
+            ),
+        ),
+    )
+    hist_cls = pgm.historical_table(snap)
+    assert hist_cls.__pg_columns__["tags"].default_sql == "ARRAY['a', 'b']::text[]"
+
+    op_base_mod = importlib.import_module("pgdorm.migrate._plan._op_base")
+    ctx = op_base_mod.CompileContext(
+        schema="public", online=False, is_new_table=True, op_hazards=()
+    )
+    steps = pgm.CreateTable(table=snap).compile_steps(ctx)
+    assert len(steps) == 1
+    assert steps[0].sql is not None
+    assert "EXCLUDE USING gist" in steps[0].sql
+
+
+def test_param_type_resolution_slot_binder_and_system_xid_cols() -> None:
+    assert set(SYSTEM_XID_COLS) == {"xmin", "xmax"}
+
+    p_prefs = pg.param("prefs", ProfilePrefs)
+    assert p_prefs.pg_type == "jsonb"
+    prefs_binder = p_prefs._slot_binder()
+    assert prefs_binder is not None
+    assert prefs_binder.bind(ProfilePrefs(theme="dark")) == {
+        "theme": "dark",
+        "alerts": True,
+        "tags": [],
+    }
+    assert p_prefs == pg.param("prefs", ProfilePrefs)
+
+    p_audit = pg.param("audit", AuditTag)
+    assert p_audit.pg_type == "jsonb"
+    audit_binder = p_audit._slot_binder()
+    assert audit_binder is not None
+    assert audit_binder.bind(AuditTag(source="cli", score=5)) == {
+        "source": "cli",
+        "score": 5,
+    }
+
+    p_event = pg.param("ev", EventPayload)
+    assert p_event.pg_type == "jsonb"
+
+    p_opt = pg.param("opt", ProfilePrefs | None)
+    assert p_opt.pg_type == "jsonb"
+    opt_binder = p_opt._slot_binder()
+    assert opt_binder is not None
+    assert opt_binder.bind(None) is None
+
+    p_explicit = pg.param("raw", str, pg_type="citext")
+    assert p_explicit.pg_type == "citext"
+    assert p_explicit._slot_binder() is None
+
+    p_explicit_email = pg.param("e_txt", Email, pg_type="text")
+    assert p_explicit_email.pg_type == "text"
+    explicit_email_binder = p_explicit_email._slot_binder()
+    assert explicit_email_binder is not None
+    assert explicit_email_binder.bind("UPPER@HERD.ORG") == "upper@herd.org"
+
+    p_explicit_unknown = pg.param("custom", object, pg_type="text")
+    assert p_explicit_unknown.pg_type == "text"
+    assert p_explicit_unknown._slot_binder() is None
+
+    p_pts = pg.param("pts", list[Point])
+    assert p_pts.pg_type == "custom:point[]"
+    pts_binder = p_pts._slot_binder()
+    assert pts_binder is not None
+    assert pts_binder.elementwise is False
+    assert pts_binder.bind([Point(1, 2), None]) == ["(1.0,2.0)", None]
+
+    p_emails = pg.param("es", list[Email])
+    assert p_emails.pg_type == "text[]"
+    es_binder = p_emails._slot_binder()
+    assert es_binder is not None
+    assert es_binder.elementwise is True
+    assert es_binder.bind(["ALICE@HERD.ORG", None, "BOB@HERD.ORG"]) == [
+        "alice@herd.org",
+        None,
+        "bob@herd.org",
+    ]
+    for bad_seq in ("not-a-list", b"bytes", 123):
+        with pytest.raises(TypeError, match="Prepared array parameter expects a sequence"):
+            es_binder.bind(bad_seq)
+
+    assert isinstance(es_binder, SlotBinder)
+
+    with pytest.raises(TypeError, match="Unsupported Python type"):
+        pg.param("bad", object)
+    with pytest.raises(pg.SchemaLintError):
+        pg.param("bad_dict", dict[str, str])
+
+    # Expr.in_any subquery recompile path + typed param binder propagation
+    sub_flag = pg.exists(pg.select(Guest))
+    in_sub = sub_flag.in_any(pg.param("flags", list[bool]))
+    assert in_sub._rust_for_search_path("ops") is not None
+    in_expr = pg.coalesce(Guest.email, "a@b.c").in_any(pg.param("es", list[Email]))
+    assert len(in_expr._slot_binders) == 1
+
+    # SlotBinder.from_col: scalar TypeDecorator, list[TypeDecorator], list[Point], plain col
+    emails_col: pg.Col[list[Email]] = pg.Col(
+        name="emails",
+        resolved=resolve_pg_type(list[Email], col_origin=pg.Col),
+        owner=Guest,
+        spec=_DEFAULTS_MOD._FieldSpec(),
+    )
+    pts_col: pg.Col[list[Point]] = pg.Col(
+        name="pts",
+        resolved=resolve_pg_type(list[Point], col_origin=pg.Col),
+        owner=Guest,
+        spec=_DEFAULTS_MOD._FieldSpec(),
+    )
+    b_emails = SlotBinder.from_col(emails_col)
+    b_pts = SlotBinder.from_col(pts_col)
+    b_scalar = SlotBinder.from_col(Guest.email)
+    assert b_emails is not None
+    assert b_emails.elementwise is True
+    assert b_emails.bind(["A@B.COM", None]) == ["a@b.com", None]
+    assert b_pts is not None
+    assert b_pts.elementwise is False
+    assert b_pts.bind([Point(1, 2)]) == ["(1.0,2.0)"]
+    assert b_scalar is not None
+    assert b_scalar.elementwise is False
+    assert SlotBinder.from_col(Guest.guest_id) is None
+    eq_emails = emails_col == pg.param("es")
+    assert len(eq_emails._slot_binders) == 1
+    assert eq_emails._slot_binders[0][1].elementwise is True

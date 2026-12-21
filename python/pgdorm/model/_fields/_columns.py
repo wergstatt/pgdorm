@@ -15,6 +15,8 @@ from pgdorm.model._expr import (
     ParamRefBase,
     PgValue,
     ResolvedColType,
+    SchemaLintError,
+    SlotBinder,
     TableRef,
     TypedOperand,
     TypeFormLike,
@@ -27,6 +29,7 @@ from pgdorm.model._expr import (
     _validate_expr_alias,
     finalize_field_defaults,
     reject_setting_in_expr,
+    resolve_jsonb_type,
     resolve_pg_type,
 )
 
@@ -254,7 +257,16 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef,
     ) -> Expr[bool]:
         if isinstance(values, ParamRefBase):
-            return Expr(RustExpr.eq_any_slot(self._rust_col(), values.name, self.rust_pg_type))
+            binder = (
+                SlotBinder(decorator=self.type_decorator, elementwise=True)
+                if self.type_decorator is not None
+                else values._slot_binder()
+            )
+            slot_binders = ((values.name, binder),) if binder is not None else ()
+            return Expr(
+                RustExpr.eq_any_slot(self._rust_col(), values.name, self.rust_pg_type),
+                slot_binders=slot_binders,
+            )
         return self._in_any_raw(values)
 
     def ne_all(self, values: Sequence[T]) -> Expr[bool]:
@@ -308,6 +320,27 @@ class BoundCol[OwnerT, T](Col[T]):
         raise NotImplementedError  # pragma: no cover
 
 
+def _resolve_param_type(py_type: TypeFormLike) -> ResolvedColType:
+    try:
+        return resolve_pg_type(py_type, col_origin=Col)
+    except TypeError as exc:
+        try:
+            return resolve_jsonb_type(py_type, col_origin=Col)
+        except SchemaLintError, ImportError:
+            raise exc from None
+
+
+def _try_resolve_param_type(
+    py_type: TypeFormLike, *, allow_unknown: bool
+) -> ResolvedColType | None:
+    try:
+        return _resolve_param_type(py_type)
+    except TypeError:
+        if allow_unknown:
+            return None
+        raise
+
+
 @overload
 def param[T](name: str, py_type: TypeForm[T], *, pg_type: str | None = None) -> ParamRef[T]: ...
 
@@ -322,12 +355,19 @@ def param(
     """Declare a named parameter placeholder for compile-once / bind-many queries (E7)."""
     if not name.strip():
         raise ValueError("param name must be non-empty")
-    resolved_pg: str | None = pg_type
-    if resolved_pg is None and py_type is not None:
-        resolved_pg = resolve_pg_type(py_type, col_origin=Col).pg_type
     if py_type is None:
-        return UntypedParamRef(name=name, pg_type=resolved_pg)
-    return ParamRef(name=name, pg_type=resolved_pg)
+        return UntypedParamRef(name=name, pg_type=pg_type)
+    resolved = _try_resolve_param_type(py_type, allow_unknown=pg_type is not None)
+    if resolved is None:
+        return ParamRef(name=name, pg_type=pg_type)
+    dec = resolved.type_decorator
+    elem = resolved.array_dims > 0 and not getattr(dec, "_binds_sequence", False)
+    return ParamRef(
+        name=name, pg_type=pg_type or resolved.pg_type, type_decorator=dec, elementwise=elem
+    )
+
+
+SYSTEM_XID_COLS: frozenset[str] = frozenset({"xmin", "xmax"})
 
 
 def _system_xid_col(table: TableRef, name: str) -> Col[int]:

@@ -1,7 +1,5 @@
 """Live PostgreSQL integration tests for query SQL boundaries and DML safety invariants."""
 
-import pytest
-
 import pgdorm as pg
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
@@ -254,13 +252,6 @@ async def test_dml_source_relations_enforce_sti_variant_discriminator(dorm_db: T
     assert merged_booking_ids == card_booking_ids
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "pg.prepare() bind_slots skips TypeDecorator.process_bind_param (LowerEmail), returning "
-        "0 rows on prepared SELECT and persisting raw uppercase emails on prepared INSERT/UPDATE"
-    ),
-)
 async def test_prepared_queries_apply_type_decorator_on_select_insert_and_update(
     dorm_db: TestDB,
 ) -> None:

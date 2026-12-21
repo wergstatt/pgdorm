@@ -47,7 +47,7 @@ from pgdorm.model._expr._defaults import (
     validate_comment,
     validate_fk_options,
 )
-from pgdorm.model._expr._expr_build import NamedExprBase
+from pgdorm.model._expr._expr_build import NamedExprBase, collect_slot_binders
 from pgdorm.model._expr._expr_carrier import (
     _binary_expr,
     _make_expr,
@@ -60,6 +60,7 @@ from pgdorm.model._expr._expr_ops import (
     OrderSpec,
     ParamRef,
     ParamRefBase,
+    SlotBinder,
     TypedOperand,
     UntypedParamRef,
     ValueExpr,
@@ -218,6 +219,7 @@ __all__ = [
     "ServerDefault",
     "ServerDefaultExprBase",
     "SettingBase",
+    "SlotBinder",
     "TableRef",
     "Tid",
     "Timestamp",
@@ -263,6 +265,7 @@ __all__ = [
     "auto_temporal_ident",
     "auto_uq_ident",
     "coerce_bool_predicate",
+    "collect_slot_binders",
     "current_date",
     "expr_slug",
     "finalize_field_defaults",
