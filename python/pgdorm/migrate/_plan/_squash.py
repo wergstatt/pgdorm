@@ -12,13 +12,30 @@ from pgdorm.migrate._plan._manifest import (
     discover_migration_files,
     render_python_migration,
 )
-from pgdorm.migrate._plan._ops import MigrationOp, RunPython
+from pgdorm.migrate._plan._ops import (
+    CreateAppendOnlyTrigger,
+    CreateCollation,
+    CreatePartitions,
+    DropAppendOnlyTrigger,
+    DropCollation,
+    MigrationOp,
+    RunPython,
+)
+from pgdorm.migrate._plan._order import order_ops_by_dependencies
 
 __all__ = [
     "SquashModelContext",
     "SquashResult",
     "squash_migration_files",
 ]
+
+_PRE_LIFECYCLE_OPS = (CreateCollation,)
+_POST_LIFECYCLE_OPS = (
+    CreatePartitions,
+    CreateAppendOnlyTrigger,
+    DropAppendOnlyTrigger,
+    DropCollation,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -43,8 +60,7 @@ class SquashResult:
     used_model_diff: bool
 
 
-def _concat_prefix_ops(items: Sequence[DiscoveredMigration]) -> tuple[MigrationOp, ...]:
-    ops: list[MigrationOp] = []
+def _reject_run_python(items: Sequence[DiscoveredMigration]) -> None:
     for item in items:
         for op in item.migration.ops:
             if isinstance(op, RunPython):
@@ -52,8 +68,45 @@ def _concat_prefix_ops(items: Sequence[DiscoveredMigration]) -> tuple[MigrationO
                     f"Cannot squash migration {item.migration.version!r} containing "
                     f"RunPython {op.name!r}; Python bodies cannot be safely concatenated."
                 )
-            ops.append(op)
-    return tuple(ops)
+
+
+def _extract_lifecycle_ops(
+    items: Sequence[DiscoveredMigration],
+) -> tuple[tuple[MigrationOp, ...], tuple[MigrationOp, ...]]:
+    pre: list[MigrationOp] = []
+    post: list[MigrationOp] = []
+    for item in items:
+        for op in item.migration.ops:
+            if isinstance(op, _PRE_LIFECYCLE_OPS):
+                pre.append(op)
+            elif isinstance(op, _POST_LIFECYCLE_OPS):
+                post.append(op)
+    return tuple(pre), tuple(post)
+
+
+def _build_model_diff_ops(
+    to_squash: Sequence[DiscoveredMigration],
+    model_ctx: SquashModelContext,
+) -> tuple[MigrationOp, ...]:
+    assert model_ctx.desired_snapshot is not None
+    empty_snap = SchemaSnapshot(schema=model_ctx.schema, tables={})
+    model_ops = diff_snapshots(
+        empty_snap,
+        model_ctx.desired_snapshot,
+        canonical_desired=model_ctx.canonical_desired,
+        extension_schemas=model_ctx.extension_schemas,
+    )
+    pre_ops, post_ops = _extract_lifecycle_ops(to_squash)
+    base_ops = (
+        tuple(order_ops_by_dependencies((*pre_ops, *model_ops), schema=model_ctx.schema))
+        if pre_ops
+        else model_ops
+    )
+    return (*base_ops, *post_ops)
+
+
+def _concat_prefix_ops(items: Sequence[DiscoveredMigration]) -> tuple[MigrationOp, ...]:
+    return tuple(op for item in items for op in item.migration.ops)
 
 
 def _check_live_applied_guard(
@@ -93,6 +146,7 @@ def squash_migration_files(
             f"Need at least 2 migrations through {through!r} to squash (found {len(to_squash)})."
         )
     _check_live_applied_guard(to_squash, applied_versioned, force=force)
+    _reject_run_python(to_squash)
 
     first_mig = to_squash[0].migration
     last_mig = to_squash[-1].migration
@@ -103,14 +157,8 @@ def squash_migration_files(
     )
 
     if use_model_diff:
-        assert model_ctx is not None and model_ctx.desired_snapshot is not None
-        empty_snap = SchemaSnapshot(schema=eff_schema, tables={})
-        ops = diff_snapshots(
-            empty_snap,
-            model_ctx.desired_snapshot,
-            canonical_desired=model_ctx.canonical_desired,
-            extension_schemas=model_ctx.extension_schemas,
-        )
+        assert model_ctx is not None
+        ops = _build_model_diff_ops(to_squash, model_ctx)
         after_hash = (
             model_ctx.canonical_desired.canonical_hash()
             if model_ctx.canonical_desired is not None

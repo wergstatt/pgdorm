@@ -77,7 +77,7 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
     pol = pgm.PolicySnapshot(
         name="tenant_insert",
         permissive=False,
-        cmd=pgm.PolicyCmd.INSERT,
+        cmd=pgm.enums.PolicyCmd.INSERT,
         roles=("app_writer", "PUBLIC"),
         using_sql=None,
         with_check_sql="dormitory_id > 0",

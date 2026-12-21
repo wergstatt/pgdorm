@@ -6,7 +6,6 @@ import pgdorm as pg
 from pgdorm.migrate import (
     CheckSnapshot,
     ColumnSnapshot,
-    DriftReport,
     FkSnapshot,
     IndexSnapshot,
     RenameConstraint,
@@ -21,6 +20,7 @@ from pgdorm.migrate import (
     diff_snapshots,
 )
 from pgdorm.model import auto_nn_ident
+from pgdorm.typing import DriftReport
 from tests.test_support.dorm import Dormitory, Guest, Region
 
 pytestmark = pytest.mark.unit

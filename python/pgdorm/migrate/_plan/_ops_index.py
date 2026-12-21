@@ -146,26 +146,15 @@ class CreateIndex(_TableOp):
         tname = self._table_str()
         idx = self.index
         eff, bare = split_table(tname, schema)
-        req: set[OperationDependency] = {
-            dep("extensions", "", ""),
-            dep("table", eff, bare),
-            dep_absent("index", eff, bare, idx.name),
-            *(
-                dep("col", eff, bare, c)
-                for i, c in enumerate(idx.columns)
-                if i >= len(idx.exprs) or idx.exprs[i] is None
-            ),
-            *(dep("col", eff, bare, c) for c in index_include(idx)),
-        }
         known = known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())
-        if idx.where_sql is not None:
-            req.update(
-                dep("col", eff, bare, c) for c in expr_referenced_columns(idx.where_sql, known)
-            )
-        for expr in idx.exprs:
-            if expr is not None:
-                req.update(dep("col", eff, bare, c) for c in expr_referenced_columns(expr, known))
-        return frozenset(req)
+        return frozenset(
+            {
+                dep("extensions", "", ""),
+                dep("table", eff, bare),
+                dep_absent("index", eff, bare, idx.name),
+                *(dep("col", eff, bare, c) for c in _index_referenced_columns(idx, known)),
+            }
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self._table_str(), ctx.schema)
@@ -185,6 +174,17 @@ class CreateIndex(_TableOp):
         return (step,)
 
 
+def _index_referenced_columns(idx: IndexSnapshot, known_cols: set[str]) -> set[str]:
+    cols = {c for i, c in enumerate(idx.columns) if i >= len(idx.exprs) or idx.exprs[i] is None}
+    cols.update(index_include(idx))
+    if idx.where_sql is not None:
+        cols.update(expr_referenced_columns(idx.where_sql, known_cols))
+    for expr in idx.exprs:
+        if expr is not None:
+            cols.update(expr_referenced_columns(expr, known_cols))
+    return cols
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropIndex(_TableOp):
     op_kind: ClassVar[str] = "drop_index"
@@ -199,9 +199,13 @@ class DropIndex(_TableOp):
         eff, bare = split_table(tname, schema)
         out = {dep_absent("index", eff, bare, self.name)}
         if current is not None and (tbl := current.tables.get(resolve_table_key(current, tname))):
+            col_names = {c.name for c in tbl.columns}
             for idx in tbl.indexes:
                 if idx.name == self.name:
-                    out.update(dep_absent("col_dep", eff, bare, c) for c in idx.columns)
+                    out.update(
+                        dep_absent("col_dep", eff, bare, c)
+                        for c in _index_referenced_columns(idx, col_names)
+                    )
         return frozenset(out)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:

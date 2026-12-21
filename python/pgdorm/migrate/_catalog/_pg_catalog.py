@@ -9,6 +9,18 @@ class PgNamespace(Table, schema="pg_catalog", read_only=True):
     nspname: Col[str] = col()
 
 
+class _NamespaceAclScope:
+    class PgNamespace(Table, schema="pg_catalog", read_only=True):
+        """Internal `pg_namespace` projection exposing `nspacl` without changing `PgNamespace`."""
+
+        oid: Col[int] = pk()
+        nspname: Col[str] = col()
+        nspacl: Col[list[str] | None] = col(default=None)
+
+
+PgNamespaceAcl = _NamespaceAclScope.PgNamespace
+
+
 class PgAm(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_am`."""
 

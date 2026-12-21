@@ -4,6 +4,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm import typing as pgt
 from pgdorm.migrate._catalog import normalize_sql_expr
 from tests.test_support.dorm import (
     Booking,
@@ -101,9 +102,9 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     assert sq_fks[("dormitory_id", "rate_plan_id")] == "SET NULL (rate_plan_id)"
 
     # Custom error attributes
-    hz = pgm.MigrationHazard(level=pgm.HazardLevel.BREAKING, code="c", message="m")
+    hz = pgt.MigrationHazard(level=pgm.HazardLevel.BREAKING, code="c", message="m")
     assert pgm.UnsafeMigrationError("u", hazards=(hz,)).hazards == (hz,)
-    dr = pgm.DriftReport(schema="app", items=())
+    dr = pgt.DriftReport(schema="app", items=())
     assert pgm.DriftError("d", report=dr).report is dr
 
     # Op constructors (canonical PascalCase dataclasses)

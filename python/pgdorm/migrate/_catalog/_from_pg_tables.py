@@ -204,7 +204,7 @@ def _build_table_snapshot(
     pk_nums = lookup.pk_order.get(rel.oid, ())
     part_info = lookup.part_by_rel.get(rel.oid)
     fks, uniques, temporals, excludes, checks = _build_table_constraints(rel.oid, lookup)
-    indexes, unmanaged = classify_table_indexes(lookup.idxs_by_rel[rel.oid], col_map)
+    indexes = classify_table_indexes(lookup.idxs_by_rel[rel.oid], col_map)
     part_spec = (
         PartitionSnapshot(
             strategy=(
@@ -244,7 +244,6 @@ def _build_table_snapshot(
         temporal_constraints=temporals,
         excludes=excludes,
         indexes=indexes,
-        unmanaged_indexes=unmanaged,
         partition_by=part_spec,
         type_seeds=lookup.live_seeds.get((rel.schema, rel.relname), ()),
         unlogged=(rel.relpersistence == "u"),

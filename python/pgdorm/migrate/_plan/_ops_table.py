@@ -119,7 +119,7 @@ class CreateTable(_BaseOp):
 
     @property
     def target_table(self) -> str | None:
-        return self.table.name
+        return f"{self.table.schema}.{self.table.name}" if self.table.schema else self.table.name
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.table.name, self.table.name)

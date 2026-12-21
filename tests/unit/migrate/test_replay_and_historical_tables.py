@@ -74,14 +74,6 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
                 validated=False,
             ),
         ),
-        unmanaged_indexes=(
-            pgm.UnmanagedIndexSnapshot(
-                name="ix_unmanaged",
-                access_method="gin",
-                indexdef="",
-                reason="custom operator class",
-            ),
-        ),
     )
     type_tbl = pgm.TableSnapshot(
         name="status_type",
@@ -303,7 +295,6 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
     assert entry.foreign_keys[0].ref_columns == ("acct_id",)
     assert entry.foreign_keys[0].validated is True
     assert [ix.name for ix in entry.indexes] == ["ix_entry_amt"]
-    assert entry.unmanaged_indexes == ()
     assert entry.rls_enabled is False
     assert entry.rls_forced is False
     assert [p.name for p in entry.policies] == ["p_entry"]

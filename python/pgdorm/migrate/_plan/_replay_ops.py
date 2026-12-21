@@ -215,11 +215,7 @@ def _mutate_index_or_meta(tbl: TableSnapshot, op: IndexMetaOp) -> TableSnapshot:
         case CreateIndex():
             updated = replace(tbl, indexes=upsert_named(tbl.indexes, op.index))
         case DropIndex():
-            updated = replace(
-                tbl,
-                indexes=tuple(ix for ix in tbl.indexes if ix.name != op.name),
-                unmanaged_indexes=tuple(ix for ix in tbl.unmanaged_indexes if ix.name != op.name),
-            )
+            updated = replace(tbl, indexes=tuple(ix for ix in tbl.indexes if ix.name != op.name))
         case RenameIndex():
             updated = replace(
                 tbl,

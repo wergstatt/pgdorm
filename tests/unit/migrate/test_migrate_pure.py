@@ -469,9 +469,9 @@ def test_identity_temporal_check_sig_and_rename_hints() -> None:
                 name="t",
                 columns=(
                     pgm.ColumnSnapshot(
-                        name="t_id", pg_type="bigint", primary_key=True, identity=False
+                        name="t_id", pg_type="bigint", primary_key=True, identity=True
                     ),
-                    pgm.ColumnSnapshot(name="seq", pg_type="bigint", identity=True),
+                    pgm.ColumnSnapshot(name="seq", pg_type="bigint", identity=False),
                     pgm.ColumnSnapshot(name="new_title", pg_type="text", nullable=False),
                     pgm.ColumnSnapshot(name="during", pg_type="tstzrange", nullable=False),
                 ),

@@ -139,7 +139,6 @@ async def test_introspect_include_opclasses_and_collations_zero_extra_rtts(
     assert cols["slug"].collation is None
     assert cols["code"].collation == "C"
     assert cols["title"].collation == "core.ci_name"
-    assert tbl.unmanaged_indexes == ()
     by_name = {ix.name: ix for ix in tbl.indexes}
     assert by_name["ix_item_inc"].columns == ("code", "slug")
     assert by_name["ix_item_inc"].include == ("title",)

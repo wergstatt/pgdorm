@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from pgdorm._pgdorm import RustPgType
-from pgdorm.enums import UniqueNulls
+from pgdorm.enums import IndexMethod, UniqueNulls
 from pgdorm.migrate._catalog import (
     NUMERIC_PREC_RE,
     VARCHAR_LEN_RE,
@@ -30,6 +30,7 @@ from pgdorm.model import (
     CustomType,
     Float4,
     Index,
+    IndexAccessMethod,
     Inet,
     Int2,
     Int4,
@@ -257,6 +258,12 @@ def _unique_nulls_for_cols(
     return UniqueNulls.NOT_DISTINCT if nulls_not_distinct else UniqueNulls.DISTINCT
 
 
+def _historical_index_using(raw_using: IndexMethod | str) -> IndexMethod | IndexAccessMethod:
+    if isinstance(raw_using, IndexMethod):
+        return raw_using
+    return IndexAccessMethod(raw_using)
+
+
 def _make_constraints_method(tbl_snap: TableSnapshot) -> object:
     def _constraints(cls: type[Table]) -> tuple[TableConstraint, ...]:
         out: list[TableConstraint] = []
@@ -273,9 +280,9 @@ def _make_constraints_method(tbl_snap: TableSnapshot) -> object:
                         ),
                     )
                 )
-        seen_indexes: set[tuple[tuple[str, ...], bool]] = set()
+        seen_indexes: set[tuple[tuple[str, ...], bool, str]] = set()
         for idx in tbl_snap.indexes:
-            idx_key = (idx.columns, idx.unique)
+            idx_key = (idx.columns, idx.unique, str(idx.using))
             if (
                 idx.columns
                 and not idx.exprs
@@ -293,10 +300,32 @@ def _make_constraints_method(tbl_snap: TableSnapshot) -> object:
                     if idx.unique
                     else False
                 )
-                out.append(Index(*(cols[c] for c in idx.columns), unique=unique_arg))
+                out.append(
+                    Index(
+                        *(cols[c] for c in idx.columns),
+                        unique=unique_arg,
+                        using=_historical_index_using(idx.using),
+                    )
+                )
         return tuple(out)
 
     return classmethod(_constraints)
+
+
+def _apply_historical_column_metadata(desc: ColBase, col_snap: ColumnSnapshot) -> None:
+    if col_snap.identity:
+        desc.identity = True
+    if col_snap.server_managed:
+        desc.server_managed = True
+    if col_snap.collation is not None:
+        desc.collation = col_snap.collation
+    base, suffix = peel_array_suffix(col_snap.pg_type)
+    base_norm = normalize_pg_type(base)
+    if base_norm in _JSON_DECORATORS:
+        desc.pg_type = f"{base_norm}{suffix}"
+        desc.rust_pg_type = RustPgType.parse(desc.pg_type)
+        if not suffix:
+            desc.type_decorator = _JSON_DECORATORS[base_norm]
 
 
 def historical_table(
@@ -337,18 +366,7 @@ def historical_table(
         if pk_name in raw_cls.__pg_columns__:
             raw_cls.__pg_columns__[pk_name].primary_key = True
     for col_snap in tbl_snap.columns:
-        desc = raw_cls.__pg_columns__[col_snap.name]
-        if col_snap.identity:
-            desc.identity = True
-        if col_snap.server_managed:
-            desc.server_managed = True
-        base, suffix = peel_array_suffix(col_snap.pg_type)
-        base_norm = normalize_pg_type(base)
-        if base_norm in _JSON_DECORATORS:
-            desc.pg_type = f"{base_norm}{suffix}"
-            desc.rust_pg_type = RustPgType.parse(desc.pg_type)
-            if not suffix:
-                desc.type_decorator = _JSON_DECORATORS[base_norm]
+        _apply_historical_column_metadata(raw_cls.__pg_columns__[col_snap.name], col_snap)
     raw_cls.__pg_unlogged__ = tbl_snap.unlogged
     return raw_cls
 

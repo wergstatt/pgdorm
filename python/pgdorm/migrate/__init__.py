@@ -3,10 +3,7 @@ from pgdorm.migrate._catalog import (
     CheckSnapshot,
     ChecksumMismatchError,
     ColumnSnapshot,
-    CrossBoundaryFk,
     DriftError,
-    DriftItem,
-    DriftReport,
     ExcludeSnapshot,
     FkSnapshot,
     GrantSnapshot,
@@ -16,9 +13,7 @@ from pgdorm.migrate._catalog import (
     LockMode,
     LockPolicy,
     MigrationError,
-    MigrationHazard,
     MigrationLockError,
-    MigrationStep,
     PartitionSnapshot,
     PgClass,
     PgNamespace,
@@ -28,11 +23,25 @@ from pgdorm.migrate._catalog import (
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
-    UnmanagedIndexSnapshot,
     UnsafeMigrationError,
     canonicalize_snapshot_with_pg,
     introspect_schema,
     snapshot_from_tables,
+)
+from pgdorm.migrate._catalog import (
+    CrossBoundaryFk as CrossBoundaryFk,
+)
+from pgdorm.migrate._catalog import (
+    DriftItem as DriftItem,
+)
+from pgdorm.migrate._catalog import (
+    DriftReport as DriftReport,
+)
+from pgdorm.migrate._catalog import (
+    MigrationHazard as MigrationHazard,
+)
+from pgdorm.migrate._catalog import (
+    MigrationStep as MigrationStep,
 )
 from pgdorm.migrate._cli import run_cli
 from pgdorm.migrate._exec import (
@@ -108,7 +117,6 @@ from pgdorm.migrate._plan import (
     GrantTable,
     Migration,
     MigrationOp,
-    MigrationPlan,
     PartitionSpec,
     ReindexIndex,
     RenameColumn,
@@ -137,7 +145,9 @@ from pgdorm.migrate._plan import (
     replay_migrations_to_snapshot,
     verify_migration_chain,
 )
-from pgdorm.migrate.enums import PolicyCmd
+from pgdorm.migrate._plan import (
+    MigrationPlan as MigrationPlan,
+)
 
 # fmt: off
 __all__ = [
@@ -150,8 +160,8 @@ __all__ = [
     "ChecksumMismatchError", "ColumnSnapshot", "CreateAppendOnlyTrigger", "CreateCollation",
     "CreateExtension", "CreateIndex",
     "CreatePartitions",
-    "CreatePolicy", "CreateRole", "CreateSchema", "CreateTable", "CrossBoundaryFk",
-    "DisableRls", "DriftError", "DriftItem", "DriftReport",
+    "CreatePolicy", "CreateRole", "CreateSchema", "CreateTable",
+    "DisableRls", "DriftError",
     "DropAppendOnlyTrigger", "DropCollation", "DropColumn", "DropColumnDefault",
     "DropConstraint", "DropIndex",
     "DropNotNull", "DropPolicy", "DropSchema", "DropTable",
@@ -163,10 +173,10 @@ __all__ = [
     "LegacyMigrationRecord", "LockMode", "LockPolicy",
     "Migration", "MigrationApp", "MigrationError",
     "MigrationEventRecord", "MigrationEventType",
-    "MigrationHazard", "MigrationLockError", "MigrationMode",
-    "MigrationOp", "MigrationPlan", "MigrationPolicy", "MigrationRecord", "MigrationStatus",
-    "MigrationStep", "MigrationStepRecord", "MigrationTarget",
-    "PartitionSnapshot", "PartitionSpec", "PgClass", "PgNamespace", "PolicyCmd", "PolicySnapshot",
+    "MigrationLockError", "MigrationMode",
+    "MigrationOp", "MigrationPolicy", "MigrationRecord", "MigrationStatus",
+    "MigrationStepRecord", "MigrationTarget",
+    "PartitionSnapshot", "PartitionSpec", "PgClass", "PgNamespace", "PolicySnapshot",
     "ReindexIndex", "RenameColumn",
     "RenameConstraint", "RenameIndex", "RenameTable", "RepackTable",
     "RevokeRole", "RevokeSchema", "RevokeSchemaSequences", "RevokeTable",
@@ -174,7 +184,7 @@ __all__ = [
     "RunPython", "SchemaSnapshot",
     "SetColumnDefault", "SetComment", "SetNotNull", "SnapshotTables", "SyncTypeTable",
     "TableSnapshot", "TemporalSnapshot",
-    "UniqueSnapshot", "UnmanagedIndexSnapshot", "UnsafeMigrationError", "UpgradeDryRunPlan",
+    "UniqueSnapshot", "UnsafeMigrationError", "UpgradeDryRunPlan",
     "ValidateConstraint",
     "adopt_schema", "adopted_history", "apply_ddl",
     "backfill_batches", "baseline_schema",

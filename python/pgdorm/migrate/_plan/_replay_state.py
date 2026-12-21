@@ -8,11 +8,13 @@ from typing import Protocol, assert_never
 from pgdorm.enums import Privilege
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
+    ExcludeSnapshot,
+    IndexSnapshot,
     MigrationError,
     TableSnapshot,
     normalize_pg_type,
 )
-from pgdorm.migrate._plan._op_base import split_table
+from pgdorm.migrate._plan._op_base import expr_referenced_columns, split_table
 from pgdorm.migrate._plan._ops import (
     AddColumn,
     AlterColumnExpression,
@@ -152,17 +154,47 @@ def _add_column(state: ReplayState, op: AddColumn) -> None:
     state.tables[(eff, bare)] = replace(tbl, columns=cols, primary_key_columns=pk_cols)
 
 
+def _index_uses_col(ix: IndexSnapshot, col_name: str, known_cols: set[str]) -> bool:
+    if col_name in ix.columns or col_name in ix.include:
+        return True
+    if ix.where_sql is not None and col_name in expr_referenced_columns(ix.where_sql, known_cols):
+        return True
+    return any(
+        e is not None and col_name in expr_referenced_columns(e, known_cols) for e in ix.exprs
+    )
+
+
+def _exclude_uses_col(ex: ExcludeSnapshot, col_name: str, known_cols: set[str]) -> bool:
+    return any(c == col_name for c, _ in ex.elements) or (
+        ex.where_sql is not None and col_name in expr_referenced_columns(ex.where_sql, known_cols)
+    )
+
+
 def _drop_column(state: ReplayState, op: DropColumn) -> None:
     eff, bare = split_table(op._table_str(), state.default_schema)
     col_name = op._col_str()
     tbl = state.require_table(eff, bare, op_kind=op.op_kind)
+    known_cols = {c.name for c in tbl.columns}
     state.tables[(eff, bare)] = replace(
         tbl,
         columns=tuple(c for c in tbl.columns if c.name != col_name),
         primary_key_columns=tuple(c for c in tbl.primary_key_columns if c != col_name),
         unique_constraints=tuple(u for u in tbl.unique_constraints if col_name not in u.columns),
         foreign_keys=tuple(fk for fk in tbl.foreign_keys if col_name not in fk.columns),
-        indexes=tuple(ix for ix in tbl.indexes if col_name not in ix.columns),
+        checks=tuple(
+            ck
+            for ck in tbl.checks
+            if col_name not in expr_referenced_columns(ck.expr_sql, known_cols)
+        ),
+        temporal_constraints=tuple(
+            tc
+            for tc in tbl.temporal_constraints
+            if col_name not in tc.columns and tc.range_column != col_name
+        ),
+        excludes=tuple(
+            ex for ex in tbl.excludes if not _exclude_uses_col(ex, col_name, known_cols)
+        ),
+        indexes=tuple(ix for ix in tbl.indexes if not _index_uses_col(ix, col_name, known_cols)),
     )
 
 

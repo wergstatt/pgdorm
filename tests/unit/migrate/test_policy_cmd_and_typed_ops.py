@@ -20,7 +20,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_policy_cmd_enum_and_create_policy_validation() -> None:
-    assert pgm.PolicyCmd is PolicyCmd
+    assert not hasattr(pgm, "PolicyCmd")
     assert pgm.enums.PolicyCmd is PolicyCmd
     assert [m.value for m in PolicyCmd] == ["ALL", "SELECT", "INSERT", "UPDATE", "DELETE"]
 
