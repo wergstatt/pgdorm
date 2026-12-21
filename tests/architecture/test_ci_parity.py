@@ -356,20 +356,19 @@ def test_ci_rls_bootstrap_grants_parity() -> None:
         assert f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {role};" in job_body
 
 
-def test_ci_macos_wheel_is_mandatory_release_gate() -> None:
-    """`build-wheel-macos-arm64` blocks `release-smoke-test` and `publish-pypi` on release."""
+def test_ci_macos_and_windows_wheels_are_mandatory_release_gates() -> None:
+    """macOS arm64 and Windows x86_64 wheel builds block `release-smoke-test` and `publish-pypi`."""
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
-
-    macos_body = ci_text.split("\nbuild-wheel-macos-arm64:\n", 1)[1].split("\n\n", 1)[0]
-    assert "- *is-default-or-release-branch" in macos_body
-
     smoke_body = ci_text.split("\nrelease-smoke-test:\n", 1)[1].split("\n\n", 1)[0]
-    assert "- job: build-wheel-macos-arm64\n      artifacts: true" in smoke_body
-
     publish_body = ci_text.split("\npublish-pypi:\n", 1)[1].split("\ngitlab-release:\n", 1)[0]
-    macos_need = publish_body.split("- job: build-wheel-macos-arm64", 1)[1].split("- job:", 1)[0]
-    assert "artifacts: true" in macos_need
-    assert "optional: true" not in macos_need
+
+    for job_name in ("build-wheel-macos-arm64", "build-wheel-windows-x86_64"):
+        body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
+        assert "- *is-default-or-release-branch" in body
+        assert f"- job: {job_name}\n      artifacts: true" in smoke_body
+        need = publish_body.split(f"- job: {job_name}", 1)[1].split("- job:", 1)[0]
+        assert "artifacts: true" in need
+        assert "optional: true" not in need
 
 
 def test_ci_freethreaded_315t_and_pyright_jobs_wired(tmp_path: Path) -> None:

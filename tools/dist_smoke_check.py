@@ -20,6 +20,7 @@ REQUIRED_RELEASE_WHEEL_PATTERNS: tuple[str, ...] = (
     "pgdorm-*musllinux*x86_64.whl",
     "pgdorm-*musllinux*aarch64.whl",
     "pgdorm-*macosx*arm64.whl",
+    "pgdorm-*win_amd64.whl",
 )
 
 FORBIDDEN_SDIST_PARTS: tuple[str, ...] = (
@@ -27,6 +28,7 @@ FORBIDDEN_SDIST_PARTS: tuple[str, ...] = (
     ".DS_Store",
     "site/",
     "public/",
+    ".github/",
     ".gitlab/",
     "/packages/",
     "/docs/",
@@ -84,8 +86,7 @@ def check_wheels(dist_dir: Path, *, mode: str) -> list[Path]:
         if missing:
             found_names = [whl.name for whl in wheels]
             raise AssertionError(
-                f"Missing required POSIX release wheel(s) in {dist_dir}: {missing} "
-                f"(found: {found_names})"
+                f"Missing required release wheel(s) in {dist_dir}: {missing} (found: {found_names})"
             )
         limit_mb = MAX_RELEASE_WHEEL_MIB
     else:

@@ -31,6 +31,7 @@ classifiers = [
     "Framework :: AsyncIO",
     "Intended Audience :: Developers",
     "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.15",
@@ -54,6 +55,7 @@ testing = ["syrupy>=4.8", "testcontainers[postgres]>=4.9"]
 Homepage = "https://pgdorm.wergstatt.eu/"
 Documentation = "https://pgdorm.wergstatt.eu/"
 Repository = "https://gitlab.com/wergstatt/pgdorm"
+"GitHub Mirror" = "https://github.com/wergstatt/pgdorm"
 Issues = "https://gitlab.com/wergstatt/pgdorm/-/issues"
 Changelog = "https://gitlab.com/wergstatt/pgdorm/-/releases"
 
@@ -108,6 +110,7 @@ features = ["pyo3/extension-module"]
 strip = true
 exclude = [
     ".coveragerc.unit",
+    ".github/**",
     ".gitlab/**",
     ".gitlab-ci.yml",
     ".pre-commit-config.yaml",

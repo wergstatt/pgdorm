@@ -20,6 +20,7 @@ _RELEASE_WHEEL_NAMES: tuple[str, ...] = (
     "pgdorm-0.121.0-cp315-abi3.abi3t-musllinux_1_2_x86_64.whl",
     "pgdorm-0.121.0-cp315-abi3.abi3t-musllinux_1_2_aarch64.whl",
     "pgdorm-0.121.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
+    "pgdorm-0.121.0-cp315-abi3.abi3t-win_amd64.whl",
 )
 
 _VALID_PKG_INFO = (
@@ -75,23 +76,28 @@ def _write_sdist(
     return path
 
 
-def test_release_mode_accepts_all_five_posix_wheels(tmp_path: Path) -> None:
+def test_release_mode_accepts_all_six_platform_wheels(tmp_path: Path) -> None:
     _write_sdist(tmp_path)
     for whl_name in _RELEASE_WHEEL_NAMES:
         _write_wheel(tmp_path, whl_name)
 
     wheels = check_wheels(tmp_path, mode="release")
-    assert len(wheels) == len(REQUIRED_RELEASE_WHEEL_PATTERNS) == 5
+    assert len(wheels) == len(REQUIRED_RELEASE_WHEEL_PATTERNS) == 6
     assert main(["--dist-dir", str(tmp_path), "--mode", "release"]) == 0
 
 
-def test_release_mode_fails_when_macos_arm64_wheel_is_missing(tmp_path: Path) -> None:
-    for whl_name in _RELEASE_WHEEL_NAMES:
-        if "macosx" not in whl_name:
-            _write_wheel(tmp_path, whl_name)
-
-    with pytest.raises(AssertionError, match=r"pgdorm-\*macosx\*arm64\.whl"):
-        check_wheels(tmp_path, mode="release")
+def test_release_mode_fails_when_macos_or_windows_wheel_is_missing(tmp_path: Path) -> None:
+    for token, pattern in (
+        ("macosx", r"pgdorm-\*macosx\*arm64\.whl"),
+        ("win_amd64", r"pgdorm-\*win_amd64\.whl"),
+    ):
+        sub = tmp_path / token
+        sub.mkdir()
+        for whl_name in _RELEASE_WHEEL_NAMES:
+            if token not in whl_name:
+                _write_wheel(sub, whl_name)
+        with pytest.raises(AssertionError, match=pattern):
+            check_wheels(sub, mode="release")
 
 
 @pytest.mark.parametrize(
