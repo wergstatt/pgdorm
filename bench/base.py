@@ -151,6 +151,10 @@ class OrmAdapter(ABC):
     @abstractmethod
     async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]: ...
 
+    # PostgreSQL-native expansion benchmarks
+    async def copy_ingest_events(self, rows: list[EventInput]) -> int:
+        return await self.bulk_insert_events(rows)
+
 
 def verify_nested_json_payload(
     payload: bytes, expected_parents: int, expected_children: int

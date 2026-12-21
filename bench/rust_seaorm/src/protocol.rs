@@ -23,6 +23,8 @@ pub struct ScaleSpec {
     pub stay_charges_per_booking: usize,
     pub stay_payments_per_booking: usize,
     pub point_lookup_count: usize,
+    #[serde(default)]
+    pub copy_rows: usize,
     pub warmup: usize,
     pub repeats: usize,
 }
