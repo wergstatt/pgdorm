@@ -109,6 +109,13 @@ class Range[T]:
     upper_inc: bool = False
     empty: bool = False
 
+    def __post_init__(self) -> None:
+        if self.empty:
+            object.__setattr__(self, "lower", None)
+            object.__setattr__(self, "upper", None)
+            object.__setattr__(self, "lower_inc", False)
+            object.__setattr__(self, "upper_inc", False)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Collate:
