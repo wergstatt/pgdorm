@@ -162,9 +162,10 @@ def _check_benchmarks_interactive(page: Any) -> list[str]:
     page.locator('[data-bench-metric="rtts"]').click()
     if not page.locator('[data-bench-latency="1"]').is_disabled():
         errors.append("[light-1440] /benchmarks/: latency buttons stayed enabled in RTT mode")
-    if "RTT" not in chart.inner_text():
+    if "Wire Round-Trips" not in chart.inner_text():
         errors.append(
-            f"[light-1440] /benchmarks/: RTT mode chart missing 'RTT' ({chart.inner_text()!r})"
+            "[light-1440] /benchmarks/: RTT mode chart missing 'Wire Round-Trips' "
+            f"({chart.inner_text()!r})"
         )
     page.locator('[data-bench-metric="duration"]').click()
     page.locator('[data-bench-latency="1"]').click()

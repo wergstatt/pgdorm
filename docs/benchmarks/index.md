@@ -7,6 +7,8 @@
 >
 > Let the interactive charts below speak for themselves — switch between **Total Duration** (across Localhost, One-Zone, and Remote network latencies), **Hardware Instructions**, and **Wire Round-Trips**, or click any tile to inspect the full metrics table and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py).
 
+## Workloads
+
 <div class="dorm-bbar-slot"></div>
 
 <!-- dorm:bench-mosaic -->
