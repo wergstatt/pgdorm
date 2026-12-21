@@ -5,7 +5,6 @@ use std::fmt::Write as _;
 pub(crate) use pgdorm_ir::quote_ident;
 use pgdorm_ir::{
     auto_ck_ident, auto_fk_ident, auto_pk_ident, auto_temporal_ident, auto_uq_ident, TableDef,
-    TempMode,
 };
 
 pub fn qualify_table(schema: Option<&str>, table: &str) -> String {
@@ -192,7 +191,7 @@ pub use crate::ddl_ops::index_admin::{
     format_create_index_sql, format_create_index_sql_checked, CreateIndexSqlSpec,
 };
 
-pub(crate) struct TableConstraintsSpec<'a> {
+struct TableConstraintsSpec<'a> {
     pub table: &'a str,
     pub default_schema: Option<&'a str>,
     pub pk_name: Option<&'a str>,
@@ -204,7 +203,7 @@ pub(crate) struct TableConstraintsSpec<'a> {
     pub checks: Vec<(String, &'a str, bool)>,
 }
 
-pub(crate) fn format_table_constraints(spec: &TableConstraintsSpec<'_>) -> Vec<String> {
+fn format_table_constraints(spec: &TableConstraintsSpec<'_>) -> Vec<String> {
     let mut constraints = Vec::new();
     if !spec.pk_columns.is_empty() && !spec.temporals.iter().any(|(_, _, _, is_pk)| *is_pk) {
         let auto_pk;
@@ -291,9 +290,10 @@ fn collect_unique_defs(table: &TableDef, pk_cols: &[&str]) -> Vec<(String, Vec<S
     uniques
 }
 
-fn collect_table_defs(
+pub(crate) fn collect_table_defs(
     table: &TableDef,
     default_schema: Option<&str>,
+    pk_name: Option<&str>,
 ) -> (Vec<String>, Vec<String>) {
     let pk_cols = table.primary_key_columns();
     let cols: Vec<String> = table
@@ -378,7 +378,7 @@ fn collect_table_defs(
     let constraints = format_table_constraints(&TableConstraintsSpec {
         table: &table.name,
         default_schema,
-        pk_name: None,
+        pk_name,
         pk_columns: &pk_cols,
         uniques,
         temporals,
@@ -400,34 +400,12 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
     } else {
         table.schema.as_deref().or(default_schema)
     };
-    let qualified_table = qualify_table(schema, &table.name);
     let idx_schema = if is_temp { Some("pg_temp") } else { schema };
-    let (cols, constraints) = collect_table_defs(table, default_schema);
-    let body = crate::ddl_ops::table::format_table_body(&cols, &constraints);
-
-    let partition_clause = if table.external_partition {
-        String::new()
-    } else {
-        format_partition_clause(table.partition_by.as_ref())
-    };
-
-    let create_sql = match table.temp_mode {
-        None if table.unlogged => {
-            format!(
-                "CREATE UNLOGGED TABLE IF NOT EXISTS {qualified_table} ({body}){partition_clause}"
-            )
-        }
-        None => format!("CREATE TABLE IF NOT EXISTS {qualified_table} ({body}){partition_clause}"),
-        Some(TempMode::DeleteRows) => {
-            format!(
-                "CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({body}) ON COMMIT DELETE ROWS"
-            )
-        }
-        Some(TempMode::Drop) => {
-            format!("CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({body}) ON COMMIT DROP")
-        }
-    };
-    let mut stmts = vec![create_sql];
+    let mut stmts = vec![crate::ddl_ops::table::format_create_table_sql(
+        table,
+        default_schema,
+        None,
+    )];
     for idx in table.resolved_indexes() {
         stmts.push(format_create_index_sql(&CreateIndexSqlSpec {
             unique: idx.unique,

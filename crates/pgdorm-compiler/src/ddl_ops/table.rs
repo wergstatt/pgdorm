@@ -1,12 +1,16 @@
 //! Schema, table, partition, and SQL `COMMENT ON` DDL emitters.
 
+use pgdorm_ir::{
+    CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, PgType, TableDef, TempMode,
+    TemporalConstraint, UniqueConstraint,
+};
+
 use crate::ddl::{
-    format_check_clause, format_partition_clause, format_table_constraints, qualify_table,
-    quote_ident, FkClauseSpec, TableConstraintsSpec,
+    collect_table_defs, format_check_clause, format_partition_clause, qualify_table, quote_ident,
 };
 use crate::layout::push_indented;
 
-use super::{alter_table, drop_obj_sql, format_column_ddl, DdlStmt};
+use super::{alter_table, drop_obj_sql, format_column_ddl, format_pg_type_sql, DdlStmt};
 
 /// Format multi-line `CREATE TABLE` body with 2-space indent and a blank line separating
 /// columns from constraints (ordered: PK -> UNIQUE -> TEMPORAL -> FK -> CHECK).
@@ -40,6 +44,44 @@ pub(crate) fn format_table_body(cols: &[String], constraints: &[String]) -> Stri
     out
 }
 
+/// Single unified `CREATE [UNLOGGED|TEMP] TABLE IF NOT EXISTS ...` emitter driven by `TableDef`.
+pub(crate) fn format_create_table_sql(
+    table: &TableDef,
+    default_schema: Option<&str>,
+    pk_name: Option<&str>,
+) -> String {
+    let is_temp = table.temp_mode.is_some();
+    let schema = if is_temp {
+        None
+    } else {
+        table.schema.as_deref().or(default_schema)
+    };
+    let qualified_table = qualify_table(schema, &table.name);
+    let (cols, constraints) = collect_table_defs(table, default_schema, pk_name);
+    let body = format_table_body(&cols, &constraints);
+    let partition_clause = if table.external_partition {
+        String::new()
+    } else {
+        format_partition_clause(table.partition_by.as_ref())
+    };
+    match table.temp_mode {
+        None if table.unlogged => {
+            format!(
+                "CREATE UNLOGGED TABLE IF NOT EXISTS {qualified_table} ({body}){partition_clause}"
+            )
+        }
+        None => format!("CREATE TABLE IF NOT EXISTS {qualified_table} ({body}){partition_clause}"),
+        Some(TempMode::DeleteRows) => {
+            format!(
+                "CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({body}) ON COMMIT DELETE ROWS"
+            )
+        }
+        Some(TempMode::Drop) => {
+            format!("CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({body}) ON COMMIT DROP")
+        }
+    }
+}
+
 fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
     let DdlStmt::CreateTable {
         schema,
@@ -58,49 +100,80 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
     else {
         unreachable!("expected DdlStmt::CreateTable");
     };
-    let col_defs: Vec<String> = columns.iter().map(format_column_ddl).collect();
-    let pk_refs: Vec<&str> = pk_columns.iter().map(String::as_str).collect();
-    let con_defs = format_table_constraints(&TableConstraintsSpec {
-        table: name,
-        default_schema: Some(schema),
-        pk_name: primary_key_name.as_deref(),
-        pk_columns: &pk_refs,
-        uniques: uniques
+    let table = TableDef {
+        schema: Some(schema.clone()),
+        name: name.clone(),
+        columns: columns
             .iter()
-            .map(|(n, c, nnd)| (n.clone(), c.as_slice(), *nnd))
+            .map(|c| ColumnDef {
+                name: c.name.clone(),
+                pg_type: PgType::Custom(format_pg_type_sql(&c.pg_type)),
+                nullable: c.nullable,
+                primary_key: false,
+                unique: false,
+                nulls_not_distinct: false,
+                identity: c.identity,
+                is_discriminator: false,
+                default_sql: c.default_sql.clone(),
+                generated: c.generated_expr.as_ref().map(|expr_sql| GeneratedCol {
+                    expr_sql: expr_sql.clone(),
+                    stored: c.generated_stored,
+                }),
+                collation: c.collation.clone(),
+                comment: None,
+            })
             .collect(),
-        temporals: temporals
+        pk_order: pk_columns.clone(),
+        foreign_keys: fks
             .iter()
-            .map(|(n, c, r, pk)| (n.clone(), c.as_slice(), r.as_str(), *pk))
-            .collect(),
-        excludes,
-        fks: fks
-            .iter()
-            .map(|fk| FkClauseSpec {
-                name: Some(&fk.name),
-                cols: &fk.columns,
-                ref_schema: fk.ref_schema.as_deref(),
-                ref_table: &fk.ref_table,
-                ref_cols: &fk.ref_columns,
-                on_delete: fk.on_delete.as_ref(),
+            .map(|fk| ForeignKeyDef {
+                name: Some(fk.name.clone()),
+                columns: fk.columns.clone(),
+                ref_schema: fk.ref_schema.clone(),
+                ref_table: fk.ref_table.clone(),
+                ref_columns: fk.ref_columns.clone(),
+                on_delete: fk.on_delete.clone(),
+                auto_index: false,
                 deferrable: fk.deferrable,
                 initially_deferred: fk.initially_deferred,
                 enforced: fk.enforced,
                 period: fk.period,
             })
             .collect(),
+        unique_constraints: uniques
+            .iter()
+            .map(|(n, cols, nnd)| UniqueConstraint {
+                name: Some(n.clone()),
+                columns: cols.clone(),
+                nulls_not_distinct: *nnd,
+            })
+            .collect(),
+        indexes: Vec::new(),
+        temporal_constraints: temporals
+            .iter()
+            .map(|(n, cols, range_col, is_pk)| TemporalConstraint {
+                name: Some(n.clone()),
+                columns: cols.clone(),
+                range_column: range_col.clone(),
+                is_primary_key: *is_pk,
+            })
+            .collect(),
+        excludes: excludes.clone(),
         checks: checks
             .iter()
-            .map(|(n, e, enf)| (n.clone(), e.as_str(), *enf))
+            .map(|(n, expr_sql, enforced)| CheckConstraint {
+                name: Some(n.clone()),
+                expr_sql: expr_sql.clone(),
+                enforced: *enforced,
+            })
             .collect(),
-    });
-    let part_sql = format_partition_clause(partition_by.as_ref());
-    let unlogged_kw = if *unlogged { "UNLOGGED " } else { "" };
-    format!(
-        "CREATE {unlogged_kw}TABLE IF NOT EXISTS {} ({}){part_sql}",
-        qualify_table(Some(schema), name),
-        format_table_body(&col_defs, &con_defs)
-    )
+        partition_by: partition_by.clone(),
+        external_partition: false,
+        temp_mode: None,
+        unlogged: *unlogged,
+        comment: None,
+    };
+    format_create_table_sql(&table, Some(schema), primary_key_name.as_deref())
 }
 
 /// `CREATE EXTENSION` for an extension the schema needs. Extensions are database-wide, so the
