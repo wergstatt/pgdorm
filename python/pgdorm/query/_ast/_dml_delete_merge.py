@@ -14,6 +14,7 @@ from pgdorm.model import (
 from pgdorm.query._ast._dml_insert_update import (
     _AllowFullTableMixin,
     _FilteredDmlMixin,
+    _validate_dml_sources,
 )
 from pgdorm.query._ast._dml_merge_resolve import (
     _MERGE_MATCHED_DELETE,
@@ -317,10 +318,7 @@ class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
     _using_tables: tuple[AnyTable | CteTarget | UnnestSource, ...] = ()
 
     def using(self, *sources: AnyTable | CteTarget | UnnestSource) -> Delete[T]:
-        if not sources:
-            raise QueryBuildError(
-                "Delete.using(...) requires at least one source table, CTE, or unnest source"
-            )
+        _validate_dml_sources(sources, "Delete.using(...)")
         return replace(self, _using_tables=(*self._using_tables, *sources))
 
 

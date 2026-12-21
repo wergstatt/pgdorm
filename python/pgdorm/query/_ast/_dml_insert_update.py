@@ -13,6 +13,7 @@ from pgdorm.model import (
     Patch,
     QueryBuildError,
     Table,
+    TypeTable,
     UnsetType,
 )
 from pgdorm.query._ast._insert_select import (
@@ -175,6 +176,27 @@ class _FilteredDmlMixin[T: Table](_AllowFullTableMixin[T]):
         return self if nxt is self._filter else replace(self, _filter=nxt)
 
 
+def _validate_dml_sources(
+    sources: tuple[AnyTable | CteTarget | UnnestSource, ...], method: str
+) -> None:
+    if not sources:
+        raise QueryBuildError(f"{method} requires at least one source table, CTE, or unnest source")
+    for src in sources:
+        if isinstance(src, (CteTarget, UnnestSource)):
+            continue
+        base: object = getattr(src, "__pg_alias_target__", src)
+        if not (
+            isinstance(base, type)
+            and issubclass(base, (Table, TypeTable))
+            and base not in (Table, TypeTable)
+            and not getattr(base, "__pg_abstract__", False)
+        ):
+            raise QueryBuildError(
+                f"{method} expects a concrete Table/TypeTable, CTE, or UnnestSource, "
+                f"got {type(src).__name__}"
+            )
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
     _sets: tuple[tuple[str, UpdateValue], ...] = ()
@@ -182,10 +204,7 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
     _origin: Literal["shortcut_update_by_pk", "optimistic_lock_update"] | None = None
 
     def from_(self, *sources: AnyTable | CteTarget | UnnestSource) -> Update[T]:
-        if not sources:
-            raise QueryBuildError(
-                "Update.from_(...) requires at least one source table, CTE, or unnest source"
-            )
+        _validate_dml_sources(sources, "Update.from_(...)")
         return replace(self, _from_tables=(*self._from_tables, *sources))
 
     def set(self, *assignments: Assign[T], **values: UpdateValue | UnsetType) -> Update[T]:
