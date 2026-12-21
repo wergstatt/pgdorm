@@ -19,7 +19,7 @@
 
 ## The mission
 
-Zero-downtime data restructures cannot happen in one giant `ALTER TABLE`. Instead, production PostgreSQL teams ship four small, backward-compatible stages — and `pgdorm.migrate` expresses every single stage with typed Python ops and zero raw SQL:
+Zero-downtime data restructures cannot happen in one giant `ALTER TABLE`. Instead, production PostgreSQL teams ship four small, backward-compatible stages — and `pgdorm.migrate` expresses every single stage with typed Python ops (data backfills run through the normal typed query builder inside `pgm.RunPython`):
 
 1. **Expand (`add_phone_e164_col`)**: add nullable `phone_e164` with `pgm.AddColumn(...)`,
 2. **Backfill (`backfill_phone_e164`)**: normalize existing rows inside `pgm.RunPython` using typed `pg.select` / `pg.update` (idempotent via `WHERE phone_e164 IS NULL`),
@@ -422,7 +422,7 @@ ORDER BY extname ASC;
 > **📋 Shift report**
 >
 > - [x] Executed a 4-stage **Expand → Backfill → Enforce → Contract** rollout with zero downtime
-> - [x] Backfilled live production rows inside `pgm.RunPython` using 100% typed `pgdorm` queries
+> - [x] Backfilled live production rows inside `pgm.RunPython` using typed `pgdorm` queries
 > - [x] Authored explicit op dataclasses (`AddColumn`, `SetNotNull`, `AddCheck`, `CreateIndex`, `AnalyzeTable`, `DropColumn`)
 > - [x] Verified `pgm.apply_ddl()` for targeted untracked DDL and `pgm.backfill_batches()` for lock-safe batched updates
 

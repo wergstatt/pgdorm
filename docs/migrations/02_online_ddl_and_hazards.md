@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Renovations · Act I · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 11 min read · 🥜🥜🥜◌◌
 
-`LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
+`LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID`
 
 ▶ Run it yourself: [`examples/mig_online_ddl_and_hazards.py`](../../examples/mig_online_ddl_and_hazards.py)
 <!-- /dorm:hero -->
@@ -11,9 +11,9 @@
 <!-- dorm:comic scene=lobby -->
 > *Year 2 · Spring, 14:10. A whole herd checks in at the front desk while Management drops off a four-item change to `Room`.*
 >
-> **📝 Management:** "ENFORCE `floor >= 0`, ADD A UNIQUE `(dormitory_id, floor, number)` CONSTRAINT, WIDEN `number` AND `max_weight_kg`, AND DROP `out_of_service` — RIGHT NOW!"
+> **📝 Management:** "ENFORCE `floor >= 0`, ADD A UNIQUE `(dormitory_id, floor, number)` CONSTRAINT, WIDEN `number`, AND DROP `out_of_service` — RIGHT NOW!"
 >
-> **🦒 Gerald (smug):** Easy! One `ALTER TABLE room ADD CHECK (floor >= 0), ADD UNIQUE (dormitory_id, floor, number), ALTER COLUMN max_weight_kg TYPE bigint, DROP COLUMN out_of_service;` and we're done by 14:11!
+> **🦒 Gerald (smug):** Easy! One `ALTER TABLE room ADD CHECK (floor >= 0), ADD UNIQUE (dormitory_id, floor, number), DROP COLUMN out_of_service;` and we're done by 14:11!
 >
 > **🦛 Otis (worried):** That single statement takes an `ACCESS EXCLUSIVE` lock for the entire table scan AND silently wipes `out_of_service`! Let the planner expand safe changes into online steps and block every rewrite or drop until reviewed.
 
@@ -23,8 +23,7 @@ Every DDL statement in PostgreSQL acquires a lock — some (`SHARE UPDATE EXCLUS
 
 1. harden `Room` using **zero-downtime online DDL** (`CREATE UNIQUE INDEX CONCURRENTLY`, `CHECK (floor >= 0) NOT VALID` + `VALIDATE CONSTRAINT` in a separate transaction, metadata-only `VARCHAR(8) → TEXT` widening on `number`, and a `VIRTUAL` generated column `heavy_duty`),
 2. watch `pgm.UnsafeMigrationError` catch full-table-rewrite hazards (`volatile_column_default_rewrite`, `stored_generated_column_rewrite`, `alter_column_type_rewrite`) and destructive drops (`drop_column`) **before** any DDL hits PostgreSQL,
-3. explicitly opt into reviewed maintenance-window changes with `pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True)` (or `--allow-breaking --allow-destructive` on the CLI),
-4. see how `pgdorm.migrate` inspects `pg_depend` to block column/table drops or retypes that would shatter an unmanaged view or materialized view (`view_dependency`).
+3. explicitly opt into reviewed maintenance-window changes with `pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True)` (or `--allow-breaking --allow-destructive` on the CLI).
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -46,8 +45,8 @@ Every DDL statement in PostgreSQL acquires a lock — some (`SHARE UPDATE EXCLUS
 | `HazardLevel` | Blocked by default? | Unblock flag | Examples |
 | :--- | :---: | :--- | :--- |
 | `SAFE` | No | — | Nullable `ADD COLUMN`, `VARCHAR→TEXT`, `VIRTUAL` generated, `CONCURRENTLY` index |
-| `WARNING` | No | — | Brief metadata locks or operational notices |
-| `BREAKING` | **Yes** (`UnsafeMigrationError`) | `MigrationPolicy(allow_breaking=True)` | Volatile default rewrite, `STORED` generated rewrite, `INT4→INT8` rewrite, `view_dependency`, renames |
+| `LOCK_SENSITIVE` | No | — | Brief metadata locks or operational notices |
+| `BREAKING` | **Yes** (`UnsafeMigrationError`) | `MigrationPolicy(allow_breaking=True)` | Volatile default rewrite, `STORED` generated rewrite, `INT4→INT8` rewrite, renames |
 | `DESTRUCTIVE` | **Yes** (`UnsafeMigrationError`) | `MigrationPolicy(allow_destructive=True)` | `DROP TABLE`, `DROP COLUMN` |
 
 ## 2. Online choreography & metadata-only widenings
@@ -203,7 +202,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
 
 ## 3. Hazard guardrails (`UnsafeMigrationError`) & explicit opt-in
 
-Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening `INT4 → INT8` on `max_weight_kg`, or dropping `out_of_service` all fail closed until you pass `pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True)` (or `--allow-breaking` / `--allow-destructive`):
+Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, or dropping `out_of_service` all fail closed until you pass `pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True)` (or `--allow-breaking` / `--allow-destructive`):
 
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room mig_online_ddl_and_hazards#RewriteBlocked.Room title="models.py · Room (rewrite hazards)" -->
 ```diff title="models.py · Room (rewrite hazards)"
@@ -228,8 +227,8 @@ Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening
 ```
 <!-- /dorm:schema-diff -->
 
-<!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room mig_online_ddl_and_hazards#DropOutOfService.Room title="models.py · Room (drop + INT4 → INT8 rewrite)" -->
-```diff title="models.py · Room (drop + INT4 → INT8 rewrite)"
+<!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room mig_online_ddl_and_hazards#DropOutOfService.Room title="models.py · Room (drop out_of_service)" -->
+```diff title="models.py · Room (drop out_of_service)"
  class Room(pg.Table, schema="ops"):
      ...
      max_guests: Col[pg.Int2]
