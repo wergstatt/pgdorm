@@ -1,4 +1,4 @@
-# Field Note 7 — Seatbelts On (Schema Guardrails & Null-Safe Uniqueness)
+# Seatbelts On (Schema Guardrails & Null-Safe Uniqueness)
 
 <!-- dorm:hero -->
 **Models, Types & Guardrails** · 🕛 Post-Launch · 18:15 · ⏱ 5 min read · 🥜🥜🥜◌◌
@@ -11,7 +11,7 @@
 <!-- dorm:comic scene=basement -->
 > *Post-Launch, 18:15. A fresh batch of NFC keycards arrives at the front desk. Two blank cards with `nfc_uid = NULL` slip into the table, a careless `DELETE` nearly wipes an active access zone, and a new engineer asks why `pool.create_all()` didn't complain about table order.*
 >
-> **👩‍💻 Maya (neutral):** In most ORMs, `UNIQUE` silently lets ten `NULL`s through, foreign keys forget `ON DELETE`, and `create_all()` crashes if you list child tables before parents.
+> **👩‍💻 Maya (neutral):** Wait — doesn't `UNIQUE` silently allow multiple `NULL`s, can foreign keys omit `ON DELETE`, and do I have to sort tables manually before calling `pool.create_all()`?
 >
 > **🦛 Otis (smug):** Not here. `pgdorm` enforces explicit `on_delete`, `<role>_<ref_col>` FK naming, `UniqueNulls`, SQL keyword hygiene, and topological DDL out of the box — and prints clean, unquoted, multi-line SQL.
 

@@ -1,4 +1,4 @@
-# Field Note 6 — Search, LATERAL, Window CTEs & Multi-Table DML
+# Search, LATERAL, Window CTEs & Multi-Table DML
 
 <!-- dorm:hero -->
 **Queries, Joins & Hydration** · 🕛 Post-Launch · 17:45 · ⏱ 10 min read · 🥜🥜🥜🥜◌
@@ -9,9 +9,9 @@
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
-> *Post-Launch, 18:00. The concierge desk wants ranked full-text search, relational review tags in 1 RTT, correlated top-1 lateral lookups, atomic multi-table archival, and circular herd-pair links — all without dropping into raw SQL.*
+> *Post-Launch, 17:45. The concierge desk wants ranked full-text search, relational review tags in 1 RTT, correlated top-1 lateral lookups, atomic multi-table archival, and circular herd-pair links — all without dropping into raw SQL.*
 >
-> **👩‍💻 Maya (neutral):** Every time a feature asks for `websearch_to_tsquery`, `LATERAL`, `UPDATE ... FROM`, or a writable CTE, other ORMs tell us to fall back to `text("...")`.
+> **👩‍💻 Maya (neutral):** When a feature calls for `websearch_to_tsquery`, `LATERAL`, `UPDATE ... FROM`, or a writable CTE, I'd rather keep everything typed instead of falling back to SQL strings.
 >
 > **🦛 Otis (smug):** Not here. Every one of those is a first-class, statically typed AST node in `pgdorm`, compiled in Rust to canonical 1-RTT PostgreSQL.
 

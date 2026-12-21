@@ -1,4 +1,4 @@
-# Field Note 3 — One Trip Through Seven Tables
+# One Trip Through Seven Tables
 
 <!-- dorm:hero -->
 **Queries, Joins & Hydration** · 🕛 Post-Launch · 15:40 · ⏱ 7 min read · 🥜🥜🥜🥜◌
@@ -17,7 +17,7 @@
 
 ## Explicit nested graphs vs. hidden auto-joins
 
-Many ORMs hide multi-table loading behind `selectinload()` / `joinedload()` metadata on the model class. That makes it easy to trigger N+1 queries or accidental 4-table joins far from the call site.
+Hiding multi-table loading behind `selectinload()` / `joinedload()` metadata on the model class makes it easy to trigger N+1 queries or accidental 4-table joins far from the call site.
 
 `pgdorm` keeps **every join explicit in the query**, and lets you project the result directly into a nested dataclass tree with `.into(ConciergeStayCard)`:
 

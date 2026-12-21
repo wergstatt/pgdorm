@@ -1,4 +1,4 @@
-# Field Note 5 — Straight From the Wire (Slot Hydration, JSON Modes & Concierge Search)
+# Straight From the Wire (Slot Hydration, JSON Modes & Concierge Search)
 
 <!-- dorm:hero -->
 **Queries, Joins & Hydration** · 🕛 Post-Launch · 17:00 · ⏱ 5 min read · 🥜🥜🥜🥜◌
