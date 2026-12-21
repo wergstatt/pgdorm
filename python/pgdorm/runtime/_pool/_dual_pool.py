@@ -5,7 +5,7 @@ from types import TracebackType
 from typing import Literal, Self, overload
 
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, ColBase, Create, Expr, Patch, PgValue, Role, Table
+from pgdorm.model import BoundCol, ColBase, Create, Expr, Patch, Role, Table
 from pgdorm.query import CompiledQuery, Executable, ReadQuery, Select
 from pgdorm.runtime._exec import (
     _MISSING,
@@ -28,6 +28,7 @@ lazy from pgdorm.runtime._primitives import (
     PoolStats,
     TelemetryHook,
     Trace,
+    trace_context,
 )
 
 
@@ -148,7 +149,7 @@ class DualPool(_DualPoolDirectMixin):
         return await self._tx.scalars(stmt)
 
     @overload
-    async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
+    async def get[T: Table](self, table: type[T], pk_value: PgKeyValue) -> T | None: ...
 
     @overload
     async def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> T | None: ...
@@ -160,7 +161,7 @@ class DualPool(_DualPoolDirectMixin):
     async def exists(self, stmt: Select[object], /) -> bool: ...
 
     @overload
-    async def exists[T: Table](self, table: type[T], pk_value: PgValue, /) -> bool: ...
+    async def exists[T: Table](self, table: type[T], pk_value: PgKeyValue, /) -> bool: ...
 
     @overload
     async def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> bool: ...
@@ -423,4 +424,4 @@ class DualPool(_DualPoolDirectMixin):
         return await self._tx.explain(stmt, options)
 
     def trace(self) -> AbstractAsyncContextManager[Trace]:
-        return self._tx.trace()
+        return trace_context(self._tx._rust, self._direct._rust)

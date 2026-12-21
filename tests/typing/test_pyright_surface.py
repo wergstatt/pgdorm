@@ -200,6 +200,22 @@ def check_pyright_surface() -> None:
     assert_type(m_never, pgt.Returning[tuple[int, str]])
 
 
+async def check_pyright_runtime_surface(pool: pg.Pool, dual: pg.DualPool, role: pg.Role) -> None:
+    rep_pool = await pg.doctor(pool)
+    rep_dual = await pg.doctor(dual, write_probe=True)
+    assert_type(rep_pool, pg.DoctorReport)
+    assert_type(rep_dual, pg.DoctorReport)
+
+    scoped = pool.as_role(role)
+    ro_count = await scoped.retry_transaction(lambda rtx: rtx.scalar(pg.count()), read_only=True)
+    rw_count = await scoped.retry_transaction(lambda tx: tx.scalar(pg.count()))
+    assert_type(ro_count, int)
+    assert_type(rw_count, int)
+    assert_type(await pool.get(Organization, 1), Organization | None)
+    assert_type(await dual.get(Organization, 1), Organization | None)
+    assert_type(await dual.exists(Organization, 1), bool)
+
+
 def test_pyright_surface_compiles_cleanly() -> None:
     check_pyright_surface()
     q_div = pg.compile(

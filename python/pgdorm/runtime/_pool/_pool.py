@@ -1,12 +1,8 @@
-import asyncio
-import random
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass
-from datetime import timedelta
-from typing import ClassVar, Literal, cast, overload
+from typing import ClassVar, Literal, overload
 
-from pgdorm._pgdorm import PostgresError, RetryablePgError, RustCompiledDdl
+from pgdorm._pgdorm import PostgresError, RustCompiledDdl
 from pgdorm.enums import OnCommit, PoolMode
 from pgdorm.model import (
     AnyTable,
@@ -29,10 +25,12 @@ from pgdorm.query import (
 )
 from pgdorm.query import cast as sql_cast
 from pgdorm.runtime._exec import (
+    _DEFAULT_RETRY,
     ExplainOptions,
     LocalSettings,
     Pipeline,
     ReadTransaction,
+    RetryPolicy,
     ScopedPool,
     Transaction,
     TxOptions,
@@ -49,28 +47,13 @@ from pgdorm.runtime._exec import (
     needs_rbac_bootstrap,
     prepare_rbac_bootstrap_plan,
     resolve_tx_options,
+    run_retry_transaction,
     unpack_schema_targets,
-    validate_retry_args,
 )
 from pgdorm.runtime._pool._partitions import execute_detach_partition
 from pgdorm.runtime._pool._read_pool import _DEFAULT_EXPLAIN_OPTIONS, ReadPool
 from pgdorm.runtime._primitives import compile_create_partitions_batch
 lazy from pgdorm.runtime._primitives import ExplainPlan, Listener, build_payload_decoder
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RetryPolicy:
-    """Retry and exponential-backoff configuration for `Pool.retry_transaction(...)`."""
-
-    max_attempts: int = 3
-    base_delay: float | timedelta = 0.05
-    max_delay: float | timedelta = 1.0
-
-    def __post_init__(self) -> None:
-        validate_retry_args(self.max_attempts, self.base_delay, self.max_delay)
-
-
-_DEFAULT_RETRY = RetryPolicy()
 
 
 class Pool(_WriteExecutor, ReadPool):
@@ -158,7 +141,7 @@ class Pool(_WriteExecutor, ReadPool):
         except PostgresError as err:
             if not role_ddls or not is_role_exists_race(err, role_sqls={d.sql for d in role_ddls}):
                 raise
-        await ensure_roles_exist(self._rust, role_ddls)
+        created_roles = await ensure_roles_exist(self._rust, role_ddls)
         _, other_ddls = await prepare_rbac_bootstrap_plan(
             self._rust, phys, roles, search_path=self._search_path
         )
@@ -168,7 +151,7 @@ class Pool(_WriteExecutor, ReadPool):
         for ddl in other_ddls:
             retry_batch.add(ddl)
         async with self.transaction() as tx:
-            return await execute_create_all_batch(tx, retry_batch)
+            return [*created_roles, *(await execute_create_all_batch(tx, retry_batch))]
 
     async def create_all(self, *tables: RegistryItem) -> list[str]:
         phys = unpack_schema_targets(tables, method_name="create_all")
@@ -391,23 +374,9 @@ class Pool(_WriteExecutor, ReadPool):
         read_only: bool = False,
         role: Role | None = None,
     ) -> R:
-        if not isinstance(retry, RetryPolicy):
-            raise TypeError(f"retry must be a RetryPolicy instance, got {type(retry).__name__}")
-        base_s, max_s = validate_retry_args(retry.max_attempts, retry.base_delay, retry.max_delay)
-        for attempt in range(1, retry.max_attempts + 1):
-            try:
-                async with self.transaction(options, read_only=read_only, role=role) as tx:
-                    # typing-boundary: overload correlates read_only bool with tx callback type
-                    return await cast(Callable[[ReadTransaction], Awaitable[R]], fn)(tx)
-            except RetryablePgError:
-                if attempt == retry.max_attempts:
-                    raise
-                if base_s > 0 and max_s > 0:
-                    cap = min(max_s, base_s * (2 ** (attempt - 1)))
-                    await asyncio.sleep(random.uniform(0.0, cap))  # noqa: S311 — backoff jitter
-        raise AssertionError(
-            "unreachable"
-        )  # pragma: no cover - max_attempts >= 1 always exits loop
+        return await run_retry_transaction(
+            lambda: self.transaction(options, read_only=read_only, role=role), fn, retry=retry
+        )
 
     @overload
     async def retry_transaction[R](

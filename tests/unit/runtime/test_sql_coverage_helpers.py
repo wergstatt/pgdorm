@@ -25,24 +25,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     from typing import Any, cast
 
     import _variants as variants_mod
-    from tests.test_support.model_fixtures import RangeOnlyBooking
-
-    class PartialHold(pg.Table, schema="ops"):
-        partial_hold_id: pg.Col[int] = pg.pk()
-        slot_id: pg.Col[int] = pg.col()
-        period: pg.Col[pg.Range[int]] = pg.col()
-        active: pg.Col[bool] = pg.col(default=True)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Exclude(
-                    (cls.slot_id, "="),
-                    (cls.period, "&&"),
-                    using=pg.enums.IndexMethod.GIST,
-                    where=cls.active,
-                ),
-            )
+    from tests.test_support.model_fixtures import RangeOnlyBooking, ScheduleBooking
 
     rec_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
     run_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._probe_runner")
@@ -214,7 +197,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
             _ErrRust(), RangeOnlyBooking, search_path=None, record_rollup=_rec_cb
         )
         await sch_mod._probe_exclude_predicates(
-            _ErrRust(), PartialHold, search_path=None, record_rollup=_rec_cb
+            _ErrRust(), ScheduleBooking, search_path=None, record_rollup=_rec_cb
         )
         await sch_mod._probe_generated_columns(
             _ErrRust(), variants_mod.Step2.Room, search_path=None, record_rollup=_rec_cb

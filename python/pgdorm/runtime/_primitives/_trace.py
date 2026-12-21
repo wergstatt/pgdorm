@@ -332,8 +332,9 @@ class ExplainPlan:
 
 
 @asynccontextmanager
-async def trace_context(rust_pool: RustPool) -> AsyncGenerator[Trace]:
-    recorder = RustTraceRecorder(rust_pool)
+async def trace_context(*rust_pools: RustPool) -> AsyncGenerator[Trace]:
+    target: RustPool | list[RustPool] = rust_pools[0] if len(rust_pools) == 1 else list(rust_pools)
+    recorder = RustTraceRecorder(target)
     tr = Trace(recorder)
     token = _ACTIVE_TRACES.set((*_ACTIVE_TRACES.get(), recorder))
     try:

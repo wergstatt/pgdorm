@@ -1,10 +1,12 @@
 """Live PG 19 tests for copy_in, niladic SQL keywords, and UNNEST in UPDATE FROM/DELETE USING."""
 
 from dataclasses import dataclass
+from datetime import date
 
 import pytest
 
 import pgdorm as pg
+from extensions_and_jsonb import CabanaWindow
 from pgdorm.query import (
     StageOptions,
     current_catalog,
@@ -15,7 +17,8 @@ from pgdorm.query import (
 )
 from pgdorm.runtime import DualPool
 from pgdorm.testing import TestDB
-from tests.test_support.dorm import Guest, Species, StageGuestFeed
+from tests.test_support.dorm import Dormitory, Guest, Region, SecurityAlert, Species, StageGuestFeed
+from tests.test_support.external_fk_fixtures import ExternalOrderTemp
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
     CURRENT_TENANT,
@@ -34,19 +37,6 @@ class _GuestCopyDto:
     last_name: str
     peanut_points: int
     scratch: str = "ignored"
-
-
-class GeoCopyItem(pg.Table, schema="ops"):
-    geo_copy_item_id: pg.Col[int] = pg.pk()
-    label: pg.Col[str] = pg.col()
-    loc: pg.Col[pg.Point] = pg.col()
-    bounds: pg.Col[pg.Box] = pg.col()
-    waypoints: pg.Col[list[pg.Point]] = pg.col()
-    zones: pg.Col[list[pg.Box]] = pg.col()
-
-
-class TempDeleteRowsCopyItem(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
-    label: pg.Col[str] = pg.col()
 
 
 async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
@@ -182,16 +172,12 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
         )
         # PoolMode.TRANSACTION rejects temp=OnCommit.DELETE_ROWS across pool/tx/scoped copy_in.
         with pytest.raises(pg.QueryBuildError, match=r"OnCommit\.DROP"):
-            await dual.copy_in(TempDeleteRowsCopyItem, [TempDeleteRowsCopyItem(label="blocked")])
+            await dual.copy_in(ExternalOrderTemp, [ExternalOrderTemp(user_id=1)])
         async with dual.transaction() as dual_tx:
             with pytest.raises(pg.QueryBuildError, match=r"OnCommit\.DROP"):
-                await dual_tx.copy_in(
-                    TempDeleteRowsCopyItem, [TempDeleteRowsCopyItem(label="blocked")]
-                )
+                await dual_tx.copy_in(ExternalOrderTemp, [ExternalOrderTemp(user_id=1)])
         with pytest.raises(pg.QueryBuildError, match=r"OnCommit\.DROP"):
-            await dual.as_role(APP_ROLE).copy_in(
-                TempDeleteRowsCopyItem, [TempDeleteRowsCopyItem(label="blocked")]
-            )
+            await dual.as_role(APP_ROLE).copy_in(ExternalOrderTemp, [ExternalOrderTemp(user_id=1)])
     assert await dorm_db.exists(Guest.email, "dual-copy@savanna.org") is True
     assert await dorm_db.exists(Guest.email, "dual-dict@savanna.org") is True
 
@@ -219,6 +205,38 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
     )
     assert [m.user_handle for m in await scoped_a.all(pg.select(Member))] == ["copy_alice"]
 
+    # ScopedPool.copy_in rejects temp=OnCommit.DROP outside Transaction, and
+    # ScopedPool.retry_transaction preserves role & local_settings on both rw and ro paths.
+    with pytest.raises(pg.QueryBuildError, match=r"pool\.transaction"):
+        await scoped_a.copy_in(
+            StageGuestFeed,
+            [
+                StageGuestFeed(
+                    email="s@savanna.org",
+                    first_name="S",
+                    last_name="Row",
+                    species_type_id=Species.SAVANNA,
+                )
+            ],
+        )
+
+    from pgdorm.runtime import RetryPolicy
+
+    ro_scoped = await scoped_a.retry_transaction(
+        lambda rtx: rtx.one(
+            pg.select_expr(current_user(), pg.func("current_setting", "app.tenant_id"))
+        ),
+        retry=RetryPolicy(max_attempts=2, base_delay=0.0, max_delay=0.0),
+        read_only=True,
+    )
+    assert ro_scoped == (APP_ROLE.name, str(ws_a.workspace_id))
+    rw_scoped = await scoped_a.retry_transaction(
+        lambda tx: tx.one(
+            pg.select_expr(current_user(), pg.func("current_setting", "app.tenant_id"))
+        ),
+    )
+    assert rw_scoped == (APP_ROLE.name, str(ws_a.workspace_id))
+
     # PG forbids COPY FROM on RLS-enabled tables for non-BYPASSRLS roles (0A000) -> rolls back.
     with pytest.raises(pg.PostgresError) as rls_copy_err:
         await scoped_a.copy_in(
@@ -227,31 +245,29 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
         )
     assert rls_copy_err.value.sqlstate == "0A000"
 
-    # 7. Custom/geometric types trigger FORMAT text fallback (Point, Box, Point[], Box[]).
-    await pg_db.create_all(GeoCopyItem)
-    pt1, pt2 = pg.Point(1.5, -2.5), pg.Point(3.0, 4.0)
+    # 7. Custom/geometric types trigger FORMAT text fallback (Range[date], Point, Box).
+    await pg_db.create_all(CabanaWindow)
+    pt1 = pg.Point(1.5, -2.5)
     box1 = pg.Box(pg.Point(10.0, 20.0), pg.Point(1.0, 2.0))
-    box2 = pg.Box(pg.Point(5.0, 6.0), pg.Point(0.0, 0.0))
+    stay = pg.Range(date(2026, 6, 1), date(2026, 6, 5))
     assert (
         await pg_db.copy_in(
-            GeoCopyItem,
+            CabanaWindow,
             [
-                GeoCopyItem(
-                    label="geo-1",
-                    loc=pt1,
+                CabanaWindow(
+                    cabana_code="geo-1",
+                    during=stay,
+                    location=pt1,
                     bounds=box1,
-                    waypoints=[pt1, pt2],
-                    zones=[box1, box2],
                 )
             ],
         )
         == 1
     )
-    geo_row = await pg_db.one(pg.select(GeoCopyItem))
-    assert geo_row.loc == pt1
+    geo_row = await pg_db.one(pg.select(CabanaWindow))
+    assert geo_row.during == stay
+    assert geo_row.location == pt1
     assert geo_row.bounds == box1
-    assert geo_row.waypoints == [pt1, pt2]
-    assert geo_row.zones == [box1, box2]
 
 
 async def test_niladic_sql_keywords_and_unnest_dml_live_with_sql_cov(
@@ -335,29 +351,21 @@ async def test_niladic_sql_keywords_and_unnest_dml_live_with_sql_cov(
     assert null_schema == []
 
     # Verify partition detach exercises pg_inherits lookup & invalid flag guard live.
-    class OpsPartitionLog(pg.Table, schema="ops"):
-        ops_partition_log_id: pg.Col[int] = pg.pk()
-        bucket: pg.Col[str] = pg.partition_key()
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.PartitionBy.list(cls.bucket),)
-
-    await pg_db.create_all(OpsPartitionLog)
+    await pg_db.create_all(Region, Dormitory, SecurityAlert)
     await pg_db.create_partition(
-        OpsPartitionLog,
-        name="ops_partition_log_a",
-        bounds=pg.PartitionBounds.list("a"),
+        SecurityAlert,
+        name="security_alert_wing_z",
+        bounds=pg.PartitionBounds.list("Z"),
     )
     with pytest.raises(ValueError, match="cannot combine"):
         await pg_db.detach_partition(
-            OpsPartitionLog,
-            "ops_partition_log_a",
+            SecurityAlert,
+            "security_alert_wing_z",
             concurrently=True,
             finalize=True,
         )
     detach_sql = await pg_db.detach_partition(
-        OpsPartitionLog, "ops_partition_log_a", concurrently=True
+        SecurityAlert, "security_alert_wing_z", concurrently=True
     )
     assert "DETACH PARTITION" in detach_sql
     assert detach_sql.endswith("CONCURRENTLY")

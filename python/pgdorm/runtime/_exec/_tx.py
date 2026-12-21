@@ -3,6 +3,7 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import timedelta
 from types import TracebackType
+from typing import ClassVar
 
 from pgdorm._pgdorm import RustPool, RustTx
 from pgdorm.enums import PoolMode, TableLockMode
@@ -150,6 +151,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
     """Read-write transaction with DML, staging, savepoints, on_commit hooks, and pipelines."""
 
     __slots__ = ("_keyed_tables", "_on_commit_callbacks", "_savepoint_depth")
+    _in_transaction: ClassVar[bool] = True
 
     def __init__(
         self,

@@ -32,6 +32,7 @@ from pgdorm.runtime._exec._rbac_bootstrap import (
     prepare_rbac_bootstrap_plan,
 )
 from pgdorm.runtime._exec._read_executor import _MISSING, _ReadExecutor
+from pgdorm.runtime._exec._retry import _DEFAULT_RETRY, RetryPolicy, run_retry_transaction
 from pgdorm.runtime._exec._scoped import ScopedPool, ScopedReadPool
 from pgdorm.runtime._exec._tx import (
     ReadTransaction,
@@ -52,6 +53,7 @@ from pgdorm.runtime._exec._tx_settings import (
 from pgdorm.runtime._exec._write_executor import _WriteExecutor
 
 __all__ = [
+    "_DEFAULT_RETRY",
     "_MISSING",
     "Connection",
     "ExplainOptions",
@@ -61,6 +63,7 @@ __all__ = [
     "Pipeline",
     "ReadPipeline",
     "ReadTransaction",
+    "RetryPolicy",
     "RowStream",
     "ScopedPool",
     "ScopedReadPool",
@@ -91,6 +94,7 @@ __all__ = [
     "prepare_tx_settings",
     "resolve_tx_options",
     "run_explain_compiled",
+    "run_retry_transaction",
     "run_ro_pipeline_one",
     "translate_json_lookup_error",
     "unpack_schema_targets",

@@ -50,6 +50,7 @@ class JoinCovSample(pg.Table, temp=pg.enums.OnCommit.DROP):
 
 
 _CTE_REGION = pg.cte("c_region", pg.select(Region))
+_CTE_REGION_2 = pg.cte("c_region_2", pg.select(Region))
 _REG_ALIAS = Region.alias("rg")
 
 
@@ -144,14 +145,22 @@ _CARD_SCOPE = "payment_method_type_id = $"
         pytest.param(
             pg.select(_CTE_REGION)
             .columns(_CTE_REGION[Region.region_id])
-            .join_cte(_CTE_REGION, _CTE_REGION[Region.region_id], _CTE_REGION[Region.region_id]),
+            .join_cte(
+                _CTE_REGION_2,
+                _CTE_REGION[Region.region_id],
+                _CTE_REGION_2[Region.region_id],
+            ),
             "WITH c_region AS (\n"
+            "  SELECT region_id, code, name, parent_region_id\n"
+            "  FROM core.region\n"
+            "),\n"
+            "c_region_2 AS (\n"
             "  SELECT region_id, code, name, parent_region_id\n"
             "  FROM core.region\n"
             ")\n"
             "SELECT c_region.region_id\n"
             "FROM c_region\n"
-            "JOIN c_region ON c_region.region_id = c_region.region_id",
+            "JOIN c_region_2 ON c_region.region_id = c_region_2.region_id",
             id="join-cte-from-cte",
         ),
     ],

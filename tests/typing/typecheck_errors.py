@@ -141,11 +141,20 @@ async def check_compile_fail_guardrails(
 
     # 20. Overloaded get / exists / keyed update enforce column value and owner table types
     _g_patch = pg.Patch(Guest, peanut_points=1)
+    _reg_row = Region(region_id=1, code="EU", name="Europe")
     await pool.get(Guest.email, 123)  # ty: ignore[no-matching-overload]
     await pool.exists(Guest.email, 123)  # ty: ignore[no-matching-overload]
+    await pool.get(Guest, _reg_row)  # ty: ignore[no-matching-overload]
+    await pool.exists(Guest, _reg_row)  # ty: ignore[no-matching-overload]
+    dual_pool = pg.DualPool(pool, pool)
+    await dual_pool.get(Guest, _reg_row)  # ty: ignore[no-matching-overload]
+    await dual_pool.exists(Guest, _reg_row)  # ty: ignore[no-matching-overload]
+    async with read_pool.pipeline() as rpipe_pk:
+        rpipe_pk.get(Guest, _reg_row)  # ty: ignore[no-matching-overload]
+        rpipe_pk.exists(Guest, _reg_row)  # ty: ignore[no-matching-overload]
     await pool.update(123, _g_patch, by=Guest.email)  # ty: ignore[no-matching-overload]
     await pool.update("EU", _g_patch, by=Region.code)  # ty: ignore[no-matching-overload]
-    await pool.update(Region(region_id=1, code="EU", name="Europe"), _g_patch)  # ty: ignore[no-matching-overload]
+    await pool.update(_reg_row, _g_patch)  # ty: ignore[no-matching-overload]
 
     # 21. Non-bool columns rejected in boolean operators; missing Col/Expr attrs still rejected
     _bad_bool_and = Guest.guest_id & (DoorEvent.dormitory_id == 1)  # ty: ignore[unsupported-operator]

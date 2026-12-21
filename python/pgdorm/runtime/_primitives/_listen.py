@@ -163,7 +163,7 @@ class Listener[T = str]:
         timeout: float | timedelta | None = None,  # noqa: ASYNC109 — forwarded to Rust Tokio recv wait
     ) -> Notification[T] | None:
         secs = normalize_timeout_seconds(timeout, "Listener.recv(timeout=...)", allow_zero=True)
-        timeout_ms = None if secs is None else round(secs * 1000)
+        timeout_ms = None if secs is None else (0 if secs == 0 else max(1, round(secs * 1000)))
         raw = await self._rust.recv(timeout_ms=timeout_ms)
         if raw is None:
             return None
