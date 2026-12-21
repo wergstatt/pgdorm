@@ -1,13 +1,26 @@
-use crate::dataset::FeedItemInput;
+use crate::dataset::{FeedItemInput, STATUS_CONFIRMED};
 use crate::entities::core::rate_feed;
-use crate::entities::pg_native::job_task;
+use crate::entities::pg_native::{booking_companion, job_task};
+use crate::entities::stay::{booking, dormitory, guest, payment, room, room_assignment};
 use sea_orm::sea_query::{Expr, LockBehavior, LockType, OnConflict};
 use sea_orm::{
-    ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect, TransactionTrait,
+    ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, LoaderTrait, QueryFilter,
+    QueryOrder, QuerySelect, TransactionTrait,
 };
+use std::collections::HashMap;
 
 const PG_MAX_PARAMS: usize = 60_000;
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct NestedM2mRow {
+    pub booking: booking::Model,
+    pub lead: guest::Model,
+    pub room: room::Model,
+    pub dormitory: dormitory::Model,
+    pub companions: Vec<guest::Model>,
+    pub payments: Vec<payment::Model>,
+}
 
 pub async fn get_or_create_feed_items(
     db: &DatabaseConnection,
@@ -73,4 +86,79 @@ pub async fn claim_job_batch(
         .map_err(|e| e.to_string())?;
     txn.commit().await.map_err(|e| e.to_string())?;
     Ok(updated.into_iter().map(|t| (t.job_task_id, t.payload)).collect())
+}
+
+pub async fn load_nested_m2m_bookings(
+    db: &DatabaseConnection,
+) -> Result<Vec<NestedM2mRow>, String> {
+    let bookings = booking::Entity::find()
+        .filter(booking::Column::StatusId.eq(STATUS_CONFIRMED))
+        .order_by_asc(booking::Column::BookingId)
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    if bookings.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bk_ids: Vec<i64> = bookings.iter().map(|b| b.booking_id).collect();
+    let guests = bookings.load_one(guest::Entity, db).await.map_err(|e| e.to_string())?;
+    let assignments = bookings
+        .load_one(room_assignment::Entity, db)
+        .await
+        .map_err(|e| e.to_string())?;
+    let room_ids: Vec<i64> =
+        assignments.iter().filter_map(|a| a.as_ref().map(|x| x.room_id)).collect();
+    let rooms: HashMap<i64, room::Model> = room::Entity::find()
+        .filter(room::Column::RoomId.is_in(room_ids))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|r| (r.room_id, r))
+        .collect();
+    let dorm_ids: Vec<i64> = rooms.values().map(|r| r.dormitory_id).collect();
+    let dorms: HashMap<i64, dormitory::Model> = dormitory::Entity::find()
+        .filter(dormitory::Column::DormitoryId.is_in(dorm_ids))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|d| (d.dormitory_id, d))
+        .collect();
+    let payments_by_bk =
+        bookings.load_many(payment::Entity, db).await.map_err(|e| e.to_string())?;
+    let links = booking_companion::Entity::find()
+        .filter(booking_companion::Column::BookingId.is_in(bk_ids))
+        .order_by_asc(booking_companion::Column::GuestId)
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    let comp_gids: Vec<i64> = links.iter().map(|l| l.guest_id).collect();
+    let comp_guests: HashMap<i64, guest::Model> = guest::Entity::find()
+        .filter(guest::Column::GuestId.is_in(comp_gids))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|g| (g.guest_id, g))
+        .collect();
+    let mut comp_by_bk: HashMap<i64, Vec<guest::Model>> = HashMap::new();
+    for l in links {
+        if let Some(g) = comp_guests.get(&l.guest_id) {
+            comp_by_bk.entry(l.booking_id).or_default().push(g.clone());
+        }
+    }
+
+    let mut out = Vec::with_capacity(bookings.len());
+    for (((bk, g_opt), a_opt), pms) in
+        bookings.into_iter().zip(guests).zip(assignments).zip(payments_by_bk)
+    {
+        let lead = g_opt.ok_or_else(|| "missing lead guest".to_string())?;
+        let asn = a_opt.ok_or_else(|| "missing assignment".to_string())?;
+        let rm = rooms.get(&asn.room_id).cloned().ok_or_else(|| "missing room".to_string())?;
+        let dorm = dorms.get(&rm.dormitory_id).cloned().ok_or_else(|| "missing dorm".to_string())?;
+        let companions = comp_by_bk.remove(&bk.booking_id).unwrap_or_default();
+        out.push(NestedM2mRow { booking: bk, lead, room: rm, dormitory: dorm, companions, payments: pms });
+    }
+    Ok(out)
 }

@@ -119,6 +119,11 @@ pub enum Request {
         worker_id: String,
         limit: u64,
     },
+    ClearBookingCompanions,
+    SeedBookingCompanions {
+        companions_per_booking: usize,
+    },
+    LoadNestedM2mBookings,
     MeasureScenario {
         scenario: String,
         scale: ScaleSpec,

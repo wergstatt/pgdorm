@@ -512,3 +512,15 @@ class SeaOrmAdapter(OrmAdapter):
             }
         )
         return [(int(tid), str(p)) for tid, p in rows]
+
+    async def clear_booking_companions(self) -> None:
+        await self._rpc({"op": "clear_booking_companions"})
+
+    async def seed_booking_companions(self, companions_per_booking: int) -> None:
+        await self._rpc(
+            {"op": "seed_booking_companions", "companions_per_booking": companions_per_booking}
+        )
+
+    async def load_nested_m2m_bookings(self) -> Sequence[Any]:
+        n = int(await self._rpc({"op": "load_nested_m2m_bookings"}))
+        return range(n)

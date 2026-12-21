@@ -1,17 +1,30 @@
 """PostgreSQL-native expansion benchmarks mixin for Django ORM."""
 # ruff: noqa: DJ001, DJ008
 
+from collections.abc import Sequence
 from functools import cache
 from typing import Any, ClassVar
 
 from django.db import models, transaction
 
+from bench.adapters.pg_native_sa import (
+    SaBookingM2mOut,
+    _BookingCoreOut,
+    _DormOut,
+    _GuestOut,
+    _PaymentOut,
+    _RoomOut,
+)
+from bench.adapters.stay_django import build_django_stay_models
 from bench.dataset import FeedItemInput
-from bench.pg_native_dataset import JobTaskInput
+from bench.pg_native_dataset import JobTaskInput, make_booking_companions
+from bench.stay_graph import BookingStatus
 
 
 @cache
 def build_django_native_models() -> tuple[Any, ...]:
+    _, _, _, dj_guest, dj_booking, _, _, _ = build_django_stay_models()
+
     class DjJobTask(models.Model):
         job_task_id = models.BigAutoField(primary_key=True)
         queue_name = models.TextField()
@@ -29,7 +42,18 @@ def build_django_native_models() -> tuple[Any, ...]:
                 )
             ]
 
-    return (DjJobTask,)
+    class DjBookingCompanion(models.Model):
+        booking_companion_id = models.BigAutoField(primary_key=True)
+        booking = models.ForeignKey(
+            dj_booking, on_delete=models.CASCADE, db_column="booking_id", related_name="comp_links"
+        )
+        guest = models.ForeignKey(dj_guest, on_delete=models.CASCADE, db_column="guest_id")
+
+        class Meta:
+            app_label = "bench"
+            db_table = "booking_companion"
+
+    return (DjJobTask, DjBookingCompanion)
 
 
 class DjangoNativeMixin:
@@ -49,11 +73,11 @@ class DjangoNativeMixin:
         return [(int(rid), str(sku)) for rid, sku in rows]
 
     async def clear_job_tasks(self) -> None:
-        (task_m,) = build_django_native_models()
+        task_m, _ = build_django_native_models()
         task_m.objects.all().delete()
 
     async def seed_job_tasks(self, tasks: list[JobTaskInput]) -> None:
-        (task_m,) = build_django_native_models()
+        task_m, _ = build_django_native_models()
         with transaction.atomic():
             task_m.objects.bulk_create(
                 [
@@ -63,13 +87,13 @@ class DjangoNativeMixin:
             )
 
     async def reset_claimed_tasks(self) -> None:
-        (task_m,) = build_django_native_models()
+        task_m, _ = build_django_native_models()
         task_m.objects.exclude(state_code=0).update(claimed_by=None, state_code=0)
 
     async def claim_job_batch(
         self, queue_name: str, worker_id: str, limit: int
     ) -> list[tuple[int, str]]:
-        (task_m,) = build_django_native_models()
+        task_m, _ = build_django_native_models()
         with transaction.atomic():
             claimed = list(
                 task_m.objects.select_for_update(skip_locked=True)
@@ -81,3 +105,49 @@ class DjangoNativeMixin:
             ids = [t.job_task_id for t in claimed]
             task_m.objects.filter(job_task_id__in=ids).update(claimed_by=worker_id, state_code=1)
         return [(int(t.job_task_id), str(t.payload)) for t in claimed]
+
+    async def clear_booking_companions(self) -> None:
+        _, comp_m = build_django_native_models()
+        comp_m.objects.all().delete()
+
+    async def seed_booking_companions(self, companions_per_booking: int) -> None:
+        _, _, _, guest_m, bk_m, _, _, _ = build_django_stay_models()
+        _, comp_m = build_django_native_models()
+        bk_ids = list(bk_m.objects.order_by("booking_id").values_list("booking_id", flat=True))
+        guest_ids = list(guest_m.objects.order_by("guest_id").values_list("guest_id", flat=True))
+        pairs = make_booking_companions(len(bk_ids), len(guest_ids), companions_per_booking)
+        with transaction.atomic():
+            comp_m.objects.bulk_create(
+                [comp_m(booking_id=bk_ids[b], guest_id=guest_ids[g]) for b, g in pairs]
+            )
+
+    async def load_nested_m2m_bookings(self) -> Sequence[Any]:
+        _, _, _, _, _, asn_m, _, pm_m = build_django_stay_models()
+        _, comp_m = build_django_native_models()
+        asns = list(
+            asn_m.objects.filter(booking__status_id=int(BookingStatus.CONFIRMED))
+            .select_related("booking", "booking__guest", "room", "room__dormitory")
+            .order_by("booking_id")
+        )
+        bk_ids = [a.booking_id for a in asns]
+        pm_map: dict[int, list[Any]] = {}
+        for pm in pm_m.objects.filter(booking_id__in=bk_ids).order_by("payment_id"):
+            pm_map.setdefault(pm.booking_id, []).append(pm)
+        comp_map: dict[int, list[Any]] = {}
+        for link in (
+            comp_m.objects.filter(booking_id__in=bk_ids)
+            .select_related("guest")
+            .order_by("guest_id")
+        ):
+            comp_map.setdefault(link.booking_id, []).append(link.guest)
+        return [
+            SaBookingM2mOut(
+                booking=_BookingCoreOut.model_validate(a.booking),
+                lead=_GuestOut.model_validate(a.booking.guest),
+                room=_RoomOut.model_validate(a.room),
+                dormitory=_DormOut.model_validate(a.room.dormitory),
+                companions=[_GuestOut.model_validate(g) for g in comp_map.get(a.booking_id, [])],
+                payments=[_PaymentOut.model_validate(p) for p in pm_map.get(a.booking_id, [])],
+            )
+            for a in asns
+        ]

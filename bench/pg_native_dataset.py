@@ -52,3 +52,17 @@ def make_job_tasks(n: int, *, queue_name: str = "housekeeping") -> list[JobTaskI
         )
         for i in range(n)
     ]
+
+
+def make_booking_companions(
+    n_bookings: int,
+    n_guests: int,
+    companions_per_booking: int = 2,
+) -> list[tuple[int, int]]:
+    """Build deterministic (booking_idx, guest_idx) M:N companion links."""
+    out: list[tuple[int, int]] = []
+    for b in range(n_bookings):
+        for c in range(companions_per_booking):
+            g = (b * 3 + c + 1) % n_guests
+            out.append((b, g))
+    return out

@@ -217,6 +217,18 @@ async fn dispatch(state: &mut ServerState, req: Request) -> Result<Value, String
             let res = pg_native::claim_job_batch(state.db()?, &queue_name, &worker_id, limit).await?;
             Ok(json!(res))
         }
+        Request::ClearBookingCompanions => {
+            measure_pg_native::clear_booking_companions(state.db()?).await?;
+            Ok(json!({ "ok": true }))
+        }
+        Request::SeedBookingCompanions { companions_per_booking } => {
+            measure_pg_native::seed_booking_companions(state.db()?, companions_per_booking).await?;
+            Ok(json!({ "ok": true }))
+        }
+        Request::LoadNestedM2mBookings => {
+            let rows = pg_native::load_nested_m2m_bookings(state.db()?).await?;
+            Ok(json!(rows.len()))
+        }
         Request::MeasureScenario { scenario, scale, server_pids } => {
             let db = state.db()?;
             let measured = measure::run_measure_scenario(

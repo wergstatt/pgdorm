@@ -10,6 +10,7 @@ from bench.metrics import measure_memory, measure_work
 from bench.pg_native_dataset import make_get_or_create_dataset, make_job_tasks
 from bench.proxy import PgWireProxy, WireStats, rewrite_dsn_for_proxy
 from bench.server_counters import ServerProbes
+from bench.stay_graph import BookingStatus, make_stay_graph_dataset
 from bench.worker_workflows import maybe_measure_native
 
 
@@ -166,13 +167,53 @@ async def run_work_queue_claim(
     return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
 
 
+async def run_nested_m2m_api(
+    adapter: OrmAdapter, dsn: str, schema: str, cfg: ScaleConfig, probes: ServerProbes
+) -> dict[str, Any]:
+    ds = make_stay_graph_dataset(
+        n_regions=cfg.stay_regions,
+        n_dorms=cfg.stay_dorms,
+        n_rooms=cfg.stay_rooms,
+        n_guests=cfg.stay_guests,
+        n_bookings=cfg.stay_bookings,
+        charges_per_booking=cfg.stay_charges_per_booking,
+        payments_per_booking=cfg.stay_payments_per_booking,
+    )
+    expected_confirmed = sum(1 for b in ds.bookings if b.status_id == int(BookingStatus.CONFIRMED))
+    await adapter.clear_booking_companions()
+    await adapter.clear_stay_graph()
+    await adapter.seed_stay_graph(ds)
+    await adapter.seed_booking_companions(2)
+
+    def verify(rows: Any) -> None:
+        assert len(rows) == expected_confirmed, (
+            f"nested_m2m_api got {len(rows)}, expected {expected_confirmed}"
+        )
+
+    work_d, mem_d = await _run_pair(
+        adapter,
+        "nested_m2m_api",
+        adapter.load_nested_m2m_bookings,
+        probes,
+        cfg,
+        rows=expected_confirmed,
+        verify=verify,
+    )
+    wire = await _wire_with_setup(
+        adapter, dsn, schema, None, lambda a: a.load_nested_m2m_bookings()
+    )
+    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+
+
 PG_NATIVE_SCENARIO_NAMES: tuple[str, ...] = (
     "copy_ingest",
     "get_or_create_batch",
     "work_queue_claim",
+    "nested_m2m_api",
 )
 PG_NATIVE_RUNNERS = {
     "copy_ingest": run_copy_ingest,
     "get_or_create_batch": run_get_or_create_batch,
     "work_queue_claim": run_work_queue_claim,
+    "nested_m2m_api": run_nested_m2m_api,
 }
