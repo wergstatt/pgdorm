@@ -1,5 +1,6 @@
 //! Direct Python <-> Rust `pgdorm_ir::Value` and `PgType` conversion using `PyOnceLock` caches.
 
+mod cache;
 mod params;
 
 use pgdorm_ir::{
@@ -8,80 +9,21 @@ use pgdorm_ir::{
 };
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
+pub(crate) use cache::{py_types, PyTypeCache, ReloadableModuleCache};
 pub use params::py_to_value;
 pub(crate) use params::py_to_value_ctx;
-
-pub(crate) struct PyTypeCache {
-    pub(crate) enum_cls: Py<PyAny>,
-    pub(crate) uuid_cls: Py<PyAny>,
-    pub(crate) decimal_cls: Py<PyAny>,
-    pub(crate) datetime_cls: Py<PyAny>,
-    pub(crate) date_cls: Py<PyAny>,
-    pub(crate) time_cls: Py<PyAny>,
-    pub(crate) timedelta_cls: Py<PyAny>,
-    pub(crate) utc_tz: Py<PyAny>,
-    pub(crate) pg_epoch_dt: Py<PyAny>,
-    pub(crate) pg_epoch_naive_dt: Py<PyAny>,
-    pub(crate) pg_epoch_date: Py<PyAny>,
-    pub(crate) ip_address_fn: Py<PyAny>,
-    pub(crate) ip_interface_fn: Py<PyAny>,
-    pub(crate) ip_network_fn: Py<PyAny>,
-    pub(crate) pg_inf_pos: Py<PyAny>,
-    pub(crate) pg_inf_neg: Py<PyAny>,
-    pub(crate) range_cls: Py<PyAny>,
-    pub(crate) dump_json: Py<PyAny>,
-    pub(crate) json_loads: Py<PyAny>,
-}
-
-static PY_TYPE_CACHE: PyOnceLock<PyTypeCache> = PyOnceLock::new();
-
-pub(crate) fn py_types(py: Python<'_>) -> PyResult<&'static PyTypeCache> {
-    PY_TYPE_CACHE.get_or_try_init(py, || {
-        let dt_mod = py.import("datetime")?;
-        let datetime_cls_bound = dt_mod.getattr("datetime")?;
-        let date_cls_bound = dt_mod.getattr("date")?;
-        let utc_tz_bound = dt_mod.getattr("timezone")?.getattr("utc")?;
-        let ip_mod = py.import("ipaddress")?;
-        let model_mod = py.import("pgdorm.model")?;
-        let pg_inf_cls = py.import("pgdorm.enums")?.getattr("PgInfinity")?;
-        Ok(PyTypeCache {
-            enum_cls: py.import("enum")?.getattr("Enum")?.unbind(),
-            uuid_cls: py.import("uuid")?.getattr("UUID")?.unbind(),
-            decimal_cls: py.import("decimal")?.getattr("Decimal")?.unbind(),
-            pg_epoch_dt: datetime_cls_bound
-                .call1((2000, 1, 1, 0, 0, 0, 0, &utc_tz_bound))?
-                .unbind(),
-            pg_epoch_naive_dt: datetime_cls_bound.call1((2000, 1, 1, 0, 0, 0, 0))?.unbind(),
-            pg_epoch_date: date_cls_bound.call1((2000, 1, 1))?.unbind(),
-            datetime_cls: datetime_cls_bound.unbind(),
-            date_cls: date_cls_bound.unbind(),
-            time_cls: dt_mod.getattr("time")?.unbind(),
-            timedelta_cls: dt_mod.getattr("timedelta")?.unbind(),
-            utc_tz: utc_tz_bound.unbind(),
-            ip_address_fn: ip_mod.getattr("ip_address")?.unbind(),
-            ip_interface_fn: ip_mod.getattr("ip_interface")?.unbind(),
-            ip_network_fn: ip_mod.getattr("ip_network")?.unbind(),
-            pg_inf_pos: pg_inf_cls.getattr("POSITIVE")?.unbind(),
-            pg_inf_neg: pg_inf_cls.getattr("NEGATIVE")?.unbind(),
-            range_cls: model_mod.getattr("Range")?.unbind(),
-            dump_json: model_mod.getattr("dump_json")?.unbind(),
-            json_loads: py.import("json")?.getattr("loads")?.unbind(),
-        })
-    })
-}
 
 fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
     let cache = py_types(py)?;
     match val {
         Value::DateDays(days) => {
             if days == i32::MAX {
-                return Ok(cache.pg_inf_pos.clone_ref(py));
+                return cache.pg_inf_pos(py);
             }
             if days == i32::MIN {
-                return Ok(cache.pg_inf_neg.clone_ref(py));
+                return cache.pg_inf_neg(py);
             }
             let (y, m, d) = civil_from_pg_days(days);
             if !(1..=9999).contains(&y) {
@@ -108,10 +50,10 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
         }
         Value::TimestampMicros(pg_us) | Value::TimestamptzMicros(pg_us) => {
             if pg_us == i64::MAX {
-                return Ok(cache.pg_inf_pos.clone_ref(py));
+                return cache.pg_inf_pos(py);
             }
             if pg_us == i64::MIN {
-                return Ok(cache.pg_inf_neg.clone_ref(py));
+                return cache.pg_inf_neg(py);
             }
             let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us).ok_or_else(|| {
                 PyValueError::new_err(
@@ -143,10 +85,10 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
             months,
         } => {
             if (months, days, micros) == (i32::MAX, i32::MAX, i64::MAX) {
-                return Ok(cache.pg_inf_pos.clone_ref(py));
+                return cache.pg_inf_pos(py);
             }
             if (months, days, micros) == (i32::MIN, i32::MIN, i64::MIN) {
-                return Ok(cache.pg_inf_neg.clone_ref(py));
+                return cache.pg_inf_neg(py);
             }
             if months == 0 {
                 Ok(cache
@@ -201,7 +143,8 @@ fn range_to_py(py: Python<'_>, range: PgRange) -> PyResult<Py<PyAny>> {
     kwargs.set_item("lower_inc", range.lower_inc)?;
     kwargs.set_item("upper_inc", range.upper_inc)?;
     kwargs.set_item("empty", range.empty)?;
-    Ok(cache.range_cls.bind(py).call((), Some(&kwargs))?.unbind())
+    let range_cls = cache.range_cls(py)?;
+    Ok(range_cls.bind(py).call((), Some(&kwargs))?.unbind())
 }
 
 /// Convert a decoded Rust `Value` directly into a Python object using cached stdlib classes.

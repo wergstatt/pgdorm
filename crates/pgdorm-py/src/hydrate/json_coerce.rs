@@ -97,10 +97,10 @@ fn parse_temporal_str(
     cache: &PyTypeCache,
 ) -> PyResult<Py<PyAny>> {
     if s == "infinity" {
-        return Ok(cache.pg_inf_pos.clone_ref(py));
+        return cache.pg_inf_pos(py);
     }
     if s == "-infinity" {
-        return Ok(cache.pg_inf_neg.clone_ref(py));
+        return cache.pg_inf_neg(py);
     }
     match kind {
         JsonColKind::Date => Ok(cache
@@ -215,7 +215,8 @@ fn decode_range_str(
     let kwargs = PyDict::new(py);
     if s == "empty" {
         kwargs.set_item("empty", true)?;
-        return Ok(cache.range_cls.bind(py).call((), Some(&kwargs))?.unbind());
+        let range_cls = cache.range_cls(py)?;
+        return Ok(range_cls.bind(py).call((), Some(&kwargs))?.unbind());
     }
     let bytes = s.as_bytes();
     if bytes.len() < 3 {
@@ -231,7 +232,8 @@ fn decode_range_str(
     kwargs.set_item("lower_inc", lower_inc)?;
     kwargs.set_item("upper_inc", upper_inc)?;
     kwargs.set_item("empty", false)?;
-    Ok(cache.range_cls.bind(py).call((), Some(&kwargs))?.unbind())
+    let range_cls = cache.range_cls(py)?;
+    Ok(range_cls.bind(py).call((), Some(&kwargs))?.unbind())
 }
 
 pub(super) fn parse_json_uint(

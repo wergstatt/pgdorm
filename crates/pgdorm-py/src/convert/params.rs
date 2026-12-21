@@ -216,32 +216,31 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
     }
     let py = obj.py();
     let cache = py_types(py)?;
-    if obj.is(cache.pg_inf_pos.bind(py)) || obj.is(cache.pg_inf_neg.bind(py)) {
-        let is_pos = obj.is(cache.pg_inf_pos.bind(py));
-        let ts_val = if is_pos { i64::MAX } else { i64::MIN };
-        return match pg_type {
-            PgType::Date => Ok(Value::DateDays(if is_pos { i32::MAX } else { i32::MIN })),
-            PgType::Timestamp => Ok(Value::TimestampMicros(ts_val)),
-            PgType::Timestamptz => Ok(Value::TimestamptzMicros(ts_val)),
-            PgType::Interval => Ok(if is_pos {
-                Value::Interval {
-                    micros: i64::MAX,
-                    days: i32::MAX,
-                    months: i32::MAX,
-                }
-            } else {
-                Value::Interval {
-                    micros: i64::MIN,
-                    days: i32::MIN,
-                    months: i32::MIN,
-                }
-            }),
-            _ => Err(PyTypeError::new_err(format!(
-                "PgInfinity is only supported for DATE, TIMESTAMP, TIMESTAMPTZ, and INTERVAL, not {pg_type:?}"
-            ))),
-        };
-    }
     if obj.is_instance(cache.enum_cls.bind(py))? {
+        if let Some(is_pos) = cache.match_pg_infinity(py, obj)? {
+            let ts_val = if is_pos { i64::MAX } else { i64::MIN };
+            return match pg_type {
+                PgType::Date => Ok(Value::DateDays(if is_pos { i32::MAX } else { i32::MIN })),
+                PgType::Timestamp => Ok(Value::TimestampMicros(ts_val)),
+                PgType::Timestamptz => Ok(Value::TimestamptzMicros(ts_val)),
+                PgType::Interval => Ok(if is_pos {
+                    Value::Interval {
+                        micros: i64::MAX,
+                        days: i32::MAX,
+                        months: i32::MAX,
+                    }
+                } else {
+                    Value::Interval {
+                        micros: i64::MIN,
+                        days: i32::MIN,
+                        months: i32::MIN,
+                    }
+                }),
+                _ => Err(PyTypeError::new_err(format!(
+                    "PgInfinity is only supported for DATE, TIMESTAMP, TIMESTAMPTZ, and INTERVAL, not {pg_type:?}"
+                ))),
+            };
+        }
         return py_to_value(&obj.getattr("value")?, pg_type);
     }
     match pg_type {
@@ -288,7 +287,8 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
             Ok(Value::Numeric(n))
         }
         PgType::Json | PgType::Jsonb => {
-            let dumped: String = cache.dump_json.bind(py).call1((obj,))?.extract()?;
+            let dump_json = cache.dump_json(py)?;
+            let dumped: String = dump_json.bind(py).call1((obj,))?.extract()?;
             Ok(if matches!(pg_type, PgType::Json) {
                 Value::Json(dumped)
             } else {
