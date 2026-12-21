@@ -7,47 +7,43 @@ from typing import Any
 
 import pytest
 
+import pgdorm.codegraph as cg
+from tests.unit.codegraph._helpers import _sym
+
 _fmt: Any = importlib.import_module("pgdorm.codegraph._cli._format")
 _mcp: Any = importlib.import_module("pgdorm.codegraph._cli._mcp")
 _cli: Any = importlib.import_module("pgdorm.codegraph._cli._app")
-_types: Any = importlib.import_module("pgdorm.codegraph._query._types")
-_trace: Any = importlib.import_module("pgdorm.codegraph._query._trace")
-_sync: Any = importlib.import_module("pgdorm.codegraph._sync")
 
-GraphStatus = _types.GraphStatus
-SymbolMatch = _types.SymbolMatch
-NodeDetail = _types.NodeDetail
-ImpactResult = _types.ImpactResult
-AffectedResult = _types.AffectedResult
-TraceStep = _trace.TraceStep
-TraceResult = _trace.TraceResult
-SyncStats = _sync.SyncStats
+GraphStatus = cg.GraphStatus
+NodeDetail = cg.NodeDetail
+ImpactResult = cg.ImpactResult
+AffectedResult = cg.AffectedResult
+TraceStep = cg.TraceStep
+TraceResult = cg.TraceResult
+SyncStats = cg.SyncStats
 
 
-def _sym(
-    name: str,
+def _status(
     *,
-    path: str = "python/pkg/mod.py",
-    kind: str = "FUNCTION",
-    qname: str | None = None,
-    sig: str = "() -> None",
-    start: int = 1,
-    edge_kind: str = "",
-    line: int = 0,
-) -> Any:
-    return SymbolMatch(
-        symbol_key=f"{path}::{qname or name}",
-        name=name,
-        qualified_name=qname or f"pkg.{name}",
-        kind=kind,
-        language="PYTHON",
-        file_path=path,
-        start_line=start,
-        end_line=start + 2,
-        signature=sig,
-        is_exported=True,
-        edge_kind=edge_kind,
-        line=line,
+    workspace: str = "main",
+    is_base: bool = True,
+    indexed: bool = True,
+    overlay_file_count: int = 0,
+    tombstone_count: int = 0,
+    fallback_to_base: bool = False,
+) -> cg.GraphStatus:
+    return GraphStatus(
+        repo_key="demo",
+        root_path="/repo" if indexed else "",
+        workspace=workspace,
+        is_base=is_base,
+        indexed=indexed,
+        file_count=5 if indexed else 0,
+        node_count=10 if indexed else 0,
+        edge_count=12 if indexed else 0,
+        overlay_file_count=overlay_file_count,
+        tombstone_count=tombstone_count,
+        fallback_to_base=fallback_to_base,
     )
 
 
@@ -83,59 +79,14 @@ def test_truncation_pagination_and_formatters() -> None:
         edges_written=3,
     )
     assert "overlay" in _fmt.format_sync_stats(stats, repo_key="demo")
-    unindexed = GraphStatus(
-        repo_key="demo",
-        root_path="",
-        workspace="main",
-        is_base=True,
-        indexed=False,
-        file_count=0,
-        node_count=0,
-        edge_count=0,
-        overlay_file_count=0,
-        tombstone_count=0,
-    )
+    unindexed = _status(indexed=False)
     assert "not indexed yet" in _fmt.format_status(unindexed)
     assert "pgdorm_cg_search" in _fmt.format_status(unindexed, surface="mcp")
-    indexed = GraphStatus(
-        repo_key="demo",
-        root_path="/repo",
-        workspace="feat",
-        is_base=False,
-        indexed=True,
-        file_count=5,
-        node_count=10,
-        edge_count=12,
-        overlay_file_count=2,
-        tombstone_count=1,
-    )
+    indexed = _status(workspace="feat", is_base=False, overlay_file_count=2, tombstone_count=1)
     assert "workspace: feat (overlay)" in _fmt.format_status(indexed)
-    fallback_st = GraphStatus(
-        repo_key="demo",
-        root_path="/repo",
-        workspace="ws-new",
-        is_base=False,
-        indexed=True,
-        file_count=5,
-        node_count=10,
-        edge_count=12,
-        overlay_file_count=0,
-        tombstone_count=0,
-        fallback_to_base=True,
-    )
+    fallback_st = _status(workspace="ws-new", is_base=False, fallback_to_base=True)
     assert "uninitialized overlay; reading base 'main'" in _fmt.format_status(fallback_st)
-    base_st = GraphStatus(
-        repo_key="demo",
-        root_path="/repo",
-        workspace="main",
-        is_base=True,
-        indexed=True,
-        file_count=5,
-        node_count=10,
-        edge_count=12,
-        overlay_file_count=5,
-        tombstone_count=0,
-    )
+    base_st = _status(overlay_file_count=5)
     assert "workspace: main (base)" in _fmt.format_status(base_st)
 
     assert "no matches found" in _fmt.format_symbol_list([], 0, header="H")
@@ -348,28 +299,14 @@ async def test_mcp_protocol_and_error_handling() -> None:
     )
     assert len(list_resp["result"]["tools"]) == 10
 
-    assert (
-        await _mcp.dispatch_mcp_message({"jsonrpc": "2.0", "id": 4}, pool=None, repo_key="demo")
-    )["error"]["code"] == -32600
-    assert (
-        await _mcp.dispatch_mcp_message(
-            {"jsonrpc": "2.0", "id": 5, "method": "nope"}, pool=None, repo_key="demo"
-        )
-    )["error"]["code"] == -32601
-    assert (
-        await _mcp.dispatch_mcp_message(
-            {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": "bad"},
-            pool=None,
-            repo_key="demo",
-        )
-    )["error"]["code"] == -32602
-    assert (
-        await _mcp.dispatch_mcp_message(
-            {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": 123}},
-            pool=None,
-            repo_key="demo",
-        )
-    )["error"]["code"] == -32602
+    for bad_msg, expected_code in (
+        ({"jsonrpc": "2.0", "id": 4}, -32600),
+        ({"jsonrpc": "2.0", "id": 5, "method": "nope"}, -32601),
+        ({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": "bad"}, -32602),
+        ({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": 123}}, -32602),
+    ):
+        resp = await _mcp.dispatch_mcp_message(bad_msg, pool=None, repo_key="demo")
+        assert resp["error"]["code"] == expected_code
     no_pool = await _mcp.dispatch_mcp_message(
         {
             "jsonrpc": "2.0",

@@ -6,15 +6,56 @@ from typing import Any
 
 _ext: Any = importlib.import_module("pgdorm.codegraph._extract")
 EdgeKind = _ext.EdgeKind
+ExistingFileMeta = _ext.ExistingFileMeta
 LanguageKind = _ext.LanguageKind
 NodeKind = _ext.NodeKind
+SeedSymbol = _ext.SeedSymbol
+extract_incremental = _ext.extract_incremental
 extract_repository = _ext.extract_repository
 
 
+def _meta_from(full: Any) -> dict[str, Any]:
+    return {
+        f.file_path: ExistingFileMeta(
+            file_path=f.file_path,
+            content_hash=f.content_hash,
+            size_bytes=f.size_bytes,
+            mtime_ns=f.mtime_ns,
+            language_id=f.language_id,
+        )
+        for f in full.files
+    }
+
+
+def _seeds_from(full: Any, *, include_orm_meta: bool = False) -> list[Any]:
+    if include_orm_meta:
+        return [
+            SeedSymbol(
+                file_path=s.file_path,
+                symbol_key=s.symbol_key,
+                kind_id=s.kind_id,
+                language_id=s.language_id,
+                name=s.name,
+                qualified_name=s.qualified_name,
+                schema_name=str(dict(s.metadata).get("schema_name", "")),
+                is_abstract_table=dict(s.metadata).get("is_abstract_table") is True,
+            )
+            for s in full.symbols
+        ]
+    return [
+        SeedSymbol(
+            file_path=s.file_path,
+            symbol_key=s.symbol_key,
+            kind_id=s.kind_id,
+            language_id=s.language_id,
+            name=s.name,
+            qualified_name=s.qualified_name,
+        )
+        for s in full.symbols
+    ]
+
+
 def test_extract_incremental_stat_skip_hash_skip_and_parity(tmp_path: Path) -> None:
-    ExistingFileMeta = _ext.ExistingFileMeta
-    SeedSymbol = _ext.SeedSymbol
-    extract_incremental = _ext.extract_incremental
 
     (tmp_path / "pyproject.toml").write_text(
         '[tool.maturin]\npython-source = "python"\n', encoding="utf-8"
@@ -46,27 +87,8 @@ def test_extract_incremental_stat_skip_hash_skip_and_parity(tmp_path: Path) -> N
     (tmp_path / "python" / "gone.py").write_text("def old():\n    pass\n", encoding="utf-8")
 
     full = extract_repository(tmp_path)
-    meta = {
-        f.file_path: ExistingFileMeta(
-            file_path=f.file_path,
-            content_hash=f.content_hash,
-            size_bytes=f.size_bytes,
-            mtime_ns=f.mtime_ns,
-            language_id=f.language_id,
-        )
-        for f in full.files
-    }
-    seeds = tuple(
-        SeedSymbol(
-            file_path=s.file_path,
-            symbol_key=s.symbol_key,
-            kind_id=s.kind_id,
-            language_id=s.language_id,
-            name=s.name,
-            qualified_name=s.qualified_name,
-        )
-        for s in full.symbols
-    )
+    meta = _meta_from(full)
+    seeds = tuple(_seeds_from(full))
 
     # 1. Zero-change stat-first skip.
     inc0 = extract_incremental(tmp_path, existing_files=meta, seed_symbols=seeds)
@@ -124,9 +146,6 @@ def test_extract_incremental_stat_skip_hash_skip_and_parity(tmp_path: Path) -> N
 
 
 def test_edge_cases_for_branch_completeness(tmp_path: Path) -> None:
-    ExistingFileMeta = _ext.ExistingFileMeta
-    SeedSymbol = _ext.SeedSymbol
-    extract_incremental = _ext.extract_incremental
     rs_scope = importlib.import_module("pgdorm.codegraph._extract._rs_scope")
     linker = importlib.import_module("pgdorm.codegraph._extract._linker")
 
@@ -176,27 +195,8 @@ def test_edge_cases_for_branch_completeness(tmp_path: Path) -> None:
     # Seed includes a FILE symbol with qualified_name == file_path, an extra .pyi,
     # a seed-only exported symbol, and a bare file under `python/`.
     full = extract_repository(tmp_path)
-    meta = {
-        f.file_path: ExistingFileMeta(
-            file_path=f.file_path,
-            content_hash=f.content_hash,
-            size_bytes=f.size_bytes,
-            mtime_ns=f.mtime_ns,
-            language_id=f.language_id,
-        )
-        for f in full.files
-    }
-    seeds = [
-        SeedSymbol(
-            file_path=s.file_path,
-            symbol_key=s.symbol_key,
-            kind_id=s.kind_id,
-            language_id=s.language_id,
-            name=s.name,
-            qualified_name=s.qualified_name,
-        )
-        for s in full.symbols
-    ]
+    meta = _meta_from(full)
+    seeds = _seeds_from(full)
     seeds.append(
         SeedSymbol(
             file_path="python/bare.py",
@@ -271,27 +271,8 @@ def test_edge_cases_for_branch_completeness(tmp_path: Path) -> None:
     (tmp_path / "docs").mkdir(exist_ok=True)
     (tmp_path / "docs" / "note.md").write_text("# Note\n", encoding="utf-8")
     full2 = extract_repository(tmp_path)
-    meta2 = {
-        f.file_path: ExistingFileMeta(
-            file_path=f.file_path,
-            content_hash=f.content_hash,
-            size_bytes=f.size_bytes,
-            mtime_ns=f.mtime_ns,
-            language_id=f.language_id,
-        )
-        for f in full2.files
-    }
-    seeds2 = [
-        SeedSymbol(
-            file_path=s.file_path,
-            symbol_key=s.symbol_key,
-            kind_id=s.kind_id,
-            language_id=s.language_id,
-            name=s.name,
-            qualified_name=s.qualified_name,
-        )
-        for s in full2.symbols
-    ]
+    meta2 = _meta_from(full2)
+    seeds2 = _seeds_from(full2)
     (tmp_path / "python" / "bare.py").write_text("x = 2\n", encoding="utf-8")
     inc2 = extract_incremental(tmp_path, existing_files=meta2, seed_symbols=seeds2)
     assert {f.file_path for f in inc2.changed_files} == {"python/bare.py"}
@@ -308,13 +289,6 @@ def test_edge_cases_for_branch_completeness(tmp_path: Path) -> None:
 
 
 def test_incremental_promotes_cross_file_abstract_table_from_seed(tmp_path: Path) -> None:
-    _ext = importlib.import_module("pgdorm.codegraph._extract")
-    ExistingFileMeta = _ext.ExistingFileMeta
-    NodeKind = _ext.NodeKind
-    SeedSymbol = _ext.SeedSymbol
-    extract_incremental = _ext.extract_incremental
-    extract_repository = _ext.extract_repository
-
     pkg = tmp_path / "python" / "dorm"
     pkg.mkdir(parents=True)
     (tmp_path / "pyproject.toml").write_text(
@@ -337,29 +311,8 @@ def test_incremental_promotes_cross_file_abstract_table_from_seed(tmp_path: Path
         encoding="utf-8",
     )
     full = extract_repository(tmp_path)
-    meta = {
-        f.file_path: ExistingFileMeta(
-            file_path=f.file_path,
-            content_hash=f.content_hash,
-            size_bytes=f.size_bytes,
-            mtime_ns=f.mtime_ns,
-            language_id=f.language_id,
-        )
-        for f in full.files
-    }
-    seeds = [
-        SeedSymbol(
-            file_path=s.file_path,
-            symbol_key=s.symbol_key,
-            kind_id=s.kind_id,
-            language_id=s.language_id,
-            name=s.name,
-            qualified_name=s.qualified_name,
-            schema_name=str(dict(s.metadata).get("schema_name", "")),
-            is_abstract_table=dict(s.metadata).get("is_abstract_table") is True,
-        )
-        for s in full.symbols
-    ]
+    meta = _meta_from(full)
+    seeds = _seeds_from(full, include_orm_meta=True)
 
     # Edit only a new/modified subclass file while _bases.py and __init__.py stay unchanged.
     (pkg / "vip.py").write_text(
