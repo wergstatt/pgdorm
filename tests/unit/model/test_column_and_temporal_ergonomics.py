@@ -145,7 +145,17 @@ def test_range_contains_scalar_binds_element_type_and_positional_range(
     assert pg.Range(d_start, d_end, lower_inc=False, upper_inc=True) == pg.Range(
         lower=d_start, upper=d_end, lower_inc=False, upper_inc=True
     )
-    assert pg.Range(empty=True).empty is True
+    empty_r: pg.Range[date] = pg.Range(empty=True)
+    assert empty_r.empty is True
+    assert (empty_r.lower, empty_r.upper, empty_r.lower_inc, empty_r.upper_inc) == (
+        None,
+        None,
+        False,
+        False,
+    )
+    assert pg.Range(d_start, d_end, lower_inc=True, upper_inc=True, empty=True) == empty_r
+    rust_empty_r = pg.compile(pg.select_expr(pg.lit(empty_r, pg_type="daterange"))).params[0]
+    assert rust_empty_r == empty_r
     with pytest.raises(TypeError):
         pg.Range(d_start, d_end, False)  # ty: ignore[too-many-positional-arguments]
 
