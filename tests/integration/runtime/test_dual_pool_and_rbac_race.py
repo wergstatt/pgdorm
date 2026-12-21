@@ -11,7 +11,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.enums import IsolationLevel, JsonMode
 from pgdorm.runtime import DualPool, ExplainOptions, RetryPolicy, TxOptions
-from pgdorm.testing import TestDB
+from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import (
     DoorEvent,
     Dormitory,
@@ -43,7 +43,13 @@ class _NotifyPayload:
     tag: str
 
 
-async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(dorm_db: TestDB) -> None:
+async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
+    dorm_db: TestDB, pg_info: PgContainerInfo
+) -> None:
+    db_name = dorm_db.dsn.rsplit("/", 1)[1]
+    direct_dsn = (
+        f"{pg_info.admin_dsn.rsplit('/', 1)[0]}/{db_name}" if pg_info.admin_dsn else dorm_db.dsn
+    )
     tx_cfg = pg.PoolConfig(
         acquire_timeout=timedelta(seconds=10),
         max_lifetime=timedelta(minutes=5),
@@ -51,7 +57,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(dorm_db: TestD
     )
     async with await DualPool.connect(
         dorm_db.dsn,
-        dorm_db.dsn,
+        direct_dsn,
         tx_config=tx_cfg,
         direct_config=tx_cfg,
         tx_max_size=4,

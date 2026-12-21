@@ -192,5 +192,5 @@ def test_sdist_hygiene_validates_entries_metadata_and_size(tmp_path: Path) -> No
     huge_dir.mkdir()
     raw_huge = huge_dir / "pgdorm-0.121.0.tar.gz"
     raw_huge.write_bytes(b"\x00" * (int(MAX_SDIST_KIB * 1024) + 1024))
-    with pytest.raises(AssertionError, match=r"sdist exceeds 800 KiB budget"):
+    with pytest.raises(AssertionError, match=rf"sdist exceeds {MAX_SDIST_KIB:.0f} KiB budget"):
         check_sdist(huge_dir)
