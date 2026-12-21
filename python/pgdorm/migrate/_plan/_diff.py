@@ -28,10 +28,12 @@ from pgdorm.migrate._plan._diff_tables import (
     topo_sort_tables,
 )
 from pgdorm.migrate._plan._ops import (
+    AddForeignKey,
     AlterDefaultPrivileges,
     CreateSchema,
     CreateTable,
     DropColumn,
+    DropConstraint,
     DropIndex,
     DropTable,
     GrantSchema,
@@ -42,12 +44,13 @@ from pgdorm.migrate._plan._ops import (
     RevokeSchemaSequences,
     RevokeTable,
     SetComment,
+    SyncTypeTable,
     ValidateConstraint,
 )
 from pgdorm.migrate._plan._ops_objects import build_sync_type_table_diff, extension_ops
 from pgdorm.migrate._plan._ops_rbac_roles import role_ops
 from pgdorm.migrate._plan._order import order_ops_by_dependencies
-from pgdorm.migrate.enums import GrantTargetKind
+from pgdorm.migrate.enums import ConstraintKind, GrantTargetKind
 
 _GRANT_ALL_TABLE = (
     Privilege.DELETE,
@@ -180,12 +183,25 @@ def _diff_existing_table(
     canon_des: TableSnapshot | None = None,
 ) -> list[MigrationOp]:
     if cur.partition_by != des.partition_by:
-        return [
+        rebuild_ops: list[MigrationOp] = [
             DropTable(table=tname),
             CreateTable(table=des),
             *_comment_ops_for_new_table(tname, des),
             *_rls_ops_for_new_table(tname, des),
         ]
+        if (
+            des.type_seeds and (pk_info := _pk_col_for_type_table(des)) is not None
+        ):  # pragma: no branch
+            rebuild_ops.append(
+                SyncTypeTable(
+                    table=des.name,
+                    schema=des.schema,
+                    pk_column=pk_info[0],
+                    pk_pg_type=pk_info[1],
+                    seeds=des.type_seeds,
+                )
+            )
+        return rebuild_ops
     if cur.unlogged != des.unlogged:
         raise MigrationError(
             f"Table {tname!r}: changing unlogged ({cur.unlogged} -> {des.unlogged}) "
@@ -238,6 +254,38 @@ def _diff_existing_table(
     return ops
 
 
+def _rebuilt_sibling_fk_ops(
+    rebuilt_tables: set[tuple[str, str]],
+    shared_table_names: list[str],
+    current: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    ops: list[MigrationOp],
+    *,
+    schema: str,
+) -> list[MigrationOp]:
+    existing_drops = {(op._table_str(), op.name) for op in ops if isinstance(op, DropConstraint)}
+    existing_adds = {(op._table_str(), op.fk.name) for op in ops if isinstance(op, AddForeignKey)}
+    extra: list[MigrationOp] = []
+    for sib_name in shared_table_names:
+        cur_sib, des_sib = current.tables[sib_name], desired.tables[sib_name]
+        if cur_sib.partition_by != des_sib.partition_by:
+            continue
+        cur_sch, des_sch = cur_sib.schema or schema, des_sib.schema or schema
+        extra.extend(
+            DropConstraint(table=sib_name, name=fk.name, constraint_kind=ConstraintKind.FK)
+            for fk in cur_sib.foreign_keys
+            if (fk.ref_schema or cur_sch, fk.ref_table) in rebuilt_tables
+            and (sib_name, fk.name) not in existing_drops
+        )
+        extra.extend(
+            AddForeignKey(table=sib_name, fk=fk)
+            for fk in des_sib.foreign_keys
+            if (fk.ref_schema or des_sch, fk.ref_table) in rebuilt_tables
+            and (sib_name, fk.name) not in existing_adds
+        )
+    return extra
+
+
 def diff_snapshots(
     current: SchemaSnapshot,
     desired: SchemaSnapshot,
@@ -268,9 +316,12 @@ def diff_snapshots(
         ops.extend(diff_new_tables({n: desired.tables[n] for n in new_table_names}, schema=schema))
 
     extra_schemas = frozenset(extension_schemas.values())
+    rebuilt_tables: set[tuple[str, str]] = set()
     for tname in shared_table_names:
         canon_tbl = canonical_desired.tables[tname] if canonical_desired is not None else None
         cur, des = current.tables[tname], desired.tables[tname]
+        if cur.partition_by != des.partition_by:
+            rebuilt_tables.add((cur.schema or schema, cur.name))
         ops.extend(
             _diff_existing_table(
                 tname,
@@ -279,6 +330,12 @@ def diff_snapshots(
                 schema=des.schema or schema,
                 extra_schemas=extra_schemas,
                 canon_des=canon_tbl,
+            )
+        )
+    if rebuilt_tables:
+        ops.extend(
+            _rebuilt_sibling_fk_ops(
+                rebuilt_tables, shared_table_names, current, desired, ops, schema=schema
             )
         )
 
