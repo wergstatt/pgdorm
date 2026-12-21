@@ -197,7 +197,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
 > [!TIP]
 > **🦛 Otis's basement: why RETURNING OLD/NEW matters**
 >
-> Earlier PostgreSQL releases required either a second `SELECT … FOR UPDATE` round trip before the update or a self-joining CTE to read the previous row value. PostgreSQL 18+ supports `RETURNING old.col, new.col` natively, and pgdorm capability-gates newer server features before anything hits the wire.
+> Earlier PostgreSQL releases required either a second `SELECT … FOR UPDATE` round trip before the update or a self-joining CTE to read the previous row value. Modern PostgreSQL supports `RETURNING old.col, new.col` natively, and pgdorm capability-gates newer server features before anything hits the wire.
 
 ## What PostgreSQL actually received
 

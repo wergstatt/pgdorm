@@ -242,7 +242,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
 > [!TIP]
 > **🦛 Otis's basement: why PostgreSQL temporal keys are a big deal**
 >
-> Earlier PostgreSQL releases required `EXCLUDE USING gist (room_id WITH =, stay WITH &&)`, which couldn't act as a real `PRIMARY KEY` or `UNIQUE` constraint. PostgreSQL 18+ implements SQL:2011 `PRIMARY KEY / UNIQUE (..., range WITHOUT OVERLAPS)` natively (requiring the built-in `btree_gist` extension shown above for the scalar `room_id` key column). The same GiST index enforces uniqueness **and** accelerates `&&` overlap queries in one structure.
+> Earlier PostgreSQL releases required `EXCLUDE USING gist (room_id WITH =, stay WITH &&)`, which couldn't act as a real `PRIMARY KEY` or `UNIQUE` constraint. Modern PostgreSQL implements SQL:2011 `PRIMARY KEY / UNIQUE (..., range WITHOUT OVERLAPS)` natively (requiring the built-in `btree_gist` extension shown above for the scalar `room_id` key column). The same GiST index enforces uniqueness **and** accelerates `&&` overlap queries in one structure.
 
 ## What PostgreSQL actually received
 
