@@ -1,7 +1,6 @@
 """Unit tests for niladic SQL session keywords, UNNEST in DML FROM/USING, and copy_in prep."""
 
 from dataclasses import dataclass
-from datetime import datetime
 
 import pytest
 
@@ -25,6 +24,8 @@ from tests.test_support.dorm import (
     SpeciesType,
     StageGuestFeed,
 )
+from tests.test_support.external_fk_fixtures import ExternalOrderTemp
+from tests.test_support.model_fixtures import ExplicitNoneFilterTable
 
 pytestmark = pytest.mark.unit
 
@@ -35,15 +36,6 @@ class _GuestFeedDto:
     first_name: str
     last_name: str
     scratch: str = "drop"
-
-
-class AllDefaultRow(pg.Table, schema="ops"):
-    all_default_row_id: pg.Col[int] = pg.pk()
-    created_at: pg.Col[datetime] = pg.created_at()
-
-
-class TempDeleteRowsCopy(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
-    label: pg.Col[str] = pg.col()
 
 
 def test_niladic_sql_keywords_emit_parentheseless_sql_and_func_lint_hint() -> None:
@@ -206,16 +198,16 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
     )
     assert (
         prepare_copy_in(
-            TempDeleteRowsCopy,
-            [TempDeleteRowsCopy(label="ok")],
+            ExternalOrderTemp,
+            [ExternalOrderTemp(user_id=1)],
             pool_mode=pg.enums.PoolMode.DIRECT,
         )
         is not None
     )
     with pytest.raises(pg.QueryBuildError, match=r"OnCommit\.DROP"):
         prepare_copy_in(
-            TempDeleteRowsCopy,
-            [TempDeleteRowsCopy(label="blocked")],
+            ExternalOrderTemp,
+            [ExternalOrderTemp(user_id=2)],
             pool_mode=pg.enums.PoolMode.TRANSACTION,
         )
 
@@ -236,4 +228,4 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
 
     # All-default rows with zero populated columns fail fast.
     with pytest.raises(pg.QueryBuildError, match="requires at least one populated column"):
-        prepare_copy_in(AllDefaultRow, [AllDefaultRow()], by_name=False)
+        prepare_copy_in(ExplicitNoneFilterTable, [ExplicitNoneFilterTable()], by_name=False)

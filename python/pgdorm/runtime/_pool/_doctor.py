@@ -6,6 +6,7 @@ from pgdorm.enums import CheckStatus, OnCommit, PoolMode
 from pgdorm.model import Col, JsonObject, Table, col
 from pgdorm.query import StageOptions, func, lit, new, old, select, select_expr, update
 from pgdorm.runtime._exec import ExplainOptions, TxOptions
+from pgdorm.runtime._pool._dual_pool import DualPool
 from pgdorm.runtime._pool._pool import Pool
 from pgdorm.runtime._pool._read_pool import ReadPool
 from pgdorm.runtime._primitives import PgExtension, PgNamespace
@@ -81,7 +82,12 @@ class _RollbackProbeError(Exception):
     pass
 
 
-def _build_snippet(pool: ReadPool) -> str:
+def _build_snippet(pool: ReadPool, *, is_dual: bool = False) -> str:
+    if is_dual:
+        return (
+            'pool = await pg.DualPool.connect(\n    "postgresql://.../tx",\n'
+            '    "postgresql://.../direct",\n)'
+        )
     args = ['"postgresql://..."']
     if pool.pool_mode is PoolMode.TRANSACTION:
         args.append("pool_mode=pg.enums.PoolMode.TRANSACTION")
@@ -335,16 +341,34 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
     ]
 
 
-async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport:
+async def _probe_dual_direct(dual: DualPool) -> DoctorCheck:
+    val = await dual.direct.scalar(lit(1))
+    ok = val == 1 and dual.direct.pool_mode is PoolMode.DIRECT
+    return _mk_check(
+        "dual_direct_pool",
+        ok,
+        (
+            f"direct pool reachable (mode={dual.direct.pool_mode}, "
+            f"server={dual.direct.server_version})"
+        ),
+        remediation="Ensure DualPool direct_dsn points to a direct PostgreSQL endpoint.",
+    )
+
+
+async def doctor(pool: ReadPool | DualPool, *, write_probe: bool = False) -> DoctorReport:
     """Run live PostgreSQL 18+ compatibility checks (read-only unless `write_probe=True`)."""
-    enc_checks, catalog_checks, repack_note = await _probe_read_checks(pool)
-    checks = _check_transport_and_version(pool, repack_note=repack_note)
+    is_dual = isinstance(pool, DualPool)
+    target: ReadPool = pool.tx if is_dual else pool
+    enc_checks, catalog_checks, repack_note = await _probe_read_checks(target)
+    checks = _check_transport_and_version(target, repack_note=repack_note)
     checks.extend(enc_checks)
-    checks.extend(await _probe_prepared_and_rls(pool))
+    checks.extend(await _probe_prepared_and_rls(target))
     checks.extend(catalog_checks)
+    if is_dual:
+        checks.append(await _probe_dual_direct(pool))
     if write_probe:
-        if isinstance(pool, Pool):
-            checks.extend(await _run_write_probes(pool))
+        if isinstance(target, Pool):
+            checks.extend(await _run_write_probes(target))
         else:
             checks.append(
                 DoctorCheck(
@@ -354,11 +378,11 @@ async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport:
                 )
             )
     return DoctorReport(
-        server_version=pool.server_version,
-        server_version_num=pool.server_version_num,
-        pool_mode=pool.pool_mode,
-        tls_active=pool.tls_active,
-        channel_binding=pool.channel_binding,
+        server_version=target.server_version,
+        server_version_num=target.server_version_num,
+        pool_mode=target.pool_mode,
+        tls_active=target.tls_active,
+        channel_binding=target.channel_binding,
         checks=tuple(checks),
-        recommended_connect_snippet=_build_snippet(pool),
+        recommended_connect_snippet=_build_snippet(target, is_dual=is_dual),
     )

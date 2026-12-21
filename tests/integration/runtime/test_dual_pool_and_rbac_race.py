@@ -19,6 +19,13 @@ from tests.test_support.dorm import (
     Guest,
     Region,
     Species,
+    StageGuestFeed,
+)
+from tests.test_support.external_fk_fixtures import ExternalOrderMirror
+from tests.test_support.model_fixtures import SameNameA, SameNameB, SlotHold
+from tests.test_support.rbac_fixtures import (
+    AnalyticsMetric,
+    Workspace,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
@@ -183,7 +190,17 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(dorm_db: TestD
 
         async with dual.trace() as tr:
             assert await dual.one(pg.select_expr(pg.lit(1))) == (1,)
-        assert tr.rtts == 1
+            assert await dual.direct.one(pg.select_expr(pg.lit(2))) == (2,)
+            await dual.simulate_scale(Guest, relpages=1, reltuples=10.0)
+        assert tr.rtts == 3
+
+        doc_ro = await pg.doctor(dual)
+        assert doc_ro.ok is True
+        assert "DualPool.connect" in doc_ro.recommended_connect_snippet
+        assert any(c.name == "dual_direct_pool" and c.status.value == "pass" for c in doc_ro.checks)
+        doc_rw = await pg.doctor(dual, write_probe=True)
+        assert doc_rw.ok is True
+        assert any(c.name == "temp_staging_and_returning" for c in doc_rw.checks)
 
         async with dual.read_transaction(
             TxOptions(isolation=IsolationLevel.SERIALIZABLE, deferrable=True)
@@ -217,17 +234,11 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(dorm_db: TestD
             assert got_t.payload == _NotifyPayload(tag="ok")
 
         # Direct DDL & partition delegation
-        tmp_schema = f"dual_sch_{uuid.uuid4().hex[:8]}"
-        await dual.create_schema(tmp_schema)
-
-        class DualTempMetric(pg.Table, schema=tmp_schema):
-            dual_temp_metric_id: pg.Col[int] = pg.pk()
-            label: pg.Col[str] = pg.col(unique=True)
-
-        await dual.create_all(DualTempMetric)
-        await dual.simulate_scale(DualTempMetric, relpages=1, reltuples=1000.0)
-        await dual.drop_all(DualTempMetric)
-        await dual.drop_schema(tmp_schema, cascade=True)
+        await dual.create_schema("analytics")
+        await dual.create_all(AnalyticsMetric)
+        await dual.simulate_scale(AnalyticsMetric, relpages=1, reltuples=1000.0)
+        await dual.drop_all(AnalyticsMetric)
+        await dual.drop_schema("analytics", cascade=True)
 
         b1 = pg.PartitionBounds.range(
             datetime(2028, 1, 1, tzinfo=UTC), datetime(2028, 2, 1, tzinfo=UTC)
@@ -252,6 +263,38 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(dorm_db: TestD
         await dual.create_database(ephemeral_db)
         await dual.drop_database(ephemeral_db, force=True)
 
+        # copy_in(temp=OnCommit.DROP) must fail fast outside Transaction on Pool/DualPool/ScopedPool
+        stage_row = StageGuestFeed(
+            email="tmp@savanna.org",
+            first_name="Tmp",
+            last_name="Row",
+            species_type_id=Species.SAVANNA,
+        )
+        with pytest.raises(pg.QueryBuildError, match=r"pool\.transaction"):
+            await dorm_db.copy_in(StageGuestFeed, [stage_row])
+        with pytest.raises(pg.QueryBuildError, match=r"pool\.transaction"):
+            await dual.copy_in(StageGuestFeed, [stage_row])
+
+        # Live untraced query in a fresh subprocess must NOT eagerly load _trace.
+        import sys
+
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            (
+                "import asyncio, sys, pgdorm as pg\n"
+                "async def main():\n"
+                f"    async with await pg.Pool.connect({dorm_db.dsn!r}, max_size=1) as p:\n"
+                "        assert await p.one(pg.select_expr(pg.lit(1))) == (1,)\n"
+                "    assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
+                "asyncio.run(main())\n"
+            ),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _stdout, stderr = await proc.communicate()
+        assert proc.returncode == 0, stderr.decode()
+
 
 async def test_concurrent_create_all_tolerates_cluster_role_creation_race(
     pg_db: TestDB,
@@ -260,30 +303,24 @@ async def test_concurrent_create_all_tolerates_cluster_role_creation_race(
     suffix = uuid.uuid4().hex[:10]
     role_a = pg.Role(f"race_role_a_{suffix}")
     role_b = pg.Role(f"race_role_b_{suffix}")
-    schemas = [f"race_sch_{suffix}_{i}" for i in range(6)]
+    race_tables: tuple[type[pg.Table], ...] = (
+        Region,
+        AnalyticsMetric,
+        SameNameA.SharedRow,
+        SameNameB.SharedRow,
+        SlotHold,
+        ExternalOrderMirror,
+    )
+    schemas = [tbl.__pg_schema__ or "public" for tbl in race_tables]
     registries: list[pg.Registry] = []
-    for sch in schemas:
+    for tbl, sch in zip(race_tables, schemas, strict=True):
         r_a = pg.Role(role_a.name).grant(pg.Grant.tables(sch))
         r_b = pg.Role(role_b.name).grant(pg.Grant.tables(sch))
+        registries.append(pg.Registry(tbl, roles=(r_a, r_b)))
 
-        class RaceItem(pg.Table, schema=sch):
-            race_item_id: pg.Col[int] = pg.pk()
-            name: pg.Col[str] = pg.col()
-
-        registries.append(pg.Registry(RaceItem, roles=(r_a, r_b)))
-
-    rls_schema = f"race_rls_{suffix}"
-    rls_role = pg.Role(f"race_rls_role_{suffix}").grant(pg.Grant.tables(rls_schema))
-
-    class RaceDoc(pg.Table, schema=rls_schema, rls=True):
-        race_doc_id: pg.Col[int] = pg.pk()
-        owner: pg.Col[str] = pg.col()
-
-        @classmethod
-        def __policies__(cls) -> tuple[pg.Policy, ...]:
-            return (pg.Policy("race_pol", using=cls.owner == pg.lit("ok"), roles=(rls_role,)),)
-
-    rls_reg = pg.Registry(RaceDoc, roles=(rls_role,))
+    rls_role = pg.Role(f"race_rls_role_{suffix}").grant(pg.Grant.tables("workspace"))
+    rls_reg = pg.Registry(Workspace, roles=(rls_role,))
+    await pg_db.create_schema("workspace")
 
     pools = [await pg.Pool.connect(pg_db.dsn, max_size=2) for _ in registries]
     try:
@@ -295,7 +332,7 @@ async def test_concurrent_create_all_tolerates_cluster_role_creation_race(
         # Re-running create_all after roles already exist also succeeds cleanly.
         await pools[0].create_all(registries[0])
 
-        # Concurrent create_all() with BOTH a fresh pg.Role AND an RLS Policy refreshes
+        # Concurrent create_all() with BOTH a fresh pg.Role AND RLS Policies refreshes
         # existing policies after the role-creation race so workers 2-4 do not replay
         # stale CREATE POLICY DDLs.
         rls_results = await asyncio.gather(*(pool.create_all(rls_reg) for pool in pools[:4]))
@@ -303,8 +340,7 @@ async def test_concurrent_create_all_tolerates_cluster_role_creation_race(
     finally:
         for pool in pools:
             await pool.close()
-        for sch in (*schemas, rls_schema):
+        for sch in (*schemas, "workspace"):
             await pg_db.drop_schema(sch, if_exists=True, cascade=True)
         # Clean up cluster-global test roles cleanly via direct DDL
         await pg_db.execute(pg.select_expr(pg.lit(1)))
-        _ = Region

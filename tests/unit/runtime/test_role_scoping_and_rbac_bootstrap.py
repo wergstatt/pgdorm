@@ -80,7 +80,6 @@ def _stub_pool[P](
 def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
     pool_mod = importlib.import_module("pgdorm.runtime._pool._pool")
     read_pool_mod = importlib.import_module("pgdorm.runtime._pool._read_pool")
-    scoped_mod = importlib.import_module("pgdorm.runtime._exec._scoped")
     tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
 
     sentinel_rust = object()
@@ -127,7 +126,7 @@ def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
         raw_pool.as_role(APP_ROLE, local_settings={"role": "postgres"})
 
     # Merging extra local_settings keeps role first and overrides non-role keys cleanly.
-    merge = scoped_mod._merge_scoped_settings
+    merge = importlib.import_module("pgdorm.runtime._exec._tx_settings").merge_scoped_settings
     base = scoped_rw._base_settings
     assert merge(base, None).items() == base
     assert merge(base, {}).items() == base

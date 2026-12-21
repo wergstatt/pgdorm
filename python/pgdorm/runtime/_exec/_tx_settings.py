@@ -185,6 +185,44 @@ def prepare_tx_settings(
     return _NormalizedSettings((("role", validated.name), *pairs))
 
 
+def merge_scoped_settings(
+    base: tuple[tuple[str, str], ...],
+    extra: LocalSettings | None,
+) -> _NormalizedSettings:
+    if extra is None:
+        return _NormalizedSettings(base)
+    extra_pairs = _normalize_local_settings(extra)
+    if not extra_pairs:
+        return _NormalizedSettings(base)
+    for key, _ in extra_pairs:
+        if key.strip().lower() == "role":
+            raise ValueError(
+                "Cannot override 'role' inside a role-scoped pool view; "
+                "call pool.as_role(...) on the root Pool instead."
+            )
+    merged: dict[str, tuple[str, str]] = {k.lower(): (k, v) for k, v in base}
+    for key, val in extra_pairs:
+        merged[key.lower()] = (key, val)
+    return _NormalizedSettings(tuple(merged.values()))
+
+
+def prepare_scoped_tx_options(
+    base_settings: tuple[tuple[str, str], ...],
+    options: TxOptions | None,
+    *,
+    read_only: bool = False,
+    force_read_only: bool = False,
+) -> TxOptions:
+    resolved = resolve_tx_options(options, read_only=read_only, force_read_only=force_read_only)
+    if resolved.role is not None:
+        raise ValueError(
+            "Cannot override 'role' inside a role-scoped pool view; "
+            "call pool.as_role(...) on the root Pool instead."
+        )
+    merged = merge_scoped_settings(base_settings, resolved.local_settings)
+    return replace(resolved, local_settings=merged, role=None)
+
+
 class Connection:
     """Single physical connection handle passed to `after_connect` callbacks."""
 

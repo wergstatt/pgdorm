@@ -1,6 +1,5 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
-from dataclasses import replace
 from types import TracebackType
 from typing import ClassVar, Literal, overload
 
@@ -29,6 +28,7 @@ from pgdorm.runtime._exec._exec_helpers import (
 from pgdorm.runtime._exec._pipeline import Pipeline
 from pgdorm.runtime._exec._pipeline_read import ReadPipeline
 from pgdorm.runtime._exec._read_executor import _ReadExecutor
+from pgdorm.runtime._exec._retry import _DEFAULT_RETRY, RetryPolicy, run_retry_transaction
 from pgdorm.runtime._exec._tx import (
     ReadTransaction,
     Transaction,
@@ -39,14 +39,14 @@ from pgdorm.runtime._exec._tx_settings import (
     ExplainOptions,
     LocalSettings,
     TxOptions,
-    _normalize_local_settings,
     _NormalizedSettings,
     extract_active_role,
+    merge_scoped_settings,
+    prepare_scoped_tx_options,
     prepare_tx_settings,
-    resolve_tx_options,
     run_explain_compiled,
 )
-from pgdorm.runtime._exec._write_executor import _WriteExecutor
+from pgdorm.runtime._exec._write_executor import _WriteExecutor, reject_temp_drop_copy_outside_tx
 lazy from pgdorm.runtime._primitives import (
     ExplainPlan,
     NotifyPayload,
@@ -54,44 +54,6 @@ lazy from pgdorm.runtime._primitives import (
     encode_notify_payload,
     trace_context,
 )
-
-
-def _merge_scoped_settings(
-    base: tuple[tuple[str, str], ...],
-    extra: LocalSettings | None,
-) -> _NormalizedSettings:
-    if extra is None:
-        return _NormalizedSettings(base)
-    extra_pairs = _normalize_local_settings(extra)
-    if not extra_pairs:
-        return _NormalizedSettings(base)
-    for key, _ in extra_pairs:
-        if key.strip().lower() == "role":
-            raise ValueError(
-                "Cannot override 'role' inside a role-scoped pool view; "
-                "call pool.as_role(...) on the root Pool instead."
-            )
-    merged: dict[str, tuple[str, str]] = {k.lower(): (k, v) for k, v in base}
-    for key, val in extra_pairs:
-        merged[key.lower()] = (key, val)
-    return _NormalizedSettings(tuple(merged.values()))
-
-
-def _prepare_scoped_tx_options(
-    base_settings: tuple[tuple[str, str], ...],
-    options: TxOptions | None,
-    *,
-    read_only: bool = False,
-    force_read_only: bool = False,
-) -> TxOptions:
-    resolved = resolve_tx_options(options, read_only=read_only, force_read_only=force_read_only)
-    if resolved.role is not None:
-        raise ValueError(
-            "Cannot override 'role' inside a role-scoped pool view; "
-            "call pool.as_role(...) on the root Pool instead."
-        )
-    merged = _merge_scoped_settings(base_settings, resolved.local_settings)
-    return replace(resolved, local_settings=merged, role=None)
 
 
 class _ScopedPipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
@@ -259,7 +221,7 @@ class ScopedReadPool(_ReadExecutor):
         self,
         options: TxOptions | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
-        tx_opts = _prepare_scoped_tx_options(self._base_settings, options, force_read_only=True)
+        tx_opts = prepare_scoped_tx_options(self._base_settings, options, force_read_only=True)
         return _TxContext(
             self._rust,
             search_path=self._search_path,
@@ -292,7 +254,7 @@ class ScopedReadPool(_ReadExecutor):
                 "Cannot override 'role' inside a role-scoped pool view; "
                 "call pool.as_role(...) on the root Pool instead."
             )
-        merged = _merge_scoped_settings(self._base_settings, options.local_settings)
+        merged = merge_scoped_settings(self._base_settings, options.local_settings)
         compiled = self._compile(stmt)
         rust_tx = await self._rust.begin(
             read_only=self._read_only_wrap,
@@ -360,6 +322,7 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
     ) -> int:
+        reject_temp_drop_copy_outside_tx(table)
         payload = prepare_copy_in(
             table,
             rows,
@@ -432,10 +395,42 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
         *,
         read_only: bool = False,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
-        tx_opts = _prepare_scoped_tx_options(self._base_settings, options, read_only=read_only)
+        tx_opts = prepare_scoped_tx_options(self._base_settings, options, read_only=read_only)
         return _TxContext(
             self._rust,
             search_path=self._search_path,
             pool_mode=self._pool_mode,
             options=tx_opts,
+        )
+
+    @overload
+    async def retry_transaction[R](
+        self,
+        fn: Callable[[ReadTransaction], Awaitable[R]],
+        *,
+        retry: RetryPolicy = _DEFAULT_RETRY,
+        options: TxOptions | None = None,
+        read_only: Literal[True],
+    ) -> R: ...
+
+    @overload
+    async def retry_transaction[R](
+        self,
+        fn: Callable[[Transaction], Awaitable[R]],
+        *,
+        retry: RetryPolicy = _DEFAULT_RETRY,
+        options: TxOptions | None = None,
+        read_only: Literal[False] = False,
+    ) -> R: ...
+
+    async def retry_transaction[R](
+        self,
+        fn: Callable[[ReadTransaction], Awaitable[R]] | Callable[[Transaction], Awaitable[R]],
+        *,
+        retry: RetryPolicy = _DEFAULT_RETRY,
+        options: TxOptions | None = None,
+        read_only: bool = False,
+    ) -> R:
+        return await run_retry_transaction(
+            lambda: self.transaction(options, read_only=read_only), fn, retry=retry
         )

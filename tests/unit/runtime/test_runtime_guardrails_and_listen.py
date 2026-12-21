@@ -461,3 +461,56 @@ def test_payload_decoders_dataclass_pydantic_and_zero_pydantic_cold_start() -> N
         check=False,
     )
     assert res.returncode == 0, res.stderr
+
+
+async def test_listener_recv_clamps_sub_ms_timeout_and_runtime_exports_versions() -> None:
+    import pgdorm.runtime as pg_runtime
+
+    seen_ms: list[int | None] = []
+
+    class _FakeRustListener:
+        async def recv(self, *, timeout_ms: int | None = None) -> None:
+            seen_ms.append(timeout_ms)
+
+    listener: pg_runtime.Listener[str] = pg_runtime.Listener(
+        _FakeRustListener(),  # ty: ignore[invalid-argument-type]
+        decoder=lambda s: s,
+    )
+    assert await listener.recv(timeout=None) is None
+    assert await listener.recv(timeout=0) is None
+    assert await listener.recv(timeout=0.0) is None
+    assert await listener.recv(timeout=0.0001) is None
+    assert await listener.recv(timeout=timedelta(microseconds=200)) is None
+    assert await listener.recv(timeout=timedelta(milliseconds=25)) is None
+    assert seen_ms == [None, 0, 0, 1, 1, 25]
+
+    assert pg_runtime.engine_version() == pg.engine_version()
+    assert pg_runtime.min_postgres_version() == pg.min_postgres_version()
+
+
+async def test_copy_in_temp_drop_rejected_outside_transaction_and_scoped_retry_validation() -> None:
+    retry_mod = importlib.import_module("pgdorm.runtime._exec._retry")
+    write_mod = importlib.import_module("pgdorm.runtime._exec._write_executor")
+    from tests.test_support.dorm import Guest, StageGuestFeed
+
+    write_mod.reject_temp_drop_copy_outside_tx(Guest)
+    with pytest.raises(pg.QueryBuildError, match=r"temp=OnCommit\.DROP.*pool\.transaction"):
+        write_mod.reject_temp_drop_copy_outside_tx(StageGuestFeed)
+
+    ext_mod = importlib.import_module("pgdorm.runtime._exec._extensions")
+    with pytest.raises(TypeError, match="does not accept a bare list"):
+        ext_mod.unpack_schema_targets(
+            ([Guest],),  # ty: ignore[invalid-argument-type]
+            method_name="create_all",
+        )
+
+    async def _noop(_tx: object) -> None:
+        return None
+
+    bad_retry: object = "3"
+    with pytest.raises(TypeError, match="RetryPolicy"):
+        await retry_mod.run_retry_transaction(
+            lambda: None,  # ty: ignore[invalid-argument-type]
+            _noop,
+            retry=bad_retry,  # ty: ignore[invalid-argument-type]
+        )

@@ -11,7 +11,6 @@ from pgdorm.model import (
     ExprBase,
     MultipleResultsError,
     NoResultError,
-    PgValue,
     Table,
 )
 from pgdorm.query import (
@@ -23,7 +22,9 @@ from pgdorm.query import (
     hydration_target,
     select_expr,
 )
+from pgdorm.runtime._exec._read_executor import _MISSING
 from pgdorm.runtime._primitives import (
+    PgKeyValue,
     prepare_exists_query,
     prepare_get_query,
     unwrap_scalar_row,
@@ -39,8 +40,6 @@ from pgdorm.runtime._sql_cov import (
     finish_schema_probes,
     prepare_query_probe,
 )
-
-_MISSING: object = object()
 
 
 class _PipeEntry(Protocol):
@@ -249,7 +248,7 @@ class ReadPipeline:
         return self._add_stmt(stmt)
 
     @overload
-    def get[T: Table](self, table: type[T], pk_value: PgValue) -> PipeHandle[T]: ...
+    def get[T: Table](self, table: type[T], pk_value: PgKeyValue) -> PipeHandle[T]: ...
 
     @overload
     def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> PipeHandle[T]: ...
@@ -262,7 +261,7 @@ class ReadPipeline:
     def exists(self, stmt: Select[object], /) -> PipeHandle[bool]: ...
 
     @overload
-    def exists[T: Table](self, table: type[T], pk_value: PgValue, /) -> PipeHandle[bool]: ...
+    def exists[T: Table](self, table: type[T], pk_value: PgKeyValue, /) -> PipeHandle[bool]: ...
 
     @overload
     def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> PipeHandle[bool]: ...

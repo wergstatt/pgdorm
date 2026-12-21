@@ -67,6 +67,7 @@ class SelectClausesMixin(JoinSugarMixin):
             # typing-boundary: __pg_is_cte__ sentinel narrows CteTarget without Protocol MRO walk
             spec = build_non_table_join(
                 self._source,
+                self._joins,
                 target,  # ty: ignore[invalid-argument-type]
                 kind=kind,
                 via=via,
@@ -141,7 +142,7 @@ class SelectClausesMixin(JoinSugarMixin):
         kind: LateralJoinKind = LateralJoinKind.LEFT,
         on: BoolPredicate | None = None,
     ) -> Self:
-        spec = build_lateral_join(target, kind=kind, on=on)
+        spec = build_lateral_join(self._source, self._joins, target, kind=kind, on=on)
         return replace(self, _joins=(*self._joins, spec))
 
     def include(
@@ -217,7 +218,7 @@ class SelectClausesMixin(JoinSugarMixin):
         kind: JoinKind = JoinKind.INNER,
     ) -> Self:
         """Join a transient `Cte` or recursive `CteRef` on a predicate, key pair, or CROSS."""
-        spec = build_cte_join(target, left, right, on=on, kind=kind)
+        spec = build_cte_join(self._source, self._joins, target, left, right, on=on, kind=kind)
         return replace(self, _joins=(*self._joins, spec))
 
     def distinct(self, *on: ColBase | ExprBase) -> Self:

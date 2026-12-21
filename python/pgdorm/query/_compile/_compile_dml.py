@@ -301,7 +301,11 @@ def _prepare_filtered_dml[T: Table](
     )
     return (
         eff_filter._rust_for_search_path(search_path) if eff_filter is not None else None,
-        encode_from_tables(sources, resolve_schema_fn=lambda s: resolve_schema(s, search_path)),
+        encode_from_tables(
+            sources,
+            resolve_schema_fn=lambda s: resolve_schema(s, search_path),
+            target_table=tbl.__pg_table__,
+        ),
         returning or None,
     )
 

@@ -94,6 +94,12 @@ async def test_create_all_bootstraps_rbac_rls_and_is_idempotent(pg_db: TestDB) -
         )
         is True
     )
+    ensured_role_name = f"rbac_ens_{uuid.uuid4().hex[:8]}"
+    ensured_ddl = rust_mod.RustCompiledDdl.create_role(ensured_role_name)
+    assert await boot.ensure_roles_exist(
+        pg_db._rust,
+        (rust_mod.RustCompiledDdl.create_role(fresh_role.name), ensured_ddl),
+    ) == [ensured_ddl.sql]
     # Cover empty, role-only, and read-only table paths in prepare_rbac_bootstrap_ddls.
     pg_ns = importlib.import_module("pgdorm.migrate._catalog._pg_catalog").PgNamespace
     assert await boot.prepare_rbac_bootstrap_ddls(pg_db._rust, (pg_ns,), ()) == ()

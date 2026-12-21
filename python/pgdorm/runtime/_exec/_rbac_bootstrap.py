@@ -281,10 +281,13 @@ async def _exec_ddl_if_absent(rust_pool: RustPool, ddl: RustCompiledDdl) -> bool
 async def ensure_roles_exist(
     rust_pool: RustPool,
     role_ddls: Sequence[RustCompiledDdl],
-) -> None:
-    """Execute each `CREATE ROLE` DDL idempotently, tolerating concurrent `42710`/`23505` races."""
+) -> list[str]:
+    """Execute each `CREATE ROLE` DDL idempotently, returning SQL for newly created roles."""
+    created: list[str] = []
     for ddl in role_ddls:
-        await _exec_ddl_if_absent(rust_pool, ddl)
+        if await _exec_ddl_if_absent(rust_pool, ddl):
+            created.append(ddl.sql)
+    return created
 
 
 async def _fetch_rbac_existing_state(

@@ -147,24 +147,29 @@ def encode_from_tables(
     sources: tuple[AnyTable | CteTarget | UnnestSource, ...],
     *,
     resolve_schema_fn: Callable[[AnyTable], str | None],
+    target_table: str,
 ) -> list[FromTableCompileSpec] | None:
     if not sources:
         return None
+    seen: set[str] = {target_table}
     specs: list[FromTableCompileSpec] = []
     for s in sources:
         if isinstance(s, UnnestSource):
-            specs.append(FromTableCompileSpec(table=s.alias, unnest=s._to_compile_spec()))
+            qual, hint = s.alias, 'UnnestSource.as_("...")'
+            spec = FromTableCompileSpec(table=s.alias, unnest=s._to_compile_spec())
         elif isinstance(s, CteTarget):
-            specs.append(FromTableCompileSpec(table=s.name, is_cte_ref=True))
+            qual, hint = s.name, "a distinct CTE name"
+            spec = FromTableCompileSpec(table=s.name, is_cte_ref=True)
         else:
             base, alias = unwrap_table_alias(s)
-            specs.append(
-                FromTableCompileSpec(
-                    schema=resolve_schema_fn(base),
-                    table=base.__pg_table__,
-                    alias=alias,
-                )
+            qual, hint = alias or base.__pg_table__, 'Table.alias("...")'
+            spec = FromTableCompileSpec(
+                schema=resolve_schema_fn(base), table=base.__pg_table__, alias=alias
             )
+        if qual in seen:
+            raise QueryBuildError(f"Duplicate FROM/USING alias {qual!r}; disambiguate with {hint}")
+        seen.add(qual)
+        specs.append(spec)
     return specs
 
 
@@ -225,7 +230,7 @@ def build_table_join(
     on_expr = opt_bool_pred(on, context="Select.join(on=...)")
     base, alias = unwrap_table_alias(target)
     target_qual = alias or base.__pg_table__
-    if target_qual in _existing_table_qualifiers(source, joins):
+    if target_qual in _existing_source_qualifiers(source, joins):
         raise QueryBuildError(
             f"{target_qual!r} is already part of this query; join it again via Table.alias(...)"
         )
@@ -233,20 +238,15 @@ def build_table_join(
         raise JoinLintError(
             f"JoinLint(require_using=True): cannot use USING with on=/CROSS on {target_qual!r}"
         )
+    tbl_src = TableSource(table=base, alias=alias)
     if kind is JoinKind.CROSS:
         if on_expr is not None or via is not None:
             raise QueryBuildError("CROSS JOIN cannot specify on= or via=")
-        return JoinSpec(
-            kind=JoinKind.CROSS, target=TableSource(table=base, alias=alias), predicate=CrossJoin()
-        )
+        return JoinSpec(kind=JoinKind.CROSS, target=tbl_src, predicate=CrossJoin())
     if on_expr is not None:
         if via is not None:
             raise QueryBuildError("Cannot combine join(on=...) with join(via=...)")
-        return JoinSpec(
-            kind=kind,
-            target=TableSource(table=base, alias=alias),
-            predicate=OnExprJoin(expr=on_expr),
-        )
+        return JoinSpec(kind=kind, target=tbl_src, predicate=OnExprJoin(expr=on_expr))
     if not isinstance(source, TableSource):
         raise TypeError("Cannot join a Table onto a CTE-rooted Select without explicit on=...")
     coalesced_using_cols = tuple(
@@ -263,14 +263,24 @@ def build_table_join(
     )
 
 
-def _existing_table_qualifiers(source: FromSource, joins: tuple[JoinSpec, ...]) -> set[str]:
+def _existing_source_qualifiers(source: FromSource, joins: tuple[JoinSpec, ...]) -> set[str]:
     quals: set[str] = set()
     for t in (source, *(j.target for j in joins)):
         if isinstance(t, TableSource):
             quals.add(t.alias or t.table.__pg_table__)
-        elif isinstance(t, (LateralSource, FuncSource)):
+        elif isinstance(t, (LateralSource, FuncSource, UnnestSource)):
             quals.add(t.alias)
+        elif isinstance(t, CteSource):
+            quals.add(t.name)
     return quals
+
+
+_existing_table_qualifiers = _existing_source_qualifiers
+
+
+def _reject_dup_qual(qual: str, source: FromSource, joins: tuple[JoinSpec, ...], hint: str) -> None:
+    if qual in _existing_source_qualifiers(source, joins):
+        raise QueryBuildError(f"Duplicate join alias {qual!r} in query; disambiguate with {hint}")
 
 
 def build_semi_join(
@@ -285,7 +295,7 @@ def build_semi_join(
     if not getattr(target, "__pg_is_cte__", False):
         base, alias = unwrap_table_alias(target)
         target_qual = alias or base.__pg_table__
-        if target_qual in _existing_table_qualifiers(source, joins):
+        if target_qual in _existing_source_qualifiers(source, joins):
             raise QueryBuildError(
                 f"Self semi_join/anti_join on {target_qual!r} requires Table.alias(...)"
             )
@@ -312,6 +322,7 @@ def build_semi_join(
 
 def build_non_table_join(
     source: FromSource,
+    joins: tuple[JoinSpec, ...],
     target: UnnestSource | CteTarget,
     *,
     kind: JoinKind,
@@ -327,6 +338,12 @@ def build_non_table_join(
     label = "an UnnestSource" if is_unnest else "a Cte"
     if via is not None or require_using:
         raise QueryBuildError(f"Joining {label} does not support via= or require_using=")
+    _reject_dup_qual(
+        target.alias if is_unnest else target.name,
+        source,
+        joins,
+        'UnnestSource.as_("...")' if is_unnest else "a distinct CTE name",
+    )
     on_expr = opt_bool_pred(on, context="Select.join(on=...)")
     if kind is JoinKind.CROSS:
         if on_expr is not None:
@@ -343,6 +360,8 @@ def build_non_table_join(
 
 
 def build_cte_join(
+    source: FromSource,
+    joins: tuple[JoinSpec, ...],
     target: CteTarget,
     left: CteJoinKey | None,
     right: CteJoinKey | None,
@@ -356,17 +375,15 @@ def build_cte_join(
             "Select.join_cte(...) only accepts a Cte or CteRef target; "
             "use .join(Table) for foreign-key table joins."
         )
+    _reject_dup_qual(target.name, source, joins, "a distinct CTE name")
+    cte_src = CteSource(name=target.name, target=target)
     if kind is JoinKind.CROSS:
         if left is not None or right is not None or on is not None:
             raise QueryBuildError("CROSS JOIN cannot specify left/right or on=")
-        return JoinSpec(
-            kind=JoinKind.CROSS,
-            target=CteSource(name=target.name, target=target),
-            predicate=CrossJoin(),
-        )
+        return JoinSpec(kind=JoinKind.CROSS, target=cte_src, predicate=CrossJoin())
     if isinstance(on, (str, bytes, bytearray)):
         raise TypeError(
-            "Select.join_cte(on=...) expects a boolean Expr or sequence of column pairs, "
+            "Select.join_cte(on=...) expects a boolean Expr or column pairs, "
             f"got {type(on).__name__}"
         )
     if on is not None and not isinstance(on, Sequence):
@@ -374,15 +391,9 @@ def build_cte_join(
             raise QueryBuildError("Select.join_cte(...) accepts (left, right) or on=..., not both")
         on_expr = opt_bool_pred(on, context="Select.join_cte(on=...)")
         assert on_expr is not None
-        return JoinSpec(
-            kind=kind,
-            target=CteSource(name=target.name, target=target),
-            predicate=OnExprJoin(expr=on_expr),
-        )
+        return JoinSpec(kind=kind, target=cte_src, predicate=OnExprJoin(expr=on_expr))
     pairs = normalize_cte_join_pairs(target, left, right, on)
-    return JoinSpec(
-        kind=kind, target=CteSource(name=target.name, target=target), predicate=OnJoin(pairs=pairs)
-    )
+    return JoinSpec(kind=kind, target=cte_src, predicate=OnJoin(pairs=pairs))
 
 
 def build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
@@ -415,12 +426,15 @@ def build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
 
 
 def build_lateral_join(
+    source: FromSource,
+    joins: tuple[JoinSpec, ...],
     target: LateralSubquery,
     *,
     kind: LateralJoinKind = LateralJoinKind.LEFT,
     on: BoolPredicate | None = None,
 ) -> JoinSpec:
     _require_enum(kind, LateralJoinKind, param="kind")
+    _reject_dup_qual(target.alias, source, joins, 'pg.lateral(..., alias="...")')
     on_expr = opt_bool_pred(on, context="Select.join_lateral(on=...)")
     if kind is LateralJoinKind.CROSS:
         if on_expr is not None:
@@ -429,8 +443,5 @@ def build_lateral_join(
     else:
         # No predicate renders as a literal `ON TRUE`, never as a bound `ON $n` parameter.
         pred = OnExprJoin(expr=on_expr) if on_expr is not None else CrossJoin()
-    return JoinSpec(
-        kind=JoinKind(kind.value),
-        target=LateralSource(subquery=target.subquery, alias=target.alias),
-        predicate=pred,
-    )
+    lat_src = LateralSource(subquery=target.subquery, alias=target.alias)
+    return JoinSpec(kind=JoinKind(kind.value), target=lat_src, predicate=pred)

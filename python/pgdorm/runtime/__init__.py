@@ -1,3 +1,4 @@
+from pgdorm._pgdorm import engine_version, min_postgres_version
 from pgdorm.runtime._exec import (
     Connection,
     ExplainOptions,
@@ -91,5 +92,7 @@ __all__ = [
     "TxOptions",
     "WireFlushInfo",
     "doctor",
+    "engine_version",
     "inspect_coverage",
+    "min_postgres_version",
 ]

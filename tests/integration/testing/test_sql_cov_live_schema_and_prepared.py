@@ -30,6 +30,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     dorm_db: TestDB,
     pg_db: TestDB,
 ) -> None:
+    from tests.test_support.model_fixtures import ScheduleBooking, ScheduleSlot
     from tests.test_support.rbac_fixtures import (
         APP_ROLE,
         CURRENT_TENANT,
@@ -37,37 +38,6 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
         Member,
         Workspace,
     )
-
-    class CabanaWindow(pg.Table, schema="ext_cov"):
-        cabana_window_id: pg.Col[int] = pg.pk()
-        cabana_code: pg.Col[str]
-        during: pg.Col[pg.Range[date]]
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.TemporalUnique(cls.cabana_code, cls.during),)
-
-    class CabanaHold(pg.Table, schema="ext_cov"):
-        cabana_hold_id: pg.Col[int] = pg.pk()
-        cabana_code: pg.Col[str]
-        during: pg.Col[pg.Range[date]]
-        confirmed: pg.Col[bool] = pg.col(default=True)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.TemporalForeignKey(
-                    (cls.cabana_code, cls.during),
-                    (CabanaWindow.cabana_code, CabanaWindow.during),
-                    on_delete=pg.enums.OnDelete.NO_ACTION,
-                ),
-                pg.Exclude(
-                    (cls.cabana_code, "="),
-                    (cls.during, "&&"),
-                    using=pg.enums.IndexMethod.GIST,
-                    where=cls.confirmed,
-                ),
-            )
 
     # 1. Check.expr on Room (passed + violated via CheckViolationError).
     dorm = await dorm_db.insert(
@@ -108,15 +78,15 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     weight_chk = next(q for q in chk_entries if "max_weight_kg" in q.branches[0].sql_fragment)
     assert weight_chk.covered_count == weight_chk.total_count == 2
 
-    # 2. Exclude.where_expr on CabanaHold (checked + exempt + ExclusionViolationError 23P01).
-    await pg_db.create_all(CabanaWindow, CabanaHold)
+    # 2. Exclude.where_expr on ScheduleBooking (checked + exempt + ExclusionViolationError 23P01).
+    await pg_db.create_all(ScheduleSlot, ScheduleBooking)
     stay = pg.Range(date(2026, 6, 1), date(2026, 6, 5))
-    await pg_db.insert(CabanaWindow(cabana_code="CAB-1", during=stay))
+    await pg_db.insert(ScheduleSlot(resource_id=1, during=stay))
     with sql_coverage() as cov_ex:
-        await pg_db.insert(CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True))
-        await pg_db.insert(CabanaHold(cabana_code="CAB-1", during=stay, confirmed=False))
+        await pg_db.insert(ScheduleBooking(resource_id=1, during=stay, confirmed=True))
+        await pg_db.insert(ScheduleBooking(resource_id=1, during=stay, confirmed=False))
         with pytest.raises(pg.ExclusionViolationError):
-            await pg_db.insert(CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True))
+            await pg_db.insert(ScheduleBooking(resource_id=1, during=stay, confirmed=True))
     ex_entries = [
         q for q in cov_ex.report().queries if (q.op_tag or "").startswith("schema_exclude:")
     ]

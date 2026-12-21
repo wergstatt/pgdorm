@@ -1,9 +1,9 @@
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Literal, overload
+from typing import ClassVar, Literal, overload
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
-from pgdorm.enums import JsonMode
+from pgdorm.enums import JsonMode, OnCommit
 from pgdorm.model import (
     BoundCol,
     ColBase,
@@ -11,6 +11,7 @@ from pgdorm.model import (
     Expr,
     OptimisticLockError,
     Patch,
+    QueryBuildError,
     SchemaLintError,
     Table,
     xmin,
@@ -23,10 +24,19 @@ from pgdorm.runtime._primitives import PgKeyValue, build_insert_stmt, build_upda
 lazy from pgdorm.runtime._primitives import NotifyPayload, encode_notify_payload
 
 
+def reject_temp_drop_copy_outside_tx(table: type[Table]) -> None:
+    if table.__pg_temp_mode__ is OnCommit.DROP:
+        raise QueryBuildError(
+            f"copy_in({table.__name__}, ...) on a temp=OnCommit.DROP table requires an explicit "
+            "transaction; use `async with pool.transaction() as tx: await tx.copy_in(...)`."
+        )
+
+
 class _WriteExecutor(_ReadExecutor):
     """Read-write typed query execution mixin for `Pool` and `Transaction`."""
 
     __slots__ = ()
+    _in_transaction: ClassVar[bool] = False
 
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
         return await self._exec_all(stmt)
@@ -191,6 +201,8 @@ class _WriteExecutor(_ReadExecutor):
         exclude: Sequence[ColBase | str] = (),
     ) -> int:
         self._ensure_open()
+        if not self._in_transaction:
+            reject_temp_drop_copy_outside_tx(table)
         payload = prepare_copy_in(
             table,
             rows,

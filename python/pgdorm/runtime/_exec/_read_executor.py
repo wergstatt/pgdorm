@@ -15,7 +15,6 @@ from pgdorm.model import (
     ExprBase,
     MultipleResultsError,
     NoResultError,
-    PgValue,
     Table,
 )
 from pgdorm.query import (
@@ -39,6 +38,7 @@ from pgdorm.runtime._exec._exec_helpers import (
     translate_json_lookup_error,
 )
 from pgdorm.runtime._primitives import (
+    PgKeyValue,
     prepare_exists_query,
     prepare_get_query,
     scalar_shape_error,
@@ -218,7 +218,7 @@ class _ReadExecutor:
         return rows[0] if rows else None
 
     @overload
-    async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
+    async def get[T: Table](self, table: type[T], pk_value: PgKeyValue) -> T | None: ...
 
     @overload
     async def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> T | None: ...
@@ -253,7 +253,7 @@ class _ReadExecutor:
     async def exists(self, stmt: Select[object], /) -> bool: ...
 
     @overload
-    async def exists[T: Table](self, table: type[T], pk_value: PgValue, /) -> bool: ...
+    async def exists[T: Table](self, table: type[T], pk_value: PgKeyValue, /) -> bool: ...
 
     @overload
     async def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> bool: ...
