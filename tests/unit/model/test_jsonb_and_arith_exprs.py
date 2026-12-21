@@ -250,46 +250,11 @@ def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
         "opt_note": None,
         "always_none": None,
     }
-    decoded_native = adapter.process_result_value(native_dict)
-    assert decoded_native == _FullPayload(
-        flag=True,
-        n=7,
-        ratio=1.5,
-        tag="vip",
-        uid=uid,
-        ts=ts,
-        day=day,
-        clock=clk,
-        amount=Decimal("42.50"),
-        mode=_Mode.FAST,
-        uid_enum=_UidEnum.A,
-        items=[1, 2],
-        var_tup=("a", "b"),
-        pair=(3, "x"),
-        mapping={"k": 9},
-        child=_Child(label="nested"),
-        opt_note=None,
-    )
+    expected_no_note = replace(sample, opt_note=None)
+    assert adapter.process_result_value(native_dict) == expected_no_note
     # Default omission on decode (opt_note, always_none, opt_tags omitted)
     minimal_dict = {k: v for k, v in encoded.items() if k not in ("opt_note", "opt_tags")}
-    assert adapter.process_result_value(minimal_dict) == _FullPayload(
-        flag=True,
-        n=7,
-        ratio=1.5,
-        tag="vip",
-        uid=uid,
-        ts=ts,
-        day=day,
-        clock=clk,
-        amount=Decimal("42.50"),
-        mode=_Mode.FAST,
-        uid_enum=_UidEnum.A,
-        items=[1, 2],
-        var_tup=("a", "b"),
-        pair=(3, "x"),
-        mapping={"k": 9},
-        child=_Child(label="nested"),
-    )
+    assert adapter.process_result_value(minimal_dict) == expected_no_note
     # Numeric Decimal decode (int/float)
     assert adapter.process_result_value({**encoded, "amount": 10}) == replace(
         sample, amount=Decimal(10)
