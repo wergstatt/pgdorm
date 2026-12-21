@@ -176,11 +176,15 @@ def _mutate_constraint(tbl: TableSnapshot, op: ConstraintOp) -> TableSnapshot:
             updated = replace(
                 tbl,
                 foreign_keys=tuple(
-                    replace(fk, enforced=op.enforced) if fk.name == op.name else fk
+                    replace(fk, enforced=op.enforced, validated=op.enforced)
+                    if fk.name == op.name
+                    else fk
                     for fk in tbl.foreign_keys
                 ),
                 checks=tuple(
-                    replace(ck, enforced=op.enforced) if ck.name == op.name else ck
+                    replace(ck, enforced=op.enforced, validated=op.enforced)
+                    if ck.name == op.name
+                    else ck
                     for ck in tbl.checks
                 ),
             )
