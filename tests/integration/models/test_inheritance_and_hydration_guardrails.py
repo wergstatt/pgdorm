@@ -180,13 +180,6 @@ async def test_registry_freeze_blocks_late_sti_variant_and_table_rejects_duplica
             payment_method_type_id: Col[PaymentMethod] = pg.discriminator(PaymentMethod)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "TypeAdapter(Guest).validate_python accepts and writes a caller-supplied value into "
-        "generated column full_name, bypassing Guest.__init__ generated-column immutability"
-    ),
-)
 async def test_pydantic_table_validator_rejects_manual_generated_column_assignment(
     dorm_db: TestDB,
 ) -> None:

@@ -5,7 +5,7 @@ from pydantic import TypeAdapter
 
 import pgdorm as pg
 from pgdorm.runtime import ExecutedStmtInfo, Trace, WireFlushInfo
-from tests.test_support.dorm import BankTransfer, CardPayment, Guest, Payment
+from tests.test_support.dorm import BankTransfer, CardPayment, Guest, Payment, PaymentMethod
 
 
 @pytest.mark.unit
@@ -52,6 +52,39 @@ def test_secret_column_redacts_pydantic_json_serialization() -> None:
     card_dump = pay_adapter.dump_python(card)
     assert card_dump["iban"] is None
     assert card_dump["card_last4"] == "4242"
+
+    # Create[T] and Patch[T] redact secret=True columns in dump_json() / dump_python()
+    # while keeping to_dict() unredacted for database persistence and keeping None as None.
+    create_dto = pg.Create(
+        BankTransfer, booking_id=1, amount=Decimal("99.00"), iban="DE89370400440532013000"
+    )
+    create_ta = TypeAdapter(pg.Create[BankTransfer])
+    create_json = create_ta.dump_json(create_dto)
+    assert b"DE89370400440532013000" not in create_json
+    assert b'"iban":"<redacted>"' in create_json
+    assert create_ta.dump_python(create_dto)["iban"] == "<redacted>"
+    assert create_dto.to_dict()["iban"] == "DE89370400440532013000"
+
+    patch_dto = pg.Patch(BankTransfer).set(BankTransfer.iban, "DE89370400440532013000")
+    patch_ta = TypeAdapter(pg.Patch[BankTransfer])
+    patch_json = patch_ta.dump_json(patch_dto)
+    assert b"DE89370400440532013000" not in patch_json
+    assert b'"iban":"<redacted>"' in patch_json
+    assert patch_ta.dump_python(patch_dto)["iban"] == "<redacted>"
+    assert patch_dto.to_dict()["iban"] == "DE89370400440532013000"
+
+    pay_patch_none = pg.Patch(Payment, iban=None)
+    assert TypeAdapter(pg.Patch[Payment]).dump_python(pay_patch_none) == {"iban": None}
+    pay_create_none = pg.Create(
+        Payment,
+        booking_id=1,
+        amount=Decimal("10.00"),
+        payment_method_type_id=PaymentMethod.CARD,
+        iban=None,
+    )
+    pay_create_ta = TypeAdapter(pg.Create[Payment])
+    assert pay_create_ta.dump_python(pay_create_none)["iban"] is None
+    assert b'"iban":null' in pay_create_ta.dump_json(pay_create_none)
 
 
 @pytest.mark.unit

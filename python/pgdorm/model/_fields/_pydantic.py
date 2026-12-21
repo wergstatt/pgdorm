@@ -82,12 +82,19 @@ def _wrap_model_schema[M](
     ser_schema: core_schema.TypedDictSchema,
     from_dict: Callable[[dict[str, PgValue]], M],
     to_dict: Callable[[M], dict[str, PgValue]],
+    *,
+    from_json_dict: Callable[[dict[str, PgValue]], M] | None = None,
 ) -> PydanticCoreSchema:
-    from_dict_schema = core_schema.no_info_after_validator_function(from_dict, val_schema)
+    py_from_dict = core_schema.no_info_after_validator_function(from_dict, val_schema)
+    json_from_dict = (
+        py_from_dict
+        if from_json_dict is None
+        else core_schema.no_info_after_validator_function(from_json_dict, val_schema)
+    )
     return core_schema.json_or_python_schema(
-        json_schema=from_dict_schema,
+        json_schema=json_from_dict,
         python_schema=core_schema.union_schema(
-            [core_schema.is_instance_schema(instance_cls), from_dict_schema]
+            [core_schema.is_instance_schema(instance_cls), py_from_dict]
         ),
         serialization=core_schema.plain_serializer_function_ser_schema(
             to_dict, return_schema=ser_schema
@@ -101,8 +108,7 @@ def _split_generated_cols(
     init_kwargs: dict[str, PgValue] = {}
     gen_vals: list[tuple[str, PgValue]] = []
     for k, v in data.items():
-        if (c_obj := t_cols.get(k)) is None:
-            continue
+        c_obj = t_cols[k]
         if c_obj.generated is not None:
             gen_vals.append((c_obj.slot_name, v))
         else:
@@ -114,10 +120,11 @@ def _make_table_validator[T, ClsT: _PydanticMetaCls](
     table_cls: _PydanticTableCls[ClsT],
     root_cls: ClsT,
     sti_root_disc: str | None,
-    has_generated: bool,
+    *,
+    allow_generated: bool,
     construct: Callable[[ClsT, dict[str, PgValue]], T],
 ) -> Callable[[dict[str, PgValue]], T]:
-    if sti_root_disc is None and not has_generated:
+    if sti_root_disc is None and not allow_generated:
         return lambda data: construct(root_cls, data)
 
     def _from_dict(data: dict[str, PgValue]) -> T:
@@ -127,7 +134,11 @@ def _make_table_validator[T, ClsT: _PydanticMetaCls](
             if isinstance(disc_val, Enum)
             else root_cls
         )
-        init_kwargs, gen_vals = _split_generated_cols(target_cls.__pg_columns__, data)
+        t_cols = target_cls.__pg_columns__
+        filtered = {k: v for k, v in data.items() if k in t_cols}
+        if not allow_generated:
+            return construct(target_cls, filtered)
+        init_kwargs, gen_vals = _split_generated_cols(t_cols, filtered)
         inst = construct(target_cls, init_kwargs)
         for slot_name, v in gen_vals:
             object.__setattr__(inst, slot_name, v)
@@ -158,6 +169,16 @@ def _make_table_serializer[T](
     return lambda inst: dict(zip(col_names, multi_getter(inst), strict=False))
 
 
+def _ser_col_schema(col: ColBase, c_schema: PydanticCoreSchema) -> PydanticCoreSchema:
+    if not col.secret:
+        return c_schema
+    return (
+        core_schema.nullable_schema(core_schema.str_schema())
+        if col.nullable
+        else core_schema.str_schema()
+    )
+
+
 def build_table_core_schema[T, ClsT: _PydanticMetaCls](
     table_cls: _PydanticTableCls[ClsT],
     root_cls: ClsT,
@@ -180,16 +201,7 @@ def build_table_core_schema[T, ClsT: _PydanticMetaCls](
             c_schema,
             required=not _has_input_default(c, is_discriminator=name == fixed_disc_col),
         )
-        ser_col_schema = (
-            (
-                core_schema.nullable_schema(core_schema.str_schema())
-                if c.nullable
-                else core_schema.str_schema()
-            )
-            if c.secret
-            else c_schema
-        )
-        ser_fields[name] = core_schema.typed_dict_field(ser_col_schema, required=True)
+        ser_fields[name] = core_schema.typed_dict_field(_ser_col_schema(c, c_schema), required=True)
     title = table_cls.__name__
     ref = f"pgdorm.{table_cls.__module__}.{table_cls.__qualname__}"
     sti_root_disc = (
@@ -198,30 +210,63 @@ def build_table_core_schema[T, ClsT: _PydanticMetaCls](
         else None
     )
     has_gen = any(cols[n].generated is not None for n in col_names)
+    py_validator = _make_table_validator(
+        table_cls, root_cls, sti_root_disc, allow_generated=False, construct=construct
+    )
+    json_validator = (
+        _make_table_validator(
+            table_cls, root_cls, sti_root_disc, allow_generated=True, construct=construct
+        )
+        if has_gen
+        else None
+    )
     return _wrap_model_schema(
         table_cls,
         _typed_dict(val_fields, f"{ref}:in", title),
         _typed_dict(ser_fields, ref, title),
-        _make_table_validator(table_cls, root_cls, sti_root_disc, has_gen, construct),
+        py_validator,
         _make_table_serializer(cols, col_names, is_sti_root=sti_root_disc is not None),
+        from_json_dict=json_validator,
     )
 
 
-def _build_dto_core_schema[DtoT](
+def _make_dto_serializer[DtoT: _DtoToDictProto](
+    cols: Mapping[str, ColBase], field_names: tuple[str, ...]
+) -> Callable[[DtoT], dict[str, PgValue]]:
+    secret_names = frozenset(n for n in field_names if cols[n].secret)
+    if not secret_names:
+        return lambda inst: inst.to_dict()
+    return lambda inst: {
+        k: "<redacted>" if k in secret_names and v is not None else v
+        for k, v in inst.to_dict().items()
+    }
+
+
+def _build_dto_core_schema[DtoT: _DtoToDictProto](
     dto_cls: type[object],
     target: _PydanticMetaCls,
     suffix: str,
-    fields: dict[str, core_schema.TypedDictField],
+    field_names: tuple[str, ...],
+    val_fields: dict[str, core_schema.TypedDictField],
+    ser_fields: dict[str, core_schema.TypedDictField],
     *,
     from_validated: Callable[[dict[str, PgValue]], DtoT],
-    to_dict: Callable[[DtoT], dict[str, PgValue]],
 ) -> PydanticCoreSchema:
-    dict_schema = _typed_dict(
-        fields,
-        f"pgdorm.{target.__module__}.{target.__qualname__}{suffix}",
-        f"{target.__name__}{suffix}",
+    ref = f"pgdorm.{target.__module__}.{target.__qualname__}{suffix}"
+    title = f"{target.__name__}{suffix}"
+    if ser_fields is val_fields:
+        dict_schema = _typed_dict(val_fields, ref, title)
+        val_schema = ser_schema = dict_schema
+    else:
+        val_schema = _typed_dict(val_fields, f"{ref}:in", title)
+        ser_schema = _typed_dict(ser_fields, ref, title)
+    return _wrap_model_schema(
+        dto_cls,
+        val_schema,
+        ser_schema,
+        from_validated,
+        _make_dto_serializer(target.__pg_columns__, field_names),
     )
-    return _wrap_model_schema(dto_cls, dict_schema, dict_schema, from_validated, to_dict)
 
 
 def build_create_core_schema[DtoT: _DtoToDictProto](
@@ -233,23 +278,27 @@ def build_create_core_schema[DtoT: _DtoToDictProto](
     from_validated: Callable[[dict[str, PgValue]], DtoT],
 ) -> PydanticCoreSchema:
     """Lazy Pydantic v2 core schema for `pg.Create[T]`."""
-    fields = {
-        name: core_schema.typed_dict_field(
-            _col_schema(c, handler),
-            required=not (
-                c.default is not UNSET or c.default_factory is not None or c.default_sql is not None
-            ),
+    cols = target.__pg_columns__
+    val_fields: dict[str, core_schema.TypedDictField] = {}
+    ser_fields: dict[str, core_schema.TypedDictField] = {}
+    has_secret = False
+    for name in create_fields:
+        c = cols[name]
+        c_schema = _col_schema(c, handler)
+        req = not (
+            c.default is not UNSET or c.default_factory is not None or c.default_sql is not None
         )
-        for name in create_fields
-        for c in (target.__pg_columns__[name],)
-    }
+        val_fields[name] = core_schema.typed_dict_field(c_schema, required=req)
+        ser_fields[name] = core_schema.typed_dict_field(_ser_col_schema(c, c_schema), required=req)
+        has_secret = has_secret or c.secret
     return _build_dto_core_schema(
         create_cls,
         target,
         "Create",
-        fields,
+        create_fields,
+        val_fields,
+        ser_fields if has_secret else val_fields,
         from_validated=from_validated,
-        to_dict=lambda inst: inst.to_dict(),
     )
 
 
@@ -262,17 +311,24 @@ def build_patch_core_schema[DtoT: _DtoToDictProto](
     from_validated: Callable[[dict[str, PgValue]], DtoT],
 ) -> PydanticCoreSchema:
     """Lazy Pydantic v2 core schema for 3-state `pg.Patch[T]` (`UNSET` vs `None` vs value)."""
-    fields = {
-        name: core_schema.typed_dict_field(
-            _col_schema(target.__pg_columns__[name], handler), required=False
+    cols = target.__pg_columns__
+    val_fields: dict[str, core_schema.TypedDictField] = {}
+    ser_fields: dict[str, core_schema.TypedDictField] = {}
+    has_secret = False
+    for name in patch_fields:
+        c = cols[name]
+        c_schema = _col_schema(c, handler)
+        val_fields[name] = core_schema.typed_dict_field(c_schema, required=False)
+        ser_fields[name] = core_schema.typed_dict_field(
+            _ser_col_schema(c, c_schema), required=False
         )
-        for name in patch_fields
-    }
+        has_secret = has_secret or c.secret
     return _build_dto_core_schema(
         patch_cls,
         target,
         "Patch",
-        fields,
+        patch_fields,
+        val_fields,
+        ser_fields if has_secret else val_fields,
         from_validated=from_validated,
-        to_dict=lambda inst: inst.to_dict(),
     )

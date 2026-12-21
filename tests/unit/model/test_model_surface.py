@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import Enum
@@ -5,7 +6,7 @@ from typing import Annotated, Any
 from uuid import uuid4
 
 import pytest
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -169,18 +170,30 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
     assert ta_plain.dump_python(pw_obj)["name"] == "Europe"
 
     ta_gen = TypeAdapter(Charge)
-    w_with_gen = ta_gen.validate_python(
-        {
-            "charge_id": 1,
-            "booking_id": 1,
-            "charge_kind_type_id": 1,
-            "description": "Night",
-            "quantity": 2,
-            "unit_price": Decimal("10.00"),
-            "amount": Decimal("20.00"),
-        }
-    )
+    gen_payload = {
+        "charge_id": 1,
+        "booking_id": 1,
+        "charge_kind_type_id": 1,
+        "description": "Night",
+        "quantity": 2,
+        "unit_price": "10.00",
+        "amount": "20.00",
+    }
+    w_with_gen = ta_gen.validate_json(json.dumps(gen_payload))
     assert w_with_gen.amount == Decimal("20.00")
+    assert ta_gen.validate_python(w_with_gen) is w_with_gen
+    with pytest.raises(ValidationError, match="Cannot manually assign generated column 'amount'"):
+        ta_gen.validate_python(
+            {
+                "charge_id": 1,
+                "booking_id": 1,
+                "charge_kind_type_id": 1,
+                "description": "Night",
+                "quantity": 2,
+                "unit_price": Decimal("10.00"),
+                "amount": Decimal("20.00"),
+            }
+        )
     w_no_gen = ta_gen.validate_python(
         {
             "charge_id": 2,
@@ -191,6 +204,7 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
         }
     )
     assert w_no_gen.description == "Tax"
+    assert w_no_gen.amount is None
     assert ta_gen.dump_python(w_with_gen)["charge_id"] == 1
 
     ta_sti = TypeAdapter(Task)
