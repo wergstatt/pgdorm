@@ -136,7 +136,7 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
 def test_allow_unprobeable_all_builders_wrappers_and_validation() -> None:
     from dataclasses import dataclass
 
-    from pgdorm.query import extract_unprobeable_ack_reason
+    from pgdorm.query._internal import extract_unprobeable_ack_reason
 
     @dataclass
     class _IdRow:

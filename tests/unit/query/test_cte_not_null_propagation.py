@@ -3,10 +3,8 @@ from dataclasses import dataclass
 import pytest
 
 import pgdorm as pg
-from pgdorm.query import (
-    extract_not_null_cols,
-    select_from_func,
-)
+from pgdorm.query import select_from_func
+from pgdorm.query._internal import extract_not_null_cols
 from pgdorm.testing import inspect_coverage
 from tests.test_support.dorm import (
     Dormitory,

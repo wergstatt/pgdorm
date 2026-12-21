@@ -21,6 +21,7 @@ GROUPS = (
     "pgdorm.query._clauses",
     "pgdorm.query._ast",
     "pgdorm.query._compile",
+    "pgdorm.query._internal",
     "pgdorm.query",
     "pgdorm.runtime._primitives",
     "pgdorm.runtime._sql_cov",

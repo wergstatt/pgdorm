@@ -15,7 +15,6 @@ from pgdorm.query import (
     bool_and,
     bool_or,
     count,
-    extract_coverage_cols,
     jsonb_agg,
     select_from_func,
     string_agg,
@@ -24,6 +23,7 @@ from pgdorm.query import (
 from pgdorm.query import max as pg_max
 from pgdorm.query import min as pg_min
 from pgdorm.query import sum as pg_sum
+from pgdorm.query._internal import extract_coverage_cols
 from tests.test_support.dorm import (
     CardPayment,
     Guest,

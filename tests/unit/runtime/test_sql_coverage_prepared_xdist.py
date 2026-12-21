@@ -5,7 +5,8 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.enums import SqlBranchKind
-from pgdorm.query import prepare, registered_prepared_queries
+from pgdorm.query import prepare
+from pgdorm.query._internal import registered_prepared_queries
 from pgdorm.runtime import (
     SqlCallsite,
     SqlCoverageReport,

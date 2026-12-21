@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 import pgdorm as pg
+from pgdorm.query._internal import compile_statement
 from pgdorm.runtime import (
     SqlCallsite,
     SqlCoverageRecorder,
@@ -337,7 +338,7 @@ def test_unprobeable_reason_and_payload_blank_validation() -> None:
     assert trimmed_rep.queries[0].unprobeable_ack_reason == "valid ack"
 
     # prepare_query_probe(None, ...) fallback path with extra_tables remains covered.
-    compiled = pg.query.compile_statement(pg.select(Region).where(Region.code == "EU"))
+    compiled = compile_statement(pg.select(Region).where(Region.code == "EU"))
     with SqlCoverageRecorder() as rec:
         _, pending = sql_cov_mod.prepare_query_probe(None, compiled, extra_tables=(Region,))
         assert pending is not None

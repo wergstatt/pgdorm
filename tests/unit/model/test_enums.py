@@ -8,7 +8,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
-from pgdorm.query import compile_stage_batch
+from pgdorm.query._internal import compile_stage_batch
 from tests.test_support.dorm import Region, StageGuestFeed
 
 

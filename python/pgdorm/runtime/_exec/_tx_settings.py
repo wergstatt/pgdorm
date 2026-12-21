@@ -5,7 +5,8 @@ from typing import Protocol
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPool, RustSession, RustTx
 from pgdorm.enums import IsolationLevel, _require_opt_enum
 from pgdorm.model import Expr, Role, SettingBase, SettingValue, lit
-from pgdorm.query import Executable, compile_statement, select_expr
+from pgdorm.query import Executable, select_expr
+from pgdorm.query._internal import compile_statement
 from pgdorm.runtime._exec._exec_helpers import exec_compiled_affected, exec_compiled_all
 lazy from pgdorm.runtime._primitives import ExplainPlan
 

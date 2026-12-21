@@ -4,11 +4,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from pgdorm.query import (
-    compile_statement,
-    extract_not_null_cols,
-    hydration_target,
-)
+from pgdorm.query._internal import compile_statement, extract_not_null_cols, hydration_target
 from tests.test_support.dorm import (
     DoorEvent,
     Guest,

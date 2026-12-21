@@ -229,7 +229,7 @@ def test_implicit_fk_join_and_explicit_on_join_emit_identical_coverage_probes() 
     import importlib
 
     import pgdorm as pg
-    from pgdorm.query import compile_statement, extract_coverage_meta
+    from pgdorm.query._internal import compile_statement, extract_coverage_meta
     from tests.test_support.dorm import Booking, Guest
 
     rec_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
@@ -265,7 +265,8 @@ def test_recursive_cte_non_null_propagation_prunes_unreachable_unknown_probes() 
     import importlib
 
     import pgdorm as pg
-    from pgdorm.query import CycleClause, compile_statement, extract_coverage_meta
+    from pgdorm.query import CycleClause
+    from pgdorm.query._internal import compile_statement, extract_coverage_meta
     from tests.test_support.dorm import Region
 
     rec_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")

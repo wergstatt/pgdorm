@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from pgdorm._pgdorm import PostgresError, RustCompiledQuery, RustPool, RustSession, RustTx
-from pgdorm.query import compile_statement, select
+from pgdorm.query import select
+from pgdorm.query._internal import compile_statement
 from pgdorm.runtime._primitives import PgNamespace, PgProc
 
 type BuiltinKindKey = Literal["scalar", "aggregate", "window", "set_returning"]

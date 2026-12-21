@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from pgdorm._pgdorm import RustTx
 from pgdorm.enums import PoolMode
 from pgdorm.model import QueryBuildError, Table
-from pgdorm.query import KeyedFixpointPlan, compile_statement, count, select
+from pgdorm.query import KeyedFixpointPlan, count, select
+from pgdorm.query._internal import compile_statement
 from pgdorm.runtime._exec._pipeline import Pipeline
 
 

@@ -3,14 +3,14 @@ from datetime import UTC, datetime
 import pytest
 
 import pgdorm as pg
-from pgdorm.query import (
+from pgdorm.query import truncate
+from pgdorm.query._internal import (
     compile_attach_partition,
     compile_create_partition,
     compile_create_partitions,
     compile_statement,
     hydration_target,
     target_table_of,
-    truncate,
 )
 from tests.test_support.dorm import (
     ChargeKindType,
@@ -24,7 +24,7 @@ from tests.unit.query.test_query_surface import StageDel
 def test_compile_lock_table_batch_rules_and_ordering() -> None:
     from datetime import timedelta
 
-    from pgdorm.query import compile_lock_table_batch
+    from pgdorm.query._internal import compile_lock_table_batch
     from tests.test_support.dorm import Booking, CardPayment, SecurityDeskLog
 
     qs = compile_lock_table_batch(

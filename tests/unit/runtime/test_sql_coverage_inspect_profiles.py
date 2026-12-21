@@ -2,7 +2,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.enums import SqlBranchKind
-from pgdorm.query import extract_coverage_cols, table_range_cols
+from pgdorm.query._internal import extract_coverage_cols, table_range_cols
 from pgdorm.testing import inspect_coverage
 from tests.test_support.dorm import (
     Booking,

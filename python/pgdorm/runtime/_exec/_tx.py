@@ -8,12 +8,8 @@ from typing import ClassVar
 from pgdorm._pgdorm import RustPool, RustTx
 from pgdorm.enums import PoolMode, TableLockMode
 from pgdorm.model import PartitionBounds, Table
-from pgdorm.query import (
-    Executable,
-    KeyedSeed,
-    KeyedStepInput,
-    ReadQuery,
-    StageOptions,
+from pgdorm.query import Executable, KeyedSeed, KeyedStepInput, ReadQuery, StageOptions
+from pgdorm.query._internal import (
     build_keyed_fixpoint_plan,
     compile_lock_table_batch,
     compile_stage_batch,

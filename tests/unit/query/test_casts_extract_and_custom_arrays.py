@@ -7,7 +7,7 @@ import pytest
 import pgdorm as pg
 from pgdorm import Col, CustomType, Table
 from pgdorm.model import resolve_pg_type
-from pgdorm.query import compile_statement as compile_stmt
+from pgdorm.query._internal import compile_statement as compile_stmt
 from tests.test_support.dorm import Dormitory
 
 pytestmark = pytest.mark.unit

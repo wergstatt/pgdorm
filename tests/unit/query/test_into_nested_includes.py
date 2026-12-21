@@ -5,7 +5,7 @@ import pytest
 from pydantic import BaseModel
 
 import pgdorm as pg
-from pgdorm.query import hydration_target
+from pgdorm.query._internal import hydration_target
 from tests.test_support.dorm import (
     BankTransfer,
     Booking,
@@ -24,7 +24,7 @@ from tests.test_support.dorm import (
 
 def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.MonkeyPatch) -> None:
     from pgdorm.model import ResolvedForeignKey
-    from pgdorm.query import extract_not_null_cols
+    from pgdorm.query._internal import extract_not_null_cols
 
     # 1. Argument validation
     cte = pg.cte("g_cte", pg.select(Guest).columns(Guest.guest_id))

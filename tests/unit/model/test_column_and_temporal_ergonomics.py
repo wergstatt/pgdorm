@@ -21,7 +21,7 @@ from pgdorm.model import (
     required_extensions,
     resolve_pg_type,
 )
-from pgdorm.query import compile_statement as compile_stmt
+from pgdorm.query._internal import compile_statement as compile_stmt
 from tests.test_support.dorm import Booking, DoorEvent, Dormitory, Guest, Payment, Region
 from tests.test_support.model_fixtures import (
     CUSTOM_GIST,

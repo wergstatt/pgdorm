@@ -5,15 +5,8 @@ from dataclasses import dataclass
 import pytest
 
 import pgdorm as pg
-from pgdorm.query import (
-    current_catalog,
-    current_role,
-    current_schema,
-    current_user,
-    prepare_copy_in,
-    resolve_partition_target,
-    session_user,
-)
+from pgdorm.query import current_catalog, current_role, current_schema, current_user, session_user
+from pgdorm.query._internal import prepare_copy_in, resolve_partition_target
 from pgdorm.runtime import ReadPool, ReadTransaction, ScopedReadPool
 from pgdorm.testing import inspect_coverage
 from tests.test_support.dorm import (

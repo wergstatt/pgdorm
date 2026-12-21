@@ -8,8 +8,8 @@ from weakref import WeakSet
 
 from pgdorm._pgdorm import RustBranchSpec, RustCoverageProbe
 from pgdorm.model import Table
-from pgdorm.query import (
-    PreparedQuery,
+from pgdorm.query import PreparedQuery
+from pgdorm.query._internal import (
     extract_coverage_cols,
     extract_unprobeable_ack_reason,
     registered_prepared_queries,

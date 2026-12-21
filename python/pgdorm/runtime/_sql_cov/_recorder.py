@@ -13,7 +13,8 @@ from weakref import WeakKeyDictionary
 from pgdorm._pgdorm import RustBranchSpec
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import Table
-from pgdorm.query import Executable, compile_statement, extract_coverage_cols, select
+from pgdorm.query import Executable, select
+from pgdorm.query._internal import compile_statement, extract_coverage_cols
 from pgdorm.runtime._sql_cov._export_formats import _rel_posix_path
 from pgdorm.runtime._sql_cov._report_merge import (
     _canonicalize_callsites,
