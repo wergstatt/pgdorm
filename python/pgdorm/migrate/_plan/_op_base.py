@@ -200,7 +200,11 @@ class _TableOp(_BaseOp):
 
     @property
     def target_table(self) -> str | None:
-        return self._table_str()
+        raw = self._table_str()
+        schema = getattr(self, "schema", None)
+        if isinstance(schema, str) and schema:
+            return f"{schema}.{raw.rsplit('.', 1)[-1]}"
+        return raw
 
     def _bare_table(self) -> str:
         return self._table_str().rsplit(".", 1)[-1]
