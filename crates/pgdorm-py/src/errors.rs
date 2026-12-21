@@ -76,6 +76,8 @@ macro_rules! create_exception {
 }
 
 pyo3::create_exception!(_pgdorm, PgdormError, PyException);
+create_exception!(_pgdorm, PoolTimeoutError, (PgdormError, PyTimeoutError));
+create_exception!(_pgdorm, WireTransportError, (PgdormError, PyRuntimeError));
 create_exception!(
     _pgdorm,
     SubtransactionLimitError,
@@ -105,6 +107,8 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     reg!(
         PgdormError,
+        PoolTimeoutError,
+        WireTransportError,
         SubtransactionLimitError,
         TooManyRequestsError,
         PostgresError,
@@ -168,7 +172,7 @@ fn attach_pg_error_attrs(py_err: &PyErr, attrs: PgErrorAttrs<'_>) {
 pub fn wire_err_to_py(err: WireError) -> PyErr {
     match &err {
         WireError::AcquireTimeout(_) | WireError::ConnectTimeout(_) => {
-            PyTimeoutError::new_err(err.to_string())
+            PoolTimeoutError::new_err(err.to_string())
         }
         WireError::TooManyWaiters(_) => TooManyRequestsError::new_err(err.to_string()),
         WireError::SubtransactionLimit { .. } => SubtransactionLimitError::new_err(err.to_string()),
@@ -235,6 +239,10 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
             );
             py_err
         }
-        _ => PyRuntimeError::new_err(err.to_string()),
+        WireError::Io(_)
+        | WireError::Protocol(_)
+        | WireError::Codec(_)
+        | WireError::InvalidDsn(_) => WireTransportError::new_err(err.to_string()),
+        WireError::Ir(_) => PyRuntimeError::new_err(err.to_string()),
     }
 }

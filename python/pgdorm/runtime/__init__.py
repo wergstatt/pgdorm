@@ -1,4 +1,9 @@
-from pgdorm._pgdorm import engine_version, min_postgres_version
+from pgdorm._pgdorm import (
+    PoolTimeoutError,
+    WireTransportError,
+    engine_version,
+    min_postgres_version,
+)
 from pgdorm.runtime._exec import (
     Connection,
     ExplainOptions,
@@ -69,6 +74,7 @@ __all__ = [
     "Pool",
     "PoolConfig",
     "PoolStats",
+    "PoolTimeoutError",
     "ReadPipeline",
     "ReadPool",
     "ReadTransaction",
@@ -91,6 +97,7 @@ __all__ = [
     "Transaction",
     "TxOptions",
     "WireFlushInfo",
+    "WireTransportError",
     "doctor",
     "engine_version",
     "inspect_coverage",
