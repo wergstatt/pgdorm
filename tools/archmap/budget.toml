@@ -16,10 +16,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 
 # Grandfathered public APIs over `function_args`: path::function = parameter cap.
 [function_args]
-"python/pgdorm/model/_fields/_fields.py::col" = 9
-"python/pgdorm/model/_fields/_fields.py::fk" = 11
-"python/pgdorm/model/_fields/_fields.py::self_fk" = 11
-"python/pgdorm/model/_schema/_table.py::Table::__init_subclass__" = 10
 
 # Legacy test files declaring their own tables instead of using the Elephant Dormitory
 # (tests/test_support/dorm.py): path = count. Only shrinks; tables inside
@@ -61,38 +57,25 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 [unreferenced_public_api]
 "pgdorm" = [
   "AdminShutdownError",
-  "Executable",
-  "Expr",
   "Float4",
   "InsufficientPrivilegeError",
-  "JsonObject",
-  "JsonValue",
   "LockNotAvailableError",
-  "PgValue",
   "PgdormError",
   "QueryCanceledError",
   "ReadOnlyTransactionError",
   "RetryablePgError",
-  "ServerDefault",
   "SubtransactionLimitError",
   "Timestamp",
   "TooManyRequestsError",
   "TsQuery",
-  "TsVector",
-  "array_agg",
   "cube",
   "current_date",
-  "engine_version",
   "extract",
   "groups_between",
   "json_object",
-  "jsonb_agg",
-  "min_postgres_version",
   "new_uuidv7",
   "row_to_json",
   "table_row",
-  "to_jsonb",
-  "to_tsquery",
   "uuidv4",
 ]
 "pgdorm.migrate" = [
@@ -102,18 +85,12 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
   "AlterColumnExpression",
   "AlterColumnType",
   "CreateSchema",
-  "CrossBoundaryFk",
-  "DriftItem",
-  "DriftReport",
   "DropColumnDefault",
   "DropIndex",
   "DropSchema",
   "HazardLevel",
   "LockMode",
-  "MigrationHazard",
   "MigrationOp",
-  "MigrationPlan",
-  "MigrationStep",
   "PartitionSnapshot",
   "RenameConstraint",
   "RenameIndex",
@@ -122,7 +99,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
   "SetColumnDefault",
   "SyncTypeTable",
   "TemporalSnapshot",
-  "UnmanagedIndexSnapshot",
   "ValidateConstraint",
   "detect_drift",
   "order_ops_by_dependencies",

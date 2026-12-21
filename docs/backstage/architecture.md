@@ -106,39 +106,39 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
 | `codegraph` | 2 | `codegraph._cli`, `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `codegraph._extract` | 0 | 1.00 |
-| `codegraph._cli` | 6 | `codegraph._query`, `codegraph._sync`, `runtime`, `_pgdorm` | 1 | 0.80 |
-| `codegraph._query` | 10 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model` | 2 | 0.75 |
+| `codegraph._cli` | 7 | `codegraph._query`, `codegraph._sync`, `runtime`, `_pgdorm` | 1 | 0.80 |
+| `codegraph._query` | 11 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model` | 2 | 0.75 |
 | `codegraph._sync` | 7 | `codegraph._schema`, `migrate`, `runtime`, `query`, `_pgdorm` | 3 | 0.62 |
 | `codegraph._schema` | 2 | `model`, `enums` | 3 | 0.40 |
-| `codegraph._extract` | 13 | — | 2 | 0.00 |
-| `testing` | 9 | `pgdorm`, `typing` | 0 | 1.00 |
+| `codegraph._extract` | 15 | — | 2 | 0.00 |
+| `testing` | 10 | `pgdorm`, `typing` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
 | `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 2 | 0.71 |
-| `migrate._cli` | 8 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.89 |
-| `migrate._exec` | 12 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
-| `migrate._plan` | 21 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
-| `migrate._catalog` | 16 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
-| `migrate.enums` | 1 | `enums` | 3 | 0.25 |
-| `runtime` | 1 | `runtime._pool`, `runtime._exec`, `runtime._sql_cov`, `runtime._primitives` | 8 | 0.33 |
-| `runtime._pool` | 6 | `runtime._exec`, `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.86 |
-| `runtime._exec` | 12 | `runtime._sql_cov`, `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.75 |
-| `runtime._sql_cov` | 11 | `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.71 |
-| `runtime._primitives` | 6 | `query`, `model`, `_pgdorm` | 4 | 0.43 |
+| `migrate._cli` | 10 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.89 |
+| `migrate._exec` | 16 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
+| `migrate._plan` | 30 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
+| `migrate._catalog` | 18 | `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
+| `migrate.enums` | 1 | `enums` | 4 | 0.20 |
+| `runtime` | 1 | `runtime._pool`, `runtime._exec`, `runtime._sql_cov`, `runtime._primitives`, `_pgdorm` | 8 | 0.38 |
+| `runtime._pool` | 7 | `runtime._exec`, `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.86 |
+| `runtime._exec` | 13 | `runtime._sql_cov`, `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.75 |
+| `runtime._sql_cov` | 12 | `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.71 |
+| `runtime._primitives` | 8 | `query`, `model`, `_pgdorm` | 4 | 0.43 |
 | `query` | 1 | `query._compile`, `query._ast`, `query._clauses`, `model`, `_pgdorm` | 11 | 0.31 |
-| `query._compile` | 9 | `query._ast`, `query._clauses`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
+| `query._compile` | 11 | `query._ast`, `query._clauses`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `query._ast` | 9 | `query._clauses`, `model`, `enums`, `_pgdorm` | 2 | 0.67 |
-| `query._clauses` | 16 | `model`, `enums`, `_pgdorm` | 3 | 0.50 |
+| `query._clauses` | 17 | `model`, `enums`, `_pgdorm` | 3 | 0.50 |
 | `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr`, `enums` | 16 | 0.24 |
 | `model._schema` | 12 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `model._rules` | 8 | `model._fields`, `model._expr`, `enums`, `_pgdorm` | 2 | 0.67 |
 | `model._fields` | 9 | `model._expr`, `enums`, `_pgdorm` | 3 | 0.50 |
-| `model._expr` | 12 | `enums`, `_pgdorm` | 4 | 0.33 |
+| `model._expr` | 16 | `enums`, `_pgdorm` | 4 | 0.33 |
 | `enums` | 1 | — | 19 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (87), `pgdorm._pgdorm` (86), `pgdorm.enums` (72), `pgdorm.query` (47), `pgdorm.migrate._catalog` (36).
+**Most imported from other packages:** `pgdorm._pgdorm` (101), `pgdorm.model` (94), `pgdorm.enums` (87), `pgdorm.migrate._catalog` (50), `pgdorm.query` (49).
 
-**Widest importers:** `pgdorm.query._clauses` (13), `pgdorm.migrate._catalog` (12), `pgdorm.runtime._exec._scoped` (12), `pgdorm.migrate._exec._runner_steps` (11), `pgdorm.model._expr` (11).
+**Widest importers:** `pgdorm.migrate._catalog` (15), `pgdorm.model._expr` (14), `pgdorm.query._clauses` (14), `pgdorm.runtime._exec` (13), `pgdorm.runtime._exec._scoped` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -238,7 +238,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new parameter or table debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **Parameter count:** 4 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
+- **Parameter count:** 0 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
 - **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 202, `pgdorm.migrate.__all__` ≤ 126.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
@@ -248,10 +248,6 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 
 | Function | Cap |
 | :--- | ---: |
-| `pgdorm/model/_fields/_fields.py::fk` | 11 |
-| `pgdorm/model/_fields/_fields.py::self_fk` | 11 |
-| `pgdorm/model/_schema/_table.py::Table::__init_subclass__` | 10 |
-| `pgdorm/model/_fields/_fields.py::col` | 9 |
 
 </details>
 <!-- /dorm:arch -->
