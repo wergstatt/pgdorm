@@ -1,14 +1,34 @@
+from collections.abc import Callable
+from datetime import date
 from ipaddress import (
     IPv4Address,
     IPv4Network,
     IPv6Network,
 )
+from typing import Any
 
 import pytest
 
 import pgdorm as pg
-from pgdorm.model import auto_ix_ident, dump_json, resolve_pg_type
-from tests.test_support.dorm import Dormitory
+from pgdorm.enums import IndexMethod, IndexOrder, OnDelete, UniqueNulls
+from pgdorm.model import (
+    auto_ex_ident,
+    auto_ix_ident,
+    auto_temporal_ident,
+    dump_json,
+    resolve_pg_type,
+)
+from tests.test_support.dorm import Dormitory, Region, SecurityDeskLog
+from tests.test_support.external_fk_fixtures import AuthUser, ExternalOrder, ExternalOrderTemp
+from tests.test_support.model_fixtures import (
+    PGVECTOR,
+    POSTGIS,
+    MemberProfile,
+    RangeOnlySlot,
+    ScheduleBooking,
+    ScheduleSlot,
+    VectorDoc,
+)
 
 
 def test_index_sort_orders_from_static_helpers_and_cols() -> None:
@@ -234,3 +254,350 @@ def test_cidr_inet_column_resolution_and_network_ops() -> None:
     assert " <<= " in sql
     assert " >> " in sql
     assert " >>= " in sql
+
+
+@pytest.mark.parametrize(
+    ("col_name", "ref_schema", "ref_table", "ref_col", "auto_index", "expected_auto_where"),
+    [
+        pytest.param("auth_user_id", "auth", "auth_user", "id", True, None, id="non_null_full"),
+        pytest.param(
+            "owner_auth_user_id",
+            "auth",
+            "auth_user",
+            "id",
+            True,
+            "owner_auth_user_id IS NOT NULL",
+            id="nullable_partial",
+        ),
+        pytest.param(
+            "approver_auth_user_code",
+            "auth",
+            "auth_user",
+            "code",
+            False,
+            "NONE",
+            id="auto_index_disabled",
+        ),
+        pytest.param(
+            "legacy_customer_id",
+            "legacy",
+            "legacy_customer",
+            "legacy_customer_id",
+            True,
+            "COVERED_BY_COMPOSITE_INDEX",
+            id="covered_by_composite_index",
+        ),
+        pytest.param(
+            "unique_auth_user_id",
+            "auth",
+            "auth_user",
+            "id",
+            True,
+            "NONE",
+            id="covered_by_inline_unique",
+        ),
+        pytest.param(
+            "uq_auth_user_id",
+            "auth",
+            "auth_user",
+            "id",
+            True,
+            "NONE",
+            id="covered_by_table_unique",
+        ),
+        pytest.param(
+            "partial_auth_user_id",
+            "auth",
+            "auth_user",
+            "id",
+            True,
+            None,
+            id="partial_index_does_not_suppress_auto_index",
+        ),
+        pytest.param(
+            "explicit_partial_auth_user_id",
+            "auth",
+            "auth_user",
+            "id",
+            True,
+            "explicit_partial_auth_user_id IS NOT NULL",
+            id="explicit_matching_partial_deduplicated",
+        ),
+    ],
+)
+def test_logical_fk_metadata_and_auto_index_matrix(
+    col_name: str,
+    ref_schema: str,
+    ref_table: str,
+    ref_col: str,
+    auto_index: bool,
+    expected_auto_where: str | None,
+) -> None:
+    lfk = next(fk for fk in ExternalOrder.__pg_logical_fks__ if fk.columns == (col_name,))
+    assert lfk.name is None
+    assert lfk.ref_schema == ref_schema
+    assert lfk.ref_table == ref_table
+    assert lfk.ref_columns == (ref_col,)
+    assert lfk.on_delete is OnDelete.NO_ACTION
+    assert lfk.auto_index is auto_index
+
+    single_col_indexes = [
+        ix for ix in ExternalOrder.__pg_resolved_indexes__ if ix.columns == (col_name,)
+    ]
+    if expected_auto_where == "NONE":
+        assert single_col_indexes == []
+    elif expected_auto_where == "COVERED_BY_COMPOSITE_INDEX":
+        assert single_col_indexes == []
+        assert any(
+            ix.columns == (col_name, "created_code") for ix in ExternalOrder.__pg_resolved_indexes__
+        )
+    elif col_name == "partial_auth_user_id":
+        # Existing partial index (notes <> '') plus full btree auto-index (where_sql is None).
+        assert len(single_col_indexes) == 2
+        assert any(ix.where_sql is None for ix in single_col_indexes)
+        assert any(ix.where_sql is not None for ix in single_col_indexes)
+    else:
+        assert len(single_col_indexes) == 1
+        ix = single_col_indexes[0]
+        if col_name == "explicit_partial_auth_user_id":
+            assert ix.where_sql is not None
+        else:
+            assert ix.where_sql == expected_auto_where
+            assert ix.name == auto_ix_ident("external_order", (col_name,), where_sql=ix.where_sql)
+
+    assert len(ExternalOrderTemp.__pg_resolved_indexes__) == 1
+    assert ExternalOrderTemp.__pg_resolved_indexes__[0].columns == ("user_id",)
+    assert ExternalOrderTemp.__pg_resolved_indexes__[0].where_sql is None
+
+
+def test_resolved_index_temporal_exclude_and_extension_invariants() -> None:
+    # VectorDoc: custom IndexAccessMethod, opclasses, partial where, storage_params, deduped exts
+    assert len(VectorDoc.__pg_resolved_indexes__) == 1
+    vec_ix = VectorDoc.__pg_resolved_indexes__[0]
+    assert vec_ix.using == "hnsw"
+    assert vec_ix.columns == ("embedding",)
+    assert vec_ix.opclasses == ("vector_l2_ops",)
+    assert vec_ix.column_orders == ()
+    assert vec_ix.exprs == ()
+    assert vec_ix.include == ()
+    assert vec_ix.unique is False
+    assert vec_ix.nulls_not_distinct is False
+    assert vec_ix.where_sql == "is_active"
+    assert vec_ix.storage_params == (
+        ("m", "16"),
+        ("ef_construction", "64"),
+        ("fastupdate", "false"),
+        ("enable_fast", "true"),
+        ("ratio", "0.5"),
+        ("mode", "'exact'"),
+        ("label", "'v1'"),
+    )
+    assert vec_ix.name == auto_ix_ident(
+        "vector_doc",
+        ("embedding",),
+        where_sql="is_active",
+        using="hnsw",
+        opclasses=("vector_l2_ops",),
+    )
+    assert VectorDoc.__pg_extensions__ == (PGVECTOR, POSTGIS)
+
+    # MemberProfile: inline jsonb(index=True) selects GIN; explicit opclass index stays distinct
+    assert len(MemberProfile.__pg_resolved_indexes__) == 2
+    inline_gin, path_ops_gin = MemberProfile.__pg_resolved_indexes__
+    assert inline_gin.using is IndexMethod.GIN
+    assert inline_gin.opclasses == ()
+    assert inline_gin.name == auto_ix_ident("member_profile", ("prefs",), using="gin")
+    assert path_ops_gin.using is IndexMethod.GIN
+    assert path_ops_gin.opclasses == ("jsonb_path_ops",)
+    assert path_ops_gin.name != inline_gin.name
+
+    # TemporalUnique, Exclude, and TemporalForeignKey resolved fields
+    slot_tc = ScheduleSlot.__pg_resolved_temporal__[0]
+    assert slot_tc.name == auto_temporal_ident(
+        "schedule_slot", ("resource_id",), "during", is_pk=False
+    )
+    assert slot_tc.columns == ("resource_id",)
+    assert slot_tc.range_column == "during"
+    assert slot_tc.is_primary_key is False
+
+    range_tc = RangeOnlySlot.__pg_resolved_temporal__[0]
+    assert range_tc.columns == ("span",)
+    assert range_tc.range_column == "during"
+
+    ex = ScheduleBooking.__pg_resolved_excludes__[0]
+    assert ex.name == auto_ex_ident(
+        "schedule_booking", "gist", (("resource_id", "="), ("during", "&&")), "confirmed"
+    )
+    assert ex.using is IndexMethod.GIST
+    assert ex.elements == (("resource_id", "="), ("during", "&&"))
+    assert ex.where_sql == "confirmed"
+    assert ex.where_expr is not None
+
+    tfk = ScheduleBooking.__pg_resolved_fks__[0]
+    assert tfk.period is True
+    assert tfk.columns == ("resource_id", "during")
+    assert tfk.ref_schema == "ext"
+    assert tfk.ref_table == "schedule_slot"
+    assert tfk.ref_columns == ("resource_id", "during")
+    assert tfk.on_delete is OnDelete.NO_ACTION
+    assert tfk.auto_index is True
+    assert tfk.enforced is True
+    assert tfk.deferrable is False
+    assert tfk.initially_deferred is False
+
+    # Read-only and abstract tables pass validate_schema_set cleanly alongside concrete tables.
+    pg.model.validate_schema_set([AuthUser, SecurityDeskLog, Region, Dormitory])
+
+
+@pytest.mark.negative_guardrail
+def test_index_detail_formatting_and_mixed_expr_opclass_order_resolution() -> None:
+    class MixedIdxProbe(pg.Table, schema="public"):
+        mixed_idx_probe_id: pg.Col[int] = pg.pk()
+        code: pg.Col[str] = pg.col()
+        label: pg.Col[str] = pg.col()
+        opt: pg.Col[str | None] = pg.col(default=None)
+        active: pg.Col[bool] = pg.col(default=True)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Index(
+                    cls.code,
+                    pg.Index.desc(pg.func("lower", cls.label, returns=str)),
+                    include=(cls.active, cls.opt),
+                ),
+                pg.Index(
+                    cls.code,
+                    pg.Index.col(cls.label, opclass="varchar_pattern_ops"),
+                ),
+                pg.Index(cls.opt, unique=True, where=cls.opt.is_not_null()),
+                pg.Index(cls.opt, unique=UniqueNulls.NOT_DISTINCT),
+                pg.Index(cls.opt, unique=UniqueNulls.DISTINCT, where=cls.active),
+            )
+
+    mixed_expr, mixed_oc, guarded_uq, nnd_uq, distinct_uq = MixedIdxProbe.__pg_resolved_indexes__
+    assert mixed_expr.exprs == (None, "lower(label)")
+    assert mixed_expr.column_orders == (IndexOrder.ASC, IndexOrder.DESC)
+    assert mixed_expr.opclasses == ()
+    assert mixed_expr.include == ("active", "opt")
+    assert mixed_oc.opclasses == (None, "varchar_pattern_ops")
+    assert mixed_oc.exprs == ()
+    assert mixed_oc.column_orders == ()
+    assert guarded_uq.unique is True
+    assert guarded_uq.nulls_not_distinct is False
+    assert nnd_uq.unique is True
+    assert nnd_uq.nulls_not_distinct is True
+    assert distinct_uq.unique is True
+    assert distinct_uq.nulls_not_distinct is False
+
+    # Duplicate index error surfaces opclasses, include, and where details from format_index_details
+    with pytest.raises(
+        pg.SchemaLintError,
+        match=(
+            r"Duplicate index name.*columns=\(code\).*using=btree.*"
+            r"opclasses=\('varchar_pattern_ops',\).*include=\(label\).*where='active'"
+        ),
+    ):
+
+        class DupRichIdx(pg.Table, schema="public"):
+            dup_rich_idx_id: pg.Col[int] = pg.pk()
+            code: pg.Col[str] = pg.col()
+            label: pg.Col[str] = pg.col()
+            active: pg.Col[bool] = pg.col(default=True)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                ix = pg.Index(
+                    pg.Index.col(cls.code, opclass="varchar_pattern_ops"),
+                    include=(cls.label,),
+                    where=cls.active,
+                )
+                return (ix, ix)
+
+
+@pytest.mark.negative_guardrail
+@pytest.mark.parametrize(
+    ("inline_index", "constraints_fn", "match_pat"),
+    [
+        pytest.param(
+            True,
+            lambda cls: (pg.Index(cls.code),),
+            "Duplicate index name",
+            id="inline_explicit_ix",
+        ),
+        pytest.param(
+            False,
+            lambda cls: (pg.Check(cls.num > 0), pg.Check(cls.num > 0)),
+            "Duplicate constraint name",
+            id="dup_check",
+        ),
+        pytest.param(
+            False,
+            lambda cls: (pg.Exclude((cls.span, "&&")), pg.Exclude((cls.span, "&&"))),
+            "Duplicate constraint name",
+            id="dup_exclude",
+        ),
+        pytest.param(
+            False,
+            lambda cls: (
+                pg.TemporalUnique(cls.num, cls.span),
+                pg.TemporalUnique(cls.num, cls.span),
+            ),
+            "Duplicate constraint name",
+            id="dup_temporal_unique",
+        ),
+        pytest.param(
+            False,
+            lambda cls: (pg.TemporalUnique(cls.span, cls.num),),
+            r"TemporalUnique.*requires a PostgreSQL range type",
+            id="temporal_non_range_trailing",
+        ),
+        pytest.param(
+            False,
+            lambda cls: (pg.Policy("bad_pol", using=cls.num > 0),),
+            r"pg\.Policy\(\.\.\.\) cannot be returned from `__constraints__`",
+            id="policy_in_constraints",
+        ),
+        pytest.param(
+            False,
+            lambda cls: (
+                pg.TemporalForeignKey(
+                    (cls.resource_id, cls.num),
+                    (ScheduleSlot.resource_id, ScheduleSlot.during),
+                    on_delete=OnDelete.NO_ACTION,
+                ),
+            ),
+            r"TemporalForeignKey.*trailing local column",
+            id="period_fk_non_range_local",
+        ),
+        pytest.param(
+            False,
+            lambda cls: (
+                pg.TemporalForeignKey(
+                    (cls.resource_id, cls.span),
+                    (ScheduleSlot.resource_id, ScheduleSlot.resource_id),
+                    on_delete=OnDelete.NO_ACTION,
+                ),
+            ),
+            r"TemporalForeignKey.*trailing referenced column",
+            id="period_fk_non_range_ref",
+        ),
+    ],
+)
+def test_constraint_and_index_lint_invariants(
+    inline_index: bool,
+    constraints_fn: Callable[[Any], tuple[Any, ...]],
+    match_pat: str,
+) -> None:
+    with pytest.raises(pg.SchemaLintError, match=match_pat):
+
+        class ConstraintLintProbe(pg.Table, schema="public"):
+            constraint_lint_probe_id: pg.Col[int] = pg.pk()
+            code: pg.Col[str] = pg.col(index=inline_index)
+            num: pg.Col[int] = pg.col()
+            resource_id: pg.Col[int] = pg.col()
+            span: pg.Col[pg.Range[date]] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return constraints_fn(cls)
