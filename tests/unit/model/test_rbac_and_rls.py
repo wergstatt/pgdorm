@@ -8,6 +8,7 @@ from pgdorm import typing as pgt
 from pgdorm.model import PolicySubqueryCheck, ResolvedPolicy, validate_schema_set
 from tests.test_support.dorm import (
     CardPayment,
+    DoorEvent,
     DoorEventDefault,
     SecurityDeskLog,
     SpeciesType,
@@ -576,3 +577,112 @@ def test_policy_63_byte_collision_and_abstract_merge_order() -> None:
             @classmethod
             def __policies__(cls) -> tuple[pg.Policy, ...]:
                 return (pg.Policy("base_pol", cmd=pg.enums.PolicyCmd.SELECT, using=cls.flag),)
+
+
+@pytest.mark.negative_guardrail
+def test_runtime_policy_resolution_abstract_hops_and_leftmost_pk_coverage() -> None:
+    """Exercise policy resolution, abstract policy inheritance, and leftmost PK index checks."""
+
+    class BasePolicyMixin(pg.Table, abstract=True, schema="workspace", rls=True):
+        tenant_id: pg.Col[int] = pg.col()
+
+        @classmethod
+        def __policies__(cls) -> tuple[pg.Policy, ...]:
+            return (
+                pg.Policy(
+                    "base_select",
+                    cmd=pg.enums.PolicyCmd.SELECT,
+                    roles=(APP_ROLE,),
+                    using=cls.tenant_id == CURRENT_TENANT.current(),
+                ),
+            )
+
+    class MiddleNoPolicyMixin(BasePolicyMixin, abstract=True):
+        active: pg.Col[bool] = pg.col(default=True)
+
+    class RuntimePolicyTable(MiddleNoPolicyMixin):
+        runtime_policy_table_id: pg.Col[int] = pg.pk()
+
+        @classmethod
+        def __policies__(cls) -> tuple[pg.Policy, ...]:
+            return (
+                pg.Policy(
+                    "child_insert",
+                    cmd=pg.enums.PolicyCmd.INSERT,
+                    roles=(APP_ROLE,),
+                    with_check=cls.tenant_id == CURRENT_TENANT.current(),
+                ),
+                pg.Policy(
+                    "child_update_restrictive",
+                    cmd=pg.enums.PolicyCmd.UPDATE,
+                    permissive=False,
+                    roles=(APP_ROLE,),
+                    using=cls.active,
+                    with_check=cls.active,
+                ),
+                pg.Policy(
+                    "child_delete_subquery",
+                    cmd=pg.enums.PolicyCmd.DELETE,
+                    roles=(),
+                    using=pg.exists(
+                        pg.select(DoorEvent)
+                        .columns(DoorEvent.door_event_id)
+                        .where(DoorEvent.door_event_id == cls.tenant_id)
+                    ),
+                ),
+            )
+
+    class RuntimePolicyOptOut(MiddleNoPolicyMixin, rls=False):
+        runtime_policy_opt_out_id: pg.Col[int] = pg.pk()
+
+    assert RuntimePolicyOptOut.__pg_rls_enabled__ is False
+    assert RuntimePolicyOptOut.__pg_resolved_policies__ == ()
+
+    by_name = {p.name: p for p in RuntimePolicyTable.__pg_resolved_policies__}
+    assert tuple(by_name) == (
+        "base_select",
+        "child_insert",
+        "child_update_restrictive",
+        "child_delete_subquery",
+    )
+    assert by_name["base_select"].cmd is pg.enums.PolicyCmd.SELECT
+    assert by_name["base_select"].permissive is True
+    assert by_name["base_select"].roles == ("app_user",)
+    assert by_name["base_select"].using_sql is not None
+    assert by_name["base_select"].using_expr is not None
+    assert by_name["base_select"].with_check_sql is None
+    assert by_name["base_select"].with_check_expr is None
+    assert by_name["child_insert"].cmd is pg.enums.PolicyCmd.INSERT
+    assert by_name["child_insert"].using_sql is None
+    assert by_name["child_insert"].with_check_sql is not None
+    assert by_name["child_insert"].with_check_expr is not None
+    assert by_name["child_update_restrictive"].cmd is pg.enums.PolicyCmd.UPDATE
+    assert by_name["child_update_restrictive"].permissive is False
+    assert by_name["child_delete_subquery"].roles == ()
+    assert len(by_name["child_delete_subquery"].subquery_checks) == 1
+
+    # Filtering on DoorEvent's leftmost PK col (`door_event_id`) passes validate_schema_set.
+    validate_schema_set([DoorEvent, RuntimePolicyTable], roles=(APP_ROLE,))
+
+    # Filtering ONLY on DoorEvent's 2nd composite-PK col (`scanned_at`) MUST fail (pk_order[:1]).
+    class BadSecondPkColPolicy(pg.Table, schema="workspace"):
+        bad_second_pk_col_policy_id: pg.Col[int] = pg.pk()
+        ts_ref: pg.Col[int] = pg.col()
+
+        @classmethod
+        def __policies__(cls) -> tuple[pg.Policy, ...]:
+            return (
+                pg.Policy(
+                    "second_pk_scan",
+                    cmd=pg.enums.PolicyCmd.SELECT,
+                    roles=(APP_ROLE,),
+                    using=pg.exists(
+                        pg.select(DoorEvent)
+                        .columns(DoorEvent.door_event_id)
+                        .where(DoorEvent.scanned_at == pg.func("to_timestamp", cls.ts_ref))
+                    ),
+                ),
+            )
+
+    with pytest.raises(pg.SchemaLintError, match=r"none of which is the leftmost column"):
+        validate_schema_set([DoorEvent, BadSecondPkColPolicy], roles=(APP_ROLE,))

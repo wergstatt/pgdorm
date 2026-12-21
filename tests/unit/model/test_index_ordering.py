@@ -1,3 +1,4 @@
+import dataclasses
 from collections.abc import Callable
 from datetime import date
 from ipaddress import (
@@ -10,23 +11,33 @@ from typing import Any
 import pytest
 
 import pgdorm as pg
-from pgdorm.enums import IndexMethod, IndexOrder, OnDelete, UniqueNulls
+from pgdorm.enums import IndexMethod, IndexOrder, OnCommit, OnDelete, UniqueNulls
 from pgdorm.model import (
+    Box,
+    Point,
+    auto_ck_ident,
     auto_ex_ident,
     auto_ix_ident,
     auto_temporal_ident,
     dump_json,
+    resolve_constraints,
     resolve_pg_type,
 )
-from tests.test_support.dorm import Dormitory, Region, SecurityDeskLog
+from tests.test_support.dorm import DoorEvent, Dormitory, Region, SecurityDeskLog
 from tests.test_support.external_fk_fixtures import AuthUser, ExternalOrder, ExternalOrderTemp
 from tests.test_support.model_fixtures import (
+    CUSTOM_GIST,
+    GEO_OVERLAP,
     PGVECTOR,
     POSTGIS,
+    TIMESCALEDB,
     MemberProfile,
+    Polygon4326,
+    ProfilePrefs,
     RangeOnlySlot,
     ScheduleBooking,
     ScheduleSlot,
+    Vec8,
     VectorDoc,
 )
 
@@ -601,3 +612,156 @@ def test_constraint_and_index_lint_invariants(
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return constraints_fn(cls)
+
+
+_RESOLVED_TABLE_ATTRS = (
+    "__pg_pk_order__",
+    "__pg_preserved_constraints__",
+    "__pg_resolved_fks__",
+    "__pg_logical_fks__",
+    "__pg_resolved_uniques__",
+    "__pg_resolved_indexes__",
+    "__pg_resolved_temporal__",
+    "__pg_resolved_excludes__",
+    "__pg_resolved_checks__",
+    "__pg_partition_by__",
+    "__pg_external_partition__",
+    "__pg_extensions__",
+)
+
+
+def _snapshot_resolved_attrs(tbl: type[pg.Table]) -> dict[str, Any]:
+    return {
+        "pk_order": tbl.__pg_pk_order__,
+        "preserved": tbl.__pg_preserved_constraints__,
+        "fks": tbl.__pg_resolved_fks__,
+        "logical_fks": tbl.__pg_logical_fks__,
+        "uniques": tbl.__pg_resolved_uniques__,
+        "indexes": tbl.__pg_resolved_indexes__,
+        "temporal": tbl.__pg_resolved_temporal__,
+        "excludes": tuple(
+            (ex.name, ex.using, ex.elements, ex.where_sql, ex.where_expr is not None)
+            for ex in tbl.__pg_resolved_excludes__
+        ),
+        "checks": tuple(
+            (ck.name, ck.expr_sql, ck.enforced, ck.expr is not None)
+            for ck in tbl.__pg_resolved_checks__
+        ),
+        "partition_by": tbl.__pg_partition_by__,
+        "external_partition": tbl.__pg_external_partition__,
+        "extensions": tbl.__pg_extensions__,
+    }
+
+
+def _rerun_resolve_constraints(monkeypatch: pytest.MonkeyPatch, tbl: type[pg.Table]) -> None:
+    for attr in _RESOLVED_TABLE_ATTRS:
+        monkeypatch.setattr(tbl, attr, getattr(tbl, attr))
+    for col in tbl.__pg_columns__.values():
+        if col.self_fk is not None:
+            monkeypatch.setattr(col, "fk", None)
+    tbl.__pg_resolved_checks__ = []
+    tbl.__pg_partition_by__ = None
+    tbl.__pg_external_partition__ = None
+    resolve_constraints(tbl, dict(tbl.__pg_columns__), list(tbl.__pg_column_order__))
+
+
+@pytest.mark.parametrize(
+    "fixture_tbl",
+    [
+        pytest.param(ExternalOrder, id="external_order_logical_fks"),
+        pytest.param(ExternalOrderTemp, id="temp_logical_fk"),
+        pytest.param(ScheduleSlot, id="temporal_unique"),
+        pytest.param(RangeOnlySlot, id="range_only_temporal"),
+        pytest.param(ScheduleBooking, id="temporal_fk_and_exclude"),
+        pytest.param(VectorDoc, id="hnsw_and_ext_dedup"),
+        pytest.param(MemberProfile, id="inline_jsonb_gin"),
+        pytest.param(DoorEvent, id="partition_by_pk_order"),
+        pytest.param(Region, id="self_fk_and_pk"),
+    ],
+)
+def test_resolve_constraints_runtime_reexecution_matches_frozen_invariants(
+    monkeypatch: pytest.MonkeyPatch, fixture_tbl: type[pg.Table]
+) -> None:
+    """Re-execute `resolve_constraints` at test runtime so mutation runs trace every branch."""
+    expected = _snapshot_resolved_attrs(fixture_tbl)
+    _rerun_resolve_constraints(monkeypatch, fixture_tbl)
+    assert _snapshot_resolved_attrs(fixture_tbl) == expected
+
+
+@pytest.mark.negative_guardrail
+def test_runtime_inline_index_methods_exclude_exts_ndims_and_logical_fk_btree_rules() -> None:
+    class RuntimeConstraintsProbe(pg.Table, schema="ext"):
+        runtime_constraints_probe_id: pg.Col[int] = pg.pk()
+        emb: pg.Col[Vec8] = pg.col()
+        geom: pg.Col[Polygon4326] = pg.col()
+        prefs: pg.Col[ProfilePrefs] = pg.jsonb(index=True)
+        pt: pg.Col[Point] = pg.col(index=True)
+        bx: pg.Col[Box] = pg.col(index=True)
+        tag: pg.Col[str] = pg.col(index=True)
+        vec_1d_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pg.Col[list[int]]
+        vec_1d_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pg.Col[list[int]]
+        auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser)
+        num: pg.Col[int] = pg.col()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Check(cls.num > 0, enforced=False),
+                pg.Index(cls.auth_user_id, using=IndexMethod.HASH),
+                pg.Exclude((cls.geom, GEO_OVERLAP), using=CUSTOM_GIST),
+            )
+
+    # Inline index method dispatch: jsonb->GIN, point/box->GIST, scalar->BTREE
+    using_by_col = {
+        ix.columns[0]: ix.using
+        for ix in RuntimeConstraintsProbe.__pg_resolved_indexes__
+        if ix.columns in (("prefs",), ("pt",), ("bx",), ("tag",))
+    }
+    assert using_by_col == {
+        "prefs": IndexMethod.GIN,
+        "pt": IndexMethod.GIST,
+        "bx": IndexMethod.GIST,
+        "tag": IndexMethod.BTREE,
+    }
+    # Non-btree (HASH) index must NOT suppress logical FK btree auto-index.
+    auth_ixs = [
+        ix
+        for ix in RuntimeConstraintsProbe.__pg_resolved_indexes__
+        if ix.columns == ("auth_user_id",)
+    ]
+    assert {ix.using for ix in auth_ixs} == {IndexMethod.HASH, IndexMethod.BTREE}
+    # Check preserves name, expr_sql, enforced=False, and expr AST.
+    ck = RuntimeConstraintsProbe.__pg_resolved_checks__[0]
+    assert ck.name == auto_ck_ident("runtime_constraints_probe", "num > 0")
+    assert ck.expr_sql == "num > 0"
+    assert ck.enforced is False
+    assert ck.expr is not None
+    # Extensions from Vec8 + Polygon4326 + Exclude(using=CUSTOM_GIST, op=GEO_OVERLAP) dedup cleanly.
+    assert RuntimeConstraintsProbe.__pg_extensions__ == (PGVECTOR, POSTGIS)
+
+    # Composite-PK logical FK in 2nd PK position (pk_order[1]) is NOT covered by pk_order[:1].
+    class CompositePkLogicalFk(pg.Table, temp=OnCommit.DROP):
+        first_id: pg.Col[int] = pg.pk()
+        auth_user_id: pg.Col[int] = dataclasses.replace(pg.logical_fk(AuthUser), primary_key=True)
+
+    assert len(CompositePkLogicalFk.__pg_resolved_indexes__) == 1
+    assert CompositePkLogicalFk.__pg_resolved_indexes__[0].columns == ("auth_user_id",)
+
+    # ExternalPartition records its extension on __pg_extensions__.
+    class ExtPartExtProbe(pg.Table, schema="ext"):
+        ext_part_ext_probe_id: pg.Col[int] = pg.pk()
+        bucket: pg.Col[int] = pg.partition_key()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.ExternalPartition(TIMESCALEDB, cls.bucket),)
+
+    assert ExtPartExtProbe.__pg_extensions__ == (TIMESCALEDB,)
+
+    # 2D arrays register ck_<table>_<col>_ndims (unlike 1D arrays above); 63-byte collision fails.
+    with pytest.raises(pg.SchemaLintError, match="Duplicate constraint name"):
+
+        class Arr2dCollision(pg.Table, schema="ext"):
+            arr2d_collision_id: pg.Col[int] = pg.pk()
+            m_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pg.Col[list[list[int]]]
+            m_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pg.Col[list[list[int]]]
