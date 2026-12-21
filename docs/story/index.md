@@ -78,5 +78,5 @@ And when the last shift ends, read the **[Epilogue — Sunrise Over the Tagus](e
 
 | Previous | Next |
 | :--- | ---: |
-| [← Testing Your App](20_testing_your_app.md) | [Cast →](cast.md) |
+|  | [Cast →](cast.md) |
 <!-- /dorm:nav -->

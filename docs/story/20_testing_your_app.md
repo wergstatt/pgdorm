@@ -230,7 +230,7 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
 
 <!-- dorm:wire testing_your_app -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 3 statements in 1 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 3 statements in 1 round trip (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 3 statements pipelined ──
@@ -388,5 +388,5 @@ FROM desk.guest;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Postgres CodeGraph](../guide/codegraph.md) | [Story Map →](index.md) |
+| [← Postgres CodeGraph](../guide/codegraph.md) |  |
 <!-- /dorm:nav -->

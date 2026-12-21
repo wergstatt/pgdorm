@@ -289,7 +289,7 @@ ORDER BY is_total ASC, dormitory.city ASC NULLS LAST;
 
 <!-- dorm:wire analytics_revenue_report -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 4 statements in 1 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 4 statements in 1 round trip (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──

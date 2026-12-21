@@ -251,5 +251,5 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 
 | Previous | Next |
 | :--- | ---: |
-| [← 16 · Check-In Workflow](workflow-checkin.md) | [Honest Trade-Offs →](trade-offs.md) |
+| [← 16 · Check-In Workflow](workflow-checkin.md) | [Trade-Offs & Design Choices →](trade-offs.md) |
 <!-- /dorm:nav -->

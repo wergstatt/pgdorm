@@ -439,5 +439,5 @@ FROM _pgdorm.ledger_layout;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Stability & SemVer Policy](../guide/stability-and-semver.md) | [Schema Guardrails & UniqueNulls →](field_notes_schema_guardrails.md) |
+|  | [Schema Guardrails & UniqueNulls →](field_notes_schema_guardrails.md) |
 <!-- /dorm:nav -->

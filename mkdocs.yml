@@ -224,12 +224,12 @@ nav:
           - "15 · Job Queue Claim": benchmarks/work-queue-claim.md
           - "16 · Check-In Workflow": benchmarks/workflow-checkin.md
           - "17 · Escalation Chain": benchmarks/workflow-escalation.md
-          - "Honest Trade-Offs": benchmarks/trade-offs.md
+          - "Trade-Offs & Design Choices": benchmarks/trade-offs.md
       - "Install Footprint":
           - "Package & Wheel Footprint": benchmarks/package-footprint.md
       - "Real-World Case Studies":
           - "OSS Assimilation Case Studies": benchmarks/assimilation-case-studies.md
-  - "Assimilation":
+  - "Adopt Existing Databases":
       - assimilation/index.md
       - "Porting Existing Apps": guide/porting-existing-apps.md
       - "Coming From Another ORM?": guide/coming-from-other-orms.md

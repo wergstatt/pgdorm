@@ -30,5 +30,5 @@ Seventeen chapters ago, Maya was handed a crashed spreadsheet and ninety seconds
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 19 · Renovating While Open](19_online_migrations.md) | [Cookbook →](../cookbook/index.md) |
+| [← Chapter 19 · Renovating While Open](19_online_migrations.md) |  |
 <!-- /dorm:nav -->

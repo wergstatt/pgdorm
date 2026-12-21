@@ -39,5 +39,5 @@ uv run --no-sync python examples/cookbook_graph_topology_and_paths.py
 
 | Previous | Next |
 | :--- | ---: |
-| [← Epilogue](../story/epilogue.md) | [Disputed Folio Archival →](disputed_folio_archival.md) |
+|  | [Disputed Folio Archival →](disputed_folio_archival.md) |
 <!-- /dorm:nav -->

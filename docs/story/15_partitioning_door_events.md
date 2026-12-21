@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act III · Chapter 15** · 🕛 Month 6 · 00:00 on the 1st · ⏱ 12 min read · 🥜🥜🥜◌◌
 
-`PartitionBy.range()` · `create_partitions()` · `default partition` · `partition pruning`
+`PartitionBy.range()` · `create_partition()` · `default partition` · `partition pruning`
 
 ▶ Run it yourself: [`examples/partitioning_door_events.py`](../../examples/partitioning_door_events.py)
 <!-- /dorm:hero -->

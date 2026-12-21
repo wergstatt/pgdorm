@@ -254,6 +254,6 @@ Prefer a hands-on narrative tour? **[The Elephant Dormitory](story/00_prologue.m
 
 | Previous | Next |
 | :--- | ---: |
-|  | [Quickstart →](guide/first-shift.md) |
+|  |  |
 <!-- /dorm:nav -->
 <!-- /site:skip -->

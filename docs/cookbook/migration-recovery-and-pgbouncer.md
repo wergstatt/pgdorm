@@ -367,5 +367,5 @@ See also [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_
 
 | Previous | Next |
 | :--- | ---: |
-| [← Graph Topology & Shortest Paths](graph-topology-and-paths.md) | [Benchmarks →](../benchmarks/index.md) |
+| [← Graph Topology & Shortest Paths](graph-topology-and-paths.md) |  |
 <!-- /dorm:nav -->

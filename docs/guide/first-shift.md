@@ -150,5 +150,5 @@ Want the narrative tour? Start **[The Elephant Dormitory](../story/00_prologue.m
 
 | Previous | Next |
 | :--- | ---: |
-| [← Welcome](../index.md) | [Why pgdorm? →](why-pgdorm.md) |
+|  | [Why pgdorm? →](why-pgdorm.md) |
 <!-- /dorm:nav -->
