@@ -15,6 +15,8 @@ from tests.test_support.dorm import (
     GuestReview,
     GuestReviewArchive,
     Room,
+    SecurityDeskLog,
+    SpeciesType,
 )
 from tests.test_support.external_fk_fixtures import TempTreeNode
 
@@ -72,6 +74,49 @@ def test_multi_table_update_and_delete() -> None:
         pg.update(GuestReview).from_()
     with pytest.raises(pg.QueryBuildError, match="at least one source"):
         pg.delete(GuestReview).using()
+
+    # Valid TypeTable & UnnestSource sources are accepted alongside Table/alias/CTE.
+    u_src = pg.unnest(code=["a"])
+    assert pg.update(GuestReview).from_(SpeciesType, u_src)
+    assert pg.delete(GuestReview).using(SpeciesType.alias("st"), u_src)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("bad_source", "expected_type"),
+    [
+        pytest.param(pg.select(Guest), "Select", id="select"),
+        pytest.param("door_event", "str", id="str"),
+        pytest.param(42, "int", id="int"),
+        pytest.param(pg.Table, "TableMeta", id="table_base"),
+        pytest.param(pg.TypeTable, "TypeTableMeta", id="type_table_base"),
+        pytest.param(SecurityDeskLog, "TableMeta", id="abstract_table"),
+        pytest.param(
+            Guest(email="a@herd.org", first_name="A", last_name="B"),
+            "Guest",
+            id="row_instance",
+        ),
+    ],
+)
+def test_update_from_and_delete_using_reject_unsupported_sources_eagerly(
+    bad_source: object, expected_type: str
+) -> None:
+    with pytest.raises(
+        pg.QueryBuildError,
+        match=(
+            rf"Update\.from_\(\.\.\.\) expects a concrete Table/TypeTable, CTE, or "
+            rf"UnnestSource, got {expected_type}"
+        ),
+    ):
+        pg.update(GuestReview).from_(bad_source)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(
+        pg.QueryBuildError,
+        match=(
+            rf"Delete\.using\(\.\.\.\) expects a concrete Table/TypeTable, CTE, or "
+            rf"UnnestSource, got {expected_type}"
+        ),
+    ):
+        pg.delete(GuestReview).using(bad_source)  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.unit
