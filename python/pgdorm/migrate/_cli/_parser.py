@@ -8,12 +8,14 @@ from pgdorm.migrate._cli._parser_opts import (
     CORE_GROUP,
     DEFAULT_APP_OPTIONS,
     DEFAULT_DB_OPTIONS,
+    DEFAULT_RENDER_OPTIONS,
     GROUPS_GROUP,
     AllowBreaking,
     AllowDestructive,
     AppOptions,
     DbOptions,
     ParsedCli,
+    RenderOptions,
     pgdorm_version,
 )
 from pgdorm.migrate._cli._types import (
@@ -254,23 +256,7 @@ def _cmd_migration_render(
             help="Emit rename_table instead of drop+create (format: old_table=new_table).",
         ),
     ] = (),
-    from_empty: Annotated[
-        bool,
-        Parameter(
-            negative="",
-            help="Render an initial migration from an empty schema (no DB connection required).",
-        ),
-    ] = False,
-    offline: Annotated[
-        bool,
-        Parameter(
-            negative="",
-            help=(
-                "Replay committed migrations offline instead of connecting to PostgreSQL "
-                "(live DB remains preferred when PG expression canonicalization is needed)."
-            ),
-        ),
-    ] = False,
+    flags: Annotated[RenderOptions, Parameter(name="*")] = DEFAULT_RENDER_OPTIONS,
     opts: Annotated[AppOptions, Parameter(name="*")] = DEFAULT_APP_OPTIONS,
 ) -> ParsedCli:
     return ParsedCli(
@@ -281,8 +267,10 @@ def _cmd_migration_render(
             var_name=var_name,
             renames=rename,
             rename_tables=rename_table,
-            from_empty=from_empty,
-            offline=offline,
+            no_rename=flags.no_rename,
+            allow_empty=flags.allow_empty,
+            from_empty=flags.from_empty,
+            offline=flags.offline,
         ),
     )
 

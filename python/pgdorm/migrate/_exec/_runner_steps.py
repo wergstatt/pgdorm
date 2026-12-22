@@ -8,8 +8,10 @@ from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
     CrossBoundaryFk,
+    DriftError,
     HistoryDivergenceError,
     MigrationError,
+    SchemaSnapshot,
     cross_boundary_fk_query,
     find_live_cross_boundary_fks,
     parse_cross_boundary_fk_rows,
@@ -23,12 +25,14 @@ from pgdorm.migrate._exec._ledger import (
     is_stale_ledger_error,
     knows_current_layout,
     latest_applied,
+    latest_failed_after,
     list_applied,
     list_applied_and_failed,
 )
 from pgdorm.migrate._exec._policy import (
     DEFAULT_POLICY,
     HazardPolicy,
+    ManagedScope,
     MigrationPolicy,
     MigrationTarget,
     unpack_schema_source,
@@ -36,6 +40,7 @@ from pgdorm.migrate._exec._policy import (
 from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord, MigrationStatusType
 from pgdorm.migrate._exec._step_groups import enforce_hazards
 from pgdorm.migrate._exec._verify import (
+    build_drift_report,
     check_migration_ops_fk_closure,
     resolve_managed_schemas,
     resolve_schema,
@@ -313,6 +318,42 @@ def _filter_pending_to(
             f"Unknown target migration version {to!r}; available: {sorted(known_versions)!r}"
         )
     return [m for m in pending if m.version <= to]
+
+
+async def check_sync_drift(
+    pool: Pool,
+    scope: ManagedScope,
+    live: SchemaSnapshot,
+    latest: MigrationRecord | None,
+) -> bool:
+    """Verify live DB matches ledger; return True when resuming an interrupted SYNC."""
+    report = build_drift_report(scope.target_schema, live, latest, tts=scope.type_tables)
+    if report.in_sync:
+        return False
+    min_id = latest.migration_record_id if latest is not None else 0
+    failed = await latest_failed_after(pool, target_schema=scope.target_schema, min_id=min_id)
+    expected_before = latest.after_snapshot_hash if latest is not None else None
+    if (
+        failed is not None
+        and failed.migration_mode_type_id is MigrationModeType.SYNC
+        and failed.before_snapshot_hash == expected_before
+    ):
+        return True
+    total = len(report.items) + len(report.invalid_indexes) + len(report.unvalidated_constraints)
+    if failed is not None:
+        err_msg = f" ({failed.error_detail})" if failed.error_detail else ""
+        raise DriftError(
+            f"Schema drift detected in {scope.target_schema!r} after failed migration "
+            f"{failed.slug!r}{err_msg} ({total} difference(s)); re-run upgrade_schema() "
+            "or pass policy=MigrationPolicy(allow_drift=True).",
+            report=report,
+        )
+    raise DriftError(
+        f"Out-of-band schema drift detected in {scope.target_schema!r} "
+        f"({total} difference(s)); inspect check_drift() or pass "
+        "policy=MigrationPolicy(allow_drift=True).",
+        report=report,
+    )
 
 
 async def prepare_pending_plans(

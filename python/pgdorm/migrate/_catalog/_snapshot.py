@@ -300,9 +300,17 @@ class UnsafeMigrationError(MigrationError):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class PartitionedIndexSpec:
+    schema: str
+    table: str
+    index: IndexSnapshot
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class DdlAction:
     ddl: RustCompiledDdl
     concurrent_index: tuple[str, str] | None = None
+    partitioned_index: PartitionedIndexSpec | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

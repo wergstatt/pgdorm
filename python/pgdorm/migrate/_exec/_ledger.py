@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from pgdorm._pgdorm import UniqueViolationError
 from pgdorm.migrate._catalog import (
+    HistoryDivergenceError,
     MigrationEventTypeEnum,
     MigrationLockError,
     MigrationModeEnum,
@@ -22,6 +23,7 @@ from pgdorm.migrate._exec._ledger_queries import (
     is_stale_ledger_error,
     knows_current_layout,
     latest_applied,
+    latest_failed_after,
     ledger_fingerprint,
     ledger_tables_exist,
     list_applied,
@@ -64,6 +66,7 @@ __all__ = [
     "is_stale_ledger_error",
     "knows_current_layout",
     "latest_applied",
+    "latest_failed_after",
     "ledger_fingerprint",
     "ledger_tables_exist",
     "list_applied",
@@ -159,7 +162,7 @@ async def acquire_running(
     parent_version: str | None,
     start_detail: str,
     lease_seconds: int = 300,
-    steal_expired_lease: bool = True,
+    verify_parent: bool = False,
 ) -> int:
     """Reclaim an expired lease, insert the RUNNING row and its START event in one round trip."""
     await ensure_pgdorm_schema(pool)
@@ -179,15 +182,32 @@ async def acquire_running(
     )
     try:
         async with pool.pipeline() as pipe:
-            if steal_expired_lease:  # pragma: no branch - enabled by default for PgBouncer safety
-                pipe.add(steal)
+            pipe.add(steal)
             inserted = pipe.add(insert(MigrationRecord).values(row).returning(MigrationRecord))
             pipe.add(_event_insert(MigrationEventTypeEnum.START, start_detail))
+            latest_h = (
+                pipe.add(_applied_query(target_schema, desc=True).limit(1))
+                if verify_parent
+                else None
+            )
     except UniqueViolationError as exc:
         raise MigrationLockError(
             f"Another migration is currently running for schema {target_schema!r}"
         ) from exc
-    return inserted.one().migration_record_id
+    record_id = inserted.one().migration_record_id
+    if latest_h is not None:
+        actual = latest_h.one_or_none()
+        actual_ver = actual.version if actual is not None else None
+        if actual_ver != parent_version:
+            detail = (
+                f"Concurrent migration changed {target_schema!r} head from "
+                f"{parent_version!r} to {actual_ver!r} before lock acquisition"
+            )
+            await fail_migration(
+                pool, migration_record_id=record_id, duration_ms=0, error_detail=detail
+            )
+            raise HistoryDivergenceError(f"{detail}; re-read history and retry.")
+    return record_id
 
 
 def _enqueue_step_record(pipe: Pipeline, record: StepRecordEvent) -> None:
@@ -231,8 +251,12 @@ async def record_step_with_lease(
 ) -> None:
     """Renew lease and record an applied step + STEP_OK event in one round trip."""
     async with pool.pipeline() as pipe:
-        pipe.add(_renew_lease_query(record.migration_record_id, lease_seconds))
+        h_renew = pipe.add(_renew_lease_query(record.migration_record_id, lease_seconds))
         _enqueue_step_record(pipe, record)
+    if h_renew.rows_affected == 0:
+        raise MigrationLockError(
+            f"Migration lease for record {record.migration_record_id} was lost or reclaimed"
+        )
 
 
 async def complete_migration(
@@ -256,7 +280,10 @@ async def complete_migration(
             locked_by=None,
             lease_expires_at=None,
         )
-        .where(MigrationRecord.migration_record_id == migration_record_id)
+        .where(
+            (MigrationRecord.migration_record_id == migration_record_id)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
+        )
         .returning(MigrationRecord)
     )
     async with pool.pipeline() as pipe:
@@ -269,7 +296,12 @@ async def complete_migration(
                 duration_ms=duration_ms,
             )
         )
-    return done.one()
+    rec = done.one_or_none()
+    if rec is None:
+        raise MigrationLockError(
+            f"Migration lease for record {migration_record_id} was lost before completion"
+        )
+    return rec
 
 
 async def fail_migration(

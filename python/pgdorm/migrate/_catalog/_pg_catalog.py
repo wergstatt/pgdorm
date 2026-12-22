@@ -188,3 +188,17 @@ class PgDescription(Table, schema="pg_catalog", read_only=True):
     classoid: Col[int] = col()
     objsubid: Col[Int4] = col()
     description: Col[str] = col()
+
+
+class PgInherits(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_inherits`."""
+
+    inhrelid: Col[int] = col()
+    inhparent: Col[int] = col()
+
+
+class PgStatProgressCreateIndex(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_stat_progress_create_index`."""
+
+    pid: Col[int] = col()
+    index_relid: Col[int] = col()

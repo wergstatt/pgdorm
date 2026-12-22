@@ -214,7 +214,24 @@ class AddUnique(_TableOp):
         object.__setattr__(self, "using_index", using_index)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.unique.name, self._table_str())
+        out = list(ident_len_hazards(self.unique.name, self._table_str()))
+        if self.transactional_only and not is_new_table:
+            out.append(
+                MigrationHazard(
+                    level=HazardLevel.LOCK_SENSITIVE,
+                    code="partitioned_unique_lock",
+                    table=self._table_str(),
+                    message=(
+                        f"Adding UNIQUE constraint {self.unique.name!r} to an existing "
+                        "partitioned table cannot use ADD CONSTRAINT ... USING INDEX and "
+                        "locks partitions during index build."
+                    ),
+                    suggestion=(
+                        "Pre-build per-partition unique indexes or schedule during low traffic."
+                    ),
+                )
+            )
+        return tuple(out)
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
@@ -282,7 +299,12 @@ class AddUnique(_TableOp):
         ddl = RustCompiledDdl.add_unique(
             eff, bare, uq.name, list(uq.columns), nulls_not_distinct=uq.nulls_not_distinct
         )
-        return (self._step(ddl, f"Add UNIQUE constraint {uq.name}"),)
+        step_hazard = (
+            HazardLevel.LOCK_SENSITIVE
+            if (self.transactional_only and not ctx.is_new_table)
+            else HazardLevel.SAFE
+        )
+        return (self._step(ddl, f"Add UNIQUE constraint {uq.name}", hazard=step_hazard),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

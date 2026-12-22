@@ -179,12 +179,13 @@ def test_create_index_coercion_storage_params_include_where_and_requires() -> No
 
 
 @pytest.mark.parametrize(
-    ("online", "is_new_table", "partitioned", "expect_concurrent"),
+    ("online", "is_new_table", "partitioned", "expect_concurrent", "expect_part_online"),
     [
-        pytest.param(True, False, False, True, id="online-existing-unpartitioned"),
-        pytest.param(False, False, False, False, id="offline-existing"),
-        pytest.param(True, True, False, False, id="online-new-table"),
-        pytest.param(True, False, True, False, id="online-partitioned"),
+        pytest.param(True, False, False, True, False, id="online-existing-unpartitioned"),
+        pytest.param(False, False, False, False, False, id="offline-existing"),
+        pytest.param(True, True, False, False, False, id="online-new-table"),
+        pytest.param(True, False, True, False, True, id="online-partitioned"),
+        pytest.param(False, False, True, False, False, id="offline-partitioned"),
     ],
 )
 def test_create_index_concurrency_lock_and_action_matrix(
@@ -192,6 +193,7 @@ def test_create_index_concurrency_lock_and_action_matrix(
     is_new_table: bool,
     partitioned: bool,
     expect_concurrent: bool,
+    expect_part_online: bool,
 ) -> None:
     ci = pgm.CreateIndex(
         table="app.item",
@@ -204,14 +206,20 @@ def test_create_index_concurrency_lock_and_action_matrix(
     plan = pgm.compile_plan(ops, schema="app", online=online)
     step = plan.steps[-1]
     assert isinstance(step.action, DdlAction)
-    assert step.transactional is (not expect_concurrent)
-    assert step.lock_mode is (
-        pgm.LockMode.SHARE_UPDATE_EXCLUSIVE if expect_concurrent else pgm.LockMode.SHARE
+    non_tx = expect_concurrent or expect_part_online
+    assert step.transactional is (not non_tx)
+    assert step.lock_mode is (pgm.LockMode.SHARE_UPDATE_EXCLUSIVE if non_tx else pgm.LockMode.SHARE)
+    expected_hazard = (
+        pgm.HazardLevel.LOCK_SENSITIVE
+        if (partitioned and not is_new_table and not online)
+        else pgm.HazardLevel.SAFE
     )
-    assert step.hazard_level is pgm.HazardLevel.SAFE
+    assert step.hazard_level is expected_hazard
     assert step.action.concurrent_index == (("app", "ix_item_code") if expect_concurrent else None)
+    assert (step.action.partitioned_index is not None) is expect_part_online
     assert step.sql is not None
     assert ("CONCURRENTLY" in step.sql) is expect_concurrent
+    assert ("ON ONLY" in step.sql) is expect_part_online
 
 
 @pytest.mark.parametrize(

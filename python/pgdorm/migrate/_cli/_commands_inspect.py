@@ -47,8 +47,19 @@ def write_migration_file(
 
 
 def render_migration_output(plan: MigrationPlan, cmd: RenderCmd) -> CmdResult:
-    rendered = render_python_migration(plan, var_name=cmd.var_name)
     hints = format_rename_hints(plan.ops, current=plan.current_snapshot)
+    if hints and not cmd.no_rename:
+        raise MigrationError(
+            "Possible rename(s) detected; re-run with --rename / --rename-table to preserve data, "
+            f"or pass --no-rename to confirm DROP + ADD.{hints}"
+        )
+    if plan.is_empty and cmd.out_dir is not None and not cmd.allow_empty:
+        return CmdResult(
+            output=(
+                "No schema changes detected (pass --allow-empty to write an empty migration file)."
+            )
+        )
+    rendered = render_python_migration(plan, var_name=cmd.var_name)
     return write_migration_file(cmd.out_dir, plan.slug, rendered, ext=".py", suffix=hints)
 
 

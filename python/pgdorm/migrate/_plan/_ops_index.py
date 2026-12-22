@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog import (
     LockMode,
     MigrationHazard,
     MigrationStep,
+    PartitionedIndexSpec,
     SchemaSnapshot,
     clamp_pg_ident,
     normalize_sql_expr,
@@ -159,15 +160,29 @@ class CreateIndex(_TableOp):
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self._table_str(), ctx.schema)
         idx = self.index
+        if self.partitioned and not ctx.is_new_table and ctx.online:
+            only_ddl = RustCompiledDdl.create_index(
+                index_ddl_spec(eff, bare, idx, concurrently=False, only=True)
+            )
+            step = self._step(
+                only_ddl,
+                f"Create partitioned index {idx.name} on {bare} online",
+                transactional=False,
+                lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
+            )
+            spec = PartitionedIndexSpec(schema=eff, table=bare, index=idx)
+            return (replace(step, action=DdlAction(ddl=only_ddl, partitioned_index=spec)),)
         use_concurrent = ctx.online and not ctx.is_new_table and not self.partitioned
         ddl = RustCompiledDdl.create_index(
             index_ddl_spec(eff, bare, idx, concurrently=use_concurrent)
         )
+        part_blocking = self.partitioned and not ctx.is_new_table and not ctx.online
         step = self._step(
             ddl,
             f"Create index {idx.name} on {bare}",
             transactional=not use_concurrent,
             lock=LockMode.SHARE_UPDATE_EXCLUSIVE if use_concurrent else LockMode.SHARE,
+            hazard=HazardLevel.LOCK_SENSITIVE if part_blocking else HazardLevel.SAFE,
         )
         if use_concurrent:
             step = replace(step, action=DdlAction(ddl=ddl, concurrent_index=(eff, idx.name)))

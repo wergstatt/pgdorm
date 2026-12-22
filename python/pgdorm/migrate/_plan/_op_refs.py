@@ -294,7 +294,12 @@ def fk_spec(fk: FkSnapshot) -> DdlFkSpec:
 
 
 def index_ddl_spec(
-    schema: str, table: str, idx: IndexSnapshot, *, concurrently: bool = False
+    schema: str,
+    table: str,
+    idx: IndexSnapshot,
+    *,
+    concurrently: bool = False,
+    only: bool = False,
 ) -> CreateIndexDdlSpec:
     opclasses = index_opclasses(idx)
     for oc in opclasses:
@@ -310,6 +315,7 @@ def index_ddl_spec(
         unique=idx.unique,
         nulls_not_distinct=idx.nulls_not_distinct,
         concurrently=concurrently,
+        only=only,
         where_sql=idx.where_sql,
         column_orders=list(idx.column_orders) or None,
         using=idx.using,

@@ -36,7 +36,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
 from pgdorm.migrate._catalog._pooler import as_int, pooler_search_path
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.migrate._catalog._sql_norm import is_builtin_pg_type, normalize_sql_expr
-from pgdorm.query import func, select
+from pgdorm.query import Select, func, select, select_expr
 from pgdorm.runtime import PipeHandle, Pipeline, Pool, Transaction, TxOptions
 
 __all__ = [
@@ -89,9 +89,10 @@ def _enqueue_table_policy_canon(
 
 
 async def _probe_existing_catalog(
-    tx: Transaction, all_schemas: Sequence[str]
+    tx: Transaction, all_schemas: Sequence[str], *, lock_q: Select[tuple[object]]
 ) -> KnownExistingCatalog:
     async with tx.pipeline(commit=False) as probe:
+        probe.add(lock_q)
         h_ns = probe.add(
             select(PgNamespace)
             .columns(PgNamespace.nspname)
@@ -128,13 +129,20 @@ async def _run_policy_canon_tx(
     *,
     known_existing: KnownExistingCatalog | None = None,
 ) -> None:
+    lock_q = select_expr(
+        func("pg_advisory_xact_lock", func("hashtext", "pgdorm:policy_canon"))
+    ).allow_unprobeable(
+        reason="serializes rolled-back policy canonicalization stubs across workers"
+    )
     async with pool.transaction(TxOptions(local_settings=pooler_search_path(pool))) as tx:
         existing = (
             known_existing
             if known_existing is not None
-            else await _probe_existing_catalog(tx, all_schemas)
+            else await _probe_existing_catalog(tx, all_schemas, lock_q=lock_q)
         )
         async with tx.pipeline(commit=False) as pipe:
+            if known_existing is not None:
+                pipe.add(lock_q)
             _enqueue_policy_stubs(pipe, desired, all_schemas, existing)
             handles.extend(
                 (tname, _enqueue_table_policy_canon(pipe, tbl)) for tname, tbl in policy_targets

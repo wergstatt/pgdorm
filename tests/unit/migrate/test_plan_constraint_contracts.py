@@ -197,12 +197,12 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             pgm.AddUnique(table="app.item", unique=_SAMPLE_UQ, transactional_only=True),
             True,
             False,
-            (),
+            ((pgm.HazardLevel.LOCK_SENSITIVE, "partitioned_unique_lock", "app.item"),),
             (
                 (
                     "add_unique",
                     pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgm.HazardLevel.LOCK_SENSITIVE,
                     False,
                     False,
                     True,

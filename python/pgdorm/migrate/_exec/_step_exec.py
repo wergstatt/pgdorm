@@ -1,10 +1,13 @@
 """Plan execution orchestrator with lock-timeout retry, lease renewal, and step resumption."""
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from types import TracebackType
+from typing import Self
 
-from pgdorm._pgdorm import PostgresError
+from pgdorm._pgdorm import PoolTimeoutError, PostgresError
 from pgdorm.migrate._catalog import (
     LockPolicy,
     MigrationEventTypeEnum,
@@ -21,6 +24,7 @@ from pgdorm.migrate._exec._batch import (
 )
 from pgdorm.migrate._exec._ledger import (
     ACTIVE_LEASE,
+    _renew_lease_query,
     acquire_running,
     complete_migration,
     fail_migration,
@@ -53,6 +57,55 @@ __all__ = [
     "execute_plan",
     "execute_step",
 ]
+
+
+class _LeaseHeartbeat:
+    """Periodic background lease renewer for long-running migration steps (`max_size > 1`)."""
+
+    __slots__ = ("_interval", "_lease_seconds", "_pool", "_record_id", "_task", "stolen")
+
+    def __init__(self, pool: Pool, migration_record_id: int, lease_seconds: int) -> None:
+        self._pool = pool
+        self._record_id = migration_record_id
+        self._lease_seconds = lease_seconds
+        self._interval = max(0.25, lease_seconds / 3.0)
+        self._task: asyncio.Task[None] | None = None
+        self.stolen = False
+
+    async def _loop(self) -> None:
+        while True:
+            await asyncio.sleep(self._interval)
+            try:
+                affected = await self._pool.execute(
+                    _renew_lease_query(self._record_id, self._lease_seconds)
+                )
+            except PoolTimeoutError:
+                continue
+            if affected == 0:
+                self.stolen = True
+                return
+
+    def check_alive(self) -> None:
+        if self.stolen:
+            raise MigrationLockError(
+                f"Migration lease for record {self._record_id} was lost or reclaimed"
+            )
+
+    async def __aenter__(self) -> Self:
+        if self._lease_seconds > 0 and self._pool.stats().max_size > 1:
+            self._task = asyncio.create_task(self._loop())
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
 
 
 async def _record_step_failure(
@@ -95,15 +148,18 @@ async def _run_tx_group(
         t0 = time.monotonic()
         failed_step_ref = [group[0]]
         try:
-            async with pool.transaction(
-                TxOptions(
-                    local_settings={
-                        "lock_timeout": lock_policy.lock_timeout,
-                        "statement_timeout": lock_policy.statement_timeout,
-                        **pooler_search_path(pool),
-                    }
-                )
-            ) as tx:
+            async with (
+                _LeaseHeartbeat(pool, migration_record_id, lock_policy.lease_seconds) as hb,
+                pool.transaction(
+                    TxOptions(
+                        local_settings={
+                            "lock_timeout": lock_policy.lock_timeout,
+                            "statement_timeout": lock_policy.statement_timeout,
+                            **pooler_search_path(pool),
+                        }
+                    )
+                ) as tx,
+            ):
                 await run_steps_committed(
                     tx,
                     group,
@@ -113,6 +169,7 @@ async def _run_tx_group(
                     pre_commit=pre_commit,
                     failed_step_ref=failed_step_ref,
                 )
+                hb.check_alive()
         except BaseException as exc:
             is_lock = (
                 isinstance(exc, PostgresError) and exc.sqlstate == _LOCK_NOT_AVAILABLE_SQLSTATE
@@ -151,7 +208,9 @@ async def _run_non_tx_step(
     t0 = time.monotonic()
     token = ACTIVE_LEASE.set((migration_record_id, lease_seconds))
     try:
-        await execute_step(pool, step, known_invalid_indexes=known_invalid_indexes)
+        async with _LeaseHeartbeat(pool, migration_record_id, lease_seconds) as hb:
+            await execute_step(pool, step, known_invalid_indexes=known_invalid_indexes)
+        hb.check_alive()
         await record_step_with_lease(
             pool,
             record=StepRecordEvent(
@@ -253,6 +312,7 @@ async def execute_plan(
         parent_version=spec.parent_version,
         start_detail=f"Starting {spec.mode.name.lower()} migration {plan.slug} ({plan.title})",
         lease_seconds=policy.lock_policy.lease_seconds,
+        verify_parent=True,
     )
     live_after: SchemaSnapshot | None = None
     try:

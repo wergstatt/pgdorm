@@ -110,6 +110,8 @@ class RenderCmd:
     var_name: str | None
     renames: tuple[str, ...] = ()
     rename_tables: tuple[str, ...] = ()
+    no_rename: bool = False
+    allow_empty: bool = False
     from_empty: bool = False
     offline: bool = False
 

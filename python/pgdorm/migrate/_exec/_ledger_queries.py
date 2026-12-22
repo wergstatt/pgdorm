@@ -147,6 +147,19 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
             init_pipe._add_compiled(
                 ddl_as_query(RustCompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True))
             )
+            h_layout_tbl = init_pipe.add(
+                select(PgClass)
+                .columns(PgClass.relname)
+                .join(PgNamespace)
+                .where(
+                    (PgNamespace.nspname == PGDORM_SCHEMA) & (PgClass.relname == "ledger_layout")
+                )
+            )
+        if h_layout_tbl.one_or_none() is not None:
+            stamp_row = await tx.one_or_none(select(LedgerLayout))
+            if stamp_row is not None and stamp_row.fingerprint == ledger_fingerprint():
+                remember_current_layout(pool)
+                return
         live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
         ops = diff_snapshots(live, desired)
         async with tx.pipeline(commit=True) as apply_pipe:
@@ -205,6 +218,23 @@ async def latest_applied(pool: ReadPool, *, target_schema: str) -> MigrationReco
     return await read_ledger(
         pool, lambda: pool.one_or_none(_applied_query(target_schema, desc=True).limit(1)), None
     )
+
+
+async def latest_failed_after(
+    pool: ReadPool, *, target_schema: str, min_id: int
+) -> MigrationRecord | None:
+    """Return the most recent FAILED ledger row for `target_schema` after `min_id`."""
+    query = (
+        select(MigrationRecord)
+        .where(
+            (MigrationRecord.target_schema == target_schema)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.FAILED)
+            & (MigrationRecord.migration_record_id > min_id)
+        )
+        .order_by(MigrationRecord.migration_record_id.desc())
+        .limit(1)
+    )
+    return await read_ledger(pool, lambda: pool.one_or_none(query), None)
 
 
 async def list_applied(pool: ReadPool, *, target_schema: str) -> list[MigrationRecord]:

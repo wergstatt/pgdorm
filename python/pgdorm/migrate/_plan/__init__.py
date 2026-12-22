@@ -19,6 +19,7 @@ from pgdorm.migrate._plan._manifest import (
     render_python_migration,
     verify_migration_chain,
 )
+from pgdorm.migrate._plan._op_refs import index_ddl_spec
 from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
@@ -189,6 +190,7 @@ __all__ = [
     "format_migration_slug",
     "format_migration_version",
     "format_rename_hints",
+    "index_ddl_spec",
     "new_migration_version",
     "next_migration_version_after",
     "normalize_migration_ops",

@@ -122,3 +122,43 @@ type AllowDestructive = Annotated[
     bool, Parameter(negative="", help="Permit DESTRUCTIVE operations.")
 ]
 type AllowBreaking = Annotated[bool, Parameter(negative="", help="Permit BREAKING operations.")]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RenderOptions:
+    no_rename: Annotated[
+        bool,
+        Parameter(
+            name="--no-rename",
+            negative="",
+            help="Confirm DROP + ADD when rename candidates are detected.",
+        ),
+    ] = False
+    allow_empty: Annotated[
+        bool,
+        Parameter(
+            name="--allow-empty",
+            negative="",
+            help="Write an empty migration file even when no schema changes are detected.",
+        ),
+    ] = False
+    from_empty: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help="Render an initial migration from an empty schema (no DB connection required).",
+        ),
+    ] = False
+    offline: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help=(
+                "Replay committed migrations offline instead of connecting to PostgreSQL "
+                "(live DB remains preferred when PG expression canonicalization is needed)."
+            ),
+        ),
+    ] = False
+
+
+DEFAULT_RENDER_OPTIONS = RenderOptions()

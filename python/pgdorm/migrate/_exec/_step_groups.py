@@ -4,15 +4,11 @@ from collections.abc import Awaitable, Callable
 from typing import assert_never
 from typing import cast as typing_cast
 
-from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._catalog import (
     DdlAction,
     HazardLevel,
     MigrationError,
     MigrationStep,
-    PgClass,
-    PgIndex,
-    PgNamespace,
     PythonAction,
     QueryAction,
     UnsafeMigrationError,
@@ -24,32 +20,14 @@ from pgdorm.migrate._exec._batch import (
     run_idempotent_create_role,
     run_idempotent_not_null,
 )
+from pgdorm.migrate._exec._partition_index import (
+    drop_invalid_concurrent_index,
+    execute_online_partitioned_index,
+)
 from pgdorm.migrate._plan import MigrationPlan
-from pgdorm.query import select
 from pgdorm.runtime import Pool, Transaction
 
 type StepGroup = tuple[bool, list[tuple[int, MigrationStep]]]
-
-
-async def _drop_invalid_concurrent_index(
-    conn: Pool | Transaction,
-    schema: str,
-    index_name: str,
-    *,
-    known_invalid_indexes: frozenset[tuple[str, str]] | None = None,
-) -> None:
-    """Drop a leftover `INVALID` index before `CREATE INDEX CONCURRENTLY IF NOT EXISTS`."""
-    if known_invalid_indexes is not None and (schema, index_name) not in known_invalid_indexes:
-        return
-    row = await conn.one_or_none(
-        select(PgIndex)
-        .columns(PgIndex.indisvalid)
-        .join(PgClass, via=PgIndex.indexrelid)
-        .join(PgNamespace)
-        .where((PgNamespace.nspname == schema) & (PgClass.relname == index_name))
-    )
-    if row is not None and not row[0]:
-        await conn._execute_ddl(RustCompiledDdl.drop_index(schema, index_name, concurrently=True))
 
 
 async def _execute_ddl_step(
@@ -59,8 +37,11 @@ async def _execute_ddl_step(
     *,
     known_invalid_indexes: frozenset[tuple[str, str]] | None = None,
 ) -> None:
+    if action.partitioned_index is not None:
+        await execute_online_partitioned_index(conn, action.ddl, action.partitioned_index)
+        return
     if action.concurrent_index is not None:
-        await _drop_invalid_concurrent_index(
+        await drop_invalid_concurrent_index(
             conn, *action.concurrent_index, known_invalid_indexes=known_invalid_indexes
         )
     skipped = SKIPPED_NN_CONSTRAINTS.get()

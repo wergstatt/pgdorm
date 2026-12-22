@@ -6,7 +6,6 @@ from typing import overload
 
 from pgdorm.migrate._catalog import (
     CrossBoundaryFk,
-    DriftError,
     DriftReport,
     HistoryDivergenceError,
     MigrationError,
@@ -44,6 +43,7 @@ from pgdorm.migrate._exec._runner_steps import (
     _load_failed_steps_if_needed,
     _Unset,
     _with_before_hash,
+    check_sync_drift,
     prepare_pending_plans,
 )
 from pgdorm.migrate._exec._schema import MigrationRecord
@@ -254,25 +254,14 @@ async def sync_schema(
     latest_loaded = False
     live_violations: tuple[CrossBoundaryFk, ...] | None = None
     skip_fk = not live.tables and not scope.ignore_tables
+    resumed_failed_sync = False
     if not policy.allow_drift:
         latest_rows, live_violations = await _fetch_records_and_fks(
             pool, scope.target_schema, managed, skip_fk=skip_fk, latest_only=True
         )
         latest = latest_rows[0] if latest_rows else None
         latest_loaded = True
-        report = build_drift_report(scope.target_schema, live, latest, tts=scope.type_tables)
-        if not report.in_sync:
-            total = (
-                len(report.items)
-                + len(report.invalid_indexes)
-                + len(report.unvalidated_constraints)
-            )
-            raise DriftError(
-                f"Out-of-band schema drift detected in {scope.target_schema!r} "
-                f"({total} difference(s)); inspect check_drift() or pass "
-                "policy=MigrationPolicy(allow_drift=True).",
-                report=report,
-            )
+        resumed_failed_sync = await check_sync_drift(pool, scope, live, latest)
     plan_scope = replace(scope, known_invalid_indexes=snapshot_invalid_index_keys(live))
     plan = await plan_with_snapshot(
         pool,
@@ -282,7 +271,7 @@ async def sync_schema(
         before_snapshot=live,
         live_violations=live_violations,
     )
-    if plan.is_empty:
+    if plan.is_empty and not resumed_failed_sync:
         return None
     if not latest_loaded:
         latest = await latest_applied(pool, target_schema=scope.target_schema)
@@ -423,6 +412,7 @@ async def baseline_schema(
         mode=MigrationModeEnum.BASELINE,
         parent_version=None,
         start_detail=f"Baselining schema {scope.target_schema!r} at {ver!r}",
+        verify_parent=True,
     )
     return await complete_migration(
         pool,

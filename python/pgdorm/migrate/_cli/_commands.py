@@ -157,9 +157,21 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         }
         for r in applied
     ]
-    return CmdResult(
-        output=_fmt_out(ctx.as_json, rows_payload, f"Applied {len(applied)} migration(s).")
-    )
+    text = f"Applied {len(applied)} migration(s)."
+    if not applied and not ctx.as_json and ctx.app.tables:
+        unrendered = await plan_migration(
+            ctx.pool,
+            ctx.app._schema_source(),
+            schema=ctx.schema,
+            title="check",
+            policy=policy,
+        )
+        if not unrendered.is_empty:
+            text += (
+                f"\nHint: {len(unrendered.ops)} unrendered model change(s) detected vs live DB — "
+                "run 'pgdorm migration render --title ...' first."
+            )
+    return CmdResult(output=_fmt_out(ctx.as_json, rows_payload, text))
 
 
 async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:

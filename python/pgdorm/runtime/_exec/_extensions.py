@@ -20,7 +20,8 @@ from pgdorm.model import (
     order_tables_for_ddl,
     required_extension_specs,
 )
-from pgdorm.query._internal import compile_type_table_seed
+from pgdorm.query import func, select_expr
+from pgdorm.query._internal import compile_statement, compile_type_table_seed
 from pgdorm.runtime._exec._tx import Transaction
 
 
@@ -189,6 +190,16 @@ def build_create_all_batch(
         if sch not in created_schemas:
             batch.add(RustCompiledDdl.create_schema(sch, if_not_exists=True))
             created_schemas.add(sch)
+    if created_schemas or extensions or required_extension_specs(ordered):
+        lock_q = compile_statement(
+            select_expr(
+                func("pg_advisory_xact_lock", func("hashtext", "pgdorm:schema_ext_bootstrap"))
+            ).allow_unprobeable(
+                reason="serializes CREATE SCHEMA/EXTENSION IF NOT EXISTS across concurrent workers"
+            ),
+            search_path=search_path,
+        )
+        batch.queries.insert(0, lock_q)
     deferred_by_table: dict[int, set[str | None]] = {}
     for tbl, fk in deferred_fks:  # pragma: no cover - cyclic FK deferral
         deferred_by_table.setdefault(id(tbl), set()).add(fk.name)
