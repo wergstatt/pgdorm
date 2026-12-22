@@ -107,13 +107,37 @@ def validate_required_target_cols(
         )
 
 
-def table_present_cols(table: type[Table], instances: Sequence[Table]) -> frozenset[str]:
+def table_supplied_cols(instances: Sequence[Table]) -> frozenset[str]:
+    src_cls = type(instances[0])
+    first_mask = instances[0]._pg_supplied_mask
+    if any(type(r) is not src_cls or r._pg_supplied_mask != first_mask for r in instances[1:]):
+        raise QueryBuildError(
+            f"insert_many({src_cls.__name__}, ...).on_conflict_do_update(by_name=True) requires "
+            "every row to supply the same set of columns (found heterogeneous supplied sets); "
+            "pass explicit update_cols=... or normalize row construction."
+        )
     return frozenset(
         name
-        for idx, name in enumerate(table.__pg_column_order__)
-        if (c := table.__pg_columns__[name]).generated is None
-        and not all(is_col_omitted(r, idx, c, getattr(r, c.slot_name)) for r in instances)
+        for name, bit in src_cls.__pg_col_bits__.items()
+        if src_cls.__pg_columns__[name].generated is None and (first_mask & bit)
     )
+
+
+def plan_supplied_cols(source: PlanSource, source_cols: frozenset[str]) -> frozenset[str]:
+    match source:
+        case TableRows(rows=rows):
+            return table_supplied_cols(rows) & source_cols
+        case MappingRows(rows=rows):
+            first_keys = frozenset(rows[0])
+            if any(frozenset(r) != first_keys for r in rows[1:]):
+                raise QueryBuildError(
+                    "insert_many(..., by_name=True).on_conflict_do_update(by_name=True) requires "
+                    "every mapping row to have the same key set (found heterogeneous keys); "
+                    "pass explicit update_cols=... or normalize input mappings."
+                )
+            return source_cols
+        case _:
+            return source_cols
 
 
 def col_belongs_to_table(table: type[Table], col: ColBase) -> bool:

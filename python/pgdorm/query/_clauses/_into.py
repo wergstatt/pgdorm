@@ -3,8 +3,9 @@ import typing
 from collections.abc import Sequence
 from dataclasses import replace
 
+from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import JoinKind
-from pgdorm.model import ColBase, QueryBuildError
+from pgdorm.model import ColBase, ExprBase, QueryBuildError
 from pgdorm.query._clauses._into_nested import (
     _bind_collection_field,
     _build_node,
@@ -14,6 +15,7 @@ from pgdorm.query._clauses._into_nested import (
 from pgdorm.query._clauses._into_targets import (
     _BoundSource,
     _is_kw_only,
+    _is_optional_hint,
     _PlanField,
     _PlanLeaf,
     _PlanNode,
@@ -29,6 +31,7 @@ from pgdorm.query._clauses._joins import (
     TableSource,
     UsingJoin,
 )
+from pgdorm.query._clauses._projection import SelectedCols, SelectedExprs
 
 
 def resolve_into(
@@ -227,7 +230,7 @@ def resolve_projected_into(
         leaf_pg_types=[None] * base_count,
         field_getter=field_getter,
     )
-    hints = typing.get_type_hints(model)
+    hints = typing.get_type_hints(model, include_extras=True)
     used_projected: set[str] = set()
     used_includes: set[str] = set()
     extra_dto_fields: list[str] = []
@@ -253,8 +256,8 @@ def resolve_projected_into(
                 )
             col_idx, col_desc = hit
             used_projected.add(fname)
-            post = resolve_field_post(col_desc, ann)
-            leaf: _PlanLeaf = (col_idx, post[0], post[1]) if post is not None else col_idx
+            post = resolve_field_post(col_desc, ann, label=f"{model.__name__}.{fname}")
+            leaf: _PlanLeaf = (col_idx, *post) if post is not None else col_idx
             plan_fields.append((fname, leaf))
         else:
             extra_dto_fields.append(fname)
@@ -284,6 +287,105 @@ def resolve_projected_into(
         for inc in includes
     )
     return appended_cols, carrier, updated_includes
+
+
+def _arg_is_guaranteed_non_null(
+    arg: RustExpr,
+    nullable_quals: set[str],
+    non_null_cols: dict[str, frozenset[str]],
+) -> bool:
+    if arg.is_non_null_const():
+        return True
+    if arg.referenced_functions():
+        return False
+    tbls = arg.referenced_tables()
+    cols = arg.referenced_columns()
+    return (
+        len(tbls) == 1
+        and tbls[0] not in nullable_quals
+        and len(cols) == 1
+        and cols[0] in non_null_cols.get(tbls[0], ())
+    )
+
+
+def _expr_touches_outer_null(
+    item: ColBase | ExprBase,
+    nullable_quals: set[str],
+    non_null_cols: dict[str, frozenset[str]],
+) -> str | None:
+    if isinstance(item, ColBase):
+        return item.qualifier if item.qualifier in nullable_quals else None
+    ref_tables = [t for t in item._rust.referenced_tables() if t in nullable_quals]
+    if not ref_tables:
+        return None
+    if item._func is not None:
+        fn = item._func.name.rsplit(".", 1)[-1].lower()
+        if fn == "count":
+            return None
+        if fn == "coalesce" and any(
+            _arg_is_guaranteed_non_null(a, nullable_quals, non_null_cols) for a in item._func.args
+        ):
+            return None
+    return ref_tables[0]
+
+
+def _raise_outer_null_err(model: type[object], field: str, qualifier: str) -> typing.NoReturn:
+    raise QueryBuildError(
+        f"Field {field!r} on {model.__name__} projects from outer-joined table "
+        f"{qualifier!r} and must be typed as optional (| None) or wrapped in pg.coalesce(...)"
+    )
+
+
+def _check_selected_cols_outer(
+    model: type[object],
+    projection: SelectedCols,
+    nullable_quals: set[str],
+    hints: dict[str, object],
+) -> None:
+    for (qual, cname), col_desc in zip(projection.cols, projection.col_descs, strict=True):
+        eff_q = qual or (col_desc.qualifier if col_desc is not None else None)
+        if eff_q in nullable_quals and cname in hints and not _is_optional_hint(hints[cname]):
+            _raise_outer_null_err(model, cname, eff_q)
+
+
+def _check_selected_exprs_outer(
+    model: type[object],
+    projection: SelectedExprs,
+    nullable_quals: set[str],
+    non_null_cols: dict[str, frozenset[str]],
+    hints: dict[str, object],
+) -> None:
+    for (out_name, _), item in zip(projection.meta, projection.raw_items, strict=True):
+        if out_name is None or out_name not in hints or _is_optional_hint(hints[out_name]):
+            continue
+        if (outer_q := _expr_touches_outer_null(item, nullable_quals, non_null_cols)) is not None:
+            _raise_outer_null_err(model, out_name, outer_q)
+
+
+def validate_projected_outer_nullability(
+    model: type[object],
+    source: TableSource,
+    joins: tuple[JoinSpec, ...],
+    projection: SelectedCols | SelectedExprs,
+) -> None:
+    """Reject non-optional DTO fields from outer-joined tables in `.columns(...).into(...)`."""
+    if not joins:
+        return
+    root, joined = _bind_join_sources(source, joins)
+    all_sources = (root, *joined)
+    nullable_quals = {s.qualifier for s in all_sources if s.nullable}
+    if not nullable_quals:
+        return
+    hints = typing.get_type_hints(model, include_extras=True)
+    if isinstance(projection, SelectedCols):
+        _check_selected_cols_outer(model, projection, nullable_quals, hints)
+        return
+    non_null_cols = {
+        s.qualifier: frozenset(n for n, c in s.table.__pg_columns__.items() if not c.nullable)
+        for s in all_sources
+        if not s.nullable
+    }
+    _check_selected_exprs_outer(model, projection, nullable_quals, non_null_cols, hints)
 
 
 def resolve_select_except(

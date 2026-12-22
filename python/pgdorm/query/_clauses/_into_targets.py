@@ -1,4 +1,5 @@
 import dataclasses
+import datetime as dt
 import types
 import typing
 from collections.abc import Mapping
@@ -9,7 +10,8 @@ from typing import Any, Literal
 
 lazy from pydantic import BaseModel, RootModel, TypeAdapter
 
-from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table, TypeTable
+from pgdorm.enums import PgInfinity
+from pgdorm.model import AnyTable, ColBase, Interval, QueryBuildError, Table, TypeTable
 from pgdorm.query._clauses._joins import (
     IncludeSpec,
 )
@@ -46,15 +48,17 @@ def compile_pydantic_tuple_validator(
     return _PydanticTupleValidator(field_order, TypeAdapter(model).validate_python)
 
 
-type PostProcessPair = tuple[type[object] | None, object | None]
+type PostProcessSpec = tuple[type[object] | None, object | None, bool, bool, str | None, str]
 
-type _PlanLeaf = int | tuple[int, type[object] | None, object | None]
+type _PlanLeaf = int | tuple[int, type[object] | None, object | None, bool, bool, str | None, str]
 
 type _PlanTable = tuple[AnyTable, bool, int, int]
 
 type _PlanCollectionTable = tuple[Literal["table"], int, AnyTable, bool, tuple[str, ...]]
 
-type _PlanCollectionDtoField = tuple[str, str, type[object] | None, object | None]
+type _PlanCollectionDtoField = tuple[
+    str, str, type[object] | None, object | None, bool, bool, str | None, str
+]
 
 type _PlanCollectionDto = tuple[
     Literal["dto"], int, type[object], bool, tuple[bool, tuple[_PlanCollectionDtoField, ...]]
@@ -98,55 +102,153 @@ def _is_kw_only(model: type[object]) -> bool:
     return isinstance(getattr(model, "model_fields", None), Mapping)
 
 
-def _is_optional_hint(ann: object) -> bool:
-    if ann is None or ann is object or ann is Any:  # typing-boundary: dynamic untyped annotation
-        return True
-    return typing.get_origin(ann) in (types.UnionType, typing.Union) and type(
-        None
-    ) in typing.get_args(ann)
+_TEMPORAL_PG_TYPES: frozenset[str] = frozenset({"date", "timestamp", "timestamptz", "interval"})
+_TEMPORAL_PY_TYPES = (dt.date, dt.datetime, dt.timedelta, Interval)
 
 
-def _unwrap_type(ann: object) -> tuple[type[object], bool] | None:
-    if typing.get_origin(ann) in (types.UnionType, typing.Union):
-        args = typing.get_args(ann)
-        non_none = [a for a in args if a is not type(None)]
-        if len(non_none) == 1 and isinstance(non_none[0], type):
-            return non_none[0], len(non_none) < len(args)
-        return None
-    return (ann, False) if isinstance(ann, type) else None
-
-
-def _unwrap_enum_annotation(ann: object) -> type[Enum] | None:
-    unwrapped = _unwrap_type(ann)
-    if unwrapped is None:
-        return None
-    cls = unwrapped[0]
-    if issubclass(cls, Enum) and cls not in (Enum, IntEnum, StrEnum, TypeTable):
-        return cls
+def _expand_ann_children(cur: object) -> tuple[object, ...] | None:
+    if isinstance(cur, typing.TypeAliasType):
+        return (cur.__value__,)
+    if (supertype := getattr(cur, "__supertype__", None)) is not None:
+        return (supertype,)
+    origin = typing.get_origin(cur)
+    if origin is typing.Annotated:
+        args = typing.get_args(cur)
+        return (args[0],) if args else ()
+    if origin in (types.UnionType, typing.Union):
+        return typing.get_args(cur)
     return None
 
 
-def resolve_field_post(col: ColBase | None, ann: object) -> PostProcessPair | None:
+def _unwrap_annotation_arms(ann: object) -> tuple[tuple[object, ...], bool, bool]:
+    """Flatten Union/Annotated/TypeAliasType/NewType into `(arms, has_none, is_any)`."""
+    if ann is None:
+        return (), True, True
+    arms: list[object] = []
+    has_none = False
+    is_any = False
+    stack: list[object] = [ann]
+    while stack:
+        cur = stack.pop()
+        if cur is type(None):
+            has_none = True
+        elif cur is object or cur is Any:  # typing-boundary: dynamic untyped annotation
+            is_any = True
+        elif (children := _expand_ann_children(cur)) is not None:
+            stack.extend(reversed(children))
+        else:
+            arms.append(cur)
+    return tuple(arms), has_none, is_any
+
+
+def _is_optional_hint(ann: object) -> bool:
+    _, has_none, is_any = _unwrap_annotation_arms(ann)
+    return has_none or is_any
+
+
+def _unwrap_type(ann: object) -> tuple[type[object], bool] | None:
+    arms, has_none, is_any = _unwrap_annotation_arms(ann)
+    if is_any or len(arms) != 1 or not isinstance(arms[0], type):
+        return None
+    return arms[0], has_none
+
+
+def _unwrap_enum_annotation(ann: object) -> type[Enum] | None:
+    arms, _, is_any = _unwrap_annotation_arms(ann)
+    if is_any:
+        return None
+    enums = [
+        a
+        for a in arms
+        if isinstance(a, type)
+        and issubclass(a, Enum)
+        and a not in (Enum, IntEnum, StrEnum, TypeTable)
+    ]
+    return enums[0] if len(enums) == 1 else None
+
+
+def _resolve_interval_mode(col: ColBase | None, arms: tuple[object, ...]) -> str | None:
+    has_pg_iv = any(a is Interval for a in arms)
+    has_td = any(a is dt.timedelta for a in arms)
+    if has_pg_iv != has_td:
+        return "pg_interval" if has_pg_iv else "timedelta"
+    if has_pg_iv and has_td:
+        return None
+    if col is not None and col.pg_type == "interval":
+        return "pg_interval" if col.is_pg_interval else "timedelta"
+    return None
+
+
+def _resolve_temporal_guards(
+    col: ColBase | None,
+    ann: object,
+    arms: tuple[object, ...],
+    *,
+    is_any: bool,
+) -> tuple[bool, str | None]:
+    col_is_temporal = col is not None and col.pg_type in _TEMPORAL_PG_TYPES
+    if ann is None:
+        reject_inf = col_is_temporal and col is not None and not col.allows_infinity
+        col_iv_mode = (
+            ("pg_interval" if col.is_pg_interval else "timedelta")
+            if col is not None and col.pg_type == "interval"
+            else None
+        )
+        return reject_inf, col_iv_mode
+    if is_any:
+        return False, None
+    allows_inf = any(a is PgInfinity for a in arms)
+    ann_temporal = any(isinstance(a, type) and issubclass(a, _TEMPORAL_PY_TYPES) for a in arms)
+    return (ann_temporal or col_is_temporal) and not allows_inf, _resolve_interval_mode(col, arms)
+
+
+def resolve_field_post(
+    col: ColBase | None, ann: object, *, label: str = ""
+) -> PostProcessSpec | None:
+    arms, has_none, is_any = _unwrap_annotation_arms(ann)
     enum_cls: type[object] | None = _unwrap_enum_annotation(ann)
     if enum_cls is None and col is not None:
         enum_cls = col.enum_type
     type_dec = col.type_decorator if col is not None else None
-    return (enum_cls, type_dec) if (enum_cls is not None or type_dec is not None) else None
+    non_null = ann is not None and not (has_none or is_any)
+    reject_inf, interval_mode = _resolve_temporal_guards(col, ann, arms, is_any=is_any)
+    if not (
+        enum_cls is not None
+        or type_dec is not None
+        or non_null
+        or reject_inf
+        or interval_mode is not None
+    ):
+        return None
+    eff_label = label or (
+        f"{col.qualifier}.{col.name}"
+        if col is not None and col.qualifier
+        else (col.name if col is not None else "")
+    )
+    return (enum_cls, type_dec, non_null, reject_inf, interval_mode, eff_label)
 
 
 def wrap_flat_into_target(
     model: type[object], source_cols: Mapping[str, ColBase | None]
 ) -> type[object]:
-    hints = typing.get_type_hints(model)
+    hints = typing.get_type_hints(model, include_extras=True)
     allowed = set(hints)
     if isinstance(nt_fields := getattr(model, "_fields", None), tuple):
         allowed.update(str(f) for f in nt_fields)
-    posts: dict[str, PostProcessPair] = {}
+    posts: dict[str, PostProcessSpec] = {}
     for name, col in source_cols.items():
-        if name in allowed and (post := resolve_field_post(col, hints.get(name))) is not None:
+        if (
+            name in allowed
+            and (post := resolve_field_post(col, hints.get(name), label=f"{model.__name__}.{name}"))
+            is not None
+        ):
             posts[name] = post
     for fname, ann in hints.items():
-        if fname not in posts and (post := resolve_field_post(None, ann)) is not None:
+        if (
+            fname not in posts
+            and (post := resolve_field_post(None, ann, label=f"{model.__name__}.{fname}"))
+            is not None
+        ):
             posts[fname] = post
     if not posts:
         return model

@@ -2,7 +2,9 @@ from collections.abc import Sequence
 from typing import Literal
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.enums import GroupByKind
 from pgdorm.model import (
+    AnyTable,
     ColBase,
     Expr,
     OrderSpec,
@@ -10,6 +12,7 @@ from pgdorm.model import (
     PgValue,
     QueryBuildError,
 )
+from pgdorm.query._clauses._funcs import GroupBySpec
 from pgdorm.query._clauses._joins import (
     FromSource,
     JoinSpec,
@@ -198,6 +201,78 @@ def _build_raw_seek_predicate(
     return _build_mixed_non_null(keys, forward=forward)
 
 
+def table_has_covered_unique_key(tbl: AnyTable, ordered_cols: set[str]) -> bool:
+    if tbl.__pg_pk_order__ and set(tbl.__pg_pk_order__).issubset(ordered_cols):
+        return True
+    if any(
+        c.unique and not c.nullable and c.name in ordered_cols for c in tbl.__pg_columns__.values()
+    ):
+        return True
+    for uq in tbl.__pg_resolved_uniques__:
+        if set(uq.columns).issubset(ordered_cols) and (
+            uq.nulls_not_distinct or all(not tbl.__pg_columns__[c].nullable for c in uq.columns)
+        ):
+            return True
+    return any(
+        idx.unique
+        and idx.where_sql is None
+        and not any(e is not None for e in idx.exprs)
+        and set(idx.columns).issubset(ordered_cols)
+        and (idx.nulls_not_distinct or all(not tbl.__pg_columns__[c].nullable for c in idx.columns))
+        for idx in tbl.__pg_resolved_indexes__
+    )
+
+
+def _group_by_covered(
+    group_by: tuple[GroupBySpec, ...],
+    keys: Sequence[tuple[ColBase, OrderSpec, SeekCursorVal]],
+) -> bool:
+    if not group_by or any(g.kind is not GroupByKind.EXPR for g in group_by):
+        return False
+    ordered_rust = [col._rust_col() for col, _, _ in keys]
+    ordered_unqual = [RustExpr.column(col.name, None) for col, _, _ in keys]
+    for g in group_by:
+        for grp_set in g.sets:
+            for expr in grp_set:
+                if not any(expr == r for r in ordered_rust) and not any(
+                    expr == u for u in ordered_unqual
+                ):
+                    return False
+    return True
+
+
+def _validate_seek_uniqueness(
+    source: FromSource,
+    keys: Sequence[tuple[ColBase, OrderSpec, SeekCursorVal]],
+    group_by: tuple[GroupBySpec, ...],
+    *,
+    method: str,
+    allow_non_unique_reason: str | None,
+) -> None:
+    if allow_non_unique_reason is not None:
+        if not isinstance(allow_non_unique_reason, str) or not allow_non_unique_reason.strip():
+            raise QueryBuildError(
+                f"Select.{method}(..., allow_non_unique_reason=...) requires a non-empty reason"
+            )
+        return
+    if _group_by_covered(group_by, keys):
+        return
+    if not isinstance(source, TableSource):
+        return
+    tbl = source.table
+    src_qual = source.alias or tbl.__pg_table__
+    ordered_src_cols = {col.name for col, _, _ in keys if col.qualifier == src_qual}
+    if table_has_covered_unique_key(tbl, ordered_src_cols):
+        return
+    pk_hint = f" ({', '.join(tbl.__pg_pk_order__)})" if tbl.__pg_pk_order__ else ""
+    raise QueryBuildError(
+        f"Select.{method}(...) requires .order_by(...) to cover a unique tie-breaker on "
+        f"{tbl.__name__}{pk_hint} (primary key or non-partial NOT NULL/NULLS NOT DISTINCT UNIQUE) "
+        "so keyset pagination cannot silently drop rows on duplicate sort keys; append the "
+        "primary key to .order_by(...) or pass allow_non_unique_reason='...'."
+    )
+
+
 def build_seek_predicate(
     source: FromSource,
     joins: tuple[JoinSpec, ...],
@@ -205,6 +280,8 @@ def build_seek_predicate(
     cursor_vals: tuple[SeekCursorVal, ...],
     *,
     forward: bool,
+    group_by: tuple[GroupBySpec, ...] = (),
+    allow_non_unique_reason: str | None = None,
 ) -> Expr[bool]:
     """Build a sound, index-friendly keyset pagination predicate from `.order_by(...)`."""
     method = "seek_after" if forward else "seek_before"
@@ -216,5 +293,12 @@ def build_seek_predicate(
             f".order_by(...), got {len(cursor_vals)}"
         )
     keys = _resolve_order_keys(source, joins, order_by, cursor_vals, method)
+    _validate_seek_uniqueness(
+        source,
+        keys,
+        group_by,
+        method=method,
+        allow_non_unique_reason=allow_non_unique_reason,
+    )
     pred = _build_raw_seek_predicate(keys, forward=forward)
     return Expr[bool](pred._rust.with_origin("seek_cursor"))

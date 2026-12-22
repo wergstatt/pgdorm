@@ -7,6 +7,7 @@ from pgdorm.query._ast import (
 )
 from pgdorm.query._clauses import (
     compile_pydantic_tuple_validator,
+    table_has_covered_unique_key,
 )
 from pgdorm.query._compile import (
     CopyInPayload,
@@ -50,6 +51,7 @@ __all__ = [
     "prepare_copy_in",
     "registered_prepared_queries",
     "resolve_partition_target",
+    "table_has_covered_unique_key",
     "table_not_null_cols",
     "table_range_cols",
     "target_table_of",

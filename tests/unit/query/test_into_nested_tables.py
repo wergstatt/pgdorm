@@ -308,8 +308,9 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
         plan = getattr(target, "__pg_into_plan__", None)
         assert plan is not None
         assert plan[0] is dto_cls
-        assert set(plan[1]) == {"prefs", "opt_prefs", "audit", "opt_audit"}
-        assert all(dec is not None for _, dec in plan[1].values())
+        assert set(plan[1]) == {"member_profile_id", "prefs", "opt_prefs", "audit", "opt_audit"}
+        assert plan[1]["member_profile_id"][2] is True
+        assert all(plan[1][k][1] is not None for k in ("prefs", "opt_prefs", "audit", "opt_audit"))
 
     # Nested .include(...).into(...) keeps jsonb columns as scalar leaves (not child tables)
     class _ProfileWithNotesModel(BaseModel):

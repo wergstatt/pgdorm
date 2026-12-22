@@ -251,19 +251,39 @@ class SelectClausesMixin(JoinSugarMixin):
     def offset(self, n: int, *, reason: str | None = None) -> Self:
         if isinstance(n, bool) or not isinstance(n, int) or n < 0:
             raise QueryBuildError(f"Select.offset(n) requires a non-negative integer, got {n!r}")
+        if n > 9_223_372_036_854_775_807:
+            raise QueryBuildError(
+                f"Select.offset(n) exceeds PostgreSQL BIGINT max (9223372036854775807), got {n!r}"
+            )
         if reason is not None and not reason.strip():
             raise QueryBuildError("Select.offset(...) requires a non-empty reason when provided")
         return replace(self, _offset=n, _offset_reason=reason)
 
-    def seek_after(self, *cursor_vals: SeekCursorVal) -> Self:
+    def seek_after(
+        self, *cursor_vals: SeekCursorVal, allow_non_unique_reason: str | None = None
+    ) -> Self:
         pred = build_seek_predicate(
-            self._source, self._joins, self._order_by, cursor_vals, forward=True
+            self._source,
+            self._joins,
+            self._order_by,
+            cursor_vals,
+            forward=True,
+            group_by=self._group_by,
+            allow_non_unique_reason=allow_non_unique_reason,
         )
         return self.where(pred)
 
-    def seek_before(self, *cursor_vals: SeekCursorVal) -> Self:
+    def seek_before(
+        self, *cursor_vals: SeekCursorVal, allow_non_unique_reason: str | None = None
+    ) -> Self:
         pred = build_seek_predicate(
-            self._source, self._joins, self._order_by, cursor_vals, forward=False
+            self._source,
+            self._joins,
+            self._order_by,
+            cursor_vals,
+            forward=False,
+            group_by=self._group_by,
+            allow_non_unique_reason=allow_non_unique_reason,
         )
         return self.where(pred)
 

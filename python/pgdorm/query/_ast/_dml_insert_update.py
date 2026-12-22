@@ -35,12 +35,14 @@ from pgdorm.query._clauses import (
     build_insert_by_name,
     build_insert_from_kwargs,
     build_insert_many_plan,
+    ensure_not_bare_sti_root,
     ensure_writable,
     merge_assignments,
+    plan_supplied_cols,
     reject_str_exclude,
     resolve_typed_insert,
     resolve_typed_insert_many,
-    table_present_cols,
+    table_supplied_cols,
     validate_writable_columns,
 )
 
@@ -65,7 +67,7 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
             return None
         if self._supplied_cols is not None:
             return self._supplied_cols
-        return table_present_cols(self._table, (self._instance,))
+        return table_supplied_cols((self._instance,))
 
     @overload
     def values(
@@ -131,7 +133,8 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
             if exclude:
                 raise QueryBuildError("Insert.values(exclude=...) requires by_name=True")
             resolved, supplied = resolve_typed_insert(self._table, instance, overrides=overrides)
-        present = supplied if supplied is not None else table_present_cols(self._table, (resolved,))
+        ensure_not_bare_sti_root(resolved)
+        present = supplied if supplied is not None else table_supplied_cols((resolved,))
         refined = _refine_on_conflict(self._table, self._on_conflict, present)
         return replace(self, _instance=resolved, _supplied_cols=supplied, _on_conflict=refined)
 
@@ -163,8 +166,8 @@ class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]):
 
     def _insert_present_cols(self) -> frozenset[str] | None:
         if self._by_name_plan is not None:
-            return self._by_name_plan.source_cols
-        return table_present_cols(self._table, self._instances) if self._instances else None
+            return plan_supplied_cols(self._by_name_plan.source, self._by_name_plan.source_cols)
+        return table_supplied_cols(self._instances) if self._instances else None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -273,7 +276,10 @@ def _build_insert_many[T: Table](
         return InsertMany(_table=table, _by_name_plan=plan)
     if exclude:
         raise QueryBuildError("insert_many(exclude=...) requires by_name=True")
-    return InsertMany(_table=table, _instances=resolve_typed_insert_many(table, instances))
+    typed_rows = resolve_typed_insert_many(table, instances)
+    for row in typed_rows:
+        ensure_not_bare_sti_root(row)
+    return InsertMany(_table=table, _instances=typed_rows)
 
 
 @overload

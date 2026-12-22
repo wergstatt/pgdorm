@@ -152,12 +152,15 @@ def _bind_collection_field(
             f"{inc.child.table.__name__}"
         )
     col_idx = _record_include_projection(inc, dto_fields, state)
-    child_hints = typing.get_type_hints(elem_cls)
+    child_hints = typing.get_type_hints(elem_cls, include_extras=True)
     field_specs: tuple[_PlanCollectionDtoField, ...] = tuple(
         (
             f,
             (col := inc.child.table.__pg_columns__[f]).pg_type,
-            *(resolve_field_post(col, child_hints.get(f)) or (None, None)),
+            *(
+                resolve_field_post(col, child_hints.get(f), label=f"{elem_cls.__name__}.{f}")
+                or (None, None, False, False, None, "")
+            ),
         )
         for f in dto_fields
     )
@@ -251,11 +254,13 @@ def _bind_scalar_field(
             f"Field {fname!r} on {model.__name__} targets an outer-joined table "
             f"({src.qualifier!r}) and must be typed as optional (| None)"
         )
-    post = resolve_field_post(src.table.__pg_columns__.get(fname), ann)
+    post = resolve_field_post(
+        src.table.__pg_columns__.get(fname), ann, label=f"{model.__name__}.{fname}"
+    )
     idx = len(state.leaf_cols)
     state.leaf_cols.append(col_pair)
     state.leaf_pg_types.append(pg_type)
-    leaf: _PlanLeaf = (idx, post[0], post[1]) if post is not None else idx
+    leaf: _PlanLeaf = (idx, *post) if post is not None else idx
     return (fname, leaf)
 
 
@@ -268,7 +273,7 @@ def _build_node(
     nullable: bool,
     parent_nullable: bool,
 ) -> _PlanNode:
-    hints = typing.get_type_hints(model)
+    hints = typing.get_type_hints(model, include_extras=True)
     leaf_start = len(state.leaf_cols)
     all_sources = (state.root, *state.joined)
     plan_fields: list[_PlanField] = []
@@ -322,7 +327,7 @@ def has_nested_fields(
     source_table: AnyTable,
     includes: tuple[IncludeSpec, ...] = (),
 ) -> bool:
-    hints = typing.get_type_hints(model)
+    hints = typing.get_type_hints(model, include_extras=True)
     for f in fields:
         ann = hints.get(f)
         if _unwrap_nested_model(ann) is not None and not (

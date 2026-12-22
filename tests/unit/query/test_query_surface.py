@@ -187,15 +187,27 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     q_dc = pg.select(Guest).into(GuestSummaryDC)
     q_nt = pg.select(Guest).into(GuestSummaryNT)
     q_bm = pg.select(Guest).columns(Guest.guest_id, Guest.email).into(GuestSummaryBM)
-    email_post = {"email": (None, Guest.email.type_decorator)}
-    assert getattr(hydration_target(q_dc), "__pg_into_plan__", None) == (GuestSummaryDC, email_post)
-    assert getattr(hydration_target(q_nt), "__pg_into_plan__", None) == (GuestSummaryNT, email_post)
-    assert getattr(hydration_target(q_bm), "__pg_into_plan__", None) == (GuestSummaryBM, email_post)
+    for q_m, m_cls in ((q_dc, GuestSummaryDC), (q_nt, GuestSummaryNT), (q_bm, GuestSummaryBM)):
+        m_plan = getattr(hydration_target(q_m), "__pg_into_plan__", None)
+        assert m_plan == (
+            m_cls,
+            {
+                "guest_id": (None, None, True, False, None, f"{m_cls.__name__}.guest_id"),
+                "email": (
+                    None,
+                    Guest.email.type_decorator,
+                    True,
+                    False,
+                    None,
+                    f"{m_cls.__name__}.email",
+                ),
+            },
+        )
     assert hydration_target(pg.select(Guest)) is Guest
     assert hydration_target(pg.select(Guest).columns(Guest.first_name)) is None
     assert getattr(
         hydration_target(pg.select(Guest).columns(Guest.email)), "__pg_tuple_post__", None
-    ) == ((None, Guest.email.type_decorator),)
+    ) == ((None, Guest.email.type_decorator, False, False, None, "guest.email"),)
 
     with pytest.raises(TypeError, match=r"is a pg\.Table"):
         pg.select(Guest).into(Guest)
@@ -212,7 +224,20 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     assert hydration_target(u) is Guest
     assert getattr(
         hydration_target(pg.intersect(s1, s2).into(GuestSummaryDC)), "__pg_into_plan__", None
-    ) == (GuestSummaryDC, email_post)
+    ) == (
+        GuestSummaryDC,
+        {
+            "guest_id": (None, None, True, False, None, "GuestSummaryDC.guest_id"),
+            "email": (
+                None,
+                Guest.email.type_decorator,
+                True,
+                False,
+                None,
+                "GuestSummaryDC.email",
+            ),
+        },
+    )
     assert hydration_target(pg.except_(s1, s_cols)) is None
     assert "UNION" in compile_statement(u).sql
     assert "LIMIT" in compile_statement(u2).sql
@@ -239,7 +264,9 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     assert "SEARCH DEPTH FIRST" in compile_statement(wq).sql
     assert "CYCLE" in compile_statement(wq).sql
     assert hydration_target(wq) is None
-    assert hydration_target(wq.into(GuestSummaryDC)) is GuestSummaryDC
+    wq_into_plan = getattr(hydration_target(wq.into(GuestSummaryDC)), "__pg_into_plan__", None)
+    assert wq_into_plan is not None
+    assert wq_into_plan[0] is GuestSummaryDC
     assert hydration_target(pg.with_(base_cte, query=s1)) is Guest
 
     dml_query = pg.delete(Guest).where(Guest.guest_id == 1)
@@ -275,7 +302,11 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         charge_id: int
         description: str
 
-    assert hydration_target(ins_curr.into(ChargeSummaryDC)) is ChargeSummaryDC
+    charge_plan = getattr(
+        hydration_target(ins_curr.into(ChargeSummaryDC)), "__pg_into_plan__", None
+    )
+    assert charge_plan is not None
+    assert charge_plan[0] is ChargeSummaryDC
     with pytest.raises(pg.QueryBuildError, match="do not exist on Charge"):
         ins_curr.into(GuestSummaryDC)
 

@@ -191,7 +191,9 @@ pub(super) fn parse_collection_field(
         let f_tup = item.cast::<PyTuple>()?;
         let fname_str: String = f_tup.get_item(0)?.extract()?;
         let pg_ty: String = f_tup.get_item(1)?.extract()?;
-        let post = if f_tup.len() == 4 {
+        let post = if f_tup.len() == 8 {
+            ColPostProcess::from_extended_tuple(f_tup, 2)?
+        } else if f_tup.len() == 4 {
             ColPostProcess::from_pair(&f_tup.get_item(2)?, &f_tup.get_item(3)?)
         } else {
             ColPostProcess::from_col_desc(&f_tup.get_item(2)?)?

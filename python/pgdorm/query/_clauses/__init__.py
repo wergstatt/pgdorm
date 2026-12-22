@@ -19,8 +19,9 @@ from pgdorm.query._clauses._by_name_merge import (
     extract_excluded,
     is_col_omitted,
     merge_assignments,
+    plan_supplied_cols,
     reject_str_exclude,
-    table_present_cols,
+    table_supplied_cols,
     validate_required_target_cols,
     validate_writable_columns,
 )
@@ -89,6 +90,7 @@ from pgdorm.query._clauses._into import (
     resolve_projected_into,
     resolve_select_except,
     resolve_select_into,
+    validate_projected_outer_nullability,
 )
 from pgdorm.query._clauses._into_targets import compile_pydantic_tuple_validator
 from pgdorm.query._clauses._joins import (
@@ -155,6 +157,7 @@ from pgdorm.query._clauses._returning import (
 from pgdorm.query._clauses._seek import (
     SeekCursorVal,
     build_seek_predicate,
+    table_has_covered_unique_key,
 )
 from pgdorm.query._clauses._select_cols import (
     CurrvalRef,
@@ -169,6 +172,7 @@ from pgdorm.query._clauses._select_cols import (
     _TaggableMixin,
     build_tuple_hydration_target,
     currval,
+    ensure_not_bare_sti_root,
     ensure_writable,
     row_model_fields,
     validate_temp_table_for_pool_mode,
@@ -283,6 +287,7 @@ __all__ = [
     "default_insert_nulls",
     "dense_rank",
     "encode_from_tables",
+    "ensure_not_bare_sti_root",
     "ensure_writable",
     "excluded",
     "extract_excluded",
@@ -309,6 +314,7 @@ __all__ = [
     "percent_rank",
     "percentile_cont",
     "percentile_disc",
+    "plan_supplied_cols",
     "rank",
     "reject_str_exclude",
     "resolve_projected_col_ref",
@@ -323,9 +329,11 @@ __all__ = [
     "session_user",
     "string_agg",
     "sum",
-    "table_present_cols",
+    "table_has_covered_unique_key",
+    "table_supplied_cols",
     "ts_headline",
     "unnest",
+    "validate_projected_outer_nullability",
     "validate_required_target_cols",
     "validate_temp_table_for_pool_mode",
     "validate_writable_columns",

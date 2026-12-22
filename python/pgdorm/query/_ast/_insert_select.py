@@ -55,31 +55,33 @@ class _ConflictUpdateOpts:
     sets: dict[str, UpdateValue | UnsetType]
 
 
-def _build_on_conflict_do_update(
-    table: type[Table],
-    target: tuple[ColBase, ...],
-    opts: _ConflictUpdateOpts,
-) -> OnConflictSpec:
+def _validate_conflict_target(
+    table: type[Table], target: tuple[ColBase, ...], *, method: str
+) -> tuple[str, ...]:
     if not target:
-        raise QueryBuildError("on_conflict_do_update requires at least one conflict target column")
+        raise QueryBuildError(f"{method} requires at least one conflict target column")
     seen_targets: set[str] = set()
     for c in target:
         if not isinstance(c, ColBase):
-            raise QueryBuildError(
-                f"on_conflict_do_update target must be a Table column, got {type(c).__name__}"
-            )
+            raise QueryBuildError(f"{method} target must be a Table column, got {type(c).__name__}")
         if table.__pg_columns__.get(c.name) is not c:
             raise QueryBuildError(
                 f"Conflict target {c.owner.__name__}.{c.name} does not belong to {table.__name__}"
             )
         if c.name in seen_targets:
-            raise QueryBuildError(
-                f"Duplicate conflict target column {c.name!r} in on_conflict_do_update"
-            )
+            raise QueryBuildError(f"Duplicate conflict target column {c.name!r} in {method}")
         seen_targets.add(c.name)
+    return tuple(c.name for c in target)
+
+
+def _build_on_conflict_do_update(
+    table: type[Table],
+    target: tuple[ColBase, ...],
+    opts: _ConflictUpdateOpts,
+) -> OnConflictSpec:
+    target_names = _validate_conflict_target(table, target, method="on_conflict_do_update")
     if not opts.by_name and opts.exclude:
         raise QueryBuildError("on_conflict_do_update(exclude=...) requires by_name=True")
-    target_names = tuple(c.name for c in target)
     merged = (
         auto_conflict_sets(table, target_names, opts.exclude, opts.present_cols)
         if opts.by_name
@@ -165,9 +167,10 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
 
     def on_conflict_do_select(self, *target: ColBase, for_lock: RowLockMode | None = None) -> Self:
         _require_opt_enum(for_lock, RowLockMode, param="for_lock")
-        spec = OnConflictSpec(
-            action="do_select", target=tuple(c.name for c in target), lock=for_lock
+        target_names = _validate_conflict_target(
+            self._table, target, method="on_conflict_do_select"
         )
+        spec = OnConflictSpec(action="do_select", target=target_names, lock=for_lock)
         return replace(self, _on_conflict=spec)
 
 
@@ -213,6 +216,13 @@ def resolve_insert_select_columns(
     return tuple(names)
 
 
+def validate_do_select_returning(
+    spec: OnConflictSpec | None, returning: tuple[object, ...]
+) -> None:
+    if spec is not None and spec.action == "do_select" and not returning:
+        raise QueryBuildError("on_conflict_do_select() requires a .returning(...) clause")
+
+
 def compile_insert_from_select[T: Table](
     stmt: InsertFromSelect[T],
     *,
@@ -222,6 +232,7 @@ def compile_insert_from_select[T: Table](
         [type[Table], OnConflictSpec | None], OnConflictCompileSpec | None
     ],
 ) -> RustCompiledQuery:
+    validate_do_select_returning(stmt._on_conflict, stmt._returning)
     compiled_source = compile_source(stmt._source)
     return RustCompiledQuery.compile_insert_from_select(
         InsertFromSelectCompileSpec(

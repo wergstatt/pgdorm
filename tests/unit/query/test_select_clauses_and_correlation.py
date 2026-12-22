@@ -278,25 +278,41 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
         .seek_after(None, 3)
     )
     assert "WHERE country IS NULL AND guest_id > $1" in pg.compile(q_nl_none).sql
-    with pytest.raises(pg.QueryBuildError, match="Cannot seek past NULL on terminal ORDER BY"):
+    with pytest.raises(pg.QueryBuildError, match="unique tie-breaker"):
         pg.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after(None)
+    with pytest.raises(pg.QueryBuildError, match="Cannot seek past NULL on terminal ORDER BY"):
+        pg.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after(
+            None, allow_non_unique_reason="terminal NULL guard check"
+        )
     with pytest.raises(pg.QueryBuildError, match=r"cannot bind pg\.param"):
-        pg.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after(pg.param("c", str))
+        pg.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after(
+            pg.param("c", str), allow_non_unique_reason="nullable param guard check"
+        )
     q_single_nf_none = (
-        pg.select(Guest).order_by(Guest.country.asc(nulls_first=True)).seek_after(None)
+        pg.select(Guest)
+        .order_by(Guest.country.asc(nulls_first=True))
+        .seek_after(None, allow_non_unique_reason="single-column nullable seek check")
     )
     assert "WHERE country IS NOT NULL" in pg.compile(q_single_nf_none).sql
-    q_single_nl_val = pg.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after("PT")
+    q_single_nl_val = (
+        pg.select(Guest)
+        .order_by(Guest.country.asc(nulls_last=True))
+        .seek_after("PT", allow_non_unique_reason="single-column nullable seek check")
+    )
     assert "WHERE country > $1 OR country IS NULL" in pg.compile(q_single_nl_val).sql
     q_single_nf_val = (
-        pg.select(Guest).order_by(Guest.country.asc(nulls_first=True)).seek_after("PT")
+        pg.select(Guest)
+        .order_by(Guest.country.asc(nulls_first=True))
+        .seek_after("PT", allow_non_unique_reason="single-column nullable seek check")
     )
     assert "WHERE country > $1" in pg.compile(q_single_nf_val).sql
     # Leading non-null key + trailing nullable key exercises non-null branch inside nullable path
     q_mixed_null_tail = (
         pg.select(Guest)
         .order_by(Guest.last_name.asc(), Guest.country.asc(nulls_last=True))
-        .seek_after("Kalahari", "PT")
+        .seek_after(
+            "Kalahari", "PT", allow_non_unique_reason="mixed non-null + trailing nullable check"
+        )
     )
     assert (
         "WHERE last_name >= $1 AND (last_name > $2 OR (country > $3 OR country IS NULL))"

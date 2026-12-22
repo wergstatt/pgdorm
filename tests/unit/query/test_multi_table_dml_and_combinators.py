@@ -138,7 +138,9 @@ def test_writable_ctes_and_with_query_typing() -> None:
     read_from_write = pg.with_(
         deleted, query=pg.select(deleted).columns(deleted[GuestReview.title])
     ).into(ReviewRow)
-    assert hydration_target(read_from_write) is ReviewRow
+    rfw_plan = getattr(hydration_target(read_from_write), "__pg_into_plan__", None)
+    assert rfw_plan is not None
+    assert rfw_plan[0] is ReviewRow
     assert hydration_target(pg.with_(deleted, query=archive_ins)) is None
 
     set_cte = pg.cte(

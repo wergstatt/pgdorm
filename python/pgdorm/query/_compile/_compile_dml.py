@@ -29,6 +29,7 @@ from pgdorm.query._ast import (
     Truncate,
     Update,
     touched_stamp_columns,
+    validate_do_select_returning,
 )
 from pgdorm.query._clauses import (
     CteTarget,
@@ -51,6 +52,7 @@ from pgdorm.query._clauses import (
     can_default_insert,
     default_insert_nulls,
     encode_from_tables,
+    ensure_not_bare_sti_root,
     extract_plan_columns,
     extract_table_columns,
     is_col_omitted,
@@ -195,12 +197,14 @@ def _compile_merge_clause(
 
 def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
+    validate_do_select_returning(stmt._on_conflict, stmt._returning)
     inst = stmt._instance
     if inst is None:
         if not can_default_insert(tbl):
             raise QueryBuildError("Insert statement has no .values(...) attached")
         # Nullable columns without a default are still required constructor fields.
         inst = tbl(**dict.fromkeys(default_insert_nulls(tbl)))
+        ensure_not_bare_sti_root(inst)
     ins_cols, vals = [], []
     for col_idx, name in enumerate(tbl.__pg_column_order__):
         c = tbl.__pg_columns__[name]
@@ -230,6 +234,7 @@ def compile_insert_many[T: Table](
     stmt: InsertMany[T], *, search_path: str | None
 ) -> RustCompiledQuery:
     tbl = stmt._table
+    validate_do_select_returning(stmt._on_conflict, stmt._returning)
     if stmt._by_name_plan is not None:
         im_cols, col_arrays, col_defaults = extract_plan_columns(tbl, stmt._by_name_plan)
     elif stmt._instances:

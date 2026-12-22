@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Protocol, overload, runtime_checkable
+from typing import ClassVar, Protocol, overload, runtime_checkable
 
 from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.enums import JoinKind
@@ -159,13 +159,22 @@ def unnest(**cols: Sequence[PgValue]) -> UnnestSource:
 class CteTarget(Protocol):
     """Structural protocol satisfied by `Cte` and `CteRef` for pure-ORM CTE queries & joins."""
 
-    @property
-    def __pg_is_cte__(self) -> bool: ...
+    __pg_is_cte__: ClassVar[bool]
 
     @property
     def name(self) -> str: ...
 
     def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]: ...
+
+    @overload
+    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
+
+    @overload
+    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
+
+    def col[R: PgValue](
+        self, col_name: str, py_type: type[R] | None = None
+    ) -> NamedExpr[R] | NamedExpr[PgValue]: ...
 
 
 class JoinLintError(QueryBuildError):

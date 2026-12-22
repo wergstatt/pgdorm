@@ -3,7 +3,7 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Never, Self, cast
+from typing import Generic, Never, Self, TypeVar, cast
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import OnCommit, PoolMode, RowLockMode, RowLockWait, _require_enum
@@ -11,6 +11,7 @@ from pgdorm.model import (
     BoolPredicate,
     Col,
     ColBase,
+    DiscriminatedRootInfo,
     Expr,
     ExprBase,
     OrderSpec,
@@ -61,12 +62,25 @@ def ensure_writable(table: type[Table], op: str) -> None:
         raise UnsafeDmlError(f"Cannot {op} read_only=True table {table.__name__!r}")
 
 
-class Executable[RetT]:
+def ensure_not_bare_sti_root(inst: Table) -> None:
+    cls = type(inst)
+    if isinstance(cls.__pg_inheritance__, DiscriminatedRootInfo) and cls.__pg_variants__:
+        variants = ", ".join(sorted(v.__name__ for v in cls.__pg_variants__.values()))
+        raise QueryBuildError(
+            f"Cannot INSERT STI root {cls.__name__!r} directly; "
+            f"instantiate a concrete variant subclass instead ({variants})."
+        )
+
+
+_RetT_co = TypeVar("_RetT_co", covariant=True)
+
+
+class Executable(Generic[_RetT_co]):  # noqa: UP046 - covariant TypeVar for mypy fold() variance
     """Covariant base for any compilable pgdorm statement yielding rows of type `RetT`."""
 
     __slots__ = ()
 
-    def _row_type(self) -> RetT:
+    def _row_type(self) -> _RetT_co:
         raise NotImplementedError  # pragma: no cover
 
     def pipe[R](self, fn: Callable[[Self], R]) -> R:
@@ -94,7 +108,7 @@ class Executable[RetT]:
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {attr!r}")
 
 
-class ReadQuery[RetT](Executable[RetT]):
+class ReadQuery(Executable[_RetT_co]):
     """Covariant base for read-only queries allowed on `ReadPool` and `ReadTransaction`."""
 
     __slots__ = ()
@@ -151,6 +165,9 @@ class _TaggableMixin(_TimeoutMixin):
         )
 
 
+_I64_MAX = 9_223_372_036_854_775_807
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _OrderLimitMixin(_TaggableMixin):
     _order_by: tuple[OrderSpec, ...] = ()
@@ -163,6 +180,8 @@ class _OrderLimitMixin(_TaggableMixin):
     def limit(self, n: int) -> Self:
         if isinstance(n, bool) or not isinstance(n, int) or n < 0:
             raise QueryBuildError(f"limit(n) requires a non-negative integer, got {n!r}")
+        if n > _I64_MAX:
+            raise QueryBuildError(f"limit(n) exceeds PostgreSQL BIGINT max ({_I64_MAX}), got {n!r}")
         return replace(self, _limit=n)
 
     def _copy_order_limit[Q: _OrderLimitMixin](self, target: Q) -> Q:

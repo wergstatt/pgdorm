@@ -46,6 +46,7 @@ from pgdorm.query._ast._insert_select import (
     InsertSourceQuery,
     OnConflictSpec,
     compile_insert_from_select,
+    validate_do_select_returning,
 )
 from pgdorm.query._ast._keyed import (
     KeyedFixpointPlan,
@@ -118,6 +119,7 @@ __all__ = [
     "union",
     "union_all",
     "update",
+    "validate_do_select_returning",
     "validate_keyed_state_table",
     "with_",
 ]

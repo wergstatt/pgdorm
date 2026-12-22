@@ -282,8 +282,19 @@ def test_columns_include_and_into_composition_and_parity() -> None:
 
     plan = getattr(hydration_target(q_cols_first), "__pg_nested_plan__", None)
     assert plan is not None
-    # Scalar leaf for booking_status_type_id carries BookingStatusType post-process
-    assert plan[5][1] == ("booking_status_type_id", (1, BookingStatusType, None))
+    # Scalar leaf for booking_status_type_id carries BookingStatusType + non-null post-process
+    assert plan[5][1] == (
+        "booking_status_type_id",
+        (
+            1,
+            BookingStatusType,
+            None,
+            True,
+            False,
+            None,
+            "_BookingProjectedDto.booking_status_type_id",
+        ),
+    )
 
     # Order 2: .include(...) before .columns(...).into(...)
     q_inc_first = (

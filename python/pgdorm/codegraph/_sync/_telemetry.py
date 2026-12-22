@@ -416,14 +416,7 @@ async def ingest_sql_coverage(
             ws_id, raw_queries, report_root, table_by_sql, callables
         )
         if nodes:
-            await tx.execute(
-                insert_many(SymbolNode, nodes).on_conflict_do_update(
-                    SymbolNode.code_workspace_id,
-                    SymbolNode.symbol_key,
-                    by_name=True,
-                    exclude=(SymbolNode.code_workspace_id, SymbolNode.symbol_key),
-                )
-            )
+            await tx.execute(insert_many(SymbolNode, nodes))
         if edges:
             await tx.execute(insert_many(SymbolEdge, edges))
     return TelemetryStats(sql_shapes_upserted=len(nodes), sql_edges_written=len(edges))

@@ -104,6 +104,7 @@ def _build_plain_insert_model[T: Table](table: type[T], pg_kwargs: dict[str, PgV
     inst = table(**pg_kwargs)
     if extra_omitted:
         object.__setattr__(inst, "_pg_omitted_mask", inst._pg_omitted_mask | extra_omitted)
+        object.__setattr__(inst, "_pg_supplied_mask", inst._pg_supplied_mask & ~extra_omitted)
     return inst
 
 
@@ -120,11 +121,14 @@ def _instantiate_insert_model[T: Table](
     if not has_special:
         return _build_plain_insert_model(table, pg_kwargs)
     inst = object.__new__(table)
-    omitted_mask = 0
+    omitted_mask = supplied_mask = 0
     for idx, name in enumerate(table.__pg_column_order__):
         if _assign_insert_slot(inst, name, table.__pg_columns__[name], mapped):
             omitted_mask |= 1 << idx
+        elif name in mapped:
+            supplied_mask |= 1 << idx
     object.__setattr__(inst, "_pg_omitted_mask", omitted_mask)
+    object.__setattr__(inst, "_pg_supplied_mask", supplied_mask)
     object.__setattr__(inst, "_pg_xmin", None)
     return inst
 
@@ -179,6 +183,7 @@ def _apply_typed_overrides[T: Table](
 ) -> T:
     clone = object.__new__(table)
     omitted_mask = inst._pg_omitted_mask
+    supplied_mask = inst._pg_supplied_mask
     for idx, name in enumerate(table.__pg_column_order__):
         c = table.__pg_columns__[name]
         in_active = name in active
@@ -186,8 +191,11 @@ def _apply_typed_overrides[T: Table](
             clone, c.slot_name, active[name] if in_active else getattr(inst, c.slot_name)
         )
         if in_active:
-            omitted_mask &= ~(1 << idx)
+            bit = 1 << idx
+            omitted_mask &= ~bit
+            supplied_mask |= bit
     object.__setattr__(clone, "_pg_omitted_mask", omitted_mask)
+    object.__setattr__(clone, "_pg_supplied_mask", supplied_mask)
     object.__setattr__(clone, "_pg_xmin", inst._pg_xmin)
     return clone
 

@@ -1,5 +1,5 @@
 from dataclasses import dataclass, replace
-from typing import NoReturn, cast, overload
+from typing import NoReturn, TypeVar, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model import (
@@ -41,6 +41,7 @@ from pgdorm.query._clauses import (
     resolve_select_except,
     resolve_select_into,
     row_model_fields,
+    validate_projected_outer_nullability,
 )
 
 _ALL_TABLE_COLS = AllTableCols()
@@ -48,8 +49,11 @@ _ALL_TABLE_COLS = AllTableCols()
 _SCALAR_SOURCE = ScalarSource()
 
 
+_RetT_co = TypeVar("_RetT_co", covariant=True)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
+class Select(SelectClausesMixin, ReadQuery[_RetT_co]):
     _projection: Projection = _ALL_TABLE_COLS
     _into: type[object] | None = None
 
@@ -208,6 +212,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
             and isinstance(self._source, TableSource)
             and isinstance(self._projection, (SelectedCols, SelectedExprs))
         ):
+            validate_projected_outer_nullability(model, self._source, self._joins, self._projection)
             projected_items = _extract_projected_items(self._source, self._joins, self._projection)
             appended_cols, target, narrowed_includes = resolve_projected_into(
                 model,
@@ -222,6 +227,12 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
                 into=target,
                 includes=narrowed_includes,
             )
+        if (
+            self._joins
+            and isinstance(self._source, TableSource)
+            and isinstance(self._projection, (SelectedCols, SelectedExprs))
+        ):
+            validate_projected_outer_nullability(model, self._source, self._joins, self._projection)
         return self._retype(into=model)
 
 
@@ -298,7 +309,7 @@ def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FuncSelect[RetT](Select[RetT]):
+class FuncSelect(Select[_RetT_co]):
     """`SELECT ... FROM func(...) AS alias` query with typed `.col(...)` column handles."""
 
     @overload
