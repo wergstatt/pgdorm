@@ -436,17 +436,19 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
     with pytest.raises(TypeError, match=r"Unsupported pg\.setting"):
         Setting(name="app.bad", value_type=float)
 
-    # `.current()` SQL & DDL compilation
+    # `.current()` SQL & DDL compilation (defaults to empty_as_null=True for pooler RESET safety)
     c_str = pg.compile(pg.select_expr(s_str.current()))
-    assert c_str.sql == "SELECT current_setting($1, $2)"
-    c_str_empty = pg.compile(pg.select_expr(s_str.current(empty_as_null=True)))
-    assert c_str_empty.sql == "SELECT nullif(current_setting($1, $2), $3)"
+    assert c_str.sql == "SELECT nullif(current_setting($1, $2), $3)"
+    c_str_raw = pg.compile(pg.select_expr(s_str.current(empty_as_null=False)))
+    assert c_str_raw.sql == "SELECT current_setting($1, $2)"
 
     c_int = pg.compile(pg.select_expr(s_int.current()))
-    assert c_int.sql == "SELECT cast(current_setting($1, $2) AS BIGINT)"
-    assert "nullif" not in c_int.sql
+    assert c_int.sql == "SELECT cast(nullif(current_setting($1, $2), $3) AS BIGINT)"
+    c_int_raw = pg.compile(pg.select_expr(s_int.current(empty_as_null=False)))
+    assert c_int_raw.sql == "SELECT cast(current_setting($1, $2) AS BIGINT)"
+    assert "nullif" not in c_int_raw.sql
 
-    c_int_req = s_int.current(missing_ok=False)
+    c_int_req = s_int.current(missing_ok=False, empty_as_null=False)
     assert (
         c_int_req._rust.to_ddl_sql() == "cast(current_setting('app.dormitory_id', FALSE) AS BIGINT)"
     )
@@ -458,7 +460,7 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
     )
 
     c_enum = pg.compile(pg.select_expr(s_enum.current()))
-    assert c_enum.sql == "SELECT cast(current_setting($1, $2) AS INTEGER)"
+    assert c_enum.sql == "SELECT cast(nullif(current_setting($1, $2), $3) AS INTEGER)"
 
     # Passing Setting directly into SQL expressions raises a crisp TypeError hinting .current().
     hint = r"Use setting\.current\(\) inside SQL expressions"

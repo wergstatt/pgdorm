@@ -88,17 +88,13 @@ class Setting[T = PgValue](SettingBase):
         return self._encode_raw(val)
 
     @overload
-    def current(
-        self, *, missing_ok: Literal[False], empty_as_null: Literal[False] = False
-    ) -> Expr[T]: ...
+    def current(self, *, missing_ok: Literal[False], empty_as_null: Literal[False]) -> Expr[T]: ...
 
     @overload
-    def current(
-        self, *, missing_ok: bool = True, empty_as_null: bool = False
-    ) -> Expr[T | None]: ...
+    def current(self, *, missing_ok: bool = True, empty_as_null: bool = True) -> Expr[T | None]: ...
 
     def current(
-        self, *, missing_ok: bool = True, empty_as_null: bool = False
+        self, *, missing_ok: bool = True, empty_as_null: bool = True
     ) -> Expr[T] | Expr[T | None]:
         """Build a typed `current_setting(...)` expression, optionally casting from text."""
         raw: Expr[T | None] = build_func_expr(

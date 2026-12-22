@@ -390,7 +390,8 @@ def check_positive_type_reveals(
     # Typed settings, unified subquery, row/DTO insert/update, casts, fold, ordering, STI Assign
     tenant_setting = pg.setting("app.tenant_id", int)
     assert_type(tenant_setting.current(), pg.Expr[int | None])
-    assert_type(tenant_setting.current(missing_ok=False), pg.Expr[int])
+    assert_type(tenant_setting.current(missing_ok=False), pg.Expr[int | None])
+    assert_type(tenant_setting.current(missing_ok=False, empty_as_null=False), pg.Expr[int])
     assert_type(tenant_setting.encode(42), str)
 
     sub_q = pg.select(Guest).columns(Guest.peanut_points).limit(1)

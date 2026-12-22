@@ -63,19 +63,23 @@ from pgdorm.model._schema._table_builder import (
     validate_sti_variant_constraints,
     validate_table_subclass_kwargs,
 )
+from pgdorm.model._schema._table_inst import (
+    equal_table_instances,
+    format_table_repr,
+    init_table_instance,
+    refresh_col_masks,
+    replace_table_instance,
+)
 from pgdorm.model._schema._table_slots import (
     TableFilter,
     build_table_ir_spec_checked,
     collect_default_filters,
     configure_abstract_rls,
     configure_table_rls,
-    equal_table_instances,
     extract_rls_kwargs,
     find_abstract_schema,
     find_concrete_parent,
     find_sti_root_in_mro,
-    format_table_repr,
-    init_table_instance,
     validate_default_filters,
     validate_table_class_attrs,
 )
@@ -96,9 +100,10 @@ class _TableFinalizeCtx:
 @disjoint_base
 @dataclass_transform(kw_only_default=True, field_specifiers=_spec.FIELD_SPECIFIERS)
 class Table(_TableSchemaAttrs, metaclass=TableMeta):
-    __slots__ = ("_pg_omitted_mask", "_pg_xmin")
+    __slots__ = ("_pg_omitted_mask", "_pg_supplied_mask", "_pg_xmin")
     __hash__ = None
     _pg_omitted_mask: int
+    _pg_supplied_mask: int
     _pg_xmin: int | None
     __name__: ClassVar[str]
     __qualname__: ClassVar[str]
@@ -121,6 +126,8 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
     __pg_variant_required_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
     __pg_columns__: ClassVar[dict[str, ColBase]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
+    __pg_col_bits__: ClassVar[frozendict[str, int]] = frozendict()
+    __pg_writable_mask__: ClassVar[int] = 0
     __pg_own_columns__: ClassVar[tuple[str, ...]] = ()
     __pg_pk_order__: ClassVar[tuple[str, ...]] = ()
     __pg_preserved_constraints__: ClassVar[tuple[str, ...]] = ()
@@ -270,6 +277,7 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
         cls.__pg_columns__ = columns
         cls.__pg_column_order__ = cls.__pg_own_columns__ = tuple(order)
         resolve_generated(cls, columns)
+        refresh_col_masks(cls)
         resolve_constraints(cls, columns, order)
         cls.__pg_preserved_constraints__ = resolve_preserved_constraints(cls)
         resolve_policies(cls, cls.__mro__, Table, rls=ctx.rls)
@@ -298,6 +306,7 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
             assert ctx.validated_variant is not None
             assert pending_sti is not None
             commit_sti_variant_columns(ctx.sti_root, pending_sti)
+            refresh_col_masks(ctx.sti_root)
             ctx.sti_root.__pg_variants__[ctx.validated_variant] = cls
             ctx.sti_root.__pg_variant_own_cols__[ctx.validated_variant] = pending_sti.own_cols
             ctx.sti_root.__pg_variant_required_cols__[ctx.validated_variant] = (
@@ -338,6 +347,10 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
         cls, source_type: TypeFormLike, handler: PydanticSchemaHandler
     ) -> PydanticCoreSchema:
         return build_table_core_schema(cls, cls, handler, construct=lambda t, d: t(**d))
+
+    def __replace__(self, /, **changes: PgValue | UnsetType) -> Self:
+        cls = type(self)
+        return replace_table_instance(self, cls, cls.__pg_inheritance__, changes)
 
     def __repr__(self) -> str:
         return format_table_repr(self, self.__pg_columns__, self.__pg_column_order__)

@@ -316,7 +316,7 @@ def _extract_source_col(
         case TableRows(rows=rows):
             vals: list[PgValue] = list(map(attrgetter(spec.attr_name), rows))
             omitted = [
-                is_col_omitted(r, spec.src_col_idx, spec.src_col or c, v)
+                is_col_omitted(r, spec.src_col_idx, c if spec.src_col is None else spec.src_col, v)
                 for r, v in zip(rows, vals, strict=True)
             ]
             return vals, omitted if any(omitted) else None

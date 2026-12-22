@@ -1,7 +1,7 @@
 import copy
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Never, Protocol, TypeForm, cast, disjoint_base, overload
+from typing import Never, TypeForm, cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.enums import UniqueNulls
@@ -23,6 +23,7 @@ from pgdorm.model._expr import (
     UnsetType,
     UntypedParamRef,
     ValueExpr,
+    _expr_bool_error,
     _ExprOpsMixin,
     _FieldSpec,
     _raise_missing_expr_attr,
@@ -31,6 +32,7 @@ from pgdorm.model._expr import (
     reject_setting_in_expr,
     resolve_jsonb_type,
     resolve_pg_type,
+    validate_in_any_values,
 )
 
 
@@ -39,6 +41,7 @@ class ColBase:
     """Non-generic column descriptor base so heterogeneous column collections avoid `Col[Any]`."""
 
     __slots__ = (
+        "allows_infinity",
         "collation",
         "comment",
         "default",
@@ -52,6 +55,7 @@ class ColBase:
         "identity",
         "immutable",
         "indexed",
+        "is_pg_interval",
         "is_public_id",
         "logical_fk",
         "max_length",
@@ -97,6 +101,8 @@ class ColBase:
         self.collation = resolved.collation
         self.type_decorator = resolved.type_decorator
         self.extension = resolved.extension
+        self.allows_infinity = resolved.allows_infinity
+        self.is_pg_interval = resolved.is_pg_interval
         self.primary_key, self.partition_key, self.identity = (
             spec.primary_key,
             spec.partition_key,
@@ -137,6 +143,8 @@ class ColBase:
                 collation=self.collation,
                 type_decorator=self.type_decorator,
                 extension=self.extension,
+                allows_infinity=self.allows_infinity,
+                is_pg_interval=self.is_pg_interval,
             ),
             owner=owner,
             spec=spec,
@@ -185,6 +193,12 @@ class ColBase:
     def __hash__(self) -> int:
         return object.__hash__(self)
 
+    def __bool__(self) -> Never:
+        raise _expr_bool_error()
+
+    def __repr__(self) -> str:
+        return f"Col({self.qualifier}.{self.name}: {self.pg_type})"
+
     def _eq_raw(self, other: PgValue) -> Expr[bool]:
         return Expr(
             RustExpr.binary(
@@ -195,7 +209,8 @@ class ColBase:
         )
 
     def _in_any_raw(self, values: Sequence[object]) -> Expr[bool]:
-        bound = [self._bind_value(v) for v in values]
+        vals = validate_in_any_values(values, method="in_any")
+        bound = [self._bind_value(v) for v in vals]
         return Expr(RustExpr.eq_any(self._rust_col(), bound, self.rust_pg_type))
 
     def _order_spec(self, *, descending: bool, nulls_first: bool, nulls_last: bool) -> OrderSpec:
@@ -270,7 +285,8 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         return self._in_any_raw(values)
 
     def ne_all(self, values: Sequence[T]) -> Expr[bool]:
-        bound = [self._bind_value(v) for v in values]
+        vals = validate_in_any_values(values, method="ne_all")
+        bound = [self._bind_value(v) for v in vals]
         return Expr(RustExpr.ne_all(self._rust_col(), bound, self.rust_pg_type))
 
     def to(self, value: TypedOperand[T] | UnsetType) -> Assign[Never]:
@@ -308,7 +324,14 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         return cast(T, getattr(instance, self.slot_name))
 
     def __set__(self, instance: object, value: T) -> None:
+        if self.generated is not None:
+            raise ValueError(f"Cannot manually assign generated column {self.name!r}")
         object.__setattr__(instance, self.slot_name, value)
+        bit: int = object.__getattribute__(type(instance), "__pg_col_bits__")[self.name]
+        omitted: int = getattr(instance, "_pg_omitted_mask", 0)
+        supplied: int = getattr(instance, "_pg_supplied_mask", 0)
+        object.__setattr__(instance, "_pg_omitted_mask", omitted & ~bit)
+        object.__setattr__(instance, "_pg_supplied_mask", supplied | bit)
 
 
 class BoundCol[OwnerT, T](Col[T]):
@@ -365,81 +388,3 @@ def param(
     return ParamRef(
         name=name, pg_type=pg_type or resolved.pg_type, type_decorator=dec, elementwise=elem
     )
-
-
-SYSTEM_XID_COLS: frozenset[str] = frozenset({"xmin", "xmax"})
-
-
-def _system_xid_col(table: TableRef, name: str) -> Col[int]:
-    raw: object = table
-    if isinstance(raw, TableAlias):
-        owner: TableRef = raw.__pg_alias_target__  # ty: ignore[invalid-assignment]
-        table_alias: str | None = raw.__pg_alias__
-    else:
-        owner, table_alias = table, None
-    return Col(
-        name=name,
-        resolved=ResolvedColType(pg_type="xid", nullable=False, py_type=int),
-        owner=owner,
-        spec=_FieldSpec(server_managed=True),
-        table_alias=table_alias,
-    )
-
-
-def xmin(table: TableRef) -> Col[int]:
-    """Return a typed descriptor for PostgreSQL's system `xmin` column (E9)."""
-    return _system_xid_col(table, "xmin")
-
-
-def xmax(table: TableRef) -> Col[int]:
-    """Return a typed descriptor for PostgreSQL's system `xmax` column."""
-    return _system_xid_col(table, "xmax")
-
-
-class _AliasableTable(Protocol):
-    __name__: str
-    __pg_table__: str
-    __pg_columns__: dict[str, ColBase]
-
-
-class TableAlias:
-    """Lightweight typed alias proxy returned by `Table.alias('name')`."""
-
-    __slots__ = ("__pg_alias__", "__pg_alias_target__", "_aliased_cols")
-
-    def __init__(self, target: _AliasableTable, alias_name: str) -> None:
-        self.__pg_alias__ = alias_name
-        self.__pg_alias_target__ = target
-        self._aliased_cols: dict[str, ColBase] = {
-            col_name: col._with_alias(alias_name) for col_name, col in target.__pg_columns__.items()
-        }
-
-    @property
-    def __name__(self) -> str:
-        return f"{self.__pg_alias_target__.__name__}({self.__pg_alias__})"
-
-    @property
-    def __pg_columns__(self) -> dict[str, ColBase]:
-        return self._aliased_cols
-
-    def __getattr__(self, item: str) -> Any:  # typing-boundary: dynamic proxy to aliased Table cls
-        if item in self._aliased_cols:
-            return self._aliased_cols[item]
-        if item == "pk" and getattr(self.__pg_alias_target__, "__pg_is_type_table__", False):
-            pk_name = f"{getattr(self.__pg_alias_target__, '__pg_table__', '')}_id"
-            return self._aliased_cols[pk_name]
-        return getattr(self.__pg_alias_target__, item)
-
-
-def alias_table[T: _AliasableTable](cls: T, name: str) -> T:
-    if not name or not name.strip():
-        raise ValueError("Table alias must be a non-empty string")
-    return cast(T, TableAlias(cls, name))  # typing-boundary: TableAlias proxies Table/TypeTable
-
-
-def unwrap_table_alias[T: _AliasableTable](table: T) -> tuple[T, str | None]:
-    raw: object = table
-    if isinstance(raw, TableAlias):
-        t: T = raw.__pg_alias_target__  # ty: ignore[invalid-assignment]
-        return t, raw.__pg_alias__
-    return table, None

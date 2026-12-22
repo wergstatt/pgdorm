@@ -10,7 +10,7 @@ from typing import Protocol
 from pgdorm._pgdorm import RustExpr, is_session_mutating_builtin
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, _require_enum
 from pgdorm.model._expr._geom import Box, Point
-from pgdorm.model._expr._types import SCALAR_PG_TYPES
+from pgdorm.model._expr._types import SCALAR_PG_TYPES, Interval
 from pgdorm.model._expr._types_custom import (
     BindParamProto,
     JsonValue,
@@ -120,6 +120,7 @@ _SCALAR_RHS_PG_TYPES: tuple[tuple[type[object], str], ...] = (
     (float, "float8"),
     (Decimal, "numeric"),
     (timedelta, "interval"),
+    (Interval, "interval"),
     (datetime, "timestamptz"),
     (date, "date"),
 )
@@ -415,7 +416,7 @@ type _NumScalar = int | float | Decimal
 type _NumExpr = ValueExpr[int] | ValueExpr[float] | ValueExpr[Decimal]
 type _NumNullExpr = ValueExpr[int | None] | ValueExpr[float | None] | ValueExpr[Decimal | None]
 type NumAny = _NumScalar | _NumExpr | _NumNullExpr | UntypedParamRef
-type Td = timedelta | ValueExpr[timedelta]
+type Td = timedelta | Interval | ValueExpr[timedelta] | ValueExpr[Interval]
 type Dt = datetime | ValueExpr[datetime]
 type Date = date | ValueExpr[date]
 type Int = int | ValueExpr[int]

@@ -72,6 +72,21 @@ def _normalize_order_by_arg(order_by: OrderByArg) -> tuple[OrderSpec, ...]:
     return tuple(o if isinstance(o, OrderSpec) else o.asc() for o in items)
 
 
+def _expr_bool_error() -> TypeError:
+    return TypeError(
+        "Boolean truth value of a SQL expression is undefined; "
+        "use `&`, `|`, `~`, `pg.and_(...)`, `pg.or_(...)`, or `.is_null()` / `.is_not_null()`."
+    )
+
+
+def _reject_null_operand(other: object, *, op: str) -> None:
+    if other is None or (isinstance(other, ExprBase) and other._is_null_lit):
+        raise TypeError(
+            f"SQL NULL / None cannot be used with {op} (always evaluates to UNKNOWN in SQL); "
+            "guard the Python value first or use `.is_null()` / `.is_not_null()`."
+        )
+
+
 def _raise_missing_expr_attr(cls_name: str, name: str) -> Never:
     if name in ("in_", "is_in"):
         raise AttributeError(
@@ -195,6 +210,14 @@ class ExprBase:
     def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
         return self._order_spec(descending=True, nulls_first=nulls_first, nulls_last=nulls_last)
 
+    def __bool__(self) -> Never:
+        raise _expr_bool_error()
+
+    def __repr__(self) -> str:
+        sql = self._rust.debug_sql()
+        suffix = f" AS {self._alias}" if self._alias is not None else ""
+        return f"{type(self).__name__}({sql}{suffix})"
+
     def __getattr__(self, name: Never) -> Never:
         _raise_missing_expr_attr(type(self).__name__, name)
 
@@ -277,12 +300,6 @@ def _build_arith_operands(
     return self_obj, lhs_rust, other, other_rust, res_pg
 
 
-def _build_floordiv_rust(lhs: RustExpr, rhs: RustExpr, *, is_int: bool) -> RustExpr:
-    num = RustExpr.cast(lhs, "numeric") if is_int else lhs
-    floored = RustExpr.func("floor", [RustExpr.binary(num, "/", rhs)])
-    return RustExpr.cast(floored, "int8") if is_int else floored
-
-
 def _apply_filter_spec(func: _FuncCallSpec | None, predicate: _ToRustValue) -> _FuncCallSpec:
     if func is None:
         raise TypeError("`.filter(...)` can only be applied to aggregate expressions")
@@ -319,25 +336,6 @@ def _apply_over_spec(
         order_by=_normalize_order_by_arg(order_by),
         frame=frame,
     )
-
-
-def _build_in_any_rust(
-    lhs: RustExpr, pg_type: str | None, values: Sequence[object] | ParamRefBase
-) -> RustExpr:
-    if isinstance(values, ParamRefBase):
-        pg_ty = values.pg_type or pg_type
-        if pg_ty is None:
-            raise TypeError(f"pg.param({values.name!r}) requires an explicit Python or PG type")
-        return RustExpr.eq_any_slot(lhs, values.name, pg_ty)
-    vals: list[PgValue] = list(values)  # ty: ignore[invalid-assignment]
-    elem_ty = pg_type or (_infer_scalar_pg_type(vals[0]) if vals else "text")
-    return RustExpr.eq_any(lhs, vals, elem_ty)
-
-
-def _build_ne_all_rust(lhs: RustExpr, pg_type: str | None, values: Sequence[object]) -> RustExpr:
-    vals: list[PgValue] = list(values)  # ty: ignore[invalid-assignment]
-    elem_ty = pg_type or (_infer_scalar_pg_type(vals[0]) if vals else "text")
-    return RustExpr.ne_all(lhs, vals, elem_ty)
 
 
 def _to_rust_or_param(other: object, pg_type: str) -> RustExpr:

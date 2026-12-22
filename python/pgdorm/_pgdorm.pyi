@@ -121,6 +121,14 @@ class _RangeLike(Protocol):
     @property
     def empty(self) -> bool: ...
 
+class _IntervalLike(Protocol):
+    @property
+    def months(self) -> int: ...
+    @property
+    def days(self) -> int: ...
+    @property
+    def microseconds(self) -> int: ...
+
 type _JsonScalar = bool | int | float | str | None
 type _JsonValue = _JsonScalar | Sequence[_JsonValue] | Mapping[_FreeText, _JsonValue]
 
@@ -157,6 +165,7 @@ type _PgScalar = (
     | PgInfinity
     | Enum
     | _RangeLike
+    | _IntervalLike
     | _ModelDumpable
     | _DataclassLike
     | None

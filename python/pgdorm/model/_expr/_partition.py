@@ -23,14 +23,17 @@ type PartitionScalar = (
 )
 
 
-def _format_scalar_literal(value: object) -> str:
+def _format_scalar_literal(value: object, *, allow_naive: bool = False) -> str:
     if isinstance(value, Enum):
         value = value.value
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
     if isinstance(value, (int, float, Decimal)):
         return str(value)
-    if isinstance(value, (datetime, date)):
+    if isinstance(value, datetime):
+        _validate_naive_bound(value, allow_naive=allow_naive)
+        return f"'{value.isoformat()}'"
+    if isinstance(value, date):
         return f"'{value.isoformat()}'"
     if isinstance(value, UUID):
         return f"'{value}'"
@@ -39,7 +42,22 @@ def _format_scalar_literal(value: object) -> str:
     raise TypeError(f"Unsupported partition bound literal type: {type(value).__name__}")
 
 
-def _format_bound_value(value: PartitionScalar, *, allow_limit: bool, allow_null: bool) -> str:
+def _validate_naive_bound(value: object, *, allow_naive: bool) -> None:
+    if allow_naive:
+        return
+    if isinstance(value, Enum):
+        value = value.value
+    if isinstance(value, datetime) and (value.tzinfo is None or value.utcoffset() is None):
+        raise ValueError(
+            f"Partition bound datetime {value!r} must be timezone-aware "
+            "(e.g. tzinfo=timezone.utc) to avoid session TimeZone ambiguity; "
+            "pass allow_naive=True only for TIMESTAMP WITHOUT TIME ZONE columns."
+        )
+
+
+def _format_bound_value(
+    value: PartitionScalar, *, allow_limit: bool, allow_null: bool, allow_naive: bool = False
+) -> str:
     if isinstance(value, _BoundLimit):
         if not allow_limit:
             raise ValueError(f"{value.keyword} is only valid in RANGE partition bounds")
@@ -48,7 +66,7 @@ def _format_bound_value(value: PartitionScalar, *, allow_limit: bool, allow_null
         if not allow_null:
             raise ValueError("NULL is only valid in LIST partition bounds")
         return "NULL"
-    return _format_scalar_literal(value)
+    return _format_scalar_literal(value, allow_naive=allow_naive)
 
 
 def _as_bound_tuple(
@@ -74,12 +92,15 @@ class PartitionBounds:
     values: tuple[PartitionScalar, ...] = ()
     modulus: int | None = None
     remainder: int | None = None
+    allow_naive: bool = False
 
     @classmethod
     def range(
         cls,
         lower: PartitionScalar | tuple[PartitionScalar, ...],
         upper: PartitionScalar | tuple[PartitionScalar, ...],
+        *,
+        allow_naive: bool = False,
     ) -> PartitionBounds:
         """Build `FOR VALUES FROM (lower) TO (upper)` bounds (supports multi-column tuples)."""
         lo, hi = _as_bound_tuple(lower), _as_bound_tuple(upper)
@@ -87,14 +108,18 @@ class PartitionBounds:
             raise ValueError(
                 f"RANGE partition lower ({len(lo)}) and upper ({len(hi)}) must have equal arity"
             )
-        return cls(strategy="RANGE", lower=lo, upper=hi)
+        for v in (*lo, *hi):
+            _validate_naive_bound(v, allow_naive=allow_naive)
+        return cls(strategy="RANGE", lower=lo, upper=hi, allow_naive=allow_naive)
 
     @classmethod
-    def list(cls, *values: PartitionScalar) -> PartitionBounds:
+    def list(cls, *values: PartitionScalar, allow_naive: bool = False) -> PartitionBounds:
         """Build `FOR VALUES IN (v1, v2, ...)` bounds."""
         if not values:
             raise ValueError("LIST partition bounds require at least one value")
-        return cls(strategy="LIST", values=values)
+        for v in values:
+            _validate_naive_bound(v, allow_naive=allow_naive)
+        return cls(strategy="LIST", values=values, allow_naive=allow_naive)
 
     @classmethod
     def hash(cls, *, modulus: int, remainder: int) -> PartitionBounds:
@@ -123,15 +148,24 @@ class PartitionBounds:
             )
         if self.strategy == "RANGE":
             lo = ", ".join(
-                _format_bound_value(v, allow_limit=True, allow_null=False) for v in self.lower
+                _format_bound_value(
+                    v, allow_limit=True, allow_null=False, allow_naive=self.allow_naive
+                )
+                for v in self.lower
             )
             hi = ", ".join(
-                _format_bound_value(v, allow_limit=True, allow_null=False) for v in self.upper
+                _format_bound_value(
+                    v, allow_limit=True, allow_null=False, allow_naive=self.allow_naive
+                )
+                for v in self.upper
             )
             return f"FROM ({lo}) TO ({hi})", False
         if self.strategy == "LIST":
             vals = ", ".join(
-                _format_bound_value(v, allow_limit=False, allow_null=True) for v in self.values
+                _format_bound_value(
+                    v, allow_limit=False, allow_null=True, allow_naive=self.allow_naive
+                )
+                for v in self.values
             )
             return f"IN ({vals})", False
         return f"WITH (MODULUS {self.modulus}, REMAINDER {self.remainder})", False

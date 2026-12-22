@@ -48,6 +48,15 @@ class _RangeLike(Protocol):
     def empty(self) -> bool: ...
 
 
+class _IntervalLike(Protocol):
+    @property
+    def months(self) -> int: ...
+    @property
+    def days(self) -> int: ...
+    @property
+    def microseconds(self) -> int: ...
+
+
 @runtime_checkable
 class _ModelDumpable(Protocol):
     def model_dump(self, *, mode: str = ...) -> JsonValue: ...
@@ -62,7 +71,7 @@ type PgScalar = (
     bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
     | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
     | IPv4Network | IPv6Network | PgInfinity | Point | Box | Enum
-    | _RangeLike | _ModelDumpable | _DataclassLike | None
+    | _RangeLike | _IntervalLike | _ModelDumpable | _DataclassLike | None
 )
 # fmt: on
 type PgValue = PgScalar | Sequence[PgValue] | Mapping[str, PgValue]
@@ -359,3 +368,5 @@ class ResolvedColType:
     type_decorator: BindParamProto | None = None
     extension: Extension | None = None
     array_dims: int = 0
+    allows_infinity: bool = False
+    is_pg_interval: bool = False

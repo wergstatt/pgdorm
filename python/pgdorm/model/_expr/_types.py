@@ -16,6 +16,7 @@ from ipaddress import (
 from types import UnionType
 from typing import (
     Annotated,
+    NewType,
     Protocol,
     TypeAliasType,
     Union,
@@ -27,6 +28,7 @@ from uuid import UUID
 
 lazy from pydantic import BaseModel, RootModel, TypeAdapter
 
+from pgdorm.enums import PgInfinity
 from pgdorm.model._expr._geom import (
     _BOX_CODEC,
     _POINT_CODEC,
@@ -38,6 +40,7 @@ from pgdorm.model._expr._jsonb_dc import _DataclassJsonbAdapter, _unwrap_hint
 from pgdorm.model._expr._type_mods import (
     Collate,
     CustomType,
+    Interval,
     MaxLen,
     Numeric,
     Range,
@@ -58,6 +61,7 @@ __all__ = [
     "SCALAR_PG_TYPES",
     "Collate",
     "CustomType",
+    "Interval",
     "MaxLen",
     "Numeric",
     "Range",
@@ -230,6 +234,7 @@ SCALAR_PG_TYPES: frozendict[object, str] = frozendict(
         time: "time",
         datetime: "timestamptz",
         timedelta: "interval",
+        Interval: "interval",
         Decimal: "numeric",
         IPv4Address: "inet",
         IPv6Address: "inet",
@@ -255,9 +260,37 @@ _RANGE_PG_TYPES: frozendict[str, str] = frozendict(
 RANGE_PG_TYPE_NAMES: frozenset[str] = frozenset(_RANGE_PG_TYPES.values())
 
 
+_INFINITY_PG_TYPES: frozenset[str] = frozenset({"date", "timestamp", "timestamptz", "interval"})
+
+
 def _unwrap_type_alias(tp: TypeFormLike) -> TypeFormLike:
     raw: object = tp
-    return _unwrap_type_alias(raw.__value__) if isinstance(raw, TypeAliasType) else tp
+    if isinstance(raw, TypeAliasType):
+        return _unwrap_type_alias(raw.__value__)
+    if isinstance(raw, NewType):
+        # typing-boundary: PEP 747 TypeForm accepts NewType.__supertype__ at runtime
+        return _unwrap_type_alias(raw.__supertype__)  # ty: ignore[invalid-argument-type]
+    return tp
+
+
+def _initial_annotated_resolved(
+    base: TypeFormLike, metadata: list[object], *, col_origin: TypeFormLike
+) -> ResolvedColType:
+    has_decorator = any(isinstance(m, TypeDecorator) for m in metadata)
+    has_custom = any(isinstance(m, CustomType) for m in metadata)
+    is_tid = any(isinstance(m, _PgTypeHint) and m.pg_type == "tid" for m in metadata)
+    if not (has_decorator or has_custom or is_tid):
+        return resolve_pg_type(base, col_origin=col_origin)
+    unwrapped_base = _unwrap_type_alias(base)
+    enum_ty = (
+        unwrapped_base
+        if has_custom
+        and not has_decorator
+        and isinstance(unwrapped_base, type)
+        and issubclass(unwrapped_base, Enum)
+        else None
+    )
+    return ResolvedColType(pg_type="text", nullable=False, py_type=base, enum_type=enum_ty)
 
 
 def _resolve_annotated(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
@@ -269,15 +302,7 @@ def _resolve_annotated(annotation: TypeFormLike, *, col_origin: TypeFormLike) ->
             metadata.extend(get_args(unwrapped)[1:])
         else:
             metadata.append(unwrapped)
-    resolved = (
-        ResolvedColType(pg_type="text", nullable=False, py_type=base)
-        if any(
-            isinstance(m, (TypeDecorator, CustomType))
-            or (isinstance(m, _PgTypeHint) and m.pg_type == "tid")
-            for m in metadata
-        )
-        else resolve_pg_type(base, col_origin=col_origin)
-    )
+    resolved = _initial_annotated_resolved(base, metadata, col_origin=col_origin)
     for meta in metadata:
         if isinstance(meta, _TypeModifier):
             resolved = meta.apply_pg_type(resolved)
@@ -306,8 +331,7 @@ def _resolve_enum(annotation: type[Enum]) -> ResolvedColType:
     return ResolvedColType(pg_type=pg_ty, nullable=False, py_type=annotation, enum_type=annotation)
 
 
-def _resolve_union(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
-    raw_args = get_args(annotation)
+def _flatten_union_args(raw_args: tuple[TypeFormLike, ...]) -> tuple[list[TypeFormLike], bool]:
     has_none = type(None) in raw_args
     flat: list[TypeFormLike] = []
     for raw_arg in raw_args:
@@ -315,9 +339,29 @@ def _resolve_union(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Res
             continue
         arg = _unwrap_type_alias(raw_arg)
         if get_origin(arg) in (Union, UnionType):
-            flat.extend(a for a in get_args(arg) if a is not type(None))
+            flat.extend(_unwrap_type_alias(a) for a in get_args(arg) if a is not type(None))
         else:
             flat.append(arg)
+    return flat, has_none
+
+
+def _resolve_union(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
+    flat, has_none = _flatten_union_args(get_args(annotation))
+    has_inf = PgInfinity in flat
+    if has_inf:
+        non_inf = [a for a in flat if a is not PgInfinity]
+        if len(non_inf) != 1:
+            raise TypeError(
+                "pg.PgInfinity can only be combined with a single temporal type, "
+                f"got {annotation!r}"
+            )
+        inner = resolve_pg_type(non_inf[0], col_origin=col_origin)
+        if inner.pg_type not in _INFINITY_PG_TYPES:
+            raise TypeError(
+                f"pg.PgInfinity is only supported with date/datetime/Timestamp/timedelta/Interval "
+                f"columns, got {annotation!r} ({inner.pg_type!r})"
+            )
+        return replace(inner, nullable=has_none, allows_infinity=True)
     if len(flat) == 1:
         return replace(resolve_pg_type(flat[0], col_origin=col_origin), nullable=has_none)
     pg_types = {SCALAR_PG_TYPES.get(a) for a in flat}
@@ -341,6 +385,10 @@ _GEOM_COL_TYPES: frozendict[object, ResolvedColType] = frozendict(
 def _resolve_leaf_pg_type(annotation: TypeFormLike) -> ResolvedColType:
     if (geom := _GEOM_COL_TYPES.get(annotation)) is not None:
         return geom
+    if annotation is Interval:
+        return ResolvedColType(
+            pg_type="interval", nullable=False, py_type=Interval, is_pg_interval=True
+        )
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         return _resolve_enum(annotation)
     if (scalar_pg := SCALAR_PG_TYPES.get(annotation)) is not None:

@@ -297,7 +297,10 @@ def exprs_projected_col_pairs(
 ) -> list[tuple[str | None, ColBase | None]]:
     by_tbl = select_tables_map(source, joins, tbl)
     return [
-        (cname, col_desc or resolve_expr_col_ref(by_tbl, tbl, col_ref))
+        (
+            cname,
+            col_desc if col_desc is not None else resolve_expr_col_ref(by_tbl, tbl, col_ref),
+        )
         for (cname, _), col_desc, col_ref in zip(
             proj.meta, proj.col_descs, proj.col_refs, strict=True
         )

@@ -6,7 +6,7 @@ from typing import Literal
 
 from pgdorm._pgdorm import is_pg_keyword, is_valid_pgdorm_ident
 from pgdorm.enums import Privilege, _require_enum
-from pgdorm.model._expr._types_custom import SchemaLintError, TableRef
+from pgdorm.model._expr._types_custom import SchemaLintError, SettingBase, TableRef
 
 type GrantKind = Literal["schema", "table", "tables", "sequences"]
 
@@ -251,6 +251,7 @@ class Role:
 
     name: str = field(kw_only=False)
     grants: tuple[Grant, ...] = ()
+    required_settings: tuple[SettingBase, ...] = ()
 
     def __post_init__(self) -> None:
         validate_role_name(self.name)
@@ -264,7 +265,28 @@ class Role:
             if item not in deduped:
                 deduped.append(item)
         object.__setattr__(self, "grants", tuple(deduped))
+        if isinstance(self.required_settings, SettingBase):
+            raise TypeError(
+                f"Role {self.name!r} required_settings must be a tuple of pg.Setting instances "
+                f"(did you forget a trailing comma: `(setting,)`?)"
+            )
+        deduped_settings: list[SettingBase] = []
+        seen_names: set[str] = set()
+        for s_item in self.required_settings:
+            if not isinstance(s_item, SettingBase):
+                raise TypeError(
+                    f"Role {self.name!r} required_settings must be pg.Setting instances, "
+                    f"got {type(s_item).__name__}"
+                )
+            if s_item.name not in seen_names:
+                seen_names.add(s_item.name)
+                deduped_settings.append(s_item)
+        object.__setattr__(self, "required_settings", tuple(deduped_settings))
 
     def grant(self, *grants: Grant) -> Role:
         """Return a new immutable `Role` with additional `pg.Grant` entries appended."""
         return replace(self, grants=(*self.grants, *grants))
+
+    def require_settings(self, *settings: SettingBase) -> Role:
+        """Return a new immutable `Role` requiring these GUC settings on `as_role`/transactions."""
+        return replace(self, required_settings=(*self.required_settings, *settings))

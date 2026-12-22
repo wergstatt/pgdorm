@@ -1,17 +1,19 @@
 """Second model sub-layer: columns, IR specs, indexes, constraints, field helpers, and metadata."""
 
-from pgdorm.model._fields._columns import (
+from pgdorm.model._fields._alias import (
     SYSTEM_XID_COLS,
+    TableAlias,
+    alias_table,
+    unwrap_table_alias,
+    xmax,
+    xmin,
+)
+from pgdorm.model._fields._columns import (
     Assign,
     BoundCol,
     Col,
     ColBase,
-    TableAlias,
-    alias_table,
     param,
-    unwrap_table_alias,
-    xmax,
-    xmin,
 )
 from pgdorm.model._fields._constraints import (
     PLAIN_INHERITANCE,

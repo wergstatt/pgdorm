@@ -332,7 +332,7 @@ def test_pipe_combinators_funcs_grouping_and_operators() -> None:
         assert kw in fsql
 
     tup = pg.tuple_(GuestReview.guest_id, GuestReview.guest_id + 1)
-    assert tup > (1, 2)
+    assert isinstance(tup > (1, 2), pg.Expr)
 
     ops_q = pg.select(GuestReview).where(
         pg.and_(

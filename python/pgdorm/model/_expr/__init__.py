@@ -19,6 +19,7 @@ from pgdorm.model._expr._core import (
     OrderByItem,
     PartitionByArg,
     _collect_subqueries,
+    _expr_bool_error,
     _NoColOrigin,
     _normalize_order_by_arg,
     _raise_missing_expr_attr,
@@ -47,7 +48,12 @@ from pgdorm.model._expr._defaults import (
     validate_comment,
     validate_fk_options,
 )
-from pgdorm.model._expr._expr_build import NamedExprBase, collect_slot_binders
+from pgdorm.model._expr._expr_build import (
+    NamedExprBase,
+    collect_slot_binders,
+    escape_like,
+    validate_in_any_values,
+)
 from pgdorm.model._expr._expr_carrier import (
     _binary_expr,
     _make_expr,
@@ -101,6 +107,7 @@ from pgdorm.model._expr._types import (
     SCALAR_PG_TYPES,
     Collate,
     CustomType,
+    Interval,
     MaxLen,
     Numeric,
     Range,
@@ -185,6 +192,7 @@ __all__ = [
     "InfixOpBase",
     "Int2",
     "Int4",
+    "Interval",
     "JsonObject",
     "JsonScalar",
     "JsonValue",
@@ -245,6 +253,7 @@ __all__ = [
     "_binary_expr",
     "_check_session_safe_func",
     "_collect_subqueries",
+    "_expr_bool_error",
     "_infer_scalar_pg_type",
     "_make_expr",
     "_normalize_order_by_arg",
@@ -267,6 +276,7 @@ __all__ = [
     "coerce_bool_predicate",
     "collect_slot_binders",
     "current_date",
+    "escape_like",
     "expr_slug",
     "finalize_field_defaults",
     "groups_between",
@@ -285,6 +295,7 @@ __all__ = [
     "validate_comment",
     "validate_fk_options",
     "validate_identifier",
+    "validate_in_any_values",
     "validate_pg_operator",
     "validate_pg_type_name",
     "validate_qual_ident",

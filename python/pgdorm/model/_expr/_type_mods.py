@@ -1,6 +1,7 @@
 """Column type modifiers (`CustomType`, `TypeDecorator`, `MaxLen`, `Numeric`, `Range`)."""
 
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 
 from pgdorm.model._expr._types_custom import (
     Extension,
@@ -115,6 +116,44 @@ class Range[T]:
             object.__setattr__(self, "upper", None)
             object.__setattr__(self, "lower_inc", False)
             object.__setattr__(self, "upper_inc", False)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Interval:
+    """Lossless PostgreSQL `INTERVAL` preserving calendar months, days, and microseconds."""
+
+    months: int = 0
+    days: int = 0
+    microseconds: int = 0
+
+    def __post_init__(self) -> None:
+        for attr in ("months", "days", "microseconds"):
+            val = getattr(self, attr)
+            if not is_plain_int(val):
+                raise TypeError(f"Interval.{attr} must be an int, got {type(val).__name__}")
+        if not (-2_147_483_648 <= self.months <= 2_147_483_647):
+            raise OverflowError(f"Interval.months out of 32-bit range: {self.months}")
+        if not (-2_147_483_648 <= self.days <= 2_147_483_647):
+            raise OverflowError(f"Interval.days out of 32-bit range: {self.days}")
+        if not (-9_223_372_036_854_775_808 <= self.microseconds <= 9_223_372_036_854_775_807):
+            raise OverflowError(f"Interval.microseconds out of 64-bit range: {self.microseconds}")
+
+    @classmethod
+    def from_timedelta(cls, delta: timedelta) -> Interval:
+        """Convert a Python `timedelta` into a zero-month PostgreSQL `Interval`."""
+        return cls(
+            months=0,
+            days=delta.days,
+            microseconds=delta.seconds * 1_000_000 + delta.microseconds,
+        )
+
+    def to_timedelta(self) -> timedelta:
+        """Convert a zero-month `Interval` to `timedelta`; raise `ValueError` if months != 0."""
+        if self.months != 0:
+            raise ValueError(
+                f"Cannot convert month-bearing Interval(months={self.months}) to timedelta"
+            )
+        return timedelta(days=self.days, microseconds=self.microseconds)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

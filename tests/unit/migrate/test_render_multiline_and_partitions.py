@@ -1,7 +1,7 @@
 """Unit tests for multi-line migration rendering, CreatePolicy rendering, and CreatePartitions."""
 
 import ast
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -114,8 +114,12 @@ def test_render_python_migration_handles_quotes_run_python_and_policies() -> Non
 
 
 def test_create_partitions_spec_compile_order_render_and_validation() -> None:
-    q1 = pg.PartitionBounds.range(datetime(2026, 1, 1), datetime(2026, 4, 1))
-    q2 = pg.PartitionBounds.range(datetime(2026, 4, 1), datetime(2026, 7, 1))
+    q1 = pg.PartitionBounds.range(
+        datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 4, 1, tzinfo=UTC)
+    )
+    q2 = pg.PartitionBounds.range(
+        datetime(2026, 4, 1, tzinfo=UTC), datetime(2026, 7, 1, tzinfo=UTC)
+    )
     default_b = pg.PartitionBounds.default()
 
     part_op = pgm.CreatePartitions(
@@ -130,7 +134,7 @@ def test_create_partitions_spec_compile_order_render_and_validation() -> None:
     assert len(part_op.partitions) == 3
     assert (
         part_op.partitions[0].for_values
-        == "FROM ('2026-01-01T00:00:00') TO ('2026-04-01T00:00:00')"
+        == "FROM ('2026-01-01T00:00:00+00:00') TO ('2026-04-01T00:00:00+00:00')"
     )
     assert part_op.partitions[2].is_default is True
     assert part_op.partitions[2].for_values is None
@@ -155,7 +159,10 @@ def test_create_partitions_spec_compile_order_render_and_validation() -> None:
         "CREATE TABLE IF NOT EXISTS security.door_event_2026_q1 PARTITION OF security.door_event"
         in part_sqls[0]
     )
-    assert "FOR VALUES FROM ('2026-01-01T00:00:00') TO ('2026-04-01T00:00:00')" in part_sqls[0]
+    assert (
+        "FOR VALUES FROM ('2026-01-01T00:00:00+00:00') TO ('2026-04-01T00:00:00+00:00')"
+        in part_sqls[0]
+    )
     assert (
         "CREATE TABLE IF NOT EXISTS security.door_event_default "
         "PARTITION OF security.door_event DEFAULT"
@@ -169,18 +176,24 @@ def test_create_partitions_spec_compile_order_render_and_validation() -> None:
     assert rehydrated.ops == plan.ops
     assert rehydrated.checksum == plan.checksum
 
-    # Explicit schema override, LIST/HASH bounds, and overlong partition name hazard
+    # Explicit schema override, LIST/HASH bounds, and overlong partition name rejection
+    overlong_op = pgm.CreatePartitions(
+        table="events_by_region",
+        schema="analytics",
+        partitions=(("events_long_" + "x" * 60, pg.PartitionBounds.list("us")),),
+        if_not_exists=False,
+    )
+    assert any(h.code == "identifier_too_long" for h in overlong_op.hazards(is_new_table=False))
+    with pytest.raises(ValueError, match="63"):
+        pgm.compile_plan((overlong_op,), schema="public")
+
     list_op = pgm.CreatePartitions(
         table="events_by_region",
         schema="analytics",
-        partitions=(
-            ("events_eu", pg.PartitionBounds.list("eu", "uk")),
-            ("events_long_" + "x" * 60, pg.PartitionBounds.list("us")),
-        ),
+        partitions=(("events_eu", pg.PartitionBounds.list("eu", "uk")),),
         if_not_exists=False,
     )
     list_plan = pgm.compile_plan((list_op,), schema="public")
-    assert any(h.code == "identifier_too_long" for h in list_plan.hazards)
     assert "CREATE TABLE analytics.events_eu PARTITION OF analytics.events_by_region" in (
         list_plan.steps[0].sql or ""
     )

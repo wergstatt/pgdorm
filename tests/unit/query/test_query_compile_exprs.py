@@ -152,7 +152,9 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
     q_many_ds = pg.compile(
         pg.insert_many(
             Guest, [Guest(email="a@herd.org", first_name="L", last_name="Herd", peanut_points=1)]
-        ).on_conflict_do_select(Guest.email, for_lock=pg.enums.RowLockMode.UPDATE)
+        )
+        .on_conflict_do_select(Guest.email, for_lock=pg.enums.RowLockMode.UPDATE)
+        .returning(Guest.guest_id)
     )
     assert "ON CONFLICT (email) DO SELECT FOR UPDATE" in q_many_ds.sql
     assert q_many_ds.requires_pg19
@@ -190,8 +192,8 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
     )
     assert "(peanut_points + $1) * $2" in q_math.sql
     assert "peanut_points + peanut_points * $3" in q_math.sql
-    assert "peanut_points / $4 % $5" in q_math.sql
-    assert "peanut_points - (peanut_points - $6)" in q_math.sql
+    assert "cast((cast(peanut_points / $4 AS NUMERIC) % $5 + $6) % $7 AS BIGINT)" in q_math.sql
+    assert "peanut_points - (peanut_points - $8)" in q_math.sql
     assert 'COLLATE "C"' in q_math.sql
     assert "AT TIME ZONE" in q_math.sql
     assert "CASE WHEN" in q_math.sql

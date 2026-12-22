@@ -8,14 +8,19 @@ from pgdorm.model._expr._core import (
     ExprArg,
     ExprBase,
     _build_arith_operands,
-    _build_floordiv_rust,
-    _build_in_any_rust,
     _collect_subqueries,
+    _reject_null_operand,
     _resolve_cast_pg_type,
+    _resolve_contains_rhs,
     _resolve_rust_sp,
     _validate_infix_op,
 )
-from pgdorm.model._expr._expr_ops import OrderSpec, ParamRefBase, SlotBinder
+from pgdorm.model._expr._expr_ops import (
+    OrderSpec,
+    ParamRefBase,
+    SlotBinder,
+    _infer_scalar_pg_type,
+)
 from pgdorm.model._expr._types import SCALAR_PG_TYPES, CustomType
 from pgdorm.model._expr._types_custom import InfixOp, PgValue, TypeFormLike
 
@@ -81,6 +86,167 @@ class NamedExprBase(ExprBase):
         return self._col_ref[1]
 
 
+def _build_floordiv_rust(lhs: RustExpr, rhs: RustExpr, *, is_int: bool) -> RustExpr:
+    num = RustExpr.cast(lhs, "numeric") if is_int else lhs
+    floored = RustExpr.func("floor", [RustExpr.binary(num, "/", rhs)])
+    return RustExpr.cast(floored, "int8") if is_int else floored
+
+
+def _build_mod_rust(lhs: RustExpr, rhs: RustExpr, *, pg_type: str | None) -> RustExpr:
+    if pg_type == "float8":
+        quot = RustExpr.func("floor", [RustExpr.binary(lhs, "/", rhs)])
+        return RustExpr.binary(lhs, "-", RustExpr.binary(quot, "*", rhs))
+    is_int = pg_type != "numeric"
+    num = RustExpr.cast(lhs, "numeric") if is_int else lhs
+    rem = RustExpr.binary(RustExpr.binary(RustExpr.binary(num, "%", rhs), "+", rhs), "%", rhs)
+    return RustExpr.cast(rem, "int8") if is_int else rem
+
+
+def build_mod_parts(
+    lhs: object,
+    lhs_rust: RustExpr,
+    expr_pg_type: str | None,
+    other: object,
+    fallback_rhs: Callable[[], RustExpr],
+    *,
+    rev: bool,
+) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders, str | None]:
+    lo, lr, ro, rr, pg = _build_arith_operands(
+        lhs, lhs_rust, expr_pg_type, "%", other, fallback_rhs, rev=rev
+    )
+    res_pg = pg if pg in ("numeric", "float8") else "int8"
+    rust = _build_mod_rust(lr, rr, pg_type=res_pg)
+
+    def _recompile(sp: str | None) -> RustExpr:
+        return _build_mod_rust(
+            _resolve_rust_sp(lo, sp, lr), _resolve_rust_sp(ro, sp, rr), pg_type=res_pg
+        )
+
+    return rust, _collect_subqueries(lo, ro), _recompile, collect_pair_slot_binders(lo, ro), res_pg
+
+
+def escape_like(text: str, *, escape: str = "\\") -> str:
+    """Escape SQL `LIKE`/`ILIKE` wildcards (`%`, `_`) and the escape character itself."""
+    if not isinstance(text, str):
+        raise TypeError(f"escape_like() expects str, got {type(text).__name__}")
+    if not isinstance(escape, str) or len(escape) != 1:
+        raise ValueError(f"escape_like(..., escape=...) must be a single character, got {escape!r}")
+    escaped = text.replace(escape, escape + escape)
+    return escaped.replace("%", f"{escape}%").replace("_", f"{escape}_")
+
+
+def is_string_pg_type(pg_type: str | None) -> bool:
+    if pg_type is None:
+        return False
+    norm = pg_type.removeprefix("custom:").lower()
+    return norm in ("text", "varchar", "char", "bpchar", "citext", "name") or norm.startswith(
+        ("varchar(", "char(", "character(")
+    )
+
+
+def build_contains_parts(
+    lhs: object,
+    lhs_rust: RustExpr,
+    pg_type: str | None,
+    other: object,
+    fallback_rhs: Callable[[], RustExpr],
+    *,
+    case_sensitive: bool | None,
+) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders]:
+    if (
+        case_sensitive is not None
+        or is_string_pg_type(pg_type)
+        or (pg_type is None and isinstance(other, str))
+    ):
+        cs = True if case_sensitive is None else case_sensitive
+        return build_like_match_parts(
+            lhs, lhs_rust, other, prefix="%", suffix="%", case_sensitive=cs, method="contains"
+        )
+    rhs = _resolve_contains_rhs(pg_type, other, fallback_rhs)
+    return build_binary_parts("@>", lhs, lhs_rust, other, rhs)
+
+
+def build_like_match_parts(
+    lhs: object,
+    lhs_rust: RustExpr,
+    value: object,
+    *,
+    prefix: str,
+    suffix: str,
+    case_sensitive: bool,
+    method: str,
+) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders]:
+    _reject_null_operand(value, op=f".{method}()")
+    if not isinstance(value, str):
+        raise TypeError(
+            f".{method}(...) expects a str substring, got {type(value).__name__} "
+            "(for dynamic SQL patterns, use `.like(...)` with `pg.escape_like(...)`)"
+        )
+    if not isinstance(case_sensitive, bool):
+        raise TypeError(
+            f".{method}(..., case_sensitive=...) expects bool, got {type(case_sensitive).__name__}"
+        )
+    pat = RustExpr.param(f"{prefix}{escape_like(value)}{suffix}", "text")
+    esc = RustExpr.param("\\", "text")
+    case_insensitive = not case_sensitive
+    rust = RustExpr.like_escape(
+        lhs_rust, pat, esc, negated=False, case_insensitive=case_insensitive
+    )
+    return (
+        rust,
+        _collect_subqueries(lhs),
+        lambda sp: RustExpr.like_escape(
+            _resolve_rust_sp(lhs, sp, lhs_rust),
+            pat,
+            esc,
+            negated=False,
+            case_insensitive=case_insensitive,
+        ),
+        collect_slot_binders(lhs),
+    )
+
+
+def validate_in_any_values(values: object, *, method: str) -> list[PgValue]:
+    if isinstance(values, (str, bytes, bytearray, memoryview)):
+        raise TypeError(
+            f".{method}(...) expects a collection of values (e.g. list or tuple), "
+            f"not a bare {type(values).__name__}; wrap a single value in a list."
+        )
+    if not isinstance(values, Sequence):
+        raise TypeError(f".{method}(...) expects a sequence of values, got {type(values).__name__}")
+    vals: list[PgValue] = list(values)
+    if any(v is None or (isinstance(v, ExprBase) and v._is_null_lit) for v in vals):
+        alt = (
+            "col.in_any(non_nulls) | col.is_null()"
+            if method == "in_any"
+            else "col.ne_all(non_nulls) & col.is_not_null()"
+        )
+        raise TypeError(
+            f".{method}(...) forbids None in literal values because SQL `= ANY`/`<> ALL` with "
+            f"NULL uses three-valued logic; filter out None and combine with `{alt}`."
+        )
+    return vals
+
+
+def _build_in_any_rust(
+    lhs: RustExpr, pg_type: str | None, values: Sequence[object] | ParamRefBase
+) -> RustExpr:
+    if isinstance(values, ParamRefBase):
+        pg_ty = values.pg_type or pg_type
+        if pg_ty is None:
+            raise TypeError(f"pg.param({values.name!r}) requires an explicit Python or PG type")
+        return RustExpr.eq_any_slot(lhs, values.name, pg_ty)
+    vals = validate_in_any_values(values, method="in_any")
+    elem_ty = pg_type or (_infer_scalar_pg_type(vals[0]) if vals else "text")
+    return RustExpr.eq_any(lhs, vals, elem_ty)
+
+
+def build_ne_all_rust(lhs: RustExpr, pg_type: str | None, values: Sequence[object]) -> RustExpr:
+    vals = validate_in_any_values(values, method="ne_all")
+    elem_ty = pg_type or (_infer_scalar_pg_type(vals[0]) if vals else "text")
+    return RustExpr.ne_all(lhs, vals, elem_ty)
+
+
 def build_floordiv_parts(
     lhs: object,
     lhs_rust: RustExpr,
@@ -115,6 +281,9 @@ def build_between_parts(
     *,
     neg: bool,
 ) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders]:
+    op = "NOT BETWEEN" if neg else "BETWEEN"
+    _reject_null_operand(lo, op=op)
+    _reject_null_operand(hi, op=op)
     rust = RustExpr.between(lr, lo_r, hi_r, neg)
 
     def _recompile(sp: str | None) -> RustExpr:

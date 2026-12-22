@@ -4,7 +4,7 @@ Every discrete choice in the ORM API uses a dedicated `StrEnum` rather than raw 
 enforced both statically (`ty`) and at runtime via `_require_enum`.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from enum import StrEnum
 
 __all__ = [
@@ -105,6 +105,7 @@ class JsonMode(StrEnum):
 
 class PoolMode(StrEnum):
     DIRECT = "direct"
+    SESSION = "session"
     TRANSACTION = "transaction"
 
 
@@ -318,7 +319,7 @@ class PgInfinity(StrEnum):
                 return (
                     (match_dir or self is other) if allow_eq else (match_dir and self is not other)
                 )
-            case date():
+            case date() | timedelta():
                 return (self is PgInfinity.NEGATIVE) == want_neg
             case _:
                 return NotImplemented

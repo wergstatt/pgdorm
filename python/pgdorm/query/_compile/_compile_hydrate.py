@@ -228,7 +228,7 @@ def _dml_result_pg_types[T: Table](stmt: _ReturningMixin[T]) -> list[str | None]
         else (
             "text"
             if r.kind == "merge_action"
-            else (c.pg_type if (c := cols.get(r.column)) else None)
+            else (c.pg_type if (c := cols.get(r.column)) is not None else None)
         )
         for r in stmt._returning
     ]
