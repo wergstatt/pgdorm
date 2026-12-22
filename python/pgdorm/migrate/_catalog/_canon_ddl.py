@@ -70,6 +70,7 @@ class CreateIndexDdlSpec:
     unique: bool = False
     nulls_not_distinct: bool = False
     concurrently: bool = False
+    only: bool = False
     where_sql: str | None = None
     column_orders: Sequence[IndexOrder] | None = None
     using: IndexMethod | str | None = None

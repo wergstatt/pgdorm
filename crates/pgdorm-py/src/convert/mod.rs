@@ -97,11 +97,7 @@ fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
                     .call1((i64::from(days), 0, micros))?
                     .unbind())
             } else {
-                let dict = PyDict::new(py);
-                dict.set_item("months", months)?;
-                dict.set_item("days", days)?;
-                dict.set_item("microseconds", micros)?;
-                Ok(dict.into_any().unbind())
+                cache.make_pg_interval(py, months, days, micros)
             }
         }
         _ => unreachable!("non-temporal Value passed to temporal_value_to_py"),

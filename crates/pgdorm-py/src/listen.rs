@@ -11,13 +11,19 @@ use crate::errors::wire_err_to_py;
 #[pyclass(name = "RustListener")]
 pub struct PyListener {
     inner: Arc<AsyncMutex<Option<PgListener>>>,
+    owner_pid: u32,
 }
 
 impl PyListener {
     pub fn new(listener: PgListener) -> Self {
         Self {
             inner: Arc::new(AsyncMutex::new(Some(listener))),
+            owner_pid: std::process::id(),
         }
+    }
+
+    fn ensure_pid(&self) -> PyResult<()> {
+        crate::ensure_same_process_pid(self.owner_pid, "RustListener")
     }
 }
 
@@ -25,6 +31,7 @@ impl PyListener {
 impl PyListener {
     #[pyo3(signature = (timeout_ms=None))]
     fn recv<'py>(&self, py: Python<'py>, timeout_ms: Option<u64>) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_pid()?;
         let inner = Arc::clone(&self.inner);
         crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;
@@ -37,6 +44,7 @@ impl PyListener {
     }
 
     fn listen<'py>(&self, py: Python<'py>, channel: String) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_pid()?;
         let inner = Arc::clone(&self.inner);
         crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;
@@ -48,6 +56,7 @@ impl PyListener {
     }
 
     fn unlisten<'py>(&self, py: Python<'py>, channel: String) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_pid()?;
         let inner = Arc::clone(&self.inner);
         crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;
@@ -59,6 +68,7 @@ impl PyListener {
     }
 
     fn unlisten_all<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_pid()?;
         let inner = Arc::clone(&self.inner);
         crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;
@@ -70,6 +80,7 @@ impl PyListener {
     }
 
     fn close<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_pid()?;
         let inner = Arc::clone(&self.inner);
         crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;

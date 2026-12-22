@@ -16,6 +16,7 @@ mod telemetry;
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use pyo3::prelude::*;
 use pyo3::IntoPyObjectExt;
@@ -52,11 +53,37 @@ where
     spawn_boxed_py_future(py, boxed)
 }
 
+static RUNTIME_OWNER_PID: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn ensure_same_process_pid(owner_pid: u32, kind: &str) -> PyResult<()> {
+    let cur = std::process::id();
+    if owner_pid != 0 && cur != owner_pid {
+        return Err(errors::PgdormError::new_err(format!(
+            "{kind} was initialized in parent process PID {owner_pid} before fork() \
+             (current PID {cur}). Do not open or use any pgdorm Pool before forking — \
+             run startup queries or migrations in a separate step/subprocess before preforking, \
+             or use multiprocessing 'spawn'."
+        )));
+    }
+    Ok(())
+}
+
 #[inline(never)]
 fn spawn_boxed_py_future<'py>(
     py: Python<'py>,
     fut: Pin<Box<dyn Future<Output = PyResult<Py<PyAny>>> + Send + 'static>>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let cur = std::process::id();
+    let owner = RUNTIME_OWNER_PID.load(Ordering::Acquire);
+    if owner == 0 {
+        let _ = RUNTIME_OWNER_PID.compare_exchange(0, cur, Ordering::AcqRel, Ordering::Acquire);
+        ensure_same_process_pid(
+            RUNTIME_OWNER_PID.load(Ordering::Acquire),
+            "pgdorm's Tokio runtime",
+        )?;
+    } else {
+        ensure_same_process_pid(owner, "pgdorm's Tokio runtime")?;
+    }
     pyo3_async_runtimes::tokio::future_into_py(py, fut)
 }
 

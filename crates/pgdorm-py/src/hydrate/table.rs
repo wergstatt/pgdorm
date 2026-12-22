@@ -28,7 +28,7 @@ pub(super) fn object_new_fn(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
 struct VariantTarget {
     key: Py<PyAny>,
     alloc: ClassSlotPlan,
-    slots: Vec<(SlotTarget, usize)>,
+    slots: Vec<(SlotTarget, usize, bool, String)>,
 }
 
 enum HydrateKind {
@@ -120,13 +120,19 @@ fn build_sti_kind(
                         "Variant column {v_col_name:?} missing from STI root"
                     ))
                 })?;
-            let slot_str: String = v_cols
-                .get_item(v_col_name)?
-                .getattr("slot_name")?
-                .extract()?;
+            let v_col = v_cols.get_item(v_col_name)?;
+            let slot_str: String = v_col.getattr("slot_name")?.extract()?;
+            let v_non_null = !v_col.getattr("nullable")?.extract::<bool>()?;
+            let v_cls_name: String = v_cls
+                .getattr("__name__")
+                .and_then(|n| n.extract())
+                .unwrap_or_default();
+            let v_label = format!("{v_cls_name}.{v_col_name}");
             v_slots.push((
                 SlotTarget::resolve(py, &v_cls, &slot_str, v_alloc.allow_direct_descr),
                 root_idx,
+                v_non_null,
+                v_label,
             ));
         }
         variants.push(VariantTarget {
@@ -266,8 +272,14 @@ impl TableHydrationPlan {
                             v.alloc
                                 .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
                         let inst_ptr = inst.as_ptr();
-                        for (slot, root_idx) in &v.slots {
-                            slot.set_ptr(py, inst_ptr, decoded[*root_idx].as_ptr())?;
+                        for (slot, root_idx, non_null, label) in &v.slots {
+                            let val = &decoded[*root_idx];
+                            if *non_null && val.is_none(py) {
+                                return Err(PyValueError::new_err(format!(
+                                    "{label}: received SQL NULL for non-nullable column"
+                                )));
+                            }
+                            slot.set_ptr(py, inst_ptr, val.as_ptr())?;
                         }
                         return Ok(inst);
                     }

@@ -18,10 +18,16 @@ use crate::telemetry::active_traces;
 pub struct PyTx {
     pub(super) inner: Arc<AsyncMutex<PgTx>>,
     pub(super) pool_id: usize,
+    pub(super) owner_pid: u32,
 }
 
 impl PyTx {
+    fn ensure_pid(&self) -> PyResult<()> {
+        crate::ensure_same_process_pid(self.owner_pid, "RustTx")
+    }
+
     fn target(&self, py: Python<'_>) -> PyResult<ExecTarget> {
+        self.ensure_pid()?;
         let traces = active_traces(py, Some(self.pool_id))?;
         Ok(ExecTarget::tx(Arc::clone(&self.inner), traces))
     }
@@ -32,6 +38,7 @@ impl PyTx {
         F: FnOnce(Arc<AsyncMutex<PgTx>>, Vec<TraceRecorder>) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = Result<T, pgdorm_wire::WireError>> + Send + 'static,
     {
+        self.ensure_pid()?;
         let tx = Arc::clone(&self.inner);
         let traces = active_traces(py, Some(self.pool_id))?;
         crate::spawn_py_future(
@@ -54,6 +61,7 @@ impl PyTx {
         py: Python<'py>,
         query: PyCompiledQuery,
     ) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_pid()?;
         ExecTarget::tx(Arc::clone(&self.inner), Vec::new()).execute_compiled_silent(py, query)
     }
 

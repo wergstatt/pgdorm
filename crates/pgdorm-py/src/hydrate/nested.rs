@@ -41,10 +41,9 @@ impl NestedNode {
             } else {
                 let sub_tup = target.cast::<PyTuple>()?;
                 match sub_tup.len() {
-                    3 => {
+                    3 | 7 => {
                         let idx: usize = sub_tup.get_item(0)?.extract()?;
-                        let post =
-                            ColPostProcess::from_pair(&sub_tup.get_item(1)?, &sub_tup.get_item(2)?);
+                        let post = ColPostProcess::from_extended_tuple(sub_tup, 1)?;
                         NestedFieldKind::Leaf {
                             idx,
                             post: post.is_active().then_some(post),

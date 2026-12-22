@@ -27,6 +27,20 @@ pub(super) fn drop_index(
     })
 }
 
+pub(super) fn attach_index_partition(
+    schema: String,
+    parent_index: String,
+    child_schema: String,
+    child_index: String,
+) -> PyResult<PyCompiledDdl> {
+    PyCompiledDdl::from_checked_stmt(&DdlStmt::AttachIndexPartition {
+        schema,
+        parent_index,
+        child_schema,
+        child_index,
+    })
+}
+
 pub(super) fn reindex_index(
     schema: String,
     name: String,

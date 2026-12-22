@@ -102,6 +102,11 @@ impl PyCompiledQuery {
     }
 
     #[getter]
+    fn is_retry_safe(&self) -> bool {
+        self.inner.is_retry_safe
+    }
+
+    #[getter]
     fn op_tag(&self) -> Option<&str> {
         self.inner.op_tag.as_deref()
     }
@@ -161,14 +166,15 @@ impl PyCompiledQuery {
     #[staticmethod]
     fn compile_insert<'py>(spec: PyInsertSpec<'py>) -> PyResult<Self> {
         let values = parse_insert_values(&spec.table, &spec.columns, spec.values)?;
-        let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict)?;
+        let returning = parse_returning_items(spec.returning)?;
+        let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict, !returning.is_empty())?;
         let stmt = InsertStmt {
             schema: spec.schema,
             table: spec.table,
             columns: spec.columns,
             values,
             on_conflict,
-            returning: parse_returning_items(spec.returning)?,
+            returning,
             tag: spec.tag,
         };
         Ok(Self::from_ast(
@@ -347,14 +353,15 @@ impl PyCompiledQuery {
         let source = spec.source.ast.as_deref().cloned().ok_or_else(|| {
             PyValueError::new_err("INSERT ... SELECT source must be a Select, SetOp, or WithQuery")
         })?;
-        let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict)?;
+        let returning = parse_returning_items(spec.returning)?;
+        let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict, !returning.is_empty())?;
         let stmt = InsertFromSelectStmt {
             schema: spec.schema,
             table: spec.table,
             columns: spec.columns,
             source,
             on_conflict,
-            returning: parse_returning_items(spec.returning)?,
+            returning,
             tag: spec.tag,
         };
         Ok(Self::from_ast(

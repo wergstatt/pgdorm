@@ -296,6 +296,16 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    fn attach_index_partition(
+        schema: String,
+        parent_index: String,
+        child_schema: String,
+        child_index: String,
+    ) -> PyResult<Self> {
+        objects::attach_index_partition(schema, parent_index, child_schema, child_index)
+    }
+
+    #[staticmethod]
     #[pyo3(signature = (schema, name, concurrently=false))]
     fn reindex_index(schema: String, name: String, concurrently: bool) -> PyResult<Self> {
         objects::reindex_index(schema, name, concurrently)

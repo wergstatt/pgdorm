@@ -3,7 +3,10 @@
 mod json_coerce;
 mod nested;
 mod nested_slots;
+mod post;
 mod table;
+
+use post::ColPostProcess;
 
 use std::ffi::c_void;
 
@@ -303,6 +306,8 @@ pub(super) struct ClassSlotPlan {
     pub(super) cls: Py<PyAny>,
     tp_alloc: Option<ffi::allocfunc>,
     omitted_slot: SlotTarget,
+    supplied_slot: Option<SlotTarget>,
+    writable_mask: Option<Py<PyAny>>,
     xmin_slot: SlotTarget,
     pub(super) allow_direct_descr: bool,
 }
@@ -317,17 +322,24 @@ impl ClassSlotPlan {
         let allow_direct_descr = cls_uses_default_setattr(py, cls);
         let tp_alloc = extract_tp_alloc(cls);
         let omitted_slot = SlotTarget::resolve(py, cls, "_pg_omitted_mask", allow_direct_descr);
+        let supplied_slot = cls
+            .hasattr("_pg_supplied_mask")
+            .unwrap_or(false)
+            .then(|| SlotTarget::resolve(py, cls, "_pg_supplied_mask", allow_direct_descr));
+        let writable_mask = cls.getattr("__pg_writable_mask__").ok().map(Bound::unbind);
         let xmin_slot = SlotTarget::resolve(py, cls, "_pg_xmin", allow_direct_descr);
         Self {
             cls: cls.clone().unbind(),
             tp_alloc,
             omitted_slot,
+            supplied_slot,
+            writable_mask,
             xmin_slot,
             allow_direct_descr,
         }
     }
 
-    /// Allocate a bare instance of `self.cls` and initialize `_pg_omitted_mask` and `_pg_xmin`.
+    /// Allocate a bare instance of `self.cls` and initialize `_pg_omitted_mask`, `_pg_supplied_mask`, and `_pg_xmin`.
     #[inline]
     pub(super) fn alloc_initialized(
         &self,
@@ -346,66 +358,11 @@ impl ClassSlotPlan {
         };
         let inst_ptr = inst.as_ptr();
         self.omitted_slot.set_ptr(py, inst_ptr, zero_ptr)?;
+        if let Some(ref sup_slot) = self.supplied_slot {
+            let mask_ptr = self.writable_mask.as_ref().map_or(zero_ptr, Py::as_ptr);
+            sup_slot.set_ptr(py, inst_ptr, mask_ptr)?;
+        }
         self.xmin_slot.set_ptr(py, inst_ptr, xmin_ptr)?;
         Ok(inst)
-    }
-}
-
-pub(super) struct ColPostProcess {
-    enum_cls: Option<Py<PyAny>>,
-    type_decorator: Option<Py<PyAny>>,
-}
-
-impl ColPostProcess {
-    pub(super) fn from_col_desc(col_desc: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let opt = |attr: &str| -> PyResult<Option<Py<PyAny>>> {
-            let v = col_desc.getattr(attr)?;
-            Ok(if v.is_none() { None } else { Some(v.unbind()) })
-        };
-        Ok(Self {
-            enum_cls: opt("enum_type")?,
-            type_decorator: opt("type_decorator")?,
-        })
-    }
-
-    pub(super) fn from_pair(enum_obj: &Bound<'_, PyAny>, dec_obj: &Bound<'_, PyAny>) -> Self {
-        Self {
-            enum_cls: (!enum_obj.is_none()).then(|| enum_obj.clone().unbind()),
-            type_decorator: (!dec_obj.is_none()).then(|| dec_obj.clone().unbind()),
-        }
-    }
-
-    pub(super) fn from_opt_tuple(obj: &Bound<'_, PyAny>) -> PyResult<Option<Self>> {
-        if obj.is_none() {
-            return Ok(None);
-        }
-        let tup = obj.cast::<PyTuple>()?;
-        let post = Self::from_pair(&tup.get_item(0)?, &tup.get_item(1)?);
-        Ok(post.is_active().then_some(post))
-    }
-
-    #[inline]
-    pub(super) const fn is_active(&self) -> bool {
-        self.enum_cls.is_some() || self.type_decorator.is_some()
-    }
-
-    #[inline]
-    pub(super) fn apply(&self, py: Python<'_>, mut py_val: Py<PyAny>) -> PyResult<Py<PyAny>> {
-        if py_val.is_none(py) {
-            return Ok(py_val);
-        }
-        if let Some(dec) = &self.type_decorator {
-            py_val = dec
-                .bind(py)
-                .call_method1("process_result_value", (py_val,))?
-                .unbind();
-            if py_val.is_none(py) {
-                return Ok(py_val);
-            }
-        }
-        if let Some(et) = &self.enum_cls {
-            py_val = et.bind(py).call1((py_val,))?.unbind();
-        }
-        Ok(py_val)
     }
 }

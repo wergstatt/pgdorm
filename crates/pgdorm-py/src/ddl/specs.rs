@@ -58,6 +58,8 @@ pub(crate) struct PyCreateIndexSpec {
     #[pyo3(default)]
     pub(crate) concurrently: bool,
     #[pyo3(default)]
+    pub(crate) only: bool,
+    #[pyo3(default)]
     pub(crate) where_sql: Option<String>,
     #[pyo3(default)]
     pub(crate) column_orders: Option<Vec<String>>,
@@ -363,7 +365,7 @@ pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<Stri
         unique: spec.unique,
         nulls_not_distinct: spec.nulls_not_distinct,
         concurrently: spec.concurrently,
-        only: false,
+        only: spec.only,
         name: &spec.name,
         schema: Some(&spec.schema),
         table: &spec.table,

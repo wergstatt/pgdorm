@@ -64,6 +64,7 @@ pub(super) fn parse_update_sets(
 pub(super) fn parse_on_conflict(
     table: &str,
     oc: Option<PyOnConflictSpec<'_>>,
+    has_returning: bool,
 ) -> PyResult<Option<OnConflict>> {
     let Some(oc_spec) = oc else {
         return Ok(None);
@@ -95,10 +96,13 @@ pub(super) fn parse_on_conflict(
             )))
         }
     };
-    Ok(Some(OnConflict {
+    let parsed = OnConflict {
         target_columns: oc_spec.target_columns,
         action,
-    }))
+    };
+    pgdorm_compiler::validate_on_conflict(&parsed, has_returning)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(Some(parsed))
 }
 
 fn parse_merge_assignments(items: Vec<PyMergeAssignSpec>) -> PyResult<Vec<(String, MergeValue)>> {

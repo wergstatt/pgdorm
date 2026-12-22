@@ -75,30 +75,49 @@ macro_rules! create_exception {
     };
 }
 
-pyo3::create_exception!(_pgdorm, PgdormError, PyException);
-create_exception!(_pgdorm, PoolTimeoutError, (PgdormError, PyTimeoutError));
-create_exception!(_pgdorm, WireTransportError, (PgdormError, PyRuntimeError));
+pyo3::create_exception!(pgdorm._pgdorm, PgdormError, PyException);
 create_exception!(
-    _pgdorm,
+    pgdorm._pgdorm,
+    PoolTimeoutError,
+    (PgdormError, PyTimeoutError)
+);
+create_exception!(
+    pgdorm._pgdorm,
+    WireTransportError,
+    (PgdormError, PyRuntimeError)
+);
+create_exception!(
+    pgdorm._pgdorm,
+    WireTimeoutError,
+    (WireTransportError, PyTimeoutError)
+);
+pyo3::create_exception!(pgdorm._pgdorm, OutcomeUnknownError, WireTransportError);
+create_exception!(
+    pgdorm._pgdorm,
     SubtransactionLimitError,
     (PgdormError, PyRuntimeError)
 );
-create_exception!(_pgdorm, TooManyRequestsError, (PgdormError, PyRuntimeError));
-create_exception!(_pgdorm, PostgresError, (PgdormError, PyRuntimeError));
-pyo3::create_exception!(_pgdorm, IntegrityError, PostgresError);
-pyo3::create_exception!(_pgdorm, RestrictViolationError, IntegrityError);
-pyo3::create_exception!(_pgdorm, NotNullViolationError, IntegrityError);
-pyo3::create_exception!(_pgdorm, ForeignKeyViolationError, IntegrityError);
-pyo3::create_exception!(_pgdorm, UniqueViolationError, IntegrityError);
-pyo3::create_exception!(_pgdorm, CheckViolationError, IntegrityError);
-pyo3::create_exception!(_pgdorm, ExclusionViolationError, IntegrityError);
-pyo3::create_exception!(_pgdorm, RetryablePgError, PostgresError);
-pyo3::create_exception!(_pgdorm, LockNotAvailableError, PostgresError);
-pyo3::create_exception!(_pgdorm, QueryCanceledError, PostgresError);
-pyo3::create_exception!(_pgdorm, InsufficientPrivilegeError, PostgresError);
-pyo3::create_exception!(_pgdorm, ReadOnlyTransactionError, PostgresError);
-pyo3::create_exception!(_pgdorm, AdminShutdownError, PostgresError);
-pyo3::create_exception!(_pgdorm, DatumVersionMismatchError, PostgresError);
+create_exception!(
+    pgdorm._pgdorm,
+    TooManyRequestsError,
+    (PgdormError, PyRuntimeError)
+);
+create_exception!(pgdorm._pgdorm, PostgresError, (PgdormError, PyRuntimeError));
+pyo3::create_exception!(pgdorm._pgdorm, IntegrityError, PostgresError);
+pyo3::create_exception!(pgdorm._pgdorm, RestrictViolationError, IntegrityError);
+pyo3::create_exception!(pgdorm._pgdorm, NotNullViolationError, IntegrityError);
+pyo3::create_exception!(pgdorm._pgdorm, ForeignKeyViolationError, IntegrityError);
+pyo3::create_exception!(pgdorm._pgdorm, UniqueViolationError, IntegrityError);
+pyo3::create_exception!(pgdorm._pgdorm, CheckViolationError, IntegrityError);
+pyo3::create_exception!(pgdorm._pgdorm, ExclusionViolationError, IntegrityError);
+pyo3::create_exception!(pgdorm._pgdorm, RetryablePgError, PostgresError);
+pyo3::create_exception!(pgdorm._pgdorm, LockNotAvailableError, PostgresError);
+pyo3::create_exception!(pgdorm._pgdorm, QueryCanceledError, PostgresError);
+pyo3::create_exception!(pgdorm._pgdorm, InsufficientPrivilegeError, PostgresError);
+pyo3::create_exception!(pgdorm._pgdorm, ReadOnlyTransactionError, PostgresError);
+pyo3::create_exception!(pgdorm._pgdorm, AdminShutdownError, PostgresError);
+pyo3::create_exception!(pgdorm._pgdorm, DatumVersionMismatchError, RetryablePgError);
+pyo3::create_exception!(pgdorm._pgdorm, InFailedSqlTransactionError, PostgresError);
 
 pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
@@ -109,6 +128,8 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
         PgdormError,
         PoolTimeoutError,
         WireTransportError,
+        WireTimeoutError,
+        OutcomeUnknownError,
         SubtransactionLimitError,
         TooManyRequestsError,
         PostgresError,
@@ -126,6 +147,7 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
         ReadOnlyTransactionError,
         AdminShutdownError,
         DatumVersionMismatchError,
+        InFailedSqlTransactionError,
     );
     Ok(())
 }
@@ -169,11 +191,90 @@ fn attach_pg_error_attrs(py_err: &PyErr, attrs: PgErrorAttrs<'_>) {
     });
 }
 
+fn pg_err_to_py(pg: &pgdorm_wire::error::PgError, mut display: String) -> PyErr {
+    let mut hint_override: Option<String> = None;
+    if pg.sqlstate == "21000"
+        && pg
+            .message
+            .contains("ON CONFLICT DO UPDATE command cannot affect row a second time")
+    {
+        let hint = "Duplicate conflict key in the same upsert batch: deduplicate input rows by the conflict target columns before passing them to insert_many().".to_owned();
+        display.push_str("\nHint: ");
+        display.push_str(&hint);
+        hint_override = Some(hint);
+    }
+    let py_err = match pg.sqlstate.as_str() {
+        "23001" => RestrictViolationError::new_err(display),
+        "23502" => NotNullViolationError::new_err(display),
+        "23503" => ForeignKeyViolationError::new_err(display),
+        "23505" => UniqueViolationError::new_err(display),
+        "23514" => CheckViolationError::new_err(display),
+        "23P01" => ExclusionViolationError::new_err(display),
+        "40001" | "40P01" | "26000" => RetryablePgError::new_err(display),
+        "0A000" if pg.routine.as_deref() == Some("RevalidateCachedQuery") => {
+            RetryablePgError::new_err(display)
+        }
+        "25P02" => InFailedSqlTransactionError::new_err(display),
+        "55P03" => LockNotAvailableError::new_err(display),
+        "57014" => QueryCanceledError::new_err(display),
+        "42501" => InsufficientPrivilegeError::new_err(display),
+        "25006" => ReadOnlyTransactionError::new_err(display),
+        "22P07" => DatumVersionMismatchError::new_err(display),
+        "57P01" | "57P02" | "57P03" => AdminShutdownError::new_err(display),
+        s if s.starts_with("23") => IntegrityError::new_err(display),
+        _ => PostgresError::new_err(display),
+    };
+    attach_pg_error_attrs(
+        &py_err,
+        PgErrorAttrs {
+            sqlstate: pg.sqlstate.as_str(),
+            message: pg.message.as_str(),
+            detail: pg.detail.as_deref(),
+            hint: hint_override.as_deref().or(pg.hint.as_deref()),
+            schema_name: pg.schema.as_deref(),
+            table_name: pg.table.as_deref(),
+            column_name: pg.column.as_deref(),
+            constraint_name: pg.constraint.as_deref(),
+            context: pg.context.as_deref(),
+            op_tag: pg.op_tag.as_deref(),
+            sql: pg.sql.as_deref(),
+            position: pg.position,
+            stmt_index: pg.stmt_index,
+        },
+    );
+    py_err
+}
+
 pub fn wire_err_to_py(err: WireError) -> PyErr {
     match &err {
-        WireError::AcquireTimeout(_)
-        | WireError::ConnectTimeout(_)
-        | WireError::ClientTimeout(_) => PoolTimeoutError::new_err(err.to_string()),
+        WireError::AcquireTimeout(_) | WireError::ConnectTimeout(_) => {
+            PoolTimeoutError::new_err(err.to_string())
+        }
+        WireError::ClientTimeout(_) => WireTimeoutError::new_err(err.to_string()),
+        WireError::OutcomeUnknown(_) => OutcomeUnknownError::new_err(err.to_string()),
+        WireError::TransactionAborted(_) => {
+            let display = err.to_string();
+            let py_err = InFailedSqlTransactionError::new_err(display.clone());
+            attach_pg_error_attrs(
+                &py_err,
+                PgErrorAttrs {
+                    sqlstate: "25P02",
+                    message: &display,
+                    detail: None,
+                    hint: Some("Use tx.savepoint() around recoverable errors inside a transaction"),
+                    schema_name: None,
+                    table_name: None,
+                    column_name: None,
+                    constraint_name: None,
+                    context: None,
+                    op_tag: None,
+                    sql: None,
+                    position: None,
+                    stmt_index: None,
+                },
+            );
+            py_err
+        }
         WireError::TooManyWaiters(_) => TooManyRequestsError::new_err(err.to_string()),
         WireError::SubtransactionLimit { .. } => SubtransactionLimitError::new_err(err.to_string()),
         WireError::Ir(IrError::UnsupportedServerVersion { .. })
@@ -200,51 +301,11 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
             );
             py_err
         }
-        WireError::Postgres(pg) => {
-            let display = err.to_string();
-            let py_err = match pg.sqlstate.as_str() {
-                "23001" => RestrictViolationError::new_err(display),
-                "23502" => NotNullViolationError::new_err(display),
-                "23503" => ForeignKeyViolationError::new_err(display),
-                "23505" => UniqueViolationError::new_err(display),
-                "23514" => CheckViolationError::new_err(display),
-                "23P01" => ExclusionViolationError::new_err(display),
-                "40001" | "40P01" => RetryablePgError::new_err(display),
-                "55P03" => LockNotAvailableError::new_err(display),
-                "57014" => QueryCanceledError::new_err(display),
-                "42501" => InsufficientPrivilegeError::new_err(display),
-                "25006" => ReadOnlyTransactionError::new_err(display),
-                "22P07" => DatumVersionMismatchError::new_err(display),
-                "57P01" | "57P02" | "57P03" => AdminShutdownError::new_err(display),
-                s if s.starts_with("23") => IntegrityError::new_err(display),
-                _ => PostgresError::new_err(display),
-            };
-            attach_pg_error_attrs(
-                &py_err,
-                PgErrorAttrs {
-                    sqlstate: pg.sqlstate.as_str(),
-                    message: pg.message.as_str(),
-                    detail: pg.detail.as_deref(),
-                    hint: pg.hint.as_deref(),
-                    schema_name: pg.schema.as_deref(),
-                    table_name: pg.table.as_deref(),
-                    column_name: pg.column.as_deref(),
-                    constraint_name: pg.constraint.as_deref(),
-                    context: pg.context.as_deref(),
-                    op_tag: pg.op_tag.as_deref(),
-                    sql: pg.sql.as_deref(),
-                    position: pg.position,
-                    stmt_index: pg.stmt_index,
-                },
-            );
-            py_err
-        }
+        WireError::Postgres(pg) => pg_err_to_py(pg, err.to_string()),
         WireError::Io(_)
         | WireError::Protocol(_)
         | WireError::Codec(_)
         | WireError::InvalidDsn(_)
-        | WireError::OutcomeUnknown(_)
-        | WireError::TransactionAborted(_)
         | WireError::PoolerDetected(_) => WireTransportError::new_err(err.to_string()),
         WireError::Ir(_) => PyRuntimeError::new_err(err.to_string()),
     }

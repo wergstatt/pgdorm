@@ -104,6 +104,7 @@ impl PgdormEnumsCache {
 
 struct PgdormModelCache {
     range_cls: Py<PyAny>,
+    interval_cls: Py<PyAny>,
     dump_json: Py<PyAny>,
 }
 
@@ -121,6 +122,7 @@ fn extract_pgdorm_enums(module: &Bound<'_, PyModule>) -> PyResult<PgdormEnumsCac
 fn extract_pgdorm_model(module: &Bound<'_, PyModule>) -> PyResult<PgdormModelCache> {
     Ok(PgdormModelCache {
         range_cls: module.getattr("Range")?.unbind(),
+        interval_cls: module.getattr("Interval")?.unbind(),
         dump_json: module.getattr("dump_json")?.unbind(),
     })
 }
@@ -201,6 +203,31 @@ impl PyTypeCache {
             extract_pgdorm_model,
             |v| v.range_cls.clone_ref(py),
         )
+    }
+
+    pub(crate) fn interval_cls(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        PGDORM_MODEL_CACHE.get_or_refresh(
+            py,
+            "pgdorm.model",
+            |py| py.import("pgdorm.model"),
+            extract_pgdorm_model,
+            |v| v.interval_cls.clone_ref(py),
+        )
+    }
+
+    pub(crate) fn make_pg_interval(
+        &self,
+        py: Python<'_>,
+        months: i32,
+        days: i32,
+        microseconds: i64,
+    ) -> PyResult<Py<PyAny>> {
+        let kwargs = PyDict::new(py);
+        kwargs.set_item("months", months)?;
+        kwargs.set_item("days", days)?;
+        kwargs.set_item("microseconds", microseconds)?;
+        let iv_cls = self.interval_cls(py)?;
+        Ok(iv_cls.bind(py).call((), Some(&kwargs))?.unbind())
     }
 
     pub(crate) fn dump_json(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {

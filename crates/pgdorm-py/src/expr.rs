@@ -33,8 +33,8 @@ fn require_select_subquery(subquery: &PyCompiledQuery, msg: &str) -> PyResult<Bo
     }
 }
 
-#[pyclass(name = "RustExpr", frozen, from_py_object)]
-#[derive(Clone)]
+#[pyclass(name = "RustExpr", frozen, eq, from_py_object)]
+#[derive(Clone, PartialEq)]
 pub struct PyExpr {
     pub inner: Expr,
 }
@@ -318,6 +318,54 @@ impl PyExpr {
         }))))
     }
 
+    #[staticmethod]
+    #[pyo3(signature = (expr, pattern, escape, negated=false, case_insensitive=false))]
+    fn like_escape(
+        expr: PyExpr,
+        pattern: PyExpr,
+        escape: PyExpr,
+        negated: bool,
+        case_insensitive: bool,
+    ) -> Self {
+        Self::wrap(Expr::LikeEscape {
+            expr: Box::new(expr.inner),
+            pattern: Box::new(pattern.inner),
+            escape: Box::new(escape.inner),
+            negated,
+            case_insensitive,
+        })
+    }
+
+    fn debug_sql(&self) -> String {
+        let sel = SelectStmt {
+            schema: None,
+            table: String::new(),
+            table_alias: None,
+            is_cte_ref: false,
+            unnest_from: None,
+            from_source: None,
+            items: vec![pgdorm_compiler::SelectItem::Expr {
+                expr: self.inner.clone(),
+                alias: None,
+            }],
+            joins: Vec::new(),
+            filter: None,
+            group_by: Vec::new(),
+            having: None,
+            order_by: Vec::new(),
+            limit: None,
+            offset: None,
+            for_lock: None,
+            tag: None,
+        };
+        let compiled = pgdorm_compiler::compile_select(&sel);
+        compiled
+            .sql
+            .strip_prefix("SELECT ")
+            .unwrap_or(&compiled.sql)
+            .to_owned()
+    }
+
     fn to_ddl_sql(&self) -> PyResult<String> {
         compile_ddl_expr(&self.inner).map_err(|e| PyValueError::new_err(e.to_string()))
     }
@@ -353,6 +401,21 @@ impl PyExpr {
         pgdorm_compiler::coverage::extract::expr_contains_window(&self.inner)
     }
 
+    fn is_non_null_const(&self) -> bool {
+        fn check(e: &Expr) -> bool {
+            match e {
+                Expr::Param { value, .. } => !matches!(value, pgdorm_ir::Value::Null),
+                Expr::SqlKeyword(kw) => !kw.can_be_null(),
+                Expr::Cast { expr, .. } | Expr::Annotated { expr, .. } => check(expr),
+                _ => false,
+            }
+        }
+        check(&self.inner)
+    }
+
+    fn equality_bound_columns(&self, table: &str) -> Vec<String> {
+        pgdorm_compiler::refs::expr_equality_bound_columns(&self.inner, table)
+    }
     #[pyo3(signature = (kind, target=None))]
     fn with_origin(&self, kind: &str, target: Option<String>) -> PyResult<Self> {
         let origin = match kind {

@@ -105,7 +105,8 @@ pub(super) fn build_insert_many(spec: PyInsertManySpec<'_>) -> PyResult<PyCompil
         spec.column_types.iter(),
         spec.column_arrays.iter(),
     )?;
-    let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict)?;
+    let returning = parse_returning_items(spec.returning)?;
+    let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict, !returning.is_empty())?;
     let stmt = InsertManyStmt {
         schema: spec.schema,
         table: spec.table,
@@ -114,7 +115,7 @@ pub(super) fn build_insert_many(spec: PyInsertManySpec<'_>) -> PyResult<PyCompil
         column_arrays,
         column_defaults: spec.column_defaults.unwrap_or_default(),
         on_conflict,
-        returning: parse_returning_items(spec.returning)?,
+        returning,
         tag: spec.tag,
     };
     let inner = compile_insert_many(&stmt);

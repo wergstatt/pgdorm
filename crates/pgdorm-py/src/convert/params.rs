@@ -1,7 +1,7 @@
 //! Python -> Rust `pgdorm_ir::Value` parameter conversion helpers.
 
 use pgdorm_ir::{PgNumeric, PgRange, PgType, RangeSubType, Value};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyOverflowError, PyTypeError, PyUnicodeEncodeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyTuple};
 use uuid::Uuid;
@@ -31,10 +31,27 @@ fn py_to_temporal(
 ) -> PyResult<Value> {
     match pg_type {
         PgType::Date => {
+            if obj.is_instance(cache.datetime_cls.bind(py))? {
+                return Err(PyTypeError::new_err(
+                    "expected datetime.date for DATE column, got datetime.datetime",
+                ));
+            }
+            if !obj.is_instance(cache.date_cls.bind(py))? {
+                let ty = obj.get_type().name()?;
+                return Err(PyTypeError::new_err(format!(
+                    "expected datetime.date for DATE column, got {ty}"
+                )));
+            }
             let delta = obj.call_method1("__sub__", (cache.pg_epoch_date.bind(py),))?;
             Ok(Value::DateDays(delta.getattr("days")?.extract()?))
         }
         PgType::Time => {
+            if !obj.is_instance(cache.time_cls.bind(py))? {
+                let ty = obj.get_type().name()?;
+                return Err(PyTypeError::new_err(format!(
+                    "expected datetime.time for TIME column, got {ty}"
+                )));
+            }
             if !obj.getattr("tzinfo")?.is_none() {
                 return Err(PyTypeError::new_err(
                     "TIME requires a naive datetime.time without tzinfo",
@@ -49,10 +66,22 @@ fn py_to_temporal(
             ))
         }
         PgType::Timestamp => {
+            if !obj.is_instance(cache.datetime_cls.bind(py))? {
+                let ty = obj.get_type().name()?;
+                return Err(PyTypeError::new_err(format!(
+                    "expected datetime.datetime for TIMESTAMP column, got {ty}"
+                )));
+            }
             let delta = obj.call_method1("__sub__", (cache.pg_epoch_naive_dt.bind(py),))?;
             Ok(Value::TimestampMicros(delta_to_micros(&delta)?))
         }
         PgType::Timestamptz => {
+            if !obj.is_instance(cache.datetime_cls.bind(py))? {
+                let ty = obj.get_type().name()?;
+                return Err(PyTypeError::new_err(format!(
+                    "expected timezone-aware datetime.datetime for TIMESTAMPTZ column, got {ty}"
+                )));
+            }
             if obj.getattr("tzinfo")?.is_none() {
                 return Err(PyTypeError::new_err(
                     "TIMESTAMPTZ requires a timezone-aware datetime",
@@ -63,14 +92,25 @@ fn py_to_temporal(
             Ok(Value::TimestamptzMicros(delta_to_micros(&delta)?))
         }
         PgType::Interval => {
-            let days: i32 = obj.getattr("days")?.extract()?;
-            let secs: i64 = obj.getattr("seconds")?.extract()?;
-            let micros: i64 = obj.getattr("microseconds")?.extract()?;
-            Ok(Value::Interval {
-                micros: secs * 1_000_000 + micros,
-                days,
-                months: 0,
-            })
+            if obj.hasattr("months")? {
+                let months: i32 = obj.getattr("months")?.extract()?;
+                let days: i32 = obj.getattr("days")?.extract()?;
+                let micros: i64 = obj.getattr("microseconds")?.extract()?;
+                Ok(Value::Interval {
+                    micros,
+                    days,
+                    months,
+                })
+            } else {
+                let days: i32 = obj.getattr("days")?.extract()?;
+                let secs: i64 = obj.getattr("seconds")?.extract()?;
+                let micros: i64 = obj.getattr("microseconds")?.extract()?;
+                Ok(Value::Interval {
+                    micros: secs * 1_000_000 + micros,
+                    days,
+                    months: 0,
+                })
+            }
         }
         _ => unreachable!("non-temporal PgType passed to py_to_temporal"),
     }
@@ -263,7 +303,16 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
             "cannot bind anonymous RECORD parameter directly",
         )),
         PgType::Int8 => Ok(Value::Int8(obj.extract::<i64>()?)),
-        PgType::Float4 => Ok(Value::Float4(obj.extract::<f32>()?)),
+        PgType::Float4 => {
+            let v: f64 = obj.extract()?;
+            let f = v as f32;
+            if v.is_finite() && !f.is_finite() {
+                return Err(PyOverflowError::new_err(format!(
+                    "float value {v} overflows PostgreSQL real (float4) finite range"
+                )));
+            }
+            Ok(Value::Float4(f))
+        }
         PgType::Float8 => Ok(Value::Float8(obj.extract::<f64>()?)),
         PgType::Text
         | PgType::Varchar(_)
@@ -312,12 +361,17 @@ pub(crate) fn py_to_value_ctx(
 ) -> PyResult<pgdorm_ir::Value> {
     crate::convert::py_to_value(obj, pg_type).map_err(|err| {
         let py = obj.py();
-        let err_type = err.get_type(py);
         let base_msg = err.value(py).to_string();
-        let msg = match row_idx {
-            Some(row) => format!("{table}.{column} (row {row}): {base_msg}"),
-            None => format!("{table}.{column}: {base_msg}"),
+        let prefix = match row_idx {
+            Some(row) => format!("{table}.{column} (row {row})"),
+            None => format!("{table}.{column}"),
         };
-        PyErr::from_type(err_type, msg)
+        if err.is_instance_of::<PyUnicodeEncodeError>(py) {
+            return PyValueError::new_err(format!(
+                "{prefix}: text is not valid UTF-8 ({base_msg})"
+            ));
+        }
+        let err_type = err.get_type(py);
+        PyErr::from_type(err_type, format!("{prefix}: {base_msg}"))
     })
 }
