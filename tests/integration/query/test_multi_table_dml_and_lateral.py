@@ -67,7 +67,9 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
         )
     )
 
-    # (a) Atomic claim in 1 RTT via WITH candidate + UPDATE ... FROM ... RETURNING ...
+    # (a) Atomic claim via WITH candidate + UPDATE ... FROM ... RETURNING ...
+    # Pool.one() wraps multi-row-capable CTE DML in an explicit transaction (2 RTTs)
+    # so any cardinality mismatch rolls back atomically instead of autocommitting.
     cand = pg.cte(
         "candidate",
         pg.select(GuestReview)
@@ -88,7 +90,7 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
     )
     async with dorm_db.trace() as tr:
         claimed = await dorm_db.one(claim_q)
-    assert tr.rtts == 1
+    assert tr.rtts == 2
     assert claimed[1] == "running"
     assert claimed[2] == Decimal(30)
 

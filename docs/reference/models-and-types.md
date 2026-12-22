@@ -88,7 +88,12 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def iregex(self, p: str | _VE[str]) -> _EB: ...
     def not_regex(self, p: str | _VE[str]) -> _EB: ...
     def not_iregex(self, p: str | _VE[str]) -> _EB: ...
+    def startswith(self: _MOpt[str], prefix: str, *, case_sensitive: bool = True) -> _EB: ...
+    def endswith(self: _MOpt[str], suffix: str, *, case_sensitive: bool = True) -> _EB: ...
     def overlaps(self, other: _TOp[T]) -> _EB: ...
+    @overload
+    def contains(self: _MOpt[str], other: str, *, case_sensitive: bool = True) -> _EB: ...
+    @overload
     def contains(self, other: _A) -> _EB: ...
     def contained_by(self, other: _A) -> _EB: ...
     def inet_contained_by(self, other: _A) -> _EB: ...
@@ -844,6 +849,22 @@ type PgLsn = Annotated[str, _PgTypeHint(pg_type="pg_lsn")]
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
+### `Interval` {#Interval}
+
+<!-- dorm:sig pgdorm:Interval -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Interval:
+    months: int = 0
+    days: int = 0
+    microseconds: int = 0
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Exact lossless representation of PostgreSQL's 16-byte `interval` value (`months`, `days`, `microseconds`). Unlike Python's `datetime.timedelta`, `Interval` preserves calendar months without silently folding 1 month into 30 days. Use `Interval.from_timedelta(...)` and `.to_timedelta()` (which raises `ValueError` when `months != 0`) to convert when appropriate.
+
 Maps a Python `str` field or expression (formatted as `HEX/HEX`, e.g. `"0/16B3748"`) to PostgreSQL's Write-Ahead Log sequence number type `pg_lsn` over binary wire encoding. Also exported from `pgdorm.typing`.
 
 ### `Tid` {#Tid}
@@ -1301,6 +1322,7 @@ See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
 class Role:
     name: str = field(kw_only=False)
     grants: tuple[Grant, ...] = ()
+    required_settings: tuple[SettingBase, ...] = ()
 ```
 
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)

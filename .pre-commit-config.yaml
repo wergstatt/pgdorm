@@ -27,7 +27,14 @@ repos:
 
       - id: pyright-check
         name: pyright surface check (basedpyright)
-        entry: uv run --no-sync basedpyright tests/typing/test_pyright_surface.py
+        entry: uv run --no-sync basedpyright examples tests/typing/test_pyright_surface.py
+        language: system
+        pass_filenames: false
+        types: [python]
+
+      - id: mypy-check
+        name: mypy strict surface check
+        entry: uv run --no-sync mypy --strict examples tests/typing/test_pyright_surface.py
         language: system
         pass_filenames: false
         types: [python]

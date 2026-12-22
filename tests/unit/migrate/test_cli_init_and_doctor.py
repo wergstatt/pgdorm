@@ -2,6 +2,7 @@
 
 import ast
 import asyncio
+import importlib
 import json
 import struct
 import tomllib
@@ -173,3 +174,19 @@ async def test_doctor_cli_and_wire_errors_for_pg17_shutdown_and_connection_failu
     assert payload_bad["server_version_num"] == 0
     assert payload_bad["checks"][0]["name"] == "connection"
     assert payload_bad["checks"][0]["status"] == "fail"
+
+    # Server handshake omitting BackendKeyData causes pooler_mode check to report SKIP.
+    no_key_frames = (
+        _pg_msg(b"R", struct.pack("!i", 0))
+        + _pg_msg(b"S", b"server_version\x0019.0\x00")
+        + _pg_msg(b"Z", b"I")
+    )
+    probe_pooler = importlib.import_module("pgdorm.runtime._pool._doctor")._probe_pooler_mode
+    async with _loopback_pg_server(no_key_frames) as no_key_dsn:
+        pool_no_key = await pg.Pool.connect(no_key_dsn, max_size=1)
+        try:
+            chk = await probe_pooler(pool_no_key)
+            assert chk.name == "pooler_mode"
+            assert chk.status is pg.enums.CheckStatus.SKIP
+        finally:
+            await pool_no_key.close()

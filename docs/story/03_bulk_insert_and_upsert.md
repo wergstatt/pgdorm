@@ -90,7 +90,7 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
 ## 2. Import, look up and sync the herd
 
 <!-- dorm:code bulk_insert_and_upsert#import_and_sync_herd -->
-```python title="examples/bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45 78 79 101"
+```python title="examples/bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45 79 80 102"
 async def import_and_sync_herd(pool: pg.Pool) -> None:
     # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
     # share one SQL text and one prepared-statement entry in pg_stat_statements.
@@ -156,6 +156,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
                     last_name="Kinabatangan",
                     species_type_id=Species.PYGMY,
                     country="MY",
+                    phone=None,
                 ),
             ],
         )
@@ -199,7 +200,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
 
 - `insert_many` compiled to `INSERT … SELECT … FROM unnest($1, $2, …) WITH ORDINALITY … ORDER BY u.ord`. Each parameter is **one array per column**, and `WITH ORDINALITY` keeps the rows in your order. The example prints `UNNEST=True` because it checks the compiled SQL.
 - `Guest.email.in_any([...])` always compiles to `= ANY($1)` with a single array parameter. Two emails or two hundred, the SQL text never changes.
-- `.on_conflict_do_update(Guest.email, by_name=True, exclude=(Guest.loyalty_tier_type_id, Guest.peanut_points))` is an **upsert**: `by_name=True` updates every writable column present in the `INSERT` from `EXCLUDED`, automatically skipping omitted SQL defaults like `public_id` (`uuidv7()`), generated columns, and the excluded loyalty fields. Koko keeps her `SILVER` tier while her name and phone refresh; Pip is new, so she's inserted. (When you only want to touch one or two columns, pass `update_cols=(...)` for a tiny allowlist.)
+- `.on_conflict_do_update(Guest.email, by_name=True, exclude=(Guest.loyalty_tier_type_id, Guest.peanut_points))` is an **upsert**: `by_name=True` updates only writable columns **explicitly supplied** on the input rows from `EXCLUDED`, preserving existing values for omitted column/server defaults (and rejecting heterogeneous batches with mismatched supplied column sets), generated columns, and excluded fields. Koko keeps her `SILVER` tier while her name and phone refresh; Pip is new, so she's inserted. (When you only want to touch one or two columns, pass `update_cols=(...)` for a tiny allowlist.)
 
 Here's the upsert exactly as PostgreSQL received it, captured during the last test run:
 
@@ -215,13 +216,7 @@ ON CONFLICT (email) DO UPDATE SET
   last_name = EXCLUDED.last_name,
   species_type_id = EXCLUDED.species_type_id,
   phone = EXCLUDED.phone,
-  country = EXCLUDED.country,
-  birth_date = EXCLUDED.birth_date,
-  reinforced_floor = EXCLUDED.reinforced_floor,
-  extra_peanuts = EXCLUDED.extra_peanuts,
-  mud_bath_access = EXCLUDED.mud_bath_access,
-  pillow = EXCLUDED.pillow,
-  marketing_opt_in = EXCLUDED.marketing_opt_in
+  country = EXCLUDED.country
 RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at;
 ```
 <!-- /dorm:sql -->
@@ -278,13 +273,7 @@ ON CONFLICT (email) DO UPDATE SET
   last_name = EXCLUDED.last_name,
   species_type_id = EXCLUDED.species_type_id,
   phone = EXCLUDED.phone,
-  country = EXCLUDED.country,
-  birth_date = EXCLUDED.birth_date,
-  reinforced_floor = EXCLUDED.reinforced_floor,
-  extra_peanuts = EXCLUDED.extra_peanuts,
-  mud_bath_access = EXCLUDED.mud_bath_access,
-  pillow = EXCLUDED.pillow,
-  marketing_opt_in = EXCLUDED.marketing_opt_in
+  country = EXCLUDED.country
 RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at;
 -- → 2 rows
 

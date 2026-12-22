@@ -204,7 +204,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 286 statements in 63 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 293 statements in 63 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -309,7 +309,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- → 4 rows
 COMMIT;
 
--- ── round trip 4 · 3 statements pipelined ──
+-- ── round trip 4 · 4 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -323,6 +323,11 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
 -- → 1 affected
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3;
 
 -- ── round trip 5 · 27 statements pipelined ──
 BEGIN;
@@ -468,7 +473,7 @@ FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord);
 -- → 21 affected
 COMMIT;
 
--- … 237 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 243 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>

@@ -181,6 +181,20 @@ type HydrationTarget = type[object] | None
 
 Target class accepted by `.into(...)` hydration helpers (slot-backed `Table`, Pydantic `BaseModel`, or dataclass).
 
+### `Interval` {#Interval}
+
+<!-- dorm:sig pgdorm.typing:Interval -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Interval:
+    months: int = 0
+    days: int = 0
+    microseconds: int = 0
+```
+<!-- /dorm:sig -->
+
+Re-export of `pgdorm.Interval` for exact PostgreSQL `interval` (`months`, `days`, `microseconds`) annotations.
+
 ### `JsonScalar` {#JsonScalar}
 
 <!-- dorm:sig pgdorm.typing:JsonScalar -->
@@ -224,7 +238,7 @@ type PgScalar = (
     bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
     | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
     | IPv4Network | IPv6Network | PgInfinity | Point | Box | Enum
-    | _RangeLike | _ModelDumpable | _DataclassLike | None
+    | _RangeLike | _IntervalLike | _ModelDumpable | _DataclassLike | None
 )
 ```
 <!-- /dorm:sig -->

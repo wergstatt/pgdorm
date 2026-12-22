@@ -51,11 +51,11 @@ SELECT set_config($1, $2, true)
 SELECT bool_or((is_public OR EXISTS (
   SELECT 1
   FROM rbac_wing.wing_staff
-  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = current_setting($1, $2)
+  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = nullif(current_setting($1, $2), $3)
 )) IS TRUE), bool_or((is_public OR EXISTS (
   SELECT 1
   FROM rbac_wing.wing_staff
-  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = current_setting($3, $4)
+  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = nullif(current_setting($4, $5), $6)
 )) IS NOT TRUE)
 FROM rbac_wing.wing_journal
 
@@ -215,23 +215,25 @@ COMMIT
 -- flush · 1 RTT
 -- [1]
 BEGIN
--- [2]
+-- [2] → 1 row
+SELECT pg_advisory_xact_lock(hashtext($1))
+-- [3]
 CREATE TEMP TABLE wing_journal (
   wing_journal_id BIGINT NOT NULL,
   dorm_wing_id BIGINT NOT NULL,
   is_public BOOLEAN NOT NULL,
   entry TEXT NOT NULL
 ) ON COMMIT DROP
--- [3]
-CREATE POLICY wing_read ON pg_temp.wing_journal FOR SELECT USING (is_public OR EXISTS ( SELECT 1 FROM rbac_wing.wing_staff WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = current_setting('app.staff_handle', TRUE) ))
 -- [4]
-CREATE POLICY wing_write ON pg_temp.wing_journal FOR INSERT WITH CHECK (dorm_wing_id = cast(current_setting('app.wing_id', TRUE) AS BIGINT))
--- [5] → 2 rows
+CREATE POLICY wing_read ON pg_temp.wing_journal FOR SELECT USING (is_public OR EXISTS ( SELECT 1 FROM rbac_wing.wing_staff WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = nullif(current_setting('app.staff_handle', TRUE), '') ))
+-- [5]
+CREATE POLICY wing_write ON pg_temp.wing_journal FOR INSERT WITH CHECK (dorm_wing_id = cast(nullif(current_setting('app.wing_id', TRUE), '') AS BIGINT))
+-- [6] → 2 rows
 SELECT pg_policy.polname, pg_catalog.pg_get_expr(pg_policy.polqual, pg_policy.polrelid), pg_catalog.pg_get_expr(pg_policy.polwithcheck, pg_policy.polrelid)
 FROM pg_catalog.pg_policy
 JOIN pg_catalog.pg_class ON pg_policy.polrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema()
--- [6]
+-- [7]
 DROP TABLE IF EXISTS pg_temp.wing_journal
 
 -- flush · 1 RTT

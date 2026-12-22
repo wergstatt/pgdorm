@@ -125,6 +125,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
                     last_name="Kinabatangan",
                     species_type_id=Species.PYGMY,
                     country="MY",
+                    phone=None,
                 ),
             ],
         )

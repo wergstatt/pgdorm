@@ -247,9 +247,13 @@ def create_pgbouncer_app() -> FastAPI:
 | `pg.ForeignKeyViolationError` | `409` / `422` | Inspect `exc.constraint_name` |
 | `pg.CheckViolationError` | `422` | Inspect `exc.constraint_name` |
 | `pg.RetryablePgError` | `503` (or retry) | SQLSTATE `40001` / `40P01` — safe to retry the transaction |
+| `pg.InFailedSqlTransactionError` | `500` | SQLSTATE `25P02` — transaction aborted after an error or in-flight cancellation; roll back or use a savepoint |
+| `pg.WireTimeoutError` | `504` | Per-statement or connection wire deadline exceeded |
+| `pg.OutcomeUnknownError` | `503` | Transport drop after sending `COMMIT` (or non-idempotent write) — inspect state before retrying |
+| `pg.OnCommitError` | `500` | Transaction committed in PostgreSQL, then one or more `tx.on_commit(...)` hooks failed (`ExceptionGroup`) |
 
 > [!TIP]
-> **Multi-worker servers (Uvicorn / Gunicorn):** `pg.Pool` owns a Tokio runtime and connection pool per process — always open it inside `lifespan` (after fork), never at module import time.
+> **Multi-worker servers, dead peers & pooler modes:** `pg.Pool` owns a Tokio runtime per process and fails fast with `pg.PgdormError` if reused across `os.fork()` — always open it inside `lifespan` (after fork), never at module import time. Sockets enable TCP keepalives (plus `TCP_USER_TIMEOUT` on Linux) so silently dropped NAT/load-balancer connections fail fast instead of hanging. Behind session-mode poolers, pass `pool_mode=pg.enums.PoolMode.SESSION`; `pg.doctor(pool)` probes the connection and warns when `PoolMode.DIRECT` is pointed at PgBouncer.
 
 ---
 

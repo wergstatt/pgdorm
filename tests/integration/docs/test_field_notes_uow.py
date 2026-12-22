@@ -171,7 +171,13 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
                         species_type_id=Species.SAVANNA,
                         phone="+267 71 555 001",
                     ),
-                    Guest(email="koko@congo.org", first_name="Koko", last_name="Odzala"),
+                    Guest(
+                        email="koko@congo.org",
+                        first_name="Koko",
+                        last_name="Odzala",
+                        species_type_id=Species.FOREST,
+                        phone=None,
+                    ),
                 ],
             )
             .on_conflict_do_update(

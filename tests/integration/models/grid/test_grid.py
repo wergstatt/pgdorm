@@ -182,15 +182,13 @@ async def test_fixture_composition_and_sti_tasks(
             pg.insert(Bath).values(Bath(room_fixture_id=fix1.room_fixture_id, capacity_liters=500))
         )
 
-    # Cannot insert unknown `task_kind_type_id=99` into `Task`
-    with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):
-        await pg_db.execute(
-            pg.insert(Task).values(
-                Task(
-                    room_id=rooms[0].room_id,
-                    summary="Bad kind",
-                    task_kind_type_id=99,
-                )
+    # Bare STI root inserts are rejected at query-build time (use concrete variant tables)
+    with pytest.raises(pg.QueryBuildError, match="Cannot INSERT STI root"):
+        pg.insert(Task).values(
+            Task(
+                room_id=rooms[0].room_id,
+                summary="Bad kind",
+                task_kind_type_id=99,
             )
         )
 

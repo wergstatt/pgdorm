@@ -2,6 +2,7 @@ from compat import (
     AcceptedBreaks,
     break_allowed,
     normalize_example_name,
+    should_enforce_compat,
     unused_api_waivers,
     unused_example_waivers,
 )
@@ -12,6 +13,14 @@ def test_accepted_breaks_defaults() -> None:
     empty = AcceptedBreaks()
     assert empty.api == frozendict()
     assert empty.examples == frozendict()
+
+
+def test_compat_gates_activate_at_1_0() -> None:
+    assert not should_enforce_compat(Version.parse("0.129.0"))
+    assert not should_enforce_compat(Version.parse("0.99.9"))
+    assert should_enforce_compat(Version.parse("1.0.0a1"))
+    assert should_enforce_compat(Version.parse("1.0.0"))
+    assert should_enforce_compat(Version.parse("2.1.0"))
 
 
 def test_breaks_need_a_minor_bump_before_1_0() -> None:

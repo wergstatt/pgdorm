@@ -112,6 +112,9 @@ class AsyncPoolBridge:
 Call `bridge.connect(DATABASE_URL, pool_mode=pg.enums.PoolMode.TRANSACTION)` once per WSGI worker process (e.g. in Gunicorn `post_fork`, never before `fork()`), submit queries from any sync thread with `bridge.run(bridge.pool.one(...))`, and register `bridge.close()` on worker shutdown (`atexit`).
 
 > [!NOTE]
+> **Runtime & ownership boundaries:** `pgdorm` intentionally targets the minimum CPython and PostgreSQL baseline in [Requirements](first-shift.md#requirements) (deploying smoothly as a dedicated service or container in polyglot/monorepo stacks), keeps `AsyncPoolBridge` as an explicit copy-paste recipe rather than a hidden sync runtime, and does not share open transactions across foreign DB drivers. Keep each schema owned by one migration tool.
+
+> [!NOTE]
 > **Django `TestCase` transaction isolation gotcha:** Django's `TestCase` wraps each test in an uncommitted transaction on Django's DB connection. Rows inserted by Django inside `TestCase` are invisible to `pgdorm`'s separate Tokio pool connections. Use `TransactionTestCase` whenever a test exercises both Django ORM and `pgdorm` against the same database.
 
 ---
@@ -124,7 +127,7 @@ Call `bridge.connect(DATABASE_URL, pool_mode=pg.enums.PoolMode.TRANSACTION)` onc
 | :--- | :--- | :--- |
 | **A. `TypeTable` + `IntEnum`** *(recommended long-term)* | You want FK-enforced lookup values, compact `int4` storage, and lock-free code renames | Expand-contract backfill from `varchar` → `int4` FK |
 | **B. `Col[str]` + `pg.Check`** | Fast zero-downtime transitional bridge while porting application code | None (keeps existing `varchar` column intact) |
-| **C. `Annotated[str, pg.CustomType(pg_type="...")]`** | Existing native PostgreSQL `CREATE TYPE ... AS ENUM` kept as-is during assimilation | None (keeps existing enum type intact) |
+| **C. `Annotated[str | MyStrEnum, pg.CustomType(pg_type="...")]`** | Existing native PostgreSQL `CREATE TYPE ... AS ENUM` kept as-is during assimilation (works with both `str` and `StrEnum`/`Enum` + `typing.NewType` domain wrappers) | None (keeps existing enum type intact) |
 
 ---
 

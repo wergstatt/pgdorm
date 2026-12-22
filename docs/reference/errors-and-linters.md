@@ -20,8 +20,12 @@ See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md) for 
 | `QueryCanceledError` | `PostgresError` | `57014` | Application-dependent |
 | `ReadOnlyTransactionError` | `PostgresError` | `25006` | No |
 | `InsufficientPrivilegeError` | `PostgresError` | `42501` | No |
+| `InFailedSqlTransactionError` | `PostgresError` | `25P02` | No (rollback / savepoint) |
 | `DatumVersionMismatchError` | `PostgresError` | `22P07` (`datum_version_mismatch`) | No |
 | `AdminShutdownError` | `PostgresError` | `57P01`, `57P02`, `57P03` | Reconnect / retry |
+| `WireTimeoutError` | `PgdormError`, `TimeoutError` | Wire / statement deadline exceeded | Only for read-only / idempotent ops |
+| `OutcomeUnknownError` | `PgdormError`, `RuntimeError` | Transport drop after sending `COMMIT` / write | Inspect DB state before retrying |
+| `OnCommitError` | `PgdormError`, `ExceptionGroup` | One or more `tx.on_commit(...)` hooks failed after commit | No (DB commit already succeeded) |
 | `TooManyRequestsError` | `PgdormError`, `RuntimeError` | Pool wait queue full (`max_waiting`) | Backoff & retry |
 | `SubtransactionLimitError` | `PgdormError`, `RuntimeError` | Client/runtime savepoint guard (`max_savepoints`) | No |
 
@@ -35,6 +39,8 @@ See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md) for 
 ```python title="signature"
 class PgdormError(Exception): ...
 ```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Base class for all client-side `pgdorm` exceptions (schema linting, query building, join linting, unsafe DML guards, result cardinality, and optimistic locking).
@@ -277,7 +283,7 @@ PostgreSQL SQLSTATE `42501` (`insufficient_privilege`). Raised when the connecte
 
 <!-- dorm:sig pgdorm:DatumVersionMismatchError -->
 ```python title="signature"
-class DatumVersionMismatchError(PostgresError): ...
+class DatumVersionMismatchError(RetryablePgError): ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -314,3 +320,51 @@ class SubtransactionLimitError(PgdormError, RuntimeError): ...
 <!-- /dorm:sig -->
 
 Inherits from `PgdormError` and `RuntimeError`. Raised when a transaction exceeds `max_savepoints` (default `64`), protecting PostgreSQL from subtransaction overflow (`SubtransControlLock` contention).
+
+### `InFailedSqlTransactionError` {#InFailedSqlTransactionError}
+
+<!-- dorm:sig pgdorm:InFailedSqlTransactionError -->
+```python title="signature"
+class InFailedSqlTransactionError(PostgresError): ...
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+PostgreSQL SQLSTATE `25P02` (`in_failed_sql_transaction`). Raised when further statements are sent on a transaction aborted by an earlier error or an in-flight task cancellation; roll back the transaction or recover via a savepoint.
+
+### `WireTimeoutError` {#WireTimeoutError}
+
+<!-- dorm:sig pgdorm:WireTimeoutError -->
+```python title="signature"
+class WireTimeoutError(WireTransportError, TimeoutError): ...
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Inherits from `PgdormError` and `TimeoutError`. Raised when a PostgreSQL wire round-trip or connect/read deadline expires before the server finishes responding.
+
+### `OutcomeUnknownError` {#OutcomeUnknownError}
+
+<!-- dorm:sig pgdorm:OutcomeUnknownError -->
+```python title="signature"
+class OutcomeUnknownError(WireTransportError): ...
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Inherits from `PgdormError` and `RuntimeError`. Raised when a transport failure occurs after `COMMIT` (or a non-idempotent write) was already transmitted to PostgreSQL so the caller can reconcile state instead of silently replaying the write.
+
+### `OnCommitError` {#OnCommitError}
+
+<!-- dorm:sig pgdorm:OnCommitError -->
+```python title="signature"
+class OnCommitError(PgdormError, ExceptionGroup[Exception]): ...
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Inherits from `PgdormError` and `ExceptionGroup[Exception]`. Raised when PostgreSQL has already committed the transaction and one or more registered `tx.on_commit(...)` hooks raised; all remaining hooks still execute and every failure is collected in `.exceptions`.

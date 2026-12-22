@@ -80,11 +80,16 @@ async def test_readonly_pool_and_transaction_capabilities(
         await _abort_ro()
 
     sneaky_delete: Any = pg.delete(Guest).where(Guest.guest_id == first_guest.guest_id)
-    async with ro.read_transaction() as rtx2:
-        assert isinstance(rtx2, pgt.ReadTransaction)
-        with pytest.raises(pg.PostgresError) as exc_info:
-            await rtx2.all(sneaky_delete)
-        assert exc_info.value.sqlstate == "25006"
+
+    async def _swallow_ro_write() -> None:
+        async with ro.read_transaction() as rtx2:
+            assert isinstance(rtx2, pgt.ReadTransaction)
+            with pytest.raises(pg.PostgresError) as exc_info:
+                await rtx2.all(sneaky_delete)
+            assert exc_info.value.sqlstate == "25006"
+
+    with pytest.raises(pg.InFailedSqlTransactionError):
+        await _swallow_ro_write()
 
     with pytest.raises(pg.PostgresError) as exc_info2:
         await ro.all(sneaky_delete)

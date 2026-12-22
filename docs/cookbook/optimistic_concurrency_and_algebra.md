@@ -44,6 +44,9 @@ async def allocate_note_with_xmin_lock(pool: pg.Pool, note_id: int) -> None:
 ```
 <!-- /dorm:code -->
 
+> [!NOTE]
+> **`xmin` scope & `copy.replace(...)`:** PostgreSQL's `xmin` records the transaction ID that wrote the row, so multiple updates to the same row *inside a single open transaction* share the same `xmin`. Across separate transactions (such as HTTP form edits), `xmin` advances on every committed write, and `copy.replace(note, ...)` preserves the hydrated `xmin` token. If you need intra-transaction version detection within one multi-statement transaction, add an explicit integer version column updated by your statement or trigger.
+
 ---
 
 ## 2. Screen candidate rooms with relational set algebra in 1 RTT

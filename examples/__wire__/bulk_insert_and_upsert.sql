@@ -46,13 +46,7 @@ ON CONFLICT (email) DO UPDATE SET
   last_name = EXCLUDED.last_name,
   species_type_id = EXCLUDED.species_type_id,
   phone = EXCLUDED.phone,
-  country = EXCLUDED.country,
-  birth_date = EXCLUDED.birth_date,
-  reinforced_floor = EXCLUDED.reinforced_floor,
-  extra_peanuts = EXCLUDED.extra_peanuts,
-  mud_bath_access = EXCLUDED.mud_bath_access,
-  pillow = EXCLUDED.pillow,
-  marketing_opt_in = EXCLUDED.marketing_opt_in
+  country = EXCLUDED.country
 RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 
 -- flush · 1 RTT

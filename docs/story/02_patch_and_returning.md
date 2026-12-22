@@ -115,7 +115,7 @@ async def credit_points(pool: pg.Pool, guest_id: int) -> None:
 
 **What just happened**
 
-- `Guest.peanut_points + 1_250` is an expression, not a Python number. It compiles to `SET "peanut_points" = "peanut_points" + $1`, so PostgreSQL applies it atomically under the row lock. Two desks can run this at once and both credits land.
+- `Guest.peanut_points + 1_250` is an expression, not a Python number. It compiles to `SET "peanut_points" = "peanut_points" + $1`, so PostgreSQL applies it atomically under the row lock. Two desks can run this at once and both credits land. For strict static type checking of column-to-expression assignments, pass typed `Col.to(...)` pairs to `.set(Guest.peanut_points.to(Guest.peanut_points + 1_250))`.
 - `pg.old(...)` and `pg.new(...)` use **`RETURNING OLD/NEW` in PostgreSQL**. You get the before and after values of the same row, in the same round trip (`1 RTT`, measured by `pool.trace()`).
 
 ## 3. Typed errors and a refusal to delete everything

@@ -769,6 +769,7 @@
 /reference/models-and-types/#oid8
 /reference/models-and-types/#xid8
 /reference/models-and-types/#pglsn
+/reference/models-and-types/#interval
 /reference/models-and-types/#tid
 /reference/models-and-types/#float4
 /reference/models-and-types/#numeric
@@ -889,6 +890,7 @@
 /reference/expressions-and-functions/#core-expressions-operators
 /reference/expressions-and-functions/#expr
 /reference/expressions-and-functions/#orderspec
+/reference/expressions-and-functions/#escape_like
 /reference/expressions-and-functions/#paramref
 /reference/expressions-and-functions/#param
 /reference/expressions-and-functions/#lit
@@ -1031,6 +1033,10 @@
 /reference/errors-and-linters/#adminshutdownerror
 /reference/errors-and-linters/#toomanyrequestserror
 /reference/errors-and-linters/#subtransactionlimiterror
+/reference/errors-and-linters/#infailedsqltransactionerror
+/reference/errors-and-linters/#wiretimeouterror
+/reference/errors-and-linters/#outcomeunknownerror
+/reference/errors-and-linters/#oncommiterror
 /reference/migrations-runner/
 /reference/migrations-runner/#migrations-runner-ledger-exceptions
 /reference/migrations-runner/#execution-lifecycle
@@ -1226,6 +1232,7 @@
 /reference/typing-and-testing/#exprarg
 /reference/typing-and-testing/#exprbase
 /reference/typing-and-testing/#hydrationtarget
+/reference/typing-and-testing/#interval
 /reference/typing-and-testing/#jsonscalar
 /reference/typing-and-testing/#namedexpr
 /reference/typing-and-testing/#paramrefbase

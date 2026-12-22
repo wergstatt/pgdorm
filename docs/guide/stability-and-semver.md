@@ -34,7 +34,7 @@ While `pgdorm` is in `0.x`:
 - **Patch releases (`0.x.PATCH`)** contain bug fixes, performance improvements, and documentation updates without intentional breaking changes to public facades.
 - **Minor releases (`0.MINOR.0`)** may introduce new features or deliberate breaking simplifications to public APIs or schema guardrails. Every breaking change is:
   - Verified against the automated public-API compatibility suite in CI,
-  - Documented explicitly in `CHANGELOG.md` with before/after upgrade guidance.
+  - Documented explicitly in the tagged GitLab Release notes (generated from Conventional Commits) with before/after upgrade guidance.
 
 ### 1.0 and beyond (`MAJOR.MINOR.PATCH`)
 

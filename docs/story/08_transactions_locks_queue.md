@@ -1,7 +1,7 @@
 # Chapter 8 — The 3 AM Task Board
 
 <!-- dorm:hero -->
-**Act II · Chapter 8** · 🕛 Week 2 · Sunday 03:00 · ⏱ 10 min read · 🥜🥜🥜🥜◌
+**Act II · Chapter 8** · 🕛 Week 2 · Sunday 03:00 · ⏱ 11 min read · 🥜🥜🥜🥜◌
 
 `savepoint()` · `advisory_xact_lock()` · `retry_transaction()` · `SKIP LOCKED` · `LISTEN/NOTIFY`
 
@@ -82,7 +82,7 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
 
 - `tx.advisory_xact_lock("guest:1:loyalty")` hashes the string key into a PostgreSQL advisory lock that releases **automatically** when the transaction commits or rolls back — no leaked locks on crash.
 - Inside `async with tx.savepoint():`, the bogus `+9,999` bonus raises `ValueError`. PostgreSQL rolls back **only** to the savepoint, leaving Jumbo's earlier `+200` points intact.
-- `pool.retry_transaction(award_bonus, options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE))` runs the callback under `SERIALIZABLE` isolation and transparently retries PostgreSQL serialization failures (`40001`) and deadlocks (`40P01`) with backoff.
+- `pool.retry_transaction(award_bonus, options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE))` runs the callback under `SERIALIZABLE` isolation and transparently retries PostgreSQL serialization failures (`40001`) and deadlocks (`40P01`) with backoff. Once PostgreSQL commits, `retry_transaction` never replays the callback: if a `tx.on_commit(...)` hook raises, all remaining hooks still run and their failures surface together in `pg.OnCommitError`; if the connection drops during `COMMIT`, `pg.OutcomeUnknownError` is raised instead of silently retrying.
 
 ## 2. A transactional work queue with `SKIP LOCKED` and `LISTEN/NOTIFY`
 

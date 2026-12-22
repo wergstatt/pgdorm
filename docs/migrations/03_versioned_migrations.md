@@ -329,7 +329,7 @@ Configure lock timeouts and retries via `pgm.MigrationPolicy(lock_policy=pgm.Loc
 
 <!-- dorm:wire mig_versioned_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 98 statements in 24 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 101 statements in 24 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 2 statements pipelined ──
@@ -346,7 +346,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC;
 
--- ── round trip 2 · 3 statements pipelined ──
+-- ── round trip 2 · 4 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -360,6 +360,11 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
 -- → 1 affected
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3;
 
 -- ── round trip 3 · 20 statements pipelined ──
 BEGIN;
@@ -509,7 +514,7 @@ SET
   lease_expires_at = $5,
   finished_at = $6,
   duration_ms = $7
-WHERE migration_record_id = $8
+WHERE migration_record_id = $8 AND migration_status_type_id = $9
 RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
@@ -521,22 +526,7 @@ INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, co
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
 -- → 1 affected
 
--- ── round trip 8 · 2 statements pipelined ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = ANY($2)
-ORDER BY migration_record_id ASC;
--- → 1 row
-SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
-FROM pg_catalog.pg_constraint
-JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
-JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
-JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
-JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
-ORDER BY pg_constraint.conname ASC;
-
--- … 57 more statements in examples/__wire__/mig_versioned_migrations.sql
+-- … 61 more statements in examples/__wire__/mig_versioned_migrations.sql
 ```
 
 </details>

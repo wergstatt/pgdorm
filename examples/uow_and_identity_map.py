@@ -151,6 +151,7 @@ async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
                         last_name="Odzala",
                         species_type_id=Species.FOREST,
                         country="CG",
+                        phone=None,
                     ),
                 ],
             )

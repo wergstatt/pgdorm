@@ -182,7 +182,7 @@ async def extension_toolkit_and_srfs(pool: pg.Pool) -> None:
     print(f"trgm+headline={[(r[0], r[1]) for r in ranked]}")
     # => trgm+headline=[('jumbo', 'Loves quiet <b>savanna</b> mornings')]
 
-    series_q: pgt.FuncSelect = pg.select_from_func(
+    series_q: pgt.FuncSelect[pgt.ResultRow] = pg.select_from_func(
         pg.func("generate_series", pg.lit(1, pg_type=pg.Int4), pg.lit(3, pg_type=pg.Int4)),
         alias="gs",
     )

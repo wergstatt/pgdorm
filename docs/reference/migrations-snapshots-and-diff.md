@@ -578,6 +578,7 @@ class PartitionBounds:
     values: tuple[PartitionScalar, ...] = ()
     modulus: int | None = None
     remainder: int | None = None
+    allow_naive: bool = False
 ```
 
 Used in: [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)

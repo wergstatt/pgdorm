@@ -226,7 +226,8 @@ python-typecheck:
   # Reads python/pgdorm/_pgdorm.pyi directly — no Rust compilation required.
   script:
     - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_tradeoffs.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py
-    - uv run --no-sync basedpyright tests/typing/test_pyright_surface.py
+    - uv run --no-sync basedpyright examples tests/typing/test_pyright_surface.py
+    - uv run --no-sync mypy --strict examples tests/typing/test_pyright_surface.py
   rules:
     - *is-mr
     - *is-web-or-schedule

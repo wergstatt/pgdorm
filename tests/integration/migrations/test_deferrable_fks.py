@@ -47,9 +47,13 @@ async def test_deferrable_initially_immediate_checks_immediately(pg_db: TestDB) 
 
     await pg_db.create_all(Region, ImmediateChild)
 
-    async with pg_db.transaction() as tx:
-        with pytest.raises(pg.ForeignKeyViolationError):
-            await tx.insert(ImmediateChild(immediate_child_id=1, region_id=404))
+    async def _swallow_fk_violation() -> None:
+        async with pg_db.transaction() as tx:
+            with pytest.raises(pg.ForeignKeyViolationError):
+                await tx.insert(ImmediateChild(immediate_child_id=1, region_id=404))
+
+    with pytest.raises(pg.InFailedSqlTransactionError):
+        await _swallow_fk_violation()
 
 
 async def test_deferrable_fk_introspect_and_upgrade_roundtrip(pg_db: TestDB) -> None:

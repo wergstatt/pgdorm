@@ -260,16 +260,26 @@ async def typed_role_read_pipeline(pool: pg.Pool) -> None:
 
 ### Wiring `ScopedPool` into FastAPI `Depends`
 
-Inject a request-scoped `pg.ScopedPool` (or `pg.ScopedReadPool` for read-only routes) once in a FastAPI dependency so handlers can never accidentally query outside the caller's role or tenant — pair it with `Select.into(ResponseModel)` and `pg.Create[T]` / `pg.Patch[T]` from **[Production Apps & Wiring](production-apps.md#1-fastapi-starlette-lifespan-typed-responses-http-error-mapping)**:
+Inject a request-scoped `pg.ScopedPool` (or `pg.ScopedReadPool` for read-only routes) once in a FastAPI dependency using a **verified authentication claim** (never an untrusted client header). Chain `.require_settings(TENANT_ID)` on `pg.Role` so forgetting `local_settings={TENANT_ID: ...}` fails before touching the wire, and rely on `TENANT_ID.current()`'s fail-closed default (`empty_as_null=True`, which wraps `current_setting(...)` in `nullif(..., '')` so unset or empty session variables evaluate to SQL `NULL`) — pair it with `Select.into(ResponseModel)` and `pg.Create[T]` / `pg.Patch[T]` from **[Production Apps & Wiring](production-apps.md#1-fastapi-starlette-lifespan-typed-responses-http-error-mapping)**:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prod_fastapi_scoped_role -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · prod_fastapi_scoped_role"
-APP_ROLE = pg.Role("app_user").grant(pg.Grant.tables("desk"))
 TENANT_ID = pg.setting("app.tenant_id", int)
+APP_ROLE = pg.Role("app_user").grant(pg.Grant.tables("desk")).require_settings(TENANT_ID)
 
 
-def get_scoped_db(request: Request, pool: PoolDep) -> pg.ScopedPool:
-    tenant_id = int(request.headers["x-tenant-id"])
+def get_verified_tenant_id(request: Request) -> int:
+    # Populate `request.state.auth_tenant_id` in your JWT/session auth middleware —
+    # never trust raw client headers like `x-tenant-id`.
+    tenant_id = request.state.auth_tenant_id
+    assert isinstance(tenant_id, int)
+    return tenant_id
+
+
+def get_scoped_db(
+    pool: PoolDep,
+    tenant_id: Annotated[int, Depends(get_verified_tenant_id)],
+) -> pg.ScopedPool:
     return pool.as_role(APP_ROLE, local_settings={TENANT_ID: tenant_id})
 
 
@@ -296,7 +306,7 @@ Expand the live PostgreSQL capture from `examples/rbac_and_rls.py` to inspect ev
 
 <!-- dorm:wire rbac_and_rls -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 53 statements in 15 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 54 statements in 15 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -337,11 +347,11 @@ SELECT set_config($1, $2, true);
 SELECT bool_or((is_public OR EXISTS (
   SELECT 1
   FROM rbac_wing.wing_staff
-  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = current_setting($1, $2)
+  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = nullif(current_setting($1, $2), $3)
 )) IS TRUE), bool_or((is_public OR EXISTS (
   SELECT 1
   FROM rbac_wing.wing_staff
-  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = current_setting($3, $4)
+  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = nullif(current_setting($4, $5), $6)
 )) IS NOT TRUE)
 FROM rbac_wing.wing_journal;
 -- → 1 row
@@ -465,7 +475,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC;
 
--- … 13 more statements in examples/__wire__/rbac_and_rls.sql
+-- … 14 more statements in examples/__wire__/rbac_and_rls.sql
 ```
 
 </details>

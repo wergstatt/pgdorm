@@ -24,7 +24,7 @@ async def run_production_doctor(pool: pg.Pool) -> None:
     assert all(isinstance(chk, DoctorCheck) for chk in report.checks)
     failed = [c.name for c in report.checks if c.status is pg.enums.CheckStatus.FAIL]
     print(f"doctor ok={report.ok} checks={len(report.checks)} failed={failed}")
-    # => doctor ok=True checks=13 failed=[]
+    # => doctor ok=True checks=14 failed=[]
 ```
 <!-- /dorm:code -->
 
@@ -73,7 +73,7 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
                 DoorGateway(
                     dormitory_id=dorm.dormitory_id,
                     badge_code="LIS-GATE-02",
-                    mac_address=None,  # ty: ignore[invalid-argument-type]
+                    mac_address=cast(MacAddr, None),
                 )
             )
         )
@@ -104,8 +104,14 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
         print("schema lint caught: SchemaLintError")
         # => schema lint caught: SchemaLintError
 
-    # 5. Compile INET/CIDR/PG-19 system types and verify PgInfinity & SQLSTATE hierarchy cleanly.
+    # 5. Compile INET/CIDR/Interval/LIKE escaping and verify PgInfinity & typed error hierarchy.
     assert issubclass(pg.DatumVersionMismatchError, pg.PostgresError)
+    assert issubclass(pg.InFailedSqlTransactionError, pg.PostgresError)
+    assert issubclass(pg.OnCommitError, (pg.PgdormError, ExceptionGroup))
+    assert issubclass(pg.OutcomeUnknownError, pg.PgdormError)
+    assert issubclass(pg.WireTimeoutError, pg.PgdormError)
+    assert pg.Interval(months=1, days=15).months == 1
+    assert pg.escape_like("100%_vip") == r"100\%\_vip"
     assert date(2026, 1, 1) < pg.enums.PgInfinity.POSITIVE
     subnet_q = pg.select(GatewaySubnet).where(
         GatewaySubnet.host_ip.inet_contained_by(IPv4Network("10.0.0.0/8"))

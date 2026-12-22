@@ -117,7 +117,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
 | `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 2 | 0.71 |
 | `migrate._cli` | 10 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.89 |
-| `migrate._exec` | 16 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
+| `migrate._exec` | 17 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
 | `migrate._plan` | 30 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
 | `migrate._catalog` | 18 | `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
 | `migrate.enums` | 1 | `enums` | 4 | 0.20 |
@@ -125,22 +125,22 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `runtime._pool` | 7 | `runtime._exec`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_pgdorm` | 1 | 0.88 |
 | `runtime._exec` | 13 | `runtime._sql_cov`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
 | `runtime._sql_cov` | 12 | `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_pgdorm` | 2 | 0.75 |
-| `runtime._primitives` | 8 | `query`, `query._internal`, `model`, `_pgdorm` | 4 | 0.50 |
+| `runtime._primitives` | 9 | `query`, `query._internal`, `model`, `_pgdorm` | 4 | 0.50 |
 | `query` | 1 | `query._compile`, `query._ast`, `query._clauses`, `model` | 11 | 0.27 |
 | `query._internal` | 1 | `query._compile`, `query._ast`, `query._clauses` | 4 | 0.43 |
 | `query._compile` | 11 | `query._ast`, `query._clauses`, `model`, `enums`, `_pgdorm` | 2 | 0.71 |
 | `query._ast` | 9 | `query._clauses`, `model`, `enums`, `_pgdorm` | 3 | 0.57 |
 | `query._clauses` | 17 | `model`, `enums`, `_pgdorm` | 4 | 0.43 |
 | `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr`, `enums` | 16 | 0.24 |
-| `model._schema` | 12 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_pgdorm` | 1 | 0.83 |
+| `model._schema` | 13 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `model._rules` | 8 | `model._fields`, `model._expr`, `enums`, `_pgdorm` | 2 | 0.67 |
-| `model._fields` | 9 | `model._expr`, `enums`, `_pgdorm` | 3 | 0.50 |
+| `model._fields` | 10 | `model._expr`, `enums`, `_pgdorm` | 3 | 0.50 |
 | `model._expr` | 16 | `enums`, `_pgdorm` | 4 | 0.33 |
 | `enums` | 1 | — | 19 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (100), `pgdorm.model` (94), `pgdorm.enums` (87), `pgdorm.migrate._catalog` (50), `pgdorm.query` (48).
+**Most imported from other packages:** `pgdorm._pgdorm` (102), `pgdorm.model` (95), `pgdorm.enums` (90), `pgdorm.migrate._catalog` (51), `pgdorm.query` (50).
 
-**Widest importers:** `pgdorm.migrate._catalog` (15), `pgdorm.model._expr` (14), `pgdorm.query._clauses` (14), `pgdorm.runtime._exec._scoped` (14), `pgdorm.runtime._exec` (13).
+**Widest importers:** `pgdorm.migrate._catalog` (15), `pgdorm.model._expr` (14), `pgdorm.query._clauses` (14), `pgdorm.runtime._exec._scoped` (14), `pgdorm.migrate._plan` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -242,7 +242,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 <!-- dorm:arch budget -->
 - **Parameter count:** 0 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 202, `pgdorm.migrate.__all__` ≤ 126.
+- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 208, `pgdorm.migrate.__all__` ≤ 126.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">

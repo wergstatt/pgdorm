@@ -116,7 +116,7 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 
 async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_rows: int) -> None:
     # Upsert the batch audit row with typed Assign, excluded, and greatest for a high-water mark.
-    keep_high_water: pgt.Assign = ReconciliationBatch.row_count.to(
+    keep_high_water: pgt.Assign[ReconciliationBatch] = ReconciliationBatch.row_count.to(
         pg.greatest(
             ReconciliationBatch.row_count,
             pg.excluded(ReconciliationBatch.row_count),

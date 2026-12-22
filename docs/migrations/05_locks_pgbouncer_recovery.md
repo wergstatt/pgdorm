@@ -267,11 +267,11 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
 <!-- dorm:wire mig_locks_pgbouncer_recovery -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 188 statements in 41 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 191 statements in 41 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
-SELECT pg_index.indisvalid
+SELECT pg_index.indisvalid, pg_index.indexrelid
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class ON pg_index.indexrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
@@ -490,7 +490,7 @@ FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC;
 -- → 3 rows
 
--- … 146 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
+-- … 149 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
 ```
 
 </details>

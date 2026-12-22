@@ -414,12 +414,22 @@ def test_production_app_guide_snippets() -> None:
 
 
 # --- doc:prod_fastapi_scoped_role ---
-APP_ROLE = pg.Role("app_user").grant(pg.Grant.tables("desk"))
 TENANT_ID = pg.setting("app.tenant_id", int)
+APP_ROLE = pg.Role("app_user").grant(pg.Grant.tables("desk")).require_settings(TENANT_ID)
 
 
-def get_scoped_db(request: Request, pool: PoolDep) -> pg.ScopedPool:
-    tenant_id = int(request.headers["x-tenant-id"])
+def get_verified_tenant_id(request: Request) -> int:
+    # Populate `request.state.auth_tenant_id` in your JWT/session auth middleware —
+    # never trust raw client headers like `x-tenant-id`.
+    tenant_id = request.state.auth_tenant_id
+    assert isinstance(tenant_id, int)
+    return tenant_id
+
+
+def get_scoped_db(
+    pool: PoolDep,
+    tenant_id: Annotated[int, Depends(get_verified_tenant_id)],
+) -> pg.ScopedPool:
     return pool.as_role(APP_ROLE, local_settings={TENANT_ID: tenant_id})
 
 

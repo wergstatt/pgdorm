@@ -12,7 +12,15 @@ CREATE TABLE IF NOT EXISTS security.door_event_2026_05 PARTITION OF security.doo
 CREATE TABLE IF NOT EXISTS security.door_event_2026_06 PARTITION OF security.door_event FOR VALUES FROM ('2026-06-01T00:00:00+00:00') TO ('2026-07-01T00:00:00+00:00')
 -- [4]
 CREATE TABLE IF NOT EXISTS security.door_event_default PARTITION OF security.door_event DEFAULT
--- [5]
+-- [5] → 3 rows
+SELECT c.relname, pn.nspname, p.relname, pg_catalog.pg_get_expr(c.relpartbound, c.oid), cn.nspname
+FROM pg_catalog.pg_class AS c
+JOIN pg_catalog.pg_namespace AS cn ON c.relnamespace = cn.oid
+LEFT JOIN pg_catalog.pg_inherits ON pg_inherits.inhrelid = c.oid
+LEFT JOIN pg_catalog.pg_class AS p ON pg_inherits.inhparent = p.oid
+LEFT JOIN pg_catalog.pg_namespace AS pn ON p.relnamespace = pn.oid
+WHERE cn.nspname = $1 AND c.relname = ANY($2)
+-- [6]
 COMMIT
 
 -- flush · 1 RTT
@@ -20,7 +28,15 @@ COMMIT
 BEGIN
 -- [2]
 CREATE TABLE IF NOT EXISTS security.door_event_2026_05 PARTITION OF security.door_event FOR VALUES FROM ('2026-05-01T00:00:00+00:00') TO ('2026-06-01T00:00:00+00:00')
--- [3]
+-- [3] → 1 row
+SELECT c.relname, pn.nspname, p.relname, pg_catalog.pg_get_expr(c.relpartbound, c.oid), cn.nspname
+FROM pg_catalog.pg_class AS c
+JOIN pg_catalog.pg_namespace AS cn ON c.relnamespace = cn.oid
+LEFT JOIN pg_catalog.pg_inherits ON pg_inherits.inhrelid = c.oid
+LEFT JOIN pg_catalog.pg_class AS p ON pg_inherits.inhparent = p.oid
+LEFT JOIN pg_catalog.pg_namespace AS pn ON p.relnamespace = pn.oid
+WHERE cn.nspname = $1 AND c.relname = ANY($2)
+-- [4]
 COMMIT
 
 -- flush · 1 RTT
@@ -51,20 +67,36 @@ ORDER BY scanned_at ASC
 -- [1]
 BEGIN
 -- [2]
-CREATE TABLE security.security_alert_east PARTITION OF security.security_alert FOR VALUES IN ('east')
+CREATE TABLE IF NOT EXISTS security.security_alert_east PARTITION OF security.security_alert FOR VALUES IN ('east')
 -- [3]
-CREATE TABLE security.security_alert_other PARTITION OF security.security_alert DEFAULT
--- [4]
+CREATE TABLE IF NOT EXISTS security.security_alert_other PARTITION OF security.security_alert DEFAULT
+-- [4] → 2 rows
+SELECT c.relname, pn.nspname, p.relname, pg_catalog.pg_get_expr(c.relpartbound, c.oid), cn.nspname
+FROM pg_catalog.pg_class AS c
+JOIN pg_catalog.pg_namespace AS cn ON c.relnamespace = cn.oid
+LEFT JOIN pg_catalog.pg_inherits ON pg_inherits.inhrelid = c.oid
+LEFT JOIN pg_catalog.pg_class AS p ON pg_inherits.inhparent = p.oid
+LEFT JOIN pg_catalog.pg_namespace AS pn ON p.relnamespace = pn.oid
+WHERE cn.nspname = $1 AND c.relname = ANY($2)
+-- [5]
 COMMIT
 
 -- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2]
-CREATE TABLE security.keycard_issue_0 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 0)
+CREATE TABLE IF NOT EXISTS security.keycard_issue_0 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 0)
 -- [3]
-CREATE TABLE security.keycard_issue_1 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 1)
--- [4]
+CREATE TABLE IF NOT EXISTS security.keycard_issue_1 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 1)
+-- [4] → 2 rows
+SELECT c.relname, pn.nspname, p.relname, pg_catalog.pg_get_expr(c.relpartbound, c.oid), cn.nspname
+FROM pg_catalog.pg_class AS c
+JOIN pg_catalog.pg_namespace AS cn ON c.relnamespace = cn.oid
+LEFT JOIN pg_catalog.pg_inherits ON pg_inherits.inhrelid = c.oid
+LEFT JOIN pg_catalog.pg_class AS p ON pg_inherits.inhparent = p.oid
+LEFT JOIN pg_catalog.pg_namespace AS pn ON p.relnamespace = pn.oid
+WHERE cn.nspname = $1 AND c.relname = ANY($2)
+-- [5]
 COMMIT
 
 -- flush · 1 RTT

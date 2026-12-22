@@ -203,6 +203,14 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
             duration_ms=1,
             detail="ok",
         )
+        with pytest.raises(pgm.MigrationLockError):
+            await pgm_exec.complete_migration(
+                pg_db,
+                migration_record_id=mid,
+                snapshot=snap,
+                duration_ms=1,
+                detail="already_applied",
+            )
 
         # Case D: fail_migration 0-row idempotent no-op + 1-row success.
         await pgm_exec.fail_migration(

@@ -1,10 +1,11 @@
-"""Backwards-compatibility tripwires against the latest release tag.
+"""Backwards-compatibility tripwires against the latest release tag (enforced from v1.0.0).
 
-`api`           griffe diff of the public Python API; a break needs a minor bump (0.x) or major.
-`old-examples`  runs the released tag's executable examples against HEAD: `# =>` output must hold.
+`api`           griffe diff of the public Python API (informational pre-1.0; strict from v1.0.0).
+`old-examples`  runs the released tag's executable examples against HEAD from v1.0.0+.
 
-Accepted behaviour changes go in `tests/compat/accepted_breaks.toml` with a reason, and must be
-announced with a `BREAKING CHANGE:` footer in the commit that introduces them.
+Before v1.0.0, UX-improving breaking changes are welcome without `tests/compat/accepted_breaks.toml`
+waivers (SemVer still bumps minor via `BREAKING CHANGE:` footers). From v1.0.0+, deliberate breaks
+require a major bump or an explicit waiver in `tests/compat/accepted_breaks.toml`.
 """
 
 import io
@@ -67,6 +68,11 @@ def accepted_breaks() -> AcceptedBreaks:
     )
 
 
+def should_enforce_compat(current: Version) -> bool:
+    """Enforce backwards-compatibility gates starting at v1.0.0; pre-1.0 invites UX breaks."""
+    return current.major >= 1
+
+
 def break_allowed(current: Version, released: Version) -> bool:
     """SemVer: 0.x breaks need a minor bump, >= 1.0 a major bump."""
     if current.major == 0 and released.major == 0:
@@ -99,8 +105,18 @@ def unused_example_waivers(accepted: frozendict[str, str], exported_names: set[s
 def cmd_api(tag: str) -> int:
     released = Version.parse(tag.removeprefix("v"))
     current = workspace_version()
-    accepted = accepted_breaks().api
     raw_breaks = api_breaks(tag)
+    if not should_enforce_compat(current):
+        if raw_breaks:
+            print(
+                f"compat api: pre-1.0 ({current}) — {len(raw_breaks)} breaking change(s) "
+                f"since {tag} (informational; enforced from v1.0.0):"
+            )
+            print("\n".join(f"  {b}" for b in raw_breaks))
+        else:
+            print(f"compat api: no breaking public-API changes since {tag}")
+        return 0
+    accepted = accepted_breaks().api
     if stale := unused_api_waivers(accepted, raw_breaks):
         print(
             f"compat api: {len(stale)} unused [api] waiver(s) in "
@@ -134,6 +150,13 @@ def export_examples(tag: str, dest: Path) -> Path:
 
 
 def cmd_old_examples(tag: str, pytest_args: list[str]) -> int:
+    current = workspace_version()
+    if not should_enforce_compat(current):
+        print(
+            f"compat old-examples: pre-1.0 ({current}) — skipping {tag} example compatibility "
+            "gate (enforced from v1.0.0)."
+        )
+        return 0
     with tempfile.TemporaryDirectory(prefix=f"pgdorm-compat-{tag}-") as tmp:
         examples = export_examples(tag, Path(tmp))
         accepted = accepted_breaks().examples

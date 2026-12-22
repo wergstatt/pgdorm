@@ -133,6 +133,12 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 -- [3] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
+-- [4]
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3
 
 -- flush · 1 RTT
 -- [1]
@@ -379,7 +385,7 @@ SET
   lease_expires_at = $5,
   finished_at = $6,
   duration_ms = $7
-WHERE migration_record_id = $8
+WHERE migration_record_id = $8 AND migration_status_type_id = $9
 RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 -- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
@@ -566,6 +572,12 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 -- [3] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
+-- [4] → 1 row
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3
 
 -- flush · 1 RTT
 -- [1]
@@ -669,7 +681,7 @@ SET
   lease_expires_at = $5,
   finished_at = $6,
   duration_ms = $7
-WHERE migration_record_id = $8
+WHERE migration_record_id = $8 AND migration_status_type_id = $9
 RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 -- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
@@ -728,6 +740,12 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 -- [3] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
+-- [4]
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3
 
 -- flush · 1 RTT
 -- [1]
@@ -827,7 +845,7 @@ SET
   lease_expires_at = $5,
   finished_at = $6,
   duration_ms = $7
-WHERE migration_record_id = $8
+WHERE migration_record_id = $8 AND migration_status_type_id = $9
 RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 -- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
@@ -1019,6 +1037,12 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 -- [3] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
+-- [4] → 1 row
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3
 
 -- flush · 1 RTT
 -- [1]
@@ -1112,7 +1136,7 @@ SET
   lease_expires_at = $5,
   finished_at = $6,
   duration_ms = $7
-WHERE migration_record_id = $8
+WHERE migration_record_id = $8 AND migration_status_type_id = $9
 RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 -- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
@@ -1239,9 +1263,11 @@ COMMIT
 -- flush · 1 RTT
 -- [1]
 BEGIN
--- [2]
-CREATE SCHEMA IF NOT EXISTS desk
+-- [2] → 1 row
+SELECT pg_advisory_xact_lock(hashtext($1))
 -- [3]
+CREATE SCHEMA IF NOT EXISTS desk
+-- [4]
 CREATE TABLE IF NOT EXISTS desk.rate (
   rate_id BIGINT NOT NULL,
   dormitory_id BIGINT NOT NULL,
@@ -1249,21 +1275,21 @@ CREATE TABLE IF NOT EXISTS desk.rate (
   valid_during DATERANGE NOT NULL,
   nightly_price NUMERIC(10,2) NOT NULL
 )
--- [4]
+-- [5]
 CREATE TEMP TABLE front_desk_note (
   front_desk_note_id BIGINT NOT NULL,
   dormitory_id BIGINT NOT NULL,
   room_id BIGINT,
   message TEXT NOT NULL
 ) ON COMMIT DROP
--- [5]
+-- [6]
 CREATE POLICY front_desk_note_dorm_iso ON pg_temp.front_desk_note USING (cast(dormitory_id AS TEXT) = current_setting('app.dormitory_id', TRUE))
--- [6] → 1 row
+-- [7] → 1 row
 SELECT pg_policy.polname, pg_catalog.pg_get_expr(pg_policy.polqual, pg_policy.polrelid), pg_catalog.pg_get_expr(pg_policy.polwithcheck, pg_policy.polrelid)
 FROM pg_catalog.pg_policy
 JOIN pg_catalog.pg_class ON pg_policy.polrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema()
--- [7]
+-- [8]
 DROP TABLE IF EXISTS pg_temp.front_desk_note
 
 -- flush · 1 RTT
@@ -1301,6 +1327,12 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 -- [3] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
+-- [4] → 1 row
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3
 
 -- flush · 1 RTT
 -- [1]
@@ -1423,7 +1455,7 @@ SET
   lease_expires_at = $5,
   finished_at = $6,
   duration_ms = $7
-WHERE migration_record_id = $8
+WHERE migration_record_id = $8 AND migration_status_type_id = $9
 RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 -- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
@@ -1436,9 +1468,11 @@ CREATE COLLATION IF NOT EXISTS ops.room_natural (provider = icu, locale = 'und-u
 -- flush · 1 RTT
 -- [1]
 BEGIN
--- [2]
-CREATE SCHEMA IF NOT EXISTS ops
+-- [2] → 1 row
+SELECT pg_advisory_xact_lock(hashtext($1))
 -- [3]
+CREATE SCHEMA IF NOT EXISTS ops
+-- [4]
 CREATE TABLE IF NOT EXISTS ops.room_label (
   room_label_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   code TEXT NOT NULL,
@@ -1447,10 +1481,10 @@ CREATE TABLE IF NOT EXISTS ops.room_label (
 
   CONSTRAINT pk__room_label__kphdfo PRIMARY KEY (room_label_id)
 )
--- [4]
+-- [5]
 CREATE INDEX IF NOT EXISTS ix__room_label__code__label__qrbqew
   ON ops.room_label (code text_pattern_ops, label) INCLUDE (wing)
--- [5]
+-- [6]
 COMMIT
 
 -- flush · 1 RTT

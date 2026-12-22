@@ -95,267 +95,238 @@ See the [CLI Reference](../reference/cli.md) for `--json` and safety flags.
 
 <!-- dorm:wire cookbook_rolling_blue_green_deploy -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 56 statements in 14 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 99 statements in 15 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 40 statements omitted · full transcript in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
-
--- ── round trip 1 · 2 statements pipelined ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = ANY($2)
-ORDER BY migration_record_id ASC;
-SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
-FROM pg_catalog.pg_constraint
-JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
-JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
-JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
-JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
-ORDER BY pg_constraint.conname ASC;
-
--- ── round trip 2 · 3 statements pipelined ──
-UPDATE _pgdorm.migration_record
-SET
-  migration_status_type_id = $1,
-  finished_at = $2,
-  error_detail = $3
-WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6;
-INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
+-- ── round trip 1 · 41 statements pipelined ──
+BEGIN;
+SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
--- → 1 affected
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+CREATE SCHEMA IF NOT EXISTS core;
+CREATE SCHEMA IF NOT EXISTS ops;
+CREATE SCHEMA IF NOT EXISTS desk;
+CREATE TABLE IF NOT EXISTS core.species_type (
+  species_type_id INTEGER NOT NULL,
+  code TEXT NOT NULL,
 
--- ── round trip 3 · 4 statements pipelined ──
-SELECT nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = ANY($1)
-ORDER BY nspname ASC;
--- → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
--- → 12 rows
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1 AND classid = $2;
--- → 2 rows
-SELECT oid, extname
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC;
--- → 4 rows
+  CONSTRAINT pk__species_type__vjlybv PRIMARY KEY (species_type_id),
+  CONSTRAINT uq__species_type__code__gctsly UNIQUE (code)
+);
+INSERT INTO core.species_type (species_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+ON CONFLICT (species_type_id) DO NOTHING;
+-- → 4 affected
+CREATE TABLE IF NOT EXISTS core.room_category_type (
+  room_category_type_id INTEGER NOT NULL,
+  code TEXT NOT NULL,
 
--- ── round trip 4 · 7 statements pipelined ──
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
-FROM pg_catalog.pg_attribute
-LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
-LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
-WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
-ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
--- → 71 rows
-SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
-FROM pg_catalog.pg_attrdef
-WHERE adrelid = ANY($1);
--- → 18 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
-FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
-ORDER BY conname ASC;
--- → 104 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
-FROM pg_catalog.pg_index
-JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
-WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
-ORDER BY idx_cls.relname ASC;
--- → 26 rows
-SELECT partrelid, partstrat, partattrs
-FROM pg_catalog.pg_partitioned_table
-WHERE partrelid = ANY($1);
-SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
-FROM pg_catalog.pg_policy
-WHERE polrelid = ANY($1)
-ORDER BY polname ASC;
-SELECT objoid, objsubid, description
-FROM pg_catalog.pg_description
-WHERE classoid = $1 AND objoid = ANY($2);
--- → 2 rows
+  CONSTRAINT pk__room_category_type__isqnmx PRIMARY KEY (room_category_type_id),
+  CONSTRAINT uq__room_category_type__code__wzwrdd UNIQUE (code)
+);
+INSERT INTO core.room_category_type (room_category_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+ON CONFLICT (room_category_type_id) DO NOTHING;
+-- → 4 affected
+CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
+  loyalty_tier_type_id INTEGER NOT NULL,
+  code TEXT NOT NULL,
 
--- ── round trip 5 · 2 statements pipelined ──
-UPDATE _pgdorm.migration_record
-SET
-  migration_status_type_id = $1,
-  managed_schemas = $2,
-  after_snapshot_hash = $3,
-  locked_by = $4,
-  lease_expires_at = $5,
-  finished_at = $6,
-  duration_ms = $7
-WHERE migration_record_id = $8
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
--- → 1 row
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5);
--- → 1 affected
+  CONSTRAINT pk__loyalty_tier_type__moaweh PRIMARY KEY (loyalty_tier_type_id),
+  CONSTRAINT uq__loyalty_tier_type__code__jharcz UNIQUE (code)
+);
+INSERT INTO core.loyalty_tier_type (loyalty_tier_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+ON CONFLICT (loyalty_tier_type_id) DO NOTHING;
+-- → 4 affected
+CREATE TABLE IF NOT EXISTS core.region (
+  region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  code VARCHAR(8) NOT NULL,
+  name TEXT NOT NULL,
+  parent_region_id BIGINT,
 
--- ── round trip 6 · 3 statements pipelined ──
-UPDATE _pgdorm.migration_record
-SET
-  migration_status_type_id = $1,
-  finished_at = $2,
-  error_detail = $3
-WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6;
-INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
--- → 1 row
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
--- → 1 affected
+  CONSTRAINT pk__region__rjsydu PRIMARY KEY (region_id),
+  CONSTRAINT uq__region__code__mkysho UNIQUE (code),
+  CONSTRAINT fk__region__parent_region_id__region__czwvpl FOREIGN KEY (parent_region_id)
+    REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__oplurk
+  ON core.region (parent_region_id)
+  WHERE parent_region_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS core.dormitory (
+  dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  region_id BIGINT,
+  code VARCHAR(8) NOT NULL,
+  name TEXT NOT NULL,
+  city TEXT NOT NULL,
+  country VARCHAR(2) NOT NULL,
+  timezone TEXT NOT NULL,
+  check_in TIME NOT NULL,
+  check_out TIME NOT NULL,
+  city_tax NUMERIC(10, 2) NOT NULL DEFAULT 2.50,
+  opened_on DATE NOT NULL,
 
--- ── round trip 7 · 4 statements pipelined ──
-SELECT nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = ANY($1)
-ORDER BY nspname ASC;
--- → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
--- → 12 rows
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1 AND classid = $2;
--- → 2 rows
-SELECT oid, extname
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC;
--- → 4 rows
+  CONSTRAINT pk__dormitory__urpuwo PRIMARY KEY (dormitory_id),
+  CONSTRAINT uq__dormitory__code__ivjxbp UNIQUE (code),
+  CONSTRAINT fk__dormitory__region_id__region__hemmic FOREIGN KEY (region_id)
+    REFERENCES core.region (region_id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS ix__dormitory__region_id__injmsx
+  ON core.dormitory (region_id)
+  WHERE region_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS ops.room (
+  room_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  dormitory_id BIGINT NOT NULL,
+  number VARCHAR(8) NOT NULL,
+  floor SMALLINT NOT NULL,
+  room_category_type_id INTEGER NOT NULL,
+  max_weight_kg INTEGER NOT NULL DEFAULT 6000,
+  max_guests SMALLINT NOT NULL,
+  amenities TEXT[] NOT NULL,
+  out_of_service BOOLEAN NOT NULL DEFAULT false,
 
--- ── round trip 8 · 7 statements pipelined ──
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
-FROM pg_catalog.pg_attribute
-LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
-LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
-WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
-ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
--- → 71 rows
-SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
-FROM pg_catalog.pg_attrdef
-WHERE adrelid = ANY($1);
--- → 18 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
-FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
-ORDER BY conname ASC;
--- → 104 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
-FROM pg_catalog.pg_index
-JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
-WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
-ORDER BY idx_cls.relname ASC;
--- → 26 rows
-SELECT partrelid, partstrat, partattrs
-FROM pg_catalog.pg_partitioned_table
-WHERE partrelid = ANY($1);
-SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
-FROM pg_catalog.pg_policy
-WHERE polrelid = ANY($1)
-ORDER BY polname ASC;
-SELECT objoid, objsubid, description
-FROM pg_catalog.pg_description
-WHERE classoid = $1 AND objoid = ANY($2);
--- → 2 rows
+  CONSTRAINT pk__room__firfkj PRIMARY KEY (room_id),
+  CONSTRAINT uq__room__dormitory_id__number__shlxfd UNIQUE (dormitory_id, number),
+  CONSTRAINT fk__room__dormitory_id__dormitory__jwckua FOREIGN KEY (dormitory_id)
+    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk__room__room_category_type_id__room_category_type__bychcy FOREIGN KEY (room_category_type_id)
+    REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
+  CONSTRAINT ck__room__max_weight_kg_500__zbetsi CHECK (max_weight_kg >= 500),
+  CONSTRAINT ck__room__max_guests_between_1_and_8__pudrvr CHECK (max_guests BETWEEN 1 AND 8)
+);
+CREATE INDEX IF NOT EXISTS ix__room__dormitory_id__room_category_type_id__cgjpzw
+  ON ops.room (dormitory_id, room_category_type_id)
+  WHERE out_of_service IS FALSE;
+CREATE INDEX IF NOT EXISTS ix__room__room_category_type_id__hmmgga
+  ON ops.room (room_category_type_id);
+CREATE TABLE IF NOT EXISTS desk.guest (
+  guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  public_id UUID NOT NULL DEFAULT uuidv7(),
+  email TEXT NOT NULL,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  full_name TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL,
+  species_type_id INTEGER NOT NULL DEFAULT 1,
+  phone TEXT,
+  country VARCHAR(2),
+  birth_date DATE,
+  loyalty_tier_type_id INTEGER NOT NULL DEFAULT 1,
+  peanut_points BIGINT NOT NULL DEFAULT 0,
+  reinforced_floor BOOLEAN NOT NULL DEFAULT false,
+  extra_peanuts BOOLEAN NOT NULL DEFAULT false,
+  mud_bath_access BOOLEAN NOT NULL DEFAULT false,
+  pillow TEXT,
+  marketing_opt_in BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
--- ── round trip 9 · 2 statements pipelined ──
-UPDATE _pgdorm.migration_record
-SET
-  migration_status_type_id = $1,
-  managed_schemas = $2,
-  after_snapshot_hash = $3,
-  locked_by = $4,
-  lease_expires_at = $5,
-  finished_at = $6,
-  duration_ms = $7
-WHERE migration_record_id = $8
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
--- → 1 row
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5);
--- → 1 affected
+  CONSTRAINT pk__guest__wseerm PRIMARY KEY (guest_id),
+  CONSTRAINT uq__guest__public_id__nrhxil UNIQUE (public_id),
+  CONSTRAINT uq__guest__email__euqhjq UNIQUE (email),
+  CONSTRAINT fk__guest__species_type_id__species_type__tfsdyn FOREIGN KEY (species_type_id)
+    REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk__guest__loyalty_tier_type_id__loyalty_tier_type__gxlavu FOREIGN KEY (loyalty_tier_type_id)
+    REFERENCES core.loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS ix__guest__last_name__guest_id__hlopfa
+  ON desk.guest (last_name, guest_id);
+CREATE INDEX IF NOT EXISTS ix__guest__expr_c6518059__qfsnvx
+  ON desk.guest USING gin ((lower(last_name)) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix__guest__species_type_id__ebqgez
+  ON desk.guest (species_type_id);
+CREATE INDEX IF NOT EXISTS ix__guest__loyalty_tier_type_id__zklspg
+  ON desk.guest (loyalty_tier_type_id);
+COMMENT ON TABLE desk.guest IS 'Registered elephant guests across all dormitories.';
+COMMENT ON COLUMN desk.guest.email IS 'Primary contact email for booking confirmations.';
+CREATE TABLE IF NOT EXISTS core.booking_status_type (
+  booking_status_type_id INTEGER NOT NULL,
+  code TEXT NOT NULL,
 
--- ── round trip 10 · 2 statements pipelined ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = ANY($2)
-ORDER BY migration_record_id ASC;
--- → 2 rows
-SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
-FROM pg_catalog.pg_constraint
-JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
-JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
-JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
-JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
-ORDER BY pg_constraint.conname ASC;
+  CONSTRAINT pk__booking_status_type__tvoond PRIMARY KEY (booking_status_type_id),
+  CONSTRAINT uq__booking_status_type__code__dqtlqy UNIQUE (code)
+);
+INSERT INTO core.booking_status_type (booking_status_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10)
+ON CONFLICT (booking_status_type_id) DO NOTHING;
+-- → 5 affected
+CREATE TABLE IF NOT EXISTS core.booking_channel_type (
+  booking_channel_type_id INTEGER NOT NULL,
+  code TEXT NOT NULL,
 
--- ── round trip 11 · 2 statements pipelined ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = ANY($2)
-ORDER BY migration_record_id ASC;
--- → 2 rows
-SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
-FROM pg_catalog.pg_constraint
-JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
-JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
-JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
-JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
-ORDER BY pg_constraint.conname ASC;
+  CONSTRAINT pk__booking_channel_type__syomxy PRIMARY KEY (booking_channel_type_id),
+  CONSTRAINT uq__booking_channel_type__code__ejhlwk UNIQUE (code)
+);
+INSERT INTO core.booking_channel_type (booking_channel_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6)
+ON CONFLICT (booking_channel_type_id) DO NOTHING;
+-- → 3 affected
+CREATE TABLE IF NOT EXISTS core.payment_method_type (
+  payment_method_type_id INTEGER NOT NULL,
+  code TEXT NOT NULL,
 
--- ── round trip 12 ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3;
--- → 1 row
+  CONSTRAINT pk__payment_method_type__glwwvi PRIMARY KEY (payment_method_type_id),
+  CONSTRAINT uq__payment_method_type__code__wvevhs UNIQUE (code)
+);
+INSERT INTO core.payment_method_type (payment_method_type_id, code)
+VALUES ($1, $2), ($3, $4), ($5, $6)
+ON CONFLICT (payment_method_type_id) DO NOTHING;
+-- → 3 affected
+CREATE TABLE IF NOT EXISTS desk.booking (
+  booking_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  dormitory_id BIGINT NOT NULL,
+  primary_guest_id BIGINT NOT NULL,
+  booking_status_type_id INTEGER NOT NULL DEFAULT 2,
+  booking_channel_type_id INTEGER NOT NULL DEFAULT 1,
+  stay DATERANGE NOT NULL,
+  reference_code TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
--- ── round trip 13 · 4 statements pipelined ──
-SELECT nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = ANY($1)
-ORDER BY nspname ASC;
--- → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
--- → 12 rows
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1 AND classid = $2;
--- → 2 rows
-SELECT oid, extname
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC;
--- → 4 rows
+  CONSTRAINT pk__booking__pqoixb PRIMARY KEY (booking_id),
+  CONSTRAINT uq__booking__reference_code__jdwdrd UNIQUE (reference_code),
+  CONSTRAINT fk__booking__dormitory_id__dormitory__kmdrxf FOREIGN KEY (dormitory_id)
+    REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
+  CONSTRAINT fk__booking__primary_guest_id__guest__txdzmf FOREIGN KEY (primary_guest_id)
+    REFERENCES desk.guest (guest_id) ON DELETE RESTRICT,
+  CONSTRAINT fk__booking__booking_status_type_id__booking_status_ty___ehvcwb FOREIGN KEY (booking_status_type_id)
+    REFERENCES core.booking_status_type (booking_status_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk__booking__booking_channel_type_id__booking_channel___yvntgx FOREIGN KEY (booking_channel_type_id)
+    REFERENCES core.booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS ix__booking__dormitory_id__ypybwu
+  ON desk.booking (dormitory_id);
+CREATE INDEX IF NOT EXISTS ix__booking__primary_guest_id__anoydx
+  ON desk.booking (primary_guest_id);
+CREATE INDEX IF NOT EXISTS ix__booking__booking_status_type_id__mlojku
+  ON desk.booking (booking_status_type_id);
+CREATE INDEX IF NOT EXISTS ix__booking__booking_channel_type_id__tzapoz
+  ON desk.booking (booking_channel_type_id);
+CREATE TABLE IF NOT EXISTS desk.payment (
+  payment_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  payment_method_type_id INTEGER NOT NULL,
+  booking_id BIGINT NOT NULL,
+  amount NUMERIC(10, 2) NOT NULL,
+  paid_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  card_last4 TEXT,
+  iban TEXT,
+  voucher_code TEXT,
 
--- … 13 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
+  CONSTRAINT pk__payment__xhzdjg PRIMARY KEY (payment_id),
+  CONSTRAINT fk__payment__payment_method_type_id__payment_method_ty___ecitom FOREIGN KEY (payment_method_type_id)
+    REFERENCES core.payment_method_type (payment_method_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk__payment__booking_id__booking__glkhju FOREIGN KEY (booking_id)
+    REFERENCES desk.booking (booking_id) ON DELETE CASCADE,
+  CONSTRAINT ck__payment__payment_method_type_id_1_or_card_last4_is___yyagst CHECK ("payment_method_type_id" <> 1 OR ("card_last4" IS NOT NULL AND "iban" IS NULL AND "voucher_code" IS NULL)),
+  CONSTRAINT ck__payment__payment_method_type_id_2_or_iban_is_not_n___ryntga CHECK ("payment_method_type_id" <> 2 OR ("iban" IS NOT NULL AND "card_last4" IS NULL AND "voucher_code" IS NULL)),
+  CONSTRAINT ck__payment__payment_method_type_id_3_or_voucher_code___lzbeeo CHECK ("payment_method_type_id" <> 3 OR ("voucher_code" IS NOT NULL AND "card_last4" IS NULL AND "iban" IS NULL)),
+  CONSTRAINT ck__payment__payment_method_type_id_in_1_2_3__atygax CHECK ("payment_method_type_id" IN (1, 2, 3))
+);
+CREATE INDEX IF NOT EXISTS ix__payment__payment_method_type_id__wiytzc
+  ON desk.payment (payment_method_type_id);
+CREATE INDEX IF NOT EXISTS ix__payment__booking_id__jxncxk
+  ON desk.payment (booking_id);
+COMMIT;
+
+-- … 58 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
 ```
 
 </details>

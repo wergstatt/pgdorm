@@ -26,7 +26,9 @@ class PatchGuestOut(BaseModel):
 
 def get_pool(request: Request) -> pg.Pool:
     # Extract the lifespan-managed pgdorm Pool from FastAPI application state.
-    return request.app.state.pool
+    pool = request.app.state.pool
+    assert isinstance(pool, pg.Pool)
+    return pool
 
 
 type PoolDep = Annotated[pg.Pool, Depends(get_pool)]
@@ -189,7 +191,7 @@ async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
     report = await pg.doctor(pool, write_probe=True)
     assert report.ok
     print(f"doctor pre-flight: ok={report.ok} ({len(report.checks)} checks passed)")
-    # => doctor pre-flight: ok=True (13 checks passed)
+    # => doctor pre-flight: ok=True (14 checks passed)
 
     # 2. Catch an accidental N+1 query loop before launch with trace().n_plus_1_patterns().
     async with pool.trace() as tr:

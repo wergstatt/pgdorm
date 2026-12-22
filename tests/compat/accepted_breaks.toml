@@ -1,8 +1,0 @@
-# Deliberate behaviour changes since the latest release tag, checked by `tools/compat.py`.
-# [api]      griffe finding substring = "reason"
-# [examples] example file name        = "reason"
-# Announce each one with a `BREAKING CHANGE:` footer in the commit that introduces it.
-
-[api]
-
-[examples]

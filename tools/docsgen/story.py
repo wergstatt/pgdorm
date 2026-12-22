@@ -20,7 +20,18 @@ from docsgen.story_chapters_early import STORY_EARLY_PAGES
 from docsgen.story_chapters_late import STORY_LATE_PAGES
 from docsgen.story_types import ROMAN, Act, Kind, Page, Section
 
-__all__ = ("ROMAN", "Act", "Kind", "Page", "Section", "acts_for_section")
+__all__ = (
+    "ACTS",
+    "PAGES",
+    "RENOVATION_ACTS",
+    "ROMAN",
+    "SECTIONS",
+    "Act",
+    "Kind",
+    "Page",
+    "Section",
+    "acts_for_section",
+)
 
 PAGES: tuple[Page, ...] = (
     Page(

@@ -358,7 +358,7 @@ Performance is only half of what single-database specialization unlocks. Many of
 | **Time-series `ASOF` lateral joins & `DISTINCT ON`** | Native (`Select.asof_join()`, `Select.distinct()`) | Manual `.lateral()`, correlated subqueries, or dialect-specific workarounds |
 | **M:N `through=` + nested Pydantic v2 DTOs** | Native 1-RTT (`include(..., through=).into(DTO)`) | Multi-RTT `selectinload()` + manual `model_validate()` loops |
 | **Atomic `WITH … FOR UPDATE SKIP LOCKED` job claim** | Native 1-RTT writable CTE (`pg.with_()`) | Multi-step `BEGIN` + `SELECT FOR UPDATE` + `UPDATE` + `COMMIT` |
-| **Enforced keyset pagination** | Default (`.seek_after()`; bare `.offset()` rejected unless reasoned) | Naive `.offset()` default; manual tuple filters |
+| **Enforced keyset pagination** | Default (`.seek_after()` enforces unique `ORDER BY`; `.offset(n, reason=...)` requires a reason) | Naive `.offset()` default; manual tuple filters |
 | **Zero-hydration wire JSON (`pool.json()`)** | Native (encoded directly from PG binary rows in Rust) | Hydrate rows/dicts + Python serializer |
 | **Temporal `UNIQUE (… WITHOUT OVERLAPS)` & `VIRTUAL` cols** | Native (`pg.TemporalUnique`, `pg.generated()`, `pg.public_id()`) | Dialect-specific DDL or client-side UUIDs |
 | **Constant SQL shapes (`UNNEST` + `= ANY($1)`)** | Enforced by compiler (1 prepared statement per query) | Varies; `IN (...)` defaults to N shapes (opt-in `any_()` in SQLAlchemy) |

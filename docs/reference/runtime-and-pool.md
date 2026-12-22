@@ -80,7 +80,7 @@ class Pool(_WriteExecutor, ReadPool):
         parent: type[Table],
         specs: Sequence[tuple[str, PartitionBounds]],
         *,
-        if_not_exists: bool = False,
+        if_not_exists: bool = True,
     ) -> list[str]: ...
     async def attach_partition(
         self,
@@ -460,6 +460,7 @@ Zero-cost, PgBouncer-safe read-only pool view returned by `ReadPool.as_role(...)
 ```python title="signature"
 class PoolMode(StrEnum):
     DIRECT = "direct"
+    SESSION = "session"
     TRANSACTION = "transaction"
 ```
 <!-- /dorm:sig -->
@@ -763,7 +764,7 @@ class DualPool(_DualPoolDirectMixin):
         parent: type[Table],
         specs: Sequence[tuple[str, PartitionBounds]],
         *,
-        if_not_exists: bool = False,
+        if_not_exists: bool = True,
     ) -> list[str]: ...
     async def attach_partition(
         self,
@@ -890,7 +891,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         parent: type[Table],
         specs: Sequence[tuple[str, PartitionBounds]],
         *,
-        if_not_exists: bool = False,
+        if_not_exists: bool = True,
     ) -> list[str]: ...
     async def lock(
         self,

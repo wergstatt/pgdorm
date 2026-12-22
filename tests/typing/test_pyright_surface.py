@@ -1,9 +1,10 @@
-"""Type-checker matrix smoke test verified under both `ty` and `pyright` (Pylance)."""
+"""Type-checker matrix smoke test verified under `ty`, `basedpyright`, and `mypy --strict`."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import assert_type
+from enum import StrEnum
+from typing import Annotated, NewType, assert_type
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel
@@ -11,7 +12,15 @@ from pydantic import BaseModel
 import pgdorm as pg
 from pgdorm import Col
 from pgdorm import typing as pgt
-from pgdorm.enums import FrameBoundKind, FrameOffsetDir, OnDelete
+from pgdorm.enums import FrameBoundKind, FrameOffsetDir, OnDelete, PoolMode
+
+
+class MemberTier(StrEnum):
+    FREE = "free"
+    PRO = "pro"
+
+
+MemberHandle = NewType("MemberHandle", str)
 
 
 class ProfileMeta(BaseModel):
@@ -51,6 +60,10 @@ class Member(pg.Table, schema="app"):
     points: Col[int] = pg.col(default=0)
     score: Col[float] = pg.col(default=0.0)
     bonus: Col[int | None] = pg.col(default=None)
+    handle: Col[MemberHandle] = pg.col(default=MemberHandle("member"))
+    tier: Col[Annotated[MemberTier, pg.CustomType("member_tier")]] = pg.col(default=MemberTier.FREE)
+    billing_cycle: Col[pg.Interval] = pg.col(default=pg.Interval(months=1))
+    expires_at: Col[datetime | pg.enums.PgInfinity] = pg.col(default=pg.enums.PgInfinity.POSITIVE)
     joined_at: Col[datetime] = pg.created_at()
 
 
@@ -199,6 +212,35 @@ def check_pyright_surface() -> None:
     )
     assert_type(m_never, pgt.Returning[tuple[int, str]])
 
+    # String prefix/suffix/substring matching, escape_like, Interval, Cte.col, and Select.fold
+    assert_type(pg.escape_like("100%_ok"), str)
+    assert_type(Member.display_name.startswith("Al"), pg.Expr[bool])
+    assert_type(Member.display_name.endswith("ce"), pg.Expr[bool])
+    assert_type(Member.display_name.contains("lic", case_sensitive=False), pg.Expr[bool])
+    assert_type(pg.Interval.from_timedelta(timedelta(days=2)), pg.Interval)
+    assert_type(Member.points % 3, pg.Expr[int])
+    assert_type(10 % Member.points, pg.Expr[int])
+
+    cte = pg.cte("top_members", pg.select(Member).columns(Member.member_id, Member.points))
+    assert_type(cte.col("points", int), pgt.NamedExpr[int])
+
+    def _min_points(q: pgt.Select[Member], floor: int) -> pgt.Select[Member]:
+        return q.where(Member.points > floor)
+
+    folded = pg.select(Member).fold((0, 10), _min_points)
+    assert_type(folded, pgt.Select[Member])
+
+    # Setting.current() & Role.require_settings() + PoolMode.SESSION + error hierarchy
+    tenant_setting = pg.setting("app.tenant_id", int)
+    assert_type(tenant_setting.current(), pg.Expr[int | None])
+    strict_role = pg.Role("app_user").require_settings(tenant_setting)
+    assert_type(strict_role, pg.Role)
+    assert PoolMode.SESSION.value == "session"
+    assert issubclass(pg.OnCommitError, (pg.PgdormError, ExceptionGroup))
+    assert issubclass(pg.OutcomeUnknownError, pg.PgdormError)
+    assert issubclass(pg.WireTimeoutError, pg.PgdormError)
+    assert issubclass(pg.InFailedSqlTransactionError, pg.PostgresError)
+
 
 async def check_pyright_runtime_surface(pool: pg.Pool, dual: pg.DualPool, role: pg.Role) -> None:
     rep_pool = await pg.doctor(pool)
@@ -214,6 +256,8 @@ async def check_pyright_runtime_surface(pool: pg.Pool, dual: pg.DualPool, role: 
     assert_type(await pool.get(Organization, 1), Organization | None)
     assert_type(await dual.get(Organization, 1), Organization | None)
     assert_type(await dual.exists(Organization, 1), bool)
+    session_pool = await pg.Pool.connect("postgresql://localhost/db", pool_mode=PoolMode.SESSION)
+    assert_type(session_pool, pg.Pool)
 
 
 def test_pyright_surface_compiles_cleanly() -> None:

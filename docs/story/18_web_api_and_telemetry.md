@@ -241,7 +241,7 @@ async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
     report = await pg.doctor(pool, write_probe=True)
     assert report.ok
     print(f"doctor pre-flight: ok={report.ok} ({len(report.checks)} checks passed)")
-    # => doctor pre-flight: ok=True (13 checks passed)
+    # => doctor pre-flight: ok=True (14 checks passed)
 
     # 2. Catch an accidental N+1 query loop before launch with trace().n_plus_1_patterns().
     async with pool.trace() as tr:

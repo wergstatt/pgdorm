@@ -60,7 +60,7 @@ Builds a typed inline `unnest($1::T[], ...) WITH ORDINALITY AS <alias>(..., ord)
 <!-- dorm:sig pgdorm.typing:Select -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
+class Select(SelectClausesMixin, ReadQuery[_RetT_co]):
     @overload
     def columns[T1: PgValue](self, c1: ProjectableExpr[T1], /) -> Select[tuple[T1]]: ...
     @overload
@@ -235,8 +235,12 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
     def having(self, *predicates: BoolPredicate | None) -> Self: ...
     def allow_seq_scan(self, *, reason: str) -> Self: ...
     def offset(self, n: int, *, reason: str | None = None) -> Self: ...
-    def seek_after(self, *cursor_vals: SeekCursorVal) -> Self: ...
-    def seek_before(self, *cursor_vals: SeekCursorVal) -> Self: ...
+    def seek_after(
+        self, *cursor_vals: SeekCursorVal, allow_non_unique_reason: str | None = None
+    ) -> Self: ...
+    def seek_before(
+        self, *cursor_vals: SeekCursorVal, allow_non_unique_reason: str | None = None
+    ) -> Self: ...
     def asof_join(
         self,
         target: AnyTable,
@@ -1358,10 +1362,12 @@ Self-reference handle passed into the `step` callback of `recursive_cte(...)`.
 ```python title="signature"
 class CteTarget(Protocol):
     @property
-    def __pg_is_cte__(self) -> bool: ...
-    @property
     def name(self) -> str: ...
     def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]: ...
+    @overload
+    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
+    @overload
+    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1786,7 +1792,7 @@ Read-only specialization of `BoundQuery[RetT]` accepted by `ReadPool` and `ReadT
 
 <!-- dorm:sig pgdorm.typing:Executable -->
 ```python title="signature"
-class Executable[RetT]:
+class Executable(Generic[_RetT_co]):
     def pipe[R](self, fn: Callable[[Self], R]) -> R: ...
     def apply_if[V, R](self, val: V | None, fn: Callable[[Self, V], R]) -> Self | R: ...
     def when[R](self, cond: bool, fn: Callable[[Self], R]) -> Self | R: ...
@@ -1802,7 +1808,7 @@ Base type for all executable statements (reads and writes) accepted by `Pool` an
 
 <!-- dorm:sig pgdorm.typing:ReadQuery -->
 ```python title="signature"
-class ReadQuery[RetT](Executable[RetT]): ...
+class ReadQuery(Executable[_RetT_co]): ...
 ```
 <!-- /dorm:sig -->
 
@@ -1815,7 +1821,7 @@ Base type for read-only queries (`Select`, `SetOp`, `WithQuery`, `ReadBoundQuery
 type ResultRow = tuple[PgValue, ...]
 ```
 
-Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
+Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
 Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and custom `RETURNING` projections. Supports both positional indexing and attribute/key access.
@@ -1862,7 +1868,7 @@ Builds a `FuncSelect` reading rows from a PostgreSQL set-returning function (`SE
 <!-- dorm:sig pgdorm.typing:FuncSelect -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FuncSelect[RetT](Select[RetT]):
+class FuncSelect(Select[_RetT_co]):
     @overload
     def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
     @overload

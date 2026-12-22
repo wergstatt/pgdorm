@@ -1,0 +1,288 @@
+"""Unit tests for OnCommitError, role settings, DML rollback, and partition verification."""
+
+import importlib
+import pickle
+from datetime import UTC, date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import cast
+from uuid import UUID
+
+import pytest
+
+import pgdorm as pg
+from tests.test_support.dorm import DoorEvent, Guest, Room, Species
+
+prepare_tx_settings = importlib.import_module(
+    "pgdorm.runtime._exec._tx_settings"
+).prepare_tx_settings
+_is_multi_row_capable_dml = importlib.import_module(
+    "pgdorm.runtime._exec._write_executor"
+)._is_multi_row_capable_dml
+_pv_mod = importlib.import_module("pgdorm.runtime._primitives._partition_verify")
+partition_bounds_match = _pv_mod.partition_bounds_match
+verify_partition_rows = _pv_mod.verify_partition_rows
+
+pytestmark = pytest.mark.unit
+
+
+def test_on_commit_error_preserves_subclass_on_split_and_except_star() -> None:
+    err1 = ValueError("hook 1 failed")
+    err2 = KeyError("hook 2 failed")
+    grp = pg.OnCommitError("on_commit failed", [err1, err2])
+    assert isinstance(grp, pg.PgdormError)
+    assert isinstance(grp, ExceptionGroup)
+
+    matched, rest = grp.split(ValueError)
+    assert isinstance(matched, pg.OnCommitError)
+    assert isinstance(rest, pg.OnCommitError)
+    assert len(matched.exceptions) == 1
+    assert len(rest.exceptions) == 1
+
+    caught_val: list[Exception] = []
+    caught_key: list[Exception] = []
+    try:
+        raise grp
+    except* ValueError as eg_v:
+        caught_val.extend(eg_v.exceptions)
+    except* KeyError as eg_k:
+        caught_key.extend(eg_k.exceptions)
+    assert caught_val == [err1]
+    assert caught_key == [err2]
+
+
+def test_prepare_tx_settings_enforces_role_required_settings() -> None:
+    tenant = pg.setting("app.tenant_id", int)
+    actor = pg.setting("app.actor", str)
+    role = pg.Role("app_user").require_settings(tenant, actor)
+
+    with pytest.raises(ValueError, match="requires local_settings"):
+        prepare_tx_settings(None, role=role)
+    with pytest.raises(ValueError, match=r"app\.actor"):
+        prepare_tx_settings({tenant: 42}, role=role)
+
+    norm = prepare_tx_settings({tenant: 42, actor: "maya"}, role=role)
+    assert norm is not None
+    pairs = norm.items()
+    assert ("role", "app_user") in pairs
+    assert ("app.tenant_id", "42") in pairs
+    assert ("app.actor", "maya") in pairs
+
+
+def test_multi_row_capable_dml_classification() -> None:
+    g = Guest(email="a@savanna.org", first_name="A", last_name="B")
+    single_insert = pg.insert(Guest).values(g)
+    single_insert_ret = single_insert.returning(Guest)
+    bulk_insert = pg.insert_many(Guest, [g]).returning(Guest)
+    upd_pk = pg.update(Guest).set(first_name="C").where(Guest.guest_id == 1).returning(Guest)
+    del_pk = pg.delete(Guest).where(Guest.guest_id == 1).returning(Guest)
+    upd = pg.update(Guest).set(first_name="C").where(Guest.first_name == "A").returning(Guest)
+    dele = pg.delete(Guest).where(Guest.first_name == "A").returning(Guest)
+    ins_sel = (
+        pg.insert(Room)
+        .from_select(
+            pg.select(Room).columns(
+                Room.dormitory_id,
+                Room.number,
+                Room.floor,
+                Room.room_category_type_id,
+                Room.max_guests,
+            ),
+            columns=(
+                Room.dormitory_id,
+                Room.number,
+                Room.floor,
+                Room.room_category_type_id,
+                Room.max_guests,
+            ),
+        )
+        .returning(Room)
+    )
+    mrg = (
+        pg.merge(Guest)
+        .using_rows([g])
+        .on(Guest.email)
+        .when_not_matched_insert(
+            email=Guest.email, first_name=Guest.first_name, last_name=Guest.last_name
+        )
+        .returning(Guest)
+    )
+    prep_upd = pg.prepare(
+        pg.update(Guest)
+        .set(first_name="C")
+        .where(Guest.first_name == pg.param("fn", str))
+        .returning(Guest)
+    ).bind(fn="A")
+    prep_pk_upd = pg.prepare(
+        pg.update(Guest)
+        .set(first_name="C")
+        .where(Guest.guest_id == pg.param("gid", int))
+        .returning(Guest)
+    ).bind(gid=1)
+    prep_sel = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int))).bind(
+        gid=1
+    )
+
+    assert _is_multi_row_capable_dml(single_insert) is False
+    assert _is_multi_row_capable_dml(single_insert_ret) is False
+    assert _is_multi_row_capable_dml(upd_pk) is False
+    assert _is_multi_row_capable_dml(del_pk) is False
+    assert _is_multi_row_capable_dml(prep_pk_upd) is False
+    assert _is_multi_row_capable_dml(pg.select(Guest)) is False
+    assert _is_multi_row_capable_dml(prep_sel) is False
+
+    full_upd = (
+        pg.update(Guest)
+        .set(first_name="C")
+        .allow_full_table(reason="unit classification check")
+        .returning(Guest)
+    )
+    assert _is_multi_row_capable_dml(bulk_insert) is True
+    assert _is_multi_row_capable_dml(upd) is True
+    assert _is_multi_row_capable_dml(full_upd) is True
+    assert _is_multi_row_capable_dml(dele) is True
+    assert _is_multi_row_capable_dml(ins_sel) is True
+    assert _is_multi_row_capable_dml(mrg) is True
+    assert _is_multi_row_capable_dml(prep_upd) is True
+
+
+def test_partition_bounds_match_and_verify_partition_rows() -> None:
+    # DEFAULT, HASH, RANGE (tz equivalence, MINVALUE/MAXVALUE, date, int, escaped quotes), LIST.
+    assert partition_bounds_match("DEFAULT", pg.PartitionBounds.default()) is True
+    assert partition_bounds_match("FOR VALUES IN ('a')", pg.PartitionBounds.default()) is False
+
+    h = pg.PartitionBounds.hash(modulus=4, remainder=1)
+    assert partition_bounds_match("FOR VALUES WITH (modulus 4, remainder 1)", h) is True
+    assert partition_bounds_match("FOR VALUES WITH (modulus 4, remainder 2)", h) is False
+    assert partition_bounds_match("DEFAULT", h) is False
+
+    tz_plus2 = timezone(timedelta(hours=2))
+    r_tz = pg.PartitionBounds.range(
+        datetime(2026, 1, 1, 0, 0, tzinfo=UTC),
+        datetime(2026, 2, 1, 0, 0, tzinfo=UTC),
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('2026-01-01 02:00:00+02') TO ('2026-02-01 02:00:00+02')",
+            r_tz,
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-03-01 00:00:00+00')",
+            r_tz,
+        )
+        is False
+    )
+
+    r_multi = pg.PartitionBounds.range(
+        (pg.PartitionBounds.MINVALUE, date(2026, 1, 1)),
+        (pg.PartitionBounds.MAXVALUE, date(2026, 2, 1)),
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM (MINVALUE, '2026-01-01') TO (MAXVALUE, '2026-02-01')",
+            r_multi,
+        )
+        is True
+    )
+    assert partition_bounds_match("DEFAULT", r_multi) is False
+
+    r_str = pg.PartitionBounds.range("O'Brien", "Zebra")
+    assert partition_bounds_match("FOR VALUES FROM ('O''Brien') TO ('Zebra')", r_str) is True
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('2026-01-01'::date) TO ('2026-02-01'::date)",
+            pg.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match("FOR VALUES FROM (1, 2) TO (3, 4)", pg.PartitionBounds.range(1, 3))
+        is False
+    )
+
+    uid = UUID("01900000-0000-7000-8000-000000000001")
+    lst = pg.PartitionBounds.list(
+        None,
+        True,
+        False,
+        Decimal("10.50"),
+        uid,
+        Species.SAVANNA,
+        datetime(2026, 1, 1, 2, 0, tzinfo=tz_plus2),
+    )
+    assert (
+        partition_bounds_match(
+            f"FOR VALUES IN (1, false, true, '2026-01-01 00:00:00+00', 10.5, '{uid}', NULL)",
+            lst,
+        )
+        is True
+    )
+    assert partition_bounds_match("FOR VALUES IN (1, 2)", lst) is False
+    assert partition_bounds_match("FOR VALUES IN (1, 99)", pg.PartitionBounds.list(1, 2)) is False
+    assert partition_bounds_match("DEFAULT", lst) is False
+
+    # verify_partition_rows checks parent schema/table, standalone tables, and bounds mismatch.
+    specs = [("door_event_2026_01", r_tz)]
+    verify_partition_rows(DoorEvent, specs, [])
+    verify_partition_rows(
+        DoorEvent,
+        specs,
+        [
+            (
+                "door_event_2026_01",
+                "security",
+                "door_event",
+                "FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-02-01 00:00:00+00')",
+                "security",
+            )
+        ],
+    )
+    with pytest.raises(pg.SchemaLintError, match="standalone non-partition table"):
+        verify_partition_rows(
+            DoorEvent, specs, [("door_event_2026_01", None, None, None, "security")]
+        )
+    with pytest.raises(pg.SchemaLintError, match="does not match expected partition parent"):
+        verify_partition_rows(
+            DoorEvent,
+            specs,
+            [
+                (
+                    "door_event_2026_01",
+                    "ops",
+                    "room",
+                    "FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-02-01 00:00:00+00')",
+                    "security",
+                )
+            ],
+        )
+    with pytest.raises(pg.SchemaLintError, match="has bounds"):
+        verify_partition_rows(
+            DoorEvent,
+            specs,
+            [("door_event_2026_01", "security", "door_event", "DEFAULT", "security")],
+        )
+
+
+def test_postgres_and_wire_exceptions_pickle_roundtrip() -> None:
+    for exc_cls in (
+        pg.PostgresError,
+        pg.UniqueViolationError,
+        pg.InFailedSqlTransactionError,
+        pg.RetryablePgError,
+    ):
+        exc = exc_cls("boom")
+        restored = pickle.loads(pickle.dumps(exc))  # noqa: S301
+        assert type(restored) is exc_cls
+        assert str(restored) == "boom"
+
+    for runtime_exc in (
+        pg.OutcomeUnknownError("commit lost"),
+        pg.WireTimeoutError("deadline exceeded"),
+    ):
+        restored_rt = pickle.loads(pickle.dumps(runtime_exc))  # noqa: S301
+        assert type(restored_rt) is type(runtime_exc)
+        assert str(restored_rt) == str(runtime_exc)
+
+    assert cast(object, pg.OnCommitError) is not None

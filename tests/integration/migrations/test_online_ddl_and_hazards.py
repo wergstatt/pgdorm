@@ -367,8 +367,8 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
     steps = await pgm.migration_steps(pg_db, migration_record_id=applied[0].migration_record_id)
     part_idx_steps = [s for s in steps if s.op_kind == "create_index"]
     assert len(part_idx_steps) == 1
-    assert part_idx_steps[0].transactional is True
-    assert "CONCURRENTLY" not in (part_idx_steps[0].sql_text or "")
+    assert part_idx_steps[0].transactional is False
+    assert "ON ONLY" in (part_idx_steps[0].sql_text or "")
 
 
 async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> None:

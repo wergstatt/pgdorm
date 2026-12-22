@@ -271,7 +271,7 @@ When a partner feed arrives with updates for existing guests and brand-new arriv
 In `pgdorm`, rows are pure `__slots__` objects (`hasattr(g, "__dict__") == False`, ~354 B/row in our [OLTP Read benchmark](../benchmarks/bulk-read-oltp.md)), and bulk reconciliation stays set-based in **1 RTT**:
 
 <!-- dorm:code uow_and_identity_map#set_based_upsert_and_slotted_rows -->
-```python title="examples/uow_and_identity_map.py · set_based_upsert_and_slotted_rows" hl_lines="37"
+```python title="examples/uow_and_identity_map.py · set_based_upsert_and_slotted_rows" hl_lines="38"
 async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
     # Set-based upsert in 1 RTT (no Identity Map preload/diff), preserving Jumbo's loyalty state.
     async with pool.trace() as tr:
@@ -293,6 +293,7 @@ async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
                         last_name="Odzala",
                         species_type_id=Species.FOREST,
                         country="CG",
+                        phone=None,
                     ),
                 ],
             )
@@ -406,13 +407,7 @@ ON CONFLICT (email) DO UPDATE SET
   last_name = EXCLUDED.last_name,
   species_type_id = EXCLUDED.species_type_id,
   phone = EXCLUDED.phone,
-  country = EXCLUDED.country,
-  birth_date = EXCLUDED.birth_date,
-  reinforced_floor = EXCLUDED.reinforced_floor,
-  extra_peanuts = EXCLUDED.extra_peanuts,
-  mud_bath_access = EXCLUDED.mud_bath_access,
-  pillow = EXCLUDED.pillow,
-  marketing_opt_in = EXCLUDED.marketing_opt_in
+  country = EXCLUDED.country
 RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at;
 -- → 2 rows
 ```

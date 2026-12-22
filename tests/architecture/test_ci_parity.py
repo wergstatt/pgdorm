@@ -52,11 +52,25 @@ def _find_hook_entry(pre_commit_lines: list[str], hook_id: str) -> str:
     raise AssertionError(f"Hook {hook_id!r} not found in .pre-commit-config.yaml")
 
 
-def test_ci_and_pre_commit_typecheck_parity() -> None:
-    """`.gitlab-ci.yml` `python-typecheck` and `.pre-commit-config.yaml` cover the same roots."""
-    pc_lines = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8").splitlines()
-    pc_ty = _extract_cmd_targets(_find_hook_entry(pc_lines, "ty-check"), "ty")
+def _assert_mypy_consumer_override() -> None:
+    """CI runs mypy with `--no-install-project`; keep `pgdorm.*` silent like site-packages."""
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    overrides = pyproject.get("tool", {}).get("mypy", {}).get("overrides", [])
+    has_override = any(
+        isinstance(ov, dict)
+        and ov.get("follow_imports") == "silent"
+        and set(ov.get("module", ())) >= {"pgdorm", "pgdorm.*"}
+        for ov in overrides
+    )
+    assert has_override, (
+        "pyproject.toml must set [[tool.mypy.overrides]] module=['pgdorm', 'pgdorm.*'] "
+        "follow_imports='silent' so CI (--no-install-project) matches installed wheel semantics"
+    )
 
+
+def test_ci_and_pre_commit_typecheck_parity(tmp_path: Path) -> None:
+    """`.gitlab-ci.yml`, `.pre-commit-config.yaml`, and `verify_tasks` share typecheck roots."""
+    pc_lines = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8").splitlines()
     ci_lines = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8").splitlines()
     in_job = False
     ci_scripts: list[str] = []
@@ -66,12 +80,24 @@ def test_ci_and_pre_commit_typecheck_parity() -> None:
         elif in_job and line.lstrip().startswith("- "):
             ci_scripts.append(line.lstrip().removeprefix("- ").strip())
 
-    ci_ty_cmd = next((s for s in ci_scripts if "ty check" in s), None)
-    assert ci_ty_cmd is not None, "ty check command missing from .gitlab-ci.yml python-typecheck"
-
-    assert _extract_cmd_targets(ci_ty_cmd, "ty") == pc_ty, (
-        "CI and pre-commit `ty check` targets drifted"
-    )
+    verify_by_name = {
+        t.name: " ".join(t.cmd) for t in build_tasks(stage="pre-push", cpus=4, cov_dir=tmp_path)
+    }
+    for hook_id, tool, needle in (
+        ("ty-check", "ty", "ty check"),
+        ("pyright-check", "basedpyright", "basedpyright"),
+        ("mypy-check", "mypy", "mypy"),
+    ):
+        pc_targets = _extract_cmd_targets(_find_hook_entry(pc_lines, hook_id), tool)
+        ci_cmd = next((s for s in ci_scripts if needle in s), None)
+        assert ci_cmd is not None, f"{needle!r} missing from .gitlab-ci.yml python-typecheck"
+        assert _extract_cmd_targets(ci_cmd, tool) == pc_targets, (
+            f"CI and pre-commit `{needle}` targets drifted"
+        )
+        assert _extract_cmd_targets(verify_by_name[hook_id], tool) == pc_targets, (
+            f"verify_tasks and pre-commit `{needle}` targets drifted"
+        )
+    _assert_mypy_consumer_override()
 
 
 def test_ci_and_pre_push_pgbouncer_parity() -> None:
@@ -385,12 +411,25 @@ def test_ci_freethreaded_315t_and_pyright_jobs_wired(tmp_path: Path) -> None:
 
     typecheck_scripts = _extract_ci_job_scripts(ci_text.splitlines(), "python-typecheck")
     assert any(
-        "pyright" in s and "tests/typing/test_pyright_surface.py" in s for s in typecheck_scripts
+        "pyright" in s and "examples" in s and "tests/typing/test_pyright_surface.py" in s
+        for s in typecheck_scripts
     ), "pyright check missing from .gitlab-ci.yml python-typecheck"
+    assert any(
+        "mypy" in s
+        and "--strict" in s
+        and "examples" in s
+        and "tests/typing/test_pyright_surface.py" in s
+        for s in typecheck_scripts
+    ), "mypy --strict check missing from .gitlab-ci.yml python-typecheck"
 
     verify_tasks = {t.name: t for t in build_tasks(stage="pre-commit", cpus=4, cov_dir=tmp_path)}
     assert "pyright-check" in verify_tasks
+    assert "examples" in verify_tasks["pyright-check"].cmd
     assert "tests/typing/test_pyright_surface.py" in verify_tasks["pyright-check"].cmd
+    assert "mypy-check" in verify_tasks
+    assert "--strict" in verify_tasks["mypy-check"].cmd
+    assert "examples" in verify_tasks["mypy-check"].cmd
+    assert "tests/typing/test_pyright_surface.py" in verify_tasks["mypy-check"].cmd
 
 
 def _extract_apt_packages(ci_text: str, section_name: str) -> frozenset[str]:

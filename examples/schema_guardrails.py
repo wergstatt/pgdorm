@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import datetime
+from typing import cast
 
 import pgdorm as pg
 from pgdorm import Col
@@ -83,7 +84,7 @@ async def enforce_null_safe_uniqueness_and_drop(pool: pg.Pool) -> None:
 
     # 3. TypeTables are read-only for application DML (evolve them via pgdorm.migrate).
     try:
-        pg.delete(AccessZoneType).where(  # ty: ignore[invalid-argument-type]
+        pg.delete(cast(type[pg.Table], AccessZoneType)).where(
             AccessZoneType.pk == AccessZoneType.SPA
         )
     except pg.UnsafeDmlError as exc:

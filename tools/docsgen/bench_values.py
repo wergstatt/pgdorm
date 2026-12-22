@@ -36,8 +36,9 @@ def _rtts_range(scenario: str) -> _SpecialFn:
 
 def _ratio_range(scenario: str, sub: str | None = None) -> _SpecialFn:
     def _extract(info: dict[str, Any]) -> dict[str, Any]:
-        sc = info["scenarios"][scenario]
-        return sc[sub] if sub is not None else sc
+        sc: dict[str, Any] = info["scenarios"][scenario]
+        out: dict[str, Any] = sc[sub] if sub is not None else sc
+        return out
 
     def _fn(adapters: dict[str, Any], peers: list[str]) -> str:
         pg_v = instr_key(_extract(adapters["pgdorm"]))
