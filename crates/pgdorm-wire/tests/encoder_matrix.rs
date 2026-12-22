@@ -238,6 +238,7 @@ fn json_cell(pg_oid: u32, format: i16, cell: Option<&[u8]>) -> TestResult<String
         columns: cols,
         rows: vec![row],
         rows_affected: 1,
+        rolled_back: false,
     };
     Ok(String::from_utf8(query_result_to_json_object(&qr)?)?)
 }

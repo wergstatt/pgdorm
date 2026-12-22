@@ -1,7 +1,11 @@
 //! Pinned PostgreSQL transaction (`PgTx`) with 0-RTT pipelined `BEGIN` + RLS `SET LOCAL`,
 //! per-connection `pg_temp` zero-churn tracking, and guarded `SAVEPOINT` support.
 
+mod guard;
 mod savepoint;
+
+pub use guard::control_query;
+pub(crate) use guard::TxInFlightGuard;
 
 use std::collections::HashSet;
 
@@ -71,23 +75,6 @@ impl Default for TxOptions {
     }
 }
 
-pub fn control_query(sql: String) -> CompiledQuery {
-    CompiledQuery {
-        sql,
-        shape_hash: 0,
-        param_types: Vec::new(),
-        params: Vec::new(),
-        param_slots: Vec::new(),
-        is_safe_to_cache_prepared: false,
-        requires_pg19: false,
-        temp_init_key: None,
-        op_tag: None,
-        result_formats: Vec::new(),
-        statement_timeout_ms: None,
-        is_retry_safe: false,
-    }
-}
-
 /// Active PostgreSQL transaction pinned to a single physical `PgConn`.
 pub struct PgTx {
     conn: Option<PooledConn>,
@@ -96,6 +83,9 @@ pub struct PgTx {
     options: TxOptions,
     started: bool,
     finished: bool,
+    /// True once an in-flight statement was cancelled or hit a client deadline; prevents any
+    /// subsequent query or `COMMIT` from succeeding after an ambiguous/cancelled write.
+    aborted: bool,
     savepoint_counter: usize,
     /// Temp table init keys created inside this tx; committed to `PgConn` only on `COMMIT`.
     pending_temp_inits: HashSet<String>,
@@ -119,10 +109,26 @@ impl PgTx {
             options,
             started: false,
             finished: false,
+            aborted: false,
             savepoint_counter: 0,
             pending_temp_inits: HashSet::new(),
             savepoint_temp_stack: Vec::new(),
             active_stream: None,
+        }
+    }
+
+    pub(crate) fn conn_is_in_flight(&self) -> bool {
+        self.conn
+            .as_ref()
+            .and_then(PooledConn::conn_ref)
+            .is_some_and(crate::conn::PgConn::is_in_flight)
+    }
+
+    pub(crate) fn poison_aborted(&mut self) {
+        self.aborted = true;
+        self.pending_temp_inits.clear();
+        if let Some(mut guard) = self.conn.take() {
+            guard.discard();
         }
     }
 
@@ -195,18 +201,31 @@ impl PgTx {
         &mut self,
         traces: &[TraceRecorder],
     ) -> Result<(), WireError> {
+        self.ensure_not_finished()?;
         if self.started {
             return Ok(());
         }
         let preamble = self.build_preamble();
         let hooks = self.take_hooks(traces);
         self.started = true;
-        let conn = self.conn_mut()?;
-        conn.query_pipeline(&preamble, &hooks).await?;
+        let guard = TxInFlightGuard::new(self);
+        let res = guard.tx.conn_mut()?.query_pipeline(&preamble, &hooks).await;
+        if guard.tx.conn_is_in_flight() {
+            guard.tx.poison_aborted();
+        }
+        guard.disarm();
+        res?;
         Ok(())
     }
 
     pub(crate) fn ensure_not_finished(&self) -> Result<(), WireError> {
+        if self.aborted {
+            return Err(WireError::TransactionAborted(
+                "transaction was aborted after an in-flight statement was cancelled or timed out; \
+                 use .timeout() with tx.savepoint() for recoverable timeouts"
+                    .into(),
+            ));
+        }
         if self.finished {
             return Err(WireError::Protocol("transaction already finished".into()));
         }
@@ -255,6 +274,35 @@ impl PgTx {
         Ok(!(conn.is_temp_initialized(key) || pending_temp_inits.contains(key)))
     }
 
+    fn reject_rolled_back_commit(&mut self) -> WireError {
+        self.pending_temp_inits.clear();
+        self.finished = true;
+        self.conn.take();
+        WireError::TransactionAborted(
+            "COMMIT rolled back an aborted transaction; wrap recoverable errors in tx.savepoint()"
+                .into(),
+        )
+    }
+
+    async fn run_guarded_pipeline(
+        &mut self,
+        combined: &[CompiledQuery],
+        hooks: &FlushHooks,
+        deadline: Option<std::time::Duration>,
+    ) -> Result<Vec<QueryResult>, WireError> {
+        let guard = TxInFlightGuard::new(self);
+        let res = {
+            let conn = guard.tx.conn_mut()?;
+            conn.set_client_deadline(deadline);
+            conn.query_pipeline(combined, hooks).await
+        };
+        if matches!(res, Err(WireError::ClientTimeout(_))) || guard.tx.conn_is_in_flight() {
+            guard.tx.poison_aborted();
+        }
+        guard.disarm();
+        res
+    }
+
     /// Execute `queries` in a single 1-RTT pipeline on this pinned connection.
     ///
     /// - Fuses lazy `BEGIN` + `local_settings` into Wave 1 at 0 extra RTT.
@@ -267,9 +315,7 @@ impl PgTx {
         commit: bool,
         traces: &[TraceRecorder],
     ) -> Result<Vec<QueryResult>, WireError> {
-        if self.finished {
-            return Err(WireError::Protocol("transaction already finished".into()));
-        }
+        self.ensure_not_finished()?;
         self.drain_active_stream().await?;
         if queries.is_empty() && !commit {
             return Ok(Vec::new());
@@ -329,16 +375,16 @@ impl PgTx {
             combined_to_caller.push(None);
         }
 
-        let conn = self.conn_mut()?;
-        let mut raw_results = conn
-            .query_pipeline(&combined, &hooks)
+        let deadline = crate::conn::pipeline::compute_client_deadline(queries);
+        let mut raw_results = self
+            .run_guarded_pipeline(&combined, &hooks, deadline)
             .await
             .map_err(|mut err| {
                 remap_batch_error_index(&mut err, &combined_to_caller, queries.len());
                 err
             })?;
-        if commit {
-            raw_results.pop();
+        if commit && raw_results.pop().is_some_and(|r| r.rolled_back) {
+            return Err(self.reject_rolled_back_commit());
         }
         let mut exec_iter = raw_results.split_off(preamble_len).into_iter();
 
@@ -372,12 +418,19 @@ impl PgTx {
         &mut self,
         query: &CompiledQuery,
     ) -> Result<QueryResult, WireError> {
-        if self.finished {
-            return Err(WireError::Protocol("transaction already finished".into()));
-        }
+        self.ensure_not_finished()?;
         self.drain_active_stream().await?;
-        let conn = self.conn_mut()?;
-        conn.query_compiled(query, &FlushHooks::default()).await
+        let guard = TxInFlightGuard::new(self);
+        let res = guard
+            .tx
+            .conn_mut()?
+            .query_compiled(query, &FlushHooks::default())
+            .await;
+        if guard.tx.conn_is_in_flight() {
+            guard.tx.poison_aborted();
+        }
+        guard.disarm();
+        res
     }
 
     pub async fn query_compiled_with_traces(

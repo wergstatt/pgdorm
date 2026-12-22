@@ -111,6 +111,18 @@ pub enum WireError {
 
     #[error("timed out connecting to PostgreSQL after {0:?}")]
     ConnectTimeout(std::time::Duration),
+
+    #[error("client query deadline exceeded after {0:?}")]
+    ClientTimeout(std::time::Duration),
+
+    #[error("write outcome unknown: {0}")]
+    OutcomeUnknown(String),
+
+    #[error("transaction aborted: {0}")]
+    TransactionAborted(String),
+
+    #[error("connection pooler detected: {0}")]
+    PoolerDetected(String),
 }
 
 impl WireError {

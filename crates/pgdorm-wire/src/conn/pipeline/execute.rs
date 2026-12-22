@@ -6,10 +6,12 @@ use std::time::Instant;
 use pgdorm_compiler::CompiledQuery;
 use postgres_protocol::message::backend::Message;
 
-use crate::codec::is_binary_supported_oid;
 use crate::config::PoolMode;
 use crate::conn::pipeline::encode::{overlay_result_formats, BatchBufs, PreparedBind};
-use crate::conn::pipeline::{is_drop_table_sql, is_read_only_select_sql};
+use crate::conn::pipeline::{
+    can_retry_tx_mode_stale_plan, collect_text_fallback_queries, is_drop_table_sql,
+    next_slot_columns,
+};
 use crate::conn::{
     parse_command_tag_rows, parse_pg_error, parse_row_description, PgConn, PreparedEntry,
 };
@@ -66,65 +68,6 @@ fn emit_pipeline_hooks(
                 .collect()
         },
     );
-}
-
-fn next_slot_columns(
-    pending: &[PreparedBind],
-    idx: usize,
-    newly_described: &[(String, Arc<Vec<ColumnMeta>>)],
-) -> Arc<Vec<ColumnMeta>> {
-    let Some(p) = pending.get(idx) else {
-        return Arc::new(Vec::new());
-    };
-    p.cached_columns
-        .clone()
-        .or_else(|| {
-            newly_described
-                .iter()
-                .find(|(n, _)| n == &p.stmt_name)
-                .map(|(_, c)| Arc::clone(c))
-        })
-        .unwrap_or_else(|| Arc::new(Vec::new()))
-}
-
-/// Collect read-only SELECT queries whose cold binary response included unsupported OIDs so
-/// they can be re-executed once with explicit text result format (`format = 0`).
-pub(crate) fn collect_text_fallback_queries<'a, Q, R>(
-    items: impl IntoIterator<Item = (usize, &'a Q, &'a R)>,
-    get_query: impl Fn(&Q) -> &CompiledQuery,
-    get_result: impl Fn(&R) -> &QueryResult,
-    should_check: impl Fn(usize) -> bool,
-) -> Vec<(usize, CompiledQuery)>
-where
-    Q: 'a,
-    R: 'a,
-{
-    items
-        .into_iter()
-        .filter_map(|(orig_idx, q_item, r_item)| {
-            if !should_check(orig_idx) {
-                return None;
-            }
-            let q = get_query(q_item);
-            let res = get_result(r_item);
-            if is_read_only_select_sql(&q.sql)
-                && res
-                    .columns
-                    .iter()
-                    .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
-            {
-                let mut fixed = q.clone();
-                fixed.result_formats = res
-                    .columns
-                    .iter()
-                    .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
-                    .collect();
-                Some((orig_idx, fixed))
-            } else {
-                None
-            }
-        })
-        .collect()
 }
 
 impl PgConn {
@@ -206,7 +149,16 @@ impl PgConn {
                 if rollback_on_err && (self.tx_status == b'E' || self.tx_status == b'T') {
                     let _ = self.execute_simple("ROLLBACK").await;
                 }
-                if evicted && self.is_idle() {
+                if (evicted
+                    || can_retry_tx_mode_stale_plan(
+                        self.pool_mode,
+                        is_deallocated_all,
+                        rollback_on_err,
+                        queries.len(),
+                        &err,
+                    ))
+                    && self.is_idle()
+                {
                     // PgBouncer 1.21+ deduplicates named prepared statements by SQL text on the
                     // backend, so re-parsing a new named statement still hits PgBouncer's stale
                     // `PGBOUNCER_N` plan after `0A000`. Retrying via the unnamed statement `""`
@@ -300,11 +252,13 @@ impl PgConn {
                     cur_rows.push(PgRow::from_body(Arc::clone(&cur_cols), &body)?);
                 }
                 Message::CommandComplete(body) => {
-                    let rows_affected = body.tag().ok().map(parse_command_tag_rows).unwrap_or(0);
+                    let tag = body.tag().ok();
+                    let rows_affected = tag.map(parse_command_tag_rows).unwrap_or(0);
                     results.push(QueryResult {
                         columns: Arc::clone(&cur_cols),
                         rows: std::mem::take(&mut cur_rows),
                         rows_affected,
+                        rolled_back: tag == Some("ROLLBACK"),
                     });
                     idx += 1;
                     cur_cols = next_slot_columns(pending, idx, &newly_described);
@@ -315,6 +269,7 @@ impl PgConn {
                         columns: Arc::new(Vec::new()),
                         rows: Vec::new(),
                         rows_affected: 0,
+                        rolled_back: false,
                     });
                     idx += 1;
                     cur_cols = next_slot_columns(pending, idx, &newly_described);
@@ -380,14 +335,24 @@ impl PgConn {
         let bytes_sent = self.write_buf.len();
         let recv_before = self.bytes_read_counter;
         let started = Instant::now();
-        self.flush_write().await?;
-
+        let deadline = self.active_deadline.take();
+        let responses = if let Some(dl) = deadline {
+            tokio::time::timeout(dl, async {
+                self.flush_write().await?;
+                self.read_pipeline_responses(&pending).await
+            })
+            .await
+            .map_err(|_| WireError::ClientTimeout(dl))??
+        } else {
+            self.flush_write().await?;
+            self.read_pipeline_responses(&pending).await?
+        };
         let PipelineResponses {
             mut results,
             parsed_stmts,
             newly_described,
             pg_err,
-        } = self.read_pipeline_responses(&pending).await?;
+        } = responses;
         self.reconcile_parsed_statements(&pending, &parsed_stmts, &newly_described);
         let wall_us = started.elapsed().as_micros() as u64;
         let bytes_recv = self.bytes_read_counter.saturating_sub(recv_before);

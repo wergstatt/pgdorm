@@ -258,6 +258,34 @@ pub(super) fn collect_completed_probes(
         .collect()
 }
 
+pub(super) fn check_commit_rolled_back(
+    suffix: &[(pgdorm_compiler::CompiledQuery, SlotKind)],
+    flush: &RawSlotFlush,
+) -> Result<(), super::ProbedPipelineError> {
+    if flush.pg_err.is_none()
+        && suffix.last().is_some_and(|(q, _)| q.sql == "COMMIT")
+        && flush.results.last().is_some_and(|r| r.rolled_back)
+    {
+        return Err(WireError::TransactionAborted(
+            "COMMIT rolled back an aborted transaction; wrap recoverable errors in tx.savepoint()"
+                .into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+pub(super) fn zip_probed_results(
+    user_results: Vec<Option<QueryResult>>,
+    probe_outcomes: Vec<WireProbeOutcome>,
+) -> Vec<(QueryResult, WireProbeOutcome)> {
+    user_results
+        .into_iter()
+        .zip(probe_outcomes)
+        .map(|(r, p)| (r.unwrap_or_default(), p))
+        .collect()
+}
+
 pub(super) fn emit_probed_hooks(
     hooks: &FlushHooks,
     metrics: &FlushMetrics,

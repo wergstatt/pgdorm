@@ -15,14 +15,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
-use fallible_iterator::FallibleIterator;
 use lru::LruCache;
 use pgdorm_ir::PgCapabilities;
 use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::config::{PgConfig, PgHost, PoolMode, SslMode, TargetSessionAttrs};
+use crate::config::{PgConfig, PgHost, PoolMode, SslMode};
 use crate::error::WireError;
 use crate::row::ColumnMeta;
 use crate::transport::{connect_stream, PgStream};
@@ -32,8 +31,9 @@ pub(crate) use simple_exec::format_search_path_option;
 pub use simple_exec::parse_command_tag_rows;
 pub(crate) use simple_exec::{
     apply_pooler_search_path, classify_simple_exec, format_config_search_path_option,
-    parse_pg_error, parse_row_description, pooler_search_path_guc, requires_pg19_simple_sql,
-    set_local_search_path_query, spawn_cancel_request, spawn_terminate, SimpleExecMode,
+    format_host_label, parse_pg_error, parse_row_description, pooler_search_path_guc,
+    requires_pg19_simple_sql, set_local_search_path_query, spawn_cancel_request, spawn_terminate,
+    SimpleExecMode,
 };
 
 const STMT_CACHE_CAPACITY: usize = 256;
@@ -64,6 +64,8 @@ pub struct PgConn {
     pub(crate) pending_close_stmts: Vec<String>,
     pub(crate) next_stmt_id: u64,
     pub(crate) bytes_read_counter: usize,
+    pub(crate) bytes_written_counter: usize,
+    pub(crate) active_deadline: Option<Duration>,
     initialized_temp_tables: HashSet<String>,
     /// Last PostgreSQL `ReadyForQuery` transaction status byte: `b'I'` idle, `b'T'` in tx, `b'E'` failed tx.
     pub(crate) tx_status: u8,
@@ -110,6 +112,8 @@ impl PgConn {
             pending_close_stmts: Vec::new(),
             next_stmt_id: 0,
             bytes_read_counter: 0,
+            bytes_written_counter: 0,
+            active_deadline: None,
             initialized_temp_tables: HashSet::new(),
             tx_status: b'I',
             in_flight: false,
@@ -131,31 +135,12 @@ impl PgConn {
         Ok(conn)
     }
 
-    async fn check_is_read_only(&mut self) -> Result<bool, WireError> {
-        let mut is_ro = false;
-        self.run_simple_query("SHOW transaction_read_only", |msg| {
-            if let Message::DataRow(body) = msg {
-                let mut ranges = body.ranges();
-                if let Some(Some(range)) = ranges
-                    .next()
-                    .map_err(|e| WireError::Protocol(format!("invalid DataRow: {e}")))?
-                {
-                    if body.buffer()[range].eq_ignore_ascii_case(b"on") {
-                        is_ro = true;
-                    }
-                }
-            }
-            Ok(())
-        })
-        .await?;
-        Ok(is_ro)
-    }
-
     async fn try_connect_round(
         config: &PgConfig,
         order: &[usize],
     ) -> Result<Self, (Option<WireError>, bool)> {
         let mut last_err: Option<WireError> = None;
+        let mut host_errs: Vec<String> = Vec::new();
         let mut saw_57p03 = false;
         let mut standby_fallback: Option<Self> = None;
 
@@ -176,6 +161,9 @@ impl PgConn {
                 Ok(c) => c,
                 Err(e) => {
                     saw_57p03 |= e.is_cannot_connect_now();
+                    if config.hosts.len() > 1 {
+                        host_errs.push(format!("{}: {e}", format_host_label(host)));
+                    }
                     last_err = Some(e);
                     continue;
                 }
@@ -190,6 +178,9 @@ impl PgConn {
                 }
                 Ok(None) => {}
                 Err(err) => {
+                    if config.hosts.len() > 1 {
+                        host_errs.push(format!("{}: {err}", format_host_label(host)));
+                    }
                     last_err = Some(err);
                 }
             }
@@ -198,45 +189,15 @@ impl PgConn {
         if let Some(fallback) = standby_fallback {
             return Ok(fallback);
         }
-        Err((last_err, saw_57p03))
-    }
-
-    async fn check_session_attrs(
-        mut conn: Self,
-        config: &PgConfig,
-        standby_fallback: &mut Option<Self>,
-    ) -> Result<Option<Self>, WireError> {
-        let reject = match config.target_session_attrs {
-            TargetSessionAttrs::Any => return Ok(Some(conn)),
-            TargetSessionAttrs::ReadWrite => match conn.check_is_read_only().await {
-                Ok(false) => return Ok(Some(conn)),
-                Ok(true) => {
-                    WireError::Protocol("host is read-only; target_session_attrs=read-write".into())
-                }
-                Err(e) => e,
-            },
-            TargetSessionAttrs::ReadOnly => match conn.check_is_read_only().await {
-                Ok(true) => return Ok(Some(conn)),
-                Ok(false) => {
-                    WireError::Protocol("host is read-write; target_session_attrs=read-only".into())
-                }
-                Err(e) => e,
-            },
-            TargetSessionAttrs::PreferStandby => match conn.check_is_read_only().await {
-                Ok(true) => return Ok(Some(conn)),
-                Ok(false) => {
-                    if standby_fallback.is_none() {
-                        *standby_fallback = Some(conn);
-                    } else {
-                        conn.send_terminate().await;
-                    }
-                    return Ok(None);
-                }
-                Err(e) => e,
-            },
+        let err = if config.hosts.len() > 1 && host_errs.len() > 1 {
+            Some(WireError::Protocol(format!(
+                "failed to connect to any configured PostgreSQL host: {}",
+                host_errs.join("; ")
+            )))
+        } else {
+            last_err
         };
-        conn.send_terminate().await;
-        Err(reject)
+        Err((err, saw_57p03))
     }
 
     pub async fn connect(config: &PgConfig) -> Result<Self, WireError> {
@@ -420,9 +381,18 @@ impl PgConn {
         }
     }
 
+    pub(crate) fn stream_is_closed_or_dirty(&mut self) -> bool {
+        !self.read_buf.is_empty() || self.stream.is_closed_or_dirty()
+    }
+
+    pub(crate) fn set_client_deadline(&mut self, deadline: Option<Duration>) {
+        self.active_deadline = deadline;
+    }
+
     pub(crate) async fn flush_write(&mut self) -> Result<(), WireError> {
         self.in_flight = true;
         self.write_dirty = true;
+        self.bytes_written_counter += self.write_buf.len();
         self.stream.write_all(&self.write_buf).await?;
         self.write_dirty = false;
         Ok(())

@@ -6,15 +6,74 @@ mod execute;
 use pgdorm_compiler::{compile_explain_opts, CompiledQuery};
 use pgdorm_ir::Value;
 
+use crate::codec::is_binary_supported_oid;
 use crate::config::PoolMode;
 use crate::conn::PgConn;
 use crate::error::WireError;
 use crate::observer::FlushHooks;
-use crate::row::QueryResult;
+use crate::row::{ColumnMeta, QueryResult};
 
 pub(crate) use encode::{overlay_result_formats, BatchBufs, PreparedBind};
-pub(crate) use execute::collect_text_fallback_queries;
 pub(super) use execute::PipelineResponses;
+
+pub(super) fn next_slot_columns(
+    pending: &[PreparedBind],
+    idx: usize,
+    newly_described: &[(String, std::sync::Arc<Vec<ColumnMeta>>)],
+) -> std::sync::Arc<Vec<ColumnMeta>> {
+    let Some(p) = pending.get(idx) else {
+        return std::sync::Arc::new(Vec::new());
+    };
+    p.cached_columns
+        .clone()
+        .or_else(|| {
+            newly_described
+                .iter()
+                .find(|(n, _)| n == &p.stmt_name)
+                .map(|(_, c)| std::sync::Arc::clone(c))
+        })
+        .unwrap_or_else(|| std::sync::Arc::new(Vec::new()))
+}
+
+/// Collect read-only SELECT queries whose cold binary response included unsupported OIDs so
+/// they can be re-executed once with explicit text result format (`format = 0`).
+pub(crate) fn collect_text_fallback_queries<'a, Q, R>(
+    items: impl IntoIterator<Item = (usize, &'a Q, &'a R)>,
+    get_query: impl Fn(&Q) -> &CompiledQuery,
+    get_result: impl Fn(&R) -> &QueryResult,
+    should_check: impl Fn(usize) -> bool,
+) -> Vec<(usize, CompiledQuery)>
+where
+    Q: 'a,
+    R: 'a,
+{
+    items
+        .into_iter()
+        .filter_map(|(orig_idx, q_item, r_item)| {
+            if !should_check(orig_idx) {
+                return None;
+            }
+            let q = get_query(q_item);
+            let res = get_result(r_item);
+            if is_read_only_select_sql(&q.sql)
+                && res
+                    .columns
+                    .iter()
+                    .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
+            {
+                let mut fixed = q.clone();
+                fixed.result_formats = res
+                    .columns
+                    .iter()
+                    .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
+                    .collect();
+                Some((orig_idx, fixed))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
 
 fn extract_explain_json(qr: &QueryResult) -> Result<String, WireError> {
     let row = qr
@@ -35,6 +94,39 @@ pub(crate) fn is_drop_table_sql(sql: &str) -> bool {
 
 pub(crate) fn is_read_only_select_sql(sql: &str) -> bool {
     crate::conn::sql_lex::is_read_only_query_sql(sql)
+}
+
+/// Compute a client-side wire deadline slightly above PostgreSQL's `statement_timeout`
+/// whenever every user statement in the batch carries an explicit `.timeout(...)`.
+pub(crate) fn compute_client_deadline(queries: &[CompiledQuery]) -> Option<std::time::Duration> {
+    if queries.is_empty() || !queries.iter().all(|q| q.statement_timeout_ms.is_some()) {
+        return None;
+    }
+    let total_ms: u64 = queries
+        .iter()
+        .filter_map(|q| q.statement_timeout_ms)
+        .fold(0u64, u64::saturating_add);
+    let grace_ms = (total_ms / 4).clamp(250, 5_000);
+    Some(std::time::Duration::from_millis(
+        total_ms.saturating_add(grace_ms),
+    ))
+}
+
+pub(crate) fn can_retry_tx_mode_stale_plan(
+    pool_mode: PoolMode,
+    is_deallocated_all: bool,
+    rollback_on_err: bool,
+    queries_len: usize,
+    err: &WireError,
+) -> bool {
+    if pool_mode != PoolMode::Transaction || is_deallocated_all {
+        return false;
+    }
+    let err_at_first = matches!(
+        err,
+        WireError::Postgres(pg) if pg.stmt_index.is_none() || pg.stmt_index == Some(0)
+    );
+    rollback_on_err || queries_len == 1 || err_at_first
 }
 
 impl PgConn {

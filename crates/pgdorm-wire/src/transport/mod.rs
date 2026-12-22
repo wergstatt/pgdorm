@@ -35,6 +35,16 @@ impl PgStream {
         matches!(self, PgStream::Tls(_))
     }
 
+    /// 0-RTT non-blocking probe on an idle socket to evict peer-closed or dirty connections
+    /// before writing a single byte of the next request.
+    pub(crate) fn is_closed_or_dirty(&mut self) -> bool {
+        let waker = std::task::Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        let mut byte = [0u8; 1];
+        let mut buf = ReadBuf::new(&mut byte);
+        !matches!(Pin::new(self).poll_read(&mut cx, &mut buf), Poll::Pending)
+    }
+
     /// Compute the RFC 5929 §4.1 `tls-server-end-point` channel binding digest of the peer's
     /// leaf X.509 certificate, or `None` if the stream is not TLS.
     pub fn tls_server_end_point_hash(&self) -> Result<Option<Vec<u8>>, WireError> {
@@ -160,6 +170,10 @@ fn configure_tcp_keepalive(tcp: &TcpStream, config: &PgConfig) -> Result<(), Wir
         ka = ka.with_retries(count);
     }
     sock.set_tcp_keepalive(&ka)?;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if let Some(timeout) = config.tcp_user_timeout {
+        sock.set_tcp_user_timeout(Some(timeout))?;
+    }
     Ok(())
 }
 
@@ -195,7 +209,12 @@ async fn connect_unix_socket(dir: &str, port: u16) -> Result<UnixStream, WireErr
         }
     }
     let sock_path = PathBuf::from(dir).join(format!(".s.PGSQL.{port}"));
-    Ok(UnixStream::connect(&sock_path).await?)
+    UnixStream::connect(&sock_path).await.map_err(|e| {
+        WireError::Io(std::io::Error::new(
+            e.kind(),
+            format!("{}: {e}", sock_path.display()),
+        ))
+    })
 }
 
 async fn finish_tls_handshake(
@@ -247,7 +266,9 @@ pub async fn connect_stream(
             }
             PgHost::Tcp { host: h, port } => {
                 let addr = format!("{h}:{port}");
-                let mut tcp = TcpStream::connect(&addr).await?;
+                let mut tcp = TcpStream::connect(&addr).await.map_err(|e| {
+                    WireError::Io(std::io::Error::new(e.kind(), format!("{addr}: {e}")))
+                })?;
                 tcp.set_nodelay(true)?;
                 configure_tcp_keepalive(&tcp, config)?;
 

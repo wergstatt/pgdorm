@@ -25,9 +25,12 @@ pub type PasswordProvider =
 /// Connection pooling mode governing session-state assumptions (e.g. direct PG vs PgBouncer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PoolMode {
-    /// Direct PostgreSQL or session-level pooling (startup `options` & `ON COMMIT DELETE ROWS` allowed).
+    /// Direct PostgreSQL connection (startup `options`, `ON COMMIT DELETE ROWS`, and `LISTEN` allowed).
     #[default]
     Direct,
+    /// Session-level pooler (e.g. PgBouncer `pool_mode = session`): allows `LISTEN`/`NOTIFY` when a
+    /// pooler sits between client and PostgreSQL (`BackendKeyData.pid != pg_backend_pid()`).
+    Session,
     /// Transaction-level pooler (e.g. PgBouncer `pool_mode = transaction`): omits auto-injected
     /// `search_path` startup `options` and disallows cross-transaction temp-table caching.
     Transaction,
@@ -37,6 +40,7 @@ impl PoolMode {
     pub const fn as_str(self) -> &'static str {
         match self {
             PoolMode::Direct => "direct",
+            PoolMode::Session => "session",
             PoolMode::Transaction => "transaction",
         }
     }
@@ -87,6 +91,8 @@ pub enum TargetSessionAttrs {
     Any,
     ReadWrite,
     ReadOnly,
+    Primary,
+    Standby,
     PreferStandby,
 }
 
@@ -130,6 +136,7 @@ pub struct PgConfig {
     pub keepalives_idle: Option<Duration>,
     pub keepalives_interval: Option<Duration>,
     pub keepalives_count: Option<u32>,
+    pub tcp_user_timeout: Option<Duration>,
     pub pool_mode: PoolMode,
     pub prepared_statements: bool,
     pub prepare_threshold: u32,
@@ -170,6 +177,7 @@ impl fmt::Debug for PgConfig {
             .field("keepalives_idle", &self.keepalives_idle)
             .field("keepalives_interval", &self.keepalives_interval)
             .field("keepalives_count", &self.keepalives_count)
+            .field("tcp_user_timeout", &self.tcp_user_timeout)
             .field("pool_mode", &self.pool_mode)
             .field("prepared_statements", &self.prepared_statements)
             .field("prepare_threshold", &self.prepare_threshold)
@@ -241,6 +249,18 @@ impl PgConfig {
         pub const fn with_max_lifetime(max_lifetime: Option<Duration>);
         pub const fn with_idle_timeout(idle_timeout: Option<Duration>);
         pub const fn with_test_before_acquire(test_before_acquire: bool);
+    }
+
+    pub fn endpoint_summary(&self) -> String {
+        let hosts: Vec<String> = self
+            .hosts
+            .iter()
+            .map(|h| match h {
+                PgHost::Tcp { host, port } => format!("{host}:{port}"),
+                PgHost::Unix { dir, port } => format_unix_socket_addr(dir, *port),
+            })
+            .collect();
+        format!("{}/{}", hosts.join(","), self.database)
     }
 
     pub fn primary_addr(&self) -> String {

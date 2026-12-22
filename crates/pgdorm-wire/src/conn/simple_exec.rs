@@ -7,7 +7,7 @@ use pgdorm_compiler::CompiledQuery;
 use postgres_protocol::message::backend::{ErrorResponseBody, Message, RowDescriptionBody};
 use postgres_protocol::message::frontend;
 
-use crate::config::{LoadBalanceHosts, PgConfig, PgHost, PoolMode};
+use crate::config::{LoadBalanceHosts, PgConfig, PgHost, PoolMode, TargetSessionAttrs};
 use crate::conn::{sql_lex, PgConn};
 use crate::error::{PgError, WireError};
 use crate::row::ColumnMeta;
@@ -71,7 +71,91 @@ impl PgConn {
             Ok(())
         })
         .await?;
-        out.ok_or_else(|| WireError::Protocol("EXPLAIN returned no rows".into()))
+        out.ok_or_else(|| WireError::Protocol(format!("query returned no rows: {sql}")))
+    }
+
+    pub(crate) async fn check_show_on(&mut self, guc: &str) -> Result<bool, WireError> {
+        let sql = format!("SHOW {guc}");
+        Ok(self
+            .query_simple_scalar(&sql)
+            .await?
+            .trim()
+            .eq_ignore_ascii_case("on"))
+    }
+
+    pub(crate) async fn query_backend_pid(&mut self) -> Result<i32, WireError> {
+        let raw = self.query_simple_scalar("SELECT pg_backend_pid()").await?;
+        raw.trim()
+            .parse::<i32>()
+            .map_err(|e| WireError::Protocol(format!("invalid pg_backend_pid() {raw:?}: {e}")))
+    }
+
+    /// Return `Some((backend_key_pid, server_pid))` whenever `BackendKeyData` was received during
+    /// startup so callers can compare `BackendKeyData.pid` against `pg_backend_pid()`.
+    pub(crate) async fn probe_pooler_pid(&mut self) -> Result<Option<(i32, i32)>, WireError> {
+        let Some((key_pid, _)) = self.backend_key else {
+            return Ok(None);
+        };
+        let server_pid = self.query_backend_pid().await?;
+        Ok(Some((key_pid, server_pid)))
+    }
+
+    pub(super) async fn check_session_attrs(
+        mut conn: Self,
+        config: &PgConfig,
+        standby_fallback: &mut Option<Self>,
+    ) -> Result<Option<Self>, WireError> {
+        let reject = match config.target_session_attrs {
+            TargetSessionAttrs::Any => return Ok(Some(conn)),
+            TargetSessionAttrs::ReadWrite => {
+                match conn.check_show_on("transaction_read_only").await {
+                    Ok(false) => return Ok(Some(conn)),
+                    Ok(true) => WireError::Protocol(
+                        "host is read-only; target_session_attrs=read-write".into(),
+                    ),
+                    Err(e) => e,
+                }
+            }
+            TargetSessionAttrs::ReadOnly => {
+                match conn.check_show_on("transaction_read_only").await {
+                    Ok(true) => return Ok(Some(conn)),
+                    Ok(false) => WireError::Protocol(
+                        "host is read-write; target_session_attrs=read-only".into(),
+                    ),
+                    Err(e) => e,
+                }
+            }
+            TargetSessionAttrs::Primary => match conn.check_show_on("in_hot_standby").await {
+                Ok(false) => return Ok(Some(conn)),
+                Ok(true) => WireError::Protocol(
+                    "host is in hot standby; target_session_attrs=primary".into(),
+                ),
+                Err(e) => e,
+            },
+            TargetSessionAttrs::Standby => match conn.check_show_on("in_hot_standby").await {
+                Ok(true) => return Ok(Some(conn)),
+                Ok(false) => {
+                    WireError::Protocol("host is primary; target_session_attrs=standby".into())
+                }
+                Err(e) => e,
+            },
+            TargetSessionAttrs::PreferStandby => {
+                match conn.check_show_on("transaction_read_only").await {
+                    Ok(true) => return Ok(Some(conn)),
+                    Ok(false) => {
+                        if standby_fallback.is_none() {
+                            *standby_fallback = Some(conn);
+                        } else {
+                            conn.send_terminate().await;
+                        }
+                        return Ok(None);
+                    }
+                    Err(e) => e,
+                }
+            }
+        };
+        conn.send_terminate().await;
+        Err(reject)
     }
 
     /// Execute a simple DDL or utility SQL statement (no bind parameters).
@@ -229,6 +313,13 @@ pub(crate) fn pooler_search_path_guc(config: &PgConfig) -> Option<String> {
         )
     } else {
         config.search_path.as_deref().map(pgdorm_ir::quote_ident)
+    }
+}
+
+pub(crate) fn format_host_label(host: &PgHost) -> String {
+    match host {
+        PgHost::Tcp { host, port } => format!("{host}:{port}"),
+        PgHost::Unix { dir, port } => crate::config::format_unix_socket_addr(dir, *port),
     }
 }
 

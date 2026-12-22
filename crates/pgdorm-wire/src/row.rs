@@ -159,6 +159,7 @@ pub struct QueryResult {
     pub columns: Arc<Vec<ColumnMeta>>,
     pub rows: Vec<PgRow>,
     pub rows_affected: u64,
+    pub rolled_back: bool,
 }
 
 #[cfg(test)]

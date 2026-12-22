@@ -28,6 +28,10 @@ pub(crate) struct PooledConn {
 }
 
 impl PooledConn {
+    pub(crate) fn conn_ref(&self) -> Option<&PgConn> {
+        self.conn.as_ref()
+    }
+
     pub(crate) fn conn_mut(&mut self) -> Option<&mut PgConn> {
         self.conn.as_mut()
     }
@@ -40,6 +44,10 @@ impl PooledConn {
 
     fn bytes_read(&self) -> usize {
         self.conn.as_ref().map_or(0, |c| c.bytes_read_counter)
+    }
+
+    fn bytes_written(&self) -> usize {
+        self.conn.as_ref().map_or(0, |c| c.bytes_written_counter)
     }
 
     fn close_conn(&self, conn: PgConn) {
@@ -63,7 +71,13 @@ impl PooledConn {
     }
 
     pub(crate) fn discard_if_transport_err(&mut self, err: &WireError) {
-        if matches!(err, WireError::Io(_) | WireError::Protocol(_)) {
+        if matches!(
+            err,
+            WireError::Io(_)
+                | WireError::Protocol(_)
+                | WireError::ClientTimeout(_)
+                | WireError::OutcomeUnknown(_)
+        ) {
             self.discard();
         }
     }
@@ -142,8 +156,12 @@ impl PgPool {
                     break;
                 };
                 let stale = self.inner.is_conn_stale(&c, true, current_gen);
-                if stale || (self.inner.config.test_before_acquire && c.ping().await.is_err()) {
-                    if stale {
+                let closed = !stale && c.stream_is_closed_or_dirty();
+                if stale
+                    || closed
+                    || (self.inner.config.test_before_acquire && c.ping().await.is_err())
+                {
+                    if stale && !closed {
                         spawn_terminate(c);
                     }
                     self.inner
@@ -200,26 +218,40 @@ impl PgPool {
         res
     }
 
-    pub(crate) async fn with_reused_retry<T, F, Fut>(&self, mut op: F) -> Result<T, WireError>
+    pub(crate) async fn with_reused_retry<T, F, Fut>(
+        &self,
+        retry_safe: bool,
+        mut op: F,
+    ) -> Result<T, WireError>
     where
         F: FnMut(PooledConn) -> Fut,
         Fut: Future<Output = (PooledConn, Result<T, WireError>)>,
     {
         let guard = self.acquire().await?;
         let was_reused = guard.reused;
-        let bytes_before = guard.bytes_read();
+        let bytes_read_before = guard.bytes_read();
+        let bytes_written_before = guard.bytes_written();
         let (mut guard, res) = op(guard).await;
         if let Err(ref err) = res {
-            let no_reply = guard.bytes_read() == bytes_before;
+            let no_reply = guard.bytes_read() == bytes_read_before;
+            let did_write = guard.bytes_written() > bytes_written_before;
             guard.discard_if_transport_err(err);
-            if was_reused && err.is_transport_closed() && no_reply {
-                drop(guard);
-                let fresh = self.acquire_fresh().await?;
-                let (mut fresh, res2) = op(fresh).await;
-                if let Err(ref e2) = res2 {
-                    fresh.discard_if_transport_err(e2);
+            if err.is_transport_closed() && no_reply {
+                if was_reused && (retry_safe || !did_write) {
+                    drop(guard);
+                    let fresh = self.acquire_fresh().await?;
+                    let (mut fresh, res2) = op(fresh).await;
+                    if let Err(ref e2) = res2 {
+                        fresh.discard_if_transport_err(e2);
+                    }
+                    return res2;
                 }
-                return res2;
+                if !retry_safe && did_write {
+                    return Err(WireError::OutcomeUnknown(format!(
+                        "connection closed after sending write before PostgreSQL replied ({err}); \
+                         the statement may have already committed"
+                    )));
+                }
             }
         }
         res

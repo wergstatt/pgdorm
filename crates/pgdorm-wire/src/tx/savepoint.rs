@@ -8,7 +8,7 @@ use crate::error::WireError;
 use crate::observer::TraceRecorder;
 use crate::pool::retry_unknown_oid_selects;
 use crate::row::QueryResult;
-use crate::tx::{control_query, ExplainOptions, PgTx};
+use crate::tx::{control_query, ExplainOptions, PgTx, TxInFlightGuard};
 
 pub(crate) fn set_local_setting_query(key: String, val: String) -> CompiledQuery {
     CompiledQuery {
@@ -128,9 +128,7 @@ impl PgTx {
         commit: bool,
         traces: &[TraceRecorder],
     ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
-        if self.finished {
-            return Err(WireError::Protocol("transaction already finished".into()).into());
-        }
+        self.ensure_not_finished()?;
         self.drain_active_stream().await?;
         if items.is_empty() && !commit {
             return Ok(Vec::new());
@@ -175,18 +173,30 @@ impl PgTx {
             Vec::new()
         };
 
-        let conn = self.conn_mut()?;
-        let mut active_pairs = match conn
+        let guard = TxInFlightGuard::new(self);
+        let probed_res = guard
+            .tx
+            .conn_mut()?
             .query_pipeline_with_probes(prefix, &active_items, suffix, &hooks, false)
-            .await
-        {
+            .await;
+        if guard.tx.conn_is_in_flight() {
+            guard.tx.poison_aborted();
+        }
+        guard.disarm();
+        let mut active_pairs = match probed_res {
             Ok(pairs) => pairs,
             Err(mut pe) => {
+                if matches!(pe.error, WireError::TransactionAborted(_)) && commit {
+                    self.pending_temp_inits.clear();
+                    self.finished = true;
+                    self.conn.take();
+                }
                 remap_probed_tx_error(&mut pe, &active_to_orig, items.len());
                 return Err(pe);
             }
         };
         if !commit {
+            let conn = self.conn_mut()?;
             retry_unknown_oid_selects(conn, &active_items, &mut active_pairs, None).await?;
         }
 
@@ -223,21 +233,27 @@ impl PgTx {
         opts: ExplainOptions,
         _traces: &[TraceRecorder],
     ) -> Result<String, WireError> {
-        if self.finished {
-            return Err(WireError::Protocol("transaction already finished".into()));
-        }
+        self.ensure_not_finished()?;
         self.drain_active_stream().await?;
         let preamble = self.take_start_preamble();
-        let conn = self.conn_mut()?;
-        conn.explain_in_tx(
-            &preamble,
-            query,
-            opts.disable_seqscan,
-            opts.analyze,
-            opts.buffers,
-            opts.generic_plan,
-        )
-        .await
+        let guard = TxInFlightGuard::new(self);
+        let res = guard
+            .tx
+            .conn_mut()?
+            .explain_in_tx(
+                &preamble,
+                query,
+                opts.disable_seqscan,
+                opts.analyze,
+                opts.buffers,
+                opts.generic_plan,
+            )
+            .await;
+        if guard.tx.conn_is_in_flight() {
+            guard.tx.poison_aborted();
+        }
+        guard.disarm();
+        res
     }
 
     /// Create a deterministic `SAVEPOINT sp_N`, enforcing the 64-SubXact guardrail.
@@ -245,9 +261,7 @@ impl PgTx {
         &mut self,
         traces: &[TraceRecorder],
     ) -> Result<String, WireError> {
-        if self.finished {
-            return Err(WireError::Protocol("transaction already finished".into()));
-        }
+        self.ensure_not_finished()?;
         self.drain_active_stream().await?;
         if self.savepoint_counter >= self.options.max_savepoints {
             return Err(WireError::SubtransactionLimit {
@@ -259,8 +273,13 @@ impl PgTx {
         let name = format!("sp_{}", self.savepoint_counter);
         let hooks = self.take_hooks(traces);
         let q = control_query(format!("SAVEPOINT {name}"));
-        let conn = self.conn_mut()?;
-        conn.query_pipeline(&[q], &hooks).await?;
+        let guard = TxInFlightGuard::new(self);
+        let res = guard.tx.conn_mut()?.query_pipeline(&[q], &hooks).await;
+        if guard.tx.conn_is_in_flight() {
+            guard.tx.poison_aborted();
+        }
+        guard.disarm();
+        res?;
         self.savepoint_temp_stack
             .push((name.clone(), self.pending_temp_inits.clone()));
         Ok(name)
@@ -271,11 +290,17 @@ impl PgTx {
         name: &str,
         traces: &[TraceRecorder],
     ) -> Result<(), WireError> {
+        self.ensure_not_finished()?;
         self.drain_active_stream().await?;
         let hooks = self.take_hooks(traces);
         let q = control_query(format!("RELEASE SAVEPOINT {name}"));
-        let conn = self.conn_mut()?;
-        conn.query_pipeline(&[q], &hooks).await?;
+        let guard = TxInFlightGuard::new(self);
+        let res = guard.tx.conn_mut()?.query_pipeline(&[q], &hooks).await;
+        if guard.tx.conn_is_in_flight() {
+            guard.tx.poison_aborted();
+        }
+        guard.disarm();
+        res?;
         if let Some(pos) = self
             .savepoint_temp_stack
             .iter()
@@ -291,14 +316,20 @@ impl PgTx {
         name: &str,
         traces: &[TraceRecorder],
     ) -> Result<(), WireError> {
+        self.ensure_not_finished()?;
         self.drain_active_stream().await?;
         let hooks = self.take_hooks(traces);
         let batch = [
             control_query(format!("ROLLBACK TO SAVEPOINT {name}")),
             control_query(format!("RELEASE SAVEPOINT {name}")),
         ];
-        let conn = self.conn_mut()?;
-        conn.query_pipeline(&batch, &hooks).await?;
+        let guard = TxInFlightGuard::new(self);
+        let res = guard.tx.conn_mut()?.query_pipeline(&batch, &hooks).await;
+        if guard.tx.conn_is_in_flight() {
+            guard.tx.poison_aborted();
+        }
+        guard.disarm();
+        res?;
         if let Some(pos) = self
             .savepoint_temp_stack
             .iter()
@@ -311,6 +342,15 @@ impl PgTx {
     }
 
     pub async fn commit_with_traces(&mut self, traces: &[TraceRecorder]) -> Result<(), WireError> {
+        if self.aborted {
+            self.finished = true;
+            self.pending_temp_inits.clear();
+            self.conn.take();
+            return Err(WireError::TransactionAborted(
+                "cannot commit transaction aborted after an in-flight statement was cancelled or timed out"
+                    .into(),
+            ));
+        }
         self.drain_active_stream().await?;
         if self.finished {
             return Ok(());
@@ -319,10 +359,29 @@ impl PgTx {
         if self.started {
             let hooks = self.take_hooks(traces);
             let commit_q = control_query("COMMIT".to_string());
-            if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
-                c.query_pipeline(&[commit_q], &hooks).await?;
-                for key in self.pending_temp_inits.drain() {
-                    c.mark_temp_initialized(key);
+            let guard = TxInFlightGuard::new(self);
+            let res = if let Some(c) = guard.tx.conn.as_mut().and_then(|g| g.conn_mut()) {
+                Some(c.query_pipeline(&[commit_q], &hooks).await)
+            } else {
+                None
+            };
+            if guard.tx.conn_is_in_flight() {
+                guard.tx.poison_aborted();
+            }
+            guard.disarm();
+            if let Some(results) = res.transpose()? {
+                if results.last().is_some_and(|r| r.rolled_back) {
+                    self.pending_temp_inits.clear();
+                    self.conn.take();
+                    return Err(WireError::TransactionAborted(
+                        "COMMIT rolled back an aborted transaction; wrap recoverable errors in tx.savepoint()"
+                            .into(),
+                    ));
+                }
+                if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
+                    for key in self.pending_temp_inits.drain() {
+                        c.mark_temp_initialized(key);
+                    }
                 }
             }
         }
@@ -334,6 +393,14 @@ impl PgTx {
         &mut self,
         traces: &[TraceRecorder],
     ) -> Result<(), WireError> {
+        if self.aborted {
+            self.finished = true;
+            self.pending_temp_inits.clear();
+            if let Some(mut g) = self.conn.take() {
+                g.discard();
+            }
+            return Ok(());
+        }
         self.drain_active_stream().await?;
         if self.finished {
             return Ok(());

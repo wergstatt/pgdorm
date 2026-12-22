@@ -23,6 +23,7 @@ struct ParsedQueryParams {
     keepalives_idle: Option<Duration>,
     keepalives_interval: Option<Duration>,
     keepalives_count: Option<u32>,
+    tcp_user_timeout: Option<Duration>,
     application_name: Option<String>,
     options: Option<String>,
     connect_timeout: Option<Duration>,
@@ -45,6 +46,7 @@ impl Default for ParsedQueryParams {
             keepalives_idle: Some(DEFAULT_KEEPALIVES_IDLE),
             keepalives_interval: Some(DEFAULT_KEEPALIVES_INTERVAL),
             keepalives_count: Some(DEFAULT_KEEPALIVES_COUNT),
+            tcp_user_timeout: None,
             application_name: None,
             options: None,
             connect_timeout: Some(DEFAULT_CONNECT_TIMEOUT),
@@ -120,6 +122,15 @@ fn parse_keepalive_param(
             parsed.keepalives_count = (cnt > 0).then_some(cnt);
             Ok(true)
         }
+        "tcp_user_timeout" => {
+            let ms = val.parse::<u64>().map_err(|_| {
+                WireError::InvalidDsn(format!(
+                    "invalid tcp_user_timeout value: {val:?} (expected non-negative integer milliseconds)"
+                ))
+            })?;
+            parsed.tcp_user_timeout = (ms > 0).then(|| Duration::from_millis(ms));
+            Ok(true)
+        }
         _ => Ok(false),
     }
 }
@@ -141,14 +152,6 @@ fn parse_compat_param(key: &str, val: &str) -> Result<bool, WireError> {
                 "unsupported sslcompression value: {val:?} (only '0' is supported)"
             ))),
         },
-        "tcp_user_timeout" => {
-            val.parse::<u64>().map_err(|_| {
-                WireError::InvalidDsn(format!(
-                    "invalid tcp_user_timeout value: {val:?} (expected non-negative integer milliseconds)"
-                ))
-            })?;
-            Ok(true)
-        }
         "krbsrvname" => Err(WireError::InvalidDsn(
             "krbsrvname is not supported (pgdorm does not implement Kerberos/GSSAPI authentication; use SCRAM-SHA-256 or TLS client certificates)".into(),
         )),
@@ -221,6 +224,8 @@ fn apply_query_param(
                 "any" => TargetSessionAttrs::Any,
                 "read-write" => TargetSessionAttrs::ReadWrite,
                 "read-only" => TargetSessionAttrs::ReadOnly,
+                "primary" => TargetSessionAttrs::Primary,
+                "standby" => TargetSessionAttrs::Standby,
                 "prefer-standby" => TargetSessionAttrs::PreferStandby,
                 _ => {
                     return Err(WireError::InvalidDsn(format!(
@@ -322,6 +327,13 @@ impl PgConfig {
             Some((d, q)) => (d, Some(q)),
             None => (db_and_query, None),
         };
+        if db_raw.contains('/') && db_raw.contains('@') {
+            return Err(WireError::InvalidDsn(
+                "invalid DSN authority/path: if your username or password contains '/' or '@', \
+                 percent-encode it as '%2F' or '%40'"
+                    .into(),
+            ));
+        }
         let qp = match query_opt {
             Some(q) => parse_query_params(q)?,
             None => ParsedQueryParams::default(),
@@ -331,9 +343,17 @@ impl PgConfig {
             return Err(WireError::InvalidDsn("DSN has empty database name".into()));
         }
 
-        let (creds, host_part) = creds_and_host
-            .rsplit_once('@')
-            .ok_or_else(|| WireError::InvalidDsn("DSN missing user@host".into()))?;
+        let (creds, host_part) = creds_and_host.rsplit_once('@').ok_or_else(|| {
+            if db_raw.contains('@') {
+                WireError::InvalidDsn(
+                    "DSN missing user@host (if your username or password contains '/', \
+                     percent-encode it as '%2F')"
+                        .into(),
+                )
+            } else {
+                WireError::InvalidDsn("DSN missing user@host".into())
+            }
+        })?;
         let (user, password) = match creds.split_once(':') {
             Some((u, p)) => (percent_decode(u)?, percent_decode(p)?),
             None => (percent_decode(creds)?, String::new()),
@@ -378,6 +398,7 @@ impl PgConfig {
             keepalives_idle: qp.keepalives_idle,
             keepalives_interval: qp.keepalives_interval,
             keepalives_count: qp.keepalives_count,
+            tcp_user_timeout: qp.tcp_user_timeout,
             pool_mode: PoolMode::Direct,
             prepared_statements: true,
             prepare_threshold: 1,

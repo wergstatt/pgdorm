@@ -171,9 +171,9 @@ fn attach_pg_error_attrs(py_err: &PyErr, attrs: PgErrorAttrs<'_>) {
 
 pub fn wire_err_to_py(err: WireError) -> PyErr {
     match &err {
-        WireError::AcquireTimeout(_) | WireError::ConnectTimeout(_) => {
-            PoolTimeoutError::new_err(err.to_string())
-        }
+        WireError::AcquireTimeout(_)
+        | WireError::ConnectTimeout(_)
+        | WireError::ClientTimeout(_) => PoolTimeoutError::new_err(err.to_string()),
         WireError::TooManyWaiters(_) => TooManyRequestsError::new_err(err.to_string()),
         WireError::SubtransactionLimit { .. } => SubtransactionLimitError::new_err(err.to_string()),
         WireError::Ir(IrError::UnsupportedServerVersion { .. })
@@ -242,7 +242,10 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
         WireError::Io(_)
         | WireError::Protocol(_)
         | WireError::Codec(_)
-        | WireError::InvalidDsn(_) => WireTransportError::new_err(err.to_string()),
+        | WireError::InvalidDsn(_)
+        | WireError::OutcomeUnknown(_)
+        | WireError::TransactionAborted(_)
+        | WireError::PoolerDetected(_) => WireTransportError::new_err(err.to_string()),
         WireError::Ir(_) => PyRuntimeError::new_err(err.to_string()),
     }
 }

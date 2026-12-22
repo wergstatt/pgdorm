@@ -14,9 +14,9 @@ use crate::tx::control_query;
 pub use salvage::decode_probe_result;
 pub(crate) use salvage::standalone_begin_sql;
 use salvage::{
-    collect_completed_probes, collect_completed_slots, emit_probed_hooks,
-    record_and_remap_failed_slots, CompletedSlotInput, CompletedSlotOut, FlushMetrics,
-    RawSlotFlush,
+    check_commit_rolled_back, collect_completed_probes, collect_completed_slots, emit_probed_hooks,
+    record_and_remap_failed_slots, zip_probed_results, CompletedSlotInput, CompletedSlotOut,
+    FlushMetrics, RawSlotFlush,
 };
 
 const COV_SAVEPOINT: &str = "SAVEPOINT _pgdorm_cov";
@@ -301,17 +301,19 @@ impl PgConn {
             );
             let flush = self.flush_wire_slots(&slots).await?;
             metrics.record_transport(&flush);
-            let slot_in = CompletedSlotInput {
-                slots: &slots,
-                pending: &flush.pending,
-                results: flush.results,
-            };
-            let slot_out = CompletedSlotOut {
-                user_results: &mut user_results,
-                probe_outcomes: &mut probe_outcomes,
-                metrics: &mut metrics,
-            };
-            collect_completed_slots(slot_in, slot_out);
+            check_commit_rolled_back(&suffix, &flush)?;
+            collect_completed_slots(
+                CompletedSlotInput {
+                    slots: &slots,
+                    pending: &flush.pending,
+                    results: flush.results,
+                },
+                CompletedSlotOut {
+                    user_results: &mut user_results,
+                    probe_outcomes: &mut probe_outcomes,
+                    metrics: &mut metrics,
+                },
+            );
 
             let Some((err_idx, mut err)) = flush.pg_err else {
                 break;
@@ -368,12 +370,7 @@ impl PgConn {
             self.clear_temp_initialized();
         }
         emit_probed_hooks(hooks, &metrics, None);
-        let out = user_results
-            .into_iter()
-            .zip(probe_outcomes)
-            .map(|(r, p)| (r.unwrap_or_default(), p))
-            .collect();
-        Ok(out)
+        Ok(zip_probed_results(user_results, probe_outcomes))
     }
 
     async fn finish_probed_error(

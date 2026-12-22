@@ -6,7 +6,9 @@ use std::time::Instant;
 use parking_lot::Mutex;
 use pgdorm_compiler::CompiledQuery;
 
-use crate::conn::pipeline::{collect_text_fallback_queries, is_drop_table_sql};
+use crate::conn::pipeline::{
+    collect_text_fallback_queries, compute_client_deadline, is_drop_table_sql,
+};
 use crate::conn::probe::{
     standalone_begin_sql, ProbedPipelineError, ProbedQuery, SlotKind, WireProbeOutcome,
 };
@@ -46,7 +48,7 @@ impl PgPool {
             SimpleExecMode::Normal => pooler_search_path_guc(self.config()),
         };
         let is_drop_table = is_drop_table_sql(sql);
-        self.with_reused_retry(|mut guard| {
+        self.with_reused_retry(false, |mut guard| {
             let sp = sp.clone();
             async move {
                 let hooks = self.flush_hooks(guard.take_wait_us(), traces);
@@ -91,6 +93,7 @@ impl PgPool {
         let sp_opt = pooler_search_path_guc(self.config());
         let any_timeout = queries.iter().any(|q| q.statement_timeout_ms.is_some());
         let conn = guard.conn_or_err()?;
+        conn.set_client_deadline(compute_client_deadline(queries));
         if sp_opt.is_none() && !any_timeout {
             return conn.query_pipeline(queries, &hooks).await;
         }
@@ -140,7 +143,7 @@ impl PgPool {
         query: &CompiledQuery,
         traces: &[TraceRecorder],
     ) -> Result<QueryResult, WireError> {
-        self.with_reused_retry(|mut guard| async move {
+        self.with_reused_retry(query.is_retry_safe, |mut guard| async move {
             let res = self
                 .exec_batch_on_guard(&mut guard, std::slice::from_ref(query), traces)
                 .await
@@ -158,7 +161,8 @@ impl PgPool {
         if queries.is_empty() {
             return Ok(Vec::new());
         }
-        self.with_reused_retry(|mut guard| async move {
+        let retry_safe = queries.iter().all(|q| q.is_retry_safe);
+        self.with_reused_retry(retry_safe, |mut guard| async move {
             let res = self.exec_batch_on_guard(&mut guard, queries, traces).await;
             (guard, res)
         })
@@ -230,8 +234,9 @@ impl PgPool {
         }
         let partial = Arc::new(Mutex::new(Vec::new()));
         let partial_ref = Arc::clone(&partial);
+        let retry_safe = items.iter().all(|it| it.query.is_retry_safe);
         let res = self
-            .with_reused_retry(|mut guard| {
+            .with_reused_retry(retry_safe, |mut guard| {
                 let partial_slot = Arc::clone(&partial_ref);
                 async move {
                     let res = match self.exec_probed_on_guard(&mut guard, items, traces).await {

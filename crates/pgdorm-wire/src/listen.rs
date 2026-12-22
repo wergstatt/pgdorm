@@ -115,10 +115,26 @@ impl PgListener {
     ) -> Result<Self, WireError> {
         if config.pool_mode == PoolMode::Transaction {
             return Err(WireError::Protocol(
-                "LISTEN requires pool_mode='direct'; transaction poolers (e.g. PgBouncer) cannot pin session listeners".into(),
+                "LISTEN requires pool_mode='direct' (or 'session' behind a session pooler); \
+                 transaction poolers (e.g. PgBouncer) cannot pin session listeners"
+                    .into(),
             ));
         }
-        let conn = PgConn::connect(config).await?;
+        let mut conn = PgConn::connect(config).await?;
+        if config.pool_mode == PoolMode::Direct {
+            if let Some((key_pid, server_pid)) = conn.probe_pooler_pid().await? {
+                if key_pid != server_pid {
+                    conn.send_terminate().await;
+                    return Err(WireError::PoolerDetected(format!(
+                        "detected a connection pooler between client and PostgreSQL \
+                         (BackendKeyData pid {key_pid} != pg_backend_pid() {server_pid}); \
+                         LISTEN/NOTIFY silently drops notifications in transaction pooling. \
+                         Use a direct PostgreSQL DSN (e.g. via DualPool) or pass \
+                         pool_mode=PoolMode.SESSION if your pooler runs in session mode"
+                    )));
+                }
+            }
+        }
         let mut listener = Self {
             config: config.clone(),
             conn,

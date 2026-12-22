@@ -10,6 +10,18 @@ use tokio::net::TcpListener;
 
 use crate::harness::*;
 
+async fn reply_backend_pid(s: &mut tokio::net::TcpStream, pid: &str) {
+    let (tag, body) = read_pg_msg(s).await.unwrap();
+    assert_eq!(tag, b'Q');
+    assert!(String::from_utf8_lossy(&body).contains("pg_backend_pid"));
+    let mut r = Vec::new();
+    r.extend_from_slice(&row_desc_single("pg_backend_pid", 23, 0));
+    r.extend_from_slice(&data_row_single_text(pid));
+    r.extend_from_slice(&command_complete_frame("SELECT 1"));
+    r.extend_from_slice(&ready_frame(b'I'));
+    s.write_all(&r).await.unwrap();
+}
+
 #[test]
 fn listener_buffers_notifications_received_during_listen_and_unlisten() {
     block_on(async {
@@ -19,6 +31,7 @@ fn listener_buffers_notifications_received_during_listen_and_unlisten() {
             let (mut s, _) = listener.accept().await.unwrap();
             let _ = read_startup(&mut s).await;
             write_handshake(&mut s, "18.1").await;
+            reply_backend_pid(&mut s, "4242").await;
 
             // LISTEN ch1 -> server delivers an async NotificationResponse BEFORE CommandComplete!
             let _ = read_until_sync(&mut s).await;
@@ -94,6 +107,7 @@ fn listener_shutdown_terminate_unlisten_all_and_auto_reconnect() {
 
             // Conn 1: first listener (auto_reconnect=true), accepts LISTEN, sends one note, drops!
             let mut s1 = accept_and_handshake(&tcp).await;
+            reply_backend_pid(&mut s1, "4242").await;
             let (tag, body) = read_pg_msg(&mut s1).await.unwrap();
             assert_eq!(tag, b'Q');
             assert!(String::from_utf8_lossy(&body).contains("LISTEN"));
@@ -139,6 +153,7 @@ fn listener_shutdown_terminate_unlisten_all_and_auto_reconnect() {
 
             // Conn 3: second listener testing pool.close() waking blocked recv()
             let mut s3 = accept_and_handshake(&tcp).await;
+            reply_backend_pid(&mut s3, "4242").await;
             let (tag, _) = read_pg_msg(&mut s3).await.unwrap();
             assert_eq!(tag, b'Q');
             let mut ack3 = Vec::new();
@@ -198,6 +213,7 @@ fn listener_auto_reconnects_on_fatal_57p01_and_surfaces_non_fatal_pg_errors() {
 
             // Conn 1: accepts LISTEN, sends FATAL 57P01 (admin_shutdown) before closing TCP
             let mut s1 = accept_and_handshake(&tcp).await;
+            reply_backend_pid(&mut s1, "4242").await;
             let (tag, _) = read_pg_msg(&mut s1).await.unwrap();
             assert_eq!(tag, b'Q');
             let mut ack1 = Vec::new();

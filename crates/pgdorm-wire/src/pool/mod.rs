@@ -238,7 +238,20 @@ impl PgPool {
         }
     }
 
-    /// Open a dedicated `LISTEN` connection subscribed to `channels` (direct mode only).
+    /// Probe on a single connection whether `BackendKeyData.pid` differs from `pg_backend_pid()`,
+    /// indicating a connection pooler (e.g. PgBouncer) sits between the client and PostgreSQL.
+    pub async fn probe_pooler_pid(&self) -> Result<Option<(i32, i32)>, WireError> {
+        self.with_conn(|mut guard| async move {
+            let res = match guard.conn_or_err() {
+                Ok(conn) => conn.probe_pooler_pid().await,
+                Err(e) => Err(e),
+            };
+            (guard, res)
+        })
+        .await
+    }
+
+    /// Open a dedicated `LISTEN` connection subscribed to `channels` (direct or session mode).
     pub async fn listen(
         &self,
         channels: &[String],

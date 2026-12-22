@@ -160,7 +160,7 @@ impl PgConn {
                         return Ok(Some(QueryResult {
                             columns: Arc::clone(&state.columns),
                             rows,
-                            rows_affected: 0,
+                            ..QueryResult::default()
                         }));
                     }
                 }
@@ -230,13 +230,11 @@ impl PgConn {
         if let Some(err) = state.pg_err.take() {
             return Err(err);
         }
-        if rows.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(QueryResult {
+        Ok((!rows.is_empty()).then(|| QueryResult {
             columns: Arc::clone(&state.columns),
             rows,
             rows_affected: state.rows_affected,
+            ..QueryResult::default()
         }))
     }
 
