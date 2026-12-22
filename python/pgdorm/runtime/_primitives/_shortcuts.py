@@ -314,7 +314,7 @@ def compile_create_partitions_batch(
     parent: type[Table],
     specs: Sequence[tuple[str, PartitionBounds]],
     *,
-    if_not_exists: bool = False,
+    if_not_exists: bool = True,
     search_path: str | None = None,
 ) -> tuple[list[RustCompiledQuery], list[str]]:
     """Compile multiple `CREATE TABLE ... PARTITION OF` statements for 1-RTT execution."""

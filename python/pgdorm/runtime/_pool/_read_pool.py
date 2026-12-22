@@ -150,6 +150,9 @@ class ReadPool(_ReadExecutor):
         self._pool_mode: PoolMode = pool_mode
         self._owns_pool = owns_pool
 
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} {self._rust.debug_summary()}>"
+
     @classmethod
     async def connect(
         cls,

@@ -54,6 +54,12 @@ class DualPool(_DualPoolDirectMixin):
         self._tx = tx
         self._direct = direct
 
+    def __repr__(self) -> str:
+        return (
+            f"<DualPool tx=({self._tx._rust.debug_summary()}) "
+            f"direct=({self._direct._rust.debug_summary()})>"
+        )
+
     @classmethod
     async def connect(
         cls,

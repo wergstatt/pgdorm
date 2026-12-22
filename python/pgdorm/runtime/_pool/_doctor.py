@@ -91,6 +91,8 @@ def _build_snippet(pool: ReadPool, *, is_dual: bool = False) -> str:
     args = ['"postgresql://..."']
     if pool.pool_mode is PoolMode.TRANSACTION:
         args.append("pool_mode=pg.enums.PoolMode.TRANSACTION")
+    elif pool.pool_mode is PoolMode.SESSION:
+        args.append("pool_mode=pg.enums.PoolMode.SESSION")
     if not pool.prepared_statements:
         args.append("prepared_statements=False")
     return f"pool = await pg.Pool.connect(\n    {',\n    '.join(args)},\n)"
@@ -341,16 +343,60 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
     ]
 
 
+async def _probe_pooler_mode(pool: ReadPool) -> DoctorCheck:
+    if pool.pool_mode is not PoolMode.DIRECT:
+        return DoctorCheck(
+            name="pooler_mode",
+            status=CheckStatus.PASS,
+            detail=f"explicit pooler mode configured (pool_mode={pool.pool_mode})",
+        )
+    probe = await pool._rust.probe_pooler_pid()
+    if probe is None:
+        return DoctorCheck(
+            name="pooler_mode",
+            status=CheckStatus.SKIP,
+            detail="backend handshake PID unavailable for pooler check",
+        )
+    backend_pid, server_pid = probe
+    ok = backend_pid == server_pid
+    return _mk_check(
+        "pooler_mode",
+        ok,
+        (
+            f"direct PostgreSQL backend verified (pid={server_pid})"
+            if ok
+            else (
+                f"connection pooler detected behind PoolMode.DIRECT "
+                f"(handshake backend_pid={backend_pid} != pg_backend_pid()={server_pid})"
+            )
+        ),
+        warn=True,
+        remediation=(
+            "Pass pool_mode=PoolMode.TRANSACTION (for transaction pooling) or "
+            "pool_mode=PoolMode.SESSION (for session pooling) to avoid silent session-state bugs."
+        ),
+    )
+
+
 async def _probe_dual_direct(dual: DualPool) -> DoctorCheck:
     val = await dual.direct.scalar(lit(1))
-    ok = val == 1 and dual.direct.pool_mode is PoolMode.DIRECT
+    pid_probe = await dual.direct._rust.probe_pooler_pid()
+    direct_pid_ok = pid_probe is None or pid_probe[0] == pid_probe[1]
+    ok = val == 1 and dual.direct.pool_mode is PoolMode.DIRECT and direct_pid_ok
+    detail = (
+        f"direct pool reachable (mode={dual.direct.pool_mode}, server={dual.direct.server_version})"
+        if direct_pid_ok
+        else (
+            f"DualPool direct endpoint appears to be behind a pooler "
+            f"(handshake pid={pid_probe[0]} != pg_backend_pid()={pid_probe[1]})"
+            if pid_probe is not None
+            else ""
+        )
+    )
     return _mk_check(
         "dual_direct_pool",
         ok,
-        (
-            f"direct pool reachable (mode={dual.direct.pool_mode}, "
-            f"server={dual.direct.server_version})"
-        ),
+        detail,
         remediation="Ensure DualPool direct_dsn points to a direct PostgreSQL endpoint.",
     )
 
@@ -361,6 +407,7 @@ async def doctor(pool: ReadPool | DualPool, *, write_probe: bool = False) -> Doc
     target: ReadPool = pool.tx if is_dual else pool
     enc_checks, catalog_checks, repack_note = await _probe_read_checks(target)
     checks = _check_transport_and_version(target, repack_note=repack_note)
+    checks.append(await _probe_pooler_mode(target))
     checks.extend(enc_checks)
     checks.extend(await _probe_prepared_and_rls(target))
     checks.extend(catalog_checks)

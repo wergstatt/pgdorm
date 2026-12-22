@@ -18,10 +18,8 @@ async def test_cancelled_query_in_transaction_cannot_shift_responses_or_swallow_
     on_commit_events: list[str] = []
 
     pool = await pg.Pool.connect(dorm_db.dsn, max_size=2)
-    shifted: tuple[object, ...] | None = None
 
     async def _run_conflicting_tx() -> None:
-        nonlocal shifted
         async with pool.transaction(
             TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)
         ) as tx1:
@@ -41,13 +39,14 @@ async def test_cancelled_query_in_transaction_cannot_shift_responses_or_swallow_
                     timeout=0.04,
                 )
 
-            shifted = await tx1.one(pg.select_expr(pg.lit("FRESH_ROW")))
+            await tx1.one(pg.select_expr(pg.lit("FRESH_ROW")))
 
     try:
-        with pytest.raises((pg.RetryablePgError, RuntimeError)):
+        with pytest.raises(pg.InFailedSqlTransactionError):
             await _run_conflicting_tx()
 
-        assert shifted == ("FRESH_ROW",)
+        fresh = await pool.one(pg.select_expr(pg.lit("FRESH_ROW")))
+        assert fresh == ("FRESH_ROW",)
         assert on_commit_events == []
         row_a = await pool.one(pg.select(Region).where(Region.code == "WS-A"))
         assert row_a.name == "on"

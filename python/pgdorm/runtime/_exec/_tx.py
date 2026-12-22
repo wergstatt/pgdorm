@@ -3,11 +3,11 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import timedelta
 from types import TracebackType
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from pgdorm._pgdorm import RustPool, RustTx
 from pgdorm.enums import PoolMode, TableLockMode
-from pgdorm.model import PartitionBounds, Table
+from pgdorm.model import PartitionBounds, PgdormError, Table
 from pgdorm.query import Executable, KeyedSeed, KeyedStepInput, ReadQuery, StageOptions
 from pgdorm.query._internal import (
     build_keyed_fixpoint_plan,
@@ -35,10 +35,19 @@ from pgdorm.runtime._primitives import (
     build_advisory_xact_lock_query,
     build_try_advisory_xact_lock_query,
     compile_create_partitions_batch,
+    compile_verify_partitions_query,
+    verify_partition_rows,
 )
 lazy from pgdorm.runtime._primitives import ExplainPlan
 
 _DEFAULT_STAGE_OPTIONS = StageOptions()
+
+
+class OnCommitError(PgdormError, ExceptionGroup[Exception]):
+    """Raised when one or more `tx.on_commit(...)` callbacks fail after COMMIT succeeded."""
+
+    def derive(self, excs: Sequence[Exception]) -> Self:
+        return type(self)(self.message, list(excs))
 
 
 class _PipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
@@ -171,9 +180,18 @@ class Transaction(_WriteExecutor, ReadTransaction):
 
     async def _run_on_commit(self) -> None:
         callbacks, self._on_commit_callbacks = list(self._on_commit_callbacks), []
+        errors: list[Exception] = []
         for cb in callbacks:
-            if inspect.isawaitable(res := cb()):
-                await res
+            try:
+                if inspect.isawaitable(res := cb()):
+                    await res
+            except Exception as exc:  # noqa: BLE001 — aggregate all callback failures
+                errors.append(exc)
+        if errors:
+            raise OnCommitError(
+                f"{len(errors)} on_commit callback(s) failed after transaction committed",
+                errors,
+            )
 
     def _clear_on_commit(self) -> None:
         self._on_commit_callbacks.clear()
@@ -196,7 +214,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         parent: type[Table],
         specs: Sequence[tuple[str, PartitionBounds]],
         *,
-        if_not_exists: bool = False,
+        if_not_exists: bool = True,
     ) -> list[str]:
         """Create multiple partitions of `parent` in a single 1-RTT wire pipeline."""
         self._ensure_open()
@@ -205,6 +223,13 @@ class Transaction(_WriteExecutor, ReadTransaction):
         queries, sqls = compile_create_partitions_batch(
             parent, specs, if_not_exists=if_not_exists, search_path=self._search_path
         )
+        if if_not_exists:
+            queries.append(
+                compile_verify_partitions_query(parent, specs, search_path=self._search_path)
+            )
+            results = await self._rust.execute_pipeline(queries, commit=False)
+            verify_partition_rows(parent, specs, results[-1][0])
+            return sqls
         await self._rust.execute_pipeline(queries, commit=False)
         return sqls
 
@@ -380,12 +405,14 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
         rust_tx = self._rust_tx
         tx = self._tx
         assert rust_tx is not None
+        assert tx is not None
         if exc_type is not None:
             if isinstance(tx, Transaction):
                 tx._clear_on_commit()
             await rust_tx.rollback()
         else:
-            if not (tx is not None and tx._committed):
+            if not tx._committed:
                 await rust_tx.commit()
+                tx._committed = True
             if isinstance(tx, Transaction) and tx._on_commit_callbacks:
                 await tx._run_on_commit()

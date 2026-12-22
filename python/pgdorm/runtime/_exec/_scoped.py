@@ -142,6 +142,9 @@ class ScopedReadPool(_ReadExecutor):
         self._search_path = search_path
         self._pool_mode: PoolMode = pool_mode
 
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} role={self._role.name!r} {self._rust.debug_summary()}>"
+
     @property
     def role(self) -> Role:
         return self._role
@@ -275,6 +278,9 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
 
     __slots__ = ()
     _read_only_wrap: ClassVar[bool] = False
+
+    def _atomic_write_tx(self) -> AbstractAsyncContextManager[_WriteExecutor]:
+        return self.transaction(read_only=False)
 
     def read_only(self) -> ScopedReadPool:
         """Return a narrowed read-only scoped view sharing this role and local settings."""

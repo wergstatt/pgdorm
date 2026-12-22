@@ -41,11 +41,12 @@ async def run_retry_transaction[R](
     # typing-boundary: caller overloads correlate read_only bool with tx callback type
     cb = cast(Callable[[ReadTransaction], Awaitable[R]], fn)
     for attempt in range(1, retry.max_attempts + 1):
+        tx: ReadTransaction | None = None
         try:
             async with open_tx() as tx:
                 return await cb(tx)
         except RetryablePgError:
-            if attempt == retry.max_attempts:
+            if (tx is not None and tx._committed) or attempt == retry.max_attempts:
                 raise
             if base_s > 0 and max_s > 0:
                 cap = min(max_s, base_s * (2 ** (attempt - 1)))

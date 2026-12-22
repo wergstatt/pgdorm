@@ -183,6 +183,16 @@ def prepare_tx_settings(
     if role is None:
         return _NormalizedSettings(tuple(pairs)) if pairs else None
     validated = validate_role(role)
+    if validated.required_settings:
+        provided = {k.strip().lower() for k, _ in pairs}
+        missing = sorted(
+            s.name for s in validated.required_settings if s.name.lower() not in provided
+        )
+        if missing:
+            raise ValueError(
+                f"Role {validated.name!r} requires local_settings for {missing}; "
+                "pass them in local_settings={...}"
+            )
     return _NormalizedSettings((("role", validated.name), *pairs))
 
 

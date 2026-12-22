@@ -45,7 +45,11 @@ from pgdorm.runtime._exec import (
 )
 from pgdorm.runtime._pool._partitions import execute_detach_partition
 from pgdorm.runtime._pool._read_pool import _DEFAULT_EXPLAIN_OPTIONS, ReadPool
-from pgdorm.runtime._primitives import compile_create_partitions_batch
+from pgdorm.runtime._primitives import (
+    compile_create_partitions_batch,
+    compile_verify_partitions_query,
+    verify_partition_rows,
+)
 lazy from pgdorm.runtime._primitives import ExplainPlan, Listener, build_payload_decoder
 
 
@@ -54,6 +58,9 @@ class Pool(_WriteExecutor, ReadPool):
 
     __slots__ = ()
     _read_only_wrap: ClassVar[bool] = False
+
+    def _atomic_write_tx(self) -> AbstractAsyncContextManager[_WriteExecutor]:
+        return self.transaction(read_only=False)
 
     def read_only(self) -> ReadPool:
         """Return a zero-copy `ReadPool` view sharing this pool without closing it on exit."""
@@ -205,22 +212,24 @@ class Pool(_WriteExecutor, ReadPool):
         bounds: PartitionBounds,
         if_not_exists: bool = True,
     ) -> str:
-        ddl = compile_create_partition(
-            parent,
-            name=name,
-            bounds=bounds,
-            if_not_exists=if_not_exists,
-            search_path=self._search_path,
-        )
-        await self._rust.execute_ddl(ddl)
-        return ddl.sql
+        if not if_not_exists:
+            ddl = compile_create_partition(
+                parent,
+                name=name,
+                bounds=bounds,
+                if_not_exists=False,
+                search_path=self._search_path,
+            )
+            await self._rust.execute_ddl(ddl)
+            return ddl.sql
+        return (await self.create_partitions(parent, [(name, bounds)], if_not_exists=True))[0]
 
     async def create_partitions(
         self,
         parent: type[Table],
         specs: Sequence[tuple[str, PartitionBounds]],
         *,
-        if_not_exists: bool = False,
+        if_not_exists: bool = True,
     ) -> list[str]:
         """Create multiple partitions of `parent` in a single 1-RTT transaction pipeline."""
         if not specs:
@@ -228,9 +237,15 @@ class Pool(_WriteExecutor, ReadPool):
         queries, sqls = compile_create_partitions_batch(
             parent, specs, if_not_exists=if_not_exists, search_path=self._search_path
         )
+        if if_not_exists:
+            queries.append(
+                compile_verify_partitions_query(parent, specs, search_path=self._search_path)
+            )
         async with self.transaction() as tx:
-            await tx._rust.execute_pipeline(queries, commit=True)
+            results = await tx._rust.execute_pipeline(queries, commit=True)
             tx._committed = True
+        if if_not_exists:
+            verify_partition_rows(parent, specs, results[-1][0])
         return sqls
 
     async def attach_partition(

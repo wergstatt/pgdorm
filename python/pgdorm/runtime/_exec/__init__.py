@@ -35,6 +35,7 @@ from pgdorm.runtime._exec._read_executor import _MISSING, _ReadExecutor
 from pgdorm.runtime._exec._retry import _DEFAULT_RETRY, RetryPolicy, run_retry_transaction
 from pgdorm.runtime._exec._scoped import ScopedPool, ScopedReadPool
 from pgdorm.runtime._exec._tx import (
+    OnCommitError,
     ReadTransaction,
     Transaction,
     _PipelineContext,
@@ -59,6 +60,7 @@ __all__ = [
     "ExplainOptions",
     "KeyedFixpointResult",
     "LocalSettings",
+    "OnCommitError",
     "PipeHandle",
     "Pipeline",
     "ReadPipeline",

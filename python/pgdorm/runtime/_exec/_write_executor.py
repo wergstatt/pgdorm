@@ -1,4 +1,5 @@
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from typing import ClassVar, Literal, overload
 
@@ -16,9 +17,22 @@ from pgdorm.model import (
     Table,
     xmin,
 )
-from pgdorm.query import Executable, func, select_expr, update
+from pgdorm.query import (
+    BoundQuery,
+    Delete,
+    Executable,
+    InsertFromSelect,
+    InsertMany,
+    Merge,
+    Returning,
+    Update,
+    WriteWithQuery,
+    func,
+    select_expr,
+    update,
+)
 from pgdorm.query import insert_many as build_insert_many
-from pgdorm.query._internal import prepare_copy_in
+from pgdorm.query._internal import prepare_copy_in, table_has_covered_unique_key
 from pgdorm.runtime._exec._exec_helpers import exec_compiled_affected, pick_one
 from pgdorm.runtime._exec._read_executor import _ReadExecutor
 from pgdorm.runtime._primitives import PgKeyValue, build_insert_stmt, build_update_stmt
@@ -33,26 +47,69 @@ def reject_temp_drop_copy_outside_tx(table: type[Table]) -> None:
         )
 
 
+_PK_SINGLE_ORIGINS = frozenset({"shortcut_update_by_pk", "optimistic_lock_update"})
+
+
+def _single_row_where(table: type[Table], pred: Expr[bool] | None) -> bool:
+    if pred is None:
+        return False
+    bound = set(pred._rust.equality_bound_columns(table.__pg_table__))
+    return bool(bound) and table_has_covered_unique_key(table, bound)
+
+
+def _is_multi_row_capable_dml(stmt: object) -> bool:
+    """Return True for DML that can mutate >1 row and needs atomic cardinality rollback."""
+    if isinstance(stmt, Returning):
+        return _is_multi_row_capable_dml(stmt._stmt)
+    if isinstance(stmt, BoundQuery):
+        return _is_multi_row_capable_dml(stmt._prepared._stmt)
+    if isinstance(stmt, Update):
+        if stmt._origin in _PK_SINGLE_ORIGINS:
+            return False
+        return bool(stmt._from_tables) or not _single_row_where(stmt._table, stmt._filter)
+    if isinstance(stmt, Delete):
+        return bool(stmt._using_tables) or not _single_row_where(stmt._table, stmt._filter)
+    return isinstance(stmt, (InsertMany, InsertFromSelect, Merge, WriteWithQuery))
+
+
 class _WriteExecutor(_ReadExecutor):
     """Read-write typed query execution mixin for `Pool` and `Transaction`."""
 
     __slots__ = ()
     _in_transaction: ClassVar[bool] = False
 
+    def _atomic_write_tx(self) -> AbstractAsyncContextManager[_WriteExecutor]:
+        raise NotImplementedError  # pragma: no cover - implemented on Pool and ScopedPool
+
+    async def _run_atomic_if_multi_dml[R](
+        self,
+        stmt: object,
+        exec_fn: Callable[[_WriteExecutor], Awaitable[R]],
+    ) -> R:
+        if self._in_transaction or not _is_multi_row_capable_dml(stmt):
+            return await exec_fn(self)
+        async with self._atomic_write_tx() as tx:
+            return await exec_fn(tx)
+
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
         return await self._exec_all(stmt)
 
     async def one[RetT](self, stmt: Executable[RetT]) -> RetT:
+        return await self._run_atomic_if_multi_dml(stmt, lambda ex: ex._exec_one_direct(stmt))
+
+    async def _exec_one_direct[RetT](self, stmt: Executable[RetT]) -> RetT:
         return pick_one(await self._exec_all(stmt))
 
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
-        return await self._exec_one_or_none(stmt)
+        return await self._run_atomic_if_multi_dml(stmt, lambda ex: ex._exec_one_or_none(stmt))
 
     async def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T:
-        return await self._exec_scalar(target)
+        return await self._run_atomic_if_multi_dml(target, lambda ex: ex._exec_scalar(target))
 
     async def scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> T | None:
-        return await self._exec_scalar_or_none(target)
+        return await self._run_atomic_if_multi_dml(
+            target, lambda ex: ex._exec_scalar_or_none(target)
+        )
 
     async def scalars[T](self, stmt: Executable[tuple[T]]) -> list[T]:
         return await self._exec_scalars(stmt)
@@ -63,12 +120,16 @@ class _WriteExecutor(_ReadExecutor):
     async def json_one(
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes:
-        return await self._exec_json(stmt, single_object=True, mode=mode)
+        return await self._run_atomic_if_multi_dml(
+            stmt, lambda ex: ex._exec_json(stmt, single_object=True, mode=mode)
+        )
 
     async def json_one_or_none(
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes | None:
-        return await self._exec_json_one_or_none(stmt, mode=mode)
+        return await self._run_atomic_if_multi_dml(
+            stmt, lambda ex: ex._exec_json_one_or_none(stmt, mode=mode)
+        )
 
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None:
         encoded = encode_notify_payload(payload)

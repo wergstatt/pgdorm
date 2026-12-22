@@ -123,7 +123,7 @@ class _DualPoolDirectMixin:
         parent: type[Table],
         specs: Sequence[tuple[str, PartitionBounds]],
         *,
-        if_not_exists: bool = False,
+        if_not_exists: bool = True,
     ) -> list[str]:
         return await self._direct.create_partitions(parent, specs, if_not_exists=if_not_exists)
 

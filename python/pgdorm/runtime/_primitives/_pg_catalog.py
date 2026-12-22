@@ -12,6 +12,7 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
     oid: Col[int] = pk()
     relname: Col[str] = col()
     relnamespace: Col[int] = col()
+    relpartbound: Col[str | None] = col()
 
 
 class PgExtension(Table, schema="pg_catalog", read_only=True):
