@@ -363,6 +363,7 @@ pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<Stri
         unique: spec.unique,
         nulls_not_distinct: spec.nulls_not_distinct,
         concurrently: spec.concurrently,
+        only: false,
         name: &spec.name,
         schema: Some(&spec.schema),
         table: &spec.table,

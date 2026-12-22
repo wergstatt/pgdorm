@@ -59,11 +59,21 @@ pub enum IrError {
     #[error(
         "pgdorm requires PostgreSQL 18+ (server_version_num >= {MIN_POSTGRES_VERSION}), \
          connected to PostgreSQL {ver} (server_version_num={actual}). \
-         Start a local PostgreSQL 19 container with: \
-         docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:19-alpine",
+         Upgrade the target server to PostgreSQL 18+ (or for local development, run `postgres:19-alpine`).",
         ver = format_pg_version(*actual)
     )]
     UnsupportedServerVersion { actual: u32 },
+
+    #[error(
+        "{kind} identifier {name:?} is {bytes} UTF-8 bytes, exceeding PostgreSQL's {max}-byte \
+         NAMELEN limit (PostgreSQL would silently truncate it)"
+    )]
+    IdentifierTooLong {
+        kind: &'static str,
+        name: String,
+        bytes: usize,
+        max: usize,
+    },
 
     #[error("invalid NUMERIC '{raw}': {reason}")]
     InvalidNumeric { raw: String, reason: &'static str },

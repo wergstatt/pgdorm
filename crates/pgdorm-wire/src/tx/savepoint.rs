@@ -23,6 +23,7 @@ pub(crate) fn set_local_setting_query(key: String, val: String) -> CompiledQuery
         op_tag: None,
         result_formats: Vec::new(),
         statement_timeout_ms: None,
+        is_retry_safe: false,
     }
 }
 
@@ -79,6 +80,7 @@ pub(crate) fn set_local_statement_timeout_query(ms: u64) -> CompiledQuery {
         op_tag: None,
         result_formats: Vec::new(),
         statement_timeout_ms: None,
+        is_retry_safe: false,
     }
 }
 
@@ -95,6 +97,7 @@ pub(crate) fn save_and_set_local_statement_timeout_query(ms: u64) -> CompiledQue
         op_tag: None,
         result_formats: Vec::new(),
         statement_timeout_ms: None,
+        is_retry_safe: false,
     }
 }
 
@@ -112,6 +115,7 @@ pub(crate) fn restore_local_statement_timeout_query() -> CompiledQuery {
         op_tag: None,
         result_formats: Vec::new(),
         statement_timeout_ms: None,
+        is_retry_safe: false,
     }
 }
 

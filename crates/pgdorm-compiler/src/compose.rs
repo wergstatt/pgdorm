@@ -101,7 +101,9 @@ pub(crate) fn write_set_op(w: &mut SqlWriter, stmt: &SetOpStmt) {
 pub fn compile_set_op(stmt: &SetOpStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     write_set_op(&mut w, stmt);
-    w.finish()
+    let mut q = w.finish();
+    q.is_retry_safe = crate::refs::is_set_op_retry_safe(stmt);
+    q
 }
 
 pub(crate) fn write_cte_def(
@@ -180,7 +182,9 @@ pub(crate) fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
 pub fn compile_with_ctes(stmt: &WithStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     write_with_ctes(&mut w, stmt);
-    w.finish()
+    let mut q = w.finish();
+    q.is_retry_safe = crate::refs::is_with_retry_safe(stmt);
+    q
 }
 
 /// Composable query AST emitted into a single `SqlWriter` with structural `$1..$N` numbering.

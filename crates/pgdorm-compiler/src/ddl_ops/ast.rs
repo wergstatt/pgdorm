@@ -254,6 +254,12 @@ pub enum DdlStmt {
         name: String,
         concurrently: bool,
     },
+    AttachIndexPartition {
+        schema: String,
+        parent_index: String,
+        child_schema: String,
+        child_index: String,
+    },
     RenameIndex {
         schema: String,
         old_name: String,

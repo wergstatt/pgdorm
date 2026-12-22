@@ -136,6 +136,7 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::ValidateConstraint { .. }
         | DdlStmt::CreateIndex { .. }
         | DdlStmt::DropIndex { .. }
+        | DdlStmt::AttachIndexPartition { .. }
         | DdlStmt::ReindexIndex { .. }
         | DdlStmt::RepackTable { .. }
         | DdlStmt::CreateCollation { .. }
@@ -165,6 +166,97 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
     }
 }
 
+fn validate_ddl_stmt(stmt: &DdlStmt) -> Result<(), pgdorm_ir::IrError> {
+    match stmt {
+        DdlStmt::CommentOnTable { comment, .. } | DdlStmt::CommentOnColumn { comment, .. } => {
+            pgdorm_ir::validate_opt_comment(comment.as_deref())
+        }
+        DdlStmt::CreatePartition { name, .. } => {
+            if name.len() > pgdorm_ir::PG_MAX_IDENT_BYTES {
+                return Err(pgdorm_ir::IrError::IdentifierTooLong {
+                    kind: "partition",
+                    name: name.clone(),
+                    bytes: name.len(),
+                    max: pgdorm_ir::PG_MAX_IDENT_BYTES,
+                });
+            }
+            Ok(())
+        }
+        DdlStmt::CreateIndex { opclasses, .. } => pgdorm_ir::validate_opclasses(opclasses),
+        DdlStmt::CreateTable { columns, .. } | DdlStmt::CreateTempScratch { columns, .. } => {
+            for col in columns {
+                if let Some(coll) = col.collation.as_deref() {
+                    pgdorm_ir::parse_collation_name(coll)?;
+                }
+            }
+            Ok(())
+        }
+        DdlStmt::AddColumn { column, .. } => {
+            if let Some(coll) = column.collation.as_deref() {
+                pgdorm_ir::parse_collation_name(coll)?;
+            }
+            Ok(())
+        }
+        DdlStmt::CreateCollation {
+            schema,
+            name,
+            provider,
+            locale,
+            ..
+        } => pgdorm_ir::validate_collation_def(schema, name, provider, locale),
+        DdlStmt::DropCollation { schema, name, .. } => {
+            if schema.trim().is_empty() || schema.contains('\0') {
+                return Err(pgdorm_ir::IrError::InvalidCollation {
+                    raw: schema.clone(),
+                });
+            }
+            if name.trim().is_empty() || name.contains('\0') {
+                return Err(pgdorm_ir::IrError::InvalidCollation { raw: name.clone() });
+            }
+            Ok(())
+        }
+        DdlStmt::CreateAppendOnlyTriggerFn {
+            schema,
+            function_name,
+            message,
+        } => {
+            security::validate_trigger_ident("schema", schema)?;
+            security::validate_trigger_ident("function_name", function_name)?;
+            security::validate_trigger_message(message)
+        }
+        DdlStmt::CreateAppendOnlyTrigger {
+            schema,
+            table,
+            name,
+            function_name,
+        } => {
+            security::validate_trigger_ident("schema", schema)?;
+            security::validate_trigger_ident("table", table)?;
+            security::validate_trigger_ident("trigger name", name)?;
+            security::validate_trigger_ident("function_name", function_name)
+        }
+        DdlStmt::DropTrigger {
+            schema,
+            table,
+            name,
+            ..
+        } => {
+            security::validate_trigger_ident("schema", schema)?;
+            security::validate_trigger_ident("table", table)?;
+            security::validate_trigger_ident("trigger name", name)
+        }
+        DdlStmt::DropFunction {
+            schema,
+            function_name,
+            ..
+        } => {
+            security::validate_trigger_ident("schema", schema)?;
+            security::validate_trigger_ident("function_name", function_name)
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Validate and compile any `DdlStmt`, returning `IrError` for invalid RBAC privileges or targets.
 pub fn compile_ddl_checked(stmt: &DdlStmt) -> Result<String, pgdorm_ir::IrError> {
     match stmt {
@@ -178,92 +270,10 @@ pub fn compile_ddl_checked(stmt: &DdlStmt) -> Result<String, pgdorm_ir::IrError>
         | DdlStmt::GrantSchemaSequences { .. }
         | DdlStmt::RevokeSchemaSequences { .. }
         | DdlStmt::AlterDefaultPrivileges { .. } => compile_rbac_ddl(stmt),
-        DdlStmt::CommentOnTable { comment, .. } | DdlStmt::CommentOnColumn { comment, .. } => {
-            pgdorm_ir::validate_opt_comment(comment.as_deref())?;
+        _ => {
+            validate_ddl_stmt(stmt)?;
             Ok(compile_ddl(stmt))
         }
-        DdlStmt::CreateIndex { opclasses, .. } => {
-            pgdorm_ir::validate_opclasses(opclasses)?;
-            Ok(compile_ddl(stmt))
-        }
-        DdlStmt::CreateTable { columns, .. } | DdlStmt::CreateTempScratch { columns, .. } => {
-            for col in columns {
-                if let Some(coll) = col.collation.as_deref() {
-                    pgdorm_ir::parse_collation_name(coll)?;
-                }
-            }
-            Ok(compile_ddl(stmt))
-        }
-        DdlStmt::AddColumn { column, .. } => {
-            if let Some(coll) = column.collation.as_deref() {
-                pgdorm_ir::parse_collation_name(coll)?;
-            }
-            Ok(compile_ddl(stmt))
-        }
-        DdlStmt::CreateCollation {
-            schema,
-            name,
-            provider,
-            locale,
-            ..
-        } => {
-            pgdorm_ir::validate_collation_def(schema, name, provider, locale)?;
-            Ok(compile_ddl(stmt))
-        }
-        DdlStmt::DropCollation { schema, name, .. } => {
-            if schema.trim().is_empty() || schema.contains('\0') {
-                return Err(pgdorm_ir::IrError::InvalidCollation {
-                    raw: schema.clone(),
-                });
-            }
-            if name.trim().is_empty() || name.contains('\0') {
-                return Err(pgdorm_ir::IrError::InvalidCollation { raw: name.clone() });
-            }
-            Ok(compile_ddl(stmt))
-        }
-        DdlStmt::CreateAppendOnlyTriggerFn {
-            schema,
-            function_name,
-            message,
-        } => {
-            security::validate_trigger_ident("schema", schema)?;
-            security::validate_trigger_ident("function_name", function_name)?;
-            security::validate_trigger_message(message)?;
-            Ok(compile_ddl(stmt))
-        }
-        DdlStmt::CreateAppendOnlyTrigger {
-            schema,
-            table,
-            name,
-            function_name,
-        } => {
-            security::validate_trigger_ident("schema", schema)?;
-            security::validate_trigger_ident("table", table)?;
-            security::validate_trigger_ident("trigger name", name)?;
-            security::validate_trigger_ident("function_name", function_name)?;
-            Ok(compile_ddl(stmt))
-        }
-        DdlStmt::DropTrigger {
-            schema,
-            table,
-            name,
-            ..
-        } => {
-            security::validate_trigger_ident("schema", schema)?;
-            security::validate_trigger_ident("table", table)?;
-            security::validate_trigger_ident("trigger name", name)?;
-            Ok(compile_ddl(stmt))
-        }
-        DdlStmt::DropFunction {
-            schema,
-            function_name,
-            ..
-        } => {
-            security::validate_trigger_ident("schema", schema)?;
-            security::validate_trigger_ident("function_name", function_name)?;
-            Ok(compile_ddl(stmt))
-        }
-        _ => Ok(compile_ddl(stmt)),
     }
 }
 

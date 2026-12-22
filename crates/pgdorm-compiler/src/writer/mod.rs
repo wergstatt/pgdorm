@@ -34,6 +34,7 @@ pub struct CompiledQuery {
     pub op_tag: Option<String>,
     pub result_formats: Vec<i16>,
     pub statement_timeout_ms: Option<u64>,
+    pub is_retry_safe: bool,
 }
 
 impl CompiledQuery {
@@ -57,6 +58,7 @@ impl CompiledQuery {
             op_tag: None,
             result_formats: Vec::new(),
             statement_timeout_ms: None,
+            is_retry_safe: false,
         }
     }
 

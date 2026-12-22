@@ -164,6 +164,7 @@ fn compiles_create_index_with_include_and_per_column_opclasses(
         unique: false,
         nulls_not_distinct: false,
         concurrently: true,
+        only: false,
         name: "ix_guest_gist",
         schema: Some("dorm"),
         table: "guest",
@@ -180,5 +181,88 @@ fn compiles_create_index_with_include_and_per_column_opclasses(
         checked_spec,
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_guest_gist\n  ON dorm.guest USING gist (last_name gist_trgm_ops, note DESC) INCLUDE (email)"
     );
+    Ok(())
+}
+
+#[test]
+fn partitioned_index_only_attach_and_partition_ident_limit() -> Result<(), pgdorm_ir::IrError> {
+    use pgdorm_compiler::ddl::{format_create_index_sql_checked, CreateIndexSqlSpec};
+    use pgdorm_compiler::ddl_ops::compile_ddl_checked;
+    use pgdorm_ir::{IndexMethod, IrError};
+
+    let only_sql = format_create_index_sql_checked(&CreateIndexSqlSpec {
+        unique: false,
+        nulls_not_distinct: false,
+        concurrently: false,
+        only: true,
+        name: "ix_event_parent",
+        schema: Some("dorm"),
+        table: "event",
+        cols: &["created_at".into()],
+        column_orders: &[],
+        where_sql: None,
+        method: &IndexMethod::Btree,
+        opclasses: &[],
+        include: &[],
+        exprs: &[],
+        storage_params: &[],
+    })?;
+    assert_eq!(
+        only_sql,
+        "CREATE INDEX IF NOT EXISTS ix_event_parent\n  ON ONLY dorm.event (created_at)"
+    );
+    assert!(matches!(
+        format_create_index_sql_checked(&CreateIndexSqlSpec {
+            unique: false,
+            nulls_not_distinct: false,
+            concurrently: true,
+            only: true,
+            name: "ix_bad",
+            schema: Some("dorm"),
+            table: "event",
+            cols: &["created_at".into()],
+            column_orders: &[],
+            where_sql: None,
+            method: &IndexMethod::Btree,
+            opclasses: &[],
+            include: &[],
+            exprs: &[],
+            storage_params: &[],
+        }),
+        Err(IrError::InvalidDdlExpression { .. })
+    ));
+
+    let attach_sql = compile_ddl_checked(&DdlStmt::AttachIndexPartition {
+        schema: "dorm".into(),
+        parent_index: "ix_event_parent".into(),
+        child_schema: "dorm".into(),
+        child_index: "ix_event_2026_01".into(),
+    })?;
+    assert_eq!(
+        attach_sql,
+        "ALTER INDEX dorm.ix_event_parent\n  ATTACH PARTITION dorm.ix_event_2026_01"
+    );
+
+    let long_part = "p".repeat(64);
+    assert!(matches!(
+        compile_ddl_checked(&DdlStmt::CreatePartition {
+            schema: Some("dorm".into()),
+            parent: "event".into(),
+            name: long_part,
+            for_values: Some("FROM ('2026-01-01') TO ('2026-02-01')".into()),
+            is_default: false,
+            if_not_exists: true,
+        }),
+        Err(IrError::IdentifierTooLong { bytes: 64, .. })
+    ));
+    let ok_part = compile_ddl_checked(&DdlStmt::CreatePartition {
+        schema: Some("dorm".into()),
+        parent: "event".into(),
+        name: "event_2026_01".into(),
+        for_values: Some("FROM ('2026-01-01') TO ('2026-02-01')".into()),
+        is_default: false,
+        if_not_exists: true,
+    })?;
+    assert!(ok_part.contains("CREATE TABLE IF NOT EXISTS dorm.event_2026_01"));
     Ok(())
 }

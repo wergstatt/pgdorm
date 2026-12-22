@@ -72,6 +72,7 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             unique: *unique,
             nulls_not_distinct: *nulls_not_distinct,
             concurrently: *concurrently,
+            only: false,
             name,
             schema: Some(schema),
             table,
@@ -84,6 +85,16 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             exprs: &[],
             storage_params: &[],
         }),
+        DdlStmt::AttachIndexPartition {
+            schema,
+            parent_index,
+            child_schema,
+            child_index,
+        } => format!(
+            "ALTER INDEX {}\n  ATTACH PARTITION {}",
+            qualify_table(Some(schema), parent_index),
+            qualify_table(Some(child_schema), child_index),
+        ),
         DdlStmt::DropIndex {
             schema,
             name,
@@ -229,6 +240,7 @@ pub struct CreateIndexSqlSpec<'a> {
     pub unique: bool,
     pub nulls_not_distinct: bool,
     pub concurrently: bool,
+    pub only: bool,
     pub name: &'a str,
     pub schema: Option<&'a str>,
     pub table: &'a str,
@@ -249,12 +261,13 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
     } else {
         ""
     };
+    let only = if spec.only { "ONLY " } else { "" };
     let using = match spec.method {
         pgdorm_ir::IndexMethod::Btree => String::new(),
         other => format!(" USING {}", other.as_sql()),
     };
     let mut sql = format!(
-        "CREATE {uniq}INDEX {conc}IF NOT EXISTS {}\n  ON {}{using} ({})",
+        "CREATE {uniq}INDEX {conc}IF NOT EXISTS {}\n  ON {only}{}{using} ({})",
         quote_ident(spec.name),
         qualify_table(spec.schema, spec.table),
         format_index_col_list(spec.cols, spec.column_orders, spec.exprs, spec.opclasses)
@@ -288,6 +301,11 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
 pub fn format_create_index_sql_checked(
     spec: &CreateIndexSqlSpec<'_>,
 ) -> Result<String, pgdorm_ir::IrError> {
+    if spec.only && spec.concurrently {
+        return Err(pgdorm_ir::IrError::InvalidDdlExpression {
+            reason: "CREATE INDEX ON ONLY cannot be combined with CONCURRENTLY".to_owned(),
+        });
+    }
     pgdorm_ir::validate_opclasses(spec.opclasses)?;
     Ok(format_create_index_sql(spec))
 }

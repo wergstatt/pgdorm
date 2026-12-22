@@ -60,6 +60,7 @@ pub fn wrap_server_json(
     out.op_tag = query.op_tag.clone();
     out.result_formats = vec![1];
     out.statement_timeout_ms = query.statement_timeout_ms;
+    out.is_retry_safe = query.is_retry_safe;
     Ok(out)
 }
 

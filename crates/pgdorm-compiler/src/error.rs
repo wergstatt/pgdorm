@@ -25,4 +25,7 @@ pub enum CompileError {
 
     #[error("invalid PostgreSQL operator: {raw:?}")]
     InvalidOperator { raw: String },
+
+    #[error("invalid ON CONFLICT clause: {reason}")]
+    InvalidOnConflict { reason: &'static str },
 }

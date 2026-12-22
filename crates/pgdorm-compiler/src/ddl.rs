@@ -411,6 +411,7 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
             unique: idx.unique,
             nulls_not_distinct: idx.nulls_not_distinct,
             concurrently: false,
+            only: false,
             name: &idx.name,
             schema: idx_schema,
             table: &table.name,

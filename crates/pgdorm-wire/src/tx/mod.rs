@@ -84,6 +84,7 @@ pub fn control_query(sql: String) -> CompiledQuery {
         op_tag: None,
         result_formats: Vec::new(),
         statement_timeout_ms: None,
+        is_retry_safe: false,
     }
 }
 
@@ -175,6 +176,7 @@ impl PgTx {
                     op_tag: None,
                     result_formats: Vec::new(),
                     statement_timeout_ms: None,
+                    is_retry_safe: false,
                 });
             }
         }

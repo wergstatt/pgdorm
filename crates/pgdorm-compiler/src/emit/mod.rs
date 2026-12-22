@@ -145,11 +145,34 @@ fn write_select_inner(w: &mut SqlWriter, stmt: &SelectStmt, force_qualify: bool,
     write_select_body(w, stmt, true, force_qualify, exists_one);
 }
 
+/// Validate `ON CONFLICT` clauses before emitting SQL (e.g., PG 19 `DO SELECT` requires
+/// both an explicit conflict target and a `RETURNING` clause).
+pub fn validate_on_conflict(
+    oc: &crate::ast::OnConflict,
+    has_returning: bool,
+) -> Result<(), crate::error::CompileError> {
+    if matches!(oc.action, crate::ast::OnConflictAction::DoSelect { .. }) {
+        if oc.target_columns.is_empty() {
+            return Err(crate::error::CompileError::InvalidOnConflict {
+                reason: "ON CONFLICT DO SELECT requires an explicit conflict target",
+            });
+        }
+        if !has_returning {
+            return Err(crate::error::CompileError::InvalidOnConflict {
+                reason: "ON CONFLICT DO SELECT requires a RETURNING clause",
+            });
+        }
+    }
+    Ok(())
+}
+
 pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     w.default_schema = stmt.schema.clone();
     write_select(&mut w, stmt);
-    w.finish()
+    let mut q = w.finish();
+    q.is_retry_safe = crate::refs::is_select_retry_safe(stmt);
+    q
 }
 
 /// Compile an idempotent `TypeTable` seed upsert (`INSERT ... VALUES ... ON CONFLICT DO UPDATE`).

@@ -13,7 +13,8 @@ mod tests;
 
 pub(crate) use map::{map_expr, map_query, map_select, AstMapper};
 pub(crate) use walk::{
-    walk_expr, walk_exprs, walk_opt_expr, walk_order_bys, walk_query, walk_select_clauses,
+    walk_expr, walk_exprs, walk_opt_expr, walk_order_bys, walk_query, walk_select,
+    walk_select_clauses,
 };
 
 /// Control decision returned by AST visitor callbacks.
