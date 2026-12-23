@@ -205,6 +205,7 @@ from pgdorm.query import (
     union_all,
     unnest,
     update,
+    update_many,
     with_,
 )
 from pgdorm.runtime import (
@@ -268,7 +269,8 @@ __all__ = [
     "string_agg", "subquery", "sum", "table_row", "to_jsonb", "to_svg_erd",
     "to_tsquery", "to_tsvector", "truncate", "ts_headline", "ts_rank",
     "ts_rank_cd", "tsvector_concat", "tuple_", "union", "union_all", "unnest", "update",
-    "updated_at", "uuidv4", "uuidv7", "websearch_to_tsquery", "with_", "xmax", "xmin",
+    "update_many", "updated_at", "uuidv4", "uuidv7", "websearch_to_tsquery", "with_", "xmax",
+    "xmin",
 ]
 # fmt: on
 __version__ = _engine_version()

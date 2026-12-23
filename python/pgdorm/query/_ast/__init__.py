@@ -34,6 +34,7 @@ from pgdorm.query._ast._dml_merge_resolve import (
     MergeSelectSource,
     MergeUnnestSource,
 )
+from pgdorm.query._ast._dml_update_many import update_many
 from pgdorm.query._ast._insert_select import (
     InsertFromSelect,
     InsertSourceQuery,
@@ -123,6 +124,7 @@ __all__ = [
     "union",
     "union_all",
     "update",
+    "update_many",
     "validate_do_select_returning",
     "validate_keyed_state_table",
     "with_",

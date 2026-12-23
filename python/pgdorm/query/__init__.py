@@ -37,6 +37,7 @@ from pgdorm.query._ast import (
     union,
     union_all,
     update,
+    update_many,
     with_,
 )
 from pgdorm.query._clauses import (
@@ -228,5 +229,6 @@ __all__ = [
     "union_all",
     "unnest",
     "update",
+    "update_many",
     "with_",
 ]

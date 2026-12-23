@@ -470,7 +470,7 @@ def test_query_internal_bridge_is_disjoint_from_public_query_facade() -> None:
     import pgdorm.query._internal as pqi
 
     assert set(pq.__all__).isdisjoint(pqi.__all__)
-    assert len(pq.__all__) == 114
+    assert len(pq.__all__) == 115
     for sym in (
         "compile_stage_batch",
         "compile_lock_table_batch",

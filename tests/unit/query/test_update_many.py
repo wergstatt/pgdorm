@@ -1,0 +1,150 @@
+"""Unit tests for constant-shape `pg.update_many()`."""
+
+from dataclasses import dataclass
+from typing import Any, cast
+
+import pytest
+
+import pgdorm as pg
+from tests.test_support.dorm import Guest, Room, Species, StageGuestFeed
+from tests.test_support.model_fixtures import DormBulletin, SoftDeleteNote
+
+pytestmark = pytest.mark.unit
+
+
+@dataclass(frozen=True, slots=True)
+class _GuestPointsDto:
+    guest_id: int
+    first_name: str
+    peanut_points: int
+
+
+def test_update_many_constant_shape_keys_stamps_and_default_filter() -> None:
+    g1 = Guest(guest_id=1, email="a@dorm.test", first_name="A", last_name="One", peanut_points=10)
+    g2 = Guest(guest_id=2, email="b@dorm.test", first_name="B", last_name="Two", peanut_points=20)
+    g3 = Guest(guest_id=3, email="c@dorm.test", first_name="C", last_name="Three", peanut_points=30)
+
+    c_small = pg.compile(
+        pg.update_many(Guest, [g1, g2], fields=(Guest.first_name, Guest.peanut_points))
+    )
+    c_larger = pg.compile(
+        pg.update_many(
+            Guest, [g1, g2, g3], fields=(Guest.first_name, Guest.peanut_points, Guest.first_name)
+        )
+    )
+    assert c_small.sql == c_larger.sql
+    assert c_small.shape_hash == c_larger.shape_hash
+    assert "FROM unnest(" in c_small.sql
+    assert "guest.guest_id = _u.guest_id" in c_small.sql
+
+    # Explicit single-column unique key and composite UNIQUE key.
+    c_email = pg.compile(
+        pg.update_many(Guest, [g1], key=Guest.email, fields=(Guest.peanut_points,))
+    )
+    assert "guest.email = _u.email" in c_email.sql
+
+    c_comp = pg.compile(
+        pg.update_many(
+            Room,
+            [{"dormitory_id": 1, "number": "101", "out_of_service": True}],
+            key=(Room.dormitory_id, Room.number),
+            fields=(Room.out_of_service,),
+            by_name=True,
+        )
+    )
+    assert "room.dormitory_id = _u.dormitory_id" in c_comp.sql
+    assert "room.number = _u.number" in c_comp.sql
+
+    # by_name=True accepts dataclass DTOs and mappings alike.
+    c_dto = pg.compile(
+        pg.update_many(
+            Guest,
+            [_GuestPointsDto(guest_id=1, first_name="Kofi", peanut_points=99)],
+            fields=(Guest.first_name, Guest.peanut_points),
+            by_name=True,
+        ).returning(Guest.guest_id, Guest.peanut_points)
+    )
+    assert "RETURNING desk.guest.guest_id" in c_dto.sql or "RETURNING guest.guest_id" in c_dto.sql
+
+    # Honors pg.updated_at(ignore=...) and Table.__default_filter__.
+    b_row = DormBulletin(dorm_bulletin_id=1, slug="b1", title="T", view_count=5)
+    c_ignored = pg.compile(pg.update_many(DormBulletin, [b_row], fields=(DormBulletin.view_count,)))
+    assert "updated_at = now()" not in c_ignored.sql
+    c_stamped = pg.compile(pg.update_many(DormBulletin, [b_row], fields=(DormBulletin.title,)))
+    assert "updated_at = now()" in c_stamped.sql
+
+    note = SoftDeleteNote(soft_delete_note_id=1, body="updated")
+    c_scoped = pg.compile(pg.update_many(SoftDeleteNote, [note], fields=(SoftDeleteNote.body,)))
+    assert "deleted_at IS NULL" in c_scoped.sql
+    c_unfiltered = pg.compile(
+        pg.update_many(SoftDeleteNote, [note], fields=(SoftDeleteNote.body,)).unfiltered(
+            reason="admin_audit"
+        )
+    )
+    assert "deleted_at IS NULL" not in c_unfiltered.sql
+
+
+def test_update_many_validation_and_guardrails() -> None:
+    g1 = Guest(guest_id=1, email="a@dorm.test", first_name="A", last_name="One")
+
+    with pytest.raises(TypeError, match="expects a sequence of rows"):
+        pg.update_many(Guest, cast(Any, "not_rows"), fields=(Guest.first_name,))
+    with pytest.raises(pg.QueryBuildError, match="requires at least one row"):
+        pg.update_many(Guest, [], fields=(Guest.first_name,))
+    with pytest.raises(TypeError, match="expects Guest instances"):
+        pg.update_many(Guest, cast(Any, [{"guest_id": 1}]), fields=(Guest.first_name,))
+
+    with pytest.raises(TypeError, match="not raw strings"):
+        pg.update_many(Guest, [g1], fields=cast(Any, ("first_name",)))
+    with pytest.raises(TypeError, match="expects Col descriptors"):
+        pg.update_many(Guest, [g1], fields=cast(Any, (123,)))
+    with pytest.raises(TypeError, match="expects a sequence of Col descriptors"):
+        pg.update_many(Guest, [g1], fields=cast(Any, "first_name"))
+    with pytest.raises(pg.QueryBuildError, match="requires at least one column"):
+        pg.update_many(Guest, [g1], fields=())
+    with pytest.raises(pg.QueryBuildError, match="does not accept aliased columns"):
+        pg.update_many(Guest, [g1], fields=(Guest.alias("g").first_name,))
+    with pytest.raises(pg.QueryBuildError, match="does not belong to Guest"):
+        pg.update_many(Guest, [g1], fields=(Room.number,))
+    with pytest.raises(pg.QueryBuildError, match="cannot update join key column"):
+        pg.update_many(Guest, [g1], fields=(Guest.guest_id,))
+    with pytest.raises(pg.QueryBuildError, match="cannot bind array column"):
+        pg.update_many(
+            Room,
+            [{"room_id": 1, "amenities": ["spa"]}],
+            fields=(Room.amenities,),
+            by_name=True,
+        )
+
+    # Key validation: missing PK, invalid key types, empty/duplicate/non-unique keys.
+    feed = StageGuestFeed(
+        email="a@b.test", first_name="A", last_name="B", species_type_id=Species.SAVANNA
+    )
+    with pytest.raises(pg.QueryBuildError, match="has no primary key"):
+        pg.update_many(StageGuestFeed, [feed], fields=(StageGuestFeed.first_name,))
+    with pytest.raises(TypeError, match="expects a Col or sequence of Cols"):
+        pg.update_many(Guest, [g1], key=cast(Any, "guest_id"), fields=(Guest.first_name,))
+    with pytest.raises(pg.QueryBuildError, match="requires at least one key column"):
+        pg.update_many(Guest, [g1], key=(), fields=(Guest.first_name,))
+    with pytest.raises(pg.QueryBuildError, match="Duplicate column"):
+        pg.update_many(
+            Guest, [g1], key=(Guest.guest_id, Guest.guest_id), fields=(Guest.first_name,)
+        )
+    with pytest.raises(pg.JoinLintError, match="not a primary key or UNIQUE"):
+        pg.update_many(Guest, [g1], key=Guest.first_name, fields=(Guest.last_name,))
+
+    # Missing attributes/keys and NULL for key or non-nullable column.
+    g_no_id = Guest(email="a@dorm.test", first_name="A", last_name="One")
+    with pytest.raises(pg.QueryBuildError, match="received None for key column"):
+        pg.update_many(Guest, [g_no_id], fields=(Guest.first_name,))
+    with pytest.raises(pg.QueryBuildError, match="missing required key/field"):
+        pg.update_many(Guest, [{"guest_id": 1}], fields=(Guest.first_name,), by_name=True)
+    with pytest.raises(pg.QueryBuildError, match="missing attribute"):
+        pg.update_many(Guest, [object()], fields=(Guest.first_name,), by_name=True)
+    with pytest.raises(pg.QueryBuildError, match="received None for non-nullable column"):
+        pg.update_many(
+            Guest,
+            [{"guest_id": 1, "first_name": None}],
+            fields=(Guest.first_name,),
+            by_name=True,
+        )

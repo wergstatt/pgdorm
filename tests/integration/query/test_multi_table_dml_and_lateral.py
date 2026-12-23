@@ -311,3 +311,36 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
         )
     )
     assert op_rows == [(Decimal(10),)]
+
+    # (f) Constant-shape pg.update_many() compiling to UPDATE ... FROM UNNEST
+    guests = await dorm_db.all(pg.select(Guest).order_by(Guest.guest_id.asc()))
+    updates_2 = [
+        {"guest_id": guests[0].guest_id, "peanut_points": 55},
+        {"guest_id": guests[1].guest_id, "peanut_points": 77},
+    ]
+    stmt_2 = pg.update_many(
+        Guest, updates_2, fields=(Guest.peanut_points,), by_name=True
+    ).returning(Guest.guest_id, Guest.peanut_points)
+    returned = await dorm_db.all(stmt_2)
+    assert sorted(returned) == [
+        (guests[0].guest_id, 55),
+        (guests[1].guest_id, 77),
+    ]
+    # Updating via Table instances with a different row count shares the exact same SQL shape.
+    g0 = await dorm_db.get(Guest, guests[0].guest_id)
+    assert g0 is not None
+    g0.peanut_points = 88
+    stmt_1 = pg.update_many(Guest, [g0], fields=(Guest.peanut_points,))
+    assert (
+        pg.compile(stmt_1).shape_hash
+        == pg.compile(
+            pg.update_many(Guest, updates_2, fields=(Guest.peanut_points,), by_name=True)
+        ).shape_hash
+    )
+    assert await dorm_db.execute(stmt_1) == 1
+    assert (
+        await dorm_db.scalar(
+            pg.select(Guest).columns(Guest.peanut_points).where(Guest.guest_id == g0.guest_id)
+        )
+        == 88
+    )
