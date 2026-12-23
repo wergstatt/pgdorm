@@ -27,6 +27,7 @@ from pgdorm.query import (
     Returning,
     Update,
     WriteWithQuery,
+    delete,
     func,
     select_expr,
     update,
@@ -322,8 +323,9 @@ class _WriteExecutor(_ReadExecutor):
         """Bulk-load rows via PostgreSQL `COPY FROM STDIN` (binary PGCOPY with text fallback)."""
         return await self._exec_copy_in(table, rows, by_name=by_name, exclude=exclude)
 
-    async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T:
-        """Apply a `Patch[T]` guarded by PostgreSQL `xmin` optimistic concurrency in 1 RTT (E9)."""
+    def _versioned_xmin_pred[T: Table](
+        self, instance: T, *, op: str
+    ) -> tuple[type[T], int, Expr[bool]]:
         cls = type(instance)
         if not cls.__pg_optimistic_lock__:
             raise SchemaLintError(
@@ -333,7 +335,7 @@ class _WriteExecutor(_ReadExecutor):
         expected_xmin = instance.xmin
         if expected_xmin is None:
             raise OptimisticLockError(
-                f"Cannot run update_versioned on {cls.__name__} without a hydrated xmin token"
+                f"Cannot run {op} on {cls.__name__} without a hydrated xmin token"
             )
         pk_cols = [c for c in cls.__pg_columns__.values() if c.primary_key]
         pred: Expr[bool] = Expr((xmin(cls) == expected_xmin)._rust.with_origin("optimistic_lock"))
@@ -344,6 +346,11 @@ class _WriteExecutor(_ReadExecutor):
                 )
             )
             pred = pred & pk_eq
+        return cls, expected_xmin, pred
+
+    async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T:
+        """Apply a `Patch[T]` guarded by PostgreSQL `xmin` optimistic concurrency in 1 RTT (E9)."""
+        cls, expected_xmin, pred = self._versioned_xmin_pred(instance, op="update_versioned")
         stmt = replace(update(cls), _origin="optimistic_lock_update").patch(patch).where(pred)
         rows = await self.all(stmt.returning(cls))
         if not rows:
@@ -351,6 +358,15 @@ class _WriteExecutor(_ReadExecutor):
                 f"Concurrent modification detected on {cls.__name__} (stale xmin={expected_xmin})"
             )
         return rows[0]
+
+    async def delete_versioned[T: Table](self, instance: T) -> None:
+        """Delete an `optimistic_lock=True` row guarded by PostgreSQL `xmin` in 1 RTT."""
+        cls, expected_xmin, pred = self._versioned_xmin_pred(instance, op="delete_versioned")
+        affected = await self.execute(delete(cls).where(pred))
+        if affected == 0:
+            raise OptimisticLockError(
+                f"Concurrent modification detected on {cls.__name__} (stale xmin={expected_xmin})"
+            )
 
     async def _execute_ddl(self, ddl: RustCompiledDdl) -> None:
         self._ensure_open()

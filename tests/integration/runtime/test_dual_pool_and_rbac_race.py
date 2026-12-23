@@ -183,6 +183,9 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         assert note_v2.message == "v2"
         with pytest.raises(pg.OptimisticLockError):
             await dual.update_versioned(note, pg.Patch(FrontDeskNote, message="stale"))
+        with pytest.raises(pg.OptimisticLockError):
+            await dual.delete_versioned(note)
+        await dual.delete_versioned(note_v2)
 
         # read_only / transaction / read_transaction / retry_transaction / explain / trace
         ro = dual.read_only()

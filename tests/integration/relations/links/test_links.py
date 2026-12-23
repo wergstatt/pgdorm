@@ -194,6 +194,18 @@ async def test_typed_projections_and_xmin_optimistic_locking(
             pg.Patch(Region, name="Updated"),
         )
 
+    # Symmetric delete_versioned(instance): stale xmin fails, current xmin deletes in 1 RTT
+    with pytest.raises(pg.OptimisticLockError, match="without a hydrated xmin"):
+        await dorm_db.delete_versioned(FrontDeskNote(dormitory_id=dorm_id, message="Unsaved"))
+    with pytest.raises(pg.SchemaLintError, match="optimistic_lock=True"):
+        await dorm_db.delete_versioned(Region(region_id=1, code="EUR", name="Europe"))
+    with pytest.raises(pg.OptimisticLockError, match="Concurrent modification"):
+        await dorm_db.delete_versioned(ada_fresh)
+    async with dorm_db.trace() as tr_del:
+        await dorm_db.delete_versioned(ada_v2)
+    assert tr_del.rtts == 1
+    assert await dorm_db.get(FrontDeskNote, ada_v2.front_desk_note_id) is None
+
 
 async def test_booking_guests_link_many_guests_to_many_bookings(dorm_db: TestDB) -> None:
     seed = await seed_full_dorm(dorm_db)

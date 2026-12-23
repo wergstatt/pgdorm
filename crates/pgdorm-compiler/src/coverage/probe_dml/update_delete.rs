@@ -128,7 +128,24 @@ pub(crate) fn collect_delete_probe(
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
 ) {
-    push_dml_match_branches(catalog, &stmt.table, "DELETE");
+    let is_opt_lock = stmt
+        .filter
+        .as_ref()
+        .is_some_and(|e| expr_has_origin(e, &|o| matches!(o, ExprOrigin::OptimisticLock)));
+    let is_shortcut_pk = !is_opt_lock
+        && stmt
+            .filter
+            .as_ref()
+            .is_some_and(|e| expr_has_origin(e, &|o| matches!(o, ExprOrigin::ShortcutPkMatch)));
+    if is_opt_lock {
+        push_optimistic_lock_branches(catalog, &stmt.table);
+    } else if is_shortcut_pk {
+        catalog.with_provenance(Some("shortcut_delete_by_pk".to_owned()), None, |catalog| {
+            push_dml_match_branches(catalog, &stmt.table, "DELETE");
+        });
+    } else {
+        push_dml_match_branches(catalog, &stmt.table, "DELETE");
+    }
     let qualify = !stmt.using.is_empty() || stmt.table_alias.is_some();
     let mut env = NullabilityEnv::for_table(
         schema,
@@ -137,6 +154,17 @@ pub(crate) fn collect_delete_probe(
         stmt.table_alias.as_deref(),
     );
     register_from_tables(&mut env, &stmt.using, &plan.active_ctes);
+    let effective_filter = stmt.filter.as_ref().and_then(|f| {
+        if is_opt_lock {
+            strip_annotated_origin(f, &|o| {
+                matches!(o, ExprOrigin::OptimisticLock | ExprOrigin::ShortcutPkMatch)
+            })
+        } else if is_shortcut_pk {
+            strip_annotated_origin(f, &|o| matches!(o, ExprOrigin::ShortcutPkMatch))
+        } else {
+            Some(f.clone())
+        }
+    });
     let mut stage = StageProbes::default();
     {
         let mut ctx = ExtractCtx {
@@ -146,7 +174,7 @@ pub(crate) fn collect_delete_probe(
             catalog,
             stage: &mut stage,
         };
-        if let Some(filter) = &stmt.filter {
+        if let Some(filter) = &effective_filter {
             extract_clause_branches(
                 filter,
                 (SqlBranchKind::WhereClause, SqlBranchKind::WherePredicate),

@@ -25,7 +25,7 @@ __all__ = [
 ]
 
 EXEC_WRITE_METHODS: frozenset[str] = frozenset(
-    {"insert", "insert_many", "update", "update_versioned", "delete", "stage"}
+    {"insert", "insert_many", "update", "update_versioned", "delete", "delete_versioned", "stage"}
 )
 EXEC_READ_METHODS: frozenset[str] = frozenset({"get", "exists"})
 _TABLE_WRAPPERS: frozenset[str] = frozenset(

@@ -1,8 +1,8 @@
 //! Transparent AST provenance and shortcut enum round-trip tests.
 
 use pgdorm_compiler::{
-    compile_coverage_probe, compile_select, finalize_probe_hits, BinOp, DmlOrigin, Expr,
-    ExprOrigin, JoinClause, JoinCondition, JoinKind, JoinOrigin, QueryAst, ReturningItem,
+    compile_coverage_probe, compile_select, finalize_probe_hits, BinOp, DeleteStmt, DmlOrigin,
+    Expr, ExprOrigin, JoinClause, JoinCondition, JoinKind, JoinOrigin, QueryAst, ReturningItem,
     SelectItem, SetOpKind, SetOpStmt, SqlBranchKind, TableFilterKind, UpdateStmt, UpdateValue,
 };
 use pgdorm_ir::{PgType, Value};
@@ -146,6 +146,50 @@ fn transparent_ast_provenance_seek_table_filter_and_dml() {
     assert_eq!(
         finalize_probe_hits(&p_opt, &[], Some(0), None),
         vec![false, true]
+    );
+
+    // 5) Symmetric OptimisticLock & ShortcutPkMatch DELETE provenance stripping.
+    let del_opt = DeleteStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        table_alias: None,
+        using: vec![],
+        filter: Some(Expr::Annotated {
+            expr: Box::new(Expr::Binary {
+                left: Box::new(eq_i32(col(None, "xmin"), 123)),
+                op: BinOp::And,
+                right: Box::new(eq_i32(col(None, "room_id"), 1)),
+            }),
+            origin: ExprOrigin::OptimisticLock,
+        }),
+        returning: vec![],
+        tag: None,
+    };
+    let p_del_opt = compile_coverage_probe(&QueryAst::Delete(Box::new(del_opt)), &schema).unwrap();
+    assert_eq!(p_del_opt.branches.len(), 2, "{:?}", p_del_opt.branches);
+    assert_eq!(p_del_opt.branches[0].kind, SqlBranchKind::OptimisticLock);
+    assert_eq!(
+        p_del_opt.branches[0].origin.as_deref(),
+        Some("optimistic_lock")
+    );
+
+    let del_pk = DeleteStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        table_alias: None,
+        using: vec![],
+        filter: Some(Expr::Annotated {
+            expr: Box::new(eq_i32(col(None, "room_id"), 1)),
+            origin: ExprOrigin::ShortcutPkMatch,
+        }),
+        returning: vec![],
+        tag: None,
+    };
+    let p_del_pk = compile_coverage_probe(&QueryAst::Delete(Box::new(del_pk)), &schema).unwrap();
+    assert_eq!(p_del_pk.branches.len(), 2, "{:?}", p_del_pk.branches);
+    assert_eq!(
+        p_del_pk.branches[0].origin.as_deref(),
+        Some("shortcut_delete_by_pk")
     );
 }
 

@@ -335,6 +335,9 @@ class DualPool(_DualPoolDirectMixin):
     async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T:
         return await self._tx.update_versioned(instance, patch)
 
+    async def delete_versioned[T: Table](self, instance: T) -> None:
+        await self._tx.delete_versioned(instance)
+
     def read_only(self) -> ReadPool:
         """Return a zero-copy `ReadPool` view sharing the transaction-pooled `tx` pool."""
         return self._tx.read_only()

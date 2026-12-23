@@ -219,11 +219,14 @@ async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
         with pytest.raises(pg.NoResultError):
             await dorm_db.update(-999, pg.Patch(Guest, peanut_points=100), tag="sc.upd")
 
-        # 2. update_versioned: emits OPTIMISTIC_LOCK (matched + conflict).
+        # 2. update_versioned & delete_versioned: emit OPTIMISTIC_LOCK (matched + conflict).
         fresh = await dorm_db.update_versioned(note, pg.Patch(FrontDeskNote, message="Updated"))
         with pytest.raises(pg.OptimisticLockError):
             await dorm_db.update_versioned(note, pg.Patch(FrontDeskNote, message="Stale"))
         assert fresh.message == "Updated"
+        with pytest.raises(pg.OptimisticLockError):
+            await dorm_db.delete_versioned(note)
+        await dorm_db.delete_versioned(fresh)
 
         # 3. STI CleaningTask rolls discriminator into a single table-scoped rollup entry.
         await dorm_db.all(pg.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sti.q1"))
@@ -244,8 +247,8 @@ async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
         for q in report.queries
         if any(b.kind is SqlBranchKind.OPTIMISTIC_LOCK for b in q.branches)
     ]
-    assert len(opt_queries) == 1
-    assert opt_queries[0].covered_count == opt_queries[0].total_count == 2
+    assert len(opt_queries) == 2
+    assert all(q.covered_count == q.total_count == 2 for q in opt_queries)
 
     rollup_q = by_tag["table_filter:ops.task:sti_discriminator"]
     assert rollup_q.covered_count == rollup_q.total_count == 2
