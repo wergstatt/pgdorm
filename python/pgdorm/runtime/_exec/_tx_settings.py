@@ -1,5 +1,6 @@
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from typing import Protocol
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPool, RustSession, RustTx
@@ -17,6 +18,23 @@ class LocalSettings(Protocol):
     def items(self) -> Iterable[tuple[str | SettingBase, SettingValue]]: ...
 
 
+_TX_TIMEOUT_FIELDS: tuple[str, ...] = (
+    "statement_timeout",
+    "lock_timeout",
+    "idle_in_transaction_session_timeout",
+)
+
+
+def _format_tx_timeout(value: timedelta | None, name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, timedelta):
+        raise TypeError(f"{name} must be a datetime.timedelta, got {type(value).__name__}")
+    if value <= timedelta(0):
+        raise ValueError(f"{name} must be > 0, got {value!r}")
+    return f"{max(1, round(value.total_seconds() * 1000))}ms"
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TxOptions:
     """Transaction options for `Pool.transaction`, `read_transaction`, and `retry_transaction`."""
@@ -27,6 +45,9 @@ class TxOptions:
     local_settings: LocalSettings | None = None
     max_savepoints: int = 64
     role: Role | None = None
+    statement_timeout: timedelta | None = None
+    lock_timeout: timedelta | None = None
+    idle_in_transaction_session_timeout: timedelta | None = None
 
     def __post_init__(self) -> None:
         _require_opt_enum(self.isolation, IsolationLevel, param="isolation")
@@ -40,6 +61,17 @@ class TxOptions:
             or self.max_savepoints < 0
         ):
             raise ValueError(f"max_savepoints must be >= 0, got {self.max_savepoints!r}")
+        for field_name in _TX_TIMEOUT_FIELDS:
+            _format_tx_timeout(getattr(self, field_name), field_name)
+
+
+def tx_timeout_pairs(options: TxOptions) -> tuple[tuple[str, str], ...]:
+    pairs: list[tuple[str, str]] = []
+    for field_name in _TX_TIMEOUT_FIELDS:
+        formatted = _format_tx_timeout(getattr(options, field_name), field_name)
+        if formatted is not None:
+            pairs.append((field_name, formatted))
+    return tuple(pairs)
 
 
 _DEFAULT_TX_OPTIONS = TxOptions()
@@ -165,10 +197,26 @@ def validate_role(role: object) -> Role:
     return role
 
 
+def _check_timeout_conflicts(
+    pairs: Sequence[tuple[str, str]],
+    timeouts: Sequence[tuple[str, str]],
+) -> None:
+    if not timeouts:
+        return
+    timeout_keys = {k for k, _ in timeouts}
+    for key, _ in pairs:
+        low = key.strip().lower()
+        if low in timeout_keys:
+            raise ValueError(
+                f"Cannot combine TxOptions.{low}=... with a {low!r} entry in local_settings."
+            )
+
+
 def prepare_tx_settings(
     local_settings: LocalSettings | None,
     *,
     role: Role | None = None,
+    timeouts: Sequence[tuple[str, str]] = (),
 ) -> _NormalizedSettings | None:
     pairs = _normalize_local_settings(local_settings) or []
     for key, _ in pairs:
@@ -180,6 +228,8 @@ def prepare_tx_settings(
             raise ValueError(
                 "Cannot combine role=... with a 'role' entry in local_settings; pass role= alone."
             )
+    _check_timeout_conflicts(pairs, timeouts)
+    pairs = [*pairs, *timeouts]
     if role is None:
         return _NormalizedSettings(tuple(pairs)) if pairs else None
     validated = validate_role(role)
@@ -199,20 +249,21 @@ def prepare_tx_settings(
 def merge_scoped_settings(
     base: tuple[tuple[str, str], ...],
     extra: LocalSettings | None,
+    *,
+    timeouts: Sequence[tuple[str, str]] = (),
 ) -> _NormalizedSettings:
-    if extra is None:
-        return _NormalizedSettings(base)
-    extra_pairs = _normalize_local_settings(extra)
-    if not extra_pairs:
-        return _NormalizedSettings(base)
+    extra_pairs = _normalize_local_settings(extra) or []
     for key, _ in extra_pairs:
         if key.strip().lower() == "role":
             raise ValueError(
                 "Cannot override 'role' inside a role-scoped pool view; "
                 "call pool.as_role(...) on the root Pool instead."
             )
+    _check_timeout_conflicts(extra_pairs, timeouts)
+    if not extra_pairs and not timeouts:
+        return _NormalizedSettings(base)
     merged: dict[str, tuple[str, str]] = {k.lower(): (k, v) for k, v in base}
-    for key, val in extra_pairs:
+    for key, val in (*extra_pairs, *timeouts):
         merged[key.lower()] = (key, val)
     return _NormalizedSettings(tuple(merged.values()))
 
@@ -230,7 +281,9 @@ def prepare_scoped_tx_options(
             "Cannot override 'role' inside a role-scoped pool view; "
             "call pool.as_role(...) on the root Pool instead."
         )
-    merged = merge_scoped_settings(base_settings, resolved.local_settings)
+    merged = merge_scoped_settings(
+        base_settings, resolved.local_settings, timeouts=tx_timeout_pairs(resolved)
+    )
     return replace(resolved, local_settings=merged, role=None)
 
 

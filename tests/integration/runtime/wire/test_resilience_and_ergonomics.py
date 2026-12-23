@@ -1,5 +1,5 @@
 import asyncio
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -215,6 +215,28 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
         assert after_stats.wall_us_total >= before_stats.wall_us_total
         assert after_stats.wall_us_total > 0
         assert after_stats.rtts_total >= before_stats.rtts_total + 2
+
+        # 4. Typed TxOptions timeouts fuse into BEGIN + set_config in 0 extra RTTs
+        async with (
+            lru_pool.trace() as tr_tx,
+            lru_pool.transaction(
+                pg.TxOptions(
+                    statement_timeout=timedelta(seconds=10),
+                    lock_timeout=timedelta(seconds=2),
+                    idle_in_transaction_session_timeout=timedelta(seconds=5),
+                )
+            ) as tx,
+        ):
+            row = await tx.one(
+                pg.select_expr(
+                    pg.func("current_setting", "statement_timeout"),
+                    pg.func("current_setting", "lock_timeout"),
+                    pg.func("current_setting", "idle_in_transaction_session_timeout"),
+                )
+            )
+        assert row == ("10s", "2s", "5s")
+        # 1 RTT for fused BEGIN+set_config+SELECT, 1 RTT for COMMIT
+        assert tr_tx.rtts == 2
     finally:
         await lru_pool.close()
 

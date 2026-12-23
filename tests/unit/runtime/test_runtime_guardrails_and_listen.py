@@ -265,6 +265,63 @@ def test_tx_deferrable_guardrail() -> None:
     )
     assert valid._options.deferrable is True
 
+    # Typed TxOptions timeout validation, formatting, conflict detection, and scoped merging
+    for field_name in (
+        "statement_timeout",
+        "lock_timeout",
+        "idle_in_transaction_session_timeout",
+    ):
+        for bad_type in (10, 1.5, "10s", True):
+            with pytest.raises(TypeError, match=f"{field_name} must be a datetime\\.timedelta"):
+                TxOptions(**{field_name: bad_type})  # ty: ignore[invalid-argument-type]
+        for bad_val in (timedelta(0), timedelta(milliseconds=-1)):
+            with pytest.raises(ValueError, match=f"{field_name} must be > 0"):
+                TxOptions(**{field_name: bad_val})  # ty: ignore[invalid-argument-type]
+
+    timed = TxOptions(
+        statement_timeout=timedelta(seconds=10),
+        lock_timeout=timedelta(microseconds=200),
+        idle_in_transaction_session_timeout=timedelta(seconds=5),
+    )
+    ctx_timed = tx_ctx(
+        object(),  # ty: ignore[invalid-argument-type]
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+        options=timed,
+    )
+    assert ctx_timed._local_settings == [
+        ("statement_timeout", "10000ms"),
+        ("lock_timeout", "1ms"),
+        ("idle_in_transaction_session_timeout", "5000ms"),
+    ]
+
+    with pytest.raises(ValueError, match="Cannot combine TxOptions\\.statement_timeout"):
+        tx_ctx(
+            object(),  # ty: ignore[invalid-argument-type]
+            search_path=None,
+            pool_mode=PoolMode.DIRECT,
+            options=TxOptions(
+                statement_timeout=timedelta(seconds=2),
+                local_settings={"statement_timeout": "1s"},
+            ),
+        )
+
+    scoped_opts = tx_settings_mod.prepare_scoped_tx_options(
+        (("role", "app_reader"), ("lock_timeout", "500ms")),
+        TxOptions(lock_timeout=timedelta(seconds=3), local_settings={"app.k": "v"}),
+    )
+    assert scoped_opts.local_settings is not None
+    assert list(scoped_opts.local_settings.items()) == [
+        ("role", "app_reader"),
+        ("lock_timeout", "3000ms"),
+        ("app.k", "v"),
+    ]
+    with pytest.raises(ValueError, match="Cannot combine TxOptions\\.lock_timeout"):
+        tx_settings_mod.prepare_scoped_tx_options(
+            (("role", "app_reader"),),
+            TxOptions(lock_timeout=timedelta(seconds=3), local_settings={"lock_timeout": "1s"}),
+        )
+
 
 def test_trace_module_is_lazily_imported_on_startup() -> None:
     import inspect

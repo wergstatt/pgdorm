@@ -28,6 +28,7 @@ from pgdorm.runtime._exec._tx_settings import (
     extract_active_role,
     prepare_tx_settings,
     run_explain_compiled,
+    tx_timeout_pairs,
 )
 from pgdorm.runtime._exec._write_executor import _WriteExecutor
 from pgdorm.runtime._primitives import (
@@ -370,7 +371,9 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
                 options.local_settings
             )
         else:
-            prepared = prepare_tx_settings(options.local_settings, role=options.role)
+            prepared = prepare_tx_settings(
+                options.local_settings, role=options.role, timeouts=tx_timeout_pairs(options)
+            )
             self._local_settings = _normalize_local_settings(prepared)
         self._rust_tx: RustTx | None = None
         self._tx: ReadTransaction | None = None
