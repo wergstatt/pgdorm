@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `fts_jsonpath_and_dml`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 12
+-- round trips: 13
 
 -- flush · 1 RTT
 -- [1] → 2 rows
@@ -9,6 +9,13 @@ SELECT title, ts_rank(to_tsvector(cast($1 AS REGCONFIG), body), websearch_to_tsq
 FROM desk.guest_review
 WHERE to_tsvector(cast($7 AS REGCONFIG), body) @@ websearch_to_tsquery(cast($8 AS REGCONFIG), $9) OR to_tsvector(cast($10 AS REGCONFIG), body) @@ plainto_tsquery(cast($11 AS REGCONFIG), $12) OR to_tsvector(cast($13 AS REGCONFIG), body) @@ to_tsquery(cast($14 AS REGCONFIG), $15)
 ORDER BY ts_rank(to_tsvector(cast($16 AS REGCONFIG), body), websearch_to_tsquery(cast($17 AS REGCONFIG), $18)) DESC, guest_review_id ASC
+
+-- flush · 1 RTT
+-- [1] → 2 rows
+SELECT concat($1, title, $2) AS label, ts_rank(tsvector_concat(setweight(to_tsvector(cast($3 AS REGCONFIG), title), cast($4 AS "char")), setweight(to_tsvector(cast($5 AS REGCONFIG), body), cast($6 AS "char"))), plainto_tsquery(cast($7 AS REGCONFIG), $8))
+FROM desk.guest_review
+WHERE title ILIKE $9 ESCAPE $10
+ORDER BY guest_review_id ASC
 
 -- flush · 1 RTT
 -- [1] → 2 rows

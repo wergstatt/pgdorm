@@ -1,7 +1,7 @@
 # Chapter 20 — Testing Your App
 
 <!-- dorm:hero -->
-**SQL Branch Coverage & Testing** · 🕛 Launch Day · 18:00 · ⏱ 14 min read · 🥜🥜◌◌◌
+**SQL Branch Coverage & Testing** · 🕛 Launch Day · 18:00 · ⏱ 15 min read · 🥜🥜◌◌◌
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
@@ -157,7 +157,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 Beyond live traces and `EXPLAIN` proofs, `pgdorm.testing` ships first-class helpers for offline SQL assertions, deterministic snapshot normalization, single-source PostgreSQL containers, session-scoped `TemplateDatabase` cloning, per-test `isolated_db(...)`, and 1-RTT `reset_tables(...)`:
 
 <!-- dorm:code testing_your_app#verify_testing_toolkit -->
-```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="20 40 58 63"
+```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="20 40 58 99 112"
 async def verify_testing_toolkit(pool: pg.Pool) -> None:
     # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
     assert pg.__version__
@@ -217,8 +217,57 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
         )
         # => template clone reset: 4 tables cleared in 1 RTT (template_ready=True)
 
+        # 8. Graph-aware test factories & composable matchers against live PostgreSQL.
+        unsaved_guest = build(Guest, first_name="Maya", last_name="Savanna")
+        assert_matches(unsaved_guest, first_name="Maya", last_name="Savanna", email=contains("@"))
+        saved_guest = await create(db, Guest, first_name="Maya", peanut_points=250)
+        valid_id: Matcher = not_none() & gt(0)
+        assert_matches(
+            saved_guest,
+            instance_of(
+                Guest,
+                guest_id=valid_id,
+                public_id=instance_of(UUID),
+                email=(
+                    contains("@example.test")
+                    & ~contains(" ")
+                    & matching(str.islower, label="lowercase")
+                ),
+                species_type_id=is_(SpeciesType.SAVANNA),
+                loyalty_tier_type_id=any_of(LoyaltyTierType.CALF, LoyaltyTierType.GOLD),
+                peanut_points=ge(200) & lt(500),
+                phone=anything(),
+            ),
+        )
+        room_factory: Factory[Room] = make_factory(
+            Room, defaults={"amenities": ["mud_bath", "reinforced_floor"]}
+        )
+        rooms = await room_factory.create_many(
+            db, [{"number": "R-101", "max_guests": 2}, {"number": "R-102", "max_guests": 4}]
+        )
+        assert_matches(
+            rooms,
+            each(
+                dormitory_id=rooms[0].dormitory_id,
+                max_guests=ge(1) & le(8),
+                out_of_service=ne(True),
+                amenities=has_length(2) & contains("mud_bath"),
+            ),
+        )
+        assert_matches([r.number for r in rooms], unordered(["R-102", "R-101"]))
+        print(f"factories & matchers verified: {len(rooms)} rooms in 1 shared dorm")
+        # => factories & matchers verified: 2 rooms in 1 shared dorm
+
     async with isolated_db(dsn, tables=(Region,)) as iso:
-        await iso.insert(Region(code="EU", name="Europe"))
+        created_region = await iso.insert(Region(code="EU", name="Europe"))
+        assert_matches(created_region, {"code": "EU", "name": "Europe"})
+        vet: VetReport = await vet_plans(
+            iso,
+            [pg.select(Region).where(Region.code == "EU")],
+            policy=pg.ExplainPolicy(forbid_seq_scan=True),
+            options=pg.ExplainOptions(disable_seqscan=True),
+        )
+        assert vet.ok and all(isinstance(v, VetViolation) for v in vet.violations)
         print(f"isolated_db rows={len(await iso.all(pg.select(Region)))}")
         # => isolated_db rows=1
 ```
@@ -264,7 +313,7 @@ ORDER BY last_name ASC, guest_id ASC
 <summary>🔬 Compiled SQL coverage probes: 4/6 branches (66.7%) across 6 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/testing_your_app.py:48 (verify_app_invariants) ══
+-- ══ query 1 · examples/testing_your_app.py:82 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -283,7 +332,7 @@ SELECT ARRAY[
 ]
 FROM core.dormitory;
 
--- ══ query 2 · examples/testing_your_app.py:49 (verify_app_invariants) ══
+-- ══ query 2 · examples/testing_your_app.py:83 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -302,7 +351,7 @@ SELECT ARRAY[
 ]
 FROM ops.room;
 
--- ══ query 3 · examples/testing_your_app.py:50 (verify_app_invariants) [desk.lookup_herd] ══
+-- ══ query 3 · examples/testing_your_app.py:84 (verify_app_invariants) [desk.lookup_herd] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -323,7 +372,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/testing_your_app.py:145 (verify_testing_toolkit) ══
+-- ══ query 4 · examples/testing_your_app.py:179 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -334,7 +383,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 5 · examples/testing_your_app.py:153 (verify_testing_toolkit) ══
+-- ══ query 5 · examples/testing_your_app.py:228 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -346,7 +395,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 6 · examples/testing_your_app.py:154 (verify_testing_toolkit) ══
+-- ══ query 6 · examples/testing_your_app.py:237 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:

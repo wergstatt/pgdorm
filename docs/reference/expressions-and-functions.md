@@ -29,7 +29,7 @@ class Expr[T = PgValue](_c.ExprBase, _ExprOpsMixin[T], _eo.ValueExpr[T]):
     def like(self, p: str | _VE[str]) -> _EB: ...
     def not_like(self, p: str | _VE[str]) -> _EB: ...
     def ilike(self, p: str | _VE[str]) -> _EB: ...
-    def concat(self, other: _TOp[T]) -> Expr[T]: ...
+    def concat(self, other: _TOp[T]) -> _E[T]: ...
     def between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: ...
     def not_between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: ...
     def is_true(self) -> _EB: ...
@@ -43,7 +43,25 @@ class Expr[T = PgValue](_c.ExprBase, _ExprOpsMixin[T], _eo.ValueExpr[T]):
     def not_iregex(self, p: str | _VE[str]) -> _EB: ...
     def startswith(self: _MOpt[str], prefix: str, *, case_sensitive: bool = True) -> _EB: ...
     def endswith(self: _MOpt[str], suffix: str, *, case_sensitive: bool = True) -> _EB: ...
+    def like_template(self: _MOpt[str], template: Template) -> _EB: ...
+    def ilike_template(self: _MOpt[str], template: Template) -> _EB: ...
     def overlaps(self, other: _TOp[T]) -> _EB: ...
+    def array_append[E](self: _MOpt[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
+    def array_prepend[E](self: _MOpt[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
+    @overload
+    def array_cat[E](self: _M[_L[E]], other: _Op[_L[E]]) -> _E[_L[E]]: ...
+    @overload
+    def array_cat[E](self: _M[_LN[E]], other: _TOp[_L[E]]) -> _E[_L[E]]: ...
+    @overload
+    def array_cat[E](self: _M[_LN[E]], other: _VE[_LN[E]]) -> _E[_LN[E]]: ...
+    @overload
+    def array_remove[E](self: _M[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
+    @overload
+    def array_remove[E](self: _M[_LN[E]], elem: _TOp[E]) -> _E[_LN[E]]: ...
+    @overload
+    def array_replace[E](self: _M[_L[E]], old: _TOp[E], new: _TOp[E]) -> _E[_L[E]]: ...
+    @overload
+    def array_replace[E](self: _M[_LN[E]], old: _TOp[E], new: _TOp[E]) -> _E[_LN[E]]: ...
     @overload
     def contains(self: _MOpt[str], other: str, *, case_sensitive: bool = True) -> _EB: ...
     @overload
@@ -56,23 +74,21 @@ class Expr[T = PgValue](_c.ExprBase, _ExprOpsMixin[T], _eo.ValueExpr[T]):
     def ltree_ancestor_of(self, o: _A) -> _EB: ...
     def ltree_descendant_of(self, o: _A) -> _EB: ...
     def ltree_match(self, p: _A) -> _EB: ...
-    def ltree_concat(self, o: _A) -> Expr[str]: ...
+    def ltree_concat(self, o: _A) -> _E[str]: ...
     def ts_match(self, q: _eo.TsArg) -> _EB: ...
-    def json_get(self, k: _JK) -> Expr[_eo.JsonVal]: ...
-    def json_text(self, k: _JK) -> Expr[str | None]: ...
+    def json_get(self, k: _JK) -> _E[_eo.JsonVal]: ...
+    def json_text(self, k: _JK) -> _E[str | None]: ...
     def json_contains(self, v: object) -> _EB: ...
     def json_has_key(self, k: _eo.JsonStrKey) -> _EB: ...
     def json_has_any_key(self, ks: _eo.StrSeq) -> _EB: ...
     def json_has_all_keys(self, ks: _eo.StrSeq) -> _EB: ...
-    def op[R = PgValue](self, operator: InfixOp[R], rhs: _A) -> Expr[R]: ...
-    def collate(self, collation: str) -> Expr[T]: ...
-    def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]: ...
+    def op[R = PgValue](self, operator: InfixOp[R], rhs: _A) -> _E[R]: ...
+    def collate(self, collation: str) -> _E[T]: ...
+    def at_time_zone(self, tz: str | _E[str]) -> _E[datetime]: ...
     @overload
-    def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> Expr[R]: ...
+    def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> _E[R]: ...
     @overload
-    def cast(self, pg_type: str | CustomType, *, returns: None = None) -> Expr[PgValue]: ...
-    @overload
-    def cast[R: PgValue](self, pg_type: TypeForm[R]) -> Expr[R]: ...
+    def cast[R: PgValue](self, pg_type: TypeForm[R]) -> _E[R]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -109,6 +125,18 @@ Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor
 
 Escapes `%`, `_`, and the escape character (`\` by default) in user-supplied strings before embedding them in a PostgreSQL `LIKE` / `ILIKE` pattern. Used automatically by `Col.startswith(...)`, `Col.endswith(...)`, and string `Col.contains(...)`.
 
+### `concat_template` {#concat_template}
+
+<!-- dorm:sig pgdorm:concat_template -->
+```python title="signature"
+def concat_template(template: Template) -> _m.Expr[str]: ...
+```
+
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
+<!-- /dorm:sig -->
+
+Compiles a PEP 750 template literal (`t"..."`) into a parameterized PostgreSQL string concatenation expression (`||`), binding interpolated Python values and SQL expressions safely without string interpolation. Pairs with `Col.like_template(t"...")` and `Col.ilike_template(t"...")`.
+
 ### `ParamRef` {#ParamRef}
 
 <!-- dorm:sig pgdorm.typing:ParamRef -->
@@ -124,11 +152,7 @@ Named typed parameter placeholder returned by `param(...)` for use with `prepare
 
 <!-- dorm:sig pgdorm:param -->
 ```python title="signature"
-@overload
 def param[T](name: str, py_type: TypeForm[T], *, pg_type: str | None = None) -> ParamRef[T]: ...
-
-@overload
-def param(name: str, py_type: None = None, *, pg_type: str | None = None) -> UntypedParamRef: ...
 ```
 
 Used in: [Prepared Queries](../guide/prepared-queries.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -152,23 +176,13 @@ Wraps a Python value as a bound SQL expression parameter.
 
 <!-- dorm:sig pgdorm:func -->
 ```python title="signature"
-@overload
-def func[R: PgValue](
+def func[R: PgValue = PgValue](
     name: str,
     *args: ExprArg,
     pg_type: str | None = None,
     order_by: OrderByArg = (),
-    returns: type[R],
+    returns: type[R] | None = None,
 ) -> Expr[R]: ...
-
-@overload
-def func(
-    name: str,
-    *args: ExprArg,
-    pg_type: str | None = None,
-    order_by: OrderByArg = (),
-    returns: None = None,
-) -> Expr[PgValue]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +6 more
@@ -186,18 +200,13 @@ def cast[R: PgValue](
 ) -> Expr[R]: ...
 
 @overload
-def cast(
-    value: ColBase | ExprBase | PgValue, pg_type: str | CustomType, *, returns: None = None
-) -> Expr[PgValue]: ...
-
-@overload
 def cast[R: PgValue](value: ColBase | ExprBase | PgValue, pg_type: TypeForm[R]) -> Expr[R]: ...
 ```
 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
-Emits `cast(<expr> AS <pg_type>)`, where `pg_type` is a SQL type name string (e.g., `"INTEGER"`, `"NUMERIC(10, 2)"`).
+Emits `cast(<expr> AS <pg_type>)`. Pass a direct Python type (e.g., `pg.cast(expr, int)`), or a SQL type name string / `CustomType` (e.g., `"INTEGER"`, `"NUMERIC(10, 2)"`) with a required `returns=` Python type.
 
 ### `case` {#case}
 
@@ -395,7 +404,7 @@ Emits `count(*)` (when `col is None`) or `count([DISTINCT] <col>) [FILTER (WHERE
 ```python title="signature"
 @overload
 def sum(
-    col: Col[Decimal] | Expr[Decimal],
+    col: Col[Decimal] | Expr[Decimal] | Col[Decimal | None] | Expr[Decimal | None],
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
@@ -403,7 +412,7 @@ def sum(
 
 @overload
 def sum(
-    col: Col[int] | Expr[int],
+    col: Col[int] | Expr[int] | Col[int | None] | Expr[int | None],
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
@@ -411,19 +420,11 @@ def sum(
 
 @overload
 def sum(
-    col: Col[float] | Expr[float],
+    col: Col[float] | Expr[float] | Col[float | None] | Expr[float | None],
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
 ) -> Expr[float | None]: ...
-
-@overload
-def sum(
-    col: ColBase | ExprBase,
-    *,
-    distinct: bool = False,
-    filter: BoolPredicate | None = None,
-) -> Expr[PgValue]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
@@ -942,6 +943,47 @@ Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `ts_rank_cd(<vector>, <query>)` (cover-density ranking).
+
+### `setweight` {#setweight}
+
+<!-- dorm:sig pgdorm:setweight -->
+```python title="signature"
+def setweight(
+    vector: ExprArg,
+    weight: LexemeWeight | Literal["A", "B", "C", "D"],
+) -> Expr[str]: ...
+```
+
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
+<!-- /dorm:sig -->
+
+Emits PostgreSQL `setweight(<vector>, <weight>)` assigning a typed `LexemeWeight` (`A`, `B`, `C`, or `D`) to a `tsvector` expression.
+
+### `tsvector_concat` {#tsvector_concat}
+
+<!-- dorm:sig pgdorm:tsvector_concat -->
+```python title="signature"
+def tsvector_concat(first: ExprArg, second: ExprArg, *rest: ExprArg) -> Expr[str]: ...
+```
+
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
+<!-- /dorm:sig -->
+
+Concatenates two or more `tsvector` expressions with PostgreSQL's `||` operator (combining weighted document sections cleanly for full-text ranking).
+
+### `LexemeWeight` {#LexemeWeight}
+
+<!-- dorm:sig pgdorm.typing:LexemeWeight -->
+```python title="signature"
+class LexemeWeight(StrEnum):
+    A = "A"
+    B = "B"
+    C = "C"
+    D = "D"
+```
+<!-- /dorm:sig -->
+
+Strict `StrEnum` of PostgreSQL full-text lexeme weights (`A`, `B`, `C`, `D`) accepted by `pg.setweight(...)`.
 
 ---
 

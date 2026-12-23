@@ -10,17 +10,6 @@ Core execution lifecycle (`sync_schema`, `upgrade_schema`, `baseline_schema`), `
 
 <!-- dorm:sig pgdorm.migrate:apply_ddl -->
 ```python title="signature"
-@overload
-async def apply_ddl(
-    conn: Pool | Transaction,
-    ops: Sequence[MigrationOp],
-    /,
-    *,
-    schema: str | None = None,
-    online: bool = True,
-) -> MigrationPlan: ...
-
-@overload
 async def apply_ddl(
     conn: Pool | Transaction,
     *ops: MigrationOp,

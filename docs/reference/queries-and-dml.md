@@ -13,16 +13,13 @@ See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upse
 <!-- dorm:sig pgdorm:select -->
 ```python title="signature"
 @overload
-def select[T: Table](table: type[T]) -> Select[T]: ...
-
-@overload
-def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
+def select[T: Table | TypeTable](table: type[T]) -> Select[T]: ...
 
 @overload
 def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +36 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +37 more
 <!-- /dorm:sig -->
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
@@ -60,7 +57,7 @@ Builds a typed inline `unnest($1::T[], ...) WITH ORDINALITY AS <alias>(..., ord)
 <!-- dorm:sig pgdorm.typing:Select -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select(SelectClausesMixin, ReadQuery[_RetT_co]):
+class Select(SelectClausesMixin, _SetOpChainMixin, ReadQuery[_RetT_co]):
     @overload
     def columns[T1: PgValue](self, c1: ProjectableExpr[T1], /) -> Select[tuple[T1]]: ...
     @overload
@@ -180,6 +177,15 @@ class Select(SelectClausesMixin, ReadQuery[_RetT_co]):
         on: BoolPredicate | None = None,
         where: BoolPredicate | None = None,
     ) -> Self: ...
+    def every_join(
+        self,
+        target: AnyTable,
+        *,
+        where: BoolPredicate,
+        via: ColBase | Sequence[ColBase] | None = None,
+        on: BoolPredicate | None = None,
+        require_non_empty: bool = False,
+    ) -> Self: ...
     def join_lateral(
         self,
         target: LateralSubquery,
@@ -203,7 +209,7 @@ class Select(SelectClausesMixin, ReadQuery[_RetT_co]):
         self,
         target: CteTarget,
         *,
-        on: BoolPredicate,
+        on: BoolPredicate | Sequence[tuple[CteJoinCol, CteJoinCol]],
         kind: JoinKind = JoinKind.INNER,
     ) -> Self: ...
     @overload
@@ -220,14 +226,6 @@ class Select(SelectClausesMixin, ReadQuery[_RetT_co]):
         left: CteJoinKey,
         right: CteJoinKey,
         *,
-        kind: JoinKind = JoinKind.INNER,
-    ) -> Self: ...
-    @overload
-    def join_cte(
-        self,
-        target: CteTarget,
-        *,
-        on: Sequence[tuple[CteJoinCol, CteJoinCol]],
         kind: JoinKind = JoinKind.INNER,
     ) -> Self: ...
     def distinct(self, *on: ColBase | ExprBase) -> Self: ...
@@ -284,9 +282,15 @@ class Select(SelectClausesMixin, ReadQuery[_RetT_co]):
     def tag(self, op_name: str) -> Self: ...
     def allow_unprobeable(self, *, reason: str) -> Self: ...
     def timeout(self, duration: float | timedelta) -> Self: ...
+    def union[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+    def union_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+    def intersect[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+    def intersect_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+    def except_[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+    def except_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
 ```
 
-Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
+Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md)
 <!-- /dorm:sig -->
 
 Immutable `SELECT` query builder. Every fluent method returns a new `Select` instance. Enforces FK join hygiene (`JoinLintError` on ambiguous or unindexed FKs unless `.allow_seq_scan(reason=...)` is declared).
@@ -303,11 +307,7 @@ Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `
 
 <!-- dorm:sig pgdorm:insert -->
 ```python title="signature"
-@overload
-def insert[T: Table](target: type[T]) -> Insert[T]: ...
-
-@overload
-def insert[T: Table](target: T | Create[T]) -> Insert[T]: ...
+def insert[T: Table](target: type[T] | T | Create[T]) -> Insert[T]: ...
 ```
 
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +33 more
@@ -593,7 +593,7 @@ def insert_many[T: Table](
 ) -> InsertMany[T]: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +22 more
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +23 more
 <!-- /dorm:sig -->
 
 Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINALITY ORDER BY u.ord` so any batch size shares one prepared statement. See [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md).
@@ -716,17 +716,43 @@ Bulk `UNNEST`-backed `INSERT` builder.
 
 <!-- dorm:sig pgdorm:update -->
 ```python title="signature"
-@overload
-def update[T: Table](target: type[T]) -> Update[T]: ...
-
-@overload
-def update[T: Table](target: Patch[T]) -> Update[T]: ...
+def update[T: Table](target: type[T] | Patch[T]) -> Update[T]: ...
 ```
 
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +17 more
 <!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
+
+### `update_many` {#update_many}
+
+<!-- dorm:sig pgdorm:update_many -->
+```python title="signature"
+@overload
+def update_many[T: Table](
+    table: type[T],
+    rows: Sequence[T],
+    *,
+    fields: Sequence[ColBase],
+    key: ColBase | Sequence[ColBase] | None = None,
+    by_name: Literal[False] = False,
+) -> Update[T]: ...
+
+@overload
+def update_many[T: Table](
+    table: type[T],
+    rows: Sequence[object],
+    *,
+    fields: Sequence[ColBase],
+    key: ColBase | Sequence[ColBase] | None = None,
+    by_name: Literal[True],
+) -> Update[T]: ...
+```
+
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md)
+<!-- /dorm:sig -->
+
+Builds a constant-shape bulk `UPDATE <table> SET ... FROM unnest($1::..., ...) AS _u(...) WHERE ...` statement from a sequence of row dicts or models, keeping SQL shape hash and prepared-statement cache usage O(1) regardless of batch size.
 
 ### `Update` {#Update}
 
@@ -1001,10 +1027,9 @@ Starts a `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Executable[TargetT]):
-    @overload
-    def using[S: Table](self, source: type[S]) -> Merge[TargetT, S]: ...
-    @overload
-    def using(self, source: Select[QueryRow] | CteTarget) -> Merge[TargetT, Table]: ...
+    def using[S: Table = Table](
+        self, source: type[S] | Select[QueryRow] | CteTarget
+    ) -> Merge[TargetT, S]: ...
     def using_rows[S: Table](self, rows: Sequence[S]) -> Merge[TargetT, S]: ...
     def on(
         self, *keys: ColBase | tuple[ColBase, ColBase | NamedExprBase]
@@ -1163,11 +1188,7 @@ Emits PostgreSQL's `merge_action()` expression inside `Merge.returning(...)` (`'
 
 <!-- dorm:sig pgdorm:excluded -->
 ```python title="signature"
-@overload
-def excluded[T: PgValue](col: Col[T]) -> Expr[T]: ...
-
-@overload
-def excluded(col: ColBase) -> Expr[PgValue]: ...
+def excluded[T](col: Col[T]) -> Expr[T]: ...
 ```
 
 Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -1364,10 +1385,7 @@ class CteTarget(Protocol):
     @property
     def name(self) -> str: ...
     def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]: ...
-    @overload
     def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
-    @overload
-    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1564,6 +1582,20 @@ Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_c
 
 Combines two compatible queries with `INTERSECT`.
 
+### `intersect_all` {#intersect_all}
+
+<!-- dorm:sig pgdorm:intersect_all -->
+```python title="signature"
+def intersect_all[RetT](
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
+) -> SetOp[RetT]: ...
+```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
+<!-- /dorm:sig -->
+
+Combines two compatible queries with `INTERSECT ALL` (preserving duplicate multiplicity). Also available fluently as `Select.intersect_all(other)`.
+
 ### `except_` {#except_}
 
 <!-- dorm:sig pgdorm:except_ -->
@@ -1578,17 +1610,33 @@ Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
 
 Combines two compatible queries with `EXCEPT`.
 
+### `except_all` {#except_all}
+
+<!-- dorm:sig pgdorm:except_all -->
+```python title="signature"
+def except_all[RetT](
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
+) -> SetOp[RetT]: ...
+```
+
+Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
+<!-- /dorm:sig -->
+
+Combines two compatible queries with `EXCEPT ALL` (preserving duplicate multiplicity). Also available fluently as `Select.except_all(other)`.
+
 ### `SetOp` {#SetOp}
 
 <!-- dorm:sig pgdorm.typing:SetOp -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetOp[RetT = ResultRow](SetOpBase, ReadQuery[RetT]):
+class SetOp[RetT = ResultRow](SetOpBase, _SetOpChainMixin, ReadQuery[RetT]):
     def into[M](self, model: type[M]) -> SetOp[M]: ...
-    def union(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]: ...
-    def union_all(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]: ...
-    def intersect(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]: ...
-    def except_(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]: ...
+    def union[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+    def union_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+    def intersect[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+    def intersect_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+    def except_[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+    def except_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -1600,13 +1648,7 @@ Executable set-operation query (`UNION`, `UNION ALL`, `INTERSECT`, `EXCEPT`).
 
 <!-- dorm:sig pgdorm:subquery -->
 ```python title="signature"
-@overload
-def subquery[T: PgValue](
-    sub: Select[tuple[T]], *, pg_type: str | None = None
-) -> Expr[T | None]: ...
-
-@overload
-def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgValue]: ...
+def subquery[T: PgValue](sub: Select[tuple[T]], *, pg_type: str | None = None) -> Expr[T | None]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
@@ -1869,13 +1911,10 @@ Builds a `FuncSelect` reading rows from a PostgreSQL set-returning function (`SE
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class FuncSelect(Select[_RetT_co]):
-    @overload
     def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
-    @overload
-    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
-Typed `Select` builder targeting a PostgreSQL set-returning function created by `pg.select_from_func(...)`, exposing `.col(name, py_type=...)` to reference projected function output columns.
+Typed `Select` builder targeting a PostgreSQL set-returning function created by `pg.select_from_func(...)`, exposing `.col(name, py_type)` to reference projected function output columns.

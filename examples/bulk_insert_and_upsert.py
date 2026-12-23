@@ -163,6 +163,21 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
     print(f"credited via unnest+from_(cte): {[(r[0], r[1]) for r in credited_sorted]}")
     # => credited via unnest+from_(cte): [('Jumbo', 500), ('Koko', 750)]
 
+    # Constant-shape bulk UPDATE ... FROM UNNEST via pg.update_many().
+    updated_batch = await pool.all(
+        pg.update_many(
+            Guest,
+            [
+                {"email": "jumbo@savanna.org", "peanut_points": 550},
+                {"email": "koko@congo.org", "peanut_points": 800},
+            ],
+            fields=(Guest.peanut_points,),
+            key=Guest.email,
+            by_name=True,
+        ).returning(Guest.email, Guest.peanut_points)
+    )
+    assert sorted(updated_batch) == [("jumbo@savanna.org", 550), ("koko@congo.org", 800)]
+
 
 async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)

@@ -2,28 +2,62 @@
 
 import asyncio
 import os
+from uuid import UUID
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
 from pgdorm.testing import (
     PG18_IMAGE,
     PG19_IMAGE,
+    Factory,
+    Matcher,
     PgContainerInfo,
     SnapshotValue,
     TemplateDatabase,
     TestDB,
+    VetReport,
+    VetViolation,
+    any_of,
+    anything,
     assert_compiles,
+    assert_matches,
     assert_sql_cov,
+    build,
     compile_query,
+    contains,
+    create,
+    each,
+    ge,
+    gt,
+    has_length,
+    instance_of,
+    is_,
     isolated_db,
+    le,
+    lt,
     make_db_fixtures,
+    make_factory,
     make_syrupy_extension,
+    matching,
+    ne,
     normalize_sql_for_docs,
+    not_none,
     postgres_container,
     reset_tables,
     sql_coverage,
+    unordered,
+    vet_plans,
 )
-from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Region, Room
+from schema import (
+    ACT1_TABLES,
+    DATABASE_URL,
+    Dormitory,
+    Guest,
+    LoyaltyTierType,
+    Region,
+    Room,
+    SpeciesType,
+)
 
 SCHEMA = "ex_testing_your_app"
 
@@ -149,8 +183,57 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
         )
         # => template clone reset: 4 tables cleared in 1 RTT (template_ready=True)
 
+        # 8. Graph-aware test factories & composable matchers against live PostgreSQL.
+        unsaved_guest = build(Guest, first_name="Maya", last_name="Savanna")
+        assert_matches(unsaved_guest, first_name="Maya", last_name="Savanna", email=contains("@"))
+        saved_guest = await create(db, Guest, first_name="Maya", peanut_points=250)
+        valid_id: Matcher = not_none() & gt(0)
+        assert_matches(
+            saved_guest,
+            instance_of(
+                Guest,
+                guest_id=valid_id,
+                public_id=instance_of(UUID),
+                email=(
+                    contains("@example.test")
+                    & ~contains(" ")
+                    & matching(str.islower, label="lowercase")
+                ),
+                species_type_id=is_(SpeciesType.SAVANNA),
+                loyalty_tier_type_id=any_of(LoyaltyTierType.CALF, LoyaltyTierType.GOLD),
+                peanut_points=ge(200) & lt(500),
+                phone=anything(),
+            ),
+        )
+        room_factory: Factory[Room] = make_factory(
+            Room, defaults={"amenities": ["mud_bath", "reinforced_floor"]}
+        )
+        rooms = await room_factory.create_many(
+            db, [{"number": "R-101", "max_guests": 2}, {"number": "R-102", "max_guests": 4}]
+        )
+        assert_matches(
+            rooms,
+            each(
+                dormitory_id=rooms[0].dormitory_id,
+                max_guests=ge(1) & le(8),
+                out_of_service=ne(True),
+                amenities=has_length(2) & contains("mud_bath"),
+            ),
+        )
+        assert_matches([r.number for r in rooms], unordered(["R-102", "R-101"]))
+        print(f"factories & matchers verified: {len(rooms)} rooms in 1 shared dorm")
+        # => factories & matchers verified: 2 rooms in 1 shared dorm
+
     async with isolated_db(dsn, tables=(Region,)) as iso:
-        await iso.insert(Region(code="EU", name="Europe"))
+        created_region = await iso.insert(Region(code="EU", name="Europe"))
+        assert_matches(created_region, {"code": "EU", "name": "Europe"})
+        vet: VetReport = await vet_plans(
+            iso,
+            [pg.select(Region).where(Region.code == "EU")],
+            policy=pg.ExplainPolicy(forbid_seq_scan=True),
+            options=pg.ExplainOptions(disable_seqscan=True),
+        )
+        assert vet.ok and all(isinstance(v, VetViolation) for v in vet.violations)
         print(f"isolated_db rows={len(await iso.all(pg.select(Region)))}")
         # => isolated_db rows=1
 

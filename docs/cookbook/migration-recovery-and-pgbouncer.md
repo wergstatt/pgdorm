@@ -186,7 +186,7 @@ async def test_interrupted_concurrent_index_invalid_recovery(pg_db: TestDB) -> N
             await pg_db.execute(pg.insert(Region).values(Region(code="R3", name="Savanna")))
 
         # Step 3: re-applying CreateIndex on an already-VALID index is an idempotent no-op.
-        await pgm.apply_ddl(pg_db, m_unique_idx.ops, schema="core", online=True)
+        await pgm.apply_ddl(pg_db, *m_unique_idx.ops, schema="core", online=True)
         still_valid = await pg_db.scalar(
             pg.select(pgm_catalog.PgIndex)
             .columns(pgm_catalog.PgIndex.indisvalid)
@@ -367,5 +367,5 @@ See also [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_
 
 | Previous | Next |
 | :--- | ---: |
-| [← Graph Topology & Shortest Paths](graph-topology-and-paths.md) |  |
+| [← Graph Topology & Shortest Paths](graph-topology-and-paths.md) | [Zero-Mock Testing & Factories →](testing_factories_and_matchers.md) |
 <!-- /dorm:nav -->

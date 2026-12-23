@@ -22,6 +22,7 @@ class PoolConfig:
     test_before_acquire: bool = False
     prepared_statements: bool = True
     prepare_threshold: int = 1
+    stmt_cache_capacity: int = 256
     application_name: str | None = None
     after_connect: Callable[[Connection], Awaitable[None]] | None = None
     password: str | Callable[[], str | Awaitable[str]] | None = None
@@ -98,35 +99,34 @@ class Pool(_WriteExecutor, ReadPool):
         finalize: bool = False,
     ) -> str: ...
     @overload
+    def listen[T](
+        self,
+        channel: Channel[T],
+        *,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+    @overload
+    def listen[T = str](
+        self,
+        channel: str,
+        *extra_channels: str,
+        into: type[T] | None = None,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+    @overload
     def listen(
         self,
         channel: str,
         *extra_channels: str,
-        into: None = None,
+        into: object,
         auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[str]]: ...
-    @overload
-    def listen[T](
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: type[T],
-        auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+    ) -> AbstractAsyncContextManager[Listener[object]]: ...
     def pipeline(self) -> AbstractAsyncContextManager[Pipeline]: ...
     async def explain(
         self,
         stmt: Executable[object],
         options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan: ...
-    @overload
-    def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: Literal[True],
-        role: Role | None = None,
-    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
     @overload
     def transaction(
         self,
@@ -164,7 +164,9 @@ class Pool(_WriteExecutor, ReadPool):
         role: Role | None = None,
     ) -> R: ...
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
-    async def one[RetT](self, stmt: Executable[RetT]) -> RetT: ...
+    async def one[RetT](
+        self, stmt: Executable[RetT], *, error: MissingRowError | None = None
+    ) -> RetT: ...
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None: ...
     async def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T: ...
     async def scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> T | None: ...
@@ -176,7 +178,10 @@ class Pool(_WriteExecutor, ReadPool):
     async def json_one_or_none(
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes | None: ...
+    @overload
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+    @overload
+    async def notify[T](self, channel: Channel[T], payload: T) -> None: ...
     async def execute(self, stmt: Executable[object]) -> int: ...
     @overload
     async def insert[T: Table](
@@ -189,25 +194,7 @@ class Pool(_WriteExecutor, ReadPool):
     @overload
     async def update[T: Table](
         self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, OutT](
-        self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> OutT: ...
-    @overload
-    async def update[T: Table](
-        self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -217,7 +204,7 @@ class Pool(_WriteExecutor, ReadPool):
     @overload
     async def update[T: Table, OutT](
         self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -244,6 +231,30 @@ class Pool(_WriteExecutor, ReadPool):
         into: type[OutT],
         tag: str | None = None,
     ) -> OutT: ...
+    @overload
+    async def delete[T: Table, OutT = bool](
+        self, target: T, /, *, into: type[OutT] | None = None, tag: str | None = None
+    ) -> OutT: ...
+    @overload
+    async def delete[T: Table, OutT = bool](
+        self,
+        target: type[T],
+        pk_value: PgKeyValue,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
+    ) -> OutT: ...
+    @overload
+    async def delete[T: Table, V, OutT = bool](
+        self,
+        target: BoundCol[T, V],
+        value: V,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
+    ) -> OutT: ...
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]: ...
     @overload
     async def copy_in[T: Table](
@@ -263,11 +274,12 @@ class Pool(_WriteExecutor, ReadPool):
         exclude: Sequence[ColBase | str] = (),
     ) -> int: ...
     async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T: ...
+    async def delete_versioned[T: Table](self, instance: T) -> None: ...
 ```
 
 Inherited executor methods: see [`ReadPool`](#ReadPool).
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +45 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +46 more
 <!-- /dorm:sig -->
 
 Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
@@ -335,7 +347,9 @@ class ReadPool(_ReadExecutor):
     def trace(self) -> AbstractAsyncContextManager[Trace]: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
     async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]: ...
-    async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT: ...
+    async def one[RetT](
+        self, stmt: ReadQuery[RetT], *, error: MissingRowError | None = None
+    ) -> RetT: ...
     async def one_or_none[RetT](self, stmt: ReadQuery[RetT]) -> RetT | None: ...
     async def scalar[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> T: ...
     async def scalar_or_none[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> T | None: ...
@@ -368,20 +382,16 @@ Read-only view returned by `Pool.read_only()`. Statically restricts execution to
 class ScopedPool(_WriteExecutor, ScopedReadPool):
     def read_only(self) -> ScopedReadPool: ...
     async def execute(self, stmt: Executable[object]) -> int: ...
+    @overload
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+    @overload
+    async def notify[T](self, channel: Channel[T], payload: T) -> None: ...
     def pipeline(self) -> AbstractAsyncContextManager[Pipeline]: ...
     async def explain(
         self,
         stmt: Executable[object],
         options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan: ...
-    @overload
-    def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: Literal[True],
-    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
     @overload
     def transaction(
         self,
@@ -484,6 +494,7 @@ class PoolStats:
     prepared_misses: int
     errors_total: int
     acquire_wait_us_total: int
+    wall_us_total: int = 0
 ```
 <!-- /dorm:sig -->
 
@@ -506,7 +517,7 @@ Dedicated session wrapper passed to `Pool.connect(..., config=pg.PoolConfig(afte
 
 <!-- dorm:sig pgdorm:DualPool -->
 ```python title="signature"
-class DualPool(_DualPoolDirectMixin):
+class DualPool(_DualPoolCrudMixin, _DualPoolDirectMixin):
     @classmethod
     async def connect(
         cls,
@@ -529,7 +540,9 @@ class DualPool(_DualPoolDirectMixin):
     def stats(self) -> DualPoolStats: ...
     def set_telemetry(self, hook: TelemetryHook | None) -> None: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
-    async def one[RetT](self, stmt: Executable[RetT]) -> RetT: ...
+    async def one[RetT](
+        self, stmt: Executable[RetT], *, error: MissingRowError | None = None
+    ) -> RetT: ...
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None: ...
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
     async def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T: ...
@@ -554,92 +567,10 @@ class DualPool(_DualPoolDirectMixin):
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes | None: ...
     async def execute(self, stmt: Executable[object]) -> int: ...
+    @overload
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
     @overload
-    async def insert[T: Table](
-        self, row: T | Create[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-    @overload
-    async def insert[T: Table, OutT](
-        self, row: T | Create[T], *, into: type[OutT], tag: str | None = None
-    ) -> OutT: ...
-    async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]: ...
-    @overload
-    async def copy_in[T: Table](
-        self,
-        table: type[T],
-        rows: Sequence[T],
-        *,
-        by_name: Literal[False] = False,
-    ) -> int: ...
-    @overload
-    async def copy_in[T: Table](
-        self,
-        table: type[T],
-        rows: Sequence[object],
-        *,
-        by_name: Literal[True],
-        exclude: Sequence[ColBase | str] = (),
-    ) -> int: ...
-    @overload
-    async def update[T: Table](
-        self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, OutT](
-        self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> OutT: ...
-    @overload
-    async def update[T: Table](
-        self,
-        target: PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, OutT](
-        self,
-        target: PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> OutT: ...
-    @overload
-    async def update[T: Table, V](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, V, OutT](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> OutT: ...
-    async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T: ...
+    async def notify[T](self, channel: Channel[T], payload: T) -> None: ...
     def read_only(self) -> ReadPool: ...
     def as_role(
         self,
@@ -648,14 +579,6 @@ class DualPool(_DualPoolDirectMixin):
         local_settings: LocalSettings | None = None,
     ) -> ScopedPool: ...
     def pipeline(self) -> AbstractAsyncContextManager[Pipeline]: ...
-    @overload
-    def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: Literal[True],
-        role: Role | None = None,
-    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
     @overload
     def transaction(
         self,
@@ -704,6 +627,98 @@ class DualPool(_DualPoolDirectMixin):
         options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan: ...
     def trace(self) -> AbstractAsyncContextManager[Trace]: ...
+    @overload
+    async def insert[T: Table](
+        self, row: T | Create[T], *, into: None = None, tag: str | None = None
+    ) -> T: ...
+    @overload
+    async def insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT], tag: str | None = None
+    ) -> OutT: ...
+    async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]: ...
+    @overload
+    async def copy_in[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[T],
+        *,
+        by_name: Literal[False] = False,
+    ) -> int: ...
+    @overload
+    async def copy_in[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        by_name: Literal[True],
+        exclude: Sequence[ColBase | str] = (),
+    ) -> int: ...
+    @overload
+    async def update[T: Table](
+        self,
+        target: T | PgKeyValue,
+        patch: Patch[T],
+        *,
+        by: None = None,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        target: T | PgKeyValue,
+        patch: Patch[T],
+        *,
+        by: None = None,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+    @overload
+    async def update[T: Table, V](
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+    @overload
+    async def update[T: Table, V, OutT](
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+    @overload
+    async def delete[T: Table, OutT = bool](
+        self, target: T, /, *, into: type[OutT] | None = None, tag: str | None = None
+    ) -> OutT: ...
+    @overload
+    async def delete[T: Table, OutT = bool](
+        self,
+        target: type[T],
+        pk_value: PgKeyValue,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
+    ) -> OutT: ...
+    @overload
+    async def delete[T: Table, V, OutT = bool](
+        self,
+        target: BoundCol[T, V],
+        value: V,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
+    ) -> OutT: ...
+    async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T: ...
+    async def delete_versioned[T: Table](self, instance: T) -> None: ...
     @property
     def server_version(self) -> str: ...
     @property
@@ -719,21 +734,28 @@ class DualPool(_DualPoolDirectMixin):
     @property
     def prepared_statements(self) -> bool: ...
     @overload
+    def listen[T](
+        self,
+        channel: Channel[T],
+        *,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+    @overload
+    def listen[T = str](
+        self,
+        channel: str,
+        *extra_channels: str,
+        into: type[T] | None = None,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+    @overload
     def listen(
         self,
         channel: str,
         *extra_channels: str,
-        into: None = None,
+        into: object,
         auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[str]]: ...
-    @overload
-    def listen[T](
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: type[T],
-        auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+    ) -> AbstractAsyncContextManager[Listener[object]]: ...
     async def create_database(self, name: str, *, template: str | None = None) -> None: ...
     async def drop_database(
         self, name: str, *, if_exists: bool = True, force: bool = False
@@ -831,6 +853,9 @@ class TxOptions:
     local_settings: LocalSettings | None = None
     max_savepoints: int = 64
     role: Role | None = None
+    statement_timeout: timedelta | None = None
+    lock_timeout: timedelta | None = None
+    idle_in_transaction_session_timeout: timedelta | None = None
 ```
 
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -852,7 +877,7 @@ class ExplainOptions:
     role: Role | None = None
 ```
 
-Used in: [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md) · [Testing Your App](../story/20_testing_your_app.md)
+Used in: [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md) · [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · +1 more
 <!-- /dorm:sig -->
 
 Immutable `EXPLAIN` configuration (`disable_seqscan=True`, `analyze=False`, `buffers=False`, `generic_plan=False`, `local_settings=None`, `role=None`) passed to `Pool.explain(...)` and `ReadTransaction.explain(...)`. See [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).
@@ -1017,25 +1042,7 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table](
         self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-    @overload
-    def update[T: Table, OutT](
-        self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> PipeHandle[OutT]: ...
-    @overload
-    def update[T: Table](
-        self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -1045,7 +1052,7 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table, OutT](
         self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -1072,8 +1079,35 @@ class Pipeline(ReadPipeline):
         into: type[OutT],
         tag: str | None = None,
     ) -> PipeHandle[OutT]: ...
+    @overload
+    def delete[T: Table, OutT = ResultRow](
+        self, target: T, /, *, into: type[OutT] | None = None, tag: str | None = None
+    ) -> PipeHandle[OutT]: ...
+    @overload
+    def delete[T: Table, OutT = ResultRow](
+        self,
+        target: type[T],
+        pk_value: PgKeyValue,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
+    ) -> PipeHandle[OutT]: ...
+    @overload
+    def delete[T: Table, V, OutT = ResultRow](
+        self,
+        target: BoundCol[T, V],
+        value: V,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
+    ) -> PipeHandle[OutT]: ...
     def advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> None: ...
+    @overload
     def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+    @overload
+    def notify[T](self, channel: Channel[T], payload: T) -> None: ...
     def lock(
         self,
         *tables: type[Table],
@@ -1099,7 +1133,7 @@ Batches multiple statements into a single PostgreSQL v3 `Sync` flush (1 RTT). St
 ```python title="signature"
 class PipeHandle[RetT]:
     def all(self) -> list[RetT]: ...
-    def one(self) -> RetT: ...
+    def one(self, *, error: MissingRowError | None = None) -> RetT: ...
     def one_or_none(self) -> RetT | None: ...
     @overload
     def scalar[S](self: PipeHandle[tuple[S]]) -> S: ...
@@ -1137,6 +1171,22 @@ Async iterator returned by `Pool.stream(...)`, fetching rows in server-side port
 
 ## LISTEN / NOTIFY
 
+### `Channel` {#Channel}
+
+<!-- dorm:sig pgdorm:Channel -->
+```python title="signature"
+class Channel[T = str]:
+    name: str
+    payload_type: object
+    def encode_payload(self, payload: object) -> str: ...
+    def build_decoder(self) -> Callable[[str], object]: ...
+```
+
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md)
+<!-- /dorm:sig -->
+
+Typed PostgreSQL `LISTEN`/`NOTIFY` channel descriptor binding a validated channel name to a payload type (Pydantic `BaseModel`, dataclass, discriminated union, or scalar), enabling typed `pool.notify(channel, payload)` encoding and `pool.listen(channel)` decoding.
+
 ### `Listener` {#Listener}
 
 <!-- dorm:sig pgdorm.typing:Listener -->
@@ -1147,8 +1197,8 @@ class Listener[T = str]:
         *,
         timeout: float | timedelta | None = None,
     ) -> Notification[T] | None: ...
-    async def listen(self, channel: str) -> None: ...
-    async def unlisten(self, channel: str) -> None: ...
+    async def listen(self, channel: str | Channel[T]) -> None: ...
+    async def unlisten(self, channel: str | Channel[T]) -> None: ...
     async def unlisten_all(self) -> None: ...
     async def close(self) -> None: ...
 ```
@@ -1201,6 +1251,8 @@ class ExplainPlan:
     def assert_uses_index(self, index_name: str) -> None: ...
     def assert_index_only_scan(self, index_name: str) -> None: ...
     def assert_no_temp_spill(self) -> None: ...
+    def policy_violations(self, policy: ExplainPolicy) -> tuple[str, ...]: ...
+    def assert_policy(self, policy: ExplainPolicy) -> None: ...
     def format_structure(self) -> str: ...
 ```
 <!-- /dorm:sig -->
@@ -1220,8 +1272,10 @@ class PlanNode:
     index_name: str | None = None
     scan_direction: str | None = None
     parent_relationship: str | None = None
+    startup_cost: float = 0.0
     total_cost: float = 0.0
     plan_rows: int | None = None
+    plan_width: int | None = None
     actual_rows: float | None = None
     actual_loops: int | None = None
     actual_total_time_ms: float | None = None
@@ -1242,7 +1296,24 @@ class PlanNode:
 ```
 <!-- /dorm:sig -->
 
-Typed node in an `ExplainPlan` tree, including optional `ANALYZE` / `BUFFERS` metrics (`plan_rows`, `actual_rows`, `actual_loops`, `actual_total_time_ms`, `rows_removed_by_filter`, `heap_fetches`, `shared_hit_blocks`, `shared_read_blocks`, `temp_read_blocks`, `temp_written_blocks`).
+Typed node in an `ExplainPlan` tree, including optional `ANALYZE` / `BUFFERS` metrics (`startup_cost`, `plan_rows`, `plan_width`, `actual_rows`, `actual_loops`, `actual_total_time_ms`, `rows_removed_by_filter`, `heap_fetches`, `shared_hit_blocks`, `shared_read_blocks`, `temp_read_blocks`, `temp_written_blocks`).
+
+### `ExplainPolicy` {#ExplainPolicy}
+
+<!-- dorm:sig pgdorm:ExplainPolicy -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExplainPolicy:
+    max_total_cost: float | None = None
+    forbid_seq_scan: bool = True
+    forbid_temp_spill: bool = True
+    except_tables: tuple[type[Table], ...] = ()
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Declarative query-plan guardrail policy (`forbid_seq_scan`, `forbid_temp_spill`, `max_total_cost`, `except_tables`) evaluated by `ExplainPlan.policy_violations(...)`, `ExplainPlan.assert_policy(...)`, and `pgdorm.testing.vet_plans(...)`.
 
 ### `Trace` {#Trace}
 

@@ -204,6 +204,7 @@ nav:
       - "Composite-FK Subtypes": cookbook/composite-fk-subtypes.md
       - "Graph Topology & Shortest Paths": cookbook/graph-topology-and-paths.md
       - "Migration Recovery & DualPool": cookbook/migration-recovery-and-pgbouncer.md
+      - "Zero-Mock Testing & Factories": cookbook/testing_factories_and_matchers.md
   - "Benchmarks":
       - benchmarks/index.md
       - "Everyday OLTP & CRUD":

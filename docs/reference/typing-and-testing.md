@@ -372,7 +372,7 @@ class UntypedParamRef(ParamRefBase): ...
 ```
 <!-- /dorm:sig -->
 
-Parameter reference created by `pg.param("name")` without an explicit Python type argument.
+Internal parameter reference created for `pg.prepare(lambda x: ...)` lambda placeholders whose PostgreSQL type is inferred from the surrounding column comparison.
 
 ### `GrantKind` {#GrantKind}
 
@@ -862,10 +862,372 @@ def assert_sql_cov(
 ) -> None: ...
 ```
 
-Used in: [Testing Your App](../story/20_testing_your_app.md)
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Assert that a `SqlCoverageReport` meets `fail_under` branch coverage with no probe errors (`allow_probe_errors=False` by default) and no unacknowledged unprobeable queries (`allow_unprobeable=False`), formatting missed branch, probe-error, and unprobeable diagnostics on failure.
+
+### `assert_matches` {#assert_matches}
+
+<!-- dorm:sig pgdorm.testing:assert_matches -->
+```python title="signature"
+@overload
+def assert_matches[T](actual: T, expected: object, /) -> T: ...
+
+@overload
+def assert_matches[T](actual: T, /, **fields: object) -> T: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Assert that a slotted `pg.Table` row, DTO, dataclass, Pydantic model, mapping, or sequence partially matches an expected subtree — accepting nested dicts, sequences, compiled `re.Pattern` regexes, predicates, composable `Matcher` objects, or keyword fields (`assert_matches(row, code="EU")`) — while ignoring unspecified fields and returning `actual` for fluent chaining.
+
+### `Factory` {#Factory}
+
+<!-- dorm:sig pgdorm.testing:Factory -->
+```python title="signature"
+class Factory[T: Table](_FactoryBase):
+    @property
+    def table(self) -> type[T]: ...
+    @property
+    def fk_aliases(self) -> tuple[str, ...]: ...
+    def reset(self) -> None: ...
+    def build(self, *, use: Table | Sequence[Table] = (), **overrides: _FactoryOverride) -> T: ...
+    def build_many(
+        self,
+        count_or_rows: _BatchSpec,
+        *,
+        use: Table | Sequence[Table] = (),
+        **overrides: _FactoryOverride,
+    ) -> list[T]: ...
+    async def create_many(
+        self,
+        pool: _InsertExecutor,
+        count_or_rows: _BatchSpec,
+        *,
+        use: Table | Sequence[Table] = (),
+        **overrides: _FactoryOverride,
+    ) -> list[T]: ...
+```
+
+Used in: [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Graph-aware test data factory returned by `make_factory(Table)`. Call `await factory(pool, use=..., **overrides)` to topologically insert missing required foreign-key parents and persist `T` (taking a 1-RTT fast path without an outer transaction when no parents need creating, while pausing SQL coverage recording), `await factory.create_many(pool, count_or_rows, use=..., **overrides)` for batched multi-row inserts with shared non-unique parents, `factory.build(...)` / `factory.build_many(...)` for synchronous unsaved rows, `factory.fk_aliases` to inspect relationship kwargs, and `factory.reset()` to reset sequence counters.
+
+### `make_factory` {#make_factory}
+
+<!-- dorm:sig pgdorm.testing:make_factory -->
+```python title="signature"
+def make_factory[T: Table](
+    table: type[T],
+    *,
+    defaults: _FactoryDefaults | None = None,
+    factories: Mapping[type[Table], _FactoryBase] | None = None,
+) -> Factory[T]: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Build a typed, graph-aware `Factory[T]` for a concrete `pg.Table` subclass, with optional static or sequence-parameterized `defaults=` and custom parent `factories={ParentTable: parent_factory}` overrides.
+
+### `build` {#build}
+
+<!-- dorm:sig pgdorm.testing:build -->
+```python title="signature"
+def build[T: Table](
+    table: type[T], *, use: Table | Sequence[Table] = (), **overrides: _FactoryOverride
+) -> T: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+One-shot synchronous helper that constructs an unsaved `pg.Table` instance with schema-derived defaults and unique sequence values without touching PostgreSQL, accepting `use=` parent rows and column or FK-alias overrides.
+
+### `create` {#create}
+
+<!-- dorm:sig pgdorm.testing:create -->
+```python title="signature"
+async def create[T: Table](
+    pool: _InsertExecutor,
+    table: type[T],
+    *,
+    use: Table | Sequence[Table] = (),
+    **overrides: _FactoryOverride,
+) -> T: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+One-shot async helper that topologically creates any missing required foreign-key parents and inserts a `pg.Table` row through `pool` or a transaction, sharing per-table sequence counters so repeated inline calls never collide on unique columns.
+
+### `Matcher` {#Matcher}
+
+<!-- dorm:sig pgdorm.testing:Matcher -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Matcher:
+    label: str
+```
+
+Used in: [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Immutable composable value matcher for `assert_matches()`. Combine matchers with `&` (logical AND), `|` (logical OR), and `~` (logical NOT) to express compound assertions with path-indexed failure diffs.
+
+### `anything` {#anything}
+
+<!-- dorm:sig pgdorm.testing:anything -->
+```python title="signature"
+def anything() -> Matcher: ...
+```
+
+Used in: [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` that accepts any value (including `None`), asserting only that a key or attribute is present.
+
+### `not_none` {#not_none}
+
+<!-- dorm:sig pgdorm.testing:not_none -->
+```python title="signature"
+def not_none() -> Matcher: ...
+```
+
+Used in: [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` that accepts any value other than `None`, useful for asserting server-generated primary keys or timestamps are populated.
+
+### `any_of` {#any_of}
+
+<!-- dorm:sig pgdorm.testing:any_of -->
+```python title="signature"
+def any_of(*options: object) -> Matcher: ...
+```
+
+Used in: [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` satisfied when the actual value matches at least one of the given exact values, subtrees, regexes, predicates, or nested `Matcher` options (equivalent to chaining with `|`).
+
+### `contains` {#contains}
+
+<!-- dorm:sig pgdorm.testing:contains -->
+```python title="signature"
+def contains(item: object, /) -> Matcher: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` that checks membership (`item in actual`) across strings, bytes, sequences, sets, and mappings, or matches a sequence/set containing at least one element satisfying a nested `Matcher`.
+
+### `is_` {#is_}
+
+<!-- dorm:sig pgdorm.testing:is_ -->
+```python title="signature"
+def is_(target: object, /) -> Matcher: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` enforcing strict object identity (`actual is target`), distinguishing `TypeTable` enum singletons from raw integer values inside nested records or mappings.
+
+### `ne` {#ne}
+
+<!-- dorm:sig pgdorm.testing:ne -->
+```python title="signature"
+def ne(value: object, /) -> Matcher: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` that matches any value not equal to `value` under bool-strict equality (`True` and `1` are treated as distinct, matching `assert_matches` semantics).
+
+### `instance_of` {#instance_of}
+
+<!-- dorm:sig pgdorm.testing:instance_of -->
+```python title="signature"
+@overload
+def instance_of(expected_type: _TypeSpec, expected: object, /) -> Matcher: ...
+
+@overload
+def instance_of(expected_type: _TypeSpec, /, **fields: object) -> Matcher: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` asserting `isinstance(actual, expected_type)` (accepting a single class, union type, or non-empty tuple of types) and optionally checking a nested `expected` pattern or keyword `**fields` on the matched instance.
+
+### `unordered` {#unordered}
+
+<!-- dorm:sig pgdorm.testing:unordered -->
+```python title="signature"
+def unordered(items: Sequence[object], /) -> Matcher: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` checking that a sequence or set matches `items` in any order via an exact 1-to-1 bijection, supporting nested dicts and `Matcher` elements.
+
+### `each` {#each}
+
+<!-- dorm:sig pgdorm.testing:each -->
+```python title="signature"
+@overload
+def each(expected: object, /) -> Matcher: ...
+
+@overload
+def each(**fields: object) -> Matcher: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` asserting that every element of a sequence or set satisfies a positional `expected` pattern or keyword `**fields`.
+
+### `has_length` {#has_length}
+
+<!-- dorm:sig pgdorm.testing:has_length -->
+```python title="signature"
+def has_length(expected: int | Matcher, /) -> Matcher: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` asserting that `len(actual)` equals a non-negative integer or satisfies a nested `Matcher` (such as `has_length(ge(2))`).
+
+### `matching` {#matching}
+
+<!-- dorm:sig pgdorm.testing:matching -->
+```python title="signature"
+def matching(predicate: Callable[..., object], /, *, label: str | None = None) -> Matcher: ...
+```
+
+Used in: [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Wrap a callable predicate into a composable `Matcher` (supporting `&`, `|`, and `~`) with an optional human-readable `label=` for failure diagnostics.
+
+### `gt` {#gt}
+
+<!-- dorm:sig pgdorm.testing:gt -->
+```python title="signature"
+def gt(bound: object, /) -> Matcher: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` asserting `actual > bound` under bool-strict comparison.
+
+### `ge` {#ge}
+
+<!-- dorm:sig pgdorm.testing:ge -->
+```python title="signature"
+def ge(bound: object, /) -> Matcher: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` asserting `actual >= bound` under bool-strict comparison.
+
+### `lt` {#lt}
+
+<!-- dorm:sig pgdorm.testing:lt -->
+```python title="signature"
+def lt(bound: object, /) -> Matcher: ...
+```
+
+Used in: [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` asserting `actual < bound` under bool-strict comparison.
+
+### `le` {#le}
+
+<!-- dorm:sig pgdorm.testing:le -->
+```python title="signature"
+def le(bound: object, /) -> Matcher: ...
+```
+
+Used in: [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Return a `Matcher` asserting `actual <= bound` under bool-strict comparison.
+
+### `vet_plans` {#vet_plans}
+
+<!-- dorm:sig pgdorm.testing:vet_plans -->
+```python title="signature"
+@overload
+async def vet_plans(
+    pool: Pool,
+    statements: Iterable[Executable[object]],
+    *,
+    policy: ExplainPolicy | None = None,
+    options: ExplainOptions | None = None,
+) -> VetReport: ...
+
+@overload
+async def vet_plans(
+    pool: ReadPool,
+    statements: Iterable[ReadQuery[object]],
+    *,
+    policy: ExplainPolicy | None = None,
+    options: ExplainOptions | None = None,
+) -> VetReport: ...
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Runs PostgreSQL `EXPLAIN` (defaulting to `GENERIC_PLAN` + `BUFFERS`) over a batch of statements in a single read-only verification pass and checks every plan against an `ExplainPolicy`, returning a `VetReport`.
+
+### `VetReport` {#VetReport}
+
+<!-- dorm:sig pgdorm.testing:VetReport -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class VetReport:
+    checked: int
+    skipped_allow_seq_scan: int
+    violations: tuple[VetViolation, ...]
+```
+
+Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Aggregated result returned by `vet_plans(...)`, exposing `.ok`, `.plans`, `.violations`, and `.format_report()`.
+
+### `VetViolation` {#VetViolation}
+
+<!-- dorm:sig pgdorm.testing:VetViolation -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class VetViolation:
+    index: int
+    op_tag: str | None
+    sql: str
+    summary: str
+    reasons: tuple[str, ...]
+```
+
+Used in: [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Single planner policy failure recorded inside `VetReport.violations`, capturing the statement index, SQL, op tag, violation reason, and parsed `ExplainPlan`.
 
 ### `discover_queries` {#discover_queries}
 
@@ -1007,7 +1369,7 @@ def sql_coverage(
 ) -> Generator[SqlCoverageRecorder]: ...
 ```
 
-Used in: [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md) · [Testing Your App](../story/20_testing_your_app.md)
+Used in: [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md) · [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Context manager that activates structural SQL AST branch coverage for queries executed inside the block. Supports `sources=` (package/path attribution filter), `omit=` (fnmatch exclusion globs), `include_internal=True`, `capture_probe_sql=True`, `root=`, `strict=True` (opt-in strict branch extraction including `GREATEST`/`LEAST` and schema checks), `include_unexecuted_prepared=True` (surface never-executed `PreparedQuery` definitions at 0% coverage), and `exact_counts=True` (disable the 100%-saturation probe fast path so per-branch hit counts remain exact). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).

@@ -308,6 +308,12 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
     ),
     CompanionEntry(
         example_slug="rbac_and_rls",
+        class_name="WingJournalNote",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="Child table delegating RLS policy to WingJournal via pg.policy_of().",
+    ),
+    CompanionEntry(
+        example_slug="rbac_and_rls",
         class_name="WingStaff",
         category=CompanionCategory.TYPE_DEMO,
         reason="Indexed membership table queried inside correlated EXISTS RLS policy.",

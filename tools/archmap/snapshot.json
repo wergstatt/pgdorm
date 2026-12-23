@@ -70,23 +70,23 @@
     "fan_in": [
       [
         "pgdorm._pgdorm",
-        103
+        107
       ],
       [
         "pgdorm.model",
-        95
+        97
       ],
       [
         "pgdorm.enums",
-        90
+        92
       ],
       [
         "pgdorm.query",
-        53
+        54
       ],
       [
         "pgdorm.migrate._catalog",
-        51
+        52
       ]
     ],
     "fan_out": [
@@ -175,12 +175,17 @@
       [
         "pgdorm.codegraph._cli",
         "pgdorm.codegraph._schema",
-        1
+        2
       ],
       [
         "pgdorm.codegraph._cli",
         "pgdorm.codegraph._sync",
         6
+      ],
+      [
+        "pgdorm.codegraph._cli",
+        "pgdorm.query",
+        1
       ],
       [
         "pgdorm.codegraph._cli",
@@ -320,7 +325,7 @@
       [
         "pgdorm.migrate._cli",
         "pgdorm.migrate._catalog",
-        5
+        6
       ],
       [
         "pgdorm.migrate._cli",
@@ -440,7 +445,7 @@
       [
         "pgdorm.model._expr",
         "pgdorm._pgdorm",
-        9
+        11
       ],
       [
         "pgdorm.model._expr",
@@ -465,22 +470,22 @@
       [
         "pgdorm.model._rules",
         "pgdorm._pgdorm",
-        1
+        2
       ],
       [
         "pgdorm.model._rules",
         "pgdorm.enums",
-        6
+        7
       ],
       [
         "pgdorm.model._rules",
         "pgdorm.model._expr",
-        7
+        8
       ],
       [
         "pgdorm.model._rules",
         "pgdorm.model._fields",
-        7
+        8
       ],
       [
         "pgdorm.model._schema",
@@ -490,17 +495,17 @@
       [
         "pgdorm.model._schema",
         "pgdorm.enums",
-        5
+        6
       ],
       [
         "pgdorm.model._schema",
         "pgdorm.model._expr",
-        12
+        13
       ],
       [
         "pgdorm.model._schema",
         "pgdorm.model._fields",
-        11
+        12
       ],
       [
         "pgdorm.model._schema",
@@ -530,7 +535,7 @@
       [
         "pgdorm.query._ast",
         "pgdorm._pgdorm",
-        6
+        7
       ],
       [
         "pgdorm.query._ast",
@@ -540,12 +545,12 @@
       [
         "pgdorm.query._ast",
         "pgdorm.model",
-        8
+        9
       ],
       [
         "pgdorm.query._ast",
         "pgdorm.query._clauses",
-        8
+        9
       ],
       [
         "pgdorm.query._clauses",
@@ -675,7 +680,7 @@
       [
         "pgdorm.runtime._pool",
         "pgdorm.model",
-        6
+        7
       ],
       [
         "pgdorm.runtime._pool",
@@ -690,12 +695,12 @@
       [
         "pgdorm.runtime._pool",
         "pgdorm.runtime._exec",
-        4
+        5
       ],
       [
         "pgdorm.runtime._pool",
         "pgdorm.runtime._primitives",
-        6
+        7
       ],
       [
         "pgdorm.runtime._primitives",
@@ -755,7 +760,7 @@
       [
         "pgdorm.testing",
         "pgdorm.typing",
-        10
+        13
       ],
       [
         "pgdorm.typing",
@@ -793,33 +798,33 @@
       "pgdorm._pgdorm": 0,
       "pgdorm.codegraph": 2,
       "pgdorm.codegraph._cli": 10,
-      "pgdorm.codegraph._extract": 15,
+      "pgdorm.codegraph._extract": 16,
       "pgdorm.codegraph._query": 13,
       "pgdorm.codegraph._schema": 2,
       "pgdorm.codegraph._sync": 8,
       "pgdorm.enums": 1,
       "pgdorm.migrate": 2,
       "pgdorm.migrate._catalog": 18,
-      "pgdorm.migrate._cli": 10,
+      "pgdorm.migrate._cli": 11,
       "pgdorm.migrate._exec": 17,
       "pgdorm.migrate._plan": 30,
       "pgdorm.migrate.enums": 1,
       "pgdorm.model": 1,
-      "pgdorm.model._expr": 16,
+      "pgdorm.model._expr": 18,
       "pgdorm.model._fields": 10,
-      "pgdorm.model._rules": 8,
-      "pgdorm.model._schema": 13,
+      "pgdorm.model._rules": 9,
+      "pgdorm.model._schema": 14,
       "pgdorm.query": 1,
-      "pgdorm.query._ast": 9,
+      "pgdorm.query._ast": 10,
       "pgdorm.query._clauses": 17,
       "pgdorm.query._compile": 11,
       "pgdorm.query._internal": 1,
       "pgdorm.runtime": 1,
       "pgdorm.runtime._exec": 13,
-      "pgdorm.runtime._pool": 7,
-      "pgdorm.runtime._primitives": 9,
+      "pgdorm.runtime._pool": 8,
+      "pgdorm.runtime._primitives": 10,
       "pgdorm.runtime._sql_cov": 12,
-      "pgdorm.testing": 10,
+      "pgdorm.testing": 15,
       "pgdorm.typing": 1
     }
   }

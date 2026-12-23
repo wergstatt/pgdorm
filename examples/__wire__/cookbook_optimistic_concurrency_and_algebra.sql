@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `cookbook_optimistic_concurrency_and_algebra`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 6
+-- round trips: 8
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -88,6 +88,36 @@ ORDER BY number ASC
   WHERE max_weight_kg >= $1
 )
 INTERSECT
+(
+  SELECT number
+  FROM ops.room
+  WHERE floor = $2
+)
+ORDER BY number ASC
+
+-- flush · 1 RTT
+-- [1] → 1 row
+(
+  SELECT number
+  FROM ops.room
+  WHERE max_weight_kg >= $1
+)
+INTERSECT ALL
+(
+  SELECT number
+  FROM ops.room
+  WHERE floor = $2
+)
+ORDER BY number ASC
+
+-- flush · 1 RTT
+-- [1] → 2 rows
+(
+  SELECT number
+  FROM ops.room
+  WHERE max_weight_kg >= $1
+)
+EXCEPT ALL
 (
   SELECT number
   FROM ops.room

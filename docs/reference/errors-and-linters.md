@@ -97,7 +97,7 @@ Raised when compiling or executing an `update(...)` or `delete(...)` without a `
 
 <!-- dorm:sig pgdorm:NoResultError -->
 ```python title="signature"
-class NoResultError(PgdormError, LookupError): ...
+class NoResultError(_LookupResultError): ...
 ```
 
 Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
@@ -109,7 +109,7 @@ Raised by `Pool.one(...)`, `Transaction.one(...)`, and `Pool.json_one(...)` when
 
 <!-- dorm:sig pgdorm:MultipleResultsError -->
 ```python title="signature"
-class MultipleResultsError(PgdormError, LookupError): ...
+class MultipleResultsError(_LookupResultError): ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)

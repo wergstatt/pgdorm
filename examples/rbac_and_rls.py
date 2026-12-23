@@ -62,6 +62,23 @@ class WingJournal(pg.Table, schema=SCHEMA):
         )
 
 
+class WingJournalNote(pg.Table, schema=SCHEMA):
+    wing_journal_note_id: pg.Col[int] = pg.pk()
+    wing_journal_id: pg.Col[int] = pg.fk(WingJournal, on_delete=pg.enums.OnDelete.CASCADE)
+    note: pg.Col[str]
+
+    @classmethod
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
+        return (
+            pg.Policy(
+                "note_read",
+                cmd=pg.enums.PolicyCmd.SELECT,
+                roles=(WING_APP_ROLE,),
+                using=pg.policy_of(WingJournal, cmd=pg.enums.PolicyCmd.SELECT),
+            ),
+        )
+
+
 WING_AUDITOR_ROLE = _AUDITOR_BASE.grant(
     pg.Grant.table(WingStaff, privileges=(pg.enums.Privilege.SELECT,)),
     pg.Grant.table(WingJournal, privileges=(pg.enums.Privilege.SELECT,)),
@@ -71,6 +88,7 @@ RBAC_REGISTRY = pg.Registry(
     DormWing,
     WingStaff,
     WingJournal,
+    WingJournalNote,
     roles=(WING_APP_ROLE, WING_AUDITOR_ROLE),
 )
 
@@ -105,6 +123,12 @@ async def scoped_pool_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None
     assert tr_r.rtts == 1
     print(f"Maya sees ({tr_r.rtts} RTT): {[r.entry for r in visible]}")
     # => Maya sees (1 RTT): ['Lisbon night shift handoff', 'Porto public menu']
+
+    # Child table WingJournalNote inherits WingJournal's SELECT policy via pg.policy_of().
+    visible_notes = await maya_ro.all(
+        pg.select(WingJournalNote).order_by(WingJournalNote.note.asc())
+    )
+    assert [n.note for n in visible_notes] == ["Public menu note"]
 
     # Cross-wing INSERT fails WITH CHECK (SQLSTATE 42501).
     try:
@@ -216,7 +240,7 @@ async def declarative_rbac_migrations(pool: pg.Pool) -> None:
         f"rbac sync empty={plan.is_empty} roles={len(snap.roles)} "
         f"grants={len(snap.grants)} compiled_ops={len(compiled.steps)}"
     )
-    # => rbac sync empty=True roles=2 grants=11 compiled_ops=10
+    # => rbac sync empty=True roles=2 grants=12 compiled_ops=10
 
 
 async def setup(pool: pg.Pool) -> tuple[int, int]:
@@ -237,7 +261,7 @@ async def setup(pool: pg.Pool) -> tuple[int, int]:
             ],
         )
     )
-    await pool.execute(
+    journals = await pool.all(
         pg.insert_many(
             WingJournal,
             [
@@ -250,6 +274,21 @@ async def setup(pool: pg.Pool) -> tuple[int, int]:
                     dorm_wing_id=opo.dorm_wing_id,
                     is_public=True,
                     entry="Porto public menu",
+                ),
+            ],
+        ).returning(WingJournal)
+    )
+    await pool.execute(
+        pg.insert_many(
+            WingJournalNote,
+            [
+                WingJournalNote(
+                    wing_journal_id=journals[0].wing_journal_id,
+                    note="Hidden private note",
+                ),
+                WingJournalNote(
+                    wing_journal_id=journals[1].wing_journal_id,
+                    note="Public menu note",
                 ),
             ],
         )

@@ -103,6 +103,14 @@ async def screen_rooms_with_set_algebra(pool: pg.Pool) -> None:
     print(f"  union={[r[0] for r in h_union.all()]} intersect={[r[0] for r in h_intersect.all()]}")
     # =>   union=['101', '102', '103', '104', '204', '304'] intersect=['104']
 
+    # Bag-preserving multiset combinators (INTERSECT ALL / EXCEPT ALL).
+    inter_all = await pool.all(
+        pg.intersect_all(heavy_rooms, ground_rooms).order_by(Room.number.asc())
+    )
+    exc_all = await pool.all(pg.except_all(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
+    assert [r[0] for r in inter_all] == ["104"]
+    assert [r[0] for r in exc_all] == ["204", "304"]
+
 
 async def summarize_and_rank_fleet(pool: pg.Pool) -> None:
     # Pipeline fleet boolean/numeric aggregates with ranked window bounds in 1 RTT.

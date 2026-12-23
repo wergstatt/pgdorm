@@ -56,6 +56,23 @@ async def full_text_search(pool: pg.Pool) -> None:
     # => fts (1 RTT): ['Warm Mud Spa Guide', 'Mud Bath Checklist']
 
 
+async def weighted_fts_and_templates(pool: pg.Pool) -> None:
+    # Combine weighted tsvectors with pg.setweight() + pg.tsvector_concat() and PEP 750 t-strings.
+    weighted = pg.tsvector_concat(
+        pg.setweight(pg.to_tsvector(GuestReview.title, config="english"), pg.enums.LexemeWeight.A),
+        pg.setweight(pg.to_tsvector(GuestReview.body, config="english"), pg.enums.LexemeWeight.B),
+    )
+    needle = "mud"
+    label = pg.concat_template(t"[{GuestReview.title}]").alias("label")
+    rows = await pool.all(
+        pg.select(GuestReview)
+        .columns(label, pg.ts_rank(weighted, pg.plainto_tsquery("mud spa", config="english")))
+        .where(GuestReview.title.ilike_template(t"%{needle}%"))
+        .order_by(GuestReview.guest_review_id.asc())
+    )
+    assert [r[0] for r in rows] == ["[Warm Mud Spa Guide]", "[Mud Bath Checklist]"]
+
+
 async def relational_review_tags(pool: pg.Pool) -> None:
     # Load 1:N GuestReviewTag rows nested under GuestReview in 1 RTT via Select.include().
     async with pool.trace() as tr:
@@ -303,6 +320,7 @@ async def setup(pool: pg.Pool) -> None:
 
 async def run(pool: pg.Pool) -> None:
     await full_text_search(pool)
+    await weighted_fts_and_templates(pool)
     await relational_review_tags(pool)
     await lateral_cte_and_pipe(pool)
     await ordered_and_percentile_aggregates(pool)

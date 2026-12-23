@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `bulk_insert_and_upsert`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 7
+-- round trips: 8
 
 -- flush · 1 RTT
 -- [1]
@@ -60,3 +60,11 @@ SET peanut_points = guest.peanut_points + bonus_batch.bonus
 FROM bonus_batch
 WHERE guest.email = bonus_batch.email
 RETURNING guest.first_name, guest.peanut_points
+
+-- flush · 1 RTT
+-- [1] → 2 rows
+UPDATE desk.guest
+SET peanut_points = _u.peanut_points
+FROM unnest($1, $2) WITH ORDINALITY AS _u(email, peanut_points, ord)
+WHERE guest.email = _u.email
+RETURNING guest.email, guest.peanut_points

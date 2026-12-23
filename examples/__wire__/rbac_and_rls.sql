@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `rbac_and_rls`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 15
+-- round trips: 16
 
 -- flush · 1 RTT
 -- [1]
@@ -24,6 +24,18 @@ SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WIT
 SELECT wing_journal_id, dorm_wing_id, is_public, entry
 FROM rbac_wing.wing_journal
 ORDER BY entry ASC
+-- [4]
+COMMIT
+
+-- flush · 1 RTT
+-- [1]
+BEGIN READ ONLY
+-- [2] → 3 rows
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
+-- [3] → 1 row
+SELECT wing_journal_note_id, wing_journal_id, note
+FROM rbac_wing.wing_journal_note
+ORDER BY note ASC
 -- [4]
 COMMIT
 
@@ -84,7 +96,7 @@ SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC
--- [2] → 3 rows
+-- [2] → 4 rows
 SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
@@ -100,7 +112,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
 -- flush · 1 RTT
--- [1] → 9 rows
+-- [1] → 12 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
@@ -113,12 +125,12 @@ ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
--- [3] → 16 rows
+-- [3] → 21 rows
 SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
--- [4] → 4 rows
+-- [4] → 5 rows
 SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
@@ -129,7 +141,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 2 rows
+-- [6] → 3 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
@@ -155,13 +167,13 @@ ORDER BY rolname ASC
 SELECT nspname, cast(nspacl AS TEXT[])
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
--- [3] → 6 rows
+-- [3] → 8 rows
 SELECT pg_roles.rolname, pg_namespace.nspname, pg_class.relname, pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $1), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $2), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $3), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $4), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $5), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $6), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $7)
 FROM pg_catalog.pg_roles
 CROSS JOIN pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_roles.rolname = ANY($8) AND pg_class.oid = ANY($9)
--- [4] → 6 rows
+-- [4] → 8 rows
 SELECT pg_roles.rolname, pg_namespace.nspname, pg_class.relname, pg_catalog.has_sequence_privilege(pg_roles.oid, pg_class.oid, $1), pg_catalog.has_sequence_privilege(pg_roles.oid, pg_class.oid, $2), pg_catalog.has_sequence_privilege(pg_roles.oid, pg_class.oid, $3)
 FROM pg_catalog.pg_roles
 CROSS JOIN pg_catalog.pg_class
@@ -235,6 +247,21 @@ JOIN pg_catalog.pg_class ON pg_policy.polrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema()
 -- [7]
 DROP TABLE IF EXISTS pg_temp.wing_journal
+-- [8]
+CREATE TEMP TABLE wing_journal_note (
+  wing_journal_note_id BIGINT NOT NULL,
+  wing_journal_id BIGINT NOT NULL,
+  note TEXT NOT NULL
+) ON COMMIT DROP
+-- [9]
+CREATE POLICY note_read ON pg_temp.wing_journal_note FOR SELECT USING (EXISTS ( SELECT 1 FROM rbac_wing.wing_journal WHERE wing_journal.wing_journal_id = wing_journal_note.wing_journal_id AND (wing_journal.is_public OR EXISTS ( SELECT 1 FROM rbac_wing.wing_staff WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = nullif(current_setting('app.staff_handle', TRUE), '') )) ))
+-- [10] → 1 row
+SELECT pg_policy.polname, pg_catalog.pg_get_expr(pg_policy.polqual, pg_policy.polrelid), pg_catalog.pg_get_expr(pg_policy.polwithcheck, pg_policy.polrelid)
+FROM pg_catalog.pg_policy
+JOIN pg_catalog.pg_class ON pg_policy.polrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema()
+-- [11]
+DROP TABLE IF EXISTS pg_temp.wing_journal_note
 
 -- flush · 1 RTT
 -- [1]

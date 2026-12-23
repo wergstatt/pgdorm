@@ -112,7 +112,7 @@ async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
 Now pair it with `pool.listen(channel)` and transactional `tx.notify(...)`:
 
 <!-- dorm:code transactions_locks_queue#housekeeping_queue_and_notify -->
-```python title="examples/transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 51 53 55"
+```python title="examples/transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 58 60 62"
 async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> None:
     channel = f"dorm_tasks_{uuid.uuid4().hex[:8]}"
 
@@ -155,6 +155,13 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
         assert note is not None
         print(f"listener received committed alert: {note.payload}")
         # => listener received committed alert: queued:1,2
+
+    # Typed pg.Channel[T] encodes and decodes structured payloads end-to-end.
+    alert_channel = pg.Channel(f"dorm_typed_{uuid.uuid4().hex[:8]}", TaskAlert)
+    async with pool.listen(alert_channel) as typed_listener:
+        await pool.notify(alert_channel, TaskAlert(room="101", urgent=True))
+        alert = await typed_listener.recv(timeout=2.0)
+        assert alert is not None and alert.payload == TaskAlert(room="101", urgent=True)
 
     # Two keepers hold open transactions simultaneously: keeper B skips keeper A's locked row.
     async with pool.transaction() as tx_a, pool.transaction() as tx_b:
@@ -262,7 +269,7 @@ async def table_locks_with_timeout(pool: pg.Pool, guest: Guest) -> None:
 
 <!-- dorm:wire transactions_locks_queue -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 41 statements in 29 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 42 statements in 30 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 2 statements pipelined ──
@@ -337,7 +344,11 @@ SELECT pg_notify($1, $2);
 -- ── round trip 15 ──
 ROLLBACK;
 
--- ── round trip 16 · 2 statements pipelined ──
+-- ── round trip 16 ──
+SELECT pg_notify($1, $2);
+-- → 1 row
+
+-- ── round trip 17 · 2 statements pipelined ──
 BEGIN;
 SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost
 FROM ops.task
@@ -347,14 +358,14 @@ LIMIT $1
 FOR UPDATE SKIP LOCKED;
 -- → 1 row
 
--- ── round trip 17 ──
+-- ── round trip 18 ──
 UPDATE ops.task
 SET claimed_by = $1
 WHERE task_id = $2
 RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost;
 -- → 1 row
 
--- ── round trip 18 · 2 statements pipelined ──
+-- ── round trip 19 · 2 statements pipelined ──
 BEGIN;
 SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost
 FROM ops.task
@@ -362,36 +373,36 @@ WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC
 LIMIT $1
 FOR UPDATE SKIP LOCKED;
--- → 1 row
-
--- ── round trip 19 ──
-UPDATE ops.task
-SET claimed_by = $1
-WHERE task_id = $2
-RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost;
 -- → 1 row
 
 -- ── round trip 20 ──
+UPDATE ops.task
+SET claimed_by = $1
+WHERE task_id = $2
+RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost;
+-- → 1 row
+
+-- ── round trip 21 ──
 SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost
 FROM ops.task
 WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC
 LIMIT $1
 FOR UPDATE SKIP LOCKED;
-
--- ── round trip 21 ──
-COMMIT;
 
 -- ── round trip 22 ──
 COMMIT;
 
 -- ── round trip 23 ──
+COMMIT;
+
+-- ── round trip 24 ──
 INSERT INTO ops.front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3)
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
 
--- ── round trip 24 · 2 statements pipelined ──
+-- ── round trip 25 · 2 statements pipelined ──
 SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM ops.front_desk_note
 WHERE front_desk_note_id = $1;
@@ -399,13 +410,6 @@ WHERE front_desk_note_id = $1;
 SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM ops.front_desk_note
 WHERE front_desk_note_id = $1;
--- → 1 row
-
--- ── round trip 25 ──
-UPDATE ops.front_desk_note
-SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
-RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
 
 -- ── round trip 26 ──
@@ -413,21 +417,28 @@ UPDATE ops.front_desk_note
 SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
+-- → 1 row
 
 -- ── round trip 27 ──
+UPDATE ops.front_desk_note
+SET message = $1
+WHERE xmin = $2 AND front_desk_note_id = $3
+RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
+
+-- ── round trip 28 ──
 SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM ops.front_desk_note
 WHERE front_desk_note_id = $1;
 -- → 1 row
 
--- ── round trip 28 ──
+-- ── round trip 29 ──
 UPDATE ops.front_desk_note
 SET message = $1
 WHERE xmin = $2 AND front_desk_note_id = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
 
--- ── round trip 29 · 5 statements pipelined ──
+-- ── round trip 30 · 5 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, $3);
 -- → 1 row

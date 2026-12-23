@@ -110,6 +110,14 @@ async def screen_rooms_with_set_algebra(pool: pg.Pool) -> None:
     # =>   in_confirmed=['101'] not_in_confirmed=11 (['102', '103', '104'])
     print(f"  union={[r[0] for r in h_union.all()]} intersect={[r[0] for r in h_intersect.all()]}")
     # =>   union=['101', '102', '103', '104', '204', '304'] intersect=['104']
+
+    # Bag-preserving multiset combinators (INTERSECT ALL / EXCEPT ALL).
+    inter_all = await pool.all(
+        pg.intersect_all(heavy_rooms, ground_rooms).order_by(Room.number.asc())
+    )
+    exc_all = await pool.all(pg.except_all(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
+    assert [r[0] for r in inter_all] == ["104"]
+    assert [r[0] for r in exc_all] == ["204", "304"]
 ```
 <!-- /dorm:code -->
 
@@ -178,7 +186,7 @@ async def summarize_and_rank_fleet(pool: pg.Pool) -> None:
 
 <!-- dorm:wire cookbook_optimistic_concurrency_and_algebra -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 12 statements in 6 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 14 statements in 8 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -272,7 +280,37 @@ INTERSECT
 ORDER BY number ASC;
 -- → 1 row
 
--- ── round trip 6 · 2 statements pipelined ──
+-- ── round trip 6 ──
+(
+  SELECT number
+  FROM ops.room
+  WHERE max_weight_kg >= $1
+)
+INTERSECT ALL
+(
+  SELECT number
+  FROM ops.room
+  WHERE floor = $2
+)
+ORDER BY number ASC;
+-- → 1 row
+
+-- ── round trip 7 ──
+(
+  SELECT number
+  FROM ops.room
+  WHERE max_weight_kg >= $1
+)
+EXCEPT ALL
+(
+  SELECT number
+  FROM ops.room
+  WHERE floor = $2
+)
+ORDER BY number ASC;
+-- → 2 rows
+
+-- ── round trip 8 · 2 statements pipelined ──
 SELECT bool_and(out_of_service IS FALSE) AS all_in_service, bool_or(max_weight_kg >= $1) AS has_heavy_duty, min(max_weight_kg) AS min_kg, max(max_weight_kg) AS max_kg, avg(max_weight_kg) AS avg_kg
 FROM ops.room;
 -- → 1 row

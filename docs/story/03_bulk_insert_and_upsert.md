@@ -193,6 +193,21 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
     credited_sorted = sorted(credited, key=lambda r: str(r[0]))
     print(f"credited via unnest+from_(cte): {[(r[0], r[1]) for r in credited_sorted]}")
     # => credited via unnest+from_(cte): [('Jumbo', 500), ('Koko', 750)]
+
+    # Constant-shape bulk UPDATE ... FROM UNNEST via pg.update_many().
+    updated_batch = await pool.all(
+        pg.update_many(
+            Guest,
+            [
+                {"email": "jumbo@savanna.org", "peanut_points": 550},
+                {"email": "koko@congo.org", "peanut_points": 800},
+            ],
+            fields=(Guest.peanut_points,),
+            key=Guest.email,
+            by_name=True,
+        ).returning(Guest.email, Guest.peanut_points)
+    )
+    assert sorted(updated_batch) == [("jumbo@savanna.org", 550), ("koko@congo.org", 800)]
 ```
 <!-- /dorm:code -->
 
@@ -230,7 +245,7 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 
 <!-- dorm:wire bulk_insert_and_upsert -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 8 statements in 7 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 9 statements in 8 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 2 statements pipelined ──
@@ -287,6 +302,14 @@ SET peanut_points = guest.peanut_points + bonus_batch.bonus
 FROM bonus_batch
 WHERE guest.email = bonus_batch.email
 RETURNING guest.first_name, guest.peanut_points;
+-- → 2 rows
+
+-- ── round trip 8 ──
+UPDATE desk.guest
+SET peanut_points = _u.peanut_points
+FROM unnest($1, $2) WITH ORDINALITY AS _u(email, peanut_points, ord)
+WHERE guest.email = _u.email
+RETURNING guest.email, guest.peanut_points;
 -- → 2 rows
 ```
 

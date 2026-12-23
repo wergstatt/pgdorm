@@ -29,6 +29,8 @@ def test_testing_module_all_is_explicit_and_sorted() -> None:
     expected = [
         "PG18_IMAGE",
         "PG19_IMAGE",
+        "Factory",
+        "Matcher",
         "PgContainerInfo",
         "SnapshotValue",
         "SqlBranch",
@@ -40,22 +42,47 @@ def test_testing_module_all_is_explicit_and_sorted() -> None:
         "SqlQueryCoverage",
         "TemplateDatabase",
         "TestDB",
+        "VetReport",
+        "VetViolation",
+        "any_of",
+        "anything",
         "assert_compiles",
+        "assert_matches",
         "assert_rls_coverage",
         "assert_sql_cov",
+        "build",
         "compile_query",
+        "contains",
+        "create",
         "discover_queries",
+        "each",
+        "ge",
+        "gt",
+        "has_length",
         "inspect_coverage",
+        "instance_of",
+        "is_",
         "isolated_db",
+        "le",
+        "lt",
         "make_db_fixtures",
+        "make_factory",
         "make_syrupy_extension",
+        "matching",
+        "ne",
         "normalize_sql_for_docs",
+        "not_none",
         "postgres_container",
         "reset_tables",
         "sql_coverage",
+        "unordered",
+        "vet_plans",
     ]
     assert pg_testing.__all__ == expected
-    assert pg_testing.__all__ == sorted(pg_testing.__all__)
+    assert pg_testing.__all__ == sorted(
+        pg_testing.__all__,
+        key=lambda name: (0 if name.isupper() else 1 if name[:1].isupper() else 2, name),
+    )
 
 
 def test_swap_nav_links_wraps_story_chapters_and_sets_wcag_aria_label() -> None:

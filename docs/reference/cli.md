@@ -15,7 +15,8 @@ For guided workflows, see **[The Foreman's Toolkit (CLI & CI)](../migrations/07_
 ```text
 pgdorm
 ├── init | doctor | status | drift | plan | sync | baseline | adopt
-└── migration   → new | render | upgrade | history | rebase | squash
+├── migration   → new | render | upgrade | history | rebase | squash
+└── skills      → install
 ```
 
 Shared connection and project options are passed **after the leaf subcommand**, and commands only expose the option groups they actually use (`init` and `migration new` take no database flags; `doctor` does not require `--app`):
@@ -230,6 +231,22 @@ Collapse a prefix of local migration files through `--through` into a single con
 - `--through` (required): Inclusive upper-bound migration version to squash through.
 - `--title` (default `None`): Optional title for the squashed migration (defaults to the tip migration's title).
 - `--force`: Permit squashing migrations that are already recorded as live-applied `VERSIONED` entries in `_pgdorm`.
+
+---
+
+## `skills` Command Group
+
+### `skills install`
+
+<!-- dorm:cli-usage skills install -->
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
+<!-- /dorm:cli-usage -->
+
+Install or CI-verify the five bundled, version-pinned `pgdorm-*` Agent Skills (`SKILL.md` files covering models, queries, pipelines, testing, and migrations) without requiring a database connection or modifying user-owned skills outside the `pgdorm-*` prefix.
+
+- `--dir` (`PATH`, repeatable): Override target skills directories (defaults to `.agents/skills` and `.claude/skills`).
+- `--check`: Exit with code `2` if any bundled `pgdorm-*` skill is missing or out of date without writing files.
+- `--json`: Emit machine-readable JSON output.
 
 ---
 

@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+from dataclasses import dataclass
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
@@ -17,6 +18,12 @@ from schema import (
 )
 
 SCHEMA = "ex_transactions_locks_queue"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TaskAlert:
+    room: str
+    urgent: bool
 
 
 async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
@@ -119,6 +126,13 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
         assert note is not None
         print(f"listener received committed alert: {note.payload}")
         # => listener received committed alert: queued:1,2
+
+    # Typed pg.Channel[T] encodes and decodes structured payloads end-to-end.
+    alert_channel = pg.Channel(f"dorm_typed_{uuid.uuid4().hex[:8]}", TaskAlert)
+    async with pool.listen(alert_channel) as typed_listener:
+        await pool.notify(alert_channel, TaskAlert(room="101", urgent=True))
+        alert = await typed_listener.recv(timeout=2.0)
+        assert alert is not None and alert.payload == TaskAlert(room="101", urgent=True)
 
     # Two keepers hold open transactions simultaneously: keeper B skips keeper A's locked row.
     async with pool.transaction() as tx_a, pool.transaction() as tx_b:

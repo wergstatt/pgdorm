@@ -141,6 +141,15 @@ async def verify_offline_migration_tools(pool: pg.Pool) -> None:
         assert rc_sq == 0
         assert len(pgm.discover_migrations(migs_dir)) == 1
 
+        # Install and CI-verify bundled, version-pinned pgdorm-* Agent Skills offline.
+        skills_dir = Path(tmp_dir) / "skills"
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc_sk_inst = await pgm.run_cli(["skills", "install", "--dir", str(skills_dir)])
+            rc_sk_chk = await pgm.run_cli(
+                ["skills", "install", "--dir", str(skills_dir), "--check"]
+            )
+        assert rc_sk_inst == 0 and rc_sk_chk == 0
+
     # Preview pending upgrades read-only via plan_upgrade -> UpgradeDryRunPlan.
     dry_plan: pgm.UpgradeDryRunPlan = await pgm.plan_upgrade(
         pool, rebased, schema=SCHEMA, tables=ACT1_TABLES

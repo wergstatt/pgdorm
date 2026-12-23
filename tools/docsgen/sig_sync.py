@@ -171,15 +171,15 @@ def _render_functions(
     return "\n\n".join(_render_func(n, lines) for n in (overloads or [nodes[-1]]))
 
 
-def _base_names(node: ast.ClassDef) -> set[str]:
-    names: set[str] = set()
+def _base_names(node: ast.ClassDef) -> tuple[str, ...]:
+    names: list[str] = []
     for base in node.bases:
         target = base.value if isinstance(base, ast.Subscript) else base
         if isinstance(target, ast.Name):
-            names.add(target.id)
+            names.append(target.id)
         elif isinstance(target, ast.Attribute):
-            names.add(target.attr)
-    return names
+            names.append(target.attr)
+    return tuple(dict.fromkeys(names))
 
 
 def _public_ann_fields(node: ast.ClassDef, lines: tuple[str, ...]) -> list[str]:
@@ -380,7 +380,7 @@ def _render_class(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -
         b.endswith(("Error", "Exception")) for b in bases
     ):
         return f"{header} ..."
-    if bases & _ENUM_BASES:
+    if any(b in _ENUM_BASES for b in bases):
         members = _enum_members(node, lines)
         return f"{header}\n" + "\n".join(members) if members else f"{header} ..."
     body_parts = _public_ann_fields(node, lines) + _class_methods(

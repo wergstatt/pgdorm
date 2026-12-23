@@ -15,7 +15,7 @@ See [Hello Dorm](../story/01_hello_dorm.md), [Column Types & DDL](../story/04_co
 type AnyTable = type[Table | TypeTable]
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +10 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +11 more
 <!-- /dorm:sig -->
 
 Union alias (`type[Table] | type[TypeTable]`) accepted by schema, DDL, and read-query APIs (`create_all`, `drop_all`, `to_svg_erd`, `Registry`, `select`, `join`, `plan_migration`).
@@ -76,7 +76,7 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def like(self, p: str | _VE[str]) -> _EB: ...
     def not_like(self, p: str | _VE[str]) -> _EB: ...
     def ilike(self, p: str | _VE[str]) -> _EB: ...
-    def concat(self, other: _TOp[T]) -> Expr[T]: ...
+    def concat(self, other: _TOp[T]) -> _E[T]: ...
     def between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: ...
     def not_between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: ...
     def is_true(self) -> _EB: ...
@@ -90,7 +90,25 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def not_iregex(self, p: str | _VE[str]) -> _EB: ...
     def startswith(self: _MOpt[str], prefix: str, *, case_sensitive: bool = True) -> _EB: ...
     def endswith(self: _MOpt[str], suffix: str, *, case_sensitive: bool = True) -> _EB: ...
+    def like_template(self: _MOpt[str], template: Template) -> _EB: ...
+    def ilike_template(self: _MOpt[str], template: Template) -> _EB: ...
     def overlaps(self, other: _TOp[T]) -> _EB: ...
+    def array_append[E](self: _MOpt[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
+    def array_prepend[E](self: _MOpt[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
+    @overload
+    def array_cat[E](self: _M[_L[E]], other: _Op[_L[E]]) -> _E[_L[E]]: ...
+    @overload
+    def array_cat[E](self: _M[_LN[E]], other: _TOp[_L[E]]) -> _E[_L[E]]: ...
+    @overload
+    def array_cat[E](self: _M[_LN[E]], other: _VE[_LN[E]]) -> _E[_LN[E]]: ...
+    @overload
+    def array_remove[E](self: _M[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
+    @overload
+    def array_remove[E](self: _M[_LN[E]], elem: _TOp[E]) -> _E[_LN[E]]: ...
+    @overload
+    def array_replace[E](self: _M[_L[E]], old: _TOp[E], new: _TOp[E]) -> _E[_L[E]]: ...
+    @overload
+    def array_replace[E](self: _M[_LN[E]], old: _TOp[E], new: _TOp[E]) -> _E[_LN[E]]: ...
     @overload
     def contains(self: _MOpt[str], other: str, *, case_sensitive: bool = True) -> _EB: ...
     @overload
@@ -103,23 +121,21 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def ltree_ancestor_of(self, o: _A) -> _EB: ...
     def ltree_descendant_of(self, o: _A) -> _EB: ...
     def ltree_match(self, p: _A) -> _EB: ...
-    def ltree_concat(self, o: _A) -> Expr[str]: ...
+    def ltree_concat(self, o: _A) -> _E[str]: ...
     def ts_match(self, q: _eo.TsArg) -> _EB: ...
-    def json_get(self, k: _JK) -> Expr[_eo.JsonVal]: ...
-    def json_text(self, k: _JK) -> Expr[str | None]: ...
+    def json_get(self, k: _JK) -> _E[_eo.JsonVal]: ...
+    def json_text(self, k: _JK) -> _E[str | None]: ...
     def json_contains(self, v: object) -> _EB: ...
     def json_has_key(self, k: _eo.JsonStrKey) -> _EB: ...
     def json_has_any_key(self, ks: _eo.StrSeq) -> _EB: ...
     def json_has_all_keys(self, ks: _eo.StrSeq) -> _EB: ...
-    def op[R = PgValue](self, operator: InfixOp[R], rhs: _A) -> Expr[R]: ...
-    def collate(self, collation: str) -> Expr[T]: ...
-    def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]: ...
+    def op[R = PgValue](self, operator: InfixOp[R], rhs: _A) -> _E[R]: ...
+    def collate(self, collation: str) -> _E[T]: ...
+    def at_time_zone(self, tz: str | _E[str]) -> _E[datetime]: ...
     @overload
-    def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> Expr[R]: ...
+    def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> _E[R]: ...
     @overload
-    def cast(self, pg_type: str | CustomType, *, returns: None = None) -> Expr[PgValue]: ...
-    @overload
-    def cast[R: PgValue](self, pg_type: TypeForm[R]) -> Expr[R]: ...
+    def cast[R: PgValue](self, pg_type: TypeForm[R]) -> _E[R]: ...
 ```
 
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +12 more
@@ -363,7 +379,12 @@ Opt-in creation stamp: `timestamptz NOT NULL DEFAULT now()`. PostgreSQL fills it
 
 <!-- dorm:sig pgdorm:updated_at -->
 ```python title="signature"
-def updated_at(*, init: Literal[False] = False, comment: str | None = None) -> _FieldSpecReturn: ...
+def updated_at(
+    *,
+    init: Literal[False] = False,
+    comment: str | None = None,
+    ignore: Sequence[str] = (),
+) -> _FieldSpecReturn: ...
 ```
 
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -658,6 +679,7 @@ class Registry:
     ) -> Self: ...
     def replace(self, *tables: AnyTable) -> Registry: ...
     def to_svg_erd(self, *, focus: Sequence[AnyTable] = ()) -> str: ...
+    def describe(self, *, exclude_secret: bool = False) -> SchemaDescription: ...
     def freeze(self) -> FrozenRegistry: ...
 ```
 
@@ -680,6 +702,81 @@ class FrozenRegistry:
 <!-- /dorm:sig -->
 
 Immutable, validated snapshot of a `Registry` ready for DDL generation, migrations, and ERD rendering.
+
+### `SchemaDescription` {#SchemaDescription}
+
+<!-- dorm:sig pgdorm.typing:SchemaDescription -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SchemaDescription:
+    tables: tuple[TableDescription, ...]
+    schemas: tuple[str, ...]
+    roles: tuple[str, ...] = ()
+    extensions: tuple[str, ...] = ()
+```
+<!-- /dorm:sig -->
+
+Frozen semantic schema summary returned by `Registry.describe()` and `FrozenRegistry.describe()`, providing `.to_dict()` and `.to_markdown()` for AI coding agents and documentation tooling.
+
+### `TableDescription` {#TableDescription}
+
+<!-- dorm:sig pgdorm.typing:TableDescription -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TableDescription:
+    schema: str | None
+    table_name: str
+    class_name: str
+    kind: TableKind
+    read_only: bool
+    comment: str | None
+    columns: tuple[ColumnDescription, ...]
+    foreign_keys: tuple[ForeignKeyDescription, ...]
+    enum_values: tuple[EnumMemberPair, ...] = ()
+```
+<!-- /dorm:sig -->
+
+Per-table entry in `SchemaDescription.tables`, capturing schema, table name, comment, columns, foreign keys, RLS flag, and `TypeTable` flag.
+
+### `ColumnDescription` {#ColumnDescription}
+
+<!-- dorm:sig pgdorm.typing:ColumnDescription -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ColumnDescription:
+    name: str
+    pg_type: str
+    nullable: bool
+    primary_key: bool
+    unique: bool
+    secret: bool
+    immutable: bool
+    server_managed: bool
+    generated: Literal["virtual", "stored"] | None = None
+    fk_target: str | None = None
+    enum_values: tuple[EnumMemberPair, ...] = ()
+    comment: str | None = None
+```
+<!-- /dorm:sig -->
+
+Per-column entry in `TableDescription.columns`, capturing column name, PostgreSQL type, nullability, PK/unique/secret flags, and comment.
+
+### `ForeignKeyDescription` {#ForeignKeyDescription}
+
+<!-- dorm:sig pgdorm.typing:ForeignKeyDescription -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ForeignKeyDescription:
+    column: str
+    target_schema: str | None
+    target_table: str
+    target_column: str
+    on_delete: str | None = None
+    logical: bool = False
+```
+<!-- /dorm:sig -->
+
+Per-foreign-key entry in `TableDescription.foreign_keys`, capturing local columns, target table, target columns, and `ON DELETE` action.
 
 ### `Create` {#Create}
 
@@ -704,10 +801,7 @@ Typed creation DTO for `Pool.insert(...)` and `insert(...)`, omitting server-man
 class Patch[T: Table = Table](_DtoBase[T]):
     @property
     def dirty_mask(self) -> int: ...
-    @overload
-    def set(self, column: ColBase, value: UnsetType) -> Self: ...
-    @overload
-    def set[V: PgValue](self, column: Col[V], value: V | UnsetType) -> Self: ...
+    def set[V](self, column: Col[V], value: V | UnsetType) -> Self: ...
     def get[V: PgValue](self, column: Col[V]) -> V | UnsetType: ...
     def dirty_fields(self) -> tuple[str, ...]: ...
     def to_dict(self) -> dict[str, PgValue]: ...
@@ -994,7 +1088,7 @@ class Range[T]:
     empty: bool = False
 ```
 
-Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +15 more
+Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +16 more
 <!-- /dorm:sig -->
 
 Immutable representation of PostgreSQL range types (`int4range`, `int8range`, `numrange`, `daterange`, `tsrange`, `tstzrange`). See [Temporal Bookings](../story/06_temporal_bookings.md).
@@ -1363,8 +1457,8 @@ class Policy:
         cmd: PolicyCmd = PolicyCmd.ALL,
         permissive: bool = True,
         roles: Sequence[Role | str] = (),
-        using: BoolPredicate | None = None,
-        with_check: BoolPredicate | None = None,
+        using: BoolPredicate | PolicyOf | None = None,
+        with_check: BoolPredicate | PolicyOf | None = None,
     ) -> None: ...
     name: str
     cmd: PolicyCmd = PolicyCmd.ALL
@@ -1375,12 +1469,45 @@ class Policy:
     using_expr: RustExpr | None = None
     with_check_expr: RustExpr | None = None
     subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
+    using_delegate: PolicyOf | None = None
+    with_check_delegate: PolicyOf | None = None
 ```
 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
 Declarative Row-Level Security policy declared inside `Table.__constraints__(cls)` (automatically enabling `ENABLE + FORCE ROW LEVEL SECURITY`, supporting correlated `EXISTS`/`IN` subqueries, and enforcing static leftmost-index linting).
+
+### `policy_of` {#policy_of}
+
+<!-- dorm:sig pgdorm:policy_of -->
+```python title="signature"
+def policy_of(
+    parent: TableRef,
+    *,
+    cmd: PolicyCmd = PolicyCmd.SELECT,
+    via: ColBase | None = None,
+) -> PolicyOf: ...
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Delegates a child table's `pg.Policy` clause (`using=` or `with_check=`) to a parent `pg.Table`'s policies for `cmd`, compiling to an indexed correlated `EXISTS` predicate that combines matching permissive (`OR`) and restrictive (`AND`) parent policies and inherits `allow_seq_scan()` opt-outs.
+
+### `PolicyOf` {#PolicyOf}
+
+<!-- dorm:sig pgdorm.typing:PolicyOf -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PolicyOf:
+    parent: TableRef
+    cmd: PolicyCmd = PolicyCmd.SELECT
+    via: ColBase | None = None
+```
+<!-- /dorm:sig -->
+
+Deferred RLS policy delegation descriptor returned by `pg.policy_of(...)` and resolved during child table class finalization.
 
 ### `Privilege` {#Privilege}
 

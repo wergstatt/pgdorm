@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `transactions_locks_queue`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 29
+-- round trips: 30
 
 -- flush · 1 RTT
 -- [1]
@@ -85,6 +85,10 @@ SELECT pg_notify($1, $2)
 -- flush · 1 RTT
 -- [1]
 ROLLBACK
+
+-- flush · 1 RTT
+-- [1] → 1 row
+SELECT pg_notify($1, $2)
 
 -- flush · 1 RTT
 -- [1]
