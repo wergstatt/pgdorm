@@ -344,3 +344,32 @@ def sync_tx_builder(pool) -> None:
 
     sync_tx = [(t, d) for fn, t, d in writes if fn == "sync_tx_builder"]
     assert sync_tx == [("Parent", "transaction")]
+
+
+def test_pg_table_and_column_comment_extraction() -> None:
+    src = """
+import pgdorm as pg
+from pgdorm import Col
+
+ROOM_DOC = "Dormitory sleeping quarters."
+
+
+class Room(pg.Table, schema="dorm", comment=ROOM_DOC):
+    room_id: Col[int] = pg.pk(comment="Primary room identifier.")
+    code: Col[str] = pg.col(unique=True, comment="Short room code.")
+
+
+class Guest(pg.Table, schema="dorm", comment="Registered guests."):
+    guest_id: Col[int] = pg.pk()
+
+
+class DynamicNote(pg.Table, schema="dorm", comment=compute_doc()):
+    dynamic_note_id: Col[int] = pg.pk()
+"""
+    det = extract_python_details("python/dorm/comments.py", src, root_names=("python",))
+    by_q = {s.qualified_name: s for s in det.result.symbols}
+    assert ("comment", "Dormitory sleeping quarters.") in by_q["dorm.comments.Room"].metadata
+    assert ("comment", "Registered guests.") in by_q["dorm.comments.Guest"].metadata
+    assert not any(k == "comment" for k, _ in by_q["dorm.comments.DynamicNote"].metadata)
+    assert ("comment", "Primary room identifier.") in by_q["dorm.comments.Room.room_id"].metadata
+    assert ("comment", "Short room code.") in by_q["dorm.comments.Room.code"].metadata

@@ -34,7 +34,8 @@ def _format_column_lines(info: TableSchemaInfo) -> list[str]:
         ]
         flag_str = f" [{','.join(flags)}]" if flags else ""
         sql_t = f" ({m.sql_type})" if m.sql_type else ""
-        lines.append(f"  - {col.name}{sql_t}{flag_str}")
+        comment_str = f" — {m.comment}" if m.comment else ""
+        lines.append(f"  - {col.name}{sql_t}{flag_str}{comment_str}")
     return lines
 
 
@@ -67,8 +68,10 @@ def _format_table_block(info: TableSchemaInfo) -> list[str]:
     ro_tag = " [read_only]" if tbl.metadata.is_read_only else ""
     lines = [
         f"## {tbl.qualified_name}{schema_tag}{ro_tag} — `{tbl.file_path}:{tbl.start_line}`",
-        *_format_column_lines(info),
     ]
+    if tbl.metadata.comment:
+        lines.append(f"comment: {tbl.metadata.comment}")
+    lines.extend(_format_column_lines(info))
     if info.constraints:
         c_list = ", ".join(
             f"{c.name}({c.metadata.constraint_kind})" for c in info.constraints[:_CAP]

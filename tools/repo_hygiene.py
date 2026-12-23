@@ -91,7 +91,6 @@ GRANDFATHERED_SOURCE_FILE_LINES: frozendict[str, int] = frozendict(
         "crates/pgdorm-wire/src/stream.rs": 506,
         "crates/pgdorm-wire/tests/codec_roundtrip.rs": 487,
         "crates/pgdorm-wire/tests/protocol_faults/pooler_and_fusion.rs": 521,
-        "python/pgdorm/codegraph/_extract/_py_orm_enrich.py": 522,
         "python/pgdorm/codegraph/_sync/_telemetry.py": 459,
     }
 )

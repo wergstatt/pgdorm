@@ -233,7 +233,11 @@ def test_schema_audit_telemetry_formatters_and_cli_parsing() -> None:
             end_line=idx + 5,
             signature=f"class T{idx}(Table)",
             is_exported=True,
-            metadata=cg.SymbolMeta(schema_name="dorm", is_read_only=idx == 0),
+            metadata=cg.SymbolMeta(
+                schema_name="dorm",
+                is_read_only=idx == 0,
+                comment="Primary room records." if idx == 0 else "",
+            ),
         )
         col = cg.SymbolMatch(
             symbol_key=f"py:m.T{idx}.id",
@@ -246,7 +250,11 @@ def test_schema_audit_telemetry_formatters_and_cli_parsing() -> None:
             end_line=idx + 2,
             signature="id: Col[int]",
             is_exported=True,
-            metadata=cg.SymbolMeta(sql_type="bigint", is_pk=True),
+            metadata=cg.SymbolMeta(
+                sql_type="bigint",
+                is_pk=True,
+                comment="Surrogate key." if idx == 0 else "",
+            ),
         )
         con = cg.SymbolMatch(
             symbol_key=f"py:m.T{idx}.uq",
@@ -291,6 +299,8 @@ def test_schema_audit_telemetry_formatters_and_cli_parsing() -> None:
     )
     rendered_schema = _fmt_audit.format_schema_inspect(big_schema)
     assert "[read_only]" in rendered_schema
+    assert "comment: Primary room records." in rendered_schema
+    assert "- id (bigint) [PK] — Surrogate key." in rendered_schema
     assert "fks_out: ref_id->Other (CASCADE)" in rendered_schema
     assert "fks_in: Child.t_id" in rendered_schema
     assert "(+2 more tables)" in rendered_schema

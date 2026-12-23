@@ -105,6 +105,7 @@ class SymbolMeta:
     is_nullable: bool = False
     fk_target: str = ""
     schema_name: str = ""
+    comment: str = ""
     is_abstract_table: bool = False
     is_read_only: bool = False
     is_property: bool = False
@@ -148,6 +149,7 @@ def symbol_meta_from_raw(raw: object) -> SymbolMeta:
         is_nullable=_meta_bool(raw, "is_nullable"),
         fk_target=_meta_str(raw, "fk_target"),
         schema_name=_meta_str(raw, "schema_name"),
+        comment=_meta_str(raw, "comment"),
         is_abstract_table=_meta_bool(raw, "is_abstract_table"),
         is_read_only=_meta_bool(raw, "is_read_only"),
         is_property=_meta_bool(raw, "is_property"),

@@ -26,6 +26,8 @@ class _PydanticMetaCls(Protocol):
     def __pg_columns__(self) -> Mapping[str, ColBase]: ...
     @property
     def __pg_column_order__(self) -> tuple[str, ...]: ...
+    @property
+    def __pg_comment__(self) -> str | None: ...
 
 
 class _PydanticTableCls[ClsT: _PydanticMetaCls](_PydanticMetaCls, Protocol):
@@ -65,14 +67,33 @@ def _has_input_default(col: ColBase, *, is_discriminator: bool) -> bool:
     )
 
 
+def _typed_dict_field(
+    col: ColBase, schema: PydanticCoreSchema, *, required: bool
+) -> core_schema.TypedDictField:
+    if col.comment is None:
+        return core_schema.typed_dict_field(schema, required=required)
+    return core_schema.typed_dict_field(
+        schema,
+        required=required,
+        metadata={"pydantic_js_updates": {"description": col.comment}},
+    )
+
+
 def _typed_dict(
-    fields: dict[str, core_schema.TypedDictField], ref: str, title: str
+    fields: dict[str, core_schema.TypedDictField],
+    ref: str,
+    title: str,
+    *,
+    description: str | None = None,
 ) -> core_schema.TypedDictSchema:
+    js_updates: dict[str, object] = (
+        {"title": title} if description is None else {"title": title, "description": description}
+    )
     return core_schema.typed_dict_schema(
         fields,
         extra_behavior="forbid",
         ref=ref,
-        metadata={"pydantic_js_updates": {"title": title}},
+        metadata={"pydantic_js_updates": js_updates},
     )
 
 
@@ -197,12 +218,14 @@ def build_table_core_schema[T, ClsT: _PydanticMetaCls](
     for name in col_names:
         c = cols[name]
         c_schema = _col_schema(c, handler)
-        val_fields[name] = core_schema.typed_dict_field(
+        val_fields[name] = _typed_dict_field(
+            c,
             c_schema,
             required=not _has_input_default(c, is_discriminator=name == fixed_disc_col),
         )
-        ser_fields[name] = core_schema.typed_dict_field(_ser_col_schema(c, c_schema), required=True)
+        ser_fields[name] = _typed_dict_field(c, _ser_col_schema(c, c_schema), required=True)
     title = table_cls.__name__
+    description = table_cls.__pg_comment__
     ref = f"pgdorm.{table_cls.__module__}.{table_cls.__qualname__}"
     sti_root_disc = (
         inh.discriminator_col
@@ -222,8 +245,8 @@ def build_table_core_schema[T, ClsT: _PydanticMetaCls](
     )
     return _wrap_model_schema(
         table_cls,
-        _typed_dict(val_fields, f"{ref}:in", title),
-        _typed_dict(ser_fields, ref, title),
+        _typed_dict(val_fields, f"{ref}:in", title, description=description),
+        _typed_dict(ser_fields, ref, title, description=description),
         py_validator,
         _make_table_serializer(cols, col_names, is_sti_root=sti_root_disc is not None),
         from_json_dict=json_validator,
@@ -254,12 +277,13 @@ def _build_dto_core_schema[DtoT: _DtoToDictProto](
 ) -> PydanticCoreSchema:
     ref = f"pgdorm.{target.__module__}.{target.__qualname__}{suffix}"
     title = f"{target.__name__}{suffix}"
+    description = target.__pg_comment__
     if ser_fields is val_fields:
-        dict_schema = _typed_dict(val_fields, ref, title)
+        dict_schema = _typed_dict(val_fields, ref, title, description=description)
         val_schema = ser_schema = dict_schema
     else:
-        val_schema = _typed_dict(val_fields, f"{ref}:in", title)
-        ser_schema = _typed_dict(ser_fields, ref, title)
+        val_schema = _typed_dict(val_fields, f"{ref}:in", title, description=description)
+        ser_schema = _typed_dict(ser_fields, ref, title, description=description)
     return _wrap_model_schema(
         dto_cls,
         val_schema,
@@ -288,8 +312,8 @@ def build_create_core_schema[DtoT: _DtoToDictProto](
         req = not (
             c.default is not UNSET or c.default_factory is not None or c.default_sql is not None
         )
-        val_fields[name] = core_schema.typed_dict_field(c_schema, required=req)
-        ser_fields[name] = core_schema.typed_dict_field(_ser_col_schema(c, c_schema), required=req)
+        val_fields[name] = _typed_dict_field(c, c_schema, required=req)
+        ser_fields[name] = _typed_dict_field(c, _ser_col_schema(c, c_schema), required=req)
         has_secret = has_secret or c.secret
     return _build_dto_core_schema(
         create_cls,
@@ -318,10 +342,8 @@ def build_patch_core_schema[DtoT: _DtoToDictProto](
     for name in patch_fields:
         c = cols[name]
         c_schema = _col_schema(c, handler)
-        val_fields[name] = core_schema.typed_dict_field(c_schema, required=False)
-        ser_fields[name] = core_schema.typed_dict_field(
-            _ser_col_schema(c, c_schema), required=False
-        )
+        val_fields[name] = _typed_dict_field(c, c_schema, required=False)
+        ser_fields[name] = _typed_dict_field(c, _ser_col_schema(c, c_schema), required=False)
         has_secret = has_secret or c.secret
     return _build_dto_core_schema(
         patch_cls,

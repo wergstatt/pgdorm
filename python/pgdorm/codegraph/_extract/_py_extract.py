@@ -7,9 +7,9 @@ from pathlib import Path
 
 from pgdorm.codegraph._extract._discover import detect_python_roots, module_name_for_path
 from pgdorm.codegraph._extract._md_extract import scan_doc_anchors
+from pgdorm.codegraph._extract._py_orm_cols import extract_pg_column
 from pgdorm.codegraph._extract._py_orm_enrich import (
     OrmTableContext,
-    extract_pg_column,
     extract_pg_constraints,
     extract_pg_table_meta,
     extract_table_schema,

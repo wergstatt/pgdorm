@@ -1,6 +1,7 @@
 from dataclasses import replace
 
 import pytest
+from pydantic import TypeAdapter
 
 import pgdorm as pg
 from tests.test_support.dorm import Dormitory, Guest, Species
@@ -94,6 +95,30 @@ def test_table_and_type_table_comments_ir_ddl_erd_and_validation() -> None:
     assert "<title>alert — System's alerts</title>" in svg
     assert "<title>Short &amp; &lt;clear&gt; title</title>title</text>" in svg
     assert "<title>alert_type — Alert severities</title>" in svg
+
+    # Pydantic v2 JSON Schema propagates Table/Col comment= to description on Table/Create/Patch.
+    for mode in ("validation", "serialization"):
+        tbl_js = TypeAdapter(Alert).json_schema(mode=mode)
+        assert tbl_js["description"] == "System's alerts"
+        assert tbl_js["properties"]["alert_id"]["description"] == "Primary alert id"
+        assert tbl_js["properties"]["alert_type_id"]["description"] == "Severity code"
+        assert tbl_js["properties"]["title"]["description"] == "Short & <clear> title"
+
+    create_js = TypeAdapter(pg.Create[Alert]).json_schema()
+    assert create_js["description"] == "System's alerts"
+    assert create_js["properties"]["title"]["description"] == "Short & <clear> title"
+
+    patch_js = TypeAdapter(pg.Patch[Alert]).json_schema()
+    assert patch_js["description"] == "System's alerts"
+    assert patch_js["properties"]["title"]["description"] == "Short & <clear> title"
+
+    # Dormitory Guest propagates its real comments; uncommented tables/columns omit "description".
+    guest_js = TypeAdapter(Guest).json_schema()
+    assert guest_js["description"] == Guest.__pg_comment__
+    assert guest_js["properties"]["email"]["description"] == Guest.__pg_columns__["email"].comment
+    assert "description" not in guest_js["properties"]["first_name"]
+    plain_js = TypeAdapter(AuthUser).json_schema()
+    assert "description" not in plain_js
 
     with pytest.raises(pg.SchemaLintError, match="empty string comment"):
 
