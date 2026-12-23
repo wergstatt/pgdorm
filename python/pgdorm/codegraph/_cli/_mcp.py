@@ -30,6 +30,7 @@ from pgdorm.codegraph._query import (
     format_freshness_header,
     resolve_repo_root,
 )
+from pgdorm.codegraph._schema import CodeRepo
 from pgdorm.codegraph._sync import (
     BASE_WORKSPACE,
     QueryLogEntry,
@@ -37,6 +38,7 @@ from pgdorm.codegraph._sync import (
     detect_workspace_context,
     record_query_log,
 )
+from pgdorm.query import select
 from pgdorm.runtime import Pool
 
 _PARSE_ERROR = -32700
@@ -62,6 +64,16 @@ def _existing_dir(path: Path) -> Path | None:
     return resolved if resolved.is_dir() else None
 
 
+async def _fallback_single_repo(pool: Pool) -> tuple[str, Path | None]:
+    rows = await pool.all(select(CodeRepo).columns(CodeRepo.repo_key, CodeRepo.root_path).limit(2))
+    if len(rows) == 1:
+        return str(rows[0][0]), await asyncio.to_thread(_existing_dir, Path(str(rows[0][1])))
+    raise ValueError(
+        "No repository context: pass --root /path/to/repo when starting the MCP server "
+        "or pass project_path."
+    )
+
+
 async def _resolve_call_context(
     pool: Pool,
     *,
@@ -76,9 +88,12 @@ async def _resolve_call_context(
         if eff_root is None:
             raise ValueError(f"project_path does not exist or is not a directory: {proj_raw!r}")
         eff_repo, eff_ws = await asyncio.to_thread(detect_workspace_context, eff_root)
-    else:
+    elif repo_key:
         eff_root = await resolve_repo_root(pool, repo_key=repo_key, explicit_root=server_root)
         eff_repo = repo_key
+        eff_ws = default_workspace
+    else:
+        eff_repo, eff_root = await _fallback_single_repo(pool)
         eff_ws = default_workspace
     ws_override = opt_str_arg(args, "workspace")
     scope = WorkspaceScope(repo_key=eff_repo, workspace=ws_override or eff_ws)
@@ -131,7 +146,7 @@ async def _handle_tool_call(
     await record_query_log(
         pool,
         QueryLogEntry(
-            repo_key=ctx.scope.repo_key,
+            repo_key=ctx.scope.repo_key or "<unresolved>",
             workspace=ctx.scope.workspace,
             surface="mcp",
             tool_name=name,

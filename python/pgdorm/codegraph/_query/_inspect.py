@@ -33,6 +33,7 @@ from pgdorm.codegraph._query._types import (
     SymbolMatch,
     filter_by_caller_scope,
     format_explore_block,
+    group_neighbors,
     normalize_rel_path,
 )
 from pgdorm.codegraph._schema import GraphFile, NodeKindType, SymbolEdge, SymbolNode
@@ -87,6 +88,15 @@ async def resolve_focal_symbols(
             ),
         )
     )
+    if not rows and ("." in needle or "::" in needle):
+        sep = "::" if "::" in needle else "."
+        suffix_pat = f"%{sep}{escape_like(needle)}"
+        rows = await pool.all(
+            with_(
+                nodes,
+                query=select(nodes).columns(*_node_exprs(bundle)).where(n_qname.like(suffix_pat)),
+            )
+        )
     matches = [row_to_symbol_match(r) for r in rows]
     matches.sort(key=lambda s: symbol_sort_key(s, focal_query=needle))
     return matches
@@ -239,6 +249,7 @@ async def _build_node_detail(
     *,
     include_code: bool,
     snippet_spec: SnippetSpec = DEFAULT_SNIPPET,
+    also_matched: tuple[SymbolMatch, ...] = (),
 ) -> NodeDetail:
     kind_id = int(NodeKindType[target.kind])
     is_container = kind_id in CONTAINER_KIND_IDS
@@ -264,6 +275,7 @@ async def _build_node_detail(
         sql_shapes=sql_shapes,
         escape_hatches=escape_hatches,
         member_caller_counts=member_counts,
+        also_matched=also_matched,
     )
 
 
@@ -284,7 +296,13 @@ async def get_node(
     if not focals:
         return None
     bundle = build_overlay_bundle(scope)
-    return await _build_node_detail(pool, bundle, focals[0], include_code=include_code)
+    return await _build_node_detail(
+        pool,
+        bundle,
+        focals[0],
+        include_code=include_code,
+        also_matched=tuple(focals[1:6]),
+    )
 
 
 async def _find_direction(
@@ -310,8 +328,14 @@ async def _find_direction(
         incoming=incoming,
     )
     filtered = filter_by_caller_scope(items, caller_scope)
-    total = len(filtered)
-    return filtered[page.offset : page.offset + max(0, page.limit)], total
+    groups = group_neighbors(filtered)
+    total = len(groups)
+    selected_keys = {
+        (g.symbol.file_path, g.symbol.symbol_key, g.symbol.edge_kind)
+        for g in groups[page.offset : page.offset + max(0, page.limit)]
+    }
+    paged = [m for m in filtered if (m.file_path, m.symbol_key, m.edge_kind) in selected_keys]
+    return paged, total
 
 
 async def find_callers(

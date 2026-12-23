@@ -27,7 +27,13 @@ from pgdorm.codegraph._query._types import (
     is_unit_test_path,
     kind_name,
 )
-from pgdorm.codegraph._schema import EdgeKindType, NodeKindType, SymbolEdge, SymbolNode
+from pgdorm.codegraph._schema import (
+    EdgeKindType,
+    LanguageType,
+    NodeKindType,
+    SymbolEdge,
+    SymbolNode,
+)
 from pgdorm.codegraph._sync import BASE_WORKSPACE, WorkspaceScope
 from pgdorm.query import select, with_
 from pgdorm.runtime import Pool
@@ -236,12 +242,38 @@ async def compute_impact(
 _DEAD_CANDIDATE_KINDS: frozenset[str] = frozenset(
     {NodeKindType.FUNCTION.name, NodeKindType.METHOD.name}
 )
+_RUST_TRAIT_METHODS: frozenset[str] = frozenset(
+    {
+        "as_mut",
+        "as_ref",
+        "clone",
+        "cmp",
+        "default",
+        "deref",
+        "deref_mut",
+        "drop",
+        "eq",
+        "fmt",
+        "from",
+        "hash",
+        "index",
+        "index_mut",
+        "into",
+        "ne",
+        "next",
+        "partial_cmp",
+        "poll",
+        "try_from",
+    }
+)
 
 
 def _is_dead_candidate(sym: SymbolMatch) -> bool:
     if sym.is_exported or sym.kind not in _DEAD_CANDIDATE_KINDS:
         return False
     if is_test_path(sym.file_path) or is_doc_path(sym.file_path):
+        return False
+    if sym.language == LanguageType.RUST.name and sym.name in _RUST_TRAIT_METHODS:
         return False
     return not (sym.name.startswith("__") and sym.name.endswith("__"))
 
@@ -343,27 +375,25 @@ async def find_affected(
         )
     )
     by_file: dict[str, list[tuple[str, str, int, int]]] = {}
-    all_changed_keys: list[str] = []
     for r in rows:
         skey, fp, kind_s = str(r[0]), str(r[1]), kind_name(int(str(r[2])))
         by_file.setdefault(fp, []).append((skey, kind_s, int(str(r[3])), int(str(r[4]))))
-        if kind_s in _DEAD_CANDIDATE_KINDS:
-            all_changed_keys.append(skey)
     seed_set: set[str] = set()
     for span in spans:
         seed_set.update(select_span_seeds(by_file.get(span.file_path, ()), span))
     seed_keys = tuple(sorted(seed_set))
-    hydrate_keys = tuple(sorted(seed_set | set(all_changed_keys)))
-    hydrated = await hydrate_symbols(pool, scope, hydrate_keys) if hydrate_keys else {}
+    hydrated = await hydrate_symbols(pool, scope, seed_keys) if seed_keys else {}
     changed_symbols = tuple(
         sorted(
-            (hydrated[k] for k in seed_keys if k in hydrated),
+            (
+                hydrated[k]
+                for k in seed_keys
+                if k in hydrated and hydrated[k].kind != NodeKindType.FILE.name
+            ),
             key=lambda s: (s.file_path, s.start_line, s.name),
         )
     )
-    unreferenced = await _find_unreferenced_changed(
-        pool, scope, [hydrated[k] for k in all_changed_keys if k in hydrated]
-    )
+    unreferenced = await _find_unreferenced_changed(pool, scope, changed_symbols)
     impacted, hub_damped = await _walk_impact(pool, scope, seed_keys, max_depth=max_depth)
     (rust_crates, _, ffi_hops, py_files, unit_tests, int_tests, docs, direct_unit, direct_int) = (
         _categorize_impact(impacted, seed_files=normalized)

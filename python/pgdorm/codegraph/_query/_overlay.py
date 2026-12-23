@@ -167,9 +167,9 @@ def build_overlay_bundle(scope: ResolvedWorkspace) -> OverlayBundle:
         )
         return OverlayBundle(
             overridden=None,
-            files=cte("effective_files", base_only_files, materialized=True),
-            nodes=cte("effective_nodes", ws_nodes, materialized=True),
-            edges=cte("effective_edges", ws_edges, materialized=True),
+            files=cte("effective_files", base_only_files, materialized=False),
+            nodes=cte("effective_nodes", ws_nodes, materialized=False),
+            edges=cte("effective_edges", ws_edges, materialized=False),
         )
 
     assert scope.base_ws_id is not None
@@ -223,9 +223,9 @@ def build_overlay_bundle(scope: ResolvedWorkspace) -> OverlayBundle:
     )
     return OverlayBundle(
         overridden=overridden,
-        files=cte("effective_files", union_all(ws_files, base_files), materialized=True),
-        nodes=cte("effective_nodes", union_all(ws_nodes, base_nodes), materialized=True),
-        edges=cte("effective_edges", union_all(ws_edges, base_edges), materialized=True),
+        files=cte("effective_files", union_all(ws_files, base_files), materialized=False),
+        nodes=cte("effective_nodes", union_all(ws_nodes, base_nodes), materialized=False),
+        edges=cte("effective_edges", union_all(ws_edges, base_edges), materialized=False),
     )
 
 

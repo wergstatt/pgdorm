@@ -115,6 +115,7 @@ class NodeDetail:
     sql_shapes: tuple[SymbolMatch, ...] = ()
     escape_hatches: tuple[EscapeHatchRef, ...] = ()
     member_caller_counts: frozendict[str, int] = _EMPTY_COUNTS
+    also_matched: tuple[SymbolMatch, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -172,7 +173,14 @@ def is_unit_test_path(file_path: str) -> bool:
 
 
 def is_test_path(file_path: str) -> bool:
-    return file_path.startswith("tests/") or is_unit_test_path(file_path)
+    if file_path.startswith("tests/") or is_unit_test_path(file_path):
+        return True
+    if file_path.endswith(".rs"):
+        name = file_path.rsplit("/", maxsplit=1)[-1]
+        return (
+            "/tests/" in file_path or name == "tests.rs" or name.endswith(("_tests.rs", "_test.rs"))
+        )
+    return False
 
 
 def is_migration_path(file_path: str) -> bool:

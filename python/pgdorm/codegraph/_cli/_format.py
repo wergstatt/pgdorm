@@ -106,6 +106,7 @@ def _group_callees(
     sources: Mapping[str, str] | None = None,
 ) -> list[str]:
     lines: list[str] = []
+    seen_snips: set[tuple[str, int]] = set()
     for grp in group_neighbors(items):
         sym = grp.symbol
         label = neighbor_label(sym)
@@ -113,9 +114,11 @@ def _group_callees(
         cs = format_callsite_lines(grp.lines)
         called = f" (called {cs})" if cs else ""
         lines.append(f"- {label}{edge} -> {sym.file_path}:{sym.start_line}-{sym.end_line}{called}")
-        if sources and (src := sources.get(sym.file_path, "")):
+        snip_key = (sym.file_path, sym.start_line)
+        if sources and snip_key not in seen_snips and (src := sources.get(sym.file_path, "")):
             snippet = extract_callsite_snippet(src, sym.start_line)
             if snippet:
+                seen_snips.add(snip_key)
                 lines.append(snippet)
     return lines
 
@@ -185,11 +188,14 @@ def format_symbol_list(
     lines = [header]
     if noun == "callers":
         lines.extend(_group_callers(items, sources=sources))
+        shown = len(group_neighbors(items))
     elif noun == "callees":
         lines.extend(_group_callees(items, sources=sources))
+        shown = len(group_neighbors(items))
     else:
         lines.extend(_format_match_lines(items))
-    footer = format_pagination_footer(len(items), total, noun, offset=offset)
+        shown = len(items)
+    footer = format_pagination_footer(shown, total, noun, offset=offset)
     if footer:
         lines.append("")
         lines.append(footer)
@@ -218,7 +224,7 @@ def _append_node_telemetry(lines: list[str], detail: NodeDetail) -> None:
 
 
 def _format_outline_member(m: SymbolMatch, counts: Mapping[str, int]) -> str:
-    sig = f" `{m.signature}`" if m.signature else ""
+    sig = f" `{m.signature}`" if m.signature and m.kind != NodeKindType.DOC_SECTION.name else ""
     badges: list[str] = []
     if m.cognitive_complexity is not None:
         badges.append(f"c={m.cognitive_complexity}")
@@ -299,6 +305,11 @@ def format_node_detail(
     ]
     if s.signature:
         lines.append(f"signature: `{s.signature}`")
+    if detail.also_matched:
+        alts = ", ".join(
+            f"`{m.qualified_name}` ({m.file_path}:{m.start_line})" for m in detail.also_matched
+        )
+        lines.append(f"also matched: {alts}")
     _append_node_telemetry(lines, detail)
     _append_detail_body(lines, detail)
     _append_detail_neighbors(lines, detail)

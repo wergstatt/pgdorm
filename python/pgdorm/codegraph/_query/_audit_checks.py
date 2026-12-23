@@ -3,7 +3,12 @@
 import re
 from dataclasses import dataclass
 
-from pgdorm.codegraph._query._types import SymbolMatch, is_migration_path, is_test_path
+from pgdorm.codegraph._query._types import (
+    SymbolMatch,
+    file_priority_rank,
+    is_migration_path,
+    is_test_path,
+)
 from pgdorm.codegraph._schema import EdgeKindType, NodeKindType
 
 _SAFE_WRITE_CONTEXTS: frozenset[str] = frozenset({"transaction", "pipeline", "builder"})
@@ -146,7 +151,14 @@ def find_untransacted_writes(
                     line=edge.line,
                 )
             )
-    findings.sort(key=lambda f: (f.source.file_path, f.line, f.target_table))
+    findings.sort(
+        key=lambda f: (
+            file_priority_rank(f.source.file_path),
+            f.source.file_path,
+            f.line,
+            f.target_table,
+        )
+    )
     return tuple(findings)
 
 

@@ -1,5 +1,6 @@
 """Pure-stdlib Rust, Python 3.15, and Markdown extractor for `pgdorm.codegraph`."""
 
+from pgdorm.codegraph._extract._discover import discover_source_stats
 from pgdorm.codegraph._extract._incremental import (
     extract_changed_files,
     extract_incremental,
@@ -36,6 +37,7 @@ __all__ = [
     "ProvenanceKind",
     "SeedSymbol",
     "discover_source_files",
+    "discover_source_stats",
     "extract_changed_files",
     "extract_incremental",
     "extract_markdown_file",

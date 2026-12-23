@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from pgdorm.codegraph._extract import discover_source_files
+from pgdorm.codegraph._extract import discover_source_stats
 from pgdorm.codegraph._query._workspace import sync_workspace
 from pgdorm.codegraph._schema import CodeRepo
 from pgdorm.codegraph._sync import WorkspaceScope, init_codegraph
@@ -26,13 +26,7 @@ class FreshnessResult:
 
 def snapshot_workspace_stats(root: Path) -> dict[str, tuple[int, int]]:
     """Return `{rel_path: (size_bytes, mtime_ns)}` for all indexed source files under `root`."""
-    resolved = root.resolve()
-    out: dict[str, tuple[int, int]] = {}
-    for fpath in discover_source_files(resolved):
-        rel = fpath.relative_to(resolved).as_posix()
-        st = fpath.stat()
-        out[rel] = (st.st_size, st.st_mtime_ns)
-    return out
+    return discover_source_stats(root)
 
 
 class StatCache:
