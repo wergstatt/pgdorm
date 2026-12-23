@@ -8,7 +8,7 @@ use postgres_protocol::message::frontend;
 
 use crate::codec::{encode_value, is_binary_supported_oid};
 use crate::config::PoolMode;
-use crate::conn::{PgConn, PreparedEntry, STMT_CACHE_CAPACITY};
+use crate::conn::{PgConn, PreparedEntry};
 use crate::error::WireError;
 use crate::row::ColumnMeta;
 
@@ -202,7 +202,7 @@ impl PgConn {
         stmt_name: &str,
         bufs: &mut BatchBufs,
     ) -> Result<(), WireError> {
-        if self.stmt_cache.len() + bufs.parsed.len() >= STMT_CACHE_CAPACITY {
+        if self.stmt_cache.len() + bufs.parsed.len() >= self.stmt_cache.cap().get() {
             if let Some((old_key, old)) = self.stmt_cache.pop_lru() {
                 let close_dst = if bufs.used_names.iter().any(|n| n == &old.name) {
                     &mut bufs.post_close

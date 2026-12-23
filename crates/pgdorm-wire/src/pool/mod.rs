@@ -104,6 +104,14 @@ impl PgPool {
         if config.prepare_threshold == 0 {
             return Err(WireError::Protocol("prepare_threshold must be >= 1".into()));
         }
+        if config.stmt_cache_capacity == 0
+            || config.stmt_cache_capacity > crate::config::MAX_STMT_CACHE_CAPACITY
+        {
+            return Err(WireError::Protocol(format!(
+                "stmt_cache_capacity must be between 1 and {}",
+                crate::config::MAX_STMT_CACHE_CAPACITY
+            )));
+        }
         if config.pool_mode == PoolMode::Transaction && after_connect.is_some() {
             return Err(WireError::Protocol(
                 "after_connect is incompatible with pool_mode='transaction'".into(),

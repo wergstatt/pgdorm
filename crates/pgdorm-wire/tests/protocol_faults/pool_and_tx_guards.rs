@@ -21,6 +21,18 @@ fn pool_and_tx_fail_closed_guardrails() {
         assert!(PgPool::connect(cfg.clone().with_prepare_threshold(0), 2)
             .await
             .is_err_and(|e| e.to_string().contains("prepare_threshold must be >= 1")));
+        assert!(PgPool::connect(cfg.clone().with_stmt_cache_capacity(0), 2)
+            .await
+            .is_err_and(|e| e
+                .to_string()
+                .contains("stmt_cache_capacity must be between 1 and 4096")));
+        assert!(
+            PgPool::connect(cfg.clone().with_stmt_cache_capacity(4097), 2)
+                .await
+                .is_err_and(|e| e
+                    .to_string()
+                    .contains("stmt_cache_capacity must be between 1 and 4096"))
+        );
 
         let noop_hook: pgdorm_wire::AfterConnectHook = Arc::new(|c| Box::pin(async move { Ok(c) }));
         assert!(PgPool::connect_with_hook(

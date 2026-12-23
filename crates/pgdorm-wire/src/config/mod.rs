@@ -104,6 +104,11 @@ pub enum LoadBalanceHosts {
     Random,
 }
 
+/// Default per-connection prepared-statement LRU cache capacity.
+pub const DEFAULT_STMT_CACHE_CAPACITY: usize = 256;
+/// Upper bound for per-connection prepared-statement LRU cache capacity.
+pub const MAX_STMT_CACHE_CAPACITY: usize = 4096;
+
 /// Single parsed connection endpoint (TCP host:port or Unix domain socket directory + port).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PgHost {
@@ -140,6 +145,7 @@ pub struct PgConfig {
     pub pool_mode: PoolMode,
     pub prepared_statements: bool,
     pub prepare_threshold: u32,
+    pub stmt_cache_capacity: usize,
     pub connect_timeout: Option<Duration>,
     pub acquire_timeout: Option<Duration>,
     pub max_waiting: Option<usize>,
@@ -181,6 +187,7 @@ impl fmt::Debug for PgConfig {
             .field("pool_mode", &self.pool_mode)
             .field("prepared_statements", &self.prepared_statements)
             .field("prepare_threshold", &self.prepare_threshold)
+            .field("stmt_cache_capacity", &self.stmt_cache_capacity)
             .field("connect_timeout", &self.connect_timeout)
             .field("acquire_timeout", &self.acquire_timeout)
             .field("max_waiting", &self.max_waiting)
@@ -242,6 +249,7 @@ impl PgConfig {
         pub const fn with_keepalives_count(keepalives_count: Option<u32>);
         pub const fn with_pool_mode(pool_mode: PoolMode);
         pub const fn with_prepared_statements(prepared_statements: bool);
+        pub const fn with_stmt_cache_capacity(stmt_cache_capacity: usize);
         pub const fn with_connect_timeout(connect_timeout: Option<Duration>);
         pub const fn with_acquire_timeout(acquire_timeout: Option<Duration>);
         pub const fn with_max_waiting(max_waiting: Option<usize>);

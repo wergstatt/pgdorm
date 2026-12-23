@@ -42,13 +42,18 @@ lazy from pgdorm.runtime._primitives import (
 )
 
 _DEFAULT_EXPLAIN_OPTIONS = ExplainOptions()
+_MAX_STMT_CACHE_CAPACITY = 4096
 
 
-def _require_int_min(value: int | None, name: str, *, minimum: int) -> None:
+def _require_int_min(
+    value: int | None, name: str, *, minimum: int, maximum: int | None = None
+) -> None:
     if value is None:
         return
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         raise ValueError(f"{name} must be >= {minimum}, got {value!r}")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"{name} must be <= {maximum}, got {value!r}")
 
 
 def _normalize_search_path(
@@ -76,6 +81,7 @@ class PoolConfig:
     test_before_acquire: bool = False
     prepared_statements: bool = True
     prepare_threshold: int = 1
+    stmt_cache_capacity: int = 256
     application_name: str | None = None
     after_connect: Callable[[Connection], Awaitable[None]] | None = None
     password: str | Callable[[], str | Awaitable[str]] | None = None
@@ -83,6 +89,12 @@ class PoolConfig:
 
     def __post_init__(self) -> None:
         _require_int_min(self.prepare_threshold, "prepare_threshold", minimum=1)
+        _require_int_min(
+            self.stmt_cache_capacity,
+            "stmt_cache_capacity",
+            minimum=1,
+            maximum=_MAX_STMT_CACHE_CAPACITY,
+        )
         _require_int_min(self.max_waiting, "max_waiting", minimum=0)
         _require_int_min(self.max_queries, "max_queries", minimum=1)
         normalize_timeout_seconds(self.acquire_timeout, "acquire_timeout")
@@ -98,6 +110,7 @@ class ConnectSpec:
     pool_mode: PoolMode = PoolMode.DIRECT
     prepared_statements: bool = True
     prepare_threshold: int = 1
+    stmt_cache_capacity: int = 256
     acquire_timeout: float | None = 30.0
     max_waiting: int | None = None
     max_queries: int | None = None
@@ -191,6 +204,7 @@ class ReadPool(_ReadExecutor):
             pool_mode=pool_mode,
             prepared_statements=prepared_statements and cfg.prepared_statements,
             prepare_threshold=cfg.prepare_threshold,
+            stmt_cache_capacity=cfg.stmt_cache_capacity,
             acquire_timeout=normalize_timeout_seconds(cfg.acquire_timeout, "acquire_timeout"),
             max_waiting=cfg.max_waiting,
             max_queries=cfg.max_queries,

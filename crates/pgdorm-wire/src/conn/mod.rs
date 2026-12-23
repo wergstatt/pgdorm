@@ -36,7 +36,6 @@ pub(crate) use simple_exec::{
     SimpleExecMode,
 };
 
-const STMT_CACHE_CAPACITY: usize = 256;
 const DEFAULT_READ_BUF_CAP: usize = 65_536;
 const DEFAULT_WRITE_BUF_CAP: usize = 4096;
 const MAX_RETAINED_BUF_CAP: usize = 256 * 1024;
@@ -107,7 +106,9 @@ impl PgConn {
             server_version_str: String::new(),
             tls_active,
             channel_binding_used: false,
-            stmt_cache: LruCache::new(NonZeroUsize::MIN.saturating_add(STMT_CACHE_CAPACITY - 1)),
+            stmt_cache: LruCache::new(
+                NonZeroUsize::MIN.saturating_add(config.stmt_cache_capacity.saturating_sub(1)),
+            ),
             unnamed_pinned: HashSet::new(),
             pending_close_stmts: Vec::new(),
             next_stmt_id: 0,

@@ -62,6 +62,7 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
     cfg_default = pg.PoolConfig()
     assert cfg_default.acquire_timeout == 30.0
     assert cfg_default.prepare_threshold == 1
+    assert cfg_default.stmt_cache_capacity == 256
     assert cfg_default.test_before_acquire is False
     with pytest.raises(FrozenInstanceError):
         cfg_default.prepare_threshold = 2  # ty: ignore[invalid-assignment]
@@ -77,6 +78,14 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
     for bad_thresh in (0, -3, True, False):
         with pytest.raises(ValueError, match="prepare_threshold must be >= 1"):
             pg.PoolConfig(prepare_threshold=bad_thresh)
+
+    for bad_cap in (0, -5, True, False):
+        with pytest.raises(ValueError, match="stmt_cache_capacity must be >= 1"):
+            pg.PoolConfig(stmt_cache_capacity=bad_cap)
+    with pytest.raises(ValueError, match="stmt_cache_capacity must be <= 4096"):
+        pg.PoolConfig(stmt_cache_capacity=4097)
+    assert pg.PoolConfig(stmt_cache_capacity=1).stmt_cache_capacity == 1
+    assert pg.PoolConfig(stmt_cache_capacity=4096).stmt_cache_capacity == 4096
 
     for bad_int in (0, -1, True, False):
         with pytest.raises(ValueError, match="max_queries must be >= 1"):
@@ -110,10 +119,12 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
         max_queries=100,
         max_waiting=32,
         prepare_threshold=2,
+        stmt_cache_capacity=100,
         oauth_token="jwt-token",
     )
     assert valid_cfg.max_queries == 100
     assert valid_cfg.max_waiting == 32
+    assert valid_cfg.stmt_cache_capacity == 100
     assert valid_cfg.oauth_token == "jwt-token"
     assert cfg_default.oauth_token is None
 

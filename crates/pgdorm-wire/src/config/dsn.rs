@@ -402,6 +402,7 @@ impl PgConfig {
             pool_mode: PoolMode::Direct,
             prepared_statements: true,
             prepare_threshold: 1,
+            stmt_cache_capacity: super::DEFAULT_STMT_CACHE_CAPACITY,
             connect_timeout: qp.connect_timeout,
             acquire_timeout: Some(DEFAULT_ACQUIRE_TIMEOUT),
             max_waiting: None,

@@ -189,6 +189,30 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
     finally:
         await cap_pool.close()
 
+    # 3. stmt_cache_capacity=2 bounds per-connection LRU prepared statements and evicts cleanly
+    lru_pool = await pg.Pool.connect(
+        dorm_db.dsn,
+        max_size=1,
+        pool_mode=pg.enums.PoolMode.DIRECT,
+        config=pg.PoolConfig(stmt_cache_capacity=2),
+    )
+    try:
+        q1 = pg.select(Region).where(Region.code == "RES-1")
+        q2 = pg.select(Region).where(Region.name == "Resilience")
+        q3 = pg.select(Region).where(Region.region_id > 0)
+        _ = await lru_pool.all(q1)
+        _ = await lru_pool.all(q2)
+        async with lru_pool.trace() as tr_hit:
+            _ = await lru_pool.all(q1)
+        assert tr_hit.statements[0].prepared_hit is True
+        # Third distinct shape evicts LRU (q2), keeping q1 warm
+        _ = await lru_pool.all(q3)
+        async with lru_pool.trace() as tr_evicted:
+            _ = await lru_pool.all(q2)
+        assert tr_evicted.statements[0].prepared_hit is False
+    finally:
+        await lru_pool.close()
+
 
 @pytest.mark.integration
 @pytest.mark.pool_mode("direct")

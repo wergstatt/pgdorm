@@ -34,6 +34,8 @@ struct PyConnectSpec {
     prepared_statements: bool,
     #[pyo3(default = 1)]
     prepare_threshold: u32,
+    #[pyo3(default = 256)]
+    stmt_cache_capacity: usize,
     #[pyo3(default = Some(30.0))]
     acquire_timeout: Option<f64>,
     #[pyo3(default)]
@@ -106,6 +108,7 @@ impl PyPool {
                 .with_pool_mode(mode)
                 .with_prepared_statements(opts.prepared_statements)
                 .with_prepare_threshold(opts.prepare_threshold)
+                .with_stmt_cache_capacity(opts.stmt_cache_capacity)
                 .with_acquire_timeout(timeout_dur)
                 .with_max_waiting(opts.max_waiting)
                 .with_max_queries(opts.max_queries)
