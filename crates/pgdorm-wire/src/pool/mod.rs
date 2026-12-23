@@ -225,6 +225,7 @@ impl PgPool {
             prepared_misses: c.prepared_misses.load(Ordering::Relaxed),
             errors_total: c.errors_total.load(Ordering::Relaxed),
             acquire_wait_us_total: c.acquire_wait_us_total.load(Ordering::Relaxed),
+            wall_us_total: c.wall_us_total.load(Ordering::Relaxed),
         }
     }
 

@@ -386,7 +386,13 @@ impl PgConn {
             );
             if !retry_indices.is_empty() {
                 if let Some(counters) = &hooks.counters {
-                    counters.record_flush(stmt_count, hits, stmt_count.saturating_sub(hits), false);
+                    counters.record_flush(
+                        stmt_count,
+                        hits,
+                        stmt_count.saturating_sub(hits),
+                        wall_us,
+                        false,
+                    );
                 }
                 let retry_qs: Vec<CompiledQuery> =
                     retry_indices.iter().map(|(_, q)| q.clone()).collect();

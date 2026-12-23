@@ -18,6 +18,7 @@ class PoolStats:
     prepared_misses: int
     errors_total: int
     acquire_wait_us_total: int
+    wall_us_total: int = 0
 
     @property
     def connections_open(self) -> int:
@@ -42,4 +43,5 @@ class PoolStats:
             prepared_misses=raw.prepared_misses,
             errors_total=raw.errors_total,
             acquire_wait_us_total=raw.acquire_wait_us_total,
+            wall_us_total=raw.wall_us_total,
         )

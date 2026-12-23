@@ -206,10 +206,15 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
             _ = await lru_pool.all(q1)
         assert tr_hit.statements[0].prepared_hit is True
         # Third distinct shape evicts LRU (q2), keeping q1 warm
+        before_stats = lru_pool.stats()
         _ = await lru_pool.all(q3)
         async with lru_pool.trace() as tr_evicted:
             _ = await lru_pool.all(q2)
         assert tr_evicted.statements[0].prepared_hit is False
+        after_stats = lru_pool.stats()
+        assert after_stats.wall_us_total >= before_stats.wall_us_total
+        assert after_stats.wall_us_total > 0
+        assert after_stats.rtts_total >= before_stats.rtts_total + 2
     finally:
         await lru_pool.close()
 

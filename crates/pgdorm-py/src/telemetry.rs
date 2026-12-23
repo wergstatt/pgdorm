@@ -21,6 +21,7 @@ pub struct PyPoolStats {
     pub prepared_misses: u64,
     pub errors_total: u64,
     pub acquire_wait_us_total: u64,
+    pub wall_us_total: u64,
 }
 
 impl From<PoolStatsSnapshot> for PyPoolStats {
@@ -37,6 +38,7 @@ impl From<PoolStatsSnapshot> for PyPoolStats {
             prepared_misses: s.prepared_misses,
             errors_total: s.errors_total,
             acquire_wait_us_total: s.acquire_wait_us_total,
+            wall_us_total: s.wall_us_total,
         }
     }
 }

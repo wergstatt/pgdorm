@@ -46,10 +46,18 @@ pub struct PoolCounters {
     pub prepared_misses: AtomicU64,
     pub errors_total: AtomicU64,
     pub acquire_wait_us_total: AtomicU64,
+    pub wall_us_total: AtomicU64,
 }
 
 impl PoolCounters {
-    pub fn record_flush(&self, stmt_count: u64, hits: u64, misses: u64, is_err: bool) {
+    pub fn record_flush(
+        &self,
+        stmt_count: u64,
+        hits: u64,
+        misses: u64,
+        wall_us: u64,
+        is_err: bool,
+    ) {
         self.rtts_total.fetch_add(1, Ordering::Relaxed);
         self.queries_executed
             .fetch_add(stmt_count, Ordering::Relaxed);
@@ -58,6 +66,9 @@ impl PoolCounters {
         }
         if misses > 0 {
             self.prepared_misses.fetch_add(misses, Ordering::Relaxed);
+        }
+        if wall_us > 0 {
+            self.wall_us_total.fetch_add(wall_us, Ordering::Relaxed);
         }
         if is_err {
             self.errors_total.fetch_add(1, Ordering::Relaxed);
@@ -79,6 +90,7 @@ pub struct PoolStatsSnapshot {
     pub prepared_misses: u64,
     pub errors_total: u64,
     pub acquire_wait_us_total: u64,
+    pub wall_us_total: u64,
 }
 
 /// Shared observer recording exact socket flushes on a pool/connection.
@@ -159,6 +171,7 @@ impl FlushHooks {
                 summary.stmt_count,
                 summary.hits,
                 misses,
+                summary.wall_us,
                 summary.err.is_some(),
             );
         }
@@ -231,5 +244,30 @@ mod tests {
         assert_eq!(inner.snapshot().len(), 1);
         assert_eq!(outer.snapshot()[0].statements[0].sql, "SELECT 1");
         assert_eq!(inner.snapshot()[0].statements[0].sql, "SELECT 1");
+
+        let counters = Arc::new(PoolCounters::default());
+        let hooks_with_counters = FlushHooks {
+            counters: Some(Arc::clone(&counters)),
+            ..FlushHooks::default()
+        };
+        hooks_with_counters.emit_result(
+            FlushSummary {
+                stmt_count: 2,
+                hits: 1,
+                bytes_sent: 10,
+                bytes_recv: 20,
+                wall_us: 375,
+                err: None,
+            },
+            Vec::new,
+        );
+        assert_eq!(counters.wall_us_total.load(Ordering::Relaxed), 375);
+        assert_eq!(counters.queries_executed.load(Ordering::Relaxed), 2);
+        assert_eq!(counters.rtts_total.load(Ordering::Relaxed), 1);
+
+        // Zero-duration flush still bumps counters without altering wall_us_total.
+        counters.record_flush(1, 0, 0, 0, false);
+        assert_eq!(counters.wall_us_total.load(Ordering::Relaxed), 375);
+        assert_eq!(counters.rtts_total.load(Ordering::Relaxed), 2);
     }
 }
