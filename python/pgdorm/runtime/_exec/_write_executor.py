@@ -35,8 +35,13 @@ from pgdorm.query import (
 from pgdorm.query import insert_many as build_insert_many
 from pgdorm.query._internal import prepare_copy_in, table_has_covered_unique_key
 from pgdorm.runtime._exec._exec_helpers import exec_compiled_affected, pick_one
-from pgdorm.runtime._exec._read_executor import _ReadExecutor
-from pgdorm.runtime._primitives import PgKeyValue, build_insert_stmt, build_update_stmt
+from pgdorm.runtime._exec._read_executor import _MISSING, _ReadExecutor
+from pgdorm.runtime._primitives import (
+    PgKeyValue,
+    build_delete_stmt,
+    build_insert_stmt,
+    build_update_stmt,
+)
 lazy from pgdorm.runtime._primitives import Channel, NotifyPayload, resolve_notify
 
 
@@ -256,6 +261,63 @@ class _WriteExecutor(_ReadExecutor):
         tag: str | None = None,
     ) -> object:
         return await self._exec_update(target, patch, by=by, into=into, tag=tag)
+
+    async def _exec_delete(
+        self,
+        target: object,
+        value: object,
+        *,
+        has_value: bool,
+        into: type[object] | None = None,
+        tag: str | None = None,
+    ) -> object:
+        stmt = build_delete_stmt(target, value, has_value=has_value, into=into, tag=tag)
+        if into is not None:
+            return await self.one(stmt)
+        return await self.execute(stmt) > 0
+
+    @overload
+    async def delete[T: Table](
+        self, target: T, /, *, into: None = None, tag: str | None = None
+    ) -> bool: ...
+
+    @overload
+    async def delete[T: Table, OutT](
+        self, target: T, /, *, into: type[OutT], tag: str | None = None
+    ) -> OutT: ...
+
+    @overload
+    async def delete[T: Table](
+        self, target: type[T], pk_value: PgKeyValue, /, *, into: None = None, tag: str | None = None
+    ) -> bool: ...
+
+    @overload
+    async def delete[T: Table, OutT](
+        self, target: type[T], pk_value: PgKeyValue, /, *, into: type[OutT], tag: str | None = None
+    ) -> OutT: ...
+
+    @overload
+    async def delete[T: Table, V](
+        self, target: BoundCol[T, V], value: V, /, *, into: None = None, tag: str | None = None
+    ) -> bool: ...
+
+    @overload
+    async def delete[T: Table, V, OutT](
+        self, target: BoundCol[T, V], value: V, /, *, into: type[OutT], tag: str | None = None
+    ) -> OutT: ...
+
+    async def delete(
+        self,
+        target: object,
+        value: object = _MISSING,
+        /,
+        *,
+        into: type[object] | None = None,
+        tag: str | None = None,
+    ) -> object:
+        return await self._exec_delete(
+            target, value, has_value=(value is not _MISSING), into=into, tag=tag
+        )
 
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]:
         self._ensure_open()

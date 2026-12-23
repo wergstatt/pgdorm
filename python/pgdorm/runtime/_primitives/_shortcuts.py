@@ -24,7 +24,8 @@ from weakref import WeakKeyDictionary
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, ddl_as_query
 from pgdorm.model import ColBase, Create, Expr, PartitionBounds, Patch, QueryBuildError, Table
-from pgdorm.query import Returning, Select, select_expr
+from pgdorm.query import Delete, Returning, Select, select_expr
+from pgdorm.query import delete as build_delete
 from pgdorm.query import exists as pg_exists
 from pgdorm.query import insert as build_insert
 from pgdorm.query import select as build_select
@@ -232,6 +233,25 @@ def _update_pred_for_key[T: Table](
     return tbl, _col_eq_param(key_col, key)
 
 
+def _pk_pred_for_instance(instance: Table, tbl: type[Table], *, op: str) -> Expr[bool]:
+    pk_order = tbl.__pg_pk_order__
+    if not pk_order:
+        raise QueryBuildError(f"{tbl.__name__} has no primary key; cannot use {op}(instance, ...)")
+    pred: Expr[bool] | None = None
+    for pk_name in pk_order:
+        pk_col = tbl.__pg_columns__[pk_name]
+        val = getattr(instance, pk_col.slot_name)
+        col_idx = tbl.__pg_column_order__.index(pk_name)
+        if val is None or bool((instance._pg_omitted_mask >> col_idx) & 1):
+            raise QueryBuildError(
+                f"Cannot {op} {tbl.__name__} instance with unset primary key {pk_name!r}"
+            )
+        eq_expr = _col_eq_param(pk_col, val)
+        pred = eq_expr if pred is None else (pred & eq_expr)
+    assert pred is not None
+    return pred
+
+
 def _update_pred_for_instance(
     instance: Table, patch: Patch[Table], by: ColBase | None
 ) -> tuple[type[Table], Patch[Table], Expr[bool]]:
@@ -245,24 +265,7 @@ def _update_pred_for_instance(
             f"update(instance, patch) table mismatch: instance is {type(instance).__name__}, "
             f"patch targets {tbl.__name__}"
         )
-    pk_order = tbl.__pg_pk_order__
-    if not pk_order:
-        raise QueryBuildError(
-            f"{tbl.__name__} has no primary key; cannot use update(instance, ...)"
-        )
-    pred: Expr[bool] | None = None
-    for pk_name in pk_order:
-        pk_col = tbl.__pg_columns__[pk_name]
-        val = getattr(instance, pk_col.slot_name)
-        col_idx = tbl.__pg_column_order__.index(pk_name)
-        if val is None or bool((instance._pg_omitted_mask >> col_idx) & 1):
-            raise QueryBuildError(
-                f"Cannot update {tbl.__name__} instance with unset primary key {pk_name!r}"
-            )
-        eq_expr = _col_eq_param(pk_col, val)
-        pred = eq_expr if pred is None else (pred & eq_expr)
-    assert pred is not None
-    return tbl, patch, pred
+    return tbl, patch, _pk_pred_for_instance(instance, tbl, op="update")
 
 
 def _finalize_update_stmt[T: Table](
@@ -308,6 +311,49 @@ def build_update_stmt(
         return _finalize_update_stmt(tbl_i, patch_i, pred_i, into=into, tag=tag)
     tbl_p, pred_p = _update_pred_for_key(target, patch, by)
     return _finalize_update_stmt(tbl_p, patch, pred_p, into=into, tag=tag)
+
+
+def _delete_target_pred(
+    target: object, value: object, *, has_value: bool
+) -> tuple[type[Table], Expr[bool]]:
+    if isinstance(target, Table):
+        if has_value:
+            raise QueryBuildError("delete(instance) does not accept a second positional argument")
+        tbl = type(target)
+        return tbl, _pk_pred_for_instance(target, tbl, op="delete")
+    if isinstance(target, ColBase):
+        owner = validate_lookup_col(target, op="delete()", require_unique=True)
+        if not has_value or value is None:
+            raise QueryBuildError(
+                f"delete({owner.__name__}.{target.name}, value) requires a non-None value"
+            )
+        return owner, _col_eq_param(target, value)
+    if isinstance(target, type) and issubclass(target, Table):
+        pk_col = _require_single_pk_col(target, op="delete()")
+        if not has_value or value is None:
+            raise QueryBuildError(f"delete({target.__name__}, pk_value) requires a non-None key")
+        return target, _col_eq_param(pk_col, value)
+    raise QueryBuildError(
+        f"delete() expects a Table instance, Table class, or unique Table column, got {target!r}"
+    )
+
+
+def build_delete_stmt(
+    target: object,
+    value: object,
+    *,
+    has_value: bool,
+    into: type[object] | None = None,
+    tag: str | None = None,
+) -> Delete[Table] | Returning[object]:
+    tbl, pred = _delete_target_pred(target, value, has_value=has_value)
+    stmt = build_delete(tbl).where(pred)
+    if into is not None:
+        ret_stmt: Returning[object] = stmt.returning(tbl)
+        if into is not tbl:
+            ret_stmt = ret_stmt.into(into)
+        return ret_stmt.tag(tag) if tag is not None else ret_stmt
+    return stmt.tag(tag) if tag is not None else stmt
 
 
 def compile_create_partitions_batch(

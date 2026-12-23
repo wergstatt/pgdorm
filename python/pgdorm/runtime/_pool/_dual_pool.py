@@ -5,7 +5,7 @@ from types import TracebackType
 from typing import Literal, Self, overload
 
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, ColBase, Create, Expr, Patch, Role, Table
+from pgdorm.model import BoundCol, ColBase, Expr, Role, Table
 from pgdorm.query import CompiledQuery, Executable, ReadQuery, Select
 from pgdorm.runtime._exec import (
     _MISSING,
@@ -19,6 +19,7 @@ from pgdorm.runtime._exec import (
     TxOptions,
 )
 from pgdorm.runtime._pool._dual_pool_admin import _DualPoolDirectMixin
+from pgdorm.runtime._pool._dual_pool_crud import _DualPoolCrudMixin
 from pgdorm.runtime._pool._pool import _DEFAULT_RETRY, Pool, RetryPolicy
 from pgdorm.runtime._pool._read_pool import _DEFAULT_EXPLAIN_OPTIONS, PoolConfig, ReadPool
 from pgdorm.runtime._primitives import PgKeyValue
@@ -41,7 +42,7 @@ class DualPoolStats:
     direct: PoolStats
 
 
-class DualPool(_DualPoolDirectMixin):
+class DualPool(_DualPoolCrudMixin, _DualPoolDirectMixin):
     """Paired transaction-pooled (`tx`) and direct (`direct`) pools for PgBouncer deployments."""
 
     __slots__ = ("_direct", "_tx")
@@ -208,135 +209,6 @@ class DualPool(_DualPoolDirectMixin):
 
     async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
         await self._tx._exec_notify(channel, payload)
-
-    @overload
-    async def insert[T: Table](
-        self, row: T | Create[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-
-    @overload
-    async def insert[T: Table, OutT](
-        self, row: T | Create[T], *, into: type[OutT], tag: str | None = None
-    ) -> OutT: ...
-
-    async def insert[T: Table, OutT](
-        self, row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
-    ) -> T | OutT:
-        return await self._tx._exec_insert(row, into=into, tag=tag)
-
-    async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]:
-        return await self._tx.insert_many(rows)
-
-    @overload
-    async def copy_in[T: Table](
-        self,
-        table: type[T],
-        rows: Sequence[T],
-        *,
-        by_name: Literal[False] = False,
-    ) -> int: ...
-
-    @overload
-    async def copy_in[T: Table](
-        self,
-        table: type[T],
-        rows: Sequence[object],
-        *,
-        by_name: Literal[True],
-        exclude: Sequence[ColBase | str] = (),
-    ) -> int: ...
-
-    async def copy_in[T: Table](
-        self,
-        table: type[T],
-        rows: Sequence[object],
-        *,
-        by_name: bool = False,
-        exclude: Sequence[ColBase | str] = (),
-    ) -> int:
-        """Bulk-load rows via PostgreSQL `COPY FROM STDIN` (binary PGCOPY with text fallback)."""
-        return await self._tx._exec_copy_in(table, rows, by_name=by_name, exclude=exclude)
-
-    @overload
-    async def update[T: Table](
-        self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, OutT](
-        self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> OutT: ...
-
-    @overload
-    async def update[T: Table](
-        self,
-        target: PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, OutT](
-        self,
-        target: PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> OutT: ...
-
-    @overload
-    async def update[T: Table, V](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, V, OutT](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> OutT: ...
-
-    async def update(
-        self,
-        target: object,
-        patch: Patch[Table],
-        *,
-        by: ColBase | None = None,
-        into: type[object] | None = None,
-        tag: str | None = None,
-    ) -> object:
-        return await self._tx._exec_update(target, patch, by=by, into=into, tag=tag)
-
-    async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T:
-        return await self._tx.update_versioned(instance, patch)
-
-    async def delete_versioned[T: Table](self, instance: T) -> None:
-        await self._tx.delete_versioned(instance)
 
     def read_only(self) -> ReadPool:
         """Return a zero-copy `ReadPool` view sharing the transaction-pooled `tx` pool."""

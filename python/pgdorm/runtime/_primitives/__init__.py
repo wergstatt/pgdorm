@@ -19,6 +19,7 @@ from pgdorm.runtime._primitives._pg_catalog import (
 )
 from pgdorm.runtime._primitives._shortcuts import (
     PgKeyValue,
+    build_delete_stmt,
     build_insert_stmt,
     build_update_stmt,
     compile_create_partitions_batch,
@@ -75,6 +76,7 @@ __all__ = [
     "Trace",
     "WireFlushInfo",
     "build_advisory_xact_lock_query",
+    "build_delete_stmt",
     "build_insert_stmt",
     "build_payload_decoder",
     "build_try_advisory_xact_lock_query",

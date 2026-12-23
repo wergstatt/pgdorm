@@ -15,10 +15,12 @@ from pgdorm.model import (
 from pgdorm.query import Executable, ResultRow, StageOptions, func, select_expr
 from pgdorm.query._internal import compile_lock_table_batch, compile_stage_batch, compile_statement
 from pgdorm.runtime._exec._pipeline_read import PipeHandle, ReadPipeline
+from pgdorm.runtime._exec._read_executor import _MISSING
 from pgdorm.runtime._primitives import (
     AdvisoryLockKey,
     PgKeyValue,
     build_advisory_xact_lock_query,
+    build_delete_stmt,
     build_insert_stmt,
     build_update_stmt,
 )
@@ -130,6 +132,49 @@ class Pipeline(ReadPipeline):
         tag: str | None = None,
     ) -> PipeHandle[object]:
         return self.add(build_update_stmt(target, patch, by=by, into=into, tag=tag))
+
+    @overload
+    def delete[T: Table](
+        self, target: T, /, *, into: None = None, tag: str | None = None
+    ) -> PipeHandle[ResultRow]: ...
+
+    @overload
+    def delete[T: Table, OutT](
+        self, target: T, /, *, into: type[OutT], tag: str | None = None
+    ) -> PipeHandle[OutT]: ...
+
+    @overload
+    def delete[T: Table](
+        self, target: type[T], pk_value: PgKeyValue, /, *, into: None = None, tag: str | None = None
+    ) -> PipeHandle[ResultRow]: ...
+
+    @overload
+    def delete[T: Table, OutT](
+        self, target: type[T], pk_value: PgKeyValue, /, *, into: type[OutT], tag: str | None = None
+    ) -> PipeHandle[OutT]: ...
+
+    @overload
+    def delete[T: Table, V](
+        self, target: BoundCol[T, V], value: V, /, *, into: None = None, tag: str | None = None
+    ) -> PipeHandle[ResultRow]: ...
+
+    @overload
+    def delete[T: Table, V, OutT](
+        self, target: BoundCol[T, V], value: V, /, *, into: type[OutT], tag: str | None = None
+    ) -> PipeHandle[OutT]: ...
+
+    def delete(
+        self,
+        target: object,
+        value: object = _MISSING,
+        /,
+        *,
+        into: type[object] | None = None,
+        tag: str | None = None,
+    ) -> PipeHandle[object]:
+        return self.add(
+            build_delete_stmt(target, value, has_value=(value is not _MISSING), into=into, tag=tag)
+        )
 
     def advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> None:
         """Queue a transaction-scoped advisory lock inside a transaction pipeline."""

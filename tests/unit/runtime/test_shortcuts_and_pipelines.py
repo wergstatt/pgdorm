@@ -192,6 +192,42 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     with pytest.raises(pg.QueryBuildError, match="expects a Patch"):
         sc.build_update_stmt("bad", "not-a-patch")
 
+    # delete() builder: instance (single & composite PK), Table+PK, unique Col+val, into=, tag=
+    del_inst = pg.compile(sc.build_delete_stmt(g_inst, None, has_value=False, tag="guests.del"))
+    assert del_inst.sql == "DELETE FROM desk.guest\nWHERE guest_id = $1\n/* op:guests.del */"
+    del_pk = pg.compile(sc.build_delete_stmt(Guest, 7, has_value=True))
+    assert del_pk.sql == "DELETE FROM desk.guest\nWHERE guest_id = $1"
+    del_uq = pg.compile(
+        sc.build_delete_stmt(Guest.email, "a@b.org", has_value=True, into=_GuestSummary, tag="g.uq")
+    )
+    assert "RETURNING guest_id, email" in del_uq.sql
+    assert "/* op:g.uq */" in del_uq.sql
+    del_ret_tbl = pg.compile(sc.build_delete_stmt(g_inst, None, has_value=False, into=Guest))
+    assert "RETURNING " in del_ret_tbl.sql
+    del_comp = pg.compile(sc.build_delete_stmt(sa, None, has_value=False))
+    assert "security_alert_id" in del_comp.sql
+    assert "wing" in del_comp.sql
+
+    # delete() guardrails
+    with pytest.raises(pg.QueryBuildError, match="does not accept a second positional argument"):
+        sc.build_delete_stmt(g_inst, 7, has_value=True)
+    with pytest.raises(pg.QueryBuildError, match="requires a non-None value"):
+        sc.build_delete_stmt(Guest.email, None, has_value=True)
+    with pytest.raises(pg.QueryBuildError, match="requires a non-None value"):
+        sc.build_delete_stmt(Guest.email, None, has_value=False)
+    with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
+        sc.build_delete_stmt(Guest.first_name, "A", has_value=True)
+    with pytest.raises(pg.QueryBuildError, match="requires a non-None key"):
+        sc.build_delete_stmt(Guest, None, has_value=True)
+    with pytest.raises(pg.QueryBuildError, match="requires a non-None key"):
+        sc.build_delete_stmt(Guest, None, has_value=False)
+    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
+        sc.build_delete_stmt(DoorEvent, 1, has_value=True)
+    with pytest.raises(pg.QueryBuildError, match="unset primary key"):
+        sc.build_delete_stmt(unsaved, None, has_value=False)
+    with pytest.raises(pg.QueryBuildError, match="expects a Table instance"):
+        sc.build_delete_stmt("not-a-table", 1, has_value=True)
+
     # PipeHandle scalar / scalar_or_none (both tuple-unwrapped and pre-unwrapped)
     h_tup: PipeHandle[tuple[int]] = PipeHandle()
     h_tup._resolve([(42,)], 1)

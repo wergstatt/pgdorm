@@ -483,3 +483,32 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
     assert "region" in cleared
     assert "species_type" not in cleared
     assert await dorm_db.all(pg.select(Region)) == []
+
+
+async def test_delete_shortcut_on_pool_transaction_and_pipeline(dorm_db: TestDB) -> None:
+    r1 = await dorm_db.insert(Region(code="DEL-1", name="Del One"))
+    r2 = await dorm_db.insert(Region(code="DEL-2", name="Del Two"))
+    r3 = await dorm_db.insert(Region(code="DEL-3", name="Del Three"))
+    r4 = await dorm_db.insert(Region(code="DEL-4", name="Del Four"))
+
+    # 1. Pool.delete(instance) -> bool (hit + miss)
+    assert await dorm_db.delete(r1) is True
+    assert await dorm_db.delete(r1) is False
+
+    # 2. Pool.delete(Table, pk) & Pool.delete(Table.unique_col, val, into=Table)
+    assert await dorm_db.delete(Region, r2.region_id) is True
+    assert await dorm_db.delete(Region, r2.region_id) is False
+    deleted_r3 = await dorm_db.delete(Region.code, r3.code, into=Region, tag="del.by_code")
+    assert deleted_r3 == r3
+    with pytest.raises(pg.NoResultError):
+        await dorm_db.delete(Region.code, r3.code, into=Region, tag="del.by_code")
+
+    # 3. Pipeline.delete(...) in 1 RTT (both plain and into=Region)
+    r5 = await dorm_db.insert(Region(code="DEL-5", name="Del Five"))
+    async with dorm_db.trace() as tr, dorm_db.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        h_plain = pipe.delete(r4)
+        h_ret = pipe.delete(Region, r5.region_id, into=Region)
+    assert tr.rtts == 1
+    assert h_plain.rows_affected == 1
+    assert h_ret.one() == r5
+    assert await dorm_db.all(pg.select(Region)) == []

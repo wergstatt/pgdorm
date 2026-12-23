@@ -178,6 +178,12 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         upd_inst = await dual.update(upd_pk, pg.Patch(Guest, peanut_points=30))
         assert upd_inst.peanut_points == 30
 
+        temp_g = await dual.insert(
+            Guest(email="dual-del@savanna.org", first_name="Del", last_name="Me")
+        )
+        assert await dual.delete(temp_g) is True
+        assert await dual.delete(temp_g) is False
+
         note = await dual.insert(FrontDeskNote(dormitory_id=dorm.dormitory_id, message="v1"))
         note_v2 = await dual.update_versioned(note, pg.Patch(FrontDeskNote, message="v2"))
         assert note_v2.message == "v2"
