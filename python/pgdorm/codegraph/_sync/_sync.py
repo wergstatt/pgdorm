@@ -256,7 +256,7 @@ async def _write_symbols(
             start_line=s.start_line,
             end_line=s.end_line,
             is_exported=s.is_exported,
-            metadata_json=symbol_meta_from_raw(dict(s.metadata)),
+            metadata_json=symbol_meta_from_raw(dict(s.metadata)) if s.metadata else None,
             cognitive_complexity=s.cognitive_complexity,
             param_count=s.param_count,
         )

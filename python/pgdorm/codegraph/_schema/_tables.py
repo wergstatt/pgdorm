@@ -6,9 +6,14 @@ from datetime import datetime
 
 from pgdorm.enums import GeneratedMode, IndexMethod, OnDelete
 from pgdorm.model import (
+    Check,
     Col,
+    Expr,
+    FkOptions,
     Generated,
     Index,
+    Int2,
+    Int4,
     Registry,
     Table,
     TableConstraint,
@@ -17,15 +22,18 @@ from pgdorm.model import (
     Unique,
     col,
     fk,
+    func,
     generated,
     jsonb,
+    lit,
     now,
     pk,
     to_tsvector,
 )
 
 CODEGRAPH_SCHEMA = "cg"
-CODEGRAPH_SCHEMA_VERSION = 3
+CODEGRAPH_SCHEMA_VERSION = 4
+_NO_AUTO_INDEX = FkOptions(auto_index=False)
 
 
 class LanguageType(TypeTable, schema=CODEGRAPH_SCHEMA):
@@ -155,132 +163,247 @@ def symbol_meta_from_raw(raw: object) -> SymbolMeta:
     )
 
 
-class CodeRepo(Table, schema=CODEGRAPH_SCHEMA):
-    """Registered repository indexed into `cg`."""
+class CodeRepo(Table, schema=CODEGRAPH_SCHEMA, unlogged=True):
+    """Registered repository indexed into `cg` (disposable unlogged index cache)."""
 
     code_repo_id: Col[int] = pk()
+    schema_version: Col[Int4] = col(default=CODEGRAPH_SCHEMA_VERSION)
     repo_key: Col[str] = col(unique=True)
     root_path: Col[str] = col()
-    schema_version: Col[int] = col(default=CODEGRAPH_SCHEMA_VERSION)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[TableConstraint, ...]:
+        return (
+            Check(cls.repo_key != ""),
+            Check(cls.schema_version > 0),
+        )
 
 
-class CodeWorkspace(Table, schema=CODEGRAPH_SCHEMA):
+class CodeWorkspace(Table, schema=CODEGRAPH_SCHEMA, unlogged=True):
     """Workspace overlay (`main` is base; secondary workspaces store CoW deltas)."""
 
     code_workspace_id: Col[int] = pk()
     code_repo_id: Col[int] = fk(CodeRepo, on_delete=OnDelete.CASCADE)
-    name: Col[str] = col()
     is_base: Col[bool] = col(default=False)
+    name: Col[str] = col()
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
-        return (Unique(cls.code_repo_id, cls.name),)
+        return (
+            Unique(cls.code_repo_id, cls.name),
+            Index(cls.code_repo_id, unique=True, where=cls.is_base),
+            Check(cls.name != ""),
+        )
 
 
-class GraphFile(Table, schema=CODEGRAPH_SCHEMA):
+class GraphFile(Table, schema=CODEGRAPH_SCHEMA, unlogged=True):
     """Indexed source file metadata and content hash per workspace."""
 
     graph_file_id: Col[int] = pk()
     code_workspace_id: Col[int] = fk(CodeWorkspace, on_delete=OnDelete.CASCADE)
-    file_path: Col[str] = col()
-    language_type_id: Col[LanguageType] = fk(LanguageType, on_delete=OnDelete.RESTRICT)
-    content_hash: Col[str] = col()
     size_bytes: Col[int] = col()
     mtime_ns: Col[int] = col()
+    language_type_id: Col[LanguageType] = fk(
+        LanguageType, on_delete=OnDelete.RESTRICT, options=_NO_AUTO_INDEX
+    )
     is_tombstone: Col[bool] = col(default=False)
+    file_path: Col[str] = col()
+    content_hash: Col[str] = col()
     source_text: Col[str] = col(default="")
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
-        return (Unique(cls.code_workspace_id, cls.file_path),)
+        return (
+            Index(
+                cls.code_workspace_id,
+                cls.file_path,
+                unique=True,
+                include=(
+                    cls.content_hash,
+                    cls.size_bytes,
+                    cls.mtime_ns,
+                    cls.language_type_id,
+                    cls.is_tombstone,
+                ),
+            ),
+            Index(cls.code_workspace_id, cls.file_path, where=cls.is_tombstone),
+            Check(cls.file_path != ""),
+            Check(cls.size_bytes >= 0),
+            Check(cls.mtime_ns >= 0),
+            Check(~cls.is_tombstone | (cls.source_text == "")),
+        )
 
 
-class SymbolNode(Table, schema=CODEGRAPH_SCHEMA):
+class SymbolNode(Table, schema=CODEGRAPH_SCHEMA, unlogged=True):
     """Canonical symbol node keyed by `(code_workspace_id, symbol_key)`."""
 
     symbol_node_id: Col[int] = pk()
     code_workspace_id: Col[int] = fk(CodeWorkspace, on_delete=OnDelete.CASCADE)
+    node_kind_type_id: Col[NodeKindType] = fk(
+        NodeKindType, on_delete=OnDelete.RESTRICT, options=_NO_AUTO_INDEX
+    )
+    language_type_id: Col[LanguageType] = fk(
+        LanguageType, on_delete=OnDelete.RESTRICT, options=_NO_AUTO_INDEX
+    )
+    start_line: Col[Int4] = col()
+    end_line: Col[Int4] = col()
+    cognitive_complexity: Col[Int4 | None] = col(default=None)
+    param_count: Col[Int4 | None] = col(default=None)
+    hotspot_score: Col[Int4 | None] = col(default=None)
+    is_exported: Col[bool] = col(default=True)
     file_path: Col[str] = col()
     symbol_key: Col[str] = col()
-    node_kind_type_id: Col[NodeKindType] = fk(NodeKindType, on_delete=OnDelete.RESTRICT)
-    language_type_id: Col[LanguageType] = fk(LanguageType, on_delete=OnDelete.RESTRICT)
     name: Col[str] = col()
     qualified_name: Col[str] = col()
     signature: Col[str] = col(default="")
-    start_line: Col[int] = col()
-    end_line: Col[int] = col()
-    is_exported: Col[bool] = col(default=True)
-    metadata_json: Col[SymbolMeta] = jsonb(default_factory=SymbolMeta)
-    cognitive_complexity: Col[int | None] = col(default=None)
-    param_count: Col[int | None] = col(default=None)
-    hotspot_score: Col[int | None] = col(default=None)
+    metadata_json: Col[SymbolMeta | None] = jsonb(default=None)
+    line_span: Col[Int4] = generated(mode=GeneratedMode.VIRTUAL)
     search_tsv: Col[TsVector] = generated(mode=GeneratedMode.STORED)
 
     @classmethod
     def __generated__(cls) -> tuple[Generated, ...]:
-        doc = (
-            cls.name.concat(" ")
-            .concat(cls.qualified_name)
-            .concat(" ")
-            .concat(cls.file_path)
-            .concat(" ")
-            .concat(cls.signature)
+        def _w(col_ref: Col[str], weight: str) -> Expr[str]:
+            return func(
+                "setweight",
+                to_tsvector(col_ref, config="simple"),
+                lit(weight),
+                pg_type="tsvector",
+                returns=str,
+            )
+
+        tsv = (
+            _w(cls.name, "A")
+            .concat(_w(cls.qualified_name, "B"))
+            .concat(_w(cls.file_path, "C"))
+            .concat(_w(cls.signature, "D"))
         )
-        return (Generated(cls.search_tsv, to_tsvector(doc, config="simple")),)
+        return (
+            Generated(cls.line_span, cls.end_line - cls.start_line + 1),
+            Generated(cls.search_tsv, tsv),
+        )
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
         return (
             Unique(cls.code_workspace_id, cls.symbol_key),
             Index(cls.code_workspace_id, cls.name),
+            Index(cls.code_workspace_id, cls.qualified_name),
             Index(cls.code_workspace_id, cls.file_path),
             Index(cls.search_tsv, using=IndexMethod.GIN),
+            Index(
+                Index.col(cls.name, opclass="gin_trgm_ops"),
+                Index.col(cls.qualified_name, opclass="gin_trgm_ops"),
+                Index.col(cls.file_path, opclass="gin_trgm_ops"),
+                using=IndexMethod.GIN,
+            ),
+            Index(
+                cls.code_workspace_id,
+                cls.node_kind_type_id,
+                where=cls.node_kind_type_id.in_any(
+                    (
+                        NodeKindType.PG_TABLE,
+                        NodeKindType.PG_COLUMN,
+                        NodeKindType.PG_CONSTRAINT,
+                        NodeKindType.SQL_SHAPE,
+                    )
+                ),
+            ),
+            Index(
+                cls.code_workspace_id,
+                Index.desc(cls.hotspot_score),
+                where=cls.hotspot_score.is_not_null(),
+            ),
+            Check(cls.file_path != ""),
+            Check(cls.symbol_key != ""),
+            Check(cls.name != ""),
+            Check(cls.start_line >= 1),
+            Check(cls.end_line >= cls.start_line),
+            Check(cls.cognitive_complexity.is_null() | (cls.cognitive_complexity >= 0)),
+            Check(cls.param_count.is_null() | (cls.param_count >= 0)),
+            Check(cls.hotspot_score.is_null() | (cls.hotspot_score >= 0)),
         )
 
 
-class SymbolEdge(Table, schema=CODEGRAPH_SCHEMA):
+class SymbolEdge(Table, schema=CODEGRAPH_SCHEMA, unlogged=True):
     """Directed symbol relationship; `file_path` always tracks the source file for CoW swaps."""
 
     symbol_edge_id: Col[int] = pk()
     code_workspace_id: Col[int] = fk(CodeWorkspace, on_delete=OnDelete.CASCADE)
+    edge_kind_type_id: Col[EdgeKindType] = fk(
+        EdgeKindType, on_delete=OnDelete.RESTRICT, options=_NO_AUTO_INDEX
+    )
+    provenance_type_id: Col[ProvenanceType] = fk(
+        ProvenanceType, on_delete=OnDelete.RESTRICT, options=_NO_AUTO_INDEX
+    )
+    line: Col[Int4] = col(default=1)
+    confidence: Col[Int2] = col(default=100)
     file_path: Col[str] = col()
     source_key: Col[str] = col()
     target_key: Col[str] = col()
-    edge_kind_type_id: Col[EdgeKindType] = fk(EdgeKindType, on_delete=OnDelete.RESTRICT)
-    provenance_type_id: Col[ProvenanceType] = fk(ProvenanceType, on_delete=OnDelete.RESTRICT)
-    line: Col[int] = col(default=1)
-    confidence: Col[int] = col(default=100)
     detail: Col[str] = col(default="")
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
         return (
-            Index(cls.code_workspace_id, cls.source_key, cls.edge_kind_type_id),
-            Index(cls.code_workspace_id, cls.target_key, cls.edge_kind_type_id),
+            Index(
+                cls.code_workspace_id,
+                cls.source_key,
+                cls.edge_kind_type_id,
+                include=(cls.target_key, cls.line, cls.file_path),
+            ),
+            Index(
+                cls.code_workspace_id,
+                cls.target_key,
+                cls.edge_kind_type_id,
+                include=(cls.source_key, cls.line, cls.file_path),
+            ),
             Index(cls.code_workspace_id, cls.file_path),
+            Index(
+                cls.code_workspace_id,
+                cls.source_key,
+                where=cls.edge_kind_type_id == EdgeKindType.USES_ESCAPE_HATCH,
+            ),
+            Check(cls.file_path != ""),
+            Check(cls.source_key != ""),
+            Check(cls.target_key != ""),
+            Check(cls.line >= 0),
+            Check((cls.confidence >= 0) & (cls.confidence <= 100)),
         )
 
 
 class QueryLog(Table, schema=CODEGRAPH_SCHEMA):
-    """Lightweight query telemetry tracking tool usage, latency, and zero-hit misses."""
+    """Durable logged telemetry tracking tool usage, latency, and zero-hit misses."""
 
     query_log_id: Col[int] = pk()
+    created_at: Col[datetime] = col(default=now(), server_managed=True)
+    sync_ms: Col[Int4] = col(default=0)
+    query_ms: Col[Int4] = col(default=0)
+    files_synced: Col[Int4] = col(default=0)
+    result_count: Col[Int4] = col(default=0)
+    is_empty: Col[bool] = col(default=False)
+    is_error: Col[bool] = col(default=False)
     repo_key: Col[str] = col()
     workspace: Col[str] = col()
     surface: Col[str] = col()
     tool_name: Col[str] = col()
     query_text: Col[str] = col(default="")
-    sync_ms: Col[int] = col(default=0)
-    query_ms: Col[int] = col(default=0)
-    files_synced: Col[int] = col(default=0)
-    result_count: Col[int] = col(default=0)
-    is_empty: Col[bool] = col(default=False)
-    is_error: Col[bool] = col(default=False)
-    created_at: Col[datetime] = col(default=now(), server_managed=True)
+    total_ms: Col[Int4] = generated(mode=GeneratedMode.VIRTUAL)
+
+    @classmethod
+    def __generated__(cls) -> tuple[Generated, ...]:
+        return (Generated(cls.total_ms, cls.sync_ms + cls.query_ms),)
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
-        return (Index(cls.repo_key, cls.created_at),)
+        return (
+            Index(cls.repo_key, Index.desc(cls.created_at)),
+            Check(cls.repo_key != ""),
+            Check(cls.surface.in_any(("cli", "mcp"))),
+            Check(cls.sync_ms >= 0),
+            Check(cls.query_ms >= 0),
+            Check(cls.files_synced >= 0),
+            Check(cls.result_count >= 0),
+        )
 
 
 CODEGRAPH_REGISTRY = Registry(
