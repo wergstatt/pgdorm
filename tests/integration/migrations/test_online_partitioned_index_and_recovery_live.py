@@ -194,8 +194,19 @@ async def test_online_create_index_refuses_active_build_and_cleans_dead_invalid(
                             PgStatProgressCreateIndex.index_relid
                         )
                     )
-                    if prog:
-                        break
+                    if prog and prog[0][0]:
+                        idx_row = await pool.one_or_none(
+                            pg.select(PgIndex)
+                            .join(PgClass, on=PgClass.oid == PgIndex.indexrelid)
+                            .join(PgNamespace, on=PgNamespace.oid == PgClass.relnamespace)
+                            .columns(PgIndex.indisvalid)
+                            .where(
+                                (PgNamespace.nspname == "core")
+                                & (PgClass.relname == "ix_region_live_build")
+                            )
+                        )
+                        if idx_row is not None and not idx_row[0]:
+                            break
                     await asyncio.sleep(0.02)
                 else:
                     pytest.fail(
