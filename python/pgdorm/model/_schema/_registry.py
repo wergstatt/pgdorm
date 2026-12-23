@@ -6,6 +6,7 @@ from pgdorm._pgdorm import render_svg_erd
 from pgdorm.model._expr import Extension, Role, SchemaLintError
 from pgdorm.model._fields import StiVariantInfo, TableIrSpec
 from pgdorm.model._rules import validate_schema_set
+from pgdorm.model._schema._describe import SchemaDescription, describe_registry_tables
 from pgdorm.model._schema._table import AnyTable, Table
 from pgdorm.model._schema._type_table import TypeTable
 
@@ -182,6 +183,16 @@ class FrozenRegistry:
     def to_svg_erd(self, *, focus: Sequence[AnyTable] = ()) -> str:
         return to_svg_erd(self, focus=focus)
 
+    def describe(self, *, exclude_secret: bool = False) -> SchemaDescription:
+        """Return a deterministic, zero-DB-call semantic summary of this frozen registry."""
+        return describe_registry_tables(
+            self.tables,
+            schemas=self.schemas(),
+            roles=self.roles,
+            extensions=self.extensions,
+            exclude_secret=exclude_secret,
+        )
+
 
 def _freeze_table_hierarchy(root: type[Table]) -> None:
     stack: list[type[Table]] = [
@@ -254,6 +265,16 @@ class Registry:
 
     def to_svg_erd(self, *, focus: Sequence[AnyTable] = ()) -> str:
         return to_svg_erd(self, focus=focus)
+
+    def describe(self, *, exclude_secret: bool = False) -> SchemaDescription:
+        """Return a deterministic, zero-DB-call semantic summary of this registry."""
+        return describe_registry_tables(
+            self._tables,
+            schemas=self.schemas(),
+            roles=self._roles,
+            extensions=self._extensions,
+            exclude_secret=exclude_secret,
+        )
 
     def freeze(self) -> FrozenRegistry:
         """Freeze all registered tables, roles, and extensions into an immutable schema IR."""

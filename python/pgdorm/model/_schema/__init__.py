@@ -1,5 +1,11 @@
 """Top model sub-layer: tables, type tables, DTOs, registry, topo sort, inspect, and builders."""
 
+from pgdorm.model._schema._describe import (
+    ColumnDescription,
+    ForeignKeyDescription,
+    SchemaDescription,
+    TableDescription,
+)
 from pgdorm.model._schema._dto import Create, Patch
 from pgdorm.model._schema._expr_builders import (
     FuncCallOptions,
@@ -48,16 +54,20 @@ from pgdorm.model._schema._type_table import TypeTable
 __all__ = [
     "EXTENSION_SCHEMA",
     "AnyTable",
+    "ColumnDescription",
     "ConstraintKindArg",
     "Create",
+    "ForeignKeyDescription",
     "FrozenRegistry",
     "FuncCallOptions",
     "Patch",
     "Registry",
     "RegistryItem",
+    "SchemaDescription",
     "Setting",
     "SettingValue",
     "Table",
+    "TableDescription",
     "TypeTable",
     "build_func_expr",
     "case",
