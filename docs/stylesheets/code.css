@@ -1,12 +1,12 @@
-/* Code blocks look like an editor window; `# =>` lines are live-verified output. */
+/* Code listings: warm book-ledger plates with live-verified `# =>` output lines. */
 
 .md-typeset div.highlight {
   border-radius: var(--dorm-radius-sm);
   overflow: hidden;
-  border: 1px solid #1d2438;
+  border: 1px solid var(--dorm-code-border);
   background: var(--md-code-bg-color);
-  box-shadow: var(--dorm-shadow);
-  margin: 1.1em 0 1.4em;
+  box-shadow: 0 1px 2px rgb(30 25 21 / 5%);
+  margin: 1.15em 0 1.45em;
 }
 .md-typeset div.highlight > pre {
   margin: 0;
@@ -17,11 +17,11 @@
 .md-typeset div.highlight pre,
 .md-typeset pre > code {
   font-size: 0.74rem;
-  line-height: 1.6;
+  line-height: 1.62;
   font-variant-ligatures: none;
 }
 .md-typeset div.highlight code {
-  scrollbar-color: #2b3350 transparent;
+  scrollbar-color: var(--dorm-code-scroll) transparent;
 }
 
 .md-typeset .highlight span.filename {
@@ -31,11 +31,11 @@
   row-gap: 0.3rem;
   column-gap: 0.6rem;
   margin: 0;
-  padding: 0.55rem 0.9rem 0.55rem 3.6rem;
+  padding: 0.5rem 0.9rem 0.5rem 1.05rem;
   position: relative;
-  background: #161c2f;
-  color: #a6accd;
-  border-bottom: 1px solid #1d2438;
+  background: var(--dorm-code-chrome);
+  color: var(--dorm-code-chrome-fg);
+  border-bottom: 1px solid var(--dorm-code-border);
   font-family: var(--md-code-font-family);
   font-size: 0.68rem;
   font-weight: 500;
@@ -44,68 +44,74 @@
 .md-typeset .highlight span.filename::before {
   content: "";
   position: absolute;
-  left: 0.9rem;
-  top: 0.92rem;
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  background: #ff5f57;
-  box-shadow: 0.85rem 0 0 #febc2e, 1.7rem 0 0 #28c840;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--dorm-primary);
   -webkit-mask-image: none;
   mask-image: none;
 }
+.md-typeset .highlight:has(.hll) span.filename::before {
+  background: var(--dorm-ok);
+}
 .md-typeset .highlight:has(.hll) span.filename::after {
-  content: "✓ outputs verified on PostgreSQL";
+  content: "✓ verified on PostgreSQL";
   margin-left: auto;
-  padding: 0.1rem 0.5rem;
-  border-radius: 999px;
-  background: rgb(61 214 181 / 14%);
-  color: #3dd6b5;
+  padding: 0.12rem 0.48rem;
+  border-radius: var(--dorm-radius-xs);
+  border: 1px solid var(--dorm-code-verified-border);
+  background: var(--dorm-code-verified-bg);
+  color: var(--dorm-code-verified-fg);
   font-family: var(--md-text-font-family);
-  font-size: 0.6rem;
+  font-size: 0.62rem;
   font-weight: 650;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
 @media screen and (max-width: 37.4375em) {
   .md-typeset .highlight span.filename {
-    padding: 0.5rem 0.75rem 0.5rem 3.2rem;
+    padding: 0.45rem 0.75rem 0.45rem 0.9rem;
     font-size: 0.64rem;
   }
-  .md-typeset .highlight span.filename::before {
-    left: 0.75rem;
-    top: 0.82rem;
-    width: 0.48rem;
-    height: 0.48rem;
-    box-shadow: 0.72rem 0 0 #febc2e, 1.44rem 0 0 #28c840;
-  }
   .md-typeset .highlight:has(.hll) span.filename::after {
-    content: "✓ verified on PostgreSQL";
+    content: "✓ PG verified";
   }
 }
 
 /* Verified `# =>` output lines (inherits Material's `display: block` line layout) */
 .md-typeset .highlight .hll {
-  background: rgb(61 214 181 / 13%);
-  box-shadow: inset 3px 0 0 #3dd6b5;
+  background: var(--dorm-code-hll-bg);
+  box-shadow: inset 3px 0 0 var(--dorm-code-hll-bar);
 }
 .md-typeset .highlight .hll .c1 {
-  color: #7ff0d4;
+  color: var(--dorm-code-hll-cmt);
   font-style: normal;
+  font-weight: 550;
+}
+.md-typeset .highlight .c,
+.md-typeset .highlight .c1,
+.md-typeset .highlight .ch,
+.md-typeset .highlight .cm {
+  font-style: italic;
 }
 
-.md-typeset .md-clipboard {
-  color: #7f89a8;
+.md-typeset .md-clipboard,
+.md-typeset .md-code__button {
+  color: var(--dorm-code-clip);
 }
 .md-typeset .md-clipboard:hover,
-.md-typeset .md-clipboard:focus {
-  color: #e3e8f4;
+.md-typeset .md-clipboard:focus,
+.md-typeset .md-code__button:hover,
+.md-typeset .md-code__button:focus {
+  color: var(--dorm-code-clip-hover);
 }
 
 /* Wire transcripts: what PostgreSQL received */
 .md-typeset details.wire {
   border: 1px solid var(--dorm-line);
-  border-left: 4px solid var(--dorm-ok);
+  border-left: 3.5px solid var(--dorm-ok);
   background: var(--dorm-surface);
 }
 .md-typeset details.wire > summary {
@@ -123,5 +129,5 @@
   margin: 0.6rem 0 0.2rem;
 }
 .md-typeset details.wire .highlight .c1 {
-  color: #6ee7c6;
+  color: var(--dorm-code-wire-cmt);
 }

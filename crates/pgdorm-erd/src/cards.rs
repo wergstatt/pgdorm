@@ -14,7 +14,7 @@ pub(super) fn render_defs(svg: &mut String, layout: &ErdLayout<'_>, id_prefix: &
     let _ = writeln!(
         svg,
         "    <filter id=\"{id_prefix}-shadow\" x=\"-6%\" y=\"-6%\" width=\"112%\" height=\"116%\">\n      \
-<feDropShadow dx=\"0\" dy=\"1.5\" stdDeviation=\"2.5\" flood-color=\"#0f172a\" flood-opacity=\"0.07\"/>\n    </filter>"
+<feDropShadow dx=\"0\" dy=\"1.5\" stdDeviation=\"2.5\" flood-color=\"#1e1915\" flood-opacity=\"0.07\"/>\n    </filter>"
     );
     svg.push_str(SVG_STYLE);
     for card in &layout.layouts {

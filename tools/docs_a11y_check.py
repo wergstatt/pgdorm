@@ -32,12 +32,19 @@ SITE_DIR = REPO_ROOT / "site"
 # Upstream Material-for-MkDocs structural landmark rules outside pgdorm's own HTML.
 _UPSTREAM_MATERIAL_ALLOWLIST = frozenset({"region", "landmark-unique"})
 _FAIL_IMPACTS = frozenset({"critical", "serious"})
-_FULL_AUDIT_TRIGGERS: tuple[str, ...] = ("docs/stylesheets/", "docs/overrides/", "mkdocs.yml")
+_FULL_AUDIT_TRIGGERS: tuple[str, ...] = (
+    "docs/stylesheets/",
+    "docs/javascripts/",
+    "docs/assets/fonts/",
+    "tools/docsgen/overrides/",
+    "mkdocs.yml",
+)
 _REPRESENTATIVE_PATHS: tuple[str, ...] = (
     "/",
     "/story/",
     "/story/01_hello_dorm/",
-    "/story/09_temporal_reservations/",
+    "/story/06_temporal_bookings/",
+    "/story/09_keyset_pagination_plans/",
     "/story/20_testing_your_app/",
     "/story/field_notes_uow_and_identity_map/",
     "/story/field_notes_nested_hydration/",
@@ -111,16 +118,18 @@ def _collect_axe_errors(axe: Any, page: Any, mode_name: str, rel: str) -> list[s
     return errors
 
 
-def _check_story_night_shift(page: Any) -> list[str]:
+def _check_story_code_theme(page: Any, mode_name: str) -> list[str]:
     errors: list[str] = []
+    expected_bg = "rgb(243, 237, 225)" if mode_name == "light-1440" else "rgb(26, 22, 19)"
     bg = page.evaluate(
         "() => getComputedStyle(document.querySelector('.md-typeset pre > code')).backgroundColor"
     )
-    if bg != "rgb(15, 20, 36)":
+    if bg != expected_bg:
         errors.append(
-            f"[light-1440] /story/01_hello_dorm/: expected dark night-shift "
-            f"code bg rgb(15, 20, 36), got {bg!r}"
+            f"[{mode_name}] /story/01_hello_dorm/: expected code bg {expected_bg}, got {bg!r}"
         )
+    if mode_name != "light-1440":
+        return errors
     nav_link = page.locator("a.md-nav__link:has(.dorm-swap__tech)").first
     if nav_link.count() == 0:
         errors.append("[light-1440] /story/01_hello_dorm/: missing .dorm-swap nav link")
@@ -135,6 +144,26 @@ def _check_story_night_shift(page: Any) -> list[str]:
             f"did not reveal .dorm-swap__tech ({tech_style!r})"
         )
     return errors
+
+
+def _check_svg_polarity_isolation(page: Any) -> list[str]:
+    """Ensure dark-OS media polarity cannot leak into Day-Shift inlined diagrams."""
+    page.emulate_media(color_scheme="dark")
+    try:
+        bg = page.evaluate(
+            """() => {
+                const svg = document.querySelector('svg.dorm-diagram');
+                return svg ? getComputedStyle(svg).getPropertyValue('--dorm-d-bg').trim() : '';
+            }"""
+        )
+    finally:
+        page.emulate_media(color_scheme="light")
+    if bg and bg.lower() not in {"#fffdf8", "rgb(255, 253, 248)"}:
+        return [
+            f"[light-1440/dark-os] /backstage/architecture/: inlined SVG leaked dark "
+            f"--dorm-d-bg={bg!r}"
+        ]
+    return []
 
 
 def _check_benchmarks_interactive(page: Any) -> list[str]:
@@ -191,8 +220,10 @@ def _check_layout_errors(page: Any, mode_name: str, rel: str) -> list[str]:
                 "horizontally at 1440px"
             )
         errors.extend(_check_benchmarks_interactive(page))
-    if mode_name == "light-1440" and rel.rstrip("/") == "/story/01_hello_dorm":
-        errors.extend(_check_story_night_shift(page))
+    if mode_name in {"light-1440", "dark-1440"} and rel.rstrip("/") == "/story/01_hello_dorm":
+        errors.extend(_check_story_code_theme(page, mode_name))
+    if mode_name == "light-1440" and rel.rstrip("/") == "/backstage/architecture":
+        errors.extend(_check_svg_polarity_isolation(page))
     return errors
 
 

@@ -5,9 +5,9 @@
   const SVG_NS = "http://www.w3.org/2000/svg";
   const ANIM_MS = 1000;
   const TONE_COLORS = {
-    pgdorm: ["var(--dorm-d-primary,#3b4bdb)", "0.85"],
-    fast: ["var(--dorm-d-ok,#0c8f78)", "0.85"],
-    peer: ["var(--dorm-d-muted,#5d6579)", "0.65"],
+    pgdorm: ["var(--dorm-d-primary,#1e508c)", "0.85"],
+    fast: ["var(--dorm-d-ok,#146352)", "0.85"],
+    peer: ["var(--dorm-d-muted,#61564c)", "0.65"],
   };
 
   const prefersReducedMotion = () =>
@@ -468,24 +468,24 @@
     `<svg xmlns="${SVG_NS}" class="dorm-diagram" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}">` +
     `<title>${esc(title)}</title>` +
     `<style>` +
-    `.b-bg{fill:var(--dorm-d-bg,#fff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec);fill-opacity:0.55}` +
-    `.b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}` +
-    `.b-grid{stroke:var(--dorm-d-line,#d8d3c8);stroke-width:1;stroke-dasharray:2 3}` +
-    `.b-grid-base{stroke:var(--dorm-d-primary,#3b4bdb);stroke-width:1.4;stroke-dasharray:3 2;stroke-opacity:0.85}` +
-    `.b-div{stroke:var(--dorm-d-bg,#fff);stroke-width:1.2;stroke-opacity:0.9}` +
-    `.b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}` +
-    `.b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.58}` +
-    `.b-row{cursor:pointer}.b-row:hover .b-track,.b-row:focus .b-track{stroke:var(--dorm-primary,#3b4bdb);stroke-width:1.2}` +
-    `.b-h{font:750 15px Geist,system-ui,sans-serif;fill:var(--dorm-d-ink,#10131f)}` +
-    `.b-s{font:500 11.5px Geist,system-ui,sans-serif;fill:var(--dorm-d-muted,#5d6579)}` +
-    `.b-sh{font:700 12px Geist,system-ui,sans-serif;fill:var(--dorm-d-ink,#10131f)}` +
-    `.b-lbl{font:500 12px Geist,system-ui,sans-serif;fill:var(--dorm-d-ink,#10131f)}` +
-    `.b-lbl-b{font:700 12px Geist,system-ui,sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}` +
-    `.b-lbl-ok{font:700 12px Geist,system-ui,sans-serif;fill:var(--dorm-d-ok,#0c8f78)}` +
-    `.b-axis{font:500 10px "JetBrains Mono",ui-monospace,monospace;fill:var(--dorm-d-muted,#5d6579)}` +
-    `.b-axis-base{font:700 10px "JetBrains Mono",ui-monospace,monospace;fill:var(--dorm-d-primary,#3b4bdb)}` +
-    `.b-pgpct{font:700 10px "JetBrains Mono",ui-monospace,monospace;fill:var(--dorm-d-ink,#10131f);` +
-    `paint-order:stroke;stroke:var(--dorm-d-bg,#fff);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none}` +
+    `.b-bg{fill:var(--dorm-d-bg,#fffdf8)}.b-track{fill:var(--dorm-d-panel,#efe9dc);fill-opacity:0.6}` +
+    `.b-line{stroke:var(--dorm-d-line,#ddd4c4);stroke-width:1}` +
+    `.b-grid{stroke:var(--dorm-d-line,#d4cab8);stroke-width:1;stroke-dasharray:2 3}` +
+    `.b-grid-base{stroke:var(--dorm-d-primary,#1e508c);stroke-width:1.4;stroke-dasharray:3 2;stroke-opacity:0.85}` +
+    `.b-div{stroke:var(--dorm-d-bg,#fffdf8);stroke-width:1.2;stroke-opacity:0.9}` +
+    `.b-pgdorm{fill:var(--dorm-d-primary,#1e508c)}.b-fast{fill:var(--dorm-d-ok,#146352)}` +
+    `.b-peer{fill:var(--dorm-d-muted,#61564c);fill-opacity:0.58}` +
+    `.b-row{cursor:pointer}.b-row:hover .b-track,.b-row:focus .b-track{stroke:var(--dorm-primary,#1e508c);stroke-width:1.2}` +
+    `.b-h{font:700 15px "Source Sans 3",system-ui,sans-serif;fill:var(--dorm-d-ink,#1e1915)}` +
+    `.b-s{font:500 11.5px "Source Sans 3",system-ui,sans-serif;fill:var(--dorm-d-muted,#61564c)}` +
+    `.b-sh{font:700 12px "Source Sans 3",system-ui,sans-serif;fill:var(--dorm-d-ink,#1e1915)}` +
+    `.b-lbl{font:500 12px "Source Sans 3",system-ui,sans-serif;fill:var(--dorm-d-ink,#1e1915)}` +
+    `.b-lbl-b{font:700 12px "Source Sans 3",system-ui,sans-serif;fill:var(--dorm-d-primary,#1e508c)}` +
+    `.b-lbl-ok{font:700 12px "Source Sans 3",system-ui,sans-serif;fill:var(--dorm-d-ok,#146352)}` +
+    `.b-axis{font:500 10px "JetBrains Mono",ui-monospace,monospace;fill:var(--dorm-d-muted,#61564c)}` +
+    `.b-axis-base{font:700 10px "JetBrains Mono",ui-monospace,monospace;fill:var(--dorm-d-primary,#1e508c)}` +
+    `.b-pgpct{font:700 10px "JetBrains Mono",ui-monospace,monospace;fill:var(--dorm-d-ink,#1e1915);` +
+    `paint-order:stroke;stroke:var(--dorm-d-bg,#fffdf8);stroke-width:3.5px;stroke-linejoin:round;pointer-events:none}` +
     `</style><defs>${defs.join("")}</defs>${body.join("")}</svg>`;
 
   const bindTooltips = (root, tip) => {

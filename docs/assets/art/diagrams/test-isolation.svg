@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 276" role="img" aria-label="Four pytest workers share one PostgreSQL container, each test in its own schema">
 <style>
-.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
-.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
-.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
-.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
-.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
-.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
-.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
-.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
-.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
-.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
-.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
-.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
-.d-m{font:500 12px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
-.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:var(--dorm-d-on-accent,#ffffff)}
+.d-bg{fill:var(--dorm-d-bg,#fffdf8)}.d-panel{fill:var(--dorm-d-panel,#efe9dc)}
+.d-stroke{stroke:var(--dorm-d-line,#ddd4c4);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#fffdf8);stroke:var(--dorm-d-ink,#1e1915);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#efe9dc);stroke:var(--dorm-d-line,#ddd4c4);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#1e1915)}.d-muted{fill:var(--dorm-d-muted,#61564c)}
+.d-prim{fill:var(--dorm-d-primary,#1e508c)}.d-ok{fill:var(--dorm-d-ok,#146352)}.d-bad{fill:var(--dorm-d-bad,#a62d42)}
+.d-rust{fill:var(--dorm-d-rust,#9a4319)}.d-amber{fill:var(--dorm-d-amber,#c88a1e)}
+.d-sprim{stroke:var(--dorm-d-primary,#1e508c)}.d-sok{stroke:var(--dorm-d-ok,#146352)}.d-sbad{stroke:var(--dorm-d-bad,#a62d42)}
+.d-sink{stroke:var(--dorm-d-ink,#1e1915)}.d-smuted{stroke:var(--dorm-d-muted,#61564c)}
+.d-t{font:600 14px "Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#1e1915)}
+.d-h{font:750 16px "Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#1e1915)}
+.d-s{font:500 12px "Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#61564c)}
+.d-m{font:500 12px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#1e1915)}
+.d-tw{font:700 13px "Source Sans 3",system-ui,sans-serif;fill:var(--dorm-d-on-accent,#fffdf8)}
 .d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
-@media (prefers-color-scheme: dark){:root{--dorm-d-bg:#121726;--dorm-d-panel:#171d2f;--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab;--dorm-d-line:#252c41;--dorm-d-primary:#8c98ff;--dorm-d-ok:#3dd6b5;--dorm-d-bad:#ff8ba0;--dorm-d-rust:#ff9a62;--dorm-d-on-accent:#0b0e17}}
+@media (prefers-color-scheme: dark){svg{--dorm-d-bg:#1f1b18;--dorm-d-panel:#28231f;--dorm-d-ink:#f5efe4;--dorm-d-muted:#a69b8d;--dorm-d-line:#3a332d;--dorm-d-primary:#7eb2e6;--dorm-d-ok:#56c4a8;--dorm-d-bad:#ee8898;--dorm-d-rust:#eb9b60;--dorm-d-amber:#e5b24c;--dorm-d-on-accent:#161311}}
 </style>
 <defs><marker id="test-isolation-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
 <rect width="760" height="276" class="d-bg"/>

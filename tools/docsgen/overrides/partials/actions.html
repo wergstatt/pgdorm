@@ -1,0 +1,51 @@
+{#- Page actions: preserve Material Edit/View icons and add a zero-JS Markdown utility menu. -#}
+{% if dorm_md_url and not (page and page.is_homepage) %}
+  <details class="dorm-md-menu">
+    <summary class="dorm-md-menu__trigger" aria-label="Markdown and agent links">
+      <svg class="dorm-md-menu__icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+        <path d="M14 3v5h5"/>
+        <path d="M9 13h6M9 17h4"/>
+      </svg>
+      <span>Markdown</span>
+    </summary>
+    <div class="dorm-md-menu__panel" role="group" aria-label="Markdown twin options">
+      <button type="button" class="dorm-md-menu__item dorm-md-menu__copy" data-md-url="{{ dorm_md_url }}" hidden>
+        <span class="dorm-md-menu__label">Copy page as Markdown</span>
+        <span class="dorm-md-menu__hint">.md twin</span>
+      </button>
+      <a class="dorm-md-menu__item" href="{{ dorm_md_url }}" type="text/markdown" rel="alternate">
+        <span class="dorm-md-menu__label">Open raw Markdown</span>
+        <span class="dorm-md-menu__hint">.md</span>
+      </a>
+      <a class="dorm-md-menu__item" href="{{ 'llms.txt' | url }}">
+        <span class="dorm-md-menu__label">Site map for agents</span>
+        <span class="dorm-md-menu__hint">llms.txt</span>
+      </a>
+      <a class="dorm-md-menu__item" href="{{ 'llms-full.txt' | url }}">
+        <span class="dorm-md-menu__label">Full reference bundle</span>
+        <span class="dorm-md-menu__hint">llms-full.txt</span>
+      </a>
+      <span class="dorm-md-menu__status sr-only" aria-live="polite"></span>
+    </div>
+  </details>
+{% endif %}
+{% if page.edit_url %}
+  {% if "content.action.edit" in features %}
+    <a href="{{ page.edit_url }}" title="{{ lang.t('action.edit') }}" class="md-content__button md-icon" rel="edit">
+      {% set icon = config.theme.icon.edit or "material/file-edit-outline" %}
+      {% include ".icons/" ~ icon ~ ".svg" %}
+    </a>
+  {% endif %}
+  {% if "content.action.view" in features %}
+    {% if "/blob/" in page.edit_url %}
+      {% set part = "blob" %}
+    {% else %}
+      {% set part = "edit" %}
+    {% endif %}
+    <a href="{{ page.edit_url | replace(part, 'raw') }}" title="{{ lang.t('action.view') }}" class="md-content__button md-icon">
+      {% set icon = config.theme.icon.view or "material/file-eye-outline" %}
+      {% include ".icons/" ~ icon ~ ".svg" %}
+    </a>
+  {% endif %}
+{% endif %}

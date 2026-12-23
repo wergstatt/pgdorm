@@ -107,10 +107,10 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
 | `codegraph` | 2 | `codegraph._cli`, `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `codegraph._extract` | 0 | 1.00 |
-| `codegraph._cli` | 7 | `codegraph._query`, `codegraph._sync`, `runtime`, `_pgdorm` | 1 | 0.80 |
-| `codegraph._query` | 11 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model` | 2 | 0.75 |
-| `codegraph._sync` | 7 | `codegraph._schema`, `migrate`, `runtime`, `query`, `_pgdorm` | 3 | 0.62 |
-| `codegraph._schema` | 2 | `model`, `enums` | 3 | 0.40 |
+| `codegraph._cli` | 10 | `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `runtime`, `_pgdorm` | 1 | 0.83 |
+| `codegraph._query` | 13 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model` | 2 | 0.75 |
+| `codegraph._sync` | 8 | `codegraph._schema`, `migrate`, `runtime`, `query`, `_pgdorm` | 3 | 0.62 |
+| `codegraph._schema` | 2 | `model`, `enums` | 4 | 0.33 |
 | `codegraph._extract` | 15 | — | 2 | 0.00 |
 | `testing` | 10 | `pgdorm`, `typing` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
@@ -138,7 +138,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model._expr` | 16 | `enums`, `_pgdorm` | 4 | 0.33 |
 | `enums` | 1 | — | 19 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (102), `pgdorm.model` (95), `pgdorm.enums` (90), `pgdorm.migrate._catalog` (51), `pgdorm.query` (50).
+**Most imported from other packages:** `pgdorm._pgdorm` (103), `pgdorm.model` (95), `pgdorm.enums` (90), `pgdorm.query` (53), `pgdorm.migrate._catalog` (51).
 
 **Widest importers:** `pgdorm.migrate._catalog` (15), `pgdorm.model._expr` (14), `pgdorm.query._clauses` (14), `pgdorm.runtime._exec._scoped` (14), `pgdorm.migrate._plan` (13).
 <!-- /dorm:arch -->

@@ -44,17 +44,17 @@ _TEXT_SUFFIXES = frozenset(
 _CFG_TEST_RE = re.compile(r"#\[cfg\([^)]*\btest\b[^)]*\)\]")
 
 _FONT_MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
-_FONT_SANS = 'Geist,system-ui,-apple-system,"Segoe UI",sans-serif'
+_FONT_SANS = '"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif'
 
 # Fixed slice order and distinct shades per category highlight the Rust vs Python split
 # and surface SQL branch coverage across both languages and the test suite.
 _COLORS: frozendict[str, str] = frozendict(
     {
-        "Rust": "#c2410c",
-        "Python": "#3b4bdb",
-        "Tests": "#0c8f78",
-        "Docs & Examples": "#d97706",
-        "Tools & Bench": "#64748b",
+        "Rust": "#a93f26",
+        "Python": "#1e508c",
+        "Tests": "#146352",
+        "Docs & Examples": "#c88a1e",
+        "Tools & Bench": "#61564c",
     }
 )
 _SLICES: frozendict[str, tuple[tuple[str, str], ...]] = frozendict(
@@ -410,16 +410,16 @@ def render_svg(categories: tuple[Category, ...]) -> str:
     height = max(430, math.ceil(legend_bottom + 24))
     cx, cy = 210.0, height / 2
     css = (
-        f".loc-bg{{fill:var(--dorm-d-bg,#ffffff)}}"
-        f".ring{{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1.5}}"
-        f".ring-lbl{{font-family:{_FONT_SANS};font-size:12px;font-weight:700;fill:#ffffff}}"
-        f".kpi-big{{font-family:{_FONT_MONO};font-size:22px;font-weight:700;fill:var(--dorm-d-ink,#10131f)}}"
-        f".kpi-sub{{font-family:{_FONT_SANS};font-size:11px;fill:var(--dorm-d-muted,#5d6579)}}"
-        f".cat-lbl{{font-family:{_FONT_SANS};font-size:13px;font-weight:700;fill:var(--dorm-d-ink,#10131f)}}"
-        f".sub-lbl{{font-family:{_FONT_MONO};font-size:11px;fill:var(--dorm-d-muted,#5d6579)}}"
-        f".sub-num{{font-family:{_FONT_MONO};font-size:11px;fill:var(--dorm-d-ink,#10131f)}}"
-        "@media (prefers-color-scheme: dark){:root{"
-        "--dorm-d-bg:#121726;--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab}}"
+        f".loc-bg{{fill:var(--dorm-d-bg,#fffdf8)}}"
+        f".ring{{stroke:var(--dorm-d-bg,#fffdf8);stroke-width:1.5}}"
+        f".ring-lbl{{font-family:{_FONT_SANS};font-size:12px;font-weight:700;fill:#fffdf8}}"
+        f".kpi-big{{font-family:{_FONT_MONO};font-size:22px;font-weight:700;fill:var(--dorm-d-ink,#1e1915)}}"
+        f".kpi-sub{{font-family:{_FONT_SANS};font-size:11px;fill:var(--dorm-d-muted,#61564c)}}"
+        f".cat-lbl{{font-family:{_FONT_SANS};font-size:13px;font-weight:700;fill:var(--dorm-d-ink,#1e1915)}}"
+        f".sub-lbl{{font-family:{_FONT_MONO};font-size:11px;fill:var(--dorm-d-muted,#61564c)}}"
+        f".sub-num{{font-family:{_FONT_MONO};font-size:11px;fill:var(--dorm-d-ink,#1e1915)}}"
+        "@media (prefers-color-scheme: dark){svg{"
+        "--dorm-d-bg:#1f1b18;--dorm-d-ink:#f5efe4;--dorm-d-muted:#a69b8d}}"
     )
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 {height}" role="img" '

@@ -3,12 +3,12 @@
 <circle cx="64" cy="64" r="60" fill="#fff4c2"/>
 <g clip-path="url(#management-neutral-clip)">
 <g transform="rotate(-6 64 64)">
-<path d="M28 26 L100 26 L100 92 L84 104 L28 104 Z" fill="#ffe58a" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M84 104 L84 92 L100 92" fill="#f3cd52" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M40 46 L86 46 M40 60 L80 60 M40 74 L70 74" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+<path d="M28 26 L100 26 L100 92 L84 104 L28 104 Z" fill="#f7e092" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M84 104 L84 92 L100 92" fill="#f3cd52" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 46 L86 46 M40 60 L80 60 M40 74 L70 74" stroke="#231d18" stroke-width="2.4" stroke-linecap="round" fill="none"/>
 <path d="M40 88 L56 88" stroke="#e5484d" stroke-width="3" stroke-linecap="round"/>
 </g>
-<circle cx="64" cy="26" r="7" fill="#e5484d" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="64" cy="26" r="7" fill="#e5484d" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 </g>
-<circle cx="64" cy="64" r="60" fill="none" stroke="#141827" stroke-width="3"/>
+<circle cx="64" cy="64" r="60" fill="none" stroke="#231d18" stroke-width="3"/>
 </svg>

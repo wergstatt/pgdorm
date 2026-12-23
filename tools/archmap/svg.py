@@ -12,48 +12,48 @@ _VIEWBOX_RE = re.compile(r'viewBox="(?P<box>[^"]+)"')
 # Graphviz emits presentation attributes; these rules override them with the site's theme
 # variables (dark mode re-skins inlined diagrams) and keep light fallbacks for <img> renders.
 _FONT_MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
-_FONT_SANS = 'Geist,system-ui,-apple-system,"Segoe UI",sans-serif'
+_FONT_SANS = '"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif'
 _LIGHT = {
-    "bg": "#ffffff",
-    "panel": "#f4f2ec",
-    "ink": "#10131f",
-    "muted": "#5d6579",
-    "line": "#c9c4b8",
-    "primary": "#3b4bdb",
-    "ok": "#0c8f78",
-    "rust": "#c2410c",
-    "bad": "#d4493f",
-    "violet": "#6d4aff",
-    "amber": "#b45309",
-    "pg": "#2563eb",
-    "tint-violet": "#f4f1ff",
-    "tint-amber": "#fdf6ea",
-    "tint-ok": "#eef8f5",
-    "tint-primary": "#f0f2fc",
-    "tint-surface": "#f6f5f1",
-    "tint-rust": "#fdf1eb",
-    "tint-pg": "#eff5ff",
+    "bg": "#fffdf8",
+    "panel": "#efe9dc",
+    "ink": "#1e1915",
+    "muted": "#61564c",
+    "line": "#d4cab8",
+    "primary": "#1e508c",
+    "ok": "#146352",
+    "rust": "#9a4319",
+    "bad": "#a62d42",
+    "violet": "#7b4b94",
+    "amber": "#b37412",
+    "pg": "#245c96",
+    "tint-violet": "#f3edf8",
+    "tint-amber": "#fbf1d9",
+    "tint-ok": "#e3f2ed",
+    "tint-primary": "#e6eef8",
+    "tint-surface": "#f5f0e6",
+    "tint-rust": "#f9ece3",
+    "tint-pg": "#e8f0f9",
 }
 _DARK = {
-    "bg": "#121726",
-    "panel": "#171d2f",
-    "ink": "#f3f4f8",
-    "muted": "#8e96ab",
-    "line": "#252c41",
-    "primary": "#8c98ff",
-    "ok": "#3dd6b5",
-    "rust": "#ff9a62",
-    "bad": "#ff8ba0",
-    "violet": "#b49eff",
-    "amber": "#fbbf24",
-    "pg": "#60a5fa",
-    "tint-violet": "#1c1836",
-    "tint-amber": "#231d16",
-    "tint-ok": "#122429",
-    "tint-primary": "#171e38",
-    "tint-surface": "#161b2c",
-    "tint-rust": "#261a18",
-    "tint-pg": "#15213b",
+    "bg": "#1f1b18",
+    "panel": "#28231f",
+    "ink": "#f5efe4",
+    "muted": "#a69b8d",
+    "line": "#3a332d",
+    "primary": "#7eb2e6",
+    "ok": "#56c4a8",
+    "rust": "#eb9b60",
+    "bad": "#ee8898",
+    "violet": "#c29be0",
+    "amber": "#e5b24c",
+    "pg": "#7eb2e6",
+    "tint-violet": "#292030",
+    "tint-amber": "#2e2518",
+    "tint-ok": "#172b25",
+    "tint-primary": "#1a2636",
+    "tint-surface": "#231e1a",
+    "tint-rust": "#2e2018",
+    "tint-pg": "#1a2636",
 }
 
 
@@ -122,7 +122,7 @@ _RULES = {
 _DARK_DECLS = ";".join(f"--dorm-d-{k}:{v}" for k, v in _DARK.items())
 CSS = (
     "\n".join(f".archmap{sel}{{{decl}}}" for sel, decl in _RULES.items())
-    + f"\n@media (prefers-color-scheme: dark){{:root{{{_DARK_DECLS}}}}}"
+    + f"\n@media (prefers-color-scheme: dark){{svg{{{_DARK_DECLS}}}}}"
 )
 
 

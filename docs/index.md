@@ -8,7 +8,7 @@
 **[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Postgres CodeGraph](guide/codegraph.md) · [Why pgdorm?](guide/why-pgdorm.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md)
 
 !!! tip "Evaluating `pgdorm` for production?"
-    Jump straight to **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, **[Field Notes](story/field_notes_uow_and_identity_map.md)**, and the **[API Reference](reference/index.md)** — or append `.md` to any page URL for clean Markdown.
+    Jump straight to **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, **[Field Notes](story/field_notes_uow_and_identity_map.md)**, and the **[API Reference](reference/index.md)** — or fetch any page's clean `.md` twin via its `<link rel="alternate" type="text/markdown">` URL (`guide/first-shift.md`, `reference/index.md`).
 <!-- /site:skip -->
 
 ## Live-verified PostgreSQL showcase

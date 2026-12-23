@@ -78,12 +78,15 @@ extra_css:
   - stylesheets/base.css
   - stylesheets/code.css
   - stylesheets/components.css
+  - stylesheets/diagrams.css
+  - stylesheets/assimilation.css
   - stylesheets/comics.css
   - stylesheets/home.css
   - stylesheets/bench.css
 
 extra_javascript:
   - javascripts/progress.js
+  - javascripts/agent_actions.js
   - javascripts/bench_charts.js
 
 extra:

@@ -2,18 +2,18 @@
 <defs><clipPath id="jumbo-worried-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
 <circle cx="64" cy="64" r="60" fill="#ffe9b8"/>
 <g clip-path="url(#jumbo-worried-clip)">
-<ellipse cx="28" cy="62" rx="24" ry="31" fill="#8a93a7" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<ellipse cx="100" cy="62" rx="24" ry="31" fill="#8a93a7" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="28" cy="62" rx="24" ry="31" fill="#8a93a7" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="100" cy="62" rx="24" ry="31" fill="#8a93a7" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <ellipse cx="29" cy="63" rx="13" ry="19" fill="#d9a3b3"/>
 <ellipse cx="99" cy="63" rx="13" ry="19" fill="#d9a3b3"/>
-<ellipse cx="64" cy="58" rx="29" ry="31" fill="#9ba4b7" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M54 74 C50 96 58 112 74 120 L84 112 C70 104 70 92 74 74 Z" fill="#9ba4b7" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M58 92 L68 92 M57 100 L69 101" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none" opacity="0.5"/>
-<path d="M46 80 C42 88 44 94 49 96" fill="#fffdf6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M82 80 C86 88 84 94 79 96" fill="#fffdf6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M44 32 C44 12 84 12 84 32 Z" fill="#2d3348" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="64" cy="58" rx="29" ry="31" fill="#9ba4b7" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M54 74 C50 96 58 112 74 120 L84 112 C70 104 70 92 74 74 Z" fill="#9ba4b7" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M58 92 L68 92 M57 100 L69 101" stroke="#231d18" stroke-width="2.4" stroke-linecap="round" fill="none" opacity="0.5"/>
+<path d="M46 80 C42 88 44 94 49 96" fill="#fffdf6" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M82 80 C86 88 84 94 79 96" fill="#fffdf6" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M44 32 C44 12 84 12 84 32 Z" fill="#2d3348" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M45 27 L83 27" stroke="#d98e1a" stroke-width="4"/>
-<ellipse cx="64" cy="32" rx="27" ry="5.5" fill="#2d3348" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="52" cy="52" r="3.4" fill="#141827"/><circle cx="53.19" cy="50.64" r="1.19" fill="#ffffff"/><path d="M47 44 L57 40" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><circle cx="76" cy="52" r="3.4" fill="#141827"/><circle cx="77.19" cy="50.64" r="1.19" fill="#ffffff"/><path d="M71 44 L81 40" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M90 42 q4 6 0 9 q-4 -3 0 -9 Z" fill="#7cc6ff" stroke="#141827" stroke-width="1.6"/></g>
-<circle cx="64" cy="64" r="60" fill="none" stroke="#141827" stroke-width="3"/>
+<ellipse cx="64" cy="32" rx="27" ry="5.5" fill="#2d3348" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52" cy="52" r="3.4" fill="#231d18"/><circle cx="53.19" cy="50.64" r="1.19" fill="#ffffff"/><path d="M47 44 L57 40" stroke="#231d18" stroke-width="2.4" stroke-linecap="round" fill="none"/><circle cx="76" cy="52" r="3.4" fill="#231d18"/><circle cx="77.19" cy="50.64" r="1.19" fill="#ffffff"/><path d="M71 44 L81 40" stroke="#231d18" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M90 42 q4 6 0 9 q-4 -3 0 -9 Z" fill="#7cc6ff" stroke="#231d18" stroke-width="1.6"/></g>
+<circle cx="64" cy="64" r="60" fill="none" stroke="#231d18" stroke-width="3"/>
 </svg>

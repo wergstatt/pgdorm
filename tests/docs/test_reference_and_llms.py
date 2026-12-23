@@ -148,18 +148,51 @@ def test_on_post_build_writes_llms_twins_and_removes_favicon_in_tmp_site_dir(
 
     llms_txt = (tmp_path / "llms.txt").read_text(encoding="utf-8")
     assert llms_txt.startswith("# pgdorm\n")
+    assert "## Quick Orientation" in llms_txt
+    assert "## Cookbook" in llms_txt
+    assert "## Optional" in llms_txt
     assert "https://pgdorm.wergstatt.eu/guide/first-shift.md" in llms_txt
     assert "https://pgdorm.wergstatt.eu/guide/when-not-to-use.md" in llms_txt
+    assert "https://pgdorm.wergstatt.eu/guide/glossary.md" in llms_txt
+    assert "https://pgdorm.wergstatt.eu/migrations/index.md" in llms_txt
+    assert "https://pgdorm.wergstatt.eu/cookbook/fastapi_nested_endpoints.md" in llms_txt
+    assert "https://pgdorm.wergstatt.eu/story/field_notes_nested_hydration.md" in llms_txt
     assert "https://pgdorm.wergstatt.eu/reference/models-and-types.md" in llms_txt
     assert "https://pgdorm.wergstatt.eu/llms-full.txt" in llms_txt
+    # Every Markdown twin linked in llms.txt must exist in site_dir.
+    linked_mds = re.findall(r"https://pgdorm\.wergstatt\.eu/([^\s)]+\.md)", llms_txt)
+    assert linked_mds
+    for rel in linked_mds:
+        assert (tmp_path / rel).is_file(), f"llms.txt links missing twin {rel}"
+
+    # site/index.md must retain the full landing overview instead of being gutted by site:skip.
+    index_md = (tmp_path / "index.md").read_text(encoding="utf-8")
+    assert index_md.startswith("# pgdorm")
+    assert "<!-- site:skip -->" not in index_md
+    assert "<!-- dorm:nav -->" not in index_md
+    assert "### 1:N .include() &amp; FastAPI" in index_md
+
+    # Real story comics (marker-only, no closing tag) must be stripped from .md twins.
+    ch1_md = (tmp_path / "story" / "01_hello_dorm.md").read_text(encoding="utf-8")
+    assert "Good evening! Jumbo Kalahari" not in ch1_md
+    assert "<!-- dorm:comic" not in ch1_md
+    assert "](../../examples/" not in ch1_md
 
     llms_full = (tmp_path / "llms-full.txt").read_text(encoding="utf-8")
+    assert "## Contents" in llms_full
     assert "<!-- source: guide/first-shift.md -->" in llms_full
     assert "<!-- source: guide/house-rules-and-errors.md -->" in llms_full
     assert "<!-- source: guide/when-not-to-use.md -->" in llms_full
+    assert "<!-- source: guide/glossary.md -->" in llms_full
     assert "<!-- source: reference/models-and-types.md -->" in llms_full
     assert "<!-- dorm:comic" not in llms_full
     assert "<svg" not in llms_full
+    assert "](../" not in llms_full
+    assert "](../../" not in llms_full
+
+    robots = (tmp_path / "robots.txt").read_text(encoding="utf-8")
+    assert "Sitemap: https://pgdorm.wergstatt.eu/sitemap.xml" in robots
+    assert "llms.txt" in robots
 
 
 def test_check_no_rasters_detects_png_in_docs_and_site(tmp_path: Path) -> None:
@@ -180,15 +213,39 @@ def test_check_no_rasters_detects_png_in_docs_and_site(tmp_path: Path) -> None:
 def test_strip_markdown_twin_strips_comics_markers_and_svgs() -> None:
     raw = (
         "# Heading\n\n"
-        "<!-- dorm:comic -->\nJumbo: Hi\n<!-- /dorm:comic -->\n\n"
+        "<!-- dorm:comic scene=lobby -->\n"
+        "> *00:05. Lobby opens.*\n"
+        ">\n"
+        "> **🐘 Jumbo (happy):** Hi!\n\n"
+        "<!-- dorm:comic -->\nLegacy: Hi\n<!-- /dorm:comic -->\n\n"
+        '<div class="dorm-progress" data-track="story"></div>\n'
+        '<div class="dorm-flow"><div class="dorm-flow__steps"><div>x</div></div></div>\n'
+        '<details class="contender" data-label="Sample" markdown="1">\n'
+        "<summary>Sample</summary>\n\nInner text.\n\n</details>\n\n"
         "<!-- dorm:test-code x#y -->\n"
         '<svg viewBox="0 0 10 10"><rect/></svg>\n\n'
+        "## `Foo` { #Foo }\n\n"
+        "See [script](../../examples/hello_dorm.py) and [other](../guide/why-pgdorm.md).\n\n"
         "Real content.\n"
     )
-    cleaned = mkdocs_hooks.strip_markdown_twin(raw)
+    cleaned = mkdocs_hooks.strip_markdown_twin(
+        raw,
+        src_path="story/01_hello_dorm.md",
+        repo_url="https://gitlab.com/wergstatt/pgdorm",
+        site_url="https://pgdorm.wergstatt.eu/",
+    )
     assert "Jumbo" not in cleaned
+    assert "Legacy" not in cleaned
+    assert "dorm-progress" not in cleaned
+    assert "dorm-flow" not in cleaned
     assert "<!-- dorm:" not in cleaned
     assert "<svg" not in cleaned
+    assert "### Sample" in cleaned
+    assert "Inner text." in cleaned
+    assert "## `Foo`" in cleaned
+    assert "{ #Foo }" not in cleaned
+    assert "https://gitlab.com/wergstatt/pgdorm/-/blob/main/examples/hello_dorm.py" in cleaned
+    assert "https://pgdorm.wergstatt.eu/guide/why-pgdorm.md" in cleaned
     assert "Real content." in cleaned
 
 

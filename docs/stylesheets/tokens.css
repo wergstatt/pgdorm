@@ -1,152 +1,221 @@
-/* Design tokens: one palette, two shifts (day = light, night = dark). */
+/* Design tokens: Azulejo & Brass — The Lisbon Press Edition (Day Shift = light, Night Shift = dark). */
 
 @font-face {
-  font-family: "Geist";
-  src: url("../assets/fonts/Geist-Variable.woff2") format("woff2");
-  font-weight: 100 900;
+  font-family: "Fraunces";
+  src: url("../assets/fonts/Fraunces-Variable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 800;
   font-display: swap;
 }
 @font-face {
-  font-family: "Geist Mono";
-  src: url("../assets/fonts/GeistMono-Variable.woff2") format("woff2");
-  font-weight: 100 900;
+  font-family: "Fraunces";
+  src: url("../assets/fonts/Fraunces-Italic-Variable.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("../assets/fonts/SourceSans3-Variable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("../assets/fonts/SourceSans3-Italic-Variable.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 200 900;
   font-display: swap;
 }
 @font-face {
   font-family: "JetBrains Mono";
   src: url("../assets/fonts/JetBrainsMono-Variable.woff2") format("woff2");
+  font-style: normal;
   font-weight: 100 800;
   font-display: swap;
 }
 @font-face {
-  font-family: "Comic Neue";
-  src: url("../assets/fonts/ComicNeue-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Comic Neue";
-  src: url("../assets/fonts/ComicNeue-Bold.woff2") format("woff2");
-  font-weight: 700;
+  font-family: "Shantell Sans";
+  src: url("../assets/fonts/ShantellSans-Variable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500 700;
   font-display: swap;
 }
 
 :root {
-  --md-text-font: "Geist";
+  --dorm-display-font: "Fraunces", Georgia, "Times New Roman", serif;
+  --md-text-font: "Source Sans 3";
   --md-code-font: "JetBrains Mono";
-  --dorm-inline-code-font: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --dorm-comic-font: "Comic Neue", "Comic Sans MS", "Chalkboard SE", cursive;
+  --dorm-inline-code-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --dorm-comic-font: "Shantell Sans", "Chalkboard SE", cursive;
 
-  --dorm-amber: #f59e0b;
-  --dorm-rose: #f43f5e;
-  --dorm-lamp: linear-gradient(135deg, #f59e0b 0%, #f43f5e 100%);
-  --dorm-lamp-soft: linear-gradient(135deg, rgb(245 158 11 / 14%) 0%, rgb(244 63 94 / 14%) 100%);
-  --dorm-radius: 16px;
-  --dorm-radius-sm: 10px;
-  --dorm-comic-line: #141827;
-  --dorm-sticky: #ffe58a;
-  --dorm-sticky-ink: #3d3200;
+  --dorm-amber: #c88a1e;
+  --dorm-rose: #a93f26;
+  --dorm-terracotta: #a93f26;
+  --dorm-radius: 10px;
+  --dorm-radius-sm: 6px;
+  --dorm-radius-xs: 4px;
+  --dorm-comic-line: #231d18;
+  --dorm-sticky: #f7e092;
+  --dorm-sticky-ink: #3a2c06;
 }
 
-/* "Night shift" syntax theme, scoped to both schemes so Material's default palette does not override it. */
-[data-md-color-scheme="default"],
-[data-md-color-scheme="slate"] {
-  --md-code-bg-color: #0f1424;
-  --md-code-fg-color: #e3e8f4;
-  --md-code-hl-color: rgb(61 214 181 / 16%);
-  --md-code-hl-color--light: rgb(61 214 181 / 8%);
-  --md-code-hl-number-color: #f7b267;
-  --md-code-hl-special-color: #ff8fa3;
-  --md-code-hl-function-color: #8ab4ff;
-  --md-code-hl-constant-color: #f7b267;
-  --md-code-hl-keyword-color: #c792ea;
-  --md-code-hl-string-color: #a5e075;
-  --md-code-hl-name-color: #e3e8f4;
-  --md-code-hl-operator-color: #89ddff;
-  --md-code-hl-punctuation-color: #a6accd;
-  --md-code-hl-comment-color: #7f89a8;
-  --md-code-hl-generic-color: #a6accd;
-  --md-code-hl-variable-color: #f0f0f0;
-}
-
+/* Day Shift: Morning Lobby in Alfama (warm limestone paper, azulejo cobalt, terracotta, verdigris). */
 [data-md-color-scheme="default"] {
-  --dorm-paper: #fbfaf7;
-  --dorm-surface: #ffffff;
-  --dorm-surface-2: #f4f2ec;
-  --dorm-line: #e7e3da;
-  --dorm-ink: #10131f;
-  --dorm-text: #2b3142;
-  --dorm-muted: #5d6579;
-  --dorm-primary: #3b4bdb;
-  --dorm-primary-ink: #2733a8;
-  --dorm-primary-soft: #eceefe;
-  --dorm-ok: #0a7363;
-  --dorm-ok-soft: #e3f5f0;
-  --dorm-gerald: #c43a52;
-  --dorm-gerald-soft: #fdecef;
-  --dorm-rust: #a8481a;
-  --dorm-rust-soft: #fdf0e8;
-  --dorm-rose-ink: #c8243f;
-  --dorm-code-chip: #ebe9e4;
-  --dorm-code-wash: color-mix(in srgb, var(--dorm-code-chip) 55%, transparent);
-  --dorm-code-ink: #161a26;
-  --dorm-shadow: 0 1px 2px rgb(16 19 31 / 6%), 0 8px 24px rgb(16 19 31 / 6%);
+  --dorm-paper: #f8f4ec;
+  --dorm-surface: #fffdf8;
+  --dorm-surface-2: #efe9dc;
+  --dorm-line: #ddd4c4;
+  --dorm-ink: #1e1915;
+  --dorm-text: #362f29;
+  --dorm-muted: #61564c;
+  --dorm-primary: #1e508c;
+  --dorm-primary-ink: #163b68;
+  --dorm-primary-soft: #e6eef8;
+  --dorm-ok: #146352;
+  --dorm-ok-soft: #e3f2ed;
+  --dorm-gerald: #a62d42;
+  --dorm-gerald-soft: #fce9ec;
+  --dorm-rust: #9a4319;
+  --dorm-rust-soft: #f9ece3;
+  --dorm-rose-ink: #a93f26;
+  --dorm-terracotta-fill: #a93f26;
+  --dorm-terracotta-hover: #8f341e;
+  --dorm-terracotta-soft: #faebe6;
+  --dorm-brass-ink: #7f5109;
+  --dorm-brass-soft: #fbf1d9;
+  --dorm-code-chip: #ebe3d5;
+  --dorm-code-wash: color-mix(in srgb, var(--dorm-code-chip) 68%, transparent);
+  --dorm-code-ink: #231d18;
+  --dorm-shadow: 0 1px 2px rgb(30 25 21 / 6%), 0 6px 18px rgb(30 25 21 / 6%);
+  --dorm-footer-ink: #d9d0c3;
+  --dorm-azulejo-tile: rgba(30, 80, 140, 0.24);
+
+  /* Warm Ledger Light code theme */
+  --md-code-bg-color: #f3ede1;
+  --md-code-fg-color: #26201b;
+  --md-code-hl-color: rgb(20 99 82 / 11%);
+  --md-code-hl-color--light: rgb(20 99 82 / 6%);
+  --md-code-hl-number-color: #844f08;
+  --md-code-hl-special-color: #8a2f56;
+  --md-code-hl-function-color: #1d4d88;
+  --md-code-hl-constant-color: #844f08;
+  --md-code-hl-keyword-color: #8f3420;
+  --md-code-hl-string-color: #1a5e4a;
+  --md-code-hl-name-color: #26201b;
+  --md-code-hl-operator-color: #6b4328;
+  --md-code-hl-punctuation-color: #61564c;
+  --md-code-hl-comment-color: #685c51;
+  --md-code-hl-generic-color: #61564c;
+  --md-code-hl-variable-color: #26201b;
+  --dorm-code-chrome: #e9e1d2;
+  --dorm-code-border: #d8cebc;
+  --dorm-code-chrome-fg: #54493f;
+  --dorm-code-verified-bg: #e1f1ec;
+  --dorm-code-verified-border: #a7d4c6;
+  --dorm-code-verified-fg: #145949;
+  --dorm-code-hll-bg: rgb(20 99 82 / 9%);
+  --dorm-code-hll-bar: #146352;
+  --dorm-code-hll-cmt: #145949;
+  --dorm-code-wire-cmt: #145949;
+  --dorm-code-clip: #6b5f53;
+  --dorm-code-clip-hover: #1e1915;
+  --dorm-code-scroll: #c9bea9;
 
   --md-primary-fg-color: var(--dorm-primary);
-  --md-primary-fg-color--light: #6370e8;
+  --md-primary-fg-color--light: #3468a8;
   --md-primary-fg-color--dark: var(--dorm-primary-ink);
-  --md-primary-bg-color: #ffffff;
-  --md-accent-fg-color: var(--dorm-rose);
-  --md-accent-fg-color--transparent: rgb(244 63 94 / 10%);
+  --md-primary-bg-color: #fffdf8;
+  --md-accent-fg-color: var(--dorm-terracotta-fill);
+  --md-accent-fg-color--transparent: rgb(169 63 38 / 10%);
   --md-default-bg-color: var(--dorm-paper);
-  --md-default-fg-color: rgb(16 19 31 / 87%);
-  --md-default-fg-color--light: rgb(16 19 31 / 62%);
-  --md-default-fg-color--lighter: rgb(16 19 31 / 32%);
-  --md-default-fg-color--lightest: rgb(16 19 31 / 8%);
+  --md-default-fg-color: rgb(30 25 21 / 88%);
+  --md-default-fg-color--light: rgb(30 25 21 / 64%);
+  --md-default-fg-color--lighter: rgb(30 25 21 / 34%);
+  --md-default-fg-color--lightest: rgb(30 25 21 / 8%);
   --md-typeset-color: var(--dorm-text);
   --md-typeset-a-color: var(--dorm-primary);
-  --md-footer-bg-color: #10131f;
-  --md-footer-bg-color--dark: #0b0e17;
+  --md-footer-bg-color: #211b17;
+  --md-footer-bg-color--dark: #181310;
 }
 
+/* Night Shift: 23:45 Candlelit Front Desk (espresso walnut, moonlit azulejo, warm brass, verdigris). */
 [data-md-color-scheme="slate"] {
-  --dorm-paper: #0b0e17;
-  --dorm-surface: #121726;
-  --dorm-surface-2: #171d2f;
-  --dorm-line: #252c41;
-  --dorm-ink: #f3f4f8;
-  --dorm-text: #c9cedb;
-  --dorm-muted: #8e96ab;
-  --dorm-primary: #8c98ff;
-  --dorm-primary-ink: #b3bbff;
-  --dorm-primary-soft: rgb(140 152 255 / 12%);
-  --dorm-ok: #3dd6b5;
-  --dorm-ok-soft: rgb(61 214 181 / 10%);
-  --dorm-gerald: #ff8ba0;
-  --dorm-gerald-soft: rgb(255 139 160 / 9%);
-  --dorm-rust: #ff9a62;
-  --dorm-rust-soft: rgb(255 154 98 / 9%);
-  --dorm-rose-ink: #ff7a93;
-  --dorm-code-chip: #232a3d;
-  --dorm-code-wash: color-mix(in srgb, var(--dorm-code-chip) 55%, transparent);
-  --dorm-code-ink: #eef0f6;
-  --dorm-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 10px 30px rgb(0 0 0 / 35%);
-  --md-code-bg-color: #0d1120;
+  --dorm-paper: #161311;
+  --dorm-surface: #1f1b18;
+  --dorm-surface-2: #28231f;
+  --dorm-line: #3a332d;
+  --dorm-ink: #f5efe4;
+  --dorm-text: #d9d0c3;
+  --dorm-muted: #a69b8d;
+  --dorm-primary: #7eb2e6;
+  --dorm-primary-ink: #a6ccf0;
+  --dorm-primary-soft: rgb(126 178 230 / 13%);
+  --dorm-ok: #56c4a8;
+  --dorm-ok-soft: rgb(86 196 168 / 12%);
+  --dorm-gerald: #ee8898;
+  --dorm-gerald-soft: rgb(238 136 152 / 11%);
+  --dorm-rust: #eb9b60;
+  --dorm-rust-soft: rgb(235 155 96 / 11%);
+  --dorm-rose-ink: #e88367;
+  --dorm-terracotta-fill: #b84427;
+  --dorm-terracotta-hover: #cc5132;
+  --dorm-terracotta-soft: rgb(232 131 103 / 13%);
+  --dorm-brass-ink: #e5b24c;
+  --dorm-brass-soft: rgb(229 178 76 / 12%);
+  --dorm-code-chip: #2b2520;
+  --dorm-code-wash: color-mix(in srgb, var(--dorm-code-chip) 74%, transparent);
+  --dorm-code-ink: #f3ece0;
+  --dorm-shadow: 0 1px 2px rgb(0 0 0 / 32%), 0 8px 24px rgb(0 0 0 / 34%);
+  --dorm-footer-ink: #b8ada0;
+  --dorm-azulejo-tile: rgba(126, 178, 230, 0.22);
+
+  /* Candlelit Espresso Dark code theme */
+  --md-code-bg-color: #1a1613;
+  --md-code-fg-color: #efe7da;
+  --md-code-hl-color: rgb(86 196 168 / 16%);
+  --md-code-hl-color--light: rgb(86 196 168 / 8%);
+  --md-code-hl-number-color: #eab964;
+  --md-code-hl-special-color: #e68fa8;
+  --md-code-hl-function-color: #86bae8;
+  --md-code-hl-constant-color: #eab964;
+  --md-code-hl-keyword-color: #eb8a6b;
+  --md-code-hl-string-color: #74ceae;
+  --md-code-hl-name-color: #efe7da;
+  --md-code-hl-operator-color: #d7b296;
+  --md-code-hl-punctuation-color: #b5a99a;
+  --md-code-hl-comment-color: #9d9183;
+  --md-code-hl-generic-color: #b5a99a;
+  --md-code-hl-variable-color: #f5efe4;
+  --dorm-code-chrome: #231e1a;
+  --dorm-code-border: #342d27;
+  --dorm-code-chrome-fg: #b8ada0;
+  --dorm-code-verified-bg: rgb(86 196 168 / 13%);
+  --dorm-code-verified-border: rgb(86 196 168 / 32%);
+  --dorm-code-verified-fg: #74d9be;
+  --dorm-code-hll-bg: rgb(86 196 168 / 12%);
+  --dorm-code-hll-bar: #56c4a8;
+  --dorm-code-hll-cmt: #8ae2c8;
+  --dorm-code-wire-cmt: #8ae2c8;
+  --dorm-code-clip: #9d9183;
+  --dorm-code-clip-hover: #f5efe4;
+  --dorm-code-scroll: #433a32;
 
   --md-primary-fg-color: var(--dorm-primary);
-  --md-primary-fg-color--light: #b3bbff;
-  --md-primary-fg-color--dark: #6d7bff;
-  --md-primary-bg-color: #0b0e17;
-  --md-accent-fg-color: #ff7a93;
-  --md-accent-fg-color--transparent: rgb(255 122 147 / 10%);
+  --md-primary-fg-color--light: #a6ccf0;
+  --md-primary-fg-color--dark: #5e96cf;
+  --md-primary-bg-color: #161311;
+  --md-accent-fg-color: var(--dorm-rose-ink);
+  --md-accent-fg-color--transparent: rgb(232 131 103 / 12%);
   --md-default-bg-color: var(--dorm-paper);
-  --md-default-fg-color: rgb(243 244 248 / 88%);
-  --md-default-fg-color--light: rgb(243 244 248 / 62%);
-  --md-default-fg-color--lighter: rgb(243 244 248 / 32%);
-  --md-default-fg-color--lightest: rgb(243 244 248 / 8%);
+  --md-default-fg-color: rgb(245 239 228 / 90%);
+  --md-default-fg-color--light: rgb(245 239 228 / 66%);
+  --md-default-fg-color--lighter: rgb(245 239 228 / 34%);
+  --md-default-fg-color--lightest: rgb(245 239 228 / 9%);
   --md-typeset-color: var(--dorm-text);
   --md-typeset-a-color: var(--dorm-primary);
-  --md-footer-bg-color: #070910;
-  --md-footer-bg-color--dark: #05060b;
-  --md-hue: 230;
+  --md-footer-bg-color: #100e0c;
+  --md-footer-bg-color--dark: #0a0907;
+  --md-hue: 28;
 }

@@ -70,7 +70,7 @@
     "fan_in": [
       [
         "pgdorm._pgdorm",
-        102
+        103
       ],
       [
         "pgdorm.model",
@@ -81,12 +81,12 @@
         90
       ],
       [
-        "pgdorm.migrate._catalog",
-        51
+        "pgdorm.query",
+        53
       ],
       [
-        "pgdorm.query",
-        50
+        "pgdorm.migrate._catalog",
+        51
       ]
     ],
     "fan_out": [
@@ -170,32 +170,37 @@
       [
         "pgdorm.codegraph._cli",
         "pgdorm.codegraph._query",
-        5
+        7
+      ],
+      [
+        "pgdorm.codegraph._cli",
+        "pgdorm.codegraph._schema",
+        1
       ],
       [
         "pgdorm.codegraph._cli",
         "pgdorm.codegraph._sync",
-        4
+        6
       ],
       [
         "pgdorm.codegraph._cli",
         "pgdorm.runtime",
-        2
+        3
       ],
       [
         "pgdorm.codegraph._query",
         "pgdorm.codegraph._extract",
-        1
+        2
       ],
       [
         "pgdorm.codegraph._query",
         "pgdorm.codegraph._schema",
-        10
+        12
       ],
       [
         "pgdorm.codegraph._query",
         "pgdorm.codegraph._sync",
-        7
+        8
       ],
       [
         "pgdorm.codegraph._query",
@@ -205,12 +210,12 @@
       [
         "pgdorm.codegraph._query",
         "pgdorm.query",
-        5
+        7
       ],
       [
         "pgdorm.codegraph._query",
         "pgdorm.runtime",
-        7
+        9
       ],
       [
         "pgdorm.codegraph._schema",
@@ -225,12 +230,12 @@
       [
         "pgdorm.codegraph._sync",
         "pgdorm._pgdorm",
-        1
+        2
       ],
       [
         "pgdorm.codegraph._sync",
         "pgdorm.codegraph._schema",
-        2
+        3
       ],
       [
         "pgdorm.codegraph._sync",
@@ -240,12 +245,12 @@
       [
         "pgdorm.codegraph._sync",
         "pgdorm.query",
-        2
+        3
       ],
       [
         "pgdorm.codegraph._sync",
         "pgdorm.runtime",
-        3
+        4
       ],
       [
         "pgdorm.migrate",
@@ -787,11 +792,11 @@
       "pgdorm": 1,
       "pgdorm._pgdorm": 0,
       "pgdorm.codegraph": 2,
-      "pgdorm.codegraph._cli": 7,
+      "pgdorm.codegraph._cli": 10,
       "pgdorm.codegraph._extract": 15,
-      "pgdorm.codegraph._query": 11,
+      "pgdorm.codegraph._query": 13,
       "pgdorm.codegraph._schema": 2,
-      "pgdorm.codegraph._sync": 7,
+      "pgdorm.codegraph._sync": 8,
       "pgdorm.enums": 1,
       "pgdorm.migrate": 2,
       "pgdorm.migrate._catalog": 18,

@@ -6,7 +6,7 @@ from pathlib import Path
 from docsgen.cast import CAST, Character
 from docsgen.paths import ART_DIR
 
-INK = "#141827"
+INK = "#231d18"
 LINE = f'stroke="{INK}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"'
 THIN = f'stroke="{INK}" stroke-width="2.4" stroke-linecap="round" fill="none"'
 
@@ -97,7 +97,7 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
     "maya": (
         "#dfe4ff",
         f"""
-<path d="M18 132 C22 100 42 92 64 92 C86 92 106 100 110 132 Z" fill="#3b4bdb" {LINE}/>
+<path d="M18 132 C22 100 42 92 64 92 C86 92 106 100 110 132 Z" fill="#1e508c" {LINE}/>
 <path d="M50 92 L64 108 L78 92" fill="none" {LINE}/>
 <circle cx="64" cy="22" r="12" fill="#2b1d16" {LINE}/>
 <path d="M33 60 C33 30 95 30 95 60 L96 74 C88 64 80 52 74 44 C64 52 48 56 34 74 Z"
@@ -108,7 +108,7 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
 <circle cx="76" cy="62" r="9" fill="rgba(255,255,255,0.35)" {LINE}/>
 <path d="M61 62 L67 62" {THIN}/>
 <path d="M36 68 C30 68 30 80 38 80" fill="none" {LINE}/>
-<rect x="30" y="74" width="9" height="12" rx="4" fill="#f59e0b" {LINE}/>
+<rect x="30" y="74" width="9" height="12" rx="4" fill="#c88a1e" {LINE}/>
 """,
         Face(eyes=((52, 62), (76, 62)), mouth=(64, 78), mouth_w=13, eye_r=3.1, brow_dy=14),
     ),
@@ -164,7 +164,7 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
         "#fff4c2",
         f"""
 <g transform="rotate(-6 64 64)">
-<path d="M28 26 L100 26 L100 92 L84 104 L28 104 Z" fill="#ffe58a" {LINE}/>
+<path d="M28 26 L100 26 L100 92 L84 104 L28 104 Z" fill="#f7e092" {LINE}/>
 <path d="M84 104 L84 92 L100 92" fill="#f3cd52" {LINE}/>
 <path d="M40 46 L86 46 M40 60 L80 60 M40 74 L70 74" {THIN}/>
 <path d="M40 88 L56 88" stroke="#e5484d" stroke-width="3" stroke-linecap="round"/>

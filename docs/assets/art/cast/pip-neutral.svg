@@ -2,16 +2,16 @@
 <defs><clipPath id="pip-neutral-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
 <circle cx="64" cy="64" r="60" fill="#ffe0ea"/>
 <g clip-path="url(#pip-neutral-clip)">
-<ellipse cx="34" cy="66" rx="18" ry="22" fill="#a99fb6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<ellipse cx="94" cy="66" rx="18" ry="22" fill="#a99fb6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="34" cy="66" rx="18" ry="22" fill="#a99fb6" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="94" cy="66" rx="18" ry="22" fill="#a99fb6" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <ellipse cx="35" cy="67" rx="9" ry="13" fill="#f4b6c6"/>
 <ellipse cx="93" cy="67" rx="9" ry="13" fill="#f4b6c6"/>
-<ellipse cx="64" cy="64" rx="25" ry="26" fill="#b8aec6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M57 78 C54 94 60 106 72 110 L78 102 C68 98 68 90 70 78 Z" fill="#b8aec6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="92" cy="40" r="6" fill="#ffd447" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="84" cy="36" r="5" fill="#ff7b9c" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="98" cy="32" r="5" fill="#ff7b9c" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="96" cy="47" r="5" fill="#ff7b9c" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="54" cy="60" r="3.6" fill="#141827"/><circle cx="55.26" cy="58.56" r="1.26" fill="#ffffff"/><circle cx="74" cy="60" r="3.6" fill="#141827"/><circle cx="75.26" cy="58.56" r="1.26" fill="#ffffff"/></g>
-<circle cx="64" cy="64" r="60" fill="none" stroke="#141827" stroke-width="3"/>
+<ellipse cx="64" cy="64" rx="25" ry="26" fill="#b8aec6" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M57 78 C54 94 60 106 72 110 L78 102 C68 98 68 90 70 78 Z" fill="#b8aec6" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="92" cy="40" r="6" fill="#ffd447" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="84" cy="36" r="5" fill="#ff7b9c" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="98" cy="32" r="5" fill="#ff7b9c" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="96" cy="47" r="5" fill="#ff7b9c" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="54" cy="60" r="3.6" fill="#231d18"/><circle cx="55.26" cy="58.56" r="1.26" fill="#ffffff"/><circle cx="74" cy="60" r="3.6" fill="#231d18"/><circle cx="75.26" cy="58.56" r="1.26" fill="#ffffff"/></g>
+<circle cx="64" cy="64" r="60" fill="none" stroke="#231d18" stroke-width="3"/>
 </svg>

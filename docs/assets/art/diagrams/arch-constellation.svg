@@ -1,103 +1,104 @@
-<!-- archmap source sha256=633d8428ddec19d54fdfb2dc8a4289938230cafa51ef78c73d0b6efbfbb8411d -->
+<!-- archmap source sha256=c29d849844e26f7ee5a88d931d3db4dd135e490dc6e13f4d44144ba72d5bd64a -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 810" role="img" aria-label="pgdorm Codebase Constellation — Python, PyO3 FFI &amp; Rust" style="max-width:1440px;margin-inline:auto">
 <style>
-.dorm-constellation{--dc-bg:#ffffff;--dc-panel:#f7f6f2;--dc-ink:#10131f;--dc-muted:#525b70;--dc-line:#cfc9bd;--dc-c-cg:#6d4aff;--dc-c-test:#be185d;--dc-c-mig:#0c8f78;--dc-c-rt:#4338ca;--dc-c-qry:#0284c7;--dc-c-mod:#2563eb;--dc-c-enum:#1e40af;--dc-c-ffi:#b45309;--dc-c-comp:#c2410c;--dc-c-wire:#dc2626;--dc-c-ir:#9f1239;--dc-c-erd:#b91c1c;--dc-t-cg:#f4f1ff;--dc-t-test:#fdf2f8;--dc-t-mig:#edf9f6;--dc-t-rt:#eef2ff;--dc-t-qry:#eef8ff;--dc-t-mod:#eff5ff;--dc-t-enum:#e7efff;--dc-t-ffi:#fef6e7;--dc-t-rust:#fdf2ec;--dc-d0:0.42;--dc-d1:0.62;--dc-d2:0.82;--dc-d3:1.00;font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif}
-@media (prefers-color-scheme: dark){.dorm-constellation{--dc-bg:#121726;--dc-panel:#182035;--dc-ink:#f3f4f8;--dc-muted:#9aa3b8;--dc-line:#2a334d;--dc-c-cg:#b49eff;--dc-c-test:#f472b6;--dc-c-mig:#3dd6b5;--dc-c-rt:#8c98ff;--dc-c-qry:#38bdf8;--dc-c-mod:#60a5fa;--dc-c-enum:#93c5fd;--dc-c-ffi:#fbbf24;--dc-c-comp:#fb923c;--dc-c-wire:#f87171;--dc-c-ir:#fb7185;--dc-c-erd:#fca5a5;--dc-t-cg:#1e1a3a;--dc-t-test:#2d1626;--dc-t-mig:#11282a;--dc-t-rt:#181f3b;--dc-t-qry:#11253a;--dc-t-mod:#15223d;--dc-t-enum:#172747;--dc-t-ffi:#2a2013;--dc-t-rust:#2a1916;--dc-d0:0.48;--dc-d1:0.68;--dc-d2:0.85;--dc-d3:1.00}}
-[data-md-color-scheme="slate"] .dorm-constellation{--dc-bg:#121726;--dc-panel:#182035;--dc-ink:#f3f4f8;--dc-muted:#9aa3b8;--dc-line:#2a334d;--dc-c-cg:#b49eff;--dc-c-test:#f472b6;--dc-c-mig:#3dd6b5;--dc-c-rt:#8c98ff;--dc-c-qry:#38bdf8;--dc-c-mod:#60a5fa;--dc-c-enum:#93c5fd;--dc-c-ffi:#fbbf24;--dc-c-comp:#fb923c;--dc-c-wire:#f87171;--dc-c-ir:#fb7185;--dc-c-erd:#fca5a5;--dc-t-cg:#1e1a3a;--dc-t-test:#2d1626;--dc-t-mig:#11282a;--dc-t-rt:#181f3b;--dc-t-qry:#11253a;--dc-t-mod:#15223d;--dc-t-enum:#172747;--dc-t-ffi:#2a2013;--dc-t-rust:#2a1916;--dc-d0:0.48;--dc-d1:0.68;--dc-d2:0.85;--dc-d3:1.00}
-.dorm-constellation .bg-rect{fill:var(--dc-bg,#ffffff)}
-.dorm-constellation .title{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:700;font-size:20px;fill:var(--dc-ink,#10131f)}
-.dorm-constellation .subtitle{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:12px;fill:var(--dc-muted,#525b70)}
-.dorm-constellation .zone-hdr{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:11px;font-weight:700;letter-spacing:.07em;fill:var(--dc-muted,#525b70)}
-.dorm-constellation .zone-div{stroke:var(--dc-c-ffi,#b45309);stroke-opacity:.28;stroke-dasharray:4 4;stroke-width:1.1}
-.dorm-constellation .card-hdr{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:11.5px;font-weight:700;fill:var(--dc-ink,#10131f)}
-.dorm-constellation .card-cnt{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:10px;fill:var(--dc-muted,#525b70)}
-.dorm-constellation .sub-lbl{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:10px;font-weight:600;fill:var(--dc-ink,#10131f);opacity:.86}
-.dorm-constellation .band-sep{stroke:var(--dc-line,#cfc9bd);stroke-opacity:.42;stroke-width:.7}
+.dorm-constellation{--dc-bg:#fffdf8;--dc-panel:#f5f0e6;--dc-ink:#1e1915;--dc-muted:#61564c;--dc-line:#d4cab8;--dc-c-cg:#7b4b94;--dc-c-test:#a62d42;--dc-c-mig:#146352;--dc-c-rt:#1e508c;--dc-c-qry:#24608d;--dc-c-mod:#2f649c;--dc-c-enum:#163b68;--dc-c-ffi:#b37412;--dc-c-comp:#9a4319;--dc-c-wire:#a93f26;--dc-c-ir:#8a2f46;--dc-c-erd:#a63829;--dc-t-cg:#f3edf8;--dc-t-test:#fce9ec;--dc-t-mig:#e3f2ed;--dc-t-rt:#e6eef8;--dc-t-qry:#e8f0f6;--dc-t-mod:#eaf1f8;--dc-t-enum:#e3ebf5;--dc-t-ffi:#fbf1d9;--dc-t-rust:#f9ece3;--dc-d0:0.42;--dc-d1:0.62;--dc-d2:0.82;--dc-d3:1.00;font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme: dark){.dorm-constellation{--dc-bg:#1f1b18;--dc-panel:#28231f;--dc-ink:#f5efe4;--dc-muted:#a69b8d;--dc-line:#3a332d;--dc-c-cg:#c29be0;--dc-c-test:#ee8898;--dc-c-mig:#56c4a8;--dc-c-rt:#7eb2e6;--dc-c-qry:#72b8d8;--dc-c-mod:#8ec0eb;--dc-c-enum:#a6ccf0;--dc-c-ffi:#e5b24c;--dc-c-comp:#eb9b60;--dc-c-wire:#e88367;--dc-c-ir:#e68fa8;--dc-c-erd:#ed9780;--dc-t-cg:#292030;--dc-t-test:#341e24;--dc-t-mig:#172b25;--dc-t-rt:#1a2636;--dc-t-qry:#172834;--dc-t-mod:#1c2838;--dc-t-enum:#1e2c3e;--dc-t-ffi:#2e2518;--dc-t-rust:#2e2018;--dc-d0:0.48;--dc-d1:0.68;--dc-d2:0.85;--dc-d3:1.00}}
+[data-md-color-scheme="default"] .dorm-constellation{--dc-bg:#fffdf8;--dc-panel:#f5f0e6;--dc-ink:#1e1915;--dc-muted:#61564c;--dc-line:#d4cab8;--dc-c-cg:#7b4b94;--dc-c-test:#a62d42;--dc-c-mig:#146352;--dc-c-rt:#1e508c;--dc-c-qry:#24608d;--dc-c-mod:#2f649c;--dc-c-enum:#163b68;--dc-c-ffi:#b37412;--dc-c-comp:#9a4319;--dc-c-wire:#a93f26;--dc-c-ir:#8a2f46;--dc-c-erd:#a63829;--dc-t-cg:#f3edf8;--dc-t-test:#fce9ec;--dc-t-mig:#e3f2ed;--dc-t-rt:#e6eef8;--dc-t-qry:#e8f0f6;--dc-t-mod:#eaf1f8;--dc-t-enum:#e3ebf5;--dc-t-ffi:#fbf1d9;--dc-t-rust:#f9ece3;--dc-d0:0.42;--dc-d1:0.62;--dc-d2:0.82;--dc-d3:1.00}
+[data-md-color-scheme="slate"] .dorm-constellation{--dc-bg:#1f1b18;--dc-panel:#28231f;--dc-ink:#f5efe4;--dc-muted:#a69b8d;--dc-line:#3a332d;--dc-c-cg:#c29be0;--dc-c-test:#ee8898;--dc-c-mig:#56c4a8;--dc-c-rt:#7eb2e6;--dc-c-qry:#72b8d8;--dc-c-mod:#8ec0eb;--dc-c-enum:#a6ccf0;--dc-c-ffi:#e5b24c;--dc-c-comp:#eb9b60;--dc-c-wire:#e88367;--dc-c-ir:#e68fa8;--dc-c-erd:#ed9780;--dc-t-cg:#292030;--dc-t-test:#341e24;--dc-t-mig:#172b25;--dc-t-rt:#1a2636;--dc-t-qry:#172834;--dc-t-mod:#1c2838;--dc-t-enum:#1e2c3e;--dc-t-ffi:#2e2518;--dc-t-rust:#2e2018;--dc-d0:0.48;--dc-d1:0.68;--dc-d2:0.85;--dc-d3:1.00}
+.dorm-constellation .bg-rect{fill:var(--dc-bg,#fffdf8)}
+.dorm-constellation .title{font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:700;font-size:20px;fill:var(--dc-ink,#1e1915)}
+.dorm-constellation .subtitle{font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:12px;fill:var(--dc-muted,#61564c)}
+.dorm-constellation .zone-hdr{font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:11px;font-weight:700;letter-spacing:.07em;fill:var(--dc-muted,#61564c)}
+.dorm-constellation .zone-div{stroke:var(--dc-c-ffi,#b37412);stroke-opacity:.28;stroke-dasharray:4 4;stroke-width:1.1}
+.dorm-constellation .card-hdr{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:11.5px;font-weight:700;fill:var(--dc-ink,#1e1915)}
+.dorm-constellation .card-cnt{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:10px;fill:var(--dc-muted,#61564c)}
+.dorm-constellation .sub-lbl{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:10px;font-weight:600;fill:var(--dc-ink,#1e1915);opacity:.86}
+.dorm-constellation .band-sep{stroke:var(--dc-line,#d4cab8);stroke-opacity:.42;stroke-width:.7}
 .dorm-constellation .intra{fill:none;stroke-opacity:.22;stroke-width:.85}
 .dorm-constellation .flow{fill:none;stroke-linecap:round}
 .dorm-constellation .flow-thin{fill:none;stroke-linecap:round;stroke-dasharray:4 3}
-.dorm-constellation .dot{stroke:var(--dc-bg,#ffffff);stroke-width:1.0}
-.dorm-constellation .arrow{stroke:var(--dc-bg,#ffffff);stroke-width:1.4;stroke-linejoin:round}
-.dorm-constellation .leg-box{fill:var(--dc-panel,#f7f6f2);stroke:var(--dc-line,#cfc9bd);stroke-width:1}
-.dorm-constellation .leg-txt{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:10.5px;fill:var(--dc-muted,#525b70)}
-.dorm-constellation .leg-b{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:10px;font-weight:700;fill:var(--dc-ink,#10131f)}
-.dorm-constellation .hull-py-codegraph{fill:var(--dc-t-cg,#f4f1ff);stroke:var(--dc-c-cg,#6d4aff);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-py-codegraph{fill:var(--dc-c-cg,#6d4aff)}
-.dorm-constellation .dot-py-codegraph{fill:var(--dc-c-cg,#6d4aff)}
-.dorm-constellation .edge-py-codegraph{stroke:var(--dc-c-cg,#6d4aff)}
-.dorm-constellation .arr-py-codegraph{fill:var(--dc-c-cg,#6d4aff)}
-.dorm-constellation .hull-py-testing{fill:var(--dc-t-test,#fdf2f8);stroke:var(--dc-c-test,#be185d);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-py-testing{fill:var(--dc-c-test,#be185d)}
-.dorm-constellation .dot-py-testing{fill:var(--dc-c-test,#be185d)}
-.dorm-constellation .edge-py-testing{stroke:var(--dc-c-test,#be185d)}
-.dorm-constellation .arr-py-testing{fill:var(--dc-c-test,#be185d)}
-.dorm-constellation .hull-py-migrate{fill:var(--dc-t-mig,#edf9f6);stroke:var(--dc-c-mig,#0c8f78);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-py-migrate{fill:var(--dc-c-mig,#0c8f78)}
-.dorm-constellation .dot-py-migrate{fill:var(--dc-c-mig,#0c8f78)}
-.dorm-constellation .edge-py-migrate{stroke:var(--dc-c-mig,#0c8f78)}
-.dorm-constellation .arr-py-migrate{fill:var(--dc-c-mig,#0c8f78)}
-.dorm-constellation .hull-py-runtime{fill:var(--dc-t-rt,#eef2ff);stroke:var(--dc-c-rt,#4338ca);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-py-runtime{fill:var(--dc-c-rt,#4338ca)}
-.dorm-constellation .dot-py-runtime{fill:var(--dc-c-rt,#4338ca)}
-.dorm-constellation .edge-py-runtime{stroke:var(--dc-c-rt,#4338ca)}
-.dorm-constellation .arr-py-runtime{fill:var(--dc-c-rt,#4338ca)}
-.dorm-constellation .hull-py-query{fill:var(--dc-t-qry,#eef8ff);stroke:var(--dc-c-qry,#0284c7);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-py-query{fill:var(--dc-c-qry,#0284c7)}
-.dorm-constellation .dot-py-query{fill:var(--dc-c-qry,#0284c7)}
-.dorm-constellation .edge-py-query{stroke:var(--dc-c-qry,#0284c7)}
-.dorm-constellation .arr-py-query{fill:var(--dc-c-qry,#0284c7)}
-.dorm-constellation .hull-py-model{fill:var(--dc-t-mod,#eff5ff);stroke:var(--dc-c-mod,#2563eb);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-py-model{fill:var(--dc-c-mod,#2563eb)}
-.dorm-constellation .dot-py-model{fill:var(--dc-c-mod,#2563eb)}
-.dorm-constellation .edge-py-model{stroke:var(--dc-c-mod,#2563eb)}
-.dorm-constellation .arr-py-model{fill:var(--dc-c-mod,#2563eb)}
-.dorm-constellation .hull-py-enums{fill:var(--dc-t-enum,#e7efff);stroke:var(--dc-c-enum,#1e40af);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-py-enums{fill:var(--dc-c-enum,#1e40af)}
-.dorm-constellation .dot-py-enums{fill:var(--dc-c-enum,#1e40af)}
-.dorm-constellation .edge-py-enums{stroke:var(--dc-c-enum,#1e40af)}
-.dorm-constellation .arr-py-enums{fill:var(--dc-c-enum,#1e40af)}
-.dorm-constellation .hull-ffi-ddl{fill:var(--dc-t-ffi,#fef6e7);stroke:var(--dc-c-ffi,#b45309);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-ffi-ddl{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .dot-ffi-ddl{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .edge-ffi-ddl{stroke:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .arr-ffi-ddl{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .hull-ffi-pool{fill:var(--dc-t-ffi,#fef6e7);stroke:var(--dc-c-ffi,#b45309);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-ffi-pool{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .dot-ffi-pool{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .edge-ffi-pool{stroke:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .arr-ffi-pool{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .hull-ffi-query{fill:var(--dc-t-ffi,#fef6e7);stroke:var(--dc-c-ffi,#b45309);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-ffi-query{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .dot-ffi-query{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .edge-ffi-query{stroke:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .arr-ffi-query{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .hull-ffi-expr{fill:var(--dc-t-ffi,#fef6e7);stroke:var(--dc-c-ffi,#b45309);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-ffi-expr{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .dot-ffi-expr{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .edge-ffi-expr{stroke:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .arr-ffi-expr{fill:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .hull-rs-pgdorm-compiler{fill:var(--dc-t-rust,#fdf2ec);stroke:var(--dc-c-comp,#c2410c);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-rs-pgdorm-compiler{fill:var(--dc-c-comp,#c2410c)}
-.dorm-constellation .dot-rs-pgdorm-compiler{fill:var(--dc-c-comp,#c2410c)}
-.dorm-constellation .edge-rs-pgdorm-compiler{stroke:var(--dc-c-comp,#c2410c)}
-.dorm-constellation .arr-rs-pgdorm-compiler{fill:var(--dc-c-comp,#c2410c)}
-.dorm-constellation .hull-rs-pgdorm-wire{fill:var(--dc-t-rust,#fdf2ec);stroke:var(--dc-c-wire,#dc2626);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-rs-pgdorm-wire{fill:var(--dc-c-wire,#dc2626)}
-.dorm-constellation .dot-rs-pgdorm-wire{fill:var(--dc-c-wire,#dc2626)}
-.dorm-constellation .edge-rs-pgdorm-wire{stroke:var(--dc-c-wire,#dc2626)}
-.dorm-constellation .arr-rs-pgdorm-wire{fill:var(--dc-c-wire,#dc2626)}
-.dorm-constellation .hull-rs-pgdorm-ir{fill:var(--dc-t-rust,#fdf2ec);stroke:var(--dc-c-ir,#9f1239);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-rs-pgdorm-ir{fill:var(--dc-c-ir,#9f1239)}
-.dorm-constellation .dot-rs-pgdorm-ir{fill:var(--dc-c-ir,#9f1239)}
-.dorm-constellation .edge-rs-pgdorm-ir{stroke:var(--dc-c-ir,#9f1239)}
-.dorm-constellation .arr-rs-pgdorm-ir{fill:var(--dc-c-ir,#9f1239)}
-.dorm-constellation .hull-rs-pgdorm-erd{fill:var(--dc-t-rust,#fdf2ec);stroke:var(--dc-c-erd,#b91c1c);stroke-opacity:.58;stroke-width:1.4}
-.dorm-constellation .bar-rs-pgdorm-erd{fill:var(--dc-c-erd,#b91c1c)}
-.dorm-constellation .dot-rs-pgdorm-erd{fill:var(--dc-c-erd,#b91c1c)}
-.dorm-constellation .edge-rs-pgdorm-erd{stroke:var(--dc-c-erd,#b91c1c)}
-.dorm-constellation .arr-rs-pgdorm-erd{fill:var(--dc-c-erd,#b91c1c)}
-.dorm-constellation .edge-ffi{stroke:var(--dc-c-ffi,#b45309)}
-.dorm-constellation .arr-ffi{fill:var(--dc-c-ffi,#b45309)}
+.dorm-constellation .dot{stroke:var(--dc-bg,#fffdf8);stroke-width:1.0}
+.dorm-constellation .arrow{stroke:var(--dc-bg,#fffdf8);stroke-width:1.4;stroke-linejoin:round}
+.dorm-constellation .leg-box{fill:var(--dc-panel,#f5f0e6);stroke:var(--dc-line,#d4cab8);stroke-width:1}
+.dorm-constellation .leg-txt{font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:10.5px;fill:var(--dc-muted,#61564c)}
+.dorm-constellation .leg-b{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:10px;font-weight:700;fill:var(--dc-ink,#1e1915)}
+.dorm-constellation .hull-py-codegraph{fill:var(--dc-t-cg,#f3edf8);stroke:var(--dc-c-cg,#7b4b94);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-py-codegraph{fill:var(--dc-c-cg,#7b4b94)}
+.dorm-constellation .dot-py-codegraph{fill:var(--dc-c-cg,#7b4b94)}
+.dorm-constellation .edge-py-codegraph{stroke:var(--dc-c-cg,#7b4b94)}
+.dorm-constellation .arr-py-codegraph{fill:var(--dc-c-cg,#7b4b94)}
+.dorm-constellation .hull-py-testing{fill:var(--dc-t-test,#fce9ec);stroke:var(--dc-c-test,#a62d42);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-py-testing{fill:var(--dc-c-test,#a62d42)}
+.dorm-constellation .dot-py-testing{fill:var(--dc-c-test,#a62d42)}
+.dorm-constellation .edge-py-testing{stroke:var(--dc-c-test,#a62d42)}
+.dorm-constellation .arr-py-testing{fill:var(--dc-c-test,#a62d42)}
+.dorm-constellation .hull-py-migrate{fill:var(--dc-t-mig,#e3f2ed);stroke:var(--dc-c-mig,#146352);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-py-migrate{fill:var(--dc-c-mig,#146352)}
+.dorm-constellation .dot-py-migrate{fill:var(--dc-c-mig,#146352)}
+.dorm-constellation .edge-py-migrate{stroke:var(--dc-c-mig,#146352)}
+.dorm-constellation .arr-py-migrate{fill:var(--dc-c-mig,#146352)}
+.dorm-constellation .hull-py-runtime{fill:var(--dc-t-rt,#e6eef8);stroke:var(--dc-c-rt,#1e508c);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-py-runtime{fill:var(--dc-c-rt,#1e508c)}
+.dorm-constellation .dot-py-runtime{fill:var(--dc-c-rt,#1e508c)}
+.dorm-constellation .edge-py-runtime{stroke:var(--dc-c-rt,#1e508c)}
+.dorm-constellation .arr-py-runtime{fill:var(--dc-c-rt,#1e508c)}
+.dorm-constellation .hull-py-query{fill:var(--dc-t-qry,#e8f0f6);stroke:var(--dc-c-qry,#24608d);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-py-query{fill:var(--dc-c-qry,#24608d)}
+.dorm-constellation .dot-py-query{fill:var(--dc-c-qry,#24608d)}
+.dorm-constellation .edge-py-query{stroke:var(--dc-c-qry,#24608d)}
+.dorm-constellation .arr-py-query{fill:var(--dc-c-qry,#24608d)}
+.dorm-constellation .hull-py-model{fill:var(--dc-t-mod,#eaf1f8);stroke:var(--dc-c-mod,#2f649c);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-py-model{fill:var(--dc-c-mod,#2f649c)}
+.dorm-constellation .dot-py-model{fill:var(--dc-c-mod,#2f649c)}
+.dorm-constellation .edge-py-model{stroke:var(--dc-c-mod,#2f649c)}
+.dorm-constellation .arr-py-model{fill:var(--dc-c-mod,#2f649c)}
+.dorm-constellation .hull-py-enums{fill:var(--dc-t-enum,#e3ebf5);stroke:var(--dc-c-enum,#163b68);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-py-enums{fill:var(--dc-c-enum,#163b68)}
+.dorm-constellation .dot-py-enums{fill:var(--dc-c-enum,#163b68)}
+.dorm-constellation .edge-py-enums{stroke:var(--dc-c-enum,#163b68)}
+.dorm-constellation .arr-py-enums{fill:var(--dc-c-enum,#163b68)}
+.dorm-constellation .hull-ffi-ddl{fill:var(--dc-t-ffi,#fbf1d9);stroke:var(--dc-c-ffi,#b37412);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-ffi-ddl{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .dot-ffi-ddl{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .edge-ffi-ddl{stroke:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .arr-ffi-ddl{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .hull-ffi-pool{fill:var(--dc-t-ffi,#fbf1d9);stroke:var(--dc-c-ffi,#b37412);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-ffi-pool{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .dot-ffi-pool{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .edge-ffi-pool{stroke:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .arr-ffi-pool{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .hull-ffi-query{fill:var(--dc-t-ffi,#fbf1d9);stroke:var(--dc-c-ffi,#b37412);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-ffi-query{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .dot-ffi-query{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .edge-ffi-query{stroke:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .arr-ffi-query{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .hull-ffi-expr{fill:var(--dc-t-ffi,#fbf1d9);stroke:var(--dc-c-ffi,#b37412);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-ffi-expr{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .dot-ffi-expr{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .edge-ffi-expr{stroke:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .arr-ffi-expr{fill:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .hull-rs-pgdorm-compiler{fill:var(--dc-t-rust,#f9ece3);stroke:var(--dc-c-comp,#9a4319);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-rs-pgdorm-compiler{fill:var(--dc-c-comp,#9a4319)}
+.dorm-constellation .dot-rs-pgdorm-compiler{fill:var(--dc-c-comp,#9a4319)}
+.dorm-constellation .edge-rs-pgdorm-compiler{stroke:var(--dc-c-comp,#9a4319)}
+.dorm-constellation .arr-rs-pgdorm-compiler{fill:var(--dc-c-comp,#9a4319)}
+.dorm-constellation .hull-rs-pgdorm-wire{fill:var(--dc-t-rust,#f9ece3);stroke:var(--dc-c-wire,#a93f26);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-rs-pgdorm-wire{fill:var(--dc-c-wire,#a93f26)}
+.dorm-constellation .dot-rs-pgdorm-wire{fill:var(--dc-c-wire,#a93f26)}
+.dorm-constellation .edge-rs-pgdorm-wire{stroke:var(--dc-c-wire,#a93f26)}
+.dorm-constellation .arr-rs-pgdorm-wire{fill:var(--dc-c-wire,#a93f26)}
+.dorm-constellation .hull-rs-pgdorm-ir{fill:var(--dc-t-rust,#f9ece3);stroke:var(--dc-c-ir,#8a2f46);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-rs-pgdorm-ir{fill:var(--dc-c-ir,#8a2f46)}
+.dorm-constellation .dot-rs-pgdorm-ir{fill:var(--dc-c-ir,#8a2f46)}
+.dorm-constellation .edge-rs-pgdorm-ir{stroke:var(--dc-c-ir,#8a2f46)}
+.dorm-constellation .arr-rs-pgdorm-ir{fill:var(--dc-c-ir,#8a2f46)}
+.dorm-constellation .hull-rs-pgdorm-erd{fill:var(--dc-t-rust,#f9ece3);stroke:var(--dc-c-erd,#a63829);stroke-opacity:.58;stroke-width:1.4}
+.dorm-constellation .bar-rs-pgdorm-erd{fill:var(--dc-c-erd,#a63829)}
+.dorm-constellation .dot-rs-pgdorm-erd{fill:var(--dc-c-erd,#a63829)}
+.dorm-constellation .edge-rs-pgdorm-erd{stroke:var(--dc-c-erd,#a63829)}
+.dorm-constellation .arr-rs-pgdorm-erd{fill:var(--dc-c-erd,#a63829)}
+.dorm-constellation .edge-ffi{stroke:var(--dc-c-ffi,#b37412)}
+.dorm-constellation .arr-ffi{fill:var(--dc-c-ffi,#b37412)}
 .dorm-constellation .d0{fill-opacity:var(--dc-d0,0.42)}
 .dorm-constellation .d1{fill-opacity:var(--dc-d1,0.62)}
 .dorm-constellation .d2{fill-opacity:var(--dc-d2,0.82)}
@@ -106,26 +107,26 @@
 <g class="dorm-constellation">
 <rect class="bg-rect" width="1440" height="810" rx="12"/>
 <text x="36" y="38" class="title">pgdorm Codebase Constellation — Python, PyO3 FFI &amp; Rust</text>
-<text x="36" y="59" class="subtitle">409 production source files (tests excluded) · dot size = symbols · sub-layer shading = outer (light) → deep (dark) · arrows show dependency direction (A → B)</text>
+<text x="36" y="59" class="subtitle">415 production source files (tests excluded) · dot size = symbols · sub-layer shading = outer (light) → deep (dark) · arrows show dependency direction (A → B)</text>
 <text x="309" y="90" text-anchor="middle" class="zone-hdr">PYTHON ORM SURFACE (IMPORT-LINTER SPINE ↓)</text>
 <text x="803" y="90" text-anchor="middle" class="zone-hdr">PYO3 FFI (PGDORM-PY)</text>
 <text x="1222" y="90" text-anchor="middle" class="zone-hdr">RUST CORE CRATES (SRC/)</text>
 <line class="zone-div" x1="688" y1="100" x2="688" y2="716"/>
 <line class="zone-div" x1="918" y1="100" x2="918" y2="716"/>
 <g class="cards">
-  <rect class="hull-py-codegraph" x="36.0" y="110.0" width="212.0" height="142.0" rx="10"><title>pgdorm.codegraph: 44 files, 1,310 symbols</title></rect>
+  <rect class="hull-py-codegraph" x="36.0" y="110.0" width="212.0" height="142.0" rx="10"><title>pgdorm.codegraph: 50 files, 1,449 symbols</title></rect>
   <rect class="bar-py-codegraph" x="36.0" y="110.0" width="4.5" height="142.0" rx="2.2"/>
   <text x="48.0" y="128.0" class="card-hdr">pgdorm.codegraph</text>
-  <text x="238.0" y="128.0" text-anchor="end" class="card-cnt">44f</text>
-  <text x="48.0" y="150.2" class="sub-lbl">_cli</text>
-  <line class="band-sep" x1="44.0" y1="155.4" x2="240.0" y2="155.4"/>
-  <text x="48.0" y="169.9" class="sub-lbl">_query</text>
-  <line class="band-sep" x1="44.0" y1="177.3" x2="240.0" y2="177.3"/>
-  <text x="48.0" y="189.5" class="sub-lbl">_sync</text>
-  <line class="band-sep" x1="44.0" y1="194.7" x2="240.0" y2="194.7"/>
-  <text x="48.0" y="203.7" class="sub-lbl">_schema</text>
-  <line class="band-sep" x1="44.0" y1="205.6" x2="240.0" y2="205.6"/>
-  <text x="48.0" y="221.9" class="sub-lbl">_extract</text>
+  <text x="238.0" y="128.0" text-anchor="end" class="card-cnt">50f</text>
+  <text x="48.0" y="151.3" class="sub-lbl">_cli</text>
+  <line class="band-sep" x1="44.0" y1="157.6" x2="240.0" y2="157.6"/>
+  <text x="48.0" y="172.3" class="sub-lbl">_query</text>
+  <line class="band-sep" x1="44.0" y1="180.0" x2="240.0" y2="180.0"/>
+  <text x="48.0" y="192.2" class="sub-lbl">_sync</text>
+  <line class="band-sep" x1="44.0" y1="197.5" x2="240.0" y2="197.5"/>
+  <text x="48.0" y="206.1" class="sub-lbl">_schema</text>
+  <line class="band-sep" x1="44.0" y1="207.7" x2="240.0" y2="207.7"/>
+  <text x="48.0" y="223.3" class="sub-lbl">_extract</text>
   <rect class="hull-py-testing" x="36.0" y="286.0" width="198.0" height="74.0" rx="10"><title>pgdorm.testing: 10 files, 211 symbols</title></rect>
   <rect class="bar-py-testing" x="36.0" y="286.0" width="4.5" height="74.0" rx="2.2"/>
   <text x="48.0" y="304.0" class="card-hdr">pgdorm.testing</text>
@@ -253,28 +254,31 @@
   <path class="intra edge-ffi-query" d="M816.5,495.0 Q800.5,494.9 785.7,501.0"/>
   <path class="intra edge-ffi-query" d="M840.9,485.9 Q823.5,481.2 805.6,483.6"/>
   <path class="intra edge-ffi-query" d="M816.5,495.0 Q825.1,485.7 829.3,473.8"/>
-  <path class="intra edge-py-codegraph" d="M165.9,185.8 Q156.5,190.6 149.8,198.7"/>
-  <path class="intra edge-py-codegraph" d="M149.9,186.1 Q148.6,192.4 149.8,198.7"/>
-  <path class="intra edge-py-codegraph" d="M180.5,224.6 Q164.3,215.7 145.9,213.7"/>
-  <path class="intra edge-py-codegraph" d="M209.1,167.2 Q169.5,159.3 130.0,167.3"/>
-  <path class="intra edge-py-codegraph" d="M190.0,164.6 Q159.7,160.0 130.0,167.3"/>
-  <path class="intra edge-py-codegraph" d="M150.5,166.2 Q146.9,182.4 149.8,198.7"/>
-  <path class="intra edge-py-codegraph" d="M185.1,210.9 Q158.8,206.6 132.9,212.7"/>
-  <path class="intra edge-py-codegraph" d="M159.3,213.9 Q146.2,210.6 132.9,212.7"/>
-  <path class="intra edge-py-codegraph" d="M160.0,164.0 Q150.8,162.8 141.8,165.2"/>
-  <path class="intra edge-py-codegraph" d="M213.1,212.6 Q173.0,204.6 132.9,212.7"/>
-  <path class="intra edge-py-codegraph" d="M174.7,211.1 Q153.7,207.7 132.9,212.7"/>
-  <path class="intra edge-py-codegraph" d="M199.3,213.8 Q206.3,214.6 213.1,212.6"/>
-  <path class="intra edge-py-codegraph" d="M180.5,224.6 Q157.9,213.8 132.9,212.7"/>
-  <path class="intra edge-py-codegraph" d="M190.0,164.6 Q170.1,161.5 150.5,166.2"/>
-  <path class="intra edge-py-codegraph" d="M199.3,213.8 Q171.9,214.9 147.2,226.5"/>
-  <path class="intra edge-py-codegraph" d="M145.9,213.7 Q139.5,211.9 132.9,212.7"/>
-  <path class="intra edge-py-codegraph" d="M150.5,166.2 Q140.1,164.7 130.0,167.3"/>
-  <path class="intra edge-py-codegraph" d="M147.2,226.5 Q181.5,226.1 213.1,212.6"/>
-  <path class="intra edge-py-codegraph" d="M220.7,165.4 Q181.9,175.0 149.8,198.7"/>
-  <path class="intra edge-py-codegraph" d="M220.7,165.4 Q175.3,166.8 133.9,185.5"/>
-  <path class="intra edge-py-codegraph" d="M190.0,164.6 Q166.5,177.7 149.8,198.7"/>
-  <path class="intra edge-py-codegraph" d="M149.8,144.5 Q137.6,153.9 130.0,167.3"/>
+  <path class="intra edge-py-codegraph" d="M174.4,188.5 Q160.8,192.5 149.8,201.5"/>
+  <path class="intra edge-py-codegraph" d="M146.9,188.8 Q147.1,195.5 149.8,201.5"/>
+  <path class="intra edge-py-codegraph" d="M204.6,169.6 Q167.3,162.2 130.0,169.7"/>
+  <path class="intra edge-py-codegraph" d="M180.5,225.6 Q164.2,217.0 145.9,215.3"/>
+  <path class="intra edge-py-codegraph" d="M188.5,167.1 Q159.0,162.6 130.0,169.7"/>
+  <path class="intra edge-py-codegraph" d="M146.7,168.7 Q145.0,185.4 149.8,201.5"/>
+  <path class="intra edge-py-codegraph" d="M185.1,212.7 Q158.8,208.3 132.9,214.4"/>
+  <path class="intra edge-py-codegraph" d="M159.3,215.5 Q146.2,212.3 132.9,214.4"/>
+  <path class="intra edge-py-codegraph" d="M154.8,166.5 Q147.0,165.5 139.4,167.6"/>
+  <path class="intra edge-py-codegraph" d="M213.1,214.3 Q173.0,206.3 132.9,214.4"/>
+  <path class="intra edge-py-codegraph" d="M222.7,167.8 Q175.8,169.1 132.9,188.3"/>
+  <path class="intra edge-py-codegraph" d="M174.7,212.9 Q153.7,209.5 132.9,214.4"/>
+  <path class="intra edge-py-codegraph" d="M199.3,215.4 Q206.3,216.3 213.1,214.3"/>
+  <path class="intra edge-py-codegraph" d="M180.5,225.6 Q157.8,215.2 132.9,214.4"/>
+  <path class="intra edge-py-codegraph" d="M188.5,167.1 Q167.4,163.7 146.7,168.7"/>
+  <path class="intra edge-py-codegraph" d="M146.7,168.7 Q138.2,167.5 130.0,169.7"/>
+  <path class="intra edge-py-codegraph" d="M199.3,215.4 Q172.0,216.2 147.2,227.4"/>
+  <path class="intra edge-py-codegraph" d="M142.7,145.6 Q133.9,156.4 130.0,169.7"/>
+  <path class="intra edge-py-codegraph" d="M145.9,215.3 Q139.5,213.6 132.9,214.4"/>
+  <path class="intra edge-py-codegraph" d="M222.7,167.8 Q182.9,177.4 149.8,201.5"/>
+  <path class="intra edge-py-codegraph" d="M147.2,227.4 Q181.4,227.5 213.1,214.3"/>
+  <path class="intra edge-py-codegraph" d="M211.5,226.1 Q173.4,212.4 132.9,214.4"/>
+  <path class="intra edge-py-codegraph" d="M222.7,167.8 Q173.1,182.1 132.9,214.4"/>
+  <path class="intra edge-py-codegraph" d="M154.8,166.5 Q142.1,165.6 130.0,169.7"/>
+  <path class="intra edge-py-codegraph" d="M174.4,188.5 Q153.7,184.2 132.9,188.3"/>
   <path class="intra edge-py-migrate" d="M546.1,227.3 Q491.3,210.7 434.3,216.4"/>
   <path class="intra edge-py-migrate" d="M482.9,226.5 Q468.4,219.1 452.3,217.8"/>
   <path class="intra edge-py-migrate" d="M539.6,169.6 Q486.6,156.9 432.8,165.6"/>
@@ -464,50 +468,56 @@
   <circle class="dot dot-ffi-query d2" cx="829.3" cy="473.8" r="2.7"><title>crates/pgdorm-py/src/query/joins.rs (8 symbols)</title></circle>
   <circle class="dot dot-ffi-query d2" cx="816.5" cy="495.0" r="3.7"><title>crates/pgdorm-py/src/query/mod.rs (43 symbols)</title></circle>
   <circle class="dot dot-ffi-query d2" cx="785.7" cy="501.0" r="3.5"><title>crates/pgdorm-py/src/query/specs.rs (33 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="149.1" cy="235.3" r="2.4"><title>python/pgdorm/codegraph/__init__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="205.3" cy="236.1" r="2.4"><title>python/pgdorm/codegraph/__main__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d0" cx="224.8" cy="145.8" r="2.4"><title>python/pgdorm/codegraph/_cli/__init__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d0" cx="193.4" cy="147.0" r="2.8"><title>python/pgdorm/codegraph/_cli/_app.py (11 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d0" cx="181.2" cy="148.3" r="2.9"><title>python/pgdorm/codegraph/_cli/_diff_parse.py (13 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d0" cx="149.8" cy="144.5" r="3.3"><title>python/pgdorm/codegraph/_cli/_format.py (24 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d0" cx="209.7" cy="148.9" r="2.7"><title>python/pgdorm/codegraph/_cli/_format_audit.py (9 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d0" cx="165.5" cy="146.7" r="3.2"><title>python/pgdorm/codegraph/_cli/_mcp.py (22 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d0" cx="133.0" cy="146.6" r="3.9"><title>python/pgdorm/codegraph/_cli/_parse.py (50 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="227.3" cy="223.7" r="2.4"><title>python/pgdorm/codegraph/_extract/__init__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="163.6" cy="225.8" r="3.2"><title>python/pgdorm/codegraph/_extract/_discover.py (20 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="211.5" cy="225.1" r="2.6"><title>python/pgdorm/codegraph/_extract/_incremental.py (6 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="174.7" cy="211.1" r="3.8"><title>python/pgdorm/codegraph/_extract/_linker.py (45 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="185.1" cy="210.9" r="3.7"><title>python/pgdorm/codegraph/_extract/_md_extract.py (40 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="180.5" cy="224.6" r="2.9"><title>python/pgdorm/codegraph/_extract/_py_extract.py (14 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="213.1" cy="212.6" r="3.5"><title>python/pgdorm/codegraph/_extract/_py_orm_enrich.py (34 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="147.2" cy="226.5" r="3.2"><title>python/pgdorm/codegraph/_extract/_py_orm_exec.py (23 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="199.3" cy="213.8" r="3.6"><title>python/pgdorm/codegraph/_extract/_py_orm_queries.py (35 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="133.5" cy="224.1" r="3.3"><title>python/pgdorm/codegraph/_extract/_py_semantics.py (25 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="145.9" cy="213.7" r="4.0"><title>python/pgdorm/codegraph/_extract/_py_state.py (58 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="159.3" cy="213.9" r="3.9"><title>python/pgdorm/codegraph/_extract/_rs_extract.py (50 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="193.2" cy="223.5" r="2.9"><title>python/pgdorm/codegraph/_extract/_rs_lex.py (14 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="229.1" cy="211.6" r="3.4"><title>python/pgdorm/codegraph/_extract/_rs_scope.py (28 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d3" cx="132.9" cy="212.7" r="4.8"><title>python/pgdorm/codegraph/_extract/_types.py (110 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="227.5" cy="168.5" r="2.4"><title>python/pgdorm/codegraph/_query/__init__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="160.0" cy="164.0" r="3.5"><title>python/pgdorm/codegraph/_query/_audit.py (34 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="141.8" cy="165.2" r="4.0"><title>python/pgdorm/codegraph/_query/_audit_checks.py (56 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="209.1" cy="167.2" r="2.8"><title>python/pgdorm/codegraph/_query/_impact.py (10 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="190.0" cy="164.6" r="3.4"><title>python/pgdorm/codegraph/_query/_inspect.py (27 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="150.5" cy="166.2" r="3.6"><title>python/pgdorm/codegraph/_query/_overlay.py (38 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="200.6" cy="164.4" r="2.9"><title>python/pgdorm/codegraph/_query/_spans.py (12 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="179.3" cy="168.1" r="3.4"><title>python/pgdorm/codegraph/_query/_trace.py (28 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="130.0" cy="167.3" r="4.6"><title>python/pgdorm/codegraph/_query/_types.py (95 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="171.1" cy="166.2" r="3.5"><title>python/pgdorm/codegraph/_query/_viz.py (31 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="220.7" cy="165.4" r="2.7"><title>python/pgdorm/codegraph/_query/_workspace.py (8 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="210.3" cy="200.5" r="2.4"><title>python/pgdorm/codegraph/_schema/__init__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="149.8" cy="198.7" r="5.2"><title>python/pgdorm/codegraph/_schema/_tables.py (141 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="225.9" cy="187.2" r="2.4"><title>python/pgdorm/codegraph/_sync/__init__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="178.3" cy="187.8" r="3.0"><title>python/pgdorm/codegraph/_sync/_diff.py (16 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="208.9" cy="184.4" r="2.6"><title>python/pgdorm/codegraph/_sync/_dsn.py (6 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="133.9" cy="185.5" r="4.5"><title>python/pgdorm/codegraph/_sync/_protocols.py (88 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="165.9" cy="185.8" r="3.4"><title>python/pgdorm/codegraph/_sync/_sync.py (30 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="149.9" cy="186.1" r="3.7"><title>python/pgdorm/codegraph/_sync/_telemetry.py (43 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d2" cx="197.2" cy="184.7" r="2.7"><title>python/pgdorm/codegraph/_sync/_workspace_ctx.py (9 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="149.1" cy="235.8" r="2.4"><title>python/pgdorm/codegraph/__init__.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="205.3" cy="236.4" r="2.4"><title>python/pgdorm/codegraph/__main__.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="227.6" cy="146.8" r="2.4"><title>python/pgdorm/codegraph/_cli/__init__.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="162.4" cy="148.1" r="3.0"><title>python/pgdorm/codegraph/_cli/_app.py (15 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="175.4" cy="149.4" r="2.9"><title>python/pgdorm/codegraph/_cli/_diff_parse.py (13 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="142.7" cy="145.6" r="3.2"><title>python/pgdorm/codegraph/_cli/_format.py (23 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="195.4" cy="150.0" r="2.7"><title>python/pgdorm/codegraph/_cli/_format_audit.py (9 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="207.0" cy="148.3" r="2.7"><title>python/pgdorm/codegraph/_cli/_format_graph.py (9 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="186.0" cy="147.8" r="2.9"><title>python/pgdorm/codegraph/_cli/_mcp.py (13 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="154.5" cy="148.0" r="3.2"><title>python/pgdorm/codegraph/_cli/_mcp_exec.py (22 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="217.5" cy="146.9" r="2.6"><title>python/pgdorm/codegraph/_cli/_mcp_tools.py (6 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="130.9" cy="147.7" r="4.0"><title>python/pgdorm/codegraph/_cli/_parse.py (57 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="227.3" cy="224.8" r="2.4"><title>python/pgdorm/codegraph/_extract/__init__.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="163.6" cy="226.7" r="3.2"><title>python/pgdorm/codegraph/_extract/_discover.py (20 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="211.5" cy="226.1" r="2.7"><title>python/pgdorm/codegraph/_extract/_incremental.py (8 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="174.7" cy="212.9" r="3.8"><title>python/pgdorm/codegraph/_extract/_linker.py (45 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="185.1" cy="212.7" r="3.7"><title>python/pgdorm/codegraph/_extract/_md_extract.py (40 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="180.5" cy="225.6" r="2.9"><title>python/pgdorm/codegraph/_extract/_py_extract.py (14 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="213.1" cy="214.3" r="3.5"><title>python/pgdorm/codegraph/_extract/_py_orm_enrich.py (34 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="147.2" cy="227.4" r="3.2"><title>python/pgdorm/codegraph/_extract/_py_orm_exec.py (23 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="199.3" cy="215.4" r="3.6"><title>python/pgdorm/codegraph/_extract/_py_orm_queries.py (35 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="133.5" cy="225.1" r="3.3"><title>python/pgdorm/codegraph/_extract/_py_semantics.py (25 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="145.9" cy="215.3" r="4.0"><title>python/pgdorm/codegraph/_extract/_py_state.py (58 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="159.3" cy="215.5" r="3.9"><title>python/pgdorm/codegraph/_extract/_rs_extract.py (50 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="193.2" cy="224.6" r="2.9"><title>python/pgdorm/codegraph/_extract/_rs_lex.py (14 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="229.1" cy="213.4" r="3.4"><title>python/pgdorm/codegraph/_extract/_rs_scope.py (28 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d3" cx="132.9" cy="214.4" r="4.8"><title>python/pgdorm/codegraph/_extract/_types.py (110 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="228.5" cy="170.9" r="2.4"><title>python/pgdorm/codegraph/_query/__init__.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="154.8" cy="166.5" r="3.5"><title>python/pgdorm/codegraph/_query/_audit.py (34 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="139.4" cy="167.6" r="4.0"><title>python/pgdorm/codegraph/_query/_audit_checks.py (56 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="179.5" cy="171.1" r="3.1"><title>python/pgdorm/codegraph/_query/_freshness.py (18 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="204.6" cy="169.6" r="2.9"><title>python/pgdorm/codegraph/_query/_impact.py (14 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="188.5" cy="167.1" r="3.1"><title>python/pgdorm/codegraph/_query/_inspect.py (17 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="195.7" cy="171.0" r="3.1"><title>python/pgdorm/codegraph/_query/_outline.py (17 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="146.7" cy="168.7" r="3.6"><title>python/pgdorm/codegraph/_query/_overlay.py (38 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="214.0" cy="166.8" r="2.9"><title>python/pgdorm/codegraph/_query/_spans.py (12 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="171.1" cy="170.5" r="3.4"><title>python/pgdorm/codegraph/_query/_trace.py (28 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="130.0" cy="169.7" r="4.8"><title>python/pgdorm/codegraph/_query/_types.py (104 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="164.2" cy="168.6" r="3.5"><title>python/pgdorm/codegraph/_query/_viz.py (31 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="222.7" cy="167.8" r="2.9"><title>python/pgdorm/codegraph/_query/_workspace.py (12 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="210.3" cy="202.9" r="2.4"><title>python/pgdorm/codegraph/_schema/__init__.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="149.8" cy="201.5" r="5.4"><title>python/pgdorm/codegraph/_schema/_tables.py (157 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="226.9" cy="189.9" r="2.4"><title>python/pgdorm/codegraph/_sync/__init__.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="185.2" cy="190.5" r="3.0"><title>python/pgdorm/codegraph/_sync/_diff.py (16 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="212.0" cy="187.1" r="2.6"><title>python/pgdorm/codegraph/_sync/_dsn.py (6 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="132.9" cy="188.3" r="4.5"><title>python/pgdorm/codegraph/_sync/_protocols.py (88 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="174.4" cy="188.5" r="3.4"><title>python/pgdorm/codegraph/_sync/_sync.py (30 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="146.9" cy="188.8" r="3.7"><title>python/pgdorm/codegraph/_sync/_telemetry.py (43 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="157.7" cy="191.1" r="3.7"><title>python/pgdorm/codegraph/_sync/_usage.py (41 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d2" cx="201.8" cy="187.4" r="2.7"><title>python/pgdorm/codegraph/_sync/_workspace_ctx.py (9 symbols)</title></circle>
   <circle class="dot dot-py-enums d2" cx="135.0" cy="670.0" r="7.5"><title>python/pgdorm/enums.py (202 symbols)</title></circle>
   <circle class="dot dot-py-migrate d2" cx="500.6" cy="239.0" r="2.4"><title>python/pgdorm/migrate/__init__.py (1 symbols)</title></circle>
   <circle class="dot dot-py-migrate d2" cx="547.6" cy="238.2" r="2.4"><title>python/pgdorm/migrate/__main__.py (1 symbols)</title></circle>
@@ -850,7 +860,7 @@
   <path class="flow-thin edge-rs-pgdorm-wire" stroke-opacity="0.44" stroke-width="1.7" d="M896.0,654.0 C960.8,654.0 975.2,504.0 1040.0,504.0"><title>pgdorm-py/expr+convert+errors → pgdorm-wire: 3 refs (3 file pairs)</title></path>
   <path class="flow-thin edge-rs-pgdorm-ir" stroke-opacity="0.44" stroke-width="1.7" d="M896.0,524.0 C960.8,524.0 975.2,639.0 1040.0,639.0"><title>pgdorm-py/query+hydrate → pgdorm-ir: 4 refs (4 file pairs)</title></path>
   <path class="flow-thin edge-rs-pgdorm-ir" stroke-opacity="0.44" stroke-width="1.9" d="M896.0,204.0 C960.8,204.0 975.2,604.0 1040.0,604.0"><title>pgdorm-py/ddl → pgdorm-ir: 6 refs (2 file pairs)</title></path>
-  <path class="flow-thin edge-ffi" stroke-opacity="0.44" stroke-width="1.9" d="M230.0,252.0 Q254,278.0 254,420 L254,698 Q254,718 274,718 L761.0,718 Q781.0,718 781.0,696.0"><title>pgdorm.codegraph → pgdorm-py/expr+convert+errors: 6 refs (3 file pairs)</title></path>
+  <path class="flow-thin edge-ffi" stroke-opacity="0.44" stroke-width="2.0" d="M230.0,252.0 Q254,278.0 254,420 L254,698 Q254,718 274,718 L761.0,718 Q781.0,718 781.0,696.0"><title>pgdorm.codegraph → pgdorm-py/expr+convert+errors: 8 refs (4 file pairs)</title></path>
   <path class="flow-thin edge-ffi" stroke-opacity="0.44" stroke-width="2.0" d="M582.0,476.0 C639.6,476.0 652.4,204.0 710.0,204.0"><title>pgdorm.query → pgdorm-py/ddl: 8 refs (1 file pairs)</title></path>
   <path class="flow-thin edge-ffi-expr" stroke-opacity="0.44" stroke-width="2.1" d="M710.0,644.0 C696.0,644.0 696.0,176.0 710.0,176.0"><title>pgdorm-py/expr+convert+errors → pgdorm-py/ddl: 9 refs (2 file pairs)</title></path>
   <path class="flow-thin edge-rs-pgdorm-wire" stroke-opacity="0.44" stroke-width="2.1" d="M896.0,496.0 C960.8,496.0 975.2,445.0 1040.0,445.0"><title>pgdorm-py/query+hydrate → pgdorm-wire: 9 refs (5 file pairs)</title></path>
@@ -868,20 +878,20 @@
   <path class="flow edge-ffi" stroke-opacity="0.56" stroke-width="2.9" d="M582.0,396.0 C639.6,396.0 652.4,644.7 710.0,644.7"><title>pgdorm.runtime → pgdorm-py/expr+convert+errors: 38 refs (12 file pairs)</title></path>
   <path class="flow edge-rs-pgdorm-ir" stroke-opacity="0.58" stroke-width="3.2" d="M896.0,682.0 C960.8,682.0 975.2,674.0 1040.0,674.0"><title>pgdorm-py/expr+convert+errors → pgdorm-ir: 57 refs (21 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.58" stroke-width="3.2" d="M582.0,240.0 C639.6,240.0 652.4,626.0 710.0,626.0"><title>pgdorm.migrate → pgdorm-py/expr+convert+errors: 57 refs (21 file pairs)</title></path>
-  <path class="flow edge-py-codegraph" stroke-opacity="0.58" stroke-width="3.2" d="M248.0,189.0 C294.8,189.0 291.2,618.0 338.0,618.0"><title>pgdorm.codegraph → pgdorm.model: 58 refs (14 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.59" stroke-width="3.3" d="M582.0,320.0 C639.6,320.0 652.4,186.0 710.0,186.0"><title>pgdorm.runtime → pgdorm-py/ddl: 61 refs (5 file pairs)</title></path>
+  <path class="flow edge-py-codegraph" stroke-opacity="0.59" stroke-width="3.3" d="M248.0,189.0 C294.8,189.0 291.2,618.0 338.0,618.0"><title>pgdorm.codegraph → pgdorm.model: 62 refs (15 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.59" stroke-width="3.3" d="M582.0,507.0 C639.6,507.0 652.4,524.0 710.0,524.0"><title>pgdorm.query → pgdorm-py/query+hydrate: 63 refs (10 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.60" stroke-width="3.4" d="M582.0,370.7 C639.6,370.7 652.4,496.0 710.0,496.0"><title>pgdorm.runtime → pgdorm-py/query+hydrate: 71 refs (17 file pairs)</title></path>
   <path class="flow edge-rs-pgdorm-wire" stroke-opacity="0.60" stroke-width="3.4" d="M1142.0,518.0 C1142.0,544.0 1142.0,544.0 1142.0,570.0"><title>pgdorm-wire → pgdorm-ir: 72 refs (31 file pairs)</title></path>
-  <path class="flow edge-py-codegraph" stroke-opacity="0.60" stroke-width="3.5" d="M248.0,189.0 C294.8,189.0 291.2,320.0 338.0,320.0"><title>pgdorm.codegraph → pgdorm.runtime: 77 refs (14 file pairs)</title></path>
   <path class="flow edge-py-runtime" stroke-opacity="0.60" stroke-width="3.5" d="M338.0,394.0 C272.0,394.0 272.0,651.0 234.0,651.0"><title>pgdorm.runtime → pgdorm.enums: 80 refs (18 file pairs)</title></path>
+  <path class="flow edge-py-codegraph" stroke-opacity="0.61" stroke-width="3.6" d="M248.0,189.0 C294.8,189.0 291.2,320.0 338.0,320.0"><title>pgdorm.codegraph → pgdorm.runtime: 92 refs (18 file pairs)</title></path>
   <path class="flow edge-py-query" stroke-opacity="0.62" stroke-width="3.8" d="M338.0,536.0 C282.0,536.0 282.0,651.0 234.0,651.0"><title>pgdorm.query → pgdorm.enums: 107 refs (19 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.63" stroke-width="3.9" d="M582.0,345.3 C639.6,345.3 652.4,338.0 710.0,338.0"><title>pgdorm.runtime → pgdorm-py/pool+telemetry: 119 refs (31 file pairs)</title></path>
   <path class="flow edge-rs-pgdorm-compiler" stroke-opacity="0.63" stroke-width="3.9" d="M1040.0,292.0 C1014.0,327.0 1014.0,557.0 1040.0,592.0"><title>pgdorm-compiler → pgdorm-ir: 123 refs (63 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.63" stroke-width="4.0" d="M582.0,144.0 C639.6,144.0 652.4,168.0 710.0,168.0"><title>pgdorm.migrate → pgdorm-py/ddl: 127 refs (18 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.63" stroke-width="4.0" d="M582.0,538.0 C639.6,538.0 652.4,663.3 710.0,663.3"><title>pgdorm.query → pgdorm-py/expr+convert+errors: 131 refs (23 file pairs)</title></path>
-  <path class="flow edge-py-codegraph" stroke-opacity="0.64" stroke-width="4.1" d="M248.0,189.0 C294.8,189.0 291.2,476.0 338.0,476.0"><title>pgdorm.codegraph → pgdorm.query: 146 refs (20 file pairs)</title></path>
   <path class="flow edge-py-migrate" stroke-opacity="0.64" stroke-width="4.2" d="M338.0,238.0 C262.0,238.0 262.0,651.0 234.0,651.0"><title>pgdorm.migrate → pgdorm.enums: 157 refs (28 file pairs)</title></path>
+  <path class="flow edge-py-codegraph" stroke-opacity="0.65" stroke-width="4.3" d="M248.0,189.0 C294.8,189.0 291.2,476.0 338.0,476.0"><title>pgdorm.codegraph → pgdorm.query: 164 refs (26 file pairs)</title></path>
   <path class="flow edge-py-migrate" stroke-opacity="0.65" stroke-width="4.3" d="M338.0,192.0 C310.0,214.0 310.0,469.0 338.0,491.0"><title>pgdorm.migrate → pgdorm.query: 169 refs (32 file pairs)</title></path>
   <path class="flow edge-py-model" stroke-opacity="0.65" stroke-width="4.4" d="M338.0,684.0 C292.0,684.0 292.0,661.0 234.0,661.0"><title>pgdorm.model → pgdorm.enums: 188 refs (22 file pairs)</title></path>
   <path class="flow edge-py-migrate" stroke-opacity="0.67" stroke-width="4.7" d="M460.0,254.0 C460.0,268.4 460.0,271.6 460.0,286.0"><title>pgdorm.migrate → pgdorm.runtime: 226 refs (52 file pairs)</title></path>
@@ -900,15 +910,15 @@
   <g transform="translate(460.0,275.5) rotate(90.0)"><title>pgdorm.migrate → pgdorm.runtime: 226 refs (52 file pairs)</title><path class="arrow arr-py-migrate" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(262.7,663.4) rotate(-169.3)"><title>pgdorm.model → pgdorm.enums: 188 refs (22 file pairs)</title><path class="arrow arr-py-model" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(320.4,420.9) rotate(84.7)"><title>pgdorm.migrate → pgdorm.query: 169 refs (32 file pairs)</title><path class="arrow arr-py-migrate" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(315.2,446.2) rotate(71.5)"><title>pgdorm.codegraph → pgdorm.query: 164 refs (26 file pairs)</title><path class="arrow arr-py-codegraph" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(248.3,608.0) rotate(99.0)"><title>pgdorm.migrate → pgdorm.enums: 157 refs (28 file pairs)</title><path class="arrow arr-py-migrate" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(315.2,446.2) rotate(71.5)"><title>pgdorm.codegraph → pgdorm.query: 146 refs (20 file pairs)</title><path class="arrow arr-py-codegraph" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,650.3) rotate(42.8)"><title>pgdorm.query → pgdorm-py/expr+convert+errors: 131 refs (23 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,165.5) rotate(10.1)"><title>pgdorm.migrate → pgdorm-py/ddl: 127 refs (18 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1023.6,518.4) rotate(84.9)"><title>pgdorm-compiler → pgdorm-ir: 123 refs (63 file pairs)</title><path class="arrow arr-rs-pgdorm-compiler" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,338.8) rotate(-3.1)"><title>pgdorm.runtime → pgdorm-py/pool+telemetry: 119 refs (31 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(257.9,639.0) rotate(131.8)"><title>pgdorm.query → pgdorm.enums: 107 refs (19 file pairs)</title><path class="arrow arr-py-query" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(315.2,306.4) rotate(53.8)"><title>pgdorm.codegraph → pgdorm.runtime: 92 refs (18 file pairs)</title><path class="arrow arr-py-codegraph" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(253.1,624.3) rotate(108.2)"><title>pgdorm.runtime → pgdorm.enums: 80 refs (18 file pairs)</title><path class="arrow arr-py-runtime" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(315.2,306.4) rotate(53.8)"><title>pgdorm.codegraph → pgdorm.runtime: 77 refs (14 file pairs)</title><path class="arrow arr-py-codegraph" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1142.0,552.2) rotate(90.0)"><title>pgdorm-wire → pgdorm-ir: 72 refs (31 file pairs)</title><path class="arrow arr-rs-pgdorm-wire" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,483.0) rotate(42.8)"><title>pgdorm.runtime → pgdorm-py/query+hydrate: 71 refs (17 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,522.2) rotate(7.2)"><title>pgdorm.query → pgdorm-py/query+hydrate: 63 refs (10 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
@@ -930,7 +940,7 @@
   <g transform="translate(701.2,277.1) rotate(-88.4)"><title>pgdorm-py/expr+convert+errors → pgdorm-py/ddl: 9 refs (2 file pairs)</title><path class="arrow arr-ffi-expr" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1006.4,450.3) rotate(-18.5)"><title>pgdorm-py/query+hydrate → pgdorm-wire: 9 refs (5 file pairs)</title><path class="arrow arr-rs-pgdorm-wire" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,232.3) rotate(-63.6)"><title>pgdorm.query → pgdorm-py/ddl: 8 refs (1 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(735.0,718.0) rotate(0.0)"><title>pgdorm.codegraph → pgdorm-py/expr+convert+errors: 6 refs (3 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(735.0,718.0) rotate(0.0)"><title>pgdorm.codegraph → pgdorm-py/expr+convert+errors: 8 refs (4 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1006.4,562.4) rotate(69.2)"><title>pgdorm-py/ddl → pgdorm-ir: 6 refs (2 file pairs)</title><path class="arrow arr-rs-pgdorm-ir" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1006.4,627.0) rotate(37.1)"><title>pgdorm-py/query+hydrate → pgdorm-ir: 4 refs (4 file pairs)</title><path class="arrow arr-rs-pgdorm-ir" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1006.4,148.3) rotate(-8.2)"><title>pgdorm-py/ddl → pgdorm-compiler: 3 refs (2 file pairs)</title><path class="arrow arr-rs-pgdorm-compiler" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>

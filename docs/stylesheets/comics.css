@@ -1,9 +1,9 @@
-/* Comic strips: bold ink outlines, pop shadows, real-text speech bubbles. */
+/* Comic strips: illustrated editorial book plates with warm walnut ink and Shantell Sans bubbles. */
 
 .md-typeset .dorm-comic {
   display: grid;
   grid-template-columns: repeat(var(--dorm-panels, 3), minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: 0.85rem;
   margin: 1.6rem 0 2rem;
 }
 .md-typeset .dorm-comic--n1 {
@@ -26,17 +26,18 @@
   display: flex;
   flex-direction: column;
   min-height: 17rem;
-  padding: 0.6rem 0.6rem 5.4rem;
-  border: 3px solid var(--dorm-comic-line);
-  border-radius: 10px;
-  background: #ffffff;
-  box-shadow: 5px 5px 0 var(--dorm-comic-line);
+  padding: 0.65rem 0.65rem 5.4rem;
+  border: 1.5px solid var(--dorm-comic-line);
+  border-radius: var(--dorm-radius);
+  background: #fffdf8;
+  box-shadow: 2px 3px 0 rgb(35 29 24 / 16%);
   overflow: hidden;
   isolation: isolate;
 }
 [data-md-color-scheme="slate"] .md-typeset .dorm-comic__panel {
-  border-color: #000;
-  box-shadow: 5px 5px 0 rgb(0 0 0 / 70%);
+  border-color: #4a4138;
+  background: #231e1a;
+  box-shadow: 2px 3px 0 rgb(0 0 0 / 42%);
 }
 .md-typeset .dorm-comic__scene {
   position: absolute;
@@ -47,53 +48,58 @@
   object-fit: cover;
   margin: 0;
 }
+[data-md-color-scheme="slate"] .md-typeset .dorm-comic__scene {
+  filter: brightness(0.84) saturate(0.92);
+}
 
 .md-typeset .dorm-comic__caption {
   align-self: flex-start;
   margin: 0 0 0.5rem;
-  padding: 0.25rem 0.55rem;
+  padding: 0.28rem 0.6rem;
   max-width: 92%;
   background: var(--dorm-sticky);
   color: var(--dorm-sticky-ink);
-  border: 2px solid var(--dorm-comic-line);
-  border-radius: 3px;
-  font-family: var(--dorm-comic-font);
-  font-size: 0.68rem;
-  font-weight: 700;
-  line-height: 1.3;
+  border: 1.5px solid var(--dorm-comic-line);
+  border-radius: var(--dorm-radius-xs);
+  font-family: var(--dorm-display-font);
+  font-style: italic;
+  font-size: 0.72rem;
+  font-weight: 550;
+  line-height: 1.35;
 }
 
 .md-typeset .dorm-comic__caption :is(strong, em, a) {
   color: var(--dorm-sticky-ink);
 }
 .md-typeset .dorm-comic__caption :not(pre) > code {
-  background: rgb(61 50 0 / 11%);
+  background: rgb(58 44 6 / 11%);
   border: 0;
   color: var(--dorm-sticky-ink);
+  font-style: normal;
   font-size: 0.68rem;
 }
 
 .md-typeset .dorm-comic__bubble {
   position: relative;
   margin: 0;
-  padding: 0.55rem 0.7rem;
-  background: #ffffff;
-  color: #141827;
-  border: 2.5px solid var(--dorm-comic-line);
-  border-radius: 16px;
+  padding: 0.58rem 0.74rem;
+  background: #fffdf8;
+  color: #231d18;
+  border: 2px solid var(--dorm-comic-line);
+  border-radius: 12px;
   font-family: var(--dorm-comic-font);
-  font-size: 0.8rem;
-  font-weight: 700;
-  line-height: 1.32;
+  font-size: 0.78rem;
+  font-weight: 550;
+  line-height: 1.38;
 }
 .md-typeset .dorm-comic__bubble :is(strong, em, a) {
-  color: #141827;
+  color: #231d18;
 }
 .md-typeset .dorm-comic__bubble > code,
 .md-typeset .dorm-comic__bubble :not(pre) > code {
-  background: rgb(20 24 39 / 7%);
+  background: rgb(35 29 24 / 8%);
   border: 0;
-  color: #141827;
+  color: #231d18;
   font-size: 0.72rem;
 }
 .md-typeset .dorm-comic__bubble::after,
@@ -104,15 +110,15 @@
   border-style: solid;
 }
 .md-typeset .dorm-comic__bubble::before {
-  bottom: -15px;
-  border-width: 15px 12px 0 0;
+  bottom: -14px;
+  border-width: 14px 11px 0 0;
   border-color: var(--dorm-comic-line) transparent transparent transparent;
 }
 .md-typeset .dorm-comic__bubble::after {
   bottom: -10px;
-  left: calc(1.6rem + 2.5px);
+  left: calc(1.6rem + 2px);
   border-width: 10px 8px 0 0;
-  border-color: #ffffff transparent transparent transparent;
+  border-color: #fffdf8 transparent transparent transparent;
 }
 
 .md-typeset .dorm-comic__speaker {
@@ -125,22 +131,22 @@
   margin: 0;
 }
 .md-typeset .dorm-comic__avatar {
-  width: 4.6rem;
-  height: 4.6rem;
+  width: 4.5rem;
+  height: 4.5rem;
   margin: 0;
   border-radius: 50%;
-  border: 3px solid var(--dorm-comic-line);
-  background: #ffffff;
+  border: 2px solid var(--dorm-comic-line);
+  background: #fffdf8;
 }
 .md-typeset .dorm-comic__speaker span {
   margin-bottom: 0.3rem;
-  padding: 0.1rem 0.5rem;
-  border-radius: 999px;
+  padding: 0.12rem 0.52rem;
+  border-radius: var(--dorm-radius-xs);
   background: var(--dorm-comic-line);
-  color: #ffffff;
+  color: #f8f4ec;
   font-size: 0.62rem;
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
 }
 
 /* Every other panel faces the other way. */
@@ -152,26 +158,26 @@
 .md-typeset .dorm-comic__panel:nth-child(even) .dorm-comic__bubble::before {
   left: auto;
   right: 1.6rem;
-  border-width: 15px 0 0 12px;
+  border-width: 14px 0 0 11px;
 }
 .md-typeset .dorm-comic__panel:nth-child(even) .dorm-comic__bubble::after {
   left: auto;
-  right: calc(1.6rem + 2.5px);
+  right: calc(1.6rem + 2px);
   border-width: 10px 0 0 8px;
 }
 
 .md-typeset .dorm-comic__panel--caption {
   justify-content: center;
-  padding-bottom: 0.6rem;
+  padding-bottom: 0.65rem;
 }
 .md-typeset .dorm-comic__panel--caption .dorm-comic__caption {
   align-self: center;
-  font-size: 0.85rem;
+  font-size: 0.88rem;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .md-typeset .dorm-comic__panel {
-    animation: dorm-pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+    animation: dorm-pop 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
   }
   .md-typeset .dorm-comic__panel:nth-child(2) {
     animation-delay: 0.04s;
@@ -186,7 +192,7 @@
 @keyframes dorm-pop {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    transform: translateY(6px) scale(0.99);
   }
   to {
     opacity: 1;

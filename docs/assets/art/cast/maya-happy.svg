@@ -2,18 +2,18 @@
 <defs><clipPath id="maya-happy-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
 <circle cx="64" cy="64" r="60" fill="#dfe4ff"/>
 <g clip-path="url(#maya-happy-clip)">
-<path d="M18 132 C22 100 42 92 64 92 C86 92 106 100 110 132 Z" fill="#3b4bdb" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M50 92 L64 108 L78 92" fill="none" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="64" cy="22" r="12" fill="#2b1d16" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M18 132 C22 100 42 92 64 92 C86 92 106 100 110 132 Z" fill="#1e508c" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M50 92 L64 108 L78 92" fill="none" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="64" cy="22" r="12" fill="#2b1d16" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M33 60 C33 30 95 30 95 60 L96 74 C88 64 80 52 74 44 C64 52 48 56 34 74 Z"
-      fill="#2b1d16" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<ellipse cx="64" cy="62" rx="27" ry="30" fill="#c68a62" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M37 56 C42 38 82 34 92 54 C80 50 66 44 60 38 C54 46 44 52 37 56 Z" fill="#2b1d16" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="52" cy="62" r="9" fill="rgba(255,255,255,0.35)" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="76" cy="62" r="9" fill="rgba(255,255,255,0.35)" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M61 62 L67 62" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/>
-<path d="M36 68 C30 68 30 80 38 80" fill="none" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="30" y="74" width="9" height="12" rx="4" fill="#f59e0b" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M47.9 63 Q52 55.9 56.1 63" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M71.9 63 Q76 55.9 80.1 63" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M57.5 77 Q64 87.5 70.5 77 Z" fill="#141827"/><path d="M60.425 81.575 Q64 79.3 67.575 81.575" fill="#ff7b8f"/><ellipse cx="46" cy="71" rx="4.5" ry="2.6" fill="#ff9aa8" opacity="0.7"/><ellipse cx="82" cy="71" rx="4.5" ry="2.6" fill="#ff9aa8" opacity="0.7"/></g>
-<circle cx="64" cy="64" r="60" fill="none" stroke="#141827" stroke-width="3"/>
+      fill="#2b1d16" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="64" cy="62" rx="27" ry="30" fill="#c68a62" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M37 56 C42 38 82 34 92 54 C80 50 66 44 60 38 C54 46 44 52 37 56 Z" fill="#2b1d16" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="52" cy="62" r="9" fill="rgba(255,255,255,0.35)" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="76" cy="62" r="9" fill="rgba(255,255,255,0.35)" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M61 62 L67 62" stroke="#231d18" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+<path d="M36 68 C30 68 30 80 38 80" fill="none" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="30" y="74" width="9" height="12" rx="4" fill="#c88a1e" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M47.9 63 Q52 55.9 56.1 63" stroke="#231d18" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M71.9 63 Q76 55.9 80.1 63" stroke="#231d18" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M57.5 77 Q64 87.5 70.5 77 Z" fill="#231d18"/><path d="M60.425 81.575 Q64 79.3 67.575 81.575" fill="#ff7b8f"/><ellipse cx="46" cy="71" rx="4.5" ry="2.6" fill="#ff9aa8" opacity="0.7"/><ellipse cx="82" cy="71" rx="4.5" ry="2.6" fill="#ff9aa8" opacity="0.7"/></g>
+<circle cx="64" cy="64" r="60" fill="none" stroke="#231d18" stroke-width="3"/>
 </svg>

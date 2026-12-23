@@ -2,21 +2,21 @@
 <defs><clipPath id="otis-happy-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
 <circle cx="64" cy="64" r="60" fill="#ffe3d3"/>
 <g clip-path="url(#otis-happy-clip)">
-<path d="M18 132 C22 102 42 94 64 94 C86 94 106 102 110 132 Z" fill="#394156" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M18 132 C22 102 42 94 64 94 C86 94 106 102 110 132 Z" fill="#394156" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M50 95 L64 110 L78 95" fill="none" stroke="#d97736"
       stroke-width="4" stroke-linecap="round"/>
-<circle cx="38" cy="34" r="9" fill="#8b829e" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="90" cy="34" r="9" fill="#8b829e" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="38" cy="34" r="9" fill="#8b829e" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="90" cy="34" r="9" fill="#8b829e" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="38" cy="34" r="4.5" fill="#e8a8b8"/>
 <circle cx="90" cy="34" r="4.5" fill="#e8a8b8"/>
-<ellipse cx="64" cy="54" rx="28" ry="24" fill="#8b829e" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="64" cy="54" rx="28" ry="24" fill="#8b829e" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M38 30 L90 30" stroke="#474157" stroke-width="4" stroke-linecap="round"/>
 <circle cx="53" cy="28" r="6.5" fill="#ffe49e" stroke="#c86d28" stroke-width="3"/>
 <circle cx="75" cy="28" r="6.5" fill="#ffe49e" stroke="#c86d28" stroke-width="3"/>
 <path d="M59.5 28 L68.5 28" stroke="#c86d28" stroke-width="3"/>
-<ellipse cx="64" cy="77" rx="34" ry="21" fill="#a79eba" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="64" cy="77" rx="34" ry="21" fill="#a79eba" stroke="#231d18" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <ellipse cx="52" cy="69" rx="4.2" ry="2.8" fill="#4b435c" transform="rotate(-15 52 69)"/>
 <ellipse cx="76" cy="69" rx="4.2" ry="2.8" fill="#4b435c" transform="rotate(15 76 69)"/>
-<path d="M44.5 50 Q49 42.5 53.5 50" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M74.5 50 Q79 42.5 83.5 50" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M55.5 82 Q64 94.5 72.5 82 Z" fill="#141827"/><path d="M59.325 87.675 Q64 84.7 68.675 87.675" fill="#ff7b8f"/><ellipse cx="43" cy="58" rx="4.5" ry="2.6" fill="#f5a3b0" opacity="0.7"/><ellipse cx="85" cy="58" rx="4.5" ry="2.6" fill="#f5a3b0" opacity="0.7"/></g>
-<circle cx="64" cy="64" r="60" fill="none" stroke="#141827" stroke-width="3"/>
+<path d="M44.5 50 Q49 42.5 53.5 50" stroke="#231d18" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M74.5 50 Q79 42.5 83.5 50" stroke="#231d18" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M55.5 82 Q64 94.5 72.5 82 Z" fill="#231d18"/><path d="M59.325 87.675 Q64 84.7 68.675 87.675" fill="#ff7b8f"/><ellipse cx="43" cy="58" rx="4.5" ry="2.6" fill="#f5a3b0" opacity="0.7"/><ellipse cx="85" cy="58" rx="4.5" ry="2.6" fill="#f5a3b0" opacity="0.7"/></g>
+<circle cx="64" cy="64" r="60" fill="none" stroke="#231d18" stroke-width="3"/>
 </svg>

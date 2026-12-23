@@ -22,7 +22,7 @@ def test_allowlist_accepts_known_and_rejects_binaries() -> None:
     assert is_allowed_path(Path("LICENSE"))
     assert is_allowed_path(Path(".gitlab/allowed_signers"))
     assert is_allowed_path(Path("docs/assets/schema_full.svg"))
-    assert is_allowed_path(Path("docs/assets/fonts/Geist-Variable.woff2"))
+    assert is_allowed_path(Path("docs/assets/fonts/Fraunces-Variable.woff2"))
     assert is_allowed_path(Path("docs/assets/art/brand/social-card.png"))
     assert is_allowed_path(Path(".coveragerc.unit"))
     assert is_allowed_path(Path("tests/quickstart/__snapshots__/test_a.ambr"))

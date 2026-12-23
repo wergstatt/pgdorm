@@ -4,7 +4,15 @@
   {{ super() }}
   {% set og_title %}{% if page and page.title and not page.is_homepage %}{{ page.title }} · {% endif %}{{ config.site_name }}{% endset %}
   {% set og_description %}{% if page and page.meta and page.meta.description %}{{ page.meta.description }}{% else %}{{ config.site_description }}{% endif %}{% endset %}
-  {% set og_image = (config.site_url or "") ~ "assets/art/brand/social-card.png" %}
+  {% set site_root = config.site_url or "" %}
+  {% set og_image = site_root ~ "assets/art/brand/social-card.png" %}
+  <link rel="preload" href="{{ 'assets/fonts/Fraunces-Variable.woff2' | url }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ 'assets/fonts/SourceSans3-Variable.woff2' | url }}" as="font" type="font/woff2" crossorigin>
+  {% if dorm_md_src %}
+    <link rel="alternate" type="text/markdown" title="{{ (page.title or config.site_name) ~ ' (Markdown)' }}" href="{{ site_root ~ dorm_md_src }}">
+  {% endif %}
+  <link rel="describedby" type="text/plain" title="pgdorm llms.txt site map" href="{{ site_root ~ 'llms.txt' }}">
+  <link rel="alternate" type="text/plain" title="pgdorm full Markdown reference" href="{{ site_root ~ 'llms-full.txt' }}">
   <meta property="og:type" content="website">
   <meta property="og:title" content="{{ og_title }}">
   <meta property="og:description" content="{{ og_description }}">
@@ -17,8 +25,38 @@
   <meta name="twitter:title" content="{{ og_title }}">
   <meta name="twitter:description" content="{{ og_description }}">
   <meta name="twitter:image" content="{{ og_image }}">
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfaf7">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0e17">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f4ec">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161311">
+  {% if page and page.is_homepage %}
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "pgdorm",
+        "description": {{ og_description | tojson }},
+        "url": {{ site_root | tojson }},
+        "codeRepository": {{ (config.repo_url or "") | tojson }},
+        "programmingLanguage": ["Python", "Rust"],
+        "license": "https://opensource.org/licenses/MIT",
+        "softwareHelp": {{ (site_root ~ "llms.txt") | tojson }}
+      }
+    </script>
+  {% elif page %}
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "headline": {{ (page.title or config.site_name) | tojson }},
+        "description": {{ og_description | tojson }},
+        "url": {{ (page.canonical_url or site_root) | tojson }}{% if dorm_md_src %},
+        "encoding": {
+          "@type": "MediaObject",
+          "encodingFormat": "text/markdown",
+          "contentUrl": {{ (site_root ~ dorm_md_src) | tojson }}
+        }{% endif %}
+      }
+    </script>
+  {% endif %}
 {% endblock %}
 
 {% block scripts %}

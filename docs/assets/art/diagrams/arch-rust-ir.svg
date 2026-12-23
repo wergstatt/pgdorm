@@ -1,61 +1,61 @@
-<!-- archmap source sha256=9c54d42b12caf833814aedd12bed9687d218a055a584f2f970a4ee0bacb60858 -->
+<!-- archmap source sha256=476944f582f90193d260ffcfca9c291e3ec9220d7a3792eb39a156280a058c3d -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 248.00 218.00" role="img" aria-label="Module dependencies inside the pgdorm-ir crate" style="max-width:331px;margin-inline:auto">
 <style>
-.archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
-.archmap text{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
-.archmap .cluster path{fill:var(--dorm-d-tint-surface,#f6f5f1);stroke:var(--dorm-d-line,#c9c4b8);stroke-width:1.15}
-.archmap .cluster>text{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:650;fill:var(--dorm-d-muted,#5d6579)}
-.archmap .c-codegraph path{fill:var(--dorm-d-tint-violet,#f4f1ff);stroke:var(--dorm-d-violet,#6d4aff);stroke-opacity:0.45}
-.archmap .c-codegraph>text{fill:var(--dorm-d-violet,#6d4aff)}
-.archmap .c-testing path{fill:var(--dorm-d-tint-amber,#fdf6ea);stroke:var(--dorm-d-amber,#b45309);stroke-opacity:0.45}
-.archmap .c-testing>text{fill:var(--dorm-d-amber,#b45309)}
-.archmap .c-facades path{fill:var(--dorm-d-tint-surface,#f6f5f1);stroke:var(--dorm-d-line,#c9c4b8);stroke-width:1.2}
-.archmap .c-migrate path{fill:var(--dorm-d-tint-ok,#eef8f5);stroke:var(--dorm-d-ok,#0c8f78);stroke-opacity:0.45}
-.archmap .c-migrate>text{fill:var(--dorm-d-ok,#0c8f78)}
-.archmap .c-runtime path{fill:var(--dorm-d-tint-primary,#f0f2fc);stroke:var(--dorm-d-primary,#3b4bdb);stroke-opacity:0.42}
-.archmap .c-runtime>text{fill:var(--dorm-d-primary,#3b4bdb)}
-.archmap .c-query path{fill:var(--dorm-d-tint-primary,#f0f2fc);stroke:var(--dorm-d-primary,#3b4bdb);stroke-opacity:0.42}
-.archmap .c-query>text{fill:var(--dorm-d-primary,#3b4bdb)}
-.archmap .c-model path{fill:var(--dorm-d-tint-primary,#f0f2fc);stroke:var(--dorm-d-primary,#3b4bdb);stroke-opacity:0.42}
-.archmap .c-model>text{fill:var(--dorm-d-primary,#3b4bdb)}
-.archmap .c-foundation path{fill:var(--dorm-d-tint-rust,#fdf1eb);stroke:var(--dorm-d-rust,#c2410c);stroke-opacity:0.45}
-.archmap .c-foundation>text{fill:var(--dorm-d-rust,#c2410c)}
-.archmap .c-rust path{fill:var(--dorm-d-tint-rust,#fdf1eb);stroke:var(--dorm-d-rust,#c2410c);stroke-opacity:0.42}
-.archmap .c-rust>text{fill:var(--dorm-d-rust,#c2410c)}
-.archmap .c-ffi path{fill:var(--dorm-d-tint-amber,#fdf6ea);stroke:var(--dorm-d-amber,#b45309);stroke-width:1.3;stroke-dasharray:4 2}
-.archmap .c-ffi>text{fill:var(--dorm-d-amber,#b45309)}
-.archmap .c-pg path{fill:var(--dorm-d-tint-pg,#eff5ff);stroke:var(--dorm-d-pg,#2563eb);stroke-opacity:0.5}
-.archmap .c-pg>text{fill:var(--dorm-d-pg,#2563eb)}
-.archmap .c-sub path{fill:var(--dorm-d-bg,#ffffff);fill-opacity:0.55;stroke:var(--dorm-d-line,#c9c4b8);stroke-width:0.9}
-.archmap .node path{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-muted,#5d6579);stroke-width:1.1}
-.archmap .k-core path{stroke:var(--dorm-d-primary,#3b4bdb);stroke-width:1.45}
-.archmap .k-migrate path{stroke:var(--dorm-d-ok,#0c8f78);stroke-width:1.45}
-.archmap .k-codegraph path{stroke:var(--dorm-d-violet,#6d4aff);stroke-width:1.45}
-.archmap .k-testing path{stroke:var(--dorm-d-amber,#b45309);stroke-width:1.45}
-.archmap .k-surface path{stroke:var(--dorm-d-ink,#10131f);stroke-width:1.3}
-.archmap .k-rust path{stroke:var(--dorm-d-rust,#c2410c);stroke-width:1.55}
-.archmap .k-ffi path{fill:var(--dorm-d-tint-amber,#fdf6ea);stroke:var(--dorm-d-amber,#b45309);stroke-width:1.8}
+.archmap>polygon{fill:var(--dorm-d-bg,#fffdf8);stroke:none}
+.archmap text{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#1e1915)}
+.archmap .cluster path{fill:var(--dorm-d-tint-surface,#f5f0e6);stroke:var(--dorm-d-line,#d4cab8);stroke-width:1.15}
+.archmap .cluster>text{font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:650;fill:var(--dorm-d-muted,#61564c)}
+.archmap .c-codegraph path{fill:var(--dorm-d-tint-violet,#f3edf8);stroke:var(--dorm-d-violet,#7b4b94);stroke-opacity:0.45}
+.archmap .c-codegraph>text{fill:var(--dorm-d-violet,#7b4b94)}
+.archmap .c-testing path{fill:var(--dorm-d-tint-amber,#fbf1d9);stroke:var(--dorm-d-amber,#b37412);stroke-opacity:0.45}
+.archmap .c-testing>text{fill:var(--dorm-d-amber,#b37412)}
+.archmap .c-facades path{fill:var(--dorm-d-tint-surface,#f5f0e6);stroke:var(--dorm-d-line,#d4cab8);stroke-width:1.2}
+.archmap .c-migrate path{fill:var(--dorm-d-tint-ok,#e3f2ed);stroke:var(--dorm-d-ok,#146352);stroke-opacity:0.45}
+.archmap .c-migrate>text{fill:var(--dorm-d-ok,#146352)}
+.archmap .c-runtime path{fill:var(--dorm-d-tint-primary,#e6eef8);stroke:var(--dorm-d-primary,#1e508c);stroke-opacity:0.42}
+.archmap .c-runtime>text{fill:var(--dorm-d-primary,#1e508c)}
+.archmap .c-query path{fill:var(--dorm-d-tint-primary,#e6eef8);stroke:var(--dorm-d-primary,#1e508c);stroke-opacity:0.42}
+.archmap .c-query>text{fill:var(--dorm-d-primary,#1e508c)}
+.archmap .c-model path{fill:var(--dorm-d-tint-primary,#e6eef8);stroke:var(--dorm-d-primary,#1e508c);stroke-opacity:0.42}
+.archmap .c-model>text{fill:var(--dorm-d-primary,#1e508c)}
+.archmap .c-foundation path{fill:var(--dorm-d-tint-rust,#f9ece3);stroke:var(--dorm-d-rust,#9a4319);stroke-opacity:0.45}
+.archmap .c-foundation>text{fill:var(--dorm-d-rust,#9a4319)}
+.archmap .c-rust path{fill:var(--dorm-d-tint-rust,#f9ece3);stroke:var(--dorm-d-rust,#9a4319);stroke-opacity:0.42}
+.archmap .c-rust>text{fill:var(--dorm-d-rust,#9a4319)}
+.archmap .c-ffi path{fill:var(--dorm-d-tint-amber,#fbf1d9);stroke:var(--dorm-d-amber,#b37412);stroke-width:1.3;stroke-dasharray:4 2}
+.archmap .c-ffi>text{fill:var(--dorm-d-amber,#b37412)}
+.archmap .c-pg path{fill:var(--dorm-d-tint-pg,#e8f0f9);stroke:var(--dorm-d-pg,#245c96);stroke-opacity:0.5}
+.archmap .c-pg>text{fill:var(--dorm-d-pg,#245c96)}
+.archmap .c-sub path{fill:var(--dorm-d-bg,#fffdf8);fill-opacity:0.55;stroke:var(--dorm-d-line,#d4cab8);stroke-width:0.9}
+.archmap .node path{fill:var(--dorm-d-bg,#fffdf8);stroke:var(--dorm-d-muted,#61564c);stroke-width:1.1}
+.archmap .k-core path{stroke:var(--dorm-d-primary,#1e508c);stroke-width:1.45}
+.archmap .k-migrate path{stroke:var(--dorm-d-ok,#146352);stroke-width:1.45}
+.archmap .k-codegraph path{stroke:var(--dorm-d-violet,#7b4b94);stroke-width:1.45}
+.archmap .k-testing path{stroke:var(--dorm-d-amber,#b37412);stroke-width:1.45}
+.archmap .k-surface path{stroke:var(--dorm-d-ink,#1e1915);stroke-width:1.3}
+.archmap .k-rust path{stroke:var(--dorm-d-rust,#9a4319);stroke-width:1.55}
+.archmap .k-ffi path{fill:var(--dorm-d-tint-amber,#fbf1d9);stroke:var(--dorm-d-amber,#b37412);stroke-width:1.8}
 .archmap .k-ffi text{font-weight:700}
-.archmap .k-pg path{fill:var(--dorm-d-tint-pg,#eff5ff);stroke:var(--dorm-d-pg,#2563eb);stroke-width:1.8}
-.archmap .k-pg text{font-weight:700;fill:var(--dorm-d-pg,#2563eb)}
-.archmap .k-facade path{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-primary,#3b4bdb);stroke-width:1.9}
+.archmap .k-pg path{fill:var(--dorm-d-tint-pg,#e8f0f9);stroke:var(--dorm-d-pg,#245c96);stroke-width:1.8}
+.archmap .k-pg text{font-weight:700;fill:var(--dorm-d-pg,#245c96)}
+.archmap .k-facade path{fill:var(--dorm-d-panel,#efe9dc);stroke:var(--dorm-d-primary,#1e508c);stroke-width:1.9}
 .archmap .k-facade text{font-weight:700}
-.archmap .k-mod path{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-muted,#5d6579);stroke-width:1.0}
-.archmap .k-ext path{fill:var(--dorm-d-bg,#ffffff);stroke-dasharray:3 2}
-.archmap .k-ext text{fill:var(--dorm-d-muted,#5d6579)}
-.archmap .edge path{stroke:var(--dorm-d-muted,#5d6579);stroke-opacity:0.78}
-.archmap .edge polygon{fill:var(--dorm-d-muted,#5d6579);stroke:var(--dorm-d-muted,#5d6579)}
-.archmap .edge text{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579);font-size:9.5px}
+.archmap .k-mod path{fill:var(--dorm-d-panel,#efe9dc);stroke:var(--dorm-d-muted,#61564c);stroke-width:1.0}
+.archmap .k-ext path{fill:var(--dorm-d-bg,#fffdf8);stroke-dasharray:3 2}
+.archmap .k-ext text{fill:var(--dorm-d-muted,#61564c)}
+.archmap .edge path{stroke:var(--dorm-d-muted,#61564c);stroke-opacity:0.78}
+.archmap .edge polygon{fill:var(--dorm-d-muted,#61564c);stroke:var(--dorm-d-muted,#61564c)}
+.archmap .edge text{font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#61564c);font-size:9.5px}
 .archmap .e-lazy path{stroke-dasharray:4 3}
-.archmap .e-ffi path{stroke:var(--dorm-d-amber,#b45309);stroke-opacity:0.95}
-.archmap .e-ffi polygon{fill:var(--dorm-d-amber,#b45309);stroke:var(--dorm-d-amber,#b45309)}
-.archmap .e-ffi text{fill:var(--dorm-d-amber,#b45309);font-weight:650}
-.archmap .e-wire path{stroke:var(--dorm-d-pg,#2563eb);stroke-opacity:0.95}
-.archmap .e-wire polygon{fill:var(--dorm-d-pg,#2563eb);stroke:var(--dorm-d-pg,#2563eb)}
-.archmap .e-wire text{fill:var(--dorm-d-pg,#2563eb);font-weight:650}
-.archmap .e-ext path{stroke:var(--dorm-d-line,#c9c4b8);stroke-dasharray:2 3}
-.archmap .e-ext polygon{fill:var(--dorm-d-line,#c9c4b8);stroke:var(--dorm-d-line,#c9c4b8)}
-@media (prefers-color-scheme: dark){:root{--dorm-d-bg:#121726;--dorm-d-panel:#171d2f;--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab;--dorm-d-line:#252c41;--dorm-d-primary:#8c98ff;--dorm-d-ok:#3dd6b5;--dorm-d-rust:#ff9a62;--dorm-d-bad:#ff8ba0;--dorm-d-violet:#b49eff;--dorm-d-amber:#fbbf24;--dorm-d-pg:#60a5fa;--dorm-d-tint-violet:#1c1836;--dorm-d-tint-amber:#231d16;--dorm-d-tint-ok:#122429;--dorm-d-tint-primary:#171e38;--dorm-d-tint-surface:#161b2c;--dorm-d-tint-rust:#261a18;--dorm-d-tint-pg:#15213b}}
+.archmap .e-ffi path{stroke:var(--dorm-d-amber,#b37412);stroke-opacity:0.95}
+.archmap .e-ffi polygon{fill:var(--dorm-d-amber,#b37412);stroke:var(--dorm-d-amber,#b37412)}
+.archmap .e-ffi text{fill:var(--dorm-d-amber,#b37412);font-weight:650}
+.archmap .e-wire path{stroke:var(--dorm-d-pg,#245c96);stroke-opacity:0.95}
+.archmap .e-wire polygon{fill:var(--dorm-d-pg,#245c96);stroke:var(--dorm-d-pg,#245c96)}
+.archmap .e-wire text{fill:var(--dorm-d-pg,#245c96);font-weight:650}
+.archmap .e-ext path{stroke:var(--dorm-d-line,#d4cab8);stroke-dasharray:2 3}
+.archmap .e-ext polygon{fill:var(--dorm-d-line,#d4cab8);stroke:var(--dorm-d-line,#d4cab8)}
+@media (prefers-color-scheme: dark){svg{--dorm-d-bg:#1f1b18;--dorm-d-panel:#28231f;--dorm-d-ink:#f5efe4;--dorm-d-muted:#a69b8d;--dorm-d-line:#3a332d;--dorm-d-primary:#7eb2e6;--dorm-d-ok:#56c4a8;--dorm-d-rust:#eb9b60;--dorm-d-bad:#ee8898;--dorm-d-violet:#c29be0;--dorm-d-amber:#e5b24c;--dorm-d-pg:#7eb2e6;--dorm-d-tint-violet:#292030;--dorm-d-tint-amber:#2e2518;--dorm-d-tint-ok:#172b25;--dorm-d-tint-primary:#1a2636;--dorm-d-tint-surface:#231e1a;--dorm-d-tint-rust:#2e2018;--dorm-d-tint-pg:#1a2636}}
 </style>
 <g class="graph archmap" transform="scale(1 1) rotate(0) translate(11.52 206.16)">
 <title>pgdorm&#45;ir</title>

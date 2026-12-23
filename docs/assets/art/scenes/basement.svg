@@ -1,20 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" role="img" aria-label="Basement server room with humming racks" preserveAspectRatio="xMidYMid slice">
-<rect width="300" height="400" fill="#1f2944"/>
-<rect x="0" y="330" width="300" height="70" fill="#151c30"/>
-<path d="M0 24 H300 M0 40 H300" stroke="#3a4668" stroke-width="10"/>
-<path d="M60 24 V0 M220 40 V0" stroke="#3a4668" stroke-width="8"/>
-<g stroke="#141827" stroke-width="3">
-<rect x="22" y="110" width="78" height="230" rx="6" fill="#2d3a5f"/>
-<rect x="200" y="110" width="78" height="230" rx="6" fill="#2d3a5f"/>
+<rect width="300" height="400" fill="#231e1b"/>
+<rect x="0" y="330" width="300" height="70" fill="#191513"/>
+<path d="M0 24 H300 M0 40 H300" stroke="#4a4038" stroke-width="10"/>
+<path d="M60 24 V0 M220 40 V0" stroke="#4a4038" stroke-width="8"/>
+<g stroke="#14110f" stroke-width="2.5">
+<rect x="22" y="110" width="78" height="230" rx="6" fill="#332c26"/>
+<rect x="200" y="110" width="78" height="230" rx="6" fill="#332c26"/>
 </g>
-<g fill="#121a2e">
+<g fill="#1a1613">
 <rect x="32" y="124" width="58" height="18" rx="3"/><rect x="210" y="124" width="58" height="18" rx="3"/><rect x="32" y="152" width="58" height="18" rx="3"/><rect x="210" y="152" width="58" height="18" rx="3"/><rect x="32" y="180" width="58" height="18" rx="3"/><rect x="210" y="180" width="58" height="18" rx="3"/><rect x="32" y="208" width="58" height="18" rx="3"/><rect x="210" y="208" width="58" height="18" rx="3"/><rect x="32" y="236" width="58" height="18" rx="3"/><rect x="210" y="236" width="58" height="18" rx="3"/><rect x="32" y="264" width="58" height="18" rx="3"/><rect x="210" y="264" width="58" height="18" rx="3"/><rect x="32" y="292" width="58" height="18" rx="3"/><rect x="210" y="292" width="58" height="18" rx="3"/><rect x="32" y="320" width="58" height="18" rx="3"/><rect x="210" y="320" width="58" height="18" rx="3"/>
 </g>
 <g>
-<circle cx="40" cy="133" r="2.6" fill="#3dd6b5"/><circle cx="48" cy="133" r="2.6" fill="#3dd6b5"/><circle cx="218" cy="133" r="2.6" fill="#3dd6b5"/><circle cx="226" cy="133" r="2.6" fill="#3dd6b5"/><circle cx="40" cy="161" r="2.6" fill="#3dd6b5"/><circle cx="48" cy="161" r="2.6" fill="#f59e0b"/><circle cx="218" cy="161" r="2.6" fill="#3dd6b5"/><circle cx="226" cy="161" r="2.6" fill="#3dd6b5"/><circle cx="40" cy="189" r="2.6" fill="#3dd6b5"/><circle cx="48" cy="189" r="2.6" fill="#3dd6b5"/><circle cx="218" cy="189" r="2.6" fill="#3dd6b5"/><circle cx="226" cy="189" r="2.6" fill="#3dd6b5"/><circle cx="40" cy="217" r="2.6" fill="#3dd6b5"/><circle cx="48" cy="217" r="2.6" fill="#f59e0b"/><circle cx="218" cy="217" r="2.6" fill="#3dd6b5"/><circle cx="226" cy="217" r="2.6" fill="#f43f5e"/><circle cx="40" cy="245" r="2.6" fill="#3dd6b5"/><circle cx="48" cy="245" r="2.6" fill="#3dd6b5"/><circle cx="218" cy="245" r="2.6" fill="#3dd6b5"/><circle cx="226" cy="245" r="2.6" fill="#3dd6b5"/><circle cx="40" cy="273" r="2.6" fill="#3dd6b5"/><circle cx="48" cy="273" r="2.6" fill="#f59e0b"/><circle cx="218" cy="273" r="2.6" fill="#3dd6b5"/><circle cx="226" cy="273" r="2.6" fill="#3dd6b5"/><circle cx="40" cy="301" r="2.6" fill="#3dd6b5"/><circle cx="48" cy="301" r="2.6" fill="#3dd6b5"/><circle cx="218" cy="301" r="2.6" fill="#3dd6b5"/><circle cx="226" cy="301" r="2.6" fill="#3dd6b5"/><circle cx="40" cy="329" r="2.6" fill="#3dd6b5"/><circle cx="48" cy="329" r="2.6" fill="#f59e0b"/><circle cx="218" cy="329" r="2.6" fill="#3dd6b5"/><circle cx="226" cy="329" r="2.6" fill="#3dd6b5"/>
+<circle cx="40" cy="133" r="2.6" fill="#56c4a8"/><circle cx="48" cy="133" r="2.6" fill="#56c4a8"/><circle cx="218" cy="133" r="2.6" fill="#56c4a8"/><circle cx="226" cy="133" r="2.6" fill="#56c4a8"/><circle cx="40" cy="161" r="2.6" fill="#56c4a8"/><circle cx="48" cy="161" r="2.6" fill="#e5b24c"/><circle cx="218" cy="161" r="2.6" fill="#56c4a8"/><circle cx="226" cy="161" r="2.6" fill="#56c4a8"/><circle cx="40" cy="189" r="2.6" fill="#56c4a8"/><circle cx="48" cy="189" r="2.6" fill="#56c4a8"/><circle cx="218" cy="189" r="2.6" fill="#56c4a8"/><circle cx="226" cy="189" r="2.6" fill="#56c4a8"/><circle cx="40" cy="217" r="2.6" fill="#56c4a8"/><circle cx="48" cy="217" r="2.6" fill="#e5b24c"/><circle cx="218" cy="217" r="2.6" fill="#56c4a8"/><circle cx="226" cy="217" r="2.6" fill="#e88367"/><circle cx="40" cy="245" r="2.6" fill="#56c4a8"/><circle cx="48" cy="245" r="2.6" fill="#56c4a8"/><circle cx="218" cy="245" r="2.6" fill="#56c4a8"/><circle cx="226" cy="245" r="2.6" fill="#56c4a8"/><circle cx="40" cy="273" r="2.6" fill="#56c4a8"/><circle cx="48" cy="273" r="2.6" fill="#e5b24c"/><circle cx="218" cy="273" r="2.6" fill="#56c4a8"/><circle cx="226" cy="273" r="2.6" fill="#56c4a8"/><circle cx="40" cy="301" r="2.6" fill="#56c4a8"/><circle cx="48" cy="301" r="2.6" fill="#56c4a8"/><circle cx="218" cy="301" r="2.6" fill="#56c4a8"/><circle cx="226" cy="301" r="2.6" fill="#56c4a8"/><circle cx="40" cy="329" r="2.6" fill="#56c4a8"/><circle cx="48" cy="329" r="2.6" fill="#e5b24c"/><circle cx="218" cy="329" r="2.6" fill="#56c4a8"/><circle cx="226" cy="329" r="2.6" fill="#56c4a8"/>
 </g>
-<path d="M100 300 C130 330 170 290 200 320" fill="none" stroke="#f59e0b" stroke-width="4"/>
-<path d="M100 260 C140 240 160 280 200 250" fill="none" stroke="#3b82f6" stroke-width="4"/>
-<rect x="118" y="70" width="64" height="44" rx="6" fill="#121a2e" stroke="#3a4668" stroke-width="3"/>
-<path d="M126 100 l10 -8 l10 6 l12 -14 l12 6" fill="none" stroke="#3dd6b5" stroke-width="3"/>
+<path d="M100 300 C130 330 170 290 200 320" fill="none" stroke="#c88a1e" stroke-width="4"/>
+<path d="M100 260 C140 240 160 280 200 250" fill="none" stroke="#7eb2e6" stroke-width="4"/>
+<rect x="118" y="70" width="64" height="44" rx="6" fill="#1a1613" stroke="#4a4038" stroke-width="2.5"/>
+<path d="M126 100 l10 -8 l10 6 l12 -14 l12 6" fill="none" stroke="#56c4a8" stroke-width="3"/>
 </svg>

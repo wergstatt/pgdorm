@@ -5,9 +5,9 @@ from html import escape
 
 _NORM_STEPS: tuple[int, ...] = (25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000)
 _TONE_SPECS: tuple[tuple[str, str, str], ...] = (
-    ("pgdorm", "var(--dorm-d-primary,#3b4bdb)", "0.85"),
-    ("fast", "var(--dorm-d-ok,#0c8f78)", "0.85"),
-    ("peer", "var(--dorm-d-muted,#5d6579)", "0.65"),
+    ("pgdorm", "var(--dorm-d-primary,#1e508c)", "0.85"),
+    ("fast", "var(--dorm-d-ok,#146352)", "0.85"),
+    ("peer", "var(--dorm-d-muted,#61564c)", "0.65"),
 )
 
 

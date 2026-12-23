@@ -3,84 +3,84 @@
   <desc>25 entity table(s), 8 lookup type table(s), and 40 foreign key(s).</desc>
   <defs>
     <filter id="erd-20b1881a-shadow" x="-6%" y="-6%" width="112%" height="116%">
-      <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.07"/>
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#1e1915" flood-opacity="0.07"/>
     </filter>
     <style>
       .pgdorm-erd {
-        --erd-bg: #f6f8fa; --erd-card: #ffffff; --erd-stroke: #cfd7e2;
-        --erd-header: #eef2f7; --erd-header-lookup: #f1effb; --erd-header-focus: #fef6e6;
-        --erd-accent: #3574f0; --erd-accent-lookup: #7c3aed; --erd-focus: #d97706;
-        --erd-title: #0f172a; --erd-icon: #475569; --erd-tag-bg: #dde5ef; --erd-schema: #334155;
-        --erd-row-alt: #f8fafc; --erd-col: #0f172a; --erd-col-null: #334155; --erd-type: #475569;
-        --erd-footer-bg: #f3f6f9; --erd-footer-line: #dce3ec; --erd-footer-text: #334155;
-        --erd-fk: #3b6ea5; --erd-fk-pill: #eff6ff; --erd-fk-pill-stroke: #93c5fd; --erd-fk-label: #1e40af;
-        --erd-ref-bg: #ede9fe; --erd-ref-fg: #4c1d95; --erd-strip-text: #334155;
-        --erd-pk-bg: #fef3c7; --erd-pk-fg: #78350f;
-        --erd-fkb-bg: #e0f2fe; --erd-fkb-fg: #0c4a6e;
-        --erd-dsc-bg: #e0e7ff; --erd-dsc-fg: #312e81;
-        --erd-gen-bg: #dcfce7; --erd-gen-fg: #14532d;
-        --erd-tmp-bg: #fce7f3; --erd-tmp-fg: #831843;
-        --erd-uk-bg: #f3e8ff; --erd-uk-fg: #581c87;
+        --erd-bg: #f8f4ec; --erd-card: #fffdf8; --erd-stroke: #ddd4c4;
+        --erd-header: #efe9dc; --erd-header-lookup: #f3edf8; --erd-header-focus: #fbf1d9;
+        --erd-accent: #1e508c; --erd-accent-lookup: #7b4b94; --erd-focus: #c88a1e;
+        --erd-title: #1e1915; --erd-icon: #61564c; --erd-tag-bg: #e4dccb; --erd-schema: #362f29;
+        --erd-row-alt: #f5f0e6; --erd-col: #1e1915; --erd-col-null: #362f29; --erd-type: #61564c;
+        --erd-footer-bg: #f1ebe0; --erd-footer-line: #ddd4c4; --erd-footer-text: #362f29;
+        --erd-fk: #1e508c; --erd-fk-pill: #e6eef8; --erd-fk-pill-stroke: #8bb0d8; --erd-fk-label: #163b68;
+        --erd-ref-bg: #f0e8f7; --erd-ref-fg: #58316d; --erd-strip-text: #362f29;
+        --erd-pk-bg: #fbf1d9; --erd-pk-fg: #7f5109;
+        --erd-fkb-bg: #e6eef8; --erd-fkb-fg: #163b68;
+        --erd-dsc-bg: #f0e8f7; --erd-dsc-fg: #58316d;
+        --erd-gen-bg: #e3f2ed; --erd-gen-fg: #146352;
+        --erd-tmp-bg: #faebe6; --erd-tmp-fg: #8f341e;
+        --erd-uk-bg: #f9ece3; --erd-uk-fg: #7e3714;
       }
       @media (prefers-color-scheme: dark) {
         .pgdorm-erd {
-          --erd-bg: #161922; --erd-card: #1e222d; --erd-stroke: #343b4d;
-          --erd-header: #262c3a; --erd-header-lookup: #2b2740; --erd-header-focus: #362b18;
-          --erd-accent: #548af7; --erd-accent-lookup: #a78bfa; --erd-focus: #f59e0b;
-          --erd-title: #f1f5f9; --erd-icon: #94a3b8; --erd-tag-bg: #333b4f; --erd-schema: #cbd5e1;
-          --erd-row-alt: #232836; --erd-col: #f1f5f9; --erd-col-null: #cbd5e1; --erd-type: #94a3b8;
-          --erd-footer-bg: #191d27; --erd-footer-line: #2e3545; --erd-footer-text: #cbd5e1;
-          --erd-fk: #6ea1f7; --erd-fk-pill: #172554; --erd-fk-pill-stroke: #256eb8; --erd-fk-label: #bfdbfe;
-          --erd-ref-bg: #2e1065; --erd-ref-fg: #e9d5ff; --erd-strip-text: #cbd5e1;
-          --erd-pk-bg: #422006; --erd-pk-fg: #fde68a;
-          --erd-fkb-bg: #082f49; --erd-fkb-fg: #bae6fd;
-          --erd-dsc-bg: #1e1b4b; --erd-dsc-fg: #c7d2fe;
-          --erd-gen-bg: #052e16; --erd-gen-fg: #bbf7d0;
-          --erd-tmp-bg: #500724; --erd-tmp-fg: #fbcfe8;
-          --erd-uk-bg: #3b0764; --erd-uk-fg: #e9d5ff;
+          --erd-bg: #161311; --erd-card: #1f1b18; --erd-stroke: #3a332d;
+          --erd-header: #28231f; --erd-header-lookup: #2c2432; --erd-header-focus: #342919;
+          --erd-accent: #7eb2e6; --erd-accent-lookup: #c29be0; --erd-focus: #e5b24c;
+          --erd-title: #f5efe4; --erd-icon: #a69b8d; --erd-tag-bg: #332c26; --erd-schema: #d9d0c3;
+          --erd-row-alt: #24201c; --erd-col: #f5efe4; --erd-col-null: #d9d0c3; --erd-type: #a69b8d;
+          --erd-footer-bg: #1a1613; --erd-footer-line: #342d27; --erd-footer-text: #d9d0c3;
+          --erd-fk: #7eb2e6; --erd-fk-pill: #1a2a3d; --erd-fk-pill-stroke: #4674a6; --erd-fk-label: #bcd8f5;
+          --erd-ref-bg: #32243d; --erd-ref-fg: #e2ccf5; --erd-strip-text: #d9d0c3;
+          --erd-pk-bg: #3d2c12; --erd-pk-fg: #f3ce7a;
+          --erd-fkb-bg: #1a2a3d; --erd-fkb-fg: #bcd8f5;
+          --erd-dsc-bg: #32243d; --erd-dsc-fg: #e2ccf5;
+          --erd-gen-bg: #123028; --erd-gen-fg: #8ae2c8;
+          --erd-tmp-bg: #3b2019; --erd-tmp-fg: #f3b3a0;
+          --erd-uk-bg: #3b2416; --erd-uk-fg: #f2be91;
         }
       }
-      .pgdorm-erd .bg { fill: var(--erd-bg, #f6f8fa); }
-      .pgdorm-erd .card-fill { fill: var(--erd-card, #ffffff); }
-      .pgdorm-erd .card-stroke { fill: none; stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1.15; }
-      .pgdorm-erd .card-focus { fill: none; stroke: var(--erd-focus, #d97706); stroke-width: 2.2; }
+      .pgdorm-erd .bg { fill: var(--erd-bg, #f8f4ec); }
+      .pgdorm-erd .card-fill { fill: var(--erd-card, #fffdf8); }
+      .pgdorm-erd .card-stroke { fill: none; stroke: var(--erd-stroke, #ddd4c4); stroke-width: 1.15; }
+      .pgdorm-erd .card-focus { fill: none; stroke: var(--erd-focus, #c88a1e); stroke-width: 2.2; }
       .pgdorm-erd .ghost { opacity: 0.52; }
       .pgdorm-erd .ghost .card-stroke { stroke-dasharray: 5 4; }
-      .pgdorm-erd .header { fill: var(--erd-header, #eef2f7); }
-      .pgdorm-erd .header-lookup { fill: var(--erd-header-lookup, #f1effb); }
-      .pgdorm-erd .header-focus { fill: var(--erd-header-focus, #fef6e6); }
-      .pgdorm-erd .accent { fill: var(--erd-accent, #3574f0); }
-      .pgdorm-erd .accent-lookup { fill: var(--erd-accent-lookup, #7c3aed); }
-      .pgdorm-erd .accent-focus { fill: var(--erd-focus, #d97706); }
-      .pgdorm-erd .tbl-icon { fill: none; stroke: var(--erd-icon, #475569); stroke-width: 1.25; }
-      .pgdorm-erd .title { font: 600 13px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--erd-title, #0f172a); }
-      .pgdorm-erd .tag-pill { fill: var(--erd-tag-bg, #dde5ef); }
-      .pgdorm-erd .schema-tag { font: 600 9.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-schema, #334155); }
-      .pgdorm-erd .row-alt { fill: var(--erd-row-alt, #f8fafc); }
-      .pgdorm-erd .col-name { font: 600 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col, #0f172a); }
-      .pgdorm-erd .col-name-null { font: 400 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col-null, #334155); }
-      .pgdorm-erd .col-type { font: 400 11px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-type, #475569); }
-      .pgdorm-erd .badge-text { font: 700 8.5px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      .pgdorm-erd .b-pk-bg { fill: var(--erd-pk-bg, #fef3c7); } .pgdorm-erd .b-pk-fg { fill: var(--erd-pk-fg, #78350f); }
-      .pgdorm-erd .b-fk-bg { fill: var(--erd-fkb-bg, #e0f2fe); } .pgdorm-erd .b-fk-fg { fill: var(--erd-fkb-fg, #0c4a6e); }
-      .pgdorm-erd .b-dsc-bg { fill: var(--erd-dsc-bg, #e0e7ff); } .pgdorm-erd .b-dsc-fg { fill: var(--erd-dsc-fg, #312e81); }
-      .pgdorm-erd .b-gen-bg { fill: var(--erd-gen-bg, #dcfce7); } .pgdorm-erd .b-gen-fg { fill: var(--erd-gen-fg, #14532d); }
-      .pgdorm-erd .b-tmp-bg { fill: var(--erd-tmp-bg, #fce7f3); } .pgdorm-erd .b-tmp-fg { fill: var(--erd-tmp-fg, #831843); }
-      .pgdorm-erd .b-uk-bg { fill: var(--erd-uk-bg, #f3e8ff); } .pgdorm-erd .b-uk-fg { fill: var(--erd-uk-fg, #581c87); }
-      .pgdorm-erd .ref-pill { fill: var(--erd-ref-bg, #ede9fe); }
-      .pgdorm-erd .ref-text { font: 600 10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-ref-fg, #4c1d95); }
-      .pgdorm-erd .footer-bg { fill: var(--erd-footer-bg, #f3f6f9); }
-      .pgdorm-erd .footer-line { stroke: var(--erd-footer-line, #dce3ec); stroke-width: 1; }
-      .pgdorm-erd .footer-text { font: 400 10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-footer-text, #334155); }
-      .pgdorm-erd .fk-halo { fill: none; stroke: var(--erd-bg, #f6f8fa); stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
-      .pgdorm-erd .fk-line { fill: none; stroke: var(--erd-fk, #3b6ea5); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+      .pgdorm-erd .header { fill: var(--erd-header, #efe9dc); }
+      .pgdorm-erd .header-lookup { fill: var(--erd-header-lookup, #f3edf8); }
+      .pgdorm-erd .header-focus { fill: var(--erd-header-focus, #fbf1d9); }
+      .pgdorm-erd .accent { fill: var(--erd-accent, #1e508c); }
+      .pgdorm-erd .accent-lookup { fill: var(--erd-accent-lookup, #7b4b94); }
+      .pgdorm-erd .accent-focus { fill: var(--erd-focus, #c88a1e); }
+      .pgdorm-erd .tbl-icon { fill: none; stroke: var(--erd-icon, #61564c); stroke-width: 1.25; }
+      .pgdorm-erd .title { font: 600 13px "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--erd-title, #1e1915); }
+      .pgdorm-erd .tag-pill { fill: var(--erd-tag-bg, #e4dccb); }
+      .pgdorm-erd .schema-tag { font: 600 9.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-schema, #362f29); }
+      .pgdorm-erd .row-alt { fill: var(--erd-row-alt, #f5f0e6); }
+      .pgdorm-erd .col-name { font: 600 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col, #1e1915); }
+      .pgdorm-erd .col-name-null { font: 400 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col-null, #362f29); }
+      .pgdorm-erd .col-type { font: 400 11px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-type, #61564c); }
+      .pgdorm-erd .badge-text { font: 700 8.5px "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .pgdorm-erd .b-pk-bg { fill: var(--erd-pk-bg, #fbf1d9); } .pgdorm-erd .b-pk-fg { fill: var(--erd-pk-fg, #7f5109); }
+      .pgdorm-erd .b-fk-bg { fill: var(--erd-fkb-bg, #e6eef8); } .pgdorm-erd .b-fk-fg { fill: var(--erd-fkb-fg, #163b68); }
+      .pgdorm-erd .b-dsc-bg { fill: var(--erd-dsc-bg, #f0e8f7); } .pgdorm-erd .b-dsc-fg { fill: var(--erd-dsc-fg, #58316d); }
+      .pgdorm-erd .b-gen-bg { fill: var(--erd-gen-bg, #e3f2ed); } .pgdorm-erd .b-gen-fg { fill: var(--erd-gen-fg, #146352); }
+      .pgdorm-erd .b-tmp-bg { fill: var(--erd-tmp-bg, #faebe6); } .pgdorm-erd .b-tmp-fg { fill: var(--erd-tmp-fg, #8f341e); }
+      .pgdorm-erd .b-uk-bg { fill: var(--erd-uk-bg, #f9ece3); } .pgdorm-erd .b-uk-fg { fill: var(--erd-uk-fg, #7e3714); }
+      .pgdorm-erd .ref-pill { fill: var(--erd-ref-bg, #f0e8f7); }
+      .pgdorm-erd .ref-text { font: 600 10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-ref-fg, #58316d); }
+      .pgdorm-erd .footer-bg { fill: var(--erd-footer-bg, #f1ebe0); }
+      .pgdorm-erd .footer-line { stroke: var(--erd-footer-line, #ddd4c4); stroke-width: 1; }
+      .pgdorm-erd .footer-text { font: 400 10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-footer-text, #362f29); }
+      .pgdorm-erd .fk-halo { fill: none; stroke: var(--erd-bg, #f8f4ec); stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
+      .pgdorm-erd .fk-line { fill: none; stroke: var(--erd-fk, #1e508c); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
       .pgdorm-erd .fk-line--nullable { stroke-dasharray: 5 3.5; }
-      .pgdorm-erd .fk-opt { fill: var(--erd-bg, #f6f8fa); stroke: var(--erd-fk, #3b6ea5); stroke-width: 1.6; }
-      .pgdorm-erd .fk-pill { fill: var(--erd-fk-pill, #eff6ff); stroke: var(--erd-fk-pill-stroke, #93c5fd); stroke-width: 1; }
-      .pgdorm-erd .fk-label { font: 600 9.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-fk-label, #1e40af); }
-      .pgdorm-erd .strip-title { font: 700 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--erd-strip-text, #334155); }
-      .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f3f6f9); stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1; }
-      .pgdorm-erd .legend-text { font: 500 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
+      .pgdorm-erd .fk-opt { fill: var(--erd-bg, #f8f4ec); stroke: var(--erd-fk, #1e508c); stroke-width: 1.6; }
+      .pgdorm-erd .fk-pill { fill: var(--erd-fk-pill, #e6eef8); stroke: var(--erd-fk-pill-stroke, #8bb0d8); stroke-width: 1; }
+      .pgdorm-erd .fk-label { font: 600 9.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-fk-label, #163b68); }
+      .pgdorm-erd .strip-title { font: 700 11px "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--erd-strip-text, #362f29); }
+      .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f1ebe0); stroke: var(--erd-stroke, #ddd4c4); stroke-width: 1; }
+      .pgdorm-erd .legend-text { font: 500 11px "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #362f29); }
     </style>
     <clipPath id="erd-20b1881a-clip-3"><rect x="44" y="905" width="380" height="177" rx="8"/></clipPath>
     <clipPath id="erd-20b1881a-clip-6"><rect x="44" y="1116" width="444" height="595" rx="8"/></clipPath>
