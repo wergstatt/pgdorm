@@ -155,4 +155,17 @@ COOKBOOK_PAGES: tuple[Page, ...] = (
             "CONCURRENTLY INVALID indexes, and PgBouncer DualPool deployments."
         ),
     ),
+    Page(
+        path="cookbook/testing_factories_and_matchers.md",
+        title="Zero-Mock Testing: Factories, Matchers & Guardrails",
+        nav="Zero-Mock Testing & Factories",
+        kind="guide",
+        section="Cookbook",
+        example="cookbook_testing_factories_and_matchers",
+        wire=True,
+        description=(
+            "Test multi-table PostgreSQL services cleanly with zero mocks using graph-aware "
+            "factories, composable subtree matchers, 1-RTT traces, plan vetting, and SQL coverage."
+        ),
+    ),
 )

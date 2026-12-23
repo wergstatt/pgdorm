@@ -15,6 +15,7 @@ Every recipe in this cookbook solves a concrete production PostgreSQL problem en
 | [Composite-FK Subtypes](composite-fk-subtypes.md) | DB-enforced 1:1 subtype composition vs. STI with 1-RTT single-row pipelines and bulk `MERGE ... ON FALSE` CTEs | `GeneratedMode.STORED`, `ForeignKey`, `currval`, `Merge.on_never`, `Select.into` |
 | [Graph Topology & Shortest Paths](graph-topology-and-paths.md) | Userland Voronoi shortest paths and Shiloach-Vishkin barrier-cut connected components on `tx.iterate_keyed()` | `tx.iterate_keyed`, `temp=OnCommit.DROP`, `distinct`, `on_conflict_do_update` |
 | [Migration Recovery & DualPool](migration-recovery-and-pgbouncer.md) | Production operator runbook for stale `RUNNING` leases, `INVALID` concurrent indexes, and PgBouncer `DualPool` | `MigrationApp`, `DualPool`, `check_drift`, `migration_history`, `migration_steps` |
+| [Zero-Mock Testing & Factories](testing_factories_and_matchers.md) | Test multi-table services against real PostgreSQL with zero mocks, graph-aware factories, composable matchers & plan/coverage gates | `make_factory`, `create`, `build`, `assert_matches`, `instance_of`, `unordered`, `vet_plans`, `sql_coverage`, `assert_sql_cov` |
 
 ## Running any recipe locally
 
@@ -32,6 +33,7 @@ uv run --no-sync python examples/cookbook_probing_complex_and_migration_sql.py
 uv run --no-sync python examples/cookbook_fastapi_nested_endpoints.py
 uv run --no-sync python examples/cookbook_composite_fk_subtypes.py
 uv run --no-sync python examples/cookbook_graph_topology_and_paths.py
+uv run --no-sync python examples/cookbook_testing_factories_and_matchers.py
 ```
 
 <!-- dorm:nav -->
