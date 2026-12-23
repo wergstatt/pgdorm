@@ -17,6 +17,7 @@ from tests.test_support.rbac_fixtures import (
     CURRENT_USER,
     AnalyticsMetric,
     Document,
+    DocumentNote,
     DocumentUnforced,
     ItemKindType,
     Member,
@@ -556,3 +557,49 @@ async def test_retry_transaction_role_parity_and_explain_in_tx_and_scoped_views(
     )
     assert _actual_rows(await scoped_ro.explain(q_docs, ExplainOptions(analyze=True))) == 1
     assert await pg_db.scalar(pg.func("current_setting", "role")) == "none"
+
+
+async def test_policy_of_delegation_enforced_by_live_force_rls(pg_db: TestDB) -> None:
+    registry = pg.Registry(Workspace, Member, Document, DocumentNote, roles=(APP_ROLE,))
+    await pg_db.create_all(registry)
+
+    ws_a = await pg_db.insert(Workspace(slug="deleg-alpha"))
+    ws_b = await pg_db.insert(Workspace(slug="deleg-beta"))
+    await pg_db.insert(
+        Member(
+            workspace_id=ws_a.workspace_id,
+            user_handle="alice",
+            badge_code="DA-1",
+            role_tag="owner",
+            email_lower="alice@deleg-a.test",
+        )
+    )
+    doc_a = await pg_db.insert(
+        Document(workspace_id=ws_a.workspace_id, is_public=False, title="Alpha Doc")
+    )
+    doc_b_priv = await pg_db.insert(
+        Document(workspace_id=ws_b.workspace_id, is_public=False, title="Beta Private Doc")
+    )
+    doc_b_pub = await pg_db.insert(
+        Document(workspace_id=ws_b.workspace_id, is_public=True, title="Beta Public Doc")
+    )
+    await pg_db.insert(DocumentNote(document_id=doc_a.document_id, body="Alpha note"))
+    await pg_db.insert(DocumentNote(document_id=doc_b_priv.document_id, body="Beta secret note"))
+    await pg_db.insert(DocumentNote(document_id=doc_b_pub.document_id, body="Beta public note"))
+
+    scoped_a = pg_db.as_role(APP_ROLE, local_settings={CURRENT_TENANT: ws_a.workspace_id})
+
+    # Delegated SELECT exposes notes on ws_a + public ws_b docs, hiding ws_b private notes.
+    visible = await scoped_a.all(
+        pg.select(DocumentNote).order_by(DocumentNote.document_note_id.asc())
+    )
+    assert [n.body for n in visible] == ["Alpha note", "Beta public note"]
+
+    # Delegated INSERT -> Document(UPDATE) allows inserting onto ws_a doc...
+    created = await scoped_a.insert(DocumentNote(document_id=doc_a.document_id, body="Alice added"))
+    assert created.body == "Alice added"
+
+    # ...and blocks inserting onto ws_b doc (even a public one!) with SQLSTATE 42501.
+    with pytest.raises(pg.PostgresError) as exc_info:
+        await scoped_a.insert(DocumentNote(document_id=doc_b_pub.document_id, body="Sneaky write"))
+    assert exc_info.value.sqlstate == "42501"

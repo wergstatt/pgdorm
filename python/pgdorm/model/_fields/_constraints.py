@@ -20,6 +20,7 @@ from pgdorm.model._expr import (
     PgValue,
     Role,
     SchemaLintError,
+    TableRef,
     ValueExpr,
     coerce_bool_predicate,
     validate_fk_options,
@@ -267,21 +268,62 @@ def _compile_policy_predicate(
     return sql, coerced._rust, _extract_policy_subqueries(coerced)
 
 
-def _validate_policy_clauses(
-    cmd: PolicyCmd, using_sql: str | None, with_check_sql: str | None
-) -> None:
-    if cmd is PolicyCmd.INSERT and using_sql is not None:
+def _validate_policy_clauses(cmd: PolicyCmd, *, has_using: bool, has_with_check: bool) -> None:
+    if cmd is PolicyCmd.INSERT and has_using:
         raise SchemaLintError(
             "pg.Policy with cmd=PolicyCmd.INSERT forbids `using`; "
             "PostgreSQL FOR INSERT policies only accept `with_check`."
         )
-    if cmd in (PolicyCmd.SELECT, PolicyCmd.DELETE) and with_check_sql is not None:
+    if cmd in (PolicyCmd.SELECT, PolicyCmd.DELETE) and has_with_check:
         raise SchemaLintError(
             f"pg.Policy with cmd=PolicyCmd.{cmd.name} forbids `with_check`; "
             f"PostgreSQL FOR {cmd.value} policies only accept `using`."
         )
-    if using_sql is None and with_check_sql is None:
+    if not has_using and not has_with_check:
         raise SchemaLintError("pg.Policy requires at least one of `using` or `with_check`.")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PolicyOf:
+    """Deferred RLS policy delegation resolved against a parent `pg.Table`'s policies."""
+
+    parent: TableRef
+    cmd: PolicyCmd = PolicyCmd.SELECT
+    via: ColBase | None = None
+
+
+def policy_of(
+    parent: TableRef,
+    *,
+    cmd: PolicyCmd = PolicyCmd.SELECT,
+    via: ColBase | None = None,
+) -> PolicyOf:
+    """Delegate a child table's RLS policy clause to `parent`'s policies for `cmd`.
+
+    Expands to an indexed correlated `EXISTS (SELECT 1 FROM parent WHERE parent.pk = child.fk
+    AND (<parent_policy_expr>))` combining matching permissive (`OR`) and restrictive (`AND`)
+    policies for the child policy's roles.
+    """
+    if (
+        not isinstance(parent, type)
+        or not hasattr(parent, "__pg_table__")
+        or not hasattr(parent, "__pg_resolved_policies__")
+        or getattr(parent, "__pg_abstract__", False)
+        or getattr(parent, "__pg_is_type_table__", False)
+    ):
+        raise TypeError(f"pg.policy_of() requires a concrete pg.Table subclass, got {parent!r}")
+    _require_enum(cmd, PolicyCmd, param="cmd")
+    if via is not None:
+        if not isinstance(via, ColBase):
+            raise TypeError(
+                f"pg.policy_of(..., via=...) expects a Col descriptor, got {type(via).__name__}"
+            )
+        if via.table_alias is not None:
+            raise SchemaLintError(
+                f"pg.policy_of(..., via=...) does not accept aliased column "
+                f"{via.table_alias}.{via.name}"
+            )
+    return PolicyOf(parent=parent, cmd=cmd, via=via)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -297,6 +339,8 @@ class Policy:
     using_expr: RustExpr | None = None
     with_check_expr: RustExpr | None = None
     subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
+    using_delegate: PolicyOf | None = None
+    with_check_delegate: PolicyOf | None = None
 
     def __init__(
         self,
@@ -305,8 +349,8 @@ class Policy:
         cmd: PolicyCmd = PolicyCmd.ALL,
         permissive: bool = True,
         roles: Sequence[Role | str] = (),
-        using: BoolPredicate | None = None,
-        with_check: BoolPredicate | None = None,
+        using: BoolPredicate | PolicyOf | None = None,
+        with_check: BoolPredicate | PolicyOf | None = None,
     ) -> None:
         if not isinstance(name, str):
             raise TypeError(f"pg.Policy name must be a str, got {type(name).__name__}.")
@@ -317,11 +361,21 @@ class Policy:
                 f"pg.Policy(..., permissive=...) must be a bool, got {type(permissive).__name__}."
             )
         norm_roles = _normalize_policy_roles(roles)
-        using_sql, using_expr, using_subs = _compile_policy_predicate(using, label="using")
-        with_check_sql, with_check_expr, check_subs = _compile_policy_predicate(
-            with_check, label="with_check"
+        _validate_policy_clauses(
+            cmd, has_using=using is not None, has_with_check=with_check is not None
         )
-        _validate_policy_clauses(cmd, using_sql, with_check_sql)
+        using_del = using if isinstance(using, PolicyOf) else None
+        check_del = with_check if isinstance(with_check, PolicyOf) else None
+        using_sql, using_expr, using_subs = (
+            (None, None, ())
+            if isinstance(using, PolicyOf)
+            else _compile_policy_predicate(using, label="using")
+        )
+        with_check_sql, with_check_expr, check_subs = (
+            (None, None, ())
+            if isinstance(with_check, PolicyOf)
+            else _compile_policy_predicate(with_check, label="with_check")
+        )
         _set_attrs(
             self,
             name=name,
@@ -333,6 +387,8 @@ class Policy:
             using_expr=using_expr,
             with_check_expr=with_check_expr,
             subquery_checks=(*using_subs, *check_subs),
+            using_delegate=using_del,
+            with_check_delegate=check_del,
         )
 
 

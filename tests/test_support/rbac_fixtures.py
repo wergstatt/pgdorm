@@ -367,3 +367,146 @@ class ItemKindType(pg.TypeTable, schema="workspace"):
 class ItemBase(pg.Table, schema="workspace"):
     item_base_id: pg.Col[int] = pg.pk()
     item_kind_type_id: pg.Col[ItemKindType] = pg.discriminator(ItemKindType)
+
+
+class DocumentNote(pg.Table, schema="workspace"):
+    document_note_id: pg.Col[int] = pg.pk()
+    document_id: pg.Col[int] = pg.fk(Document, on_delete=pg.enums.OnDelete.CASCADE)
+    body: pg.Col[str]
+
+    @classmethod
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
+        return (
+            pg.Policy(
+                "note_read",
+                cmd=pg.enums.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.policy_of(Document, cmd=pg.enums.PolicyCmd.SELECT),
+            ),
+            pg.Policy(
+                "note_insert",
+                cmd=pg.enums.PolicyCmd.INSERT,
+                roles=(APP_ROLE,),
+                with_check=pg.policy_of(Document, cmd=pg.enums.PolicyCmd.INSERT),
+            ),
+            pg.Policy(
+                "note_delete",
+                cmd=pg.enums.PolicyCmd.DELETE,
+                roles=(APP_ROLE,),
+                using=pg.policy_of(Document, cmd=pg.enums.PolicyCmd.DELETE),
+            ),
+        )
+
+
+class DocumentNoteReply(pg.Table, schema="workspace"):
+    document_note_reply_id: pg.Col[int] = pg.pk()
+    document_note_id: pg.Col[int] = pg.fk(DocumentNote, on_delete=pg.enums.OnDelete.CASCADE)
+    text: pg.Col[str]
+
+    @classmethod
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
+        return (
+            pg.Policy(
+                "reply_read",
+                cmd=pg.enums.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.policy_of(DocumentNote, cmd=pg.enums.PolicyCmd.SELECT),
+            ),
+        )
+
+
+class DualDocLink(pg.Table, schema="workspace"):
+    dual_doc_link_id: pg.Col[int] = pg.pk()
+    primary_document_id: pg.Col[int] = pg.fk(Document, on_delete=pg.enums.OnDelete.CASCADE)
+    secondary_document_id: pg.Col[int] = pg.fk(Document, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
+        return (
+            pg.Policy(
+                "link_read",
+                cmd=pg.enums.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.policy_of(
+                    Document, cmd=pg.enums.PolicyCmd.SELECT, via=cls.primary_document_id
+                ),
+            ),
+        )
+
+
+class RestrictiveDoc(pg.Table, schema="workspace"):
+    restrictive_doc_id: pg.Col[int] = pg.pk()
+    is_public: pg.Col[bool] = pg.col(default=False)
+    is_active: pg.Col[bool] = pg.col(default=True)
+    badge_code: pg.Col[str] = pg.col(default="open")
+
+    @classmethod
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
+        return (
+            pg.Policy("perm_a", cmd=pg.enums.PolicyCmd.SELECT, using=cls.is_public),
+            pg.Policy(
+                "perm_b",
+                cmd=pg.enums.PolicyCmd.SELECT,
+                using=pg.exists(
+                    pg.select(Member)
+                    .columns(Member.member_id)
+                    .where(Member.badge_code == cls.badge_code)
+                    .allow_seq_scan(reason="tiny badge catalog")
+                ),
+            ),
+            pg.Policy(
+                "restr_active",
+                cmd=pg.enums.PolicyCmd.SELECT,
+                permissive=False,
+                using=cls.is_active,
+            ),
+            pg.Policy(
+                "all_open",
+                cmd=pg.enums.PolicyCmd.ALL,
+                using=cls.is_active,
+            ),
+            pg.Policy(
+                "all_check_only",
+                cmd=pg.enums.PolicyCmd.ALL,
+                with_check=cls.is_active,
+            ),
+            pg.Policy(
+                "upd_check_only",
+                cmd=pg.enums.PolicyCmd.UPDATE,
+                with_check=cls.is_active,
+            ),
+            pg.Policy(
+                "upd_both",
+                cmd=pg.enums.PolicyCmd.UPDATE,
+                using=cls.is_public,
+                with_check=cls.is_active,
+            ),
+        )
+
+
+class RestrictiveDocChild(pg.Table, schema="workspace"):
+    restrictive_doc_child_id: pg.Col[int] = pg.pk()
+    restrictive_doc_id: pg.Col[int] = pg.fk(RestrictiveDoc, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
+        return (
+            pg.Policy(
+                "child_sel",
+                cmd=pg.enums.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.policy_of(RestrictiveDoc, cmd=pg.enums.PolicyCmd.SELECT),
+            ),
+            pg.Policy(
+                "child_ins",
+                cmd=pg.enums.PolicyCmd.INSERT,
+                roles=(APP_ROLE,),
+                with_check=pg.policy_of(RestrictiveDoc, cmd=pg.enums.PolicyCmd.INSERT),
+            ),
+            pg.Policy(
+                "child_all",
+                cmd=pg.enums.PolicyCmd.ALL,
+                using=pg.policy_of(RestrictiveDoc, cmd=pg.enums.PolicyCmd.ALL),
+                with_check=pg.policy_of(RestrictiveDoc, cmd=pg.enums.PolicyCmd.UPDATE),
+            ),
+        )

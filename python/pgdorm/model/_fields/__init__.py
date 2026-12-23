@@ -24,6 +24,7 @@ from pgdorm.model._fields._constraints import (
     InheritanceInfo,
     PlainInheritance,
     Policy,
+    PolicyOf,
     SetNull,
     StiVariantInfo,
     TableConstraint,
@@ -31,6 +32,7 @@ from pgdorm.model._fields._constraints import (
     TemporalUnique,
     Unique,
     fixed_variant,
+    policy_of,
 )
 from pgdorm.model._fields._error_match import install_violation_matchers
 from pgdorm.model._fields._fields import (
@@ -109,6 +111,7 @@ __all__ = [
     "PartitionBy",
     "PlainInheritance",
     "Policy",
+    "PolicyOf",
     "PolicySubqueryCheck",
     "PydanticCoreSchema",
     "PydanticSchemaHandler",
@@ -150,6 +153,7 @@ __all__ = [
     "param",
     "partition_key",
     "pk",
+    "policy_of",
     "public_id",
     "self_fk",
     "unwrap_table_alias",

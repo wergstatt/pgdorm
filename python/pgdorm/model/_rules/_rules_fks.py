@@ -24,6 +24,7 @@ from pgdorm.model._fields import (
     TemporalForeignKey,
     Unique,
 )
+from pgdorm.model._rules._policy_delegate import resolve_policy_delegate
 from pgdorm.model._rules._rules_columns import (
     SchemaTableCls,
     enforces_fk_names,
@@ -241,16 +242,29 @@ def _resolve_policy_constraint(
             f"{cls.__name__!r} ({cls.__pg_table__!r})."
         )
     seen_policy_names.add(key)
+    using_sql, using_expr = constraint.using_sql, constraint.using_expr
+    with_check_sql, with_check_expr = constraint.with_check_sql, constraint.with_check_expr
+    sub_checks = list(constraint.subquery_checks)
+    if constraint.using_delegate is not None:
+        using_sql, using_expr, u_subs = resolve_policy_delegate(
+            cls, constraint.using_delegate, child_roles=constraint.roles
+        )
+        sub_checks.extend(u_subs)
+    if constraint.with_check_delegate is not None:
+        with_check_sql, with_check_expr, c_subs = resolve_policy_delegate(
+            cls, constraint.with_check_delegate, child_roles=constraint.roles
+        )
+        sub_checks.extend(c_subs)
     return ResolvedPolicy(
         name=constraint.name,
         cmd=constraint.cmd,
         permissive=constraint.permissive,
         roles=constraint.roles,
-        using_sql=constraint.using_sql,
-        with_check_sql=constraint.with_check_sql,
-        using_expr=constraint.using_expr,
-        with_check_expr=constraint.with_check_expr,
-        subquery_checks=constraint.subquery_checks,
+        using_sql=using_sql,
+        with_check_sql=with_check_sql,
+        using_expr=using_expr,
+        with_check_expr=with_check_expr,
+        subquery_checks=tuple(sub_checks),
     )
 
 
