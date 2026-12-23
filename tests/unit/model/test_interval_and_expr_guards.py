@@ -338,3 +338,63 @@ def test_array_mutation_methods_sql_params_and_guards() -> None:
         Room.amenities.array_cat(cast(Any, 123))
     with pytest.raises(TypeError, match="Setting"):
         Room.amenities.array_append(cast(Any, pg.setting("app.tag", str)))
+
+
+def test_pep750_template_helpers_sql_escaping_and_guards() -> None:
+    # concat_template: static segments become bound $N::text params, NEVER raw SQL.
+    label = pg.concat_template(t"{Guest.first_name} {Guest.last_name} ({Guest.email})")
+    q_label = pg.compile(pg.select(Guest).columns(label))
+    assert "concat(" in q_label.sql
+    assert q_label.params == (" ", " (", ")")
+
+    # Scalar, None, Enum, Expr, ParamRef, empty template, and subquery carrier support.
+    from tests.test_support.dorm import LoyaltyTierType
+
+    none_val: str | None = None
+    mixed = pg.concat_template(
+        t"tier={LoyaltyTierType.GOLD};pts={Guest.peanut_points + 1};"
+        t"tag={pg.param('tag')};opt={none_val};n={42}"
+    )
+    q_mixed = pg.compile(pg.select(Guest).columns(mixed))
+    assert "concat(" in q_mixed.sql
+
+    empty_q = pg.compile(pg.select_expr(pg.concat_template(t"")))
+    assert empty_q.sql == "SELECT concat($1)"
+    assert empty_q.params == ("",)
+
+    sub_name = pg.subquery(pg.select(Guest).columns(Guest.first_name).limit(1))
+    e_sub = pg.concat_template(t"hi {sub_name}")
+    assert e_sub._rust_for_search_path("tenant_a") is not None
+
+    # like_template / ilike_template: static wildcards preserved; interpolated values escaped.
+    prefix = "100%_vip"
+    needle = r"a\b_c"
+    q_like = pg.compile(pg.select(Guest).where(Guest.email.like_template(t"{prefix}%{needle}_")))
+    assert "LIKE $1 ESCAPE $2" in q_like.sql
+    assert q_like.params == (r"100\%\_vip%a\\b\_c_", "\\")
+
+    q_ilike = pg.compile(pg.select(Guest).where(Guest.email.ilike_template(t"%{needle}%")))
+    assert "ILIKE $1 ESCAPE $2" in q_ilike.sql
+    assert q_ilike.params == (r"%a\\b\_c%", "\\")
+
+    # Subquery carrier recompile on like_template.
+    e_sub_like = sub_name.like_template(t"{prefix}%")
+    assert e_sub_like._rust_for_search_path("tenant_a") is not None
+
+    # Guardrails: reject bare str, format_spec/conversion, None, unsupported types, Settings.
+    with pytest.raises(TypeError, match="PEP 750 t-string Template"):
+        pg.concat_template(cast(Any, "SELECT 1"))
+    with pytest.raises(TypeError, match="PEP 750 t-string Template"):
+        Guest.email.like_template(cast(Any, "%admin%"))
+    with pytest.raises(ValueError, match="format specs"):
+        pg.concat_template(t"{Guest.first_name!r}")
+    with pytest.raises(ValueError, match="format specs"):
+        Guest.email.like_template(t"{prefix:>10}%")
+    with pytest.raises(TypeError, match="SQL NULL / None"):
+        Guest.email.like_template(t"{none_val}%")
+    with pytest.raises(TypeError, match="interpolations must be str"):
+        Guest.email.ilike_template(t"{123}%")
+    with pytest.raises(TypeError, match="Col, Expr, ParamRef, or scalar"):
+        pg.concat_template(t"{ {'bad': 1} }")
+    with pytest.raises(TypeError, match="Setting"):
+        pg.concat_template(t"{pg.setting('app.x', str)}")

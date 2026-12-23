@@ -4,12 +4,14 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from datetime import timedelta as _td
 from decimal import Decimal as _Dc
+from string.templatelib import Template
 from typing import Literal, Protocol, Self, TypeForm, overload
 
 import pgdorm.model._expr._core as _c
 import pgdorm.model._expr._expr_build as _eb
 import pgdorm.model._expr._expr_ops as _eo
 import pgdorm.model._expr._methods_array as _ma
+import pgdorm.model._expr._templates as _tpl
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model._expr._expr_ops import VE as _VE
 from pgdorm.model._expr._types import CustomType
@@ -17,6 +19,7 @@ from pgdorm.model._expr._types_custom import InfixOp, PgValue, TypeFormLike
 
 # fmt: off
 _fd, _md, _lmp = _eb.build_floordiv_parts, _eb.build_mod_parts, _eb.build_like_match_parts
+_btw, _ba, _atz = _eb.build_between_parts, _ma.build_array_mut_parts, _eb.build_at_tz_parts
 type _RE = RustExpr
 type _S = str | None
 type _M[X] = _ExprOpsMixin[X]
@@ -269,7 +272,7 @@ class _ExprOpsMixin[T]:
     def __floordiv__[N: (_Dc, float)](self: _M[int | None], o: _eo.FDivN[N]) -> Expr[N | None]: ...
     @overload
     def __floordiv__(self: _M[int | _Dc | None], o: _eo.FDivRhs) -> Expr[int | _Dc | None]: ...
-    def __floordiv__(self, o: object) -> _c.ExprBase: return self._div_mod(_fd, o, False)
+    def __floordiv__(self, other: object) -> _c.ExprBase: return self._div_mod(_fd, other, False)
     @overload
     def __rfloordiv__[N: (int, float, _Dc)](self: _M[N], other: _TOp[N]) -> Expr[N]: ...
     @overload
@@ -295,7 +298,7 @@ class _ExprOpsMixin[T]:
     def __mod__[N: (_Dc, float)](self: _M[N], o: _eo.Int) -> Expr[N]: ...
     @overload
     def __mod__[N: (_Dc, float)](self: _M[int], o: _eo.Val[N]) -> Expr[N]: ...
-    def __mod__(self, o: object) -> _c.ExprBase: return self._div_mod(_md, o, False)
+    def __mod__(self, other: object) -> _c.ExprBase: return self._div_mod(_md, other, False)
     @overload
     def __rmod__[N: (int, float, _Dc)](self: _M[N], other: N) -> Expr[N]: ...
     @overload
@@ -305,12 +308,11 @@ class _ExprOpsMixin[T]:
     @overload
     def __rmod__[N: (_Dc, float)](self: _M[int], other: N) -> Expr[N]: ...
     def __rmod__(self, o: object) -> _c.ExprBase: return self._div_mod(_md, o, True)
-    def concat(self, o: _TOp[T]) -> _E[T]:
-        return _bin("||", self, self._lhs_rust(), o, self._rhs_rust(o), self._expr_pg_type())
-    def between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB:
-        return _w(*_eb.build_between_parts(self, lo, hi, neg=False))
-    def not_between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB:
-        return _w(*_eb.build_between_parts(self, lo, hi, neg=True))
+    def concat(self, other: _TOp[T]) -> _E[T]:
+        r = self._rhs_rust(other)
+        return _bin("||", self, self._lhs_rust(), other, r, self._expr_pg_type())
+    def between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: return _w(*_btw(self, lo, hi, neg=False))
+    def not_between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: return _w(*_btw(self, lo, hi, neg=True))
     def _isb(self, v: bool, neg: bool) -> _EB:
         return _un(lambda r: RustExpr.is_bool(r, v, neg), self, self._lhs_rust())
     def is_true(self) -> _EB: return self._isb(True, False)
@@ -328,10 +330,13 @@ class _ExprOpsMixin[T]:
         return self._lm(prefix, "", "%", case_sensitive, "startswith")
     def endswith(self: _MOpt[str], suffix: str, *, case_sensitive: bool = True) -> _EB:
         return self._lm(suffix, "%", "", case_sensitive, "endswith")
-    def overlaps(self, o: _TOp[T]) -> _EB:
-        return _bin("&&", self, self._lhs_rust(), o, self._rhs_rust(o))
-    def _arr[R](self, fn: _ma.ArrayMutFunc, *ops: object) -> _E[R]:
-        return _w(*_ma.build_array_mut_parts(fn, self, *ops))
+    def like_template(self: _MOpt[str], template: Template) -> _EB:
+        return _w(*_tpl.build_like_template_parts(self, template, True))
+    def ilike_template(self: _MOpt[str], template: Template) -> _EB:
+        return _w(*_tpl.build_like_template_parts(self, template, False))
+    def overlaps(self, other: _TOp[T]) -> _EB:
+        return _bin("&&", self, self._lhs_rust(), other, self._rhs_rust(other))
+    def _arr[R](self, fn: _ma.ArrayMutFunc, *ops: object) -> _E[R]: return _w(*_ba(fn, self, *ops))
     def array_append[E](self: _MOpt[_L[E]], elem: _TOp[E]) -> _E[_L[E]]:
         return self._arr("array_append", elem)
     def array_prepend[E](self: _MOpt[_L[E]], elem: _TOp[E]) -> _E[_L[E]]:
@@ -386,8 +391,7 @@ class _ExprOpsMixin[T]:
         return _w(*_eb.build_custom_op_parts(self, operator, rhs))
     def collate(self, collation: str) -> _E[T]:
         return _un(_eb.build_collate_fn(collation), self, self._lhs_rust(), self._expr_pg_type())
-    def at_time_zone(self, tz: str | _E[str]) -> _E[datetime]:
-        return _w(*_eb.build_at_tz_parts(self, tz))
+    def at_time_zone(self, tz: str | _E[str]) -> _E[datetime]: return _w(*_atz(self, tz))
     @overload
     def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> _E[R]: ...
     @overload
@@ -410,20 +414,16 @@ class _ExprOpsMixin[T]:
     def __neg__(self) -> _c.ExprBase:
         return _un(RustExpr.neg, self, self._lhs_rust(), self._expr_pg_type())
 _rp, _jk, _jc = _c._to_rust_or_param, _c._json_key_rust, _c._json_contains_rust
-_jsk, _jks = _c._json_str_key_rust, _c._json_keys_rust
-_bp, _bi, _csb, _cwb = (
-    _eb.build_binary_parts, _eb.build_in_any_parts,
-    _eb.collect_slot_binders, _eb.collect_window_slot_binders,
-)
+_jsk, _jks, _bp = _c._json_str_key_rust, _c._json_keys_rust, _eb.build_binary_parts
+_bi, _csb, _cwb = _eb.build_in_any_parts, _eb.collect_slot_binders, _eb.collect_window_slot_binders
 class Expr[T = PgValue](_c.ExprBase, _ExprOpsMixin[T], _eo.ValueExpr[T]):
     __slots__ = ()
     def _rhs_rust(self, other: _TOp[T]) -> RustExpr: return self._coerce_rhs(other)
-    def alias(self, name: str) -> AliasedExpr[T]:
-        return _eb.make_aliased_expr(self, AliasedExpr, name)
+    def alias(self, name: str) -> AliasedExpr[T]: return _mae(self, AliasedExpr, name)
     def _with_func(self, spec: _eo._FuncCallSpec, extra: _eb.SlotBinders = ()) -> Self:
         return _eb.clone_expr_with_func(self, spec, extra)
-    def filter(self, pred: _M[bool]) -> Self:
-        return self._with_func(_c._apply_filter_spec(self._func, pred), _csb(pred))
+    def filter(self, predicate: _M[bool]) -> Self:
+        return self._with_func(_c._apply_filter_spec(self._func, predicate), _csb(predicate))
     def within_group(self, *order_by: _eo.OrderSpec | _eo.Orderable) -> Self:
         return self._with_func(_c._apply_within_group_spec(self._func, order_by), _csb(*order_by))
     def over(
@@ -442,7 +442,7 @@ class AliasedExpr[T = PgValue](NamedExpr[T]):
     __slots__ = ()
 def _wrap_expr[R](r: _RE, s: tuple[object, ...], rec: _Rec, b: _eb.SlotBinders, ty: _S) -> Expr[R]:
     return _carrier[0](r, s, rec, b, ty) if s else Expr(r, pg_type=ty, slot_binders=b)
-_w = _wrap_expr
+_w, _mae = _wrap_expr, _eb.make_aliased_expr
 def _bin[R](op: _c.BinaryExprOp, a: object, lr: _RE, b: object, rr: _RE, ty: _S = None) -> Expr[R]:
     return _w(*_bp(op, a, lr, b, rr), ty)
 def _un[R](fn: Callable[[_RE], _RE], src: object, sr: _RE, ty: _S = None) -> Expr[R]:

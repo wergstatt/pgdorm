@@ -457,6 +457,10 @@ def check_positive_type_reveals(
     assert_type(Room.amenities.array_cat(opt_names), pg.Expr[list[str]])
     assert_type(opt_names.array_remove("Kofi"), pg.Expr[list[str] | None])
     assert_type(opt_names.array_replace("Kofi", "Amina"), pg.Expr[list[str] | None])
+    assert_type(pg.concat_template(t"{Guest.first_name} {Guest.last_name}"), pg.Expr[str])
+    assert_type(Guest.email.like_template(t"{'kofi'}%"), pg.Expr[bool])
+    assert_type(Guest.email.ilike_template(t"%{'dorm'}%"), pg.Expr[bool])
+    assert_type(Guest.phone.like_template(t"{'351'}%"), pg.Expr[bool])
 
 
 def test_typing_reveal_matrix_compiles_cleanly() -> None:

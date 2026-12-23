@@ -398,3 +398,30 @@ async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None
     )
     after_prep = await pg_db.one(prep_append.bind(rid=room_id, tag="hammock"))
     assert after_prep[0][-1] == "hammock"
+
+    # PEP 750 t-string helpers: concat_template + wildcard-safe like_template/ilike_template
+    label_row = await pg_db.one(
+        pg.select(Guest)
+        .columns(pg.concat_template(t"{Guest.first_name} {Guest.last_name} <{Guest.email}>"))
+        .where(Guest.guest_id == jumbo.guest_id)
+    )
+    assert label_row[0] == f"{jumbo.first_name} {jumbo.last_name} <{jumbo.email}>"
+
+    # Wildcard characters inside interpolated values are matched literally, never as wildcards.
+    special = await pg_db.one(
+        pg.insert(Guest)
+        .values(email="100%_vip@dorm.test", first_name="Percy", last_name="Wild")
+        .returning(Guest)
+    )
+    needle = "100%_vip"
+    matched_ids = await pg_db.all(
+        pg.select(Guest)
+        .columns(Guest.guest_id)
+        .where(Guest.email.ilike_template(t"{needle}%@DORM.%"))
+    )
+    assert matched_ids == [(special.guest_id,)]
+    # A non-matching literal containing '_' does NOT match normal emails like jumbo's.
+    unmatched = await pg_db.all(
+        pg.select(Guest).columns(Guest.guest_id).where(Guest.email.like_template(t"{'100%'}@%"))
+    )
+    assert unmatched == []

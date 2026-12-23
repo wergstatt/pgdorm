@@ -199,3 +199,9 @@ async def check_compile_fail_guardrails(
     _bad_arr_rem = Room.amenities.array_remove(123)  # ty: ignore[no-matching-overload]
     _bad_arr_rep = Room.amenities.array_replace("a", 123)  # ty: ignore[no-matching-overload]
     _bad_arr_recv = Guest.first_name.array_append("x")  # ty: ignore[invalid-argument-type]
+
+    # 25. PEP 750 template helpers reject bare strings and non-string receivers
+    _bad_tpl_concat = pg.concat_template("raw")  # ty: ignore[invalid-argument-type]
+    _bad_tpl_like = Guest.email.like_template("%raw%")  # ty: ignore[invalid-argument-type]
+    _bad_tpl_ilike = Guest.email.ilike_template("%raw%")  # ty: ignore[invalid-argument-type]
+    _bad_tpl_recv = Guest.guest_id.like_template(t"1%")  # ty: ignore[invalid-argument-type]

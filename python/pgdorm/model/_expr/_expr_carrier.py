@@ -1,11 +1,13 @@
 """Subquery-carrying `Expr` subclasses and expression node factories."""
 
 from collections.abc import Callable
+from string.templatelib import Template
 
 import pgdorm.model._expr._core as _c
 import pgdorm.model._expr._expr_build as _eb
 import pgdorm.model._expr._expr_ops as _eo
 import pgdorm.model._expr._methods as _m
+import pgdorm.model._expr._templates as _tpl
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model._expr._types_custom import PgValue
 
@@ -114,6 +116,14 @@ def _unary_expr[R](
         _eb.collect_slot_binders(src),
         pg_type,
     )
+
+
+def concat_template(template: Template) -> _m.Expr[str]:
+    """Compose a PostgreSQL `concat(...)` expression from a PEP 750 t-string template.
+
+    Static segments are bound as `$N::text` parameters and are never parsed as SQL.
+    """
+    return _m._wrap_expr(*_tpl.build_concat_template_parts(template))
 
 
 _m._register_carrier_builder(_build_carrier)

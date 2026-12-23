@@ -59,6 +59,7 @@ from pgdorm.model._expr._expr_carrier import (
     _make_expr,
     _SubqueryCarrierExpr,
     _unary_expr,
+    concat_template,
 )
 from pgdorm.model._expr._expr_ops import (
     _FUNC_NAME_RE,
@@ -275,6 +276,7 @@ __all__ = [
     "auto_uq_ident",
     "coerce_bool_predicate",
     "collect_slot_binders",
+    "concat_template",
     "current_date",
     "escape_like",
     "expr_slug",
