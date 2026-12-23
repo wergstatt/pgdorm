@@ -10,18 +10,18 @@ from pgdorm.codegraph._cli._diff_parse import (
 from pgdorm.codegraph._cli._format import (
     MAX_OUTPUT_LENGTH,
     Surface,
-    format_affected,
-    format_impact,
     format_node_detail,
     format_pagination_footer,
     format_status,
     format_symbol_list,
     format_sync_stats,
-    format_trace,
     truncate_output,
 )
+from pgdorm.codegraph._cli._format_graph import format_affected, format_impact, format_trace
 from pgdorm.codegraph._cli._mcp import (
+    MCP_INSTRUCTIONS,
     MCP_PROTOCOL_VERSION,
+    MCP_TOOL_NAMES,
     MCP_TOOLS,
     dispatch_mcp_message,
     serve_mcp,
@@ -29,8 +29,10 @@ from pgdorm.codegraph._cli._mcp import (
 
 __all__ = [
     "MAX_OUTPUT_LENGTH",
+    "MCP_INSTRUCTIONS",
     "MCP_PROTOCOL_VERSION",
     "MCP_TOOLS",
+    "MCP_TOOL_NAMES",
     "DiffRunner",
     "Surface",
     "collect_diff_spans",

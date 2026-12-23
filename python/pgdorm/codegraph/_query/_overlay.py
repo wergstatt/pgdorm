@@ -7,6 +7,8 @@ from pgdorm.codegraph._query._types import (
     SymbolMatch,
     edge_kind_name,
     file_priority_rank,
+    is_doc_path,
+    is_test_path,
     kind_name,
     language_name,
 )
@@ -291,9 +293,15 @@ def _is_private_stub(sym: SymbolMatch) -> bool:
     return sym.file_path.endswith(".pyi") and not sym.is_exported
 
 
-def select_explore_matches(matches: Sequence[SymbolMatch], limit: int) -> list[SymbolMatch]:
-    """Filter private `.pyi` stub aliases from `explore_area` when primary matches exist."""
-    primary = [
+def select_explore_matches(
+    matches: Sequence[SymbolMatch],
+    limit: int,
+    *,
+    include_docs: bool = False,
+    include_tests: bool = False,
+) -> list[SymbolMatch]:
+    """Prefer implementation code over private `.pyi` stubs, docs, and tests unless opted in."""
+    no_stubs = [
         m
         for m in matches
         if not (
@@ -301,7 +309,14 @@ def select_explore_matches(matches: Sequence[SymbolMatch], limit: int) -> list[S
             and (m.kind == NodeKindType.TYPE_ALIAS.name or m.name.startswith("_"))
         )
     ]
-    pool = primary or list(matches)
+    base = no_stubs or list(matches)
+    filtered = [
+        m
+        for m in base
+        if (include_docs or not is_doc_path(m.file_path))
+        and (include_tests or not is_test_path(m.file_path))
+    ]
+    pool = filtered or base
     return pool[: max(0, limit)]
 
 

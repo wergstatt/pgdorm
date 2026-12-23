@@ -5,15 +5,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from pgdorm.codegraph._query import TraceDirection, VizFormat, VizMode
+from pgdorm.codegraph._query import CallerScope, TraceDirection, VizFormat, VizMode
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RepoOpts:
     workspace: str | None = None
-    root: Path = Path()
+    root: Path | None = None
     repo_key: str | None = None
     dsn: str | None = None
+    no_sync: bool = False
 
 
 _DEFAULT_REPO_OPTS = RepoOpts()
@@ -23,7 +24,7 @@ _DEFAULT_REPO_OPTS = RepoOpts()
 class ParsedCommand:
     name: str
     dsn: str | None = None
-    root: Path = Path()
+    root: Path | None = None
     repo_key: str | None = None
     workspace: str | None = None
     query: str = ""
@@ -34,11 +35,16 @@ class ParsedCommand:
     rev: str | None = None
     direction: TraceDirection = "both"
     include_tests: bool = False
+    include_docs: bool = False
+    caller_scope: CallerScope = "all"
+    show_snippets: bool = False
+    no_sync: bool = False
     reset: bool = False
     include_code: bool = True
     limit: int = 20
     offset: int = 0
     max_depth: int = 4
+    days: int = 30
     mcp: bool = False
     with_metrics: bool = False
     sql_cov: Path | None = None
@@ -83,6 +89,7 @@ def _register_extra_commands(app: object) -> None:
             root=opts.root,
             repo_key=opts.repo_key,
             workspace=opts.workspace,
+            no_sync=opts.no_sync,
             target=target,
         )
 
@@ -97,6 +104,22 @@ def _register_extra_commands(app: object) -> None:
             root=opts.root,
             repo_key=opts.repo_key,
             workspace=opts.workspace,
+            no_sync=opts.no_sync,
+        )
+
+    @app.command(name="stats", help="Show usage, latency, miss-rate, and unused-tool telemetry.")
+    def _cmd_stats(
+        *,
+        days: int = 30,
+        opts: Annotated[RepoOpts, Parameter(name="*")] = _DEFAULT_REPO_OPTS,
+    ) -> ParsedCommand:
+        return ParsedCommand(
+            name="stats",
+            dsn=opts.dsn,
+            root=opts.root,
+            repo_key=opts.repo_key,
+            workspace=opts.workspace,
+            days=days,
         )
 
     @app.command(name="viz", help="Export Graphviz DOT or SVG diagram from the code graph.")
@@ -114,6 +137,7 @@ def _register_extra_commands(app: object) -> None:
             root=opts.root,
             repo_key=opts.repo_key,
             workspace=opts.workspace,
+            no_sync=opts.no_sync,
             target=target,
             viz_mode=mode,
             viz_format=fmt,
@@ -162,7 +186,7 @@ def parse_cli_args(raw_argv: Sequence[str]) -> ParsedCommand | None:
     ) -> ParsedCommand:
         return ParsedCommand(
             name="status", dsn=opts.dsn, root=opts.root,
-            repo_key=opts.repo_key, workspace=opts.workspace,
+            repo_key=opts.repo_key, workspace=opts.workspace, no_sync=opts.no_sync,
         )  # fmt: skip
 
     @app.command(name="query", help="Search symbols by name, qualified name, FTS, or path.")
@@ -172,47 +196,57 @@ def parse_cli_args(raw_argv: Sequence[str]) -> ParsedCommand | None:
     ) -> ParsedCommand:  # fmt: skip
         return ParsedCommand(
             name="query", dsn=opts.dsn, root=opts.root, repo_key=opts.repo_key,
-            workspace=opts.workspace, query=text, limit=limit, offset=offset,
+            workspace=opts.workspace, no_sync=opts.no_sync, query=text, limit=limit, offset=offset,
         )  # fmt: skip
 
-    @app.command(name="explore", help="Show top symbols, snippets, and neighborhood.")
+    @app.command(name="explore", help="Show code-first symbols, snippets, callers, and FFI hops.")
     def _cmd_explore(
         text: str, *, limit: int = 5,
+        include_docs: Annotated[bool, Parameter(negative="", help="Include doc sections.")] = False,
+        include_tests: Annotated[bool, Parameter(negative="", help="Include test files.")] = False,
         opts: Annotated[RepoOpts, Parameter(name="*")] = _DEFAULT_REPO_OPTS,
     ) -> ParsedCommand:  # fmt: skip
         return ParsedCommand(
             name="explore", dsn=opts.dsn, root=opts.root, repo_key=opts.repo_key,
-            workspace=opts.workspace, query=text, limit=limit,
+            workspace=opts.workspace, no_sync=opts.no_sync, query=text, limit=limit,
+            include_docs=include_docs, include_tests=include_tests,
         )  # fmt: skip
 
-    @app.command(name="node", help="Inspect one symbol (outline or snippet plus neighbors).")
+    @app.command(name="node", help="Inspect one symbol or file path (outline or snippet).")
     def _cmd_node(
         symbol: str, *, include_code: bool = True,
         opts: Annotated[RepoOpts, Parameter(name="*")] = _DEFAULT_REPO_OPTS,
     ) -> ParsedCommand:  # fmt: skip
         return ParsedCommand(
             name="node", dsn=opts.dsn, root=opts.root, repo_key=opts.repo_key,
-            workspace=opts.workspace, symbol=symbol, include_code=include_code,
+            workspace=opts.workspace, no_sync=opts.no_sync,
+            symbol=symbol, include_code=include_code,
         )  # fmt: skip
 
     @app.command(name="callers", help="List direct callers/referencers of a symbol.")
     def _cmd_callers(
-        symbol: str, *, limit: int = 50, offset: int = 0,
+        symbol: str, *, scope: CallerScope = "all",
+        show_snippets: Annotated[bool, Parameter(negative="", help="3-line callsites.")] = False,
+        limit: int = 50, offset: int = 0,
         opts: Annotated[RepoOpts, Parameter(name="*")] = _DEFAULT_REPO_OPTS,
     ) -> ParsedCommand:  # fmt: skip
         return ParsedCommand(
             name="callers", dsn=opts.dsn, root=opts.root, repo_key=opts.repo_key,
-            workspace=opts.workspace, symbol=symbol, limit=limit, offset=offset,
+            workspace=opts.workspace, no_sync=opts.no_sync, symbol=symbol,
+            caller_scope=scope, show_snippets=show_snippets, limit=limit, offset=offset,
         )  # fmt: skip
 
     @app.command(name="callees", help="List direct callees/targets of a symbol.")
     def _cmd_callees(
-        symbol: str, *, limit: int = 50, offset: int = 0,
+        symbol: str, *, scope: CallerScope = "all",
+        show_snippets: Annotated[bool, Parameter(negative="", help="3-line target lines.")] = False,
+        limit: int = 50, offset: int = 0,
         opts: Annotated[RepoOpts, Parameter(name="*")] = _DEFAULT_REPO_OPTS,
     ) -> ParsedCommand:  # fmt: skip
         return ParsedCommand(
             name="callees", dsn=opts.dsn, root=opts.root, repo_key=opts.repo_key,
-            workspace=opts.workspace, symbol=symbol, limit=limit, offset=offset,
+            workspace=opts.workspace, no_sync=opts.no_sync, symbol=symbol,
+            caller_scope=scope, show_snippets=show_snippets, limit=limit, offset=offset,
         )  # fmt: skip
 
     @app.command(name="impact", help="Compute transitive Rust/FFI/Python/test/doc impact.")
@@ -222,7 +256,7 @@ def parse_cli_args(raw_argv: Sequence[str]) -> ParsedCommand | None:
     ) -> ParsedCommand:  # fmt: skip
         return ParsedCommand(
             name="impact", dsn=opts.dsn, root=opts.root, repo_key=opts.repo_key,
-            workspace=opts.workspace, symbol=symbol, max_depth=max_depth,
+            workspace=opts.workspace, no_sync=opts.no_sync, symbol=symbol, max_depth=max_depth,
         )  # fmt: skip
 
     @app.command(name="affected", help="Map changed files or diff hunks to crates, tests, docs.")
@@ -234,7 +268,8 @@ def parse_cli_args(raw_argv: Sequence[str]) -> ParsedCommand | None:
     ) -> ParsedCommand:  # fmt: skip
         return ParsedCommand(
             name="affected", dsn=opts.dsn, root=opts.root, repo_key=opts.repo_key,
-            workspace=opts.workspace, files=files, diff=diff, rev=rev, max_depth=max_depth,
+            workspace=opts.workspace, no_sync=opts.no_sync, files=files, diff=diff, rev=rev,
+            max_depth=max_depth,
         )  # fmt: skip
 
     @app.command(name="trace", help="Find the shortest cross-layer path between two symbols.")
@@ -255,6 +290,7 @@ def parse_cli_args(raw_argv: Sequence[str]) -> ParsedCommand | None:
             root=opts.root,
             repo_key=opts.repo_key,
             workspace=opts.workspace,
+            no_sync=opts.no_sync,
             symbol=source,
             target=target,
             direction=direction,
@@ -271,9 +307,12 @@ def parse_cli_args(raw_argv: Sequence[str]) -> ParsedCommand | None:
     @app.command(name="serve", help="Run the 10-tool stdio JSON-RPC 2.0 MCP server.")
     def _cmd_serve(
         *, mcp: Annotated[bool, Parameter(negative="", help="Enable stdio MCP mode.")] = True,
-        root: Path = Path(), repo_key: str | None = None, dsn: str | None = None,
+        root: Path = Path(), repo_key: str | None = None,
+        workspace: str | None = None, dsn: str | None = None,
     ) -> ParsedCommand:  # fmt: skip
-        return ParsedCommand(name="serve", dsn=dsn, root=root, repo_key=repo_key, mcp=mcp)
+        return ParsedCommand(
+            name="serve", dsn=dsn, root=root, repo_key=repo_key, workspace=workspace, mcp=mcp
+        )
 
     _register_extra_commands(app)
     res: object = app(list(raw_argv), result_action="return_value")

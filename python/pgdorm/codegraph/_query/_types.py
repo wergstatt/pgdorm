@@ -1,14 +1,19 @@
-"""Frozen DTOs and classification helpers for `pgdorm.codegraph._query`."""
+"""Frozen DTOs, caller partitioning, and compact formatters for `pgdorm.codegraph._query`."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from pgdorm.codegraph._schema import EdgeKindType, LanguageType, NodeKindType, SymbolMeta
 
 _EMPTY_META = SymbolMeta()
+_EMPTY_COUNTS: frozendict[str, int] = frozendict()
+
+type CallerScope = Literal["all", "code", "tests", "docs"]
 
 CONTAINER_KIND_IDS: frozenset[int] = frozenset(
     {
+        int(NodeKindType.FILE),
         int(NodeKindType.CLASS),
         int(NodeKindType.STRUCT),
         int(NodeKindType.ENUM),
@@ -109,6 +114,7 @@ class NodeDetail:
     is_container: bool
     sql_shapes: tuple[SymbolMatch, ...] = ()
     escape_hatches: tuple[EscapeHatchRef, ...] = ()
+    member_caller_counts: frozendict[str, int] = _EMPTY_COUNTS
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -143,6 +149,9 @@ class AffectedResult:
     hub_damped: tuple[str, ...] = ()
     direct_unit_tests: tuple[str, ...] = ()
     direct_integration_tests: tuple[str, ...] = ()
+    changed_symbols: tuple[SymbolMatch, ...] = ()
+    unreferenced_changed: tuple[SymbolMatch, ...] = ()
+    suggested_commands: tuple[str, ...] = ()
 
 
 def is_doc_path(file_path: str) -> bool:
@@ -226,7 +235,7 @@ def neighbor_label(sym: SymbolMatch) -> str:
 
 
 def group_neighbors(items: Sequence[SymbolMatch]) -> tuple[NeighborGroup, ...]:
-    """Deduplicate by `(file_path, symbol_key, edge_kind)` with sorted unique call-site lines."""
+    """Deduplicate neighbors, sorting implementation code before tests, examples, and docs."""
     buckets: dict[tuple[str, str, str], tuple[SymbolMatch, set[int]]] = {}
     for item in items:
         key = (item.file_path, item.symbol_key, item.edge_kind)
@@ -238,10 +247,39 @@ def group_neighbors(items: Sequence[SymbolMatch]) -> tuple[NeighborGroup, ...]:
             line_set = entry[1]
         if item.line > 0:
             line_set.add(item.line)
+    ordered = sorted(buckets, key=lambda k: (file_priority_rank(k[0]), k[0], k[1], k[2]))
     return tuple(
-        NeighborGroup(symbol=buckets[k][0], lines=tuple(sorted(buckets[k][1])))
-        for k in sorted(buckets)
+        NeighborGroup(symbol=buckets[k][0], lines=tuple(sorted(buckets[k][1]))) for k in ordered
     )
+
+
+def partition_neighbors(
+    items: Sequence[SymbolMatch],
+) -> tuple[list[SymbolMatch], list[SymbolMatch], list[SymbolMatch]]:
+    """Split neighbor symbols into `(code, tests, docs)` preserving input order."""
+    code: list[SymbolMatch] = []
+    tests: list[SymbolMatch] = []
+    docs: list[SymbolMatch] = []
+    for item in items:
+        if is_doc_path(item.file_path):
+            docs.append(item)
+        elif is_test_path(item.file_path):
+            tests.append(item)
+        else:
+            code.append(item)
+    return code, tests, docs
+
+
+def filter_by_caller_scope(items: Sequence[SymbolMatch], scope: CallerScope) -> list[SymbolMatch]:
+    """Filter neighbors to `'all'`, `'code'`, `'tests'`, or `'docs'`."""
+    if scope == "all":
+        return list(items)
+    code, tests, docs = partition_neighbors(items)
+    if scope == "code":
+        return code
+    if scope == "tests":
+        return tests
+    return docs
 
 
 def format_callsite_lines(lines: Sequence[int], *, max_shown: int = 5) -> str:
@@ -287,8 +325,30 @@ def _format_explore_neighbors(items: Sequence[SymbolMatch], *, callee: bool) -> 
     return ", ".join(parts)
 
 
+def _format_explore_callers_line(callers: Sequence[SymbolMatch]) -> str:
+    code_c, test_c, doc_c = partition_neighbors(callers)
+    extras: list[str] = []
+    if code_c:
+        primary = code_c
+        label = "callers (code)"
+        if test_c:
+            extras.append(f"+{len(group_neighbors(test_c))} tests")
+        if doc_c:
+            extras.append(f"+{len(group_neighbors(doc_c))} docs")
+    elif test_c:
+        primary = test_c
+        label = "callers (tests)"
+        if doc_c:
+            extras.append(f"+{len(group_neighbors(doc_c))} docs")
+    else:
+        primary = doc_c
+        label = "callers (docs)"
+    suffix = f" [{', '.join(extras)}]" if extras else ""
+    return f"{label}: {_format_explore_neighbors(primary, callee=False)}{suffix}"
+
+
 def format_explore_block(detail: NodeDetail) -> str:
-    """Render one symbol detail block for `explore_area` with separated def/callsite lines."""
+    """Render one symbol detail block for `explore_area` with code-first callers and FFI hops."""
     s = detail.symbol
     header = f"### {s.qualified_name} ({s.kind}) — `{s.file_path}:{s.start_line}-{s.end_line}`"
     lines = [header]
@@ -299,13 +359,18 @@ def format_explore_block(detail: NodeDetail) -> str:
     )
     if health:
         lines.append(f"health: {health}")
-    if detail.is_container and detail.members:
+    if detail.snippet:
+        lines.append(f"```\n{detail.snippet}\n```")
+    elif detail.is_container and detail.members:
         member_list = ", ".join(f"{m.name}:{m.start_line}" for m in detail.members[:15])
         lines.append(f"members: {member_list}")
-    elif detail.snippet:
-        lines.append(f"```\n{detail.snippet}\n```")
+    ffi_peers = [
+        n for n in (*detail.callers, *detail.callees) if n.edge_kind == EdgeKindType.FFI_BINDS.name
+    ]
+    if ffi_peers:
+        lines.append(f"ffi: {_format_explore_neighbors(ffi_peers, callee=True)}")
     if detail.callers:
-        lines.append(f"callers: {_format_explore_neighbors(detail.callers, callee=False)}")
+        lines.append(_format_explore_callers_line(detail.callers))
     if detail.callees:
         lines.append(f"callees: {_format_explore_neighbors(detail.callees, callee=True)}")
     return "\n".join(lines)

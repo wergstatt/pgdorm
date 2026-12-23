@@ -25,11 +25,13 @@ from pgdorm.codegraph._query._impact import HUB_FANIN_THRESHOLD, compute_impact,
 from pgdorm.codegraph._query._inspect import (
     codegraph_status,
     explore_area,
+    fetch_neighbor_sources,
     find_callees,
     find_callers,
     get_node,
     search_symbols,
 )
+from pgdorm.codegraph._query._outline import extract_callsite_snippet
 from pgdorm.codegraph._query._spans import FileSpan, merge_file_specs, parse_file_spec
 from pgdorm.codegraph._query._trace import (
     TraceDirection,
@@ -40,6 +42,7 @@ from pgdorm.codegraph._query._trace import (
 )
 from pgdorm.codegraph._query._types import (
     AffectedResult,
+    CallerScope,
     EscapeHatchRef,
     GraphStatus,
     ImpactResult,
@@ -51,6 +54,7 @@ from pgdorm.codegraph._query._types import (
     format_health_badges,
     group_neighbors,
     neighbor_label,
+    partition_neighbors,
 )
 from pgdorm.codegraph._query._viz import (
     DotEdge,
@@ -69,6 +73,7 @@ __all__ = [
     "HUB_FANIN_THRESHOLD",
     "AffectedResult",
     "AuditReport",
+    "CallerScope",
     "DotEdge",
     "DotNode",
     "DuplicateTableFinding",
@@ -102,6 +107,8 @@ __all__ = [
     "compute_impact",
     "ensure_fresh_sync",
     "explore_area",
+    "extract_callsite_snippet",
+    "fetch_neighbor_sources",
     "find_affected",
     "find_callees",
     "find_callers",
@@ -114,6 +121,7 @@ __all__ = [
     "merge_file_specs",
     "neighbor_label",
     "parse_file_spec",
+    "partition_neighbors",
     "render_codegraph_viz",
     "render_dot_graph",
     "render_svg_from_dot",

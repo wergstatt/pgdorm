@@ -23,10 +23,11 @@ from pgdorm.codegraph._query._types import (
     extract_rust_crate,
     is_doc_path,
     is_integration_test_path,
+    is_test_path,
     is_unit_test_path,
     kind_name,
 )
-from pgdorm.codegraph._schema import EdgeKindType, NodeKindType, SymbolNode
+from pgdorm.codegraph._schema import EdgeKindType, NodeKindType, SymbolEdge, SymbolNode
 from pgdorm.codegraph._sync import BASE_WORKSPACE, WorkspaceScope
 from pgdorm.query import select, with_
 from pgdorm.runtime import Pool
@@ -232,6 +233,74 @@ async def compute_impact(
     )
 
 
+_DEAD_CANDIDATE_KINDS: frozenset[str] = frozenset(
+    {NodeKindType.FUNCTION.name, NodeKindType.METHOD.name}
+)
+
+
+def _is_dead_candidate(sym: SymbolMatch) -> bool:
+    if sym.is_exported or sym.kind not in _DEAD_CANDIDATE_KINDS:
+        return False
+    if is_test_path(sym.file_path) or is_doc_path(sym.file_path):
+        return False
+    return not (sym.name.startswith("__") and sym.name.endswith("__"))
+
+
+async def _find_unreferenced_changed(
+    pool: Pool,
+    scope: ResolvedWorkspace,
+    candidates: Sequence[SymbolMatch],
+) -> tuple[SymbolMatch, ...]:
+    cand_map = {s.symbol_key: s for s in candidates if _is_dead_candidate(s)}
+    if not cand_map:
+        return ()
+    bundle = build_overlay_bundle(scope)
+    edges = bundle.edges
+    rows = await pool.all(
+        with_(
+            edges,
+            query=(
+                select(edges)
+                .columns(edges[SymbolEdge.target_key])
+                .where(
+                    edges[SymbolEdge.target_key].in_any(tuple(sorted(cand_map)))
+                    & edges[SymbolEdge.edge_kind_type_id].in_any(NEIGHBORHOOD_EDGE_IDS)
+                )
+                .distinct()
+            ),
+        )
+    )
+    referenced = {str(r[0]) for r in rows}
+    dead = [sym for key, sym in cand_map.items() if key not in referenced]
+    dead.sort(key=lambda s: (s.file_path, s.start_line, s.name))
+    return tuple(dead)
+
+
+def _build_suggested_commands(
+    changed_files: Sequence[str],
+    rust_crates: Sequence[str],
+    ffi_hops: Sequence[SymbolMatch],
+    unit_tests: Sequence[str],
+    integration_tests: Sequence[str],
+) -> tuple[str, ...]:
+    cmds: list[str] = [
+        f'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo test -p {crate}'
+        for crate in rust_crates
+        if crate != "pgdorm-py"
+    ]
+    rust_touched = any(f.startswith("crates/") for f in changed_files)
+    if rust_touched and (ffi_hops or unit_tests or integration_tests):
+        cmds.append('PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop')
+    if unit_tests:
+        cmds.append(f"uv run --no-sync pytest -q {' '.join(unit_tests[:15])}")
+    if integration_tests:
+        cmds.append(f"uv run --no-sync pytest -q {' '.join(integration_tests[:10])}")
+    py_changed = [f for f in changed_files if f.endswith((".py", ".pyi")) and not is_doc_path(f)]
+    if py_changed:
+        cmds.append(f"uv run --no-sync ruff check {' '.join(py_changed[:20])}")
+    return tuple(cmds)
+
+
 async def find_affected(
     pool: Pool,
     files: Sequence[str],
@@ -274,19 +343,32 @@ async def find_affected(
         )
     )
     by_file: dict[str, list[tuple[str, str, int, int]]] = {}
+    all_changed_keys: list[str] = []
     for r in rows:
-        fp = str(r[1])
-        by_file.setdefault(fp, []).append(
-            (str(r[0]), kind_name(int(str(r[2]))), int(str(r[3])), int(str(r[4])))
-        )
+        skey, fp, kind_s = str(r[0]), str(r[1]), kind_name(int(str(r[2])))
+        by_file.setdefault(fp, []).append((skey, kind_s, int(str(r[3])), int(str(r[4]))))
+        if kind_s in _DEAD_CANDIDATE_KINDS:
+            all_changed_keys.append(skey)
     seed_set: set[str] = set()
     for span in spans:
         seed_set.update(select_span_seeds(by_file.get(span.file_path, ()), span))
     seed_keys = tuple(sorted(seed_set))
+    hydrate_keys = tuple(sorted(seed_set | set(all_changed_keys)))
+    hydrated = await hydrate_symbols(pool, scope, hydrate_keys) if hydrate_keys else {}
+    changed_symbols = tuple(
+        sorted(
+            (hydrated[k] for k in seed_keys if k in hydrated),
+            key=lambda s: (s.file_path, s.start_line, s.name),
+        )
+    )
+    unreferenced = await _find_unreferenced_changed(
+        pool, scope, [hydrated[k] for k in all_changed_keys if k in hydrated]
+    )
     impacted, hub_damped = await _walk_impact(pool, scope, seed_keys, max_depth=max_depth)
     (rust_crates, _, ffi_hops, py_files, unit_tests, int_tests, docs, direct_unit, direct_int) = (
         _categorize_impact(impacted, seed_files=normalized)
     )
+    suggested = _build_suggested_commands(normalized, rust_crates, ffi_hops, unit_tests, int_tests)
     return AffectedResult(
         changed_files=normalized,
         rust_crates=rust_crates,
@@ -299,4 +381,7 @@ async def find_affected(
         hub_damped=hub_damped,
         direct_unit_tests=direct_unit,
         direct_integration_tests=direct_int,
+        changed_symbols=changed_symbols,
+        unreferenced_changed=unreferenced,
+        suggested_commands=suggested,
     )
