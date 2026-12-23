@@ -25,6 +25,7 @@ __all__ = [
     "JoinKind",
     "JsonMode",
     "LateralJoinKind",
+    "LexemeWeight",
     "OnCommit",
     "OnDelete",
     "PartitionStrategy",
@@ -49,6 +50,15 @@ class IndexMethod(StrEnum):
     GIST = "gist"
     BRIN = "brin"
     HASH = "hash"
+
+
+class LexemeWeight(StrEnum):
+    """PostgreSQL `setweight(tsvector, "char")` lexeme weight labels (`A` highest to `D` lowest)."""
+
+    A = "A"
+    B = "B"
+    C = "C"
+    D = "D"
 
 
 class AsofDirection(StrEnum):

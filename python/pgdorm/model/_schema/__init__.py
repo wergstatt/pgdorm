@@ -22,12 +22,14 @@ from pgdorm.model._schema._expr_builders_json import (
     phraseto_tsquery,
     plainto_tsquery,
     row_to_json,
+    setweight,
     table_row,
     to_jsonb,
     to_tsquery,
     to_tsvector,
     ts_rank,
     ts_rank_cd,
+    tsvector_concat,
     websearch_to_tsquery,
 )
 from pgdorm.model._schema._inspect import ConstraintKindArg, constraint_name, index_name
@@ -79,6 +81,7 @@ __all__ = [
     "required_extensions",
     "row_to_json",
     "setting",
+    "setweight",
     "table_row",
     "to_jsonb",
     "to_svg_erd",
@@ -86,6 +89,7 @@ __all__ = [
     "to_tsvector",
     "ts_rank",
     "ts_rank_cd",
+    "tsvector_concat",
     "tuple_",
     "websearch_to_tsquery",
 ]

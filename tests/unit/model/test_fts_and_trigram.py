@@ -165,6 +165,19 @@ def test_full_text_search_and_whole_row_helpers() -> None:
     assert "@@ $9" in q_fts.sql
     assert "TSQUERY" in q_fts.param_types
 
+    # Weighted FTS: setweight() and variadic tsvector_concat()
+    weighted = pg.tsvector_concat(
+        pg.setweight(pg.to_tsvector(GuestReview.title, config="english"), "A"),
+        pg.setweight(pg.to_tsvector(GuestReview.body, config="english"), pg.enums.LexemeWeight.B),
+        pg.setweight(pg.to_tsvector(pg.lit("dorm"), config="simple"), "D"),
+    )
+    q_w = pg.compile(pg.select(GuestReview).columns(weighted))
+    assert 'setweight(to_tsvector(cast($1 AS REGCONFIG), title), cast($2 AS "char"))' in q_w.sql
+    assert "tsvector_concat(tsvector_concat(" in q_w.sql
+    for bad_weight in ("E", "a", "", 1):
+        with pytest.raises(ValueError, match=r"setweight\(\) weight must be"):
+            pg.setweight(search_vec, bad_weight)  # ty: ignore[invalid-argument-type]
+
     # Whole-row references on Table and aliased Table + expression argument
     rev = GuestReview.alias("r")
     q_row = pg.compile(
@@ -338,6 +351,8 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
         pg.to_tsvector(sub_str, config="english"),
         pg.ts_rank(pg.to_tsvector(sub_str), "elephant"),
         pg.ts_rank_cd(pg.to_tsvector(sub_str), "elephant"),
+        pg.setweight(pg.to_tsvector(sub_str), "A"),
+        pg.tsvector_concat(pg.to_tsvector(sub_str), pg.to_tsvector(sub_str)),
         pg.row_to_json(sub_str),
         pg.to_jsonb(sub_str),
         pg.extract(ExtractField.EPOCH, sub_ts),

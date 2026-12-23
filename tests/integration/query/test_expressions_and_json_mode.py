@@ -254,6 +254,19 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
     assert fts_rows[0][1] > 0.0
     assert fts_rows[0][2] > 0.0
 
+    # Weighted full-text search: setweight() + tsvector_concat() ranks title ('A') above body ('D')
+    weighted_vec = pg.tsvector_concat(
+        pg.setweight(pg.to_tsvector(GuestReview.title, config="english"), "A"),
+        pg.setweight(pg.to_tsvector(GuestReview.body, config="english"), pg.enums.LexemeWeight.D),
+    )
+    weighted_rows = await dorm_db.all(
+        pg.select(GuestReview)
+        .columns(GuestReview.title, pg.ts_rank(weighted_vec, q_ts))
+        .where(weighted_vec.ts_match(q_ts))
+    )
+    assert len(weighted_rows) == 1
+    assert weighted_rows[0][1] > fts_rows[0][1]
+
     # Whole-row references: row_to_json(Table) & to_jsonb(alias)
     d_alias = Guest.alias("d")
     whole_row = await dorm_db.one(

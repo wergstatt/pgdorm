@@ -14,9 +14,11 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
+from typing import Literal
 from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.enums import LexemeWeight
 from pgdorm.model._expr import (
     Expr,
     ExprArg,
@@ -132,8 +134,54 @@ def _fts_expr(fn: str, arg: ExprArg, config: str | None, pg_type: str = "tsquery
     )
 
 
+_VALID_LEXEME_WEIGHTS: frozenset[str] = frozenset(w.value for w in LexemeWeight)
+
+
 def to_tsvector(document: ExprArg, *, config: str | None = None) -> Expr[str]:
     return _fts_expr("to_tsvector", document, config, pg_type="tsvector")
+
+
+def setweight(
+    vector: ExprArg,
+    weight: LexemeWeight | Literal["A", "B", "C", "D"],
+) -> Expr[str]:
+    """Assign PostgreSQL FTS lexeme weight (`'A'`..`'D'`) to a `tsvector` expression."""
+    raw_weight = weight.value if isinstance(weight, LexemeWeight) else weight
+    if not isinstance(raw_weight, str) or raw_weight not in _VALID_LEXEME_WEIGHTS:
+        raise ValueError(
+            f"setweight() weight must be 'A', 'B', 'C', or 'D' (or LexemeWeight), got {weight!r}"
+        )
+    vec_r = _to_rust_arg(vector)
+    weight_r = RustExpr.cast(RustExpr.param(raw_weight, "text"), '"char"')
+    return _make_expr(
+        RustExpr.func("setweight", [vec_r, weight_r]),
+        vector,
+        pg_type="tsvector",
+        recompile=lambda sp: RustExpr.func(
+            "setweight", [_resolve_rust_sp(vector, sp, vec_r), weight_r]
+        ),
+    )
+
+
+def _concat_two_tsvectors(left: ExprArg, right: ExprArg) -> Expr[str]:
+    l_r, r_r = _to_rust_arg(left), _to_rust_arg(right)
+    return _make_expr(
+        RustExpr.func("tsvector_concat", [l_r, r_r]),
+        left,
+        right,
+        pg_type="tsvector",
+        recompile=lambda sp: RustExpr.func(
+            "tsvector_concat", [_resolve_rust_sp(left, sp, l_r), _resolve_rust_sp(right, sp, r_r)]
+        ),
+    )
+
+
+def tsvector_concat(first: ExprArg, second: ExprArg, *rest: ExprArg) -> Expr[str]:
+    """Concatenate two or more `tsvector` expressions via `tsvector_concat(...)`."""
+    acc = _concat_two_tsvectors(first, second)
+    for nxt in rest:
+        acc = _concat_two_tsvectors(acc, nxt)
+    return acc
 
 
 def to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]:

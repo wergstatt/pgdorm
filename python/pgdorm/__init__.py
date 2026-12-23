@@ -111,6 +111,7 @@ from pgdorm.model import (
     rows_between,
     self_fk,
     setting,
+    setweight,
     table_row,
     to_jsonb,
     to_svg_erd,
@@ -118,6 +119,7 @@ from pgdorm.model import (
     to_tsvector,
     ts_rank,
     ts_rank_cd,
+    tsvector_concat,
     updated_at,
     uuidv4,
     uuidv7,
@@ -260,11 +262,11 @@ __all__ = [
     "old", "or_", "param", "partition_key", "percent_rank", "percentile_cont", "percentile_disc",
     "phraseto_tsquery", "pk", "plainto_tsquery", "prepare", "public_id", "range_between", "rank",
     "recursive_cte", "rollup", "row_number", "row_to_json", "rows_between", "select",
-    "select_expr", "select_from_func", "self_fk", "session_user", "setting",
+    "select_expr", "select_from_func", "self_fk", "session_user", "setting", "setweight",
     "string_agg", "subquery", "sum", "table_row", "to_jsonb", "to_svg_erd",
     "to_tsquery", "to_tsvector", "truncate", "ts_headline", "ts_rank",
-    "ts_rank_cd", "tuple_", "union", "union_all", "unnest", "update", "updated_at", "uuidv4",
-    "uuidv7", "websearch_to_tsquery", "with_", "xmax", "xmin",
+    "ts_rank_cd", "tsvector_concat", "tuple_", "union", "union_all", "unnest", "update",
+    "updated_at", "uuidv4", "uuidv7", "websearch_to_tsquery", "with_", "xmax", "xmin",
 ]
 # fmt: on
 __version__ = _engine_version()
