@@ -280,25 +280,25 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB)
     [(got_huge,)] = await dorm_db.all(pg.select_expr(pg.lit(huge, pg_type="numeric")))
     assert got_huge == huge
 
-    [(got_nan,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("NaN"), "numeric")))
+    [(got_nan,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("NaN"), Decimal)))
     assert isinstance(got_nan, Decimal)
     assert got_nan.is_nan()
 
-    [(got_pinf,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("Infinity"), "numeric")))
+    [(got_pinf,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("Infinity"), Decimal)))
     assert got_pinf == Decimal("Infinity")
 
-    [(got_ninf,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("-Infinity"), "numeric")))
+    [(got_ninf,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("-Infinity"), Decimal)))
     assert got_ninf == Decimal("-Infinity")
 
     # PostgreSQL DATE / TIMESTAMP / TIMESTAMPTZ 'infinity' and '-infinity' round-trip losslessly
     [(d_pos, d_neg, ts_pos, ts_neg, tz_pos, tz_neg)] = await dorm_db.all(
         pg.select_expr(
-            pg.cast(pg.lit("infinity"), "date"),
-            pg.cast(pg.lit("-infinity"), "date"),
-            pg.cast(pg.lit("infinity"), "timestamp"),
-            pg.cast(pg.lit("-infinity"), "timestamp"),
-            pg.cast(pg.lit("infinity"), "timestamptz"),
-            pg.cast(pg.lit("-infinity"), "timestamptz"),
+            pg.cast(pg.lit("infinity"), date),
+            pg.cast(pg.lit("-infinity"), date),
+            pg.cast(pg.lit("infinity"), pg.Timestamp),
+            pg.cast(pg.lit("-infinity"), pg.Timestamp),
+            pg.cast(pg.lit("infinity"), datetime),
+            pg.cast(pg.lit("-infinity"), datetime),
         )
     )
     assert d_pos is pg.enums.PgInfinity.POSITIVE
@@ -470,7 +470,7 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert hydrated_col == [("mixed",)]
     raw_stored = await pg_db.all(
         pg.select(ExtendedCodecRow)
-        .columns(pg.cast(ExtendedCodecRow.decorated, "text"))
+        .columns(pg.cast(ExtendedCodecRow.decorated, str))
         .where(ExtendedCodecRow.decorated == "mixed")
     )
     assert raw_stored == [("MIXED",)]
@@ -501,7 +501,7 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert updated_null.decorated is None
 
     # Cold + warm SELECT of unknown/extension OID (`point`, `macaddr`) uses per-column text fallback
-    q_point = pg.select_expr(pg.cast(pg.lit("(1,2)"), "custom:point"))
+    q_point = pg.select_expr(pg.cast(pg.lit("(1,2)"), "custom:point", returns=str))
     [(pt_cold,)] = await pg_db.all(q_point)
     [(pt_warm,)] = await pg_db.all(q_point)
     assert pt_cold == "(1,2)"

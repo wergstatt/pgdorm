@@ -182,6 +182,7 @@ def check_pyright_surface() -> None:
         ),
     )
     assert_type(win_flt, pg.Expr[float | None])
+    assert_type(pg.sum(Member.bonus), pg.Expr[int | Decimal | None])
 
     # Distribution window functions: percent_rank() and cume_dist()
     pr = pg.percent_rank().over(

@@ -204,8 +204,8 @@ def test_tsvector_type_annotations_compile_in_ddl() -> None:
 
 
 def test_ltree_expression_operators_compile_cleanly() -> None:
-    path = pg.cast(GuestReview.title, "ltree")
-    other = pg.cast(pg.lit("Top.Science"), "ltree")
+    path = pg.cast(GuestReview.title, "ltree", returns=str)
+    other = pg.cast(pg.lit("Top.Science"), "ltree", returns=str)
     q = pg.compile(
         pg.select(GuestReview)
         .columns(
@@ -233,7 +233,7 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
         pg.select(DoorEvent).columns(
             (DoorEvent.door_event_id + 1500) // 2,
             7 // DoorEvent.door_event_id,
-            DoorEvent.door_event_id // pg.param("div_i"),
+            DoorEvent.door_event_id // pg.param("div_i", int),
             DoorEvent.tariff_eur // 2,
             DoorEvent.tariff_eur // Decimal("2.5"),
             Decimal(10) // DoorEvent.door_event_id,
@@ -374,9 +374,11 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
 
 
 def test_jsonb_query_operators_and_typed_literals() -> None:
+    from pgdorm import typing as pgt
+
     p_key = pg.param("k", str)
-    p_obj = pg.param("obj")
-    p_keys = pg.param("keys")
+    p_obj = pgt.UntypedParamRef(name="obj")
+    p_keys = pg.param("keys", list[str])
 
     q = pg.compile(
         pg.select(MemberProfile)
@@ -428,15 +430,19 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
             pg.lit("english", pg_type=RegConfig),
             pg.lit("[1,2]", pg_type=CustomType("vector(2)")),
             pg.cast("english", RegConfig),
-            pg.cast("[1,2]", CustomType("vector(2)")),
             pg.cast("[1,2]", CustomType("vector(2)"), returns=str),
-            MemberProfile.prefs.json_text("theme").cast(CustomType("citext")),
+            MemberProfile.prefs.json_text("theme").cast(CustomType("citext"), returns=str),
         )
     )
     assert q_lits.param_types[:5] == ("INTEGER", "TEXT[]", "INTEGER", "REGCONFIG", "vector(2)")
     assert "AS REGCONFIG" in q_lits.sql
     assert "AS vector(2)" in q_lits.sql
     assert "AS citext" in q_lits.sql
+
+    with pytest.raises(pg.QueryBuildError, match="requires returns="):
+        pg.cast("[1,2]", CustomType("vector(2)"))  # ty: ignore[invalid-type-form]
+    with pytest.raises(pg.QueryBuildError, match="requires returns="):
+        MemberProfile.prefs.json_text("theme").cast(CustomType("citext"))  # ty: ignore[invalid-type-form]
 
     with pytest.raises(ValueError, match="Multiple indexes match"):
         pg.index_name(MemberProfile, MemberProfile.prefs)

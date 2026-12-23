@@ -377,14 +377,6 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
         self,
         options: TxOptions | None = None,
         *,
-        read_only: Literal[True],
-    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
-
-    @overload
-    def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
         read_only: Literal[False] = False,
     ) -> AbstractAsyncContextManager[Transaction]: ...
 

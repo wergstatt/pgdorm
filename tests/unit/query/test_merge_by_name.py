@@ -266,7 +266,7 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
     bad_array_src = pg.select(Room).columns(
         Room.dormitory_id,
         Room.number,
-        pg.cast(pg.lit([1, 2]), "int8[]").alias("amenities"),
+        pg.cast(pg.lit([1, 2]), list[int]).alias("amenities"),
     )
     with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
         pg.merge(Room).using(bad_array_src).on(Room.dormitory_id, Room.number).when_matched_update(

@@ -279,18 +279,6 @@ def resolve_listen(
     return names, build_payload_decoder(into)
 
 
-@overload
-def build_payload_decoder(into: None) -> Callable[[str], str]: ...
-
-
-@overload
-def build_payload_decoder[T](into: type[T]) -> Callable[[str], T]: ...
-
-
-@overload
-def build_payload_decoder(into: object) -> Callable[[str], object]: ...
-
-
 def build_payload_decoder(into: object) -> Callable[[str], object]:
     """Build a lazy decoder turning raw PostgreSQL `NOTIFY` text payloads into `T`."""
     if into is None or into is str:

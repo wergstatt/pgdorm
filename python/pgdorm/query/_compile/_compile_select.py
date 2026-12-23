@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import assert_never, overload
+from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr
 from pgdorm.model import (
@@ -246,17 +246,7 @@ def not_exists[RetT](sub: Select[RetT]) -> Expr[bool]:
     )
 
 
-@overload
-def subquery[T: PgValue](
-    sub: Select[tuple[T]], *, pg_type: str | None = None
-) -> Expr[T | None]: ...
-
-
-@overload
-def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgValue]: ...
-
-
-def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ExprBase:
+def subquery[T: PgValue](sub: Select[tuple[T]], *, pg_type: str | None = None) -> Expr[T | None]:
     if not isinstance(sub, Select):
         raise TypeError(f"pg.subquery() requires a Select query, got {type(sub).__name__}")
     if pg_type is None:

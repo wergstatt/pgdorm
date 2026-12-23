@@ -261,11 +261,7 @@ class Select(SelectClausesMixin, _SetOpChainMixin, ReadQuery[_RetT_co]):
 
 
 @overload
-def select[T: Table](table: type[T]) -> Select[T]: ...
-
-
-@overload
-def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
+def select[T: Table | TypeTable](table: type[T]) -> Select[T]: ...
 
 
 @overload
@@ -336,15 +332,8 @@ def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[
 class FuncSelect(Select[_RetT_co]):
     """`SELECT ... FROM func(...) AS alias` query with typed `.col(...)` column handles."""
 
-    @overload
-    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
-
-    @overload
-    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
-
-    def col[R: PgValue](
-        self, col_name: str, _py_type: type[R] | None = None
-    ) -> NamedExpr[R] | NamedExpr[PgValue]:
+    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]:
+        del py_type
         if not isinstance(col_name, str) or not col_name.strip():
             raise QueryBuildError("select_from_func().col(...) requires a non-empty column name")
         assert isinstance(self._source, FuncSource)

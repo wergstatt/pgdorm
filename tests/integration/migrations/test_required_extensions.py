@@ -242,7 +242,7 @@ async def test_registry_extensions_index_storage_params_and_apply_ddl_sequence(
     assert "pg_trgm" in await _installed(fresh_pool)
     assert (await app.check_drift(fresh_pool)).in_sync
 
-    # apply_ddl accepts a Sequence[MigrationOp] directly and rejects non-ops with TypeError.
+    # apply_ddl accepts variadic MigrationOp args and rejects non-ops with TypeError.
     tuned_idx = pgm.IndexSnapshot(
         name="ix_region_name_ff80",
         columns=("name",),
@@ -251,10 +251,8 @@ async def test_registry_extensions_index_storage_params_and_apply_ddl_sequence(
     )
     ddl_plan = await pgm.apply_ddl(
         fresh_pool,
-        [
-            pgm.CreateIndex(table="region", index=tuned_idx),
-            pgm.AnalyzeTable(table="region"),
-        ],
+        pgm.CreateIndex(table="region", index=tuned_idx),
+        pgm.AnalyzeTable(table="region"),
         schema="core",
         online=False,
     )
@@ -262,7 +260,7 @@ async def test_registry_extensions_index_storage_params_and_apply_ddl_sequence(
     assert "WITH (fillfactor = 80)" in (ddl_plan.steps[0].sql or "")
 
     with pytest.raises(TypeError, match="apply_ddl"):
-        await pgm.apply_ddl(fresh_pool, "not_a_migration_op")  # ty: ignore[no-matching-overload]
+        await pgm.apply_ddl(fresh_pool, "not_a_migration_op")  # ty: ignore[invalid-argument-type]
 
     # Live introspection reads pg_class.reloptions into IndexSnapshot.storage_params.
     live = await pgm.introspect_schema(fresh_pool, "core")

@@ -252,6 +252,7 @@ async def _exercise_sequence_and_currval_side_effects(pg_db: TestDB) -> None:
     seq_reg = pg.cast(
         pg.func("pg_get_serial_sequence", pg.lit("desk.guest"), pg.lit("guest_id")),
         "regclass",
+        returns=str,
     )
     # 1. nextval(): must advance by EXACTLY 2 across 2 matching rows (never 4).
     (seq_before,) = await pg_db.one(pg.select_expr(pg.func("nextval", seq_reg)))
@@ -383,6 +384,7 @@ async def _exercise_wcte_skip_locked_and_volatile_udf(
     seq_reg = pg.cast(
         pg.func("pg_get_serial_sequence", pg.lit("desk.guest"), pg.lit("guest_id")),
         "regclass",
+        returns=str,
     )
     (ticket_before,) = await pg_db.one(pg.select_expr(pg.func("nextval", seq_reg)))
     assert isinstance(ticket_before, int)

@@ -18,7 +18,6 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import overload
 from uuid import UUID
 from weakref import WeakKeyDictionary
 
@@ -178,24 +177,6 @@ def unwrap_scalar_row(row: object) -> object:
     if not isinstance(row, tuple) or len(row) != 1:
         raise scalar_shape_error(row)
     return row[0]
-
-
-@overload
-def build_insert_stmt[T: Table](
-    row: T | Create[T], *, into: None = None, tag: str | None = None
-) -> Returning[T]: ...
-
-
-@overload
-def build_insert_stmt[T: Table, OutT](
-    row: T | Create[T], *, into: type[OutT], tag: str | None = None
-) -> Returning[OutT]: ...
-
-
-@overload
-def build_insert_stmt[T: Table, OutT](
-    row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
-) -> Returning[T] | Returning[OutT]: ...
 
 
 def build_insert_stmt[T: Table, OutT](

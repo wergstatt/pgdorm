@@ -196,11 +196,11 @@ def _build_update_many[T: Table](
         column_arrays=col_arrays,
     )
     eq_preds = [
-        Expr[bool](RustExpr.binary(k_col._rust_col(), "=", src.col(k_col.name)._rust))
+        Expr[bool](RustExpr.binary(k_col._rust_col(), "=", src._named_col(k_col.name)._rust))
         for k_col in key_cols
     ]
     pred = and_(eq_preds[0], *eq_preds[1:])
-    set_map = {f_col.name: src.col(f_col.name) for f_col in field_cols}
+    set_map = {f_col.name: src._named_col(f_col.name) for f_col in field_cols}
     return Update(_table=table).from_(src).where(pred).set(**set_map)
 
 

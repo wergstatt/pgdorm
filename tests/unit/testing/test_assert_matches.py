@@ -380,7 +380,7 @@ def test_instance_of_matcher_types_unions_tuples_and_nested_fields() -> None:
         instance_of(int, 1, a=2)  # ty: ignore[no-matching-overload]
     for bad_spec in ("not_a_type", (), (int, "bad"), int | list[int]):
         with pytest.raises(TypeError, match="requires a type, union of types, or non-empty tuple"):
-            instance_of(bad_spec)  # ty: ignore[no-matching-overload]
+            instance_of(bad_spec)  # ty: ignore[invalid-argument-type]
 
 
 def test_unordered_each_has_length_and_comparisons() -> None:

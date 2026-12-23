@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import overload
 
 from pgdorm.migrate._catalog import (
     CrossBoundaryFk,
@@ -103,29 +102,9 @@ def _build_scope(
     return scope, managed
 
 
-@overload
-async def apply_ddl(
-    conn: Pool | Transaction,
-    ops: Sequence[MigrationOp],
-    /,
-    *,
-    schema: str | None = None,
-    online: bool = True,
-) -> MigrationPlan: ...
-
-
-@overload
 async def apply_ddl(
     conn: Pool | Transaction,
     *ops: MigrationOp,
-    schema: str | None = None,
-    online: bool = True,
-) -> MigrationPlan: ...
-
-
-async def apply_ddl(
-    conn: Pool | Transaction,
-    *ops: MigrationOp | Sequence[MigrationOp],
     schema: str | None = None,
     online: bool = True,
 ) -> MigrationPlan:

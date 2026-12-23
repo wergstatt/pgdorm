@@ -60,7 +60,7 @@ class EvolvedRls:
                 pg.Policy(
                     name="front_desk_note_dorm_iso",
                     using=(
-                        pg.cast(cls.dormitory_id, "TEXT")
+                        pg.cast(cls.dormitory_id, str)
                         == pg.func("current_setting", "app.dormitory_id", True)
                     ),
                 ),
@@ -82,7 +82,7 @@ M_RLS = pgm.Migration(
             table=FrontDeskNote,
             name="front_desk_note_dorm_iso",
             using=(
-                pg.cast(FrontDeskNote.dormitory_id, "TEXT")
+                pg.cast(FrontDeskNote.dormitory_id, str)
                 == pg.func("current_setting", "app.dormitory_id", True)
             ),
         ),

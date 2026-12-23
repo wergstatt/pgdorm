@@ -16,7 +16,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 def test_typed_expr_positive_inference() -> None:
     p_name = pg.param("name", str)
-    p_any = pg.param("any_val")
+    p_any = pgt.UntypedParamRef(name="any_val")
     p_ids = pg.param("ids", list[int])
     assert_type(p_name, pgt.ParamRef[str])
     assert_type(p_any, pgt.UntypedParamRef)
@@ -229,4 +229,4 @@ def test_col_hash_and_expr_param_rhs() -> None:
 
     # Untyped param on untyped Expr RHS raises TypeError
     with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
-        _ = pg.func("abs", Guest.peanut_points) == pg.param("target")
+        _ = pg.func("abs", Guest.peanut_points) == pgt.UntypedParamRef(name="target")

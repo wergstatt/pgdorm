@@ -2,7 +2,7 @@
 
 import importlib
 import inspect
-from typing import get_overloads
+from typing import get_args, get_overloads
 
 import pytest
 
@@ -207,7 +207,7 @@ def test_pk_shortcut_overloads_narrow_to_pg_key_value() -> None:
             for ov in overloads
             if param_name in inspect.signature(ov).parameters
         ]
-        assert pg_key_value in pk_anns, (
+        assert any(ann == pg_key_value or pg_key_value in get_args(ann) for ann in pk_anns), (
             f"{cls.__name__}.{method_name}({param_name}) must use PgKeyValue, got {pk_anns!r}"
         )
 

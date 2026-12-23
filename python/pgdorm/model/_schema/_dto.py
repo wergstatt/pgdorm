@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from enum import Enum
-from typing import Self, cast, get_args, overload
+from typing import Self, cast, get_args
 from weakref import WeakKeyDictionary
 
 from pgdorm.model._expr import (
@@ -11,7 +11,6 @@ from pgdorm.model._expr import (
 )
 from pgdorm.model._fields import (
     Col,
-    ColBase,
     DiscriminatedRootInfo,
     PydanticCoreSchema,
     PydanticSchemaHandler,
@@ -267,13 +266,7 @@ class Patch[T: Table = Table](_DtoBase[T]):
     def dirty_mask(self) -> int:
         return self._dirty_mask
 
-    @overload
-    def set(self, column: ColBase, value: UnsetType) -> Self: ...
-
-    @overload
-    def set[V: PgValue](self, column: Col[V], value: V | UnsetType) -> Self: ...
-
-    def set(self, column: ColBase, value: PgValue | UnsetType) -> Self:
+    def set[V](self, column: Col[V], value: V | UnsetType) -> Self:
         if not any(id(base) == id(column.owner) for base in self._target.__mro__):
             raise TypeError(
                 f"Column {column.owner.__name__}.{column.name} does not belong to "
@@ -290,10 +283,15 @@ class Patch[T: Table = Table](_DtoBase[T]):
                 f"Patch[{self._target.__name__}]: column {column.name!r} is NOT NULL and cannot "
                 "be set to None"
             )
+        # typing-boundary: unbounded Col[V] value stored in heterogeneous _values dict
         next_vals = {**self._values, column.name: value}
         mask = self._dirty_mask | (1 << self._ordinals[column.name])
         return self._from_validated(  # ty: ignore[invalid-explicit-return]
-            self._target, self._fields, self._ordinals, next_vals, mask
+            self._target,
+            self._fields,
+            self._ordinals,
+            next_vals,  # ty: ignore[invalid-argument-type]
+            mask,
         )
 
     def get[V: PgValue](self, column: Col[V]) -> V | UnsetType:

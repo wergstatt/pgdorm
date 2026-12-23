@@ -88,7 +88,7 @@ async def test_short_circuit_case_coalesce_nullif_div_by_zero(dorm_db: TestDB) -
         rows = await dorm_db.all(
             pg.select(Guest).columns(
                 pg.coalesce(Guest.guest_id, pg.lit(100) / Guest.peanut_points),
-                pg.coalesce(Guest.phone, (pg.lit(100) / Guest.peanut_points).cast("text")),
+                pg.coalesce(Guest.phone, (pg.lit(100) / Guest.peanut_points).cast(str)),
             )
         )
     assert len(rows) == 1
@@ -136,7 +136,7 @@ async def test_short_circuit_and_inside_case_condition_div_by_zero(dorm_db: Test
     div_case = pg.case(
         (
             (Guest.peanut_points != 0)
-            & (pg.coalesce(Guest.phone, (pg.lit(100) / Guest.peanut_points).cast("text")) == "x"),
+            & (pg.coalesce(Guest.phone, (pg.lit(100) / Guest.peanut_points).cast(str)) == "x"),
             pg.lit(1),
         ),
         else_=pg.lit(0),

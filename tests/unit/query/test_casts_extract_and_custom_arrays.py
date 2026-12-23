@@ -42,10 +42,12 @@ def test_expr_in_any_and_param_slot() -> None:
     q_slot = pg.compile(pg.select(Dormitory).where(expr.in_any(p)))
     assert "= ANY($2)" in q_slot.sql
 
+    from pgdorm import typing as pgt
+
     untyped_expr = pg.func("coalesce", Dormitory.name, "x")
     assert "= ANY($2)" in pg.compile(pg.select(Dormitory).where(untyped_expr.in_any(["a"]))).sql
     with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
-        untyped_expr.in_any(pg.param("p"))
+        untyped_expr.in_any(pgt.UntypedParamRef(name="p"))
 
 
 def test_custom_type_array_paths_and_cast() -> None:
@@ -58,7 +60,7 @@ def test_custom_type_array_paths_and_cast() -> None:
     q_ins = compile_stmt(pg.insert_many(TaskRun, [TaskRun(dag_id="d1", state="queued")]))
     assert "cast($2 AS task_state[])" in q_ins.sql
 
-    cast_expr = pg.cast(TaskRun.dag_id, "task_state")
+    cast_expr = pg.cast(TaskRun.dag_id, "task_state", returns=str)
     assert cast_expr._pg_type == "task_state"
     q_cast = compile_stmt(pg.select(TaskRun).columns(cast_expr.alias("s")))
     assert "cast(dag_id AS task_state)" in q_cast.sql
@@ -94,7 +96,9 @@ def test_extract_and_common_sql_cast_spellings() -> None:
         ("real", "REAL"),
         ("character varying", "TEXT"),
     ):
-        q_cast = pg.compile(pg.select(Dormitory).columns(pg.cast(Dormitory.dormitory_id, spelling)))
+        q_cast = pg.compile(
+            pg.select(Dormitory).columns(pg.cast(Dormitory.dormitory_id, spelling, returns=str))
+        )
         assert f"cast(dormitory_id AS {expected_sql})" in q_cast.sql
 
 
@@ -107,7 +111,7 @@ def test_compile_time_result_formats_and_numrange_tsrange_resolution() -> None:
     assert compile_stmt(
         pg.select(TaskRun).columns(
             TaskRun.task_run_id,
-            pg.cast(TaskRun.dag_id, "custom:task_state").alias("s"),
+            pg.cast(TaskRun.dag_id, "custom:task_state", returns=str).alias("s"),
         )
     ).result_formats == [1, 0]
     assert compile_stmt(pg.union(pg.select(TaskRun), pg.select(TaskRun))).result_formats == [
@@ -126,7 +130,7 @@ def test_compile_time_result_formats_and_numrange_tsrange_resolution() -> None:
         ins_no_ret.returning(TaskRun.task_run_id, TaskRun.state)
     ).result_formats == [1, 0]
     assert compile_stmt(
-        ins_no_ret.returning(pg.cast(TaskRun.dag_id, "custom:task_state").alias("s"))
+        ins_no_ret.returning(pg.cast(TaskRun.dag_id, "custom:task_state", returns=str).alias("s"))
     ).result_formats == [0]
     assert compile_stmt(
         pg.with_(

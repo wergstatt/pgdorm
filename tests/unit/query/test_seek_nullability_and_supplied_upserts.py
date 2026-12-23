@@ -313,9 +313,9 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
     assert "FROM rev_cte" in cte_sql
     assert "guest_review_id" in cte_sql
     with pytest.raises(pg.QueryBuildError, match="non-empty column name"):
-        cte.col("   ")
+        cte.col("   ", int)
     with pytest.raises(pg.QueryBuildError, match="does not project column"):
-        cte.col("missing_col")
+        cte.col("missing_col", int)
 
 
 def test_resolve_field_post_handles_aliases_newtypes_intervals_and_any() -> None:

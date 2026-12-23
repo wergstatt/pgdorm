@@ -132,14 +132,14 @@ async def test_ltree_operators_live_execution(pg_db: TestDB) -> None:
             )
         ],
     )
-    root = pg.cast(pg.lit("Top.Science"), "ltree")
-    leaf = pg.cast(pg.lit("Top.Science.Astronomy"), "ltree")
+    root = pg.cast(pg.lit("Top.Science"), "ltree", returns=str)
+    leaf = pg.cast(pg.lit("Top.Science.Astronomy"), "ltree", returns=str)
     anc, desc, matched, joined = await pg_db.one(
         pg.select_expr(
             root.ltree_ancestor_of("Top.Science.Astronomy"),
             leaf.ltree_descendant_of("Top.Science"),
             leaf.ltree_match("*.Science.*"),
-            pg.cast(root.ltree_concat("Physics"), "text"),
+            pg.cast(root.ltree_concat("Physics"), str),
         )
     )
     assert anc is True

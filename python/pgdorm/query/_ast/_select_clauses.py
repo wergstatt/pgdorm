@@ -200,7 +200,7 @@ class SelectClausesMixin(JoinSugarMixin):
         self,
         target: CteTarget,
         *,
-        on: BoolPredicate,
+        on: BoolPredicate | Sequence[tuple[CteJoinCol, CteJoinCol]],
         kind: JoinKind = JoinKind.INNER,
     ) -> Self: ...
 
@@ -219,15 +219,6 @@ class SelectClausesMixin(JoinSugarMixin):
         left: CteJoinKey,
         right: CteJoinKey,
         *,
-        kind: JoinKind = JoinKind.INNER,
-    ) -> Self: ...
-
-    @overload
-    def join_cte(
-        self,
-        target: CteTarget,
-        *,
-        on: Sequence[tuple[CteJoinCol, CteJoinCol]],
         kind: JoinKind = JoinKind.INNER,
     ) -> Self: ...
 

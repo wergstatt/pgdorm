@@ -195,33 +195,13 @@ def _expr_pg_type(item: object) -> str | None:
     return None
 
 
-@overload
-def func[R: PgValue](
-    name: str,
-    *args: ExprArg,
-    pg_type: str | None = None,
-    order_by: OrderByArg = (),
-    returns: type[R],
-) -> Expr[R]: ...
-
-
-@overload
-def func(
-    name: str,
-    *args: ExprArg,
-    pg_type: str | None = None,
-    order_by: OrderByArg = (),
-    returns: None = None,
-) -> Expr[PgValue]: ...
-
-
-def func[R: PgValue](
+def func[R: PgValue = PgValue](
     name: str,
     *args: ExprArg,
     pg_type: str | None = None,
     order_by: OrderByArg = (),
     returns: type[R] | None = None,
-) -> Expr[R] | Expr[PgValue]:
+) -> Expr[R]:
     """Call any PostgreSQL function with typed `Col`/`Expr`/parameter arguments."""
     _ = returns
     return build_func_expr(
@@ -251,12 +231,6 @@ def cast[R: PgValue](
 
 
 @overload
-def cast(
-    value: ColBase | ExprBase | PgValue, pg_type: str | CustomType, *, returns: None = None
-) -> Expr[PgValue]: ...
-
-
-@overload
 def cast[R: PgValue](value: ColBase | ExprBase | PgValue, pg_type: TypeForm[R]) -> Expr[R]: ...
 
 
@@ -265,7 +239,7 @@ def cast[R: PgValue](
     pg_type: str | CustomType | TypeFormLike,
     *,
     returns: type[R] | None = None,
-) -> Expr[R] | Expr[PgValue]:
+) -> Expr[R]:
     """Emit a typed PostgreSQL `cast(expr AS pg_type)` expression."""
     sql_ty = _resolve_cast_pg_type(pg_type, has_returns=returns is not None)
     return _unary_expr(

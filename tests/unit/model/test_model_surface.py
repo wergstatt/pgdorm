@@ -68,7 +68,7 @@ def test_column_descriptors_and_operators() -> None:
     with pytest.raises(TypeError, match=r"Comparing .* != None is forbidden"):
         _ = Guest.phone != None  # noqa: E711 — tests TypeError guardrail on != None
     with pytest.raises(ValueError, match="param name must be non-empty"):
-        pg.param("   ")
+        pg.param("   ", str)
 
 
 def test_expr_operators_coercion_ordering_and_filters() -> None:
@@ -81,9 +81,11 @@ def test_expr_operators_coercion_ordering_and_filters() -> None:
     assert pg.lit(now)._pg_type == "timestamptz"
     assert pg.lit(b"raw")._pg_type == "bytea"
 
+    from pgdorm import typing as pgt
+
     # Untyped / typed param slots in function args
     typed_p = pg.param("lim", int)
-    untyped_p = pg.param("raw")
+    untyped_p = pgt.UntypedParamRef(name="raw")
     fn_typed = pg.func("coalesce", Guest.guest_id, typed_p)
     assert fn_typed is not None
     with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
@@ -520,4 +522,4 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
     )
     assert "RETURNING" in pg.compile(upd_ret).sql
     with pytest.raises(TypeError, match="requires a Select"):
-        pg.subquery("not-a-select")  # ty: ignore[no-matching-overload]
+        pg.subquery("not-a-select")  # ty: ignore[invalid-argument-type]

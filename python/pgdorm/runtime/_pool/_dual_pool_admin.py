@@ -53,20 +53,11 @@ class _DualPoolDirectMixin:
     ) -> AbstractAsyncContextManager[Listener[T]]: ...
 
     @overload
-    def listen(
+    def listen[T = str](
         self,
         channel: str,
         *extra_channels: str,
-        into: None = None,
-        auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[str]]: ...
-
-    @overload
-    def listen[T](
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: type[T],
+        into: type[T] | None = None,
         auto_reconnect: bool = False,
     ) -> AbstractAsyncContextManager[Listener[T]]: ...
 

@@ -61,27 +61,7 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table](
         self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-
-    @overload
-    def update[T: Table, OutT](
-        self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> PipeHandle[OutT]: ...
-
-    @overload
-    def update[T: Table](
-        self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -92,7 +72,7 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table, OutT](
         self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -134,33 +114,30 @@ class Pipeline(ReadPipeline):
         return self.add(build_update_stmt(target, patch, by=by, into=into, tag=tag))
 
     @overload
-    def delete[T: Table](
-        self, target: T, /, *, into: None = None, tag: str | None = None
-    ) -> PipeHandle[ResultRow]: ...
-
-    @overload
-    def delete[T: Table, OutT](
-        self, target: T, /, *, into: type[OutT], tag: str | None = None
+    def delete[T: Table, OutT = ResultRow](
+        self, target: T, /, *, into: type[OutT] | None = None, tag: str | None = None
     ) -> PipeHandle[OutT]: ...
 
     @overload
-    def delete[T: Table](
-        self, target: type[T], pk_value: PgKeyValue, /, *, into: None = None, tag: str | None = None
-    ) -> PipeHandle[ResultRow]: ...
-
-    @overload
-    def delete[T: Table, OutT](
-        self, target: type[T], pk_value: PgKeyValue, /, *, into: type[OutT], tag: str | None = None
+    def delete[T: Table, OutT = ResultRow](
+        self,
+        target: type[T],
+        pk_value: PgKeyValue,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
     ) -> PipeHandle[OutT]: ...
 
     @overload
-    def delete[T: Table, V](
-        self, target: BoundCol[T, V], value: V, /, *, into: None = None, tag: str | None = None
-    ) -> PipeHandle[ResultRow]: ...
-
-    @overload
-    def delete[T: Table, V, OutT](
-        self, target: BoundCol[T, V], value: V, /, *, into: type[OutT], tag: str | None = None
+    def delete[T: Table, V, OutT = ResultRow](
+        self,
+        target: BoundCol[T, V],
+        value: V,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
     ) -> PipeHandle[OutT]: ...
 
     def delete(

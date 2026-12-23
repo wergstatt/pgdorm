@@ -38,16 +38,8 @@ class _CteColMixin:
     def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]:
         return resolve_projected_col_ref(f"CTE {self.name!r}", self.name, self._projected_cols, key)
 
-    @overload
-    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
-
-    @overload
-    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
-
-    def col[R: PgValue](
-        self, col_name: str, py_type: type[R] | None = None
-    ) -> NamedExpr[R] | NamedExpr[PgValue]:
-        """Reference a projected CTE column by string name (with optional static return type)."""
+    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]:
+        """Reference a projected CTE column by string name with explicit static return type."""
         del py_type
         if not isinstance(col_name, str) or not col_name.strip():
             raise QueryBuildError(f"CTE {self.name!r}.col(...) requires a non-empty column name")

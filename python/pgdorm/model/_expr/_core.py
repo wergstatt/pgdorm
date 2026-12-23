@@ -46,10 +46,13 @@ class _NoColOrigin:
 
 
 def _resolve_cast_pg_type(target: str | CustomType | TypeFormLike, *, has_returns: bool) -> str:
-    if isinstance(target, str):
-        return target
-    if isinstance(target, CustomType):
-        return validate_pg_type_name(target.pg_type)
+    if isinstance(target, (str, CustomType)):
+        if not has_returns:
+            raise QueryBuildError(
+                "cast(..., str | CustomType) requires returns=<PythonType>; "
+                "or pass a Python type directly (e.g. cast(expr, str))"
+            )
+        return target if isinstance(target, str) else validate_pg_type_name(target.pg_type)
     if has_returns:
         raise QueryBuildError(
             "cast(PythonType) infers the return type automatically; do not pass returns="

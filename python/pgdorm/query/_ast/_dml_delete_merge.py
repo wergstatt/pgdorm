@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import cast, overload
+from typing import cast
 
 from pgdorm.model import (
     AnyTable,
@@ -102,13 +102,9 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
         # typing-boundary: dataclasses.replace preserves SourceT; retype phantom SourceT -> S
         return cast(Merge[TargetT, S], replace(self, _source=source))
 
-    @overload
-    def using[S: Table](self, source: type[S]) -> Merge[TargetT, S]: ...
-
-    @overload
-    def using(self, source: Select[QueryRow] | CteTarget) -> Merge[TargetT, Table]: ...
-
-    def using(self, source: type[Table] | Select[QueryRow] | CteTarget) -> Merge[TargetT, Table]:
+    def using[S: Table = Table](
+        self, source: type[S] | Select[QueryRow] | CteTarget
+    ) -> Merge[TargetT, S]:
         if isinstance(source, Select):
             return self._with_source(MergeSelectSource(stmt=source))
         if (

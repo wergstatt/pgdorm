@@ -366,22 +366,10 @@ def _try_resolve_param_type(
         raise
 
 
-@overload
-def param[T](name: str, py_type: TypeForm[T], *, pg_type: str | None = None) -> ParamRef[T]: ...
-
-
-@overload
-def param(name: str, py_type: None = None, *, pg_type: str | None = None) -> UntypedParamRef: ...
-
-
-def param(
-    name: str, py_type: TypeFormLike | None = None, *, pg_type: str | None = None
-) -> ParamRefBase:
+def param[T](name: str, py_type: TypeForm[T], *, pg_type: str | None = None) -> ParamRef[T]:
     """Declare a named parameter placeholder for compile-once / bind-many queries (E7)."""
     if not name.strip():
         raise ValueError("param name must be non-empty")
-    if py_type is None:
-        return UntypedParamRef(name=name, pg_type=pg_type)
     resolved = _try_resolve_param_type(py_type, allow_unknown=pg_type is not None)
     if resolved is None:
         return ParamRef(name=name, pg_type=pg_type)

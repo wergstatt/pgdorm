@@ -198,7 +198,7 @@ def test_rls_op_dependency_ordering() -> None:
     pol_using_new_col = pgm.CreatePolicy(
         table=Dormitory,
         name="p_new_col",
-        using=pg.cast(pg.func("current_setting", "app.tag", True), "text") == Dormitory.name,
+        using=pg.cast(pg.func("current_setting", "app.tag", True), str) == Dormitory.name,
         cmd=PolicyCmd.SELECT,
     )
     add_and_pol = pgm.order_ops_by_dependencies((pol_using_new_col, add_col), schema="core")

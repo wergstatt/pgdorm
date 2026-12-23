@@ -14,7 +14,7 @@ from pgdorm.model import (
     Table,
     UnsetType,
 )
-from pgdorm.query._clauses._funcs import excluded
+from pgdorm.query._clauses._funcs import _excluded_raw
 from pgdorm.query._clauses._projection import pg_type_family
 from pgdorm.query._clauses._select_cols import (
     CurrvalRef,
@@ -171,7 +171,7 @@ def auto_conflict_sets(
         exclude, table.__pg_columns__, "on_conflict_do_update"
     )
     return {
-        name: excluded(c)
+        name: _excluded_raw(c)
         for name in table.__pg_column_order__
         if name not in skip
         and (present_cols is None or name in present_cols)
@@ -200,7 +200,7 @@ def apply_explicit_conflict_sets(
                 raise QueryBuildError(
                     f"Unknown column {c.name!r} in update_cols for {table.__name__}"
                 )
-            merged[c.name] = excluded(c)
+            merged[c.name] = _excluded_raw(c)
             explicit.add(c.name)
     explicit |= merge_assignments(table, assignments, merged)
     if unknown := sorted(set(sets) - set(table.__pg_columns__)):

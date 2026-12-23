@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import ClassVar, Protocol, overload, runtime_checkable
+from typing import ClassVar, Protocol, runtime_checkable
 
 from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.enums import JoinKind
@@ -83,13 +83,7 @@ class UnnestSource:
             RustExpr.column("ord", self.alias), pg_type="int8", col_ref=(self.alias, "ord")
         )
 
-    @overload
-    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
-
-    @overload
-    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
-
-    def _named_col(self, col_name: str) -> NamedExpr[PgValue]:
+    def _named_col[R = PgValue](self, col_name: str) -> NamedExpr[R]:
         pg_type = (
             "int8"
             if col_name == "ord"
@@ -101,9 +95,8 @@ class UnnestSource:
             col_ref=(self.alias, col_name),
         )
 
-    def col[R: PgValue](
-        self, col_name: str, _py_type: type[R] | None = None
-    ) -> NamedExpr[R] | NamedExpr[PgValue]:
+    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]:
+        del py_type
         if col_name != "ord" and col_name not in self.columns:
             raise QueryBuildError(
                 f"Unknown column {col_name!r} on UnnestSource {self.alias!r}; "
@@ -166,15 +159,7 @@ class CteTarget(Protocol):
 
     def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]: ...
 
-    @overload
     def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
-
-    @overload
-    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
-
-    def col[R: PgValue](
-        self, col_name: str, py_type: type[R] | None = None
-    ) -> NamedExpr[R] | NamedExpr[PgValue]: ...
 
 
 class JoinLintError(QueryBuildError):

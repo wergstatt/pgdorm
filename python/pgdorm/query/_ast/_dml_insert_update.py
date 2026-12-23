@@ -244,14 +244,6 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
         return self.set(**patch.to_dict())
 
 
-@overload
-def insert[T: Table](target: type[T]) -> Insert[T]: ...
-
-
-@overload
-def insert[T: Table](target: T | Create[T]) -> Insert[T]: ...
-
-
 def insert[T: Table](target: type[T] | T | Create[T]) -> Insert[T]:
     if isinstance(target, Create):
         tbl: type[T] = target.target
@@ -306,14 +298,6 @@ def insert_many[T: Table](
     exclude: Sequence[ColBase | str] = (),
 ) -> InsertMany[T]:
     return _build_insert_many(table, instances, by_name=by_name, exclude=exclude)
-
-
-@overload
-def update[T: Table](target: type[T]) -> Update[T]: ...
-
-
-@overload
-def update[T: Table](target: Patch[T]) -> Update[T]: ...
 
 
 def update[T: Table](target: type[T] | Patch[T]) -> Update[T]:

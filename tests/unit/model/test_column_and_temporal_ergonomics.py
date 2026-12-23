@@ -289,7 +289,8 @@ def test_extension_toolkit_custom_index_ops_and_registry_extensions() -> None:
             VectorDoc.embedding.op(L2_DIST, sub_expr),
             VectorDoc.embedding.op(L2_DIST, "[0,0,0,0,0,0,0,0]") < 0.5,
             VectorDoc.bounds.op(
-                GEO_OVERLAP, pg.cast("POLYGON((0 0,1 0,1 1,0 0))", "geometry(Polygon, 4326)")
+                GEO_OVERLAP,
+                pg.cast("POLYGON((0 0,1 0,1 1,0 0))", "geometry(Polygon, 4326)", returns=str),
             ),
         )
         .where(VectorDoc.bounds.op(GEO_OVERLAP, "POLYGON((0 0,1 0,1 1,0 0))"))

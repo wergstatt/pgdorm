@@ -210,6 +210,7 @@ async def test_pipeline_mixed_probed_and_unprobeable_select_does_not_fail_read_o
         seq_reg = pg.cast(
             pg.func("pg_get_serial_sequence", pg.lit("desk.guest"), pg.lit("guest_id")),
             "regclass",
+            returns=str,
         )
         second = pg.select_expr(pg.func("nextval", seq_reg).alias("v")).tag("safety.mixed_nextval")
 

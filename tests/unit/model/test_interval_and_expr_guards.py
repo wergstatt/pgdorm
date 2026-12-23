@@ -286,7 +286,7 @@ def test_array_mutation_methods_sql_params_and_guards() -> None:
         Room.amenities.array_append(Guest.first_name)
         .array_prepend(Guest.last_name.collate("C"))
         .array_cat(Room.amenities)
-        .array_cat(Room.amenities.array_remove(pg.param("drop_tag")))
+        .array_cat(Room.amenities.array_remove(pg.param("drop_tag", str)))
     )
     assert chained._pg_type == "text[]"
     q_chain = pg.compile(
@@ -296,11 +296,11 @@ def test_array_mutation_methods_sql_params_and_guards() -> None:
     assert "array_prepend(" in q_chain.sql
     assert "array_remove(" in q_chain.sql
 
-    # Prepared query with typed & untyped param slots.
+    # Prepared query with typed param slots.
     prep = pg.prepare(
         pg.update(Room)
-        .where(Room.room_id == pg.param("rid"))
-        .set(amenities=Room.amenities.array_cat(pg.param("extra")))
+        .where(Room.room_id == pg.param("rid", int))
+        .set(amenities=Room.amenities.array_cat(pg.param("extra", list[str])))
     )
     assert "array_cat(amenities, $1)" in prep.sql
 
@@ -318,10 +318,12 @@ def test_array_mutation_methods_sql_params_and_guards() -> None:
     assert "array_append(" in pg.compile(pg.select_expr(untyped.array_append("x"))).sql
     assert "array_cat(" in pg.compile(pg.select_expr(untyped.array_cat(["a"]))).sql
     assert "array_cat(" in pg.compile(pg.select_expr(untyped.array_cat([]))).sql
+    from pgdorm import typing as pgt
+
     with pytest.raises(TypeError, match="explicit Python or PG type"):
-        untyped.array_append(pg.param("p"))
+        untyped.array_append(pgt.UntypedParamRef(name="p"))
     with pytest.raises(TypeError, match="explicit Python or PG type"):
-        untyped.array_cat(pg.param("p"))
+        untyped.array_cat(pgt.UntypedParamRef(name="p"))
 
     # Guardrails: non-array column, NULL operands, bare str in array_cat, Setting operands.
     with pytest.raises(TypeError, match="requires an array expression"):
@@ -353,7 +355,7 @@ def test_pep750_template_helpers_sql_escaping_and_guards() -> None:
     none_val: str | None = None
     mixed = pg.concat_template(
         t"tier={LoyaltyTierType.GOLD};pts={Guest.peanut_points + 1};"
-        t"tag={pg.param('tag')};opt={none_val};n={42}"
+        t"tag={pg.param('tag', str)};opt={none_val};n={42}"
     )
     q_mixed = pg.compile(pg.select(Guest).columns(mixed))
     assert "concat(" in q_mixed.sql

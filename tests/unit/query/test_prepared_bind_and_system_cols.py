@@ -5,6 +5,7 @@ from typing import cast
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.model import Box, Point
 from tests.test_support.dorm import Dormitory, Email, Guest, Region
 from tests.test_support.model_fixtures import AuditTag, ClickPayload, MemberProfile, ProfilePrefs
@@ -20,7 +21,7 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
     pq_str = pg.prepare(pg.select(Guest).where(Guest.email == pg.param("e", str)))
     assert pq_str.bind("BOB@HERD.ORG")._compile_bound(search_path=None).params == ("bob@herd.org",)
 
-    pq_untyped = pg.prepare(pg.select(Guest).where(Guest.email == pg.param("e")))
+    pq_untyped = pg.prepare(pg.select(Guest).where(Guest.email == pgt.UntypedParamRef(name="e")))
     assert pq_untyped.bind(e="CAROL@HERD.ORG")._compile_bound(search_path=None).params == (
         "carol@herd.org",
     )
@@ -50,14 +51,14 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
 
     # between, aggregate filter + alias, coalesce, case, tuple_, and nested EXISTS subquery
     pq_between = pg.prepare(
-        pg.select(Guest).where(Guest.email.between(pg.param("lo"), pg.param("hi")))
+        pg.select(Guest).where(Guest.email.between(pg.param("lo", str), pg.param("hi", str)))
     )
     assert pq_between.bind(lo="A@HERD.ORG", hi="Z@HERD.ORG")._compile_bound(
         search_path=None
     ).params == ("a@herd.org", "z@herd.org")
 
     pq_agg = pg.prepare(
-        pg.select(Guest).columns(pg.count().filter(Guest.email == pg.param("e")).alias("cnt"))
+        pg.select(Guest).columns(pg.count().filter(Guest.email == pg.param("e", str)).alias("cnt"))
     )
     assert pq_agg.bind(e="FILT@HERD.ORG")._compile_bound(search_path=None).params == (
         "filt@herd.org",
@@ -65,7 +66,9 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
 
     pq_sub = pg.prepare(
         pg.select(Region).where(
-            pg.exists(pg.select(Guest).where(Guest.email == pg.param("e"))).alias("has_g").is_true()
+            pg.exists(pg.select(Guest).where(Guest.email == pg.param("e", str)))
+            .alias("has_g")
+            .is_true()
         )
     )
     assert pq_sub.bind(e="SUB@HERD.ORG")._compile_bound(search_path=None).params[0] == (
@@ -100,7 +103,7 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
     pq_cast = pg.prepare(
         pg.select(Guest).columns(
             Guest.guest_id,
-            pg.cast(pg.param("e", Email), "text").alias("e_txt"),
+            pg.cast(pg.param("e", Email), str).alias("e_txt"),
         )
     )
     assert pq_cast.bind(e="PROJ@HERD.ORG")._compile_bound(search_path=None).params == (
@@ -189,7 +192,7 @@ def test_prepared_dml_jsonb_and_geom_binders() -> None:
     # UPDATE .set(kw=...) and .set(Col.to(...)) with TypeDecorator and plain columns
     pq_upd_kw = pg.prepare(
         pg.update(Guest)
-        .set(email=pg.param("e"), first_name=pg.param("fn"))
+        .set(email=pg.param("e", str), first_name=pg.param("fn", str))
         .where(Guest.guest_id == pg.param("gid", int))
     )
     assert pq_upd_kw.bind(e="UPD@HERD.ORG", fn="Alice", gid=7)._compile_bound(
@@ -209,8 +212,8 @@ def test_prepared_dml_jsonb_and_geom_binders() -> None:
     # INSERT kwargs, INSERT lambda Model(...), and ON CONFLICT DO UPDATE
     pq_ins_kw = pg.prepare(
         pg.insert(Guest)
-        .values(first_name=pg.param("fn"), last_name="Herd", email=pg.param("e"))
-        .on_conflict_do_update(Guest.email, email=pg.param("e2"))
+        .values(first_name=pg.param("fn", str), last_name="Herd", email=pg.param("e", str))
+        .on_conflict_do_update(Guest.email, email=pg.param("e2", str))
     )
     ins_kw_params = (
         pq_ins_kw.bind(fn="Ada", e="INS@HERD.ORG", e2="UPS@HERD.ORG")
@@ -234,9 +237,9 @@ def test_prepared_dml_jsonb_and_geom_binders() -> None:
     pq_jsonb_sel = pg.prepare(
         pg.select(MemberProfile).where(
             (MemberProfile.prefs == pg.param("p", ProfilePrefs))
-            & (MemberProfile.prefs.json_text(pg.param("k")) == "dark")
+            & (MemberProfile.prefs.json_text(pg.param("k", str)) == "dark")
             & MemberProfile.prefs.json_contains(pg.param("p_sub", ProfilePrefs))
-            & MemberProfile.prefs.json_contains(pg.param("raw"))
+            & MemberProfile.prefs.json_contains(pgt.UntypedParamRef(name="raw"))
         )
     )
     bound_jsonb = pq_jsonb_sel.bind(
@@ -265,7 +268,7 @@ def test_prepared_dml_jsonb_and_geom_binders() -> None:
 
     pq_jsonb_upd = pg.prepare(
         pg.update(MemberProfile)
-        .set(prefs=pg.param("p"))
+        .set(prefs=pg.param("p", ProfilePrefs))
         .where(MemberProfile.member_profile_id == pg.param("mid", int))
     )
     assert pq_jsonb_upd.bind(p=prefs, mid=1)._compile_bound(search_path=None).params == (

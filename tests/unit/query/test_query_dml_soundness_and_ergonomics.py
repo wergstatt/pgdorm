@@ -81,18 +81,18 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
 
     # pg.subquery unified with pg.scalar's guards & pg_type inference
     with pytest.raises(TypeError, match=r"pg\.subquery\(\) requires a Select"):
-        pg.subquery("not-a-select")  # ty: ignore[no-matching-overload]
+        pg.subquery("not-a-select")  # ty: ignore[invalid-argument-type]
     sq_col = pg.subquery(pg.select(Guest).columns(Guest.guest_id))
     assert_type(sq_col, pg.Expr[int | None])
     assert sq_col._pg_type == "int8"
     sq_expr = pg.subquery(pg.select(Guest).columns(pg.count()))
     assert_type(sq_expr, pg.Expr[int | None])
     assert sq_expr._pg_type == "int8"
-    sq_multi = pg.subquery(pg.select(Guest).columns(Guest.guest_id, pg.count()))
+    sq_multi = pg.subquery(pg.select(Guest).columns(Guest.guest_id, pg.count()))  # ty: ignore[invalid-argument-type]
     assert sq_multi._pg_type is None
     sq_explicit = pg.subquery(pg.select(Guest).columns(Guest.guest_id), pg_type="int4")
     assert sq_explicit._pg_type == "int4"
-    sq_tbl = pg.subquery(pg.select(Guest))
+    sq_tbl = pg.subquery(pg.select(Guest))  # ty: ignore[invalid-argument-type]
     assert sq_tbl._pg_type is None
 
     # Select.having(*predicates) None-skipping + Executable.fold
@@ -131,7 +131,9 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     c4 = Guest.email.cast(Annotated[str, pg.CustomType(pg_type="citext")])
     assert "cast(email AS citext)" in pg.compile(pg.select(Guest).columns(c4)).sql
     with pytest.raises(pg.QueryBuildError, match="do not pass returns="):
-        Guest.peanut_points.cast(Decimal, returns=Decimal)  # ty: ignore[no-matching-overload]
+        Guest.peanut_points.cast(Decimal, returns=Decimal)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pg.QueryBuildError, match="requires returns="):
+        Guest.peanut_points.cast("text")  # ty: ignore[unresolved-reference]
 
     # List-free & auto-ASC window / aggregate ordering
     w_single = pg.row_number().over(partition_by=Charge.booking_id, order_by=Charge.amount)

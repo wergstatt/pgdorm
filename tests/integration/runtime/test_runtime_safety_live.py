@@ -332,7 +332,7 @@ async def test_interval_infinity_floored_mod_like_upsert_copy_replace_and_fork_g
     assert td_row.iv == timedelta(days=2, microseconds=500)
 
     # 2. PostgreSQL 'infinity' rejected on plain datetime, accepted on datetime | PgInfinity.
-    inf_expr = pg.lit("infinity").cast("timestamptz").alias("ts")
+    inf_expr = pg.lit("infinity").cast(datetime).alias("ts")
     with pytest.raises(ValueError, match="infinity"):
         await dorm_db.one(pg.select_expr(inf_expr).into(_PlainDatetimeDto))
     inf_row = await dorm_db.one(pg.select_expr(inf_expr).into(_InfDatetimeDto))

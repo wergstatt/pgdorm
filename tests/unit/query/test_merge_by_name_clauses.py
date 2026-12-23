@@ -184,4 +184,4 @@ def test_merge_using_rejects_unsupported_sources_eagerly(
             rf"got {expected_type}"
         ),
     ):
-        pg.merge(Guest).using(bad_source)  # ty: ignore[no-matching-overload]
+        pg.merge(Guest).using(bad_source)  # ty: ignore[invalid-argument-type]

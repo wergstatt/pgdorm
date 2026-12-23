@@ -106,8 +106,8 @@ def test_unnest_from_join_read_query_and_constant_shape() -> None:
     u2 = pg.unnest(id=[10, 20, 30, 40], label=["x", "y", "z", "w"])
     assert isinstance(u1, UnnestSource)
 
-    sel1 = pg.select(u1).columns(u1.col("id"), u1.label, u1.ord)
-    sel2 = pg.select(u2).columns(u2.col("id"), u2.label, u2.ord)
+    sel1 = pg.select(u1).columns(u1.col("id", int), u1.label, u1.ord)
+    sel2 = pg.select(u2).columns(u2.col("id", int), u2.label, u2.ord)
     assert isinstance(sel1, ReadQuery)
 
     c1 = pg.compile(sel1)
@@ -119,8 +119,8 @@ def test_unnest_from_join_read_query_and_constant_shape() -> None:
     aliased = u1.as_("batch")
     joined = pg.compile(
         pg.select(Room)
-        .left_join(aliased, on=Room.room_id == aliased.col("id"))
-        .columns(Room.number, aliased.col("label"), aliased.ord)
+        .left_join(aliased, on=Room.room_id == aliased.col("id", int))
+        .columns(Room.number, aliased.col("label", str), aliased.ord)
     )
     assert "LEFT JOIN unnest($1, $2) WITH ORDINALITY AS batch(id, label, ord) ON" in joined.sql
 
@@ -134,7 +134,7 @@ def test_unnest_validation_errors() -> None:
         pg.unnest(id=[1, 2], name=["a"])
     u = pg.unnest(id=[1])
     with pytest.raises(QueryBuildError, match="Unknown column"):
-        u.col("missing")
+        u.col("missing", int)
     with pytest.raises(QueryBuildError, match="non-empty alias"):
         u.as_("   ")
     with pytest.raises(QueryBuildError, match="requires on="):

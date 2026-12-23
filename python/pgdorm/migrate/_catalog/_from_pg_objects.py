@@ -256,7 +256,7 @@ async def _introspect_roles_and_grants(
         h_ns_privs = (
             pipe.add(
                 select(PgNamespaceAcl)
-                .columns(PgNamespaceAcl.nspname, cast(PgNamespaceAcl.nspacl, "text[]"))
+                .columns(PgNamespaceAcl.nspname, cast(PgNamespaceAcl.nspacl, list[str]))
                 .where(PgNamespaceAcl.nspname.in_any(schema_list))
             )
             if schema_list
@@ -326,7 +326,7 @@ async def _introspect_roles_and_grants(
                 .columns(
                     PgNamespace.nspname,
                     PgDefaultAcl.defaclobjtype,
-                    cast(PgDefaultAcl.defaclacl, "text[]"),
+                    cast(PgDefaultAcl.defaclacl, list[str]),
                 )
                 .join(PgNamespace)
                 .where(PgNamespace.nspname.in_any(schema_list))

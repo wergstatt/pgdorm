@@ -26,7 +26,7 @@ from tests.test_support.external_fk_fixtures import (
 )
 from tests.unit.query.test_query_compile import _CTE_REGION, _REG_ALIAS
 
-_CAST_EXPR = Region.name.cast("text")
+_CAST_EXPR = Region.name.cast(str)
 _BAD_DELETE: Any = pg.delete(Region).where(Region.region_id == 1)
 _WRONG_PATCH: Any = pg.Patch(Dormitory, name="x")
 _BAD_CTE_AS_TBL: Any = _CTE_REGION

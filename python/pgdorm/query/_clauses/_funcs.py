@@ -42,15 +42,11 @@ class GroupBySpec:
     sets: tuple[tuple[RustExpr, ...], ...]
 
 
-@overload
-def excluded[T: PgValue](col: Col[T]) -> Expr[T]: ...
+def _excluded_raw(col: ColBase) -> Expr[PgValue]:
+    return Expr(RustExpr.excluded(col.name), pg_type=col.pg_type)
 
 
-@overload
-def excluded(col: ColBase) -> Expr[PgValue]: ...
-
-
-def excluded(col: ColBase) -> ExprBase:
+def excluded[T](col: Col[T]) -> Expr[T]:
     """Reference the proposed `EXCLUDED.<col>` row inside `ON CONFLICT DO UPDATE` (E3)."""
     return Expr(RustExpr.excluded(col.name), pg_type=col.pg_type)
 
@@ -86,7 +82,7 @@ _SUM_RESULT_TYPES: frozendict[str, str] = frozendict(
 
 @overload
 def sum(
-    col: Col[Decimal] | Expr[Decimal],
+    col: Col[Decimal] | Expr[Decimal] | Col[Decimal | None] | Expr[Decimal | None],
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
@@ -95,7 +91,7 @@ def sum(
 
 @overload
 def sum(
-    col: Col[int] | Expr[int],
+    col: Col[int] | Expr[int] | Col[int | None] | Expr[int | None],
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
@@ -104,20 +100,11 @@ def sum(
 
 @overload
 def sum(
-    col: Col[float] | Expr[float],
+    col: Col[float] | Expr[float] | Col[float | None] | Expr[float | None],
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
 ) -> Expr[float | None]: ...
-
-
-@overload
-def sum(
-    col: ColBase | ExprBase,
-    *,
-    distinct: bool = False,
-    filter: BoolPredicate | None = None,
-) -> Expr[PgValue]: ...
 
 
 def sum(

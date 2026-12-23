@@ -197,9 +197,9 @@ class Pool(_WriteExecutor, ReadPool):
                 lit("relname"),
                 lit(table.__pg_table__),
                 lit("relpages"),
-                sql_cast(lit(int(relpages)), "int4"),
+                sql_cast(lit(int(relpages)), "int4", returns=int),
                 lit("reltuples"),
-                sql_cast(lit(float(reltuples)), "float4"),
+                sql_cast(lit(float(reltuples)), "float4", returns=float),
             )
         )
         await self._rust.execute_compiled(self._compile(stmt))
@@ -283,41 +283,6 @@ class Pool(_WriteExecutor, ReadPool):
             search_path=self._search_path,
         )
 
-    @overload
-    def listen[T](
-        self,
-        channel: Channel[T],
-        *,
-        auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[T]]: ...
-
-    @overload
-    def listen(
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: None = None,
-        auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[str]]: ...
-
-    @overload
-    def listen[T](
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: type[T],
-        auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[T]]: ...
-
-    @overload
-    def listen(
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: object,
-        auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[object]]: ...
-
     @asynccontextmanager
     async def _open_listen(
         self,
@@ -333,6 +298,32 @@ class Pool(_WriteExecutor, ReadPool):
             yield listener
         finally:
             await listener.close()
+
+    @overload
+    def listen[T](
+        self,
+        channel: Channel[T],
+        *,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+
+    @overload
+    def listen[T = str](
+        self,
+        channel: str,
+        *extra_channels: str,
+        into: type[T] | None = None,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+
+    @overload
+    def listen(
+        self,
+        channel: str,
+        *extra_channels: str,
+        into: object,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[object]]: ...
 
     def listen(
         self,
@@ -354,15 +345,6 @@ class Pool(_WriteExecutor, ReadPool):
         options: ExplainOptions = _DEFAULT_EXPLAIN_OPTIONS,
     ) -> ExplainPlan:
         return await self._exec_explain(stmt, options)
-
-    @overload
-    def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: Literal[True],
-        role: Role | None = None,
-    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
 
     @overload
     def transaction(

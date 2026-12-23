@@ -25,7 +25,7 @@ pytestmark = pytest.mark.integration
 async def test_extreme_pg_date_rejects_out_of_python_range_without_wraparound(
     pg_db: TestDB,
 ) -> None:
-    stmt = pg.select_expr(pg.cast(pg.lit("586541-04-11"), "date").alias("d"))
+    stmt = pg.select_expr(pg.cast(pg.lit("586541-04-11"), date).alias("d"))
 
     with pytest.raises(ValueError, match="out of"):
         await pg_db.one(stmt)
@@ -36,7 +36,7 @@ async def test_extreme_pg_date_rejects_out_of_python_range_without_wraparound(
 
 
 async def test_unknown_oid_binary_fallback_inside_transaction_and_json(pg_db: TestDB) -> None:
-    q_mac = pg.select_expr(pg.cast(pg.lit("41:42:43:44:45:46"), "macaddr").alias("m"))
+    q_mac = pg.select_expr(pg.cast(pg.lit("41:42:43:44:45:46"), "macaddr", returns=str).alias("m"))
     q_tsv = pg.select_expr(pg.func("to_tsvector", pg.lit("hello world")).alias("t"))
 
     async with pg_db.transaction() as tx:
@@ -70,19 +70,19 @@ async def test_time_column_rejects_timezone_aware_time(pg_db: TestDB) -> None:
 
 
 async def test_interval_month_and_year_semantics_preserved(pg_db: TestDB) -> None:
-    row = await pg_db.one(pg.select_expr(pg.cast(pg.lit("1 year"), "interval")))
+    row = await pg_db.one(pg.select_expr(pg.cast(pg.lit("1 year"), pg.Interval)))
     assert row[0] != timedelta(days=360)
 
 
 async def test_json_client_vs_server_parity_for_naive_timestamp_and_bc_date(
     pg_db: TestDB,
 ) -> None:
-    q_ts = pg.select_expr(pg.cast(pg.lit("2025-06-15 12:00:00"), "timestamp").alias("ts"))
+    q_ts = pg.select_expr(pg.cast(pg.lit("2025-06-15 12:00:00"), pg.Timestamp).alias("ts"))
     ts_client = json.loads(await pg_db.json_one(q_ts, mode=JsonMode.CLIENT))
     ts_server = json.loads(await pg_db.json_one(q_ts, mode=JsonMode.SERVER))
     assert ts_client == ts_server
 
-    q_bc = pg.select_expr(pg.cast(pg.lit("0001-01-01 BC"), "date").alias("d"))
+    q_bc = pg.select_expr(pg.cast(pg.lit("0001-01-01 BC"), date).alias("d"))
     bc_client = json.loads(await pg_db.json_one(q_bc, mode=JsonMode.CLIENT))
     bc_server = json.loads(await pg_db.json_one(q_bc, mode=JsonMode.SERVER))
     assert bc_client == bc_server
@@ -116,7 +116,7 @@ async def test_ddl_daterange_with_pg_infinity_emits_infinity_literal(pg_db: Test
 
 
 async def test_time_24h_and_interval_infinity_boundary_vectors(pg_db: TestDB) -> None:
-    q_time24 = pg.select_expr(pg.cast(pg.lit("24:00:00"), "time").alias("t"))
+    q_time24 = pg.select_expr(pg.cast(pg.lit("24:00:00"), time).alias("t"))
     with pytest.raises(ValueError, match="out of Python time range"):
         await pg_db.one(q_time24)
 
@@ -124,8 +124,8 @@ async def test_time_24h_and_interval_infinity_boundary_vectors(pg_db: TestDB) ->
     assert t24_client["t"] == "24:00:00.000000"
 
     q_iv_inf = pg.select_expr(
-        pg.cast(pg.lit("infinity"), "interval").alias("pos"),
-        pg.cast(pg.lit("-infinity"), "interval").alias("neg"),
+        pg.cast(pg.lit("infinity"), pg.Interval).alias("pos"),
+        pg.cast(pg.lit("-infinity"), pg.Interval).alias("neg"),
     )
     iv_pos, iv_neg = await pg_db.one(q_iv_inf)
     assert iv_pos is PgInfinity.POSITIVE

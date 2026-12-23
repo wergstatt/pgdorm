@@ -34,7 +34,7 @@ async def test_live_prepared_type_decorator_select_update_and_insert(dorm_db: Te
 
     pq_ins = pg.prepare(
         pg.insert(Guest)
-        .values(first_name="Prep", last_name="Guest", email=pg.param("e"))
+        .values(first_name="Prep", last_name="Guest", email=pg.param("e", str))
         .returning(Guest)
     )
     created = await dorm_db.one(pq_ins.bind(e="PREP.ONE@HERD.ORG"))
@@ -57,8 +57,8 @@ async def test_live_prepared_type_decorator_select_update_and_insert(dorm_db: Te
 
     pq_upd = pg.prepare(
         pg.update(Guest)
-        .set(email=pg.param("new_e"))
-        .where(Guest.email == pg.param("old_e"))
+        .set(email=pg.param("new_e", str))
+        .where(Guest.email == pg.param("old_e", str))
         .returning(Guest)
     )
     updated = await dorm_db.one(
@@ -91,7 +91,7 @@ async def test_live_prepared_jsonb_insert_select_and_update(pg_db: TestDB) -> No
     pq_sel = pg.prepare(
         pg.select(MemberProfile).where(
             (MemberProfile.prefs == pg.param("p", ProfilePrefs))
-            & (MemberProfile.prefs.json_text(pg.param("k")) == "dark")
+            & (MemberProfile.prefs.json_text(pg.param("k", str)) == "dark")
             & MemberProfile.prefs.json_contains(pg.param("p_sub", ProfilePrefs))
         )
     )
@@ -100,7 +100,7 @@ async def test_live_prepared_jsonb_insert_select_and_update(pg_db: TestDB) -> No
 
     pq_upd = pg.prepare(
         pg.update(MemberProfile)
-        .set(prefs=pg.param("p"))
+        .set(prefs=pg.param("p", ProfilePrefs))
         .where(MemberProfile.member_profile_id == pg.param("mid", int))
         .returning(MemberProfile)
     )

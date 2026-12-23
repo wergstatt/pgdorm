@@ -233,15 +233,6 @@ class DualPool(_DualPoolCrudMixin, _DualPoolDirectMixin):
         self,
         options: TxOptions | None = None,
         *,
-        read_only: Literal[True],
-        role: Role | None = None,
-    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
-
-    @overload
-    def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
         read_only: Literal[False] = False,
         role: Role | None = None,
     ) -> AbstractAsyncContextManager[Transaction]: ...

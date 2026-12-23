@@ -2,6 +2,9 @@
 
 import importlib
 import re
+from datetime import date
+from decimal import Decimal
+from uuid import UUID
 
 import pytest
 
@@ -142,8 +145,8 @@ _EXCLUDED_LEGACY_INTERNAL: frozenset[str] = frozenset(
 )
 
 
-def _oid(col: pg.Col[int]) -> pg.Expr[pgt.PgValue]:
-    return pg.cast(col, "oid")
+def _oid(col: pg.Col[int]) -> pg.Expr[int]:
+    return pg.cast(col, "oid", returns=int)
 
 
 async def _fetch_pg_catalog_proc_snapshot(
@@ -210,7 +213,7 @@ async def _fetch_pg_catalog_proc_snapshot(
     for rows in (h_ops.all(), h_casts.all(), h_amprocs.all(), h_types.all(), h_aggs.all()):
         for row in rows:
             for val in row:
-                oid_val = int(val)  # ty: ignore[invalid-argument-type]
+                oid_val = int(val)
                 if oid_val != 0:
                     plumbing_oids.add(oid_val)
 
@@ -380,23 +383,23 @@ async def test_pg19_null_returning_strict_builtins_soundness(dorm_db: TestDB) ->
             "uuid_extract_timestamp",
             pg.func(
                 "uuid_extract_timestamp",
-                pg.cast("00000000-0000-4000-8000-000000000000", "uuid"),
+                pg.cast("00000000-0000-4000-8000-000000000000", UUID),
             ).is_null(),
         ),
         (
             "uuid_extract_version",
             pg.func(
                 "uuid_extract_version",
-                pg.cast("00000000-0000-0000-0000-000000000000", "uuid"),
+                pg.cast("00000000-0000-0000-0000-000000000000", UUID),
             ).is_null(),
         ),
         (
             "jsonb_path_exists",
             pg.func(
                 "jsonb_path_exists",
-                pg.cast('{"a":1}', "jsonb"),
-                pg.cast("strict $.b", "jsonpath"),
-                pg.cast("{}", "jsonb"),
+                pg.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
+                pg.cast("strict $.b", "jsonpath", returns=str),
+                pg.cast("{}", "jsonb", returns=dict[str, pgt.JsonValue]),
                 True,
             ).is_null(),
         ),
@@ -404,9 +407,9 @@ async def test_pg19_null_returning_strict_builtins_soundness(dorm_db: TestDB) ->
             "jsonb_path_exists_tz",
             pg.func(
                 "jsonb_path_exists_tz",
-                pg.cast('{"a":1}', "jsonb"),
-                pg.cast("$.a / 0", "jsonpath"),
-                pg.cast("{}", "jsonb"),
+                pg.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
+                pg.cast("$.a / 0", "jsonpath", returns=str),
+                pg.cast("{}", "jsonb", returns=dict[str, pgt.JsonValue]),
                 True,
             ).is_null(),
         ),
@@ -414,45 +417,49 @@ async def test_pg19_null_returning_strict_builtins_soundness(dorm_db: TestDB) ->
             "jsonb_path_query_first",
             pg.func(
                 "jsonb_path_query_first",
-                pg.cast('{"a":1}', "jsonb"),
-                pg.cast("$.missing", "jsonpath"),
+                pg.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
+                pg.cast("$.missing", "jsonpath", returns=str),
             ).is_null(),
         ),
-        ("scale", pg.func("scale", pg.cast("NaN", "numeric")).is_null()),
-        ("min_scale", pg.func("min_scale", pg.cast("Infinity", "numeric")).is_null()),
-        ("to_char", pg.func("to_char", pg.cast("infinity", "date"), "YYYY").is_null()),
+        ("scale", pg.func("scale", pg.cast("NaN", Decimal)).is_null()),
+        ("min_scale", pg.func("min_scale", pg.cast("Infinity", Decimal)).is_null()),
+        ("to_char", pg.func("to_char", pg.cast("infinity", date), "YYYY").is_null()),
         (
             "pg_encoding_max_length",
-            pg.func("pg_encoding_max_length", pg.cast(9999, "int4")).is_null(),
+            pg.func("pg_encoding_max_length", pg.cast(9999, pg.Int4)).is_null(),
         ),
         ("pg_input_error_info", pg.func("pg_input_error_info", "123", "integer").is_null()),
         (
             "pg_table_is_visible",
-            pg.func("pg_table_is_visible", pg.cast(9_999_999, "oid")).is_null(),
+            pg.func("pg_table_is_visible", pg.cast(9_999_999, "oid", returns=int)).is_null(),
         ),
         (
             "pg_relation_is_publishable",
-            pg.func("pg_relation_is_publishable", pg.cast(9_999_999, "oid")).is_null(),
+            pg.func("pg_relation_is_publishable", pg.cast(9_999_999, "oid", returns=int)).is_null(),
         ),
         (
             "has_table_privilege",
-            pg.func("has_table_privilege", pg.cast(9_999_999, "oid"), "SELECT").is_null(),
+            pg.func(
+                "has_table_privilege", pg.cast(9_999_999, "oid", returns=int), "SELECT"
+            ).is_null(),
         ),
         (
             "array_length",
-            pg.func("array_length", pg.cast("{}", "int4[]"), pg.cast(1, "int4")).is_null(),
+            pg.func("array_length", pg.cast("{}", list[pg.Int4]), pg.cast(1, pg.Int4)).is_null(),
         ),
         (
             "array_lower",
-            pg.func("array_lower", pg.cast("{}", "int4[]"), pg.cast(1, "int4")).is_null(),
+            pg.func("array_lower", pg.cast("{}", list[pg.Int4]), pg.cast(1, pg.Int4)).is_null(),
         ),
         (
             "array_upper",
-            pg.func("array_upper", pg.cast("{}", "int4[]"), pg.cast(1, "int4")).is_null(),
+            pg.func("array_upper", pg.cast("{}", list[pg.Int4]), pg.cast(1, pg.Int4)).is_null(),
         ),
         (
             "array_position",
-            pg.func("array_position", pg.cast("{1,2}", "int4[]"), pg.cast(9, "int4")).is_null(),
+            pg.func(
+                "array_position", pg.cast("{1,2}", list[pg.Int4]), pg.cast(9, pg.Int4)
+            ).is_null(),
         ),
         ("regexp_match", pg.func("regexp_match", "abc", "xyz").is_null()),
         ("regexp_substr", pg.func("regexp_substr", "abc", "xyz").is_null()),

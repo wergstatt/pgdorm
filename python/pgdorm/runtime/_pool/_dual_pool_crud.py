@@ -66,27 +66,7 @@ class _DualPoolCrudMixin:
     @overload
     async def update[T: Table](
         self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, OutT](
-        self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> OutT: ...
-
-    @overload
-    async def update[T: Table](
-        self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -97,7 +77,7 @@ class _DualPoolCrudMixin:
     @overload
     async def update[T: Table, OutT](
         self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -139,33 +119,30 @@ class _DualPoolCrudMixin:
         return await self._tx._exec_update(target, patch, by=by, into=into, tag=tag)
 
     @overload
-    async def delete[T: Table](
-        self, target: T, /, *, into: None = None, tag: str | None = None
-    ) -> bool: ...
-
-    @overload
-    async def delete[T: Table, OutT](
-        self, target: T, /, *, into: type[OutT], tag: str | None = None
+    async def delete[T: Table, OutT = bool](
+        self, target: T, /, *, into: type[OutT] | None = None, tag: str | None = None
     ) -> OutT: ...
 
     @overload
-    async def delete[T: Table](
-        self, target: type[T], pk_value: PgKeyValue, /, *, into: None = None, tag: str | None = None
-    ) -> bool: ...
-
-    @overload
-    async def delete[T: Table, OutT](
-        self, target: type[T], pk_value: PgKeyValue, /, *, into: type[OutT], tag: str | None = None
+    async def delete[T: Table, OutT = bool](
+        self,
+        target: type[T],
+        pk_value: PgKeyValue,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
     ) -> OutT: ...
 
     @overload
-    async def delete[T: Table, V](
-        self, target: BoundCol[T, V], value: V, /, *, into: None = None, tag: str | None = None
-    ) -> bool: ...
-
-    @overload
-    async def delete[T: Table, V, OutT](
-        self, target: BoundCol[T, V], value: V, /, *, into: type[OutT], tag: str | None = None
+    async def delete[T: Table, V, OutT = bool](
+        self,
+        target: BoundCol[T, V],
+        value: V,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
     ) -> OutT: ...
 
     async def delete(

@@ -187,30 +187,21 @@ class _WriteExecutor(_ReadExecutor):
     ) -> T | OutT:
         return await self._exec_insert(row, into=into, tag=tag)
 
-    @overload
-    async def update[T: Table](
+    async def _exec_update(
         self,
-        target: T,
-        patch: Patch[T],
+        target: object,
+        patch: Patch[Table],
         *,
-        into: None = None,
+        by: ColBase | None = None,
+        into: type[object] | None = None,
         tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, OutT](
-        self,
-        target: T,
-        patch: Patch[T],
-        *,
-        into: type[OutT],
-        tag: str | None = None,
-    ) -> OutT: ...
+    ) -> object:
+        return await self.one(build_update_stmt(target, patch, by=by, into=into, tag=tag))
 
     @overload
     async def update[T: Table](
         self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -221,7 +212,7 @@ class _WriteExecutor(_ReadExecutor):
     @overload
     async def update[T: Table, OutT](
         self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -251,17 +242,6 @@ class _WriteExecutor(_ReadExecutor):
         tag: str | None = None,
     ) -> OutT: ...
 
-    async def _exec_update(
-        self,
-        target: object,
-        patch: Patch[Table],
-        *,
-        by: ColBase | None = None,
-        into: type[object] | None = None,
-        tag: str | None = None,
-    ) -> object:
-        return await self.one(build_update_stmt(target, patch, by=by, into=into, tag=tag))
-
     async def update(
         self,
         target: object,
@@ -288,33 +268,30 @@ class _WriteExecutor(_ReadExecutor):
         return await self.execute(stmt) > 0
 
     @overload
-    async def delete[T: Table](
-        self, target: T, /, *, into: None = None, tag: str | None = None
-    ) -> bool: ...
-
-    @overload
-    async def delete[T: Table, OutT](
-        self, target: T, /, *, into: type[OutT], tag: str | None = None
+    async def delete[T: Table, OutT = bool](
+        self, target: T, /, *, into: type[OutT] | None = None, tag: str | None = None
     ) -> OutT: ...
 
     @overload
-    async def delete[T: Table](
-        self, target: type[T], pk_value: PgKeyValue, /, *, into: None = None, tag: str | None = None
-    ) -> bool: ...
-
-    @overload
-    async def delete[T: Table, OutT](
-        self, target: type[T], pk_value: PgKeyValue, /, *, into: type[OutT], tag: str | None = None
+    async def delete[T: Table, OutT = bool](
+        self,
+        target: type[T],
+        pk_value: PgKeyValue,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
     ) -> OutT: ...
 
     @overload
-    async def delete[T: Table, V](
-        self, target: BoundCol[T, V], value: V, /, *, into: None = None, tag: str | None = None
-    ) -> bool: ...
-
-    @overload
-    async def delete[T: Table, V, OutT](
-        self, target: BoundCol[T, V], value: V, /, *, into: type[OutT], tag: str | None = None
+    async def delete[T: Table, V, OutT = bool](
+        self,
+        target: BoundCol[T, V],
+        value: V,
+        /,
+        *,
+        into: type[OutT] | None = None,
+        tag: str | None = None,
     ) -> OutT: ...
 
     async def delete(

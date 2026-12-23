@@ -395,23 +395,19 @@ class _ExprOpsMixin[T]:
     @overload
     def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> _E[R]: ...
     @overload
-    def cast(self, pg_type: str | CustomType, *, returns: None = None) -> _E[PgValue]: ...
-    @overload
     def cast[R: PgValue](self, pg_type: TypeForm[R]) -> _E[R]: ...
     def cast[R: PgValue](
         self, pg_type: str | CustomType | TypeFormLike, *, returns: type[R] | None = None
-    ) -> _E[R] | _E[PgValue]:
+    ) -> _E[R]:
         return _w(*_eb.build_cast_expr_parts(self, pg_type, has_returns=returns is not None))
     def __and__(self: _M[bool], o: _M[bool]) -> _EB:
         return _bin("AND", self, self._to_rust_value(), o, o._to_rust_value())
     def __or__(self: _M[bool], o: _M[bool]) -> _EB:
         return _bin("OR", self, self._to_rust_value(), o, o._to_rust_value())
     def __invert__(self: _M[bool]) -> _EB: return _un(RustExpr.not_, self, self._to_rust_value())
-    @overload
-    def __neg__[N: (int, float, _Dc, _td)](self: _M[N]) -> _E[N]: ...
-    @overload
-    def __neg__[N: (int, float, _Dc, _td)](self: _M[N | None]) -> _E[N | None]: ...
-    def __neg__(self) -> _c.ExprBase:
+    def __neg__[
+        N: (int, float, _Dc, _td, int | None, float | None, _Dc | None, _td | None)
+    ](self: _M[N]) -> _E[N]:
         return _un(RustExpr.neg, self, self._lhs_rust(), self._expr_pg_type())
 _rp, _jk, _jc = _c._to_rust_or_param, _c._json_key_rust, _c._json_contains_rust
 _jsk, _jks, _bp = _c._json_str_key_rust, _c._json_keys_rust, _eb.build_binary_parts

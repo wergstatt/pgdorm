@@ -538,6 +538,8 @@ def test_param_type_resolution_slot_binder_and_system_xid_cols() -> None:
     assert b_scalar is not None
     assert b_scalar.elementwise is False
     assert SlotBinder.from_col(Guest.guest_id) is None
-    eq_emails = emails_col == pg.param("es")
+    from pgdorm import typing as pgt
+
+    eq_emails = emails_col == pgt.UntypedParamRef(name="es")
     assert len(eq_emails._slot_binders) == 1
     assert eq_emails._slot_binders[0][1].elementwise is True

@@ -144,25 +144,18 @@ _MIGRATION_OP_TYPES = get_args(MigrationOp.__value__)
 
 
 def normalize_migration_ops(
-    ops: tuple[MigrationOp | Sequence[MigrationOp], ...],
+    ops: tuple[MigrationOp, ...],
     *,
     caller: str = "apply_ddl",
 ) -> tuple[MigrationOp, ...]:
-    """Accept variadic `MigrationOp`s or a single `Sequence[MigrationOp]`."""
-    items: Sequence[MigrationOp | Sequence[MigrationOp]] = (
-        ops[0]
-        if len(ops) == 1 and isinstance(ops[0], Sequence) and not isinstance(ops[0], (str, bytes))
-        else ops
-    )
-    out: list[MigrationOp] = []
-    for item in items:
-        if isinstance(item, Sequence) or not isinstance(item, _MIGRATION_OP_TYPES):
+    """Validate that every variadic argument is a `MigrationOp` instance."""
+    for item in ops:
+        if not isinstance(item, _MIGRATION_OP_TYPES):
             raise TypeError(
-                f"{caller}() expected MigrationOp instances or a single Sequence[MigrationOp], "
+                f"{caller}() expected MigrationOp instances (unpack sequences with `*ops`), "
                 f"got {type(item).__name__}"
             )
-        out.append(item)
-    return tuple(out)
+    return ops
 
 
 def compute_checksum(version: str, ops: Sequence[MigrationOp]) -> UUID:

@@ -219,7 +219,7 @@ async def test_auto_fk_index_created_and_container_ready(
     pg_info: PgContainerInfo,
 ) -> None:
     rows = await pg_db.all(
-        pg.select_expr(pg.cast(pg.func("current_setting", pg.lit("server_version_num")), "int4"))
+        pg.select_expr(pg.cast(pg.func("current_setting", pg.lit("server_version_num")), pg.Int4))
     )
     ver = rows[0][0]
     assert isinstance(ver, int)

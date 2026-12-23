@@ -570,7 +570,7 @@ async def test_incremental_streaming_and_prepared_queries(
 
     # Explicit pg.param with type + in_any + func + pipeline + compile()
     min_pts = pg.param("min_pts", int)
-    emails = pg.param("emails")
+    emails = pg.param("emails", list[str])
     filtered = pg.prepare(
         pg.select(Guest)
         .where((Guest.peanut_points >= min_pts) & Guest.email.in_any(emails))
@@ -596,9 +596,9 @@ async def test_incremental_streaming_and_prepared_queries(
 
     # Guardrails for E7
     with pytest.raises(ValueError, match="non-empty"):
-        pg.param("  ")
+        pg.param("  ", str)
     with pytest.raises(TypeError, match="explicit Python or PG type"):
-        pg.select_expr(pg.func("upper", pg.param("untyped")))
+        pg.prepare(lambda untyped: pg.select_expr(pg.func("upper", untyped)))
     with pytest.raises(TypeError, match="\\*args or \\*\\*kwargs"):
         pg.prepare(lambda *_xs: pg.select(Guest))
     with pytest.raises(TypeError, match="at most 1 positional"):

@@ -142,7 +142,7 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
         table=StageGuestFeed,
         name="pub_iso",
         using=StageGuestFeed.peanut_points
-        == pg.cast(pg.func("current_setting", "app.tenant_id", True, returns=str), "bigint"),
+        == pg.cast(pg.func("current_setting", "app.tenant_id", True, returns=str), int),
     )
     assert (
         pub_pol.using_sql

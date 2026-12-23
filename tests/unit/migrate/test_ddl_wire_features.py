@@ -439,16 +439,13 @@ def test_custom_index_am_and_storage_params_snapshot_diff_and_compile() -> None:
     assert "WITH (m = 32, ef_construction = 128)" in create_sql
 
 
-def test_apply_ddl_sequence_normalization_and_bundled_policy_signatures() -> None:
+def test_apply_ddl_op_validation_and_bundled_policy_signatures() -> None:
     op1 = pgm.AnalyzeTable(table="guest")
     op2 = pgm.AnalyzeTable(table="room")
     assert normalize_migration_ops((op1, op2)) == (op1, op2)
-    assert normalize_migration_ops(([op1, op2],)) == (op1, op2)
-    assert normalize_migration_ops(((op1, op2),)) == (op1, op2)
     assert normalize_migration_ops(()) == ()
-    assert normalize_migration_ops(([],)) == ()
 
-    for bad_args in (("bad",), (123,), ([op1, "bad"],), ([op1], op2)):
+    for bad_args in (("bad",), (123,), ([op1, op2],), ([op1], op2)):
         with pytest.raises(TypeError, match="apply_ddl"):
             normalize_migration_ops(bad_args)  # ty: ignore[invalid-argument-type]
 

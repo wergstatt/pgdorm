@@ -140,7 +140,7 @@ async def test_insert_from_select_and_pipeline_live(dorm_db: pg.Pool) -> None:
         .from_select(
             pg.select(Guest)
             .columns(
-                pg.func("left", Guest.first_name, pg.cast(pg.lit(8), "integer"), returns=str),
+                pg.func("left", Guest.first_name, pg.cast(pg.lit(8), pg.Int4), returns=str),
                 Guest.first_name,
             )
             .where(Guest.peanut_points >= 2),
@@ -392,8 +392,8 @@ async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None
 
     prep_append = pg.prepare(
         pg.update(Room)
-        .where(Room.room_id == pg.param("rid"))
-        .set(amenities=Room.amenities.array_append(pg.param("tag")))
+        .where(Room.room_id == pg.param("rid", int))
+        .set(amenities=Room.amenities.array_append(pg.param("tag", str)))
         .returning(Room.amenities)
     )
     after_prep = await pg_db.one(prep_append.bind(rid=room_id, tag="hammock"))

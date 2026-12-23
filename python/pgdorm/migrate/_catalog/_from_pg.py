@@ -34,7 +34,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
 )
 from pgdorm.migrate._catalog._pooler import as_int, catalog_pipeline, index_constraints
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
-from pgdorm.model import AnyTable
+from pgdorm.model import AnyTable, Int4
 from pgdorm.query import ResultRow, cast, func, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
 
@@ -212,7 +212,7 @@ async def _introspect_target_schemas(
                 PgPolicy.polpermissive,
                 func("pg_catalog.pg_get_expr", PgPolicy.polqual, PgPolicy.polrelid),
                 func("pg_catalog.pg_get_expr", PgPolicy.polwithcheck, PgPolicy.polrelid),
-                cast(PgPolicy.polroles, "int8[]"),
+                cast(PgPolicy.polroles, list[int]),
             )
             .where(PgPolicy.polrelid.in_any(table_oids))
             .order_by(PgPolicy.polname.asc())
@@ -234,7 +234,7 @@ async def _introspect_target_schemas(
             seed_handles.append(
                 (
                     key,
-                    pipe.add(select(tbl).columns(cast(pk_c, "int4"), cd_c).order_by(pk_c.asc())),
+                    pipe.add(select(tbl).columns(cast(pk_c, Int4), cd_c).order_by(pk_c.asc())),
                 )
             )
 

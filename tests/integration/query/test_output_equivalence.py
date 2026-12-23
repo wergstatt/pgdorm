@@ -15,6 +15,7 @@ from uuid import UUID
 import pytest
 
 import pgdorm as pg
+from pgdorm import typing as pgt
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
     Bath,
@@ -497,7 +498,7 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
             pg.json_object(room_id=Room.room_id, number=Room.number),
             order_by=[Room.room_id.asc()],
         ),
-        pg.cast(pg.lit("[]"), "JSONB"),
+        pg.cast(pg.lit("[]"), "JSONB", returns=list[pgt.JsonValue]),
     ).alias("rooms")
     rooms_lat = pg.lateral(
         pg.select(Room).columns(rooms_arr).where(Room.dormitory_id == Dormitory.dormitory_id),

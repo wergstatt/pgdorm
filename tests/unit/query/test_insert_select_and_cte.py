@@ -144,9 +144,9 @@ def test_multi_column_join_cte_and_validation() -> None:
     with pytest.raises(pg.QueryBuildError, match="at least one column pair"):
         pg.select(DoorEvent).join_cte(counts, on=[])
     with pytest.raises(TypeError, match=r"Select\.join_cte\(on=\.\.\.\)"):
-        pg.select(DoorEvent).join_cte(counts, on="bad_str")  # ty: ignore[no-matching-overload]
+        pg.select(DoorEvent).join_cte(counts, on="bad_str")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match=r"Select\.join_cte\(on=\.\.\.\)"):
-        pg.select(DoorEvent).join_cte(counts, on=b"bad")  # ty: ignore[no-matching-overload]
+        pg.select(DoorEvent).join_cte(counts, on=b"bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(pg.QueryBuildError, match="requires"):
         pg.select(DoorEvent).join_cte(counts)  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="non-empty and equal"):

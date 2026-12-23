@@ -46,7 +46,7 @@ async def test_non_binary_oid_in_transaction_first_query_and_pipeline_decodes_ac
 ) -> None:
     pool = await pg.Pool.connect(dorm_db.dsn, max_size=1)
     try:
-        mac_query = pg.select_expr(pg.cast(pg.lit("41:42:43:44:45:46"), "macaddr"))
+        mac_query = pg.select_expr(pg.cast(pg.lit("41:42:43:44:45:46"), "macaddr", returns=str))
         tsv_query = pg.select_expr(pg.func("to_tsvector", pg.lit("hello world")))
 
         async with pool.transaction() as tx:

@@ -40,7 +40,7 @@ def test_rust_expr_to_ddl_sql_compiles_unqualified_predicates_and_literals() -> 
         extract(pg.enums.ExtractField.YEAR, Dormitory.opened_on)._rust.to_ddl_sql()
         == "extract(YEAR FROM opened_on)"
     )
-    assert cast(DoorEvent.door_event_id, "text")._rust.to_ddl_sql() == "cast(door_event_id AS TEXT)"
+    assert cast(DoorEvent.door_event_id, str)._rust.to_ddl_sql() == "cast(door_event_id AS TEXT)"
     assert greatest(DoorEvent.door_event_id, 0)._rust.to_ddl_sql() == "greatest(door_event_id, 0)"
     assert least(DoorEvent.door_event_id, 10)._rust.to_ddl_sql() == "least(door_event_id, 10)"
     assert nullif(DoorEvent.badge_code, "")._rust.to_ddl_sql() == "nullif(badge_code, '')"

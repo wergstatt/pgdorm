@@ -379,11 +379,17 @@ async def test_binary_range_array_oids_and_cold_1rtt_custom_result_formats(
     try:
         # 1. Cold 1-RTT binary decode for NUMRANGE, TSRANGE, MACADDR[], MACADDR8[], OID[]
         oid_q = pg.select_expr(
-            pg.cast(pg.lit("[1.25,9.50)"), "numrange"),
-            pg.cast(pg.lit("[2026-05-01 10:00:00,2026-05-01 12:00:00)"), "tsrange"),
-            pg.cast(pg.lit("{08:00:2b:01:02:03,aa:bb:cc:dd:ee:ff}"), "macaddr[]"),
-            pg.cast(pg.lit("{08:00:2b:01:02:03:04:05}"), "macaddr8[]"),
-            pg.cast(pg.lit("{25,26}"), "oid[]"),
+            pg.cast(pg.lit("[1.25,9.50)"), "numrange", returns=pg.Range[Decimal]),
+            pg.cast(
+                pg.lit("[2026-05-01 10:00:00,2026-05-01 12:00:00)"),
+                "tsrange",
+                returns=pg.Range[datetime],
+            ),
+            pg.cast(
+                pg.lit("{08:00:2b:01:02:03,aa:bb:cc:dd:ee:ff}"), "macaddr[]", returns=list[str]
+            ),
+            pg.cast(pg.lit("{08:00:2b:01:02:03:04:05}"), "macaddr8[]", returns=list[str]),
+            pg.cast(pg.lit("{25,26}"), "oid[]", returns=list[int]),
         )
         async with fresh.trace() as tr:
             num_r, ts_r, macs, mac8s, oids = await fresh.one(oid_q)
@@ -404,7 +410,7 @@ async def test_binary_range_array_oids_and_cold_1rtt_custom_result_formats(
         # 2. Cold fused-COMMIT custom-type query runs in 1 RTT without binary decode errors
         custom_q = pg.select_expr(
             pg.lit(7),
-            pg.cast(pg.lit("int4"), "custom:regtype"),
+            pg.cast(pg.lit("int4"), "custom:regtype", returns=str),
         )
         async with fresh.trace() as tr2, fresh.transaction() as tx, tx.pipeline(commit=True) as p:
             h = p.add(custom_q)

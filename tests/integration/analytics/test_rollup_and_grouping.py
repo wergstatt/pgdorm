@@ -46,8 +46,8 @@ async def test_aggregates_group_by_and_typed_literals(
             pg.avg(Charge.unit_price).alias("avg_unit"),
             pg.min(Charge.unit_price).alias("min_unit"),
             pg.max(Charge.unit_price).alias("max_unit"),
-            pg.cast(pg.max(Charge.unit_price), "text").alias("max_txt"),
-            pg.cast(42, "text").alias("lit_txt"),
+            pg.cast(pg.max(Charge.unit_price), str).alias("max_txt"),
+            pg.cast(42, str).alias("lit_txt"),
         )
     )
     assert agg_row[0] == 4
@@ -59,7 +59,7 @@ async def test_aggregates_group_by_and_typed_literals(
     plain_grp = await dorm_seeded.pool.all(
         pg.select(Charge)
         .columns(Charge.booking_id, pg.count().alias("n"))
-        .group_by(Charge.booking_id, pg.cast(Charge.charge_kind_type_id, "text"))
+        .group_by(Charge.booking_id, pg.cast(Charge.charge_kind_type_id, str))
     )
     assert len(plain_grp) == 6
 

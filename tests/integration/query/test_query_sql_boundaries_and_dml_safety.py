@@ -63,6 +63,7 @@ async def test_custom_type_cast_rejects_raw_sql_fragments_on_select_and_delete(
                 pg.cast(
                     pg.lit(1),
                     f"custom:INT), (SELECT string_agg(email, ',') FROM {guest_rel}) AS leaked, (1",
+                    returns=int,
                 )
             )
         )
@@ -88,7 +89,12 @@ async def test_custom_type_cast_rejects_raw_sql_fragments_on_select_and_delete(
         try:
             await tx_pool.execute(
                 pg.delete(Payment).where(
-                    pg.cast(Payment.payment_id, "custom:BIGINT) > 0 OR (payment_id") == -999_999
+                    pg.cast(
+                        Payment.payment_id,
+                        "custom:BIGINT) > 0 OR (payment_id",
+                        returns=int,
+                    )
+                    == -999_999
                 )
             )
         except TypeError, ValueError, pg.QueryBuildError:
@@ -182,7 +188,7 @@ async def test_merge_using_rows_with_array_column_preserves_row_cardinality_and_
                     pg.lit("P"),
                     pg.func(
                         "substr",
-                        pg.func("md5", pg.func("random").cast("text")),
+                        pg.func("md5", pg.func("random").cast(str)),
                         pg.lit(1, pg_type="int4"),
                         pg.lit(5, pg_type="int4"),
                     ),

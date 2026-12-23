@@ -51,7 +51,7 @@ async def check_compile_fail_guardrails(
     await read_tx.all(pg.insert(Guest).values(g_row))  # ty: ignore[invalid-argument-type]
 
     # 8. Mismatched column value type in Patch.set(...)
-    _bad_patch = pg.Patch(Guest).set(Guest.first_name, 42)  # ty: ignore[no-matching-overload]
+    _bad_patch = pg.Patch(Guest).set(Guest.first_name, 42)  # ty: ignore[invalid-argument-type]
 
     # 9. Non-boolean expression passed to Select.where(...)
     _bad_where = pg.select(Guest).where(Guest.guest_id)  # ty: ignore[invalid-argument-type]
@@ -155,7 +155,7 @@ async def check_compile_fail_guardrails(
         rpipe_pk.exists(Guest, _reg_row)  # ty: ignore[no-matching-overload]
     await pool.update(123, _g_patch, by=Guest.email)  # ty: ignore[no-matching-overload]
     await pool.update("EU", _g_patch, by=Region.code)  # ty: ignore[no-matching-overload]
-    await pool.update(_reg_row, _g_patch)  # ty: ignore[no-matching-overload]
+    await pool.update(_reg_row, _g_patch)  # ty: ignore[invalid-argument-type]
 
     # 21. Non-bool columns rejected in boolean operators; missing Col/Expr attrs still rejected
     _bad_bool_and = Guest.guest_id & (DoorEvent.dormitory_id == 1)  # ty: ignore[unsupported-operator]
@@ -205,3 +205,11 @@ async def check_compile_fail_guardrails(
     _bad_tpl_like = Guest.email.like_template("%raw%")  # ty: ignore[invalid-argument-type]
     _bad_tpl_ilike = Guest.email.ilike_template("%raw%")  # ty: ignore[invalid-argument-type]
     _bad_tpl_recv = Guest.guest_id.like_template(t"1%")  # ty: ignore[invalid-argument-type]
+
+    # 26. Tightened aggregate, scalar subquery, param, and cast overloads reject weak fallbacks
+    _bad_sum_str = pg.sum(Guest.first_name)  # ty: ignore[no-matching-overload]
+    _bad_subquery_tbl = pg.subquery(pg.select(Guest))  # ty: ignore[invalid-argument-type]
+    _bad_subquery_multi = pg.subquery(pg.select(Guest).columns(Guest.guest_id, Guest.email))  # ty: ignore[invalid-argument-type]
+    _bad_param_untyped = pg.param("x")  # ty: ignore[missing-argument]
+    _bad_cast_str = pg.cast(Guest.guest_id, "text")  # ty: ignore[unresolved-reference]
+    _bad_expr_cast_str = Guest.guest_id.cast("text")  # ty: ignore[unresolved-reference]

@@ -274,9 +274,9 @@ def test_compiled_query_params_select_from_func_and_ts_headline() -> None:
     c_into_kv = pg.compile(kv.into(KvRow))
     assert c_into_kv.sql == "SELECT kv.key, kv.value\nFROM jsonb_each_text($1) AS kv"
 
-    # Untyped col() + CTE wrapping + join onto FuncSource + subquery inside func_expr
-    k_untyped = kv.col("key")
-    c_kv_cols = pg.compile(kv.columns(k_untyped, kv.col("value", str)).into(KvRow))
+    # Typed col() + CTE wrapping + join onto FuncSource + subquery inside func_expr
+    k_col = kv.col("key", str)
+    c_kv_cols = pg.compile(kv.columns(k_col, kv.col("value", str)).into(KvRow))
     assert "SELECT kv.key, kv.value" in c_kv_cols.sql
 
     gen_cte = pg.cte("nums", gen)
@@ -308,7 +308,7 @@ def test_compiled_query_params_select_from_func_and_ts_headline() -> None:
     with pytest.raises(pg.QueryBuildError, match="non-empty alias"):
         select_from_func(pg.func("generate_series", 1, 5), alias="  ")
     with pytest.raises(pg.QueryBuildError, match="non-empty column name"):
-        gen.col("  ")
+        gen.col("  ", int)
 
     # ts_headline with all config/options combinations
     q_ts = pg.plainto_tsquery("mud spa", config="english")

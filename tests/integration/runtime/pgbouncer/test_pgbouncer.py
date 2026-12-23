@@ -300,13 +300,13 @@ async def test_multi_schema_search_path_direct_and_transaction(
         )
         try:
             (schemas,) = await direct_pool.one(
-                pg.select_expr(pg.cast(pg.func("current_schemas", pg.lit(False)), "TEXT[]"))
+                pg.select_expr(pg.cast(pg.func("current_schemas", pg.lit(False)), list[str]))
             )
             assert schemas == [s1, s2]
             (reg_a, reg_b) = await direct_pool.one(
                 pg.select_expr(
-                    pg.cast(pg.func("to_regclass", pg.lit("sp_note_a")), "TEXT"),
-                    pg.cast(pg.func("to_regclass", pg.lit("sp_note_b")), "TEXT"),
+                    pg.cast(pg.func("to_regclass", pg.lit("sp_note_a")), str),
+                    pg.cast(pg.func("to_regclass", pg.lit("sp_note_b")), str),
                 )
             )
             assert reg_a == "sp_note_a"
@@ -320,13 +320,13 @@ async def test_multi_schema_search_path_direct_and_transaction(
         try:
             async with tx_pool.transaction() as tx:
                 (schemas,) = await tx.one(
-                    pg.select_expr(pg.cast(pg.func("current_schemas", pg.lit(False)), "TEXT[]"))
+                    pg.select_expr(pg.cast(pg.func("current_schemas", pg.lit(False)), list[str]))
                 )
                 assert schemas == [s1, s2]
                 (reg_a, reg_b) = await tx.one(
                     pg.select_expr(
-                        pg.cast(pg.func("to_regclass", pg.lit("sp_note_a")), "TEXT"),
-                        pg.cast(pg.func("to_regclass", pg.lit("sp_note_b")), "TEXT"),
+                        pg.cast(pg.func("to_regclass", pg.lit("sp_note_a")), str),
+                        pg.cast(pg.func("to_regclass", pg.lit("sp_note_b")), str),
                     )
                 )
                 assert reg_a == "sp_note_a"
