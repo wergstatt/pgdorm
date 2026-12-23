@@ -11,11 +11,11 @@ Fetch the **latest active tariff quote for each of 1,000 sites** across **20,000
 <!-- dorm:bench distinct_on_latest -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **51.1M** (8.2M + 42.9M) | 285.6 KiB | 2.93 ms | 45 B / 53.7 KiB | 4.17 ms |
-| Django ORM | **1** | **81.0M** (36.8M + 44.2M) | 507.8 KiB | 2.97 ms | 269 B / 57.0 KiB | 6.12 ms |
-| SeaORM (Rust) | **3** | **61.6M** (5.2M + 56.4M) | 0 B | 3.58 ms | 57 B / 53.8 KiB | 4.52 ms |
-| SQLAlchemy 2 | **3** | **86.9M** (42.2M + 44.7M) | 2.01 MiB | 3.05 ms | 79 B / 53.8 KiB | 8.88 ms |
-| SQLModel | **3** | **94.7M** (51.2M + 43.5M) | 2.24 MiB | 3.12 ms | 79 B / 53.8 KiB | 8.32 ms |
+| **pgdorm** | **1** | **53.4M** (10.7M + 42.7M) | 314.3 KiB | 3.93 ms | 45 B / 53.7 KiB | 5.81 ms |
+| Django ORM | **1** | **80.9M** (36.6M + 44.3M) | 507.8 KiB | 4.00 ms | 269 B / 57.0 KiB | 8.33 ms |
+| SeaORM (Rust) | **3** | **62.0M** (5.2M + 56.8M) | 0 B | 4.32 ms | 57 B / 53.8 KiB | 5.64 ms |
+| SQLAlchemy 2 | **3** | **90.2M** (46.0M + 44.3M) | 2.01 MiB | 3.71 ms | 79 B / 53.8 KiB | 10.77 ms |
+| SQLModel | **3** | **95.5M** (51.2M + 44.3M) | 2.24 MiB | 3.85 ms | 79 B / 53.8 KiB | 11.31 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -31,7 +31,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.127.0` (pgdorm-wire (Rust)) · **1 RTT** · **8.2M** instr · 4.17 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **10.7M** instr · 5.81 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 _LATEST_TARIFF_STMT = (
@@ -51,7 +51,7 @@ async def query_latest_tariffs(self) -> Sequence[Any]:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **5.2M** instr · 4.52 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **5.2M** instr · 5.64 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/pg_native.rs"
 pub async fn query_latest_tariffs(
@@ -72,7 +72,7 @@ pub async fn query_latest_tariffs(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **42.2M** instr · 8.88 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **46.0M** instr · 10.77 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
 
 ```python title="bench/adapters/pg_native_sa.py"
 async def query_latest_tariffs(self) -> Sequence[Any]:
@@ -91,7 +91,7 @@ async def query_latest_tariffs(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **51.2M** instr · 8.32 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **51.2M** instr · 11.31 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
 
 ```python title="bench/adapters/pg_native_sqlmodel.py"
 async def query_latest_tariffs(self) -> Sequence[Any]:
@@ -110,7 +110,7 @@ async def query_latest_tariffs(self) -> Sequence[Any]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **1 RTT** · **36.8M** instr · 6.12 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **36.6M** instr · 8.33 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
 
 ```python title="bench/adapters/pg_native_django.py"
 async def query_latest_tariffs(self) -> Sequence[Any]:

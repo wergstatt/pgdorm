@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-15T20:17:14+00:00",
+  "generated_at": "2026-12-23T13:29:57+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
     "python": "3.15.2",
     "wheel_tag": "cp315-cp315-macosx_26_0_arm64",
-    "vcs_revision": "sopsqnvwnntv/33f9feff6015"
+    "vcs_revision": "oxkrysmznovu/9c057d2f7479"
   },
   "contender_order": [
     "pgdorm",
@@ -17,25 +17,25 @@
     "pgdorm": {
       "key": "pgdorm",
       "label": "pgdorm",
-      "version": "0.117.0",
+      "version": "0.130.0",
       "driver": "built-in Rust wire",
       "package_count": 1,
-      "orm_wheel_bytes": 2600143,
+      "orm_wheel_bytes": 3346733,
       "driver_wheel_bytes": 0,
       "deps_wheel_bytes": 0,
-      "total_wheel_bytes": 2600143,
-      "orm_unpacked_bytes": 5779310,
+      "total_wheel_bytes": 3346733,
+      "orm_unpacked_bytes": 7878507,
       "driver_unpacked_bytes": 0,
       "deps_unpacked_bytes": 0,
-      "total_unpacked_bytes": 5779310,
+      "total_unpacked_bytes": 7878507,
       "packages": [
         {
           "name": "pgdorm",
-          "version": "0.117.0",
+          "version": "0.130.0",
           "bucket": "orm",
-          "wheel_filename": "pgdorm-0.117.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
-          "wheel_bytes": 2600143,
-          "unpacked_bytes": 5779310
+          "wheel_filename": "pgdorm-0.130.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
+          "wheel_bytes": 3346733,
+          "unpacked_bytes": 7878507
         }
       ]
     },
@@ -187,10 +187,10 @@
       "driver_wheel_bytes": 4353682,
       "deps_wheel_bytes": 79969,
       "total_wheel_bytes": 12874413,
-      "orm_unpacked_bytes": 23851293,
+      "orm_unpacked_bytes": 23851292,
       "driver_unpacked_bytes": 11029362,
-      "deps_unpacked_bytes": 250325,
-      "total_unpacked_bytes": 35130980,
+      "deps_unpacked_bytes": 250324,
+      "total_unpacked_bytes": 35130978,
       "packages": [
         {
           "name": "django",
@@ -198,7 +198,7 @@
           "bucket": "orm",
           "wheel_filename": "django-6.1.4-py3-none-any.whl",
           "wheel_bytes": 8440762,
-          "unpacked_bytes": 23851293
+          "unpacked_bytes": 23851292
         },
         {
           "name": "psycopg-binary",
@@ -222,7 +222,7 @@
           "bucket": "deps",
           "wheel_filename": "sqlparse-0.6.1-py3-none-any.whl",
           "wheel_bytes": 51200,
-          "unpacked_bytes": 161619
+          "unpacked_bytes": 161618
         },
         {
           "name": "asgiref",

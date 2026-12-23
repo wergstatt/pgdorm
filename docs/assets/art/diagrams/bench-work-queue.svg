@@ -12,10 +12,10 @@
 <pattern id="bench-work-queue-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#61564c)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-work-queue-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.62"/></pattern>
 <clipPath id="bench-work-queue-clip-0"><rect x="166" y="72" width="141.5" height="18" rx="4"/></clipPath>
-<clipPath id="bench-work-queue-clip-1"><rect x="166" y="102" width="402.1" height="18" rx="4"/></clipPath>
-<clipPath id="bench-work-queue-clip-2"><rect x="166" y="132" width="448.3" height="18" rx="4"/></clipPath>
-<clipPath id="bench-work-queue-clip-3"><rect x="166" y="162" width="457.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-work-queue-clip-4"><rect x="166" y="192" width="503.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-work-queue-clip-1"><rect x="166" y="102" width="397.4" height="18" rx="4"/></clipPath>
+<clipPath id="bench-work-queue-clip-2"><rect x="166" y="132" width="454.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-work-queue-clip-3"><rect x="166" y="162" width="468.2" height="18" rx="4"/></clipPath>
+<clipPath id="bench-work-queue-clip-4"><rect x="166" y="192" width="470.1" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="274" class="b-bg"/>
 <text x="20" y="28" class="b-h">15. SKIP LOCKED Job Queue Claim</text>
@@ -37,69 +37,69 @@
 <line x1="732.0" y1="68.0" x2="732.0" y2="216.0" class="b-grid"/>
 <text x="732.0" y="230.0" text-anchor="end" class="b-axis">400</text>
 <g class="b-row">
-<title>pgdorm: 100 (1.82 ms — Client 0.61 ms + PG 0.21 ms (12%) + Net 1.00 ms (55%, 1 RTT))</title>
+<title>pgdorm: 100 (2.04 ms — Client 0.86 ms + PG 0.18 ms (9%) + Net 1.00 ms (49%, 1 RTT))</title>
 <text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-work-queue-clip-0)">
-<rect x="166.0" y="72" width="47.3" height="18" class="b-fast"/>
-<line x1="213.3" y1="72" x2="213.3" y2="90" class="b-div"/>
-<rect x="213.3" y="72" width="16.3" height="18" fill="url(#bench-work-queue-hatch-fast)"/>
-<line x1="229.6" y1="72" x2="229.6" y2="90" class="b-div"/>
-<rect x="229.6" y="72" width="77.9" height="18" fill="url(#bench-work-queue-dots-fast)"/>
+<rect x="166.0" y="72" width="59.8" height="18" class="b-fast"/>
+<line x1="225.8" y1="72" x2="225.8" y2="90" class="b-div"/>
+<rect x="225.8" y="72" width="12.5" height="18" fill="url(#bench-work-queue-hatch-fast)"/>
+<line x1="238.3" y1="72" x2="238.3" y2="90" class="b-div"/>
+<rect x="238.3" y="72" width="69.2" height="18" fill="url(#bench-work-queue-dots-fast)"/>
 </g>
-<text x="268.6" y="84.5" text-anchor="middle" class="b-pgpct">55%</text>
+<text x="272.9" y="84.5" text-anchor="middle" class="b-pgpct">49%</text>
 </g>
 <g class="b-row">
-<title>Django ORM: 284 (5.16 ms — Client 0.99 ms + PG 0.18 ms (3%) + Net 4.00 ms (77%, 4 RTT))</title>
+<title>Django ORM: 281 (5.74 ms — Client 1.47 ms + PG 0.27 ms (5%) + Net 4.00 ms (70%, 4 RTT))</title>
 <text x="156" y="115.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-work-queue-clip-1)">
-<rect x="166.0" y="102" width="76.9" height="18" class="b-peer"/>
-<line x1="242.9" y1="102" x2="242.9" y2="120" class="b-div"/>
-<rect x="242.9" y="102" width="13.7" height="18" fill="url(#bench-work-queue-hatch-peer)"/>
-<line x1="256.6" y1="102" x2="256.6" y2="120" class="b-div"/>
-<rect x="256.6" y="102" width="311.5" height="18" fill="url(#bench-work-queue-dots-peer)"/>
+<rect x="166.0" y="102" width="101.8" height="18" class="b-peer"/>
+<line x1="267.8" y1="102" x2="267.8" y2="120" class="b-div"/>
+<rect x="267.8" y="102" width="18.8" height="18" fill="url(#bench-work-queue-hatch-peer)"/>
+<line x1="286.6" y1="102" x2="286.6" y2="120" class="b-div"/>
+<rect x="286.6" y="102" width="276.8" height="18" fill="url(#bench-work-queue-dots-peer)"/>
 </g>
-<text x="412.3" y="114.5" text-anchor="middle" class="b-pgpct">77%</text>
+<text x="425.0" y="114.5" text-anchor="middle" class="b-pgpct">70%</text>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 317 (5.76 ms — Client 1.59 ms + PG 0.17 ms (3%) + Net 4.00 ms (69%, 4 RTT))</title>
-<text x="156" y="145.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<title>SeaORM (Rust): 321 (6.57 ms — Client 0.42 ms + PG 0.15 ms (2%) + Net 6.00 ms (91%, 6 RTT))</title>
+<text x="156" y="145.0" text-anchor="end" class="b-lbl">SeaORM (Rust)</text>
 <rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-work-queue-clip-2)">
-<rect x="166.0" y="132" width="123.5" height="18" class="b-peer"/>
-<line x1="289.5" y1="132" x2="289.5" y2="150" class="b-div"/>
-<rect x="289.5" y="132" width="13.2" height="18" fill="url(#bench-work-queue-hatch-peer)"/>
-<line x1="302.7" y1="132" x2="302.7" y2="150" class="b-div"/>
-<rect x="302.7" y="132" width="311.5" height="18" fill="url(#bench-work-queue-dots-peer)"/>
+<rect x="166.0" y="132" width="29.1" height="18" class="b-peer"/>
+<line x1="195.1" y1="132" x2="195.1" y2="150" class="b-div"/>
+<rect x="195.1" y="132" width="10.6" height="18" fill="url(#bench-work-queue-hatch-peer)"/>
+<line x1="205.7" y1="132" x2="205.7" y2="150" class="b-div"/>
+<rect x="205.7" y="132" width="415.2" height="18" fill="url(#bench-work-queue-dots-peer)"/>
 </g>
-<text x="458.5" y="144.5" text-anchor="middle" class="b-pgpct">69%</text>
+<text x="413.3" y="144.5" text-anchor="middle" class="b-pgpct">91%</text>
 </g>
 <g class="b-row">
-<title>SQLModel: 323 (5.88 ms — Client 1.68 ms + PG 0.19 ms (3%) + Net 4.00 ms (68%, 4 RTT))</title>
-<text x="156" y="175.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<title>SQLAlchemy 2: 331 (6.77 ms — Client 2.52 ms + PG 0.24 ms (4%) + Net 4.00 ms (59%, 4 RTT))</title>
+<text x="156" y="175.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-work-queue-clip-3)">
-<rect x="166.0" y="162" width="131.1" height="18" class="b-peer"/>
-<line x1="297.1" y1="162" x2="297.1" y2="180" class="b-div"/>
-<rect x="297.1" y="162" width="15.0" height="18" fill="url(#bench-work-queue-hatch-peer)"/>
-<line x1="312.1" y1="162" x2="312.1" y2="180" class="b-div"/>
-<rect x="312.1" y="162" width="311.5" height="18" fill="url(#bench-work-queue-dots-peer)"/>
+<rect x="166.0" y="162" width="174.6" height="18" class="b-peer"/>
+<line x1="340.6" y1="162" x2="340.6" y2="180" class="b-div"/>
+<rect x="340.6" y="162" width="16.8" height="18" fill="url(#bench-work-queue-hatch-peer)"/>
+<line x1="357.5" y1="162" x2="357.5" y2="180" class="b-div"/>
+<rect x="357.5" y="162" width="276.8" height="18" fill="url(#bench-work-queue-dots-peer)"/>
 </g>
-<text x="467.8" y="174.5" text-anchor="middle" class="b-pgpct">68%</text>
+<text x="495.8" y="174.5" text-anchor="middle" class="b-pgpct">59%</text>
 </g>
 <g class="b-row">
-<title>SeaORM (Rust): 356 (6.47 ms — Client 0.34 ms + PG 0.13 ms (2%) + Net 6.00 ms (93%, 6 RTT))</title>
-<text x="156" y="205.0" text-anchor="end" class="b-lbl">SeaORM (Rust)</text>
+<title>SQLModel: 332 (6.79 ms — Client 2.52 ms + PG 0.28 ms (4%) + Net 4.00 ms (59%, 4 RTT))</title>
+<text x="156" y="205.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-work-queue-clip-4)">
-<rect x="166.0" y="192" width="26.7" height="18" class="b-peer"/>
-<line x1="192.7" y1="192" x2="192.7" y2="210" class="b-div"/>
-<rect x="192.7" y="192" width="9.9" height="18" fill="url(#bench-work-queue-hatch-peer)"/>
-<line x1="202.6" y1="192" x2="202.6" y2="210" class="b-div"/>
-<rect x="202.6" y="192" width="467.3" height="18" fill="url(#bench-work-queue-dots-peer)"/>
+<rect x="166.0" y="192" width="174.2" height="18" class="b-peer"/>
+<line x1="340.2" y1="192" x2="340.2" y2="210" class="b-div"/>
+<rect x="340.2" y="192" width="19.2" height="18" fill="url(#bench-work-queue-hatch-peer)"/>
+<line x1="359.3" y1="192" x2="359.3" y2="210" class="b-div"/>
+<rect x="359.3" y="192" width="276.8" height="18" fill="url(#bench-work-queue-dots-peer)"/>
 </g>
-<text x="436.2" y="204.5" text-anchor="middle" class="b-pgpct">93%</text>
+<text x="497.7" y="204.5" text-anchor="middle" class="b-pgpct">59%</text>
 </g>
 <text x="20" y="264" class="b-s">Dashed blue line = 100 (pgdorm baseline) · % inside hatched / dotted segments = PG Server / Network share · lower is better</text>
 </svg>

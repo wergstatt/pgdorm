@@ -11,11 +11,11 @@ Hydrate **5,000 typed ORM model instances** in deterministic order. No pipelinin
 <!-- dorm:bench bulk_read_oltp -->
 | ORM | Instr (Client + PG) | Heap/row | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **59.0M** (29.7M + 29.3M) | 0 B | 0 B | 3 | 2.53 ms | 5.32 ms |
-| **pgdorm** | **74.5M** (45.1M + 29.4M) | 380 B | 1.82 MiB | 1 | 3.15 ms | 6.30 ms |
-| Django ORM | **231.5M** (195.9M + 35.5M) | 549 B | 2.94 MiB | 1 | 3.87 ms | 16.63 ms |
-| SQLAlchemy 2 | **260.9M** (230.9M + 30.0M) | 1880 B | 9.83 MiB | 3 | 1.94 ms | 19.31 ms |
-| SQLModel | **309.7M** (277.9M + 31.7M) | 2136 B | 10.98 MiB | 3 | 3.23 ms | 25.85 ms |
+| SeaORM (Rust) | **60.6M** (30.4M + 30.2M) | 0 B | 0 B | 3 | 3.81 ms | 6.71 ms |
+| **pgdorm** | **86.1M** (57.7M + 28.3M) | 394 B | 1.89 MiB | 1 | 4.46 ms | 11.69 ms |
+| Django ORM | **229.1M** (194.8M + 34.3M) | 549 B | 2.94 MiB | 1 | 2.97 ms | 19.28 ms |
+| SQLAlchemy 2 | **290.5M** (231.2M + 59.3M) | 1912 B | 9.84 MiB | 3 | 2.44 ms | 25.76 ms |
+| SQLModel | **307.6M** (276.8M + 30.8M) | 2115 B | 10.95 MiB | 3 | 3.85 ms | 29.38 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -34,7 +34,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.127.0` (pgdorm-wire (Rust)) · **1 RTT** · **45.1M** instr · 6.30 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **57.7M** instr · 11.69 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -47,7 +47,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **29.7M** instr · 5.32 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **30.4M** instr · 6.71 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/core.rs"
 pub async fn bulk_read_events(db: &DatabaseConnection) -> Result<Vec<door_event::Model>, String> {
@@ -64,7 +64,7 @@ pub async fn bulk_read_events(db: &DatabaseConnection) -> Result<Vec<door_event:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **230.9M** instr · 19.31 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **231.2M** instr · 25.76 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -78,7 +78,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **277.9M** instr · 25.85 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **276.8M** instr · 29.38 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -92,7 +92,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **1 RTT** · **195.9M** instr · 16.63 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **194.8M** instr · 19.28 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:

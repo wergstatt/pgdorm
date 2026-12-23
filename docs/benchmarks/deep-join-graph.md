@@ -16,11 +16,11 @@ Hydrate **200 active Elephant Dormitory stays** across **7 linked tables** witho
 <!-- dorm:bench deep_join_graph -->
 | ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **48.9M** (18.2M + 30.7M) | 0 B | 24 | 8 | 1.02 ms | 7.74 ms |
-| **pgdorm** | **51.4M** (32.7M + 18.8M) | 2.6 KiB | 2 | 3 | 1.20 ms | 5.48 ms |
-| SQLAlchemy 2 | **139.4M** (109.2M + 30.2M) | 17.1 KiB | 5 | 6 | 1.60 ms | 14.80 ms |
-| Django ORM | **145.0M** (120.6M + 24.4M) | 6.8 KiB | 3 | 6 | 1.00 ms | 12.41 ms |
-| SQLModel | **159.0M** (128.1M + 30.9M) | 19.5 KiB | 5 | 6 | 2.58 ms | 20.29 ms |
+| SeaORM (Rust) | **47.7M** (18.2M + 29.4M) | 0 B | 24 | 8 | 1.56 ms | 11.12 ms |
+| **pgdorm** | **53.1M** (34.7M + 18.4M) | 2.7 KiB | 2 | 3 | 1.50 ms | 7.56 ms |
+| SQLAlchemy 2 | **140.3M** (109.9M + 30.4M) | 17.2 KiB | 5 | 6 | 2.25 ms | 20.12 ms |
+| Django ORM | **145.0M** (120.3M + 24.7M) | 6.8 KiB | 3 | 6 | 1.26 ms | 16.58 ms |
+| SQLModel | **158.6M** (128.0M + 30.5M) | 19.3 KiB | 5 | 6 | 1.99 ms | 23.00 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -38,7 +38,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.127.0` (pgdorm-wire (Rust)) · **2 RTTs** · **32.7M** instr · 5.48 ms · [`stay_pgdorm.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **2 RTTs** · **34.7M** instr · 7.56 ms · [`stay_pgdorm.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -97,7 +97,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **24 RTTs** · **18.2M** instr · 7.74 ms · [`scenarios/stay.rs`](../../bench/rust_seaorm/src/scenarios/stay.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **24 RTTs** · **18.2M** instr · 11.12 ms · [`scenarios/stay.rs`](../../bench/rust_seaorm/src/scenarios/stay.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/stay.rs"
 pub async fn load_deep_stay_graph(
@@ -182,7 +182,7 @@ pub async fn load_deep_stay_graph(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **5 RTTs** · **109.2M** instr · 14.80 ms · [`stay_sa.py`](../../bench/adapters/stay_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **109.9M** instr · 20.12 ms · [`stay_sa.py`](../../bench/adapters/stay_sa.py)
 
 ```python title="bench/adapters/stay_sa.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -217,7 +217,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **128.1M** instr · 20.29 ms · [`stay_sqlmodel.py`](../../bench/adapters/stay_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **128.0M** instr · 23.00 ms · [`stay_sqlmodel.py`](../../bench/adapters/stay_sqlmodel.py)
 
 ```python title="bench/adapters/stay_sqlmodel.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -252,7 +252,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **120.6M** instr · 12.41 ms · [`stay_django.py`](../../bench/adapters/stay_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **120.3M** instr · 16.58 ms · [`stay_django.py`](../../bench/adapters/stay_django.py)
 
 ```python title="bench/adapters/stay_django.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:

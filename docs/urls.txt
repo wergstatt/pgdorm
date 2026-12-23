@@ -669,7 +669,7 @@
 /benchmarks/package-footprint/#key-observations
 /benchmarks/package-footprint/#measurement-methodology
 /benchmarks/package-footprint/#full-per-orm-package-breakdown
-/benchmarks/package-footprint/#pgdorm-01170-built-in-rust-wire-248-mib-wheel-551-mib-unpacked-1-package
+/benchmarks/package-footprint/#pgdorm-01300-built-in-rust-wire-319-mib-wheel-751-mib-unpacked-1-package
 /benchmarks/package-footprint/#sqlalchemy-2-2110-asyncpg-336-mib-wheel-1308-mib-unpacked-4-packages
 /benchmarks/package-footprint/#sqlmodel-0050-asyncpg-590-mib-wheel-1984-mib-unpacked-9-packages
 /benchmarks/package-footprint/#django-orm-614-psycopgbinary-1228-mib-wheel-3350-mib-unpacked-5-packages

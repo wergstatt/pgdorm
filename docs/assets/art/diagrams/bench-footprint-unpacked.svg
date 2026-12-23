@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 226" role="img" aria-label="Unpacked on-disk install footprint across 4 Python ORMs (MiB, lower is better): pgdorm 5.51 MiB total">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 226" role="img" aria-label="Unpacked on-disk install footprint across 4 Python ORMs (MiB, lower is better): pgdorm 7.51 MiB total">
 <title>Unpacked On-Disk Install Footprint — Required Install (MiB, lower is better)</title>
 <desc>Installed site-packages bytes without .pyc</desc>
 <style>
@@ -26,11 +26,11 @@
 <rect x="660" y="39" width="12" height="10" rx="2" fill="url(#bench-footprint-unpacked-dots-pgdorm)"/>
 <text x="676" y="48" class="b-s">Deps</text>
 <g class="b-row">
-<title>pgdorm (built-in Rust wire): 5.51 MiB — ORM 5.51 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 package)</title>
+<title>pgdorm (built-in Rust wire): 7.51 MiB — ORM 7.51 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 package)</title>
 <text x="152" y="85.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
 <rect x="162" y="72" width="266" height="18" rx="4" class="b-track"/>
-<rect x="162" y="72" width="43.8" height="18" rx="4" class="b-pgdorm"/>
-<text x="438" y="85.0" class="b-val">5.51 MiB<tspan class="b-sub">  (built-in Rust wire · 1 package)</tspan></text>
+<rect x="162" y="72" width="59.7" height="18" rx="4" class="b-pgdorm"/>
+<text x="438" y="85.0" class="b-val">7.51 MiB<tspan class="b-sub">  (built-in Rust wire · 1 package)</tspan></text>
 </g>
 <g class="b-row">
 <title>SQLAlchemy 2 (asyncpg): 13.08 MiB — ORM 9.71 MiB + Driver 2.20 MiB + Deps 1.17 MiB (4 packages)</title>

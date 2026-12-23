@@ -11,11 +11,11 @@ Atomically claim the next **10 pending tasks** from a 500-row PostgreSQL job que
 <!-- dorm:bench work_queue_claim -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **4.4M** (2.0M + 2.4M) | 14.6 KiB | 0.21 ms | 107 B / 521 B | 1.70 ms |
-| Django ORM | **4** | **7.3M** (3.0M + 4.3M) | 25.3 KiB | 0.18 ms | 461 B / 898 B | 3.00 ms |
-| SQLAlchemy 2 | **4** | **8.4M** (4.3M + 4.2M) | 299.1 KiB | 0.17 ms | 327 B / 767 B | 3.41 ms |
-| SQLModel | **4** | **8.7M** (4.4M + 4.3M) | 299.9 KiB | 0.19 ms | 327 B / 767 B | 3.64 ms |
-| SeaORM (Rust) | **6** | **5.4M** (821k + 4.6M) | 0 B | 0.13 ms | 303 B / 1.7 KiB | 2.04 ms |
+| **pgdorm** | **1** | **4.4M** (2.0M + 2.4M) | 14.9 KiB | 0.18 ms | 107 B / 521 B | 2.48 ms |
+| Django ORM | **4** | **7.3M** (2.9M + 4.4M) | 25.3 KiB | 0.27 ms | 461 B / 898 B | 4.92 ms |
+| SQLModel | **4** | **8.7M** (4.3M + 4.3M) | 299.7 KiB | 0.28 ms | 327 B / 767 B | 5.96 ms |
+| SQLAlchemy 2 | **4** | **9.1M** (4.3M + 4.8M) | 299.0 KiB | 0.24 ms | 327 B / 767 B | 6.18 ms |
+| SeaORM (Rust) | **6** | **4.9M** (817k + 4.1M) | 0 B | 0.15 ms | 303 B / 1.7 KiB | 2.80 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -31,7 +31,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.127.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.0M** instr · 1.70 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.0M** instr · 2.48 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 async def claim_job_batch(
@@ -64,7 +64,7 @@ async def claim_job_batch(
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **821k** instr · 2.04 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **817k** instr · 2.80 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/pg_native.rs"
 pub async fn claim_job_batch(
@@ -105,7 +105,7 @@ pub async fn claim_job_batch(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **4.3M** instr · 3.41 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **4.3M** instr · 6.18 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
 
 ```python title="bench/adapters/pg_native_sa.py"
 async def claim_job_batch(
@@ -142,7 +142,7 @@ async def claim_job_batch(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.4M** instr · 3.64 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.3M** instr · 5.96 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
 
 ```python title="bench/adapters/pg_native_sqlmodel.py"
 async def claim_job_batch(
@@ -182,7 +182,7 @@ async def claim_job_batch(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **4 RTTs** · **3.0M** instr · 3.00 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **4 RTTs** · **2.9M** instr · 4.92 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
 
 ```python title="bench/adapters/pg_native_django.py"
 async def claim_job_batch(

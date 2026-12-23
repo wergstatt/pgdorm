@@ -17,11 +17,11 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **4.9M** (1.5M + 3.4M) | 2 | 0.52 ms | 2.91 ms |
-| SeaORM (Rust) | **8.8M** (1.3M + 7.5M) | 11 | 0.21 ms | 3.40 ms |
-| Django ORM | **14.2M** (7.0M + 7.2M) | 9 | 0.19 ms | 5.71 ms |
-| SQLModel | **18.2M** (9.8M + 8.4M) | 9 | 0.41 ms | 9.61 ms |
-| SQLAlchemy 2 | **18.6M** (8.7M + 9.9M) | 9 | 0.27 ms | 6.86 ms |
+| **pgdorm** | **5.1M** (1.9M + 3.3M) | 2 | 0.72 ms | 4.19 ms |
+| SeaORM (Rust) | **9.3M** (1.3M + 8.0M) | 11 | 0.35 ms | 5.55 ms |
+| Django ORM | **15.7M** (7.0M + 8.6M) | 9 | 0.27 ms | 10.76 ms |
+| SQLAlchemy 2 | **16.5M** (8.8M + 7.7M) | 9 | 0.41 ms | 11.31 ms |
+| SQLModel | **17.2M** (9.6M + 7.5M) | 9 | 0.40 ms | 11.72 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -40,7 +40,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.127.0` (pgdorm-wire (Rust)) · **2 RTTs** · **4.8M** instr · 2.78 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **2 RTTs** · **5.0M** instr · 4.63 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 _PREP_WF_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
@@ -210,7 +210,7 @@ async def workflow_checkin_prepared(
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **11 RTTs** · **1.3M** instr · 3.40 ms · [`scenarios/workflow.rs`](../../bench/rust_seaorm/src/scenarios/workflow.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **11 RTTs** · **1.3M** instr · 5.55 ms · [`scenarios/workflow.rs`](../../bench/rust_seaorm/src/scenarios/workflow.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/workflow.rs"
 pub async fn workflow_checkin(
@@ -297,7 +297,7 @@ pub async fn workflow_checkin(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **9 RTTs** · **8.7M** instr · 6.86 ms · [`workflow_sa.py`](../../bench/adapters/workflow_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **9 RTTs** · **8.8M** instr · 11.31 ms · [`workflow_sa.py`](../../bench/adapters/workflow_sa.py)
 
 ```python title="bench/adapters/workflow_sa.py"
 async def workflow_checkin(
@@ -354,7 +354,7 @@ async def workflow_checkin(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **9 RTTs** · **9.8M** instr · 9.61 ms · [`workflow_sqlmodel.py`](../../bench/adapters/workflow_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **9 RTTs** · **9.6M** instr · 11.72 ms · [`workflow_sqlmodel.py`](../../bench/adapters/workflow_sqlmodel.py)
 
 ```python title="bench/adapters/workflow_sqlmodel.py"
 async def workflow_checkin(
@@ -416,7 +416,7 @@ async def workflow_checkin(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **9 RTTs** · **7.0M** instr · 5.71 ms · [`workflow_django.py`](../../bench/adapters/workflow_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **9 RTTs** · **7.0M** instr · 10.76 ms · [`workflow_django.py`](../../bench/adapters/workflow_django.py)
 
 ```python title="bench/adapters/workflow_django.py"
 async def workflow_checkin(
