@@ -453,3 +453,23 @@ def create_scoped_app() -> FastAPI:
 def test_rbac_scoped_fastapi_snippet() -> None:
     scoped_app = create_scoped_app()
     assert scoped_app.title == "FastAPI"
+
+
+def test_default_filter_soft_delete_guide_semantics() -> None:
+    from tests.test_support.model_fixtures import SoftDeleteNote, manage_soft_deleted_notes
+
+    assert callable(manage_soft_deleted_notes)
+    scoped_select = pg.compile(pg.select(SoftDeleteNote)).sql
+    unfiltered_select = pg.compile(pg.select(SoftDeleteNote).unfiltered(reason="admin_audit")).sql
+    scoped_update = pg.compile(
+        pg.update(SoftDeleteNote)
+        .where(SoftDeleteNote.soft_delete_note_id == 1)
+        .set(deleted_at=pg.now())
+    ).sql
+    scoped_delete = pg.compile(
+        pg.delete(SoftDeleteNote).where(SoftDeleteNote.soft_delete_note_id == 1)
+    ).sql
+    assert "deleted_at IS NULL" in scoped_select
+    assert "deleted_at IS NULL" not in unfiltered_select
+    assert "deleted_at IS NULL" in scoped_update
+    assert "deleted_at IS NULL" in scoped_delete

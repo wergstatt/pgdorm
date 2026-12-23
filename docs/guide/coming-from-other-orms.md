@@ -41,6 +41,7 @@ For side-by-side Python and compiled SQL across search, `LATERAL` joins, and DML
 | Alembic / Django migrations | `pgdorm.migrate` (`pgdorm adopt --from-alembic` / `--from-django`, `plan --sql`, `migration render --from-empty`, `upgrade --dry-run`, `rebase`, `squash`) | [Ch. 19](../story/19_online_migrations.md), [Migration Cookbook](../migrations/cookbook.md) |
 | Existing DB adoption | `schemas=` + `read_only=True` stubs + logical `on=` joins + `baseline_schema` | [Adopting Existing Databases](../assimilation/index.md) |
 | `BaseModel` Create/Patch DTOs | `pg.Create[T]` and `pg.Patch[T]` | [Ch. 18](../story/18_web_api_and_telemetry.md) |
+| Soft-delete mixins / default query scopes | `@classmethod def __default_filter__(cls)` + `.unfiltered(reason=...)` | [Soft-Delete & Default Scoping](#soft-delete-default-scoping-with-__default_filter__) |
 
 ## Application-Code Translation: Django & SQLAlchemy 2
 
@@ -89,6 +90,49 @@ Most ORMs stop at `INNER` / `LEFT` joins and force you into `DISTINCT` band-aids
 | **`NULL`-safe exclusion** | `~exists(...)` boilerplate or risky `NOT IN` (breaks on `NULL`) | `pg.select(Guest).anti_join(Booking)` | Native **Anti Join** (`NOT EXISTS`), 100% `NULL`-safe ([Field Note 8](../story/field_notes_semi_and_anti_joins.md)) |
 | **Point-in-time ASOF lookup** | Hand-rolled `LATERAL (SELECT ... ORDER BY ... LIMIT 1)` or `$queryRaw` | `pg.select(Booking).asof_join(TariffQuote, by=..., on_at=..., tolerance=...)` | **1 B-tree seek** (`Index Scan Backward` + `LIMIT 1`, zero `Sort`), composite-index `JoinLintError` ([Field Note 9](../story/field_notes_asof_and_knn_joins.md)) |
 | **Bidirectional closest-K (k-NN)** | `ORDER BY ABS(a - b)` (full scan + breaks on `interval`) or raw SQL | `pg.select(Booking).knn_join(TariffQuote, by=..., on_at=..., k=2, max_distance=...)` | **2 B-tree seeks** (`UNION ALL` lateral, $O(k \log N)$, zero extensions), composite-index `JoinLintError` ([Field Note 9](../story/field_notes_asof_and_knn_joins.md)) |
+
+## Soft-Delete & Default Scoping with `__default_filter__`
+
+Need Rails-style default scopes or soft-delete filtering without hand-adding `.where(Note.deleted_at.is_null())` on every query? Define `@classmethod def __default_filter__(cls)` on a table or an abstract mixin:
+
+<!-- dorm:test-code tests/test_support/model_fixtures.py#soft_delete_default_filter title="SoftDeleteMixin · __default_filter__ & .unfiltered()" -->
+```python title="SoftDeleteMixin · __default_filter__ & .unfiltered()"
+class SoftDeleteMixin(pg.Table, abstract=True):
+    deleted_at: pg.Col[datetime | None] = pg.col(default=None)
+
+    @classmethod
+    def __default_filter__(cls) -> pg.Expr[bool]:
+        return cls.deleted_at.is_null()
+
+
+class SoftDeleteNote(SoftDeleteMixin, schema="app"):
+    soft_delete_note_id: pg.Col[int] = pg.pk()
+    body: pg.Col[str]
+
+
+async def manage_soft_deleted_notes(
+    pool: pg.Pool, note_id: int
+) -> tuple[list[SoftDeleteNote], list[SoftDeleteNote]]:
+    # Automatically applied on SELECT, JOIN, UPDATE, DELETE, and FROM/USING sources:
+    active = await pool.all(pg.select(SoftDeleteNote))
+
+    # Soft-delete via explicit UPDATE (zero hidden DELETE interception):
+    await pool.execute(
+        pg.update(SoftDeleteNote)
+        .where(SoftDeleteNote.soft_delete_note_id == note_id)
+        .set(deleted_at=pg.now())
+    )
+
+    # Explicit, auditable bypass (never bypasses STI discriminator scopes):
+    all_notes = await pool.all(pg.select(SoftDeleteNote).unfiltered(reason="admin_audit"))
+    return active, all_notes
+```
+<!-- /dorm:test-code -->
+
+Unlike repository-only read scopes that silently skip `UPDATE` and `DELETE`, `pgdorm` compiles `__default_filter__` uniformly across `SELECT`, `JOIN`, `UPDATE`, `DELETE`, and `FROM`/`USING` clauses — and inherits it cleanly from abstract mixins. Use `.unfiltered(reason="...")` whenever an admin, audit, or archival query legitimately needs hidden rows.
+
+!!! warning "Soft-delete convenience vs. tenant security"
+    `__default_filter__` is an **application-level visibility default** that callers can bypass with `.unfiltered(reason=...)`. For multi-tenant isolation or authorization boundaries that must hold unconditionally inside PostgreSQL, always use declarative `pg.Policy` instead — see **[When to use `pg.Policy` vs `Table.__default_filter__`](rbac-and-rls.md#when-to-use-pgpolicy-vs-table__default_filter__)**.
 
 ### Adopting Existing Databases (Alembic & Django Cutover)
 

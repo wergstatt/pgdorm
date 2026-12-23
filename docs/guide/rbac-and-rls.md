@@ -87,6 +87,15 @@ class WingJournal(pg.Table, schema=SCHEMA):
 - **Closed-world role & table checks:** Every role in `roles=(...)` (other than `"PUBLIC"`) must be registered in `pg.Registry(..., roles=...)`, and every table referenced inside a policy subquery must belong to the same `pg.Registry`.
 - **Static leftmost-index linting:** Correlated subqueries inside RLS policies run per candidate row. `pgdorm` verifies that at least one filtered column on the subquery target is the leftmost column of a PK, `Unique`, `TemporalUnique`, `Index`, or auto-indexed `pg.fk(...)` — failing with `pg.SchemaLintError` otherwise unless you opt in explicitly with `.allow_seq_scan(reason="...")` on the subquery `Select`.
 
+### When to use `pg.Policy` vs `Table.__default_filter__`
+
+| Mechanism | Enforced where | Bypassable from Python? | Best suited for |
+| :--- | :--- | :--- | :--- |
+| **`pg.Policy` (`__policies__`)** | Inside PostgreSQL (`ENABLE + FORCE ROW LEVEL SECURITY`) | No — enforced for every statement on the role | Multi-tenant isolation, authorization, and security boundaries |
+| **`Table.__default_filter__`** | Compiled into `SELECT`, `JOIN`, `UPDATE`, and `DELETE` predicates | Yes, explicitly via `.unfiltered(reason="...")` (never bypasses STI discriminators) | Soft-delete (`deleted_at IS NULL`), active-row defaults, and application-level visibility filters |
+
+For a runnable `SoftDeleteMixin` recipe using `__default_filter__` and `.unfiltered(reason=...)`, see **[Soft-Delete & Default Scoping](coming-from-other-orms.md#soft-delete-default-scoping-with-__default_filter__)**.
+
 ---
 
 ## 3. Zero-`psql` Bootstrap & Declarative RBAC/RLS Migrations

@@ -313,3 +313,38 @@ class DormBulletin(pg.Table, schema="ext"):
     view_count: pg.Col[int] = pg.col(default=0)
     heartbeat_seq: pg.Col[int] = pg.col(default=0)
     updated_at: pg.Col[datetime] = pg.updated_at(ignore=("view_count", "heartbeat_seq"))
+
+
+# --- doc:soft_delete_default_filter ---
+class SoftDeleteMixin(pg.Table, abstract=True):
+    deleted_at: pg.Col[datetime | None] = pg.col(default=None)
+
+    @classmethod
+    def __default_filter__(cls) -> pg.Expr[bool]:
+        return cls.deleted_at.is_null()
+
+
+class SoftDeleteNote(SoftDeleteMixin, schema="app"):
+    soft_delete_note_id: pg.Col[int] = pg.pk()
+    body: pg.Col[str]
+
+
+async def manage_soft_deleted_notes(
+    pool: pg.Pool, note_id: int
+) -> tuple[list[SoftDeleteNote], list[SoftDeleteNote]]:
+    # Automatically applied on SELECT, JOIN, UPDATE, DELETE, and FROM/USING sources:
+    active = await pool.all(pg.select(SoftDeleteNote))
+
+    # Soft-delete via explicit UPDATE (zero hidden DELETE interception):
+    await pool.execute(
+        pg.update(SoftDeleteNote)
+        .where(SoftDeleteNote.soft_delete_note_id == note_id)
+        .set(deleted_at=pg.now())
+    )
+
+    # Explicit, auditable bypass (never bypasses STI discriminator scopes):
+    all_notes = await pool.all(pg.select(SoftDeleteNote).unfiltered(reason="admin_audit"))
+    return active, all_notes
+
+
+# --- /doc:soft_delete_default_filter ---
