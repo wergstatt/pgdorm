@@ -247,3 +247,94 @@ def test_copy_replace_col_set_partition_bounds_setting_and_role_required_setting
         pg.Role("app_user", required_settings=cast(tuple[pgt.Setting[int], ...], tenant))
     with pytest.raises(TypeError, match=r"pg\.Setting instances"):
         pg.Role("app_user", required_settings=cast(tuple[pgt.Setting[int], ...], ("bad",)))
+
+
+def test_array_mutation_methods_sql_params_and_guards() -> None:
+    # All 5 typed array mutation methods compile with parameterized O(1) SQL shapes.
+    q_app = pg.compile(
+        pg.update(Room)
+        .where(Room.room_id == 1)
+        .set(amenities=Room.amenities.array_append("mud_spa"))
+    )
+    assert "array_append(" in q_app.sql
+    assert q_app.params == ("mud_spa", 1)
+    assert (
+        pg.compile(
+            pg.update(Room).where(Room.room_id == 2).set(amenities=Room.amenities.array_append("x"))
+        ).shape_hash
+        == q_app.shape_hash
+    )
+
+    q_pre = pg.compile(pg.select_expr(Room.amenities.array_prepend("featured")))
+    assert "array_prepend($1, amenities)" in q_pre.sql
+    assert q_pre.params == ("featured",)
+
+    q_cat = pg.compile(pg.select_expr(Room.amenities.array_cat(["wifi", "ramp"])))
+    assert "array_cat(amenities, $1)" in q_cat.sql
+    assert q_cat.params == (["wifi", "ramp"],)
+
+    q_rem = pg.compile(pg.select_expr(Room.amenities.array_remove("draft")))
+    assert "array_remove(amenities, $1)" in q_rem.sql
+    assert q_rem.params == ("draft",)
+
+    q_rep = pg.compile(pg.select_expr(Room.amenities.array_replace("old", "new")))
+    assert "array_replace(amenities, $1, $2)" in q_rep.sql
+    assert q_rep.params == ("old", "new")
+
+    # Chaining preserves pg_type = "text[]"; Expr/Col/ParamRef/subquery operands all work.
+    chained = (
+        Room.amenities.array_append(Guest.first_name)
+        .array_prepend(Guest.last_name.collate("C"))
+        .array_cat(Room.amenities)
+        .array_cat(Room.amenities.array_remove(pg.param("drop_tag")))
+    )
+    assert chained._pg_type == "text[]"
+    q_chain = pg.compile(
+        pg.select(Room).join(Guest, on=Room.room_id == Guest.guest_id).columns(chained)
+    )
+    assert "array_cat(" in q_chain.sql
+    assert "array_prepend(" in q_chain.sql
+    assert "array_remove(" in q_chain.sql
+
+    # Prepared query with typed & untyped param slots.
+    prep = pg.prepare(
+        pg.update(Room)
+        .where(Room.room_id == pg.param("rid"))
+        .set(amenities=Room.amenities.array_cat(pg.param("extra")))
+    )
+    assert "array_cat(amenities, $1)" in prep.sql
+
+    # Subquery carrier recompile works for both array_cat and scalar-element ops.
+    sub_name = pg.subquery(pg.select(Guest).columns(Guest.first_name).limit(1))
+    sub_arr = pg.subquery(pg.select(Room).columns(Room.amenities).limit(1))
+    e_sub_app = Room.amenities.array_append(cast(Any, sub_name))
+    e_sub_pre = Room.amenities.array_prepend(cast(Any, sub_name))
+    e_sub_cat = Room.amenities.array_cat(cast(Any, sub_arr))
+    for expr in (e_sub_app, e_sub_pre, e_sub_cat):
+        assert expr._rust_for_search_path("tenant_a") is not None
+
+    # Untyped array expression (pg_type=None) infers element/array types cleanly.
+    untyped: Any = pg.func("coalesce", Room.amenities, Room.amenities)
+    assert "array_append(" in pg.compile(pg.select_expr(untyped.array_append("x"))).sql
+    assert "array_cat(" in pg.compile(pg.select_expr(untyped.array_cat(["a"]))).sql
+    assert "array_cat(" in pg.compile(pg.select_expr(untyped.array_cat([]))).sql
+    with pytest.raises(TypeError, match="explicit Python or PG type"):
+        untyped.array_append(pg.param("p"))
+    with pytest.raises(TypeError, match="explicit Python or PG type"):
+        untyped.array_cat(pg.param("p"))
+
+    # Guardrails: non-array column, NULL operands, bare str in array_cat, Setting operands.
+    with pytest.raises(TypeError, match="requires an array expression"):
+        cast(Any, Guest.first_name).array_append("x")
+    with pytest.raises(TypeError, match="SQL NULL / None"):
+        Room.amenities.array_append(cast(Any, None))
+    with pytest.raises(TypeError, match="SQL NULL / None"):
+        Room.amenities.array_cat(cast(Any, None))
+    with pytest.raises(TypeError, match="SQL NULL / None"):
+        Room.amenities.array_cat(cast(Any, ["ok", None]))
+    with pytest.raises(TypeError, match="expects a sequence or array expression"):
+        Room.amenities.array_cat(cast(Any, "oops"))
+    with pytest.raises(TypeError, match="expects a sequence or array expression"):
+        Room.amenities.array_cat(cast(Any, 123))
+    with pytest.raises(TypeError, match="Setting"):
+        Room.amenities.array_append(cast(Any, pg.setting("app.tag", str)))

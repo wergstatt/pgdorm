@@ -6,7 +6,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.testing import TestDB
-from tests.test_support.dorm import Guest, GuestReview, GuestReviewArchive, Region
+from tests.test_support.dorm import Guest, GuestReview, GuestReviewArchive, Region, Room
 from tests.test_support.factories import create_dorm_schema, seed_full_dorm
 
 
@@ -369,3 +369,32 @@ async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None
         .returning(GuestReviewArchive.title)
     )
     assert archived == [("Warm Mud Spa",)]
+
+    # Typed array mutation helpers on Room.amenities (append, prepend, cat, remove, replace)
+    room_id = seed.rooms[0].room_id
+    updated = await pg_db.one(
+        pg.update(Room)
+        .where(Room.room_id == room_id)
+        .set(
+            amenities=Room.amenities.array_append("mud_spa")
+            .array_prepend("featured")
+            .array_cat(["skylight", "draft"])
+            .array_remove("draft")
+            .array_replace("mud_spa", "warm_mud_spa")
+        )
+        .returning(Room.amenities)
+    )
+    assert updated[0][0] == "featured"
+    assert "warm_mud_spa" in updated[0]
+    assert "skylight" in updated[0]
+    assert "draft" not in updated[0]
+    assert "mud_spa" not in updated[0]
+
+    prep_append = pg.prepare(
+        pg.update(Room)
+        .where(Room.room_id == pg.param("rid"))
+        .set(amenities=Room.amenities.array_append(pg.param("tag")))
+        .returning(Room.amenities)
+    )
+    after_prep = await pg_db.one(prep_append.bind(rid=room_id, tag="hammock"))
+    assert after_prep[0][-1] == "hammock"

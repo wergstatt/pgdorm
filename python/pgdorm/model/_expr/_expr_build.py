@@ -1,30 +1,48 @@
 """Named expression base and stateless expression-node factory helpers."""
 
 from collections.abc import Callable, Sequence
+from typing import Protocol
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model._expr._core import (
     BinaryExprOp,
     ExprArg,
     ExprBase,
+    _ArithOp,
     _build_arith_operands,
     _collect_subqueries,
     _reject_null_operand,
     _resolve_cast_pg_type,
+    _resolve_cmp_rhs_override,
+    _resolve_contained_by_rhs,
     _resolve_contains_rhs,
     _resolve_rust_sp,
+    _validate_expr_alias,
     _validate_infix_op,
 )
 from pgdorm.model._expr._expr_ops import (
     OrderSpec,
     ParamRefBase,
     SlotBinder,
+    _FuncCallSpec,
     _infer_scalar_pg_type,
 )
 from pgdorm.model._expr._types import SCALAR_PG_TYPES, CustomType
 from pgdorm.model._expr._types_custom import InfixOp, PgValue, TypeFormLike
 
 type SlotBinders = tuple[tuple[str, SlotBinder], ...]
+
+
+class _ExprLhs(Protocol):
+    def _lhs_rust(self) -> RustExpr: ...
+    def _expr_pg_type(self) -> str | None: ...
+    def _rhs_fn(self, other: object, /) -> Callable[[], RustExpr]: ...
+    def _null_cmp_error(self, op: str, /) -> TypeError: ...
+
+
+type ExprParts = tuple[
+    RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders, str | None
+]
 
 
 def _item_slot_binders(item: object) -> SlotBinders:
@@ -103,16 +121,10 @@ def _build_mod_rust(lhs: RustExpr, rhs: RustExpr, *, pg_type: str | None) -> Rus
 
 
 def build_mod_parts(
-    lhs: object,
-    lhs_rust: RustExpr,
-    expr_pg_type: str | None,
-    other: object,
-    fallback_rhs: Callable[[], RustExpr],
-    *,
-    rev: bool,
+    lhs: _ExprLhs, other: object, *, rev: bool
 ) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders, str | None]:
     lo, lr, ro, rr, pg = _build_arith_operands(
-        lhs, lhs_rust, expr_pg_type, "%", other, fallback_rhs, rev=rev
+        lhs, lhs._lhs_rust(), lhs._expr_pg_type(), "%", other, lhs._rhs_fn(other), rev=rev
     )
     res_pg = pg if pg in ("numeric", "float8") else "int8"
     rust = _build_mod_rust(lr, rr, pg_type=res_pg)
@@ -144,15 +156,8 @@ def is_string_pg_type(pg_type: str | None) -> bool:
     )
 
 
-def build_contains_parts(
-    lhs: object,
-    lhs_rust: RustExpr,
-    pg_type: str | None,
-    other: object,
-    fallback_rhs: Callable[[], RustExpr],
-    *,
-    case_sensitive: bool | None,
-) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders]:
+def build_contains_parts(lhs: _ExprLhs, other: object, *, case_sensitive: bool | None) -> ExprParts:
+    pg_type = lhs._expr_pg_type()
     if (
         case_sensitive is not None
         or is_string_pg_type(pg_type)
@@ -160,22 +165,22 @@ def build_contains_parts(
     ):
         cs = True if case_sensitive is None else case_sensitive
         return build_like_match_parts(
-            lhs, lhs_rust, other, prefix="%", suffix="%", case_sensitive=cs, method="contains"
+            lhs, other, prefix="%", suffix="%", case_sensitive=cs, method="contains"
         )
-    rhs = _resolve_contains_rhs(pg_type, other, fallback_rhs)
-    return build_binary_parts("@>", lhs, lhs_rust, other, rhs)
+    rhs = _resolve_contains_rhs(pg_type, other, lhs._rhs_fn(other))
+    return (*build_binary_parts("@>", lhs, lhs._lhs_rust(), other, rhs), None)
 
 
 def build_like_match_parts(
-    lhs: object,
-    lhs_rust: RustExpr,
+    lhs: _ExprLhs,
     value: object,
     *,
     prefix: str,
     suffix: str,
     case_sensitive: bool,
     method: str,
-) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders]:
+) -> ExprParts:
+    lhs_rust = lhs._lhs_rust()
     _reject_null_operand(value, op=f".{method}()")
     if not isinstance(value, str):
         raise TypeError(
@@ -203,6 +208,7 @@ def build_like_match_parts(
             case_insensitive=case_insensitive,
         ),
         collect_slot_binders(lhs),
+        None,
     )
 
 
@@ -248,16 +254,10 @@ def build_ne_all_rust(lhs: RustExpr, pg_type: str | None, values: Sequence[objec
 
 
 def build_floordiv_parts(
-    lhs: object,
-    lhs_rust: RustExpr,
-    expr_pg_type: str | None,
-    other: object,
-    fallback_rhs: Callable[[], RustExpr],
-    *,
-    rev: bool,
+    lhs: _ExprLhs, other: object, *, rev: bool
 ) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders, str | None]:
     lo, lr, ro, rr, pg = _build_arith_operands(
-        lhs, lhs_rust, expr_pg_type, "/", other, fallback_rhs, rev=rev
+        lhs, lhs._lhs_rust(), lhs._expr_pg_type(), "/", other, lhs._rhs_fn(other), rev=rev
     )
     is_int = pg not in ("numeric", "float8")
     rust = _build_floordiv_rust(lr, rr, is_int=is_int)
@@ -271,16 +271,8 @@ def build_floordiv_parts(
     return rust, _collect_subqueries(lo, ro), _recompile, collect_pair_slot_binders(lo, ro), res_pg
 
 
-def build_between_parts(
-    lhs: object,
-    lr: RustExpr,
-    lo: object,
-    lo_r: RustExpr,
-    hi: object,
-    hi_r: RustExpr,
-    *,
-    neg: bool,
-) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders]:
+def build_between_parts(lhs: _ExprLhs, lo: object, hi: object, *, neg: bool) -> ExprParts:
+    lr, lo_r, hi_r = lhs._lhs_rust(), lhs._rhs_fn(lo)(), lhs._rhs_fn(hi)()
     op = "NOT BETWEEN" if neg else "BETWEEN"
     _reject_null_operand(lo, op=op)
     _reject_null_operand(hi, op=op)
@@ -299,18 +291,16 @@ def build_between_parts(
         _collect_subqueries(lhs, lo, hi),
         _recompile,
         collect_between_slot_binders(lhs, lo, hi),
+        None,
     )
 
 
 def build_custom_op_parts[R = PgValue](
-    lhs: object,
-    lr: RustExpr,
-    operator: InfixOp[R],
-    rhs: ExprArg,
-    rhs_fn: Callable[[], RustExpr],
+    lhs: _ExprLhs, operator: InfixOp[R], rhs: ExprArg
 ) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders, str | None]:
+    lr = lhs._lhs_rust()
     op_desc = _validate_infix_op(operator, rhs)
-    rr = rhs_fn()
+    rr = lhs._rhs_fn(rhs)()
     rust = RustExpr.custom_op(lr, op_desc.symbol, rr)
     pg_type = SCALAR_PG_TYPES.get(op_desc.returns)
 
@@ -328,9 +318,8 @@ def build_custom_op_parts[R = PgValue](
     )
 
 
-def build_at_tz_parts(
-    lhs: object, lr: RustExpr, tz: object
-) -> tuple[RustExpr, tuple[object, ...], Callable[[str | None], RustExpr], SlotBinders]:
+def build_at_tz_parts(lhs: _ExprLhs, tz: object) -> ExprParts:
+    lr = lhs._lhs_rust()
     # typing-boundary: tz is str | Expr[str] validated by ExprOpsMixin.at_time_zone
     rr = tz._rust if isinstance(tz, ExprBase) else RustExpr.param(tz, "text")  # ty: ignore[invalid-argument-type]
     rust = RustExpr.at_time_zone(lr, rr)
@@ -338,14 +327,73 @@ def build_at_tz_parts(
     def _recompile(sp: str | None) -> RustExpr:
         return RustExpr.at_time_zone(_resolve_rust_sp(lhs, sp, lr), _resolve_rust_sp(tz, sp, rr))
 
-    return rust, _collect_subqueries(lhs, tz), _recompile, collect_slot_binders(lhs, tz)
+    return rust, _collect_subqueries(lhs, tz), _recompile, collect_slot_binders(lhs, tz), None
 
 
-def build_cast_parts(
-    pg_type: str | CustomType | TypeFormLike, *, has_returns: bool
-) -> tuple[str, Callable[[RustExpr], RustExpr]]:
+def build_cast_expr_parts(
+    lhs: _ExprLhs, pg_type: str | CustomType | TypeFormLike, *, has_returns: bool
+) -> ExprParts:
     ty = _resolve_cast_pg_type(pg_type, has_returns=has_returns)
-    return ty, lambda r: RustExpr.cast(r, ty)
+    return (*build_unary_parts(lambda r: RustExpr.cast(r, ty), lhs, lhs._lhs_rust()), ty)
+
+
+def build_arith_parts(
+    lhs: _ExprLhs, op: _ArithOp, other: object, *, rev: bool = False
+) -> ExprParts:
+    lo, lr, ro, rr, pg = _build_arith_operands(
+        lhs,
+        lhs._lhs_rust(),
+        lhs._expr_pg_type(),
+        op,
+        other,
+        lhs._rhs_fn(other),
+        rev=rev,
+    )
+    return (*build_binary_parts(op, lo, lr, ro, rr), pg)
+
+
+def build_contained_by_parts(lhs: _ExprLhs, other: object) -> ExprParts:
+    rhs = _resolve_contained_by_rhs(lhs._expr_pg_type(), other, lhs._rhs_fn(other))
+    return (*build_binary_parts("<@", lhs, lhs._lhs_rust(), other, rhs), None)
+
+
+def build_cmp_parts(lhs: _ExprLhs, op: BinaryExprOp, other: object) -> ExprParts:
+    ov = _resolve_cmp_rhs_override(lhs._expr_pg_type(), other)
+    rhs = ov if ov is not None else lhs._rhs_fn(other)()
+    return (*build_binary_parts(op, lhs, lhs._lhs_rust(), other, rhs), None)
+
+
+def build_nn_cmp_parts(lhs: _ExprLhs, op: BinaryExprOp, other: object) -> ExprParts:
+    _reject_null_operand(other, op=op)
+    return build_cmp_parts(lhs, op, other)
+
+
+def build_null_cmp_parts(lhs: _ExprLhs, op: BinaryExprOp, other: object) -> ExprParts:
+    if other is None or (isinstance(other, ExprBase) and other._is_null_lit):
+        raise lhs._null_cmp_error("==" if op == "=" else "!=")
+    return build_cmp_parts(lhs, op, other)
+
+
+def make_aliased_expr[A: ExprBase](expr: ExprBase, cls: type[A], name: str) -> A:
+    return cls(
+        expr._rust,
+        pg_type=expr._pg_type,
+        alias=_validate_expr_alias(name),
+        col_ref=expr._col_ref,
+        tuple_types=expr._tuple_types,
+        func=expr._func,
+        slot_binders=expr._slot_binders,
+    )
+
+
+def clone_expr_with_func[E: ExprBase](expr: E, spec: _FuncCallSpec, extra: SlotBinders) -> E:
+    return type(expr)(
+        spec.to_rust(),
+        pg_type=expr._pg_type,
+        alias=expr._alias,
+        func=spec,
+        slot_binders=(*expr._slot_binders, *extra),
+    )
 
 
 def build_collate_fn(collation: str) -> Callable[[RustExpr], RustExpr]:

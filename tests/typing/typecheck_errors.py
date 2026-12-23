@@ -17,6 +17,7 @@ from tests.test_support.dorm import (
     KeycardIssue,
     Payment,
     Region,
+    Room,
     Species,
     StageGuestFeed,
 )
@@ -189,3 +190,12 @@ async def check_compile_fail_guardrails(
     scoped_ro.transaction()  # ty: ignore[missing-attribute]
     scoped_ro.as_role(_app_role)  # ty: ignore[missing-attribute]
     scoped_rw.as_role(_app_role)  # ty: ignore[missing-attribute]
+
+    # 24. Array mutation methods enforce array receiver and matching element type
+    _bad_arr_elem = Room.amenities.array_append(123)  # ty: ignore[invalid-argument-type]
+    _bad_arr_pre = Room.amenities.array_prepend(123)  # ty: ignore[invalid-argument-type]
+    _bad_arr_cat_str = Room.amenities.array_cat("oops")  # ty: ignore[no-matching-overload]
+    _bad_arr_cat_int = Room.amenities.array_cat([123])  # ty: ignore[no-matching-overload]
+    _bad_arr_rem = Room.amenities.array_remove(123)  # ty: ignore[no-matching-overload]
+    _bad_arr_rep = Room.amenities.array_replace("a", 123)  # ty: ignore[no-matching-overload]
+    _bad_arr_recv = Guest.first_name.array_append("x")  # ty: ignore[invalid-argument-type]

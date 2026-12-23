@@ -444,6 +444,19 @@ def check_positive_type_reveals(
         .where(Task.task_id == 1),
         pgt.Update[CleaningTask],
     )
+    assert_type(Room.amenities.array_append("spa"), pg.Expr[list[str]])
+    assert_type(Room.amenities.array_prepend("featured"), pg.Expr[list[str]])
+    assert_type(Room.amenities.array_cat(["wifi", "ramp"]), pg.Expr[list[str]])
+    assert_type(Room.amenities.array_remove("old"), pg.Expr[list[str]])
+    assert_type(Room.amenities.array_replace("old", "new"), pg.Expr[list[str]])
+    opt_names = pg.array_agg(Guest.first_name)
+    assert_type(opt_names.array_append("Kofi"), pg.Expr[list[str]])
+    assert_type(opt_names.array_prepend("Kofi"), pg.Expr[list[str]])
+    assert_type(opt_names.array_cat(["Kofi"]), pg.Expr[list[str]])
+    assert_type(opt_names.array_cat(opt_names), pg.Expr[list[str] | None])
+    assert_type(Room.amenities.array_cat(opt_names), pg.Expr[list[str]])
+    assert_type(opt_names.array_remove("Kofi"), pg.Expr[list[str] | None])
+    assert_type(opt_names.array_replace("Kofi", "Amina"), pg.Expr[list[str] | None])
 
 
 def test_typing_reveal_matrix_compiles_cleanly() -> None:
