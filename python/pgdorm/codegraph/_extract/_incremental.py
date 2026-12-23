@@ -27,7 +27,7 @@ from pgdorm.codegraph._extract._types import (
     content_hash_sha256,
 )
 
-__all__ = ["extract_incremental"]
+__all__ = ["extract_changed_files", "extract_incremental", "scan_changed_files"]
 
 
 def _detect_changes(
@@ -139,18 +139,27 @@ def _load_facades(
             register_rust_reexports(rel, det_rs, st.rs_scope)
 
 
-def extract_incremental(
+def scan_changed_files(
     root: Path,
-    *,
     existing_files: Mapping[str, ExistingFileMeta],
-    seed_symbols: Sequence[SeedSymbol] = (),
+    *,
     paths: Sequence[str] | None = None,
-) -> IncrementalExtractionResult:
+) -> tuple[frozenset[str], list[tuple[str, bytes, int]], int]:
+    """Discover files and return `(present_paths, changed_blobs, unchanged_count)`."""
     resolved_root = root.resolve()
     discovered = discover_source_files(resolved_root, include_paths=paths)
-    present_paths, changed, unchanged_count = _detect_changes(
-        discovered, resolved_root, existing_files
-    )
+    return _detect_changes(discovered, resolved_root, existing_files)
+
+
+def extract_changed_files(
+    root: Path,
+    *,
+    present_paths: frozenset[str],
+    changed: Sequence[tuple[str, bytes, int]],
+    unchanged_count: int,
+    seed_symbols: Sequence[SeedSymbol] = (),
+) -> IncrementalExtractionResult:
+    """Run incremental extraction only on pre-detected `changed` file blobs."""
     if not changed:
         return IncrementalExtractionResult(
             present_paths=present_paths,
@@ -159,6 +168,7 @@ def extract_incremental(
             edges=(),
             unchanged_count=unchanged_count,
         )
+    resolved_root = root.resolve()
     py_roots = detect_python_roots(resolved_root)
     changed_rels = {rel for rel, _, _ in changed}
     st = new_repo_state(resolved_root)
@@ -179,4 +189,21 @@ def extract_incremental(
         symbols=tuple(st.all_symbols),
         edges=tuple(linked),
         unchanged_count=unchanged_count,
+    )
+
+
+def extract_incremental(
+    root: Path,
+    *,
+    existing_files: Mapping[str, ExistingFileMeta],
+    seed_symbols: Sequence[SeedSymbol] = (),
+    paths: Sequence[str] | None = None,
+) -> IncrementalExtractionResult:
+    present_paths, changed, unchanged_count = scan_changed_files(root, existing_files, paths=paths)
+    return extract_changed_files(
+        root,
+        present_paths=present_paths,
+        changed=changed,
+        unchanged_count=unchanged_count,
+        seed_symbols=seed_symbols,
     )

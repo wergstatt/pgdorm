@@ -13,6 +13,14 @@ from pgdorm.codegraph._query._audit import (
     audit_codegraph,
     inspect_schema,
 )
+from pgdorm.codegraph._query._freshness import (
+    FreshnessResult,
+    StatCache,
+    ensure_fresh_sync,
+    format_freshness_header,
+    resolve_repo_root,
+    snapshot_workspace_stats,
+)
 from pgdorm.codegraph._query._impact import HUB_FANIN_THRESHOLD, compute_impact, find_affected
 from pgdorm.codegraph._query._inspect import (
     codegraph_status,
@@ -69,6 +77,7 @@ __all__ = [
     "EscapeHatchRef",
     "FileSpan",
     "ForeignKeyInfo",
+    "FreshnessResult",
     "GraphStatus",
     "GraphvizRunner",
     "ImpactResult",
@@ -77,6 +86,7 @@ __all__ = [
     "NodeDetail",
     "PageSpec",
     "SchemaInspectResult",
+    "StatCache",
     "SymbolMatch",
     "TableSchemaInfo",
     "TraceDirection",
@@ -90,11 +100,13 @@ __all__ = [
     "audit_codegraph",
     "codegraph_status",
     "compute_impact",
+    "ensure_fresh_sync",
     "explore_area",
     "find_affected",
     "find_callees",
     "find_callers",
     "format_callsite_lines",
+    "format_freshness_header",
     "format_health_badges",
     "get_node",
     "group_neighbors",
@@ -105,7 +117,9 @@ __all__ = [
     "render_codegraph_viz",
     "render_dot_graph",
     "render_svg_from_dot",
+    "resolve_repo_root",
     "search_symbols",
+    "snapshot_workspace_stats",
     "sync_workspace",
     "trace_path",
 ]

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 from pgdorm.enums import GeneratedMode, IndexMethod, OnDelete
 from pgdorm.model import (
@@ -18,12 +19,13 @@ from pgdorm.model import (
     fk,
     generated,
     jsonb,
+    now,
     pk,
     to_tsvector,
 )
 
 CODEGRAPH_SCHEMA = "cg"
-CODEGRAPH_SCHEMA_VERSION = 2
+CODEGRAPH_SCHEMA_VERSION = 3
 
 
 class LanguageType(TypeTable, schema=CODEGRAPH_SCHEMA):
@@ -259,6 +261,28 @@ class SymbolEdge(Table, schema=CODEGRAPH_SCHEMA):
         )
 
 
+class QueryLog(Table, schema=CODEGRAPH_SCHEMA):
+    """Lightweight query telemetry tracking tool usage, latency, and zero-hit misses."""
+
+    query_log_id: Col[int] = pk()
+    repo_key: Col[str] = col()
+    workspace: Col[str] = col()
+    surface: Col[str] = col()
+    tool_name: Col[str] = col()
+    query_text: Col[str] = col(default="")
+    sync_ms: Col[int] = col(default=0)
+    query_ms: Col[int] = col(default=0)
+    files_synced: Col[int] = col(default=0)
+    result_count: Col[int] = col(default=0)
+    is_empty: Col[bool] = col(default=False)
+    is_error: Col[bool] = col(default=False)
+    created_at: Col[datetime] = col(default=now(), server_managed=True)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[TableConstraint, ...]:
+        return (Index(cls.repo_key, cls.created_at),)
+
+
 CODEGRAPH_REGISTRY = Registry(
     LanguageType,
     NodeKindType,
@@ -269,4 +293,5 @@ CODEGRAPH_REGISTRY = Registry(
     GraphFile,
     SymbolNode,
     SymbolEdge,
+    QueryLog,
 )

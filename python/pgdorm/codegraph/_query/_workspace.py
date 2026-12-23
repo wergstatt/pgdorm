@@ -1,4 +1,4 @@
-"""High-level one-call workspace extraction and sync helper for `pgdorm.codegraph`."""
+"""High-level two-phase workspace extraction and sync helper for `pgdorm.codegraph`."""
 
 import asyncio
 from collections.abc import Mapping, Sequence
@@ -7,13 +7,16 @@ from pathlib import Path
 from pgdorm.codegraph._extract import (
     ExistingFileMeta,
     ExtractionResult,
+    IncrementalExtractionResult,
     SeedSymbol,
-    extract_incremental,
+    extract_changed_files,
     extract_repository,
+    scan_changed_files,
 )
 from pgdorm.codegraph._query._overlay import ResolvedWorkspace, resolve_workspace_scope
 from pgdorm.codegraph._schema import GraphFile, SymbolNode, symbol_meta_from_raw
 from pgdorm.codegraph._sync import (
+    BASE_WORKSPACE,
     ExistingFileMetaProto,
     ExistingFileMetaSeed,
     IncrementalExtractionResultProto,
@@ -62,14 +65,10 @@ def _extract_root(resolved_root: Path) -> ExtractionResult:
     return extract_repository(resolved_root)
 
 
-def _default_extract_incremental(
-    root: Path,
-    *,
+def _to_extract_meta(
     existing_files: Mapping[str, ExistingFileMetaProto],
-    seed_symbols: Sequence[SeedSymbolProto] = (),
-    paths: Sequence[str] | None = None,
-) -> IncrementalExtractionResultProto:
-    meta = {
+) -> dict[str, ExistingFileMeta]:
+    return {
         k: ExistingFileMeta(
             file_path=v.file_path,
             content_hash=v.content_hash,
@@ -79,7 +78,10 @@ def _default_extract_incremental(
         )
         for k, v in existing_files.items()
     }
-    seeds = [
+
+
+def _to_extract_seeds(seed_symbols: Sequence[SeedSymbolProto]) -> list[SeedSymbol]:
+    return [
         SeedSymbol(
             file_path=s.file_path,
             symbol_key=s.symbol_key,
@@ -92,25 +94,17 @@ def _default_extract_incremental(
         )
         for s in seed_symbols
     ]
-    return extract_incremental(root, existing_files=meta, seed_symbols=seeds, paths=paths)
 
 
-async def _load_effective_seed(
+async def _load_effective_file_meta(
     pool: Pool,
     scope: ResolvedWorkspace,
-) -> tuple[dict[str, ExistingFileMetaSeed], list[SeedSymbolSeed]]:
+) -> dict[str, ExistingFileMetaSeed]:
+    """Load only file metadata (size/mtime/hash) without transferring symbol rows."""
     if not scope.is_overlay:
-        files_q = (
+        rows = await pool.all(
             select(GraphFile).columns(*_META_COLS).where(GraphFile.code_workspace_id == scope.ws_id)
         )
-        syms_q = (
-            select(SymbolNode)
-            .columns(*_SEED_COLS)
-            .where(SymbolNode.code_workspace_id == scope.ws_id)
-        )
-        async with pool.pipeline() as pipe:
-            h_files = pipe.add(files_q)
-            h_syms = pipe.add(syms_q)
     else:
         assert scope.base_ws_id is not None
         overridden = cte(
@@ -137,6 +131,39 @@ async def _load_effective_seed(
                 )
             )
         )
+        rows = await pool.all(with_(overridden, query=union_all(ws_files, base_files)))
+    return {
+        str(r[0]): ExistingFileMetaSeed(
+            file_path=str(r[0]),
+            content_hash=str(r[1]),
+            size_bytes=int(str(r[2])),
+            mtime_ns=int(str(r[3])),
+            language_id=int(str(r[4])),
+        )
+        for r in rows
+    }
+
+
+async def _load_effective_seed_symbols(
+    pool: Pool,
+    scope: ResolvedWorkspace,
+) -> list[SeedSymbolSeed]:
+    """Load symbol seeds only after stat-scanning confirms at least one changed file."""
+    if not scope.is_overlay:
+        rows = await pool.all(
+            select(SymbolNode)
+            .columns(*_SEED_COLS)
+            .where(SymbolNode.code_workspace_id == scope.ws_id)
+        )
+    else:
+        assert scope.base_ws_id is not None
+        overridden = cte(
+            "overridden_files",
+            select(GraphFile)
+            .columns(GraphFile.file_path)
+            .where(GraphFile.code_workspace_id == scope.ws_id),
+            materialized=True,
+        )
         ws_syms = (
             select(SymbolNode)
             .columns(*_SEED_COLS)
@@ -154,24 +181,11 @@ async def _load_effective_seed(
                 )
             )
         )
-        async with pool.pipeline() as pipe:
-            h_files = pipe.add(with_(overridden, query=union_all(ws_files, base_files)))
-            h_syms = pipe.add(with_(overridden, query=union_all(ws_syms, base_syms)))
-
-    existing_files = {
-        str(r[0]): ExistingFileMetaSeed(
-            file_path=str(r[0]),
-            content_hash=str(r[1]),
-            size_bytes=int(str(r[2])),
-            mtime_ns=int(str(r[3])),
-            language_id=int(str(r[4])),
-        )
-        for r in h_files.all()
-    }
-    seed_symbols: list[SeedSymbolSeed] = []
-    for r in h_syms.all():
+        rows = await pool.all(with_(overridden, query=union_all(ws_syms, base_syms)))
+    seeds: list[SeedSymbolSeed] = []
+    for r in rows:
         meta = symbol_meta_from_raw(r[6])
-        seed_symbols.append(
+        seeds.append(
             SeedSymbolSeed(
                 file_path=str(r[0]),
                 symbol_key=str(r[1]),
@@ -183,7 +197,49 @@ async def _load_effective_seed(
                 is_abstract_table=meta.is_abstract_table,
             )
         )
-    return existing_files, seed_symbols
+    return seeds
+
+
+async def _sync_two_phase_incremental(
+    pool: Pool,
+    resolved_root: Path,
+    scope: WorkspaceScope,
+    resolved: ResolvedWorkspace,
+    existing_files: dict[str, ExistingFileMetaSeed],
+) -> SyncStats:
+    present_paths, changed, unchanged = await asyncio.to_thread(
+        scan_changed_files, resolved_root, _to_extract_meta(existing_files)
+    )
+    if not changed and present_paths == frozenset(existing_files):
+        return SyncStats(
+            workspace=scope.workspace,
+            is_base=scope.workspace == BASE_WORKSPACE,
+            files_upserted=0,
+            files_tombstoned=0,
+            files_deleted=0,
+            files_unchanged=unchanged,
+            symbols_written=0,
+            edges_written=0,
+        )
+    if not changed:
+        delta: IncrementalExtractionResultProto = IncrementalExtractionResult(
+            present_paths=present_paths,
+            changed_files=(),
+            symbols=(),
+            edges=(),
+            unchanged_count=unchanged,
+        )
+    else:
+        seed_symbols = await _load_effective_seed_symbols(pool, resolved)
+        delta = await asyncio.to_thread(
+            extract_changed_files,
+            resolved_root,
+            present_paths=present_paths,
+            changed=changed,
+            unchanged_count=unchanged,
+            seed_symbols=_to_extract_seeds(seed_symbols),
+        )
+    return await sync_delta_extraction(pool, scope=scope, root_path=str(resolved_root), delta=delta)
 
 
 async def sync_workspace(
@@ -192,19 +248,22 @@ async def sync_workspace(
     *,
     repo_key: str | None = None,
     workspace: str | None = None,
-    incremental_extractor: IncrementalExtractorFn = _default_extract_incremental,
+    incremental_extractor: IncrementalExtractorFn | None = None,
 ) -> SyncStats:
     """Extract a repository checkout and sync it into `main` or a CoW delta workspace."""
     resolved_root, key, ws = await asyncio.to_thread(
         _resolve_root_context, root, repo_key, workspace
     )
-    root_path = str(resolved_root)
-
     ws_scope = WorkspaceScope(repo_key=key, workspace=ws)
     resolved = await resolve_workspace_scope(pool, ws_scope)
     if resolved is not None:
-        existing_files, seed_symbols = await _load_effective_seed(pool, resolved)
+        existing_files = await _load_effective_file_meta(pool, resolved)
         if existing_files:
+            if incremental_extractor is None:
+                return await _sync_two_phase_incremental(
+                    pool, resolved_root, ws_scope, resolved, existing_files
+                )
+            seed_symbols = await _load_effective_seed_symbols(pool, resolved)
             delta = await asyncio.to_thread(
                 incremental_extractor,
                 resolved_root,
@@ -212,17 +271,10 @@ async def sync_workspace(
                 seed_symbols=seed_symbols,
             )
             return await sync_delta_extraction(
-                pool,
-                scope=ws_scope,
-                root_path=root_path,
-                delta=delta,
+                pool, scope=ws_scope, root_path=str(resolved_root), delta=delta
             )
 
     result = await asyncio.to_thread(_extract_root, resolved_root)
     return await sync_extraction(
-        pool,
-        repo_key=key,
-        root_path=root_path,
-        workspace=ws,
-        result=result,
+        pool, repo_key=key, root_path=str(resolved_root), workspace=ws, result=result
     )
