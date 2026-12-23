@@ -1,6 +1,7 @@
 """Unit tests for codegraph query types, ranking, snippet formatting, and neighbor helpers."""
 
 import importlib
+from pathlib import Path
 from typing import Any
 
 import pgdorm.codegraph as cg
@@ -28,6 +29,11 @@ def test_query_type_and_path_helpers() -> None:
     assert _types.is_test_path("tests/unit/test_b.py") is True
     assert _types.is_test_path("tests/test_support/pg_catalog.py") is True
     assert _types.is_test_path("tests/conftest.py") is True
+    assert _types.is_test_path("crates/pgdorm-wire/tests/live.rs") is True
+    assert _types.is_test_path("crates/pgdorm-compiler/src/expr/tests.rs") is True
+    assert _types.is_test_path("crates/pgdorm-ir/src/foo_tests.rs") is True
+    assert _types.is_test_path("crates/pgdorm-ir/src/foo_test.rs") is True
+    assert _types.is_test_path("crates/pgdorm-ir/src/lib.rs") is False
     assert _types.is_test_path("python/a.py") is False
 
     assert _types.extract_rust_crate("crates/pgdorm-py/src/lib.rs") == "pgdorm-py"
@@ -236,13 +242,19 @@ def test_query_type_and_path_helpers() -> None:
     assert depths == {"tests/unit/test_a.py": 1}
 
     # Dead candidate check & suggested commands builder.
-    def _priv_sym(name: str, *, path: str = "python/a.py", kind: str = "FUNCTION") -> Any:
+    def _priv_sym(
+        name: str,
+        *,
+        path: str = "python/a.py",
+        kind: str = "FUNCTION",
+        language: str = "PYTHON",
+    ) -> Any:
         return cg.SymbolMatch(
             symbol_key=f"{path}::{name}",
             name=name,
             qualified_name=f"pkg.{name}",
             kind=kind,
-            language="PYTHON",
+            language=language,
             file_path=path,
             start_line=1,
             end_line=3,
@@ -252,6 +264,18 @@ def test_query_type_and_path_helpers() -> None:
 
     assert impact_mod._is_dead_candidate(_priv_sym("_helper")) is True
     assert impact_mod._is_dead_candidate(_priv_sym("__repr__", kind="METHOD")) is False
+    assert (
+        impact_mod._is_dead_candidate(
+            _priv_sym("fmt", path="crates/pgdorm-wire/src/lib.rs", kind="METHOD", language="RUST")
+        )
+        is False
+    )
+    assert (
+        impact_mod._is_dead_candidate(
+            _priv_sym("_rs_helper", path="crates/pgdorm-wire/src/lib.rs", language="RUST")
+        )
+        is True
+    )
     assert impact_mod._is_dead_candidate(_sym("public_fn", path="python/a.py")) is False
     assert (
         impact_mod._is_dead_candidate(_priv_sym("_t_helper", path="tests/unit/test_a.py")) is False
@@ -283,3 +307,41 @@ def test_query_type_and_path_helpers() -> None:
 async def test_fetch_neighbors_and_sources_empty_keys() -> None:
     assert await _inspect._fetch_neighbors(None, None, (), incoming=True) == []
     assert await _outline.fetch_file_sources(None, None, ()) == {}
+
+
+def test_discover_source_stats_and_ignore_rules(tmp_path: Path) -> None:
+    discover_mod: Any = importlib.import_module("pgdorm.codegraph._extract._discover")
+    (tmp_path / ".gitignore").write_text(
+        "# comment\n\n!/\nexact_ignored.py\n*_gen.py\n!keep_gen.py\nbuild_out/\n/root_only.py\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python" / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "python" / "exact_ignored.py").write_text("x = 2\n", encoding="utf-8")
+    (tmp_path / "python" / "drop_gen.py").write_text("x = 3\n", encoding="utf-8")
+    (tmp_path / "python" / "keep_gen.py").write_text("x = 4\n", encoding="utf-8")
+    (tmp_path / "python" / "root_only.py").write_text("x = 5\n", encoding="utf-8")
+    (tmp_path / "root_only.py").write_text("x = 6\n", encoding="utf-8")
+    (tmp_path / "build_out").mkdir()
+    (tmp_path / "build_out" / "skip.py").write_text("x = 7\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text("# Hi\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("# Root\n", encoding="utf-8")
+    (tmp_path / "Makefile").write_text("all:\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("A=1\n", encoding="utf-8")
+    (tmp_path / "broken.py").symlink_to(tmp_path / "does_not_exist.py")
+
+    stats = discover_mod.discover_source_stats(tmp_path)
+    assert set(stats) == {
+        "docs/guide.md",
+        "python/app.py",
+        "python/keep_gen.py",
+        "python/root_only.py",
+    }
+    assert all(size > 0 and mtime > 0 for size, mtime in stats.values())
+    files = discover_mod.discover_source_files(tmp_path, include_paths=["python"])
+    assert {p.relative_to(tmp_path.resolve()).as_posix() for p in files} == {
+        "python/app.py",
+        "python/keep_gen.py",
+        "python/root_only.py",
+    }

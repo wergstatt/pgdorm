@@ -104,7 +104,7 @@ def test_truncation_pagination_and_formatters() -> None:
         noun="callers",
     )
     assert "alpha @L9,L12 [CALLS], beta @L20 [CALLS]" in single
-    assert "Showing 3 of 4 callers" in single
+    assert "Showing 2 of 4 callers" in single
 
     callees_fmt = _fmt.format_symbol_list(
         [_sym("beta", path="python/tgt.py", start=40, edge_kind="CALLS", line=383)],
@@ -178,19 +178,25 @@ def test_truncation_pagination_and_formatters() -> None:
         cognitive_complexity=4,
     )
     file_member_b = _sym("CONST", path="python/a.py", kind="VARIABLE", sig="")
+    doc_member = _sym(
+        "Architecture", path="docs/arch.md", kind="DOC_SECTION", sig="## `Architecture` Guide"
+    )
     file_det = NodeDetail(
         symbol=_sym("a.py", path="python/a.py", kind="FILE", sig=""),
         snippet="",
-        members=(file_member_a, file_member_b),
+        members=(file_member_a, file_member_b, doc_member),
         callers=(),
         callees=(),
         is_container=True,
         member_caller_counts=frozendict({"py:a.fn_a": 3}),
+        also_matched=(_sym("AltA", path="python/alt.py", qname="alt.AltA", start=12),),
     )
     file_out = _fmt.format_node_detail(file_det, symbol="python/a.py", repo_key="demo")
-    assert "## Outline (2)" in file_out
+    assert "## Outline (3)" in file_out
     assert "L5-15 fn_a (FUNCTION) [c=4 callers=3]" in file_out
     assert "CONST (VARIABLE)" in file_out
+    assert "## `Architecture` Guide" not in file_out
+    assert "also matched: `alt.AltA` (python/alt.py:12)" in file_out
 
     # Callers & callees with inline source snippets (including out-of-range lines).
     snip_callers = _fmt.format_symbol_list(
@@ -209,15 +215,40 @@ def test_truncation_pagination_and_formatters() -> None:
     snip_callees = _fmt.format_symbol_list(
         [
             _sym("beta", path="python/tgt.py", start=2, edge_kind="CALLS", line=5),
+            _sym("beta", path="python/tgt.py", start=2, edge_kind="REFERENCES", line=6),
             _sym("oob_tgt", path="python/tgt.py", start=99, edge_kind="CALLS", line=5),
             _sym("gamma", path="python/absent.py", start=2, edge_kind="CALLS", line=5),
         ],
-        3,
+        4,
         header="Callees",
         noun="callees",
         sources={"python/tgt.py": "l1\ndef beta(): pass\nl3\n"},
     )
-    assert "       2| def beta(): pass" in snip_callees
+    assert snip_callees.count("       2| def beta(): pass") == 1
+
+    # Audit untransacted writes prioritize production python/ files ahead of examples/.
+    audit_checks: Any = importlib.import_module("pgdorm.codegraph._query._audit_checks")
+    ex_fn = _sym("ex_fn", path="examples/demo.py")
+    py_fn = _sym("py_fn", path="python/app/svc.py")
+    tbl_a = _sym("TblA", path="python/app/m.py", kind="PG_TABLE")
+    tbl_b = _sym("TblB", path="python/app/m.py", kind="PG_TABLE")
+    node_map = {s.symbol_key: s for s in (ex_fn, py_fn, tbl_a, tbl_b)}
+    edges = [
+        audit_checks.EdgeView(
+            file_path=src.file_path,
+            source_key=src.symbol_key,
+            target_key=tgt.symbol_key,
+            edge_kind="WRITES_TABLE",
+            line=ln,
+            confidence=100,
+            detail="",
+        )
+        for src in (ex_fn, py_fn)
+        for ln, tgt in ((10, tbl_a), (11, tbl_b))
+    ]
+    findings = audit_checks.find_untransacted_writes(node_map, edges)
+    assert findings[0].source.file_path == "python/app/svc.py"
+    assert findings[-1].source.file_path == "examples/demo.py"
 
     callable_det = NodeDetail(
         symbol=_sym("fn", kind="FUNCTION"),

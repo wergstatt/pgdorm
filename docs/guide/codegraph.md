@@ -10,8 +10,8 @@ Large repositories span multiple layers — native Rust extensions, typed FFI st
 
 Instead of maintaining a fragile sidecar index file or running a second database engine, `pgdorm[codegraph]` stores your entire symbol graph inside the PostgreSQL instance your team already runs:
 
-1. **1-RTT typed `pgdorm` queries (zero raw SQL)**: Every read, recursive blast-radius traversal, and batched upsert compiles through `pgdorm`'s typed Rust AST against `CODEGRAPH_REGISTRY` (`cg.*`) — no stringly-typed SQL fragments and no sidecar query engine.
-2. **Disposable `cg` schema alongside `_pgdorm` migrations**: All 10 tables (4 `TypeTable` lookups plus `CodeRepo`, `CodeWorkspace`, `GraphFile`, `SymbolNode`, `SymbolEdge`, and `QueryLog`) live in the isolated `cg` schema. Your application migrations in `_pgdorm` stay completely untouched, and `init_codegraph(pool, reset=True)` rebuilds the graph from scratch in seconds.
+1. **1-RTT typed `pgdorm` queries (zero raw SQL)**: Every read, recursive blast-radius traversal, and batched upsert compiles through `pgdorm`'s typed Rust AST against `CODEGRAPH_REGISTRY` (`cg.*`) — using `NOT MATERIALIZED` overlay CTEs so PostgreSQL pushes predicates directly into covering B-tree, `pg_trgm` GIN, and weighted `TsVector` GIN indexes.
+2. **Disposable `UNLOGGED` cache + durable telemetry alongside `_pgdorm` migrations**: All 10 tables live in the isolated `cg` schema. The 5 disposable cache tables (`CodeRepo`, `CodeWorkspace`, `GraphFile`, `SymbolNode`, `SymbolEdge`) are `UNLOGGED` for zero-WAL bulk ingestion, while the 4 `TypeTable` lookups and `QueryLog` telemetry stay durable (`LOGGED`). Your application migrations in `_pgdorm` stay completely untouched, and `init_codegraph(pool, reset=True)` rebuilds the graph from scratch in seconds.
 3. **Multi-repository `CodeRepo` isolation**: Index multiple repositories into one PostgreSQL database with strict `(code_repo_id, name)` workspace scoping and cascading deletes.
 4. **Live source-of-truth freshness (transparent auto-sync)**: Every MCP and CLI read automatically runs a two-phase stat-first freshness check (`ensure_fresh_sync` + in-memory `StatCache`), skipping the symbol query and write transaction completely when `(size_bytes, mtime_ns)` are clean and updating only dirty files in milliseconds when edits occur. Pass `--no-sync` (CLI) or `auto_sync=False` (MCP) to skip.
 
@@ -292,15 +292,17 @@ async def query_table_callers(pool: pg.Pool) -> None:
 
 ## Schema layout (`cg`)
 
+The schema exercises modern PostgreSQL features end-to-end through `pgdorm`'s typed DDL: `UNLOGGED` cache tables + durable `QueryLog`, `pg_trgm` trigram GIN + weighted `setweight` `TsVector` GIN indexes, covering `INCLUDE` indexes for index-only scans, partial indexes (tombstones, ORM/SQL-shape nodes, hotspots, escape hatches, single base workspace), zero-storage `GENERATED ... VIRTUAL` columns (`line_span`, `total_ms`), nullable sparse `JSONB`, fixed-width-first tuple alignment, and declarative `CHECK` constraints.
+
 | Table | Role |
 | :--- | :--- |
-| `cg.language_type`, `cg.node_kind_type`, `cg.edge_kind_type`, `cg.provenance_type` | `TypeTable` lookup enumerations for languages (`PYTHON`, `RUST`, `MARKDOWN`), 16 node kinds, 19 edge kinds, and 8 provenance tags. |
-| `cg.code_repo` | Registered repository keyed by `repo_key`, `root_path`, and `schema_version`. |
-| `cg.code_workspace` | Base (`main`) or Copy-on-Write delta overlay workspace per repository. |
-| `cg.graph_file` | Indexed file metadata, SHA-256 `content_hash`, `is_tombstone` marker, and `source_text` snapshot. |
-| `cg.symbol_node` | Canonical symbol node keyed by `(code_workspace_id, symbol_key)` with typed JSONB `metadata_json`, `cognitive_complexity`, `param_count`, `hotspot_score`, and GIN-indexed stored `search_tsv` (`TsVector`). |
-| `cg.symbol_edge` | Directed edge carrying source-side `file_path`, `edge_kind_type_id`, `provenance_type_id`, `confidence`, and `detail`. |
-| `cg.query_log` | Per-call CLI/MCP telemetry log recording tool name, query text, hit count, sync/total latency (`ms`), and miss/error status for `pgdorm-codegraph stats`. |
+| `cg.language_type`, `cg.node_kind_type`, `cg.edge_kind_type`, `cg.provenance_type` | Durable `TypeTable` lookup enumerations for languages (`PYTHON`, `RUST`, `MARKDOWN`), 16 node kinds, 19 edge kinds, and 8 provenance tags. |
+| `cg.code_repo` | `UNLOGGED` registered repository keyed by `repo_key`, `root_path`, and `schema_version` (`Int4`, `CHECK`-enforced). |
+| `cg.code_workspace` | `UNLOGGED` base (`main`, enforced via partial unique index) or Copy-on-Write delta overlay workspace per repository. |
+| `cg.graph_file` | `UNLOGGED` indexed file metadata with covering `INCLUDE` index (`content_hash`, `size_bytes`, `mtime_ns`, `language_type_id`, `is_tombstone`), partial tombstone index, and `source_text` snapshot. |
+| `cg.symbol_node` | `UNLOGGED` canonical symbol node keyed by `(code_workspace_id, symbol_key)` with sparse nullable `metadata_json`, virtual `line_span`, weighted `setweight` `search_tsv` GIN, multi-column `pg_trgm` GIN (`name`, `qualified_name`, `file_path`), and partial ORM/hotspot indexes. |
+| `cg.symbol_edge` | `UNLOGGED` directed edge carrying source-side `file_path`, `Int2` `confidence` (`0..100`), covering `INCLUDE` forward/reverse indexes, and partial `USES_ESCAPE_HATCH` index. |
+| `cg.query_log` | Durable (`LOGGED`) per-call CLI/MCP telemetry log recording tool name, query text, hit count, `Int4` sync/query latency (`ms`), virtual `total_ms`, and miss/error status indexed by `(repo_key, created_at DESC)` for `pgdorm-codegraph stats`. |
 
 <!-- dorm:nav -->
 ---

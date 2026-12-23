@@ -26,12 +26,30 @@ class _FileRec:
 
 def test_codegraph_schema_registry_and_type_tables() -> None:
     assert cg.CODEGRAPH_SCHEMA == "cg"
-    assert _schema.CODEGRAPH_SCHEMA_VERSION == 3
+    assert _schema.CODEGRAPH_SCHEMA_VERSION == 4
     assert cg.BASE_WORKSPACE == "main"
     assert len(cg.CODEGRAPH_REGISTRY.tables) == 10
     assert cg.QueryLog in cg.CODEGRAPH_REGISTRY.tables
     for tbl in cg.CODEGRAPH_REGISTRY.tables:
         assert tbl.__pg_schema__ == cg.CODEGRAPH_SCHEMA
+    for cache_tbl in (cg.CodeRepo, cg.CodeWorkspace, cg.GraphFile, cg.SymbolNode, cg.SymbolEdge):
+        assert cache_tbl.__pg_unlogged__ is True
+        assert cache_tbl.__pg_resolved_checks__
+    for durable_tbl in (
+        cg.LanguageType,
+        cg.NodeKindType,
+        cg.EdgeKindType,
+        cg.ProvenanceType,
+        cg.QueryLog,
+    ):
+        assert durable_tbl.__pg_unlogged__ is False
+    assert any("gin_trgm_ops" in ix.opclasses for ix in cg.SymbolNode.__pg_resolved_indexes__)
+    assert cg.SymbolNode.__pg_columns__["line_span"].generated is not None
+    assert cg.SymbolNode.__pg_columns__["line_span"].generated.stored is False
+    assert cg.SymbolNode.__pg_columns__["search_tsv"].generated is not None
+    assert cg.SymbolNode.__pg_columns__["search_tsv"].generated.stored is True
+    assert cg.QueryLog.__pg_columns__["total_ms"].generated is not None
+    assert cg.QueryLog.__pg_columns__["total_ms"].generated.stored is False
     assert [m.value for m in cg.LanguageType] == [1, 2, 3]
     assert cg.LanguageType.PYTHON == 1
     assert cg.LanguageType.RUST == 2

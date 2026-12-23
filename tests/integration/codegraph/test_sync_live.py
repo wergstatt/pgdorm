@@ -280,3 +280,151 @@ async def test_sync_conflict_update_and_absent_delete_live(pg_db: TestDB) -> Non
             )[0]
         )
         await sync_mod._delete_workspace_files(tx, ws_id, ("absent.py",))
+
+
+async def test_schema_v4_constraints_sparse_jsonb_and_virtual_columns_live(pg_db: TestDB) -> None:
+    pool = pg_db
+    await cg.init_codegraph(pool)
+    await cg.sync_extraction(
+        pool,
+        repo_key="r",
+        root_path="/repo",
+        workspace="main",
+        result=_base_extraction(),
+    )
+
+    # Default symbol rows leave sparse metadata_json NULL, and PG 18 virtual line_span computes.
+    node_row = await pool.one(
+        pg.select(cg.SymbolNode)
+        .columns(cg.SymbolNode.metadata_json, cg.SymbolNode.line_span)
+        .where(cg.SymbolNode.symbol_key == "a.py::a")
+    )
+    assert node_row[0] is None
+    assert int(node_row[1]) == 5
+
+    # PG 18 virtual total_ms on durable QueryLog computes sync_ms + query_ms.
+    await pool.execute(
+        pg.insert(cg.QueryLog).values(
+            cg.QueryLog(
+                repo_key="r",
+                workspace="main",
+                surface="mcp",
+                tool_name="pgdorm_cg_explore",
+                sync_ms=4,
+                query_ms=13,
+            )
+        )
+    )
+    log_row = await pool.one(
+        pg.select(cg.QueryLog).columns(cg.QueryLog.total_ms).where(cg.QueryLog.repo_key == "r")
+    )
+    assert int(log_row[0]) == 17
+
+    # Partial unique index enforces at most one base workspace per repository.
+    repo_id = int(
+        (
+            await pool.one(
+                pg.select(cg.CodeRepo)
+                .columns(cg.CodeRepo.code_repo_id)
+                .where(cg.CodeRepo.repo_key == "r")
+            )
+        )[0]
+    )
+    with pytest.raises(pg.UniqueViolationError):
+        await pool.execute(
+            pg.insert(cg.CodeWorkspace).values(
+                cg.CodeWorkspace(code_repo_id=repo_id, name="second_base", is_base=True)
+            )
+        )
+
+    # Declarative CHECK constraints reject invalid rows across all 6 entity tables.
+    ws_id = int(
+        (
+            await pool.one(
+                pg.select(cg.CodeWorkspace)
+                .columns(cg.CodeWorkspace.code_workspace_id)
+                .where(cg.CodeWorkspace.name == "main")
+            )
+        )[0]
+    )
+
+    def _gf(**kw: Any) -> cg.GraphFile:
+        base: dict[str, Any] = {
+            "code_workspace_id": ws_id,
+            "language_type_id": cg.LanguageType.PYTHON,
+            "size_bytes": 1,
+            "mtime_ns": 1,
+            "is_tombstone": False,
+            "file_path": "ok_gf.py",
+            "content_hash": "h",
+            "source_text": "",
+        }
+        return cg.GraphFile(**(base | kw))
+
+    def _sn(**kw: Any) -> cg.SymbolNode:
+        base: dict[str, Any] = {
+            "code_workspace_id": ws_id,
+            "node_kind_type_id": cg.NodeKindType.FUNCTION,
+            "language_type_id": cg.LanguageType.PYTHON,
+            "start_line": 1,
+            "end_line": 2,
+            "file_path": "ok.py",
+            "symbol_key": "ok.py::fn",
+            "name": "fn",
+            "qualified_name": "ok.fn",
+        }
+        return cg.SymbolNode(**(base | kw))
+
+    def _se(**kw: Any) -> cg.SymbolEdge:
+        base: dict[str, Any] = {
+            "code_workspace_id": ws_id,
+            "edge_kind_type_id": cg.EdgeKindType.CALLS,
+            "provenance_type_id": cg.ProvenanceType.AST,
+            "line": 1,
+            "confidence": 100,
+            "file_path": "a.py",
+            "source_key": "a.py::a",
+            "target_key": "b.py::b",
+        }
+        return cg.SymbolEdge(**(base | kw))
+
+    def _ql(**kw: Any) -> cg.QueryLog:
+        base: dict[str, Any] = {
+            "repo_key": "r",
+            "workspace": "main",
+            "surface": "mcp",
+            "tool_name": "t",
+        }
+        return cg.QueryLog(**(base | kw))
+
+    invalid_rows: tuple[tuple[type[pg.Table], pg.Table], ...] = (
+        (cg.CodeRepo, cg.CodeRepo(repo_key="", root_path="/x")),
+        (cg.CodeRepo, cg.CodeRepo(repo_key="bad_ver", root_path="/x", schema_version=0)),
+        (cg.CodeWorkspace, cg.CodeWorkspace(code_repo_id=repo_id, name="")),
+        (cg.GraphFile, _gf(file_path="")),
+        (cg.GraphFile, _gf(file_path="gf_neg_sz.py", size_bytes=-1)),
+        (cg.GraphFile, _gf(file_path="gf_neg_mt.py", mtime_ns=-1)),
+        (cg.GraphFile, _gf(file_path="gf_tomb.py", is_tombstone=True, source_text="bad")),
+        (cg.SymbolNode, _sn(file_path="", symbol_key="sn1")),
+        (cg.SymbolNode, _sn(symbol_key="")),
+        (cg.SymbolNode, _sn(symbol_key="sn3", name="")),
+        (cg.SymbolNode, _sn(symbol_key="sn4", start_line=0, end_line=1)),
+        (cg.SymbolNode, _sn(symbol_key="sn5", start_line=10, end_line=5)),
+        (cg.SymbolNode, _sn(symbol_key="sn6", cognitive_complexity=-1)),
+        (cg.SymbolNode, _sn(symbol_key="sn7", param_count=-1)),
+        (cg.SymbolNode, _sn(symbol_key="sn8", hotspot_score=-1)),
+        (cg.SymbolEdge, _se(file_path="")),
+        (cg.SymbolEdge, _se(source_key="")),
+        (cg.SymbolEdge, _se(target_key="")),
+        (cg.SymbolEdge, _se(line=-1)),
+        (cg.SymbolEdge, _se(confidence=101)),
+        (cg.QueryLog, _ql(repo_key="")),
+        (cg.QueryLog, _ql(surface="web")),
+        (cg.QueryLog, _ql(sync_ms=-1)),
+        (cg.QueryLog, _ql(query_ms=-1)),
+        (cg.QueryLog, _ql(files_synced=-1)),
+        (cg.QueryLog, _ql(result_count=-1)),
+    )
+    for tbl_cls, bad_row in invalid_rows:
+        with pytest.raises(pg.CheckViolationError):
+            await pool.execute(pg.insert(tbl_cls).values(bad_row))
