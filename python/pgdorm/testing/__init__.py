@@ -30,6 +30,7 @@ from pgdorm.testing._db import (
     isolated_db,
 )
 from pgdorm.testing._discover import discover_queries
+from pgdorm.testing._factory import Factory, build, create, make_factory
 from pgdorm.testing._fixtures import (
     _clone_template_spec,
     _create_template_spec,
@@ -40,7 +41,25 @@ from pgdorm.testing._fixtures import (
     make_db_fixtures,
     reset_tables,
 )
-from pgdorm.testing._match import assert_matches
+from pgdorm.testing._match import (
+    Matcher,
+    any_of,
+    anything,
+    assert_matches,
+    contains,
+    each,
+    ge,
+    gt,
+    has_length,
+    instance_of,
+    is_,
+    le,
+    lt,
+    matching,
+    ne,
+    not_none,
+    unordered,
+)
 from pgdorm.testing._rls_cov import run_rls_coverage
 from pgdorm.testing._sql_cov import (
     assert_sql_cov,
@@ -73,6 +92,8 @@ _set_insufficient_privilege_error(InsufficientPrivilegeError)
 __all__ = [
     "PG18_IMAGE",
     "PG19_IMAGE",
+    "Factory",
+    "Matcher",
     "PgContainerInfo",
     "SnapshotValue",
     "SqlBranch",
@@ -86,20 +107,38 @@ __all__ = [
     "TestDB",
     "VetReport",
     "VetViolation",
+    "any_of",
+    "anything",
     "assert_compiles",
     "assert_matches",
     "assert_rls_coverage",
     "assert_sql_cov",
+    "build",
     "compile_query",
+    "contains",
+    "create",
     "discover_queries",
+    "each",
+    "ge",
+    "gt",
+    "has_length",
     "inspect_coverage",
+    "instance_of",
+    "is_",
     "isolated_db",
+    "le",
+    "lt",
     "make_db_fixtures",
+    "make_factory",
     "make_syrupy_extension",
+    "matching",
+    "ne",
     "normalize_sql_for_docs",
+    "not_none",
     "postgres_container",
     "reset_tables",
     "sql_coverage",
+    "unordered",
     "vet_plans",
 ]
 

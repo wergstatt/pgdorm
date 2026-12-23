@@ -1,8 +1,11 @@
 """Reusable model fixtures for typed JSONB, extensions, PG 18 constraints, and policies."""
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from ipaddress import IPv4Address, IPv4Network
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -10,15 +13,20 @@ import pgdorm as pg
 from pgdorm.enums import IndexMethod, OnDelete
 from pgdorm.model import (
     BoolPredicate,
+    Box,
     CustomType,
     Exclude,
     Extension,
     ExternalPartition,
     IndexAccessMethod,
     InfixOp,
+    Interval,
+    Point,
     TemporalForeignKey,
+    Timestamp,
     jsonb,
 )
+from tests.test_support.dorm import Payment
 
 PGVECTOR = Extension("vector", schema="public", version="0.8.0")
 POSTGIS = Extension("postgis")
@@ -348,3 +356,34 @@ async def manage_soft_deleted_notes(
 
 
 # --- /doc:soft_delete_default_filter ---
+
+
+class ScalarTypeFixture(pg.Table, schema="ext"):
+    scalar_type_fixture_id: pg.Col[int] = pg.pk()
+    raw_bytes: pg.Col[bytes]
+    external_uuid: pg.Col[UUID]
+    starts_at: pg.Col[time]
+    naive_ts: pg.Col[Timestamp]
+    elapsed: pg.Col[timedelta]
+    calendar_span: pg.Col[Interval]
+    naive_window: pg.Col[pg.Range[Timestamp]]
+    utc_window: pg.Col[pg.Range[datetime]]
+    amount_band: pg.Col[pg.Range[Decimal]]
+    labels: pg.Col[list[str]]
+    client_ip: pg.Col[IPv4Address]
+    subnet: pg.Col[IPv4Network]
+    location: pg.Col[Point]
+    bounds: pg.Col[Box]
+    one_char: pg.Col[Annotated[str, pg.MaxLen(1)]]
+    short_email: pg.Col[Annotated[str, pg.MaxLen(10)]]
+    tiny_email: pg.Col[Annotated[str, pg.MaxLen(4)]]
+    uniq_num: pg.Col[int] = pg.col(unique=True)
+    uniq_ratio: pg.Col[float] = pg.col(unique=True)
+    plain_dec: pg.Col[Decimal]
+    opt_note: pg.Col[str | None]
+
+
+class PaymentNote(pg.Table, schema="ext"):
+    payment_note_id: pg.Col[int] = pg.pk()
+    payment_id: pg.Col[int] = pg.fk(Payment, on_delete=OnDelete.CASCADE)
+    body: pg.Col[str]
