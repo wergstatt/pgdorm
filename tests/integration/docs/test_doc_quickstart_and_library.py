@@ -25,7 +25,14 @@ import pgdorm as pg
 # --- /doc:quickstart_app ---
 from pgdorm import typing as pgt
 from pgdorm.migrate import MigrationApp, check_drift, sync_schema
-from pgdorm.testing import PG18_IMAGE, TestDB, make_db_fixtures, postgres_container
+from pgdorm.testing import (
+    PG18_IMAGE,
+    TestDB,
+    assert_sql_cov,
+    make_db_fixtures,
+    postgres_container,
+    sql_coverage,
+)
 from pgdorm.typing import ReadPool, Transaction
 from tests.test_support.dorm import ACT1_TABLES
 from tests.test_support.dorm import Guest as DormGuest
@@ -481,3 +488,81 @@ async def test_production_fastapi_typed_routes_live(pg_db: TestDB) -> None:
         tenant = await client.get(f"/tenants/lisbon/guests/{guest_id}")
         assert tenant.status_code == 200
         assert tenant.json()["full_name"] == "Maya Lisbon"
+
+
+async def test_home_sql_branch_coverage_showcase(
+    pg_db: TestDB,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify the Home hero SQL AST branch coverage snippet live against PostgreSQL."""
+
+    class Room(pg.Table, schema="public"):
+        room_id: pg.Col[int] = pg.pk()
+        code: pg.Col[str] = pg.col(unique=True)
+
+    class Guest(pg.Table, schema="public"):
+        guest_id: pg.Col[int] = pg.pk()
+        email: pg.Col[str] = pg.col(unique=True)
+        points: pg.Col[int] = pg.col()
+        room_id: pg.Col[int | None] = pg.fk(Room.room_id, on_delete=pg.enums.OnDelete.SET_NULL)
+
+    pool: pg.Pool = pg_db
+    await pool.create_all(pg.Registry(Room, Guest))
+    room_402 = await pool.one(pg.insert(Room).values(Room(code="402")).returning(Room))
+    await pool.execute(
+        pg.insert(Guest).values(Guest(email="ada@lisbon.pt", points=80, room_id=room_402.room_id))
+    )
+
+    # --- doc:home_sql_cov_showcase ---
+    # 1 VIP in Room 402 → 100% Python coverage, yet half the SQL never ran:
+    tier = pg.case((Guest.points >= 50, pg.lit("vip")), else_=pg.lit("std"))
+    query = (
+        pg.select(Guest)
+        .left_join(Room)
+        .columns(Guest.email, tier, pg.coalesce(Room.code, pg.lit("lobby")))
+        .where(Guest.points >= 10)
+    )
+
+    with sql_coverage() as cov:
+        rows = await pool.all(query)  # [('ada@lisbon.pt', 'vip', '402')]
+
+    q = cov.report().queries[0]
+    print(f"SQL: {q.covered_count}/{q.total_count} ({q.coverage_pct:.0f}%)")
+    # => SQL: 4/8 (50%)
+    for b in q.missed_branches:
+        print(f"  MISS {b.kind}:{b.outcome} — {b.sql_fragment}")
+        # =>   MISS join_match:unmatched — LEFT JOIN room
+        # =>   MISS where_predicate:false — guest.points >= $1
+        # =>   MISS case_arm:else — ELSE $1
+        # =>   MISS coalesce_arg:arg[1] — $1
+    # --- /doc:home_sql_cov_showcase ---
+
+    assert rows == [("ada@lisbon.pt", "vip", "402")]
+    captured = capsys.readouterr().out.splitlines()
+    assert captured == [
+        "SQL: 4/8 (50%)",
+        "  MISS join_match:unmatched — LEFT JOIN room",
+        "  MISS where_predicate:false — guest.points >= $1",
+        "  MISS case_arm:else — ELSE $1",
+        "  MISS coalesce_arg:arg[1] — $1",
+    ]
+    with pytest.raises(AssertionError, match=r"50\.0% \(4/8\)"):
+        assert_sql_cov(cov.report(), fail_under=100.0)
+
+    # Adding an unassigned non-VIP guest and a filtered-out guest proves 8/8 (100%).
+    await pool.execute(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(email="ben@porto.pt", points=20, room_id=None),
+                Guest(email="hold@faro.pt", points=0, room_id=None),
+            ],
+        )
+    )
+    with sql_coverage() as cov_full:
+        full_rows = await pool.all(query)
+    assert sorted(full_rows) == [
+        ("ada@lisbon.pt", "vip", "402"),
+        ("ben@porto.pt", "std", "lobby"),
+    ]
+    assert_sql_cov(cov_full.report(), fail_under=100.0)

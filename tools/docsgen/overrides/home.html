@@ -6,13 +6,14 @@
     <div class="md-grid dorm-home__hero">
       <div class="dorm-home__copy">
         <p class="dorm-home__kicker">
-          PostgreSQL 18+ <span aria-hidden="true">◆</span> Python 3.15+ <span aria-hidden="true">◆</span> Rust 1-RTT Wire <span aria-hidden="true">◆</span> SQL AST Coverage
+          SQL AST Coverage <span aria-hidden="true">◆</span> 1-RTT Rust Wire <span aria-hidden="true">◆</span> Zero Raw SQL <span aria-hidden="true">◆</span> PostgreSQL&nbsp;18+
         </p>
-        <h1>pgdorm — The <em>100%-PostgreSQL</em> Typed ORM for Python 3.15+</h1>
+        <h1>pgdorm — Close the <em>SQL coverage gap</em> in Python</h1>
         <p class="dorm-home__lead">
-          One database, deliberate trade-offs: typed <code>__slots__</code> models, 1-RTT Rust binary wire
-          pipelines, lock-safe online migrations, and structural SQL AST branch coverage proven
-          directly inside live PostgreSQL.
+          100% Python coverage stops at the database driver. <code>pgdorm</code> pairs typed
+          <code>__slots__</code> models and a 1-RTT Rust binary wire engine with live
+          <strong>Structural SQL AST Branch Coverage</strong>, compile-time join guardrails,
+          and lock-safe online migrations.
         </p>
         <div class="dorm-home__ctas">
           <a class="dorm-btn dorm-btn--primary" href="{{ 'guide/first-shift/' | url }}">60-Second Quickstart →</a>
@@ -26,8 +27,9 @@
         </p>
         <p class="dorm-home__meta">
           <code>uv add pgdorm</code> · Pre-v1 · MIT ·
+          <a href="{{ 'try.py' | url }}">try.py</a> ·
           <a href="{{ 'llms.txt' | url }}">llms.txt</a> ·
-          <a href="{{ 'guide/when-not-to-use/' | url }}">When NOT to Use pgdorm →</a>
+          <a href="{{ 'guide/when-not-to-use/' | url }}">When NOT to Use →</a>
         </p>
       </div>
       <div class="dorm-home__demo">
@@ -42,16 +44,16 @@
 {% block content %}
   <div class="md-typeset dorm-home-body">
     <section id="edge" class="dorm-edge" aria-label="The pgdorm Edge">
-      <h2 class="dorm-section-title">What committing to PostgreSQL unlocks</h2>
-      <p class="dorm-section-lead">Built from the ground up in Rust and Python 3.15+ around PostgreSQL 18+ — so every query, migration, and test stays typed, fast, and verifiable end to end.</p>
+      <h2 class="dorm-section-title">Four pillars built around PostgreSQL</h2>
+      <p class="dorm-section-lead">Zero raw SQL strings. Every query, migration, and test stays typed, fast, and verifiable end to end.</p>
       <div class="dorm-edge__grid">
         <a class="dorm-edge__card dorm-edge__card--cov" href="{{ 'guide/sql-branch-coverage/' | url }}">
           <div class="dorm-edge__head">
             <span class="dorm-edge__num" aria-hidden="true">01</span>
             <span class="dorm-edge__kicker">SQL AST Verification</span>
           </div>
-          <strong>Tested Inside PostgreSQL</strong>
-          <span class="dorm-edge__desc">Prove every <code>WHERE</code>, <code>CASE WHEN</code>, <code>COALESCE</code>, <code>LEFT JOIN</code>, <code>ON CONFLICT</code>, and <code>MERGE</code> branch actually ran in PostgreSQL — with <code>NOT NULL</code> pruning and zero production overhead.</span>
+          <strong>Close the SQL Coverage Gap</strong>
+          <span class="dorm-edge__desc">Prove every <code>WHERE</code>, <code>CASE</code>, <code>COALESCE</code>, <code>LEFT JOIN</code>, and <code>MERGE</code> branch actually ran inside PostgreSQL — with zero production overhead.</span>
           <span class="dorm-edge__chips"><code>pytest --pgdorm-sql-cov</code><code>sql_coverage()</code></span>
         </a>
         <a class="dorm-edge__card dorm-edge__card--wire" href="{{ 'story/10_pipelining_prepared_stream/' | url }}">
@@ -60,7 +62,7 @@
             <span class="dorm-edge__kicker">Compiled Wire Engine</span>
           </div>
           <strong>1-RTT Rust Binary Wire</strong>
-          <span class="dorm-edge__desc">Fuse <code>BEGIN</code>, coalesced <code>set_config</code> RLS, <code>pg_temp</code> staging, CTE backfills, and <code>COMMIT</code> into single-<code>Sync</code> pipelines with constant <code>= ANY($1)</code> / <code>UNNEST</code> shapes, PgBouncer transaction-pooling hygiene, and CI RTT budgets.</span>
+          <span class="dorm-edge__desc">Fuse multi-statement transactions into single-<code>Sync</code> pipelines with constant <code>= ANY($1)</code> / <code>UNNEST</code> shapes and CI RTT budgets.</span>
           <span class="dorm-edge__chips"><code>tx.pipeline(commit=True)</code><code>tr.rtts == 1</code></span>
         </a>
         <a class="dorm-edge__card dorm-edge__card--guard" href="{{ 'guide/house-rules-and-errors/' | url }}">
@@ -69,7 +71,7 @@
             <span class="dorm-edge__kicker">Compile-Time &amp; Planner Proofs</span>
           </div>
           <strong>Guardrails Before the Wire</strong>
-          <span class="dorm-edge__desc">Typed Rust AST with no raw SQL strings. Catch ambiguous FKs and unindexed joins at compile time via <code>JoinLintError</code>, enforce explicit nullable <code>UNIQUE</code> semantics, and assert live <code>EXPLAIN</code> index usage under <code>disable_seqscan=True</code>.</span>
+          <span class="dorm-edge__desc">Catch ambiguous FKs and unindexed joins at compile time via <code>JoinLintError</code>, and assert live <code>EXPLAIN</code> index plans in tests.</span>
           <span class="dorm-edge__chips"><code>JoinLintError</code><code>pool.explain()</code></span>
         </a>
         <a class="dorm-edge__card dorm-edge__card--ops" href="{{ 'migrations/' | url }}">
@@ -78,149 +80,79 @@
             <span class="dorm-edge__kicker">Production Operations</span>
           </div>
           <strong>Lock-Safe Online Migrations</strong>
-          <span class="dorm-edge__desc">Plan <code>CONCURRENTLY</code> + <code>NOT VALID</code> DDL, covering <code>INCLUDE</code> indexes, ICU collations, 1-RTT CTE backfills, and PG 19 <code>REPACK (CONCURRENTLY)</code> with live <code>pg_catalog</code> drift detection and deterministic MD5-UUID checksums.</span>
-          <span class="dorm-edge__chips"><code>pgdorm plan</code><code>REPACK (CONCURRENTLY)</code></span>
-        </a>
-      </div>
-    </section>
-
-    <section class="dorm-doors" aria-label="Pick your door">
-      <h2 class="dorm-section-title">Pick your door</h2>
-      <div class="dorm-doors__grid">
-        <a class="dorm-door" href="{{ 'guide/first-shift/' | url }}">
-          <span class="dorm-door__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="8" cy="14" r="4"/>
-              <path d="M11.3 11.3 20 3M17 6l2.5 2.5M14.5 8.5 17 11"/>
-            </svg>
-          </span>
-          <strong>Greenfield async service?</strong>
-          <span>Install Python 3.15, start PostgreSQL 18+, and run your first 1-RTT typed query and migration plan in 60 seconds.</span>
-        </a>
-        <a class="dorm-door" href="{{ 'assimilation/' | url }}">
-          <span class="dorm-door__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="4" y="7" width="16" height="13" rx="2"/>
-              <path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M9 7v13M15 7v13"/>
-            </svg>
-          </span>
-          <strong>Coexisting with an existing DB?</strong>
-          <span>Adopt existing PostgreSQL schemas incrementally with <code>schemas=</code>, <code>read_only=True</code> FK stubs, and <code>baseline_schema()</code>.</span>
-        </a>
-        <a class="dorm-door" href="{{ 'benchmarks/' | url }}">
-          <span class="dorm-door__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z"/>
-              <path d="M12 12 16 8M8 15h8"/>
-              <circle cx="12" cy="12" r="1.2" fill="currentColor"/>
-            </svg>
-          </span>
-          <strong>Skeptical? Audit benchmarks</strong>
-          <span>Slide <code>0 / 1 / 10 ms</code> latency across 17 workloads, inspect all 5 contender adapters, and read our candid trade-offs.</span>
+          <span class="dorm-edge__desc">Plan <code>CONCURRENTLY</code> + <code>NOT VALID</code> DDL, 1-RTT CTE backfills, and live <code>pg_catalog</code> drift checks that fail closed on rewrites.</span>
+          <span class="dorm-edge__chips"><code>pgdorm plan</code><code>check_drift()</code></span>
         </a>
       </div>
     </section>
 
     <div class="dorm-azulejo-rule" aria-hidden="true"></div>
 
-    <section id="superpowers" class="dorm-bento" aria-label="Superpowers">
-      <h2 class="dorm-section-title">The Elephant Dormitory: PostgreSQL superpowers</h2>
-      <p class="dorm-section-lead">One night shift in four acts. Each chapter is one runnable script solving a problem the naive way can't.</p>
+    <section id="story" class="dorm-story" aria-label="The Elephant Dormitory">
+      <h2 class="dorm-section-title">The Elephant Dormitory: a live-verified tour</h2>
+      <p class="dorm-section-lead">One night shift in Lisbon across four acts. Every script runs against live PostgreSQL — if an output or wire SQL statement drifts, the build fails.</p>
       <figure class="dorm-bookplate">
         <img src="{{ 'assets/art/brand/cover.svg' | url }}" alt="The Elephant Dormitory: a lit-up hostel on a Lisbon hill at night while an elephant with a suitcase walks in">
         <figcaption>
-          <strong>Friday, 23:45 — Lisbon.</strong> Every schema, query, output, and wire trace in the four acts below runs live against PostgreSQL.
+          <strong>Friday, 23:45 — Lisbon.</strong> {{ dorm.stats.examples }} runnable scripts, {{ dorm.stats.outputs }} diffed <code># =&gt;</code> outputs, and {{ "{:,}".format(dorm.stats.statements) }} wire-captured SQL statements.
         </figcaption>
       </figure>
-      <div class="dorm-act-groups">
+      <div class="dorm-acts__grid">
         {% for act in dorm.acts %}
-          <div class="dorm-act-group dorm-act-group--act{{ act.number }}">
-            <div class="dorm-act-group__head">
-              <div class="dorm-act-group__title">
-                <span class="dorm-act-group__period">{{ act.period }}</span>
-                <h3><a href="{{ act.url | url }}">{{ act.label }} · {{ act.title }}</a></h3>
-              </div>
-              <p class="dorm-act-group__tagline">{{ act.tagline }}</p>
-            </div>
-            <div class="dorm-bento__grid" style="--act-cols: {{ [act.chapters | length, 4] | min }}" data-act-cols="{{ [act.chapters | length, 4] | min }}">
-              {% for ch in act.chapters %}
-                <a class="dorm-card dorm-card--act{{ ch.act }}" href="{{ ch.url | url }}">
-                  <span class="dorm-card__num">Ch. {{ ch.chapter }}</span>
-                  <strong class="dorm-card__title">
-                    {%- if ch.tech_title -%}
-                      <span class="dorm-swap"><span class="dorm-swap__story">{{ ch.title }}</span><span class="dorm-swap__tech">{{ ch.tech_title }}</span></span>
-                    {%- else -%}
-                      {{ ch.title }}
-                    {%- endif -%}
-                  </strong>
-                  <span class="dorm-card__pitch">{{ ch.pitch }}</span>
-                  <span class="dorm-card__chips">{% for f in ch.features[:2] %}<code>{{ f }}</code>{% endfor %}</span>
-                </a>
-              {% endfor %}
-            </div>
-          </div>
+          <a class="dorm-card dorm-card--act{{ act.number }}" href="{{ act.url | url }}">
+            <span class="dorm-card__meta">
+              <span class="dorm-card__num">{{ act.label }}</span>
+              <span class="dorm-card__period">{{ act.period }}</span>
+            </span>
+            <strong class="dorm-card__title">{{ act.title }}</strong>
+            {% if act.tech_title %}<span class="dorm-card__tech">{{ act.tech_title }}</span>{% endif %}
+            <span class="dorm-card__pitch">{{ act.tagline }}</span>
+            <span class="dorm-card__foot">{{ act.chapters | length }} chapters →</span>
+          </a>
         {% endfor %}
       </div>
+      <p class="dorm-story__more">
+        <a href="{{ 'story/' | url }}">Browse all {{ dorm.chapters | length }} chapters →</a>
+        <span aria-hidden="true">·</span>
+        <a href="{{ 'story/cast/' | url }}">Meet the night-shift cast →</a>
+      </p>
     </section>
 
-    <div class="dorm-azulejo-rule" aria-hidden="true"></div>
-
-    <section class="dorm-trust" aria-label="How this book stays honest">
-      <h2 class="dorm-section-title">A tutorial that can't lie to you</h2>
-      <div class="dorm-trust__grid">
-        <div class="dorm-trust__item">
-          <span class="dorm-trust__step">1</span>
-          <strong>Every chapter runs</strong>
-          <span>Each code block is pulled verbatim from a standalone script in <code>examples/</code>, and the test suite executes every script against a live PostgreSQL instance.</span>
-        </div>
-        <div class="dorm-trust__item">
-          <span class="dorm-trust__step">2</span>
-          <strong>Every output is checked</strong>
-          <span>The <code># =&gt;</code> comments under each <code>print()</code> are diffed against the live output. If the book drifts, the build fails.</span>
-        </div>
-        <div class="dorm-trust__item">
-          <span class="dorm-trust__step">3</span>
-          <strong>Every SQL statement is real</strong>
-          <span>The "What PostgreSQL received" panels are captured from the wire and snapshotted, so a compiler change shows up in code review.</span>
-        </div>
-      </div>
-    </section>
-
-    <section class="dorm-agent-strip" aria-label="Machine-readable documentation for coding agents">
-      <div class="dorm-agent-strip__copy">
-        <span class="dorm-agent-strip__kicker">Plain Markdown &amp; MCP</span>
-        <h2>Bring your coding agent to the front desk</h2>
-        <p>Every page serves a clean <code>.md</code> twin with decorative markup stripped, paired with verified <code>llms.txt</code> maps, zero-install <code>uv</code> sandboxes, and a PostgreSQL-backed MCP server.</p>
-      </div>
-      <div class="dorm-agent-strip__links">
-        <a class="dorm-agent-strip__link" href="{{ 'llms.txt' | url }}">llms.txt</a>
-        <a class="dorm-agent-strip__link" href="{{ 'llms-full.txt' | url }}">llms-full.txt</a>
-        <a class="dorm-agent-strip__link" href="{{ 'guide/house-rules-and-errors/' | url }}">House Rules</a>
-        <a class="dorm-agent-strip__link" href="{{ 'guide/codegraph/' | url }}">CodeGraph MCP</a>
-        <a class="dorm-agent-strip__link" href="{{ 'try.py' | url }}">try.py</a>
-        <a class="dorm-agent-strip__link" href="{{ 'audit.py' | url }}">audit.py</a>
-      </div>
-    </section>
-
-    <section class="dorm-castrow" aria-label="Meet the cast">
-      <h2 class="dorm-section-title">Meet the night shift</h2>
-      <div class="dorm-castrow__grid">
-        {% for c in dorm.cast %}
-          <div class="dorm-castrow__item">
-            <img src="{{ ('assets/' ~ c.avatar('happy' if 'happy' in c.expressions else 'neutral')) | url }}" alt="">
-            <strong>{{ c.name }}</strong>
-            <span>{{ c.represents }}</span>
+    <section class="dorm-desk" aria-label="Existing databases and coding agents">
+      <div class="dorm-desk__grid">
+        <div class="dorm-desk__card dorm-desk__card--adopt">
+          <span class="dorm-desk__kicker">Incremental Adoption</span>
+          <h2>Coexisting with an existing database?</h2>
+          <p>Adopt PostgreSQL schemas incrementally with explicit <code>schemas=</code>, <code>read_only=True</code> FK stubs, <code>baseline_schema()</code>, and a read-only audit script.</p>
+          <div class="dorm-desk__links">
+            <a class="dorm-agent-strip__link" href="{{ 'assimilation/' | url }}">Assimilation Guide</a>
+            <a class="dorm-agent-strip__link" href="{{ 'audit.py' | url }}">audit.py</a>
+            <a class="dorm-agent-strip__link" href="{{ 'guide/coming-from-other-orms/' | url }}">Coming From Another ORM</a>
           </div>
-        {% endfor %}
+        </div>
+        <div class="dorm-desk__card dorm-desk__card--agent">
+          <span class="dorm-desk__kicker">Plain Markdown &amp; MCP</span>
+          <h2>Bringing a coding agent to the front desk?</h2>
+          <p>Every page serves a clean <code>.md</code> twin with decorative markup stripped, paired with verified <code>llms.txt</code> maps, zero-install <code>uv</code> sandboxes, and CodeGraph MCP.</p>
+          <div class="dorm-desk__links">
+            <a class="dorm-agent-strip__link" href="{{ 'llms.txt' | url }}">llms.txt</a>
+            <a class="dorm-agent-strip__link" href="{{ 'llms-full.txt' | url }}">llms-full.txt</a>
+            <a class="dorm-agent-strip__link" href="{{ 'guide/house-rules-and-errors/' | url }}">House Rules</a>
+            <a class="dorm-agent-strip__link" href="{{ 'guide/codegraph/' | url }}">CodeGraph MCP</a>
+            <a class="dorm-agent-strip__link" href="{{ 'try.py' | url }}">try.py</a>
+          </div>
+        </div>
       </div>
-      <p class="dorm-castrow__more"><a href="{{ 'story/cast/' | url }}">Full cast list →</a></p>
     </section>
 
-    <section class="dorm-cta" aria-label="Start reading">
+    <section class="dorm-cta" aria-label="Start building">
       <p class="dorm-cta__kicker">Friday, 23:45, Lisbon</p>
-      <h2>A woolly mammoth just crashed the spreadsheet.</h2>
-      <p>The 01:00 herd is on its way. You have one hour and one PostgreSQL.</p>
-      <a class="dorm-btn dorm-btn--primary" href="{{ 'story/00_prologue/' | url }}">Clock in →</a>
+      <h2>Close the SQL coverage gap tonight.</h2>
+      <p>One typed schema, 1-RTT binary pipelines, and live PostgreSQL branch proofs from your first query.</p>
+      <div class="dorm-cta__actions">
+        <a class="dorm-btn dorm-btn--primary" href="{{ 'guide/first-shift/' | url }}">60-Second Quickstart →</a>
+        <a class="dorm-btn dorm-btn--walnut" href="{{ 'story/00_prologue/' | url }}">Clock in to The Story →</a>
+      </div>
     </section>
   </div>
 {% endblock %}

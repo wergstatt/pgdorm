@@ -344,12 +344,17 @@ def test_dorm_sig_and_test_code_sync_and_pass_fence_check(tmp_path: Path) -> Non
         "<!-- dorm:sig pgdorm:select -->\n"
         "<!-- /dorm:sig -->\n\n"
         "<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_neon -->\n"
+        "<!-- /dorm:test-code -->\n\n"
+        "<!-- dorm:test-code "
+        "tests/integration/docs/test_doc_quickstart_and_library.py#home_sql_cov_showcase "
+        'title="test_loyalty.py" -->\n'
         "<!-- /dorm:test-code -->\n"
     )
     rendered = sync.render_text(doc, raw)
     assert '```python title="signature"' in rendered
     assert "def select(" in rendered
     assert '```python title="tests/unit/docs/test_doc_guide_snippets.py' in rendered
+    assert '```python title="test_loyalty.py" hl_lines="' in rendered
     assert code_fence_check.check_no_unlinked_python(doc, rendered) == []
 
 

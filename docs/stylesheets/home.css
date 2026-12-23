@@ -1,4 +1,4 @@
-/* Landing page: Lisbon Press hero, live showcase, Edge Grid, doors, cover bookplate, acts, trust, agent desk, cast, CTA. */
+/* Landing page: Lisbon Press hero, live showcase, 4-pillar grid, bookplate + 4 acts, front desk split, walnut CTA. */
 
 .dorm-home {
   position: relative;
@@ -8,35 +8,35 @@
 .dorm-home__hero {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.12fr);
-  gap: 2.2rem;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.14fr);
+  gap: 2rem;
   align-items: start;
-  padding: 2.8rem 0.8rem 2.7rem;
+  padding: 1.95rem 0.8rem 2.1rem;
 }
 .dorm-home__copy {
-  padding-top: 0.35rem;
+  padding-top: 0.3rem;
 }
 .dorm-home__kicker {
-  margin: 0 0 0.95rem;
+  margin: 0 0 0.85rem;
   color: var(--dorm-muted);
-  font-size: 0.66rem;
+  font-size: 0.65rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   line-height: 1.5;
 }
 .dorm-home__kicker span {
-  margin: 0 0.32rem;
+  margin: 0 0.3rem;
   color: var(--dorm-amber);
-  font-size: 0.58rem;
+  font-size: 0.56rem;
   vertical-align: 0.06em;
 }
 .dorm-home h1 {
-  margin: 0 0 1rem;
+  margin: 0 0 0.95rem;
   color: var(--dorm-ink);
   font-family: var(--dorm-display-font);
   font-variation-settings: "opsz" 72;
-  font-size: clamp(2rem, 3.4vw, 2.85rem);
+  font-size: clamp(2rem, 3.35vw, 2.85rem);
   font-weight: 650;
   line-height: 1.09;
   letter-spacing: -0.022em;
@@ -47,11 +47,11 @@
   color: var(--dorm-rose-ink);
 }
 .dorm-home__lead {
-  max-width: 34rem;
-  margin: 0 0 1.45rem;
+  max-width: 33rem;
+  margin: 0 0 1.35rem;
   color: var(--dorm-text);
-  font-size: 0.94rem;
-  line-height: 1.66;
+  font-size: 0.92rem;
+  line-height: 1.64;
 }
 .dorm-home__lead strong {
   color: var(--dorm-ink);
@@ -74,7 +74,7 @@
 .md-typeset a.dorm-btn {
   display: inline-flex;
   align-items: center;
-  padding: 0.62rem 1.08rem;
+  padding: 0.6rem 1.05rem;
   border-radius: var(--dorm-radius-sm);
   border: 1px solid var(--dorm-line);
   background: var(--dorm-surface);
@@ -124,8 +124,21 @@
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
+.dorm-btn--walnut,
+.md-typeset a.dorm-btn--walnut {
+  border-color: #4f463e;
+  background: transparent;
+  color: #f5efe4;
+}
+.dorm-btn--walnut:hover,
+.md-typeset a.dorm-btn--walnut:hover {
+  border-color: #e5b24c;
+  background: rgb(229 178 76 / 10%);
+  color: #fffdf8;
+  box-shadow: none;
+}
 .dorm-home__proof {
-  margin: 1.35rem 0 0;
+  margin: 1.25rem 0 0;
   color: var(--dorm-muted);
   font-size: 0.74rem;
 }
@@ -133,7 +146,7 @@
   color: var(--dorm-ink);
 }
 .dorm-home__meta {
-  margin: 0.5rem 0 0;
+  margin: 0.45rem 0 0;
   color: var(--dorm-muted);
   font-size: 0.74rem;
 }
@@ -162,7 +175,7 @@
 }
 .dorm-home__code {
   min-width: 0;
-  padding: 0.95rem 1.05rem 1.05rem;
+  padding: 0.9rem 1rem 1rem;
   border: 1px solid var(--dorm-line);
   border-radius: var(--dorm-radius);
   background: var(--dorm-surface);
@@ -174,16 +187,22 @@
   display: none;
 }
 .dorm-home__code h2 {
-  margin: 0 0 0.5rem;
+  margin: 0 0 0.45rem;
   color: var(--dorm-muted);
   font-family: var(--md-text-font-family);
-  font-size: 0.67rem;
+  font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .dorm-home__code > :first-child {
   margin-top: 0;
+}
+.dorm-home__code > p {
+  margin: 0 0 0.6rem;
+  color: var(--dorm-muted);
+  font-size: 0.74rem;
+  line-height: 1.5;
 }
 .dorm-home__code .tabbed-set {
   margin: 0;
@@ -196,7 +215,7 @@
   flex-wrap: wrap;
   gap: 0.35rem;
   overflow: visible;
-  padding-bottom: 0.6rem;
+  padding-bottom: 0.55rem;
   border-bottom: 1px solid var(--dorm-line);
   box-shadow: none;
 }
@@ -205,12 +224,12 @@
 }
 .dorm-home__code .tabbed-labels > label {
   flex: 0 0 auto;
-  padding: 0.34rem 0.68rem;
+  padding: 0.32rem 0.65rem;
   border: 1px solid var(--dorm-line);
   border-radius: var(--dorm-radius-sm);
   background: var(--dorm-paper);
   color: var(--dorm-muted);
-  font-size: 0.69rem;
+  font-size: 0.68rem;
   font-weight: 650;
   line-height: 1.3;
   white-space: nowrap;
@@ -235,29 +254,29 @@
   color: var(--dorm-primary);
 }
 .dorm-home__code .tabbed-block {
-  padding-top: 0.65rem;
+  padding-top: 0.6rem;
 }
 .dorm-home__code .tabbed-block > p {
-  margin: 0 0 0.65rem;
+  margin: 0 0 0.6rem;
   color: var(--dorm-text);
-  font-size: 0.76rem;
-  line-height: 1.54;
+  font-size: 0.75rem;
+  line-height: 1.52;
 }
 .dorm-home__code .highlight {
   margin: 0;
 }
 .dorm-home__code .highlight + .highlight {
-  margin-top: 0.6rem;
+  margin-top: 0.55rem;
 }
 .dorm-home__code .highlight pre {
-  max-height: 24rem;
+  max-height: 27rem;
 }
 
 /* Lisbon Azulejo geometric diamond frieze divider */
 .dorm-azulejo-rule {
   height: 14px;
-  margin: 3.1rem auto;
-  max-width: 56rem;
+  margin: 2.5rem auto;
+  max-width: 54rem;
   background-color: var(--dorm-azulejo-tile);
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='14' viewBox='0 0 28 14'%3E%3Cpath d='M0 0.75H28M0 13.25H28' stroke='%23000' stroke-width='1.1' opacity='0.55'/%3E%3Cpath d='M14 2.2 18.8 7 14 11.8 9.2 7Z' fill='%23000'/%3E%3Ccircle cx='14' cy='7' r='1.5' fill='%23fff'/%3E%3Ccircle cx='0' cy='7' r='1.4' fill='%23000'/%3E%3Ccircle cx='28' cy='7' r='1.4' fill='%23000'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='14' viewBox='0 0 28 14'%3E%3Cpath d='M0 0.75H28M0 13.25H28' stroke='%23000' stroke-width='1.1' opacity='0.55'/%3E%3Cpath d='M14 2.2 18.8 7 14 11.8 9.2 7Z' fill='%23000'/%3E%3Ccircle cx='14' cy='7' r='1.5' fill='%23fff'/%3E%3Ccircle cx='0' cy='7' r='1.4' fill='%23000'/%3E%3Ccircle cx='28' cy='7' r='1.4' fill='%23000'/%3E%3C/svg%3E");
@@ -269,31 +288,31 @@
 
 /* Body sections */
 .dorm-home-body {
-  padding-bottom: 2.2rem;
+  padding-bottom: 1.8rem;
 }
 .dorm-home-body section {
-  margin: 3.4rem 0;
+  margin: 2.6rem 0;
 }
 .dorm-section-title {
-  margin: 0 0 0.45rem !important;
+  margin: 0 0 0.4rem !important;
   font-family: var(--dorm-display-font) !important;
-  font-size: 1.65rem !important;
+  font-size: 1.6rem !important;
   font-weight: 650 !important;
   text-align: center;
 }
 .dorm-section-lead {
-  margin: 0 auto 1.7rem;
+  margin: 0 auto 1.45rem;
   max-width: 39rem;
   color: var(--dorm-muted);
   text-align: center;
 }
 
-/* 4-Card Edge Grid: editorial numerals instead of neon stripes */
+/* 4-Card Pillar Grid */
 .dorm-edge__grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-  margin-top: 1.5rem;
+  gap: 0.95rem;
+  margin-top: 1.25rem;
   align-items: stretch;
 }
 .dorm-edge__card,
@@ -302,10 +321,9 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.5rem;
   min-width: 0;
-  min-height: 14rem;
-  padding: 1.25rem 1.2rem;
+  padding: 1.15rem 1.15rem 1.1rem;
   border: 1px solid var(--dorm-line);
   border-radius: var(--dorm-radius);
   background: var(--dorm-surface);
@@ -337,20 +355,20 @@
 .dorm-edge__head {
   display: flex;
   align-items: baseline;
-  gap: 0.55rem;
-  padding-bottom: 0.45rem;
+  gap: 0.5rem;
+  padding-bottom: 0.42rem;
   border-bottom: 1px solid var(--dorm-line);
 }
 .dorm-edge__num {
   font-family: var(--dorm-display-font);
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   font-weight: 650;
   color: var(--dorm-edge-accent);
   line-height: 1;
 }
 .dorm-edge__kicker {
   color: var(--dorm-muted);
-  font-size: 0.64rem;
+  font-size: 0.63rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -358,95 +376,35 @@
 .dorm-edge__card strong {
   color: var(--dorm-ink);
   font-family: var(--dorm-display-font);
-  font-size: 1.02rem;
+  font-size: 1rem;
   font-weight: 650;
-  line-height: 1.28;
+  line-height: 1.26;
 }
 .dorm-edge__desc {
   flex: 1;
-  font-size: 0.78rem;
-  line-height: 1.58;
+  font-size: 0.77rem;
+  line-height: 1.54;
   color: var(--dorm-muted);
 }
 .dorm-edge__chips {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  margin-top: 0.35rem;
+  margin-top: 0.25rem;
 }
 .md-typeset .dorm-edge__chips code {
-  font-size: 0.64rem;
+  font-size: 0.63rem;
   background: var(--dorm-surface-2);
   color: var(--dorm-ink);
 }
 
-/* 3-Door Strip & Trust Band */
-.dorm-doors__grid,
-.dorm-trust__grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1rem;
-  margin-top: 1.5rem;
-  align-items: stretch;
-}
-.dorm-door,
-.dorm-trust__item,
-.dorm-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 1.2rem;
-  border: 1px solid var(--dorm-line);
-  border-radius: var(--dorm-radius);
-  background: var(--dorm-surface);
-  color: var(--dorm-text);
-  transition:
-    transform 0.15s ease,
-    box-shadow 0.15s ease,
-    border-color 0.15s ease;
-}
-.md-typeset a.dorm-door:hover,
-.md-typeset a.dorm-card:hover {
-  border-color: var(--dorm-primary);
-  box-shadow: var(--dorm-shadow);
-  transform: translateY(-2px);
-  text-decoration: none;
-}
-.dorm-door strong,
-.dorm-trust__item strong {
-  color: var(--dorm-ink);
-  font-family: var(--dorm-display-font);
-  font-size: 1rem;
-  font-weight: 650;
-}
-.dorm-door span:last-child,
-.dorm-trust__item span:last-child {
-  font-size: 0.78rem;
-  line-height: 1.56;
-  color: var(--dorm-muted);
-}
-.dorm-door__icon {
-  display: inline-grid;
-  place-items: center;
-  width: 2.15rem;
-  height: 2.15rem;
-  border-radius: var(--dorm-radius-sm);
-  border: 1px solid var(--dorm-line);
-  background: var(--dorm-surface-2);
-  color: var(--dorm-primary);
-}
-.dorm-door__icon svg {
-  width: 1.2rem;
-  height: 1.2rem;
-}
-
-/* Framed Lisbon Cover Bookplate */
+/* Framed Lisbon Cover Bookplate + 4 Compact Act Cards */
 .md-typeset figure.dorm-bookplate {
   display: block;
   width: 100%;
-  margin: 1.4rem auto 2.2rem;
-  max-width: 58rem;
-  padding: 0.65rem;
+  margin: 1.2rem auto 1.6rem;
+  max-width: 54rem;
+  padding: 0.6rem;
   border: 1px solid var(--dorm-line);
   border-radius: var(--dorm-radius);
   background: var(--dorm-surface);
@@ -459,8 +417,8 @@
   border-radius: var(--dorm-radius-sm);
 }
 .dorm-bookplate figcaption {
-  margin-top: 0.6rem;
-  padding: 0 0.25rem 0.15rem;
+  margin-top: 0.55rem;
+  padding: 0 0.25rem 0.1rem;
   text-align: center;
   font-size: 0.76rem;
   color: var(--dorm-muted);
@@ -472,96 +430,44 @@
   color: var(--dorm-ink);
 }
 
-/* Chapter Bento (4 Lisbon ceramic hues) */
-.dorm-act-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 2.2rem;
-  margin-top: 1.7rem;
-}
-.dorm-act-group {
-  --dorm-act-accent: var(--dorm-primary);
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-}
-.dorm-act-group--act1 {
-  --dorm-act-accent: var(--dorm-rose-ink);
-}
-.dorm-act-group--act2 {
-  --dorm-act-accent: var(--dorm-primary);
-}
-.dorm-act-group--act3 {
-  --dorm-act-accent: var(--dorm-ok);
-}
-.dorm-act-group--act4 {
-  --dorm-act-accent: var(--dorm-brass-ink);
-}
-.dorm-act-group--act5 {
-  --dorm-act-accent: var(--dorm-rust);
-}
-.dorm-act-group__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.25rem 1.2rem;
-  padding-left: 0.75rem;
-  border-left: 3px solid var(--dorm-act-accent);
-}
-.dorm-act-group__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem 0.65rem;
-}
-.dorm-act-group__period {
-  font-size: 0.64rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dorm-muted);
-}
-.md-typeset .dorm-act-group__title h3 {
-  margin: 0;
-  font-family: var(--dorm-display-font);
-  font-size: 1.08rem;
-  font-weight: 650;
-  line-height: 1.25;
-}
-.md-typeset .dorm-act-group__title h3 a {
-  color: var(--dorm-ink);
-  text-decoration: none;
-}
-.md-typeset .dorm-act-group__title h3 a:hover {
-  color: var(--dorm-primary);
-  text-decoration: underline;
-}
-.dorm-act-group__tagline {
-  margin: 0;
-  font-size: 0.76rem;
-  color: var(--dorm-muted);
-}
-
-.dorm-bento__grid {
+.dorm-acts__grid {
   display: grid;
-  grid-template-columns: repeat(var(--act-cols, 4), minmax(0, 1fr));
-  gap: 0.95rem 0.9rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.95rem;
   align-items: stretch;
 }
 .dorm-card {
   --dorm-card-accent: var(--dorm-primary);
   position: relative;
-  min-height: 9.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  min-width: 0;
+  padding: 1.15rem 1.15rem 1.05rem;
+  border: 1px solid var(--dorm-line);
+  border-radius: var(--dorm-radius);
+  background: var(--dorm-surface);
+  color: var(--dorm-text);
+  text-decoration: none;
   overflow: hidden;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease,
+    border-color 0.15s ease;
 }
 .dorm-card::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
-  height: 2.5px;
+  height: 3px;
   background: var(--dorm-card-accent);
-  opacity: 0.75;
+  opacity: 0.8;
+}
+.md-typeset a.dorm-card:hover {
+  border-color: var(--dorm-card-accent);
+  box-shadow: var(--dorm-shadow);
+  transform: translateY(-2px);
+  text-decoration: none;
 }
 .dorm-card--act1 {
   --dorm-card-accent: var(--dorm-rose-ink);
@@ -575,107 +481,125 @@
 .dorm-card--act4 {
   --dorm-card-accent: var(--dorm-brass-ink);
 }
-.dorm-card--act5 {
-  --dorm-card-accent: var(--dorm-rust);
+.dorm-card__meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 .dorm-card__num {
   color: var(--dorm-card-accent);
   font-family: var(--dorm-inline-code-font);
-  font-size: 0.62rem;
-  font-weight: 650;
-  letter-spacing: 0.05em;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.dorm-card__period {
+  color: var(--dorm-muted);
+  font-size: 0.63rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 .dorm-card__title {
   color: var(--dorm-ink);
-  font-size: 0.89rem;
-  line-height: 1.32;
+  font-family: var(--dorm-display-font);
+  font-size: 0.96rem;
+  font-weight: 650;
+  line-height: 1.28;
+}
+.dorm-card__tech {
+  font-family: var(--dorm-inline-code-font);
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--dorm-card-accent);
+  line-height: 1.4;
 }
 .dorm-card__pitch {
   flex: 1;
   font-size: 0.75rem;
-  line-height: 1.54;
+  line-height: 1.52;
   color: var(--dorm-muted);
 }
-.dorm-card__chips {
+.dorm-card__foot {
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--dorm-primary);
+}
+.dorm-story__more {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
-  margin-top: 0.15rem;
-}
-.md-typeset .dorm-card__chips code {
-  font-size: 0.62rem;
-  background: var(--dorm-surface-2);
-  color: var(--dorm-ink);
+  justify-content: center;
+  gap: 0.5rem 0.75rem;
+  margin: 1.25rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--dorm-muted);
 }
 
-.dorm-trust__step {
+/* Front-Desk Split: Existing Databases + Coding Agents */
+.dorm-desk__grid {
   display: grid;
-  place-items: center;
-  width: 1.8rem;
-  height: 1.8rem;
-  border-radius: var(--dorm-radius-xs);
-  border: 1px solid color-mix(in srgb, var(--dorm-ok) 30%, transparent);
-  background: var(--dorm-ok-soft);
-  color: var(--dorm-ok);
-  font-family: var(--dorm-display-font);
-  font-weight: 700;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: stretch;
 }
-
-/* Quiet Front-Desk Agent Strip */
-.dorm-agent-strip {
+.dorm-desk__card {
+  --dorm-desk-accent: var(--dorm-primary);
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1.1rem 1.8rem;
-  padding: 1.3rem 1.5rem;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.25rem 1.35rem;
   border: 1px solid var(--dorm-line);
-  border-left: 3.5px solid var(--dorm-ok);
+  border-left: 3.5px solid var(--dorm-desk-accent);
   border-radius: var(--dorm-radius);
   background: var(--dorm-surface);
 }
-.dorm-agent-strip__copy {
-  flex: 1 1 24rem;
-  min-width: 0;
+.dorm-desk__card--adopt {
+  --dorm-desk-accent: var(--dorm-primary);
 }
-.dorm-agent-strip__kicker {
-  display: block;
-  margin-bottom: 0.2rem;
-  font-size: 0.64rem;
+.dorm-desk__card--agent {
+  --dorm-desk-accent: var(--dorm-ok);
+}
+.dorm-desk__kicker {
+  font-size: 0.63rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--dorm-ok);
+  color: var(--dorm-desk-accent);
 }
-.md-typeset .dorm-agent-strip h2 {
-  margin: 0 0 0.35rem;
-  font-size: 1.18rem;
+.md-typeset .dorm-desk__card h2 {
+  margin: 0;
+  font-family: var(--dorm-display-font);
+  font-size: 1.12rem;
+  font-weight: 650;
   line-height: 1.25;
 }
-.dorm-agent-strip p {
+.dorm-desk__card p {
+  flex: 1;
   margin: 0;
-  max-width: 40rem;
-  font-size: 0.79rem;
-  line-height: 1.58;
+  font-size: 0.78rem;
+  line-height: 1.56;
   color: var(--dorm-muted);
 }
-.dorm-agent-strip__links {
+.dorm-desk__links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
-  align-items: center;
+  gap: 0.42rem;
+  margin-top: 0.35rem;
 }
 .md-typeset a.dorm-agent-strip__link {
   display: inline-flex;
   align-items: center;
-  padding: 0.32rem 0.65rem;
+  padding: 0.3rem 0.62rem;
   border: 1px solid var(--dorm-line);
   border-radius: var(--dorm-radius-xs);
   background: var(--dorm-paper);
   color: var(--dorm-ink);
   font-family: var(--dorm-inline-code-font);
-  font-size: 0.69rem;
+  font-size: 0.68rem;
   font-weight: 600;
   text-decoration: none;
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
@@ -687,43 +611,9 @@
   text-decoration: none;
 }
 
-/* Cast row: portrait medallions */
-.dorm-castrow__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(7.4rem, 1fr));
-  gap: 0.9rem;
-  margin-top: 1.5rem;
-}
-.dorm-castrow__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-  text-align: center;
-  font-size: 0.7rem;
-  color: var(--dorm-muted);
-}
-.dorm-castrow__item img {
-  width: 4.4rem;
-  height: 4.4rem;
-  border-radius: 50%;
-  border: 2px solid var(--dorm-comic-line);
-  background: var(--dorm-surface);
-  box-shadow: 0 0 0 3px var(--dorm-surface-2);
-}
-.dorm-castrow__item strong {
-  color: var(--dorm-ink);
-  font-family: var(--dorm-display-font);
-  font-size: 0.84rem;
-  font-weight: 650;
-}
-.dorm-castrow__more {
-  text-align: center;
-}
-
-/* Warm walnut bottom CTA (zero ambient neon blobs) */
+/* Warm walnut bottom CTA */
 .dorm-cta {
-  padding: 2.5rem 1.5rem;
+  padding: 2.2rem 1.5rem;
   border: 1px solid #3a332d;
   border-top: 3px solid var(--dorm-amber);
   border-radius: var(--dorm-radius);
@@ -735,77 +625,67 @@
   background: #221d19;
 }
 .md-typeset .dorm-cta h2 {
-  margin: 0.25rem 0 0.6rem;
+  margin: 0.25rem 0 0.55rem;
   color: #f5efe4;
   font-family: var(--dorm-display-font);
-  font-size: 1.75rem;
+  font-size: 1.65rem;
   font-weight: 650;
 }
 .dorm-cta p {
   margin-inline: auto;
+  max-width: 36rem;
 }
 .dorm-cta__kicker {
   margin: 0;
   color: #e5b24c;
-  font-size: 0.67rem;
+  font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+.dorm-cta__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.65rem;
+  margin-top: 1.15rem;
 }
 
 /* Responsive breakpoints: 1440px / 1280px desktop, tablet, 390px mobile */
 @media screen and (max-width: 76.1875em) {
   .dorm-home__hero {
     gap: 1.6rem;
-    padding: 2.4rem 0.8rem 2.3rem;
+    padding: 2.2rem 0.8rem 2.1rem;
   }
-  .dorm-bento__grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .dorm-bento__grid[data-act-cols="1"] {
-    grid-template-columns: 1fr;
-  }
-  .dorm-edge__grid {
+  .dorm-edge__grid,
+  .dorm-acts__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media screen and (max-width: 63.9375em) {
   .dorm-home__hero {
     grid-template-columns: 1fr;
-    padding-top: 2.1rem;
+    padding-top: 1.9rem;
   }
   .dorm-home__copy {
     padding-top: 0;
   }
-  .dorm-bento__grid,
-  .dorm-doors__grid,
-  .dorm-trust__grid,
-  .dorm-edge__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .dorm-bento__grid[data-act-cols="1"] {
+  .dorm-desk__grid {
     grid-template-columns: 1fr;
   }
 }
 @media screen and (max-width: 37.4375em) {
   .dorm-home__hero {
-    padding: 1.7rem 0.6rem 1.9rem;
+    padding: 1.55rem 0.6rem 1.75rem;
   }
   .dorm-home__code {
     padding: 0.7rem 0.7rem 0.8rem;
   }
-  .dorm-agent-strip {
-    padding: 1.1rem;
+  .dorm-desk__card {
+    padding: 1.05rem;
   }
-  .dorm-bento__grid,
-  .dorm-doors__grid,
-  .dorm-trust__grid,
-  .dorm-edge__grid {
+  .dorm-edge__grid,
+  .dorm-acts__grid {
     grid-template-columns: 1fr;
-  }
-  .dorm-edge__card,
-  .md-typeset a.dorm-edge__card,
-  .dorm-card {
-    min-height: 0;
   }
 }

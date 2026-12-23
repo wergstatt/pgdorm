@@ -1,19 +1,50 @@
 <!-- site:skip -->
-# pgdorm — The 100%-PostgreSQL Typed ORM for Python
+# pgdorm — Close the SQL Coverage Gap in Python
 
 ![The Elephant Dormitory, a hostel for elephants in Lisbon, at night](assets/art/brand/cover.svg)
 
-**pgdorm is the 100%-PostgreSQL typed ORM for Python.** One database, deliberate trade-offs: typed `__slots__` models, 1-RTT Rust binary wire pipelines, lock-safe online migrations, and structural SQL AST branch coverage proven directly inside live PostgreSQL.
+**100% Python coverage stops at the database driver.** `pgdorm` is the 100%-PostgreSQL typed ORM for Python: typed `__slots__` models, a 1-RTT Rust binary wire engine, compile-time join guardrails, lock-safe online migrations, and live **Structural SQL AST Branch Coverage** proved directly inside PostgreSQL.
 
-**[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Postgres CodeGraph](guide/codegraph.md) · [Why pgdorm?](guide/why-pgdorm.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md)
+**[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Benchmarks](benchmarks/index.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Postgres CodeGraph](guide/codegraph.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md)
 
 !!! tip "Evaluating `pgdorm` for production?"
-    Jump straight to **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, **[Field Notes](story/field_notes_uow_and_identity_map.md)**, and the **[API Reference](reference/index.md)** — or fetch any page's clean `.md` twin via its `<link rel="alternate" type="text/markdown">` URL (`guide/first-shift.md`, `reference/index.md`).
+    Jump straight to **[SQL Branch Coverage](guide/sql-branch-coverage.md)**, **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, and the **[API Reference](reference/index.md)** — or fetch any page's clean `.md` twin via its `<link rel="alternate" type="text/markdown">` URL (`guide/first-shift.md`, `reference/index.md`).
 <!-- /site:skip -->
 
 ## Live-verified PostgreSQL showcase
 
-Every snippet below runs verbatim against live PostgreSQL — switch tabs to inspect nested joins, SQL branch coverage, 1-RTT pipelined `MERGE`, and zero-downtime migrations.
+<details class="contender" data-label="SQL Branch Coverage" markdown="1">
+<summary>SQL Branch Coverage</summary>
+
+100% Python coverage stops at the driver. Seed 1 VIP guest in Room 402 and every Python line runs — yet PostgreSQL AST probes catch all 4 untested SQL branches (`pytest --pgdorm-sql-cov`) — [SQL Branch Coverage](guide/sql-branch-coverage.md).
+
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#home_sql_cov_showcase title="test_loyalty.py · pytest --pgdorm-sql-cov" -->
+```python title="test_loyalty.py · pytest --pgdorm-sql-cov" hl_lines="15 18 19 20 21"
+# 1 VIP in Room 402 → 100% Python coverage, yet half the SQL never ran:
+tier = pg.case((Guest.points >= 50, pg.lit("vip")), else_=pg.lit("std"))
+query = (
+    pg.select(Guest)
+    .left_join(Room)
+    .columns(Guest.email, tier, pg.coalesce(Room.code, pg.lit("lobby")))
+    .where(Guest.points >= 10)
+)
+
+with sql_coverage() as cov:
+    rows = await pool.all(query)  # [('ada@lisbon.pt', 'vip', '402')]
+
+q = cov.report().queries[0]
+print(f"SQL: {q.covered_count}/{q.total_count} ({q.coverage_pct:.0f}%)")
+# => SQL: 4/8 (50%)
+for b in q.missed_branches:
+    print(f"  MISS {b.kind}:{b.outcome} — {b.sql_fragment}")
+    # =>   MISS join_match:unmatched — LEFT JOIN room
+    # =>   MISS where_predicate:false — guest.points >= $1
+    # =>   MISS case_arm:else — ELSE $1
+    # =>   MISS coalesce_arg:arg[1] — $1
+```
+<!-- /dorm:test-code -->
+
+</details>
 
 <details class="contender" data-label="1:N .include() &amp; FastAPI" markdown="1">
 <summary>1:N .include() &amp; FastAPI</summary>
@@ -52,44 +83,6 @@ class BookingDetail(BaseModel):
     def nights(self) -> int:
         assert self.booking.stay.lower is not None and self.booking.stay.upper is not None
         return (self.booking.stay.upper - self.booking.stay.lower).days
-```
-<!-- /dorm:code -->
-
-</details>
-
-<details class="contender" data-label="100% SQL Branch Coverage" markdown="1">
-<summary>100% SQL Branch Coverage</summary>
-
-Prove every `WHERE`, `CASE`, `COALESCE`, `NULLIF`, `LEFT JOIN`, and DML branch ran inside live PostgreSQL with `pytest --pgdorm-sql-cov` — [SQL Branch Coverage](guide/sql-branch-coverage.md).
-
-<!-- dorm:code sql_branch_coverage#merge_and_enforce_reports -->
-```python title="examples/sql_branch_coverage.py · merge_and_enforce_reports" hl_lines="17 18 19 20 21 22 23 24 25 26"
-async def merge_and_enforce_reports(
-    read_report: SqlCoverageReport,
-    write_report: SqlCoverageReport,
-) -> None:
-    # Merge reports across suites, round-trip JSON, and enforce a minimum SQL branch floor.
-    combined = read_report.merge(write_report)
-    roundtripped = SqlCoverageReport.from_json(combined.to_json())
-    assert roundtripped.covered_branches == combined.covered_branches
-    assert roundtripped.total_branches == combined.total_branches
-    summary = combined.format_term(show_missing=True)
-    assert "TOTAL:" in summary
-    combined.assert_min_coverage(50.0)
-    lines = summary.splitlines()
-    misses = [ln.strip().split(" (", 1)[0] for ln in lines if "MISS " in ln]
-    for line in (lines[0], *misses, lines[-1].rsplit(" (", 1)[0]):
-        print(line)
-    # => pgdorm SQL Branch Coverage
-    # => MISS where_clause:filtered_out — country = $1 OR peanut_points >= $2
-    # => MISS where_predicate:true — country = $1
-    # => MISS where_predicate:unknown — country = $1
-    # => MISS where_predicate:false — peanut_points >= $1
-    # => MISS case_arm:when[0] — peanut_points >= $1
-    # => MISS coalesce_arg:arg[0] — phone
-    # => MISS nullif_outcome:equal — nullif(country, $1)
-    # => MISS join_match:unmatched — LEFT JOIN room
-    # => TOTAL: 15/23 branches (65.2%) across 5 queries
 ```
 <!-- /dorm:code -->
 
@@ -134,8 +127,8 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 
 </details>
 
-<details class="contender" data-label="Zero-Downtime Migrations" markdown="1">
-<summary>Zero-Downtime Migrations</summary>
+<details class="contender" data-label="Lock-Safe Migrations" markdown="1">
+<summary>Lock-Safe Migrations</summary>
 
 Fail closed on table rewrites and destructive drops, expand safe changes via `CONCURRENTLY` + `NOT VALID`, and verify live drift — [Renovations Ch. 2](migrations/02_online_ddl_and_hazards.md).
 
@@ -175,14 +168,12 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 </details>
 
 <!-- site:skip -->
-## What committing to PostgreSQL unlocks
+## Four pillars built around PostgreSQL
 
-- **Tested Inside PostgreSQL (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
-- **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)`, `pool.json()` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes, transcode PostgreSQL binary rows straight to UTF-8 JSON bytes in Rust, and outpace multi-RTT stacks — including a multi-DB Rust ORM on 11 of 17 localhost workloads (17 of 17 at 1 ms/RTT) — while asserting `tr.rtts == 1` in CI. **[See Benchmarks →](benchmarks/index.md)** · **[Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
-- **Postgres CodeGraph (`pgdorm[codegraph]` &amp; 10-Tool MCP Server)**: index Rust, PyO3 FFI, Python `pg.Table` models, and live Markdown docs into a disposable `cg` schema with Copy-on-Write worktree overlays, `schema` topology inspection, architectural `audit` checks, and Graphviz `viz` diagrams for coding agents and engineers. **[Explore Postgres CodeGraph →](guide/codegraph.md)**
-- **Guardrails Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous or unindexed joins at compile time and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
-- **Production FastAPI, Typed JSONB & Extensions (`Select.into()`, `pg.jsonb()`, `pg.DualPool`)**: wire zero-dict FastAPI routes with `pg.Create[T]` / `pg.Patch[T]`, Pydantic-validated `pg.jsonb()` columns, custom extension operators (`pg.InfixOp`), and `pg.DualPool` behind PgBouncer. **[Production Apps →](guide/production-apps.md)** · **[Extensions & Typed JSONB →](guide/extensions-and-jsonb.md)**
-- **Online Migrations (`pgdorm plan` &amp; `pgm.backfill_batches(...)`)**: run lock-safe `CONCURRENTLY` + `NOT VALID` schema plans, fail closed on table rewrites and destructive drops, and verify live catalog drift. **[Explore Migrations →](migrations/index.md)**
+- **Close the SQL Coverage Gap (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
+- **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)`, `pool.json()` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes, transcode binary rows straight to UTF-8 JSON bytes in Rust, and assert `tr.rtts == 1` in CI. **[See Benchmarks →](benchmarks/index.md)** · **[Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
+- **Guardrails Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous or unindexed joins at compile time with zero raw SQL strings, and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
+- **Lock-Safe Online Migrations (`pgdorm plan` &amp; `pgm.check_drift()`)**: plan `CONCURRENTLY` + `NOT VALID` DDL, fail closed on table rewrites and destructive drops, run 1-RTT CTE backfills, and detect live `pg_catalog` drift. **[Explore Migrations →](migrations/index.md)**
 
 ## A tutorial that can't lie to you
 
@@ -190,7 +181,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 **49** runnable programs · **363** outputs verified on every test run · **3,081** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
-Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.
+Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md) or the live integration suite. Every `# =>` output is diffed against live PostgreSQL, and every SQL statement crossing the wire is snapshotted. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.
 
 ## Seventeen chapters, seventeen superpowers
 

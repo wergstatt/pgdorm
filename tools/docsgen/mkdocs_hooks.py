@@ -111,6 +111,7 @@ def on_page_context(context: dict[str, Any], *, page: Any, config: Any, nav: Any
                 "number": a.number,
                 "label": a.label,
                 "title": a.title,
+                "tech_title": a.tech_nav,
                 "period": a.period,
                 "tagline": a.tagline,
                 "url": _site_url(

@@ -1,7 +1,7 @@
 /
-/#pgdorm-the-100-postgresql-typed-orm-for-python
+/#pgdorm-close-the-sql-coverage-gap-in-python
 /#live-verified-postgresql-showcase
-/#what-committing-to-postgresql-unlocks
+/#four-pillars-built-around-postgresql
 /#a-tutorial-that-cant-lie-to-you
 /#seventeen-chapters-seventeen-superpowers
 /#learn-by-building-the-elephant-dormitory

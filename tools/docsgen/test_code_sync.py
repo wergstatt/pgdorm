@@ -8,6 +8,7 @@ import tokenize
 from collections.abc import Callable
 from pathlib import Path
 
+from docsgen.examples import EXPECT_RE
 from docsgen.paths import REPO_ROOT
 from docsgen.regions import Region
 
@@ -156,7 +157,9 @@ def render_test_code(_ctx: object, region: Region) -> str:
     repo_rel_path, target = _parse_spec(region)
     body = extract_snippet(repo_rel_path, target)
     title = region.option("title") or f"{repo_rel_path} · {target}"
-    fence = f'```python title="{title}"\n{body}\n```'
+    hl = [str(i) for i, line in enumerate(body.splitlines(), start=1) if EXPECT_RE.match(line)]
+    info = f'title="{title}"' + (f' hl_lines="{" ".join(hl)}"' if hl else "")
+    fence = f"```python {info}\n{body}\n```"
     if region.option("quote") == "true":
         return "\n".join(f"> {line}" if line else ">" for line in fence.splitlines())
     return fence
