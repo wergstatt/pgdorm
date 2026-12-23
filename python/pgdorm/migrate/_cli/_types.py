@@ -129,6 +129,12 @@ class InitCmd:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class SkillsInstallCmd:
+    dirs: tuple[Path, ...] = ()
+    check: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class DoctorCmd:
     write_probe: bool
 
@@ -146,7 +152,7 @@ class SquashCmd:
     force: bool = False
 
 
-type LocalCmd = NewCmd | InitCmd
+type LocalCmd = NewCmd | InitCmd | SkillsInstallCmd
 type StandaloneCmd = DoctorCmd
 type HybridCmd = RebaseCmd | SquashCmd
 type AppCmd = (

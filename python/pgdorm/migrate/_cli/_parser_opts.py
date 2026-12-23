@@ -1,6 +1,5 @@
 """Shared Cyclopts CLI option groups, parameter dataclasses, and version metadata."""
 
-import importlib.metadata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -8,19 +7,28 @@ from typing import Annotated
 from cyclopts import Group, Parameter
 
 from pgdorm.enums import PoolMode
-from pgdorm.migrate._cli._config import normalize_schemas
+from pgdorm.migrate._cli._config import normalize_schemas, pgdorm_version
 from pgdorm.migrate._cli._types import CliCmd, CommonOptions
 
 CONN_GROUP = Group("Connection & Project Options", sort_key=20)
 CORE_GROUP = Group("Core Commands", sort_key=-20)
 GROUPS_GROUP = Group("Command Groups", sort_key=-10)
 
-
-def pgdorm_version() -> str:
-    try:
-        return importlib.metadata.version("pgdorm")
-    except importlib.metadata.PackageNotFoundError:  # pragma: no cover - uninstalled source tree
-        return "0.0.0+dev"
+__all__ = [
+    "CONN_GROUP",
+    "CORE_GROUP",
+    "DEFAULT_APP_OPTIONS",
+    "DEFAULT_DB_OPTIONS",
+    "DEFAULT_RENDER_OPTIONS",
+    "GROUPS_GROUP",
+    "AllowBreaking",
+    "AllowDestructive",
+    "AppOptions",
+    "DbOptions",
+    "ParsedCli",
+    "RenderOptions",
+    "pgdorm_version",
+]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

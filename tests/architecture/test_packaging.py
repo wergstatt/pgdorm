@@ -27,3 +27,24 @@ def test_all_extra_bundles_every_runtime_extra() -> None:
     assert match, spec
     bundled = set(match["names"].split(","))
     assert bundled == set(extras) - {"all"} - _DEV_ONLY_EXTRAS
+
+
+def test_bundled_agent_skills_present_and_included_in_wheel_package() -> None:
+    """Bundled `pgdorm-*` Agent Skills live inside `python/pgdorm/` and are not excluded."""
+    skills_root = REPO_ROOT / "python" / "pgdorm" / "migrate" / "_cli" / "_skills"
+    expected = (
+        "pgdorm-models",
+        "pgdorm-queries",
+        "pgdorm-pipelines",
+        "pgdorm-testing",
+        "pgdorm-migrate",
+    )
+    for name in expected:
+        skill_file = skills_root / name / "SKILL.md"
+        assert skill_file.is_file(), f"Missing bundled skill: {skill_file}"
+
+    cfg = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    maturin_cfg = cfg["tool"]["maturin"]
+    assert "pgdorm" in maturin_cfg["python-packages"]
+    excludes = maturin_cfg.get("exclude", [])
+    assert not any("_skills" in pat or "SKILL.md" in pat or "python/" in pat for pat in excludes)

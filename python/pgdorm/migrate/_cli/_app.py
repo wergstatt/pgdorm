@@ -19,6 +19,7 @@ from pgdorm.migrate._cli._commands import (
     run_render_offline,
     run_squash_command,
 )
+from pgdorm.migrate._cli._commands_skills import run_skills_install_command
 from pgdorm.migrate._cli._config import import_migration_app, load_pyproject_config
 from pgdorm.migrate._cli._format import format_pg_error
 from pgdorm.migrate._cli._types import (
@@ -33,6 +34,7 @@ from pgdorm.migrate._cli._types import (
     PyprojectConfig,
     RebaseCmd,
     RenderCmd,
+    SkillsInstallCmd,
     SquashCmd,
 )
 from pgdorm.migrate._exec import (
@@ -331,11 +333,17 @@ async def _dispatch_app(common: CommonOptions, cfg: PyprojectConfig, cmd: AppCmd
     )
 
 
-async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
+def _dispatch_local(common: CommonOptions, cmd: NewCmd | InitCmd | SkillsInstallCmd) -> CmdResult:
     if isinstance(cmd, NewCmd):
-        return _emit_result(run_new_command(cmd))
+        return run_new_command(cmd)
     if isinstance(cmd, InitCmd):
-        return _emit_result(run_init_command(cmd))
+        return run_init_command(cmd)
+    return run_skills_install_command(cmd, as_json=common.as_json)
+
+
+async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
+    if isinstance(cmd, (NewCmd, InitCmd, SkillsInstallCmd)):
+        return _emit_result(_dispatch_local(common, cmd))
     cfg = load_pyproject_config(common.config)
     if isinstance(cmd, DoctorCmd):
         dsn = _resolve_dsn(common, cfg)

@@ -30,6 +30,7 @@ from pgdorm.migrate._cli._types import (
     PlanCmd,
     RebaseCmd,
     RenderCmd,
+    SkillsInstallCmd,
     SquashCmd,
     StatusCmd,
     SyncCmd,
@@ -48,6 +49,12 @@ _MIGRATION_APP = App(
     group=GROUPS_GROUP,
 )
 _APP.command(_MIGRATION_APP)
+_SKILLS_APP = App(
+    name="skills",
+    help="Install or verify version-pinned pgdorm Agent Skills (SKILL.md).",
+    group=GROUPS_GROUP,
+)
+_APP.command(_SKILLS_APP)
 
 
 @_APP.command(
@@ -393,6 +400,43 @@ def _cmd_migration_squash(
     return ParsedCli(
         common=opts.to_common(),
         cmd=SquashCmd(through=through, title=title, force=force),
+    )
+
+
+@_SKILLS_APP.command(
+    name="install",
+    help="Install version-pinned pgdorm-* Agent Skills into .agents/skills and .claude/skills.",
+)
+def _cmd_skills_install(
+    *,
+    dirs: Annotated[
+        tuple[Path, ...],
+        Parameter(
+            name="--dir",
+            negative="",
+            help=(
+                "Target skills directory (repeatable; defaults to "
+                ".agents/skills and .claude/skills)."
+            ),
+        ),
+    ] = (),
+    check: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help=(
+                "Exit 2 if any bundled pgdorm-* skill is missing or drifted without writing files."
+            ),
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        Parameter(name="--json", negative="", help="Emit JSON output."),
+    ] = False,
+) -> ParsedCli:
+    return ParsedCli(
+        common=CommonOptions(as_json=as_json),
+        cmd=SkillsInstallCmd(dirs=dirs, check=check),
     )
 
 

@@ -1,4 +1,5 @@
 import importlib
+import importlib.metadata
 import sys
 import tomllib
 from collections.abc import Sequence
@@ -6,6 +7,13 @@ from pathlib import Path
 
 from pgdorm.migrate._cli._types import PyprojectConfig
 from pgdorm.migrate._exec import MigrationApp
+
+
+def pgdorm_version() -> str:
+    try:
+        return importlib.metadata.version("pgdorm")
+    except importlib.metadata.PackageNotFoundError:  # pragma: no cover - uninstalled source tree
+        return "0.0.0+dev"
 
 
 def normalize_schemas(raw: Sequence[str]) -> tuple[str, ...]:
