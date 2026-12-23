@@ -40,6 +40,7 @@ from pgdorm.testing._fixtures import (
     make_db_fixtures,
     reset_tables,
 )
+from pgdorm.testing._match import assert_matches
 from pgdorm.testing._rls_cov import run_rls_coverage
 from pgdorm.testing._sql_cov import (
     assert_sql_cov,
@@ -83,6 +84,7 @@ __all__ = [
     "TemplateDatabase",
     "TestDB",
     "assert_compiles",
+    "assert_matches",
     "assert_rls_coverage",
     "assert_sql_cov",
     "compile_query",
