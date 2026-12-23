@@ -219,7 +219,7 @@ from pgdorm.runtime import (
     Transaction,
     TxOptions,
 )
-lazy from pgdorm.runtime import Channel, doctor
+lazy from pgdorm.runtime import Channel, ExplainPolicy, doctor
 lazy from pgdorm.runtime import (  # noqa: F401 — lazy re-export for pgdorm.testing
     inspect_coverage as _inspect_coverage,
 )
@@ -229,7 +229,7 @@ __all__ = [
     "UNSET", "AdminShutdownError", "AnyTable", "BigInt", "Box",
     "Channel", "Check", "CheckViolationError", "Cidr", "Col", "Collate", "Create", "CustomType",
     "CycleClause", "DatumVersionMismatchError", "DualPool",
-    "Exclude", "ExclusionViolationError", "ExplainOptions", "Expr", "Extension",
+    "Exclude", "ExclusionViolationError", "ExplainOptions", "ExplainPolicy", "Expr", "Extension",
     "ExternalPartition", "FkOptions", "Float4",
     "ForeignKey", "ForeignKeyViolationError", "Generated", "Grant",
     "InFailedSqlTransactionError", "Index", "IndexAccessMethod", "Inet", "InfixOp",

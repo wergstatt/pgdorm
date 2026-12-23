@@ -13,7 +13,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from pgdorm.testing import TestDB
+from pgdorm.testing import TestDB, vet_plans
 from tests.test_support.dorm import (
     ACT1_TABLES,
     CardPayment,
@@ -347,3 +347,49 @@ async def test_explain_analyze_buffers_metrics_and_no_temp_spill(
     assert plan.shared_read_blocks >= 0
     # Timing/buffer counters stay out of format_structure() so snapshots remain deterministic.
     assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==19")
+async def test_explain_policy_planning_buffers_and_vet_plans(
+    dorm_seeded: DormSeededEnv,
+) -> None:
+    q_indexed = pg.select(Guest).where(Guest.email == "jumbo@savanna.org").tag("guest.by_email")
+    q_scan_allowed = (
+        pg.select(Guest)
+        .where(Guest.first_name == "Jumbo")
+        .allow_seq_scan(reason="small fixture table full scan")
+        .tag("guest.by_first_name_allowed")
+    )
+    q_scan_unindexed = pg.select(Guest).where(Guest.first_name == "Jumbo").tag("guest.unindexed")
+
+    plan = await dorm_seeded.pool.explain(
+        q_indexed, pg.ExplainOptions(disable_seqscan=True, generic_plan=True, buffers=True)
+    )
+    assert plan.root.startup_cost >= 0.0
+    assert plan.root.plan_rows is not None
+    assert plan.root.plan_rows >= 1
+    assert plan.root.plan_width is not None
+    assert plan.root.plan_width > 0
+    assert plan.planning_shared_hit_blocks is not None
+    assert plan.planning_shared_hit_blocks >= 0
+    plan.assert_policy(pg.ExplainPolicy(max_total_cost=1000.0, forbid_seq_scan=True))
+
+    ok_report = await vet_plans(
+        dorm_seeded.pool,
+        [q_indexed, q_scan_allowed],
+        policy=pg.ExplainPolicy(max_total_cost=10_000.0, forbid_seq_scan=True),
+    )
+    assert ok_report.ok is True
+    assert ok_report.checked == 2
+    assert ok_report.skipped_allow_seq_scan == 1
+    ok_report.assert_ok()
+
+    bad_report = await vet_plans(
+        dorm_seeded.pool,
+        [q_indexed, q_scan_unindexed],
+        policy=pg.ExplainPolicy(forbid_seq_scan=True),
+    )
+    assert bad_report.ok is False
+    assert len(bad_report.violations) == 1
+    assert bad_report.violations[0].op_tag == "guest.unindexed"
+    assert "Seq Scan" in bad_report.violations[0].reasons[0]

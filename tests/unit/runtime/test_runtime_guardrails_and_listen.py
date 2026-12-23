@@ -359,11 +359,16 @@ def test_trace_module_is_lazily_imported_on_startup() -> None:
                 "import sys\n"
                 "import pgdorm\n"
                 "assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
+                "assert 'pgdorm.runtime._primitives._explain' not in sys.modules\n"
                 "import pgdorm.query, pgdorm.runtime, pgdorm.typing\n"
                 "assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
+                "assert 'pgdorm.runtime._primitives._explain' not in sys.modules\n"
                 "import pgdorm.testing, pgdorm.testing._pytest_plugin\n"
                 "assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
+                "assert 'pgdorm.runtime._primitives._explain' not in sys.modules\n"
                 "_ = pgdorm.runtime.ExplainPlan\n"
+                "assert 'pgdorm.runtime._primitives._explain' in sys.modules\n"
+                "_ = pgdorm.runtime.Trace\n"
                 "assert 'pgdorm.runtime._primitives._trace' in sys.modules\n"
             ),
         ],

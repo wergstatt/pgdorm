@@ -29,6 +29,7 @@ from pgdorm.runtime._primitives._shortcuts import (
     unwrap_scalar_row,
 )
 from pgdorm.runtime._primitives._timeout import normalize_timeout_seconds
+lazy from pgdorm.runtime._primitives._explain import ExplainPlan, ExplainPolicy, PlanNode
 lazy from pgdorm.runtime._primitives._listen import (
     Channel,
     Listener,
@@ -43,9 +44,7 @@ lazy from pgdorm.runtime._primitives._listen import (
 lazy from pgdorm.runtime._primitives._stats import PoolStats
 lazy from pgdorm.runtime._primitives._trace import (
     ExecutedStmtInfo,
-    ExplainPlan,
     NPlusOnePattern,
-    PlanNode,
     TelemetryHook,
     Trace,
     WireFlushInfo,
@@ -58,6 +57,7 @@ __all__ = [
     "Channel",
     "ExecutedStmtInfo",
     "ExplainPlan",
+    "ExplainPolicy",
     "Listener",
     "NPlusOnePattern",
     "Notification",

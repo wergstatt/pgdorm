@@ -66,6 +66,7 @@ lazy from pgdorm.testing._snapshot import (
     make_syrupy_extension,
     normalize_sql_for_docs,
 )
+lazy from pgdorm.testing._vet import VetReport, VetViolation, vet_plans
 
 _set_insufficient_privilege_error(InsufficientPrivilegeError)
 
@@ -83,6 +84,8 @@ __all__ = [
     "SqlQueryCoverage",
     "TemplateDatabase",
     "TestDB",
+    "VetReport",
+    "VetViolation",
     "assert_compiles",
     "assert_matches",
     "assert_rls_coverage",
@@ -97,6 +100,7 @@ __all__ = [
     "postgres_container",
     "reset_tables",
     "sql_coverage",
+    "vet_plans",
 ]
 
 # Retained as private re-exports for internal test coverage of helper plumbing.
