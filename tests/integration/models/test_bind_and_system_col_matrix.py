@@ -5,7 +5,7 @@ from typing import cast
 
 import pgdorm as pg
 from pgdorm.model import Box, Point
-from pgdorm.testing import TestDB
+from pgdorm.testing import TestDB, assert_matches, each, ge, gt, has_length, instance_of
 from tests.test_support.dorm import Booking, Dormitory, Email, Guest, Region
 from tests.test_support.factories import seed_full_dorm
 from tests.test_support.model_fixtures import AuditTag, ClickPayload, MemberProfile, ProfilePrefs
@@ -122,13 +122,11 @@ async def test_live_update_from_returning_xmax_and_case_geom_range_containment(
         .where(Region.region_id == Dormitory.region_id)
         .returning(Region.region_id, pg.xmax(Region), pg.xmin(Region))
     )
-    assert len(rows) > 0
-    for rid, xm_val, xn_val in rows:
-        assert isinstance(rid, int)
-        assert isinstance(xm_val, int)
-        assert xm_val >= 0
-        assert isinstance(xn_val, int)
-        assert xn_val > 0
+    assert_matches(
+        rows,
+        has_length(gt(0))
+        & each([instance_of(int), instance_of(int, ge(0)), instance_of(int, gt(0))]),
+    )
 
     # WriteCte returning pg.xmax(Region) exposes typed xid column to outer SELECT
     target_rid = env.regions[0].region_id
@@ -147,11 +145,7 @@ async def test_live_update_from_returning_xmax_and_case_geom_range_containment(
             ),
         )
     )
-    assert cte_row[0] == target_rid
-    assert isinstance(cte_row[1], int)
-    assert cte_row[1] >= 0
-    assert isinstance(cte_row[2], int)
-    assert cte_row[2] > 0
+    assert_matches(cte_row, [target_rid, instance_of(int, ge(0)), instance_of(int, gt(0))])
 
     # pg.case(...) infers daterange and geometric box/point types on live PG 19
     sample_booking = env.bookings[0]

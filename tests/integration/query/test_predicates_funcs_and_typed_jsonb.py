@@ -24,7 +24,17 @@ from pgdorm.query import (
 from pgdorm.query import max as pg_max
 from pgdorm.query import min as pg_min
 from pgdorm.query import sum as pg_sum
-from pgdorm.testing import TestDB
+from pgdorm.testing import (
+    TestDB,
+    anything,
+    assert_matches,
+    contains,
+    create,
+    instance_of,
+    is_,
+    make_factory,
+    not_none,
+)
 from tests.test_support.dorm import Guest, GuestReview, Region, Species, StageGuestFeed
 from tests.test_support.external_fk_fixtures import (
     ExternalCustomerNote,
@@ -79,46 +89,44 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
         )
         .returning(Guest)
     )
-    assert ada.first_name == "Ada"
-    assert ada.peanut_points == 25
+    assert_matches(ada, first_name="Ada", peanut_points=25)
 
-    bob = await dorm_db.one(
-        pg.insert(Guest)
-        .values(
-            email="bob@dorm.test",
-            first_name="Bob",
-            last_name="Tusk",
-            peanut_points=10,
-            extra_peanuts=False,
-            mud_bath_access=True,
-        )
-        .returning(Guest)
+    bob = await create(
+        dorm_db,
+        Guest,
+        email="bob@dorm.test",
+        first_name="Bob",
+        last_name="Tusk",
+        peanut_points=10,
+        extra_peanuts=False,
+        mud_bath_access=True,
     )
 
-    await dorm_db.insert_many(
+    await make_factory(GuestReview).create_many(
+        dorm_db,
         [
-            GuestReview(
-                guest_id=ada.guest_id,
-                title="Warm Mud",
-                body="The warm mud bath and elephant spa were wonderful.",
-                score=Decimal("95.00"),
-                featured=True,
-            ),
-            GuestReview(
-                guest_id=ada.guest_id,
-                title="Draft Note",
-                body="Quiet hallway near the south wing.",
-                score=Decimal("70.00"),
-                featured=False,
-            ),
-            GuestReview(
-                guest_id=bob.guest_id,
-                title="Soft Hay",
-                body="Fresh hay every morning.",
-                score=Decimal("88.00"),
-                featured=True,
-            ),
-        ]
+            {
+                "guest": ada,
+                "title": "Warm Mud",
+                "body": "The warm mud bath and elephant spa were wonderful.",
+                "score": Decimal("95.00"),
+                "featured": True,
+            },
+            {
+                "guest": ada,
+                "title": "Draft Note",
+                "body": "Quiet hallway near the south wing.",
+                "score": Decimal("70.00"),
+                "featured": False,
+            },
+            {
+                "guest": bob,
+                "title": "Soft Hay",
+                "body": "Fresh hay every morning.",
+                "score": Decimal("88.00"),
+                "featured": True,
+            },
+        ],
     )
 
     # Bare Col[bool] in where, having, aggregates, include, and bare Expr in order_by
@@ -147,15 +155,9 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
         .group_by(Guest.last_name, Guest.mud_bath_access)
         .having(Guest.mud_bath_access)
     )
-    assert agg_row[0] == 1
-    assert agg_row[1] == 25
-    assert agg_row[3] == 25
-    assert agg_row[4] == 25
-    assert agg_row[5] == ["Ada"]
-    assert agg_row[6] == "Ada"
-    assert agg_row[7] == ["Ada"]
-    assert agg_row[8] is True
-    assert agg_row[9] is False
+    assert_matches(
+        agg_row, (1, 25, anything(), 25, 25, ["Ada"], "Ada", ["Ada"], is_(True), is_(False))
+    )
 
     # Bare Expr in Select.order_by + include(where=Col[bool])
     included = await dorm_db.all(
@@ -164,9 +166,13 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
         .order_by(pg.func("length", Guest.first_name), Guest.first_name)
         .into(GuestReviewsView)
     )
-    assert [row.first_name for row in included] == ["Ada", "Bob"]
-    assert [r.title for r in included[0].guest_review] == ["Warm Mud"]
-    assert [r.title for r in included[1].guest_review] == ["Soft Hay"]
+    assert_matches(
+        included,
+        [
+            {"first_name": "Ada", "guest_review": [{"title": "Warm Mud"}]},
+            {"first_name": "Bob", "guest_review": [{"title": "Soft Hay"}]},
+        ],
+    )
 
     # Custom InfixOp via Expr.op(InfixOp, rhs)
     prefix_hits = await dorm_db.scalars(
@@ -231,18 +237,16 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
 
 
 async def test_select_from_func_ts_headline_and_params_live(dorm_db: TestDB) -> None:
-    guest = await dorm_db.one(
-        pg.insert(Guest)
-        .values(email="fts@dorm.test", first_name="Fts", last_name="Elephant")
-        .returning(Guest)
+    guest = await create(
+        dorm_db, Guest, email="fts@dorm.test", first_name="Fts", last_name="Elephant"
     )
-    await dorm_db.execute(
-        pg.insert(GuestReview).values(
-            guest_id=guest.guest_id,
-            title="Mud Spa Review",
-            body="The warm mud bath refreshed our elephants after a dusty trek.",
-            score=Decimal("94.00"),
-        )
+    await create(
+        dorm_db,
+        GuestReview,
+        guest=guest,
+        title="Mud Spa Review",
+        body="The warm mud bath refreshed our elephants after a dusty trek.",
+        score=Decimal("94.00"),
     )
 
     # ts_headline with RegConfig + options + CompiledQuery.params inspection
@@ -257,9 +261,7 @@ async def test_select_from_func_ts_headline_and_params_live(dorm_db: TestDB) -> 
     compiled_hl = pg.compile(headline_stmt)
     assert compiled_hl.params == ("english", "english", "mud elephant", "StartSel=[, StopSel=]")
     snippet = await dorm_db.scalar(headline_stmt)
-    assert isinstance(snippet, str)
-    assert "[mud]" in snippet
-    assert "[elephants]" in snippet
+    assert_matches(snippet, instance_of(str) & contains("[mud]") & contains("[elephants]"))
 
     # select_from_func with scalar SRF (generate_series) + where/order_by/limit/into
     gen = select_from_func(
@@ -289,24 +291,20 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
     await pg_db.create_all(MemberProfile)
 
     # 1. Insert typed Pydantic + dataclass + discriminated union + SQL-expr JSONB override
+    dark = ProfilePrefs(theme="dark", alerts=True, tags=["vip", "beta"])
+    compact = ProfilePrefs(theme="compact", alerts=False, tags=[])
+    web = AuditTag(source="web", score=9)
+    backup = AuditTag(source="backup", score=3)
+    click = ClickPayload(target="upgrade")
+    view = ViewPayload(seconds=42)
     p1 = await pg_db.one(
         pg.insert(MemberProfile)
         .values(
-            MemberProfile(
-                prefs=ProfilePrefs(theme="dark", alerts=True, tags=["vip", "beta"]),
-                opt_prefs=ProfilePrefs(theme="compact", alerts=False, tags=[]),
-                audit=AuditTag(source="web", score=9),
-                payload=ClickPayload(target="upgrade"),
-                plain_union=ViewPayload(seconds=42),
-            )
+            MemberProfile(prefs=dark, opt_prefs=compact, audit=web, payload=click, plain_union=view)
         )
         .returning(MemberProfile)
     )
-    assert p1.prefs == ProfilePrefs(theme="dark", alerts=True, tags=["vip", "beta"])
-    assert p1.opt_prefs == ProfilePrefs(theme="compact", alerts=False, tags=[])
-    assert p1.audit == AuditTag(source="web", score=9)
-    assert p1.payload == ClickPayload(target="upgrade")
-    assert p1.plain_union == ViewPayload(seconds=42)
+    assert_matches(p1, prefs=dark, opt_prefs=compact, audit=web, payload=click, plain_union=view)
 
     p2 = await pg_db.one(
         pg.insert(MemberProfile)
@@ -324,10 +322,13 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
         )
         .returning(MemberProfile)
     )
-    assert p2.prefs == ProfilePrefs(theme="solarized", alerts=False, tags=["nightly"])
-    assert p2.opt_prefs is None
-    assert p2.audit == AuditTag(source="cli", score=1)
-    assert p2.payload == ViewPayload(seconds=15)
+    assert_matches(
+        p2,
+        prefs=ProfilePrefs(theme="solarized", alerts=False, tags=["nightly"]),
+        opt_prefs=None,
+        audit=AuditTag(source="cli", score=1),
+        payload=ViewPayload(seconds=15),
+    )
 
     # 2. Live JSONB operators: ->, ->>, @>, ?, ?|, ?&
     row = await pg_db.one(
@@ -349,31 +350,32 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
     hydrated = await pg_db.all(
         pg.select(MemberProfile).order_by(MemberProfile.prefs.json_text("theme"))
     )
-    assert [m.prefs.theme for m in hydrated] == ["dark", "solarized"]
-    assert isinstance(hydrated[0].payload, ClickPayload)
-    assert isinstance(hydrated[1].payload, ViewPayload)
+    assert_matches(
+        hydrated,
+        [
+            {"prefs": {"theme": "dark"}, "payload": instance_of(ClickPayload)},
+            {"prefs": {"theme": "solarized"}, "payload": instance_of(ViewPayload)},
+        ],
+    )
 
     # 4. Flat & nested .into(...) / .include(...).into(...) with Pydantic & stdlib dataclass jsonb
     await pg_db.create_all(MemberProfileNote)
-    p3 = await pg_db.one(
-        pg.insert(MemberProfile)
-        .values(
-            MemberProfile(
-                prefs=ProfilePrefs(theme="forest", alerts=True, tags=["eco"]),
-                opt_prefs=None,
-                audit=AuditTag(source="api", score=7),
-                opt_audit=AuditTag(source="backup", score=3),
-                payload=ClickPayload(target="save"),
-            )
-        )
-        .returning(MemberProfile)
+    p3 = await create(
+        pg_db,
+        MemberProfile,
+        prefs=ProfilePrefs(theme="forest", alerts=True, tags=["eco"]),
+        opt_prefs=None,
+        audit=AuditTag(source="api", score=7),
+        opt_audit=backup,
+        payload=ClickPayload(target="save"),
     )
-    await pg_db.insert_many(
+    await make_factory(MemberProfileNote).create_many(
+        pg_db,
         [
-            MemberProfileNote(member_profile_id=p1.member_profile_id, body="first note"),
-            MemberProfileNote(member_profile_id=p1.member_profile_id, body="second note"),
-            MemberProfileNote(member_profile_id=p3.member_profile_id, body="forest note"),
-        ]
+            {"member_profile": p1, "body": "first note"},
+            {"member_profile": p1, "body": "second note"},
+            {"member_profile": p3, "body": "forest note"},
+        ],
     )
 
     class _FlatProfileModel(BaseModel):
@@ -411,18 +413,19 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
     flat_models = await pg_db.all(
         pg.select(MemberProfile).order_by(MemberProfile.member_profile_id).into(_FlatProfileModel)
     )
-    assert flat_models[0].prefs == ProfilePrefs(theme="dark", alerts=True, tags=["vip", "beta"])
-    assert flat_models[0].opt_prefs == ProfilePrefs(theme="compact", alerts=False, tags=[])
-    assert flat_models[0].audit == AuditTag(source="web", score=9)
-    assert flat_models[0].opt_audit is None
-    assert flat_models[2].opt_prefs is None
-    assert flat_models[2].opt_audit == AuditTag(source="backup", score=3)
+    assert_matches(
+        flat_models,
+        [
+            {"prefs": dark, "opt_prefs": compact, "audit": web, "opt_audit": None},
+            anything(),
+            {"opt_prefs": None, "opt_audit": backup},
+        ],
+    )
 
     flat_dcs = await pg_db.all(
         pg.select(MemberProfile).order_by(MemberProfile.member_profile_id).into(_FlatProfileDc)
     )
-    assert flat_dcs[0].prefs == flat_models[0].prefs
-    assert flat_dcs[2].opt_audit == AuditTag(source="backup", score=3)
+    assert_matches(flat_dcs, [{"prefs": dark}, anything(), {"opt_audit": backup}])
 
     async with pg_db.trace() as tr_pyd:
         nested_models = await pg_db.all(
@@ -436,11 +439,15 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
             .into(_ProfileWithNotesModel)
         )
     assert tr_pyd.rtts == 1
-    assert [n.body for n in nested_models[0].notes] == ["first note", "second note"]
-    assert nested_models[0].prefs == ProfilePrefs(theme="dark", alerts=True, tags=["vip", "beta"])
-    assert nested_models[1].notes == []
-    assert [n.body for n in nested_models[2].notes] == ["forest note"]
-    assert nested_models[2].opt_audit == AuditTag(source="backup", score=3)
+    first_two_notes = [{"body": "first note"}, {"body": "second note"}]
+    assert_matches(
+        nested_models,
+        [
+            {"prefs": dark, "notes": first_two_notes},
+            {"notes": []},
+            {"opt_audit": backup, "notes": [{"body": "forest note"}]},
+        ],
+    )
 
     async with pg_db.trace() as tr_dc:
         nested_dcs = await pg_db.all(
@@ -454,8 +461,7 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
             .into(_ProfileWithNotesDc)
         )
     assert tr_dc.rtts == 1
-    assert nested_dcs[0].audit == AuditTag(source="web", score=9)
-    assert [n.body for n in nested_dcs[0].notes] == ["first note", "second note"]
+    assert_matches(nested_dcs[0], audit=web, notes=first_two_notes)
 
 
 async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_live(
@@ -464,16 +470,13 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
     # 1. Seed read-only LegacyCustomer + managed ExternalCustomerNote
     writable_customer = make_writable_legacy_customer()
     await pg_db.create_all(Region, writable_customer, ExternalCustomerNote)
-    reg = await pg_db.one(
-        pg.insert(Region).values(Region(code="EXT-REG", name="External Region")).returning(Region)
-    )
+    reg = await create(pg_db, Region, code="EXT-REG", name="External Region")
     cust = await pg_db.one(pg.insert(writable_customer).returning(writable_customer))
     cust_id: int = cust.legacy_customer_id  # ty: ignore[missing-attribute]
-    await pg_db.insert_many(
-        [
-            ExternalCustomerNote(owner_legacy_customer_id=cust_id, label="alpha"),
-            ExternalCustomerNote(owner_legacy_customer_id=cust_id, label="beta"),
-        ]
+    await make_factory(ExternalCustomerNote).create_many(
+        pg_db,
+        [{"label": "alpha"}, {"label": "beta"}],
+        owner_legacy_customer_id=cust_id,
     )
 
     # Auto-resolved logical_fk join (ON owner_legacy_customer_id = legacy_customer_id)
@@ -502,8 +505,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
             .into(_CustomerWithNotes)
         )
     assert tr_inc.rtts == 1
-    assert len(cust_rows) == 1
-    assert [n.label for n in cust_rows[0].notes] == ["alpha", "beta"]
+    assert_matches(cust_rows, [{"notes": [{"label": "alpha"}, {"label": "beta"}]}])
 
     # baseline_schema + check_drift on managed logical_fk table reports in_sync=True, 0 physical FKs
     logical_reg = pg.Registry(LegacyCustomer, ExternalCustomerNote)
@@ -544,8 +546,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
         )
         .returning(ExternalOrder)
     )
-    assert inserted.order_uuid == client_uid
-    assert inserted.server_uuid is not None
+    assert_matches(inserted, order_uuid=client_uid, server_uuid=not_none())
 
     # UUID string coercion on scalar == and in_any([...]) + unary negation (-col)
     uid_str: Any = str(client_uid)
@@ -580,9 +581,9 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
         .on_conflict_do_update(ExternalOrder.order_uuid, by_name=True)
         .returning(ExternalOrder)
     )
-    assert upserted.notes == "v2"
-    assert upserted.created_code == "FIRST"
-    assert upserted.audit_meta == OrderAuditMeta(actor="alice", seq=1)
+    assert_matches(
+        upserted, notes="v2", created_code="FIRST", audit_meta=OrderAuditMeta(actor="alice", seq=1)
+    )
 
     # 3. Self-join UPDATE ... FROM t AS gp and DELETE ... USING t AS gp via TableAlias
     async with pg_db.transaction() as tx:

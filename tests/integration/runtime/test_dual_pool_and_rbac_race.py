@@ -4,14 +4,22 @@ import asyncio
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 import pgdorm as pg
-from pgdorm.enums import IsolationLevel, JsonMode
-from pgdorm.runtime import DualPool, ExplainOptions, RetryPolicy, TxOptions
-from pgdorm.testing import PgContainerInfo, TestDB
+from pgdorm.enums import CheckStatus, IsolationLevel, JsonMode
+from pgdorm.runtime import DoctorCheck, DualPool, ExplainOptions, RetryPolicy, TxOptions
+from pgdorm.testing import (
+    PgContainerInfo,
+    TestDB,
+    assert_matches,
+    build,
+    contains,
+    instance_of,
+    is_,
+)
 from tests.test_support.dorm import (
     DoorEvent,
     Dormitory,
@@ -64,35 +72,25 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         direct_max_size=2,
     ) as dual:
         # Properties mirrored from tx pool
-        assert dual.server_version == dual.tx.server_version
-        assert dual.server_version_num == dual.tx.server_version_num
-        assert dual.is_pg19 == dual.tx.is_pg19
-        assert dual.tls_active == dual.tx.tls_active
-        assert dual.channel_binding == dual.tx.channel_binding
-        assert dual.search_path == dual.tx.search_path
-        assert dual.prepared_statements is True
+        assert_matches(
+            dual,
+            server_version=dual.tx.server_version,
+            server_version_num=dual.tx.server_version_num,
+            is_pg19=dual.tx.is_pg19,
+            tls_active=dual.tx.tls_active,
+            channel_binding=dual.tx.channel_binding,
+            search_path=dual.tx.search_path,
+            prepared_statements=is_(True),
+        )
 
         # Compile & query/shortcut writes + reads through DualPool directly
         compiled = dual.compile(pg.select(Guest))
         assert "desk.guest" in compiled.sql
 
-        dorm = await dual.insert(
-            Dormitory(
-                code="DUAL-1",
-                name="Dual Hall",
-                city="Lisbon",
-                country="PT",
-                timezone="Europe/Lisbon",
-                opened_on=date(2025, 1, 1),
-            )
-        )
+        dorm = await dual.insert(build(Dormitory, code="DUAL-1"))
         g_view = await dual.insert(
-            Guest(
-                email="dual-1@savanna.org",
-                first_name="Dual",
-                last_name="One",
-                species_type_id=Species.SAVANNA,
-                peanut_points=10,
+            build(
+                Guest, email="dual-1@savanna.org", species_type_id=Species.SAVANNA, peanut_points=10
             ),
             into=_GuestView,
             tag="dual.insert_guest",
@@ -101,10 +99,9 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
 
         extras = await dual.insert_many(
             [
-                Guest(
+                build(
+                    Guest,
                     email="dual-2@savanna.org",
-                    first_name="Dual",
-                    last_name="Two",
                     species_type_id=Species.SAVANNA,
                     peanut_points=20,
                 )
@@ -113,12 +110,8 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         assert len(extras) == 1
 
         # get / exists / scalar_or_none / stream / json / json_one / json_one_or_none
-        fetched_pk = await dual.get(Guest, g_view.guest_id)
-        assert fetched_pk is not None
-        assert fetched_pk.email == "dual-1@savanna.org"
-        fetched_col = await dual.get(Guest.email, "dual-2@savanna.org")
-        assert fetched_col is not None
-        assert fetched_col.peanut_points == 20
+        assert_matches(await dual.get(Guest, g_view.guest_id), email="dual-1@savanna.org")
+        assert_matches(await dual.get(Guest.email, "dual-2@savanna.org"), peanut_points=20)
         assert await dual.exists(Guest, g_view.guest_id) is True
         assert await dual.exists(Guest.email, "dual-1@savanna.org") is True
         assert await dual.exists(Guest.email, "missing@savanna.org") is False
@@ -178,9 +171,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         upd_inst = await dual.update(upd_pk, pg.Patch(Guest, peanut_points=30))
         assert upd_inst.peanut_points == 30
 
-        temp_g = await dual.insert(
-            Guest(email="dual-del@savanna.org", first_name="Del", last_name="Me")
-        )
+        temp_g = await dual.insert(build(Guest, email="dual-del@savanna.org"))
         assert await dual.delete(temp_g) is True
         assert await dual.delete(temp_g) is False
 
@@ -209,13 +200,19 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
             await dual.simulate_scale(Guest, relpages=1, reltuples=10.0)
         assert tr.rtts == 3
 
-        doc_ro = await pg.doctor(dual)
-        assert doc_ro.ok is True
-        assert "DualPool.connect" in doc_ro.recommended_connect_snippet
-        assert any(c.name == "dual_direct_pool" and c.status.value == "pass" for c in doc_ro.checks)
-        doc_rw = await pg.doctor(dual, write_probe=True)
-        assert doc_rw.ok is True
-        assert any(c.name == "temp_staging_and_returning" for c in doc_rw.checks)
+        assert_matches(
+            await pg.doctor(dual),
+            ok=is_(True),
+            recommended_connect_snippet=contains("DualPool.connect"),
+            checks=contains(
+                instance_of(DoctorCheck, name="dual_direct_pool", status=CheckStatus.PASS)
+            ),
+        )
+        assert_matches(
+            await pg.doctor(dual, write_probe=True),
+            ok=is_(True),
+            checks=contains(instance_of(DoctorCheck, name="temp_staging_and_returning")),
+        )
 
         async with dual.read_transaction(
             TxOptions(isolation=IsolationLevel.SERIALIZABLE, deferrable=True)
@@ -237,16 +234,15 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         ch = f"dual_sym_{uuid.uuid4().hex[:8]}"
         async with dual.listen(ch) as raw_l:
             await dual.notify(ch, "ping")
-            got = await raw_l.recv(timeout=timedelta(seconds=5))
-            assert got is not None
-            assert got.payload == "ping"
+            assert_matches(await raw_l.recv(timeout=timedelta(seconds=5)), payload="ping")
             assert await raw_l.recv(timeout=timedelta(milliseconds=20)) is None
 
         async with dual.listen(ch, into=_NotifyPayload) as typed_l:
             await dual.notify(ch, _NotifyPayload(tag="ok"))
-            got_t = await typed_l.recv(timeout=timedelta(seconds=5))
-            assert got_t is not None
-            assert got_t.payload == _NotifyPayload(tag="ok")
+            assert_matches(
+                await typed_l.recv(timeout=timedelta(seconds=5)),
+                payload=_NotifyPayload(tag="ok"),
+            )
 
         # Direct DDL & partition delegation
         await dual.create_schema("analytics")
@@ -279,12 +275,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         await dual.drop_database(ephemeral_db, force=True)
 
         # copy_in(temp=OnCommit.DROP) must fail fast outside Transaction on Pool/DualPool/ScopedPool
-        stage_row = StageGuestFeed(
-            email="tmp@savanna.org",
-            first_name="Tmp",
-            last_name="Row",
-            species_type_id=Species.SAVANNA,
-        )
+        stage_row = build(StageGuestFeed, email="tmp@savanna.org", species_type_id=Species.SAVANNA)
         with pytest.raises(pg.QueryBuildError, match=r"pool\.transaction"):
             await dorm_db.copy_in(StageGuestFeed, [stage_row])
         with pytest.raises(pg.QueryBuildError, match=r"pool\.transaction"):

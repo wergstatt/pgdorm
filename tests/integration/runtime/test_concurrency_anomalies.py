@@ -5,7 +5,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.runtime import RetryPolicy, TxOptions
-from pgdorm.testing import TestDB
+from pgdorm.testing import TestDB, assert_matches, instance_of, make_factory, unordered
 from tests.test_support.dorm import Guest
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
@@ -24,29 +24,14 @@ class _AsyncBarrier:
         await self._event.wait()
 
 
-def _guest(
-    email: str,
-    *,
-    marketing_opt_in: bool = True,
-    peanut_points: int = 100,
-    phone: str | None = None,
-) -> Guest:
-    return Guest(
-        email=email,
-        first_name="Test",
-        last_name="Guest",
-        marketing_opt_in=marketing_opt_in,
-        peanut_points=peanut_points,
-        phone=phone,
-    )
+_GUEST_FACTORY = make_factory(Guest)
 
 
 async def test_serializable_write_skew_raises_40001(dorm_db: TestDB) -> None:
-    await dorm_db.insert_many(
-        [
-            _guest("ada@dorm.test", marketing_opt_in=True),
-            _guest("grace@dorm.test", marketing_opt_in=True),
-        ]
+    await _GUEST_FACTORY.create_many(
+        dorm_db,
+        [{"email": "ada@dorm.test"}, {"email": "grace@dorm.test"}],
+        marketing_opt_in=True,
     )
     barrier = _AsyncBarrier(2)
 
@@ -67,23 +52,20 @@ async def test_serializable_write_skew_raises_40001(dorm_db: TestDB) -> None:
         leave_shift("grace@dorm.test"),
         return_exceptions=True,
     )
-    committed = [r for r in results if isinstance(r, str)]
-    errors = [r for r in results if isinstance(r, BaseException)]
-    assert len(committed) == 1
-    assert len(errors) == 1
-    assert isinstance(errors[0], pg.RetryablePgError)
-    assert errors[0].sqlstate == "40001"
+    assert_matches(
+        results,
+        unordered([instance_of(str), instance_of(pg.RetryablePgError, sqlstate="40001")]),
+    )
 
     remaining = await dorm_db.all(pg.select(Guest).where(Guest.marketing_opt_in.is_true()))
     assert len(remaining) == 1
 
 
 async def test_serializable_retry_transaction_converges(dorm_db: TestDB) -> None:
-    await dorm_db.insert_many(
-        [
-            _guest("ada@dorm.test", marketing_opt_in=True),
-            _guest("grace@dorm.test", marketing_opt_in=True),
-        ]
+    await _GUEST_FACTORY.create_many(
+        dorm_db,
+        [{"email": "ada@dorm.test"}, {"email": "grace@dorm.test"}],
+        marketing_opt_in=True,
     )
     barrier = _AsyncBarrier(2)
     attempts = {"ada@dorm.test": 0, "grace@dorm.test": 0}
@@ -118,11 +100,10 @@ async def test_serializable_retry_transaction_converges(dorm_db: TestDB) -> None
 
 
 async def test_deadlock_40p01_aborts_victim_and_keeps_pool_healthy(dorm_db: TestDB) -> None:
-    await dorm_db.insert_many(
-        [
-            _guest("a@dorm.test", peanut_points=100),
-            _guest("b@dorm.test", peanut_points=100),
-        ]
+    await _GUEST_FACTORY.create_many(
+        dorm_db,
+        [{"email": "a@dorm.test"}, {"email": "b@dorm.test"}],
+        peanut_points=100,
     )
     barrier = _AsyncBarrier(2)
 
@@ -143,12 +124,10 @@ async def test_deadlock_40p01_aborts_victim_and_keeps_pool_healthy(dorm_db: Test
         lock_pair("b@dorm.test", "a@dorm.test"),
         return_exceptions=True,
     )
-    committed = [r for r in results if isinstance(r, str)]
-    errors = [r for r in results if isinstance(r, BaseException)]
-    assert len(committed) == 1
-    assert len(errors) == 1
-    assert isinstance(errors[0], pg.RetryablePgError)
-    assert errors[0].sqlstate == "40P01"
+    assert_matches(
+        results,
+        unordered([instance_of(str), instance_of(pg.RetryablePgError, sqlstate="40P01")]),
+    )
 
     # Both connections return healthy to the pool.
     checks = await asyncio.gather(
@@ -159,7 +138,7 @@ async def test_deadlock_40p01_aborts_victim_and_keeps_pool_healthy(dorm_db: Test
 
 
 async def test_skip_locked_disjoint_batch_claiming(dorm_db: TestDB) -> None:
-    await dorm_db.insert_many([_guest(f"job-{i}@dorm.test") for i in range(12)])
+    await _GUEST_FACTORY.create_many(dorm_db, 12)
     barrier = _AsyncBarrier(4)
 
     async def claim_batch(worker: str) -> list[int]:
@@ -197,10 +176,12 @@ async def test_skip_locked_disjoint_batch_claiming(dorm_db: TestDB) -> None:
 async def test_on_conflict_do_update_concurrent_counter_no_lost_updates(dorm_db: TestDB) -> None:
     workers = 16
 
+    seed_guest = Guest(email="api@dorm.test", first_name="Test", last_name="Guest", peanut_points=1)
+
     async def increment() -> None:
         await dorm_db.execute(
             pg.insert(Guest)
-            .values(_guest("api@dorm.test", peanut_points=1))
+            .values(seed_guest)
             .on_conflict_do_update(
                 Guest.email,
                 peanut_points=Guest.peanut_points + 1,
@@ -215,7 +196,7 @@ async def test_on_conflict_do_update_concurrent_counter_no_lost_updates(dorm_db:
 async def test_transaction_lock_modes_timeout_nowait_and_1rtt_pipeline(dorm_db: TestDB) -> None:
     from tests.test_support.dorm import Room
 
-    await dorm_db.insert(_guest("lock@dorm.test"))
+    await _GUEST_FACTORY(dorm_db, email="lock@dorm.test")
 
     # 1. Pipeline.lock() + first SELECT ride in 1 RTT (lazy BEGIN + set_config + LOCK + SELECT).
     async with dorm_db.trace() as tr, dorm_db.transaction() as tx:

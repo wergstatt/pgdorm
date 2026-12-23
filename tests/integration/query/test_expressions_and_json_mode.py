@@ -5,49 +5,56 @@ from decimal import Decimal
 import pytest
 
 import pgdorm as pg
-from pgdorm.testing import TestDB
+from pgdorm.testing import (
+    TestDB,
+    anything,
+    assert_matches,
+    contains,
+    create,
+    gt,
+    has_length,
+    instance_of,
+    make_factory,
+)
 from tests.test_support.dorm import Guest, GuestReview, GuestReviewArchive, Region, Room
 from tests.test_support.factories import create_dorm_schema, seed_full_dorm
 
 
 async def _seed_docs(dorm_db: pg.Pool) -> tuple[Guest, Guest]:
-    guests = await dorm_db.all(
-        pg.insert_many(
-            Guest,
-            [
-                Guest(
-                    email="rust-pg@dorm.test",
-                    first_name="rust-pg",
-                    last_name="systems",
-                    peanut_points=4,
-                    birth_date=date(2026, 5, 1),
-                ),
-                Guest(
-                    email="python-typing@dorm.test",
-                    first_name="python-typing",
-                    last_name="systems",
-                    peanut_points=2,
-                    birth_date=date(2026, 5, 3),
-                ),
-            ],
-        ).returning(Guest)
-    )
-    g1, g2 = guests
-    await dorm_db.insert_many(
+    g1, g2 = await make_factory(Guest).create_many(
+        dorm_db,
         [
-            GuestReview(
-                guest_id=g1.guest_id,
-                title="rust-pg",
-                body="Rust and PostgreSQL 18 Wire Protocol",
-                score=Decimal("25.50"),
-            ),
-            GuestReview(
-                guest_id=g2.guest_id,
-                title="python-typing",
-                body="Typed Python ORM Queries",
-                score=Decimal("10.00"),
-            ),
-        ]
+            {
+                "email": "rust-pg@dorm.test",
+                "first_name": "rust-pg",
+                "peanut_points": 4,
+                "birth_date": date(2026, 5, 1),
+            },
+            {
+                "email": "python-typing@dorm.test",
+                "first_name": "python-typing",
+                "peanut_points": 2,
+                "birth_date": date(2026, 5, 3),
+            },
+        ],
+        last_name="systems",
+    )
+    await make_factory(GuestReview).create_many(
+        dorm_db,
+        [
+            {
+                "guest": g1,
+                "title": "rust-pg",
+                "body": "Rust and PostgreSQL 18 Wire Protocol",
+                "score": Decimal("25.50"),
+            },
+            {
+                "guest": g2,
+                "title": "python-typing",
+                "body": "Typed Python ORM Queries",
+                "score": Decimal("10.00"),
+            },
+        ],
     )
     return g1, g2
 
@@ -127,10 +134,7 @@ async def test_server_side_json_mode_and_json_object_chunking(dorm_db: pg.Pool) 
 
     many_fields = {f"k{i}": i for i in range(60)}
     big_obj = (await dorm_db.one(pg.select_expr(pg.json_object(**many_fields))))[0]
-    assert isinstance(big_obj, dict)
-    assert len(big_obj) == 60
-    assert big_obj["k0"] == 0
-    assert big_obj["k59"] == 59
+    assert_matches(big_obj, instance_of(dict) & has_length(60) & {"k0": 0, "k59": 59})
 
 
 async def test_insert_from_select_and_pipeline_live(dorm_db: pg.Pool) -> None:
@@ -223,19 +227,20 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
         )
         .where((GuestReview.score > Decimal(20)) & (GuestReview.title == "rust-pg"))
     )
-    assert arith_row[0] == Decimal("102.00")
-    assert arith_row[1] == datetime(2026, 5, 1, 11, 0, tzinfo=UTC)
-    assert arith_row[2] == date(2026, 5, 6)
-    assert arith_row[3] == timedelta(hours=1)
-    assert arith_row[4] == timedelta(hours=1)
+    assert arith_row == (
+        Decimal("102.00"),
+        datetime(2026, 5, 1, 11, 0, tzinfo=UTC),
+        date(2026, 5, 6),
+        timedelta(hours=1),
+        timedelta(hours=1),
+    )
 
     agg_row = await dorm_db.one(
         pg.select(GuestReview)
         .join(Guest)
         .columns(total_qty + 10, pg.sum(GuestReview.score) / Decimal(2))
     )
-    assert agg_row[0] == 16
-    assert agg_row[1] == Decimal("17.75")
+    assert agg_row == (16, Decimal("17.75"))
 
     # Full-text search: tsvector @@ tsquery, to_tsvector, websearch_to_tsquery, ts_rank
     q_ts = pg.websearch_to_tsquery("rust postgresql", config="english")
@@ -249,10 +254,7 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
         )
         .where(vec.ts_match(q_ts))
     )
-    assert len(fts_rows) == 1
-    assert fts_rows[0][0] == "rust-pg"
-    assert fts_rows[0][1] > 0.0
-    assert fts_rows[0][2] > 0.0
+    assert_matches(fts_rows, [("rust-pg", gt(0.0), gt(0.0))])
 
     # Weighted full-text search: setweight() + tsvector_concat() ranks title ('A') above body ('D')
     weighted_vec = pg.tsvector_concat(
@@ -264,8 +266,7 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
         .columns(GuestReview.title, pg.ts_rank(weighted_vec, q_ts))
         .where(weighted_vec.ts_match(q_ts))
     )
-    assert len(weighted_rows) == 1
-    assert weighted_rows[0][1] > fts_rows[0][1]
+    assert_matches(weighted_rows, [(anything(), gt(fts_rows[0][1]))])
 
     # Whole-row references: row_to_json(Table) & to_jsonb(alias)
     d_alias = Guest.alias("d")
@@ -274,10 +275,13 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
         .columns(pg.row_to_json(d_alias), pg.to_jsonb(d_alias))
         .where(d_alias.first_name == "rust-pg")
     )
-    assert isinstance(whole_row[0], dict)
-    assert whole_row[0]["first_name"] == "rust-pg"
-    assert isinstance(whole_row[1], dict)
-    assert whole_row[1]["peanut_points"] == 4
+    assert_matches(
+        whole_row,
+        (
+            instance_of(dict, first_name="rust-pg"),
+            instance_of(dict, peanut_points=4),
+        ),
+    )
 
     # Multi-column join_cte
     cnt = pg.count().alias("cnt")
@@ -328,24 +332,22 @@ async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None
     await create_dorm_schema(pg_db)
     seed = await seed_full_dorm(pg_db)
     jumbo, pip = seed.guests[0], seed.guests[1]
-    await pg_db.execute(
-        pg.insert_many(
-            GuestReview,
-            [
-                GuestReview(
-                    guest_id=jumbo.guest_id,
-                    title="Warm Mud Spa",
-                    body="The warm mud spa soothed my tired feet.",
-                    score=Decimal("92.00"),
-                ),
-                GuestReview(
-                    guest_id=pip.guest_id,
-                    title="Noisy Pipes",
-                    body="The water pipes rattled all night long.",
-                    score=Decimal("41.00"),
-                ),
-            ],
-        )
+    await make_factory(GuestReview).create_many(
+        pg_db,
+        [
+            {
+                "guest": jumbo,
+                "title": "Warm Mud Spa",
+                "body": "The warm mud spa soothed my tired feet.",
+                "score": Decimal("92.00"),
+            },
+            {
+                "guest": pip,
+                "title": "Noisy Pipes",
+                "body": "The water pipes rattled all night long.",
+                "score": Decimal("41.00"),
+            },
+        ],
     )
     vec = pg.to_tsvector(GuestReview.body, config="english")
     spa = pg.websearch_to_tsquery("mud spa", config="english")
@@ -385,10 +387,10 @@ async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None
         .returning(Room.amenities)
     )
     assert updated[0][0] == "featured"
-    assert "warm_mud_spa" in updated[0]
-    assert "skylight" in updated[0]
-    assert "draft" not in updated[0]
-    assert "mud_spa" not in updated[0]
+    assert_matches(
+        updated[0],
+        contains("warm_mud_spa") & contains("skylight") & ~contains("draft") & ~contains("mud_spa"),
+    )
 
     prep_append = pg.prepare(
         pg.update(Room)
@@ -408,10 +410,8 @@ async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None
     assert label_row[0] == f"{jumbo.first_name} {jumbo.last_name} <{jumbo.email}>"
 
     # Wildcard characters inside interpolated values are matched literally, never as wildcards.
-    special = await pg_db.one(
-        pg.insert(Guest)
-        .values(email="100%_vip@dorm.test", first_name="Percy", last_name="Wild")
-        .returning(Guest)
+    special = await create(
+        pg_db, Guest, email="100%_vip@dorm.test", first_name="Percy", last_name="Wild"
     )
     needle = "100%_vip"
     matched_ids = await pg_db.all(

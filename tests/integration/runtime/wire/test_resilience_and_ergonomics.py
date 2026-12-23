@@ -1,12 +1,22 @@
 import asyncio
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
 
 import pgdorm as pg
 from pgdorm.runtime import ExplainOptions, TxOptions
-from pgdorm.testing import PgContainerInfo, TestDB
+from pgdorm.testing import (
+    PgContainerInfo,
+    TestDB,
+    assert_matches,
+    contains,
+    create,
+    ge,
+    gt,
+    make_factory,
+    not_none,
+)
 from tests.test_support.dorm import Dormitory, Region
 
 
@@ -15,7 +25,7 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
     dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await dorm_db.insert(Region(code="LOCK-1", name="Locked"))
+    await create(dorm_db, Region, code="LOCK-1", name="Locked")
 
     # 1. Pipeline error carries stmt_index, op_tag, and SQL text
     async def _run_dup_pipeline() -> None:
@@ -29,13 +39,14 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
 
     with pytest.raises(pg.UniqueViolationError) as dup_exc:
         await _run_dup_pipeline()
-    err = dup_exc.value
-    assert err.sqlstate == "23505"
-    assert err.stmt_index == 1
-    assert err.op_tag == "test.pipe_dup"
-    assert err.sql is not None
-    assert "INSERT INTO" in err.sql
-    assert "op:test.pipe_dup" in str(err)
+    assert_matches(
+        dup_exc.value,
+        sqlstate="23505",
+        stmt_index=1,
+        op_tag="test.pipe_dup",
+        sql=not_none() & contains("INSERT INTO"),
+    )
+    assert "op:test.pipe_dup" in str(dup_exc.value)
 
     # 2. ReadOnlyTransactionError (25006) on read-only transaction attempting write
     with pytest.raises(pg.ReadOnlyTransactionError) as ro_exc:
@@ -145,7 +156,7 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
     dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    await dorm_db.insert(Region(code="RES-1", name="Resilience"))
+    await create(dorm_db, Region, code="RES-1", name="Resilience")
 
     # 1. max_waiting=0 sheds load immediately when the single permit is held
     shed_pool = await pg.Pool.connect(
@@ -211,10 +222,11 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
         async with lru_pool.trace() as tr_evicted:
             _ = await lru_pool.all(q2)
         assert tr_evicted.statements[0].prepared_hit is False
-        after_stats = lru_pool.stats()
-        assert after_stats.wall_us_total >= before_stats.wall_us_total
-        assert after_stats.wall_us_total > 0
-        assert after_stats.rtts_total >= before_stats.rtts_total + 2
+        assert_matches(
+            lru_pool.stats(),
+            wall_us_total=ge(before_stats.wall_us_total) & gt(0),
+            rtts_total=ge(before_stats.rtts_total + 2),
+        )
 
         # 4. Typed TxOptions timeouts fuse into BEGIN + set_config in 0 extra RTTs
         async with (
@@ -245,19 +257,7 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
 @pytest.mark.pool_mode("direct")
 async def test_simulate_scale_and_oid_drift_and_n_plus_1(pg_db: TestDB) -> None:
     await pg_db.create_all(Region, Dormitory)
-    await pg_db.insert_many(
-        [
-            Dormitory(
-                code=f"S-{i}",
-                name=f"Scale {i}",
-                city="Berlin",
-                country="DE",
-                timezone="Europe/Berlin",
-                opened_on=date(2025, 1, 1),
-            )
-            for i in range(3)
-        ]
-    )
+    await make_factory(Dormitory).create_many(pg_db, [{"code": f"S-{i}"} for i in range(3)])
 
     # 1. PG 18 pg_restore_relation_stats via pool.simulate_scale()
     await pg_db.simulate_scale(Dormitory, relpages=1, reltuples=100_000.0)
@@ -296,25 +296,24 @@ async def test_simulate_scale_and_oid_drift_and_n_plus_1(pg_db: TestDB) -> None:
 
 @pytest.mark.integration
 async def test_postgres_error_structured_diagnostics(dorm_db: TestDB) -> None:
-    await dorm_db.one(
-        pg.insert(Region).values(Region(code="dup", name="Dup")).returning(Region.region_id)
-    )
+    await create(dorm_db, Region, code="dup", name="Dup")
     with pytest.raises(pg.UniqueViolationError) as exc_info:
         await dorm_db.one(
             pg.insert(Region).values(Region(code="dup", name="Dup")).returning(Region.region_id)
         )
-    err = exc_info.value
-    assert err.sqlstate == "23505"
-    assert err.detail is not None
-    assert "dup" in err.detail
-    assert err.schema_name == "core"
-    assert err.table_name == "region"
     from pgdorm.migrate import snapshot_from_tables
 
     reg_uq = snapshot_from_tables(Region, schema="core").tables["region"].unique_constraints[0].name
-    assert err.constraint_name == reg_uq
-    assert err.hint is None
-    assert err.column_name is None
+    assert_matches(
+        exc_info.value,
+        sqlstate="23505",
+        detail=not_none() & contains("dup"),
+        schema_name="core",
+        table_name="region",
+        constraint_name=reg_uq,
+        hint=None,
+        column_name=None,
+    )
 
 
 @pytest.mark.integration

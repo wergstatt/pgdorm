@@ -4,67 +4,29 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
+from pgdorm.testing import anything, assert_matches, make_factory, unordered
 from tests.test_support.dorm import Guest, GuestReview, Region
 
 
 @pytest.mark.integration
 async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> None:
-    guests = await dorm_db.all(
-        pg.insert_many(
-            Guest,
-            [
-                Guest(
-                    email="emails@dorm.test",
-                    first_name="emails",
-                    last_name="Queue",
-                    marketing_opt_in=True,
-                ),
-                Guest(
-                    email="billing@dorm.test",
-                    first_name="billing",
-                    last_name="Queue",
-                    marketing_opt_in=False,
-                ),
-            ],
-        ).returning(Guest)
+    g_emails, g_billing = await make_factory(Guest).create_many(
+        dorm_db,
+        [
+            {"email": "emails@dorm.test", "first_name": "emails", "marketing_opt_in": True},
+            {"email": "billing@dorm.test", "first_name": "billing", "marketing_opt_in": False},
+        ],
+        last_name="Queue",
     )
-    g_emails, g_billing = guests
-    await dorm_db.execute(
-        pg.insert_many(
-            GuestReview,
-            [
-                GuestReview(
-                    guest_id=g_emails.guest_id,
-                    title="emails",
-                    body="pending",
-                    score=Decimal(10),
-                ),
-                GuestReview(
-                    guest_id=g_emails.guest_id,
-                    title="emails",
-                    body="pending",
-                    score=Decimal(30),
-                ),
-                GuestReview(
-                    guest_id=g_emails.guest_id,
-                    title="emails",
-                    body="pending",
-                    score=Decimal(20),
-                ),
-                GuestReview(
-                    guest_id=g_billing.guest_id,
-                    title="billing",
-                    body="done",
-                    score=Decimal(5),
-                ),
-                GuestReview(
-                    guest_id=g_billing.guest_id,
-                    title="billing",
-                    body="pending",
-                    score=Decimal(1),
-                ),
-            ],
-        )
+    await make_factory(GuestReview).create_many(
+        dorm_db,
+        [
+            {"guest": g_emails, "title": "emails", "body": "pending", "score": Decimal(10)},
+            {"guest": g_emails, "title": "emails", "body": "pending", "score": Decimal(30)},
+            {"guest": g_emails, "title": "emails", "body": "pending", "score": Decimal(20)},
+            {"guest": g_billing, "title": "billing", "body": "done", "score": Decimal(5)},
+            {"guest": g_billing, "title": "billing", "body": "pending", "score": Decimal(1)},
+        ],
     )
 
     # (a) Atomic claim via WITH candidate + UPDATE ... FROM ... RETURNING ...
@@ -91,8 +53,7 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
     async with dorm_db.trace() as tr:
         claimed = await dorm_db.one(claim_q)
     assert tr.rtts == 2
-    assert claimed[1] == "running"
-    assert claimed[2] == Decimal(30)
+    assert_matches(claimed, (anything(), "running", Decimal(30)))
 
     # (b) DELETE ... USING ... RETURNING ... + writable CTE archive in 1 RTT
     del_using = (
@@ -160,56 +121,23 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
 
 @pytest.mark.integration
 async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg.Pool) -> None:
-    guests = await dorm_db.all(
-        pg.insert_many(
-            Guest,
-            [
-                Guest(
-                    email="alpha@dorm.test",
-                    first_name="alpha",
-                    last_name="W",
-                    marketing_opt_in=True,
-                ),
-                Guest(
-                    email="beta@dorm.test",
-                    first_name="beta",
-                    last_name="W",
-                    marketing_opt_in=True,
-                ),
-            ],
-        ).returning(Guest)
+    g_alpha, g_beta = await make_factory(Guest).create_many(
+        dorm_db,
+        [
+            {"email": "alpha@dorm.test", "first_name": "alpha"},
+            {"email": "beta@dorm.test", "first_name": "beta"},
+        ],
+        last_name="W",
+        marketing_opt_in=True,
     )
-    g_alpha, g_beta = guests
-    await dorm_db.execute(
-        pg.insert_many(
-            GuestReview,
-            [
-                GuestReview(
-                    guest_id=g_alpha.guest_id,
-                    title="alpha",
-                    body="ok",
-                    score=Decimal(10),
-                ),
-                GuestReview(
-                    guest_id=g_alpha.guest_id,
-                    title="alpha",
-                    body="ok",
-                    score=Decimal(30),
-                ),
-                GuestReview(
-                    guest_id=g_alpha.guest_id,
-                    title="alpha",
-                    body="warn",
-                    score=Decimal(20),
-                ),
-                GuestReview(
-                    guest_id=g_beta.guest_id,
-                    title="beta",
-                    body="err",
-                    score=Decimal(5),
-                ),
-            ],
-        )
+    await make_factory(GuestReview).create_many(
+        dorm_db,
+        [
+            {"guest": g_alpha, "title": "alpha", "body": "ok", "score": Decimal(10)},
+            {"guest": g_alpha, "title": "alpha", "body": "ok", "score": Decimal(30)},
+            {"guest": g_alpha, "title": "alpha", "body": "warn", "score": Decimal(20)},
+            {"guest": g_beta, "title": "beta", "body": "err", "score": Decimal(5)},
+        ],
     )
 
     # (d) LEFT JOIN LATERAL Top-2 per parent + explicit Select.join(..., on=...) + CTE-rooted join
@@ -322,10 +250,10 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
         Guest, updates_2, fields=(Guest.peanut_points,), by_name=True
     ).returning(Guest.guest_id, Guest.peanut_points)
     returned = await dorm_db.all(stmt_2)
-    assert sorted(returned) == [
-        (guests[0].guest_id, 55),
-        (guests[1].guest_id, 77),
-    ]
+    assert_matches(
+        returned,
+        unordered([(guests[0].guest_id, 55), (guests[1].guest_id, 77)]),
+    )
     # Updating via Table instances with a different row count shares the exact same SQL shape.
     g0 = await dorm_db.get(Guest, guests[0].guest_id)
     assert g0 is not None
