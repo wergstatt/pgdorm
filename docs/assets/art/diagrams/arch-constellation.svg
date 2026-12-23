@@ -1,4 +1,4 @@
-<!-- archmap source sha256=c29d849844e26f7ee5a88d931d3db4dd135e490dc6e13f4d44144ba72d5bd64a -->
+<!-- archmap source sha256=16c5a15483879ada920b9dc34105bac5d7a19c0b8cb0447eb930db57ec6f9bde -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 810" role="img" aria-label="pgdorm Codebase Constellation — Python, PyO3 FFI &amp; Rust" style="max-width:1440px;margin-inline:auto">
 <style>
 .dorm-constellation{--dc-bg:#fffdf8;--dc-panel:#f5f0e6;--dc-ink:#1e1915;--dc-muted:#61564c;--dc-line:#d4cab8;--dc-c-cg:#7b4b94;--dc-c-test:#a62d42;--dc-c-mig:#146352;--dc-c-rt:#1e508c;--dc-c-qry:#24608d;--dc-c-mod:#2f649c;--dc-c-enum:#163b68;--dc-c-ffi:#b37412;--dc-c-comp:#9a4319;--dc-c-wire:#a93f26;--dc-c-ir:#8a2f46;--dc-c-erd:#a63829;--dc-t-cg:#f3edf8;--dc-t-test:#fce9ec;--dc-t-mig:#e3f2ed;--dc-t-rt:#e6eef8;--dc-t-qry:#e8f0f6;--dc-t-mod:#eaf1f8;--dc-t-enum:#e3ebf5;--dc-t-ffi:#fbf1d9;--dc-t-rust:#f9ece3;--dc-d0:0.42;--dc-d1:0.62;--dc-d2:0.82;--dc-d3:1.00;font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -114,7 +114,7 @@
 <line class="zone-div" x1="688" y1="100" x2="688" y2="716"/>
 <line class="zone-div" x1="918" y1="100" x2="918" y2="716"/>
 <g class="cards">
-  <rect class="hull-py-codegraph" x="36.0" y="110.0" width="212.0" height="142.0" rx="10"><title>pgdorm.codegraph: 50 files, 1,449 symbols</title></rect>
+  <rect class="hull-py-codegraph" x="36.0" y="110.0" width="212.0" height="142.0" rx="10"><title>pgdorm.codegraph: 50 files, 1,450 symbols</title></rect>
   <rect class="bar-py-codegraph" x="36.0" y="110.0" width="4.5" height="142.0" rx="2.2"/>
   <text x="48.0" y="128.0" class="card-hdr">pgdorm.codegraph</text>
   <text x="238.0" y="128.0" text-anchor="end" class="card-cnt">50f</text>
@@ -264,9 +264,9 @@
   <path class="intra edge-py-codegraph" d="M159.3,215.5 Q146.2,212.3 132.9,214.4"/>
   <path class="intra edge-py-codegraph" d="M154.8,166.5 Q147.0,165.5 139.4,167.6"/>
   <path class="intra edge-py-codegraph" d="M213.1,214.3 Q173.0,206.3 132.9,214.4"/>
-  <path class="intra edge-py-codegraph" d="M222.7,167.8 Q175.8,169.1 132.9,188.3"/>
   <path class="intra edge-py-codegraph" d="M174.7,212.9 Q153.7,209.5 132.9,214.4"/>
   <path class="intra edge-py-codegraph" d="M199.3,215.4 Q206.3,216.3 213.1,214.3"/>
+  <path class="intra edge-py-codegraph" d="M222.7,167.8 Q175.8,169.1 132.9,188.3"/>
   <path class="intra edge-py-codegraph" d="M180.5,225.6 Q157.8,215.2 132.9,214.4"/>
   <path class="intra edge-py-codegraph" d="M188.5,167.1 Q167.4,163.7 146.7,168.7"/>
   <path class="intra edge-py-codegraph" d="M146.7,168.7 Q138.2,167.5 130.0,169.7"/>
@@ -471,12 +471,12 @@
   <circle class="dot dot-py-codegraph d2" cx="149.1" cy="235.8" r="2.4"><title>python/pgdorm/codegraph/__init__.py (1 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d2" cx="205.3" cy="236.4" r="2.4"><title>python/pgdorm/codegraph/__main__.py (1 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d0" cx="227.6" cy="146.8" r="2.4"><title>python/pgdorm/codegraph/_cli/__init__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d0" cx="162.4" cy="148.1" r="3.0"><title>python/pgdorm/codegraph/_cli/_app.py (15 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d0" cx="175.4" cy="149.4" r="2.9"><title>python/pgdorm/codegraph/_cli/_diff_parse.py (13 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="162.4" cy="148.1" r="3.0"><title>python/pgdorm/codegraph/_cli/_app.py (16 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="186.2" cy="149.4" r="2.9"><title>python/pgdorm/codegraph/_cli/_diff_parse.py (13 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d0" cx="142.7" cy="145.6" r="3.2"><title>python/pgdorm/codegraph/_cli/_format.py (23 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d0" cx="195.4" cy="150.0" r="2.7"><title>python/pgdorm/codegraph/_cli/_format_audit.py (9 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d0" cx="207.0" cy="148.3" r="2.7"><title>python/pgdorm/codegraph/_cli/_format_graph.py (9 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d0" cx="186.0" cy="147.8" r="2.9"><title>python/pgdorm/codegraph/_cli/_mcp.py (13 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d0" cx="175.2" cy="147.8" r="2.9"><title>python/pgdorm/codegraph/_cli/_mcp.py (14 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d0" cx="154.5" cy="148.0" r="3.2"><title>python/pgdorm/codegraph/_cli/_mcp_exec.py (22 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d0" cx="217.5" cy="146.9" r="2.6"><title>python/pgdorm/codegraph/_cli/_mcp_tools.py (6 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d0" cx="130.9" cy="147.7" r="4.0"><title>python/pgdorm/codegraph/_cli/_parse.py (57 symbols)</title></circle>
@@ -507,7 +507,7 @@
   <circle class="dot dot-py-codegraph d1" cx="171.1" cy="170.5" r="3.4"><title>python/pgdorm/codegraph/_query/_trace.py (28 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d1" cx="130.0" cy="169.7" r="4.8"><title>python/pgdorm/codegraph/_query/_types.py (104 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d1" cx="164.2" cy="168.6" r="3.5"><title>python/pgdorm/codegraph/_query/_viz.py (31 symbols)</title></circle>
-  <circle class="dot dot-py-codegraph d1" cx="222.7" cy="167.8" r="2.9"><title>python/pgdorm/codegraph/_query/_workspace.py (12 symbols)</title></circle>
+  <circle class="dot dot-py-codegraph d1" cx="222.7" cy="167.8" r="2.8"><title>python/pgdorm/codegraph/_query/_workspace.py (11 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d2" cx="210.3" cy="202.9" r="2.4"><title>python/pgdorm/codegraph/_schema/__init__.py (1 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d2" cx="149.8" cy="201.5" r="5.4"><title>python/pgdorm/codegraph/_schema/_tables.py (157 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d2" cx="226.9" cy="189.9" r="2.4"><title>python/pgdorm/codegraph/_sync/__init__.py (1 symbols)</title></circle>

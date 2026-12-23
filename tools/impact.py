@@ -12,8 +12,10 @@ Usage:
 """
 
 import asyncio
+import getpass
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import deque
@@ -25,15 +27,17 @@ from typing import Annotated
 from cyclopts import App, Parameter
 
 from cg_offline import EdgeKind, ExtractedSymbol, NodeKind, extract_repository
+lazy from pgdorm.codegraph import WorkspaceScope, detect_workspace_context, ensure_fresh_sync
 lazy from pgdorm.codegraph import compute_impact as cg_compute_impact
-lazy from pgdorm.codegraph import detect_workspace_context, sync_workspace
 lazy from pgdorm.codegraph import find_affected as cg_find_affected
-lazy from pgdorm.runtime import Pool
+lazy from pgdorm.runtime import Pool, PoolConfig
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUSTUP_BIN = "/opt/homebrew/opt/rustup/bin"
 PYI_PATH = "python/pgdorm/_pgdorm.pyi"
 _CG_DSN_ENV = "PGDORM_CODEGRAPH_DSN"
+_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(?P<start>\d+)(?:,(?P<count>\d+))? @@")
+_SPEC_SPAN_RE = re.compile(r"^(?P<path>.+?):(?P<spans>[~0-9,-]+)$")
 MAX_TEST_HOPS = 4
 MAX_DISPLAY_HOPS = 25
 
@@ -80,6 +84,63 @@ class ImpactReport:
         }
 
 
+def _strip_diff_path(raw: str) -> str:
+    cleaned = raw.strip().split("\t", maxsplit=1)[0]
+    return cleaned[2:] if cleaned.startswith(("a/", "b/")) else cleaned
+
+
+def _format_hunk_token(match: re.Match[str]) -> str:
+    start = max(1, int(match.group("start")))
+    count = int(match.group("count")) if match.group("count") is not None else 1
+    if count == 0:
+        return f"~{start}"
+    return f"{start}" if count == 1 else f"{start}-{start + count - 1}"
+
+
+def _handle_plus_line(raw: str, old_path: str | None, deleted: set[str]) -> str | None:
+    if raw == "/dev/null":
+        if old_path:
+            deleted.add(old_path)
+        return None
+    return _strip_diff_path(raw)
+
+
+def _parse_diff_specs(diff_text: str) -> list[str]:
+    parts_by_file: dict[str, list[str]] = {}
+    deleted: set[str] = set()
+    old_path: str | None = None
+    cur_path: str | None = None
+    for line in diff_text.splitlines():
+        if line.startswith("--- "):
+            raw = line[4:].strip()
+            old_path = None if raw == "/dev/null" else _strip_diff_path(raw)
+            cur_path = None
+        elif line.startswith("+++ "):
+            cur_path = _handle_plus_line(line[4:].strip(), old_path, deleted)
+        elif cur_path is not None and (m := _HUNK_RE.match(line)) is not None:
+            parts_by_file.setdefault(cur_path, []).append(_format_hunk_token(m))
+    return [
+        p if p in deleted else f"{p}:{','.join(dict.fromkeys(parts_by_file[p]))}"
+        for p in sorted(deleted | set(parts_by_file))
+    ]
+
+
+def detect_changed_specs(root: Path) -> list[str]:
+    """Return `file:span` diff specs via `jj` (fallback: `git`), or plain paths."""
+    for cmd in (
+        ["jj", "--no-pager", "diff", "--git", "--context=0"],
+        ["git", "diff", "-U0", "HEAD"],
+    ):
+        try:
+            proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
+        except OSError:
+            continue
+        if proc.returncode == 0:
+            specs = _parse_diff_specs(proc.stdout)
+            return specs or detect_changed_files(root)
+    return detect_changed_files(root)
+
+
 def detect_changed_files(root: Path) -> list[str]:
     """Return workspace-relative changed file paths via `jj` (fallback: `git`)."""
     for cmd in (
@@ -93,6 +154,58 @@ def detect_changed_files(root: Path) -> list[str]:
         if proc.returncode == 0:
             return sorted({line.strip() for line in proc.stdout.splitlines() if line.strip()})
     return []
+
+
+def _parse_span_token(token: str) -> tuple[int, int, bool] | None:
+    if token.startswith("~") and token[1:].isdigit():
+        ln = int(token[1:])
+        return (ln, ln, True)
+    if "-" in token:
+        lo_s, hi_s = token.split("-", maxsplit=1)
+        if lo_s.isdigit() and hi_s.isdigit():
+            return (int(lo_s), int(hi_s), False)
+    elif token.isdigit():
+        ln = int(token)
+        return (ln, ln, False)
+    return None
+
+
+def _split_file_specs(
+    specs: Sequence[str],
+) -> tuple[tuple[str, ...], dict[str, list[tuple[int, int, bool]] | None]]:
+    """Split `file[:spans]` into normalized paths and optional `(start, end, is_del)` ranges."""
+    by_file: dict[str, list[tuple[int, int, bool]] | None] = {}
+    for raw in specs:
+        cleaned = raw.strip().lstrip("./")
+        if not cleaned:
+            continue
+        m = _SPEC_SPAN_RE.match(cleaned)
+        if m is None:
+            by_file[cleaned] = None
+            continue
+        path = m.group("path").lstrip("./")
+        if path in by_file and by_file[path] is None:
+            continue
+        ranges = by_file.setdefault(path, [])
+        assert ranges is not None
+        parsed = [_parse_span_token(tok) for tok in m.group("spans").split(",") if tok]
+        ranges.extend(r for r in parsed if r is not None)
+    return tuple(sorted(by_file)), by_file
+
+
+def _symbol_hits_spans(
+    sym: ExtractedSymbol,
+    ranges: list[tuple[int, int, bool]] | None,
+) -> bool:
+    if ranges is None:
+        return True
+    for start, end, is_del in ranges:
+        if is_del:
+            if sym.start_line <= start < sym.end_line:
+                return True
+        elif sym.start_line <= end and sym.end_line >= start:
+            return True
+    return False
 
 
 def _crate_from_path(rel_path: str) -> str | None:
@@ -259,7 +372,7 @@ def compute_impact_offline(
 ) -> ImpactReport:
     """Compute impacted Rust crates, FFI hops, and tests via pure-Python `pgdorm.codegraph`."""
     resolved = root.resolve()
-    norm_files = tuple(sorted({f.lstrip("./") for f in files if f.strip()}))
+    norm_files, spans_by_file = _split_file_specs(files)
     norm_symbols = tuple(sorted({s.strip() for s in symbols if s.strip()}))
     extracted = extract_repository(resolved)
     sym_by_key = {s.symbol_key: s for s in extracted.symbols}
@@ -271,13 +384,13 @@ def compute_impact_offline(
         rev_adj.setdefault(edge.target_key, []).append((edge.source_key, edge.kind_id))
         fwd_adj.setdefault(edge.source_key, []).append((edge.target_key, edge.kind_id))
 
-    file_set, sym_set = set(norm_files), set(norm_symbols)
+    sym_set = set(norm_symbols)
     seeds = [
         s
         for s in extracted.symbols
         if s.kind_id != int(NodeKind.FILE)
         and (
-            s.file_path in file_set
+            (s.file_path in spans_by_file and _symbol_hits_spans(s, spans_by_file[s.file_path]))
             or s.name in sym_set
             or s.qualified_name in sym_set
             or s.symbol_key in sym_set
@@ -337,22 +450,43 @@ async def _collect_live_symbol_impact(
     return seed_names, paths, hops
 
 
+def _default_live_dsn(dsn: str | None) -> str:
+    if dsn is not None:
+        return dsn.strip()
+    env_dsn = os.environ.get(_CG_DSN_ENV, "").strip()
+    if env_dsn:
+        return env_dsn
+    if os.environ.get("CI"):
+        return ""
+    return f"postgresql://{getpass.getuser()}@localhost:5432/pgd"
+
+
 async def _compute_impact_live(
     dsn: str,
     root: Path,
     *,
-    files: tuple[str, ...],
+    file_specs: tuple[str, ...],
+    norm_files: tuple[str, ...],
     symbols: tuple[str, ...],
     max_depth: int,
     sync: bool,
 ) -> ImpactReport | None:
     repo_key, workspace = detect_workspace_context(root)
     try:
-        async with await Pool.connect(dsn, max_size=2) as pool:
+        pool = await asyncio.wait_for(
+            Pool.connect(dsn, max_size=2, config=PoolConfig(acquire_timeout=0.5)),
+            timeout=1.0,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        async with pool:
             if sync:
-                await sync_workspace(pool, root, repo_key=repo_key, workspace=workspace)
+                await ensure_fresh_sync(
+                    pool, root, scope=WorkspaceScope(repo_key=repo_key, workspace=workspace)
+                )
             file_paths, file_hops = await _collect_live_file_impact(
-                pool, files, repo_key=repo_key, workspace=workspace, max_depth=max_depth
+                pool, file_specs, repo_key=repo_key, workspace=workspace, max_depth=max_depth
             )
             seed_names, sym_paths, sym_hops = await _collect_live_symbol_impact(
                 pool, symbols, repo_key=repo_key, workspace=workspace, max_depth=max_depth
@@ -361,9 +495,9 @@ async def _compute_impact_live(
         return None
     return _build_report(
         root=root,
-        norm_files=files,
+        norm_files=norm_files,
         seed_symbols=tuple(sorted(seed_names)),
-        impacted_paths=set(files) | file_paths | sym_paths,
+        impacted_paths=set(norm_files) | file_paths | sym_paths,
         ffi_hops=[*file_hops, *sym_hops],
     )
 
@@ -379,15 +513,17 @@ def compute_impact(
 ) -> ImpactReport:
     """Compute impact via live `pgdorm.codegraph` (`cg`) with offline extractor fallback."""
     resolved = root.resolve()
-    norm_files = tuple(sorted({f.lstrip("./") for f in files if f.strip()}))
+    raw_specs = tuple(sorted({f.strip().lstrip("./") for f in files if f.strip()}))
+    norm_files, _ = _split_file_specs(raw_specs)
     norm_symbols = tuple(sorted({s.strip() for s in symbols if s.strip()}))
-    resolved_dsn = (dsn if dsn is not None else os.environ.get(_CG_DSN_ENV, "")).strip()
+    resolved_dsn = _default_live_dsn(dsn)
     if resolved_dsn:
         live = asyncio.run(
             _compute_impact_live(
                 resolved_dsn,
                 resolved,
-                files=norm_files,
+                file_specs=raw_specs,
+                norm_files=norm_files,
                 symbols=norm_symbols,
                 max_depth=max_depth,
                 sync=sync,
@@ -396,7 +532,7 @@ def compute_impact(
         if live is not None:
             return live
     return compute_impact_offline(
-        resolved, files=norm_files, symbols=norm_symbols, max_depth=max_depth
+        resolved, files=raw_specs, symbols=norm_symbols, max_depth=max_depth
     )
 
 
@@ -507,7 +643,7 @@ def main(
     as_json: Annotated[bool, _JSON_OPT] = False,
 ) -> int:
     resolved_root = root.resolve()
-    target_files = list(files) if files else ([] if symbol else detect_changed_files(resolved_root))
+    target_files = list(files) if files else ([] if symbol else detect_changed_specs(resolved_root))
     report = compute_impact(
         resolved_root,
         files=target_files,

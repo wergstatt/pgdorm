@@ -26,9 +26,10 @@ class _FileRec:
 
 def test_codegraph_schema_registry_and_type_tables() -> None:
     assert cg.CODEGRAPH_SCHEMA == "cg"
-    assert _schema.CODEGRAPH_SCHEMA_VERSION == 2
+    assert _schema.CODEGRAPH_SCHEMA_VERSION == 3
     assert cg.BASE_WORKSPACE == "main"
-    assert len(cg.CODEGRAPH_REGISTRY.tables) == 9
+    assert len(cg.CODEGRAPH_REGISTRY.tables) == 10
+    assert cg.QueryLog in cg.CODEGRAPH_REGISTRY.tables
     for tbl in cg.CODEGRAPH_REGISTRY.tables:
         assert tbl.__pg_schema__ == cg.CODEGRAPH_SCHEMA
     assert [m.value for m in cg.LanguageType] == [1, 2, 3]
@@ -197,4 +198,77 @@ def test_codegraph_public_all_excludes_internal_sync_protocols_and_diffs() -> No
         "sync_delta_extraction",
     }
     assert trimmed.isdisjoint(cg.__all__)
-    assert len(cg.__all__) == 63
+    assert len(cg.__all__) == 69
+
+
+def test_usage_stats_formatting_and_stat_cache(tmp_path: Any) -> None:
+    usage = importlib.import_module("pgdorm.codegraph._sync._usage")
+    fresh = importlib.import_module("pgdorm.codegraph._query._freshness")
+
+    assert usage._percentile([], 0.5) == 0
+    assert usage._percentile([10, 50, 20, 40, 30], 0.5) == 30
+    assert usage._percentile([10, 50, 20, 40, 30], 0.95) == 40
+
+    empty_rep = cg.UsageStatsReport(
+        repo_key="demo",
+        days=7,
+        total_calls=0,
+        mcp_calls=0,
+        cli_calls=0,
+        empty_calls=0,
+        error_calls=0,
+        tools=(),
+        top_missed_queries=(),
+        unused_tools=(),
+    )
+    empty_txt = usage.format_usage_stats(empty_rep)
+    assert "total=0" in empty_txt
+    assert "Per-Tool Breakdown" not in empty_txt
+
+    pop_rep = cg.UsageStatsReport(
+        repo_key="demo",
+        days=30,
+        total_calls=4,
+        mcp_calls=3,
+        cli_calls=1,
+        empty_calls=1,
+        error_calls=0,
+        tools=(
+            cg.ToolUsageRow(
+                tool_name="pgdorm_cg_explore",
+                calls=4,
+                mcp_calls=3,
+                cli_calls=1,
+                empty_calls=1,
+                error_calls=0,
+                p50_sync_ms=2,
+                p50_query_ms=14,
+                p95_query_ms=22,
+            ),
+        ),
+        top_missed_queries=(("pgdorm_cg_explore", "missing_sym", 1),),
+        unused_tools=("pgdorm_cg_viz",),
+    )
+    pop_txt = usage.format_usage_stats(pop_rep)
+    assert "Per-Tool Breakdown" in pop_txt
+    assert "Top Zero-Hit Queries" in pop_txt
+    assert "Unused Tools (1" in pop_txt
+
+    # StatCache + workspace stat snapshot + freshness header formatting.
+    (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
+    snap = fresh.snapshot_workspace_stats(tmp_path)
+    assert "app.py" in snap
+    cache = fresh.StatCache()
+    assert cache.matches("demo", "main", snap) is False
+    cache.update("demo", "main", snap)
+    assert cache.matches("demo", "main", snap) is True
+    cache.clear()
+    assert cache.matches("demo", "main", snap) is False
+
+    assert fresh._resolve_existing_dir(tmp_path) == tmp_path.resolve()
+    assert fresh._resolve_existing_dir(tmp_path / "missing") is None
+
+    fr_clean = cg.FreshnessResult(workspace="main", synced=False, files_changed=0, sync_ms=3)
+    assert fresh.format_freshness_header(fr_clean) == "[cg: main | fresh (3ms)]"
+    fr_dirty = cg.FreshnessResult(workspace="feat", synced=True, files_changed=2, sync_ms=42)
+    assert fresh.format_freshness_header(fr_dirty) == "[cg: feat | synced 2 file(s) in 42ms]"

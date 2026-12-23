@@ -329,3 +329,22 @@ def test_incremental_promotes_cross_file_abstract_table_from_seed(tmp_path: Path
     assert by_q["dorm.vip.VipGuest"].kind_id == NodeKind.PG_TABLE
     assert ("schema_name", "desk") in by_q["dorm.vip.VipGuest"].metadata
     assert by_q["dorm.vip.VipGuest.badge"].kind_id == NodeKind.PG_COLUMN
+
+    # Direct two-phase helpers: scan_changed_files + extract_changed_files (empty & dirty).
+    present0, changed0, unchanged0 = _ext.scan_changed_files(tmp_path, meta)
+    assert "python/dorm/vip.py" in present0
+    assert [c[0] for c in changed0] == ["python/dorm/vip.py"]
+    assert unchanged0 == len(full.files)
+    empty_res = _ext.extract_changed_files(
+        tmp_path, present_paths=present0, changed=(), unchanged_count=unchanged0
+    )
+    assert empty_res.changed_files == ()
+    assert empty_res.symbols == ()
+    dirty_res = _ext.extract_changed_files(
+        tmp_path,
+        present_paths=present0,
+        changed=changed0,
+        unchanged_count=unchanged0,
+        seed_symbols=seeds,
+    )
+    assert {f.file_path for f in dirty_res.changed_files} == {"python/dorm/vip.py"}

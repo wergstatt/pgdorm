@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from impact import compute_impact
+from impact import _default_live_dsn, _parse_diff_specs, compute_impact
 
 
 def _seed_mini_workspace(tmp_path: Path) -> Path:
@@ -97,3 +97,27 @@ def test_compute_impact_by_symbol_and_pyi_invariants(tmp_path: Path) -> None:
 
     pyi_rep = compute_impact(ws, files=["python/pgdorm/_pgdorm.pyi"], dsn="")
     assert "tests/architecture/test_typing_invariants.py" in pyi_rep.py_unit_tests
+
+
+def test_impact_diff_spans_and_default_dsn(tmp_path: Path, monkeypatch: object) -> None:
+    ws = _seed_mini_workspace(tmp_path)
+    # Line-span spec targets only overlapping symbol in _select_cols.py.
+    span_rep = compute_impact(ws, files=["python/pgdorm/query/_select_cols.py:3-4"], dsn="")
+    assert span_rep.changed_files == ("python/pgdorm/query/_select_cols.py",)
+    assert "build_returning" in span_rep.seed_symbols
+    assert "tests/unit/query/test_query_compile.py" in span_rep.py_unit_tests
+
+    diff_text = (
+        "--- a/python/a.py\n"
+        "+++ b/python/a.py\n"
+        "@@ -10,0 +11,2 @@\n"
+        "@@ -20,1 +22,0 @@\n"
+        "--- a/python/gone.py\n"
+        "+++ /dev/null\n"
+    )
+    assert _parse_diff_specs(diff_text) == ["python/a.py:11-12,~22", "python/gone.py"]
+
+    mp: object = monkeypatch
+    assert hasattr(mp, "setenv")
+    assert _default_live_dsn("") == ""
+    assert _default_live_dsn("postgresql://x@h/db") == "postgresql://x@h/db"

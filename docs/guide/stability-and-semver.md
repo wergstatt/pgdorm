@@ -17,7 +17,7 @@ This document defines what `pgdorm` treats as its stable public contract, how br
 | `pgdorm.testing` | Container helpers (`postgres_container`, `make_db_fixtures`), `TestDB`, `SqlCoverageRecorder`, pytest plugin hooks |
 | `pgdorm.codegraph` (`pgdorm[codegraph]`) | Repository indexing into PostgreSQL `cg` schema, CoW workspace overlays, impact/trace/audit/viz helpers, 10-tool MCP server |
 | `pgdorm` CLI (`pgdorm[cli]`) | `init`, `doctor`, `status`, `drift`, `plan`, `sync`, `baseline`, `adopt`, `migration new/render/upgrade/history/rebase/squash` |
-| `pgdorm-codegraph` CLI (`pgdorm[codegraph]`) | `init`, `sync`, `status`, `query`, `explore`, `node`, `callers`, `callees`, `impact`, `affected`, `trace`, `schema`, `audit`, `viz`, `drop-workspace`, `serve` |
+| `pgdorm-codegraph` CLI (`pgdorm[codegraph]`) | `init`, `sync`, `status`, `stats`, `query`, `explore`, `node`, `callers`, `callees`, `impact`, `affected`, `trace`, `schema`, `audit`, `viz`, `drop-workspace`, `serve` |
 
 ### Out of scope (internal)
 

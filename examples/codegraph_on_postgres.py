@@ -92,7 +92,7 @@ async def bootstrap_codegraph(pool: pg.Pool) -> None:
     await init_codegraph(pool, reset=True)
     table_names = sorted(t.__pg_table__ for t in CODEGRAPH_REGISTRY.tables)
     print(f"schema={CODEGRAPH_SCHEMA} tables={len(table_names)}")
-    # => schema=cg tables=9
+    # => schema=cg tables=10
 
 
 async def index_main_workspace(pool: pg.Pool, repo_root: Path) -> None:

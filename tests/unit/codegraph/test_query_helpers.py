@@ -9,6 +9,7 @@ from tests.unit.codegraph._helpers import _sym
 _types: Any = importlib.import_module("pgdorm.codegraph._query._types")
 _overlay: Any = importlib.import_module("pgdorm.codegraph._query._overlay")
 _inspect: Any = importlib.import_module("pgdorm.codegraph._query._inspect")
+_outline: Any = importlib.import_module("pgdorm.codegraph._query._outline")
 
 NodeDetail = cg.NodeDetail
 
@@ -84,18 +85,74 @@ def test_query_type_and_path_helpers() -> None:
     assert _overlay.select_explore_matches([priv_stub, pub_impl], 5) == [pub_impl]
     assert _overlay.select_explore_matches([priv_stub], 5) == [priv_stub]
 
-    assert _inspect._format_snippet("", 1, 3) == ""
-    assert _inspect._format_snippet("line1\nline2", 10, 12) == ""
-    assert _inspect._format_snippet("a\nb\nc", 2, 3) == "   2| b\n   3| c"
+    assert _outline.format_snippet("", 1, 3) == ""
+    assert _outline.format_snippet("line1\nline2", 10, 12) == ""
+    assert _outline.format_snippet("a\nb\nc", 2, 3) == "   2| b\n   3| c"
     short_src = "\n".join(f"l{i}" for i in range(1, 10))
-    padded = _inspect._format_snippet(short_src, 4, 5, max_lines=35, pad_short=True)
+    padded = _outline.format_snippet(short_src, 4, 5, max_lines=35, pad_short=True)
     assert "   2| l2" in padded
     assert "   7| l7" in padded
     long_src = "\n".join(f"x{i}" for i in range(150))
-    long_snip = _inspect._format_snippet(long_src, 1, 140)
+    long_snip = _outline.format_snippet(long_src, 1, 140)
     assert "... (20 more lines)" in long_snip
-    explore_snip = _inspect._format_snippet(long_src, 1, 140, max_lines=35)
+    explore_snip = _outline.format_snippet(long_src, 1, 140, max_lines=35)
     assert "... (105 more lines)" in explore_snip
+
+    # Callsite snippets & container snippet thresholds.
+    assert _outline.extract_callsite_snippet("", 2) == ""
+    assert _outline.extract_callsite_snippet("a\nb\nc", 0) == ""
+    assert _outline.extract_callsite_snippet("a\nb\nc", 99) == ""
+    cs_snip = _outline.extract_callsite_snippet("l1\nl2\nl3\nl4\nl5", 3)
+    assert "       3| l3" in cs_snip
+    assert "       2| l2" in cs_snip
+    assert _outline.should_include_container_snippet(_sym("f.py", kind="FILE")) is False
+    assert (
+        _outline.should_include_container_snippet(_sym("ShortEnum", kind="ENUM", start=1)) is True
+    )
+    big_cls = cg.SymbolMatch(
+        symbol_key="py:Big",
+        name="Big",
+        qualified_name="pkg.Big",
+        kind="CLASS",
+        language="PYTHON",
+        file_path="python/big.py",
+        start_line=1,
+        end_line=80,
+        signature="",
+        is_exported=True,
+    )
+    assert _outline.should_include_container_snippet(big_cls) is False
+
+    # Code-first explore match filtering + neighbor partitioning & scoping.
+    doc_sym = _sym("Guide", path="docs/guide.md", kind="DOC_SECTION")
+    test_sym = _sym("test_pool", path="tests/unit/test_pool.py", kind="FUNCTION")
+    assert _overlay.select_explore_matches([doc_sym, test_sym, pub_impl], 5) == [pub_impl]
+    assert _overlay.select_explore_matches([doc_sym, test_sym], 5) == [doc_sym, test_sym]
+    assert _overlay.select_explore_matches([doc_sym, test_sym], 5, include_tests=True) == [test_sym]
+    assert _overlay.select_explore_matches([doc_sym], 5) == [doc_sym]
+    assert (
+        len(
+            _overlay.select_explore_matches(
+                [doc_sym, test_sym, pub_impl], 5, include_docs=True, include_tests=True
+            )
+        )
+        == 3
+    )
+
+    code_c = _sym("svc", path="python/svc.py", edge_kind="CALLS", line=10)
+    test_c = _sym("test_svc", path="tests/unit/test_svc.py", edge_kind="CALLS", line=5)
+    doc_c = _sym("DocSec", path="docs/g.md", kind="DOC_SECTION", edge_kind="DOCUMENTS", line=2)
+    c_b, t_b, d_b = _types.partition_neighbors([doc_c, test_c, code_c])
+    assert c_b == [code_c]
+    assert t_b == [test_c]
+    assert d_b == [doc_c]
+    assert _types.filter_by_caller_scope([doc_c, test_c, code_c], "all") == [doc_c, test_c, code_c]
+    assert _types.filter_by_caller_scope([doc_c, test_c, code_c], "code") == [code_c]
+    assert _types.filter_by_caller_scope([doc_c, test_c, code_c], "tests") == [test_c]
+    assert _types.filter_by_caller_scope([doc_c, test_c, code_c], "docs") == [doc_c]
+    # group_neighbors sorts code before tests before docs.
+    grouped_order = [g.symbol.file_path for g in _types.group_neighbors([doc_c, test_c, code_c])]
+    assert grouped_order == ["python/svc.py", "tests/unit/test_svc.py", "docs/g.md"]
 
     dup_a = _sym("dup", path="a.py", edge_kind="CALLS", line=2)
     dup_b = _sym("dup", path="a.py", edge_kind="CALLS", line=2)
@@ -129,6 +186,45 @@ def test_query_type_and_path_helpers() -> None:
     assert "<module>" in blk
     assert "maps.py: maps.py" not in blk
     assert "python/tgt.py:1-3 called @L8" in blk
+
+    # Explore block: FFI badges, code+test+doc callers, test-only callers, short snippet.
+    ffi_peer = _sym("rs_exec", path="crates/pgdorm-py/src/lib.rs", edge_kind="FFI_BINDS", line=4)
+    rich_det = NodeDetail(
+        symbol=_sym("PoolMode", path="python/pgdorm/enums.py", kind="CLASS", sig=""),
+        snippet="   1| class PoolMode(StrEnum):\n   2|     DIRECT = 'direct'",
+        members=(_sym("DIRECT", kind="VARIABLE"),),
+        callers=(code_c, test_c, doc_c, ffi_peer),
+        callees=(),
+        is_container=True,
+    )
+    rich_blk = _types.format_explore_block(rich_det)
+    assert "class PoolMode" in rich_blk
+    assert "ffi:" in rich_blk
+    assert "callers (code):" in rich_blk
+    assert "[+1 tests, +1 docs]" in rich_blk
+
+    test_only_det = NodeDetail(
+        symbol=_sym("only_tested", sig="()"),
+        snippet="",
+        members=(),
+        callers=(test_c, doc_c),
+        callees=(),
+        is_container=False,
+    )
+    assert "callers (tests): test_svc (tests/unit/test_svc.py @L5) [+1 docs]" in (
+        _types.format_explore_block(test_only_det)
+    )
+    doc_only_det = NodeDetail(
+        symbol=_sym("only_documented", sig="()"),
+        snippet="",
+        members=(_sym("m1", kind="METHOD"),),
+        callers=(doc_c,),
+        callees=(),
+        is_container=True,
+    )
+    doc_blk = _types.format_explore_block(doc_only_det)
+    assert "members: m1" in doc_blk
+    assert "callers (docs): DocSec" in doc_blk
     assert _types.format_callsite_lines(()) == ""
     assert _types.format_callsite_lines((1, 2, 3, 4, 5, 6, 7)) == "@L1,L2,L3,L4,L5,+2"
 
@@ -139,6 +235,51 @@ def test_query_type_and_path_helpers() -> None:
     impact_mod._record_path_depth(depths, "tests/unit/test_a.py", 3)
     assert depths == {"tests/unit/test_a.py": 1}
 
+    # Dead candidate check & suggested commands builder.
+    def _priv_sym(name: str, *, path: str = "python/a.py", kind: str = "FUNCTION") -> Any:
+        return cg.SymbolMatch(
+            symbol_key=f"{path}::{name}",
+            name=name,
+            qualified_name=f"pkg.{name}",
+            kind=kind,
+            language="PYTHON",
+            file_path=path,
+            start_line=1,
+            end_line=3,
+            signature="()",
+            is_exported=False,
+        )
 
-async def test_fetch_neighbors_empty_keys() -> None:
+    assert impact_mod._is_dead_candidate(_priv_sym("_helper")) is True
+    assert impact_mod._is_dead_candidate(_priv_sym("__repr__", kind="METHOD")) is False
+    assert impact_mod._is_dead_candidate(_sym("public_fn", path="python/a.py")) is False
+    assert (
+        impact_mod._is_dead_candidate(_priv_sym("_t_helper", path="tests/unit/test_a.py")) is False
+    )
+    assert impact_mod._is_dead_candidate(_priv_sym("_Cls", kind="CLASS")) is False
+    cmds = impact_mod._build_suggested_commands(
+        changed_files=("crates/pgdorm-ir/src/lib.rs", "python/a.py"),
+        rust_crates=("pgdorm-ir", "pgdorm-py"),
+        ffi_hops=(ffi_peer,),
+        unit_tests=("tests/unit/test_a.py",),
+        integration_tests=("tests/integration/test_a.py",),
+    )
+    assert any("cargo test -p pgdorm-ir" in c for c in cmds)
+    assert any("maturin develop" in c for c in cmds)
+    assert any("pytest -q tests/unit/test_a.py" in c for c in cmds)
+    assert any("pytest -q tests/integration/test_a.py" in c for c in cmds)
+    assert any("ruff check python/a.py" in c for c in cmds)
+    rs_only_cmds = impact_mod._build_suggested_commands(
+        changed_files=("crates/pgdorm-ir/src/lib.rs",),
+        rust_crates=("pgdorm-ir",),
+        ffi_hops=(),
+        unit_tests=(),
+        integration_tests=(),
+    )
+    assert len(rs_only_cmds) == 1
+    assert "cargo test -p pgdorm-ir" in rs_only_cmds[0]
+
+
+async def test_fetch_neighbors_and_sources_empty_keys() -> None:
     assert await _inspect._fetch_neighbors(None, None, (), incoming=True) == []
+    assert await _outline.fetch_file_sources(None, None, ()) == {}
