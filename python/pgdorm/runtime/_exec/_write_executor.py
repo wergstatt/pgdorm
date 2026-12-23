@@ -36,7 +36,7 @@ from pgdorm.query._internal import prepare_copy_in, table_has_covered_unique_key
 from pgdorm.runtime._exec._exec_helpers import exec_compiled_affected, pick_one
 from pgdorm.runtime._exec._read_executor import _ReadExecutor
 from pgdorm.runtime._primitives import PgKeyValue, build_insert_stmt, build_update_stmt
-lazy from pgdorm.runtime._primitives import NotifyPayload, encode_notify_payload
+lazy from pgdorm.runtime._primitives import Channel, NotifyPayload, resolve_notify
 
 
 def reject_temp_drop_copy_outside_tx(table: type[Table]) -> None:
@@ -131,11 +131,20 @@ class _WriteExecutor(_ReadExecutor):
             stmt, lambda ex: ex._exec_json_one_or_none(stmt, mode=mode)
         )
 
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None:
-        encoded = encode_notify_payload(payload)
+    async def _exec_notify(self, channel: str | Channel[object], payload: object) -> None:
+        ch_name, encoded = resolve_notify(channel, payload)
         await self._rust.execute_compiled(
-            self._compile(select_expr(func("pg_notify", channel, encoded)))
+            self._compile(select_expr(func("pg_notify", ch_name, encoded)))
         )
+
+    @overload
+    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+
+    @overload
+    async def notify[T](self, channel: Channel[T], payload: T) -> None: ...
+
+    async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
+        await self._exec_notify(channel, payload)
 
     async def execute(self, stmt: Executable[object]) -> int:
         self._ensure_open()

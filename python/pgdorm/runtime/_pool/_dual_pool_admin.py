@@ -6,7 +6,7 @@ from typing import overload
 
 from pgdorm.model import PartitionBounds, RegistryItem, Table
 from pgdorm.runtime._pool._pool import Pool
-lazy from pgdorm.runtime._primitives import Listener
+lazy from pgdorm.runtime._primitives import Channel, Listener
 
 
 class _DualPoolDirectMixin:
@@ -45,6 +45,14 @@ class _DualPoolDirectMixin:
         return self._tx.prepared_statements
 
     @overload
+    def listen[T](
+        self,
+        channel: Channel[T],
+        *,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+
+    @overload
     def listen(
         self,
         channel: str,
@@ -62,18 +70,23 @@ class _DualPoolDirectMixin:
         auto_reconnect: bool = False,
     ) -> AbstractAsyncContextManager[Listener[T]]: ...
 
-    def listen[T](
+    @overload
+    def listen(
         self,
         channel: str,
         *extra_channels: str,
-        into: type[T] | None = None,
+        into: object,
         auto_reconnect: bool = False,
-    ) -> AbstractAsyncContextManager[Listener[T]] | AbstractAsyncContextManager[Listener[str]]:
-        if into is None:
-            return self._direct.listen(channel, *extra_channels, auto_reconnect=auto_reconnect)
-        return self._direct.listen(
-            channel, *extra_channels, into=into, auto_reconnect=auto_reconnect
-        )
+    ) -> AbstractAsyncContextManager[Listener[object]]: ...
+
+    def listen(
+        self,
+        channel: str | Channel[object],
+        *extra_channels: str,
+        into: object = None,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[object]]:
+        return self._direct._open_listen(channel, extra_channels, into, auto_reconnect)
 
     async def create_database(self, name: str, *, template: str | None = None) -> None:
         await self._direct.create_database(name, template=template)

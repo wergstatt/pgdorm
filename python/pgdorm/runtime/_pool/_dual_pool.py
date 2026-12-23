@@ -23,6 +23,7 @@ from pgdorm.runtime._pool._pool import _DEFAULT_RETRY, Pool, RetryPolicy
 from pgdorm.runtime._pool._read_pool import _DEFAULT_EXPLAIN_OPTIONS, PoolConfig, ReadPool
 from pgdorm.runtime._primitives import PgKeyValue
 lazy from pgdorm.runtime._primitives import (
+    Channel,
     ExplainPlan,
     NotifyPayload,
     PoolStats,
@@ -199,8 +200,14 @@ class DualPool(_DualPoolDirectMixin):
     async def execute(self, stmt: Executable[object]) -> int:
         return await self._tx.execute(stmt)
 
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None:
-        await self._tx.notify(channel, payload)
+    @overload
+    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+
+    @overload
+    async def notify[T](self, channel: Channel[T], payload: T) -> None: ...
+
+    async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
+        await self._tx._exec_notify(channel, payload)
 
     @overload
     async def insert[T: Table](

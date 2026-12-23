@@ -50,7 +50,7 @@ from pgdorm.runtime._primitives import (
     compile_verify_partitions_query,
     verify_partition_rows,
 )
-lazy from pgdorm.runtime._primitives import ExplainPlan, Listener, build_payload_decoder
+lazy from pgdorm.runtime._primitives import Channel, ExplainPlan, Listener, resolve_listen
 
 
 class Pool(_WriteExecutor, ReadPool):
@@ -284,6 +284,14 @@ class Pool(_WriteExecutor, ReadPool):
         )
 
     @overload
+    def listen[T](
+        self,
+        channel: Channel[T],
+        *,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+
+    @overload
     def listen(
         self,
         channel: str,
@@ -301,23 +309,39 @@ class Pool(_WriteExecutor, ReadPool):
         auto_reconnect: bool = False,
     ) -> AbstractAsyncContextManager[Listener[T]]: ...
 
-    @asynccontextmanager
-    async def listen[T](
+    @overload
+    def listen(
         self,
         channel: str,
         *extra_channels: str,
-        into: type[T] | None = None,
+        into: object,
         auto_reconnect: bool = False,
-    ) -> AsyncGenerator[Listener[T | str]]:
-        decoder = build_payload_decoder(into)
-        rust_listener = await self._rust.listen(
-            [channel, *extra_channels], auto_reconnect=auto_reconnect
-        )
+    ) -> AbstractAsyncContextManager[Listener[object]]: ...
+
+    @asynccontextmanager
+    async def _open_listen(
+        self,
+        channel: str | Channel[object],
+        extra_channels: tuple[str, ...],
+        into: object,
+        auto_reconnect: bool,
+    ) -> AsyncGenerator[Listener[object]]:
+        names, decoder = resolve_listen(channel, extra_channels, into)
+        rust_listener = await self._rust.listen(names, auto_reconnect=auto_reconnect)
         listener = Listener(rust_listener, decoder=decoder)
         try:
             yield listener
         finally:
             await listener.close()
+
+    def listen(
+        self,
+        channel: str | Channel[object],
+        *extra_channels: str,
+        into: object = None,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[object]]:
+        return self._open_listen(channel, extra_channels, into, auto_reconnect)
 
     def pipeline(self) -> AbstractAsyncContextManager[Pipeline]:
         return _PipelineContext(

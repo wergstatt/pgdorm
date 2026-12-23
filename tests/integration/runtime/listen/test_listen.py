@@ -2,10 +2,11 @@ import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Annotated, Literal
 from uuid import UUID
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import pgdorm as pg
 from pgdorm.testing import (
@@ -27,6 +28,20 @@ class _OrderEventModel(BaseModel):
     event_id: UUID
     order_code: str
     total: Decimal
+
+
+class _GuestCreated(BaseModel):
+    kind: Literal["created"] = "created"
+    guest_id: int
+    name: str
+
+
+class _GuestDeleted(BaseModel):
+    kind: Literal["deleted"] = "deleted"
+    guest_id: int
+
+
+type _GuestUnionEvent = Annotated[_GuestCreated | _GuestDeleted, Field(discriminator="kind")]
 
 
 async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
@@ -139,6 +154,21 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
         assert got_pyd is not None
         assert got_pyd.payload == pyd_payload
         assert got_pyd.reconnected is False
+
+    # 1b. Typed pg.Channel[T] with discriminated union payload round-trip
+    union_ch = pg.Channel[_GuestUnionEvent](f"union_{pg_db.schema}", _GuestUnionEvent)
+    ev_created = _GuestCreated(guest_id=10, name="Bram")
+    ev_deleted = _GuestDeleted(guest_id=11)
+    async with pg_db.listen(union_ch) as union_listener:
+        async with pg_db.transaction() as tx:
+            await tx.notify(union_ch, ev_created)
+            await tx.notify(union_ch, ev_deleted)
+        n1 = await union_listener.recv(timeout=2.0)
+        n2 = await union_listener.recv(timeout=2.0)
+        assert n1 is not None
+        assert n2 is not None
+        assert n1.payload == ev_created
+        assert n2.payload == ev_deleted
 
     # 2. pool.close() wakes an actively awaiting async-for listener cleanly
     close_pool = await pg.Pool.connect(pg_db.dsn, max_size=2, pool_mode=pg.enums.PoolMode.DIRECT)

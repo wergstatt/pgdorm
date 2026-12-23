@@ -22,7 +22,7 @@ from pgdorm.runtime._primitives import (
     build_insert_stmt,
     build_update_stmt,
 )
-lazy from pgdorm.runtime._primitives import NotifyPayload, encode_notify_payload
+lazy from pgdorm.runtime._primitives import Channel, NotifyPayload, resolve_notify
 
 _DEFAULT_STAGE_OPTIONS = StageOptions()
 
@@ -141,12 +141,18 @@ class Pipeline(ReadPipeline):
             )
         self.add(build_advisory_xact_lock_query(key, shared=shared))
 
-    def notify(self, channel: str, payload: NotifyPayload = "") -> None:
+    @overload
+    def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+
+    @overload
+    def notify[T](self, channel: Channel[T], payload: T) -> None: ...
+
+    def notify(self, channel: str | Channel[object], payload: object = "") -> None:
         """Queue a `pg_notify(...)` call in the current 1-RTT pipeline."""
-        encoded = encode_notify_payload(payload)
+        ch_name, encoded = resolve_notify(channel, payload)
         self._add_compiled(
             compile_statement(
-                select_expr(func("pg_notify", channel, encoded)),
+                select_expr(func("pg_notify", ch_name, encoded)),
                 search_path=self._search_path,
             )
         )

@@ -474,6 +474,111 @@ def test_payload_decoders_dataclass_pydantic_and_zero_pydantic_cold_start() -> N
     assert res.returncode == 0, res.stderr
 
 
+def test_typed_channel_and_discriminated_union_validation() -> None:
+    from typing import Annotated, Literal
+
+    from pydantic import BaseModel, Field, ValidationError
+
+    listen_mod = importlib.import_module("pgdorm.runtime._primitives._listen")
+
+    class _Created(BaseModel):
+        kind: Literal["created"] = "created"
+        guest_id: int
+
+    class _Deleted(BaseModel):
+        kind: Literal["deleted"] = "deleted"
+        guest_id: int
+
+    type _GuestEvent = Annotated[_Created | _Deleted, Field(discriminator="kind")]
+
+    # Channel name validation: empty, non-str, NUL byte, >63 UTF-8 bytes
+    for bad_name in ("", 123, "bad\x00name", "a" * 64, "🐘" * 16):
+        with pytest.raises(ValueError, match="Channel name"):
+            pg.Channel(bad_name)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(TypeError, match="Channel payload_type"):
+        pg.Channel("bad_schema", int)
+
+    raw_ch = pg.Channel("raw_events")
+    assert raw_ch == pg.Channel("raw_events", str)
+    assert raw_ch != "raw_events"
+    assert "raw_events" in repr(raw_ch)
+    with pytest.raises(AttributeError, match="immutable"):
+        raw_ch.name = "other"  # ty: ignore[invalid-assignment]
+    with pytest.raises(AttributeError, match="immutable"):
+        del raw_ch.name  # ty: ignore[invalid-assignment]
+    assert listen_mod.resolve_notify(raw_ch, "hello") == ("raw_events", "hello")
+    with pytest.raises(TypeError, match="expects str payload"):
+        listen_mod.resolve_notify(raw_ch, 123)
+
+    # Dataclass channel validates instance type and never imports pydantic
+    dc_ch = pg.Channel("meta_ch", _NestedMeta)
+    assert listen_mod.resolve_notify(dc_ch, _NestedMeta(region="PT"))[0] == "meta_ch"
+    assert dc_ch.build_decoder()('{"region": "PT"}') == _NestedMeta(region="PT")
+    with pytest.raises(TypeError, match="expects _NestedMeta payload"):
+        listen_mod.resolve_notify(dc_ch, "not-a-dc")
+
+    # Annotated dataclass also routes through Pydantic TypeAdapter cleanly
+    ann_dc = Annotated[_NestedMeta, "tag"]
+    assert listen_mod.build_payload_decoder(ann_dc)('{"region": "DE"}') == _NestedMeta(region="DE")
+
+    # Discriminated union PEP 695 alias works in both Channel and listen(into=...)
+    ev_ch = pg.Channel[_GuestEvent]("guest_events", _GuestEvent)
+    ev1 = _Created(guest_id=7)
+    ev2 = _Deleted(guest_id=9)
+    ch_name, wire1 = listen_mod.resolve_notify(ev_ch, ev1)
+    assert ch_name == "guest_events"
+    _, wire2 = listen_mod.resolve_notify(ev_ch, ev2)
+    dec = ev_ch.build_decoder()
+    assert dec(wire1) == ev1
+    assert dec(wire2) == ev2
+    assert listen_mod.build_payload_decoder(_GuestEvent)(wire1) == ev1
+
+    with pytest.raises(ValidationError):
+        listen_mod.resolve_notify(ev_ch, {"kind": "unknown", "guest_id": 1})
+
+    # resolve_listen enforces single Channel and forbids conflicting into=
+    names, ch_dec = listen_mod.resolve_listen(ev_ch, (), None)
+    assert names == ["guest_events"]
+    assert ch_dec(wire2) == ev2
+    with pytest.raises(TypeError, match="single typed Channel"):
+        listen_mod.resolve_listen(ev_ch, ("extra",), None)
+    with pytest.raises(TypeError, match="do not pass into="):
+        listen_mod.resolve_listen(ev_ch, (), _Created)
+    str_names, str_dec = listen_mod.resolve_listen("ch_a", ("ch_b",), None)
+    assert str_names == ["ch_a", "ch_b"]
+    assert str_dec("ok") == "ok"
+
+
+async def test_listener_accepts_channel_objects() -> None:
+    import pgdorm.runtime as pg_runtime
+
+    calls: list[tuple[str, str]] = []
+
+    class _FakeRustListener:
+        async def listen(self, channel: str) -> None:
+            calls.append(("listen", channel))
+
+        async def unlisten(self, channel: str) -> None:
+            calls.append(("unlisten", channel))
+
+    ch = pg.Channel("events_ch")
+    listener: pg_runtime.Listener[str] = pg_runtime.Listener(
+        _FakeRustListener(),  # ty: ignore[invalid-argument-type]
+        decoder=lambda s: s,
+    )
+    await listener.listen(ch)
+    await listener.unlisten(ch)
+    await listener.listen("raw_ch")
+    await listener.unlisten("raw_ch")
+    assert calls == [
+        ("listen", "events_ch"),
+        ("unlisten", "events_ch"),
+        ("listen", "raw_ch"),
+        ("unlisten", "raw_ch"),
+    ]
+
+
 async def test_listener_recv_clamps_sub_ms_timeout_and_runtime_exports_versions() -> None:
     import pgdorm.runtime as pg_runtime
 

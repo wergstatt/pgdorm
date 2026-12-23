@@ -216,7 +216,7 @@ from pgdorm.runtime import (
     Transaction,
     TxOptions,
 )
-lazy from pgdorm.runtime import doctor
+lazy from pgdorm.runtime import Channel, doctor
 lazy from pgdorm.runtime import (  # noqa: F401 — lazy re-export for pgdorm.testing
     inspect_coverage as _inspect_coverage,
 )
@@ -224,7 +224,7 @@ lazy from pgdorm.runtime import (  # noqa: F401 — lazy re-export for pgdorm.te
 # fmt: off
 __all__ = [
     "UNSET", "AdminShutdownError", "AnyTable", "BigInt", "Box",
-    "Check", "CheckViolationError", "Cidr", "Col", "Collate", "Create", "CustomType",
+    "Channel", "Check", "CheckViolationError", "Cidr", "Col", "Collate", "Create", "CustomType",
     "CycleClause", "DatumVersionMismatchError", "DualPool",
     "Exclude", "ExclusionViolationError", "ExplainOptions", "Expr", "Extension",
     "ExternalPartition", "FkOptions", "Float4",

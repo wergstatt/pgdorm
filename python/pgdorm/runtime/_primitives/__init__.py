@@ -29,11 +29,15 @@ from pgdorm.runtime._primitives._shortcuts import (
 )
 from pgdorm.runtime._primitives._timeout import normalize_timeout_seconds
 lazy from pgdorm.runtime._primitives._listen import (
+    Channel,
     Listener,
     Notification,
     NotifyPayload,
     build_payload_decoder,
     encode_notify_payload,
+    resolve_listen,
+    resolve_notify,
+    validate_channel_name,
 )
 lazy from pgdorm.runtime._primitives._stats import PoolStats
 lazy from pgdorm.runtime._primitives._trace import (
@@ -50,6 +54,7 @@ lazy from pgdorm.runtime._primitives._trace import (
 
 __all__ = [
     "AdvisoryLockKey",
+    "Channel",
     "ExecutedStmtInfo",
     "ExplainPlan",
     "Listener",
@@ -81,9 +86,12 @@ __all__ = [
     "partition_bounds_match",
     "prepare_exists_query",
     "prepare_get_query",
+    "resolve_listen",
+    "resolve_notify",
     "scalar_shape_error",
     "trace_context",
     "unwrap_scalar_row",
+    "validate_channel_name",
     "verify_partition_rows",
     "wire_flush_from_raw",
 ]

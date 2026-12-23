@@ -33,6 +33,7 @@ from pgdorm.runtime._pool import (
 )
 lazy from pgdorm.runtime._pool import DoctorCheck, DoctorReport, doctor
 lazy from pgdorm.runtime._primitives import (
+    Channel,
     ExecutedStmtInfo,
     ExplainPlan,
     Listener,
@@ -58,6 +59,7 @@ lazy from pgdorm.runtime._sql_cov import (
 )
 
 __all__ = [
+    "Channel",
     "Connection",
     "DoctorCheck",
     "DoctorReport",

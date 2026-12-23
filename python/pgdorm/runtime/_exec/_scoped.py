@@ -42,10 +42,11 @@ from pgdorm.runtime._exec._tx_settings import (
 )
 from pgdorm.runtime._exec._write_executor import _WriteExecutor, reject_temp_drop_copy_outside_tx
 lazy from pgdorm.runtime._primitives import (
+    Channel,
     ExplainPlan,
     NotifyPayload,
     Trace,
-    encode_notify_payload,
+    resolve_notify,
     trace_context,
 )
 
@@ -309,9 +310,15 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
         )
         return rows_affected
 
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None:
-        encoded = encode_notify_payload(payload)
-        compiled = self._compile(select_expr(func("pg_notify", channel, encoded)))
+    @overload
+    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+
+    @overload
+    async def notify[T](self, channel: Channel[T], payload: T) -> None: ...
+
+    async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
+        ch_name, encoded = resolve_notify(channel, payload)
+        compiled = self._compile(select_expr(func("pg_notify", ch_name, encoded)))
         await self._run_scoped_pipeline(compiled, hydrate_cls=None)
 
     async def _exec_copy_in(
