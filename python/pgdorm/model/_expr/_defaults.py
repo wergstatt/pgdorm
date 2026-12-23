@@ -155,6 +155,7 @@ class _FieldSpec:
     discriminator: DiscriminatorSpec | None = None
     # `pg.created_at()` / `pg.updated_at()`: server clock on INSERT, compiler-touched on UPDATE.
     stamp: StampRole | None = None
+    stamp_ignore: tuple[str, ...] = ()
     is_jsonb: bool = False
     comment: str | None = None
 

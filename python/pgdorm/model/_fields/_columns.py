@@ -75,6 +75,7 @@ class ColBase:
         "server_managed",
         "slot_name",
         "stamp",
+        "stamp_ignore",
         "table_alias",
         "type_decorator",
         "unique",
@@ -111,6 +112,7 @@ class ColBase:
         self.unique, self.indexed, self.is_public_id = spec.unique, spec.index, spec.is_public_id
         self.nulls_not_distinct = spec.nulls is UniqueNulls.NOT_DISTINCT
         self.server_managed, self.secret, self.stamp = spec.server_managed, spec.secret, spec.stamp
+        self.stamp_ignore = spec.stamp_ignore
         self.immutable = spec.immutable or spec.primary_key or spec.is_public_id
         self.default, self.default_factory = spec.default, spec.default_factory
         self.default_sql = spec.default_sql

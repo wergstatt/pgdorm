@@ -282,3 +282,60 @@ def test_upsert_and_merge_update_arms_touch_updated_at_unless_mapped() -> None:
     mapped = merge.when_matched_update(updated_at=Booking.created_at)
     assert "updated_at = now()" not in pg.compile(mapped).sql
     _ = BookingStatusType
+
+
+def test_updated_at_ignore_skips_noisy_only_updates_and_validates_names() -> None:
+    from tests.test_support.model_fixtures import DormBulletin
+
+    # Updating only ignored columns skips auto-stamping updated_at
+    noisy_upd = pg.compile(
+        pg.update(DormBulletin)
+        .set(view_count=DormBulletin.view_count + 1)
+        .where(DormBulletin.dorm_bulletin_id == 1)
+    )
+    assert "updated_at = now()" not in noisy_upd.sql
+
+    # Updating a non-ignored column (even alongside an ignored one) re-stamps updated_at
+    mixed_upd = pg.compile(
+        pg.update(DormBulletin)
+        .set(title="Updated", view_count=DormBulletin.view_count + 1)
+        .where(DormBulletin.dorm_bulletin_id == 1)
+    )
+    assert "updated_at = now()" in mixed_upd.sql
+
+    # ON CONFLICT DO UPDATE & MERGE obey ignore= identically
+    noisy_upsert = pg.compile(
+        pg.insert(DormBulletin)
+        .values(DormBulletin(slug="b1", title="Hi"))
+        .on_conflict_do_update(DormBulletin.slug, view_count=pg.excluded(DormBulletin.view_count))
+    )
+    assert "updated_at = now()" not in noisy_upsert.sql
+
+    noisy_merge = pg.compile(
+        pg.merge(DormBulletin)
+        .using(DormBulletin)
+        .on(DormBulletin.slug)
+        .when_matched_update(heartbeat_seq=DormBulletin.heartbeat_seq)
+    )
+    assert "updated_at = now()" not in noisy_merge.sql
+
+    # Validation guardrails on ignore=
+    with pytest.raises(pg.SchemaLintError, match="not a bare str"):
+        pg.updated_at(ignore="view_count")
+    with pytest.raises(pg.SchemaLintError, match="non-empty column names"):
+        pg.updated_at(ignore=("",))
+    with pytest.raises(pg.SchemaLintError, match="unknown column"):
+
+        class BadUnknownIgnore(pg.Table, schema="ext"):
+            bad_unknown_ignore_id: pg.Col[int] = pg.pk()
+            updated_at: pg.Col[datetime] = pg.updated_at(ignore=("nope",))
+
+    with pytest.raises(pg.SchemaLintError, match="cannot ignore itself"):
+
+        class BadSelfIgnore(pg.Table, schema="ext"):
+            bad_self_ignore_id: pg.Col[int] = pg.pk()
+            updated_at: pg.Col[datetime] = pg.updated_at(ignore=("updated_at",))
+
+    # Deduplicates repeated ignore entries cleanly
+    spec = pg.updated_at(ignore=("a", "a", "b"))
+    assert spec.stamp_ignore == ("a", "b")

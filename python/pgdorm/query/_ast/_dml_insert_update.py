@@ -1,4 +1,4 @@
-from collections.abc import Container, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, Self, overload
 
@@ -325,10 +325,14 @@ def update[T: Table](target: type[T] | Patch[T]) -> Update[T]:
     return Update(_table=target)
 
 
-def touched_stamp_columns(tbl: type[Table], *, skip: Container[str] = ()) -> tuple[str, ...]:
+def touched_stamp_columns(tbl: type[Table], *, skip: Collection[str] = ()) -> tuple[str, ...]:
     """`pg.updated_at()` columns an UPDATE of `tbl` re-stamps with `now()`."""
-    return tuple(
-        n
-        for n in tbl.__pg_column_order__
-        if n not in skip and tbl.__pg_columns__[n].stamp == "updated"
-    )
+    out: list[str] = []
+    for n in tbl.__pg_column_order__:
+        col = tbl.__pg_columns__[n]
+        if col.stamp != "updated" or n in skip:
+            continue
+        if col.stamp_ignore and skip and all(k in col.stamp_ignore for k in skip):
+            continue
+        out.append(n)
+    return tuple(out)

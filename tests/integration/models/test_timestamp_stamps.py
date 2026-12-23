@@ -36,3 +36,32 @@ async def test_stamp_columns_round_trip_through_migrations_without_drift(dorm_db
         if step.op_kind not in ("drop_index", "create_index")
     }
     assert not touched & {"guest", "booking"}, plan.steps
+
+
+async def test_updated_at_ignore_preserves_timestamp_on_noisy_column_updates(
+    pg_db: TestDB,
+) -> None:
+    from tests.test_support.model_fixtures import DormBulletin
+
+    await pg_db.create_all(DormBulletin)
+    post = await pg_db.insert(DormBulletin(slug="welcome", title="Welcome"))
+
+    # Updating only ignored column leaves updated_at unchanged across transactions
+    viewed = await pg_db.one(
+        pg.update(DormBulletin)
+        .set(view_count=DormBulletin.view_count + 1)
+        .where(DormBulletin.dorm_bulletin_id == post.dorm_bulletin_id)
+        .returning(DormBulletin)
+    )
+    assert viewed.view_count == 1
+    assert viewed.updated_at == post.updated_at
+
+    # Updating content column advances updated_at
+    edited = await pg_db.one(
+        pg.update(DormBulletin)
+        .set(title="Welcome Back", view_count=DormBulletin.view_count + 1)
+        .where(DormBulletin.dorm_bulletin_id == post.dorm_bulletin_id)
+        .returning(DormBulletin)
+    )
+    assert edited.view_count == 2
+    assert edited.updated_at > post.updated_at

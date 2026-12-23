@@ -52,6 +52,7 @@ __all__ = [
     "validate_required_schema",
     "validate_reserved_schema",
     "validate_schema_set",
+    "validate_stamp_ignores",
     "validate_table_naming",
     "validate_type_table_fk",
     "validate_unique_nulls",
@@ -212,6 +213,23 @@ def validate_primary_key(
             f"{expected_pk!r}, got {pk_cols[0]!r}."
         )
     _validate_own_bigint_identity_pk(cls, expected_pk, columns[expected_pk])
+
+
+def validate_stamp_ignores(cls_name: str, columns: dict[str, ColBase]) -> None:
+    """Validate that `pg.updated_at(ignore=...)` references distinct columns on the same table."""
+    for col in columns.values():
+        if not col.stamp_ignore:
+            continue
+        for ignored in col.stamp_ignore:
+            if ignored == col.name:
+                raise SchemaLintError(
+                    f"{cls_name}.{col.name}: pg.updated_at(ignore=...) cannot ignore itself"
+                )
+            if ignored not in columns:
+                raise SchemaLintError(
+                    f"{cls_name}.{col.name}: pg.updated_at(ignore=...) references unknown column "
+                    f"{ignored!r}"
+                )
 
 
 def _register_table_in_schema_set(

@@ -50,6 +50,7 @@ from pgdorm.model._rules import (
     resolve_policies,
     resolve_preserved_constraints,
     validate_primary_key,
+    validate_stamp_ignores,
     validate_unlogged_table,
 )
 from pgdorm.model._schema._table_builder import (
@@ -301,6 +302,7 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
             validate_sti_variant_constraints(ctx.sti_root, cls)
         elif not ctx.read_only and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
+        validate_stamp_ignores(cls.__name__, columns)
         validate_default_filters(cls, cls.__pg_filters__)
         if ctx.sti_root is not None:
             assert ctx.validated_variant is not None

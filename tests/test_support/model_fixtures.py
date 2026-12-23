@@ -304,3 +304,12 @@ class SlotHold(pg.Table, schema="booking_s"):
 class ExplicitNoneFilterTable(pg.Table, schema="public"):
     explicit_none_filter_table_id: pg.Col[int] = pg.pk()
     __default_filter__ = None
+
+
+class DormBulletin(pg.Table, schema="ext"):
+    dorm_bulletin_id: pg.Col[int] = pg.pk()
+    slug: pg.Col[str] = pg.col(unique=True)
+    title: pg.Col[str]
+    view_count: pg.Col[int] = pg.col(default=0)
+    heartbeat_seq: pg.Col[int] = pg.col(default=0)
+    updated_at: pg.Col[datetime] = pg.updated_at(ignore=("view_count", "heartbeat_seq"))

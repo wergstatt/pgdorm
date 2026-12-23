@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any, Literal, overload
 
@@ -59,11 +59,42 @@ def created_at(*, init: Literal[False] = False, comment: str | None = None) -> _
     return _FieldSpec(server_managed=True, default_sql="now()", stamp="created", comment=comment)
 
 
-def updated_at(*, init: Literal[False] = False, comment: str | None = None) -> _FieldSpecReturn:
-    """Opt-in `timestamptz NOT NULL DEFAULT now()` that every pgdorm UPDATE, upsert, and MERGE
-    update arm re-stamps with `now()` (transaction time). Writers outside pgdorm do not touch it."""
+def _normalize_stamp_ignore(ignore: Sequence[str]) -> tuple[str, ...]:
+    if isinstance(ignore, str):
+        raise SchemaLintError(
+            "pg.updated_at(ignore=...) expects a sequence of column names, not a bare str "
+            f"(use ignore=({ignore!r},))"
+        )
+    out: list[str] = []
+    for item in ignore:
+        if not isinstance(item, str) or not item.strip():
+            raise SchemaLintError(
+                f"pg.updated_at(ignore=...) entries must be non-empty column names, got {item!r}"
+            )
+        if item not in out:
+            out.append(item)
+    return tuple(out)
+
+
+def updated_at(
+    *,
+    init: Literal[False] = False,
+    comment: str | None = None,
+    ignore: Sequence[str] = (),
+) -> _FieldSpecReturn:
+    """Opt-in `timestamptz NOT NULL DEFAULT now()` re-stamped with `now()` on UPDATE/upsert/MERGE.
+
+    When `ignore` names noisy columns (e.g. `ignore=("view_count",)`), updates targeting *only*
+    ignored columns skip auto-stamping `updated_at`.
+    """
     _require_init_false(init, "pg.updated_at")
-    return _FieldSpec(server_managed=True, default_sql="now()", stamp="updated", comment=comment)
+    return _FieldSpec(
+        server_managed=True,
+        default_sql="now()",
+        stamp="updated",
+        stamp_ignore=_normalize_stamp_ignore(ignore),
+        comment=comment,
+    )
 
 
 def _with_default(
