@@ -1,7 +1,7 @@
 # Chapter 9 — The Endless Guest List
 
 <!-- dorm:hero -->
-**Act III · Chapter 9** · 🕛 Month 2 · 20:15 · ⏱ 6 min read · 🥜🥜🥜◌◌
+**Act III · Chapter 9** · 🕛 Month 2 · 20:15 · ⏱ 7 min read · 🥜🥜🥜◌◌
 
 `seek_after()` · `keyset pagination` · `explain()` · `Select.include()`
 
@@ -37,7 +37,7 @@ A growing guest directory exposes two silent performance killers: `OFFSET` pagin
 In [`examples/schema/__init__.py`](../../examples/schema/__init__.py), `Guest` declares a composite index matching the sort order: `pg.Index("last_name", "guest_id")` (named deterministically via `ix_<8-char-hash>`). Adding `guest_id` as a tie-breaker guarantees a strict total order even when two elephants share a last name (like Pip and Dumbo Kinabatangan).
 
 <!-- dorm:code keyset_pagination_plans#paginate_guest_directory -->
-```python title="examples/keyset_pagination_plans.py · paginate_guest_directory" hl_lines="7 20 29 39 47"
+```python title="examples/keyset_pagination_plans.py · paginate_guest_directory" hl_lines="7 20 29 39 48 49 50"
 async def paginate_guest_directory(pool: pg.Pool) -> None:
     # Page 1: deterministic tie-breaker on `(last_name, guest_id)` matches the composite index.
     page1 = await pool.all(
@@ -82,9 +82,12 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
     plan = await pool.explain(page2_q, pg.ExplainOptions(disable_seqscan=True))
+    plan.assert_no_seq_scan()
     plan.assert_uses_index(dir_idx)
-    print(f"keyset query hit composite index: {dir_idx in plan.summary()}")
-    # => keyset query hit composite index: True
+    print(plan.format_structure())
+    # => Limit
+    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest
+    # =>        index_cond: (ROW(last_name, guest_id) > ROW('Celesteville'::text, '5'::bigint))
 ```
 <!-- /dorm:code -->
 
@@ -94,7 +97,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
 - Because the tuple order matches the composite index `(last_name, guest_id)`, PostgreSQL jumps straight into the B-tree at the cursor — page 10,000 does the exact same work as page 1.
 - Notice Pip Kinabatangan (`page 2`) and Dumbo Kinabatangan (`page 3`): identical `last_name`, cleanly split by `guest_id` with zero skipped or duplicated rows.
 - `.tag("examples.guest_keyset_page")` appends a trailing `/* op:examples.guest_keyset_page */` comment so `pg_stat_statements` attributes latency straight back to this code path.
-- `plan.assert_uses_index(dir_idx)` turns the planner's index choice into a real assertion you can run in CI.
+- `plan.assert_no_seq_scan()` and `plan.assert_uses_index(dir_idx)` turn PostgreSQL's index choice into real CI assertions, while `plan.format_structure()` renders a deterministic, cost-free plan tree suitable for code review and Syrupy `.ambr` snapshots (see [Planner Guardrails](../guide/house-rules-and-errors.md#planner-guardrails-poolexplain) and [Testing Your App](20_testing_your_app.md)).
 
 ## 2. Nested child collections with `Select.include()`
 

@@ -16,29 +16,29 @@
 <details class="contender" data-label="SQL Branch Coverage" markdown="1">
 <summary>SQL Branch Coverage</summary>
 
-100% Python coverage stops at the driver. Seed 1 VIP guest in Room 402 and every Python line runs — yet PostgreSQL AST probes catch all 4 untested SQL branches (`pytest --pgdorm-sql-cov`) — [SQL Branch Coverage](guide/sql-branch-coverage.md).
+100% Python coverage stops at the driver. Seed 1 VIP guest with a review and every Python line runs — yet PostgreSQL AST probes catch all 4 untested SQL branches (`pytest --pgdorm-sql-cov`) — [SQL Branch Coverage](guide/sql-branch-coverage.md).
 
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#home_sql_cov_showcase title="test_loyalty.py · pytest --pgdorm-sql-cov" -->
 ```python title="test_loyalty.py · pytest --pgdorm-sql-cov" hl_lines="15 18 19 20 21"
-# 1 VIP in Room 402 → 100% Python coverage, yet half the SQL never ran:
-tier = pg.case((Guest.points >= 50, pg.lit("vip")), else_=pg.lit("std"))
+# 1 VIP with a review → 100% Python coverage, yet half the SQL never ran:
+tier = pg.case((Guest.peanut_points >= 50, pg.lit("vip")), else_=pg.lit("std"))
 query = (
     pg.select(Guest)
-    .left_join(Room)
-    .columns(Guest.email, tier, pg.coalesce(Room.code, pg.lit("lobby")))
-    .where(Guest.points >= 10)
+    .left_join(GuestReview)
+    .columns(Guest.email, tier, pg.coalesce(GuestReview.title, pg.lit("none")))
+    .where(Guest.peanut_points >= 10)
 )
 
 with sql_coverage() as cov:
-    rows = await pool.all(query)  # [('ada@lisbon.pt', 'vip', '402')]
+    rows = await pool.all(query)  # [('ada@lisbon.pt', 'vip', 'Great stay')]
 
 q = cov.report().queries[0]
 print(f"SQL: {q.covered_count}/{q.total_count} ({q.coverage_pct:.0f}%)")
 # => SQL: 4/8 (50%)
 for b in q.missed_branches:
     print(f"  MISS {b.kind}:{b.outcome} — {b.sql_fragment}")
-    # =>   MISS join_match:unmatched — LEFT JOIN room
-    # =>   MISS where_predicate:false — guest.points >= $1
+    # =>   MISS join_match:unmatched — LEFT JOIN guest_review
+    # =>   MISS where_predicate:false — guest.peanut_points >= $1
     # =>   MISS case_arm:else — ELSE $1
     # =>   MISS coalesce_arg:arg[1] — $1
 ```
@@ -178,7 +178,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**49** runnable programs · **363** outputs verified on every test run · **3,081** SQL statements captured live from PostgreSQL
+**49** runnable programs · **370** outputs verified on every test run · **3,081** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md) or the live integration suite. Every `# =>` output is diffed against live PostgreSQL, and every SQL statement crossing the wire is snapshotted. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

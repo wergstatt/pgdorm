@@ -54,6 +54,8 @@
 /guide/house-rules-and-errors/#1-multiple-foreign-keys-between-the-same-two-tables
 /guide/house-rules-and-errors/#2-joining-on-an-unindexed-foreign-key
 /guide/house-rules-and-errors/#3-require_usingtrue-violated
+/guide/house-rules-and-errors/#planner-guardrails-poolexplain
+/guide/house-rules-and-errors/#curated-plan-pinning-vs-blanket-snapshots
 /guide/house-rules-and-errors/#unsafedmlerror
 /guide/house-rules-and-errors/#querybuilderror
 /guide/house-rules-and-errors/#1-writable-cte-pgcte-without-returning

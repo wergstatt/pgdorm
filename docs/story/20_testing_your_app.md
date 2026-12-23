@@ -1,7 +1,7 @@
 # Chapter 20 — Testing Your App
 
 <!-- dorm:hero -->
-**SQL Branch Coverage & Testing** · 🕛 Launch Day · 18:00 · ⏱ 13 min read · 🥜🥜◌◌◌
+**SQL Branch Coverage & Testing** · 🕛 Launch Day · 18:00 · ⏱ 14 min read · 🥜🥜◌◌◌
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
@@ -76,7 +76,7 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 ## 2. Five invariants every production app should assert
 
 <!-- dorm:code testing_your_app#verify_app_invariants -->
-```python title="examples/testing_your_app.py · verify_app_invariants" hl_lines="13 32 48 54"
+```python title="examples/testing_your_app.py · verify_app_invariants" hl_lines="13 32 52 53 54 60"
 async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     # 1. Static SQL shape & pg_stat_statements operation tag check (no DB needed).
     lookup_q = (
@@ -110,7 +110,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     )
     # => pipeline budget verified: 3 statements in 1 RTT (sql branches 4/6)
 
-    # 3. Verify PostgreSQL chooses your index (disable_seqscan=True catches silent Seq Scans).
+    # 3. Verify PostgreSQL chooses your index, never spills to disk, and prints a clean plan tree.
     dir_q = (
         pg.select(Guest)
         .where(pg.tuple_(Guest.last_name, Guest.guest_id) > ("Kalahari", 0))
@@ -120,11 +120,17 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     dir_idx = next(
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
-    plan = await pool.explain(dir_q, pg.ExplainOptions(disable_seqscan=True))
+    plan = await pool.explain(
+        dir_q, pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True)
+    )
     plan.assert_no_seq_scan()
     plan.assert_uses_index(dir_idx)
-    print(f"planner index verified: {dir_idx in plan.summary()}")
-    # => planner index verified: True
+    plan.assert_no_temp_spill()
+    assert plan.execution_time_ms is not None and plan.shared_hit_blocks is not None
+    print(plan.format_structure())
+    # => Limit
+    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest
+    # =>        index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '0'::bigint))
 
     # 4. Generate a deterministic pure-Rust SVG ERD straight from your Python models.
     svg = pg.to_svg_erd(*ACT1_TABLES)
@@ -138,13 +144,13 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
 - `pool.compile(lookup_q)` compiles the query locally in Rust — proving constant-shape `= ANY($1)` (one prepared statement regardless of list length) and the exact trailing `/* op:desk.lookup_herd */` tag.
 - `async with pool.trace() as tr:` measures the live wire traffic and proves all 3 pipelined statements finished in **1 RTT** (`assert tr.rtts == 1`). If a future refactor accidentally breaks the pipeline into 3 sequential `await`s, CI fails loudly on that exact line.
-- `pool.explain(dir_q, pg.ExplainOptions(disable_seqscan=True))` proves PostgreSQL *can* satisfy the directory query via `idx_guest_directory` (with zero sequential scans even on a 3-row test table; as [Chapter 9](09_keyset_pagination_plans.md) notes, production plan choice still depends on live table statistics).
+- `pool.explain(dir_q, pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True))` proves PostgreSQL satisfies the directory query via the composite index with zero sequential scans, zero temporary disk spill (`plan.assert_no_temp_spill()`), and typed runtime timing/buffer metrics (`plan.execution_time_ms`, `plan.shared_hit_blocks`) — while `plan.format_structure()` stays strictly cost- and timing-free for deterministic snapshots.
 - `pg.to_svg_erd(*ACT1_TABLES)` generates a deterministic SVG entity-relationship diagram directly from your models in Rust — zero Graphviz installation needed, and zero stale hand-drawn diagrams.
 
 > [!TIP]
-> **🦛 Otis's basement: explicit assertions over hidden snapshots**
+> **🦛 Otis's basement: curated plan snapshots + explicit assertions**
 >
-> Snapshotting SQL strings is great for catching unexpected query changes, but never hide your performance invariants *only* inside a snapshot file! Always keep explicit `assert tr.rtts == 1` and `plan.assert_uses_index(...)` assertions right in your test bodies so a reviewer sees immediately what cannot regress.
+> Never hide performance invariants *only* inside a snapshot file, and avoid blanket-snapshotting `EXPLAIN` plans on every tiny test (where planner choices churn across server majors). Keep explicit `assert tr.rtts == 1`, `plan.assert_uses_index(...)`, `plan.assert_index_only_scan(...)`, and `plan.assert_no_temp_spill()` assertions right in your test bodies, and pin **curated** `ExplainPlan` trees via `make_syrupy_extension()` in a dedicated planner suite (such as [`tests/integration/plans/test_plans.py`](../../tests/integration/plans/test_plans.py)) — see [Planner Guardrails](../guide/house-rules-and-errors.md#planner-guardrails-poolexplain).
 
 ## 3. The `pgdorm.testing` toolkit & template databases
 
@@ -317,7 +323,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/testing_your_app.py:139 (verify_testing_toolkit) ══
+-- ══ query 4 · examples/testing_your_app.py:145 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -328,7 +334,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 5 · examples/testing_your_app.py:147 (verify_testing_toolkit) ══
+-- ══ query 5 · examples/testing_your_app.py:153 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -340,7 +346,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 6 · examples/testing_your_app.py:148 (verify_testing_toolkit) ══
+-- ══ query 6 · examples/testing_your_app.py:154 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:

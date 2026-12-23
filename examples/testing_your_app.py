@@ -61,7 +61,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     )
     # => pipeline budget verified: 3 statements in 1 RTT (sql branches 4/6)
 
-    # 3. Verify PostgreSQL chooses your index (disable_seqscan=True catches silent Seq Scans).
+    # 3. Verify PostgreSQL chooses your index, never spills to disk, and prints a clean plan tree.
     dir_q = (
         pg.select(Guest)
         .where(pg.tuple_(Guest.last_name, Guest.guest_id) > ("Kalahari", 0))
@@ -71,11 +71,17 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     dir_idx = next(
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
-    plan = await pool.explain(dir_q, pg.ExplainOptions(disable_seqscan=True))
+    plan = await pool.explain(
+        dir_q, pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True)
+    )
     plan.assert_no_seq_scan()
     plan.assert_uses_index(dir_idx)
-    print(f"planner index verified: {dir_idx in plan.summary()}")
-    # => planner index verified: True
+    plan.assert_no_temp_spill()
+    assert plan.execution_time_ms is not None and plan.shared_hit_blocks is not None
+    print(plan.format_structure())
+    # => Limit
+    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest
+    # =>        index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '0'::bigint))
 
     # 4. Generate a deterministic pure-Rust SVG ERD straight from your Python models.
     svg = pg.to_svg_erd(*ACT1_TABLES)

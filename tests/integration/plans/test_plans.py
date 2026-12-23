@@ -5,25 +5,31 @@ Behavioral integration tests stay clean of `EXPLAIN` noise; structural planner g
 STI/CTI plans) are snapshot-pinned here under `disable_seqscan=True`.
 """
 
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
+    ACT1_TABLES,
     CardPayment,
     CleaningTask,
     DoorEvent,
     Dormitory,
+    FrontDeskNote,
     Guest,
     Region,
     Room,
     RoomAssignment,
     RoomCategory,
     RoomCategoryType,
+    Species,
     SpeciesType,
+    StageGuestFeed,
 )
 from tests.test_support.factories import DormSeededEnv
 
@@ -170,4 +176,174 @@ async def test_door_event_partition_pruning(pg_db: TestDB, pg_snapshot: Any) -> 
     assert "door_event_2026_05" in text
     assert "door_event_2026_06" not in text
     assert "door_event_default" not in text
+    assert plan == pg_snapshot
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _RoomBrief:
+    number: str
+    floor: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _DormWithRooms:
+    code: str
+    rooms: list[_RoomBrief]
+
+
+@pytest.mark.pg("==19")
+async def test_select_include_lateral_uses_child_fk_index(
+    dorm_seeded: DormSeededEnv, pg_snapshot: Any
+) -> None:
+    q = (
+        pg.select(Dormitory)
+        .include(Room, alias="rooms", order_by=Room.number.asc())
+        .where(Dormitory.code == "LIS")
+        .into(_DormWithRooms)
+    )
+    plan = await dorm_seeded.pool.explain(q, pg.ExplainOptions(disable_seqscan=True))
+    plan.assert_no_seq_scan()
+    assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==19")
+async def test_in_any_array_uses_unique_btree_index(
+    dorm_seeded: DormSeededEnv, pg_snapshot: Any
+) -> None:
+    q = pg.select(Guest).where(Guest.email.in_any(["jumbo@savanna.org", "bram@tundra.org"]))
+    plan = await dorm_seeded.pool.explain(q, pg.ExplainOptions(disable_seqscan=True))
+    plan.assert_no_seq_scan()
+    assert any(idx.startswith("uq__guest__email__") for idx in plan.index_names)
+    assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==19")
+async def test_covering_index_uses_index_only_scan(
+    dorm_seeded: DormSeededEnv, pg_snapshot: Any
+) -> None:
+    dir_idx = next(
+        i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
+    )
+    q = (
+        pg.select(Guest)
+        .columns(Guest.last_name, Guest.guest_id)
+        .where(pg.tuple_(Guest.last_name, Guest.guest_id) > ("Kalahari", 0))
+        .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .limit(5)
+    )
+    plan = await dorm_seeded.pool.explain(q, pg.ExplainOptions(disable_seqscan=True))
+    plan.assert_no_seq_scan()
+    plan.assert_index_only_scan(dir_idx)
+    assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==19")
+async def test_rls_scoped_query_uses_tenant_index(pg_db: TestDB, pg_snapshot: Any) -> None:
+    await pg_db.create_all(*ACT1_TABLES, FrontDeskNote)
+    lis = await pg_db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS",
+                name="Lisbon Dorm",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory)
+    )
+    await pg_db.execute(
+        pg.insert(FrontDeskNote).values(
+            FrontDeskNote(dormitory_id=lis.dormitory_id, message="Extra peanuts")
+        )
+    )
+    dorm_setting = pg.setting("app.dormitory_id", int)
+    tenant_pred = FrontDeskNote.dormitory_id == dorm_setting.current()
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.EnableRls(table=FrontDeskNote, force=True),
+        pgm.CreatePolicy(
+            table=FrontDeskNote,
+            name="dorm_isolation",
+            cmd=pgm.enums.PolicyCmd.ALL,
+            using=tenant_pred,
+            with_check=tenant_pred,
+        ),
+        schema=FrontDeskNote.__pg_schema__ or "public",
+    )
+    fk_idx = next(
+        i.name for i in FrontDeskNote.__pg_resolved_indexes__ if i.columns[0] == "dormitory_id"
+    )
+    plan = await pg_db.explain(
+        pg.select(FrontDeskNote),
+        pg.ExplainOptions(
+            disable_seqscan=True,
+            role=pg.Role("pgdorm_rls_user"),
+            local_settings={dorm_setting: lis.dormitory_id},
+        ),
+    )
+    plan.assert_no_seq_scan()
+    plan.assert_uses_index(fk_idx)
+    assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==19")
+async def test_merge_with_indexed_temp_staging_uses_target_unique_index(
+    pg_db: TestDB, pg_snapshot: Any
+) -> None:
+    await pg_db.create_all(*ACT1_TABLES)
+    await pg_db.execute(
+        pg.insert(Guest).values(
+            Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Kalahari")
+        )
+    )
+    merge_stmt = (
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(last_name=StageGuestFeed.last_name)
+        .when_not_matched_insert(by_name=True)
+    )
+    async with pg_db.transaction() as tx:
+        await tx.stage(
+            StageGuestFeed,
+            [
+                StageGuestFeed(
+                    email="jumbo@savanna.org",
+                    first_name="Jumbo",
+                    last_name="Kalahari-Updated",
+                    species_type_id=Species.SAVANNA,
+                )
+            ],
+            pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
+        )
+        plan = await tx.explain(merge_stmt, pg.ExplainOptions(disable_seqscan=True))
+    assert any(idx.startswith("uq__guest__email__") for idx in plan.index_names)
+    assert plan.root.node_type == "ModifyTable"
+    assert plan.root.operation == "Merge"
+    assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==19")
+async def test_explain_analyze_buffers_metrics_and_no_temp_spill(
+    dorm_seeded: DormSeededEnv, pg_snapshot: Any
+) -> None:
+    q = pg.select(Guest).where(Guest.email == "jumbo@savanna.org")
+    plan = await dorm_seeded.pool.explain(
+        q, pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True)
+    )
+    plan.assert_no_seq_scan()
+    plan.assert_no_temp_spill()
+    assert plan.planning_time_ms is not None
+    assert plan.planning_time_ms >= 0.0
+    assert plan.execution_time_ms is not None
+    assert plan.execution_time_ms >= 0.0
+    assert plan.actual_rows == 1.0
+    assert plan.shared_hit_blocks is not None
+    assert plan.shared_hit_blocks >= 0
+    assert plan.shared_read_blocks is not None
+    assert plan.shared_read_blocks >= 0
+    # Timing/buffer counters stay out of format_structure() so snapshots remain deterministic.
     assert plan == pg_snapshot

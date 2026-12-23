@@ -62,7 +62,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/testing_your_app.py:139 (verify_testing_toolkit) ══
+-- ══ query 4 · examples/testing_your_app.py:145 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -73,7 +73,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 5 · examples/testing_your_app.py:147 (verify_testing_toolkit) ══
+-- ══ query 5 · examples/testing_your_app.py:153 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -85,7 +85,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 6 · examples/testing_your_app.py:148 (verify_testing_toolkit) ══
+-- ══ query 6 · examples/testing_your_app.py:154 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:

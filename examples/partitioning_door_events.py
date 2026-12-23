@@ -119,11 +119,16 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
 
     # Inspect EXPLAIN to prove May was pruned and only June was scanned.
     plan = await pool.explain(june_q)
-    plan_text = plan.summary()
-    pruned_may = "door_event_2026_05" not in plan_text
-    hit_june = "door_event_2026_06" in plan_text
-    print(f"EXPLAIN pruned May={pruned_may}, scanned June={hit_june}")
-    # => EXPLAIN pruned May=True, scanned June=True
+    structure = plan.format_structure()
+    assert "door_event_2026_05" not in structure
+    assert "door_event_2026_06" in structure
+    for line in structure.splitlines():
+        if not line.lstrip().startswith(("recheck_cond:", "index_cond:")):
+            print(line)
+    # => Sort
+    # =>   sort_key: [door_event.scanned_at]
+    # =>   -> [Outer] Bitmap Heap Scan on door_event_2026_06
+    # =>     -> [Outer] Bitmap Index Scan using door_event_2026_06_pkey
 
 
 async def night_auditor_reads_the_catch_all(pool: pg.Pool) -> None:

@@ -1186,14 +1186,26 @@ class ExplainPlan:
     def index_names(self) -> list[str]: ...
     @property
     def total_cost(self) -> float: ...
+    @property
+    def actual_rows(self) -> float | None: ...
+    @property
+    def shared_hit_blocks(self) -> int | None: ...
+    @property
+    def shared_read_blocks(self) -> int | None: ...
+    @property
+    def temp_read_blocks(self) -> int | None: ...
+    @property
+    def temp_written_blocks(self) -> int | None: ...
     def summary(self) -> str: ...
     def assert_no_seq_scan(self, *, except_tables: Iterable[type[Table]] = ()) -> None: ...
     def assert_uses_index(self, index_name: str) -> None: ...
+    def assert_index_only_scan(self, index_name: str) -> None: ...
+    def assert_no_temp_spill(self) -> None: ...
     def format_structure(self) -> str: ...
 ```
 <!-- /dorm:sig -->
 
-Parsed PostgreSQL `EXPLAIN (FORMAT JSON)` plan returned by `Pool.explain(...)`. See [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).
+Parsed PostgreSQL `EXPLAIN (FORMAT JSON)` plan returned by `Pool.explain(...)`, `ReadPool.explain(...)`, `Transaction.explain(...)`, and `ScopedPool.explain(...)`. Exposes structural plan assertions (`assert_no_seq_scan`, `assert_uses_index`, `assert_index_only_scan`), a cost- and timing-free `format_structure()` tree for Syrupy snapshots, and optional runtime timing/buffer counters (`planning_time_ms`, `execution_time_ms`, `actual_rows`, `shared_hit_blocks`, `shared_read_blocks`, `temp_read_blocks`, `temp_written_blocks`, `assert_no_temp_spill()`) when run with `ExplainOptions(analyze=True, buffers=True)`. See [Planner Guardrails](../guide/house-rules-and-errors.md#planner-guardrails-poolexplain) and [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).
 
 ### `PlanNode` {#PlanNode}
 
@@ -1209,6 +1221,16 @@ class PlanNode:
     scan_direction: str | None = None
     parent_relationship: str | None = None
     total_cost: float = 0.0
+    plan_rows: int | None = None
+    actual_rows: float | None = None
+    actual_loops: int | None = None
+    actual_total_time_ms: float | None = None
+    rows_removed_by_filter: int | None = None
+    heap_fetches: int | None = None
+    shared_hit_blocks: int | None = None
+    shared_read_blocks: int | None = None
+    temp_read_blocks: int | None = None
+    temp_written_blocks: int | None = None
     sort_key: tuple[str, ...] = ()
     index_cond: str | None = None
     recheck_cond: str | None = None
@@ -1220,7 +1242,7 @@ class PlanNode:
 ```
 <!-- /dorm:sig -->
 
-Typed node in an `ExplainPlan` tree.
+Typed node in an `ExplainPlan` tree, including optional `ANALYZE` / `BUFFERS` metrics (`plan_rows`, `actual_rows`, `actual_loops`, `actual_total_time_ms`, `rows_removed_by_filter`, `heap_fetches`, `shared_hit_blocks`, `shared_read_blocks`, `temp_read_blocks`, `temp_written_blocks`).
 
 ### `Trace` {#Trace}
 

@@ -33,7 +33,23 @@ def _opt_str(raw: Mapping[str, JsonValue], key: str) -> str | None:
 
 def _float_val(raw: Mapping[str, JsonValue], key: str) -> float:
     val = raw.get(key)
-    return float(val) if isinstance(val, (int, float)) else 0.0
+    return float(val) if isinstance(val, (int, float)) and not isinstance(val, bool) else 0.0
+
+
+def _opt_float(raw: Mapping[str, JsonValue], key: str) -> float | None:
+    val = raw.get(key)
+    return float(val) if isinstance(val, (int, float)) and not isinstance(val, bool) else None
+
+
+def _opt_int(raw: Mapping[str, JsonValue], key: str) -> int | None:
+    val = raw.get(key)
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, float) and val.is_integer():
+        return int(val)
+    return None
 
 
 def _str_tuple(raw: Mapping[str, JsonValue], key: str) -> tuple[str, ...]:
@@ -106,6 +122,16 @@ class PlanNode:
     scan_direction: str | None = None
     parent_relationship: str | None = None
     total_cost: float = 0.0
+    plan_rows: int | None = None
+    actual_rows: float | None = None
+    actual_loops: int | None = None
+    actual_total_time_ms: float | None = None
+    rows_removed_by_filter: int | None = None
+    heap_fetches: int | None = None
+    shared_hit_blocks: int | None = None
+    shared_read_blocks: int | None = None
+    temp_read_blocks: int | None = None
+    temp_written_blocks: int | None = None
     sort_key: tuple[str, ...] = ()
     index_cond: str | None = None
     recheck_cond: str | None = None
@@ -126,6 +152,16 @@ class PlanNode:
             scan_direction=_opt_str(raw, "Scan Direction"),
             parent_relationship=_opt_str(raw, "Parent Relationship"),
             total_cost=_float_val(raw, "Total Cost"),
+            plan_rows=_opt_int(raw, "Plan Rows"),
+            actual_rows=_opt_float(raw, "Actual Rows"),
+            actual_loops=_opt_int(raw, "Actual Loops"),
+            actual_total_time_ms=_opt_float(raw, "Actual Total Time"),
+            rows_removed_by_filter=_opt_int(raw, "Rows Removed by Filter"),
+            heap_fetches=_opt_int(raw, "Heap Fetches"),
+            shared_hit_blocks=_opt_int(raw, "Shared Hit Blocks"),
+            shared_read_blocks=_opt_int(raw, "Shared Read Blocks"),
+            temp_read_blocks=_opt_int(raw, "Temp Read Blocks"),
+            temp_written_blocks=_opt_int(raw, "Temp Written Blocks"),
             sort_key=_str_tuple(raw, "Sort Key"),
             index_cond=_opt_str(raw, "Index Cond"),
             recheck_cond=_opt_str(raw, "Recheck Cond"),
@@ -264,7 +300,7 @@ def _render_plan_node(node: PlanNode, depth: int) -> list[str]:
 
 
 class ExplainPlan:
-    __slots__ = ("raw_json", "root", "sql")
+    __slots__ = ("execution_time_ms", "planning_time_ms", "raw_json", "root", "sql")
 
     def __init__(self, sql: str, raw_json: str) -> None:
         self.sql = sql
@@ -273,11 +309,13 @@ class ExplainPlan:
         if (
             not isinstance(parsed, list)
             or not parsed
-            or not isinstance(parsed[0], Mapping)
-            or not isinstance(plan_node := parsed[0].get("Plan"), Mapping)
+            or not isinstance(top := parsed[0], Mapping)
+            or not isinstance(plan_node := top.get("Plan"), Mapping)
         ):
             raise ValueError("Invalid EXPLAIN (FORMAT JSON) payload")
         self.root: PlanNode = PlanNode.from_raw(plan_node)
+        self.planning_time_ms: float | None = _opt_float(top, "Planning Time")
+        self.execution_time_ms: float | None = _opt_float(top, "Execution Time")
 
     def _walk(self, node: PlanNode | None = None) -> list[PlanNode]:
         cur = self.root if node is None else node
@@ -294,6 +332,26 @@ class ExplainPlan:
     @property
     def total_cost(self) -> float:
         return self.root.total_cost
+
+    @property
+    def actual_rows(self) -> float | None:
+        return self.root.actual_rows
+
+    @property
+    def shared_hit_blocks(self) -> int | None:
+        return self.root.shared_hit_blocks
+
+    @property
+    def shared_read_blocks(self) -> int | None:
+        return self.root.shared_read_blocks
+
+    @property
+    def temp_read_blocks(self) -> int | None:
+        return self.root.temp_read_blocks
+
+    @property
+    def temp_written_blocks(self) -> int | None:
+        return self.root.temp_written_blocks
 
     def summary(self) -> str:
         return " -> ".join(
@@ -323,6 +381,36 @@ class ExplainPlan:
             msg = (
                 f"Expected index {index_name!r} to be used, got {self.index_names!r}\n"
                 f"SQL: {self.sql}\nPlan: {self.summary()}"
+            )
+            raise AssertionError(msg)
+
+    def assert_index_only_scan(self, index_name: str) -> None:
+        if not any(
+            n.node_type == "Index Only Scan" and n.index_name == index_name for n in self._walk()
+        ):
+            msg = (
+                f"Expected Index Only Scan using {index_name!r}, got {self.summary()}\n"
+                f"SQL: {self.sql}"
+            )
+            raise AssertionError(msg)
+
+    def assert_no_temp_spill(self) -> None:
+        nodes = self._walk()
+        if all(n.temp_read_blocks is None and n.temp_written_blocks is None for n in nodes):
+            msg = (
+                "assert_no_temp_spill() requires buffer counters; run "
+                "explain(..., ExplainOptions(analyze=True, buffers=True))"
+            )
+            raise ValueError(msg)
+        spilled = [
+            f"{n.node_type}(read={n.temp_read_blocks or 0}, written={n.temp_written_blocks or 0})"
+            for n in nodes
+            if (n.temp_read_blocks or 0) > 0 or (n.temp_written_blocks or 0) > 0
+        ]
+        if spilled:
+            msg = (
+                f"Unexpected temp disk spill in {', '.join(spilled)} for SQL:\n"
+                f"  {self.sql}\nPlan: {self.summary()}"
             )
             raise AssertionError(msg)
 

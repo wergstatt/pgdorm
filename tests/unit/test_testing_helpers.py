@@ -210,6 +210,91 @@ def test_explain_plan_structure_summary_and_snapshot_serializer() -> None:
     minimal = pgt.ExplainPlan("SELECT 1", '[{"Plan": {"Node Type": "Result", "Plans": ["skip"]}}]')
     assert minimal.total_cost == 0.0
     assert minimal.root.plans == ()
+    assert minimal.planning_time_ms is None
+    assert minimal.execution_time_ms is None
+    assert minimal.actual_rows is None
+    assert minimal.shared_hit_blocks is None
+    assert minimal.shared_read_blocks is None
+    assert minimal.temp_read_blocks is None
+    assert minimal.temp_written_blocks is None
+    with pytest.raises(ValueError, match="requires buffer counters"):
+        minimal.assert_no_temp_spill()
+    with pytest.raises(AssertionError, match="Index Only Scan"):
+        minimal.assert_index_only_scan("ix__sample__code")
+
+    analyzed = pgt.ExplainPlan(
+        "SELECT code, label FROM item WHERE code = $1",
+        json.dumps(
+            [
+                {
+                    "Planning Time": 0.14,
+                    "Execution Time": 0.03,
+                    "Plan": {
+                        "Node Type": "Index Only Scan",
+                        "Relation Name": "item",
+                        "Index Name": "ix__item__code__cov",
+                        "Total Cost": 4.2,
+                        "Plan Rows": 1,
+                        "Actual Rows": 1.0,
+                        "Actual Loops": 1,
+                        "Actual Total Time": 0.02,
+                        "Rows Removed by Filter": 0.0,
+                        "Heap Fetches": 0,
+                        "Shared Hit Blocks": 3,
+                        "Shared Read Blocks": 0,
+                        "Temp Read Blocks": 0,
+                        "Temp Written Blocks": 0,
+                        "Index Cond": "(code = 'C5'::text)",
+                    },
+                }
+            ]
+        ),
+    )
+    assert analyzed.planning_time_ms == 0.14
+    assert analyzed.execution_time_ms == 0.03
+    assert analyzed.actual_rows == 1.0
+    assert analyzed.shared_hit_blocks == 3
+    assert analyzed.shared_read_blocks == 0
+    assert analyzed.temp_read_blocks == 0
+    assert analyzed.temp_written_blocks == 0
+    assert analyzed.root.plan_rows == 1
+    assert analyzed.root.actual_loops == 1
+    assert analyzed.root.actual_total_time_ms == 0.02
+    assert analyzed.root.rows_removed_by_filter == 0
+    assert analyzed.root.heap_fetches == 0
+    analyzed.assert_index_only_scan("ix__item__code__cov")
+    analyzed.assert_no_temp_spill()
+    # format_structure() stays strictly timing- and buffer-free for deterministic snapshots.
+    assert "0.14" not in analyzed.format_structure()
+    assert "Shared Hit" not in analyzed.format_structure()
+
+    spilled = pgt.ExplainPlan(
+        "SELECT * FROM item ORDER BY label",
+        json.dumps(
+            [
+                {
+                    "Plan": {
+                        "Node Type": "Sort",
+                        "Temp Read Blocks": 4,
+                        "Temp Written Blocks": 8,
+                        "Total Cost": 99.0,
+                    }
+                }
+            ]
+        ),
+    )
+    with pytest.raises(AssertionError, match=r"Sort\(read=4, written=8\)"):
+        spilled.assert_no_temp_spill()
+
+    # Boolean JSON values must never be coerced into int/float metrics.
+    weird = pgt.ExplainPlan(
+        "SELECT 1",
+        '[{"Plan": {"Node Type": "Result", "Total Cost": true, '
+        '"Plan Rows": true, "Actual Rows": false}}]',
+    )
+    assert weird.total_cost == 0.0
+    assert weird.root.plan_rows is None
+    assert weird.actual_rows is None
 
 
 def test_postgres_container_helper_and_lazy_import(monkeypatch: pytest.MonkeyPatch) -> None:

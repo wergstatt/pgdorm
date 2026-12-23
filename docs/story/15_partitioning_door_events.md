@@ -154,7 +154,7 @@ async def setup_partitions_and_events(
 Let's query June scans and inspect the live PostgreSQL plan to confirm May is never even touched:
 
 <!-- dorm:code partitioning_door_events#verify_partition_pruning -->
-```python title="examples/partitioning_door_events.py · verify_partition_pruning" hl_lines="14 22"
+```python title="examples/partitioning_door_events.py · verify_partition_pruning" hl_lines="14 24 25 26 27"
 async def verify_partition_pruning(pool: pg.Pool) -> None:
     # Query only June door events so PostgreSQL prunes the May partition at plan time.
     june_q = (
@@ -172,18 +172,23 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
 
     # Inspect EXPLAIN to prove May was pruned and only June was scanned.
     plan = await pool.explain(june_q)
-    plan_text = plan.summary()
-    pruned_may = "door_event_2026_05" not in plan_text
-    hit_june = "door_event_2026_06" in plan_text
-    print(f"EXPLAIN pruned May={pruned_may}, scanned June={hit_june}")
-    # => EXPLAIN pruned May=True, scanned June=True
+    structure = plan.format_structure()
+    assert "door_event_2026_05" not in structure
+    assert "door_event_2026_06" in structure
+    for line in structure.splitlines():
+        if not line.lstrip().startswith(("recheck_cond:", "index_cond:")):
+            print(line)
+    # => Sort
+    # =>   sort_key: [door_event.scanned_at]
+    # =>   -> [Outer] Bitmap Heap Scan on door_event_2026_06
+    # =>     -> [Outer] Bitmap Index Scan using door_event_2026_06_pkey
 ```
 <!-- /dorm:code -->
 
 **What just happened**
 
 - The half-open timestamp range `[2026-06-01, 2026-07-01)` matches `door_event_2026_06` exactly.
-- `pool.explain(june_q)` proves `door_event_2026_05` is pruned out of the execution plan completely (`pruned May=True, scanned June=True`).
+- `pool.explain(june_q).format_structure()` renders the live cost-free execution plan and proves `door_event_2026_05` and `door_event_default` are pruned out completely — only `door_event_2026_06` is scanned.
 - When May ages out next year, retiring a million rows is a single metadata-only `DROP TABLE door_event_2026_05` (or `DETACH PARTITION CONCURRENTLY`) — zero bloat, zero vacuum storm.
 
 > [!TIP]

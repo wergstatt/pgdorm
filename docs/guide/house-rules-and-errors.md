@@ -10,6 +10,7 @@
 | :--- | :--- | :--- | :--- |
 | `SchemaLintError` | Class definition / `Registry.freeze()` | Missing `schema=`, `name="..."`, `id` PK, missing `*Type` suffix, non-`IMMUTABLE` expression | [SchemaLintError](#schemalinterror) |
 | `JoinLintError` | Query build (`select().join(...)`) | Multiple FKs between two tables, unindexed FK, violated `require_using=True` | [JoinLintError](#joinlinterror) |
+| `ExplainPlan` assertions | `pool.explain()` in CI | Unexpected `Seq Scan`, missed index / `Index Only Scan`, or temp disk spill | [Planner Guardrails](#planner-guardrails-poolexplain) |
 | `UnsafeDmlError` | Query build (`update()` / `delete()`) | `UPDATE` or `DELETE` without `.where(...)` | [UnsafeDmlError](#unsafedmlerror) |
 | `QueryBuildError` | Query build | Writable CTE missing `.returning(...)`, invalid `GROUP BY` / window / expression | [QueryBuildError](#querybuilderror) |
 | `NoResultError` / `MultipleResultsError` | Wire execution (`.one()`, `.one_or_none()`) | Expected 1 row, got 0 or >1 | [Result Cardinality Errors](#noresulterror-multipleresultserror) |
@@ -245,6 +246,46 @@ q = (
 ### 3. `require_using=True` violated
 
 When `require_using=True` is set on a join, both sides must share the exact `<table_name>_id` column name so PostgreSQL can emit `JOIN ... USING (...)`. For role-named FKs (like `approved_by_guest_id`), omit `require_using=True` and pass `on=...`.
+
+---
+
+## Planner Guardrails (`pool.explain()`)
+
+Compile-time checks like `JoinLintError` catch missing FK indexes before SQL leaves Python; `pool.explain()` closes the loop by verifying what **PostgreSQL's planner** actually chooses for a query — including index scans, covering `Index Only Scan`s, partition pruning, RLS predicate pushdown, and disk-spill budgets.
+
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#house_rules_explain_guardrails title="test_plans.py · pool.explain(..., analyze=True, buffers=True)" -->
+```python title="test_plans.py · pool.explain(..., analyze=True, buffers=True)" hl_lines="11 12 13"
+plan = await pool.explain(
+    lookup,
+    pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True),
+)
+plan.assert_no_seq_scan()
+plan.assert_index_only_scan(dir_idx)
+plan.assert_no_temp_spill()
+assert plan.execution_time_ms is not None
+assert plan.shared_hit_blocks is not None
+print(plan.format_structure())
+# => Limit
+# =>   -> [Outer] Index Only Scan using ix__guest__last_name__guest_id__hlopfa on guest
+# =>        index_cond: (ROW(last_name, guest_id) > ROW('Name02'::text, '0'::bigint))
+```
+<!-- /dorm:test-code -->
+
+| Check / Metric | Requires | What it guarantees |
+| :--- | :--- | :--- |
+| `plan.assert_no_seq_scan(except_tables=...)` | default (`disable_seqscan=True`) | Fails if any non-exempt table falls back to a `Seq Scan`. |
+| `plan.assert_uses_index(index_name)` | default (`disable_seqscan=True`) | Fails unless PostgreSQL's plan actually uses the named index. |
+| `plan.assert_index_only_scan(index_name)` | default (`disable_seqscan=True`) | Fails unless a covering `INCLUDE` index satisfies the query via `Index Only Scan`. |
+| `plan.assert_no_temp_spill()` | `analyze=True, buffers=True` | Fails if any sort, hash, or materialization node spills to temporary disk blocks. |
+| `plan.format_structure()` | default or `analyze=True` | Renders a deterministic, **cost- and timing-free** plan tree for readable diffs and Syrupy `.ambr` snapshots. |
+| `plan.planning_time_ms`, `execution_time_ms`, `actual_rows`, `shared_hit_blocks`, `shared_read_blocks`, `temp_written_blocks` | `analyze=True, buffers=True` | Typed runtime timing and buffer counters (`PlanNode` also exposes per-node `plan_rows`, `actual_loops`, `rows_removed_by_filter`, and `heap_fetches`). |
+
+### Curated plan pinning vs. blanket snapshots
+
+`pgdorm.testing.make_syrupy_extension()` serializes `ExplainPlan` directly into cost-free `.ambr` snapshots (`assert plan == pg_snapshot`), while keeping runtime timing and buffer metrics out of `format_structure()`.
+
+- **Pin curated, architecturally critical plans** in a dedicated suite (keyset pagination, covering `Index Only Scan`, partition pruning, RLS tenant pushdown, lateral `.include()`, `= ANY($1)`, and staged `MERGE`) — alongside explicit `assert_uses_index(...)` / `assert_no_seq_scan()` assertions so intent stays obvious in review.
+- **Avoid blanket-snapshotting every toy test:** unlike wire SQL (which is deterministic from the compiler), planner choices vary across PostgreSQL majors and tiny 1-page tables. Pair `ExplainOptions(disable_seqscan=True)` with curated snapshots pinned to one CI server major; see [Chapter 9 — Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md) and [Chapter 20 — Testing Your App](../story/20_testing_your_app.md).
 
 ---
 

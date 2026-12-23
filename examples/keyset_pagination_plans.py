@@ -66,9 +66,12 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
     plan = await pool.explain(page2_q, pg.ExplainOptions(disable_seqscan=True))
+    plan.assert_no_seq_scan()
     plan.assert_uses_index(dir_idx)
-    print(f"keyset query hit composite index: {dir_idx in plan.summary()}")
-    # => keyset query hit composite index: True
+    print(plan.format_structure())
+    # => Limit
+    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest
+    # =>        index_cond: (ROW(last_name, guest_id) > ROW('Celesteville'::text, '5'::bigint))
 
 
 async def nested_rooms_with_include(pool: pg.Pool) -> None:

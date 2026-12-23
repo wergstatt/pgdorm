@@ -7,6 +7,7 @@ import os
 # --- /doc:quickstart_app ---
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from typing import Annotated
 from uuid import uuid4
 
@@ -495,74 +496,146 @@ async def test_home_sql_branch_coverage_showcase(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Verify the Home hero SQL AST branch coverage snippet live against PostgreSQL."""
-
-    class Room(pg.Table, schema="public"):
-        room_id: pg.Col[int] = pg.pk()
-        code: pg.Col[str] = pg.col(unique=True)
-
-    class Guest(pg.Table, schema="public"):
-        guest_id: pg.Col[int] = pg.pk()
-        email: pg.Col[str] = pg.col(unique=True)
-        points: pg.Col[int] = pg.col()
-        room_id: pg.Col[int | None] = pg.fk(Room.room_id, on_delete=pg.enums.OnDelete.SET_NULL)
+    Guest = DormGuest
+    GuestReview = DormGuestReview
 
     pool: pg.Pool = pg_db
-    await pool.create_all(pg.Registry(Room, Guest))
-    room_402 = await pool.one(pg.insert(Room).values(Room(code="402")).returning(Room))
+    await pool.create_all(*ACT1_TABLES, GuestReview)
+    ada = await pool.one(
+        pg.insert(Guest)
+        .values(
+            Guest(
+                email="ada@lisbon.pt",
+                first_name="Ada",
+                last_name="Lisbon",
+                peanut_points=80,
+            )
+        )
+        .returning(Guest)
+    )
     await pool.execute(
-        pg.insert(Guest).values(Guest(email="ada@lisbon.pt", points=80, room_id=room_402.room_id))
+        pg.insert(GuestReview).values(
+            GuestReview(
+                guest_id=ada.guest_id,
+                title="Great stay",
+                body="Warm floor",
+                score=Decimal("5.0"),
+            )
+        )
     )
 
     # --- doc:home_sql_cov_showcase ---
-    # 1 VIP in Room 402 → 100% Python coverage, yet half the SQL never ran:
-    tier = pg.case((Guest.points >= 50, pg.lit("vip")), else_=pg.lit("std"))
+    # 1 VIP with a review → 100% Python coverage, yet half the SQL never ran:
+    tier = pg.case((Guest.peanut_points >= 50, pg.lit("vip")), else_=pg.lit("std"))
     query = (
         pg.select(Guest)
-        .left_join(Room)
-        .columns(Guest.email, tier, pg.coalesce(Room.code, pg.lit("lobby")))
-        .where(Guest.points >= 10)
+        .left_join(GuestReview)
+        .columns(Guest.email, tier, pg.coalesce(GuestReview.title, pg.lit("none")))
+        .where(Guest.peanut_points >= 10)
     )
 
     with sql_coverage() as cov:
-        rows = await pool.all(query)  # [('ada@lisbon.pt', 'vip', '402')]
+        rows = await pool.all(query)  # [('ada@lisbon.pt', 'vip', 'Great stay')]
 
     q = cov.report().queries[0]
     print(f"SQL: {q.covered_count}/{q.total_count} ({q.coverage_pct:.0f}%)")
     # => SQL: 4/8 (50%)
     for b in q.missed_branches:
         print(f"  MISS {b.kind}:{b.outcome} — {b.sql_fragment}")
-        # =>   MISS join_match:unmatched — LEFT JOIN room
-        # =>   MISS where_predicate:false — guest.points >= $1
+        # =>   MISS join_match:unmatched — LEFT JOIN guest_review
+        # =>   MISS where_predicate:false — guest.peanut_points >= $1
         # =>   MISS case_arm:else — ELSE $1
         # =>   MISS coalesce_arg:arg[1] — $1
     # --- /doc:home_sql_cov_showcase ---
 
-    assert rows == [("ada@lisbon.pt", "vip", "402")]
+    assert rows == [("ada@lisbon.pt", "vip", "Great stay")]
     captured = capsys.readouterr().out.splitlines()
     assert captured == [
         "SQL: 4/8 (50%)",
-        "  MISS join_match:unmatched — LEFT JOIN room",
-        "  MISS where_predicate:false — guest.points >= $1",
+        "  MISS join_match:unmatched — LEFT JOIN guest_review",
+        "  MISS where_predicate:false — guest.peanut_points >= $1",
         "  MISS case_arm:else — ELSE $1",
         "  MISS coalesce_arg:arg[1] — $1",
     ]
     with pytest.raises(AssertionError, match=r"50\.0% \(4/8\)"):
         assert_sql_cov(cov.report(), fail_under=100.0)
 
-    # Adding an unassigned non-VIP guest and a filtered-out guest proves 8/8 (100%).
+    # Adding an unreviewed non-VIP guest and a filtered-out guest proves 8/8 (100%).
     await pool.execute(
         pg.insert_many(
             Guest,
             [
-                Guest(email="ben@porto.pt", points=20, room_id=None),
-                Guest(email="hold@faro.pt", points=0, room_id=None),
+                Guest(
+                    email="ben@porto.pt",
+                    first_name="Ben",
+                    last_name="Porto",
+                    peanut_points=20,
+                ),
+                Guest(
+                    email="hold@faro.pt",
+                    first_name="Hold",
+                    last_name="Faro",
+                    peanut_points=0,
+                ),
             ],
         )
     )
     with sql_coverage() as cov_full:
         full_rows = await pool.all(query)
     assert sorted(full_rows) == [
-        ("ada@lisbon.pt", "vip", "402"),
-        ("ben@porto.pt", "std", "lobby"),
+        ("ada@lisbon.pt", "vip", "Great stay"),
+        ("ben@porto.pt", "std", "none"),
     ]
     assert_sql_cov(cov_full.report(), fail_under=100.0)
+
+
+async def test_house_rules_explain_guardrails_snippet(
+    pg_db: TestDB,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify the Planner Guardrails snippet in docs/guide/house-rules-and-errors.md live on PG."""
+    Guest = DormGuest
+    pool: pg.Pool = pg_db
+    await pool.create_all(*ACT1_TABLES)
+    await pool.execute(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(email=f"g{i}@dorm.pt", first_name="G", last_name=f"Name{i:02d}")
+                for i in range(10)
+            ],
+        )
+    )
+    dir_idx = next(
+        i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
+    )
+    lookup = (
+        pg.select(Guest)
+        .columns(Guest.last_name, Guest.guest_id)
+        .where(pg.tuple_(Guest.last_name, Guest.guest_id) > ("Name02", 0))
+        .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .limit(5)
+    )
+
+    # --- doc:house_rules_explain_guardrails ---
+    plan = await pool.explain(
+        lookup,
+        pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True),
+    )
+    plan.assert_no_seq_scan()
+    plan.assert_index_only_scan(dir_idx)
+    plan.assert_no_temp_spill()
+    assert plan.execution_time_ms is not None
+    assert plan.shared_hit_blocks is not None
+    print(plan.format_structure())
+    # => Limit
+    # =>   -> [Outer] Index Only Scan using ix__guest__last_name__guest_id__hlopfa on guest
+    # =>        index_cond: (ROW(last_name, guest_id) > ROW('Name02'::text, '0'::bigint))
+    # --- /doc:house_rules_explain_guardrails ---
+
+    captured = capsys.readouterr().out.splitlines()
+    assert captured == [
+        "Limit",
+        f"  -> [Outer] Index Only Scan using {dir_idx} on guest",
+        "       index_cond: (ROW(last_name, guest_id) > ROW('Name02'::text, '0'::bigint))",
+    ]

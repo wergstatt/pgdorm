@@ -1,4 +1,18 @@
 # serializer version: 1
+# name: test_covering_index_uses_index_only_scan
+  ExplainPlan(
+    sql:
+      SELECT last_name, guest_id
+      FROM desk.guest
+      WHERE (last_name, guest_id) > ($1, $2)
+      ORDER BY last_name ASC, guest_id ASC
+      LIMIT $3
+    plan:
+      Limit
+        -> [Outer] Index Only Scan using ix__guest__last_name__guest_id__hlopfa on guest
+             index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '0'::bigint))
+  )
+# ---
 # name: test_door_event_partition_pruning
   ExplainPlan(
     sql:
@@ -10,6 +24,17 @@
         recheck_cond: ((scanned_at >= '2026-05-10 00:00:00+00'::timestamp with time zone) AND (scanned_at < '2026-05-20 00:00:00+00'::timestamp with time zone))
         -> [Outer] Bitmap Index Scan using door_event_2026_05_pkey
              index_cond: ((scanned_at >= '2026-05-10 00:00:00+00'::timestamp with time zone) AND (scanned_at < '2026-05-20 00:00:00+00'::timestamp with time zone))
+  )
+# ---
+# name: test_explain_analyze_buffers_metrics_and_no_temp_spill
+  ExplainPlan(
+    sql:
+      SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
+      FROM desk.guest
+      WHERE email = $1
+    plan:
+      Index Scan using uq__guest__email__euqhjq on guest
+        index_cond: (email = 'jumbo@savanna.org'::text)
   )
 # ---
 # name: test_fk_using_join_uses_auto_fk_index
@@ -29,6 +54,19 @@
                index_cond: (dormitory_id = dormitory.dormitory_id)
   )
 # ---
+# name: test_in_any_array_uses_unique_btree_index
+  ExplainPlan(
+    sql:
+      SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
+      FROM desk.guest
+      WHERE email = ANY($1)
+    plan:
+      Bitmap Heap Scan on guest
+        recheck_cond: (email = ANY ('{jumbo@savanna.org,bram@tundra.org}'::text[]))
+        -> [Outer] Bitmap Index Scan using uq__guest__email__euqhjq
+             index_cond: (email = ANY ('{jumbo@savanna.org,bram@tundra.org}'::text[]))
+  )
+# ---
 # name: test_keyset_pagination_uses_guest_directory_index
   ExplainPlan(
     sql:
@@ -41,6 +79,25 @@
       Limit
         -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest
              index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '1'::bigint))
+  )
+# ---
+# name: test_merge_with_indexed_temp_staging_uses_target_unique_index
+  ExplainPlan(
+    sql:
+      MERGE INTO desk.guest AS t
+      USING pg_temp.stage_guest_feed AS s
+      ON t.email = s.email
+      WHEN MATCHED THEN
+        UPDATE SET last_name = s.last_name
+      WHEN NOT MATCHED THEN
+        INSERT (email, first_name, last_name, species_type_id, country, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
+        VALUES (s.email, s.first_name, s.last_name, s.species_type_id, s.country, s.loyalty_tier_type_id, s.peanut_points, s.reinforced_floor, s.extra_peanuts, s.mud_bath_access, s.pillow, s.marketing_opt_in)
+    plan:
+      ModifyTable (Merge) on guest
+        -> [Outer] Nested Loop (Left)
+          -> [Outer] Index Scan using idx_stage_guest_feed_email on stage_guest_feed
+          -> [Inner] Index Scan using uq__guest__email__euqhjq on guest
+               index_cond: (email = s.email)
   )
 # ---
 # name: test_mixed_direction_keyset_seek_warm_generic_plan_uses_index_scan
@@ -69,6 +126,42 @@
     plan:
       Index Scan using ix__room__dormitory_id__room_category_type_id__cgjpzw on room
         index_cond: ((dormitory_id = '1'::bigint) AND (room_category_type_id = 3))
+  )
+# ---
+# name: test_rls_scoped_query_uses_tenant_index
+  ExplainPlan(
+    sql:
+      SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
+      FROM ops.front_desk_note
+    plan:
+      Bitmap Heap Scan on front_desk_note
+        recheck_cond: (dormitory_id = (NULLIF(current_setting('app.dormitory_id'::text, true), ''::text))::bigint)
+        -> [Outer] Bitmap Index Scan using ix__front_desk_note__dormitory_id__room_id__bjarny
+             index_cond: (dormitory_id = (NULLIF(current_setting('app.dormitory_id'::text, true), ''::text))::bigint)
+  )
+# ---
+# name: test_select_include_lateral_uses_child_fk_index
+  ExplainPlan(
+    sql:
+      SELECT dormitory.code, _inc_rooms.items
+      FROM core.dormitory
+      CROSS JOIN LATERAL (
+        SELECT coalesce(jsonb_agg(jsonb_build_array(room.number, room.floor) ORDER BY room.number ASC), jsonb_build_array()) AS items
+        FROM ops.room AS room
+        WHERE room.dormitory_id = dormitory.dormitory_id
+      ) AS _inc_rooms
+      WHERE dormitory.code = $1
+    plan:
+      Nested Loop (Inner)
+        -> [Outer] Index Scan using uq__dormitory__code__ivjxbp on dormitory
+             index_cond: ((code)::text = 'LIS'::text)
+        -> [Inner] Aggregate
+          -> [Outer] Sort
+               sort_key: [room.number]
+            -> [Outer] Bitmap Heap Scan on room
+                 recheck_cond: (dormitory_id = dormitory.dormitory_id)
+              -> [Outer] Bitmap Index Scan using uq__room__dormitory_id__number__shlxfd
+                   index_cond: (dormitory_id = dormitory.dormitory_id)
   )
 # ---
 # name: test_sti_and_cti_subtype_plans[cti_cleaning_task]
