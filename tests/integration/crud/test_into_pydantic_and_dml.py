@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
 from typing import Any, NamedTuple, Self, assert_type
 
@@ -8,16 +7,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 import pgdorm as pg
 from pgdorm.query._internal import compile_pydantic_tuple_validator
-from pgdorm.testing import TestDB
+from pgdorm.testing import TestDB, assert_matches, create, make_factory, unordered
 from tests.test_support.dorm import (
     Booking,
     Charge,
-    ChargeKind,
     Dormitory,
     FrontDeskNote,
     Guest,
-    LoyaltyTier,
-    Region,
 )
 
 
@@ -94,75 +90,14 @@ class _DefaultSubsetFallbackBM(BaseModel):
 
 
 async def test_pydantic_tuple_hydration_flat_nested_and_fallbacks(dorm_db: TestDB) -> None:
-    reg = await dorm_db.one(
-        pg.insert(Region).values(Region(code="SAV", name="Savanna")).returning(Region)
+    dorm = await create(dorm_db, Dormitory, name="Baobab Hall")
+    alice, bob = await make_factory(Guest).create_many(
+        dorm_db, [{"first_name": "Alice"}, {"first_name": "Bob"}]
     )
-    dorm = await dorm_db.one(
-        pg.insert(Dormitory)
-        .values(
-            Dormitory(
-                region_id=reg.region_id,
-                code="BAO",
-                name="Baobab Hall",
-                city="Maun",
-                country="BW",
-                timezone="Africa/Gaborone",
-                opened_on=date(2025, 1, 1),
-            )
-        )
-        .returning(Dormitory)
+    stay_paid, stay_unpaid = await make_factory(Booking).create_many(
+        dorm_db, [{"primary_guest": alice}, {"primary_guest": bob}], dormitory=dorm
     )
-    alice, bob = await dorm_db.all(
-        pg.insert_many(
-            Guest,
-            [
-                Guest(
-                    email="alice.tup@savanna.org",
-                    first_name="Alice",
-                    last_name="Savanna",
-                    loyalty_tier_type_id=LoyaltyTier.MATRIARCH,
-                ),
-                Guest(
-                    email="bob.tup@savanna.org",
-                    first_name="Bob",
-                    last_name="Savanna",
-                    loyalty_tier_type_id=LoyaltyTier.CALF,
-                ),
-            ],
-        ).returning(Guest)
-    )
-    stay_paid, stay_unpaid = await dorm_db.all(
-        pg.insert_many(
-            Booking,
-            [
-                Booking(
-                    dormitory_id=dorm.dormitory_id,
-                    primary_guest_id=alice.guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
-                    reference_code="TUP-1",
-                ),
-                Booking(
-                    dormitory_id=dorm.dormitory_id,
-                    primary_guest_id=bob.guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 5), upper=date(2026, 7, 7)),
-                    reference_code="TUP-2",
-                ),
-            ],
-        ).returning(Booking)
-    )
-    charge = await dorm_db.one(
-        pg.insert(Charge)
-        .values(
-            Charge(
-                booking_id=stay_paid.booking_id,
-                charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
-                description="Peanuts",
-                quantity=2,
-                unit_price=Decimal("12.50"),
-            )
-        )
-        .returning(Charge)
-    )
+    charge = await create(dorm_db, Charge, booking=stay_paid, unit_price=Decimal("12.50"))
 
     # 1. Flat .into(PydanticModel) uses compiled tuple SchemaValidator (zero dict / model_validate).
     flat_q = pg.select(Guest).order_by(Guest.guest_id.asc()).into(_GuestTupleBM)
@@ -316,10 +251,15 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
         .returning(pg.merge_action(), Guest.guest_id, Guest.first_name)
         .into(_MergeOutNT)
     )
-    assert sorted((m.merge_action, m.first_name) for m in merged) == [
-        ("INSERT", "Zuri"),
-        ("UPDATE", "Kofi III"),
-    ]
+    assert_matches(
+        merged,
+        unordered(
+            [
+                {"merge_action": "INSERT", "first_name": "Zuri"},
+                {"merge_action": "UPDATE", "first_name": "Kofi III"},
+            ]
+        ),
+    )
 
     merged_tbl = await dorm_db.all(
         pg.merge(Guest)
@@ -335,7 +275,10 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
         .returning(Guest)
         .into(_GuestStrictBM)
     )
-    assert sorted(m.full_name for m in merged_tbl) == ["Amina II Herd", "Boma Herd"]
+    assert_matches(
+        merged_tbl,
+        unordered([{"full_name": "Amina II Herd"}, {"full_name": "Boma Herd"}]),
+    )
 
     # DELETE ... RETURNING Table -> .into(BaseModel) (matching row & 0-row)
     deleted = await dorm_db.one(
@@ -353,24 +296,7 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
     )
 
     # Optimistic-lock table (FrontDeskNote) Returning.into narrows away xmin cleanly.
-    reg = await dorm_db.one(
-        pg.insert(Region).values(Region(code="OLK", name="Lock")).returning(Region)
-    )
-    dorm = await dorm_db.one(
-        pg.insert(Dormitory)
-        .values(
-            Dormitory(
-                region_id=reg.region_id,
-                code="OLK-1",
-                name="Lock Dorm",
-                city="Porto",
-                country="PT",
-                timezone="Europe/Lisbon",
-                opened_on=date(2025, 1, 1),
-            )
-        )
-        .returning(Dormitory)
-    )
+    dorm = await create(dorm_db, Dormitory, code="OLK-1")
 
     class _NoteOut(BaseModel):
         model_config = ConfigDict(extra="forbid")

@@ -8,7 +8,7 @@ from pydantic import BaseModel, computed_field
 
 import pgdorm as pg
 from pgdorm.migrate import AlterColumnType, apply_ddl
-from pgdorm.testing import TestDB
+from pgdorm.testing import TestDB, assert_matches, contains, create, instance_of, is_, make_factory
 from tests.test_support.dorm import (
     BankTransfer,
     Booking,
@@ -25,7 +25,6 @@ from tests.test_support.dorm import (
     Region,
     Room,
     RoomAssignment,
-    RoomCategory,
     RoomCategoryType,
     SpeciesType,
     Task,
@@ -34,128 +33,43 @@ from tests.test_support.dorm import (
 
 
 async def test_nested_table_projections_live(dorm_db: TestDB) -> None:
-    iberia = await dorm_db.one(
-        pg.insert(Region).values(Region(code="IBR", name="Iberia")).returning(Region)
+    dorm = await create(dorm_db, Dormitory, code="LIS-N")
+    room_busy, room_idle = await make_factory(Room).create_many(
+        dorm_db, [{"number": "301"}, {"number": "302"}], dormitory=dorm
     )
-    dorm = await dorm_db.one(
-        pg.insert(Dormitory)
-        .values(
-            Dormitory(
-                region_id=iberia.region_id,
-                code="LIS-N",
-                name="Lisbon Nest",
-                city="Lisbon",
-                country="PT",
-                timezone="Europe/Lisbon",
-                opened_on=date(2025, 1, 1),
-            )
-        )
-        .returning(Dormitory)
+    await create(dorm_db, CleaningTask, room=room_busy, summary="Deep trunk wash", extra_towels=4)
+    jumbo, pip = await make_factory(Guest).create_many(
+        dorm_db, [{"first_name": "Jumbo"}, {"first_name": "Pip"}]
     )
-    room_busy = await dorm_db.one(
-        pg.insert(Room)
-        .values(
-            Room(
-                dormitory_id=dorm.dormitory_id,
-                number="301",
-                floor=3,
-                room_category_type_id=RoomCategory.PENTHOUSE,
-                max_guests=2,
-                max_weight_kg=6000,
-            )
-        )
-        .returning(Room)
+    b1, b2, _b3 = await make_factory(Booking).create_many(
+        dorm_db,
+        [
+            {
+                "primary_guest": jumbo,
+                "stay": pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                "reference_code": "NEST-01",
+            },
+            {"primary_guest": jumbo, "reference_code": "NEST-02"},
+            {"primary_guest": pip, "reference_code": "NEST-03"},
+        ],
+        dormitory=dorm,
     )
-    room_idle = await dorm_db.one(
-        pg.insert(Room)
-        .values(
-            Room(
-                dormitory_id=dorm.dormitory_id,
-                number="302",
-                floor=3,
-                room_category_type_id=RoomCategory.PRIVATE,
-                max_guests=2,
-                max_weight_kg=5000,
-            )
-        )
-        .returning(Room)
+    await create(dorm_db, BookingGuest, booking=b1, guest=pip)
+    await create(
+        dorm_db,
+        RoomAssignment,
+        booking=b1,
+        room=room_busy,
+        stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
     )
-    await dorm_db.execute(
-        pg.insert(CleaningTask).values(
-            CleaningTask(
-                room_id=room_busy.room_id,
-                summary="Deep trunk wash",
-                extra_towels=4,
-            )
-        )
+    await create(
+        dorm_db,
+        BankTransfer,
+        booking=b1,
+        amount=Decimal("320.00"),
+        iban="PT50000201231234567890154",
     )
-    jumbo = await dorm_db.one(
-        pg.insert(Guest)
-        .values(Guest(email="jumbo@nest.pt", first_name="Jumbo", last_name="Tagus"))
-        .returning(Guest)
-    )
-    pip = await dorm_db.one(
-        pg.insert(Guest)
-        .values(Guest(email="pip@nest.pt", first_name="Pip", last_name="Sintra"))
-        .returning(Guest)
-    )
-    b1, b2, _b3 = await dorm_db.all(
-        pg.insert_many(
-            Booking,
-            [
-                Booking(
-                    dormitory_id=dorm.dormitory_id,
-                    primary_guest_id=jumbo.guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
-                    reference_code="NEST-01",
-                ),
-                Booking(
-                    dormitory_id=dorm.dormitory_id,
-                    primary_guest_id=jumbo.guest_id,
-                    stay=pg.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 3)),
-                    reference_code="NEST-02",
-                ),
-                Booking(
-                    dormitory_id=dorm.dormitory_id,
-                    primary_guest_id=pip.guest_id,
-                    stay=pg.Range(lower=date(2026, 9, 1), upper=date(2026, 9, 2)),
-                    reference_code="NEST-03",
-                ),
-            ],
-        ).returning(Booking)
-    )
-    await dorm_db.execute(
-        pg.insert(BookingGuest).values(
-            BookingGuest(booking_id=b1.booking_id, guest_id=pip.guest_id)
-        )
-    )
-    await dorm_db.execute(
-        pg.insert(RoomAssignment).values(
-            RoomAssignment(
-                booking_id=b1.booking_id,
-                room_id=room_busy.room_id,
-                stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
-            )
-        )
-    )
-    await dorm_db.execute(
-        pg.insert(BankTransfer).values(
-            BankTransfer(
-                booking_id=b1.booking_id,
-                amount=Decimal("320.00"),
-                iban="PT50000201231234567890154",
-            )
-        )
-    )
-    await dorm_db.execute(
-        pg.insert(CardPayment).values(
-            CardPayment(
-                booking_id=b2.booking_id,
-                amount=Decimal("180.00"),
-                card_last4="4242",
-            )
-        )
-    )
+    await create(dorm_db, CardPayment, booking=b2, amount=Decimal("180.00"), card_last4="4242")
 
     Lead = Guest.alias("lead")
     Companion = Guest.alias("companion")
@@ -191,34 +105,31 @@ async def test_nested_table_projections_live(dorm_db: TestDB) -> None:
     async with dorm_db.trace() as tr:
         full_rows = await dorm_db.all(base_q.into(_BookingFull))
     assert tr.rtts == 1
-    assert len(full_rows) == 3
-
-    r1, r2, r3 = full_rows
-    assert isinstance(r1.booking, Booking)
-    assert r1.booking.reference_code == "NEST-01"
-    assert isinstance(r1.dormitory, Dormitory)
-    assert r1.dormitory.code == "LIS-N"
-    assert isinstance(r1.lead, Guest)
-    assert r1.lead.first_name == "Jumbo"
-    assert isinstance(r1.companion, Guest)
-    assert r1.companion.first_name == "Pip"
-    assert isinstance(r1.room, Room)
-    assert r1.room.number == "301"
-    assert isinstance(r1.payment, BankTransfer)
-    assert r1.payment.iban == "PT50000201231234567890154"
-    assert r1.status is BookingStatusType.CONFIRMED
-    assert r1.nights == 3
-    dumped_r1 = r1.model_dump_json()
-    assert "PT50000201231234567890154" not in dumped_r1
-    assert '"iban":"<redacted>"' in dumped_r1
-
-    assert r2.companion is None
-    assert r2.room is None
-    assert isinstance(r2.payment, CardPayment)
-    assert r2.payment.card_last4 == "4242"
-    assert r3.companion is None
-    assert r3.room is None
-    assert r3.payment is None
+    assert_matches(
+        full_rows,
+        [
+            {
+                "booking": instance_of(Booking, reference_code="NEST-01"),
+                "dormitory": instance_of(Dormitory, code="LIS-N"),
+                "lead": instance_of(Guest, first_name="Jumbo"),
+                "companion": instance_of(Guest, first_name="Pip"),
+                "room": instance_of(Room, number="301"),
+                "payment": instance_of(BankTransfer, iban="PT50000201231234567890154"),
+                "status": is_(BookingStatusType.CONFIRMED),
+                "nights": 3,
+            },
+            {
+                "companion": None,
+                "room": None,
+                "payment": instance_of(CardPayment, card_last4="4242"),
+            },
+            {"companion": None, "room": None, "payment": None},
+        ],
+    )
+    assert_matches(
+        full_rows[0].model_dump_json(),
+        ~contains("PT50000201231234567890154") & contains('"iban":"<redacted>"'),
+    )
 
     # 3-level nesting: BaseModel -> kw_only dataclass -> NamedTuple -> Guest | None,
     # plus nullable grouping container collapsing to None and NamedTuple outer container.
@@ -244,17 +155,15 @@ async def test_nested_table_projections_live(dorm_db: TestDB) -> None:
         assigned: _RoomBoxNT | None
 
     deep_bm = await dorm_db.all(base_q.into(_DeepOuterBM))
-    assert deep_bm[0].party.lead.first_name == "Jumbo"
-    assert deep_bm[0].party.extra.companion is not None
-    assert deep_bm[0].party.extra.companion.first_name == "Pip"
-    assert deep_bm[1].party.extra.companion is None
-    assert deep_bm[1].room_slot is None
+    assert_matches(
+        deep_bm[0],
+        party={"lead": {"first_name": "Jumbo"}, "extra": {"companion": {"first_name": "Pip"}}},
+    )
+    assert_matches(deep_bm[1], party={"extra": {"companion": None}}, room_slot=None)
 
     deep_nt = await dorm_db.all(base_q.into(_OuterNT))
-    assert deep_nt[0].assigned is not None
-    assert deep_nt[0].assigned.room is not None
-    assert deep_nt[0].assigned.room.number == "301"
-    assert deep_nt[1].assigned is None
+    assert_matches(deep_nt[0], assigned={"room": {"number": "301"}})
+    assert_matches(deep_nt[1], assigned=None)
 
     # CTI joined subtype (CleaningTask) + optional TypeTable via LEFT JOIN chain.
     CT = CleaningTask.alias("ct")
@@ -274,16 +183,22 @@ async def test_nested_table_projections_live(dorm_db: TestDB) -> None:
         .order_by(Room.room_id.asc())
         .into(_RoomOpsView)
     )
-    assert len(room_rows) == 2
-    assert room_rows[0].room.room_id == room_busy.room_id
-    assert isinstance(room_rows[0].cleaning, CleaningTask)
-    assert room_rows[0].cleaning.summary == "Deep trunk wash"
-    assert room_rows[0].cleaning.extra_towels == 4
-    assert room_rows[0].status is BookingStatusType.CONFIRMED
-    assert room_rows[1].room.room_id == room_idle.room_id
-    assert room_rows[1].cleaning is None
-    assert room_rows[1].booking is None
-    assert room_rows[1].status is None
+    assert_matches(
+        room_rows,
+        [
+            {
+                "room": {"room_id": room_busy.room_id},
+                "cleaning": instance_of(CleaningTask, summary="Deep trunk wash", extra_towels=4),
+                "status": is_(BookingStatusType.CONFIRMED),
+            },
+            {
+                "room": {"room_id": room_idle.room_id},
+                "cleaning": None,
+                "booking": None,
+                "status": None,
+            },
+        ],
+    )
 
 
 async def test_nested_table_oid_drift_and_null_guard_live(pg_db: TestDB) -> None:
@@ -303,53 +218,9 @@ async def test_nested_table_oid_drift_and_null_guard_live(pg_db: TestDB) -> None
         RoomAssignment,
         Task,
     )
-    reg = await pg_db.one(
-        pg.insert(Region).values(Region(code="DRF", name="Drift")).returning(Region)
-    )
-    dorm = await pg_db.one(
-        pg.insert(Dormitory)
-        .values(
-            Dormitory(
-                region_id=reg.region_id,
-                code="DRF-1",
-                name="Drift Dorm",
-                city="Lisbon",
-                country="PT",
-                timezone="Europe/Lisbon",
-                opened_on=date(2025, 1, 1),
-            )
-        )
-        .returning(Dormitory)
-    )
-    guest = await pg_db.one(
-        pg.insert(Guest)
-        .values(Guest(email="drift@dorm.pt", first_name="Drift", last_name="Test"))
-        .returning(Guest)
-    )
-    await pg_db.execute(
-        pg.insert(Booking).values(
-            Booking(
-                dormitory_id=dorm.dormitory_id,
-                primary_guest_id=guest.guest_id,
-                stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 3)),
-                reference_code="DRF-B1",
-            )
-        )
-    )
-    room = await pg_db.one(
-        pg.insert(Room)
-        .values(
-            Room(
-                dormitory_id=dorm.dormitory_id,
-                number="101",
-                floor=1,
-                room_category_type_id=RoomCategory.PRIVATE,
-                max_guests=2,
-                max_weight_kg=5000,
-            )
-        )
-        .returning(Room)
-    )
+    dorm = await create(pg_db, Dormitory, code="DRF-1")
+    await create(pg_db, Booking, dormitory=dorm, reference_code="DRF-B1")
+    room = await create(pg_db, Room, dormitory=dorm, number="101")
 
     # 1. Runtime Rust non-optional all-NULL guards for Table and TypeTable slices.
     class _RoomWithOptBooking(BaseModel):

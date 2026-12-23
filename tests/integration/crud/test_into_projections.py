@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
 from typing import NamedTuple, assert_type
 
@@ -8,11 +7,10 @@ from pydantic import BaseModel
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from pgdorm.testing import TestDB
+from pgdorm.testing import TestDB, build, create
 from tests.test_support.dorm import (
     Booking,
     Charge,
-    ChargeKind,
     Dormitory,
     Guest,
     GuestReview,
@@ -49,66 +47,26 @@ class _NameOnly(NamedTuple):
 
 
 async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
-    alice = await dorm_db.one(
-        pg.insert(Guest)
-        .values(
-            Guest(
-                email="alice@savanna.org",
-                first_name="Alice",
-                last_name="Savanna",
-                loyalty_tier_type_id=LoyaltyTier.MATRIARCH,
-            )
-        )
-        .returning(Guest)
+    alice = await create(
+        dorm_db, Guest, first_name="Alice", loyalty_tier_type_id=LoyaltyTier.MATRIARCH
     )
-    bob = await dorm_db.one(
-        pg.insert(Guest)
-        .values(
-            Guest(
-                email="bob@savanna.org",
-                first_name="Bob",
-                last_name="Savanna",
-                loyalty_tier_type_id=LoyaltyTier.CALF,
-            )
-        )
-        .returning(Guest)
-    )
+    bob = await create(dorm_db, Guest, first_name="Bob", loyalty_tier_type_id=LoyaltyTier.CALF)
 
     # 1. Returning.into(NamedTuple)
     inserted_ref = await dorm_db.one(
         pg.insert(GuestReview)
-        .values(
-            GuestReview(
-                guest_id=alice.guest_id,
-                title="BOOK-1",
-                body="Quiet mud bath",
-                score=Decimal("4.5"),
-            )
-        )
+        .values(build(GuestReview, guest=alice, title="BOOK-1", score=Decimal("4.5")))
         .returning(GuestReview.guest_review_id, GuestReview.title)
         .into(_InsertedReviewRef)
     )
     assert_type(inserted_ref, _InsertedReviewRef)
     assert inserted_ref.title == "BOOK-1"
 
-    await dorm_db.execute(
-        pg.insert_many(
-            GuestReview,
-            [
-                GuestReview(
-                    guest_id=alice.guest_id,
-                    title="MUG-2",
-                    body="Warm shower",
-                    score=Decimal("3.5"),
-                ),
-                GuestReview(
-                    guest_id=bob.guest_id,
-                    title="PEN-3",
-                    body="Fresh peanuts",
-                    score=Decimal("5.0"),
-                ),
-            ],
-        )
+    await dorm_db.insert_many(
+        [
+            build(GuestReview, guest=alice, title="MUG-2", score=Decimal("3.5")),
+            build(GuestReview, guest=bob, title="PEN-3", score=Decimal("5.0")),
+        ]
     )
 
     # 2. Single-table auto-projection into @dataclass (emits ONLY declared fields, zero over-fetch!)
@@ -252,70 +210,13 @@ class _BookingSummary:
 
 
 async def test_into_nested_multi_hop_and_left_join_end_to_end(dorm_db: TestDB) -> None:
-    reg = await dorm_db.one(
-        pg.insert(Region).values(Region(code="SAV", name="Savanna")).returning(Region)
-    )
-    dorm = await dorm_db.one(
-        pg.insert(Dormitory)
-        .values(
-            Dormitory(
-                region_id=reg.region_id,
-                code="BAO",
-                name="Baobab Hall",
-                city="Maun",
-                country="BW",
-                timezone="Africa/Gaborone",
-                opened_on=date(2025, 1, 1),
-            )
-        )
-        .returning(Dormitory)
-    )
-    alice = await dorm_db.one(
-        pg.insert(Guest)
-        .values(Guest(email="alice@savanna.org", first_name="Alice", last_name="Savanna"))
-        .returning(Guest)
-    )
-    bob = await dorm_db.one(
-        pg.insert(Guest)
-        .values(Guest(email="bob@savanna.org", first_name="Bob", last_name="Savanna"))
-        .returning(Guest)
-    )
-    stay_paid = await dorm_db.one(
-        pg.insert(Booking)
-        .values(
-            Booking(
-                dormitory_id=dorm.dormitory_id,
-                primary_guest_id=alice.guest_id,
-                stay=pg.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 5)),
-                reference_code="DORM-BAO-001",
-            )
-        )
-        .returning(Booking)
-    )
-    stay_unpaid = await dorm_db.one(
-        pg.insert(Booking)
-        .values(
-            Booking(
-                dormitory_id=dorm.dormitory_id,
-                primary_guest_id=bob.guest_id,
-                stay=pg.Range(lower=date(2026, 6, 6), upper=date(2026, 6, 9)),
-                reference_code="DORM-BAO-002",
-            )
-        )
-        .returning(Booking)
-    )
-    charge = await dorm_db.one(
-        pg.insert(Charge)
-        .values(
-            Charge(
-                booking_id=stay_paid.booking_id,
-                charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
-                description="4 nights",
-                unit_price=Decimal("99.50"),
-            )
-        )
-        .returning(Charge)
-    )
+    reg = await create(dorm_db, Region, code="SAV", name="Savanna")
+    dorm = await create(dorm_db, Dormitory, use=reg, name="Baobab Hall")
+    alice = await create(dorm_db, Guest, first_name="Alice")
+    bob = await create(dorm_db, Guest, first_name="Bob")
+    stay_paid = await create(dorm_db, Booking, use=(dorm, alice))
+    stay_unpaid = await create(dorm_db, Booking, use=(dorm, bob))
+    charge = await create(dorm_db, Charge, use=stay_paid, unit_price=Decimal("99.50"))
 
     q = (
         pg.select(Booking)

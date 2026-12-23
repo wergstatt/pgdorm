@@ -5,7 +5,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from pgdorm.testing import TestDB
+from pgdorm.testing import TestDB, assert_matches, ge, instance_of
 from schema_guardrails import KeycardBatch
 from tests.test_support.dorm import Region, StageGuestFeed
 
@@ -18,15 +18,13 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
         first = await pg_db.insert(Region(code="EUR", name="Europe"))
     assert_type(first, Region)
     assert tr_ins.rtts == 1
-    assert first.code == "EUR"
-    assert first.name == "Europe"
+    assert_matches(first, code="EUR", name="Europe")
 
     # 2. db.insert(Create[T]) -> hydrated model in 1 RTT
     create_dto = pg.Create(Region, code="NAM", name="North America")
     second = await pg_db.insert(create_dto)
     assert_type(second, Region)
-    assert second.code == "NAM"
-    assert second.name == "North America"
+    assert_matches(second, code="NAM", name="North America")
 
     # 3. db.insert_many(rows) -> ordered hydrated models in 1 RTT (and empty shortcut -> 0 RTTs)
     async with pg_db.trace() as tr_empty:
@@ -98,5 +96,4 @@ async def test_default_only_insert_live(pg_db: TestDB) -> None:
     async with pg_db.trace() as tr:
         batch = await pg_db.one(pg.insert(KeycardBatch).returning(KeycardBatch))
     assert tr.rtts == 1
-    assert batch.keycard_batch_id >= 1
-    assert isinstance(batch.created_at, datetime)
+    assert_matches(batch, keycard_batch_id=ge(1), created_at=instance_of(datetime))

@@ -5,7 +5,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from pgdorm.testing import PgContainerInfo, TestDB
+from pgdorm.testing import PgContainerInfo, TestDB, build
 from tests.test_support.dorm import Guest
 from tests.test_support.factories import seed_lisbon
 
@@ -100,11 +100,7 @@ async def test_readonly_pool_and_transaction_capabilities(
         async with dorm_db.transaction() as tx:
             assert isinstance(tx, pg.Transaction)
             assert isinstance(tx, pgt.ReadTransaction)
-            await tx.execute(
-                pg.insert(Guest).values(
-                    Guest(email="rollback@dorm.io", first_name="Roll", last_name="Back")
-                )
-            )
+            await tx.execute(pg.insert(Guest).values(build(Guest)))
             raise RuntimeError("abort")
 
     with pytest.raises(RuntimeError, match="abort"):
@@ -112,9 +108,5 @@ async def test_readonly_pool_and_transaction_capabilities(
     assert len(await ro.all(stmt)) == 4
 
     async with dorm_db.transaction() as tx:
-        await tx.execute(
-            pg.insert(Guest).values(
-                Guest(email="commit@dorm.io", first_name="Com", last_name="Mit")
-            )
-        )
+        await tx.execute(pg.insert(Guest).values(build(Guest)))
     assert len(await ro.all(stmt)) == 5

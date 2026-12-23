@@ -6,8 +6,8 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from pgdorm.testing import TestDB
-from tests.test_support.dorm import DoorEvent, Guest, GuestReview, Species, StageGuestFeed
+from pgdorm.testing import TestDB, anything, assert_matches, create, make_factory, ne, unordered
+from tests.test_support.dorm import DoorEvent, Guest, GuestReview, StageGuestFeed
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
@@ -100,10 +100,7 @@ async def test_insert_many_in_writable_cte_1rtt(dorm_db: TestDB) -> None:
         "ins_guests",
         pg.insert_many(
             Guest,
-            [
-                Guest(email="im1@dorm.test", first_name="Ivy", last_name="Ivory"),
-                Guest(email="im2@dorm.test", first_name="Ollie", last_name="Oak"),
-            ],
+            make_factory(Guest).build_many([{"first_name": "Ivy"}, {"first_name": "Ollie"}]),
         ).returning(Guest.guest_id, Guest.first_name),
     )
     stmt = pg.with_(
@@ -136,34 +133,29 @@ async def test_insert_many_in_writable_cte_1rtt(dorm_db: TestDB) -> None:
 
 
 async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -> None:
-    existing = await dorm_db.insert(
-        Guest(email="existing@dorm.test", first_name="Old", last_name="Name")
-    )
+    existing = await create(dorm_db, Guest, email="existing@dorm.test", first_name="Old")
 
     # MERGE using_rows returning target + source columns + merge_action() across matched & inserted.
-    feeds = [
-        StageGuestFeed(
-            email="existing@dorm.test",
-            first_name="Updated",
-            last_name="Name",
-            species_type_id=Species.SAVANNA,
-        ),
-        StageGuestFeed(
-            email="brandnew@dorm.test",
-            first_name="Fresh",
-            last_name="Guest",
-            species_type_id=Species.FOREST,
-        ),
-    ]
+    feeds = make_factory(StageGuestFeed).build_many(
+        [
+            {"email": "existing@dorm.test", "first_name": "Updated"},
+            {"email": "brandnew@dorm.test", "first_name": "Fresh"},
+        ]
+    )
     rows = await dorm_db.all(
         _guest_merge_from_feeds(feeds).returning(
             Guest.guest_id, StageGuestFeed.email, pg.merge_action()
         )
     )
-    by_email = {email: (gid, action) for gid, email, action in rows}
-    assert by_email["existing@dorm.test"] == (existing.guest_id, "UPDATE")
-    assert by_email["brandnew@dorm.test"][1] == "INSERT"
-    assert by_email["brandnew@dorm.test"][0] != existing.guest_id
+    assert_matches(
+        rows,
+        unordered(
+            [
+                (existing.guest_id, "existing@dorm.test", "UPDATE"),
+                (ne(existing.guest_id), "brandnew@dorm.test", "INSERT"),
+            ]
+        ),
+    )
 
     # MERGE using CTE returning target + cte[col] source column across matched & inserted.
     u = pg.unnest(
@@ -185,8 +177,15 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
         )
         .returning(Guest.guest_id, stage_cte[u.col("note", str)], pg.merge_action())
     )
-    by_note = {note: action for _, note, action in cte_rows}
-    assert by_note == {"matched-note": "UPDATE", "inserted-note": "INSERT"}
+    assert_matches(
+        cte_rows,
+        unordered(
+            [
+                (anything(), "matched-note", "UPDATE"),
+                (anything(), "inserted-note", "INSERT"),
+            ]
+        ),
+    )
 
     # Standalone MERGE USING <cte> ON FALSE exercises the on_never SQL coverage probe live.
     u_never = pg.unnest(
@@ -211,14 +210,16 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
 
 
 async def test_percent_rank_and_cume_dist_live(dorm_db: TestDB) -> None:
-    guest = await dorm_db.insert(Guest(email="rank@dorm.test", first_name="Rank", last_name="Test"))
-    await dorm_db.insert_many(
+    guest = await create(dorm_db, Guest)
+    await make_factory(GuestReview).create_many(
+        dorm_db,
         [
-            GuestReview(guest_id=guest.guest_id, title="r1", body="b", score=Decimal(10)),
-            GuestReview(guest_id=guest.guest_id, title="r2", body="b", score=Decimal(20)),
-            GuestReview(guest_id=guest.guest_id, title="r3", body="b", score=Decimal(20)),
-            GuestReview(guest_id=guest.guest_id, title="r4", body="b", score=Decimal(40)),
-        ]
+            {"title": "r1", "score": Decimal(10)},
+            {"title": "r2", "score": Decimal(20)},
+            {"title": "r3", "score": Decimal(20)},
+            {"title": "r4", "score": Decimal(40)},
+        ],
+        guest=guest,
     )
     rows = await dorm_db.all(
         pg.select(GuestReview)
@@ -229,17 +230,15 @@ async def test_percent_rank_and_cume_dist_live(dorm_db: TestDB) -> None:
         )
         .order_by(GuestReview.score.asc(), GuestReview.title.asc())
     )
-    assert len(rows) == 4
-    expected = [
-        ("r1", 0.0, 0.25),
-        ("r2", 1.0 / 3.0, 0.75),
-        ("r3", 1.0 / 3.0, 0.75),
-        ("r4", 1.0, 1.0),
-    ]
-    for (title, pr, cd), (exp_t, exp_pr, exp_cd) in zip(rows, expected, strict=True):
-        assert title == exp_t
-        assert pr == pytest.approx(exp_pr)
-        assert cd == pytest.approx(exp_cd)
+    assert_matches(
+        rows,
+        [
+            ("r1", 0.0, pytest.approx(0.25)),
+            ("r2", pytest.approx(1.0 / 3.0), pytest.approx(0.75)),
+            ("r3", pytest.approx(1.0 / 3.0), pytest.approx(0.75)),
+            ("r4", 1.0, 1.0),
+        ],
+    )
 
 
 async def test_create_partition_if_not_exists_live(dorm_db: TestDB) -> None:
@@ -264,21 +263,13 @@ async def test_create_partition_if_not_exists_live(dorm_db: TestDB) -> None:
 
 
 async def test_merge_returning_qualified_overlapping_expressions_live(dorm_db: TestDB) -> None:
-    await dorm_db.insert(Guest(email="overlap@dorm.test", first_name="Old", last_name="Tusk"))
-    feeds = [
-        StageGuestFeed(
-            email="overlap@dorm.test",
-            first_name="New",
-            last_name="Tusk",
-            species_type_id=Species.SAVANNA,
-        ),
-        StageGuestFeed(
-            email="fresh@dorm.test",
-            first_name="Fresh",
-            last_name="Trunk",
-            species_type_id=Species.FOREST,
-        ),
-    ]
+    await create(dorm_db, Guest, email="overlap@dorm.test", first_name="Old")
+    feeds = make_factory(StageGuestFeed).build_many(
+        [
+            {"email": "overlap@dorm.test", "first_name": "New"},
+            {"email": "fresh@dorm.test", "first_name": "Fresh"},
+        ]
+    )
     stmt = _guest_merge_from_feeds(feeds).returning(
         pg.merge_action(),
         pg.func(
@@ -287,6 +278,12 @@ async def test_merge_returning_qualified_overlapping_expressions_live(dorm_db: T
         pg.func("upper", Guest.email, returns=str).alias("upper_email"),
     )
     rows = await dorm_db.all(stmt)
-    by_email = {upper_email: (action, pair) for action, pair, upper_email in rows}
-    assert by_email["OVERLAP@DORM.TEST"] == ("UPDATE", "New/New")
-    assert by_email["FRESH@DORM.TEST"] == ("INSERT", "Fresh/Fresh")
+    assert_matches(
+        rows,
+        unordered(
+            [
+                ("UPDATE", "New/New", "OVERLAP@DORM.TEST"),
+                ("INSERT", "Fresh/Fresh", "FRESH@DORM.TEST"),
+            ]
+        ),
+    )

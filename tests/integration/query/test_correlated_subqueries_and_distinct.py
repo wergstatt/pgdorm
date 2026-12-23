@@ -1,27 +1,24 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 import pgdorm as pg
-from pgdorm.testing import TestDB
+from pgdorm.testing import TestDB, assert_matches, create, make_factory
 from tests.test_support.dorm import Guest, Region, SecurityShift
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
 async def test_correlated_exists_filters_unaliased_outer_rows_with_now(dorm_db: TestDB) -> None:
-    await dorm_db.execute(pg.insert_many(Region, [Region(code="ACT1", name="Active")]))
+    await create(dorm_db, Region, code="ACT1")
     past = datetime.now(UTC) - timedelta(hours=1)
     future = datetime.now(UTC) + timedelta(hours=1)
-    await dorm_db.execute(
-        pg.insert_many(
-            SecurityShift,
-            [
-                SecurityShift(shift_code="ACT1", closed_at=past),
-                SecurityShift(shift_code="ORPH1", closed_at=past),
-                SecurityShift(shift_code="ACT2", closed_at=future),
-            ],
-        )
+    await dorm_db.insert_many(
+        [
+            SecurityShift(shift_code="ACT1", closed_at=past),
+            SecurityShift(shift_code="ORPH1", closed_at=past),
+            SecurityShift(shift_code="ACT2", closed_at=future),
+        ]
     )
 
     rows = await dorm_db.all(
@@ -30,31 +27,18 @@ async def test_correlated_exists_filters_unaliased_outer_rows_with_now(dorm_db: 
             & (SecurityShift.closed_at <= pg.now())
         )
     )
-    assert len(rows) == 1
-    assert rows[0].shift_code == "ACT1"
+    assert_matches(rows, [{"shift_code": "ACT1"}])
 
 
 async def test_group_by_expression_and_window_order_by_aggregate_nulls_first(
     dorm_db: TestDB,
 ) -> None:
-    await dorm_db.execute(
-        pg.insert_many(
-            Guest,
-            [
-                Guest(
-                    email="ada@dorm.test",
-                    first_name="Ada",
-                    last_name="Lovelace",
-                    peanut_points=4,
-                ),
-                Guest(
-                    email="grace@dorm.test",
-                    first_name="Grace",
-                    last_name="Hopper",
-                    peanut_points=10,
-                ),
-            ],
-        )
+    await make_factory(Guest).create_many(
+        dorm_db,
+        [
+            {"first_name": "Ada", "last_name": "Lovelace", "peanut_points": 4},
+            {"first_name": "Grace", "last_name": "Hopper", "peanut_points": 10},
+        ],
     )
     member_name = Guest.first_name.concat(" ").concat(Guest.last_name).alias("member")
     total_points = pg.sum(Guest.peanut_points).alias("total")
@@ -72,30 +56,13 @@ async def test_group_by_expression_and_window_order_by_aggregate_nulls_first(
 
 
 async def test_select_distinct_and_distinct_on(dorm_db: TestDB) -> None:
-    await dorm_db.insert_many(
+    await make_factory(Guest).create_many(
+        dorm_db,
         [
-            Guest(
-                email="a1@dorm.test",
-                first_name="a",
-                last_name="One",
-                peanut_points=10,
-                birth_date=date(2025, 3, 15),
-            ),
-            Guest(
-                email="a2@dorm.test",
-                first_name="a",
-                last_name="Two",
-                peanut_points=30,
-                birth_date=date(2026, 7, 20),
-            ),
-            Guest(
-                email="b1@dorm.test",
-                first_name="b",
-                last_name="One",
-                peanut_points=20,
-                birth_date=date(2026, 1, 5),
-            ),
-        ]
+            {"first_name": "a", "peanut_points": 10},
+            {"first_name": "a", "peanut_points": 30},
+            {"first_name": "b", "peanut_points": 20},
+        ],
     )
 
     kinds = await dorm_db.all(

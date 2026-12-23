@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 
 import pgdorm as pg
-from pgdorm.testing import TestDB
+from pgdorm.testing import TestDB, assert_matches, create
 from tests.test_support.dorm import (
     Booking,
     Guest,
@@ -17,22 +17,13 @@ from tests.test_support.factories import seed_full_dorm
 async def _plan_and_quote(dorm_db: TestDB) -> tuple[RatePlan, StayQuote]:
     seed = await seed_full_dorm(dorm_db)
     lisbon = seed.dormitories[0]
-    plan = await dorm_db.one(
-        pg.insert(RatePlan)
-        .values(RatePlan(dormitory_id=lisbon.dormitory_id, name="Lisbon Summer"))
-        .returning(RatePlan)
-    )
-    quote = await dorm_db.one(
-        pg.insert(StayQuote)
-        .values(
-            StayQuote(
-                dormitory_id=lisbon.dormitory_id,
-                guest_id=seed.guests[0].guest_id,
-                rate_plan_id=plan.rate_plan_id,
-                nightly_price=Decimal("240.00"),
-            )
-        )
-        .returning(StayQuote)
+    plan = await create(dorm_db, RatePlan, dormitory=lisbon, name="Lisbon Summer")
+    quote = await create(
+        dorm_db,
+        StayQuote,
+        guest=seed.guests[0],
+        rate_plan=plan,
+        nightly_price=Decimal("240.00"),
     )
     return plan, quote
 
@@ -47,25 +38,20 @@ async def test_pg15_composite_fk_set_null_column_list(dorm_db: TestDB) -> None:
     after = await dorm_db.one(
         pg.select(StayQuote).where(StayQuote.stay_quote_id == quote.stay_quote_id)
     )
-    assert after.dormitory_id == quote.dormitory_id
-    assert after.rate_plan_id is None
+    assert_matches(after, dormitory_id=quote.dormitory_id, rate_plan_id=None)
 
     # The composite key keeps tenants apart: Porto cannot cite a Lisbon plan.
-    lisbon_autumn = await dorm_db.one(
-        pg.insert(RatePlan)
-        .values(RatePlan(dormitory_id=quote.dormitory_id, name="Lisbon Autumn"))
-        .returning(RatePlan)
+    lisbon_autumn = await create(
+        dorm_db, RatePlan, dormitory_id=quote.dormitory_id, name="Lisbon Autumn"
     )
     porto = await dorm_db.one(pg.select(Booking).where(Booking.dormitory_id != quote.dormitory_id))
     with pytest.raises(pg.ForeignKeyViolationError):
-        await dorm_db.execute(
-            pg.insert(StayQuote).values(
-                StayQuote(
-                    dormitory_id=porto.dormitory_id,
-                    guest_id=quote.guest_id,
-                    rate_plan_id=lisbon_autumn.rate_plan_id,
-                    nightly_price=Decimal("180.00"),
-                )
+        await dorm_db.insert(
+            StayQuote(
+                dormitory_id=porto.dormitory_id,
+                guest_id=quote.guest_id,
+                rate_plan_id=lisbon_autumn.rate_plan_id,
+                nightly_price=Decimal("180.00"),
             )
         )
 
@@ -105,12 +91,12 @@ async def test_using_joins_and_join_lint(dorm_db: TestDB) -> None:
 
     # Unindexed FK (guest_review_archive -> guest): blocked by JoinLint until acknowledged!
     lead_guest = await dorm_db.one(pg.select(Guest).where(Guest.first_name == "Jumbo"))
-    await dorm_db.insert(
-        GuestReviewArchive(
-            guest_id=lead_guest.guest_id,
-            title="Spacious reinforced floor",
-            score=Decimal("4.9"),
-        )
+    await create(
+        dorm_db,
+        GuestReviewArchive,
+        guest=lead_guest,
+        title="Spacious reinforced floor",
+        score=Decimal("4.9"),
     )
     q_unindexed = (
         pg.select(Guest)

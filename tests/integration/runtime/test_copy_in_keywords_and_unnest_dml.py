@@ -16,8 +16,8 @@ from pgdorm.query import (
     session_user,
 )
 from pgdorm.runtime import DualPool
-from pgdorm.testing import TestDB
-from tests.test_support.dorm import Dormitory, Guest, Region, SecurityAlert, Species, StageGuestFeed
+from pgdorm.testing import TestDB, assert_matches, build, make_factory, unordered
+from tests.test_support.dorm import Dormitory, Guest, Region, SecurityAlert, StageGuestFeed
 from tests.test_support.external_fk_fixtures import ExternalOrderTemp
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
@@ -28,6 +28,8 @@ from tests.test_support.rbac_fixtures import (
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
+
+_guest_factory = make_factory(Guest)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -89,30 +91,13 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
         assert (
             await tx.copy_in(
                 Guest,
-                [
-                    Guest(
-                        email="tx-ok@savanna.org", first_name="Tx", last_name="Ok", peanut_points=40
-                    )
-                ],
+                [_guest_factory.build(email="tx-ok@savanna.org", peanut_points=40)],
             )
             == 1
         )
         # Temp table COPY inside transaction after creating the temp table.
         await tx.stage(StageGuestFeed, [], StageOptions(analyze=False))
-        assert (
-            await tx.copy_in(
-                StageGuestFeed,
-                [
-                    StageGuestFeed(
-                        email="stage-copy@savanna.org",
-                        first_name="Stg",
-                        last_name="Row",
-                        species_type_id=Species.SAVANNA,
-                    )
-                ],
-            )
-            == 1
-        )
+        assert await tx.copy_in(StageGuestFeed, [build(StageGuestFeed)]) == 1
         assert len(await tx.all(pg.select(StageGuestFeed))) == 1
 
     assert await dorm_db.exists(Guest.email, "tx-ok@savanna.org") is True
@@ -122,14 +107,7 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
             assert (
                 await tx_rb.copy_in(
                     Guest,
-                    [
-                        Guest(
-                            email="tx-rb@savanna.org",
-                            first_name="Rb",
-                            last_name="Row",
-                            peanut_points=50,
-                        )
-                    ],
+                    [_guest_factory.build(email="tx-rb@savanna.org", peanut_points=50)],
                 )
                 == 1
             )
@@ -144,14 +122,7 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
         assert (
             await dual.copy_in(
                 Guest,
-                [
-                    Guest(
-                        email="dual-copy@savanna.org",
-                        first_name="Dual",
-                        last_name="Copy",
-                        peanut_points=60,
-                    )
-                ],
+                [_guest_factory.build(email="dual-copy@savanna.org", peanut_points=60)],
             )
             == 1
         )
@@ -191,15 +162,7 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
     assert (
         await scoped_a.copy_in(
             Member,
-            [
-                Member(
-                    workspace_id=ws_a.workspace_id,
-                    user_handle="copy_alice",
-                    badge_code="CP-1",
-                    role_tag="member",
-                    email_lower="copy-alice@savanna.org",
-                )
-            ],
+            [build(Member, workspace=ws_a, user_handle="copy_alice")],
         )
         == 1
     )
@@ -208,17 +171,7 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
     # ScopedPool.copy_in rejects temp=OnCommit.DROP outside Transaction, and
     # ScopedPool.retry_transaction preserves role & local_settings on both rw and ro paths.
     with pytest.raises(pg.QueryBuildError, match=r"pool\.transaction"):
-        await scoped_a.copy_in(
-            StageGuestFeed,
-            [
-                StageGuestFeed(
-                    email="s@savanna.org",
-                    first_name="S",
-                    last_name="Row",
-                    species_type_id=Species.SAVANNA,
-                )
-            ],
-        )
+        await scoped_a.copy_in(StageGuestFeed, [build(StageGuestFeed)])
 
     from pgdorm.runtime import RetryPolicy
 
@@ -239,10 +192,7 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
 
     # PG forbids COPY FROM on RLS-enabled tables for non-BYPASSRLS roles (0A000) -> rolls back.
     with pytest.raises(pg.PostgresError) as rls_copy_err:
-        await scoped_a.copy_in(
-            Document,
-            [Document(workspace_id=ws_a.workspace_id, is_public=True, title="Blocked RLS Copy")],
-        )
+        await scoped_a.copy_in(Document, [build(Document, workspace=ws_a, is_public=True)])
     assert rls_copy_err.value.sqlstate == "0A000"
 
     # 7. Custom/geometric types trigger FORMAT text fallback (Range[date], Point, Box).
@@ -264,10 +214,12 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
         )
         == 1
     )
-    geo_row = await pg_db.one(pg.select(CabanaWindow))
-    assert geo_row.during == stay
-    assert geo_row.location == pt1
-    assert geo_row.bounds == box1
+    assert_matches(
+        await pg_db.one(pg.select(CabanaWindow)),
+        during=stay,
+        location=pt1,
+        bounds=box1,
+    )
 
 
 async def test_niladic_sql_keywords_and_unnest_dml_live_with_sql_cov(
@@ -301,12 +253,13 @@ async def test_niladic_sql_keywords_and_unnest_dml_live_with_sql_cov(
     assert r_su != APP_ROLE.name
 
     # current_user() & current_schema() predicates cover 100% of branches (incl. 3VL unknown).
-    await dorm_db.insert_many(
+    await _guest_factory.create_many(
+        dorm_db,
         [
-            Guest(email="u1@savanna.org", first_name="One", last_name="Herd", peanut_points=10),
-            Guest(email="u2@savanna.org", first_name="Two", last_name="Herd", peanut_points=20),
-            Guest(email="u3@savanna.org", first_name="Three", last_name="Herd", peanut_points=30),
-        ]
+            {"email": "u1@savanna.org", "peanut_points": 10},
+            {"email": "u2@savanna.org", "peanut_points": 20},
+            {"email": "u3@savanna.org", "peanut_points": 30},
+        ],
     )
     hit_user = await dorm_db.all(
         pg.select(Guest)
@@ -384,7 +337,7 @@ async def test_niladic_sql_keywords_and_unnest_dml_live_with_sql_cov(
         .tag("dml.update_from_unnest")
     )
     updated = await dorm_db.all(upd_stmt)
-    assert sorted(updated) == [("u1@savanna.org", 111), ("u2@savanna.org", 222)]
+    assert_matches(updated, unordered([("u1@savanna.org", 111), ("u2@savanna.org", 222)]))
 
     u_upd_miss = pg.unnest(email=["ghost@savanna.org"], pts=[999]).as_("u")
     assert (

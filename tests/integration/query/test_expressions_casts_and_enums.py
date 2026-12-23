@@ -7,7 +7,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import Col, CustomType, Table
-from pgdorm.testing import PgContainerInfo, TestDB
+from pgdorm.testing import PgContainerInfo, TestDB, create, make_factory
 from tests.test_support.dorm import Guest, Region
 from tests.test_support.onboarding import load_sql_schema
 
@@ -15,24 +15,12 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
 async def test_date_subtraction_and_column_alias_projection(dorm_db: TestDB) -> None:
-    await dorm_db.execute(
-        pg.insert_many(
-            Guest,
-            [
-                Guest(
-                    email="ada@dorm.test",
-                    first_name="Ada",
-                    last_name="Tusk",
-                    birth_date=date(2026, 1, 5),
-                ),
-                Guest(
-                    email="grace@dorm.test",
-                    first_name="Grace",
-                    last_name="Tusk",
-                    birth_date=date(2026, 1, 3),
-                ),
-            ],
-        )
+    await make_factory(Guest).create_many(
+        dorm_db,
+        [
+            {"first_name": "Ada", "birth_date": date(2026, 1, 5)},
+            {"first_name": "Grace", "birth_date": date(2026, 1, 3)},
+        ],
     )
     cost_rows = await dorm_db.all(
         pg.select(Guest)
@@ -46,30 +34,13 @@ async def test_date_subtraction_and_column_alias_projection(dorm_db: TestDB) -> 
 
 
 async def test_reverse_arithmetic_extract_and_sql_cast_spellings(dorm_db: TestDB) -> None:
-    await dorm_db.insert_many(
+    await make_factory(Guest).create_many(
+        dorm_db,
         [
-            Guest(
-                email="a1@dorm.test",
-                first_name="a",
-                last_name="One",
-                peanut_points=10,
-                birth_date=date(2025, 3, 15),
-            ),
-            Guest(
-                email="a2@dorm.test",
-                first_name="a",
-                last_name="Two",
-                peanut_points=30,
-                birth_date=date(2026, 7, 20),
-            ),
-            Guest(
-                email="b1@dorm.test",
-                first_name="b",
-                last_name="One",
-                peanut_points=20,
-                birth_date=date(2026, 1, 5),
-            ),
-        ]
+            {"peanut_points": 10, "birth_date": date(2025, 3, 15)},
+            {"peanut_points": 30, "birth_date": date(2026, 7, 20)},
+            {"peanut_points": 20, "birth_date": date(2026, 1, 5)},
+        ],
     )
 
     rsub_rows = await dorm_db.all(
@@ -100,7 +71,7 @@ async def test_reverse_arithmetic_extract_and_sql_cast_spellings(dorm_db: TestDB
 
 
 async def test_leading_underscore_column_roundtrip(dorm_db: TestDB) -> None:
-    await dorm_db.execute(pg.insert(Region).values(Region(code="U1", name="user:anne")))
+    await create(dorm_db, Region, name="user:anne")
     reg = await dorm_db.one(pg.select(Region))
     assert reg.name == "user:anne"
 

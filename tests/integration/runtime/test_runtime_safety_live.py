@@ -11,7 +11,17 @@ from uuid import UUID
 import pytest
 
 import pgdorm as pg
-from pgdorm.testing import PgContainerInfo, TestDB
+from pgdorm.testing import (
+    PgContainerInfo,
+    TestDB,
+    assert_matches,
+    contains,
+    create,
+    each,
+    has_length,
+    instance_of,
+    is_,
+)
 from tests.test_support.dorm import (
     TYPE_DORM_TABLES,
     DoorEvent,
@@ -76,15 +86,14 @@ async def test_multi_row_dml_rollback_atomicity_and_1rtt_pk_shortcuts(dorm_db: T
         with pytest.raises(pg.MultipleResultsError):
             await call()
         rows = await dorm_db.all(pg.select(Region).where(Region.code.in_any(["AT-1", "AT-2"])))
-        assert len(rows) == 2
-        assert all(r.name == "alpha" for r in rows)
+        assert_matches(rows, has_length(2) & each(name="alpha"))
 
     # ScopedPool rolls back multi-row DML too.
     scoped = dorm_db.as_role(pg.Role("pgdorm_rls_user"))
     with pytest.raises(pg.MultipleResultsError):
         await scoped.one(upd)
     after_scoped = await dorm_db.all(pg.select(Region).where(Region.code.in_any(["AT-1", "AT-2"])))
-    assert all(r.name == "alpha" for r in after_scoped)
+    assert_matches(after_scoped, has_length(2) & each(name="alpha"))
 
     # Single-row Insert and PK update stay strictly 1 RTT.
     async with dorm_db.trace() as tr_ins:
@@ -124,9 +133,7 @@ async def test_on_commit_aggregates_all_failures_and_retry_never_replays_committ
         await _commit_with_failing_hooks()
 
     assert events == ["sync_fail", "sync_ok", "async_fail"]
-    assert len(exc_info.value.exceptions) == 2
-    assert isinstance(exc_info.value.exceptions[0], ValueError)
-    assert isinstance(exc_info.value.exceptions[1], KeyError)
+    assert_matches(exc_info.value.exceptions, [instance_of(ValueError), instance_of(KeyError)])
     assert (await dorm_db.one(pg.select(Region).where(Region.code == "OC-1"))).name == "committed"
 
     # retry_transaction must NEVER replay after PostgreSQL commits even if a post-commit hook
@@ -175,14 +182,10 @@ async def test_role_required_settings_fail_closed_current_setting_and_repr_redac
 
     # Pool/ReadPool/ScopedPool/DualPool repr never leaks passwords.
     for obj in (dorm_db, dorm_db.read_only(), scoped):
-        r = repr(obj)
-        assert "pgdorm_test_password" not in r
-        assert "mode=" in r
+        assert_matches(repr(obj), ~contains("pgdorm_test_password") & contains("mode="))
 
     async with await pg.DualPool.connect(dorm_db.dsn, dorm_db.dsn) as dual:
-        dr = repr(dual)
-        assert "DualPool" in dr
-        assert "pgdorm_test_password" not in dr
+        assert_matches(repr(dual), contains("DualPool") & ~contains("pgdorm_test_password"))
 
 
 async def test_partition_idempotency_and_bounds_verification_live(pg_db: TestDB) -> None:
@@ -275,8 +278,11 @@ async def test_partition_idempotency_and_bounds_verification_live(pg_db: TestDB)
 async def test_doctor_pooler_mode_direct_and_session_pool_mode(dorm_db: TestDB) -> None:
     report = await pg.doctor(dorm_db)
     pooler_chk = next(c for c in report.checks if c.name == "pooler_mode")
-    assert pooler_chk.status is pg.enums.CheckStatus.PASS
-    assert "direct PostgreSQL backend verified" in pooler_chk.detail
+    assert_matches(
+        pooler_chk,
+        status=is_(pg.enums.CheckStatus.PASS),
+        detail=contains("direct PostgreSQL backend verified"),
+    )
 
     session_pool = await pg.Pool.connect(
         dorm_db.dsn, max_size=1, pool_mode=pg.enums.PoolMode.SESSION
@@ -379,34 +385,19 @@ async def test_interval_infinity_floored_mod_like_upsert_copy_replace_and_fork_g
         .on_conflict_do_update(Guest.email, by_name=True)
         .returning(Guest)
     )
-    assert upserted.first_name == "Updated"
-    assert upserted.loyalty_tier_type_id is LoyaltyTier.GOLD
-    assert upserted.peanut_points == 900
+    assert_matches(
+        upserted,
+        first_name="Updated",
+        loyalty_tier_type_id=is_(LoyaltyTier.GOLD),
+        peanut_points=900,
+        public_id=instance_of(UUID),
+    )
 
     # 6. copy.replace preserves hydrated xmin for update_versioned.
-    dorm = await dorm_db.one(
-        pg.insert(Dormitory)
-        .values(
-            Dormitory(
-                code="CP1",
-                name="Copy Dorm",
-                city="Lisbon",
-                country="PT",
-                timezone="UTC",
-                opened_on=datetime(2025, 1, 1, tzinfo=UTC).date(),
-            )
-        )
-        .returning(Dormitory)
-    )
-    note = await dorm_db.one(
-        pg.insert(FrontDeskNote)
-        .values(FrontDeskNote(dormitory_id=dorm.dormitory_id, message="v1"))
-        .returning(FrontDeskNote)
-    )
+    note = await create(dorm_db, FrontDeskNote, message="v1")
     cloned = copy.replace(note, message="local draft")
     saved = await dorm_db.update_versioned(cloned, pg.Patch(FrontDeskNote, message="v2"))
     assert saved.message == "v2"
-    assert isinstance(UUID(str(upserted.public_id)), UUID)
 
     # 7. Post-fork runtime guard in a POSIX child process fails fast instead of deadlocking.
     fork_script = (
