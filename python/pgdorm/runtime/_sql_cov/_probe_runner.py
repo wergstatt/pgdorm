@@ -45,6 +45,7 @@ from pgdorm.runtime._sql_cov._sql_cov_schema import (
     needs_async_schema_probes,
     record_dml_schema_outcome,
     run_async_schema_probes,
+    table_key_of,
 )
 
 
@@ -56,6 +57,31 @@ def _active_recorders() -> tuple[SqlCoverageRecorder, ...]:
     if session is None:
         return tuple(dict.fromkeys(scoped))
     return tuple(dict.fromkeys((session, *scoped)))
+
+
+def _has_dml_schema_logic(tbl: type[Table]) -> bool:
+    return (
+        any(ck.enforced and ck.expr is not None for ck in tbl.__pg_resolved_checks__)
+        or any(ex.where_expr is not None for ex in tbl.__pg_resolved_excludes__)
+        or any(pol.with_check_expr is not None for pol in tbl.__pg_resolved_policies__)
+    )
+
+
+def _match_schema_targets(
+    active: tuple[SqlCoverageRecorder, ...],
+    dml_table: type[Table] | None,
+    dml_verb: str | None,
+) -> tuple[SqlCoverageRecorder, ...]:
+    if (
+        dml_table is None
+        or dml_verb not in ("INSERT", "UPDATE", "MERGE")
+        or not _has_dml_schema_logic(dml_table)
+    ):
+        return ()
+    tcs = _table_def_callsite(dml_table)
+    if tcs is None:
+        return ()
+    return tuple(rec for rec in active if rec._matches_callsite(tcs))
 
 
 def prepare_query_probe(
@@ -77,8 +103,25 @@ def prepare_query_probe(
     targets = tuple(
         (rec, cs) for rec in active if (cs := rec._match_callsites(caller, def_cs)) is not None
     )
-    if not targets:
+    dml_table, dml_verb = dml_target_and_verb(stmt)
+    schema_targets = _match_schema_targets(active, dml_table, dml_verb)
+    if not targets and not schema_targets:
         return compiled, None
+    if not targets:
+        assert dml_table is not None
+        return compiled, _PendingProbe(
+            shape_hash="",
+            sql=compiled.sql,
+            op_tag=compiled.op_tag,
+            probe=None,
+            targets=(),
+            schema_targets=schema_targets,
+            tables_by_key={table_key_of(dml_table): dml_table},
+            dml_table=dml_table,
+            dml_verb=dml_verb,
+            active_role=active_role,
+            search_path=search_path,
+        )
     if stmt is not None:
         not_null, range_cols, tables_by_key = extract_coverage_meta(stmt)
     else:
@@ -88,7 +131,6 @@ def prepare_query_probe(
             f"{t.__pg_schema__}.{t.__pg_table__}" if t.__pg_schema__ else t.__pg_table__: t
             for t in extra_tables
         }
-    dml_table, dml_verb = dml_target_and_verb(stmt)
     raw_prep: object = getattr(stmt, "_prepared", None)
     prepared = raw_prep if isinstance(raw_prep, PreparedQuery) else None
     shape_hash = f"{compiled.shape_hash:016x}"
@@ -99,6 +141,7 @@ def prepare_query_probe(
             op_tag=compiled.op_tag,
             probe=None,
             targets=targets,
+            schema_targets=schema_targets,
             unprobeable_ack_reason=extract_unprobeable_ack_reason(stmt),
             tables_by_key=tables_by_key,
             dml_table=dml_table,
@@ -130,6 +173,7 @@ def prepare_query_probe(
         op_tag=compiled.op_tag,
         probe=probe,
         targets=targets,
+        schema_targets=schema_targets,
         unprobeable_ack_reason=extract_unprobeable_ack_reason(stmt),
         tables_by_key=tables_by_key,
         dml_table=dml_table,
@@ -156,9 +200,15 @@ def _record_schema_rollup(
         branches=branches,
     )
     table_cs = _table_def_callsite(tbl)
+    seen: set[int] = set()
     for rec, callsites in pending.targets:
+        seen.add(id(rec))
         r_cs = (table_cs,) if table_cs is not None else callsites
         rec._record_entry(meta, callsites=r_cs, hits=hits, probe_error=None)
+    for rec in pending.schema_targets:
+        if id(rec) not in seen:
+            assert table_cs is not None
+            rec._record_entry(meta, callsites=(table_cs,), hits=hits, probe_error=None)
 
 
 def finish_probe(pending: _PendingProbe, *, rows_affected: int | None = None) -> None:

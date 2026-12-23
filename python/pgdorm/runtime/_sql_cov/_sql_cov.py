@@ -79,6 +79,7 @@ class _PendingProbe:
     op_tag: str | None
     probe: RustCoverageProbe | None
     targets: tuple[tuple[SqlCoverageRecorder, tuple[SqlCallsite, ...]], ...]
+    schema_targets: tuple[SqlCoverageRecorder, ...] = ()
     unprobeable_ack_reason: str | None = None
     tables_by_key: Mapping[str, type[Table]] = frozendict()
     dml_table: type[Table] | None = None

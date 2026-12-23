@@ -40,8 +40,17 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     loc_cs = rec_mod._table_def_callsite(loc_cls)
     assert loc_cs is not None
     assert loc_cs.line == 7
-    dyn_cls = type("DynTbl", (), {})
+    dyn_cls = type(
+        "DynTbl",
+        (),
+        {
+            "__pg_resolved_checks__": (SimpleNamespace(enforced=True, expr="x > 0"),),
+            "__pg_resolved_excludes__": (),
+            "__pg_resolved_policies__": (),
+        },
+    )
     assert rec_mod._table_def_callsite(dyn_cls) is None
+    assert run_mod._match_schema_targets((SqlCoverageRecorder(),), dyn_cls, "INSERT") == ()
     assert cov_mod._rollup_table_from_key("nocolon", {}) is None
 
     fake_specs = [

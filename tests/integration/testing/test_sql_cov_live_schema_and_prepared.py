@@ -78,6 +78,37 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     weight_chk = next(q for q in chk_entries if "max_weight_kg" in q.branches[0].sql_fragment)
     assert weight_chk.covered_count == weight_chk.total_count == 2
 
+    # 1b. Filtered sources pointing only at the table module still record schema_check outcomes
+    #     from test-side DML without leaking the test's INSERT query into the report.
+    with sql_coverage(SqlCoverageConfig(sources=("examples/schema",))) as cov_src:
+        await dorm_db.insert(
+            Room(
+                dormitory_id=dorm.dormitory_id,
+                number="C-102",
+                floor=1,
+                room_category_type_id=RoomCategory.BUNK,
+                max_weight_kg=1000,
+                max_guests=4,
+            )
+        )
+        with pytest.raises(pg.CheckViolationError):
+            await dorm_db.insert(
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="C-BAD-2",
+                    floor=1,
+                    room_category_type_id=RoomCategory.BUNK,
+                    max_weight_kg=100,
+                    max_guests=4,
+                )
+            )
+    src_report = cov_src.report()
+    assert all((q.op_tag or "").startswith("schema_check:") for q in src_report.queries)
+    src_weight = next(
+        q for q in src_report.queries if "max_weight_kg" in q.branches[0].sql_fragment
+    )
+    assert src_weight.covered_count == src_weight.total_count == 2
+
     # 2. Exclude.where_expr on ScheduleBooking (checked + exempt + ExclusionViolationError 23P01).
     await pg_db.create_all(ScheduleSlot, ScheduleBooking)
     stay = pg.Range(date(2026, 6, 1), date(2026, 6, 5))
