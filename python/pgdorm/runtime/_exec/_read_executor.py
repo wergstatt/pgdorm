@@ -13,7 +13,6 @@ from pgdorm.model import (
     ColBase,
     Expr,
     ExprBase,
-    MultipleResultsError,
     NoResultError,
     Table,
 )
@@ -21,10 +20,14 @@ from pgdorm.query import CompiledQuery, Executable, HydrationTarget, ReadQuery, 
 from pgdorm.query import compile as compile_query
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._exec_helpers import (
+    MissingRowError,
+    QueryErrorContext,
     RowStream,
     _cast_hydrated_rows,
     _probe_compiled,
     _run_with_probe,
+    build_multiple_results_error,
+    extract_query_error_context,
     pick_one,
     prepare_json_query,
     translate_json_lookup_error,
@@ -85,7 +88,9 @@ class _ReadExecutor:
     ) -> list[RetT]:
         return _cast_hydrated_rows(await self._run_read_compiled(compiled, hydrate_cls=hydrate_cls))
 
-    async def _exec_all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
+    async def _exec_all_with_ctx[RetT](
+        self, stmt: Executable[RetT]
+    ) -> tuple[list[RetT], QueryErrorContext]:
         compiled, pending = await _probe_compiled(
             self._rust,
             stmt,
@@ -93,20 +98,27 @@ class _ReadExecutor:
             search_path=self._search_path,
             active_role=self._active_role,
         )
-        return await _run_with_probe(
+        rows = await _run_with_probe(
             self._rust,
             pending,
             self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt)),
             rows_affected=len,
         )
+        return rows, extract_query_error_context(stmt, shape_hash=compiled.shape_hash)
+
+    async def _exec_all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
+        rows, _ = await self._exec_all_with_ctx(stmt)
+        return rows
 
     async def _exec_one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
-        rows = await self._exec_all(stmt)
+        rows, ctx = await self._exec_all_with_ctx(stmt)
         if len(rows) > 1:
-            raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
+            raise build_multiple_results_error("at most 1 row", len(rows), ctx)
         return rows[0] if rows else None
 
-    async def _exec_scalar_rows[T](self, target: Expr[T] | Executable[tuple[T]]) -> list[tuple[T]]:
+    async def _exec_scalar_rows[T](
+        self, target: Expr[T] | Executable[tuple[T]]
+    ) -> tuple[list[tuple[T]], QueryErrorContext]:
         stmt: Executable[object] = select_expr(target) if isinstance(target, ExprBase) else target
         compiled, pending = await _probe_compiled(
             self._rust,
@@ -115,23 +127,25 @@ class _ReadExecutor:
             search_path=self._search_path,
             active_role=self._active_role,
         )
-        return await _run_with_probe(
+        rows: list[tuple[T]] = await _run_with_probe(
             self._rust,
             pending,
             self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt)),
             rows_affected=len,
         )
+        return rows, extract_query_error_context(stmt, shape_hash=compiled.shape_hash)
 
     async def _exec_scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T:
-        row = pick_one(await self._exec_scalar_rows(target))
+        rows, ctx = await self._exec_scalar_rows(target)
+        row = pick_one(rows, ctx=ctx)
         if not isinstance(row, tuple) or len(row) != 1:
             raise scalar_shape_error(row)
         return row[0]
 
     async def _exec_scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> T | None:
-        rows = await self._exec_scalar_rows(target)
+        rows, ctx = await self._exec_scalar_rows(target)
         if len(rows) > 1:
-            raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
+            raise build_multiple_results_error("at most 1 row", len(rows), ctx)
         if not rows:
             return None
         row = rows[0]
@@ -166,7 +180,8 @@ class _ReadExecutor:
         except LookupError as exc:
             if pending is not None:
                 finish_probe(pending)
-            raise translate_json_lookup_error(exc) from exc
+            ctx = extract_query_error_context(stmt, shape_hash=compiled.shape_hash)
+            raise translate_json_lookup_error(exc, ctx=ctx) from exc
         except Exception as exc:
             if pending is not None:
                 finish_probe_if_completed(pending, exc=exc)
@@ -179,8 +194,11 @@ class _ReadExecutor:
     async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]:
         return await self._exec_all(stmt)
 
-    async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT:
-        return pick_one(await self._exec_all(stmt))
+    async def one[RetT](
+        self, stmt: ReadQuery[RetT], *, error: MissingRowError | None = None
+    ) -> RetT:
+        rows, ctx = await self._exec_all_with_ctx(stmt)
+        return pick_one(rows, ctx=ctx, error=error)
 
     async def one_or_none[RetT](self, stmt: ReadQuery[RetT]) -> RetT | None:
         return await self._exec_one_or_none(stmt)

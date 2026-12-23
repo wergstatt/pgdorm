@@ -9,12 +9,17 @@ from pgdorm.model import (
     ColBase,
     Expr,
     ExprBase,
-    MultipleResultsError,
-    NoResultError,
     Table,
 )
 from pgdorm.query import Executable, HydrationTarget, ReadQuery, Select, select_expr
 from pgdorm.query._internal import compile_statement, hydration_target
+from pgdorm.runtime._exec._exec_helpers import (
+    MissingRowError,
+    QueryErrorContext,
+    build_multiple_results_error,
+    extract_query_error_context,
+    pick_one,
+)
 from pgdorm.runtime._exec._read_executor import _MISSING
 from pgdorm.runtime._primitives import (
     PgKeyValue,
@@ -86,9 +91,16 @@ async def _finish_entry_probes(
 
 
 class PipeHandle[RetT]:
-    __slots__ = ("_hydrate_cls", "_rows", "_rows_affected", "_unwrap_scalar")
+    __slots__ = ("_error_ctx", "_hydrate_cls", "_rows", "_rows_affected", "_unwrap_scalar")
 
-    def __init__(self, hydrate_cls: HydrationTarget = None, *, unwrap_scalar: bool = False) -> None:
+    def __init__(
+        self,
+        hydrate_cls: HydrationTarget = None,
+        *,
+        unwrap_scalar: bool = False,
+        error_ctx: QueryErrorContext | None = None,
+    ) -> None:
+        self._error_ctx = error_ctx
         self._hydrate_cls = hydrate_cls
         self._rows: list[RetT] | None = None
         self._rows_affected: int = 0
@@ -107,20 +119,15 @@ class PipeHandle[RetT]:
             raise RuntimeError("Pipeline has not flushed yet; access handle after `async with`")
         return self._rows
 
-    def one(self) -> RetT:
-        rows = self.all()
-        if not rows:
-            raise NoResultError("Expected exactly 1 row, got 0")
-        if len(rows) > 1:
-            raise MultipleResultsError(f"Expected exactly 1 row, got {len(rows)}")
-        return rows[0]
+    def one(self, *, error: MissingRowError | None = None) -> RetT:
+        return pick_one(self.all(), ctx=self._error_ctx, error=error)
 
     def one_or_none(self) -> RetT | None:
         rows = self.all()
         if not rows:
             return None
         if len(rows) > 1:
-            raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
+            raise build_multiple_results_error("at most 1 row", len(rows), self._error_ctx)
         return rows[0]
 
     @overload
@@ -222,7 +229,10 @@ class ReadPipeline:
                     active_role=self._active_role,
                     search_path=self._search_path,
                 )
-        handle: PipeHandle[RetT] = PipeHandle(hydrate_cls, unwrap_scalar=unwrap_scalar)
+        err_ctx = extract_query_error_context(stmt, shape_hash=compiled.shape_hash)
+        handle: PipeHandle[RetT] = PipeHandle(
+            hydrate_cls, unwrap_scalar=unwrap_scalar, error_ctx=err_ctx
+        )
         self._entries.append((compiled, handle, pending))
         return handle
 

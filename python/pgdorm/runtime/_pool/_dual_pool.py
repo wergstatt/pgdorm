@@ -11,6 +11,7 @@ from pgdorm.runtime._exec import (
     _MISSING,
     ExplainOptions,
     LocalSettings,
+    MissingRowError,
     Pipeline,
     ReadTransaction,
     RowStream,
@@ -138,8 +139,10 @@ class DualPool(_DualPoolCrudMixin, _DualPoolDirectMixin):
     def compile(self, stmt: Executable[object]) -> CompiledQuery:
         return self._tx.compile(stmt)
 
-    async def one[RetT](self, stmt: Executable[RetT]) -> RetT:
-        return await self._tx.one(stmt)
+    async def one[RetT](
+        self, stmt: Executable[RetT], *, error: MissingRowError | None = None
+    ) -> RetT:
+        return await self._tx.one(stmt, error=error)
 
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
         return await self._tx.one_or_none(stmt)

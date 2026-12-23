@@ -107,11 +107,44 @@ class QueryBuildError(PgdormError, ValueError):
     pass
 
 
-class NoResultError(PgdormError, LookupError):
+def _unpickle_lookup_error[E: (NoResultError, MultipleResultsError)](
+    cls: type[E],
+    message: str,
+    tag: str | None,
+    table: str | None,
+    shape_hash: int | None,
+) -> E:
+    return cls(message, tag=tag, table=table, shape_hash=shape_hash)
+
+
+class _LookupResultError(PgdormError, LookupError):
+    """Base for `NoResultError` and `MultipleResultsError` carrying redacted query context."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        tag: str | None = None,
+        table: str | None = None,
+        shape_hash: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.tag = tag
+        self.table = table
+        self.shape_hash = shape_hash
+
+    def __reduce__(self) -> tuple[object, tuple[object, ...]]:
+        return (
+            _unpickle_lookup_error,
+            (type(self), str(self), self.tag, self.table, self.shape_hash),
+        )
+
+
+class NoResultError(_LookupResultError):
     """Raised by `.one()` when a query returns zero rows."""
 
 
-class MultipleResultsError(PgdormError, LookupError):
+class MultipleResultsError(_LookupResultError):
     """Raised by `.one()` or `.one_or_none()` when a query returns more than one row."""
 
 

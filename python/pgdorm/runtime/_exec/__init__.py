@@ -1,5 +1,6 @@
 from pgdorm.query import StageOptions
 from pgdorm.runtime._exec._exec_helpers import (
+    MissingRowError,
     RowStream,
     exec_compiled_affected,
     exec_compiled_all,
@@ -60,6 +61,7 @@ __all__ = [
     "ExplainOptions",
     "KeyedFixpointResult",
     "LocalSettings",
+    "MissingRowError",
     "OnCommitError",
     "PipeHandle",
     "Pipeline",

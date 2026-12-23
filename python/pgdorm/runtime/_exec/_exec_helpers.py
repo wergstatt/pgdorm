@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from datetime import timedelta
-from typing import Self, assert_never, cast
+from typing import NoReturn, Self, assert_never, cast
 
 from pgdorm._pgdorm import (
     RustCompiledQuery,
@@ -104,11 +105,98 @@ async def exec_compiled_affected(
     return rows_affected
 
 
-def pick_one[R](rows: Sequence[R]) -> R:
+type MissingRowError = type[BaseException] | Callable[[], BaseException]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class QueryErrorContext:
+    """Redacted metadata attached to `NoResultError` / `MultipleResultsError` (zero param leaks)."""
+
+    tag: str | None = None
+    table: str | None = None
+    shape_hash: int | None = None
+
+
+def _stmt_tag(node: object) -> str | None:
+    raw = getattr(node, "_tag", None)
+    return raw if isinstance(raw, str) else None
+
+
+def _extract_stmt_table(node: object) -> str | None:
+    tbl_obj = getattr(node, "_table", None)
+    if tbl_obj is not None and hasattr(tbl_obj, "__pg_table__"):
+        return str(tbl_obj.__pg_table__)
+    src_tbl = getattr(getattr(node, "_source", None), "table", None)
+    if src_tbl is not None and hasattr(src_tbl, "__pg_table__"):
+        return str(src_tbl.__pg_table__)
+    return None
+
+
+def extract_query_error_context(
+    stmt: object, *, shape_hash: int | None = None
+) -> QueryErrorContext:
+    cur = stmt
+    tag = _stmt_tag(cur)
+    while (nxt := getattr(cur, "_stmt", None) or getattr(cur, "_main", None)) is not None:
+        cur = nxt
+        if tag is None:
+            tag = _stmt_tag(cur)
+    return QueryErrorContext(tag=tag, table=_extract_stmt_table(cur), shape_hash=shape_hash)
+
+
+def _format_row_count_msg(expected: str, count: int, ctx: QueryErrorContext | None) -> str:
+    parts = [f"Expected {expected}"]
+    if ctx is not None and ctx.table is not None:
+        parts.append(f"from {ctx.table!r}")
+    if ctx is not None and ctx.tag is not None:
+        parts.append(f"[tag={ctx.tag}]")
+    return f"{' '.join(parts)}, got {count}"
+
+
+def build_multiple_results_error(
+    expected: str, count: int, ctx: QueryErrorContext | None = None
+) -> MultipleResultsError:
+    return MultipleResultsError(
+        _format_row_count_msg(expected, count, ctx),
+        tag=ctx.tag if ctx else None,
+        table=ctx.table if ctx else None,
+        shape_hash=ctx.shape_hash if ctx else None,
+    )
+
+
+def _raise_no_result(ctx: QueryErrorContext | None, *, error: MissingRowError | None) -> NoReturn:
+    msg = _format_row_count_msg("exactly 1 row", 0, ctx)
+    if error is None:
+        raise NoResultError(
+            msg,
+            tag=ctx.tag if ctx else None,
+            table=ctx.table if ctx else None,
+            shape_hash=ctx.shape_hash if ctx else None,
+        )
+    if isinstance(error, type) and issubclass(error, BaseException):
+        raise error(msg)
+    if callable(error):
+        exc = error()
+        if not isinstance(exc, BaseException):
+            raise TypeError(
+                f"one(error=...) factory must return a BaseException, got {type(exc).__name__}"
+            )
+        raise exc
+    raise TypeError(
+        f"one(error=...) expects an exception class or callable, got {type(error).__name__}"
+    )
+
+
+def pick_one[R](
+    rows: Sequence[R],
+    *,
+    ctx: QueryErrorContext | None = None,
+    error: MissingRowError | None = None,
+) -> R:
     if not rows:
-        raise NoResultError("Expected exactly 1 row, got 0")
+        _raise_no_result(ctx, error=error)
     if len(rows) > 1:
-        raise MultipleResultsError(f"Expected exactly 1 row, got {len(rows)}")
+        raise build_multiple_results_error("exactly 1 row", len(rows), ctx)
     return rows[0]
 
 
@@ -128,9 +216,21 @@ def prepare_json_query(
             assert_never(mode)
 
 
-def translate_json_lookup_error(exc: LookupError) -> NoResultError | MultipleResultsError:
+def translate_json_lookup_error(
+    exc: LookupError, *, ctx: QueryErrorContext | None = None
+) -> NoResultError | MultipleResultsError:
     msg = str(exc)
-    return NoResultError(msg) if "got 0" in msg else MultipleResultsError(msg)
+    tag = ctx.tag if ctx else None
+    table = ctx.table if ctx else None
+    shape_hash = ctx.shape_hash if ctx else None
+    if "got 0" in msg:
+        return NoResultError(
+            _format_row_count_msg("exactly 1 row", 0, ctx),
+            tag=tag,
+            table=table,
+            shape_hash=shape_hash,
+        )
+    return MultipleResultsError(msg, tag=tag, table=table, shape_hash=shape_hash)
 
 
 def validate_retry_args(

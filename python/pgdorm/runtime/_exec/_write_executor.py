@@ -34,7 +34,11 @@ from pgdorm.query import (
 )
 from pgdorm.query import insert_many as build_insert_many
 from pgdorm.query._internal import prepare_copy_in, table_has_covered_unique_key
-from pgdorm.runtime._exec._exec_helpers import exec_compiled_affected, pick_one
+from pgdorm.runtime._exec._exec_helpers import (
+    MissingRowError,
+    exec_compiled_affected,
+    pick_one,
+)
 from pgdorm.runtime._exec._read_executor import _MISSING, _ReadExecutor
 from pgdorm.runtime._primitives import (
     PgKeyValue,
@@ -100,11 +104,18 @@ class _WriteExecutor(_ReadExecutor):
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
         return await self._exec_all(stmt)
 
-    async def one[RetT](self, stmt: Executable[RetT]) -> RetT:
-        return await self._run_atomic_if_multi_dml(stmt, lambda ex: ex._exec_one_direct(stmt))
+    async def one[RetT](
+        self, stmt: Executable[RetT], *, error: MissingRowError | None = None
+    ) -> RetT:
+        return await self._run_atomic_if_multi_dml(
+            stmt, lambda ex: ex._exec_one_direct(stmt, error=error)
+        )
 
-    async def _exec_one_direct[RetT](self, stmt: Executable[RetT]) -> RetT:
-        return pick_one(await self._exec_all(stmt))
+    async def _exec_one_direct[RetT](
+        self, stmt: Executable[RetT], *, error: MissingRowError | None = None
+    ) -> RetT:
+        rows, ctx = await self._exec_all_with_ctx(stmt)
+        return pick_one(rows, ctx=ctx, error=error)
 
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
         return await self._run_atomic_if_multi_dml(stmt, lambda ex: ex._exec_one_or_none(stmt))

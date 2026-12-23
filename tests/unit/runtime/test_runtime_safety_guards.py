@@ -285,4 +285,95 @@ def test_postgres_and_wire_exceptions_pickle_roundtrip() -> None:
         assert type(restored_rt) is type(runtime_exc)
         assert str(restored_rt) == str(runtime_exc)
 
+    for lookup_exc in (
+        pg.NoResultError(
+            "Expected exactly 1 row from 'room' [tag=get_room], got 0",
+            tag="get_room",
+            table="room",
+            shape_hash=12345,
+        ),
+        pg.MultipleResultsError(
+            "Expected exactly 1 row from 'guest' [tag=by_email], got 2",
+            tag="by_email",
+            table="guest",
+            shape_hash=67890,
+        ),
+    ):
+        restored_lu = pickle.loads(pickle.dumps(lookup_exc))  # noqa: S301
+        assert type(restored_lu) is type(lookup_exc)
+        assert str(restored_lu) == str(lookup_exc)
+        assert restored_lu.tag == lookup_exc.tag
+        assert restored_lu.table == lookup_exc.table
+        assert restored_lu.shape_hash == lookup_exc.shape_hash
+
     assert cast(object, pg.OnCommitError) is not None
+
+
+def test_lookup_error_context_extraction_and_custom_error_hook() -> None:
+    import importlib
+
+    helpers = importlib.import_module("pgdorm.runtime._exec._exec_helpers")
+    from tests.test_support.dorm import Guest
+
+    class _CustomNotFoundError(Exception):
+        pass
+
+    stmt = pg.select(Guest).where(Guest.email == "secret@savanna.org").tag("lookup_guest")
+    ctx = helpers.extract_query_error_context(stmt, shape_hash=999)
+    assert ctx.table == "guest"
+    assert ctx.tag == "lookup_guest"
+    assert ctx.shape_hash == 999
+
+    # Default NoResultError carries table/tag/shape_hash and NEVER leaks parameter values
+    with pytest.raises(pg.NoResultError) as exc_info:
+        helpers.pick_one([], ctx=ctx)
+    assert "from 'guest'" in str(exc_info.value)
+    assert "[tag=lookup_guest]" in str(exc_info.value)
+    assert "secret@savanna.org" not in str(exc_info.value)
+    assert exc_info.value.table == "guest"
+    assert exc_info.value.tag == "lookup_guest"
+    assert exc_info.value.shape_hash == 999
+
+    # Custom exception class receives contextual message
+    with pytest.raises(_CustomNotFoundError, match=r"from 'guest' \[tag=lookup_guest\], got 0"):
+        helpers.pick_one([], ctx=ctx, error=_CustomNotFoundError)
+
+    # Custom 0-arg factory is invoked on 0 rows
+    with pytest.raises(KeyError, match="custom-404"):
+        helpers.pick_one([], ctx=ctx, error=lambda: KeyError("custom-404"))
+
+    # >1 rows ALWAYS raises MultipleResultsError even when error= is supplied
+    with pytest.raises(pg.MultipleResultsError, match="got 2") as multi_info:
+        helpers.pick_one([1, 2], ctx=ctx, error=_CustomNotFoundError)
+    assert multi_info.value.table == "guest"
+    assert multi_info.value.tag == "lookup_guest"
+
+    # Invalid error= arguments fail loudly with TypeError
+    with pytest.raises(TypeError, match="factory must return a BaseException"):
+        helpers.pick_one([], ctx=ctx, error=lambda: "not-an-exc")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match="expects an exception class or callable"):
+        helpers.pick_one([], ctx=ctx, error=123)  # ty: ignore[invalid-argument-type]
+
+    # Unwraps Returning, WithQuery, and DML _table + translates json lookup errors cleanly
+    del_ret = pg.delete(Guest).where(Guest.guest_id == 1).returning(Guest).tag("del_g")
+    del_ctx = helpers.extract_query_error_context(del_ret, shape_hash=7)
+    assert del_ctx.table == "guest"
+    assert del_ctx.tag == "del_g"
+
+    c = pg.cte("c", pg.select(Guest).columns(Guest.guest_id))
+    wq = pg.with_(c, query=pg.select(Guest).where(Guest.guest_id == 1)).tag("with_g")
+    w_ctx = helpers.extract_query_error_context(wq, shape_hash=8)
+    assert w_ctx.table == "guest"
+    assert w_ctx.tag == "with_g"
+
+    scalar_ctx = helpers.extract_query_error_context(pg.select_expr(pg.lit(1)))
+    assert scalar_ctx.table is None
+    assert scalar_ctx.tag is None
+
+    j0 = helpers.translate_json_lookup_error(LookupError("Expected 1 row, got 0"), ctx=ctx)
+    assert isinstance(j0, pg.NoResultError)
+    assert j0.table == "guest"
+    assert j0.tag == "lookup_guest"
+    jm = helpers.translate_json_lookup_error(LookupError("Expected 1 row, got 2"), ctx=ctx)
+    assert isinstance(jm, pg.MultipleResultsError)
+    assert jm.shape_hash == 999

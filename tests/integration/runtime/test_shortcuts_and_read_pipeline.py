@@ -512,3 +512,25 @@ async def test_delete_shortcut_on_pool_transaction_and_pipeline(dorm_db: TestDB)
     assert h_plain.rows_affected == 1
     assert h_ret.one() == r5
     assert await dorm_db.all(pg.select(Region)) == []
+
+    # 4. Contextual NoResultError + custom one(..., error=...) across Pool, ReadPool, and Pipeline
+    class _RegionMissingError(Exception):
+        pass
+
+    missing_q = pg.select(Region).where(Region.code == "MISSING-404").tag("get_region")
+    with pytest.raises(pg.NoResultError, match=r"from 'region' \[tag=get_region\], got 0") as exc_i:
+        await dorm_db.one(missing_q)
+    assert "MISSING-404" not in str(exc_i.value)
+    assert exc_i.value.table == "region"
+    assert exc_i.value.tag == "get_region"
+    assert exc_i.value.shape_hash is not None
+
+    with pytest.raises(_RegionMissingError, match="custom-404"):
+        await dorm_db.one(missing_q, error=lambda: _RegionMissingError("custom-404"))
+    with pytest.raises(_RegionMissingError, match=r"from 'region'"):
+        await dorm_db.read_only().one(missing_q, error=_RegionMissingError)
+
+    async with dorm_db.pipeline() as pipe:
+        h_miss = pipe.add(missing_q)
+    with pytest.raises(_RegionMissingError, match="pipe-404"):
+        h_miss.one(error=lambda: _RegionMissingError("pipe-404"))
