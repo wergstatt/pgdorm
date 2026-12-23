@@ -135,6 +135,29 @@ class SelectClausesMixin(JoinSugarMixin):
     ) -> Self:
         return self._add_semi_join(target, negated=True, via=via, on=on, where=where)
 
+    def every_join(
+        self,
+        target: AnyTable,
+        *,
+        where: BoolPredicate,
+        via: ColBase | Sequence[ColBase] | None = None,
+        on: BoolPredicate | None = None,
+        require_non_empty: bool = False,
+    ) -> Self:
+        """NULL-safe universal quantifier over related `target` rows matching `where`.
+
+        Vacuously true for rows with zero related `target` rows unless `require_non_empty=True`.
+        """
+        where_expr = opt_bool_pred(where, context="Select.every_join(where=...)")
+        if where_expr is None:
+            raise QueryBuildError("Select.every_join(...) requires a non-None where= predicate")
+        result = self._add_semi_join(
+            target, negated=True, via=via, on=on, where=where_expr.is_not_true()
+        )
+        if require_non_empty:
+            return result._add_semi_join(target, negated=False, via=via, on=on, where=None)
+        return result
+
     def join_lateral(
         self,
         target: LateralSubquery,

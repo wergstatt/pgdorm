@@ -112,3 +112,46 @@ def test_semi_join_enforces_fk_index_lint_and_chaining() -> None:
     )
     assert "EXISTS (\n  SELECT 1\n  FROM desk.guest_review_archive" in q_ok.sql
     assert "NOT EXISTS (\n  SELECT 1\n  FROM desk.booking" in q_ok.sql
+
+
+@pytest.mark.unit
+def test_every_join_compiles_null_safe_universal_quantifier() -> None:
+    q = pg.compile(
+        pg.select(Room)
+        .columns(Room.room_id)
+        .every_join(Task, where=Task.claimed_by.contains("Bram"))
+    )
+    assert q.sql == (
+        "SELECT room_id\n"
+        "FROM ops.room\n"
+        "WHERE NOT EXISTS (\n"
+        "  SELECT 1\n"
+        "  FROM ops.task\n"
+        "  WHERE task.room_id = room.room_id AND task.claimed_by LIKE $1 ESCAPE $2 IS NOT TRUE\n"
+        ")"
+    )
+
+    q_compound = pg.compile(
+        pg.select(Room)
+        .columns(Room.room_id)
+        .every_join(Task, where=(Task.claimed_by == "Bram") & Task.done.is_true())
+    )
+    assert "(task.claimed_by = $1 AND task.done IS TRUE) IS NOT TRUE" in q_compound.sql
+
+    q_non_empty = pg.compile(
+        pg.select(Room)
+        .columns(Room.room_id)
+        .every_join(Task, where=Task.done.is_true(), require_non_empty=True)
+    )
+    assert "NOT EXISTS (\n  SELECT 1\n  FROM ops.task\n" in q_non_empty.sql
+    assert "AND EXISTS (\n  SELECT 1\n  FROM ops.task\n  WHERE task.room_id = room.room_id\n)" in (
+        q_non_empty.sql
+    )
+
+    with pytest.raises(pg.QueryBuildError, match="requires a non-None where="):
+        pg.select(Room).every_join(Task, where=None)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
+        pg.compile(
+            pg.select(Guest).every_join(GuestReviewArchive, where=GuestReviewArchive.title == "ok")
+        )
