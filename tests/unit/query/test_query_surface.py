@@ -219,7 +219,26 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     s1 = pg.select(Guest).where(Guest.guest_id == 1)
     s2 = pg.select(Guest).where(Guest.guest_id == 2)
     s_cols: Any = pg.select(Guest).columns(Guest.email)
-    u = pg.union(s1, s2).union(s1).union_all(s1).intersect(s2).except_(s1)
+    u = (
+        pg.union(s1, s2)
+        .union(s1)
+        .union_all(s1)
+        .intersect(s2)
+        .intersect_all(s1)
+        .except_(s1)
+        .except_all(s2)
+    )
+    chained = s1.union(s2).union_all(s1).intersect(s2).intersect_all(s1).except_(s2).except_all(s1)
+    assert "INTERSECT ALL" in compile_statement(pg.intersect_all(s1, s2)).sql
+    assert "EXCEPT ALL" in compile_statement(pg.except_all(s1, s2)).sql
+    assert "INTERSECT ALL" in compile_statement(chained).sql
+    assert "EXCEPT ALL" in compile_statement(chained).sql
+    assert hydration_target(chained) is Guest
+    assert "UNION ALL" in compile_statement(s1.union_all(s2)).sql
+    assert "INTERSECT" in compile_statement(s1.intersect(s2)).sql
+    assert "INTERSECT ALL" in compile_statement(s1.intersect_all(s2)).sql
+    assert "EXCEPT" in compile_statement(s1.except_(s2)).sql
+    assert "EXCEPT ALL" in compile_statement(s1.except_all(s2)).sql
     u2 = pg.union_all(s1, s2).order_by(Guest.guest_id.asc()).limit(5).tag("ops.u")
     assert hydration_target(u) is Guest
     assert getattr(
@@ -451,7 +470,7 @@ def test_query_internal_bridge_is_disjoint_from_public_query_facade() -> None:
     import pgdorm.query._internal as pqi
 
     assert set(pq.__all__).isdisjoint(pqi.__all__)
-    assert len(pq.__all__) == 112
+    assert len(pq.__all__) == 114
     for sym in (
         "compile_stage_batch",
         "compile_lock_table_batch",

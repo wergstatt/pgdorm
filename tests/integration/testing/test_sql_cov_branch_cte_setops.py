@@ -2,7 +2,6 @@
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from pgdorm.query import SetOp
 from pgdorm.testing import SqlBranchKind, TestDB, sql_coverage
 from tests.integration.testing._branch_helpers import (
     _dorm,
@@ -100,7 +99,7 @@ async def test_set_op_except_all_bag_semantics_soundness(dorm_db: TestDB) -> Non
     )
     left_q = pg.select(Guest).columns(Guest.country).where(Guest.country == "PT")
     right_q = pg.select(Guest).columns(Guest.country).where(Guest.peanut_points >= 50)
-    stmt = SetOp(_op=pg.enums.SetOpKind.EXCEPT_ALL, _left=left_q, _right=right_q)
+    stmt = left_q.except_all(right_q)
 
     with sql_coverage() as cov:
         rows = await dorm_db.all(stmt)
@@ -111,6 +110,9 @@ async def test_set_op_except_all_bag_semantics_soundness(dorm_db: TestDB) -> Non
         "kept": True,
         "excluded": True,
     }
+
+    rows_inter = await dorm_db.all(pg.intersect_all(left_q, right_q))
+    assert rows_inter == [("PT",)]
 
 
 async def test_with_recursive_search_and_cycle_soundness(dorm_db: TestDB) -> None:

@@ -2,6 +2,7 @@ from dataclasses import dataclass, replace
 from typing import NoReturn, TypeVar, cast, overload
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.enums import SetOpKind
 from pgdorm.model import (
     UNSET,
     AnyTable,
@@ -36,6 +37,7 @@ from pgdorm.query._clauses import (
     SelectedExprs,
     TableSource,
     UnnestSource,
+    _OrderLimitMixin,
     build_selected_exprs,
     resolve_projected_into,
     resolve_select_except,
@@ -52,8 +54,30 @@ _SCALAR_SOURCE = ScalarSource()
 _RetT_co = TypeVar("_RetT_co", covariant=True)
 
 
+class _SetOpChainMixin:
+    __slots__ = ()
+
+    def union[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]:
+        return SetOp(_op=SetOpKind.UNION, _left=self, _right=other)
+
+    def union_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]:
+        return SetOp(_op=SetOpKind.UNION_ALL, _left=self, _right=other)
+
+    def intersect[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]:
+        return SetOp(_op=SetOpKind.INTERSECT, _left=self, _right=other)
+
+    def intersect_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]:
+        return SetOp(_op=SetOpKind.INTERSECT_ALL, _left=self, _right=other)
+
+    def except_[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]:
+        return SetOp(_op=SetOpKind.EXCEPT, _left=self, _right=other)
+
+    def except_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]:
+        return SetOp(_op=SetOpKind.EXCEPT_ALL, _left=self, _right=other)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select(SelectClausesMixin, ReadQuery[_RetT_co]):
+class Select(SelectClausesMixin, _SetOpChainMixin, ReadQuery[_RetT_co]):
     _projection: Projection = _ALL_TABLE_COLS
     _into: type[object] | None = None
 
@@ -337,3 +361,60 @@ def select_from_func(func_expr: ExprBase, *, alias: str = "f") -> FuncSelect[Res
     if not isinstance(alias, str) or not alias.strip():
         raise QueryBuildError("pg.select_from_func(..., alias=...) requires a non-empty alias")
     return FuncSelect(_source=FuncSource(func_expr=func_expr, alias=alias))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SetOpBase(_OrderLimitMixin):
+    _op: SetOpKind
+    _left: Select[object] | SetOpBase
+    _right: Select[object] | SetOpBase
+    _into: type[object] | None = None
+
+
+def set_op_has_row_lock(arm: Select[object] | SetOpBase) -> bool:
+    """Return True if any arm in a SetOp tree carries a row-level lock (`FOR UPDATE/SHARE`)."""
+    if isinstance(arm, SetOpBase):
+        return set_op_has_row_lock(arm._left) or set_op_has_row_lock(arm._right)
+    return arm._for_lock is not None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SetOp[RetT = ResultRow](SetOpBase, _SetOpChainMixin, ReadQuery[RetT]):
+    def into[M](self, model: type[M]) -> SetOp[M]:
+        row_model_fields(model)
+        base: SetOp[M] = SetOp(_op=self._op, _left=self._left, _right=self._right, _into=model)
+        return self._copy_order_limit(base)
+
+
+def union[RetT](left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
+    return SetOp(_op=SetOpKind.UNION, _left=left, _right=right)
+
+
+def union_all[RetT](
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
+) -> SetOp[RetT]:
+    return SetOp(_op=SetOpKind.UNION_ALL, _left=left, _right=right)
+
+
+def intersect[RetT](
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
+) -> SetOp[RetT]:
+    return SetOp(_op=SetOpKind.INTERSECT, _left=left, _right=right)
+
+
+def intersect_all[RetT](
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
+) -> SetOp[RetT]:
+    return SetOp(_op=SetOpKind.INTERSECT_ALL, _left=left, _right=right)
+
+
+def except_[RetT](
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
+) -> SetOp[RetT]:
+    return SetOp(_op=SetOpKind.EXCEPT, _left=left, _right=right)
+
+
+def except_all[RetT](
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
+) -> SetOp[RetT]:
+    return SetOp(_op=SetOpKind.EXCEPT_ALL, _left=left, _right=right)

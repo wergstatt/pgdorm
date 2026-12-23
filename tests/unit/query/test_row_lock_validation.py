@@ -21,7 +21,9 @@ _SET_OPS: tuple[tuple[str, Callable[[Select[Guest], Select[Guest]], SetOp[Guest]
     ("union", pg.union),
     ("union_all", pg.union_all),
     ("intersect", pg.intersect),
+    ("intersect_all", pg.intersect_all),
     ("except_", pg.except_),
+    ("except_all", pg.except_all),
 )
 
 
@@ -93,7 +95,7 @@ def test_row_lock_rejects_set_ops_on_either_arm_and_nested(
     with pytest.raises(pg.QueryBuildError, match="Row-level locking"):
         pg.compile(make_set_op(plain, locked))  # ty: ignore[invalid-argument-type]
 
-    nested_left = make_set_op(plain, plain).union(locked)  # ty: ignore[invalid-argument-type]
+    nested_left = make_set_op(plain, plain).union(locked)
     with pytest.raises(pg.QueryBuildError, match="Row-level locking"):
         pg.compile(nested_left)
 

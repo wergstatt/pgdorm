@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from typing import ClassVar, overload
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.enums import SetOpKind
 from pgdorm.model import (
     SYSTEM_XID_COLS,
     Col,
@@ -12,7 +11,7 @@ from pgdorm.model import (
     QueryBuildError,
     Table,
 )
-from pgdorm.query._ast._select import Select
+from pgdorm.query._ast._select import Select, SetOp, SetOpBase
 from pgdorm.query._clauses import (
     CycleClause,
     Executable,
@@ -21,7 +20,6 @@ from pgdorm.query._clauses import (
     Returning,
     ReturningRefBase,
     SearchClause,
-    _OrderLimitMixin,
     _ReturningMixin,
     _TaggableMixin,
     build_projected_cols_map,
@@ -319,63 +317,6 @@ def recursive_cte(
         cycle=norm_cycle,
         _projected_cols=frozendict(full_cols),
     )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SetOpBase(_OrderLimitMixin):
-    _op: SetOpKind
-    _left: Select[object] | SetOpBase
-    _right: Select[object] | SetOpBase
-    _into: type[object] | None = None
-
-
-def set_op_has_row_lock(arm: Select[object] | SetOpBase) -> bool:
-    """Return True if any arm in a SetOp tree carries a row-level lock (`FOR UPDATE/SHARE`)."""
-    if isinstance(arm, SetOpBase):
-        return set_op_has_row_lock(arm._left) or set_op_has_row_lock(arm._right)
-    return arm._for_lock is not None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SetOp[RetT = ResultRow](SetOpBase, ReadQuery[RetT]):
-    def into[M](self, model: type[M]) -> SetOp[M]:
-        row_model_fields(model)
-        base: SetOp[M] = SetOp(_op=self._op, _left=self._left, _right=self._right, _into=model)
-        return self._copy_order_limit(base)
-
-    def union(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
-        return SetOp(_op=SetOpKind.UNION, _left=self, _right=other)
-
-    def union_all(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
-        return SetOp(_op=SetOpKind.UNION_ALL, _left=self, _right=other)
-
-    def intersect(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
-        return SetOp(_op=SetOpKind.INTERSECT, _left=self, _right=other)
-
-    def except_(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
-        return SetOp(_op=SetOpKind.EXCEPT, _left=self, _right=other)
-
-
-def union[RetT](left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
-    return SetOp(_op=SetOpKind.UNION, _left=left, _right=right)
-
-
-def union_all[RetT](
-    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
-) -> SetOp[RetT]:
-    return SetOp(_op=SetOpKind.UNION_ALL, _left=left, _right=right)
-
-
-def intersect[RetT](
-    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
-) -> SetOp[RetT]:
-    return SetOp(_op=SetOpKind.INTERSECT, _left=left, _right=right)
-
-
-def except_[RetT](
-    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
-) -> SetOp[RetT]:
-    return SetOp(_op=SetOpKind.EXCEPT, _left=left, _right=right)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
