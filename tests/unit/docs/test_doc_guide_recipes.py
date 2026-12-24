@@ -11,8 +11,8 @@ from typing import Self
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm import typing as pgt
 from tests.test_support.dorm import Booking, Guest, GuestReview, Region, SpeciesType
 
@@ -24,15 +24,15 @@ pytestmark = pytest.mark.unit
 # ---------------------------------------------------------------------------
 
 
-async def _story_03_naive_loop(pool: pg.Pool, herd: list[Guest]) -> None:
+async def _story_03_naive_loop(pool: pgd.Pool, herd: list[Guest]) -> None:
     # --- doc:story03_gerald_loop ---
     for guest in herd:
-        await pool.execute(pg.insert(Guest).values(guest))
+        await pool.execute(pgd.insert(Guest).values(guest))
     # --- /doc:story03_gerald_loop ---
 
 
 async def _story_10_naive_tx(
-    pool: pg.Pool,
+    pool: pgd.Pool,
     insert_booking: pgt.Insert[Guest],
     insert_charge: pgt.Insert[Guest],
 ) -> None:
@@ -47,7 +47,7 @@ async def _story_10_naive_tx(
 
 def test_story_10_prepare_snippet() -> None:
     # --- doc:story10_prepare ---
-    FIND_GUEST_BY_EMAIL = pg.prepare(lambda email: pg.select(Guest).where(Guest.email == email))
+    FIND_GUEST_BY_EMAIL = pgd.prepare(lambda email: pgd.select(Guest).where(Guest.email == email))
     # --- /doc:story10_prepare ---
     bound = FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org")
     assert bound is not None
@@ -59,24 +59,24 @@ def test_story_10_prepare_snippet() -> None:
 
 
 # --- doc:prepared_adhoc_loop ---
-async def adhoc_kiosk_tap(pool: pg.Pool, email: str) -> Guest:
+async def adhoc_kiosk_tap(pool: pgd.Pool, email: str) -> Guest:
     # Rebuilds the Python AST and compiles Rust SQL from scratch on every single tap!
-    return await pool.one(pg.select(Guest).where(Guest.email == email))
+    return await pool.one(pgd.select(Guest).where(Guest.email == email))
 
 
 # --- /doc:prepared_adhoc_loop ---
 
 
 # --- doc:prepared_transaction_pooler ---
-GUEST_BY_EMAIL = pg.prepare(pg.select(Guest).where(Guest.email == pg.param("email", str)))
+GUEST_BY_EMAIL = pgd.prepare(pgd.select(Guest).where(Guest.email == pgd.param("email", str)))
 
 
 async def kiosk_behind_pooler(dsn: str, email: str) -> Guest:
     # Transaction poolers (PgBouncer / RDS Proxy / Supavisor) disable server-side Parse caching,
     # yet pg.prepare() STILL skips Python AST + Rust SQL compilation on every request.
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dsn,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     )
     try:
@@ -91,7 +91,7 @@ async def kiosk_behind_pooler(dsn: str, email: str) -> Guest:
 # --- doc:prepared_decision_dynamic ---
 def build_optional_guest_search(*, email: str | None = None, limit: int = 50) -> pgt.Select[Guest]:
     # Optional filters change the SQL shape per request — keep dynamic queries ad-hoc.
-    q = pg.select(Guest)
+    q = pgd.select(Guest)
     if email is not None:
         q = q.where(Guest.email == email)
     return q.order_by(Guest.guest_id.asc()).limit(limit)
@@ -132,7 +132,7 @@ class AsyncPoolBridge:
 
     def __init__(self, *, name: str = "pgdorm-loop") -> None:
         self._loop = asyncio.new_event_loop()
-        self._pool: pg.Pool | None = None
+        self._pool: pgd.Pool | None = None
         self._closed = False
         self._lock = threading.Lock()
         self._ready = threading.Event()
@@ -150,18 +150,18 @@ class AsyncPoolBridge:
         dsn: str,
         *,
         max_size: int = 8,
-        pool_mode: pg.enums.PoolMode = pg.enums.PoolMode.DIRECT,
-    ) -> pg.Pool:
+        pool_mode: pgd.enums.PoolMode = pgd.enums.PoolMode.DIRECT,
+    ) -> pgd.Pool:
         """Open the shared pg.Pool on the background loop (call once at WSGI worker startup)."""
         with self._lock:
             if self._closed:
                 raise RuntimeError("AsyncPoolBridge is already closed")
             if self._pool is None:
-                self._pool = self.run(pg.Pool.connect(dsn, max_size=max_size, pool_mode=pool_mode))
+                self._pool = self.run(pgd.Pool.connect(dsn, max_size=max_size, pool_mode=pool_mode))
             return self._pool
 
     @property
-    def pool(self) -> pg.Pool:
+    def pool(self) -> pgd.Pool:
         if self._pool is None:
             raise RuntimeError("AsyncPoolBridge.connect(...) has not been called yet")
         return self._pool
@@ -221,10 +221,10 @@ class GuestWithReviews:
     reviews: list[ReviewBrief]
 
 
-async def load_guests_with_reviews(pool: pg.Pool) -> list[GuestWithReviews]:
+async def load_guests_with_reviews(pool: pgd.Pool) -> list[GuestWithReviews]:
     # Replaces `guest.reviews` lazy attributes: 1 RTT total, zero N+1, zero __dict__.
     return await pool.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
         .order_by(Guest.guest_id.asc())
         .into(GuestWithReviews)
@@ -235,14 +235,14 @@ async def load_guests_with_reviews(pool: pg.Pool) -> list[GuestWithReviews]:
 
 
 # --- doc:adopt_existing_database ---
-DESK_SCHEMA = pg.Registry(Guest, GuestReview)
+DESK_SCHEMA = pgd.Registry(Guest, GuestReview)
 
 
 async def adopt_existing_database(dsn: str) -> None:
     """Baseline a dedicated pgdorm schema alongside untouched existing schemas."""
-    async with await pg.Pool.connect(dsn) as pool:
-        await pgm.baseline_schema(pool, DESK_SCHEMA, schema="desk", title="baseline_desk")
-        drift = await pgm.check_drift(pool, tables=DESK_SCHEMA, schema="desk")
+    async with await pgd.Pool.connect(dsn) as pool:
+        await pgdm.baseline_schema(pool, DESK_SCHEMA, schema="desk", title="baseline_desk")
+        drift = await pgdm.check_drift(pool, tables=DESK_SCHEMA, schema="desk")
         assert drift.in_sync
 
 
@@ -284,11 +284,11 @@ def test_porting_guide_snippets() -> None:
 
 
 # --- doc:mig_app_programmatic ---
-APP_SCHEMA = pg.Registry(Region, Guest, GuestReview)
-MIGRATION_APP = pgm.MigrationApp(APP_SCHEMA)
+APP_SCHEMA = pgd.Registry(Region, Guest, GuestReview)
+MIGRATION_APP = pgdm.MigrationApp(APP_SCHEMA)
 
 
-async def sync_and_verify(pool: pg.Pool) -> None:
+async def sync_and_verify(pool: pgd.Pool) -> None:
     plan = await MIGRATION_APP.plan(pool, title="preview")
     if not plan.is_empty:
         await MIGRATION_APP.sync(pool, title="local_dev_sync")
@@ -312,27 +312,27 @@ class GuestSpeciesReviewsDto:
     reviews: list[ReviewBrief]
 
 
-async def query_ergonomics_examples(pool: pg.Pool, guest_id: int) -> list[GuestSpeciesReviewsDto]:
+async def query_ergonomics_examples(pool: pgd.Pool, guest_id: int) -> list[GuestSpeciesReviewsDto]:
     # 1. Single-column scalar list (`pool.scalars`, `tx.scalars`, `PipeHandle.scalars`)
     _emails: list[str] = await pool.scalars(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.email)
         .where(Guest.reinforced_floor & ~Guest.marketing_opt_in)
     )
 
     # 2. Positional pg.Range(lower, upper), scalar .contains(date), pg.lit(None), & currval in SET
     _stay_filter = Booking.stay.contains(date(2026, 7, 15))
-    _stay_range = pg.Range(date(2026, 7, 1), date(2026, 7, 31))
-    _clear_phone = pg.update(Guest).set(phone=pg.lit(None)).where(Guest.guest_id == guest_id)
+    _stay_range = pgd.Range(date(2026, 7, 1), date(2026, 7, 31))
+    _clear_phone = pgd.update(Guest).set(phone=pgd.lit(None)).where(Guest.guest_id == guest_id)
     _relink_booking = (
-        pg.update(Booking)
-        .set(primary_guest_id=pg.currval(Guest.guest_id))
+        pgd.update(Booking)
+        .set(primary_guest_id=pgd.currval(Guest.guest_id))
         .where(Booking.booking_id == 1)
     )
 
     # 3. Compose .columns(...) + .include(...) + .into(Dto) with IntEnum hydration
     q = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.guest_id, Guest.species_type_id)
         .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
         .where(Guest.guest_id == guest_id)
@@ -348,18 +348,18 @@ async def query_ergonomics_examples(pool: pg.Pool, guest_id: int) -> list[GuestS
 def test_query_ergonomics_snippet() -> None:
     assert callable(query_ergonomics_examples)
     q = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.guest_id, Guest.species_type_id)
         .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
         .into(GuestSpeciesReviewsDto)
     )
-    compiled = pg.compile(q)
+    compiled = pgd.compile(q)
     assert "species_type_id" in compiled.sql
-    upd = pg.compile(
-        pg.update(Booking)
-        .set(primary_guest_id=pg.currval(Guest.guest_id))
+    upd = pgd.compile(
+        pgd.update(Booking)
+        .set(primary_guest_id=pgd.currval(Guest.guest_id))
         .where(Booking.booking_id == 1)
     )
     assert "currval" in upd.sql
-    clr = pg.compile(pg.update(Guest).set(phone=pg.lit(None)).where(Guest.guest_id == 1))
+    clr = pgd.compile(pgd.update(Guest).set(phone=pgd.lit(None)).where(Guest.guest_id == 1))
     assert "NULL" in clr.sql

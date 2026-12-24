@@ -21,8 +21,8 @@
 
 Time-series telemetry like `DoorEvent` begs for PostgreSQL's built-in declarative partitioning. Maya configures it cleanly in Python:
 
-1. declare `DoorEvent` with `pg.PartitionBy.range(cls.scanned_at)` inside `@classmethod def __constraints__(cls)`,
-2. attach monthly child partitions (`door_event_2026_05`, `door_event_2026_06`) plus a safety-net `pg.PartitionBounds.default()` partition so an unexpected future date never fails an insert,
+1. declare `DoorEvent` with `pgd.PartitionBy.range(cls.scanned_at)` inside `@classmethod def __constraints__(cls)`,
+2. attach monthly child partitions (`door_event_2026_05`, `door_event_2026_06`) plus a safety-net `pgd.PartitionBounds.default()` partition so an unexpected future date never fails an insert,
 3. prove with `pool.explain()` that querying June **prunes** May completely and scans only `door_event_2026_06`.
 
 > [!WARNING]
@@ -39,20 +39,20 @@ Look at `DoorEvent` in [`examples/schema/__init__.py`](../../examples/schema/__i
 <!-- dorm:schema DoorEvent -->
 ```python title="examples/schema/ · DoorEvent"
 class DoorEvent(SecurityTable):
-    door_event_id: Col[int] = pg.pk()
-    scanned_at: Col[datetime] = pg.partition_key()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
-    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
+    door_event_id: Col[int] = pgd.pk()
+    scanned_at: Col[datetime] = pgd.partition_key()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.RESTRICT)
+    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.RESTRICT)
     badge_code: Col[str]
     species_type_id: Col[Species]
     granted: Col[bool]
     weight_kg: Col[float]
     tariff_eur: Col[Money]
-    tags: Col[list[str]] = pg.col(default_factory=list)
+    tags: Col[list[str]] = pgd.col(default_factory=list)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.PartitionBy.range(cls.scanned_at),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.PartitionBy.range(cls.scanned_at),)
 ```
 <!-- /dorm:schema -->
 
@@ -61,26 +61,26 @@ Now create the monthly partitions, add a catch-all default partition, and insert
 <!-- dorm:code partitioning_door_events#setup_partitions_and_events -->
 ```python title="examples/partitioning_door_events.py · setup_partitions_and_events" hl_lines="80"
 async def setup_partitions_and_events(
-    pool: pg.Pool, dormitory_id: int, room_ids: list[int]
+    pool: pgd.Pool, dormitory_id: int, room_ids: list[int]
 ) -> None:
     await pool.create_partitions(
         DoorEvent,
         [
             (
                 "door_event_2026_05",
-                pg.PartitionBounds.range(
+                pgd.PartitionBounds.range(
                     datetime(2026, 5, 1, tzinfo=UTC),
                     datetime(2026, 6, 1, tzinfo=UTC),
                 ),
             ),
             (
                 "door_event_2026_06",
-                pg.PartitionBounds.range(
+                pgd.PartitionBounds.range(
                     datetime(2026, 6, 1, tzinfo=UTC),
                     datetime(2026, 7, 1, tzinfo=UTC),
                 ),
             ),
-            ("door_event_default", pg.PartitionBounds.default()),
+            ("door_event_default", pgd.PartitionBounds.default()),
         ],
         if_not_exists=True,
     )
@@ -90,7 +90,7 @@ async def setup_partitions_and_events(
         [
             (
                 "door_event_2026_05",
-                pg.PartitionBounds.range(
+                pgd.PartitionBounds.range(
                     datetime(2026, 5, 1, tzinfo=UTC),
                     datetime(2026, 6, 1, tzinfo=UTC),
                 ),
@@ -101,7 +101,7 @@ async def setup_partitions_and_events(
 
     # PostgreSQL routes each row transparently to May, June, or the default partition.
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             DoorEvent,
             [
                 DoorEvent(
@@ -137,7 +137,7 @@ async def setup_partitions_and_events(
             ],
         )
     )
-    (total,) = await pool.one(pg.select(DoorEvent).columns(pg.count()))
+    (total,) = await pool.one(pgd.select(DoorEvent).columns(pgd.count()))
     print(f"routed {total} scans across May, June, and default partitions")
     # => routed 3 scans across May, June, and default partitions
 ```
@@ -146,7 +146,7 @@ async def setup_partitions_and_events(
 **What just happened**
 
 - `pool.create_partitions(DoorEvent, [...])` attaches typed child tables for May, June, and the default catch-all partition in **1 RTT**.
-- `pool.create_partition(DoorEvent, "door_event_default", pg.PartitionBounds.default())` creates a safety net: when the August 1 scan arrives before August's partition exists, PostgreSQL routes it safely into `door_event_default` instead of throwing an error at midnight on the 1st!
+- `pool.create_partition(DoorEvent, "door_event_default", pgd.PartitionBounds.default())` creates a safety net: when the August 1 scan arrives before August's partition exists, PostgreSQL routes it safely into `door_event_default` instead of throwing an error at midnight on the 1st!
 - Your application code inserts into and queries **only** `DoorEvent` — partition routing is 100% transparent.
 
 ## 2. Prove partition pruning with `EXPLAIN`
@@ -155,10 +155,10 @@ Let's query June scans and inspect the live PostgreSQL plan to confirm May is ne
 
 <!-- dorm:code partitioning_door_events#verify_partition_pruning -->
 ```python title="examples/partitioning_door_events.py · verify_partition_pruning" hl_lines="14 24 25 26 27"
-async def verify_partition_pruning(pool: pg.Pool) -> None:
+async def verify_partition_pruning(pool: pgd.Pool) -> None:
     # Query only June door events so PostgreSQL prunes the May partition at plan time.
     june_q = (
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .where(
             (DoorEvent.scanned_at >= datetime(2026, 6, 1, tzinfo=UTC))
             & (DoorEvent.scanned_at < datetime(2026, 7, 1, tzinfo=UTC))
@@ -214,11 +214,11 @@ class DoorEventDefault(SecurityTable, read_only=True):
 
 <!-- dorm:code partitioning_door_events#night_auditor_reads_the_catch_all -->
 ```python title="examples/partitioning_door_events.py · night_auditor_reads_the_catch_all" hl_lines="10"
-async def night_auditor_reads_the_catch_all(pool: pg.Pool) -> None:
+async def night_auditor_reads_the_catch_all(pool: pgd.Pool) -> None:
     # The catch-all partition is a real table. A read-only model lets the night auditor scan
     # just the scans that fell outside every planned month, without touching May or June.
     late = await pool.all(
-        pg.select(DoorEventDefault)
+        pgd.select(DoorEventDefault)
         .columns(DoorEventDefault.badge_code)
         .order_by(DoorEventDefault.scanned_at.asc())
     )
@@ -241,48 +241,48 @@ class SecurityDeskLog(SecurityTable, abstract=True):
 
 
 class SecurityAlert(SecurityDeskLog):
-    security_alert_id: Col[int] = pg.pk()
-    wing: Col[Code] = pg.partition_key()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    security_alert_id: Col[int] = pgd.pk()
+    wing: Col[Code] = pgd.partition_key()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
     message: Col[str]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.PartitionBy.list(cls.wing),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.PartitionBy.list(cls.wing),)
 
 
 class KeycardIssue(SecurityDeskLog):
-    keycard_issue_id: Col[int] = pg.pk()
-    guest_id: Col[int] = pg.partition_key(Guest, on_delete=pg.enums.OnDelete.CASCADE)
+    keycard_issue_id: Col[int] = pgd.pk()
+    guest_id: Col[int] = pgd.partition_key(Guest, on_delete=pgd.enums.OnDelete.CASCADE)
     badge_code: Col[str]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.PartitionBy.hash(cls.guest_id),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.PartitionBy.hash(cls.guest_id),)
 ```
 <!-- /dorm:schema -->
 
 <!-- dorm:code partitioning_door_events#security_desk_partitions -->
 ```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="45 64"
-async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
+async def security_desk_partitions(pool: pgd.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
     # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
     # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
     await pool.create_partitions(
         SecurityAlert,
         [
-            ("security_alert_east", pg.PartitionBounds.list("east")),
-            ("security_alert_other", pg.PartitionBounds.default()),
+            ("security_alert_east", pgd.PartitionBounds.list("east")),
+            ("security_alert_other", pgd.PartitionBounds.default()),
         ],
     )
     await pool.create_partitions(
         KeycardIssue,
         [
-            (f"keycard_issue_{remainder}", pg.PartitionBounds.hash(modulus=2, remainder=remainder))
+            (f"keycard_issue_{remainder}", pgd.PartitionBounds.hash(modulus=2, remainder=remainder))
             for remainder in (0, 1)
         ],
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             SecurityAlert,
             [
                 SecurityAlert(
@@ -303,7 +303,7 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
         )
     )
     east = await pool.all(
-        pg.select(SecurityAlert)
+        pgd.select(SecurityAlert)
         .columns(SecurityAlert.message, SecurityAlert.logged_by)
         .where(SecurityAlert.wing == "east")
     )
@@ -311,7 +311,7 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
     # => east wing alerts: [('Trunk stuck in the revolving door', 'Oskar')]
 
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             KeycardIssue,
             [
                 KeycardIssue(
@@ -324,7 +324,7 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
             ],
         )
     )
-    plan = await pool.explain(pg.select(KeycardIssue).where(KeycardIssue.guest_id == guest_ids[0]))
+    plan = await pool.explain(pgd.select(KeycardIssue).where(KeycardIssue.guest_id == guest_ids[0]))
     scanned = [p for p in ("keycard_issue_0", "keycard_issue_1") if p in plan.summary()]
     print(f"one guest's keycards live in {len(scanned)} of 2 hash partitions")
     # => one guest's keycards live in 1 of 2 hash partitions
@@ -452,7 +452,7 @@ ORDER BY u.ord;
 > **📋 Shift report**
 >
 > - [x] Declared a range-partitioned table (`PartitionBy.range(cls.scanned_at)`)
-> - [x] Created monthly partitions plus a safety-net `pg.PartitionBounds.default()` partition
+> - [x] Created monthly partitions plus a safety-net `pgd.PartitionBounds.default()` partition
 > - [x] Inserted rows transparently into the parent `DoorEvent` table
 > - [x] Verified with `pool.explain()` that untouched months are pruned from the query plan
 
@@ -468,7 +468,7 @@ ORDER BY u.ord;
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"Door telemetry is humming! Launch Day is tomorrow morning: wrap the Dormitory in a FastAPI Booking Desk API with `pg.Create[T]` / `pg.Patch[T]`, stream JSON straight from Rust via `pool.json()`, and wire up per-query telemetry."*
+> *"Door telemetry is humming! Launch Day is tomorrow morning: wrap the Dormitory in a FastAPI Booking Desk API with `pgd.Create[T]` / `pgd.Patch[T]`, stream JSON straight from Rust via `pool.json()`, and wire up per-query telemetry."*
 
 <!-- dorm:nav -->
 ---

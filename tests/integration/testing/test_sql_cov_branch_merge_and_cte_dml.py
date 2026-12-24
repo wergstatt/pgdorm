@@ -2,7 +2,7 @@
 
 from datetime import date
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import SqlBranchKind, TestDB, sql_coverage
 from tests.integration.testing._branch_helpers import (
@@ -27,22 +27,22 @@ from tests.test_support.external_fk_fixtures import TempTreeNode
 
 async def test_dml_merge_basic_matched_and_unmatched_arms(dorm_db: TestDB) -> None:
     await dorm_db.one(
-        pg.insert(Guest).values(_guest("m_hit@savanna.org", peanut_points=10)).returning(Guest)
+        pgd.insert(Guest).values(_guest("m_hit@savanna.org", peanut_points=10)).returning(Guest)
     )
 
     def _merge(rows: list[StageGuestFeed]) -> pgt.Executable[object]:
         return (
-            pg.merge(Guest)
+            pgd.merge(Guest)
             .using_rows(rows)
             .on(Guest.email)
             .when_matched_update(
-                peanut_points=pg.case(
+                peanut_points=pgd.case(
                     (Guest.peanut_points >= 50, Guest.peanut_points + 10),
                     else_=Guest.peanut_points + 1,
                 )
             )
             .when_not_matched_insert(by_name=True)
-            .returning(pg.merge_action(), Guest.email)
+            .returning(pgd.merge_action(), Guest.email)
         )
 
     # Matched-only batch: clause[0] hit, clause[1] NOT hit, SET CASE hits `else` only.
@@ -96,7 +96,7 @@ async def test_dml_merge_returning_must_not_evaluate_on_do_nothing_rows(
     dorm_db: TestDB,
 ) -> None:
     stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using_rows(
             [
                 StageGuestFeed(
@@ -111,7 +111,7 @@ async def test_dml_merge_returning_must_not_evaluate_on_do_nothing_rows(
         .on(Guest.email)
         .when_matched_update(peanut_points=Guest.peanut_points + 1)
         .when_not_matched_do_nothing()
-        .returning(pg.case((Guest.guest_id > 0, pg.lit("has_id")), else_=pg.lit("none")))
+        .returning(pgd.case((Guest.guest_id > 0, pgd.lit("has_id")), else_=pgd.lit("none")))
     )
     with sql_coverage() as cov:
         rows = await dorm_db.all(stmt)
@@ -127,14 +127,14 @@ async def test_dml_merge_returning_must_not_evaluate_on_do_nothing_rows(
 
 async def test_dml_merge_returning_case_must_observe_post_update_values(dorm_db: TestDB) -> None:
     await dorm_db.one(
-        pg.insert(Guest).values(_guest("mret@savanna.org", phone="555-OLD")).returning(Guest)
+        pgd.insert(Guest).values(_guest("mret@savanna.org", phone="555-OLD")).returning(Guest)
     )
 
     # `Guest.phone` does not exist on `StageGuestFeed`, so it is unambiguous in MERGE RETURNING.
     # MERGE updates `phone` from '555-OLD' -> '555-VIP'; PG RETURNING evaluates '555-VIP'
     # (`when[0]`), whereas the BeforeMain probe evaluates pre-update '555-OLD' (`else`).
     stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using_rows(
             [
                 StageGuestFeed(
@@ -146,9 +146,9 @@ async def test_dml_merge_returning_case_must_observe_post_update_values(dorm_db:
             ]
         )
         .on(Guest.email)
-        .when_matched_update(phone=pg.lit("555-VIP"))
+        .when_matched_update(phone=pgd.lit("555-VIP"))
         .when_not_matched_do_nothing()
-        .returning(pg.case((Guest.phone == "555-VIP", pg.lit("updated")), else_=pg.lit("old")))
+        .returning(pgd.case((Guest.phone == "555-VIP", pgd.lit("updated")), else_=pgd.lit("old")))
     )
     with sql_coverage() as cov:
         rows = await dorm_db.all(stmt)
@@ -160,21 +160,21 @@ async def test_dml_merge_returning_case_must_observe_post_update_values(dorm_db:
 
 async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: TestDB) -> None:
     d1, _d2 = await dorm_db.all(
-        pg.insert_many(Dormitory, [_dorm("SH1"), _dorm("SH2")]).returning(Dormitory)
+        pgd.insert_many(Dormitory, [_dorm("SH1"), _dorm("SH2")]).returning(Dormitory)
     )
     await dorm_db.one(
-        pg.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
+        pgd.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
     )
-    guest = await dorm_db.one(pg.insert(Guest).values(_guest("sh@savanna.org")).returning(Guest))
+    guest = await dorm_db.one(pgd.insert(Guest).values(_guest("sh@savanna.org")).returning(Guest))
     await dorm_db.one(
-        pg.insert(Booking)
+        pgd.insert(Booking)
         .values(
             Booking(
                 dormitory_id=d1.dormitory_id,
                 primary_guest_id=guest.guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
                 booking_channel_type_id=BookingChannel.DIRECT,
-                stay=pg.Range(lower=date(2025, 7, 1), upper=date(2025, 7, 3)),
+                stay=pgd.Range(lower=date(2025, 7, 1), upper=date(2025, 7, 3)),
                 reference_code="BK-SH-1",
             )
         )
@@ -182,11 +182,13 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
     )
 
     # LEFT JOIN CTE named "room" omitting `room_id` wraps with `_cov_j0` instead of `room.room_id`.
-    room_cte = pg.cte("room", pg.select(Room).columns(Room.dormitory_id, Room.floor))
+    room_cte = pgd.cte("room", pgd.select(Room).columns(Room.dormitory_id, Room.floor))
     with sql_coverage() as cov_lj:
         rows = await dorm_db.all(
-            pg.select(Dormitory)
-            .join_cte(room_cte, Dormitory.dormitory_id, "dormitory_id", kind=pg.enums.JoinKind.LEFT)
+            pgd.select(Dormitory)
+            .join_cte(
+                room_cte, Dormitory.dormitory_id, "dormitory_id", kind=pgd.enums.JoinKind.LEFT
+            )
             .columns(Dormitory.code, room_cte[Room.floor])
         )
     assert len(rows) == 2
@@ -195,14 +197,14 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
     assert _hits_by_outcome(q_lj, SqlBranchKind.JOIN_MATCH) == {"matched": True, "unmatched": True}
 
     # INNER JOIN CTE named "room" outputting NULL `floor` shadows NOT NULL Room.floor -> `unknown`.
-    null_floor = pg.nullif(Room.floor, 2).alias("floor")
-    room_null_cte = pg.cte(
+    null_floor = pgd.nullif(Room.floor, 2).alias("floor")
+    room_null_cte = pgd.cte(
         "room",
-        pg.select(Dormitory).left_join(Room).columns(Dormitory.dormitory_id, null_floor),
+        pgd.select(Dormitory).left_join(Room).columns(Dormitory.dormitory_id, null_floor),
     )
     with sql_coverage() as cov_ij:
         rows = await dorm_db.all(
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .join_cte(room_null_cte, Dormitory.dormitory_id, "dormitory_id")
             .columns(Dormitory.code)
             .where(room_null_cte[null_floor] > 1)
@@ -217,16 +219,16 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
     }
 
     # LEFT JOIN LATERAL aliased "room" with ON predicate shadows NOT NULL Room.floor -> `unknown`.
-    lat_room = pg.lateral(
-        pg.select(Room).columns(Room.dormitory_id, null_floor).limit(1),
+    lat_room = pgd.lateral(
+        pgd.select(Room).columns(Room.dormitory_id, null_floor).limit(1),
         alias="room",
     )
     with sql_coverage() as cov_lat:
         await dorm_db.all(
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .join_lateral(
                 lat_room,
-                kind=pg.enums.LateralJoinKind.LEFT,
+                kind=pgd.enums.LateralJoinKind.LEFT,
                 on=lat_room[null_floor] > 1,
             )
             .columns(Dormitory.code)
@@ -242,7 +244,7 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
     # UPDATE ... FROM CTE named "room" must shadow NOT NULL Room.floor -> `unknown`.
     with sql_coverage() as cov_upd:
         await dorm_db.all(
-            pg.update(Dormitory)
+            pgd.update(Dormitory)
             .from_(room_null_cte)
             .set(name="Updated")
             .where(
@@ -258,23 +260,23 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
     ) == {"true": False, "false": False, "unknown": True}
 
     # Correlated EXISTS referencing outer CTE and outer LATERAL must not crash standalone probes.
-    g_cte = pg.cte("guest_ids", pg.select(Guest).columns(Guest.guest_id, Guest.email))
-    corr_cte_sub = pg.select(Booking).where(Booking.primary_guest_id == g_cte[Guest.guest_id])
+    g_cte = pgd.cte("guest_ids", pgd.select(Guest).columns(Guest.guest_id, Guest.email))
+    corr_cte_sub = pgd.select(Booking).where(Booking.primary_guest_id == g_cte[Guest.guest_id])
     with sql_coverage() as cov_corr_cte:
         cte_rows = await dorm_db.all(
-            pg.select(g_cte).columns(g_cte[Guest.email]).where(pg.exists(corr_cte_sub))
+            pgd.select(g_cte).columns(g_cte[Guest.email]).where(pgd.exists(corr_cte_sub))
         )
     assert cte_rows == [("sh@savanna.org",)]
     assert _single_query(cov_corr_cte).probe_errors == ()
 
-    lat_g = pg.lateral(pg.select(Guest).columns(Guest.guest_id).limit(1), alias="lat_g")
-    corr_lat_sub = pg.select(Booking).where(Booking.primary_guest_id == lat_g[Guest.guest_id])
+    lat_g = pgd.lateral(pgd.select(Guest).columns(Guest.guest_id).limit(1), alias="lat_g")
+    corr_lat_sub = pgd.select(Booking).where(Booking.primary_guest_id == lat_g[Guest.guest_id])
     with sql_coverage() as cov_corr_lat:
         lat_rows = await dorm_db.all(
-            pg.select(Dormitory)
-            .join_lateral(lat_g, kind=pg.enums.LateralJoinKind.LEFT)
+            pgd.select(Dormitory)
+            .join_lateral(lat_g, kind=pgd.enums.LateralJoinKind.LEFT)
             .columns(Dormitory.code)
-            .where(pg.exists(corr_lat_sub))
+            .where(pgd.exists(corr_lat_sub))
         )
     assert len(lat_rows) == 2
     assert _single_query(cov_corr_lat).probe_errors == ()
@@ -284,7 +286,7 @@ async def test_merge_not_matched_by_source_and_conditional_fallthrough_live(
     dorm_db: TestDB,
 ) -> None:
     await dorm_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 _guest("keep@savanna.org", peanut_points=10),
@@ -318,7 +320,7 @@ async def test_merge_not_matched_by_source_and_conditional_fallthrough_live(
         ),
     ]
     stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using_rows(feed)
         .on(Guest.email)
         .when_matched_update(
@@ -328,10 +330,10 @@ async def test_merge_not_matched_by_source_and_conditional_fallthrough_live(
         .when_not_matched_insert(by_name=True)
         .when_not_matched_by_source_delete(where=Guest.peanut_points == 0)
         .when_not_matched_by_source_update(
-            Guest.peanut_points.to(pg.lit(1)),
+            Guest.peanut_points.to(pgd.lit(1)),
             where=Guest.peanut_points > 10,
         )
-        .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
+        .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
     )
     with sql_coverage() as cov:
         results = await dorm_db.all(stmt)
@@ -357,13 +359,13 @@ async def test_cte_not_null_and_self_join_alias_dml_reach_full_sql_branch_covera
     pg_db: TestDB,
 ) -> None:
     # 1. UPDATE ... FROM CTE projecting NOT NULL columns emits zero unreachable `unknown` branches
-    gp_cte = pg.cte(
-        "gp", pg.select(TempTreeNode).columns(TempTreeNode.node_id, TempTreeNode.parent_id)
+    gp_cte = pgd.cte(
+        "gp", pgd.select(TempTreeNode).columns(TempTreeNode.node_id, TempTreeNode.parent_id)
     )
-    stmt_cte = pg.with_(
+    stmt_cte = pgd.with_(
         gp_cte,
         query=(
-            pg.update(TempTreeNode)
+            pgd.update(TempTreeNode)
             .from_(gp_cte)
             .set(parent_id=gp_cte[TempTreeNode.parent_id])
             .where(
@@ -396,14 +398,14 @@ async def test_cte_not_null_and_self_join_alias_dml_reach_full_sql_branch_covera
     # 2. Self-join UPDATE ... FROM t AS gp and DELETE ... USING t AS gp achieve 100% SQL branch cov
     gp = TempTreeNode.alias("gp")
     stmt_upd = (
-        pg.update(TempTreeNode)
+        pgd.update(TempTreeNode)
         .from_(gp)
         .set(parent_id=gp.parent_id)
         .where((TempTreeNode.parent_id == gp.node_id) & (gp.parent_id != TempTreeNode.parent_id))
         .returning(TempTreeNode.node_id, TempTreeNode.parent_id)
     )
     stmt_del = (
-        pg.delete(TempTreeNode)
+        pgd.delete(TempTreeNode)
         .using(gp)
         .where((TempTreeNode.parent_id == gp.node_id) & (TempTreeNode.node_id != gp.node_id))
         .returning(TempTreeNode.node_id)

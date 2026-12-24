@@ -263,7 +263,7 @@
 Single-database specialization and statelessness are deliberate engineering choices with concrete trade-offs:
 
 - **Stateless by design (no hidden Identity Map):** `pgdorm` never silently caches rows across calls inside a transaction, eliminating stale-object bugs and implicit flushes. When multiple layers need the same rows, load them once with `in_any()` in 1 RTT and pass the slotted objects explicitly.
-- **Loopback crossover vs compiled Rust & ad-hoc AST cost:** On `0 ms` localhost, pure compiled Rust (`SeaORM`) avoids Python/PyO3 crossings on tiny CPU-bound queries before real network latency (`1 ms/RTT`) flips every workload to `pgdorm`'s 1–2 RTT pipelining; use `pg.prepare()` on hot single-row paths.
+- **Loopback crossover vs compiled Rust & ad-hoc AST cost:** On `0 ms` localhost, pure compiled Rust (`SeaORM`) avoids Python/PyO3 crossings on tiny CPU-bound queries before real network latency (`1 ms/RTT`) flips every workload to `pgdorm`'s 1–2 RTT pipelining; use `pgd.prepare()` on hot single-row paths.
 - **Server-side JSONB assembly:** `Select.include()` and `LATERAL jsonb_agg` move nested JSON assembly onto PostgreSQL (`Server ms`) to slash client CPU and round trips.
 
 Read the full architectural discussion and remedies in **[Trade-Offs & Design Choices](trade-offs.md)**.
@@ -354,13 +354,13 @@ Performance is only half of what single-database specialization unlocks. Many of
 | **1-RTT multi-statement pipelines** (`BEGIN` + DML + `currval` + `COMMIT`) | Native (`tx.pipeline(commit=True)`) | Not exposed by the ORM (driver-level pipeline mode in `psycopg` 3) |
 | **Native binary `COPY FROM STDIN`** | Native 1-line (`pool.copy_in()`) | Chunked multi-row `INSERT` or raw driver `copy()` |
 | **PG 19 `ON CONFLICT DO SELECT`** (zero dead-tuple bloat) | Native 1-RTT (`on_conflict_do_select()`) | 2-step `DO NOTHING` + `SELECT` (4–6 RTTs) or dummy `DO UPDATE` bloat |
-| **`MERGE … RETURNING OLD/NEW` + `pg_temp` staging** | Native 1-RTT (`pipe.stage()` + `pg.merge()`) | Select + Python diff + bulk write, or raw SQL |
+| **`MERGE … RETURNING OLD/NEW` + `pg_temp` staging** | Native 1-RTT (`pipe.stage()` + `pgd.merge()`) | Select + Python diff + bulk write, or raw SQL |
 | **Time-series `ASOF` lateral joins & `DISTINCT ON`** | Native (`Select.asof_join()`, `Select.distinct()`) | Manual `.lateral()`, correlated subqueries, or dialect-specific workarounds |
 | **M:N `through=` + nested Pydantic v2 DTOs** | Native 1-RTT (`include(..., through=).into(DTO)`) | Multi-RTT `selectinload()` + manual `model_validate()` loops |
-| **Atomic `WITH … FOR UPDATE SKIP LOCKED` job claim** | Native 1-RTT writable CTE (`pg.with_()`) | Multi-step `BEGIN` + `SELECT FOR UPDATE` + `UPDATE` + `COMMIT` |
+| **Atomic `WITH … FOR UPDATE SKIP LOCKED` job claim** | Native 1-RTT writable CTE (`pgd.with_()`) | Multi-step `BEGIN` + `SELECT FOR UPDATE` + `UPDATE` + `COMMIT` |
 | **Enforced keyset pagination** | Default (`.seek_after()` enforces unique `ORDER BY`; `.offset(n, reason=...)` requires a reason) | Naive `.offset()` default; manual tuple filters |
 | **Zero-hydration wire JSON (`pool.json()`)** | Native (encoded directly from PG binary rows in Rust) | Hydrate rows/dicts + Python serializer |
-| **Temporal `UNIQUE (… WITHOUT OVERLAPS)` & `VIRTUAL` cols** | Native (`pg.TemporalUnique`, `pg.generated()`, `pg.public_id()`) | Dialect-specific DDL or client-side UUIDs |
+| **Temporal `UNIQUE (… WITHOUT OVERLAPS)` & `VIRTUAL` cols** | Native (`pgd.TemporalUnique`, `pgd.generated()`, `pgd.public_id()`) | Dialect-specific DDL or client-side UUIDs |
 | **Constant SQL shapes (`UNNEST` + `= ANY($1)`)** | Enforced by compiler (1 prepared statement per query) | Varies; `IN (...)` defaults to N shapes (opt-in `any_()` in SQLAlchemy) |
 | **Query-build-time guardrails & PgBouncer RLS** | Enforced before the wire (`JoinLintError`, `pool.as_role()`, `local_settings=`) | Opt-in linters & manual `SET LOCAL` session care |
 

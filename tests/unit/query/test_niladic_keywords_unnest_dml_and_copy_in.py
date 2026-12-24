@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query import current_catalog, current_role, current_schema, current_user, session_user
 from pgdorm.query._internal import prepare_copy_in, resolve_partition_target
 from pgdorm.runtime import ReadPool, ReadTransaction, ScopedReadPool
@@ -33,14 +33,14 @@ class _GuestFeedDto:
 
 
 def test_niladic_sql_keywords_emit_parentheseless_sql_and_func_lint_hint() -> None:
-    stmt = pg.select_expr(
+    stmt = pgd.select_expr(
         current_user(),
         session_user(),
         current_role(),
         current_schema(),
         current_catalog(),
     )
-    compiled = pg.compile(stmt)
+    compiled = pgd.compile(stmt)
     assert compiled.sql == (
         "SELECT CURRENT_USER, SESSION_USER, CURRENT_ROLE, CURRENT_SCHEMA, CURRENT_CATALOG"
     )
@@ -51,7 +51,7 @@ def test_niladic_sql_keywords_emit_parentheseless_sql_and_func_lint_hint() -> No
     assert cov_sel.is_probeable is True
     assert cov_sel.unprobeable_reason is None
 
-    cov_schema = inspect_coverage(pg.select(Guest).where(current_schema() == pg.lit("desk")))
+    cov_schema = inspect_coverage(pgd.select(Guest).where(current_schema() == pgd.lit("desk")))
     assert cov_schema.is_probeable is True
     assert {b.outcome for b in cov_schema.branches} >= {"true", "false"}
 
@@ -63,22 +63,22 @@ def test_niladic_sql_keywords_emit_parentheseless_sql_and_func_lint_hint() -> No
         "current_schema",
         "current_catalog",
     ):
-        with pytest.raises(pg.SchemaLintError, match=rf"use pg\.{kw}\(\) instead"):
-            pg.func(kw)
-        with pytest.raises(pg.SchemaLintError, match=rf"use pg\.{kw}\(\) instead"):
-            pg.func(f"pg_catalog.{kw.upper()}")
+        with pytest.raises(pgd.SchemaLintError, match=rf"use pg\.{kw}\(\) instead"):
+            pgd.func(kw)
+        with pytest.raises(pgd.SchemaLintError, match=rf"use pg\.{kw}\(\) instead"):
+            pgd.func(f"pg_catalog.{kw.upper()}")
 
 
 def test_update_from_and_delete_using_accept_unnest_source() -> None:
-    u_upd = pg.unnest(gid=[1, 2], pts=[50, 90]).as_("u")
+    u_upd = pgd.unnest(gid=[1, 2], pts=[50, 90]).as_("u")
     upd = (
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(peanut_points=u_upd.pts)
         .from_(u_upd)
         .where(Guest.guest_id == u_upd.gid)
         .returning(Guest.guest_id, Guest.peanut_points, u_upd.pts)
     )
-    upd_compiled = pg.compile(upd)
+    upd_compiled = pgd.compile(upd)
     assert "FROM unnest($1, $2) WITH ORDINALITY AS u(gid, pts, ord)" in upd_compiled.sql
     assert upd_compiled.param_types == ("BIGINT[]", "BIGINT[]")
     assert "SET peanut_points = u.pts" in upd_compiled.sql
@@ -90,34 +90,34 @@ def test_update_from_and_delete_using_accept_unnest_source() -> None:
     assert resolve_partition_target("part_b", "fallback") == ("fallback", "part_b")
     assert resolve_partition_target(Room, "fallback") == ("ops", "room")
 
-    u_del = pg.unnest(email=["a@savanna.org", "b@savanna.org"]).as_("d")
+    u_del = pgd.unnest(email=["a@savanna.org", "b@savanna.org"]).as_("d")
     del_stmt = (
-        pg.delete(Guest).using(u_del).where(Guest.email == u_del.email).returning(Guest.guest_id)
+        pgd.delete(Guest).using(u_del).where(Guest.email == u_del.email).returning(Guest.guest_id)
     )
-    del_compiled = pg.compile(del_stmt)
+    del_compiled = pgd.compile(del_stmt)
     assert "USING unnest($1) WITH ORDINALITY AS d(email, ord)" in del_compiled.sql
     assert del_compiled.param_types == ("TEXT[]",)
     assert "WHERE guest.email = d.email" in del_compiled.sql
     assert inspect_coverage(del_stmt).is_probeable is True
 
     # Mixing UnnestSource + Table + CTE in Update.from_ compiles cleanly.
-    room_cte = pg.cte("active_rooms", pg.select(Room).columns(Room.room_id))
+    room_cte = pgd.cte("active_rooms", pgd.select(Room).columns(Room.room_id))
     mixed = (
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(peanut_points=u_upd.pts)
         .from_(u_upd, room_cte, Room)
         .where((Guest.guest_id == u_upd.gid) & (Room.room_id == room_cte[Room.room_id]))
     )
-    mixed_sql = pg.compile(mixed).sql
+    mixed_sql = pgd.compile(mixed).sql
     assert "WITH active_rooms" in mixed_sql
     assert "FROM unnest(" in mixed_sql
     assert "active_rooms" in mixed_sql
     assert "ops.room" in mixed_sql
 
-    with pytest.raises(pg.QueryBuildError, match="requires at least one source"):
-        pg.update(Guest).from_()
-    with pytest.raises(pg.QueryBuildError, match="requires at least one source"):
-        pg.delete(Guest).using()
+    with pytest.raises(pgd.QueryBuildError, match="requires at least one source"):
+        pgd.update(Guest).from_()
+    with pytest.raises(pgd.QueryBuildError, match="requires at least one source"):
+        pgd.delete(Guest).using()
 
 
 def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
@@ -128,15 +128,15 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
 
     # Empty rows returns None after validating target writability and exclude flags.
     assert prepare_copy_in(Guest, []) is None
-    with pytest.raises(pg.UnsafeDmlError, match="read_only=True"):
+    with pytest.raises(pgd.UnsafeDmlError, match="read_only=True"):
         prepare_copy_in(READ_ONLY_TABLES[0], [])
-    with pytest.raises(pg.QueryBuildError, match="abstract"):
+    with pytest.raises(pgd.QueryBuildError, match="abstract"):
         prepare_copy_in(SecurityDeskLog, [])
-    with pytest.raises(pg.UnsafeDmlError, match="TypeTable"):
+    with pytest.raises(pgd.UnsafeDmlError, match="TypeTable"):
         prepare_copy_in(SpeciesType, [])  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
+    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
         prepare_copy_in(Guest, [], exclude=("country",))
-    with pytest.raises(pg.QueryBuildError, match="not a bare str"):
+    with pytest.raises(pgd.QueryBuildError, match="not a bare str"):
         prepare_copy_in(Guest, [], by_name=True, exclude="country")
 
     # Table instances extract non-generated populated columns and apply TypeDecorators.
@@ -186,7 +186,7 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
         prepare_copy_in(
             StageGuestFeed,
             [],
-            pool_mode=pg.enums.PoolMode.TRANSACTION,
+            pool_mode=pgd.enums.PoolMode.TRANSACTION,
         )
         is None
     )
@@ -194,19 +194,19 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
         prepare_copy_in(
             ExternalOrderTemp,
             [ExternalOrderTemp(user_id=1)],
-            pool_mode=pg.enums.PoolMode.DIRECT,
+            pool_mode=pgd.enums.PoolMode.DIRECT,
         )
         is not None
     )
-    with pytest.raises(pg.QueryBuildError, match=r"OnCommit\.DROP"):
+    with pytest.raises(pgd.QueryBuildError, match=r"OnCommit\.DROP"):
         prepare_copy_in(
             ExternalOrderTemp,
             [ExternalOrderTemp(user_id=2)],
-            pool_mode=pg.enums.PoolMode.TRANSACTION,
+            pool_mode=pgd.enums.PoolMode.TRANSACTION,
         )
 
     # Mixed omitted server-default values across rows fail fast instead of silently writing NULL.
-    with pytest.raises(pg.QueryBuildError, match="cannot mix omitted server-default"):
+    with pytest.raises(pgd.QueryBuildError, match="cannot mix omitted server-default"):
         prepare_copy_in(
             Guest,
             [
@@ -221,5 +221,5 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
         )
 
     # All-default rows with zero populated columns fail fast.
-    with pytest.raises(pg.QueryBuildError, match="requires at least one populated column"):
+    with pytest.raises(pgd.QueryBuildError, match="requires at least one populated column"):
         prepare_copy_in(ExplicitNoneFilterTable, [ExplicitNoneFilterTable()], by_name=False)

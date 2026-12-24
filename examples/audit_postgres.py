@@ -17,8 +17,8 @@ import asyncio
 import os
 from dataclasses import dataclass
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm import Col
 from pgdorm.testing import PG19_IMAGE, postgres_container
 
@@ -32,7 +32,7 @@ class Finding:
     detail: str
 
 
-def _is_indexed_prefix(cols: tuple[str, ...], table: pgm.TableSnapshot) -> bool:
+def _is_indexed_prefix(cols: tuple[str, ...], table: pgdm.TableSnapshot) -> bool:
     n = len(cols)
     pk = table.pk_columns()
     if len(pk) >= n and pk[:n] == cols:
@@ -42,7 +42,7 @@ def _is_indexed_prefix(cols: tuple[str, ...], table: pgm.TableSnapshot) -> bool:
     return any(len(uq.columns) >= n and uq.columns[:n] == cols for uq in table.unique_constraints)
 
 
-def _audit_fks(fqn: str, table: pgm.TableSnapshot) -> list[Finding]:
+def _audit_fks(fqn: str, table: pgdm.TableSnapshot) -> list[Finding]:
     out: list[Finding] = []
     for fk in table.foreign_keys:
         if not _is_indexed_prefix(fk.columns, table):
@@ -59,7 +59,7 @@ def _audit_fks(fqn: str, table: pgm.TableSnapshot) -> list[Finding]:
     return out
 
 
-def _audit_constraints(fqn: str, table: pgm.TableSnapshot) -> list[Finding]:
+def _audit_constraints(fqn: str, table: pgdm.TableSnapshot) -> list[Finding]:
     col_map = table.column_map()
     out: list[Finding] = []
     for uq in table.unique_constraints:
@@ -81,7 +81,7 @@ def _audit_constraints(fqn: str, table: pgm.TableSnapshot) -> list[Finding]:
     return out
 
 
-def _audit_columns(fqn: str, table: pgm.TableSnapshot) -> list[Finding]:
+def _audit_columns(fqn: str, table: pgdm.TableSnapshot) -> list[Finding]:
     out: list[Finding] = []
     for col in table.columns:
         if col.pg_type.lower() == "timestamp without time zone":
@@ -99,7 +99,7 @@ def _audit_columns(fqn: str, table: pgm.TableSnapshot) -> list[Finding]:
     return out
 
 
-def _audit_table(schema: str, table: pgm.TableSnapshot) -> list[Finding]:
+def _audit_table(schema: str, table: pgdm.TableSnapshot) -> list[Finding]:
     fqn = f"{schema}.{table.name}"
     out: list[Finding] = []
     if not table.pk_columns():
@@ -118,11 +118,11 @@ def _audit_table(schema: str, table: pgm.TableSnapshot) -> list[Finding]:
     return out
 
 
-async def _discover_schemas(pool: pg.Pool) -> list[str]:
+async def _discover_schemas(pool: pgd.Pool) -> list[str]:
     rows = await pool.all(
-        pg.select(pgm.PgNamespace)
-        .columns(pgm.PgNamespace.nspname)
-        .order_by(pgm.PgNamespace.nspname.asc())
+        pgd.select(pgdm.PgNamespace)
+        .columns(pgdm.PgNamespace.nspname)
+        .order_by(pgdm.PgNamespace.nspname.asc())
     )
     return [
         str(name)
@@ -132,12 +132,12 @@ async def _discover_schemas(pool: pg.Pool) -> list[str]:
 
 
 async def audit_database(dsn: str, schemas: list[str] | None = None) -> list[Finding]:
-    async with await pg.Pool.connect(dsn) as pool:
+    async with await pgd.Pool.connect(dsn) as pool:
         target_schemas = schemas or await _discover_schemas(pool)
         findings: list[Finding] = []
         total_tables = 0
         for schema in target_schemas:
-            snap = await pgm.introspect_schema(pool, schema)
+            snap = await pgdm.introspect_schema(pool, schema)
             total_tables += len(snap.tables)
             for table in snap.tables.values():
                 findings.extend(_audit_table(schema, table))
@@ -157,35 +157,35 @@ async def audit_database(dsn: str, schemas: list[str] | None = None) -> list[Fin
 async def _seed_demo_hazards(dsn: str) -> None:
     """Create a throwaway schema with intentional hazards for zero-config demonstration."""
 
-    class Account(pg.Table, schema="audit_demo"):
-        account_id: Col[int] = pg.pk()
-        invite_code: Col[str | None] = pg.col(default=None, unique=pg.enums.UniqueNulls.DISTINCT)
+    class Account(pgd.Table, schema="audit_demo"):
+        account_id: Col[int] = pgd.pk()
+        invite_code: Col[str | None] = pgd.col(default=None, unique=pgd.enums.UniqueNulls.DISTINCT)
 
-    class Invoice(pg.Table, schema="audit_demo"):
-        invoice_id: Col[int] = pg.pk()
-        account_id: Col[int] = pg.fk(
+    class Invoice(pgd.Table, schema="audit_demo"):
+        invoice_id: Col[int] = pgd.pk()
+        account_id: Col[int] = pgd.fk(
             Account,
-            on_delete=pg.enums.OnDelete.CASCADE,
-            options=pg.FkOptions(auto_index=False),
+            on_delete=pgd.enums.OnDelete.CASCADE,
+            options=pgd.FkOptions(auto_index=False),
         )
 
-    reg = pg.Registry(Account, Invoice)
-    async with await pg.Pool.connect(dsn) as pool:
+    reg = pgd.Registry(Account, Invoice)
+    async with await pgd.Pool.connect(dsn) as pool:
         await pool.drop_schema("audit_demo", cascade=True)
         await pool.create_schema("audit_demo")
         await pool.create_all(reg)
-        await pgm.apply_ddl(
+        await pgdm.apply_ddl(
             pool,
-            pgm.AddColumn(
+            pgdm.AddColumn(
                 table="audit_demo.account",
-                column=pgm.ColumnSnapshot(
+                column=pgdm.ColumnSnapshot(
                     name="created_at",
                     pg_type="timestamp without time zone",
                     nullable=True,
                 ),
             ),
         )
-        await pgm.apply_ddl(pool, pgm.EnableRls(table="audit_demo.invoice"))
+        await pgdm.apply_ddl(pool, pgdm.EnableRls(table="audit_demo.invoice"))
 
 
 def main() -> None:

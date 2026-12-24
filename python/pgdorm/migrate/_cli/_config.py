@@ -58,5 +58,5 @@ def import_migration_app(target: str) -> MigrationApp:
     mod_name, attr_name = target.split(":", 1)
     obj = getattr(importlib.import_module(mod_name), attr_name)
     if not isinstance(obj, MigrationApp):
-        raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected pgm.MigrationApp")
+        raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected pgdm.MigrationApp")
     return obj

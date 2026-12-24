@@ -38,7 +38,7 @@ Export one `MigrationApp` constant from your database module:
 
 <!-- dorm:schema ACT1_TABLES -->
 ```python title="examples/schema/ · ACT1_TABLES"
-ACT1_TABLES: tuple[pg.AnyTable, ...] = (
+ACT1_TABLES: tuple[pgd.AnyTable, ...] = (
     SpeciesType,
     RoomCategoryType,
     LoyaltyTierType,
@@ -52,9 +52,9 @@ ACT1_TABLES: tuple[pg.AnyTable, ...] = (
 
 <!-- dorm:code mig_cli_and_ci_gates#build_app -->
 ```python title="examples/mig_cli_and_ci_gates.py · build_app"
-def build_app() -> pgm.MigrationApp:
-    # Bind the single-source pg.Registry migration app used by CLI subcommands and CI drift gates.
-    return pgm.MigrationApp(pg.Registry(*ACT1_TABLES))
+def build_app() -> pgdm.MigrationApp:
+    # Bind the single-source pgd.Registry migration app used by CLI subcommands and CI drift gates.
+    return pgdm.MigrationApp(pgd.Registry(*ACT1_TABLES))
 ```
 <!-- /dorm:code -->
 
@@ -68,11 +68,11 @@ ignore_tables = ["unmanaged_note"]
 
 ## 2. Live CLI lifecycle (`doctor` → `plan` → `migration render` → `sync` → `drift`)
 
-Every `pgdorm` CLI command is also callable in-process via `await pgm.run_cli(argv)` (powering `python -m pgdorm` and the `pgdorm` console entry point when `pgdorm[cli]` is installed). All options — including shared connection and project flags (`--dsn`, `--schema`, `--app`, `--config`, `--ignore-table`, `--pool-mode`, `--json`) — follow the leaf subcommand:
+Every `pgdorm` CLI command is also callable in-process via `await pgdm.run_cli(argv)` (powering `python -m pgdorm` and the `pgdorm` console entry point when `pgdorm[cli]` is installed). All options — including shared connection and project flags (`--dsn`, `--schema`, `--app`, `--config`, `--ignore-table`, `--pool-mode`, `--json`) — follow the leaf subcommand:
 
 <!-- dorm:code mig_cli_and_ci_gates#run_cli_lifecycle -->
 ```python title="examples/mig_cli_and_ci_gates.py · run_cli_lifecycle" hl_lines="9 25 40 48"
-async def run_cli_lifecycle(pool: pg.Pool) -> None:
+async def run_cli_lifecycle(pool: pgd.Pool) -> None:
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
     common = ("--dsn", dsn, "--app", f"{__name__}:APP")
 
@@ -96,7 +96,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     )
     ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_INIT_ACT1"))
     print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | py_rc={rc_ren} ({ren_head})")
-    # => plan rc=0 steps=24 | py_rc=0 (M_INIT_ACT1 = pgm.Migration()
+    # => plan rc=0 steps=24 | py_rc=0 (M_INIT_ACT1 = pgdm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
     rc_sync, out_sync = await _cli("sync", "--title", "init_act1", *common, "--json")
@@ -141,14 +141,14 @@ Because migration functions accept `Pool` (never `ReadPool`), a strict type chec
 def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -> None:
     bad = tmp_path / "bad_migrator.py"
     bad.write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from pgdorm import typing as pgt\n"
-        "import pgdorm.migrate as pgm\n"
+        "import pgdorm.migrate as pgdm\n"
         "from tests.integration.migrations.schema import Account\n"
         "\n"
         "async def bad(ro: pgt.ReadPool) -> None:\n"
-        "    await pgm.sync_schema(ro, (Account,), title='bad')\n"
-        "    await pgm.upgrade_schema(ro, ())\n",
+        "    await pgdm.sync_schema(ro, (Account,), title='bad')\n"
+        "    await pgdm.upgrade_schema(ro, ())\n",
         encoding="utf-8",
     )
     proc = subprocess.run(

@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from schema import Dormitory, Guest, Room, RoomCategory, Species
 
 FLOOR_LAYOUT: tuple[tuple[str, RoomCategory, int, int, tuple[str, ...]], ...] = (
@@ -12,11 +12,11 @@ FLOOR_LAYOUT: tuple[tuple[str, RoomCategory, int, int, tuple[str, ...]], ...] = 
 )
 
 
-async def seed_lisbon_dorm(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
+async def seed_lisbon_dorm(pool: pgd.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
     """Populate a baseline Lisbon Elephant Dormitory for Acts II-V examples."""
     async with pool.transaction() as tx:
         dorm = await tx.one(
-            pg.insert(Dormitory)
+            pgd.insert(Dormitory)
             .values(
                 Dormitory(
                     code="LIS",
@@ -31,7 +31,7 @@ async def seed_lisbon_dorm(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[G
             .returning(Dormitory)
         )
         rooms = await tx.all(
-            pg.insert_many(
+            pgd.insert_many(
                 Room,
                 [
                     Room(
@@ -49,7 +49,7 @@ async def seed_lisbon_dorm(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[G
             ).returning(Room)
         )
         guests = await tx.all(
-            pg.insert_many(
+            pgd.insert_many(
                 Guest,
                 [
                     Guest(

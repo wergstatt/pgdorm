@@ -2,14 +2,14 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from tests.test_support.dorm import Guest
 
 
 def test_ffi_bind_errors_include_table_column_and_row_index() -> None:
     with pytest.raises(TypeError, match=r"guest\.peanut_points"):
-        pg.compile(
-            pg.insert(Guest).values(
+        pgd.compile(
+            pgd.insert(Guest).values(
                 {
                     "email": "a@herd.org",
                     "first_name": "A",
@@ -21,8 +21,8 @@ def test_ffi_bind_errors_include_table_column_and_row_index() -> None:
         )
 
     with pytest.raises(TypeError, match=r"guest\.peanut_points \(row 1\)"):
-        pg.compile(
-            pg.insert_many(
+        pgd.compile(
+            pgd.insert_many(
                 Guest,
                 [
                     {
@@ -43,7 +43,7 @@ def test_ffi_bind_errors_include_table_column_and_row_index() -> None:
         )
 
     with pytest.raises(TypeError, match=r"guest\.peanut_points"):
-        pg.compile(pg.update(Guest).set(peanut_points="not-an-int").where(Guest.guest_id == 1))
+        pgd.compile(pgd.update(Guest).set(peanut_points="not-an-int").where(Guest.guest_id == 1))
 
 
 def test_uuid_string_coercion_and_error_types() -> None:
@@ -53,16 +53,16 @@ def test_uuid_string_coercion_and_error_types() -> None:
     u2 = UUID(u2_str)
 
     # Scalar UUID string matches UUID object binding identically.
-    q_uuid = pg.compile(pg.select(Guest).where(Guest.public_id == u1))
-    q_str = pg.compile(
-        pg.select(Guest).where(Guest.public_id == u1_str)  # ty: ignore[invalid-argument-type]
+    q_uuid = pgd.compile(pgd.select(Guest).where(Guest.public_id == u1))
+    q_str = pgd.compile(
+        pgd.select(Guest).where(Guest.public_id == u1_str)  # ty: ignore[invalid-argument-type]
     )
     assert q_str.sql == q_uuid.sql
     assert q_str.params == (u1,)
 
     # Array / in_any binding inherits UUID string coercion cleanly.
-    q_any = pg.compile(
-        pg.select(Guest).where(
+    q_any = pgd.compile(
+        pgd.select(Guest).where(
             Guest.public_id.in_any([u1_str, u2])  # ty: ignore[invalid-argument-type]
         )
     )
@@ -70,15 +70,15 @@ def test_uuid_string_coercion_and_error_types() -> None:
     assert q_any.params == ([u1, u2],)
 
     # Direct uuid[] parameter array coercion.
-    expr_cls = pg._pgdorm.RustExpr
+    expr_cls = pgd._pgdorm.RustExpr
     arr_expr = expr_cls.param([u1_str, u2_str], "uuid[]")
     assert u1_str in arr_expr.to_ddl_sql()
     assert u2_str in arr_expr.to_ddl_sql()
 
     # Invalid UUID string raises ValueError with clear message.
     with pytest.raises(ValueError, match=r'invalid UUID string "not-a-uuid"'):
-        pg.compile(
-            pg.select(Guest).where(
+        pgd.compile(
+            pgd.select(Guest).where(
                 Guest.public_id == "not-a-uuid"  # ty: ignore[invalid-argument-type]
             )
         )
@@ -87,8 +87,8 @@ def test_uuid_string_coercion_and_error_types() -> None:
     with pytest.raises(
         TypeError, match=r"expected uuid\.UUID or UUID str for pg_type 'uuid', got int"
     ):
-        pg.compile(
-            pg.select(Guest).where(Guest.public_id == 42)  # ty: ignore[invalid-argument-type]
+        pgd.compile(
+            pgd.select(Guest).where(Guest.public_id == 42)  # ty: ignore[invalid-argument-type]
         )
 
     # Object with non-16-byte .bytes attribute still raises TypeError.
@@ -100,7 +100,7 @@ def test_uuid_string_coercion_and_error_types() -> None:
 
 
 def test_rust_expr_unary_negation() -> None:
-    expr_cls = pg._pgdorm.RustExpr
+    expr_cls = pgd._pgdorm.RustExpr
     col = expr_cls.column("peanut_points")
     assert expr_cls.neg(col).to_ddl_sql() == "-peanut_points"
     assert expr_cls.neg(expr_cls.neg(col)).to_ddl_sql() == "-(-peanut_points)"

@@ -2,8 +2,8 @@ from typing import Annotated
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Dormitory, Region, Room, RoomCategoryType
@@ -12,22 +12,22 @@ from tests.test_support.onboarding import load_sql_schema
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-async def test_multischema_sync_creates_schemas_and_stays_in_sync(pg_db: pg.Pool) -> None:
+async def test_multischema_sync_creates_schemas_and_stays_in_sync(pg_db: pgd.Pool) -> None:
     # Dormitory tables span `core` (Region, RoomCategoryType, Dormitory) and `ops` (Room).
-    tables: tuple[pg.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Room)
+    tables: tuple[pgd.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Room)
     await pg_db.drop_schema("ops", cascade=True)
     await pg_db.drop_schema("core", cascade=True)
 
-    plan = await pgm.plan_migration(pg_db, tables, title="init_multischema")
-    create_schemas = [op for op in plan.ops if isinstance(op, pgm.CreateSchema)]
+    plan = await pgdm.plan_migration(pg_db, tables, title="init_multischema")
+    create_schemas = [op for op in plan.ops if isinstance(op, pgdm.CreateSchema)]
     assert {op.schema for op in create_schemas} == {"core", "ops"}
 
-    rec = await pgm.sync_schema(pg_db, tables, title="init_multischema")
+    rec = await pgdm.sync_schema(pg_db, tables, title="init_multischema")
     assert rec is not None
 
-    replan = await pgm.plan_migration(pg_db, tables)
+    replan = await pgdm.plan_migration(pg_db, tables)
     assert replan.is_empty
-    report = await pgm.check_drift(pg_db, tables=tables)
+    report = await pgdm.check_drift(pg_db, tables=tables)
     assert report.in_sync
 
     # Multi-schema catalog introspection runs in O(1) fused flushes (<= 2 RTTs).
@@ -46,46 +46,48 @@ async def test_closed_world_fk_closure_rejects_outward_and_inward_fks(pg_db: Tes
     await pg_db.drop_schema("ops", cascade=True)
     await pg_db.drop_schema("core", cascade=True)
 
-    with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
-        await pgm.plan_migration(pg_db, (Room,), schemas=("ops",), title="outward_fk_rejected")
+    with pytest.raises(pgdm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
+        await pgdm.plan_migration(pg_db, (Room,), schemas=("ops",), title="outward_fk_rejected")
 
     # Even once `core.dormitory` exists in PostgreSQL, outward FK across managed boundary is
     # strictly rejected with zero waiver!
-    await pgm.sync_schema(
+    await pgdm.sync_schema(
         pg_db,
         (Region, RoomCategoryType, Dormitory),
         title="setup_core",
-        policy=pgm.MigrationPolicy(schemas=("core",)),
+        policy=pgdm.MigrationPolicy(schemas=("core",)),
     )
-    with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
-        await pgm.plan_migration(pg_db, (Room,), schemas=("ops",), title="outward_fk_still_blocked")
-    with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
-        await pgm.sync_schema(
+    with pytest.raises(pgdm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
+        await pgdm.plan_migration(
+            pg_db, (Room,), schemas=("ops",), title="outward_fk_still_blocked"
+        )
+    with pytest.raises(pgdm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
+        await pgdm.sync_schema(
             pg_db,
             (Room,),
             title="outward_sync_blocked",
-            policy=pgm.MigrationPolicy(schemas=("ops",)),
+            policy=pgdm.MigrationPolicy(schemas=("ops",)),
         )
 
     # Now create an inward FK from an unmanaged schema (`ops.room`) pointing into `core.dormitory`.
-    await pgm.sync_schema(
+    await pgdm.sync_schema(
         pg_db,
         (Region, RoomCategoryType, Dormitory, Room),
         title="both",
-        policy=pgm.MigrationPolicy(schemas=("core", "ops"), allow_drift=True),
+        policy=pgdm.MigrationPolicy(schemas=("core", "ops"), allow_drift=True),
     )
     # Both desired and live DB report the same outward FK; deduplication keeps a single entry.
-    with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
-        await pgm.plan_migration(pg_db, (Room,), schemas=("ops",), title="dup_outward")
+    with pytest.raises(pgdm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
+        await pgdm.plan_migration(pg_db, (Room,), schemas=("ops",), title="dup_outward")
 
     # Managing only `core` now sees an INWARD FK from unmanaged `ops.room` -> `core.dormitory`.
-    with pytest.raises(pgm.MigrationError, match=r"INWARD.*ops\.room.*core\.dormitory"):
-        await pgm.plan_migration(
+    with pytest.raises(pgdm.MigrationError, match=r"INWARD.*ops\.room.*core\.dormitory"):
+        await pgdm.plan_migration(
             pg_db, (Region, RoomCategoryType, Dormitory), schemas=("core",), title="inward_blocked"
         )
-    with pytest.raises(pgm.MigrationError, match=r"INWARD.*ops\.room.*core\.dormitory"):
-        await pgm.upgrade_schema(
-            pg_db, (), schema="core", policy=pgm.MigrationPolicy(schemas=("core",))
+    with pytest.raises(pgdm.MigrationError, match=r"INWARD.*ops\.room.*core\.dormitory"):
+        await pgdm.upgrade_schema(
+            pg_db, (), schema="core", policy=pgdm.MigrationPolicy(schemas=("core",))
         )
 
 
@@ -94,7 +96,7 @@ async def test_pg_depend_extension_filtering_excludes_extension_objects(
 ) -> None:
     schema = pg_db.schema
     load_sql_schema(pg_db, pg_info, f'CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA "{schema}"')
-    snap = await pgm.introspect_schema(pg_db, schema)
+    snap = await pgdm.introspect_schema(pg_db, schema)
     assert "btree_gist" in snap.extensions
     assert snap.tables == {}
 
@@ -112,27 +114,27 @@ async def test_non_public_enum_qualified_no_op_diff(
         f'  state "{schema}".stay_state NOT NULL'
         f");",
     )
-    snap = await pgm.introspect_schema(pg_db, schema)
+    snap = await pgdm.introspect_schema(pg_db, schema)
     col = snap.tables["stay_note"].column_map()["state"]
     assert col.pg_type == f"{schema}.stay_state"
 
     # Diffing against a CustomType with the qualified name produces zero no-op ALTER COLUMN TYPE.
-    _ = Annotated[str, pg.CustomType(pg_type=f"{schema}.stay_state")]
-    des = pgm.SchemaSnapshot(
+    _ = Annotated[str, pgd.CustomType(pg_type=f"{schema}.stay_state")]
+    des = pgdm.SchemaSnapshot(
         schema=schema,
         tables={
-            "stay_note": pgm.TableSnapshot(
+            "stay_note": pgdm.TableSnapshot(
                 name="stay_note",
                 schema=schema,
                 columns=(
-                    pgm.ColumnSnapshot(
+                    pgdm.ColumnSnapshot(
                         name="stay_note_id",
                         pg_type="bigint",
                         nullable=False,
                         primary_key=True,
                         identity=True,
                     ),
-                    pgm.ColumnSnapshot(
+                    pgdm.ColumnSnapshot(
                         name="state",
                         pg_type=f"{schema}.stay_state",
                         nullable=False,
@@ -142,22 +144,22 @@ async def test_non_public_enum_qualified_no_op_diff(
             )
         },
     )
-    ops = pgm.diff_snapshots(snap, des)
-    assert not any(isinstance(op, pgm.AlterColumnType) for op in ops)
+    ops = pgdm.diff_snapshots(snap, des)
+    assert not any(isinstance(op, pgdm.AlterColumnType) for op in ops)
 
 
 async def test_snapshot_hash_verification_and_blue_green_rolling_deploy(pg_db: TestDB) -> None:
     schema = pg_db.schema
-    live0 = await pgm.introspect_schema(pg_db, schema)
-    m1 = pgm.Migration(
-        version=pgm.new_migration_version(),
+    live0 = await pgdm.introspect_schema(pg_db, schema)
+    m1 = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="first_noop",
         ops=(),
         before_snapshot_hash=live0.canonical_hash(),
         after_snapshot_hash=live0.canonical_hash(),
     )
-    applied1 = await pgm.upgrade_schema(
-        pg_db, [m1], schema=schema, policy=pgm.MigrationPolicy(schemas=(schema,))
+    applied1 = await pgdm.upgrade_schema(
+        pg_db, [m1], schema=schema, policy=pgdm.MigrationPolicy(schemas=(schema,))
     )
     assert len(applied1) == 1
     assert applied1[0].before_snapshot_hash is None or isinstance(
@@ -166,40 +168,40 @@ async def test_snapshot_hash_verification_and_blue_green_rolling_deploy(pg_db: T
     assert applied1[0].after_snapshot_hash == live0.canonical_hash()
 
     # A migration with a wrong before_snapshot_hash MUST fail with DriftError.
-    m_bad = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m_bad = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="bad_before_hash",
         ops=(),
         before_snapshot_hash="0" * 64,
     )
-    with pytest.raises(pgm.DriftError, match="Snapshot hash mismatch"):
-        await pgm.upgrade_schema(
-            pg_db, [m1, m_bad], schema=schema, policy=pgm.MigrationPolicy(schemas=(schema,))
+    with pytest.raises(pgdm.DriftError, match="Snapshot hash mismatch"):
+        await pgdm.upgrade_schema(
+            pg_db, [m1, m_bad], schema=schema, policy=pgdm.MigrationPolicy(schemas=(schema,))
         )
 
     # Apply m2, then simulate an older container with only [m1] using allow_newer_migrations=True.
-    m2 = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m2 = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="second_noop",
         ops=(),
         before_snapshot_hash=live0.canonical_hash(),
         after_snapshot_hash=live0.canonical_hash(),
     )
-    applied2 = await pgm.upgrade_schema(
-        pg_db, [m1, m2], schema=schema, policy=pgm.MigrationPolicy(schemas=(schema,))
+    applied2 = await pgdm.upgrade_schema(
+        pg_db, [m1, m2], schema=schema, policy=pgdm.MigrationPolicy(schemas=(schema,))
     )
     assert len(applied2) == 1
 
-    with pytest.raises(pgm.HistoryDivergenceError):
-        await pgm.upgrade_schema(
-            pg_db, [m1], schema=schema, policy=pgm.MigrationPolicy(schemas=(schema,))
+    with pytest.raises(pgdm.HistoryDivergenceError):
+        await pgdm.upgrade_schema(
+            pg_db, [m1], schema=schema, policy=pgdm.MigrationPolicy(schemas=(schema,))
         )
     assert (
-        await pgm.upgrade_schema(
+        await pgdm.upgrade_schema(
             pg_db,
             [m1],
             schema=schema,
-            policy=pgm.MigrationPolicy(schemas=(schema,), allow_newer_migrations=True),
+            policy=pgdm.MigrationPolicy(schemas=(schema,), allow_newer_migrations=True),
         )
         == []
     )
@@ -211,63 +213,63 @@ async def test_empty_schemas_external_fk_validation_and_op_fk_closure(
     assert await pgm_catalog.find_live_cross_boundary_fks(pg_db, ()) == ()
 
     # Snapshot with only internal/self FKs has zero external FKs to verify.
-    await pgm_catalog.validate_external_fks(pg_db, pgm.snapshot_from_tables(Region, schema="core"))
+    await pgm_catalog.validate_external_fks(pg_db, pgdm.snapshot_from_tables(Region, schema="core"))
 
     # External FK targeting a missing table or non-table view fails cleanly.
     await pg_db.drop_schema("ops", cascade=True)
     await pg_db.drop_schema("core", cascade=True)
-    room_snap = pgm.snapshot_from_tables(Room, schema="ops")
-    with pytest.raises(pgm.MigrationError, match=r"references missing table core\."):
+    room_snap = pgdm.snapshot_from_tables(Room, schema="ops")
+    with pytest.raises(pgdm.MigrationError, match=r"references missing table core\."):
         await pgm_catalog.validate_external_fks(pg_db, room_snap)
 
-    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema="core"), schema="core")
+    await pgdm.apply_ddl(pg_db, pgdm.CreateSchema(schema="core"), schema="core")
     load_sql_schema(
         pg_db, pg_info, "CREATE VIEW core.dormitory AS SELECT 1::bigint AS dormitory_id"
     )
-    with pytest.raises(pgm.MigrationError, match=r"references missing table core\."):
+    with pytest.raises(pgdm.MigrationError, match=r"references missing table core\."):
         await pgm_catalog.validate_external_fks(pg_db, room_snap)
     await pg_db.drop_schema("core", cascade=True)
 
-    await pgm.sync_schema(
+    await pgdm.sync_schema(
         pg_db,
         (Region, RoomCategoryType, Dormitory),
         title="setup_core_ext_fk",
-        policy=pgm.MigrationPolicy(schemas=("core",)),
+        policy=pgdm.MigrationPolicy(schemas=("core",)),
     )
     # A dropped column on the external target table is ignored during validation and introspection.
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.AddColumn(
+        pgdm.AddColumn(
             table="dormitory",
-            column=pgm.ColumnSnapshot(name="dropped_note", pg_type="text", nullable=True),
+            column=pgdm.ColumnSnapshot(name="dropped_note", pg_type="text", nullable=True),
         ),
-        pgm.DropColumn(table="dormitory", column="dropped_note"),
+        pgdm.DropColumn(table="dormitory", column="dropped_note"),
         schema="core",
     )
     await pgm_catalog.validate_external_fks(pg_db, room_snap)
 
     # Op-level FK closure rejects AddForeignKey pointing outside managed schemas.
     fk_out = next(fk for fk in room_snap.tables["room"].foreign_keys if fk.ref_table == "dormitory")
-    m_outward_fk = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m_outward_fk = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="add_outward_fk",
-        ops=(pgm.AddForeignKey(table="room", fk=fk_out),),
+        ops=(pgdm.AddForeignKey(table="room", fk=fk_out),),
     )
-    with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
-        await pgm.upgrade_schema(
-            pg_db, [m_outward_fk], schema="ops", policy=pgm.MigrationPolicy(schemas=("ops",))
+    with pytest.raises(pgdm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
+        await pgdm.upgrade_schema(
+            pg_db, [m_outward_fk], schema="ops", policy=pgdm.MigrationPolicy(schemas=("ops",))
         )
 
     # Introspecting `ops` resolves external FK columns on `core.dormitory` past dropped columns.
     await pg_db.create_schema("ops", if_not_exists=True)
     await pg_db.create_all(Room)
-    ops_snap = await pgm.introspect_schema(pg_db, "ops")
+    ops_snap = await pgdm.introspect_schema(pg_db, "ops")
     assert any(fk.ref_table == "dormitory" for fk in ops_snap.tables["room"].foreign_keys)
 
 
 async def test_drift_without_tables_uses_ledger_managed_schemas(pg_db: TestDB) -> None:
     schema = pg_db.schema
     # Apply a single-table sync, then check_drift with tables=() and schemas=None.
-    await pgm.sync_schema(pg_db, (Region,), schema=schema, title="init_region_drift")
-    drift = await pgm.check_drift(pg_db, schema=schema)
+    await pgdm.sync_schema(pg_db, (Region,), schema=schema, title="init_region_drift")
+    drift = await pgdm.check_drift(pg_db, schema=schema)
     assert drift.in_sync

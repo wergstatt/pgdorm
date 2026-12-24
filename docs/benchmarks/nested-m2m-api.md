@@ -47,7 +47,7 @@ LeadGuest = Guest.alias("lead")
 
 
 _NESTED_M2M_STMT = (
-    pg.select(Booking)
+    pgd.select(Booking)
     .join(LeadGuest, via=Booking.guest_id)
     .join(RoomAssignment)
     .join(Room)

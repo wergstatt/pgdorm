@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI, Response
 from pydantic import BaseModel, TypeAdapter
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -39,31 +39,33 @@ def _build_app(db: TestDB) -> FastAPI:
     app = FastAPI(title="pgdorm illustrative API")
 
     @app.post("/guests")
-    async def create_guest(body: pg.Create[Guest]) -> Guest:
-        return await db.one(pg.insert(Guest).values(body).returning(Guest).tag("web.create_guest"))
+    async def create_guest(body: pgd.Create[Guest]) -> Guest:
+        return await db.one(pgd.insert(Guest).values(body).returning(Guest).tag("web.create_guest"))
 
     @app.get("/guests/{guest_id}")
     async def get_guest(guest_id: int) -> Guest:
-        return await db.one(pg.select(Guest).where(Guest.guest_id == guest_id).tag("web.get_guest"))
+        return await db.one(
+            pgd.select(Guest).where(Guest.guest_id == guest_id).tag("web.get_guest")
+        )
 
     @app.get("/guests-raw")
     async def list_guests_raw() -> Response:
         payload = await db.json(
-            pg.select(Guest).order_by(Guest.guest_id.asc()).tag("web.list_guests_json")
+            pgd.select(Guest).order_by(Guest.guest_id.asc()).tag("web.list_guests_json")
         )
         return Response(content=payload, media_type="application/json")
 
     @app.get("/guests-raw/{guest_id}")
     async def get_guest_raw(guest_id: int) -> Response:
         payload = await db.json_one(
-            pg.select(Guest).where(Guest.guest_id == guest_id).tag("web.get_guest_json")
+            pgd.select(Guest).where(Guest.guest_id == guest_id).tag("web.get_guest_json")
         )
         return Response(content=payload, media_type="application/json")
 
     @app.patch("/guests/{guest_id}")
-    async def patch_guest(guest_id: int, body: pg.Patch[Guest]) -> PatchGuestResponse:
+    async def patch_guest(guest_id: int, body: pgd.Patch[Guest]) -> PatchGuestResponse:
         updated = await db.one(
-            pg.update(Guest)
+            pgd.update(Guest)
             .patch(body)
             .where(Guest.guest_id == guest_id)
             .returning(Guest)
@@ -76,12 +78,12 @@ def _build_app(db: TestDB) -> FastAPI:
         )
 
     @app.patch("/guests/{guest_id}/delta")
-    async def patch_guest_delta(guest_id: int, body: pg.Patch[Guest]) -> PatchDeltaResponse:
+    async def patch_guest_delta(guest_id: int, body: pgd.Patch[Guest]) -> PatchDeltaResponse:
         old_points, new_points, full_name = await db.one(
-            pg.update(Guest)
+            pgd.update(Guest)
             .patch(body)
             .where(Guest.guest_id == guest_id)
-            .returning(pg.old(Guest.peanut_points), pg.new(Guest.peanut_points), Guest.full_name)
+            .returning(pgd.old(Guest.peanut_points), pgd.new(Guest.peanut_points), Guest.full_name)
             .tag("web.patch_guest_delta")
         )
         return PatchDeltaResponse(
@@ -91,9 +93,9 @@ def _build_app(db: TestDB) -> FastAPI:
         )
 
     @app.post("/charges")
-    async def create_charge(body: pg.Create[Charge]) -> Charge:
+    async def create_charge(body: pgd.Create[Charge]) -> Charge:
         return await db.one(
-            pg.insert(Charge).values(body).returning(Charge).tag("web.create_charge")
+            pgd.insert(Charge).values(body).returning(Charge).tag("web.create_charge")
         )
 
     return app
@@ -245,10 +247,10 @@ async def test_fastapi_pydantic_protocol_end_to_end(
         assert raw_guest.full_name == "Babar Tusks"
 
     with pytest.raises(LookupError, match="Expected exactly 1 row"):
-        await dorm_db.json_one(pg.select(Guest).where(Guest.guest_id == -1))
+        await dorm_db.json_one(pgd.select(Guest).where(Guest.guest_id == -1))
 
     # 6. Zero Pydantic overhead on DB hydration: slotted pg.Table, never BaseModel, no __dict__
-    hydrated = await dorm_db.one(pg.select(Guest).where(Guest.guest_id == guest_id))
+    hydrated = await dorm_db.one(pgd.select(Guest).where(Guest.guest_id == guest_id))
     assert not isinstance(hydrated, BaseModel)
     assert not hasattr(hydrated, "__dict__")
 
@@ -286,10 +288,10 @@ async def test_fastapi_pydantic_protocol_end_to_end(
 
 def test_pure_python_patch_and_create_dto_invariants() -> None:
     # Fluent Col[V]-typed Patch builder (works with zero Pydantic installed)
-    p0 = pg.Patch(Guest)
+    p0 = pgd.Patch(Guest)
     assert not p0
     assert p0.dirty_mask == 0
-    assert p0.get(Guest.peanut_points) is pg.UNSET
+    assert p0.get(Guest.peanut_points) is pgd.UNSET
 
     p1 = p0.set(Guest.phone, None).set(Guest.peanut_points, 0).set(Guest.first_name, "Ada")
     assert bool(p1)
@@ -298,7 +300,7 @@ def test_pure_python_patch_and_create_dto_invariants() -> None:
     assert p1.get(Guest.first_name) == "Ada"
     assert p1.get(Guest.peanut_points) == 0
     assert p1.get(Guest.phone) is None
-    assert p1.get(Guest.email) is pg.UNSET
+    assert p1.get(Guest.email) is pgd.UNSET
     assert p1.dirty_mask == (
         (1 << Guest.__pg_column_order__.index("first_name"))
         | (1 << Guest.__pg_column_order__.index("phone"))
@@ -307,7 +309,7 @@ def test_pure_python_patch_and_create_dto_invariants() -> None:
 
     # Guardrails: empty patch, read-only columns, NOT NULL -> None
     with pytest.raises(ValueError, match="empty Patch"):
-        pg.update(Guest).patch(p0)
+        pgd.update(Guest).patch(p0)
 
     with pytest.raises(ValueError, match="read-only"):
         p0.set(Guest.guest_id, 1)
@@ -316,10 +318,10 @@ def test_pure_python_patch_and_create_dto_invariants() -> None:
         p0.set(Guest.created_at, datetime.now(UTC))
 
     with pytest.raises(TypeError, match="NOT NULL"):
-        pg.Patch(Guest, first_name=None)
+        pgd.Patch(Guest, first_name=None)
 
     # Create[T] excludes identity, generated, and server_managed columns
-    c = pg.Create(Guest, email="local@dorm.test", first_name="Ada", last_name="Tusk")
+    c = pgd.Create(Guest, email="local@dorm.test", first_name="Ada", last_name="Tusk")
     model = c.to_model()
     assert isinstance(model, Guest)
     assert model.email == "local@dorm.test"
@@ -327,30 +329,30 @@ def test_pure_python_patch_and_create_dto_invariants() -> None:
     assert c.target is Guest
     assert c.to_dict()["email"] == "local@dorm.test"
     assert c.email == "local@dorm.test"
-    assert c.phone is pg.UNSET
+    assert c.phone is pgd.UNSET
     assert "Create[Guest]" in repr(c)
-    assert c == pg.Create(Guest, email="local@dorm.test", first_name="Ada", last_name="Tusk")
+    assert c == pgd.Create(Guest, email="local@dorm.test", first_name="Ada", last_name="Tusk")
     assert c != "not-a-create"
 
     assert p1.first_name == "Ada"
-    assert p1.email is pg.UNSET
+    assert p1.email is pgd.UNSET
     assert "Patch[Guest]" in repr(p1)
-    assert p1 == pg.Patch(Guest, first_name="Ada", peanut_points=0, phone=None)
+    assert p1 == pgd.Patch(Guest, first_name="Ada", peanut_points=0, phone=None)
     assert p1 != "not-a-patch"
-    assert p1.set(Guest.email, pg.UNSET) is p1
+    assert p1.set(Guest.email, pgd.UNSET) is p1
 
     # Pydantic dump round-trip on Create[T] & Patch[T]
-    assert TypeAdapter(pg.Create[Guest]).dump_python(c)["email"] == "local@dorm.test"
-    assert TypeAdapter(pg.Patch[Guest]).dump_python(p1)["peanut_points"] == 0
+    assert TypeAdapter(pgd.Create[Guest]).dump_python(c)["email"] == "local@dorm.test"
+    assert TypeAdapter(pgd.Patch[Guest]).dump_python(p1)["peanut_points"] == 0
 
 
 def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
     # 1. Range[int] and Booking Range[date] Pydantic JSON/dict round-trip
-    int_range_ta = TypeAdapter(pg.Range[int])
+    int_range_ta = TypeAdapter(pgd.Range[int])
     parsed = int_range_ta.validate_json(
         '{"lower": 10, "upper": 20, "lower_inc": true, "upper_inc": false}'
     )
-    assert parsed == pg.Range(lower=10, upper=20, lower_inc=True, upper_inc=False)
+    assert parsed == pgd.Range(lower=10, upper=20, lower_inc=True, upper_inc=False)
     dumped = int_range_ta.dump_python(parsed)
     assert dumped == {
         "lower": 10,
@@ -378,13 +380,13 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
             "updated_at": datetime(2026, 6, 1, tzinfo=UTC),
         }
     )
-    assert b_inst.stay == pg.Range(
+    assert b_inst.stay == pgd.Range(
         lower=date(2026, 6, 1), upper=date(2026, 6, 5), lower_inc=True, upper_inc=False
     )
 
     # 2. Single-column table Pydantic validation & serialization (no 1-col Dormitory table)
-    class Solo(pg.Table, schema="public"):
-        solo_id: pg.Col[int] = pg.pk()
+    class Solo(pgd.Table, schema="public"):
+        solo_id: pgd.Col[int] = pgd.pk()
 
     solo_ta = TypeAdapter(Solo)
     s_inst = solo_ta.validate_python({"solo_id": 7})
@@ -409,9 +411,9 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
     assert pay_ta.dump_python(card)["card_last4"] == "4242"
 
     # Create[CardPayment] & Patch[CardPayment] exclude the discriminator automatically
-    c_card = pg.Create(CardPayment, booking_id=1, amount=Decimal("10.00"), card_last4="1234")
+    c_card = pgd.Create(CardPayment, booking_id=1, amount=Decimal("10.00"), card_last4="1234")
     assert "payment_method_type_id" not in c_card.to_dict()
-    p_card = pg.Patch(CardPayment, card_last4="9999")
+    p_card = pgd.Patch(CardPayment, card_last4="9999")
     assert p_card.dirty_fields() == ("card_last4",)
     assert isinstance(
         BankTransfer(booking_id=1, amount=Decimal("20.00"), iban="DE00"), BankTransfer

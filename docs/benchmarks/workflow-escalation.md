@@ -47,22 +47,22 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
     assert self._pool is not None
     async with self._pool.transaction() as tx:
         # 5 strictly data-dependent hops — each query needs the FK from the previous row.
-        bk = await tx.one(pg.select(Booking).where(Booking.booking_id == booking_id))
+        bk = await tx.one(pgd.select(Booking).where(Booking.booking_id == booking_id))
         asn = await tx.one(
-            pg.select(RoomAssignment).where(RoomAssignment.booking_id == bk.booking_id)
+            pgd.select(RoomAssignment).where(RoomAssignment.booking_id == bk.booking_id)
         )
-        room = await tx.one(pg.select(Room).where(Room.room_id == asn.room_id))
+        room = await tx.one(pgd.select(Room).where(Room.room_id == asn.room_id))
         dorm = await tx.one(
-            pg.select(Dormitory).where(Dormitory.dormitory_id == room.dormitory_id)
+            pgd.select(Dormitory).where(Dormitory.dormitory_id == room.dormitory_id)
         )
-        region = await tx.one(pg.select(Region).where(Region.region_id == dorm.region_id))
+        region = await tx.one(pgd.select(Region).where(Region.region_id == dorm.region_id))
         surcharge, new_status = compute_escalation_decision(
             region_code=region.code, floor=room.floor, nights=bk.nights
         )
         # Final write wave: INSERT escalation charge + UPDATE booking status + COMMIT (1 RTT).
         async with tx.pipeline(commit=True) as pipe:
             h_ch = pipe.add(
-                pg.insert(Charge)
+                pgd.insert(Charge)
                 .values(
                     Charge(
                         booking_id=booking_id,
@@ -73,7 +73,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
                 .returning(Charge.charge_id)
             )
             pipe.add(
-                pg.update(Booking)
+                pgd.update(Booking)
                 .set(status_id=new_status)
                 .where(Booking.booking_id == booking_id)
             )

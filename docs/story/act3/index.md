@@ -25,25 +25,25 @@
 
 ## The Act III schema additions
 
-Act III introduces the monthly range-partitioned `DoorEvent` telemetry table (alongside `SecurityShift`, `SecurityAlert`, `KeycardIssue`, `GuestReview`, and ephemeral `temp=pg.enums.OnCommit.DROP` staging tables) from [`examples/schema/__init__.py`](../../../examples/schema/__init__.py):
+Act III introduces the monthly range-partitioned `DoorEvent` telemetry table (alongside `SecurityShift`, `SecurityAlert`, `KeycardIssue`, `GuestReview`, and ephemeral `temp=pgd.enums.OnCommit.DROP` staging tables) from [`examples/schema/__init__.py`](../../../examples/schema/__init__.py):
 
 <!-- dorm:schema DoorEvent -->
 ```python title="examples/schema/ · DoorEvent"
 class DoorEvent(SecurityTable):
-    door_event_id: Col[int] = pg.pk()
-    scanned_at: Col[datetime] = pg.partition_key()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
-    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
+    door_event_id: Col[int] = pgd.pk()
+    scanned_at: Col[datetime] = pgd.partition_key()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.RESTRICT)
+    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.RESTRICT)
     badge_code: Col[str]
     species_type_id: Col[Species]
     granted: Col[bool]
     weight_kg: Col[float]
     tariff_eur: Col[Money]
-    tags: Col[list[str]] = pg.col(default_factory=list)
+    tags: Col[list[str]] = pgd.col(default_factory=list)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.PartitionBy.range(cls.scanned_at),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.PartitionBy.range(cls.scanned_at),)
 ```
 <!-- /dorm:schema -->
 

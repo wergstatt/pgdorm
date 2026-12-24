@@ -5,8 +5,8 @@ from typing import Any
 import pytest
 from examples.schema_guardrails import AccessZoneType, Keycard
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm import Col
 from pgdorm.testing import TestDB
@@ -28,22 +28,22 @@ from tests.test_support.factories import create_dorm_schema, seed_lisbon
 
 def test_sti_schema_lint_rules() -> None:
     # Subclassing a concrete Table without `variant=...` fails loudly
-    with pytest.raises(pg.SchemaLintError, match="variant="):
+    with pytest.raises(pgd.SchemaLintError, match="variant="):
 
         class AmbiguousChild(RoomFixture):
-            extra: Col[str] = pg.col()
+            extra: Col[str] = pgd.col()
 
     # Passing `variant=...` requires parent to declare `pg.discriminator(...)`
-    with pytest.raises(pg.SchemaLintError, match="discriminator"):
+    with pytest.raises(pgd.SchemaLintError, match="discriminator"):
 
         class UndiscriminatedVariant(RoomFixture, variant=TaskKind.CLEANING):
-            extra: Col[str] = pg.col()
+            extra: Col[str] = pgd.col()
 
     # Discriminated parent requires typed `variant=<EnumMember>` on subtypes
-    with pytest.raises(pg.SchemaLintError, match="variant="):
+    with pytest.raises(pgd.SchemaLintError, match="variant="):
 
         class MissingVariant(Task):
-            extra: Col[str] = pg.col()
+            extra: Col[str] = pgd.col()
 
 
 async def test_fixture_composition_and_sti_tasks(
@@ -56,13 +56,13 @@ async def test_fixture_composition_and_sti_tasks(
     # Verify physical DDL normalization via read-only pg_catalog ORM:
     # `ops.bath` stores ONLY (bath_id, room_fixture_id, capacity_liters)
     bath_cols = await pg_db.all(
-        pg.select(pgm_catalog.PgAttribute)
+        pgd.select(pgm_catalog.PgAttribute)
         .columns(pgm_catalog.PgAttribute.attname)
-        .join(pgm.PgClass)
-        .join(pgm.PgNamespace)
+        .join(pgdm.PgClass)
+        .join(pgdm.PgNamespace)
         .where(
-            (pgm.PgNamespace.nspname == "ops")
-            & (pgm.PgClass.relname == "bath")
+            (pgdm.PgNamespace.nspname == "ops")
+            & (pgdm.PgClass.relname == "bath")
             & (pgm_catalog.PgAttribute.attnum > 0)
             & ~pgm_catalog.PgAttribute.attisdropped
         )
@@ -73,16 +73,16 @@ async def test_fixture_composition_and_sti_tasks(
     # 1-RTT pipelined parent + 1:1 unique-FK role inserts via pg.currval!
     async with pg_db.trace() as tr_ins, pg_db.pipeline() as pipe:
         h_fix1 = pipe.add(
-            pg.insert(RoomFixture)
+            pgd.insert(RoomFixture)
             .values(RoomFixture(room_id=rooms[0].room_id, installed_on=date(2026, 4, 1)))
             .returning(RoomFixture)
             .tag("grid.insert_fixture_bath")
         )
         h_bath = pipe.add(
-            pg.insert(Bath)
+            pgd.insert(Bath)
             .values(
                 Bath(
-                    room_fixture_id=pg.currval(RoomFixture.room_fixture_id),
+                    room_fixture_id=pgd.currval(RoomFixture.room_fixture_id),
                     capacity_liters=900,
                 )
             )
@@ -90,16 +90,16 @@ async def test_fixture_composition_and_sti_tasks(
             .tag("grid.insert_bath")
         )
         h_fix2 = pipe.add(
-            pg.insert(RoomFixture)
+            pgd.insert(RoomFixture)
             .values(RoomFixture(room_id=rooms[1].room_id, installed_on=date(2026, 4, 2)))
             .returning(RoomFixture)
             .tag("grid.insert_fixture_shower")
         )
         h_shower = pipe.add(
-            pg.insert(TrunkShower)
+            pgd.insert(TrunkShower)
             .values(
                 TrunkShower(
-                    room_fixture_id=pg.currval(RoomFixture.room_fixture_id),
+                    room_fixture_id=pgd.currval(RoomFixture.room_fixture_id),
                     nozzle_count=6,
                 )
             )
@@ -120,7 +120,7 @@ async def test_fixture_composition_and_sti_tasks(
     # Composable 1:1 roles: promote an existing RoomFixture (`fix1`) to ALSO carry a TrunkShower!
     async with pg_db.trace() as tr_promote:
         co_located = await pg_db.one(
-            pg.insert(TrunkShower)
+            pgd.insert(TrunkShower)
             .values(TrunkShower(room_fixture_id=fix1.room_fixture_id, nozzle_count=4))
             .returning(TrunkShower)
             .tag("grid.promote_fixture_to_shower")
@@ -135,7 +135,7 @@ async def test_fixture_composition_and_sti_tasks(
         tx.pipeline(commit=True) as p,
     ):
         h_clean = p.add(
-            pg.insert(CleaningTask)
+            pgd.insert(CleaningTask)
             .values(
                 CleaningTask(
                     room_id=rooms[0].room_id,
@@ -148,7 +148,7 @@ async def test_fixture_composition_and_sti_tasks(
             .tag("grid.insert_cleaning_task")
         )
         h_maint = p.add(
-            pg.insert(MaintenanceTask)
+            pgd.insert(MaintenanceTask)
             .values(
                 MaintenanceTask(
                     room_id=rooms[1].room_id,
@@ -169,7 +169,7 @@ async def test_fixture_composition_and_sti_tasks(
 
     # Join `Task` with its `TaskKindType` lookup table via `USING ("task_kind_type_id")`
     task_catalog = await pg_db.all(
-        pg.select(Task)
+        pgd.select(Task)
         .join(TaskKindType, require_using=True)
         .columns(Task.summary, TaskKindType.code)
         .order_by(Task.task_id.asc())
@@ -177,14 +177,14 @@ async def test_fixture_composition_and_sti_tasks(
     assert task_catalog == [("Deep scrub", "cleaning"), ("Weld rail", "maintenance")]
 
     # DB-enforced 1:1 unique FK prevents duplicate Bath role on the same RoomFixture
-    with pytest.raises(pg.UniqueViolationError):
+    with pytest.raises(pgd.UniqueViolationError):
         await pg_db.execute(
-            pg.insert(Bath).values(Bath(room_fixture_id=fix1.room_fixture_id, capacity_liters=500))
+            pgd.insert(Bath).values(Bath(room_fixture_id=fix1.room_fixture_id, capacity_liters=500))
         )
 
     # Bare STI root inserts are rejected at query-build time (use concrete variant tables)
-    with pytest.raises(pg.QueryBuildError, match="Cannot INSERT STI root"):
-        pg.insert(Task).values(
+    with pytest.raises(pgd.QueryBuildError, match="Cannot INSERT STI root"):
+        pgd.insert(Task).values(
             Task(
                 room_id=rooms[0].room_id,
                 summary="Bad kind",
@@ -194,7 +194,7 @@ async def test_fixture_composition_and_sti_tasks(
 
     # Explicit JOIN on 1:1 composition filtering on BOTH RoomFixture and Bath cols
     q_big_baths = (
-        pg.select(Bath)
+        pgd.select(Bath)
         .join(RoomFixture, require_using=True)
         .where((RoomFixture.room_id == rooms[0].room_id) & (Bath.capacity_liters >= 500))
         .order_by(RoomFixture.installed_on.asc())
@@ -205,11 +205,11 @@ async def test_fixture_composition_and_sti_tasks(
 
     # Graph traversal: multiple FKs to same target are ambiguous without `via=`;
     # STI subtype joins cleanly via its inherited FK!
-    with pytest.raises(pg.JoinLintError, match="ambiguous join"):
-        pg.select(Keycard).join(AccessZoneType)
+    with pytest.raises(pgd.JoinLintError, match="ambiguous join"):
+        pgd.select(Keycard).join(AccessZoneType)
 
     q_clean_room = (
-        pg.select(CleaningTask)
+        pgd.select(CleaningTask)
         .join(Room, via=CleaningTask.room_id)
         .columns(CleaningTask.summary, CleaningTask.extra_towels, Room.number, Room.floor)
         .where(CleaningTask.task_id == clean.task_id)
@@ -219,7 +219,7 @@ async def test_fixture_composition_and_sti_tasks(
 
     # Updating Bath column works directly
     await pg_db.execute(
-        pg.update(Bath)
+        pgd.update(Bath)
         .set(capacity_liters=1000)
         .where(Bath.room_fixture_id == bath.room_fixture_id)
     )
@@ -227,34 +227,34 @@ async def test_fixture_composition_and_sti_tasks(
 
     # RESTRICT (23001) blocks deleting a referenced Guest; deleting Task / RoomFixture cascades!
     booking = await pg_db.one(
-        pg.insert(Booking)
+        pgd.insert(Booking)
         .values(
             Booking(
                 dormitory_id=dorm.dormitory_id,
                 primary_guest_id=guests[0].guest_id,
-                stay=pg.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 3)),
+                stay=pgd.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 3)),
                 reference_code="GRID-RESTRICT-1",
             )
         )
         .returning(Booking)
     )
-    with pytest.raises(pg.RestrictViolationError) as rest_exc:
-        await pg_db.execute(pg.delete(Guest).where(Guest.guest_id == guests[0].guest_id))
+    with pytest.raises(pgd.RestrictViolationError) as rest_exc:
+        await pg_db.execute(pgd.delete(Guest).where(Guest.guest_id == guests[0].guest_id))
     assert rest_exc.value.sqlstate == "23001"
-    await pg_db.execute(pg.delete(Booking).where(Booking.booking_id == booking.booking_id))
+    await pg_db.execute(pgd.delete(Booking).where(Booking.booking_id == booking.booking_id))
 
-    await pg_db.execute(pg.delete(Task).where(Task.task_id.in_any([clean.task_id, maint.task_id])))
-    assert await pg_db.all(pg.select(CleaningTask)) == []
-    assert await pg_db.all(pg.select(MaintenanceTask)) == []
+    await pg_db.execute(pgd.delete(Task).where(Task.task_id.in_any([clean.task_id, maint.task_id])))
+    assert await pg_db.all(pgd.select(CleaningTask)) == []
+    assert await pg_db.all(pgd.select(MaintenanceTask)) == []
 
     await pg_db.execute(
-        pg.delete(RoomFixture).where(RoomFixture.room_fixture_id == fix1.room_fixture_id)
+        pgd.delete(RoomFixture).where(RoomFixture.room_fixture_id == fix1.room_fixture_id)
     )
-    assert await pg_db.all(pg.select(Bath)) == []
+    assert await pg_db.all(pgd.select(Bath)) == []
 
-    plan_baths = await pg_db.explain(q_big_baths, pg.ExplainOptions(disable_seqscan=True))
+    plan_baths = await pg_db.explain(q_big_baths, pgd.ExplainOptions(disable_seqscan=True))
     plan_baths.assert_no_seq_scan()
-    plan_clean = await pg_db.explain(q_clean_room, pg.ExplainOptions(disable_seqscan=True))
+    plan_clean = await pg_db.explain(q_clean_room, pgd.ExplainOptions(disable_seqscan=True))
     plan_clean.assert_no_seq_scan()
     assert any(name.startswith("pk_") for name in plan_clean.index_names)
 
@@ -267,7 +267,7 @@ async def test_sti_and_composition_currval_pipeline(
     # 1-RTT pipelined STI insert using pg.currval(Room.room_id) for FK column!
     async with dorm_db.pipeline() as pipe:
         h_room = pipe.add(
-            pg.insert(Room)
+            pgd.insert(Room)
             .values(
                 Room(
                     dormitory_id=dorm.dormitory_id,
@@ -280,9 +280,9 @@ async def test_sti_and_composition_currval_pipeline(
             .returning(Room)
         )
         pipe.add(
-            pg.insert(CleaningTask).values(
+            pgd.insert(CleaningTask).values(
                 CleaningTask(
-                    room_id=pg.currval(Room.room_id),
+                    room_id=pgd.currval(Room.room_id),
                     summary="Currval room prep",
                     extra_towels=3,
                     peanut_refill_kg=6,
@@ -293,29 +293,29 @@ async def test_sti_and_composition_currval_pipeline(
 
     # 1:1 role inserts with column .returning(...) and without .returning(...)
     f1 = await dorm_db.one(
-        pg.insert(RoomFixture)
+        pgd.insert(RoomFixture)
         .values(RoomFixture(room_id=new_room.room_id, installed_on=date(2026, 4, 11)))
         .returning(RoomFixture)
     )
     (cap_out,) = await dorm_db.one(
-        pg.insert(Bath)
+        pgd.insert(Bath)
         .values(Bath(room_fixture_id=f1.room_fixture_id, capacity_liters=800))
         .returning(Bath.capacity_liters)
     )
     assert cap_out == 800
 
     f2 = await dorm_db.one(
-        pg.insert(RoomFixture)
+        pgd.insert(RoomFixture)
         .values(RoomFixture(room_id=new_room.room_id, installed_on=date(2026, 4, 12)))
         .returning(RoomFixture)
     )
     await dorm_db.execute(
-        pg.insert(TrunkShower).values(
+        pgd.insert(TrunkShower).values(
             TrunkShower(room_fixture_id=f2.room_fixture_id, nozzle_count=8)
         )
     )
     showers = await dorm_db.all(
-        pg.select(TrunkShower).where(TrunkShower.room_fixture_id == f2.room_fixture_id)
+        pgd.select(TrunkShower).where(TrunkShower.room_fixture_id == f2.room_fixture_id)
     )
     assert len(showers) == 1
     assert showers[0].nozzle_count == 8

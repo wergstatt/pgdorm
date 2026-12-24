@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import SqlBranchKind
 from pgdorm.query import prepare
 from pgdorm.query._internal import compile_statement
@@ -80,8 +80,8 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     assert cov_mod._fold_rollup_hits([True], [0], 0) is None
     assert cov_mod._fold_rollup_hits([False, True], [0, 1], 2) == [False, True]
 
-    dup_a = prepare(lambda n: pg.select(Guest).where(Guest.peanut_points > n).tag("dup.prep"))
-    dup_b = prepare(lambda n: pg.select(Guest).where(Guest.peanut_points > n).tag("dup.prep"))
+    dup_a = prepare(lambda n: pgd.select(Guest).where(Guest.peanut_points > n).tag("dup.prep"))
+    dup_b = prepare(lambda n: pgd.select(Guest).where(Guest.peanut_points > n).tag("dup.prep"))
     this_file = str(Path(__file__).resolve())
     with sql_coverage(
         SqlCoverageConfig(sources=(this_file,), include_unexecuted_prepared=True)
@@ -148,7 +148,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     cat_mod.clear_safe_function_cache()
 
     compiled_unknown = compile_statement(
-        pg.select(Guest).where(pg.func("custom_scalar_fn", Guest.peanut_points) > 0)
+        pgd.select(Guest).where(pgd.func("custom_scalar_fn", Guest.peanut_points) > 0)
     )
 
     class _ErrRust:
@@ -228,7 +228,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
         __pg_resolved_policies__=(
             SimpleNamespace(
                 name="pol_ins",
-                cmd=pg.enums.PolicyCmd.INSERT,
+                cmd=pgd.enums.PolicyCmd.INSERT,
                 roles=("app",),
                 with_check_expr=Guest.peanut_points > 0,
                 with_check_sql="x > 0",
@@ -257,21 +257,21 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     mod_file = tmp_path / "single_query_mod.py"
     mod_file.write_text(
         """
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.typing import Select
 from tests.test_support.dorm import Guest
 
 def unannotated():
-    return pg.select(Guest)
+    return pgd.select(Guest)
 
 def with_default(limit: int = 5) -> Select[Guest]:
-    return pg.select(Guest).limit(limit).tag("disc.default")
+    return pgd.select(Guest).limit(limit).tag("disc.default")
 
 def returns_none() -> Select[Guest]:
     return None
 
 def bad_annotate() -> Select[Guest]:
-    return pg.select(Guest)
+    return pgd.select(Guest)
 
 def _boom(_fmt: int) -> dict[str, object]:
     raise NameError("broken")
@@ -279,7 +279,7 @@ def _boom(_fmt: int) -> dict[str, object]:
 bad_annotate.__annotate__ = _boom
 
 def bad_sig() -> Select[Guest]:
-    return pg.select(Guest)
+    return pgd.select(Guest)
 
 bad_sig.__signature__ = "not-a-signature"
 """,

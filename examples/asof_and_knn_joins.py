@@ -4,7 +4,7 @@ import asyncio
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import Col
 from schema import (
     DATABASE_URL,
@@ -23,26 +23,26 @@ from schema import (
 SCHEMA = "ex_asof_and_knn_joins"
 
 
-class TariffQuote(pg.Table, schema="desk"):
-    tariff_quote_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+class TariffQuote(pgd.Table, schema="desk"):
+    tariff_quote_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
     effective_at: Col[datetime]
     nightly_rate: Col[Money]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
         # Composite B-tree (dormitory_id, effective_at) powers 1-seek ASOF & 2-seek k-NN!
-        return (pg.Index(cls.dormitory_id, cls.effective_at),)
+        return (pgd.Index(cls.dormitory_id, cls.effective_at),)
 
 
-class UnindexedQuote(pg.Table, schema="desk"):
-    unindexed_quote_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+class UnindexedQuote(pgd.Table, schema="desk"):
+    unindexed_quote_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
     effective_at: Col[datetime]
     nightly_rate: Col[Money]
 
 
-async def seed_quotes_and_bookings(pool: pg.Pool) -> None:
+async def seed_quotes_and_bookings(pool: pgd.Pool) -> None:
     await pool.create_all(
         Region,
         Dormitory,
@@ -56,7 +56,7 @@ async def seed_quotes_and_bookings(pool: pg.Pool) -> None:
     )
 
     lisbon = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS-01",
@@ -70,20 +70,20 @@ async def seed_quotes_and_bookings(pool: pg.Pool) -> None:
         .returning(Dormitory)
     )
     dumbo = await pool.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(Guest(email="dumbo@herd.example", first_name="Dumbo", last_name="Circus"))
         .returning(Guest)
     )
 
     # Booking.created_at is the server clock (pg.created_at()): quotes are placed around it.
     booking = await pool.one(
-        pg.insert(Booking)
+        pgd.insert(Booking)
         .values(
             Booking(
                 dormitory_id=lisbon.dormitory_id,
                 primary_guest_id=dumbo.guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
-                stay=pg.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
+                stay=pgd.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
                 reference_code="LIS-701",
             )
         )
@@ -91,7 +91,7 @@ async def seed_quotes_and_bookings(pool: pg.Pool) -> None:
     )
     t0 = booking.created_at
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             TariffQuote,
             [
                 TariffQuote(
@@ -119,10 +119,10 @@ async def seed_quotes_and_bookings(pool: pg.Pool) -> None:
     )
 
 
-async def query_asof_and_knn(pool: pg.Pool) -> None:
+async def query_asof_and_knn(pool: pgd.Pool) -> None:
     # 1. asof_join: latest tariff effective at or before Booking.created_at (1 B-tree seek).
     asof_q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .asof_join(
             TariffQuote,
             by=(Booking.dormitory_id, TariffQuote.dormitory_id),
@@ -133,7 +133,7 @@ async def query_asof_and_knn(pool: pg.Pool) -> None:
     )
     # 2. knn_join(k=2): 2 closest quotes in either direction (+1h=130.00 and -2h=110.00).
     knn_q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .knn_join(
             TariffQuote,
             by=(Booking.dormitory_id, TariffQuote.dormitory_id),
@@ -155,14 +155,14 @@ async def query_asof_and_knn(pool: pg.Pool) -> None:
 
     # 3. Missing composite index (dormitory_id, effective_at) fails loudly at query build.
     try:
-        pg.compile(
-            pg.select(Booking).asof_join(
+        pgd.compile(
+            pgd.select(Booking).asof_join(
                 UnindexedQuote,
                 by=(Booking.dormitory_id, UnindexedQuote.dormitory_id),
                 on_at=(Booking.created_at, UnindexedQuote.effective_at),
             )
         )
-    except pg.JoinLintError as exc:
+    except pgd.JoinLintError as exc:
         print(f"missing_index_blocked={type(exc).__name__}")
         # => missing_index_blocked=JoinLintError
 
@@ -178,19 +178,19 @@ async def query_asof_and_knn(pool: pg.Pool) -> None:
     # => plans_indexed=asof:True,knn:True
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await seed_quotes_and_bookings(pool)
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await query_asof_and_knn(pool)
 
 
 async def main() -> None:
-    async with await pg.Pool.connect(DATABASE_URL) as pool:
+    async with await pgd.Pool.connect(DATABASE_URL) as pool:
         await pool.drop_schema(SCHEMA, if_exists=True, cascade=True)
         await pool.create_schema(SCHEMA)
-        async with await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA) as scoped:
+        async with await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA) as scoped:
             await setup(scoped)
             await run(scoped)
 

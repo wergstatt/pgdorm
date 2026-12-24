@@ -2,50 +2,50 @@
 
 import asyncio
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.testing import assert_rls_coverage
 from schema import DATABASE_URL
 
 SCHEMA = "rbac_wing"
 
-CURRENT_WING = pg.setting("app.wing_id", int)
-CURRENT_STAFF = pg.setting("app.staff_handle", str)
+CURRENT_WING = pgd.setting("app.wing_id", int)
+CURRENT_STAFF = pgd.setting("app.staff_handle", str)
 
-WING_APP_ROLE = pg.Role("dorm_wing_app").grant(pg.Grant.tables(SCHEMA))
-_AUDITOR_BASE = pg.Role("dorm_wing_auditor").grant(
-    pg.Grant.schema(SCHEMA, include_sequences=False),
-    pg.Grant.sequences(SCHEMA, privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT)),
+WING_APP_ROLE = pgd.Role("dorm_wing_app").grant(pgd.Grant.tables(SCHEMA))
+_AUDITOR_BASE = pgd.Role("dorm_wing_auditor").grant(
+    pgd.Grant.schema(SCHEMA, include_sequences=False),
+    pgd.Grant.sequences(SCHEMA, privileges=(pgd.enums.Privilege.USAGE, pgd.enums.Privilege.SELECT)),
 )
 
 
-class DormWing(pg.Table, schema=SCHEMA):
-    dorm_wing_id: pg.Col[int] = pg.pk()
-    code: pg.Col[str] = pg.col(unique=True)
+class DormWing(pgd.Table, schema=SCHEMA):
+    dorm_wing_id: pgd.Col[int] = pgd.pk()
+    code: pgd.Col[str] = pgd.col(unique=True)
 
 
-class WingStaff(pg.Table, schema=SCHEMA):
-    wing_staff_id: pg.Col[int] = pg.pk()
-    dorm_wing_id: pg.Col[int] = pg.fk(DormWing, on_delete=pg.enums.OnDelete.CASCADE)
-    staff_handle: pg.Col[str] = pg.col(unique=True)
+class WingStaff(pgd.Table, schema=SCHEMA):
+    wing_staff_id: pgd.Col[int] = pgd.pk()
+    dorm_wing_id: pgd.Col[int] = pgd.fk(DormWing, on_delete=pgd.enums.OnDelete.CASCADE)
+    staff_handle: pgd.Col[str] = pgd.col(unique=True)
 
 
-class WingJournal(pg.Table, schema=SCHEMA):
-    wing_journal_id: pg.Col[int] = pg.pk()
-    dorm_wing_id: pg.Col[int] = pg.fk(DormWing, on_delete=pg.enums.OnDelete.CASCADE)
-    is_public: pg.Col[bool] = pg.col(default=False)
-    entry: pg.Col[str]
+class WingJournal(pgd.Table, schema=SCHEMA):
+    wing_journal_id: pgd.Col[int] = pgd.pk()
+    dorm_wing_id: pgd.Col[int] = pgd.fk(DormWing, on_delete=pgd.enums.OnDelete.CASCADE)
+    is_public: pgd.Col[bool] = pgd.col(default=False)
+    entry: pgd.Col[str]
 
     @classmethod
-    def __policies__(cls) -> tuple[pg.Policy, ...]:
+    def __policies__(cls) -> tuple[pgd.Policy, ...]:
         return (
-            pg.Policy(
+            pgd.Policy(
                 "wing_read",
-                cmd=pg.enums.PolicyCmd.SELECT,
+                cmd=pgd.enums.PolicyCmd.SELECT,
                 roles=(WING_APP_ROLE, _AUDITOR_BASE),
                 using=cls.is_public
-                | pg.exists(
-                    pg.select(WingStaff)
+                | pgd.exists(
+                    pgd.select(WingStaff)
                     .columns(WingStaff.wing_staff_id)
                     .where(
                         (WingStaff.dorm_wing_id == cls.dorm_wing_id)
@@ -53,38 +53,38 @@ class WingJournal(pg.Table, schema=SCHEMA):
                     )
                 ),
             ),
-            pg.Policy(
+            pgd.Policy(
                 "wing_write",
-                cmd=pg.enums.PolicyCmd.INSERT,
+                cmd=pgd.enums.PolicyCmd.INSERT,
                 roles=(WING_APP_ROLE,),
                 with_check=cls.dorm_wing_id == CURRENT_WING.current(),
             ),
         )
 
 
-class WingJournalNote(pg.Table, schema=SCHEMA):
-    wing_journal_note_id: pg.Col[int] = pg.pk()
-    wing_journal_id: pg.Col[int] = pg.fk(WingJournal, on_delete=pg.enums.OnDelete.CASCADE)
-    note: pg.Col[str]
+class WingJournalNote(pgd.Table, schema=SCHEMA):
+    wing_journal_note_id: pgd.Col[int] = pgd.pk()
+    wing_journal_id: pgd.Col[int] = pgd.fk(WingJournal, on_delete=pgd.enums.OnDelete.CASCADE)
+    note: pgd.Col[str]
 
     @classmethod
-    def __policies__(cls) -> tuple[pg.Policy, ...]:
+    def __policies__(cls) -> tuple[pgd.Policy, ...]:
         return (
-            pg.Policy(
+            pgd.Policy(
                 "note_read",
-                cmd=pg.enums.PolicyCmd.SELECT,
+                cmd=pgd.enums.PolicyCmd.SELECT,
                 roles=(WING_APP_ROLE,),
-                using=pg.policy_of(WingJournal, cmd=pg.enums.PolicyCmd.SELECT),
+                using=pgd.policy_of(WingJournal, cmd=pgd.enums.PolicyCmd.SELECT),
             ),
         )
 
 
 WING_AUDITOR_ROLE = _AUDITOR_BASE.grant(
-    pg.Grant.table(WingStaff, privileges=(pg.enums.Privilege.SELECT,)),
-    pg.Grant.table(WingJournal, privileges=(pg.enums.Privilege.SELECT,)),
+    pgd.Grant.table(WingStaff, privileges=(pgd.enums.Privilege.SELECT,)),
+    pgd.Grant.table(WingJournal, privileges=(pgd.enums.Privilege.SELECT,)),
 )
 
-RBAC_REGISTRY = pg.Registry(
+RBAC_REGISTRY = pgd.Registry(
     DormWing,
     WingStaff,
     WingJournal,
@@ -93,17 +93,17 @@ RBAC_REGISTRY = pg.Registry(
 )
 
 
-async def scoped_pool_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
+async def scoped_pool_isolation(pool: pgd.Pool, lis_id: int, opo_id: int) -> None:
     # Bind a zero-cost, PgBouncer-safe role + tenant view for request handlers.
-    maya_db: pg.ScopedPool = pool.as_role(
+    maya_db: pgd.ScopedPool = pool.as_role(
         WING_APP_ROLE,
         local_settings={CURRENT_WING: lis_id, CURRENT_STAFF: "maya"},
     )
-    maya_ro: pg.ScopedReadPool = maya_db.read_only()
+    maya_ro: pgd.ScopedReadPool = maya_db.read_only()
 
     async with maya_db.trace() as tr_w:
         created = await maya_db.one(
-            pg.insert(WingJournal)
+            pgd.insert(WingJournal)
             .values(
                 WingJournal(
                     dorm_wing_id=lis_id,
@@ -119,25 +119,25 @@ async def scoped_pool_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None
 
     # Correlated EXISTS policy exposes Lisbon private rows + public announcements only.
     async with maya_ro.trace() as tr_r:
-        visible = await maya_ro.all(pg.select(WingJournal).order_by(WingJournal.entry.asc()))
+        visible = await maya_ro.all(pgd.select(WingJournal).order_by(WingJournal.entry.asc()))
     assert tr_r.rtts == 1
     print(f"Maya sees ({tr_r.rtts} RTT): {[r.entry for r in visible]}")
     # => Maya sees (1 RTT): ['Lisbon night shift handoff', 'Porto public menu']
 
     # Child table WingJournalNote inherits WingJournal's SELECT policy via pg.policy_of().
     visible_notes = await maya_ro.all(
-        pg.select(WingJournalNote).order_by(WingJournalNote.note.asc())
+        pgd.select(WingJournalNote).order_by(WingJournalNote.note.asc())
     )
     assert [n.note for n in visible_notes] == ["Public menu note"]
 
     # Cross-wing INSERT fails WITH CHECK (SQLSTATE 42501).
     try:
         await maya_db.execute(
-            pg.insert(WingJournal).values(
+            pgd.insert(WingJournal).values(
                 WingJournal(dorm_wing_id=opo_id, is_public=False, entry="Cross-wing write")
             )
         )
-    except pg.PostgresError as err:
+    except pgd.PostgresError as err:
         print(f"cross-wing insert blocked: sqlstate={err.sqlstate}")
         # => cross-wing insert blocked: sqlstate=42501
 
@@ -151,26 +151,26 @@ async def scoped_pool_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None
     assert rls_report.coverage_pct == 100.0
 
 
-async def typed_role_read_pipeline(pool: pg.Pool) -> None:
+async def typed_role_read_pipeline(pool: pgd.Pool) -> None:
     # Combine typed role= with ReadTransaction.pipeline(commit=True) for 1-RTT audited reads.
     async with (
         pool.trace() as tr,
         pool.read_transaction(
-            pg.TxOptions(local_settings={CURRENT_STAFF: "maya"}),
+            pgd.TxOptions(local_settings={CURRENT_STAFF: "maya"}),
             role=WING_AUDITOR_ROLE,
         ) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         h_entries = pipe.add(
-            pg.select(WingJournal).columns(WingJournal.entry).order_by(WingJournal.entry.asc())
+            pgd.select(WingJournal).columns(WingJournal.entry).order_by(WingJournal.entry.asc())
         )
         h_summary = pipe.add(
-            pg.select(WingJournal).columns(
-                pg.count(),
-                pg.current_user(),
-                pg.current_role(),
-                pg.session_user(),
-                pg.current_catalog(),
+            pgd.select(WingJournal).columns(
+                pgd.count(),
+                pgd.current_user(),
+                pgd.current_role(),
+                pgd.session_user(),
+                pgd.current_catalog(),
             )
         )
 
@@ -183,56 +183,56 @@ async def typed_role_read_pipeline(pool: pg.Pool) -> None:
     # => auditor (1 RTT): count=2 entries=['Lisbon night shift handoff', 'Porto public menu']
 
 
-async def declarative_rbac_migrations(pool: pg.Pool) -> None:
+async def declarative_rbac_migrations(pool: pgd.Pool) -> None:
     # MigrationApp diffs declarative roles, grants, FORCE RLS, and policies with zero drift.
-    app = pgm.MigrationApp(RBAC_REGISTRY)
+    app = pgdm.MigrationApp(RBAC_REGISTRY)
     plan = await app.plan(pool, title="verify_rbac_sync")
     assert plan.is_empty
 
-    snap = pgm.snapshot_from_tables(RBAC_REGISTRY, schema=SCHEMA)
-    assert all(isinstance(r, pgm.RoleSnapshot) for r in snap.roles)
-    assert all(isinstance(g, pgm.GrantSnapshot) for g in snap.grants)
+    snap = pgdm.snapshot_from_tables(RBAC_REGISTRY, schema=SCHEMA)
+    assert all(isinstance(r, pgdm.RoleSnapshot) for r in snap.roles)
+    assert all(isinstance(g, pgdm.GrantSnapshot) for g in snap.grants)
 
     # Every RBAC migration op compiles statically to canonical PostgreSQL DDL.
-    compiled = pgm.compile_plan(
+    compiled = pgdm.compile_plan(
         (
-            pgm.CreateRole(name=WING_APP_ROLE),
-            pgm.GrantRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
-            pgm.GrantSchema(
+            pgdm.CreateRole(name=WING_APP_ROLE),
+            pgdm.GrantRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
+            pgdm.GrantSchema(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.enums.Privilege.USAGE,),
+                privileges=(pgd.enums.Privilege.USAGE,),
             ),
-            pgm.GrantTable(
+            pgdm.GrantTable(
                 table=WingJournal,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.enums.Privilege.SELECT,),
+                privileges=(pgd.enums.Privilege.SELECT,),
             ),
-            pgm.GrantSchemaSequences(
+            pgdm.GrantSchemaSequences(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT),
+                privileges=(pgd.enums.Privilege.USAGE, pgd.enums.Privilege.SELECT),
             ),
-            pgm.AlterDefaultPrivileges(
+            pgdm.AlterDefaultPrivileges(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                object_kind=pg.enums.DefaultPrivilegeObject.TABLES,
-                privileges=(pg.enums.Privilege.SELECT,),
+                object_kind=pgd.enums.DefaultPrivilegeObject.TABLES,
+                privileges=(pgd.enums.Privilege.SELECT,),
             ),
-            pgm.RevokeTable(
+            pgdm.RevokeTable(
                 table=WingJournal,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.enums.Privilege.SELECT,),
+                privileges=(pgd.enums.Privilege.SELECT,),
             ),
-            pgm.RevokeSchemaSequences(
+            pgdm.RevokeSchemaSequences(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT),
+                privileges=(pgd.enums.Privilege.USAGE, pgd.enums.Privilege.SELECT),
             ),
-            pgm.RevokeSchema(
-                schema=SCHEMA, role=WING_AUDITOR_ROLE, privileges=(pg.enums.Privilege.USAGE,)
+            pgdm.RevokeSchema(
+                schema=SCHEMA, role=WING_AUDITOR_ROLE, privileges=(pgd.enums.Privilege.USAGE,)
             ),
-            pgm.RevokeRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
+            pgdm.RevokeRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
         ),
         schema=SCHEMA,
     )
@@ -243,17 +243,17 @@ async def declarative_rbac_migrations(pool: pg.Pool) -> None:
     # => rbac sync empty=True roles=2 grants=12 compiled_ops=10
 
 
-async def setup(pool: pg.Pool) -> tuple[int, int]:
-    await pgm.ensure_pgdorm_schema(pool)
+async def setup(pool: pgd.Pool) -> tuple[int, int]:
+    await pgdm.ensure_pgdorm_schema(pool)
     await pool.create_all(RBAC_REGISTRY)
     lis, opo = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             DormWing,
             [DormWing(code="LIS"), DormWing(code="OPO")],
         ).returning(DormWing)
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             WingStaff,
             [
                 WingStaff(dorm_wing_id=lis.dorm_wing_id, staff_handle="maya"),
@@ -262,7 +262,7 @@ async def setup(pool: pg.Pool) -> tuple[int, int]:
         )
     )
     journals = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             WingJournal,
             [
                 WingJournal(
@@ -279,7 +279,7 @@ async def setup(pool: pg.Pool) -> tuple[int, int]:
         ).returning(WingJournal)
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             WingJournalNote,
             [
                 WingJournalNote(
@@ -296,7 +296,7 @@ async def setup(pool: pg.Pool) -> tuple[int, int]:
     return lis.dorm_wing_id, opo.dorm_wing_id
 
 
-async def run(pool: pg.Pool, ctx: tuple[int, int]) -> None:
+async def run(pool: pgd.Pool, ctx: tuple[int, int]) -> None:
     lis_id, opo_id = ctx
     await scoped_pool_isolation(pool, lis_id, opo_id)
     await typed_role_read_pipeline(pool)
@@ -304,7 +304,7 @@ async def run(pool: pg.Pool, ctx: tuple[int, int]) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL)
+    pool = await pgd.Pool.connect(DATABASE_URL)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         ctx = await setup(pool)

@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
     Booking,
@@ -70,10 +70,10 @@ class _BookingWithFolioDto:
 @pytest.mark.pg(">=18")
 async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
     iberia = await dorm_db.one(
-        pg.insert(Region).values(Region(code="IBE", name="Iberia")).returning(Region)
+        pgd.insert(Region).values(Region(code="IBE", name="Iberia")).returning(Region)
     )
     lis = await dorm_db.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS",
@@ -88,7 +88,7 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
         .returning(Dormitory)
     )
     pop_up = await dorm_db.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="POP",
@@ -102,7 +102,7 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
         .returning(Dormitory)
     )
     jumbo, pip = await dorm_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Kalahari"),
@@ -111,26 +111,26 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
         ).returning(Guest)
     )
     s1, s2 = await dorm_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Booking,
             [
                 Booking(
                     dormitory_id=lis.dormitory_id,
                     primary_guest_id=jumbo.guest_id,
-                    stay=pg.Range(lower=date(2026, 11, 1), upper=date(2026, 11, 4)),
+                    stay=pgd.Range(lower=date(2026, 11, 1), upper=date(2026, 11, 4)),
                     reference_code="NH-01",
                 ),
                 Booking(
                     dormitory_id=pop_up.dormitory_id,
                     primary_guest_id=pip.guest_id,
-                    stay=pg.Range(lower=date(2026, 11, 2), upper=date(2026, 11, 3)),
+                    stay=pgd.Range(lower=date(2026, 11, 2), upper=date(2026, 11, 3)),
                     reference_code="NH-02",
                 ),
             ],
         ).returning(Booking)
     )
     await dorm_db.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Charge,
             [
                 Charge(
@@ -165,7 +165,7 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
         )
     )
     await dorm_db.execute(
-        pg.insert_many(
+        pgd.insert_many(
             CardPayment,
             [
                 CardPayment(booking_id=s1.booking_id, amount=Decimal("100.00"), card_last4="4242"),
@@ -177,10 +177,10 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
     # 1. Explicit multi-hop nested .into() in 1 RTT with NULL-safe LEFT JOIN sub-DTO.
     async with dorm_db.trace() as tr_nested:
         board = await dorm_db.all(
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(Guest, via=Booking.primary_guest_id)
             .join(Dormitory)
-            .join(Region, kind=pg.enums.JoinKind.LEFT)
+            .join(Region, kind=pgd.enums.JoinKind.LEFT)
             .order_by(Booking.reference_code.asc())
             .into(_StayBoardDto)
         )
@@ -192,7 +192,7 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
 
     # 2. Naive multi-1:N JOIN produces 3 x 2 = 6 Cartesian rows.
     cartesian = await dorm_db.all(
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Charge)
         .join(Payment)
         .columns(Booking.reference_code, Charge.charge_id, Payment.payment_id)
@@ -203,7 +203,7 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
     # 3. Select.include() avoids Cartesian multiplication in 1 RTT.
     async with dorm_db.trace() as tr_inc:
         folios = await dorm_db.all(
-            pg.select(Booking)
+            pgd.select(Booking)
             .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
             .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
             .order_by(Booking.reference_code.asc())
@@ -217,7 +217,7 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
     # 4. pool.json() serializes directly in PostgreSQL in 1 RTT.
     async with dorm_db.trace() as tr_json:
         raw_json = await dorm_db.json(
-            pg.select(Booking)
+            pgd.select(Booking)
             .columns(Booking.reference_code)
             .order_by(Booking.reference_code.asc())
         )

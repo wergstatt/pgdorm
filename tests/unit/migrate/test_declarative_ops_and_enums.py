@@ -2,8 +2,8 @@
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.enums import (
     DefaultPrivilegeObject,
     IndexMethod,
@@ -27,13 +27,13 @@ pytestmark = pytest.mark.unit
 
 
 def test_snapshot_strenum_validation_and_from_dict_coercion() -> None:
-    part = pgm.PartitionSnapshot.from_dict({"strategy": "HASH", "columns": ["region_id"]})
+    part = pgdm.PartitionSnapshot.from_dict({"strategy": "HASH", "columns": ["region_id"]})
     assert part.strategy is PartitionStrategy.HASH
 
     with pytest.raises(TypeError, match="strategy must be a PartitionStrategy"):
-        pgm.PartitionSnapshot(strategy="range", columns=("ts",))  # ty: ignore[invalid-argument-type]
+        pgdm.PartitionSnapshot(strategy="range", columns=("ts",))  # ty: ignore[invalid-argument-type]
 
-    idx = pgm.IndexSnapshot.from_dict(
+    idx = pgdm.IndexSnapshot.from_dict(
         {
             "name": "ix_room_custom",
             "columns": ["code", "max_guests"],
@@ -43,33 +43,33 @@ def test_snapshot_strenum_validation_and_from_dict_coercion() -> None:
     )
     assert idx.using is IndexMethod.BTREE
     assert idx.column_orders == (IndexOrder.ASC, IndexOrder.DESC_NULLS_LAST)
-    idx_enum = pgm.IndexSnapshot.from_dict(
+    idx_enum = pgdm.IndexSnapshot.from_dict(
         {"name": "ix_enum_ord", "columns": ["name"], "column_orders": [IndexOrder.DESC]}
     )
     assert idx_enum.column_orders == (IndexOrder.DESC,)
 
-    ext_idx = pgm.IndexSnapshot(name="ix_room_hnsw", columns=("code",), using="HNSW")
+    ext_idx = pgdm.IndexSnapshot(name="ix_room_hnsw", columns=("code",), using="HNSW")
     assert ext_idx.using == "hnsw"
     with pytest.raises(TypeError, match="IndexOrder"):
-        pgm.IndexSnapshot(
+        pgdm.IndexSnapshot(
             name="ix_bad",
             columns=("code",),
             column_orders=("DESC",),  # ty: ignore[invalid-argument-type]
         )
 
-    ex = pgm.ExcludeSnapshot.from_dict(
+    ex = pgdm.ExcludeSnapshot.from_dict(
         {"name": "ex_room", "using": "GIST", "elements": [["code", "="]]}
     )
     assert ex.using is IndexMethod.GIST
-    ex_custom = pgm.ExcludeSnapshot(name="ex_room_sp", using="SPGIST", elements=(("code", "="),))
+    ex_custom = pgdm.ExcludeSnapshot(name="ex_room_sp", using="SPGIST", elements=(("code", "="),))
     assert ex_custom.using == "spgist"
 
-    pol = pgm.PolicySnapshot.from_dict({"name": "p_sel", "cmd": "select", "using_sql": "true"})
+    pol = pgdm.PolicySnapshot.from_dict({"name": "p_sel", "cmd": "select", "using_sql": "true"})
     assert pol.cmd is PolicyCmd.SELECT
     with pytest.raises(TypeError, match="cmd must be a PolicyCmd"):
-        pgm.PolicySnapshot(name="p_bad", cmd="SELECT")  # ty: ignore[invalid-argument-type]
+        pgdm.PolicySnapshot(name="p_bad", cmd="SELECT")  # ty: ignore[invalid-argument-type]
 
-    grant = pgm.GrantSnapshot.from_dict(
+    grant = pgdm.GrantSnapshot.from_dict(
         {
             "role": "app_user",
             "target_kind": "TABLE",
@@ -81,7 +81,7 @@ def test_snapshot_strenum_validation_and_from_dict_coercion() -> None:
     assert grant.target_kind is GrantTargetKind.TABLE
     assert grant.privileges == (Privilege.SELECT, Privilege.INSERT)
     with pytest.raises(TypeError, match="target_kind must be a GrantTargetKind"):
-        pgm.GrantSnapshot(
+        pgdm.GrantSnapshot(
             role="app_user",
             target_kind="table",  # ty: ignore[invalid-argument-type]
             schema="core",
@@ -89,7 +89,7 @@ def test_snapshot_strenum_validation_and_from_dict_coercion() -> None:
             privileges=(Privilege.SELECT,),
         )
     with pytest.raises(TypeError, match="privileges must be a Privilege"):
-        pgm.GrantSnapshot(
+        pgdm.GrantSnapshot(
             role="app_user",
             target_kind=GrantTargetKind.TABLE,
             schema="core",
@@ -97,14 +97,14 @@ def test_snapshot_strenum_validation_and_from_dict_coercion() -> None:
             privileges=("SELECT",),  # ty: ignore[invalid-argument-type]
         )
 
-    coll = pgm.CreateCollation(schema="core", name="ci_text", locale="und-u-ks-level2")
+    coll = pgdm.CreateCollation(schema="core", name="ci_text", locale="und-u-ks-level2")
     assert coll.provider is CollationProvider.ICU
-    coll_libc = pgm.CreateCollation(
+    coll_libc = pgdm.CreateCollation(
         schema="core", name="c_libc", provider=CollationProvider.LIBC, locale="C"
     )
     assert coll_libc.provider is CollationProvider.LIBC
     with pytest.raises(TypeError, match="provider must be a CollationProvider"):
-        pgm.CreateCollation(
+        pgdm.CreateCollation(
             schema="core",
             name="bad",
             provider="icu",  # ty: ignore[invalid-argument-type]
@@ -114,51 +114,51 @@ def test_snapshot_strenum_validation_and_from_dict_coercion() -> None:
 
 def test_declarative_model_constraints_and_indexes_in_migration_ops() -> None:
     # AddCheck accepts pg.Check and optional explicit name override
-    chk_op = pgm.AddCheck(table=Room, check=pg.Check(Room.max_guests > 0))
+    chk_op = pgdm.AddCheck(table=Room, check=pgd.Check(Room.max_guests > 0))
     assert chk_op.check.name.startswith("ck__room__")
     assert "max_guests" in chk_op.check.expr_sql
     assert chk_op.check.enforced is True
 
-    chk_named = pgm.AddCheck(
-        table=Room, check=pg.Check(Room.max_guests > 0, enforced=False), name="ck_room_positive"
+    chk_named = pgdm.AddCheck(
+        table=Room, check=pgd.Check(Room.max_guests > 0, enforced=False), name="ck_room_positive"
     )
     assert chk_named.check.name == "ck_room_positive"
     assert chk_named.check.enforced is False
-    chk_snap_renamed = pgm.AddCheck(
+    chk_snap_renamed = pgdm.AddCheck(
         table=Room,
-        check=pgm.CheckSnapshot(name="old_ck", expr_sql="max_guests > 0"),
+        check=pgdm.CheckSnapshot(name="old_ck", expr_sql="max_guests > 0"),
         name="new_ck",
     )
     assert chk_snap_renamed.check.name == "new_ck"
     with pytest.raises(TypeError, match=r"CheckSnapshot or pg\.Check"):
-        pgm.AddCheck(table=Room, check="max_guests > 0")  # ty: ignore[invalid-argument-type]
+        pgdm.AddCheck(table=Room, check="max_guests > 0")  # ty: ignore[invalid-argument-type]
 
     # AddUnique accepts pg.Unique with UniqueNulls and optional explicit name override
-    uq_op = pgm.AddUnique(
+    uq_op = pgdm.AddUnique(
         table=Room,
-        unique=pg.Unique(Room.dormitory_id, Room.number, nulls=UniqueNulls.NOT_DISTINCT),
+        unique=pgd.Unique(Room.dormitory_id, Room.number, nulls=UniqueNulls.NOT_DISTINCT),
     )
     assert uq_op.unique.columns == ("dormitory_id", "number")
     assert uq_op.unique.nulls_not_distinct is True
-    uq_named = pgm.AddUnique(
+    uq_named = pgdm.AddUnique(
         table=Room,
-        unique=pg.Unique(Room.dormitory_id, Room.number),
+        unique=pgd.Unique(Room.dormitory_id, Room.number),
         name="uq_room_dorm_number",
     )
     assert uq_named.unique.name == "uq_room_dorm_number"
-    uq_snap_renamed = pgm.AddUnique(
+    uq_snap_renamed = pgdm.AddUnique(
         table=Room,
-        unique=pgm.UniqueSnapshot(name="old_uq", columns=("number",)),
+        unique=pgdm.UniqueSnapshot(name="old_uq", columns=("number",)),
         name="new_uq",
     )
     assert uq_snap_renamed.unique.name == "new_uq"
     with pytest.raises(TypeError, match=r"UniqueSnapshot or pg\.Unique"):
-        pgm.AddUnique(table=Room, unique=("number",))  # ty: ignore[invalid-argument-type]
+        pgdm.AddUnique(table=Room, unique=("number",))  # ty: ignore[invalid-argument-type]
 
     # AddExclude accepts pg.Exclude (builtin and custom IndexAccessMethod)
-    ex_op = pgm.AddExclude(
+    ex_op = pgdm.AddExclude(
         table=Room,
-        exclude=pg.Exclude(
+        exclude=pgd.Exclude(
             (Room.dormitory_id, "="),
             using=IndexMethod.GIST,
             where=Room.max_guests > 0,
@@ -168,29 +168,29 @@ def test_declarative_model_constraints_and_indexes_in_migration_ops() -> None:
     assert ex_op.exclude.elements == (("dormitory_id", "="),)
     assert ex_op.exclude.where_sql is not None
 
-    custom_am = pg.IndexAccessMethod("spgist")
-    ex_custom = pgm.AddExclude(
+    custom_am = pgd.IndexAccessMethod("spgist")
+    ex_custom = pgdm.AddExclude(
         table=Room,
-        exclude=pg.Exclude((Room.number, "="), using=custom_am),
+        exclude=pgd.Exclude((Room.number, "="), using=custom_am),
         name="ex_room_custom_am",
     )
     assert ex_custom.exclude.name == "ex_room_custom_am"
     assert ex_custom.exclude.using == "spgist"
-    ex_snap_renamed = pgm.AddExclude(
+    ex_snap_renamed = pgdm.AddExclude(
         table=Room,
-        exclude=pgm.ExcludeSnapshot(name="old_ex", elements=(("number", "="),)),
+        exclude=pgdm.ExcludeSnapshot(name="old_ex", elements=(("number", "="),)),
         name="new_ex",
     )
     assert ex_snap_renamed.exclude.name == "new_ex"
     with pytest.raises(TypeError, match=r"ExcludeSnapshot or pg\.Exclude"):
-        pgm.AddExclude(table=Room, exclude="bad")  # ty: ignore[invalid-argument-type]
+        pgdm.AddExclude(table=Room, exclude="bad")  # ty: ignore[invalid-argument-type]
 
     # CreateIndex accepts pg.Index with cols, Index.desc/asc (nulls/opclass), exprs, include, where
-    ix_op = pgm.CreateIndex(
+    ix_op = pgdm.CreateIndex(
         table=Room,
-        index=pg.Index(
+        index=pgd.Index(
             Room.number,
-            pg.Index.desc(Room.max_guests, nulls_last=True),
+            pgd.Index.desc(Room.max_guests, nulls_last=True),
             include=(Room.dormitory_id,),
             where=Room.max_guests > 0,
         ),
@@ -200,12 +200,12 @@ def test_declarative_model_constraints_and_indexes_in_migration_ops() -> None:
     assert ix_op.index.include == ("dormitory_id",)
     assert ix_op.index.where_sql is not None
 
-    ix_expr = pgm.CreateIndex(
+    ix_expr = pgdm.CreateIndex(
         table=Room,
-        index=pg.Index(
-            pg.func("lower", Room.number),
-            pg.Index.asc(
-                pg.func("upper", Room.number), nulls_first=True, opclass="text_pattern_ops"
+        index=pgd.Index(
+            pgd.func("lower", Room.number),
+            pgd.Index.asc(
+                pgd.func("upper", Room.number), nulls_first=True, opclass="text_pattern_ops"
             ),
             using=custom_am,
             unique=UniqueNulls.NOT_DISTINCT,
@@ -220,16 +220,16 @@ def test_declarative_model_constraints_and_indexes_in_migration_ops() -> None:
     assert ix_expr.index.opclasses == (None, "text_pattern_ops")
     assert len(ix_expr.index.exprs) == 2
 
-    ix_snap_renamed = pgm.CreateIndex(
+    ix_snap_renamed = pgdm.CreateIndex(
         table=Room,
-        index=pgm.IndexSnapshot(name="old_ix", columns=("number",)),
+        index=pgdm.IndexSnapshot(name="old_ix", columns=("number",)),
         name="new_ix",
     )
     assert ix_snap_renamed.index.name == "new_ix"
     with pytest.raises(TypeError, match=r"IndexSnapshot or pg\.Index"):
-        pgm.CreateIndex(table=Room, index="ix_bad")  # ty: ignore[invalid-argument-type]
+        pgdm.CreateIndex(table=Room, index="ix_bad")  # ty: ignore[invalid-argument-type]
 
-    plan = pgm.compile_plan(
+    plan = pgdm.compile_plan(
         (chk_op, chk_named, uq_op, ex_op, ix_op, ix_expr), schema="core", online=False
     )
     sqls = "\n".join(s.sql or "" for s in plan.steps)
@@ -241,13 +241,13 @@ def test_declarative_model_constraints_and_indexes_in_migration_ops() -> None:
 
 
 def test_declarative_create_policy_rbac_enums_and_migration_app_policy() -> None:
-    decl_pol = pg.Policy(
+    decl_pol = pgd.Policy(
         "dorm_select_app",
         using=Dormitory.dormitory_id > 0,
         cmd=PolicyCmd.SELECT,
         roles=(APP_ROLE,),
     )
-    op_from_model = pgm.CreatePolicy(table=Dormitory, policy=decl_pol)
+    op_from_model = pgdm.CreatePolicy(table=Dormitory, policy=decl_pol)
     assert op_from_model.table == "core.dormitory"
     assert op_from_model.name == "dorm_select_app"
     assert op_from_model.cmd is PolicyCmd.SELECT
@@ -256,38 +256,38 @@ def test_declarative_create_policy_rbac_enums_and_migration_app_policy() -> None
     assert op_from_model.using_sql is not None
     assert op_from_model.with_check_sql is None
 
-    op_from_snap = pgm.CreatePolicy(table=Dormitory, policy=op_from_model.policy)
+    op_from_snap = pgdm.CreatePolicy(table=Dormitory, policy=op_from_model.policy)
     assert op_from_snap == op_from_model
 
     with pytest.raises(ValueError, match="cannot be combined with inline"):
-        pgm.CreatePolicy(table=Dormitory, policy=decl_pol, name="other")
+        pgdm.CreatePolicy(table=Dormitory, policy=decl_pol, name="other")
     with pytest.raises(ValueError, match="cannot be combined with inline"):
-        pgm.CreatePolicy(table=Dormitory, policy=decl_pol, cmd=PolicyCmd.DELETE)
+        pgdm.CreatePolicy(table=Dormitory, policy=decl_pol, cmd=PolicyCmd.DELETE)
     with pytest.raises(TypeError, match=r"PolicySnapshot or pg\.Policy"):
-        pgm.CreatePolicy(table=Dormitory, policy="bad")  # ty: ignore[invalid-argument-type]
+        pgdm.CreatePolicy(table=Dormitory, policy="bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError, match="requires either"):
-        pgm.CreatePolicy(table=Dormitory)
+        pgdm.CreatePolicy(table=Dormitory)
 
     # RBAC ops normalize privileges and object_kind to StrEnums
-    gs = pgm.GrantSchema(schema="core", role=APP_ROLE, privileges=("usage",))
+    gs = pgdm.GrantSchema(schema="core", role=APP_ROLE, privileges=("usage",))
     assert gs.privileges == (Privilege.USAGE,)
-    gt = pgm.GrantTable(table=Room, role=APP_ROLE, privileges=[Privilege.SELECT, "insert"])
+    gt = pgdm.GrantTable(table=Room, role=APP_ROLE, privileges=[Privilege.SELECT, "insert"])
     assert gt.privileges == (Privilege.SELECT, Privilege.INSERT)
-    adp = pgm.AlterDefaultPrivileges(
+    adp = pgdm.AlterDefaultPrivileges(
         schema="core", role=APP_ROLE, object_kind="tables", privileges=("select",)
     )
     assert adp.object_kind is DefaultPrivilegeObject.TABLES
     assert adp.privileges == (Privilege.SELECT,)
     with pytest.raises(ValueError, match="Invalid schema privilege"):
-        pgm.GrantSchema(schema="core", role=APP_ROLE, privileges=("NO_SUCH_PRIV",))
+        pgdm.GrantSchema(schema="core", role=APP_ROLE, privileges=("NO_SUCH_PRIV",))
 
     # MigrationApp.policy validation and per-call override merging
-    base_policy = pgm.MigrationPolicy(
+    base_policy = pgdm.MigrationPolicy(
         online=False,
         ignore_tables=frozenset({"legacy"}),
-        lock_policy=pgm.LockPolicy(lock_timeout="3s"),
+        lock_policy=pgdm.LockPolicy(lock_timeout="3s"),
     )
-    app = pgm.MigrationApp(pg.Registry(Region), policy=base_policy)
+    app = pgdm.MigrationApp(pgd.Registry(Region), policy=base_policy)
     assert app.policy.schemas == ("core",)
     assert app.policy.online is False
     assert app.policy.ignore_tables == frozenset({"legacy"})
@@ -296,7 +296,7 @@ def test_declarative_create_policy_rbac_enums_and_migration_app_policy() -> None
     assert app.ignore_tables == frozenset({"legacy"})
     assert app.lock_policy.lock_timeout == "3s"
 
-    override = pgm.MigrationPolicy(allow_drift=True, online=True)
+    override = pgdm.MigrationPolicy(allow_drift=True, online=True)
     eff = app._effective_policy(override)
     assert eff.allow_drift is True
     assert eff.online is True
@@ -304,20 +304,20 @@ def test_declarative_create_policy_rbac_enums_and_migration_app_policy() -> None
     assert eff.ignore_tables == frozenset({"legacy"})
 
     with pytest.raises(TypeError, match="must be a MigrationPolicy"):
-        pgm.MigrationApp(
-            pg.Registry(Region),
+        pgdm.MigrationApp(
+            pgd.Registry(Region),
             policy="bad",  # ty: ignore[invalid-argument-type]
         )
 
 
 def test_migration_target_and_execution_dataclasses() -> None:
-    reg = pg.Registry(Region, Dormitory)
+    reg = pgd.Registry(Region, Dormitory)
     from_seq = resolve_target((Region,), schema="core", ignore_tables=frozenset({"legacy"}))
     assert from_seq.tables == (Region,)
     assert from_seq.schema == "core"
     assert from_seq.ignore_tables == frozenset({"legacy"})
 
-    base_target = pgm.MigrationTarget(
+    base_target = pgdm.MigrationTarget(
         tables=reg,
         schema="core",
         schemas=("core", "ops"),
@@ -336,7 +336,7 @@ def test_migration_target_and_execution_dataclasses() -> None:
     kept = resolve_target(base_target)
     assert kept == base_target
 
-    plan = pgm.compile_plan((pgm.CreateSchema(schema="core"),), schema="core")
+    plan = pgdm.compile_plan((pgdm.CreateSchema(schema="core"),), schema="core")
     step_event = StepRecordEvent(
         migration_record_id=1,
         step_index=0,
@@ -348,5 +348,5 @@ def test_migration_target_and_execution_dataclasses() -> None:
     assert step_event.error_detail is None
     scope = ManagedScope(target_schema="core", tables=(Region,))
     exec_spec = PlanExecutionSpec(scope=scope, mode=MigrationModeEnum.VERSIONED)
-    assert exec_spec.policy == pgm.MigrationPolicy()
+    assert exec_spec.policy == pgdm.MigrationPolicy()
     assert exec_spec.already_applied_steps == frozenset()

@@ -44,7 +44,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
     assert self._pool is not None
     cards = await self._pool.all(
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Guest)
         .join(RoomAssignment)
         .join(Room)
@@ -62,12 +62,12 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
     bk_ids = [c.booking_id for c in cards]
     async with self._pool.pipeline() as pipe:
         ch_f = pipe.add(
-            pg.select(Charge)
+            pgd.select(Charge)
             .where(Charge.booking_id.in_any(bk_ids))
             .order_by(Charge.charge_id.asc())
         )
         pm_f = pipe.add(
-            pg.select(Payment)
+            pgd.select(Payment)
             .where(Payment.booking_id.in_any(bk_ids))
             .order_by(Payment.payment_id.asc())
         )

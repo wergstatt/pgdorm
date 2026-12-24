@@ -69,7 +69,7 @@ class LocalSettings(Protocol):
 ```
 <!-- /dorm:sig -->
 
-Structural mapping protocol accepted by `TxOptions(local_settings=...)`, `ExplainOptions(local_settings=...)`, `Pool.as_role(..., local_settings=...)`, and `assert_rls_coverage(..., local_settings=...)`, binding typed `pg.setting(...)` descriptors or GUC names to transaction-scoped `set_config(..., true)` values.
+Structural mapping protocol accepted by `TxOptions(local_settings=...)`, `ExplainOptions(local_settings=...)`, `Pool.as_role(..., local_settings=...)`, and `assert_rls_coverage(..., local_settings=...)`, binding typed `pgd.setting(...)` descriptors or GUC names to transaction-scoped `set_config(..., true)` values.
 
 ### `LockPolicy` {#LockPolicy}
 
@@ -145,7 +145,7 @@ class UnnestSource:
 ```
 <!-- /dorm:sig -->
 
-Typed inline `unnest($1::T[], ...) WITH ORDINALITY` table source returned by `pg.unnest(...)`, exposing `.as_(alias)`, `.col(name, py_type)`, `.ord`, and column attribute access.
+Typed inline `unnest($1::T[], ...) WITH ORDINALITY` table source returned by `pgd.unnest(...)`, exposing `.as_(alias)`, `.col(name, py_type)`, `.ord`, and column attribute access.
 
 Union of all write DML statement builders.
 
@@ -157,7 +157,7 @@ type ExprArg = ExprBase | _ToRustValue | ParamRefBase | PgValue
 ```
 <!-- /dorm:sig -->
 
-Accepted operand type for `pg.func(...)`, `pg.case(...)`, and expression operators.
+Accepted operand type for `pgd.func(...)`, `pgd.case(...)`, and expression operators.
 
 ### `ExprBase` {#ExprBase}
 
@@ -260,7 +260,7 @@ class PolicyCmd(StrEnum):
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 <!-- /dorm:sig -->
 
-Strict `StrEnum` command scope (`ALL`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`) for `pgm.CreatePolicy(..., cmd=...)`.
+Strict `StrEnum` command scope (`ALL`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`) for `pgdm.CreatePolicy(..., cmd=...)`.
 
 ### `QueryRow` {#QueryRow}
 
@@ -324,7 +324,7 @@ class Setting[T = PgValue](SettingBase):
 ```
 <!-- /dorm:sig -->
 
-Typed PostgreSQL GUC setting descriptor returned by `pg.setting(name, value_type)`. Provides `.current(...)` for typed `current_setting(...)` expressions and `.encode(val)` for `local_settings={SETTING: val}` bindings.
+Typed PostgreSQL GUC setting descriptor returned by `pgd.setting(name, value_type)`. Provides `.current(...)` for typed `current_setting(...)` expressions and `.encode(val)` for `local_settings={SETTING: val}` bindings.
 
 ### `Statement` {#Statement}
 
@@ -344,7 +344,7 @@ class TableMeta(type): ...
 ```
 <!-- /dorm:sig -->
 
-Metaclass for `pg.Table` and `pg.TypeTable` that validates schema lint rules, generates `__slots__`, and builds `Col` descriptors.
+Metaclass for `pgd.Table` and `pgd.TypeTable` that validates schema lint rules, generates `__slots__`, and builds `Col` descriptors.
 
 ### `TableRef` {#TableRef}
 
@@ -372,7 +372,7 @@ class UntypedParamRef(ParamRefBase): ...
 ```
 <!-- /dorm:sig -->
 
-Internal parameter reference created for `pg.prepare(lambda x: ...)` lambda placeholders whose PostgreSQL type is inferred from the surrounding column comparison.
+Internal parameter reference created for `pgd.prepare(lambda x: ...)` lambda placeholders whose PostgreSQL type is inferred from the surrounding column comparison.
 
 ### `GrantKind` {#GrantKind}
 
@@ -382,7 +382,7 @@ type GrantKind = Literal["schema", "table", "tables", "sequences"]
 ```
 <!-- /dorm:sig -->
 
-Literal target kind (`"schema" | "table" | "tables" | "sequences"`) of a declarative `pg.Grant`.
+Literal target kind (`"schema" | "table" | "tables" | "sequences"`) of a declarative `pgd.Grant`.
 
 ### `PolicySubqueryCheck` {#PolicySubqueryCheck}
 
@@ -398,7 +398,7 @@ class PolicySubqueryCheck:
 ```
 <!-- /dorm:sig -->
 
-Metadata extracted from correlated or uncorrelated subqueries inside a `pg.Policy` for closed-world table and leftmost-index validation.
+Metadata extracted from correlated or uncorrelated subqueries inside a `pgd.Policy` for closed-world table and leftmost-index validation.
 
 ### `ResolvedPolicy` {#ResolvedPolicy}
 
@@ -451,7 +451,7 @@ class InfixOpBase:
 ```
 <!-- /dorm:sig -->
 
-Non-generic runtime base class of `pg.InfixOp[R]` used in helper signatures accepting any typed extension infix operator.
+Non-generic runtime base class of `pgd.InfixOp[R]` used in helper signatures accepting any typed extension infix operator.
 
 ### `ResolvedExclude` {#ResolvedExclude}
 
@@ -703,7 +703,7 @@ def make_db_fixtures(
 Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-3-line `conftest.py` helper returning xdist-safe `pg_dsn`, `pg_template`, and per-test `db` pytest fixtures for a `pg.Registry` or table sequence.
+3-line `conftest.py` helper returning xdist-safe `pg_dsn`, `pg_template`, and per-test `db` pytest fixtures for a `pgd.Registry` or table sequence.
 
 ### `SqlBranchDelta` {#SqlBranchDelta}
 
@@ -881,7 +881,7 @@ def assert_matches[T](actual: T, /, **fields: object) -> T: ...
 Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-Assert that a slotted `pg.Table` row, DTO, dataclass, Pydantic model, mapping, or sequence partially matches an expected subtree — accepting nested dicts, sequences, compiled `re.Pattern` regexes, predicates, composable `Matcher` objects, or keyword fields (`assert_matches(row, code="EU")`) — while ignoring unspecified fields and returning `actual` for fluent chaining.
+Assert that a slotted `pgd.Table` row, DTO, dataclass, Pydantic model, mapping, or sequence partially matches an expected subtree — accepting nested dicts, sequences, compiled `re.Pattern` regexes, predicates, composable `Matcher` objects, or keyword fields (`assert_matches(row, code="EU")`) — while ignoring unspecified fields and returning `actual` for fluent chaining.
 
 ### `Factory` {#Factory}
 
@@ -931,7 +931,7 @@ def make_factory[T: Table](
 Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-Build a typed, graph-aware `Factory[T]` for a concrete `pg.Table` subclass, with optional static or sequence-parameterized `defaults=` and custom parent `factories={ParentTable: parent_factory}` overrides.
+Build a typed, graph-aware `Factory[T]` for a concrete `pgd.Table` subclass, with optional static or sequence-parameterized `defaults=` and custom parent `factories={ParentTable: parent_factory}` overrides.
 
 ### `build` {#build}
 
@@ -945,7 +945,7 @@ def build[T: Table](
 Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-One-shot synchronous helper that constructs an unsaved `pg.Table` instance with schema-derived defaults and unique sequence values without touching PostgreSQL, accepting `use=` parent rows and column or FK-alias overrides.
+One-shot synchronous helper that constructs an unsaved `pgd.Table` instance with schema-derived defaults and unique sequence values without touching PostgreSQL, accepting `use=` parent rows and column or FK-alias overrides.
 
 ### `create` {#create}
 
@@ -963,7 +963,7 @@ async def create[T: Table](
 Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-One-shot async helper that topologically creates any missing required foreign-key parents and inserts a `pg.Table` row through `pool` or a transaction, sharing per-table sequence counters so repeated inline calls never collide on unique columns.
+One-shot async helper that topologically creates any missing required foreign-key parents and inserts a `pgd.Table` row through `pool` or a transaction, sharing per-table sequence counters so repeated inline calls never collide on unique columns.
 
 ### `Matcher` {#Matcher}
 
@@ -1384,7 +1384,7 @@ Override per-test `sql_cov` fixture settings cleanly via `@pytest.mark.sql_cov(.
 
 ## `pgdorm.enums` — Strict `StrEnum` Option Namespace
 
-All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-exported from `pgdorm.typing`. Bare string literals are rejected both statically and at runtime.
+All discrete ORM choices live under `pgd.enums` (`pgdorm.enums`) and are re-exported from `pgdorm.typing`. Bare string literals are rejected both statically and at runtime.
 
 ### `enums` {#enums}
 
@@ -1396,7 +1396,7 @@ from pgdorm import enums as enums
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +20 more
 <!-- /dorm:sig -->
 
-Submodule namespace exposing all strict ORM `StrEnum` option types (`pg.enums.OnDelete.CASCADE`, `pg.enums.PoolMode.TRANSACTION`, `pg.enums.IsolationLevel.SERIALIZABLE`, etc.).
+Submodule namespace exposing all strict ORM `StrEnum` option types (`pgd.enums.OnDelete.CASCADE`, `pgd.enums.PoolMode.TRANSACTION`, `pgd.enums.IsolationLevel.SERIALIZABLE`, etc.).
 
 ### `ExtractField` {#ExtractField}
 
@@ -1428,7 +1428,7 @@ class ExtractField(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-Closed set of PostgreSQL `extract(field FROM ...)` field names accepted by `pg.extract(...)`.
+Closed set of PostgreSQL `extract(field FROM ...)` field names accepted by `pgd.extract(...)`.
 
 ### `FrameBoundKind` {#FrameBoundKind}
 
@@ -1465,7 +1465,7 @@ class GeneratedMode(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-Generated column storage mode (`VIRTUAL` or `STORED`) accepted by `pg.generated(...)`.
+Generated column storage mode (`VIRTUAL` or `STORED`) accepted by `pgd.generated(...)`.
 
 ### `GroupByKind` {#GroupByKind}
 

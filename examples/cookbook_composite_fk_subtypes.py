@@ -3,81 +3,81 @@
 import asyncio
 from dataclasses import dataclass
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory
 
 SCHEMA = "ex_cookbook_composite_fk_subtypes"
 
 
-class ConciergeEntryType(pg.TypeTable, schema="desk"):
+class ConciergeEntryType(pgd.TypeTable, schema="desk"):
     INCIDENT = 1
     SHUTTLE = 2
 
 
-class ConciergeEntry(pg.Table, schema="desk"):
-    concierge_entry_id: pg.Col[int] = pg.pk()
-    dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    concierge_entry_type_id: pg.Col[ConciergeEntryType] = pg.col()
-    summary: pg.Col[str] = pg.col()
+class ConciergeEntry(pgd.Table, schema="desk"):
+    concierge_entry_id: pgd.Col[int] = pgd.pk()
+    dormitory_id: pgd.Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
+    concierge_entry_type_id: pgd.Col[ConciergeEntryType] = pgd.col()
+    summary: pgd.Col[str] = pgd.col()
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
         # Composite UNIQUE target enables database-enforced subtype exclusivity on extension FKs.
-        return (pg.Unique(cls.concierge_entry_id, cls.concierge_entry_type_id),)
+        return (pgd.Unique(cls.concierge_entry_id, cls.concierge_entry_type_id),)
 
 
-class IncidentDetail(pg.Table, schema="desk"):
-    incident_detail_id: pg.Col[int] = pg.pk()
-    concierge_entry_id: pg.Col[int] = pg.col()
-    concierge_entry_type_id: pg.Col[ConciergeEntryType] = pg.generated(
-        mode=pg.enums.GeneratedMode.STORED
+class IncidentDetail(pgd.Table, schema="desk"):
+    incident_detail_id: pgd.Col[int] = pgd.pk()
+    concierge_entry_id: pgd.Col[int] = pgd.col()
+    concierge_entry_type_id: pgd.Col[ConciergeEntryType] = pgd.generated(
+        mode=pgd.enums.GeneratedMode.STORED
     )
-    severity: pg.Col[int] = pg.col()
-    notes: pg.Col[str] = pg.col()
+    severity: pgd.Col[int] = pgd.col()
+    notes: pgd.Col[str] = pgd.col()
 
     @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.concierge_entry_type_id, pg.lit(ConciergeEntryType.INCIDENT)),)
+    def __generated__(cls) -> tuple[pgd.Generated, ...]:
+        return (pgd.Generated(cls.concierge_entry_type_id, pgd.lit(ConciergeEntryType.INCIDENT)),)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
         return (
-            pg.Unique(cls.concierge_entry_id, cls.concierge_entry_type_id),
-            pg.ForeignKey(
+            pgd.Unique(cls.concierge_entry_id, cls.concierge_entry_type_id),
+            pgd.ForeignKey(
                 (cls.concierge_entry_id, cls.concierge_entry_type_id),
                 (ConciergeEntry.concierge_entry_id, ConciergeEntry.concierge_entry_type_id),
-                on_delete=pg.enums.OnDelete.CASCADE,
+                on_delete=pgd.enums.OnDelete.CASCADE,
             ),
         )
 
 
-class ShuttleDetail(pg.Table, schema="desk"):
-    shuttle_detail_id: pg.Col[int] = pg.pk()
-    concierge_entry_id: pg.Col[int] = pg.col()
-    concierge_entry_type_id: pg.Col[ConciergeEntryType] = pg.generated(
-        mode=pg.enums.GeneratedMode.STORED
+class ShuttleDetail(pgd.Table, schema="desk"):
+    shuttle_detail_id: pgd.Col[int] = pgd.pk()
+    concierge_entry_id: pgd.Col[int] = pgd.col()
+    concierge_entry_type_id: pgd.Col[ConciergeEntryType] = pgd.generated(
+        mode=pgd.enums.GeneratedMode.STORED
     )
-    vehicle_code: pg.Col[str] = pg.col()
-    pickup_gate: pg.Col[str] = pg.col()
+    vehicle_code: pgd.Col[str] = pgd.col()
+    pickup_gate: pgd.Col[str] = pgd.col()
 
     @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.concierge_entry_type_id, pg.lit(ConciergeEntryType.SHUTTLE)),)
+    def __generated__(cls) -> tuple[pgd.Generated, ...]:
+        return (pgd.Generated(cls.concierge_entry_type_id, pgd.lit(ConciergeEntryType.SHUTTLE)),)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
         return (
-            pg.Unique(cls.concierge_entry_id, cls.concierge_entry_type_id),
-            pg.ForeignKey(
+            pgd.Unique(cls.concierge_entry_id, cls.concierge_entry_type_id),
+            pgd.ForeignKey(
                 (cls.concierge_entry_id, cls.concierge_entry_type_id),
                 (ConciergeEntry.concierge_entry_id, ConciergeEntry.concierge_entry_type_id),
-                on_delete=pg.enums.OnDelete.CASCADE,
+                on_delete=pgd.enums.OnDelete.CASCADE,
             ),
         )
 
 
-SUBTYPE_TABLES: tuple[pg.AnyTable, ...] = (
+SUBTYPE_TABLES: tuple[pgd.AnyTable, ...] = (
     ConciergeEntryType,
     ConciergeEntry,
     IncidentDetail,
@@ -92,11 +92,11 @@ class EntryView:
     shuttle: ShuttleDetail | None
 
 
-async def insert_single_subtype_1rtt(pool: pg.Pool, dorm: Dormitory) -> ConciergeEntry:
+async def insert_single_subtype_1rtt(pool: pgd.Pool, dorm: Dormitory) -> ConciergeEntry:
     # Insert a parent entry and its 1:1 IncidentDetail in 1 RTT using tx.pipeline + currval.
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_entry = pipe.add(
-            pg.insert(ConciergeEntry)
+            pgd.insert(ConciergeEntry)
             .values(
                 ConciergeEntry(
                     dormitory_id=dorm.dormitory_id,
@@ -107,9 +107,9 @@ async def insert_single_subtype_1rtt(pool: pg.Pool, dorm: Dormitory) -> Concierg
             .returning(ConciergeEntry)
         )
         h_detail = pipe.add(
-            pg.insert(IncidentDetail)
+            pgd.insert(IncidentDetail)
             .values(
-                concierge_entry_id=pg.currval(ConciergeEntry.concierge_entry_id),
+                concierge_entry_id=pgd.currval(ConciergeEntry.concierge_entry_id),
                 severity=2,
                 notes="Maintenance notified before morning rush",
             )
@@ -123,24 +123,24 @@ async def insert_single_subtype_1rtt(pool: pg.Pool, dorm: Dormitory) -> Concierg
     return entry
 
 
-async def bulk_insert_subtypes_1rtt(pool: pg.Pool, dorm: Dormitory) -> list[ShuttleDetail]:
+async def bulk_insert_subtypes_1rtt(pool: pgd.Pool, dorm: Dormitory) -> list[ShuttleDetail]:
     # Bulk-insert N parent entries + N ShuttleDetail rows in 1 RTT via MERGE ... ON FALSE CTE.
     batch = [
         ("Airport pickup — Jumbo", "TRUNK-01", "Gate A"),
         ("Station transfer — Pip", "TRUNK-02", "Gate C"),
         ("Harbor tour — Barnaby", "TRUNK-03", "Pier 4"),
     ]
-    u = pg.unnest(
+    u = pgd.unnest(
         dormitory_id=[dorm.dormitory_id] * len(batch),
         concierge_entry_type_id=[int(ConciergeEntryType.SHUTTLE)] * len(batch),
         summary=[r[0] for r in batch],
         vehicle_code=[r[1] for r in batch],
         pickup_gate=[r[2] for r in batch],
     )
-    inp = pg.cte("input", pg.select(u))
-    ins_parent = pg.cte(
+    inp = pgd.cte("input", pgd.select(u))
+    ins_parent = pgd.cte(
         "ins_parent",
-        pg.merge(ConciergeEntry)
+        pgd.merge(ConciergeEntry)
         .using(inp)
         .on_never()
         .when_not_matched_insert(
@@ -154,12 +154,12 @@ async def bulk_insert_subtypes_1rtt(pool: pg.Pool, dorm: Dormitory) -> list[Shut
             inp[ShuttleDetail.pickup_gate],
         ),
     )
-    bulk_stmt = pg.with_(
+    bulk_stmt = pgd.with_(
         inp,
         ins_parent,
-        query=pg.insert(ShuttleDetail)
+        query=pgd.insert(ShuttleDetail)
         .from_select(
-            pg.select(ins_parent).columns(
+            pgd.select(ins_parent).columns(
                 ins_parent[ConciergeEntry.concierge_entry_id],
                 ins_parent[ShuttleDetail.vehicle_code],
                 ins_parent[ShuttleDetail.pickup_gate],
@@ -181,10 +181,10 @@ async def bulk_insert_subtypes_1rtt(pool: pg.Pool, dorm: Dormitory) -> list[Shut
     return shuttles
 
 
-async def hydrate_composed_entries_1rtt(pool: pg.Pool) -> None:
+async def hydrate_composed_entries_1rtt(pool: pgd.Pool) -> None:
     # Hydrate ConciergeEntry plus optional IncidentDetail and ShuttleDetail slices in 1 RTT.
     q = (
-        pg.select(ConciergeEntry)
+        pgd.select(ConciergeEntry)
         .left_join(IncidentDetail)
         .left_join(ShuttleDetail)
         .order_by(ConciergeEntry.concierge_entry_id.asc())
@@ -210,12 +210,12 @@ async def hydrate_composed_entries_1rtt(pool: pg.Pool) -> None:
 
 
 async def verify_db_enforced_exclusivity(
-    pool: pg.Pool, incident_entry: ConciergeEntry, shuttle: ShuttleDetail
+    pool: pgd.Pool, incident_entry: ConciergeEntry, shuttle: ShuttleDetail
 ) -> None:
     # Prove PostgreSQL rejects wrong subtypes, parent type mutations, duplicates, and cascades.
     try:
         await pool.execute(
-            pg.insert(IncidentDetail).values(
+            pgd.insert(IncidentDetail).values(
                 IncidentDetail(
                     concierge_entry_id=shuttle.concierge_entry_id,
                     severity=5,
@@ -223,23 +223,23 @@ async def verify_db_enforced_exclusivity(
                 )
             )
         )
-    except pg.ForeignKeyViolationError:
+    except pgd.ForeignKeyViolationError:
         print("wrong subtype blocked by composite FK: ForeignKeyViolationError")
         # => wrong subtype blocked by composite FK: ForeignKeyViolationError
 
     try:
         await pool.execute(
-            pg.update(ConciergeEntry)
+            pgd.update(ConciergeEntry)
             .set(concierge_entry_type_id=ConciergeEntryType.SHUTTLE)
             .where(ConciergeEntry.concierge_entry_id == incident_entry.concierge_entry_id)
         )
-    except pg.ForeignKeyViolationError:
+    except pgd.ForeignKeyViolationError:
         print("parent type mutation blocked by composite FK: ForeignKeyViolationError")
         # => parent type mutation blocked by composite FK: ForeignKeyViolationError
 
     try:
         await pool.execute(
-            pg.insert(IncidentDetail).values(
+            pgd.insert(IncidentDetail).values(
                 IncidentDetail(
                     concierge_entry_id=incident_entry.concierge_entry_id,
                     severity=1,
@@ -247,27 +247,27 @@ async def verify_db_enforced_exclusivity(
                 )
             )
         )
-    except pg.UniqueViolationError:
+    except pgd.UniqueViolationError:
         print("duplicate 1:1 extension blocked by composite UNIQUE: UniqueViolationError")
         # => duplicate 1:1 extension blocked by composite UNIQUE: UniqueViolationError
 
     await pool.execute(
-        pg.delete(ConciergeEntry).where(
+        pgd.delete(ConciergeEntry).where(
             ConciergeEntry.concierge_entry_id == incident_entry.concierge_entry_id
         )
     )
-    remaining = await pool.scalar(pg.select(IncidentDetail).columns(pg.count()))
+    remaining = await pool.scalar(pgd.select(IncidentDetail).columns(pgd.count()))
     print(f"after parent delete (ON DELETE CASCADE): remaining incidents={remaining}")
     # => after parent delete (ON DELETE CASCADE): remaining incidents=0
 
 
-async def setup(pool: pg.Pool) -> Dormitory:
+async def setup(pool: pgd.Pool) -> Dormitory:
     await pool.create_all(*ACT1_TABLES, *SUBTYPE_TABLES)
     lisbon, _, _ = await seed_lisbon_dorm(pool)
     return lisbon
 
 
-async def run(pool: pg.Pool, dorm: Dormitory) -> None:
+async def run(pool: pgd.Pool, dorm: Dormitory) -> None:
     incident_entry = await insert_single_subtype_1rtt(pool, dorm)
     shuttles = await bulk_insert_subtypes_1rtt(pool, dorm)
     await hydrate_composed_entries_1rtt(pool)
@@ -275,7 +275,7 @@ async def run(pool: pg.Pool, dorm: Dormitory) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

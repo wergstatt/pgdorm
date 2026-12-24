@@ -114,12 +114,12 @@ def test_crate_dag_isolation_star_reexports_and_doc_collisions(tmp_path: Path) -
     deep_d.mkdir(parents=True)
     (deep_d / "__init__.py").write_text("class Deep:\n    pass\n", encoding="utf-8")
     (tmp_path / "python" / "consumer.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from pgdorm import *\n"
         "from pgdorm import a\n"
         "from hop1 import Deep\n"
         "def run():\n"
-        "    return Exported(), pg.Secret(), a\n",
+        "    return Exported(), pgd.Secret(), a\n",
         encoding="utf-8",
     )
     (tmp_path / "docs").mkdir()

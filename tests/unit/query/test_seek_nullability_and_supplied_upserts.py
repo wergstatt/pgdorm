@@ -8,7 +8,7 @@ from typing import Annotated, Any, NewType, cast
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from tests.test_support.dorm import (
     CleaningTask,
     Dormitory,
@@ -25,7 +25,7 @@ wrap_flat_into_target = _into_targets_mod.wrap_flat_into_target
 
 pytestmark = pytest.mark.unit
 
-type _OptInterval = pg.Interval | None
+type _OptInterval = pgd.Interval | None
 _Label = NewType("_Label", str)
 
 
@@ -61,50 +61,50 @@ class _DynamicAnyDto:
 
 def test_seek_after_and_seek_before_enforce_unique_order_by() -> None:
     # Primary key, NOT NULL single UNIQUE, composite UNIQUE, and GROUP BY are accepted.
-    pg.compile(pg.select(Guest).order_by(Guest.guest_id.asc()).seek_after(10))
-    pg.compile(pg.select(Guest).order_by(Guest.email.asc()).seek_before("m@savanna.org"))
-    pg.compile(
-        pg.select(Room).order_by(Room.dormitory_id.asc(), Room.number.asc()).seek_after(1, "101")
+    pgd.compile(pgd.select(Guest).order_by(Guest.guest_id.asc()).seek_after(10))
+    pgd.compile(pgd.select(Guest).order_by(Guest.email.asc()).seek_before("m@savanna.org"))
+    pgd.compile(
+        pgd.select(Room).order_by(Room.dormitory_id.asc(), Room.number.asc()).seek_after(1, "101")
     )
-    pg.compile(
-        pg.select(Room)
-        .columns(Room.floor, pg.count().alias("cnt"))
+    pgd.compile(
+        pgd.select(Room)
+        .columns(Room.floor, pgd.count().alias("cnt"))
         .group_by(Room.floor)
         .order_by(Room.floor.asc())
         .seek_after(1)
     )
 
     # Non-unique ordering is rejected unless an explicit non-empty reason is given.
-    with pytest.raises(pg.QueryBuildError, match="unique tie-breaker"):
-        pg.select(Guest).order_by(Guest.last_name.asc()).seek_after("Kalahari")
-    with pytest.raises(pg.QueryBuildError, match="unique tie-breaker"):
-        pg.select(Room).order_by(Room.dormitory_id.asc()).seek_before(1)
-    with pytest.raises(pg.QueryBuildError, match="unique tie-breaker"):
+    with pytest.raises(pgd.QueryBuildError, match="unique tie-breaker"):
+        pgd.select(Guest).order_by(Guest.last_name.asc()).seek_after("Kalahari")
+    with pytest.raises(pgd.QueryBuildError, match="unique tie-breaker"):
+        pgd.select(Room).order_by(Room.dormitory_id.asc()).seek_before(1)
+    with pytest.raises(pgd.QueryBuildError, match="unique tie-breaker"):
         (
-            pg.select(Room)
+            pgd.select(Room)
             .columns(Room.floor, Room.max_guests)
             .group_by(Room.floor, Room.max_guests)
             .order_by(Room.floor.asc())
             .seek_after(1)
         )
-    with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
-        pg.select(Guest).order_by(Guest.last_name.asc()).seek_after(
+    with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+        pgd.select(Guest).order_by(Guest.last_name.asc()).seek_after(
             "Kalahari", allow_non_unique_reason="   "
         )
 
-    ok_reasoned = pg.compile(
-        pg.select(Guest)
+    ok_reasoned = pgd.compile(
+        pgd.select(Guest)
         .order_by(Guest.last_name.asc())
         .seek_after("Kalahari", allow_non_unique_reason="approximate preview")
     )
     assert "last_name >" in ok_reasoned.sql
 
     # Non-TableSource root (CTE joined to a table) bypasses base-table PK checks cleanly.
-    cte = pg.cte("g_cte", pg.select(Guest).columns(Guest.guest_id))
-    pg.compile(
-        pg.with_(
+    cte = pgd.cte("g_cte", pgd.select(Guest).columns(Guest.guest_id))
+    pgd.compile(
+        pgd.with_(
             cte,
-            query=pg.select(cte)
+            query=pgd.select(cte)
             .join(Guest, on=Guest.guest_id == cte.col("guest_id", int))
             .columns(Guest.guest_id, Guest.last_name)
             .order_by(Guest.last_name.asc())
@@ -115,9 +115,9 @@ def test_seek_after_and_seek_before_enforce_unique_order_by() -> None:
 
 def test_outer_join_projected_into_nullability_validation() -> None:
     # LEFT JOIN projecting non-optional target column into strict DTO raises QueryBuildError.
-    with pytest.raises(pg.QueryBuildError, match="outer-joined table"):
+    with pytest.raises(pgd.QueryBuildError, match="outer-joined table"):
         (
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .left_join(Room)
             .columns(Dormitory.dormitory_id.alias("guest_id"), Room.number)
             .into(_StrictOuterRoomDto)
@@ -129,9 +129,9 @@ def test_outer_join_projected_into_nullability_validation() -> None:
         dormitory_id: int
         number: str
 
-    with pytest.raises(pg.QueryBuildError, match="outer-joined table"):
+    with pytest.raises(pgd.QueryBuildError, match="outer-joined table"):
         (
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .left_join(Room)
             .columns(Dormitory.dormitory_id, Room.number)
             .into(_StrictColsOnly)
@@ -142,85 +142,85 @@ def test_outer_join_projected_into_nullability_validation() -> None:
         dormitory_id: int
         number: str | None
 
-    pg.compile(
-        pg.select(Dormitory)
+    pgd.compile(
+        pgd.select(Dormitory)
         .left_join(Room)
         .columns(Dormitory.dormitory_id, Room.number)
         .into(_OptionalColsOnly)
     )
 
     # Non-function outer-joined expression (arithmetic) is rejected on non-optional DTO field.
-    with pytest.raises(pg.QueryBuildError, match="outer-joined table"):
+    with pytest.raises(pgd.QueryBuildError, match="outer-joined table"):
         (
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .left_join(Room)
             .columns(Dormitory.dormitory_id.alias("guest_id"), (Room.floor + 1).alias("cnt"))
             .into(_OuterCountStrictDto)
         )
 
     # Optional field is accepted.
-    pg.compile(
-        pg.select(Dormitory)
+    pgd.compile(
+        pgd.select(Dormitory)
         .left_join(Room)
         .columns(Dormitory.dormitory_id.alias("guest_id"), Room.number)
         .into(_OptionalOuterRoomDto)
     )
 
     # count() and coalesce with non-null constant or non-nullable root column are accepted.
-    pg.compile(
-        pg.select(Dormitory)
+    pgd.compile(
+        pgd.select(Dormitory)
         .left_join(Room)
         .columns(
             Dormitory.dormitory_id.alias("guest_id"),
-            pg.count(Room.room_id).alias("cnt"),
+            pgd.count(Room.room_id).alias("cnt"),
         )
         .group_by(Dormitory.dormitory_id)
         .into(_OuterCountStrictDto)
     )
-    pg.compile(
-        pg.select(Dormitory)
+    pgd.compile(
+        pgd.select(Dormitory)
         .left_join(Room)
         .columns(
             Dormitory.dormitory_id.alias("guest_id"),
-            pg.coalesce(Room.number, "none").alias("label"),
+            pgd.coalesce(Room.number, "none").alias("label"),
         )
         .into(_OuterExprStrictDto)
     )
-    pg.compile(
-        pg.select(Dormitory)
+    pgd.compile(
+        pgd.select(Dormitory)
         .left_join(Room)
         .columns(
             Dormitory.dormitory_id.alias("guest_id"),
-            pg.coalesce(Room.number, Dormitory.code).alias("label"),
+            pgd.coalesce(Room.number, Dormitory.code).alias("label"),
         )
         .into(_OuterExprStrictDto)
     )
 
     # coalesce whose fallback is a function call or another outer column is rejected.
-    with pytest.raises(pg.QueryBuildError, match="outer-joined table"):
+    with pytest.raises(pgd.QueryBuildError, match="outer-joined table"):
         (
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .left_join(Room)
             .columns(
                 Dormitory.dormitory_id.alias("guest_id"),
-                pg.coalesce(Room.number, pg.func("lower", Dormitory.code)).alias("label"),
+                pgd.coalesce(Room.number, pgd.func("lower", Dormitory.code)).alias("label"),
             )
             .into(_OuterExprStrictDto)
         )
-    with pytest.raises(pg.QueryBuildError, match="outer-joined table"):
+    with pytest.raises(pgd.QueryBuildError, match="outer-joined table"):
         (
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .left_join(Room)
             .columns(
                 Dormitory.dormitory_id.alias("guest_id"),
-                pg.coalesce(Room.number, pg.lit(None)).alias("label"),
+                pgd.coalesce(Room.number, pgd.lit(None)).alias("label"),
             )
             .into(_OuterExprStrictDto)
         )
 
     # INNER JOIN keeps non-optional target fields valid.
-    pg.compile(
-        pg.select(Dormitory)
+    pgd.compile(
+        pgd.select(Dormitory)
         .join(Room)
         .columns(Dormitory.dormitory_id, Room.number)
         .into(_StrictColsOnly)
@@ -231,13 +231,13 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
     # by_name=True updates only explicitly supplied fields (preserving omitted defaults).
     g1 = Guest(email="a@savanna.org", first_name="A", last_name="One")
     g2 = Guest(email="b@savanna.org", first_name="B", last_name="Two")
-    upsert_sql = pg.compile(
-        pg.insert_many(Guest, [g1, g2]).on_conflict_do_update(Guest.email, by_name=True)
+    upsert_sql = pgd.compile(
+        pgd.insert_many(Guest, [g1, g2]).on_conflict_do_update(Guest.email, by_name=True)
     ).sql
     assert "first_name = EXCLUDED.first_name" in upsert_sql
     assert "peanut_points = EXCLUDED.peanut_points" not in upsert_sql
-    by_name_table_sql = pg.compile(
-        pg.insert_many(Guest, [g1, g2], by_name=True).on_conflict_do_update(
+    by_name_table_sql = pgd.compile(
+        pgd.insert_many(Guest, [g1, g2], by_name=True).on_conflict_do_update(
             Guest.email, by_name=True
         )
     ).sql
@@ -246,11 +246,11 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
 
     # Heterogeneous supplied sets on Table instances or mappings fail fast.
     g_extra = Guest(email="c@savanna.org", first_name="C", last_name="Three", phone="+1")
-    with pytest.raises(pg.QueryBuildError, match="heterogeneous supplied sets"):
-        pg.insert_many(Guest, [g1, g_extra]).on_conflict_do_update(Guest.email, by_name=True)
+    with pytest.raises(pgd.QueryBuildError, match="heterogeneous supplied sets"):
+        pgd.insert_many(Guest, [g1, g_extra]).on_conflict_do_update(Guest.email, by_name=True)
 
-    with pytest.raises(pg.QueryBuildError, match="heterogeneous keys"):
-        pg.insert_many(
+    with pytest.raises(pgd.QueryBuildError, match="heterogeneous keys"):
+        pgd.insert_many(
             Guest,
             [
                 {"email": "a@savanna.org", "first_name": "A", "last_name": "One"},
@@ -260,8 +260,8 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
         ).on_conflict_do_update(Guest.email, by_name=True)
 
     # Homogeneous mappings and dataclass AttrRows pass cleanly.
-    pg.compile(
-        pg.insert_many(
+    pgd.compile(
+        pgd.insert_many(
             Guest,
             [
                 {"email": "a@savanna.org", "first_name": "A", "last_name": "One"},
@@ -277,8 +277,8 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
         first_name: str
         last_name: str
 
-    pg.compile(
-        pg.insert_many(
+    pgd.compile(
+        pgd.insert_many(
             Guest,
             [_GuestInput("a@savanna.org", "A", "One")],
             by_name=True,
@@ -286,35 +286,35 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
     )
 
     # on_conflict_do_select requires a conflict target and .returning(...).
-    with pytest.raises(pg.QueryBuildError, match="conflict target"):
-        pg.insert(Guest).values(g1).on_conflict_do_select()
-    with pytest.raises(pg.QueryBuildError, match=r"requires a \.returning"):
-        pg.compile(pg.insert(Guest).values(g1).on_conflict_do_select(Guest.email))
+    with pytest.raises(pgd.QueryBuildError, match="conflict target"):
+        pgd.insert(Guest).values(g1).on_conflict_do_select()
+    with pytest.raises(pgd.QueryBuildError, match=r"requires a \.returning"):
+        pgd.compile(pgd.insert(Guest).values(g1).on_conflict_do_select(Guest.email))
 
     # Bare STI root INSERT is rejected while concrete variant succeeds.
     bare_root = cast(Any, Task)(task_kind_type_id=TaskKindType.CLEANING, room_id=1, summary="bare")
-    with pytest.raises(pg.QueryBuildError, match="Cannot INSERT STI root"):
-        pg.insert(Task).values(bare_root)
-    with pytest.raises(pg.QueryBuildError, match="Cannot INSERT STI root"):
-        pg.insert_many(Task, [bare_root])
-    pg.compile(pg.insert(CleaningTask).values(CleaningTask(room_id=1, summary="ok")))
+    with pytest.raises(pgd.QueryBuildError, match="Cannot INSERT STI root"):
+        pgd.insert(Task).values(bare_root)
+    with pytest.raises(pgd.QueryBuildError, match="Cannot INSERT STI root"):
+        pgd.insert_many(Task, [bare_root])
+    pgd.compile(pgd.insert(CleaningTask).values(CleaningTask(room_id=1, summary="ok")))
 
     # limit() and offset() reject > i64::MAX.
     with pytest.raises(ValueError, match="BIGINT max"):
-        pg.select(Guest).limit(2**63)
+        pgd.select(Guest).limit(2**63)
     with pytest.raises(ValueError, match="BIGINT max"):
-        pg.select(Guest).offset(2**63, reason="overflow check")
+        pgd.select(Guest).offset(2**63, reason="overflow check")
 
     # Cte.col() validation and resolution.
-    cte = pg.cte("rev_cte", pg.select(GuestReview).columns(GuestReview.guest_review_id))
-    cte_sql = pg.compile(
-        pg.with_(cte, query=pg.select(cte).columns(cte.col("guest_review_id", int)))
+    cte = pgd.cte("rev_cte", pgd.select(GuestReview).columns(GuestReview.guest_review_id))
+    cte_sql = pgd.compile(
+        pgd.with_(cte, query=pgd.select(cte).columns(cte.col("guest_review_id", int)))
     ).sql
     assert "FROM rev_cte" in cte_sql
     assert "guest_review_id" in cte_sql
-    with pytest.raises(pg.QueryBuildError, match="non-empty column name"):
+    with pytest.raises(pgd.QueryBuildError, match="non-empty column name"):
         cte.col("   ", int)
-    with pytest.raises(pg.QueryBuildError, match="does not project column"):
+    with pytest.raises(pgd.QueryBuildError, match="does not project column"):
         cte.col("missing_col", int)
 
 
@@ -329,7 +329,7 @@ def test_resolve_field_post_handles_aliases_newtypes_intervals_and_any() -> None
     assert p_td[4] == "timedelta"
     assert p_td[2] is True
 
-    p_both = resolve_field_post(None, pg.Interval | timedelta, label="dto.both")
+    p_both = resolve_field_post(None, pgd.Interval | timedelta, label="dto.both")
     assert p_both is not None
     assert p_both[4] is None
 
@@ -337,7 +337,7 @@ def test_resolve_field_post_handles_aliases_newtypes_intervals_and_any() -> None
     assert p_nt is not None
     assert p_nt[2] is True
 
-    p_inf = resolve_field_post(None, datetime | pg.enums.PgInfinity, label="dto.ts")
+    p_inf = resolve_field_post(None, datetime | pgd.enums.PgInfinity, label="dto.ts")
     assert p_inf is not None
     assert p_inf[3] is False
 
@@ -364,4 +364,4 @@ def test_resolve_field_post_handles_aliases_newtypes_intervals_and_any() -> None
         )
         is _DynamicAnyDto
     )
-    pg.compile(pg.select(Guest).columns(Guest.guest_id, Guest.email).into(_DynamicAnyDto))
+    pgd.compile(pgd.select(Guest).columns(Guest.guest_id, Guest.email).into(_DynamicAnyDto))

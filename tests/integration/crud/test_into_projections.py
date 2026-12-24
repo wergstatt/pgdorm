@@ -5,7 +5,7 @@ from typing import NamedTuple, assert_type
 import pytest
 from pydantic import BaseModel
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import TestDB, build, create
 from tests.test_support.dorm import (
@@ -54,7 +54,7 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
 
     # 1. Returning.into(NamedTuple)
     inserted_ref = await dorm_db.one(
-        pg.insert(GuestReview)
+        pgd.insert(GuestReview)
         .values(build(GuestReview, guest=alice, title="BOOK-1", score=Decimal("4.5")))
         .returning(GuestReview.guest_review_id, GuestReview.title)
         .into(_InsertedReviewRef)
@@ -70,9 +70,9 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
     )
 
     # 2. Single-table auto-projection into @dataclass (emits ONLY declared fields, zero over-fetch!)
-    q_cards = pg.select(Guest).order_by(Guest.guest_id.asc()).into(_GuestCard)
+    q_cards = pgd.select(Guest).order_by(Guest.guest_id.asc()).into(_GuestCard)
     assert_type(q_cards, pgt.Select[_GuestCard])
-    compiled_cards = pg.compile(q_cards)
+    compiled_cards = pgd.compile(q_cards)
     assert '"email"' not in compiled_cards.sql
     assert '"last_name"' not in compiled_cards.sql
     cards = await dorm_db.all(q_cards)
@@ -84,7 +84,7 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
 
     # 3. Explicit multi-table join projection into NamedTuple + ReadPool + PreparedQuery + Stream
     q_lines = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .join(Guest, require_using=True)
         .columns(Guest.first_name, GuestReview.title, GuestReview.score)
         .order_by(GuestReview.guest_review_id.asc())
@@ -100,9 +100,9 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
         _ReviewLineNT(first_name="Bob", title="PEN-3", score=Decimal("5.0")),
     ]
 
-    pq_cards = pg.prepare(
-        pg.select(Guest)
-        .where(Guest.loyalty_tier_type_id == pg.param("tier", LoyaltyTier))
+    pq_cards = pgd.prepare(
+        pgd.select(Guest)
+        .where(Guest.loyalty_tier_type_id == pgd.param("tier", LoyaltyTier))
         .into(_GuestCard)
     )
     pro_cards = await ro.all(pq_cards.bind(LoyaltyTier.MATRIARCH))
@@ -117,12 +117,12 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
 
     # 4. Aggregate projection into Pydantic BaseModel (calls model_validate) + pipeline
     q_spend = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .join(Guest, require_using=True)
         .columns(
             Guest.first_name,
-            pg.count(GuestReview.guest_review_id).alias("review_count"),
-            pg.sum(GuestReview.score).alias("total_score"),
+            pgd.count(GuestReview.guest_review_id).alias("review_count"),
+            pgd.sum(GuestReview.score).alias("total_score"),
         )
         .group_by(Guest.first_name)
         .order_by(Guest.first_name.asc())
@@ -139,11 +139,11 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
 
     # 5. SetOp.into(Model) & WithQuery.into(Model)
     q_union = (
-        pg.union(
-            pg.select(Guest)
+        pgd.union(
+            pgd.select(Guest)
             .columns(Guest.first_name)
             .where(Guest.loyalty_tier_type_id == LoyaltyTier.MATRIARCH),
-            pg.select(Guest)
+            pgd.select(Guest)
             .columns(Guest.first_name)
             .where(Guest.loyalty_tier_type_id == LoyaltyTier.CALF),
         )
@@ -152,10 +152,10 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
     )
     assert await ro.all(q_union) == [_NameOnly(first_name="Alice"), _NameOnly(first_name="Bob")]
 
-    c_pro = pg.cte("c_pro", pg.select(Guest).columns(Guest.first_name))
-    q_with = pg.with_(
+    c_pro = pgd.cte("c_pro", pgd.select(Guest).columns(Guest.first_name))
+    q_with = pgd.with_(
         c_pro,
-        query=pg.select(c_pro)
+        query=pgd.select(c_pro)
         .columns(c_pro[Guest.first_name])
         .order_by(c_pro[Guest.first_name].asc()),
     ).into(_NameOnly)
@@ -163,7 +163,7 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
 
     # 6. Duplicate wire column names raise ValueError from Rust hydrator
     with pytest.raises(ValueError, match="Duplicate column name"):
-        await ro.all(pg.select(Guest).columns(Guest.first_name, Guest.first_name).into(_NameOnly))
+        await ro.all(pgd.select(Guest).columns(Guest.first_name, Guest.first_name).into(_NameOnly))
 
 
 def test_into_guardrails() -> None:
@@ -173,13 +173,13 @@ def test_into_guardrails() -> None:
         nonexistent_col: str
 
     with pytest.raises(TypeError, match=r"is a pg\.Table"):
-        pg.select(Guest).into(Guest)
+        pgd.select(Guest).into(Guest)
     with pytest.raises(
         TypeError, match=r"requires a @dataclass, NamedTuple, or Pydantic BaseModel"
     ):
-        pg.select(Guest).into(int)
-    with pytest.raises(pg.QueryBuildError, match="do not exist on Guest"):
-        pg.select(Guest).into(_BadFieldDto)
+        pgd.select(Guest).into(int)
+    with pytest.raises(pgd.QueryBuildError, match="do not exist on Guest"):
+        pgd.select(Guest).into(_BadFieldDto)
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,11 +219,11 @@ async def test_into_nested_multi_hop_and_left_join_end_to_end(dorm_db: TestDB) -
     charge = await create(dorm_db, Charge, use=stay_paid, unit_price=Decimal("99.50"))
 
     q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Guest)
         .join(Dormitory)
         .join(Region)
-        .join(Charge, kind=pg.enums.JoinKind.LEFT)
+        .join(Charge, kind=pgd.enums.JoinKind.LEFT)
         .order_by(Booking.booking_id.asc())
         .into(_BookingSummary)
     )

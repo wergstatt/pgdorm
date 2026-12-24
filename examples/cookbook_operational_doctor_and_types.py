@@ -5,7 +5,7 @@ from datetime import date
 from ipaddress import IPv4Network
 from typing import Annotated, cast
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from pgdorm.typing import DoctorCheck, DoctorReport
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, RoomAvailability
@@ -13,7 +13,7 @@ from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, RoomAvaila
 SCHEMA = "ex_cookbook_operational_doctor_and_types"
 
 
-class UpperBadgeCode(pg.TypeDecorator[str, str]):
+class UpperBadgeCode(pgd.TypeDecorator[str, str]):
     """Normalize hardware gateway badge codes to uppercase on bind and read."""
 
     impl = "text"
@@ -26,40 +26,40 @@ class UpperBadgeCode(pg.TypeDecorator[str, str]):
 
 
 type BadgeCode = Annotated[str, UpperBadgeCode()]
-type MacAddr = Annotated[str, pg.CustomType(pg_type="macaddr")]
+type MacAddr = Annotated[str, pgd.CustomType(pg_type="macaddr")]
 
 
-class DoorGateway(pg.Table, schema="ops"):
-    door_gateway_id: pg.Col[int] = pg.pk()
-    dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    badge_code: pg.Col[BadgeCode] = pg.col(unique=True)
-    mac_address: pg.Col[MacAddr]
+class DoorGateway(pgd.Table, schema="ops"):
+    door_gateway_id: pgd.Col[int] = pgd.pk()
+    dormitory_id: pgd.Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
+    badge_code: pgd.Col[BadgeCode] = pgd.col(unique=True)
+    mac_address: pgd.Col[MacAddr]
 
 
-class GatewaySubnet(pg.Table, schema="ops"):
-    gateway_subnet_id: pg.Col[int] = pg.pk()
-    host_ip: pg.Col[pg.Inet]
-    subnet: pg.Col[pg.Cidr]
-    active_window: pg.Col[pg.Range[date]]
-    wal_lsn: pg.Col[pg.PgLsn]
-    last_xid: pg.Col[pg.Xid8]
-    rel_oid: pg.Col[pg.Oid8]
-    ctid_ref: pg.Col[pg.Tid]
+class GatewaySubnet(pgd.Table, schema="ops"):
+    gateway_subnet_id: pgd.Col[int] = pgd.pk()
+    host_ip: pgd.Col[pgd.Inet]
+    subnet: pgd.Col[pgd.Cidr]
+    active_window: pgd.Col[pgd.Range[date]]
+    wal_lsn: pgd.Col[pgd.PgLsn]
+    last_xid: pgd.Col[pgd.Xid8]
+    rel_oid: pgd.Col[pgd.Oid8]
+    ctid_ref: pgd.Col[pgd.Tid]
 
 
-async def run_production_doctor(pool: pg.Pool) -> None:
+async def run_production_doctor(pool: pgd.Pool) -> None:
     # Execute pg.doctor with write_probe=True to verify PG 18 wire, RLS, and staging readiness.
-    report: DoctorReport = await pg.doctor(pool, write_probe=True)
+    report: DoctorReport = await pgd.doctor(pool, write_probe=True)
     assert isinstance(report, DoctorReport)
     assert all(isinstance(chk, DoctorCheck) for chk in report.checks)
-    failed = [c.name for c in report.checks if c.status is pg.enums.CheckStatus.FAIL]
+    failed = [c.name for c in report.checks if c.status is pgd.enums.CheckStatus.FAIL]
     print(f"doctor ok={report.ok} checks={len(report.checks)} failed={failed}")
     # => doctor ok=True checks=14 failed=[]
 
 
-async def verify_custom_types_and_registry(pool: pg.Pool, dorm: Dormitory) -> None:
+async def verify_custom_types_and_registry(pool: pgd.Pool, dorm: Dormitory) -> None:
     # Freeze the operational table set in pg.Registry so late schema mutations fail fast.
-    registry = pg.Registry(*ACT1_TABLES, DoorGateway)
+    registry = pgd.Registry(*ACT1_TABLES, DoorGateway)
     frozen = registry.freeze()
     assert frozen.get("door_gateway", schema="ops") is DoorGateway
     print(f"frozen registry tables={len(frozen.tables)}")
@@ -67,7 +67,7 @@ async def verify_custom_types_and_registry(pool: pg.Pool, dorm: Dormitory) -> No
 
     # Persist and hydrate a DoorGateway using TypeDecorator and CustomType(macaddr).
     gw = await pool.one(
-        pg.insert(DoorGateway)
+        pgd.insert(DoorGateway)
         .values(
             DoorGateway(
                 dormitory_id=dorm.dormitory_id,
@@ -81,16 +81,16 @@ async def verify_custom_types_and_registry(pool: pg.Pool, dorm: Dormitory) -> No
     # => gateway hydrated: code='LIS-GATE-01' mac='08:00:2b:01:02:03'
 
 
-async def cache_room_availability(pool: pg.Pool, rooms: list[Room]) -> None:
+async def cache_room_availability(pool: pgd.Pool, rooms: list[Room]) -> None:
     # Store and query an unlogged RoomAvailability cache entry without WAL overhead.
     assert RoomAvailability.__pg_unlogged__ is True
     slot = await pool.one(
-        pg.insert(RoomAvailability)
+        pgd.insert(RoomAvailability)
         .values(RoomAvailability(room_id=rooms[0].room_id, available_on=date(2026, 7, 1)))
         .returning(RoomAvailability)
     )
     cached = await pool.one(
-        pg.select(RoomAvailability).where(
+        pgd.select(RoomAvailability).where(
             RoomAvailability.room_availability_id == slot.room_availability_id
         )
     )
@@ -101,11 +101,11 @@ async def cache_room_availability(pool: pg.Pool, rooms: list[Room]) -> None:
     # => unlogged cache: room=101 on=2026-07-01 available=True
 
 
-async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> None:
+async def demonstrate_typed_error_contracts(pool: pgd.Pool, dorm: Dormitory) -> None:
     # 1. NotNullViolationError (subclass of IntegrityError) on NULL required column.
     try:
         await pool.execute(
-            pg.insert(DoorGateway).values(
+            pgd.insert(DoorGateway).values(
                 DoorGateway(
                     dormitory_id=dorm.dormitory_id,
                     badge_code="LIS-GATE-02",
@@ -113,56 +113,56 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
                 )
             )
         )
-    except pg.NotNullViolationError as exc:
-        assert isinstance(exc, pg.IntegrityError)
+    except pgd.NotNullViolationError as exc:
+        assert isinstance(exc, pgd.IntegrityError)
         print(f"not-null caught: {type(exc).__name__} ({exc.sqlstate})")
         # => not-null caught: NotNullViolationError (23502)
 
     # 2. MultipleResultsError when .one() receives more than one row.
     try:
-        await pool.one(pg.select(Room).order_by(Room.room_id.asc()))
-    except pg.MultipleResultsError:
+        await pool.one(pgd.select(Room).order_by(Room.room_id.asc()))
+    except pgd.MultipleResultsError:
         print("cardinality caught: MultipleResultsError")
         # => cardinality caught: MultipleResultsError
 
     # 3. QueryBuildError when an invalid query shape is constructed before touching the wire.
     try:
-        pg.grouping_sets()
-    except pg.QueryBuildError:
+        pgd.grouping_sets()
+    except pgd.QueryBuildError:
         print("query build caught: QueryBuildError")
         # => query build caught: QueryBuildError
 
     # 4. SchemaLintError when registering an invalid class.
     try:
-        pg.Registry(Guest).freeze()
-        pg.Registry(pg.Table)
-    except pg.SchemaLintError:
+        pgd.Registry(Guest).freeze()
+        pgd.Registry(pgd.Table)
+    except pgd.SchemaLintError:
         print("schema lint caught: SchemaLintError")
         # => schema lint caught: SchemaLintError
 
     # 5. Compile INET/CIDR/Interval/LIKE escaping and verify PgInfinity & typed error hierarchy.
-    assert issubclass(pg.DatumVersionMismatchError, pg.PostgresError)
-    assert issubclass(pg.InFailedSqlTransactionError, pg.PostgresError)
-    assert issubclass(pg.OnCommitError, (pg.PgdormError, ExceptionGroup))
-    assert issubclass(pg.OutcomeUnknownError, pg.PgdormError)
-    assert issubclass(pg.WireTimeoutError, pg.PgdormError)
-    assert pg.Interval(months=1, days=15).months == 1
-    assert pg.escape_like("100%_vip") == r"100\%\_vip"
-    assert date(2026, 1, 1) < pg.enums.PgInfinity.POSITIVE
-    subnet_q = pg.select(GatewaySubnet).where(
+    assert issubclass(pgd.DatumVersionMismatchError, pgd.PostgresError)
+    assert issubclass(pgd.InFailedSqlTransactionError, pgd.PostgresError)
+    assert issubclass(pgd.OnCommitError, (pgd.PgdormError, ExceptionGroup))
+    assert issubclass(pgd.OutcomeUnknownError, pgd.PgdormError)
+    assert issubclass(pgd.WireTimeoutError, pgd.PgdormError)
+    assert pgd.Interval(months=1, days=15).months == 1
+    assert pgd.escape_like("100%_vip") == r"100\%\_vip"
+    assert date(2026, 1, 1) < pgd.enums.PgInfinity.POSITIVE
+    subnet_q = pgd.select(GatewaySubnet).where(
         GatewaySubnet.host_ip.inet_contained_by(IPv4Network("10.0.0.0/8"))
-        & GatewaySubnet.active_window.overlaps(pg.Range(lower=date(2026, 1, 1), upper=None))
+        & GatewaySubnet.active_window.overlaps(pgd.Range(lower=date(2026, 1, 1), upper=None))
     )
-    assert "<<" in pg.compile(subnet_q).sql
+    assert "<<" in pgd.compile(subnet_q).sql
 
 
-async def setup(pool: pg.Pool) -> tuple[Dormitory, list[Room]]:
+async def setup(pool: pgd.Pool) -> tuple[Dormitory, list[Room]]:
     await pool.create_all(*ACT1_TABLES, DoorGateway, RoomAvailability)
     lisbon, rooms, _ = await seed_lisbon_dorm(pool)
     return lisbon, rooms
 
 
-async def run(pool: pg.Pool, seed: tuple[Dormitory, list[Room]]) -> None:
+async def run(pool: pgd.Pool, seed: tuple[Dormitory, list[Room]]) -> None:
     dorm, rooms = seed
     await run_production_doctor(pool)
     await verify_custom_types_and_registry(pool, dorm)
@@ -171,7 +171,7 @@ async def run(pool: pg.Pool, seed: tuple[Dormitory, list[Room]]) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

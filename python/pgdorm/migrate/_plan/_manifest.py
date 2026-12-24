@@ -182,7 +182,7 @@ def discover_migrations(source: str | Path, *, verify_chain: bool = True) -> tup
 
 
 def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None) -> str:
-    """Render a human-reviewable, self-contained `pgm.Migration` data value from `plan`."""
+    """Render a human-reviewable, self-contained `pgdm.Migration` data value from `plan`."""
     return render_migration_source(
         version=plan.version,
         title=plan.title,

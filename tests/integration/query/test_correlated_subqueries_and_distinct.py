@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB, assert_matches, create, make_factory
 from tests.test_support.dorm import Guest, Region, SecurityShift
 
@@ -22,9 +22,9 @@ async def test_correlated_exists_filters_unaliased_outer_rows_with_now(dorm_db: 
     )
 
     rows = await dorm_db.all(
-        pg.select(SecurityShift).where(
-            pg.exists(pg.select(Region).where(Region.code == SecurityShift.shift_code))
-            & (SecurityShift.closed_at <= pg.now())
+        pgd.select(SecurityShift).where(
+            pgd.exists(pgd.select(Region).where(Region.code == SecurityShift.shift_code))
+            & (SecurityShift.closed_at <= pgd.now())
         )
     )
     assert_matches(rows, [{"shift_code": "ACT1"}])
@@ -41,10 +41,10 @@ async def test_group_by_expression_and_window_order_by_aggregate_nulls_first(
         ],
     )
     member_name = Guest.first_name.concat(" ").concat(Guest.last_name).alias("member")
-    total_points = pg.sum(Guest.peanut_points).alias("total")
-    rk = pg.rank().over(order_by=[total_points.desc(nulls_first=True)]).alias("rk")
+    total_points = pgd.sum(Guest.peanut_points).alias("total")
+    rk = pgd.rank().over(order_by=[total_points.desc(nulls_first=True)]).alias("rk")
     grouped = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(member_name, total_points, rk)
         .group_by(member_name)
         .order_by(total_points.desc(nulls_first=True))
@@ -66,12 +66,12 @@ async def test_select_distinct_and_distinct_on(dorm_db: TestDB) -> None:
     )
 
     kinds = await dorm_db.all(
-        pg.select(Guest).columns(Guest.first_name).distinct().order_by(Guest.first_name.asc())
+        pgd.select(Guest).columns(Guest.first_name).distinct().order_by(Guest.first_name.asc())
     )
     assert kinds == [("a",), ("b",)]
 
     top_per_kind = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.first_name, Guest.peanut_points)
         .distinct(Guest.first_name)
         .order_by(Guest.first_name.asc(), Guest.peanut_points.desc())

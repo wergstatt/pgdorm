@@ -21,7 +21,7 @@ Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), 
 > [!IMPORTANT]
 > **Under the hood: Tenant isolation with zero extra round trips**
 >
-> Many teams avoid PostgreSQL Row-Level Security because issuing `BEGIN`, `SET LOCAL ROLE`, `SET LOCAL app.tenant_id`, the actual queries, and `COMMIT` sequentially multiplies request latency. `pool.transaction(pg.TxOptions(local_settings=...))` + `tx.pipeline(commit=True)` pipelines every `set_config(..., true)` alongside your statements and `COMMIT` in one network turnaround.
+> Many teams avoid PostgreSQL Row-Level Security because issuing `BEGIN`, `SET LOCAL ROLE`, `SET LOCAL app.tenant_id`, the actual queries, and `COMMIT` sequentially multiplies request latency. `pool.transaction(pgd.TxOptions(local_settings=...))` + `tx.pipeline(commit=True)` pipelines every `set_config(..., true)` alongside your statements and `COMMIT` in one network turnaround.
 
 ## Contender implementations
 
@@ -41,16 +41,16 @@ async def rls_tenant_request(
     # BEGIN + set_config(role, tenant) + SELECT (RLS-filtered) + UPDATE + COMMIT in 1 RTT.
     async with (
         self._pool.transaction(
-            pg.TxOptions(local_settings={"app.tenant_id": tenant_id}),
-            role=pg.Role(RLS_ROLE),
+            pgd.TxOptions(local_settings={"app.tenant_id": tenant_id}),
+            role=pgd.Role(RLS_ROLE),
         ) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         h_rows = pipe.add(
-            pg.select(FrontDeskNote).order_by(FrontDeskNote.front_desk_note_id.asc())
+            pgd.select(FrontDeskNote).order_by(FrontDeskNote.front_desk_note_id.asc())
         )
         h_upd = pipe.add(
-            pg.update(FrontDeskNote)
+            pgd.update(FrontDeskNote)
             .set(balance=FrontDeskNote.balance + delta)
             .where(FrontDeskNote.code == target_code)
             .returning(FrontDeskNote.balance)

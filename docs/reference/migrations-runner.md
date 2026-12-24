@@ -85,7 +85,7 @@ async def baseline_schema(
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
 <!-- /dorm:sig -->
 
-Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration_record`. Enforces closed-world foreign-key closure across the managed `schemas=` boundary so unmanaged cross-schema FK targets fail loudly before recording a baseline. Returns a persisted `MigrationRecord` ledger row — **not** a code-defined `pgm.Migration`. Do not pass the return value of `baseline_schema()` (or `sync_schema()`) into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, both of which reject `MigrationRecord` entries with `TypeError`.
+Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration_record`. Enforces closed-world foreign-key closure across the managed `schemas=` boundary so unmanaged cross-schema FK targets fail loudly before recording a baseline. Returns a persisted `MigrationRecord` ledger row — **not** a code-defined `pgdm.Migration`. Do not pass the return value of `baseline_schema()` (or `sync_schema()`) into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, both of which reject `MigrationRecord` entries with `TypeError`.
 
 ### `AdoptOptions` {#AdoptOptions}
 
@@ -406,7 +406,7 @@ async def upgrade_schema(
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +3 more
 <!-- /dorm:sig -->
 
-Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification. `MigrationApp.resolve_migrations(migrations_dir=...)` resolves revisions uniformly across programmatic `app.upgrade()` / `app.baseline()` and CLI `pgdorm migration upgrade` / `pgdorm baseline` (explicit `migrations_dir` override → `app.migrations` → auto-discovered `app.migrations_dir`). When a mixed transactional and non-transactional migration fails mid-way, re-running resumes safely from the first incomplete step, recording already-applied steps as `MigrationEventType.STEP_SKIP` in `_pgdorm.migration_event_record` and attributing exact failing steps inside transactional DDL batches via caller-relative `stmt_index`. Raises `TypeError` if `migrations` contains any non-`Migration` entry (such as a persisted `MigrationRecord` row returned by `baseline_schema()` or `sync_schema()`).
+Mode B: apply ordered `pgdm.Migration` values with checksum & baseline verification. `MigrationApp.resolve_migrations(migrations_dir=...)` resolves revisions uniformly across programmatic `app.upgrade()` / `app.baseline()` and CLI `pgdorm migration upgrade` / `pgdorm baseline` (explicit `migrations_dir` override → `app.migrations` → auto-discovered `app.migrations_dir`). When a mixed transactional and non-transactional migration fails mid-way, re-running resumes safely from the first incomplete step, recording already-applied steps as `MigrationEventType.STEP_SKIP` in `_pgdorm.migration_event_record` and attributing exact failing steps inside transactional DDL batches via caller-relative `stmt_index`. Raises `TypeError` if `migrations` contains any non-`Migration` entry (such as a persisted `MigrationRecord` row returned by `baseline_schema()` or `sync_schema()`).
 
 ## Migration Chains & Ledger
 
@@ -475,7 +475,7 @@ class MigrationRecord(Table, schema=PGDORM_SCHEMA):
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
-Persisted migration execution record in `_pgdorm.migration_record` (returned by `baseline_schema()`, `sync_schema()`, `upgrade_schema()`, and `migration_history()`). Distinct from code-defined `pgm.Migration` definitions: passing a `MigrationRecord` into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` raises `TypeError`.
+Persisted migration execution record in `_pgdorm.migration_record` (returned by `baseline_schema()`, `sync_schema()`, `upgrade_schema()`, and `migration_history()`). Distinct from code-defined `pgdm.Migration` definitions: passing a `MigrationRecord` into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` raises `TypeError`.
 
 ### `MigrationStatus` {#MigrationStatus}
 
@@ -655,7 +655,7 @@ Base exception for all Python-side pgdorm errors.
 
 ## Migration Enums (`pgdorm.migrate.enums`)
 
-Strict `StrEnum` option namespaces exposed as `pgm.enums.*` and re-exported as types from `pgdorm.typing`.
+Strict `StrEnum` option namespaces exposed as `pgdm.enums.*` and re-exported as types from `pgdorm.typing`.
 
 ### `enums` {#enums}
 
@@ -667,7 +667,7 @@ from pgdorm.migrate import enums as enums
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
-Submodule namespace holding all migration `StrEnum` option types (`pgm.enums.*`).
+Submodule namespace holding all migration `StrEnum` option types (`pgdm.enums.*`).
 
 ### `ConstraintKind` {#ConstraintKind}
 
@@ -713,7 +713,7 @@ class CollationProvider(StrEnum):
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
-PostgreSQL collation provider enum (`ICU`, `LIBC`, `BUILTIN`) accepted by `pgm.CreateCollation(..., provider=pgm.enums.CollationProvider.ICU)`. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+PostgreSQL collation provider enum (`ICU`, `LIBC`, `BUILTIN`) accepted by `pgdm.CreateCollation(..., provider=pgdm.enums.CollationProvider.ICU)`. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
 ### `GrantTargetKind` {#GrantTargetKind}
 

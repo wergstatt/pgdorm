@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import (
     ACT2_TABLES,
@@ -80,17 +80,17 @@ class BookingWithFolio:
     payments: list[PaymentRef]
 
 
-async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
+async def nested_into_multi_hop_board(pool: pgd.Pool) -> None:
     # Explicit multi-hop JOIN + LEFT JOIN hydrated into nested __slots__ dataclasses in 1 RTT.
     # Zero implicit auto-joins, zero global state, and NULL-safe SubDto | None handling.
     async with pool.trace() as tr:
         cards = await pool.all(
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(Guest, via=Booking.primary_guest_id)
             .join(Dormitory)
-            .join(Region, kind=pg.enums.JoinKind.LEFT)
-            .join(RoomAssignment, kind=pg.enums.JoinKind.LEFT)
-            .join(Room, via=RoomAssignment.room_id, kind=pg.enums.JoinKind.LEFT)
+            .join(Region, kind=pgd.enums.JoinKind.LEFT)
+            .join(RoomAssignment, kind=pgd.enums.JoinKind.LEFT)
+            .join(Room, via=RoomAssignment.room_id, kind=pgd.enums.JoinKind.LEFT)
             .order_by(Booking.reference_code.asc())
             .into(ConciergeStayCard)
         )
@@ -104,10 +104,10 @@ async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
     # => board (1 RTT, __dict__=False): FN-NH-001(Jumbo@LIS/rm=304), FN-NH-002(Pip@LIS/rm=none)
 
 
-async def include_vs_cartesian_trap(pool: pg.Pool) -> None:
+async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
     # 1. Naive multi-1:N JOIN multiplies M charges x N payments (3 x 2 = 6 rows for 1 booking!).
     naive_rows = await pool.all(
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Charge)
         .join(Payment)
         .columns(Booking.reference_code, Charge.charge_id, Payment.payment_id)
@@ -119,7 +119,7 @@ async def include_vs_cartesian_trap(pool: pg.Pool) -> None:
     # 2. Select.include() aggregates sibling 1:N children in correlated LATERAL subqueries in 1 RTT.
     async with pool.trace() as tr:
         folios = await pool.all(
-            pg.select(Booking)
+            pgd.select(Booking)
             .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
             .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
             .order_by(Booking.reference_code.asc())
@@ -134,7 +134,7 @@ async def include_vs_cartesian_trap(pool: pg.Pool) -> None:
     # 3. For API endpoints returning JSON directly, pool.json() serializes in PostgreSQL (1 RTT).
     async with pool.trace() as tr_json:
         payload = await pool.json(
-            pg.select(Booking)
+            pgd.select(Booking)
             .columns(Booking.reference_code)
             .order_by(Booking.reference_code.asc())
         )
@@ -142,45 +142,45 @@ async def include_vs_cartesian_trap(pool: pg.Pool) -> None:
     # => pool.json (1 RTT): [{"reference_code":"FN-NH-001"},{"reference_code":"FN-NH-002"}]
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     iberia = await pool.one(
-        pg.insert(Region).values(Region(code="IBE", name="Iberia")).returning(Region)
+        pgd.insert(Region).values(Region(code="IBE", name="Iberia")).returning(Region)
     )
     dorm, rooms, guests = await seed_lisbon_dorm(pool)
     await pool.execute(
-        pg.update(Dormitory)
+        pgd.update(Dormitory)
         .set(region_id=iberia.region_id)
         .where(Dormitory.dormitory_id == dorm.dormitory_id)
     )
     jumbo, pip, _ = guests
     penthouse = next(r for r in rooms if r.number == "304")
     b1, b2 = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Booking,
             [
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=jumbo.guest_id,
-                    stay=pg.Range(lower=date(2026, 11, 1), upper=date(2026, 11, 4)),
+                    stay=pgd.Range(lower=date(2026, 11, 1), upper=date(2026, 11, 4)),
                     reference_code="FN-NH-001",
                 ),
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=pip.guest_id,
-                    stay=pg.Range(lower=date(2026, 11, 2), upper=date(2026, 11, 3)),
+                    stay=pgd.Range(lower=date(2026, 11, 2), upper=date(2026, 11, 3)),
                     reference_code="FN-NH-002",
                 ),
             ],
         ).returning(Booking)
     )
     await pool.execute(
-        pg.insert(RoomAssignment).values(
+        pgd.insert(RoomAssignment).values(
             RoomAssignment(room_id=penthouse.room_id, stay=b1.stay, booking_id=b1.booking_id)
         )
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Charge,
             [
                 Charge(
@@ -215,7 +215,7 @@ async def setup(pool: pg.Pool) -> None:
         )
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             CardPayment,
             [
                 CardPayment(booking_id=b1.booking_id, amount=Decimal("300.00"), card_last4="4242"),
@@ -225,13 +225,13 @@ async def setup(pool: pg.Pool) -> None:
     )
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await nested_into_multi_hop_board(pool)
     await include_vs_cartesian_trap(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

@@ -22,7 +22,7 @@
 Before the later chapters change live tables, Maya builds the Elephant Dormitory's schema **from an empty database, one migration per step**. Every step:
 
 1. adds a few tables to the ones that already exist, dependencies first,
-2. asks `pgm.plan_migration()` what would change, and applies it with `pgm.sync_schema()`,
+2. asks `pgdm.plan_migration()` what would change, and applies it with `pgdm.sync_schema()`,
 3. ends with a diagram of **where we are now**: the new tables highlighted, their neighbours faded.
 
 The steps reuse the real models from `examples/schema.py`, the same ones the Story uses, so nothing here is a throwaway example.
@@ -34,12 +34,12 @@ Every schema starts somewhere. The Dormitory starts with `Region`, which points 
 <!-- dorm:schema Region -->
 ```python title="examples/schema/ · Region"
 class Region(CoreTable):
-    region_id: Col[int] = pg.pk()
-    code: Col[Code] = pg.col(unique=True)
+    region_id: Col[int] = pgd.pk()
+    code: Col[Code] = pgd.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.self_fk(
-        on_delete=pg.enums.OnDelete.SET_NULL,
-        defer=pg.enums.DeferMode.DEFERRED,
+    parent_region_id: Col[int | None] = pgd.self_fk(
+        on_delete=pgd.enums.OnDelete.SET_NULL,
+        defer=pgd.enums.DeferMode.DEFERRED,
         default=None,
     )
 ```
@@ -49,10 +49,10 @@ Plan it, read the plan, then apply it:
 
 <!-- dorm:code mig_internship#first_table -->
 ```python title="examples/mig_internship.py · first_table" hl_lines="6 9 10 11 16"
-async def first_table(pool: pg.Pool) -> None:
+async def first_table(pool: pgd.Pool) -> None:
     # Step 1: one table. Ask for a plan first, read it, then apply it.
     title, tables = INTERNSHIP_STEPS[0]
-    plan = await pgm.plan_migration(pool, tables, title=title)
+    plan = await pgdm.plan_migration(pool, tables, title=title)
     print(f"plan: {[op.op_kind for op in plan.ops]}")
     # => plan: ['create_schema', 'create_table']
     for step in plan.steps:
@@ -60,9 +60,9 @@ async def first_table(pool: pg.Pool) -> None:
     # =>   CREATE SCHEMA IF NOT EXISTS core
     # =>   CREATE TABLE IF NOT EXISTS core.region
     # =>   CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__oplurk
-    rec = await pgm.sync_schema(pool, tables, title=title)
+    rec = await pgdm.sync_schema(pool, tables, title=title)
     assert rec is not None
-    replan = await pgm.plan_migration(pool, tables)
+    replan = await pgdm.plan_migration(pool, tables)
     print(f"applied {rec.slug}; re-plan empty: {replan.is_empty}")
     # => applied <UTC_VER>_first_table; re-plan empty: True
 ```
@@ -78,22 +78,22 @@ Steps 2 through 7 add each domain slice in dependency order — `pgdorm` plans o
 
 <!-- dorm:code mig_internship#grow_step_by_step -->
 ```python title="examples/mig_internship.py · grow_step_by_step" hl_lines="18 19 20 21 22 23 24 25 26 27"
-async def grow_step_by_step(pool: pg.Pool) -> None:
+async def grow_step_by_step(pool: pgd.Pool) -> None:
     # Steps 2-7: every migration targets *all* tables so far; pgdorm plans only the difference.
-    so_far: tuple[pg.AnyTable, ...] = INTERNSHIP_STEPS[0][1]
+    so_far: tuple[pgd.AnyTable, ...] = INTERNSHIP_STEPS[0][1]
     for n, (title, new_tables) in enumerate(INTERNSHIP_STEPS[1:], start=2):
         so_far = (*so_far, *new_tables)
-        rec = await pgm.sync_schema(
-            pool, so_far, title=title, policy=pgm.MigrationPolicy(allow_drift=True)
+        rec = await pgdm.sync_schema(
+            pool, so_far, title=title, policy=pgdm.MigrationPolicy(allow_drift=True)
         )
         assert rec is not None
-        steps = await pgm.migration_steps(pool, migration_record_id=rec.migration_record_id)
+        steps = await pgdm.migration_steps(pool, migration_record_id=rec.migration_record_id)
         kinds = Counter(
             s.op_kind for s in steps if s.op_kind not in {"create_extension", "create_index"}
         )
         print(f"step {n} {title} (+{len(new_tables)}): {dict(sorted(kinds.items()))}")
         # Extensions the schema needs from here on; pgdorm installs any that are missing.
-        if needs := pgm.snapshot_from_tables(*so_far, schema=SCHEMA).extensions:
+        if needs := pgdm.snapshot_from_tables(*so_far, schema=SCHEMA).extensions:
             print(f"  needs extensions: {list(needs)}")
     # => step 2 lookups (+3): {'create_table': 3, 'sync_type_table': 3}
     # => step 3 buildings (+2): {'create_schema': 1, 'create_table': 5}
@@ -168,13 +168,13 @@ Every step is recorded in `_pgdorm`, so the build history is queryable and `chec
 
 <!-- dorm:code mig_internship#read_the_ledger -->
 ```python title="examples/mig_internship.py · read_the_ledger" hl_lines="5 9"
-async def read_the_ledger(pool: pg.Pool) -> None:
+async def read_the_ledger(pool: pgd.Pool) -> None:
     # Every step is recorded in pgdorm's own ledger, so the history is queryable.
-    history = await pgm.migration_history(pool)
+    history = await pgdm.migration_history(pool)
     print(f"ledger: {len(history)} migrations, {history[0].slug} … {history[-1].slug}")
     # => ledger: 7 migrations, <UTC_VER>_first_table … <UTC_VER>_operations
     everything = tuple(t for _, step in INTERNSHIP_STEPS for t in step)
-    report = await pgm.check_drift(pool, tables=everything)
+    report = await pgdm.check_drift(pool, tables=everything)
     print(f"in sync: {report.in_sync}")
     # => in sync: True
 ```
@@ -381,7 +381,7 @@ WHERE classoid = $1 AND objoid = ANY($2);
 >
 > - [x] Built the Dormitory schema from an empty database in seven reviewed migrations
 > - [x] Read each plan before applying it, and proved every re-plan is empty
-> - [x] Drew each step with `pg.to_svg_erd(..., focus=...)`: new tables highlighted, neighbours faded
+> - [x] Drew each step with `pgd.to_svg_erd(..., focus=...)`: new tables highlighted, neighbours faded
 > - [x] Read the build history back from the `_pgdorm` ledger and confirmed zero drift
 
 > [!TIP]

@@ -4,7 +4,7 @@ import asyncio
 from datetime import UTC, datetime
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import (
     ACT4_TABLES,
@@ -21,26 +21,26 @@ SCHEMA = "ex_partitioning_door_events"
 
 
 async def setup_partitions_and_events(
-    pool: pg.Pool, dormitory_id: int, room_ids: list[int]
+    pool: pgd.Pool, dormitory_id: int, room_ids: list[int]
 ) -> None:
     await pool.create_partitions(
         DoorEvent,
         [
             (
                 "door_event_2026_05",
-                pg.PartitionBounds.range(
+                pgd.PartitionBounds.range(
                     datetime(2026, 5, 1, tzinfo=UTC),
                     datetime(2026, 6, 1, tzinfo=UTC),
                 ),
             ),
             (
                 "door_event_2026_06",
-                pg.PartitionBounds.range(
+                pgd.PartitionBounds.range(
                     datetime(2026, 6, 1, tzinfo=UTC),
                     datetime(2026, 7, 1, tzinfo=UTC),
                 ),
             ),
-            ("door_event_default", pg.PartitionBounds.default()),
+            ("door_event_default", pgd.PartitionBounds.default()),
         ],
         if_not_exists=True,
     )
@@ -50,7 +50,7 @@ async def setup_partitions_and_events(
         [
             (
                 "door_event_2026_05",
-                pg.PartitionBounds.range(
+                pgd.PartitionBounds.range(
                     datetime(2026, 5, 1, tzinfo=UTC),
                     datetime(2026, 6, 1, tzinfo=UTC),
                 ),
@@ -61,7 +61,7 @@ async def setup_partitions_and_events(
 
     # PostgreSQL routes each row transparently to May, June, or the default partition.
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             DoorEvent,
             [
                 DoorEvent(
@@ -97,15 +97,15 @@ async def setup_partitions_and_events(
             ],
         )
     )
-    (total,) = await pool.one(pg.select(DoorEvent).columns(pg.count()))
+    (total,) = await pool.one(pgd.select(DoorEvent).columns(pgd.count()))
     print(f"routed {total} scans across May, June, and default partitions")
     # => routed 3 scans across May, June, and default partitions
 
 
-async def verify_partition_pruning(pool: pg.Pool) -> None:
+async def verify_partition_pruning(pool: pgd.Pool) -> None:
     # Query only June door events so PostgreSQL prunes the May partition at plan time.
     june_q = (
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .where(
             (DoorEvent.scanned_at >= datetime(2026, 6, 1, tzinfo=UTC))
             & (DoorEvent.scanned_at < datetime(2026, 7, 1, tzinfo=UTC))
@@ -131,11 +131,11 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
     # =>     -> [Outer] Bitmap Index Scan using door_event_2026_06_pkey
 
 
-async def night_auditor_reads_the_catch_all(pool: pg.Pool) -> None:
+async def night_auditor_reads_the_catch_all(pool: pgd.Pool) -> None:
     # The catch-all partition is a real table. A read-only model lets the night auditor scan
     # just the scans that fell outside every planned month, without touching May or June.
     late = await pool.all(
-        pg.select(DoorEventDefault)
+        pgd.select(DoorEventDefault)
         .columns(DoorEventDefault.badge_code)
         .order_by(DoorEventDefault.scanned_at.asc())
     )
@@ -143,25 +143,25 @@ async def night_auditor_reads_the_catch_all(pool: pg.Pool) -> None:
     # => scans outside planned months: ['AUG-DEF']
 
 
-async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
+async def security_desk_partitions(pool: pgd.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
     # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
     # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
     await pool.create_partitions(
         SecurityAlert,
         [
-            ("security_alert_east", pg.PartitionBounds.list("east")),
-            ("security_alert_other", pg.PartitionBounds.default()),
+            ("security_alert_east", pgd.PartitionBounds.list("east")),
+            ("security_alert_other", pgd.PartitionBounds.default()),
         ],
     )
     await pool.create_partitions(
         KeycardIssue,
         [
-            (f"keycard_issue_{remainder}", pg.PartitionBounds.hash(modulus=2, remainder=remainder))
+            (f"keycard_issue_{remainder}", pgd.PartitionBounds.hash(modulus=2, remainder=remainder))
             for remainder in (0, 1)
         ],
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             SecurityAlert,
             [
                 SecurityAlert(
@@ -182,7 +182,7 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
         )
     )
     east = await pool.all(
-        pg.select(SecurityAlert)
+        pgd.select(SecurityAlert)
         .columns(SecurityAlert.message, SecurityAlert.logged_by)
         .where(SecurityAlert.wing == "east")
     )
@@ -190,7 +190,7 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
     # => east wing alerts: [('Trunk stuck in the revolving door', 'Oskar')]
 
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             KeycardIssue,
             [
                 KeycardIssue(
@@ -203,16 +203,16 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
             ],
         )
     )
-    plan = await pool.explain(pg.select(KeycardIssue).where(KeycardIssue.guest_id == guest_ids[0]))
+    plan = await pool.explain(pgd.select(KeycardIssue).where(KeycardIssue.guest_id == guest_ids[0]))
     scanned = [p for p in ("keycard_issue_0", "keycard_issue_1") if p in plan.summary()]
     print(f"one guest's keycards live in {len(scanned)} of 2 hash partitions")
     # => one guest's keycards live in 1 of 2 hash partitions
 
 
-async def setup(pool: pg.Pool) -> tuple[int, list[int], list[int]]:
+async def setup(pool: pgd.Pool) -> tuple[int, list[int], list[int]]:
     await pool.create_all(*ACT4_TABLES)
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             SecurityShift,
             [SecurityShift(shift_code="NIGHT"), SecurityShift(shift_code="DAY")],
         )
@@ -221,7 +221,7 @@ async def setup(pool: pg.Pool) -> tuple[int, list[int], list[int]]:
     return dorm.dormitory_id, [r.room_id for r in rooms], [g.guest_id for g in guests]
 
 
-async def run(pool: pg.Pool, ctx: tuple[int, list[int], list[int]]) -> None:
+async def run(pool: pgd.Pool, ctx: tuple[int, list[int], list[int]]) -> None:
     dorm_id, room_ids, guest_ids = ctx
     await setup_partitions_and_events(pool, dorm_id, room_ids)
     await verify_partition_pruning(pool)
@@ -230,7 +230,7 @@ async def run(pool: pg.Pool, ctx: tuple[int, list[int], list[int]]) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

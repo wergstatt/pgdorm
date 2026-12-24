@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.migrate import (
     AddForeignKey,
     DropConstraint,
@@ -18,30 +18,30 @@ pytestmark = pytest.mark.unit
 
 
 def test_defer_mode_validation_on_fk_builders() -> None:
-    fk_def = pg.fk(
+    fk_def = pgd.fk(
         Region.region_id,
-        defer=pg.enums.DeferMode.DEFERRED,
-        on_delete=pg.enums.OnDelete.NO_ACTION,
+        defer=pgd.enums.DeferMode.DEFERRED,
+        on_delete=pgd.enums.OnDelete.NO_ACTION,
     )
-    assert fk_def.fk.defer is pg.enums.DeferMode.DEFERRED
+    assert fk_def.fk.defer is pgd.enums.DeferMode.DEFERRED
     assert fk_def.fk.defer.is_deferrable is True
     assert fk_def.fk.defer.is_initially_deferred is True
 
-    fk_imm = pg.ForeignKey(
+    fk_imm = pgd.ForeignKey(
         local_refs=(Dormitory.region_id,),
         ref_cols=(Region.region_id,),
-        defer=pg.enums.DeferMode.IMMEDIATE,
-        on_delete=pg.enums.OnDelete.NO_ACTION,
+        defer=pgd.enums.DeferMode.IMMEDIATE,
+        on_delete=pgd.enums.OnDelete.NO_ACTION,
     )
-    assert fk_imm.defer is pg.enums.DeferMode.IMMEDIATE
+    assert fk_imm.defer is pgd.enums.DeferMode.IMMEDIATE
     assert fk_imm.defer.is_deferrable is True
     assert fk_imm.defer.is_initially_deferred is False
 
     with pytest.raises(TypeError, match="defer must be a DeferMode"):
-        pg.fk(
+        pgd.fk(
             Region.region_id,
             defer="deferred",  # ty: ignore[invalid-argument-type]
-            on_delete=pg.enums.OnDelete.NO_ACTION,
+            on_delete=pgd.enums.OnDelete.NO_ACTION,
         )
 
 

@@ -1,4 +1,4 @@
-"""Human-reviewable multi-line Python renderer for generated `pgm.Migration` files."""
+"""Human-reviewable multi-line Python renderer for generated `pgdm.Migration` files."""
 
 import re
 from collections.abc import Mapping, Sequence
@@ -57,7 +57,7 @@ def _format_inline_scalar(val: object) -> str | None:
     if isinstance(val, str) and not isinstance(val, StrEnum):
         return _py_str(val)
     if isinstance(val, StrEnum):
-        return f"pgm.enums.{type(val).__name__}.{val.name}"
+        return f"pgdm.enums.{type(val).__name__}.{val.name}"
     if isinstance(val, (bool, int, float)) or val is None:
         return repr(val)
     return None
@@ -119,13 +119,13 @@ def _format_partition_spec(spec: PartitionSpec, indent: int) -> str:
         parts.append(f"for_values={_py_str(spec.for_values)}")
     if spec.is_default:
         parts.append("is_default=True")
-    inline = f"pgm.PartitionSpec({', '.join(parts)})"
+    inline = f"pgdm.PartitionSpec({', '.join(parts)})"
     if indent + len(inline) <= _MAX_WIDTH:
         return inline
     pad = " " * (indent + 4)
     end_pad = " " * indent
     body = "\n".join(f"{pad}{p}," for p in parts)
-    return f"pgm.PartitionSpec(\n{body}\n{end_pad})"
+    return f"pgdm.PartitionSpec(\n{body}\n{end_pad})"
 
 
 def _format_snapshot(val: object, indent: int) -> str:
@@ -134,7 +134,7 @@ def _format_snapshot(val: object, indent: int) -> str:
     payload = _format_mapping(val.to_dict(), indent + 4)
     pad = " " * (indent + 4)
     end_pad = " " * indent
-    return f"pgm.{cls_name}.from_dict(\n{pad}{payload}\n{end_pad})"
+    return f"pgdm.{cls_name}.from_dict(\n{pad}{payload}\n{end_pad})"
 
 
 def _format_value(val: object, indent: int) -> str:
@@ -159,13 +159,13 @@ def _format_run_python(op: RunPython, indent: int) -> str:
         parts.append("atomic=False")
     if op.target_table is not None:
         parts.append(f"target_table={_py_str(op.target_table)}")
-    inline = f"pgm.RunPython({', '.join(parts)})"
+    inline = f"pgdm.RunPython({', '.join(parts)})"
     if indent + len(inline) <= _MAX_WIDTH:
         return inline
     pad = " " * (indent + 4)
     end_pad = " " * indent
     body = "\n".join(f"{pad}{p}," for p in parts)
-    return f"pgm.RunPython(\n{body}\n{end_pad})"
+    return f"pgdm.RunPython(\n{body}\n{end_pad})"
 
 
 def format_op_expr(op: MigrationOp, *, indent: int = 8) -> str:
@@ -177,12 +177,12 @@ def format_op_expr(op: MigrationOp, *, indent: int = 8) -> str:
     rendered_pairs = [(f.name, _format_value(getattr(op, f.name), indent + 4)) for f in op_fields]
     if all("\n" not in val_s for _, val_s in rendered_pairs):
         args = ", ".join(f"{name}={val_s}" for name, val_s in rendered_pairs)
-        inline = f"pgm.{cls_name}({args})"
+        inline = f"pgdm.{cls_name}({args})"
         if indent + len(inline) <= _MAX_WIDTH:
             return inline
     pad = " " * (indent + 4)
     end_pad = " " * indent
-    lines = [f"pgm.{cls_name}("]
+    lines = [f"pgdm.{cls_name}("]
     for name, val_s in rendered_pairs:
         lines.append(f"{pad}{name}={val_s},")
     lines.append(f"{end_pad})")
@@ -199,12 +199,12 @@ def render_migration_source(
     after_snapshot_hash: str | None = None,
     var_name: str | None = None,
 ) -> str:
-    """Render a human-reviewable, self-contained `pgm.Migration` Python module."""
+    """Render a human-reviewable, self-contained `pgdm.Migration` Python module."""
     ident = var_name or f"M_{_NON_ALNUM_RE.sub('_', slug).strip('_').upper()}"
     lines = [
-        "import pgdorm.migrate as pgm",
+        "import pgdorm.migrate as pgdm",
         "",
-        f"{ident} = pgm.Migration(",
+        f"{ident} = pgdm.Migration(",
         f"    version={_py_str(version)},",
         f"    title={_py_str(title)},",
     ]

@@ -1,13 +1,13 @@
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from tests.test_support.dorm import Charge
 from tests.test_support.factories import DormSeededEnv
 
 
 async def test_window_frames_and_cte_top_n_per_booking(dorm_seeded: DormSeededEnv) -> None:
     rn = (
-        pg.row_number()
+        pgd.row_number()
         .over(
             partition_by=[Charge.booking_id],
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
@@ -15,23 +15,23 @@ async def test_window_frames_and_cte_top_n_per_booking(dorm_seeded: DormSeededEn
         .alias("rn")
     )
     running = (
-        pg.sum(Charge.amount)
+        pgd.sum(Charge.amount)
         .over(
             partition_by=[Charge.booking_id],
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
-            frame=pg.rows_between(
-                pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW
+            frame=pgd.rows_between(
+                pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pgd.enums.FrameBoundKind.CURRENT_ROW
             ),
         )
         .alias("running_total")
     )
-    ranked = pg.cte(
+    ranked = pgd.cte(
         "ranked_charges",
-        pg.select(Charge).columns(Charge.booking_id, Charge.amount, rn, running),
+        pgd.select(Charge).columns(Charge.booking_id, Charge.amount, rn, running),
     )
-    q = pg.with_(
+    q = pgd.with_(
         ranked,
-        query=pg.select(ranked)
+        query=pgd.select(ranked)
         .columns(
             ranked[Charge.booking_id],
             ranked[Charge.amount],
@@ -56,23 +56,23 @@ async def test_rank_lag_lead_first_last_value(
     b1 = dorm_seeded.seed.bookings[0].booking_id
     part = [Charge.booking_id]
     ord_price = [Charge.unit_price.asc()]
-    rk = pg.rank().over(partition_by=part, order_by=ord_price).alias("rk")
+    rk = pgd.rank().over(partition_by=part, order_by=ord_price).alias("rk")
     win_rows = await dorm_seeded.pool.all(
-        pg.select(Charge)
+        pgd.select(Charge)
         .columns(
             Charge.unit_price,
             rk,
-            pg.dense_rank().over(partition_by=part, order_by=ord_price).alias("drk"),
-            pg.lag(Charge.unit_price, offset=1, default=Decimal("0.00"))
+            pgd.dense_rank().over(partition_by=part, order_by=ord_price).alias("drk"),
+            pgd.lag(Charge.unit_price, offset=1, default=Decimal("0.00"))
             .over(partition_by=part, order_by=ord_price)
             .alias("prev"),
-            pg.lead(Charge.unit_price, offset=1, default=Decimal("0.00"))
+            pgd.lead(Charge.unit_price, offset=1, default=Decimal("0.00"))
             .over(partition_by=part, order_by=ord_price)
             .alias("nxt"),
-            pg.first_value(Charge.unit_price)
+            pgd.first_value(Charge.unit_price)
             .over(partition_by=part, order_by=ord_price)
             .alias("fv"),
-            pg.last_value(Charge.unit_price)
+            pgd.last_value(Charge.unit_price)
             .over(partition_by=part, order_by=ord_price)
             .alias("lv"),
         )

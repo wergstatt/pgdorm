@@ -145,7 +145,7 @@ def _effective_schemas(
 
 
 def validate_migrations(migrations: Sequence[object], *, caller: str) -> None:
-    """Reject non-`pgm.Migration` entries (especially persisted `MigrationRecord` rows)."""
+    """Reject non-`pgdm.Migration` entries (especially persisted `MigrationRecord` rows)."""
     for idx, item in enumerate(migrations):
         if isinstance(item, Migration):
             continue
@@ -153,11 +153,11 @@ def validate_migrations(migrations: Sequence[object], *, caller: str) -> None:
             raise TypeError(
                 f"{caller}() migrations[{idx}] is a persisted MigrationRecord "
                 f"(version={item.version!r}): baseline_schema() / sync_schema() return "
-                "persisted MigrationRecord rows, not pgm.Migration definitions — "
+                "persisted MigrationRecord rows, not pgdm.Migration definitions — "
                 "omit them from migrations=."
             )
         raise TypeError(
-            f"{caller}() migrations[{idx}] must be a pgm.Migration definition, "
+            f"{caller}() migrations[{idx}] must be a pgdm.Migration definition, "
             f"got {type(item).__name__}."
         )
 
@@ -255,7 +255,7 @@ def _filter_pending_with_baseline(
         raise HistoryDivergenceError(
             f"Unapplied local migration {first.version!r} ({first.title}) sorts <= "
             f"baseline version {baseline_rec.version!r}; mint a newer version with "
-            "`pgm.new_migration_version()` or re-baseline with `baseline --as-of <version>`."
+            "`pgdm.new_migration_version()` or re-baseline with `baseline --as-of <version>`."
         )
     return [m for m in migrations if m.version not in applied_versions]
 

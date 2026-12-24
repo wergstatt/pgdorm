@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query._internal import compile_statement
 from pgdorm.runtime import (
     SqlCallsite,
@@ -294,11 +294,11 @@ def test_unprobeable_reason_and_payload_blank_validation() -> None:
     sql_cov_mod = importlib.import_module("pgdorm.runtime._sql_cov._probe_runner")
 
     # Non-str and blank/whitespace reasons raise QueryBuildError on both builders and Returning.
-    upd = pg.update(Guest).set(peanut_points=1).where(Guest.guest_id == 1)
+    upd = pgd.update(Guest).set(peanut_points=1).where(Guest.guest_id == 1)
     for bad in ("", "   ", "\t\n", None, 42):
-        with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
-            pg.select(Region).allow_unprobeable(reason=bad)  # ty: ignore[invalid-argument-type]
-        with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
+        with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+            pgd.select(Region).allow_unprobeable(reason=bad)  # ty: ignore[invalid-argument-type]
+        with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
             upd.returning(Guest.guest_id).allow_unprobeable(
                 reason=bad  # ty: ignore[invalid-argument-type]
             )
@@ -338,7 +338,7 @@ def test_unprobeable_reason_and_payload_blank_validation() -> None:
     assert trimmed_rep.queries[0].unprobeable_ack_reason == "valid ack"
 
     # prepare_query_probe(None, ...) fallback path with extra_tables remains covered.
-    compiled = compile_statement(pg.select(Region).where(Region.code == "EU"))
+    compiled = compile_statement(pgd.select(Region).where(Region.code == "EU"))
     with SqlCoverageRecorder() as rec:
         _, pending = sql_cov_mod.prepare_query_probe(None, compiled, extra_tables=(Region,))
         assert pending is not None

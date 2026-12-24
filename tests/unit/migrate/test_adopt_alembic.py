@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._plan as pgm_plan
 
 pytestmark = pytest.mark.unit
@@ -143,33 +143,33 @@ def test_alembic_utc_normalization_and_lineage_tiebreaking(tmp_path: Path) -> No
 
 
 def test_parse_alembic_errors_and_cycles(tmp_path: Path) -> None:
-    with pytest.raises(pgm.MigrationError, match="does not exist"):
+    with pytest.raises(pgdm.MigrationError, match="does not exist"):
         pgm_plan.parse_alembic_versions_dir(tmp_path / "missing")
 
     bad_syntax = tmp_path / "bad_syntax"
     bad_syntax.mkdir()
     (bad_syntax / "broken.py").write_text("def (\n", encoding="utf-8")
-    with pytest.raises(pgm.MigrationError, match="Failed to parse Alembic"):
+    with pytest.raises(pgdm.MigrationError, match="Failed to parse Alembic"):
         pgm_plan.parse_alembic_versions_dir(bad_syntax)
 
     dup_dir = tmp_path / "dups"
     dup_dir.mkdir()
     (dup_dir / "a.py").write_text("revision = 'dup1'\n", encoding="utf-8")
     (dup_dir / "b.py").write_text("revision = 'dup1'\n", encoding="utf-8")
-    with pytest.raises(pgm.MigrationError, match="Duplicate Alembic revision"):
+    with pytest.raises(pgdm.MigrationError, match="Duplicate Alembic revision"):
         pgm_plan.parse_alembic_versions_dir(dup_dir)
 
     revs = {
         "r1": pgm_plan.AlembicRevision(revision="r1", down_revision=("missing_parent",)),
     }
-    with pytest.raises(pgm.MigrationError, match="not found in parsed"):
+    with pytest.raises(pgdm.MigrationError, match="not found in parsed"):
         pgm_plan.resolve_alembic_lineage(revs, ["unknown_head"])
-    with pytest.raises(pgm.MigrationError, match="missing parent"):
+    with pytest.raises(pgdm.MigrationError, match="missing parent"):
         pgm_plan.resolve_alembic_lineage(revs, ["r1"])
 
     cycle = {
         "a": pgm_plan.AlembicRevision(revision="a", down_revision=("b",)),
         "b": pgm_plan.AlembicRevision(revision="b", down_revision=("a",)),
     }
-    with pytest.raises(pgm.MigrationError, match="Cycle detected"):
+    with pytest.raises(pgdm.MigrationError, match="Cycle detected"):
         pgm_plan.resolve_alembic_lineage(cycle, ["a"])

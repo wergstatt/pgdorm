@@ -3,7 +3,7 @@
 import asyncio
 from dataclasses import dataclass
 
-import pgdorm as pg
+import pgdorm as pgd
 import pgdorm.typing as pgt
 from _seed import seed_lisbon_dorm
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory
@@ -11,81 +11,89 @@ from schema import ACT1_TABLES, DATABASE_URL, Dormitory
 SCHEMA = "ex_cookbook_graph_topology_and_paths"
 
 
-class PressureZoneType(pg.TypeTable, schema="ops"):
+class PressureZoneType(pgd.TypeTable, schema="ops"):
     MAIN_HIGH = 1
     WING_MEDIUM = 2
     ROOM_LOW = 3
 
 
-class ValveKindType(pg.TypeTable, schema="ops"):
+class ValveKindType(pgd.TypeTable, schema="ops"):
     ISOLATION = 1
     CHECK = 2
     MANIFOLD_COUPLER = 3
 
 
-class PipeJunction(pg.Table, schema="ops"):
-    pipe_junction_id: pg.Col[int] = pg.pk()
-    dormitory_id: pg.Col[int | None] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.SET_NULL)
-    pressure_zone_type_id: pg.Col[PressureZoneType] = pg.fk(
-        PressureZoneType, on_delete=pg.enums.OnDelete.RESTRICT
+class PipeJunction(pgd.Table, schema="ops"):
+    pipe_junction_id: pgd.Col[int] = pgd.pk()
+    dormitory_id: pgd.Col[int | None] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.SET_NULL)
+    pressure_zone_type_id: pgd.Col[PressureZoneType] = pgd.fk(
+        PressureZoneType, on_delete=pgd.enums.OnDelete.RESTRICT
     )
-    code: pg.Col[str] = pg.col(unique=True)
-    nominal_bar: pg.Col[int] = pg.col()
+    code: pgd.Col[str] = pgd.col(unique=True)
+    nominal_bar: pgd.Col[int] = pgd.col()
 
 
-class WaterPump(pg.Table, schema="ops"):
-    water_pump_id: pg.Col[int] = pg.pk()
-    dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    pipe_junction_id: pg.Col[int] = pg.fk(
-        PipeJunction, on_delete=pg.enums.OnDelete.RESTRICT, unique=True
+class WaterPump(pgd.Table, schema="ops"):
+    water_pump_id: pgd.Col[int] = pgd.pk()
+    dormitory_id: pgd.Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
+    pipe_junction_id: pgd.Col[int] = pgd.fk(
+        PipeJunction, on_delete=pgd.enums.OnDelete.RESTRICT, unique=True
     )
-    name: pg.Col[str] = pg.col()
-    in_service: pg.Col[bool] = pg.col(default=True)
+    name: pgd.Col[str] = pgd.col()
+    in_service: pgd.Col[bool] = pgd.col(default=True)
 
 
-class Manifold(pg.Table, schema="ops"):
-    manifold_id: pg.Col[int] = pg.pk()
-    dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    pipe_junction_id: pg.Col[int] = pg.fk(
-        PipeJunction, on_delete=pg.enums.OnDelete.RESTRICT, unique=True
+class Manifold(pgd.Table, schema="ops"):
+    manifold_id: pgd.Col[int] = pgd.pk()
+    dormitory_id: pgd.Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
+    pipe_junction_id: pgd.Col[int] = pgd.fk(
+        PipeJunction, on_delete=pgd.enums.OnDelete.RESTRICT, unique=True
     )
-    name: pg.Col[str] = pg.col()
+    name: pgd.Col[str] = pgd.col()
 
 
-class PressureReducer(pg.Table, schema="ops"):
-    pressure_reducer_id: pg.Col[int] = pg.pk()
-    dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    inlet_pipe_junction_id: pg.Col[int] = pg.fk(PipeJunction, on_delete=pg.enums.OnDelete.RESTRICT)
-    outlet_pipe_junction_id: pg.Col[int] = pg.fk(PipeJunction, on_delete=pg.enums.OnDelete.RESTRICT)
-    inlet_bar: pg.Col[int] = pg.col()
-    outlet_bar: pg.Col[int] = pg.col()
-    in_service: pg.Col[bool] = pg.col(default=True)
-    name: pg.Col[str] = pg.col()
-
-
-class PipeValve(pg.Table, schema="ops"):
-    pipe_valve_id: pg.Col[int] = pg.pk()
-    valve_kind_type_id: pg.Col[ValveKindType] = pg.fk(
-        ValveKindType, on_delete=pg.enums.OnDelete.RESTRICT
+class PressureReducer(pgd.Table, schema="ops"):
+    pressure_reducer_id: pgd.Col[int] = pgd.pk()
+    dormitory_id: pgd.Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
+    inlet_pipe_junction_id: pgd.Col[int] = pgd.fk(
+        PipeJunction, on_delete=pgd.enums.OnDelete.RESTRICT
     )
-    from_pipe_junction_id: pg.Col[int] = pg.fk(PipeJunction, on_delete=pg.enums.OnDelete.RESTRICT)
-    to_pipe_junction_id: pg.Col[int] = pg.fk(PipeJunction, on_delete=pg.enums.OnDelete.RESTRICT)
-    is_open: pg.Col[bool] = pg.col(default=True)
-    normal_closed: pg.Col[bool] = pg.col(default=False)
-    name: pg.Col[str] = pg.col()
+    outlet_pipe_junction_id: pgd.Col[int] = pgd.fk(
+        PipeJunction, on_delete=pgd.enums.OnDelete.RESTRICT
+    )
+    inlet_bar: pgd.Col[int] = pgd.col()
+    outlet_bar: pgd.Col[int] = pgd.col()
+    in_service: pgd.Col[bool] = pgd.col(default=True)
+    name: pgd.Col[str] = pgd.col()
 
 
-class WaterPipe(pg.Table, schema="ops"):
-    water_pipe_id: pg.Col[int] = pg.pk()
-    from_pipe_junction_id: pg.Col[int] = pg.fk(PipeJunction, on_delete=pg.enums.OnDelete.RESTRICT)
-    to_pipe_junction_id: pg.Col[int] = pg.fk(PipeJunction, on_delete=pg.enums.OnDelete.RESTRICT)
-    length_m: pg.Col[int] = pg.col()
-    served_rooms: pg.Col[int] = pg.col(default=0)
-    in_service: pg.Col[bool] = pg.col(default=True)
-    name: pg.Col[str] = pg.col()
+class PipeValve(pgd.Table, schema="ops"):
+    pipe_valve_id: pgd.Col[int] = pgd.pk()
+    valve_kind_type_id: pgd.Col[ValveKindType] = pgd.fk(
+        ValveKindType, on_delete=pgd.enums.OnDelete.RESTRICT
+    )
+    from_pipe_junction_id: pgd.Col[int] = pgd.fk(
+        PipeJunction, on_delete=pgd.enums.OnDelete.RESTRICT
+    )
+    to_pipe_junction_id: pgd.Col[int] = pgd.fk(PipeJunction, on_delete=pgd.enums.OnDelete.RESTRICT)
+    is_open: pgd.Col[bool] = pgd.col(default=True)
+    normal_closed: pgd.Col[bool] = pgd.col(default=False)
+    name: pgd.Col[str] = pgd.col()
 
 
-WATERWORKS_TABLES: tuple[pg.AnyTable, ...] = (
+class WaterPipe(pgd.Table, schema="ops"):
+    water_pipe_id: pgd.Col[int] = pgd.pk()
+    from_pipe_junction_id: pgd.Col[int] = pgd.fk(
+        PipeJunction, on_delete=pgd.enums.OnDelete.RESTRICT
+    )
+    to_pipe_junction_id: pgd.Col[int] = pgd.fk(PipeJunction, on_delete=pgd.enums.OnDelete.RESTRICT)
+    length_m: pgd.Col[int] = pgd.col()
+    served_rooms: pgd.Col[int] = pgd.col(default=0)
+    in_service: pgd.Col[bool] = pgd.col(default=True)
+    name: pgd.Col[str] = pgd.col()
+
+
+WATERWORKS_TABLES: tuple[pgd.AnyTable, ...] = (
     PressureZoneType,
     ValveKindType,
     PipeJunction,
@@ -98,50 +106,50 @@ WATERWORKS_TABLES: tuple[pg.AnyTable, ...] = (
 
 
 # Userland pg_temp tables (ON COMMIT DROP for full PoolMode.TRANSACTION / PgBouncer safety).
-class SpEdge(pg.Table, temp=pg.enums.OnCommit.DROP):
-    src_id: pg.Col[int] = pg.col(index=True)
-    dst_id: pg.Col[int] = pg.col()
-    weight: pg.Col[int] = pg.col()
+class SpEdge(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+    src_id: pgd.Col[int] = pgd.col(index=True)
+    dst_id: pgd.Col[int] = pgd.col()
+    weight: pgd.Col[int] = pgd.col()
 
 
-class SpState(pg.Table, temp=pg.enums.OnCommit.DROP):
-    node_id: pg.Col[int] = pg.pk()
-    source_node_id: pg.Col[int] = pg.col(index=True)
-    prev_node_id: pg.Col[int | None] = pg.col()
-    min_cost: pg.Col[int] = pg.col()
-    hops: pg.Col[int] = pg.col()
+class SpState(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+    node_id: pgd.Col[int] = pgd.pk()
+    source_node_id: pgd.Col[int] = pgd.col(index=True)
+    prev_node_id: pgd.Col[int | None] = pgd.col()
+    min_cost: pgd.Col[int] = pgd.col()
+    hops: pgd.Col[int] = pgd.col()
 
 
-class SvBarrier(pg.Table, temp=pg.enums.OnCommit.DROP):
-    node_id: pg.Col[int] = pg.pk()
+class SvBarrier(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+    node_id: pgd.Col[int] = pgd.pk()
 
 
-class SvRawEdge(pg.Table, temp=pg.enums.OnCommit.DROP):
-    edge_seq: pg.Col[int] = pg.pk()
-    src_id: pg.Col[int] = pg.col()
-    dst_id: pg.Col[int] = pg.col()
-    served_rooms: pg.Col[int] = pg.col()
+class SvRawEdge(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+    edge_seq: pgd.Col[int] = pgd.pk()
+    src_id: pgd.Col[int] = pgd.col()
+    dst_id: pgd.Col[int] = pgd.col()
+    served_rooms: pgd.Col[int] = pgd.col()
 
 
-class SvPairEdge(pg.Table, temp=pg.enums.OnCommit.DROP):
-    edge_seq: pg.Col[int] = pg.pk()
-    src_id: pg.Col[int] = pg.col()
-    dst_id: pg.Col[int] = pg.col()
+class SvPairEdge(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+    edge_seq: pgd.Col[int] = pgd.pk()
+    src_id: pgd.Col[int] = pgd.col()
+    dst_id: pgd.Col[int] = pgd.col()
 
 
-class SvParent(pg.Table, temp=pg.enums.OnCommit.DROP):
-    node_id: pg.Col[int] = pg.pk()
-    parent_id: pg.Col[int] = pg.col()
+class SvParent(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+    node_id: pgd.Col[int] = pgd.pk()
+    parent_id: pgd.Col[int] = pgd.col()
 
 
-class SvHook(pg.Table, temp=pg.enums.OnCommit.DROP):
-    target_id: pg.Col[int] = pg.pk()
-    new_parent_id: pg.Col[int] = pg.col()
+class SvHook(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+    target_id: pgd.Col[int] = pgd.pk()
+    new_parent_id: pgd.Col[int] = pgd.col()
 
 
-class SvSnap(pg.Table, temp=pg.enums.OnCommit.DROP):
-    node_id: pg.Col[int] = pg.pk()
-    parent_id: pg.Col[int] = pg.col()
+class SvSnap(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+    node_id: pgd.Col[int] = pgd.pk()
+    parent_id: pgd.Col[int] = pgd.col()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -157,7 +165,7 @@ class BranchSummary:
     rooms: int
 
 
-async def seed_waterworks(pool: pg.Pool, dorm: Dormitory) -> SeededWaterworks:
+async def seed_waterworks(pool: pgd.Pool, dorm: Dormitory) -> SeededWaterworks:
     # Seed the Lisbon Elephant Dormitory's 18-junction 3-pressure campus waterworks.
     junction_specs: list[tuple[str, int | None, PressureZoneType, int]] = [
         ("PUMP-N", dorm.dormitory_id, PressureZoneType.MAIN_HIGH, 10),
@@ -180,7 +188,7 @@ async def seed_waterworks(pool: pg.Pool, dorm: Dormitory) -> SeededWaterworks:
         ("W-DRY-2", None, PressureZoneType.WING_MEDIUM, 6),
     ]
     inserted_j = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             PipeJunction,
             [
                 PipeJunction(
@@ -196,7 +204,7 @@ async def seed_waterworks(pool: pg.Pool, dorm: Dormitory) -> SeededWaterworks:
     j = {row.code: row.pipe_junction_id for row in inserted_j}
 
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             WaterPump,
             [
                 WaterPump(
@@ -219,7 +227,7 @@ async def seed_waterworks(pool: pg.Pool, dorm: Dormitory) -> SeededWaterworks:
         )
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Manifold,
             [
                 Manifold(
@@ -246,7 +254,7 @@ async def seed_waterworks(pool: pg.Pool, dorm: Dormitory) -> SeededWaterworks:
         )
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             PressureReducer,
             [
                 PressureReducer(
@@ -286,7 +294,7 @@ async def seed_waterworks(pool: pg.Pool, dorm: Dormitory) -> SeededWaterworks:
         )
     )
     valves = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             PipeValve,
             [
                 PipeValve(
@@ -346,7 +354,7 @@ async def seed_waterworks(pool: pg.Pool, dorm: Dormitory) -> SeededWaterworks:
     v_by_name = {v.name: v.pipe_valve_id for v in valves}
 
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             WaterPipe,
             [
                 WaterPipe(
@@ -433,14 +441,14 @@ async def seed_waterworks(pool: pg.Pool, dorm: Dormitory) -> SeededWaterworks:
     return SeededWaterworks(dorm=dorm, tie_valve_id=v_by_name["V-TIE-NORTH"])
 
 
-async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
+async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
     # Multi-source weighted Voronoi shortest paths from active pumps via tx.iterate_keyed().
     async with pool.transaction() as tx:
         async with tx.pipeline() as pipe:
-            pipe.stage(SpEdge, [], pg.StageOptions(analyze=False))
+            pipe.stage(SpEdge, [], pgd.StageOptions(analyze=False))
             pipe.add(
-                pg.insert(SpEdge).from_select(
-                    pg.select(WaterPipe)
+                pgd.insert(SpEdge).from_select(
+                    pgd.select(WaterPipe)
                     .where(WaterPipe.in_service)
                     .columns(
                         WaterPipe.from_pipe_junction_id,
@@ -450,8 +458,8 @@ async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
                 )
             )
             pipe.add(
-                pg.insert(SpEdge).from_select(
-                    pg.select(WaterPipe)
+                pgd.insert(SpEdge).from_select(
+                    pgd.select(WaterPipe)
                     .where(WaterPipe.in_service)
                     .columns(
                         WaterPipe.to_pipe_junction_id,
@@ -461,46 +469,46 @@ async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
                 )
             )
             pipe.add(
-                pg.insert(SpEdge).from_select(
-                    pg.select(PipeValve)
+                pgd.insert(SpEdge).from_select(
+                    pgd.select(PipeValve)
                     .where(PipeValve.is_open)
                     .columns(
                         PipeValve.from_pipe_junction_id,
                         PipeValve.to_pipe_junction_id,
-                        pg.lit(1),
+                        pgd.lit(1),
                     )
                 )
             )
             pipe.add(
-                pg.insert(SpEdge).from_select(
-                    pg.select(PipeValve)
+                pgd.insert(SpEdge).from_select(
+                    pgd.select(PipeValve)
                     .where(PipeValve.is_open)
                     .columns(
                         PipeValve.to_pipe_junction_id,
                         PipeValve.from_pipe_junction_id,
-                        pg.lit(1),
+                        pgd.lit(1),
                     )
                 )
             )
             pipe.add(
-                pg.insert(SpEdge).from_select(
-                    pg.select(PressureReducer)
+                pgd.insert(SpEdge).from_select(
+                    pgd.select(PressureReducer)
                     .where(PressureReducer.in_service)
                     .columns(
                         PressureReducer.inlet_pipe_junction_id,
                         PressureReducer.outlet_pipe_junction_id,
-                        pg.lit(2),
+                        pgd.lit(2),
                     )
                 )
             )
 
         def relax_step(state: type[SpState]) -> pgt.InsertFromSelect[SpState]:
             cand_cost = state.min_cost + SpEdge.weight
-            cand_hops = state.hops + pg.lit(1)
+            cand_hops = state.hops + pgd.lit(1)
             return (
-                pg.insert(state)
+                pgd.insert(state)
                 .from_select(
-                    pg.select(state)
+                    pgd.select(state)
                     .join(SpEdge, on=SpEdge.src_id == state.node_id)
                     .distinct(SpEdge.dst_id)
                     .columns(
@@ -520,44 +528,44 @@ async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
                 )
                 .on_conflict_do_update(
                     state.node_id,
-                    source_node_id=pg.excluded(state.source_node_id),
-                    prev_node_id=pg.excluded(state.prev_node_id),
-                    min_cost=pg.excluded(state.min_cost),
-                    hops=pg.excluded(state.hops),
-                    where=pg.excluded(state.min_cost) < state.min_cost,
+                    source_node_id=pgd.excluded(state.source_node_id),
+                    prev_node_id=pgd.excluded(state.prev_node_id),
+                    min_cost=pgd.excluded(state.min_cost),
+                    hops=pgd.excluded(state.hops),
+                    where=pgd.excluded(state.min_cost) < state.min_cost,
                 )
             )
 
         sp = await tx.iterate_keyed(
             SpState,
-            seed=pg.select(WaterPump)
+            seed=pgd.select(WaterPump)
             .where(WaterPump.in_service)
             .columns(
                 WaterPump.pipe_junction_id,
                 WaterPump.pipe_junction_id,
-                pg.cast(pg.lit(None), pg.BigInt),
-                pg.lit(0),
-                pg.lit(0),
+                pgd.cast(pgd.lit(None), pgd.BigInt),
+                pgd.lit(0),
+                pgd.lit(0),
             ),
             step=relax_step,
         )
 
         voronoi = await tx.all(
-            pg.select(SpState)
+            pgd.select(SpState)
             .join(WaterPump, on=WaterPump.pipe_junction_id == SpState.source_node_id)
             .group_by(WaterPump.name)
             .columns(
                 WaterPump.name,
-                pg.count().alias("junctions"),
-                pg.max(SpState.min_cost).alias("furthest_m"),
+                pgd.count().alias("junctions"),
+                pgd.max(SpState.min_cost).alias("furthest_m"),
             )
             .order_by(WaterPump.name.asc())
         )
         dry = await tx.all(
-            pg.select(PipeJunction)
+            pgd.select(PipeJunction)
             .where(
-                pg.not_exists(
-                    pg.select(SpState).where(SpState.node_id == PipeJunction.pipe_junction_id)
+                pgd.not_exists(
+                    pgd.select(SpState).where(SpState.node_id == PipeJunction.pipe_junction_id)
                 )
             )
             .columns(PipeJunction.code)
@@ -575,7 +583,7 @@ async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
 
 
 async def _solve_barrier_cut_sv(
-    tx: pg.Transaction,
+    tx: pgd.Transaction,
     *,
     barrier_select: pgt.Select[pgt.ResultRow],
     shut_valve_id: int | None = None,
@@ -589,35 +597,35 @@ async def _solve_barrier_cut_sv(
     )
     async with tx.pipeline() as pipe:
         for tbl in (SvBarrier, SvRawEdge, SvPairEdge, SvHook, SvSnap):
-            pipe.stage(tbl, [], pg.StageOptions(analyze=False))
-        pipe.add(pg.insert(SvBarrier).from_select(barrier_select.distinct()))
+            pipe.stage(tbl, [], pgd.StageOptions(analyze=False))
+        pipe.add(pgd.insert(SvBarrier).from_select(barrier_select.distinct()))
 
         src_col = WaterPipe.from_pipe_junction_id.alias("src_id")
         dst_col = WaterPipe.to_pipe_junction_id.alias("dst_id")
         rooms_col = WaterPipe.served_rooms.alias("served_rooms")
-        edge_union: pgt.SetOp[pgt.ResultRow] = pg.union_all(
-            pg.select(WaterPipe).where(WaterPipe.in_service).columns(src_col, dst_col, rooms_col),
-            pg.select(PipeValve)
+        edge_union: pgt.SetOp[pgt.ResultRow] = pgd.union_all(
+            pgd.select(WaterPipe).where(WaterPipe.in_service).columns(src_col, dst_col, rooms_col),
+            pgd.select(PipeValve)
             .where(valve_filter)
             .columns(
                 PipeValve.from_pipe_junction_id.alias("src_id"),
                 PipeValve.to_pipe_junction_id.alias("dst_id"),
-                pg.lit(0).alias("served_rooms"),
+                pgd.lit(0).alias("served_rooms"),
             ),
         )
         if include_reducers:
-            edge_union = pg.union_all(
+            edge_union = pgd.union_all(
                 edge_union,
-                pg.select(PressureReducer)
+                pgd.select(PressureReducer)
                 .where(PressureReducer.in_service)
                 .columns(
                     PressureReducer.inlet_pipe_junction_id.alias("src_id"),
                     PressureReducer.outlet_pipe_junction_id.alias("dst_id"),
-                    pg.lit(0).alias("served_rooms"),
+                    pgd.lit(0).alias("served_rooms"),
                 ),
             )
-        raw_cte = pg.cte("raw_edges", edge_union)
-        seq = pg.row_number().over(
+        raw_cte = pgd.cte("raw_edges", edge_union)
+        seq = pgd.row_number().over(
             order_by=[
                 raw_cte[src_col].asc(),
                 raw_cte[dst_col].asc(),
@@ -625,10 +633,10 @@ async def _solve_barrier_cut_sv(
             ]
         )
         pipe.add(
-            pg.insert(SvRawEdge).from_select(
-                pg.with_(
+            pgd.insert(SvRawEdge).from_select(
+                pgd.with_(
                     raw_cte,
-                    query=pg.select(raw_cte).columns(
+                    query=pgd.select(raw_cte).columns(
                         seq,
                         raw_cte[src_col],
                         raw_cte[dst_col],
@@ -638,11 +646,11 @@ async def _solve_barrier_cut_sv(
             )
         )
         # Keep only non-barrier-to-non-barrier edges for union-find so components stop at barriers.
-        src_is_b = pg.exists(pg.select(SvBarrier).where(SvBarrier.node_id == SvRawEdge.src_id))
-        dst_is_b = pg.exists(pg.select(SvBarrier).where(SvBarrier.node_id == SvRawEdge.dst_id))
+        src_is_b = pgd.exists(pgd.select(SvBarrier).where(SvBarrier.node_id == SvRawEdge.src_id))
+        dst_is_b = pgd.exists(pgd.select(SvBarrier).where(SvBarrier.node_id == SvRawEdge.dst_id))
         pipe.add(
-            pg.insert(SvPairEdge).from_select(
-                pg.select(SvRawEdge)
+            pgd.insert(SvPairEdge).from_select(
+                pgd.select(SvRawEdge)
                 .where(~src_is_b & ~dst_is_b)
                 .columns(SvRawEdge.edge_seq, SvRawEdge.src_id, SvRawEdge.dst_id)
             )
@@ -654,40 +662,40 @@ async def _solve_barrier_cut_sv(
         pu = parent.alias("pu")
         pv = parent.alias("pv")
         return (
-            pg.truncate(SvHook),
-            pg.insert(SvHook).from_select(
-                pg.select(SvPairEdge)
+            pgd.truncate(SvHook),
+            pgd.insert(SvHook).from_select(
+                pgd.select(SvPairEdge)
                 .join(pu, on=pu.node_id == SvPairEdge.src_id)
                 .join(pv, on=pv.node_id == SvPairEdge.dst_id)
                 .where(pu.parent_id != pv.parent_id)
-                .group_by(pg.greatest(pu.parent_id, pv.parent_id))
+                .group_by(pgd.greatest(pu.parent_id, pv.parent_id))
                 .columns(
-                    pg.greatest(pu.parent_id, pv.parent_id),
-                    pg.min(pg.least(pu.parent_id, pv.parent_id)),
+                    pgd.greatest(pu.parent_id, pv.parent_id),
+                    pgd.min(pgd.least(pu.parent_id, pv.parent_id)),
                 )
             ),
-            pg.update(parent)
+            pgd.update(parent)
             .from_(SvHook)
-            .set(parent_id=pg.least(parent.parent_id, SvHook.new_parent_id))
+            .set(parent_id=pgd.least(parent.parent_id, SvHook.new_parent_id))
             .where(
                 (parent.node_id == SvHook.target_id) & (SvHook.new_parent_id < parent.parent_id)
             ),
-            pg.truncate(SvSnap),
-            pg.insert(SvSnap).from_select(
-                pg.select(parent).columns(parent.node_id, parent.parent_id)
+            pgd.truncate(SvSnap),
+            pgd.insert(SvSnap).from_select(
+                pgd.select(parent).columns(parent.node_id, parent.parent_id)
             ),
-            pg.update(parent)
+            pgd.update(parent)
             .from_(SvSnap)
             .set(parent_id=SvSnap.parent_id)
             .where((parent.parent_id == SvSnap.node_id) & (SvSnap.parent_id != parent.parent_id)),
         )
 
-    is_barrier_j = pg.exists(
-        pg.select(SvBarrier).where(SvBarrier.node_id == PipeJunction.pipe_junction_id)
+    is_barrier_j = pgd.exists(
+        pgd.select(SvBarrier).where(SvBarrier.node_id == PipeJunction.pipe_junction_id)
     )
     sv = await tx.iterate_keyed(
         SvParent,
-        seed=pg.select(PipeJunction)
+        seed=pgd.select(PipeJunction)
         .where(~is_barrier_j)
         .columns(PipeJunction.pipe_junction_id, PipeJunction.pipe_junction_id),
         step=sv_round,
@@ -697,14 +705,16 @@ async def _solve_barrier_cut_sv(
     pv = SvParent.alias("pv")
     bu = SvBarrier.alias("bu")
     bv = SvBarrier.alias("bv")
-    comp_id = pg.coalesce(pu.parent_id, pv.parent_id).alias("comp_id")
-    touch_barrier = pg.coalesce(bu.node_id, bv.node_id)
+    comp_id = pgd.coalesce(pu.parent_id, pv.parent_id).alias("comp_id")
+    touch_barrier = pgd.coalesce(bu.node_id, bv.node_id)
     async with tx.pipeline() as pipe:
         h_nodes = pipe.add(
-            pg.select(SvParent).group_by(SvParent.parent_id).columns(SvParent.parent_id, pg.count())
+            pgd.select(SvParent)
+            .group_by(SvParent.parent_id)
+            .columns(SvParent.parent_id, pgd.count())
         )
         h_edges = pipe.add(
-            pg.select(SvRawEdge)
+            pgd.select(SvRawEdge)
             .left_join(pu, on=pu.node_id == SvRawEdge.src_id)
             .left_join(pv, on=pv.node_id == SvRawEdge.dst_id)
             .left_join(bu, on=bu.node_id == SvRawEdge.src_id)
@@ -713,10 +723,10 @@ async def _solve_barrier_cut_sv(
             .group_by(comp_id)
             .columns(
                 comp_id,
-                pg.count().filter(pu.parent_id.is_not_null() & pv.parent_id.is_not_null()),
-                pg.count(touch_barrier),
-                pg.count(touch_barrier, distinct=True),
-                pg.coalesce(pg.sum(SvRawEdge.served_rooms), pg.lit(0)),
+                pgd.count().filter(pu.parent_id.is_not_null() & pv.parent_id.is_not_null()),
+                pgd.count(touch_barrier),
+                pgd.count(touch_barrier, distinct=True),
+                pgd.coalesce(pgd.sum(SvRawEdge.served_rooms), pgd.lit(0)),
             )
         )
     node_counts = dict(h_nodes.all())
@@ -739,11 +749,11 @@ async def _solve_barrier_cut_sv(
     return sv.rounds, summaries
 
 
-async def classify_manifold_branches(pool: pg.Pool) -> None:
+async def classify_manifold_branches(pool: pgd.Pool) -> None:
     # Cut the waterworks at every Manifold barrier and classify each branch in O(log V) rounds.
     async with pool.transaction() as tx:
         rounds, branches = await _solve_barrier_cut_sv(
-            tx, barrier_select=pg.select(Manifold).columns(Manifold.pipe_junction_id)
+            tx, barrier_select=pgd.select(Manifold).columns(Manifold.pipe_junction_id)
         )
     print(f"manifold branches={len(branches)} (sv_rounds={rounds}):")
     # => manifold branches=6 (sv_rounds=2):
@@ -757,10 +767,10 @@ async def classify_manifold_branches(pool: pg.Pool) -> None:
         # =>   dry-island: barriers=0 rooms=6
 
 
-async def simulate_valve_shutoff_zones(pool: pg.Pool, seeded: SeededWaterworks) -> None:
+async def simulate_valve_shutoff_zones(pool: pgd.Pool, seeded: SeededWaterworks) -> None:
     # Compare high-pressure pump supply zones before and after closing the V-TIE-NORTH tie valve.
     high_pressure_barriers = (
-        pg.select(PressureReducer)
+        pgd.select(PressureReducer)
         .where(PressureReducer.in_service & (PressureReducer.inlet_bar >= 10))
         .columns(PressureReducer.inlet_pipe_junction_id)
     )
@@ -784,20 +794,20 @@ async def simulate_valve_shutoff_zones(pool: pg.Pool, seeded: SeededWaterworks) 
     # => after shutting V-TIE-NORTH: [('internal-cycle', 1, 46), ('internal-cycle', 1, 41)]
 
 
-async def setup(pool: pg.Pool) -> SeededWaterworks:
+async def setup(pool: pgd.Pool) -> SeededWaterworks:
     await pool.create_all(*ACT1_TABLES, *WATERWORKS_TABLES)
     lisbon, _, _ = await seed_lisbon_dorm(pool)
     return await seed_waterworks(pool, lisbon)
 
 
-async def run(pool: pg.Pool, seeded: SeededWaterworks) -> None:
+async def run(pool: pgd.Pool, seeded: SeededWaterworks) -> None:
     await compute_voronoi_shortest_paths(pool)
     await classify_manifold_branches(pool)
     await simulate_valve_shutoff_zones(pool, seeded)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

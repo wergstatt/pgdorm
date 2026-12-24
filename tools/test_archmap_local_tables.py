@@ -14,16 +14,16 @@ from archmap.metrics import (
 
 def test_counts_tables_subtypes_and_local_bases() -> None:
     src = """
-import pgdorm as pg
+import pgdorm as pgd
 from tests.test_support.dorm import Task
 
-class Wing(pg.Table):
-    wing_id: pg.Col[int] = pg.pk()
+class Wing(pgd.Table):
+    wing_id: pgd.Col[int] = pgd.pk()
 
 class Annex(Wing, joined=True):
     pass
 
-class Kind(pg.TypeTable):
+class Kind(pgd.TypeTable):
     A = 1
 
 class Chore(Task, joined=True):
@@ -39,18 +39,18 @@ def test_negative_schema_rule_tests_inside_raises_do_not_count() -> None:
     src = """
 import types
 import pytest
-import pgdorm as pg
+import pgdorm as pgd
 
 def test_bad() -> None:
-    with pytest.raises(pg.SchemaLintError):
-        class Bad(pg.Table):
-            x: pg.Col[int]
-    with pytest.raises(pg.SchemaLintError):
-        types.new_class("AlsoBad", (pg.Table,))
+    with pytest.raises(pgd.SchemaLintError):
+        class Bad(pgd.Table):
+            x: pgd.Col[int]
+    with pytest.raises(pgd.SchemaLintError):
+        types.new_class("AlsoBad", (pgd.Table,))
 
 def test_built() -> None:
-    types.new_class("Built", (pg.Table,))
-    type("Typed", (pg.Table,), {})
+    types.new_class("Built", (pgd.Table,))
+    type("Typed", (pgd.Table,), {})
 """
     assert count_local_tables(src) == 2
 
@@ -58,14 +58,14 @@ def test_built() -> None:
 def test_async_with_raises_also_marks_negatives() -> None:
     src = """
 import pytest
-import pgdorm as pg
+import pgdorm as pgd
 
 async def test_bad() -> None:
     async with ctx():
-        class Counted(pg.Table):
+        class Counted(pgd.Table):
             pass
     with pytest.raises(ValueError), other():
-        class Negative(pg.Table):
+        class Negative(pgd.Table):
             pass
 """
     assert count_local_tables(src) == 1
@@ -75,12 +75,12 @@ def test_multi_statement_raises_is_counted_and_negative_guardrail_marker_exempts
     # Multi-statement `with pytest.raises(...)` no longer gets a free exemption (closes masking).
     masked_src = """
 import pytest
-import pgdorm as pg
+import pgdorm as pgd
 
 def test_masked() -> None:
-    with pytest.raises(pg.PostgresError):
-        class Masked(pg.Table):
-            masked_id: pg.Col[int] = pg.pk()
+    with pytest.raises(pgd.PostgresError):
+        class Masked(pgd.Table):
+            masked_id: pgd.Col[int] = pgd.pk()
         do_work(Masked)
 """
     assert count_local_tables(masked_src) == 1
@@ -88,33 +88,33 @@ def test_masked() -> None:
     # `@pytest.mark.negative_guardrail` exempts tables when paired with a single-statement raises.
     clean_src = """
 import pytest
-import pgdorm as pg
+import pgdorm as pgd
 
 @pytest.mark.negative_guardrail
 async def test_clean_guardrail() -> None:
-    class GuardTable(pg.Table):
-        guard_table_id: pg.Col[int] = pg.pk()
+    class GuardTable(pgd.Table):
+        guard_table_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pg.SchemaLintError):
-        pg.Registry(GuardTable).freeze()
+    with pytest.raises(pgd.SchemaLintError):
+        pgd.Registry(GuardTable).freeze()
 """
     assert count_local_tables(clean_src) == 0
 
     # Marker without a single-statement `pytest.raises` does NOT exempt local tables.
     abused_src = """
 import pytest
-import pgdorm as pg
+import pgdorm as pgd
 
 @pytest.mark.negative_guardrail
 def test_no_raises() -> None:
-    class Positive(pg.Table):
-        positive_id: pg.Col[int] = pg.pk()
+    class Positive(pgd.Table):
+        positive_id: pgd.Col[int] = pgd.pk()
 
 @pytest.mark.negative_guardrail
 def test_multi_stmt_raises_only() -> None:
-    class AlsoCounted(pg.Table):
-        also_counted_id: pg.Col[int] = pg.pk()
-    with pytest.raises(pg.PostgresError):
+    class AlsoCounted(pgd.Table):
+        also_counted_id: pgd.Col[int] = pgd.pk()
+    with pytest.raises(pgd.PostgresError):
         step_one(AlsoCounted)
         step_two(AlsoCounted)
 """

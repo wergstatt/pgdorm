@@ -3,7 +3,7 @@ from typing import assert_type
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import TestDB, assert_matches, ge, instance_of
 from schema_guardrails import KeycardBatch
@@ -21,7 +21,7 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
     assert_matches(first, code="EUR", name="Europe")
 
     # 2. db.insert(Create[T]) -> hydrated model in 1 RTT
-    create_dto = pg.Create(Region, code="NAM", name="North America")
+    create_dto = pgd.Create(Region, code="NAM", name="North America")
     second = await pg_db.insert(create_dto)
     assert_type(second, Region)
     assert_matches(second, code="NAM", name="North America")
@@ -71,10 +71,10 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
         assert await tx.get(Region, tx_row.region_id) == tx_row
 
     # 5. Prepared write query binds to BoundQuery (not ReadBoundQuery) and executes in 1 RTT
-    pq_upd = pg.prepare(
-        pg.update(Region)
-        .set(Region.name.to(pg.param("n", str)))
-        .where(Region.region_id == pg.param("id", int))
+    pq_upd = pgd.prepare(
+        pgd.update(Region)
+        .set(Region.name.to(pgd.param("n", str)))
+        .where(Region.region_id == pgd.param("id", int))
         .returning(Region)
     )
     assert isinstance(pq_upd, pgt.PreparedQuery)
@@ -87,13 +87,13 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
     assert updated.name == "Europe Updated"
 
     # 6. Key-less table raises QueryBuildError on get()
-    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
+    with pytest.raises(pgd.QueryBuildError, match="single-column primary key"):
         await pg_db.get(StageGuestFeed, 1)
 
 
 async def test_default_only_insert_live(pg_db: TestDB) -> None:
     await pg_db.create_all(KeycardBatch)
     async with pg_db.trace() as tr:
-        batch = await pg_db.one(pg.insert(KeycardBatch).returning(KeycardBatch))
+        batch = await pg_db.one(pgd.insert(KeycardBatch).returning(KeycardBatch))
     assert tr.rtts == 1
     assert_matches(batch, keycard_batch_id=ge(1), created_at=instance_of(datetime))

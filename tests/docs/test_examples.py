@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 from docsgen import probes, wire
 from pgdorm import typing as pgt
@@ -326,7 +326,7 @@ async def test_example_sqllogictest(
         "cookbook_rolling_blue_green_deploy",
         "cookbook_probing_complex_and_migration_sql",
     } or slug_name.startswith("mig_"):
-        await pgm.ensure_pgdorm_schema(pg_db)
+        await pgdm.ensure_pgdorm_schema(pg_db)
 
     # Released examples prove behaviour (`# =>` output); their SQL may legitimately improve.
     canonical_wire = pg_info.major_version == 19 and not pg_info.pgbouncer and not COMPAT_EXAMPLES

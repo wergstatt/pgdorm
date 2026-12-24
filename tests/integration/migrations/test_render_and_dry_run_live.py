@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._exec as pgm_exec
 from pgdorm.runtime import ReadPool
 from pgdorm.testing import PgContainerInfo, TestDB
@@ -14,7 +14,7 @@ pytestmark = pytest.mark.integration
 
 
 async def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
-    code = await pgm.run_cli(list(args))
+    code = await pgdm.run_cli(list(args))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -70,27 +70,27 @@ async def test_render_from_empty_online_plan_sql_and_upgrade_dry_run_live(
     assert "before_snapshot_hash=" not in src
 
     # Add a second migration with non-TX concurrent index + destructive DropColumn.
-    init_mig = pgm.discover_migrations(migs_dir)[0]
+    init_mig = pgdm.discover_migrations(migs_dir)[0]
     m2_path = migs_dir / "20990101_aaaaaa_add_idx_and_drop.py"
     m2_path.write_text(
-        "import pgdorm as pg\n"
-        "import pgdorm.migrate as pgm\n\n"
-        "async def _note_step(_tx: pg.Transaction) -> None:\n"
+        "import pgdorm as pgd\n"
+        "import pgdorm.migrate as pgdm\n\n"
+        "async def _note_step(_tx: pgd.Transaction) -> None:\n"
         "    return None\n\n"
-        "M_SECOND = pgm.Migration(\n"
+        "M_SECOND = pgdm.Migration(\n"
         "    version='20990101_aaaaaa',\n"
         "    title='add_idx_and_drop',\n"
         "    ops=(\n"
-        "        pgm.AddColumn(\n"
+        "        pgdm.AddColumn(\n"
         "            table='account',\n"
-        "            column=pgm.ColumnSnapshot(name='tag', pg_type='text', nullable=True),\n"
+        "            column=pgdm.ColumnSnapshot(name='tag', pg_type='text', nullable=True),\n"
         "        ),\n"
-        "        pgm.CreateIndex(\n"
+        "        pgdm.CreateIndex(\n"
         "            table='account',\n"
-        "            index=pgm.IndexSnapshot(name='ix_account_tag', columns=('tag',)),\n"
+        "            index=pgdm.IndexSnapshot(name='ix_account_tag', columns=('tag',)),\n"
         "        ),\n"
-        "        pgm.RunPython(name='note_step', fn=_note_step),\n"
-        "        pgm.DropColumn(table='account', column='tag'),\n"
+        "        pgdm.RunPython(name='note_step', fn=_note_step),\n"
+        "        pgdm.DropColumn(table='account', column='tag'),\n"
         "    ),\n"
         ")\n",
         encoding="utf-8",
@@ -162,8 +162,8 @@ async def test_render_from_empty_online_plan_sql_and_upgrade_dry_run_live(
     assert "20990101_aaaaaa" not in sql_dry
 
     # Verify dry-run wrote ZERO tables and ZERO _pgdorm records
-    assert await pgm.migration_history(pg_db, schema=pg_db.schema) == []
-    live_snap = await pgm.introspect_schema(pg_db, pg_db.schema)
+    assert await pgdm.migration_history(pg_db, schema=pg_db.schema) == []
+    live_snap = await pgdm.introspect_schema(pg_db, pg_db.schema)
     assert live_snap.tables == {}
 
     # Read-only plan_upgrade also runs directly on ReadPool (zero write pool required).
@@ -171,17 +171,17 @@ async def test_render_from_empty_online_plan_sql_and_upgrade_dry_run_live(
     ro_pool = await ReadPool.connect(pg_db.dsn, max_size=2)
     try:
         ro_plan = await pgm_exec.plan_upgrade(
-            ro_pool, pgm.discover_migrations(migs_dir), schema=pg_db.schema
+            ro_pool, pgdm.discover_migrations(migs_dir), schema=pg_db.schema
         )
         assert not ro_plan.is_empty
     finally:
         await ro_pool.close()
 
     # Unknown `--to` in plan_upgrade raises MigrationError cleanly
-    with pytest.raises(pgm.MigrationError, match="Unknown target migration version"):
+    with pytest.raises(pgdm.MigrationError, match="Unknown target migration version"):
         await pgm_exec.plan_upgrade(
             pg_db,
-            pgm.discover_migrations(migs_dir),
+            pgdm.discover_migrations(migs_dir),
             schema=pg_db.schema,
             to="19990101_aaaaaa",
         )

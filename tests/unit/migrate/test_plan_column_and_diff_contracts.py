@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 from pgdorm.enums import DefaultPrivilegeObject, Privilege
 from pgdorm.migrate._plan import OperationDependency
 from pgdorm.migrate.enums import DependencyState, GrantTargetKind
@@ -32,8 +32,8 @@ def _col(
     default_sql: str | None = None,
     generated_expr: str | None = None,
     generated_stored: bool = False,
-) -> pgm.ColumnSnapshot:
-    return pgm.ColumnSnapshot(
+) -> pgdm.ColumnSnapshot:
+    return pgdm.ColumnSnapshot(
         name=name,
         pg_type=pg_type,
         nullable=nullable,
@@ -47,11 +47,11 @@ def _col(
 
 def _tbl(
     name: str,
-    *cols: pgm.ColumnSnapshot,
+    *cols: pgdm.ColumnSnapshot,
     schema: str = "public",
     type_seeds: tuple[tuple[str, str], ...] = (),
-) -> pgm.TableSnapshot:
-    return pgm.TableSnapshot(
+) -> pgdm.TableSnapshot:
+    return pgdm.TableSnapshot(
         name=name,
         schema=schema,
         columns=(_col(f"{name}_id", "bigint", nullable=False, primary_key=True), *cols),
@@ -72,8 +72,8 @@ def _tbl(
         pytest.param(
             _col("req", "text", nullable=False),
             False,
-            ((pgm.HazardLevel.BREAKING, "add_not_null_without_default", "app.item"),),
-            pgm.HazardLevel.BREAKING,
+            ((pgdm.HazardLevel.BREAKING, "add_not_null_without_default", "app.item"),),
+            pgdm.HazardLevel.BREAKING,
             True,
             id="existing-not-null-no-default",
         ),
@@ -81,7 +81,7 @@ def _tbl(
             _col("req", "text", nullable=False),
             True,
             (),
-            pgm.HazardLevel.SAFE,
+            pgdm.HazardLevel.SAFE,
             False,
             id="new-table-not-null-no-default",
         ),
@@ -89,23 +89,23 @@ def _tbl(
             _col("req_def", "text", nullable=False, default_sql="'ok'"),
             False,
             (),
-            pgm.HazardLevel.SAFE,
+            pgdm.HazardLevel.SAFE,
             True,
             id="existing-not-null-immutable-default",
         ),
         pytest.param(
             _col("ts_vol", "timestamptz", nullable=False, default_sql="clock_timestamp()"),
             False,
-            ((pgm.HazardLevel.BREAKING, "volatile_column_default_rewrite", "app.item"),),
-            pgm.HazardLevel.BREAKING,
+            ((pgdm.HazardLevel.BREAKING, "volatile_column_default_rewrite", "app.item"),),
+            pgdm.HazardLevel.BREAKING,
             True,
             id="existing-volatile-default",
         ),
         pytest.param(
             _col("seq_id", "bigint", nullable=False, identity=True),
             False,
-            ((pgm.HazardLevel.BREAKING, "add_identity_column_rewrite", "app.item"),),
-            pgm.HazardLevel.BREAKING,
+            ((pgdm.HazardLevel.BREAKING, "add_identity_column_rewrite", "app.item"),),
+            pgdm.HazardLevel.BREAKING,
             True,
             id="existing-identity-rewrite",
         ),
@@ -118,8 +118,8 @@ def _tbl(
                 generated_stored=True,
             ),
             False,
-            ((pgm.HazardLevel.BREAKING, "stored_generated_column_rewrite", "app.item"),),
-            pgm.HazardLevel.BREAKING,
+            ((pgdm.HazardLevel.BREAKING, "stored_generated_column_rewrite", "app.item"),),
+            pgdm.HazardLevel.BREAKING,
             True,
             id="existing-stored-generated-rewrite",
         ),
@@ -133,37 +133,37 @@ def _tbl(
             ),
             False,
             (),
-            pgm.HazardLevel.SAFE,
+            pgdm.HazardLevel.SAFE,
             True,
             id="existing-virtual-generated-safe",
         ),
         pytest.param(
             _col("c" * 64, "text", nullable=True),
             False,
-            ((pgm.HazardLevel.BREAKING, "identifier_too_long", "app.item"),),
-            pgm.HazardLevel.SAFE,
+            ((pgdm.HazardLevel.BREAKING, "identifier_too_long", "app.item"),),
+            pgdm.HazardLevel.SAFE,
             True,
             id="long-ident-excluded-from-step-hazard",
         ),
     ],
 )
 def test_add_column_hazard_severity_table_and_step_contracts(
-    column: pgm.ColumnSnapshot,
+    column: pgdm.ColumnSnapshot,
     is_new_table: bool,
-    expected_hazards: tuple[tuple[pgm.HazardLevel, str, str], ...],
-    expected_step_hazard: pgm.HazardLevel,
+    expected_hazards: tuple[tuple[pgdm.HazardLevel, str, str], ...],
+    expected_step_hazard: pgdm.HazardLevel,
     expected_retry: bool,
 ) -> None:
-    op = pgm.AddColumn(table="app.item", column=column)
+    op = pgdm.AddColumn(table="app.item", column=column)
     hazards = op.hazards(is_new_table=is_new_table)
     assert tuple((h.level, h.code, h.table) for h in hazards) == expected_hazards
 
-    ops: tuple[pgm.MigrationOp, ...] = (
-        (pgm.CreateTable(table=_tbl("item", schema="app")), op) if is_new_table else (op,)
+    ops: tuple[pgdm.MigrationOp, ...] = (
+        (pgdm.CreateTable(table=_tbl("item", schema="app")), op) if is_new_table else (op,)
     )
-    plan = pgm.compile_plan(ops, schema="app", online=True)
+    plan = pgdm.compile_plan(ops, schema="app", online=True)
     step = plan.steps[-1]
-    assert step.lock_mode is pgm.LockMode.ACCESS_EXCLUSIVE
+    assert step.lock_mode is pgdm.LockMode.ACCESS_EXCLUSIVE
     assert step.hazard_level is expected_step_hazard
     assert step.retry_on_lock_timeout is expected_retry
     assert step.target_table == "app.item"
@@ -181,15 +181,15 @@ def test_add_column_hazard_severity_table_and_step_contracts(
     ),
     [
         pytest.param(
-            pgm.DropColumn(table="app.item", column="legacy"),
+            pgdm.DropColumn(table="app.item", column="legacy"),
             True,
             False,
-            ((pgm.HazardLevel.DESTRUCTIVE, "drop_column", "app.item"),),
+            ((pgdm.HazardLevel.DESTRUCTIVE, "drop_column", "app.item"),),
             (
                 (
                     "drop_column",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.DESTRUCTIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.DESTRUCTIVE,
                     True,
                     False,
                     "DROP COLUMN IF EXISTS legacy",
@@ -198,7 +198,7 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             id="drop-column",
         ),
         pytest.param(
-            pgm.AlterColumnType(
+            pgdm.AlterColumnType(
                 table="app.item", column="code", old_type="varchar(16)", new_type="text"
             ),
             True,
@@ -207,8 +207,8 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             (
                 (
                     "alter_column_type",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     True,
                     False,
                     "ALTER COLUMN code TYPE TEXT",
@@ -217,7 +217,7 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             id="alter-type-safe-widening",
         ),
         pytest.param(
-            pgm.AlterColumnType(
+            pgdm.AlterColumnType(
                 table="app.item",
                 column="qty",
                 old_type="bigint",
@@ -226,12 +226,12 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             ),
             True,
             False,
-            ((pgm.HazardLevel.DESTRUCTIVE, "alter_column_type_rewrite", "app.item"),),
+            ((pgdm.HazardLevel.DESTRUCTIVE, "alter_column_type_rewrite", "app.item"),),
             (
                 (
                     "alter_column_type",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.DESTRUCTIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.DESTRUCTIVE,
                     True,
                     False,
                     "USING qty::integer",
@@ -240,7 +240,7 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             id="alter-type-rewrite-using",
         ),
         pytest.param(
-            pgm.AlterColumnExpression(
+            pgdm.AlterColumnExpression(
                 table="app.item", column="gross", new_expr="qty * 2", stored=False
             ),
             True,
@@ -249,8 +249,8 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             (
                 (
                     "alter_column_expression",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     True,
                     False,
                     "SET EXPRESSION AS (qty * 2)",
@@ -259,17 +259,17 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             id="alter-expr-virtual",
         ),
         pytest.param(
-            pgm.AlterColumnExpression(
+            pgdm.AlterColumnExpression(
                 table="app.item", column="gross", new_expr="qty * 3", stored=True
             ),
             True,
             False,
-            ((pgm.HazardLevel.BREAKING, "stored_generated_column_rewrite", "app.item"),),
+            ((pgdm.HazardLevel.BREAKING, "stored_generated_column_rewrite", "app.item"),),
             (
                 (
                     "alter_column_expression",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.BREAKING,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.BREAKING,
                     True,
                     False,
                     "SET EXPRESSION AS (qty * 3)",
@@ -278,15 +278,15 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             id="alter-expr-stored",
         ),
         pytest.param(
-            pgm.SetColumnDefault(table="app.item", column="qty", default_sql="0"),
+            pgdm.SetColumnDefault(table="app.item", column="qty", default_sql="0"),
             True,
             False,
             (),
             (
                 (
                     "set_column_default",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     True,
                     False,
                     "SET DEFAULT 0",
@@ -295,15 +295,15 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             id="set-default-existing",
         ),
         pytest.param(
-            pgm.SetColumnDefault(table="app.item", column="qty", default_sql="0"),
+            pgdm.SetColumnDefault(table="app.item", column="qty", default_sql="0"),
             True,
             True,
             (),
             (
                 (
                     "set_column_default",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     False,
                     False,
                     "SET DEFAULT 0",
@@ -312,15 +312,15 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             id="set-default-new-table",
         ),
         pytest.param(
-            pgm.DropColumnDefault(table="app.item", column="qty"),
+            pgdm.DropColumnDefault(table="app.item", column="qty"),
             True,
             False,
             (),
             (
                 (
                     "drop_column_default",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     True,
                     False,
                     "DROP DEFAULT",
@@ -329,23 +329,23 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             id="drop-default-existing",
         ),
         pytest.param(
-            pgm.SetNotNull(table="app.item", column="qty", constraint_name="nn_item_qty"),
+            pgdm.SetNotNull(table="app.item", column="qty", constraint_name="nn_item_qty"),
             True,
             False,
             (),
             (
                 (
                     "set_not_null",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     True,
                     False,
                     "ADD CONSTRAINT nn_item_qty NOT NULL qty NOT VALID",
                 ),
                 (
                     "validate_constraint",
-                    pgm.LockMode.SHARE_UPDATE_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     False,
                     True,
                     "VALIDATE CONSTRAINT nn_item_qty",
@@ -354,15 +354,15 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             id="set-not-null-online-two-phase",
         ),
         pytest.param(
-            pgm.SetNotNull(table="app.item", column="qty", constraint_name="n" * 64),
+            pgdm.SetNotNull(table="app.item", column="qty", constraint_name="n" * 64),
             False,
             False,
-            ((pgm.HazardLevel.BREAKING, "identifier_too_long", "app.item"),),
+            ((pgdm.HazardLevel.BREAKING, "identifier_too_long", "app.item"),),
             (
                 (
                     "set_not_null",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     False,
                     False,
                     "SET NOT NULL",
@@ -371,15 +371,15 @@ def test_add_column_hazard_severity_table_and_step_contracts(
             id="set-not-null-offline-long-name",
         ),
         pytest.param(
-            pgm.DropNotNull(table="app.item", column="qty"),
+            pgdm.DropNotNull(table="app.item", column="qty"),
             True,
             False,
             (),
             (
                 (
                     "drop_not_null",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     True,
                     False,
                     "DROP NOT NULL",
@@ -390,19 +390,19 @@ def test_add_column_hazard_severity_table_and_step_contracts(
     ],
 )
 def test_column_ops_hazards_locks_and_steps(
-    op: pgm.MigrationOp,
+    op: pgdm.MigrationOp,
     online: bool,
     is_new_table: bool,
-    expected_hazards: tuple[tuple[pgm.HazardLevel, str, str], ...],
-    expected_steps: tuple[tuple[str, pgm.LockMode, pgm.HazardLevel, bool, bool, str], ...],
+    expected_hazards: tuple[tuple[pgdm.HazardLevel, str, str], ...],
+    expected_steps: tuple[tuple[str, pgdm.LockMode, pgdm.HazardLevel, bool, bool, str], ...],
 ) -> None:
     assert tuple((h.level, h.code, h.table) for h in op.hazards(is_new_table=is_new_table)) == (
         expected_hazards
     )
-    ops: tuple[pgm.MigrationOp, ...] = (
-        (pgm.CreateTable(table=_tbl("item", schema="app")), op) if is_new_table else (op,)
+    ops: tuple[pgdm.MigrationOp, ...] = (
+        (pgdm.CreateTable(table=_tbl("item", schema="app")), op) if is_new_table else (op,)
     )
-    plan = pgm.compile_plan(ops, schema="app", online=online)
+    plan = pgdm.compile_plan(ops, schema="app", online=online)
     emitted = plan.steps[1:] if is_new_table else plan.steps
     assert len(emitted) == len(expected_steps)
     for step, (kind, lock, h_lvl, retry, sep_tx, sql_frag) in zip(
@@ -420,7 +420,7 @@ def test_column_ops_hazards_locks_and_steps(
 def test_column_ops_dependency_provides_and_requires() -> None:
     known = {"app.item": {"qty", "price", "gross"}}
     gen_col = _col("gross", "bigint", generated_expr="qty * price + gross")
-    add_gen = pgm.AddColumn(table="app.item", column=gen_col)
+    add_gen = pgdm.AddColumn(table="app.item", column=gen_col)
     assert add_gen.provides("app") == frozenset({_dep("col", "app", "item", "gross")})
     assert add_gen.requires("app", known_cols_by_table=known) == frozenset(
         {
@@ -433,11 +433,11 @@ def test_column_ops_dependency_provides_and_requires() -> None:
         }
     )
 
-    cur_snap = pgm.SchemaSnapshot(
+    cur_snap = pgdm.SchemaSnapshot(
         schema="app",
         tables={"item": _tbl("item", _col("qty", "bigint"), gen_col, schema="app")},
     )
-    drop_gen = pgm.DropColumn(table="app.item", column="gross")
+    drop_gen = pgdm.DropColumn(table="app.item", column="gross")
     assert drop_gen.provides("app", current=cur_snap) == frozenset(
         {
             _dep("col", "app", "item", "gross", DependencyState.ABSENT),
@@ -452,7 +452,7 @@ def test_column_ops_dependency_provides_and_requires() -> None:
         }
     )
 
-    alter_ty = pgm.AlterColumnType(table="app.item", column="qty", new_type="bigint")
+    alter_ty = pgdm.AlterColumnType(table="app.item", column="qty", new_type="bigint")
     assert alter_ty.provides("app") == frozenset({_dep("col_type", "app", "item", "qty")})
     assert alter_ty.requires("app", known_cols_by_table=known) == frozenset(
         {
@@ -461,7 +461,7 @@ def test_column_ops_dependency_provides_and_requires() -> None:
         }
     )
 
-    alter_expr = pgm.AlterColumnExpression(table="app.item", column="gross", new_expr="qty * 4")
+    alter_expr = pgdm.AlterColumnExpression(table="app.item", column="gross", new_expr="qty * 4")
     assert alter_expr.requires("app", known_cols_by_table=known) == frozenset(
         {
             _dep("table", "app", "item"),
@@ -470,11 +470,11 @@ def test_column_ops_dependency_provides_and_requires() -> None:
         }
     )
 
-    drop_def = pgm.DropColumnDefault(table="app.item", column="qty")
+    drop_def = pgdm.DropColumnDefault(table="app.item", column="qty")
     assert drop_def.provides("app") == frozenset(
         {_dep("default", "app", "item", "qty", DependencyState.ABSENT)}
     )
-    set_nn = pgm.SetNotNull(table="app.item", column="qty")
+    set_nn = pgdm.SetNotNull(table="app.item", column="qty")
     assert set_nn.requires("app", known_cols_by_table=known) == frozenset(
         {_dep("table", "app", "item"), _dep("col", "app", "item", "qty")}
     )
@@ -516,13 +516,13 @@ def test_column_ops_dependency_provides_and_requires() -> None:
     ],
 )
 def test_detect_potential_renames_strict_matching_and_dedup(
-    dropped: tuple[pgm.ColumnSnapshot, ...],
-    added: tuple[pgm.ColumnSnapshot, ...],
+    dropped: tuple[pgdm.ColumnSnapshot, ...],
+    added: tuple[pgdm.ColumnSnapshot, ...],
     expected: tuple[tuple[str, str, str], ...],
 ) -> None:
-    cur = pgm.SchemaSnapshot(schema="public", tables={"item": _tbl("item", *dropped)})
-    des = pgm.SchemaSnapshot(schema="public", tables={"item": _tbl("item", *added)})
-    assert pgm.detect_potential_renames(cur, des) == expected
+    cur = pgdm.SchemaSnapshot(schema="public", tables={"item": _tbl("item", *dropped)})
+    des = pgdm.SchemaSnapshot(schema="public", tables={"item": _tbl("item", *added)})
+    assert pgdm.detect_potential_renames(cur, des) == expected
 
 
 @pytest.mark.parametrize(
@@ -561,7 +561,7 @@ def test_diff_grants_table_schema_qualification_for_grant_and_revoke(
     expected_table: str,
     expected_sql: str,
 ) -> None:
-    grant = pgm.GrantSnapshot(
+    grant = pgdm.GrantSnapshot(
         role="app_user",
         target_kind=GrantTargetKind.TABLE,
         schema=grant_schema,
@@ -570,28 +570,28 @@ def test_diff_grants_table_schema_qualification_for_grant_and_revoke(
     )
     tbl_key = f"{grant_schema}.{table_name}" if grant_schema != default_schema else table_name
     base_tables = {tbl_key: _tbl(table_name, schema=grant_schema)}
-    cur = pgm.SchemaSnapshot(schema=default_schema, schemas=(default_schema,), tables=base_tables)
+    cur = pgdm.SchemaSnapshot(schema=default_schema, schemas=(default_schema,), tables=base_tables)
     des = replace(cur, grants=(grant,))
 
-    grant_ops = pgm.diff_snapshots(cur, des)
+    grant_ops = pgdm.diff_snapshots(cur, des)
     assert grant_ops == (
-        pgm.GrantTable(table=expected_table, role="app_user", privileges=(Privilege.SELECT,)),
+        pgdm.GrantTable(table=expected_table, role="app_user", privileges=(Privilege.SELECT,)),
     )
-    plan = pgm.compile_plan(grant_ops, schema=default_schema)
+    plan = pgdm.compile_plan(grant_ops, schema=default_schema)
     assert plan.steps[0].sql == expected_sql
 
-    revoke_ops = pgm.diff_snapshots(des, cur)
+    revoke_ops = pgdm.diff_snapshots(des, cur)
     assert revoke_ops == (
-        pgm.RevokeTable(table=expected_table, role="app_user", privileges=(Privilege.SELECT,)),
+        pgdm.RevokeTable(table=expected_table, role="app_user", privileges=(Privilege.SELECT,)),
     )
-    revoke_plan = pgm.compile_plan(revoke_ops, schema=default_schema)
+    revoke_plan = pgdm.compile_plan(revoke_ops, schema=default_schema)
     assert revoke_plan.steps[0].sql == expected_sql.replace("GRANT", "REVOKE").replace(
         " TO ", " FROM "
     )
 
 
 def test_diff_grants_emits_all_target_kinds_and_detect_drift_disambiguates_schemas() -> None:
-    rec = pgm.SchemaSnapshot(
+    rec = pgdm.SchemaSnapshot(
         schema="core",
         schemas=("core", "desk"),
         tables={
@@ -608,10 +608,10 @@ def test_diff_grants_emits_all_target_kinds_and_detect_drift_disambiguates_schem
                 "solo_type", _col("code"), schema="core", type_seeds=(("1", "s"),)
             ),
         },
-        roles=(pgm.RoleSnapshot(name="app_user"),),
+        roles=(pgdm.RoleSnapshot(name="app_user"),),
         extensions=("pg_trgm",),
     )
-    live = pgm.SchemaSnapshot(
+    live = pgdm.SchemaSnapshot(
         schema="core",
         schemas=("core", "desk"),
         tables={
@@ -627,7 +627,7 @@ def test_diff_grants_emits_all_target_kinds_and_detect_drift_disambiguates_schem
         roles=(),
         extensions=(),
     )
-    report = pgm.detect_drift(rec, live)
+    report = pgdm.detect_drift(rec, live)
     by_pair = {(it.kind, it.table): it.detail for it in report.items}
     assert ("add_column", "core.item") in by_pair
     assert ("add_column", "solo") in by_pair
@@ -643,25 +643,25 @@ def test_diff_grants_emits_all_target_kinds_and_detect_drift_disambiguates_schem
     all_kinds_des = replace(
         rec,
         grants=(
-            pgm.GrantSnapshot(
+            pgdm.GrantSnapshot(
                 role="app_user",
                 target_kind=GrantTargetKind.SCHEMA,
                 schema="core",
                 privileges=(Privilege.USAGE,),
             ),
-            pgm.GrantSnapshot(
+            pgdm.GrantSnapshot(
                 role="app_user",
                 target_kind=GrantTargetKind.SEQUENCES,
                 schema="core",
                 privileges=(Privilege.USAGE,),
             ),
-            pgm.GrantSnapshot(
+            pgdm.GrantSnapshot(
                 role="app_user",
                 target_kind=GrantTargetKind.DEFAULT_TABLES,
                 schema="core",
                 privileges=(Privilege.SELECT,),
             ),
-            pgm.GrantSnapshot(
+            pgdm.GrantSnapshot(
                 role="app_user",
                 target_kind=GrantTargetKind.DEFAULT_SEQUENCES,
                 schema="core",
@@ -669,18 +669,18 @@ def test_diff_grants_emits_all_target_kinds_and_detect_drift_disambiguates_schem
             ),
         ),
     )
-    ops = pgm.diff_snapshots(rec, all_kinds_des)
+    ops = pgdm.diff_snapshots(rec, all_kinds_des)
     assert set(ops) == {
-        pgm.GrantSchema(schema="core", role="app_user", privileges=(Privilege.USAGE,)),
-        pgm.GrantSchemaSequences(schema="core", role="app_user", privileges=(Privilege.USAGE,)),
-        pgm.AlterDefaultPrivileges(
+        pgdm.GrantSchema(schema="core", role="app_user", privileges=(Privilege.USAGE,)),
+        pgdm.GrantSchemaSequences(schema="core", role="app_user", privileges=(Privilege.USAGE,)),
+        pgdm.AlterDefaultPrivileges(
             schema="core",
             role="app_user",
             object_kind=DefaultPrivilegeObject.TABLES,
             privileges=(Privilege.SELECT,),
             revoke=False,
         ),
-        pgm.AlterDefaultPrivileges(
+        pgdm.AlterDefaultPrivileges(
             schema="core",
             role="app_user",
             object_kind=DefaultPrivilegeObject.SEQUENCES,

@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
     Booking,
@@ -62,7 +62,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
 
     async with dorm_seeded.pool.trace() as tr_inc:
         loaded = await dorm_seeded.pool.all(
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .include(Room, alias="rooms", order_by=(Room.number.asc(),))
             .include(Booking, alias="bookings", order_by=(Booking.booking_id.asc(),))
             .where(Dormitory.code.in_any(["LIS", "OPO"]))
@@ -77,7 +77,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
 
     # Filtered child include + empty-parent result
     f_loaded = await dorm_seeded.pool.all(
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .include(Room, alias="floor1", where=Room.floor == 1)
         .where(Dormitory.dormitory_id == lis.dormitory_id)
         .into(DormWithFloor1)
@@ -85,7 +85,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
     assert len(f_loaded[0].floor1) == 4
 
     empty = await dorm_seeded.pool.all(
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .include(Room, alias="rooms")
         .include(Booking, alias="bookings")
         .where(Dormitory.code == "NONE")
@@ -95,14 +95,14 @@ async def test_include_single_rtt_empty_and_explain_helpers(
 
     # QueryTrace.format_report() + ExplainPlan error / backward-scan / Delete structure checks
     async with dorm_seeded.pool.trace() as tr_rep:
-        await dorm_seeded.pool.all(pg.select(Dormitory).order_by(Dormitory.dormitory_id.desc()))
+        await dorm_seeded.pool.all(pgd.select(Dormitory).order_by(Dormitory.dormitory_id.desc()))
     report_txt = tr_rep.format_report()
     assert "pgdorm Trace" in report_txt
     assert "Flush 1" in report_txt
 
     plan_desc = await dorm_seeded.pool.explain(
-        pg.select(Dormitory).order_by(Dormitory.dormitory_id.desc()),
-        pg.ExplainOptions(disable_seqscan=True),
+        pgd.select(Dormitory).order_by(Dormitory.dormitory_id.desc()),
+        pgd.ExplainOptions(disable_seqscan=True),
     )
     assert plan_desc.total_cost >= 0.0
     assert len(plan_desc.node_types) >= 1
@@ -111,7 +111,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
         plan_desc.assert_uses_index("nonexistent_idx_xyz")
 
     plan_seq = await dorm_seeded.pool.explain(
-        pg.select(Dormitory), pg.ExplainOptions(disable_seqscan=False)
+        pgd.select(Dormitory), pgd.ExplainOptions(disable_seqscan=False)
     )
     with pytest.raises(AssertionError, match="Unexpected Seq Scan"):
         plan_seq.assert_no_seq_scan()
@@ -119,7 +119,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
     # Relational 1:N GuestReview + GuestReviewTag loaded in 1 RTT + Delete plan structure
     _seeded_dorm, _seeded_rooms, guests = await seed_lisbon(dorm_db)
     review = await dorm_db.one(
-        pg.insert(GuestReview)
+        pgd.insert(GuestReview)
         .values(
             GuestReview(
                 guest_id=guests[0].guest_id,
@@ -131,7 +131,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
         .returning(GuestReview)
     )
     await dorm_db.execute(
-        pg.insert_many(
+        pgd.insert_many(
             GuestReviewTag,
             [
                 GuestReviewTag(guest_review_id=review.guest_review_id, tag="spa"),
@@ -141,7 +141,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
     )
     async with dorm_db.trace() as tr_tags:
         tagged = await dorm_db.all(
-            pg.select(GuestReview)
+            pgd.select(GuestReview)
             .include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
             .where(GuestReview.guest_review_id == review.guest_review_id)
             .into(ReviewWithTags)
@@ -150,7 +150,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
     assert [t.tag for t in tagged[0].tags] == ["mud", "spa"]
 
     plan_del = await dorm_db.explain(
-        pg.delete(Dormitory).where(Dormitory.dormitory_id == -999),
-        pg.ExplainOptions(disable_seqscan=True),
+        pgd.delete(Dormitory).where(Dormitory.dormitory_id == -999),
+        pgd.ExplainOptions(disable_seqscan=True),
     )
     assert "(Delete)" in plan_del.format_structure()

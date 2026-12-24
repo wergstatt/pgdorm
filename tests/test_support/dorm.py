@@ -5,7 +5,7 @@ through test-only hacks in `examples/schema.py` or a local micro-schema; see AGE
 "Dormitory first". Local tables are allowed only inside `with pytest.raises(...)`.
 """
 
-import pgdorm as pg
+import pgdorm as pgd
 from schema import (
     ACT1_TABLES,
     ACT2_TABLES,
@@ -71,15 +71,15 @@ from schema import (
 )
 
 # Every Dormitory table; `create_dorm_schema` also adds the partitions inserts route into.
-DORM_CORE_TABLES: tuple[pg.AnyTable, ...] = ALL_TABLES
+DORM_CORE_TABLES: tuple[pgd.AnyTable, ...] = ALL_TABLES
 
-TYPE_DORM_TABLES: tuple[pg.AnyTable, ...] = tuple(
+TYPE_DORM_TABLES: tuple[pgd.AnyTable, ...] = tuple(
     t for t in DORM_CORE_TABLES if t.__pg_is_type_table__
 )
 
 # Child-before-parent deletion order so `reset_dorm_tables` clears all rows in 1 RTT
 # without touching static `TypeTable` seeds.
-MUTABLE_DORM_TABLES: tuple[type[pg.Table], ...] = (
+MUTABLE_DORM_TABLES: tuple[type[pgd.Table], ...] = (
     MudBath,
     Bath,
     TrunkShower,

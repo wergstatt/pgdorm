@@ -21,10 +21,10 @@ Both methods check `target`'s schema at compile time for a non-partial B-tree in
 
 <!-- dorm:code asof_and_knn_joins#query_asof_and_knn -->
 ```python title="examples/asof_and_knn_joins.py · query_asof_and_knn" hl_lines="30 33 46 57"
-async def query_asof_and_knn(pool: pg.Pool) -> None:
+async def query_asof_and_knn(pool: pgd.Pool) -> None:
     # 1. asof_join: latest tariff effective at or before Booking.created_at (1 B-tree seek).
     asof_q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .asof_join(
             TariffQuote,
             by=(Booking.dormitory_id, TariffQuote.dormitory_id),
@@ -35,7 +35,7 @@ async def query_asof_and_knn(pool: pg.Pool) -> None:
     )
     # 2. knn_join(k=2): 2 closest quotes in either direction (+1h=130.00 and -2h=110.00).
     knn_q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .knn_join(
             TariffQuote,
             by=(Booking.dormitory_id, TariffQuote.dormitory_id),
@@ -57,14 +57,14 @@ async def query_asof_and_knn(pool: pg.Pool) -> None:
 
     # 3. Missing composite index (dormitory_id, effective_at) fails loudly at query build.
     try:
-        pg.compile(
-            pg.select(Booking).asof_join(
+        pgd.compile(
+            pgd.select(Booking).asof_join(
                 UnindexedQuote,
                 by=(Booking.dormitory_id, UnindexedQuote.dormitory_id),
                 on_at=(Booking.created_at, UnindexedQuote.effective_at),
             )
         )
-    except pg.JoinLintError as exc:
+    except pgd.JoinLintError as exc:
         print(f"missing_index_blocked={type(exc).__name__}")
         # => missing_index_blocked=JoinLintError
 
@@ -139,7 +139,7 @@ LEFT JOIN LATERAL (
 | :--- | :--- | :--- | :--- |
 | `.asof_join(T, by=..., on_at=...)` | `LEFT JOIN LATERAL (SELECT ... ORDER BY at DESC LIMIT 1)` | `(*eq_cols, at)` | 1 B-tree seek (`O(log N)`), zero sort |
 | `.knn_join(T, by=..., on_at=..., k=K)` | `LEFT JOIN LATERAL ((<= LIMIT K) UNION ALL (> LIMIT K) ORDER BY _pgdorm_dist LIMIT K)` | `(*eq_cols, at)` | 2 B-tree seeks (`O(K log N)`), tiny `2K`-row merge |
-| Missing composite index | Raises `JoinLintError` at compile time | Add `pg.Index(cls.key, cls.at)` or `.allow_seq_scan(reason=...)` | Prevents accidental `O(N × M)` scans |
+| Missing composite index | Raises `JoinLintError` at compile time | Add `pgd.Index(cls.key, cls.at)` or `.allow_seq_scan(reason=...)` | Prevents accidental `O(N × M)` scans |
 
 <!-- dorm:nav -->
 ---

@@ -3,44 +3,44 @@
 import asyncio
 from datetime import date
 
-import pgdorm as pg
+import pgdorm as pgd
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Region
 
 SCHEMA = "ex_hierarchy_regions_cte"
 
 
-async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
+async def seed_european_regions(pool: pgd.Pool) -> dict[str, Region]:
     # Build the self-referential Europe -> Iberia -> Portugal/Spain region tree.
     europe = await pool.one(
-        pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
+        pgd.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
     )
     iberia = await pool.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="IBER", name="Iberia", parent_region_id=europe.region_id))
         .returning(Region)
     )
     portugal = await pool.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="PT", name="Portugal", parent_region_id=iberia.region_id))
         .returning(Region)
     )
     spain = await pool.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="ES", name="Spain", parent_region_id=iberia.region_id))
         .returning(Region)
     )
     lisbon = await pool.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="PT-LIS", name="Lisbon Coast", parent_region_id=portugal.region_id))
         .returning(Region)
     )
     madrid = await pool.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="ES-MAD", name="Madrid", parent_region_id=spain.region_id))
         .returning(Region)
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Dormitory,
             [
                 Dormitory(
@@ -74,52 +74,52 @@ async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
     }
 
 
-async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]) -> None:
+async def traverse_regions_and_set_ops(pool: pgd.Pool, regions: dict[str, Region]) -> None:
     # 1. Typed self-join via `Region.alias("parent")` lists each region with its direct parent.
     parent = Region.alias("parent")
     direct_q = (
-        pg.select(Region)
+        pgd.select(Region)
         .left_join(parent, via=Region.parent_region_id)
         .columns(Region.code, parent.code)
         .order_by(Region.region_id.asc())
     )
 
     # 2. WITH RECURSIVE + SEARCH DEPTH FIRST + CYCLE protection (100% typed ORM).
-    region_tree = pg.recursive_cte(
+    region_tree = pgd.recursive_cte(
         "region_tree",
-        base=pg.select(Region)
+        base=pgd.select(Region)
         .columns(Region.region_id, Region.code, Region.name, Region.parent_region_id)
         .where(Region.parent_region_id.is_null()),
         step=lambda self_ref: (
-            pg.select(Region)
+            pgd.select(Region)
             .columns(Region.region_id, Region.code, Region.name, Region.parent_region_id)
             .join_cte(self_ref, Region.parent_region_id, self_ref[Region.region_id])
         ),
         columns=("region_id", "code", "name", "parent_region_id"),
-        search=pg.SearchClause(
-            order=pg.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col"
+        search=pgd.SearchClause(
+            order=pgd.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col"
         ),
-        cycle=pg.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path"),
+        cycle=pgd.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path"),
     )
-    depth = pg.func("cardinality", region_tree.cycle_path, returns=int).alias("depth")
-    tree_q = pg.with_(
+    depth = pgd.func("cardinality", region_tree.cycle_path, returns=int).alias("depth")
+    tree_q = pgd.with_(
         region_tree,
         query=(
-            pg.select(region_tree)
+            pgd.select(region_tree)
             .columns(region_tree[Region.code], region_tree.cycle_flag, depth)
             .order_by(region_tree.search_col.asc())
         ),
     )
 
     # 3. Set operations (EXCEPT & UNION ALL) with automatic parameter renumbering.
-    all_regions = pg.select(Region).columns(Region.code)
-    hosted_regions = pg.select(Dormitory).join(Region, require_using=True).columns(Region.code)
-    empty_q = pg.except_(all_regions, hosted_regions).order_by(Region.code.asc())
-    capitals_q = pg.union_all(
-        pg.select(Region)
+    all_regions = pgd.select(Region).columns(Region.code)
+    hosted_regions = pgd.select(Dormitory).join(Region, require_using=True).columns(Region.code)
+    empty_q = pgd.except_(all_regions, hosted_regions).order_by(Region.code.asc())
+    capitals_q = pgd.union_all(
+        pgd.select(Region)
         .columns(Region.name)
         .where(Region.region_id == regions["PT-LIS"].region_id),
-        pg.select(Region)
+        pgd.select(Region)
         .columns(Region.name)
         .where(Region.region_id == regions["ES-MAD"].region_id),
     ).order_by(Region.name.asc())
@@ -141,17 +141,17 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
     # => flagship hubs: ['Lisbon Coast', 'Madrid']
 
 
-async def setup(pool: pg.Pool) -> dict[str, Region]:
+async def setup(pool: pgd.Pool) -> dict[str, Region]:
     await pool.create_all(*ACT1_TABLES)
     return await seed_european_regions(pool)
 
 
-async def run(pool: pg.Pool, regions: dict[str, Region]) -> None:
+async def run(pool: pgd.Pool, regions: dict[str, Region]) -> None:
     await traverse_regions_and_set_ops(pool, regions)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

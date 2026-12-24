@@ -41,10 +41,10 @@ Tables first. `pgdorm` describes tables as Python classes (`Dormitory`, `Room`, 
 
 <!-- dorm:code hello_dorm#open_dormitory -->
 ```python title="examples/hello_dorm.py · open_dormitory" hl_lines="19"
-async def open_dormitory(pool: pg.Pool) -> Dormitory:
+async def open_dormitory(pool: pgd.Pool) -> Dormitory:
     # Insert the flagship Lisbon dormitory and hydrate the created row via RETURNING.
     dorm = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS",
@@ -67,17 +67,17 @@ async def open_dormitory(pool: pg.Pool) -> Dormitory:
 **What just happened**
 
 - `create_all(*ACT1_TABLES)` created every Act I table **in dependency order** (dormitories before rooms, rooms before guests) and seeded the lookup tables such as `species_type` with their fixed values. Running it twice is harmless.
-- `pg.insert(Dormitory).values(Dormitory(...))` builds the `INSERT` from a typed object. Misspell a column and your editor complains before PostgreSQL ever sees it.
+- `pgd.insert(Dormitory).values(Dormitory(...))` builds the `INSERT` from a typed object. Misspell a column and your editor complains before PostgreSQL ever sees it.
 - We never set `check_in`, yet the output says `15:00`. That's the column default from the schema, handed back by `.returning(Dormitory)`.
 
 ## 2. Check Jumbo in
 
 <!-- dorm:code hello_dorm#check_in -->
 ```python title="examples/hello_dorm.py · check_in" hl_lines="20"
-async def check_in(pool: pg.Pool) -> Guest:
+async def check_in(pool: pgd.Pool) -> Guest:
     # Check in a savanna elephant guest; PostgreSQL populates defaults and VIRTUAL full_name.
     jumbo = await pool.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(
             Guest(
                 email="jumbo@savanna.org",
@@ -108,11 +108,11 @@ async def check_in(pool: pg.Pool) -> Guest:
 
 <!-- dorm:code hello_dorm#look_up -->
 ```python title="examples/hello_dorm.py · look_up" hl_lines="9"
-async def look_up(pool: pg.Pool, guest_id: int) -> None:
+async def look_up(pool: pgd.Pool, guest_id: int) -> None:
     # Pipeline two guest lookups (one hit, one miss) in a single round trip.
     async with pool.pipeline() as pipe:
-        h_found = pipe.add(pg.select(Guest).where(Guest.guest_id == guest_id))
-        h_missing = pipe.add(pg.select(Guest).where(Guest.email == "ghost@tundra.org"))
+        h_found = pipe.add(pgd.select(Guest).where(Guest.guest_id == guest_id))
+        h_missing = pipe.add(pgd.select(Guest).where(Guest.email == "ghost@tundra.org"))
     found = h_found.one()
     missing = next(iter(h_missing.all()), None)
     print(f"lookup: found={found.first_name}, missing={missing}")
@@ -123,16 +123,16 @@ async def look_up(pool: pg.Pool, guest_id: int) -> None:
 **What just happened**
 
 - `.where(Guest.guest_id == guest_id)` is ordinary Python comparison syntax that compiles into a parameterised `WHERE "guest_id" = $1`. Values travel separately from the SQL text, so there's no string concatenation and no SQL injection.
-- `pool.pipeline()` batches both `SELECT` queries into one round trip; `h_found.one()` enforces "exactly one row" (raising `pg.NoResultError` when nothing matches), while `next(iter(h_missing.all()), None)` handles an expected miss. Outside a pipeline, `pool.one_or_none(...)` returns `Guest | None` directly.
+- `pool.pipeline()` batches both `SELECT` queries into one round trip; `h_found.one()` enforces "exactly one row" (raising `pgd.NoResultError` when nothing matches), while `next(iter(h_missing.all()), None)` handles an expected miss. Outside a pipeline, `pool.one_or_none(...)` returns `Guest | None` directly.
 
 ## 4. Upgrade, then check out
 
 <!-- dorm:code hello_dorm#upgrade_and_check_out -->
 ```python title="examples/hello_dorm.py · upgrade_and_check_out" hl_lines="13 17"
-async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
+async def upgrade_and_check_out(pool: pgd.Pool, guest_id: int) -> None:
     # Upgrade loyalty tier and peanut points with RETURNING, then delete the checked-out guest.
     upgraded = await pool.one(
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(loyalty_tier_type_id=LoyaltyTier.SILVER, peanut_points=500)
         .where(Guest.guest_id == guest_id)
         .returning(Guest)
@@ -143,7 +143,7 @@ async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
     )
     # => upgraded Jumbo Kalahari: SILVER, 500 pts
 
-    deleted = await pool.execute(pg.delete(Guest).where(Guest.guest_id == guest_id))
+    deleted = await pool.execute(pgd.delete(Guest).where(Guest.guest_id == guest_id))
     print(f"checked out {deleted} guest")
     # => checked out 1 guest
 ```
@@ -151,7 +151,7 @@ async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
 
 **What just happened**
 
-- `pg.update(Guest).set(...)` names exactly the columns to change; everything else stays untouched.
+- `pgd.update(Guest).set(...)` names exactly the columns to change; everything else stays untouched.
 - `pool.execute(...)` returns how many rows were affected, which is handy for "did that actually delete anything?" checks.
 - Both statements carry a `.where(...)`. Try leaving it out in the next chapter and watch `pgdorm` refuse to run it.
 

@@ -20,23 +20,23 @@ _FAKE_DOC = REPO_ROOT / "docs" / "guide" / "_sample.md"
 
 def test_accepts_real_public_apis_and_documented_forbidden_examples() -> None:
     text = (
-        "Use `pg.select`, `pg.cte`, `pgm.Migration`, `pool.one()`, `tx.pipeline()`, "
-        "and `.allow_full_table(reason=...)`. Never call `pg.raw(...)` or `pool.query_raw()`."
+        "Use `pgd.select`, `pgd.cte`, `pgdm.Migration`, `pool.one()`, `tx.pipeline()`, "
+        "and `.allow_full_table(reason=...)`. Never call `pgd.raw(...)` or `pool.query_raw()`."
     )
     assert check_prose_api_names(_FAKE_DOC, text) == []
 
 
 def test_flags_unknown_prose_apis() -> None:
     text = (
-        "Call `pg.write_cte`, `pool.first()`, `pg.set_telemetry`, "
-        "`pgm.MigrationGhost`, and `.allow_unfiltered()`."
+        "Call `pgd.write_cte`, `pool.first()`, `pgd.set_telemetry`, "
+        "`pgdm.MigrationGhost`, and `.allow_unfiltered()`."
     )
     errors = check_prose_api_names(_FAKE_DOC, text)
     joined = "\n".join(errors)
-    assert "`pg.write_cte`" in joined
+    assert "`pgd.write_cte`" in joined
     assert "`pool.first`" in joined
-    assert "`pg.set_telemetry`" in joined
-    assert "`pgm.MigrationGhost`" in joined
+    assert "`pgd.set_telemetry`" in joined
+    assert "`pgdm.MigrationGhost`" in joined
     assert "`.allow_unfiltered`" in joined
 
 
@@ -70,22 +70,22 @@ def test_checks_orm_class_methods_and_kwargs() -> None:
 
 def test_checks_module_testing_and_instance_call_kwargs() -> None:
     good = (
-        "Use `pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE, "
-        "options=pg.FkOptions(auto_index=True))`, "
-        "`pg.col(unique=pg.enums.UniqueNulls.DISTINCT)`, "
-        "`pgm.MigrationApp(SCHEMA, policy=pgm.MigrationPolicy())`, "
-        "`pool.explain(q, pg.ExplainOptions(disable_seqscan=True))`, "
-        "`pool.transaction(pg.TxOptions(local_settings={}))`, "
-        "`tx.explain(q, pg.ExplainOptions(analyze=True))`, "
-        "`pipe.stage(StageTbl, rows, pg.StageOptions(index_on=(StageTbl.email,), analyze=True))`, "
+        "Use `pgd.fk(Guest, on_delete=pgd.enums.OnDelete.CASCADE, "
+        "options=pgd.FkOptions(auto_index=True))`, "
+        "`pgd.col(unique=pgd.enums.UniqueNulls.DISTINCT)`, "
+        "`pgdm.MigrationApp(SCHEMA, policy=pgdm.MigrationPolicy())`, "
+        "`pool.explain(q, pgd.ExplainOptions(disable_seqscan=True))`, "
+        "`pool.transaction(pgd.TxOptions(local_settings={}))`, "
+        "`tx.explain(q, pgd.ExplainOptions(analyze=True))`, "
+        "`pipe.stage(StageTbl, rows, pgd.StageOptions(index_on=(StageTbl.email,), analyze=True))`, "
         "`sql_coverage(SqlCoverageConfig(exact_counts=True))`, and "
         "`SqlCoverageRecorder(SqlCoverageConfig(sources=('pgdorm.migrate',)))`."
     )
     assert check_prose_api_names(_FAKE_DOC, good) == []
 
     bad = (
-        "Bad: `pg.fk(Guest, auto_index=True)`, `pg.col(nulls=pg.enums.UniqueNulls.DISTINCT)`, "
-        "`pgm.MigrationApp(SCHEMA, lock_timeout='2s')`, "
+        "Bad: `pgd.fk(Guest, auto_index=True)`, `pgd.col(nulls=pgd.enums.UniqueNulls.DISTINCT)`, "
+        "`pgdm.MigrationApp(SCHEMA, lock_timeout='2s')`, "
         "`pool.explain(q, disable_seqscan=True)`, `pool.transaction(local_settings={})`, "
         "`tx.explain(q, disable_seqscan=True)`, `pipe.stage(StageTbl, rows, index_on=())`, "
         "`pgdorm.testing.assert_sql_cov(rep, bogus=1)`, "
@@ -95,11 +95,11 @@ def test_checks_module_testing_and_instance_call_kwargs() -> None:
     joined = "\n".join(errors)
     for expected in (
         "`auto_index=`",
-        "`pg.fk(...)`",
+        "`pgd.fk(...)`",
         "`nulls=`",
-        "`pg.col(...)`",
+        "`pgd.col(...)`",
         "`lock_timeout=`",
-        "`pgm.MigrationApp(...)`",
+        "`pgdm.MigrationApp(...)`",
         "`disable_seqscan=`",
         "`pool.explain(...)`",
         "`local_settings=`",

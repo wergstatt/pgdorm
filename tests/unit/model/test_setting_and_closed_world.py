@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.model import Setting, validate_schema_set
 from tests.test_support.dorm import (
     BookingChannelType,
@@ -35,64 +35,64 @@ def test_closed_world_fk_forbids_managed_table_referencing_read_only() -> None:
     assert any(fk.ref_table == "pg_namespace" for fk in PgType.__pg_resolved_fks__)
 
     # Permanent managed Table -> read_only=True via inline pg.fk(...) is rejected
-    with pytest.raises(pg.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
+    with pytest.raises(pgd.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
 
-        class BadInlineRoFk(pg.Table, schema="public"):
-            bad_inline_ro_fk_id: pg.Col[int] = pg.pk()
-            door_event_id: pg.Col[int] = pg.fk(
-                DoorEventDefault.door_event_id, on_delete=pg.enums.OnDelete.RESTRICT
+        class BadInlineRoFk(pgd.Table, schema="public"):
+            bad_inline_ro_fk_id: pgd.Col[int] = pgd.pk()
+            door_event_id: pgd.Col[int] = pgd.fk(
+                DoorEventDefault.door_event_id, on_delete=pgd.enums.OnDelete.RESTRICT
             )
 
     # Permanent managed Table -> read_only=True via table-level pg.ForeignKey(...) is rejected
-    with pytest.raises(pg.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
+    with pytest.raises(pgd.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
 
-        class BadTableRoFk(pg.Table, schema="public"):
-            bad_table_ro_fk_id: pg.Col[int] = pg.pk()
-            door_event_id: pg.Col[int]
+        class BadTableRoFk(pgd.Table, schema="public"):
+            bad_table_ro_fk_id: pgd.Col[int] = pgd.pk()
+            door_event_id: pgd.Col[int]
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey(
+                    pgd.ForeignKey(
                         (cls.door_event_id,),
                         (DoorEventDefault.door_event_id,),
-                        on_delete=pg.enums.OnDelete.RESTRICT,
+                        on_delete=pgd.enums.OnDelete.RESTRICT,
                     ),
                 )
 
 
 def test_logical_fk_validation_naming_indexes_and_zero_ddl_fk() -> None:
     # Reject managed (non-read_only) target immediately
-    with pytest.raises(pg.SchemaLintError, match=r"only for `read_only=True` external tables"):
-        pg.logical_fk(Region)
-    with pytest.raises(pg.SchemaLintError, match=r"only for `read_only=True` external tables"):
-        pg.logical_fk(Region.region_id)
+    with pytest.raises(pgd.SchemaLintError, match=r"only for `read_only=True` external tables"):
+        pgd.logical_fk(Region)
+    with pytest.raises(pgd.SchemaLintError, match=r"only for `read_only=True` external tables"):
+        pgd.logical_fk(Region.region_id)
 
     # Reject wrong column names (must match <ref_table>_<ref_col> or <role>_<expected>)
-    with pytest.raises(pg.SchemaLintError, match=r"must be named 'auth_user_id'"):
+    with pytest.raises(pgd.SchemaLintError, match=r"must be named 'auth_user_id'"):
 
-        class BadLogicalFkShortName(pg.Table, schema="public"):
-            bad_logical_fk_short_name_id: pg.Col[int] = pg.pk()
-            user_id: pg.Col[int] = pg.logical_fk(AuthUser)
+        class BadLogicalFkShortName(pgd.Table, schema="public"):
+            bad_logical_fk_short_name_id: pgd.Col[int] = pgd.pk()
+            user_id: pgd.Col[int] = pgd.logical_fk(AuthUser)
 
-    with pytest.raises(pg.SchemaLintError, match=r"must be named 'auth_user_code'"):
+    with pytest.raises(pgd.SchemaLintError, match=r"must be named 'auth_user_code'"):
 
-        class BadLogicalFkCodeName(pg.Table, schema="public"):
-            bad_logical_fk_code_name_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.logical_fk(AuthUser.code)
+        class BadLogicalFkCodeName(pgd.Table, schema="public"):
+            bad_logical_fk_code_name_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.logical_fk(AuthUser.code)
 
-    with pytest.raises(pg.SchemaLintError, match=r"must be named 'legacy_customer_id'"):
+    with pytest.raises(pgd.SchemaLintError, match=r"must be named 'legacy_customer_id'"):
 
-        class BadLogicalFkPrefixedName(pg.Table, schema="public"):
-            bad_logical_fk_prefixed_name_id: pg.Col[int] = pg.pk()
-            customer_id: pg.Col[int] = pg.logical_fk(LegacyCustomer)
+        class BadLogicalFkPrefixedName(pgd.Table, schema="public"):
+            bad_logical_fk_prefixed_name_id: pgd.Col[int] = pgd.pk()
+            customer_id: pgd.Col[int] = pgd.logical_fk(LegacyCustomer)
 
     # Reject pg_type mismatch against external column
-    with pytest.raises(pg.SchemaLintError, match="does not match referenced column"):
+    with pytest.raises(pgd.SchemaLintError, match="does not match referenced column"):
 
-        class BadLogicalFkWidth(pg.Table, schema="public"):
-            bad_logical_fk_width_id: pg.Col[int] = pg.pk()
-            auth_user_id: pg.Col[pg.Int4] = pg.logical_fk(AuthUser)
+        class BadLogicalFkWidth(pgd.Table, schema="public"):
+            bad_logical_fk_width_id: pgd.Col[int] = pgd.pk()
+            auth_user_id: pgd.Col[pgd.Int4] = pgd.logical_fk(AuthUser)
 
     # Physical FKs stay strictly closed-world; logical FKs live on __pg_logical_fks__
     assert {fk.ref_table for fk in ExternalOrder.__pg_resolved_fks__} == {
@@ -136,7 +136,7 @@ def test_logical_fk_validation_naming_indexes_and_zero_ddl_fk() -> None:
 
     # index_name() exposes logical FK auto-indexes
     assert (
-        pg.index_name(ExternalOrder, ExternalOrder.auth_user_id)
+        pgd.index_name(ExternalOrder, ExternalOrder.auth_user_id)
         == idx_by_cols[(("auth_user_id",), None)]
     )
 
@@ -149,244 +149,246 @@ def test_logical_fk_validation_naming_indexes_and_zero_ddl_fk() -> None:
     # STI variants propagate deduplicated logical_fk metadata onto the STI root for joins
     assert len(ExternalEvent.__pg_logical_fks__) == 1
     assert ExternalEvent.__pg_logical_fks__[0].columns == ("auth_user_id",)
-    sti_join_sql = pg.compile(pg.select(ExternalEvent).join(AuthUser)).sql
+    sti_join_sql = pgd.compile(pgd.select(ExternalEvent).join(AuthUser)).sql
     assert "JOIN auth.auth_user" in sti_join_sql
     assert "external_event.auth_user_id = auth_user.id" in sti_join_sql
 
 
 def test_fk_pg_type_mismatch_rejected() -> None:
     # Inline pg.fk int4 -> int8
-    with pytest.raises(pg.SchemaLintError, match="does not match referenced column"):
+    with pytest.raises(pgd.SchemaLintError, match="does not match referenced column"):
 
-        class BadFkIntWidth(pg.Table, schema="public"):
-            bad_fk_int_width_id: pg.Col[int] = pg.pk()
-            region_id: pg.Col[pg.Int4] = pg.fk(Region, on_delete=pg.enums.OnDelete.RESTRICT)
+        class BadFkIntWidth(pgd.Table, schema="public"):
+            bad_fk_int_width_id: pgd.Col[int] = pgd.pk()
+            region_id: pgd.Col[pgd.Int4] = pgd.fk(Region, on_delete=pgd.enums.OnDelete.RESTRICT)
 
     # Inline pg.fk text -> varchar(32)
-    with pytest.raises(pg.SchemaLintError, match="does not match referenced column"):
+    with pytest.raises(pgd.SchemaLintError, match="does not match referenced column"):
 
-        class BadFkTextVsVarchar(pg.Table, schema="public"):
-            bad_fk_text_vs_varchar_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.fk(Region.code, on_delete=pg.enums.OnDelete.RESTRICT)
+        class BadFkTextVsVarchar(pgd.Table, schema="public"):
+            bad_fk_text_vs_varchar_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.fk(Region.code, on_delete=pgd.enums.OnDelete.RESTRICT)
 
     # Explicit TypeTable FK int width mismatch (int8 vs int4)
-    with pytest.raises(pg.SchemaLintError, match="does not match referenced column"):
+    with pytest.raises(pgd.SchemaLintError, match="does not match referenced column"):
 
-        class BadTypeTableFkWidth(pg.Table, schema="public"):
-            bad_type_table_fk_width_id: pg.Col[int] = pg.pk()
-            species_type_id: pg.Col[Annotated[SpeciesType, pg.BigInt]] = pg.fk(
-                SpeciesType, on_delete=pg.enums.OnDelete.RESTRICT
+        class BadTypeTableFkWidth(pgd.Table, schema="public"):
+            bad_type_table_fk_width_id: pgd.Col[int] = pgd.pk()
+            species_type_id: pgd.Col[Annotated[SpeciesType, pgd.BigInt]] = pgd.fk(
+                SpeciesType, on_delete=pgd.enums.OnDelete.RESTRICT
             )
 
     # Table-level pg.ForeignKey mismatch
-    with pytest.raises(pg.SchemaLintError, match="does not match referenced column"):
+    with pytest.raises(pgd.SchemaLintError, match="does not match referenced column"):
 
-        class BadTableFkCol(pg.Table, schema="public"):
-            bad_table_fk_col_id: pg.Col[int] = pg.pk()
-            region_id: pg.Col[pg.Int4]
+        class BadTableFkCol(pgd.Table, schema="public"):
+            bad_table_fk_col_id: pgd.Col[int] = pgd.pk()
+            region_id: pgd.Col[pgd.Int4]
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey(
+                    pgd.ForeignKey(
                         (cls.region_id,),
                         (Region.region_id,),
-                        on_delete=pg.enums.OnDelete.RESTRICT,
+                        on_delete=pgd.enums.OnDelete.RESTRICT,
                     ),
                 )
 
     # Self-FK mismatch (int4 referencing int8 PK)
-    with pytest.raises(pg.SchemaLintError, match="does not match referenced column"):
+    with pytest.raises(pgd.SchemaLintError, match="does not match referenced column"):
 
-        class BadSelfFkCol(pg.Table, schema="public"):
-            bad_self_fk_col_id: pg.Col[int] = pg.pk()
-            parent_bad_self_fk_col_id: pg.Col[pg.Int4 | None] = pg.self_fk(
-                on_delete=pg.enums.OnDelete.SET_NULL, default=None
+        class BadSelfFkCol(pgd.Table, schema="public"):
+            bad_self_fk_col_id: pgd.Col[int] = pgd.pk()
+            parent_bad_self_fk_col_id: pgd.Col[pgd.Int4 | None] = pgd.self_fk(
+                on_delete=pgd.enums.OnDelete.SET_NULL, default=None
             )
 
 
 def test_temporal_unique_requires_range_trailing_column() -> None:
-    with pytest.raises(pg.SchemaLintError, match="PostgreSQL range type"):
+    with pytest.raises(pgd.SchemaLintError, match="PostgreSQL range type"):
 
-        class BadTemporalCol(pg.Table, schema="public"):
-            bad_temporal_col_id: pg.Col[int] = pg.pk()
-            room_id: pg.Col[int]
-            stay_on: pg.Col[date]
+        class BadTemporalCol(pgd.Table, schema="public"):
+            bad_temporal_col_id: pgd.Col[int] = pgd.pk()
+            room_id: pgd.Col[int]
+            stay_on: pgd.Col[date]
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.TemporalUnique(cls.room_id, cls.stay_on),)
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.TemporalUnique(cls.room_id, cls.stay_on),)
 
 
-def _sti_root_ns(pk_col: str, disc_cls: type[pg.TypeTable], disc_ann: object) -> dict[str, object]:
+def _sti_root_ns(pk_col: str, disc_cls: type[pgd.TypeTable], disc_ann: object) -> dict[str, object]:
     disc_col = f"{disc_cls.__pg_table__}_id"
     return {
-        "__annotations__": {pk_col: pg.Col[int], disc_col: disc_ann},
-        pk_col: pg.pk(),
-        disc_col: pg.discriminator(disc_cls),
+        "__annotations__": {pk_col: pgd.Col[int], disc_col: disc_ann},
+        pk_col: pgd.pk(),
+        disc_col: pgd.discriminator(disc_cls),
     }
 
 
 def test_sti_variant_rejects_unsupported_constraints_and_column_attributes() -> None:
     # STI variant TemporalUnique
-    with pytest.raises(pg.SchemaLintError, match="cannot declare TemporalUnique"):
+    with pytest.raises(pgd.SchemaLintError, match="cannot declare TemporalUnique"):
         type(
             "StiTempVar",
             (
                 type(
                     "StiTempRoot",
-                    (pg.Table,),
-                    _sti_root_ns("sti_temp_root_id", TaskKindType, pg.Col[TaskKindType]),
+                    (pgd.Table,),
+                    _sti_root_ns("sti_temp_root_id", TaskKindType, pgd.Col[TaskKindType]),
                     schema="public",
                 ),
             ),
             {
-                "__annotations__": {"room_id": pg.Col[int], "during": pg.Col[pg.Range[date]]},
+                "__annotations__": {"room_id": pgd.Col[int], "during": pgd.Col[pgd.Range[date]]},
                 "__constraints__": classmethod(
-                    lambda cls: (pg.TemporalUnique(cls.room_id, cls.during),)
+                    lambda cls: (pgd.TemporalUnique(cls.room_id, cls.during),)
                 ),
             },
             variant=TaskKindType.CLEANING,
         )
 
     # STI variant PartitionBy
-    with pytest.raises(pg.SchemaLintError, match="cannot declare PartitionBy"):
+    with pytest.raises(pgd.SchemaLintError, match="cannot declare PartitionBy"):
         type(
             "StiPartVar",
             (
                 type(
                     "StiPartRoot",
-                    (pg.Table,),
-                    _sti_root_ns("sti_part_root_id", TaskKindType, pg.Col[TaskKindType]),
+                    (pgd.Table,),
+                    _sti_root_ns("sti_part_root_id", TaskKindType, pgd.Col[TaskKindType]),
                     schema="public",
                 ),
             ),
             {
-                "__annotations__": {"bucket": pg.Col[int]},
-                "__constraints__": classmethod(lambda cls: (pg.PartitionBy.hash(cls.bucket),)),
+                "__annotations__": {"bucket": pgd.Col[int]},
+                "__constraints__": classmethod(lambda cls: (pgd.PartitionBy.hash(cls.bucket),)),
             },
             variant=TaskKindType.CLEANING,
         )
 
     # STI variant pg.generated()
-    with pytest.raises(pg.SchemaLintError, match=r"cannot use pg\.generated"):
+    with pytest.raises(pgd.SchemaLintError, match=r"cannot use pg\.generated"):
         type(
             "StiGenVar",
             (
                 type(
                     "StiGenRoot",
-                    (pg.Table,),
-                    _sti_root_ns("sti_gen_root_id", TaskKindType, pg.Col[TaskKindType]),
+                    (pgd.Table,),
+                    _sti_root_ns("sti_gen_root_id", TaskKindType, pgd.Col[TaskKindType]),
                     schema="public",
                 ),
             ),
             {
-                "__annotations__": {"raw_val": pg.Col[str], "derived": pg.Col[str]},
-                "derived": pg.generated(),
-                "__generated__": classmethod(lambda cls: (pg.Generated(cls.derived, cls.raw_val),)),
+                "__annotations__": {"raw_val": pgd.Col[str], "derived": pgd.Col[str]},
+                "derived": pgd.generated(),
+                "__generated__": classmethod(
+                    lambda cls: (pgd.Generated(cls.derived, cls.raw_val),)
+                ),
             },
             variant=TaskKindType.CLEANING,
         )
 
     # STI variant pg.created_at() / stamp
-    with pytest.raises(pg.SchemaLintError, match=r"cannot use pg\.created_at"):
+    with pytest.raises(pgd.SchemaLintError, match=r"cannot use pg\.created_at"):
         type(
             "StiStampVar",
             (
                 type(
                     "StiStampRoot",
-                    (pg.Table,),
-                    _sti_root_ns("sti_stamp_root_id", TaskKindType, pg.Col[TaskKindType]),
+                    (pgd.Table,),
+                    _sti_root_ns("sti_stamp_root_id", TaskKindType, pgd.Col[TaskKindType]),
                     schema="public",
                 ),
             ),
             {
-                "__annotations__": {"stamped_at": pg.Col[datetime]},
-                "stamped_at": pg.created_at(),
+                "__annotations__": {"stamped_at": pgd.Col[datetime]},
+                "stamped_at": pgd.created_at(),
             },
             variant=TaskKindType.CLEANING,
         )
 
     # STI variant server-side default_sql
-    with pytest.raises(pg.SchemaLintError, match="cannot declare server-side SQL default"):
+    with pytest.raises(pgd.SchemaLintError, match="cannot declare server-side SQL default"):
         type(
             "StiDefSqlVar",
             (
                 type(
                     "StiDefSqlRoot",
-                    (pg.Table,),
-                    _sti_root_ns("sti_def_sql_root_id", TaskKindType, pg.Col[TaskKindType]),
+                    (pgd.Table,),
+                    _sti_root_ns("sti_def_sql_root_id", TaskKindType, pgd.Col[TaskKindType]),
                     schema="public",
                 ),
             ),
             {
-                "__annotations__": {"logged_at": pg.Col[datetime]},
-                "logged_at": pg.col(default=pg.now()),
+                "__annotations__": {"logged_at": pgd.Col[datetime]},
+                "logged_at": pgd.col(default=pgd.now()),
             },
             variant=TaskKindType.CLEANING,
         )
 
     # STI variant conflicting secret=
-    with pytest.raises(pg.SchemaLintError, match="conflicting secret="):
+    with pytest.raises(pgd.SchemaLintError, match="conflicting secret="):
         (
             type(
                 "StiSecA",
                 (
                     sec_root := type(
                         "StiSecRoot",
-                        (pg.Table,),
+                        (pgd.Table,),
                         _sti_root_ns(
-                            "sti_sec_root_id", BookingChannelType, pg.Col[BookingChannelType]
+                            "sti_sec_root_id", BookingChannelType, pgd.Col[BookingChannelType]
                         ),
                         schema="public",
                     ),
                 ),
-                {"__annotations__": {"token": pg.Col[str]}, "token": pg.col(secret=True)},
+                {"__annotations__": {"token": pgd.Col[str]}, "token": pgd.col(secret=True)},
                 variant=BookingChannelType.DIRECT,
             ),
             type(
                 "StiSecB",
                 (sec_root,),
-                {"__annotations__": {"token": pg.Col[str]}},
+                {"__annotations__": {"token": pgd.Col[str]}},
                 variant=BookingChannelType.HERD_OTA,
             ),
         )
 
     # STI variant conflicting index=
-    with pytest.raises(pg.SchemaLintError, match="conflicting index="):
+    with pytest.raises(pgd.SchemaLintError, match="conflicting index="):
         (
             type(
                 "StiIdxA",
                 (
                     idx_root := type(
                         "StiIdxRoot",
-                        (pg.Table,),
+                        (pgd.Table,),
                         _sti_root_ns(
-                            "sti_idx_root_id", BookingChannelType, pg.Col[BookingChannelType]
+                            "sti_idx_root_id", BookingChannelType, pgd.Col[BookingChannelType]
                         ),
                         schema="public",
                     ),
                 ),
-                {"__annotations__": {"tag_code": pg.Col[str]}, "tag_code": pg.col(index=True)},
+                {"__annotations__": {"tag_code": pgd.Col[str]}, "tag_code": pgd.col(index=True)},
                 variant=BookingChannelType.DIRECT,
             ),
             type(
                 "StiIdxB",
                 (idx_root,),
-                {"__annotations__": {"tag_code": pg.Col[str]}},
+                {"__annotations__": {"tag_code": pgd.Col[str]}},
                 variant=BookingChannelType.HERD_OTA,
             ),
         )
 
 
 def test_setting_descriptor_validation_encode_and_current() -> None:
-    s_str = pg.setting("app.tenant", str)
-    s_int = pg.setting("app.dormitory_id", int)
-    s_bool = pg.setting("app.debug_mode", bool)
-    s_uuid = pg.setting("app.request_id", UUID)
-    s_dec = pg.setting("app.tax_rate", Decimal)
-    s_enum = pg.setting("app.species", SpeciesType)
-    s_builtin = pg.setting("statement_timeout", str)
+    s_str = pgd.setting("app.tenant", str)
+    s_int = pgd.setting("app.dormitory_id", int)
+    s_bool = pgd.setting("app.debug_mode", bool)
+    s_uuid = pgd.setting("app.request_id", UUID)
+    s_dec = pgd.setting("app.tax_rate", Decimal)
+    s_enum = pgd.setting("app.species", SpeciesType)
+    s_builtin = pgd.setting("statement_timeout", str)
 
     assert isinstance(s_str, Setting)
     assert s_str.pg_type == "text"
@@ -427,8 +429,8 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
 
     # Invalid GUC names
     for bad_name in ("", "   ", "1app.x", "app..x", ".app", "app.", "app.x; DROP TABLE"):
-        with pytest.raises(pg.SchemaLintError, match="Invalid PostgreSQL GUC setting name"):
-            pg.setting(bad_name, str)
+        with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL GUC setting name"):
+            pgd.setting(bad_name, str)
 
     # Unsupported value_type
     with pytest.raises(TypeError, match="requires a supported Python type"):
@@ -437,14 +439,14 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
         Setting(name="app.bad", value_type=float)
 
     # `.current()` SQL & DDL compilation (defaults to empty_as_null=True for pooler RESET safety)
-    c_str = pg.compile(pg.select_expr(s_str.current()))
+    c_str = pgd.compile(pgd.select_expr(s_str.current()))
     assert c_str.sql == "SELECT nullif(current_setting($1, $2), $3)"
-    c_str_raw = pg.compile(pg.select_expr(s_str.current(empty_as_null=False)))
+    c_str_raw = pgd.compile(pgd.select_expr(s_str.current(empty_as_null=False)))
     assert c_str_raw.sql == "SELECT current_setting($1, $2)"
 
-    c_int = pg.compile(pg.select_expr(s_int.current()))
+    c_int = pgd.compile(pgd.select_expr(s_int.current()))
     assert c_int.sql == "SELECT cast(nullif(current_setting($1, $2), $3) AS BIGINT)"
-    c_int_raw = pg.compile(pg.select_expr(s_int.current(empty_as_null=False)))
+    c_int_raw = pgd.compile(pgd.select_expr(s_int.current(empty_as_null=False)))
     assert c_int_raw.sql == "SELECT cast(current_setting($1, $2) AS BIGINT)"
     assert "nullif" not in c_int_raw.sql
 
@@ -459,7 +461,7 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
         == "cast(nullif(current_setting('app.dormitory_id', TRUE), '') AS BIGINT)"
     )
 
-    c_enum = pg.compile(pg.select_expr(s_enum.current()))
+    c_enum = pgd.compile(pgd.select_expr(s_enum.current()))
     assert c_enum.sql == "SELECT cast(nullif(current_setting($1, $2), $3) AS INTEGER)"
 
     # Passing Setting directly into SQL expressions raises a crisp TypeError hinting .current().
@@ -470,9 +472,9 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
         lambda: Region.region_id != raw_setting,
         lambda: Region.region_id < raw_setting,
         lambda: (Region.region_id + 1) == raw_setting,
-        lambda: pg.select_expr(raw_setting),
-        lambda: pg.func("coalesce", raw_setting, 0),
-        lambda: pg.lit(raw_setting),
+        lambda: pgd.select_expr(raw_setting),
+        lambda: pgd.func("coalesce", raw_setting, 0),
+        lambda: pgd.lit(raw_setting),
         lambda: Region.region_id._eq_raw(raw_setting),
         lambda: Region.name.ts_match(raw_setting),
     ):

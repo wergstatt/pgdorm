@@ -24,9 +24,9 @@ Python user code (model/, query/, runtime/)
 
 `pgdorm` sets strong defaults that enforce PostgreSQL best practices without trapping developers. Whenever designing or modifying a feature, walk this ladder in order:
 
-1. **Opinionated Default (99% case):** Zero boilerplate, 1-RTT pipelined execution, constant O(1) SQL shapes (`= ANY($1)`, `UNNEST ... WITH ORDINALITY`), index-enforced joins (`FkOptions(auto_index=True)`), strict 1-to-1 `snake_case` naming, `TypeTable` lookups, single-source `pg.Registry`.
-2. **Explicit, Typed, Lintable Escape Hatch:** When a legitimate use case departs from the default, provide an explicit, typed, auditable opt-out (e.g. `.allow_seq_scan(reason=...)`, `pg.logical_fk(...)`, `read_only=True`, `pg.public_id(server_managed=False)`, `immutable=True`, `pg.select_expr(...)`, `pg.func(...)`, `pg.cast(...)`, `pg.exclude(...)`). Never silently drop guardrails or force brittle workarounds.
-3. **Zero Raw SQL — Extend the Typed AST/IR Instead:** Public raw SQL execution (`query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, `pg.RunSql`) is **strictly forbidden** (AST-enforced). Do not add stringly-typed SQL fragments (`*_sql: str`) to new Python APIs either — model every PG 18/19 construct through typed Python primitives, `pgdorm-ir`, and `pgdorm-compiler` AST builders. If a capability is missing and out of scope, file a GitLab issue.
+1. **Opinionated Default (99% case):** Zero boilerplate, 1-RTT pipelined execution, constant O(1) SQL shapes (`= ANY($1)`, `UNNEST ... WITH ORDINALITY`), index-enforced joins (`FkOptions(auto_index=True)`), strict 1-to-1 `snake_case` naming, `TypeTable` lookups, single-source `pgd.Registry`.
+2. **Explicit, Typed, Lintable Escape Hatch:** When a legitimate use case departs from the default, provide an explicit, typed, auditable opt-out (e.g. `.allow_seq_scan(reason=...)`, `pgd.logical_fk(...)`, `read_only=True`, `pgd.public_id(server_managed=False)`, `immutable=True`, `pgd.select_expr(...)`, `pgd.func(...)`, `pgd.cast(...)`, `pgd.exclude(...)`). Never silently drop guardrails or force brittle workarounds.
+3. **Zero Raw SQL — Extend the Typed AST/IR Instead:** Public raw SQL execution (`query_raw`, `execute_raw`, `pgd.sql`, `pgd.raw`, `pgd.RunSql`) is **strictly forbidden** (AST-enforced). Do not add stringly-typed SQL fragments (`*_sql: str`) to new Python APIs either — model every PG 18/19 construct through typed Python primitives, `pgdorm-ir`, and `pgdorm-compiler` AST builders. If a capability is missing and out of scope, file a GitLab issue.
 
 ---
 

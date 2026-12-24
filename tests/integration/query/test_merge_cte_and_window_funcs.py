@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import TestDB, anything, assert_matches, create, make_factory, ne, unordered
 from tests.test_support.dorm import DoorEvent, Guest, GuestReview, StageGuestFeed
@@ -14,7 +14,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 def _guest_merge_from_feeds(feeds: list[StageGuestFeed]) -> pgt.Merge[Guest, StageGuestFeed]:
     return (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using_rows(feeds)
         .on(Guest.email)
         .when_matched_update(first_name=StageGuestFeed.first_name)
@@ -32,7 +32,7 @@ async def test_merge_on_never_parent_child_bulk_insert_1rtt(dorm_db: TestDB) -> 
         ("ben@dorm.test", "Ben", "Trunk", "Quiet", "Great hay bales", Decimal("8.0")),
         ("cora@dorm.test", "Cora", "Tusk", "Sunny", "Warm morning breeze", Decimal("9.0")),
     ]
-    u = pg.unnest(
+    u = pgd.unnest(
         email=[r[0] for r in batch],
         first_name=[r[1] for r in batch],
         last_name=[r[2] for r in batch],
@@ -40,10 +40,10 @@ async def test_merge_on_never_parent_child_bulk_insert_1rtt(dorm_db: TestDB) -> 
         body=[r[4] for r in batch],
         score=[r[5] for r in batch],
     )
-    inp = pg.cte("input", pg.select(u))
-    ins_parent = pg.cte(
+    inp = pgd.cte("input", pgd.select(u))
+    ins_parent = pgd.cte(
         "ins_parent",
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(inp)
         .on_never()
         .when_not_matched_insert(
@@ -58,12 +58,12 @@ async def test_merge_on_never_parent_child_bulk_insert_1rtt(dorm_db: TestDB) -> 
             inp[GuestReview.score],
         ),
     )
-    stmt = pg.with_(
+    stmt = pgd.with_(
         inp,
         ins_parent,
-        query=pg.insert(GuestReview)
+        query=pgd.insert(GuestReview)
         .from_select(
-            pg.select(ins_parent).columns(
+            pgd.select(ins_parent).columns(
                 ins_parent[Guest.guest_id],
                 ins_parent[GuestReview.title],
                 ins_parent[GuestReview.body],
@@ -85,7 +85,7 @@ async def test_merge_on_never_parent_child_bulk_insert_1rtt(dorm_db: TestDB) -> 
     assert tr.rtts == 1
     assert len(reviews) == 3
 
-    guests_by_id = {g.guest_id: g for g in await dorm_db.all(pg.select(Guest))}
+    guests_by_id = {g.guest_id: g for g in await dorm_db.all(pgd.select(Guest))}
     assert len(guests_by_id) == 3
     linked = sorted((guests_by_id[rv.guest_id].email, rv.title, rv.score) for rv in reviews)
     assert linked == [
@@ -96,22 +96,22 @@ async def test_merge_on_never_parent_child_bulk_insert_1rtt(dorm_db: TestDB) -> 
 
 
 async def test_insert_many_in_writable_cte_1rtt(dorm_db: TestDB) -> None:
-    ins_guests = pg.cte(
+    ins_guests = pgd.cte(
         "ins_guests",
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             make_factory(Guest).build_many([{"first_name": "Ivy"}, {"first_name": "Ollie"}]),
         ).returning(Guest.guest_id, Guest.first_name),
     )
-    stmt = pg.with_(
+    stmt = pgd.with_(
         ins_guests,
-        query=pg.insert(GuestReview)
+        query=pgd.insert(GuestReview)
         .from_select(
-            pg.select(ins_guests).columns(
+            pgd.select(ins_guests).columns(
                 ins_guests[Guest.guest_id],
                 ins_guests[Guest.first_name],
-                pg.lit("welcome review"),
-                pg.lit(Decimal("10.0")),
+                pgd.lit("welcome review"),
+                pgd.lit(Decimal("10.0")),
             ),
             columns=[
                 GuestReview.guest_id,
@@ -128,7 +128,7 @@ async def test_insert_many_in_writable_cte_1rtt(dorm_db: TestDB) -> None:
 
     assert tr.rtts == 1
     assert sorted(title for _, title in created) == ["Ivy", "Ollie"]
-    all_guests = await dorm_db.all(pg.select(Guest))
+    all_guests = await dorm_db.all(pgd.select(Guest))
     assert {g.guest_id for g in all_guests} == {gid for gid, _ in created}
 
 
@@ -144,7 +144,7 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
     )
     rows = await dorm_db.all(
         _guest_merge_from_feeds(feeds).returning(
-            Guest.guest_id, StageGuestFeed.email, pg.merge_action()
+            Guest.guest_id, StageGuestFeed.email, pgd.merge_action()
         )
     )
     assert_matches(
@@ -158,15 +158,15 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
     )
 
     # MERGE using CTE returning target + cte[col] source column across matched & inserted.
-    u = pg.unnest(
+    u = pgd.unnest(
         email=["existing@dorm.test", "third@dorm.test"],
         first_name=["Final", "Third"],
         last_name=["Name", "Guest"],
         note=["matched-note", "inserted-note"],
     )
-    stage_cte = pg.cte("stage_cte", pg.select(u))
+    stage_cte = pgd.cte("stage_cte", pgd.select(u))
     cte_rows = await dorm_db.all(
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(stage_cte)
         .on(Guest.email)
         .when_matched_update(first_name=stage_cte[Guest.first_name])
@@ -175,7 +175,7 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
             first_name=stage_cte[Guest.first_name],
             last_name=stage_cte[Guest.last_name],
         )
-        .returning(Guest.guest_id, stage_cte[u.col("note", str)], pg.merge_action())
+        .returning(Guest.guest_id, stage_cte[u.col("note", str)], pgd.merge_action())
     )
     assert_matches(
         cte_rows,
@@ -188,15 +188,15 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
     )
 
     # Standalone MERGE USING <cte> ON FALSE exercises the on_never SQL coverage probe live.
-    u_never = pg.unnest(
+    u_never = pgd.unnest(
         email=["never1@dorm.test", "never2@dorm.test"],
         first_name=["Nora", "Ned"],
         last_name=["Never", "Never"],
         tag=["t1", "t2"],
     )
-    never_cte = pg.cte("never_stage", pg.select(u_never))
+    never_cte = pgd.cte("never_stage", pgd.select(u_never))
     never_rows = await dorm_db.all(
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(never_cte)
         .on_never()
         .when_not_matched_insert(
@@ -204,7 +204,7 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
             first_name=never_cte[Guest.first_name],
             last_name=never_cte[Guest.last_name],
         )
-        .returning(Guest.guest_id, never_cte[u_never.col("tag", str)], pg.merge_action())
+        .returning(Guest.guest_id, never_cte[u_never.col("tag", str)], pgd.merge_action())
     )
     assert [(tag, act) for _, tag, act in never_rows] == [("t1", "INSERT"), ("t2", "INSERT")]
 
@@ -222,11 +222,11 @@ async def test_percent_rank_and_cume_dist_live(dorm_db: TestDB) -> None:
         guest=guest,
     )
     rows = await dorm_db.all(
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .columns(
             GuestReview.title,
-            pg.percent_rank().over(order_by=[GuestReview.score.asc()]),
-            pg.cume_dist().over(order_by=[GuestReview.score.asc()]),
+            pgd.percent_rank().over(order_by=[GuestReview.score.asc()]),
+            pgd.cume_dist().over(order_by=[GuestReview.score.asc()]),
         )
         .order_by(GuestReview.score.asc(), GuestReview.title.asc())
     )
@@ -243,7 +243,7 @@ async def test_percent_rank_and_cume_dist_live(dorm_db: TestDB) -> None:
 
 async def test_create_partition_if_not_exists_live(dorm_db: TestDB) -> None:
     part_name = f"door_event_2031_{uuid.uuid4().hex[:6]}"
-    bounds = pg.PartitionBounds.range(
+    bounds = pgd.PartitionBounds.range(
         datetime(2031, 1, 1, tzinfo=UTC),
         datetime(2031, 2, 1, tzinfo=UTC),
     )
@@ -255,7 +255,7 @@ async def test_create_partition_if_not_exists_live(dorm_db: TestDB) -> None:
     await dorm_db.create_partition(DoorEvent, name=part_name, bounds=bounds, if_not_exists=True)
 
     # Strict mode raises PostgreSQL 42P07 duplicate_table.
-    with pytest.raises(pg.PostgresError) as exc_info:
+    with pytest.raises(pgd.PostgresError) as exc_info:
         await dorm_db.create_partition(
             DoorEvent, name=part_name, bounds=bounds, if_not_exists=False
         )
@@ -271,11 +271,11 @@ async def test_merge_returning_qualified_overlapping_expressions_live(dorm_db: T
         ]
     )
     stmt = _guest_merge_from_feeds(feeds).returning(
-        pg.merge_action(),
-        pg.func(
-            "concat", Guest.first_name, pg.lit("/"), StageGuestFeed.first_name, returns=str
+        pgd.merge_action(),
+        pgd.func(
+            "concat", Guest.first_name, pgd.lit("/"), StageGuestFeed.first_name, returns=str
         ).alias("name_pair"),
-        pg.func("upper", Guest.email, returns=str).alias("upper_email"),
+        pgd.func("upper", Guest.email, returns=str).alias("upper_email"),
     )
     rows = await dorm_db.all(stmt)
     assert_matches(

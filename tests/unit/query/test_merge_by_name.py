@@ -3,14 +3,14 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import Col
 from tests.test_support.dorm import Guest, Room, StageGuestFeed
 
 
 def test_by_name_matches_explicit_sql_and_shape_hash() -> None:
-    explicit = pg.compile(
-        pg.merge(Guest)
+    explicit = pgd.compile(
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(
@@ -41,8 +41,8 @@ def test_by_name_matches_explicit_sql_and_shape_hash() -> None:
             marketing_opt_in=StageGuestFeed.marketing_opt_in,
         )
     )
-    by_name = pg.compile(
-        pg.merge(Guest)
+    by_name = pgd.compile(
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(by_name=True)
@@ -55,7 +55,7 @@ def test_by_name_matches_explicit_sql_and_shape_hash() -> None:
 def test_by_name_exclude_overrides_and_asymmetric_on() -> None:
     # Asymmetric .on(...) + exclude (Col and str) + explicit Assign / kwarg overrides
     stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on((Guest.email, StageGuestFeed.email))
         .when_matched_update(
@@ -69,21 +69,21 @@ def test_by_name_exclude_overrides_and_asymmetric_on() -> None:
             phone=StageGuestFeed.country,
         )
     )
-    sql = pg.compile(stmt).sql
+    sql = pgd.compile(stmt).sql
     assert "first_name = s.first_name" in sql
     assert "phone = s.country" in sql
     assert "marketing_opt_in" not in sql
 
     # Same-name column explicitly overridden by another source column via Select source
-    alt_src = pg.select(Guest).columns(
+    alt_src = pgd.select(Guest).columns(
         Guest.email,
         Guest.first_name,
         Guest.last_name,
         Guest.country,
         Guest.phone,
     )
-    overridden = pg.compile(
-        pg.merge(Guest)
+    overridden = pgd.compile(
+        pgd.merge(Guest)
         .using(alt_src)
         .on(Guest.email)
         .when_matched_update(by_name=True, country=Guest.phone)
@@ -93,7 +93,7 @@ def test_by_name_exclude_overrides_and_asymmetric_on() -> None:
 
 
 def test_by_name_insert_before_on_and_smart_update_auto_skip() -> None:
-    full_src = pg.select(Guest).columns(
+    full_src = pgd.select(Guest).columns(
         Guest.guest_id,
         Guest.email,
         Guest.first_name,
@@ -102,13 +102,13 @@ def test_by_name_insert_before_on_and_smart_update_auto_skip() -> None:
     )
     # Insert by_name=True works before .on(...)
     ins_first = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(full_src)
         .when_not_matched_insert(by_name=True)
         .on(Guest.email)
         .when_matched_update(by_name=True)
     )
-    sql = pg.compile(ins_first).sql
+    sql = pgd.compile(ins_first).sql
     # Update skips guest_id (PK+identity), email (_on), and created_at (server_managed)
     upd_part = sql.split("WHEN MATCHED THEN")[1]
     assert "guest_id" not in upd_part
@@ -120,8 +120,8 @@ def test_by_name_insert_before_on_and_smart_update_auto_skip() -> None:
 
 def test_by_name_self_merge_and_unnest_rows() -> None:
     # Self-merge skips generated, identity, and server_managed automatically
-    self_sql = pg.compile(
-        pg.merge(Guest)
+    self_sql = pgd.compile(
+        pgd.merge(Guest)
         .using(Guest)
         .on(Guest.email)
         .when_matched_update(by_name=True)
@@ -134,8 +134,8 @@ def test_by_name_self_merge_and_unnest_rows() -> None:
 
     # using_rows omits unset identity/server_managed columns matching UNNEST
     rows = [Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")]
-    unnest_sql = pg.compile(
-        pg.merge(Guest)
+    unnest_sql = pgd.compile(
+        pgd.merge(Guest)
         .using_rows(rows)
         .on(Guest.email)
         .when_matched_update(by_name=True)
@@ -150,9 +150,9 @@ def test_by_name_self_merge_and_unnest_rows() -> None:
 
 def test_by_name_select_sources_all_projections() -> None:
     # 1. AllTableCols on TableSource
-    q_all = pg.select(StageGuestFeed).where(StageGuestFeed.peanut_points > 0)
-    sql_all = pg.compile(
-        pg.merge(Guest)
+    q_all = pgd.select(StageGuestFeed).where(StageGuestFeed.peanut_points > 0)
+    sql_all = pgd.compile(
+        pgd.merge(Guest)
         .using(q_all)
         .on(Guest.email)
         .when_matched_update(by_name=True)
@@ -162,11 +162,11 @@ def test_by_name_select_sources_all_projections() -> None:
     assert "country = s.country" in sql_all
 
     # 2. SelectedCols
-    q_cols = pg.select(StageGuestFeed).columns(
+    q_cols = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email, StageGuestFeed.first_name, StageGuestFeed.last_name
     )
-    sql_cols = pg.compile(
-        pg.merge(Guest)
+    sql_cols = pgd.compile(
+        pgd.merge(Guest)
         .using(q_cols)
         .on(Guest.email)
         .when_matched_update(by_name=True)
@@ -175,14 +175,14 @@ def test_by_name_select_sources_all_projections() -> None:
     assert "INSERT (email, first_name, last_name)" in sql_cols
 
     # 3. SelectedExprs (mix of ColBase, typed aliased Expr, untyped func alias)
-    q_exprs = pg.select(StageGuestFeed).columns(
+    q_exprs = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email,
-        pg.func("upper", StageGuestFeed.first_name).alias("first_name"),
+        pgd.func("upper", StageGuestFeed.first_name).alias("first_name"),
         StageGuestFeed.last_name,
         (StageGuestFeed.peanut_points * 2).alias("peanut_points"),
     )
-    sql_exprs = pg.compile(
-        pg.merge(Guest)
+    sql_exprs = pgd.compile(
+        pgd.merge(Guest)
         .using(q_exprs)
         .on(Guest.email)
         .when_matched_update(by_name=True)
@@ -191,43 +191,45 @@ def test_by_name_select_sources_all_projections() -> None:
     assert "INSERT (email, first_name, last_name, peanut_points)" in sql_exprs
 
     # 4. CTE/scalar Select without .columns(...) fails
-    cte = pg.cte("stage_cte", pg.select(StageGuestFeed))
-    with pytest.raises(pg.QueryBuildError, match=r"needs \.columns"):
-        pg.merge(Guest).using(pg.select(cte)).on(Guest.email).when_not_matched_insert(by_name=True)
+    cte = pgd.cte("stage_cte", pgd.select(StageGuestFeed))
+    with pytest.raises(pgd.QueryBuildError, match=r"needs \.columns"):
+        pgd.merge(Guest).using(pgd.select(cte)).on(Guest.email).when_not_matched_insert(
+            by_name=True
+        )
 
     # 5. Unaliased expression in Select.columns(...) fails
-    q_unaliased = pg.select(StageGuestFeed).columns(
+    q_unaliased = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email, StageGuestFeed.peanut_points * 2
     )
-    with pytest.raises(pg.QueryBuildError, match=r"requires \.alias"):
-        pg.merge(Guest).using(q_unaliased).on(Guest.email).when_not_matched_insert(by_name=True)
+    with pytest.raises(pgd.QueryBuildError, match=r"requires \.alias"):
+        pgd.merge(Guest).using(q_unaliased).on(Guest.email).when_not_matched_insert(by_name=True)
 
     # 6. Duplicate projected column names fail
-    q_dup = pg.select(StageGuestFeed).columns(StageGuestFeed.email, StageGuestFeed.email)
-    with pytest.raises(pg.QueryBuildError, match="Duplicate source column"):
-        pg.merge(Guest).using(q_dup).on(Guest.email).when_not_matched_insert(by_name=True)
+    q_dup = pgd.select(StageGuestFeed).columns(StageGuestFeed.email, StageGuestFeed.email)
+    with pytest.raises(pgd.QueryBuildError, match="Duplicate source column"):
+        pgd.merge(Guest).using(q_dup).on(Guest.email).when_not_matched_insert(by_name=True)
 
 
 def test_by_name_custom_types_and_type_compatibility_guards() -> None:
-    class CustomTarget(pg.Table, schema="public"):
-        custom_target_id: Col[int] = pg.pk()
-        code: Col[str] = pg.col(unique=True)
-        mood: Col[Annotated[str, pg.CustomType(pg_type="mood_enum")]] = pg.col()
-        flag: Col[bool] = pg.col()
-        ext_id: Col[UUID] = pg.col()
-        tags: Col[list[str]] = pg.col()
+    class CustomTarget(pgd.Table, schema="public"):
+        custom_target_id: Col[int] = pgd.pk()
+        code: Col[str] = pgd.col(unique=True)
+        mood: Col[Annotated[str, pgd.CustomType(pg_type="mood_enum")]] = pgd.col()
+        flag: Col[bool] = pgd.col()
+        ext_id: Col[UUID] = pgd.col()
+        tags: Col[list[str]] = pgd.col()
 
-    class MatchingCustomStage(pg.Table, temp=pg.enums.OnCommit.DROP):
-        code: Col[str] = pg.col()
-        mood: Col[Annotated[str, pg.CustomType(pg_type="mood_enum")]] = pg.col()
-        flag: Col[bool] = pg.col()
-        ext_id: Col[UUID] = pg.col()
-        tags: Col[list[str]] = pg.col()
+    class MatchingCustomStage(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+        code: Col[str] = pgd.col()
+        mood: Col[Annotated[str, pgd.CustomType(pg_type="mood_enum")]] = pgd.col()
+        flag: Col[bool] = pgd.col()
+        ext_id: Col[UUID] = pgd.col()
+        tags: Col[list[str]] = pgd.col()
 
     assert (
         "MERGE INTO"
-        in pg.compile(
-            pg.merge(CustomTarget)
+        in pgd.compile(
+            pgd.merge(CustomTarget)
             .using(MatchingCustomStage)
             .on(CustomTarget.code)
             .when_matched_update(by_name=True)
@@ -235,101 +237,105 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
         ).sql
     )
 
-    bad_text_to_int = pg.select(StageGuestFeed).columns(
+    bad_text_to_int = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email,
         StageGuestFeed.first_name,
         StageGuestFeed.last_name,
         StageGuestFeed.first_name.alias("peanut_points"),
     )
-    with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
-        pg.merge(Guest).using(bad_text_to_int).on(Guest.email).when_not_matched_insert(by_name=True)
-
-    bad_bool_to_int = pg.select(StageGuestFeed).columns(
-        StageGuestFeed.email,
-        StageGuestFeed.marketing_opt_in.alias("peanut_points"),
-    )
-    with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
-        pg.merge(Guest).using(bad_bool_to_int).on(Guest.email).when_matched_update(by_name=True)
-
-    class BadCustomStage(pg.Table, temp=pg.enums.OnCommit.DROP):
-        code: Col[str] = pg.col()
-        mood: Col[Annotated[str, pg.CustomType(pg_type="other_enum")]] = pg.col()
-        flag: Col[bool] = pg.col()
-        ext_id: Col[UUID] = pg.col()
-        tags: Col[list[str]] = pg.col()
-
-    with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
-        pg.merge(CustomTarget).using(BadCustomStage).on(CustomTarget.code).when_matched_update(
+    with pytest.raises(pgd.QueryBuildError, match="Incompatible column type"):
+        pgd.merge(Guest).using(bad_text_to_int).on(Guest.email).when_not_matched_insert(
             by_name=True
         )
 
-    bad_array_src = pg.select(Room).columns(
+    bad_bool_to_int = pgd.select(StageGuestFeed).columns(
+        StageGuestFeed.email,
+        StageGuestFeed.marketing_opt_in.alias("peanut_points"),
+    )
+    with pytest.raises(pgd.QueryBuildError, match="Incompatible column type"):
+        pgd.merge(Guest).using(bad_bool_to_int).on(Guest.email).when_matched_update(by_name=True)
+
+    class BadCustomStage(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+        code: Col[str] = pgd.col()
+        mood: Col[Annotated[str, pgd.CustomType(pg_type="other_enum")]] = pgd.col()
+        flag: Col[bool] = pgd.col()
+        ext_id: Col[UUID] = pgd.col()
+        tags: Col[list[str]] = pgd.col()
+
+    with pytest.raises(pgd.QueryBuildError, match="Incompatible column type"):
+        pgd.merge(CustomTarget).using(BadCustomStage).on(CustomTarget.code).when_matched_update(
+            by_name=True
+        )
+
+    bad_array_src = pgd.select(Room).columns(
         Room.dormitory_id,
         Room.number,
-        pg.cast(pg.lit([1, 2]), list[int]).alias("amenities"),
+        pgd.cast(pgd.lit([1, 2]), list[int]).alias("amenities"),
     )
-    with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
-        pg.merge(Room).using(bad_array_src).on(Room.dormitory_id, Room.number).when_matched_update(
+    with pytest.raises(pgd.QueryBuildError, match="Incompatible column type"):
+        pgd.merge(Room).using(bad_array_src).on(Room.dormitory_id, Room.number).when_matched_update(
             by_name=True
         )
 
 
 def test_by_name_error_guards() -> None:
     # 1. Ordering & flag guards
-    with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
-        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
+    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
+        pgd.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             exclude=("country",), first_name=StageGuestFeed.first_name
         )
-    with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
-        pg.merge(Guest).using(StageGuestFeed).when_not_matched_insert(
+    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
+        pgd.merge(Guest).using(StageGuestFeed).when_not_matched_insert(
             exclude=("country",), email=StageGuestFeed.email
         )
-    with pytest.raises(pg.QueryBuildError, match=r"requires \.using"):
-        pg.merge(Guest).when_not_matched_insert(by_name=True)
-    with pytest.raises(pg.QueryBuildError, match=r"requires \.on"):
-        pg.merge(Guest).using(StageGuestFeed).when_matched_update(by_name=True)
-    with pytest.raises(pg.QueryBuildError, match="not a bare str"):
-        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
+    with pytest.raises(pgd.QueryBuildError, match=r"requires \.using"):
+        pgd.merge(Guest).when_not_matched_insert(by_name=True)
+    with pytest.raises(pgd.QueryBuildError, match=r"requires \.on"):
+        pgd.merge(Guest).using(StageGuestFeed).when_matched_update(by_name=True)
+    with pytest.raises(pgd.QueryBuildError, match="not a bare str"):
+        pgd.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             by_name=True, exclude="country"
         )
-    with pytest.raises(pg.QueryBuildError, match="Unknown exclude column"):
-        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
+    with pytest.raises(pgd.QueryBuildError, match="Unknown exclude column"):
+        pgd.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             by_name=True, exclude=("nonexistent",)
         )
 
     # 2. Unmapped source column (typo or generated target)
-    typo_src = pg.select(StageGuestFeed).columns(
+    typo_src = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email, StageGuestFeed.first_name.alias("frst_name")
     )
-    with pytest.raises(pg.QueryBuildError, match="does not match a writable column"):
-        pg.merge(Guest).using(typo_src).on(Guest.email).when_matched_update(by_name=True)
+    with pytest.raises(pgd.QueryBuildError, match="does not match a writable column"):
+        pgd.merge(Guest).using(typo_src).on(Guest.email).when_matched_update(by_name=True)
 
-    gen_hit_src = pg.select(StageGuestFeed).columns(
+    gen_hit_src = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email,
         StageGuestFeed.first_name,
         StageGuestFeed.last_name,
         StageGuestFeed.first_name.alias("full_name"),
     )
-    with pytest.raises(pg.QueryBuildError, match="does not match a writable column"):
-        pg.merge(Guest).using(gen_hit_src).on(Guest.email).when_not_matched_insert(by_name=True)
+    with pytest.raises(pgd.QueryBuildError, match="does not match a writable column"):
+        pgd.merge(Guest).using(gen_hit_src).on(Guest.email).when_not_matched_insert(by_name=True)
 
     # 3. 0 update assignments remaining
-    key_only_src = pg.select(StageGuestFeed).columns(StageGuestFeed.email)
-    with pytest.raises(pg.QueryBuildError, match="matched 0 columns"):
-        pg.merge(Guest).using(key_only_src).on(Guest.email).when_matched_update(by_name=True)
+    key_only_src = pgd.select(StageGuestFeed).columns(StageGuestFeed.email)
+    with pytest.raises(pgd.QueryBuildError, match="matched 0 columns"):
+        pgd.merge(Guest).using(key_only_src).on(Guest.email).when_matched_update(by_name=True)
 
     # 4. Missing required target column on insert
-    missing_req_src = pg.select(StageGuestFeed).columns(
+    missing_req_src = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email, StageGuestFeed.first_name
     )
-    with pytest.raises(pg.QueryBuildError, match="missing required cols"):
-        pg.merge(Guest).using(missing_req_src).on(Guest.email).when_not_matched_insert(by_name=True)
+    with pytest.raises(pgd.QueryBuildError, match="missing required cols"):
+        pgd.merge(Guest).using(missing_req_src).on(Guest.email).when_not_matched_insert(
+            by_name=True
+        )
 
     # 5. Optional column auto-propagates on schema evolution
-    evolved_sql = pg.compile(
-        pg.merge(Guest)
+    evolved_sql = pgd.compile(
+        pgd.merge(Guest)
         .using(
-            pg.select(StageGuestFeed).columns(
+            pgd.select(StageGuestFeed).columns(
                 StageGuestFeed.email,
                 StageGuestFeed.first_name,
                 StageGuestFeed.last_name,

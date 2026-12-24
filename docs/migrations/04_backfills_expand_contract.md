@@ -1,7 +1,7 @@
 # Chapter 4 — Moving Elephants Mid-Renovation
 
 <!-- dorm:hero -->
-**Renovations · Act II · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 8 min read · 🥜🥜🥜◌◌
+**Renovations · Act II · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `RunPython` · `add_column() / set_not_null()` · `Expand-Contract` · `apply_ddl()` · `backfill_batches()`
 
@@ -19,13 +19,13 @@
 
 ## The mission
 
-Zero-downtime data restructures cannot happen in one giant `ALTER TABLE`. Instead, production PostgreSQL teams ship four small, backward-compatible stages — and `pgdorm.migrate` expresses every single stage with typed Python ops (data backfills run through the normal typed query builder inside `pgm.RunPython`):
+Zero-downtime data restructures cannot happen in one giant `ALTER TABLE`. Instead, production PostgreSQL teams ship four small, backward-compatible stages — and `pgdorm.migrate` expresses every single stage with typed Python ops (data backfills run through the normal typed query builder inside `pgdm.RunPython`):
 
-1. **Expand (`add_phone_e164_col`)**: add nullable `phone_e164` with `pgm.AddColumn(...)`,
-2. **Backfill (`backfill_phone_e164`)**: normalize existing rows inside `pgm.RunPython` using typed `pg.select` / `pg.update` (idempotent via `WHERE phone_e164 IS NULL`),
-3. **Enforce (`enforce_phone_e164`)**: lock down `pgm.SetNotNull(...)` (`NOT VALID` + `VALIDATE`), `pgm.AddCheck(...)`, `pgm.CreateIndex(...)` (`CONCURRENTLY`), and `pgm.AnalyzeTable(...)`,
-4. **Contract (`drop_legacy_phone`)**: drop `phone` with `pgm.DropColumn(...)` (`pgm.MigrationPolicy(allow_destructive=True)`) once every app instance reads `phone_e164`,
-5. **Targeted DDL & batched backfills**: run untracked maintenance ops like `ANALYZE` with `pgm.apply_ddl()` and lock-safe batched updates with `pgm.backfill_batches()`.
+1. **Expand (`add_phone_e164_col`)**: add nullable `phone_e164` with `pgdm.AddColumn(...)`,
+2. **Backfill (`backfill_phone_e164`)**: normalize existing rows inside `pgdm.RunPython` using typed `pgd.select` / `pgd.update` (idempotent via `WHERE phone_e164 IS NULL`),
+3. **Enforce (`enforce_phone_e164`)**: lock down `pgdm.SetNotNull(...)` (`NOT VALID` + `VALIDATE`), `pgdm.AddCheck(...)`, `pgdm.CreateIndex(...)` (`CONCURRENTLY`), and `pgdm.AnalyzeTable(...)`,
+4. **Contract (`drop_legacy_phone`)**: drop `phone` with `pgdm.DropColumn(...)` (`pgdm.MigrationPolicy(allow_destructive=True)`) once every app instance reads `phone_e164`,
+5. **Targeted DDL & batched backfills**: run untracked maintenance ops like `ANALYZE` with `pgdm.apply_ddl()` and lock-safe batched updates with `pgdm.backfill_batches()`.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -39,17 +39,50 @@ First, expand `Guest` with a nullable `phone_e164` column while keeping `phone` 
 <!-- dorm:schema-diff mig_backfills_expand_contract#AfterExpand.Guest title="models.py · Guest (Stage 1: Expand)" -->
 ```diff title="models.py · Guest (Stage 1: Expand)"
 -class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
+-    guest_id: Col[int] = pgd.pk()
+-    public_id: Col[UUID] = pgd.public_id()
+-    email: Col[Email] = pgd.col(
 +class Guest(
-+    pg.Table, schema="desk", comment="Registered elephant guests across all dormitories."
++    pgd.Table, schema="desk", comment="Registered elephant guests across all dormitories."
 +):
-     guest_id: Col[int] = pg.pk()
-     public_id: Col[UUID] = pg.public_id()
-     ...
-     species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
-     phone: Col[str | None] = pg.col(default=None)
-+    phone_e164: Col[str | None] = pg.col(default=None)
-     country: Col[Country | None] = pg.col(default=None)
-     birth_date: Col[date | None] = pg.col(default=None)
++    guest_id: pgd.Col[int] = pgd.pk()
++    public_id: pgd.Col[UUID] = pgd.public_id()
++    email: pgd.Col[Email] = pgd.col(
+         unique=True, comment="Primary contact email for booking confirmations."
+     )
+-    first_name: Col[str]
+-    last_name: Col[str]
+-    full_name: Col[str] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
+-    species_type_id: Col[Species] = pgd.col(default=Species.SAVANNA)
+-    phone: Col[str | None] = pgd.col(default=None)
+-    country: Col[Country | None] = pgd.col(default=None)
+-    birth_date: Col[date | None] = pgd.col(default=None)
+-    loyalty_tier_type_id: Col[LoyaltyTier] = pgd.col(default=LoyaltyTier.CALF)
+-    peanut_points: Col[int] = pgd.col(default=0)
+-    reinforced_floor: Col[bool] = pgd.col(default=False)
+-    extra_peanuts: Col[bool] = pgd.col(default=False)
+-    mud_bath_access: Col[bool] = pgd.col(default=False)
+-    pillow: Col[str | None] = pgd.col(default=None)
+-    marketing_opt_in: Col[bool] = pgd.col(default=False)
+-    created_at: Col[datetime] = pgd.created_at()
++    first_name: pgd.Col[str]
++    last_name: pgd.Col[str]
++    full_name: pgd.Col[str] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
++    species_type_id: pgd.Col[Species] = pgd.col(default=Species.SAVANNA)
++    phone: pgd.Col[str | None] = pgd.col(default=None)
++    phone_e164: pgd.Col[str | None] = pgd.col(default=None)
++    country: pgd.Col[Country | None] = pgd.col(default=None)
++    birth_date: pgd.Col[date | None] = pgd.col(default=None)
++    loyalty_tier_type_id: pgd.Col[LoyaltyTier] = pgd.col(default=LoyaltyTier.CALF)
++    peanut_points: pgd.Col[int] = pgd.col(default=0)
++    reinforced_floor: pgd.Col[bool] = pgd.col(default=False)
++    extra_peanuts: pgd.Col[bool] = pgd.col(default=False)
++    mud_bath_access: pgd.Col[bool] = pgd.col(default=False)
++    pillow: pgd.Col[str | None] = pgd.col(default=None)
++    marketing_opt_in: pgd.Col[bool] = pgd.col(default=False)
++    created_at: pgd.Col[datetime] = pgd.created_at()
+ 
+     @classmethod
 ```
 <!-- /dorm:schema-diff -->
 
@@ -59,31 +92,31 @@ Once backfilled and enforced, contract `Guest` by dropping `phone` and locking d
 ```diff title="models.py · Guest (Stages 3–4: Enforce & Contract)"
  class Guest(
      ...
-     full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-     species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
--    phone: Col[str | None] = pg.col(default=None)
--    phone_e164: Col[str | None] = pg.col(default=None)
-+    phone_e164: Col[str] = pg.col(index=True)
-     country: Col[Country | None] = pg.col(default=None)
-     birth_date: Col[date | None] = pg.col(default=None)
+     full_name: pgd.Col[str] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
+     species_type_id: pgd.Col[Species] = pgd.col(default=Species.SAVANNA)
+-    phone: pgd.Col[str | None] = pgd.col(default=None)
+-    phone_e164: pgd.Col[str | None] = pgd.col(default=None)
++    phone_e164: pgd.Col[str] = pgd.col(index=True)
+     country: pgd.Col[Country | None] = pgd.col(default=None)
+     birth_date: pgd.Col[date | None] = pgd.col(default=None)
      ...
-                 using=pg.enums.IndexMethod.GIN,
+                 using=pgd.enums.IndexMethod.GIN,
              ),
-+            pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
++            pgd.Check(pgd.func("length", cls.phone_e164, returns=int) > 0),
          )
 ```
 <!-- /dorm:schema-diff -->
 
 ## 2. Zero-raw-SQL data backfills with `RunPython`
 
-A `pgm.RunPython` step receives a live `pg.Transaction` (`tx`), so your backfill uses the exact same typed `pg.select`, `pg.update`, `pg.insert_many`, and `pg.merge` builders as the rest of your app:
+A `pgdm.RunPython` step receives a live `pgd.Transaction` (`tx`), so your backfill uses the exact same typed `pgd.select`, `pgd.update`, `pgd.insert_many`, and `pgd.merge` builders as the rest of your app:
 
 <!-- dorm:code mig_backfills_expand_contract#backfill_phone_e164 -->
 ```python title="examples/mig_backfills_expand_contract.py · backfill_phone_e164"
-async def backfill_phone_e164(tx: pg.Transaction) -> None:
+async def backfill_phone_e164(tx: pgd.Transaction) -> None:
     # 100% typed pgdorm queries inside RunPython — zero raw SQL strings, idempotent on re-run!
     pending = await tx.all(
-        pg.select(AfterExpand.Guest)
+        pgd.select(AfterExpand.Guest)
         .where(AfterExpand.Guest.phone_e164.is_null())
         .order_by(AfterExpand.Guest.guest_id.asc())
     )
@@ -91,7 +124,7 @@ async def backfill_phone_e164(tx: pg.Transaction) -> None:
         raw = (row.phone or "").replace(" ", "").replace("-", "")
         normalized = raw if raw.startswith("+") else f"+{raw}"
         await tx.execute(
-            pg.update(AfterExpand.Guest)
+            pgd.update(AfterExpand.Guest)
             .set(phone_e164=normalized)
             .where(AfterExpand.Guest.guest_id == row.guest_id)
         )
@@ -100,79 +133,79 @@ async def backfill_phone_e164(tx: pg.Transaction) -> None:
 
 ## 3. Running all four stages, `apply_ddl()`, and `backfill_batches()`
 
-Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destructive` — every DDL step expands cleanly into online-safe PostgreSQL statements. Only Stage 4 (`drop_column`) requires `pgm.MigrationPolicy(allow_destructive=True)`:
+Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destructive` — every DDL step expands cleanly into online-safe PostgreSQL statements. Only Stage 4 (`drop_column`) requires `pgdm.MigrationPolicy(allow_destructive=True)`:
 
 <!-- dorm:code mig_backfills_expand_contract#expand_backfill_enforce_contract -->
 ```python title="examples/mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="53 74 76 91"
-async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
+async def expand_backfill_enforce_contract(pool: pgd.Pool) -> None:
     # Stage 1 (Expand) + Stage 2 (Backfill) + Stage 3 (Enforce) — zero breaking/destructive ops!
-    phone_idx_name = pg.index_name(AfterContract.Guest, AfterContract.Guest.phone_e164)
-    phone_chk_name = pg.constraint_name(
+    phone_idx_name = pgd.index_name(AfterContract.Guest, AfterContract.Guest.phone_e164)
+    phone_chk_name = pgd.constraint_name(
         AfterContract.Guest,
-        kind=pg.enums.ConstraintKind.CHECK,
-        check=pg.func("length", AfterContract.Guest.phone_e164, returns=int) > 0,
+        kind=pgd.enums.ConstraintKind.CHECK,
+        check=pgd.func("length", AfterContract.Guest.phone_e164, returns=int) > 0,
     )
-    m_expand = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m_expand = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="add_phone_e164_col",
         ops=(
-            pgm.AddColumn(
+            pgdm.AddColumn(
                 table="guest",
-                column=pgm.ColumnSnapshot(name="phone_e164", pg_type="text", nullable=True),
+                column=pgdm.ColumnSnapshot(name="phone_e164", pg_type="text", nullable=True),
             ),
         ),
     )
-    m_backfill = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m_backfill = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="backfill_phone_e164",
-        ops=(pgm.RunPython(name="normalize_phone_e164", fn=backfill_phone_e164),),
+        ops=(pgdm.RunPython(name="normalize_phone_e164", fn=backfill_phone_e164),),
     )
-    m_enforce = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m_enforce = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="enforce_phone_e164",
         ops=(
-            pgm.SetNotNull(table="guest", column="phone_e164"),
-            pgm.AddCheck(
+            pgdm.SetNotNull(table="guest", column="phone_e164"),
+            pgdm.AddCheck(
                 table="guest",
-                check=pgm.CheckSnapshot(
+                check=pgdm.CheckSnapshot(
                     name=phone_chk_name,
                     expr_sql="length(phone_e164) > 0",
                 ),
             ),
-            pgm.CreateIndex(
+            pgdm.CreateIndex(
                 table="guest",
-                index=pgm.IndexSnapshot(
+                index=pgdm.IndexSnapshot(
                     name=phone_idx_name,
                     columns=("phone_e164",),
                 ),
             ),
-            pgm.AnalyzeTable(table="guest"),
+            pgdm.AnalyzeTable(table="guest"),
         ),
     )
-    applied = await pgm.upgrade_schema(
+    applied = await pgdm.upgrade_schema(
         pool,
         (m_expand, m_backfill, m_enforce),
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk")),
+        policy=pgdm.MigrationPolicy(schemas=("core", "desk")),
     )
     print(f"stages 1-3 applied: {[r.title for r in applied]}")
     # => stages 1-3 applied: ['add_phone_e164_col', 'backfill_phone_e164', 'enforce_phone_e164']
 
     # Stage 4 (Contract): drop legacy phone column after all app pods read phone_e164.
-    m_contract = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m_contract = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="drop_legacy_phone",
-        ops=(pgm.DropColumn(table="guest", column="phone"),),
+        ops=(pgdm.DropColumn(table="guest", column="phone"),),
     )
-    contracted = await pgm.upgrade_schema(
+    contracted = await pgdm.upgrade_schema(
         pool,
         (m_expand, m_backfill, m_enforce, m_contract),
         tables=FINAL_TABLES,
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk"), allow_destructive=True),
+        policy=pgdm.MigrationPolicy(schemas=("core", "desk"), allow_destructive=True),
     )
     rows = await pool.all(
-        pg.select(AfterContract.Guest)
+        pgd.select(AfterContract.Guest)
         .columns(AfterContract.Guest.first_name, AfterContract.Guest.phone_e164)
         .order_by(AfterContract.Guest.guest_id.asc())
     )
@@ -182,8 +215,8 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # => rows=[('Jumbo', '+26771555010'), ('Bram', '+35191555020'), ('Pip', '+6089555030')]
 
     # Untracked targeted DDL helper + batched lock-safe backfill helper + live drift verification.
-    await pgm.apply_ddl(pool, pgm.AnalyzeTable(table="guest"), schema="desk")
-    batched = await pgm.backfill_batches(
+    await pgdm.apply_ddl(pool, pgdm.AnalyzeTable(table="guest"), schema="desk")
+    batched = await pgdm.backfill_batches(
         pool,
         AfterContract.Guest,
         where=AfterContract.Guest.peanut_points == 0,
@@ -191,7 +224,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         batch_size=2,
     )
     assert batched == 3
-    drift = await pgm.check_drift(pool, tables=FINAL_TABLES, schema="desk")
+    drift = await pgdm.check_drift(pool, tables=FINAL_TABLES, schema="desk")
     assert drift.in_sync
     print(f"batched={batched} live in_sync={drift.in_sync}")
     # => batched=3 live in_sync=True
@@ -201,7 +234,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
 > [!TIP]
 > **🦛 Otis's basement: Lock-safe batched backfills with `backfill_batches()`**
 >
-> For large tables, `pgm.backfill_batches(..., values={...})` fuses each primary-key-ordered batch claim (`SELECT ... FOR UPDATE LIMIT $n`), `UPDATE ... FROM claimed RETURNING pk`, and active lease renewal into **1 RTT per batch** with a short `lock_timeout` — retrying lock contention without skipping rows and keeping production traffic unblocked.
+> For large tables, `pgdm.backfill_batches(..., values={...})` fuses each primary-key-ordered batch claim (`SELECT ... FOR UPDATE LIMIT $n`), `UPDATE ... FROM claimed RETURNING pk`, and active lease renewal into **1 RTT per batch** with a short `lock_timeout` — retrying lock contention without skipping rows and keeping production traffic unblocked.
 
 ## What PostgreSQL actually received
 
@@ -412,14 +445,14 @@ COMMIT;
 > **📋 Shift report**
 >
 > - [x] Executed a 4-stage **Expand → Backfill → Enforce → Contract** rollout with zero downtime
-> - [x] Backfilled live production rows inside `pgm.RunPython` using typed `pgdorm` queries
+> - [x] Backfilled live production rows inside `pgdm.RunPython` using typed `pgdorm` queries
 > - [x] Authored explicit op dataclasses (`AddColumn`, `SetNotNull`, `AddCheck`, `CreateIndex`, `AnalyzeTable`, `DropColumn`)
-> - [x] Verified `pgm.apply_ddl()` for targeted untracked DDL and `pgm.backfill_batches()` for lock-safe batched updates
+> - [x] Verified `pgdm.apply_ddl()` for targeted untracked DDL and `pgdm.backfill_batches()` for lock-safe batched updates
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Run `pgm.check_drift(pool, tables=FINAL_TABLES, schema="desk")` after Stage 4 — verify that the live database converges to zero drift against the final `Guest` schema!
+> Run `pgdm.check_drift(pool, tables=FINAL_TABLES, schema="desk")` after Stage 4 — verify that the live database converges to zero drift against the final `Guest` schema!
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_data_preservation.py`](../../tests/integration/migrations/test_data_preservation.py) · [`tests/integration/migrations/test_versioned_and_evolution.py`](../../tests/integration/migrations/test_versioned_and_evolution.py) (live PostgreSQL test suites & snapshots)

@@ -4,7 +4,7 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import (
     ACT2_TABLES,
@@ -30,14 +30,14 @@ from schema import (
 SCHEMA = "ex_inheritance_payments_tasks"
 
 
-async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest) -> None:
+async def polymorphic_payments_sti(pool: pgd.Pool, dorm: Dormitory, guest: Guest) -> None:
     booking = await pool.one(
-        pg.insert(Booking)
+        pgd.insert(Booking)
         .values(
             Booking(
                 dormitory_id=dorm.dormitory_id,
                 primary_guest_id=guest.guest_id,
-                stay=pg.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 4)),
+                stay=pgd.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 4)),
                 reference_code="PAY-301",
             )
         )
@@ -48,7 +48,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
     # and auto-generated disjoint CHECK constraints (no string discriminators allowed).
     async with pool.pipeline() as pipe:
         pipe.add(
-            pg.insert(CardPayment).values(
+            pgd.insert(CardPayment).values(
                 CardPayment(
                     booking_id=booking.booking_id,
                     amount=Decimal("180.00"),
@@ -57,7 +57,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
             )
         )
         pipe.add(
-            pg.insert(BankTransfer).values(
+            pgd.insert(BankTransfer).values(
                 BankTransfer(
                     booking_id=booking.booking_id,
                     amount=Decimal("240.00"),
@@ -66,7 +66,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
             )
         )
         pipe.add(
-            pg.insert(VoucherPayment).values(
+            pgd.insert(VoucherPayment).values(
                 VoucherPayment(
                     booking_id=booking.booking_id,
                     amount=Decimal("50.00"),
@@ -78,10 +78,10 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
     # Querying the root `Payment` hydrates exact Python subclasses polymorphically;
     # querying a variant auto-injects `WHERE "payment_method_type_id" = $1`.
     async with pool.pipeline() as pipe:
-        h_all = pipe.add(pg.select(Payment).order_by(Payment.payment_id.asc()))
-        h_cards = pipe.add(pg.select(CardPayment))
+        h_all = pipe.add(pgd.select(Payment).order_by(Payment.payment_id.asc()))
+        h_cards = pipe.add(pgd.select(CardPayment))
         h_summary = pipe.add(
-            pg.select(Payment)
+            pgd.select(Payment)
             .join(PaymentMethodType)
             .columns(PaymentMethodType.code, Payment.amount)
             .order_by(Payment.payment_id.asc())
@@ -94,12 +94,12 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
     # => payment ledger: [('card', '180.00'), ('transfer', '240.00'), ('voucher', '50.00')]
 
 
-async def polymorphic_tasks_sti(pool: pg.Pool, rooms: list[Room]) -> None:
+async def polymorphic_tasks_sti(pool: pgd.Pool, rooms: list[Room]) -> None:
     # Single-table inheritance (`variant=...`) stores CleaningTask & MaintenanceTask in one `task`
     # table with a TypeTable discriminator, so both insert in 1 pipelined RTT and hydrate typed.
     async with pool.trace() as tr, pool.pipeline() as pipe:
         h_clean = pipe.add(
-            pg.insert(CleaningTask)
+            pgd.insert(CleaningTask)
             .values(
                 CleaningTask(
                     room_id=rooms[0].room_id,
@@ -111,7 +111,7 @@ async def polymorphic_tasks_sti(pool: pg.Pool, rooms: list[Room]) -> None:
             .returning(CleaningTask)
         )
         h_maint = pipe.add(
-            pg.insert(MaintenanceTask)
+            pgd.insert(MaintenanceTask)
             .values(
                 MaintenanceTask(
                     room_id=rooms[3].room_id,
@@ -133,9 +133,9 @@ async def polymorphic_tasks_sti(pool: pg.Pool, rooms: list[Room]) -> None:
     # Querying `MaintenanceTask` auto-filters by discriminator; querying `Task` hydrates subclasses.
     async with pool.pipeline() as pipe:
         h_welding = pipe.add(
-            pg.select(MaintenanceTask).where(MaintenanceTask.requires_welder.is_true())
+            pgd.select(MaintenanceTask).where(MaintenanceTask.requires_welder.is_true())
         )
-        h_queue = pipe.add(pg.select(Task).order_by(Task.task_id.asc()))
+        h_queue = pipe.add(pgd.select(Task).order_by(Task.task_id.asc()))
     print("welding jobs:", [j.summary for j in h_welding.all()])
     # => welding jobs: ['Weld mammoth bunk ladder in 104']
 
@@ -145,24 +145,24 @@ async def polymorphic_tasks_sti(pool: pg.Pool, rooms: list[Room]) -> None:
         # => queue [MAINTENANCE]: Weld mammoth bunk ladder in 104
 
 
-async def fixtures_one_to_one_composition(pool: pg.Pool, rooms: list[Room]) -> None:
+async def fixtures_one_to_one_composition(pool: pgd.Pool, rooms: list[Room]) -> None:
     # Overlapping optional roles use explicit 1:1 unique FKs: RoomFixture -> Bath -> MudBath
     # plus TrunkShower on the same RoomFixture (no discriminator needed, standard CASCADE deletes).
     async with pool.transaction() as tx:
         fixture = await tx.one(
-            pg.insert(RoomFixture)
+            pgd.insert(RoomFixture)
             .values(RoomFixture(room_id=rooms[0].room_id, installed_on=date(2026, 4, 1)))
             .returning(RoomFixture)
         )
         bath = await tx.one(
-            pg.insert(Bath)
+            pgd.insert(Bath)
             .values(Bath(room_fixture_id=fixture.room_fixture_id, capacity_liters=900))
             .returning(Bath)
         )
         async with tx.pipeline(commit=True) as pipe:
-            pipe.add(pg.insert(MudBath).values(MudBath(bath_id=bath.bath_id, mud_temp_c=41)))
+            pipe.add(pgd.insert(MudBath).values(MudBath(bath_id=bath.bath_id, mud_temp_c=41)))
             pipe.add(
-                pg.insert(TrunkShower).values(
+                pgd.insert(TrunkShower).values(
                     TrunkShower(room_fixture_id=fixture.room_fixture_id, nozzle_count=6)
                 )
             )
@@ -172,14 +172,14 @@ async def fixtures_one_to_one_composition(pool: pg.Pool, rooms: list[Room]) -> N
     # Explicit JOINs traverse the 1:1 composition graph cleanly with zero hidden magic.
     async with pool.pipeline() as pipe:
         h_warm_spas = pipe.add(
-            pg.select(Room)
+            pgd.select(Room)
             .join(RoomFixture)
             .join(Bath)
             .join(MudBath)
             .columns(Room.number, Bath.capacity_liters, MudBath.mud_temp_c)
             .where(MudBath.mud_temp_c >= 40)
         )
-        h_showers = pipe.add(pg.select(TrunkShower).join(RoomFixture).columns(RoomFixture.room_id))
+        h_showers = pipe.add(pgd.select(TrunkShower).join(RoomFixture).columns(RoomFixture.room_id))
     print("warm spas:", h_warm_spas.all())
     # => warm spas: [('101', 900, 41)]
     print("trunk showers in rooms:", [room_id for (room_id,) in h_showers.all()])
@@ -187,19 +187,19 @@ async def fixtures_one_to_one_composition(pool: pg.Pool, rooms: list[Room]) -> N
 
     # Deleting the root RoomFixture cascades cleanly to Bath, MudBath, and TrunkShower.
     gone = await pool.execute(
-        pg.delete(RoomFixture).where(RoomFixture.installed_on < date(2026, 5, 1))
+        pgd.delete(RoomFixture).where(RoomFixture.installed_on < date(2026, 5, 1))
     )
-    left = await pool.all(pg.select(RoomFixture))
+    left = await pool.all(pgd.select(RoomFixture))
     print(f"retired {gone} fixture(s); fixtures left: {len(left)}")
     # => retired 1 fixture(s); fixtures left: 0
 
 
-async def setup(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
+async def setup(pool: pgd.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
     await pool.create_all(*ACT2_TABLES)
     return await seed_lisbon_dorm(pool)
 
 
-async def run(pool: pg.Pool, ctx: tuple[Dormitory, list[Room], list[Guest]]) -> None:
+async def run(pool: pgd.Pool, ctx: tuple[Dormitory, list[Room], list[Guest]]) -> None:
     dorm, rooms, guests = ctx
     await polymorphic_payments_sti(pool, dorm, guests[0])
     await polymorphic_tasks_sti(pool, rooms)
@@ -207,7 +207,7 @@ async def run(pool: pg.Pool, ctx: tuple[Dormitory, list[Room], list[Guest]]) -> 
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

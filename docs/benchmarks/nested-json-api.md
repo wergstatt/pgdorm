@@ -34,8 +34,8 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 **pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.5M** instr · 8.47 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
-_CHARGES_JSON_LATERAL = pg.lateral(
-    pg.select(CheckoutCharge)
+_CHARGES_JSON_LATERAL = pgd.lateral(
+    pgd.select(CheckoutCharge)
     .columns(_CHARGES_JSON)
     .where(CheckoutCharge.checkout_booking_id == CheckoutBooking.checkout_booking_id),
     alias="c_agg",
@@ -43,8 +43,8 @@ _CHARGES_JSON_LATERAL = pg.lateral(
 
 
 _NESTED_JSON_BOOKINGS_STMT = (
-    pg.select(CheckoutBooking)
-    .join_lateral(_CHARGES_JSON_LATERAL, kind=pg.enums.LateralJoinKind.LEFT)
+    pgd.select(CheckoutBooking)
+    .join_lateral(_CHARGES_JSON_LATERAL, kind=pgd.enums.LateralJoinKind.LEFT)
     .columns(
         CheckoutBooking.checkout_booking_id,
         CheckoutBooking.reference_code,

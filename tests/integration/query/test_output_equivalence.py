@@ -14,7 +14,7 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
@@ -184,25 +184,25 @@ def _parse_json_guests(raw: bytes) -> list[dict[str, object]]:
     return [_canonicalize_guest(item) for item in parsed]
 
 
-async def _assert_json_modes(pool: pg.Pool, expected: list[dict[str, object]]) -> None:
-    q = pg.select(Guest).order_by(Guest.email.asc())
-    assert _parse_json_guests(await pool.json(q, mode=pg.enums.JsonMode.CLIENT)) == expected
-    assert _parse_json_guests(await pool.json(q, mode=pg.enums.JsonMode.SERVER)) == expected
+async def _assert_json_modes(pool: pgd.Pool, expected: list[dict[str, object]]) -> None:
+    q = pgd.select(Guest).order_by(Guest.email.asc())
+    assert _parse_json_guests(await pool.json(q, mode=pgd.enums.JsonMode.CLIENT)) == expected
+    assert _parse_json_guests(await pool.json(q, mode=pgd.enums.JsonMode.SERVER)) == expected
 
-    one_q = pg.select(Guest).where(Guest.email == "r03_quotes_nl@dorm.test")
-    empty_q = pg.select(Guest).where(Guest.email.is_null())
+    one_q = pgd.select(Guest).where(Guest.email == "r03_quotes_nl@dorm.test")
+    empty_q = pgd.select(Guest).where(Guest.email.is_null())
     assert await pool.all(empty_q) == []
-    for mode in (pg.enums.JsonMode.CLIENT, pg.enums.JsonMode.SERVER):
+    for mode in (pgd.enums.JsonMode.CLIENT, pgd.enums.JsonMode.SERVER):
         one_raw = await pool.json_one(one_q, mode=mode)
         assert _canonicalize_guest(json.loads(one_raw, parse_float=Decimal)) == expected[2]
         assert await pool.json(empty_q, mode=mode) == b"[]"
-        with pytest.raises(pg.NoResultError):
+        with pytest.raises(pgd.NoResultError):
             await pool.json_one(empty_q, mode=mode)
-        with pytest.raises(pg.MultipleResultsError):
+        with pytest.raises(pgd.MultipleResultsError):
             await pool.json_one(q, mode=mode)
 
     ins_ret = (
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(
             Guest(
                 email="r99_dml_server_json@dorm.test",
@@ -214,16 +214,16 @@ async def _assert_json_modes(pool: pg.Pool, expected: list[dict[str, object]]) -
         )
         .returning(Guest.email, Guest.peanut_points, Guest.marketing_opt_in)
     )
-    dml_obj = json.loads(await pool.json_one(ins_ret, mode=pg.enums.JsonMode.SERVER))
+    dml_obj = json.loads(await pool.json_one(ins_ret, mode=pgd.enums.JsonMode.SERVER))
     assert dml_obj == {
         "email": "r99_dml_server_json@dorm.test",
         "peanut_points": 77,
         "marketing_opt_in": True,
     }
-    await pool.execute(pg.delete(Guest).where(Guest.email == "r99_dml_server_json@dorm.test"))
+    await pool.execute(pgd.delete(Guest).where(Guest.email == "r99_dml_server_json@dorm.test"))
 
 
-async def _assert_extended_dorm_types(pool: pg.Pool, guest_id: int) -> None:
+async def _assert_extended_dorm_types(pool: pgd.Pool, guest_id: int) -> None:
     """Verify Numeric, Float8, Timestamptz, Time, and Int4 boundaries across paths."""
     reviews = [
         GuestReview(
@@ -249,7 +249,7 @@ async def _assert_extended_dorm_types(pool: pg.Pool, guest_id: int) -> None:
         ),
     ]
     await pool.insert_many(reviews)
-    rev_q = pg.select(GuestReview).order_by(GuestReview.title.asc())
+    rev_q = pgd.select(GuestReview).order_by(GuestReview.title.asc())
 
     def norm_rev(r: dict[str, object]) -> dict[str, object]:
         return {
@@ -270,13 +270,13 @@ async def _assert_extended_dorm_types(pool: pg.Pool, guest_id: int) -> None:
         )
         for r in reviews
     ]
-    for mode in (pg.enums.JsonMode.CLIENT, pg.enums.JsonMode.SERVER):
+    for mode in (pgd.enums.JsonMode.CLIENT, pgd.enums.JsonMode.SERVER):
         parsed = json.loads(await pool.json(rev_q, mode=mode), parse_float=Decimal)
         assert [norm_rev(item) for item in parsed] == exp_rev
 
     # Time, Int4, Float8, Timestamptz (with microseconds & NULLs)
     dorms = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Dormitory,
             [
                 Dormitory(
@@ -302,16 +302,16 @@ async def _assert_extended_dorm_types(pool: pg.Pool, guest_id: int) -> None:
             ],
         ).returning(Dormitory)
     )
-    dorm_q = pg.select(Dormitory).order_by(Dormitory.code.asc())
+    dorm_q = pgd.select(Dormitory).order_by(Dormitory.code.asc())
     exp_times = [(d.code, d.check_in, d.check_out) for d in dorms]
-    for mode in (pg.enums.JsonMode.CLIENT, pg.enums.JsonMode.SERVER):
+    for mode in (pgd.enums.JsonMode.CLIENT, pgd.enums.JsonMode.SERVER):
         parsed = json.loads(await pool.json(dorm_q, mode=mode))
         assert [
             (r["code"], _norm_time(r["check_in"]), _norm_time(r["check_out"])) for r in parsed
         ] == exp_times
 
     room = await pool.one(
-        pg.insert(Room)
+        pgd.insert(Room)
         .values(
             Room(
                 dormitory_id=dorms[0].dormitory_id,
@@ -326,17 +326,17 @@ async def _assert_extended_dorm_types(pool: pg.Pool, guest_id: int) -> None:
     # Int4 min/max/0/-7 on Bath.capacity_liters
     for cap in (-2_147_483_648, 0, -7, 2_147_483_647):
         fix = await pool.one(
-            pg.insert(RoomFixture)
+            pgd.insert(RoomFixture)
             .values(RoomFixture(room_id=room.room_id, installed_on=date(2026, 1, 1)))
             .returning(RoomFixture)
         )
         await pool.execute(
-            pg.insert(Bath).values(Bath(room_fixture_id=fix.room_fixture_id, capacity_liters=cap))
+            pgd.insert(Bath).values(Bath(room_fixture_id=fix.room_fixture_id, capacity_liters=cap))
         )
-    bath_q = pg.select(Bath).order_by(Bath.capacity_liters.asc())
+    bath_q = pgd.select(Bath).order_by(Bath.capacity_liters.asc())
     exp_caps = [-2_147_483_648, -7, 0, 2_147_483_647]
     assert [b.capacity_liters for b in await pool.all(bath_q)] == exp_caps
-    for mode in (pg.enums.JsonMode.CLIENT, pg.enums.JsonMode.SERVER):
+    for mode in (pgd.enums.JsonMode.CLIENT, pgd.enums.JsonMode.SERVER):
         assert [
             r["capacity_liters"] for r in json.loads(await pool.json(bath_q, mode=mode))
         ] == exp_caps
@@ -375,9 +375,9 @@ async def _assert_extended_dorm_types(pool: pg.Pool, guest_id: int) -> None:
         ),
     ]
     await pool.insert_many(events)
-    ev_q = pg.select(DoorEvent).order_by(DoorEvent.badge_code.asc())
+    ev_q = pgd.select(DoorEvent).order_by(DoorEvent.badge_code.asc())
     exp_ev = [(e.badge_code, e.scanned_at, e.weight_kg) for e in events]
-    for mode in (pg.enums.JsonMode.CLIENT, pg.enums.JsonMode.SERVER):
+    for mode in (pgd.enums.JsonMode.CLIENT, pgd.enums.JsonMode.SERVER):
         parsed = json.loads(await pool.json(ev_q, mode=mode))
         assert [
             (r["badge_code"], _norm_dt(r["scanned_at"]), float(r["weight_kg"])) for r in parsed
@@ -393,9 +393,9 @@ async def _assert_extended_dorm_types(pool: pg.Pool, guest_id: int) -> None:
             ),
         ]
     )
-    sh_q = pg.select(SecurityShift).order_by(SecurityShift.shift_code.asc())
+    sh_q = pgd.select(SecurityShift).order_by(SecurityShift.shift_code.asc())
     exp_sh = [("S1", None), ("S2", datetime(2000, 1, 1, 0, 0, 0, 1, tzinfo=UTC))]
-    for mode in (pg.enums.JsonMode.CLIENT, pg.enums.JsonMode.SERVER):
+    for mode in (pgd.enums.JsonMode.CLIENT, pgd.enums.JsonMode.SERVER):
         parsed = json.loads(await pool.json(sh_q, mode=mode))
         assert [(r["shift_code"], _norm_dt(r["closed_at"])) for r in parsed] == exp_sh
 
@@ -405,7 +405,7 @@ async def test_cross_output_path_equivalence_matrix(dorm_db: TestDB) -> None:
     corpus = _guest_corpus()
     inserted = await dorm_db.insert_many(corpus)
     expected = [_from_guest(r) for r in sorted(inserted, key=lambda g: g.email)]
-    q = pg.select(Guest).order_by(Guest.email.asc())
+    q = pgd.select(Guest).order_by(Guest.email.asc())
 
     # 1. Direct Slot Hydration
     slot_rows = await dorm_db.all(q)
@@ -417,7 +417,7 @@ async def test_cross_output_path_equivalence_matrix(dorm_db: TestDB) -> None:
 
     # 3. 8-column typed tuple projection
     tuple_rows = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
             Guest.email,
             Guest.public_id,
@@ -451,24 +451,24 @@ async def test_cross_output_path_equivalence_matrix(dorm_db: TestDB) -> None:
     await _assert_extended_dorm_types(dorm_db, inserted[0].guest_id)
 
     # 7. Unnamed statements & transaction-pooler mode
-    async with await pg.Pool.connect(
+    async with await pgd.Pool.connect(
         dorm_db.dsn,
         prepared_statements=False,
     ) as unnamed_pool:
         assert [_from_guest(r) for r in await unnamed_pool.all(q)] == expected
         assert (
-            _parse_json_guests(await unnamed_pool.json(q, mode=pg.enums.JsonMode.SERVER))
+            _parse_json_guests(await unnamed_pool.json(q, mode=pgd.enums.JsonMode.SERVER))
             == expected
         )
 
-    async with await pg.Pool.connect(
+    async with await pgd.Pool.connect(
         dorm_db.dsn,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     ) as tx_pool:
         assert [_from_guest(r) for r in await tx_pool.all(q)] == expected
-        assert _parse_json_guests(await tx_pool.json(q, mode=pg.enums.JsonMode.CLIENT)) == expected
-        assert _parse_json_guests(await tx_pool.json(q, mode=pg.enums.JsonMode.SERVER)) == expected
+        assert _parse_json_guests(await tx_pool.json(q, mode=pgd.enums.JsonMode.CLIENT)) == expected
+        assert _parse_json_guests(await tx_pool.json(q, mode=pgd.enums.JsonMode.SERVER)) == expected
 
 
 async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeededEnv) -> None:
@@ -485,7 +485,7 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
 
     pool = dorm_seeded.pool
     included = await pool.all(
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
         .order_by(Dormitory.dormitory_id.asc())
         .into(_DormWithRooms)
@@ -493,24 +493,24 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
     expected = [
         (d.dormitory_id, d.code, [(r.room_id, r.number) for r in d.rooms]) for d in included
     ]
-    rooms_arr = pg.coalesce(
-        pg.jsonb_agg(
-            pg.json_object(room_id=Room.room_id, number=Room.number),
+    rooms_arr = pgd.coalesce(
+        pgd.jsonb_agg(
+            pgd.json_object(room_id=Room.room_id, number=Room.number),
             order_by=[Room.room_id.asc()],
         ),
-        pg.cast(pg.lit("[]"), "JSONB", returns=list[pgt.JsonValue]),
+        pgd.cast(pgd.lit("[]"), "JSONB", returns=list[pgt.JsonValue]),
     ).alias("rooms")
-    rooms_lat = pg.lateral(
-        pg.select(Room).columns(rooms_arr).where(Room.dormitory_id == Dormitory.dormitory_id),
+    rooms_lat = pgd.lateral(
+        pgd.select(Room).columns(rooms_arr).where(Room.dormitory_id == Dormitory.dormitory_id),
         alias="r_agg",
     )
     nested_q = (
-        pg.select(Dormitory)
-        .join_lateral(rooms_lat, kind=pg.enums.LateralJoinKind.LEFT)
+        pgd.select(Dormitory)
+        .join_lateral(rooms_lat, kind=pgd.enums.LateralJoinKind.LEFT)
         .columns(Dormitory.dormitory_id, Dormitory.code, rooms_lat[rooms_arr])
         .order_by(Dormitory.dormitory_id.asc())
     )
-    for mode in (pg.enums.JsonMode.CLIENT, pg.enums.JsonMode.SERVER):
+    for mode in (pgd.enums.JsonMode.CLIENT, pgd.enums.JsonMode.SERVER):
         raw = json.loads(await pool.json(nested_q, mode=mode))
         actual = [
             (

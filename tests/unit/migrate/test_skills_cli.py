@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
-import pgdorm.testing as pgtest
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
+import pgdorm.testing as pgdt
 
 pytestmark = pytest.mark.unit
 
@@ -36,7 +36,7 @@ async def test_skills_install_default_dirs_idempotent_and_preserves_user_skills(
     user_skill.write_text("# Team custom skill\n", encoding="utf-8")
 
     # Initial install writes all 5 skills into both .agents/skills and .claude/skills.
-    rc = await pgm.run_cli(["skills", "install"])
+    rc = await pgdm.run_cli(["skills", "install"])
     assert rc == 0
     out = capsys.readouterr().out
     assert "10 written, 0 unchanged" in out
@@ -54,12 +54,12 @@ async def test_skills_install_default_dirs_idempotent_and_preserves_user_skills(
     assert user_skill.read_text(encoding="utf-8") == "# Team custom skill\n"
 
     # Second install is idempotent (0 written, 10 unchanged).
-    rc = await pgm.run_cli(["skills", "install"])
+    rc = await pgdm.run_cli(["skills", "install"])
     assert rc == 0
     assert "0 written, 10 unchanged" in capsys.readouterr().out
 
     # --check exits 0 when everything matches.
-    rc = await pgm.run_cli(["skills", "install", "--check"])
+    rc = await pgdm.run_cli(["skills", "install", "--check"])
     assert rc == 0
     assert "All 10 pgdorm skills are up to date" in capsys.readouterr().out
 
@@ -72,7 +72,7 @@ async def test_skills_install_custom_dirs_check_drift_and_json_output(
     dir_b = tmp_path / "skills-b"
 
     # --check against empty dirs exits 2 without creating files.
-    rc = await pgm.run_cli(["skills", "install", "--dir", str(dir_a), "--check"])
+    rc = await pgdm.run_cli(["skills", "install", "--dir", str(dir_a), "--check"])
     assert rc == 2
     out = capsys.readouterr().out
     assert "pgdorm skills drift detected" in out
@@ -80,7 +80,7 @@ async def test_skills_install_custom_dirs_check_drift_and_json_output(
     assert not dir_a.exists()
 
     # JSON check output reports missing entries and ok=False.
-    rc = await pgm.run_cli(["skills", "install", "--dir", str(dir_a), "--check", "--json"])
+    rc = await pgdm.run_cli(["skills", "install", "--dir", str(dir_a), "--check", "--json"])
     assert rc == 2
     payload = json.loads(capsys.readouterr().out)
     assert payload["ok"] is False
@@ -88,7 +88,7 @@ async def test_skills_install_custom_dirs_check_drift_and_json_output(
     assert payload["drifted"] == []
 
     # Install into repeatable --dir with --json.
-    rc = await pgm.run_cli(
+    rc = await pgdm.run_cli(
         ["skills", "install", "--dir", str(dir_a), "--dir", str(dir_b), "--json"]
     )
     assert rc == 0
@@ -100,28 +100,28 @@ async def test_skills_install_custom_dirs_check_drift_and_json_output(
     drifted_file = dir_a / "pgdorm-models" / "SKILL.md"
     drifted_file.write_text("stale content\n", encoding="utf-8")
 
-    rc = await pgm.run_cli(["skills", "install", "--dir", str(dir_a), "--check"])
+    rc = await pgdm.run_cli(["skills", "install", "--dir", str(dir_a), "--check"])
     assert rc == 2
     drift_out = capsys.readouterr().out
     assert "drifted:" in drift_out
     assert str(drifted_file) in drift_out
 
     # JSON --check shows 4 up_to_date and 1 drifted; re-installing repairs only the drifted file.
-    rc = await pgm.run_cli(["skills", "install", "--dir", str(dir_a), "--check", "--json"])
+    rc = await pgdm.run_cli(["skills", "install", "--dir", str(dir_a), "--check", "--json"])
     assert rc == 2
     drift_json = json.loads(capsys.readouterr().out)
     assert drift_json["ok"] is False
     assert len(drift_json["up_to_date"]) == len(_BUNDLED_SKILLS) - 1
     assert drift_json["drifted"] == [str(drifted_file)]
 
-    rc = await pgm.run_cli(["skills", "install", "--dir", str(dir_a), "--json"])
+    rc = await pgdm.run_cli(["skills", "install", "--dir", str(dir_a), "--json"])
     assert rc == 0
     repaired = json.loads(capsys.readouterr().out)
     assert repaired["written"] == [str(drifted_file)]
     assert len(repaired["unchanged"]) == len(_BUNDLED_SKILLS) - 1
 
     # Fresh JSON --check exits 0 with ok=True.
-    rc = await pgm.run_cli(["skills", "install", "--dir", str(dir_a), "--check", "--json"])
+    rc = await pgdm.run_cli(["skills", "install", "--dir", str(dir_a), "--check", "--json"])
     assert rc == 0
     ok_json = json.loads(capsys.readouterr().out)
     assert ok_json["ok"] is True
@@ -131,9 +131,9 @@ async def test_skills_install_custom_dirs_check_drift_and_json_output(
 async def test_bundled_skills_api_references_and_code_blocks_are_valid(tmp_path: Path) -> None:
     """Every `pg.*`, `pgm.*`, `pgtest.*` symbol and Python snippet in shipped skills is valid."""
     target = tmp_path / "skills"
-    assert await pgm.run_cli(["skills", "install", "--dir", str(target)]) == 0
+    assert await pgdm.run_cli(["skills", "install", "--dir", str(target)]) == 0
 
-    modules = {"pg": pg, "pgm": pgm, "pgtest": pgtest}
+    modules = {"pg": pgd, "pgm": pgdm, "pgtest": pgdt}
     # Intentional non-goals mentioned in the "What pgdorm Intentionally Does Not Do" section.
     disclaimed = {("pg", "raw")}
 

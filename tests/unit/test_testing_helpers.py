@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import (
     PG18_IMAGE,
@@ -43,7 +43,7 @@ from tests.test_support.dorm import (
 
 
 def test_assert_compiles_metadata_and_mismatch() -> None:
-    stmt = pg.select(SecurityShift).where(SecurityShift.security_shift_id == 42)
+    stmt = pgd.select(SecurityShift).where(SecurityShift.security_shift_id == 42)
     expected_sql = (
         "SELECT security_shift_id, shift_code, closed_at\n"
         "FROM security.security_shift\n"
@@ -75,9 +75,9 @@ def test_assert_compiles_metadata_and_mismatch() -> None:
             sys.executable,
             "-O",
             "-c",
-            "import pgdorm as pg\n"
+            "import pgdorm as pgd\n"
             "from pgdorm.testing import assert_compiles\n"
-            "q = pg.select_expr(pg.lit(1))\n"
+            "q = pgd.select_expr(pgd.lit(1))\n"
             "try:\n"
             "    assert_compiles(q, 'SELECT 2')\n"
             "except AssertionError:\n"
@@ -109,13 +109,13 @@ def test_syrupy_extension_and_readme_checks(tmp_path: Path) -> None:
     plus_two = timezone(timedelta(hours=2))
     assert "UTC+02:00" in ext.serialize(datetime(2026, 1, 1, 0, 0, tzinfo=plus_two))
     assert ext.serialize(uuid4()) == "<UUID(v4)>"
-    assert ext.serialize(pg.Range(empty=True)) == "Range(empty)"
+    assert ext.serialize(pgd.Range(empty=True)) == "Range(empty)"
     assert (
-        ext.serialize(pg.Range(lower=1, upper=5, lower_inc=False, upper_inc=True))
+        ext.serialize(pgd.Range(lower=1, upper=5, lower_inc=False, upper_inc=True))
         == "Range((1, 5])"
     )
     assert ext.serialize((Species.SAVANNA, 1)) == "(SpeciesType.SAVANNA, 1)"
-    assert ext.serialize([pg.Range(lower=1, upper=2)]) == "[Range([1, 2))]"
+    assert ext.serialize([pgd.Range(lower=1, upper=2)]) == "[Range([1, 2))]"
 
     empty_room = Room(
         dormitory_id=1,
@@ -351,7 +351,7 @@ def test_pg_container_info_and_sql_coverage_context() -> None:
         database="pgdorm",
     )
     assert direct.dsn == "postgresql://postgres:secret@127.0.0.1:5432/pgdorm"
-    assert direct.pool_mode is pg.enums.PoolMode.DIRECT
+    assert direct.pool_mode is pgd.enums.PoolMode.DIRECT
     assert direct.is_external is False
 
     bouncer = PgContainerInfo(
@@ -363,7 +363,7 @@ def test_pg_container_info_and_sql_coverage_context() -> None:
         database="pgdorm",
         pgbouncer=True,
     )
-    assert bouncer.pool_mode is pg.enums.PoolMode.TRANSACTION
+    assert bouncer.pool_mode is pgd.enums.PoolMode.TRANSACTION
 
     overridden = PgContainerInfo(
         major_version=19,
@@ -374,10 +374,10 @@ def test_pg_container_info_and_sql_coverage_context() -> None:
         database="pgdorm",
         pgbouncer=True,
         dsn_override="postgresql://ext/db",
-        pool_mode_override=pg.enums.PoolMode.DIRECT,
+        pool_mode_override=pgd.enums.PoolMode.DIRECT,
     )
     assert overridden.dsn == "postgresql://ext/db"
-    assert overridden.pool_mode is pg.enums.PoolMode.DIRECT
+    assert overridden.pool_mode is pgd.enums.PoolMode.DIRECT
     assert overridden.is_external is True
 
     with sql_coverage(SqlCoverageConfig(sources=("pgdorm.testing",))) as recorder:
@@ -511,6 +511,6 @@ def test_shared_postgres_dsn_xdist_coordination_and_make_db_fixtures(
     # 5. make_db_fixtures returns the 3-fixture dictionary ready for `globals().update(...)`.
     fixtures = testing_mod.make_db_fixtures(tables=(Region,))
     assert set(fixtures) == {"pg_dsn", "pg_template", "db"}
-    reg_fixtures = testing_mod.make_db_fixtures(pg.Registry(Region))
-    frozen_fixtures = testing_mod.make_db_fixtures(pg.Registry(Region).freeze())
+    reg_fixtures = testing_mod.make_db_fixtures(pgd.Registry(Region))
+    frozen_fixtures = testing_mod.make_db_fixtures(pgd.Registry(Region).freeze())
     assert set(reg_fixtures) == set(frozen_fixtures) == {"pg_dsn", "pg_template", "db"}

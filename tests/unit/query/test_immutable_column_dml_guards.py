@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from tests.test_support.external_fk_fixtures import ExternalOrder, OrderAuditMeta
 
 
@@ -22,17 +22,17 @@ def test_immutable_column_dml_guards_and_auto_skip() -> None:
     )
 
     # Insert, InsertMany, InsertFromSelect allow immutable columns
-    ins_sql = pg.compile(pg.insert(ExternalOrder).values(order)).sql
+    ins_sql = pgd.compile(pgd.insert(ExternalOrder).values(order)).sql
     assert "created_code" in ins_sql
     assert "order_uuid" in ins_sql
     assert "audit_meta" in ins_sql
 
-    ins_many_sql = pg.compile(pg.insert_many(ExternalOrder, [order])).sql
+    ins_many_sql = pgd.compile(pgd.insert_many(ExternalOrder, [order])).sql
     assert "created_code" in ins_many_sql
 
-    ins_sel_sql = pg.compile(
-        pg.insert(ExternalOrder).from_select(
-            pg.select(ExternalOrder).columns(
+    ins_sel_sql = pgd.compile(
+        pgd.insert(ExternalOrder).from_select(
+            pgd.select(ExternalOrder).columns(
                 ExternalOrder.order_uuid,
                 ExternalOrder.region_id,
                 ExternalOrder.auth_user_id,
@@ -71,16 +71,16 @@ def test_immutable_column_dml_guards_and_auto_skip() -> None:
         ("external_order_id", 5),
     ):
         with pytest.raises(
-            pg.QueryBuildError,
+            pgd.QueryBuildError,
             match=rf"Cannot UPDATE immutable column '{col_name}' in Update\.set on ExternalOrder",
         ):
-            pg.update(ExternalOrder).set(**{col_name: bad_val})
+            pgd.update(ExternalOrder).set(**{col_name: bad_val})
 
     # Mutable column updates succeed
     assert (
         "notes"
-        in pg.compile(
-            pg.update(ExternalOrder)
+        in pgd.compile(
+            pgd.update(ExternalOrder)
             .set(notes="updated")
             .where(ExternalOrder.external_order_id == 1)
         ).sql
@@ -88,19 +88,19 @@ def test_immutable_column_dml_guards_and_auto_skip() -> None:
 
     # on_conflict_do_update rejects explicit immutable column
     with pytest.raises(
-        pg.QueryBuildError,
+        pgd.QueryBuildError,
         match=(
             r"Cannot UPDATE immutable column 'created_code' "
             r"in on_conflict_do_update on ExternalOrder"
         ),
     ):
-        pg.insert(ExternalOrder).values(order).on_conflict_do_update(
+        pgd.insert(ExternalOrder).values(order).on_conflict_do_update(
             ExternalOrder.order_uuid, created_code="MUTATED"
         )
 
     # on_conflict_do_update(by_name=True) auto-skips immutable columns
-    upsert_sql = pg.compile(
-        pg.insert(ExternalOrder)
+    upsert_sql = pgd.compile(
+        pgd.insert(ExternalOrder)
         .values(order)
         .on_conflict_do_update(ExternalOrder.order_uuid, by_name=True)
     ).sql
@@ -121,30 +121,30 @@ def test_immutable_column_dml_guards_and_auto_skip() -> None:
 
     # Merge.when_matched_update / when_not_matched_by_source_update reject immutable columns
     with pytest.raises(
-        pg.QueryBuildError,
+        pgd.QueryBuildError,
         match=(
             r"Cannot UPDATE immutable column 'created_code' "
             r"in Merge\.when_matched_update on ExternalOrder"
         ),
     ):
-        pg.merge(ExternalOrder).using(ExternalOrder).on(
+        pgd.merge(ExternalOrder).using(ExternalOrder).on(
             ExternalOrder.order_uuid
         ).when_matched_update(created_code=ExternalOrder.created_code)
 
     with pytest.raises(
-        pg.QueryBuildError,
+        pgd.QueryBuildError,
         match=(
             r"Cannot UPDATE immutable column 'created_code' "
             r"in Merge\.when_not_matched_by_source_update"
         ),
     ):
-        pg.merge(ExternalOrder).using(ExternalOrder).on(
+        pgd.merge(ExternalOrder).using(ExternalOrder).on(
             ExternalOrder.order_uuid
-        ).when_not_matched_by_source_update(created_code=pg.lit("MUTATED"))
+        ).when_not_matched_by_source_update(created_code=pgd.lit("MUTATED"))
 
     # Merge.when_matched_update(by_name=True) skips immutable cols; insert allows them
-    merge_sql = pg.compile(
-        pg.merge(ExternalOrder)
+    merge_sql = pgd.compile(
+        pgd.merge(ExternalOrder)
         .using(ExternalOrder)
         .on(ExternalOrder.order_uuid)
         .when_matched_update(by_name=True)

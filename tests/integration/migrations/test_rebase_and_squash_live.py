@@ -5,14 +5,14 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 from pgdorm.testing import PgContainerInfo, TestDB
 
 pytestmark = pytest.mark.integration
 
 
 async def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
-    code = await pgm.run_cli(list(args))
+    code = await pgdm.run_cli(list(args))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -57,7 +57,7 @@ async def test_cli_rebase_and_squash_online_live(
         *common,
     )
     assert rc == 0, err
-    init_mig = pgm.discover_migrations(migs_dir)[0]
+    init_mig = pgdm.discover_migrations(migs_dir)[0]
     rc, _, err = await _invoke(capsys, "migration", "upgrade", *common)
     assert rc == 0, err
 
@@ -65,14 +65,16 @@ async def test_cli_rebase_and_squash_online_live(
     stale_path = migs_dir / "20200101_aaaaaa_feature_col.py"
     stale_path.write_text(
         "# Feature branch migration comment\n"
-        "import pgdorm.migrate as pgm\n\n"
-        "M_20200101_AAAAAA_FEATURE_COL = pgm.Migration(\n"
+        "import pgdorm.migrate as pgdm\n\n"
+        "M_20200101_AAAAAA_FEATURE_COL = pgdm.Migration(\n"
         "    version='20200101_aaaaaa',\n"
         "    title='feature_col',\n"
         "    ops=(\n"
-        "        pgm.AddColumn(\n"
+        "        pgdm.AddColumn(\n"
         "            table='account',\n"
-        "            column=pgm.ColumnSnapshot(name='branch_tag', pg_type='text', nullable=True),\n"
+        "            column=pgdm.ColumnSnapshot(\n"
+        "                name='branch_tag', pg_type='text', nullable=True\n"
+        "            ),\n"
         "        ),\n"
         "    ),\n"
         ")\n",
@@ -95,7 +97,7 @@ async def test_cli_rebase_and_squash_online_live(
     # Rebased migration now applies cleanly via `migration upgrade`!
     rc, _, err = await _invoke(capsys, "migration", "upgrade", *common)
     assert rc == 0, err
-    migs_after_reb = pgm.discover_migrations(migs_dir)
+    migs_after_reb = pgdm.discover_migrations(migs_dir)
     assert len(migs_after_reb) == 2
 
     # 4. Online `migration squash --through <tip>` refuses live-applied VERSIONED without --force
@@ -145,7 +147,7 @@ async def test_cli_rebase_and_squash_online_live(
     )
     assert rc_sq == 0, err_sq
     assert "model-diff" in out_sq
-    squashed = pgm.discover_migrations(migs_dir)
+    squashed = pgdm.discover_migrations(migs_dir)
     assert len(squashed) == 1
     assert squashed[0].version == migs_after_reb[-1].version
     assert squashed[0].after_snapshot_hash is not None

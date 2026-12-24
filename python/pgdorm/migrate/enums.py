@@ -1,4 +1,4 @@
-"""Strict `StrEnum` option types for `pgdorm.migrate` (`pgm.enums.*`)."""
+"""Strict `StrEnum` option types for `pgdorm.migrate` (`pgdm.enums.*`)."""
 
 from enum import StrEnum
 

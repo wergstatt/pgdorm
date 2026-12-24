@@ -4,14 +4,14 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 from tests.test_support.dorm import Guest, Region, Room
 
 pytestmark = pytest.mark.unit
 
 
 def test_managed_schema_validation_and_app_membership() -> None:
-    app = pgm.MigrationApp(
+    app = pgdm.MigrationApp(
         schemas=("core", "core", " desk "),
         tables=(Region, Guest),
         extensions=("pg_trgm", "unaccent", "pg_trgm"),
@@ -22,12 +22,12 @@ def test_managed_schema_validation_and_app_membership() -> None:
     assert app.extensions == ("pg_trgm", "unaccent")
 
     with pytest.raises(ValueError, match="at least one explicit schema"):
-        pgm.MigrationApp(schemas=(), tables=())
+        pgdm.MigrationApp(schemas=(), tables=())
     with pytest.raises(ValueError, match="non-empty"):
-        pgm.MigrationApp(schemas=("  ",), tables=())
+        pgdm.MigrationApp(schemas=("  ",), tables=())
     with pytest.raises(ValueError, match="reserved"):
-        pgm.MigrationApp(schemas=("_pgdorm",), tables=())
+        pgdm.MigrationApp(schemas=("_pgdorm",), tables=())
     with pytest.raises(ValueError, match=r"must be listed in MigrationApp\.schemas"):
-        pgm.MigrationApp(schemas=("core",), tables=(), schema="ops")
-    with pytest.raises(pgm.MigrationError, match="Table ops"):
-        pgm.MigrationApp(schemas=("core",), tables=(Room,))
+        pgdm.MigrationApp(schemas=("core",), tables=(), schema="ops")
+    with pytest.raises(pgdm.MigrationError, match="Table ops"):
+        pgdm.MigrationApp(schemas=("core",), tables=(Room,))

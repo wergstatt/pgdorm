@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm import typing as pgt
 from pgdorm.runtime import TxOptions
 from pgdorm.testing import PgContainerInfo, TestDB, sql_coverage
@@ -32,27 +32,27 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=19")]
 async def test_pipeline_partial_failure_error_fidelity_and_state_invariance(
     dorm_db: TestDB,
     pg_info: PgContainerInfo,
-    pool_mode: pg.enums.PoolMode,
+    pool_mode: pgd.enums.PoolMode,
     prepared_statements: bool,
 ) -> None:
     _skip_direct_under_pgbouncer(pg_info, pool_mode)
     await dorm_db.insert(_guest("dup-target@savanna.org", points=50))
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dorm_db.dsn,
         max_size=2,
         pool_mode=pool_mode,
         prepared_statements=prepared_statements,
     )
     try:
-        sel_stmt = pg.select(Guest).where(Guest.peanut_points > 0).tag("safety.pipe_fail_sel")
+        sel_stmt = pgd.select(Guest).where(Guest.peanut_points > 0).tag("safety.pipe_fail_sel")
         ok_ins = (
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(_guest("rolled-back-pool@savanna.org", points=5))
             .returning(Guest.guest_id)
             .tag("safety.pipe_fail_ok")
         )
         dup_ins = (
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(_guest("dup-target@savanna.org", points=99))
             .returning(Guest.guest_id)
             .tag("safety.pipe_fail_dup")
@@ -65,7 +65,7 @@ async def test_pipeline_partial_failure_error_fidelity_and_state_invariance(
                 pipe.add(ok_ins)
                 pipe.add(dup_ins)
 
-        with sql_coverage(), pytest.raises(pg.UniqueViolationError) as pool_err:
+        with sql_coverage(), pytest.raises(pgd.UniqueViolationError) as pool_err:
             await _run_failing_pool_pipeline()
 
         assert pool_err.value.sqlstate == "23505"
@@ -74,7 +74,7 @@ async def test_pipeline_partial_failure_error_fidelity_and_state_invariance(
         assert pool.stats().connections_in_use == 0
         assert (
             await pool.one_or_none(
-                pg.select(Guest).where(Guest.email == "rolled-back-pool@savanna.org")
+                pgd.select(Guest).where(Guest.email == "rolled-back-pool@savanna.org")
             )
             is None
         )
@@ -84,20 +84,20 @@ async def test_pipeline_partial_failure_error_fidelity_and_state_invariance(
             await _assert_tx_pipeline_partial_failure(pool, sel_stmt, dup_ins, already_started)
 
         assert pool.stats().connections_in_use == 0
-        row = await pool.one(pg.select(Guest).where(Guest.email == "dup-target@savanna.org"))
+        row = await pool.one(pgd.select(Guest).where(Guest.email == "dup-target@savanna.org"))
         assert row.peanut_points == 50
     finally:
         await pool.close()
 
 
 async def _assert_tx_pipeline_partial_failure(
-    pool: pg.Pool,
+    pool: pgd.Pool,
     sel_stmt: pgt.Select[Guest],
     dup_ins: pgt.Executable[object],
     already_started: bool,
 ) -> None:
     upd_stmt = (
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(peanut_points=Guest.peanut_points + 1)
         .where(Guest.email == "dup-target@savanna.org")
         .tag("safety.pipe_fail_upd")
@@ -112,12 +112,12 @@ async def _assert_tx_pipeline_partial_failure(
         async with pool.transaction() as tx:
             if already_started:
                 await tx.all(sel_stmt)
-            with pytest.raises(pg.UniqueViolationError) as tx_err:
+            with pytest.raises(pgd.UniqueViolationError) as tx_err:
                 await _run_failing_tx_pipeline(tx)
             assert tx_err.value.sqlstate == "23505"
             assert tx_err.value.stmt_index == 1
             assert tx_err.value.op_tag == "safety.pipe_fail_dup"
-            with pytest.raises(pg.PostgresError) as aborted_err:
+            with pytest.raises(pgd.PostgresError) as aborted_err:
                 await tx.all(sel_stmt)
             assert aborted_err.value.sqlstate == "25P02"
             raise RuntimeError("trigger_rollback")
@@ -132,10 +132,10 @@ async def test_pipeline_partial_failure_preserves_stmt0_probe_outcome(
     await dorm_db.insert(_guest("pipe-keep@savanna.org", points=40))
 
     stmt0 = (
-        pg.select(Guest).where(Guest.email == "pipe-keep@savanna.org").tag("safety.pipe_stmt0_ok")
+        pgd.select(Guest).where(Guest.email == "pipe-keep@savanna.org").tag("safety.pipe_stmt0_ok")
     )
     stmt1_dup = (
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(_guest("pipe-keep@savanna.org", points=99))
         .returning(Guest.guest_id)
         .tag("safety.pipe_stmt1_dup")
@@ -148,7 +148,7 @@ async def test_pipeline_partial_failure_preserves_stmt0_probe_outcome(
 
     with sql_coverage() as cov:
         async with dorm_db.transaction() as tx:
-            with pytest.raises(pg.UniqueViolationError) as err_info:
+            with pytest.raises(pgd.UniqueViolationError) as err_info:
                 await _run_sp_pipeline(tx)
             assert err_info.value.stmt_index == 1
 
@@ -163,9 +163,9 @@ async def test_pipeline_deferred_commit_failure_stmt_index_matches_unprobed(
 ) -> None:
     await dorm_db.insert(Region(code="DEF-OK", name="Valid Parent"))
 
-    sel_reg = pg.select(Region).where(Region.code == "DEF-OK").tag("safety.def_sel")
+    sel_reg = pgd.select(Region).where(Region.code == "DEF-OK").tag("safety.def_sel")
     bad_child = (
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="DEF-BAD", name="Broken FK", parent_region_id=999_999_999))
         .returning(Region.region_id)
         .tag("safety.def_ins")
@@ -176,10 +176,10 @@ async def test_pipeline_deferred_commit_failure_stmt_index_matches_unprobed(
             pipe.add(sel_reg)
             pipe.add(bad_child)
 
-    with pytest.raises(pg.ForeignKeyViolationError) as base_err:
+    with pytest.raises(pgd.ForeignKeyViolationError) as base_err:
         await _run_deferred_commit()
 
-    with sql_coverage(), pytest.raises(pg.ForeignKeyViolationError) as cov_err:
+    with sql_coverage(), pytest.raises(pgd.ForeignKeyViolationError) as cov_err:
         await _run_deferred_commit()
 
     assert base_err.value.sqlstate == cov_err.value.sqlstate == "23503"
@@ -196,23 +196,25 @@ async def test_pipeline_mixed_probed_and_unprobeable_select_does_not_fail_read_o
     case_kind: str,
 ) -> None:
     await dorm_db.insert(_guest("mix-pipe@savanna.org", points=30))
-    probed_sel = pg.select(Guest).where(Guest.peanut_points > 0).tag("safety.mixed_probed")
+    probed_sel = pgd.select(Guest).where(Guest.peanut_points > 0).tag("safety.mixed_probed")
     if case_kind == "skip_locked":
         second: Any = (
-            pg.select(Guest)
+            pgd.select(Guest)
             .where(Guest.peanut_points >= 0)
             .for_update(skip_locked=True)
             .tag("safety.mixed_skip_locked")
         )
     elif case_kind == "branchless_for_update":
-        second = pg.select(Guest).for_update().tag("safety.mixed_branchless_lock")
+        second = pgd.select(Guest).for_update().tag("safety.mixed_branchless_lock")
     else:
-        seq_reg = pg.cast(
-            pg.func("pg_get_serial_sequence", pg.lit("desk.guest"), pg.lit("guest_id")),
+        seq_reg = pgd.cast(
+            pgd.func("pg_get_serial_sequence", pgd.lit("desk.guest"), pgd.lit("guest_id")),
             "regclass",
             returns=str,
         )
-        second = pg.select_expr(pg.func("nextval", seq_reg).alias("v")).tag("safety.mixed_nextval")
+        second = pgd.select_expr(pgd.func("nextval", seq_reg).alias("v")).tag(
+            "safety.mixed_nextval"
+        )
 
     # Baseline without sql_coverage() succeeds cleanly.
     async with dorm_db.pipeline() as pipe:
@@ -244,7 +246,7 @@ async def test_nested_savepoints_and_max_savepoints_hygiene(
     async def _fail_nested_savepoint(tx: pgt.Transaction) -> None:
         async with tx.savepoint():
             await tx.execute(
-                pg.update(Guest)
+                pgd.update(Guest)
                 .set(peanut_points=Guest.peanut_points + 100)
                 .where(Guest.email == "sp-anchor@savanna.org")
                 .tag("safety.sp2_upd")
@@ -255,35 +257,35 @@ async def test_nested_savepoints_and_max_savepoints_hygiene(
         # max_savepoints=2 proves internal `_pgdorm_cov` never consumes user savepoint budget.
         async with dorm_db.transaction(TxOptions(max_savepoints=2)) as tx:
             outer_rows = await tx.all(
-                pg.select(Guest).where(Guest.peanut_points >= 10).tag("safety.sp_outer_sel")
+                pgd.select(Guest).where(Guest.peanut_points >= 10).tag("safety.sp_outer_sel")
             )
             assert len(outer_rows) == 1
 
             async with tx.savepoint():
                 await tx.execute(
-                    pg.update(Guest)
+                    pgd.update(Guest)
                     .set(peanut_points=Guest.peanut_points + 20)
                     .where(Guest.email == "sp-anchor@savanna.org")
                     .tag("safety.sp1_upd")
                 )
-                with pytest.raises(pg.UniqueViolationError):
+                with pytest.raises(pgd.UniqueViolationError):
                     await _fail_nested_savepoint(tx)
 
                 mid = await tx.one(
-                    pg.select(Guest)
+                    pgd.select(Guest)
                     .where(Guest.email == "sp-anchor@savanna.org")
                     .tag("safety.sp1_verify")
                 )
                 assert mid.peanut_points == 30
 
                 await tx.execute(
-                    pg.update(Guest)
+                    pgd.update(Guest)
                     .set(peanut_points=Guest.peanut_points + 5)
                     .where(Guest.email == "sp-anchor@savanna.org")
                     .tag("safety.sp1_upd_after_rb")
                 )
 
-    final = await dorm_db.one(pg.select(Guest).where(Guest.email == "sp-anchor@savanna.org"))
+    final = await dorm_db.one(pgd.select(Guest).where(Guest.email == "sp-anchor@savanna.org"))
     assert final.peanut_points == 35
     report = cov.report()
     assert report.probe_error_queries == ()
@@ -297,13 +299,13 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
     await pg_db.insert(_dorm("DE-1", "Berlin Dorm", country="DE"))
     await pg_db.insert(_dorm("FR-1", "Paris Dorm", country="FR"))
 
-    tenant_pred = Dormitory.country == pg.func(
+    tenant_pred = Dormitory.country == pgd.func(
         "current_setting", "app.tenant_id", True, returns=str
     )
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.EnableRls(table=Dormitory, force=True),
-        pgm.CreatePolicy(
+        pgdm.EnableRls(table=Dormitory, force=True),
+        pgdm.CreatePolicy(
             table=Dormitory,
             name="tenant_country_iso",
             using=tenant_pred,
@@ -315,7 +317,7 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
     # First statement in tx is a BeforeMain UPDATE probe: lazy BEGIN + local_settings MUST run
     # before the probe so tenant DE cannot see tenant FR's row in the probe.
     upd_fr = (
-        pg.update(Dormitory)
+        pgd.update(Dormitory)
         .set(city="Lyon")
         .where(Dormitory.country == "FR")
         .tag("safety.rls_upd_fr")
@@ -323,7 +325,7 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
     with sql_coverage() as cov_de:
         async with pg_db.transaction(
             TxOptions(local_settings={"app.tenant_id": "DE"}),
-            role=pg.Role("pgdorm_rls_user"),
+            role=pgd.Role("pgdorm_rls_user"),
         ) as tx:
             assert await tx.execute(upd_fr) == 0
 
@@ -338,11 +340,11 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
     with sql_coverage() as cov_fr:
         async with pg_db.transaction(
             TxOptions(local_settings={"app.tenant_id": "DE"}),
-            role=pg.Role("pgdorm_rls_user"),
+            role=pgd.Role("pgdorm_rls_user"),
         ) as tx:
             await tx.execute(
-                pg.select_expr(
-                    pg.func("set_config", pg.lit("app.tenant_id"), pg.lit("FR"), True)
+                pgd.select_expr(
+                    pgd.func("set_config", pgd.lit("app.tenant_id"), pgd.lit("FR"), True)
                 ).tag("safety.rls_set_config")
             )
             assert await tx.execute(upd_fr) == 1
@@ -360,7 +362,7 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
 async def test_read_pool_read_only_safety_and_dml_rejection(
     dorm_db: TestDB,
     pg_info: PgContainerInfo,
-    pool_mode: pg.enums.PoolMode,
+    pool_mode: pgd.enums.PoolMode,
     prepared_statements: bool,
 ) -> None:
     _skip_direct_under_pgbouncer(pg_info, pool_mode)
@@ -377,7 +379,7 @@ async def test_read_pool_read_only_safety_and_dml_rejection(
         )
     )
 
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dorm_db.dsn,
         max_size=2,
         pool_mode=pool_mode,
@@ -385,34 +387,34 @@ async def test_read_pool_read_only_safety_and_dml_rejection(
     )
     try:
         ro = pool.read_only()
-        q_reg = pg.select(Region).where(Region.code == "RO-REG").tag("safety.ro_sel")
+        q_reg = pgd.select(Region).where(Region.code == "RO-REG").tag("safety.ro_sel")
 
         with sql_coverage() as cov:
             assert len(await ro.all(q_reg)) == 1
             assert (await ro.one(q_reg)).code == "RO-REG"
             assert (await ro.one_or_none(q_reg)) is not None
             assert (await ro.get(Region, reg.region_id)) is not None
-            assert json.loads(await ro.json(q_reg, mode=pg.enums.JsonMode.CLIENT))
-            assert json.loads(await ro.json(q_reg, mode=pg.enums.JsonMode.SERVER))
-            assert json.loads(await ro.json_one(q_reg, mode=pg.enums.JsonMode.CLIENT))
-            assert json.loads(await ro.json_one(q_reg, mode=pg.enums.JsonMode.SERVER))
+            assert json.loads(await ro.json(q_reg, mode=pgd.enums.JsonMode.CLIENT))
+            assert json.loads(await ro.json(q_reg, mode=pgd.enums.JsonMode.SERVER))
+            assert json.loads(await ro.json_one(q_reg, mode=pgd.enums.JsonMode.CLIENT))
+            assert json.loads(await ro.json_one(q_reg, mode=pgd.enums.JsonMode.SERVER))
             streamed = [batch async for batch in ro.stream(q_reg, batch_size=1)]
             assert len(streamed) == 1
             async with ro.read_transaction() as rtx:
                 assert (await rtx.one(q_reg)).code == "RO-REG"
 
             bad_write: Any = (
-                pg.update(Region)
+                pgd.update(Region)
                 .set(name="Mutated")
                 .where(Region.code == "RO-REG")
                 .tag("safety.ro_bad_write")
             )
-            with pytest.raises(pg.ReadOnlyTransactionError) as ro_err:
+            with pytest.raises(pgd.ReadOnlyTransactionError) as ro_err:
                 await ro.all(bad_write)
             assert ro_err.value.sqlstate == "25006"
 
         assert pool.stats().connections_in_use == 0
-        assert (await dorm_db.one(pg.select(Region).where(Region.code == "RO-REG"))).name == (
+        assert (await dorm_db.one(pgd.select(Region).where(Region.code == "RO-REG"))).name == (
             "ReadOnly Region"
         )
         report = cov.report()
@@ -429,17 +431,17 @@ async def test_single_query_failed_dml_salvages_pre_mutation_probe_hits(
     g2 = await dorm_db.insert(_guest("salvage-2@savanna.org", points=20))
 
     with sql_coverage() as cov:
-        with pytest.raises(pg.UniqueViolationError):
+        with pytest.raises(pgd.UniqueViolationError):
             await dorm_db.execute(
-                pg.update(Guest)
+                pgd.update(Guest)
                 .set(email=g2.email)
                 .where(Guest.guest_id == g1.guest_id)
                 .tag("salvage.unique_err")
             )
-        with pytest.raises(pg.PostgresError):
+        with pytest.raises(pgd.PostgresError):
             await dorm_db.all(
-                pg.select(Guest)
-                .where((Guest.peanut_points / pg.lit(0)) > 0)
+                pgd.select(Guest)
+                .where((Guest.peanut_points / pgd.lit(0)) > 0)
                 .tag("salvage.div_zero")
             )
 
@@ -448,10 +450,10 @@ async def test_single_query_failed_dml_salvages_pre_mutation_probe_hits(
     assert q_dml.probe_errors == ()
     assert q_dml.executions == 1
     assert any(
-        b.kind is pg.enums.SqlBranchKind.WHERE_PREDICATE and b.outcome == "true"
+        b.kind is pgd.enums.SqlBranchKind.WHERE_PREDICATE and b.outcome == "true"
         for b in q_dml.covered_branches
     )
     # Failed DML has rows_affected=None so neither DmlMatch branch should be falsely marked hit.
-    assert not any(b.kind is pg.enums.SqlBranchKind.DML_MATCH for b in q_dml.covered_branches)
+    assert not any(b.kind is pgd.enums.SqlBranchKind.DML_MATCH for b in q_dml.covered_branches)
     # Failed SELECT whose read-only probe never ran must not record a spurious execution.
     assert all(q.op_tag != "salvage.div_zero" for q in report.queries)

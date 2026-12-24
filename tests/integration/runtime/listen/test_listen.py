@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel, Field
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -79,7 +79,7 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
         assert await listener.recv(timeout=0.1) is None
 
         async with dorm_db.transaction() as tx:
-            await tx.execute(pg.insert(Region).values(Region(code="LST1", name="committed:99")))
+            await tx.execute(pgd.insert(Region).values(Region(code="LST1", name="committed:99")))
             await tx.notify(channel, "committed:99")
 
         committed = await listener.recv(timeout=2.0)
@@ -128,7 +128,7 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
     # 1. Dataclass and Pydantic typed LISTEN/NOTIFY round-trips
     dc_ch = f"typed_dc_{pg_db.schema}"
     pyd_ch = f"typed_pyd_{pg_db.schema}"
-    uid = pg.new_uuidv7()
+    uid = pgd.new_uuidv7()
     dc_payload = _OrderEventDc(
         event_id=uid,
         order_code="ORD-101",
@@ -156,7 +156,7 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
         assert got_pyd.reconnected is False
 
     # 1b. Typed pg.Channel[T] with discriminated union payload round-trip
-    union_ch = pg.Channel[_GuestUnionEvent](f"union_{pg_db.schema}", _GuestUnionEvent)
+    union_ch = pgd.Channel[_GuestUnionEvent](f"union_{pg_db.schema}", _GuestUnionEvent)
     ev_created = _GuestCreated(guest_id=10, name="Bram")
     ev_deleted = _GuestDeleted(guest_id=11)
     async with pg_db.listen(union_ch) as union_listener:
@@ -171,7 +171,7 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
         assert n2.payload == ev_deleted
 
     # 2. pool.close() wakes an actively awaiting async-for listener cleanly
-    close_pool = await pg.Pool.connect(pg_db.dsn, max_size=2, pool_mode=pg.enums.PoolMode.DIRECT)
+    close_pool = await pgd.Pool.connect(pg_db.dsn, max_size=2, pool_mode=pgd.enums.PoolMode.DIRECT)
     woke_cleanly = False
     async with close_pool.listen(f"close_ch_{pg_db.schema}") as listener:
 
@@ -223,8 +223,8 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
     )
     try:
         async with (
-            await pg.Pool.connect(
-                proxy_dsn, max_size=2, pool_mode=pg.enums.PoolMode.DIRECT
+            await pgd.Pool.connect(
+                proxy_dsn, max_size=2, pool_mode=pgd.enums.PoolMode.DIRECT
             ) as rpool,
             rpool.listen(reconn_ch, auto_reconnect=True) as listener,
         ):

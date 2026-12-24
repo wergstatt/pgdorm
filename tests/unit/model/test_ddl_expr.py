@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.model import (
     cast,
     coalesce,
@@ -37,7 +37,7 @@ def test_rust_expr_to_ddl_sql_compiles_unqualified_predicates_and_literals() -> 
         == "coalesce(closed_at, '2025-01-01 00:00:00+00'::timestamptz)"
     )
     assert (
-        extract(pg.enums.ExtractField.YEAR, Dormitory.opened_on)._rust.to_ddl_sql()
+        extract(pgd.enums.ExtractField.YEAR, Dormitory.opened_on)._rust.to_ddl_sql()
         == "extract(YEAR FROM opened_on)"
     )
     assert cast(DoorEvent.door_event_id, str)._rust.to_ddl_sql() == "cast(door_event_id AS TEXT)"
@@ -53,38 +53,38 @@ def test_rust_expr_to_ddl_sql_compiles_unqualified_predicates_and_literals() -> 
 @pytest.mark.unit
 def test_rust_expr_to_ddl_sql_rejects_non_ddl_constructs() -> None:
     with pytest.raises(ValueError, match="parameter slots"):
-        (DoorEvent.door_event_id >= pg.param("min_retries", int))._rust.to_ddl_sql()
+        (DoorEvent.door_event_id >= pgd.param("min_retries", int))._rust.to_ddl_sql()
     with pytest.raises(ValueError, match="EXCLUDED"):
-        (pg.excluded(DoorEvent.door_event_id) >= 0)._rust.to_ddl_sql()
+        (pgd.excluded(DoorEvent.door_event_id) >= 0)._rust.to_ddl_sql()
     with pytest.raises(ValueError, match="window and aggregate"):
-        pg.row_number().over(order_by=[DoorEvent.door_event_id.asc()])._rust.to_ddl_sql()
+        pgd.row_number().over(order_by=[DoorEvent.door_event_id.asc()])._rust.to_ddl_sql()
     with pytest.raises(ValueError, match="NUL bytes"):
         (DoorEvent.badge_code == "bad\x00value")._rust.to_ddl_sql()
 
 
 @pytest.mark.unit
 def test_schema_constraints_and_policies_retain_typed_rust_expr_asts() -> None:
-    rust_expr_cls = pg._pgdorm.RustExpr
-    chk = pg.Check(Room.max_weight_kg > 0)
+    rust_expr_cls = pgd._pgdorm.RustExpr
+    chk = pgd.Check(Room.max_weight_kg > 0)
     assert isinstance(chk.expr, rust_expr_cls)
     assert chk.expr.to_ddl_sql() == chk.expr_sql
 
-    gen_expr = pg.Generated(Guest.full_name, Guest.first_name)
+    gen_expr = pgd.Generated(Guest.full_name, Guest.first_name)
     assert isinstance(gen_expr.expr, rust_expr_cls)
     assert gen_expr.expr.to_ddl_sql() == gen_expr.expr_sql
 
-    gen_fn = pg.Generated(Guest.full_name, pg.func("upper", Guest.first_name, returns=str))
+    gen_fn = pgd.Generated(Guest.full_name, pgd.func("upper", Guest.first_name, returns=str))
     assert isinstance(gen_fn.expr, rust_expr_cls)
     assert gen_fn.expr.to_ddl_sql() == gen_fn.expr_sql
 
-    ex_with_where = pg.Exclude((Room.number, "="), where=Room.max_weight_kg > 100)
+    ex_with_where = pgd.Exclude((Room.number, "="), where=Room.max_weight_kg > 100)
     assert isinstance(ex_with_where.where_expr, rust_expr_cls)
     assert ex_with_where.where_expr.to_ddl_sql() == ex_with_where.where_sql
 
-    ex_plain = pg.Exclude((Room.number, "="))
+    ex_plain = pgd.Exclude((Room.number, "="))
     assert ex_plain.where_expr is None
 
-    pol_both = pg.Policy(
+    pol_both = pgd.Policy(
         "room_guard",
         using=Room.max_weight_kg > 0,
         with_check=Room.max_weight_kg <= 10_000,
@@ -94,8 +94,8 @@ def test_schema_constraints_and_policies_retain_typed_rust_expr_asts() -> None:
     assert pol_both.using_expr.to_policy_sql() == pol_both.using_sql
     assert pol_both.with_check_expr.to_policy_sql() == pol_both.with_check_sql
 
-    pol_using_only = pg.Policy(
-        "room_read", cmd=pg.enums.PolicyCmd.SELECT, using=Room.max_weight_kg > 0
+    pol_using_only = pgd.Policy(
+        "room_read", cmd=pgd.enums.PolicyCmd.SELECT, using=Room.max_weight_kg > 0
     )
     assert isinstance(pol_using_only.using_expr, rust_expr_cls)
     assert pol_using_only.with_check_expr is None

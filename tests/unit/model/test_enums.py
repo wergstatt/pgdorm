@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm import typing as pgt
 from pgdorm.query._internal import compile_stage_batch
 from tests.test_support.dorm import Region, StageGuestFeed
@@ -16,49 +16,49 @@ from tests.test_support.dorm import Region, StageGuestFeed
 def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
     bad: Any = "cascade"
     with pytest.raises(TypeError, match="OnDelete"):
-        pg.fk(Region, on_delete=bad)
+        pgd.fk(Region, on_delete=bad)
     with pytest.raises(TypeError, match="OnDelete"):
-        pg.self_fk(on_delete=bad)
+        pgd.self_fk(on_delete=bad)
     with pytest.raises(TypeError, match="OnDelete"):
-        pg.ForeignKey((Region.code,), (Region.region_id,), on_delete=bad)
+        pgd.ForeignKey((Region.code,), (Region.region_id,), on_delete=bad)
 
     bad_commit: Any = "drop"
     with pytest.raises(TypeError, match="OnCommit"):
 
-        class BadTemp(pg.Table, temp=bad_commit):
-            code: pg.Col[str]
+        class BadTemp(pgd.Table, temp=bad_commit):
+            code: pgd.Col[str]
 
     with pytest.raises(TypeError, match="OnCommit"):
 
-        class BadTempBool(pg.Table, temp=True):  # ty: ignore[invalid-argument-type]
-            code: pg.Col[str]
+        class BadTempBool(pgd.Table, temp=True):  # ty: ignore[invalid-argument-type]
+            code: pgd.Col[str]
 
     bad_defer: Any = "deferred"
     with pytest.raises(TypeError, match="DeferMode"):
-        pg.fk(Region, on_delete=pg.enums.OnDelete.NO_ACTION, defer=bad_defer)
+        pgd.fk(Region, on_delete=pgd.enums.OnDelete.NO_ACTION, defer=bad_defer)
     with pytest.raises(TypeError, match="DeferMode"):
-        pg.self_fk(on_delete=pg.enums.OnDelete.NO_ACTION, defer=bad_defer)
+        pgd.self_fk(on_delete=pgd.enums.OnDelete.NO_ACTION, defer=bad_defer)
     with pytest.raises(TypeError, match="DeferMode"):
-        pg.ForeignKey(
+        pgd.ForeignKey(
             (Region.code,),
             (Region.region_id,),
-            on_delete=pg.enums.OnDelete.NO_ACTION,
+            on_delete=pgd.enums.OnDelete.NO_ACTION,
             defer=bad_defer,
         )
 
     bad_gen: Any = "stored"
     with pytest.raises(TypeError, match="GeneratedMode"):
-        pg.generated(mode=bad_gen)
+        pgd.generated(mode=bad_gen)
 
     bad_part: Any = "range"
     with pytest.raises(TypeError, match="PartitionStrategy"):
-        pg.PartitionBy(strategy=bad_part, columns=("code",))
+        pgd.PartitionBy(strategy=bad_part, columns=("code",))
 
     bad_join: Any = "left"
     with pytest.raises(TypeError, match="JoinKind"):
-        pg.select(Region).join(Region, kind=bad_join)
+        pgd.select(Region).join(Region, kind=bad_join)
     with pytest.raises(TypeError, match="LateralJoinKind"):
-        pg.select(Region).join_lateral(pg.lateral(pg.select(Region), alias="lat"), kind=bad_join)
+        pgd.select(Region).join_lateral(pgd.lateral(pgd.select(Region), alias="lat"), kind=bad_join)
 
     bad_pool: Any = "direct"
     with pytest.raises(TypeError, match="PoolMode"):
@@ -66,22 +66,22 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
 
     bad_lock: Any = "update"
     with pytest.raises(TypeError, match="RowLockMode"):
-        pg.insert(Region).values(Region(code="a", name="A")).on_conflict_do_select(
+        pgd.insert(Region).values(Region(code="a", name="A")).on_conflict_do_select(
             Region.code, for_lock=bad_lock
         )
 
     bad_search: Any = "depth"
     with pytest.raises(TypeError, match="SearchOrder"):
-        pg.SearchClause(order=bad_search, by=("code",), set_col="ord")
+        pgd.SearchClause(order=bad_search, by=("code",), set_col="ord")
 
-    valid_cte = pg.recursive_cte(
+    valid_cte = pgd.recursive_cte(
         "r",
-        pg.select(Region),
-        lambda _ref: pg.select(Region),
-        search=pg.SearchClause(order=pg.enums.SearchOrder.DEPTH, by=("code",), set_col="ord"),
+        pgd.select(Region),
+        lambda _ref: pgd.select(Region),
+        search=pgd.SearchClause(order=pgd.enums.SearchOrder.DEPTH, by=("code",), set_col="ord"),
     )
-    assert valid_cte.search == pg.SearchClause(
-        order=pg.enums.SearchOrder.DEPTH, by=("code",), set_col="ord"
+    assert valid_cte.search == pgd.SearchClause(
+        order=pgd.enums.SearchOrder.DEPTH, by=("code",), set_col="ord"
     )
 
     bad_units: Any = "rows"
@@ -93,18 +93,18 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
 def test_runtime_rejects_bare_strings_for_migrate_enums() -> None:
     bad_ck: Any = "fk"
     with pytest.raises(TypeError, match="ConstraintKind"):
-        pgm.DropConstraint(table="t", name="c", constraint_kind=bad_ck)
+        pgdm.DropConstraint(table="t", name="c", constraint_kind=bad_ck)
 
-    snap = pgm.snapshot_from_tables(Region, schema="core")
+    snap = pgdm.snapshot_from_tables(Region, schema="core")
     assert isinstance(snap.tables["region"].column_map(), frozendict)
 
 
 @pytest.mark.unit
 def test_pg_infinity_ordering_and_exports() -> None:
-    pos = pg.enums.PgInfinity.POSITIVE
-    neg = pg.enums.PgInfinity.NEGATIVE
-    assert pos is pg.enums.PgInfinity.POSITIVE
-    assert neg is pg.enums.PgInfinity.NEGATIVE
+    pos = pgd.enums.PgInfinity.POSITIVE
+    neg = pgd.enums.PgInfinity.NEGATIVE
+    assert pos is pgd.enums.PgInfinity.POSITIVE
+    assert neg is pgd.enums.PgInfinity.NEGATIVE
     assert pos is pgt.PgInfinity.POSITIVE
     assert str(pos) == "infinity"
     assert str(neg) == "-infinity"
@@ -113,8 +113,8 @@ def test_pg_infinity_ordering_and_exports() -> None:
     dt = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 
     # PgInfinity vs PgInfinity
-    pos2 = pg.enums.PgInfinity("infinity")
-    neg2 = pg.enums.PgInfinity("-infinity")
+    pos2 = pgd.enums.PgInfinity("infinity")
+    neg2 = pgd.enums.PgInfinity("-infinity")
     assert neg < pos
     assert neg <= pos
     assert neg <= neg2

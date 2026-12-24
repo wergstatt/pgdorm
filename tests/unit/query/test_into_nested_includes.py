@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 from pydantic import BaseModel
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query._internal import hydration_target
 from tests.test_support.dorm import (
     BankTransfer,
@@ -27,33 +27,33 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     from pgdorm.query._internal import extract_not_null_cols
 
     # 1. Argument validation
-    cte = pg.cte("g_cte", pg.select(Guest).columns(Guest.guest_id))
-    with pytest.raises(pg.QueryBuildError, match="requires a Table-rooted Select"):
-        pg.select(cte).include(Payment)
+    cte = pgd.cte("g_cte", pgd.select(Guest).columns(Guest.guest_id))
+    with pytest.raises(pgd.QueryBuildError, match="requires a Table-rooted Select"):
+        pgd.select(cte).include(Payment)
     with pytest.raises(TypeError, match=r"expects a pg\.Table or pg\.TypeTable"):
-        pg.select(Booking).include(cte)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.QueryBuildError, match="requires a non-empty alias"):
-        pg.select(Booking).include(Payment, alias="   ")
-    with pytest.raises(pg.QueryBuildError, match="requires a non-negative integer"):
-        pg.select(Booking).include(Payment, limit=-1)
-    with pytest.raises(pg.QueryBuildError, match="cannot combine through= with on="):
-        pg.select(Booking).include(
+        pgd.select(Booking).include(cte)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.QueryBuildError, match="requires a non-empty alias"):
+        pgd.select(Booking).include(Payment, alias="   ")
+    with pytest.raises(pgd.QueryBuildError, match="requires a non-negative integer"):
+        pgd.select(Booking).include(Payment, limit=-1)
+    with pytest.raises(pgd.QueryBuildError, match="cannot combine through= with on="):
+        pgd.select(Booking).include(
             Guest, through=BookingGuest, on=Booking.booking_id == BookingGuest.booking_id
         )
-    with pytest.raises(pg.QueryBuildError, match="Duplicate Select\\.include"):
-        pg.select(Booking).include(Payment).include(Payment)
-    with pytest.raises(pg.QueryBuildError, match="requires Table\\.alias"):
-        pg.select(Region).include(Region)
+    with pytest.raises(pgd.QueryBuildError, match="Duplicate Select\\.include"):
+        pgd.select(Booking).include(Payment).include(Payment)
+    with pytest.raises(pgd.QueryBuildError, match="requires Table\\.alias"):
+        pgd.select(Region).include(Region)
     with pytest.raises(TypeError, match=r"through=\.\.\.\) expects a pg\.Table"):
-        pg.select(Booking).include(Guest, through=cte)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.QueryBuildError, match="already part of the outer query"):
-        pg.select(Booking).join(BookingGuest).include(Guest, through=BookingGuest)
+        pgd.select(Booking).include(Guest, through=cte)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.QueryBuildError, match="already part of the outer query"):
+        pgd.select(Booking).join(BookingGuest).include(Guest, through=BookingGuest)
 
     # 1b. limit= requires order_by=, and compile requires .into(...)
-    with pytest.raises(pg.QueryBuildError, match=r"requires explicit order_by="):
-        pg.select(Booking).include(Payment, limit=2)
-    with pytest.raises(pg.QueryBuildError, match=r"requires \.into\(RowModel\)"):
-        pg.compile(pg.select(Booking).include(Payment))
+    with pytest.raises(pgd.QueryBuildError, match=r"requires explicit order_by="):
+        pgd.select(Booking).include(Payment, limit=2)
+    with pytest.raises(pgd.QueryBuildError, match=r"requires \.into\(RowModel\)"):
+        pgd.compile(pgd.select(Booking).include(Payment))
 
     class _BookingPaymentsRow(BaseModel):
         booking_id: int
@@ -71,7 +71,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
 
     # 2. 1:N direct include + numeric::text cast + explicit alias forcing lateral qualification
     q_1n = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .include(
             Payment,
             alias="payments",
@@ -80,7 +80,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         )
         .into(_BookingPaymentsRow)
     )
-    sql_1n = pg.compile(q_1n).sql
+    sql_1n = pgd.compile(q_1n).sql
     assert "CROSS JOIN LATERAL (" in sql_1n
     assert "FROM desk.payment AS payment" in sql_1n
     assert "cast(payment.amount AS TEXT)" in sql_1n
@@ -91,21 +91,21 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     assert ") AS _inc_payments ON TRUE" not in sql_1n
 
     # 3. 1:N include with limit lowers via _lim CTE + sequence order_by + scalar subquery in where
-    sub_cte = pg.cte("high_pay", pg.select(Payment).columns(Payment.payment_id))
+    sub_cte = pgd.cte("high_pay", pgd.select(Payment).columns(Payment.payment_id))
     q_lim = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .include(
             Payment,
             alias="payments",
-            where=pg.in_subquery(
-                Payment.payment_id, pg.select(sub_cte).columns(sub_cte[Payment.payment_id])
+            where=pgd.in_subquery(
+                Payment.payment_id, pgd.select(sub_cte).columns(sub_cte[Payment.payment_id])
             ),
             order_by=[Payment.payment_id, Payment.amount.desc()],
             limit=2,
         )
         .into(_BookingPaymentsRow)
     )
-    sql_lim = pg.compile(q_lim).sql
+    sql_lim = pgd.compile(q_lim).sql
     assert "WITH _lim AS (" in sql_lim
     assert "LIMIT $" in sql_lim
     assert "jsonb_agg(_lim._row)" in sql_lim
@@ -113,7 +113,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     # 4. M:N through= include + aliased root + fallback to joined table + explicit on=
     b_alias = Booking.alias("b")
     q_mn = (
-        pg.select(b_alias)
+        pgd.select(b_alias)
         .join(Dormitory)
         .include(Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name)
         .include(Room, alias="dorm_rooms")
@@ -124,7 +124,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         )
         .into(_BookingCompanionsRow)
     )
-    sql_mn = pg.compile(q_mn).sql
+    sql_mn = pgd.compile(q_mn).sql
     assert "FROM desk.booking_guest AS booking_guest" in sql_mn
     assert "JOIN desk.guest USING (guest_id)" in sql_mn
     assert "booking_guest.booking_id = b.booking_id" in sql_mn
@@ -143,12 +143,12 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         auto_index=False,
     )
     monkeypatch.setattr(Room, "__pg_resolved_fks__", (unindexed_fk,))
-    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
-        pg.compile(pg.select(Guest).include(Room).into(_GuestRoomsRow))
+    with pytest.raises(pgd.JoinLintError, match="unindexed FK"):
+        pgd.compile(pgd.select(Guest).include(Room).into(_GuestRoomsRow))
     assert (
         "CROSS JOIN LATERAL"
-        in pg.compile(
-            pg.select(Guest).include(Room).into(_GuestRoomsRow).allow_seq_scan(reason="audit")
+        in pgd.compile(
+            pgd.select(Guest).include(Room).into(_GuestRoomsRow).allow_seq_scan(reason="audit")
         ).sql
     )
 
@@ -161,8 +161,8 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         booking_id: int
         payments: list[_PayDto]
 
-    q_dto = pg.select(Booking).include(Payment).into(_BookingWithDtoList)
-    sql_dto = pg.compile(q_dto).sql
+    q_dto = pgd.select(Booking).include(Payment).into(_BookingWithDtoList)
+    sql_dto = pgd.compile(q_dto).sql
     assert "jsonb_build_array(payment.payment_id, cast(payment.amount AS TEXT))" in sql_dto
     assert "_inc_payment.items" in sql_dto
 
@@ -170,8 +170,8 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         booking_id: int
         transfers: list[Payment]
 
-    q_sub = pg.select(Booking).include(BankTransfer).into(_BookingWithSubTable)
-    sql_sub = pg.compile(q_sub).sql
+    q_sub = pgd.select(Booking).include(BankTransfer).into(_BookingWithSubTable)
+    sql_sub = pgd.compile(q_sub).sql
     assert "_inc_payment.items" in sql_sub
     assert "payment.payment_method_type_id = $1" in sql_sub
 
@@ -181,12 +181,12 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
 
     assert (
         "_inc_payment.items"
-        in pg.compile(pg.select(Booking).include(Payment).into(_BookingWithTuple)).sql
+        in pgd.compile(pgd.select(Booking).include(Payment).into(_BookingWithTuple)).sql
     )
     assert (
         "_inc_payments.items"
-        in pg.compile(
-            pg.select(Booking).include(Payment, alias="payments").into(_BookingWithTuple)
+        in pgd.compile(
+            pgd.select(Booking).include(Payment, alias="payments").into(_BookingWithTuple)
         ).sql
     )
 
@@ -195,30 +195,30 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         door_event_id: int
         tags: list[str]
 
-    assert "door_event_id, tags" in pg.compile(pg.select(DoorEvent).into(_DoorFlat)).sql
+    assert "door_event_id, tags" in pgd.compile(pgd.select(DoorEvent).into(_DoorFlat)).sql
 
     # Missing include errors
-    with pytest.raises(pg.QueryBuildError, match=r"does not match any \.include"):
-        pg.select(Booking).into(_BookingWithTuple)
-    with pytest.raises(pg.QueryBuildError, match=r"does not match any \.include"):
-        pg.select(Booking).into(_BookingWithDtoList)
+    with pytest.raises(pgd.QueryBuildError, match=r"does not match any \.include"):
+        pgd.select(Booking).into(_BookingWithTuple)
+    with pytest.raises(pgd.QueryBuildError, match=r"does not match any \.include"):
+        pgd.select(Booking).into(_BookingWithDtoList)
 
     # Wrong table class matched by name
     class _WrongType(BaseModel):
         booking_id: int
         payments: list[Guest]
 
-    with pytest.raises(pg.QueryBuildError, match="which is not a Guest"):
-        pg.select(Booking).include(Payment, alias="payments").into(_WrongType)
+    with pytest.raises(pgd.QueryBuildError, match="which is not a Guest"):
+        pgd.select(Booking).include(Payment, alias="payments").into(_WrongType)
 
     # Ambiguous includes
     class _AmbigTbl(BaseModel):
         booking_id: int
         items: list[Payment]
 
-    with pytest.raises(pg.QueryBuildError, match="ambiguously matches multiple includes"):
+    with pytest.raises(pgd.QueryBuildError, match="ambiguously matches multiple includes"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .include(Payment, alias="p1")
             .include(Payment, alias="p2")
             .into(_AmbigTbl)
@@ -233,8 +233,8 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         booking_id: int
         payments: list[_BadPayDto]
 
-    with pytest.raises(pg.QueryBuildError, match="do not exist on Payment"):
-        pg.select(Booking).include(Payment, alias="payments").into(_BookingBadDto)
+    with pytest.raises(pgd.QueryBuildError, match="do not exist on Payment"):
+        pgd.select(Booking).include(Payment, alias="payments").into(_BookingBadDto)
 
     # Conflicting projections on same include
     class _OtherPayDto(BaseModel):
@@ -245,12 +245,12 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         a: list[_PayDto]
         b: list[_OtherPayDto]
 
-    with pytest.raises(pg.QueryBuildError, match="conflicting projections"):
-        pg.select(Booking).include(Payment).into(_ConflictProj)
+    with pytest.raises(pgd.QueryBuildError, match="conflicting projections"):
+        pgd.select(Booking).include(Payment).into(_ConflictProj)
 
     # numeric[] cast inside jsonb_build_array
     monkeypatch.setattr(Payment.amount, "pg_type", "numeric(10,2)[]")
-    row_sql = pg.compile(pg.select(Booking).include(Payment).into(_BookingPaymentsRow)).sql
+    row_sql = pgd.compile(pgd.select(Booking).include(Payment).into(_BookingPaymentsRow)).sql
     assert "cast(payment.amount AS TEXT[])" in row_sql
 
 
@@ -268,12 +268,12 @@ def test_columns_include_and_into_composition_and_parity() -> None:
 
     # Order 1: .columns(...) before .include(...).into(...)
     q_cols_first = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .columns(Booking.booking_id, Booking.booking_status_type_id)
         .include(Charge, alias="charges")
         .into(_BookingProjectedDto)
     )
-    sql_cols_first = pg.compile(q_cols_first).sql
+    sql_cols_first = pgd.compile(q_cols_first).sql
     assert (
         "booking.booking_id, booking.booking_status_type_id, _inc_charges.items" in sql_cols_first
     )
@@ -298,17 +298,17 @@ def test_columns_include_and_into_composition_and_parity() -> None:
 
     # Order 2: .include(...) before .columns(...).into(...)
     q_inc_first = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .include(Charge, alias="charges")
         .columns(Booking.booking_id, Booking.booking_status_type_id)
         .into(_BookingProjectedDto)
     )
-    assert pg.compile(q_inc_first).sql == sql_cols_first
+    assert pgd.compile(q_inc_first).sql == sql_cols_first
 
     # SelectedExprs + aliased Table + joined Table + scalar subquery (search_path rebuild)
     d_alias = Dormitory.alias("d")
-    sub_cnt = pg.subquery(
-        pg.select(Room).columns(pg.count()).where(Room.dormitory_id == d_alias.dormitory_id)
+    sub_cnt = pgd.subquery(
+        pgd.select(Room).columns(pgd.count()).where(Room.dormitory_id == d_alias.dormitory_id)
     )
 
     @dataclass(frozen=True, slots=True)
@@ -321,7 +321,7 @@ def test_columns_include_and_into_composition_and_parity() -> None:
 
     r_alias = Region.alias("reg")
     q_exprs = (
-        pg.select(d_alias)
+        pgd.select(d_alias)
         .join(r_alias)
         .columns(
             d_alias.dormitory_id,
@@ -332,13 +332,13 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         .include(Room, alias="rooms")
         .into(_DormExprDto)
     )
-    sql_exprs = pg.compile(q_exprs, search_path="core").sql
+    sql_exprs = pgd.compile(q_exprs, search_path="core").sql
     assert "_inc_rooms.items" in sql_exprs
     assert "AS dorm_title" in sql_exprs
     assert "AS region_name" in sql_exprs
 
     # SelectedExprs without subqueries + unaliased join + CTE join
-    reg_cte = pg.cte("reg_cte", pg.select(Region).columns(Region.region_id))
+    reg_cte = pgd.cte("reg_cte", pgd.select(Region).columns(Region.region_id))
 
     @dataclass(frozen=True, slots=True)
     class _DormSimpleExprDto:
@@ -347,27 +347,27 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         rooms: list[Room]
 
     q_simple_expr = (
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .join(Region)
         .join_cte(reg_cte, Dormitory.region_id, reg_cte[Region.region_id])
         .columns(Dormitory.dormitory_id, Dormitory.name.alias("dorm_title"))
         .include(Room, alias="rooms")
         .into(_DormSimpleExprDto)
     )
-    assert "_inc_rooms.items" in pg.compile(q_simple_expr).sql
+    assert "_inc_rooms.items" in pgd.compile(q_simple_expr).sql
 
     # Exact 1-to-1 parity error guardrails
-    with pytest.raises(pg.QueryBuildError, match=r"requires \.alias\(\.\.\.\)"):
+    with pytest.raises(pgd.QueryBuildError, match=r"requires \.alias\(\.\.\.\)"):
         (
-            pg.select(Dormitory)
-            .columns(Dormitory.dormitory_id, pg.func("upper", Dormitory.name))
+            pgd.select(Dormitory)
+            .columns(Dormitory.dormitory_id, pgd.func("upper", Dormitory.name))
             .include(Room, alias="rooms")
             .into(_DormSimpleExprDto)
         )
 
-    with pytest.raises(pg.QueryBuildError, match="Duplicate projected column name"):
+    with pytest.raises(pgd.QueryBuildError, match="Duplicate projected column name"):
         (
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .join(Region)
             .columns(Dormitory.name, Region.name)
             .include(Room, alias="rooms")
@@ -381,9 +381,9 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         ghost_field: str
         charges: list[_ChargeBrief]
 
-    with pytest.raises(pg.QueryBuildError, match="ghost_field"):
+    with pytest.raises(pgd.QueryBuildError, match="ghost_field"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .columns(Booking.booking_id, Booking.booking_status_type_id)
             .include(Charge, alias="charges")
             .into(_ExtraDto)
@@ -395,10 +395,10 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         charges: list[_ChargeBrief]
 
     with pytest.raises(
-        pg.QueryBuildError, match="Projected column\\(s\\) \\['booking_status_type_id'\\]"
+        pgd.QueryBuildError, match="Projected column\\(s\\) \\['booking_status_type_id'\\]"
     ):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .columns(Booking.booking_id, Booking.booking_status_type_id)
             .include(Charge, alias="charges")
             .into(_MissingProjDto)
@@ -410,10 +410,10 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         booking_status_type_id: BookingStatusType
 
     with pytest.raises(
-        pg.QueryBuildError, match=r"Select\.include\(\.\.\.\) alias\(es\) \['charges'\]"
+        pgd.QueryBuildError, match=r"Select\.include\(\.\.\.\) alias\(es\) \['charges'\]"
     ):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .columns(Booking.booking_id, Booking.booking_status_type_id)
             .include(Charge, alias="charges")
             .into(_MissingIncDto)
@@ -424,9 +424,9 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         booking_id: int
         charges: list[_ChargeBrief]
 
-    with pytest.raises(pg.QueryBuildError, match="collides between"):
+    with pytest.raises(pgd.QueryBuildError, match="collides between"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .columns(Booking.booking_id, Booking.reference_code.alias("charges"))
             .include(Charge, alias="charges")
             .into(_CollideDto)

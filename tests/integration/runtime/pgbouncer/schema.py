@@ -1,7 +1,7 @@
-import pgdorm as pg
+import pgdorm as pgd
 
 
-class StageDeleteRows(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
+class StageDeleteRows(pgd.Table, temp=pgd.enums.OnCommit.DELETE_ROWS):
     """Minimal local temp table for testing OnCommit.DELETE_ROWS rejection in transaction mode."""
 
-    email: pg.Col[str] = pg.col()
+    email: pgd.Col[str] = pgd.col()

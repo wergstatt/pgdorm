@@ -18,7 +18,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from cyclopts import App, Parameter
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -37,7 +37,7 @@ def _replace_db(dsn: str, db_name: str) -> str:
 
 async def _run_example(
     path: Path,
-    admin_pool: pg.Pool,
+    admin_pool: pgd.Pool,
     admin_dsn: str,
     sem: asyncio.Semaphore,
 ) -> str | None:
@@ -79,7 +79,7 @@ async def _run_all(examples: list[Path], base_dsn: str) -> list[str]:
     workers = max(1, min(8, os.cpu_count() or 4, len(examples)))
     sem = asyncio.Semaphore(workers)
     failures: list[str] = []
-    async with await pg.Pool.connect(admin_dsn, max_size=workers) as admin_pool:
+    async with await pgd.Pool.connect(admin_dsn, max_size=workers) as admin_pool:
         boot, rest = _split_bootstrap(examples)
         if err := await _run_example(boot, admin_pool, admin_dsn, sem):
             failures.append(err)

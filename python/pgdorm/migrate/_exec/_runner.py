@@ -277,7 +277,7 @@ async def upgrade_schema(
     to: str | None = None,
     policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> list[MigrationRecord]:
-    """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
+    """Mode B: apply ordered `pgdm.Migration` values with checksum & snapshot hash verification."""
     require_write_pool(pool)
     resolved = resolve_target(tables, schema=schema, schemas=schemas)
     phys_tables, phys_roles, phys_exts = unpack_schema_source(resolved.tables)

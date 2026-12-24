@@ -3,7 +3,7 @@
 import asyncio
 from dataclasses import dataclass
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, Species
 
@@ -22,10 +22,10 @@ class DormWithRooms:
     rooms: list[RoomSummary]
 
 
-async def paginate_guest_directory(pool: pg.Pool) -> None:
+async def paginate_guest_directory(pool: pgd.Pool) -> None:
     # Page 1: deterministic tie-breaker on `(last_name, guest_id)` matches the composite index.
     page1 = await pool.all(
-        pg.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc()).limit(2)
+        pgd.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc()).limit(2)
     )
     print("page 1:", [g.full_name for g in page1])
     # => page 1: ['Ada Amboseli', 'Babar Celesteville']
@@ -33,7 +33,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     # Page 2+: `.seek_after(...)` compiles to a sound B-tree keyset predicate matching `.order_by()`
     # and stays O(log N) at page 10,000 with zero skipped/duplicated rows mid-scroll.
     page2_q = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .seek_after(page1[-1].last_name, page1[-1].guest_id)
         .limit(2)
@@ -44,7 +44,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     # => page 2: ['Jumbo Kalahari', 'Pip Kinabatangan']
 
     page3 = await pool.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .seek_after(page2[-1].last_name, page2[-1].guest_id)
         .limit(2)
@@ -54,7 +54,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
 
     # Bounded UI jumps can still use explicit OFFSET with a documented reason.
     offset_page = await pool.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .limit(2)
         .offset(2, reason="small bounded admin preview")
@@ -65,7 +65,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     dir_idx = next(
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
-    plan = await pool.explain(page2_q, pg.ExplainOptions(disable_seqscan=True))
+    plan = await pool.explain(page2_q, pgd.ExplainOptions(disable_seqscan=True))
     plan.assert_no_seq_scan()
     plan.assert_uses_index(dir_idx)
     print(plan.format_structure())
@@ -74,10 +74,10 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     # =>        index_cond: (ROW(last_name, guest_id) > ROW('Celesteville'::text, '5'::bigint))
 
 
-async def nested_rooms_with_include(pool: pg.Pool) -> None:
+async def nested_rooms_with_include(pool: pgd.Pool) -> None:
     # Select.include() hydrates nested 1:N child collections in 1 RTT without Cartesian row bloat.
     q_inc = (
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .include(Room, alias="rooms", order_by=Room.number.asc())
         .where(Dormitory.code == "LIS")
         .into(DormWithRooms)
@@ -89,11 +89,11 @@ async def nested_rooms_with_include(pool: pg.Pool) -> None:
     # => include nested 12 rooms (first 3: ['101', '102', '103'])
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
     await seed_lisbon_dorm(pool)
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(
@@ -119,13 +119,13 @@ async def setup(pool: pg.Pool) -> None:
     )
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await paginate_guest_directory(pool)
     await nested_rooms_with_include(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

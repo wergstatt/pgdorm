@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import IndexMethod, IndexOrder, OnCommit, OnDelete, UniqueNulls
 from pgdorm.model import (
     Box,
@@ -43,20 +43,20 @@ from tests.test_support.model_fixtures import (
 
 
 def test_index_sort_orders_from_static_helpers_and_cols() -> None:
-    ix_mixed = pg.Index(Dormitory.region_id, pg.Index.desc(Dormitory.opened_on))
-    ix_nulls = pg.Index(
-        pg.Index.asc(Dormitory.region_id, nulls_first=True),
-        pg.Index.desc(Dormitory.city_tax, nulls_last=True),
+    ix_mixed = pgd.Index(Dormitory.region_id, pgd.Index.desc(Dormitory.opened_on))
+    ix_nulls = pgd.Index(
+        pgd.Index.asc(Dormitory.region_id, nulls_first=True),
+        pgd.Index.desc(Dormitory.city_tax, nulls_last=True),
     )
-    ix_desc = pg.Index(pg.Index.desc(Dormitory.opened_on))
-    ix_asc = pg.Index(pg.Index.asc(Dormitory.region_id))
-    ix_col_oc = pg.Index(
-        pg.Index.col(Dormitory.code, opclass="varchar_pattern_ops"),
+    ix_desc = pgd.Index(pgd.Index.desc(Dormitory.opened_on))
+    ix_asc = pgd.Index(pgd.Index.asc(Dormitory.region_id))
+    ix_col_oc = pgd.Index(
+        pgd.Index.col(Dormitory.code, opclass="varchar_pattern_ops"),
         include=(Dormitory.name,),
     )
-    ix_expr_oc = pg.Index(
-        pg.Index.col(pg.func("lower", Dormitory.name), opclass="gin_trgm_ops"),
-        using=pg.enums.IndexMethod.GIN,
+    ix_expr_oc = pgd.Index(
+        pgd.Index.col(pgd.func("lower", Dormitory.name), opclass="gin_trgm_ops"),
+        using=pgd.enums.IndexMethod.GIN,
     )
 
     assert ix_mixed.col_refs[0] is Dormitory.region_id
@@ -69,70 +69,70 @@ def test_index_sort_orders_from_static_helpers_and_cols() -> None:
 
 
 def test_index_rejects_query_order_spec_invalid_items_and_bad_include() -> None:
-    with pytest.raises(pg.SchemaLintError, match="does not accept OrderSpec"):
+    with pytest.raises(pgd.SchemaLintError, match="does not accept OrderSpec"):
 
-        class OrderSpecIndex(pg.Table, schema="public"):
-            order_spec_index_id: pg.Col[int] = pg.pk()
-            recorded_at: pg.Col[str] = pg.col()
+        class OrderSpecIndex(pgd.Table, schema="public"):
+            order_spec_index_id: pgd.Col[int] = pgd.pk()
+            recorded_at: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(cls.recorded_at.desc()),)  # ty: ignore[invalid-argument-type]
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Index(cls.recorded_at.desc()),)  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError, match="expects a Col descriptor or Expr"):
-        pg.Index.col("nope")  # ty: ignore[invalid-argument-type]
+        pgd.Index.col("nope")  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError, match=r"include=.*expects a sequence"):
-        pg.Index(Dormitory.region_id, include=Dormitory.name)  # ty: ignore[invalid-argument-type]
+        pgd.Index(Dormitory.region_id, include=Dormitory.name)  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError, match=r"include=.*must be Col descriptors"):
-        pg.Index(
+        pgd.Index(
             Dormitory.region_id,
-            include=(pg.func("lower", Dormitory.name),),  # ty: ignore[invalid-argument-type]
+            include=(pgd.func("lower", Dormitory.name),),  # ty: ignore[invalid-argument-type]
         )
 
-    with pytest.raises(pg.SchemaLintError, match="overlaps with index key"):
+    with pytest.raises(pgd.SchemaLintError, match="overlaps with index key"):
 
-        class OverlapIncludeIndex(pg.Table, schema="public"):
-            overlap_include_index_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(cls.code, include=(cls.code,)),)
-
-    with pytest.raises(pg.SchemaLintError, match="duplicate include column"):
-
-        class DupIncludeIndex(pg.Table, schema="public"):
-            dup_include_index_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col()
-            label: pg.Col[str] = pg.col()
+        class OverlapIncludeIndex(pgd.Table, schema="public"):
+            overlap_include_index_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(cls.code, include=(cls.label, cls.label)),)
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Index(cls.code, include=(cls.code,)),)
 
-    with pytest.raises(pg.SchemaLintError, match="does not belong"):
+    with pytest.raises(pgd.SchemaLintError, match="duplicate include column"):
 
-        class ForeignIncludeIndex(pg.Table, schema="public"):
-            foreign_include_index_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col()
+        class DupIncludeIndex(pgd.Table, schema="public"):
+            dup_include_index_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.col()
+            label: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(cls.code, include=(Dormitory.name,)),)
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Index(cls.code, include=(cls.label, cls.label)),)
+
+    with pytest.raises(pgd.SchemaLintError, match="does not belong"):
+
+        class ForeignIncludeIndex(pgd.Table, schema="public"):
+            foreign_include_index_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Index(cls.code, include=(Dormitory.name,)),)
 
     with pytest.raises(ValueError, match="nulls_first=True and nulls_last=True"):
 
-        class BadMetric(pg.Table, schema="public"):
-            bad_metric_id: pg.Col[int] = pg.pk()
-            recorded_at: pg.Col[str] = pg.col()
+        class BadMetric(pgd.Table, schema="public"):
+            bad_metric_id: pgd.Col[int] = pgd.pk()
+            recorded_at: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.Index(
-                        pg.Index.desc(cls.recorded_at, nulls_first=True, nulls_last=True),
+                    pgd.Index(
+                        pgd.Index.desc(cls.recorded_at, nulls_first=True, nulls_last=True),
                     ),
                 )
 
@@ -146,11 +146,11 @@ def test_auto_ix_ident_opclasses_and_method_non_collision() -> None:
     pat_ops = auto_ix_ident("guest", ("last_name",), opclasses=("varchar_pattern_ops",))
     pat_trail = auto_ix_ident("guest", ("last_name",), opclasses=("varchar_pattern_ops", None))
     pat_second = auto_ix_ident("guest", ("last_name",), opclasses=(None, "varchar_pattern_ops"))
-    gist_ix = auto_ix_ident("guest", ("last_name",), using=pg.enums.IndexMethod.GIST)
+    gist_ix = auto_ix_ident("guest", ("last_name",), using=pgd.enums.IndexMethod.GIST)
     gin_trgm = auto_ix_ident(
         "guest",
         ("last_name",),
-        using=pg.enums.IndexMethod.GIN,
+        using=pgd.enums.IndexMethod.GIN,
         opclasses=("gin_trgm_ops",),
     )
     assert pat_ops == pat_trail
@@ -171,23 +171,23 @@ def test_auto_ix_ident_opclasses_and_method_non_collision() -> None:
     assert long_ix[-6:].islower()
 
     with pytest.raises(
-        pg.SchemaLintError,
+        pgd.SchemaLintError,
         match=r"Duplicate index name.*columns=\(code\).*using=btree",
     ):
 
-        class DupIdxTable(pg.Table, schema="public"):
-            dup_idx_table_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col()
+        class DupIdxTable(pgd.Table, schema="public"):
+            dup_idx_table_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.Index(
-                        pg.Index.col(cls.code, opclass="varchar_pattern_ops"),
+                    pgd.Index(
+                        pgd.Index.col(cls.code, opclass="varchar_pattern_ops"),
                         include=(cls.dup_idx_table_id,),
                     ),
-                    pg.Index(
-                        pg.Index.col(cls.code, opclass="varchar_pattern_ops"),
+                    pgd.Index(
+                        pgd.Index.col(cls.code, opclass="varchar_pattern_ops"),
                         include=(cls.dup_idx_table_id,),
                     ),
                 )
@@ -208,9 +208,9 @@ def test_collate_annotation_auto_ex_ident_and_unlogged_external_partition() -> N
 
     with pytest.raises(TypeError, match="Collate name must be a str"):
         Collate(123)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.SchemaLintError, match="Invalid PostgreSQL collation"):
+    with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL collation"):
         Collate("C\0bad")
-    with pytest.raises(pg.SchemaLintError, match="Invalid PostgreSQL collation"):
+    with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL collation"):
         Collate("en-US-x-icu")
 
     ex_id = auto_ex_ident("booking", "GIST", [("room_id", "="), ("during", "&&")], "active")
@@ -218,49 +218,49 @@ def test_collate_annotation_auto_ex_ident_and_unlogged_external_partition() -> N
     assert ex_id.startswith("ex__booking__")
     assert len(ex_id.encode("utf-8")) <= 63
 
-    with pytest.raises(pg.SchemaLintError, match=r"unlogged=True.*ExternalPartition") as exc_info:
+    with pytest.raises(pgd.SchemaLintError, match=r"unlogged=True.*ExternalPartition") as exc_info:
 
-        class UnloggedExtPart(pg.Table, schema="public", unlogged=True):
-            unlogged_ext_part_id: pg.Col[int] = pg.pk()
-            ts: pg.Col[str] = pg.partition_key()
+        class UnloggedExtPart(pgd.Table, schema="public", unlogged=True):
+            unlogged_ext_part_id: pgd.Col[int] = pgd.pk()
+            ts: pgd.Col[str] = pgd.partition_key()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.ExternalPartition(pg.Extension("timescaledb"), cls.ts),)
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.ExternalPartition(pgd.Extension("timescaledb"), cls.ts),)
 
     assert "PartitionBy" not in str(exc_info.value)
 
 
 def test_cidr_inet_column_resolution_and_network_ops() -> None:
-    r_cidr = resolve_pg_type(pg.Col[pg.Cidr], col_origin=pg.Col)
+    r_cidr = resolve_pg_type(pgd.Col[pgd.Cidr], col_origin=pgd.Col)
     assert (r_cidr.pg_type, r_cidr.nullable) == ("cidr", False)
-    r_cidr_opt = resolve_pg_type(pg.Col[pg.Cidr | None], col_origin=pg.Col)
+    r_cidr_opt = resolve_pg_type(pgd.Col[pgd.Cidr | None], col_origin=pgd.Col)
     assert (r_cidr_opt.pg_type, r_cidr_opt.nullable) == ("cidr", True)
-    r_inet = resolve_pg_type(pg.Col[pg.Inet], col_origin=pg.Col)
+    r_inet = resolve_pg_type(pgd.Col[pgd.Inet], col_origin=pgd.Col)
     assert (r_inet.pg_type, r_inet.nullable) == ("inet", False)
-    r_inet_opt = resolve_pg_type(pg.Col[pg.Inet | None], col_origin=pg.Col)
+    r_inet_opt = resolve_pg_type(pgd.Col[pgd.Inet | None], col_origin=pgd.Col)
     assert (r_inet_opt.pg_type, r_inet_opt.nullable) == ("inet", True)
-    r_v4_net = resolve_pg_type(pg.Col[IPv4Network], col_origin=pg.Col)
+    r_v4_net = resolve_pg_type(pgd.Col[IPv4Network], col_origin=pgd.Col)
     assert r_v4_net.pg_type == "cidr"
-    r_v6_net = resolve_pg_type(pg.Col[IPv6Network], col_origin=pg.Col)
+    r_v6_net = resolve_pg_type(pgd.Col[IPv6Network], col_origin=pgd.Col)
     assert r_v6_net.pg_type == "cidr"
-    r_arr = resolve_pg_type(pg.Col[list[pg.Cidr]], col_origin=pg.Col)
+    r_arr = resolve_pg_type(pgd.Col[list[pgd.Cidr]], col_origin=pgd.Col)
     assert (r_arr.pg_type, r_arr.array_dims) == ("cidr[]", 1)
 
     with pytest.raises(TypeError, match="Unsupported union"):
-        resolve_pg_type(pg.Col[int | str], col_origin=pg.Col)
+        resolve_pg_type(pgd.Col[int | str], col_origin=pgd.Col)
 
     assert dump_json({"net": IPv4Network("10.0.0.0/8")}) == '{"net": "10.0.0.0/8"}'
 
     net = IPv4Network("10.0.0.0/8")
     host = IPv4Address("10.1.2.3")
-    q = pg.select_expr(
-        pg.lit(host, pg_type="inet").inet_contained_by(net),
-        pg.lit(host, pg_type="inet").inet_contained_by_or_eq(net),
-        pg.lit(net, pg_type="cidr").inet_contains(host),
-        pg.lit(net, pg_type="cidr").inet_contains_or_eq(net),
+    q = pgd.select_expr(
+        pgd.lit(host, pg_type="inet").inet_contained_by(net),
+        pgd.lit(host, pg_type="inet").inet_contained_by_or_eq(net),
+        pgd.lit(net, pg_type="cidr").inet_contains(host),
+        pgd.lit(net, pg_type="cidr").inet_contains_or_eq(net),
     )
-    sql = pg.compile(q).sql
+    sql = pgd.compile(q).sql
     assert " << " in sql
     assert " <<= " in sql
     assert " >> " in sql
@@ -457,33 +457,33 @@ def test_resolved_index_temporal_exclude_and_extension_invariants() -> None:
     assert tfk.initially_deferred is False
 
     # Read-only and abstract tables pass validate_schema_set cleanly alongside concrete tables.
-    pg.model.validate_schema_set([AuthUser, SecurityDeskLog, Region, Dormitory])
+    pgd.model.validate_schema_set([AuthUser, SecurityDeskLog, Region, Dormitory])
 
 
 @pytest.mark.negative_guardrail
 def test_index_detail_formatting_and_mixed_expr_opclass_order_resolution() -> None:
-    class MixedIdxProbe(pg.Table, schema="public"):
-        mixed_idx_probe_id: pg.Col[int] = pg.pk()
-        code: pg.Col[str] = pg.col()
-        label: pg.Col[str] = pg.col()
-        opt: pg.Col[str | None] = pg.col(default=None)
-        active: pg.Col[bool] = pg.col(default=True)
+    class MixedIdxProbe(pgd.Table, schema="public"):
+        mixed_idx_probe_id: pgd.Col[int] = pgd.pk()
+        code: pgd.Col[str] = pgd.col()
+        label: pgd.Col[str] = pgd.col()
+        opt: pgd.Col[str | None] = pgd.col(default=None)
+        active: pgd.Col[bool] = pgd.col(default=True)
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (
-                pg.Index(
+                pgd.Index(
                     cls.code,
-                    pg.Index.desc(pg.func("lower", cls.label, returns=str)),
+                    pgd.Index.desc(pgd.func("lower", cls.label, returns=str)),
                     include=(cls.active, cls.opt),
                 ),
-                pg.Index(
+                pgd.Index(
                     cls.code,
-                    pg.Index.col(cls.label, opclass="varchar_pattern_ops"),
+                    pgd.Index.col(cls.label, opclass="varchar_pattern_ops"),
                 ),
-                pg.Index(cls.opt, unique=True, where=cls.opt.is_not_null()),
-                pg.Index(cls.opt, unique=UniqueNulls.NOT_DISTINCT),
-                pg.Index(cls.opt, unique=UniqueNulls.DISTINCT, where=cls.active),
+                pgd.Index(cls.opt, unique=True, where=cls.opt.is_not_null()),
+                pgd.Index(cls.opt, unique=UniqueNulls.NOT_DISTINCT),
+                pgd.Index(cls.opt, unique=UniqueNulls.DISTINCT, where=cls.active),
             )
 
     mixed_expr, mixed_oc, guarded_uq, nnd_uq, distinct_uq = MixedIdxProbe.__pg_resolved_indexes__
@@ -503,23 +503,23 @@ def test_index_detail_formatting_and_mixed_expr_opclass_order_resolution() -> No
 
     # Duplicate index error surfaces opclasses, include, and where details from format_index_details
     with pytest.raises(
-        pg.SchemaLintError,
+        pgd.SchemaLintError,
         match=(
             r"Duplicate index name.*columns=\(code\).*using=btree.*"
             r"opclasses=\('varchar_pattern_ops',\).*include=\(label\).*where='active'"
         ),
     ):
 
-        class DupRichIdx(pg.Table, schema="public"):
-            dup_rich_idx_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col()
-            label: pg.Col[str] = pg.col()
-            active: pg.Col[bool] = pg.col(default=True)
+        class DupRichIdx(pgd.Table, schema="public"):
+            dup_rich_idx_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.col()
+            label: pgd.Col[str] = pgd.col()
+            active: pgd.Col[bool] = pgd.col(default=True)
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                ix = pg.Index(
-                    pg.Index.col(cls.code, opclass="varchar_pattern_ops"),
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                ix = pgd.Index(
+                    pgd.Index.col(cls.code, opclass="varchar_pattern_ops"),
                     include=(cls.label,),
                     where=cls.active,
                 )
@@ -532,47 +532,47 @@ def test_index_detail_formatting_and_mixed_expr_opclass_order_resolution() -> No
     [
         pytest.param(
             True,
-            lambda cls: (pg.Index(cls.code),),
+            lambda cls: (pgd.Index(cls.code),),
             "Duplicate index name",
             id="inline_explicit_ix",
         ),
         pytest.param(
             False,
-            lambda cls: (pg.Check(cls.num > 0), pg.Check(cls.num > 0)),
+            lambda cls: (pgd.Check(cls.num > 0), pgd.Check(cls.num > 0)),
             "Duplicate constraint name",
             id="dup_check",
         ),
         pytest.param(
             False,
-            lambda cls: (pg.Exclude((cls.span, "&&")), pg.Exclude((cls.span, "&&"))),
+            lambda cls: (pgd.Exclude((cls.span, "&&")), pgd.Exclude((cls.span, "&&"))),
             "Duplicate constraint name",
             id="dup_exclude",
         ),
         pytest.param(
             False,
             lambda cls: (
-                pg.TemporalUnique(cls.num, cls.span),
-                pg.TemporalUnique(cls.num, cls.span),
+                pgd.TemporalUnique(cls.num, cls.span),
+                pgd.TemporalUnique(cls.num, cls.span),
             ),
             "Duplicate constraint name",
             id="dup_temporal_unique",
         ),
         pytest.param(
             False,
-            lambda cls: (pg.TemporalUnique(cls.span, cls.num),),
+            lambda cls: (pgd.TemporalUnique(cls.span, cls.num),),
             r"TemporalUnique.*requires a PostgreSQL range type",
             id="temporal_non_range_trailing",
         ),
         pytest.param(
             False,
-            lambda cls: (pg.Policy("bad_pol", using=cls.num > 0),),
+            lambda cls: (pgd.Policy("bad_pol", using=cls.num > 0),),
             r"pg\.Policy\(\.\.\.\) cannot be returned from `__constraints__`",
             id="policy_in_constraints",
         ),
         pytest.param(
             False,
             lambda cls: (
-                pg.TemporalForeignKey(
+                pgd.TemporalForeignKey(
                     (cls.resource_id, cls.num),
                     (ScheduleSlot.resource_id, ScheduleSlot.during),
                     on_delete=OnDelete.NO_ACTION,
@@ -584,7 +584,7 @@ def test_index_detail_formatting_and_mixed_expr_opclass_order_resolution() -> No
         pytest.param(
             False,
             lambda cls: (
-                pg.TemporalForeignKey(
+                pgd.TemporalForeignKey(
                     (cls.resource_id, cls.span),
                     (ScheduleSlot.resource_id, ScheduleSlot.resource_id),
                     on_delete=OnDelete.NO_ACTION,
@@ -600,17 +600,17 @@ def test_constraint_and_index_lint_invariants(
     constraints_fn: Callable[[Any], tuple[Any, ...]],
     match_pat: str,
 ) -> None:
-    with pytest.raises(pg.SchemaLintError, match=match_pat):
+    with pytest.raises(pgd.SchemaLintError, match=match_pat):
 
-        class ConstraintLintProbe(pg.Table, schema="public"):
-            constraint_lint_probe_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col(index=inline_index)
-            num: pg.Col[int] = pg.col()
-            resource_id: pg.Col[int] = pg.col()
-            span: pg.Col[pg.Range[date]] = pg.col()
+        class ConstraintLintProbe(pgd.Table, schema="public"):
+            constraint_lint_probe_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.col(index=inline_index)
+            num: pgd.Col[int] = pgd.col()
+            resource_id: pgd.Col[int] = pgd.col()
+            span: pgd.Col[pgd.Range[date]] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return constraints_fn(cls)
 
 
@@ -630,7 +630,7 @@ _RESOLVED_TABLE_ATTRS = (
 )
 
 
-def _snapshot_resolved_attrs(tbl: type[pg.Table]) -> dict[str, Any]:
+def _snapshot_resolved_attrs(tbl: type[pgd.Table]) -> dict[str, Any]:
     return {
         "pk_order": tbl.__pg_pk_order__,
         "preserved": tbl.__pg_preserved_constraints__,
@@ -653,7 +653,7 @@ def _snapshot_resolved_attrs(tbl: type[pg.Table]) -> dict[str, Any]:
     }
 
 
-def _rerun_resolve_constraints(monkeypatch: pytest.MonkeyPatch, tbl: type[pg.Table]) -> None:
+def _rerun_resolve_constraints(monkeypatch: pytest.MonkeyPatch, tbl: type[pgd.Table]) -> None:
     for attr in _RESOLVED_TABLE_ATTRS:
         monkeypatch.setattr(tbl, attr, getattr(tbl, attr))
     for col in tbl.__pg_columns__.values():
@@ -680,7 +680,7 @@ def _rerun_resolve_constraints(monkeypatch: pytest.MonkeyPatch, tbl: type[pg.Tab
     ],
 )
 def test_resolve_constraints_runtime_reexecution_matches_frozen_invariants(
-    monkeypatch: pytest.MonkeyPatch, fixture_tbl: type[pg.Table]
+    monkeypatch: pytest.MonkeyPatch, fixture_tbl: type[pgd.Table]
 ) -> None:
     """Re-execute `resolve_constraints` at test runtime so mutation runs trace every branch."""
     expected = _snapshot_resolved_attrs(fixture_tbl)
@@ -690,25 +690,25 @@ def test_resolve_constraints_runtime_reexecution_matches_frozen_invariants(
 
 @pytest.mark.negative_guardrail
 def test_runtime_inline_index_methods_exclude_exts_ndims_and_logical_fk_btree_rules() -> None:
-    class RuntimeConstraintsProbe(pg.Table, schema="ext"):
-        runtime_constraints_probe_id: pg.Col[int] = pg.pk()
-        emb: pg.Col[Vec8] = pg.col()
-        geom: pg.Col[Polygon4326] = pg.col()
-        prefs: pg.Col[ProfilePrefs] = pg.jsonb(index=True)
-        pt: pg.Col[Point] = pg.col(index=True)
-        bx: pg.Col[Box] = pg.col(index=True)
-        tag: pg.Col[str] = pg.col(index=True)
-        vec_1d_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pg.Col[list[int]]
-        vec_1d_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pg.Col[list[int]]
-        auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser)
-        num: pg.Col[int] = pg.col()
+    class RuntimeConstraintsProbe(pgd.Table, schema="ext"):
+        runtime_constraints_probe_id: pgd.Col[int] = pgd.pk()
+        emb: pgd.Col[Vec8] = pgd.col()
+        geom: pgd.Col[Polygon4326] = pgd.col()
+        prefs: pgd.Col[ProfilePrefs] = pgd.jsonb(index=True)
+        pt: pgd.Col[Point] = pgd.col(index=True)
+        bx: pgd.Col[Box] = pgd.col(index=True)
+        tag: pgd.Col[str] = pgd.col(index=True)
+        vec_1d_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pgd.Col[list[int]]
+        vec_1d_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pgd.Col[list[int]]
+        auth_user_id: pgd.Col[int] = pgd.logical_fk(AuthUser)
+        num: pgd.Col[int] = pgd.col()
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (
-                pg.Check(cls.num > 0, enforced=False),
-                pg.Index(cls.auth_user_id, using=IndexMethod.HASH),
-                pg.Exclude((cls.geom, GEO_OVERLAP), using=CUSTOM_GIST),
+                pgd.Check(cls.num > 0, enforced=False),
+                pgd.Index(cls.auth_user_id, using=IndexMethod.HASH),
+                pgd.Exclude((cls.geom, GEO_OVERLAP), using=CUSTOM_GIST),
             )
 
     # Inline index method dispatch: jsonb->GIN, point/box->GIST, scalar->BTREE
@@ -740,28 +740,28 @@ def test_runtime_inline_index_methods_exclude_exts_ndims_and_logical_fk_btree_ru
     assert RuntimeConstraintsProbe.__pg_extensions__ == (PGVECTOR, POSTGIS)
 
     # Composite-PK logical FK in 2nd PK position (pk_order[1]) is NOT covered by pk_order[:1].
-    class CompositePkLogicalFk(pg.Table, temp=OnCommit.DROP):
-        first_id: pg.Col[int] = pg.pk()
-        auth_user_id: pg.Col[int] = dataclasses.replace(pg.logical_fk(AuthUser), primary_key=True)
+    class CompositePkLogicalFk(pgd.Table, temp=OnCommit.DROP):
+        first_id: pgd.Col[int] = pgd.pk()
+        auth_user_id: pgd.Col[int] = dataclasses.replace(pgd.logical_fk(AuthUser), primary_key=True)
 
     assert len(CompositePkLogicalFk.__pg_resolved_indexes__) == 1
     assert CompositePkLogicalFk.__pg_resolved_indexes__[0].columns == ("auth_user_id",)
 
     # ExternalPartition records its extension on __pg_extensions__.
-    class ExtPartExtProbe(pg.Table, schema="ext"):
-        ext_part_ext_probe_id: pg.Col[int] = pg.pk()
-        bucket: pg.Col[int] = pg.partition_key()
+    class ExtPartExtProbe(pgd.Table, schema="ext"):
+        ext_part_ext_probe_id: pgd.Col[int] = pgd.pk()
+        bucket: pgd.Col[int] = pgd.partition_key()
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.ExternalPartition(TIMESCALEDB, cls.bucket),)
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (pgd.ExternalPartition(TIMESCALEDB, cls.bucket),)
 
     assert ExtPartExtProbe.__pg_extensions__ == (TIMESCALEDB,)
 
     # 2D arrays register ck_<table>_<col>_ndims (unlike 1D arrays above); 63-byte collision fails.
-    with pytest.raises(pg.SchemaLintError, match="Duplicate constraint name"):
+    with pytest.raises(pgd.SchemaLintError, match="Duplicate constraint name"):
 
-        class Arr2dCollision(pg.Table, schema="ext"):
-            arr2d_collision_id: pg.Col[int] = pg.pk()
-            m_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pg.Col[list[list[int]]]
-            m_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pg.Col[list[list[int]]]
+        class Arr2dCollision(pgd.Table, schema="ext"):
+            arr2d_collision_id: pgd.Col[int] = pgd.pk()
+            m_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pgd.Col[list[list[int]]]
+            m_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pgd.Col[list[list[int]]]

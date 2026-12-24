@@ -24,7 +24,7 @@ Real domains are full of "one of several kinds" entities. PostgreSQL has two cla
 1. **Single-Table Inheritance (STI)** for `Payment` (`CardPayment`, `BankTransfer`, `VoucherPayment`) and `Task` (`CleaningTask`, `MaintenanceTask`) — one fast table guarded by a `TypeTable` integer discriminator and auto-generated disjoint `CHECK` constraints.
 2. **Composable 1:1 unique-FK roles** for room fixtures (`RoomFixture` ← `Bath` ← `MudBath`, plus `TrunkShower` on the same `RoomFixture`) — when one entity can play overlapping optional roles at the same time.
 
-Both polymorphic tables use a **TypeTable integer discriminator** (`pg.discriminator(...)`) — never free-text strings.
+Both polymorphic tables use a **TypeTable integer discriminator** (`pgd.discriminator(...)`) — never free-text strings.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -40,11 +40,11 @@ Look at how both hierarchies are declared in [`examples/schema/__init__.py`](../
 <!-- dorm:schema Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask -->
 ```python title="examples/schema/ · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
 class Payment(DeskTable):
-    payment_id: Col[int] = pg.pk()
-    payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
-    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
+    payment_id: Col[int] = pgd.pk()
+    payment_method_type_id: Col[PaymentMethodType] = pgd.discriminator(PaymentMethodType)
+    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
     amount: Col[Money]
-    paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+    paid_at: Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
 
 
 class CardPayment(Payment, variant=PaymentMethodType.CARD):
@@ -52,7 +52,7 @@ class CardPayment(Payment, variant=PaymentMethodType.CARD):
 
 
 class BankTransfer(Payment, variant=PaymentMethodType.TRANSFER):
-    iban: Col[str] = pg.col(secret=True)
+    iban: Col[str] = pgd.col(secret=True)
 
 
 class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
@@ -60,39 +60,39 @@ class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
 
 
 class Task(OpsTable):
-    task_id: Col[int] = pg.pk()
-    task_kind_type_id: Col[TaskKindType] = pg.discriminator(TaskKindType)
-    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
+    task_id: Col[int] = pgd.pk()
+    task_kind_type_id: Col[TaskKindType] = pgd.discriminator(TaskKindType)
+    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.CASCADE)
     summary: Col[str]
-    claimed_by: Col[str | None] = pg.col(default=None)
-    done: Col[bool] = pg.col(default=False)
+    claimed_by: Col[str | None] = pgd.col(default=None)
+    done: Col[bool] = pgd.col(default=False)
 
 
 class CleaningTask(Task, variant=TaskKindType.CLEANING):
-    extra_towels: Col[pg.Int2] = pg.col(default=2)
-    peanut_refill_kg: Col[pg.Int2] = pg.col(default=5)
+    extra_towels: Col[pgd.Int2] = pgd.col(default=2)
+    peanut_refill_kg: Col[pgd.Int2] = pgd.col(default=5)
 
 
 class MaintenanceTask(Task, variant=TaskKindType.MAINTENANCE):
-    requires_welder: Col[bool] = pg.col(default=False)
-    parts_cost: Col[Money] = pg.col(default=Decimal("0.00"))
+    requires_welder: Col[bool] = pgd.col(default=False)
+    parts_cost: Col[Money] = pgd.col(default=Decimal("0.00"))
 ```
 <!-- /dorm:schema -->
 
-Notice that `pg.discriminator(PaymentMethodType)` references the `TypeTable` directly (emitting an `ON DELETE RESTRICT` FK), and each subclass passes `variant=PaymentMethodType.CARD` (an `IntEnum` member, never a raw string). Any foreign keys, unique constraints, or indexes declared on an STI variant (including `TypeTable` columns) are automatically propagated to the root table in PostgreSQL, and `pool.create_all(...)` deduplicates STI variants and sorts tables topologically.
+Notice that `pgd.discriminator(PaymentMethodType)` references the `TypeTable` directly (emitting an `ON DELETE RESTRICT` FK), and each subclass passes `variant=PaymentMethodType.CARD` (an `IntEnum` member, never a raw string). Any foreign keys, unique constraints, or indexes declared on an STI variant (including `TypeTable` columns) are automatically propagated to the root table in PostgreSQL, and `pool.create_all(...)` deduplicates STI variants and sorts tables topologically.
 
 ## 2. Single-table payments with polymorphic hydration
 
 <!-- dorm:code inheritance_payments_tasks#polymorphic_payments_sti -->
 ```python title="examples/inheritance_payments_tasks.py · polymorphic_payments_sti" hl_lines="58 60 62"
-async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest) -> None:
+async def polymorphic_payments_sti(pool: pgd.Pool, dorm: Dormitory, guest: Guest) -> None:
     booking = await pool.one(
-        pg.insert(Booking)
+        pgd.insert(Booking)
         .values(
             Booking(
                 dormitory_id=dorm.dormitory_id,
                 primary_guest_id=guest.guest_id,
-                stay=pg.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 4)),
+                stay=pgd.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 4)),
                 reference_code="PAY-301",
             )
         )
@@ -103,7 +103,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
     # and auto-generated disjoint CHECK constraints (no string discriminators allowed).
     async with pool.pipeline() as pipe:
         pipe.add(
-            pg.insert(CardPayment).values(
+            pgd.insert(CardPayment).values(
                 CardPayment(
                     booking_id=booking.booking_id,
                     amount=Decimal("180.00"),
@@ -112,7 +112,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
             )
         )
         pipe.add(
-            pg.insert(BankTransfer).values(
+            pgd.insert(BankTransfer).values(
                 BankTransfer(
                     booking_id=booking.booking_id,
                     amount=Decimal("240.00"),
@@ -121,7 +121,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
             )
         )
         pipe.add(
-            pg.insert(VoucherPayment).values(
+            pgd.insert(VoucherPayment).values(
                 VoucherPayment(
                     booking_id=booking.booking_id,
                     amount=Decimal("50.00"),
@@ -133,10 +133,10 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
     # Querying the root `Payment` hydrates exact Python subclasses polymorphically;
     # querying a variant auto-injects `WHERE "payment_method_type_id" = $1`.
     async with pool.pipeline() as pipe:
-        h_all = pipe.add(pg.select(Payment).order_by(Payment.payment_id.asc()))
-        h_cards = pipe.add(pg.select(CardPayment))
+        h_all = pipe.add(pgd.select(Payment).order_by(Payment.payment_id.asc()))
+        h_cards = pipe.add(pgd.select(CardPayment))
         h_summary = pipe.add(
-            pg.select(Payment)
+            pgd.select(Payment)
             .join(PaymentMethodType)
             .columns(PaymentMethodType.code, Payment.amount)
             .order_by(Payment.payment_id.asc())
@@ -153,8 +153,8 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
 **What just happened**
 
 - `CardPayment`, `BankTransfer`, and `VoucherPayment` all live in the single `payment` table. pgdorm generates `CHECK` constraints guaranteeing that a `CARD` row has `card_last4 IS NOT NULL` while `iban` and `voucher_code` are `NULL` (and likewise for the other variants).
-- `pg.select(Payment)` returns a heterogeneous Python list containing actual `CardPayment`, `BankTransfer`, and `VoucherPayment` instances — hydrated straight from the `payment_method_type_id` discriminator!
-- `pg.select(CardPayment)` automatically injects `WHERE "payment_method_type_id" = $1`, so you never forget the discriminator filter.
+- `pgd.select(Payment)` returns a heterogeneous Python list containing actual `CardPayment`, `BankTransfer`, and `VoucherPayment` instances — hydrated straight from the `payment_method_type_id` discriminator!
+- `pgd.select(CardPayment)` automatically injects `WHERE "payment_method_type_id" = $1`, so you never forget the discriminator filter.
 - Joining `PaymentMethodType` lets reports print human-readable codes (`card`, `transfer`, `voucher`) backed by a real foreign key.
 
 ## 3. Single-table tasks with polymorphic queries
@@ -163,12 +163,12 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
 
 <!-- dorm:code inheritance_payments_tasks#polymorphic_tasks_sti -->
 ```python title="examples/inheritance_payments_tasks.py · polymorphic_tasks_sti" hl_lines="31 33 35 44 48 49"
-async def polymorphic_tasks_sti(pool: pg.Pool, rooms: list[Room]) -> None:
+async def polymorphic_tasks_sti(pool: pgd.Pool, rooms: list[Room]) -> None:
     # Single-table inheritance (`variant=...`) stores CleaningTask & MaintenanceTask in one `task`
     # table with a TypeTable discriminator, so both insert in 1 pipelined RTT and hydrate typed.
     async with pool.trace() as tr, pool.pipeline() as pipe:
         h_clean = pipe.add(
-            pg.insert(CleaningTask)
+            pgd.insert(CleaningTask)
             .values(
                 CleaningTask(
                     room_id=rooms[0].room_id,
@@ -180,7 +180,7 @@ async def polymorphic_tasks_sti(pool: pg.Pool, rooms: list[Room]) -> None:
             .returning(CleaningTask)
         )
         h_maint = pipe.add(
-            pg.insert(MaintenanceTask)
+            pgd.insert(MaintenanceTask)
             .values(
                 MaintenanceTask(
                     room_id=rooms[3].room_id,
@@ -202,9 +202,9 @@ async def polymorphic_tasks_sti(pool: pg.Pool, rooms: list[Room]) -> None:
     # Querying `MaintenanceTask` auto-filters by discriminator; querying `Task` hydrates subclasses.
     async with pool.pipeline() as pipe:
         h_welding = pipe.add(
-            pg.select(MaintenanceTask).where(MaintenanceTask.requires_welder.is_true())
+            pgd.select(MaintenanceTask).where(MaintenanceTask.requires_welder.is_true())
         )
-        h_queue = pipe.add(pg.select(Task).order_by(Task.task_id.asc()))
+        h_queue = pipe.add(pgd.select(Task).order_by(Task.task_id.asc()))
     print("welding jobs:", [j.summary for j in h_welding.all()])
     # => welding jobs: ['Weld mammoth bunk ladder in 104']
 
@@ -218,13 +218,13 @@ async def polymorphic_tasks_sti(pool: pg.Pool, rooms: list[Room]) -> None:
 **What just happened**
 
 - `Task` uses single-table inheritance backed by `TaskKindType` (`INT4` PK + FK + auto-generated `CHECK` constraints enforcing disjoint variant columns).
-- `pg.select(MaintenanceTask)` automatically filters `WHERE task_kind_type_id = $1` and returns typed `MaintenanceTask` objects.
-- `pg.select(Task)` hydrates polymorphic `CleaningTask` / `MaintenanceTask` instances in a single query.
+- `pgd.select(MaintenanceTask)` automatically filters `WHERE task_kind_type_id = $1` and returns typed `MaintenanceTask` objects.
+- `pgd.select(Task)` hydrates polymorphic `CleaningTask` / `MaintenanceTask` instances in a single query.
 
 > [!TIP]
 > **🦛 Otis's basement: why string discriminators are forbidden**
 >
-> In pgdorm, `pg.discriminator(...)` **must** point to a `TypeTable` primary key, and every `variant=` must be a member of its `IntEnum`. That gives you three wins at once: 4-byte integer storage instead of repeated strings, a real foreign key to a self-documenting lookup table, and compile-time safety against typos like `variant="crad"`.
+> In pgdorm, `pgd.discriminator(...)` **must** point to a `TypeTable` primary key, and every `variant=` must be a member of its `IntEnum`. That gives you three wins at once: 4-byte integer storage instead of repeated strings, a real foreign key to a self-documenting lookup table, and compile-time safety against typos like `variant="crad"`.
 
 ## 4. Room fixtures: composable 1:1 unique-FK roles
 
@@ -235,50 +235,50 @@ Not every hierarchy is a set of mutually exclusive kinds. A mammoth-sized mud ba
 class RoomFixture(OpsTable):
     """Composable fixture anchor: one fixture may play several roles via 1:1 unique FKs."""
 
-    room_fixture_id: Col[int] = pg.pk()
-    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
+    room_fixture_id: Col[int] = pgd.pk()
+    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.CASCADE)
     installed_on: Col[date]
 
 
 class Bath(OpsTable):
-    bath_id: Col[int] = pg.pk()
-    room_fixture_id: Col[int] = pg.fk(RoomFixture, on_delete=pg.enums.OnDelete.CASCADE, unique=True)
-    capacity_liters: Col[pg.Int4]
+    bath_id: Col[int] = pgd.pk()
+    room_fixture_id: Col[int] = pgd.fk(RoomFixture, on_delete=pgd.enums.OnDelete.CASCADE, unique=True)
+    capacity_liters: Col[pgd.Int4]
 
 
 class MudBath(OpsTable):
-    mud_bath_id: Col[int] = pg.pk()
-    bath_id: Col[int] = pg.fk(Bath, on_delete=pg.enums.OnDelete.CASCADE, unique=True)
-    mud_temp_c: Col[pg.Int2]
+    mud_bath_id: Col[int] = pgd.pk()
+    bath_id: Col[int] = pgd.fk(Bath, on_delete=pgd.enums.OnDelete.CASCADE, unique=True)
+    mud_temp_c: Col[pgd.Int2]
 
 
 class TrunkShower(OpsTable):
-    trunk_shower_id: Col[int] = pg.pk()
-    room_fixture_id: Col[int] = pg.fk(RoomFixture, on_delete=pg.enums.OnDelete.CASCADE, unique=True)
-    nozzle_count: Col[pg.Int2]
+    trunk_shower_id: Col[int] = pgd.pk()
+    room_fixture_id: Col[int] = pgd.fk(RoomFixture, on_delete=pgd.enums.OnDelete.CASCADE, unique=True)
+    nozzle_count: Col[pgd.Int2]
 ```
 <!-- /dorm:schema -->
 
 <!-- dorm:code inheritance_payments_tasks#fixtures_one_to_one_composition -->
 ```python title="examples/inheritance_payments_tasks.py · fixtures_one_to_one_composition" hl_lines="23 37 39 47"
-async def fixtures_one_to_one_composition(pool: pg.Pool, rooms: list[Room]) -> None:
+async def fixtures_one_to_one_composition(pool: pgd.Pool, rooms: list[Room]) -> None:
     # Overlapping optional roles use explicit 1:1 unique FKs: RoomFixture -> Bath -> MudBath
     # plus TrunkShower on the same RoomFixture (no discriminator needed, standard CASCADE deletes).
     async with pool.transaction() as tx:
         fixture = await tx.one(
-            pg.insert(RoomFixture)
+            pgd.insert(RoomFixture)
             .values(RoomFixture(room_id=rooms[0].room_id, installed_on=date(2026, 4, 1)))
             .returning(RoomFixture)
         )
         bath = await tx.one(
-            pg.insert(Bath)
+            pgd.insert(Bath)
             .values(Bath(room_fixture_id=fixture.room_fixture_id, capacity_liters=900))
             .returning(Bath)
         )
         async with tx.pipeline(commit=True) as pipe:
-            pipe.add(pg.insert(MudBath).values(MudBath(bath_id=bath.bath_id, mud_temp_c=41)))
+            pipe.add(pgd.insert(MudBath).values(MudBath(bath_id=bath.bath_id, mud_temp_c=41)))
             pipe.add(
-                pg.insert(TrunkShower).values(
+                pgd.insert(TrunkShower).values(
                     TrunkShower(room_fixture_id=fixture.room_fixture_id, nozzle_count=6)
                 )
             )
@@ -288,14 +288,14 @@ async def fixtures_one_to_one_composition(pool: pg.Pool, rooms: list[Room]) -> N
     # Explicit JOINs traverse the 1:1 composition graph cleanly with zero hidden magic.
     async with pool.pipeline() as pipe:
         h_warm_spas = pipe.add(
-            pg.select(Room)
+            pgd.select(Room)
             .join(RoomFixture)
             .join(Bath)
             .join(MudBath)
             .columns(Room.number, Bath.capacity_liters, MudBath.mud_temp_c)
             .where(MudBath.mud_temp_c >= 40)
         )
-        h_showers = pipe.add(pg.select(TrunkShower).join(RoomFixture).columns(RoomFixture.room_id))
+        h_showers = pipe.add(pgd.select(TrunkShower).join(RoomFixture).columns(RoomFixture.room_id))
     print("warm spas:", h_warm_spas.all())
     # => warm spas: [('101', 900, 41)]
     print("trunk showers in rooms:", [room_id for (room_id,) in h_showers.all()])
@@ -303,9 +303,9 @@ async def fixtures_one_to_one_composition(pool: pg.Pool, rooms: list[Room]) -> N
 
     # Deleting the root RoomFixture cascades cleanly to Bath, MudBath, and TrunkShower.
     gone = await pool.execute(
-        pg.delete(RoomFixture).where(RoomFixture.installed_on < date(2026, 5, 1))
+        pgd.delete(RoomFixture).where(RoomFixture.installed_on < date(2026, 5, 1))
     )
-    left = await pool.all(pg.select(RoomFixture))
+    left = await pool.all(pgd.select(RoomFixture))
     print(f"retired {gone} fixture(s); fixtures left: {len(left)}")
     # => retired 1 fixture(s); fixtures left: 0
 ```
@@ -316,7 +316,7 @@ async def fixtures_one_to_one_composition(pool: pg.Pool, rooms: list[Room]) -> N
 - `RoomFixture`, `Bath`, `MudBath`, and `TrunkShower` each keep their own `<table_name>_id` primary key and attach to their parent via an `ON DELETE CASCADE` `unique=True` foreign key.
 - Inserting `MudBath` and `TrunkShower` on the same `RoomFixture` is ordinary relational composition — no special inheritance syntax required.
 - Explicit `.join(RoomFixture).join(Bath).join(MudBath)` traverses the composition graph with zero hidden joins.
-- `pg.delete(RoomFixture)` cascades cleanly down to `Bath`, `MudBath`, and `TrunkShower` via PostgreSQL `ON DELETE CASCADE`.
+- `pgd.delete(RoomFixture)` cascades cleanly down to `Bath`, `MudBath`, and `TrunkShower` via PostgreSQL `ON DELETE CASCADE`.
 
 ## What PostgreSQL actually received
 
@@ -429,7 +429,7 @@ FROM ops.room_fixture;
 > **📋 Shift report**
 >
 > - [x] Modeled polymorphic rows with STI (`Payment` and `Task`) backed by `TypeTable` discriminators
-> - [x] Hydrated exact Python subclasses from root `pg.select(Payment)` and `pg.select(Task)` queries
+> - [x] Hydrated exact Python subclasses from root `pgd.select(Payment)` and `pgd.select(Task)` queries
 > - [x] Modeled overlapping optional roles (`RoomFixture` / `Bath` / `MudBath` / `TrunkShower`) via 1:1 `unique=True` foreign keys with `ON DELETE CASCADE`
 > - [x] Backed every discriminator with a `TypeTable` foreign key instead of magic strings
 

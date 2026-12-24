@@ -58,12 +58,12 @@ Once `pgdorm` reaches `1.0.0`:
 
 `pgdorm.migrate` stores its execution history, step audit, and event log in PostgreSQL under the reserved `_pgdorm` schema:
 
-- `_pgdorm.migration_record` (PK `migration_record_id`, surfaced as `pgm.MigrationRecord`)
+- `_pgdorm.migration_record` (PK `migration_record_id`, surfaced as `pgdm.MigrationRecord`)
 - `_pgdorm.migration_step_record` (PK `migration_step_record_id`, FK `migration_record_id`)
 - `_pgdorm.migration_event_record` (PK `migration_event_record_id`, FK `migration_record_id`)
 - `_pgdorm.ledger_layout` (layout fingerprint checked once per pool in 1 RTT)
 
-`pgm.ensure_pgdorm_schema(pool)` bootstraps and self-migrates `_pgdorm` automatically. Ledger layout evolutions are designed to remain compatible with rolling blue/green deployments (`allow_newer_migrations=True`) so older application pods continue operating safely while newer revisions upgrade the schema.
+`pgdm.ensure_pgdorm_schema(pool)` bootstraps and self-migrates `_pgdorm` automatically. Ledger layout evolutions are designed to remain compatible with rolling blue/green deployments (`allow_newer_migrations=True`) so older application pods continue operating safely while newer revisions upgrade the schema.
 
 ---
 

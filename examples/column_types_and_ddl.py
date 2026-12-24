@@ -4,7 +4,7 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from schema import (
     ACT1_TABLES,
     DATABASE_URL,
@@ -20,12 +20,12 @@ from schema import (
 SCHEMA = "ex_column_types_and_ddl"
 
 
-async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
+async def inspect_type_table_and_codecs(pool: pgd.Pool) -> None:
     # create_all seeds every TypeTable idempotently; LowerEmail normalizes addresses on bind & read.
     async with pool.pipeline() as pipe:
-        h_species = pipe.add(pg.select(SpeciesType).order_by(SpeciesType.pk.asc()))
+        h_species = pipe.add(pgd.select(SpeciesType).order_by(SpeciesType.pk.asc()))
         h_bram = pipe.add(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(
                 Guest(
                     email="  Bram.Tundra@Pleistocene.ORG ",
@@ -53,14 +53,16 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # => prefs: reinforced=True, mud_bath=True, pillow=glacier-foam
 
     # Lookup works with any casing because LowerEmail transforms filter parameters too.
-    looked_up = await pool.one(pg.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG"))
+    looked_up = await pool.one(
+        pgd.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG")
+    )
     print(f"case-insensitive email hit: {looked_up.guest_id == bram.guest_id}")
     # => case-insensitive email hit: True
 
 
-async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
+async def query_arrays_and_partial_index(pool: pgd.Pool) -> None:
     dorm = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS",
@@ -75,7 +77,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
         .returning(Dormitory)
     )
     rooms = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Room,
             [
                 Room(
@@ -112,7 +114,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
 
     # Filter matches the partial index (`out_of_service IS FALSE`) + array containment (@>).
     open_penthouses = (
-        pg.select(Room)
+        pgd.select(Room)
         .where(
             (Room.dormitory_id == dorm.dormitory_id)
             & (Room.room_category_type_id == RoomCategory.PENTHOUSE)
@@ -126,7 +128,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     # => available mud-spa penthouses: ['301']
 
     partial_idx = next(i.name for i in Room.__pg_resolved_indexes__ if i.where_sql is not None)
-    plan = await pool.explain(open_penthouses, pg.ExplainOptions(disable_seqscan=True))
+    plan = await pool.explain(open_penthouses, pgd.ExplainOptions(disable_seqscan=True))
     plan.assert_uses_index(partial_idx)
     print(f"planner used partial index: {partial_idx in plan.summary()}")
     # => planner used partial index: True
@@ -134,7 +136,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     # Ephemeral UNLOGGED cache table skips WAL overhead for rebuildable availability lookups.
     async with pool.pipeline() as pipe:
         pipe.add(
-            pg.insert(RoomAvailability).values(
+            pgd.insert(RoomAvailability).values(
                 RoomAvailability(
                     room_id=rooms[0].room_id,
                     available_on=date(2026, 7, 1),
@@ -143,21 +145,21 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
             )
         )
         h_cached = pipe.add(
-            pg.select(RoomAvailability).where(RoomAvailability.room_id == rooms[0].room_id)
+            pgd.select(RoomAvailability).where(RoomAvailability.room_id == rooms[0].room_id)
         )
     cached = h_cached.one()
     print(f"unlogged cache hit: available={cached.is_available}")
     # => unlogged cache hit: available=True
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT1_TABLES, RoomAvailability)
     await inspect_type_table_and_codecs(pool)
     await query_arrays_and_partial_index(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

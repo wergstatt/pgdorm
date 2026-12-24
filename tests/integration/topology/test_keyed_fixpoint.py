@@ -4,7 +4,7 @@ from typing import cast
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 import pgdorm.typing as pgt
 from pgdorm.testing import TestDB
 from schema.core import Region, StageRegionDepth
@@ -13,36 +13,36 @@ from schema.core import Region, StageRegionDepth
 async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
     eu = await pg_db.one(
-        pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
+        pgd.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
     )
     iber = await pg_db.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="IBER", name="Iberia", parent_region_id=eu.region_id))
         .returning(Region)
     )
     pt = await pg_db.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="PT", name="Portugal", parent_region_id=iber.region_id))
         .returning(Region)
     )
     lisbon = await pg_db.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="PT-LIS", name="Lisbon", parent_region_id=pt.region_id))
         .returning(Region)
     )
 
     def make_step(state: type[StageRegionDepth]) -> pgt.InsertFromSelect[StageRegionDepth]:
         return (
-            pg.insert(state)
+            pgd.insert(state)
             .from_select(
-                pg.select(state)
+                pgd.select(state)
                 .join(Region, on=Region.parent_region_id == state.region_id)
-                .columns(Region.region_id, state.depth + pg.lit(1))
+                .columns(Region.region_id, state.depth + pgd.lit(1))
             )
             .on_conflict_do_update(
                 state.region_id,
-                depth=pg.excluded(state.depth),
-                where=pg.excluded(state.depth) < state.depth,
+                depth=pgd.excluded(state.depth),
+                where=pgd.excluded(state.depth) < state.depth,
             )
         )
 
@@ -51,9 +51,9 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
         res = await tx.iterate_keyed(
             StageRegionDepth,
             seed=(
-                pg.select(Region)
+                pgd.select(Region)
                 .where(Region.parent_region_id.is_null())
-                .columns(Region.region_id, pg.lit(0))
+                .columns(Region.region_id, pgd.lit(0))
             ),
             step=make_step,
         )
@@ -64,7 +64,7 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
 
         depths = dict(
             await tx.all(
-                pg.select(StageRegionDepth)
+                pgd.select(StageRegionDepth)
                 .join(Region, on=Region.region_id == StageRegionDepth.region_id)
                 .columns(Region.code, StageRegionDepth.depth)
             )
@@ -76,16 +76,16 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
         res2 = await tx.iterate_keyed(
             StageRegionDepth,
             seed=(
-                pg.select(Region)
+                pgd.select(Region)
                 .where(Region.region_id == iber.region_id)
-                .columns(Region.region_id, pg.lit(10))
+                .columns(Region.region_id, pgd.lit(10))
             ),
             step=make_step,
         )
         assert res2.row_count == 3
         depths2 = dict(
             await tx.all(
-                pg.select(StageRegionDepth)
+                pgd.select(StageRegionDepth)
                 .join(Region, on=Region.region_id == StageRegionDepth.region_id)
                 .columns(Region.code, StageRegionDepth.depth)
             )
@@ -95,15 +95,15 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
         # 3. Continue with seed=None after injecting a shorter path into the existing state table
         #    (exercises ON CONFLICT DO UPDATE improving existing rows: PT 11->0, PT-LIS 12->1)
         await tx.execute(
-            pg.update(StageRegionDepth)
-            .set(depth=pg.lit(0))
+            pgd.update(StageRegionDepth)
+            .set(depth=pgd.lit(0))
             .where(StageRegionDepth.region_id == pt.region_id)
         )
         res3 = await tx.iterate_keyed(StageRegionDepth, seed=None, step=make_step)
         assert res3.total_updates == 1
         assert (
             await tx.scalar(
-                pg.select(StageRegionDepth)
+                pgd.select(StageRegionDepth)
                 .columns(StageRegionDepth.depth)
                 .where(StageRegionDepth.region_id == lisbon.region_id)
             )
@@ -115,7 +115,9 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
         res_empty = await tx.iterate_keyed(
             StageRegionDepth,
             seed=(
-                pg.select(Region).where(Region.region_id == -1).columns(Region.region_id, pg.lit(0))
+                pgd.select(Region)
+                .where(Region.region_id == -1)
+                .columns(Region.region_id, pgd.lit(0))
             ),
             step=make_step,
         )
@@ -126,9 +128,9 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
         res_reseed = await tx.iterate_keyed(
             StageRegionDepth,
             seed=(
-                pg.select(Region)
+                pgd.select(Region)
                 .where(Region.parent_region_id.is_null())
-                .columns(Region.region_id, pg.lit(0))
+                .columns(Region.region_id, pgd.lit(0))
             ),
             step=make_step,
         )
@@ -137,21 +139,21 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
         assert res_reseed.total_updates == 3
 
         # 5. max_rounds & non-Table guards
-        with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table"):
+        with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table"):
             await tx.iterate_keyed(cast(type[StageRegionDepth], object), seed=None, step=make_step)
-        with pytest.raises(pg.QueryBuildError, match="positive int"):
+        with pytest.raises(pgd.QueryBuildError, match="positive int"):
             await tx.iterate_keyed(StageRegionDepth, seed=None, step=make_step, max_rounds=0)
-        with pytest.raises(pg.QueryBuildError, match="positive int"):
+        with pytest.raises(pgd.QueryBuildError, match="positive int"):
             await tx.iterate_keyed(
                 StageRegionDepth, seed=None, step=make_step, max_rounds=cast(int, True)
             )
-        with pytest.raises(pg.QueryBuildError, match="did not converge"):
+        with pytest.raises(pgd.QueryBuildError, match="did not converge"):
             await tx.iterate_keyed(
                 StageRegionDepth,
                 seed=(
-                    pg.select(Region)
+                    pgd.select(Region)
                     .where(Region.parent_region_id.is_null())
-                    .columns(Region.region_id, pg.lit(0))
+                    .columns(Region.region_id, pgd.lit(0))
                 ),
                 step=make_step,
                 max_rounds=1,

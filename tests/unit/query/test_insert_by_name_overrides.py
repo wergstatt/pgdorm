@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from tests.test_support.dorm import (
     CardPayment,
     CleaningTask,
@@ -18,33 +18,33 @@ from tests.unit.query.test_insert_by_name import BnOptionalOnly, DuckBaseModel, 
 
 def test_insert_values_by_name_all_sources_and_overrides() -> None:
     # 1. @dataclass + nullable default=UNSET omitted + LowerEmail TypeDecorator bound
-    c_dc = pg.compile(
-        pg.insert(Guest).values(
+    c_dc = pgd.compile(
+        pgd.insert(Guest).values(
             GuestDto(email="  A1@HERD.ORG ", first_name="Alpha", last_name="Herd"), by_name=True
         )
     )
     assert "INSERT INTO desk.guest (" in c_dc.sql
     assert "public_id" not in c_dc.sql
     assert "full_name" not in c_dc.sql
-    c_opt = pg.compile(pg.insert(BnOptionalOnly).values({}, by_name=True))
+    c_opt = pgd.compile(pgd.insert(BnOptionalOnly).values({}, by_name=True))
     assert "DEFAULT VALUES" in c_opt.sql
 
     # 2. Duck-typed Pydantic v2 BaseModel + overrides (currval, param, UNSET)
-    c_bm = pg.compile(
-        pg.insert(Guest).values(
+    c_bm = pgd.compile(
+        pgd.insert(Guest).values(
             DuckBaseModel(email="b1@herd.org", first_name="Beta", last_name="Herd"),
             by_name=True,
-            peanut_points=pg.currval(Guest.guest_id),
-            phone=pg.param("phone_p", str),
-            pillow=pg.UNSET,
+            peanut_points=pgd.currval(Guest.guest_id),
+            phone=pgd.param("phone_p", str),
+            pillow=pgd.UNSET,
         )
     )
     assert "currval(pg_get_serial_sequence('desk.guest', 'guest_id'))" in c_bm.sql
     assert "phone" in c_bm.sql
 
     # 3. Mapping + exclude + override replacing source field
-    c_map = pg.compile(
-        pg.insert(Guest).values(
+    c_map = pgd.compile(
+        pgd.insert(Guest).values(
             {"email": "c1@herd.org", "first_name": "Old", "last_name": "Herd", "scratch": "drop"},
             by_name=True,
             exclude=("scratch",),
@@ -55,17 +55,17 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
     assert "scratch" not in c_map.sql
 
     # 4. Create (same-table and cross-table)
-    c_create_same = pg.compile(
-        pg.insert(Guest).values(
-            pg.Create(Guest, email="d1@herd.org", first_name="Delta", last_name="Herd"),
+    c_create_same = pgd.compile(
+        pgd.insert(Guest).values(
+            pgd.Create(Guest, email="d1@herd.org", first_name="Delta", last_name="Herd"),
             by_name=True,
         )
     )
     assert "email, first_name, last_name" in c_create_same.sql
 
-    c_create_cross = pg.compile(
-        pg.insert(Guest).values(
-            pg.Create(
+    c_create_cross = pgd.compile(
+        pgd.insert(Guest).values(
+            pgd.Create(
                 StageGuestFeed,
                 email="e1@herd.org",
                 first_name="Eps",
@@ -88,12 +88,12 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
         phone=None,
     )
     hydrated.created_at = datetime(2026, 1, 1, tzinfo=UTC)
-    c_same_tbl = pg.compile(pg.insert(Guest).values(hydrated, by_name=True))
+    c_same_tbl = pgd.compile(pgd.insert(Guest).values(hydrated, by_name=True))
     assert "guest_id" not in c_same_tbl.sql
     assert "created_at" not in c_same_tbl.sql
 
-    c_cross_tbl = pg.compile(
-        pg.insert(Guest).values(
+    c_cross_tbl = pgd.compile(
+        pgd.insert(Guest).values(
             StageGuestFeed(
                 email="g1@herd.org",
                 first_name="Golf",
@@ -121,24 +121,24 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
 
     assert (
         "payment_method_type_id"
-        in pg.compile(
-            pg.insert(CardPayment).values(
+        in pgd.compile(
+            pgd.insert(CardPayment).values(
                 StiDto(booking_id=1, amount=Decimal("5.00"), card_last4="4242"), by_name=True
             )
         ).sql
     )
     assert (
         "task_kind_type_id"
-        in pg.compile(
-            pg.insert(CleaningTask).values(CtiDto(room_id=1, summary="towels"), by_name=True)
+        in pgd.compile(
+            pgd.insert(CleaningTask).values(CtiDto(room_id=1, summary="towels"), by_name=True)
         ).sql
     )
 
 
 def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> None:
     # 1. Insert.values(Table).on_conflict_do_update(..., by_name=True, exclude=...) skips uuidv7()
-    q1 = pg.compile(
-        pg.insert(Guest)
+    q1 = pgd.compile(
+        pgd.insert(Guest)
         .values(Guest(email="a@herd.org", first_name="Alpha", last_name="Herd", peanut_points=2))
         .on_conflict_do_update(Guest.email, by_name=True, exclude=(Guest.peanut_points,))
     )
@@ -151,17 +151,17 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
     assert "last_name = EXCLUDED.last_name" in q1.sql
 
     # 2. Reversed order: .on_conflict_do_update(..., by_name=True).values(Table) matches exact SQL!
-    q2 = pg.compile(
-        pg.insert(Guest)
+    q2 = pgd.compile(
+        pgd.insert(Guest)
         .on_conflict_do_update(Guest.email, by_name=True, exclude=("peanut_points",))
         .values(Guest(email="a@herd.org", first_name="Alpha", last_name="Herd", peanut_points=2))
     )
     assert q2.sql == q1.sql
 
     # 3. Partial Create & partial DTO payloads NEVER overwrite omitted Python-defaulted cols!
-    q_create = pg.compile(
-        pg.insert(Guest)
-        .values(pg.Create(Guest, email="a@herd.org", first_name="Alpha", last_name="Herd"))
+    q_create = pgd.compile(
+        pgd.insert(Guest)
+        .values(pgd.Create(Guest, email="a@herd.org", first_name="Alpha", last_name="Herd"))
         .on_conflict_do_update(Guest.email, by_name=True)
     )
     upd_part = q_create.sql.split("DO UPDATE SET")[1]
@@ -170,8 +170,8 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
     assert "preferences" not in upd_part
     assert "public_id" not in upd_part
 
-    q_dto_rev = pg.compile(
-        pg.insert(Guest)
+    q_dto_rev = pgd.compile(
+        pgd.insert(Guest)
         .on_conflict_do_update(Guest.email, by_name=True)
         .values(
             DuckBaseModel(email="a@herd.org", first_name="Alpha", last_name="Herd"), by_name=True
@@ -181,16 +181,16 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
     assert "last_name = EXCLUDED.last_name" in q_dto_rev.sql
 
     # 4. InsertMany + by_name=True (both Table rows and DTO rows) + explicit overrides + UNSET
-    q_many_tbl = pg.compile(
-        pg.insert_many(
+    q_many_tbl = pgd.compile(
+        pgd.insert_many(
             Guest, [Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")]
         ).on_conflict_do_update(
             Guest.email,
             by_name=True,
             exclude=(Guest.pillow,),
             peanut_points=Guest.peanut_points + 1,
-            phone=pg.UNSET,
-            assignments=[Guest.first_name.to(pg.excluded(Guest.first_name))],
+            phone=pgd.UNSET,
+            assignments=[Guest.first_name.to(pgd.excluded(Guest.first_name))],
             update_cols=(Guest.first_name,),
         )
     )
@@ -199,8 +199,8 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
     assert "pillow" not in upd_many
     assert "peanut_points = guest.peanut_points + $" in upd_many
 
-    q_many_dto = pg.compile(
-        pg.insert_many(
+    q_many_dto = pgd.compile(
+        pgd.insert_many(
             Guest,
             [DuckBaseModel(email="a@herd.org", first_name="Alpha", last_name="Herd")],
             by_name=True,
@@ -209,20 +209,20 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
     assert "first_name = EXCLUDED.first_name" in q_many_dto.sql
 
     # 5. Reversed order fails if 0 sets remain, succeeds if explicit set present
-    with pytest.raises(pg.QueryBuildError, match="matched 0 columns"):
-        pg.insert(BnOptionalOnly).on_conflict_do_update(
+    with pytest.raises(pgd.QueryBuildError, match="matched 0 columns"):
+        pgd.insert(BnOptionalOnly).on_conflict_do_update(
             BnOptionalOnly.bn_optional_only_id, by_name=True
         ).values({}, by_name=True)
 
-    q_keep_explicit = pg.compile(
-        pg.insert(BnOptionalOnly)
+    q_keep_explicit = pgd.compile(
+        pgd.insert(BnOptionalOnly)
         .on_conflict_do_update(BnOptionalOnly.bn_optional_only_id, by_name=True, label="kept")
         .values({}, by_name=True)
     )
     assert "label = $" in q_keep_explicit.sql
 
     # Empty InsertMany with on_conflict_do_update(by_name=True) builds cleanly
-    stmt_empty = pg.insert_many(Guest, [], by_name=True).on_conflict_do_update(
+    stmt_empty = pgd.insert_many(Guest, [], by_name=True).on_conflict_do_update(
         Guest.email, by_name=True
     )
     assert stmt_empty._on_conflict is not None
@@ -231,46 +231,46 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
 def test_insert_expr_values_and_insert_many_expr_rejection() -> None:
     # 1. SQL Expr via keyword override (by_name=False and by_name=True)
     row = Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")
-    c_ovr = pg.compile(
-        pg.insert(Guest).values(
+    c_ovr = pgd.compile(
+        pgd.insert(Guest).values(
             row,
-            first_name=pg.func("upper", pg.lit("alpha")),
-            peanut_points=pg.lit(10) + pg.lit(5),
+            first_name=pgd.func("upper", pgd.lit("alpha")),
+            peanut_points=pgd.lit(10) + pgd.lit(5),
         )
     )
     assert "upper(" in c_ovr.sql
     assert " + " in c_ovr.sql
 
-    c_bn_ovr = pg.compile(
-        pg.insert(Guest).values(
+    c_bn_ovr = pgd.compile(
+        pgd.insert(Guest).values(
             GuestDto(email="a@herd.org", first_name="Alpha", last_name="Herd"),
             by_name=True,
-            first_name=pg.func("lower", pg.lit("ALPHA")),
+            first_name=pgd.func("lower", pgd.lit("ALPHA")),
         )
     )
     assert "lower(" in c_bn_ovr.sql
 
     # 2. SQL Expr directly on Table(...) attribute (regular table + CTI root column)
-    expr_first: Any = pg.func("trim", pg.lit("  Alpha  "))
-    c_attr = pg.compile(
-        pg.insert(Guest).values(Guest(email="a@herd.org", first_name=expr_first, last_name="Herd"))
+    expr_first: Any = pgd.func("trim", pgd.lit("  Alpha  "))
+    c_attr = pgd.compile(
+        pgd.insert(Guest).values(Guest(email="a@herd.org", first_name=expr_first, last_name="Herd"))
     )
     assert "trim(" in c_attr.sql
 
-    expr_summary: Any = pg.func("upper", pg.lit("towels"))
-    c_cti = pg.compile(
-        pg.insert(CleaningTask).values(CleaningTask(room_id=1, summary=expr_summary))
+    expr_summary: Any = pgd.func("upper", pgd.lit("towels"))
+    c_cti = pgd.compile(
+        pgd.insert(CleaningTask).values(CleaningTask(room_id=1, summary=expr_summary))
     )
     assert "upper(" in c_cti.sql
 
     # 3. insert_many rejects SQL Expr values on both by_name=False and by_name=True paths
     bad_row = Guest(email="a@herd.org", first_name=expr_first, last_name="Herd")
-    with pytest.raises(pg.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
-        pg.compile(pg.insert_many(Guest, [bad_row]))
+    with pytest.raises(pgd.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
+        pgd.compile(pgd.insert_many(Guest, [bad_row]))
 
-    with pytest.raises(pg.QueryBuildError, match=r"pipe\.stage\(\.\.\.\) \+ pg\.merge"):
-        pg.compile(
-            pg.insert_many(
+    with pytest.raises(pgd.QueryBuildError, match=r"pipe\.stage\(\.\.\.\) \+ pg\.merge"):
+        pgd.compile(
+            pgd.insert_many(
                 Guest,
                 [{"email": "a@herd.org", "first_name": expr_first, "last_name": "Herd"}],
                 by_name=True,
@@ -287,15 +287,15 @@ def test_by_name_namedtuple_and_preserve_removal() -> None:
         last_name: str
 
     row = GuestTuple(email="nt@herd.org", first_name="Nala", last_name="Herd")
-    q_single = pg.compile(pg.insert(Guest).values(row, by_name=True))
+    q_single = pgd.compile(pgd.insert(Guest).values(row, by_name=True))
     assert "INSERT INTO desk.guest" in q_single.sql
-    q_many = pg.compile(pg.insert_many(Guest, [row], by_name=True))
+    q_many = pgd.compile(pgd.insert_many(Guest, [row], by_name=True))
     assert "unnest(" in q_many.sql
 
-    with pytest.raises(pg.QueryBuildError, match="unsupported source type: tuple"):
-        pg.insert_many(Guest, [("a@b.c", "A", "B")], by_name=True)
+    with pytest.raises(pgd.QueryBuildError, match="unsupported source type: tuple"):
+        pgd.insert_many(Guest, [("a@b.c", "A", "B")], by_name=True)
 
-    with pytest.raises(pg.QueryBuildError, match="preserve"):
-        pg.insert(Guest).values(
+    with pytest.raises(pgd.QueryBuildError, match="preserve"):
+        pgd.insert(Guest).values(
             Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")
         ).on_conflict_do_update(Guest.email, preserve=(Guest.first_name,))

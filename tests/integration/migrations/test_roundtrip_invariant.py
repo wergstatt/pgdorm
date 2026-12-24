@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
@@ -37,7 +37,7 @@ from tests.test_support.rbac_fixtures import (
 
 pytestmark = pytest.mark.integration
 
-_ROUNDTRIP_TABLES: tuple[pg.AnyTable, ...] = (
+_ROUNDTRIP_TABLES: tuple[pgd.AnyTable, ...] = (
     *DORM_CORE_TABLES,
     RoomAvailability,
     Workspace,
@@ -70,30 +70,30 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
     # Hop 1: Model Registry -> desired SchemaSnapshot (covers TypeTables, unlogged, partitions,
     # deferrable/PERIOD FKs, EXCLUDE, GIN/expression/partial indexes, stored+virtual generated
     # columns, collations, JSONB, comments, RLS/policies, roles, and grants).
-    reg = pg.Registry(*_ROUNDTRIP_TABLES, roles=(APP_ROLE,))
-    desired = pgm.snapshot_from_tables(reg, schema="core")
-    empty = pgm.SchemaSnapshot(schema="core", tables={})
+    reg = pgd.Registry(*_ROUNDTRIP_TABLES, roles=(APP_ROLE,))
+    desired = pgdm.snapshot_from_tables(reg, schema="core")
+    empty = pgdm.SchemaSnapshot(schema="core", tables={})
 
     # Hop 2: diff_snapshots + imperative lifecycle ops (partitions + append-only trigger) -> PG 19.
-    base_ops = pgm.diff_snapshots(empty, desired)
-    lifecycle_ops: tuple[pgm.MigrationOp, ...] = (
-        pgm.CreatePartitions(
+    base_ops = pgdm.diff_snapshots(empty, desired)
+    lifecycle_ops: tuple[pgdm.MigrationOp, ...] = (
+        pgdm.CreatePartitions(
             table=DoorEvent,
             partitions=(
                 (
                     "door_event_2026",
-                    pg.PartitionBounds.range(
+                    pgd.PartitionBounds.range(
                         datetime(2026, 1, 1, tzinfo=UTC),
                         datetime(2027, 1, 1, tzinfo=UTC),
                     ),
                 ),
-                ("door_event_default", pg.PartitionBounds.default()),
+                ("door_event_default", pgd.PartitionBounds.default()),
             ),
         ),
-        pgm.CreateAppendOnlyTrigger(table=Region),
+        pgdm.CreateAppendOnlyTrigger(table=Region),
     )
     full_ops = (*base_ops, *lifecycle_ops)
-    plan = pgm.compile_plan(
+    plan = pgdm.compile_plan(
         full_ops,
         schema="core",
         version="20261221_000001",
@@ -101,18 +101,18 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
     )
 
     # Hop 4 (render -> disk -> discover_migrations, zero live model imports):
-    rendered = pgm.render_python_migration(plan)
+    rendered = pgdm.render_python_migration(plan)
     assert '"unmanaged_indexes"' not in rendered
     assert '"preserved_constraints"' not in rendered
     mig_dir = tmp_path / "migs"
     mig_dir.mkdir()
     (mig_dir / f"{plan.slug}.py").write_text(rendered, encoding="utf-8")
-    discovered = pgm.discover_migrations(mig_dir)
+    discovered = pgdm.discover_migrations(mig_dir)
     assert len(discovered) == 1
     rendered_mig = discovered[0]
 
     # Apply the rendered migration directly against live PostgreSQL 19.
-    applied = await pgm.upgrade_schema(
+    applied = await pgdm.upgrade_schema(
         pg_db,
         discovered,
         schema="core",
@@ -129,17 +129,17 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
         type_tables=TYPE_DORM_TABLES,
         roles=(APP_ROLE.name,),
     )
-    canon = await pgm.canonicalize_snapshot_with_pg(pg_db, desired)
-    assert pgm.diff_snapshots(live, desired, canonical_desired=canon) == ()
+    canon = await pgdm.canonicalize_snapshot_with_pg(pg_db, desired)
+    assert pgdm.diff_snapshots(live, desired, canonical_desired=canon) == ()
     assert replace(live, extensions=canon.extensions).canonical_hash() == canon.canonical_hash()
-    followup_plan = await pgm.plan_migration(
+    followup_plan = await pgdm.plan_migration(
         pg_db,
         reg,
         schema="core",
         schemas=_ROUNDTRIP_SCHEMAS,
     )
     assert followup_plan.ops == ()
-    drift = await pgm.check_drift(
+    drift = await pgdm.check_drift(
         pg_db,
         schema="core",
         schemas=_ROUNDTRIP_SCHEMAS,
@@ -148,16 +148,16 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
     assert drift.in_sync, f"Unexpected roundtrip drift: {drift.items}"
 
     # Hop 5: Offline replay of the rendered migration reproduces the exact desired snapshot.
-    replayed = pgm.replay_migrations_to_snapshot(
+    replayed = pgdm.replay_migrations_to_snapshot(
         (rendered_mig,),
         schema="core",
         schemas=_ROUNDTRIP_SCHEMAS,
     )
     assert replayed.canonical_hash() == desired.canonical_hash()
-    assert pgm.diff_snapshots(replayed, desired) == ()
+    assert pgdm.diff_snapshots(replayed, desired) == ()
 
     # Hop 6: Frozen historical_table() succeeds on EVERY replayed table and executes typed DML.
-    hist_tables = pgm.SnapshotTables(replayed)
+    hist_tables = pgdm.SnapshotTables(replayed)
     for tname in sorted(replayed.tables):
         h_cls = hist_tables[tname]
         assert h_cls.__pg_table__ == replayed.tables[tname].name
@@ -176,12 +176,12 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
     h_room = hist_tables["ops.room"]
     h_door = hist_tables["security.door_event"]
     reg_id = await pg_db.scalar(
-        pg.insert(h_region)
+        pgd.insert(h_region)
         .values({"code": "RT", "name": "Roundtrip Reserve"}, by_name=True)
         .returning(hist_tables.col("core.region", "region_id"))
     )
     dorm_id = await pg_db.scalar(
-        pg.insert(h_dorm)
+        pgd.insert(h_dorm)
         .values(
             {
                 "region_id": reg_id,
@@ -199,7 +199,7 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
         .returning(hist_tables.col("core.dormitory", "dormitory_id"))
     )
     room_id = await pg_db.scalar(
-        pg.insert(h_room)
+        pgd.insert(h_room)
         .values(
             {
                 "dormitory_id": dorm_id,
@@ -214,7 +214,7 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
         .returning(hist_tables.col("ops.room", "room_id"))
     )
     await pg_db.execute(
-        pg.insert(h_door).values(
+        pgd.insert(h_door).values(
             {
                 "scanned_at": datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
                 "dormitory_id": dorm_id,
@@ -229,15 +229,15 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
             by_name=True,
         )
     )
-    count = await pg_db.scalar(pg.select(h_door).columns(pg.func("count", pg.lit(1))))
+    count = await pg_db.scalar(pgd.select(h_door).columns(pgd.func("count", pgd.lit(1))))
     assert count == 1
 
     # Append-only trigger installed by the rendered migration rejects UPDATE and DELETE live.
     assert isinstance(reg_id, int)
-    with pytest.raises(pg.PostgresError, match="append-only"):
+    with pytest.raises(pgd.PostgresError, match="append-only"):
         await pg_db.execute(
-            pg.update(Region).set(name="Tampered").where(Region.region_id == reg_id)
+            pgd.update(Region).set(name="Tampered").where(Region.region_id == reg_id)
         )
-    with pytest.raises(pg.PostgresError, match="append-only"):
-        await pg_db.execute(pg.delete(Region).where(Region.region_id == reg_id))
-    assert await pg_db.scalar(pg.select(Dormitory).columns(Dormitory.name)) == "North Trunk Hall"
+    with pytest.raises(pgd.PostgresError, match="append-only"):
+        await pg_db.execute(pgd.delete(Region).where(Region.region_id == reg_id))
+    assert await pg_db.scalar(pgd.select(Dormitory).columns(Dormitory.name)) == "North Trunk Hall"

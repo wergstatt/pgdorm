@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Region
 
@@ -14,28 +14,28 @@ async def test_write_cte_returning_non_binary_oid_executes_once_on_cold_prepare(
 ) -> None:
     await dorm_db.insert(Region(code="CTE-1", name="Alpha"))
 
-    pool = await pg.Pool.connect(dorm_db.dsn, max_size=1)
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1)
     try:
-        cte = pg.cte(
+        cte = pgd.cte(
             "upd",
-            pg.update(Region)
-            .set(name=pg.func("concat", Region.name, pg.lit("!")))
+            pgd.update(Region)
+            .set(name=pgd.func("concat", Region.name, pgd.lit("!")))
             .where(Region.code == "CTE-1")
             .returning(Region.code, Region.name),
         )
-        stmt = pg.with_(
+        stmt = pgd.with_(
             cte,
-            query=pg.select(cte).columns(
+            query=pgd.select(cte).columns(
                 cte[Region.code],
                 cte[Region.name],
-                pg.func("to_tsvector", cte[Region.name]),
+                pgd.func("to_tsvector", cte[Region.name]),
             ),
         )
         rows = await pool.all(stmt)
         assert len(rows) == 1
         assert rows[0][1] == "Alpha!"
 
-        stored = await pool.one(pg.select(Region).where(Region.code == "CTE-1"))
+        stored = await pool.one(pgd.select(Region).where(Region.code == "CTE-1"))
         assert stored.name == "Alpha!"
     finally:
         await pool.close()
@@ -44,10 +44,10 @@ async def test_write_cte_returning_non_binary_oid_executes_once_on_cold_prepare(
 async def test_non_binary_oid_in_transaction_first_query_and_pipeline_decodes_accurately(
     dorm_db: TestDB,
 ) -> None:
-    pool = await pg.Pool.connect(dorm_db.dsn, max_size=1)
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1)
     try:
-        mac_query = pg.select_expr(pg.cast(pg.lit("41:42:43:44:45:46"), "macaddr", returns=str))
-        tsv_query = pg.select_expr(pg.func("to_tsvector", pg.lit("hello world")))
+        mac_query = pgd.select_expr(pgd.cast(pgd.lit("41:42:43:44:45:46"), "macaddr", returns=str))
+        tsv_query = pgd.select_expr(pgd.func("to_tsvector", pgd.lit("hello world")))
 
         async with pool.transaction() as tx:
             (mac_val,) = await tx.one(mac_query)
@@ -66,35 +66,35 @@ async def test_active_tx_stream_drains_before_savepoint_and_followup_query(
     await dorm_db.insert_many([Region(code=f"ST-{i}", name=f"Stream {i}") for i in range(6)])
 
     async with dorm_db.transaction() as tx:
-        stream = tx.stream(pg.select(Region).order_by(Region.region_id.asc()), batch_size=2)
+        stream = tx.stream(pgd.select(Region).order_by(Region.region_id.asc()), batch_size=2)
         first_batch = await anext(stream)
         assert len(first_batch) == 2
 
         async with tx.savepoint():
-            assert await tx.one(pg.select_expr(pg.lit(7))) == (7,)
+            assert await tx.one(pgd.select_expr(pgd.lit(7))) == (7,)
 
     async with dorm_db.transaction() as tx:
-        stream2 = tx.stream(pg.select(Region).order_by(Region.region_id.asc()), batch_size=2)
+        stream2 = tx.stream(pgd.select(Region).order_by(Region.region_id.asc()), batch_size=2)
         first_batch2 = await anext(stream2)
         assert len(first_batch2) == 2
 
-        all_regions = await tx.all(pg.select(Region).order_by(Region.region_id.asc()))
+        all_regions = await tx.all(pgd.select(Region).order_by(Region.region_id.asc()))
         assert len(all_regions) == 6
 
 
 async def test_tx_pipeline_lru_eviction_does_not_close_in_batch_statement(
     dorm_db: TestDB,
 ) -> None:
-    pool = await pg.Pool.connect(dorm_db.dsn, max_size=1)
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1)
     try:
         async with pool.pipeline() as pipe:
             for i in range(256):
-                pipe.add(pg.select_expr(pg.lit(i)).tag(f"cache.warm_{i}"))
+                pipe.add(pgd.select_expr(pgd.lit(i)).tag(f"cache.warm_{i}"))
 
         async with pool.transaction() as tx, tx.pipeline() as pipe:
-            first_handle = pipe.add(pg.select_expr(pg.lit(0)).tag("cache.warm_0"))
+            first_handle = pipe.add(pgd.select_expr(pgd.lit(0)).tag("cache.warm_0"))
             for j in range(256):
-                pipe.add(pg.select_expr(pg.lit(j)).tag(f"cache.evict_{j}"))
+                pipe.add(pgd.select_expr(pgd.lit(j)).tag(f"cache.evict_{j}"))
 
         assert first_handle.one() == (0,)
     finally:

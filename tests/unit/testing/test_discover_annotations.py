@@ -5,7 +5,7 @@ from typing import Never
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import discover_queries
 
 pytestmark = pytest.mark.unit
@@ -83,8 +83,8 @@ def test_discover_queries_skips_substring_and_container_annotations() -> None:
 
 
 def test_discover_queries_accepts_qualified_and_bare_annotations() -> None:
-    sample_select = pg.select_expr(pg.lit(1))
-    sample_prepared = pg.prepare(sample_select)
+    sample_select = pgd.select_expr(pgd.lit(1))
+    sample_prepared = pgd.prepare(sample_select)
     mod = types.ModuleType("discover_annotation_accept_sample")
 
     def attr_sub() -> object:

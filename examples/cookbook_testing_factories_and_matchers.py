@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     VetReport,
     assert_matches,
@@ -55,7 +55,7 @@ from schema import (
 SCHEMA = "ex_cookbook_testing_factories_and_matchers"
 GUEST_IBAN = "PT50000201231234567890154"
 
-TESTING_TABLES: tuple[pg.AnyTable, ...] = (
+TESTING_TABLES: tuple[pgd.AnyTable, ...] = (
     *ACT1_TABLES,
     BookingStatusType,
     BookingChannelType,
@@ -89,7 +89,7 @@ class QuoteSummary(BaseModel):
 def active_folios_query(dormitory_id: int) -> Select[BookingFolio]:
     # Load active bookings, room assignments, M:N companions, and STI payments in 1 RTT.
     return (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Dormitory)
         .join(LeadGuest, via=Booking.primary_guest_id)
         .left_join(RoomAssignment)
@@ -109,7 +109,7 @@ def active_folios_query(dormitory_id: int) -> Select[BookingFolio]:
 def dorm_quotes_query(dormitory_id: int) -> Select[QuoteSummary]:
     # Join StayQuote to RatePlan via the tenant-safe composite FK (dormitory_id, rate_plan_id).
     return (
-        pg.select(StayQuote)
+        pgd.select(StayQuote)
         .join(RatePlan, require_using=True)
         .join(Guest)
         .where(StayQuote.dormitory_id == dormitory_id)
@@ -122,14 +122,14 @@ def dorm_quotes_query(dormitory_id: int) -> Select[QuoteSummary]:
 def property_catalog_query() -> Select[Dormitory]:
     # Full catalog scan explicitly opted out of forbid_seq_scan for plan vetting.
     return (
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .order_by(Dormitory.code.asc())
         .allow_seq_scan(reason="small property catalog")
         .tag("core.property_catalog")
     )
 
 
-async def seed_folio_scenario(pool: pg.Pool) -> Dormitory:
+async def seed_folio_scenario(pool: pgd.Pool) -> Dormitory:
     # 1. Pure-Python build() validates unsaved models instantaneously with zero DB round trips.
     preview = build(Guest, first_name="Maya", last_name="Savanna")
     assert_matches(preview, first_name="Maya", email=contains("@example.test") & ~contains(" "))
@@ -176,7 +176,7 @@ async def seed_folio_scenario(pool: pg.Pool) -> Dormitory:
         [
             {
                 "reference_code": "LIS-VIP-01",
-                "stay": pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
+                "stay": pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
             },
             {"reference_code": "LIS-WAIT-02"},
             {
@@ -212,8 +212,8 @@ async def seed_folio_scenario(pool: pg.Pool) -> Dormitory:
 
     # 5. Diamond FK sharing: one call creates Room + Booking sharing ONE new Dormitory row.
     other_ra = await create(pool, RoomAssignment, booking={"reference_code": "OPO-01"})
-    dorms = await pool.all(pg.select(Dormitory).order_by(Dormitory.dormitory_id.asc()))
-    regions = await pool.all(pg.select(Region).order_by(Region.region_id.asc()))
+    dorms = await pool.all(pgd.select(Dormitory).order_by(Dormitory.dormitory_id.asc()))
+    regions = await pool.all(pgd.select(Region).order_by(Region.region_id.asc()))
     assert len(dorms) == 2
     assert other_ra.room_assignment_id > 0
     await create(pool, StayQuote, use=dorms[1], rate_plan={"name": "Porto Winter"})
@@ -225,7 +225,7 @@ async def seed_folio_scenario(pool: pg.Pool) -> Dormitory:
     return lisbon
 
 
-async def assert_folio_graph_and_coverage(pool: pg.Pool, lisbon: Dormitory) -> None:
+async def assert_folio_graph_and_coverage(pool: pgd.Pool, lisbon: Dormitory) -> None:
     # Execute real service queries inside sql_coverage() + 1-RTT pool.trace().
     with sql_coverage() as cov:
         async with pool.trace() as tr:
@@ -320,7 +320,7 @@ async def assert_folio_graph_and_coverage(pool: pg.Pool, lisbon: Dormitory) -> N
     # => folios=2 rtts=1 payments=2 quotes=1 sql_cov=18/18
 
 
-async def vet_service_plans(pool: pg.Pool, lisbon: Dormitory) -> None:
+async def vet_service_plans(pool: pgd.Pool, lisbon: Dormitory) -> None:
     # Vet every service query with EXPLAIN (GENERIC_PLAN) against an index-only policy.
     vet: VetReport = await vet_plans(
         pool,
@@ -329,8 +329,8 @@ async def vet_service_plans(pool: pg.Pool, lisbon: Dormitory) -> None:
             dorm_quotes_query(lisbon.dormitory_id),
             property_catalog_query(),
         ],
-        policy=pg.ExplainPolicy(forbid_seq_scan=True, forbid_temp_spill=True),
-        options=pg.ExplainOptions(generic_plan=True, disable_seqscan=True),
+        policy=pgd.ExplainPolicy(forbid_seq_scan=True, forbid_temp_spill=True),
+        options=pgd.ExplainOptions(generic_plan=True, disable_seqscan=True),
     )
     vet.assert_ok()
     assert_matches(vet, ok=True, checked=3, skipped_allow_seq_scan=1, violations=())
@@ -341,18 +341,18 @@ async def vet_service_plans(pool: pg.Pool, lisbon: Dormitory) -> None:
     # => plan vetting ok=True checked=3 opted_out=1 violations=0
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*TESTING_TABLES)
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     lisbon = await seed_folio_scenario(pool)
     await assert_folio_graph_and_coverage(pool, lisbon)
     await vet_service_plans(pool, lisbon)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

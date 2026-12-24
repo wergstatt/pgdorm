@@ -5,7 +5,7 @@ from typing import Any, NamedTuple, Self, assert_type
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query._internal import compile_pydantic_tuple_validator
 from pgdorm.testing import TestDB, assert_matches, create, make_factory, unordered
 from tests.test_support.dorm import (
@@ -100,7 +100,7 @@ async def test_pydantic_tuple_hydration_flat_nested_and_fallbacks(dorm_db: TestD
     charge = await create(dorm_db, Charge, booking=stay_paid, unit_price=Decimal("12.50"))
 
     # 1. Flat .into(PydanticModel) uses compiled tuple SchemaValidator (zero dict / model_validate).
-    flat_q = pg.select(Guest).order_by(Guest.guest_id.asc()).into(_GuestTupleBM)
+    flat_q = pgd.select(Guest).order_by(Guest.guest_id.asc()).into(_GuestTupleBM)
     flat_rows = await dorm_db.all(flat_q)
     assert flat_rows == [
         _GuestTupleBM(guest_id=alice.guest_id, first_name="Alice"),
@@ -113,10 +113,10 @@ async def test_pydantic_tuple_hydration_flat_nested_and_fallbacks(dorm_db: TestD
 
     # 2. Nested .into(PydanticModel) uses compiled tuple SchemaValidator at every level (0 dicts).
     nested_q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Guest)
         .join(Dormitory)
-        .join(Charge, kind=pg.enums.JoinKind.LEFT)
+        .join(Charge, kind=pgd.enums.JoinKind.LEFT)
         .order_by(Booking.booking_id.asc())
         .into(_BookingTupleBM)
     )
@@ -138,16 +138,16 @@ async def test_pydantic_tuple_hydration_flat_nested_and_fallbacks(dorm_db: TestD
 
     # 3. @model_validator(mode="after") still runs on the tuple path and raises ValidationError.
     with pytest.raises(ValidationError, match="bob blocked by after validator"):
-        await dorm_db.all(pg.select(Guest).order_by(Guest.guest_id.asc()).into(_AfterCheckedBM))
+        await dorm_db.all(pgd.select(Guest).order_by(Guest.guest_id.asc()).into(_AfterCheckedBM))
 
     # 4. Models with before validators, aliases, extra="allow", and default subsets work cleanly.
     before_rows = await dorm_db.all(
-        pg.select(Guest).order_by(Guest.guest_id.asc()).into(_BeforeFallbackBM)
+        pgd.select(Guest).order_by(Guest.guest_id.asc()).into(_BeforeFallbackBM)
     )
     assert [r.first_name for r in before_rows] == ["ALICE", "BOB"]
 
     alias_rows = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.guest_id, Guest.first_name)
         .order_by(Guest.guest_id.asc())
         .into(_AliasFallbackBM)
@@ -158,7 +158,7 @@ async def test_pydantic_tuple_hydration_flat_nested_and_fallbacks(dorm_db: TestD
     ]
 
     extra_rows = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.guest_id, Guest.first_name)
         .order_by(Guest.guest_id.asc())
         .into(_ExtraAllowFallbackBM)
@@ -166,7 +166,7 @@ async def test_pydantic_tuple_hydration_flat_nested_and_fallbacks(dorm_db: TestD
     assert extra_rows[0].model_extra == {"first_name": "Alice"}
 
     subset_rows = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.guest_id, Guest.first_name)
         .order_by(Guest.guest_id.asc())
         .into(_DefaultSubsetFallbackBM)
@@ -197,7 +197,7 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
 
     # INSERT ... RETURNING Table -> .into(BaseModel(extra="forbid")) & .into(TableWrapper)
     g1 = await dorm_db.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(Guest(email="ret1@dorm.pt", first_name="Kofi", last_name="Herd"))
         .returning(Guest)
         .into(_GuestStrictBM)
@@ -206,7 +206,7 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
     assert g1.full_name == "Kofi Herd"
 
     g2_wrap = await dorm_db.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(Guest(email="ret2@dorm.pt", first_name="Amina", last_name="Herd"))
         .returning(Guest)
         .into(_GuestWrapBM)
@@ -217,7 +217,7 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
 
     # UPDATE ... RETURNING Table -> .into(dataclass), plus 0-row one_or_none() / all()
     upd = await dorm_db.one(
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(first_name="Kofi II")
         .where(Guest.guest_id == g1.guest_id)
         .returning(Guest)
@@ -227,7 +227,7 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
     assert upd == _GuestReceiptDC(guest_id=g1.guest_id, first_name="Kofi II")
 
     miss_upd = (
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(first_name="Ghost")
         .where(Guest.guest_id == -999)
         .returning(Guest)
@@ -238,7 +238,7 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
 
     # MERGE ... RETURNING Table -> .into(BaseModel) & explicit RETURNING -> .into(NamedTuple)
     merged = await dorm_db.all(
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using_rows(
             [
                 Guest(email="ret1@dorm.pt", first_name="Kofi III", last_name="Herd"),
@@ -248,7 +248,7 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
         .on(Guest.email)
         .when_matched_update(first_name=Guest.first_name)
         .when_not_matched_insert(by_name=True)
-        .returning(pg.merge_action(), Guest.guest_id, Guest.first_name)
+        .returning(pgd.merge_action(), Guest.guest_id, Guest.first_name)
         .into(_MergeOutNT)
     )
     assert_matches(
@@ -262,7 +262,7 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
     )
 
     merged_tbl = await dorm_db.all(
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using_rows(
             [
                 Guest(email="ret2@dorm.pt", first_name="Amina II", last_name="Herd"),
@@ -282,12 +282,12 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
 
     # DELETE ... RETURNING Table -> .into(BaseModel) (matching row & 0-row)
     deleted = await dorm_db.one(
-        pg.delete(Guest).where(Guest.guest_id == g1.guest_id).returning(Guest).into(_GuestStrictBM)
+        pgd.delete(Guest).where(Guest.guest_id == g1.guest_id).returning(Guest).into(_GuestStrictBM)
     )
     assert deleted.guest_id == g1.guest_id
     assert (
         await dorm_db.one_or_none(
-            pg.delete(Guest)
+            pgd.delete(Guest)
             .where(Guest.guest_id == g1.guest_id)
             .returning(Guest)
             .into(_GuestStrictBM)
@@ -305,7 +305,7 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
         message: str
 
     note = await dorm_db.one(
-        pg.insert(FrontDeskNote)
+        pgd.insert(FrontDeskNote)
         .values(FrontDeskNote(dormitory_id=dorm.dormitory_id, message="All clear"))
         .returning(FrontDeskNote)
         .into(_NoteOut)

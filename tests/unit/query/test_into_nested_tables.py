@@ -5,7 +5,7 @@ from typing import NamedTuple
 import pytest
 from pydantic import BaseModel
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query._internal import hydration_target
 from tests.test_support.dorm import (
     BankTransfer,
@@ -52,7 +52,7 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         status: BookingStatusType
 
     q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Dormitory)
         .join(BookingStatusType)
         .join(Lead, via=Booking.primary_guest_id)
@@ -62,7 +62,7 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         .left_join(Room, via=RoomAssignment.room_id)
         .into(_BookingDetail)
     )
-    sql = pg.compile(q).sql
+    sql = pgd.compile(q).sql
     assert "booking.booking_id" in sql
     assert "dormitory.code" in sql
     assert "lead.email" in sql
@@ -77,14 +77,14 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
     class _BookingWrapper(BaseModel):
         booking: Booking
 
-    assert "reference_code" in pg.compile(pg.select(Booking).into(_BookingWrapper)).sql
+    assert "reference_code" in pgd.compile(pgd.select(Booking).into(_BookingWrapper)).sql
 
     class _FlatStatusScalar(BaseModel):
         booking_id: int
         booking_status_type_id: BookingStatusType
-        stay: pg.Range[date] | None
+        stay: pgd.Range[date] | None
 
-    flat_status_sql = pg.compile(pg.select(Booking).into(_FlatStatusScalar)).sql
+    flat_status_sql = pgd.compile(pgd.select(Booking).into(_FlatStatusScalar)).sql
     assert "booking_status_type_id" in flat_status_sql
     assert "stay" in flat_status_sql
 
@@ -92,14 +92,14 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         booking_id: int
         status: BookingStatusType
 
-    with pytest.raises(pg.QueryBuildError, match="does not match any FROM/JOIN table"):
-        pg.select(Booking).into(_UnjoinedTypeTableField)
+    with pytest.raises(pgd.QueryBuildError, match="does not match any FROM/JOIN table"):
+        pgd.select(Booking).into(_UnjoinedTypeTableField)
 
     class _StiParentHolder(BaseModel):
         booking: Booking
         payment: Payment
 
-    sti_sql = pg.compile(pg.select(Booking).join(CardPayment).into(_StiParentHolder)).sql
+    sti_sql = pgd.compile(pgd.select(Booking).join(CardPayment).into(_StiParentHolder)).sql
     assert "payment.card_last4" in sti_sql
     assert "payment.iban" not in sti_sql
 
@@ -107,22 +107,22 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         booking: Booking
         settled: Payment
 
-    sti_sub_sql = pg.compile(pg.select(Booking).join(CardPayment).into(_StiSubclassByType)).sql
+    sti_sub_sql = pgd.compile(pgd.select(Booking).join(CardPayment).into(_StiSubclassByType)).sql
     assert "payment.card_last4" in sti_sub_sql
 
     class _StiNarrowHolder(BaseModel):
         booking: Booking
         card: CardPayment
 
-    with pytest.raises(pg.QueryBuildError, match="does not match any FROM/JOIN table"):
-        pg.select(Booking).join(Payment).into(_StiNarrowHolder)
+    with pytest.raises(pgd.QueryBuildError, match="does not match any FROM/JOIN table"):
+        pgd.select(Booking).join(Payment).into(_StiNarrowHolder)
 
     # Ambiguous subclass match (two STI variants joined without matching field alias).
     cp = CardPayment.alias("cp")
     bt = BankTransfer.alias("bt")
-    with pytest.raises(pg.QueryBuildError, match="ambiguously matches multiple joined tables"):
+    with pytest.raises(pgd.QueryBuildError, match="ambiguously matches multiple joined tables"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(cp, via=cp.booking_id)
             .join(bt, via=bt.booking_id)
             .into(_StiParentHolder)
@@ -132,8 +132,8 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
     class _WrongAliasType(BaseModel):
         lead: Dormitory
 
-    with pytest.raises(pg.QueryBuildError, match="which is not a Dormitory"):
-        pg.select(Booking).join(Lead, via=Booking.primary_guest_id).into(_WrongAliasType)
+    with pytest.raises(pgd.QueryBuildError, match="which is not a Dormitory"):
+        pgd.select(Booking).join(Lead, via=Booking.primary_guest_id).into(_WrongAliasType)
 
     # STI subtype expansion (including aliased subtype) & exact-class Task match.
     CT = CleaningTask.alias("ct")
@@ -142,7 +142,7 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         room: Room
         cleaning: CleaningTask | None
 
-    sti_sql = pg.compile(pg.select(Room).left_join(CT).into(_RoomCleaning)).sql
+    sti_sql = pgd.compile(pgd.select(Room).left_join(CT).into(_RoomCleaning)).sql
     assert "ct.extra_towels" in sti_sql
     assert "ct.summary" in sti_sql
     assert "ct.task_kind_type_id = $1" in sti_sql
@@ -151,7 +151,7 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         room: Room
         parent_task: Task | None
 
-    base_task_sql = pg.compile(pg.select(Room).left_join(CleaningTask).into(_RoomBaseTask)).sql
+    base_task_sql = pgd.compile(pgd.select(Room).left_join(CleaningTask).into(_RoomBaseTask)).sql
     assert "task.summary" in base_task_sql
     assert "task.extra_towels" in base_task_sql
     assert "task.requires_welder" not in base_task_sql
@@ -163,20 +163,20 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         booking: Booking
         room: Room
 
-    with pytest.raises(pg.QueryBuildError, match=r"must be typed as Room \| None"):
-        pg.select(Booking).left_join(RoomAssignment).join(Room).into(_ChainedRequiredRoom)
+    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as Room \| None"):
+        pgd.select(Booking).left_join(RoomAssignment).join(Room).into(_ChainedRequiredRoom)
 
-    with pytest.raises(pg.QueryBuildError, match=r"must be typed as Room \| None"):
+    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as Room \| None"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .left_join(RoomAssignment)
             .join(Room, on=RoomAssignment.room_id == Room.room_id)
             .into(_ChainedRequiredRoom)
         )
 
-    with pytest.raises(pg.QueryBuildError, match=r"must be typed as Room \| None"):
+    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as Room \| None"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .left_join(RoomAssignment)
             .join(Room, on=Room.room_id == RoomAssignment.room_id)
             .into(_ChainedRequiredRoom)
@@ -188,8 +188,8 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
 
     assert (
         "room.number"
-        in pg.compile(
-            pg.select(Booking)
+        in pgd.compile(
+            pgd.select(Booking)
             .left_join(RoomAssignment)
             .join(Room, on=RoomAssignment.room_id == Room.room_id)
             .into(_ChainedOptionalRoom)
@@ -200,8 +200,8 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         booking: Booking
         charge: Charge
 
-    charge_sql = pg.compile(
-        pg.select(Booking).left_join(BookingGuest).join(Charge).into(_BookingWithCharge)
+    charge_sql = pgd.compile(
+        pgd.select(Booking).left_join(BookingGuest).join(Charge).into(_BookingWithCharge)
     ).sql
     assert "charge.amount" in charge_sql
 
@@ -209,9 +209,9 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         booking: Booking
         companion: Guest
 
-    with pytest.raises(pg.QueryBuildError, match=r"must be typed as Guest \| None"):
+    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as Guest \| None"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .left_join(BookingGuest, via=BookingGuest.booking_id)
             .join(Companion, via=BookingGuest.guest_id)
             .into(_ChainedRequiredCompanion)
@@ -221,8 +221,8 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         booking: Booking
         dormitory: Dormitory
 
-    indep_sql = pg.compile(
-        pg.select(Booking)
+    indep_sql = pgd.compile(
+        pgd.select(Booking)
         .left_join(RoomAssignment)
         .join(Dormitory)
         .join(Region, on=Region.region_id == Dormitory.region_id)
@@ -239,9 +239,9 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         reference_code: str
         dormitory: _DormWithRequiredRegion | None
 
-    with pytest.raises(pg.QueryBuildError, match=r"must be typed as Region \| None"):
+    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as Region \| None"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .left_join(Dormitory)
             .join(Region, on=Region.region_id == Dormitory.region_id)
             .into(_BookingWithOptDorm)
@@ -253,12 +253,12 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         message: str
 
     ins_note = (
-        pg.insert(FrontDeskNote)
+        pgd.insert(FrontDeskNote)
         .values(FrontDeskNote(dormitory_id=1, message="Desk open"))
         .returning(FrontDeskNote)
         .into(_NoteOut)
     )
-    ins_note_sql = pg.compile(ins_note).sql
+    ins_note_sql = pgd.compile(ins_note).sql
     assert "RETURNING front_desk_note_id, message" in ins_note_sql
     assert "xmin" not in ins_note_sql
 
@@ -266,23 +266,23 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         guest: Guest
 
     ins_wrap = (
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(Guest(email="w@dorm.pt", first_name="W", last_name="Herd"))
         .returning(Guest)
         .into(_GuestWrap)
     )
-    ins_wrap_sql = pg.compile(ins_wrap).sql
+    ins_wrap_sql = pgd.compile(ins_wrap).sql
     assert "RETURNING guest_id," in ins_wrap_sql
     assert "email" in ins_wrap_sql
 
     # Explicit column returning preserves columns unchanged.
     ins_explicit = (
-        pg.insert(FrontDeskNote)
+        pgd.insert(FrontDeskNote)
         .values(FrontDeskNote(dormitory_id=1, message="Explicit"))
         .returning(FrontDeskNote.front_desk_note_id, FrontDeskNote.message)
         .into(_NoteOut)
     )
-    assert "RETURNING front_desk_note_id, message" in pg.compile(ins_explicit).sql
+    assert "RETURNING front_desk_note_id, message" in pgd.compile(ins_explicit).sql
 
 
 def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
@@ -303,7 +303,7 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
 
     # Flat .into(...) uses flat fast path with TypeDecorator post-processors
     for dto_cls in (_FlatProfileModel, _FlatProfileDc):
-        q_flat = pg.select(MemberProfile).into(dto_cls)
+        q_flat = pgd.select(MemberProfile).into(dto_cls)
         target = hydration_target(q_flat)
         plan = getattr(target, "__pg_into_plan__", None)
         assert plan is not None
@@ -322,7 +322,7 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
         notes: list[MemberProfileNote]
 
     q_inc = (
-        pg.select(MemberProfile)
+        pgd.select(MemberProfile)
         .include(MemberProfileNote, alias="notes")
         .into(_ProfileWithNotesModel)
     )
@@ -341,7 +341,9 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
         prefs: ProfilePrefs
         audit: AuditTag
 
-    q_joined_flat = pg.select(MemberProfileNote).join(MemberProfile).into(_FlatNoteWithProfileJsonb)
+    q_joined_flat = (
+        pgd.select(MemberProfileNote).join(MemberProfile).into(_FlatNoteWithProfileJsonb)
+    )
     jf_plan = getattr(hydration_target(q_joined_flat), "__pg_nested_plan__", None)
     assert jf_plan is not None
     jf_fields = dict(jf_plan[5])
@@ -360,7 +362,7 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
         member_profile_note_id: int
         member_profile: _ProfileChildDto
 
-    q_joined_nested = pg.select(MemberProfileNote).join(MemberProfile).into(_NoteWithProfileChild)
+    q_joined_nested = pgd.select(MemberProfileNote).join(MemberProfile).into(_NoteWithProfileChild)
     jn_plan = getattr(hydration_target(q_joined_nested), "__pg_nested_plan__", None)
     assert jn_plan is not None
     child_fields = dict(jn_plan[5][1][1][5])
@@ -382,5 +384,5 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
         room_id: int
         dormitory: _DormWithRegionAliasField
 
-    q_deep = pg.select(Room).join(Dormitory).join(Region).into(_RoomWithNestedGeo)
+    q_deep = pgd.select(Room).join(Dormitory).join(Region).into(_RoomWithNestedGeo)
     assert getattr(hydration_target(q_deep), "__pg_nested_plan__", None) is not None

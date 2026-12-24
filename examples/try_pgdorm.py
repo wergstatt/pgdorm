@@ -8,30 +8,30 @@ import asyncio
 import os
 from uuid import UUID
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import Col
 from pgdorm.testing import PG19_IMAGE, assert_sql_cov, postgres_container, sql_coverage
 
 
-class TierType(pg.TypeTable, schema="demo"):
+class TierType(pgd.TypeTable, schema="demo"):
     STANDARD = 1
     VIP = 2
 
 
-class Guest(pg.Table, schema="demo"):
-    guest_id: Col[int] = pg.pk()
-    public_id: Col[UUID] = pg.public_id()
-    email: Col[str] = pg.col(unique=True)
-    tier_type_id: Col[TierType] = pg.col(default=TierType.STANDARD)
-    points: Col[int] = pg.col(default=0)
+class Guest(pgd.Table, schema="demo"):
+    guest_id: Col[int] = pgd.pk()
+    public_id: Col[UUID] = pgd.public_id()
+    email: Col[str] = pgd.col(unique=True)
+    tier_type_id: Col[TierType] = pgd.col(default=TierType.STANDARD)
+    points: Col[int] = pgd.col(default=0)
 
 
-SCHEMA = pg.Registry(TierType, Guest)
-TIER_EXPR = pg.case((Guest.points >= 50, pg.lit("vip")), else_=pg.lit("std"))
+SCHEMA = pgd.Registry(TierType, Guest)
+TIER_EXPR = pgd.case((Guest.points >= 50, pgd.lit("vip")), else_=pgd.lit("std"))
 
 
 async def demo(dsn: str) -> None:
-    async with await pg.Pool.connect(dsn) as pool:
+    async with await pgd.Pool.connect(dsn) as pool:
         await pool.drop_schema("demo", cascade=True)
         await pool.create_schema("demo")
         await pool.create_all(SCHEMA)
@@ -39,13 +39,13 @@ async def demo(dsn: str) -> None:
         # 1. 1-RTT transactional pipeline + PG 18 RETURNING OLD/NEW
         async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as p:
             h_ins = p.add(
-                pg.insert(Guest).values(Guest(email="ada@pg.dev", points=10)).returning(Guest)
+                pgd.insert(Guest).values(Guest(email="ada@pg.dev", points=10)).returning(Guest)
             )
             h_upd = p.add(
-                pg.update(Guest)
+                pgd.update(Guest)
                 .set(points=Guest.points + 90, tier_type_id=TierType.VIP)
                 .where(Guest.email == "ada@pg.dev")
-                .returning(pg.old(Guest.points), pg.new(Guest.points))
+                .returning(pgd.old(Guest.points), pgd.new(Guest.points))
             )
         assert tr.rtts == 1
         old_pts, new_pts = h_upd.one()
@@ -57,7 +57,7 @@ async def demo(dsn: str) -> None:
 
         # 2. Structural SQL AST Branch Coverage: Python hits 100% of lines, yet SQL misses a branch!
         tier_query = (
-            pg.select(Guest)
+            pgd.select(Guest)
             .columns(Guest.email, TIER_EXPR)
             .where(Guest.points >= 0)
             .order_by(Guest.email.asc())
@@ -80,7 +80,7 @@ async def demo(dsn: str) -> None:
 
         # Add a standard-tier guest + negative-points row so every CASE & WHERE branch actually runs
         await pool.execute(
-            pg.insert_many(
+            pgd.insert_many(
                 Guest,
                 [
                     Guest(email="ben@pg.dev", points=15),
@@ -100,8 +100,8 @@ async def demo(dsn: str) -> None:
 
         # 3. Live EXPLAIN proof that PostgreSQL uses the unique index
         plan = await pool.explain(
-            pg.select(Guest).where(Guest.email == "ada@pg.dev"),
-            pg.ExplainOptions(disable_seqscan=True),
+            pgd.select(Guest).where(Guest.email == "ada@pg.dev"),
+            pgd.ExplainOptions(disable_seqscan=True),
         )
         plan.assert_no_seq_scan()
         print(f"\nEXPLAIN index proof: {plan.summary()}")

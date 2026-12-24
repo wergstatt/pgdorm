@@ -6,9 +6,9 @@
 
 ## Architecture at a glance
 
-- **`optimistic_lock=True` & `pg.xmin(...)`** guard concurrent updates against lost writes using PostgreSQL's built-in `xmin` system column, raising `OptimisticLockError` on stale snapshots.
-- **`pg.exists`, `pg.not_exists`, `pg.in_subquery`, `pg.not_in_subquery`, `pg.union`, `pg.intersect`** compose typed set-algebra queries in a single **1-RTT** pipeline.
-- **`pg.bool_and`, `pg.bool_or`, `pg.min`, `pg.max`, `pg.avg`** summarize fleet readiness alongside **`pg.rank`, `pg.first_value`, and `pg.last_value`** window expressions.
+- **`optimistic_lock=True` & `pgd.xmin(...)`** guard concurrent updates against lost writes using PostgreSQL's built-in `xmin` system column, raising `OptimisticLockError` on stale snapshots.
+- **`pgd.exists`, `pgd.not_exists`, `pgd.in_subquery`, `pgd.not_in_subquery`, `pgd.union`, `pgd.intersect`** compose typed set-algebra queries in a single **1-RTT** pipeline.
+- **`pgd.bool_and`, `pgd.bool_or`, `pgd.min`, `pgd.max`, `pgd.avg`** summarize fleet readiness alongside **`pgd.rank`, `pgd.first_value`, and `pgd.last_value`** window expressions.
 
 ---
 
@@ -16,29 +16,29 @@
 
 <!-- dorm:code cookbook_optimistic_concurrency_and_algebra#allocate_note_with_xmin_lock -->
 ```python title="examples/cookbook_optimistic_concurrency_and_algebra.py · allocate_note_with_xmin_lock" hl_lines="18 25"
-async def allocate_note_with_xmin_lock(pool: pg.Pool, note_id: int) -> None:
+async def allocate_note_with_xmin_lock(pool: pgd.Pool, note_id: int) -> None:
     # Load the shift handover note together with its PostgreSQL system xmin version.
     note = await pool.one(
-        pg.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note_id)
+        pgd.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note_id)
     )
     (_, initial_xmin) = await pool.one(
-        pg.select(FrontDeskNote)
-        .columns(FrontDeskNote.front_desk_note_id, pg.xmin(FrontDeskNote))
+        pgd.select(FrontDeskNote)
+        .columns(FrontDeskNote.front_desk_note_id, pgd.xmin(FrontDeskNote))
         .where(FrontDeskNote.front_desk_note_id == note_id)
     )
     assert note.xmin == initial_xmin
 
     # Clerk A saves an updated note; pgdorm injects WHERE xmin = $old_xmin automatically.
     updated = await pool.update_versioned(
-        note, pg.Patch(FrontDeskNote, message="Allocated 101 to Jumbo; 102 ready for check-in")
+        note, pgd.Patch(FrontDeskNote, message="Allocated 101 to Jumbo; 102 ready for check-in")
     )
     print(f"clerk A saved: {updated.message!r} (xmin advanced={updated.xmin != initial_xmin})")
     # => clerk A saved: 'Allocated 101 to Jumbo; 102 ready for check-in' (xmin advanced=True)
 
     # Clerk B tries to save using the stale snapshot and is stopped by OptimisticLockError.
     try:
-        await pool.update_versioned(note, pg.Patch(FrontDeskNote, message="Stale overwrite"))
-    except pg.OptimisticLockError:
+        await pool.update_versioned(note, pgd.Patch(FrontDeskNote, message="Stale overwrite"))
+    except pgd.OptimisticLockError:
         print("clerk B blocked: OptimisticLockError (stale xmin)")
         # => clerk B blocked: OptimisticLockError (stale xmin)
 ```
@@ -53,48 +53,48 @@ async def allocate_note_with_xmin_lock(pool: pg.Pool, note_id: int) -> None:
 
 <!-- dorm:code cookbook_optimistic_concurrency_and_algebra#screen_rooms_with_set_algebra -->
 ```python title="examples/cookbook_optimistic_concurrency_and_algebra.py · screen_rooms_with_set_algebra" hl_lines="46 50 55 57"
-async def screen_rooms_with_set_algebra(pool: pg.Pool) -> None:
+async def screen_rooms_with_set_algebra(pool: pgd.Pool) -> None:
     # Build correlated EXISTS / NOT EXISTS predicates and IN / NOT IN subqueries in one pipeline.
     assigned_corr = (
-        pg.select(RoomAssignment).columns(pg.lit(1)).where(RoomAssignment.room_id == Room.room_id)
+        pgd.select(RoomAssignment).columns(pgd.lit(1)).where(RoomAssignment.room_id == Room.room_id)
     )
     confirmed_room_ids = (
-        pg.select(RoomAssignment)
+        pgd.select(RoomAssignment)
         .join(Booking, require_using=True)
         .columns(RoomAssignment.room_id)
         .where(Booking.booking_status_type_id == BookingStatus.CONFIRMED)
     )
-    heavy_rooms = pg.select(Room).columns(Room.number).where(Room.max_weight_kg >= 8000)
-    ground_rooms = pg.select(Room).columns(Room.number).where(Room.floor == 1)
+    heavy_rooms = pgd.select(Room).columns(Room.number).where(Room.max_weight_kg >= 8000)
+    ground_rooms = pgd.select(Room).columns(Room.number).where(Room.floor == 1)
 
     # Execute all six set-algebra queries in a single 1-RTT pipeline.
     async with pool.trace() as tr, pool.pipeline() as pipe:
         h_busy = pipe.add(
-            pg.select(Room)
+            pgd.select(Room)
             .columns(Room.number)
-            .where(pg.exists(assigned_corr))
+            .where(pgd.exists(assigned_corr))
             .order_by(Room.number.asc())
         )
         h_free = pipe.add(
-            pg.select(Room)
+            pgd.select(Room)
             .columns(Room.number)
-            .where(pg.not_exists(assigned_corr))
+            .where(pgd.not_exists(assigned_corr))
             .order_by(Room.number.asc())
         )
         h_confirmed = pipe.add(
-            pg.select(Room)
+            pgd.select(Room)
             .columns(Room.number)
-            .where(pg.in_subquery(Room.room_id, confirmed_room_ids))
+            .where(pgd.in_subquery(Room.room_id, confirmed_room_ids))
             .order_by(Room.number.asc())
         )
         h_unconfirmed = pipe.add(
-            pg.select(Room)
+            pgd.select(Room)
             .columns(Room.number)
-            .where(pg.not_in_subquery(Room.room_id, confirmed_room_ids))
+            .where(pgd.not_in_subquery(Room.room_id, confirmed_room_ids))
             .order_by(Room.number.asc())
         )
-        h_union = pipe.add(pg.union(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
-        h_intersect = pipe.add(pg.intersect(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
+        h_union = pipe.add(pgd.union(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
+        h_intersect = pipe.add(pgd.intersect(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
 
     assert tr.rtts == 1
     print(f"set algebra ({tr.rtts} RTT):")
@@ -113,9 +113,9 @@ async def screen_rooms_with_set_algebra(pool: pg.Pool) -> None:
 
     # Bag-preserving multiset combinators (INTERSECT ALL / EXCEPT ALL).
     inter_all = await pool.all(
-        pg.intersect_all(heavy_rooms, ground_rooms).order_by(Room.number.asc())
+        pgd.intersect_all(heavy_rooms, ground_rooms).order_by(Room.number.asc())
     )
-    exc_all = await pool.all(pg.except_all(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
+    exc_all = await pool.all(pgd.except_all(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
     assert [r[0] for r in inter_all] == ["104"]
     assert [r[0] for r in exc_all] == ["204", "304"]
 ```
@@ -127,29 +127,29 @@ async def screen_rooms_with_set_algebra(pool: pg.Pool) -> None:
 
 <!-- dorm:code cookbook_optimistic_concurrency_and_algebra#summarize_and_rank_fleet -->
 ```python title="examples/cookbook_optimistic_concurrency_and_algebra.py · summarize_and_rank_fleet" hl_lines="40 43 44 45"
-async def summarize_and_rank_fleet(pool: pg.Pool) -> None:
+async def summarize_and_rank_fleet(pool: pgd.Pool) -> None:
     # Pipeline fleet boolean/numeric aggregates with ranked window bounds in 1 RTT.
-    agg_q = pg.select(Room).columns(
-        pg.bool_and(Room.out_of_service.is_false()).alias("all_in_service"),
-        pg.bool_or(Room.max_weight_kg >= 8000).alias("has_heavy_duty"),
-        pg.min(Room.max_weight_kg).alias("min_kg"),
-        pg.max(Room.max_weight_kg).alias("max_kg"),
-        pg.avg(Room.max_weight_kg).alias("avg_kg"),
+    agg_q = pgd.select(Room).columns(
+        pgd.bool_and(Room.out_of_service.is_false()).alias("all_in_service"),
+        pgd.bool_or(Room.max_weight_kg >= 8000).alias("has_heavy_duty"),
+        pgd.min(Room.max_weight_kg).alias("min_kg"),
+        pgd.max(Room.max_weight_kg).alias("max_kg"),
+        pgd.avg(Room.max_weight_kg).alias("avg_kg"),
     )
-    full_frame = pg.rows_between(
-        pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
-        pg.enums.FrameBoundKind.UNBOUNDED_FOLLOWING,
+    full_frame = pgd.rows_between(
+        pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
+        pgd.enums.FrameBoundKind.UNBOUNDED_FOLLOWING,
     )
     rank_q = (
-        pg.select(Room)
+        pgd.select(Room)
         .columns(
             Room.number,
             Room.max_weight_kg,
-            pg.rank().over(order_by=[Room.max_weight_kg.desc()]).alias("wt_rank"),
-            pg.first_value(Room.number)
+            pgd.rank().over(order_by=[Room.max_weight_kg.desc()]).alias("wt_rank"),
+            pgd.first_value(Room.number)
             .over(order_by=[Room.max_weight_kg.desc(), Room.number.asc()], frame=full_frame)
             .alias("heaviest_room"),
-            pg.last_value(Room.number)
+            pgd.last_value(Room.number)
             .over(order_by=[Room.max_weight_kg.desc(), Room.number.asc()], frame=full_frame)
             .alias("lightest_room"),
         )

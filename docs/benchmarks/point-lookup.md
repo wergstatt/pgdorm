@@ -2,9 +2,9 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 10 · Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md)
 
-Fetch **1 single row by primary key** using a fresh, un-prepared query (`pg.select(Guest).where(Guest.guest_id == gid)`), without pre-compiling.
+Fetch **1 single row by primary key** using a fresh, un-prepared query (`pgd.select(Guest).where(Guest.guest_id == gid)`), without pre-compiling.
 
-This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localhost link: native compiled `SeaORM (Rust)` edges out `pgdorm` on raw localhost wall-clock latency (`asyncio` + Rust Tokio wakeup overhead + per-call AST compilation across PyO3). Pre-compiling hot lookups once with `pg.prepare()` cuts `pgdorm`'s client CPU instructions by ~45% (`<!-- dorm:benchval point_lookup.pgdorm.instr -->735k<!-- /dorm:benchval -->` → `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.instr -->441k<!-- /dorm:benchval -->`).
+This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localhost link: native compiled `SeaORM (Rust)` edges out `pgdorm` on raw localhost wall-clock latency (`asyncio` + Rust Tokio wakeup overhead + per-call AST compilation across PyO3). Pre-compiling hot lookups once with `pgd.prepare()` cuts `pgdorm`'s client CPU instructions by ~45% (`<!-- dorm:benchval point_lookup.pgdorm.instr -->735k<!-- /dorm:benchval -->` → `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.instr -->441k<!-- /dorm:benchval -->`).
 
 ## Chart & metrics
 
@@ -21,9 +21,9 @@ This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localho
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
-> **Under the hood: When to reach for `pg.prepare()` (or `in_any()`)**
+> **Under the hood: When to reach for `pgd.prepare()` (or `in_any()`)**
 >
-> - **Single-row hot endpoints**: hoist `GET_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))` to module scope once and bind `GET_GUEST.bind(gid=gid)` at request time — cutting client CPU instructions roughly in half while keeping 100% static typing (see the [Prepared Queries Guide](../guide/prepared-queries.md)).
+> - **Single-row hot endpoints**: hoist `GET_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))` to module scope once and bind `GET_GUEST.bind(gid=gid)` at request time — cutting client CPU instructions roughly in half while keeping 100% static typing (see the [Prepared Queries Guide](../guide/prepared-queries.md)).
 > - **Loops over known IDs**: whenever you already have a list of IDs, `Guest.guest_id.in_any(ids)` collapses 50 sequential RTTs into **1 RTT** with a single constant `= ANY($1)` prepared shape.
 
 ## Contender implementations
@@ -37,14 +37,14 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 **pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **735k** instr · 1.26 ms · [`stay_pgdorm.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
-_PREP_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
+_PREP_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))
 
 
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
     assert self._pool is not None
     out: list[str] = []
     for gid in ids:
-        row = await self._pool.one(pg.select(Guest).where(Guest.guest_id == gid))
+        row = await self._pool.one(pgd.select(Guest).where(Guest.guest_id == gid))
         out.append(f"{row.first_name} {row.last_name}")
     return out
 

@@ -4,7 +4,7 @@ import importlib
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import PoolMode, Privilege
 from pgdorm.runtime import ExplainOptions, TxOptions
 from tests.test_support.dorm import READ_ONLY_TABLES, StageGuestFeed
@@ -56,7 +56,7 @@ def test_prepare_tx_settings_role_validation_and_ordering() -> None:
     with pytest.raises(ValueError, match="Cannot combine role="):
         prepare({"role": "other_role"}, role=APP_ROLE)
 
-    role_setting = pg.setting("ROLE", str)
+    role_setting = pgd.setting("ROLE", str)
     with pytest.raises(ValueError, match="Cannot combine role="):
         prepare({role_setting: "other_role"}, role=APP_ROLE)
 
@@ -101,12 +101,12 @@ def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
     scoped_ro = raw_ro.as_role(AUDITOR_ROLE)
     narrowed_ro = scoped_rw.read_only()
 
-    assert isinstance(scoped_rw, pg.ScopedPool)
-    assert isinstance(scoped_rw, pg.ScopedReadPool)
-    assert isinstance(scoped_ro, pg.ScopedReadPool)
-    assert not isinstance(scoped_ro, pg.ScopedPool)
-    assert isinstance(narrowed_ro, pg.ScopedReadPool)
-    assert not isinstance(narrowed_ro, pg.ScopedPool)
+    assert isinstance(scoped_rw, pgd.ScopedPool)
+    assert isinstance(scoped_rw, pgd.ScopedReadPool)
+    assert isinstance(scoped_ro, pgd.ScopedReadPool)
+    assert not isinstance(scoped_ro, pgd.ScopedPool)
+    assert isinstance(narrowed_ro, pgd.ScopedReadPool)
+    assert not isinstance(narrowed_ro, pgd.ScopedPool)
 
     # Zero-cost slotted wrappers have no per-instance __dict__.
     assert not hasattr(scoped_rw, "__dict__")
@@ -138,7 +138,7 @@ def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
     )
 
     # Role escalation/override is forbidden on both ScopedReadPool and ScopedPool.
-    for bad_extra in ({"role": "postgres"}, {"ROLE": "postgres"}, {pg.setting("role", str): "x"}):
+    for bad_extra in ({"role": "postgres"}, {"ROLE": "postgres"}, {pgd.setting("role", str): "x"}):
         with pytest.raises(ValueError, match="Cannot override 'role'"):
             scoped_ro.read_transaction(TxOptions(local_settings=bad_extra))
         with pytest.raises(ValueError, match="Cannot override 'role'"):
@@ -178,14 +178,14 @@ def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
 def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
     boot = importlib.import_module("pgdorm.runtime._exec._rbac_bootstrap")
 
-    reg_a = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
-    reg_b = pg.Registry(Workspace, AnalyticsMetric, roles=(APP_ROLE, AUDITOR_ROLE)).freeze()
+    reg_a = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
+    reg_b = pgd.Registry(Workspace, AnalyticsMetric, roles=(APP_ROLE, AUDITOR_ROLE)).freeze()
     extracted = boot.extract_registry_roles((Member, reg_a, reg_b))
     assert extracted == (APP_ROLE, AUDITOR_ROLE)
 
-    conflicting_role = pg.Role(APP_ROLE.name).grant(pg.Grant.schema("analytics"))
-    reg_conflict = pg.Registry(AnalyticsMetric, roles=(conflicting_role,))
-    with pytest.raises(pg.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
+    conflicting_role = pgd.Role(APP_ROLE.name).grant(pgd.Grant.schema("analytics"))
+    reg_conflict = pgd.Registry(AnalyticsMetric, roles=(conflicting_role,))
+    with pytest.raises(pgd.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
         boot.extract_registry_roles((reg_a, reg_conflict))
 
     assert boot.needs_rbac_bootstrap((Member, AnalyticsMetric), ()) is False
@@ -194,30 +194,30 @@ def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
     assert boot.needs_rbac_bootstrap((DocumentUnforced,), ()) is True
 
     # Exercise every GrantKind + boolean option + deduplication + temp/read_only skipping.
-    full_role = pg.Role("app_full").grant(
-        pg.Grant.schema("workspace", include_sequences=True),
-        pg.Grant.schema("analytics", include_sequences=False),
-        pg.Grant.table(AnalyticsMetric, privileges=(Privilege.SELECT,)),
-        pg.Grant.tables(
+    full_role = pgd.Role("app_full").grant(
+        pgd.Grant.schema("workspace", include_sequences=True),
+        pgd.Grant.schema("analytics", include_sequences=False),
+        pgd.Grant.table(AnalyticsMetric, privileges=(Privilege.SELECT,)),
+        pgd.Grant.tables(
             "workspace",
             include_schema=True,
             include_sequences=True,
             default_privileges=True,
         ),
-        pg.Grant.tables(
+        pgd.Grant.tables(
             "analytics",
             privileges=(Privilege.SELECT,),
             include_schema=False,
             include_sequences=False,
             default_privileges=True,
         ),
-        pg.Grant.tables(
+        pgd.Grant.tables(
             "empty_schema",
             include_schema=False,
             include_sequences=False,
             default_privileges=False,
         ),
-        pg.Grant.sequences("analytics"),
+        pgd.Grant.sequences("analytics"),
     )
 
     read_only_tbl = READ_ONLY_TABLES[0]
@@ -312,7 +312,7 @@ async def test_create_all_rejects_undeclared_policy_role_before_io() -> None:
         search_path=None,
         pool_mode=PoolMode.DIRECT,
     )
-    with pytest.raises(pg.SchemaLintError, match="targets undeclared role 'app_user'"):
+    with pytest.raises(pgd.SchemaLintError, match="targets undeclared role 'app_user'"):
         await raw_pool.create_all(Workspace, Member, Document)
 
     # Scoped and transaction explain() fail fast on invalid option combinations & role override.
@@ -321,16 +321,16 @@ async def test_create_all_rejects_undeclared_policy_role_before_io() -> None:
     with pytest.raises(ValueError, match="cannot combine generic_plan=True with analyze=True"):
         ExplainOptions(generic_plan=True, analyze=True)
     with pytest.raises(TypeError, match="ExplainOptions instance"):
-        await raw_pool.explain(pg.select(Document), "bad")  # ty: ignore[invalid-argument-type]
+        await raw_pool.explain(pgd.select(Document), "bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="ExplainOptions instance"):
-        await scoped_rw.explain(pg.select(Document), "bad")  # ty: ignore[invalid-argument-type]
+        await scoped_rw.explain(pgd.select(Document), "bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="ExplainOptions instance"):
-        await scoped_ro.explain(pg.select(Document), "bad")  # ty: ignore[invalid-argument-type]
+        await scoped_ro.explain(pgd.select(Document), "bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError, match="Cannot override 'role'"):
-        await scoped_rw.explain(pg.select(Document), ExplainOptions(role=AUDITOR_ROLE))
+        await scoped_rw.explain(pgd.select(Document), ExplainOptions(role=AUDITOR_ROLE))
     with pytest.raises(ValueError, match="Cannot override 'role'"):
         await scoped_rw.explain(
-            pg.select(Document), ExplainOptions(local_settings={"role": "postgres"})
+            pgd.select(Document), ExplainOptions(local_settings={"role": "postgres"})
         )
 
     rtx = tx_mod.ReadTransaction(
@@ -339,18 +339,18 @@ async def test_create_all_rejects_undeclared_policy_role_before_io() -> None:
         pool_mode=PoolMode.DIRECT,
     )
     with pytest.raises(TypeError, match="ExplainOptions instance"):
-        await rtx.explain(pg.select(Document), "bad")  # ty: ignore[invalid-argument-type]
+        await rtx.explain(pgd.select(Document), "bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError, match="inherits the active transaction"):
-        await rtx.explain(pg.select(Document), ExplainOptions(role=APP_ROLE))
+        await rtx.explain(pgd.select(Document), ExplainOptions(role=APP_ROLE))
     with pytest.raises(ValueError, match="inherits the active transaction"):
-        await rtx.explain(pg.select(Document), ExplainOptions(local_settings={"app.x": "1"}))
+        await rtx.explain(pgd.select(Document), ExplainOptions(local_settings={"app.x": "1"}))
 
 
 def test_is_role_exists_race_detection() -> None:
     boot = importlib.import_module("pgdorm.runtime._exec._rbac_bootstrap")
     is_race = boot.is_role_exists_race
 
-    class _FakeErr(pg.PostgresError):
+    class _FakeErr(pgd.PostgresError):
         def __init__(
             self,
             sqlstate: str,

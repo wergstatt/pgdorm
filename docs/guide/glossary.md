@@ -5,7 +5,7 @@ Every PostgreSQL and `pgdorm` term used across **The Elephant Dormitory**, group
 ## Schema & Modeling
 
 Covering Index (`INCLUDE`)
-: A B-tree (or unique) index that stores extra non-key payload columns (`pg.Index(..., include=(...))`) so PostgreSQL satisfies lookups with index-only scans without bloating the sort key. Fully introspected by `pgdorm.migrate`. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+: A B-tree (or unique) index that stores extra non-key payload columns (`pgd.Index(..., include=(...))`) so PostgreSQL satisfies lookups with index-only scans without bloating the sort key. Fully introspected by `pgdorm.migrate`. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
 <span id="cti"></span>CTI (Class-Table Inheritance)
 : Explicit subtype modeling where shared attributes live on a base table and subtype-specific columns live on separate tables linked by composite foreign keys (preserving `NOT NULL` invariants without sparse wide rows). `pgdorm` composes CTI hierarchies through typed joins and 1-RTT nested DTO hydration. See [Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md).
@@ -13,17 +13,17 @@ Covering Index (`INCLUDE`)
 <span id="gist"></span>Exclusion constraint / `WITHOUT OVERLAPS` (GiST)
 : A native PostgreSQL temporal constraint (`UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (scalar key columns use the `btree_gist` extension, which pgdorm installs for you) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
 
-ICU Collation (`pg.Collate` / `CreateCollation`)
-: Locale-aware sorting and comparison rules managed natively in PostgreSQL (`provider=pgm.enums.CollationProvider.ICU`, such as natural numeric ordering `und-u-kn-true` so `"Room 2"` sorts before `"Room 10"`). Declared on columns via `Annotated[str, pg.Collate("schema.name")]` and introspected in zero extra RTTs. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+ICU Collation (`pgd.Collate` / `CreateCollation`)
+: Locale-aware sorting and comparison rules managed natively in PostgreSQL (`provider=pgdm.enums.CollationProvider.ICU`, such as natural numeric ordering `und-u-kn-true` so `"Room 2"` sorts before `"Room 10"`). Declared on columns via `Annotated[str, pgd.Collate("schema.name")]` and introspected in zero extra RTTs. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
-Logical Foreign Key (`pg.logical_fk`)
+Logical Foreign Key (`pgd.logical_fk`)
 : A declarative join relationship linking a managed table to a `read_only=True` external stub without emitting cross-schema `FOREIGN KEY` DDL. Preserves join typing, auto-resolution, and join linting while keeping external tables unmanaged. See [Schema Guardrails](../story/field_notes_schema_guardrails.md).
 
 Partial index
 : An index with a `WHERE` predicate (for example `WHERE out_of_service IS FALSE`) that indexes only the active subset of rows, staying smaller and faster. See [Chapter 4](../story/04_column_types_and_ddl.md).
 
-`pg.Registry`
-: The single-source schema manifest (`pg.Registry(*tables)`) that validates table/constraint uniqueness (`validate_schema_set`) and feeds `Pool.create_all(SCHEMA)`, `MigrationApp(SCHEMA)` (auto-inferring `schemas=`), `snapshot_from_tables(SCHEMA)`, `to_svg_erd()`, and `make_db_fixtures(SCHEMA)`. See [Migrations Quickstart](migrations-quickstart.md).
+`pgd.Registry`
+: The single-source schema manifest (`pgd.Registry(*tables)`) that validates table/constraint uniqueness (`validate_schema_set`) and feeds `Pool.create_all(SCHEMA)`, `MigrationApp(SCHEMA)` (auto-inferring `schemas=`), `snapshot_from_tables(SCHEMA)`, `to_svg_erd()`, and `make_db_fixtures(SCHEMA)`. See [Migrations Quickstart](migrations-quickstart.md).
 
 <span id="rls"></span>RLS (Row-Level Security)
 : Database-enforced per-row access policies (`USING` for reads, `WITH CHECK` for writes) evaluated inside PostgreSQL on every query. Paired with `local_settings=` in `pgdorm` for 1-RTT, PgBouncer-safe multi-tenancy. See [Chapter 14](../story/14_multitenancy_rls.md).
@@ -32,19 +32,19 @@ Partial index
 : Polymorphic modeling where all variants (`CardPayment`, `BankTransfer`, `VoucherPayment`) live in one table guarded by a `TypeTable` discriminator and auto-generated disjoint `CHECK` constraints. See [Chapter 7](../story/07_inheritance_payments_tasks.md).
 
 `TypeDecorator`
-: A reusable column codec subclassing `pg.TypeDecorator[PyT, DbT]` that transforms values automatically on bind (`process_bind_param`) and hydration (`process_result_value`), such as `LowerEmail`. See [Chapter 4](../story/04_column_types_and_ddl.md).
+: A reusable column codec subclassing `pgd.TypeDecorator[PyT, DbT]` that transforms values automatically on bind (`process_bind_param`) and hydration (`process_result_value`), such as `LowerEmail`. See [Chapter 4](../story/04_column_types_and_ddl.md).
 
 `TypeTable`
 : A small lookup table auto-generated and seeded from a Python `IntEnum`, using an `INTEGER` PK and a unique `code` column. Enforced by real foreign keys instead of raw strings. See [Chapter 4](../story/04_column_types_and_ddl.md).
 
-`UNSET` (`pg.UNSET`)
+`UNSET` (`pgd.UNSET`)
 : Sentinel distinguishing "field omitted in PATCH" from `None` (deliberate SQL `NULL`). Prevents partial updates from wiping existing columns. See [Chapter 2](../story/02_patch_and_returning.md).
 
-<span id="uuidv7"></span>`UUIDv7` (`pg.uuidv7()`)
+<span id="uuidv7"></span>`UUIDv7` (`pgd.uuidv7()`)
 : Time-ordered UUID built natively into PostgreSQL, combining unguessable public identifiers with B-tree index locality. See [Chapter 4](../story/04_column_types_and_ddl.md).
 
 Virtual generated column
-: Default mode for `GENERATED ALWAYS AS (...) VIRTUAL` in PostgreSQL, computed on read with zero disk storage (`Guest.full_name`). Contrast with `mode=pg.enums.GeneratedMode.STORED` (`Charge.amount`). See [Chapter 4](../story/04_column_types_and_ddl.md).
+: Default mode for `GENERATED ALWAYS AS (...) VIRTUAL` in PostgreSQL, computed on read with zero disk storage (`Guest.full_name`). Contrast with `mode=pgd.enums.GeneratedMode.STORED` (`Charge.amount`). See [Chapter 4](../story/04_column_types_and_ddl.md).
 
 ## Queries, Joins & Analytics
 
@@ -55,7 +55,7 @@ As-Of & Nearest-Neighbor Joins (`asof_join` / `knn_join`)
 : A named temporary result set inside a single SQL statement (`WITH ... AS (...)`). `pgdorm` supports both standard CTEs, writable CTEs, and typed `WITH RECURSIVE` CTEs with `SEARCH` and `CYCLE`. See [Chapter 12](../story/12_hierarchy_regions_cte.md).
 
 Data-Modifying CTE (`WriteCte`)
-: A PostgreSQL writable `WITH` clause (`WITH claimed AS (UPDATE ... RETURNING ...)`) built via `pg.cte("claimed", dml_stmt)` that executes a mutation and feeds its `RETURNING` rows directly into a downstream `SELECT`, `INSERT`, `UPDATE`, or `DELETE` in a single statement. See [Field Note 6](../story/field_notes_search_json_and_dml.md).
+: A PostgreSQL writable `WITH` clause (`WITH claimed AS (UPDATE ... RETURNING ...)`) built via `pgd.cte("claimed", dml_stmt)` that executes a mutation and feeds its `RETURNING` rows directly into a downstream `SELECT`, `INSERT`, `UPDATE`, or `DELETE` in a single statement. See [Field Note 6](../story/field_notes_search_json_and_dml.md).
 
 Keyed Fixpoint Recursion (`tx.iterate_keyed`)
 : Iterative pure-SQL fixpoint loop (`USING KEY`) executed inside a transaction with `pg_temp` working tables (`OnCommit.DROP` behind PgBouncer) for graph convergence, shortest paths, and deduplicated reachability without pulling intermediate frontiers into Python. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
@@ -73,7 +73,7 @@ Prepared-statement shape stability (`= ANY($1)` / `UNNEST`)
 : Keeping one canonical SQL text regardless of list or batch length so PostgreSQL parses, plans, and caches **one** prepared statement and produces stable log and `pg_stat_statements` entries (including for bulk inserts, which `IN`-list squashing does not cover). See [Chapter 3](../story/03_bulk_insert_and_upsert.md).
 
 `RETURNING OLD/NEW`
-: Native PostgreSQL clause allowing `UPDATE`, `DELETE`, and `MERGE` to return both the previous (`pg.old(...)`) and updated (`pg.new(...)`) values of a row in a single round trip. See [Chapter 2](../story/02_patch_and_returning.md).
+: Native PostgreSQL clause allowing `UPDATE`, `DELETE`, and `MERGE` to return both the previous (`pgd.old(...)`) and updated (`pgd.new(...)`) values of a row in a single round trip. See [Chapter 2](../story/02_patch_and_returning.md).
 
 `SKIP LOCKED`
 : Row-locking modifier (`FOR UPDATE SKIP LOCKED`) that skips rows currently locked by another transaction instead of blocking, turning an ordinary PostgreSQL table into a concurrent work queue. See [Chapter 8](../story/08_transactions_locks_queue.md).
@@ -90,9 +90,9 @@ Direct Slot Hydration
 : Decoding PostgreSQL v3 binary wire cells straight into CPython `tp_alloc` + `Py_tp_descr_set` slot descriptors in a single pass without intermediate Rust `Value` trees, Python attribute dictionaries, or tuple call frames. See [Field Note 5](../story/field_notes_wire_and_json.md).
 
 ELT / `pg_temp` Staging
-: Loading raw feeds into a transaction-scoped `pg_temp` staging table (`pipe.stage()`) and running set-oriented SQL transforms (`pg.merge()`, `UPDATE ... FROM`) inside PostgreSQL in 1 RTT. See [Chapter 13](../story/13_staging_and_merge_import.md).
+: Loading raw feeds into a transaction-scoped `pg_temp` staging table (`pipe.stage()`) and running set-oriented SQL transforms (`pgd.merge()`, `UPDATE ... FROM`) inside PostgreSQL in 1 RTT. See [Chapter 13](../story/13_staging_and_merge_import.md).
 
-PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`)
+PgBouncer (`pool_mode=pgd.enums.PoolMode.TRANSACTION`)
 : A lightweight PostgreSQL connection pooler that assigns a server connection only for the duration of one transaction. Requires transaction-scoped settings (`set_config(..., true)`) and `ON COMMIT DROP` temp tables. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 14](../story/14_multitenancy_rls.md).
 
 Pipeline (`pool.pipeline()` / `tx.pipeline()`)
@@ -118,8 +118,8 @@ Online migration
 SQL AST Branch Coverage (`sql_coverage` / `--pgdorm-sql-cov`)
 : Proof-grade branch coverage measured directly on compiled PostgreSQL AST predicates (`WHERE`, `CASE`, `ON CONFLICT`, `CHECK`, `RLS`, and `Exclude` constraints) via companion probe queries and combined across unit, docs, integration, and PgBouncer runs. See [SQL Branch Coverage](sql-branch-coverage.md).
 
-Temp-Only `pg.truncate()`
-: Typed `TRUNCATE` helper strictly restricted to temporary (`temp=pg.enums.OnCommit.*`, `pg_temp`) tables, refusing permanent tables at compile time with `QueryBuildError` so ephemeral staging and iterative graph buffers can be reset cleanly with minimal overhead. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
+Temp-Only `pgd.truncate()`
+: Typed `TRUNCATE` helper strictly restricted to temporary (`temp=pgd.enums.OnCommit.*`, `pg_temp`) tables, refusing permanent tables at compile time with `QueryBuildError` so ephemeral staging and iterative graph buffers can be reset cleanly with minimal overhead. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
 
 <!-- dorm:nav -->
 ---

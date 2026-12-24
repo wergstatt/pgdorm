@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 import pgdorm.codegraph as cg
 from pgdorm.testing import TestDB
 from tests.integration.codegraph._helpers import write_fixture_repo
@@ -219,7 +219,7 @@ async def test_autosync_outline_dead_helpers_and_usage_stats_live(
         ),
     )
     old_id_row = await pool.one(
-        pg.insert(cg.QueryLog)
+        pgd.insert(cg.QueryLog)
         .values(
             cg.QueryLog(
                 repo_key=repo_key,

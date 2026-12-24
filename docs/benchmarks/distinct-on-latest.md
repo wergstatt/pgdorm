@@ -35,7 +35,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 _LATEST_TARIFF_STMT = (
-    pg.select(TariffQuote)
+    pgd.select(TariffQuote)
     .distinct(TariffQuote.site_num)
     .order_by(TariffQuote.site_num.asc(), TariffQuote.effective_at.desc())
 )

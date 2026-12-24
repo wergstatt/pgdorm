@@ -6,10 +6,10 @@
 
 ## Architecture at a glance
 
-- **`temp=pg.enums.OnCommit.DROP` + `pipe.stage(..., pg.StageOptions(index_on=..., analyze=True))`** streams the batch into an ephemeral `pg_temp` table via `UNNEST(...) WITH ORDINALITY`, indexes the join key, runs `ANALYZE`, and fuses the `MERGE` and `COMMIT` into **1 RTT**.
-- **`pg.least` & `pg.greatest`** clamp point balances inside SQL before hydration into **`ReconciliationDelta` (`BaseModel`)** via `.into(ReconciliationDelta)`.
-- **`pgt.Assign` & `pg.excluded`** express type-checked `ON CONFLICT DO UPDATE` high-water-mark updates on `ReconciliationBatch`.
-- **`pg.FkOptions(enforced=False)` & `AlterConstraintEnforced`** defer foreign-key enforcement during ingestion and promote the constraint to `ENFORCED` once verified.
+- **`temp=pgd.enums.OnCommit.DROP` + `pipe.stage(..., pgd.StageOptions(index_on=..., analyze=True))`** streams the batch into an ephemeral `pg_temp` table via `UNNEST(...) WITH ORDINALITY`, indexes the join key, runs `ANALYZE`, and fuses the `MERGE` and `COMMIT` into **1 RTT**.
+- **`pgd.least` & `pgd.greatest`** clamp point balances inside SQL before hydration into **`ReconciliationDelta` (`BaseModel`)** via `.into(ReconciliationDelta)`.
+- **`pgt.Assign` & `pgd.excluded`** express type-checked `ON CONFLICT DO UPDATE` high-water-mark updates on `ReconciliationBatch`.
+- **`pgd.FkOptions(enforced=False)` & `AlterConstraintEnforced`** defer foreign-key enforcement during ingestion and promote the constraint to `ENFORCED` once verified.
 
 ---
 
@@ -17,7 +17,7 @@
 
 <!-- dorm:code cookbook_bulk_reconciliation_staging#reconcile_guest_feed -->
 ```python title="examples/cookbook_bulk_reconciliation_staging.py · reconcile_guest_feed" hl_lines="64 67 68 70"
-async def reconcile_guest_feed(pool: pg.Pool) -> int:
+async def reconcile_guest_feed(pool: pgd.Pool) -> int:
     # Build the inbound OTA batch and stage it for 1-RTT MERGE + point clamping.
     feed_rows = [
         StageGuestFeed(
@@ -40,7 +40,7 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 
     # Hydrate MERGE ... RETURNING deltas directly into typed ReconciliationDelta Pydantic models.
     merge_stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(
@@ -49,10 +49,10 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
         )
         .when_not_matched_insert(by_name=True)
         .returning(
-            pg.merge_action(),
+            pgd.merge_action(),
             Guest.email,
-            pg.old(Guest.last_name),
-            pg.new(Guest.peanut_points),
+            pgd.old(Guest.last_name),
+            pgd.new(Guest.peanut_points),
         )
         .into(ReconciliationDelta)
         .tag("cookbook.reconcile_guest_feed")
@@ -60,8 +60,8 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 
     # Clamp all guest peanut_points to [0, 1000] with least/greatest in the same 1-RTT pipeline.
     clamp_stmt = (
-        pg.update(Guest)
-        .set(peanut_points=pg.least(pg.greatest(Guest.peanut_points, pg.lit(0)), pg.lit(1000)))
+        pgd.update(Guest)
+        .set(peanut_points=pgd.least(pgd.greatest(Guest.peanut_points, pgd.lit(0)), pgd.lit(1000)))
         .where(Guest.peanut_points > 1000)
         .returning(Guest.email, Guest.peanut_points)
     )
@@ -71,7 +71,7 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
         pipe.stage(
             StageGuestFeed,
             feed_rows,
-            pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
+            pgd.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
         )
         h_deltas = pipe.add(merge_stmt)
         h_clamped = pipe.add(clamp_stmt)
@@ -97,17 +97,17 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 
 <!-- dorm:code cookbook_bulk_reconciliation_staging#record_batch_and_enforce_fk -->
 ```python title="examples/cookbook_bulk_reconciliation_staging.py · record_batch_and_enforce_fk" hl_lines="24 54"
-async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_rows: int) -> None:
+async def record_batch_and_enforce_fk(pool: pgd.Pool, dorm: Dormitory, processed_rows: int) -> None:
     # Upsert the batch audit row with typed Assign, excluded, and greatest for a high-water mark.
     keep_high_water: pgt.Assign[ReconciliationBatch] = ReconciliationBatch.row_count.to(
-        pg.greatest(
+        pgd.greatest(
             ReconciliationBatch.row_count,
-            pg.excluded(ReconciliationBatch.row_count),
+            pgd.excluded(ReconciliationBatch.row_count),
         )
     )
     batch_code = f"OTA-{date(2026, 9, 1).isoformat()}"
     upsert_q = (
-        pg.insert(ReconciliationBatch)
+        pgd.insert(ReconciliationBatch)
         .values(
             ReconciliationBatch(
                 dormitory_id=dorm.dormitory_id,
@@ -123,24 +123,24 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
     # => batch recorded: OTA-2026-09-01 rows=2
 
     # Promote the PG 18 NOT ENFORCED foreign key to ENFORCED once the batch is verified clean.
-    desired = pgm.snapshot_from_tables(ReconciliationBatch, schema="desk")
+    desired = pgdm.snapshot_from_tables(ReconciliationBatch, schema="desk")
     fk_name = desired.tables["reconciliation_batch"].foreign_keys[0].name
-    enforce_mig = pgm.Migration(
+    enforce_mig = pgdm.Migration(
         version="20260901_aaaaaa",
         title="enforce_reconciliation_batch_fk",
-        ops=(pgm.AlterConstraintEnforced(table=ReconciliationBatch, name=fk_name, enforced=True),),
+        ops=(pgdm.AlterConstraintEnforced(table=ReconciliationBatch, name=fk_name, enforced=True),),
     )
-    await pgm.upgrade_schema(
+    await pgdm.upgrade_schema(
         pool,
         (enforce_mig,),
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops")),
+        policy=pgdm.MigrationPolicy(schemas=("core", "desk", "ops")),
     )
 
     # Confirm the promoted FK now rejects orphan dormitory_id references.
     try:
         await pool.execute(
-            pg.insert(ReconciliationBatch).values(
+            pgd.insert(ReconciliationBatch).values(
                 ReconciliationBatch(
                     dormitory_id=999_999,
                     batch_code="OTA-ORPHAN",
@@ -148,7 +148,7 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
                 )
             )
         )
-    except pg.ForeignKeyViolationError as exc:
+    except pgd.ForeignKeyViolationError as exc:
         print(f"enforced FK rejected orphan batch: {exc.sqlstate}")
         # => enforced FK rejected orphan batch: 23503
 ```
@@ -156,7 +156,7 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
 
 **Key takeaways**
 
-- Staging rows into `pg_temp` with `pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True)` lets PostgreSQL choose a clean join plan for `MERGE` while keeping the entire transaction in 1 RTT.
+- Staging rows into `pg_temp` with `pgd.StageOptions(index_on=(StageGuestFeed.email,), analyze=True)` lets PostgreSQL choose a clean join plan for `MERGE` while keeping the entire transaction in 1 RTT.
 - Promoting a `NOT ENFORCED` foreign key with `AlterConstraintEnforced(..., enforced=True)` validates existing rows and enforces referential integrity for all future writes.
 
 ---

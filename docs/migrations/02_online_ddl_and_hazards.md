@@ -22,8 +22,8 @@
 Every DDL statement in PostgreSQL acquires a lock — some (`SHARE UPDATE EXCLUSIVE`) let reads and writes keep flying, while others (`ACCESS EXCLUSIVE` during a full-table scan or rewrite) freeze the lobby. In this renovation, Maya edits `Room` in place and watches `pgdorm.migrate` protect the live table:
 
 1. harden `Room` using **zero-downtime online DDL** (`CREATE UNIQUE INDEX CONCURRENTLY`, `CHECK (floor >= 0) NOT VALID` + `VALIDATE CONSTRAINT` in a separate transaction, metadata-only `VARCHAR(8) → TEXT` widening on `number`, and a `VIRTUAL` generated column `heavy_duty`),
-2. watch `pgm.UnsafeMigrationError` catch full-table-rewrite hazards (`volatile_column_default_rewrite`, `stored_generated_column_rewrite`, `alter_column_type_rewrite`) and destructive drops (`drop_column`) **before** any DDL hits PostgreSQL,
-3. explicitly opt into reviewed maintenance-window changes with `pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True)` (or `--allow-breaking --allow-destructive` on the CLI).
+2. watch `pgdm.UnsafeMigrationError` catch full-table-rewrite hazards (`volatile_column_default_rewrite`, `stored_generated_column_rewrite`, `alter_column_type_rewrite`) and destructive drops (`drop_column`) **before** any DDL hits PostgreSQL,
+3. explicitly opt into reviewed maintenance-window changes with `pgdm.MigrationPolicy(allow_breaking=True, allow_destructive=True)` (or `--allow-breaking --allow-destructive` on the CLI).
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -56,33 +56,42 @@ Edit `Room` in place to widen `number` from `Code` (`VARCHAR(8)`) to `str` (`TEX
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room -->
 ```diff title="models.py · Room"
 -class Room(OpsTable):
-+class Room(pg.Table, schema="ops"):
-     room_id: Col[int] = pg.pk()
-     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+-    room_id: Col[int] = pgd.pk()
+-    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
 -    number: Col[Code]
-+    number: Col[str]
-     floor: Col[pg.Int2]
-     room_category_type_id: Col[RoomCategory]
-     ...
-     amenities: Col[list[str]] = pg.col(default_factory=list)
-     out_of_service: Col[bool] = pg.col(default=False)
-+    heavy_duty: Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+-    floor: Col[pgd.Int2]
+-    room_category_type_id: Col[RoomCategory]
+-    max_weight_kg: Col[pgd.Int4] = pgd.col(default=6_000)
+-    max_guests: Col[pgd.Int2]
+-    amenities: Col[list[str]] = pgd.col(default_factory=list)
+-    out_of_service: Col[bool] = pgd.col(default=False)
++class Room(pgd.Table, schema="ops"):
++    room_id: pgd.Col[int] = pgd.pk()
++    dormitory_id: pgd.Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
++    number: pgd.Col[str]
++    floor: pgd.Col[pgd.Int2]
++    room_category_type_id: pgd.Col[RoomCategory]
++    max_weight_kg: pgd.Col[pgd.Int4] = pgd.col(default=6_000)
++    max_guests: pgd.Col[pgd.Int2]
++    amenities: pgd.Col[list[str]] = pgd.col(default_factory=list)
++    out_of_service: pgd.Col[bool] = pgd.col(default=False)
++    heavy_duty: pgd.Col[bool] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
  
      @classmethod
      ...
-             pg.Check(cls.max_weight_kg >= 500),
-             pg.Check(cls.max_guests.between(1, 8)),
-+            pg.Check(cls.floor >= 0),
-             pg.Unique(cls.dormitory_id, cls.number),
-+            pg.Unique(cls.dormitory_id, cls.floor, cls.number),
-             pg.Index(
+             pgd.Check(cls.max_weight_kg >= 500),
+             pgd.Check(cls.max_guests.between(1, 8)),
++            pgd.Check(cls.floor >= 0),
+             pgd.Unique(cls.dormitory_id, cls.number),
++            pgd.Unique(cls.dormitory_id, cls.floor, cls.number),
+             pgd.Index(
                  cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
              ),
          )
 +
 +    @classmethod
-+    def __generated__(cls) -> tuple[pg.Generated, ...]:
-+        return (pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
++    def __generated__(cls) -> tuple[pgd.Generated, ...]:
++        return (pgd.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
 ```
 <!-- /dorm:schema-diff -->
 
@@ -90,10 +99,10 @@ When `online=True` (the default), `plan_migration()` automatically splits the di
 
 <!-- dorm:code mig_online_ddl_and_hazards#online_choreography_and_widenings -->
 ```python title="examples/mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="34 40 52 57 101"
-async def online_choreography_and_widenings(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, BASE_TABLES, title="init_rooms")
+async def online_choreography_and_widenings(pool: pgd.Pool) -> None:
+    await pgdm.sync_schema(pool, BASE_TABLES, title="init_rooms")
     (dorm_id,) = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS-01",
@@ -107,7 +116,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
         .returning(Dormitory.dormitory_id)
     )
     await pool.execute(
-        pg.insert(Room).values(
+        pgd.insert(Room).values(
             Room(
                 dormitory_id=dorm_id,
                 number="101",
@@ -121,7 +130,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
 
     # Plan online changes: widen VARCHAR(8)->TEXT, add VIRTUAL column, add UNIQUE index
     # CONCURRENTLY, and enforce CHECK (floor >= 0) online via NOT VALID + VALIDATE.
-    plan = await pgm.plan_migration(pool, ONLINE_TABLES, title="online_hardening")
+    plan = await pgdm.plan_migration(pool, ONLINE_TABLES, title="online_hardening")
     print(f"online hazards: breaking={plan.has_breaking} destructive={plan.has_destructive}")
     # => online hazards: breaking=False destructive=False
 
@@ -143,48 +152,48 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
     )
     # => online steps: concurrent_uniq=True separate_validate=True
 
-    await pgm.sync_schema(pool, ONLINE_TABLES, title="online_hardening")
-    row = await pool.one(pg.select(OnlineHardened.Room).where(OnlineHardened.Room.number == "101"))
+    await pgdm.sync_schema(pool, ONLINE_TABLES, title="online_hardening")
+    row = await pool.one(pgd.select(OnlineHardened.Room).where(OnlineHardened.Room.number == "101"))
     print(f"preserved row: number={row.number} heavy_duty={row.heavy_duty}")
     # => preserved row: number=101 heavy_duty=True
 
     # Promote a prebuilt UNIQUE covering index, REINDEX CONCURRENTLY, and PG 19 REPACK.
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pool,
-        pgm.CreateIndex(
+        pgdm.CreateIndex(
             table="ops.room",
-            index=pgm.IndexSnapshot(
+            index=pgdm.IndexSnapshot(
                 name="uix_room_code_inc",
                 columns=("dormitory_id", "number"),
                 unique=True,
                 include=("floor",),
             ),
         ),
-        pgm.AddUnique(
+        pgdm.AddUnique(
             table="ops.room",
-            unique=pgm.UniqueSnapshot(
+            unique=pgdm.UniqueSnapshot(
                 name="uq_room_promoted",
                 columns=("dormitory_id", "number"),
             ),
             using_index="uix_room_code_inc",
         ),
-        pgm.ReindexIndex(name="uq_room_promoted", concurrently=True, schema="ops"),
+        pgdm.ReindexIndex(name="uq_room_promoted", concurrently=True, schema="ops"),
         schema="ops",
         online=True,
     )
     if pool.server_version_num >= 190_000:
-        await pgm.apply_ddl(
+        await pgdm.apply_ddl(
             pool,
-            pgm.RepackTable(table="ops.room", concurrently=True, analyze=True),
+            pgdm.RepackTable(table="ops.room", concurrently=True, analyze=True),
             schema="ops",
             online=True,
         )
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pool,
-        pgm.DropConstraint(
+        pgdm.DropConstraint(
             table="ops.room",
             name="uq_room_promoted",
-            constraint_kind=pgm.enums.ConstraintKind.UNIQUE,
+            constraint_kind=pgdm.enums.ConstraintKind.UNIQUE,
         ),
         schema="ops",
         online=True,
@@ -196,53 +205,53 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `VARCHAR(8) → TEXT` on `number` and `mode=pg.enums.GeneratedMode.VIRTUAL` on `heavy_duty` are metadata-only in PostgreSQL, so `plan.has_breaking == False` and `plan.has_destructive == False`.
+- `VARCHAR(8) → TEXT` on `number` and `mode=pgd.enums.GeneratedMode.VIRTUAL` on `heavy_duty` are metadata-only in PostgreSQL, so `plan.has_breaking == False` and `plan.has_destructive == False`.
 - Adding `CHECK (floor >= 0)` expanded into PostgreSQL's native two-step sequence: `ADD CONSTRAINT ... CHECK (floor >= 0) NOT VALID` (instant metadata lock) followed in a **separate transaction** (`separate_tx=True`) by `VALIDATE CONSTRAINT` under `SHARE_UPDATE_EXCLUSIVE`!
 - Adding `UNIQUE (dormitory_id, floor, number)` expanded into an autocommit `CREATE UNIQUE INDEX CONCURRENTLY` (`transactional=False`) followed by attaching it with `ADD CONSTRAINT ... UNIQUE USING INDEX`.
 
 ## 3. Hazard guardrails (`UnsafeMigrationError`) & explicit opt-in
 
-Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, or dropping `out_of_service` all fail closed until you pass `pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True)` (or `--allow-breaking` / `--allow-destructive`):
+Adding a volatile default (`pgd.uuidv7()`), a `STORED` generated column, or dropping `out_of_service` all fail closed until you pass `pgdm.MigrationPolicy(allow_breaking=True, allow_destructive=True)` (or `--allow-breaking` / `--allow-destructive`):
 
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room mig_online_ddl_and_hazards#RewriteBlocked.Room title="models.py · Room (rewrite hazards)" -->
 ```diff title="models.py · Room (rewrite hazards)"
- class Room(pg.Table, schema="ops"):
+ class Room(pgd.Table, schema="ops"):
      ...
-     out_of_service: Col[bool] = pg.col(default=False)
-     heavy_duty: Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-+    trace_id: Col[UUID] = pg.col(default=pg.uuidv7())
-+    stored_load_t: Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.generated(
-+        mode=pg.enums.GeneratedMode.STORED
+     out_of_service: pgd.Col[bool] = pgd.col(default=False)
+     heavy_duty: pgd.Col[bool] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
++    trace_id: pgd.Col[UUID] = pgd.col(default=pgd.uuidv7())
++    stored_load_t: pgd.Col[Annotated[Decimal, pgd.Numeric(10, 2)]] = pgd.generated(
++        mode=pgd.enums.GeneratedMode.STORED
 +    )
  
      @classmethod
      ...
      @classmethod
-     def __generated__(cls) -> tuple[pg.Generated, ...]:
--        return (pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
+     def __generated__(cls) -> tuple[pgd.Generated, ...]:
+-        return (pgd.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
 +        return (
-+            pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),
-+            pg.Generated(cls.stored_load_t, cls.max_weight_kg * Decimal("0.001")),
++            pgd.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),
++            pgd.Generated(cls.stored_load_t, cls.max_weight_kg * Decimal("0.001")),
 +        )
 ```
 <!-- /dorm:schema-diff -->
 
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room mig_online_ddl_and_hazards#DropOutOfService.Room title="models.py · Room (drop out_of_service)" -->
 ```diff title="models.py · Room (drop out_of_service)"
- class Room(pg.Table, schema="ops"):
+ class Room(pgd.Table, schema="ops"):
      ...
-     max_guests: Col[pg.Int2]
-     amenities: Col[list[str]] = pg.col(default_factory=list)
--    out_of_service: Col[bool] = pg.col(default=False)
-     heavy_duty: Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+     max_guests: pgd.Col[pgd.Int2]
+     amenities: pgd.Col[list[str]] = pgd.col(default_factory=list)
+-    out_of_service: pgd.Col[bool] = pgd.col(default=False)
+     heavy_duty: pgd.Col[bool] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
  
      ...
-             pg.Unique(cls.dormitory_id, cls.number),
-             pg.Unique(cls.dormitory_id, cls.floor, cls.number),
--            pg.Index(
+             pgd.Unique(cls.dormitory_id, cls.number),
+             pgd.Unique(cls.dormitory_id, cls.floor, cls.number),
+-            pgd.Index(
 -                cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
 -            ),
-+            pg.Index(cls.dormitory_id, cls.room_category_type_id),
++            pgd.Index(cls.dormitory_id, cls.room_category_type_id),
          )
  
 ```
@@ -250,32 +259,32 @@ Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, or dropp
 
 <!-- dorm:code mig_online_ddl_and_hazards#hazard_guardrails_and_opt_ins -->
 ```python title="examples/mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 28"
-async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
+async def hazard_guardrails_and_opt_ins(pool: pgd.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
     try:
-        await pgm.sync_schema(pool, REWRITE_TABLES, title="rewrite_blocked")
-    except pgm.UnsafeMigrationError as exc:
+        await pgdm.sync_schema(pool, REWRITE_TABLES, title="rewrite_blocked")
+    except pgdm.UnsafeMigrationError as exc:
         codes = ", ".join(sorted(h.code for h in exc.hazards))
         print(f"rewrite hazards: {codes}")
         # => rewrite hazards: stored_generated_column_rewrite, volatile_column_default_rewrite
 
     # Dropping out_of_service + INT4->INT8 rewrite on max_weight_kg both fail closed.
     try:
-        await pgm.sync_schema(pool, DROP_TABLES, title="cleanup_blocked")
-    except pgm.UnsafeMigrationError as exc:
+        await pgdm.sync_schema(pool, DROP_TABLES, title="cleanup_blocked")
+    except pgdm.UnsafeMigrationError as exc:
         pairs = ", ".join(sorted({f"{h.level.name}:{h.code}" for h in exc.hazards}))
         print(f"drop+rewrite: {pairs}")
         # => drop+rewrite: DESTRUCTIVE:drop_column
 
     # Once reviewed for a maintenance window, explicit opt-in flags allow execution.
-    rec = await pgm.sync_schema(
+    rec = await pgdm.sync_schema(
         pool,
         DROP_TABLES,
         title="drop_legacy_and_widen_int8",
-        policy=pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True),
+        policy=pgdm.MigrationPolicy(allow_breaking=True, allow_destructive=True),
     )
     assert rec is not None
-    drift = await pgm.check_drift(pool, tables=DROP_TABLES)
+    drift = await pgdm.check_drift(pool, tables=DROP_TABLES)
     print(f"opted-in migration={rec.slug} in_sync={drift.in_sync}")
     # => opted-in migration=<UTC_VER>_drop_legacy_and_widen_int8 in_sync=True
 ```
@@ -528,7 +537,7 @@ ORDER BY extname ASC;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Call `pgm.plan_migration(pool, ONLINE_TABLES, online=False)` and compare `len(plan.steps)` and `step.transactional` — notice how `online=False` collapses `CONCURRENTLY` and `NOT VALID` back into single-transaction DDL (useful for empty greenfield databases or fast unit fixtures).
+> Call `pgdm.plan_migration(pool, ONLINE_TABLES, online=False)` and compare `len(plan.steps)` and `step.transactional` — notice how `online=False` collapses `CONCURRENTLY` and `NOT VALID` back into single-transaction DDL (useful for empty greenfield databases or fast unit fixtures).
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_online_ddl_and_hazards.py`](../../tests/integration/migrations/test_online_ddl_and_hazards.py) (live PostgreSQL test suites & snapshots)

@@ -36,12 +36,12 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
     assert self._pool is not None
-    return await self._pool.execute(pg.insert_many(DoorEvent, rows, by_name=True))
+    return await self._pool.execute(pgd.insert_many(DoorEvent, rows, by_name=True))
 
 
 async def in_lookup_events(self, codes: list[int]) -> int:
     assert self._pool is not None
-    rows = await self._pool.all(pg.select(DoorEvent).where(DoorEvent.code.in_any(codes)))
+    rows = await self._pool.all(pgd.select(DoorEvent).where(DoorEvent.code.in_any(codes)))
     return len(rows)
 ```
 

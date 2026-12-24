@@ -12,7 +12,7 @@ from typing import Annotated, Protocol
 
 from cyclopts import App, Parameter
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import PG19_IMAGE, postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -48,7 +48,7 @@ async def run_soak(
     max_queries: int,
     max_heap_growth_mb: float,
 ) -> SoakResult:
-    admin = await pg.Pool.connect(dsn, max_size=2, pool_mode=pg.enums.PoolMode.DIRECT)
+    admin = await pgd.Pool.connect(dsn, max_size=2, pool_mode=pgd.enums.PoolMode.DIRECT)
     try:
         await admin.create_all(Region)
         codes = [f"SOAK-{i:03d}" for i in range(concurrency)]
@@ -56,14 +56,14 @@ async def run_soak(
     finally:
         await admin.close()
 
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dsn,
         max_size=pool_size,
-        pool_mode=pg.enums.PoolMode.DIRECT,
-        config=pg.PoolConfig(max_queries=max_queries),
+        pool_mode=pgd.enums.PoolMode.DIRECT,
+        config=pgd.PoolConfig(max_queries=max_queries),
     )
     try:
-        sel_region = pg.prepare(pg.select(Region).where(Region.code == pg.param("code", str)))
+        sel_region = pgd.prepare(pgd.select(Region).where(Region.code == pgd.param("code", str)))
 
         async def _worker(worker_id: int, iterations: int, *, offset: int) -> None:
             code = codes[worker_id]
@@ -73,7 +73,7 @@ async def run_soak(
                     if row.code != code:
                         raise AssertionError(f"Expected code={code!r}, got {row.code!r}")
                     updated = await tx.one(
-                        pg.update(Region)
+                        pgd.update(Region)
                         .set(name=f"w{worker_id}-{offset + step}")
                         .where(Region.code == code)
                         .returning(Region.region_id, Region.name)
@@ -102,7 +102,7 @@ async def run_soak(
             tracemalloc.stop()
 
         stats = pool.stats()
-        prep_srf = pg.select_from_func(pg.func("pg_prepared_statement"), alias="ps")
+        prep_srf = pgd.select_from_func(pgd.func("pg_prepared_statement"), alias="ps")
         server_prepared_count = len(await pool.all(prep_srf.columns(prep_srf.col("name", str))))
         result = SoakResult(
             tx_count=tx_count,

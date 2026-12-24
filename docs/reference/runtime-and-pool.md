@@ -284,7 +284,7 @@ Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Par
 
 Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
 
-- **`pool_mode=pg.enums.PoolMode.TRANSACTION`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `temp=pg.enums.OnCommit.DELETE_ROWS`).
+- **`pool_mode=pgd.enums.PoolMode.TRANSACTION`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `temp=pgd.enums.OnCommit.DELETE_ROWS`).
 - **`one` / `one_or_none`**: Raise `NoResultError` (for `one`) or `MultipleResultsError` (for both).
 - **`retry_transaction`**: Retries `RetryablePgError` (`40001`, `40P01`) with exponential backoff up to `max_attempts`.
 - **Unified caller-relative `stmt_index`**: When any multi-statement batch fails on `Pool`, `Transaction`, or a `Pipeline` (including under `--pgdorm-sql-cov` shadow probing), `PostgresError.stmt_index` reports the 0-based index of the caller's failing statement — invisible `BEGIN`, `set_config`, `SAVEPOINT`, and coverage-probe frames never shift the index, and single-statement calls always report `stmt_index=None`.
@@ -462,7 +462,7 @@ Inherited executor methods: see [`ReadPool`](#ReadPool).
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
-Zero-cost, PgBouncer-safe read-only pool view returned by `ReadPool.as_role(...)` or `ScopedPool.read_only()`. Statically enforces read-only queries under a declarative `pg.Role` in 1 RTT. See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
+Zero-cost, PgBouncer-safe read-only pool view returned by `ReadPool.as_role(...)` or `ScopedPool.read_only()`. Statically enforces read-only queries under a declarative `pgd.Role` in 1 RTT. See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
 
 ### `PoolMode` {#PoolMode}
 
@@ -511,7 +511,7 @@ class Connection:
 ```
 <!-- /dorm:sig -->
 
-Dedicated session wrapper passed to `Pool.connect(..., config=pg.PoolConfig(after_connect=...))` for per-connection initialization.
+Dedicated session wrapper passed to `Pool.connect(..., config=pgd.PoolConfig(after_connect=...))` for per-connection initialization.
 
 ### `DualPool` {#DualPool}
 
@@ -808,7 +808,7 @@ class DualPool(_DualPoolCrudMixin, _DualPoolDirectMixin):
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
-Paired connection pool manager for PgBouncer and transaction-pooler deployments: opens `tx` (`PoolMode.TRANSACTION`) for everyday request queries and `direct` (`PoolMode.DIRECT`) for `LISTEN`/`NOTIFY`, advisory locks, `pg.doctor(...)`, and migrations. See [Production Apps & Wiring](../guide/production-apps.md#pgbouncer-deployments-pgdualpool).
+Paired connection pool manager for PgBouncer and transaction-pooler deployments: opens `tx` (`PoolMode.TRANSACTION`) for everyday request queries and `direct` (`PoolMode.DIRECT`) for `LISTEN`/`NOTIFY`, advisory locks, `pgd.doctor(...)`, and migrations. See [Production Apps & Wiring](../guide/production-apps.md#pgbouncer-deployments-pgdualpool).
 
 ### `DualPoolStats` {#DualPoolStats}
 
@@ -839,7 +839,7 @@ class RetryPolicy:
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
-Immutable retry and exponential-backoff configuration (`max_attempts`, `base_delay`, `max_delay`) passed to `Pool.retry_transaction(..., retry=pg.RetryPolicy(...))` for transient PostgreSQL `40001` / `40P01` failures. See [House Rules & Error Fixes](../guide/house-rules-and-errors.md).
+Immutable retry and exponential-backoff configuration (`max_attempts`, `base_delay`, `max_delay`) passed to `Pool.retry_transaction(..., retry=pgd.RetryPolicy(...))` for transient PostgreSQL `40001` / `40P01` failures. See [House Rules & Error Fixes](../guide/house-rules-and-errors.md).
 
 ### `TxOptions` {#TxOptions}
 
@@ -956,7 +956,7 @@ Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md
 
 Active read-write transaction context returned by `async with pool.transaction() as tx:`. Fuses lazy `BEGIN`, `local_settings` (`set_config(..., true)`), and `COMMIT` into minimal round-trips. Enforces `max_savepoints` (`SubtransactionLimitError`).
 
-- **`tx.iterate_keyed(state_table, *, seed=..., step=..., max_rounds=64)`**: Executes pure-SQL keyed fixpoint recursion (`USING KEY` semantics) inside a keyed `pg_temp` table (`temp=pg.enums.OnCommit.DROP` with at least one `pg.pk()` column). Runs fused 1-RTT pipeline rounds until every DML statement targeting `state_table` reports `rows_affected == 0`, returning a `KeyedFixpointResult`. Under `PoolMode.TRANSACTION` (PgBouncer), `state_table` must use `temp=pg.enums.OnCommit.DROP` (rejects `OnCommit.DELETE_ROWS` with `QueryBuildError`). Re-running with a non-`None` `seed` in the same transaction resets `state_table` automatically; pass `seed=None` to continue from pre-staged rows. Raises `QueryBuildError` if convergence is not reached within `max_rounds`. See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
+- **`tx.iterate_keyed(state_table, *, seed=..., step=..., max_rounds=64)`**: Executes pure-SQL keyed fixpoint recursion (`USING KEY` semantics) inside a keyed `pg_temp` table (`temp=pgd.enums.OnCommit.DROP` with at least one `pgd.pk()` column). Runs fused 1-RTT pipeline rounds until every DML statement targeting `state_table` reports `rows_affected == 0`, returning a `KeyedFixpointResult`. Under `PoolMode.TRANSACTION` (PgBouncer), `state_table` must use `temp=pgd.enums.OnCommit.DROP` (rejects `OnCommit.DELETE_ROWS` with `QueryBuildError`). Re-running with a non-`None` `seed` in the same transaction resets `state_table` automatically; pass `seed=None` to continue from pre-staged rows. Raises `QueryBuildError` if convergence is not reached within `max_rounds`. See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
 
 ### `KeyedFixpointResult` {#KeyedFixpointResult}
 
@@ -1004,7 +1004,7 @@ class IsolationLevel(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-PostgreSQL transaction isolation level configured on `pg.TxOptions(isolation=...)` and passed to `Pool.transaction(...)` and `Pool.retry_transaction(...)`.
+PostgreSQL transaction isolation level configured on `pgd.TxOptions(isolation=...)` and passed to `Pool.transaction(...)` and `Pool.retry_transaction(...)`.
 
 ### `TableLockMode` {#TableLockMode}
 

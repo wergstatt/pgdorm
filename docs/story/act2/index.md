@@ -27,50 +27,50 @@ Six core tables join the building from [`examples/schema/__init__.py`](../../../
 <!-- dorm:schema Booking, BookingGuest, Charge, RoomAssignment -->
 ```python title="examples/schema/ · Booking, BookingGuest, Charge, RoomAssignment"
 class Booking(DeskTable):
-    booking_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
-    booking_status_type_id: Col[BookingStatus] = pg.col(default=BookingStatus.CONFIRMED)
-    booking_channel_type_id: Col[BookingChannel] = pg.col(default=BookingChannel.DIRECT)
+    booking_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
+    primary_guest_id: Col[int] = pgd.fk(Guest, on_delete=pgd.enums.OnDelete.RESTRICT)
+    booking_status_type_id: Col[BookingStatus] = pgd.col(default=BookingStatus.CONFIRMED)
+    booking_channel_type_id: Col[BookingChannel] = pgd.col(default=BookingChannel.DIRECT)
     stay: Col[Range[date]]
-    reference_code: Col[str] = pg.col(unique=True)
-    created_at: Col[datetime] = pg.created_at()
-    updated_at: Col[datetime] = pg.updated_at()
+    reference_code: Col[str] = pgd.col(unique=True)
+    created_at: Col[datetime] = pgd.created_at()
+    updated_at: Col[datetime] = pgd.updated_at()
 
 
 class BookingGuest(DeskTable):
-    booking_guest_id: Col[int] = pg.pk()
-    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
-    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
+    booking_guest_id: Col[int] = pgd.pk()
+    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
+    guest_id: Col[int] = pgd.fk(Guest, on_delete=pgd.enums.OnDelete.RESTRICT)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Unique(cls.booking_id, cls.guest_id),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Unique(cls.booking_id, cls.guest_id),)
 
 
 class Charge(DeskTable):
-    charge_id: Col[int] = pg.pk()
-    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
+    charge_id: Col[int] = pgd.pk()
+    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
     charge_kind_type_id: Col[ChargeKind]
     description: Col[str]
-    quantity: Col[pg.Int2] = pg.col(default=1)
+    quantity: Col[pgd.Int2] = pgd.col(default=1)
     unit_price: Col[Money]
-    amount: Col[Money] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+    amount: Col[Money] = pgd.generated(mode=pgd.enums.GeneratedMode.STORED)
 
     @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.amount, cls.quantity * cls.unit_price),)
+    def __generated__(cls) -> tuple[pgd.Generated, ...]:
+        return (pgd.Generated(cls.amount, cls.quantity * cls.unit_price),)
 
 
 class RoomAssignment(DeskTable):
-    room_assignment_id: Col[int] = pg.pk()
-    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
+    room_assignment_id: Col[int] = pgd.pk()
+    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
-    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
+    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalUnique(cls.room_id, cls.stay),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.TemporalUnique(cls.room_id, cls.stay),)
 ```
 <!-- /dorm:schema -->
 

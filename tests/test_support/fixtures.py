@@ -8,7 +8,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.factories import (
     DormSeededEnv,
@@ -116,7 +116,7 @@ def worker_db_dsn(pg_info: PgContainerInfo, db_name: str) -> str:
 
 
 async def create_test_database(
-    admin_pool: pg.Pool,
+    admin_pool: pgd.Pool,
     db_name: str,
     *,
     template: str | None = "pgdorm_template",
@@ -124,7 +124,7 @@ async def create_test_database(
     """Create an isolated test DB over native PG wire (falls back if template is absent)."""
     try:
         await admin_pool.create_database(db_name, template=template)
-    except pg.PostgresError as exc:
+    except pgd.PostgresError as exc:
         if template == "pgdorm_template" and exc.sqlstate == "3D000":
             await admin_pool.create_database(db_name)
         else:
@@ -132,15 +132,15 @@ async def create_test_database(
 
 
 @pytest.fixture(scope="session")
-async def admin_pool(pg_info: PgContainerInfo) -> AsyncIterator[pg.Pool]:
+async def admin_pool(pg_info: PgContainerInfo) -> AsyncIterator[pgd.Pool]:
     """Session-scoped wire pool on `postgres` for 1-RTT native CREATE/DROP DATABASE."""
     if pg_info.admin_dsn is not None:
         admin_dsn = pg_info.admin_dsn
-        admin_mode = pg.enums.PoolMode.DIRECT
+        admin_mode = pgd.enums.PoolMode.DIRECT
     else:
         admin_dsn = worker_db_dsn(pg_info, "postgres")
         admin_mode = pg_info.pool_mode
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         admin_dsn,
         max_size=2,
         pool_mode=admin_mode,
@@ -153,12 +153,12 @@ async def admin_pool(pg_info: PgContainerInfo) -> AsyncIterator[pg.Pool]:
 
 @pytest.fixture(scope="session")
 async def _dorm_ro_env(
-    pg_info: PgContainerInfo, admin_pool: pg.Pool, _worker_tag: str
+    pg_info: PgContainerInfo, admin_pool: pgd.Pool, _worker_tag: str
 ) -> AsyncIterator[DormSeededEnv]:
     """Worker-scoped Elephant Dormitory database created and seeded ONCE per pytest worker."""
     db_name = f"dorm_ro_{_worker_tag}"
     await create_test_database(admin_pool, db_name, template="pgdorm_template")
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         worker_db_dsn(pg_info, db_name),
         max_size=4,
         pool_mode=pg_info.pool_mode,
@@ -180,13 +180,13 @@ def dorm_seeded(_dorm_ro_env: DormSeededEnv) -> DormSeededEnv:
 
 @pytest.fixture(scope="session")
 async def _dorm_rw_pool(
-    pg_info: PgContainerInfo, admin_pool: pg.Pool, _worker_tag: str
+    pg_info: PgContainerInfo, admin_pool: pgd.Pool, _worker_tag: str
 ) -> AsyncIterator[TestDB]:
     """Worker-scoped read-write Elephant Dormitory database with DDL & TypeTables built ONCE."""
     db_name = f"dorm_rw_{_worker_tag}"
     await create_test_database(admin_pool, db_name, template="pgdorm_template")
     db_dsn = worker_db_dsn(pg_info, db_name)
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         db_dsn,
         max_size=4,
         pool_mode=pg_info.pool_mode,

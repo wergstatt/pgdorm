@@ -4,8 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.migrate._catalog import introspect_schemas
 from pgdorm.migrate._plan import SetComment
 from pgdorm.testing import SqlCoverageConfig, SqlCoverageRecorder, TestDB
@@ -24,7 +24,7 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
     for sch in ("desk", "core"):
         await pg_db.drop_schema(sch, cascade=True)
 
-    tables: tuple[pg.AnyTable, ...] = (
+    tables: tuple[pgd.AnyTable, ...] = (
         Region,
         Dormitory,
         SpeciesType,
@@ -33,7 +33,7 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
     )
 
     # 1. Plan & sync schema containing both commented (Guest) and uncommented tables.
-    plan = await pgm.plan_migration(pg_db, tables, schema="core", title="init_comments")
+    plan = await pgdm.plan_migration(pg_db, tables, schema="core", title="init_comments")
     set_comments = [op for op in plan.ops if isinstance(op, SetComment)]
     assert set_comments == [
         SetComment(table="desk.guest", comment=Guest.__pg_comment__),
@@ -42,12 +42,12 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
     create_guest_i = next(
         i
         for i, op in enumerate(plan.ops)
-        if isinstance(op, pgm.CreateTable) and op.table.name == "guest"
+        if isinstance(op, pgdm.CreateTable) and op.table.name == "guest"
     )
     first_comment_i = next(i for i, op in enumerate(plan.ops) if isinstance(op, SetComment))
     assert create_guest_i < first_comment_i
 
-    rec = await pgm.sync_schema(pg_db, tables, schema="core", title="init_comments")
+    rec = await pgdm.sync_schema(pg_db, tables, schema="core", title="init_comments")
     assert rec is not None
 
     # 2. Introspect live PG in 2 RTTs (0 extra RTTs for pg_description) with 100% SQL AST cov.
@@ -60,7 +60,7 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
                 type_tables=(SpeciesType, LoyaltyTierType),
             )
         async with pg_db.trace() as tr_core:
-            live_core = await pgm.introspect_schema(
+            live_core = await pgdm.introspect_schema(
                 pg_db, "core", type_tables=(SpeciesType, LoyaltyTierType)
             )
 
@@ -85,13 +85,13 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
     assert live_core.tables["species_type"].comment is None
 
     # 3. Immediate re-plan and drift check yield 0 ops / 0 drift.
-    replan = await pgm.plan_migration(pg_db, tables, schema="core")
+    replan = await pgdm.plan_migration(pg_db, tables, schema="core")
     assert replan.ops == ()
     assert replan.is_empty
-    assert (await pgm.check_drift(pg_db, schema="core", tables=tables)).in_sync
+    assert (await pgdm.check_drift(pg_db, schema="core", tables=tables)).in_sync
 
     # 4. Evolve comments via upgrade_schema: update table/col, add TypeTable & new col comments.
-    m_evolve = pgm.Migration(
+    m_evolve = pgdm.Migration(
         version="20260810_000001",
         title="evolve_comments",
         ops=(
@@ -103,9 +103,9 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
                 column=SpeciesType.code,
                 comment="Canonical lowercase species code.",
             ),
-            pgm.AddColumn(
+            pgdm.AddColumn(
                 table=Region,
-                column=pgm.ColumnSnapshot(
+                column=pgdm.ColumnSnapshot(
                     name="description",
                     pg_type="text",
                     nullable=True,
@@ -119,11 +119,11 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
             ),
         ),
     )
-    await pgm.upgrade_schema(
+    await pgdm.upgrade_schema(
         pg_db,
         (m_evolve,),
         schema="core",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk")),
+        policy=pgdm.MigrationPolicy(schemas=("core", "desk")),
     )
 
     live_after_evolve = await introspect_schemas(
@@ -155,13 +155,13 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
             ),
         },
     )
-    one_upd_ops = pgm.diff_snapshots(live_after_evolve, desired_one_update)
+    one_upd_ops = pgdm.diff_snapshots(live_after_evolve, desired_one_update)
     assert one_upd_ops == (
         SetComment(table="core.species_type", comment="Elephant species lookup (revised)."),
     )
 
     # 5. Clear comments (COMMENT ON ... IS NULL) and verify 0-op convergence afterward.
-    m_clear = pgm.Migration(
+    m_clear = pgdm.Migration(
         version="20260810_000002",
         title="clear_comments",
         ops=(
@@ -172,11 +172,11 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
             SetComment(table=Region, column="description", comment=None),
         ),
     )
-    await pgm.upgrade_schema(
+    await pgdm.upgrade_schema(
         pg_db,
         (m_evolve, m_clear),
         schema="core",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk")),
+        policy=pgdm.MigrationPolicy(schemas=("core", "desk")),
     )
 
     live_cleared = await introspect_schemas(
@@ -200,7 +200,7 @@ async def test_comment_migration_roundtrip_idempotency_and_sql_coverage(pg_db: T
             for k, tbl in live_after_evolve.tables.items()
         },
     )
-    assert pgm.diff_snapshots(live_cleared, expected_cleared) == ()
+    assert pgdm.diff_snapshots(live_cleared, expected_cleared) == ()
     assert live_cleared.canonical_hash() == expected_cleared.canonical_hash()
 
 
@@ -208,11 +208,11 @@ async def test_create_all_comment_parity_with_plan_migration(pg_db: TestDB) -> N
     for sch in ("desk", "core"):
         await pg_db.drop_schema(sch, cascade=True)
 
-    tables: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
+    tables: tuple[pgd.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
     await pg_db.create_all(*tables)
 
     # Comments written by create_all() match snapshot_from_tables() with 0 migration ops.
-    plan = await pgm.plan_migration(pg_db, tables, schema="core")
+    plan = await pgdm.plan_migration(pg_db, tables, schema="core")
     assert plan.ops == ()
     assert plan.is_empty
     live = await introspect_schemas(

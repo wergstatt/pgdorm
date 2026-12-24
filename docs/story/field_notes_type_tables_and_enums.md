@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (worried):** Otis, if `room_category` were a PostgreSQL `CREATE TYPE ... AS ENUM`, retiring `POD` at peak check-in would lock the entire table for a rewrite!
 >
-> **🦛 Otis (smug):** Good thing it isn't. In `pgdorm`, every `pg.TypeTable` subclasses `IntEnum` directly and lives inside PostgreSQL as a strict 2-column `(room_category_type_id, code)` lookup table with `UNIQUE (code)` and an `ON DELETE RESTRICT` Foreign Key. Adding, renaming, and retiring are plain transactional DML — zero DDL locks, zero rewrites.
+> **🦛 Otis (smug):** Good thing it isn't. In `pgdorm`, every `pgd.TypeTable` subclasses `IntEnum` directly and lives inside PostgreSQL as a strict 2-column `(room_category_type_id, code)` lookup table with `UNIQUE (code)` and an `ON DELETE RESTRICT` Foreign Key. Adding, renaming, and retiring are plain transactional DML — zero DDL locks, zero rewrites.
 >
 > **👩‍💻 Maya (happy):** Let's run the whole evolution live and compare it side-by-side against native `pg_enum`.
 
@@ -21,26 +21,26 @@
 
 PostgreSQL's native `CREATE TYPE ... AS ENUM` looks tempting at first glance, until a production schema needs to evolve under traffic:
 
-| Operation | Native `CREATE TYPE ... AS ENUM` | `pgdorm` `pg.TypeTable` (`IntEnum`) |
+| Operation | Native `CREATE TYPE ... AS ENUM` | `pgdorm` `pgd.TypeTable` (`IntEnum`) |
 | :--- | :--- | :--- |
 | **Add a value** | `ALTER TYPE ... ADD VALUE` — **cannot be used in the same transaction** (`SQLSTATE 55P04: unsafe use of new value`) | `SyncTypeTable` / `INSERT` (`LockMode.NONE`) — usable immediately in the **same transaction** |
 | **Rename a value** | `ALTER TYPE ... RENAME VALUE` (DDL catalog lock) | `UPDATE room_category_type SET code = ...` (1 row, 0 rows touched on `room`) |
 | **Remove a value** | **No `ALTER TYPE ... DROP VALUE` exists in PostgreSQL!** Requires a 5-step `CREATE TYPE __new` + `ALTER TABLE ... ALTER COLUMN TYPE ... USING ::text` (**`ACCESS EXCLUSIVE` full table & index rewrite**) | Reassign rows + `DELETE FROM room_category_type` in **1 RTT**; `ON DELETE RESTRICT` (`RestrictViolationError`, SQLSTATE `23001`) blocks orphans automatically |
-| **Python ergonomics** | Separate enum & string-cast boilerplate | `class RoomCategoryType(pg.TypeTable)` *is* the `IntEnum` — columns type as `Col[RoomCategoryType]` and auto-wire `ON DELETE RESTRICT` FKs (including multi-role `<role>_<type>_id` FKs) |
+| **Python ergonomics** | Separate enum & string-cast boilerplate | `class RoomCategoryType(pgd.TypeTable)` *is* the `IntEnum` — columns type as `Col[RoomCategoryType]` and auto-wire `ON DELETE RESTRICT` FKs (including multi-role `<role>_<type>_id` FKs) |
 
 ---
 
 ## 1. Adding `SUITE` with zero DDL locks
 
-When Management adds `SUITE` on canonical `RoomCategoryType` + `Room`, `pgm.plan_migration()` emits a single `SyncTypeTable` step with `LockMode.NONE`. Because it is plain DML, you can insert `SUITE` and immediately book a room with it inside the **exact same transaction** — no `55P04` error — while `room` keeps its compact `INT4` foreign key untouched:
+When Management adds `SUITE` on canonical `RoomCategoryType` + `Room`, `pgdm.plan_migration()` emits a single `SyncTypeTable` step with `LockMode.NONE`. Because it is plain DML, you can insert `SUITE` and immediately book a room with it inside the **exact same transaction** — no `55P04` error — while `room` keeps its compact `INT4` foreign key untouched:
 
 <!-- dorm:code type_table_evolution#add_category_lock_free -->
 ```python title="examples/type_table_evolution.py · add_category_lock_free" hl_lines="52 71 82"
-async def add_category_lock_free(pool: pg.Pool) -> None:
+async def add_category_lock_free(pool: pgd.Pool) -> None:
     # 1. Seed canonical V1 categories and three active rooms in Lisbon.
     await pool.create_all(Region, Dormitory, RoomCategoryType, Room)
     dorm = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS",
@@ -54,7 +54,7 @@ async def add_category_lock_free(pool: pg.Pool) -> None:
         .returning(Dormitory)
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Room,
             [
                 Room(
@@ -84,16 +84,16 @@ async def add_category_lock_free(pool: pg.Pool) -> None:
 
     # 2. Plan & apply V1 -> V2: adding SUITE is pure DML (SyncTypeTable, LockMode.NONE)
     #    — zero ALTER TYPE, zero ACCESS EXCLUSIVE lock.
-    plan = await pgm.plan_migration(pool, (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room))
+    plan = await pgdm.plan_migration(pool, (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room))
     locks = sorted({step.lock_mode.name for step in plan.steps})
     print(f"evolution plan: steps={len(plan.steps)}, locks={locks}")
     # => evolution plan: steps=1, locks=['NONE']
 
-    await pgm.sync_schema(
+    await pgdm.sync_schema(
         pool, (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room), title="add_suite_category"
     )
     suite = await pool.one(
-        pg.insert(V2Tables.Room)
+        pgd.insert(V2Tables.Room)
         .values(
             V2Tables.Room(
                 dormitory_id=dorm.dormitory_id,
@@ -110,7 +110,7 @@ async def add_category_lock_free(pool: pg.Pool) -> None:
 
     # 3. Join Room -> RoomCategoryType via USING (room_category_type_id).
     rows = await pool.all(
-        pg.select(V2Tables.Room)
+        pgd.select(V2Tables.Room)
         .join(V2.RoomCategoryType)
         .columns(V2Tables.Room.number, V2.RoomCategoryType.code)
         .order_by(V2Tables.Room.number.asc())
@@ -143,39 +143,39 @@ DROP TYPE room_category;
 ALTER TYPE room_category_new RENAME TO room_category;
 ```
 
-With a `pg.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`pg.RestrictViolationError`, `SQLSTATE 23001`), and retiring `POD` is a plain transactional `UPDATE` + `DELETE` with zero table rewrite:
+With a `pgd.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`pgd.RestrictViolationError`, `SQLSTATE 23001`), and retiring `POD` is a plain transactional `UPDATE` + `DELETE` with zero table rewrite:
 
 <!-- dorm:code type_table_evolution#retire_category_safely -->
 ```python title="examples/type_table_evolution.py · retire_category_safely" hl_lines="12 33"
-async def retire_category_safely(pool: pg.Pool) -> None:
+async def retire_category_safely(pool: pgd.Pool) -> None:
     # 1. PostgreSQL's Foreign Key blocks retiring POD while room 201 still references it.
     try:
-        await pgm.sync_schema(
+        await pgdm.sync_schema(
             pool,
             (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room),
             title="retire_pod_blocked",
-            policy=pgm.MigrationPolicy(allow_destructive=True),
+            policy=pgdm.MigrationPolicy(allow_destructive=True),
         )
-    except pg.RestrictViolationError as exc:
+    except pgd.RestrictViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
         # => orphan blocked: sqlstate=23001 table=room
 
     # 2. Reassign room 201 to PRIVATE, then sync V3 to prune POD with zero table rewrite.
     await pool.execute(
-        pg.update(V2Tables.Room)
+        pgd.update(V2Tables.Room)
         .set(room_category_type_id=V2.RoomCategoryType.PRIVATE)
         .where(V2Tables.Room.room_category_type_id == V2.RoomCategoryType.POD)
     )
-    await pgm.sync_schema(
+    await pgdm.sync_schema(
         pool,
         (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room),
         title="retire_pod_category",
-        policy=pgm.MigrationPolicy(allow_destructive=True),
+        policy=pgdm.MigrationPolicy(allow_destructive=True),
     )
     remaining = [
         cat.code
         for cat in await pool.all(
-            pg.select(V3.RoomCategoryType).order_by(V3.RoomCategoryType.pk.asc())
+            pgd.select(V3.RoomCategoryType).order_by(V3.RoomCategoryType.pk.asc())
         )
     ]
     print(f"retired POD; active={remaining}")
@@ -186,7 +186,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 > [!TIP]
 > **🦛 Otis's basement: Adopting existing PostgreSQL `ENUM`s**
 >
-> Inheriting a database that already uses `CREATE TYPE ... AS ENUM`? See [Adopting Existing Databases](../assimilation/index.md) and [Porting Existing Apps](../guide/porting-existing-apps.md) for how to keep legacy enum columns via `pg.CustomType(pg_type=...)` or migrate them cleanly to `pg.TypeTable` via expand-contract.
+> Inheriting a database that already uses `CREATE TYPE ... AS ENUM`? See [Adopting Existing Databases](../assimilation/index.md) and [Porting Existing Apps](../guide/porting-existing-apps.md) for how to keep legacy enum columns via `pgd.CustomType(pg_type=...)` or migrate them cleanly to `pgd.TypeTable` via expand-contract.
 
 ---
 

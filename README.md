@@ -25,9 +25,9 @@ Engineers who push back on ORMs in Python are usually reacting to a real archite
 
 `pgdorm` commits exclusively to modern PostgreSQL and replaces those disconnected islands with a single closed, typed architecture built on a **three-rung opinionated ladder**:
 
-1. **Strong PostgreSQL-native defaults for the common path:** Zero boilerplate, strict 1-to-1 `snake_case` naming, explicit schemas on every table, auto-indexed foreign keys (`pg.FkOptions`), database-enforced lookup tables (`pg.TypeTable`), constant O(1) SQL shapes (`= ANY($1)`, `UNNEST`), 1-RTT wire pipelining, and a single-source `pg.Registry`.
-2. **Explicit, typed, lintable escape hatches when reality departs:** When a legitimate workload needs to leave the default path, `pgdorm` provides deliberate, auditable opt-outs — such as `pg.logical_fk()`, `read_only=True`, `pg.public_id(server_managed=False)`, `pg.select_expr()`, `pg.func()`, `pg.cast()`, `pg.Exclude`, `.allow_seq_scan()`, and `.allow_full_table()`. Guardrails stay visible in code review and static analysis instead of vanishing silently.
-3. **Zero raw SQL — extend the typed AST instead:** Public raw-SQL execution (`execute_raw`, `query_raw`, `pg.raw`, `RunSql`) does not exist by design. Keeping the AST closed is not dogma; it is the exact constraint that makes compile-time join linting, deterministic SQL shapes, lock-aware migration planning, and live SQL AST branch coverage mathematically possible.
+1. **Strong PostgreSQL-native defaults for the common path:** Zero boilerplate, strict 1-to-1 `snake_case` naming, explicit schemas on every table, auto-indexed foreign keys (`pgd.FkOptions`), database-enforced lookup tables (`pgd.TypeTable`), constant O(1) SQL shapes (`= ANY($1)`, `UNNEST`), 1-RTT wire pipelining, and a single-source `pgd.Registry`.
+2. **Explicit, typed, lintable escape hatches when reality departs:** When a legitimate workload needs to leave the default path, `pgdorm` provides deliberate, auditable opt-outs — such as `pgd.logical_fk()`, `read_only=True`, `pgd.public_id(server_managed=False)`, `pgd.select_expr()`, `pgd.func()`, `pgd.cast()`, `pgd.Exclude`, `.allow_seq_scan()`, and `.allow_full_table()`. Guardrails stay visible in code review and static analysis instead of vanishing silently.
+3. **Zero raw SQL — extend the typed AST instead:** Public raw-SQL execution (`execute_raw`, `query_raw`, `pgd.raw`, `RunSql`) does not exist by design. Keeping the AST closed is not dogma; it is the exact constraint that makes compile-time join linting, deterministic SQL shapes, lock-aware migration planning, and live SQL AST branch coverage mathematically possible.
 
 ---
 
@@ -35,20 +35,20 @@ Engineers who push back on ORMs in Python are usually reacting to a real archite
 
 Because schema definitions, query compilation, binary wire execution, testing oracles, and migration planning share one compiled Rust core and one typed relational model, each layer reinforces the others:
 
-### 1. Typed PostgreSQL-Native Schema (`pg.Table`, `pg.TypeTable`, `pg.Registry`)
+### 1. Typed PostgreSQL-Native Schema (`pgd.Table`, `pgd.TypeTable`, `pgd.Registry`)
 
-Tables, constraints, indexes, and security rules are checked at import time before a single byte hits the network. Permanent tables enforce explicit schemas, `<table_name>_id` identity primary keys paired with `pg.public_id()` UUIDv7 external identifiers, explicit `on_delete` and null-uniqueness semantics, `IntEnum` lookup tables (`pg.TypeTable`) instead of fragile string discriminators, and typed `pg.jsonb()` payloads rather than untyped blobs. Joins are index-enforced (`JoinLintError`), RBAC and Row-Level Security are declared alongside the schema (`pg.Role`, `pg.Grant`, `pg.Policy`, `pg.policy_of`), queries hydrate straight into Pydantic or `@dataclass` DTOs (`pg.Create`, `pg.Patch`, `Select.into()`), and `Registry.describe()` exposes structured metadata for introspection and tooling.
+Tables, constraints, indexes, and security rules are checked at import time before a single byte hits the network. Permanent tables enforce explicit schemas, `<table_name>_id` identity primary keys paired with `pgd.public_id()` UUIDv7 external identifiers, explicit `on_delete` and null-uniqueness semantics, `IntEnum` lookup tables (`pgd.TypeTable`) instead of fragile string discriminators, and typed `pgd.jsonb()` payloads rather than untyped blobs. Joins are index-enforced (`JoinLintError`), RBAC and Row-Level Security are declared alongside the schema (`pgd.Role`, `pgd.Grant`, `pgd.Policy`, `pgd.policy_of`), queries hydrate straight into Pydantic or `@dataclass` DTOs (`pgd.Create`, `pgd.Patch`, `Select.into()`), and `Registry.describe()` exposes structured metadata for introspection and tooling.
 
 ### 2. Deterministic Rust AST Compiler & 1-RTT Binary Wire Pipelining
 
-SQL compilation, PostgreSQL v3 binary protocol framing, 1-RTT transaction pipelining (`tx.pipeline(commit=True)`), and wire-to-JSON transcoding (`pool.json()`) run in compiled Rust inside a single zero-dependency core wheel with free-threaded Python support. Because network round trips dominate real service latency, fusing multi-statement transactions into one wire flush with constant O(1) query shapes (`= ANY($1)`, `UNNEST`, `MERGE`), native binary `COPY` streaming, typed `LISTEN`/`NOTIFY` (`pg.Channel`), and PgBouncer transaction-pooling support (`pg.DualPool`) lets Python services stay fast and predictable. Models are lightweight `__slots__` objects — no hidden session, no identity map, and no surprise lazy loads.
+SQL compilation, PostgreSQL v3 binary protocol framing, 1-RTT transaction pipelining (`tx.pipeline(commit=True)`), and wire-to-JSON transcoding (`pool.json()`) run in compiled Rust inside a single zero-dependency core wheel with free-threaded Python support. Because network round trips dominate real service latency, fusing multi-statement transactions into one wire flush with constant O(1) query shapes (`= ANY($1)`, `UNNEST`, `MERGE`), native binary `COPY` streaming, typed `LISTEN`/`NOTIFY` (`pgd.Channel`), and PgBouncer transaction-pooling support (`pgd.DualPool`) lets Python services stay fast and predictable. Models are lightweight `__slots__` objects — no hidden session, no identity map, and no surprise lazy loads.
 
 ### 3. Verification Built Into the Database Layer (`pgdorm.testing`)
 
 The testing toolkit ships inside the same wheel with zero mocks and zero production overhead:
 
 - **Structural SQL AST Branch Coverage** (`pytest --pgdorm-sql-cov`) compiles deterministic probes straight into PostgreSQL so untested `WHERE`, `CASE`, `COALESCE`, outer `JOIN`, `ON CONFLICT`, and `MERGE` arms surface right beside Python coverage.
-- **Wire & Planner Guardrails** assert exact round-trip budgets (`pool.trace()`) and verify index choices directly against the PostgreSQL query planner (`pg.ExplainPolicy`, `vet_plans`).
+- **Wire & Planner Guardrails** assert exact round-trip budgets (`pool.trace()`) and verify index choices directly against the PostgreSQL query planner (`pgd.ExplainPolicy`, `vet_plans`).
 - **Graph-Aware Factories & Composable Matchers** (`make_factory`, `create`, `build`, `assert_matches`) build full multi-table fixture graphs and assert deep nested DTO trees cleanly against real PostgreSQL — making real database tests easier to write and maintain than mocks.
 
 ### 4. Self-Hosted Forward-Only Online Migrations (`pgdorm.migrate`)

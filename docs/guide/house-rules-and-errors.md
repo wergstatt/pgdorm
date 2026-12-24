@@ -20,7 +20,7 @@
 
 ## `SchemaLintError`
 
-Raised when a `pg.Table` or `pg.TypeTable` violates `pgdorm`'s schema hygiene rules.
+Raised when a `pgd.Table` or `pgd.TypeTable` violates `pgdorm`'s schema hygiene rules.
 
 ### 1. Explicit `name="..."` override (and plural-name convention)
 
@@ -31,9 +31,9 @@ Explicit `name="..."` overrides raise `SchemaLintError` at class definition; tab
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_table_name -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_table_name"
 class _Users(
-    pg.Table, name="users", schema="public"
+    pgd.Table, name="users", schema="public"
 ):  # SchemaLintError: explicit name= is forbidden
-    id: pg.Col[int] = pg.pk()
+    id: pgd.Col[int] = pgd.pk()
 ```
 <!-- /dorm:test-code -->
 
@@ -42,13 +42,13 @@ class _Users(
 <!-- dorm:schema BookingGuest -->
 ```python title="examples/schema/ · BookingGuest"
 class BookingGuest(DeskTable):
-    booking_guest_id: Col[int] = pg.pk()
-    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
-    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
+    booking_guest_id: Col[int] = pgd.pk()
+    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
+    guest_id: Col[int] = pgd.fk(Guest, on_delete=pgd.enums.OnDelete.RESTRICT)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Unique(cls.booking_id, cls.guest_id),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Unique(cls.booking_id, cls.guest_id),)
 ```
 <!-- /dorm:schema -->
 
@@ -58,8 +58,8 @@ class BookingGuest(DeskTable):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_pk_name -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_pk_name"
-class _Guest(pg.Table, schema="public"):
-    id: pg.Col[int] = pg.pk()  # SchemaLintError: expected guest_id
+class _Guest(pgd.Table, schema="public"):
+    id: pgd.Col[int] = pgd.pk()  # SchemaLintError: expected guest_id
 ```
 <!-- /dorm:test-code -->
 
@@ -68,12 +68,12 @@ class _Guest(pg.Table, schema="public"):
 <!-- dorm:schema Region -->
 ```python title="examples/schema/ · Region"
 class Region(CoreTable):
-    region_id: Col[int] = pg.pk()
-    code: Col[Code] = pg.col(unique=True)
+    region_id: Col[int] = pgd.pk()
+    code: Col[Code] = pgd.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.self_fk(
-        on_delete=pg.enums.OnDelete.SET_NULL,
-        defer=pg.enums.DeferMode.DEFERRED,
+    parent_region_id: Col[int | None] = pgd.self_fk(
+        on_delete=pgd.enums.OnDelete.SET_NULL,
+        defer=pgd.enums.DeferMode.DEFERRED,
         default=None,
     )
 ```
@@ -86,17 +86,17 @@ class Region(CoreTable):
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_type_table_suffix -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_type_table_suffix"
 class _BadRoomStatus(
-    pg.TypeTable, schema="public"
+    pgd.TypeTable, schema="public"
 ):  # SchemaLintError: must end with 'Type'
     AVAILABLE = 1
 ```
 <!-- /dorm:test-code -->
 
-**Fix:** `pg.TypeTable` subclasses must end with `Type` (`_type`), and regular `pg.Table` subclasses cannot. Every `TypeTable` has strictly `(<table_name>_id, code)` — attach extra domain metadata via Python `@property` methods on the `IntEnum` subclass, customize code formatting with `code_fn=`, or share a schema and code convention across lookup tables via an abstract base `pg.TypeTable(..., abstract=True, schema=..., code_fn=...)` (if stateful columns are needed, model them in a separate `pg.Table`):
+**Fix:** `pgd.TypeTable` subclasses must end with `Type` (`_type`), and regular `pgd.Table` subclasses cannot. Every `TypeTable` has strictly `(<table_name>_id, code)` — attach extra domain metadata via Python `@property` methods on the `IntEnum` subclass, customize code formatting with `code_fn=`, or share a schema and code convention across lookup tables via an abstract base `pgd.TypeTable(..., abstract=True, schema=..., code_fn=...)` (if stateful columns are needed, model them in a separate `pgd.Table`):
 
 <!-- dorm:schema SpeciesType -->
 ```python title="examples/schema/ · SpeciesType"
-class SpeciesType(pg.TypeTable, schema="core"):
+class SpeciesType(pgd.TypeTable, schema="core"):
     SAVANNA = 1
     FOREST = 2
     PYGMY = 3
@@ -114,7 +114,7 @@ def kebab_code(member: IntEnum) -> str:
     return member.name.lower().replace("_", "-")
 
 
-class AbstractSchemaTypeBase(pg.TypeTable, schema="core", abstract=True):
+class AbstractSchemaTypeBase(pgd.TypeTable, schema="core", abstract=True):
     @property
     def display_label(self) -> str:
         return self.name.replace("_", " ").title()
@@ -124,7 +124,7 @@ class AbstractUpperTypeBase(AbstractSchemaTypeBase, code_fn=upper_code, abstract
     pass
 
 
-class AbstractBareTypeBase(pg.TypeTable, abstract=True):
+class AbstractBareTypeBase(pgd.TypeTable, abstract=True):
     pass
 
 
@@ -140,64 +140,64 @@ class InheritedLookupType(AbstractUpperTypeBase):
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_discriminator -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_discriminator"
-class _Payment(pg.Table, schema="public"):
-    payment_id: pg.Col[int] = pg.pk()
-    kind: pg.Col[str] = pg.discriminator(PaymentMethodType)  # SchemaLintError
+class _Payment(pgd.Table, schema="public"):
+    payment_id: pgd.Col[int] = pgd.pk()
+    kind: pgd.Col[str] = pgd.discriminator(PaymentMethodType)  # SchemaLintError
 ```
 <!-- /dorm:test-code -->
 
-**Fix:** Point `pg.discriminator(...)` at a `TypeTable` primary key backed by an `IntEnum` (see [Chapter 7](../story/07_inheritance_payments_tasks.md)):
+**Fix:** Point `pgd.discriminator(...)` at a `TypeTable` primary key backed by an `IntEnum` (see [Chapter 7](../story/07_inheritance_payments_tasks.md)):
 
 <!-- dorm:schema Payment -->
 ```python title="examples/schema/ · Payment"
 class Payment(DeskTable):
-    payment_id: Col[int] = pg.pk()
-    payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
-    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
+    payment_id: Col[int] = pgd.pk()
+    payment_method_type_id: Col[PaymentMethodType] = pgd.discriminator(PaymentMethodType)
+    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
     amount: Col[Money]
-    paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+    paid_at: Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
 ```
 <!-- /dorm:schema -->
 
 ### 5. Partitioned table primary key missing the partition key
 
-PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned table to include all partition-key columns. Declare a composite primary key (e.g., `(door_event_id, scanned_at)`) when `pg.PartitionBy` is returned from `@classmethod def __constraints__(cls)` (see [Chapter 15](../story/15_partitioning_door_events.md)).
+PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned table to include all partition-key columns. Declare a composite primary key (e.g., `(door_event_id, scanned_at)`) when `pgd.PartitionBy` is returned from `@classmethod def __constraints__(cls)` (see [Chapter 15](../story/15_partitioning_door_events.md)).
 
 ### 6. Explicit `schema=`, `IMMUTABLE` volatility, `on_delete`, `UniqueNulls`, & SQL keywords
 
-- **Mandatory `schema="..."`**: Every concrete `pg.Table` and `pg.TypeTable` must declare an explicit `schema="..."` (directly on the class or inherited from an abstract base such as `class CoreTable(pg.Table, schema="core", abstract=True):` or `class CoreTypeTable(pg.TypeTable, abstract=True, schema="core", code_fn=...):`). Omitting `schema=` or targeting `_pgdorm` raises `SchemaLintError`.
-- **`IMMUTABLE` volatility on generated & index expressions**: PostgreSQL requires expressions inside `pg.Generated(...)`, expression `pg.Index(...)`, and `pg.PartitionBy(...)` to be `IMMUTABLE` (not `STABLE` or `VOLATILE`, e.g. `pg.now()` or timezone-dependent casts). `pgdorm` rejects non-`IMMUTABLE` expressions with `SchemaLintError` at model definition time.
-- **Explicit `on_delete`**: Every `pg.fk(...)`, `pg.self_fk(...)`, and `pg.ForeignKey(...)` must declare `on_delete=pg.enums.OnDelete.<ACTION>` (or `pg.SetNull(...)`). Implicit `TypeTable` auto-FKs (`room_category_type_id: Col[RoomCategoryType]`) and `pg.discriminator(...)` default to `OnDelete.RESTRICT` (raising `pg.RestrictViolationError` / SQLSTATE `23001` when deleting an in-use lookup value).
+- **Mandatory `schema="..."`**: Every concrete `pgd.Table` and `pgd.TypeTable` must declare an explicit `schema="..."` (directly on the class or inherited from an abstract base such as `class CoreTable(pgd.Table, schema="core", abstract=True):` or `class CoreTypeTable(pgd.TypeTable, abstract=True, schema="core", code_fn=...):`). Omitting `schema=` or targeting `_pgdorm` raises `SchemaLintError`.
+- **`IMMUTABLE` volatility on generated & index expressions**: PostgreSQL requires expressions inside `pgd.Generated(...)`, expression `pgd.Index(...)`, and `pgd.PartitionBy(...)` to be `IMMUTABLE` (not `STABLE` or `VOLATILE`, e.g. `pgd.now()` or timezone-dependent casts). `pgdorm` rejects non-`IMMUTABLE` expressions with `SchemaLintError` at model definition time.
+- **Explicit `on_delete`**: Every `pgd.fk(...)`, `pgd.self_fk(...)`, and `pgd.ForeignKey(...)` must declare `on_delete=pgd.enums.OnDelete.<ACTION>` (or `pgd.SetNull(...)`). Implicit `TypeTable` auto-FKs (`room_category_type_id: Col[RoomCategoryType]`) and `pgd.discriminator(...)` default to `OnDelete.RESTRICT` (raising `pgd.RestrictViolationError` / SQLSTATE `23001` when deleting an in-use lookup value).
 - **Unified FK column naming**: Every FK column must be named `<ref_col>` (e.g. `guest_id`) or `<role>_<ref_col>` (e.g. `primary_guest_id`, `primary_voltage_level_type_id`).
-- **Explicit `UniqueNulls` on nullable `UNIQUE`**: Any nullable `pg.col(unique=...)` or unguarded `pg.Index(..., unique=...)` must specify `unique=pg.enums.UniqueNulls.DISTINCT` or `unique=pg.enums.UniqueNulls.NOT_DISTINCT` (and `pg.Unique(..., nulls=...)` requires explicit `nulls=pg.enums.UniqueNulls.*`).
+- **Explicit `UniqueNulls` on nullable `UNIQUE`**: Any nullable `pgd.col(unique=...)` or unguarded `pgd.Index(..., unique=...)` must specify `unique=pgd.enums.UniqueNulls.DISTINCT` or `unique=pgd.enums.UniqueNulls.NOT_DISTINCT` (and `pgd.Unique(..., nulls=...)` requires explicit `nulls=pgd.enums.UniqueNulls.*`).
 - **PostgreSQL keyword hygiene**: Table and column names must match `^[a-z][a-z0-9_]*$` and cannot be any of PostgreSQL's `R`/`T`/`C` keywords (`order`, `user`, `group`, `window`, `table`, etc.).
 
 ### 7. Untyped JSON / JSONB columns are forbidden
 
 `pgdorm` rejects untyped `dict`, `Mapping`, `frozendict`, and `json`/`jsonb`/`jsonpath` `CustomType` or `TypeDecorator` table columns with `SchemaLintError`.
 
-**Fix:** Use `pg.jsonb()` with a Pydantic `BaseModel` or `@dataclass` schema for validated JSONB payloads (see [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md)), or model structured variants with typed relational columns, Single-Table Inheritance (`pg.discriminator()` — see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)), or composite-FK 1:1 extension tables (see [Composite-FK 1:1 Subtype Composition](../cookbook/composite-fk-subtypes.md)).
+**Fix:** Use `pgd.jsonb()` with a Pydantic `BaseModel` or `@dataclass` schema for validated JSONB payloads (see [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md)), or model structured variants with typed relational columns, Single-Table Inheritance (`pgd.discriminator()` — see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)), or composite-FK 1:1 extension tables (see [Composite-FK 1:1 Subtype Composition](../cookbook/composite-fk-subtypes.md)).
 
 ### 8. Unreferenced `*_id` columns & ghost entities (`validate_schema_set`)
 
-When freezing a `pg.Registry(...).freeze()` (or running `create_all`, `to_svg_erd`, or migrations), `pgdorm` inspects every permanent table's `*_id` columns (excluding primary keys, declared FKs, and `pg.public_id()`):
+When freezing a `pgd.Registry(...).freeze()` (or running `create_all`, `to_svg_erd`, or migrations), `pgdorm` inspects every permanent table's `*_id` columns (excluding primary keys, declared FKs, and `pgd.public_id()`):
 
-- **Forgotten FK:** If a table declares an unreferenced `*_id` column whose name matches another permanent table's primary key (e.g. `booking_id: Col[int]` without `pg.fk(Booking, ...)`), `SchemaLintError` fails fast and points straight at the missing `pg.fk(...)`.
-- **Ghost entity:** If the same unreferenced `*_id` natural-key column repeats across two or more permanent tables (e.g. `external_account_id` copied onto two tables without a parent entity), `SchemaLintError` prompts you to normalize it into a parent table and reference it with `pg.fk(...)`.
+- **Forgotten FK:** If a table declares an unreferenced `*_id` column whose name matches another permanent table's primary key (e.g. `booking_id: Col[int]` without `pgd.fk(Booking, ...)`), `SchemaLintError` fails fast and points straight at the missing `pgd.fk(...)`.
+- **Ghost entity:** If the same unreferenced `*_id` natural-key column repeats across two or more permanent tables (e.g. `external_account_id` copied onto two tables without a parent entity), `SchemaLintError` prompts you to normalize it into a parent table and reference it with `pgd.fk(...)`.
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_unreferenced_id -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_unreferenced_id"
-class UnlinkedCharge(pg.Table, schema="desk"):
-    unlinked_charge_id: pg.Col[int] = pg.pk()
-    booking_id: pg.Col[int] = pg.col()  # SchemaLintError: matches Booking.booking_id PK!
+class UnlinkedCharge(pgd.Table, schema="desk"):
+    unlinked_charge_id: pgd.Col[int] = pgd.pk()
+    booking_id: pgd.Col[int] = pgd.col()  # SchemaLintError: matches Booking.booking_id PK!
 
-pg.Registry(Booking, UnlinkedCharge).freeze()
+pgd.Registry(Booking, UnlinkedCharge).freeze()
 ```
 <!-- /dorm:test-code -->
 
 ### 9. Readable auto-generated constraint & index naming
 
-Every auto-generated constraint and index name (`pg.constraint_name(...)`, `pg.index_name(...)`) follows a deterministic, human-readable double-underscore format with a 6-letter lowercase SHA-256 hash suffix:
+Every auto-generated constraint and index name (`pgd.constraint_name(...)`, `pgd.index_name(...)`) follows a deterministic, human-readable double-underscore format with a 6-letter lowercase SHA-256 hash suffix:
 
 - **Standard (untruncated):** `<kind>__<table>__<parts>__<h6>` — for example, `fk__room__dormitory_id__dormitory__<h6>` or `ix__room__dormitory_id__room_category_type_id__<h6>` (`kind` is one of `pk`, `uq`, `fk`, `ix`, `ck`, `tp`, `tu`, `nn`).
 - **Clamped at 63 bytes:** When an identifier would exceed PostgreSQL's 63-byte `NAMEDATALEN - 1` limit, `pgdorm` truncates the readable prefix cleanly on a UTF-8 boundary and uses a **triple-underscore** separator `<clamped_prefix>___<h6>` so truncation is visually obvious while collision resistance stays intact.
@@ -215,7 +215,7 @@ Raised at query-build time when a `.join(...)` is ambiguous, unindexed, or viola
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_ambiguous_join -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_ambiguous_join"
 # Both booking.primary_guest_id and booking_guest.guest_id reference guest
-pg.select(Booking).join(BookingGuest).join(Guest)  # JoinLintError: ambiguous FK path
+pgd.select(Booking).join(BookingGuest).join(Guest)  # JoinLintError: ambiguous FK path
 ```
 <!-- /dorm:test-code -->
 
@@ -223,7 +223,7 @@ pg.select(Booking).join(BookingGuest).join(Guest)  # JoinLintError: ambiguous FK
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_ambiguous_join -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_ambiguous_join"
-party = pg.select(Booking).join(BookingGuest).join(Guest, via=BookingGuest.guest_id)
+party = pgd.select(Booking).join(BookingGuest).join(Guest, via=BookingGuest.guest_id)
 ```
 <!-- /dorm:test-code -->
 
@@ -236,7 +236,7 @@ By default `FkOptions(auto_index=True)` indexes foreign keys automatically. If n
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_allow_seq_scan -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_allow_seq_scan"
 q = (
-    pg.select(Guest)
+    pgd.select(Guest)
     .join(GuestReviewArchive)
     .allow_seq_scan(reason="cold archive audit scans small archive batches intentionally")
 )
@@ -257,7 +257,7 @@ Compile-time checks like `JoinLintError` catch missing FK indexes before SQL lea
 ```python title="test_plans.py · pool.explain(..., analyze=True, buffers=True)" hl_lines="11 12 13"
 plan = await pool.explain(
     lookup,
-    pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True),
+    pgd.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True),
 )
 plan.assert_no_seq_scan()
 plan.assert_index_only_scan(dir_idx)
@@ -291,13 +291,13 @@ print(plan.format_structure())
 
 ## `UnsafeDmlError`
 
-Raised at query-build time when `pg.update(T)` or `pg.delete(T)` has no `.where(...)` predicate.
+Raised at query-build time when `pgd.update(T)` or `pgd.delete(T)` has no `.where(...)` predicate.
 
 **Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_unsafe_dml -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_unsafe_dml"
-pg.compile(pg.delete(GuestReviewArchive))  # UnsafeDmlError: full-table DELETE blocked
+pgd.compile(pgd.delete(GuestReviewArchive))  # UnsafeDmlError: full-table DELETE blocked
 ```
 <!-- /dorm:test-code -->
 
@@ -306,12 +306,12 @@ pg.compile(pg.delete(GuestReviewArchive))  # UnsafeDmlError: full-table DELETE b
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_safe_dml -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_safe_dml"
 # Scoped delete (almost always what you want):
-scoped = pg.delete(GuestReviewArchive).where(
-    GuestReviewArchive.archived_at < pg.func("now", returns=datetime)
+scoped = pgd.delete(GuestReviewArchive).where(
+    GuestReviewArchive.archived_at < pgd.func("now", returns=datetime)
 )
 
 # Intentional full-table clear:
-full = pg.delete(GuestReviewArchive).allow_full_table(reason="archive moved to cold storage")
+full = pgd.delete(GuestReviewArchive).allow_full_table(reason="archive moved to cold storage")
 ```
 <!-- /dorm:test-code -->
 
@@ -321,14 +321,14 @@ full = pg.delete(GuestReviewArchive).allow_full_table(reason="archive moved to c
 
 Raised at query-build time for structurally invalid SQL that would otherwise fail on PostgreSQL or produce undefined results.
 
-### 1. Writable CTE (`pg.cte`) without `.returning(...)`
+### 1. Writable CTE (`pgd.cte`) without `.returning(...)`
 
 **Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_write_cte -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_write_cte"
 # Missing .returning(...) — outer query cannot reference columns from the CTE
-pg.cte("claimed", pg.update(Task).set(claimed_by="night-shift").where(Task.done.is_false()))
+pgd.cte("claimed", pgd.update(Task).set(claimed_by="night-shift").where(Task.done.is_false()))
 ```
 <!-- /dorm:test-code -->
 
@@ -336,9 +336,9 @@ pg.cte("claimed", pg.update(Task).set(claimed_by="night-shift").where(Task.done.
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_write_cte -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_write_cte"
-claimed = pg.cte(
+claimed = pgd.cte(
     "claimed",
-    pg.update(Task)
+    pgd.update(Task)
     .set(claimed_by="night-shift")
     .where(Task.claimed_by.is_null() & Task.done.is_false())
     .returning(Task.task_id, Task.room_id),
@@ -368,14 +368,14 @@ Raised at execution time by cardinality-checked helpers:
 
 ## `RetryablePgError`
 
-PostgreSQL raises SQLSTATE `40001` (`serialization_failure`) under `SERIALIZABLE` / `REPEATABLE READ` contention and `40P01` (`deadlock_detected`) under conflicting lock orders. Both inherit from `pg.RetryablePgError`.
+PostgreSQL raises SQLSTATE `40001` (`serialization_failure`) under `SERIALIZABLE` / `REPEATABLE READ` contention and `40P01` (`deadlock_detected`) under conflicting lock orders. Both inherit from `pgd.RetryablePgError`.
 
 **Invalid:**
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_raw_serializable_tx -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_raw_serializable_tx"
 # Raw transaction without retry — crashes on transient 40001 / 40P01
-async with pool.transaction(pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)) as tx:
+async with pool.transaction(pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE)) as tx:
     await transfer_balance(tx, from_id, to_id, amount)
 ```
 <!-- /dorm:test-code -->
@@ -384,13 +384,13 @@ async with pool.transaction(pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIA
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_retry_transaction -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_retry_transaction"
-async def _step(tx: pg.Transaction) -> None:
+async def _step(tx: pgd.Transaction) -> None:
     await transfer_balance(tx, from_id, to_id, amount)
 
 await pool.retry_transaction(
     _step,
-    options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE),
-    retry=pg.RetryPolicy(max_attempts=5),
+    options=pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE),
+    retry=pgd.RetryPolicy(max_attempts=5),
 )
 ```
 <!-- /dorm:test-code -->

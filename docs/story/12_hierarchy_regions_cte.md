@@ -22,8 +22,8 @@
 Trees and hierarchies (`Region.parent_region_id → Region.region_id`) show up everywhere: geographies, org charts, nested categories. Maya solves three classic graph questions in pure typed Python:
 
 1. **Direct parents:** join `Region` to itself with a typed `Region.alias("parent")`,
-2. **Full depth-first tree walk:** use `pg.recursive_cte(...)` with PostgreSQL's native `SEARCH DEPTH FIRST` and `CYCLE` guard,
-3. **Set algebra:** find unhosted regions with `pg.except_(...)` and combine flagship hubs with `pg.union_all(...)`.
+2. **Full depth-first tree walk:** use `pgd.recursive_cte(...)` with PostgreSQL's native `SEARCH DEPTH FIRST` and `CYCLE` guard,
+3. **Set algebra:** find unhosted regions with `pgd.except_(...)` and combine flagship hubs with `pgd.union_all(...)`.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -39,12 +39,12 @@ Look at the self-referencing foreign key on `Region` in [`examples/schema/__init
 <!-- dorm:schema Region -->
 ```python title="examples/schema/ · Region"
 class Region(CoreTable):
-    region_id: Col[int] = pg.pk()
-    code: Col[Code] = pg.col(unique=True)
+    region_id: Col[int] = pgd.pk()
+    code: Col[Code] = pgd.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.self_fk(
-        on_delete=pg.enums.OnDelete.SET_NULL,
-        defer=pg.enums.DeferMode.DEFERRED,
+    parent_region_id: Col[int | None] = pgd.self_fk(
+        on_delete=pgd.enums.OnDelete.SET_NULL,
+        defer=pgd.enums.DeferMode.DEFERRED,
         default=None,
     )
 ```
@@ -54,38 +54,38 @@ First, seed the 6-node European tree and assign Lisbon and Madrid dormitories to
 
 <!-- dorm:code hierarchy_regions_cte#seed_european_regions -->
 ```python title="examples/hierarchy_regions_cte.py · seed_european_regions"
-async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
+async def seed_european_regions(pool: pgd.Pool) -> dict[str, Region]:
     # Build the self-referential Europe -> Iberia -> Portugal/Spain region tree.
     europe = await pool.one(
-        pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
+        pgd.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
     )
     iberia = await pool.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="IBER", name="Iberia", parent_region_id=europe.region_id))
         .returning(Region)
     )
     portugal = await pool.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="PT", name="Portugal", parent_region_id=iberia.region_id))
         .returning(Region)
     )
     spain = await pool.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="ES", name="Spain", parent_region_id=iberia.region_id))
         .returning(Region)
     )
     lisbon = await pool.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="PT-LIS", name="Lisbon Coast", parent_region_id=portugal.region_id))
         .returning(Region)
     )
     madrid = await pool.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="ES-MAD", name="Madrid", parent_region_id=spain.region_id))
         .returning(Region)
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Dormitory,
             [
                 Dormitory(
@@ -126,52 +126,52 @@ Now traverse the entire empire without a single recursive Python call or raw SQL
 
 <!-- dorm:code hierarchy_regions_cte#traverse_regions_and_set_ops -->
 ```python title="examples/hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="59 61 63 65"
-async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]) -> None:
+async def traverse_regions_and_set_ops(pool: pgd.Pool, regions: dict[str, Region]) -> None:
     # 1. Typed self-join via `Region.alias("parent")` lists each region with its direct parent.
     parent = Region.alias("parent")
     direct_q = (
-        pg.select(Region)
+        pgd.select(Region)
         .left_join(parent, via=Region.parent_region_id)
         .columns(Region.code, parent.code)
         .order_by(Region.region_id.asc())
     )
 
     # 2. WITH RECURSIVE + SEARCH DEPTH FIRST + CYCLE protection (100% typed ORM).
-    region_tree = pg.recursive_cte(
+    region_tree = pgd.recursive_cte(
         "region_tree",
-        base=pg.select(Region)
+        base=pgd.select(Region)
         .columns(Region.region_id, Region.code, Region.name, Region.parent_region_id)
         .where(Region.parent_region_id.is_null()),
         step=lambda self_ref: (
-            pg.select(Region)
+            pgd.select(Region)
             .columns(Region.region_id, Region.code, Region.name, Region.parent_region_id)
             .join_cte(self_ref, Region.parent_region_id, self_ref[Region.region_id])
         ),
         columns=("region_id", "code", "name", "parent_region_id"),
-        search=pg.SearchClause(
-            order=pg.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col"
+        search=pgd.SearchClause(
+            order=pgd.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col"
         ),
-        cycle=pg.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path"),
+        cycle=pgd.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path"),
     )
-    depth = pg.func("cardinality", region_tree.cycle_path, returns=int).alias("depth")
-    tree_q = pg.with_(
+    depth = pgd.func("cardinality", region_tree.cycle_path, returns=int).alias("depth")
+    tree_q = pgd.with_(
         region_tree,
         query=(
-            pg.select(region_tree)
+            pgd.select(region_tree)
             .columns(region_tree[Region.code], region_tree.cycle_flag, depth)
             .order_by(region_tree.search_col.asc())
         ),
     )
 
     # 3. Set operations (EXCEPT & UNION ALL) with automatic parameter renumbering.
-    all_regions = pg.select(Region).columns(Region.code)
-    hosted_regions = pg.select(Dormitory).join(Region, require_using=True).columns(Region.code)
-    empty_q = pg.except_(all_regions, hosted_regions).order_by(Region.code.asc())
-    capitals_q = pg.union_all(
-        pg.select(Region)
+    all_regions = pgd.select(Region).columns(Region.code)
+    hosted_regions = pgd.select(Dormitory).join(Region, require_using=True).columns(Region.code)
+    empty_q = pgd.except_(all_regions, hosted_regions).order_by(Region.code.asc())
+    capitals_q = pgd.union_all(
+        pgd.select(Region)
         .columns(Region.name)
         .where(Region.region_id == regions["PT-LIS"].region_id),
-        pg.select(Region)
+        pgd.select(Region)
         .columns(Region.name)
         .where(Region.region_id == regions["ES-MAD"].region_id),
     ).order_by(Region.name.asc())
@@ -197,10 +197,10 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
 **What just happened**
 
 - `parent = Region.alias("parent")` creates a typed table alias so `.left_join(parent, via=Region.parent_region_id)` joins `Region` to itself cleanly (`EU<-ROOT`, `IBER<-EU`, `PT<-IBER`, …).
-- `pg.recursive_cte("region_tree", base=..., step=...)` emits a real `WITH RECURSIVE` query. Passing `search=pg.SearchClause(order=pg.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col")` adds SQL-standard `SEARCH DEPTH FIRST BY region_id SET order_col`, so sorting by `region_tree.search_col.asc()` yields `['EU@1', 'IBER@2', 'PT@3', 'PT-LIS@4', 'ES@3', 'ES-MAD@4']` automatically!
-- Passing `cycle=pg.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path")` adds PostgreSQL's `CYCLE region_id SET is_cycle USING path`, exposing typed `region_tree.cycle_flag` and `region_tree.cycle_path` handles while stopping any accidental loop dead in its tracks.
-- `pg.except_(all_regions, hosted_regions)` subtracts regions that already have a dormitory from all regions, returning `['ES', 'EU', 'IBER', 'PT']`.
-- `pg.union_all(...)` combines two parameterized queries while pgdorm's compiler automatically renumbers `$1` and `$2` across arms so parameters never collide.
+- `pgd.recursive_cte("region_tree", base=..., step=...)` emits a real `WITH RECURSIVE` query. Passing `search=pgd.SearchClause(order=pgd.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col")` adds SQL-standard `SEARCH DEPTH FIRST BY region_id SET order_col`, so sorting by `region_tree.search_col.asc()` yields `['EU@1', 'IBER@2', 'PT@3', 'PT-LIS@4', 'ES@3', 'ES-MAD@4']` automatically!
+- Passing `cycle=pgd.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path")` adds PostgreSQL's `CYCLE region_id SET is_cycle USING path`, exposing typed `region_tree.cycle_flag` and `region_tree.cycle_path` handles while stopping any accidental loop dead in its tracks.
+- `pgd.except_(all_regions, hosted_regions)` subtracts regions that already have a dormitory from all regions, returning `['ES', 'EU', 'IBER', 'PT']`.
+- `pgd.union_all(...)` combines two parameterized queries while pgdorm's compiler automatically renumbers `$1` and `$2` across arms so parameters never collide.
 
 Look at the recursive CTE PostgreSQL actually ran:
 
@@ -227,7 +227,7 @@ ORDER BY order_col ASC;
 > [!TIP]
 > **🦛 Otis's basement: automatic parameter renumbering across CTEs and set operations**
 >
-> When you compose subqueries with `pg.with_()`, `pg.union_all()`, `pg.intersect()`, or `pg.except_()`, each branch might carry its own `$1, $2` parameters. pgdorm's Rust compiler merges every branch into one unified bind list and renumbers placeholders deterministically (`$1`, `$2`, `$3`, …) before the query ever reaches PostgreSQL.
+> When you compose subqueries with `pgd.with_()`, `pgd.union_all()`, `pgd.intersect()`, or `pgd.except_()`, each branch might carry its own `$1, $2` parameters. pgdorm's Rust compiler merges every branch into one unified bind list and renumbers placeholders deterministically (`$1`, `$2`, `$3`, …) before the query ever reaches PostgreSQL.
 
 ## What PostgreSQL actually received
 
@@ -291,14 +291,14 @@ ORDER BY name ASC;
 > **📋 Shift report**
 >
 > - [x] Built a typed self-join using `Region.alias("parent")`
-> - [x] Walked a full hierarchy in 1 RTT with `pg.recursive_cte()`
+> - [x] Walked a full hierarchy in 1 RTT with `pgd.recursive_cte()`
 > - [x] Used PostgreSQL `SEARCH DEPTH FIRST` and `CYCLE` protection natively
-> - [x] Combined and subtracted queries with `pg.except_()` and `pg.union_all()`
+> - [x] Combined and subtracted queries with `pgd.except_()` and `pgd.union_all()`
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Change `order=pg.enums.SearchOrder.DEPTH` to `order=pg.enums.SearchOrder.BREADTH` inside `pg.SearchClause(...)` in `traverse_regions_and_set_ops`. How does the traversal order of `PT-LIS` and `ES` change?
+> Change `order=pgd.enums.SearchOrder.DEPTH` to `order=pgd.enums.SearchOrder.BREADTH` inside `pgd.SearchClause(...)` in `traverse_regions_and_set_ops`. How does the traversal order of `PT-LIS` and `ES` change?
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/graph/test_recursive_cte.py`](../../tests/integration/graph/test_recursive_cte.py) · [`tests/integration/graph/test_set_ops.py`](../../tests/integration/graph/test_set_ops.py) (live PostgreSQL test suites & snapshots)

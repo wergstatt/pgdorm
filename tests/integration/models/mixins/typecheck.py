@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import assert_type
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.model import BoundCol
 from tests.test_support.dorm import Guest, GuestReview, SecurityAlert
@@ -39,14 +39,14 @@ def verify_mixin_types() -> None:
     assert_type(guest.created_at, datetime)
 
     q_alert = (
-        pg.select(SecurityAlert)
+        pgd.select(SecurityAlert)
         .where((SecurityAlert.logged_by == "ada") & (SecurityAlert.shift_code == "NIGHT"))
         .order_by(SecurityAlert.security_alert_id.desc())
     )
     assert_type(q_alert, pgt.Select[SecurityAlert])
 
     q_review = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .where(GuestReview.created_at <= datetime.now(UTC))
         .order_by(GuestReview.created_at.desc())
     )

@@ -4,7 +4,7 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from pgdorm.typing import ReadPipeline
 from schema import (
@@ -21,17 +21,17 @@ from schema import (
 SCHEMA = "ex_pipelining_prepared_stream"
 
 # E7: compile the AST & Rust SQL once at import time, then bind arguments at zero compile cost.
-FIND_GUEST_BY_EMAIL = pg.prepare(lambda email: pg.select(Guest).where(Guest.email == email))
+FIND_GUEST_BY_EMAIL = pgd.prepare(lambda email: pgd.select(Guest).where(Guest.email == email))
 
 
-async def load_desk_in_one_rtt(pool: pg.Pool, dorm_id: int) -> None:
+async def load_desk_in_one_rtt(pool: pgd.Pool, dorm_id: int) -> None:
     # Pipeline three independent queries (including pipe.get()) into one TCP flush / Sync = 1 RTT.
     async with pool.trace() as tr, pool.pipeline() as pipe:
         h_dorm = pipe.get(Dormitory, dorm_id)
         h_rooms = pipe.add(
-            pg.select(Room).where(Room.dormitory_id == dorm_id).order_by(Room.number.asc())
+            pgd.select(Room).where(Room.dormitory_id == dorm_id).order_by(Room.number.asc())
         )
-        h_guests = pipe.add(pg.select(Guest).order_by(Guest.guest_id.asc()))
+        h_guests = pipe.add(pgd.select(Guest).order_by(Guest.guest_id.asc()))
 
     dorm = h_dorm.one()
     print(
@@ -41,26 +41,26 @@ async def load_desk_in_one_rtt(pool: pg.Pool, dorm_id: int) -> None:
     # => desk loaded LIS: 12 rooms, 3 guests in 1 RTT
 
 
-async def book_and_bill_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -> None:
+async def book_and_bill_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id: int) -> None:
     # BEGIN + INSERT booking + INSERT charge referencing currval(booking_id) + COMMIT = 1 RTT!
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_booking = pipe.add(
-            pg.insert(Booking)
+            pgd.insert(Booking)
             .values(
                 Booking(
                     dormitory_id=dorm_id,
                     primary_guest_id=guest_id,
-                    stay=pg.Range(lower=date(2026, 9, 1), upper=date(2026, 9, 4)),
+                    stay=pgd.Range(lower=date(2026, 9, 1), upper=date(2026, 9, 4)),
                     reference_code="PIPE-901",
                 )
             )
             .returning(Booking)
         )
         h_charge = pipe.add(
-            pg.insert(Charge)
+            pgd.insert(Charge)
             .values(
                 Charge(
-                    booking_id=pg.currval(Booking.booking_id),
+                    booking_id=pgd.currval(Booking.booking_id),
                     charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="3-night savanna stay",
                     quantity=3,
@@ -79,14 +79,14 @@ async def book_and_bill_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -
     # => booked PIPE-901 + charged EUR 330.00 (4 stmts in 1 RTT)
 
 
-async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
+async def prepared_readonly_and_streaming(pool: pgd.Pool) -> None:
     # ReadPool + ReadPipeline enforce BEGIN READ ONLY and batch prepared/exists/scalar in 1 RTT.
     ro = pool.read_only()
     async with ro.trace() as tr, ro.pipeline() as rpipe:
         read_pipe: ReadPipeline = rpipe
         h_jumbo = read_pipe.add(FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org"))
         h_has_jumbo = read_pipe.exists(Guest.email, "jumbo@savanna.org")
-        h_room_cnt = read_pipe.scalar(pg.select(Room).columns(pg.count()))
+        h_room_cnt = read_pipe.scalar(pgd.select(Room).columns(pgd.count()))
     jumbo = h_jumbo.one()
     print(
         f"prepared ReadPipeline hit: {jumbo.full_name} "
@@ -96,27 +96,27 @@ async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
 
     # E6: stream rooms incrementally in fixed server-side portal chunks without buffering all rows.
     batch_sizes: list[int] = []
-    async for batch in ro.stream(pg.select(Room).order_by(Room.number.asc()), batch_size=5):
+    async for batch in ro.stream(pgd.select(Room).order_by(Room.number.asc()), batch_size=5):
         batch_sizes.append(len(batch))
     print(f"streamed 12 rooms in batches: {batch_sizes}")
     # => streamed 12 rooms in batches: [5, 5, 2]
 
     # Early break cleanly closes the server portal without poisoning the pool.
     first_chunk: list[str] = []
-    async for batch in ro.stream(pg.select(Room).order_by(Room.number.asc()), batch_size=3):
+    async for batch in ro.stream(pgd.select(Room).order_by(Room.number.asc()), batch_size=3):
         first_chunk = [r.number for r in batch]
         break
     print(f"early-break stream peeked: {first_chunk}")
     # => early-break stream peeked: ['101', '102', '103']
 
 
-async def setup(pool: pg.Pool) -> tuple[int, int]:
+async def setup(pool: pgd.Pool) -> tuple[int, int]:
     await pool.create_all(*ACT2_TABLES)
     dorm, _, guests = await seed_lisbon_dorm(pool)
     return dorm.dormitory_id, guests[0].guest_id
 
 
-async def run(pool: pg.Pool, ctx: tuple[int, int]) -> None:
+async def run(pool: pgd.Pool, ctx: tuple[int, int]) -> None:
     dorm_id, guest_id = ctx
     await load_desk_in_one_rtt(pool, dorm_id)
     await book_and_bill_in_one_rtt(pool, dorm_id, guest_id)
@@ -124,7 +124,7 @@ async def run(pool: pg.Pool, ctx: tuple[int, int]) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

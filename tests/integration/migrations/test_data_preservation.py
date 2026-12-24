@@ -7,8 +7,8 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm import Check, Col, Index, Table, TypeTable
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Region
@@ -38,31 +38,31 @@ class _SeedExpected:
     created_at: datetime
 
 
-async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgm.Migration, list[_SeedExpected]]:
+async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgdm.Migration, list[_SeedExpected]]:
     class EntryStatusType(TypeTable, schema="public"):
         DRAFT = 1
         ACTIVE = 2
 
     class LedgerEntry(Table, schema="public"):
-        ledger_entry_id: Col[int] = pg.pk()
+        ledger_entry_id: Col[int] = pgd.pk()
         entry_status_type_id: Col[EntryStatusType]
         external_id: Col[UUID]
-        amount: Col[Annotated[Decimal, pg.Numeric(precision=18, scale=4)]]
-        qty: Col[pg.Int4]
-        label: Col[Annotated[str, pg.MaxLen(length=64)]]
-        note: Col[str | None] = pg.col(default=None)
+        amount: Col[Annotated[Decimal, pgd.Numeric(precision=18, scale=4)]]
+        qty: Col[pgd.Int4]
+        label: Col[Annotated[str, pgd.MaxLen(length=64)]]
+        note: Col[str | None] = pgd.col(default=None)
         created_at: Col[datetime]
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (
                 Check(cls.qty >= 0),
                 Index(cls.note, where=cls.note.is_not_null()),
             )
 
-    p0001 = await pgm.plan_migration(pg_db, (EntryStatusType, LedgerEntry), title="init_ledger")
-    m0001 = pgm.Migration(version=p0001.version, title=p0001.title, ops=p0001.ops)
-    applied1 = await pgm.upgrade_schema(pg_db, [m0001])
+    p0001 = await pgdm.plan_migration(pg_db, (EntryStatusType, LedgerEntry), title="init_ledger")
+    m0001 = pgdm.Migration(version=p0001.version, title=p0001.title, ops=p0001.ops)
+    applied1 = await pgdm.upgrade_schema(pg_db, [m0001])
     assert len(applied1) == 1
 
     seed_rows = [
@@ -115,14 +115,14 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
 ) -> None:
     m0001, expected_rows = await _init_and_seed_v1(pg_db)
 
-    v2 = pgm.new_migration_version()
-    m0002 = pgm.Migration(
+    v2 = pgdm.new_migration_version()
+    m0002 = pgdm.Migration(
         version=v2,
         title="rename_note_to_memo",
-        ops=(pgm.RenameColumn(table="ledger_entry", old_name="note", new_name="memo"),),
+        ops=(pgdm.RenameColumn(table="ledger_entry", old_name="note", new_name="memo"),),
     )
-    applied2 = await pgm.upgrade_schema(
-        pg_db, [m0001, m0002], policy=pgm.MigrationPolicy(allow_breaking=True)
+    applied2 = await pgdm.upgrade_schema(
+        pg_db, [m0001, m0002], policy=pgdm.MigrationPolicy(allow_breaking=True)
     )
     assert [m.version for m in applied2] == [v2]
 
@@ -132,47 +132,47 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         ARCHIVED = 3
 
     class LedgerEntry(Table, schema="public"):
-        ledger_entry_id: Col[int] = pg.pk()
+        ledger_entry_id: Col[int] = pgd.pk()
         entry_status_type_id: Col[EntryStatusType]
         external_id: Col[UUID]
-        amount: Col[Annotated[Decimal, pg.Numeric(precision=18, scale=4)]]
+        amount: Col[Annotated[Decimal, pgd.Numeric(precision=18, scale=4)]]
         qty: Col[int]
         label: Col[str]
-        memo: Col[str | None] = pg.col(default=None)
+        memo: Col[str | None] = pgd.col(default=None)
         created_at: Col[datetime]
-        reviewer: Col[str | None] = pg.col(default=None)
-        priority: Col[int] = pg.col(default=1)
+        reviewer: Col[str | None] = pgd.col(default=None)
+        priority: Col[int] = pgd.col(default=1)
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (
                 Check(cls.qty >= 0),
                 Index(cls.memo, where=cls.memo.is_not_null()),
             )
 
     class LedgerTag(Table, schema="public"):
-        ledger_tag_id: Col[int] = pg.pk()
-        ledger_entry_id: Col[int] = pg.fk(
-            LedgerEntry.ledger_entry_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        ledger_tag_id: Col[int] = pgd.pk()
+        ledger_entry_id: Col[int] = pgd.fk(
+            LedgerEntry.ledger_entry_id, on_delete=pgd.enums.OnDelete.NO_ACTION
         )
         tag_key: Col[str]
         tag_val: Col[str]
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (Index(cls.ledger_entry_id, cls.tag_key, unique=True),)
 
     v2_tables = (EntryStatusType, LedgerEntry, LedgerTag)
-    p0003 = await pgm.plan_migration(pg_db, v2_tables, title="evolve_ledger")
-    m0003 = pgm.Migration(version=p0003.version, title=p0003.title, ops=p0003.ops)
-    applied3 = await pgm.upgrade_schema(
+    p0003 = await pgdm.plan_migration(pg_db, v2_tables, title="evolve_ledger")
+    m0003 = pgdm.Migration(version=p0003.version, title=p0003.title, ops=p0003.ops)
+    applied3 = await pgdm.upgrade_schema(
         pg_db,
         [m0001, m0002, m0003],
-        policy=pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True),
+        policy=pgdm.MigrationPolicy(allow_breaking=True, allow_destructive=True),
     )
     assert [m.version for m in applied3] == [p0003.version]
 
-    persisted = await pg_db.all(pg.select(LedgerEntry).order_by(LedgerEntry.ledger_entry_id.asc()))
+    persisted = await pg_db.all(pgd.select(LedgerEntry).order_by(LedgerEntry.ledger_entry_id.asc()))
     assert len(persisted) == len(expected_rows)
     for orig, evolved in zip(expected_rows, persisted, strict=True):
         assert evolved.entry_status_type_id.value == orig.status_id
@@ -186,7 +186,7 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         assert evolved.priority == 1
 
     await pg_db.execute(
-        pg.insert(LedgerEntry).values(
+        pgd.insert(LedgerEntry).values(
             LedgerEntry(
                 entry_status_type_id=EntryStatusType.ARCHIVED,
                 external_id=UUID("22222222-2222-4222-8222-222222222222"),
@@ -201,7 +201,7 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         )
     )
     await pg_db.execute(
-        pg.insert(LedgerTag).values(
+        pgd.insert(LedgerTag).values(
             LedgerTag(
                 ledger_entry_id=persisted[0].ledger_entry_id,
                 tag_key="env",
@@ -210,15 +210,15 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         )
     )
 
-    live_snap = await pgm.introspect_schema(pg_db, schema=pg_db.schema)
-    target_snap = pgm.snapshot_from_tables(*v2_tables, schema=pg_db.schema)
+    live_snap = await pgdm.introspect_schema(pg_db, schema=pg_db.schema)
+    target_snap = pgdm.snapshot_from_tables(*v2_tables, schema=pg_db.schema)
     ddl_drift = tuple(
         op
-        for op in pgm.diff_snapshots(live_snap, target_snap)
-        if not isinstance(op, pgm.SyncTypeTable)
+        for op in pgdm.diff_snapshots(live_snap, target_snap)
+        if not isinstance(op, pgdm.SyncTypeTable)
     )
     assert ddl_drift == ()
-    noop_plan = await pgm.plan_migration(pg_db, v2_tables, title="noop")
+    noop_plan = await pgdm.plan_migration(pg_db, v2_tables, title="noop")
     assert noop_plan.ops == ()
 
 
@@ -227,17 +227,17 @@ async def test_apply_ddl_runs_python_steps_inside_the_callers_transaction(pg_db:
     """A RunPython step reuses an open transaction, so it rolls back together with the caller."""
     seen: list[bool] = []
 
-    async def _probe(tx: pg.Transaction) -> None:
-        seen.append(isinstance(tx, pg.Transaction))
-        await tx.execute(pg.insert(Region).values(Region(code="TX", name="in-tx")))
+    async def _probe(tx: pgd.Transaction) -> None:
+        seen.append(isinstance(tx, pgd.Transaction))
+        await tx.execute(pgd.insert(Region).values(Region(code="TX", name="in-tx")))
 
     async def _apply_then_abort() -> None:
         async with pg_db.transaction() as tx:
-            await pgm.apply_ddl(tx, pgm.RunPython(name="probe", fn=_probe), schema=pg_db.schema)
+            await pgdm.apply_ddl(tx, pgdm.RunPython(name="probe", fn=_probe), schema=pg_db.schema)
             raise RuntimeError("abort")
 
     await pg_db.create_all(Region)
     with pytest.raises(RuntimeError, match="abort"):
         await _apply_then_abort()
     assert seen == [True]
-    assert await pg_db.all(pg.select(Region)) == []
+    assert await pg_db.all(pgd.select(Region)) == []

@@ -36,7 +36,7 @@ Pip stops by the front desk asking for a redacted receipt (`p***@borneo.org`) fo
 
 <!-- dorm:code uow_and_identity_map#masked_receipt_without_silent_write -->
 ```python title="examples/uow_and_identity_map.py · masked_receipt_without_silent_write" hl_lines="11 20"
-async def masked_receipt_without_silent_write(pool: pg.Pool, guest_id: int) -> None:
+async def masked_receipt_without_silent_write(pool: pgd.Pool, guest_id: int) -> None:
     # 1. Hydrated models are detached __slots__ values: formatting or mutating a local
     #    display copy never schedules a hidden UPDATE on commit.
     async with pool.trace() as tr_read:
@@ -49,10 +49,10 @@ async def masked_receipt_without_silent_write(pool: pg.Pool, guest_id: int) -> N
     # => preview=p***@borneo.org (db_writes=0, reads=1 RTT)
 
     # 2. Writes are explicit commands: Patch[Guest] carries only the dirty column in 1 RTT.
-    patch = pg.Patch(Guest, phone="+60 88 555 019")
+    patch = pgd.Patch(Guest, phone="+60 88 555 019")
     async with pool.trace() as tr_write:
         updated = await pool.one(
-            pg.update(Guest).patch(patch).where(Guest.guest_id == guest_id).returning(Guest)
+            pgd.update(Guest).patch(patch).where(Guest.guest_id == guest_id).returning(Guest)
         )
     print(f"persisted email={updated.email} phone={updated.phone} ({tr_write.rtts} RTT)")
     # => persisted email=pip@borneo.org phone=+60 88 555 019 (1 RTT)
@@ -75,7 +75,7 @@ async with session_factory() as s, s.begin():
 **What just happened**
 
 - Because `pgdorm` models carry **no** `_sa_instance_state` dirty tracker, changing `pip.email` on a Python object inside `pool.transaction()` executes **0 statements** (`db_writes=0`). Accidental "action at a distance" writes cannot happen.
-- Persisting a change requires an explicit command (`pg.Patch(Guest, phone=...)` → `pg.update(Guest).patch(patch)`), which sends only the single dirty column in **1 RTT** while leaving `email` untouched:
+- Persisting a change requires an explicit command (`pgd.Patch(Guest, phone=...)` → `pgd.update(Guest).patch(patch)`), which sends only the single dirty column in **1 RTT** while leaving `email` untouched:
 
 <!-- dorm:sql uow_and_identity_map match='SET phone' -->
 ```sql
@@ -104,7 +104,7 @@ In an Identity Map, loading primary key `1` twice inside a `Session` returns the
 
 <!-- dorm:code uow_and_identity_map#atomic_points_and_generated_truth -->
 ```python title="examples/uow_and_identity_map.py · atomic_points_and_generated_truth" hl_lines="7 22"
-async def atomic_points_and_generated_truth(pool: pg.Pool, guest_id: int) -> None:
+async def atomic_points_and_generated_truth(pool: pgd.Pool, guest_id: int) -> None:
     # No Identity Map: two lookups yield equal, independent value objects (never aliased).
     desk_a = await pool.get(Guest, guest_id)
     desk_b = await pool.get(Guest, guest_id)
@@ -115,14 +115,14 @@ async def atomic_points_and_generated_truth(pool: pg.Pool, guest_id: int) -> Non
     # Compute the increment and virtual GENERATED full_name in PostgreSQL — returned in 1 RTT.
     async with pool.trace() as tr:
         old_pts, new_pts, full_name = await pool.one(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(
                 last_name="Kalahari-Okavango",
                 loyalty_tier_type_id=LoyaltyTier.SILVER,
                 peanut_points=Guest.peanut_points + 250,
             )
             .where(Guest.guest_id == guest_id)
-            .returning(pg.old(Guest.peanut_points), pg.new(Guest.peanut_points), Guest.full_name)
+            .returning(pgd.old(Guest.peanut_points), pgd.new(Guest.peanut_points), Guest.full_name)
         )
     print(f"atomic update: {full_name} points={old_pts}->{new_pts} ({tr.rtts} RTT)")
     # => atomic update: Jumbo Kalahari-Okavango points=0->250 (1 RTT)
@@ -175,13 +175,13 @@ RETURNING OLD.peanut_points, NEW.peanut_points, full_name;
 Bram checks in for three nights and immediately adds three opening charges (penthouse rate, glacier-mud spa pass, and roasted peanut platter).
 
 - With a **Unit of Work**, you append `SaCharge(...)` objects onto `booking.charges` and call `s.add(booking)`. The UoW topologically sorts the foreign key automatically — **very ergonomic on deeply nested graphs** — but must round-trip `INSERT booking RETURNING booking_id` back to Python before copying the primary key onto each `SaCharge` and sending the child `INSERT`s.
-- With **`pgdorm`**, `tx.pipeline(commit=True)` + `pg.currval(Booking.booking_id)` + `by_name=True` fuses `BEGIN`, the parent `Booking`, all three `Charge` rows (returning PostgreSQL's stored generated `amount`), and `COMMIT` into **one single round trip**:
+- With **`pgdorm`**, `tx.pipeline(commit=True)` + `pgd.currval(Booking.booking_id)` + `by_name=True` fuses `BEGIN`, the parent `Booking`, all three `Charge` rows (returning PostgreSQL's stored generated `amount`), and `COMMIT` into **one single round trip**:
 
 **In `pgdorm` (explicit pipeline · 1 RTT):**
 
 <!-- dorm:code uow_and_identity_map#checkin_and_charges_in_one_rtt -->
 ```python title="examples/uow_and_identity_map.py · checkin_and_charges_in_one_rtt" hl_lines="53"
-async def checkin_and_charges_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -> None:
+async def checkin_and_charges_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id: int) -> None:
     opening = [
         OpeningCharge(
             charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
@@ -206,12 +206,12 @@ async def checkin_and_charges_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: 
     # Explicit 1-RTT pipeline: BEGIN + parent Booking + 3 currval() Charges + COMMIT.
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_booking = pipe.add(
-            pg.insert(Booking)
+            pgd.insert(Booking)
             .values(
                 Booking(
                     dormitory_id=dorm_id,
                     primary_guest_id=guest_id,
-                    stay=pg.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
+                    stay=pgd.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
                     reference_code="FN-UOW-001",
                 )
             )
@@ -219,8 +219,8 @@ async def checkin_and_charges_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: 
         )
         h_charges = [
             pipe.add(
-                pg.insert(Charge)
-                .values(item, by_name=True, booking_id=pg.currval(Booking.booking_id))
+                pgd.insert(Charge)
+                .values(item, by_name=True, booking_id=pgd.currval(Booking.booking_id))
                 .returning(Charge)
             )
             for item in opening
@@ -272,11 +272,11 @@ In `pgdorm`, rows are pure `__slots__` objects (`hasattr(g, "__dict__") == False
 
 <!-- dorm:code uow_and_identity_map#set_based_upsert_and_slotted_rows -->
 ```python title="examples/uow_and_identity_map.py · set_based_upsert_and_slotted_rows" hl_lines="38"
-async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
+async def set_based_upsert_and_slotted_rows(pool: pgd.Pool) -> None:
     # Set-based upsert in 1 RTT (no Identity Map preload/diff), preserving Jumbo's loyalty state.
     async with pool.trace() as tr:
         synced = await pool.all(
-            pg.insert_many(
+            pgd.insert_many(
                 Guest,
                 [
                     Guest(
@@ -322,17 +322,17 @@ async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
 >
 > Skipping Identity Maps and Unit of Work is a deliberate architectural trade-off. A classic SQLAlchemy `Session` shines when you are maintaining a sprawling **Domain-Driven Design (DDD)** aggregate — say, an enterprise order or ERP graph of 15+ interconnected entities passed through ten pure-Python business-rule services that mutate attributes and child collections arbitrarily in memory without knowing about SQL or write ordering.
 >
-> For stateless HTTP/gRPC APIs, batch ETL/reverse-ETL feeds, high-concurrency PostgreSQL services behind PgBouncer, and latency-sensitive multi-statement writes, explicit commands (`Patch[T]`, `currval()` pipelines, `on_conflict_do_update(..., by_name=True)`, `pg.merge(...)`) eliminate hidden queries, accidental writes, stale caches, and per-row state-tracking overhead.
+> For stateless HTTP/gRPC APIs, batch ETL/reverse-ETL feeds, high-concurrency PostgreSQL services behind PgBouncer, and latency-sensitive multi-statement writes, explicit commands (`Patch[T]`, `currval()` pipelines, `on_conflict_do_update(..., by_name=True)`, `pgd.merge(...)`) eliminate hidden queries, accidental writes, stale caches, and per-row state-tracking overhead.
 
 ## Quick translation map
 
 | Concern | Stateful UoW ORM (`AsyncSession`) | Explicit data-first (`pgdorm`) |
 | :--- | :--- | :--- |
-| **Partial updates** | Mutate `obj.phone = ...` in RAM; `flush()` diffs `_sa_instance_state` | Typed 3-state `pg.Patch[T]` (`UNSET` vs `None` vs value) → `update(T).patch(p)` |
+| **Partial updates** | Mutate `obj.phone = ...` in RAM; `flush()` diffs `_sa_instance_state` | Typed 3-state `pgd.Patch[T]` (`UNSET` vs `None` vs value) → `update(T).patch(p)` |
 | **Server-computed values** | `refresh()` / `expire_on_commit=True` extra `SELECT` | `RETURNING OLD/NEW` & generated columns in the same **1 RTT** |
-| **Parent + child inserts** | `parent.children.append(...)`; UoW topo-sorts across multiple hops | `tx.pipeline(commit=True)` + `pg.currval(Parent.pk)` in **1 RTT** |
+| **Parent + child inserts** | `parent.children.append(...)`; UoW topo-sorts across multiple hops | `tx.pipeline(commit=True)` + `pgd.currval(Parent.pk)` in **1 RTT** |
 | **Optimistic locking** | `version_id_col` checked during `Session.flush()` | Native PostgreSQL `xmin` (`optimistic_lock=True`, `update_versioned()`) |
-| **Bulk reconciliation** | Load existing rows into Identity Map → diff in Python → flush | `on_conflict_do_update(..., by_name=True)` or `pipe.stage()` + `pg.merge()` (**1 RTT**) |
+| **Bulk reconciliation** | Load existing rows into Identity Map → diff in Python → flush | `on_conflict_do_update(..., by_name=True)` or `pipe.stage()` + `pgd.merge()` (**1 RTT**) |
 | **Row memory overhead** | `__dict__` + `_sa_instance_state` + history snapshots | Bare `__slots__` (zero `__dict__`, zero tracker overhead) |
 
 ## What PostgreSQL actually received
@@ -420,7 +420,7 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 >
 > - [x] Contrasted detached `__slots__` + explicit `Patch[T]` against attached Unit-of-Work silent writes
 > - [x] Compared Identity Map aliasing and stale server-side updates against 1-RTT `RETURNING OLD/NEW`
-> - [x] Pipelined a parent `Booking` and three `by_name=True` `Charge` rows with `pg.currval()` in 1 RTT
+> - [x] Pipelined a parent `Booking` and three `by_name=True` `Charge` rows with `pgd.currval()` in 1 RTT
 > - [x] Reconciled a batch set-based via `on_conflict_do_update(..., by_name=True, exclude=...)` with zero `__dict__` overhead
 
 <!-- dorm:dives -->

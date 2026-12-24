@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import JsonMode, PgInfinity
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
@@ -25,7 +25,7 @@ pytestmark = pytest.mark.integration
 async def test_extreme_pg_date_rejects_out_of_python_range_without_wraparound(
     pg_db: TestDB,
 ) -> None:
-    stmt = pg.select_expr(pg.cast(pg.lit("586541-04-11"), date).alias("d"))
+    stmt = pgd.select_expr(pgd.cast(pgd.lit("586541-04-11"), date).alias("d"))
 
     with pytest.raises(ValueError, match="out of"):
         await pg_db.one(stmt)
@@ -36,8 +36,10 @@ async def test_extreme_pg_date_rejects_out_of_python_range_without_wraparound(
 
 
 async def test_unknown_oid_binary_fallback_inside_transaction_and_json(pg_db: TestDB) -> None:
-    q_mac = pg.select_expr(pg.cast(pg.lit("41:42:43:44:45:46"), "macaddr", returns=str).alias("m"))
-    q_tsv = pg.select_expr(pg.func("to_tsvector", pg.lit("hello world")).alias("t"))
+    q_mac = pgd.select_expr(
+        pgd.cast(pgd.lit("41:42:43:44:45:46"), "macaddr", returns=str).alias("m")
+    )
+    q_tsv = pgd.select_expr(pgd.func("to_tsvector", pgd.lit("hello world")).alias("t"))
 
     async with pg_db.transaction() as tx:
         mac_row = await tx.one(q_mac)
@@ -70,19 +72,19 @@ async def test_time_column_rejects_timezone_aware_time(pg_db: TestDB) -> None:
 
 
 async def test_interval_month_and_year_semantics_preserved(pg_db: TestDB) -> None:
-    row = await pg_db.one(pg.select_expr(pg.cast(pg.lit("1 year"), pg.Interval)))
+    row = await pg_db.one(pgd.select_expr(pgd.cast(pgd.lit("1 year"), pgd.Interval)))
     assert row[0] != timedelta(days=360)
 
 
 async def test_json_client_vs_server_parity_for_naive_timestamp_and_bc_date(
     pg_db: TestDB,
 ) -> None:
-    q_ts = pg.select_expr(pg.cast(pg.lit("2025-06-15 12:00:00"), pg.Timestamp).alias("ts"))
+    q_ts = pgd.select_expr(pgd.cast(pgd.lit("2025-06-15 12:00:00"), pgd.Timestamp).alias("ts"))
     ts_client = json.loads(await pg_db.json_one(q_ts, mode=JsonMode.CLIENT))
     ts_server = json.loads(await pg_db.json_one(q_ts, mode=JsonMode.SERVER))
     assert ts_client == ts_server
 
-    q_bc = pg.select_expr(pg.cast(pg.lit("0001-01-01 BC"), date).alias("d"))
+    q_bc = pgd.select_expr(pgd.cast(pgd.lit("0001-01-01 BC"), date).alias("d"))
     bc_client = json.loads(await pg_db.json_one(q_bc, mode=JsonMode.CLIENT))
     bc_server = json.loads(await pg_db.json_one(q_bc, mode=JsonMode.SERVER))
     assert bc_client == bc_server
@@ -105,36 +107,36 @@ async def test_int_column_rejects_python_bool(pg_db: TestDB) -> None:
 
 async def test_ddl_daterange_with_pg_infinity_emits_infinity_literal(pg_db: TestDB) -> None:
     _ = pg_db
-    rng = pg.Range(
+    rng = pgd.Range(
         lower=PgInfinity.NEGATIVE,
         upper=date(2025, 1, 1),
         lower_inc=True,
         upper_inc=False,
     )
-    ddl_sql = pg.lit(rng, pg_type="daterange")._rust.to_ddl_sql()
+    ddl_sql = pgd.lit(rng, pg_type="daterange")._rust.to_ddl_sql()
     assert ddl_sql == "'[-infinity,2025-01-01)'::daterange"
 
 
 async def test_time_24h_and_interval_infinity_boundary_vectors(pg_db: TestDB) -> None:
-    q_time24 = pg.select_expr(pg.cast(pg.lit("24:00:00"), time).alias("t"))
+    q_time24 = pgd.select_expr(pgd.cast(pgd.lit("24:00:00"), time).alias("t"))
     with pytest.raises(ValueError, match="out of Python time range"):
         await pg_db.one(q_time24)
 
     t24_client = json.loads(await pg_db.json_one(q_time24, mode=JsonMode.CLIENT))
     assert t24_client["t"] == "24:00:00.000000"
 
-    q_iv_inf = pg.select_expr(
-        pg.cast(pg.lit("infinity"), pg.Interval).alias("pos"),
-        pg.cast(pg.lit("-infinity"), pg.Interval).alias("neg"),
+    q_iv_inf = pgd.select_expr(
+        pgd.cast(pgd.lit("infinity"), pgd.Interval).alias("pos"),
+        pgd.cast(pgd.lit("-infinity"), pgd.Interval).alias("neg"),
     )
     iv_pos, iv_neg = await pg_db.one(q_iv_inf)
     assert iv_pos is PgInfinity.POSITIVE
     assert iv_neg is PgInfinity.NEGATIVE
 
-    q_iv_rt = pg.select_expr(
-        pg.lit(PgInfinity.POSITIVE, pg_type="interval").alias("pos"),
-        pg.lit(PgInfinity.NEGATIVE, pg_type="interval").alias("neg"),
-        pg.lit([PgInfinity.NEGATIVE, PgInfinity.POSITIVE], pg_type="interval[]").alias("arr"),
+    q_iv_rt = pgd.select_expr(
+        pgd.lit(PgInfinity.POSITIVE, pg_type="interval").alias("pos"),
+        pgd.lit(PgInfinity.NEGATIVE, pg_type="interval").alias("neg"),
+        pgd.lit([PgInfinity.NEGATIVE, PgInfinity.POSITIVE], pg_type="interval[]").alias("arr"),
     )
     rt_pos, rt_neg, rt_arr = await pg_db.one(q_iv_rt)
     assert rt_pos is PgInfinity.POSITIVE
@@ -148,13 +150,13 @@ async def test_time_24h_and_interval_infinity_boundary_vectors(pg_db: TestDB) ->
 
 async def test_pg_lsn_xid8_and_tid_binary_arrays_json_and_validation(pg_db: TestDB) -> None:
     max_u64 = (1 << 64) - 1
-    q = pg.select_expr(
-        pg.lit("16/16B3748", pg_type="pg_lsn").alias("lsn"),
-        pg.lit(max_u64, pg_type="xid8").alias("xid"),
-        pg.lit((42, 7), pg_type="tid").alias("tid"),
-        pg.lit(["0/0", "FFFFFFFF/FFFFFFFF"], pg_type="pg_lsn[]").alias("lsns"),
-        pg.lit([3, max_u64], pg_type="xid8[]").alias("xids"),
-        pg.lit([(0, 1), (4_294_967_295, 65_535)], pg_type="tid[]").alias("tids"),
+    q = pgd.select_expr(
+        pgd.lit("16/16B3748", pg_type="pg_lsn").alias("lsn"),
+        pgd.lit(max_u64, pg_type="xid8").alias("xid"),
+        pgd.lit((42, 7), pg_type="tid").alias("tid"),
+        pgd.lit(["0/0", "FFFFFFFF/FFFFFFFF"], pg_type="pg_lsn[]").alias("lsns"),
+        pgd.lit([3, max_u64], pg_type="xid8[]").alias("xids"),
+        pgd.lit([(0, 1), (4_294_967_295, 65_535)], pg_type="tid[]").alias("tids"),
     )
     lsn, xid, tid, lsns, xids, tids = await pg_db.one(q)
     assert lsn == "16/16B3748"
@@ -182,42 +184,42 @@ async def test_pg_lsn_xid8_and_tid_binary_arrays_json_and_validation(pg_db: Test
     assert server_json["lsns"][1] == "FFFFFFFF/FFFFFFFF"
 
     # DDL literal formatting
-    assert pg.lit(max_u64, pg_type="xid8")._rust.to_ddl_sql() == f"'{max_u64}'::xid8"
-    assert pg.lit("16/16b3748", pg_type="pg_lsn")._rust.to_ddl_sql() == "'16/16B3748'::pg_lsn"
-    assert pg.lit((42, 7), pg_type="tid")._rust.to_ddl_sql() == "'(42,7)'::tid"
+    assert pgd.lit(max_u64, pg_type="xid8")._rust.to_ddl_sql() == f"'{max_u64}'::xid8"
+    assert pgd.lit("16/16b3748", pg_type="pg_lsn")._rust.to_ddl_sql() == "'16/16B3748'::pg_lsn"
+    assert pgd.lit((42, 7), pg_type="tid")._rust.to_ddl_sql() == "'(42,7)'::tid"
 
     # Reject booleans and malformed literals cleanly
     with pytest.raises(TypeError, match="boolean"):
-        pg.lit(True, pg_type="xid8")
+        pgd.lit(True, pg_type="xid8")
     with pytest.raises(TypeError, match="boolean"):
-        pg.lit((True, 1), pg_type="tid")
+        pgd.lit((True, 1), pg_type="tid")
     with pytest.raises(TypeError, match="boolean"):
-        pg.lit((0, False), pg_type="tid")
+        pgd.lit((0, False), pg_type="tid")
     with pytest.raises(ValueError, match="invalid pg_lsn"):
-        pg.lit("not-an-lsn", pg_type="pg_lsn")
+        pgd.lit("not-an-lsn", pg_type="pg_lsn")
     with pytest.raises(TypeError, match="2-tuple"):
-        pg.lit("(0,1)", pg_type="tid")
+        pgd.lit("(0,1)", pg_type="tid")
     with pytest.raises(ValueError, match="2 elements"):
-        pg.lit((0, 1, 2), pg_type="tid")
+        pgd.lit((0, 1, 2), pg_type="tid")
 
     # Python type aliases resolve cleanly and DatumVersionMismatchError subclasses PostgresError
-    assert issubclass(pg.DatumVersionMismatchError, pg.PostgresError)
+    assert issubclass(pgd.DatumVersionMismatchError, pgd.PostgresError)
     from pgdorm.model import Col, resolve_pg_type
 
-    assert resolve_pg_type(pg.Oid8, col_origin=Col).pg_type == "oid8"
-    assert resolve_pg_type(pg.Xid8, col_origin=Col).pg_type == "xid8"
-    assert resolve_pg_type(pg.PgLsn, col_origin=Col).pg_type == "pg_lsn"
-    assert resolve_pg_type(pg.Tid, col_origin=Col).pg_type == "tid"
-    assert resolve_pg_type(list[pg.Tid], col_origin=Col).pg_type == "tid[]"
+    assert resolve_pg_type(pgd.Oid8, col_origin=Col).pg_type == "oid8"
+    assert resolve_pg_type(pgd.Xid8, col_origin=Col).pg_type == "xid8"
+    assert resolve_pg_type(pgd.PgLsn, col_origin=Col).pg_type == "pg_lsn"
+    assert resolve_pg_type(pgd.Tid, col_origin=Col).pg_type == "tid"
+    assert resolve_pg_type(list[pgd.Tid], col_origin=Col).pg_type == "tid[]"
 
 
 @pytest.mark.pg(">=19")
 async def test_pg19_oid8_binary_arrays_json_and_ddl(pg_db: TestDB) -> None:
     max_u64 = (1 << 64) - 1
-    q = pg.select_expr(
-        pg.lit(42, pg_type="oid8").alias("small"),
-        pg.lit(max_u64, pg_type="oid8").alias("big"),
-        pg.lit([0, 42, max_u64], pg_type="oid8[]").alias("arr"),
+    q = pgd.select_expr(
+        pgd.lit(42, pg_type="oid8").alias("small"),
+        pgd.lit(max_u64, pg_type="oid8").alias("big"),
+        pgd.lit([0, 42, max_u64], pg_type="oid8[]").alias("arr"),
     )
     small, big, arr = await pg_db.one(q)
     assert small == 42
@@ -229,7 +231,7 @@ async def test_pg19_oid8_binary_arrays_json_and_ddl(pg_db: TestDB) -> None:
     server_json = json.loads(await pg_db.json_one(q, mode=JsonMode.SERVER))
     assert server_json == {"small": "42", "big": str(max_u64), "arr": ["0", "42", str(max_u64)]}
 
-    assert pg.lit(42, pg_type="oid8")._rust.to_ddl_sql() == "42::oid8"
-    assert pg.lit(max_u64, pg_type="oid8")._rust.to_ddl_sql() == f"'{max_u64}'::oid8"
+    assert pgd.lit(42, pg_type="oid8")._rust.to_ddl_sql() == "42::oid8"
+    assert pgd.lit(max_u64, pg_type="oid8")._rust.to_ddl_sql() == f"'{max_u64}'::oid8"
     with pytest.raises(TypeError, match="boolean"):
-        pg.lit(True, pg_type="oid8")
+        pgd.lit(True, pg_type="oid8")

@@ -40,7 +40,7 @@ A **TypeTable** is a small lookup table generated from a Python `IntEnum`. `crea
 
 <!-- dorm:schema LowerEmail -->
 ```python title="examples/schema/ · LowerEmail"
-class LowerEmail(pg.TypeDecorator[str, str]):
+class LowerEmail(pgd.TypeDecorator[str, str]):
     """Normalize guest email addresses to lowercase before binding and on hydration."""
 
     impl = "text"
@@ -59,12 +59,12 @@ class LowerEmail(pg.TypeDecorator[str, str]):
 
 <!-- dorm:code column_types_and_ddl#inspect_type_table_and_codecs -->
 ```python title="examples/column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="24 26 31 36"
-async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
+async def inspect_type_table_and_codecs(pool: pgd.Pool) -> None:
     # create_all seeds every TypeTable idempotently; LowerEmail normalizes addresses on bind & read.
     async with pool.pipeline() as pipe:
-        h_species = pipe.add(pg.select(SpeciesType).order_by(SpeciesType.pk.asc()))
+        h_species = pipe.add(pgd.select(SpeciesType).order_by(SpeciesType.pk.asc()))
         h_bram = pipe.add(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(
                 Guest(
                     email="  Bram.Tundra@Pleistocene.ORG ",
@@ -92,7 +92,7 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # => prefs: reinforced=True, mud_bath=True, pillow=glacier-foam
 
     # Lookup works with any casing because LowerEmail transforms filter parameters too.
-    looked_up = await pool.one(pg.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG"))
+    looked_up = await pool.one(pgd.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG"))
     print(f"case-insensitive email hit: {looked_up.guest_id == bram.guest_id}")
     # => case-insensitive email hit: True
 ```
@@ -109,28 +109,28 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
 
 ## 3. Arrays and a partial index for the mud-spa search
 
-Room 302 is closed for floor reinforcement. The `Room` table declares an unnamed **partial index** (`pg.Index(cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false())`) that only covers rooms in service, plus a `TEXT[]` column of amenities:
+Room 302 is closed for floor reinforcement. The `Room` table declares an unnamed **partial index** (`pgd.Index(cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false())`) that only covers rooms in service, plus a `TEXT[]` column of amenities:
 
 <!-- dorm:schema Room -->
 ```python title="examples/schema/ · Room"
 class Room(OpsTable):
-    room_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    room_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
     number: Col[Code]
-    floor: Col[pg.Int2]
+    floor: Col[pgd.Int2]
     room_category_type_id: Col[RoomCategory]
-    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
-    max_guests: Col[pg.Int2]
-    amenities: Col[list[str]] = pg.col(default_factory=list)
-    out_of_service: Col[bool] = pg.col(default=False)
+    max_weight_kg: Col[pgd.Int4] = pgd.col(default=6_000)
+    max_guests: Col[pgd.Int2]
+    amenities: Col[list[str]] = pgd.col(default_factory=list)
+    out_of_service: Col[bool] = pgd.col(default=False)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
         return (
-            pg.Check(cls.max_weight_kg >= 500),
-            pg.Check(cls.max_guests.between(1, 8)),
-            pg.Unique(cls.dormitory_id, cls.number),
-            pg.Index(
+            pgd.Check(cls.max_weight_kg >= 500),
+            pgd.Check(cls.max_guests.between(1, 8)),
+            pgd.Unique(cls.dormitory_id, cls.number),
+            pgd.Index(
                 cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
             ),
         )
@@ -139,9 +139,9 @@ class Room(OpsTable):
 
 <!-- dorm:code column_types_and_ddl#query_arrays_and_partial_index -->
 ```python title="examples/column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66 72 90"
-async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
+async def query_arrays_and_partial_index(pool: pgd.Pool) -> None:
     dorm = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS",
@@ -156,7 +156,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
         .returning(Dormitory)
     )
     rooms = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Room,
             [
                 Room(
@@ -193,7 +193,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
 
     # Filter matches the partial index (`out_of_service IS FALSE`) + array containment (@>).
     open_penthouses = (
-        pg.select(Room)
+        pgd.select(Room)
         .where(
             (Room.dormitory_id == dorm.dormitory_id)
             & (Room.room_category_type_id == RoomCategory.PENTHOUSE)
@@ -207,7 +207,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     # => available mud-spa penthouses: ['301']
 
     partial_idx = next(i.name for i in Room.__pg_resolved_indexes__ if i.where_sql is not None)
-    plan = await pool.explain(open_penthouses, pg.ExplainOptions(disable_seqscan=True))
+    plan = await pool.explain(open_penthouses, pgd.ExplainOptions(disable_seqscan=True))
     plan.assert_uses_index(partial_idx)
     print(f"planner used partial index: {partial_idx in plan.summary()}")
     # => planner used partial index: True
@@ -215,7 +215,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     # Ephemeral UNLOGGED cache table skips WAL overhead for rebuildable availability lookups.
     async with pool.pipeline() as pipe:
         pipe.add(
-            pg.insert(RoomAvailability).values(
+            pgd.insert(RoomAvailability).values(
                 RoomAvailability(
                     room_id=rooms[0].room_id,
                     available_on=date(2026, 7, 1),
@@ -224,7 +224,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
             )
         )
         h_cached = pipe.add(
-            pg.select(RoomAvailability).where(RoomAvailability.room_id == rooms[0].room_id)
+            pgd.select(RoomAvailability).where(RoomAvailability.room_id == rooms[0].room_id)
         )
     cached = h_cached.one()
     print(f"unlogged cache hit: available={cached.is_available}")
@@ -236,31 +236,31 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
 
 - `Room.amenities.contains(["mud_spa"])` compiles to PostgreSQL's array containment operator `@>`.
 - `Room.out_of_service.is_false()` matches the partial index's `WHERE` clause, so the planner can use the small index that skips broken rooms.
-- `pool.explain(..., pg.ExplainOptions(disable_seqscan=True))` asks PostgreSQL for its plan, and `plan.assert_uses_index(...)` turns "is my index used?" into an assertion your tests can run.
+- `pool.explain(..., pgd.ExplainOptions(disable_seqscan=True))` asks PostgreSQL for its plan, and `plan.assert_uses_index(...)` turns "is my index used?" into an assertion your tests can run.
 
 > [!TIP]
 > **🦛 Otis's basement: why integer lookup keys instead of PostgreSQL enums?**
 >
 > PostgreSQL has native `ENUM` types, but adding or renaming a value is a schema migration, and other tables can't hold extra columns about each value. A TypeTable is a plain table: it can carry descriptions or sort orders, it's joined like any other table, and pgdorm keeps it in sync with your `IntEnum` every time `create_all()` runs. TypeTable keys default to `INTEGER`; regular entity keys default to `BIGINT` identities.
 
-## 4. Extension & custom PostgreSQL types (`pg.CustomType`)
+## 4. Extension & custom PostgreSQL types (`pgd.CustomType`)
 
-When your schema uses a PostgreSQL extension type (`citext`, `ltree`, `vector(384)`, or a custom `DOMAIN`), wrap the Python carrier type in `Annotated[..., pg.CustomType(pg_type="<pg_type>")]`:
+When your schema uses a PostgreSQL extension type (`citext`, `ltree`, `vector(384)`, or a custom `DOMAIN`), wrap the Python carrier type in `Annotated[..., pgd.CustomType(pg_type="<pg_type>")]`:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story04_custom_type -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · story04_custom_type"
-type CaseInsensitiveEmail = Annotated[str, pg.CustomType(pg_type="citext")]
-type WingPath = Annotated[str, pg.CustomType(pg_type="ltree")]
+type CaseInsensitiveEmail = Annotated[str, pgd.CustomType(pg_type="citext")]
+type WingPath = Annotated[str, pgd.CustomType(pg_type="ltree")]
 
 
-class DirectoryEntry(pg.Table, schema="public"):
-    directory_entry_id: pg.Col[int] = pg.pk()
-    email: pg.Col[CaseInsensitiveEmail] = pg.col(unique=True)
-    wing_path: pg.Col[WingPath] = pg.col()
+class DirectoryEntry(pgd.Table, schema="public"):
+    directory_entry_id: pgd.Col[int] = pgd.pk()
+    email: pgd.Col[CaseInsensitiveEmail] = pgd.col(unique=True)
+    wing_path: pgd.Col[WingPath] = pgd.col()
 ```
 <!-- /dorm:test-code -->
 
-Pair custom extension types with `pgm.CreateExtension(name="citext")` / `pgm.CreateExtension(name="ltree")` in your migration so fresh databases install the extension before creating the table (see [Renovations Chapter 6 — Extensions](../migrations/06_advanced_pg_evolution.md)).
+Pair custom extension types with `pgdm.CreateExtension(name="citext")` / `pgdm.CreateExtension(name="ltree")` in your migration so fresh databases install the extension before creating the table (see [Renovations Chapter 6 — Extensions](../migrations/06_advanced_pg_evolution.md)).
 
 ## What PostgreSQL actually received
 
@@ -489,7 +489,7 @@ WHERE room_id = $1;
 <!-- /dorm:dives -->
 
 > [!NOTE]
-> **Also in `pgdorm`:** Declare `ForeignKey(..., defer=pg.enums.DeferMode.DEFERRED)` for cyclic/deferred constraints and typed `TsVector` columns for full-text search — see the [Models & Types Reference](../reference/models-and-types.md).
+> **Also in `pgdorm`:** Declare `ForeignKey(..., defer=pgd.enums.DeferMode.DEFERRED)` for cyclic/deferred constraints and typed `TsVector` columns for full-text search — see the [Models & Types Reference](../reference/models-and-types.md).
 
 > [!NOTE]
 > **📝 Sticky note from Management**

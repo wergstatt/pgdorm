@@ -93,16 +93,16 @@ def write_fixture_repo(root: Path) -> None:
     app_dir = root / "python" / "app"
     app_dir.mkdir(parents=True)
     (app_dir / "schema.py").write_text(
-        "import pgdorm as pg\n\nclass Widget(pg.Table):\n    widget_id: int\n",
+        "import pgdorm as pgd\n\nclass Widget(pgd.Table):\n    widget_id: int\n",
         encoding="utf-8",
     )
     (app_dir / "service.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from app.schema import Widget\n"
         "from pgdorm import RustPool\n\n"
         "def run_query():\n"
         "    pool = RustPool()\n"
-        "    pg.select(Widget)\n"
+        "    pgd.select(Widget)\n"
         "    return pool.execute()\n\n"
         "def ping_a():\n"
         "    return ping_b()\n\n"
@@ -130,6 +130,6 @@ def write_fixture_repo(root: Path) -> None:
     (docs_dir / "guide.md").write_text(
         "# Pool Guide\n\n"
         "<!-- dorm:test-code tests/unit/test_service.py#test_run -->\n\n"
-        "Uses `pg.RustPool` and `Widget`.\n",
+        "Uses `pgd.RustPool` and `Widget`.\n",
         encoding="utf-8",
     )

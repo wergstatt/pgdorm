@@ -1,6 +1,6 @@
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Guest, Room, RoomAvailability
 
@@ -13,7 +13,7 @@ async def test_unlogged_table_introspection_live_pg18(dorm_db: TestDB) -> None:
     assert schema is not None
     await pool.create_all(RoomAvailability)
 
-    snap = await pgm.introspect_schema(pool, schema)
+    snap = await pgdm.introspect_schema(pool, schema)
     assert snap.tables["room_availability"].unlogged is True
     assert snap.tables["room"].unlogged is False
 
@@ -25,32 +25,32 @@ async def test_non_btree_and_expression_index_live_pg18(dorm_db: TestDB) -> None
     assert ops_schema is not None
     assert desk_schema is not None
 
-    gin_idx = pgm.IndexSnapshot(
+    gin_idx = pgdm.IndexSnapshot(
         name="ix_room_amenities_gin",
         columns=("amenities",),
         using="gin",
     )
-    expr_idx = pgm.IndexSnapshot(
+    expr_idx = pgdm.IndexSnapshot(
         name="ix_guest_lower_email",
         columns=("expr_lower_email",),
         using="btree",
         exprs=("lower(email)",),
     )
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pool,
-        pgm.CreateIndex(table="room", index=gin_idx),
+        pgdm.CreateIndex(table="room", index=gin_idx),
         schema=ops_schema,
         online=False,
     )
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pool,
-        pgm.CreateIndex(table="guest", index=expr_idx),
+        pgdm.CreateIndex(table="guest", index=expr_idx),
         schema=desk_schema,
         online=False,
     )
 
-    ops_snap = await pgm.introspect_schema(pool, ops_schema)
-    desk_snap = await pgm.introspect_schema(pool, desk_schema)
+    ops_snap = await pgdm.introspect_schema(pool, ops_schema)
+    desk_snap = await pgdm.introspect_schema(pool, desk_schema)
     assert {i.name: i for i in ops_snap.tables["room"].indexes}[
         "ix_room_amenities_gin"
     ].using == "gin"

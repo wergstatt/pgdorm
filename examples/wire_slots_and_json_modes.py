@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import (
     ACT1_TABLES,
@@ -26,11 +26,11 @@ class GuestBadgeRow:
     peanut_points: int
 
 
-async def slot_hydration_and_compact_models(pool: pg.Pool) -> None:
+async def slot_hydration_and_compact_models(pool: pgd.Pool) -> None:
     # Direct Slot Hydration + narrow __slots__ DTO projection pipelined together in 1 RTT.
     async with pool.trace() as tr_slots, pool.pipeline() as pipe:
-        h_guests = pipe.add(pg.select(Guest).order_by(Guest.guest_id.asc()))
-        h_badges = pipe.add(pg.select(Guest).order_by(Guest.guest_id.asc()).into(GuestBadgeRow))
+        h_guests = pipe.add(pgd.select(Guest).order_by(Guest.guest_id.asc()))
+        h_badges = pipe.add(pgd.select(Guest).order_by(Guest.guest_id.asc()).into(GuestBadgeRow))
     guests = h_guests.all()
     badges = h_badges.all()
     has_dict = any(hasattr(g, "__dict__") for g in guests)
@@ -40,20 +40,20 @@ async def slot_hydration_and_compact_models(pool: pg.Pool) -> None:
     # => dto (1 RTT): 5 rows x 3 cols
 
 
-async def client_vs_server_json_modes(pool: pg.Pool) -> None:
+async def client_vs_server_json_modes(pool: pgd.Pool) -> None:
     q = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .columns(GuestReview.title, GuestReview.score)
         .order_by(GuestReview.guest_review_id.asc())
     )
 
     # Wire JSON Transcoding (JsonMode.CLIENT, default): compact binary wire, exact string Decimal.
     async with pool.trace() as tr_client:
-        client_bytes = await pool.json(q, mode=pg.enums.JsonMode.CLIENT)
+        client_bytes = await pool.json(q, mode=pgd.enums.JsonMode.CLIENT)
 
     # Server JSON Aggregation (JsonMode.SERVER): PG emits COALESCE(json_agg(row_to_json(..)), '[]').
     async with pool.trace() as tr_server:
-        server_bytes = await pool.json(q, mode=pg.enums.JsonMode.SERVER)
+        server_bytes = await pool.json(q, mode=pgd.enums.JsonMode.SERVER)
 
     client_first = json.loads(client_bytes)[0]
     server_first = json.loads(server_bytes)[0]
@@ -64,29 +64,29 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
     # => client (1 RTT, score='95.00') vs server (1 RTT, score=95.0)
 
 
-async def concierge_search_and_archival(pool: pg.Pool) -> None:
+async def concierge_search_and_archival(pool: pgd.Pool) -> None:
     # 1. Full-text search + relational featured filter in 1 RTT.
-    query_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
-    body_vec = pg.to_tsvector(GuestReview.body, config="english")
+    query_ts = pgd.websearch_to_tsquery("mud spa OR peanuts", config="english")
+    body_vec = pgd.to_tsvector(GuestReview.body, config="english")
     async with pool.trace() as tr_search:
         matches = await pool.all(
-            pg.select(GuestReview)
-            .columns(GuestReview.title, pg.ts_rank(body_vec, query_ts).alias("rank"))
+            pgd.select(GuestReview)
+            .columns(GuestReview.title, pgd.ts_rank(body_vec, query_ts).alias("rank"))
             .where(body_vec.ts_match(query_ts) & GuestReview.featured.is_true())
-            .order_by(pg.ts_rank(body_vec, query_ts).desc())
+            .order_by(pgd.ts_rank(body_vec, query_ts).desc())
         )
     print(f"search ({tr_search.rtts} RTT): {[title for title, _rank in matches]}")
     # => search (1 RTT): ['VIP Mud Spa Request']
 
     # 2. 1-RTT archival via INSERT ... SELECT.
     src = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .columns(GuestReview.guest_id, GuestReview.title, GuestReview.score)
         .where(GuestReview.score >= Decimal("80.00"))
     )
     async with pool.trace() as tr_arch:
         archived = await pool.all(
-            pg.insert(GuestReviewArchive)
+            pgd.insert(GuestReviewArchive)
             .from_select(
                 src,
                 columns=(
@@ -101,11 +101,11 @@ async def concierge_search_and_archival(pool: pg.Pool) -> None:
     # => archived (1 RTT): [('VIP Mud Spa Request',)]
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT1_TABLES, GuestReview, GuestReviewArchive)
     await seed_lisbon_dorm(pool)
     jumbo, pip = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(
@@ -127,7 +127,7 @@ async def setup(pool: pg.Pool) -> None:
         ).returning(Guest)
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             GuestReview,
             [
                 GuestReview(
@@ -149,14 +149,14 @@ async def setup(pool: pg.Pool) -> None:
     )
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await slot_hydration_and_compact_models(pool)
     await client_vs_server_json_modes(pool)
     await concierge_search_and_archival(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

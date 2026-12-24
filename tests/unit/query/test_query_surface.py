@@ -6,7 +6,7 @@ from typing import Annotated, Any, NamedTuple
 import pytest
 from pydantic import BaseModel
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.model import CustomType
 from pgdorm.query import StageOptions
@@ -35,21 +35,21 @@ from tests.test_support.dorm import (
 )
 
 
-class FilteredAccount(pg.Table, schema="public"):
-    filtered_account_id: pg.Col[int] = pg.pk()
-    name: pg.Col[str] = pg.col()
-    active: pg.Col[bool] = pg.col(default=True)
-    badge: pg.Col[Annotated[str, CustomType(pg_type="citext")]] = pg.col(default="std")
-    created_at: pg.Col[datetime] = pg.col(default=pg.now())
+class FilteredAccount(pgd.Table, schema="public"):
+    filtered_account_id: pgd.Col[int] = pgd.pk()
+    name: pgd.Col[str] = pgd.col()
+    active: pgd.Col[bool] = pgd.col(default=True)
+    badge: pgd.Col[Annotated[str, CustomType(pg_type="citext")]] = pgd.col(default="std")
+    created_at: pgd.Col[datetime] = pgd.col(default=pgd.now())
 
     @classmethod
-    def __default_filter__(cls) -> pg.Expr[bool]:
+    def __default_filter__(cls) -> pgd.Expr[bool]:
         return cls.active.is_true()
 
 
-class StageDel(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
-    email: pg.Col[str] = pg.col()
-    first_name: pg.Col[str] = pg.col()
+class StageDel(pgd.Table, temp=pgd.enums.OnCommit.DELETE_ROWS):
+    email: pgd.Col[str] = pgd.col()
+    first_name: pgd.Col[str] = pgd.col()
 
 
 @dataclass
@@ -76,30 +76,30 @@ class BadSummaryDC:
 def test_agg_windows_grouping_and_select_clauses() -> None:
     expr_amt = Charge.quantity + 1
     q = (
-        pg.select(Charge)
+        pgd.select(Charge)
         .columns(
             Charge.booking_id,
-            pg.count(Charge.charge_id, distinct=True).alias("cnt"),
-            pg.avg(Charge.unit_price).alias("avg_amt"),
-            pg.grouping(Charge.booking_id).alias("grp"),
-            pg.row_number()
+            pgd.count(Charge.charge_id, distinct=True).alias("cnt"),
+            pgd.avg(Charge.unit_price).alias("avg_amt"),
+            pgd.grouping(Charge.booking_id).alias("grp"),
+            pgd.row_number()
             .over(partition_by=(Charge.booking_id,), order_by=(Charge.charge_id.asc(),))
             .alias("rn"),
-            pg.rank().over(order_by=(Charge.unit_price.desc(),)).alias("rk"),
-            pg.dense_rank().over(order_by=(Charge.unit_price.desc(),)).alias("drk"),
-            pg.lag(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lag0"),
-            pg.lag(Charge.quantity, 2, 0).over(order_by=(Charge.charge_id.asc(),)).alias("lag2"),
-            pg.lead(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lead0"),
-            pg.lead(Charge.quantity, default=0)
+            pgd.rank().over(order_by=(Charge.unit_price.desc(),)).alias("rk"),
+            pgd.dense_rank().over(order_by=(Charge.unit_price.desc(),)).alias("drk"),
+            pgd.lag(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lag0"),
+            pgd.lag(Charge.quantity, 2, 0).over(order_by=(Charge.charge_id.asc(),)).alias("lag2"),
+            pgd.lead(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lead0"),
+            pgd.lead(Charge.quantity, default=0)
             .over(order_by=(Charge.charge_id.asc(),))
             .alias("lead1"),
-            pg.first_value(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("fv"),
-            pg.last_value(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lv"),
+            pgd.first_value(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("fv"),
+            pgd.last_value(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lv"),
         )
         .group_by(
             Charge.booking_id,
             expr_amt,
-            pg.rollup(Charge.booking_id, expr_amt),
+            pgd.rollup(Charge.booking_id, expr_amt),
         )
         .order_by(Charge.booking_id.asc())
         .limit(10)
@@ -111,36 +111,36 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
     assert "/* op:analytics.summary */" in compiled.sql
 
     for locked in (
-        pg.select(Guest).for_update(of=(Guest,), nowait=True),
-        pg.select(Guest).for_no_key_update(skip_locked=True),
-        pg.select(Guest).for_share(),
-        pg.select(Guest).for_key_share(nowait=True),
+        pgd.select(Guest).for_update(of=(Guest,), nowait=True),
+        pgd.select(Guest).for_no_key_update(skip_locked=True),
+        pgd.select(Guest).for_share(),
+        pgd.select(Guest).for_key_share(nowait=True),
     ):
         assert "FOR " in compile_statement(locked).sql
 
-    with pytest.raises(pg.QueryBuildError, match="nowait=True and skip_locked=True"):
-        pg.select(Guest).for_update(nowait=True, skip_locked=True)
+    with pytest.raises(pgd.QueryBuildError, match="nowait=True and skip_locked=True"):
+        pgd.select(Guest).for_update(nowait=True, skip_locked=True)
     with pytest.raises(ValueError, match="positive finite duration"):
-        pg.select(Guest).timeout(0)
+        pgd.select(Guest).timeout(0)
     with pytest.raises(ValueError, match="positive finite duration"):
-        pg.select(Guest).timeout(float("inf"))
-    with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
-        pg.select(FilteredAccount).unfiltered(reason="   ")
-    with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
-        pg.select(Guest).allow_seq_scan(reason="  ")
+        pgd.select(Guest).timeout(float("inf"))
+    with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+        pgd.select(FilteredAccount).unfiltered(reason="   ")
+    with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+        pgd.select(Guest).allow_seq_scan(reason="  ")
 
-    q_seq = pg.select(Guest).join(GuestReviewArchive).allow_seq_scan(reason="batch")
+    q_seq = pgd.select(Guest).join(GuestReviewArchive).allow_seq_scan(reason="batch")
     assert "JOIN" in compile_statement(q_seq).sql
 
-    with pytest.raises(pg.JoinLintError, match="booking\\(primary_guest_id\\) -> guest"):
-        pg.select(Booking).join(BookingGuest).join(Guest)
+    with pytest.raises(pgd.JoinLintError, match="booking\\(primary_guest_id\\) -> guest"):
+        pgd.select(Booking).join(BookingGuest).join(Guest)
 
-    fixture_q = pg.select(Bath).join(RoomFixture)
+    fixture_q = pgd.select(Bath).join(RoomFixture)
     assert "JOIN" in compile_statement(fixture_q).sql
-    assert "xmin" in compile_statement(pg.select(FrontDeskNote)).sql
+    assert "xmin" in compile_statement(pgd.select(FrontDeskNote)).sql
     assert (
         compile_statement(
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(BookingGuest)
             .join(Guest, via=BookingGuest.guest_id)
             .columns(Booking.booking_id, Guest.email)
@@ -148,11 +148,12 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
         is not None
     )
     assert (
-        compile_statement(pg.select(FilteredAccount).columns(FilteredAccount.badge)).sql is not None
+        compile_statement(pgd.select(FilteredAccount).columns(FilteredAccount.badge)).sql
+        is not None
     )
-    assert compile_statement(pg.select(FilteredAccount).unfiltered(reason="audit")).sql is not None
+    assert compile_statement(pgd.select(FilteredAccount).unfiltered(reason="audit")).sql is not None
     asof_filtered = compile_statement(
-        pg.select(Guest)
+        pgd.select(Guest)
         .asof_join(
             FilteredAccount,
             on_at=(Guest.created_at, FilteredAccount.created_at),
@@ -161,7 +162,7 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
     ).sql
     assert "filtered_account.active IS TRUE" in asof_filtered
     asof_unfiltered = compile_statement(
-        pg.select(Guest)
+        pgd.select(Guest)
         .asof_join(
             FilteredAccount,
             on_at=(Guest.created_at, FilteredAccount.created_at),
@@ -171,7 +172,7 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
     ).sql
     assert "filtered_account.active IS TRUE" not in asof_unfiltered
     knn_unfiltered = compile_statement(
-        pg.select(Guest)
+        pgd.select(Guest)
         .knn_join(
             FilteredAccount,
             on_at=(Guest.created_at, FilteredAccount.created_at),
@@ -184,9 +185,9 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
 
 
 def test_into_row_models_set_ops_ctes_and_lateral() -> None:
-    q_dc = pg.select(Guest).into(GuestSummaryDC)
-    q_nt = pg.select(Guest).into(GuestSummaryNT)
-    q_bm = pg.select(Guest).columns(Guest.guest_id, Guest.email).into(GuestSummaryBM)
+    q_dc = pgd.select(Guest).into(GuestSummaryDC)
+    q_nt = pgd.select(Guest).into(GuestSummaryNT)
+    q_bm = pgd.select(Guest).columns(Guest.guest_id, Guest.email).into(GuestSummaryBM)
     for q_m, m_cls in ((q_dc, GuestSummaryDC), (q_nt, GuestSummaryNT), (q_bm, GuestSummaryBM)):
         m_plan = getattr(hydration_target(q_m), "__pg_into_plan__", None)
         assert m_plan == (
@@ -203,24 +204,24 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
                 ),
             },
         )
-    assert hydration_target(pg.select(Guest)) is Guest
-    assert hydration_target(pg.select(Guest).columns(Guest.first_name)) is None
+    assert hydration_target(pgd.select(Guest)) is Guest
+    assert hydration_target(pgd.select(Guest).columns(Guest.first_name)) is None
     assert getattr(
-        hydration_target(pg.select(Guest).columns(Guest.email)), "__pg_tuple_post__", None
+        hydration_target(pgd.select(Guest).columns(Guest.email)), "__pg_tuple_post__", None
     ) == ((None, Guest.email.type_decorator, False, False, None, "guest.email"),)
 
     with pytest.raises(TypeError, match=r"is a pg\.Table"):
-        pg.select(Guest).into(Guest)
+        pgd.select(Guest).into(Guest)
     with pytest.raises(TypeError, match="requires a @dataclass"):
-        pg.select(Guest).into(dict)
-    with pytest.raises(pg.QueryBuildError, match="do not exist on Guest"):
-        pg.select(Guest).into(BadSummaryDC)
+        pgd.select(Guest).into(dict)
+    with pytest.raises(pgd.QueryBuildError, match="do not exist on Guest"):
+        pgd.select(Guest).into(BadSummaryDC)
 
-    s1 = pg.select(Guest).where(Guest.guest_id == 1)
-    s2 = pg.select(Guest).where(Guest.guest_id == 2)
-    s_cols: Any = pg.select(Guest).columns(Guest.email)
+    s1 = pgd.select(Guest).where(Guest.guest_id == 1)
+    s2 = pgd.select(Guest).where(Guest.guest_id == 2)
+    s_cols: Any = pgd.select(Guest).columns(Guest.email)
     u = (
-        pg.union(s1, s2)
+        pgd.union(s1, s2)
         .union(s1)
         .union_all(s1)
         .intersect(s2)
@@ -229,8 +230,8 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
         .except_all(s2)
     )
     chained = s1.union(s2).union_all(s1).intersect(s2).intersect_all(s1).except_(s2).except_all(s1)
-    assert "INTERSECT ALL" in compile_statement(pg.intersect_all(s1, s2)).sql
-    assert "EXCEPT ALL" in compile_statement(pg.except_all(s1, s2)).sql
+    assert "INTERSECT ALL" in compile_statement(pgd.intersect_all(s1, s2)).sql
+    assert "EXCEPT ALL" in compile_statement(pgd.except_all(s1, s2)).sql
     assert "INTERSECT ALL" in compile_statement(chained).sql
     assert "EXCEPT ALL" in compile_statement(chained).sql
     assert hydration_target(chained) is Guest
@@ -239,10 +240,10 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     assert "INTERSECT ALL" in compile_statement(s1.intersect_all(s2)).sql
     assert "EXCEPT" in compile_statement(s1.except_(s2)).sql
     assert "EXCEPT ALL" in compile_statement(s1.except_all(s2)).sql
-    u2 = pg.union_all(s1, s2).order_by(Guest.guest_id.asc()).limit(5).tag("ops.u")
+    u2 = pgd.union_all(s1, s2).order_by(Guest.guest_id.asc()).limit(5).tag("ops.u")
     assert hydration_target(u) is Guest
     assert getattr(
-        hydration_target(pg.intersect(s1, s2).into(GuestSummaryDC)), "__pg_into_plan__", None
+        hydration_target(pgd.intersect(s1, s2).into(GuestSummaryDC)), "__pg_into_plan__", None
     ) == (
         GuestSummaryDC,
         {
@@ -257,28 +258,30 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
             ),
         },
     )
-    assert hydration_target(pg.except_(s1, s_cols)) is None
+    assert hydration_target(pgd.except_(s1, s_cols)) is None
     assert "UNION" in compile_statement(u).sql
     assert "LIMIT" in compile_statement(u2).sql
 
     from pgdorm.query import CycleClause, SearchClause
 
-    base_cte = pg.cte("base_c", s1)
-    rec = pg.recursive_cte(
+    base_cte = pgd.cte("base_c", s1)
+    rec = pgd.recursive_cte(
         "walk",
-        pg.select(Region).columns(Region.region_id),
+        pgd.select(Region).columns(Region.region_id),
         lambda ref: (
-            pg.select(Region)
+            pgd.select(Region)
             .join_cte(ref, Region.parent_region_id, ref[Region.region_id])
             .columns(Region.region_id)
         ),
         columns=("region_id",),
         search=SearchClause(
-            order=pg.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_seq"
+            order=pgd.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_seq"
         ),
         cycle=CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path"),
     )
-    wq = pg.with_(base_cte, rec, query=pg.select(rec).columns(rec[Region.region_id])).tag("ops.cte")
+    wq = pgd.with_(base_cte, rec, query=pgd.select(rec).columns(rec[Region.region_id])).tag(
+        "ops.cte"
+    )
     assert "WITH RECURSIVE" in compile_statement(wq).sql
     assert "SEARCH DEPTH FIRST" in compile_statement(wq).sql
     assert "CYCLE" in compile_statement(wq).sql
@@ -286,30 +289,30 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     wq_into_plan = getattr(hydration_target(wq.into(GuestSummaryDC)), "__pg_into_plan__", None)
     assert wq_into_plan is not None
     assert wq_into_plan[0] is GuestSummaryDC
-    assert hydration_target(pg.with_(base_cte, query=s1)) is Guest
+    assert hydration_target(pgd.with_(base_cte, query=s1)) is Guest
 
-    dml_query = pg.delete(Guest).where(Guest.guest_id == 1)
-    wwq = pg.with_(base_cte, query=dml_query)
+    dml_query = pgd.delete(Guest).where(Guest.guest_id == 1)
+    wwq = pgd.with_(base_cte, query=dml_query)
     assert isinstance(wwq, pgt.WriteWithQuery)
     assert not isinstance(wwq, pgt.ReadQuery)
     assert "DELETE FROM" in compile_statement(wwq).sql
 
     with pytest.raises(ValueError, match="non-empty reason"):
-        pg.select(Booking).unfiltered(reason=" ")
+        pgd.select(Booking).unfiltered(reason=" ")
 
 
 def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     ins_curr = (
-        pg.insert(Charge)
+        pgd.insert(Charge)
         .values(
             Charge(
-                booking_id=pg.currval(Booking.booking_id),
+                booking_id=pgd.currval(Booking.booking_id),
                 charge_kind_type_id=ChargeKindType.NIGHTLY_RATE,
                 description="Night",
                 unit_price=Decimal("10.00"),
             )
         )
-        .on_conflict_do_select(Charge.charge_id, for_lock=pg.enums.RowLockMode.UPDATE)
+        .on_conflict_do_select(Charge.charge_id, for_lock=pgd.enums.RowLockMode.UPDATE)
         .returning(Charge)
         .tag("ops.ins")
     )
@@ -326,23 +329,23 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     )
     assert charge_plan is not None
     assert charge_plan[0] is ChargeSummaryDC
-    with pytest.raises(pg.QueryBuildError, match="do not exist on Charge"):
+    with pytest.raises(pgd.QueryBuildError, match="do not exist on Charge"):
         ins_curr.into(GuestSummaryDC)
 
     ins_note = (
-        pg.insert(FrontDeskNote)
+        pgd.insert(FrontDeskNote)
         .values(FrontDeskNote(dormitory_id=1, message="Hi"))
         .returning(FrontDeskNote)
     )
     assert "xmin" in compile_statement(ins_note).sql
     ins_badge = (
-        pg.insert(FilteredAccount)
+        pgd.insert(FilteredAccount)
         .values(FilteredAccount(name="Ada"))
         .returning(FilteredAccount.badge)
     )
     assert compile_statement(ins_badge).sql is not None
 
-    im = pg.insert_many(
+    im = pgd.insert_many(
         FilteredAccount,
         [
             FilteredAccount(name="A"),
@@ -351,39 +354,41 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     )
     assert "unnest(" in compile_statement(im).sql
 
-    p_name = pg.param("nm", str)
+    p_name = pgd.param("nm", str)
     upd = (
-        pg.update(FilteredAccount)
-        .set(name=p_name, badge=FilteredAccount.name, active=pg.UNSET)
+        pgd.update(FilteredAccount)
+        .set(name=p_name, badge=FilteredAccount.name, active=pgd.UNSET)
         .where(FilteredAccount.filtered_account_id == 1)
         .unfiltered(reason="admin")
-        .returning(pg.old(FilteredAccount.name), pg.new(FilteredAccount.name))
+        .returning(pgd.old(FilteredAccount.name), pgd.new(FilteredAccount.name))
     )
     assert "RETURNING" in compile_statement(upd).sql
     assert hydration_target(upd) is None
-    assert hydration_target(pg.update(Guest).set(first_name="x").where(Guest.guest_id == 1)) is None
+    assert (
+        hydration_target(pgd.update(Guest).set(first_name="x").where(Guest.guest_id == 1)) is None
+    )
 
     upd_patch = (
-        pg.update(Guest).patch(pg.Patch(Guest, first_name="patched")).where(Guest.guest_id == 1)
+        pgd.update(Guest).patch(pgd.Patch(Guest, first_name="patched")).where(Guest.guest_id == 1)
     )
     assert "UPDATE" in compile_statement(upd_patch).sql
 
-    with pytest.raises(pg.QueryBuildError, match="Unknown columns"):
-        pg.update(Guest).set(no_such_col=1)
-    with pytest.raises(pg.QueryBuildError, match="generated column"):
-        pg.update(Guest).set(full_name="X")
-    with pytest.raises(pg.QueryBuildError, match="empty Patch"):
-        pg.update(Guest).patch(pg.Patch(Guest))
-    with pytest.raises(pg.UnsafeDmlError):
-        compile_statement(pg.update(Guest).set(first_name="x"))
-    with pytest.raises(pg.UnsafeDmlError):
-        compile_statement(pg.delete(Guest))
-    with pytest.raises(pg.UnsafeDmlError):
-        pg.merge(DoorEventDefault)
+    with pytest.raises(pgd.QueryBuildError, match="Unknown columns"):
+        pgd.update(Guest).set(no_such_col=1)
+    with pytest.raises(pgd.QueryBuildError, match="generated column"):
+        pgd.update(Guest).set(full_name="X")
+    with pytest.raises(pgd.QueryBuildError, match="empty Patch"):
+        pgd.update(Guest).patch(pgd.Patch(Guest))
+    with pytest.raises(pgd.UnsafeDmlError):
+        compile_statement(pgd.update(Guest).set(first_name="x"))
+    with pytest.raises(pgd.UnsafeDmlError):
+        compile_statement(pgd.delete(Guest))
+    with pytest.raises(pgd.UnsafeDmlError):
+        pgd.merge(DoorEventDefault)
 
     assert (
         compile_statement(
-            pg.update(Bath)
+            pgd.update(Bath)
             .set(capacity_liters=600)
             .where(Bath.room_fixture_id == 1)
             .returning(Bath.capacity_liters)
@@ -392,16 +397,16 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     )
 
     m_stmt = (
-        pg.merge(Guest)
-        .using(pg.select(StageGuestFeed))
+        pgd.merge(Guest)
+        .using(pgd.select(StageGuestFeed))
         .on(Guest.email)
         .when_matched_delete()
         .when_not_matched_do_nothing()
-        .returning(pg.merge_action(), Guest.guest_id)
+        .returning(pgd.merge_action(), Guest.guest_id)
     )
     assert "MERGE INTO" in compile_statement(m_stmt).sql
 
-    assert "pg_temp" in compile_statement(pg.select(StageDel)).sql
+    assert "pg_temp" in compile_statement(pgd.select(StageDel)).sql
     batch_del_default = compile_stage_batch(
         StageDel, [StageDel(email="a@herd.org", first_name="Ada")]
     )
@@ -417,7 +422,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         StageGuestFeed,
         [],
         StageOptions(index_on=(StageGuestFeed.email,), analyze=False),
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
     )
     assert len(batch_drop) == 2
     assert (
@@ -426,7 +431,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
                 StageGuestFeed,
                 [],
                 StageOptions(analyze=False),
-                pool_mode=pg.enums.PoolMode.TRANSACTION,
+                pool_mode=pgd.enums.PoolMode.TRANSACTION,
             )
         )
         == 1
@@ -434,16 +439,16 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     with pytest.raises(ValueError, match=r"temp=OnCommit\.\*"):
         compile_stage_batch(Guest, [])
     with pytest.raises(ValueError, match=r"pool_mode=PoolMode\.TRANSACTION"):
-        compile_stage_batch(StageDel, [], pool_mode=pg.enums.PoolMode.TRANSACTION)
+        compile_stage_batch(StageDel, [], pool_mode=pgd.enums.PoolMode.TRANSACTION)
 
     seed_sql, _ = compile_type_table_seed(SpeciesType)
     assert "ON CONFLICT" in seed_sql
     part_ddl = compile_create_partition(
-        DoorEvent, name="door_event_p1", bounds=pg.PartitionBounds.default()
+        DoorEvent, name="door_event_p1", bounds=pgd.PartitionBounds.default()
     )
     assert "PARTITION OF" in part_ddl.sql
 
-    pq_stmt = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
+    pq_stmt = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))
     assert pq_stmt.param_names == ("gid",)
     assert "SELECT" in pq_stmt.sql
     bq_read = pq_stmt.bind(1)
@@ -451,8 +456,8 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     assert "desk.guest" in compile_statement(bq_read, search_path="s1").sql
     assert "desk.guest" in compile_statement(bq_read, search_path="s1").sql  # cache hit
 
-    pq_fn = pg.prepare(
-        lambda gid, nm: pg.update(Guest).set(first_name=nm).where(Guest.guest_id == gid)
+    pq_fn = pgd.prepare(
+        lambda gid, nm: pgd.update(Guest).set(first_name=nm).where(Guest.guest_id == gid)
     )
     bq_write = pq_fn.bind(1, nm="bob")
     assert compile_statement(bq_write).sql.startswith("UPDATE")
@@ -462,7 +467,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     with pytest.raises(TypeError, match="multiple values"):
         pq_stmt.bind(1, gid=2)
     with pytest.raises(TypeError, match="does not support \\*args"):
-        pg.prepare(lambda *_args: pg.select(Guest))
+        pgd.prepare(lambda *_args: pgd.select(Guest))
 
 
 def test_query_internal_bridge_is_disjoint_from_public_query_facade() -> None:

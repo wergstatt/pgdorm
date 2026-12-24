@@ -5,8 +5,8 @@ from datetime import date
 
 from pydantic import BaseModel
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.typing as pgt
 from _seed import seed_lisbon_dorm
 from schema import (
@@ -21,17 +21,17 @@ from schema import (
 SCHEMA = "ex_cookbook_bulk_reconciliation_staging"
 
 
-class ReconciliationBatch(pg.Table, schema="desk"):
-    reconciliation_batch_id: pg.Col[int] = pg.pk()
-    dormitory_id: pg.Col[int] = pg.fk(
-        Dormitory, on_delete=pg.enums.OnDelete.CASCADE, options=pg.FkOptions(enforced=False)
+class ReconciliationBatch(pgd.Table, schema="desk"):
+    reconciliation_batch_id: pgd.Col[int] = pgd.pk()
+    dormitory_id: pgd.Col[int] = pgd.fk(
+        Dormitory, on_delete=pgd.enums.OnDelete.CASCADE, options=pgd.FkOptions(enforced=False)
     )
-    batch_code: pg.Col[str] = pg.col(unique=True)
-    row_count: pg.Col[int] = pg.col(default=0)
+    batch_code: pgd.Col[str] = pgd.col(unique=True)
+    row_count: pgd.Col[int] = pgd.col(default=0)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Check(cls.row_count >= 0, enforced=False),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Check(cls.row_count >= 0, enforced=False),)
 
 
 class ReconciliationDelta(BaseModel):
@@ -41,7 +41,7 @@ class ReconciliationDelta(BaseModel):
     peanut_points: int
 
 
-async def reconcile_guest_feed(pool: pg.Pool) -> int:
+async def reconcile_guest_feed(pool: pgd.Pool) -> int:
     # Build the inbound OTA batch and stage it for 1-RTT MERGE + point clamping.
     feed_rows = [
         StageGuestFeed(
@@ -64,7 +64,7 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 
     # Hydrate MERGE ... RETURNING deltas directly into typed ReconciliationDelta Pydantic models.
     merge_stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(
@@ -73,10 +73,10 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
         )
         .when_not_matched_insert(by_name=True)
         .returning(
-            pg.merge_action(),
+            pgd.merge_action(),
             Guest.email,
-            pg.old(Guest.last_name),
-            pg.new(Guest.peanut_points),
+            pgd.old(Guest.last_name),
+            pgd.new(Guest.peanut_points),
         )
         .into(ReconciliationDelta)
         .tag("cookbook.reconcile_guest_feed")
@@ -84,8 +84,8 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 
     # Clamp all guest peanut_points to [0, 1000] with least/greatest in the same 1-RTT pipeline.
     clamp_stmt = (
-        pg.update(Guest)
-        .set(peanut_points=pg.least(pg.greatest(Guest.peanut_points, pg.lit(0)), pg.lit(1000)))
+        pgd.update(Guest)
+        .set(peanut_points=pgd.least(pgd.greatest(Guest.peanut_points, pgd.lit(0)), pgd.lit(1000)))
         .where(Guest.peanut_points > 1000)
         .returning(Guest.email, Guest.peanut_points)
     )
@@ -95,7 +95,7 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
         pipe.stage(
             StageGuestFeed,
             feed_rows,
-            pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
+            pgd.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
         )
         h_deltas = pipe.add(merge_stmt)
         h_clamped = pipe.add(clamp_stmt)
@@ -114,17 +114,17 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
     return len(deltas)
 
 
-async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_rows: int) -> None:
+async def record_batch_and_enforce_fk(pool: pgd.Pool, dorm: Dormitory, processed_rows: int) -> None:
     # Upsert the batch audit row with typed Assign, excluded, and greatest for a high-water mark.
     keep_high_water: pgt.Assign[ReconciliationBatch] = ReconciliationBatch.row_count.to(
-        pg.greatest(
+        pgd.greatest(
             ReconciliationBatch.row_count,
-            pg.excluded(ReconciliationBatch.row_count),
+            pgd.excluded(ReconciliationBatch.row_count),
         )
     )
     batch_code = f"OTA-{date(2026, 9, 1).isoformat()}"
     upsert_q = (
-        pg.insert(ReconciliationBatch)
+        pgd.insert(ReconciliationBatch)
         .values(
             ReconciliationBatch(
                 dormitory_id=dorm.dormitory_id,
@@ -140,24 +140,24 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
     # => batch recorded: OTA-2026-09-01 rows=2
 
     # Promote the PG 18 NOT ENFORCED foreign key to ENFORCED once the batch is verified clean.
-    desired = pgm.snapshot_from_tables(ReconciliationBatch, schema="desk")
+    desired = pgdm.snapshot_from_tables(ReconciliationBatch, schema="desk")
     fk_name = desired.tables["reconciliation_batch"].foreign_keys[0].name
-    enforce_mig = pgm.Migration(
+    enforce_mig = pgdm.Migration(
         version="20260901_aaaaaa",
         title="enforce_reconciliation_batch_fk",
-        ops=(pgm.AlterConstraintEnforced(table=ReconciliationBatch, name=fk_name, enforced=True),),
+        ops=(pgdm.AlterConstraintEnforced(table=ReconciliationBatch, name=fk_name, enforced=True),),
     )
-    await pgm.upgrade_schema(
+    await pgdm.upgrade_schema(
         pool,
         (enforce_mig,),
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops")),
+        policy=pgdm.MigrationPolicy(schemas=("core", "desk", "ops")),
     )
 
     # Confirm the promoted FK now rejects orphan dormitory_id references.
     try:
         await pool.execute(
-            pg.insert(ReconciliationBatch).values(
+            pgd.insert(ReconciliationBatch).values(
                 ReconciliationBatch(
                     dormitory_id=999_999,
                     batch_code="OTA-ORPHAN",
@@ -165,25 +165,25 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
                 )
             )
         )
-    except pg.ForeignKeyViolationError as exc:
+    except pgd.ForeignKeyViolationError as exc:
         print(f"enforced FK rejected orphan batch: {exc.sqlstate}")
         # => enforced FK rejected orphan batch: 23503
 
 
-async def setup(pool: pg.Pool) -> Dormitory:
-    await pgm.ensure_pgdorm_schema(pool)
+async def setup(pool: pgd.Pool) -> Dormitory:
+    await pgdm.ensure_pgdorm_schema(pool)
     await pool.create_all(*ACT1_TABLES, ReconciliationBatch)
     lisbon, _, _ = await seed_lisbon_dorm(pool)
     return lisbon
 
 
-async def run(pool: pg.Pool, dorm: Dormitory) -> None:
+async def run(pool: pgd.Pool, dorm: Dormitory) -> None:
     processed = await reconcile_guest_feed(pool)
     await record_batch_and_enforce_fk(pool, dorm, processed)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

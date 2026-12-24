@@ -2,7 +2,7 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 10 · Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md)
 
-Insert **1 booking + 3 child charges + commit** atomically inside a single database transaction. `pgdorm` fuses `BEGIN`, the parent `INSERT`, three child `INSERT`s referencing `pg.currval()`, and `COMMIT` into **1 single wire round trip** via `tx.pipeline(commit=True)`. We benchmark **both** ad-hoc AST compilation per call and compile-once `pg.prepare()` templates.
+Insert **1 booking + 3 child charges + commit** atomically inside a single database transaction. `pgdorm` fuses `BEGIN`, the parent `INSERT`, three child `INSERT`s referencing `pgd.currval()`, and `COMMIT` into **1 single wire round trip** via `tx.pipeline(commit=True)`. We benchmark **both** ad-hoc AST compilation per call and compile-once `pgd.prepare()` templates.
 
 ## Chart & metrics
 
@@ -23,7 +23,7 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 >
 > Every ORM above ran against local Docker, where 4 extra round trips cost under a millisecond. On a networked deployment, `RTTs × your DB ping` sets the network latency floor delta: at a **2 ms** ping, `1 RTT` adds **2 ms** while `4–6 RTTs` add **8–12 ms** before PostgreSQL executes a single byte. Keep the client-side cost in view too: on tiny sub-millisecond localhost transactions, per-call client overhead can outweigh 1–2 extra RTTs, so measure on your actual network path to confirm the crossover.
 >
-> Note the client CPU trade-off: compiling four fresh ad-hoc ASTs per call (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->3.0M<!-- /dorm:benchval -->` client instructions) costs more client CPU than Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`). Pre-compiling hot statements once with [`pg.prepare()`](../guide/prepared-queries.md) cuts `pgdorm` client CPU to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->1.2M<!-- /dorm:benchval -->`** — bringing total instructions (`2.89M` client + PG) below every peer while keeping **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT**.
+> Note the client CPU trade-off: compiling four fresh ad-hoc ASTs per call (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->3.0M<!-- /dorm:benchval -->` client instructions) costs more client CPU than Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`). Pre-compiling hot statements once with [`pgd.prepare()`](../guide/prepared-queries.md) cuts `pgdorm` client CPU to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->1.2M<!-- /dorm:benchval -->`** — bringing total instructions (`2.89M` client + PG) below every peer while keeping **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT**.
 
 ## Contender implementations
 
@@ -36,9 +36,9 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 **pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.2M** instr (`pg.prepare()`) / **3.0M** instr (ad-hoc) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
-_PREP_BOOKING = pg.prepare(
+_PREP_BOOKING = pgd.prepare(
     lambda ref, guest, nights, total: (
-        pg.insert(CheckoutBooking)
+        pgd.insert(CheckoutBooking)
         .values(
             CheckoutBooking(reference_code=ref, guest_name=guest, nights=nights, total_eur=total)
         )
@@ -47,12 +47,12 @@ _PREP_BOOKING = pg.prepare(
 )
 
 
-_PREP_CHARGE = pg.prepare(
+_PREP_CHARGE = pgd.prepare(
     lambda desc, qty, price: (
-        pg.insert(CheckoutCharge)
+        pgd.insert(CheckoutCharge)
         .values(
             CheckoutCharge(
-                checkout_booking_id=pg.currval(CheckoutBooking.checkout_booking_id),
+                checkout_booking_id=pgd.currval(CheckoutBooking.checkout_booking_id),
                 description=desc,
                 quantity=qty,
                 unit_price=price,
@@ -70,12 +70,12 @@ async def tx_checkout(
     # BEGIN + INSERT booking + 3x INSERT charge (currval) + COMMIT fused into 1 RTT.
     async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_booking = pipe.add(
-            pg.insert(CheckoutBooking).values(booking, by_name=True).returning(CheckoutBooking)
+            pgd.insert(CheckoutBooking).values(booking, by_name=True).returning(CheckoutBooking)
         )
-        bid_val = pg.currval(CheckoutBooking.checkout_booking_id)
+        bid_val = pgd.currval(CheckoutBooking.checkout_booking_id)
         charge_handles = [
             pipe.add(
-                pg.insert(CheckoutCharge)
+                pgd.insert(CheckoutCharge)
                 .values(c, by_name=True, checkout_booking_id=bid_val)
                 .returning(CheckoutCharge)
             )

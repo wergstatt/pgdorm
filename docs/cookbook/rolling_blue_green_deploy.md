@@ -16,45 +16,45 @@
 
 <!-- dorm:code cookbook_rolling_blue_green_deploy#run_blue_green_deploy -->
 ```python title="examples/cookbook_rolling_blue_green_deploy.py · run_blue_green_deploy" hl_lines="12 21 30 35 51"
-async def run_blue_green_deploy(pool: pg.Pool) -> None:
+async def run_blue_green_deploy(pool: pgd.Pool) -> None:
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
 
     # 1. Green pod provisions the schema and records baseline (m1) + expand-phase (m2) migrations.
     await pool.create_all(DEPLOY_REGISTRY)
-    m1 = pgm.Migration(version="20260801_000001", title="baseline_dormitory_v1", ops=())
-    m2 = pgm.Migration(version="20260802_000002", title="expand_folio_v2", ops=())
-    applied = await pgm.upgrade_schema(
-        pool, [m1, m2], schema="desk", policy=pgm.MigrationPolicy(schemas=APP.schemas)
+    m1 = pgdm.Migration(version="20260801_000001", title="baseline_dormitory_v1", ops=())
+    m2 = pgdm.Migration(version="20260802_000002", title="expand_folio_v2", ops=())
+    applied = await pgdm.upgrade_schema(
+        pool, [m1, m2], schema="desk", policy=pgdm.MigrationPolicy(schemas=APP.schemas)
     )
     print(f"green pod applied={[m.title for m in applied]}")
     # => green pod applied=['baseline_dormitory_v1', 'expand_folio_v2']
 
     # 2. Blue pod booting with [m1] fails strictly, then succeeds with allow_newer_migrations=True.
     try:
-        await pgm.upgrade_schema(
-            pool, [m1], schema="desk", policy=pgm.MigrationPolicy(schemas=APP.schemas)
+        await pgdm.upgrade_schema(
+            pool, [m1], schema="desk", policy=pgdm.MigrationPolicy(schemas=APP.schemas)
         )
-    except pgm.HistoryDivergenceError:
+    except pgdm.HistoryDivergenceError:
         print("blue pod strict check: blocked by HistoryDivergenceError")
         # => blue pod strict check: blocked by HistoryDivergenceError
 
-    rolled = await pgm.upgrade_schema(
+    rolled = await pgdm.upgrade_schema(
         pool,
         [m1],
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=APP.schemas, allow_newer_migrations=True),
+        policy=pgdm.MigrationPolicy(schemas=APP.schemas, allow_newer_migrations=True),
     )
     print(f"blue pod allow_newer_migrations=True: applied={len(rolled)} (safe rolling boot)")
     # => blue pod allow_newer_migrations=True: applied=0 (safe rolling boot)
 
     # 3. Verify live database parity via both Python API and `pgdorm drift --json`.
-    api_drift = await pgm.check_drift(pool, tables=DEPLOY_REGISTRY, schema="desk")
+    api_drift = await pgdm.check_drift(pool, tables=DEPLOY_REGISTRY, schema="desk")
     print(f"python drift check: in_sync={api_drift.in_sync}")
     # => python drift check: in_sync=True
 
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        rc = await pgm.run_cli(
+        rc = await pgdm.run_cli(
             [
                 "drift",
                 "--dsn",
@@ -71,7 +71,7 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
 <!-- /dorm:code -->
 
 > [!NOTE]
-> **Why `pgdorm drift` prints `rc=3` here:** `pgdorm drift` returns exit code `0` when a baseline exists and `in_sync` is `True`, `2` when live schema state has drifted, and `3` when no baseline has been recorded yet. In CI, call `pgm.baseline_schema(...)` (or `pgdorm baseline`) once during initial provisioning so subsequent `pgdorm drift` checks return `0` on success.
+> **Why `pgdorm drift` prints `rc=3` here:** `pgdorm drift` returns exit code `0` when a baseline exists and `in_sync` is `True`, `2` when live schema state has drifted, and `3` when no baseline has been recorded yet. In CI, call `pgdm.baseline_schema(...)` (or `pgdorm baseline`) once during initial provisioning so subsequent `pgdorm drift` checks return `0` on success.
 
 ---
 

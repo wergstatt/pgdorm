@@ -8,7 +8,7 @@ With `tx.iterate_keyed()`, `pgdorm` provides one general, PgBouncer-safe pure-SQ
 
 ## Architecture at a glance
 
-- **Ordinary temporary tables**: Every table (`SpEdge`, `SpState`, `SvBarrier`, `SvParent`, `SvHook`, `SvSnap`) is a standard `pg.Table(..., temp=pg.enums.OnCommit.DROP)` declared next to your domain code.
+- **Ordinary temporary tables**: Every table (`SpEdge`, `SpState`, `SvBarrier`, `SvParent`, `SvHook`, `SvSnap`) is a standard `pgd.Table(..., temp=pgd.enums.OnCommit.DROP)` declared next to your domain code.
 - **Multi-source Voronoi shortest paths**: Stage directed weighted edges once in 1 pipelined RTT, seed active pumps into `SpState`, and let `tx.iterate_keyed()` relax `DISTINCT ON (dst_id)` + `ON CONFLICT (node_id) DO UPDATE ... WHERE excluded.min_cost < SpState.min_cost` until `rows_affected == 0`.
 - **Shiloach-Vishkin barrier-cut connected components**: Strip edges touching barrier nodes (such as `Manifold`s or `PressureReducer` inlets) from the union-find edge set, run Hook + Pointer-Jumping rounds inside `tx.iterate_keyed()` (`O(log V)` rounds), and classify radial branches, rings, internal cycles, meshes, and dry islands in 1 SQL query.
 - **What-if valve shutoff simulation**: Filter out one `PipeValve` in the edge query and re-run the same userland solver inside a fresh transaction to verify how supply zones partition before closing a valve in production.
@@ -21,14 +21,14 @@ Every active `WaterPump` seeds `SpState` with `min_cost=0, hops=0`. Each `tx.ite
 
 <!-- dorm:code cookbook_graph_topology_and_paths#compute_voronoi_shortest_paths -->
 ```python title="examples/cookbook_graph_topology_and_paths.py · compute_voronoi_shortest_paths" hl_lines="133 136 137 139"
-async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
+async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
     # Multi-source weighted Voronoi shortest paths from active pumps via tx.iterate_keyed().
     async with pool.transaction() as tx:
         async with tx.pipeline() as pipe:
-            pipe.stage(SpEdge, [], pg.StageOptions(analyze=False))
+            pipe.stage(SpEdge, [], pgd.StageOptions(analyze=False))
             pipe.add(
-                pg.insert(SpEdge).from_select(
-                    pg.select(WaterPipe)
+                pgd.insert(SpEdge).from_select(
+                    pgd.select(WaterPipe)
                     .where(WaterPipe.in_service)
                     .columns(
                         WaterPipe.from_pipe_junction_id,
@@ -38,8 +38,8 @@ async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
                 )
             )
             pipe.add(
-                pg.insert(SpEdge).from_select(
-                    pg.select(WaterPipe)
+                pgd.insert(SpEdge).from_select(
+                    pgd.select(WaterPipe)
                     .where(WaterPipe.in_service)
                     .columns(
                         WaterPipe.to_pipe_junction_id,
@@ -49,46 +49,46 @@ async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
                 )
             )
             pipe.add(
-                pg.insert(SpEdge).from_select(
-                    pg.select(PipeValve)
+                pgd.insert(SpEdge).from_select(
+                    pgd.select(PipeValve)
                     .where(PipeValve.is_open)
                     .columns(
                         PipeValve.from_pipe_junction_id,
                         PipeValve.to_pipe_junction_id,
-                        pg.lit(1),
+                        pgd.lit(1),
                     )
                 )
             )
             pipe.add(
-                pg.insert(SpEdge).from_select(
-                    pg.select(PipeValve)
+                pgd.insert(SpEdge).from_select(
+                    pgd.select(PipeValve)
                     .where(PipeValve.is_open)
                     .columns(
                         PipeValve.to_pipe_junction_id,
                         PipeValve.from_pipe_junction_id,
-                        pg.lit(1),
+                        pgd.lit(1),
                     )
                 )
             )
             pipe.add(
-                pg.insert(SpEdge).from_select(
-                    pg.select(PressureReducer)
+                pgd.insert(SpEdge).from_select(
+                    pgd.select(PressureReducer)
                     .where(PressureReducer.in_service)
                     .columns(
                         PressureReducer.inlet_pipe_junction_id,
                         PressureReducer.outlet_pipe_junction_id,
-                        pg.lit(2),
+                        pgd.lit(2),
                     )
                 )
             )
 
         def relax_step(state: type[SpState]) -> pgt.InsertFromSelect[SpState]:
             cand_cost = state.min_cost + SpEdge.weight
-            cand_hops = state.hops + pg.lit(1)
+            cand_hops = state.hops + pgd.lit(1)
             return (
-                pg.insert(state)
+                pgd.insert(state)
                 .from_select(
-                    pg.select(state)
+                    pgd.select(state)
                     .join(SpEdge, on=SpEdge.src_id == state.node_id)
                     .distinct(SpEdge.dst_id)
                     .columns(
@@ -108,44 +108,44 @@ async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
                 )
                 .on_conflict_do_update(
                     state.node_id,
-                    source_node_id=pg.excluded(state.source_node_id),
-                    prev_node_id=pg.excluded(state.prev_node_id),
-                    min_cost=pg.excluded(state.min_cost),
-                    hops=pg.excluded(state.hops),
-                    where=pg.excluded(state.min_cost) < state.min_cost,
+                    source_node_id=pgd.excluded(state.source_node_id),
+                    prev_node_id=pgd.excluded(state.prev_node_id),
+                    min_cost=pgd.excluded(state.min_cost),
+                    hops=pgd.excluded(state.hops),
+                    where=pgd.excluded(state.min_cost) < state.min_cost,
                 )
             )
 
         sp = await tx.iterate_keyed(
             SpState,
-            seed=pg.select(WaterPump)
+            seed=pgd.select(WaterPump)
             .where(WaterPump.in_service)
             .columns(
                 WaterPump.pipe_junction_id,
                 WaterPump.pipe_junction_id,
-                pg.cast(pg.lit(None), pg.BigInt),
-                pg.lit(0),
-                pg.lit(0),
+                pgd.cast(pgd.lit(None), pgd.BigInt),
+                pgd.lit(0),
+                pgd.lit(0),
             ),
             step=relax_step,
         )
 
         voronoi = await tx.all(
-            pg.select(SpState)
+            pgd.select(SpState)
             .join(WaterPump, on=WaterPump.pipe_junction_id == SpState.source_node_id)
             .group_by(WaterPump.name)
             .columns(
                 WaterPump.name,
-                pg.count().alias("junctions"),
-                pg.max(SpState.min_cost).alias("furthest_m"),
+                pgd.count().alias("junctions"),
+                pgd.max(SpState.min_cost).alias("furthest_m"),
             )
             .order_by(WaterPump.name.asc())
         )
         dry = await tx.all(
-            pg.select(PipeJunction)
+            pgd.select(PipeJunction)
             .where(
-                pg.not_exists(
-                    pg.select(SpState).where(SpState.node_id == PipeJunction.pipe_junction_id)
+                pgd.not_exists(
+                    pgd.select(SpState).where(SpState.node_id == PipeJunction.pipe_junction_id)
                 )
             )
             .columns(PipeJunction.code)
@@ -171,11 +171,11 @@ Cutting the graph at `Manifold` barriers keeps each branch isolated without leak
 
 <!-- dorm:code cookbook_graph_topology_and_paths#classify_manifold_branches -->
 ```python title="examples/cookbook_graph_topology_and_paths.py · classify_manifold_branches" hl_lines="8 11 12 13 14 15 16"
-async def classify_manifold_branches(pool: pg.Pool) -> None:
+async def classify_manifold_branches(pool: pgd.Pool) -> None:
     # Cut the waterworks at every Manifold barrier and classify each branch in O(log V) rounds.
     async with pool.transaction() as tx:
         rounds, branches = await _solve_barrier_cut_sv(
-            tx, barrier_select=pg.select(Manifold).columns(Manifold.pipe_junction_id)
+            tx, barrier_select=pgd.select(Manifold).columns(Manifold.pipe_junction_id)
         )
     print(f"manifold branches={len(branches)} (sv_rounds={rounds}):")
     # => manifold branches=6 (sv_rounds=2):
@@ -198,10 +198,10 @@ Reusing the same `_solve_barrier_cut_sv(...)` helper with high-pressure `Pressur
 
 <!-- dorm:code cookbook_graph_topology_and_paths#simulate_valve_shutoff_zones -->
 ```python title="examples/cookbook_graph_topology_and_paths.py · simulate_valve_shutoff_zones" hl_lines="20 25"
-async def simulate_valve_shutoff_zones(pool: pg.Pool, seeded: SeededWaterworks) -> None:
+async def simulate_valve_shutoff_zones(pool: pgd.Pool, seeded: SeededWaterworks) -> None:
     # Compare high-pressure pump supply zones before and after closing the V-TIE-NORTH tie valve.
     high_pressure_barriers = (
-        pg.select(PressureReducer)
+        pgd.select(PressureReducer)
         .where(PressureReducer.in_service & (PressureReducer.inlet_bar >= 10))
         .columns(PressureReducer.inlet_pipe_junction_id)
     )

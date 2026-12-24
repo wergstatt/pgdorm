@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.runtime import TxOptions
 from pgdorm.testing import TestDB, assert_sql_cov, sql_coverage
@@ -36,7 +36,7 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
 
     # 2. exists(Select), exists(Table, pk), exists(BoundCol, val) — hit AND miss
     def _points_gt(threshold: int) -> pgt.Select[Guest]:
-        return pg.select(Guest).where(Guest.peanut_points > threshold)
+        return pgd.select(Guest).where(Guest.peanut_points > threshold)
 
     assert await ro.exists(_points_gt(0)) is True
     assert await ro.exists(_points_gt(999_999)) is False
@@ -48,36 +48,36 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
     assert await ro.exists(Guest.country, "ZZ") is False
 
     # 3. scalar & scalar_or_none (Expr, ReadQuery, DML RETURNING, and shape/cardinality errors)
-    assert await ro.scalar(pg.lit(7)) == 7
-    assert await ro.scalar(pg.select(Guest).columns(pg.count())) == len(seed.guests)
+    assert await ro.scalar(pgd.lit(7)) == 7
+    assert await ro.scalar(pgd.select(Guest).columns(pgd.count())) == len(seed.guests)
     assert (
         await ro.scalar_or_none(
-            pg.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
+            pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
         )
         == jumbo.email
     )
     assert (
         await dorm_db.scalar_or_none(
-            pg.select(Guest).columns(Guest.email).where(Guest.guest_id == miss_id)
+            pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == miss_id)
         )
         is None
     )
-    with pytest.raises(pg.MultipleResultsError):
-        await ro.scalar_or_none(pg.select(Guest).columns(Guest.email))
-    with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
+    with pytest.raises(pgd.MultipleResultsError):
+        await ro.scalar_or_none(pgd.select(Guest).columns(Guest.email))
+    with pytest.raises(pgd.QueryBuildError, match="tuple of length 2"):
         await ro.scalar(
-            pg.select(Guest)
+            pgd.select(Guest)
             .columns(Guest.guest_id, Guest.email)
             .where(Guest.guest_id == jumbo.guest_id)  # ty: ignore[invalid-argument-type]
         )
-    with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
+    with pytest.raises(pgd.QueryBuildError, match="tuple of length 2"):
         await ro.scalar_or_none(
-            pg.select(Guest)
+            pgd.select(Guest)
             .columns(Guest.guest_id, Guest.email)
             .where(Guest.guest_id == jumbo.guest_id)  # ty: ignore[invalid-argument-type]
         )
     new_reg_id = await dorm_db.scalar(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="SCAL", name="Scalar Region"))
         .returning(Region.region_id)
     )
@@ -85,12 +85,12 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
     assert new_reg_id > 0
 
     # 4. ReadPool.explain on ReadQuery
-    plan = await ro.explain(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
+    plan = await ro.explain(pgd.select(Guest).where(Guest.guest_id == jumbo.guest_id))
     assert "guest" in plan.sql
 
     # 5. F1-full insert(row | Create, into=, tag=) on Pool and Pipeline
     created = await dorm_db.insert(
-        pg.Create(Guest, email="create@savanna.org", first_name="Create", last_name="One"),
+        pgd.Create(Guest, email="create@savanna.org", first_name="Create", last_name="One"),
         into=_GuestSummary,
         tag="runtime.ins_create_dto",
     )
@@ -104,8 +104,8 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
             tag="runtime.ins_pipe_dto",
         )
         h_ins_full = wpipe.insert(Region(code="PIPE-R", name="Pipe Region"))
-        h_w_scal = wpipe.scalar(pg.lit(9))
-        h_w_opt = wpipe.scalar(pg.select(Region).columns(Region.code).where(Region.code == "NONE"))
+        h_w_scal = wpipe.scalar(pgd.lit(9))
+        h_w_opt = wpipe.scalar(pgd.select(Region).columns(Region.code).where(Region.code == "NONE"))
     piped_summary = h_ins.one()
     assert piped_summary.email == "pipe@savanna.org"
     assert h_ins_full.one().code == "PIPE-R"
@@ -113,10 +113,10 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
     assert h_w_opt.scalar_or_none() is None
 
     # 6. Single-row keyed update — hit AND miss for every form!
-    bump_patch = pg.Patch(Guest, peanut_points=55)
+    bump_patch = pgd.Patch(Guest, peanut_points=55)
     upd_pk = await dorm_db.update(jumbo.guest_id, bump_patch)
     assert upd_pk.peanut_points == 55
-    with pytest.raises(pg.NoResultError):
+    with pytest.raises(pgd.NoResultError):
         await dorm_db.update(miss_id, bump_patch)
 
     upd_by = await dorm_db.update(
@@ -127,7 +127,7 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
         tag="runtime.upd_by_email",
     )
     assert upd_by == _GuestSummary(guest_id=created.guest_id, email=created.email, peanut_points=55)
-    with pytest.raises(pg.NoResultError):
+    with pytest.raises(pgd.NoResultError):
         await dorm_db.update(
             miss_email,
             bump_patch,
@@ -136,31 +136,31 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
             tag="runtime.upd_by_email",
         )
 
-    upd_inst = await dorm_db.update(upd_pk, pg.Patch(Guest, peanut_points=77))
+    upd_inst = await dorm_db.update(upd_pk, pgd.Patch(Guest, peanut_points=77))
     assert upd_inst.peanut_points == 77
     missing_inst = Guest(guest_id=miss_id, email=miss_email, first_name="No", last_name="One")
-    with pytest.raises(pg.NoResultError):
-        await dorm_db.update(missing_inst, pg.Patch(Guest, peanut_points=77))
+    with pytest.raises(pgd.NoResultError):
+        await dorm_db.update(missing_inst, pgd.Patch(Guest, peanut_points=77))
 
     # Pipeline.update (1 RTT) for hit & miss
     async with dorm_db.trace() as tr_upd, dorm_db.pipeline() as wpipe:
         h_upd_hit = wpipe.update(
             piped_summary.email,
-            pg.Patch(Guest, peanut_points=88),
+            pgd.Patch(Guest, peanut_points=88),
             by=Guest.email,
             into=_GuestSummary,
             tag="runtime.upd_by_email",
         )
         h_upd_miss = wpipe.update(
             miss_email,
-            pg.Patch(Guest, peanut_points=88),
+            pgd.Patch(Guest, peanut_points=88),
             by=Guest.email,
             into=_GuestSummary,
             tag="runtime.upd_by_email",
         )
     assert tr_upd.rtts == 1
     assert h_upd_hit.one().peanut_points == 88
-    with pytest.raises(pg.NoResultError):
+    with pytest.raises(pgd.NoResultError):
         h_upd_miss.one()
 
     # Composite-PK instance update (hit & miss)
@@ -173,7 +173,7 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
             shift_code="NIGHT",
         )
     )
-    alert_v2 = await dorm_db.update(alert, pg.Patch(SecurityAlert, message="Gate locked"))
+    alert_v2 = await dorm_db.update(alert, pgd.Patch(SecurityAlert, message="Gate locked"))
     assert alert_v2.message == "Gate locked"
     missing_alert = SecurityAlert(
         security_alert_id=miss_id,
@@ -183,8 +183,8 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
         logged_by="ada",
         shift_code="NIGHT",
     )
-    with pytest.raises(pg.NoResultError):
-        await dorm_db.update(missing_alert, pg.Patch(SecurityAlert, message="Nope"))
+    with pytest.raises(pgd.NoResultError):
+        await dorm_db.update(missing_alert, pgd.Patch(SecurityAlert, message="Nope"))
 
     # 7. Verify sql_coverage() probing on exists() and scalar_or_none()
     with sql_coverage() as cov:
@@ -192,13 +192,13 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
         assert await dorm_db.exists(Guest, miss_id) is False
         assert (
             await dorm_db.scalar_or_none(
-                pg.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
+                pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
             )
             == jumbo.email
         )
         assert (
             await dorm_db.scalar_or_none(
-                pg.select(Guest).columns(Guest.email).where(Guest.guest_id == miss_id)
+                pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == miss_id)
             )
             is None
         )
@@ -216,12 +216,12 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
         h_email = pipe.get(Guest.email, jumbo.email)
         h_ex_pk = pipe.exists(Guest, jumbo.guest_id)
         h_ex_col = pipe.exists(Guest.email, "missing@savanna.org")
-        h_cnt = pipe.scalar(pg.select(Guest).columns(pg.count()))
+        h_cnt = pipe.scalar(pgd.select(Guest).columns(pgd.count()))
         h_opt = pipe.scalar(
-            pg.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
+            pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
         )
         h_col = pipe.add(
-            pg.select(Guest).columns(Guest.guest_id).where(Guest.guest_id == jumbo.guest_id)
+            pgd.select(Guest).columns(Guest.guest_id).where(Guest.guest_id == jumbo.guest_id)
         )
     assert tr.rtts == 1
     assert h_pk.one_or_none() == jumbo
@@ -239,18 +239,18 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
 
     # 3. Multi-wave ReadPool.pipeline() shares one READ ONLY snapshot and commits cleanly
     async with ro.pipeline() as pipe:
-        h_w1 = pipe.scalar(pg.lit(10))
+        h_w1 = pipe.scalar(pgd.lit(10))
 
         @pipe.wave
         def _follow_up_batch(p: pgt.ReadPipeline) -> None:
-            p.scalar(pg.lit(h_w1.scalar() + 5))
+            p.scalar(pgd.lit(h_w1.scalar() + 5))
 
         await pipe.flush()
     assert h_w1.scalar() == 10
 
     # 3b. Manual flush followed by clean empty exit commits the lazy READ ONLY tx
     async with ro.pipeline() as pipe_flush:
-        h_flushed = pipe_flush.scalar(pg.lit(11))
+        h_flushed = pipe_flush.scalar(pgd.lit(11))
         await pipe_flush.flush()
     assert h_flushed.scalar() == 11
 
@@ -264,7 +264,7 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
     assert tr_rtx.rtts == 2
 
     # 4b. ReadTransaction.pipeline(commit=True) fuses BEGIN READ ONLY + set_config + COMMIT in 1 RTT
-    tenant_setting = pg.setting("app.tenant_id", str)
+    tenant_setting = pgd.setting("app.tenant_id", str)
     async with (
         dorm_db.trace() as tr_rtx_fused,
         dorm_db.read_transaction(TxOptions(local_settings={tenant_setting: "DE"})) as rtx_fused,
@@ -273,13 +273,13 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
             h_tenant = rpipe_fused.scalar(tenant_setting.current(missing_ok=False))
             h_guest = rpipe_fused.get(Guest, jumbo.guest_id)
             h_ids = rpipe_fused.add(
-                pg.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc())
+                pgd.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc())
             )
         assert h_tenant.scalar() == "DE"
         assert h_guest.one() == jumbo
         assert h_ids.scalars() == [g.guest_id for g in seed.guests]
         with pytest.raises(RuntimeError, match="already committed"):
-            await rtx_fused.all(pg.select(Guest))
+            await rtx_fused.all(pgd.select(Guest))
         with pytest.raises(RuntimeError, match="already committed"):
             async with rtx_fused.pipeline():
                 pass  # pragma: no cover
@@ -298,21 +298,21 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
 
     # 4c. scalars() across Pool, ReadPool, Transaction, ReadTransaction, and PipeHandle
     expected_emails = [g.email for g in seed.guests]
-    q_emails = pg.select(Guest).columns(Guest.email).order_by(Guest.guest_id.asc())
+    q_emails = pgd.select(Guest).columns(Guest.email).order_by(Guest.guest_id.asc())
     assert await dorm_db.scalars(q_emails) == expected_emails
     assert await ro.scalars(q_emails) == expected_emails
     assert await ro.scalars(q_emails.where(Guest.guest_id == -1)) == []
 
     # Nullable column preserves None values in scalars()
     pillows = await ro.scalars(
-        pg.select(Guest).columns(Guest.pillow).order_by(Guest.guest_id.asc())
+        pgd.select(Guest).columns(Guest.pillow).order_by(Guest.guest_id.asc())
     )
     assert pillows == [g.pillow for g in seed.guests]
 
     async with dorm_db.transaction() as wtx:
         assert await wtx.scalars(q_emails) == expected_emails
         created_ids = await wtx.scalars(
-            pg.insert_many(
+            pgd.insert_many(
                 Region,
                 [
                     Region(code="SCL-1", name="Scalars One"),
@@ -332,34 +332,36 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
     assert h_s_add.scalars() == expected_emails
     assert h_s_wrap.scalars() == expected_emails
 
-    with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
+    with pytest.raises(pgd.QueryBuildError, match="tuple of length 2"):
         await ro.scalars(
-            pg.select(Guest).columns(Guest.guest_id, Guest.email)  # ty: ignore[invalid-argument-type]
+            pgd.select(Guest).columns(Guest.guest_id, Guest.email)  # ty: ignore[invalid-argument-type]
         )
-    with pytest.raises(pg.QueryBuildError, match="got Guest"):
-        await dorm_db.scalars(pg.select(Guest))  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.QueryBuildError, match="got Guest"):
+        await dorm_db.scalars(pgd.select(Guest))  # ty: ignore[invalid-argument-type]
 
     # 5. Exception mid-ReadPool.pipeline() rolls back lazy READ ONLY tx without leaking conns
-    pool = await pg.Pool.connect(dorm_db.dsn, max_size=1, config=pg.PoolConfig(acquire_timeout=0.5))
+    pool = await pgd.Pool.connect(
+        dorm_db.dsn, max_size=1, config=pgd.PoolConfig(acquire_timeout=0.5)
+    )
     try:
         ro1 = pool.read_only()
 
         async def _abort_mid_pipeline() -> None:
             async with ro1.pipeline() as p1:
-                p1.scalar(pg.lit(1))
+                p1.scalar(pgd.lit(1))
                 await p1.flush()
                 raise ValueError("abort-mid-pipeline")
 
         with pytest.raises(ValueError, match="abort-mid-pipeline"):
             await _abort_mid_pipeline()
         assert pool.stats().connections_in_use == 0
-        assert await ro1.scalar(pg.lit(42)) == 42
+        assert await ro1.scalar(pgd.lit(42)) == 42
 
         # 6. Sneaking a write into ReadPool.pipeline() fails on PostgreSQL (25006)
-        with pytest.raises(pg.ReadOnlyTransactionError) as exc_info:
+        with pytest.raises(pgd.ReadOnlyTransactionError) as exc_info:
             async with ro1.pipeline() as p_bad:
                 p_bad.add(
-                    pg.insert(Region).values(Region(code="RPIPE-W", name="Fail"))  # ty: ignore[invalid-argument-type]
+                    pgd.insert(Region).values(Region(code="RPIPE-W", name="Fail"))  # ty: ignore[invalid-argument-type]
                 )
         assert exc_info.value.sqlstate == "25006"
         assert pool.stats().connections_in_use == 0
@@ -380,8 +382,8 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
     ro = dorm_db.read_only()
 
     # 1. json_one_or_none on Pool, ReadPool, Transaction, and ReadTransaction (hit & miss)
-    q_hit = pg.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
-    q_miss = pg.select(Guest).columns(Guest.email).where(Guest.guest_id == -999)
+    q_hit = pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
+    q_miss = pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == -999)
     assert await dorm_db.json_one_or_none(q_hit) is not None
     assert await dorm_db.json_one_or_none(q_miss) is None
     assert await ro.json_one_or_none(q_hit) is not None
@@ -395,10 +397,10 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
 
     # 2. ReadPool.search_path property & comma-separated search_path normalization
     assert dorm_db.search_path == dorm_db.schema
-    multi_comma = await pg.Pool.connect(
+    multi_comma = await pgd.Pool.connect(
         dorm_db.dsn,
         search_path=f"{dorm_db.schema}, public",
-        config=pg.PoolConfig(prepared_statements=False),
+        config=pgd.PoolConfig(prepared_statements=False),
     )
     try:
         assert multi_comma.search_path is None
@@ -406,11 +408,11 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
     finally:
         await multi_comma.close()
 
-    async with await pg.DualPool.connect(
+    async with await pgd.DualPool.connect(
         dorm_db.dsn,
         dorm_db.dsn,
-        tx_config=pg.PoolConfig(prepared_statements=False),
-        direct_config=pg.PoolConfig(prepared_statements=True),
+        tx_config=pgd.PoolConfig(prepared_statements=False),
+        direct_config=pgd.PoolConfig(prepared_statements=True),
     ) as dual:
         assert dual.tx.prepared_statements is False
         assert dual.direct.prepared_statements is True
@@ -423,14 +425,14 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
             [
                 (
                     "door_event_2027_01",
-                    pg.PartitionBounds.range(
+                    pgd.PartitionBounds.range(
                         datetime(2027, 1, 1, tzinfo=UTC),
                         datetime(2027, 2, 1, tzinfo=UTC),
                     ),
                 ),
                 (
                     "door_event_2027_02",
-                    pg.PartitionBounds.range(
+                    pgd.PartitionBounds.range(
                         datetime(2027, 2, 1, tzinfo=UTC),
                         datetime(2027, 3, 1, tzinfo=UTC),
                     ),
@@ -448,7 +450,7 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
             [
                 (
                     "door_event_2027_03",
-                    pg.PartitionBounds.range(
+                    pgd.PartitionBounds.range(
                         datetime(2027, 3, 1, tzinfo=UTC),
                         datetime(2027, 4, 1, tzinfo=UTC),
                     ),
@@ -458,7 +460,7 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
         assert len(tx_sqls) == 1
 
     # 4. Pipeline.advisory_xact_lock & Pipeline.notify in 1 RTT (direct pool only)
-    if dorm_db.pool_mode == pg.enums.PoolMode.DIRECT:
+    if dorm_db.pool_mode == pgd.enums.PoolMode.DIRECT:
         async with dorm_db.listen("pipe_notify_ch") as listener:
             async with (
                 dorm_db.trace() as tr_pn,
@@ -475,14 +477,14 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
     # 5. TestDB(pool, schema=...) does not close caller's pool; reset_tables accepts Registry
     wrapped = TestDB(dorm_db, schema=dorm_db.schema)
     await wrapped.close()
-    assert await dorm_db.scalar(pg.lit(1)) == 1
+    assert await dorm_db.scalar(pgd.lit(1)) == 1
 
     await dorm_db.insert(Region(code="RST-1", name="Reset Me"))
-    reg = pg.Registry(Region, SpeciesType)
+    reg = pgd.Registry(Region, SpeciesType)
     cleared = await reset_tables(dorm_db, reg)
     assert "region" in cleared
     assert "species_type" not in cleared
-    assert await dorm_db.all(pg.select(Region)) == []
+    assert await dorm_db.all(pgd.select(Region)) == []
 
 
 async def test_delete_shortcut_on_pool_transaction_and_pipeline(dorm_db: TestDB) -> None:
@@ -500,7 +502,7 @@ async def test_delete_shortcut_on_pool_transaction_and_pipeline(dorm_db: TestDB)
     assert await dorm_db.delete(Region, r2.region_id) is False
     deleted_r3 = await dorm_db.delete(Region.code, r3.code, into=Region, tag="del.by_code")
     assert deleted_r3 == r3
-    with pytest.raises(pg.NoResultError):
+    with pytest.raises(pgd.NoResultError):
         await dorm_db.delete(Region.code, r3.code, into=Region, tag="del.by_code")
 
     # 3. Pipeline.delete(...) in 1 RTT (both plain and into=Region)
@@ -511,14 +513,16 @@ async def test_delete_shortcut_on_pool_transaction_and_pipeline(dorm_db: TestDB)
     assert tr.rtts == 1
     assert h_plain.rows_affected == 1
     assert h_ret.one() == r5
-    assert await dorm_db.all(pg.select(Region)) == []
+    assert await dorm_db.all(pgd.select(Region)) == []
 
     # 4. Contextual NoResultError + custom one(..., error=...) across Pool, ReadPool, and Pipeline
     class _RegionMissingError(Exception):
         pass
 
-    missing_q = pg.select(Region).where(Region.code == "MISSING-404").tag("get_region")
-    with pytest.raises(pg.NoResultError, match=r"from 'region' \[tag=get_region\], got 0") as exc_i:
+    missing_q = pgd.select(Region).where(Region.code == "MISSING-404").tag("get_region")
+    with pytest.raises(
+        pgd.NoResultError, match=r"from 'region' \[tag=get_region\], got 0"
+    ) as exc_i:
         await dorm_db.one(missing_q)
     assert "MISSING-404" not in str(exc_i.value)
     assert exc_i.value.table == "region"

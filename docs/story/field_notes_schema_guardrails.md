@@ -19,25 +19,25 @@
 
 Look at how a single model declaration combines five guardrails with zero boilerplate:
 
-1. `AccessZoneType(pg.TypeTable)` subclasses `IntEnum` directly — no separate `enum=` class.
+1. `AccessZoneType(pgd.TypeTable)` subclasses `IntEnum` directly — no separate `enum=` class.
 2. `primary_access_zone_type_id` and `backup_access_zone_type_id` follow `<role>_<ref_col>` naming and automatically wire `ON DELETE RESTRICT` foreign keys to `access_zone_type`.
-3. `keycard_batch_id` declares an explicit `on_delete=pg.enums.OnDelete.CASCADE`.
+3. `keycard_batch_id` declares an explicit `on_delete=pgd.enums.OnDelete.CASCADE`.
 4. `nfc_uid` (`UniqueNulls.NOT_DISTINCT`) allows at most one `NULL`, while `printed_label` (`UniqueNulls.DISTINCT`) permits multiple `NULL`s.
 5. Every table and column name avoids PostgreSQL reserved/type/column keywords, so compiled SQL stays cleanly unquoted.
 
 <!-- dorm:code schema_guardrails#create_and_insert_defaults -->
 ```python title="examples/schema_guardrails.py · create_and_insert_defaults" hl_lines="8 28"
-async def create_and_insert_defaults(pool: pg.Pool) -> None:
+async def create_and_insert_defaults(pool: pgd.Pool) -> None:
     # Arbitrary table order: create_all() sorts topologically (parents & TypeTables first).
     await pool.create_all(Keycard, KeycardBatch, AccessZoneType)
 
     # All columns have defaults -> pg.insert(Table) works directly without .values().
-    batch = await pool.one(pg.insert(KeycardBatch).returning(KeycardBatch))
+    batch = await pool.one(pgd.insert(KeycardBatch).returning(KeycardBatch))
     print(f"default-only batch_id={batch.keycard_batch_id}")
     # => default-only batch_id=1
 
     card = await pool.one(
-        pg.insert(Keycard)
+        pgd.insert(Keycard)
         .values(
             Keycard(
                 keycard_batch_id=batch.keycard_batch_id,
@@ -96,21 +96,21 @@ PostgreSQL and `pgdorm` enforce every guardrail end-to-end: duplicate `NULL`s hi
 
 <!-- dorm:code schema_guardrails#enforce_null_safe_uniqueness_and_drop -->
 ```python title="examples/schema_guardrails.py · enforce_null_safe_uniqueness_and_drop" hl_lines="11 20 29 34"
-async def enforce_null_safe_uniqueness_and_drop(pool: pg.Pool) -> None:
+async def enforce_null_safe_uniqueness_and_drop(pool: pgd.Pool) -> None:
     # 1. Second NULL in `nfc_uid` (UNIQUE NULLS NOT DISTINCT) is rejected by PostgreSQL.
     try:
         await pool.execute(
-            pg.insert(Keycard).values(
+            pgd.insert(Keycard).values(
                 Keycard(keycard_batch_id=1, nfc_uid=None, printed_label="SPARE-2")
             )
         )
-    except pg.UniqueViolationError as exc:
+    except pgd.UniqueViolationError as exc:
         print(f"duplicate NULL blocked: sqlstate={exc.sqlstate}")
         # => duplicate NULL blocked: sqlstate=23505
 
     # 2. Second NULL in `printed_label` (UNIQUE NULLS DISTINCT) succeeds cleanly.
     second = await pool.one(
-        pg.insert(Keycard)
+        pgd.insert(Keycard)
         .values(Keycard(keycard_batch_id=1, nfc_uid="NFC-002", printed_label=None))
         .returning(Keycard.keycard_id, Keycard.nfc_uid)
     )
@@ -119,10 +119,10 @@ async def enforce_null_safe_uniqueness_and_drop(pool: pg.Pool) -> None:
 
     # 3. TypeTables are read-only for application DML (evolve them via pgdorm.migrate).
     try:
-        pg.delete(cast(type[pg.Table], AccessZoneType)).where(
+        pgd.delete(cast(type[pgd.Table], AccessZoneType)).where(
             AccessZoneType.pk == AccessZoneType.SPA
         )
-    except pg.UnsafeDmlError as exc:
+    except pgd.UnsafeDmlError as exc:
         print(f"TypeTable DML blocked at query build: {type(exc).__name__}")
         # => TypeTable DML blocked at query build: UnsafeDmlError
 

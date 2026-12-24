@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm import typing as pgt
 from pgdorm.testing import TestDB
@@ -145,8 +145,8 @@ _EXCLUDED_LEGACY_INTERNAL: frozenset[str] = frozenset(
 )
 
 
-def _oid(col: pg.Col[int]) -> pg.Expr[int]:
-    return pg.cast(col, "oid", returns=int)
+def _oid(col: pgd.Col[int]) -> pgd.Expr[int]:
+    return pgd.cast(col, "oid", returns=int)
 
 
 async def _fetch_pg_catalog_proc_snapshot(
@@ -165,7 +165,7 @@ async def _fetch_pg_catalog_proc_snapshot(
 
     async with pool.pipeline() as pipe:
         h_procs = pipe.add(
-            pg.select(PgProc)
+            pgd.select(PgProc)
             .join(PgNamespace, via=PgProc.pronamespace)
             .join(PgType, on=PgProc.prorettype == PgType.oid)
             .columns(
@@ -177,15 +177,15 @@ async def _fetch_pg_catalog_proc_snapshot(
                 PgProc.proretset,
                 PgProc.pronargs,
                 PgType.typname,
-                pg.func("pg_catalog.pg_get_function_identity_arguments", PgProc.oid),
+                pgd.func("pg_catalog.pg_get_function_identity_arguments", PgProc.oid),
             )
             .where(PgNamespace.nspname == "pg_catalog")
         )
-        h_ops = pipe.add(pg.select(PgOperator).columns(_oid(PgOperator.oprcode)))
-        h_casts = pipe.add(pg.select(PgCast).columns(PgCast.castfunc).where(PgCast.castfunc != 0))
-        h_amprocs = pipe.add(pg.select(PgAmproc).columns(_oid(PgAmproc.amproc)))
+        h_ops = pipe.add(pgd.select(PgOperator).columns(_oid(PgOperator.oprcode)))
+        h_casts = pipe.add(pgd.select(PgCast).columns(PgCast.castfunc).where(PgCast.castfunc != 0))
+        h_amprocs = pipe.add(pgd.select(PgAmproc).columns(_oid(PgAmproc.amproc)))
         h_types = pipe.add(
-            pg.select(PgType).columns(
+            pgd.select(PgType).columns(
                 _oid(PgType.typinput),
                 _oid(PgType.typoutput),
                 _oid(PgType.typreceive),
@@ -197,7 +197,7 @@ async def _fetch_pg_catalog_proc_snapshot(
             )
         )
         h_aggs = pipe.add(
-            pg.select(PgAggregate).columns(
+            pgd.select(PgAggregate).columns(
                 _oid(PgAggregate.aggtransfn),
                 _oid(PgAggregate.aggfinalfn),
                 _oid(PgAggregate.aggcombinefn),
@@ -377,97 +377,105 @@ async def test_pg19_null_returning_strict_builtins_soundness(dorm_db: TestDB) ->
     assert {"pg_current_xact_id_if_assigned", "txid_current_if_assigned"} <= deceptive
 
     # Live PG 19 expressions with all-non-null arguments that evaluate to SQL NULL.
-    null_cases: tuple[tuple[str, pg.Expr[bool]], ...] = (
-        ("substring", pg.func("substring", "abc", "xyz", returns=str).is_null()),
+    null_cases: tuple[tuple[str, pgd.Expr[bool]], ...] = (
+        ("substring", pgd.func("substring", "abc", "xyz", returns=str).is_null()),
         (
             "uuid_extract_timestamp",
-            pg.func(
+            pgd.func(
                 "uuid_extract_timestamp",
-                pg.cast("00000000-0000-4000-8000-000000000000", UUID),
+                pgd.cast("00000000-0000-4000-8000-000000000000", UUID),
             ).is_null(),
         ),
         (
             "uuid_extract_version",
-            pg.func(
+            pgd.func(
                 "uuid_extract_version",
-                pg.cast("00000000-0000-0000-0000-000000000000", UUID),
+                pgd.cast("00000000-0000-0000-0000-000000000000", UUID),
             ).is_null(),
         ),
         (
             "jsonb_path_exists",
-            pg.func(
+            pgd.func(
                 "jsonb_path_exists",
-                pg.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
-                pg.cast("strict $.b", "jsonpath", returns=str),
-                pg.cast("{}", "jsonb", returns=dict[str, pgt.JsonValue]),
+                pgd.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
+                pgd.cast("strict $.b", "jsonpath", returns=str),
+                pgd.cast("{}", "jsonb", returns=dict[str, pgt.JsonValue]),
                 True,
             ).is_null(),
         ),
         (
             "jsonb_path_exists_tz",
-            pg.func(
+            pgd.func(
                 "jsonb_path_exists_tz",
-                pg.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
-                pg.cast("$.a / 0", "jsonpath", returns=str),
-                pg.cast("{}", "jsonb", returns=dict[str, pgt.JsonValue]),
+                pgd.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
+                pgd.cast("$.a / 0", "jsonpath", returns=str),
+                pgd.cast("{}", "jsonb", returns=dict[str, pgt.JsonValue]),
                 True,
             ).is_null(),
         ),
         (
             "jsonb_path_query_first",
-            pg.func(
+            pgd.func(
                 "jsonb_path_query_first",
-                pg.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
-                pg.cast("$.missing", "jsonpath", returns=str),
+                pgd.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
+                pgd.cast("$.missing", "jsonpath", returns=str),
             ).is_null(),
         ),
-        ("scale", pg.func("scale", pg.cast("NaN", Decimal)).is_null()),
-        ("min_scale", pg.func("min_scale", pg.cast("Infinity", Decimal)).is_null()),
-        ("to_char", pg.func("to_char", pg.cast("infinity", date), "YYYY").is_null()),
+        ("scale", pgd.func("scale", pgd.cast("NaN", Decimal)).is_null()),
+        ("min_scale", pgd.func("min_scale", pgd.cast("Infinity", Decimal)).is_null()),
+        ("to_char", pgd.func("to_char", pgd.cast("infinity", date), "YYYY").is_null()),
         (
             "pg_encoding_max_length",
-            pg.func("pg_encoding_max_length", pg.cast(9999, pg.Int4)).is_null(),
+            pgd.func("pg_encoding_max_length", pgd.cast(9999, pgd.Int4)).is_null(),
         ),
-        ("pg_input_error_info", pg.func("pg_input_error_info", "123", "integer").is_null()),
+        ("pg_input_error_info", pgd.func("pg_input_error_info", "123", "integer").is_null()),
         (
             "pg_table_is_visible",
-            pg.func("pg_table_is_visible", pg.cast(9_999_999, "oid", returns=int)).is_null(),
+            pgd.func("pg_table_is_visible", pgd.cast(9_999_999, "oid", returns=int)).is_null(),
         ),
         (
             "pg_relation_is_publishable",
-            pg.func("pg_relation_is_publishable", pg.cast(9_999_999, "oid", returns=int)).is_null(),
+            pgd.func(
+                "pg_relation_is_publishable", pgd.cast(9_999_999, "oid", returns=int)
+            ).is_null(),
         ),
         (
             "has_table_privilege",
-            pg.func(
-                "has_table_privilege", pg.cast(9_999_999, "oid", returns=int), "SELECT"
+            pgd.func(
+                "has_table_privilege", pgd.cast(9_999_999, "oid", returns=int), "SELECT"
             ).is_null(),
         ),
         (
             "array_length",
-            pg.func("array_length", pg.cast("{}", list[pg.Int4]), pg.cast(1, pg.Int4)).is_null(),
+            pgd.func(
+                "array_length", pgd.cast("{}", list[pgd.Int4]), pgd.cast(1, pgd.Int4)
+            ).is_null(),
         ),
         (
             "array_lower",
-            pg.func("array_lower", pg.cast("{}", list[pg.Int4]), pg.cast(1, pg.Int4)).is_null(),
+            pgd.func(
+                "array_lower", pgd.cast("{}", list[pgd.Int4]), pgd.cast(1, pgd.Int4)
+            ).is_null(),
         ),
         (
             "array_upper",
-            pg.func("array_upper", pg.cast("{}", list[pg.Int4]), pg.cast(1, pg.Int4)).is_null(),
+            pgd.func(
+                "array_upper", pgd.cast("{}", list[pgd.Int4]), pgd.cast(1, pgd.Int4)
+            ).is_null(),
         ),
         (
             "array_position",
-            pg.func(
-                "array_position", pg.cast("{1,2}", list[pg.Int4]), pg.cast(9, pg.Int4)
+            pgd.func(
+                "array_position", pgd.cast("{1,2}", list[pgd.Int4]), pgd.cast(9, pgd.Int4)
             ).is_null(),
         ),
-        ("regexp_match", pg.func("regexp_match", "abc", "xyz").is_null()),
-        ("regexp_substr", pg.func("regexp_substr", "abc", "xyz").is_null()),
-        ("to_regclass", pg.func("to_regclass", "nonexistent_pgdorm_rel").is_null()),
+        ("regexp_match", pgd.func("regexp_match", "abc", "xyz").is_null()),
+        ("regexp_substr", pgd.func("regexp_substr", "abc", "xyz").is_null()),
+        ("to_regclass", pgd.func("to_regclass", "nonexistent_pgdorm_rel").is_null()),
     )
 
     async with dorm_db.pipeline() as pipe:
-        handles = [(name, pipe.add(pg.select_expr(expr))) for name, expr in null_cases]
+        handles = [(name, pipe.add(pgd.select_expr(expr))) for name, expr in null_cases]
 
     for name, handle in handles:
         assert handle.one() == (True,), f"Expected {name!r} probe to return NULL on live PG 19"

@@ -1,34 +1,34 @@
 # Declarative RBAC & Row-Level Security
 
-Declare PostgreSQL capability roles, least-privilege grants, and Row-Level Security (RLS) policies right next to your `pg.Table` models — then enforce them in **1 RTT** with PgBouncer-safe `pool.as_role(...)` and zero raw SQL or `psql` bootstrap scripts.
+Declare PostgreSQL capability roles, least-privilege grants, and Row-Level Security (RLS) policies right next to your `pgd.Table` models — then enforce them in **1 RTT** with PgBouncer-safe `pool.as_role(...)` and zero raw SQL or `psql` bootstrap scripts.
 
 *Prefer a story walkthrough of multi-tenant RLS basics? See [Chapter 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) in **The Elephant Dormitory**.*
 
 ---
 
-## 1. Declarative Capability Roles & Grants (`pg.Role`, `pg.Grant`)
+## 1. Declarative Capability Roles & Grants (`pgd.Role`, `pgd.Grant`)
 
-`pg.Role` models PostgreSQL **capability roles** (`NOLOGIN NOBYPASSRLS`) with strict safety boundaries:
+`pgd.Role` models PostgreSQL **capability roles** (`NOLOGIN NOBYPASSRLS`) with strict safety boundaries:
 
 - **Zero passwords or login credentials** in schemas or migrations — login accounts (`CREATE ROLE ... LOGIN PASSWORD ...`) belong in your secrets manager or infrastructure IaC, which grants membership in these capability roles (`GRANT dorm_wing_app TO app_login`).
 - **Never auto-dropped across clusters:** Because PostgreSQL roles are cluster-global (shared across databases), `pgdorm` migrations create and grant roles declaratively but never emit `DROP ROLE` automatically.
-- **Wise defaults on `pg.Grant`:**
-  - `pg.Grant.tables("rbac_wing")` grants `SELECT, INSERT, UPDATE, DELETE` on every managed table in the schema, **plus** `USAGE` on the schema (`include_schema=True`), `USAGE, SELECT` on schema sequences (`include_sequences=True`), and `ALTER DEFAULT PRIVILEGES` for future tables and sequences (`default_privileges=True`).
-  - `pg.Grant.schema("rbac_wing")` grants `USAGE` on the schema (and sequence `USAGE, SELECT` by default; pass `include_sequences=False` to opt out).
-  - `pg.Grant.table(WingJournal, privileges=(pg.enums.Privilege.SELECT,))` grants explicit privileges on a single concrete permanent `pg.Table` or `pg.TypeTable`.
-  - `pg.Grant.sequences("rbac_wing", privileges=...)` grants explicit sequence privileges.
+- **Wise defaults on `pgd.Grant`:**
+  - `pgd.Grant.tables("rbac_wing")` grants `SELECT, INSERT, UPDATE, DELETE` on every managed table in the schema, **plus** `USAGE` on the schema (`include_schema=True`), `USAGE, SELECT` on schema sequences (`include_sequences=True`), and `ALTER DEFAULT PRIVILEGES` for future tables and sequences (`default_privileges=True`).
+  - `pgd.Grant.schema("rbac_wing")` grants `USAGE` on the schema (and sequence `USAGE, SELECT` by default; pass `include_sequences=False` to opt out).
+  - `pgd.Grant.table(WingJournal, privileges=(pgd.enums.Privilege.SELECT,))` grants explicit privileges on a single concrete permanent `pgd.Table` or `pgd.TypeTable`.
+  - `pgd.Grant.sequences("rbac_wing", privileges=...)` grants explicit sequence privileges.
 
-Register roles alongside tables in your single-source `pg.Registry(..., roles=...)`:
+Register roles alongside tables in your single-source `pgd.Registry(..., roles=...)`:
 
 <!-- dorm:code rbac_and_rls#WING_APP_ROLE -->
 ```python title="examples/rbac_and_rls.py · WING_APP_ROLE"
-WING_APP_ROLE = pg.Role("dorm_wing_app").grant(pg.Grant.tables(SCHEMA))
+WING_APP_ROLE = pgd.Role("dorm_wing_app").grant(pgd.Grant.tables(SCHEMA))
 ```
 <!-- /dorm:code -->
 
 <!-- dorm:code rbac_and_rls#RBAC_REGISTRY -->
 ```python title="examples/rbac_and_rls.py · RBAC_REGISTRY"
-RBAC_REGISTRY = pg.Registry(
+RBAC_REGISTRY = pgd.Registry(
     DormWing,
     WingStaff,
     WingJournal,
@@ -38,32 +38,32 @@ RBAC_REGISTRY = pg.Registry(
 ```
 <!-- /dorm:code -->
 
-Every `pg.Grant` is statically validated when freezing the registry (`RBAC_REGISTRY.freeze()`) and during `create_all(...)`, `to_svg_erd(...)`, or migration planning: granting privileges on an unregistered table or unmanaged schema raises `pg.SchemaLintError` immediately.
+Every `pgd.Grant` is statically validated when freezing the registry (`RBAC_REGISTRY.freeze()`) and during `create_all(...)`, `to_svg_erd(...)`, or migration planning: granting privileges on an unregistered table or unmanaged schema raises `pgd.SchemaLintError` immediately.
 
 ---
 
-## 2. Declarative `pg.Policy` with Subquery & Index Linting
+## 2. Declarative `pgd.Policy` with Subquery & Index Linting
 
-Declare RLS policies in their own dedicated `@classmethod def __policies__(cls) -> tuple[pg.Policy, ...]` hook (kept cleanly separate from relational DDL constraints in `__constraints__`, and inheritable from abstract base mixins — pass `rls=False` on a subclass to opt out). Attaching any `pg.Policy` to a table **automatically enables both `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`** (pass `force_rls=False` on the table class only if table-owner bypass is intentionally required):
+Declare RLS policies in their own dedicated `@classmethod def __policies__(cls) -> tuple[pgd.Policy, ...]` hook (kept cleanly separate from relational DDL constraints in `__constraints__`, and inheritable from abstract base mixins — pass `rls=False` on a subclass to opt out). Attaching any `pgd.Policy` to a table **automatically enables both `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`** (pass `force_rls=False` on the table class only if table-owner bypass is intentionally required):
 
 <!-- dorm:code rbac_and_rls#WingJournal -->
 ```python title="examples/rbac_and_rls.py · WingJournal"
-class WingJournal(pg.Table, schema=SCHEMA):
-    wing_journal_id: pg.Col[int] = pg.pk()
-    dorm_wing_id: pg.Col[int] = pg.fk(DormWing, on_delete=pg.enums.OnDelete.CASCADE)
-    is_public: pg.Col[bool] = pg.col(default=False)
-    entry: pg.Col[str]
+class WingJournal(pgd.Table, schema=SCHEMA):
+    wing_journal_id: pgd.Col[int] = pgd.pk()
+    dorm_wing_id: pgd.Col[int] = pgd.fk(DormWing, on_delete=pgd.enums.OnDelete.CASCADE)
+    is_public: pgd.Col[bool] = pgd.col(default=False)
+    entry: pgd.Col[str]
 
     @classmethod
-    def __policies__(cls) -> tuple[pg.Policy, ...]:
+    def __policies__(cls) -> tuple[pgd.Policy, ...]:
         return (
-            pg.Policy(
+            pgd.Policy(
                 "wing_read",
-                cmd=pg.enums.PolicyCmd.SELECT,
+                cmd=pgd.enums.PolicyCmd.SELECT,
                 roles=(WING_APP_ROLE, _AUDITOR_BASE),
                 using=cls.is_public
-                | pg.exists(
-                    pg.select(WingStaff)
+                | pgd.exists(
+                    pgd.select(WingStaff)
                     .columns(WingStaff.wing_staff_id)
                     .where(
                         (WingStaff.dorm_wing_id == cls.dorm_wing_id)
@@ -71,9 +71,9 @@ class WingJournal(pg.Table, schema=SCHEMA):
                     )
                 ),
             ),
-            pg.Policy(
+            pgd.Policy(
                 "wing_write",
-                cmd=pg.enums.PolicyCmd.INSERT,
+                cmd=pgd.enums.PolicyCmd.INSERT,
                 roles=(WING_APP_ROLE,),
                 with_check=cls.dorm_wing_id == CURRENT_WING.current(),
             ),
@@ -81,18 +81,18 @@ class WingJournal(pg.Table, schema=SCHEMA):
 ```
 <!-- /dorm:code -->
 
-**Compile-time safety checks on `pg.Policy`:**
+**Compile-time safety checks on `pgd.Policy`:**
 
-- **Typed predicates & subqueries:** Both `using=` and `with_check=` accept typed `pg.Expr[bool]` or bare `pg.Col[bool]` columns — including correlated `pg.exists(...)` and `pg.in_subquery(...)` expressions compiled through PostgreSQL-canonical policy SQL.
-- **Command hygiene:** `pg.enums.PolicyCmd.INSERT` forbids `using=`; `pg.enums.PolicyCmd.SELECT` and `pg.enums.PolicyCmd.DELETE` forbid `with_check=`.
-- **Closed-world role & table checks:** Every role in `roles=(...)` (other than `"PUBLIC"`) must be registered in `pg.Registry(..., roles=...)`, and every table referenced inside a policy subquery must belong to the same `pg.Registry`.
-- **Static leftmost-index linting:** Correlated subqueries inside RLS policies run per candidate row. `pgdorm` verifies that at least one filtered column on the subquery target is the leftmost column of a PK, `Unique`, `TemporalUnique`, `Index`, or auto-indexed `pg.fk(...)` — failing with `pg.SchemaLintError` otherwise unless you opt in explicitly with `.allow_seq_scan(reason="...")` on the subquery `Select`.
+- **Typed predicates & subqueries:** Both `using=` and `with_check=` accept typed `pgd.Expr[bool]` or bare `pgd.Col[bool]` columns — including correlated `pgd.exists(...)` and `pgd.in_subquery(...)` expressions compiled through PostgreSQL-canonical policy SQL.
+- **Command hygiene:** `pgd.enums.PolicyCmd.INSERT` forbids `using=`; `pgd.enums.PolicyCmd.SELECT` and `pgd.enums.PolicyCmd.DELETE` forbid `with_check=`.
+- **Closed-world role & table checks:** Every role in `roles=(...)` (other than `"PUBLIC"`) must be registered in `pgd.Registry(..., roles=...)`, and every table referenced inside a policy subquery must belong to the same `pgd.Registry`.
+- **Static leftmost-index linting:** Correlated subqueries inside RLS policies run per candidate row. `pgdorm` verifies that at least one filtered column on the subquery target is the leftmost column of a PK, `Unique`, `TemporalUnique`, `Index`, or auto-indexed `pgd.fk(...)` — failing with `pgd.SchemaLintError` otherwise unless you opt in explicitly with `.allow_seq_scan(reason="...")` on the subquery `Select`.
 
-### When to use `pg.Policy` vs `Table.__default_filter__`
+### When to use `pgd.Policy` vs `Table.__default_filter__`
 
 | Mechanism | Enforced where | Bypassable from Python? | Best suited for |
 | :--- | :--- | :--- | :--- |
-| **`pg.Policy` (`__policies__`)** | Inside PostgreSQL (`ENABLE + FORCE ROW LEVEL SECURITY`) | No — enforced for every statement on the role | Multi-tenant isolation, authorization, and security boundaries |
+| **`pgd.Policy` (`__policies__`)** | Inside PostgreSQL (`ENABLE + FORCE ROW LEVEL SECURITY`) | No — enforced for every statement on the role | Multi-tenant isolation, authorization, and security boundaries |
 | **`Table.__default_filter__`** | Compiled into `SELECT`, `JOIN`, `UPDATE`, and `DELETE` predicates | Yes, explicitly via `.unfiltered(reason="...")` (never bypasses STI discriminators) | Soft-delete (`deleted_at IS NULL`), active-row defaults, and application-level visibility filters |
 
 For a runnable `SoftDeleteMixin` recipe using `__default_filter__` and `.unfiltered(reason=...)`, see **[Soft-Delete & Default Scoping](coming-from-other-orms.md#soft-delete-default-scoping-with-__default_filter__)**.
@@ -101,63 +101,63 @@ For a runnable `SoftDeleteMixin` recipe using `__default_filter__` and `.unfilte
 
 ## 3. Zero-`psql` Bootstrap & Declarative RBAC/RLS Migrations
 
-Because roles, grants, `FORCE RLS`, and policies live in your `pg.Registry`:
+Because roles, grants, `FORCE RLS`, and policies live in your `pgd.Registry`:
 
 - **Local tests & fresh databases:** `await pool.create_all(RBAC_REGISTRY)` idempotently creates schemas, tables, `NOLOGIN NOBYPASSRLS` roles, membership grants for the current session user, table/schema/sequence/default grants, `ENABLE + FORCE ROW LEVEL SECURITY`, and policies — zero external SQL scripts required.
-- **Production migrations:** `pgm.MigrationApp(RBAC_REGISTRY)` and `pgm.plan_migration(pool, RBAC_REGISTRY)` introspect live roles, grants, default privileges, RLS flags, and policies from `pg_catalog`, emitting topologically ordered operations (`pgm.CreateRole`, `pgm.GrantRole`, `pgm.RevokeRole`, `pgm.GrantSchema`, `pgm.RevokeSchema`, `pgm.GrantTable`, `pgm.RevokeTable`, `pgm.GrantSchemaSequences`, `pgm.RevokeSchemaSequences`, `pgm.AlterDefaultPrivileges`, `pgm.EnableRls`, `pgm.ForceRls`, `pgm.CreatePolicy`, `pgm.DropPolicy`) and detecting out-of-band privilege drift via `await app.check_drift(pool)`.
+- **Production migrations:** `pgdm.MigrationApp(RBAC_REGISTRY)` and `pgdm.plan_migration(pool, RBAC_REGISTRY)` introspect live roles, grants, default privileges, RLS flags, and policies from `pg_catalog`, emitting topologically ordered operations (`pgdm.CreateRole`, `pgdm.GrantRole`, `pgdm.RevokeRole`, `pgdm.GrantSchema`, `pgdm.RevokeSchema`, `pgdm.GrantTable`, `pgdm.RevokeTable`, `pgdm.GrantSchemaSequences`, `pgdm.RevokeSchemaSequences`, `pgdm.AlterDefaultPrivileges`, `pgdm.EnableRls`, `pgdm.ForceRls`, `pgdm.CreatePolicy`, `pgdm.DropPolicy`) and detecting out-of-band privilege drift via `await app.check_drift(pool)`.
 
 <!-- dorm:code rbac_and_rls#declarative_rbac_migrations -->
 ```python title="examples/rbac_and_rls.py · declarative_rbac_migrations" hl_lines="58"
-async def declarative_rbac_migrations(pool: pg.Pool) -> None:
+async def declarative_rbac_migrations(pool: pgd.Pool) -> None:
     # MigrationApp diffs declarative roles, grants, FORCE RLS, and policies with zero drift.
-    app = pgm.MigrationApp(RBAC_REGISTRY)
+    app = pgdm.MigrationApp(RBAC_REGISTRY)
     plan = await app.plan(pool, title="verify_rbac_sync")
     assert plan.is_empty
 
-    snap = pgm.snapshot_from_tables(RBAC_REGISTRY, schema=SCHEMA)
-    assert all(isinstance(r, pgm.RoleSnapshot) for r in snap.roles)
-    assert all(isinstance(g, pgm.GrantSnapshot) for g in snap.grants)
+    snap = pgdm.snapshot_from_tables(RBAC_REGISTRY, schema=SCHEMA)
+    assert all(isinstance(r, pgdm.RoleSnapshot) for r in snap.roles)
+    assert all(isinstance(g, pgdm.GrantSnapshot) for g in snap.grants)
 
     # Every RBAC migration op compiles statically to canonical PostgreSQL DDL.
-    compiled = pgm.compile_plan(
+    compiled = pgdm.compile_plan(
         (
-            pgm.CreateRole(name=WING_APP_ROLE),
-            pgm.GrantRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
-            pgm.GrantSchema(
+            pgdm.CreateRole(name=WING_APP_ROLE),
+            pgdm.GrantRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
+            pgdm.GrantSchema(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.enums.Privilege.USAGE,),
+                privileges=(pgd.enums.Privilege.USAGE,),
             ),
-            pgm.GrantTable(
+            pgdm.GrantTable(
                 table=WingJournal,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.enums.Privilege.SELECT,),
+                privileges=(pgd.enums.Privilege.SELECT,),
             ),
-            pgm.GrantSchemaSequences(
+            pgdm.GrantSchemaSequences(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT),
+                privileges=(pgd.enums.Privilege.USAGE, pgd.enums.Privilege.SELECT),
             ),
-            pgm.AlterDefaultPrivileges(
+            pgdm.AlterDefaultPrivileges(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                object_kind=pg.enums.DefaultPrivilegeObject.TABLES,
-                privileges=(pg.enums.Privilege.SELECT,),
+                object_kind=pgd.enums.DefaultPrivilegeObject.TABLES,
+                privileges=(pgd.enums.Privilege.SELECT,),
             ),
-            pgm.RevokeTable(
+            pgdm.RevokeTable(
                 table=WingJournal,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.enums.Privilege.SELECT,),
+                privileges=(pgd.enums.Privilege.SELECT,),
             ),
-            pgm.RevokeSchemaSequences(
+            pgdm.RevokeSchemaSequences(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT),
+                privileges=(pgd.enums.Privilege.USAGE, pgd.enums.Privilege.SELECT),
             ),
-            pgm.RevokeSchema(
-                schema=SCHEMA, role=WING_AUDITOR_ROLE, privileges=(pg.enums.Privilege.USAGE,)
+            pgdm.RevokeSchema(
+                schema=SCHEMA, role=WING_AUDITOR_ROLE, privileges=(pgd.enums.Privilege.USAGE,)
             ),
-            pgm.RevokeRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
+            pgdm.RevokeRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
         ),
         schema=SCHEMA,
     )
@@ -175,22 +175,22 @@ async def declarative_rbac_migrations(pool: pg.Pool) -> None:
 
 Switching roles and tenant settings at runtime never requires extra round trips or session-polluting `SET ROLE`:
 
-- **`pool.as_role(APP_ROLE, local_settings={...})`** returns a zero-cost, slotted **`pg.ScopedPool`** (and `scoped.read_only()` narrows to **`pg.ScopedReadPool`**). Every query, `pipeline()`, or transaction fuses `BEGIN` + `set_config('role', ..., true)` + your typed `pg.setting(...)` values + SQL + `COMMIT` into **1 RTT** — 100% safe behind PgBouncer in `PoolMode.TRANSACTION`.
+- **`pool.as_role(APP_ROLE, local_settings={...})`** returns a zero-cost, slotted **`pgd.ScopedPool`** (and `scoped.read_only()` narrows to **`pgd.ScopedReadPool`**). Every query, `pipeline()`, or transaction fuses `BEGIN` + `set_config('role', ..., true)` + your typed `pgd.setting(...)` values + SQL + `COMMIT` into **1 RTT** — 100% safe behind PgBouncer in `PoolMode.TRANSACTION`.
 - **Typed `role=` on transactions:** Pass `role=WING_AUDITOR_ROLE` directly to `pool.transaction(...)` or `pool.read_transaction(...)`, and pair `ReadTransaction.pipeline(commit=True)` to execute multiple audited reads in a single wire flush.
 
 <!-- dorm:code rbac_and_rls#scoped_pool_isolation -->
 ```python title="examples/rbac_and_rls.py · scoped_pool_isolation" hl_lines="23 30 47"
-async def scoped_pool_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
+async def scoped_pool_isolation(pool: pgd.Pool, lis_id: int, opo_id: int) -> None:
     # Bind a zero-cost, PgBouncer-safe role + tenant view for request handlers.
-    maya_db: pg.ScopedPool = pool.as_role(
+    maya_db: pgd.ScopedPool = pool.as_role(
         WING_APP_ROLE,
         local_settings={CURRENT_WING: lis_id, CURRENT_STAFF: "maya"},
     )
-    maya_ro: pg.ScopedReadPool = maya_db.read_only()
+    maya_ro: pgd.ScopedReadPool = maya_db.read_only()
 
     async with maya_db.trace() as tr_w:
         created = await maya_db.one(
-            pg.insert(WingJournal)
+            pgd.insert(WingJournal)
             .values(
                 WingJournal(
                     dorm_wing_id=lis_id,
@@ -206,25 +206,25 @@ async def scoped_pool_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None
 
     # Correlated EXISTS policy exposes Lisbon private rows + public announcements only.
     async with maya_ro.trace() as tr_r:
-        visible = await maya_ro.all(pg.select(WingJournal).order_by(WingJournal.entry.asc()))
+        visible = await maya_ro.all(pgd.select(WingJournal).order_by(WingJournal.entry.asc()))
     assert tr_r.rtts == 1
     print(f"Maya sees ({tr_r.rtts} RTT): {[r.entry for r in visible]}")
     # => Maya sees (1 RTT): ['Lisbon night shift handoff', 'Porto public menu']
 
     # Child table WingJournalNote inherits WingJournal's SELECT policy via pg.policy_of().
     visible_notes = await maya_ro.all(
-        pg.select(WingJournalNote).order_by(WingJournalNote.note.asc())
+        pgd.select(WingJournalNote).order_by(WingJournalNote.note.asc())
     )
     assert [n.note for n in visible_notes] == ["Public menu note"]
 
     # Cross-wing INSERT fails WITH CHECK (SQLSTATE 42501).
     try:
         await maya_db.execute(
-            pg.insert(WingJournal).values(
+            pgd.insert(WingJournal).values(
                 WingJournal(dorm_wing_id=opo_id, is_public=False, entry="Cross-wing write")
             )
         )
-    except pg.PostgresError as err:
+    except pgd.PostgresError as err:
         print(f"cross-wing insert blocked: sqlstate={err.sqlstate}")
         # => cross-wing insert blocked: sqlstate=42501
 
@@ -241,26 +241,26 @@ async def scoped_pool_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None
 
 <!-- dorm:code rbac_and_rls#typed_role_read_pipeline -->
 ```python title="examples/rbac_and_rls.py · typed_role_read_pipeline" hl_lines="30"
-async def typed_role_read_pipeline(pool: pg.Pool) -> None:
+async def typed_role_read_pipeline(pool: pgd.Pool) -> None:
     # Combine typed role= with ReadTransaction.pipeline(commit=True) for 1-RTT audited reads.
     async with (
         pool.trace() as tr,
         pool.read_transaction(
-            pg.TxOptions(local_settings={CURRENT_STAFF: "maya"}),
+            pgd.TxOptions(local_settings={CURRENT_STAFF: "maya"}),
             role=WING_AUDITOR_ROLE,
         ) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         h_entries = pipe.add(
-            pg.select(WingJournal).columns(WingJournal.entry).order_by(WingJournal.entry.asc())
+            pgd.select(WingJournal).columns(WingJournal.entry).order_by(WingJournal.entry.asc())
         )
         h_summary = pipe.add(
-            pg.select(WingJournal).columns(
-                pg.count(),
-                pg.current_user(),
-                pg.current_role(),
-                pg.session_user(),
-                pg.current_catalog(),
+            pgd.select(WingJournal).columns(
+                pgd.count(),
+                pgd.current_user(),
+                pgd.current_role(),
+                pgd.session_user(),
+                pgd.current_catalog(),
             )
         )
 
@@ -276,12 +276,12 @@ async def typed_role_read_pipeline(pool: pg.Pool) -> None:
 
 ### Wiring `ScopedPool` into FastAPI `Depends`
 
-Inject a request-scoped `pg.ScopedPool` (or `pg.ScopedReadPool` for read-only routes) once in a FastAPI dependency using a **verified authentication claim** (never an untrusted client header). Chain `.require_settings(TENANT_ID)` on `pg.Role` so forgetting `local_settings={TENANT_ID: ...}` fails before touching the wire, and rely on `TENANT_ID.current()`'s fail-closed default (`empty_as_null=True`, which wraps `current_setting(...)` in `nullif(..., '')` so unset or empty session variables evaluate to SQL `NULL`) — pair it with `Select.into(ResponseModel)` and `pg.Create[T]` / `pg.Patch[T]` from **[Production Apps & Wiring](production-apps.md#1-fastapi-starlette-lifespan-typed-responses-http-error-mapping)**:
+Inject a request-scoped `pgd.ScopedPool` (or `pgd.ScopedReadPool` for read-only routes) once in a FastAPI dependency using a **verified authentication claim** (never an untrusted client header). Chain `.require_settings(TENANT_ID)` on `pgd.Role` so forgetting `local_settings={TENANT_ID: ...}` fails before touching the wire, and rely on `TENANT_ID.current()`'s fail-closed default (`empty_as_null=True`, which wraps `current_setting(...)` in `nullif(..., '')` so unset or empty session variables evaluate to SQL `NULL`) — pair it with `Select.into(ResponseModel)` and `pgd.Create[T]` / `pgd.Patch[T]` from **[Production Apps & Wiring](production-apps.md#1-fastapi-starlette-lifespan-typed-responses-http-error-mapping)**:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prod_fastapi_scoped_role -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · prod_fastapi_scoped_role"
-TENANT_ID = pg.setting("app.tenant_id", int)
-APP_ROLE = pg.Role("app_user").grant(pg.Grant.tables("desk")).require_settings(TENANT_ID)
+TENANT_ID = pgd.setting("app.tenant_id", int)
+APP_ROLE = pgd.Role("app_user").grant(pgd.Grant.tables("desk")).require_settings(TENANT_ID)
 
 
 def get_verified_tenant_id(request: Request) -> int:
@@ -295,11 +295,11 @@ def get_verified_tenant_id(request: Request) -> int:
 def get_scoped_db(
     pool: PoolDep,
     tenant_id: Annotated[int, Depends(get_verified_tenant_id)],
-) -> pg.ScopedPool:
+) -> pgd.ScopedPool:
     return pool.as_role(APP_ROLE, local_settings={TENANT_ID: tenant_id})
 
 
-type ScopedDbDep = Annotated[pg.ScopedPool, Depends(get_scoped_db)]
+type ScopedDbDep = Annotated[pgd.ScopedPool, Depends(get_scoped_db)]
 
 
 def create_scoped_app() -> FastAPI:
@@ -308,7 +308,7 @@ def create_scoped_app() -> FastAPI:
     @app.get("/guests")
     async def list_guests(db: ScopedDbDep) -> list[str]:
         # Fuses BEGIN READ ONLY + set_config('role' + tenant) + SELECT + COMMIT in 1 RTT.
-        return await db.read_only().scalars(pg.select(Guest).columns(Guest.email))
+        return await db.read_only().scalars(pgd.select(Guest).columns(Guest.email))
 
     return app
 ```
@@ -500,9 +500,9 @@ WHERE pg_namespace.nspname = ANY($1);
 > [!NOTE]
 > **Summary**
 >
-> - Model capability roles with `pg.Role` (`NOLOGIN NOBYPASSRLS`) and `pg.Grant` (`tables`, `schema`, `table`, `sequences`) inside `pg.Registry(..., roles=...)`.
-> - Declare `pg.Policy` inside `@classmethod def __policies__(cls)` for automatic `ENABLE + FORCE RLS`, abstract-base policy inheritance, correlated `EXISTS`/`IN` subqueries, and static leftmost-index linting.
-> - Bootstrap dev/test environments in one call with `pool.create_all(REGISTRY)` and track production RBAC/RLS evolution via `pgm.MigrationApp(REGISTRY)`.
+> - Model capability roles with `pgd.Role` (`NOLOGIN NOBYPASSRLS`) and `pgd.Grant` (`tables`, `schema`, `table`, `sequences`) inside `pgd.Registry(..., roles=...)`.
+> - Declare `pgd.Policy` inside `@classmethod def __policies__(cls)` for automatic `ENABLE + FORCE RLS`, abstract-base policy inheritance, correlated `EXISTS`/`IN` subqueries, and static leftmost-index linting.
+> - Bootstrap dev/test environments in one call with `pool.create_all(REGISTRY)` and track production RBAC/RLS evolution via `pgdm.MigrationApp(REGISTRY)`.
 > - Enforce roles and tenant settings in **1 RTT** behind PgBouncer with `pool.as_role(...)`, typed `role=` transactions, and `ReadTransaction.pipeline(commit=True)`.
 > - See also: [Production Apps & Wiring](production-apps.md), [Chapter 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md), and the [Models & Types Reference](../reference/models-and-types.md#Role).
 

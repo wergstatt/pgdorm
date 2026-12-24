@@ -5,7 +5,7 @@ from typing import Any, cast
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import VetReport, VetViolation, vet_plans
 from pgdorm.typing import ExplainPlan
 from tests.test_support.dorm import Guest, Room
@@ -63,7 +63,7 @@ def test_plan_node_metrics_planning_buffers_and_explain_policy() -> None:
     assert no_planning.planning_temp_written_blocks is None
 
     # Clean plan passes strict ExplainPolicy.
-    strict = pg.ExplainPolicy(max_total_cost=50.0, forbid_seq_scan=True, forbid_temp_spill=True)
+    strict = pgd.ExplainPolicy(max_total_cost=50.0, forbid_seq_scan=True, forbid_temp_spill=True)
     plan.assert_policy(strict)
     assert plan.policy_violations(strict) == ()
     assert plan.node_types == ["Index Scan"]
@@ -91,7 +91,7 @@ def test_plan_node_metrics_planning_buffers_and_explain_policy() -> None:
         bad_plan.assert_no_seq_scan()
 
     # except_tables exempts the named table from Seq Scan rejection.
-    exempt_policy = pg.ExplainPolicy(
+    exempt_policy = pgd.ExplainPolicy(
         max_total_cost=2000.0,
         forbid_seq_scan=True,
         forbid_temp_spill=False,
@@ -102,11 +102,11 @@ def test_plan_node_metrics_planning_buffers_and_explain_policy() -> None:
     # Guardrails on ExplainPolicy and policy_violations.
     for bad_cost in (-1.0, float("inf"), float("nan"), True, "10"):
         with pytest.raises(ValueError, match="max_total_cost"):
-            pg.ExplainPolicy(max_total_cost=cast(Any, bad_cost))
+            pgd.ExplainPolicy(max_total_cost=cast(Any, bad_cost))
     with pytest.raises(TypeError, match="forbid_seq_scan"):
-        pg.ExplainPolicy(forbid_seq_scan=cast(Any, "yes"))
+        pgd.ExplainPolicy(forbid_seq_scan=cast(Any, "yes"))
     with pytest.raises(TypeError, match="forbid_temp_spill"):
-        pg.ExplainPolicy(forbid_temp_spill=cast(Any, 1))
+        pgd.ExplainPolicy(forbid_temp_spill=cast(Any, 1))
     with pytest.raises(TypeError, match="expects an ExplainPolicy"):
         plan.policy_violations(cast(Any, {}))
 
@@ -118,18 +118,18 @@ async def test_vet_plans_honors_allow_seq_scan_and_formats_violations() -> None:
     class _FakeExplainPool:
         def __init__(self, plans: list[ExplainPlan]) -> None:
             self._plans = list(plans)
-            self.seen_options: list[pg.ExplainOptions] = []
+            self.seen_options: list[pgd.ExplainOptions] = []
 
         async def explain(
-            self, stmt: object, options: pg.ExplainOptions | None = None
+            self, stmt: object, options: pgd.ExplainOptions | None = None
         ) -> ExplainPlan:
-            self.seen_options.append(options or pg.ExplainOptions())
+            self.seen_options.append(options or pgd.ExplainOptions())
             return self._plans.pop(0)
 
-    q_indexed = pg.select(Guest).where(Guest.guest_id == 1).tag("guest.by_id")
-    q_allowed_seq = pg.select(Room).allow_seq_scan(reason="small lookup table").tag("room.all")
-    q_bad_seq = pg.select(Room).tag("room.unindexed")
-    q_untagged = pg.select(Room)
+    q_indexed = pgd.select(Guest).where(Guest.guest_id == 1).tag("guest.by_id")
+    q_allowed_seq = pgd.select(Room).allow_seq_scan(reason="small lookup table").tag("room.all")
+    q_bad_seq = pgd.select(Room).tag("room.unindexed")
+    q_untagged = pgd.select(Room)
 
     pool_ok = _FakeExplainPool([good, seq])
     rep_ok = await vet_plans(cast(Any, pool_ok), [q_indexed, q_allowed_seq])
@@ -143,11 +143,11 @@ async def test_vet_plans_honors_allow_seq_scan_and_formats_violations() -> None:
 
     # Violations include op_tag when present and clean formatting when untagged.
     pool_bad = _FakeExplainPool([seq, seq])
-    custom_opts = pg.ExplainOptions(generic_plan=True, buffers=False)
+    custom_opts = pgd.ExplainOptions(generic_plan=True, buffers=False)
     rep_bad = await vet_plans(
         cast(Any, pool_bad),
         [q_bad_seq, q_untagged],
-        policy=pg.ExplainPolicy(max_total_cost=10.0),
+        policy=pgd.ExplainPolicy(max_total_cost=10.0),
         options=custom_opts,
     )
     assert rep_bad.ok is False

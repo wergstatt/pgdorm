@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.typing import Select, SetOp
 from tests.test_support.dorm import Guest
 
@@ -18,12 +18,12 @@ _LOCK_MODES: tuple[tuple[str, LockFn], ...] = (
 )
 
 _SET_OPS: tuple[tuple[str, Callable[[Select[Guest], Select[Guest]], SetOp[Guest]]], ...] = (
-    ("union", pg.union),
-    ("union_all", pg.union_all),
-    ("intersect", pg.intersect),
-    ("intersect_all", pg.intersect_all),
-    ("except_", pg.except_),
-    ("except_all", pg.except_all),
+    ("union", pgd.union),
+    ("union_all", pgd.union_all),
+    ("intersect", pgd.intersect),
+    ("intersect_all", pgd.intersect_all),
+    ("except_", pgd.except_),
+    ("except_all", pgd.except_all),
 )
 
 
@@ -33,19 +33,19 @@ def test_row_lock_rejects_distinct_group_by_having_and_scalar(
 ) -> None:
     _ = mode_name
     cases: tuple[tuple[Select[object], str], ...] = (
-        (apply_lock(pg.select(Guest).distinct()), "DISTINCT"),
-        (apply_lock(pg.select(Guest)).distinct(), "DISTINCT"),
-        (apply_lock(pg.select(Guest).distinct(Guest.country)), "DISTINCT"),
-        (apply_lock(pg.select(Guest)).distinct(Guest.country), "DISTINCT"),
-        (apply_lock(pg.select(Guest).group_by(Guest.country)), "GROUP BY"),
-        (apply_lock(pg.select(Guest)).group_by(Guest.country), "GROUP BY"),
-        (apply_lock(pg.select(Guest).having(pg.count() > 1)), "HAVING"),
-        (apply_lock(pg.select(Guest)).having(pg.count() > 1), "HAVING"),
-        (apply_lock(pg.select_expr(pg.lit(1))), "scalar SELECT"),
+        (apply_lock(pgd.select(Guest).distinct()), "DISTINCT"),
+        (apply_lock(pgd.select(Guest)).distinct(), "DISTINCT"),
+        (apply_lock(pgd.select(Guest).distinct(Guest.country)), "DISTINCT"),
+        (apply_lock(pgd.select(Guest)).distinct(Guest.country), "DISTINCT"),
+        (apply_lock(pgd.select(Guest).group_by(Guest.country)), "GROUP BY"),
+        (apply_lock(pgd.select(Guest)).group_by(Guest.country), "GROUP BY"),
+        (apply_lock(pgd.select(Guest).having(pgd.count() > 1)), "HAVING"),
+        (apply_lock(pgd.select(Guest)).having(pgd.count() > 1), "HAVING"),
+        (apply_lock(pgd.select_expr(pgd.lit(1))), "scalar SELECT"),
     )
     for stmt, expected_msg in cases:
-        with pytest.raises(pg.QueryBuildError, match=expected_msg):
-            pg.compile(stmt)
+        with pytest.raises(pgd.QueryBuildError, match=expected_msg):
+            pgd.compile(stmt)
 
 
 @pytest.mark.parametrize(("mode_name", "apply_lock"), _LOCK_MODES)
@@ -53,9 +53,9 @@ def test_row_lock_rejects_aggregates_and_window_projections(
     mode_name: str, apply_lock: LockFn
 ) -> None:
     _ = mode_name
-    agg_expr = pg.count()
-    nested_agg = (pg.count() + 1).alias("plus_one")
-    win_expr = pg.row_number().over(order_by=[Guest.guest_id.asc()]).alias("rn")
+    agg_expr = pgd.count()
+    nested_agg = (pgd.count() + 1).alias("plus_one")
+    win_expr = pgd.row_number().over(order_by=[Guest.guest_id.asc()]).alias("rn")
 
     assert agg_expr._rust.contains_aggregate()
     assert not agg_expr._rust.contains_window()
@@ -65,16 +65,16 @@ def test_row_lock_rejects_aggregates_and_window_projections(
     assert not win_expr._rust.contains_aggregate()
 
     cases: tuple[tuple[Select[object], str], ...] = (
-        (apply_lock(pg.select(Guest).columns(agg_expr)), "aggregate"),
-        (apply_lock(pg.select(Guest)).columns(agg_expr), "aggregate"),
-        (apply_lock(pg.select(Guest).columns(nested_agg)), "aggregate"),
-        (apply_lock(pg.select(Guest)).columns(nested_agg), "aggregate"),
-        (apply_lock(pg.select(Guest).columns(Guest.guest_id, win_expr)), "window"),
-        (apply_lock(pg.select(Guest)).columns(Guest.guest_id, win_expr), "window"),
+        (apply_lock(pgd.select(Guest).columns(agg_expr)), "aggregate"),
+        (apply_lock(pgd.select(Guest)).columns(agg_expr), "aggregate"),
+        (apply_lock(pgd.select(Guest).columns(nested_agg)), "aggregate"),
+        (apply_lock(pgd.select(Guest)).columns(nested_agg), "aggregate"),
+        (apply_lock(pgd.select(Guest).columns(Guest.guest_id, win_expr)), "window"),
+        (apply_lock(pgd.select(Guest)).columns(Guest.guest_id, win_expr), "window"),
     )
     for stmt, expected_msg in cases:
-        with pytest.raises(pg.QueryBuildError, match=expected_msg):
-            pg.compile(stmt)
+        with pytest.raises(pgd.QueryBuildError, match=expected_msg):
+            pgd.compile(stmt)
 
 
 @pytest.mark.parametrize(("mode_name", "apply_lock"), _LOCK_MODES)
@@ -86,22 +86,22 @@ def test_row_lock_rejects_set_ops_on_either_arm_and_nested(
     make_set_op: Callable[[Select[Guest], Select[Guest]], SetOp[Guest]],
 ) -> None:
     _ = (mode_name, op_name)
-    locked = apply_lock(pg.select(Guest))
-    plain = pg.select(Guest)
+    locked = apply_lock(pgd.select(Guest))
+    plain = pgd.select(Guest)
 
-    with pytest.raises(pg.QueryBuildError, match="Row-level locking"):
-        pg.compile(make_set_op(locked, plain))  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.QueryBuildError, match="Row-level locking"):
+        pgd.compile(make_set_op(locked, plain))  # ty: ignore[invalid-argument-type]
 
-    with pytest.raises(pg.QueryBuildError, match="Row-level locking"):
-        pg.compile(make_set_op(plain, locked))  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.QueryBuildError, match="Row-level locking"):
+        pgd.compile(make_set_op(plain, locked))  # ty: ignore[invalid-argument-type]
 
     nested_left = make_set_op(plain, plain).union(locked)
-    with pytest.raises(pg.QueryBuildError, match="Row-level locking"):
-        pg.compile(nested_left)
+    with pytest.raises(pgd.QueryBuildError, match="Row-level locking"):
+        pgd.compile(nested_left)
 
-    nested_deep = pg.union(make_set_op(locked, plain), plain)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.QueryBuildError, match="Row-level locking"):
-        pg.compile(nested_deep)
+    nested_deep = pgd.union(make_set_op(locked, plain), plain)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.QueryBuildError, match="Row-level locking"):
+        pgd.compile(nested_deep)
 
 
 @pytest.mark.parametrize(("mode_name", "apply_lock"), _LOCK_MODES)
@@ -109,12 +109,12 @@ def test_row_lock_allows_plain_columns_and_scalar_expressions(
     mode_name: str, apply_lock: LockFn
 ) -> None:
     _ = mode_name
-    q_table = pg.compile(apply_lock(pg.select(Guest)))
+    q_table = pgd.compile(apply_lock(pgd.select(Guest)))
     assert "FOR " in q_table.sql
 
-    q_expr = pg.compile(
+    q_expr = pgd.compile(
         apply_lock(
-            pg.select(Guest).columns(
+            pgd.select(Guest).columns(
                 Guest.guest_id,
                 (Guest.peanut_points + 1).alias("next_points"),
             )

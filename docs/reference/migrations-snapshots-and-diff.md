@@ -91,7 +91,7 @@ def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None)
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
-Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`.
+Render a self-contained, type-check-clean `pgdm.Migration` data value from `plan`.
 
 ### `replay_migrations_to_snapshot` {#replay_migrations_to_snapshot}
 
@@ -108,7 +108,7 @@ def replay_migrations_to_snapshot(
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
-Deterministically replay a committed sequence of `pgm.Migration` values from empty into a `SchemaSnapshot` entirely offline (zero database connection). Powers `MigrationApp.plan_offline()`, `pgdorm migration render --offline`, and `SnapshotTables.from_migrations()`. See [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md).
+Deterministically replay a committed sequence of `pgdm.Migration` values from empty into a `SchemaSnapshot` entirely offline (zero database connection). Powers `MigrationApp.plan_offline()`, `pgdorm migration render --offline`, and `SnapshotTables.from_migrations()`. See [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md).
 
 ### `SnapshotTables` {#SnapshotTables}
 
@@ -133,7 +133,7 @@ class SnapshotTables(Mapping[str, type[Table]]):
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
-Frozen mapping of snapshot-bound `pg.Table` handles and typed `Col` descriptors (`tables.table(...)`, `tables.col(...)`, `SnapshotTables.from_migrations(...)`) for zero-raw-SQL `RunPython` backfills that stay immune to future edits in live `models.py`. See [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md).
+Frozen mapping of snapshot-bound `pgd.Table` handles and typed `Col` descriptors (`tables.table(...)`, `tables.col(...)`, `SnapshotTables.from_migrations(...)`) for zero-raw-SQL `RunPython` backfills that stay immune to future edits in live `models.py`. See [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md).
 
 ### `historical_table` {#historical_table}
 
@@ -151,7 +151,7 @@ def historical_table(
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
-Build a frozen, queryable `pg.Table` subclass directly from a `TableSnapshot` or `SchemaSnapshot` for `RunPython` data backfills without coupling historical migrations to live `models.py`. See [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md).
+Build a frozen, queryable `pgd.Table` subclass directly from a `TableSnapshot` or `SchemaSnapshot` for `RunPython` data backfills without coupling historical migrations to live `models.py`. See [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md).
 
 ---
 
@@ -543,7 +543,7 @@ def snapshot_from_tables(
 Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · +1 more
 <!-- /dorm:sig -->
 
-Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection.
+Convert `pgd.Table` classes into a canonical `SchemaSnapshot` matching live introspection.
 
 ## Schema Boundary, Partition & Policy Snapshots
 
@@ -617,7 +617,7 @@ class RoleSnapshot(_ToDictMixin):
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
-Immutable snapshot of a declarative PostgreSQL capability role (`name`) captured during catalog introspection and diffed against `pg.Registry.roles`.
+Immutable snapshot of a declarative PostgreSQL capability role (`name`) captured during catalog introspection and diffed against `pgd.Registry.roles`.
 
 ### `GrantSnapshot` {#GrantSnapshot}
 
@@ -635,7 +635,7 @@ class GrantSnapshot(_ToDictMixin):
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
-Immutable snapshot of a PostgreSQL privilege grant (`role`, `target_kind`, `schema`, `table`, `privileges`) captured during catalog introspection and diffed against declarative `pg.Grant` specs.
+Immutable snapshot of a PostgreSQL privilege grant (`role`, `target_kind`, `schema`, `table`, `privileges`) captured during catalog introspection and diffed against declarative `pgd.Grant` specs.
 
 <!-- dorm:nav -->
 ---

@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import PgContainerInfo, TestDB, build
 from tests.test_support.dorm import Guest
@@ -19,11 +19,11 @@ async def test_readonly_pool_and_transaction_capabilities(
 
     ro = dorm_db.read_only()
     assert isinstance(ro, pgt.ReadPool)
-    assert not isinstance(ro, pg.Pool)
+    assert not isinstance(ro, pgd.Pool)
     assert isinstance(dorm_db, pgt.ReadPool)
 
     # ReadPool fuses `BEGIN READ ONLY` + query + `COMMIT` in 1 single RTT.
-    stmt = pg.select(Guest).order_by(Guest.guest_id.asc()).tag("ro.list_guests")
+    stmt = pgd.select(Guest).order_by(Guest.guest_id.asc()).tag("ro.list_guests")
     async with ro.trace() as tr:
         rows = await ro.all(stmt)
     assert [r.first_name for r in rows] == ["Jumbo", "Pip", "Bram", "Koko"]
@@ -32,16 +32,16 @@ async def test_readonly_pool_and_transaction_capabilities(
     # ReadPool supports json(), json_one(), one_or_none(), explain(), and non-closing exit.
     raw_json = await ro.json(stmt)
     assert len(json.loads(raw_json)) == 4
-    one_stmt = pg.select(Guest).where(Guest.email == first_guest.email).tag("ro.one_guest")
+    one_stmt = pgd.select(Guest).where(Guest.email == first_guest.email).tag("ro.one_guest")
     raw_one = await ro.json_one(one_stmt)
     assert json.loads(raw_one)["first_name"] == "Jumbo"
-    assert await ro.one_or_none(pg.select(Guest).where(Guest.email == "nobody@dorm.io")) is None
+    assert await ro.one_or_none(pgd.select(Guest).where(Guest.email == "nobody@dorm.io")) is None
     assert (await ro.one_or_none(one_stmt)) is not None
     with pytest.raises(LookupError, match="at most 1"):
         await ro.one_or_none(stmt)
     with pytest.raises(LookupError, match="exactly 1"):
         await ro.one(stmt)
-    plan = await ro.explain(stmt, pg.ExplainOptions(disable_seqscan=False))
+    plan = await ro.explain(stmt, pgd.ExplainOptions(disable_seqscan=False))
     assert plan.summary()
     async with ro:
         found = await ro.one(one_stmt)
@@ -61,7 +61,7 @@ async def test_readonly_pool_and_transaction_capabilities(
     # `pool.transaction(read_only=True)` and `pool.read_transaction()` yield ReadTransaction.
     async with dorm_db.transaction(read_only=True) as rtx:
         assert isinstance(rtx, pgt.ReadTransaction)
-        assert not isinstance(rtx, pg.Transaction)
+        assert not isinstance(rtx, pgd.Transaction)
         assert len(await rtx.all(stmt)) == 4
         assert json.loads(await rtx.json_one(one_stmt))["peanut_points"] == 120
         assert (await rtx.one_or_none(one_stmt)) is not None
@@ -79,28 +79,28 @@ async def test_readonly_pool_and_transaction_capabilities(
     with pytest.raises(RuntimeError, match="ro-abort"):
         await _abort_ro()
 
-    sneaky_delete: Any = pg.delete(Guest).where(Guest.guest_id == first_guest.guest_id)
+    sneaky_delete: Any = pgd.delete(Guest).where(Guest.guest_id == first_guest.guest_id)
 
     async def _swallow_ro_write() -> None:
         async with ro.read_transaction() as rtx2:
             assert isinstance(rtx2, pgt.ReadTransaction)
-            with pytest.raises(pg.PostgresError) as exc_info:
+            with pytest.raises(pgd.PostgresError) as exc_info:
                 await rtx2.all(sneaky_delete)
             assert exc_info.value.sqlstate == "25006"
 
-    with pytest.raises(pg.InFailedSqlTransactionError):
+    with pytest.raises(pgd.InFailedSqlTransactionError):
         await _swallow_ro_write()
 
-    with pytest.raises(pg.PostgresError) as exc_info2:
+    with pytest.raises(pgd.PostgresError) as exc_info2:
         await ro.all(sneaky_delete)
     assert exc_info2.value.sqlstate == "25006"
 
     # Write Transaction exposes typed DML with normal rollback/commit semantics.
     async def _abort_rw() -> None:
         async with dorm_db.transaction() as tx:
-            assert isinstance(tx, pg.Transaction)
+            assert isinstance(tx, pgd.Transaction)
             assert isinstance(tx, pgt.ReadTransaction)
-            await tx.execute(pg.insert(Guest).values(build(Guest)))
+            await tx.execute(pgd.insert(Guest).values(build(Guest)))
             raise RuntimeError("abort")
 
     with pytest.raises(RuntimeError, match="abort"):
@@ -108,5 +108,5 @@ async def test_readonly_pool_and_transaction_capabilities(
     assert len(await ro.all(stmt)) == 4
 
     async with dorm_db.transaction() as tx:
-        await tx.execute(pg.insert(Guest).values(build(Guest)))
+        await tx.execute(pgd.insert(Guest).values(build(Guest)))
     assert len(await ro.all(stmt)) == 5

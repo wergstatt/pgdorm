@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import (
     ACT2_TABLES,
@@ -29,7 +29,7 @@ class OpeningCharge:
     unit_price: Decimal
 
 
-async def masked_receipt_without_silent_write(pool: pg.Pool, guest_id: int) -> None:
+async def masked_receipt_without_silent_write(pool: pgd.Pool, guest_id: int) -> None:
     # 1. Hydrated models are detached __slots__ values: formatting or mutating a local
     #    display copy never schedules a hidden UPDATE on commit.
     async with pool.trace() as tr_read:
@@ -42,16 +42,16 @@ async def masked_receipt_without_silent_write(pool: pg.Pool, guest_id: int) -> N
     # => preview=p***@borneo.org (db_writes=0, reads=1 RTT)
 
     # 2. Writes are explicit commands: Patch[Guest] carries only the dirty column in 1 RTT.
-    patch = pg.Patch(Guest, phone="+60 88 555 019")
+    patch = pgd.Patch(Guest, phone="+60 88 555 019")
     async with pool.trace() as tr_write:
         updated = await pool.one(
-            pg.update(Guest).patch(patch).where(Guest.guest_id == guest_id).returning(Guest)
+            pgd.update(Guest).patch(patch).where(Guest.guest_id == guest_id).returning(Guest)
         )
     print(f"persisted email={updated.email} phone={updated.phone} ({tr_write.rtts} RTT)")
     # => persisted email=pip@borneo.org phone=+60 88 555 019 (1 RTT)
 
 
-async def atomic_points_and_generated_truth(pool: pg.Pool, guest_id: int) -> None:
+async def atomic_points_and_generated_truth(pool: pgd.Pool, guest_id: int) -> None:
     # No Identity Map: two lookups yield equal, independent value objects (never aliased).
     desk_a = await pool.get(Guest, guest_id)
     desk_b = await pool.get(Guest, guest_id)
@@ -62,20 +62,20 @@ async def atomic_points_and_generated_truth(pool: pg.Pool, guest_id: int) -> Non
     # Compute the increment and virtual GENERATED full_name in PostgreSQL — returned in 1 RTT.
     async with pool.trace() as tr:
         old_pts, new_pts, full_name = await pool.one(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(
                 last_name="Kalahari-Okavango",
                 loyalty_tier_type_id=LoyaltyTier.SILVER,
                 peanut_points=Guest.peanut_points + 250,
             )
             .where(Guest.guest_id == guest_id)
-            .returning(pg.old(Guest.peanut_points), pg.new(Guest.peanut_points), Guest.full_name)
+            .returning(pgd.old(Guest.peanut_points), pgd.new(Guest.peanut_points), Guest.full_name)
         )
     print(f"atomic update: {full_name} points={old_pts}->{new_pts} ({tr.rtts} RTT)")
     # => atomic update: Jumbo Kalahari-Okavango points=0->250 (1 RTT)
 
 
-async def checkin_and_charges_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -> None:
+async def checkin_and_charges_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id: int) -> None:
     opening = [
         OpeningCharge(
             charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
@@ -100,12 +100,12 @@ async def checkin_and_charges_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: 
     # Explicit 1-RTT pipeline: BEGIN + parent Booking + 3 currval() Charges + COMMIT.
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_booking = pipe.add(
-            pg.insert(Booking)
+            pgd.insert(Booking)
             .values(
                 Booking(
                     dormitory_id=dorm_id,
                     primary_guest_id=guest_id,
-                    stay=pg.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
+                    stay=pgd.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
                     reference_code="FN-UOW-001",
                 )
             )
@@ -113,8 +113,8 @@ async def checkin_and_charges_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: 
         )
         h_charges = [
             pipe.add(
-                pg.insert(Charge)
-                .values(item, by_name=True, booking_id=pg.currval(Booking.booking_id))
+                pgd.insert(Charge)
+                .values(item, by_name=True, booking_id=pgd.currval(Booking.booking_id))
                 .returning(Charge)
             )
             for item in opening
@@ -130,11 +130,11 @@ async def checkin_and_charges_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: 
     # => checked in FN-UOW-001 with 3 charges (EUR 615.00) in 1 RTT (6 stmts)
 
 
-async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
+async def set_based_upsert_and_slotted_rows(pool: pgd.Pool) -> None:
     # Set-based upsert in 1 RTT (no Identity Map preload/diff), preserving Jumbo's loyalty state.
     async with pool.trace() as tr:
         synced = await pool.all(
-            pg.insert_many(
+            pgd.insert_many(
                 Guest,
                 [
                     Guest(
@@ -170,13 +170,13 @@ async def set_based_upsert_and_slotted_rows(pool: pg.Pool) -> None:
     # => set-based sync (1 RTT, __dict__=False): Jumbo[SILVER:250], Koko[CALF:0]
 
 
-async def setup(pool: pg.Pool) -> tuple[int, list[int]]:
+async def setup(pool: pgd.Pool) -> tuple[int, list[int]]:
     await pool.create_all(*ACT2_TABLES)
     dorm, _, guests = await seed_lisbon_dorm(pool)
     return dorm.dormitory_id, [g.guest_id for g in guests]
 
 
-async def run(pool: pg.Pool, ctx: tuple[int, list[int]]) -> None:
+async def run(pool: pgd.Pool, ctx: tuple[int, list[int]]) -> None:
     dorm_id, guest_ids = ctx
     jumbo_id, pip_id, bram_id = guest_ids
     await masked_receipt_without_silent_write(pool, pip_id)
@@ -186,7 +186,7 @@ async def run(pool: pg.Pool, ctx: tuple[int, list[int]]) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

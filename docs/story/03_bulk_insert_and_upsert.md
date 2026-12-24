@@ -30,7 +30,7 @@ Two jobs before the herd reaches the door:
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#story03_gerald_loop quote=true -->
 > ```python title="tests/unit/docs/test_doc_guide_recipes.py · story03_gerald_loop"
 > for guest in herd:
->     await pool.execute(pg.insert(Guest).values(guest))
+>     await pool.execute(pgd.insert(Guest).values(guest))
 > ```
 <!-- /dorm:test-code -->
 >
@@ -45,11 +45,11 @@ Two jobs before the herd reaches the door:
 
 <!-- dorm:code bulk_insert_and_upsert#outfit_dormitory -->
 ```python title="examples/bulk_insert_and_upsert.py · outfit_dormitory" hl_lines="32"
-async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
+async def outfit_dormitory(pool: pgd.Pool) -> Dormitory:
     # Create the Lisbon dormitory and insert all 12 rooms in one transaction (multi-row VALUES).
     async with pool.transaction() as tx:
         dorm = await tx.one(
-            pg.insert(Dormitory)
+            pgd.insert(Dormitory)
             .values(
                 Dormitory(
                     code="LIS",
@@ -74,7 +74,7 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
             for floor in (1, 2, 3)
             for suffix, category, max_weight, max_guests in FLOOR_LAYOUT
         ]
-        created = await tx.all(pg.insert_many(Room, rooms).returning(Room))
+        created = await tx.all(pgd.insert_many(Room, rooms).returning(Room))
     print(f"outfitted {len(created)} rooms ({created[0].number}..{created[-1].number})")
     # => outfitted 12 rooms (101..304)
     return dorm
@@ -84,17 +84,17 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
 **What just happened**
 
 - `async with pool.transaction() as tx:` opens a transaction. Either the dormitory **and** all twelve rooms exist afterwards, or none of them do. If anything inside the block raises, everything is rolled back.
-- `pg.insert_many(Room, rooms)` sends all twelve rooms in **one statement** (multi-row `VALUES` for this small batch with `RETURNING`, switching to `UNNEST` for larger or non-`VALUES` batches like `Guest` below), and `.returning(Room)` hands them back **in input order**, with their new `room_id`s.
+- `pgd.insert_many(Room, rooms)` sends all twelve rooms in **one statement** (multi-row `VALUES` for this small batch with `RETURNING`, switching to `UNNEST` for larger or non-`VALUES` batches like `Guest` below), and `.returning(Room)` hands them back **in input order**, with their new `room_id`s.
 - The list comprehension builds plain `Room` objects. There's no session to attach them to and nothing to flush. What you build is what gets sent.
 
 ## 2. Import, look up and sync the herd
 
 <!-- dorm:code bulk_insert_and_upsert#import_and_sync_herd -->
 ```python title="examples/bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45 79 80 102"
-async def import_and_sync_herd(pool: pg.Pool) -> None:
+async def import_and_sync_herd(pool: pgd.Pool) -> None:
     # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
     # share one SQL text and one prepared-statement entry in pg_stat_statements.
-    bulk_insert = pg.insert_many(
+    bulk_insert = pgd.insert_many(
         Guest,
         [
             Guest(
@@ -128,7 +128,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
 
     # = ANY($1) keeps lookup SQL shape constant regardless of list length.
     herd_lookup = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .where(Guest.email.in_any(["jumbo@savanna.org", "bram@tundra.org"]))
         .order_by(Guest.first_name.asc())
     )
@@ -139,7 +139,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
 
     # Travel agency sends refreshed profiles: update changed fields, preserve loyalty state.
     synced = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(
@@ -173,18 +173,18 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
         # => synced Pip Kinabatangan [CALF] phone=None
 
     # Inline pg.unnest(...) + auto-hoisted Update.from_(cte) applies batch bonuses in 1 RTT.
-    bonus_src = pg.unnest(
+    bonus_src = pgd.unnest(
         email=["jumbo@savanna.org", "koko@congo.org"],
         bonus=[500, 750],
     ).as_("b")
     email_col = bonus_src.col("email", str)
     bonus_col = bonus_src.col("bonus", int)
-    bonus_cte = pg.cte(
+    bonus_cte = pgd.cte(
         "bonus_batch",
-        pg.select(bonus_src).columns(email_col, bonus_col),
+        pgd.select(bonus_src).columns(email_col, bonus_col),
     )
     credited = await pool.all(
-        pg.update(Guest)
+        pgd.update(Guest)
         .from_(bonus_cte)
         .set(peanut_points=Guest.peanut_points + bonus_cte[bonus_col])
         .where(Guest.email == bonus_cte[email_col])
@@ -196,7 +196,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
 
     # Constant-shape bulk UPDATE ... FROM UNNEST via pg.update_many().
     updated_batch = await pool.all(
-        pg.update_many(
+        pgd.update_many(
             Guest,
             [
                 {"email": "jumbo@savanna.org", "peanut_points": 550},

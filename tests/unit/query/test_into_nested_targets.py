@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from enum import IntEnum
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query._internal import hydration_target
 from tests.test_support.dorm import (
     Booking,
@@ -38,7 +38,7 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
         flag: _LocalFlag
 
     # Flat DTO with non-optional scalar fields enforces runtime non-null hydration checks
-    t_plain = hydration_target(pg.select(Guest).into(_PlainGuestDto))
+    t_plain = hydration_target(pgd.select(Guest).into(_PlainGuestDto))
     assert getattr(t_plain, "__pg_into_plan__", None) == (
         _PlainGuestDto,
         {
@@ -48,7 +48,7 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
     )
 
     # Flat .into(Dto) attaches BookingStatusType post-process from both Col.enum_type and DTO hint
-    t_opt = hydration_target(pg.select(Booking).into(_StatusDto))
+    t_opt = hydration_target(pgd.select(Booking).into(_StatusDto))
     assert getattr(t_opt, "__pg_into_plan__", None) == (
         _StatusDto,
         {
@@ -63,7 +63,7 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
             ),
         },
     )
-    t_raw = hydration_target(pg.select(Booking).into(_RawIntStatusDto))
+    t_raw = hydration_target(pgd.select(Booking).into(_RawIntStatusDto))
     assert getattr(t_raw, "__pg_into_plan__", None) == (
         _RawIntStatusDto,
         {
@@ -80,18 +80,20 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
     )
 
     # CTE / expression column hydrated from DTO IntEnum annotation (both projected & unprojected)
-    b_cte = pg.cte("b_cte", pg.select(Booking).columns(Booking.booking_id, pg.lit(1).alias("flag")))
+    b_cte = pgd.cte(
+        "b_cte", pgd.select(Booking).columns(Booking.booking_id, pgd.lit(1).alias("flag"))
+    )
     flag_posts = {
         "booking_id": (None, None, True, False, None, "_FlagDto.booking_id"),
         "flag": (_LocalFlag, None, True, False, None, "_FlagDto.flag"),
     }
     t_flag = hydration_target(
-        pg.select(b_cte)
-        .columns(b_cte[Booking.booking_id], b_cte[pg.lit(1).alias("flag")])
+        pgd.select(b_cte)
+        .columns(b_cte[Booking.booking_id], b_cte[pgd.lit(1).alias("flag")])
         .into(_FlagDto)
     )
     assert getattr(t_flag, "__pg_into_plan__", None) == (_FlagDto, flag_posts)
-    t_flag_unproj = hydration_target(pg.select(b_cte).into(_FlagDto))
+    t_flag_unproj = hydration_target(pgd.select(b_cte).into(_FlagDto))
     assert getattr(t_flag_unproj, "__pg_into_plan__", None) == (_FlagDto, flag_posts)
 
     # Tuple hydration for .columns(...), aliased columns, select_except, and DML RETURNING
@@ -104,16 +106,16 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
         "booking.booking_status_type_id",
     )
     t_cols = hydration_target(
-        pg.select(Booking).columns(Booking.booking_id, Booking.booking_status_type_id)
+        pgd.select(Booking).columns(Booking.booking_id, Booking.booking_status_type_id)
     )
     assert getattr(t_cols, "__pg_tuple_post__", None) == (None, status_tuple_post)
 
     b_alias = Booking.alias("bk")
     t_aliased = hydration_target(
-        pg.select(b_alias).columns(
+        pgd.select(b_alias).columns(
             b_alias.booking_id,
             b_alias.booking_status_type_id.alias("st"),
-            pg.lit(1).alias("one"),
+            pgd.lit(1).alias("one"),
         )
     )
     assert getattr(t_aliased, "__pg_tuple_post__", None) == (
@@ -122,19 +124,19 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
         None,
     )
 
-    t_except = hydration_target(pg.select(Booking).select_except(Booking.reference_code))
+    t_except = hydration_target(pgd.select(Booking).select_except(Booking.reference_code))
     assert status_tuple_post in getattr(t_except, "__pg_tuple_post__", ())
 
-    assert hydration_target(pg.select_expr(pg.lit(1).alias("x"))) is None
+    assert hydration_target(pgd.select_expr(pgd.lit(1).alias("x"))) is None
 
     upd_ret = (
-        pg.update(Booking)
+        pgd.update(Booking)
         .set(reference_code="R2")
         .where(Booking.booking_id == 1)
         .returning(
             Booking.booking_id,
-            pg.old(Booking.booking_status_type_id),
-            pg.new(Booking.booking_status_type_id),
+            pgd.old(Booking.booking_status_type_id),
+            pgd.new(Booking.booking_status_type_id),
             Booking.booking_status_type_id.alias("st"),
         )
     )
@@ -158,7 +160,7 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
         ),
     }
     ret_into = (
-        pg.update(Booking)
+        pgd.update(Booking)
         .set(reference_code="R2")
         .where(Booking.booking_id == 1)
         .returning(Booking)
@@ -168,16 +170,16 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
         _StatusDto,
         status_posts,
     )
-    w_cte = pg.cte(
+    w_cte = pgd.cte(
         "upd_b",
-        pg.update(Booking)
+        pgd.update(Booking)
         .set(reference_code="R2")
         .where(Booking.booking_id == 1)
         .returning(Booking.booking_id),
     )
-    wwq_ret = pg.with_(
+    wwq_ret = pgd.with_(
         w_cte,
-        query=pg.delete(Booking)
+        query=pgd.delete(Booking)
         .where(Booking.booking_id == 1)
         .returning(Booking.booking_status_type_id),
     )
@@ -189,14 +191,14 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
     )
 
     # SetOp preserves matching tuple and flat-into hydration targets and drops mismatches
-    q_s1 = pg.select(Booking).columns(Booking.booking_status_type_id)
-    q_s2 = pg.select(Booking).columns(Booking.booking_status_type_id)
-    q_s3 = pg.select(Booking).columns(Booking.booking_id)
-    assert getattr(hydration_target(pg.union(q_s1, q_s2)), "__pg_tuple_post__", None) == (
+    q_s1 = pgd.select(Booking).columns(Booking.booking_status_type_id)
+    q_s2 = pgd.select(Booking).columns(Booking.booking_status_type_id)
+    q_s3 = pgd.select(Booking).columns(Booking.booking_id)
+    assert getattr(hydration_target(pgd.union(q_s1, q_s2)), "__pg_tuple_post__", None) == (
         status_tuple_post,
     )
-    assert hydration_target(pg.union(q_s1, q_s3)) is None
-    assert hydration_target(pg.union(q_s3, q_s1)) is None
+    assert hydration_target(pgd.union(q_s1, q_s3)) is None
+    assert hydration_target(pgd.union(q_s3, q_s1)) is None
 
     # Nested join with root-level scalar TypeTable column from joined table
     @dataclass(frozen=True, slots=True)
@@ -205,7 +207,7 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
         booking_status_type_id: BookingStatusType | None
 
     q_join_tt = (
-        pg.select(Room)
+        pgd.select(Room)
         .left_join(RoomAssignment)
         .left_join(Booking, via=RoomAssignment.booking_id)
         .into(_RoomWithBookingStatus)
@@ -236,7 +238,7 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
         guest_id: int
         booking: _BookingStatusNested
 
-    q_child_tt = pg.select(Guest).join(Booking).into(_GuestWithBookingStatus)
+    q_child_tt = pgd.select(Guest).join(Booking).into(_GuestWithBookingStatus)
     c_plan = getattr(hydration_target(q_child_tt), "__pg_nested_plan__", None)
     assert c_plan is not None
     assert c_plan[5][1][1][5][1] == (
@@ -264,7 +266,7 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
         booking: _BookingWithStatusObj
 
     q_nested_tt_obj = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .join(Booking)
         .join(BookingStatusType, via=Booking.booking_status_type_id)
         .into(_GuestWithStatusObj)
@@ -277,7 +279,7 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
         booking_status_type: BookingStatusType
 
     q_named_tt = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(BookingStatusType, via=Booking.booking_status_type_id)
         .into(_BookingNamedStatus)
     )

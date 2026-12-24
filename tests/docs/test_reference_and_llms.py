@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm.testing as pg_testing
+import pgdorm.testing as pgdt
 from docsgen import (
     bench_charts,
     bench_interactive,
@@ -78,9 +78,9 @@ def test_testing_module_all_is_explicit_and_sorted() -> None:
         "unordered",
         "vet_plans",
     ]
-    assert pg_testing.__all__ == expected
-    assert pg_testing.__all__ == sorted(
-        pg_testing.__all__,
+    assert pgdt.__all__ == expected
+    assert pgdt.__all__ == sorted(
+        pgdt.__all__,
         key=lambda name: (0 if name.isupper() else 1 if name[:1].isupper() else 2, name),
     )
 
@@ -356,13 +356,13 @@ def test_check_no_unlinked_python_rejects_unwrapped_fences_and_bad_foreign(
     pgdorm_in_foreign = (
         '<!-- dorm:foreign reason="third-party comparison" -->\n'
         "```python\n"
-        "import pgdorm as pg\n"
-        "q = pg.select(User)\n"
+        "import pgdorm as pgd\n"
+        "q = pgd.select(User)\n"
         "```\n"
         "<!-- /dorm:foreign -->\n"
     )
     errors = code_fence_check.check_no_unlinked_python(doc, pgdorm_in_foreign)
-    assert any("must not reference pgdorm or pg.*" in e for e in errors)
+    assert any("must not reference pgdorm or pgd.*" in e for e in errors)
 
 
 def test_dorm_sig_and_test_code_sync_and_pass_fence_check(tmp_path: Path) -> None:

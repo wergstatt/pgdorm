@@ -1,6 +1,6 @@
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.migrate import (
     AddCheck,
     AddForeignKey,
@@ -26,35 +26,35 @@ pytestmark = pytest.mark.unit
 
 
 def test_model_constraint_builders_accept_enforced_flag() -> None:
-    chk_default = pg.Check(Room.max_weight_kg >= 500)
-    chk_un = pg.Check(Room.max_weight_kg >= 500, enforced=False)
+    chk_default = pgd.Check(Room.max_weight_kg >= 500)
+    chk_un = pgd.Check(Room.max_weight_kg >= 500, enforced=False)
     assert chk_default.enforced is True
     assert chk_un.enforced is False
 
-    fk_default = pg.ForeignKey(
+    fk_default = pgd.ForeignKey(
         (Room.dormitory_id,),
         (Dormitory.dormitory_id,),
-        on_delete=pg.enums.OnDelete.CASCADE,
+        on_delete=pgd.enums.OnDelete.CASCADE,
     )
-    fk_un = pg.ForeignKey(
+    fk_un = pgd.ForeignKey(
         (Room.dormitory_id,),
         (Dormitory.dormitory_id,),
-        on_delete=pg.enums.OnDelete.CASCADE,
+        on_delete=pgd.enums.OnDelete.CASCADE,
         enforced=False,
     )
     assert fk_default.enforced is True
     assert fk_un.enforced is False
 
-    inline_fk = pg.fk(
+    inline_fk = pgd.fk(
         Dormitory.dormitory_id,
-        on_delete=pg.enums.OnDelete.CASCADE,
-        options=pg.FkOptions(enforced=False),
+        on_delete=pgd.enums.OnDelete.CASCADE,
+        options=pgd.FkOptions(enforced=False),
     )
     assert inline_fk.fk.enforced is False
 
-    self_fk = pg.self_fk(
-        on_delete=pg.enums.OnDelete.SET_NULL,
-        options=pg.FkOptions(enforced=False),
+    self_fk = pgd.self_fk(
+        on_delete=pgd.enums.OnDelete.SET_NULL,
+        options=pgd.FkOptions(enforced=False),
     )
     assert self_fk.self_fk.enforced is False
 

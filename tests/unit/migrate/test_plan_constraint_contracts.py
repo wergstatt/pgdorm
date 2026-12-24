@@ -2,7 +2,7 @@
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 from pgdorm.enums import IndexMethod
 from pgdorm.migrate._plan import OperationDependency
 from pgdorm.migrate.enums import ConstraintKind, DependencyState
@@ -20,14 +20,14 @@ def _dep(
     return OperationDependency(kind=kind, schema=schema, table=table, name=name, state=state)
 
 
-def _col(name: str, pg_type: str = "bigint", *, primary_key: bool = False) -> pgm.ColumnSnapshot:
-    return pgm.ColumnSnapshot(
+def _col(name: str, pg_type: str = "bigint", *, primary_key: bool = False) -> pgdm.ColumnSnapshot:
+    return pgdm.ColumnSnapshot(
         name=name, pg_type=pg_type, nullable=not primary_key, primary_key=primary_key
     )
 
 
-def _base_tbl(name: str = "item", *, schema: str = "app") -> pgm.TableSnapshot:
-    return pgm.TableSnapshot(
+def _base_tbl(name: str = "item", *, schema: str = "app") -> pgdm.TableSnapshot:
+    return pgdm.TableSnapshot(
         name=name,
         schema=schema,
         columns=(_col(f"{name}_id", primary_key=True), _col("code", "text")),
@@ -35,19 +35,19 @@ def _base_tbl(name: str = "item", *, schema: str = "app") -> pgm.TableSnapshot:
     )
 
 
-_SAMPLE_FK = pgm.FkSnapshot(
+_SAMPLE_FK = pgdm.FkSnapshot(
     name="fk_item_parent",
     columns=("parent_id",),
     ref_schema="core",
     ref_table="parent",
     ref_columns=("parent_id",),
 )
-_SAMPLE_CHK = pgm.CheckSnapshot(name="ck_item_qty", expr_sql="qty > 0")
-_SAMPLE_UQ = pgm.UniqueSnapshot(name="uq_item_code", columns=("code",), nulls_not_distinct=True)
-_SAMPLE_TEMP = pgm.TemporalSnapshot(
+_SAMPLE_CHK = pgdm.CheckSnapshot(name="ck_item_qty", expr_sql="qty > 0")
+_SAMPLE_UQ = pgdm.UniqueSnapshot(name="uq_item_code", columns=("code",), nulls_not_distinct=True)
+_SAMPLE_TEMP = pgdm.TemporalSnapshot(
     name="tq_item_span", columns=("code",), range_column="span", is_primary_key=False
 )
-_SAMPLE_EX = pgm.ExcludeSnapshot(
+_SAMPLE_EX = pgdm.ExcludeSnapshot(
     name="ex_item_span",
     using=IndexMethod.GIST,
     elements=(("code", "="), ("span", "&&")),
@@ -59,15 +59,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
     ("op", "online", "is_new_table", "expected_hazards", "expected_steps"),
     [
         pytest.param(
-            pgm.AddForeignKey(table="app.item", fk=_SAMPLE_FK),
+            pgdm.AddForeignKey(table="app.item", fk=_SAMPLE_FK),
             True,
             False,
             (),
             (
                 (
                     "add_foreign_key",
-                    pgm.LockMode.SHARE_ROW_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.SHARE_ROW_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     True,
                     False,
                     True,
@@ -75,8 +75,8 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
                 ),
                 (
                     "validate_constraint",
-                    pgm.LockMode.SHARE_UPDATE_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     False,
                     True,
                     True,
@@ -86,15 +86,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-fk-online-two-phase",
         ),
         pytest.param(
-            pgm.AddForeignKey(table="app.item", fk=_SAMPLE_FK),
+            pgdm.AddForeignKey(table="app.item", fk=_SAMPLE_FK),
             False,
             False,
             (),
             (
                 (
                     "add_foreign_key",
-                    pgm.LockMode.SHARE_ROW_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.SHARE_ROW_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     False,
                     False,
                     True,
@@ -104,15 +104,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-fk-offline",
         ),
         pytest.param(
-            pgm.AddCheck(table="app.item", check=_SAMPLE_CHK),
+            pgdm.AddCheck(table="app.item", check=_SAMPLE_CHK),
             True,
             False,
             (),
             (
                 (
                     "add_check",
-                    pgm.LockMode.SHARE_ROW_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.SHARE_ROW_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     True,
                     False,
                     True,
@@ -120,8 +120,8 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
                 ),
                 (
                     "validate_constraint",
-                    pgm.LockMode.SHARE_UPDATE_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     False,
                     True,
                     True,
@@ -131,15 +131,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-check-online-two-phase",
         ),
         pytest.param(
-            pgm.AddCheck(table="app.item", check=_SAMPLE_CHK),
+            pgdm.AddCheck(table="app.item", check=_SAMPLE_CHK),
             False,
             False,
             (),
             (
                 (
                     "add_check",
-                    pgm.LockMode.SHARE_ROW_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.SHARE_ROW_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     False,
                     False,
                     True,
@@ -149,15 +149,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-check-offline",
         ),
         pytest.param(
-            pgm.AddUnique(table="app.item", unique=_SAMPLE_UQ),
+            pgdm.AddUnique(table="app.item", unique=_SAMPLE_UQ),
             True,
             False,
             (),
             (
                 (
                     "create_index",
-                    pgm.LockMode.SHARE_UPDATE_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     False,
                     False,
                     False,
@@ -165,8 +165,8 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
                 ),
                 (
                     "add_unique",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     True,
                     True,
                     True,
@@ -176,15 +176,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-unique-online-concurrent",
         ),
         pytest.param(
-            pgm.AddUnique(table="app.item", unique=_SAMPLE_UQ, using_index="ix_existing_uq"),
+            pgdm.AddUnique(table="app.item", unique=_SAMPLE_UQ, using_index="ix_existing_uq"),
             True,
             False,
             (),
             (
                 (
                     "add_unique",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     True,
                     True,
                     True,
@@ -194,15 +194,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-unique-using-index",
         ),
         pytest.param(
-            pgm.AddUnique(table="app.item", unique=_SAMPLE_UQ, transactional_only=True),
+            pgdm.AddUnique(table="app.item", unique=_SAMPLE_UQ, transactional_only=True),
             True,
             False,
-            ((pgm.HazardLevel.LOCK_SENSITIVE, "partitioned_unique_lock", "app.item"),),
+            ((pgdm.HazardLevel.LOCK_SENSITIVE, "partitioned_unique_lock", "app.item"),),
             (
                 (
                     "add_unique",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     False,
                     False,
                     True,
@@ -212,15 +212,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-unique-transactional-only",
         ),
         pytest.param(
-            pgm.AddPrimaryKey(table="app.item", name="pk_item", columns=("item_id",)),
+            pgdm.AddPrimaryKey(table="app.item", name="pk_item", columns=("item_id",)),
             True,
             False,
             (),
             (
                 (
                     "add_primary_key",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     True,
                     False,
                     True,
@@ -230,15 +230,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-pk-existing",
         ),
         pytest.param(
-            pgm.AddPrimaryKey(table="app.item", name="pk_item", columns=("item_id",)),
+            pgdm.AddPrimaryKey(table="app.item", name="pk_item", columns=("item_id",)),
             True,
             True,
             (),
             (
                 (
                     "add_primary_key",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     False,
                     False,
                     True,
@@ -248,15 +248,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-pk-new-table",
         ),
         pytest.param(
-            pgm.AddTemporalConstraint(table="app.item", temporal=_SAMPLE_TEMP),
+            pgdm.AddTemporalConstraint(table="app.item", temporal=_SAMPLE_TEMP),
             True,
             False,
             (),
             (
                 (
                     "add_temporal_constraint",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     True,
                     False,
                     True,
@@ -266,15 +266,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-temporal",
         ),
         pytest.param(
-            pgm.AddExclude(table="app.item", exclude=_SAMPLE_EX),
+            pgdm.AddExclude(table="app.item", exclude=_SAMPLE_EX),
             True,
             False,
             (),
             (
                 (
                     "add_exclude",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     True,
                     False,
                     True,
@@ -284,15 +284,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="add-exclude",
         ),
         pytest.param(
-            pgm.ValidateConstraint(table="app.item", name="ck_item_qty"),
+            pgdm.ValidateConstraint(table="app.item", name="ck_item_qty"),
             True,
             False,
             (),
             (
                 (
                     "validate_constraint",
-                    pgm.LockMode.SHARE_UPDATE_EXCLUSIVE,
-                    pgm.HazardLevel.SAFE,
+                    pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE,
+                    pgdm.HazardLevel.SAFE,
                     False,
                     True,
                     True,
@@ -302,15 +302,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="validate-constraint",
         ),
         pytest.param(
-            pgm.AlterConstraintEnforced(table="app.item", name="fk_item_parent", enforced=True),
+            pgdm.AlterConstraintEnforced(table="app.item", name="fk_item_parent", enforced=True),
             True,
             False,
             (),
             (
                 (
                     "alter_constraint_enforced",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.LOCK_SENSITIVE,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.LOCK_SENSITIVE,
                     True,
                     False,
                     True,
@@ -320,15 +320,15 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="alter-enforced-true",
         ),
         pytest.param(
-            pgm.AlterConstraintEnforced(table="app.item", name="fk_item_parent", enforced=False),
+            pgdm.AlterConstraintEnforced(table="app.item", name="fk_item_parent", enforced=False),
             True,
             False,
-            ((pgm.HazardLevel.BREAKING, "disable_constraint_enforcement", "app.item"),),
+            ((pgdm.HazardLevel.BREAKING, "disable_constraint_enforcement", "app.item"),),
             (
                 (
                     "alter_constraint_enforced",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.BREAKING,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.BREAKING,
                     True,
                     False,
                     True,
@@ -338,17 +338,17 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
             id="alter-enforced-false",
         ),
         pytest.param(
-            pgm.DropConstraint(
+            pgdm.DropConstraint(
                 table="item", schema="app", name="fk_item_parent", constraint_kind=ConstraintKind.FK
             ),
             True,
             False,
-            ((pgm.HazardLevel.BREAKING, "drop_constraint", "item"),),
+            ((pgdm.HazardLevel.BREAKING, "drop_constraint", "item"),),
             (
                 (
                     "drop_constraint",
-                    pgm.LockMode.ACCESS_EXCLUSIVE,
-                    pgm.HazardLevel.BREAKING,
+                    pgdm.LockMode.ACCESS_EXCLUSIVE,
+                    pgdm.HazardLevel.BREAKING,
                     True,
                     False,
                     True,
@@ -360,19 +360,19 @@ _SAMPLE_EX = pgm.ExcludeSnapshot(
     ],
 )
 def test_constraint_ops_hazards_locks_and_steps(
-    op: pgm.MigrationOp,
+    op: pgdm.MigrationOp,
     online: bool,
     is_new_table: bool,
-    expected_hazards: tuple[tuple[pgm.HazardLevel, str, str], ...],
-    expected_steps: tuple[tuple[str, pgm.LockMode, pgm.HazardLevel, bool, bool, bool, str], ...],
+    expected_hazards: tuple[tuple[pgdm.HazardLevel, str, str], ...],
+    expected_steps: tuple[tuple[str, pgdm.LockMode, pgdm.HazardLevel, bool, bool, bool, str], ...],
 ) -> None:
     assert tuple((h.level, h.code, h.table) for h in op.hazards(is_new_table=is_new_table)) == (
         expected_hazards
     )
-    ops: tuple[pgm.MigrationOp, ...] = (
-        (pgm.CreateTable(table=_base_tbl("item", schema="app")), op) if is_new_table else (op,)
+    ops: tuple[pgdm.MigrationOp, ...] = (
+        (pgdm.CreateTable(table=_base_tbl("item", schema="app")), op) if is_new_table else (op,)
     )
-    plan = pgm.compile_plan(ops, schema="app", online=online)
+    plan = pgdm.compile_plan(ops, schema="app", online=online)
     emitted = plan.steps[1:] if is_new_table else plan.steps
     assert len(emitted) == len(expected_steps)
     for step, (kind, lock, h_lvl, retry, sep_tx, transactional, sql_frag) in zip(
@@ -390,7 +390,7 @@ def test_constraint_ops_hazards_locks_and_steps(
 
 def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
     known = {"app.item": {"item_id", "parent_id", "code", "qty", "span", "active"}}
-    assert pgm.AddForeignKey(table="app.item", fk=_SAMPLE_FK).requires(
+    assert pgdm.AddForeignKey(table="app.item", fk=_SAMPLE_FK).requires(
         "app", known_cols_by_table=known
     ) == frozenset(
         {
@@ -404,7 +404,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             _dep("col", "core", "parent", "parent_id"),
         }
     )
-    assert pgm.AddCheck(table="app.item", check=_SAMPLE_CHK).requires(
+    assert pgdm.AddCheck(table="app.item", check=_SAMPLE_CHK).requires(
         "app", known_cols_by_table=known
     ) == frozenset(
         {
@@ -413,7 +413,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             _dep("col", "app", "item", "qty"),
         }
     )
-    add_uq = pgm.AddUnique(table="app.item", unique=_SAMPLE_UQ)
+    add_uq = pgdm.AddUnique(table="app.item", unique=_SAMPLE_UQ)
     assert add_uq.provides("app") == frozenset({_dep("unique", "app", "item", "code")})
     assert add_uq.requires("app", known_cols_by_table=known) == frozenset(
         {
@@ -422,7 +422,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             _dep("col", "app", "item", "code"),
         }
     )
-    add_pk = pgm.AddPrimaryKey(table="app.item", name="pk_item", columns=("item_id",))
+    add_pk = pgdm.AddPrimaryKey(table="app.item", name="pk_item", columns=("item_id",))
     assert add_pk.provides("app") == frozenset(
         {_dep("unique", "app", "item", "item_id"), _dep("pk", "app", "item")}
     )
@@ -434,7 +434,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             _dep("col", "app", "item", "item_id"),
         }
     )
-    add_temp = pgm.AddTemporalConstraint(table="app.item", temporal=_SAMPLE_TEMP)
+    add_temp = pgdm.AddTemporalConstraint(table="app.item", temporal=_SAMPLE_TEMP)
     assert add_temp.provides("app") == frozenset({_dep("unique", "app", "item", "code,span")})
     assert add_temp.requires("app", known_cols_by_table=known) == frozenset(
         {
@@ -445,7 +445,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             _dep("col", "app", "item", "span"),
         }
     )
-    add_ex = pgm.AddExclude(table="app.item", exclude=_SAMPLE_EX)
+    add_ex = pgdm.AddExclude(table="app.item", exclude=_SAMPLE_EX)
     assert add_ex.requires("app", known_cols_by_table=known) == frozenset(
         {
             _dep("extensions", "", ""),
@@ -457,7 +457,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
         }
     )
 
-    cur_tbl = pgm.TableSnapshot(
+    cur_tbl = pgdm.TableSnapshot(
         name="item",
         schema="app",
         columns=(_col("item_id", primary_key=True), _col("parent_id"), _col("code", "text")),
@@ -467,8 +467,8 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
         unique_constraints=(_SAMPLE_UQ,),
         excludes=(_SAMPLE_EX,),
     )
-    cur_snap = pgm.SchemaSnapshot(schema="app", tables={"item": cur_tbl})
-    assert pgm.DropConstraint(table="app.item", name="fk_item_parent").provides(
+    cur_snap = pgdm.SchemaSnapshot(schema="app", tables={"item": cur_tbl})
+    assert pgdm.DropConstraint(table="app.item", name="fk_item_parent").provides(
         "app", current=cur_snap
     ) == frozenset(
         {
@@ -477,7 +477,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             _dep("col_dep", "app", "item", "parent_id", DependencyState.ABSENT),
         }
     )
-    assert pgm.DropConstraint(table="app.item", name="uq_item_code").provides(
+    assert pgdm.DropConstraint(table="app.item", name="uq_item_code").provides(
         "app", current=cur_snap
     ) == frozenset(
         {
@@ -485,7 +485,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             _dep("col_dep", "app", "item", "code", DependencyState.ABSENT),
         }
     )
-    assert pgm.DropConstraint(table="app.item", name="ex_item_span").provides(
+    assert pgdm.DropConstraint(table="app.item", name="ex_item_span").provides(
         "app", current=cur_snap
     ) == frozenset(
         {
@@ -494,7 +494,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             _dep("col_dep", "app", "item", "span", DependencyState.ABSENT),
         }
     )
-    drop_pk = pgm.DropConstraint(
+    drop_pk = pgdm.DropConstraint(
         table="app.item", name="pk_item_custom", constraint_kind=ConstraintKind.PK
     )
     assert drop_pk.provides("app", current=cur_snap) == frozenset(
@@ -506,46 +506,48 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
     assert drop_pk.requires("app", known_cols_by_table={}) == frozenset(
         {_dep("incoming_fk", "app", "item", state=DependencyState.ABSENT)}
     )
-    assert pgm.DropConstraint(table="app.missing", name="fk_x").provides(
+    assert pgdm.DropConstraint(table="app.missing", name="fk_x").provides(
         "app", current=cur_snap
     ) == frozenset({_dep("constraint", "app", "missing", "fk_x", DependencyState.ABSENT)})
 
     long_name = "c" * 64
     for long_op in (
-        pgm.AddForeignKey(
+        pgdm.AddForeignKey(
             table="app.item",
-            fk=pgm.FkSnapshot(
+            fk=pgdm.FkSnapshot(
                 name=long_name,
                 columns=("parent_id",),
                 ref_table="parent",
                 ref_columns=("parent_id",),
             ),
         ),
-        pgm.AddCheck(table="app.item", check=pgm.CheckSnapshot(name=long_name, expr_sql="qty > 0")),
-        pgm.AddUnique(
-            table="app.item", unique=pgm.UniqueSnapshot(name=long_name, columns=("code",))
+        pgdm.AddCheck(
+            table="app.item", check=pgdm.CheckSnapshot(name=long_name, expr_sql="qty > 0")
         ),
-        pgm.AddPrimaryKey(table="app.item", name=long_name, columns=("item_id",)),
-        pgm.AddTemporalConstraint(
+        pgdm.AddUnique(
+            table="app.item", unique=pgdm.UniqueSnapshot(name=long_name, columns=("code",))
+        ),
+        pgdm.AddPrimaryKey(table="app.item", name=long_name, columns=("item_id",)),
+        pgdm.AddTemporalConstraint(
             table="app.item",
-            temporal=pgm.TemporalSnapshot(
+            temporal=pgdm.TemporalSnapshot(
                 name=long_name, columns=("code",), range_column="span", is_primary_key=False
             ),
         ),
-        pgm.AddExclude(
+        pgdm.AddExclude(
             table="app.item",
-            exclude=pgm.ExcludeSnapshot(name=long_name, elements=(("code", "="),)),
+            exclude=pgdm.ExcludeSnapshot(name=long_name, elements=(("code", "="),)),
         ),
     ):
         hz = long_op.hazards(is_new_table=False)
         assert [(h.level, h.code, h.table) for h in hz] == [
-            (pgm.HazardLevel.BREAKING, "identifier_too_long", "app.item")
+            (pgdm.HazardLevel.BREAKING, "identifier_too_long", "app.item")
         ]
 
     with pytest.raises(ValueError, match="non-empty index name"):
-        pgm.AddUnique(table="app.item", unique=_SAMPLE_UQ, using_index="   ")
+        pgdm.AddUnique(table="app.item", unique=_SAMPLE_UQ, using_index="   ")
     with pytest.raises(TypeError, match="constraint_kind"):
-        pgm.DropConstraint(
+        pgdm.DropConstraint(
             table="app.item",
             name="ck_x",
             constraint_kind="check",  # ty: ignore[invalid-argument-type]

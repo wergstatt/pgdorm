@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 import pgdorm.migrate._exec as pgm_exec
 from pgdorm import typing as pgt
@@ -46,16 +46,16 @@ async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> 
     await pg_db.create_all(Region, Dormitory, RoomCategoryType, Room)
     # A dedicated 1-connection direct pool guarantees the session-lived pg_temp table
     # persists into the canonicalization transaction and is dropped cleanly on pool.close().
-    single_pool = await pg.Pool.connect(
+    single_pool = await pgd.Pool.connect(
         pg_db.dsn,
         max_size=1,
         search_path=pg_db.schema,
-        pool_mode=pg.enums.PoolMode.DIRECT,
+        pool_mode=pgd.enums.PoolMode.DIRECT,
     )
     try:
         neighbor_spec = replace(
             StageGuestFeed._to_ir_spec(),
-            temp_mode=pg.enums.OnCommit.DELETE_ROWS,
+            temp_mode=pgd.enums.OnCommit.DELETE_ROWS,
         )
         idx_spec = pgm_catalog.CreateIndexDdlSpec(
             schema="pg_temp",
@@ -88,7 +88,7 @@ async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> 
 
 async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> None:
     await pgm_exec.ensure_pgdorm_schema(pg_db)
-    await pgm.sync_schema(pg_db, (Region, SpeciesType), title="cov_seed")
+    await pgdm.sync_schema(pg_db, (Region, SpeciesType), title="cov_seed")
     seed_latest = await pgm_exec.latest_applied(pg_db, target_schema=pg_db.schema)
     assert seed_latest is not None
     seed_parent = seed_latest.version
@@ -100,18 +100,18 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
         ops=(),
         steps=(),
         hazards=(),
-        checksum=pg.new_uuidv7(),
+        checksum=pgd.new_uuidv7(),
         target_snapshot=snap,
     )
     now_utc = datetime.now(UTC)
 
     # Seed an unrelated-schema MigrationRecord so target_schema = $1 evaluates FALSE as well.
     await pg_db.execute(
-        pg.insert(pgm_exec.MigrationRecord).values(
+        pgd.insert(pgm_exec.MigrationRecord).values(
             pgm_exec.MigrationRecord(
                 version="20990101_000000",
                 title="other_schema_row",
-                checksum=pg.new_uuidv7(),
+                checksum=pgd.new_uuidv7(),
                 target_schema=f"{pg_db.schema}_other",
                 migration_status_type_id=pgm_exec.MigrationStatus.APPLIED,
                 migration_mode_type_id=pgm_exec.MigrationMode.SYNC,
@@ -124,12 +124,12 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
     with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
         # Case A: NULL lease_expires_at -> lease_expires_at < $1 is UNKNOWN (never reclaimed).
         null_lease_row = await pg_db.one(
-            pg.insert(pgm_exec.MigrationRecord)
+            pgd.insert(pgm_exec.MigrationRecord)
             .values(
                 pgm_exec.MigrationRecord(
                     version="20990101_000002",
                     title="null_lease",
-                    checksum=pg.new_uuidv7(),
+                    checksum=pgd.new_uuidv7(),
                     target_schema=pg_db.schema,
                     migration_status_type_id=pgm_exec.MigrationStatus.RUNNING,
                     migration_mode_type_id=pgm_exec.MigrationMode.SYNC,
@@ -138,7 +138,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
             )
             .returning(pgm_exec.MigrationRecord)
         )
-        with pytest.raises(pgm.MigrationLockError):
+        with pytest.raises(pgdm.MigrationLockError):
             await pgm_exec.acquire_running(
                 pg_db,
                 target_schema=pg_db.schema,
@@ -148,7 +148,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
                 start_detail="null_lease_check",
             )
         still_running = await pg_db.one(
-            pg.select(pgm_exec.MigrationRecord).where(
+            pgd.select(pgm_exec.MigrationRecord).where(
                 pgm_exec.MigrationRecord.migration_record_id == null_lease_row.migration_record_id
             )
         )
@@ -156,13 +156,13 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
 
         # Case B: live lease (FALSE) -> blocked; expired lease (TRUE) -> stolen.
         await pg_db.execute(
-            pg.update(pgm_exec.MigrationRecord)
+            pgd.update(pgm_exec.MigrationRecord)
             .set(lease_expires_at=now_utc + timedelta(hours=1))
             .where(
                 pgm_exec.MigrationRecord.migration_record_id == null_lease_row.migration_record_id
             )
         )
-        with pytest.raises(pgm.MigrationLockError):
+        with pytest.raises(pgdm.MigrationLockError):
             await pgm_exec.acquire_running(
                 pg_db,
                 target_schema=pg_db.schema,
@@ -172,7 +172,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
                 start_detail="live_lease_check",
             )
         await pg_db.execute(
-            pg.update(pgm_exec.MigrationRecord)
+            pgd.update(pgm_exec.MigrationRecord)
             .set(lease_expires_at=now_utc - timedelta(minutes=5))
             .where(
                 pgm_exec.MigrationRecord.migration_record_id == null_lease_row.migration_record_id
@@ -188,7 +188,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
         )
 
         # Case C: complete_migration 0-row FK guard + 1-row success.
-        with pytest.raises(pg.ForeignKeyViolationError):
+        with pytest.raises(pgd.ForeignKeyViolationError):
             await pgm_exec.complete_migration(
                 pg_db,
                 migration_record_id=999_999_999,
@@ -203,7 +203,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
             duration_ms=1,
             detail="ok",
         )
-        with pytest.raises(pgm.MigrationLockError):
+        with pytest.raises(pgdm.MigrationLockError):
             await pgm_exec.complete_migration(
                 pg_db,
                 migration_record_id=mid,
@@ -234,7 +234,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
             error_detail="boom",
         )
         assert await pgm_exec.latest_applied(pg_db, target_schema=pg_db.schema) is not None
-        assert await pgm.migration_history(pg_db, schema=pg_db.schema)
+        assert await pgdm.migration_history(pg_db, schema=pg_db.schema)
 
     report = cov.report()
     assert report.probe_error_queries == ()
@@ -262,9 +262,9 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
             # Enable RLS + policy in BOTH schemas so polrelid = ANY($1) hits TRUE and FALSE.
             for sch in (pg_db.schema, other_schema):
                 await tx._rust.execute_ddl(_RUST_DDL.enable_rls(sch, "region", False))
-                await pgm.apply_ddl(
+                await pgdm.apply_ddl(
                     tx,
-                    pgm.CreatePolicy(table="region", name="p_all", using=pg.lit(True)),
+                    pgdm.CreatePolicy(table="region", name="p_all", using=pgd.lit(True)),
                     schema=sch,
                 )
             # Drop a column on external target so _resolve_external_fk_targets hits attisdropped.
@@ -289,12 +289,12 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
         )
 
         # Add one outward FK (managed -> ext) and one inward FK (ext -> managed).
-        fk_plan = pgm.compile_plan(
+        fk_plan = pgdm.compile_plan(
             (
-                pgm.AddForeignKey(
+                pgdm.AddForeignKey(
                     table="dormitory",
                     schema=pg_db.schema,
-                    fk=pgm.FkSnapshot(
+                    fk=pgdm.FkSnapshot(
                         name="fk_dorm_ext_region",
                         columns=("region_id",),
                         ref_schema=other_schema,
@@ -302,10 +302,10 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
                         ref_columns=("region_id",),
                     ),
                 ),
-                pgm.AddForeignKey(
+                pgdm.AddForeignKey(
                     table="dormitory",
                     schema=other_schema,
-                    fk=pgm.FkSnapshot(
+                    fk=pgdm.FkSnapshot(
                         name="fk_ext_dorm_managed_region",
                         columns=("region_id",),
                         ref_schema=pg_db.schema,
@@ -324,7 +324,7 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
 
         with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
             cross_fks = await pgm_catalog.find_live_cross_boundary_fks(pg_db, (pg_db.schema,))
-            live_snap = await pgm.introspect_schema(pg_db, pg_db.schema)
+            live_snap = await pgdm.introspect_schema(pg_db, pg_db.schema)
 
         directions = {fk.direction for fk in cross_fks}
         assert {"outward", "inward"}.issubset(directions)
@@ -335,24 +335,24 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
 
         # Cover expression + opclass canonicalization, QueryAction execute_step, CLI doctor,
         # and pending-ops schema resolution.
-        canon_in = pgm.SchemaSnapshot(
+        canon_in = pgdm.SchemaSnapshot(
             schema=pg_db.schema,
             tables={
-                "region": pgm.TableSnapshot(
+                "region": pgdm.TableSnapshot(
                     name="region",
                     schema=pg_db.schema,
                     columns=(
-                        pgm.ColumnSnapshot(name="region_id", pg_type="bigint", primary_key=True),
-                        pgm.ColumnSnapshot(name="name", pg_type="text"),
+                        pgdm.ColumnSnapshot(name="region_id", pg_type="bigint", primary_key=True),
+                        pgdm.ColumnSnapshot(name="name", pg_type="text"),
                     ),
                     indexes=(
-                        pgm.IndexSnapshot(
+                        pgdm.IndexSnapshot(
                             name="ix_expr", columns=("expr_0",), exprs=("lower(name)",)
                         ),
-                        pgm.IndexSnapshot(
+                        pgdm.IndexSnapshot(
                             name="ix_pat", columns=("name",), opclasses=("text_pattern_ops",)
                         ),
-                        pgm.IndexSnapshot(
+                        pgdm.IndexSnapshot(
                             name="ix_trgm",
                             columns=("name",),
                             using="gin",
@@ -364,21 +364,21 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
         )
         canon_out = await pgm_catalog.canonicalize_snapshot_with_pg(pg_db, canon_in)
         assert canon_out.tables["region"].indexes
-        sync_plan = pgm.compile_plan(
+        sync_plan = pgdm.compile_plan(
             (
-                pgm.CreateTable(
-                    table=pgm.TableSnapshot(
+                pgdm.CreateTable(
+                    table=pgdm.TableSnapshot(
                         name="cov_type",
                         schema=pg_db.schema,
                         columns=(
-                            pgm.ColumnSnapshot(
+                            pgdm.ColumnSnapshot(
                                 name="cov_type_id", pg_type="integer", primary_key=True
                             ),
-                            pgm.ColumnSnapshot(name="code", pg_type="text"),
+                            pgdm.ColumnSnapshot(name="code", pg_type="text"),
                         ),
                     )
                 ),
-                pgm.SyncTypeTable(
+                pgdm.SyncTypeTable(
                     table="cov_type",
                     schema=pg_db.schema,
                     pk_column="cov_type_id",
@@ -389,15 +389,15 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
             schema=pg_db.schema,
         )
         for step in sync_plan.steps:
-            await pgm.execute_step(pg_db, step)
-        m_create_sch = pgm.Migration(
+            await pgdm.execute_step(pg_db, step)
+        m_create_sch = pgdm.Migration(
             version="20990101_000099",
             title="create_aux_schema",
-            ops=(pgm.CreateSchema(schema=f"{pg_db.schema}_aux"),),
+            ops=(pgdm.CreateSchema(schema=f"{pg_db.schema}_aux"),),
         )
-        await pgm.upgrade_schema(pg_db, [m_create_sch], schema=pg_db.schema)
+        await pgdm.upgrade_schema(pg_db, [m_create_sch], schema=pg_db.schema)
         await pg_db.drop_schema(f"{pg_db.schema}_aux", if_exists=True, cascade=True)
-        assert await pgm.run_cli(["doctor", "--dsn", pg_db.dsn]) == 0
-        assert await pgm.run_cli(["doctor", "--dsn", pg_db.dsn, "--json"]) == 0
+        assert await pgdm.run_cli(["doctor", "--dsn", pg_db.dsn]) == 0
+        assert await pgdm.run_cli(["doctor", "--dsn", pg_db.dsn, "--json"]) == 0
     finally:
         await pg_db.drop_schema(other_schema, if_exists=True, cascade=True)

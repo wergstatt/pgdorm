@@ -43,44 +43,44 @@ Look at `RoomAssignment` and `Rate` in [`examples/schema/__init__.py`](../../exa
 <!-- dorm:schema RoomAssignment, Rate -->
 ```python title="examples/schema/ · RoomAssignment, Rate"
 class RoomAssignment(DeskTable):
-    room_assignment_id: Col[int] = pg.pk()
-    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
+    room_assignment_id: Col[int] = pgd.pk()
+    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
-    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
+    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalUnique(cls.room_id, cls.stay),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.TemporalUnique(cls.room_id, cls.stay),)
 
 
 class Rate(DeskTable):
-    rate_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    rate_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
     room_category_type_id: Col[RoomCategory]
     valid_during: Col[Range[date]]
     nightly_price: Col[Money]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalUnique(cls.dormitory_id, cls.room_category_type_id, cls.valid_during),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.TemporalUnique(cls.dormitory_id, cls.room_category_type_id, cls.valid_during),)
 ```
 <!-- /dorm:schema -->
 
-`pg.TemporalUnique(cls.room_id, cls.stay)` compiles to PostgreSQL's native `UNIQUE (room_id, stay WITHOUT OVERLAPS)`, backed automatically by a GiST index while keeping `room_assignment_id` as a standard surrogate `BIGINT` primary key. `Rate` uses the exact same `pg.TemporalUnique(...)` constraint on `(dormitory_id, room_category_type_id, valid_during)`.
+`pgd.TemporalUnique(cls.room_id, cls.stay)` compiles to PostgreSQL's native `UNIQUE (room_id, stay WITHOUT OVERLAPS)`, backed automatically by a GiST index while keeping `room_assignment_id` as a standard surrogate `BIGINT` primary key. `Rate` uses the exact same `pgd.TemporalUnique(...)` constraint on `(dormitory_id, room_category_type_id, valid_during)`.
 
 <!-- dorm:code temporal_bookings#guard_room_assignments -->
 ```python title="examples/temporal_bookings.py · guard_room_assignments" hl_lines="53 68 80 95 102"
 async def guard_room_assignments(
-    pool: pg.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
+    pool: pgd.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
 ) -> None:
     jumbo, pip, bram = guests
     # Half-open [check_in, check_out) date ranges let back-to-back guests share a turnover day.
-    july_10_to_13 = pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
-    july_13_to_16 = pg.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
-    july_12_to_14 = pg.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
+    july_10_to_13 = pgd.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
+    july_13_to_16 = pgd.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
+    july_12_to_14 = pgd.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
 
     b1, b2, b3 = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Booking,
             [
                 Booking(
@@ -108,14 +108,14 @@ async def guard_room_assignments(
     # Adjacent stay starting on July 13 succeeds because [10, 13) and [13, 16) do not overlap.
     async with pool.pipeline() as pipe:
         pipe.add(
-            pg.insert(RoomAssignment).values(
+            pgd.insert(RoomAssignment).values(
                 RoomAssignment(
                     room_id=penthouse.room_id, stay=july_10_to_13, booking_id=b1.booking_id
                 )
             )
         )
         pipe.add(
-            pg.insert(RoomAssignment).values(
+            pgd.insert(RoomAssignment).values(
                 RoomAssignment(
                     room_id=penthouse.room_id, stay=july_13_to_16, booking_id=b2.booking_id
                 )
@@ -127,7 +127,7 @@ async def guard_room_assignments(
     # Bram tries to book [Jul 12, Jul 14) on the same room — rejected by WITHOUT OVERLAPS.
     try:
         await pool.execute(
-            pg.insert(RoomAssignment).values(
+            pgd.insert(RoomAssignment).values(
                 RoomAssignment(
                     room_id=penthouse.room_id,
                     stay=july_12_to_14,
@@ -135,15 +135,15 @@ async def guard_room_assignments(
                 )
             )
         )
-    except pg.ExclusionViolationError as err:
+    except pgd.ExclusionViolationError as err:
         print(f"blocked: sqlstate={err.sqlstate} constraint={err.constraint_name}")
         # => blocked: sqlstate=23P01 constraint=tu__room_assignment__room_id__stay__mdbeyd
 
     # The front desk moves Bram to [Jul 16, Jul 18): pgdorm re-stamps the opt-in `updated_at`
     # (`SET ..., updated_at = now()`) while the server-set `created_at` never changes.
     moved = await pool.one(
-        pg.update(Booking)
-        .set(stay=pg.Range(lower=date(2026, 7, 16), upper=date(2026, 7, 18)))
+        pgd.update(Booking)
+        .set(stay=pgd.Range(lower=date(2026, 7, 16), upper=date(2026, 7, 18)))
         .where(Booking.booking_id == b3.booking_id)
         .returning(Booking)
     )
@@ -153,7 +153,7 @@ async def guard_room_assignments(
 
     # Overlap search (`&&`) hits the GiST temporal unique index directly.
     conflicts_q = (
-        pg.select(RoomAssignment)
+        pgd.select(RoomAssignment)
         .join(Booking, require_using=True)
         .columns(Booking.reference_code, RoomAssignment.stay)
         .where(
@@ -168,7 +168,7 @@ async def guard_room_assignments(
 
     tuq_name = RoomAssignment.__pg_resolved_temporal__[0].name
     assert tuq_name is not None
-    plan = await pool.explain(conflicts_q, pg.ExplainOptions(disable_seqscan=True))
+    plan = await pool.explain(conflicts_q, pgd.ExplainOptions(disable_seqscan=True))
     plan.assert_uses_index(tuq_name)
     print(f"overlap query used temporal unique index: {tuq_name in plan.summary()}")
     # => overlap query used temporal unique index: True
@@ -177,10 +177,10 @@ async def guard_room_assignments(
 
 **What just happened**
 
-- `pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))` defaults to half-open `[lower, upper)` bounds, the exact mathematical match for hotel nights: Jumbo checks out on July 13 morning, Pip checks in on July 13 afternoon, and `[10, 13)` does **not** overlap `[13, 16)`.
-- When Bram tries `[Jul 12, Jul 14)`, PostgreSQL rejects the `INSERT` with SQLSTATE `23P01`, which pgdorm surfaces as `pg.ExclusionViolationError`. No Python lock, no race window.
-- Searching for conflicting stays uses `RoomAssignment.stay.overlaps(...)` (`&&`), and `pool.explain(..., pg.ExplainOptions(disable_seqscan=True))` proves the query hits the very same GiST index backing the temporal unique constraint.
-- Moving Bram to `[Jul 16, Jul 18)` is an ordinary `pg.update(Booking)`. `Booking` opts into both stamps: `created_at: Col[datetime] = pg.created_at()` and `updated_at: Col[datetime] = pg.updated_at()`. PostgreSQL fills both on `INSERT`. pgdorm then appends `updated_at = now()` to every `UPDATE`, upsert and `MERGE` it compiles, and refuses any attempt to write either stamp by hand. Only `Booking` carries `updated_at`, because front-desk amendments are what the dormitory audits. `Guest` keeps just `created_at`, and rooms carry no stamps at all. `now()` is the transaction start time, and writes from outside pgdorm don't re-stamp, so reach for change data capture when you need a full history ([reference](../reference/models-and-types.md#updated_at)).
+- `pgd.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))` defaults to half-open `[lower, upper)` bounds, the exact mathematical match for hotel nights: Jumbo checks out on July 13 morning, Pip checks in on July 13 afternoon, and `[10, 13)` does **not** overlap `[13, 16)`.
+- When Bram tries `[Jul 12, Jul 14)`, PostgreSQL rejects the `INSERT` with SQLSTATE `23P01`, which pgdorm surfaces as `pgd.ExclusionViolationError`. No Python lock, no race window.
+- Searching for conflicting stays uses `RoomAssignment.stay.overlaps(...)` (`&&`), and `pool.explain(..., pgd.ExplainOptions(disable_seqscan=True))` proves the query hits the very same GiST index backing the temporal unique constraint.
+- Moving Bram to `[Jul 16, Jul 18)` is an ordinary `pgd.update(Booking)`. `Booking` opts into both stamps: `created_at: Col[datetime] = pgd.created_at()` and `updated_at: Col[datetime] = pgd.updated_at()`. PostgreSQL fills both on `INSERT`. pgdorm then appends `updated_at = now()` to every `UPDATE`, upsert and `MERGE` it compiles, and refuses any attempt to write either stamp by hand. Only `Booking` carries `updated_at`, because front-desk amendments are what the dormitory audits. `Guest` keeps just `created_at`, and rooms carry no stamps at all. `now()` is the transaction start time, and writes from outside pgdorm don't re-stamp, so reach for change data capture when you need a full history ([reference](../reference/models-and-types.md#updated_at)).
 
 ## 2. Non-overlapping seasonal rates
 
@@ -188,14 +188,14 @@ The same temporal engine guards pricing tables so a room category can never have
 
 <!-- dorm:code temporal_bookings#guard_seasonal_rates -->
 ```python title="examples/temporal_bookings.py · guard_seasonal_rates" hl_lines="27 43"
-async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
+async def guard_seasonal_rates(pool: pgd.Pool, dorm: Dormitory) -> None:
     # Publish adjacent Summer and Autumn rates without overlap under PG 18 TemporalUnique.
-    summer = pg.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
-    autumn = pg.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
-    overlapping_august = pg.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
+    summer = pgd.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
+    autumn = pgd.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
+    overlapping_august = pgd.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
 
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Rate,
             [
                 Rate(
@@ -219,7 +219,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
     # Confirm PostgreSQL rejects an overlapping August-September rate with SQLSTATE 23P01.
     try:
         await pool.execute(
-            pg.insert(Rate).values(
+            pgd.insert(Rate).values(
                 Rate(
                     dormitory_id=dorm.dormitory_id,
                     room_category_type_id=RoomCategory.PENTHOUSE,
@@ -228,7 +228,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
                 )
             )
         )
-    except pg.ExclusionViolationError as err:
+    except pgd.ExclusionViolationError as err:
         print(f"overlapping seasonal rate blocked: {err.sqlstate}")
         # => overlapping seasonal rate blocked: 23P01
 ```
@@ -237,7 +237,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
 **What just happened**
 
 - Summer (`[Jun 1, Sep 1)`) and Autumn (`[Sep 1, Dec 1)`) meet seamlessly at September 1 with zero gap and zero overlap.
-- Inserting an overlapping August 15 – September 15 rate trips `pg.TemporalUnique` and raises `pg.ExclusionViolationError` (`23P01`).
+- Inserting an overlapping August 15 – September 15 rate trips `pgd.TemporalUnique` and raises `pgd.ExclusionViolationError` (`23P01`).
 
 > [!TIP]
 > **🦛 Otis's basement: why PostgreSQL temporal keys are a big deal**
@@ -308,16 +308,16 @@ VALUES ($1, $2, $3, $4);
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Represented stays and rate windows with half-open `pg.Range[date]` values
+> - [x] Represented stays and rate windows with half-open `pgd.Range[date]` values
 > - [x] Enforced non-overlapping room assignments inside `UNIQUE (… WITHOUT OVERLAPS)`
-> - [x] Caught overlap conflicts cleanly as `pg.ExclusionViolationError` (`23P01`)
+> - [x] Caught overlap conflicts cleanly as `pgd.ExclusionViolationError` (`23P01`)
 > - [x] Verified that `.overlaps(...)` queries hit the temporal unique constraint's GiST index
-> - [x] Protected seasonal pricing with `pg.TemporalUnique`
+> - [x] Protected seasonal pricing with `pgd.TemporalUnique`
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Change `july_13_to_16` in `guard_room_assignments` to `pg.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16), lower_inc=True)` and `july_10_to_13` to `upper_inc=True` (closed `[Jul 10, Jul 13]`). Run the script — why does Pip's back-to-back check-in now get rejected?
+> Change `july_13_to_16` in `guard_room_assignments` to `pgd.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16), lower_inc=True)` and `july_10_to_13` to `upper_inc=True` (closed `[Jul 10, Jul 13]`). Run the script — why does Pip's back-to-back check-in now get rejected?
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL test suites & snapshots)

@@ -37,7 +37,7 @@ Most code-navigation indexes stop at single-language syntax trees. `pgdorm[codeg
     <span class="dorm-flow__arrow" aria-hidden="true"></span>
     <div class="dorm-flow__node dorm-flow__node--amber">
       <span class="dorm-flow__kicker">3 · Python &amp; Schema</span>
-      <span class="dorm-flow__title"><code>pg.Table</code> &amp; <code>PG_COLUMN</code></span>
+      <span class="dorm-flow__title"><code>pgd.Table</code> &amp; <code>PG_COLUMN</code></span>
       <span class="dorm-flow__desc"><code>READS_TABLE</code> / <code>WRITES_TABLE</code></span>
     </div>
     <span class="dorm-flow__arrow" aria-hidden="true"></span>
@@ -53,7 +53,7 @@ Most code-navigation indexes stop at single-language syntax trees. `pgdorm[codeg
 | :--- | :--- | :--- |
 | **Native Rust core** | `STRUCT`, `ENUM`, `TRAIT`, `FUNCTION`, `METHOD`, `VARIABLE`, `FFI_BINDS` | Crate-DAG-scoped callees, `impl` hierarchies (`Self::method` / `Type::method`), `const`/`static` items, and `pub use` re-exports feeding Python bindings |
 | **PyO3 FFI boundary** | `FFI_BINDS` (`ProvenanceType.FFI_BRIDGE`) | Exact cross-language hops bridging native Rust code to Python call sites (traversed bidirectionally during path tracing) |
-| **Python & `pg.Table` models** | `PG_TABLE`, `PG_COLUMN`, `PG_CONSTRAINT`, `ENTRYPOINT`, `SQL_SHAPE`, `CLASS`, `FUNCTION`, `METHOD`, `VARIABLE`, `READS_TABLE`, `WRITES_TABLE`, `READS_COLUMN`, `WRITES_COLUMN`, `FK_REFERENCES`, `WITHIN_CONTEXT`, `USES_ESCAPE_HATCH`, `REGISTERS_IN`, `EXECUTES_SHAPE`, `TYPE_ONLY_IMPORT` | Table/column read & write access, foreign keys, constraints, transaction/pipeline/RLS scopes, Rung-2 escape hatches, static complexity/param counts, runtime SQL coverage shapes, entrypoints, `import pgdorm as pg` aliases, and star re-exports |
+| **Python & `pgd.Table` models** | `PG_TABLE`, `PG_COLUMN`, `PG_CONSTRAINT`, `ENTRYPOINT`, `SQL_SHAPE`, `CLASS`, `FUNCTION`, `METHOD`, `VARIABLE`, `READS_TABLE`, `WRITES_TABLE`, `READS_COLUMN`, `WRITES_COLUMN`, `FK_REFERENCES`, `WITHIN_CONTEXT`, `USES_ESCAPE_HATCH`, `REGISTERS_IN`, `EXECUTES_SHAPE`, `TYPE_ONLY_IMPORT` | Table/column read & write access, foreign keys, constraints, transaction/pipeline/RLS scopes, Rung-2 escape hatches, static complexity/param counts, runtime SQL coverage shapes, entrypoints, `import pgdorm as pgd` aliases, and star re-exports |
 | **Live Markdown docs** | `DOC_SECTION`, `DOCUMENTS` (`ProvenanceType.DOC_LINK`) | Explicit code bindings (`dorm:code`, qualified references) and unambiguous exported API mentions pointing to guides and reference sections |
 
 Every edge carries its **source-side `file_path`** in `cg.symbol_edge`, so replacing or deleting a single file cleanly swaps its outgoing edges without rewriting the rest of the graph.
@@ -61,7 +61,7 @@ Every edge carries its **source-side `file_path`** in `cg.symbol_edge`, so repla
 Cross-language resolution stays strictly scoped so unrelated packages never collide:
 
 - **Rust crate-DAG scoping**: Callee lookup resolves in order — same file → explicit `use` imports → same crate → declared workspace `Cargo.toml` dependencies — never via an unscoped global fallback.
-- **Python facade & root linking**: Deep `__init__.py` re-export chains, `import X as Y` aliases (such as `import pgdorm as pg`), star re-exports honoring `__all__`, same-file forward calls, and `tools/` roots all resolve to their canonical definitions.
+- **Python facade & root linking**: Deep `__init__.py` re-export chains, `import X as Y` aliases (such as `import pgdorm as pgd`), star re-exports honoring `__all__`, same-file forward calls, and `tools/` roots all resolve to their canonical definitions.
 - **Tiered doc-link precision**: Explicit bindings and qualified symbols link directly; bare inline backtick words attach only to unique exported public symbols, avoiding false matches on internal helpers.
 
 ---
@@ -133,7 +133,7 @@ For full subcommand flags and environment details, see the [CLI Reference](../re
 | :--- | :--- |
 | `pgdorm_cg_explore` | Code-first ranked area overview with hybrid GIN `TsVector` + exact-match boosts, health badges, verbatim snippets (including short containers `<= 35` lines), FFI badges, and code-first caller summaries (`include_docs`/`include_tests` opt-in). |
 | `pgdorm_cg_node` | File path structural outline (`FILE`, with complexity and caller counts), container member outline (`CLASS`, `STRUCT`, `ENUM`, `TRAIT`, `MODULE`, `PG_TABLE`), or line-numbered source snippet (up to 120 lines) plus health badges, FFI bindings, and partitioned Code/Test/Doc callers. |
-| `pgdorm_cg_search` | Paginated hybrid full-text (`TsVector` GIN + `ts_rank`) and substring symbol search across Rust, Python, `pg.Table`, `PG_COLUMN`, `SQL_SHAPE`, and `DOC_SECTION` nodes. |
+| `pgdorm_cg_search` | Paginated hybrid full-text (`TsVector` GIN + `ts_rank`) and substring symbol search across Rust, Python, `pgd.Table`, `PG_COLUMN`, `SQL_SHAPE`, and `DOC_SECTION` nodes. |
 | `pgdorm_cg_callers` | Paginated incoming callers and cross-layer references, deduplicated with grouped call-site lines, optional `scope` (`all`/`code`/`tests`/`docs`), and `show_snippets` (`±2`-line call-site context). |
 | `pgdorm_cg_callees` | Paginated outgoing calls, table/column reads and writes, and bindings with target definition spans separated from caller call-site lines and optional `show_snippets`. |
 | `pgdorm_cg_impact` | Summary-first transitive blast-radius trace with mega-hub dampening and hotspot badges across `CALLS`, `REFERENCES`, `INSTANTIATES`, `EXTENDS`, `IMPLEMENTS`, `FFI_BINDS`, `READS_TABLE`, `WRITES_TABLE`, `READS_COLUMN`, `WRITES_COLUMN`, `FK_REFERENCES`, `REGISTERS_IN`, `EXECUTES_SHAPE`, and `DOCUMENTS`. |
@@ -152,7 +152,7 @@ The snippets below are pulled verbatim from [`examples/codegraph_on_postgres.py`
 
 <!-- dorm:code codegraph_on_postgres#bootstrap_codegraph -->
 ```python title="examples/codegraph_on_postgres.py · bootstrap_codegraph" hl_lines="6"
-async def bootstrap_codegraph(pool: pg.Pool) -> None:
+async def bootstrap_codegraph(pool: pgd.Pool) -> None:
     # Create the disposable `cg` schema cleanly alongside application migrations (no ledger edits).
     await init_codegraph(pool, reset=True)
     table_names = sorted(t.__pg_table__ for t in CODEGRAPH_REGISTRY.tables)
@@ -163,12 +163,12 @@ async def bootstrap_codegraph(pool: pg.Pool) -> None:
 
 ### 2. Index the repository into `workspace="main"`
 
-Extract the sample repository's Rust core, PyO3 stub, Python `pg.Table` model, and Markdown file into `workspace="main"`. *(Because this compact fixture's Markdown doc does not reference a symbol by qualified name, `documents=0` while `ffi=1` and `reads_table=1` resolve across languages.)*
+Extract the sample repository's Rust core, PyO3 stub, Python `pgd.Table` model, and Markdown file into `workspace="main"`. *(Because this compact fixture's Markdown doc does not reference a symbol by qualified name, `documents=0` while `ffi=1` and `reads_table=1` resolve across languages.)*
 
 <!-- dorm:code codegraph_on_postgres#index_main_workspace -->
 ```python title="examples/codegraph_on_postgres.py · index_main_workspace" hl_lines="23 28"
-async def index_main_workspace(pool: pg.Pool, repo_root: Path) -> None:
-    # Extract Rust, PyO3 stub, Python `pg.Table`, and Markdown docs into `workspace="main"`.
+async def index_main_workspace(pool: pgd.Pool, repo_root: Path) -> None:
+    # Extract Rust, PyO3 stub, Python `pgd.Table`, and Markdown docs into `workspace="main"`.
     extraction = extract_repository(repo_root)
     stats = await sync_extraction(
         pool,
@@ -178,7 +178,7 @@ async def index_main_workspace(pool: pg.Pool, repo_root: Path) -> None:
         result=extraction,
     )
     edge_rows = await pool.all(
-        pg.select(SymbolEdge)
+        pgd.select(SymbolEdge)
         .columns(SymbolEdge.edge_kind_type_id)
         .join(CodeWorkspace)
         .join(CodeRepo)
@@ -204,7 +204,7 @@ Modifying one Python file and deleting one Markdown guide writes only **2 delta 
 
 <!-- dorm:code codegraph_on_postgres#apply_cow_overlay -->
 ```python title="examples/codegraph_on_postgres.py · apply_cow_overlay" hl_lines="17"
-async def apply_cow_overlay(pool: pg.Pool, repo_root: Path) -> None:
+async def apply_cow_overlay(pool: pgd.Pool, repo_root: Path) -> None:
     # Mutate 1 file and delete 1 doc; Copy-on-Write stores only the dirty/tombstoned deltas.
     (repo_root / "python/myapp/service.py").write_text(_SERVICE_MODIFIED_PY, encoding="utf-8")
     (repo_root / "docs/guide/scoring.md").unlink()
@@ -228,11 +228,11 @@ async def apply_cow_overlay(pool: pg.Pool, repo_root: Path) -> None:
 
 <!-- dorm:code codegraph_on_postgres#inspect_workspace_isolation -->
 ```python title="examples/codegraph_on_postgres.py · inspect_workspace_isolation" hl_lines="21"
-async def inspect_workspace_isolation(pool: pg.Pool) -> None:
+async def inspect_workspace_isolation(pool: pgd.Pool) -> None:
     # Query `cg.graph_file` in 1 RTT: `main` stays intact, `feature-branch` stores only deltas.
     async with pool.trace() as tr:
         rows = await pool.all(
-            pg.select(GraphFile)
+            pgd.select(GraphFile)
             .columns(CodeWorkspace.name, GraphFile.file_path, GraphFile.is_tombstone)
             .join(CodeWorkspace)
             .join(CodeRepo)
@@ -254,10 +254,10 @@ async def inspect_workspace_isolation(pool: pg.Pool) -> None:
 
 <!-- dorm:code codegraph_on_postgres#query_table_callers -->
 ```python title="examples/codegraph_on_postgres.py · query_table_callers" hl_lines="30 31"
-async def query_table_callers(pool: pg.Pool) -> None:
+async def query_table_callers(pool: pgd.Pool) -> None:
     # Find every symbol that queries `Guest` or binds to Rust via typed `pgdorm` joins in 1 RTT.
     rows = await pool.all(
-        pg.select(SymbolEdge)
+        pgd.select(SymbolEdge)
         .columns(
             SymbolEdge.edge_kind_type_id,
             SymbolNode.qualified_name,

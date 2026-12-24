@@ -6,7 +6,7 @@ import tokenize
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from archmap.metrics import load_budget
 from pgdorm import typing as pgt
 from repo_lint import lint_repo_cached
@@ -46,13 +46,13 @@ def test_zero_raw_sql_api_and_internal_discipline() -> None:
     forbidden_public = frozenset(
         {"query_raw", "execute_raw", "sql", "raw", "ident", "Sql", "RawFragment", "Ident", "RunSql"}
     )
-    leaked_exports = sorted(set(pg.__all__) & forbidden_public)
+    leaked_exports = sorted(set(pgd.__all__) & forbidden_public)
     assert not leaked_exports, f"Public raw SQL exports are forbidden: {leaked_exports}"
 
     for cls in (
-        pg.Pool,
+        pgd.Pool,
         pgt.ReadPool,
-        pg.Transaction,
+        pgd.Transaction,
         pgt.ReadTransaction,
         rust_mod.RustPool,
         rust_mod.RustTx,

@@ -69,7 +69,7 @@ def test_module_name_for_path_variants() -> None:
 
 def test_extract_python_pep810_pep695_and_pgdorm_semantics() -> None:
     src = """
-import pgdorm as pg
+import pgdorm as pgd
 import os.path
 lazy import json as j
 lazy from pathlib import Path as P
@@ -92,12 +92,12 @@ class BaseEntity:
     pass
 
 
-class User(pg.Table):
+class User(pgd.Table):
     async def greet(self) -> str:
         return j.dumps({"ok": True})
 
 
-class StatusType(pg.TypeTable):
+class StatusType(pgd.TypeTable):
     pass
 
 
@@ -107,19 +107,19 @@ class Child(BaseEntity, get_base()):
 
 
 def fetch_users() -> object:
-    return pg.select(User)
+    return pgd.select(User)
 
 
 async def mutate() -> None:
-    pg.insert(User)
-    pg.update(StatusType)
-    pg.delete(User)
-    pg.merge(User)
-    pg.select(123)
-    pg.select(get_tbl())
-    pg.select(bare_name)
+    pgd.insert(User)
+    pgd.update(StatusType)
+    pgd.delete(User)
+    pgd.merge(User)
+    pgd.select(123)
+    pgd.select(get_tbl())
+    pgd.select(bare_name)
     select(User)
-    pg.select(User.col_ref)
+    pgd.select(User.col_ref)
     get_cb()()
     os.path.join("a", "b")
     h.ping()
@@ -268,34 +268,34 @@ class Later:
 
 def test_writable_cte_atomic_grouping_and_sync_ast_builder_tagging() -> None:
     src = """
-import pgdorm as pg
+import pgdorm as pgd
 
-class Parent(pg.Table):
-    parent_id: pg.Col[int] = pg.pk()
+class Parent(pgd.Table):
+    parent_id: pgd.Col[int] = pgd.pk()
 
-class Child(pg.Table):
-    child_id: pg.Col[int] = pg.pk()
+class Child(pgd.Table):
+    child_id: pgd.Col[int] = pgd.pk()
 
 
 async def single_var_writable_cte(pool) -> None:
-    inp = pg.cte("inp", pg.select(Parent))
-    ins: object = pg.cte("ins", pg.merge(Parent).returning(Parent.parent_id))
-    a, b = pg.cte("tup", pg.select(Parent)), 1
-    stmt = pg.with_(inp, ins, query=pg.insert(Child).values(child_id=1))
+    inp = pgd.cte("inp", pgd.select(Parent))
+    ins: object = pgd.cte("ins", pgd.merge(Parent).returning(Parent.parent_id))
+    a, b = pgd.cte("tup", pgd.select(Parent)), 1
+    stmt = pgd.with_(inp, ins, query=pgd.insert(Child).values(child_id=1))
     await pool.all(stmt)
 
 
 async def two_writable_ctes(pool) -> None:
     await pool.all(
-        pg.with_(
-            pg.cte("p1", pg.insert(Parent).values(parent_id=1)),
-            query=pg.insert(Child).values(child_id=1),
+        pgd.with_(
+            pgd.cte("p1", pgd.insert(Parent).values(parent_id=1)),
+            query=pgd.insert(Child).values(child_id=1),
         )
     )
     await pool.all(
-        pg.with_(
-            pg.cte("p2", pg.delete(Parent)),
-            query=pg.insert(Child).values(child_id=2),
+        pgd.with_(
+            pgd.cte("p2", pgd.delete(Parent)),
+            query=pgd.insert(Child).values(child_id=2),
         )
     )
 
@@ -303,7 +303,7 @@ async def two_writable_ctes(pool) -> None:
 def pure_sync_builder():
     opts = {}
     opts.update({"k": 1})
-    return pg.insert(Parent).values(parent_id=1), pg.insert(Child).values(child_id=2)
+    return pgd.insert(Parent).values(parent_id=1), pgd.insert(Child).values(child_id=2)
 
 
 def sync_executor_writer(conn) -> None:
@@ -313,7 +313,7 @@ def sync_executor_writer(conn) -> None:
 
 def sync_tx_builder(pool) -> None:
     with pool.transaction():
-        pg.insert(Parent).values(parent_id=1)
+        pgd.insert(Parent).values(parent_id=1)
 """
     det = extract_python_details("python/app/wcte.py", src, root_names=("python",))
     writes = [
@@ -348,23 +348,23 @@ def sync_tx_builder(pool) -> None:
 
 def test_pg_table_and_column_comment_extraction() -> None:
     src = """
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import Col
 
 ROOM_DOC = "Dormitory sleeping quarters."
 
 
-class Room(pg.Table, schema="dorm", comment=ROOM_DOC):
-    room_id: Col[int] = pg.pk(comment="Primary room identifier.")
-    code: Col[str] = pg.col(unique=True, comment="Short room code.")
+class Room(pgd.Table, schema="dorm", comment=ROOM_DOC):
+    room_id: Col[int] = pgd.pk(comment="Primary room identifier.")
+    code: Col[str] = pgd.col(unique=True, comment="Short room code.")
 
 
-class Guest(pg.Table, schema="dorm", comment="Registered guests."):
-    guest_id: Col[int] = pg.pk()
+class Guest(pgd.Table, schema="dorm", comment="Registered guests."):
+    guest_id: Col[int] = pgd.pk()
 
 
-class DynamicNote(pg.Table, schema="dorm", comment=compute_doc()):
-    dynamic_note_id: Col[int] = pg.pk()
+class DynamicNote(pgd.Table, schema="dorm", comment=compute_doc()):
+    dynamic_note_id: Col[int] = pgd.pk()
 """
     det = extract_python_details("python/dorm/comments.py", src, root_names=("python",))
     by_q = {s.qualified_name: s for s in det.result.symbols}

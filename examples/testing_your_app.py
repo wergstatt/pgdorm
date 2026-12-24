@@ -4,7 +4,7 @@ import asyncio
 import os
 from uuid import UUID
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from pgdorm.testing import (
     PG18_IMAGE,
@@ -62,10 +62,10 @@ from schema import (
 SCHEMA = "ex_testing_your_app"
 
 
-async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
+async def verify_app_invariants(pool: pgd.Pool, dorm_id: int) -> None:
     # 1. Static SQL shape & pg_stat_statements operation tag check (no DB needed).
     lookup_q = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .where(Guest.email.in_any(["jumbo@savanna.org", "bram@tundra.org"]))
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .tag("desk.lookup_herd")
@@ -79,8 +79,8 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     # 2. Enforce strict 1-RTT budgets in CI with pool.trace() + structural SQL branch coverage.
     with sql_coverage() as cov:
         async with pool.trace() as tr, pool.pipeline() as pipe:
-            h_dorm = pipe.add(pg.select(Dormitory).where(Dormitory.dormitory_id == dorm_id))
-            h_rooms = pipe.add(pg.select(Room).where(Room.dormitory_id == dorm_id))
+            h_dorm = pipe.add(pgd.select(Dormitory).where(Dormitory.dormitory_id == dorm_id))
+            h_rooms = pipe.add(pgd.select(Room).where(Room.dormitory_id == dorm_id))
             h_guests = pipe.add(lookup_q)
     assert tr.rtts == 1
     assert h_dorm.one().code == "LIS"
@@ -97,8 +97,8 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
     # 3. Verify PostgreSQL chooses your index, never spills to disk, and prints a clean plan tree.
     dir_q = (
-        pg.select(Guest)
-        .where(pg.tuple_(Guest.last_name, Guest.guest_id) > ("Kalahari", 0))
+        pgd.select(Guest)
+        .where(pgd.tuple_(Guest.last_name, Guest.guest_id) > ("Kalahari", 0))
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .limit(5)
     )
@@ -106,7 +106,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
     plan = await pool.explain(
-        dir_q, pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True)
+        dir_q, pgd.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True)
     )
     plan.assert_no_seq_scan()
     plan.assert_uses_index(dir_idx)
@@ -118,17 +118,17 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     # =>        index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '0'::bigint))
 
     # 4. Generate a deterministic pure-Rust SVG ERD straight from your Python models.
-    svg = pg.to_svg_erd(*ACT1_TABLES)
+    svg = pgd.to_svg_erd(*ACT1_TABLES)
     assert svg.startswith("<svg") and "guest" in svg
     print(f"ERD generated from {len(ACT1_TABLES)} tables (valid_svg={svg.startswith('<svg')})")
     # => ERD generated from 7 tables (valid_svg=True)
 
 
-async def verify_testing_toolkit(pool: pg.Pool) -> None:
+async def verify_testing_toolkit(pool: pgd.Pool) -> None:
     # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
-    assert pg.__version__
+    assert pgd.__version__
     probe_q = (
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .columns(Dormitory.code)
         .where(Dormitory.country == "PT")
         .order_by(Dormitory.code.asc())
@@ -149,7 +149,7 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
     snapshot_ext = make_syrupy_extension()
     sample_snap: SnapshotValue = normalized
     assert isinstance(sample_snap, str)
-    db_fixtures = make_db_fixtures(pg.Registry(*ACT1_TABLES))
+    db_fixtures = make_db_fixtures(pgd.Registry(*ACT1_TABLES))
     assert set(db_fixtures) == {"pg_dsn", "pg_template", "db"}
     container = postgres_container(image=PG19_IMAGE)
     assert container.image == PG19_IMAGE and PG18_IMAGE != PG19_IMAGE
@@ -176,7 +176,7 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
         assert tr.rtts == 1
         assert "guest" in cleared
         assert "species_type" not in cleared
-        assert await db.all(pg.select(Guest)) == []
+        assert await db.all(pgd.select(Guest)) == []
         print(
             f"template clone reset: {len(cleared)} tables cleared in {tr.rtts} RTT "
             f"(template_ready={tpl.name is not None})"
@@ -229,28 +229,28 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
         assert_matches(created_region, {"code": "EU", "name": "Europe"})
         vet: VetReport = await vet_plans(
             iso,
-            [pg.select(Region).where(Region.code == "EU")],
-            policy=pg.ExplainPolicy(forbid_seq_scan=True),
-            options=pg.ExplainOptions(disable_seqscan=True),
+            [pgd.select(Region).where(Region.code == "EU")],
+            policy=pgd.ExplainPolicy(forbid_seq_scan=True),
+            options=pgd.ExplainOptions(disable_seqscan=True),
         )
         assert vet.ok and all(isinstance(v, VetViolation) for v in vet.violations)
-        print(f"isolated_db rows={len(await iso.all(pg.select(Region)))}")
+        print(f"isolated_db rows={len(await iso.all(pgd.select(Region)))}")
         # => isolated_db rows=1
 
 
-async def setup(pool: pg.Pool) -> int:
+async def setup(pool: pgd.Pool) -> int:
     await pool.create_all(*ACT1_TABLES)
     dorm, _, _ = await seed_lisbon_dorm(pool)
     return dorm.dormitory_id
 
 
-async def run(pool: pg.Pool, dorm_id: int) -> None:
+async def run(pool: pgd.Pool, dorm_id: int) -> None:
     await verify_app_invariants(pool, dorm_id)
     await verify_testing_toolkit(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

@@ -188,7 +188,7 @@ def func[R: PgValue = PgValue](
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +6 more
 <!-- /dorm:sig -->
 
-Helper for calling arbitrary PostgreSQL SQL functions (e.g., `pg.func("lower", Guest.email)`, `pg.func("date_trunc", "day", Booking.created_at)`).
+Helper for calling arbitrary PostgreSQL SQL functions (e.g., `pgd.func("lower", Guest.email)`, `pgd.func("date_trunc", "day", Booking.created_at)`).
 
 ### `cast` {#cast}
 
@@ -206,7 +206,7 @@ def cast[R: PgValue](value: ColBase | ExprBase | PgValue, pg_type: TypeForm[R]) 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
-Emits `cast(<expr> AS <pg_type>)`. Pass a direct Python type (e.g., `pg.cast(expr, int)`), or a SQL type name string / `CustomType` (e.g., `"INTEGER"`, `"NUMERIC(10, 2)"`) with a required `returns=` Python type.
+Emits `cast(<expr> AS <pg_type>)`. Pass a direct Python type (e.g., `pgd.cast(expr, int)`), or a SQL type name string / `CustomType` (e.g., `"INTEGER"`, `"NUMERIC(10, 2)"`) with a required `returns=` Python type.
 
 ### `case` {#case}
 
@@ -983,7 +983,7 @@ class LexemeWeight(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-Strict `StrEnum` of PostgreSQL full-text lexeme weights (`A`, `B`, `C`, `D`) accepted by `pg.setweight(...)`.
+Strict `StrEnum` of PostgreSQL full-text lexeme weights (`A`, `B`, `C`, `D`) accepted by `pgd.setweight(...)`.
 
 ---
 

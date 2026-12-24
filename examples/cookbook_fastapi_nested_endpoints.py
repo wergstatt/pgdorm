@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, computed_field
 
-import pgdorm as pg
+import pgdorm as pgd
 from schema import (
     ACT1_TABLES,
     DATABASE_URL,
@@ -30,7 +30,7 @@ from schema import (
 
 SCHEMA = "ex_cookbook_fastapi_nested_endpoints"
 
-ENDPOINT_TABLES: tuple[pg.AnyTable, ...] = (
+ENDPOINT_TABLES: tuple[pgd.AnyTable, ...] = (
     *ACT1_TABLES,
     BookingStatusType,
     BookingChannelType,
@@ -47,7 +47,7 @@ LeadGuest = Guest.alias("lead")
 # One constant 1-RTT graph combining 1:1 joins with 1:N (`Payment`) and M:N (`Guest` via
 # `BookingGuest`) `.include(...)` lateral collections without parent row multiplication.
 BOOKING_QUERY = (
-    pg.select(Booking)
+    pgd.select(Booking)
     .join(Dormitory)
     .join(LeadGuest, via=Booking.primary_guest_id)
     .left_join(RoomAssignment)
@@ -71,7 +71,7 @@ class BookingReceipt(BaseModel):
 
     booking_id: int
     reference_code: str
-    stay: pg.Range[date]
+    stay: pgd.Range[date]
 
 
 class BookingDeleted(BaseModel):
@@ -96,14 +96,14 @@ class BookingDetail(BaseModel):
         return (self.booking.stay.upper - self.booking.stay.lower).days
 
 
-async def setup(pool: pg.Pool) -> tuple[Dormitory, Room, Guest]:
+async def setup(pool: pgd.Pool) -> tuple[Dormitory, Room, Guest]:
     # Provision schema tables and seed a Lisbon dormitory, penthouse room, and lead guest.
     await pool.create_all(*ENDPOINT_TABLES)
     iberia = await pool.one(
-        pg.insert(Region).values(Region(code="IBERIA", name="Iberia")).returning(Region)
+        pgd.insert(Region).values(Region(code="IBERIA", name="Iberia")).returning(Region)
     )
     lisbon = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 region_id=iberia.region_id,
@@ -118,7 +118,7 @@ async def setup(pool: pg.Pool) -> tuple[Dormitory, Room, Guest]:
         .returning(Dormitory)
     )
     room = await pool.one(
-        pg.insert(Room)
+        pgd.insert(Room)
         .values(
             Room(
                 dormitory_id=lisbon.dormitory_id,
@@ -132,31 +132,31 @@ async def setup(pool: pg.Pool) -> tuple[Dormitory, Room, Guest]:
         .returning(Room)
     )
     jumbo = await pool.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(Guest(email="jumbo@dorm.pt", first_name="Jumbo", last_name="Tagus"))
         .returning(Guest)
     )
     return lisbon, room, jumbo
 
 
-def build_fastapi_app(pool: pg.Pool) -> FastAPI:
+def build_fastapi_app(pool: pgd.Pool) -> FastAPI:
     # Mount statically-typed FastAPI routes using pg.Create[T], pg.Patch[T], and .into(BaseModel).
     app = FastAPI(title="Elephant Dormitory API")
 
     @app.post("/guests", status_code=201)
-    async def create_guest(body: pg.Create[Guest]) -> GuestPublic:
-        return await pool.one(pg.insert(Guest).values(body).returning(Guest).into(GuestPublic))
+    async def create_guest(body: pgd.Create[Guest]) -> GuestPublic:
+        return await pool.one(pgd.insert(Guest).values(body).returning(Guest).into(GuestPublic))
 
     @app.post("/bookings", status_code=201)
-    async def create_booking(body: pg.Create[Booking]) -> BookingReceipt:
+    async def create_booking(body: pgd.Create[Booking]) -> BookingReceipt:
         return await pool.one(
-            pg.insert(Booking).values(body).returning(Booking).into(BookingReceipt)
+            pgd.insert(Booking).values(body).returning(Booking).into(BookingReceipt)
         )
 
     @app.patch("/bookings/{booking_id}")
-    async def patch_booking(booking_id: int, body: pg.Patch[Booking]) -> BookingReceipt:
+    async def patch_booking(booking_id: int, body: pgd.Patch[Booking]) -> BookingReceipt:
         return await pool.one(
-            pg.update(Booking)
+            pgd.update(Booking)
             .patch(body)
             .where(Booking.booking_id == booking_id)
             .returning(Booking)
@@ -170,7 +170,7 @@ def build_fastapi_app(pool: pg.Pool) -> FastAPI:
     @app.delete("/bookings/{booking_id}")
     async def delete_booking(booking_id: int) -> BookingDeleted:
         return await pool.one(
-            pg.delete(Booking)
+            pgd.delete(Booking)
             .where(Booking.booking_id == booking_id)
             .returning(Booking.booking_id, Booking.reference_code)
             .into(BookingDeleted)
@@ -180,7 +180,7 @@ def build_fastapi_app(pool: pg.Pool) -> FastAPI:
 
 
 async def verify_fastapi_lifecycle(
-    pool: pg.Pool, lisbon: Dormitory, room: Room, jumbo: Guest
+    pool: pgd.Pool, lisbon: Dormitory, room: Room, jumbo: Guest
 ) -> None:
     # Exercise CRUD endpoints with TestClient, secret=True redaction, and OpenAPI 3.1 schemas.
     app = build_fastapi_app(pool)
@@ -218,22 +218,22 @@ async def verify_fastapi_lifecycle(
         # => patched=LIS-API-01 upper=2026-07-05
 
         await pool.execute(
-            pg.insert(RoomAssignment).values(
+            pgd.insert(RoomAssignment).values(
                 RoomAssignment(
                     booking_id=b1["booking_id"],
                     room_id=room.room_id,
-                    stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
+                    stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
                 )
             )
         )
         await pool.execute(
-            pg.insert(BookingGuest).values(
+            pgd.insert(BookingGuest).values(
                 BookingGuest(booking_id=b1["booking_id"], guest_id=pip["guest_id"])
             )
         )
         async with pool.pipeline() as pipe:
             pipe.add(
-                pg.insert(BankTransfer).values(
+                pgd.insert(BankTransfer).values(
                     BankTransfer(
                         booking_id=b1["booking_id"],
                         amount=Decimal("420.00"),
@@ -242,7 +242,7 @@ async def verify_fastapi_lifecycle(
                 )
             )
             pipe.add(
-                pg.insert(CardPayment).values(
+                pgd.insert(CardPayment).values(
                     CardPayment(
                         booking_id=b1["booking_id"],
                         amount=Decimal("80.00"),
@@ -295,14 +295,14 @@ async def verify_fastapi_lifecycle(
         # => openapi_schemas=['BookingDeleted', 'BookingDetail', 'BookingReceipt', 'GuestPublic']
 
 
-async def run(pool: pg.Pool, ctx: tuple[Dormitory, Room, Guest]) -> None:
+async def run(pool: pgd.Pool, ctx: tuple[Dormitory, Room, Guest]) -> None:
     # Run the FastAPI nested-endpoint lifecycle verification against live PostgreSQL.
     lisbon, room, jumbo = ctx
     await verify_fastapi_lifecycle(pool, lisbon, room, jumbo)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

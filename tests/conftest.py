@@ -14,7 +14,7 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     PG18_IMAGE,
     PgContainerInfo,
@@ -23,7 +23,7 @@ from pgdorm.testing import (
     postgres_container,
 )
 from tests.test_support import hermetic
-lazy import pgdorm.migrate as pgm
+lazy import pgdorm.migrate as pgdm
 lazy import pgdorm.migrate._catalog as pgm_catalog
 
 pytest_plugins = ["tests.test_support.fixtures"]
@@ -261,8 +261,8 @@ def _start_pg_container(
     return _stop, info
 
 
-async def _probe_external_major(dsn: str, pool_mode: pg.enums.PoolMode) -> int:
-    async with await pg.Pool.connect(dsn, max_size=1, pool_mode=pool_mode) as pool:
+async def _probe_external_major(dsn: str, pool_mode: pgd.enums.PoolMode) -> int:
+    async with await pgd.Pool.connect(dsn, max_size=1, pool_mode=pool_mode) as pool:
         return pool.server_version_num // 10_000
 
 
@@ -275,7 +275,7 @@ def pg_info(
     """Start ONE PG (+ optional PgBouncer) container per major version, or reuse `--dsn`."""
     external_dsn = _resolve_external_dsn(request.config)
     if external_dsn:
-        pool_mode = pg.enums.PoolMode(str(request.config.getoption("--pool-mode")))
+        pool_mode = pgd.enums.PoolMode(str(request.config.getoption("--pool-mode")))
         major = asyncio.run(_probe_external_major(external_dsn, pool_mode))
         parsed = urlsplit(external_dsn)
         yield PgContainerInfo(
@@ -285,7 +285,7 @@ def pg_info(
             user=parsed.username or "postgres",
             password=parsed.password or "",
             database=parsed.path.lstrip("/") or "pgdorm",
-            pgbouncer=(pool_mode is pg.enums.PoolMode.TRANSACTION),
+            pgbouncer=(pool_mode is pgd.enums.PoolMode.TRANSACTION),
             container_id=os.environ.get("PGDORM_TEST_CONTAINER_ID") or None,
             dsn_override=external_dsn,
             pool_mode_override=pool_mode,
@@ -362,7 +362,7 @@ def pg_info(
 
 
 @pytest.fixture
-async def pg_db(pg_info: PgContainerInfo, admin_pool: pg.Pool) -> AsyncIterator[TestDB]:
+async def pg_db(pg_info: PgContainerInfo, admin_pool: pgd.Pool) -> AsyncIterator[TestDB]:
     """Per-test `TestDB` pinned to its own isolated PostgreSQL database (parallel-safe!)."""
     db_name = f"t_{uuid.uuid4().hex[:12]}"
     from tests.test_support.fixtures import (
@@ -374,11 +374,11 @@ async def pg_db(pg_info: PgContainerInfo, admin_pool: pg.Pool) -> AsyncIterator[
 
     try:
         await create_test_database(admin_pool, db_name, template="pgdorm_template")
-    except pg.PostgresError:
+    except pgd.PostgresError:
         # Fallback for managed/external databases where CREATE DATABASE is restricted.
-        admin = await pg.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
+        admin = await pgd.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
         await admin.create_schema(db_name, if_not_exists=False)
-        pool = await pg.Pool.connect(
+        pool = await pgd.Pool.connect(
             pg_info.dsn,
             max_size=4,
             search_path=db_name,
@@ -389,18 +389,18 @@ async def pg_db(pg_info: PgContainerInfo, admin_pool: pg.Pool) -> AsyncIterator[
         finally:
             await pool.close()
             ledger_rows = await admin.all(
-                pg.select(pgm.PgClass)
-                .columns(pgm.PgClass.relname)
-                .join(pgm.PgNamespace)
+                pgd.select(pgdm.PgClass)
+                .columns(pgdm.PgClass.relname)
+                .join(pgdm.PgNamespace)
                 .where(
-                    (pgm.PgNamespace.nspname == pgm_catalog.PGDORM_SCHEMA)
-                    & (pgm.PgClass.relname == "migration_record")
+                    (pgdm.PgNamespace.nspname == pgm_catalog.PGDORM_SCHEMA)
+                    & (pgdm.PgClass.relname == "migration_record")
                 )
             )
             if ledger_rows:
                 await admin.execute(
-                    pg.delete(pgm.MigrationRecord).where(
-                        pgm.MigrationRecord.target_schema == db_name
+                    pgd.delete(pgdm.MigrationRecord).where(
+                        pgdm.MigrationRecord.target_schema == db_name
                     )
                 )
             await admin.drop_schema(db_name, if_exists=True, cascade=True)
@@ -408,7 +408,7 @@ async def pg_db(pg_info: PgContainerInfo, admin_pool: pg.Pool) -> AsyncIterator[
         return
 
     db_dsn = worker_db_dsn(pg_info, db_name)
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         db_dsn,
         max_size=4,
         search_path="public",

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 lazy import _variants
-lazy import pgdorm as pg
+lazy import pgdorm as pgd
 lazy import schema as dorm_schema
 lazy from _companions import COMPANIONS, CompanionCategory, CompanionEntry
 lazy from docsgen import lint as docs_lint
@@ -53,7 +53,7 @@ _TABLE_BASE_NAMES = frozenset(
 )
 
 
-def _load_bench_erd_tables() -> tuple[pg.AnyTable, ...] | None:
+def _load_bench_erd_tables() -> tuple[pgd.AnyTable, ...] | None:
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
     try:
@@ -72,7 +72,7 @@ def gen_erds() -> None:
     act4_focus = tuple(t for t in act4_tables if t not in act1_set)
     renovated_names = {r.__name__ for step in _variants.RENOVATION_STEPS for r in step.replacements}
     renovated_focus = tuple(t for t in _variants.RENOVATED_TABLES if t.__name__ in renovated_names)
-    targets: dict[str, tuple[Sequence[pg.AnyTable], Sequence[pg.AnyTable]]] = {
+    targets: dict[str, tuple[Sequence[pgd.AnyTable], Sequence[pgd.AnyTable]]] = {
         "schema_act1.svg": (dorm_schema.ACT1_TABLES, ()),
         "schema_act2.svg": (dorm_schema.ACT2_TABLES, act2_focus),
         "schema_act4.svg": (act4_tables, act4_focus),
@@ -87,14 +87,14 @@ def gen_erds() -> None:
         targets["schema_bench.svg"] = (bench_tables, ())
     for filename, (tables, focus) in targets.items():
         out = ERD_DIR / filename
-        out.write_text(pg.to_svg_erd(*tables, focus=focus), encoding="utf-8")
+        out.write_text(pgd.to_svg_erd(*tables, focus=focus), encoding="utf-8")
         print(f"wrote {out.relative_to(REPO_ROOT)} ({len(tables)} tables)")
     # Internship excerpts: each step's new tables in focus, their neighbours faded.
-    so_far: tuple[pg.AnyTable, ...] = ()
+    so_far: tuple[pgd.AnyTable, ...] = ()
     for n, (_, new_tables) in enumerate(dorm_schema.INTERNSHIP_STEPS, start=1):
         so_far = (*so_far, *new_tables)
         out = ERD_DIR / f"schema_intern_{n}.svg"
-        out.write_text(pg.to_svg_erd(*so_far, focus=new_tables), encoding="utf-8")
+        out.write_text(pgd.to_svg_erd(*so_far, focus=new_tables), encoding="utf-8")
         print(f"wrote {out.relative_to(REPO_ROOT)} (focus: {len(new_tables)} tables)")
 
 
@@ -150,8 +150,8 @@ def check_schema_dead_tables() -> list[str]:
         "UNLOGGED_TABLES or READ_ONLY_TABLES"
         for name, obj in vars(dorm_schema).items()
         if isinstance(obj, type)
-        and issubclass(obj, pg.Table)
-        and obj not in {pg.Table, pg.TypeTable}
+        and issubclass(obj, pgd.Table)
+        and obj not in {pgd.Table, pgd.TypeTable}
         and (
             obj.__module__ == dorm_schema.__name__
             or obj.__module__.startswith(f"{dorm_schema.__name__}.")

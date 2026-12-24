@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 import pgdorm.codegraph as cg
 from pgdorm.testing import TestDB
 from tests.integration.codegraph._helpers import _EdgeRec, _Extraction, _FileRec, _SymbolRec
@@ -69,15 +69,15 @@ async def test_drop_workspace_cascades_overlay_and_protects_main(pg_db: TestDB) 
 
     # Base workspace and other repo remain untouched while feat's cascaded rows are gone.
     remaining_ws = await pool.all(
-        pg.select(cg.CodeWorkspace)
+        pgd.select(cg.CodeWorkspace)
         .columns(cg.CodeWorkspace.name)
         .join(cg.CodeRepo)
         .where(cg.CodeRepo.repo_key == "demo")
     )
     assert [r[0] for r in remaining_ws] == ["main"]
-    assert len(await pool.all(pg.select(cg.GraphFile))) == 2
-    assert len(await pool.all(pg.select(cg.SymbolNode))) == 2
-    assert len(await pool.all(pg.select(cg.SymbolEdge))) == 2
+    assert len(await pool.all(pgd.select(cg.GraphFile))) == 2
+    assert len(await pool.all(pgd.select(cg.SymbolNode))) == 2
+    assert len(await pool.all(pgd.select(cg.SymbolEdge))) == 2
 
 
 async def test_sync_and_cli_auto_detect_jj_workspace_and_drop(

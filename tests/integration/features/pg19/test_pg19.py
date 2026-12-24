@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import SecurityShift
 
@@ -13,9 +13,9 @@ async def test_on_conflict_do_select_or_pg18_capability_guard(
     await pg_db.create_all(SecurityShift)
 
     stmt = (
-        pg.insert(SecurityShift)
+        pgd.insert(SecurityShift)
         .values(SecurityShift(shift_code="NIGHT-1"))
-        .on_conflict_do_select(SecurityShift.shift_code, for_lock=pg.enums.RowLockMode.UPDATE)
+        .on_conflict_do_select(SecurityShift.shift_code, for_lock=pgd.enums.RowLockMode.UPDATE)
         .returning(SecurityShift)
         .tag("pg19.get_or_create_shift")
     )
@@ -26,13 +26,13 @@ async def test_on_conflict_do_select_or_pg18_capability_guard(
             await pg_db.one(stmt)
         # Meanwhile `ON CONFLICT DO NOTHING` works cleanly on PG 18+:
         first = await pg_db.one(
-            pg.insert(SecurityShift)
+            pgd.insert(SecurityShift)
             .values(SecurityShift(shift_code="NIGHT-1"))
             .on_conflict_do_nothing(SecurityShift.shift_code)
             .returning(SecurityShift)
         )
         dup = await pg_db.one_or_none(
-            pg.insert(SecurityShift)
+            pgd.insert(SecurityShift)
             .values(SecurityShift(shift_code="NIGHT-1"))
             .on_conflict_do_nothing(SecurityShift.shift_code)
             .returning(SecurityShift)

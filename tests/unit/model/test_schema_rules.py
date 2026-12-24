@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.model import Box, FkOptions, Point, resolve_pg_type
 from tests.test_support.dorm import (
@@ -43,7 +43,7 @@ def test_registry_freeze_locks_sti_and_cti_against_late_registration(
     for tbl in (Payment, RoomFixture, Bath, DoorEventDefault):
         monkeypatch.setattr(tbl, "__pg_frozen__", tbl.__pg_frozen__)
 
-    reg = pg.Registry(PaymentMethodType, CardPayment, Payment).register(
+    reg = pgd.Registry(PaymentMethodType, CardPayment, Payment).register(
         RoomFixture, Bath, DoorEventDefault
     )
     frozen = reg.freeze()
@@ -57,91 +57,91 @@ def test_registry_freeze_locks_sti_and_cti_against_late_registration(
         frozen.get("missing_tbl")
 
     # Late STI variant registration MUST fail loudly after freeze()
-    with pytest.raises(pg.SchemaLintError, match="frozen table"):
+    with pytest.raises(pgd.SchemaLintError, match="frozen table"):
 
         class RegVarB(Payment, variant=PaymentMethodType.CARD):
-            val_b: pg.Col[int] = pg.col()
+            val_b: pgd.Col[int] = pgd.col()
 
     # Registering after freeze, abstract mixin, or duplicate physical table name rejected
-    with pytest.raises(pg.SchemaLintError, match="already-frozen"):
+    with pytest.raises(pgd.SchemaLintError, match="already-frozen"):
         reg.register(Region)
-    with pytest.raises(pg.SchemaLintError, match="concrete"):
-        pg.Registry().register(SecurityDeskLog)
+    with pytest.raises(pgd.SchemaLintError, match="concrete"):
+        pgd.Registry().register(SecurityDeskLog)
 
     monkeypatch.setattr(Dormitory, "__pg_table__", Region.__pg_table__)
-    with pytest.raises(pg.SchemaLintError, match="Duplicate physical table"):
-        pg.Registry(Region, Dormitory).freeze()
+    with pytest.raises(pgd.SchemaLintError, match="Duplicate physical table"):
+        pgd.Registry(Region, Dormitory).freeze()
 
 
 def test_strict_naming_and_anti_duplication_guardrails(monkeypatch: pytest.MonkeyPatch) -> None:
     # G1a: Explicit name= override forbidden
-    with pytest.raises(pg.SchemaLintError, match="name="):
+    with pytest.raises(pgd.SchemaLintError, match="name="):
 
-        class Overridden(pg.Table, name="custom_name", schema="public"):
-            custom_name_id: pg.Col[int] = pg.pk()
+        class Overridden(pgd.Table, name="custom_name", schema="public"):
+            custom_name_id: pgd.Col[int] = pgd.pk()
 
     # G1b: Non-TypeTable ending in Type forbidden
-    with pytest.raises(pg.SchemaLintError, match="TypeTable"):
+    with pytest.raises(pgd.SchemaLintError, match="TypeTable"):
 
-        class WidgetType(pg.Table, schema="public"):
-            widget_type_id: pg.Col[int] = pg.pk()
+        class WidgetType(pgd.Table, schema="public"):
+            widget_type_id: pgd.Col[int] = pgd.pk()
 
     # G1c: TypeTable NOT ending in Type forbidden
-    with pytest.raises(pg.SchemaLintError, match="must end with `Type`"):
+    with pytest.raises(pgd.SchemaLintError, match="must end with `Type`"):
 
-        class MissingSuffix(pg.TypeTable, schema="public"):
+        class MissingSuffix(pgd.TypeTable, schema="public"):
             X = 1
 
     # G6a: Reserved `_pgdorm` schema forbidden for user tables
-    with pytest.raises(pg.SchemaLintError, match="reserved"):
+    with pytest.raises(pgd.SchemaLintError, match="reserved"):
 
-        class UserLedger(pg.Table, schema="_pgdorm"):
-            user_ledger_id: pg.Col[int] = pg.pk()
+        class UserLedger(pgd.Table, schema="_pgdorm"):
+            user_ledger_id: pgd.Col[int] = pgd.pk()
 
     # Duplicate index and constraint definitions on a single table
-    with pytest.raises(pg.SchemaLintError, match="Duplicate index name"):
+    with pytest.raises(pgd.SchemaLintError, match="Duplicate index name"):
 
-        class DupIdxTbl(pg.Table, schema="public"):
-            dup_idx_tbl_id: pg.Col[int] = pg.pk()
-            a: pg.Col[str] = pg.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(cls.a), pg.Index(cls.a))
-
-    with pytest.raises(pg.SchemaLintError, match="Duplicate constraint name"):
-
-        class DupConTbl(pg.Table, schema="public"):
-            dup_con_tbl_id: pg.Col[int] = pg.pk()
-            a: pg.Col[str] = pg.col()
+        class DupIdxTbl(pgd.Table, schema="public"):
+            dup_idx_tbl_id: pgd.Col[int] = pgd.pk()
+            a: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Unique(cls.a), pg.Unique(cls.a))
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Index(cls.a), pgd.Index(cls.a))
+
+    with pytest.raises(pgd.SchemaLintError, match="Duplicate constraint name"):
+
+        class DupConTbl(pgd.Table, schema="public"):
+            dup_con_tbl_id: pgd.Col[int] = pgd.pk()
+            a: pgd.Col[str] = pgd.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Unique(cls.a), pgd.Unique(cls.a))
 
     # Different tables receive distinct auto-hashed index names
     assert Room.__pg_resolved_indexes__[0].name != FrontDeskNote.__pg_resolved_indexes__[0].name
-    assert pg.to_svg_erd(Room, FrontDeskNote).startswith("<svg")
+    assert pgd.to_svg_erd(Room, FrontDeskNote).startswith("<svg")
 
     # Cross-table schema-wide collision guard still fires if two tables share a resolved index name
     monkeypatch.setattr(FrontDeskNote, "__pg_resolved_indexes__", Room.__pg_resolved_indexes__)
-    with pytest.raises(pg.SchemaLintError, match="Duplicate index name"):
-        pg.to_svg_erd(Room, FrontDeskNote)
+    with pytest.raises(pgd.SchemaLintError, match="Duplicate index name"):
+        pgd.to_svg_erd(Room, FrontDeskNote)
     monkeypatch.undo()
 
     # Auto-FK index is distinct and deterministic
     for tbl in (Region, Dormitory):
         monkeypatch.setattr(tbl, "__pg_frozen__", tbl.__pg_frozen__)
-    pg.Registry(Region, Dormitory).freeze()
+    pgd.Registry(Region, Dormitory).freeze()
 
     # G6b: Duplicate TypeTable in the same schema (same physical table name)
     monkeypatch.setattr(RoomCategoryType, "__pg_table__", SpeciesType.__pg_table__)
-    with pytest.raises(pg.SchemaLintError, match="Duplicate physical table"):
-        pg.model.validate_schema_set([SpeciesType, RoomCategoryType])
+    with pytest.raises(pgd.SchemaLintError, match="Duplicate physical table"):
+        pgd.model.validate_schema_set([SpeciesType, RoomCategoryType])
 
 
 def test_to_svg_erd_focus_draws_excerpt_with_faded_neighbours() -> None:
-    svg = pg.to_svg_erd(Region, Dormitory, SecurityShift, focus=(Dormitory,))
+    svg = pgd.to_svg_erd(Region, Dormitory, SecurityShift, focus=(Dormitory,))
     assert "ERD excerpt: dormitory" in svg
     assert 'class="ghost"' in svg
     assert ">parent_region_id<" not in svg
@@ -190,10 +190,10 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles(
 
 
 def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> None:
-    class StiFkRoot(pg.Table, schema="public"):
-        sti_fk_root_id: pg.Col[int] = pg.pk()
-        booking_status_type_id: pg.Col[BookingStatusType] = pg.discriminator(BookingStatusType)
-        note: pg.Col[Annotated[str, "arbitrary_meta"]] = pg.col(default="x")
+    class StiFkRoot(pgd.Table, schema="public"):
+        sti_fk_root_id: pgd.Col[int] = pgd.pk()
+        booking_status_type_id: pgd.Col[BookingStatusType] = pgd.discriminator(BookingStatusType)
+        note: pgd.Col[Annotated[str, "arbitrary_meta"]] = pgd.col(default="x")
 
     # Discriminated root with zero STI variants exercises build_inheritance_checks empty path.
     assert StiFkRoot._to_ir_spec().checks == ()
@@ -204,18 +204,18 @@ def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> 
     assert StiEmptyVar().booking_status_type_id is BookingStatusType.PENDING
 
     class StiFkVarA(StiFkRoot, variant=BookingStatusType.CONFIRMED):
-        species_type_id: pg.Col[SpeciesType]
-        shared_code: pg.Col[Code]
-        tag_code: pg.Col[str] = pg.col(index=True)
-        amount: pg.Col[int] = pg.col()
+        species_type_id: pgd.Col[SpeciesType]
+        shared_code: pgd.Col[Code]
+        tag_code: pgd.Col[str] = pgd.col(index=True)
+        amount: pgd.Col[int] = pgd.col()
 
     assert StiFkVarA.__pg_columns__["amount"].pg_type == "int8"
-    with pytest.raises(pg.SchemaLintError, match="amount"):
+    with pytest.raises(pgd.SchemaLintError, match="amount"):
 
         class ConflictTypeVar(StiFkRoot, variant=BookingStatusType.CANCELLED):
-            amount: pg.Col[str] = pg.col()
+            amount: pgd.Col[str] = pgd.col()
 
-    before_create = pg.Create(
+    before_create = pgd.Create(
         StiFkRoot, booking_status_type_id=BookingStatusType.CONFIRMED, amount=10
     ).to_dict()
     assert before_create["amount"] == 10
@@ -224,33 +224,33 @@ def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> 
     # redeclares `tag_code` with `index=True` (deduplicated), redeclares `amount` (same type,
     # refreshing DTO cache), overrides `note`, and adds variant-scoped Check/Unique:
     class StiFkVarB(StiFkRoot, variant=BookingStatusType.CHECKED_IN):
-        note: pg.Col[str] = pg.col()
-        species_type_id: pg.Col[SpeciesType]
-        shared_code: pg.Col[Code] = pg.fk(Region.code, on_delete=pg.enums.OnDelete.NO_ACTION)
-        tag_code: pg.Col[str] = pg.col(index=True)
-        amount: pg.Col[int] = pg.col()
-        bonus_code: pg.Col[str | None] = pg.col(default=None)
-        employee_code: pg.Col[str] = pg.col(unique=True)
-        wing: pg.Col[str]
-        level: pg.Col[int] = pg.col(index=True)
+        note: pgd.Col[str] = pgd.col()
+        species_type_id: pgd.Col[SpeciesType]
+        shared_code: pgd.Col[Code] = pgd.fk(Region.code, on_delete=pgd.enums.OnDelete.NO_ACTION)
+        tag_code: pgd.Col[str] = pgd.col(index=True)
+        amount: pgd.Col[int] = pgd.col()
+        bonus_code: pgd.Col[str | None] = pgd.col(default=None)
+        employee_code: pgd.Col[str] = pgd.col(unique=True)
+        wing: pgd.Col[str]
+        level: pgd.Col[int] = pgd.col(index=True)
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (
-                pg.Check(cls.level > 0),
-                pg.Unique(cls.wing, cls.level),
-                pg.Index(cls.wing, unique=True),
-                pg.Index(cls.wing, unique=True, where=cls.wing != ""),
+                pgd.Check(cls.level > 0),
+                pgd.Unique(cls.wing, cls.level),
+                pgd.Index(cls.wing, unique=True),
+                pgd.Index(cls.wing, unique=True, where=cls.wing != ""),
             )
 
-    after_create = pg.Create(
+    after_create = pgd.Create(
         StiFkRoot,
         booking_status_type_id=BookingStatusType.CHECKED_IN,
         amount=10,
         bonus_code="VIP",
     ).to_dict()
     assert after_create["bonus_code"] == "VIP"
-    assert pg.Patch(StiFkRoot, bonus_code="X").to_dict() == {"bonus_code": "X"}
+    assert pgd.Patch(StiFkRoot, bonus_code="X").to_dict() == {"bonus_code": "X"}
     assert StiFkRoot._to_ir_spec().checks
 
     fk_targets = {(fk.columns, fk.ref_table) for fk in StiFkRoot.__pg_resolved_fks__}
@@ -281,21 +281,23 @@ def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> 
     )
 
     # Conflicting FK on a shared STI column raises SchemaLintError:
-    with pytest.raises(pg.SchemaLintError, match="conflicting foreign key target"):
+    with pytest.raises(pgd.SchemaLintError, match="conflicting foreign key target"):
 
         class ConflictVarC(StiFkRoot, variant=BookingStatusType.CHECKED_OUT):
-            shared_code: pg.Col[Code] = pg.fk(Dormitory.code, on_delete=pg.enums.OnDelete.NO_ACTION)
+            shared_code: pgd.Col[Code] = pgd.fk(
+                Dormitory.code, on_delete=pgd.enums.OnDelete.NO_ACTION
+            )
 
 
 def test_explicit_fks_require_on_delete_and_type_table_auto_fk_defaults_restrict() -> None:
     with pytest.raises(TypeError, match="on_delete"):
-        pg.fk(Region)  # ty: ignore[missing-argument]
+        pgd.fk(Region)  # ty: ignore[missing-argument]
 
     with pytest.raises(TypeError, match="on_delete"):
-        pg.self_fk()  # ty: ignore[missing-argument]
+        pgd.self_fk()  # ty: ignore[missing-argument]
 
     with pytest.raises(TypeError, match="on_delete"):
-        pg.ForeignKey(  # ty: ignore[missing-argument]
+        pgd.ForeignKey(  # ty: ignore[missing-argument]
             (Region.region_id,), (Region.region_id,)
         )
 
@@ -307,82 +309,84 @@ def test_fk_column_naming_accepts_exact_and_role_prefixed_and_rejects_others() -
     assert any(fk.columns == ("parent_region_id",) for fk in Region.__pg_resolved_fks__)
     assert any(fk.columns == ("primary_guest_id",) for fk in Booking.__pg_resolved_fks__)
 
-    with pytest.raises(pg.SchemaLintError, match="must be named 'region_id' or '<role>_region_id'"):
-
-        class BadEntityFk(pg.Table, schema="public"):
-            bad_entity_fk_id: pg.Col[int] = pg.pk()
-            owner_id: pg.Col[int] = pg.fk(Region, on_delete=pg.enums.OnDelete.RESTRICT)
-
     with pytest.raises(
-        pg.SchemaLintError, match="must be named 'bad_self_fk_id' or '<role>_bad_self_fk_id'"
+        pgd.SchemaLintError, match="must be named 'region_id' or '<role>_region_id'"
     ):
 
-        class BadSelfFk(pg.Table, schema="public"):
-            bad_self_fk_id: pg.Col[int] = pg.pk()
-            parent_id: pg.Col[int | None] = pg.self_fk(
-                on_delete=pg.enums.OnDelete.SET_NULL, default=None
+        class BadEntityFk(pgd.Table, schema="public"):
+            bad_entity_fk_id: pgd.Col[int] = pgd.pk()
+            owner_id: pgd.Col[int] = pgd.fk(Region, on_delete=pgd.enums.OnDelete.RESTRICT)
+
+    with pytest.raises(
+        pgd.SchemaLintError, match="must be named 'bad_self_fk_id' or '<role>_bad_self_fk_id'"
+    ):
+
+        class BadSelfFk(pgd.Table, schema="public"):
+            bad_self_fk_id: pgd.Col[int] = pgd.pk()
+            parent_id: pgd.Col[int | None] = pgd.self_fk(
+                on_delete=pgd.enums.OnDelete.SET_NULL, default=None
             )
 
     with pytest.raises(
-        pg.SchemaLintError,
+        pgd.SchemaLintError,
         match="must be named 'species_type_id' or '<role>_species_type_id'",
     ):
 
-        class BadTypeFk(pg.Table, schema="public"):
-            bad_type_fk_id: pg.Col[int] = pg.pk()
-            species_id: pg.Col[SpeciesType]
+        class BadTypeFk(pgd.Table, schema="public"):
+            bad_type_fk_id: pgd.Col[int] = pgd.pk()
+            species_id: pgd.Col[SpeciesType]
 
 
 def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> None:
     """External (read-only) and staging (temp) shapes keep their names, whatever the FK form."""
 
-    class LegacyStayMemo(pg.Table, read_only=True, schema="public"):
-        legacy_stay_memo_id: pg.Col[int] = pg.pk()
-        author: pg.Col[int]
-        reply_to: pg.Col[int | None] = pg.self_fk(
-            on_delete=pg.enums.OnDelete.NO_ACTION,
-            unique=pg.enums.UniqueNulls.NOT_DISTINCT,
-            defer=pg.enums.DeferMode.DEFERRED,
+    class LegacyStayMemo(pgd.Table, read_only=True, schema="public"):
+        legacy_stay_memo_id: pgd.Col[int] = pgd.pk()
+        author: pgd.Col[int]
+        reply_to: pgd.Col[int | None] = pgd.self_fk(
+            on_delete=pgd.enums.OnDelete.NO_ACTION,
+            unique=pgd.enums.UniqueNulls.NOT_DISTINCT,
+            defer=pgd.enums.DeferMode.DEFERRED,
             options=FkOptions(auto_index=False, enforced=False),
             default=None,
         )
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (
-                pg.ForeignKey(
+                pgd.ForeignKey(
                     (cls.author,),
                     (Guest.guest_id,),
-                    on_delete=pg.enums.OnDelete.NO_ACTION,
-                    defer=pg.enums.DeferMode.IMMEDIATE,
+                    on_delete=pgd.enums.OnDelete.NO_ACTION,
+                    defer=pgd.enums.DeferMode.IMMEDIATE,
                 ),
             )
 
-    class StageStayMemoType(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
-        author: pg.Col[int]
-        center: pg.Col[Point] = pg.col(default=Point(1, 2), index=True)
-        bounds: pg.Col[Box] = pg.col(default=Box.from_bounds(0, 0, 10, 20), index=True)
-        prefs: pg.Col[ProfilePrefs] = pg.jsonb(default=pg.ServerDefault(sql="'{}'::jsonb"))
-        prefs_with_factory: pg.Col[ProfilePrefs] = pg.jsonb(
-            default=pg.ServerDefault(sql="'{}'::jsonb"), default_factory=ProfilePrefs
+    class StageStayMemoType(pgd.Table, temp=pgd.enums.OnCommit.DELETE_ROWS):
+        author: pgd.Col[int]
+        center: pgd.Col[Point] = pgd.col(default=Point(1, 2), index=True)
+        bounds: pgd.Col[Box] = pgd.col(default=Box.from_bounds(0, 0, 10, 20), index=True)
+        prefs: pgd.Col[ProfilePrefs] = pgd.jsonb(default=pgd.ServerDefault(sql="'{}'::jsonb"))
+        prefs_with_factory: pgd.Col[ProfilePrefs] = pgd.jsonb(
+            default=pgd.ServerDefault(sql="'{}'::jsonb"), default_factory=ProfilePrefs
         )
-        prefs_client: pg.Col[ProfilePrefs] = pg.jsonb(
-            default=pg.ServerDefault(sql="'{}'::jsonb", client_factory=ProfilePrefs)
+        prefs_client: pgd.Col[ProfilePrefs] = pgd.jsonb(
+            default=pgd.ServerDefault(sql="'{}'::jsonb", client_factory=ProfilePrefs)
         )
-        pt_arr: pg.Col[list[Point]] = pg.col(default_factory=list)
-        bx_arr: pg.Col[list[Box]] = pg.col(default_factory=list)
+        pt_arr: pgd.Col[list[Point]] = pgd.col(default_factory=list)
+        bx_arr: pgd.Col[list[Box]] = pgd.col(default_factory=list)
 
         @classmethod
         def __preserved_constraints__(cls) -> tuple[str, ...]:
             return ("ck_legacy_keep",)
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (
-                pg.ForeignKey(
+                pgd.ForeignKey(
                     (cls.author,),
                     (Guest.guest_id,),
-                    on_delete=pg.enums.OnDelete.NO_ACTION,
+                    on_delete=pgd.enums.OnDelete.NO_ACTION,
                 ),
             )
 
@@ -401,11 +405,11 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
     assert StageStayMemoType._to_ir_spec().preserved_constraints == ("ck_legacy_keep",)
 
     assert [fk.columns for fk in StageStayMemoType.__pg_resolved_fks__] == [("author",)]
-    assert StageStayMemoType.__pg_temp_mode__ is pg.enums.OnCommit.DELETE_ROWS
+    assert StageStayMemoType.__pg_temp_mode__ is pgd.enums.OnCommit.DELETE_ROWS
     assert StageStayMemoType.center.default_sql == "'(1.0,2.0)'::point"
     assert StageStayMemoType.bounds.default_sql == "'((10.0,20.0),(0.0,0.0))'::box"
     assert StageStayMemoType.prefs.default_sql == "'{}'::jsonb"
-    assert StageStayMemoType.prefs.default is pg.UNSET
+    assert StageStayMemoType.prefs.default is pgd.UNSET
     assert StageStayMemoType.prefs_with_factory.default_sql == "'{}'::jsonb"
     assert StageStayMemoType.prefs_client.default_sql == "'{}'::jsonb"
     gist_cols = {
@@ -414,8 +418,8 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
         if idx.columns in (("center",), ("bounds",))
     }
     assert gist_cols == {
-        ("center",): pg.enums.IndexMethod.GIST,
-        ("bounds",): pg.enums.IndexMethod.GIST,
+        ("center",): pgd.enums.IndexMethod.GIST,
+        ("bounds",): pgd.enums.IndexMethod.GIST,
     }
     row = StageStayMemoType(author=7)
     assert row.center == Point(1.0, 2.0)
@@ -425,8 +429,8 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
     assert row._pg_omitted_mask != 0
     explicit = StageStayMemoType(author=7, prefs=ProfilePrefs(theme="dark"))
     assert explicit.prefs == ProfilePrefs(theme="dark")
-    dto = pg.Create(StageStayMemoType, author=7)
-    assert dto.prefs is pg.UNSET
+    dto = pgd.Create(StageStayMemoType, author=7)
+    assert dto.prefs is pgd.UNSET
     ddl_mod = importlib.import_module("pgdorm._pgdorm")
     ddls = [
         d.sql for d in ddl_mod.RustCompiledDdl.create_table_from_ir(StageStayMemoType._to_ir_spec())
@@ -437,54 +441,54 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
     # Geometric predicates & param slots compile with explicit casts for PG operator resolution
     assert (
         "cast($1 AS point)"
-        in pg.compile(
-            pg.select(StageStayMemoType).where(StageStayMemoType.bounds.contains(Point(5, 5)))
+        in pgd.compile(
+            pgd.select(StageStayMemoType).where(StageStayMemoType.bounds.contains(Point(5, 5)))
         ).sql
     )
     assert (
         "cast($1 AS point)"
-        in pg.compile(
-            pg.select(StageStayMemoType).where(
-                StageStayMemoType.bounds.contains(pg.param("pt", Point))
+        in pgd.compile(
+            pgd.select(StageStayMemoType).where(
+                StageStayMemoType.bounds.contains(pgd.param("pt", Point))
             )
         ).sql
     )
     assert (
         "@>"
-        in pg.compile(
-            pg.select(StageStayMemoType).where(
+        in pgd.compile(
+            pgd.select(StageStayMemoType).where(
                 StageStayMemoType.bounds.contains(Box.from_bounds(1, 1, 2, 2))
             )
         ).sql
     )
     assert (
         "cast($1 AS box)"
-        in pg.compile(
-            pg.select(StageStayMemoType).where(
+        in pgd.compile(
+            pgd.select(StageStayMemoType).where(
                 StageStayMemoType.center.contained_by(Box.from_bounds(0, 0, 10, 10))
             )
         ).sql
     )
     assert (
         "cast($1 AS box)"
-        in pg.compile(
-            pg.select(StageStayMemoType).where(
-                StageStayMemoType.center.contained_by(pg.param("vp", Box))
+        in pgd.compile(
+            pgd.select(StageStayMemoType).where(
+                StageStayMemoType.center.contained_by(pgd.param("vp", Box))
             )
         ).sql
     )
     assert (
         "<@"
-        in pg.compile(
-            pg.select(StageStayMemoType).where(
+        in pgd.compile(
+            pgd.select(StageStayMemoType).where(
                 StageStayMemoType.center.contained_by(StageStayMemoType.bounds)
             )
         ).sql
     )
     assert (
         "&&"
-        in pg.compile(
-            pg.select(StageStayMemoType).where(
+        in pgd.compile(
+            pgd.select(StageStayMemoType).where(
                 StageStayMemoType.bounds.overlaps(Box.from_bounds(0, 0, 5, 5))
             )
         ).sql
@@ -492,176 +496,178 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
 
 
 def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() -> None:
-    with pytest.raises(pg.SchemaLintError, match="UNIQUE on nullable column"):
+    with pytest.raises(pgd.SchemaLintError, match="UNIQUE on nullable column"):
 
-        class MissingNullsCol(pg.Table, schema="public"):
-            missing_nulls_col_id: pg.Col[int] = pg.pk()
-            ext: pg.Col[str | None] = pg.col(unique=True, default=None)
+        class MissingNullsCol(pgd.Table, schema="public"):
+            missing_nulls_col_id: pgd.Col[int] = pgd.pk()
+            ext: pgd.Col[str | None] = pgd.col(unique=True, default=None)
 
     bad_unique: Any = "distinct"
     with pytest.raises(TypeError, match="bool or UniqueNulls"):
-        pg.col(unique=bad_unique)
+        pgd.col(unique=bad_unique)
 
-    with pytest.raises(pg.SchemaLintError, match="redundant when all UNIQUE columns are NOT NULL"):
+    with pytest.raises(pgd.SchemaLintError, match="redundant when all UNIQUE columns are NOT NULL"):
 
-        class RedundantNullsNotNull(pg.Table, schema="public"):
-            redundant_nulls_not_null_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col(unique=pg.enums.UniqueNulls.DISTINCT)
+        class RedundantNullsNotNull(pgd.Table, schema="public"):
+            redundant_nulls_not_null_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.col(unique=pgd.enums.UniqueNulls.DISTINCT)
 
-    with pytest.raises(pg.SchemaLintError, match="UNIQUE on nullable column"):
+    with pytest.raises(pgd.SchemaLintError, match="UNIQUE on nullable column"):
 
-        class MissingNullsTableUnique(pg.Table, schema="public"):
-            missing_nulls_table_unique_id: pg.Col[int] = pg.pk()
-            a: pg.Col[str]
-            b: pg.Col[str | None] = pg.col(default=None)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Unique(cls.a, cls.b),)
-
-    with pytest.raises(pg.SchemaLintError, match="UNIQUE on nullable column"):
-
-        class MissingNullsUniqueIndex(pg.Table, schema="public"):
-            missing_nulls_unique_index_id: pg.Col[int] = pg.pk()
-            a: pg.Col[str]
-            b: pg.Col[str | None] = pg.col(default=None)
+        class MissingNullsTableUnique(pgd.Table, schema="public"):
+            missing_nulls_table_unique_id: pgd.Col[int] = pgd.pk()
+            a: pgd.Col[str]
+            b: pgd.Col[str | None] = pgd.col(default=None)
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Index(cls.a, cls.b, unique=True),)
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Unique(cls.a, cls.b),)
+
+    with pytest.raises(pgd.SchemaLintError, match="UNIQUE on nullable column"):
+
+        class MissingNullsUniqueIndex(pgd.Table, schema="public"):
+            missing_nulls_unique_index_id: pgd.Col[int] = pgd.pk()
+            a: pgd.Col[str]
+            b: pgd.Col[str | None] = pgd.col(default=None)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Index(cls.a, cls.b, unique=True),)
 
 
 def test_pg18_keywords_and_non_snake_identifiers_rejected() -> None:
-    with pytest.raises(pg.SchemaLintError, match="cannot use PostgreSQL keyword 'order'"):
+    with pytest.raises(pgd.SchemaLintError, match="cannot use PostgreSQL keyword 'order'"):
 
-        class Order(pg.Table, schema="public"):
-            order_id: pg.Col[int] = pg.pk()
+        class Order(pgd.Table, schema="public"):
+            order_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pg.SchemaLintError, match="cannot use PostgreSQL keyword 'user'"):
+    with pytest.raises(pgd.SchemaLintError, match="cannot use PostgreSQL keyword 'user'"):
 
-        class User(pg.Table, schema="public"):
-            user_id: pg.Col[int] = pg.pk()
+        class User(pgd.Table, schema="public"):
+            user_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pg.SchemaLintError, match="cannot use PostgreSQL keyword 'time'"):
+    with pytest.raises(pgd.SchemaLintError, match="cannot use PostgreSQL keyword 'time'"):
 
-        class BadTimeCol(pg.Table, schema="public"):
-            bad_time_col_id: pg.Col[int] = pg.pk()
-            time: pg.Col[str]
+        class BadTimeCol(pgd.Table, schema="public"):
+            bad_time_col_id: pgd.Col[int] = pgd.pk()
+            time: pgd.Col[str]
 
-    with pytest.raises(pg.SchemaLintError, match="cannot use PostgreSQL keyword 'values'"):
+    with pytest.raises(pgd.SchemaLintError, match="cannot use PostgreSQL keyword 'values'"):
 
-        class BadValuesCol(pg.Table, schema="public"):
-            bad_values_col_id: pg.Col[int] = pg.pk()
-            values: pg.Col[str]
+        class BadValuesCol(pgd.Table, schema="public"):
+            bad_values_col_id: pgd.Col[int] = pgd.pk()
+            values: pgd.Col[str]
 
-    with pytest.raises(pg.SchemaLintError, match="lowercase snake_case"):
+    with pytest.raises(pgd.SchemaLintError, match="lowercase snake_case"):
 
-        class BadUpperCol(pg.Table, schema="public"):
-            bad_upper_col_id: pg.Col[int] = pg.pk()
-            CamelCol: pg.Col[str]
+        class BadUpperCol(pgd.Table, schema="public"):
+            bad_upper_col_id: pgd.Col[int] = pgd.pk()
+            CamelCol: pgd.Col[str]
 
 
 def test_schema_set_collision_check_sees_partial_auto_fk_index_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    partial_name = pg.index_name(Region, Region.parent_region_id, partial=True)
+    partial_name = pgd.index_name(Region, Region.parent_region_id, partial=True)
 
     monkeypatch.setattr(
         Dormitory,
         "__pg_resolved_indexes__",
         (dataclasses.replace(Room.__pg_resolved_indexes__[0], name=partial_name),),
     )
-    with pytest.raises(pg.SchemaLintError, match=f"Duplicate index name '{partial_name}'"):
-        pg.model.validate_schema_set([Region, Dormitory])
+    with pytest.raises(pgd.SchemaLintError, match=f"Duplicate index name '{partial_name}'"):
+        pgd.model.validate_schema_set([Region, Dormitory])
 
 
 def test_explicit_schema_required_on_concrete_tables_and_type_tables() -> None:
-    with pytest.raises(pg.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
+    with pytest.raises(pgd.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
 
-        class NoSchemaTable(pg.Table):
-            no_schema_table_id: pg.Col[int] = pg.pk()
+        class NoSchemaTable(pgd.Table):
+            no_schema_table_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pg.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
+    with pytest.raises(pgd.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
 
-        class NoSchemaType(pg.TypeTable):
+        class NoSchemaType(pgd.TypeTable):
             A = 1
 
-    with pytest.raises(pg.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
+    with pytest.raises(pgd.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
 
-        class BlankSchemaTable(pg.Table, schema="   "):
-            blank_schema_table_id: pg.Col[int] = pg.pk()
+        class BlankSchemaTable(pgd.Table, schema="   "):
+            blank_schema_table_id: pgd.Col[int] = pgd.pk()
 
     assert Region.__pg_schema__ == "core"
     assert StageGuestFeed.__pg_schema__ is None
 
 
 def test_schema_validation_guardrails_and_sti_dispatch() -> None:
-    with pytest.raises(pg.SchemaLintError, match="opclass"):
-        pg.Index.col(Region.code, opclass="text_pattern_ops) WHERE (1=1")
+    with pytest.raises(pgd.SchemaLintError, match="opclass"):
+        pgd.Index.col(Region.code, opclass="text_pattern_ops) WHERE (1=1")
 
-    with pytest.raises(pg.SchemaLintError, match="secret=True"):
+    with pytest.raises(pgd.SchemaLintError, match="secret=True"):
 
-        class SecDef(pg.Table, schema="public"):
-            sec_def_id: pg.Col[int] = pg.pk()
-            tok: pg.Col[str] = pg.col(secret=True, default="plain")
+        class SecDef(pgd.Table, schema="public"):
+            sec_def_id: pgd.Col[int] = pgd.pk()
+            tok: pgd.Col[str] = pgd.col(secret=True, default="plain")
 
-    with pytest.raises(pg.SchemaLintError, match="Mutable default"):
+    with pytest.raises(pgd.SchemaLintError, match="Mutable default"):
 
-        class MutDef(pg.Table, schema="public"):
-            mut_def_id: pg.Col[int] = pg.pk()
-            buf: pg.Col[bytes] = pg.col(default=bytearray(b"x"))
+        class MutDef(pgd.Table, schema="public"):
+            mut_def_id: pgd.Col[int] = pgd.pk()
+            buf: pgd.Col[bytes] = pgd.col(default=bytearray(b"x"))
 
-    with pytest.raises(pg.SchemaLintError, match="at least one column"):
+    with pytest.raises(pgd.SchemaLintError, match="at least one column"):
 
-        class EmptyPart(pg.Table, schema="public"):
-            empty_part_id: pg.Col[int] = pg.pk()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.PartitionBy.range(),)
-
-    with pytest.raises(pg.SchemaLintError, match="single table"):
-
-        class CrossFk(pg.Table, schema="public"):
-            cross_fk_id: pg.Col[int] = pg.pk()
-            region_id: pg.Col[int]
-            guest_id: pg.Col[int]
+        class EmptyPart(pgd.Table, schema="public"):
+            empty_part_id: pgd.Col[int] = pgd.pk()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.PartitionBy.range(),)
+
+    with pytest.raises(pgd.SchemaLintError, match="single table"):
+
+        class CrossFk(pgd.Table, schema="public"):
+            cross_fk_id: pgd.Col[int] = pgd.pk()
+            region_id: pgd.Col[int]
+            guest_id: pgd.Col[int]
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey(
+                    pgd.ForeignKey(
                         (cls.region_id, cls.guest_id),
                         (Region.region_id, Guest.guest_id),
-                        on_delete=pg.enums.OnDelete.CASCADE,
+                        on_delete=pgd.enums.OnDelete.CASCADE,
                     ),
                 )
 
-    with pytest.raises(pg.SchemaLintError, match="63-byte"):
+    with pytest.raises(pgd.SchemaLintError, match="63-byte"):
 
-        class LongCol(pg.Table, schema="public"):
-            long_col_id: pg.Col[int] = pg.pk()
-            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pg.Col[str]
-            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pg.Col[str]
+        class LongCol(pgd.Table, schema="public"):
+            long_col_id: pgd.Col[int] = pgd.pk()
+            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pgd.Col[str]
+            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pgd.Col[str]
 
-    with pytest.raises(pg.SchemaLintError, match="Duplicate constraint name"):
+    with pytest.raises(pgd.SchemaLintError, match="Duplicate constraint name"):
 
-        class LongArr(pg.Table, schema="public"):
-            long_arr_id: pg.Col[int] = pg.pk()
-            matrix_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pg.Col[list[list[int]]]
-            matrix_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pg.Col[list[list[int]]]
+        class LongArr(pgd.Table, schema="public"):
+            long_arr_id: pgd.Col[int] = pgd.pk()
+            matrix_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pgd.Col[list[list[int]]]
+            matrix_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pgd.Col[list[list[int]]]
 
-    with pytest.raises(pg.SchemaLintError, match="nullable"):
+    with pytest.raises(pgd.SchemaLintError, match="nullable"):
 
-        class NullPk(pg.Table, schema="public"):
-            null_pk_id: pg.Col[int | None] = pg.pk()
+        class NullPk(pgd.Table, schema="public"):
+            null_pk_id: pgd.Col[int | None] = pgd.pk()
 
-    with pytest.raises(pg.SchemaLintError, match=r"more than one pg\.discriminator"):
+    with pytest.raises(pgd.SchemaLintError, match=r"more than one pg\.discriminator"):
 
-        class DualDisc(pg.Table, schema="public"):
-            dual_disc_id: pg.Col[int] = pg.pk()
-            species_type_id: pg.Col[SpeciesType] = pg.discriminator(SpeciesType)
-            payment_method_type_id: pg.Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
+        class DualDisc(pgd.Table, schema="public"):
+            dual_disc_id: pgd.Col[int] = pgd.pk()
+            species_type_id: pgd.Col[SpeciesType] = pgd.discriminator(SpeciesType)
+            payment_method_type_id: pgd.Col[PaymentMethodType] = pgd.discriminator(
+                PaymentMethodType
+            )
 
     with pytest.raises(ValueError, match="requires payment_method_type_id"):
         CardPayment(
@@ -672,7 +678,7 @@ def test_schema_validation_guardrails_and_sti_dispatch() -> None:
         )
 
     # STI root Create.to_model() dispatches to concrete variant subclass
-    sti_model = pg.Create(
+    sti_model = pgd.Create(
         Payment,
         booking_id=1,
         amount=Decimal("10.00"),
@@ -688,78 +694,80 @@ def test_guardrail_hints_and_unreferenced_id_column_lint(
 ) -> None:
     # Sharpened untyped JSON/JSONB error directs users to typed pg.jsonb() and removes stale CTI.
     with pytest.raises(
-        pg.SchemaLintError,
+        pgd.SchemaLintError,
         match=r"Untyped JSON/JSONB.*Col\[MyModel\] = pg\.jsonb\(\).*normalized child tables",
     ) as json_exc:
 
-        class JsonPayload(pg.Table, schema="public"):
-            json_payload_id: pg.Col[int] = pg.pk()
-            payload: pg.Col[dict[str, object]]
+        class JsonPayload(pgd.Table, schema="public"):
+            json_payload_id: pgd.Col[int] = pgd.pk()
+            payload: pgd.Col[dict[str, object]]
 
     assert "CTI" not in str(json_exc.value)
 
     # Full Dormitory schema passes cleanly.
-    pg.model.validate_schema_set(DORM_CORE_TABLES)
+    pgd.model.validate_schema_set(DORM_CORE_TABLES)
 
     # Single unreferenced external *_id column on one permanent table is allowed.
-    str_resolved = resolve_pg_type(pg.Col[str], col_origin=pg.Col)
-    int_resolved = resolve_pg_type(pg.Col[int], col_origin=pg.Col)
-    int4_resolved = resolve_pg_type(pg.Col[pg.Int4], col_origin=pg.Col)
-    uuid_resolved = resolve_pg_type(pg.Col[UUID], col_origin=pg.Col)
-    ext_col = pg.Col(name="external_vendor_id", resolved=str_resolved, owner=Region, spec=pg.col())
+    str_resolved = resolve_pg_type(pgd.Col[str], col_origin=pgd.Col)
+    int_resolved = resolve_pg_type(pgd.Col[int], col_origin=pgd.Col)
+    int4_resolved = resolve_pg_type(pgd.Col[pgd.Int4], col_origin=pgd.Col)
+    uuid_resolved = resolve_pg_type(pgd.Col[UUID], col_origin=pgd.Col)
+    ext_col = pgd.Col(
+        name="external_vendor_id", resolved=str_resolved, owner=Region, spec=pgd.col()
+    )
     monkeypatch.setitem(Region.__pg_columns__, "external_vendor_id", ext_col)
-    pg.model.validate_schema_set([Region, Dormitory])
+    pgd.model.validate_schema_set([Region, Dormitory])
 
     # Repeating the same unreferenced *_id column across two permanent tables is rejected.
-    ext_col_2 = pg.Col(
-        name="external_vendor_id", resolved=str_resolved, owner=Dormitory, spec=pg.col()
+    ext_col_2 = pgd.Col(
+        name="external_vendor_id", resolved=str_resolved, owner=Dormitory, spec=pgd.col()
     )
     monkeypatch.setitem(Dormitory.__pg_columns__, "external_vendor_id", ext_col_2)
     with pytest.raises(
-        pg.SchemaLintError,
+        pgd.SchemaLintError,
         match=r"Unreferenced `\*_id` column 'external_vendor_id' repeats across permanent tables",
     ):
-        pg.model.validate_schema_set([Region, Dormitory])
+        pgd.model.validate_schema_set([Region, Dormitory])
     monkeypatch.undo()
 
     # Unreferenced *_id colliding with any permanent table PK (or TypeTable PK) is rejected
     # regardless of table registration order.
-    unref_region_id = pg.Col(name="region_id", resolved=int_resolved, owner=Guest, spec=pg.col())
+    unref_region_id = pgd.Col(name="region_id", resolved=int_resolved, owner=Guest, spec=pgd.col())
     monkeypatch.setitem(Guest.__pg_columns__, "region_id", unref_region_id)
     region_pk_match = (
         r"Guest\.region_id: unreferenced `\*_id` column matches primary key Region\.region_id"
     )
-    with pytest.raises(pg.SchemaLintError, match=region_pk_match):
-        pg.model.validate_schema_set([Region, Guest])
-    with pytest.raises(pg.SchemaLintError, match=region_pk_match):
-        pg.model.validate_schema_set([Guest, Region])
+    with pytest.raises(pgd.SchemaLintError, match=region_pk_match):
+        pgd.model.validate_schema_set([Region, Guest])
+    with pytest.raises(pgd.SchemaLintError, match=region_pk_match):
+        pgd.model.validate_schema_set([Guest, Region])
     monkeypatch.undo()
 
-    unref_species_id = pg.Col(
-        name="species_type_id", resolved=int4_resolved, owner=Region, spec=pg.col()
+    unref_species_id = pgd.Col(
+        name="species_type_id", resolved=int4_resolved, owner=Region, spec=pgd.col()
     )
     monkeypatch.setitem(Region.__pg_columns__, "species_type_id", unref_species_id)
     species_pk_match = (
         r"Region\.species_type_id: unreferenced `\*_id` column matches primary key "
         r"SpeciesType\.species_type_id"
     )
-    with pytest.raises(pg.SchemaLintError, match=species_pk_match):
-        pg.model.validate_schema_set([Region, SpeciesType])
+    with pytest.raises(pgd.SchemaLintError, match=species_pk_match):
+        pgd.model.validate_schema_set([Region, SpeciesType])
     monkeypatch.undo()
 
     # Built-in pg.public_id() columns on multiple permanent tables are allowed.
-    pub_col = pg.Col(name="public_id", resolved=uuid_resolved, owner=Region, spec=pg.public_id())
+    pub_col = pgd.Col(name="public_id", resolved=uuid_resolved, owner=Region, spec=pgd.public_id())
     monkeypatch.setitem(Region.__pg_columns__, "public_id", pub_col)
-    pg.model.validate_schema_set([Guest, Region])
+    pgd.model.validate_schema_set([Guest, Region])
     monkeypatch.undo()
 
     # temp=True and read_only=True tables are exempt from unreferenced *_id collision/repeat checks.
-    temp_region_id = pg.Col(
-        name="region_id", resolved=int_resolved, owner=StageGuestFeed, spec=pg.col()
+    temp_region_id = pgd.Col(
+        name="region_id", resolved=int_resolved, owner=StageGuestFeed, spec=pgd.col()
     )
-    ro_region_id = pg.Col(
-        name="region_id", resolved=int_resolved, owner=SecurityDeskLog, spec=pg.col()
+    ro_region_id = pgd.Col(
+        name="region_id", resolved=int_resolved, owner=SecurityDeskLog, spec=pgd.col()
     )
     monkeypatch.setitem(StageGuestFeed.__pg_columns__, "region_id", temp_region_id)
     monkeypatch.setitem(SecurityDeskLog.__pg_columns__, "region_id", ro_region_id)
-    pg.model.validate_schema_set([Region, StageGuestFeed, SecurityDeskLog])
+    pgd.model.validate_schema_set([Region, StageGuestFeed, SecurityDeskLog])

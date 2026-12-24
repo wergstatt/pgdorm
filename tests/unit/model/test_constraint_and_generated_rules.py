@@ -5,7 +5,7 @@ from typing import Annotated, Any, cast
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from tests.test_support.dorm import (
     DoorEvent,
@@ -17,32 +17,32 @@ from tests.test_support.dorm import (
 def test_constraint_lint_errors() -> None:
     with pytest.raises(ValueError, match="referenced columns"):
 
-        class BadFkEmpty(pg.Table, schema="public"):
-            bad_fk_empty_id: pg.Col[int] = pg.pk()
+        class BadFkEmpty(pgd.Table, schema="public"):
+            bad_fk_empty_id: pgd.Col[int] = pgd.pk()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey(
+                    pgd.ForeignKey(
                         local_refs=(cls.bad_fk_empty_id,),
                         ref_cols=(),
-                        on_delete=pg.enums.OnDelete.NO_ACTION,
+                        on_delete=pgd.enums.OnDelete.NO_ACTION,
                     ),
                 )
 
     with pytest.raises(ValueError, match="matching non-empty"):
 
-        class BadFkLen(pg.Table, schema="public"):
-            bad_fk_len_id: pg.Col[int] = pg.pk()
-            a: pg.Col[int] = pg.col()
+        class BadFkLen(pgd.Table, schema="public"):
+            bad_fk_len_id: pgd.Col[int] = pgd.pk()
+            a: pgd.Col[int] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey(
+                    pgd.ForeignKey(
                         local_refs=(cls.bad_fk_len_id, cls.a),
                         ref_cols=(Region.region_id,),
-                        on_delete=pg.enums.OnDelete.NO_ACTION,
+                        on_delete=pgd.enums.OnDelete.NO_ACTION,
                     ),
                 )
 
@@ -50,25 +50,25 @@ def test_constraint_lint_errors() -> None:
 def test_unsupported_constraint_object_is_named_in_the_error() -> None:
     with pytest.raises(TypeError, match="not-a-constraint"):
 
-        class UnitBrokenConstraint(pg.Table, schema="public"):
-            unit_broken_constraint_id: pg.Col[int] = pg.pk()
-            label: pg.Col[str] = pg.col()
+        class UnitBrokenConstraint(pgd.Table, schema="public"):
+            unit_broken_constraint_id: pgd.Col[int] = pgd.pk()
+            label: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return cast(tuple[pg.Unique, ...], ("not-a-constraint",))
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return cast(tuple[pgd.Unique, ...], ("not-a-constraint",))
 
-    with pytest.raises(pg.SchemaLintError, match="must be declared as a `@classmethod`"):
+    with pytest.raises(pgd.SchemaLintError, match="must be declared as a `@classmethod`"):
         type(
             "ClassAttrConstraint",
-            (pg.Table,),
+            (pgd.Table,),
             {
                 "__annotations__": {
-                    "class_attr_constraint_id": pg.Col[int],
-                    "label": pg.Col[str],
+                    "class_attr_constraint_id": pgd.Col[int],
+                    "label": pgd.Col[str],
                 },
-                "class_attr_constraint_id": pg.pk(),
-                "label": pg.col(),
+                "class_attr_constraint_id": pgd.pk(),
+                "label": pgd.col(),
                 "__constraints__": (),
             },
             schema="public",
@@ -77,145 +77,149 @@ def test_unsupported_constraint_object_is_named_in_the_error() -> None:
 
 def test_table_rejects_indexes_hook_and_bare_constraint_class_attributes() -> None:
     with pytest.raises(
-        pg.SchemaLintError, match=r"`__indexes__` is not supported.*__constraints__"
+        pgd.SchemaLintError, match=r"`__indexes__` is not supported.*__constraints__"
     ):
 
-        class TableWithIndexesHook(pg.Table, schema="public"):
-            table_with_indexes_hook_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col()
+        class TableWithIndexesHook(pgd.Table, schema="public"):
+            table_with_indexes_hook_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __indexes__(cls) -> tuple[pg.Index, ...]:
-                return (pg.Index(cls.code),)
+            def __indexes__(cls) -> tuple[pgd.Index, ...]:
+                return (pgd.Index(cls.code),)
 
-    bad_constraints: tuple[pg.TableConstraint, ...] = (
-        pg.Unique(DoorEvent.door_event_id),
-        pg.Index(DoorEvent.door_event_id),
-        pg.Check(DoorEvent.door_event_id > 0),
-        pg.ForeignKey(
+    bad_constraints: tuple[pgd.TableConstraint, ...] = (
+        pgd.Unique(DoorEvent.door_event_id),
+        pgd.Index(DoorEvent.door_event_id),
+        pgd.Check(DoorEvent.door_event_id > 0),
+        pgd.ForeignKey(
             (DoorEvent.door_event_id,),
             (DoorEvent.door_event_id,),
-            on_delete=pg.enums.OnDelete.CASCADE,
+            on_delete=pgd.enums.OnDelete.CASCADE,
         ),
-        pg.TemporalUnique(DoorEvent.door_event_id, DoorEvent.door_event_id),
-        pg.PartitionBy(strategy=pg.enums.PartitionStrategy.RANGE, columns=("created_at",)),
+        pgd.TemporalUnique(DoorEvent.door_event_id, DoorEvent.door_event_id),
+        pgd.PartitionBy(strategy=pgd.enums.PartitionStrategy.RANGE, columns=("created_at",)),
     )
-    with pytest.raises(pg.SchemaLintError, match="at least two columns"):
-        pg.TemporalUnique(DoorEvent.door_event_id)
-    with pytest.raises(pg.SchemaLintError, match="valid non-empty SQL expression"):
-        pg.ServerDefault(sql="'ok', smuggled_col text DEFAULT 'x'")
-    assert pg.ServerDefault(is_identity=True).sql is None
+    with pytest.raises(pgd.SchemaLintError, match="at least two columns"):
+        pgd.TemporalUnique(DoorEvent.door_event_id)
+    with pytest.raises(pgd.SchemaLintError, match="valid non-empty SQL expression"):
+        pgd.ServerDefault(sql="'ok', smuggled_col text DEFAULT 'x'")
+    assert pgd.ServerDefault(is_identity=True).sql is None
     for bad in bad_constraints:
-        with pytest.raises(pg.SchemaLintError, match=r"cannot be assigned.*__constraints__"):
+        with pytest.raises(pgd.SchemaLintError, match=r"cannot be assigned.*__constraints__"):
             type(
                 f"Bare{type(bad).__name__}Table",
-                (pg.Table,),
+                (pgd.Table,),
                 {
-                    "__annotations__": {f"bare_{type(bad).__name__.lower()}_table_id": pg.Col[int]},
-                    f"bare_{type(bad).__name__.lower()}_table_id": pg.pk(),
+                    "__annotations__": {
+                        f"bare_{type(bad).__name__.lower()}_table_id": pgd.Col[int]
+                    },
+                    f"bare_{type(bad).__name__.lower()}_table_id": pgd.pk(),
                     "stray_constraint": bad,
                 },
                 schema="public",
             )
 
-    with pytest.raises(pg.SchemaLintError, match=r"Unique cannot be assigned.*__constraints__"):
+    with pytest.raises(pgd.SchemaLintError, match=r"Unique cannot be assigned.*__constraints__"):
 
-        class TableWithConstraintTupleAttr(pg.Table, schema="public"):
-            table_with_constraint_tuple_attr_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col()
-            constraints = (pg.Unique(DoorEvent.door_event_id),)
+        class TableWithConstraintTupleAttr(pgd.Table, schema="public"):
+            table_with_constraint_tuple_attr_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str] = pgd.col()
+            constraints = (pgd.Unique(DoorEvent.door_event_id),)
 
 
 def test_constraint_referencing_foreign_or_string_column_fails() -> None:
-    with pytest.raises(pg.SchemaLintError, match="does not belong"):
+    with pytest.raises(pgd.SchemaLintError, match="does not belong"):
 
-        class UnitBadConstraintCol(pg.Table, schema="public"):
-            unit_bad_constraint_col_id: pg.Col[int] = pg.pk()
-            email: pg.Col[str] = pg.col()
+        class UnitBadConstraintCol(pgd.Table, schema="public"):
+            unit_bad_constraint_col_id: pgd.Col[int] = pgd.pk()
+            email: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Unique(DoorEvent.door_event_id),)
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Unique(DoorEvent.door_event_id),)
 
     bad_ref: Any = "email"
     with pytest.raises(TypeError, match="expects Col descriptors"):
 
-        class UnitStrConstraintCol(pg.Table, schema="public"):
-            unit_str_constraint_col_id: pg.Col[int] = pg.pk()
-            email: pg.Col[str] = pg.col()
+        class UnitStrConstraintCol(pgd.Table, schema="public"):
+            unit_str_constraint_col_id: pgd.Col[int] = pgd.pk()
+            email: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Unique(bad_ref),)
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Unique(bad_ref),)
 
     with pytest.raises(TypeError, match="referenced columns must be Col"):
 
-        class UnitStrFkRef(pg.Table, schema="public"):
-            unit_str_fk_ref_id: pg.Col[int] = pg.pk()
-            email: pg.Col[str] = pg.col()
+        class UnitStrFkRef(pgd.Table, schema="public"):
+            unit_str_fk_ref_id: pgd.Col[int] = pgd.pk()
+            email: pgd.Col[str] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey((cls.email,), (bad_ref,), on_delete=pg.enums.OnDelete.NO_ACTION),
+                    pgd.ForeignKey(
+                        (cls.email,), (bad_ref,), on_delete=pgd.enums.OnDelete.NO_ACTION
+                    ),
                 )
 
-    with pytest.raises(pg.SchemaLintError, match="duplicate PartitionBy"):
+    with pytest.raises(pgd.SchemaLintError, match="duplicate PartitionBy"):
 
-        class UnitDupPart(pg.Table, schema="public"):
-            unit_dup_part_id: pg.Col[int] = pg.pk()
-            ts: pg.Col[int] = pg.pk()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.PartitionBy.range(cls.ts), pg.PartitionBy.range(cls.ts))
-
-    with pytest.raises(pg.SchemaLintError, match="unknown column"):
-
-        class UnitBadPartCol(pg.Table, schema="public"):
-            unit_bad_part_col_id: pg.Col[int] = pg.pk()
-            ts: pg.Col[int] = pg.pk()
+        class UnitDupPart(pgd.Table, schema="public"):
+            unit_dup_part_id: pgd.Col[int] = pgd.pk()
+            ts: pgd.Col[int] = pgd.pk()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.PartitionBy.range(DoorEvent.door_event_id),)
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.PartitionBy.range(cls.ts), pgd.PartitionBy.range(cls.ts))
+
+    with pytest.raises(pgd.SchemaLintError, match="unknown column"):
+
+        class UnitBadPartCol(pgd.Table, schema="public"):
+            unit_bad_part_col_id: pgd.Col[int] = pgd.pk()
+            ts: pgd.Col[int] = pgd.pk()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.PartitionBy.range(DoorEvent.door_event_id),)
 
     with pytest.raises(TypeError, match=r"pg\.Generated"):
 
-        class UnitBadGenItem(pg.Table, schema="public"):
-            unit_bad_gen_item_id: pg.Col[int] = pg.pk()
-            x: pg.Col[int] = pg.generated()
+        class UnitBadGenItem(pgd.Table, schema="public"):
+            unit_bad_gen_item_id: pgd.Col[int] = pgd.pk()
+            x: pgd.Col[int] = pgd.generated()
 
             @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return cast(tuple[pg.Generated, ...], ("bad",))
+            def __generated__(cls) -> tuple[pgd.Generated, ...]:
+                return cast(tuple[pgd.Generated, ...], ("bad",))
 
-    with pytest.raises(pg.SchemaLintError, match="not declared with"):
+    with pytest.raises(pgd.SchemaLintError, match="not declared with"):
 
-        class UnitGenNonGenCol(pg.Table, schema="public"):
-            unit_gen_non_gen_col_id: pg.Col[int] = pg.pk()
-            x: pg.Col[int] = pg.col()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.x, cls.x + 1),)
-
-    with pytest.raises(pg.SchemaLintError, match="duplicate expression"):
-
-        class UnitDupGen(pg.Table, schema="public"):
-            unit_dup_gen_id: pg.Col[int] = pg.pk()
-            a: pg.Col[int] = pg.col()
-            x: pg.Col[int] = pg.generated()
+        class UnitGenNonGenCol(pgd.Table, schema="public"):
+            unit_gen_non_gen_col_id: pgd.Col[int] = pgd.pk()
+            x: pgd.Col[int] = pgd.col()
 
             @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.x, cls.a + 1), pg.Generated(cls.x, cls.a + 2))
+            def __generated__(cls) -> tuple[pgd.Generated, ...]:
+                return (pgd.Generated(cls.x, cls.x + 1),)
 
-    with pytest.raises(pg.SchemaLintError, match="has no entry"):
+    with pytest.raises(pgd.SchemaLintError, match="duplicate expression"):
 
-        class UnitMissingGen(pg.Table, schema="public"):
-            unit_missing_gen_id: pg.Col[int] = pg.pk()
-            x: pg.Col[int] = pg.generated()
+        class UnitDupGen(pgd.Table, schema="public"):
+            unit_dup_gen_id: pgd.Col[int] = pgd.pk()
+            a: pgd.Col[int] = pgd.col()
+            x: pgd.Col[int] = pgd.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pgd.Generated, ...]:
+                return (pgd.Generated(cls.x, cls.a + 1), pgd.Generated(cls.x, cls.a + 2))
+
+    with pytest.raises(pgd.SchemaLintError, match="has no entry"):
+
+        class UnitMissingGen(pgd.Table, schema="public"):
+            unit_missing_gen_id: pgd.Col[int] = pgd.pk()
+            x: pgd.Col[int] = pgd.generated()
 
 
 def test_dump_json_custom_type_and_literal_type_inference() -> None:
@@ -244,39 +248,39 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
         "model": _Item(name="hi"),
         "dc": _DcItem(x=9),
     }
-    compiled_json = pg.compile(
-        pg.select_expr(
-            pg.lit(payload, pg_type="jsonb"),
-            pg.lit(_Item(name="top"), pg_type="jsonb"),
-            pg.lit(_DcItem(x=3), pg_type="json"),
+    compiled_json = pgd.compile(
+        pgd.select_expr(
+            pgd.lit(payload, pg_type="jsonb"),
+            pgd.lit(_Item(name="top"), pg_type="jsonb"),
+            pgd.lit(_DcItem(x=3), pg_type="json"),
         )
     )
     assert compiled_json.param_types == ("JSONB", "JSONB", "JSON")
 
     with pytest.raises(TypeError, match="not JSON serializable"):
-        pg.compile(pg.select_expr(pg.lit(cast(pgt.PgValue, {"bad": object()}), pg_type="jsonb")))
+        pgd.compile(pgd.select_expr(pgd.lit(cast(pgt.PgValue, {"bad": object()}), pg_type="jsonb")))
 
     with pytest.raises(ValueError, match="Out of range float"):
-        pg.compile(pg.select_expr(pg.lit({"bad": float("nan")}, pg_type="jsonb")))
+        pgd.compile(pgd.select_expr(pgd.lit({"bad": float("nan")}, pg_type="jsonb")))
 
-    with pytest.raises(pg.SchemaLintError, match="non-empty"):
+    with pytest.raises(pgd.SchemaLintError, match="non-empty"):
 
-        class UnitBadCustom(pg.Table, schema="public"):
-            unit_bad_custom_id: pg.Col[int] = pg.pk()
-            c: pg.Col[Annotated[str, pg.CustomType(pg_type="  ")]] = pg.col()
+        class UnitBadCustom(pgd.Table, schema="public"):
+            unit_bad_custom_id: pgd.Col[int] = pgd.pk()
+            c: pgd.Col[Annotated[str, pgd.CustomType(pg_type="  ")]] = pgd.col()
 
     # O7: pg.lit infers date, time, timedelta, IPv4/IPv6, dict/list -> jsonb
-    compiled_lits = pg.compile(
-        pg.select_expr(
-            pg.lit(date(2026, 1, 1)),
-            pg.lit(time(12, 0)),
-            pg.lit(timedelta(seconds=5)),
-            pg.lit(IPv4Address("127.0.0.1")),
-            pg.lit(IPv6Address("::1")),
-            pg.lit(IPv4Interface("10.0.0.1/24")),
-            pg.lit(IPv6Interface("::1/128")),
-            pg.lit({"k": 1}),
-            pg.lit([1, 2]),
+    compiled_lits = pgd.compile(
+        pgd.select_expr(
+            pgd.lit(date(2026, 1, 1)),
+            pgd.lit(time(12, 0)),
+            pgd.lit(timedelta(seconds=5)),
+            pgd.lit(IPv4Address("127.0.0.1")),
+            pgd.lit(IPv6Address("::1")),
+            pgd.lit(IPv4Interface("10.0.0.1/24")),
+            pgd.lit(IPv6Interface("::1/128")),
+            pgd.lit({"k": 1}),
+            pgd.lit([1, 2]),
         )
     )
     assert compiled_lits.param_types == (
@@ -291,11 +295,11 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
         "JSONB",
     )
 
-    cte = pg.cte("c", pg.select(Region).columns(Region.region_id))
+    cte = pgd.cte("c", pgd.select(Region).columns(Region.region_id))
     assert (
         "JOIN"
-        in pg.compile(
-            pg.select(Region)
+        in pgd.compile(
+            pgd.select(Region)
             .join_cte(cte, Region.region_id, cte[Region.region_id])
             .columns(Region.name)
         ).sql
@@ -304,37 +308,37 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
 
 @pytest.mark.negative_guardrail
 def test_generated_type_table_skips_auto_fk_and_rejects_virtual_constraints() -> None:
-    class EntryType(pg.TypeTable, schema="app"):
+    class EntryType(pgd.TypeTable, schema="app"):
         MESSAGE = 1
         COMMENT = 2
 
-    class Entry(pg.Table, schema="app"):
-        entry_id: pg.Col[int] = pg.pk()
-        entry_type_id: pg.Col[EntryType] = pg.col()
-        title: pg.Col[str] = pg.col()
+    class Entry(pgd.Table, schema="app"):
+        entry_id: pgd.Col[int] = pgd.pk()
+        entry_type_id: pgd.Col[EntryType] = pgd.col()
+        title: pgd.Col[str] = pgd.col()
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Unique(cls.entry_id, cls.entry_type_id),)
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (pgd.Unique(cls.entry_id, cls.entry_type_id),)
 
-    class Message(pg.Table, schema="app"):
-        message_id: pg.Col[int] = pg.pk()
-        entry_id: pg.Col[int] = pg.col()
-        entry_type_id: pg.Col[EntryType] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
-        body: pg.Col[str] = pg.col()
-
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.entry_type_id, pg.lit(EntryType.MESSAGE)),)
+    class Message(pgd.Table, schema="app"):
+        message_id: pgd.Col[int] = pgd.pk()
+        entry_id: pgd.Col[int] = pgd.col()
+        entry_type_id: pgd.Col[EntryType] = pgd.generated(mode=pgd.enums.GeneratedMode.STORED)
+        body: pgd.Col[str] = pgd.col()
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __generated__(cls) -> tuple[pgd.Generated, ...]:
+            return (pgd.Generated(cls.entry_type_id, pgd.lit(EntryType.MESSAGE)),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (
-                pg.Unique(cls.entry_id, cls.entry_type_id),
-                pg.ForeignKey(
+                pgd.Unique(cls.entry_id, cls.entry_type_id),
+                pgd.ForeignKey(
                     (cls.entry_id, cls.entry_type_id),
                     (Entry.entry_id, Entry.entry_type_id),
-                    on_delete=pg.enums.OnDelete.CASCADE,
+                    on_delete=pgd.enums.OnDelete.CASCADE,
                 ),
             )
 
@@ -346,75 +350,75 @@ def test_generated_type_table_skips_auto_fk_and_rejects_virtual_constraints() ->
     assert Message.__pg_resolved_indexes__ == ()
 
     # Unambiguous join: Entry -> Message -> EntryType compiles cleanly without JoinLintError.
-    compiled = pg.compile(pg.select(Entry).left_join(Message).join(EntryType))
+    compiled = pgd.compile(pgd.select(Entry).left_join(Message).join(EntryType))
     assert "LEFT JOIN app.message" in compiled.sql
     assert "JOIN app.entry_type" in compiled.sql
 
     # Default VIRTUAL generated TypeTable column also skips auto FK without failing.
-    class VirtualNote(pg.Table, schema="app"):
-        virtual_note_id: pg.Col[int] = pg.pk()
-        entry_type_id: pg.Col[EntryType] = pg.generated()
+    class VirtualNote(pgd.Table, schema="app"):
+        virtual_note_id: pgd.Col[int] = pgd.pk()
+        entry_type_id: pgd.Col[EntryType] = pgd.generated()
 
         @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.entry_type_id, pg.lit(EntryType.COMMENT)),)
+        def __generated__(cls) -> tuple[pgd.Generated, ...]:
+            return (pgd.Generated(cls.entry_type_id, pgd.lit(EntryType.COMMENT)),)
 
     assert VirtualNote.entry_type_id.fk is None
     assert VirtualNote.__pg_resolved_fks__ == ()
 
     # PG 18 fail-fast lints: VIRTUAL generated columns cannot participate in FKs (local or parent).
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+    with pytest.raises(pgd.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
 
-        class VirtualFkChild(pg.Table, schema="app"):
-            virtual_fk_child_id: pg.Col[int] = pg.pk()
-            entry_id: pg.Col[int] = pg.col()
-            entry_type_id: pg.Col[EntryType] = pg.generated()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.entry_type_id, pg.lit(EntryType.MESSAGE)),)
+        class VirtualFkChild(pgd.Table, schema="app"):
+            virtual_fk_child_id: pgd.Col[int] = pgd.pk()
+            entry_id: pgd.Col[int] = pgd.col()
+            entry_type_id: pgd.Col[EntryType] = pgd.generated()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __generated__(cls) -> tuple[pgd.Generated, ...]:
+                return (pgd.Generated(cls.entry_type_id, pgd.lit(EntryType.MESSAGE)),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey(
+                    pgd.ForeignKey(
                         (cls.entry_id, cls.entry_type_id),
                         (Entry.entry_id, Entry.entry_type_id),
-                        on_delete=pg.enums.OnDelete.CASCADE,
+                        on_delete=pgd.enums.OnDelete.CASCADE,
                     ),
                 )
 
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+    with pytest.raises(pgd.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
 
-        class VirtualRefParentFk(pg.Table, schema="app"):
-            virtual_ref_parent_fk_id: pg.Col[int] = pg.pk()
-            entry_type_id: pg.Col[EntryType] = pg.col()
+        class VirtualRefParentFk(pgd.Table, schema="app"):
+            virtual_ref_parent_fk_id: pgd.Col[int] = pgd.pk()
+            entry_type_id: pgd.Col[EntryType] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey(
+                    pgd.ForeignKey(
                         (cls.entry_type_id,),
                         (VirtualNote.entry_type_id,),
-                        on_delete=pg.enums.OnDelete.RESTRICT,
+                        on_delete=pgd.enums.OnDelete.RESTRICT,
                     ),
                 )
 
     # Positive case: STORED generated columns are allowed inside partial Index and Exclude `where=`.
-    class StoredPartialPredTable(pg.Table, schema="app"):
-        stored_partial_pred_table_id: pg.Col[int] = pg.pk()
-        a: pg.Col[int] = pg.col()
-        is_active: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+    class StoredPartialPredTable(pgd.Table, schema="app"):
+        stored_partial_pred_table_id: pgd.Col[int] = pgd.pk()
+        a: pgd.Col[int] = pgd.col()
+        is_active: pgd.Col[bool] = pgd.generated(mode=pgd.enums.GeneratedMode.STORED)
 
         @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.is_active, cls.a > 0),)
+        def __generated__(cls) -> tuple[pgd.Generated, ...]:
+            return (pgd.Generated(cls.is_active, cls.a > 0),)
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (
-                pg.Index(cls.a, where=cls.is_active),
-                pg.Exclude((cls.a, "="), where=cls.is_active),
+                pgd.Index(cls.a, where=cls.is_active),
+                pgd.Exclude((cls.a, "="), where=cls.is_active),
             )
 
     assert len(StoredPartialPredTable.__pg_resolved_indexes__) == 1
@@ -426,11 +430,11 @@ def test_generated_type_table_skips_auto_fk_and_rejects_virtual_constraints() ->
 def _build_virtual_gen_ns(
     pk_name: str,
     extra_cols: dict[str, tuple[Any, Any]],
-    gen_fn: Callable[[Any], tuple[pg.Generated, ...]],
-    constraints_fn: Callable[[Any], tuple[pg.TableConstraint, ...]] | None = None,
+    gen_fn: Callable[[Any], tuple[pgd.Generated, ...]],
+    constraints_fn: Callable[[Any], tuple[pgd.TableConstraint, ...]] | None = None,
 ) -> dict[str, Any]:
-    annotations: dict[str, Any] = {pk_name: pg.Col[int]}
-    ns: dict[str, Any] = {pk_name: pg.pk()}
+    annotations: dict[str, Any] = {pk_name: pgd.Col[int]}
+    ns: dict[str, Any] = {pk_name: pgd.pk()}
     for col_name, (col_ann, col_spec) in extra_cols.items():
         annotations[col_name] = col_ann
         ns[col_name] = col_spec
@@ -447,99 +451,99 @@ def _build_virtual_gen_ns(
     [
         pytest.param(
             "unique_table",
-            {"a": (pg.Col[int], pg.col()), "v": (pg.Col[int], pg.generated())},
-            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
-            lambda cls: (pg.Unique(cls.v),),
+            {"a": (pgd.Col[int], pgd.col()), "v": (pgd.Col[int], pgd.generated())},
+            lambda cls: (pgd.Generated(cls.v, cls.a + 1),),
+            lambda cls: (pgd.Unique(cls.v),),
             id="unique_table",
         ),
         pytest.param(
             "index_col",
-            {"a": (pg.Col[int], pg.col()), "v": (pg.Col[int], pg.generated())},
-            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
-            lambda cls: (pg.Index(cls.v),),
+            {"a": (pgd.Col[int], pgd.col()), "v": (pgd.Col[int], pgd.generated())},
+            lambda cls: (pgd.Generated(cls.v, cls.a + 1),),
+            lambda cls: (pgd.Index(cls.v),),
             id="index_col",
         ),
         pytest.param(
             "index_expr",
-            {"raw": (pg.Col[str], pg.col()), "v": (pg.Col[str], pg.generated())},
-            lambda cls: (pg.Generated(cls.v, pg.func("lower", cls.raw, returns=str)),),
-            lambda cls: (pg.Index(pg.func("lower", cls.v, returns=str)),),
+            {"raw": (pgd.Col[str], pgd.col()), "v": (pgd.Col[str], pgd.generated())},
+            lambda cls: (pgd.Generated(cls.v, pgd.func("lower", cls.raw, returns=str)),),
+            lambda cls: (pgd.Index(pgd.func("lower", cls.v, returns=str)),),
             id="index_expr",
         ),
         pytest.param(
             "index_ordered_expr",
-            {"raw": (pg.Col[str], pg.col()), "v": (pg.Col[str], pg.generated())},
-            lambda cls: (pg.Generated(cls.v, pg.func("lower", cls.raw, returns=str)),),
-            lambda cls: (pg.Index(pg.Index.col(pg.func("lower", cls.v, returns=str))),),
+            {"raw": (pgd.Col[str], pgd.col()), "v": (pgd.Col[str], pgd.generated())},
+            lambda cls: (pgd.Generated(cls.v, pgd.func("lower", cls.raw, returns=str)),),
+            lambda cls: (pgd.Index(pgd.Index.col(pgd.func("lower", cls.v, returns=str))),),
             id="index_ordered_expr",
         ),
         pytest.param(
             "index_include",
-            {"a": (pg.Col[int], pg.col()), "v": (pg.Col[int], pg.generated())},
-            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
-            lambda cls: (pg.Index(cls.a, include=(cls.v,)),),
+            {"a": (pgd.Col[int], pgd.col()), "v": (pgd.Col[int], pgd.generated())},
+            lambda cls: (pgd.Generated(cls.v, cls.a + 1),),
+            lambda cls: (pgd.Index(cls.a, include=(cls.v,)),),
             id="index_include",
         ),
         pytest.param(
             "inline_unique",
             {
-                "a": (pg.Col[int], pg.col()),
-                "v": (pg.Col[int], dataclasses.replace(pg.generated(), unique=True)),
+                "a": (pgd.Col[int], pgd.col()),
+                "v": (pgd.Col[int], dataclasses.replace(pgd.generated(), unique=True)),
             },
-            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
+            lambda cls: (pgd.Generated(cls.v, cls.a + 1),),
             None,
             id="inline_unique",
         ),
         pytest.param(
             "inline_index",
             {
-                "a": (pg.Col[int], pg.col()),
-                "v": (pg.Col[int], dataclasses.replace(pg.generated(), index=True)),
+                "a": (pgd.Col[int], pgd.col()),
+                "v": (pgd.Col[int], dataclasses.replace(pgd.generated(), index=True)),
             },
-            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
+            lambda cls: (pgd.Generated(cls.v, cls.a + 1),),
             None,
             id="inline_index",
         ),
         pytest.param(
             "temporal_unique",
-            {"k": (pg.Col[int], pg.generated()), "span": (pg.Col[pg.Range[date]], pg.col())},
-            lambda cls: (pg.Generated(cls.k, pg.lit(1)),),
-            lambda cls: (pg.TemporalUnique(cls.k, cls.span),),
+            {"k": (pgd.Col[int], pgd.generated()), "span": (pgd.Col[pgd.Range[date]], pgd.col())},
+            lambda cls: (pgd.Generated(cls.k, pgd.lit(1)),),
+            lambda cls: (pgd.TemporalUnique(cls.k, cls.span),),
             id="temporal_unique",
         ),
         pytest.param(
             "exclude_elem",
-            {"k": (pg.Col[int], pg.generated())},
-            lambda cls: (pg.Generated(cls.k, pg.lit(1)),),
-            lambda cls: (pg.Exclude((cls.k, "=")),),
+            {"k": (pgd.Col[int], pgd.generated())},
+            lambda cls: (pgd.Generated(cls.k, pgd.lit(1)),),
+            lambda cls: (pgd.Exclude((cls.k, "=")),),
             id="exclude_elem",
         ),
         pytest.param(
             "partial_index_cmp",
-            {"a": (pg.Col[int], pg.col()), "v": (pg.Col[int], pg.generated())},
-            lambda cls: (pg.Generated(cls.v, cls.a + 1),),
-            lambda cls: (pg.Index(cls.a, where=cls.v > 0),),
+            {"a": (pgd.Col[int], pgd.col()), "v": (pgd.Col[int], pgd.generated())},
+            lambda cls: (pgd.Generated(cls.v, cls.a + 1),),
+            lambda cls: (pgd.Index(cls.a, where=cls.v > 0),),
             id="partial_index_cmp",
         ),
         pytest.param(
             "partial_index_bool",
-            {"a": (pg.Col[int], pg.col()), "is_active": (pg.Col[bool], pg.generated())},
-            lambda cls: (pg.Generated(cls.is_active, cls.a > 0),),
-            lambda cls: (pg.Index(cls.a, where=cls.is_active),),
+            {"a": (pgd.Col[int], pgd.col()), "is_active": (pgd.Col[bool], pgd.generated())},
+            lambda cls: (pgd.Generated(cls.is_active, cls.a > 0),),
+            lambda cls: (pgd.Index(cls.a, where=cls.is_active),),
             id="partial_index_bool",
         ),
         pytest.param(
             "partial_index_compound",
-            {"a": (pg.Col[int], pg.col()), "v": (pg.Col[int], pg.generated())},
-            lambda cls: (pg.Generated(cls.v, cls.a * 2),),
-            lambda cls: (pg.Index(cls.a, where=(cls.a > 0) & (cls.v < 100)),),
+            {"a": (pgd.Col[int], pgd.col()), "v": (pgd.Col[int], pgd.generated())},
+            lambda cls: (pgd.Generated(cls.v, cls.a * 2),),
+            lambda cls: (pgd.Index(cls.a, where=(cls.a > 0) & (cls.v < 100)),),
             id="partial_index_compound",
         ),
         pytest.param(
             "partial_exclude_bool",
-            {"a": (pg.Col[int], pg.col()), "is_active": (pg.Col[bool], pg.generated())},
-            lambda cls: (pg.Generated(cls.is_active, cls.a > 0),),
-            lambda cls: (pg.Exclude((cls.a, "="), where=cls.is_active),),
+            {"a": (pgd.Col[int], pgd.col()), "is_active": (pgd.Col[bool], pgd.generated())},
+            lambda cls: (pgd.Generated(cls.is_active, cls.a > 0),),
+            lambda cls: (pgd.Exclude((cls.a, "="), where=cls.is_active),),
             id="partial_exclude_bool",
         ),
     ],
@@ -547,10 +551,10 @@ def _build_virtual_gen_ns(
 def test_virtual_generated_column_rejected_by_constraints_and_indexes(
     case_id: str,
     extra_cols: dict[str, tuple[Any, Any]],
-    gen_fn: Callable[[Any], tuple[pg.Generated, ...]],
-    constraints_fn: Callable[[Any], tuple[pg.TableConstraint, ...]] | None,
+    gen_fn: Callable[[Any], tuple[pgd.Generated, ...]],
+    constraints_fn: Callable[[Any], tuple[pgd.TableConstraint, ...]] | None,
 ) -> None:
     cls_name = f"Virt{''.join(part.title() for part in case_id.split('_'))}"
     ns = _build_virtual_gen_ns(f"virt_{case_id}_id", extra_cols, gen_fn, constraints_fn)
-    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
-        type(cls_name, (pg.Table,), ns, schema="app")
+    with pytest.raises(pgd.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+        type(cls_name, (pgd.Table,), ns, schema="app")

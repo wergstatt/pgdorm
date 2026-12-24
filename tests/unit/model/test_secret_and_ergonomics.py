@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 from pydantic import TypeAdapter
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.runtime import ExecutedStmtInfo, Trace, WireFlushInfo
 from tests.test_support.dorm import BankTransfer, CardPayment, Guest, Payment, PaymentMethod
 
@@ -21,13 +21,13 @@ def test_secret_column_redacts_table_create_and_patch_repr() -> None:
     assert "iban='<redacted>'" in repr(row)
     assert "booking_id=1" in repr(row)
 
-    create_dto = pg.Create(
+    create_dto = pgd.Create(
         BankTransfer, booking_id=1, amount=Decimal("99.00"), iban="sk-create-secret"
     )
     assert "sk-create-secret" not in repr(create_dto)
     assert "iban='<redacted>'" in repr(create_dto)
 
-    patch_dto = pg.Patch(BankTransfer).set(BankTransfer.iban, "sk-patch-secret")
+    patch_dto = pgd.Patch(BankTransfer).set(BankTransfer.iban, "sk-patch-secret")
     assert "sk-patch-secret" not in repr(patch_dto)
     assert "iban='<redacted>'" in repr(patch_dto)
 
@@ -55,34 +55,34 @@ def test_secret_column_redacts_pydantic_json_serialization() -> None:
 
     # Create[T] and Patch[T] redact secret=True columns in dump_json() / dump_python()
     # while keeping to_dict() unredacted for database persistence and keeping None as None.
-    create_dto = pg.Create(
+    create_dto = pgd.Create(
         BankTransfer, booking_id=1, amount=Decimal("99.00"), iban="DE89370400440532013000"
     )
-    create_ta = TypeAdapter(pg.Create[BankTransfer])
+    create_ta = TypeAdapter(pgd.Create[BankTransfer])
     create_json = create_ta.dump_json(create_dto)
     assert b"DE89370400440532013000" not in create_json
     assert b'"iban":"<redacted>"' in create_json
     assert create_ta.dump_python(create_dto)["iban"] == "<redacted>"
     assert create_dto.to_dict()["iban"] == "DE89370400440532013000"
 
-    patch_dto = pg.Patch(BankTransfer).set(BankTransfer.iban, "DE89370400440532013000")
-    patch_ta = TypeAdapter(pg.Patch[BankTransfer])
+    patch_dto = pgd.Patch(BankTransfer).set(BankTransfer.iban, "DE89370400440532013000")
+    patch_ta = TypeAdapter(pgd.Patch[BankTransfer])
     patch_json = patch_ta.dump_json(patch_dto)
     assert b"DE89370400440532013000" not in patch_json
     assert b'"iban":"<redacted>"' in patch_json
     assert patch_ta.dump_python(patch_dto)["iban"] == "<redacted>"
     assert patch_dto.to_dict()["iban"] == "DE89370400440532013000"
 
-    pay_patch_none = pg.Patch(Payment, iban=None)
-    assert TypeAdapter(pg.Patch[Payment]).dump_python(pay_patch_none) == {"iban": None}
-    pay_create_none = pg.Create(
+    pay_patch_none = pgd.Patch(Payment, iban=None)
+    assert TypeAdapter(pgd.Patch[Payment]).dump_python(pay_patch_none) == {"iban": None}
+    pay_create_none = pgd.Create(
         Payment,
         booking_id=1,
         amount=Decimal("10.00"),
         payment_method_type_id=PaymentMethod.CARD,
         iban=None,
     )
-    pay_create_ta = TypeAdapter(pg.Create[Payment])
+    pay_create_ta = TypeAdapter(pgd.Create[Payment])
     assert pay_create_ta.dump_python(pay_create_none)["iban"] is None
     assert b'"iban":null' in pay_create_ta.dump_json(pay_create_none)
 
@@ -90,8 +90,8 @@ def test_secret_column_redacts_pydantic_json_serialization() -> None:
 @pytest.mark.unit
 def test_on_conflict_update_cols_and_prepare() -> None:
     g = Guest(email="maya@dorm.pt", first_name="Maya", last_name="Herd", phone="+351")
-    q_single = pg.compile(
-        pg.insert(Guest)
+    q_single = pgd.compile(
+        pgd.insert(Guest)
         .values(g)
         .on_conflict_do_update(Guest.email, update_cols=(Guest.first_name, Guest.phone))
     )
@@ -99,14 +99,14 @@ def test_on_conflict_update_cols_and_prepare() -> None:
     assert "first_name = EXCLUDED.first_name" in q_single.sql
     assert "phone = EXCLUDED.phone" in q_single.sql
 
-    q_many = pg.compile(
-        pg.insert_many(Guest, [g]).on_conflict_do_update(Guest.email, update_cols=(Guest.phone,))
+    q_many = pgd.compile(
+        pgd.insert_many(Guest, [g]).on_conflict_do_update(Guest.email, update_cols=(Guest.phone,))
     )
     assert "phone = EXCLUDED.phone" in q_many.sql
 
-    p_ins = pg.prepare(
+    p_ins = pgd.prepare(
         lambda email, first: (
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(Guest(email=email, first_name=first, last_name="Herd"))
             .returning(Guest)
         )
@@ -114,7 +114,7 @@ def test_on_conflict_update_cols_and_prepare() -> None:
     assert p_ins.param_names == ("email", "first")
     assert "INSERT INTO desk.guest" in p_ins.sql
     bound = p_ins.bind(email="a@b.c", first="Maya")
-    assert "INSERT INTO desk.guest" in pg.compile(bound).sql
+    assert "INSERT INTO desk.guest" in pgd.compile(bound).sql
 
 
 @pytest.mark.unit

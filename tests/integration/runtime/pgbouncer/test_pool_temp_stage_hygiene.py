@@ -1,6 +1,6 @@
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query import StageOptions
 from pgdorm.testing import TestDB
 from tests.integration.runtime.pgbouncer.schema import StageDeleteRows
@@ -11,7 +11,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18"), pytest.mark.pool_
 async def test_savepoint_rollback_does_not_poison_pooled_temp_table_cache(
     dorm_db: TestDB,
 ) -> None:
-    pool = await pg.Pool.connect(dorm_db.dsn, max_size=1, pool_mode=pg.enums.PoolMode.DIRECT)
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1, pool_mode=pgd.enums.PoolMode.DIRECT)
     try:
         async with pool.transaction() as tx1:
 
@@ -33,7 +33,7 @@ async def test_savepoint_rollback_does_not_poison_pooled_temp_table_cache(
                 [StageDeleteRows(email="subsequent@dorm.test")],
                 StageOptions(analyze=False),
             )
-            staged = await tx2.all(pg.select(StageDeleteRows))
+            staged = await tx2.all(pgd.select(StageDeleteRows))
             assert [r.email for r in staged] == ["subsequent@dorm.test"]
     finally:
         await pool.close()
@@ -42,7 +42,7 @@ async def test_savepoint_rollback_does_not_poison_pooled_temp_table_cache(
 async def test_drop_all_temp_table_clears_pooled_temp_table_cache(
     dorm_db: TestDB,
 ) -> None:
-    pool = await pg.Pool.connect(dorm_db.dsn, max_size=1, pool_mode=pg.enums.PoolMode.DIRECT)
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1, pool_mode=pgd.enums.PoolMode.DIRECT)
     try:
         async with pool.transaction() as tx1:
             await tx1.stage(
@@ -59,7 +59,7 @@ async def test_drop_all_temp_table_clears_pooled_temp_table_cache(
                 [StageDeleteRows(email="second@dorm.test")],
                 StageOptions(analyze=False),
             )
-            staged = await tx2.all(pg.select(StageDeleteRows))
+            staged = await tx2.all(pgd.select(StageDeleteRows))
             assert [r.email for r in staged] == ["second@dorm.test"]
     finally:
         await pool.close()
@@ -68,10 +68,10 @@ async def test_drop_all_temp_table_clears_pooled_temp_table_cache(
 async def test_transaction_pool_mode_rejects_delete_rows_temp_table_in_create_all(
     pg_db: TestDB,
 ) -> None:
-    async with await pg.Pool.connect(
+    async with await pgd.Pool.connect(
         pg_db.dsn,
         max_size=2,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
     ) as tx_pool:
-        with pytest.raises((pg.QueryBuildError, pg.SchemaLintError)):
+        with pytest.raises((pgd.QueryBuildError, pgd.SchemaLintError)):
             await tx_pool.create_all(StageDeleteRows)

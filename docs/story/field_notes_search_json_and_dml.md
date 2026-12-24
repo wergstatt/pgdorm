@@ -17,28 +17,28 @@
 
 ## 1. Full-Text Search (`to_tsvector`, `websearch_to_tsquery`, `ts_rank_cd`)
 
-Build `tsvector` expressions with `pg.to_tsvector(...)`, parse user queries with `pg.websearch_to_tsquery`, `pg.plainto_tsquery`, or `pg.phraseto_tsquery`, match with `.ts_match(...)` (`@@`), and score with `pg.ts_rank` or cover-density `pg.ts_rank_cd`:
+Build `tsvector` expressions with `pgd.to_tsvector(...)`, parse user queries with `pgd.websearch_to_tsquery`, `pgd.plainto_tsquery`, or `pgd.phraseto_tsquery`, match with `.ts_match(...)` (`@@`), and score with `pgd.ts_rank` or cover-density `pgd.ts_rank_cd`:
 
 <!-- dorm:code fts_jsonpath_and_dml#full_text_search -->
 ```python title="examples/fts_jsonpath_and_dml.py · full_text_search" hl_lines="22"
-async def full_text_search(pool: pg.Pool) -> None:
+async def full_text_search(pool: pgd.Pool) -> None:
     # Rank guest reviews using English tsvector, websearch/plain/phrase/raw tsquery, and ts_rank_cd.
-    vec: pg.Expr[pg.TsVector] = pg.to_tsvector(GuestReview.body, config="english")
-    q_web = pg.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
-    q_plain = pg.plainto_tsquery("mud bath", config="english")
-    q_phrase = pg.phraseto_tsquery("warm mud spa", config="english")
-    q_ts = pg.to_tsquery("mud & spa", config="english")
+    vec: pgd.Expr[pgd.TsVector] = pgd.to_tsvector(GuestReview.body, config="english")
+    q_web = pgd.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
+    q_plain = pgd.plainto_tsquery("mud bath", config="english")
+    q_phrase = pgd.phraseto_tsquery("warm mud spa", config="english")
+    q_ts = pgd.to_tsquery("mud & spa", config="english")
 
     async with pool.trace() as tr:
         ranked = await pool.all(
-            pg.select(GuestReview)
+            pgd.select(GuestReview)
             .columns(
                 GuestReview.title,
-                pg.ts_rank(vec, q_web).alias("rank"),
-                pg.ts_rank_cd(vec, q_phrase).alias("cd_rank"),
+                pgd.ts_rank(vec, q_web).alias("rank"),
+                pgd.ts_rank_cd(vec, q_phrase).alias("cd_rank"),
             )
-            .where(pg.or_(vec.ts_match(q_web), vec.ts_match(q_plain), vec.ts_match(q_ts)))
-            .order_by(pg.ts_rank(vec, q_web).desc(), GuestReview.guest_review_id.asc())
+            .where(pgd.or_(vec.ts_match(q_web), vec.ts_match(q_plain), vec.ts_match(q_ts)))
+            .order_by(pgd.ts_rank(vec, q_web).desc(), GuestReview.guest_review_id.asc())
         )
     assert tr.rtts == 1
     print(f"fts ({tr.rtts} RTT): {[title for title, _r, _cd in ranked]}")
@@ -54,11 +54,11 @@ Model structured attributes as normalized relational child tables (`GuestReview`
 
 <!-- dorm:code fts_jsonpath_and_dml#relational_review_tags -->
 ```python title="examples/fts_jsonpath_and_dml.py · relational_review_tags" hl_lines="14"
-async def relational_review_tags(pool: pg.Pool) -> None:
+async def relational_review_tags(pool: pgd.Pool) -> None:
     # Load 1:N GuestReviewTag rows nested under GuestReview in 1 RTT via Select.include().
     async with pool.trace() as tr:
         reviews = await pool.all(
-            pg.select(GuestReview)
+            pgd.select(GuestReview)
             .include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
             .where(GuestReview.score >= Decimal("80.00"))
             .order_by(GuestReview.guest_review_id.asc())
@@ -75,16 +75,16 @@ async def relational_review_tags(pool: pg.Pool) -> None:
 
 ## 3. Correlated `LATERAL`, Window CTEs, and `.pipe()`
 
-- `pg.lateral(..., alias=...)` + `Select.join_lateral(..., kind=pg.enums.LateralJoinKind.LEFT)` expresses correlated top-K subqueries with typed subscript column references (`top_note[GuestReview.title]`, `top_note[GuestReview.score]`).
-- Wrapping `pg.row_number().over(...)` in `pg.cte(...)` and filtering `ranked[rn] == 1` picks the top review per guest cleanly in 1 RTT.
+- `pgd.lateral(..., alias=...)` + `Select.join_lateral(..., kind=pgd.enums.LateralJoinKind.LEFT)` expresses correlated top-K subqueries with typed subscript column references (`top_note[GuestReview.title]`, `top_note[GuestReview.score]`).
+- Wrapping `pgd.row_number().over(...)` in `pgd.cte(...)` and filtering `ranked[rn] == 1` picks the top review per guest cleanly in 1 RTT.
 - `Select.pipe(fn)` composes reusable query filters without subclassing.
 
 <!-- dorm:code fts_jsonpath_and_dml#lateral_cte_and_pipe -->
 ```python title="examples/fts_jsonpath_and_dml.py · lateral_cte_and_pipe" hl_lines="29 53"
-async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
+async def lateral_cte_and_pipe(pool: pgd.Pool) -> None:
     # Correlate each guest's top review via LEFT JOIN LATERAL and reusable .pipe() filter.
-    top_note = pg.lateral(
-        pg.select(GuestReview)
+    top_note = pgd.lateral(
+        pgd.select(GuestReview)
         .columns(GuestReview.title, GuestReview.score)
         .where(GuestReview.guest_id == Guest.guest_id)
         .order_by(GuestReview.score.desc())
@@ -97,8 +97,8 @@ async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
 
     async with pool.trace() as tr_lat:
         lat_rows = await pool.all(
-            pg.select(Guest)
-            .join_lateral(top_note, kind=pg.enums.LateralJoinKind.LEFT)
+            pgd.select(Guest)
+            .join_lateral(top_note, kind=pgd.enums.LateralJoinKind.LEFT)
             .columns(
                 Guest.first_name,
                 top_note[GuestReview.title],
@@ -113,19 +113,19 @@ async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
 
     # Pick the single highest-scoring review per guest with a CTE over row_number().
     rn = (
-        pg.row_number()
+        pgd.row_number()
         .over(partition_by=GuestReview.guest_id, order_by=GuestReview.score.desc())
         .alias("rn")
     )
-    ranked = pg.cte(
+    ranked = pgd.cte(
         "ranked_reviews",
-        pg.select(GuestReview).columns(GuestReview.title, GuestReview.score, rn),
+        pgd.select(GuestReview).columns(GuestReview.title, GuestReview.score, rn),
     )
     async with pool.trace() as tr_rank:
         best_per_guest = await pool.all(
-            pg.with_(
+            pgd.with_(
                 ranked,
-                query=pg.select(ranked)
+                query=pgd.select(ranked)
                 .columns(ranked[GuestReview.title], ranked[GuestReview.score])
                 .where(ranked[rn] == 1)
                 .order_by(ranked[GuestReview.score].desc()),
@@ -141,26 +141,26 @@ async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
 
 ## 4. Ordered & Percentile Aggregates (`string_agg`, `percentile_cont`)
 
-Pass `order_by=[...]` to `pg.string_agg(...)` for deterministic concatenation, and use `pg.percentile_cont(0.95, order_by=...)` for PostgreSQL `WITHIN GROUP (ORDER BY ...)` percentiles:
+Pass `order_by=[...]` to `pgd.string_agg(...)` for deterministic concatenation, and use `pgd.percentile_cont(0.95, order_by=...)` for PostgreSQL `WITHIN GROUP (ORDER BY ...)` percentiles:
 
 <!-- dorm:code fts_jsonpath_and_dml#ordered_and_percentile_aggregates -->
 ```python title="examples/fts_jsonpath_and_dml.py · ordered_and_percentile_aggregates" hl_lines="25"
-async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
+async def ordered_and_percentile_aggregates(pool: pgd.Pool) -> None:
     # Compute ordered string_agg, array_agg, jsonb_agg, and continuous P95 review score in 1 RTT.
     async with pool.trace() as tr:
         row = await pool.one(
-            pg.select(GuestReview).columns(
-                pg.string_agg(
+            pgd.select(GuestReview).columns(
+                pgd.string_agg(
                     GuestReview.title,
                     " | ",
                     order_by=[GuestReview.score.desc()],
                 ).alias("titles"),
-                pg.percentile_cont(0.95, order_by=GuestReview.score.asc()).alias("p95"),
-                pg.array_agg(GuestReview.title, order_by=[GuestReview.score.desc()]).alias(
+                pgd.percentile_cont(0.95, order_by=GuestReview.score.asc()).alias("p95"),
+                pgd.array_agg(GuestReview.title, order_by=[GuestReview.score.desc()]).alias(
                     "titles_arr"
                 ),
-                pg.jsonb_agg(
-                    pg.to_jsonb(GuestReview.title), order_by=[GuestReview.score.desc()]
+                pgd.jsonb_agg(
+                    pgd.to_jsonb(GuestReview.title), order_by=[GuestReview.score.desc()]
                 ).alias("titles_json"),
             )
         )
@@ -179,22 +179,22 @@ async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
 
 Move and mutate data set-at-a-time in 1 RTT:
 
-- `pg.insert(Target).from_select(src)` emits `INSERT INTO ... SELECT ...`.
-- `pg.update(Target).from_(Other)` emits `UPDATE ... SET ... FROM ... WHERE ...`.
-- `pg.cte("purged", pg.delete(Target).using(Other)...returning(...))` paired with `pg.with_(purged, query=pg.insert(Archive).from_select(...))` atomically deletes and archives in a single statement.
+- `pgd.insert(Target).from_select(src)` emits `INSERT INTO ... SELECT ...`.
+- `pgd.update(Target).from_(Other)` emits `UPDATE ... SET ... FROM ... WHERE ...`.
+- `pgd.cte("purged", pgd.delete(Target).using(Other)...returning(...))` paired with `pgd.with_(purged, query=pgd.insert(Archive).from_select(...))` atomically deletes and archives in a single statement.
 
 <!-- dorm:code fts_jsonpath_and_dml#multi_table_dml_and_write_cte -->
 ```python title="examples/fts_jsonpath_and_dml.py · multi_table_dml_and_write_cte" hl_lines="80"
-async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
+async def multi_table_dml_and_write_cte(pool: pgd.Pool) -> None:
     # 1. INSERT ... SELECT into canonical GuestReviewArchive
     src = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .columns(GuestReview.guest_id, GuestReview.title, GuestReview.score)
         .where(GuestReview.score >= Decimal("80.00"))
     )
     async with pool.trace() as tr_ins:
         inserted = await pool.all(
-            pg.insert(GuestReviewArchive)
+            pgd.insert(GuestReviewArchive)
             .from_select(
                 src,
                 columns=(
@@ -210,11 +210,11 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
     # 2. UPDATE ... FROM on canonical GuestReview (flag featured reviews)
     async with pool.trace() as tr_upd:
         boosted = await pool.all(
-            pg.update(GuestReview)
+            pgd.update(GuestReview)
             .from_(Guest)
             .set(featured=True, score=GuestReview.score + Decimal("5.00"))
             .where(
-                pg.and_(
+                pgd.and_(
                     GuestReview.guest_id == Guest.guest_id,
                     Guest.peanut_points >= 200,
                 )
@@ -224,12 +224,12 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
     assert tr_upd.rtts == 1
 
     # 3. Writable CTE: DELETE ... USING ... RETURNING -> INSERT ... SELECT in 1 RTT.
-    purged = pg.cte(
+    purged = pgd.cte(
         "purged",
-        pg.delete(GuestReview)
+        pgd.delete(GuestReview)
         .using(Guest)
         .where(
-            pg.and_(
+            pgd.and_(
                 GuestReview.guest_id == Guest.guest_id,
                 GuestReview.score >= Decimal("90.00"),
             )
@@ -237,16 +237,16 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
         .returning(GuestReview.title, GuestReview.score),
     )
     first_guest = await pool.one(
-        pg.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc()).limit(1)
+        pgd.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc()).limit(1)
     )
     async with pool.trace() as tr_wcte:
         archived = await pool.all(
-            pg.with_(
+            pgd.with_(
                 purged,
-                query=pg.insert(GuestReviewArchive)
+                query=pgd.insert(GuestReviewArchive)
                 .from_select(
-                    pg.select(purged).columns(
-                        pg.lit(first_guest[0]),
+                    pgd.select(purged).columns(
+                        pgd.lit(first_guest[0]),
                         purged[GuestReview.title],
                         purged[GuestReview.score],
                     ),
@@ -272,16 +272,16 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
 
 ## 6. Deferrable Foreign Keys (`DEFERRABLE INITIALLY DEFERRED`)
 
-When two rows reference each other (or a self-referencing pair swaps pointers), declare `pg.ForeignKey(..., defer=pg.enums.DeferMode.DEFERRED)` so PostgreSQL validates the constraint at `COMMIT` rather than per statement:
+When two rows reference each other (or a self-referencing pair swaps pointers), declare `pgd.ForeignKey(..., defer=pgd.enums.DeferMode.DEFERRED)` so PostgreSQL validates the constraint at `COMMIT` rather than per statement:
 
 <!-- dorm:code fts_jsonpath_and_dml#deferrable_foreign_keys -->
 ```python title="examples/fts_jsonpath_and_dml.py · deferrable_foreign_keys" hl_lines="21"
-async def deferrable_foreign_keys(pool: pg.Pool) -> None:
+async def deferrable_foreign_keys(pool: pgd.Pool) -> None:
     # Self-referencing Region pair inserted in a single transaction: INITIALLY DEFERRED
     # validates the circular FK at COMMIT rather than per-statement.
     async with pool.transaction() as tx:
         await tx.execute(
-            pg.insert_many(
+            pgd.insert_many(
                 Region,
                 [
                     Region(region_id=100, code="ALPHA", name="Alpha Ring", parent_region_id=200),
@@ -290,7 +290,7 @@ async def deferrable_foreign_keys(pool: pg.Pool) -> None:
             )
         )
     pairs = await pool.all(
-        pg.select(Region)
+        pgd.select(Region)
         .columns(Region.code, Region.parent_region_id)
         .where((Region.region_id == 100) | (Region.region_id == 200))
         .order_by(Region.region_id.asc())

@@ -3,7 +3,7 @@
 import asyncio
 from datetime import date
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import (
     ACT2_TABLES,
@@ -18,75 +18,75 @@ from schema import (
 SCHEMA = "ex_cookbook_optimistic_concurrency_and_algebra"
 
 
-async def allocate_note_with_xmin_lock(pool: pg.Pool, note_id: int) -> None:
+async def allocate_note_with_xmin_lock(pool: pgd.Pool, note_id: int) -> None:
     # Load the shift handover note together with its PostgreSQL system xmin version.
     note = await pool.one(
-        pg.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note_id)
+        pgd.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note_id)
     )
     (_, initial_xmin) = await pool.one(
-        pg.select(FrontDeskNote)
-        .columns(FrontDeskNote.front_desk_note_id, pg.xmin(FrontDeskNote))
+        pgd.select(FrontDeskNote)
+        .columns(FrontDeskNote.front_desk_note_id, pgd.xmin(FrontDeskNote))
         .where(FrontDeskNote.front_desk_note_id == note_id)
     )
     assert note.xmin == initial_xmin
 
     # Clerk A saves an updated note; pgdorm injects WHERE xmin = $old_xmin automatically.
     updated = await pool.update_versioned(
-        note, pg.Patch(FrontDeskNote, message="Allocated 101 to Jumbo; 102 ready for check-in")
+        note, pgd.Patch(FrontDeskNote, message="Allocated 101 to Jumbo; 102 ready for check-in")
     )
     print(f"clerk A saved: {updated.message!r} (xmin advanced={updated.xmin != initial_xmin})")
     # => clerk A saved: 'Allocated 101 to Jumbo; 102 ready for check-in' (xmin advanced=True)
 
     # Clerk B tries to save using the stale snapshot and is stopped by OptimisticLockError.
     try:
-        await pool.update_versioned(note, pg.Patch(FrontDeskNote, message="Stale overwrite"))
-    except pg.OptimisticLockError:
+        await pool.update_versioned(note, pgd.Patch(FrontDeskNote, message="Stale overwrite"))
+    except pgd.OptimisticLockError:
         print("clerk B blocked: OptimisticLockError (stale xmin)")
         # => clerk B blocked: OptimisticLockError (stale xmin)
 
 
-async def screen_rooms_with_set_algebra(pool: pg.Pool) -> None:
+async def screen_rooms_with_set_algebra(pool: pgd.Pool) -> None:
     # Build correlated EXISTS / NOT EXISTS predicates and IN / NOT IN subqueries in one pipeline.
     assigned_corr = (
-        pg.select(RoomAssignment).columns(pg.lit(1)).where(RoomAssignment.room_id == Room.room_id)
+        pgd.select(RoomAssignment).columns(pgd.lit(1)).where(RoomAssignment.room_id == Room.room_id)
     )
     confirmed_room_ids = (
-        pg.select(RoomAssignment)
+        pgd.select(RoomAssignment)
         .join(Booking, require_using=True)
         .columns(RoomAssignment.room_id)
         .where(Booking.booking_status_type_id == BookingStatus.CONFIRMED)
     )
-    heavy_rooms = pg.select(Room).columns(Room.number).where(Room.max_weight_kg >= 8000)
-    ground_rooms = pg.select(Room).columns(Room.number).where(Room.floor == 1)
+    heavy_rooms = pgd.select(Room).columns(Room.number).where(Room.max_weight_kg >= 8000)
+    ground_rooms = pgd.select(Room).columns(Room.number).where(Room.floor == 1)
 
     # Execute all six set-algebra queries in a single 1-RTT pipeline.
     async with pool.trace() as tr, pool.pipeline() as pipe:
         h_busy = pipe.add(
-            pg.select(Room)
+            pgd.select(Room)
             .columns(Room.number)
-            .where(pg.exists(assigned_corr))
+            .where(pgd.exists(assigned_corr))
             .order_by(Room.number.asc())
         )
         h_free = pipe.add(
-            pg.select(Room)
+            pgd.select(Room)
             .columns(Room.number)
-            .where(pg.not_exists(assigned_corr))
+            .where(pgd.not_exists(assigned_corr))
             .order_by(Room.number.asc())
         )
         h_confirmed = pipe.add(
-            pg.select(Room)
+            pgd.select(Room)
             .columns(Room.number)
-            .where(pg.in_subquery(Room.room_id, confirmed_room_ids))
+            .where(pgd.in_subquery(Room.room_id, confirmed_room_ids))
             .order_by(Room.number.asc())
         )
         h_unconfirmed = pipe.add(
-            pg.select(Room)
+            pgd.select(Room)
             .columns(Room.number)
-            .where(pg.not_in_subquery(Room.room_id, confirmed_room_ids))
+            .where(pgd.not_in_subquery(Room.room_id, confirmed_room_ids))
             .order_by(Room.number.asc())
         )
-        h_union = pipe.add(pg.union(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
-        h_intersect = pipe.add(pg.intersect(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
+        h_union = pipe.add(pgd.union(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
+        h_intersect = pipe.add(pgd.intersect(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
 
     assert tr.rtts == 1
     print(f"set algebra ({tr.rtts} RTT):")
@@ -105,36 +105,36 @@ async def screen_rooms_with_set_algebra(pool: pg.Pool) -> None:
 
     # Bag-preserving multiset combinators (INTERSECT ALL / EXCEPT ALL).
     inter_all = await pool.all(
-        pg.intersect_all(heavy_rooms, ground_rooms).order_by(Room.number.asc())
+        pgd.intersect_all(heavy_rooms, ground_rooms).order_by(Room.number.asc())
     )
-    exc_all = await pool.all(pg.except_all(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
+    exc_all = await pool.all(pgd.except_all(heavy_rooms, ground_rooms).order_by(Room.number.asc()))
     assert [r[0] for r in inter_all] == ["104"]
     assert [r[0] for r in exc_all] == ["204", "304"]
 
 
-async def summarize_and_rank_fleet(pool: pg.Pool) -> None:
+async def summarize_and_rank_fleet(pool: pgd.Pool) -> None:
     # Pipeline fleet boolean/numeric aggregates with ranked window bounds in 1 RTT.
-    agg_q = pg.select(Room).columns(
-        pg.bool_and(Room.out_of_service.is_false()).alias("all_in_service"),
-        pg.bool_or(Room.max_weight_kg >= 8000).alias("has_heavy_duty"),
-        pg.min(Room.max_weight_kg).alias("min_kg"),
-        pg.max(Room.max_weight_kg).alias("max_kg"),
-        pg.avg(Room.max_weight_kg).alias("avg_kg"),
+    agg_q = pgd.select(Room).columns(
+        pgd.bool_and(Room.out_of_service.is_false()).alias("all_in_service"),
+        pgd.bool_or(Room.max_weight_kg >= 8000).alias("has_heavy_duty"),
+        pgd.min(Room.max_weight_kg).alias("min_kg"),
+        pgd.max(Room.max_weight_kg).alias("max_kg"),
+        pgd.avg(Room.max_weight_kg).alias("avg_kg"),
     )
-    full_frame = pg.rows_between(
-        pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
-        pg.enums.FrameBoundKind.UNBOUNDED_FOLLOWING,
+    full_frame = pgd.rows_between(
+        pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
+        pgd.enums.FrameBoundKind.UNBOUNDED_FOLLOWING,
     )
     rank_q = (
-        pg.select(Room)
+        pgd.select(Room)
         .columns(
             Room.number,
             Room.max_weight_kg,
-            pg.rank().over(order_by=[Room.max_weight_kg.desc()]).alias("wt_rank"),
-            pg.first_value(Room.number)
+            pgd.rank().over(order_by=[Room.max_weight_kg.desc()]).alias("wt_rank"),
+            pgd.first_value(Room.number)
             .over(order_by=[Room.max_weight_kg.desc(), Room.number.asc()], frame=full_frame)
             .alias("heaviest_room"),
-            pg.last_value(Room.number)
+            pgd.last_value(Room.number)
             .over(order_by=[Room.max_weight_kg.desc(), Room.number.asc()], frame=full_frame)
             .alias("lightest_room"),
         )
@@ -159,31 +159,31 @@ async def summarize_and_rank_fleet(pool: pg.Pool) -> None:
         # =>   rank=1 room=304 (9000kg) range=104..301
 
 
-async def setup(pool: pg.Pool) -> int:
+async def setup(pool: pgd.Pool) -> int:
     await pool.create_all(*ACT2_TABLES)
     lisbon, rooms, guests = await seed_lisbon_dorm(pool)
     booking = await pool.one(
-        pg.insert(Booking)
+        pgd.insert(Booking)
         .values(
             Booking(
                 dormitory_id=lisbon.dormitory_id,
                 primary_guest_id=guests[0].guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
-                stay=pg.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 5)),
+                stay=pgd.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 5)),
                 reference_code="LIS-ALLOC-01",
             )
         )
         .returning(Booking)
     )
     await pool.execute(
-        pg.insert(RoomAssignment).values(
+        pgd.insert(RoomAssignment).values(
             RoomAssignment(
                 room_id=rooms[0].room_id, stay=booking.stay, booking_id=booking.booking_id
             )
         )
     )
     note = await pool.one(
-        pg.insert(FrontDeskNote)
+        pgd.insert(FrontDeskNote)
         .values(
             FrontDeskNote(
                 dormitory_id=lisbon.dormitory_id,
@@ -196,14 +196,14 @@ async def setup(pool: pg.Pool) -> int:
     return note.front_desk_note_id
 
 
-async def run(pool: pg.Pool, note_id: int) -> None:
+async def run(pool: pgd.Pool, note_id: int) -> None:
     await allocate_note_with_xmin_lock(pool, note_id)
     await screen_rooms_with_set_algebra(pool)
     await summarize_and_rank_fleet(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

@@ -2,8 +2,8 @@
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Region
 
@@ -15,7 +15,7 @@ async def test_on_conflict_do_select_rejected_before_wire_on_pg18(pg_db: TestDB)
     assert not pg_db.is_pg19
     await pg_db.create_all(Region)
     stmt = (
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="EU", name="Europe"))
         .on_conflict_do_select(Region.code)
         .returning(Region)
@@ -29,8 +29,8 @@ async def test_repack_table_rejected_before_wire_on_pg18(pg_db: TestDB) -> None:
     assert not pg_db.is_pg19
     await pg_db.create_all(Region)
     with pytest.raises(RuntimeError, match="PostgreSQL 19"):
-        await pgm.apply_ddl(
+        await pgdm.apply_ddl(
             pg_db,
-            pgm.RepackTable(table=Region, concurrently=True, analyze=True),
+            pgdm.RepackTable(table=Region, concurrently=True, analyze=True),
             schema="core",
         )

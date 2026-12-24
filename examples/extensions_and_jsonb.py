@@ -9,8 +9,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.typing as pgt
 from schema import DATABASE_URL
 
@@ -18,13 +18,13 @@ SCHEMA = "ext_jsonb"
 LEGACY_SCHEMA = "ext_legacy"
 
 # Declare extension dependencies, custom index access methods, and typed infix operators.
-PG_TRGM = pg.Extension("pg_trgm")
-BTREE_GIST = pg.Extension("btree_gist")
-TIMESCALEDB = pg.Extension("timescaledb")
+PG_TRGM = pgd.Extension("pg_trgm")
+BTREE_GIST = pgd.Extension("btree_gist")
+TIMESCALEDB = pgd.Extension("timescaledb")
 
-GIN_AM = pg.IndexAccessMethod("gin")
-TRGM_SIMILAR = pg.InfixOp("%>", returns=bool, extension=PG_TRGM)
-TRGM_DIST = pg.InfixOp("<->", returns=float, extension=PG_TRGM)
+GIN_AM = pgd.IndexAccessMethod("gin")
+TRGM_SIMILAR = pgd.InfixOp("%>", returns=bool, extension=PG_TRGM)
+TRGM_DIST = pgd.InfixOp("<->", returns=float, extension=PG_TRGM)
 
 
 class ComfortPrefsV1(BaseModel):
@@ -43,91 +43,91 @@ class ComfortPrefsV2(BaseModel):
 type ComfortPrefs = Annotated[ComfortPrefsV1 | ComfortPrefsV2, Field(discriminator="version")]
 
 
-class GuestPreference(pg.Table, schema=SCHEMA):
-    guest_preference_id: pg.Col[int] = pg.pk()
-    guest_handle: pg.Col[str] = pg.col(unique=True)
-    bio: pg.Col[str]
-    is_active: pg.Col[bool] = pg.col(default=True)
-    prefs: pg.Col[ComfortPrefs] = pg.jsonb(index=True)
+class GuestPreference(pgd.Table, schema=SCHEMA):
+    guest_preference_id: pgd.Col[int] = pgd.pk()
+    guest_handle: pgd.Col[str] = pgd.col(unique=True)
+    bio: pgd.Col[str]
+    is_active: pgd.Col[bool] = pgd.col(default=True)
+    prefs: pgd.Col[ComfortPrefs] = pgd.jsonb(index=True)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
         return (
-            pg.Index(
-                pg.Index.col(cls.bio, opclass="gin_trgm_ops"),
+            pgd.Index(
+                pgd.Index.col(cls.bio, opclass="gin_trgm_ops"),
                 using=GIN_AM,
                 with_={"fastupdate": False},
             ),
         )
 
 
-class CabanaWindow(pg.Table, schema=SCHEMA):
-    cabana_window_id: pg.Col[int] = pg.pk()
-    cabana_code: pg.Col[str]
-    during: pg.Col[pg.Range[date]]
-    location: pg.Col[pg.Point | None] = pg.col(default=None)
-    bounds: pg.Col[pg.Box | None] = pg.col(default=None)
+class CabanaWindow(pgd.Table, schema=SCHEMA):
+    cabana_window_id: pgd.Col[int] = pgd.pk()
+    cabana_code: pgd.Col[str]
+    during: pgd.Col[pgd.Range[date]]
+    location: pgd.Col[pgd.Point | None] = pgd.col(default=None)
+    bounds: pgd.Col[pgd.Box | None] = pgd.col(default=None)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalUnique(cls.cabana_code, cls.during),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.TemporalUnique(cls.cabana_code, cls.during),)
 
 
-class CabanaHold(pg.Table, schema=SCHEMA):
-    cabana_hold_id: pg.Col[int] = pg.pk()
-    cabana_code: pg.Col[str]
-    during: pg.Col[pg.Range[date]]
-    confirmed: pg.Col[bool] = pg.col(default=True)
+class CabanaHold(pgd.Table, schema=SCHEMA):
+    cabana_hold_id: pgd.Col[int] = pgd.pk()
+    cabana_code: pgd.Col[str]
+    during: pgd.Col[pgd.Range[date]]
+    confirmed: pgd.Col[bool] = pgd.col(default=True)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
         return (
-            pg.TemporalForeignKey(
+            pgd.TemporalForeignKey(
                 (cls.cabana_code, cls.during),
                 (CabanaWindow.cabana_code, CabanaWindow.during),
-                on_delete=pg.enums.OnDelete.NO_ACTION,
+                on_delete=pgd.enums.OnDelete.NO_ACTION,
             ),
-            pg.Exclude(
+            pgd.Exclude(
                 (cls.cabana_code, "="),
                 (cls.during, "&&"),
-                using=pg.enums.IndexMethod.GIST,
+                using=pgd.enums.IndexMethod.GIST,
                 where=cls.confirmed,
             ),
         )
 
 
-class TelemetryReading(pg.Table, schema=SCHEMA):
-    telemetry_reading_id: pg.Col[int] = pg.pk()
-    recorded_at: pg.Col[datetime] = pg.partition_key()
-    celsius: pg.Col[float]
+class TelemetryReading(pgd.Table, schema=SCHEMA):
+    telemetry_reading_id: pgd.Col[int] = pgd.pk()
+    recorded_at: pgd.Col[datetime] = pgd.partition_key()
+    celsius: pgd.Col[float]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.ExternalPartition(TIMESCALEDB, cls.recorded_at),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.ExternalPartition(TIMESCALEDB, cls.recorded_at),)
 
 
-class LegacyCustomer(pg.Table, schema=LEGACY_SCHEMA, read_only=True):
-    legacy_customer_id: pg.Col[int] = pg.pk()
-    email: pg.Col[str]
+class LegacyCustomer(pgd.Table, schema=LEGACY_SCHEMA, read_only=True):
+    legacy_customer_id: pgd.Col[int] = pgd.pk()
+    email: pgd.Col[str]
 
 
-class ExternalOrder(pg.Table, schema=SCHEMA):
-    external_order_id: pg.Col[int] = pg.pk()
-    order_uuid: pg.Col[UUID] = pg.public_id(version=7, server_managed=False, default=pg.UNSET)
-    legacy_customer_id: pg.Col[int] = pg.logical_fk(
+class ExternalOrder(pgd.Table, schema=SCHEMA):
+    external_order_id: pgd.Col[int] = pgd.pk()
+    order_uuid: pgd.Col[UUID] = pgd.public_id(version=7, server_managed=False, default=pgd.UNSET)
+    legacy_customer_id: pgd.Col[int] = pgd.logical_fk(
         LegacyCustomer.legacy_customer_id, immutable=True
     )
-    origin_code: pg.Col[str] = pg.col(immutable=True)
-    delta_cents: pg.Col[int]
-    notes: pg.Col[str] = pg.col(default=pg.ServerDefault(sql="'initial'"))
+    origin_code: pgd.Col[str] = pgd.col(immutable=True)
+    delta_cents: pgd.Col[int]
+    notes: pgd.Col[str] = pgd.col(default=pgd.ServerDefault(sql="'initial'"))
 
 
-class StageNodeRoot(pg.Table, temp=pg.enums.OnCommit.DROP):
-    node_id: pg.Col[int] = pg.pk()
-    root_id: pg.Col[int] = pg.col()
+class StageNodeRoot(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+    node_id: pgd.Col[int] = pgd.pk()
+    root_id: pgd.Col[int] = pgd.col()
 
 
-EXT_REGISTRY = pg.Registry(
+EXT_REGISTRY = pgd.Registry(
     GuestPreference,
     CabanaWindow,
     CabanaHold,
@@ -136,10 +136,10 @@ EXT_REGISTRY = pg.Registry(
 )
 
 
-async def typed_jsonb_evolution(pool: pg.Pool) -> None:
+async def typed_jsonb_evolution(pool: pgd.Pool) -> None:
     # Hydrate discriminated-union JSONB rows and filter with typed JSONB operators.
     rows = await pool.all(
-        pg.select(GuestPreference)
+        pgd.select(GuestPreference)
         .where(
             GuestPreference.is_active
             & GuestPreference.prefs.json_contains({"quiet_hours": True})
@@ -152,7 +152,7 @@ async def typed_jsonb_evolution(pool: pg.Pool) -> None:
     # => jsonb rows=[('bram', 'ComfortPrefsV2', 'cedar'), ('jumbo', 'ComfortPrefsV1', 'feather')]
 
     v2_handles = await pool.scalars(
-        pg.select(GuestPreference)
+        pgd.select(GuestPreference)
         .columns(GuestPreference.guest_handle)
         .where(
             GuestPreference.prefs.json_has_all_keys(["pillow", "ambient_temp_c"])
@@ -163,16 +163,16 @@ async def typed_jsonb_evolution(pool: pg.Pool) -> None:
     # => v2 handles=['bram']
 
 
-async def extension_toolkit_and_srfs(pool: pg.Pool) -> None:
+async def extension_toolkit_and_srfs(pool: pgd.Pool) -> None:
     # Run custom infix extension operators, ts_headline with RegConfig, and set-returning functions.
-    fts_cfg: pg.RegConfig = "english"
+    fts_cfg: pgd.RegConfig = "english"
     ranked = await pool.all(
-        pg.select(GuestPreference)
+        pgd.select(GuestPreference)
         .columns(
             GuestPreference.guest_handle,
-            pg.ts_headline(
+            pgd.ts_headline(
                 GuestPreference.bio,
-                pg.plainto_tsquery("savanna", config=fts_cfg),
+                pgd.plainto_tsquery("savanna", config=fts_cfg),
                 config=fts_cfg,
             ).alias("snippet"),
         )
@@ -182,61 +182,61 @@ async def extension_toolkit_and_srfs(pool: pg.Pool) -> None:
     print(f"trgm+headline={[(r[0], r[1]) for r in ranked]}")
     # => trgm+headline=[('jumbo', 'Loves quiet <b>savanna</b> mornings')]
 
-    series_q: pgt.FuncSelect[pgt.ResultRow] = pg.select_from_func(
-        pg.func("generate_series", pg.lit(1, pg_type=pg.Int4), pg.lit(3, pg_type=pg.Int4)),
+    series_q: pgt.FuncSelect[pgt.ResultRow] = pgd.select_from_func(
+        pgd.func("generate_series", pgd.lit(1, pg_type=pgd.Int4), pgd.lit(3, pg_type=pgd.Int4)),
         alias="gs",
     )
     nums = await pool.scalars(series_q.columns(series_q.col("gs", int)))
-    tags_q = pg.select_from_func(
-        pg.func("unnest", pg.lit(["quiet", "ramp"], pg_type=list[str])),
+    tags_q = pgd.select_from_func(
+        pgd.func("unnest", pgd.lit(["quiet", "ramp"], pg_type=list[str])),
         alias="tag",
     )
     tags = await pool.scalars(tags_q.columns(tags_q.col("tag", str)))
     print(f"srfs nums={nums} tags={tags}")
     # => srfs nums=[1, 2, 3] tags=['quiet', 'ramp']
 
-    ext_snap = pgm.snapshot_from_tables(TelemetryReading, schema=SCHEMA)
+    ext_snap = pgdm.snapshot_from_tables(TelemetryReading, schema=SCHEMA)
     print(f"external partition extensions={ext_snap.extensions}")
     # => external partition extensions=('timescaledb',)
 
 
-async def temporal_fk_and_exclude(pool: pg.Pool) -> None:
+async def temporal_fk_and_exclude(pool: pgd.Pool) -> None:
     # Enforce temporal PERIOD foreign keys and partial EXCLUDE constraints in PostgreSQL.
     try:
         await pool.execute(
-            pg.insert(CabanaHold).values(
+            pgd.insert(CabanaHold).values(
                 CabanaHold(
                     cabana_code="CAB-1",
-                    during=pg.Range(date(2026, 7, 3), date(2026, 7, 6)),
+                    during=pgd.Range(date(2026, 7, 3), date(2026, 7, 6)),
                     confirmed=True,
                 )
             )
         )
-    except pg.ExclusionViolationError as exc:
+    except pgd.ExclusionViolationError as exc:
         print(f"overlap blocked: sqlstate={exc.sqlstate}")
         # => overlap blocked: sqlstate=23P01
 
     try:
         await pool.execute(
-            pg.insert(CabanaHold).values(
+            pgd.insert(CabanaHold).values(
                 CabanaHold(
                     cabana_code="CAB-1",
-                    during=pg.Range(date(2026, 8, 1), date(2026, 8, 4)),
+                    during=pgd.Range(date(2026, 8, 1), date(2026, 8, 4)),
                     confirmed=True,
                 )
             )
         )
-    except pg.ForeignKeyViolationError as exc:
+    except pgd.ForeignKeyViolationError as exc:
         print(f"outside window blocked: sqlstate={exc.sqlstate}")
         # => outside window blocked: sqlstate=23503
 
     # Introspect ExcludeSnapshot from live pg_catalog and compile AddExclude DDL cleanly.
-    live = await pgm.introspect_schema(pool, SCHEMA)
+    live = await pgdm.introspect_schema(pool, SCHEMA)
     hold_snap = live.tables["cabana_hold"]
     assert hold_snap.foreign_keys[0].period is True
     ex = hold_snap.excludes[0]
-    assert isinstance(ex, pgm.ExcludeSnapshot)
-    ex_plan = pgm.compile_plan((pgm.AddExclude(table="cabana_hold", exclude=ex),), schema=SCHEMA)
+    assert isinstance(ex, pgdm.ExcludeSnapshot)
+    ex_plan = pgdm.compile_plan((pgdm.AddExclude(table="cabana_hold", exclude=ex),), schema=SCHEMA)
     print(
         f"introspected period_fk={hold_snap.foreign_keys[0].period} "
         f"exclude_using={ex.using} ddl_steps={len(ex_plan.steps)}"
@@ -244,30 +244,30 @@ async def temporal_fk_and_exclude(pool: pg.Pool) -> None:
     # => introspected period_fk=True exclude_using=gist ddl_steps=1
 
 
-async def dual_pool_retry_and_tx_explain(pool: pg.Pool) -> None:
+async def dual_pool_retry_and_tx_explain(pool: pgd.Pool) -> None:
     # Inspect tx.explain() inside a transaction, run RetryPolicy, and verify DualPool routing.
     async with pool.transaction() as tx:
-        plan = await tx.explain(pg.select(GuestPreference).where(GuestPreference.is_active))
+        plan = await tx.explain(pgd.select(GuestPreference).where(GuestPreference.is_active))
     print(f"tx.explain ok={bool(plan.node_types)}")
     # => tx.explain ok=True
 
-    async def _count_active(tx: pg.Transaction) -> int:
+    async def _count_active(tx: pgd.Transaction) -> int:
         val = await tx.scalar(
-            pg.select(GuestPreference).columns(pg.count()).where(GuestPreference.is_active)
+            pgd.select(GuestPreference).columns(pgd.count()).where(GuestPreference.is_active)
         )
         return int(val or 0)
 
     active = await pool.retry_transaction(
         _count_active,
-        options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE),
-        retry=pg.RetryPolicy(max_attempts=3),
+        options=pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE),
+        retry=pgd.RetryPolicy(max_attempts=3),
     )
 
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
-    async with await pg.DualPool.connect(dsn, dsn) as dual:
+    async with await pgd.DualPool.connect(dsn, dsn) as dual:
         stats: pgt.DualPoolStats = dual.stats()
         count_via_tx = await dual.scalar(
-            pg.select(GuestPreference).columns(pg.count()).where(GuestPreference.is_active)
+            pgd.select(GuestPreference).columns(pgd.count()).where(GuestPreference.is_active)
         )
         print(
             f"dual ok={stats.tx.connections_open >= 1 and stats.direct.connections_open >= 1} "
@@ -276,12 +276,14 @@ async def dual_pool_retry_and_tx_explain(pool: pg.Pool) -> None:
         # => dual ok=True active=2 via_tx=2
 
 
-async def logical_fk_and_immutability(pool: pg.Pool) -> None:
+async def logical_fk_and_immutability(pool: pgd.Pool) -> None:
     # Join via pg.logical_fk, preserve client public_id UUIDs, keep immutable cols, and negate cols.
     client_uid = UUID("01900000-0000-7000-8000-000000000042")
-    customer = await pool.one(pg.select(LegacyCustomer).order_by(LegacyCustomer.legacy_customer_id))
+    customer = await pool.one(
+        pgd.select(LegacyCustomer).order_by(LegacyCustomer.legacy_customer_id)
+    )
     inserted = await pool.one(
-        pg.insert(ExternalOrder)
+        pgd.insert(ExternalOrder)
         .values(
             ExternalOrder(
                 order_uuid=client_uid,
@@ -295,14 +297,14 @@ async def logical_fk_and_immutability(pool: pg.Pool) -> None:
     )
     # Auto-resolved logical_fk join + unary negation (-col).
     joined_email, negated_delta = await pool.one(
-        pg.select(ExternalOrder)
+        pgd.select(ExternalOrder)
         .join(LegacyCustomer)
         .columns(LegacyCustomer.email, -ExternalOrder.delta_cents)
         .where(ExternalOrder.order_uuid == client_uid)
     )
     # Upsert(by_name=True) updates mutable `notes` while preserving immutable columns.
     upserted = await pool.one(
-        pg.insert(ExternalOrder)
+        pgd.insert(ExternalOrder)
         .values(
             ExternalOrder(
                 order_uuid=client_uid,
@@ -324,12 +326,12 @@ async def logical_fk_and_immutability(pool: pg.Pool) -> None:
     # => immutable origin=PORT-01 notes=amended
 
 
-async def keyed_fixpoint_and_alias_dml(pool: pg.Pool) -> None:
+async def keyed_fixpoint_and_alias_dml(pool: pgd.Pool) -> None:
     # Run pure-SQL USING KEY pointer-jumping in pg_temp via tx.iterate_keyed() + Table.alias() DML.
     def jump_step(state: type[StageNodeRoot]) -> pgt.Update[StageNodeRoot]:
         gp = state.alias("gp")
         return (
-            pg.update(state)
+            pgd.update(state)
             .from_(gp)
             .set(root_id=gp.root_id)
             .where((state.root_id == gp.node_id) & (gp.root_id != state.root_id))
@@ -338,7 +340,7 @@ async def keyed_fixpoint_and_alias_dml(pool: pg.Pool) -> None:
     async with pool.transaction() as tx:
         res = await tx.iterate_keyed(
             StageNodeRoot,
-            seed=pg.insert_many(
+            seed=pgd.insert_many(
                 StageNodeRoot,
                 [
                     StageNodeRoot(node_id=1, root_id=1),
@@ -351,7 +353,7 @@ async def keyed_fixpoint_and_alias_dml(pool: pg.Pool) -> None:
             step=jump_step,
         )
         roots = await tx.all(
-            pg.select(StageNodeRoot)
+            pgd.select(StageNodeRoot)
             .columns(StageNodeRoot.node_id, StageNodeRoot.root_id)
             .order_by(StageNodeRoot.node_id.asc())
         )
@@ -362,18 +364,20 @@ async def keyed_fixpoint_and_alias_dml(pool: pg.Pool) -> None:
     # => fixpoint rounds=3 updates=5 rows=5 roots=[(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)]
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(EXT_REGISTRY)
 
     # Seed the pre-existing external legacy table outside EXT_REGISTRY.
-    class LegacyCustomer(pg.Table, schema=LEGACY_SCHEMA):
-        legacy_customer_id: pg.Col[int] = pg.pk()
-        email: pg.Col[str]
+    class LegacyCustomer(pgd.Table, schema=LEGACY_SCHEMA):
+        legacy_customer_id: pgd.Col[int] = pgd.pk()
+        email: pgd.Col[str]
 
     await pool.create_all(LegacyCustomer)
-    await pool.execute(pg.insert(LegacyCustomer).values(LegacyCustomer(email="legacy@savanna.org")))
     await pool.execute(
-        pg.insert_many(
+        pgd.insert(LegacyCustomer).values(LegacyCustomer(email="legacy@savanna.org"))
+    )
+    await pool.execute(
+        pgd.insert_many(
             GuestPreference,
             [
                 GuestPreference(
@@ -390,31 +394,31 @@ async def setup(pool: pg.Pool) -> None:
         )
     )
     win = await pool.one(
-        pg.insert(CabanaWindow)
+        pgd.insert(CabanaWindow)
         .values(
             CabanaWindow(
                 cabana_code="CAB-1",
-                during=pg.Range(date(2026, 7, 1), date(2026, 7, 10)),
-                location=pg.Point(38.72, -9.14),
-                bounds=pg.Box(pg.Point(12.0, 6.0), pg.Point(0.0, 0.0)),
+                during=pgd.Range(date(2026, 7, 1), date(2026, 7, 10)),
+                location=pgd.Point(38.72, -9.14),
+                bounds=pgd.Box(pgd.Point(12.0, 6.0), pgd.Point(0.0, 0.0)),
             )
         )
         .returning(CabanaWindow)
     )
-    assert win.location == pg.Point(38.72, -9.14)
-    assert win.bounds == pg.Box.from_bounds(0.0, 0.0, 12.0, 6.0)
+    assert win.location == pgd.Point(38.72, -9.14)
+    assert win.bounds == pgd.Box.from_bounds(0.0, 0.0, 12.0, 6.0)
     await pool.execute(
-        pg.insert(CabanaHold).values(
+        pgd.insert(CabanaHold).values(
             CabanaHold(
                 cabana_code="CAB-1",
-                during=pg.Range(date(2026, 7, 2), date(2026, 7, 5)),
+                during=pgd.Range(date(2026, 7, 2), date(2026, 7, 5)),
                 confirmed=True,
             )
         )
     )
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await typed_jsonb_evolution(pool)
     await extension_toolkit_and_srfs(pool)
     await temporal_fk_and_exclude(pool)
@@ -424,7 +428,7 @@ async def run(pool: pg.Pool) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL)
+    pool = await pgd.Pool.connect(DATABASE_URL)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.drop_schema(LEGACY_SCHEMA, cascade=True)

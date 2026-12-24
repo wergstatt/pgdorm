@@ -35,18 +35,18 @@ Real production migrations fail in three classic ways: a long-running query bloc
 
 When `CREATE UNIQUE INDEX CONCURRENTLY` fails on duplicate data, PostgreSQL leaves a broken index marked `indisvalid = false` in `pg_index` (it still slows down writes while never serving reads). Likewise, a crash between `ADD CONSTRAINT ... NOT VALID` and `VALIDATE CONSTRAINT` leaves `convalidated = false`.
 
-`pgm.check_drift()` surfaces both, and `pgm.plan_migration()` automatically schedules `drop_index` + `validate_constraint`:
+`pgdm.check_drift()` surfaces both, and `pgdm.plan_migration()` automatically schedules `drop_index` + `validate_constraint`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#recover_invalid_index_and_constraint -->
 ```python title="examples/mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="19 32 34 39 46"
-async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
+async def recover_invalid_index_and_constraint(pool: pgd.Pool) -> None:
     # Simulate an interrupted CREATE UNIQUE INDEX CONCURRENTLY (leaves indisvalid = false).
     try:
-        await pgm.apply_ddl(
+        await pgdm.apply_ddl(
             pool,
-            pgm.CreateIndex(
+            pgdm.CreateIndex(
                 table="booking",
-                index=pgm.IndexSnapshot(
+                index=pgdm.IndexSnapshot(
                     name="idx_booking_guest_bad",
                     columns=("primary_guest_id",),
                     unique=True,
@@ -55,34 +55,34 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
             online=True,
             schema="desk",
         )
-    except pg.UniqueViolationError:
+    except pgd.UniqueViolationError:
         print("concurrent index failed on duplicate rows (left INVALID)")
         # => concurrent index failed on duplicate rows (left INVALID)
 
     # Simulate a crash right after step 0 of NOT NULL NOT VALID (leaves convalidated = false).
-    nn_plan = pgm.compile_plan(
-        [pgm.SetNotNull(table="guest", column="phone", constraint_name="guest_phone_not_null")],
+    nn_plan = pgdm.compile_plan(
+        [pgdm.SetNotNull(table="guest", column="phone", constraint_name="guest_phone_not_null")],
         schema="desk",
         online=True,
     )
-    await pgm.execute_step(pool, nn_plan.steps[0])
+    await pgdm.execute_step(pool, nn_plan.steps[0])
 
     # check_drift() detects BOTH broken catalog artifacts immediately!
-    drift = await pgm.check_drift(pool, tables=BASE_TABLES)
+    drift = await pgdm.check_drift(pool, tables=BASE_TABLES)
     print(f"invalid_indexes={drift.invalid_indexes}")
     # => invalid_indexes=(('desk.booking', 'idx_booking_guest_bad'),)
     print(f"unvalidated_constraints={drift.unvalidated_constraints}")
     # => unvalidated_constraints=(('desk.guest', 'guest_phone_not_null'),)
 
     # Plan + sync: pgdorm drops the invalid index and validates NOT NULL automatically!
-    plan = await pgm.plan_migration(pool, NOT_NULL_TABLES, title="recover")
+    plan = await pgdm.plan_migration(pool, NOT_NULL_TABLES, title="recover")
     print(f"recovery ops: {[op.op_kind for op in plan.ops]}")
     # => recovery ops: ['drop_index', 'validate_constraint']
 
-    await pgm.sync_schema(
-        pool, NOT_NULL_TABLES, title="recover", policy=pgm.MigrationPolicy(allow_drift=True)
+    await pgdm.sync_schema(
+        pool, NOT_NULL_TABLES, title="recover", policy=pgdm.MigrationPolicy(allow_drift=True)
     )
-    clean = await pgm.check_drift(pool, tables=NOT_NULL_TABLES)
+    clean = await pgdm.check_drift(pool, tables=NOT_NULL_TABLES)
     print(f"recovered in_sync={clean.in_sync} invalid={clean.invalid_indexes}")
     # => recovered in_sync=True invalid=()
 ```
@@ -90,24 +90,24 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 
 ## 2. PgBouncer-safe lease locks & expired-lease reclaim
 
-Behind Rocco's PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), session-scoped advisory locks (`pg_advisory_lock`) are forbidden because backend connections rotate after every transaction. `pgdorm.migrate` combines short transaction-scoped `pg_advisory_xact_lock` checks with a durable **lease row** (`status=RUNNING`, `locked_by`, `lease_expires_at`) inside `_pgdorm.migration_record`:
+Behind Rocco's PgBouncer (`pool_mode=pgd.enums.PoolMode.TRANSACTION`), session-scoped advisory locks (`pg_advisory_lock`) are forbidden because backend connections rotate after every transaction. `pgdorm.migrate` combines short transaction-scoped `pg_advisory_xact_lock` checks with a durable **lease row** (`status=RUNNING`, `locked_by`, `lease_expires_at`) inside `_pgdorm.migration_record`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#pgbouncer_lease_lock_and_reclaim -->
 ```python title="examples/mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="26 40"
-async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
-    (schema_name,) = await pool.one(pg.select_expr(pg.current_schema()))
+async def pgbouncer_lease_lock_and_reclaim(pool: pgd.Pool) -> None:
+    (schema_name,) = await pool.one(pgd.select_expr(pgd.current_schema()))
     assert isinstance(schema_name, str)
 
     # Another runner behind PgBouncer holds an active RUNNING lease in _pgdorm.migration_record.
-    lease_ver = pgm.new_migration_version()
+    lease_ver = pgdm.new_migration_version()
     await pool.execute(
-        pg.insert(pgm.MigrationRecord).values(
-            pgm.MigrationRecord(
+        pgd.insert(pgdm.MigrationRecord).values(
+            pgdm.MigrationRecord(
                 target_schema=schema_name,
                 version=lease_ver,
                 title="other_runner",
-                migration_mode_type_id=pgm.MigrationMode.SYNC,
-                migration_status_type_id=pgm.MigrationStatus.RUNNING,
+                migration_mode_type_id=pgdm.MigrationMode.SYNC,
+                migration_status_type_id=pgdm.MigrationStatus.RUNNING,
                 checksum=UUID(int=1),
                 locked_by="porto-pod-2:412",
                 lease_expires_at=datetime.now(UTC) + timedelta(minutes=5),
@@ -116,21 +116,21 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     )
 
     try:
-        await pgm.sync_schema(pool, WITH_NOTE_TABLES, title="contend")
-    except pgm.MigrationLockError:
+        await pgdm.sync_schema(pool, WITH_NOTE_TABLES, title="contend")
+    except pgdm.MigrationLockError:
         print("blocked by active PgBouncer-safe lease: MigrationLockError")
         # => blocked by active PgBouncer-safe lease: MigrationLockError
 
     # Once the crashed runner's lease expires, sync_schema reclaims it and completes cleanly!
     await pool.execute(
-        pg.update(pgm.MigrationRecord)
+        pgd.update(pgdm.MigrationRecord)
         .set(lease_expires_at=datetime.now(UTC) - timedelta(minutes=5))
         .where(
-            (pgm.MigrationRecord.target_schema == schema_name)
-            & (pgm.MigrationRecord.version == lease_ver)
+            (pgdm.MigrationRecord.target_schema == schema_name)
+            & (pgdm.MigrationRecord.version == lease_ver)
         )
     )
-    rec = await pgm.sync_schema(pool, WITH_NOTE_TABLES, title="add_confirmation_note")
+    rec = await pgdm.sync_schema(pool, WITH_NOTE_TABLES, title="add_confirmation_note")
     assert rec is not None
     print(f"lease reclaimed -> {rec.slug} status={rec.migration_status_type_id.name}")
     # => lease reclaimed -> <UTC_VER>_add_confirmation_note status=APPLIED
@@ -139,28 +139,28 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
 
 ## 3. Lock-timeout fast-fail, retries & per-step failure audit
 
-Every DDL transaction sets `SET LOCAL lock_timeout` and `SET LOCAL statement_timeout`. When a live query holds a conflicting lock, `sync_schema()` / `upgrade_schema()` aborts within `lock_timeout` (releasing its place in the lock queue so normal traffic flows!), sleeps `lock_retry_delay`, and retries up to `lock_retries` times before raising `pgm.MigrationLockError`:
+Every DDL transaction sets `SET LOCAL lock_timeout` and `SET LOCAL statement_timeout`. When a live query holds a conflicting lock, `sync_schema()` / `upgrade_schema()` aborts within `lock_timeout` (releasing its place in the lock queue so normal traffic flows!), sleeps `lock_retry_delay`, and retries up to `lock_retries` times before raising `pgdm.MigrationLockError`:
 
 <!-- dorm:test-code tests/integration/migrations/test_locks_and_recovery.py#test_lock_timeout_fast_fail_and_retry_recovery -->
 ```python title="tests/integration/migrations/test_locks_and_recovery.py · test_lock_timeout_fast_fail_and_retry_recovery"
 async def test_lock_timeout_fast_fail_and_retry_recovery(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
-    await pgm.sync_schema(pg_db, (Account,), title="init_account")
+    await pgdm.sync_schema(pg_db, (Account,), title="init_account")
 
-    blocker_pool = await pg.Pool.connect(
+    blocker_pool = await pgd.Pool.connect(
         pg_db.dsn, max_size=2, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
     )
     try:
         async with blocker_pool.transaction() as btx:
-            await btx.all(pg.select(Account))
-            with pytest.raises(pgm.MigrationLockError):
-                await pgm.sync_schema(
+            await btx.all(pgd.select(Account))
+            with pytest.raises(pgdm.MigrationLockError):
+                await pgdm.sync_schema(
                     pg_db,
                     (AccountV2,),
                     title="blocked",
-                    policy=pgm.MigrationPolicy(
-                        lock_policy=pgm.LockPolicy(
+                    policy=pgdm.MigrationPolicy(
+                        lock_policy=pgdm.LockPolicy(
                             lock_timeout="50ms",
                             lock_retries=2,
                             lock_retry_delay=0.01,
@@ -173,7 +173,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
 
         async def _brief_blocker() -> None:
             async with blocker_pool.transaction() as btx:
-                await btx.all(pg.select(Account))
+                await btx.all(pgd.select(Account))
                 gate.set()
                 await release.wait()
 
@@ -185,12 +185,12 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
             release.set()
 
         rel_task = asyncio.create_task(_release_soon())
-        rec = await pgm.sync_schema(
+        rec = await pgdm.sync_schema(
             pg_db,
             (AccountV2,),
             title="retried",
-            policy=pgm.MigrationPolicy(
-                lock_policy=pgm.LockPolicy(
+            policy=pgdm.MigrationPolicy(
+                lock_policy=pgdm.LockPolicy(
                     lock_timeout="50ms",
                     lock_retries=5,
                     lock_retry_delay=0.08,
@@ -199,7 +199,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
         )
         await asyncio.gather(task, rel_task)
         assert rec is not None
-        assert rec.migration_status_type_id is pgm.MigrationStatus.APPLIED
+        assert rec.migration_status_type_id is pgdm.MigrationStatus.APPLIED
     finally:
         await blocker_pool.close()
 ```
@@ -211,9 +211,9 @@ And if an autocommit step fails halfway through a multi-step `Migration`, `_pgdo
 ```python title="tests/integration/migrations/test_locks_and_recovery.py · test_partial_failure_step_audit_and_clean_retry"
 async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None:
     await pg_db.create_schema("core")
-    await pgm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
+    await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
     await pg_db.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Region,
             [
                 Region(code="R1", name="Dup"),
@@ -222,44 +222,44 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
         )
     )
 
-    fail_ver = pgm.new_migration_version()
-    m_fail = pgm.Migration(
+    fail_ver = pgdm.new_migration_version()
+    m_fail = pgdm.Migration(
         version=fail_ver,
         title="partial_fail",
         ops=(
-            pgm.AddColumn(
+            pgdm.AddColumn(
                 table="region",
-                column=pgm.ColumnSnapshot(name="good_col", pg_type="text", nullable=True),
+                column=pgdm.ColumnSnapshot(name="good_col", pg_type="text", nullable=True),
             ),
-            pgm.CreateIndex(
+            pgdm.CreateIndex(
                 table="region",
-                index=pgm.IndexSnapshot(name="idx_dup_fail", columns=("name",), unique=True),
+                index=pgdm.IndexSnapshot(name="idx_dup_fail", columns=("name",), unique=True),
             ),
         ),
     )
 
-    with pytest.raises(pg.PostgresError):
-        await pgm.upgrade_schema(pg_db, [m_fail], schema="core")
+    with pytest.raises(pgd.PostgresError):
+        await pgdm.upgrade_schema(pg_db, [m_fail], schema="core")
 
-    hist = await pgm.migration_history(pg_db, schema="core")
+    hist = await pgdm.migration_history(pg_db, schema="core")
     failed = hist[-1]
-    assert failed.migration_status_type_id is pgm.MigrationStatus.FAILED
+    assert failed.migration_status_type_id is pgdm.MigrationStatus.FAILED
     assert failed.error_detail is not None
-    steps = await pgm.migration_steps(pg_db, migration_record_id=failed.migration_record_id)
+    steps = await pgdm.migration_steps(pg_db, migration_record_id=failed.migration_record_id)
     assert len(steps) == 2
-    assert steps[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
-    assert steps[1].migration_status_type_id is pgm.MigrationStatus.FAILED
-    events = await pgm.migration_events(pg_db, migration_record_id=failed.migration_record_id)
-    assert any(e.migration_event_type_id is pgm.MigrationEventType.STEP_FAIL for e in events)
+    assert steps[0].migration_status_type_id is pgdm.MigrationStatus.APPLIED
+    assert steps[1].migration_status_type_id is pgdm.MigrationStatus.FAILED
+    events = await pgdm.migration_events(pg_db, migration_record_id=failed.migration_record_id)
+    assert any(e.migration_event_type_id is pgdm.MigrationEventType.STEP_FAIL for e in events)
 
-    m_fixed = pgm.Migration(
+    m_fixed = pgdm.Migration(
         version=fail_ver,
         title="partial_fail",
-        ops=(pgm.AnalyzeTable(table="region"),),
+        ops=(pgdm.AnalyzeTable(table="region"),),
     )
-    applied = await pgm.upgrade_schema(pg_db, [m_fixed], schema="core")
+    applied = await pgdm.upgrade_schema(pg_db, [m_fixed], schema="core")
     assert len(applied) == 1
-    assert applied[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
+    assert applied[0].migration_status_type_id is pgdm.MigrationStatus.APPLIED
 ```
 <!-- /dorm:test-code -->
 
@@ -506,7 +506,7 @@ ORDER BY booking_channel_type_id ASC;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Lower `lock_policy=pgm.LockPolicy(lease_seconds=30)` on `pgm.sync_schema()` or `pgm.upgrade_schema()` when running short-lived CI jobs so an interrupted runner releases its lease rapidly without manual SQL cleanup.
+> Lower `lock_policy=pgdm.LockPolicy(lease_seconds=30)` on `pgdm.sync_schema()` or `pgdm.upgrade_schema()` when running short-lived CI jobs so an interrupted runner releases its lease rapidly without manual SQL cleanup.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_locks_and_recovery.py`](../../tests/integration/migrations/test_locks_and_recovery.py) · [`tests/integration/migrations/test_pool_mode_roundtrip.py`](../../tests/integration/migrations/test_pool_mode_roundtrip.py) (live PostgreSQL test suites & snapshots)

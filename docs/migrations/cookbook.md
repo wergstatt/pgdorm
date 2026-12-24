@@ -22,9 +22,9 @@ pgdorm migration upgrade --dsn "$DATABASE_URL"
 
 Adding `NOT NULL` without a `DEFAULT` raises `add_not_null_without_default` (`BREAKING`). Split it into three safe steps:
 
-1. Add the column as nullable (`Col[str | None] = pg.col(default=None)`), render, and `upgrade`.
-2. Create a data backfill with `pgdorm migration new --title "backfill_phone_e164" --dir dorm/migrations` using `pgm.RunPython`.
-3. Change the column to `Col[str]` (non-null) and render — `pgdorm` emits `pgm.SetNotNull(...)` using `CHECK (...) NOT VALID` + `VALIDATE CONSTRAINT` (online `SHARE UPDATE EXCLUSIVE` scan).
+1. Add the column as nullable (`Col[str | None] = pgd.col(default=None)`), render, and `upgrade`.
+2. Create a data backfill with `pgdorm migration new --title "backfill_phone_e164" --dir dorm/migrations` using `pgdm.RunPython`.
+3. Change the column to `Col[str]` (non-null) and render — `pgdorm` emits `pgdm.SetNotNull(...)` using `CHECK (...) NOT VALID` + `VALIDATE CONSTRAINT` (online `SHARE UPDATE EXCLUSIVE` scan).
 
 ---
 
@@ -60,7 +60,7 @@ Narrowing a type triggers a table rewrite under `ACCESS EXCLUSIVE` (`BREAKING`).
 
 ## 6. Rename a column without data loss
 
-`pgdorm plan` detects potential renames and prints a hint. Pass `--rename` to `migration render` so `pgdorm` emits `pgm.RenameColumn(...)` instead of `DropColumn` + `AddColumn`:
+`pgdorm plan` detects potential renames and prints a hint. Pass `--rename` to `migration render` so `pgdorm` emits `pgdm.RenameColumn(...)` instead of `DropColumn` + `AddColumn`:
 
 ```bash
 pgdorm migration render --title "rename_guest_phone" \
@@ -72,7 +72,7 @@ pgdorm migration render --title "rename_guest_phone" \
 
 ## 7. Rename a table
 
-Pass `--rename-table old=new` to `pgdorm migration render` to emit `pgm.RenameTable(...)`:
+Pass `--rename-table old=new` to `pgdorm migration render` to emit `pgdm.RenameTable(...)`:
 
 ```bash
 pgdorm migration render --title "rename_dorm_note" \
@@ -95,19 +95,19 @@ pgdorm migration upgrade --allow-destructive --dsn "$DATABASE_URL"
 
 ## 9. Add an index online
 
-Declare `pg.Index(...)` in `__constraints__()` and render. `pgdorm` automatically emits `CREATE INDEX CONCURRENTLY` outside the transaction block (`LockMode.SHARE_UPDATE_EXCLUSIVE`).
+Declare `pgd.Index(...)` in `__constraints__()` and render. `pgdorm` automatically emits `CREATE INDEX CONCURRENTLY` outside the transaction block (`LockMode.SHARE_UPDATE_EXCLUSIVE`).
 
 ---
 
 ## 10. Add a foreign key to a populated table (`NOT VALID` → `VALIDATE`)
 
-Declare `pg.fk(...)` on the model and render. With `online=True` (the default on `MigrationApp`), `pgdorm` emits `ADD CONSTRAINT ... FOREIGN KEY ... NOT VALID` followed by `VALIDATE CONSTRAINT`, avoiding a full-table `ACCESS EXCLUSIVE` scan.
+Declare `pgd.fk(...)` on the model and render. With `online=True` (the default on `MigrationApp`), `pgdorm` emits `ADD CONSTRAINT ... FOREIGN KEY ... NOT VALID` followed by `VALIDATE CONSTRAINT`, avoiding a full-table `ACCESS EXCLUSIVE` scan.
 
 ---
 
 ## 11. Evolve a `TypeTable` lookup value
 
-Add or rename a member on the backing `IntEnum` (e.g. `RoomCategory.SUITE = 5`) and render. `pgdorm` emits `pgm.SyncTypeTable(...)` — pure DML at `LockMode.NONE` with zero `ALTER TYPE` locks.
+Add or rename a member on the backing `IntEnum` (e.g. `RoomCategory.SUITE = 5`) and render. `pgdorm` emits `pgdm.SyncTypeTable(...)` — pure DML at `LockMode.NONE` with zero `ALTER TYPE` locks.
 
 ---
 
@@ -119,7 +119,7 @@ Scaffold an empty migration skeleton without touching `models.py`:
 pgdorm migration new --title "backfill_guest_phones" --dir dorm/migrations
 ```
 
-Uncomment the `pgm.RunPython(name="backfill", fn=backfill)` stub and implement your idempotent batch update.
+Uncomment the `pgdm.RunPython(name="backfill", fn=backfill)` stub and implement your idempotent batch update.
 
 ---
 
@@ -147,7 +147,7 @@ async def test_starter_project_cli_end_to_end(
 
     migs_dir = work / "dorm" / "migrations"
     assert (
-        await pgm.run_cli(
+        await pgdm.run_cli(
             [
                 "migration",
                 "render",
@@ -173,15 +173,15 @@ async def test_starter_project_cli_end_to_end(
     import importlib
 
     db_mod = importlib.import_module("dorm.db")
-    app: pgm.MigrationApp = db_mod.APP
+    app: pgdm.MigrationApp = db_mod.APP
     assert len(app.migrations) == 1
-    await pgm.upgrade_schema(pg_db, app.migrations, schema=pg_db.schema, tables=app.tables)
-    report = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=app.tables)
+    await pgdm.upgrade_schema(pg_db, app.migrations, schema=pg_db.schema, tables=app.tables)
+    report = await pgdm.check_drift(pg_db, schema=pg_db.schema, tables=app.tables)
     assert report.in_sync
 
     # Live render with an unmatched --rename flag fails fast instead of silently dropping typos.
     with pytest.raises(ValueError, match=r"matched no Drop/Add pair.*guest\.phone=contact_phone"):
-        await pgm.run_cli(
+        await pgdm.run_cli(
             [
                 "migration",
                 "render",
@@ -199,14 +199,14 @@ async def test_starter_project_cli_end_to_end(
         )
 
     # Live render with a matching --rename flag rewrites Drop+Add into RenameColumn cleanly.
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.RenameColumn(table="region", old_name="name", new_name="legacy_name"),
+        pgdm.RenameColumn(table="region", old_name="name", new_name="legacy_name"),
         schema=pg_db.schema,
     )
     capsys.readouterr()
     assert (
-        await pgm.run_cli(
+        await pgdm.run_cli(
             [
                 "migration",
                 "render",
@@ -225,7 +225,7 @@ async def test_starter_project_cli_end_to_end(
         == 0
     )
     rendered_rename = capsys.readouterr().out
-    assert "pgm.RenameColumn(" in rendered_rename
+    assert "pgdm.RenameColumn(" in rendered_rename
     assert 'old_name="legacy_name"' in rendered_rename
     assert 'new_name="name"' in rendered_rename
 ```
@@ -245,9 +245,9 @@ pgdorm migration upgrade --dry-run --sql --dsn "$DATABASE_URL"
 
 ---
 
-## 15. Document tables and columns (`comment=` → `pgm.SetComment`)
+## 15. Document tables and columns (`comment=` → `pgdm.SetComment`)
 
-Attach `comment="..."` to `pg.Table`, `pg.TypeTable`, or any field specifier (`pg.col`, `pg.fk`, `pg.jsonb`, etc.). `pgdorm` introspects `pg_description`, includes comments in canonical snapshot hashes, and emits metadata-only `pgm.SetComment` operations (`COMMENT ON TABLE` / `COMMENT ON COLUMN`) automatically. Clearing a comment emits `IS NULL`; empty strings (`""`) are rejected at class definition time.
+Attach `comment="..."` to `pgd.Table`, `pgd.TypeTable`, or any field specifier (`pgd.col`, `pgd.fk`, `pgd.jsonb`, etc.). `pgdorm` introspects `pg_description`, includes comments in canonical snapshot hashes, and emits metadata-only `pgdm.SetComment` operations (`COMMENT ON TABLE` / `COMMENT ON COLUMN`) automatically. Clearing a comment emits `IS NULL`; empty strings (`""`) are rejected at class definition time.
 
 ---
 

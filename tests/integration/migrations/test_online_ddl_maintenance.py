@@ -2,8 +2,8 @@
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.integration.migrations.schema import Account
 from tests.test_support.dorm import (
@@ -19,32 +19,32 @@ from tests.test_support.dorm import (
 async def test_online_ddl_barriers_preserve_index_and_validate_before_renames(
     pg_db: TestDB,
 ) -> None:
-    await pgm.sync_schema(pg_db, (Account,), title="init_account_barriers")
-    mig = pgm.Migration(
+    await pgdm.sync_schema(pg_db, (Account,), title="init_account_barriers")
+    mig = pgdm.Migration(
         version="20261208_000001",
         title="index_and_check_then_rename",
         ops=(
-            pgm.CreateIndex(
+            pgdm.CreateIndex(
                 table="account",
-                index=pgm.IndexSnapshot(name="idx_account_full_name", columns=("full_name",)),
+                index=pgdm.IndexSnapshot(name="idx_account_full_name", columns=("full_name",)),
             ),
-            pgm.AddCheck(
+            pgdm.AddCheck(
                 table="account",
-                check=pgm.CheckSnapshot(
+                check=pgdm.CheckSnapshot(
                     name="ck_account_full_name_nonempty", expr_sql="length(full_name) > 0"
                 ),
             ),
-            pgm.RenameColumn(table="account", old_name="full_name", new_name="display_name"),
-            pgm.RenameTable(old_name="account", new_name="member_account"),
+            pgdm.RenameColumn(table="account", old_name="full_name", new_name="display_name"),
+            pgdm.RenameTable(old_name="account", new_name="member_account"),
         ),
     )
-    applied = await pgm.upgrade_schema(
+    applied = await pgdm.upgrade_schema(
         pg_db,
         [mig],
-        policy=pgm.MigrationPolicy(online=True, allow_breaking=True),
+        policy=pgdm.MigrationPolicy(online=True, allow_breaking=True),
     )
     assert len(applied) == 1
-    snap = await pgm.introspect_schema(pg_db, pg_db.schema)
+    snap = await pgdm.introspect_schema(pg_db, pg_db.schema)
     assert "member_account" in snap.tables
     tbl = snap.tables["member_account"]
     assert "display_name" in tbl.column_map()
@@ -55,31 +55,33 @@ async def test_online_ddl_barriers_preserve_index_and_validate_before_renames(
 async def test_rename_override_with_dependent_index_executes_in_order(pg_db: TestDB) -> None:
     from pgdorm.migrate._plan import apply_rename_overrides
 
-    await pgm.sync_schema(pg_db, (Account,), title="init_account_rename_override")
-    cur = await pgm.introspect_schema(pg_db, pg_db.schema)
+    await pgdm.sync_schema(pg_db, (Account,), title="init_account_rename_override")
+    cur = await pgdm.introspect_schema(pg_db, pg_db.schema)
     ops = apply_rename_overrides(
         (
-            pgm.DropColumn(table="account", column="full_name"),
-            pgm.AddColumn(
+            pgdm.DropColumn(table="account", column="full_name"),
+            pgdm.AddColumn(
                 table="account",
-                column=pgm.ColumnSnapshot(name="display_name", pg_type="text", nullable=False),
+                column=pgdm.ColumnSnapshot(name="display_name", pg_type="text", nullable=False),
             ),
-            pgm.CreateIndex(
+            pgdm.CreateIndex(
                 table="account",
-                index=pgm.IndexSnapshot(name="idx_account_display_name", columns=("display_name",)),
+                index=pgdm.IndexSnapshot(
+                    name="idx_account_display_name", columns=("display_name",)
+                ),
             ),
         ),
         schema=pg_db.schema,
         current=cur,
         renames=("account.full_name=display_name",),
     )
-    mig = pgm.Migration(version="20261208_000002", title="rename_and_index", ops=ops)
-    await pgm.upgrade_schema(
+    mig = pgdm.Migration(version="20261208_000002", title="rename_and_index", ops=ops)
+    await pgdm.upgrade_schema(
         pg_db,
         [mig],
-        policy=pgm.MigrationPolicy(online=True, allow_breaking=True),
+        policy=pgdm.MigrationPolicy(online=True, allow_breaking=True),
     )
-    snap = await pgm.introspect_schema(pg_db, pg_db.schema)
+    snap = await pgdm.introspect_schema(pg_db, pg_db.schema)
     assert "display_name" in snap.tables["account"].column_map()
     assert any(
         i.name == "idx_account_display_name" and i.valid for i in snap.tables["account"].indexes
@@ -96,12 +98,12 @@ async def test_introspect_include_opclasses_and_collations_zero_extra_rtts(
 
     await pg_db.drop_schema("core", cascade=True)
     await pg_db.create_schema("core", if_not_exists=True)
-    coll_plan = pgm.compile_plan(
+    coll_plan = pgdm.compile_plan(
         (
-            pgm.CreateCollation(
+            pgdm.CreateCollation(
                 schema="core",
                 name="ci_name",
-                provider=pgm.enums.CollationProvider.ICU,
+                provider=pgdm.enums.CollationProvider.ICU,
                 locale="und-u-ks-level2",
                 deterministic=False,
             ),
@@ -130,7 +132,7 @@ async def test_introspect_include_opclasses_and_collations_zero_extra_rtts(
         ),
     )
     async with pg_db.trace() as tr:
-        snap = await pgm.introspect_schema(pg_db, "core")
+        snap = await pgdm.introspect_schema(pg_db, "core")
     # Pass 1 (schemas/rels/exts) + Pass 2 (fused attrs+collations/defs/cons/idxs/...) = 2 RTTs
     assert tr.rtts == 2
     tbl = snap.tables["catalog_item"]
@@ -145,7 +147,7 @@ async def test_introspect_include_opclasses_and_collations_zero_extra_rtts(
     assert by_name["ix_item_inc"].opclasses == ("text_pattern_ops", None)
     assert by_name["ix_item_expr_oc"].exprs == ("lower(code)", None)
     assert by_name["ix_item_expr_oc"].opclasses == ("text_pattern_ops", None)
-    roundtrip = pgm.SchemaSnapshot.from_dict(snap.to_dict())
+    roundtrip = pgdm.SchemaSnapshot.from_dict(snap.to_dict())
     assert roundtrip == snap
     assert roundtrip.canonical_hash() == snap.canonical_hash()
 
@@ -160,24 +162,24 @@ async def test_online_set_not_null_is_idempotent_when_already_validated(
 
     await pg_db.drop_schema("core", cascade=True)
     await pg_db.create_schema("core", if_not_exists=True)
-    await pgm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
+    await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
     # `region.name` is already validated NOT NULL from CREATE TABLE -> must succeed idempotently.
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.SetNotNull(table="region", column="name"),
+        pgdm.SetNotNull(table="region", column="name"),
         schema="core",
         online=True,
     )
-    mig = pgm.Migration(
+    mig = pgdm.Migration(
         version="20261209_000001",
         title="idempotent_set_not_null",
-        ops=(pgm.SetNotNull(table="region", column="name"),),
+        ops=(pgdm.SetNotNull(table="region", column="name"),),
     )
-    applied = await pgm.upgrade_schema(
+    applied = await pgdm.upgrade_schema(
         pg_db,
         [mig],
         schema="core",
-        policy=pgm.MigrationPolicy(online=True),
+        policy=pgdm.MigrationPolicy(online=True),
     )
     assert len(applied) == 1
 
@@ -196,10 +198,10 @@ async def test_online_set_not_null_is_idempotent_when_already_validated(
             """
         ),
     )
-    with pytest.raises(pg.PostgresError) as exc_info:
-        await pgm.apply_ddl(
+    with pytest.raises(pgd.PostgresError) as exc_info:
+        await pgdm.apply_ddl(
             pg_db,
-            pgm.SetNotNull(table="unval_item", column="label"),
+            pgdm.SetNotNull(table="unval_item", column="label"),
             schema="core",
             online=True,
         )
@@ -207,10 +209,10 @@ async def test_online_set_not_null_is_idempotent_when_already_validated(
 
     # With a sibling table holding a nullable column, direct execute_step skips the validated
     # NOT NULL column cleanly even when SKIPPED_NN_CONSTRAINTS is unbound.
-    step_nn = pgm.compile_plan(
-        (pgm.SetNotNull(table="region", column="name"),), schema="core", online=True
+    step_nn = pgdm.compile_plan(
+        (pgdm.SetNotNull(table="region", column="name"),), schema="core", online=True
     ).steps[0]
-    await pgm.execute_step(pg_db, step_nn)
+    await pgdm.execute_step(pg_db, step_nn)
 
 
 async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
@@ -221,28 +223,28 @@ async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
     await pg_db.create_schema("core", if_not_exists=True)
 
     # CreateCollation + ColumnSnapshot.collation + natural sort + DropCollation
-    nat_table = pgm.TableSnapshot(
+    nat_table = pgdm.TableSnapshot(
         name="nat_label",
         schema="core",
         primary_key_columns=("nat_label_id",),
         columns=(
-            pgm.ColumnSnapshot(name="nat_label_id", pg_type="bigint", primary_key=True),
-            pgm.ColumnSnapshot(name="label", pg_type="text", collation="core.nat_sort"),
+            pgdm.ColumnSnapshot(name="nat_label_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="label", pg_type="text", collation="core.nat_sort"),
         ),
     )
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.CreateCollation(
+        pgdm.CreateCollation(
             schema="core",
             name="nat_sort",
-            provider=pgm.enums.CollationProvider.ICU,
+            provider=pgdm.enums.CollationProvider.ICU,
             locale="und-u-kn-true",
             deterministic=False,
         ),
-        pgm.CreateTable(table=nat_table),
+        pgdm.CreateTable(table=nat_table),
         schema="core",
     )
-    nat_snap = await pgm.introspect_schema(pg_db, "core")
+    nat_snap = await pgdm.introspect_schema(pg_db, "core")
     assert nat_snap.tables["nat_label"].column_map()["label"].collation == "core.nat_sort"
 
     from tests.test_support.onboarding import load_sql_schema, run_external_sql_tx
@@ -262,19 +264,19 @@ async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
     assert "Room 1,Room 2,Room 10" in sorted_out
 
     # CreateTable primary_key_name + mutual cyclic FKs ordered cleanly
-    node_a = pgm.TableSnapshot(
+    node_a = pgdm.TableSnapshot(
         name="cycle_a",
         schema="core",
         primary_key_name="pk_custom_cycle_a",
         primary_key_columns=("cycle_a_id",),
         columns=(
-            pgm.ColumnSnapshot(name="cycle_a_id", pg_type="bigint", primary_key=True),
-            pgm.ColumnSnapshot(name="cycle_b_id", pg_type="bigint", nullable=True),
-            pgm.ColumnSnapshot(name="code", pg_type="text"),
-            pgm.ColumnSnapshot(name="note", pg_type="text", nullable=True),
+            pgdm.ColumnSnapshot(name="cycle_a_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="cycle_b_id", pg_type="bigint", nullable=True),
+            pgdm.ColumnSnapshot(name="code", pg_type="text"),
+            pgdm.ColumnSnapshot(name="note", pg_type="text", nullable=True),
         ),
         foreign_keys=(
-            pgm.FkSnapshot(
+            pgdm.FkSnapshot(
                 name="fk_cycle_a_b",
                 columns=("cycle_b_id",),
                 ref_schema="core",
@@ -283,16 +285,16 @@ async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
             ),
         ),
     )
-    node_b = pgm.TableSnapshot(
+    node_b = pgdm.TableSnapshot(
         name="cycle_b",
         schema="core",
         primary_key_columns=("cycle_b_id",),
         columns=(
-            pgm.ColumnSnapshot(name="cycle_b_id", pg_type="bigint", primary_key=True),
-            pgm.ColumnSnapshot(name="cycle_a_id", pg_type="bigint", nullable=True),
+            pgdm.ColumnSnapshot(name="cycle_b_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="cycle_a_id", pg_type="bigint", nullable=True),
         ),
         foreign_keys=(
-            pgm.FkSnapshot(
+            pgdm.FkSnapshot(
                 name="fk_cycle_b_a",
                 columns=("cycle_a_id",),
                 ref_schema="core",
@@ -301,55 +303,55 @@ async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
             ),
         ),
     )
-    cyclic_mig = pgm.Migration(
+    cyclic_mig = pgdm.Migration(
         version="20261210_000001",
         title="cyclic_and_custom_pk",
         ops=tuple(
-            pgm.order_ops_by_dependencies(
-                (pgm.CreateTable(table=node_a), pgm.CreateTable(table=node_b)),
+            pgdm.order_ops_by_dependencies(
+                (pgdm.CreateTable(table=node_a), pgdm.CreateTable(table=node_b)),
                 schema="core",
             )
         ),
     )
-    await pgm.upgrade_schema(pg_db, [cyclic_mig], schema="core")
-    snap = await pgm.introspect_schema(pg_db, "core")
+    await pgdm.upgrade_schema(pg_db, [cyclic_mig], schema="core")
+    snap = await pgdm.introspect_schema(pg_db, "core")
     assert snap.tables["cycle_a"].primary_key_name == "pk_custom_cycle_a"
     assert snap.tables["cycle_a"].foreign_keys[0].name == "fk_cycle_a_b"
     assert snap.tables["cycle_b"].foreign_keys[0].name == "fk_cycle_b_a"
 
     # AddUnique(using_index=...) + ReindexIndex(concurrently=True) + PG 19 RepackTable
-    uniq_idx = pgm.IndexSnapshot(
+    uniq_idx = pgdm.IndexSnapshot(
         name="uix_cycle_a_code_inc",
         columns=("code",),
         unique=True,
         include=("note",),
     )
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.CreateIndex(table="core.cycle_a", index=uniq_idx),
-        pgm.AddUnique(
+        pgdm.CreateIndex(table="core.cycle_a", index=uniq_idx),
+        pgdm.AddUnique(
             table="core.cycle_a",
-            unique=pgm.UniqueSnapshot(name="uq_cycle_a_code", columns=("code",)),
+            unique=pgdm.UniqueSnapshot(name="uq_cycle_a_code", columns=("code",)),
             using_index="uix_cycle_a_code_inc",
         ),
-        pgm.ReindexIndex(name="uq_cycle_a_code", concurrently=True, schema="core"),
+        pgdm.ReindexIndex(name="uq_cycle_a_code", concurrently=True, schema="core"),
         schema="core",
         online=True,
     )
     if pg_db.is_pg19:
-        await pgm.apply_ddl(
+        await pgdm.apply_ddl(
             pg_db,
-            pgm.RepackTable(table="core.cycle_a", concurrently=True, analyze=True),
+            pgdm.RepackTable(table="core.cycle_a", concurrently=True, analyze=True),
             schema="core",
             online=True,
         )
 
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.DropTable(table="core.cycle_b", cascade=True),
-        pgm.DropTable(table="core.cycle_a", cascade=True),
-        pgm.DropTable(table="core.nat_label"),
-        pgm.DropCollation(name="nat_sort", schema="core", if_exists=True),
+        pgdm.DropTable(table="core.cycle_b", cascade=True),
+        pgdm.DropTable(table="core.cycle_a", cascade=True),
+        pgdm.DropTable(table="core.nat_label"),
+        pgdm.DropCollation(name="nat_sort", schema="core", if_exists=True),
         schema="core",
     )
 
@@ -359,29 +361,29 @@ async def test_pg_truncate_temp_table_and_1rtt_create_partitions(pg_db: TestDB) 
 
     from schema.core import StageRegionDepth, StageRegionDepthSession
 
-    if pg_db.pool_mode == pg.enums.PoolMode.DIRECT:
+    if pg_db.pool_mode == pgd.enums.PoolMode.DIRECT:
         await pg_db.create_all(StageRegionDepthSession)
         async with pg_db.transaction() as tx:
             await tx.execute(
-                pg.insert_many(
+                pgd.insert_many(
                     StageRegionDepthSession,
                     [{"region_id": 1, "depth": 0}, {"region_id": 2, "depth": 1}],
                     by_name=True,
                 )
             )
-            assert len(await tx.all(pg.select(StageRegionDepthSession))) == 2
-            await tx.execute(pg.truncate(StageRegionDepthSession))
-            assert await tx.all(pg.select(StageRegionDepthSession)) == []
+            assert len(await tx.all(pgd.select(StageRegionDepthSession))) == 2
+            await tx.execute(pgd.truncate(StageRegionDepthSession))
+            assert await tx.all(pgd.select(StageRegionDepthSession)) == []
     else:
         async with pg_db.transaction() as tx:
             await tx.stage(
                 StageRegionDepth,
                 [{"region_id": 1, "depth": 0}, {"region_id": 2, "depth": 1}],
-                pg.StageOptions(by_name=True),
+                pgd.StageOptions(by_name=True),
             )
-            assert len(await tx.all(pg.select(StageRegionDepth))) == 2
-            await tx.execute(pg.truncate(StageRegionDepth))
-            assert await tx.all(pg.select(StageRegionDepth)) == []
+            assert len(await tx.all(pgd.select(StageRegionDepth))) == 2
+            await tx.execute(pgd.truncate(StageRegionDepth))
+            assert await tx.all(pgd.select(StageRegionDepth)) == []
 
     # 1-RTT batch create_partitions on both Pool and Transaction
     for sch in ("security", "desk", "core"):
@@ -390,13 +392,13 @@ async def test_pg_truncate_temp_table_and_1rtt_create_partitions(pg_db: TestDB) 
     specs = [
         (
             "door_event_2026_05",
-            pg.PartitionBounds.range(
+            pgd.PartitionBounds.range(
                 datetime(2026, 5, 1, tzinfo=UTC), datetime(2026, 6, 1, tzinfo=UTC)
             ),
         ),
         (
             "door_event_2026_06",
-            pg.PartitionBounds.range(
+            pgd.PartitionBounds.range(
                 datetime(2026, 6, 1, tzinfo=UTC), datetime(2026, 7, 1, tzinfo=UTC)
             ),
         ),
@@ -409,7 +411,7 @@ async def test_pg_truncate_temp_table_and_1rtt_create_partitions(pg_db: TestDB) 
     async with pg_db.transaction() as tx:
         created_tx = await tx.create_partitions(
             DoorEvent,
-            [("door_event_default", pg.PartitionBounds.default())],
+            [("door_event_default", pgd.PartitionBounds.default())],
             if_not_exists=True,
         )
     assert len(created_tx) == 1

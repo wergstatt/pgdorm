@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import BaseModel
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     Matcher,
     any_of,
@@ -338,7 +338,7 @@ def test_instance_of_matcher_types_unions_tuples_and_nested_fields() -> None:
     booking = Booking(
         dormitory_id=1,
         primary_guest_id=1,
-        stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+        stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
         reference_code="DORM-01",
     )
     assert_matches(

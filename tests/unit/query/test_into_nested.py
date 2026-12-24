@@ -5,7 +5,7 @@ from typing import Annotated, NamedTuple, Optional
 import pytest
 from pydantic import BaseModel
 
-import pgdorm as pg
+import pgdorm as pgd
 from tests.test_support.dorm import (
     Booking,
     BookingGuest,
@@ -49,14 +49,14 @@ class _StaySummary:
 
 def test_nested_multi_hop_and_left_join_sql_compilation() -> None:
     q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Guest)
         .join(Dormitory)
         .join(Region)
-        .join(Payment, kind=pg.enums.JoinKind.LEFT)
+        .join(Payment, kind=pgd.enums.JoinKind.LEFT)
         .into(_StaySummary)
     )
-    compiled = pg.compile(q)
+    compiled = pgd.compile(q)
     assert "booking.booking_id" in compiled.sql
     assert "guest.guest_id" in compiled.sql
     assert "dormitory.dormitory_id" in compiled.sql
@@ -77,13 +77,13 @@ def test_nested_alias_matching_and_column_coverage_matching() -> None:
         companion: Optional[_GuestNT]  # noqa: UP045 — tests typing.Optional[T] hydration
 
     q_party = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Lead, via=Booking.primary_guest_id)
         .join(BookingGuest, via=BookingGuest.booking_id)
-        .join(Companion, via=BookingGuest.guest_id, kind=pg.enums.JoinKind.LEFT)
+        .join(Companion, via=BookingGuest.guest_id, kind=pgd.enums.JoinKind.LEFT)
         .into(_PartyCard)
     )
-    sql = pg.compile(q_party).sql
+    sql = pgd.compile(q_party).sql
     assert "lead.guest_id" in sql
     assert "companion.guest_id" in sql
 
@@ -94,8 +94,8 @@ def test_nested_alias_matching_and_column_coverage_matching() -> None:
         email: str
         reference_code: str | None  # a scalar union is never mistaken for a nested row model
 
-    q_by_cols = pg.select(Booking).join(Guest).into(_ByColsCard)
-    sql_cols = pg.compile(q_by_cols).sql
+    q_by_cols = pgd.select(Booking).join(Guest).into(_ByColsCard)
+    sql_cols = pgd.compile(q_by_cols).sql
     assert "guest.guest_id" in sql_cols
     assert "guest.email" in sql_cols
 
@@ -106,16 +106,16 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         guest: _GuestNT
 
-    with pytest.raises(pg.QueryBuildError, match="does not match any joined table"):
-        pg.select(Booking).into(_MissingJoin)
+    with pytest.raises(pgd.QueryBuildError, match="does not match any joined table"):
+        pgd.select(Booking).into(_MissingJoin)
 
     @dataclass(frozen=True, slots=True)
     class _NonOptionalLeft:
         booking_id: int
         payment: _PaymentBM
 
-    with pytest.raises(pg.QueryBuildError, match=r"must be typed as _PaymentBM \| None"):
-        pg.select(Booking).join(Payment, kind=pg.enums.JoinKind.LEFT).into(_NonOptionalLeft)
+    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as _PaymentBM \| None"):
+        pgd.select(Booking).join(Payment, kind=pgd.enums.JoinKind.LEFT).into(_NonOptionalLeft)
 
     @dataclass(frozen=True, slots=True)
     class _AmbiguousScalar:
@@ -123,16 +123,16 @@ def test_nested_into_error_guardrails() -> None:
         name: str
 
     # Both dormitory.name and region.name could fill `name`.
-    with pytest.raises(pg.QueryBuildError, match="is ambiguous across joined tables"):
-        pg.select(Booking).join(Dormitory).join(Region).into(_AmbiguousScalar)
+    with pytest.raises(pgd.QueryBuildError, match="is ambiguous across joined tables"):
+        pgd.select(Booking).join(Dormitory).join(Region).into(_AmbiguousScalar)
 
     @dataclass(frozen=True, slots=True)
     class _MissingScalar:
         booking_id: int
         nonexistent: str
 
-    with pytest.raises(pg.QueryBuildError, match="does not exist on Booking"):
-        pg.select(Booking).join(Guest).into(_MissingScalar)
+    with pytest.raises(pgd.QueryBuildError, match="does not exist on Booking"):
+        pgd.select(Booking).join(Guest).into(_MissingScalar)
 
     @dataclass(frozen=True, slots=True)
     class _NameOnly:
@@ -143,8 +143,8 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         thing: _NameOnly
 
-    with pytest.raises(pg.QueryBuildError, match="ambiguously matches multiple joined tables"):
-        pg.select(Booking).join(Dormitory).join(Region).into(_AmbiguousNestedByCols)
+    with pytest.raises(pgd.QueryBuildError, match="ambiguously matches multiple joined tables"):
+        pgd.select(Booking).join(Dormitory).join(Region).into(_AmbiguousNestedByCols)
 
     @dataclass(frozen=True, slots=True)
     class _EmptyNested:
@@ -155,16 +155,16 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         missing_empty: _EmptyNested
 
-    with pytest.raises(pg.QueryBuildError, match="does not match any joined table"):
-        pg.select(Booking).join(Guest).into(_WithEmpty)
+    with pytest.raises(pgd.QueryBuildError, match="does not match any joined table"):
+        pgd.select(Booking).join(Guest).into(_WithEmpty)
 
     Lead1 = Guest.alias("lead")
     Lead2 = Guest.alias("lead")
 
     # A repeated alias is rejected at join time, before into() could map it ambiguously.
-    with pytest.raises(pg.QueryBuildError, match="'lead' is already part of this query"):
+    with pytest.raises(pgd.QueryBuildError, match="'lead' is already part of this query"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(Lead1, via=Booking.primary_guest_id)
             .join(BookingGuest, via=BookingGuest.booking_id)
             .join(Lead2, via=BookingGuest.guest_id)
@@ -176,9 +176,9 @@ def test_nested_into_error_guardrails() -> None:
         guest: _GuestNT
 
     # The plain join and the aliased join both answer to the table name `guest`.
-    with pytest.raises(pg.QueryBuildError, match="ambiguously matches multiple joined tables"):
+    with pytest.raises(pgd.QueryBuildError, match="ambiguously matches multiple joined tables"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(Guest, via=Booking.primary_guest_id)
             .join(BookingGuest, via=BookingGuest.booking_id)
             .join(Guest.alias("companion"), via=BookingGuest.guest_id)
@@ -190,7 +190,7 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         guest: Guest
 
-    table_sql = pg.compile(pg.select(Booking).join(Guest).into(_TableTypedField)).sql
+    table_sql = pgd.compile(pgd.select(Booking).join(Guest).into(_TableTypedField)).sql
     assert "booking.booking_id" in table_sql
     assert "guest.guest_id" in table_sql
     assert "guest.email" in table_sql
@@ -200,8 +200,8 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         dormitory: Dormitory
 
-    with pytest.raises(pg.QueryBuildError, match="does not match any FROM/JOIN table"):
-        pg.select(Booking).join(Guest).into(_UnjoinedTableField)
+    with pytest.raises(pgd.QueryBuildError, match="does not match any FROM/JOIN table"):
+        pgd.select(Booking).join(Guest).into(_UnjoinedTableField)
 
     @dataclass(frozen=True, slots=True)
     class _BadChildDto:
@@ -213,8 +213,8 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         guest: _BadChildDto
 
-    with pytest.raises(pg.QueryBuildError, match="does not exist on Guest"):
-        pg.select(Booking).join(Guest).into(_ParentWithBadChild)
+    with pytest.raises(pgd.QueryBuildError, match="does not exist on Guest"):
+        pgd.select(Booking).join(Guest).into(_ParentWithBadChild)
 
 
 def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins() -> None:
@@ -223,8 +223,10 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         booking_id: int
         payment: _PaymentBM
 
-    with pytest.raises(pg.QueryBuildError, match=r"targets an outer-joined table.*optional"):
-        pg.select(Booking).join(Payment, kind=pg.enums.JoinKind.RIGHT).into(_RightWithRequiredRoot)
+    with pytest.raises(pgd.QueryBuildError, match=r"targets an outer-joined table.*optional"):
+        pgd.select(Booking).join(Payment, kind=pgd.enums.JoinKind.RIGHT).into(
+            _RightWithRequiredRoot
+        )
 
     @dataclass(frozen=True, slots=True)
     class _RightWithOptionalRoot:
@@ -232,9 +234,11 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         payment: _PaymentBM
 
     q_right = (
-        pg.select(Booking).join(Payment, kind=pg.enums.JoinKind.RIGHT).into(_RightWithOptionalRoot)
+        pgd.select(Booking)
+        .join(Payment, kind=pgd.enums.JoinKind.RIGHT)
+        .into(_RightWithOptionalRoot)
     )
-    sql_right = pg.compile(q_right).sql
+    sql_right = pgd.compile(q_right).sql
     assert "booking.booking_id" in sql_right
     assert "payment.payment_id" in sql_right
 
@@ -244,11 +248,11 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         guest: _GuestNT
         payment: _PaymentBM
 
-    with pytest.raises(pg.QueryBuildError, match=r"must be typed as _GuestNT \| None"):
+    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as _GuestNT \| None"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(Guest)
-            .join(Payment, kind=pg.enums.JoinKind.RIGHT)
+            .join(Payment, kind=pgd.enums.JoinKind.RIGHT)
             .into(_RightWithRequiredPriorJoined)
         )
 
@@ -258,11 +262,11 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         guest: _GuestNT
         payment: _PaymentBM | None
 
-    with pytest.raises(pg.QueryBuildError, match=r"must be typed as _GuestNT \| None"):
+    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as _GuestNT \| None"):
         (
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(Guest)
-            .join(Payment, kind=pg.enums.JoinKind.FULL)
+            .join(Payment, kind=pgd.enums.JoinKind.FULL)
             .into(_FullWithRequiredPriorJoined)
         )
 
@@ -272,10 +276,10 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         guest: _GuestNT | None
         payment: _PaymentBM | None
 
-    sql_full = pg.compile(
-        pg.select(Booking)
+    sql_full = pgd.compile(
+        pgd.select(Booking)
         .join(Guest)
-        .join(Payment, kind=pg.enums.JoinKind.FULL)
+        .join(Payment, kind=pgd.enums.JoinKind.FULL)
         .into(_FullAllOptional)
     ).sql
     assert "guest.guest_id" in sql_full
@@ -286,8 +290,8 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         booking_id: int
         email: str
 
-    with pytest.raises(pg.QueryBuildError, match=r"targets an outer-joined table.*optional"):
-        pg.select(Booking).join(Guest, kind=pg.enums.JoinKind.LEFT).into(_LeftFlatRequiredScalar)
+    with pytest.raises(pgd.QueryBuildError, match=r"targets an outer-joined table.*optional"):
+        pgd.select(Booking).join(Guest, kind=pgd.enums.JoinKind.LEFT).into(_LeftFlatRequiredScalar)
 
     @dataclass(frozen=True, slots=True)
     class _LeftFlatOptionalScalar:
@@ -296,9 +300,9 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
 
     assert (
         "guest.email"
-        in pg.compile(
-            pg.select(Booking)
-            .join(Guest, kind=pg.enums.JoinKind.LEFT)
+        in pgd.compile(
+            pgd.select(Booking)
+            .join(Guest, kind=pgd.enums.JoinKind.LEFT)
             .into(_LeftFlatOptionalScalar)
         ).sql
     )
@@ -310,9 +314,9 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
 
     assert (
         "booking.booking_id"
-        in pg.compile(
-            pg.select(Booking)
-            .join(Payment, kind=pg.enums.JoinKind.RIGHT)
+        in pgd.compile(
+            pgd.select(Booking)
+            .join(Payment, kind=pgd.enums.JoinKind.RIGHT)
             .into(_RightWithObjectRoot)
         ).sql
     )
@@ -322,16 +326,16 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         booking_id: int
         guest: _GuestNT
 
-    paid_cte = pg.cte("paid", pg.select(Payment).columns(Payment.booking_id))
+    paid_cte = pgd.cte("paid", pgd.select(Payment).columns(Payment.booking_id))
     assert (
         "booking.booking_id"
-        in pg.compile(
-            pg.select(Booking)
+        in pgd.compile(
+            pgd.select(Booking)
             .join_cte(
                 paid_cte,
                 Booking.booking_id,
                 paid_cte[Payment.booking_id],
-                kind=pg.enums.JoinKind.LEFT,
+                kind=pgd.enums.JoinKind.LEFT,
             )
             .join(Guest)
             .into(_WithCteJoin)
@@ -350,7 +354,7 @@ def test_dataclass_init_false_fields_are_excluded_from_into_projection() -> None
         def __post_init__(self) -> None:
             object.__setattr__(self, "full_name", f"{self.first_name} {self.last_name}")
 
-    compiled = pg.compile(pg.select(Guest).into(_GuestCardWithComputed))
+    compiled = pgd.compile(pgd.select(Guest).into(_GuestCardWithComputed))
     assert "guest_id" in compiled.sql
     assert "first_name" in compiled.sql
     assert "last_name" in compiled.sql

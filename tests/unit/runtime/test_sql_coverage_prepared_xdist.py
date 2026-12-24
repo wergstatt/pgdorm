@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import SqlBranchKind
 from pgdorm.query import prepare
 from pgdorm.query._internal import registered_prepared_queries
@@ -26,7 +26,7 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
     import sys
 
     # 1. WeakSet registration & GC cleanup.
-    ephemeral = prepare(lambda c: pg.select(Guest).where(Guest.country == c).tag("prep.ephemeral"))
+    ephemeral = prepare(lambda c: pgd.select(Guest).where(Guest.country == c).tag("prep.ephemeral"))
     assert ephemeral in registered_prepared_queries()
     del ephemeral
     gc.collect()
@@ -36,7 +36,9 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
     )
 
     # 2. Unexecuted PreparedQuery injected when include_unexecuted_prepared=True & matching sources.
-    dead_q = prepare(lambda pts: pg.select(Guest).where(Guest.peanut_points > pts).tag("prep.dead"))
+    dead_q = prepare(
+        lambda pts: pgd.select(Guest).where(Guest.peanut_points > pts).tag("prep.dead")
+    )
     this_file = str(Path(__file__).resolve())
     with sql_coverage(
         SqlCoverageConfig(sources=(this_file,), include_unexecuted_prepared=True)
@@ -115,11 +117,11 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
     assert len(merged.merge(no_def).queries) == 2
 
     # Exercise semi_join(where=...) and subquery-carrying default filter tagging.
-    semi_where = pg.select(Guest).semi_join(Booking, where=Booking.reference_code != "")
+    semi_where = pgd.select(Guest).semi_join(Booking, where=Booking.reference_code != "")
     semi_cov = inspect_coverage(semi_where)
     assert any(b.kind is SqlBranchKind.WHERE_PREDICATE for b in semi_cov.branches)
     cs_mod = importlib.import_module("pgdorm.query._compile._compile_joins")
-    sub_expr = pg.exists(pg.select(Guest))
+    sub_expr = pgd.exists(pgd.select(Guest))
     tagged_sub = cs_mod._tag_expr(sub_expr, "default_filter", "guest")
     assert isinstance(tagged_sub, cs_mod._SubqueryCarrierExpr)
     assert tagged_sub._recompile(None) is not None
@@ -130,18 +132,18 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
     (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
     (pkg_dir / "queries.py").write_text(
         """
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.typing import Select
 from tests.test_support.dorm import Guest
 
-Q_PREP = pg.prepare(lambda c: pg.select(Guest).where(Guest.country == c).tag("disc.prep"))
-Q_STMT = pg.select(Guest).where(Guest.peanut_points > 0).tag("disc.stmt")
+Q_PREP = pgd.prepare(lambda c: pgd.select(Guest).where(Guest.country == c).tag("disc.prep"))
+Q_STMT = pgd.select(Guest).where(Guest.peanut_points > 0).tag("disc.stmt")
 
 def build_vip() -> Select[Guest]:
-    return pg.select(Guest).where(Guest.peanut_points >= 100).tag("disc.builder")
+    return pgd.select(Guest).where(Guest.peanut_points >= 100).tag("disc.builder")
 
 def needs_arg(x: int) -> Select[Guest]:
-    return pg.select(Guest).where(Guest.peanut_points > x)
+    return pgd.select(Guest).where(Guest.peanut_points > x)
 
 def non_query() -> int:
     return 42

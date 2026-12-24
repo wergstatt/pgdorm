@@ -4,7 +4,7 @@ from typing import Any, assert_type
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.model import BoundCol
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
@@ -29,7 +29,7 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
     dorm, _rooms, guests = await seed_lisbon(pg_db)
 
     alert = await pg_db.one(
-        pg.insert(SecurityAlert)
+        pgd.insert(SecurityAlert)
         .values(
             SecurityAlert(
                 wing="EAST",
@@ -53,7 +53,7 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
 
     # Mixin columns work in typed WHERE and ORDER BY expressions
     by_shift = await pg_db.all(
-        pg.select(SecurityAlert)
+        pgd.select(SecurityAlert)
         .where((SecurityAlert.logged_by == "ada") & (SecurityAlert.shift_code == "NIGHT"))
         .order_by(SecurityAlert.security_alert_id.desc())
         .tag("mixins.alerts_by_shift")
@@ -62,7 +62,7 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
 
     # PG 18 VIRTUAL generated column (`Guest.full_name`) + `GuestReview` mixin columns
     review = await pg_db.one(
-        pg.insert(GuestReview)
+        pgd.insert(GuestReview)
         .values(
             GuestReview(
                 guest_id=guests[0].guest_id,
@@ -81,7 +81,7 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
     assert review == pg_snapshot(name="article_with_jsonb_and_mixins")
 
     by_score = await pg_db.all(
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .where((GuestReview.guest_id == guests[0].guest_id) & (GuestReview.score >= Decimal("9.0")))
         .order_by(GuestReview.created_at.desc())
         .tag("mixins.reviews_by_score")
@@ -90,11 +90,11 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
     assert not hasattr(review, "__dict__")
 
     q_by_id = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .where(GuestReview.guest_review_id == review.guest_review_id)
         .tag("mixins.get_review")
     )
-    plan = await pg_db.explain(q_by_id, pg.ExplainOptions(disable_seqscan=True))
+    plan = await pg_db.explain(q_by_id, pgd.ExplainOptions(disable_seqscan=True))
     plan.assert_no_seq_scan()
     assert any(name.startswith("pk_") for name in plan.index_names)
 
@@ -124,23 +124,23 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
 
     import pytest
 
-    class SoftDeletable(pg.Table, abstract=True):
-        deleted_at: pg.Col[datetime | None] = pg.col(default=None)
+    class SoftDeletable(pgd.Table, abstract=True):
+        deleted_at: pgd.Col[datetime | None] = pgd.col(default=None)
 
         @classmethod
-        def __default_filter__(cls) -> pg.Expr[bool]:
+        def __default_filter__(cls) -> pgd.Expr[bool]:
             return cls.deleted_at.is_null()
 
     class RfWorkspace(SoftDeletable, schema="public"):
-        rf_workspace_id: pg.Col[int] = pg.pk()
-        name: pg.Col[str] = pg.col(unique=True)
+        rf_workspace_id: pgd.Col[int] = pgd.pk()
+        name: pgd.Col[str] = pgd.col(unique=True)
 
     class RfDoc(SoftDeletable, schema="public"):
-        rf_doc_id: pg.Col[int] = pg.pk()
-        rf_workspace_id: pg.Col[int] = pg.fk(
-            RfWorkspace.rf_workspace_id, on_delete=pg.enums.OnDelete.NO_ACTION
+        rf_doc_id: pgd.Col[int] = pgd.pk()
+        rf_workspace_id: pgd.Col[int] = pgd.fk(
+            RfWorkspace.rf_workspace_id, on_delete=pgd.enums.OnDelete.NO_ACTION
         )
-        title: pg.Col[str] = pg.col()
+        title: pgd.Col[str] = pgd.col()
 
     Workspace = RfWorkspace
     Doc = RfDoc
@@ -149,42 +149,42 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     now_ts = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 
     w_live = await pg_db.one(
-        pg.insert(Workspace).values(Workspace(name="live")).returning(Workspace)
+        pgd.insert(Workspace).values(Workspace(name="live")).returning(Workspace)
     )
     w_del = await pg_db.one(
-        pg.insert(Workspace)
+        pgd.insert(Workspace)
         .values(Workspace(name="deleted", deleted_at=now_ts))
         .returning(Workspace)
     )
     d_live = await pg_db.one(
-        pg.insert(Doc)
+        pgd.insert(Doc)
         .values(Doc(rf_workspace_id=w_live.rf_workspace_id, title="visible"))
         .returning(Doc)
     )
     d_del = await pg_db.one(
-        pg.insert(Doc)
+        pgd.insert(Doc)
         .values(Doc(rf_workspace_id=w_live.rf_workspace_id, title="hidden", deleted_at=now_ts))
         .returning(Doc)
     )
 
     # SELECT filters soft-deleted rows by default; .unfiltered(reason=...) exposes them
-    assert [w.name for w in await pg_db.all(pg.select(Workspace))] == ["live"]
+    assert [w.name for w in await pg_db.all(pgd.select(Workspace))] == ["live"]
     all_ws = await pg_db.all(
-        pg.select(Workspace).unfiltered(reason="audit").order_by(Workspace.name.asc())
+        pgd.select(Workspace).unfiltered(reason="audit").order_by(Workspace.name.asc())
     )
     assert [w.name for w in all_ws] == ["deleted", "live"]
 
     # LEFT JOIN onto filtered child only joins live children unless unfiltered
     joined = await pg_db.all(
-        pg.select(Workspace)
-        .join(Doc, kind=pg.enums.JoinKind.LEFT)
+        pgd.select(Workspace)
+        .join(Doc, kind=pgd.enums.JoinKind.LEFT)
         .columns(Workspace.name, Doc.title)
         .order_by(Workspace.name.asc(), Doc.title.asc())
     )
     assert joined == [("live", "visible")]
     joined_all = await pg_db.all(
-        pg.select(Workspace)
-        .join(Doc, kind=pg.enums.JoinKind.LEFT)
+        pgd.select(Workspace)
+        .join(Doc, kind=pgd.enums.JoinKind.LEFT)
         .columns(Workspace.name, Doc.title)
         .unfiltered(reason="audit join")
         .order_by(Workspace.name.asc(), Doc.title.asc())
@@ -193,11 +193,11 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
 
     # UPDATE and DELETE ignore soft-deleted rows by default; .unfiltered(reason=...) reaches them
     upd_default = await pg_db.execute(
-        pg.update(Doc).set(title="touched").where(Doc.rf_doc_id == d_del.rf_doc_id)
+        pgd.update(Doc).set(title="touched").where(Doc.rf_doc_id == d_del.rf_doc_id)
     )
     assert upd_default == 0
     upd_unfiltered = await pg_db.execute(
-        pg.update(Doc)
+        pgd.update(Doc)
         .set(title="restored-title")
         .where(Doc.rf_doc_id == d_del.rf_doc_id)
         .unfiltered(reason="admin restore")
@@ -213,7 +213,7 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
         docs: list[Doc]
 
     nested_filtered = await pg_db.all(
-        pg.select(Workspace)
+        pgd.select(Workspace)
         .include(Doc, alias="docs", order_by=Doc.title.asc())
         .into(WorkspaceWithDocs)
     )
@@ -221,7 +221,7 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     assert [d.title for d in nested_filtered[0].docs] == ["visible"]
 
     nested_unfiltered = await pg_db.all(
-        pg.select(Workspace)
+        pgd.select(Workspace)
         .include(Doc, alias="docs", order_by=Doc.title.asc())
         .where(Workspace.rf_workspace_id == w_live.rf_workspace_id)
         .unfiltered(reason="audit include")
@@ -234,7 +234,7 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
 
     # MERGE scopes target matches by target default_filter
     merged_count = await pg_db.execute(
-        pg.merge(Workspace)
+        pgd.merge(Workspace)
         .using_rows(
             [
                 StageGuestFeed(
@@ -251,33 +251,33 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     assert merged_count == 0
 
     # DELETE respects default_filter unless .unfiltered(reason=...)
-    assert await pg_db.execute(pg.delete(Doc).where(Doc.rf_doc_id == d_del.rf_doc_id)) == 0
+    assert await pg_db.execute(pgd.delete(Doc).where(Doc.rf_doc_id == d_del.rf_doc_id)) == 0
     assert (
         await pg_db.execute(
-            pg.delete(Doc).where(Doc.rf_doc_id == d_del.rf_doc_id).unfiltered(reason="purge")
+            pgd.delete(Doc).where(Doc.rf_doc_id == d_del.rf_doc_id).unfiltered(reason="purge")
         )
         == 1
     )
-    assert await pg_db.execute(pg.delete(Doc).where(Doc.rf_doc_id == d_live.rf_doc_id)) == 1
+    assert await pg_db.execute(pgd.delete(Doc).where(Doc.rf_doc_id == d_live.rf_doc_id)) == 1
 
     # Guardrails
     with pytest.raises(ValueError, match="non-empty reason"):
-        pg.select(Workspace).unfiltered(reason="  ")
-    with pytest.raises(pg.SchemaLintError, match="must be a"):
+        pgd.select(Workspace).unfiltered(reason="  ")
+    with pytest.raises(pgd.SchemaLintError, match="must be a"):
         type(
             "BadFilterNotCallable",
-            (pg.Table,),
+            (pgd.Table,),
             {
-                "__annotations__": {"bad_filter_not_callable_id": pg.Col[int]},
-                "bad_filter_not_callable_id": pg.pk(),
+                "__annotations__": {"bad_filter_not_callable_id": pgd.Col[int]},
+                "bad_filter_not_callable_id": pgd.pk(),
                 "__default_filter__": ["nope"],
             },
         )
 
-    with pytest.raises(pg.SchemaLintError, match=r"pg\.Expr"):
+    with pytest.raises(pgd.SchemaLintError, match=r"pg\.Expr"):
 
-        class BadFilterReturn(pg.Table, schema="public"):
-            bad_filter_return_id: pg.Col[int] = pg.pk()
+        class BadFilterReturn(pgd.Table, schema="public"):
+            bad_filter_return_id: pgd.Col[int] = pgd.pk()
 
             @classmethod
             def __default_filter__(cls) -> Any:

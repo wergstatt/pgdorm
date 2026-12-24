@@ -2,7 +2,7 @@
 
 from enum import IntEnum
 
-import pgdorm as pg
+import pgdorm as pgd
 
 
 # --- doc:good_abstract_type_table ---
@@ -14,7 +14,7 @@ def kebab_code(member: IntEnum) -> str:
     return member.name.lower().replace("_", "-")
 
 
-class AbstractSchemaTypeBase(pg.TypeTable, schema="core", abstract=True):
+class AbstractSchemaTypeBase(pgd.TypeTable, schema="core", abstract=True):
     @property
     def display_label(self) -> str:
         return self.name.replace("_", " ").title()
@@ -24,7 +24,7 @@ class AbstractUpperTypeBase(AbstractSchemaTypeBase, code_fn=upper_code, abstract
     pass
 
 
-class AbstractBareTypeBase(pg.TypeTable, abstract=True):
+class AbstractBareTypeBase(pgd.TypeTable, abstract=True):
     pass
 
 

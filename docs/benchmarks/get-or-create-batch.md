@@ -39,7 +39,7 @@ async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tup
 
     assert self._pool is not None
     rows = await self._pool.all(
-        pg.insert_many(RateFeed, batch, by_name=True)
+        pgd.insert_many(RateFeed, batch, by_name=True)
         .on_conflict_do_select(RateFeed.sku)
         .returning(RateFeed.rate_feed_id, RateFeed.sku)
     )

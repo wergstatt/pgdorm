@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 from pgdorm import PostgresError
 
 pytestmark = pytest.mark.unit
@@ -25,7 +25,7 @@ async def test_cli_repeatable_and_comma_schema(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    rc = await pgm.run_cli(
+    rc = await pgdm.run_cli(
         [*subcmd, "--schema", "public,auth", "--schema", "auth", "--schema", "billing"]
     )
     # Exits 1 on missing --dsn/--app rather than parser error (2)
@@ -42,7 +42,7 @@ async def test_import_migration_app_prepends_cwd_to_sys_path(
     try:
         sys.path[:] = [p for p in sys.path if p != cwd_str]
         with pytest.raises(ModuleNotFoundError):
-            await pgm.run_cli(
+            await pgdm.run_cli(
                 ["status", "--app", "_nonexistent_pgdorm_cli_mod:APP", "--dsn", "postgresql://u"]
             )
         assert sys.path[0] == cwd_str
@@ -54,7 +54,7 @@ async def test_cli_schema_normalization_skips_empty_parts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    rc = await pgm.run_cli(["doctor", "--schema", "core, , desk", "--schema", "  "])
+    rc = await pgdm.run_cli(["doctor", "--schema", "core, , desk", "--schema", "  "])
     assert rc == 1
 
 
@@ -66,7 +66,7 @@ async def test_cli_leaf_flags_and_init(
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
     # Leaf flags on `doctor` (missing DSN -> rc 1, not parser exit 2).
-    rc_doc = await pgm.run_cli(
+    rc_doc = await pgdm.run_cli(
         [
             "doctor",
             "--write-probe",
@@ -81,13 +81,13 @@ async def test_cli_leaf_flags_and_init(
     assert "no DSN configured" in capsys.readouterr().err
 
     # Repeatable flags on `status` and standalone `init`.
-    rc_status = await pgm.run_cli(
+    rc_status = await pgdm.run_cli(
         ["status", "--schema", "a", "--schema", "b", "--ignore-table", "t1", "--ignore-table", "t2"]
     )
     assert rc_status == 1
     assert "no app configured" in capsys.readouterr().err
 
-    rc_init = await pgm.run_cli(
+    rc_init = await pgdm.run_cli(
         ["init", "--package", "demo", "--project-dir", str(tmp_path / "proj")]
     )
     assert rc_init == 0
@@ -132,7 +132,7 @@ def test_cli_pg_error_formatting() -> None:
 def test_effective_schemas_respects_single_schema_override() -> None:
     cli_app = importlib.import_module("pgdorm.migrate._cli._app")
     cli_types = importlib.import_module("pgdorm.migrate._cli._types")
-    app = pgm.MigrationApp(schemas=("public", "billing"))
+    app = pgdm.MigrationApp(schemas=("public", "billing"))
     single = cli_types.CommonOptions(schema="custom", schemas=("custom",))
     default = cli_types.CommonOptions()
     assert cli_app._effective_schemas(app, single) == ("custom",)
@@ -146,16 +146,16 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     cli_parser = importlib.import_module("pgdorm.migrate._cli._parser")
 
     with pytest.raises(ValueError, match="non-empty"):
-        pgm.AddUnique(
+        pgdm.AddUnique(
             table="item",
-            unique=pgm.UniqueSnapshot(name="uq_item_code", columns=("code",)),
+            unique=pgdm.UniqueSnapshot(name="uq_item_code", columns=("code",)),
             using_index=" ",
         )
-    uq_plan = pgm.compile_plan(
+    uq_plan = pgdm.compile_plan(
         (
-            pgm.AddUnique(
+            pgdm.AddUnique(
                 table="item",
-                unique=pgm.UniqueSnapshot(name="uq_item_code", columns=("code",)),
+                unique=pgdm.UniqueSnapshot(name="uq_item_code", columns=("code",)),
                 using_index="ix_item_code_uniq",
             ),
         ),
@@ -168,44 +168,44 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     )
 
     # CreateCollation & DropCollation
-    c_coll = pgm.CreateCollation(name="en_ci", locale="en-u-ks-level2", deterministic=False)
-    c_coll_s = pgm.CreateCollation(name="en_ci", locale="en-US", schema="i18n")
+    c_coll = pgdm.CreateCollation(name="en_ci", locale="en-u-ks-level2", deterministic=False)
+    c_coll_s = pgdm.CreateCollation(name="en_ci", locale="en-US", schema="i18n")
     assert len(c_coll.requires("app", known_cols_by_table={})) == 0
     assert len(c_coll_s.requires("app", known_cols_by_table={})) == 1
     assert len(c_coll_s.provides("app")) == 1
-    d_coll = pgm.DropCollation(name="en_ci", schema="i18n", cascade=True)
-    coll_plan = pgm.compile_plan((c_coll, d_coll), schema="app")
+    d_coll = pgdm.DropCollation(name="en_ci", schema="i18n", cascade=True)
+    coll_plan = pgdm.compile_plan((c_coll, d_coll), schema="app")
     assert coll_plan.steps[0].sql == (
         "CREATE COLLATION IF NOT EXISTS app.en_ci "
         "(provider = icu, locale = 'en-u-ks-level2', deterministic = false)"
     )
     assert coll_plan.steps[1].sql == "DROP COLLATION IF EXISTS i18n.en_ci CASCADE"
-    assert coll_plan.hazards[0].level is pgm.HazardLevel.DESTRUCTIVE
+    assert coll_plan.hazards[0].level is pgdm.HazardLevel.DESTRUCTIVE
 
     # ReindexIndex & RepackTable
-    ri_conc = pgm.ReindexIndex(name="ix_item_code", concurrently=True)
-    ri_block = pgm.ReindexIndex(name="ix_item_code", concurrently=False, schema="alt")
-    rp_conc = pgm.RepackTable(table="item", using_index="ix_item_code", analyze=True)
-    rp_block = pgm.RepackTable(table="item", concurrently=False)
-    maint_plan = pgm.compile_plan((ri_conc, ri_block, rp_conc, rp_block), schema="app")
+    ri_conc = pgdm.ReindexIndex(name="ix_item_code", concurrently=True)
+    ri_block = pgdm.ReindexIndex(name="ix_item_code", concurrently=False, schema="alt")
+    rp_conc = pgdm.RepackTable(table="item", using_index="ix_item_code", analyze=True)
+    rp_block = pgdm.RepackTable(table="item", concurrently=False)
+    maint_plan = pgdm.compile_plan((ri_conc, ri_block, rp_conc, rp_block), schema="app")
     assert maint_plan.steps[0].sql == "REINDEX INDEX CONCURRENTLY app.ix_item_code"
     assert maint_plan.steps[0].transactional is False
-    assert maint_plan.steps[0].lock_mode is pgm.LockMode.SHARE_UPDATE_EXCLUSIVE
+    assert maint_plan.steps[0].lock_mode is pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE
     assert maint_plan.steps[1].sql == "REINDEX INDEX alt.ix_item_code"
     assert maint_plan.steps[1].transactional is True
-    assert maint_plan.steps[1].lock_mode is pgm.LockMode.SHARE
+    assert maint_plan.steps[1].lock_mode is pgdm.LockMode.SHARE
     assert maint_plan.steps[2].sql == (
         "REPACK (CONCURRENTLY, ANALYZE) app.item USING INDEX ix_item_code"
     )
     assert maint_plan.steps[2].transactional is False
-    assert maint_plan.steps[2].hazard_level is pgm.HazardLevel.SAFE
+    assert maint_plan.steps[2].hazard_level is pgdm.HazardLevel.SAFE
     assert maint_plan.steps[3].sql == "REPACK app.item"
     assert maint_plan.steps[3].transactional is False
-    assert maint_plan.steps[3].lock_mode is pgm.LockMode.ACCESS_EXCLUSIVE
-    assert maint_plan.steps[3].hazard_level is pgm.HazardLevel.LOCK_SENSITIVE
+    assert maint_plan.steps[3].lock_mode is pgdm.LockMode.ACCESS_EXCLUSIVE
+    assert maint_plan.steps[3].hazard_level is pgdm.HazardLevel.LOCK_SENSITIVE
 
-    rich_col = pgm.ColumnSnapshot(name="label", pg_type="text", collation="en_US")
-    rich_idx = pgm.IndexSnapshot(
+    rich_col = pgdm.ColumnSnapshot(name="label", pg_type="text", collation="en_US")
+    rich_idx = pgdm.IndexSnapshot(
         name="ix_rich",
         columns=("label",),
         opclasses=("text_pattern_ops",),
@@ -217,12 +217,12 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     rich_idx_spec = op_base.index_ddl_spec("app", "item", rich_idx)
     assert rich_idx_spec.opclasses == ("text_pattern_ops",)
     assert rich_idx_spec.include == ("extra",)
-    rich_idx_op = pgm.CreateIndex(table="item", index=rich_idx)
+    rich_idx_op = pgdm.CreateIndex(table="item", index=rich_idx)
     assert any(
         d.kind == "col" and d.name == "extra"
         for d in rich_idx_op.requires("app", known_cols_by_table={})
     )
-    rich_plan = pgm.compile_plan((rich_idx_op,), schema="app")
+    rich_plan = pgdm.compile_plan((rich_idx_op,), schema="app")
     assert rich_plan.steps[0].sql == (
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_rich\n"
         "  ON app.item (label text_pattern_ops) INCLUDE (extra)"
@@ -275,5 +275,5 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
         "adopted_history",
         "plan_upgrade",
     ):
-        assert sym in pgm.__all__
-    assert "PartitionBounds" not in pgm.__all__
+        assert sym in pgdm.__all__
+    assert "PartitionBounds" not in pgdm.__all__

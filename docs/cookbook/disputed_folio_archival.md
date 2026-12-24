@@ -7,7 +7,7 @@
 ## Architecture at a glance
 
 - **`Select.select_except(...)`** drops heavy columns (`body`, `featured`, `created_at`) during triage while keeping all remaining columns typed.
-- **`pg.insert(GuestReviewArchive).from_select(...).returning(...)`** copies matching rows directly inside PostgreSQL in one statement and returns the newly assigned archive IDs.
+- **`pgd.insert(GuestReviewArchive).from_select(...).returning(...)`** copies matching rows directly inside PostgreSQL in one statement and returns the newly assigned archive IDs.
 - **Pipelined aggregate verification** confirms booking counts, payment totals, and live review counts in 1 RTT after the atomic archive-and-delete transaction.
 
 ---
@@ -16,12 +16,12 @@
 
 <!-- dorm:code cookbook_disputed_folio_archival#seed_disputed_folio -->
 ```python title="examples/cookbook_disputed_folio_archival.py · seed_disputed_folio"
-async def seed_disputed_folio(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]:
+async def seed_disputed_folio(pool: pgd.Pool) -> tuple[Dormitory, Guest, Booking]:
     # Provision archival tables and seed a guest with one disputed review.
     await pool.create_all(*ARCHIVAL_TABLES)
 
     dorm = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS",
@@ -35,7 +35,7 @@ async def seed_disputed_folio(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]
         .returning(Dormitory)
     )
     guest = await pool.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(
             Guest(
                 email="dumbo@savanna.org",
@@ -48,7 +48,7 @@ async def seed_disputed_folio(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]
         .returning(Guest)
     )
     booking = await pool.one(
-        pg.insert(Booking)
+        pgd.insert(Booking)
         .values(
             Booking(
                 reference_code="LIS-DISP-001",
@@ -56,13 +56,13 @@ async def seed_disputed_folio(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]
                 primary_guest_id=guest.guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
                 booking_channel_type_id=BookingChannel.DIRECT,
-                stay=pg.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 4)),
+                stay=pgd.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 4)),
             )
         )
         .returning(Booking)
     )
     await pool.execute(
-        pg.insert(CardPayment).values(
+        pgd.insert(CardPayment).values(
             CardPayment(
                 booking_id=booking.booking_id,
                 amount=Decimal("240.00"),
@@ -72,7 +72,7 @@ async def seed_disputed_folio(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]
         )
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             GuestReview,
             [
                 GuestReview(
@@ -100,10 +100,10 @@ async def seed_disputed_folio(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]
 
 <!-- dorm:code cookbook_disputed_folio_archival#archive_disputed_reviews -->
 ```python title="examples/cookbook_disputed_folio_archival.py · archive_disputed_reviews" hl_lines="10 37 59"
-async def archive_disputed_reviews(pool: pg.Pool, dorm: Dormitory, booking: Booking) -> None:
+async def archive_disputed_reviews(pool: pgd.Pool, dorm: Dormitory, booking: Booking) -> None:
     # 1. Inspect reviews with select_except() to drop heavy body/timestamp columns from triage.
     triage_rows = await pool.all(
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .select_except(GuestReview.body, GuestReview.featured, GuestReview.created_at)
         .where(GuestReview.score < Decimal("3.0"))
         .order_by(GuestReview.guest_review_id.asc())
@@ -114,12 +114,12 @@ async def archive_disputed_reviews(pool: pg.Pool, dorm: Dormitory, booking: Book
     # 2. Move disputed reviews into GuestReviewArchive atomically via INSERT ... SELECT + DELETE.
     async with pool.transaction() as tx:
         disputed_src = (
-            pg.select(GuestReview)
+            pgd.select(GuestReview)
             .columns(GuestReview.guest_id, GuestReview.title, GuestReview.score)
             .where(GuestReview.score < Decimal("3.0"))
         )
         archived = await tx.all(
-            pg.insert(GuestReviewArchive)
+            pgd.insert(GuestReviewArchive)
             .from_select(
                 disputed_src,
                 columns=(
@@ -134,22 +134,22 @@ async def archive_disputed_reviews(pool: pg.Pool, dorm: Dormitory, booking: Book
                 GuestReviewArchive.score,
             )
         )
-        await tx.execute(pg.delete(GuestReview).where(GuestReview.score < Decimal("3.0")))
+        await tx.execute(pgd.delete(GuestReview).where(GuestReview.score < Decimal("3.0")))
     print(f"archived={len(archived)} title={archived[0][1]!r} score={archived[0][2]}")
     # => archived=1 title='Disputed minibar peanut charge' score=1.5
 
     # 3. Pipelined aggregate check confirms booking count, revenue, and remaining live reviews.
     async with pool.trace() as tr, pool.pipeline() as pipe:
         h_bookings = pipe.add(
-            pg.select(Booking).columns(pg.count()).where(Booking.dormitory_id == dorm.dormitory_id)
+            pgd.select(Booking).columns(pgd.count()).where(Booking.dormitory_id == dorm.dormitory_id)
         )
         h_rev = pipe.add(
-            pg.select(Payment)
+            pgd.select(Payment)
             .join(Booking, require_using=True)
-            .columns(pg.sum(Payment.amount))
+            .columns(pgd.sum(Payment.amount))
             .where(Booking.dormitory_id == dorm.dormitory_id)
         )
-        h_live = pipe.add(pg.select(GuestReview).columns(pg.count()))
+        h_live = pipe.add(pgd.select(GuestReview).columns(pgd.count()))
     (booking_count,) = h_bookings.one()
     (total_revenue,) = h_rev.one()
     (live_reviews,) = h_live.one()

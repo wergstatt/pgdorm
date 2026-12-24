@@ -19,7 +19,7 @@ slugify_heading = _md.slugify_heading
 def test_extract_markdown_sections_markers_and_refs() -> None:
     md = """# Guide Title
 
-Intro mentions `pg.select` and `RustPool()` and `None` and `plain_text`.
+Intro mentions `pgd.select` and `RustPool()` and `None` and `plain_text`.
 
 <!-- dorm:code cookbook_demo#insert_rows -->
 <!-- dorm:test-code tests/unit/test_demo.py#good_anchor title="Demo" -->
@@ -29,8 +29,8 @@ Intro mentions `pg.select` and `RustPool()` and `None` and `plain_text`.
 
 ```python
 # not a markdown heading
-import pgdorm as pg
-res = pg.update(Elephant)
+import pgdorm as pgd
+res = pgd.update(Elephant)
 ```
 
 ```sql
@@ -47,7 +47,7 @@ Inline `pgdorm.Table` ref.
 def broken(
 ```
 """
-    assert slugify_heading("`pg.Pool` Setup!") == "pg-pool-setup"
+    assert slugify_heading("`pgd.Pool` Setup!") == "pg-pool-setup"
     assert slugify_heading("!!!") == "section"
 
     res = extract_markdown_file("docs/guide.md", md)
@@ -101,7 +101,7 @@ def test_discover_and_extract_repository_full_stack(tmp_path: Path) -> None:
     (tmp_path / "root_notes.md").write_text("# Ignore me\n", encoding="utf-8")
     (tmp_path / "notes.txt").write_text("ignore\n", encoding="utf-8")
 
-    # Python facade + re-export chain + pg.Table + pg.select(T) + .pyi stub.
+    # Python facade + re-export chain + pgd.Table + pgd.select(T) + .pyi stub.
     pkg = tmp_path / "python" / "pgdorm"
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("from .models import Table, select\n", encoding="utf-8")
@@ -123,11 +123,11 @@ def test_discover_and_extract_repository_full_stack(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     (app_dir / "domain.py").write_text(
-        "import pgdorm as pg\nclass Elephant(pg.Table):\n    pass\n", encoding="utf-8"
+        "import pgdorm as pgd\nclass Elephant(pgd.Table):\n    pass\n", encoding="utf-8"
     )
     (app_dir / "queries.py").write_text(
-        "import pgdorm as pg\nfrom app import Elephant\nfrom missing import ghost\n"
-        "def list_elephants():\n    return pg.select(Elephant)\n",
+        "import pgdorm as pgd\nfrom app import Elephant\nfrom missing import ghost\n"
+        "def list_elephants():\n    return pgd.select(Elephant)\n",
         encoding="utf-8",
     )
 
@@ -161,7 +161,7 @@ def test_discover_and_extract_repository_full_stack(tmp_path: Path) -> None:
         "<!-- dorm:code demo_pkg#fn_in_examples -->\n"
         "<!-- dorm:test-code tests/test_sample.py#sample_anchor -->\n"
         "<!-- dorm:test-code tests/test_sample.py -->\n"
-        "Use `pg.select`, `pgdorm.models.Table`, `Elephant`, `RustPool`, `MissingSymbol`.\n",
+        "Use `pgd.select`, `pgdorm.models.Table`, `Elephant`, `RustPool`, `MissingSymbol`.\n",
         encoding="utf-8",
     )
     (ex_dir / "demo_pkg.py").write_text("def fn_in_examples():\n    pass\n", encoding="utf-8")
@@ -304,10 +304,10 @@ def test_cross_file_abstract_table_promotion_and_schema_inheritance(tmp_path: Pa
         encoding="utf-8",
     )
     (pkg / "_bases.py").write_text(
-        "import pgdorm as pg\n\n"
-        "class PlainMixin(pg.Table, abstract=True):\n"
+        "import pgdorm as pgd\n\n"
+        "class PlainMixin(pgd.Table, abstract=True):\n"
         "    pass\n\n"
-        'class DeskTable(pg.Table, abstract=True, schema="desk"):\n'
+        'class DeskTable(pgd.Table, abstract=True, schema="desk"):\n'
         "    pass\n",
         encoding="utf-8",
     )
@@ -316,29 +316,29 @@ def test_cross_file_abstract_table_promotion_and_schema_inheritance(tmp_path: Pa
         encoding="utf-8",
     )
     (pkg / "desk.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from dorm._audited import AuditedDesk\n"
         "from dorm import PlainMixin\n\n"
         "class PlainHelper:\n"
         "    pass\n\n"
         "class Guest(PlainMixin, AuditedDesk):\n"
-        "    guest_id: pg.Col[int] = pg.pk()\n"
-        "    email: pg.Col[str] = pg.col(unique=True)\n\n"
+        "    guest_id: pgd.Col[int] = pgd.pk()\n"
+        "    email: pgd.Col[str] = pgd.col(unique=True)\n\n"
         'class CustomDesk(AuditedDesk, schema="custom"):\n'
-        "    item_id: pg.Col[int] = pg.pk()\n\n"
+        "    item_id: pgd.Col[int] = pgd.pk()\n\n"
         "class VipGuest(Guest):\n"
-        "    tier: pg.Col[str] = pg.col()\n",
+        "    tier: pgd.Col[str] = pgd.col()\n",
         encoding="utf-8",
     )
     (pkg / "star_desk.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from dorm._bases import *\n"
         "from dorm.desk import Guest\n\n"
         "class Booking(DeskTable):\n"
-        "    booking_id: pg.Col[int] = pg.pk()\n"
-        "    guest_id: pg.Col[int] = pg.fk(Guest)\n\n"
+        "    booking_id: pgd.Col[int] = pgd.pk()\n"
+        "    guest_id: pgd.Col[int] = pgd.fk(Guest)\n\n"
         "class CorporateGuest(Guest):\n"
-        "    company: pg.Col[str] = pg.col()\n",
+        "    company: pgd.Col[str] = pgd.col()\n",
         encoding="utf-8",
     )
 

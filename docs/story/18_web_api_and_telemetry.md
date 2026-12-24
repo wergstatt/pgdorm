@@ -13,15 +13,15 @@
 >
 > **🦒 Gerald (smug):** Easy! Copy-paste every `Guest` column into `GuestCreate`, `GuestPatch`, and `GuestResponse` Pydantic classes! Then fetch every row as a Python object, convert it to a dict, and serialize it to JSON!
 >
-> **👩‍💻 Maya (smug):** Why write three copies of the same table when `pg.Create[Guest]` and `pg.Patch[Guest]` derive themselves — and Otis can encode `/guests-raw` from wire bytes straight to JSON in Rust?
+> **👩‍💻 Maya (smug):** Why write three copies of the same table when `pgd.Create[Guest]` and `pgd.Patch[Guest]` derive themselves — and Otis can encode `/guests-raw` from wire bytes straight to JSON in Rust?
 
 ## The mission
 
 Glue code between an ORM and a web framework is where subtle drift hides: add a column to your table, forget to add it to `GuestPatch`, and the API silently ignores it. Maya wires FastAPI directly to `pgdorm` with zero boilerplate:
 
 1. manage the pool cleanly through FastAPI's `lifespan` context manager and inject it via `Depends(get_pool)`,
-2. map `pg.NoResultError` (`404`) and `pg.UniqueViolationError` (`409`) centrally with `@app.exception_handler`,
-3. derive validated `POST` and `PATCH` Pydantic payloads straight from `Guest` using `pg.Create[Guest]` and `pg.Patch[Guest]` (including clearing nullable fields with explicit `null` and verifying `/openapi.json`),
+2. map `pgd.NoResultError` (`404`) and `pgd.UniqueViolationError` (`409`) centrally with `@app.exception_handler`,
+3. derive validated `POST` and `PATCH` Pydantic payloads straight from `Guest` using `pgd.Create[Guest]` and `pgd.Patch[Guest]` (including clearing nullable fields with explicit `null` and verifying `/openapi.json`),
 4. encode read-heavy JSON endpoints directly from PG binary wire tuples in Rust via `pool.json()` with zero Python object hydration, and observe live query counts via `pool.stats()` and `.tag(...)`.
 
 > [!WARNING]
@@ -46,7 +46,7 @@ Now build the four routes — notice `Guest` itself is both the database table *
 
 <!-- dorm:code web_api_and_telemetry#build_app -->
 ```python title="examples/web_api_and_telemetry.py · build_app"
-def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI:
+def build_app(dsn: str | None = None, *, pool: pgd.Pool | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         if pool is not None:
@@ -54,7 +54,7 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
             yield
             return
         assert dsn is not None
-        managed = await pg.Pool.connect(dsn, config=pg.PoolConfig(application_name="dorm-desk-api"))
+        managed = await pgd.Pool.connect(dsn, config=pgd.PoolConfig(application_name="dorm-desk-api"))
         app.state.pool = managed
         try:
             yield
@@ -63,30 +63,30 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
 
     app = FastAPI(title="The Elephant Dormitory Desk API", lifespan=lifespan)
 
-    @app.exception_handler(pg.NoResultError)
-    async def handle_not_found(_request: Request, exc: pg.NoResultError) -> JSONResponse:
+    @app.exception_handler(pgd.NoResultError)
+    async def handle_not_found(_request: Request, exc: pgd.NoResultError) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": str(exc)})
 
-    @app.exception_handler(pg.UniqueViolationError)
-    async def handle_conflict(_request: Request, exc: pg.UniqueViolationError) -> JSONResponse:
+    @app.exception_handler(pgd.UniqueViolationError)
+    async def handle_conflict(_request: Request, exc: pgd.UniqueViolationError) -> JSONResponse:
         return JSONResponse(
             status_code=409,
             content={"detail": f"conflict on {exc.constraint_name or 'unique constraint'}"},
         )
 
     @app.post("/guests")
-    async def create_guest(body: pg.Create[Guest], db: PoolDep) -> Guest:
+    async def create_guest(body: pgd.Create[Guest], db: PoolDep) -> Guest:
         return await db.insert(body, tag="api.create_guest")
 
     @app.get("/guests/by-badge/{public_id}")
     async def get_guest_by_badge(public_id: UUID, db: PoolDep) -> Guest:
         guest = await db.get(Guest.public_id, public_id)
         if guest is None:
-            raise pg.NoResultError(f"Guest badge {public_id} not found")
+            raise pgd.NoResultError(f"Guest badge {public_id} not found")
         return guest
 
     @app.patch("/guests/{guest_id}")
-    async def patch_guest(guest_id: int, body: pg.Patch[Guest], db: PoolDep) -> PatchGuestOut:
+    async def patch_guest(guest_id: int, body: pgd.Patch[Guest], db: PoolDep) -> PatchGuestOut:
         updated = await db.update(guest_id, body, tag="api.patch_guest")
         return PatchGuestOut(
             full_name=updated.full_name,
@@ -98,7 +98,7 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
     async def list_guests_raw(db: PoolDep) -> Response:
         # Encodes PG binary wire rows straight to UTF-8 JSON bytes in Rust (zero Python hydration).
         payload = await db.json(
-            pg.select(Guest).order_by(Guest.guest_id.asc()).tag("api.list_guests_raw")
+            pgd.select(Guest).order_by(Guest.guest_id.asc()).tag("api.list_guests_raw")
         )
         return Response(content=payload, media_type="application/json")
 
@@ -108,11 +108,11 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
 
 **What just happened**
 
-- `lifespan` opens `pg.Pool.connect(dsn)` on startup and closes it cleanly on shutdown (accepting an injected `pool` in tests), while `PoolDep = Annotated[pg.Pool, Depends(get_pool)]` injects `request.app.state.pool` into every route without global singletons.
-- `@app.exception_handler(pg.NoResultError)` and `@app.exception_handler(pg.UniqueViolationError)` translate database errors into `404` and `409` JSON responses once at the app boundary, keeping route handlers free of repetitive `try`/`except` blocks.
-- `body: pg.Create[Guest]` generates a Pydantic-validated input schema automatically, **excluding** server-generated columns (`guest_id`, `public_id`, `full_name`, `created_at`) while enforcing required fields and types.
-- `body: pg.Patch[Guest]` generates a partial-update schema that tracks `body.dirty_fields()` accurately. Passing it to `await db.update(guest_id, body, tag=...)` emits SQL `SET` clauses **only** for the keys that actually arrived in the JSON request body (distinguishing omitted fields from explicit `null`!).
-- `await db.json(pg.select(Guest)...)` executes the normal typed `SELECT`, reads PostgreSQL's binary wire rows inside Rust, and encodes them directly into ready-to-send UTF-8 JSON `bytes` for `Response(content=payload, media_type="application/json")` — skipping Python model hydration and Pydantic serialization altogether.
+- `lifespan` opens `pgd.Pool.connect(dsn)` on startup and closes it cleanly on shutdown (accepting an injected `pool` in tests), while `PoolDep = Annotated[pgd.Pool, Depends(get_pool)]` injects `request.app.state.pool` into every route without global singletons.
+- `@app.exception_handler(pgd.NoResultError)` and `@app.exception_handler(pgd.UniqueViolationError)` translate database errors into `404` and `409` JSON responses once at the app boundary, keeping route handlers free of repetitive `try`/`except` blocks.
+- `body: pgd.Create[Guest]` generates a Pydantic-validated input schema automatically, **excluding** server-generated columns (`guest_id`, `public_id`, `full_name`, `created_at`) while enforcing required fields and types.
+- `body: pgd.Patch[Guest]` generates a partial-update schema that tracks `body.dirty_fields()` accurately. Passing it to `await db.update(guest_id, body, tag=...)` emits SQL `SET` clauses **only** for the keys that actually arrived in the JSON request body (distinguishing omitted fields from explicit `null`!).
+- `await db.json(pgd.select(Guest)...)` executes the normal typed `SELECT`, reads PostgreSQL's binary wire rows inside Rust, and encodes them directly into ready-to-send UTF-8 JSON `bytes` for `Response(content=payload, media_type="application/json")` — skipping Python model hydration and Pydantic serialization altogether.
 
 ## 2. Exercise the API and inspect `pool.stats()`
 
@@ -120,7 +120,7 @@ Using `httpx.ASGITransport`, Maya exercises all four routes in-process and check
 
 <!-- dorm:code web_api_and_telemetry#exercise_desk_api -->
 ```python title="examples/web_api_and_telemetry.py · exercise_desk_api" hl_lines="24 30 39 47 53 60 66 86 91"
-async def exercise_desk_api(pool: pg.Pool) -> None:
+async def exercise_desk_api(pool: pgd.Pool) -> None:
     app = build_app(pool=pool)
     transport = httpx.ASGITransport(app=app)
     before = pool.stats()
@@ -216,8 +216,8 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `"Raja@Savanna.ORG"` passed straight through `LowerEmail` on insert and returned `raja@savanna.org` plus the PostgreSQL virtual `full_name` (`Raja Ngorongoro`) and `UUIDv7` badge; re-posting the same email triggered `@app.exception_handler(pg.UniqueViolationError)` and returned `409`.
-- `PATCH /guests/{id}` with `{"phone": "+255 754 000 111"}` marked **only** `dirty=['phone']`, and a follow-up `PATCH` with `{"phone": None}` cleared `phone` back to `None` while still leaving every omitted column untouched. Patching a missing ID triggered `@app.exception_handler(pg.NoResultError)` for a clean `404`.
+- `"Raja@Savanna.ORG"` passed straight through `LowerEmail` on insert and returned `raja@savanna.org` plus the PostgreSQL virtual `full_name` (`Raja Ngorongoro`) and `UUIDv7` badge; re-posting the same email triggered `@app.exception_handler(pgd.UniqueViolationError)` and returned `409`.
+- `PATCH /guests/{id}` with `{"phone": "+255 754 000 111"}` marked **only** `dirty=['phone']`, and a follow-up `PATCH` with `{"phone": None}` cleared `phone` back to `None` while still leaving every omitted column untouched. Patching a missing ID triggered `@app.exception_handler(pgd.NoResultError)` for a clean `404`.
 - `GET /guests-raw` returned valid UTF-8 JSON encoded in Rust directly from PostgreSQL's binary wire rows without constructing a single Python `Guest` object.
 - `GET /openapi.json` confirmed FastAPI's generated OpenAPI contract exposes all four routes and that `GuestCreate` includes `email` while excluding server-generated columns (`guest_id`, `full_name`).
 - `pool.stats()` confirmed `+7 queries executed, open_conns=1` — and every query carried its `/* op:api.* */` comment tag for `pg_stat_statements` and APM dashboards.
@@ -227,18 +227,18 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
 >
 > Use `pool.all(...)` / `pool.one(...)` whenever your Python code needs to inspect fields, run business logic, or branch on types. Use `pool.json(...)` on read-only passthrough endpoints (like search listings or dashboards) where Python was only going to serialize the rows straight back to JSON anyway — skipping object allocation and Pydantic serialization slashes CPU time and memory pressure.
 
-## 3. Launch pre-flight & N+1 diagnostics (`pg.doctor()` & `NPlusOnePattern`)
+## 3. Launch pre-flight & N+1 diagnostics (`pgd.doctor()` & `NPlusOnePattern`)
 
 Before cutting over traffic, Maya wires two built-in production safeguards into her startup hook and CI smoke tests:
 
-- **`await pg.doctor(pool, write_probe=True)`**: verifies genuine upstream PostgreSQL capabilities, wire protocol, and rolled-back `pg_temp`/`UNNEST`/`RETURNING OLD/NEW` probes in one structured `DoctorReport`.
+- **`await pgd.doctor(pool, write_probe=True)`**: verifies genuine upstream PostgreSQL capabilities, wire protocol, and rolled-back `pg_temp`/`UNNEST`/`RETURNING OLD/NEW` probes in one structured `DoctorReport`.
 - **`tr.n_plus_1_patterns(threshold=3)`**: groups repeated identical `ShapeHash` queries inside `pool.trace()` into structured `NPlusOnePattern` alerts so accidental N+1 loops fail CI before reaching production.
 
 <!-- dorm:code web_api_and_telemetry#preflight_doctor_and_n_plus_one -->
 ```python title="examples/web_api_and_telemetry.py · preflight_doctor_and_n_plus_one" hl_lines="6 15"
-async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
+async def preflight_doctor_and_n_plus_one(pool: pgd.Pool) -> None:
     # 1. Pre-flight check: verify PG engine baseline, protocol, and rolled-back write probes.
-    report = await pg.doctor(pool, write_probe=True)
+    report = await pgd.doctor(pool, write_probe=True)
     assert report.ok
     print(f"doctor pre-flight: ok={report.ok} ({len(report.checks)} checks passed)")
     # => doctor pre-flight: ok=True (14 checks passed)
@@ -246,7 +246,7 @@ async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
     # 2. Catch an accidental N+1 query loop before launch with trace().n_plus_1_patterns().
     async with pool.trace() as tr:
         for _ in range(3):
-            await pool.all(pg.select(Guest).where(Guest.email == "raja@savanna.org"))
+            await pool.all(pgd.select(Guest).where(Guest.email == "raja@savanna.org"))
     patterns = tr.n_plus_1_patterns(threshold=3)
     assert len(patterns) == 1
     print(f"N+1 detector flagged: {patterns[0].count}x same SQL shape")
@@ -401,8 +401,8 @@ WHERE email = $1;
 > **📋 Shift report**
 >
 > - [x] Managed the pool lifecycle with FastAPI `lifespan` and `Depends(get_pool)`
-> - [x] Mapped `pg.NoResultError` → `404` and `pg.UniqueViolationError` → `409` via `@app.exception_handler`
-> - [x] Derived FastAPI request & OpenAPI schemas automatically with `pg.Create[T]` and `pg.Patch[T]`
+> - [x] Mapped `pgd.NoResultError` → `404` and `pgd.UniqueViolationError` → `409` via `@app.exception_handler`
+> - [x] Derived FastAPI request & OpenAPI schemas automatically with `pgd.Create[T]` and `pgd.Patch[T]`
 > - [x] Applied dirty-only updates (including explicit `null` clears) with `db.update(guest_id, body)`
 > - [x] Encoded JSON bytes directly in Rust from PG binary rows with `pool.json()`
 > - [x] Monitored query counts and open connections with `pool.stats()` and `.tag()`
@@ -410,7 +410,7 @@ WHERE email = $1;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add a `GET /guests/{guest_id}` route that calls `await db.one(pg.select(Guest).where(Guest.guest_id == guest_id))` and hit it with an unknown ID — the `pg.NoResultError` handler automatically turns it into a `404` response without any extra boilerplate!
+> Add a `GET /guests/{guest_id}` route that calls `await db.one(pgd.select(Guest).where(Guest.guest_id == guest_id))` and hit it with an unknown ID — the `pgd.NoResultError` handler automatically turns it into a `404` response without any extra boilerplate!
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/runtime/web/test_web.py`](../../tests/integration/runtime/web/test_web.py) · [`tests/integration/runtime/telemetry/test_telemetry.py`](../../tests/integration/runtime/telemetry/test_telemetry.py) (live PostgreSQL test suites & snapshots)

@@ -3,8 +3,8 @@ import contextlib
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Region
 from tests.test_support.onboarding import load_sql_schema
@@ -22,32 +22,32 @@ async def test_non_transactional_steps_enforce_lock_and_statement_timeouts(
     pg_info: PgContainerInfo,
 ) -> None:
     await pg_db.create_schema("core", if_not_exists=True)
-    await pgm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
-    blocker_pool = await pg.Pool.connect(
+    await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
+    blocker_pool = await pgd.Pool.connect(
         pg_db.dsn, max_size=2, search_path="core", pool_mode=pg_info.pool_mode
     )
-    mig = pgm.Migration(
+    mig = pgdm.Migration(
         version="20990101_000201",
         title="concurrent_index_under_write_tx",
         ops=(
-            pgm.CreateIndex(
+            pgdm.CreateIndex(
                 table="region",
-                index=pgm.IndexSnapshot(name="idx_region_name_conc", columns=("name",)),
+                index=pgdm.IndexSnapshot(name="idx_region_name_conc", columns=("name",)),
             ),
         ),
     )
     try:
         async with blocker_pool.transaction() as btx:
-            await btx.execute(pg.insert(Region).values(Region(code="BLK", name="Blocker")))
-            with pytest.raises((pgm.MigrationLockError, pg.PostgresError)):
+            await btx.execute(pgd.insert(Region).values(Region(code="BLK", name="Blocker")))
+            with pytest.raises((pgdm.MigrationLockError, pgd.PostgresError)):
                 await asyncio.wait_for(
-                    pgm.upgrade_schema(
+                    pgdm.upgrade_schema(
                         pg_db,
                         [mig],
                         schema="core",
-                        policy=pgm.MigrationPolicy(
+                        policy=pgdm.MigrationPolicy(
                             online=True,
-                            lock_policy=pgm.LockPolicy(
+                            lock_policy=pgdm.LockPolicy(
                                 lock_timeout="50ms",
                                 statement_timeout="100ms",
                                 lock_retries=1,
@@ -73,30 +73,30 @@ async def test_expired_lease_prevents_stale_runner_from_committing_concurrent_dd
     pg_info: PgContainerInfo,
 ) -> None:
     await pg_db.create_schema("core", if_not_exists=True)
-    await pgm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
-    blocker_pool = await pg.Pool.connect(
+    await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
+    blocker_pool = await pgd.Pool.connect(
         pg_db.dsn, max_size=2, search_path="core", pool_mode=pg_info.pool_mode
     )
-    mig_a = pgm.Migration(
+    mig_a = pgdm.Migration(
         version="20990101_000202",
         title="stale_concurrent_index",
         ops=(
-            pgm.CreateIndex(
+            pgdm.CreateIndex(
                 table="region",
-                index=pgm.IndexSnapshot(name="idx_region_name_stale", columns=("name",)),
+                index=pgdm.IndexSnapshot(name="idx_region_name_stale", columns=("name",)),
             ),
         ),
     )
-    mig_b = pgm.Migration(
+    mig_b = pgdm.Migration(
         version="20990101_000203",
         title="reclaimed_table",
         ops=(
-            pgm.CreateTable(
-                table=pgm.TableSnapshot(
+            pgdm.CreateTable(
+                table=pgdm.TableSnapshot(
                     name="reclaim_marker",
                     schema="core",
                     columns=(
-                        pgm.ColumnSnapshot(
+                        pgdm.ColumnSnapshot(
                             name="reclaim_marker_id",
                             pg_type="bigint",
                             primary_key=True,
@@ -109,24 +109,24 @@ async def test_expired_lease_prevents_stale_runner_from_committing_concurrent_dd
     )
     try:
         async with blocker_pool.transaction() as btx:
-            await btx.execute(pg.insert(Region).values(Region(code="HOLD", name="Holder")))
+            await btx.execute(pgd.insert(Region).values(Region(code="HOLD", name="Holder")))
             task_a = asyncio.create_task(
-                pgm.upgrade_schema(
+                pgdm.upgrade_schema(
                     pg_db,
                     [mig_a],
                     schema="core",
-                    policy=pgm.MigrationPolicy(
-                        online=True, lock_policy=pgm.LockPolicy(lease_seconds=0)
+                    policy=pgdm.MigrationPolicy(
+                        online=True, lock_policy=pgdm.LockPolicy(lease_seconds=0)
                     ),
                 )
             )
             await asyncio.sleep(0.5)
-            await pgm.upgrade_schema(pg_db, [mig_b], schema="core")
+            await pgdm.upgrade_schema(pg_db, [mig_b], schema="core")
 
-        with contextlib.suppress(pgm.MigrationError, pg.PostgresError):
+        with contextlib.suppress(pgdm.MigrationError, pgd.PostgresError):
             await task_a
 
-        snap = await pgm.introspect_schema(pg_db, "core")
+        snap = await pgdm.introspect_schema(pg_db, "core")
         assert "idx_region_name_stale" not in [i.name for i in snap.tables["region"].indexes]
     finally:
         await blocker_pool.close()
@@ -136,14 +136,14 @@ async def test_multi_schema_migrations_mutually_exclude_overlapping_schemas(
     pg_db: TestDB,
 ) -> None:
     s1, s2 = "lock_s1", "lock_s2"
-    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=s1), pgm.CreateSchema(schema=s2))
+    await pgdm.apply_ddl(pg_db, pgdm.CreateSchema(schema=s1), pgdm.CreateSchema(schema=s2))
 
     entered = asyncio.Event()
     proceed = asyncio.Event()
     active = 0
     overlapped = False
 
-    async def hold_work(_tx: pg.Transaction) -> None:
+    async def hold_work(_tx: pgd.Transaction) -> None:
         nonlocal active, overlapped
         active += 1
         if active > 1:
@@ -152,37 +152,37 @@ async def test_multi_schema_migrations_mutually_exclude_overlapping_schemas(
         await proceed.wait()
         active -= 1
 
-    async def contending_work(_tx: pg.Transaction) -> None:
+    async def contending_work(_tx: pgd.Transaction) -> None:
         nonlocal active, overlapped
         active += 1
         if active > 1:
             overlapped = True
         active -= 1
 
-    mig1 = pgm.Migration(
+    mig1 = pgdm.Migration(
         version="20990101_000204",
         title="multi_a",
-        ops=(pgm.RunPython(name="work_a", fn=hold_work),),
+        ops=(pgdm.RunPython(name="work_a", fn=hold_work),),
     )
-    mig2 = pgm.Migration(
+    mig2 = pgdm.Migration(
         version="20990101_000205",
         title="multi_b",
-        ops=(pgm.RunPython(name="work_b", fn=contending_work),),
+        ops=(pgdm.RunPython(name="work_b", fn=contending_work),),
     )
 
     task1 = asyncio.create_task(
-        pgm.upgrade_schema(pg_db, [mig1], schema=s1, policy=pgm.MigrationPolicy(schemas=(s1, s2)))
+        pgdm.upgrade_schema(pg_db, [mig1], schema=s1, policy=pgdm.MigrationPolicy(schemas=(s1, s2)))
     )
     await entered.wait()
     try:
-        with pytest.raises(pgm.MigrationLockError):
-            await pgm.upgrade_schema(
+        with pytest.raises(pgdm.MigrationLockError):
+            await pgdm.upgrade_schema(
                 pg_db,
                 [mig2],
                 schema=s2,
-                policy=pgm.MigrationPolicy(
+                policy=pgdm.MigrationPolicy(
                     schemas=(s2, s1),
-                    lock_policy=pgm.LockPolicy(lock_timeout="150ms", lock_retries=1),
+                    lock_policy=pgdm.LockPolicy(lock_timeout="150ms", lock_retries=1),
                 ),
             )
     finally:
@@ -195,43 +195,43 @@ async def test_multi_schema_advisory_lock_waits_and_recovers_on_release(
     pg_db: TestDB,
 ) -> None:
     s1, s2 = "wait_s1", "wait_s2"
-    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=s1), pgm.CreateSchema(schema=s2))
+    await pgdm.apply_ddl(pg_db, pgdm.CreateSchema(schema=s1), pgdm.CreateSchema(schema=s2))
 
     entered = asyncio.Event()
     order: list[str] = []
 
-    async def hold_briefly(_tx: pg.Transaction) -> None:
+    async def hold_briefly(_tx: pgd.Transaction) -> None:
         order.append("first_start")
         entered.set()
         await asyncio.sleep(0.15)
         order.append("first_end")
 
-    async def run_second(_tx: pg.Transaction) -> None:
+    async def run_second(_tx: pgd.Transaction) -> None:
         order.append("second")
 
-    mig1 = pgm.Migration(
+    mig1 = pgdm.Migration(
         version="20990101_000208",
         title="wait_a",
-        ops=(pgm.RunPython(name="hold_briefly", fn=hold_briefly),),
+        ops=(pgdm.RunPython(name="hold_briefly", fn=hold_briefly),),
     )
-    mig2 = pgm.Migration(
+    mig2 = pgdm.Migration(
         version="20990101_000209",
         title="wait_b",
-        ops=(pgm.RunPython(name="run_second", fn=run_second),),
+        ops=(pgdm.RunPython(name="run_second", fn=run_second),),
     )
 
     task1 = asyncio.create_task(
-        pgm.upgrade_schema(pg_db, [mig1], schema=s1, policy=pgm.MigrationPolicy(schemas=(s1, s2)))
+        pgdm.upgrade_schema(pg_db, [mig1], schema=s1, policy=pgdm.MigrationPolicy(schemas=(s1, s2)))
     )
     await entered.wait()
     # Second migration blocks on sorted advisory lock and succeeds once holder releases
-    applied2 = await pgm.upgrade_schema(
+    applied2 = await pgdm.upgrade_schema(
         pg_db,
         [mig2],
         schema=s2,
-        policy=pgm.MigrationPolicy(
+        policy=pgdm.MigrationPolicy(
             schemas=(s2, s1),
-            lock_policy=pgm.LockPolicy(lock_timeout="1s", lock_retries=1),
+            lock_policy=pgdm.LockPolicy(lock_timeout="1s", lock_retries=1),
         ),
     )
     await task1
@@ -242,38 +242,38 @@ async def test_multi_schema_advisory_lock_waits_and_recovers_on_release(
     entered2 = asyncio.Event()
     order2: list[str] = []
 
-    async def hold_for_retry(_tx: pg.Transaction) -> None:
+    async def hold_for_retry(_tx: pgd.Transaction) -> None:
         order2.append("hold_start")
         entered2.set()
         await asyncio.sleep(0.12)
         order2.append("hold_end")
 
-    async def run_after_retry(_tx: pg.Transaction) -> None:
+    async def run_after_retry(_tx: pgd.Transaction) -> None:
         order2.append("retried")
 
-    mig3 = pgm.Migration(
+    mig3 = pgdm.Migration(
         version="20990101_000210",
         title="retry_a",
-        ops=(pgm.RunPython(name="hold_for_retry", fn=hold_for_retry),),
+        ops=(pgdm.RunPython(name="hold_for_retry", fn=hold_for_retry),),
     )
-    mig4 = pgm.Migration(
+    mig4 = pgdm.Migration(
         version="20990101_000211",
         title="retry_b",
-        ops=(pgm.RunPython(name="run_after_retry", fn=run_after_retry),),
+        ops=(pgdm.RunPython(name="run_after_retry", fn=run_after_retry),),
     )
     task3 = asyncio.create_task(
-        pgm.upgrade_schema(
-            pg_db, [mig1, mig3], schema=s1, policy=pgm.MigrationPolicy(schemas=(s1, s2))
+        pgdm.upgrade_schema(
+            pg_db, [mig1, mig3], schema=s1, policy=pgdm.MigrationPolicy(schemas=(s1, s2))
         )
     )
     await entered2.wait()
-    applied4 = await pgm.upgrade_schema(
+    applied4 = await pgdm.upgrade_schema(
         pg_db,
         [mig2, mig4],
         schema=s2,
-        policy=pgm.MigrationPolicy(
+        policy=pgdm.MigrationPolicy(
             schemas=(s2, s1),
-            lock_policy=pgm.LockPolicy(lock_timeout="50ms", lock_retries=5, lock_retry_delay=0.04),
+            lock_policy=pgdm.LockPolicy(lock_timeout="50ms", lock_retries=5, lock_retry_delay=0.04),
         ),
     )
     await task3
@@ -282,27 +282,27 @@ async def test_multi_schema_advisory_lock_waits_and_recovers_on_release(
 
 
 async def test_baseline_schema_respects_active_running_migration_lock(pg_db: TestDB) -> None:
-    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema="core"))
+    await pgdm.apply_ddl(pg_db, pgdm.CreateSchema(schema="core"))
     entered = asyncio.Event()
     proceed = asyncio.Event()
 
-    async def hold_step(_tx: pg.Transaction) -> None:
+    async def hold_step(_tx: pgd.Transaction) -> None:
         entered.set()
         await proceed.wait()
 
-    mig = pgm.Migration(
+    mig = pgdm.Migration(
         version="20990101_000206",
         title="active_migration",
-        ops=(pgm.RunPython(name="hold_step", fn=hold_step),),
+        ops=(pgdm.RunPython(name="hold_step", fn=hold_step),),
     )
-    task = asyncio.create_task(pgm.upgrade_schema(pg_db, [mig], schema="core"))
+    task = asyncio.create_task(pgdm.upgrade_schema(pg_db, [mig], schema="core"))
     await entered.wait()
     try:
-        with pytest.raises(pgm.MigrationLockError):
-            await pgm.baseline_schema(pg_db, schema="core", title="concurrent_baseline")
+        with pytest.raises(pgdm.MigrationLockError):
+            await pgdm.baseline_schema(pg_db, schema="core", title="concurrent_baseline")
     finally:
         proceed.set()
-        with contextlib.suppress(pg.PostgresError):
+        with contextlib.suppress(pgd.PostgresError):
             await task
 
 
@@ -311,18 +311,18 @@ async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_
     pg_info: PgContainerInfo,
 ) -> None:
     sch = "txpool_expr"
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.CreateSchema(schema=sch),
-        pgm.CreateTable(
-            table=pgm.TableSnapshot(
+        pgdm.CreateSchema(schema=sch),
+        pgdm.CreateTable(
+            table=pgdm.TableSnapshot(
                 name="note",
                 schema=sch,
                 columns=(
-                    pgm.ColumnSnapshot(
+                    pgdm.ColumnSnapshot(
                         name="note_id", pg_type="bigint", primary_key=True, identity=True
                     ),
-                    pgm.ColumnSnapshot(name="body", pg_type="text"),
+                    pgdm.ColumnSnapshot(name="body", pg_type="text"),
                 ),
             )
         ),
@@ -335,20 +335,20 @@ async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_
         "RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(t) $$;",
     )
 
-    tx_pool = await pg.Pool.connect(
+    tx_pool = await pgd.Pool.connect(
         pg_db.dsn,
         max_size=2,
         search_path=sch,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
     )
     try:
-        mig = pgm.Migration(
+        mig = pgdm.Migration(
             version="20990101_000207",
             title="concurrent_expr_index",
             ops=(
-                pgm.CreateIndex(
+                pgdm.CreateIndex(
                     table="note",
-                    index=pgm.IndexSnapshot(
+                    index=pgdm.IndexSnapshot(
                         name="idx_note_norm_body",
                         columns=("expr_0",),
                         exprs=(f'"{sch}".norm_body(body)',),
@@ -356,8 +356,8 @@ async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_
                 ),
             ),
         )
-        applied = await pgm.upgrade_schema(
-            tx_pool, [mig], schema=sch, policy=pgm.MigrationPolicy(online=True)
+        applied = await pgdm.upgrade_schema(
+            tx_pool, [mig], schema=sch, policy=pgdm.MigrationPolicy(online=True)
         )
         assert [r.version for r in applied] == ["20990101_000207"]
     finally:

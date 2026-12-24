@@ -297,7 +297,7 @@ Immutable `SELECT` query builder. Every fluent method returns a new `Select` ins
 
 Use `.select_except(*cols)` on a `Table` or `TypeTable` query to project every column except the excluded ones in declaration order (returns `Select[ResultRow]`; raises `QueryBuildError` on non-column arguments, columns not belonging to the target table, non-table sources, or excluding every column).
 
-Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `BaseModel` — including nested DTO containers and embedded `pg.Table` / `pg.TypeTable` fields (regular, STI polymorphic, and repeated `Table.alias(...)` roles) at any nesting depth. Outer-joined tables (`LEFT`/`RIGHT`/`FULL`, or inner joins chained after an outer join) must be annotated `T | None`; unreferenced bridge tables are omitted from `SELECT`. See [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md).
+Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `BaseModel` — including nested DTO containers and embedded `pgd.Table` / `pgd.TypeTable` fields (regular, STI polymorphic, and repeated `Table.alias(...)` roles) at any nesting depth. Outer-joined tables (`LEFT`/`RIGHT`/`FULL`, or inner joins chained after an outer join) must be annotated `T | None`; unreferenced bridge tables are omitted from `SELECT`. See [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md).
 
 ---
 
@@ -901,7 +901,7 @@ def truncate[T: Table](table: type[T]) -> Truncate[T]: ...
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
 <!-- /dorm:sig -->
 
-Builds a `TRUNCATE <table>` statement strictly restricted to temporary (`temp=pg.enums.OnCommit.*`, `pg_temp`) tables. Refuses permanent tables at compile time with `QueryBuildError`. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
+Builds a `TRUNCATE <table>` statement strictly restricted to temporary (`temp=pgd.enums.OnCommit.*`, `pg_temp`) tables. Refuses permanent tables at compile time with `QueryBuildError`. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
 
 ### `Delete` {#Delete}
 
@@ -1313,7 +1313,7 @@ class SearchClause:
 Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
 <!-- /dorm:sig -->
 
-Typed `SEARCH DEPTH/BREADTH FIRST BY <cols> SET <set_col>` clause passed to `pg.recursive_cte(..., search=pg.SearchClause(...))`. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
+Typed `SEARCH DEPTH/BREADTH FIRST BY <cols> SET <set_col>` clause passed to `pgd.recursive_cte(..., search=pgd.SearchClause(...))`. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
 
 ### `CycleClause` {#CycleClause}
 
@@ -1329,7 +1329,7 @@ class CycleClause:
 Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
 <!-- /dorm:sig -->
 
-Typed `CYCLE <cols> SET <set_col> USING <using_col>` cycle-detection clause passed to `pg.recursive_cte(..., cycle=pg.CycleClause(...))`. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
+Typed `CYCLE <cols> SET <set_col> USING <using_col>` cycle-detection clause passed to `pgd.recursive_cte(..., cycle=pgd.CycleClause(...))`. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
 
 ### `Cte` {#Cte}
 
@@ -1348,7 +1348,7 @@ class Cte(_CteColMixin):
 ```
 <!-- /dorm:sig -->
 
-Read-only CTE definition. Access projected columns via typed subscript handles (`my_cte[Table.col]` or `my_cte[aliased_expr]`), and recursive metadata via `.search_col`, `.cycle_flag`, and `.cycle_path`. Pass the CTE to `pg.with_(my_cte, query=...)` and specify explicit `.columns(...)` when selecting from it (`pg.select(my_cte).columns(my_cte[Table.col])`).
+Read-only CTE definition. Access projected columns via typed subscript handles (`my_cte[Table.col]` or `my_cte[aliased_expr]`), and recursive metadata via `.search_col`, `.cycle_flag`, and `.cycle_path`. Pass the CTE to `pgd.with_(my_cte, query=...)` and specify explicit `.columns(...)` when selecting from it (`pgd.select(my_cte).columns(my_cte[Table.col])`).
 
 ### `WriteCte` {#WriteCte}
 
@@ -1406,7 +1406,7 @@ class KeyedFixpointPlan[T: Table]:
 ```
 <!-- /dorm:sig -->
 
-Compiled pure-SQL plan executed by [`Transaction.iterate_keyed(...)`](runtime-and-pool.md#Transaction) for `USING KEY` fixpoint recursion over a keyed `pg_temp` state table (`temp=pg.enums.OnCommit.DROP` + `pg.pk()`). Bundles temp-table DDL, optional reset/seed statements, and per-round DML statements whose `rows_affected` sum (`tracked_indices`) drives convergence until `0`. Declare `state_table` with `temp=pg.enums.OnCommit.DROP` for PgBouncer `PoolMode.TRANSACTION` compatibility. See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
+Compiled pure-SQL plan executed by [`Transaction.iterate_keyed(...)`](runtime-and-pool.md#Transaction) for `USING KEY` fixpoint recursion over a keyed `pg_temp` state table (`temp=pgd.enums.OnCommit.DROP` + `pgd.pk()`). Bundles temp-table DDL, optional reset/seed statements, and per-round DML statements whose `rows_affected` sum (`tracked_indices`) drives convergence until `0`. Declare `state_table` with `temp=pgd.enums.OnCommit.DROP` for PgBouncer `PoolMode.TRANSACTION` compatibility. See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
 
 ### `KeyedSeed` {#KeyedSeed}
 
@@ -1416,7 +1416,7 @@ type KeyedSeed = Select[object] | SetOpBase | WithQuery[object] | Executable[obj
 ```
 <!-- /dorm:sig -->
 
-Seed statement union accepted by `Transaction.iterate_keyed(..., seed=...)`. Read queries (`Select`, `SetOp`, `WithQuery`) are automatically wrapped in `INSERT INTO <state_table> SELECT ...`; DML `Executable` values (such as `pg.insert_many(state_table, ...)`) must target `state_table`. Pass `seed=None` to continue from rows already staged in `state_table`.
+Seed statement union accepted by `Transaction.iterate_keyed(..., seed=...)`. Read queries (`Select`, `SetOp`, `WithQuery`) are automatically wrapped in `INSERT INTO <state_table> SELECT ...`; DML `Executable` values (such as `pgd.insert_many(state_table, ...)`) must target `state_table`. Pass `seed=None` to continue from rows already staged in `state_table`.
 
 ### `KeyedStepInput` {#KeyedStepInput}
 
@@ -1917,4 +1917,4 @@ class FuncSelect(Select[_RetT_co]):
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
-Typed `Select` builder targeting a PostgreSQL set-returning function created by `pg.select_from_func(...)`, exposing `.col(name, py_type)` to reference projected function output columns.
+Typed `Select` builder targeting a PostgreSQL set-returning function created by `pgd.select_from_func(...)`, exposing `.col(name, py_type)` to reference projected function output columns.

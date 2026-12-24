@@ -10,7 +10,7 @@ import pytest
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import PgContainerInfo
 
 
@@ -253,14 +253,14 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
         localhost_base = f"postgresql://postgres:tls_init_pw@{verify_host}:{port}/pgdorm_tls"
 
         # 1. Default sslmode=prefer auto-upgrades to TLS + SCRAM-SHA-256-PLUS
-        async with await pg.Pool.connect(base, max_size=2) as pool:
+        async with await pgd.Pool.connect(base, max_size=2) as pool:
             assert pool.tls_active is True
             assert pool.channel_binding is True
             assert pool.server_version.startswith("18")
-            assert await pool.all(pg.select_expr(pg.lit(1))) == [(1,)]
+            assert await pool.all(pgd.select_expr(pgd.lit(1))) == [(1,)]
 
             # pgdorm doctor over live TLS + SCRAM-SHA-256-PLUS
-            report = await pg.doctor(pool, write_probe=True)
+            report = await pgd.doctor(pool, write_probe=True)
             assert report.ok is True
             by_name = {c.name: c for c in report.checks}
             assert by_name["transport_tls"].status == "pass"
@@ -269,30 +269,30 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
             assert by_name["schema_create_privilege"].status == "pass"
 
         # 2. sslmode=verify-ca & verify-full (positive + negative wrong CA + sslrootcert=system)
-        async with await pg.Pool.connect(
+        async with await pgd.Pool.connect(
             f"{base}?sslmode=verify-ca&sslrootcert={pki['ca']}", max_size=1
         ) as pool:
             assert pool.tls_active is True
 
-        async with await pg.Pool.connect(
+        async with await pgd.Pool.connect(
             f"{localhost_base}?sslmode=verify-full&sslrootcert={pki['ca']}", max_size=1
         ) as pool:
             assert pool.tls_active is True
 
         with pytest.raises(RuntimeError, match="TLS handshake failed"):
-            await pg.Pool.connect(
+            await pgd.Pool.connect(
                 f"{localhost_base}?sslmode=verify-full&sslrootcert={pki['wrong_ca']}",
                 max_size=1,
             )
 
         with pytest.raises(RuntimeError, match="TLS handshake failed"):
-            await pg.Pool.connect(
+            await pgd.Pool.connect(
                 f"{localhost_base}?sslmode=verify-full&sslrootcert=system",
                 max_size=1,
             )
 
         # 3. PG 18 direct ALPN TLS (sslnegotiation=direct) + channel_binding=require / disable
-        async with await pg.Pool.connect(
+        async with await pgd.Pool.connect(
             f"{localhost_base}?sslmode=verify-full&sslrootcert={pki['ca']}"
             "&sslnegotiation=direct&channel_binding=require",
             max_size=1,
@@ -300,49 +300,49 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
             assert pool.tls_active is True
             assert pool.channel_binding is True
 
-        async with await pg.Pool.connect(
+        async with await pgd.Pool.connect(
             f"{base}?sslmode=require&channel_binding=disable", max_size=1
         ) as pool:
             assert pool.tls_active is True
             assert pool.channel_binding is False
-            report_no_cb = await pg.doctor(pool)
+            report_no_cb = await pgd.doctor(pool)
             assert {c.name: c.status for c in report_no_cb.checks}["channel_binding"] == "warn"
 
         # 4. mTLS (sslcert + sslkey required by pg_hba clientcert=verify-ca)
         mtls_base = f"postgresql://mtls_user:mtls_secret@{host}:{port}/pgdorm_tls"
-        with pytest.raises(pg.PostgresError):
-            await pg.Pool.connect(
+        with pytest.raises(pgd.PostgresError):
+            await pgd.Pool.connect(
                 f"{mtls_base}?sslmode=verify-ca&sslrootcert={pki['ca']}",
                 max_size=1,
             )
 
-        async with await pg.Pool.connect(
+        async with await pgd.Pool.connect(
             f"{mtls_base}?sslmode=verify-ca&sslrootcert={pki['ca']}"
             f"&sslcert={pki['client_crt']}&sslkey={pki['client_key']}",
             max_size=1,
         ) as mtls_pool:
             [(who,)] = await mtls_pool.all(
-                pg.select_expr(pg.func("current_setting", "session_authorization"))
+                pgd.select_expr(pgd.func("current_setting", "session_authorization"))
             )
             assert who == "mtls_user"
 
         # 5. DSN ?options= forwarding
-        async with await pg.Pool.connect(
+        async with await pgd.Pool.connect(
             f"{base}?sslmode=require&options=-c%20work_mem%3D24MB", max_size=1
         ) as opt_pool:
-            [(wm,)] = await opt_pool.all(pg.select_expr(pg.func("current_setting", "work_mem")))
+            [(wm,)] = await opt_pool.all(pgd.select_expr(pgd.func("current_setting", "work_mem")))
             assert wm == "24MB"
 
         # 6. password= static string, sync callable, and async IAM-style token rotation
         no_pw_dsn = f"postgresql://token_user@{host}:{port}/pgdorm_tls?sslmode=require"
 
         with pytest.raises(TypeError, match="password must be"):
-            await pg.Pool.connect(no_pw_dsn, config=pg.PoolConfig(password=cast(Any, 123)))
+            await pgd.Pool.connect(no_pw_dsn, config=pgd.PoolConfig(password=cast(Any, 123)))
 
-        async with await pg.Pool.connect(
-            no_pw_dsn, max_size=1, config=pg.PoolConfig(password="token_v1")
+        async with await pgd.Pool.connect(
+            no_pw_dsn, max_size=1, config=pgd.PoolConfig(password="token_v1")
         ) as p_str:
-            assert await p_str.all(pg.select_expr(pg.lit(1))) == [(1,)]
+            assert await p_str.all(pgd.select_expr(pgd.lit(1))) == [(1,)]
 
         sync_calls = 0
 
@@ -351,11 +351,11 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
             sync_calls += 1
             return "token_v1"
 
-        async with await pg.Pool.connect(
-            no_pw_dsn, max_size=1, config=pg.PoolConfig(password=sync_token)
+        async with await pgd.Pool.connect(
+            no_pw_dsn, max_size=1, config=pgd.PoolConfig(password=sync_token)
         ) as p_sync:
             assert sync_calls == 1
-            assert await p_sync.all(pg.select_expr(pg.lit(2))) == [(2,)]
+            assert await p_sync.all(pgd.select_expr(pgd.lit(2))) == [(2,)]
 
         current_token = "token_v1"
         async_calls = 0
@@ -366,13 +366,13 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
             async_calls += 1
             return current_token
 
-        async with await pg.Pool.connect(
+        async with await pgd.Pool.connect(
             no_pw_dsn,
             max_size=1,
-            config=pg.PoolConfig(max_lifetime=0.05, password=async_iam_token),
+            config=pgd.PoolConfig(max_lifetime=0.05, password=async_iam_token),
         ) as p_rot:
             assert async_calls == 1
-            assert await p_rot.all(pg.select_expr(pg.lit(10))) == [(10,)]
+            assert await p_rot.all(pgd.select_expr(pgd.lit(10))) == [(10,)]
 
             # Rotate DB role password and update token provider
             rc, out = container.exec(
@@ -391,7 +391,7 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
             await asyncio.sleep(0.08)
 
             # Expired connection is recycled and authenticates seamlessly with rotated token_v2
-            assert await p_rot.all(pg.select_expr(pg.lit(20))) == [(20,)]
+            assert await p_rot.all(pgd.select_expr(pgd.lit(20))) == [(20,)]
             assert async_calls >= 2
     finally:
         container.stop()
@@ -415,7 +415,7 @@ async def test_connect_timeout_and_multihost_failover(pg_info: PgContainerInfo) 
         # Single stalled host fails fast with TimeoutError at connect_timeout=1
         t0 = time.monotonic()
         with pytest.raises(TimeoutError):
-            await pg.Pool.connect(
+            await pgd.Pool.connect(
                 f"postgresql://postgres:pw@127.0.0.1:{stall_port}/pgdorm?connect_timeout=1",
                 max_size=1,
             )
@@ -427,10 +427,10 @@ async def test_connect_timeout_and_multihost_failover(pg_info: PgContainerInfo) 
             f"@127.0.0.1:{stall_port},{pg_info.host}:{pg_info.port}/{pg_info.database}"
             "?connect_timeout=1"
         )
-        async with await pg.Pool.connect(
+        async with await pgd.Pool.connect(
             failover_dsn, max_size=1, pool_mode=pg_info.pool_mode
         ) as pool:
-            assert await pool.all(pg.select_expr(pg.lit(99))) == [(99,)]
+            assert await pool.all(pgd.select_expr(pgd.lit(99))) == [(99,)]
     finally:
         for w in stalled:
             w.close()

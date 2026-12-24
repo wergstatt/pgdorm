@@ -28,33 +28,33 @@ def _write_rich_dorm_repo(root: Path) -> None:
     app.mkdir(parents=True)
     (app / "__init__.py").write_text("from .models import Guest, Room, Stay\n", encoding="utf-8")
     (app / "models.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from pgdorm.enums import OnDelete\n\n"
-        'class Room(pg.Table, schema="dorm", read_only=True):\n'
-        "    room_id: pg.Col[int] = pg.pk()\n"
-        "    room_code: pg.Col[str] = pg.col(unique=True, immutable=True)\n"
+        'class Room(pgd.Table, schema="dorm", read_only=True):\n'
+        "    room_id: pgd.Col[int] = pgd.pk()\n"
+        "    room_code: pgd.Col[str] = pgd.col(unique=True, immutable=True)\n"
         "    RAW_CONST = 1\n\n"
-        'class Guest(pg.Table, schema="dorm"):\n'
-        "    guest_id: pg.Col[int] = pg.pk()\n"
-        "    full_name: pg.Col[str] = pg.col()\n"
-        "    unused_note: pg.Col[str | None] = pg.col(default=None)\n\n"
-        'class Stay(pg.Table, schema="dorm"):\n'
-        "    stay_id: pg.Col[int] = pg.pk()\n"
-        "    guest_id: pg.Col[int] = pg.fk(Guest, on_delete=OnDelete.CASCADE)\n"
-        "    room_id: pg.Col[int] = pg.logical_fk(Room, reason='sharded rooms')\n\n"
+        'class Guest(pgd.Table, schema="dorm"):\n'
+        "    guest_id: pgd.Col[int] = pgd.pk()\n"
+        "    full_name: pgd.Col[str] = pgd.col()\n"
+        "    unused_note: pgd.Col[str | None] = pgd.col(default=None)\n\n"
+        'class Stay(pgd.Table, schema="dorm"):\n'
+        "    stay_id: pgd.Col[int] = pgd.pk()\n"
+        "    guest_id: pgd.Col[int] = pgd.fk(Guest, on_delete=OnDelete.CASCADE)\n"
+        "    room_id: pgd.Col[int] = pgd.logical_fk(Room, reason='sharded rooms')\n\n"
         "    @classmethod\n"
         "    def __constraints__(cls):\n"
-        "        return (pg.Unique(cls.guest_id, cls.room_id, name='uq_stay_pair'),)\n\n"
-        "DORM_REG = pg.Registry(Room, Guest, Stay)\n",
+        "        return (pgd.Unique(cls.guest_id, cls.room_id, name='uq_stay_pair'),)\n\n"
+        "DORM_REG = pgd.Registry(Room, Guest, Stay)\n",
         encoding="utf-8",
     )
     (app / "service.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from dorm.models import Guest, Room, Stay\n\n"
         '@app.get("/guests")\n'
         "async def list_guests(pool):\n"
         "    q = (\n"
-        "        pg.select(Guest)\n"
+        "        pgd.select(Guest)\n"
         "        .join(Stay)\n"
         "        .columns(Guest.full_name, Stay.room_id)\n"
         "        .allow_seq_scan(reason='small roster')\n"
@@ -63,12 +63,12 @@ def _write_rich_dorm_repo(root: Path) -> None:
         "async def book_stay_tx(pool):\n"
         "    async with pool.transaction() as tx:\n"
         "        if pool:\n"
-        "            await tx.execute(pg.insert(Stay(guest_id=1, room_id=2)))\n\n"
+        "            await tx.execute(pgd.insert(Stay(guest_id=1, room_id=2)))\n\n"
         "async def quick_insert_guest(pool):\n"
         "    if pool:\n"
-        "        await pool.execute(pg.insert(Guest(full_name='Dumbo')))\n"
-        "        await pool.execute(pg.insert(Guest(full_name='Babar')))\n\n"
-        "TOP_QUERY = pg.select(Guest)\n",
+        "        await pool.execute(pgd.insert(Guest(full_name='Dumbo')))\n"
+        "        await pool.execute(pgd.insert(Guest(full_name='Babar')))\n\n"
+        "TOP_QUERY = pgd.select(Guest)\n",
         encoding="utf-8",
     )
     tests_dir = root / "tests" / "unit"
@@ -448,25 +448,25 @@ def _write_fastapi_guardrail_repo(root: Path) -> None:
     migs.mkdir(parents=True)
     (app / "__init__.py").write_text("", encoding="utf-8")
     (app / "models.py").write_text(
-        "import pgdorm as pg\n\n"
+        "import pgdorm as pgd\n\n"
         'SCHEMA = "vault"\n\n'
-        "class Board(pg.Table, schema=SCHEMA):\n"
-        "    board_id: pg.Col[int] = pg.pk()\n"
-        "    public_id: pg.Col[str] = pg.col()\n"
-        "    title: pg.Col[str] = pg.col()\n\n"
-        "class StageUpload(pg.Table, temp=True):\n"
-        "    title: pg.Col[str] = pg.col()\n\n"
-        "VAULT_REG = pg.Registry(Board)\n",
+        "class Board(pgd.Table, schema=SCHEMA):\n"
+        "    board_id: pgd.Col[int] = pgd.pk()\n"
+        "    public_id: pgd.Col[str] = pgd.col()\n"
+        "    title: pgd.Col[str] = pgd.col()\n\n"
+        "class StageUpload(pgd.Table, temp=True):\n"
+        "    title: pgd.Col[str] = pgd.col()\n\n"
+        "VAULT_REG = pgd.Registry(Board)\n",
         encoding="utf-8",
     )
     (app / "models_legacy.py").write_text(
-        "import pgdorm as pg\n\n"
-        'class Board(pg.Table, schema="vault"):\n'
-        "    board_id: pg.Col[int] = pg.pk()\n",
+        "import pgdorm as pgd\n\n"
+        'class Board(pgd.Table, schema="vault"):\n'
+        "    board_id: pgd.Col[int] = pgd.pk()\n",
         encoding="utf-8",
     )
     (app / "app.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from fastapi import FastAPI\n"
         "from vault.models import Board\n\n"
         "def create_app(pool) -> FastAPI:\n"
@@ -476,7 +476,7 @@ def _write_fastapi_guardrail_repo(root: Path) -> None:
         "        board = await pool.get(Board.public_id, uid)\n"
         "        if verbose and board:\n"
         "            if uid:\n"
-        "                return await pool.all(pg.select(Board).columns(Board.title))\n"
+        "                return await pool.all(pgd.select(Board).columns(Board.title))\n"
         "        return board\n\n"
         '    @app.post("/boards")\n'
         "    async def create_board(title: str):\n"
@@ -498,40 +498,40 @@ def _write_fastapi_guardrail_repo(root: Path) -> None:
         "        await pool.insert(Board(public_id='u8', title='g'))\n\n"
         '    @app.post("/boards/wcte")\n'
         "    async def single_writable_cte():\n"
-        "        staged = pg.cte('staged', pg.insert(Board).values(public_id='u9', title='h'))\n"
-        "        stmt = pg.with_(\n"
-        "            staged, query=pg.insert(Board).values(public_id='u10', title='i')\n"
+        "        staged = pgd.cte('staged', pgd.insert(Board).values(public_id='u9', title='h'))\n"
+        "        stmt = pgd.with_(\n"
+        "            staged, query=pgd.insert(Board).values(public_id='u10', title='i')\n"
         "        )\n"
         "        await pool.all(stmt)\n\n"
         '    @app.post("/boards/two-wcte")\n'
         "    async def two_writable_ctes():\n"
         "        await pool.all(\n"
-        "            pg.with_(\n"
-        "                pg.cte('c1', pg.insert(Board).values(public_id='u11', title='j')),\n"
-        "                query=pg.insert(Board).values(public_id='u12', title='k'),\n"
+        "            pgd.with_(\n"
+        "                pgd.cte('c1', pgd.insert(Board).values(public_id='u11', title='j')),\n"
+        "                query=pgd.insert(Board).values(public_id='u12', title='k'),\n"
         "            )\n"
         "        )\n"
         "        await pool.all(\n"
-        "            pg.with_(\n"
-        "                pg.cte('c2', pg.insert(Board).values(public_id='u13', title='l')),\n"
-        "                query=pg.insert(Board).values(public_id='u14', title='m'),\n"
+        "            pgd.with_(\n"
+        "                pgd.cte('c2', pgd.insert(Board).values(public_id='u13', title='l')),\n"
+        "                query=pgd.insert(Board).values(public_id='u14', title='m'),\n"
         "            )\n"
         "        )\n\n"
         "    return app\n\n"
         "def build_board_pair():\n"
         "    return (\n"
-        "        pg.insert(Board).values(public_id='b1', title='x'),\n"
-        "        pg.insert(Board).values(public_id='b2', title='y'),\n"
+        "        pgd.insert(Board).values(public_id='b1', title='x'),\n"
+        "        pgd.insert(Board).values(public_id='b2', title='y'),\n"
         "    )\n",
         encoding="utf-8",
     )
     (migs / "m0002_backfill.py").write_text(
-        "import pgdorm.migrate as pgm\n"
+        "import pgdorm.migrate as pgdm\n"
         "from vault.models import SCHEMA, VAULT_REG\n\n"
         "def _backfill():\n"
         "    from vault.models import Board\n"
-        "    snap = pgm.snapshot_from_tables(VAULT_REG, schema=SCHEMA)\n"
-        "    return pgm.diff_snapshots(snap, snap), Board\n",
+        "    snap = pgdm.snapshot_from_tables(VAULT_REG, schema=SCHEMA)\n"
+        "    return pgdm.diff_snapshots(snap, snap), Board\n",
         encoding="utf-8",
     )
 
@@ -622,27 +622,27 @@ async def test_cross_file_abstract_table_inheritance_and_incremental_sync_live(
         'from dorm._bases import DeskTable\n__all__ = ["DeskTable"]\n', encoding="utf-8"
     )
     (pkg / "_bases.py").write_text(
-        "import pgdorm as pg\n\n"
-        'class DeskTable(pg.Table, abstract=True, schema="desk"):\n'
+        "import pgdorm as pgd\n\n"
+        'class DeskTable(pgd.Table, abstract=True, schema="desk"):\n'
         "    pass\n",
         encoding="utf-8",
     )
     (pkg / "desk.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from dorm import DeskTable\n\n"
         "class Guest(DeskTable):\n"
-        "    guest_id: pg.Col[int] = pg.pk()\n"
-        "    email: pg.Col[str] = pg.col(unique=True)\n\n"
+        "    guest_id: pgd.Col[int] = pgd.pk()\n"
+        "    email: pgd.Col[str] = pgd.col(unique=True)\n\n"
         "class Booking(DeskTable):\n"
-        "    booking_id: pg.Col[int] = pg.pk()\n"
-        "    guest_id: pg.Col[int] = pg.fk(Guest)\n",
+        "    booking_id: pgd.Col[int] = pgd.pk()\n"
+        "    guest_id: pgd.Col[int] = pgd.fk(Guest)\n",
         encoding="utf-8",
     )
     (pkg / "legacy_desk.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from dorm._bases import DeskTable\n\n"
         "class Guest(DeskTable):\n"
-        "    guest_id: pg.Col[int] = pg.pk()\n",
+        "    guest_id: pgd.Col[int] = pgd.pk()\n",
         encoding="utf-8",
     )
     (migs / "m0001_seed.py").write_text(
@@ -668,11 +668,11 @@ async def test_cross_file_abstract_table_inheritance_and_incremental_sync_live(
 
     # Incremental overlay sync adding a new subclass while _bases.py stays unchanged in main.
     (pkg / "vip.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from dorm import DeskTable\n\n"
         "class VipGuest(DeskTable):\n"
-        "    vip_id: pg.Col[int] = pg.pk()\n"
-        "    badge: pg.Col[str] = pg.col()\n",
+        "    vip_id: pgd.Col[int] = pgd.pk()\n"
+        "    badge: pgd.Col[str] = pgd.col()\n",
         encoding="utf-8",
     )
     await cg.sync_workspace(pool, repo, repo_key="dorm", workspace="ws-vip")

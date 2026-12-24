@@ -2,14 +2,14 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import anything, assert_matches, make_factory, unordered
 from tests.test_support.dorm import Guest, GuestReview, Region
 
 
 @pytest.mark.integration
-async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> None:
+async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pgd.Pool) -> None:
     g_emails, g_billing = await make_factory(Guest).create_many(
         dorm_db,
         [
@@ -32,9 +32,9 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
     # (a) Atomic claim via WITH candidate + UPDATE ... FROM ... RETURNING ...
     # Pool.one() wraps multi-row-capable CTE DML in an explicit transaction (2 RTTs)
     # so any cardinality mismatch rolls back atomically instead of autocommitting.
-    cand = pg.cte(
+    cand = pgd.cte(
         "candidate",
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .columns(GuestReview.guest_review_id)
         .where((GuestReview.title == "emails") & (GuestReview.body == "pending"))
         .order_by(GuestReview.score.desc())
@@ -42,9 +42,9 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
         .for_update(skip_locked=True),
         columns=("target_id",),
     )
-    claim_q = pg.with_(
+    claim_q = pgd.with_(
         cand,
-        query=pg.update(GuestReview)
+        query=pgd.update(GuestReview)
         .set(body="running")
         .from_(cand)
         .where(GuestReview.guest_review_id == cand[GuestReview.guest_review_id.alias("target_id")])
@@ -57,7 +57,7 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
 
     # (b) DELETE ... USING ... RETURNING ... + writable CTE archive in 1 RTT
     del_using = (
-        pg.delete(GuestReview)
+        pgd.delete(GuestReview)
         .using(Guest)
         .where(
             (GuestReview.title == Guest.first_name)
@@ -71,17 +71,17 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
     assert tr.rtts == 1
     assert len(removed_ids) == 1
 
-    deleted_cte = pg.cte(
+    deleted_cte = pgd.cte(
         "deleted",
-        pg.delete(GuestReview)
+        pgd.delete(GuestReview)
         .where(GuestReview.body == "done")
         .returning(GuestReview.title, GuestReview.body),
     )
-    archive_q = pg.with_(
+    archive_q = pgd.with_(
         deleted_cte,
-        query=pg.insert(Region)
+        query=pgd.insert(Region)
         .from_select(
-            pg.select(deleted_cte).columns(
+            pgd.select(deleted_cte).columns(
                 deleted_cte[GuestReview.title],
                 deleted_cte[GuestReview.body],
             ),
@@ -96,21 +96,21 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
 
     # (c) Top-2 per group via ranked CTE window function
     rn = (
-        pg.row_number()
+        pgd.row_number()
         .over(partition_by=[GuestReview.title], order_by=[GuestReview.score.desc()])
         .alias("rn")
     )
-    ranked = pg.cte(
+    ranked = pgd.cte(
         "ranked",
-        pg.select(GuestReview).columns(
+        pgd.select(GuestReview).columns(
             GuestReview.title,
             GuestReview.score,
             rn,
         ),
     )
-    top2_q = pg.with_(
+    top2_q = pgd.with_(
         ranked,
-        query=pg.select(ranked)
+        query=pgd.select(ranked)
         .columns(ranked[GuestReview.title], ranked[GuestReview.score])
         .where(ranked[rn] <= 2)
         .order_by(ranked[GuestReview.score].desc()),
@@ -120,7 +120,7 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
 
 
 @pytest.mark.integration
-async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg.Pool) -> None:
+async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pgd.Pool) -> None:
     g_alpha, g_beta = await make_factory(Guest).create_many(
         dorm_db,
         [
@@ -143,8 +143,8 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
     # (d) LEFT JOIN LATERAL Top-2 per parent + explicit Select.join(..., on=...) + CTE-rooted join
     w_a = Guest.alias("w")
     j_a = GuestReview.alias("j")
-    top_lat = pg.lateral(
-        pg.select(j_a)
+    top_lat = pgd.lateral(
+        pgd.select(j_a)
         .columns(j_a.score)
         .where(j_a.title == w_a.first_name)
         .order_by(j_a.score.desc())
@@ -152,7 +152,7 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
         alias="top_j",
     )
     lat_rows = await dorm_db.all(
-        pg.select(w_a)
+        pgd.select(w_a)
         .join_lateral(top_lat)
         .columns(w_a.first_name, top_lat[j_a.score])
         .order_by(w_a.first_name.asc(), top_lat[j_a.score].desc())
@@ -164,22 +164,24 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
     ]
 
     explicit_join_rows = await dorm_db.all(
-        pg.select(Guest)
-        .join(GuestReview, kind=pg.enums.JoinKind.INNER, on=(Guest.first_name == GuestReview.title))
-        .columns(Guest.first_name, pg.count())
+        pgd.select(Guest)
+        .join(
+            GuestReview, kind=pgd.enums.JoinKind.INNER, on=(Guest.first_name == GuestReview.title)
+        )
+        .columns(Guest.first_name, pgd.count())
         .group_by(Guest.first_name)
         .order_by(Guest.first_name.asc())
     )
     assert explicit_join_rows == [("alpha", 3), ("beta", 1)]
 
-    w_cte = pg.cte(
+    w_cte = pgd.cte(
         "active_w",
-        pg.select(Guest).columns(Guest.first_name).where(Guest.marketing_opt_in.is_true()),
+        pgd.select(Guest).columns(Guest.first_name).where(Guest.marketing_opt_in.is_true()),
     )
     cte_join_rows = await dorm_db.all(
-        pg.with_(
+        pgd.with_(
             w_cte,
-            query=pg.select(w_cte)
+            query=pgd.select(w_cte)
             .join(GuestReview, on=(w_cte[Guest.first_name] == GuestReview.title))
             .columns(GuestReview.score)
             .order_by(GuestReview.score.desc())
@@ -190,45 +192,45 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
 
     # (e) .pipe, pg.and_/pg.or_ with None, scalar/agg helpers, grouping sets/cube, and PG operators
     def filter_alpha(q: pgt.Select[GuestReview]) -> pgt.Select[GuestReview]:
-        return q.where(pg.and_(GuestReview.title == "alpha", None))
+        return q.where(pgd.and_(GuestReview.title == "alpha", None))
 
     piped = await dorm_db.all(
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .pipe(filter_alpha)
-        .where(pg.or_(None, None))
+        .where(pgd.or_(None, None))
         .columns(
-            pg.string_agg(GuestReview.body, ",", order_by=[GuestReview.score.asc()]),
-            pg.percentile_cont(0.5, order_by=GuestReview.score),
-            pg.coalesce(pg.nullif(pg.lit("x"), "x"), "fallback"),
-            pg.greatest(pg.lit(1), pg.lit(5)),
-            pg.least(pg.lit(1), pg.lit(5)),
-            pg.bool_and(GuestReview.score > 0),
-            pg.bool_or(GuestReview.score > 25),
+            pgd.string_agg(GuestReview.body, ",", order_by=[GuestReview.score.asc()]),
+            pgd.percentile_cont(0.5, order_by=GuestReview.score),
+            pgd.coalesce(pgd.nullif(pgd.lit("x"), "x"), "fallback"),
+            pgd.greatest(pgd.lit(1), pgd.lit(5)),
+            pgd.least(pgd.lit(1), pgd.lit(5)),
+            pgd.bool_and(GuestReview.score > 0),
+            pgd.bool_or(GuestReview.score > 25),
         )
     )
     assert piped == [("ok,warn,ok", 20.0, "fallback", 5, 1, True, True)]
 
     cube_rows = await dorm_db.all(
-        pg.select(GuestReview)
-        .columns(GuestReview.title, pg.count())
-        .group_by(pg.cube(GuestReview.title))
+        pgd.select(GuestReview)
+        .columns(GuestReview.title, pgd.count())
+        .group_by(pgd.cube(GuestReview.title))
         .order_by(GuestReview.title.asc(nulls_last=True))
     )
     assert cube_rows == [("alpha", 3), ("beta", 1), (None, 4)]
 
     gs_rows = await dorm_db.all(
-        pg.select(GuestReview)
-        .columns(GuestReview.title, pg.count())
-        .group_by(pg.grouping_sets([GuestReview.title], ()))
+        pgd.select(GuestReview)
+        .columns(GuestReview.title, pgd.count())
+        .group_by(pgd.grouping_sets([GuestReview.title], ()))
         .order_by(GuestReview.title.asc(nulls_last=True))
     )
     assert gs_rows == [("alpha", 3), ("beta", 1), (None, 4)]
 
     op_rows = await dorm_db.all(
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .columns(GuestReview.score)
         .where(
-            pg.and_(
+            pgd.and_(
                 GuestReview.body.not_ilike("%ERR%"),
                 GuestReview.body.regex("^o"),
                 GuestReview.body.iregex("^OK$"),
@@ -241,12 +243,12 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
     assert op_rows == [(Decimal(10),)]
 
     # (f) Constant-shape pg.update_many() compiling to UPDATE ... FROM UNNEST
-    guests = await dorm_db.all(pg.select(Guest).order_by(Guest.guest_id.asc()))
+    guests = await dorm_db.all(pgd.select(Guest).order_by(Guest.guest_id.asc()))
     updates_2 = [
         {"guest_id": guests[0].guest_id, "peanut_points": 55},
         {"guest_id": guests[1].guest_id, "peanut_points": 77},
     ]
-    stmt_2 = pg.update_many(
+    stmt_2 = pgd.update_many(
         Guest, updates_2, fields=(Guest.peanut_points,), by_name=True
     ).returning(Guest.guest_id, Guest.peanut_points)
     returned = await dorm_db.all(stmt_2)
@@ -258,17 +260,17 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
     g0 = await dorm_db.get(Guest, guests[0].guest_id)
     assert g0 is not None
     g0.peanut_points = 88
-    stmt_1 = pg.update_many(Guest, [g0], fields=(Guest.peanut_points,))
+    stmt_1 = pgd.update_many(Guest, [g0], fields=(Guest.peanut_points,))
     assert (
-        pg.compile(stmt_1).shape_hash
-        == pg.compile(
-            pg.update_many(Guest, updates_2, fields=(Guest.peanut_points,), by_name=True)
+        pgd.compile(stmt_1).shape_hash
+        == pgd.compile(
+            pgd.update_many(Guest, updates_2, fields=(Guest.peanut_points,), by_name=True)
         ).shape_hash
     )
     assert await dorm_db.execute(stmt_1) == 1
     assert (
         await dorm_db.scalar(
-            pg.select(Guest).columns(Guest.peanut_points).where(Guest.guest_id == g0.guest_id)
+            pgd.select(Guest).columns(Guest.peanut_points).where(Guest.guest_id == g0.guest_id)
         )
         == 88
     )

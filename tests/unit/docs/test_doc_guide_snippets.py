@@ -9,7 +9,7 @@ from typing import Annotated
 import pytest
 from fastapi import Depends, FastAPI, Request
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from tests.test_support.dorm import (
     Booking,
@@ -32,12 +32,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_house_rules_table_name() -> None:
-    with pytest.raises(pg.SchemaLintError):
+    with pytest.raises(pgd.SchemaLintError):
         # --- doc:bad_table_name ---
         class _Users(
-            pg.Table, name="users", schema="public"
+            pgd.Table, name="users", schema="public"
         ):  # SchemaLintError: explicit name= is forbidden
-            id: pg.Col[int] = pg.pk()
+            id: pgd.Col[int] = pgd.pk()
 
         # --- /doc:bad_table_name ---
 
@@ -45,10 +45,10 @@ def test_house_rules_table_name() -> None:
 
 
 def test_house_rules_pk_name() -> None:
-    with pytest.raises(pg.SchemaLintError):
+    with pytest.raises(pgd.SchemaLintError):
         # --- doc:bad_pk_name ---
-        class _Guest(pg.Table, schema="public"):
-            id: pg.Col[int] = pg.pk()  # SchemaLintError: expected guest_id
+        class _Guest(pgd.Table, schema="public"):
+            id: pgd.Col[int] = pgd.pk()  # SchemaLintError: expected guest_id
 
         # --- /doc:bad_pk_name ---
 
@@ -56,10 +56,10 @@ def test_house_rules_pk_name() -> None:
 
 
 def test_house_rules_type_table_suffix() -> None:
-    with pytest.raises(pg.SchemaLintError):
+    with pytest.raises(pgd.SchemaLintError):
         # --- doc:bad_type_table_suffix ---
         class _BadRoomStatus(
-            pg.TypeTable, schema="public"
+            pgd.TypeTable, schema="public"
         ):  # SchemaLintError: must end with 'Type'
             AVAILABLE = 1
 
@@ -69,11 +69,11 @@ def test_house_rules_type_table_suffix() -> None:
 
 
 def test_house_rules_discriminator() -> None:
-    with pytest.raises(pg.SchemaLintError):
+    with pytest.raises(pgd.SchemaLintError):
         # --- doc:bad_discriminator ---
-        class _Payment(pg.Table, schema="public"):
-            payment_id: pg.Col[int] = pg.pk()
-            kind: pg.Col[str] = pg.discriminator(PaymentMethodType)  # SchemaLintError
+        class _Payment(pgd.Table, schema="public"):
+            payment_id: pgd.Col[int] = pgd.pk()
+            kind: pgd.Col[str] = pgd.discriminator(PaymentMethodType)  # SchemaLintError
 
         # --- /doc:bad_discriminator ---
 
@@ -81,76 +81,78 @@ def test_house_rules_discriminator() -> None:
 
 
 def test_house_rules_ambiguous_join() -> None:
-    with pytest.raises(pg.JoinLintError):
+    with pytest.raises(pgd.JoinLintError):
         # --- doc:bad_ambiguous_join ---
         # Both booking.primary_guest_id and booking_guest.guest_id reference guest
-        pg.select(Booking).join(BookingGuest).join(Guest)  # JoinLintError: ambiguous FK path
+        pgd.select(Booking).join(BookingGuest).join(Guest)  # JoinLintError: ambiguous FK path
         # --- /doc:bad_ambiguous_join ---
 
     # --- doc:good_ambiguous_join ---
-    party = pg.select(Booking).join(BookingGuest).join(Guest, via=BookingGuest.guest_id)
+    party = pgd.select(Booking).join(BookingGuest).join(Guest, via=BookingGuest.guest_id)
     # --- /doc:good_ambiguous_join ---
-    assert "JOIN desk.guest" in pg.compile(party).sql
+    assert "JOIN desk.guest" in pgd.compile(party).sql
 
 
 def test_house_rules_unindexed_fk_join() -> None:
-    with pytest.raises(pg.JoinLintError):
-        pg.compile(pg.select(Guest).join(GuestReviewArchive))
+    with pytest.raises(pgd.JoinLintError):
+        pgd.compile(pgd.select(Guest).join(GuestReviewArchive))
     # --- doc:good_allow_seq_scan ---
     q = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .join(GuestReviewArchive)
         .allow_seq_scan(reason="cold archive audit scans small archive batches intentionally")
     )
     # --- /doc:good_allow_seq_scan ---
-    assert "JOIN desk.guest_review_archive" in pg.compile(q).sql
+    assert "JOIN desk.guest_review_archive" in pgd.compile(q).sql
 
 
 def test_house_rules_unsafe_dml() -> None:
-    with pytest.raises(pg.UnsafeDmlError):
+    with pytest.raises(pgd.UnsafeDmlError):
         # --- doc:bad_unsafe_dml ---
-        pg.compile(pg.delete(GuestReviewArchive))  # UnsafeDmlError: full-table DELETE blocked
+        pgd.compile(pgd.delete(GuestReviewArchive))  # UnsafeDmlError: full-table DELETE blocked
         # --- /doc:bad_unsafe_dml ---
 
     # --- doc:good_safe_dml ---
     # Scoped delete (almost always what you want):
-    scoped = pg.delete(GuestReviewArchive).where(
-        GuestReviewArchive.archived_at < pg.func("now", returns=datetime)
+    scoped = pgd.delete(GuestReviewArchive).where(
+        GuestReviewArchive.archived_at < pgd.func("now", returns=datetime)
     )
 
     # Intentional full-table clear:
-    full = pg.delete(GuestReviewArchive).allow_full_table(reason="archive moved to cold storage")
+    full = pgd.delete(GuestReviewArchive).allow_full_table(reason="archive moved to cold storage")
     # --- /doc:good_safe_dml ---
-    assert "WHERE" in pg.compile(scoped).sql
-    assert "DELETE FROM" in pg.compile(full).sql
+    assert "WHERE" in pgd.compile(scoped).sql
+    assert "DELETE FROM" in pgd.compile(full).sql
 
 
 def test_house_rules_write_cte() -> None:
-    with pytest.raises(pg.QueryBuildError):
+    with pytest.raises(pgd.QueryBuildError):
         # --- doc:bad_write_cte ---
         # Missing .returning(...) — outer query cannot reference columns from the CTE
-        pg.cte("claimed", pg.update(Task).set(claimed_by="night-shift").where(Task.done.is_false()))
+        pgd.cte(
+            "claimed", pgd.update(Task).set(claimed_by="night-shift").where(Task.done.is_false())
+        )
         # --- /doc:bad_write_cte ---
 
     # --- doc:good_write_cte ---
-    claimed = pg.cte(
+    claimed = pgd.cte(
         "claimed",
-        pg.update(Task)
+        pgd.update(Task)
         .set(claimed_by="night-shift")
         .where(Task.claimed_by.is_null() & Task.done.is_false())
         .returning(Task.task_id, Task.room_id),
     )
     # --- /doc:good_write_cte ---
-    q = pg.with_(claimed, query=pg.select(claimed).columns(claimed[Task.task_id]))
-    assert "WITH" in pg.compile(q).sql
+    q = pgd.with_(claimed, query=pgd.select(claimed).columns(claimed[Task.task_id]))
+    assert "WITH" in pgd.compile(q).sql
 
 
-async def _transfer_balance(tx: pg.Transaction, from_id: int, to_id: int, amount: int) -> None:
+async def _transfer_balance(tx: pgd.Transaction, from_id: int, to_id: int, amount: int) -> None:
     _ = (tx, from_id, to_id, amount)
 
 
 async def _retry_transaction_examples(
-    pool: pg.Pool,
+    pool: pgd.Pool,
     from_id: int,
     to_id: int,
     amount: int,
@@ -158,18 +160,20 @@ async def _retry_transaction_examples(
     transfer_balance = _transfer_balance
     # --- doc:bad_raw_serializable_tx ---
     # Raw transaction without retry — crashes on transient 40001 / 40P01
-    async with pool.transaction(pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)) as tx:
+    async with pool.transaction(
+        pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE)
+    ) as tx:
         await transfer_balance(tx, from_id, to_id, amount)
     # --- /doc:bad_raw_serializable_tx ---
 
     # --- doc:good_retry_transaction ---
-    async def _step(tx: pg.Transaction) -> None:
+    async def _step(tx: pgd.Transaction) -> None:
         await transfer_balance(tx, from_id, to_id, amount)
 
     await pool.retry_transaction(
         _step,
-        options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE),
-        retry=pg.RetryPolicy(max_attempts=5),
+        options=pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE),
+        retry=pgd.RetryPolicy(max_attempts=5),
     )
     # --- /doc:good_retry_transaction ---
 
@@ -182,14 +186,14 @@ def test_house_rules_retry_helpers_defined() -> None:
 def test_house_rules_unreferenced_id() -> None:
     def _build() -> None:
         # --- doc:bad_unreferenced_id ---
-        class UnlinkedCharge(pg.Table, schema="desk"):
-            unlinked_charge_id: pg.Col[int] = pg.pk()
-            booking_id: pg.Col[int] = pg.col()  # SchemaLintError: matches Booking.booking_id PK!
+        class UnlinkedCharge(pgd.Table, schema="desk"):
+            unlinked_charge_id: pgd.Col[int] = pgd.pk()
+            booking_id: pgd.Col[int] = pgd.col()  # SchemaLintError: matches Booking.booking_id PK!
 
-        pg.Registry(Booking, UnlinkedCharge).freeze()
+        pgd.Registry(Booking, UnlinkedCharge).freeze()
         # --- /doc:bad_unreferenced_id ---
 
-    with pytest.raises(pg.SchemaLintError, match="unreferenced"):
+    with pytest.raises(pgd.SchemaLintError, match="unreferenced"):
         _build()
 
 
@@ -212,10 +216,10 @@ async def _cloud_connection_recipes() -> None:
 
     # --- doc:cloud_neon ---
     # Pooled serverless endpoint (`-pooler` hostname)
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         "postgresql://user:pass@ep-cool-darkness-pooler.us-east-2.aws.neon.tech/neondb"
         "?sslmode=require&channel_binding=require",
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
     )
     # --- /doc:cloud_neon ---
 
@@ -224,10 +228,10 @@ async def _cloud_connection_recipes() -> None:
         # Call your Databricks SDK credential helper to mint a fresh OAuth token
         return await fetch_databricks_pg_token()
 
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         "postgresql://service_principal@instance.database.azuredatabricks.net/app"
         "?sslmode=verify-full&sslrootcert=system",
-        config=pg.PoolConfig(
+        config=pgd.PoolConfig(
             password=lakebase_oauth_token,
             max_lifetime=2700.0,  # recycle connections before 60-minute OAuth expiry
         ),
@@ -236,70 +240,70 @@ async def _cloud_connection_recipes() -> None:
 
     # --- doc:cloud_aws_rds ---
     # Direct Aurora writer/reader failover with RDS Global CA bundle
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         "postgresql://app_iam@writer.rds.amazonaws.com,reader.rds.amazonaws.com/dorm"
         "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem"
         "&target_session_attrs=read-write&connect_timeout=5",
-        config=pg.PoolConfig(
+        config=pgd.PoolConfig(
             password=rds_iam_token,
             max_lifetime=600.0,  # rotate before 15-minute IAM token TTL
         ),
     )
 
     # Behind AWS RDS Proxy: avoid backend pinning by disabling named prepared statements
-    proxy_pool = await pg.Pool.connect(
+    proxy_pool = await pgd.Pool.connect(
         "postgresql://app_iam@dorm-proxy.proxy-abc.eu-central-1.rds.amazonaws.com/dorm"
         "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem",
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
-        config=pg.PoolConfig(password=rds_iam_token, max_lifetime=600.0),
+        config=pgd.PoolConfig(password=rds_iam_token, max_lifetime=600.0),
     )
     # --- /doc:cloud_aws_rds ---
 
     # --- doc:cloud_gcp_proxy ---
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         "postgresql://app_user:secret@/dorm?host=/cloudsql/my-proj:europe-west1:dorm-pg",
     )
     # --- /doc:cloud_gcp_proxy ---
 
     # --- doc:cloud_gcp_mtls ---
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         "postgresql://app@10.20.0.5:5432/dorm"
         "?sslmode=verify-ca&sslrootcert=/certs/server-ca.pem"
         "&sslcert=/certs/client-cert.pem&sslkey=/certs/client-key.pem",
-        config=pg.PoolConfig(password=fetch_gcp_iam_token, max_lifetime=2700.0),
+        config=pgd.PoolConfig(password=fetch_gcp_iam_token, max_lifetime=2700.0),
     )
     # --- /doc:cloud_gcp_mtls ---
 
     # --- doc:cloud_azure ---
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         "postgresql://app_aad@dorm.postgres.database.azure.com:5432/dorm"
         "?sslmode=verify-full&sslrootcert=system",
-        pool_mode=pg.enums.PoolMode.TRANSACTION,  # when using built-in PgBouncer on port 6432
-        config=pg.PoolConfig(password=fetch_entra_id_token, max_lifetime=2700.0),
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,  # when using built-in PgBouncer on port 6432
+        config=pgd.PoolConfig(password=fetch_entra_id_token, max_lifetime=2700.0),
     )
     # --- /doc:cloud_azure ---
 
     # --- doc:cloud_snowflake ---
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         "postgresql://app_user:secret@host.snowflake.postgres.example:5432/app"
         "?sslmode=verify-full&sslrootcert=system&connect_timeout=10",
-        pool_mode=pg.enums.PoolMode.DIRECT,  # switch to TRANSACTION on pooled endpoints
+        pool_mode=pgd.enums.PoolMode.DIRECT,  # switch to TRANSACTION on pooled endpoints
     )
     # --- /doc:cloud_snowflake ---
 
     # --- doc:cloud_supabase ---
     # Direct connection (port 5432): full session features + LISTEN/NOTIFY
-    direct = await pg.Pool.connect(
+    direct = await pgd.Pool.connect(
         "postgresql://postgres:secret@db.projectref.supabase.co:5432/postgres"
         "?sslmode=verify-full&sslrootcert=system",
     )
 
     # Supavisor transaction pooler (port 6543)
-    pooled = await pg.Pool.connect(
+    pooled = await pgd.Pool.connect(
         "postgresql://postgres.projectref:secret@aws-0-eu-central-1.pooler.supabase.com:6543/postgres"
         "?sslmode=require",
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     )
     # --- /doc:cloud_supabase ---
@@ -308,10 +312,10 @@ async def _cloud_connection_recipes() -> None:
     async def oauth_bearer_token() -> str:
         return await fetch_databricks_pg_token()
 
-    oauth_pool = await pg.Pool.connect(
+    oauth_pool = await pgd.Pool.connect(
         "postgresql://app_service@db.cloud.internal:5432/dorm"
         "?sslmode=verify-full&sslrootcert=system",
-        config=pg.PoolConfig(
+        config=pgd.PoolConfig(
             oauth_token=oauth_bearer_token,
             max_lifetime=2700.0,
         ),
@@ -330,14 +334,14 @@ def test_cloud_connection_recipes_defined() -> None:
 
 
 # --- doc:story04_custom_type ---
-type CaseInsensitiveEmail = Annotated[str, pg.CustomType(pg_type="citext")]
-type WingPath = Annotated[str, pg.CustomType(pg_type="ltree")]
+type CaseInsensitiveEmail = Annotated[str, pgd.CustomType(pg_type="citext")]
+type WingPath = Annotated[str, pgd.CustomType(pg_type="ltree")]
 
 
-class DirectoryEntry(pg.Table, schema="public"):
-    directory_entry_id: pg.Col[int] = pg.pk()
-    email: pg.Col[CaseInsensitiveEmail] = pg.col(unique=True)
-    wing_path: pg.Col[WingPath] = pg.col()
+class DirectoryEntry(pgd.Table, schema="public"):
+    directory_entry_id: pgd.Col[int] = pgd.pk()
+    email: pgd.Col[CaseInsensitiveEmail] = pgd.col(unique=True)
+    wing_path: pgd.Col[WingPath] = pgd.col()
 
 
 # --- /doc:story04_custom_type ---
@@ -355,7 +359,7 @@ def test_story04_custom_type_ddl() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    pool = await pg.Pool.connect("postgresql://postgres:dorm@localhost:5432/postgres")
+    pool = await pgd.Pool.connect("postgresql://postgres:dorm@localhost:5432/postgres")
     app.state.pool = pool
     try:
         yield
@@ -364,12 +368,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await pool.close()
 
 
-def get_pool(request: Request) -> pg.Pool:
-    pool: pg.Pool = request.app.state.pool
+def get_pool(request: Request) -> pgd.Pool:
+    pool: pgd.Pool = request.app.state.pool
     return pool
 
 
-type PoolDep = Annotated[pg.Pool, Depends(get_pool)]
+type PoolDep = Annotated[pgd.Pool, Depends(get_pool)]
 
 
 # --- doc:prod_telemetry_hook ---
@@ -398,8 +402,8 @@ class StructuredLogHook:
 # --- doc:prod_read_replica ---
 async def connect_primary_and_replica(
     writer_dsn: str, replica_dsn: str
-) -> tuple[pg.Pool, pgt.ReadPool]:
-    writer = await pg.Pool.connect(writer_dsn)
+) -> tuple[pgd.Pool, pgt.ReadPool]:
+    writer = await pgd.Pool.connect(writer_dsn)
     reader = await pgt.ReadPool.connect(replica_dsn)
     return writer, reader
 
@@ -414,8 +418,8 @@ def test_production_app_guide_snippets() -> None:
 
 
 # --- doc:prod_fastapi_scoped_role ---
-TENANT_ID = pg.setting("app.tenant_id", int)
-APP_ROLE = pg.Role("app_user").grant(pg.Grant.tables("desk")).require_settings(TENANT_ID)
+TENANT_ID = pgd.setting("app.tenant_id", int)
+APP_ROLE = pgd.Role("app_user").grant(pgd.Grant.tables("desk")).require_settings(TENANT_ID)
 
 
 def get_verified_tenant_id(request: Request) -> int:
@@ -429,11 +433,11 @@ def get_verified_tenant_id(request: Request) -> int:
 def get_scoped_db(
     pool: PoolDep,
     tenant_id: Annotated[int, Depends(get_verified_tenant_id)],
-) -> pg.ScopedPool:
+) -> pgd.ScopedPool:
     return pool.as_role(APP_ROLE, local_settings={TENANT_ID: tenant_id})
 
 
-type ScopedDbDep = Annotated[pg.ScopedPool, Depends(get_scoped_db)]
+type ScopedDbDep = Annotated[pgd.ScopedPool, Depends(get_scoped_db)]
 
 
 def create_scoped_app() -> FastAPI:
@@ -442,7 +446,7 @@ def create_scoped_app() -> FastAPI:
     @app.get("/guests")
     async def list_guests(db: ScopedDbDep) -> list[str]:
         # Fuses BEGIN READ ONLY + set_config('role' + tenant) + SELECT + COMMIT in 1 RTT.
-        return await db.read_only().scalars(pg.select(Guest).columns(Guest.email))
+        return await db.read_only().scalars(pgd.select(Guest).columns(Guest.email))
 
     return app
 
@@ -459,15 +463,15 @@ def test_default_filter_soft_delete_guide_semantics() -> None:
     from tests.test_support.model_fixtures import SoftDeleteNote, manage_soft_deleted_notes
 
     assert callable(manage_soft_deleted_notes)
-    scoped_select = pg.compile(pg.select(SoftDeleteNote)).sql
-    unfiltered_select = pg.compile(pg.select(SoftDeleteNote).unfiltered(reason="admin_audit")).sql
-    scoped_update = pg.compile(
-        pg.update(SoftDeleteNote)
+    scoped_select = pgd.compile(pgd.select(SoftDeleteNote)).sql
+    unfiltered_select = pgd.compile(pgd.select(SoftDeleteNote).unfiltered(reason="admin_audit")).sql
+    scoped_update = pgd.compile(
+        pgd.update(SoftDeleteNote)
         .where(SoftDeleteNote.soft_delete_note_id == 1)
-        .set(deleted_at=pg.now())
+        .set(deleted_at=pgd.now())
     ).sql
-    scoped_delete = pg.compile(
-        pg.delete(SoftDeleteNote).where(SoftDeleteNote.soft_delete_note_id == 1)
+    scoped_delete = pgd.compile(
+        pgd.delete(SoftDeleteNote).where(SoftDeleteNote.soft_delete_note_id == 1)
     ).sql
     assert "deleted_at IS NULL" in scoped_select
     assert "deleted_at IS NULL" not in unfiltered_select

@@ -13,7 +13,7 @@ from typing import Any, Protocol, cast
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query import Executable
 from pgdorm.query._internal import compile_statement, extract_not_null_cols
 from pgdorm.testing import (
@@ -83,8 +83,8 @@ def _load_sql_cov_internal() -> _SqlCovInternalProto:
 def _build_many_arm_guest_case(arm_count: int) -> tuple[str, str, tuple[SqlBranch, ...]]:
     """Compile a Dormitory `CASE WHEN` query with `arm_count` arms + `ELSE`."""
     internal = _load_sql_cov_internal()
-    arms = [(Guest.peanut_points == i, pg.lit(f"tier_{i}")) for i in range(arm_count)]
-    stmt = pg.select(Guest).columns(Guest.guest_id, pg.case(*arms, else_=pg.lit("other")))
+    arms = [(Guest.peanut_points == i, pgd.lit(f"tier_{i}")) for i in range(arm_count)]
+    stmt = pgd.select(Guest).columns(Guest.guest_id, pgd.case(*arms, else_=pgd.lit("other")))
     compiled = compile_statement(stmt)
     spec = internal.CoverageSchemaSpec(not_null_cols=extract_not_null_cols(stmt))
     _, probe = compiled.attach_coverage_probe(spec)
@@ -238,10 +238,10 @@ async def test_concurrent_asyncio_tasks_contextvar_isolation_with_session_record
     session_rec.install_session()
 
     stmts = (
-        pg.select(Guest).where(Guest.country == "PT"),
-        pg.select(Room).where(Room.max_guests > 2),
-        pg.select(Dormitory).where(Dormitory.code == "A"),
-        pg.select(Guest).where(Guest.peanut_points > 50),
+        pgd.select(Guest).where(Guest.country == "PT"),
+        pgd.select(Room).where(Room.max_guests > 2),
+        pgd.select(Dormitory).where(Dormitory.code == "A"),
+        pgd.select(Guest).where(Guest.peanut_points > 50),
     )
 
     async def _worker(idx: int) -> SqlCoverageReport:
@@ -364,33 +364,33 @@ def test_xdist_worker_crash_surfaces_incomplete_worker_warning(tmp_path: Path) -
 
 
 def test_compound_expr_preserves_subquery_not_null_metadata() -> None:
-    sub_dorm = pg.select(Dormitory).where(Dormitory.code == "LIS")
-    sub_room = pg.select(Room).where(Room.number == "101")
-    sub_scalar = pg.select(Room).columns(pg.count()).where(Room.floor > 0)
+    sub_dorm = pgd.select(Dormitory).where(Dormitory.code == "LIS")
+    sub_room = pgd.select(Room).where(Room.number == "101")
+    sub_scalar = pgd.select(Room).columns(pgd.count()).where(Room.floor > 0)
 
-    compound_and = pg.select(Guest).where((Guest.peanut_points > 0) & pg.exists(sub_dorm))
+    compound_and = pgd.select(Guest).where((Guest.peanut_points > 0) & pgd.exists(sub_dorm))
     assert "dormitory" in dict(extract_not_null_cols(compound_and))
 
-    compound_or = pg.select(Guest).where((Guest.peanut_points > 0) | pg.exists(sub_room))
+    compound_or = pgd.select(Guest).where((Guest.peanut_points > 0) | pgd.exists(sub_room))
     assert "room" in dict(extract_not_null_cols(compound_or))
 
-    negated = pg.select(Guest).where(~pg.exists(sub_dorm))
+    negated = pgd.select(Guest).where(~pgd.exists(sub_dorm))
     assert "dormitory" in dict(extract_not_null_cols(negated))
 
-    bool_helpers = pg.select(Guest).where(
-        pg.and_(Guest.peanut_points > 0, pg.or_(pg.exists(sub_dorm), pg.exists(sub_room)))
+    bool_helpers = pgd.select(Guest).where(
+        pgd.and_(Guest.peanut_points > 0, pgd.or_(pgd.exists(sub_dorm), pgd.exists(sub_room)))
     )
     assert {"dormitory", "room"} <= set(dict(extract_not_null_cols(bool_helpers)))
 
-    scalar_cmp = pg.select(Guest).where(Guest.peanut_points > pg.subquery(sub_scalar))
+    scalar_cmp = pgd.select(Guest).where(Guest.peanut_points > pgd.subquery(sub_scalar))
     assert "room" in dict(extract_not_null_cols(scalar_cmp))
 
-    case_sub = pg.select(Guest).where(
-        pg.case((pg.exists(sub_dorm), pg.lit(1)), else_=pg.lit(0)) == 1
+    case_sub = pgd.select(Guest).where(
+        pgd.case((pgd.exists(sub_dorm), pgd.lit(1)), else_=pgd.lit(0)) == 1
     )
     assert "dormitory" in dict(extract_not_null_cols(case_sub))
 
-    upd_sub = pg.update(Guest).set(peanut_points=1).where(pg.exists(sub_dorm))
+    upd_sub = pgd.update(Guest).set(peanut_points=1).where(pgd.exists(sub_dorm))
     assert "dormitory" in dict(extract_not_null_cols(upd_sub))
 
 

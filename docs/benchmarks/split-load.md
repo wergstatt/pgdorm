@@ -35,7 +35,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _BOOKINGS_WITH_CHARGES_STMT = (
-    pg.select(CheckoutBooking)
+    pgd.select(CheckoutBooking)
     .include(
         CheckoutCharge,
         alias="charges",

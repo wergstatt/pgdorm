@@ -282,7 +282,7 @@ def _cmd_migration_render(
     )
 
 
-@_MIGRATION_APP.command(name="upgrade", help="Apply code-defined `pgm.Migration` values.")
+@_MIGRATION_APP.command(name="upgrade", help="Apply code-defined `pgdm.Migration` values.")
 def _cmd_migration_upgrade(
     *,
     allow_destructive: AllowDestructive = False,

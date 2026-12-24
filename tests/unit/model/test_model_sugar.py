@@ -3,7 +3,7 @@ from typing import Annotated, Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.model import resolve_pg_type
 from tests.test_support.dorm import (
     Bath,
@@ -21,15 +21,15 @@ from tests.test_support.dorm import (
 def test_column_first_sugar_and_positional_constraints() -> None:
     # Column-first helpers validate and resolve PG types cleanly.
     assert (
-        resolve_pg_type(pg.Col[Annotated[str, pg.MaxLen(32)]], col_origin=pg.Col).pg_type
+        resolve_pg_type(pgd.Col[Annotated[str, pgd.MaxLen(32)]], col_origin=pgd.Col).pg_type
         == "varchar(32)"
     )
     assert (
-        resolve_pg_type(pg.Col[Annotated[Decimal, pg.Numeric(8, 2)]], col_origin=pg.Col).pg_type
+        resolve_pg_type(pgd.Col[Annotated[Decimal, pgd.Numeric(8, 2)]], col_origin=pgd.Col).pg_type
         == "numeric(8,2)"
     )
     assert (
-        resolve_pg_type(pg.Col[Annotated[Decimal, pg.Numeric(6)]], col_origin=pg.Col).pg_type
+        resolve_pg_type(pgd.Col[Annotated[Decimal, pgd.Numeric(6)]], col_origin=pgd.Col).pg_type
         == "numeric(6)"
     )
 
@@ -76,109 +76,109 @@ def test_column_first_sugar_and_positional_constraints() -> None:
 
 
 def test_column_first_sugar_validation_errors() -> None:
-    with pytest.raises(pg.SchemaLintError, match="positive int"):
-        pg.MaxLen(0)
-    with pytest.raises(pg.SchemaLintError, match="positive int"):
-        pg.MaxLen(True)
-    with pytest.raises(pg.SchemaLintError, match=">= 1"):
-        pg.Numeric(0)
-    with pytest.raises(pg.SchemaLintError, match="0 <= scale <= 5"):
-        pg.Numeric(5, 6)
-    with pytest.raises(pg.SchemaLintError, match="0 <= scale <= 5"):
-        pg.Numeric(5, -1)
+    with pytest.raises(pgd.SchemaLintError, match="positive int"):
+        pgd.MaxLen(0)
+    with pytest.raises(pgd.SchemaLintError, match="positive int"):
+        pgd.MaxLen(True)
+    with pytest.raises(pgd.SchemaLintError, match=">= 1"):
+        pgd.Numeric(0)
+    with pytest.raises(pgd.SchemaLintError, match="0 <= scale <= 5"):
+        pgd.Numeric(5, 6)
+    with pytest.raises(pgd.SchemaLintError, match="0 <= scale <= 5"):
+        pgd.Numeric(5, -1)
     bad_defer: Any = "immediate"
     with pytest.raises(TypeError, match="DeferMode"):
-        pg.self_fk(defer=bad_defer, on_delete=pg.enums.OnDelete.NO_ACTION)
+        pgd.self_fk(defer=bad_defer, on_delete=pgd.enums.OnDelete.NO_ACTION)
 
     with pytest.raises(TypeError, match="DeferMode"):
-        pg.ForeignKey(
+        pgd.ForeignKey(
             (DoorEvent.door_event_id,),
             (DoorEvent.scanned_at,),
             defer=bad_defer,
-            on_delete=pg.enums.OnDelete.NO_ACTION,
+            on_delete=pgd.enums.OnDelete.NO_ACTION,
         )
 
-    with pytest.raises(pg.SchemaLintError, match=r"MaxLen\(10\) only applies"):
+    with pytest.raises(pgd.SchemaLintError, match=r"MaxLen\(10\) only applies"):
 
-        class BadMaxLen(pg.Table, schema="public"):
-            bad_max_len_id: pg.Col[int] = pg.pk()
-            n: pg.Col[Annotated[int, pg.MaxLen(10)]]
+        class BadMaxLen(pgd.Table, schema="public"):
+            bad_max_len_id: pgd.Col[int] = pgd.pk()
+            n: pgd.Col[Annotated[int, pgd.MaxLen(10)]]
 
-    with pytest.raises(pg.SchemaLintError, match=r"Numeric\(10\) only applies"):
+    with pytest.raises(pgd.SchemaLintError, match=r"Numeric\(10\) only applies"):
 
-        class BadPrecision(pg.Table, schema="public"):
-            bad_precision_id: pg.Col[int] = pg.pk()
-            s: pg.Col[Annotated[str, pg.Numeric(10, 2)]]
+        class BadPrecision(pgd.Table, schema="public"):
+            bad_precision_id: pgd.Col[int] = pgd.pk()
+            s: pgd.Col[Annotated[str, pgd.Numeric(10, 2)]]
 
-    with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
-        pg.fk(DoorEvent, on_delete=pg.enums.OnDelete.NO_ACTION)
+    with pytest.raises(pgd.SchemaLintError, match="single-column primary key"):
+        pgd.fk(DoorEvent, on_delete=pgd.enums.OnDelete.NO_ACTION)
 
-    with pytest.raises(pg.SchemaLintError, match="unknown column"):
+    with pytest.raises(pgd.SchemaLintError, match="unknown column"):
 
-        class BadSelfFkCol(pg.Table, schema="public"):
-            bad_self_fk_col_id: pg.Col[int] = pg.pk()
-            parent_id: pg.Col[int | None] = pg.self_fk(
-                target_col="nope", default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+        class BadSelfFkCol(pgd.Table, schema="public"):
+            bad_self_fk_col_id: pgd.Col[int] = pgd.pk()
+            parent_id: pgd.Col[int | None] = pgd.self_fk(
+                target_col="nope", default=None, on_delete=pgd.enums.OnDelete.NO_ACTION
             )
 
-    with pytest.raises(pg.SchemaLintError, match=r"init=\.\.\.\) must be False"):
-        pg.public_id(init=True)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.SchemaLintError, match=r"init=\.\.\.\) must be False"):
-        pg.generated(init=True)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.SchemaLintError, match=r"init=\.\.\.\) must be False"):
-        pg.created_at(init=True)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.SchemaLintError, match=r"init=\.\.\.\) must be False"):
-        pg.updated_at(init=True)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.SchemaLintError, match=r"init=\.\.\.\) must be False"):
-        pg.discriminator(SpeciesType, init=True)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.SchemaLintError, match=r"init=\.\.\.\) must be False"):
+        pgd.public_id(init=True)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.SchemaLintError, match=r"init=\.\.\.\) must be False"):
+        pgd.generated(init=True)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.SchemaLintError, match=r"init=\.\.\.\) must be False"):
+        pgd.created_at(init=True)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.SchemaLintError, match=r"init=\.\.\.\) must be False"):
+        pgd.updated_at(init=True)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.SchemaLintError, match=r"init=\.\.\.\) must be False"):
+        pgd.discriminator(SpeciesType, init=True)  # ty: ignore[invalid-argument-type]
 
-    with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
+    with pytest.raises(pgd.SchemaLintError, match="single-column primary key"):
 
-        class BadSelfFkMultiPk(pg.Table, temp=pg.enums.OnCommit.DELETE_ROWS):
-            a: pg.Col[int] = pg.pk()
-            b: pg.Col[int] = pg.pk()
-            parent_id: pg.Col[int | None] = pg.self_fk(
-                default=None, on_delete=pg.enums.OnDelete.NO_ACTION
+        class BadSelfFkMultiPk(pgd.Table, temp=pgd.enums.OnCommit.DELETE_ROWS):
+            a: pgd.Col[int] = pgd.pk()
+            b: pgd.Col[int] = pgd.pk()
+            parent_id: pgd.Col[int | None] = pgd.self_fk(
+                default=None, on_delete=pgd.enums.OnDelete.NO_ACTION
             )
 
     bad_str: Any = "a > 0"
     with pytest.raises(TypeError, match=r"pg\.Check"):
-        pg.Check(bad_str)
+        pgd.Check(bad_str)
     with pytest.raises(TypeError, match=r"pg\.Index"):
-        pg.Index(DoorEvent.door_event_id, where=bad_str)
+        pgd.Index(DoorEvent.door_event_id, where=bad_str)
     with pytest.raises(TypeError, match=r"pg\.PartitionBy"):
-        pg.PartitionBy.range(bad_str)
+        pgd.PartitionBy.range(bad_str)
     with pytest.raises(TypeError, match=r"pg\.Generated"):
-        pg.Generated(bad_str, DoorEvent.door_event_id)
+        pgd.Generated(bad_str, DoorEvent.door_event_id)
     with pytest.raises(TypeError, match=r"pg\.Generated"):
-        pg.Generated(DoorEvent.door_event_id, bad_str)
+        pgd.Generated(DoorEvent.door_event_id, bad_str)
 
 
 def test_constraint_name_exclude_and_schema_isolation() -> None:
     from tests.test_support.model_fixtures import ExcludeEventA, SameNameA, SameNameB
 
-    ex_name = pg.constraint_name(
+    ex_name = pgd.constraint_name(
         ExcludeEventA,
         ExcludeEventA.room_code,
         ExcludeEventA.span,
-        kind=pg.enums.ConstraintKind.EXCLUDE,
+        kind=pgd.enums.ConstraintKind.EXCLUDE,
     )
     assert ex_name == ExcludeEventA.__pg_resolved_excludes__[0].name
 
     with pytest.raises(ValueError, match="does not belong"):
-        pg.constraint_name(SameNameA.SharedRow, SameNameB.SharedRow.code)
+        pgd.constraint_name(SameNameA.SharedRow, SameNameB.SharedRow.code)
 
 
 def test_error_match_schema_checks_and_new_violation_matchers() -> None:
     from pgdorm.model import auto_ex_ident, auto_temporal_ident, auto_uq_ident
     from tests.test_support.model_fixtures import SlotHold
 
-    tu = pg.TemporalUnique(SlotHold.room_code, SlotHold.span)
-    ex = pg.Exclude((SlotHold.room_code, "="), (SlotHold.span, "&&"))
+    tu = pgd.TemporalUnique(SlotHold.room_code, SlotHold.span)
+    ex = pgd.Exclude((SlotHold.room_code, "="), (SlotHold.span, "&&"))
     tu_name = auto_temporal_ident("slot_hold", ("room_code",), "span", is_pk=False)
     ex_name = auto_ex_ident("slot_hold", "gist", [("room_code", "="), ("span", "&&")])
 
-    ev = pg.ExclusionViolationError("exclusion")
+    ev = pgd.ExclusionViolationError("exclusion")
     ev.schema_name = "booking_s"
     ev.table_name = "slot_hold"
     ev.constraint_name = tu_name
@@ -193,7 +193,7 @@ def test_error_match_schema_checks_and_new_violation_matchers() -> None:
     ev.constraint_name = None
     assert not ev.matches(ex)
 
-    nn = pg.NotNullViolationError("not null")
+    nn = pgd.NotNullViolationError("not null")
     nn.schema_name = "booking_s"
     nn.table_name = "slot_hold"
     nn.column_name = "room_code"
@@ -204,14 +204,14 @@ def test_error_match_schema_checks_and_new_violation_matchers() -> None:
     nn.schema_name = "other_s"
     assert not nn.matches(SlotHold.room_code)
 
-    rv = pg.RestrictViolationError("restrict")
+    rv = pgd.RestrictViolationError("restrict")
     rv.schema_name = "booking_s"
     rv.table_name = "slot_hold"
     rv.constraint_name = "fk__custom"
     assert rv.matches("fk__custom")
     assert not rv.matches(SlotHold.room_code)
 
-    uv = pg.UniqueViolationError("unique")
+    uv = pgd.UniqueViolationError("unique")
     uv.schema_name = "other_s"
     uv.table_name = "slot_hold"
     uv.constraint_name = auto_uq_ident("slot_hold", ("room_code",))
@@ -219,17 +219,17 @@ def test_error_match_schema_checks_and_new_violation_matchers() -> None:
 
 
 def test_expr_like_params_ne_all_range_ops_and_case_typeform() -> None:
-    p = pg.param("pat", str)
-    q = pg.select(Room).where(
+    p = pgd.param("pat", str)
+    q = pgd.select(Room).where(
         Room.number.like(p)
         & Room.number.not_like(p)
         & Room.number.ilike(p)
-        & pg.func("lower", Room.number, returns=str).ne_all(["101", "102"])
-        & pg.lit(pg.Range(1, 5), pg_type="int4range").overlaps(pg.Range(3, 6))
-        & pg.lit(pg.Range(1, 5), pg_type="int4range").contains(3)
-        & pg.lit(pg.Range(1, 5), pg_type="int4range").contains(pg.Range(2, 4))
+        & pgd.func("lower", Room.number, returns=str).ne_all(["101", "102"])
+        & pgd.lit(pgd.Range(1, 5), pg_type="int4range").overlaps(pgd.Range(3, 6))
+        & pgd.lit(pgd.Range(1, 5), pg_type="int4range").contains(3)
+        & pgd.lit(pgd.Range(1, 5), pg_type="int4range").contains(pgd.Range(2, 4))
     )
-    sql = pg.compile(q).sql
+    sql = pgd.compile(q).sql
     assert "LIKE $1" in sql
     assert "NOT LIKE $2" in sql
     assert "ILIKE $3" in sql
@@ -237,5 +237,5 @@ def test_expr_like_params_ne_all_range_ops_and_case_typeform() -> None:
     assert "&&" in sql
     assert "@>" in sql
 
-    c_expr = pg.case((Room.floor > 1, pg.lit(1)), else_=pg.lit(0), pg_type=pg.Int4)
+    c_expr = pgd.case((Room.floor > 1, pgd.lit(1)), else_=pgd.lit(0), pg_type=pgd.Int4)
     assert c_expr._pg_type == "int4"

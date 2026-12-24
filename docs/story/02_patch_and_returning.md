@@ -39,23 +39,23 @@ pgdorm gives every field **three states**, which is exactly what an HTTP `PATCH`
 
 | You pass | pgdorm does |
 | :--- | :--- |
-| `pg.UNSET` (the default) | Leaves the column out of the `UPDATE` entirely. |
+| `pgd.UNSET` (the default) | Leaves the column out of the `UPDATE` entirely. |
 | `None` | Writes SQL `NULL` on purpose. |
 | A value | Overwrites the column. |
 
 <!-- dorm:code patch_and_returning#patch_guest -->
 ```python title="examples/patch_and_returning.py · patch_guest"
 async def patch_guest(
-    pool: pg.Pool,
+    pool: pgd.Pool,
     guest_id: int,
     *,
-    phone: str | pgt.UnsetType | None = pg.UNSET,
-    country: str | pgt.UnsetType | None = pg.UNSET,
-    marketing_opt_in: bool | pgt.UnsetType = pg.UNSET,
+    phone: str | pgt.UnsetType | None = pgd.UNSET,
+    country: str | pgt.UnsetType | None = pgd.UNSET,
+    marketing_opt_in: bool | pgt.UnsetType = pgd.UNSET,
 ) -> Guest:
     # UNSET skips the column, None writes SQL NULL, and a concrete value overwrites it.
     return await pool.one(
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(phone=phone, country=country, marketing_opt_in=marketing_opt_in)
         .where(Guest.guest_id == guest_id)
         .returning(Guest)
@@ -67,7 +67,7 @@ Here it is in action. Pip opts in, and her phone number survives. Later she asks
 
 <!-- dorm:code patch_and_returning#run -->
 ```python title="examples/patch_and_returning.py · run" hl_lines="6 10"
-async def run(pool: pg.Pool, ctx: tuple[Dormitory, Guest]) -> None:
+async def run(pool: pgd.Pool, ctx: tuple[Dormitory, Guest]) -> None:
     dorm, pip = ctx
 
     pip = await patch_guest(pool, pip.guest_id, marketing_opt_in=True)
@@ -85,7 +85,7 @@ async def run(pool: pg.Pool, ctx: tuple[Dormitory, Guest]) -> None:
 
 **What just happened**
 
-- `patch_guest(pool, pip.guest_id, marketing_opt_in=True)` left `phone` and `country` as `pg.UNSET`, so the generated `UPDATE` only contains `"marketing_opt_in" = $1`. Check the SQL at the end of the chapter.
+- `patch_guest(pool, pip.guest_id, marketing_opt_in=True)` left `phone` and `country` as `pgd.UNSET`, so the generated `UPDATE` only contains `"marketing_opt_in" = $1`. Check the SQL at the end of the chapter.
 - `phone=None` is not the same as "not sent". It produced `"phone" = $1` with `NULL` as the value, exactly as intended.
 - The type hints (`str | pgt.UnsetType | None`) make the three states visible in your editor, and type checkers enforce them.
 
@@ -95,16 +95,16 @@ Loyalty points are where lost updates hide. Instead of reading the balance into 
 
 <!-- dorm:code patch_and_returning#credit_points -->
 ```python title="examples/patch_and_returning.py · credit_points" hl_lines="15"
-async def credit_points(pool: pg.Pool, guest_id: int) -> None:
+async def credit_points(pool: pgd.Pool, guest_id: int) -> None:
     # Server-side arithmetic prevents lost updates; RETURNING OLD/NEW + expr reports all in 1 RTT.
     async with pool.trace() as tr:
         before, after, doubled = await pool.one(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(peanut_points=Guest.peanut_points + 1_250)
             .where(Guest.guest_id == guest_id)
             .returning(
-                pg.old(Guest.peanut_points),
-                pg.new(Guest.peanut_points),
+                pgd.old(Guest.peanut_points),
+                pgd.new(Guest.peanut_points),
                 (Guest.peanut_points * 2).alias("doubled"),
             )
         )
@@ -116,7 +116,7 @@ async def credit_points(pool: pg.Pool, guest_id: int) -> None:
 **What just happened**
 
 - `Guest.peanut_points + 1_250` is an expression, not a Python number. It compiles to `SET "peanut_points" = "peanut_points" + $1`, so PostgreSQL applies it atomically under the row lock. Two desks can run this at once and both credits land. For strict static type checking of column-to-expression assignments, pass typed `Col.to(...)` pairs to `.set(Guest.peanut_points.to(Guest.peanut_points + 1_250))`.
-- `pg.old(...)` and `pg.new(...)` use **`RETURNING OLD/NEW` in PostgreSQL**. You get the before and after values of the same row, in the same round trip (`1 RTT`, measured by `pool.trace()`).
+- `pgd.old(...)` and `pgd.new(...)` use **`RETURNING OLD/NEW` in PostgreSQL**. You get the before and after values of the same row, in the same round trip (`1 RTT`, measured by `pool.trace()`).
 
 ## 3. Typed errors and a refusal to delete everything
 
@@ -124,7 +124,7 @@ Constraints are the database's way of saying no. pgdorm turns each "no" into a s
 
 <!-- dorm:code patch_and_returning#reject_bad_writes -->
 ```python title="examples/patch_and_returning.py · reject_bad_writes" hl_lines="16 32 48 55"
-async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
+async def reject_bad_writes(pool: pgd.Pool, dorm: Dormitory) -> None:
     room_101 = Room(
         dormitory_id=dorm.dormitory_id,
         number="101",
@@ -132,18 +132,18 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         room_category_type_id=RoomCategory.BUNK,
         max_guests=2,
     )
-    await pool.execute(pg.insert(Room).values(room_101))
+    await pool.execute(pgd.insert(Room).values(room_101))
 
     # Constraint violations surface as typed exceptions carrying the exact constraint name.
     try:
-        await pool.execute(pg.insert(Room).values(room_101))
-    except pg.UniqueViolationError as err:
+        await pool.execute(pgd.insert(Room).values(room_101))
+    except pgd.UniqueViolationError as err:
         print(f"duplicate room blocked: {err.constraint_name}")
         # => duplicate room blocked: uq__room__dormitory_id__number__shlxfd
 
     try:
         await pool.execute(
-            pg.insert(Room).values(
+            pgd.insert(Room).values(
                 Room(
                     dormitory_id=dorm.dormitory_id,
                     number="999",
@@ -153,13 +153,13 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
                 )
             )
         )
-    except pg.CheckViolationError as err:
+    except pgd.CheckViolationError as err:
         print(f"overcrowded room blocked: {err.constraint_name}")
         # => overcrowded room blocked: ck__room__max_guests_between_1_and_8__pudrvr
 
     try:
         await pool.execute(
-            pg.insert(Room).values(
+            pgd.insert(Room).values(
                 Room(
                     dormitory_id=-1,
                     number="404",
@@ -169,14 +169,14 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
                 )
             )
         )
-    except pg.ForeignKeyViolationError as err:
+    except pgd.ForeignKeyViolationError as err:
         print(f"orphan room blocked: {err.constraint_name}")
         # => orphan room blocked: fk__room__dormitory_id__dormitory__jwckua
 
     # Bare DELETE / UPDATE without WHERE is refused at compile time unless explicitly justified.
     try:
-        pg.compile(pg.delete(Room))
-    except pg.UnsafeDmlError:
+        pgd.compile(pgd.delete(Room))
+    except pgd.UnsafeDmlError:
         print("full-table delete refused by UnsafeDmlError")
         # => full-table delete refused by UnsafeDmlError
 ```
@@ -184,15 +184,15 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
 
 **What just happened**
 
-- Room `101` already exists in Lisbon, so `UNIQUE (dormitory_id, number)` fires and you catch `pg.UniqueViolationError` with `err.constraint_name == "uq__room__dormitory_id__number__shlxfd"`.
-- Twenty guests in one room breaks `CHECK (max_guests BETWEEN 1 AND 8)`, raised as `pg.CheckViolationError`.
-- A room in dormitory `-1` has no parent, so the foreign key raises `pg.ForeignKeyViolationError`.
-- `pg.delete(Room)` with **no `.where(...)`** never reaches the network: `pg.compile(...)` raises `pg.UnsafeDmlError` immediately.
+- Room `101` already exists in Lisbon, so `UNIQUE (dormitory_id, number)` fires and you catch `pgd.UniqueViolationError` with `err.constraint_name == "uq__room__dormitory_id__number__shlxfd"`.
+- Twenty guests in one room breaks `CHECK (max_guests BETWEEN 1 AND 8)`, raised as `pgd.CheckViolationError`.
+- A room in dormitory `-1` has no parent, so the foreign key raises `pgd.ForeignKeyViolationError`.
+- `pgd.delete(Room)` with **no `.where(...)`** never reaches the network: `pgd.compile(...)` raises `pgd.UnsafeDmlError` immediately.
 
 > [!TIP]
 > **💡 When you really do mean every row**
 >
-> Say so, with a reason: `pg.delete(Room).allow_full_table(reason="nightly reset of the demo database")`. The reason string ends up in code review, where it belongs.
+> Say so, with a reason: `pgd.delete(Room).allow_full_table(reason="nightly reset of the demo database")`. The reason string ends up in code review, where it belongs.
 
 > [!TIP]
 > **🦛 Otis's basement: why RETURNING OLD/NEW matters**
@@ -254,7 +254,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Sent partial updates with `pg.UNSET`, and deliberate `NULL`s with `None`
+> - [x] Sent partial updates with `pgd.UNSET`, and deliberate `NULL`s with `None`
 > - [x] Did arithmetic on the server instead of read-modify-write in Python
 > - [x] Read before and after values with PostgreSQL `RETURNING OLD/NEW`
 > - [x] Caught constraint violations as typed exceptions
@@ -263,7 +263,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> In `reject_bad_writes`, swap `pg.delete(Room)` for `pg.update(Room).set(out_of_service=True)`. Does pgdorm treat a full-table `UPDATE` like a full-table `DELETE`?
+> In `reject_bad_writes`, swap `pgd.delete(Room)` for `pgd.update(Room).set(out_of_service=True)`. Does pgdorm treat a full-table `UPDATE` like a full-table `DELETE`?
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL test suites & snapshots)

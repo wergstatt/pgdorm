@@ -2,8 +2,8 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm import Col
 from pgdorm.testing import (
@@ -26,47 +26,47 @@ from tests.test_support.factories import seed_full_dorm
 
 def test_strict_type_table_and_non_string_discriminator_lint() -> None:
     # 1. Extra columns on TypeTable are forbidden
-    with pytest.raises(pg.SchemaLintError, match="cannot declare additional columns"):
+    with pytest.raises(pgd.SchemaLintError, match="cannot declare additional columns"):
 
-        class BadTypeTable(pg.TypeTable, schema="public"):
+        class BadTypeTable(pgd.TypeTable, schema="public"):
             CARD = 1
             extra: Col[str]
 
     # 2. pg.discriminator() cannot point to a regular Table (must be a pg.TypeTable)
-    with pytest.raises(pg.SchemaLintError, match=r"pg\.TypeTable"):
+    with pytest.raises(pgd.SchemaLintError, match=r"pg\.TypeTable"):
 
-        class BadDiscTarget(pg.Table, schema="public"):
-            bad_disc_target_id: Col[int] = pg.pk()
-            ref_id: Col[int] = pg.discriminator(Region.region_id)
+        class BadDiscTarget(pgd.Table, schema="public"):
+            bad_disc_target_id: Col[int] = pgd.pk()
+            ref_id: Col[int] = pgd.discriminator(Region.region_id)
 
     # 3. String-annotated discriminator column is forbidden even when referencing a TypeTable
-    with pytest.raises(pg.SchemaLintError, match="string"):
+    with pytest.raises(pgd.SchemaLintError, match="string"):
 
-        class BadStrCol(pg.Table, schema="public"):
-            bad_str_col_id: Col[int] = pg.pk()
-            payment_method_type_id: Col[str] = pg.discriminator(PaymentMethodType)
+        class BadStrCol(pgd.Table, schema="public"):
+            bad_str_col_id: Col[int] = pgd.pk()
+            payment_method_type_id: Col[str] = pgd.discriminator(PaymentMethodType)
 
     # 4. Raw string / raw int / wrong enum `variant=` are all forbidden
-    with pytest.raises(pg.SchemaLintError, match="PaymentMethodType"):
+    with pytest.raises(pgd.SchemaLintError, match="PaymentMethodType"):
 
         class BadStrVariant(Payment, variant="card"):
-            extra: Col[str] = pg.col()
+            extra: Col[str] = pgd.col()
 
-    with pytest.raises(pg.SchemaLintError, match="PaymentMethodType"):
+    with pytest.raises(pgd.SchemaLintError, match="PaymentMethodType"):
 
         class BadIntVariant(Payment, variant=1):
-            extra: Col[str] = pg.col()
+            extra: Col[str] = pgd.col()
 
     # 5. Duplicate variant registration is rejected
-    with pytest.raises(pg.SchemaLintError, match="Duplicate variant"):
+    with pytest.raises(pgd.SchemaLintError, match="Duplicate variant"):
 
         class DupCard(Payment, variant=PaymentMethod.CARD):
-            extra: Col[str] = pg.col()
+            extra: Col[str] = pgd.col()
 
     # 6. Unknown key in explicit `codes=` mapping is rejected
-    with pytest.raises(pg.SchemaLintError, match="not in BadCodesType"):
+    with pytest.raises(pgd.SchemaLintError, match="not in BadCodesType"):
 
-        class BadCodesType(pg.TypeTable, codes={"UNKNOWN": "a"}, schema="public"):
+        class BadCodesType(pgd.TypeTable, codes={"UNKNOWN": "a"}, schema="public"):
             CARD = 1
 
 
@@ -75,31 +75,33 @@ async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> 
 
     # Verify physical PostgreSQL PK data types are always integer (int4)
     col_types = await pg_db.all(
-        pg.select(pgm_catalog.PgAttribute)
+        pgd.select(pgm_catalog.PgAttribute)
         .columns(
-            pgm.PgClass.relname,
-            pg.func(
+            pgdm.PgClass.relname,
+            pgd.func(
                 "pg_catalog.format_type",
                 pgm_catalog.PgAttribute.atttypid,
                 pgm_catalog.PgAttribute.atttypmod,
             ),
         )
-        .join(pgm.PgClass)
-        .join(pgm.PgNamespace)
+        .join(pgdm.PgClass)
+        .join(pgdm.PgNamespace)
         .where(
-            (pgm.PgNamespace.nspname == "core")
-            & (pgm.PgClass.relkind == "r")
+            (pgdm.PgNamespace.nspname == "core")
+            & (pgdm.PgClass.relkind == "r")
             & pgm_catalog.PgAttribute.attname.like("%_id")
             & (pgm_catalog.PgAttribute.attnum > 0)
             & ~pgm_catalog.PgAttribute.attisdropped
         )
-        .order_by(pgm.PgClass.relname.asc())
+        .order_by(pgdm.PgClass.relname.asc())
     )
     assert ("booking_status_type", "integer") in col_types
     assert ("payment_method_type", "integer") in col_types
 
     # Verify auto-seeded rows and direct IntEnum hydration (including multi-word snake_case codes).
-    status_rows = await pg_db.all(pg.select(BookingStatusType).order_by(BookingStatusType.pk.asc()))
+    status_rows = await pg_db.all(
+        pgd.select(BookingStatusType).order_by(BookingStatusType.pk.asc())
+    )
     assert [(r, r.code) for r in status_rows] == [
         (BookingStatusType.PENDING, "pending"),
         (BookingStatusType.CONFIRMED, "confirmed"),
@@ -115,7 +117,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
     booking_id = seed.bookings[0].booking_id
 
     # `PaymentMethodType` lookup rows are automatically seeded idempotently by `create_all`!
-    seeded = await dorm_db.all(pg.select(PaymentMethodType).order_by(PaymentMethodType.pk.asc()))
+    seeded = await dorm_db.all(pgd.select(PaymentMethodType).order_by(PaymentMethodType.pk.asc()))
     assert [(t, t.code) for t in seeded] == [
         (PaymentMethod.CARD, "card"),
         (PaymentMethod.TRANSFER, "transfer"),
@@ -123,13 +125,13 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
     ]
 
     card = await dorm_db.one(
-        pg.insert(CardPayment)
+        pgd.insert(CardPayment)
         .values(CardPayment(booking_id=booking_id, amount=Decimal("49.99"), card_last4="1111"))
         .returning(CardPayment)
         .tag("inheritance.insert_card")
     )
     transfer = await dorm_db.one(
-        pg.insert(BankTransfer)
+        pgd.insert(BankTransfer)
         .values(BankTransfer(booking_id=booking_id, amount=Decimal("1250.00"), iban="DE89370400"))
         .returning(BankTransfer)
         .tag("inheritance.insert_transfer")
@@ -141,7 +143,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
 
     # Polymorphic query on root `Payment` hydrates exact Python variant subclasses + IntEnum!
     all_payments = await dorm_db.all(
-        pg.select(Payment).order_by(Payment.payment_id.asc()).tag("inheritance.all_payments")
+        pgd.select(Payment).order_by(Payment.payment_id.asc()).tag("inheritance.all_payments")
     )
     assert tuple(type(p) for p in all_payments) == (
         CardPayment,
@@ -153,14 +155,14 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
 
     # Variant-scoped query auto-injects `WHERE payment_method_type_id = $1` (INT4)!
     cards = await dorm_db.all(
-        pg.select(CardPayment).order_by(CardPayment.payment_id.asc()).tag("inheritance.cards")
+        pgd.select(CardPayment).order_by(CardPayment.payment_id.asc()).tag("inheritance.cards")
     )
     assert cards[-1] == card
     assert {type(c) for c in cards} == {CardPayment}
 
     # Symmetric `JOIN payment_method_type USING (payment_method_type_id)` projects lookup codes!
     q_with_code = (
-        pg.select(Payment)
+        pgd.select(Payment)
         .join(PaymentMethodType, require_using=True)
         .columns(Payment.payment_id, PaymentMethodType.code, Payment.amount)
         .where(Payment.payment_id.in_any([card.payment_id, transfer.payment_id]))
@@ -173,9 +175,9 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
     ]
 
     # Auto-generated PostgreSQL CHECK + FK constraints enforce strict variant invariants!
-    with pytest.raises(pg.CheckViolationError) as chk_card:
+    with pytest.raises(pgd.CheckViolationError) as chk_card:
         await dorm_db.execute(
-            pg.insert(CardPayment).values(
+            pgd.insert(CardPayment).values(
                 CardPayment(
                     booking_id=booking_id,
                     amount=Decimal("10.00"),
@@ -183,7 +185,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
                 )
             )
         )
-    pay_snap = pgm.snapshot_from_tables(*DORM_CORE_TABLES, schema=dorm_db.schema).tables[
+    pay_snap = pgdm.snapshot_from_tables(*DORM_CORE_TABLES, schema=dorm_db.schema).tables[
         "desk.payment"
     ]
     card_chk = next(c.name for c in pay_snap.checks if "card_last4 IS NOT NULL" in c.expr_sql)
@@ -191,47 +193,47 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
     assert chk_card.value.constraint_name == card_chk
 
     # Strict disjointness: a CARD row cannot also populate the transfer-only `iban` column!
-    with pytest.raises(pg.CheckViolationError) as chk_disjoint:
+    with pytest.raises(pgd.CheckViolationError) as chk_disjoint:
         await dorm_db.execute(
-            pg.update(Payment).set(iban="DE89").where(Payment.payment_id == card.payment_id)
+            pgd.update(Payment).set(iban="DE89").where(Payment.payment_id == card.payment_id)
         )
     assert chk_disjoint.value.sqlstate == "23514"
     assert chk_disjoint.value.constraint_name == card_chk
 
     # Unknown numeric type ID rejected by CHECK / FK before hitting the table
-    with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):
+    with pytest.raises((pgd.CheckViolationError, pgd.ForeignKeyViolationError)):
         await dorm_db.execute(
-            pg.update(Payment)
+            pgd.update(Payment)
             .set(payment_method_type_id=99)
             .where(Payment.payment_id == card.payment_id)
         )
 
     q_pk = (
-        pg.select(Payment)
+        pgd.select(Payment)
         .where(Payment.payment_id == card.payment_id)
         .tag("inheritance.get_payment")
     )
-    plan_pk = await dorm_db.explain(q_pk, pg.ExplainOptions(disable_seqscan=True))
+    plan_pk = await dorm_db.explain(q_pk, pgd.ExplainOptions(disable_seqscan=True))
     plan_pk.assert_no_seq_scan()
     assert pay_snap.primary_key_name is not None
     plan_pk.assert_uses_index(pay_snap.primary_key_name)
 
     # STI UPDATE & DELETE on CardPayment never touch the other variants' rows!
     updated_cards = await dorm_db.execute(
-        pg.update(CardPayment)
+        pgd.update(CardPayment)
         .set(amount=Decimal("55.00"))
         .allow_full_table(reason="reprice card payments only")
     )
     assert updated_cards == len(cards)
-    transfers = await dorm_db.all(pg.select(BankTransfer).order_by(BankTransfer.payment_id.asc()))
+    transfers = await dorm_db.all(pgd.select(BankTransfer).order_by(BankTransfer.payment_id.asc()))
     assert [t.amount for t in transfers] == [Decimal("1090.00"), Decimal("1250.00")]
 
     deleted_cards = await dorm_db.execute(
-        pg.delete(CardPayment).allow_full_table(reason="remove card payments only")
+        pgd.delete(CardPayment).allow_full_table(reason="remove card payments only")
     )
     assert deleted_cards == len(cards)
-    assert await dorm_db.all(pg.select(CardPayment)) == []
-    assert len(await dorm_db.all(pg.select(BankTransfer))) == 2
+    assert await dorm_db.all(pgd.select(CardPayment)) == []
+    assert len(await dorm_db.all(pgd.select(BankTransfer))) == 2
 
 
 @pytest.mark.integration
@@ -239,15 +241,15 @@ async def test_sti_variant_type_table_fks_enforced_in_postgres(dorm_db: TestDB) 
     await seed_full_dorm(dorm_db)
 
     # Physical STI root table has a real Postgres FK to PaymentMethodType.
-    snap = await pgm.introspect_schema(dorm_db, schema="desk")
+    snap = await pgdm.introspect_schema(dorm_db, schema="desk")
     fk_refs = {fk.ref_table for fk in snap.tables["payment"].foreign_keys}
     assert "payment_method_type" in fk_refs
 
     # Pruning a referenced PaymentMethodType member via migration is blocked by the Postgres FK!
-    with pytest.raises(pg.RestrictViolationError):
-        await pgm.apply_ddl(
+    with pytest.raises(pgd.RestrictViolationError):
+        await pgdm.apply_ddl(
             dorm_db,
-            pgm.SyncTypeTable(
+            pgdm.SyncTypeTable(
                 table="payment_method_type",
                 pk_column="payment_method_type_id",
                 pk_pg_type="integer",
@@ -260,24 +262,24 @@ async def test_sti_variant_type_table_fks_enforced_in_postgres(dorm_db: TestDB) 
 
 @pytest.mark.integration
 async def test_sti_variant_uniques_and_checks_bind_only_their_own_rows(pg_db: TestDB) -> None:
-    class StayToken(pg.Table, schema="public"):
-        stay_token_id: pg.Col[int] = pg.pk()
-        booking_channel_type_id: pg.Col[BookingChannelType] = pg.discriminator(BookingChannelType)
-        serial: pg.Col[str]
+    class StayToken(pgd.Table, schema="public"):
+        stay_token_id: pgd.Col[int] = pgd.pk()
+        booking_channel_type_id: pgd.Col[BookingChannelType] = pgd.discriminator(BookingChannelType)
+        serial: pgd.Col[str]
 
     class RoomKeyToken(StayToken, variant=BookingChannelType.DIRECT):
-        floor: pg.Col[int | None] = pg.col(default=None)
+        floor: pgd.Col[int | None] = pgd.col(default=None)
 
     class PeanutVoucherToken(StayToken, variant=BookingChannelType.HERD_OTA):
-        voucher_code: pg.Col[str] = pg.col(unique=True)
-        peanuts_kg: pg.Col[int]
+        voucher_code: pgd.Col[str] = pgd.col(unique=True)
+        peanuts_kg: pgd.Col[int]
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Check(cls.peanuts_kg > 0),)
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (pgd.Check(cls.peanuts_kg > 0),)
 
     await pg_db.create_all(BookingChannelType, StayToken, RoomKeyToken, PeanutVoucherToken)
-    plan = await pgm.plan_migration(
+    plan = await pgdm.plan_migration(
         pg_db,
         (BookingChannelType, StayToken, RoomKeyToken, PeanutVoucherToken),
         schema=pg_db.schema,
@@ -285,25 +287,25 @@ async def test_sti_variant_uniques_and_checks_bind_only_their_own_rows(pg_db: Te
     assert plan.ops == ()
 
     await pg_db.execute(
-        pg.insert(PeanutVoucherToken).values(
+        pgd.insert(PeanutVoucherToken).values(
             PeanutVoucherToken(serial="V-1", voucher_code="NUTS-1", peanuts_kg=5)
         )
     )
-    with pytest.raises(pg.UniqueViolationError):
+    with pytest.raises(pgd.UniqueViolationError):
         await pg_db.execute(
-            pg.insert(PeanutVoucherToken).values(
+            pgd.insert(PeanutVoucherToken).values(
                 PeanutVoucherToken(serial="V-2", voucher_code="NUTS-1", peanuts_kg=3)
             )
         )
-    with pytest.raises(pg.CheckViolationError):
+    with pytest.raises(pgd.CheckViolationError):
         await pg_db.execute(
-            pg.insert(PeanutVoucherToken).values(
+            pgd.insert(PeanutVoucherToken).values(
                 PeanutVoucherToken(serial="V-3", voucher_code="NUTS-3", peanuts_kg=0)
             )
         )
     # The voucher rule never binds sibling room keys, which share the physical table.
     for floor in (1, 2):
         await pg_db.execute(
-            pg.insert(RoomKeyToken).values(RoomKeyToken(serial=f"K-{floor}", floor=floor))
+            pgd.insert(RoomKeyToken).values(RoomKeyToken(serial=f"K-{floor}", floor=floor))
         )
-    assert len(await pg_db.all(pg.select(RoomKeyToken))) == 2
+    assert len(await pg_db.all(pgd.select(RoomKeyToken))) == 2

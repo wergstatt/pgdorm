@@ -1,6 +1,6 @@
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 
 pytestmark = pytest.mark.unit
@@ -69,18 +69,18 @@ def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
     ) is (True)
 
     # Non-public schema table: unqualified extension type & qualified HNSW opclasses match live PG.
-    live_tbl = pgm.TableSnapshot(
+    live_tbl = pgdm.TableSnapshot(
         name="embedding",
         schema="vault",
         columns=(
-            pgm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
-            pgm.ColumnSnapshot(name="v", pg_type="public.vector(384)"),
-            pgm.ColumnSnapshot(name="vs", pg_type="public.vector(384)[]"),
-            pgm.ColumnSnapshot(name="mood", pg_type="vault.mood"),
+            pgdm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="v", pg_type="public.vector(384)"),
+            pgdm.ColumnSnapshot(name="vs", pg_type="public.vector(384)[]"),
+            pgdm.ColumnSnapshot(name="mood", pg_type="vault.mood"),
         ),
         primary_key_columns=("embedding_id",),
         indexes=(
-            pgm.IndexSnapshot(
+            pgdm.IndexSnapshot(
                 name="ix_embedding_v_cos",
                 columns=("v",),
                 using="hnsw",
@@ -89,18 +89,18 @@ def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
             ),
         ),
     )
-    des_tbl = pgm.TableSnapshot(
+    des_tbl = pgdm.TableSnapshot(
         name="embedding",
         schema="vault",
         columns=(
-            pgm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
-            pgm.ColumnSnapshot(name="v", pg_type="vector(384)"),
-            pgm.ColumnSnapshot(name="vs", pg_type="vector(384)[]"),
-            pgm.ColumnSnapshot(name="mood", pg_type="mood"),
+            pgdm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="v", pg_type="vector(384)"),
+            pgdm.ColumnSnapshot(name="vs", pg_type="vector(384)[]"),
+            pgdm.ColumnSnapshot(name="mood", pg_type="mood"),
         ),
         primary_key_columns=("embedding_id",),
         indexes=(
-            pgm.IndexSnapshot(
+            pgdm.IndexSnapshot(
                 name="ix_embedding_v_cos",
                 columns=("v",),
                 using="hnsw",
@@ -109,29 +109,29 @@ def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
             ),
         ),
     )
-    live_snap = pgm.SchemaSnapshot(
+    live_snap = pgdm.SchemaSnapshot(
         schema="vault", schemas=("vault",), tables={"embedding": live_tbl}, extensions=("vector",)
     )
-    des_snap = pgm.SchemaSnapshot(
+    des_snap = pgdm.SchemaSnapshot(
         schema="vault", schemas=("vault",), tables={"embedding": des_tbl}, extensions=("vector",)
     )
     assert live_snap.canonical_hash() == des_snap.canonical_hash()
-    assert pgm.diff_snapshots(live_snap, des_snap) == ()
-    assert pgm.detect_drift(des_snap, live_snap).in_sync
+    assert pgdm.diff_snapshots(live_snap, des_snap) == ()
+    assert pgdm.detect_drift(des_snap, live_snap).in_sync
 
     # Genuine changes still emit DDL: dimension, explicit schema, array rank, and opclass.
-    changed_tbl = pgm.TableSnapshot(
+    changed_tbl = pgdm.TableSnapshot(
         name="embedding",
         schema="vault",
         columns=(
-            pgm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
-            pgm.ColumnSnapshot(name="v", pg_type="vector(768)"),
-            pgm.ColumnSnapshot(name="vs", pg_type="vector(384)"),
-            pgm.ColumnSnapshot(name="mood", pg_type="public.mood"),
+            pgdm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="v", pg_type="vector(768)"),
+            pgdm.ColumnSnapshot(name="vs", pg_type="vector(384)"),
+            pgdm.ColumnSnapshot(name="mood", pg_type="public.mood"),
         ),
         primary_key_columns=("embedding_id",),
         indexes=(
-            pgm.IndexSnapshot(
+            pgdm.IndexSnapshot(
                 name="ix_embedding_v_cos",
                 columns=("v",),
                 using="hnsw",
@@ -140,38 +140,38 @@ def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
             ),
         ),
     )
-    changed_ops = pgm.diff_snapshots(
+    changed_ops = pgdm.diff_snapshots(
         live_snap,
-        pgm.SchemaSnapshot(
+        pgdm.SchemaSnapshot(
             schema="vault",
             schemas=("vault",),
             tables={"embedding": changed_tbl},
             extensions=("vector",),
         ),
     )
-    altered_cols = {op.column for op in changed_ops if isinstance(op, pgm.AlterColumnType)}
+    altered_cols = {op.column for op in changed_ops if isinstance(op, pgdm.AlterColumnType)}
     assert altered_cols == {"v", "vs", "mood"}
-    assert any(isinstance(op, pgm.DropIndex) for op in changed_ops)
-    assert any(isinstance(op, pgm.CreateIndex) for op in changed_ops)
+    assert any(isinstance(op, pgdm.DropIndex) for op in changed_ops)
+    assert any(isinstance(op, pgdm.CreateIndex) for op in changed_ops)
 
 
 def test_normalize_pg_type_quotes_char_time_and_numeric() -> None:
-    snap = pgm.TableSnapshot(
+    snap = pgdm.TableSnapshot(
         name="t",
         columns=(
-            pgm.ColumnSnapshot(name="a", pg_type='"Role"'),
-            pgm.ColumnSnapshot(name="b", pg_type='"MySchema"."Role"[]'),
-            pgm.ColumnSnapshot(name="c", pg_type="char(5)"),
-            pgm.ColumnSnapshot(name="d", pg_type="bpchar(10)"),
-            pgm.ColumnSnapshot(name="e", pg_type="time"),
-            pgm.ColumnSnapshot(name="f", pg_type="timetz"),
-            pgm.ColumnSnapshot(name="g", pg_type="timestamp(3)"),
-            pgm.ColumnSnapshot(name="h", pg_type="timestamptz(6)"),
-            pgm.ColumnSnapshot(name="i", pg_type="time(2) with time zone"),
-            pgm.ColumnSnapshot(name="j", pg_type="numeric(10)"),
+            pgdm.ColumnSnapshot(name="a", pg_type='"Role"'),
+            pgdm.ColumnSnapshot(name="b", pg_type='"MySchema"."Role"[]'),
+            pgdm.ColumnSnapshot(name="c", pg_type="char(5)"),
+            pgdm.ColumnSnapshot(name="d", pg_type="bpchar(10)"),
+            pgdm.ColumnSnapshot(name="e", pg_type="time"),
+            pgdm.ColumnSnapshot(name="f", pg_type="timetz"),
+            pgdm.ColumnSnapshot(name="g", pg_type="timestamp(3)"),
+            pgdm.ColumnSnapshot(name="h", pg_type="timestamptz(6)"),
+            pgdm.ColumnSnapshot(name="i", pg_type="time(2) with time zone"),
+            pgdm.ColumnSnapshot(name="j", pg_type="numeric(10)"),
         ),
     )
-    rt = pgm.TableSnapshot.from_dict(snap.to_dict())
+    rt = pgdm.TableSnapshot.from_dict(snap.to_dict())
     cmap = {c.name: c.pg_type for c in rt.columns}
     assert cmap == {
         "a": '"Role"',
@@ -188,12 +188,12 @@ def test_normalize_pg_type_quotes_char_time_and_numeric() -> None:
 
 
 def test_unbounded_varchar_to_text_is_safe_widening() -> None:
-    op = pgm.AlterColumnType(
+    op = pgdm.AlterColumnType(
         table="item", column="label", old_type="character varying", new_type="text"
     )
-    plan = pgm.compile_plan((op,), schema="public", version="20261203_aaaaaa", title="widen")
+    plan = pgdm.compile_plan((op,), schema="public", version="20261203_aaaaaa", title="widen")
     assert plan.hazards == ()
-    assert plan.steps[0].hazard_level is pgm.HazardLevel.LOCK_SENSITIVE
+    assert plan.steps[0].hazard_level is pgdm.HazardLevel.LOCK_SENSITIVE
 
 
 def test_diff_check_matches_raw_desired_when_reparse_diverges() -> None:
@@ -205,119 +205,119 @@ def test_diff_check_matches_raw_desired_when_reparse_diverges() -> None:
         "(lifecycle_stage)::text = ANY "
         "(ARRAY[('active'::character varying)::text, ('deleted'::character varying)::text])"
     )
-    col = pgm.ColumnSnapshot(name="experiment_id", pg_type="integer", primary_key=True)
+    col = pgdm.ColumnSnapshot(name="experiment_id", pg_type="integer", primary_key=True)
     chk_name = "experiments_lifecycle_stage_check"
-    cur = pgm.SchemaSnapshot(
+    cur = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "experiments": pgm.TableSnapshot(
+            "experiments": pgdm.TableSnapshot(
                 name="experiments",
                 columns=(col,),
-                checks=(pgm.CheckSnapshot(name=chk_name, expr_sql=raw_expr),),
+                checks=(pgdm.CheckSnapshot(name=chk_name, expr_sql=raw_expr),),
             )
         },
     )
-    des = pgm.SchemaSnapshot(
+    des = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "experiments": pgm.TableSnapshot(
+            "experiments": pgdm.TableSnapshot(
                 name="experiments",
                 columns=(col,),
-                checks=(pgm.CheckSnapshot(name=chk_name, expr_sql=raw_expr),),
+                checks=(pgdm.CheckSnapshot(name=chk_name, expr_sql=raw_expr),),
             )
         },
     )
-    canon_des = pgm.SchemaSnapshot(
+    canon_des = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "experiments": pgm.TableSnapshot(
+            "experiments": pgdm.TableSnapshot(
                 name="experiments",
                 columns=(col,),
-                checks=(pgm.CheckSnapshot(name=chk_name, expr_sql=reparsed_expr),),
+                checks=(pgdm.CheckSnapshot(name=chk_name, expr_sql=reparsed_expr),),
             )
         },
     )
-    assert pgm.diff_snapshots(cur, des, canonical_desired=canon_des) == ()
+    assert pgdm.diff_snapshots(cur, des, canonical_desired=canon_des) == ()
 
 
 def test_pk_drift_and_preserved_pk_diff_branches() -> None:
-    cur = pgm.SchemaSnapshot(
+    cur = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "w": pgm.TableSnapshot(
+            "w": pgdm.TableSnapshot(
                 name="w",
                 columns=(
-                    pgm.ColumnSnapshot(name="a", pg_type="integer", primary_key=True),
-                    pgm.ColumnSnapshot(name="b", pg_type="integer"),
+                    pgdm.ColumnSnapshot(name="a", pg_type="integer", primary_key=True),
+                    pgdm.ColumnSnapshot(name="b", pg_type="integer"),
                 ),
                 primary_key_columns=("a",),
                 primary_key_name="w_pkey",
             )
         },
     )
-    des_no_pk = pgm.SchemaSnapshot(
+    des_no_pk = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "w": pgm.TableSnapshot(
+            "w": pgdm.TableSnapshot(
                 name="w",
                 columns=(
-                    pgm.ColumnSnapshot(name="a", pg_type="integer"),
-                    pgm.ColumnSnapshot(name="b", pg_type="integer"),
+                    pgdm.ColumnSnapshot(name="a", pg_type="integer"),
+                    pgdm.ColumnSnapshot(name="b", pg_type="integer"),
                 ),
                 preserved_constraints=("w_pkey",),
             )
         },
     )
-    assert pgm.diff_snapshots(cur, des_no_pk) == ()
+    assert pgdm.diff_snapshots(cur, des_no_pk) == ()
 
-    des_moved = pgm.SchemaSnapshot(
+    des_moved = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "w": pgm.TableSnapshot(
+            "w": pgdm.TableSnapshot(
                 name="w",
                 columns=(
-                    pgm.ColumnSnapshot(name="a", pg_type="integer"),
-                    pgm.ColumnSnapshot(name="b", pg_type="integer", primary_key=True),
+                    pgdm.ColumnSnapshot(name="a", pg_type="integer"),
+                    pgdm.ColumnSnapshot(name="b", pg_type="integer", primary_key=True),
                 ),
                 primary_key_columns=("b",),
                 primary_key_name="w_pkey",
             )
         },
     )
-    ops = pgm.diff_snapshots(cur, des_moved)
-    assert any(isinstance(op, pgm.DropConstraint) and op.constraint_kind == "pk" for op in ops)
-    assert any(isinstance(op, pgm.AddPrimaryKey) and op.columns == ("b",) for op in ops)
+    ops = pgdm.diff_snapshots(cur, des_moved)
+    assert any(isinstance(op, pgdm.DropConstraint) and op.constraint_kind == "pk" for op in ops)
+    assert any(isinstance(op, pgdm.AddPrimaryKey) and op.columns == ("b",) for op in ops)
 
     # Temporal PK tables skip regular PK diffing.
-    temp_tbl = pgm.TableSnapshot(
+    temp_tbl = pgdm.TableSnapshot(
         name="t",
         columns=(
-            pgm.ColumnSnapshot(name="t_id", pg_type="bigint"),
-            pgm.ColumnSnapshot(name="span", pg_type="daterange"),
+            pgdm.ColumnSnapshot(name="t_id", pg_type="bigint"),
+            pgdm.ColumnSnapshot(name="span", pg_type="daterange"),
         ),
         temporal_constraints=(
-            pgm.TemporalSnapshot(
+            pgdm.TemporalSnapshot(
                 name="t_pkey", columns=("t_id",), range_column="span", is_primary_key=True
             ),
         ),
     )
-    temp_snap = pgm.SchemaSnapshot(schema="public", tables={"t": temp_tbl})
-    assert pgm.diff_snapshots(temp_snap, temp_snap) == ()
+    temp_snap = pgdm.SchemaSnapshot(schema="public", tables={"t": temp_tbl})
+    assert pgdm.diff_snapshots(temp_snap, temp_snap) == ()
 
 
 def test_drop_constraint_and_identity_add_hazards() -> None:
-    ops: tuple[pgm.MigrationOp, ...] = (
-        pgm.DropConstraint(
-            table="memo", name="memo_staff_fkey", constraint_kind=pgm.enums.ConstraintKind.FK
+    ops: tuple[pgdm.MigrationOp, ...] = (
+        pgdm.DropConstraint(
+            table="memo", name="memo_staff_fkey", constraint_kind=pgdm.enums.ConstraintKind.FK
         ),
-        pgm.AddColumn(
+        pgdm.AddColumn(
             table="memo",
-            column=pgm.ColumnSnapshot(
+            column=pgdm.ColumnSnapshot(
                 name="memo_id", pg_type="bigint", primary_key=True, identity=True
             ),
         ),
     )
-    plan = pgm.compile_plan(ops, schema="public", version="20261203_aaaaaa", title="hazards")
+    plan = pgdm.compile_plan(ops, schema="public", version="20261203_aaaaaa", title="hazards")
     codes = {h.code for h in plan.hazards}
     assert "drop_constraint" in codes
     assert "add_identity_column_rewrite" in codes

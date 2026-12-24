@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from bench.metrics import ensure_release_pgdorm
 
 
@@ -26,7 +26,7 @@ def test_ensure_release_guard_respects_override(monkeypatch: pytest.MonkeyPatch)
 
 @pytest.mark.unit
 def test_new_uuidv7_stdlib_monotonic() -> None:
-    generated = [pg.new_uuidv7() for _ in range(32)]
+    generated = [pgd.new_uuidv7() for _ in range(32)]
     for u in generated:
         assert isinstance(u, uuid.UUID)
         assert u.version == 7
@@ -34,7 +34,7 @@ def test_new_uuidv7_stdlib_monotonic() -> None:
         assert uuid.UUID(bytes=u.bytes) == u
         assert uuid.UUID(int=u.int) == u
     assert generated == sorted(generated)
-    assert pg.uuidv7(client_generated=True).client_factory is uuid.uuid7
+    assert pgd.uuidv7(client_generated=True).client_factory is uuid.uuid7
 
 
 @pytest.mark.unit

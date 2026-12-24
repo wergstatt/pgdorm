@@ -202,7 +202,7 @@ def test_assert_sql_cov_unprobeable_handling_and_combined_diagnostics() -> None:
 async def test_assert_rls_coverage_requires_role_and_testdb_defaults_non_owning() -> None:
     import importlib
 
-    import pgdorm as pg
+    import pgdorm as pgd
     from pgdorm.testing import TestDB, assert_rls_coverage
     from tests.test_support.dorm import Guest, Region, SpeciesType
 
@@ -215,7 +215,7 @@ async def test_assert_rls_coverage_requires_role_and_testdb_defaults_non_owning(
             role="raw_role",  # ty: ignore[invalid-argument-type]
         )
 
-    reg = pg.Registry(Region, SpeciesType)
+    reg = pgd.Registry(Region, SpeciesType)
     assert _flatten_reset_items((reg, Region)) == (Region, SpeciesType)
     assert _flatten_reset_items((reg.freeze(),)) == (Region, SpeciesType)
 
@@ -228,15 +228,15 @@ async def test_assert_rls_coverage_requires_role_and_testdb_defaults_non_owning(
 def test_implicit_fk_join_and_explicit_on_join_emit_identical_coverage_probes() -> None:
     import importlib
 
-    import pgdorm as pg
+    import pgdorm as pgd
     from pgdorm.query._internal import compile_statement, extract_coverage_meta
     from tests.test_support.dorm import Booking, Guest
 
     rec_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
 
-    q_implicit = pg.select(Booking).join(Guest).columns(Booking.booking_id, Guest.email)
+    q_implicit = pgd.select(Booking).join(Guest).columns(Booking.booking_id, Guest.email)
     q_explicit = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Guest, on=Booking.primary_guest_id == Guest.guest_id)
         .columns(Booking.booking_id, Guest.email)
     )
@@ -264,19 +264,19 @@ def test_implicit_fk_join_and_explicit_on_join_emit_identical_coverage_probes() 
 def test_recursive_cte_non_null_propagation_prunes_unreachable_unknown_probes() -> None:
     import importlib
 
-    import pgdorm as pg
+    import pgdorm as pgd
     from pgdorm.query import CycleClause
     from pgdorm.query._internal import compile_statement, extract_coverage_meta
     from tests.test_support.dorm import Region
 
     rec_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
 
-    depth_zero = pg.lit(0).alias("depth")
-    tree = pg.recursive_cte(
+    depth_zero = pgd.lit(0).alias("depth")
+    tree = pgd.recursive_cte(
         "region_tree",
-        base=pg.select(Region).columns(Region.region_id, depth_zero).where(Region.code == "R0"),
+        base=pgd.select(Region).columns(Region.region_id, depth_zero).where(Region.code == "R0"),
         step=lambda ref: (
-            pg.select(ref)
+            pgd.select(ref)
             .join(Region, on=Region.parent_region_id == ref[Region.region_id])
             .columns(Region.region_id, (ref[depth_zero] + 1).alias("depth"))
             .where(ref[depth_zero] < 5)
@@ -284,9 +284,9 @@ def test_recursive_cte_non_null_propagation_prunes_unreachable_unknown_probes() 
         columns=("region_id", "depth"),
         cycle=CycleClause(columns=("region_id",), set_col="is_cycle", using_col="path"),
     )
-    query = pg.with_(
+    query = pgd.with_(
         tree,
-        query=pg.select(tree)
+        query=pgd.select(tree)
         .columns(tree[Region.region_id], tree[depth_zero], tree.cycle_flag)
         .where((tree[depth_zero] >= 0) & (~tree.cycle_flag)),
     )
@@ -312,7 +312,7 @@ def test_recursive_cte_non_null_propagation_prunes_unreachable_unknown_probes() 
 def test_unlogged_create_table_ddl_and_wire_pgdorm_error_hierarchy() -> None:
     import importlib
 
-    import pgdorm as pg
+    import pgdorm as pgd
     from pgdorm.migrate import CreateTable, compile_plan, snapshot_from_tables
     from tests.test_support.dorm import Dormitory, RoomAvailability
 
@@ -333,11 +333,11 @@ def test_unlogged_create_table_ddl_and_wire_pgdorm_error_hierarchy() -> None:
     ext = importlib.import_module("pgdorm._pgdorm")
     assert issubclass(ext.PgdormError, Exception)
     for exc_cls in (
-        pg.PostgresError,
-        pg.SubtransactionLimitError,
-        pg.TooManyRequestsError,
-        pg.UniqueViolationError,
-        pg.CheckViolationError,
+        pgd.PostgresError,
+        pgd.SubtransactionLimitError,
+        pgd.TooManyRequestsError,
+        pgd.UniqueViolationError,
+        pgd.CheckViolationError,
     ):
         assert issubclass(exc_cls, ext.PgdormError)
         assert issubclass(exc_cls, RuntimeError)

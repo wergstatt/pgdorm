@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm import typing as pgt
 from pgdorm.query import StageOptions
 from pgdorm.testing import TestDB, sql_coverage
@@ -37,16 +37,16 @@ async def test_observability_invariance_direct_mode(
     await dorm_db.insert(_guest("obs-1@savanna.org", points=60))
 
     sel = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
             Guest.guest_id,
-            pg.case((Guest.peanut_points >= 50, pg.lit("vip")), else_=pg.lit("std")),
+            pgd.case((Guest.peanut_points >= 50, pgd.lit("vip")), else_=pgd.lit("std")),
         )
         .where(Guest.email == "obs-1@savanna.org")
         .tag("safety.obs_sel")
     )
     upd = (
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(peanut_points=Guest.peanut_points + 1)
         .where(Guest.email == "obs-1@savanna.org")
         .returning(Guest.guest_id)
@@ -73,10 +73,10 @@ async def _capture_direct_observability(
     with_cov: bool,
 ) -> dict[str, Any]:
     hook = _RecordingHook()
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dsn,
         max_size=1,
-        pool_mode=pg.enums.PoolMode.DIRECT,
+        pool_mode=pgd.enums.PoolMode.DIRECT,
         prepared_statements=prepared_statements,
         telemetry=hook,
     )
@@ -110,7 +110,7 @@ async def _capture_direct_observability(
 
 
 async def _run_obs_queries(
-    pool: pg.Pool,
+    pool: pgd.Pool,
     sel: pgt.Select[Any],
     upd: pgt.Executable[object],
 ) -> pgt.Trace:
@@ -131,15 +131,15 @@ async def test_observability_invariance_transaction_pool_mode_with_search_path(
     dorm_db: TestDB,
 ) -> None:
     await dorm_db.insert(Region(code="OBS-TX", name="Obs Tx Region"))
-    q = pg.select(Region).where(Region.code == "OBS-TX").tag("safety.obs_tx_sel")
+    q = pgd.select(Region).where(Region.code == "OBS-TX").tag("safety.obs_tx_sel")
 
     async def _run(with_cov: bool) -> tuple[int, int, int, int]:
         hook = _RecordingHook()
-        pool = await pg.Pool.connect(
+        pool = await pgd.Pool.connect(
             dorm_db.dsn,
             max_size=1,
             search_path="core",
-            pool_mode=pg.enums.PoolMode.TRANSACTION,
+            pool_mode=pgd.enums.PoolMode.TRANSACTION,
             telemetry=hook,
         )
         try:
@@ -170,10 +170,10 @@ async def test_observability_invariance_with_statement_timeout(
     dorm_db: TestDB,
 ) -> None:
     await dorm_db.insert(Region(code="OBS-TO", name="Timeout Region"))
-    q = pg.select(Region).where(Region.code == "OBS-TO").timeout(5.0).tag("safety.obs_timeout")
+    q = pgd.select(Region).where(Region.code == "OBS-TO").timeout(5.0).tag("safety.obs_timeout")
 
     async def _run(with_cov: bool) -> tuple[int, int, int]:
-        pool = await pg.Pool.connect(dorm_db.dsn, max_size=1, pool_mode=pg.enums.PoolMode.DIRECT)
+        pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1, pool_mode=pgd.enums.PoolMode.DIRECT)
         try:
             before = pool.stats()
             if with_cov:
@@ -196,9 +196,9 @@ async def test_pg_stat_statements_o1_shapes_under_sql_coverage(
 ) -> None:
     await create_dorm_schema(pg_db)
     (current_dbid,) = await pg_db.one(
-        pg.select(PgDatabase)
+        pgd.select(PgDatabase)
         .columns(PgDatabase.oid)
-        .where(PgDatabase.datname == pg.func("current_database"))
+        .where(PgDatabase.datname == pgd.func("current_database"))
     )
 
     with sql_coverage() as cov:
@@ -207,7 +207,7 @@ async def test_pg_stat_statements_o1_shapes_under_sql_coverage(
                 _guest(f"stat-b{batch_idx}-{i}@savanna.org", points=i * 10) for i in range(size)
             ]
             await pg_db.all(
-                pg.insert_many(Guest, batch)
+                pgd.insert_many(Guest, batch)
                 .on_conflict_do_update(Guest.email, by_name=True)
                 .returning(Guest.guest_id)
                 .tag("safety.pgss_upsert")
@@ -215,7 +215,7 @@ async def test_pg_stat_statements_o1_shapes_under_sql_coverage(
 
         for i in range(8):
             await pg_db.all(
-                pg.select(Guest)
+                pgd.select(Guest)
                 .where(Guest.email == f"stat-b2-{i}@savanna.org")
                 .tag("safety.pgss_sel")
             )
@@ -223,12 +223,12 @@ async def test_pg_stat_statements_o1_shapes_under_sql_coverage(
         for size in (1, 3, 10):
             emails = [f"stat-b2-{i}@savanna.org" for i in range(size)]
             await pg_db.all(
-                pg.select(Guest).where(Guest.email.in_any(emails)).tag("safety.pgss_in_any")
+                pgd.select(Guest).where(Guest.email.in_any(emails)).tag("safety.pgss_in_any")
             )
 
         for i in range(5):
             await pg_db.execute(
-                pg.update(Guest)
+                pgd.update(Guest)
                 .set(peanut_points=Guest.peanut_points + i)
                 .where(Guest.email == f"stat-b2-{i}@savanna.org")
                 .tag("safety.pgss_upd")
@@ -238,7 +238,7 @@ async def test_pg_stat_statements_o1_shapes_under_sql_coverage(
 
     # Inspect pg_stat_statements via typed SRF + row_to_json (ZERO local pg.Table).
     raw_rows = await pg_db.all(
-        pg.select_expr(pg.func("row_to_json", pg.func("pg_stat_statements", pg.lit(True))))
+        pgd.select_expr(pgd.func("row_to_json", pgd.func("pg_stat_statements", pgd.lit(True))))
     )
     entries: list[dict[str, Any]] = []
     for (raw_item,) in raw_rows:
@@ -285,15 +285,15 @@ async def test_transaction_pool_mode_staging_merge_under_sql_coverage(
     dorm_db: TestDB,
     prepared_statements: bool,
 ) -> None:
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dorm_db.dsn,
         max_size=2,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=prepared_statements,
     )
     try:
         merge_stmt = (
-            pg.merge(Guest)
+            pgd.merge(Guest)
             .using(StageGuestFeed)
             .on(Guest.email)
             .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
@@ -304,7 +304,7 @@ async def test_transaction_pool_mode_staging_merge_under_sql_coverage(
                 species_type_id=StageGuestFeed.species_type_id,
                 peanut_points=StageGuestFeed.peanut_points,
             )
-            .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
+            .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
             .tag("safety.tx_mode_merge")
         )
         with sql_coverage() as cov:
@@ -367,21 +367,21 @@ async def test_transaction_pool_mode_stale_plan_0a000_recovery_under_sql_coverag
     await pg_db.create_all(Region)
     await pg_db.insert(Region(code="SP-COV", name="Original"))
 
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         pg_db.dsn,
         max_size=1,
         search_path="core",
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=True,
     )
     try:
-        query = pg.select(Region).where(Region.code == "SP-COV").tag("safety.stale_plan")
+        query = pgd.select(Region).where(Region.code == "SP-COV").tag("safety.stale_plan")
         with sql_coverage() as cov:
             assert (await pool.one(query)).name == "Original"
 
-            await pgm.apply_ddl(
+            await pgdm.apply_ddl(
                 pg_db,
-                pgm.AlterColumnType(table="region", column="name", new_type="varchar(120)"),
+                pgdm.AlterColumnType(table="region", column="name", new_type="varchar(120)"),
                 schema="core",
             )
 
@@ -397,34 +397,34 @@ async def test_transaction_pool_mode_stale_plan_0a000_recovery_under_sql_coverag
 async def test_iterate_keyed_and_try_advisory_xact_lock_attribution(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
     root = await pg_db.one(
-        pg.insert(Region).values(Region(code="R-ROOT", name="Root")).returning(Region)
+        pgd.insert(Region).values(Region(code="R-ROOT", name="Root")).returning(Region)
     )
     await pg_db.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="R-CHILD", name="Child", parent_region_id=root.region_id))
         .returning(Region)
     )
 
     def make_step(state: type[StageRegionDepth]) -> pgt.InsertFromSelect[StageRegionDepth]:
         return (
-            pg.insert(state)
+            pgd.insert(state)
             .from_select(
-                pg.select(state)
+                pgd.select(state)
                 .join(Region, on=Region.parent_region_id == state.region_id)
-                .columns(Region.region_id, state.depth + pg.lit(1))
+                .columns(Region.region_id, state.depth + pgd.lit(1))
             )
             .on_conflict_do_update(
                 state.region_id,
-                depth=pg.excluded(state.depth),
-                where=pg.excluded(state.depth) < state.depth,
+                depth=pgd.excluded(state.depth),
+                where=pgd.excluded(state.depth) < state.depth,
             )
             .tag("keyed.step")
         )
 
     seed_stmt = (
-        pg.select(Region)
+        pgd.select(Region)
         .where(Region.parent_region_id.is_null())
-        .columns(Region.region_id, pg.lit(0))
+        .columns(Region.region_id, pgd.lit(0))
         .tag("keyed.seed")
     )
 

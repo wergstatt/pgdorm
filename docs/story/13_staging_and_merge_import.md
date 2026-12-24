@@ -21,9 +21,9 @@
 
 Nightly batch syncs are the classic place where `for`-loops turn into 30-minute lock storms. Maya needs a feed importer that:
 
-1. declares a typed ephemeral staging table (`temp=pg.enums.OnCommit.DROP`) that is safe even behind PgBouncer transaction pooling,
+1. declares a typed ephemeral staging table (`temp=pgd.enums.OnCommit.DROP`) that is safe even behind PgBouncer transaction pooling,
 2. creates, populates (via `UNNEST`), indexes, and `ANALYZE`s the staging table inside a pipelined transaction,
-3. reconciles the staged rows into `Guest` with `pg.merge(...)`, reporting every `INSERT` / `UPDATE` action and `OLD → NEW` change in the **same 1 RTT**.
+3. reconciles the staged rows into `Guest` with `pgd.merge(...)`, reporting every `INSERT` / `UPDATE` action and `OLD → NEW` change in the **same 1 RTT**.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -32,40 +32,40 @@ Nightly batch syncs are the classic place where `for`-loops turn into 30-minute 
 
 ## 1. Define a typed `pg_temp` staging table
 
-Temporary staging tables don't need a permanent `<table_name>_id` primary key (`temp=pg.enums.OnCommit.*` is an explicit exemption). Setting `temp=pg.enums.OnCommit.DROP` ensures PostgreSQL drops the table automatically when the transaction finishes — required whenever you sit behind a transaction pooler like PgBouncer:
+Temporary staging tables don't need a permanent `<table_name>_id` primary key (`temp=pgd.enums.OnCommit.*` is an explicit exemption). Setting `temp=pgd.enums.OnCommit.DROP` ensures PostgreSQL drops the table automatically when the transaction finishes — required whenever you sit behind a transaction pooler like PgBouncer:
 
 <!-- dorm:schema StageGuestFeed -->
 ```python title="examples/schema/ · StageGuestFeed"
-class StageGuestFeed(pg.Table, temp=pg.enums.OnCommit.DROP):
+class StageGuestFeed(pgd.Table, temp=pgd.enums.OnCommit.DROP):
     email: Col[str]
     first_name: Col[str]
     last_name: Col[str]
     species_type_id: Col[Species]
-    country: Col[str | None] = pg.col(default=None)
-    loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
-    peanut_points: Col[int] = pg.col(default=0)
-    reinforced_floor: Col[bool] = pg.col(default=False)
-    extra_peanuts: Col[bool] = pg.col(default=False)
-    mud_bath_access: Col[bool] = pg.col(default=False)
-    pillow: Col[str | None] = pg.col(default=None)
-    marketing_opt_in: Col[bool] = pg.col(default=False)
+    country: Col[str | None] = pgd.col(default=None)
+    loyalty_tier_type_id: Col[LoyaltyTier] = pgd.col(default=LoyaltyTier.CALF)
+    peanut_points: Col[int] = pgd.col(default=0)
+    reinforced_floor: Col[bool] = pgd.col(default=False)
+    extra_peanuts: Col[bool] = pgd.col(default=False)
+    mud_bath_access: Col[bool] = pgd.col(default=False)
+    pillow: Col[str | None] = pgd.col(default=None)
+    marketing_opt_in: Col[bool] = pgd.col(default=False)
 ```
 <!-- /dorm:schema -->
 
 ## 2. Stage, index, analyze, and `MERGE … RETURNING` in 1 RTT
 
-Now combine `pipe.stage(...)` with `pg.merge(Guest)` inside `tx.pipeline(commit=True)`:
+Now combine `pipe.stage(...)` with `pgd.merge(Guest)` inside `tx.pipeline(commit=True)`:
 
 <!-- dorm:code staging_and_merge_import#sync_ota_feed -->
 ```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="23 26 27"
-async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
+async def sync_ota_feed(pool: pgd.Pool, feed_rows: list[StageGuestFeed]) -> None:
     merge_stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(last_name=StageGuestFeed.last_name, country=StageGuestFeed.country)
         .when_not_matched_insert(by_name=True)
-        .returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))
+        .returning(pgd.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name))
         .tag("examples.merge_ota_guests")
     )
 
@@ -74,7 +74,7 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
         pipe.stage(
             StageGuestFeed,
             feed_rows,
-            pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
+            pgd.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
         )
         h_deltas = pipe.add(merge_stmt)
 
@@ -90,9 +90,9 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 
 **What just happened**
 
-- `pipe.stage(StageGuestFeed, feed_rows, pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True))` queues `CREATE TEMP TABLE … ON COMMIT DROP`, bulk `UNNEST` insert, `CREATE INDEX`, and `ANALYZE` directly into the pipeline.
+- `pipe.stage(StageGuestFeed, feed_rows, pgd.StageOptions(index_on=(StageGuestFeed.email,), analyze=True))` queues `CREATE TEMP TABLE … ON COMMIT DROP`, bulk `UNNEST` insert, `CREATE INDEX`, and `ANALYZE` directly into the pipeline.
 - Immediately after, `pipe.add(merge_stmt)` runs `MERGE INTO "guest" USING "pg_temp"."stage_guest_feed"` with `WHEN MATCHED THEN UPDATE` and `WHEN NOT MATCHED THEN INSERT`. Passing `by_name=True` resolves every `StageGuestFeed` column onto `Guest` automatically at query-build time — catching typos, incompatible PG types, or missing required columns early while letting new columns added to both tables propagate automatically (with `exclude=(...)` and explicit keyword overrides when needed).
-- `.returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))` pairs `merge_action()` with PostgreSQL's `OLD`/`NEW` `RETURNING` aliases so you know both the exact action (`UPDATE` vs `INSERT`) and the before/after surname (`Kalahari -> Kalahari-Okavango`, `None -> Serengeti`).
+- `.returning(pgd.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name))` pairs `merge_action()` with PostgreSQL's `OLD`/`NEW` `RETURNING` aliases so you know both the exact action (`UPDATE` vs `INSERT`) and the before/after surname (`Kalahari -> Kalahari-Okavango`, `None -> Serengeti`).
 - Count the network cost: **7 statements (`BEGIN`, `CREATE TEMP TABLE`, `INSERT`, `CREATE INDEX`, `ANALYZE`, `MERGE`, `COMMIT`) in 1 single round trip** (`tr.rtts == 1`)!
 
 Look at the exact `MERGE` statement PostgreSQL executed:
@@ -122,7 +122,7 @@ RETURNING
 > [!TIP]
 > **🦛 Otis's basement: `OnCommit.DROP` vs `OnCommit.DELETE_ROWS`**
 >
-> On a direct connection pool, `temp=pg.enums.OnCommit.DELETE_ROWS` lets pgdorm create a temp table once per backend connection and reuse it across transactions. Behind a transaction pooler (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`), every transaction might land on a different PostgreSQL backend — so pgdorm refuses `OnCommit.DELETE_ROWS` loudly at runtime and steers you to `OnCommit.DROP`, which leaves every connection spotless at `COMMIT`.
+> On a direct connection pool, `temp=pgd.enums.OnCommit.DELETE_ROWS` lets pgdorm create a temp table once per backend connection and reuse it across transactions. Behind a transaction pooler (`Pool.connect(..., pool_mode=pgd.enums.PoolMode.TRANSACTION)`), every transaction might land on a different PostgreSQL backend — so pgdorm refuses `OnCommit.DELETE_ROWS` loudly at runtime and steers you to `OnCommit.DROP`, which leaves every connection spotless at `COMMIT`.
 
 ## What PostgreSQL actually received
 
@@ -186,9 +186,9 @@ FROM desk.guest;
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Declared a typed `pg_temp` staging table with `temp=pg.enums.OnCommit.DROP`
+> - [x] Declared a typed `pg_temp` staging table with `temp=pgd.enums.OnCommit.DROP`
 > - [x] Staged, indexed, and analyzed partner rows inside a 1-RTT pipeline with `pipe.stage()`
-> - [x] Reconciled inserts and updates atomically with `pg.merge()`
+> - [x] Reconciled inserts and updates atomically with `pgd.merge()`
 > - [x] Audited exact actions (`merge_action()`) and before/after deltas (`OLD`/`NEW`)
 
 > [!TIP]

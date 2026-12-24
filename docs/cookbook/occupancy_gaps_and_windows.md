@@ -6,11 +6,11 @@
 
 ## Architecture at a glance
 
-- **`pg.lag` & `pg.lead`** compare each `RoomAssignment` against the previous checkout and next check-in within the same room partition.
-- **`pg.dense_rank`** assigns contiguous revenue ranks (`1, 2, 3`) even when two stays tie on `Charge.amount`.
-- **`pg.range_between`** computes a `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` cumulative revenue running total.
-- **`pg.coalesce` & `pg.nullif`** prevent `NULL` gap arithmetic on the first stay and guard per-night division against zero-length ranges.
-- **`pg.percentile_disc`** computes exact discrete revenue percentiles (`P50` and `P90`) inside PostgreSQL in 1 RTT.
+- **`pgd.lag` & `pgd.lead`** compare each `RoomAssignment` against the previous checkout and next check-in within the same room partition.
+- **`pgd.dense_rank`** assigns contiguous revenue ranks (`1, 2, 3`) even when two stays tie on `Charge.amount`.
+- **`pgd.range_between`** computes a `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` cumulative revenue running total.
+- **`pgd.coalesce` & `pgd.nullif`** prevent `NULL` gap arithmetic on the first stay and guard per-night division against zero-length ranges.
+- **`pgd.percentile_disc`** computes exact discrete revenue percentiles (`P50` and `P90`) inside PostgreSQL in 1 RTT.
 
 ---
 
@@ -19,7 +19,7 @@
 <!-- dorm:code cookbook_occupancy_gaps_and_windows#seed_occupancy_schedule -->
 ```python title="examples/cookbook_occupancy_gaps_and_windows.py · seed_occupancy_schedule"
 async def seed_occupancy_schedule(
-    pool: pg.Pool, lisbon: Dormitory, rooms: list[Room], guests: list[Guest]
+    pool: pgd.Pool, lisbon: Dormitory, rooms: list[Room], guests: list[Guest]
 ) -> None:
     # Seed four staggered stays on room 101 with intentional vacant gaps between islands.
     stays = [
@@ -29,13 +29,13 @@ async def seed_occupancy_schedule(
         ("GAP-004", date(2026, 9, 14), date(2026, 9, 16), Decimal("240.00")),
     ]
     bookings = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Booking,
             [
                 Booking(
                     dormitory_id=lisbon.dormitory_id,
                     primary_guest_id=guests[i % len(guests)].guest_id,
-                    stay=pg.Range(lower=start, upper=end),
+                    stay=pgd.Range(lower=start, upper=end),
                     reference_code=ref,
                 )
                 for i, (ref, start, end, _) in enumerate(stays)
@@ -43,7 +43,7 @@ async def seed_occupancy_schedule(
         ).returning(Booking)
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             RoomAssignment,
             [
                 RoomAssignment(room_id=rooms[0].room_id, stay=b.stay, booking_id=b.booking_id)
@@ -52,7 +52,7 @@ async def seed_occupancy_schedule(
         )
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Charge,
             [
                 Charge(
@@ -75,35 +75,35 @@ async def seed_occupancy_schedule(
 
 <!-- dorm:code cookbook_occupancy_gaps_and_windows#run_occupancy_analytics -->
 ```python title="examples/cookbook_occupancy_gaps_and_windows.py · run_occupancy_analytics" hl_lines="46 51 52 53 54 65"
-async def run_occupancy_analytics(pool: pg.Pool) -> None:
+async def run_occupancy_analytics(pool: pgd.Pool) -> None:
     # 1. Single 1-RTT query: lag/lead gap detection, dense_rank, RANGE BETWEEN & coalesce/nullif.
-    stay_start = pg.func("lower", RoomAssignment.stay, returns=date)
-    stay_end = pg.func("upper", RoomAssignment.stay, returns=date)
-    prev_end = pg.lag(stay_end).over(partition_by=RoomAssignment.room_id, order_by=stay_start.asc())
-    next_start = pg.lead(stay_start).over(
+    stay_start = pgd.func("lower", RoomAssignment.stay, returns=date)
+    stay_end = pgd.func("upper", RoomAssignment.stay, returns=date)
+    prev_end = pgd.lag(stay_end).over(partition_by=RoomAssignment.room_id, order_by=stay_start.asc())
+    next_start = pgd.lead(stay_start).over(
         partition_by=RoomAssignment.room_id, order_by=stay_start.asc()
     )
-    gap_days = pg.coalesce(stay_start - prev_end, pg.lit(0)).alias("gap_days")
-    rev_rank = pg.dense_rank().over(order_by=Charge.amount.desc()).alias("rev_rank")
+    gap_days = pgd.coalesce(stay_start - prev_end, pgd.lit(0)).alias("gap_days")
+    rev_rank = pgd.dense_rank().over(order_by=Charge.amount.desc()).alias("rev_rank")
     cum_rev = (
-        pg.sum(Charge.amount)
+        pgd.sum(Charge.amount)
         .over(
             partition_by=RoomAssignment.room_id,
             order_by=stay_start.asc(),
-            frame=pg.range_between(
-                pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
-                pg.enums.FrameBoundKind.CURRENT_ROW,
+            frame=pgd.range_between(
+                pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
+                pgd.enums.FrameBoundKind.CURRENT_ROW,
             ),
         )
         .alias("cum_rev")
     )
-    safe_ratio = pg.coalesce(
-        Charge.amount / pg.nullif((stay_end - stay_start).cast(Decimal), Decimal(0)),
+    safe_ratio = pgd.coalesce(
+        Charge.amount / pgd.nullif((stay_end - stay_start).cast(Decimal), Decimal(0)),
         Decimal("0.00"),
     ).alias("per_night")
 
     win_q = (
-        pg.select(RoomAssignment)
+        pgd.select(RoomAssignment)
         .join(Booking, require_using=True)
         .join(Charge, require_using=True)
         .columns(
@@ -131,9 +131,9 @@ async def run_occupancy_analytics(pool: pg.Pool) -> None:
         # =>   GAP-004: gap=2d next=None rank=3 cum=EUR 1290.00 nightly=120
 
     # 2. Discrete revenue percentiles (P50 & P90) in 1 RTT via percentile_disc.
-    pct_q = pg.select(Charge).columns(
-        pg.percentile_disc(0.5, order_by=Charge.amount.asc()).alias("p50"),
-        pg.percentile_disc(0.9, order_by=Charge.amount.asc()).alias("p90"),
+    pct_q = pgd.select(Charge).columns(
+        pgd.percentile_disc(0.5, order_by=Charge.amount.asc()).alias("p50"),
+        pgd.percentile_disc(0.9, order_by=Charge.amount.asc()).alias("p90"),
     )
     async with pool.trace() as tr_pct:
         p50, p90 = await pool.one(pct_q)

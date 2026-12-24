@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from bench.adapters.stay_pgdorm import (
     Booking,
     Charge,
@@ -20,22 +20,22 @@ from bench.stay_graph import (
     compute_escalation_decision,
 )
 
-_PREP_WF_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
-_PREP_WF_ROOM = pg.prepare(
-    pg.select(RoomAssignment)
+_PREP_WF_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))
+_PREP_WF_ROOM = pgd.prepare(
+    pgd.select(RoomAssignment)
     .join(Room)
     .columns(Room.floor, Room.number)
-    .where(RoomAssignment.room_assignment_id == pg.param("aid", int))
+    .where(RoomAssignment.room_assignment_id == pgd.param("aid", int))
 )
-_PREP_WF_PRIOR = pg.prepare(
-    pg.select(Booking)
+_PREP_WF_PRIOR = pgd.prepare(
+    pgd.select(Booking)
     .columns(Booking.booking_id)
-    .where(Booking.guest_id == pg.param("gid", int))
+    .where(Booking.guest_id == pgd.param("gid", int))
     .limit(10)
 )
-_PREP_WF_BOOKING = pg.prepare(
+_PREP_WF_BOOKING = pgd.prepare(
     lambda gid, ref, nights: (
-        pg.insert(Booking)
+        pgd.insert(Booking)
         .values(
             Booking(
                 guest_id=gid,
@@ -47,48 +47,48 @@ _PREP_WF_BOOKING = pg.prepare(
         .returning(Booking.booking_id)
     )
 )
-_PREP_WF_CHARGE = pg.prepare(
-    lambda desc, amount: pg.insert(Charge).values(
+_PREP_WF_CHARGE = pgd.prepare(
+    lambda desc, amount: pgd.insert(Charge).values(
         Charge(
-            booking_id=pg.currval(Booking.booking_id),
+            booking_id=pgd.currval(Booking.booking_id),
             description=desc,
             amount=amount,
         )
     )
 )
-_PREP_WF_PAYMENT = pg.prepare(
-    lambda amount: pg.insert(Payment).values(
+_PREP_WF_PAYMENT = pgd.prepare(
+    lambda amount: pgd.insert(Payment).values(
         Payment(
-            booking_id=pg.currval(Booking.booking_id),
+            booking_id=pgd.currval(Booking.booking_id),
             payment_method_id=int(PaymentMethod.CARD),
             amount=amount,
         )
     )
 )
-_PREP_WF_TIER = pg.prepare(
-    pg.update(Guest)
-    .set(loyalty_tier_id=pg.param("tier", int))
-    .where(Guest.guest_id == pg.param("gid", int))
+_PREP_WF_TIER = pgd.prepare(
+    pgd.update(Guest)
+    .set(loyalty_tier_id=pgd.param("tier", int))
+    .where(Guest.guest_id == pgd.param("gid", int))
 )
 
 
 class PgdormWorkflowMixin:
-    _pool: pg.Pool | None
+    _pool: pgd.Pool | None
 
     async def list_stay_workflow_seeds(self) -> tuple[int, int, int]:
         assert self._pool is not None
         async with self._pool.pipeline() as pipe:
             h_g = pipe.add(
-                pg.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc()).limit(1)
+                pgd.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc()).limit(1)
             )
             h_a = pipe.add(
-                pg.select(RoomAssignment)
+                pgd.select(RoomAssignment)
                 .columns(RoomAssignment.room_assignment_id)
                 .order_by(RoomAssignment.room_assignment_id.asc())
                 .limit(1)
             )
             h_b = pipe.add(
-                pg.select(Booking)
+                pgd.select(Booking)
                 .columns(Booking.booking_id)
                 .order_by(Booking.booking_id.asc())
                 .limit(1)
@@ -102,15 +102,15 @@ class PgdormWorkflowMixin:
         async with self._pool.transaction() as tx:
             # Wave 1 (1 RTT): lazy BEGIN + 3 independent reads fused into one Sync.
             async with tx.pipeline() as read_pipe:
-                h_guest = read_pipe.add(pg.select(Guest).where(Guest.guest_id == guest_id))
+                h_guest = read_pipe.add(pgd.select(Guest).where(Guest.guest_id == guest_id))
                 h_room = read_pipe.add(
-                    pg.select(RoomAssignment)
+                    pgd.select(RoomAssignment)
                     .join(Room)
                     .columns(Room.floor, Room.number)
                     .where(RoomAssignment.room_assignment_id == assignment_id)
                 )
                 h_prior = read_pipe.add(
-                    pg.select(Booking)
+                    pgd.select(Booking)
                     .columns(Booking.booking_id)
                     .where(Booking.guest_id == guest_id)
                     .limit(10)
@@ -128,7 +128,7 @@ class PgdormWorkflowMixin:
             # Wave 2 (1 RTT): INSERT booking + 3 charges + payment + UPDATE guest + COMMIT.
             async with tx.pipeline(commit=True) as write_pipe:
                 h_bk = write_pipe.add(
-                    pg.insert(Booking)
+                    pgd.insert(Booking)
                     .values(
                         Booking(
                             guest_id=guest_id,
@@ -141,25 +141,27 @@ class PgdormWorkflowMixin:
                 )
                 for desc, amount in charges:
                     write_pipe.add(
-                        pg.insert(Charge).values(
+                        pgd.insert(Charge).values(
                             Charge(
-                                booking_id=pg.currval(Booking.booking_id),
+                                booking_id=pgd.currval(Booking.booking_id),
                                 description=desc,
                                 amount=amount,
                             )
                         )
                     )
                 write_pipe.add(
-                    pg.insert(Payment).values(
+                    pgd.insert(Payment).values(
                         Payment(
-                            booking_id=pg.currval(Booking.booking_id),
+                            booking_id=pgd.currval(Booking.booking_id),
                             payment_method_id=int(PaymentMethod.CARD),
                             amount=total_eur,
                         )
                     )
                 )
                 write_pipe.add(
-                    pg.update(Guest).set(loyalty_tier_id=new_tier).where(Guest.guest_id == guest_id)
+                    pgd.update(Guest)
+                    .set(loyalty_tier_id=new_tier)
+                    .where(Guest.guest_id == guest_id)
                 )
         return h_bk.one()[0], total_eur
 
@@ -195,22 +197,22 @@ class PgdormWorkflowMixin:
         assert self._pool is not None
         async with self._pool.transaction() as tx:
             # 5 strictly data-dependent hops — each query needs the FK from the previous row.
-            bk = await tx.one(pg.select(Booking).where(Booking.booking_id == booking_id))
+            bk = await tx.one(pgd.select(Booking).where(Booking.booking_id == booking_id))
             asn = await tx.one(
-                pg.select(RoomAssignment).where(RoomAssignment.booking_id == bk.booking_id)
+                pgd.select(RoomAssignment).where(RoomAssignment.booking_id == bk.booking_id)
             )
-            room = await tx.one(pg.select(Room).where(Room.room_id == asn.room_id))
+            room = await tx.one(pgd.select(Room).where(Room.room_id == asn.room_id))
             dorm = await tx.one(
-                pg.select(Dormitory).where(Dormitory.dormitory_id == room.dormitory_id)
+                pgd.select(Dormitory).where(Dormitory.dormitory_id == room.dormitory_id)
             )
-            region = await tx.one(pg.select(Region).where(Region.region_id == dorm.region_id))
+            region = await tx.one(pgd.select(Region).where(Region.region_id == dorm.region_id))
             surcharge, new_status = compute_escalation_decision(
                 region_code=region.code, floor=room.floor, nights=bk.nights
             )
             # Final write wave: INSERT escalation charge + UPDATE booking status + COMMIT (1 RTT).
             async with tx.pipeline(commit=True) as pipe:
                 h_ch = pipe.add(
-                    pg.insert(Charge)
+                    pgd.insert(Charge)
                     .values(
                         Charge(
                             booking_id=booking_id,
@@ -221,7 +223,7 @@ class PgdormWorkflowMixin:
                     .returning(Charge.charge_id)
                 )
                 pipe.add(
-                    pg.update(Booking)
+                    pgd.update(Booking)
                     .set(status_id=new_status)
                     .where(Booking.booking_id == booking_id)
                 )

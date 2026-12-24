@@ -1,6 +1,6 @@
 # Prepared Queries
 
-For hot single-row endpoints and tight multi-statement transactions, hoist `pg.prepare(...)` once at module import to compile the Rust IR, canonical SQL, and `ShapeHash` up front. Every request then binds typed parameters straight onto the wire — keeping 100% of that client-side speedup even behind PgBouncer with `prepared_statements=False`.
+For hot single-row endpoints and tight multi-statement transactions, hoist `pgd.prepare(...)` once at module import to compile the Rust IR, canonical SQL, and `ShapeHash` up front. Every request then binds typed parameters straight onto the wire — keeping 100% of that client-side speedup even behind PgBouncer with `prepared_statements=False`.
 
 *Prefer a narrative walkthrough? See [Chapter 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) in **The Elephant Dormitory**.*
 
@@ -8,35 +8,35 @@ For hot single-row endpoints and tight multi-statement transactions, hoist `pg.p
 
 ## Why compile once?
 
-Every ad-hoc `pg.select(...)` or `pg.insert(...)` call builds a fresh typed Python AST and crosses into Rust to compile deterministic SQL and a `ShapeHash`. For bulk queries or dynamic search screens that cost is noise; for **hot single-row endpoints** and **tight multi-statement transactions** it is roughly half of your client CPU (see [Point Lookups](../benchmarks/point-lookup.md) and [Multi-Statement Transaction](../benchmarks/pipeline-tx.md)).
+Every ad-hoc `pgd.select(...)` or `pgd.insert(...)` call builds a fresh typed Python AST and crosses into Rust to compile deterministic SQL and a `ShapeHash`. For bulk queries or dynamic search screens that cost is noise; for **hot single-row endpoints** and **tight multi-statement transactions** it is roughly half of your client CPU (see [Point Lookups](../benchmarks/point-lookup.md) and [Multi-Statement Transaction](../benchmarks/pipeline-tx.md)).
 
 > [!WARNING]
 > **Recompiling on every hot-path request**
 >
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#prepared_adhoc_loop quote=true -->
 > ```python title="tests/unit/docs/test_doc_guide_recipes.py · prepared_adhoc_loop"
-> async def adhoc_kiosk_tap(pool: pg.Pool, email: str) -> Guest:
+> async def adhoc_kiosk_tap(pool: pgd.Pool, email: str) -> Guest:
 >     # Rebuilds the Python AST and compiles Rust SQL from scratch on every single tap!
->     return await pool.one(pg.select(Guest).where(Guest.email == email))
+>     return await pool.one(pgd.select(Guest).where(Guest.email == email))
 > ```
 <!-- /dorm:test-code -->
 
-Calling `pg.select(Guest).where(...)` inside a 10,000 req/s handler is completely safe and still uses PostgreSQL's server-side `Parse` cache — but Python reconstructs the AST and re-runs the Rust compiler on every single request.
+Calling `pgd.select(Guest).where(...)` inside a 10,000 req/s handler is completely safe and still uses PostgreSQL's server-side `Parse` cache — but Python reconstructs the AST and re-runs the Rust compiler on every single request.
 
-Hoisting `pg.prepare(...)` to module scope turns that work into a one-time import cost.
+Hoisting `pgd.prepare(...)` to module scope turns that work into a one-time import cost.
 
 ---
 
-## 1. Two ways to write a prepared query (`pg.param` vs `lambda`)
+## 1. Two ways to write a prepared query (`pgd.param` vs `lambda`)
 
-`pg.prepare()` accepts either a statement containing typed `pg.param("name", T)` placeholders or a `lambda` factory:
+`pgd.prepare()` accepts either a statement containing typed `pgd.param("name", T)` placeholders or a `lambda` factory:
 
-- **Typed `pg.param("name", T)`** *(recommended for `SELECT`, `UPDATE`, `DELETE`, and `in_any()`)* — carries a PEP 747 `TypeForm` so static type checkers verify that your placeholder type matches the column type (`Guest.email == pg.param("email", int)` is a static type error!).
-- **`lambda` shorthand** — compact for one-liners and the idiomatic way to parameterize `pg.insert(Model).values(Model(...))` constructors.
+- **Typed `pgd.param("name", T)`** *(recommended for `SELECT`, `UPDATE`, `DELETE`, and `in_any()`)* — carries a PEP 747 `TypeForm` so static type checkers verify that your placeholder type matches the column type (`Guest.email == pgd.param("email", int)` is a static type error!).
+- **`lambda` shorthand** — compact for one-liners and the idiomatic way to parameterize `pgd.insert(Model).values(Model(...))` constructors.
 
 <!-- dorm:code prepared_queries#kiosk_lookup_prepared -->
 ```python title="examples/prepared_queries.py · kiosk_lookup_prepared" hl_lines="12 13"
-async def kiosk_lookup_prepared(pool: pg.Pool) -> None:
+async def kiosk_lookup_prepared(pool: pgd.Pool) -> None:
     # Bind positionally or by keyword; zero Python AST or Rust SQL compilation per call.
     async with pool.pipeline() as pipe:
         h_jumbo = pipe.add(GUEST_BY_EMAIL_FN.bind("jumbo@savanna.org"))
@@ -55,25 +55,25 @@ async def kiosk_lookup_prepared(pool: pg.Pool) -> None:
 **What just happened**
 
 - `GUEST_BY_EMAIL_FN.bind("jumbo@savanna.org")` binds positionally; `GUEST_BY_EMAIL.bind(email="pip@borneo.org")` binds by keyword. Both skip Python AST construction and Rust SQL compilation completely.
-- `GUESTS_BY_EMAILS` uses `pg.param("emails", list[str])` with `.in_any(...)`, compiling to a single constant-shape `WHERE guest.email = ANY($1)` — one prepared statement whether the kiosk checks 1 email or 10,000.
+- `GUESTS_BY_EMAILS` uses `pgd.param("emails", list[str])` with `.in_any(...)`, compiling to a single constant-shape `WHERE guest.email = ANY($1)` — one prepared statement whether the kiosk checks 1 email or 10,000.
 - You can inspect any prepared template at any time via `.param_names` (`('emails',)`) and `.sql`.
 
 ---
 
 ## 2. Prepared writes + 1-RTT pipelines (`tx.pipeline(commit=True)`)
 
-Where `pg.prepare()` really shines is a multi-step check-in workflow. Hoist each `INSERT`, `UPDATE`, or `DELETE` at module scope, wire child inserts to the parent primary key with `pg.currval(...)`, and bind them inside a single `tx.pipeline(commit=True)`:
+Where `pgd.prepare()` really shines is a multi-step check-in workflow. Hoist each `INSERT`, `UPDATE`, or `DELETE` at module scope, wire child inserts to the parent primary key with `pgd.currval(...)`, and bind them inside a single `tx.pipeline(commit=True)`:
 
 <!-- dorm:code prepared_queries#prepared_dml_pipeline -->
 ```python title="examples/prepared_queries.py · prepared_dml_pipeline" hl_lines="30"
-async def prepared_dml_pipeline(pool: pg.Pool, dorm_id: int, guest_id: int) -> None:
+async def prepared_dml_pipeline(pool: pgd.Pool, dorm_id: int, guest_id: int) -> None:
     # BEGIN + INSERT booking + INSERT charge (currval) + UPDATE guest + COMMIT = 1 RTT!
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_booking = pipe.add(
             INSERT_BOOKING.bind(
                 dorm_id=dorm_id,
                 guest_id=guest_id,
-                stay=pg.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
+                stay=pgd.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
                 ref="KIOSK-701",
             )
         )
@@ -102,20 +102,20 @@ async def prepared_dml_pipeline(pool: pg.Pool, dorm_id: int, guest_id: int) -> N
 **What just happened**
 
 - `BEGIN`, `INSERT booking`, `INSERT charge` (reading `currval` inside PostgreSQL), `UPDATE guest` (awarding peanut points), and `COMMIT` all flush under **one** `Sync` (`tr.rtts == 1`) with **zero** per-request AST compilation.
-- Notice the idiomatic split: `INSERT_BOOKING` and `INSERT_OPENING_CHARGE` use `lambda` placeholders inside `Booking(...)` / `Charge(...)`, while `AWARD_PEANUT_POINTS` uses typed `pg.param("bonus", int)` and `pg.param("guest_id", int)` inside `.set(...)` and `.where(...)`.
+- Notice the idiomatic split: `INSERT_BOOKING` and `INSERT_OPENING_CHARGE` use `lambda` placeholders inside `Booking(...)` / `Charge(...)`, while `AWARD_PEANUT_POINTS` uses typed `pgd.param("bonus", int)` and `pgd.param("guest_id", int)` inside `.set(...)` and `.where(...)`.
 
 ---
 
 ## 3. `ReadPreparedQuery` vs `PreparedQuery` (type-safe read replicas)
 
-`pg.prepare()` preserves read/write capability in its return type:
+`pgd.prepare()` preserves read/write capability in its return type:
 
-- `pg.prepare(pg.select(...))` returns **`ReadPreparedQuery[RetT]`**, whose `.bind(...)` returns **`ReadBoundQuery[RetT]`** — accepted by `pool.read_only()` (`ReadPool`) and `ReadTransaction`.
-- `pg.prepare(pg.insert(...) | pg.update(...) | pg.delete(...) | pg.merge(...))` returns **`PreparedQuery[RetT]`**, whose `.bind(...)` returns **`BoundQuery[RetT]`** — **statically rejected** if you ever try to pass it to a read replica!
+- `pgd.prepare(pgd.select(...))` returns **`ReadPreparedQuery[RetT]`**, whose `.bind(...)` returns **`ReadBoundQuery[RetT]`** — accepted by `pool.read_only()` (`ReadPool`) and `ReadTransaction`.
+- `pgd.prepare(pgd.insert(...) | pgd.update(...) | pgd.delete(...) | pgd.merge(...))` returns **`PreparedQuery[RetT]`**, whose `.bind(...)` returns **`BoundQuery[RetT]`** — **statically rejected** if you ever try to pass it to a read replica!
 
 <!-- dorm:code prepared_queries#read_pool_type_safety -->
 ```python title="examples/prepared_queries.py · read_pool_type_safety" hl_lines="8"
-async def read_pool_type_safety(pool: pg.Pool) -> None:
+async def read_pool_type_safety(pool: pgd.Pool) -> None:
     # pg.prepare(pg.select(...)) yields ReadPreparedQuery -> ReadBoundQuery, accepted by ReadPool.
     ro = pool.read_only()
     async with ro.trace() as tr:
@@ -130,13 +130,13 @@ async def read_pool_type_safety(pool: pg.Pool) -> None:
 
 ## 4. Two layers of "prepared" — and why transaction poolers still benefit
 
-`pg.prepare()` stays fast behind PgBouncer, AWS RDS Proxy, and Supabase Supavisor in transaction-pooling mode because `pgdorm` separates preparation into **two independent layers**:
+`pgd.prepare()` stays fast behind PgBouncer, AWS RDS Proxy, and Supabase Supavisor in transaction-pooling mode because `pgdorm` separates preparation into **two independent layers**:
 
 <div class="dorm-flow" role="figure" aria-label="Two layers of prepared queries across direct and PgBouncer pools">
   <div class="dorm-flow__steps">
     <div class="dorm-flow__node">
       <span class="dorm-flow__kicker">Import (once)</span>
-      <span class="dorm-flow__title"><code>pg.prepare(stmt)</code></span>
+      <span class="dorm-flow__title"><code>pgd.prepare(stmt)</code></span>
       <span class="dorm-flow__desc">Compiles typed Rust template (SQL + <code>ShapeHash</code>)</span>
     </div>
     <span class="dorm-flow__arrow" aria-hidden="true"></span>
@@ -162,20 +162,20 @@ async def read_pool_type_safety(pool: pg.Pool) -> None:
 
 | Layer | Controlled by | What it skips | Works with `prepared_statements=False`? |
 | :--- | :--- | :--- | :--- |
-| **Client template** | `pg.prepare(...)` | Python AST build + Rust IR/SQL compilation + `ShapeHash` | **Yes — always** |
+| **Client template** | `pgd.prepare(...)` | Python AST build + Rust IR/SQL compilation + `ShapeHash` | **Yes — always** |
 | **Server `Parse` cache** | `Pool.connect(..., prepared_statements=True)` | PostgreSQL `Parse` + plan lookup on direct connections | Disabled intentionally to avoid proxy session pinning |
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#prepared_transaction_pooler -->
 ```python title="tests/unit/docs/test_doc_guide_recipes.py · prepared_transaction_pooler"
-GUEST_BY_EMAIL = pg.prepare(pg.select(Guest).where(Guest.email == pg.param("email", str)))
+GUEST_BY_EMAIL = pgd.prepare(pgd.select(Guest).where(Guest.email == pgd.param("email", str)))
 
 
 async def kiosk_behind_pooler(dsn: str, email: str) -> Guest:
     # Transaction poolers (PgBouncer / RDS Proxy / Supavisor) disable server-side Parse caching,
     # yet pg.prepare() STILL skips Python AST + Rust SQL compilation on every request.
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dsn,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     )
     try:
@@ -192,15 +192,15 @@ async def kiosk_behind_pooler(dsn: str, email: str) -> Guest:
 
 ---
 
-## 5. When to use `pg.prepare()` vs ad-hoc builders
+## 5. When to use `pgd.prepare()` vs ad-hoc builders
 
-Reach for `pg.prepare()` when the SQL shape is fixed and executed repeatedly; keep dynamic filter builders ad-hoc:
+Reach for `pgd.prepare()` when the SQL shape is fixed and executed repeatedly; keep dynamic filter builders ad-hoc:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#prepared_decision_dynamic -->
 ```python title="tests/unit/docs/test_doc_guide_recipes.py · prepared_decision_dynamic"
 def build_optional_guest_search(*, email: str | None = None, limit: int = 50) -> pgt.Select[Guest]:
     # Optional filters change the SQL shape per request — keep dynamic queries ad-hoc.
-    q = pg.select(Guest)
+    q = pgd.select(Guest)
     if email is not None:
         q = q.where(Guest.email == email)
     return q.order_by(Guest.guest_id.asc()).limit(limit)
@@ -209,22 +209,22 @@ def build_optional_guest_search(*, email: str | None = None, limit: int = 50) ->
 
 | Workload | Best choice | Why |
 | :--- | :--- | :--- |
-| Hot single-row API lookups (`GET /guests/{id}`) | **`pg.prepare()`** | Cuts client CPU ~2×; zero AST build per request |
-| Multi-step transactional workflows (`tx.pipeline(commit=True)`) | **`pg.prepare()`** | Cuts client CPU >3× alongside 1-RTT pipelining |
-| Fixed batch lookups (`in_any(pg.param("ids", list[int]))`) | **`pg.prepare()`** | Constant `= ANY($1)` shape for any batch size |
-| Dynamic search screens with optional `WHERE` / `ORDER BY` clauses | **Ad-hoc `pg.select()`** | SQL shape varies per request; `pgdorm` still caches server `Parse` per shape |
+| Hot single-row API lookups (`GET /guests/{id}`) | **`pgd.prepare()`** | Cuts client CPU ~2×; zero AST build per request |
+| Multi-step transactional workflows (`tx.pipeline(commit=True)`) | **`pgd.prepare()`** | Cuts client CPU >3× alongside 1-RTT pipelining |
+| Fixed batch lookups (`in_any(pgd.param("ids", list[int]))`) | **`pgd.prepare()`** | Constant `= ANY($1)` shape for any batch size |
+| Dynamic search screens with optional `WHERE` / `ORDER BY` clauses | **Ad-hoc `pgd.select()`** | SQL shape varies per request; `pgdorm` still caches server `Parse` per shape |
 | Bulk reads/writes (5,000+ rows) | **Ad-hoc** | Wire decode / I/O dominates; per-call AST cost is negligible |
 
 ---
 
 ## 6. Everyday Query, Hydration & Tracing Ergonomics
 
-Alongside `pg.prepare(...)`, several typed query and runtime ergonomics keep hot paths concise and predictable:
+Alongside `pgd.prepare(...)`, several typed query and runtime ergonomics keep hot paths concise and predictable:
 
-- **Single-column scalar lists (`scalars()`):** Call `await pool.scalars(q)`, `await tx.scalars(q)`, or `handle.scalars()` inside a pipeline whenever a query projects one column (`pg.select(Guest).columns(Guest.email)`) to receive `list[str]` directly instead of unpacking 1-tuples.
-- **`pg.currval(...)` across all DML:** In addition to `pg.insert(...)`, `pg.currval(Parent.parent_id)` works inside `Update.set(...)`, `Insert.on_conflict_do_update(...)`, and `Merge` update/insert arms — keeping dependent parent/child writes fused inside a single 1-RTT pipeline.
+- **Single-column scalar lists (`scalars()`):** Call `await pool.scalars(q)`, `await tx.scalars(q)`, or `handle.scalars()` inside a pipeline whenever a query projects one column (`pgd.select(Guest).columns(Guest.email)`) to receive `list[str]` directly instead of unpacking 1-tuples.
+- **`pgd.currval(...)` across all DML:** In addition to `pgd.insert(...)`, `pgd.currval(Parent.parent_id)` works inside `Update.set(...)`, `Insert.on_conflict_do_update(...)`, and `Merge` update/insert arms — keeping dependent parent/child writes fused inside a single 1-RTT pipeline.
 - **Composing `.columns(...)` + `.include(...)` + `.into(Dto)`:** Narrow parent columns with `.columns(...)`, eagerly attach nested 1:N / M:N collections via `.include(...)`, and hydrate straight into a typed dataclass or DTO via `.into(Dto)` in 1 RTT. `TypeTable` FK columns hydrate consistently as their `IntEnum` member across `.into(...)`, `.columns(...)`, and `RETURNING`.
-- **Concise predicates & ranges:** Construct ranges positionally with `pg.Range(lower, upper)`, test scalar membership with `Booking.stay.contains(target_date)`, combine bare `Col[bool]` columns directly with `&`, `|`, and `~` (`Guest.reinforced_floor & ~Guest.marketing_opt_in`), and pass untyped `pg.lit(None)` for SQL `NULL` literals.
+- **Concise predicates & ranges:** Construct ranges positionally with `pgd.Range(lower, upper)`, test scalar membership with `Booking.stay.contains(target_date)`, combine bare `Col[bool]` columns directly with `&`, `|`, and `~` (`Guest.reinforced_floor & ~Guest.marketing_opt_in`), and pass untyped `pgd.lit(None)` for SQL `NULL` literals.
 - **Task-isolated tracing:** `async with pool.trace() as tr:` uses `contextvars`, so concurrent `asyncio.gather(...)` tasks record strictly their own wire statements and RTT counts.
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#query_ergonomics_showcase -->
@@ -236,27 +236,27 @@ class GuestSpeciesReviewsDto:
     reviews: list[ReviewBrief]
 
 
-async def query_ergonomics_examples(pool: pg.Pool, guest_id: int) -> list[GuestSpeciesReviewsDto]:
+async def query_ergonomics_examples(pool: pgd.Pool, guest_id: int) -> list[GuestSpeciesReviewsDto]:
     # 1. Single-column scalar list (`pool.scalars`, `tx.scalars`, `PipeHandle.scalars`)
     _emails: list[str] = await pool.scalars(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.email)
         .where(Guest.reinforced_floor & ~Guest.marketing_opt_in)
     )
 
     # 2. Positional pg.Range(lower, upper), scalar .contains(date), pg.lit(None), & currval in SET
     _stay_filter = Booking.stay.contains(date(2026, 7, 15))
-    _stay_range = pg.Range(date(2026, 7, 1), date(2026, 7, 31))
-    _clear_phone = pg.update(Guest).set(phone=pg.lit(None)).where(Guest.guest_id == guest_id)
+    _stay_range = pgd.Range(date(2026, 7, 1), date(2026, 7, 31))
+    _clear_phone = pgd.update(Guest).set(phone=pgd.lit(None)).where(Guest.guest_id == guest_id)
     _relink_booking = (
-        pg.update(Booking)
-        .set(primary_guest_id=pg.currval(Guest.guest_id))
+        pgd.update(Booking)
+        .set(primary_guest_id=pgd.currval(Guest.guest_id))
         .where(Booking.booking_id == 1)
     )
 
     # 3. Compose .columns(...) + .include(...) + .into(Dto) with IntEnum hydration
     q = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.guest_id, Guest.species_type_id)
         .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
         .where(Guest.guest_id == guest_id)
@@ -325,10 +325,10 @@ COMMIT;
 > [!NOTE]
 > **Summary**
 >
-> - Hoist hot fixed-shape queries to module scope with `pg.prepare(...)`.
-> - Prefer typed `pg.param("name", T)` for `SELECT` / `UPDATE` / `DELETE` / `in_any()`, and `lambda` placeholders for `pg.insert(Model).values(Model(...))`.
-> - Combine prepared writes with `pg.currval(...)` inside `tx.pipeline(commit=True)` for 1-RTT, zero-compile workflows.
-> - Rely on `ReadPreparedQuery` for static `ReadPool` safety, and keep using `pg.prepare()` even behind PgBouncer (`prepared_statements=False`).
+> - Hoist hot fixed-shape queries to module scope with `pgd.prepare(...)`.
+> - Prefer typed `pgd.param("name", T)` for `SELECT` / `UPDATE` / `DELETE` / `in_any()`, and `lambda` placeholders for `pgd.insert(Model).values(Model(...))`.
+> - Combine prepared writes with `pgd.currval(...)` inside `tx.pipeline(commit=True)` for 1-RTT, zero-compile workflows.
+> - Rely on `ReadPreparedQuery` for static `ReadPool` safety, and keep using `pgd.prepare()` even behind PgBouncer (`prepared_statements=False`).
 > - See also: [Chapter 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md), [Cloud & Managed Postgres](cloud-postgres.md), and the [Queries & DML Reference](../reference/queries-and-dml.md#prepare).
 
 <!-- dorm:nav -->

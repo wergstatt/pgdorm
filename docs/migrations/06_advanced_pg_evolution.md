@@ -37,7 +37,7 @@ Edit `RoomCategory` and `RoomCategoryType` in place to add `SUITE = 5`:
 
 <!-- dorm:schema-diff mig_advanced_pg_evolution#EvolvedCategories.RoomCategoryType -->
 ```diff title="models.py · RoomCategoryType"
- class RoomCategoryType(pg.TypeTable, schema="core"):
+ class RoomCategoryType(pgd.TypeTable, schema="core"):
      ...
      PRIVATE = 3
      PENTHOUSE = 4
@@ -48,12 +48,12 @@ Edit `RoomCategory` and `RoomCategoryType` in place to add `SUITE = 5`:
 <!-- dorm:schema Region -->
 ```python title="examples/schema/ · Region"
 class Region(CoreTable):
-    region_id: Col[int] = pg.pk()
-    code: Col[Code] = pg.col(unique=True)
+    region_id: Col[int] = pgd.pk()
+    code: Col[Code] = pgd.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.self_fk(
-        on_delete=pg.enums.OnDelete.SET_NULL,
-        defer=pg.enums.DeferMode.DEFERRED,
+    parent_region_id: Col[int | None] = pgd.self_fk(
+        on_delete=pgd.enums.OnDelete.SET_NULL,
+        defer=pgd.enums.DeferMode.DEFERRED,
         default=None,
     )
 ```
@@ -62,56 +62,56 @@ class Region(CoreTable):
 <!-- dorm:schema FrontDeskNote -->
 ```python title="examples/schema/ · FrontDeskNote"
 class FrontDeskNote(OpsTable, optimistic_lock=True):
-    front_desk_note_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+    front_desk_note_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
+    room_id: Col[int | None] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.SET_NULL, default=None)
     message: Col[str]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.dormitory_id, cls.room_id),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Index(cls.dormitory_id, cls.room_id),)
 ```
 <!-- /dorm:schema -->
 
 <!-- dorm:schema DoorEvent -->
 ```python title="examples/schema/ · DoorEvent"
 class DoorEvent(SecurityTable):
-    door_event_id: Col[int] = pg.pk()
-    scanned_at: Col[datetime] = pg.partition_key()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
-    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
+    door_event_id: Col[int] = pgd.pk()
+    scanned_at: Col[datetime] = pgd.partition_key()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.RESTRICT)
+    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.RESTRICT)
     badge_code: Col[str]
     species_type_id: Col[Species]
     granted: Col[bool]
     weight_kg: Col[float]
     tariff_eur: Col[Money]
-    tags: Col[list[str]] = pg.col(default_factory=list)
+    tags: Col[list[str]] = pgd.col(default_factory=list)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.PartitionBy.range(cls.scanned_at),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.PartitionBy.range(cls.scanned_at),)
 ```
 <!-- /dorm:schema -->
 
 ## 2. Evolving `TypeTable` lookups at `LockMode.NONE`
 
-Because `pg.TypeTable` stores enum codes as real indexed rows (with foreign keys pointing to integer or UUID PKs), renaming a code or adding a new tier compiles to pure idempotent `INSERT ... ON CONFLICT DO UPDATE` DML — **`LockMode.NONE`**, never touching a table lock:
+Because `pgd.TypeTable` stores enum codes as real indexed rows (with foreign keys pointing to integer or UUID PKs), renaming a code or adding a new tier compiles to pure idempotent `INSERT ... ON CONFLICT DO UPDATE` DML — **`LockMode.NONE`**, never touching a table lock:
 
 <!-- dorm:code mig_advanced_pg_evolution#evolve_type_tables_lock_free -->
 ```python title="examples/mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 18"
-async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
+async def evolve_type_tables_lock_free(pool: pgd.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
-    await pgm.sync_schema(pool, BASE_TABLES, title="init_estate")
+    await pgdm.sync_schema(pool, BASE_TABLES, title="init_estate")
 
     # Evolve RoomCategoryType in place: add SUITE at LockMode.NONE!
-    plan = await pgm.plan_migration(pool, EVOLVED_TABLES, title="evolve_categories")
+    plan = await pgdm.plan_migration(pool, EVOLVED_TABLES, title="evolve_categories")
     locks = [(s.op_kind, s.lock_mode.name) for s in plan.steps]
     print(f"type_table evolution locks: {locks}")
     # => type_table evolution locks: [('sync_type_table', 'NONE')]
 
-    await pgm.sync_schema(pool, EVOLVED_TABLES, title="evolve_categories")
+    await pgdm.sync_schema(pool, EVOLVED_TABLES, title="evolve_categories")
     cats = await pool.all(
-        pg.select(EvolvedCategories.RoomCategoryType).order_by(
+        pgd.select(EvolvedCategories.RoomCategoryType).order_by(
             EvolvedCategories.RoomCategoryType.pk.asc()
         )
     )
@@ -126,34 +126,34 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
 
 <!-- dorm:code mig_advanced_pg_evolution#deferrable_fk_and_rls_migrations -->
 ```python title="examples/mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 31 33"
-async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
+async def deferrable_fk_and_rls_migrations(pool: pgd.Pool) -> None:
     # Canonical Region uses a self-FK (parent_region_id -> region_id) for nested regions.
     (eu_id,) = await pool.one(
-        pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region.region_id)
+        pgd.insert(Region).values(Region(code="EU", name="Europe")).returning(Region.region_id)
     )
     await pool.execute(
-        pg.insert(Region).values(Region(code="PT", name="Portugal", parent_region_id=eu_id))
+        pgd.insert(Region).values(Region(code="PT", name="Portugal", parent_region_id=eu_id))
     )
-    count = await pool.one(pg.select(Region).columns(pg.count()))
+    count = await pool.one(pgd.select(Region).columns(pgd.count()))
     print(f"self-FK regions committed: {count[0]}")
     # => self-FK regions committed: 2
 
     # Apply EnableRls + CreatePolicy on canonical FrontDeskNote inside a versioned Migration!
-    applied = await pgm.upgrade_schema(
+    applied = await pgdm.upgrade_schema(
         pool,
         (M_RLS,),
         schema="ops",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
+        policy=pgdm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
     )
     note_rel = await pool.read_only().one(
-        pg.select(pgm.PgClass)
-        .join(pgm.PgNamespace)
-        .where((pgm.PgNamespace.nspname == "ops") & (pgm.PgClass.relname == "front_desk_note"))
+        pgd.select(pgdm.PgClass)
+        .join(pgdm.PgNamespace)
+        .where((pgdm.PgNamespace.nspname == "ops") & (pgdm.PgClass.relname == "front_desk_note"))
     )
-    live = await pgm.introspect_schema(pool, "security")
-    ops_live = await pgm.introspect_schema(pool, "ops")
+    live = await pgdm.introspect_schema(pool, "security")
+    ops_live = await pgdm.introspect_schema(pool, "ops")
     note_policies = ops_live.tables["front_desk_note"].policies
-    assert note_policies and isinstance(note_policies[0], pgm.PolicySnapshot)
+    assert note_policies and isinstance(note_policies[0], pgdm.PolicySnapshot)
     door_snap = live.tables["door_event"]
     print(f"rls applied={[r.slug for r in applied]} relrowsecurity={note_rel.relrowsecurity}")
     # => rls applied=['<UTC_VER>_enable_front_desk_note_rls'] relrowsecurity=True
@@ -162,40 +162,40 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-## 4. Extensions: explicit `pgm.CreateExtension` and inferred `btree_gist`
+## 4. Extensions: explicit `pgdm.CreateExtension` and inferred `btree_gist`
 
-Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** when a table requires one that is not yet installed — for example, adding a `TemporalUnique` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table (when `btree_gist` is already installed on the database, as in the captured output below, the planner skips the redundant `create_extension` step):
+Extensions are tracked as first-class `MigrationOp`s (`pgdm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** when a table requires one that is not yet installed — for example, adding a `TemporalUnique` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table (when `btree_gist` is already installed on the database, as in the captured output below, the planner skips the redundant `create_extension` step):
 
 <!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
 ```python title="examples/mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="15 21"
-async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
+async def extensions_explicit_and_inferred(pool: pgd.Pool) -> None:
     # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
-    m_ext = pgm.Migration(
+    m_ext = pgdm.Migration(
         version="20260602_aaaaaa",
         title="install_pg_trgm",
-        ops=(pgm.CreateExtension(name="pg_trgm"),),
+        ops=(pgdm.CreateExtension(name="pg_trgm"),),
     )
-    applied = await pgm.upgrade_schema(
+    applied = await pgdm.upgrade_schema(
         pool,
         (M_RLS, m_ext),
         schema="ops",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
+        policy=pgdm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
     )
     print(f"explicit extension applied={[r.slug for r in applied]}")
     # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
 
     # 2. Automatic inference: adding canonical Rate (TemporalUnique) infers `btree_gist`.
-    plan = await pgm.plan_migration(pool, WITH_RATE_TABLES, title="add_rates")
+    plan = await pgdm.plan_migration(pool, WITH_RATE_TABLES, title="add_rates")
     op_kinds = [s.op_kind for s in plan.steps]
     print(f"temporal table plan ops={op_kinds}")
     # => temporal table plan ops=['create_schema', 'create_table', 'create_table', 'create_table']
-    m_rates = pgm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
-    await pgm.upgrade_schema(
+    m_rates = pgdm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
+    await pgdm.upgrade_schema(
         pool,
         (M_RLS, m_ext, m_rates),
         tables=WITH_RATE_TABLES,
         schema="ops",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
+        policy=pgdm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
     )
 ```
 <!-- /dorm:code -->
@@ -490,7 +490,7 @@ COMMIT;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add `pgm.ForceRls(table=FrontDeskNote)` alongside `EnableRls` and `CreatePolicy` so even table owners obey the tenant policy in the same versioned migration!
+> Add `pgdm.ForceRls(table=FrontDeskNote)` alongside `EnableRls` and `CreatePolicy` so even table owners obey the tenant policy in the same versioned migration!
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_deferrable_fks.py`](../../tests/integration/migrations/test_deferrable_fks.py) · [`tests/integration/migrations/test_versioned_and_evolution.py`](../../tests/integration/migrations/test_versioned_and_evolution.py) (live PostgreSQL test suites & snapshots)

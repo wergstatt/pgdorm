@@ -2,8 +2,8 @@
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm import typing as pgt
 from pgdorm.testing import SqlBranchKind, TestDB, sql_coverage
 from tests.integration.testing._branch_helpers import (
@@ -28,14 +28,14 @@ async def test_dml_insert_on_conflict_do_update_where_and_intra_batch_dups(
 ) -> None:
     def _upsert_one(email: str, points: int) -> pgt.Executable[object]:
         return (
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(_guest(email, peanut_points=points))
             .on_conflict_do_update(
                 Guest.email,
-                where=Guest.peanut_points < pg.excluded(Guest.peanut_points),
-                peanut_points=pg.case(
-                    (pg.excluded(Guest.peanut_points) >= 100, pg.lit(100)),
-                    else_=pg.excluded(Guest.peanut_points),
+                where=Guest.peanut_points < pgd.excluded(Guest.peanut_points),
+                peanut_points=pgd.case(
+                    (pgd.excluded(Guest.peanut_points) >= 100, pgd.lit(100)),
+                    else_=pgd.excluded(Guest.peanut_points),
                 ),
             )
             .returning(Guest.peanut_points)
@@ -86,7 +86,7 @@ async def test_dml_insert_on_conflict_do_update_where_and_intra_batch_dups(
     # 4) `insert_many` with intra-batch duplicate keys: row 1 inserts, row 2 conflicts!
     with sql_coverage() as cov_dup:
         res = await dorm_db.all(
-            pg.insert_many(
+            pgd.insert_many(
                 Guest,
                 [
                     _guest("dup@savanna.org", peanut_points=1),
@@ -109,17 +109,17 @@ async def test_dml_on_conflict_where_excluded_not_null_must_not_emit_unknown(
     dorm_db: TestDB,
 ) -> None:
     await dorm_db.one(
-        pg.insert(Guest).values(_guest("exnn@savanna.org", peanut_points=10)).returning(Guest)
+        pgd.insert(Guest).values(_guest("exnn@savanna.org", peanut_points=10)).returning(Guest)
     )
 
     with sql_coverage() as cov:
         await dorm_db.all(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(_guest("exnn@savanna.org", peanut_points=50))
             .on_conflict_do_update(
                 Guest.email,
-                where=Guest.peanut_points < pg.excluded(Guest.peanut_points),
-                peanut_points=pg.excluded(Guest.peanut_points),
+                where=Guest.peanut_points < pgd.excluded(Guest.peanut_points),
+                peanut_points=pgd.excluded(Guest.peanut_points),
             )
             .returning(Guest.peanut_points)
         )
@@ -145,22 +145,22 @@ async def test_dml_insert_many_null_keys_conflict_modes(
     await create_dorm_schema(pg_db)
 
     suffix = "nnd" if nulls_not_distinct else "distinct"
-    idx = pgm.CreateIndex(
+    idx = pgdm.CreateIndex(
         table="guest",
-        index=pgm.IndexSnapshot(
+        index=pgdm.IndexSnapshot(
             name=f"uq_guest_phone_{suffix}",
             columns=("phone",),
             unique=True,
             nulls_not_distinct=nulls_not_distinct,
         ),
     )
-    plan = pgm.compile_plan((idx,), schema="desk", title=f"add_phone_uq_{suffix}")
+    plan = pgdm.compile_plan((idx,), schema="desk", title=f"add_phone_uq_{suffix}")
     for step in plan.steps:
-        await pgm.execute_step(pg_db, step)
+        await pgdm.execute_step(pg_db, step)
 
     with sql_coverage() as cov:
         res = await pg_db.all(
-            pg.insert_many(
+            pgd.insert_many(
                 Guest,
                 [
                     _guest(f"{suffix}1@savanna.org", phone=None),
@@ -181,10 +181,10 @@ async def test_dml_insert_many_null_keys_conflict_modes(
 
 async def test_dml_insert_from_select_targetless_on_conflict_do_nothing(dorm_db: TestDB) -> None:
     await dorm_db.one(
-        pg.insert(Guest).values(_guest("existing@savanna.org")).returning(Guest.guest_id)
+        pgd.insert(Guest).values(_guest("existing@savanna.org")).returning(Guest.guest_id)
     )
 
-    src = pg.select(StageGuestFeed).columns(
+    src = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email,
         StageGuestFeed.first_name,
         StageGuestFeed.last_name,
@@ -195,7 +195,7 @@ async def test_dml_insert_from_select_targetless_on_conflict_do_nothing(dorm_db:
         StageGuestFeed.marketing_opt_in,
     )
     ins_from_sel = (
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .from_select(
             src,
             columns=(
@@ -224,7 +224,7 @@ async def test_dml_insert_from_select_targetless_on_conflict_do_nothing(dorm_db:
         }
 
         await tx.all(
-            pg.insert_many(
+            pgd.insert_many(
                 StageGuestFeed,
                 [
                     StageGuestFeed(
@@ -263,10 +263,10 @@ async def test_dml_insert_from_select_targetless_on_conflict_do_nothing(dorm_db:
 
 async def test_dml_update_from_where_and_delete_using_where(dorm_db: TestDB) -> None:
     d1, d2 = await dorm_db.all(
-        pg.insert_many(Dormitory, [_dorm("U1"), _dorm("U2")]).returning(Dormitory)
+        pgd.insert_many(Dormitory, [_dorm("U1"), _dorm("U2")]).returning(Dormitory)
     )
     await dorm_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Room,
             [_room(d1.dormitory_id, "101", floor=1), _room(d2.dormitory_id, "201", floor=2)],
         ).returning(Room.room_id)
@@ -274,12 +274,12 @@ async def test_dml_update_from_where_and_delete_using_where(dorm_db: TestDB) -> 
 
     with sql_coverage() as cov_upd:
         updated = await dorm_db.all(
-            pg.update(Room)
+            pgd.update(Room)
             .from_(Dormitory)
             .set(
-                max_weight_kg=pg.case(
-                    (Room.floor >= 2, pg.lit(9_000)),
-                    else_=pg.lit(5_000),
+                max_weight_kg=pgd.case(
+                    (Room.floor >= 2, pgd.lit(9_000)),
+                    else_=pgd.lit(5_000),
                 )
             )
             .where((Room.dormitory_id == Dormitory.dormitory_id) & (Dormitory.code == "U1"))
@@ -296,7 +296,7 @@ async def test_dml_update_from_where_and_delete_using_where(dorm_db: TestDB) -> 
 
     with sql_coverage() as cov_del0:
         deleted0 = await dorm_db.all(
-            pg.delete(Room)
+            pgd.delete(Room)
             .using(Dormitory)
             .where((Room.dormitory_id == Dormitory.dormitory_id) & (Dormitory.code == "NOPE"))
             .returning(Room.number)
@@ -311,7 +311,7 @@ async def test_dml_update_from_where_and_delete_using_where(dorm_db: TestDB) -> 
 
     with sql_coverage() as cov_del1:
         deleted1 = await dorm_db.all(
-            pg.delete(Room)
+            pgd.delete(Room)
             .using(Dormitory)
             .where((Room.dormitory_id == Dormitory.dormitory_id) & (Dormitory.code == "U2"))
             .returning(Room.number)
@@ -327,15 +327,15 @@ async def test_dml_update_from_where_and_delete_using_where(dorm_db: TestDB) -> 
 
 async def test_dml_update_returning_case_must_observe_post_update_values(dorm_db: TestDB) -> None:
     await dorm_db.one(
-        pg.insert(Guest).values(_guest("ret@savanna.org", peanut_points=10)).returning(Guest)
+        pgd.insert(Guest).values(_guest("ret@savanna.org", peanut_points=10)).returning(Guest)
     )
 
     with sql_coverage() as cov:
         rows = await dorm_db.all(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(peanut_points=100)
             .where(Guest.email == "ret@savanna.org")
-            .returning(pg.case((Guest.peanut_points >= 50, pg.lit("vip")), else_=pg.lit("reg")))
+            .returning(pgd.case((Guest.peanut_points >= 50, pgd.lit("vip")), else_=pgd.lit("reg")))
         )
     assert rows == [("vip",)]
     q = _single_query(cov)
@@ -346,9 +346,9 @@ async def test_dml_update_returning_case_must_observe_post_update_values(dorm_db
 async def test_dml_insert_returning_case_tracks_branches(dorm_db: TestDB) -> None:
     with sql_coverage() as cov:
         rows = await dorm_db.all(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(_guest("insret@savanna.org", peanut_points=100))
-            .returning(pg.case((Guest.peanut_points >= 50, pg.lit("vip")), else_=pg.lit("reg")))
+            .returning(pgd.case((Guest.peanut_points >= 50, pgd.lit("vip")), else_=pgd.lit("reg")))
         )
     assert rows == [("vip",)]
     q = _single_query(cov)

@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query._internal import hydration_target
 from tests.test_support.dorm import (
     Booking,
@@ -26,11 +26,11 @@ def test_on_conflict_stamp_merge_defaults_cte_hoist_and_prepare_cache() -> None:
         primary_guest_id=1,
         booking_status_type_id=BookingStatusType.PENDING,
         booking_channel_type_id=BookingChannelType.DIRECT,
-        stay=pg.Range(date(2026, 7, 1), date(2026, 7, 2)),
+        stay=pgd.Range(date(2026, 7, 1), date(2026, 7, 2)),
         reference_code="REF-STAMP",
     )
-    oc_sql = pg.compile(
-        pg.insert(Booking)
+    oc_sql = pgd.compile(
+        pgd.insert(Booking)
         .values(b)
         .on_conflict_do_update(Booking.reference_code, updated_at=now_ts)
     ).sql
@@ -50,45 +50,45 @@ def test_on_conflict_stamp_merge_defaults_cte_hoist_and_prepare_cache() -> None:
         species_type_id=Species.SAVANNA,
         created_at=now_ts,  # ty: ignore[unknown-argument]
     )
-    merge_sql = pg.compile(
-        pg.merge(Guest)
+    merge_sql = pgd.compile(
+        pgd.merge(Guest)
         .using_rows([g_default, g_explicit])
         .on(Guest.email)
         .when_matched_update(peanut_points=Guest.peanut_points)
     ).sql
     assert "CASE WHEN" in merge_sql
     with pytest.raises(TypeError, match="expected homogeneous Guest rows"):
-        pg.merge(Guest).using_rows([g_default, Region(code="XX", name="Nope")])
+        pgd.merge(Guest).using_rows([g_default, Region(code="XX", name="Nope")])
 
     # 3. Unbound CTEs inside HAVING, ON expr, semi_join ON, UPDATE/DELETE WHERE are hoisted.
-    c_reg = pg.cte("c_reg", pg.select(Region).columns(Region.region_id))
-    cte_exists = pg.exists(pg.select(c_reg).columns(c_reg[Region.region_id]))
+    c_reg = pgd.cte("c_reg", pgd.select(Region).columns(Region.region_id))
+    cte_exists = pgd.exists(pgd.select(c_reg).columns(c_reg[Region.region_id]))
     q_having = (
-        pg.select(Booking)
-        .columns(Booking.dormitory_id, pg.count())
+        pgd.select(Booking)
+        .columns(Booking.dormitory_id, pgd.count())
         .group_by(Booking.dormitory_id)
         .having(cte_exists)
     )
-    assert pg.compile(q_having).sql.startswith("WITH c_reg AS (")
+    assert pgd.compile(q_having).sql.startswith("WITH c_reg AS (")
     q_join_on = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .columns(Booking.booking_id)
         .join(Region, on=(Booking.dormitory_id == Region.region_id) & cte_exists)
     )
-    assert pg.compile(q_join_on).sql.startswith("WITH c_reg AS (")
+    assert pgd.compile(q_join_on).sql.startswith("WITH c_reg AS (")
     q_semi = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .columns(Booking.booking_id)
         .semi_join(Region, on=(Booking.dormitory_id == Region.region_id) & cte_exists)
     )
-    assert pg.compile(q_semi).sql.startswith("WITH c_reg AS (")
-    q_upd = pg.update(Region).set(name="Z").where(cte_exists)
-    assert pg.compile(q_upd).sql.startswith("WITH c_reg AS (")
-    q_del = pg.delete(Region).where(cte_exists)
-    assert pg.compile(q_del).sql.startswith("WITH c_reg AS (")
+    assert pgd.compile(q_semi).sql.startswith("WITH c_reg AS (")
+    q_upd = pgd.update(Region).set(name="Z").where(cte_exists)
+    assert pgd.compile(q_upd).sql.startswith("WITH c_reg AS (")
+    q_del = pgd.delete(Region).where(cte_exists)
+    assert pgd.compile(q_del).sql.startswith("WITH c_reg AS (")
 
     # 4. PreparedQuery._cache stays bounded across many distinct search_path values.
-    pq = pg.prepare(lambda rid: pg.select(Region).where(Region.region_id == rid))
+    pq = pgd.prepare(lambda rid: pgd.select(Region).where(Region.region_id == rid))
     for i in range(70):
         pq._template(search_path=f"tenant_{i}")
     assert len(pq._cache) <= 64
@@ -105,46 +105,46 @@ class _StatusTransitionRow:
 def test_returning_ref_alias_across_dml_merge_cte_and_dto() -> None:
     # UPDATE returning aliased OLD/NEW avoids output column collisions.
     upd = (
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(first_name="Jumbo")
         .where(Guest.guest_id == 1)
         .returning(
-            pg.old(Guest.first_name).alias("prev"),
-            pg.new(Guest.first_name).alias("curr"),
+            pgd.old(Guest.first_name).alias("prev"),
+            pgd.new(Guest.first_name).alias("curr"),
         )
     )
-    assert pg.compile(upd).sql.endswith("RETURNING OLD.first_name AS prev, NEW.first_name AS curr")
+    assert pgd.compile(upd).sql.endswith("RETURNING OLD.first_name AS prev, NEW.first_name AS curr")
 
     # Re-aliasing replaces the previous output alias instead of nesting.
     upd_realiased = (
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(first_name="Jumbo")
         .where(Guest.guest_id == 1)
-        .returning(pg.old(Guest.first_name).alias("first").alias("prev status"))
+        .returning(pgd.old(Guest.first_name).alias("first").alias("prev status"))
     )
-    assert pg.compile(upd_realiased).sql.endswith('RETURNING OLD.first_name AS "prev status"')
+    assert pgd.compile(upd_realiased).sql.endswith('RETURNING OLD.first_name AS "prev status"')
 
     # DELETE returning aliased OLD.
     delete_stmt = (
-        pg.delete(Guest)
+        pgd.delete(Guest)
         .where(Guest.guest_id == 1)
-        .returning(pg.old(Guest.first_name).alias("removed_name"))
+        .returning(pgd.old(Guest.first_name).alias("removed_name"))
     )
-    assert pg.compile(delete_stmt).sql.endswith("RETURNING OLD.first_name AS removed_name")
+    assert pgd.compile(delete_stmt).sql.endswith("RETURNING OLD.first_name AS removed_name")
 
     # MERGE returning aliased OLD/NEW/merge_action() into a DTO and a WriteCte.
     merge_stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(first_name=StageGuestFeed.first_name)
         .returning(
-            pg.old(Guest.first_name).alias("prev"),
-            pg.new(Guest.first_name).alias("curr"),
-            pg.merge_action().alias("op"),
+            pgd.old(Guest.first_name).alias("prev"),
+            pgd.new(Guest.first_name).alias("curr"),
+            pgd.merge_action().alias("op"),
         )
     )
-    assert pg.compile(merge_stmt).sql.endswith(
+    assert pgd.compile(merge_stmt).sql.endswith(
         "RETURNING OLD.first_name AS prev, NEW.first_name AS curr, merge_action() AS op"
     )
     merge_plan = getattr(
@@ -153,16 +153,16 @@ def test_returning_ref_alias_across_dml_merge_cte_and_dto() -> None:
     assert merge_plan is not None
     assert merge_plan[0] is _StatusTransitionRow
 
-    audit_cte = pg.cte("guest_audit", merge_stmt)
+    audit_cte = pgd.cte("guest_audit", merge_stmt)
     assert dict(audit_cte._projected_cols) == {
         "prev": "text",
         "curr": "text",
         "op": "text",
     }
-    cte_sql = pg.compile(
-        pg.with_(
+    cte_sql = pgd.compile(
+        pgd.with_(
             audit_cte,
-            query=pg.select(audit_cte).columns(
+            query=pgd.select(audit_cte).columns(
                 audit_cte[Guest.first_name.alias("prev")],
                 audit_cte[Guest.first_name.alias("curr")],
                 audit_cte[Guest.first_name.alias("op")],
@@ -176,18 +176,18 @@ def test_returning_ref_alias_across_dml_merge_cte_and_dto() -> None:
 
     # Reserved keyword aliases are quoted cleanly.
     reserved = (
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(first_name="Jumbo")
         .where(Guest.guest_id == 1)
-        .returning(pg.new(Guest.first_name).alias("order"))
+        .returning(pgd.new(Guest.first_name).alias("order"))
     )
-    assert pg.compile(reserved).sql.endswith('RETURNING NEW.first_name AS "order"')
+    assert pgd.compile(reserved).sql.endswith('RETURNING NEW.first_name AS "order"')
 
     # Empty / whitespace aliases fail eagerly with QueryBuildError.
     for bad in ("", "   "):
-        with pytest.raises(pg.QueryBuildError, match="non-empty alias name"):
-            pg.old(Guest.first_name).alias(bad)
-        with pytest.raises(pg.QueryBuildError, match="non-empty alias name"):
-            pg.new(Guest.first_name).alias(bad)
-        with pytest.raises(pg.QueryBuildError, match="non-empty alias name"):
-            pg.merge_action().alias(bad)
+        with pytest.raises(pgd.QueryBuildError, match="non-empty alias name"):
+            pgd.old(Guest.first_name).alias(bad)
+        with pytest.raises(pgd.QueryBuildError, match="non-empty alias name"):
+            pgd.new(Guest.first_name).alias(bad)
+        with pytest.raises(pgd.QueryBuildError, match="non-empty alias name"):
+            pgd.merge_action().alias(bad)

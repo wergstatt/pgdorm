@@ -21,7 +21,7 @@ from pydantic import BaseModel
 
 # --- /doc:prod_fastapi_lifespan ---
 # --- doc:quickstart_app ---
-import pgdorm as pg
+import pgdorm as pgd
 
 # --- /doc:quickstart_app ---
 from pgdorm import typing as pgt
@@ -43,30 +43,30 @@ pytestmark = pytest.mark.integration
 
 
 # --- doc:quickstart_app ---
-class Guest(pg.Table, schema="public"):
-    guest_id: pg.Col[int] = pg.pk()
-    email: pg.Col[str] = pg.col(unique=True)
-    first_name: pg.Col[str]
-    last_name: pg.Col[str]
-    full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+class Guest(pgd.Table, schema="public"):
+    guest_id: pgd.Col[int] = pgd.pk()
+    email: pgd.Col[str] = pgd.col(unique=True)
+    first_name: pgd.Col[str]
+    last_name: pgd.Col[str]
+    full_name: pgd.Col[str] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
 
     @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
+    def __generated__(cls) -> tuple[pgd.Generated, ...]:
+        return (pgd.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
 
 
-SCHEMA = pg.Registry(Guest)
+SCHEMA = pgd.Registry(Guest)
 
 
 async def main() -> None:
-    async with await pg.Pool.connect(os.environ["DATABASE_URL"]) as pool:
+    async with await pgd.Pool.connect(os.environ["DATABASE_URL"]) as pool:
         await pool.create_all(SCHEMA)
         jumbo = await pool.one(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(Guest(email="jumbo@dorm.example", first_name="Jumbo", last_name="Kalahari"))
             .returning(Guest)
         )
-        found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
+        found = await pool.one(pgd.select(Guest).where(Guest.guest_id == jumbo.guest_id))
         print(f"Checked in #{found.guest_id}: {found.full_name} <{found.email}>")
 
 
@@ -83,17 +83,17 @@ def _register_quickstart_conftest(namespace: dict[str, object]) -> None:
 
 
 async def test_first_shift_quickstart(pg_db: TestDB) -> None:
-    pool: pg.Pool = pg_db
+    pool: pgd.Pool = pg_db
     await pool.create_all(SCHEMA)
     fixtures: dict[str, object] = {}
     _register_quickstart_conftest(fixtures)
     assert set(fixtures) == {"pg_dsn", "pg_template", "db"}
     jumbo = await pool.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(Guest(email="jumbo@dorm.example", first_name="Jumbo", last_name="Kalahari"))
         .returning(Guest)
     )
-    found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
+    found = await pool.one(pgd.select(Guest).where(Guest.guest_id == jumbo.guest_id))
     assert (
         f"Checked in #{found.guest_id}: {found.full_name} <{found.email}>"
         == f"Checked in #{jumbo.guest_id}: Jumbo Kalahari <jumbo@dorm.example>"
@@ -106,19 +106,19 @@ async def test_first_shift_quickstart(pg_db: TestDB) -> None:
 
 
 # --- doc:lib_registry ---
-class Job(pg.Table, schema="public"):
-    job_id: pg.Col[int] = pg.pk()
-    queue: pg.Col[str] = pg.col(index=True)
-    payload: pg.Col[str] = pg.col()
+class Job(pgd.Table, schema="public"):
+    job_id: pgd.Col[int] = pgd.pk()
+    queue: pgd.Col[str] = pgd.col(index=True)
+    payload: pgd.Col[str] = pgd.col()
 
 
-class JobAttempt(pg.Table, schema="public"):
-    job_attempt_id: pg.Col[int] = pg.pk()
-    job_id: pg.Col[int] = pg.fk(Job.job_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+class JobAttempt(pgd.Table, schema="public"):
+    job_attempt_id: pgd.Col[int] = pgd.pk()
+    job_id: pgd.Col[int] = pgd.fk(Job.job_id, on_delete=pgd.enums.OnDelete.NO_ACTION)
 
 
 def build_registry() -> pgt.FrozenRegistry:
-    reg = pg.Registry()
+    reg = pgd.Registry()
     reg.register(Job, JobAttempt)
     return reg.freeze()
 
@@ -129,11 +129,11 @@ LIB_REGISTRY: pgt.FrozenRegistry = build_registry()
 
 # --- doc:lib_protocols ---
 async def get_job(conn: ReadPool | Transaction, job_id: int) -> Job | None:
-    return await conn.one_or_none(pg.select(Job).where(Job.job_id == job_id))
+    return await conn.one_or_none(pgd.select(Job).where(Job.job_id == job_id))
 
 
 async def enqueue_job(tx: Transaction, queue: str, payload: str) -> Job:
-    return await tx.one(pg.insert(Job).values(Job(queue=queue, payload=payload)).returning(Job))
+    return await tx.one(pgd.insert(Job).values(Job(queue=queue, payload=payload)).returning(Job))
 
 
 # --- /doc:lib_protocols ---
@@ -147,11 +147,11 @@ APP = MigrationApp(
 )
 
 
-async def setup_library(pool: pg.Pool, schema: str = "my_lib") -> None:
+async def setup_library(pool: pgd.Pool, schema: str = "my_lib") -> None:
     await sync_schema(pool, tables=LIB_REGISTRY.tables, title="init_library", schema=schema)
 
 
-async def ensure_no_drift(pool: pg.Pool, schema: str = "my_lib") -> None:
+async def ensure_no_drift(pool: pgd.Pool, schema: str = "my_lib") -> None:
     report = await check_drift(pool, tables=LIB_REGISTRY.tables, schema=schema)
     if not report.in_sync:
         raise RuntimeError(f"my_lib schema drift detected: {report}")
@@ -161,12 +161,12 @@ async def ensure_no_drift(pool: pg.Pool, schema: str = "my_lib") -> None:
 
 
 # --- doc:lib_idempotent ---
-async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
+async def claim_idempotent(pool: pgd.Pool, job_id: int) -> bool:
     try:
         await pool.execute(
-            pg.insert(Job).values(Job(job_id=job_id, queue="default", payload=f"job:{job_id}"))
+            pgd.insert(Job).values(Job(job_id=job_id, queue="default", payload=f"job:{job_id}"))
         )
-    except pg.UniqueViolationError:
+    except pgd.UniqueViolationError:
         return False
     return True
 
@@ -184,15 +184,15 @@ def example_pg_dsn() -> Iterator[str]:
 @pytest.fixture
 async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
     schema = f"t_{uuid4().hex[:12]}"
-    async with await pg.Pool.connect(example_pg_dsn) as admin:
+    async with await pgd.Pool.connect(example_pg_dsn) as admin:
         await admin.create_schema(schema)
     try:
-        async with await pg.Pool.connect(example_pg_dsn, search_path=schema) as pool:
+        async with await pgd.Pool.connect(example_pg_dsn, search_path=schema) as pool:
             test_db = TestDB(pool, schema=schema)
             await test_db.create_all(*LIB_REGISTRY.tables)
             yield test_db
     finally:
-        async with await pg.Pool.connect(example_pg_dsn) as admin:
+        async with await pgd.Pool.connect(example_pg_dsn) as admin:
             await admin.drop_schema(schema, cascade=True)
 
 
@@ -200,7 +200,7 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 
 
 async def test_library_authors_end_to_end(pg_db: TestDB) -> None:
-    pool: pg.Pool = pg_db
+    pool: pgd.Pool = pg_db
     await setup_library(pool, schema=pg_db.schema)
     await ensure_no_drift(pool, schema=pg_db.schema)
 
@@ -238,7 +238,7 @@ class GuestSummaryOut(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    pool = await pg.Pool.connect("postgresql://postgres:dorm@localhost:5432/postgres")
+    pool = await pgd.Pool.connect("postgresql://postgres:dorm@localhost:5432/postgres")
     app.state.pool = pool
     try:
         yield
@@ -247,36 +247,36 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await pool.close()
 
 
-def get_pool(request: Request) -> pg.Pool:
-    pool: pg.Pool = request.app.state.pool
+def get_pool(request: Request) -> pgd.Pool:
+    pool: pgd.Pool = request.app.state.pool
     return pool
 
 
-type PoolDep = Annotated[pg.Pool, Depends(get_pool)]
+type PoolDep = Annotated[pgd.Pool, Depends(get_pool)]
 
 
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
 
-    @app.exception_handler(pg.NoResultError)
-    async def _not_found(_req: Request, _exc: pg.NoResultError) -> JSONResponse:
+    @app.exception_handler(pgd.NoResultError)
+    async def _not_found(_req: Request, _exc: pgd.NoResultError) -> JSONResponse:
         return JSONResponse({"detail": "Not found"}, status_code=404)
 
-    @app.exception_handler(pg.UniqueViolationError)
-    async def _conflict(_req: Request, exc: pg.UniqueViolationError) -> JSONResponse:
+    @app.exception_handler(pgd.UniqueViolationError)
+    async def _conflict(_req: Request, exc: pgd.UniqueViolationError) -> JSONResponse:
         return JSONResponse({"detail": exc.constraint_name or "Already exists"}, status_code=409)
 
-    @app.exception_handler(pg.OptimisticLockError)
-    async def _stale(_req: Request, _exc: pg.OptimisticLockError) -> JSONResponse:
+    @app.exception_handler(pgd.OptimisticLockError)
+    async def _stale(_req: Request, _exc: pgd.OptimisticLockError) -> JSONResponse:
         return JSONResponse({"detail": "Concurrent edit conflict"}, status_code=409)
 
-    @app.exception_handler(pg.RetryablePgError)
-    async def _retryable(_req: Request, _exc: pg.RetryablePgError) -> JSONResponse:
+    @app.exception_handler(pgd.RetryablePgError)
+    async def _retryable(_req: Request, _exc: pgd.RetryablePgError) -> JSONResponse:
         return JSONResponse({"detail": "Transient database contention"}, status_code=503)
 
     @app.get("/healthz")
     async def healthz(pool: PoolDep) -> HealthResponse:
-        report = await pg.doctor(pool)
+        report = await pgd.doctor(pool)
         stats = pool.stats()
         return HealthResponse(
             ok=report.ok,
@@ -287,10 +287,10 @@ def create_app() -> FastAPI:
     @app.get("/tenants/{tenant_id}/guests/{guest_id}")
     async def get_tenant_guest(tenant_id: str, guest_id: int, pool: PoolDep) -> GuestSummaryOut:
         async with pool.read_transaction(
-            pg.TxOptions(local_settings={"app.tenant_id": tenant_id})
+            pgd.TxOptions(local_settings={"app.tenant_id": tenant_id})
         ) as tx:
             return await tx.one(
-                pg.select(DormGuest)
+                pgd.select(DormGuest)
                 .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)
                 .where(DormGuest.guest_id == guest_id)
                 .into(GuestSummaryOut)
@@ -322,14 +322,16 @@ class GuestDashboardOut(BaseModel):
 
 def register_typed_guest_routes(app: FastAPI) -> None:
     @app.post("/guests", status_code=201)
-    async def create_guest(body: pg.Create[DormGuest], pool: PoolDep) -> DormGuest:
+    async def create_guest(body: pgd.Create[DormGuest], pool: PoolDep) -> DormGuest:
         # Table.__get_pydantic_core_schema__ serializes Guest directly and auto-redacts secret=True.
-        return await pool.one(pg.insert(DormGuest).values(body).returning(DormGuest))
+        return await pool.one(pgd.insert(DormGuest).values(body).returning(DormGuest))
 
     @app.patch("/guests/{guest_id}")
-    async def patch_guest(guest_id: int, body: pg.Patch[DormGuest], pool: PoolDep) -> PatchGuestOut:
+    async def patch_guest(
+        guest_id: int, body: pgd.Patch[DormGuest], pool: PoolDep
+    ) -> PatchGuestOut:
         return await pool.one(
-            pg.update(DormGuest)
+            pgd.update(DormGuest)
             .patch(body)
             .where(DormGuest.guest_id == guest_id)
             .returning(DormGuest.guest_id, DormGuest.email, DormGuest.phone)
@@ -340,11 +342,11 @@ def register_typed_guest_routes(app: FastAPI) -> None:
     async def get_guest_score(guest_id: int, pool: PoolDep) -> ScoreOut:
         # .columns(..., expr.alias(...)).into(ScoreOut) eliminates positional tuple unpacking!
         return await pool.one(
-            pg.select(DormGuest)
+            pgd.select(DormGuest)
             .columns(
                 DormGuest.guest_id,
                 DormGuest.email,
-                pg.func("length", DormGuest.email, returns=int).alias("email_len"),
+                pgd.func("length", DormGuest.email, returns=int).alias("email_len"),
             )
             .where(DormGuest.guest_id == guest_id)
             .into(ScoreOut)
@@ -355,14 +357,14 @@ def register_typed_guest_routes(app: FastAPI) -> None:
         # Fuse multiple typed queries into 1 RTT with pool.pipeline() + .into(ResponseModel).
         async with pool.pipeline() as pipe:
             h_guest = pipe.add(
-                pg.select(DormGuest)
+                pgd.select(DormGuest)
                 .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)
                 .where(DormGuest.guest_id == guest_id)
                 .into(GuestSummaryOut)
             )
             h_reviews = pipe.scalar(
-                pg.select(DormGuestReview)
-                .columns(pg.count())
+                pgd.select(DormGuestReview)
+                .columns(pgd.count())
                 .where(DormGuestReview.guest_id == guest_id)
             )
         return GuestDashboardOut(guest=h_guest.one(), review_count=int(h_reviews.scalar() or 0))
@@ -370,7 +372,7 @@ def register_typed_guest_routes(app: FastAPI) -> None:
     @app.get("/guests/{guest_id}/raw.json")
     async def get_guest_raw_json(guest_id: int, pool: PoolDep) -> Response:
         # Zero Python row hydration: Rust transcodes wire bytes straight to UTF-8 JSON.
-        payload = await pool.json_one(pg.select(DormGuest).where(DormGuest.guest_id == guest_id))
+        payload = await pool.json_one(pgd.select(DormGuest).where(DormGuest.guest_id == guest_id))
         return Response(content=payload, media_type="application/json")
 
 
@@ -387,7 +389,7 @@ class DualHealthResponse(BaseModel):
 @asynccontextmanager
 async def pgbouncer_lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # Route HTTP queries through PgBouncer (tx) and LISTEN/advisory locks/DDL through direct.
-    dual = await pg.DualPool.connect(
+    dual = await pgd.DualPool.connect(
         "postgresql://app:pass@pgbouncer.internal:6432/dorm",
         "postgresql://app:pass@postgres.internal:5432/dorm",
     )
@@ -399,12 +401,12 @@ async def pgbouncer_lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await dual.close()
 
 
-def get_dual_pool(request: Request) -> pg.DualPool:
-    dual: pg.DualPool = request.app.state.db
+def get_dual_pool(request: Request) -> pgd.DualPool:
+    dual: pgd.DualPool = request.app.state.db
     return dual
 
 
-type DualPoolDep = Annotated[pg.DualPool, Depends(get_dual_pool)]
+type DualPoolDep = Annotated[pgd.DualPool, Depends(get_dual_pool)]
 
 
 def create_pgbouncer_app() -> FastAPI:
@@ -412,7 +414,7 @@ def create_pgbouncer_app() -> FastAPI:
 
     @app.get("/healthz")
     async def dual_healthz(db: DualPoolDep) -> DualHealthResponse:
-        report = await pg.doctor(db.direct)
+        report = await pgd.doctor(db.direct)
         stats: pgt.DualPoolStats = db.stats()
         return DualHealthResponse(
             ok=report.ok,
@@ -423,7 +425,7 @@ def create_pgbouncer_app() -> FastAPI:
     @app.get("/guests/{guest_id}")
     async def get_guest_via_pooler(guest_id: int, db: DualPoolDep) -> GuestSummaryOut:
         return await db.one(
-            pg.select(DormGuest)
+            pgd.select(DormGuest)
             .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)
             .where(DormGuest.guest_id == guest_id)
             .into(GuestSummaryOut)
@@ -499,10 +501,10 @@ async def test_home_sql_branch_coverage_showcase(
     Guest = DormGuest
     GuestReview = DormGuestReview
 
-    pool: pg.Pool = pg_db
+    pool: pgd.Pool = pg_db
     await pool.create_all(*ACT1_TABLES, GuestReview)
     ada = await pool.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(
             Guest(
                 email="ada@lisbon.pt",
@@ -514,7 +516,7 @@ async def test_home_sql_branch_coverage_showcase(
         .returning(Guest)
     )
     await pool.execute(
-        pg.insert(GuestReview).values(
+        pgd.insert(GuestReview).values(
             GuestReview(
                 guest_id=ada.guest_id,
                 title="Great stay",
@@ -526,11 +528,11 @@ async def test_home_sql_branch_coverage_showcase(
 
     # --- doc:home_sql_cov_showcase ---
     # 1 VIP with a review → 100% Python coverage, yet half the SQL never ran:
-    tier = pg.case((Guest.peanut_points >= 50, pg.lit("vip")), else_=pg.lit("std"))
+    tier = pgd.case((Guest.peanut_points >= 50, pgd.lit("vip")), else_=pgd.lit("std"))
     query = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .left_join(GuestReview)
-        .columns(Guest.email, tier, pg.coalesce(GuestReview.title, pg.lit("none")))
+        .columns(Guest.email, tier, pgd.coalesce(GuestReview.title, pgd.lit("none")))
         .where(Guest.peanut_points >= 10)
     )
 
@@ -562,7 +564,7 @@ async def test_home_sql_branch_coverage_showcase(
 
     # Adding an unreviewed non-VIP guest and a filtered-out guest proves 8/8 (100%).
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(
@@ -595,10 +597,10 @@ async def test_house_rules_explain_guardrails_snippet(
 ) -> None:
     """Verify the Planner Guardrails snippet in docs/guide/house-rules-and-errors.md live on PG."""
     Guest = DormGuest
-    pool: pg.Pool = pg_db
+    pool: pgd.Pool = pg_db
     await pool.create_all(*ACT1_TABLES)
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(email=f"g{i}@dorm.pt", first_name="G", last_name=f"Name{i:02d}")
@@ -610,9 +612,9 @@ async def test_house_rules_explain_guardrails_snippet(
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
     lookup = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.last_name, Guest.guest_id)
-        .where(pg.tuple_(Guest.last_name, Guest.guest_id) > ("Name02", 0))
+        .where(pgd.tuple_(Guest.last_name, Guest.guest_id) > ("Name02", 0))
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .limit(5)
     )
@@ -620,7 +622,7 @@ async def test_house_rules_explain_guardrails_snippet(
     # --- doc:house_rules_explain_guardrails ---
     plan = await pool.explain(
         lookup,
-        pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True),
+        pgd.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True),
     )
     plan.assert_no_seq_scan()
     plan.assert_index_only_scan(dir_idx)

@@ -2,8 +2,8 @@
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Region
 
@@ -12,52 +12,56 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 async def test_live_rename_constraint_and_index_convergence(pg_db: TestDB) -> None:
     schema = "core"
-    init_plan = pgm.compile_plan(
-        (pgm.CreateSchema(schema=schema),), schema=schema, title="create_core"
+    init_plan = pgdm.compile_plan(
+        (pgdm.CreateSchema(schema=schema),), schema=schema, title="create_core"
     )
     for step in init_plan.steps:
-        await pgm.execute_step(pg_db, step)
+        await pgdm.execute_step(pg_db, step)
 
-    await pgm.sync_schema(pg_db, [Region], title="init_region", schema=schema)
+    await pgdm.sync_schema(pg_db, [Region], title="init_region", schema=schema)
 
-    snap = await pgm.introspect_schema(pg_db, schema)
+    snap = await pgdm.introspect_schema(pg_db, schema)
     r_snap = snap.tables["region"]
     orig_uq = r_snap.unique_constraints[0].name
 
     # Simulate a hand-named constraint on live PG 18.
-    ren_plan = pgm.compile_plan(
-        (pgm.RenameConstraint(table="region", old_name=orig_uq, new_name="legacy_region_code_uq"),),
+    ren_plan = pgdm.compile_plan(
+        (
+            pgdm.RenameConstraint(
+                table="region", old_name=orig_uq, new_name="legacy_region_code_uq"
+            ),
+        ),
         schema=schema,
         title="hand_rename",
     )
     for step in ren_plan.steps:
-        await pgm.execute_step(pg_db, step)
+        await pgdm.execute_step(pg_db, step)
 
-    plan = await pgm.plan_migration(pg_db, [Region], schema=schema)
-    ren_ops = [op for op in plan.ops if isinstance(op, pgm.RenameConstraint)]
+    plan = await pgdm.plan_migration(pg_db, [Region], schema=schema)
+    ren_ops = [op for op in plan.ops if isinstance(op, pgdm.RenameConstraint)]
     assert any(op.old_name == "legacy_region_code_uq" and op.new_name == orig_uq for op in ren_ops)
 
     # Sync converges the constraint name back to canonical.
-    await pgm.sync_schema(
+    await pgdm.sync_schema(
         pg_db,
         [Region],
         title="converge_uq",
         schema=schema,
-        policy=pgm.MigrationPolicy(allow_drift=True),
+        policy=pgdm.MigrationPolicy(allow_drift=True),
     )
-    plan_after = await pgm.plan_migration(pg_db, [Region], schema=schema)
+    plan_after = await pgdm.plan_migration(pg_db, [Region], schema=schema)
     assert plan_after.is_empty
 
     # Verify Error.matches against a real PG 18 UniqueViolationError.
     await pg_db.insert(Region(code="EU", name="Europe"))
-    with pytest.raises(pg.UniqueViolationError) as exc_info:
+    with pytest.raises(pgd.UniqueViolationError) as exc_info:
         await pg_db.insert(Region(code="EU", name="Europe 2"))
     assert exc_info.value.matches(Region.code)
-    assert exc_info.value.matches(pg.Unique(Region.code))
+    assert exc_info.value.matches(pgd.Unique(Region.code))
 
 
 async def test_live_drift_no_baseline_flag(pg_db: TestDB) -> None:
     schema = pg_db.search_path or "public"
-    report = await pgm.check_drift(pg_db, schema=schema)
+    report = await pgdm.check_drift(pg_db, schema=schema)
     assert report.has_baseline is False
     assert report.in_sync is True

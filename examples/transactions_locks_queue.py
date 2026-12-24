@@ -4,7 +4,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import (
     ACT2_TABLES,
@@ -26,20 +26,20 @@ class TaskAlert:
     urgent: bool
 
 
-async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
+async def savepoints_and_advisory_lock(pool: pgd.Pool, guest: Guest) -> None:
     # Serialize loyalty adjustments per guest with a transaction-scoped advisory lock,
     # and recover from a nested error using a PostgreSQL SAVEPOINT.
     async with pool.transaction() as tx:
         await tx.advisory_xact_lock(f"guest:{guest.guest_id}:loyalty")
         await tx.execute(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(peanut_points=Guest.peanut_points + 200)
             .where(Guest.guest_id == guest.guest_id)
         )
         try:
             async with tx.savepoint():
                 await tx.execute(
-                    pg.update(Guest)
+                    pgd.update(Guest)
                     .set(peanut_points=Guest.peanut_points + 9_999)
                     .where(Guest.guest_id == guest.guest_id)
                 )
@@ -47,14 +47,14 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
         except ValueError:
             pass
 
-    refreshed = await pool.one(pg.select(Guest).where(Guest.guest_id == guest.guest_id))
+    refreshed = await pool.one(pgd.select(Guest).where(Guest.guest_id == guest.guest_id))
     print(f"after savepoint rollback: {refreshed.first_name} has {refreshed.peanut_points} pts")
     # => after savepoint rollback: Jumbo has 200 pts
 
     # retry_transaction transparently retries serialization failures (40001) and deadlocks (40P01).
-    async def award_bonus(tx: pg.Transaction) -> int:
+    async def award_bonus(tx: pgd.Transaction) -> int:
         updated = await tx.one(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(peanut_points=Guest.peanut_points + 50)
             .where(Guest.guest_id == guest.guest_id)
             .returning(Guest.peanut_points)
@@ -62,16 +62,16 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
         return updated[0]
 
     total_pts = await pool.retry_transaction(
-        award_bonus, options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)
+        award_bonus, options=pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE)
     )
     print(f"after serializable retry_transaction: {total_pts} pts")
     # => after serializable retry_transaction: 250 pts
 
 
-async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
+async def claim_next_task(tx: pgd.Transaction, keeper: str) -> Task | None:
     # FOR UPDATE SKIP LOCKED lets multiple housekeepers grab distinct tasks with zero blocking.
     nxt = await tx.one_or_none(
-        pg.select(Task)
+        pgd.select(Task)
         .where(Task.claimed_by.is_null() & Task.done.is_false())
         .order_by(Task.task_id.asc())
         .limit(1)
@@ -80,18 +80,18 @@ async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
     if nxt is None:
         return None
     return await tx.one(
-        pg.update(Task).set(claimed_by=keeper).where(Task.task_id == nxt.task_id).returning(Task)
+        pgd.update(Task).set(claimed_by=keeper).where(Task.task_id == nxt.task_id).returning(Task)
     )
 
 
-async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> None:
+async def housekeeping_queue_and_notify(pool: pgd.Pool, rooms: list[Room]) -> None:
     channel = f"dorm_tasks_{uuid.uuid4().hex[:8]}"
 
     async with pool.listen(channel) as listener:
         # Enqueue two cleaning tasks and notify listeners atomically on COMMIT.
         async with pool.transaction() as tx:
             t1 = await tx.one(
-                pg.insert(CleaningTask)
+                pgd.insert(CleaningTask)
                 .values(
                     CleaningTask(
                         room_id=rooms[0].room_id,
@@ -102,7 +102,7 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
                 .returning(CleaningTask)
             )
             t2 = await tx.one(
-                pg.insert(CleaningTask)
+                pgd.insert(CleaningTask)
                 .values(
                     CleaningTask(
                         room_id=rooms[3].room_id,
@@ -128,7 +128,7 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
         # => listener received committed alert: queued:1,2
 
     # Typed pg.Channel[T] encodes and decodes structured payloads end-to-end.
-    alert_channel = pg.Channel(f"dorm_typed_{uuid.uuid4().hex[:8]}", TaskAlert)
+    alert_channel = pgd.Channel(f"dorm_typed_{uuid.uuid4().hex[:8]}", TaskAlert)
     async with pool.listen(alert_channel) as typed_listener:
         await pool.notify(alert_channel, TaskAlert(room="101", urgent=True))
         alert = await typed_listener.recv(timeout=2.0)
@@ -148,10 +148,10 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
         # => sofia saw remaining unclaimed task: None
 
 
-async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Room) -> None:
+async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Room) -> None:
     # optimistic_lock=True hydrates PostgreSQL's built-in `xmin` system column (zero version col).
     note = await pool.one(
-        pg.insert(FrontDeskNote)
+        pgd.insert(FrontDeskNote)
         .values(
             FrontDeskNote(
                 dormitory_id=dorm.dormitory_id,
@@ -162,7 +162,7 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
         .returning(FrontDeskNote)
     )
     # Two night clerks read the same row; Oskar commits first, advancing PostgreSQL's `xmin`.
-    note_q = pg.select(FrontDeskNote).where(
+    note_q = pgd.select(FrontDeskNote).where(
         FrontDeskNote.front_desk_note_id == note.front_desk_note_id
     )
     async with pool.pipeline() as pipe:
@@ -171,32 +171,32 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
     oskar_copy = h_oskar.one()
     maya_stale = h_maya.one()
     await pool.update_versioned(
-        oskar_copy, pg.Patch(FrontDeskNote, message="Extra peanuts + fresh hay")
+        oskar_copy, pgd.Patch(FrontDeskNote, message="Extra peanuts + fresh hay")
     )
 
     # Maya's stale `xmin` is rejected cleanly with OptimisticLockError instead of clobbering Oskar.
     try:
-        await pool.update_versioned(maya_stale, pg.Patch(FrontDeskNote, message="Quiet floor"))
-    except pg.OptimisticLockError:
+        await pool.update_versioned(maya_stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
+    except pgd.OptimisticLockError:
         fresh = await pool.one(
-            pg.select(FrontDeskNote).where(
+            pgd.select(FrontDeskNote).where(
                 FrontDeskNote.front_desk_note_id == note.front_desk_note_id
             )
         )
         merged = await pool.update_versioned(
-            fresh, pg.Patch(FrontDeskNote, message=f"{fresh.message}; quiet floor")
+            fresh, pgd.Patch(FrontDeskNote, message=f"{fresh.message}; quiet floor")
         )
         print(f"optimistic retry succeeded: {merged.message}")
         # => optimistic retry succeeded: Extra peanuts + fresh hay; quiet floor
 
 
-async def table_locks_with_timeout(pool: pg.Pool, guest: Guest) -> None:
+async def table_locks_with_timeout(pool: pgd.Pool, guest: Guest) -> None:
     # Acquire a deterministic, timeout-guarded table lock fused with the query + COMMIT in 1 RTT.
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.lock(Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout=2.0)
+        pipe.lock(Guest, mode=pgd.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout=2.0)
         h_pts = pipe.add(
-            pg.select(Guest)
-            .columns(Guest.peanut_points, pg.xmax(Guest))
+            pgd.select(Guest)
+            .columns(Guest.peanut_points, pgd.xmax(Guest))
             .where(Guest.guest_id == guest.guest_id)
         )
     pts, row_xmax = h_pts.one()
@@ -205,12 +205,12 @@ async def table_locks_with_timeout(pool: pg.Pool, guest: Guest) -> None:
     # => pipelined table lock verified peanut_points: 250
 
 
-async def setup(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
+async def setup(pool: pgd.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
     await pool.create_all(*ACT2_TABLES)
     return await seed_lisbon_dorm(pool)
 
 
-async def run(pool: pg.Pool, ctx: tuple[Dormitory, list[Room], list[Guest]]) -> None:
+async def run(pool: pgd.Pool, ctx: tuple[Dormitory, list[Room], list[Guest]]) -> None:
     dorm, rooms, guests = ctx
     await savepoints_and_advisory_lock(pool, guests[0])
     await housekeeping_queue_and_notify(pool, rooms)
@@ -219,7 +219,7 @@ async def run(pool: pg.Pool, ctx: tuple[Dormitory, list[Room], list[Guest]]) -> 
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

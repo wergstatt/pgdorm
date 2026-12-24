@@ -1,6 +1,6 @@
 """Live PostgreSQL 19 branch-evaluation semantics for structural SQL AST branch coverage."""
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import SqlBranchKind, TestDB, sql_coverage
 from tests.integration.testing._branch_helpers import (
@@ -20,13 +20,13 @@ from tests.test_support.dorm import (
 
 async def test_subqueries_lateral_and_set_ops_soundness(dorm_db: TestDB) -> None:
     d1, _d2 = await dorm_db.all(
-        pg.insert_many(Dormitory, [_dorm("D1"), _dorm("D2")]).returning(Dormitory)
+        pgd.insert_many(Dormitory, [_dorm("D1"), _dorm("D2")]).returning(Dormitory)
     )
     await dorm_db.one(
-        pg.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
+        pgd.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
     )
     await dorm_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 _guest("u1@savanna.org", country="PT", peanut_points=100),
@@ -38,8 +38,8 @@ async def test_subqueries_lateral_and_set_ops_soundness(dorm_db: TestDB) -> None
     # LEFT JOIN LATERAL with correlated subquery -> D1 matched, D2 unmatched.
     d_alias = Dormitory.alias("d")
     r_alias = Room.alias("r")
-    lat = pg.lateral(
-        pg.select(r_alias)
+    lat = pgd.lateral(
+        pgd.select(r_alias)
         .columns(r_alias.number)
         .where(r_alias.dormitory_id == d_alias.dormitory_id)
         .order_by(r_alias.room_id.asc())
@@ -48,7 +48,7 @@ async def test_subqueries_lateral_and_set_ops_soundness(dorm_db: TestDB) -> None
     )
     with sql_coverage() as cov_lat:
         rows = await dorm_db.all(
-            pg.select(d_alias)
+            pgd.select(d_alias)
             .join_lateral(lat)
             .columns(d_alias.code, lat[r_alias.number])
             .order_by(d_alias.code.asc())
@@ -62,10 +62,10 @@ async def test_subqueries_lateral_and_set_ops_soundness(dorm_db: TestDB) -> None
     }
 
     # INTERSECT: matched ('u1'), left_only ('u2'), right_only=False.
-    left_q = pg.select(Guest).columns(Guest.email).where(Guest.peanut_points >= 10)
-    right_q = pg.select(Guest).columns(Guest.email).where(Guest.country == "PT")
+    left_q = pgd.select(Guest).columns(Guest.email).where(Guest.peanut_points >= 10)
+    right_q = pgd.select(Guest).columns(Guest.email).where(Guest.country == "PT")
     with sql_coverage() as cov_inter:
-        rows = await dorm_db.all(pg.intersect(left_q, right_q))
+        rows = await dorm_db.all(pgd.intersect(left_q, right_q))
     assert rows == [("u1@savanna.org",)]
     q_inter = _single_query(cov_inter)
     assert q_inter.probe_errors == ()
@@ -77,7 +77,7 @@ async def test_subqueries_lateral_and_set_ops_soundness(dorm_db: TestDB) -> None
 
     # EXCEPT: kept ('u2') and excluded ('u1').
     with sql_coverage() as cov_exc:
-        rows = await dorm_db.all(pg.except_(left_q, right_q))
+        rows = await dorm_db.all(pgd.except_(left_q, right_q))
     assert rows == [("u2@savanna.org",)]
     q_exc = _single_query(cov_exc)
     assert q_exc.probe_errors == ()
@@ -89,7 +89,7 @@ async def test_subqueries_lateral_and_set_ops_soundness(dorm_db: TestDB) -> None
 
 async def test_set_op_except_all_bag_semantics_soundness(dorm_db: TestDB) -> None:
     await dorm_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 _guest("b1@savanna.org", country="PT", peanut_points=10),
@@ -97,8 +97,8 @@ async def test_set_op_except_all_bag_semantics_soundness(dorm_db: TestDB) -> Non
             ],
         ).returning(Guest.guest_id)
     )
-    left_q = pg.select(Guest).columns(Guest.country).where(Guest.country == "PT")
-    right_q = pg.select(Guest).columns(Guest.country).where(Guest.peanut_points >= 50)
+    left_q = pgd.select(Guest).columns(Guest.country).where(Guest.country == "PT")
+    right_q = pgd.select(Guest).columns(Guest.country).where(Guest.peanut_points >= 50)
     stmt = left_q.except_all(right_q)
 
     with sql_coverage() as cov:
@@ -111,37 +111,37 @@ async def test_set_op_except_all_bag_semantics_soundness(dorm_db: TestDB) -> Non
         "excluded": True,
     }
 
-    rows_inter = await dorm_db.all(pg.intersect_all(left_q, right_q))
+    rows_inter = await dorm_db.all(pgd.intersect_all(left_q, right_q))
     assert rows_inter == [("PT",)]
 
 
 async def test_with_recursive_search_and_cycle_soundness(dorm_db: TestDB) -> None:
     r_root = await dorm_db.one(
-        pg.insert(Region).values(Region(code="R0", name="Root")).returning(Region)
+        pgd.insert(Region).values(Region(code="R0", name="Root")).returning(Region)
     )
 
     from pgdorm.query import CycleClause, SearchClause
 
     def _build_tree_query() -> pgt.WithQuery[tuple[object, ...]]:
-        tree = pg.recursive_cte(
+        tree = pgd.recursive_cte(
             "tree",
-            base=pg.select(Region)
+            base=pgd.select(Region)
             .columns(Region.region_id, Region.code)
             .where(Region.code == "R0"),
             step=lambda ref: (
-                pg.select(Region)
+                pgd.select(Region)
                 .join_cte(ref, Region.parent_region_id, ref[Region.region_id])
                 .columns(Region.region_id, Region.code)
             ),
             columns=("region_id", "code"),
             search=SearchClause(
-                order=pg.enums.SearchOrder.BREADTH, by=("region_id",), set_col="seq"
+                order=pgd.enums.SearchOrder.BREADTH, by=("region_id",), set_col="seq"
             ),
             cycle=CycleClause(columns=("region_id",), set_col="is_cycle", using_col="path"),
         )
-        return pg.with_(
+        return pgd.with_(
             tree,
-            query=pg.select(tree).columns(
+            query=pgd.select(tree).columns(
                 tree[Region.region_id], tree[Region.code], tree.cycle_flag
             ),
         )
@@ -160,7 +160,7 @@ async def test_with_recursive_search_and_cycle_soundness(dorm_db: TestDB) -> Non
 
     # 2) Acyclic 2-level tree: base_step=True, recursive_step=True, cycle_detected=False.
     r_child = await dorm_db.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="R1", name="Child", parent_region_id=r_root.region_id))
         .returning(Region)
     )
@@ -177,7 +177,7 @@ async def test_with_recursive_search_and_cycle_soundness(dorm_db: TestDB) -> Non
 
     # 3) Cycle (R0 -> R1 -> R0): base_step=True, recursive_step=True, cycle_detected=True.
     await dorm_db.execute(
-        pg.update(Region)
+        pgd.update(Region)
         .set(parent_region_id=r_child.region_id)
         .where(Region.region_id == r_root.region_id)
     )
@@ -195,19 +195,19 @@ async def test_with_recursive_search_and_cycle_soundness(dorm_db: TestDB) -> Non
 
 async def test_with_recursive_step_joining_cte_schema_qualifies_cte_name(dorm_db: TestDB) -> None:
     r0 = await dorm_db.one(
-        pg.insert(Region).values(Region(code="SC0", name="Root")).returning(Region)
+        pgd.insert(Region).values(Region(code="SC0", name="Root")).returning(Region)
     )
     await dorm_db.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="SC1", name="Child", parent_region_id=r0.region_id))
         .returning(Region)
     )
 
-    tree = pg.recursive_cte(
+    tree = pgd.recursive_cte(
         "sc_tree",
-        base=pg.select(Region).columns(Region.region_id, Region.code).where(Region.code == "SC0"),
+        base=pgd.select(Region).columns(Region.region_id, Region.code).where(Region.code == "SC0"),
         step=lambda ref: (
-            pg.select(Region)
+            pgd.select(Region)
             .join_cte(ref, Region.parent_region_id, ref[Region.region_id])
             .columns(Region.region_id, Region.code)
             .where(Region.code != "NEVER")
@@ -215,7 +215,7 @@ async def test_with_recursive_step_joining_cte_schema_qualifies_cte_name(dorm_db
         columns=("region_id", "code"),
     )
     with sql_coverage() as cov:
-        rows = await dorm_db.all(pg.with_(tree, query=pg.select(tree).columns(tree[Region.code])))
+        rows = await dorm_db.all(pgd.with_(tree, query=pgd.select(tree).columns(tree[Region.code])))
     assert len(rows) == 2
     q = _single_query(cov)
     assert q.probe_errors == ()
@@ -223,16 +223,18 @@ async def test_with_recursive_step_joining_cte_schema_qualifies_cte_name(dorm_db
 
 async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db: TestDB) -> None:
     r0 = await dorm_db.one(
-        pg.insert(Region).values(Region(code="CY0", name="Root")).returning(Region)
+        pgd.insert(Region).values(Region(code="CY0", name="Root")).returning(Region)
     )
     r1 = await dorm_db.one(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="CY1", name="Child", parent_region_id=r0.region_id))
         .returning(Region)
     )
     # Close cycle: CY0 -> CY1 -> CY0.
     await dorm_db.execute(
-        pg.update(Region).set(parent_region_id=r1.region_id).where(Region.region_id == r0.region_id)
+        pgd.update(Region)
+        .set(parent_region_id=r1.region_id)
+        .where(Region.region_id == r0.region_id)
     )
 
     # Working table progression in PostgreSQL:
@@ -242,17 +244,17 @@ async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db:
     # Therefore `step` NEVER sees a row with `depth >= 2` in PostgreSQL!
     from pgdorm.query import CycleClause
 
-    depth_zero = pg.lit(0).alias("depth")
-    tree = pg.recursive_cte(
+    depth_zero = pgd.lit(0).alias("depth")
+    tree = pgd.recursive_cte(
         "cyc_tree",
-        base=pg.select(Region).columns(Region.region_id, depth_zero).where(Region.code == "CY0"),
+        base=pgd.select(Region).columns(Region.region_id, depth_zero).where(Region.code == "CY0"),
         step=lambda ref: (
-            pg.select(ref)
+            pgd.select(ref)
             .join(Region, on=Region.parent_region_id == ref[Region.region_id])
             .columns(
                 Region.region_id,
-                pg.case(
-                    (ref[depth_zero] >= 2, pg.lit(99)),
+                pgd.case(
+                    (ref[depth_zero] >= 2, pgd.lit(99)),
                     else_=ref[depth_zero] + 1,
                 ).alias("depth"),
             )
@@ -262,9 +264,9 @@ async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db:
     )
     with sql_coverage() as cov:
         rows = await dorm_db.all(
-            pg.with_(
+            pgd.with_(
                 tree,
-                query=pg.select(tree).columns(
+                query=pgd.select(tree).columns(
                     tree[Region.region_id], tree[depth_zero], tree.cycle_flag
                 ),
             )
@@ -277,7 +279,7 @@ async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db:
 
 async def test_set_op_union_all_limit_must_not_probe_unexecuted_right_arm(dorm_db: TestDB) -> None:
     await dorm_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 _guest("ua1@savanna.org", peanut_points=100),
@@ -286,10 +288,10 @@ async def test_set_op_union_all_limit_must_not_probe_unexecuted_right_arm(dorm_d
         ).returning(Guest.guest_id)
     )
 
-    left_q = pg.select(Guest).columns(Guest.email).where(Guest.peanut_points >= 50)
-    right_q = pg.select(Guest).columns(Guest.email).where(Guest.peanut_points < 50)
+    left_q = pgd.select(Guest).columns(Guest.email).where(Guest.peanut_points >= 50)
+    right_q = pgd.select(Guest).columns(Guest.email).where(Guest.peanut_points < 50)
     with sql_coverage() as cov:
-        rows = await dorm_db.all(pg.union_all(left_q, right_q).limit(1))
+        rows = await dorm_db.all(pgd.union_all(left_q, right_q).limit(1))
     assert rows == [("ua1@savanna.org",)]
     q = _single_query(cov)
     assert q.probe_errors == ()
@@ -301,19 +303,19 @@ async def test_set_op_union_all_limit_must_not_probe_unexecuted_right_arm(dorm_d
 
 async def test_left_join_on_case_must_not_evaluate_on_null_extended_rows(dorm_db: TestDB) -> None:
     d1, _d2 = await dorm_db.all(
-        pg.insert_many(Dormitory, [_dorm("J1"), _dorm("J2")]).returning(Dormitory)
+        pgd.insert_many(Dormitory, [_dorm("J1"), _dorm("J2")]).returning(Dormitory)
     )
     await dorm_db.one(
-        pg.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
+        pgd.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
     )
 
-    on_expr = (Dormitory.dormitory_id == Room.dormitory_id) & pg.case(
-        (Room.floor > 0, pg.lit(True)),
-        else_=pg.lit(False),
+    on_expr = (Dormitory.dormitory_id == Room.dormitory_id) & pgd.case(
+        (Room.floor > 0, pgd.lit(True)),
+        else_=pgd.lit(False),
     )
     with sql_coverage() as cov:
         rows = await dorm_db.all(
-            pg.select(Dormitory).left_join(Room, on=on_expr).columns(Dormitory.code, Room.number)
+            pgd.select(Dormitory).left_join(Room, on=on_expr).columns(Dormitory.code, Room.number)
         )
     assert len(rows) == 2
     q = _single_query(cov)
@@ -325,21 +327,21 @@ async def test_chained_left_join_then_right_join_must_not_falsify_left_join_unma
     dorm_db: TestDB,
 ) -> None:
     reg_used, _reg_unused = await dorm_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Region,
             [Region(code="USED", name="Used"), Region(code="FREE", name="Free")],
         ).returning(Region)
     )
     d1 = await dorm_db.one(
-        pg.insert(Dormitory).values(_dorm("C1", region_id=reg_used.region_id)).returning(Dormitory)
+        pgd.insert(Dormitory).values(_dorm("C1", region_id=reg_used.region_id)).returning(Dormitory)
     )
-    await dorm_db.one(pg.insert(Room).values(_room(d1.dormitory_id, "101")).returning(Room))
+    await dorm_db.one(pgd.insert(Room).values(_room(d1.dormitory_id, "101")).returning(Room))
 
     with sql_coverage() as cov:
         rows = await dorm_db.all(
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .left_join(Room)
-            .join(Region, kind=pg.enums.JoinKind.RIGHT)
+            .join(Region, kind=pgd.enums.JoinKind.RIGHT)
             .columns(Dormitory.code, Room.number, Region.code)
         )
     assert len(rows) == 2
@@ -359,22 +361,22 @@ async def test_correlated_subquery_referencing_outer_in_order_by_misclassified(
     dorm_db: TestDB,
 ) -> None:
     d1, _d2 = await dorm_db.all(
-        pg.insert_many(Dormitory, [_dorm("O1"), _dorm("O2")]).returning(Dormitory)
+        pgd.insert_many(Dormitory, [_dorm("O1"), _dorm("O2")]).returning(Dormitory)
     )
-    await dorm_db.one(pg.insert(Room).values(_room(d1.dormitory_id, "101")).returning(Room))
+    await dorm_db.one(pgd.insert(Room).values(_room(d1.dormitory_id, "101")).returning(Room))
 
     d = Dormitory.alias("d")
-    corr_scalar = pg.subquery(
-        pg.select(Room)
+    corr_scalar = pgd.subquery(
+        pgd.select(Room)
         .columns(Room.number)
         .order_by(
-            pg.case((Room.dormitory_id == d.dormitory_id, pg.lit(0)), else_=pg.lit(1)).asc(),
+            pgd.case((Room.dormitory_id == d.dormitory_id, pgd.lit(0)), else_=pgd.lit(1)).asc(),
             Room.room_id.asc(),
         )
         .limit(1)
     )
     with sql_coverage() as cov:
-        rows = await dorm_db.all(pg.select(d).columns(d.code, corr_scalar).order_by(d.code.asc()))
+        rows = await dorm_db.all(pgd.select(d).columns(d.code, corr_scalar).order_by(d.code.asc()))
     assert rows == [("O1", "101"), ("O2", "101")]
     q = _single_query(cov)
     assert q.probe_errors == ()

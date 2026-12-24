@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     PgContainerInfo,
     SqlBranchKind,
@@ -34,16 +34,16 @@ async def test_sql_coverage_live_where_case_join_and_trace_invisibility(
     dorm_seeded: DormSeededEnv,
 ) -> None:
     ro = dorm_seeded.pool
-    tier_label = pg.case(
-        (Guest.peanut_points >= 50, pg.lit("vip")),
-        else_=pg.lit("regular"),
+    tier_label = pgd.case(
+        (Guest.peanut_points >= 50, pgd.lit("vip")),
+        else_=pgd.lit("regular"),
     )
     stmt = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
             Guest.guest_id,
             tier_label,
-            pg.coalesce(Guest.phone, pg.lit("none")),
+            pgd.coalesce(Guest.phone, pgd.lit("none")),
         )
         .where((Guest.country == "PT") | (Guest.peanut_points >= 0))
         .order_by(Guest.guest_id.asc())
@@ -61,7 +61,7 @@ async def test_sql_coverage_live_where_case_join_and_trace_invisibility(
 
         # Outer LEFT JOIN probe (matched + unmatched rooms/dormitories).
         left_join_q = (
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .left_join(Room)
             .columns(Dormitory.code, Room.number)
             .order_by(Dormitory.dormitory_id.asc())
@@ -86,8 +86,8 @@ async def test_sql_cov_fixture_live_and_read_pool(
 ) -> None:
     ro = dorm_seeded.pool
     existing_email = dorm_seeded.seed.guests[0].email
-    q_match = pg.select(Guest).where(Guest.email == existing_email)
-    q_miss = pg.select(Guest).where(Guest.email == "nobody@example.invalid")
+    q_match = pgd.select(Guest).where(Guest.email == existing_email)
+    q_miss = pgd.select(Guest).where(Guest.email == "nobody@example.invalid")
 
     async with ro.trace() as tr:
         found = await ro.one_or_none(q_match)
@@ -115,7 +115,7 @@ async def test_sql_coverage_live_dml_on_conflict_and_pipeline_trace(
         country="KE",
         peanut_points=10,
     )
-    await dorm_db.one(pg.insert(Guest).values(seed_guest).returning(Guest))
+    await dorm_db.one(pgd.insert(Guest).values(seed_guest).returning(Guest))
 
     with sql_coverage() as cov:
         async with (
@@ -124,13 +124,13 @@ async def test_sql_coverage_live_dml_on_conflict_and_pipeline_trace(
             tx.pipeline(commit=True) as pipe,
         ):
             h_hit = pipe.add(
-                pg.update(Guest)
+                pgd.update(Guest)
                 .set(peanut_points=Guest.peanut_points + 5)
                 .where(Guest.email == "cov-jumbo@savanna.org")
                 .returning(Guest.guest_id)
             )
             h_zero = pipe.add(
-                pg.update(Guest)
+                pgd.update(Guest)
                 .set(peanut_points=Guest.peanut_points + 5)
                 .where(Guest.email == "nonexistent@savanna.org")
                 .returning(Guest.guest_id)
@@ -159,7 +159,7 @@ async def test_sql_coverage_live_dml_on_conflict_and_pipeline_trace(
             ),
         ]
         await dorm_db.all(
-            pg.insert_many(Guest, upsert_rows)
+            pgd.insert_many(Guest, upsert_rows)
             .on_conflict_do_update(Guest.email, by_name=True)
             .returning(Guest.email)
         )
@@ -175,8 +175,8 @@ async def test_sql_coverage_live_dml_on_conflict_and_pipeline_trace(
 async def test_sql_coverage_live_sources_filter(dorm_db: TestDB) -> None:
     # `sources=("pgdorm",)` excludes test-originated queries and attributes internal ORM queries.
     with sql_coverage(SqlCoverageConfig(sources=("pgdorm",))) as cov:
-        await dorm_db.all(pg.select(Guest).where(Guest.email == "missing@savanna.org"))
-        await pg.doctor(dorm_db)
+        await dorm_db.all(pgd.select(Guest).where(Guest.email == "missing@savanna.org"))
+        await pgd.doctor(dorm_db)
 
     report = cov.report()
     assert report.probe_error_queries == ()
@@ -203,18 +203,18 @@ def test_sql_coverage_pytest_xdist_cli_live(
     existing_email = dorm_seeded.seed.guests[0].email
 
     body_template = """
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.typing import Connection
 from tests.test_support.dorm import Guest
 
 async def test_branch_{side}() -> None:
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         {dsn!r},
         max_size=2,
-        pool_mode=pg.enums.PoolMode({pool_mode!r}),
+        pool_mode=pgd.enums.PoolMode({pool_mode!r}),
     )
     try:
-        rows = await pool.all(pg.select(Guest).where(Guest.email == {email!r}))
+        rows = await pool.all(pgd.select(Guest).where(Guest.email == {email!r}))
         assert len(rows) == {expected}
     finally:
         await pool.close()
@@ -288,8 +288,8 @@ async def test_sql_coverage_live_order_independence_and_exporters(
 ) -> None:
     ro = dorm_seeded.pool
     existing_email = dorm_seeded.seed.guests[0].email
-    q_hit = pg.select(Guest).where(Guest.email == existing_email)
-    q_miss = pg.select(Guest).where(Guest.email == "nobody@example.invalid")
+    q_hit = pgd.select(Guest).where(Guest.email == existing_email)
+    q_miss = pgd.select(Guest).where(Guest.email == "nobody@example.invalid")
 
     # Order A -> B vs B -> A must produce identical branch masks and LCOV/Cobertura/CodeQuality.
     with sql_coverage() as cov_ab:
@@ -320,20 +320,20 @@ async def test_sql_coverage_inactive_fast_path_and_connection_execute(
     dsn = worker_db_dsn(pg_info, dorm_db.schema)
 
     async def _after_connect_exec(conn: Connection) -> None:
-        await conn.all(pg.select(Guest).where(Guest.guest_id == -1))
+        await conn.all(pgd.select(Guest).where(Guest.guest_id == -1))
         await conn.execute(
-            pg.update(Guest).set(peanut_points=Guest.peanut_points).where(Guest.guest_id == -1)
+            pgd.update(Guest).set(peanut_points=Guest.peanut_points).where(Guest.guest_id == -1)
         )
 
     with sql_coverage():
-        p_active = await pg.Pool.connect(
+        p_active = await pgd.Pool.connect(
             dsn,
             max_size=1,
             pool_mode=pg_info.pool_mode,
-            config=pg.PoolConfig(after_connect=_after_connect_exec),
+            config=pgd.PoolConfig(after_connect=_after_connect_exec),
         )
         try:
-            await p_active.all(pg.select(Guest).where(Guest.guest_id == -1))
+            await p_active.all(pgd.select(Guest).where(Guest.guest_id == -1))
         finally:
             await p_active.close()
 
@@ -343,22 +343,22 @@ async def test_sql_coverage_inactive_fast_path_and_connection_execute(
     if state is not None:
         state.recorder.uninstall_session()
     try:
-        q = pg.select(Guest).where(Guest.guest_id == -1)
+        q = pgd.select(Guest).where(Guest.guest_id == -1)
         await dorm_db.all(q)
         await dorm_db.get(Guest, -1)
         await dorm_db.json(q)
         async for _ in dorm_db.stream(q):
             pass
         await dorm_db.execute(
-            pg.update(Guest).set(peanut_points=Guest.peanut_points).where(Guest.guest_id == -1)
+            pgd.update(Guest).set(peanut_points=Guest.peanut_points).where(Guest.guest_id == -1)
         )
         async with dorm_db.pipeline() as pipe:
             pipe.add(q)
-        p_inactive = await pg.Pool.connect(
+        p_inactive = await pgd.Pool.connect(
             dsn,
             max_size=1,
             pool_mode=pg_info.pool_mode,
-            config=pg.PoolConfig(after_connect=_after_connect_exec),
+            config=pgd.PoolConfig(after_connect=_after_connect_exec),
         )
         try:
             await p_inactive.all(q)
@@ -380,23 +380,23 @@ async def test_sql_coverage_live_allow_unprobeable_and_stale_ack(
         country="KE",
         peanut_points=30,
     )
-    await dorm_db.one(pg.insert(Guest).values(seed_guest).returning(Guest))
+    await dorm_db.one(pgd.insert(Guest).values(seed_guest).returning(Guest))
 
     with sql_coverage() as cov:
         # 1. Acknowledged unprobeable query (uuidv7)
         await dorm_db.one(
-            pg.select_expr(pg.func("uuidv7")).allow_unprobeable(reason="live uuidv7 probe")
+            pgd.select_expr(pgd.func("uuidv7")).allow_unprobeable(reason="live uuidv7 probe")
         )
         # 2. Unacknowledged unprobeable query (random)
-        await dorm_db.one(pg.select_expr(pg.func("random")))
+        await dorm_db.one(pgd.select_expr(pgd.func("random")))
         # 3. Probeable query with stale .allow_unprobeable -> STILL probed & counted!
         await dorm_db.one_or_none(
-            pg.select(Guest)
+            pgd.select(Guest)
             .where(Guest.email == "ack-probe@savanna.org")
             .allow_unprobeable(reason="stale workaround")
         )
         await dorm_db.one_or_none(
-            pg.select(Guest)
+            pgd.select(Guest)
             .where(Guest.email == "missing-ack@savanna.org")
             .allow_unprobeable(reason="stale workaround")
         )

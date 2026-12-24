@@ -11,7 +11,7 @@ from typing import Protocol, cast
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     PgContainerInfo,
     SqlCoverageRecorder,
@@ -57,10 +57,10 @@ async def test_live_over_64_branch_dormitory_case_and_xdist_merge(
     ]
     await dorm_db.insert_many(guests)
 
-    arms = [(Guest.peanut_points == i, pg.lit(f"tier_{i}")) for i in range(75)]
+    arms = [(Guest.peanut_points == i, pgd.lit(f"tier_{i}")) for i in range(75)]
     stmt = (
-        pg.select(Guest)
-        .columns(Guest.guest_id, pg.case(*arms, else_=pg.lit("other")))
+        pgd.select(Guest)
+        .columns(Guest.guest_id, pgd.case(*arms, else_=pgd.lit("other")))
         .order_by(Guest.guest_id.asc())
     )
 
@@ -89,20 +89,20 @@ async def test_live_over_64_branch_dormitory_case_and_xdist_merge(
     out_json = tmp_path / "xdist-76-branches.json"
 
     worker_template = """
-import pgdorm as pg
+import pgdorm as pgd
 from tests.test_support.dorm import Guest
 
 async def test_case_arm_{label}() -> None:
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         {dsn!r},
         max_size=2,
-        pool_mode=pg.enums.PoolMode({pool_mode!r}),
+        pool_mode=pgd.enums.PoolMode({pool_mode!r}),
     )
     try:
-        arms = [(Guest.peanut_points == i, pg.lit(f"tier_{{i}}")) for i in range(75)]
+        arms = [(Guest.peanut_points == i, pgd.lit(f"tier_{{i}}")) for i in range(75)]
         stmt = (
-            pg.select(Guest)
-            .columns(Guest.guest_id, pg.case(*arms, else_=pg.lit("other")))
+            pgd.select(Guest)
+            .columns(Guest.guest_id, pgd.case(*arms, else_=pgd.lit("other")))
             .where(Guest.peanut_points.in_any({points!r}))
         )
         rows = await pool.all(stmt)
@@ -173,21 +173,21 @@ async def test_live_concurrent_asyncio_gather_scoped_and_session_recorders(
     async def _run_even() -> SqlCoverageReport:
         with sql_coverage() as cov:
             rows = await ro.all(
-                pg.select(Guest).where(Guest.peanut_points >= -1).tag("guest.points")
+                pgd.select(Guest).where(Guest.peanut_points >= -1).tag("guest.points")
             )
             assert rows
             await ro.all(
-                pg.select(Dormitory).where(Dormitory.code == "MISSING-CODE").tag("dorm.code")
+                pgd.select(Dormitory).where(Dormitory.code == "MISSING-CODE").tag("dorm.code")
             )
         return cov.report()
 
     async def _run_odd() -> SqlCoverageReport:
         with sql_coverage() as cov:
             rows = await ro.all(
-                pg.select(Guest).where(Guest.peanut_points >= 1_000_000).tag("guest.points")
+                pgd.select(Guest).where(Guest.peanut_points >= 1_000_000).tag("guest.points")
             )
             assert rows == []
-            await ro.all(pg.select(Room).where(Room.max_guests > 0).tag("room.capacity"))
+            await ro.all(pgd.select(Room).where(Room.max_guests > 0).tag("room.capacity"))
         return cov.report()
 
     try:
@@ -243,10 +243,10 @@ def test_live_cross_module_prepared_callable_and_pytest_cov_xdist(
     (app_pkg / "__init__.py").write_text("", encoding="utf-8")
     queries_py = app_pkg / "queries.py"
     queries_py.write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from tests.test_support.dorm import Guest\n"
-        "FIND_BY_EMAIL = pg.prepare(\n"
-        "    lambda email: pg.select(Guest).where(Guest.email == email)\n"
+        "FIND_BY_EMAIL = pgd.prepare(\n"
+        "    lambda email: pgd.select(Guest).where(Guest.email == email)\n"
         ")\n",
         encoding="utf-8",
     )
@@ -257,14 +257,14 @@ def test_live_cross_module_prepared_callable_and_pytest_cov_xdist(
     out_json = tmp_path / "app-callable-cov.json"
 
     test_template = """
-import pgdorm as pg
+import pgdorm as pgd
 from dorm_app_callable.queries import FIND_BY_EMAIL
 
 async def test_exec_{side}() -> None:
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         {dsn!r},
         max_size=2,
-        pool_mode=pg.enums.PoolMode({pool_mode!r}),
+        pool_mode=pgd.enums.PoolMode({pool_mode!r}),
     )
     try:
         rows = await pool.all(FIND_BY_EMAIL.bind({email!r}))
@@ -341,10 +341,10 @@ def test_live_cross_module_prepared_statement_attribution(
     app_pkg.mkdir()
     (app_pkg / "__init__.py").write_text("", encoding="utf-8")
     (app_pkg / "queries.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from tests.test_support.dorm import Guest\n"
-        "FIND_BY_EMAIL_STMT = pg.prepare(\n"
-        "    pg.select(Guest).where(Guest.email == pg.param('email', str))\n"
+        "FIND_BY_EMAIL_STMT = pgd.prepare(\n"
+        "    pgd.select(Guest).where(Guest.email == pgd.param('email', str))\n"
         ")\n",
         encoding="utf-8",
     )
@@ -354,11 +354,11 @@ def test_live_cross_module_prepared_statement_attribution(
     existing_email = dorm_seeded.seed.guests[0].email
     test_b = tmp_path / "test_exec_stmt.py"
     test_b.write_text(
-        f"import pgdorm as pg\n"
+        f"import pgdorm as pgd\n"
         f"from dorm_app_stmt.queries import FIND_BY_EMAIL_STMT\n"
         f"async def test_both_arms() -> None:\n"
-        f"    pool = await pg.Pool.connect({dsn!r}, max_size=2, "
-        f"pool_mode=pg.enums.PoolMode({pool_mode!r}))\n"
+        f"    pool = await pgd.Pool.connect({dsn!r}, max_size=2, "
+        f"pool_mode=pgd.enums.PoolMode({pool_mode!r}))\n"
         f"    try:\n"
         f"        hit = await pool.all(FIND_BY_EMAIL_STMT.bind(email={existing_email!r}))\n"
         f"        miss = await pool.all(FIND_BY_EMAIL_STMT.bind(email='missing@savanna.invalid'))\n"
@@ -404,13 +404,13 @@ def test_live_all_unprobeable_run_fail_under_zero_vs_positive(
     out_json = tmp_path / "unprobeable-live.json"
     test_f = tmp_path / "test_volatile_only.py"
     test_f.write_text(
-        f"import pgdorm as pg\n"
+        f"import pgdorm as pgd\n"
         f"from tests.test_support.dorm import Guest\n"
         f"async def test_volatile_select() -> None:\n"
-        f"    pool = await pg.Pool.connect({dsn!r}, max_size=2, "
-        f"pool_mode=pg.enums.PoolMode({pool_mode!r}))\n"
+        f"    pool = await pgd.Pool.connect({dsn!r}, max_size=2, "
+        f"pool_mode=pgd.enums.PoolMode({pool_mode!r}))\n"
         f"    try:\n"
-        f"        rows = await pool.all(pg.select(Guest).where(pg.func('random') >= 0.0))\n"
+        f"        rows = await pool.all(pgd.select(Guest).where(pgd.func('random') >= 0.0))\n"
         f"        assert rows\n"
         f"    finally:\n"
         f"        await pool.close()\n",

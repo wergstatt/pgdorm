@@ -3,7 +3,7 @@
 import asyncio
 from datetime import date
 
-import pgdorm as pg
+import pgdorm as pgd
 from schema import (
     ACT1_TABLES,
     DATABASE_URL,
@@ -25,11 +25,11 @@ FLOOR_LAYOUT = (
 )
 
 
-async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
+async def outfit_dormitory(pool: pgd.Pool) -> Dormitory:
     # Create the Lisbon dormitory and insert all 12 rooms in one transaction (multi-row VALUES).
     async with pool.transaction() as tx:
         dorm = await tx.one(
-            pg.insert(Dormitory)
+            pgd.insert(Dormitory)
             .values(
                 Dormitory(
                     code="LIS",
@@ -54,16 +54,16 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
             for floor in (1, 2, 3)
             for suffix, category, max_weight, max_guests in FLOOR_LAYOUT
         ]
-        created = await tx.all(pg.insert_many(Room, rooms).returning(Room))
+        created = await tx.all(pgd.insert_many(Room, rooms).returning(Room))
     print(f"outfitted {len(created)} rooms ({created[0].number}..{created[-1].number})")
     # => outfitted 12 rooms (101..304)
     return dorm
 
 
-async def import_and_sync_herd(pool: pg.Pool) -> None:
+async def import_and_sync_herd(pool: pgd.Pool) -> None:
     # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
     # share one SQL text and one prepared-statement entry in pg_stat_statements.
-    bulk_insert = pg.insert_many(
+    bulk_insert = pgd.insert_many(
         Guest,
         [
             Guest(
@@ -97,7 +97,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
 
     # = ANY($1) keeps lookup SQL shape constant regardless of list length.
     herd_lookup = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .where(Guest.email.in_any(["jumbo@savanna.org", "bram@tundra.org"]))
         .order_by(Guest.first_name.asc())
     )
@@ -108,7 +108,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
 
     # Travel agency sends refreshed profiles: update changed fields, preserve loyalty state.
     synced = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(
@@ -142,18 +142,18 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
         # => synced Pip Kinabatangan [CALF] phone=None
 
     # Inline pg.unnest(...) + auto-hoisted Update.from_(cte) applies batch bonuses in 1 RTT.
-    bonus_src = pg.unnest(
+    bonus_src = pgd.unnest(
         email=["jumbo@savanna.org", "koko@congo.org"],
         bonus=[500, 750],
     ).as_("b")
     email_col = bonus_src.col("email", str)
     bonus_col = bonus_src.col("bonus", int)
-    bonus_cte = pg.cte(
+    bonus_cte = pgd.cte(
         "bonus_batch",
-        pg.select(bonus_src).columns(email_col, bonus_col),
+        pgd.select(bonus_src).columns(email_col, bonus_col),
     )
     credited = await pool.all(
-        pg.update(Guest)
+        pgd.update(Guest)
         .from_(bonus_cte)
         .set(peanut_points=Guest.peanut_points + bonus_cte[bonus_col])
         .where(Guest.email == bonus_cte[email_col])
@@ -165,7 +165,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
 
     # Constant-shape bulk UPDATE ... FROM UNNEST via pg.update_many().
     updated_batch = await pool.all(
-        pg.update_many(
+        pgd.update_many(
             Guest,
             [
                 {"email": "jumbo@savanna.org", "peanut_points": 550},
@@ -179,17 +179,17 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
     assert sorted(updated_batch) == [("jumbo@savanna.org", 550), ("koko@congo.org", 800)]
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await outfit_dormitory(pool)
     await import_and_sync_herd(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

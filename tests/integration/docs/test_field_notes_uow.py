@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import (
     Booking,
@@ -38,7 +38,7 @@ class ChargeItem:
 
 async def _seed_dorm_and_guests(db: TestDB) -> tuple[Dormitory, Guest, Guest]:
     dorm = await db.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS",
@@ -52,7 +52,7 @@ async def _seed_dorm_and_guests(db: TestDB) -> tuple[Dormitory, Guest, Guest]:
         .returning(Dormitory)
     )
     pip, jumbo = await db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(email="pip@borneo.org", first_name="Pip", last_name="Kinabatangan"),
@@ -74,8 +74,8 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
 
     async with dorm_db.trace() as tr_patch:
         patched = await dorm_db.one(
-            pg.update(Guest)
-            .patch(pg.Patch(Guest, phone="+60 88 555 019"))
+            pgd.update(Guest)
+            .patch(pgd.Patch(Guest, phone="+60 88 555 019"))
             .where(Guest.guest_id == pip.guest_id)
             .returning(Guest)
         )
@@ -92,7 +92,7 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
 
     async with dorm_db.trace() as tr_atomic:
         old_pts, new_pts, full_name = await dorm_db.one(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(
                 last_name="Kalahari-Okavango",
                 loyalty_tier_type_id=LoyaltyTier.SILVER,
@@ -100,8 +100,8 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
             )
             .where(Guest.guest_id == jumbo.guest_id)
             .returning(
-                pg.old(Guest.peanut_points),
-                pg.new(Guest.peanut_points),
+                pgd.old(Guest.peanut_points),
+                pgd.new(Guest.peanut_points),
                 Guest.full_name,
             )
         )
@@ -135,12 +135,12 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
         tx.pipeline(commit=True) as p,
     ):
         h_b = p.add(
-            pg.insert(Booking)
+            pgd.insert(Booking)
             .values(
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=jumbo.guest_id,
-                    stay=pg.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
+                    stay=pgd.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
                     reference_code="FN-UOW-001",
                 )
             )
@@ -148,8 +148,8 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
         )
         h_cs = [
             p.add(
-                pg.insert(Charge)
-                .values(it, by_name=True, booking_id=pg.currval(Booking.booking_id))
+                pgd.insert(Charge)
+                .values(it, by_name=True, booking_id=pgd.currval(Booking.booking_id))
                 .returning(Charge)
             )
             for it in items
@@ -161,7 +161,7 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
     # 4. Set-based upsert preserves excluded loyalty columns in 1 RTT.
     async with dorm_db.trace() as tr_upsert:
         synced = await dorm_db.all(
-            pg.insert_many(
+            pgd.insert_many(
                 Guest,
                 [
                     Guest(

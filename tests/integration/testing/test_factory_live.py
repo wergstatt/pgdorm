@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB, assert_matches, build, create, make_factory
 from tests.test_support.dorm import (
     BankTransfer,
@@ -48,10 +48,10 @@ async def test_live_dormitory_fk_chains_diamond_sharing_and_typetables(dorm_db: 
     ra_f = make_factory(RoomAssignment)
     ra = await ra_f(dorm_db)
 
-    dorms = await dorm_db.all(pg.select(Dormitory))
-    rooms = await dorm_db.all(pg.select(Room))
-    bookings = await dorm_db.all(pg.select(Booking))
-    guests = await dorm_db.all(pg.select(Guest))
+    dorms = await dorm_db.all(pgd.select(Dormitory))
+    rooms = await dorm_db.all(pgd.select(Room))
+    bookings = await dorm_db.all(pgd.select(Booking))
+    guests = await dorm_db.all(pgd.select(Guest))
     assert len(dorms) == 1
     assert len(rooms) == 1
     assert len(bookings) == 1
@@ -67,12 +67,12 @@ async def test_live_dormitory_fk_chains_diamond_sharing_and_typetables(dorm_db: 
     # Second call auto-increments ancestor unique counters without UniqueViolationError.
     ra2 = await ra_f(dorm_db)
     assert ra2.room_assignment_id != ra.room_assignment_id
-    assert len(await dorm_db.all(pg.select(Dormitory))) == 2
+    assert len(await dorm_db.all(pgd.select(Dormitory))) == 2
 
     # 4-level 1:1 chain: MudBath -> Bath -> RoomFixture -> Room -> Dormitory.
     mud = await make_factory(MudBath)(dorm_db, use=dorms[0])
     assert mud.mud_bath_id is not None
-    assert len(await dorm_db.all(pg.select(Dormitory))) == 2
+    assert len(await dorm_db.all(pgd.select(Dormitory))) == 2
 
     # DoorEvent diamond (Room + Dormitory) routes into default partition cleanly.
     ev = await make_factory(DoorEvent)(dorm_db, use=rooms[0], dormitory=dorms[0])
@@ -110,7 +110,7 @@ async def test_live_sti_variants_composite_fk_self_fk_and_nested_overrides(
             "parent_region": {"code": "EU", "name": "Europe"},
         },
     )
-    regions = await dorm_db.all(pg.select(Region).order_by(Region.region_id.asc()))
+    regions = await dorm_db.all(pgd.select(Region).order_by(Region.region_id.asc()))
     assert [r.code for r in regions] == ["EU", "PT"]
     assert regions[1].parent_region_id == regions[0].region_id
     assert dorm.region_id == regions[1].region_id
@@ -120,12 +120,12 @@ async def test_live_sti_variants_composite_fk_self_fk_and_nested_overrides(
     bank = await make_factory(BankTransfer)(dorm_db, booking_id=card.booking_id)
     assert card.payment_method_type_id is PaymentMethod.CARD
     assert bank.payment_method_type_id is PaymentMethod.TRANSFER
-    payments = await dorm_db.all(pg.select(Payment).order_by(Payment.payment_id.asc()))
+    payments = await dorm_db.all(pgd.select(Payment).order_by(Payment.payment_id.asc()))
     assert [type(p) for p in payments] == [CardPayment, BankTransfer]
 
     clean = await make_factory(CleaningTask)(dorm_db, use=dorm, summary="Sweep straw")
     maint = await make_factory(MaintenanceTask)(dorm_db, room_id=clean.room_id)
-    tasks = await dorm_db.all(pg.select(Task).order_by(Task.task_id.asc()))
+    tasks = await dorm_db.all(pgd.select(Task).order_by(Task.task_id.asc()))
     assert [type(t) for t in tasks] == [CleaningTask, MaintenanceTask]
     assert clean.task_kind_type_id is TaskKind.CLEANING
     assert maint.task_kind_type_id is TaskKind.MAINTENANCE
@@ -134,7 +134,7 @@ async def test_live_sti_variants_composite_fk_self_fk_and_nested_overrides(
     quote = await make_factory(StayQuote)(
         dorm_db, dormitory=dorm, rate_plan={"name": "Summer 2026"}, nightly_price=Decimal("210.00")
     )
-    plan = await dorm_db.one(pg.select(RatePlan))
+    plan = await dorm_db.one(pgd.select(RatePlan))
     assert_matches(
         quote,
         dormitory_id=dorm.dormitory_id,
@@ -159,7 +159,7 @@ async def test_live_create_many_unique_counters_and_custom_factories(dorm_db: Te
     rooms = await room_f.create_many(dorm_db, 10, dormitory={"code": "OPO"})
     assert len(rooms) == 10
     assert [r.number for r in rooms[:3]] == ["101", "102", "103"]
-    dorms = await dorm_db.all(pg.select(Dormitory))
+    dorms = await dorm_db.all(pgd.select(Dormitory))
     assert len(dorms) == 1
     assert dorms[0].code == "OPO"
     assert dorms[0].country == "PT"
@@ -173,10 +173,10 @@ async def test_live_create_many_unique_counters_and_custom_factories(dorm_db: Te
     # 1:1 unique FK (Bath -> RoomFixture): 3 Baths create 3 RoomFixtures sharing 1 Room.
     baths = await make_factory(Bath).create_many(dorm_db, 3, use=rooms[0])
     assert len(baths) == 3
-    assert len(await dorm_db.all(pg.select(RoomFixture))) == 3
+    assert len(await dorm_db.all(pgd.select(RoomFixture))) == 3
 
     # All-FK Unique(booking_id, guest_id) on BookingGuest: 3 distinct Guests attached to 1 Booking.
-    booking = await dorm_db.one(pg.select(Booking))
+    booking = await dorm_db.one(pgd.select(Booking))
     bgs = await make_factory(BookingGuest).create_many(dorm_db, 3, booking=booking)
     assert len(bgs) == 3
     assert len({bg.guest_id for bg in bgs}) == 3
@@ -234,5 +234,5 @@ async def test_live_full_scalar_matrix_and_sti_root_fk(pg_db: TestDB) -> None:
 
     await pg_db.create_all(*ACT2_TABLES, PaymentNote)
     note = await make_factory(PaymentNote)(pg_db, body="Verified card receipt")
-    fetched = await pg_db.one(pg.select(Payment).where(Payment.payment_id == note.payment_id))
+    fetched = await pg_db.one(pgd.select(Payment).where(Payment.payment_id == note.payment_id))
     assert isinstance(fetched, CardPayment)

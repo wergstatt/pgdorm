@@ -4,17 +4,17 @@ import asyncio
 from datetime import date, timedelta
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import ACT2_TABLES, DATABASE_URL, Booking, Charge, ChargeKind, Dormitory, Guest
 
 SCHEMA = "ex_analytics_revenue_report"
 
 
-async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[Guest]) -> None:
+async def seed_multi_city_folios(pool: pgd.Pool, lisbon: Dormitory, guests: list[Guest]) -> None:
     # Seed a second dormitory in Porto plus paired bookings and itemized charges across both cities.
     porto = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="OPO",
@@ -28,26 +28,26 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
         .returning(Dormitory)
     )
     b_lis, b_opo = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Booking,
             [
                 Booking(
                     dormitory_id=lisbon.dormitory_id,
                     primary_guest_id=guests[0].guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                    stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
                     reference_code="REV-LIS-1",
                 ),
                 Booking(
                     dormitory_id=porto.dormitory_id,
                     primary_guest_id=guests[2].guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
+                    stay=pgd.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
                     reference_code="REV-OPO-1",
                 ),
             ],
         ).returning(Booking)
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Charge,
             [
                 Charge(
@@ -83,30 +83,30 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
     )
 
 
-async def run_revenue_reports(pool: pg.Pool) -> None:
+async def run_revenue_reports(pool: pgd.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
-    is_total = pg.grouping(Dormitory.city).alias("is_total")
+    is_total = pgd.grouping(Dormitory.city).alias("is_total")
     peanut_rev = (
-        pg.sum(Charge.amount)
+        pgd.sum(Charge.amount)
         .filter(Charge.charge_kind_type_id == ChargeKind.PEANUT_BAR)
         .alias("peanut_rev")
     )
     rollup_q = (
-        pg.select(Charge)
+        pgd.select(Charge)
         .join(Booking, require_using=True)
         .join(Dormitory, require_using=True)
         .columns(
             Dormitory.city,
             is_total,
-            pg.sum(Charge.amount).alias("gross"),
+            pgd.sum(Charge.amount).alias("gross"),
             peanut_rev,
         )
-        .group_by(pg.rollup(Dormitory.city))
+        .group_by(pgd.rollup(Dormitory.city))
         .order_by(is_total.asc(), Dormitory.city.asc(nulls_last=True))
     )
     # 2. Window functions + running frame + CASE + typed CTE filter (`rn = 1`) for top charge/city.
     rn = (
-        pg.row_number()
+        pgd.row_number()
         .over(
             partition_by=Dormitory.city,
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
@@ -114,31 +114,31 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .alias("rn")
     )
     running_city = (
-        pg.sum(Charge.amount)
+        pgd.sum(Charge.amount)
         .over(
             partition_by=Dormitory.city,
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
-            frame=pg.rows_between(
-                pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW
+            frame=pgd.rows_between(
+                pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pgd.enums.FrameBoundKind.CURRENT_ROW
             ),
         )
         .alias("running")
     )
-    bucket = pg.case(
+    bucket = pgd.case(
         (Charge.amount >= Decimal("200.00"), "mammoth_ticket"),
         else_="regular_ticket",
     ).alias("bucket")
 
-    ranked_charges = pg.cte(
+    ranked_charges = pgd.cte(
         "ranked_charges",
-        pg.select(Charge)
+        pgd.select(Charge)
         .join(Booking, require_using=True)
         .join(Dormitory, require_using=True)
         .columns(Dormitory.city, Charge.description, Charge.amount, bucket, rn, running_city),
     )
-    top_q = pg.with_(
+    top_q = pgd.with_(
         ranked_charges,
-        query=pg.select(ranked_charges)
+        query=pgd.select(ranked_charges)
         .columns(
             ranked_charges[Dormitory.city],
             ranked_charges[Charge.description],
@@ -151,35 +151,35 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .order_by(ranked_charges[Dormitory.city].asc()),
     )
     # 3. Scalar subquery finds charges strictly above portfolio average in the same 1-RTT pipeline.
-    avg_charge = pg.subquery(pg.select(Charge).columns(pg.avg(Charge.amount)))
+    avg_charge = pgd.subquery(pgd.select(Charge).columns(pgd.avg(Charge.amount)))
     above_avg_q = (
-        pg.select(Charge)
+        pgd.select(Charge)
         .columns(Charge.description, Charge.amount)
         .where(Charge.amount > avg_charge)
         .order_by(Charge.amount.desc())
     )
     # 4. Distribution ranks (percent_rank/cume_dist), RANGE BETWEEN INTERVAL, and // floor division.
-    stay_start = pg.func("lower", Booking.stay, returns=date)
+    stay_start = pgd.func("lower", Booking.stay, returns=date)
     rolling_2d = (
-        pg.sum(Charge.amount)
+        pgd.sum(Charge.amount)
         .over(
             order_by=stay_start.asc(),
-            frame=pg.range_between(
-                (timedelta(days=1), pg.enums.FrameOffsetDir.PRECEDING),
-                pg.enums.FrameBoundKind.CURRENT_ROW,
+            frame=pgd.range_between(
+                (timedelta(days=1), pgd.enums.FrameOffsetDir.PRECEDING),
+                pgd.enums.FrameBoundKind.CURRENT_ROW,
             ),
         )
         .alias("rolling_2d")
     )
     dist_q = (
-        pg.select(Charge)
+        pgd.select(Charge)
         .join(Booking, require_using=True)
         .columns(
             Charge.description,
             Charge.amount,
             (Charge.amount // Decimal(100)).alias("vouchers"),
-            pg.percent_rank().over(order_by=Charge.amount.asc()).alias("pct_rank"),
-            pg.cume_dist().over(order_by=Charge.amount.asc()).alias("cume"),
+            pgd.percent_rank().over(order_by=Charge.amount.asc()).alias("pct_rank"),
+            pgd.cume_dist().over(order_by=Charge.amount.asc()).alias("cume"),
             rolling_2d,
         )
         .order_by(Charge.amount.asc(), Charge.charge_id.asc())
@@ -226,18 +226,18 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         # =>   Mammoth loft: EUR 440.00 v=4 pr=1.00 cd=1.00 roll2d=930.00
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     lisbon, _, guests = await seed_lisbon_dorm(pool)
     await seed_multi_city_folios(pool, lisbon, guests)
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await run_revenue_reports(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

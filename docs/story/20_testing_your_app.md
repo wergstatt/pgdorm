@@ -23,8 +23,8 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 
 1. **Static SQL shape & tags:** assert `= ANY($1)` and trailing `/* op:... */` comments via `pool.compile(...)` with zero DB cost,
 2. **Hard RTT budgets:** assert `tr.rtts == 1` across a 3-query pipeline with `pool.trace()`,
-3. **Planner index proofs:** assert `plan.assert_no_seq_scan()` and `plan.assert_uses_index("idx_guest_directory")` via `pool.explain(..., pg.ExplainOptions(disable_seqscan=True))`,
-4. **Always-fresh ERDs:** generate deterministic pure-Rust SVG diagrams straight from your Python tables with `pg.to_svg_erd(...)`,
+3. **Planner index proofs:** assert `plan.assert_no_seq_scan()` and `plan.assert_uses_index("idx_guest_directory")` via `pool.explain(..., pgd.ExplainOptions(disable_seqscan=True))`,
+4. **Always-fresh ERDs:** generate deterministic pure-Rust SVG diagrams straight from your Python tables with `pgd.to_svg_erd(...)`,
 5. **Structural SQL AST branch coverage:** prove every SQL `WHERE`, `CASE`, `JOIN`, `ON CONFLICT`, and `MERGE` branch actually executed in PostgreSQL via `pytest --pgdorm-sql-cov` and `sql_coverage()` (see the [SQL Branch Coverage Guide](../guide/sql-branch-coverage.md)).
 
 > [!WARNING]
@@ -38,7 +38,7 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 
 Instead of mocking PostgreSQL or rolling back giant outer transactions (which breaks `COMMIT` visibility, `LISTEN/NOTIFY`, and multi-connection pools), every test runs in its own isolated `t_<hex>` schema inside a single shared PostgreSQL container.
 
-With `uv add --dev 'pgdorm[testing]'`, the fastest setup is the **3-line `make_db_fixtures(SCHEMA)` shortcut** in `tests/conftest.py` (`from pgdorm.testing import make_db_fixtures` + `globals().update(make_db_fixtures(SCHEMA))`), which wires xdist-safe `pg_dsn`, session-scoped `pg_template`, and isolated per-test `db` fixtures straight from your `SCHEMA = pg.Registry(...)` manifest:
+With `uv add --dev 'pgdorm[testing]'`, the fastest setup is the **3-line `make_db_fixtures(SCHEMA)` shortcut** in `tests/conftest.py` (`from pgdorm.testing import make_db_fixtures` + `globals().update(make_db_fixtures(SCHEMA))`), which wires xdist-safe `pg_dsn`, session-scoped `pg_template`, and isolated per-test `db` fixtures straight from your `SCHEMA = pgd.Registry(...)` manifest:
 
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#conftest_three_liner title="tests/conftest.py (3-line shortcut)" -->
 ```python title="tests/conftest.py (3-line shortcut)"
@@ -60,15 +60,15 @@ def example_pg_dsn() -> Iterator[str]:
 @pytest.fixture
 async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
     schema = f"t_{uuid4().hex[:12]}"
-    async with await pg.Pool.connect(example_pg_dsn) as admin:
+    async with await pgd.Pool.connect(example_pg_dsn) as admin:
         await admin.create_schema(schema)
     try:
-        async with await pg.Pool.connect(example_pg_dsn, search_path=schema) as pool:
+        async with await pgd.Pool.connect(example_pg_dsn, search_path=schema) as pool:
             test_db = TestDB(pool, schema=schema)
             await test_db.create_all(*LIB_REGISTRY.tables)
             yield test_db
     finally:
-        async with await pg.Pool.connect(example_pg_dsn) as admin:
+        async with await pgd.Pool.connect(example_pg_dsn) as admin:
             await admin.drop_schema(schema, cascade=True)
 ```
 <!-- /dorm:test-code -->
@@ -77,10 +77,10 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 
 <!-- dorm:code testing_your_app#verify_app_invariants -->
 ```python title="examples/testing_your_app.py · verify_app_invariants" hl_lines="13 32 52 53 54 60"
-async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
+async def verify_app_invariants(pool: pgd.Pool, dorm_id: int) -> None:
     # 1. Static SQL shape & pg_stat_statements operation tag check (no DB needed).
     lookup_q = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .where(Guest.email.in_any(["jumbo@savanna.org", "bram@tundra.org"]))
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .tag("desk.lookup_herd")
@@ -94,8 +94,8 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     # 2. Enforce strict 1-RTT budgets in CI with pool.trace() + structural SQL branch coverage.
     with sql_coverage() as cov:
         async with pool.trace() as tr, pool.pipeline() as pipe:
-            h_dorm = pipe.add(pg.select(Dormitory).where(Dormitory.dormitory_id == dorm_id))
-            h_rooms = pipe.add(pg.select(Room).where(Room.dormitory_id == dorm_id))
+            h_dorm = pipe.add(pgd.select(Dormitory).where(Dormitory.dormitory_id == dorm_id))
+            h_rooms = pipe.add(pgd.select(Room).where(Room.dormitory_id == dorm_id))
             h_guests = pipe.add(lookup_q)
     assert tr.rtts == 1
     assert h_dorm.one().code == "LIS"
@@ -112,8 +112,8 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
     # 3. Verify PostgreSQL chooses your index, never spills to disk, and prints a clean plan tree.
     dir_q = (
-        pg.select(Guest)
-        .where(pg.tuple_(Guest.last_name, Guest.guest_id) > ("Kalahari", 0))
+        pgd.select(Guest)
+        .where(pgd.tuple_(Guest.last_name, Guest.guest_id) > ("Kalahari", 0))
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .limit(5)
     )
@@ -121,7 +121,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
     plan = await pool.explain(
-        dir_q, pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True)
+        dir_q, pgd.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True)
     )
     plan.assert_no_seq_scan()
     plan.assert_uses_index(dir_idx)
@@ -133,7 +133,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     # =>        index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '0'::bigint))
 
     # 4. Generate a deterministic pure-Rust SVG ERD straight from your Python models.
-    svg = pg.to_svg_erd(*ACT1_TABLES)
+    svg = pgd.to_svg_erd(*ACT1_TABLES)
     assert svg.startswith("<svg") and "guest" in svg
     print(f"ERD generated from {len(ACT1_TABLES)} tables (valid_svg={svg.startswith('<svg')})")
     # => ERD generated from 7 tables (valid_svg=True)
@@ -144,8 +144,8 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
 - `pool.compile(lookup_q)` compiles the query locally in Rust — proving constant-shape `= ANY($1)` (one prepared statement regardless of list length) and the exact trailing `/* op:desk.lookup_herd */` tag.
 - `async with pool.trace() as tr:` measures the live wire traffic and proves all 3 pipelined statements finished in **1 RTT** (`assert tr.rtts == 1`). If a future refactor accidentally breaks the pipeline into 3 sequential `await`s, CI fails loudly on that exact line.
-- `pool.explain(dir_q, pg.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True))` proves PostgreSQL satisfies the directory query via the composite index with zero sequential scans, zero temporary disk spill (`plan.assert_no_temp_spill()`), and typed runtime timing/buffer metrics (`plan.execution_time_ms`, `plan.shared_hit_blocks`) — while `plan.format_structure()` stays strictly cost- and timing-free for deterministic snapshots.
-- `pg.to_svg_erd(*ACT1_TABLES)` generates a deterministic SVG entity-relationship diagram directly from your models in Rust — zero Graphviz installation needed, and zero stale hand-drawn diagrams.
+- `pool.explain(dir_q, pgd.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True))` proves PostgreSQL satisfies the directory query via the composite index with zero sequential scans, zero temporary disk spill (`plan.assert_no_temp_spill()`), and typed runtime timing/buffer metrics (`plan.execution_time_ms`, `plan.shared_hit_blocks`) — while `plan.format_structure()` stays strictly cost- and timing-free for deterministic snapshots.
+- `pgd.to_svg_erd(*ACT1_TABLES)` generates a deterministic SVG entity-relationship diagram directly from your models in Rust — zero Graphviz installation needed, and zero stale hand-drawn diagrams.
 
 > [!TIP]
 > **🦛 Otis's basement: curated plan snapshots + explicit assertions**
@@ -158,11 +158,11 @@ Beyond live traces and `EXPLAIN` proofs, `pgdorm.testing` ships first-class help
 
 <!-- dorm:code testing_your_app#verify_testing_toolkit -->
 ```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="20 40 58 99 112"
-async def verify_testing_toolkit(pool: pg.Pool) -> None:
+async def verify_testing_toolkit(pool: pgd.Pool) -> None:
     # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
-    assert pg.__version__
+    assert pgd.__version__
     probe_q = (
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .columns(Dormitory.code)
         .where(Dormitory.country == "PT")
         .order_by(Dormitory.code.asc())
@@ -183,7 +183,7 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
     snapshot_ext = make_syrupy_extension()
     sample_snap: SnapshotValue = normalized
     assert isinstance(sample_snap, str)
-    db_fixtures = make_db_fixtures(pg.Registry(*ACT1_TABLES))
+    db_fixtures = make_db_fixtures(pgd.Registry(*ACT1_TABLES))
     assert set(db_fixtures) == {"pg_dsn", "pg_template", "db"}
     container = postgres_container(image=PG19_IMAGE)
     assert container.image == PG19_IMAGE and PG18_IMAGE != PG19_IMAGE
@@ -210,7 +210,7 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
         assert tr.rtts == 1
         assert "guest" in cleared
         assert "species_type" not in cleared
-        assert await db.all(pg.select(Guest)) == []
+        assert await db.all(pgd.select(Guest)) == []
         print(
             f"template clone reset: {len(cleared)} tables cleared in {tr.rtts} RTT "
             f"(template_ready={tpl.name is not None})"
@@ -263,12 +263,12 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
         assert_matches(created_region, {"code": "EU", "name": "Europe"})
         vet: VetReport = await vet_plans(
             iso,
-            [pg.select(Region).where(Region.code == "EU")],
-            policy=pg.ExplainPolicy(forbid_seq_scan=True),
-            options=pg.ExplainOptions(disable_seqscan=True),
+            [pgd.select(Region).where(Region.code == "EU")],
+            policy=pgd.ExplainPolicy(forbid_seq_scan=True),
+            options=pgd.ExplainOptions(disable_seqscan=True),
         )
         assert vet.ok and all(isinstance(v, VetViolation) for v in vet.violations)
-        print(f"isolated_db rows={len(await iso.all(pg.select(Region)))}")
+        print(f"isolated_db rows={len(await iso.all(pgd.select(Region)))}")
         # => isolated_db rows=1
 ```
 <!-- /dorm:code -->
@@ -416,7 +416,7 @@ FROM desk.guest;
 > - [x] Verified `= ANY($1)` and `/* op:... */` tags statically with `pool.compile()`
 > - [x] Enforced a 1-RTT pipeline budget with `pool.trace()`
 > - [x] Proved index usage and ruled out sequential scans with `pool.explain()`
-> - [x] Generated a deterministic SVG schema diagram in pure Rust with `pg.to_svg_erd()`
+> - [x] Generated a deterministic SVG schema diagram in pure Rust with `pgd.to_svg_erd()`
 > - [x] Measured structural SQL AST branch coverage directly in PostgreSQL with `pytest --pgdorm-sql-cov` and `sql_coverage()` ([SQL Branch Coverage Guide](../guide/sql-branch-coverage.md))
 
 > [!TIP]

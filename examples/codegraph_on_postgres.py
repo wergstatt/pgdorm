@@ -6,7 +6,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.codegraph import (
     CODEGRAPH_REGISTRY,
     CODEGRAPH_SCHEMA,
@@ -36,33 +36,33 @@ def compute_score(points: int) -> int: ...
 """
 
 _MODELS_PY = """\
-import pgdorm as pg
+import pgdorm as pgd
 
 
-class Guest(pg.Table):
-    guest_id: pg.Col[int] = pg.pk()
-    peanut_points: pg.Col[int] = pg.col()
+class Guest(pgd.Table):
+    guest_id: pgd.Col[int] = pgd.pk()
+    peanut_points: pgd.Col[int] = pgd.col()
 """
 
 _SERVICE_PY = """\
-import pgdorm as pg
+import pgdorm as pgd
 from myapp._core import compute_score
 from myapp.models import Guest
 
 
-async def rank_guests(pool: pg.Pool) -> list[int]:
-    rows = await pool.all(pg.select(Guest).columns(Guest.peanut_points))
+async def rank_guests(pool: pgd.Pool) -> list[int]:
+    rows = await pool.all(pgd.select(Guest).columns(Guest.peanut_points))
     return [compute_score(r[0]) for r in rows]
 """
 
 _SERVICE_MODIFIED_PY = """\
-import pgdorm as pg
+import pgdorm as pgd
 from myapp._core import compute_score
 from myapp.models import Guest
 
 
-async def rank_guests(pool: pg.Pool) -> list[int]:
-    rows = await pool.all(pg.select(Guest).columns(Guest.peanut_points))
+async def rank_guests(pool: pgd.Pool) -> list[int]:
+    rows = await pool.all(pgd.select(Guest).columns(Guest.peanut_points))
     return [compute_score(r[0]) + 1 for r in rows]
 """
 
@@ -87,7 +87,7 @@ def _write_mini_repo(root: Path) -> None:
         path.write_text(content, encoding="utf-8")
 
 
-async def bootstrap_codegraph(pool: pg.Pool) -> None:
+async def bootstrap_codegraph(pool: pgd.Pool) -> None:
     # Create the disposable `cg` schema cleanly alongside application migrations (no ledger edits).
     await init_codegraph(pool, reset=True)
     table_names = sorted(t.__pg_table__ for t in CODEGRAPH_REGISTRY.tables)
@@ -95,8 +95,8 @@ async def bootstrap_codegraph(pool: pg.Pool) -> None:
     # => schema=cg tables=10
 
 
-async def index_main_workspace(pool: pg.Pool, repo_root: Path) -> None:
-    # Extract Rust, PyO3 stub, Python `pg.Table`, and Markdown docs into `workspace="main"`.
+async def index_main_workspace(pool: pgd.Pool, repo_root: Path) -> None:
+    # Extract Rust, PyO3 stub, Python `pgd.Table`, and Markdown docs into `workspace="main"`.
     extraction = extract_repository(repo_root)
     stats = await sync_extraction(
         pool,
@@ -106,7 +106,7 @@ async def index_main_workspace(pool: pg.Pool, repo_root: Path) -> None:
         result=extraction,
     )
     edge_rows = await pool.all(
-        pg.select(SymbolEdge)
+        pgd.select(SymbolEdge)
         .columns(SymbolEdge.edge_kind_type_id)
         .join(CodeWorkspace)
         .join(CodeRepo)
@@ -125,7 +125,7 @@ async def index_main_workspace(pool: pg.Pool, repo_root: Path) -> None:
     # => cross-layer: ffi=1 reads_table=1 documents=0
 
 
-async def apply_cow_overlay(pool: pg.Pool, repo_root: Path) -> None:
+async def apply_cow_overlay(pool: pgd.Pool, repo_root: Path) -> None:
     # Mutate 1 file and delete 1 doc; Copy-on-Write stores only the dirty/tombstoned deltas.
     (repo_root / "python/myapp/service.py").write_text(_SERVICE_MODIFIED_PY, encoding="utf-8")
     (repo_root / "docs/guide/scoring.md").unlink()
@@ -144,11 +144,11 @@ async def apply_cow_overlay(pool: pg.Pool, repo_root: Path) -> None:
     # => overlay: upserted=1 tombstoned=1 unchanged=3
 
 
-async def inspect_workspace_isolation(pool: pg.Pool) -> None:
+async def inspect_workspace_isolation(pool: pgd.Pool) -> None:
     # Query `cg.graph_file` in 1 RTT: `main` stays intact, `feature-branch` stores only deltas.
     async with pool.trace() as tr:
         rows = await pool.all(
-            pg.select(GraphFile)
+            pgd.select(GraphFile)
             .columns(CodeWorkspace.name, GraphFile.file_path, GraphFile.is_tombstone)
             .join(CodeWorkspace)
             .join(CodeRepo)
@@ -167,10 +167,10 @@ async def inspect_workspace_isolation(pool: pg.Pool) -> None:
     # => rtts=1 main_files=5 overlay_deltas=2 effective_live=4
 
 
-async def query_table_callers(pool: pg.Pool) -> None:
+async def query_table_callers(pool: pgd.Pool) -> None:
     # Find every symbol that queries `Guest` or binds to Rust via typed `pgdorm` joins in 1 RTT.
     rows = await pool.all(
-        pg.select(SymbolEdge)
+        pgd.select(SymbolEdge)
         .columns(
             SymbolEdge.edge_kind_type_id,
             SymbolNode.qualified_name,
@@ -200,14 +200,14 @@ async def query_table_callers(pool: pg.Pool) -> None:
         # => READS_TABLE: python.myapp.service.rank_guests -> py:myapp.models.Guest
 
 
-async def setup(pool: pg.Pool) -> Path:
+async def setup(pool: pgd.Pool) -> Path:
     await pool.drop_schema(CODEGRAPH_SCHEMA, if_exists=True, cascade=True)
     repo_root = Path(tempfile.mkdtemp(prefix="pgdorm_cg_example_"))
     _write_mini_repo(repo_root)
     return repo_root
 
 
-async def run(pool: pg.Pool, repo_root: Path) -> None:
+async def run(pool: pgd.Pool, repo_root: Path) -> None:
     try:
         await bootstrap_codegraph(pool)
         await index_main_workspace(pool, repo_root)
@@ -219,7 +219,7 @@ async def run(pool: pg.Pool, repo_root: Path) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL)
+    pool = await pgd.Pool.connect(DATABASE_URL)
     try:
         repo_root = await setup(pool)
         await run(pool, repo_root)

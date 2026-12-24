@@ -4,8 +4,8 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from _seed import seed_lisbon_dorm
 from pgdorm.query import WithQuery
 from pgdorm.testing import SqlCoverageConfig, sql_coverage
@@ -27,7 +27,7 @@ from schema import (
 
 SCHEMA = "ex_cookbook_probing_complex_and_migration_sql"
 
-RECIPE_TABLES: tuple[pg.AnyTable, ...] = (
+RECIPE_TABLES: tuple[pgd.AnyTable, ...] = (
     *ACT1_TABLES,
     BookingStatusType,
     BookingChannelType,
@@ -37,43 +37,43 @@ RECIPE_TABLES: tuple[pg.AnyTable, ...] = (
 
 def _build_occupancy_health_query(min_rooms: int) -> WithQuery[tuple[str, int, int, str]]:
     confirmed_stays = (
-        pg.count()
+        pgd.count()
         .filter(Booking.booking_status_type_id == BookingStatus.CONFIRMED)
         .alias("confirmed_stays")
     )
-    dorm_stays = pg.cte(
+    dorm_stays = pgd.cte(
         "dorm_stays",
-        pg.select(Booking)
+        pgd.select(Booking)
         .columns(
             Booking.dormitory_id,
-            pg.count().alias("total_stays"),
+            pgd.count().alias("total_stays"),
             confirmed_stays,
         )
         .where(Booking.reference_code != "BK-VOID")
         .group_by(Booking.dormitory_id),
     )
-    room_total = pg.count(Room.room_id)
+    room_total = pgd.count(Room.room_id)
     confirmed_col = dorm_stays[confirmed_stays]
-    scale_tier = pg.case(
-        (room_total >= 4, pg.lit("hub")),
-        (room_total >= 1, pg.lit("boutique")),
-        else_=pg.lit("planned"),
+    scale_tier = pgd.case(
+        (room_total >= 4, pgd.lit("hub")),
+        (room_total >= 1, pgd.lit("boutique")),
+        else_=pgd.lit("planned"),
     )
-    return pg.with_(
+    return pgd.with_(
         dorm_stays,
         query=(
-            pg.select(Dormitory)
+            pgd.select(Dormitory)
             .left_join(Room)
             .join_cte(
                 dorm_stays,
                 Dormitory.dormitory_id,
                 dorm_stays[Booking.dormitory_id],
-                kind=pg.enums.JoinKind.LEFT,
+                kind=pgd.enums.JoinKind.LEFT,
             )
             .columns(
                 Dormitory.code,
                 room_total,
-                pg.coalesce(confirmed_col, pg.lit(0)),
+                pgd.coalesce(confirmed_col, pgd.lit(0)),
                 scale_tier,
             )
             .where(Dormitory.country.in_any(["PT", "ES"]))
@@ -85,7 +85,7 @@ def _build_occupancy_health_query(min_rooms: int) -> WithQuery[tuple[str, int, i
     )
 
 
-async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
+async def probe_cte_aggregates_and_having(pool: pgd.Pool) -> None:
     # Measure an elaborate CTE + LEFT JOIN + FILTER + HAVING + CASE query before and after seeding.
     with sql_coverage() as sparse_cov:
         sparse_rows = await pool.all(_build_occupancy_health_query(0))
@@ -98,11 +98,11 @@ async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
 
     # Add an empty planned dorm (OPO), a 1-room boutique dorm (MAD), and a non-Iberian dorm (PAR).
     (guest_id,) = await pool.one(
-        pg.select(Guest).columns(Guest.guest_id).where(Guest.email == "jumbo@savanna.org")
+        pgd.select(Guest).columns(Guest.guest_id).where(Guest.email == "jumbo@savanna.org")
     )
     async with pool.transaction() as tx:
         added_dorms = await tx.all(
-            pg.insert_many(
+            pgd.insert_many(
                 Dormitory,
                 [
                     Dormitory(
@@ -137,7 +137,7 @@ async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
         )
         mad_dorm = next(d for d in added_dorms if d.code == "MAD")
         await tx.execute(
-            pg.insert(Room).values(
+            pgd.insert(Room).values(
                 Room(
                     dormitory_id=mad_dorm.dormitory_id,
                     number="101",
@@ -149,7 +149,7 @@ async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
             )
         )
         await tx.execute(
-            pg.insert_many(
+            pgd.insert_many(
                 Booking,
                 [
                     Booking(
@@ -157,7 +157,7 @@ async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
                         primary_guest_id=guest_id,
                         booking_status_type_id=BookingStatus.CANCELLED,
                         booking_channel_type_id=BookingChannel.DIRECT,
-                        stay=pg.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 3)),
+                        stay=pgd.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 3)),
                         reference_code="BK-MAD-CANCEL",
                     ),
                     Booking(
@@ -165,7 +165,7 @@ async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
                         primary_guest_id=guest_id,
                         booking_status_type_id=BookingStatus.CONFIRMED,
                         booking_channel_type_id=BookingChannel.DIRECT,
-                        stay=pg.Range(lower=date(2026, 8, 4), upper=date(2026, 8, 6)),
+                        stay=pgd.Range(lower=date(2026, 8, 4), upper=date(2026, 8, 6)),
                         reference_code="BK-VOID",
                     ),
                 ],
@@ -185,7 +185,7 @@ async def probe_cte_aggregates_and_having(pool: pg.Pool) -> None:
     # => full seed: rows=3 hubs=['LIS'] branches=19/19 (100.0%)
 
 
-async def probe_pipelined_merge_arms(pool: pg.Pool) -> None:
+async def probe_pipelined_merge_arms(pool: pgd.Pool) -> None:
     # Prove all MERGE arms (matched-update TRUE, matched-update FALSE, not-matched INSERT) in 1 RTT.
     feed_rows = [
         StageGuestFeed(
@@ -214,14 +214,14 @@ async def probe_pipelined_merge_arms(pool: pg.Pool) -> None:
         ),
     ]
     merge_q = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(
-            peanut_points=pg.greatest(Guest.peanut_points, StageGuestFeed.peanut_points),
+            peanut_points=pgd.greatest(Guest.peanut_points, StageGuestFeed.peanut_points),
         )
         .when_not_matched_insert(by_name=True)
-        .returning(pg.merge_action(), Guest.email)
+        .returning(pgd.merge_action(), Guest.email)
         .tag("cookbook.merge_loyalty_feed")
     )
 
@@ -241,22 +241,22 @@ async def probe_pipelined_merge_arms(pool: pg.Pool) -> None:
     # => merge (1 RTT): rows=3 branches=4/4 (100.0%)
 
 
-async def probe_migration_framework_internals(pool: pg.Pool) -> None:
+async def probe_migration_framework_internals(pool: pgd.Pool) -> None:
     # Point sql_coverage at pgdorm.migrate across baseline, forward upgrade, and drift check.
-    m1 = pgm.Migration(version="20260901_000001", title="baseline_desk", ops=())
-    m2 = pgm.Migration(
+    m1 = pgdm.Migration(version="20260901_000001", title="baseline_desk", ops=())
+    m2 = pgdm.Migration(
         version="20260902_000002",
         title="add_booking_audit_note",
         ops=(
-            pgm.AddColumn(
+            pgdm.AddColumn(
                 table="booking",
-                column=pgm.ColumnSnapshot(name="audit_note", pg_type="TEXT", nullable=True),
+                column=pgdm.ColumnSnapshot(name="audit_note", pg_type="TEXT", nullable=True),
             ),
         ),
     )
 
     with sql_coverage(SqlCoverageConfig(sources=("pgdorm.migrate",))) as mig_cov:
-        await pgm.baseline_schema(
+        await pgdm.baseline_schema(
             pool,
             RECIPE_TABLES,
             schema="desk",
@@ -264,13 +264,13 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
             title="baseline_desk",
             as_of=m1,
         )
-        applied = await pgm.upgrade_schema(
+        applied = await pgdm.upgrade_schema(
             pool,
             (m1, m2),
             schema="desk",
-            policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops")),
+            policy=pgdm.MigrationPolicy(schemas=("core", "desk", "ops")),
         )
-        drift = await pgm.check_drift(pool, tables=RECIPE_TABLES, schema="desk")
+        drift = await pgdm.check_drift(pool, tables=RECIPE_TABLES, schema="desk")
 
     report = mig_cov.report()
     assert report.probe_error_queries == ()
@@ -283,43 +283,43 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
     # => pgdorm.migrate: queries=25 branches=102/131 (77.9%) applied=1 drift_in_sync=True
 
 
-async def setup(pool: pg.Pool) -> None:
-    await pgm.ensure_pgdorm_schema(pool)
+async def setup(pool: pgd.Pool) -> None:
+    await pgdm.ensure_pgdorm_schema(pool)
     await pool.create_all(*RECIPE_TABLES)
     lisbon, _, guests = await seed_lisbon_dorm(pool)
     await pool.execute(
-        pg.update(Guest).set(peanut_points=100).where(Guest.guest_id == guests[0].guest_id)
+        pgd.update(Guest).set(peanut_points=100).where(Guest.guest_id == guests[0].guest_id)
     )
     await pool.execute(
-        pg.insert(Booking).values(
+        pgd.insert(Booking).values(
             Booking(
                 dormitory_id=lisbon.dormitory_id,
                 primary_guest_id=guests[0].guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
                 booking_channel_type_id=BookingChannel.DIRECT,
-                stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
                 reference_code="BK-LIS-1",
             )
         )
     )
     await pool.create_schema("peer_ledger_seed", if_not_exists=True)
-    await pgm.baseline_schema(
+    await pgdm.baseline_schema(
         pool,
         (),
         schema="peer_ledger_seed",
         title="peer_seed",
-        as_of=pgm.Migration(version="20260101_000000", title="peer_seed", ops=()),
+        as_of=pgdm.Migration(version="20260101_000000", title="peer_seed", ops=()),
     )
 
 
-async def run(pool: pg.Pool, _: None = None) -> None:
+async def run(pool: pgd.Pool, _: None = None) -> None:
     await probe_cte_aggregates_and_having(pool)
     await probe_pipelined_merge_arms(pool)
     await probe_migration_framework_internals(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

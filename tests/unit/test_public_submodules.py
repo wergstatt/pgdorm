@@ -1,7 +1,7 @@
 from typing import assert_type
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.typing as pgt
 from pgdorm import model, query, runtime
 from tests.test_support.dorm import Region
@@ -21,9 +21,9 @@ def test_public_submodule_imports_and_typing_facade() -> None:
     assert not isinstance(ret, query.ReadQuery)
 
     # Migration symbols live under `pgdorm.migrate`, not root `pgdorm`.
-    assert not hasattr(pg, "Migration")
-    assert not hasattr(pg, "PgClass")
-    assert hasattr(pgm, "Migration")
+    assert not hasattr(pgd, "Migration")
+    assert not hasattr(pgd, "PgClass")
+    assert hasattr(pgdm, "Migration")
     assert hasattr(runtime, "Pool")
     assert pgt.Pool is runtime.Pool
     assert pgt.Table is model.Table

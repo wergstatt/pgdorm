@@ -1,19 +1,19 @@
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query._internal import compile_statement, hydration_target
 from tests.test_support.dorm import DoorEvent, Guest
 
 
 def test_insert_from_select_variants_and_validations() -> None:
     src = (
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .columns(DoorEvent.badge_code, DoorEvent.badge_code, DoorEvent.badge_code)
         .where(DoorEvent.door_event_id > 0)
     )
 
     # Default columns skip identity and generated columns
-    q_def = pg.compile(pg.insert(Guest).from_select(src))
+    q_def = pgd.compile(pgd.insert(Guest).from_select(src))
     assert q_def.sql.startswith("INSERT INTO desk.guest (")
     assert "guest_id" not in q_def.sql.splitlines()[0]
     assert "full_name" not in q_def.sql.splitlines()[0]
@@ -21,7 +21,7 @@ def test_insert_from_select_variants_and_validations() -> None:
 
     # Explicit columns + ON CONFLICT DO UPDATE (by_name & explicit where) + RETURNING + tag
     stmt_upsert = (
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .from_select(src, columns=[Guest.email, Guest.first_name, Guest.last_name])
         .on_conflict_do_update(
             Guest.email,
@@ -31,7 +31,7 @@ def test_insert_from_select_variants_and_validations() -> None:
         .returning(Guest)
         .tag("target.sync")
     )
-    q_up = pg.compile(stmt_upsert)
+    q_up = pgd.compile(stmt_upsert)
     assert "ON CONFLICT (email) DO UPDATE SET" in q_up.sql
     assert "WHERE guest.peanut_points < $2" in q_up.sql
     assert "RETURNING " in q_up.sql
@@ -40,25 +40,25 @@ def test_insert_from_select_variants_and_validations() -> None:
     assert hydration_target(stmt_upsert) is Guest
 
     # SetOp and WithQuery sources
-    set_src = pg.union_all(src, src)
-    q_set = pg.compile(pg.insert(Guest).from_select(set_src).on_conflict_do_nothing())
+    set_src = pgd.union_all(src, src)
+    q_set = pgd.compile(pgd.insert(Guest).from_select(set_src).on_conflict_do_nothing())
     assert "UNION ALL" in q_set.sql
     assert "ON CONFLICT DO NOTHING" in q_set.sql
 
-    c = pg.cte(
+    c = pgd.cte(
         "pending",
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .columns(DoorEvent.badge_code, DoorEvent.room_id, DoorEvent.dormitory_id)
         .where(DoorEvent.door_event_id > 0),
     )
-    with_src = pg.with_(
+    with_src = pgd.with_(
         c,
-        query=pg.select(c).columns(
+        query=pgd.select(c).columns(
             c[DoorEvent.badge_code], c[DoorEvent.room_id], c[DoorEvent.dormitory_id]
         ),
     )
-    q_with = pg.compile(
-        pg.insert(Guest)
+    q_with = pgd.compile(
+        pgd.insert(Guest)
         .from_select(with_src, columns=[Guest.email, Guest.first_name, Guest.last_name])
         .returning(Guest.guest_id)
     )
@@ -66,42 +66,42 @@ def test_insert_from_select_variants_and_validations() -> None:
     assert "RETURNING guest_id" in q_with.sql
 
     # Validation errors
-    with pytest.raises(pg.QueryBuildError, match="Cannot combine"):
-        pg.insert(Guest).values(
+    with pytest.raises(pgd.QueryBuildError, match="Cannot combine"):
+        pgd.insert(Guest).values(
             Guest(email="a@dorm.pt", first_name="A", last_name="B")
         ).from_select(src)
-    with pytest.raises(pg.QueryBuildError, match="at least one column"):
-        pg.insert(Guest).from_select(src, columns=[])
-    with pytest.raises(pg.QueryBuildError, match="does not belong"):
-        pg.insert(Guest).from_select(src, columns=[DoorEvent.badge_code])
-    with pytest.raises(pg.QueryBuildError, match="generated column"):
-        pg.insert(Guest).from_select(src, columns=[Guest.full_name])
-    with pytest.raises(pg.QueryBuildError, match="Duplicate target column"):
-        pg.insert(Guest).from_select(src, columns=[Guest.email, Guest.email])
+    with pytest.raises(pgd.QueryBuildError, match="at least one column"):
+        pgd.insert(Guest).from_select(src, columns=[])
+    with pytest.raises(pgd.QueryBuildError, match="does not belong"):
+        pgd.insert(Guest).from_select(src, columns=[DoorEvent.badge_code])
+    with pytest.raises(pgd.QueryBuildError, match="generated column"):
+        pgd.insert(Guest).from_select(src, columns=[Guest.full_name])
+    with pytest.raises(pgd.QueryBuildError, match="Duplicate target column"):
+        pgd.insert(Guest).from_select(src, columns=[Guest.email, Guest.email])
 
 
 @pytest.mark.negative_guardrail
 def test_insert_from_select_rejects_identity_only_table() -> None:
-    class IdentityOnly(pg.Table, schema="public"):
-        identity_only_id: pg.Col[int] = pg.pk()
+    class IdentityOnly(pgd.Table, schema="public"):
+        identity_only_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pg.QueryBuildError, match="no writable columns"):
-        pg.insert(IdentityOnly).from_select(pg.select(DoorEvent).columns(DoorEvent.door_event_id))
+    with pytest.raises(pgd.QueryBuildError, match="no writable columns"):
+        pgd.insert(IdentityOnly).from_select(pgd.select(DoorEvent).columns(DoorEvent.door_event_id))
 
 
 def test_multi_column_join_cte_and_validation() -> None:
-    counts = pg.cte(
+    counts = pgd.cte(
         "counts",
-        pg.select(DoorEvent)
-        .columns(DoorEvent.badge_code, DoorEvent.room_id, pg.count().alias("n"))
+        pgd.select(DoorEvent)
+        .columns(DoorEvent.badge_code, DoorEvent.room_id, pgd.count().alias("n"))
         .group_by(DoorEvent.badge_code, DoorEvent.room_id),
     )
 
     # Tuple pair form
-    q_tuple = pg.compile(
-        pg.with_(
+    q_tuple = pgd.compile(
+        pgd.with_(
             counts,
-            query=pg.select(DoorEvent).join_cte(
+            query=pgd.select(DoorEvent).join_cte(
                 counts,
                 (DoorEvent.badge_code, DoorEvent.room_id),
                 (counts[DoorEvent.badge_code], "room_id"),
@@ -114,16 +114,16 @@ def test_multi_column_join_cte_and_validation() -> None:
     ) in q_tuple.sql
 
     # Explicit on=[...] form with LEFT JOIN
-    q_on = pg.compile(
-        pg.with_(
+    q_on = pgd.compile(
+        pgd.with_(
             counts,
-            query=pg.select(DoorEvent).join_cte(
+            query=pgd.select(DoorEvent).join_cte(
                 counts,
                 on=[
                     (DoorEvent.badge_code, counts[DoorEvent.badge_code]),
                     (DoorEvent.room_id, "room_id"),
                 ],
-                kind=pg.enums.JoinKind.LEFT,
+                kind=pgd.enums.JoinKind.LEFT,
             ),
         )
     )
@@ -133,105 +133,105 @@ def test_multi_column_join_cte_and_validation() -> None:
     ) in q_on.sql
 
     # Error cases
-    q_src = pg.select(DoorEvent)
-    with pytest.raises(pg.QueryBuildError, match="not both"):
+    q_src = pgd.select(DoorEvent)
+    with pytest.raises(pgd.QueryBuildError, match="not both"):
         q_src.join_cte(  # ty: ignore[no-matching-overload]
             counts,
             DoorEvent.badge_code,
             "badge_code",
             on=[(DoorEvent.badge_code, "badge_code")],
         )
-    with pytest.raises(pg.QueryBuildError, match="at least one column pair"):
-        pg.select(DoorEvent).join_cte(counts, on=[])
+    with pytest.raises(pgd.QueryBuildError, match="at least one column pair"):
+        pgd.select(DoorEvent).join_cte(counts, on=[])
     with pytest.raises(TypeError, match=r"Select\.join_cte\(on=\.\.\.\)"):
-        pg.select(DoorEvent).join_cte(counts, on="bad_str")  # ty: ignore[invalid-argument-type]
+        pgd.select(DoorEvent).join_cte(counts, on="bad_str")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match=r"Select\.join_cte\(on=\.\.\.\)"):
-        pg.select(DoorEvent).join_cte(counts, on=b"bad")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.QueryBuildError, match="requires"):
-        pg.select(DoorEvent).join_cte(counts)  # ty: ignore[no-matching-overload]
-    with pytest.raises(pg.QueryBuildError, match="non-empty and equal"):
-        pg.select(DoorEvent).join_cte(
+        pgd.select(DoorEvent).join_cte(counts, on=b"bad")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.QueryBuildError, match="requires"):
+        pgd.select(DoorEvent).join_cte(counts)  # ty: ignore[no-matching-overload]
+    with pytest.raises(pgd.QueryBuildError, match="non-empty and equal"):
+        pgd.select(DoorEvent).join_cte(
             counts, (DoorEvent.badge_code,), (counts[DoorEvent.badge_code], "room_id")
         )
     with pytest.raises(TypeError, match="Unsupported right join column"):
-        pg.select(DoorEvent).join_cte(counts, DoorEvent.badge_code, "")
+        pgd.select(DoorEvent).join_cte(counts, DoorEvent.badge_code, "")
 
     # Unified join-key conventions: join_cte(on=BoolPredicate), CROSS, and Select.join(cte)
-    q_pred = pg.compile(
-        pg.with_(
+    q_pred = pgd.compile(
+        pgd.with_(
             counts,
-            query=pg.select(DoorEvent).join_cte(
+            query=pgd.select(DoorEvent).join_cte(
                 counts,
                 on=(DoorEvent.badge_code == counts[DoorEvent.badge_code])
                 & (DoorEvent.room_id == counts[DoorEvent.room_id]),
-                kind=pg.enums.JoinKind.LEFT,
+                kind=pgd.enums.JoinKind.LEFT,
             ),
         )
     )
     assert "LEFT JOIN counts ON" in q_pred.sql
     assert "door_event.badge_code = counts.badge_code" in q_pred.sql
 
-    q_cross_cte = pg.compile(
-        pg.with_(
+    q_cross_cte = pgd.compile(
+        pgd.with_(
             counts,
-            query=pg.select(DoorEvent).join_cte(counts, kind=pg.enums.JoinKind.CROSS),
+            query=pgd.select(DoorEvent).join_cte(counts, kind=pgd.enums.JoinKind.CROSS),
         )
     )
     assert "CROSS JOIN counts" in q_cross_cte.sql
 
-    q_join_cte_direct = pg.compile(
-        pg.select(DoorEvent).join(
+    q_join_cte_direct = pgd.compile(
+        pgd.select(DoorEvent).join(
             counts,
             on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
         )
     )
     assert "JOIN counts ON door_event.badge_code = counts.badge_code" in q_join_cte_direct.sql
 
-    q_left_cte_direct = pg.compile(
-        pg.select(DoorEvent).left_join(
+    q_left_cte_direct = pgd.compile(
+        pgd.select(DoorEvent).left_join(
             counts,
             on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
         )
     )
     assert "LEFT JOIN counts ON door_event.badge_code = counts.badge_code" in q_left_cte_direct.sql
 
-    q_cross_direct = pg.compile(pg.select(DoorEvent).join(counts, kind=pg.enums.JoinKind.CROSS))
+    q_cross_direct = pgd.compile(pgd.select(DoorEvent).join(counts, kind=pgd.enums.JoinKind.CROSS))
     assert "CROSS JOIN counts" in q_cross_direct.sql
 
-    u_src = pg.unnest(code=["A", "B"])
-    with pytest.raises(pg.QueryBuildError, match="CROSS JOIN cannot specify on="):
-        pg.select(DoorEvent).join(
-            u_src, kind=pg.enums.JoinKind.CROSS, on=DoorEvent.badge_code == u_src.code
+    u_src = pgd.unnest(code=["A", "B"])
+    with pytest.raises(pgd.QueryBuildError, match="CROSS JOIN cannot specify on="):
+        pgd.select(DoorEvent).join(
+            u_src, kind=pgd.enums.JoinKind.CROSS, on=DoorEvent.badge_code == u_src.code
         )
-    with pytest.raises(pg.QueryBuildError, match="CROSS JOIN cannot specify on="):
-        pg.select(DoorEvent).join(
+    with pytest.raises(pgd.QueryBuildError, match="CROSS JOIN cannot specify on="):
+        pgd.select(DoorEvent).join(
             counts,
-            kind=pg.enums.JoinKind.CROSS,
+            kind=pgd.enums.JoinKind.CROSS,
             on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
         )
-    with pytest.raises(pg.QueryBuildError, match="CROSS JOIN cannot specify"):
-        pg.select(DoorEvent).join_cte(
+    with pytest.raises(pgd.QueryBuildError, match="CROSS JOIN cannot specify"):
+        pgd.select(DoorEvent).join_cte(
             counts,
-            kind=pg.enums.JoinKind.CROSS,
+            kind=pgd.enums.JoinKind.CROSS,
             on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
         )
-    with pytest.raises(pg.QueryBuildError, match="not both"):
-        pg.select(DoorEvent).join_cte(  # ty: ignore[no-matching-overload]
+    with pytest.raises(pgd.QueryBuildError, match="not both"):
+        pgd.select(DoorEvent).join_cte(  # ty: ignore[no-matching-overload]
             counts,
             DoorEvent.badge_code,
             counts[DoorEvent.badge_code],
             on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
         )
-    with pytest.raises(pg.QueryBuildError, match="does not support via= or require_using="):
-        pg.select(DoorEvent).join(counts, via=DoorEvent.room_id)
+    with pytest.raises(pgd.QueryBuildError, match="does not support via= or require_using="):
+        pgd.select(DoorEvent).join(counts, via=DoorEvent.room_id)
     with pytest.raises(TypeError, match="table-less Select"):
-        pg.select_expr(pg.lit(1)).join(counts, kind=pg.enums.JoinKind.CROSS)
+        pgd.select_expr(pgd.lit(1)).join(counts, kind=pgd.enums.JoinKind.CROSS)
     with pytest.raises(TypeError, match="float seconds or timedelta"):
-        pg.select(DoorEvent).timeout(True)
+        pgd.select(DoorEvent).timeout(True)
 
 
 def test_eight_column_select_and_server_json_wrapping() -> None:
-    q8 = pg.select(DoorEvent).columns(
+    q8 = pgd.select(DoorEvent).columns(
         DoorEvent.door_event_id,
         DoorEvent.scanned_at,
         DoorEvent.dormitory_id,
@@ -252,7 +252,7 @@ def test_eight_column_select_and_server_json_wrapping() -> None:
     assert wrapped_one.sql.startswith("SELECT row_to_json(_pgdorm_j)\nFROM (")
 
     # DML without RETURNING fails wrap_server_json
-    del_q = compile_statement(pg.delete(DoorEvent).where(DoorEvent.door_event_id == 0))
+    del_q = compile_statement(pgd.delete(DoorEvent).where(DoorEvent.door_event_id == 0))
     with pytest.raises(ValueError, match="returning"):
         del_q.wrap_server_json(False)
 
@@ -261,16 +261,16 @@ def test_cte_hoist_recursive_direct_and_unnest_all_cols() -> None:
     from tests.test_support.dorm import Dormitory
 
     # Unbound recursive CTE inside explicit with_() hoists it and visits recursive_step.
-    base_q = pg.select(Dormitory).columns(Dormitory.dormitory_id)
-    rec = pg.recursive_cte(
-        "dorm_tree", base_q, lambda self: pg.select(self).columns(self[Dormitory.dormitory_id])
+    base_q = pgd.select(Dormitory).columns(Dormitory.dormitory_id)
+    rec = pgd.recursive_cte(
+        "dorm_tree", base_q, lambda self: pgd.select(self).columns(self[Dormitory.dormitory_id])
     )
-    other = pg.cte("other_dorms", pg.select(Dormitory).columns(Dormitory.dormitory_id))
-    composed = pg.with_(other, query=pg.select(rec).columns(rec[Dormitory.dormitory_id]))
-    sql = pg.compile(composed).sql
+    other = pgd.cte("other_dorms", pgd.select(Dormitory).columns(Dormitory.dormitory_id))
+    composed = pgd.with_(other, query=pgd.select(rec).columns(rec[Dormitory.dormitory_id]))
+    sql = pgd.compile(composed).sql
     assert "dorm_tree" in sql
     assert "other_dorms" in sql
 
     # pg.select(pg.unnest(...)) without .columns(...) projects all unnest columns.
-    u_sql = pg.compile(pg.select(pg.unnest(n=[1, 2]))).sql
+    u_sql = pgd.compile(pgd.select(pgd.unnest(n=[1, 2]))).sql
     assert ".n" in u_sql

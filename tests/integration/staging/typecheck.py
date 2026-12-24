@@ -1,14 +1,14 @@
 from typing import assert_type
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.query import StageOptions
 from tests.test_support.dorm import Guest, Species, StageGuestFeed
 
 
-async def verify_staging_and_merge_types(pool: pg.Pool) -> None:
+async def verify_staging_and_merge_types(pool: pgd.Pool) -> None:
     stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(
@@ -23,10 +23,10 @@ async def verify_staging_and_merge_types(pool: pg.Pool) -> None:
             peanut_points=StageGuestFeed.peanut_points,
         )
         .returning(
-            pg.merge_action(),
+            pgd.merge_action(),
             Guest.email,
-            pg.old(Guest.peanut_points),
-            pg.new(Guest.peanut_points),
+            pgd.old(Guest.peanut_points),
+            pgd.new(Guest.peanut_points),
         )
     )
     assert_type(stmt, pgt.Returning[tuple[str, str, int, int]])

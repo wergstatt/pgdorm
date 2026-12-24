@@ -1,6 +1,6 @@
 from datetime import datetime
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import Col
 from schema._types import Code, Money, SecurityTable, Species
 from schema.core import Dormitory
@@ -9,28 +9,28 @@ from schema.ops import Room
 
 
 class DoorEvent(SecurityTable):
-    door_event_id: Col[int] = pg.pk()
-    scanned_at: Col[datetime] = pg.partition_key()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
-    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
+    door_event_id: Col[int] = pgd.pk()
+    scanned_at: Col[datetime] = pgd.partition_key()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.RESTRICT)
+    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.RESTRICT)
     badge_code: Col[str]
     species_type_id: Col[Species]
     granted: Col[bool]
     weight_kg: Col[float]
     tariff_eur: Col[Money]
-    tags: Col[list[str]] = pg.col(default_factory=list)
+    tags: Col[list[str]] = pgd.col(default_factory=list)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.PartitionBy.range(cls.scanned_at),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.PartitionBy.range(cls.scanned_at),)
 
 
 class SecurityShift(SecurityTable):
     """A security-desk shift; once `closed_at` is set, desk logs should not cite its code."""
 
-    security_shift_id: Col[int] = pg.pk()
-    shift_code: Col[Code] = pg.col(unique=True)
-    closed_at: Col[datetime | None] = pg.col(default=None)
+    security_shift_id: Col[int] = pgd.pk()
+    shift_code: Col[Code] = pgd.col(unique=True)
+    closed_at: Col[datetime | None] = pgd.col(default=None)
 
 
 class SecurityDeskLog(SecurityTable, abstract=True):
@@ -41,24 +41,24 @@ class SecurityDeskLog(SecurityTable, abstract=True):
 
 
 class SecurityAlert(SecurityDeskLog):
-    security_alert_id: Col[int] = pg.pk()
-    wing: Col[Code] = pg.partition_key()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    security_alert_id: Col[int] = pgd.pk()
+    wing: Col[Code] = pgd.partition_key()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
     message: Col[str]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.PartitionBy.list(cls.wing),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.PartitionBy.list(cls.wing),)
 
 
 class KeycardIssue(SecurityDeskLog):
-    keycard_issue_id: Col[int] = pg.pk()
-    guest_id: Col[int] = pg.partition_key(Guest, on_delete=pg.enums.OnDelete.CASCADE)
+    keycard_issue_id: Col[int] = pgd.pk()
+    guest_id: Col[int] = pgd.partition_key(Guest, on_delete=pgd.enums.OnDelete.CASCADE)
     badge_code: Col[str]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.PartitionBy.hash(cls.guest_id),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.PartitionBy.hash(cls.guest_id),)
 
 
 class DoorEventDefault(SecurityTable, read_only=True):

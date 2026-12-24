@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.migrate._catalog import PgNamespace
 from pgdorm.testing import (
     PgContainerInfo,
@@ -53,7 +53,7 @@ async def test_template_database_clones_and_reset_tables_1rtt(pg_info: PgContain
 
     setup_calls = 0
 
-    async def _setup(pool: pg.Pool) -> None:
+    async def _setup(pool: pgd.Pool) -> None:
         nonlocal setup_calls
         setup_calls += 1
         await pool.create_all(Region, SpeciesType, LoyaltyTierType, Guest, GuestReviewArchive)
@@ -73,7 +73,7 @@ async def test_template_database_clones_and_reset_tables_1rtt(pg_info: PgContain
                     loyalty_tier_type_id=LoyaltyTier.GOLD,
                 ),
             )
-            assert len(await db1.all(pg.select(Guest))) == 1
+            assert len(await db1.all(pgd.select(Guest))) == 1
 
             async with db1.trace() as tr:
                 cleared = await reset_tables(
@@ -91,14 +91,14 @@ async def test_template_database_clones_and_reset_tables_1rtt(pg_info: PgContain
             assert "region" in cleared
             assert "species_type" not in cleared
             assert "guest_review_archive" not in cleared
-            assert await db1.all(pg.select(Guest)) == []
-            assert await db1.all(pg.select(Region)) == []
-            assert len(await db1.all(pg.select(SpeciesType))) > 0
+            assert await db1.all(pgd.select(Guest)) == []
+            assert await db1.all(pgd.select(Region)) == []
+            assert len(await db1.all(pgd.select(SpeciesType))) > 0
 
         # Second clone starts completely clean with setup never re-run.
         async with tpl.clone() as db2:
             assert setup_calls == 1
-            assert await db2.all(pg.select(Guest)) == []
+            assert await db2.all(pgd.select(Guest)) == []
 
 
 async def test_isolated_db_and_teardown_connection_leak_warning(pg_info: PgContainerInfo) -> None:
@@ -119,11 +119,11 @@ async def test_isolated_db_and_teardown_connection_leak_warning(pg_info: PgConta
                 peanut_points=10,
             )
         )
-        assert len(await db.all(pg.select(Region))) == 2
+        assert len(await db.all(pgd.select(Region))) == 2
         cleared = await reset_tables(db, *tables)
         assert cleared.index("guest") < cleared.index("region") or "region" in cleared
-        assert await db.all(pg.select(Region)) == []
-        assert await db.all(pg.select(Guest)) == []
+        assert await db.all(pgd.select(Region)) == []
+        assert await db.all(pgd.select(Guest)) == []
 
     # Leaving a transaction checked out on exit emits ResourceWarning.
     async def _exit_with_leaked_tx() -> None:
@@ -136,7 +136,7 @@ async def test_isolated_db_and_teardown_connection_leak_warning(pg_info: PgConta
                 assert db.stats().connections_in_use == 1
         finally:
             if dangling_tx_cm is not None:
-                with contextlib.suppress(RuntimeError, pg.PostgresError):
+                with contextlib.suppress(RuntimeError, pgd.PostgresError):
                     await dangling_tx_cm.__aexit__(RuntimeError, RuntimeError("teardown"), None)
 
     with pytest.warns(ResourceWarning, match=r"connection\(s\) still checked out"):
@@ -155,10 +155,10 @@ async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_c
 
     testing_mod = importlib.import_module("pgdorm.testing")
 
-    async with await pg.Pool.connect(pg_info.dsn, max_size=2) as admin:
+    async with await pgd.Pool.connect(pg_info.dsn, max_size=2) as admin:
         before_dbs = {
             row[0]
-            for row in await admin.all(pg.select(PgDatabase).columns(PgDatabase.datname))
+            for row in await admin.all(pgd.select(PgDatabase).columns(PgDatabase.datname))
             if str(row[0]).startswith("pgdorm_iso_")
         }
         with pytest.raises(ValueError, match="max_size"):
@@ -166,7 +166,7 @@ async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_c
                 pass  # pragma: no cover
         after_dbs = {
             row[0]
-            for row in await admin.all(pg.select(PgDatabase).columns(PgDatabase.datname))
+            for row in await admin.all(pgd.select(PgDatabase).columns(PgDatabase.datname))
             if str(row[0]).startswith("pgdorm_iso_")
         }
         assert after_dbs == before_dbs
@@ -177,7 +177,9 @@ async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_c
         with pytest.raises(ValueError, match="max_size"):
             async with testing_mod._open_isolated_schema(admin, pg_info.dsn, bad_schema, bad_cfg):
                 pass  # pragma: no cover
-        remaining = await admin.all(pg.select(PgNamespace).where(PgNamespace.nspname == bad_schema))
+        remaining = await admin.all(
+            pgd.select(PgNamespace).where(PgNamespace.nspname == bad_schema)
+        )
         assert remaining == []
 
     # Cover both non_zero_rows (populated) and zero_rows (empty) SQL branches on UPDATE + 4 DELETEs.
@@ -230,10 +232,10 @@ async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_c
             cleared_empty = await reset_tables(db, Region, Dormitory, Room, Guest)
         assert set(cleared_populated) == {"region", "dormitory", "room", "guest"}
         assert cleared_populated == cleared_empty
-        assert await db.all(pg.select(Region)) == []
-        assert await db.all(pg.select(Dormitory)) == []
-        assert await db.all(pg.select(Room)) == []
-        assert await db.all(pg.select(Guest)) == []
+        assert await db.all(pgd.select(Region)) == []
+        assert await db.all(pgd.select(Dormitory)) == []
+        assert await db.all(pgd.select(Room)) == []
+        assert await db.all(pgd.select(Guest)) == []
         report = cov.report()
         assert report.probe_error_queries == ()
         assert report.unacknowledged_unprobeable_queries == ()
@@ -250,12 +252,12 @@ async def test_template_setup_error_keep_on_failure_and_strict_leaks(
 
     failed_tpl_name: str | None = None
 
-    async def _boom(_pool: pg.Pool) -> None:
+    async def _boom(_pool: pgd.Pool) -> None:
         nonlocal failed_tpl_name
         failed_tpl_name = tpl_fail.name
         raise ValueError("setup boom")
 
-    async with await pg.Pool.connect(pg_info.dsn, max_size=2) as admin:
+    async with await pgd.Pool.connect(pg_info.dsn, max_size=2) as admin:
         tpl_fail = TemplateDatabase(pg_info.dsn, setup=_boom)
         with pytest.raises(ValueError, match="setup boom"):
             async with tpl_fail:
@@ -264,7 +266,7 @@ async def test_template_setup_error_keep_on_failure_and_strict_leaks(
         assert tpl_fail.name is None
         after_dbs = {
             row[0]
-            for row in await admin.all(pg.select(PgDatabase).columns(PgDatabase.datname))
+            for row in await admin.all(pgd.select(PgDatabase).columns(PgDatabase.datname))
             if str(row[0]).startswith("pgdorm_tpl_")
         }
         assert failed_tpl_name not in after_dbs
@@ -288,7 +290,8 @@ async def test_template_setup_error_keep_on_failure_and_strict_leaks(
             await _fail_with_keep()
         try:
             existing = {
-                row[0] for row in await admin.all(pg.select(PgDatabase).columns(PgDatabase.datname))
+                row[0]
+                for row in await admin.all(pgd.select(PgDatabase).columns(PgDatabase.datname))
             }
             assert kept_db_name in existing
         finally:
@@ -308,7 +311,7 @@ async def test_template_setup_error_keep_on_failure_and_strict_leaks(
                     assert db.stats().connections_in_use == 1
             finally:
                 if dangling_tx_cm is not None:
-                    with contextlib.suppress(RuntimeError, pg.PostgresError):
+                    with contextlib.suppress(RuntimeError, pgd.PostgresError):
                         await dangling_tx_cm.__aexit__(RuntimeError, RuntimeError("teardown"), None)
 
         with pytest.raises(RuntimeError, match=r"connection\(s\) still checked out"):
@@ -350,15 +353,15 @@ async def test_restricted_role_schema_fallback_and_create_db_error(
             async with tpl.clone() as db:
                 assert db.schema.startswith("t_")
                 await db.insert(Region(code="EU", name="Europe"))
-                assert len(await db.all(pg.select(Region).where(Region.code == "EU"))) == 1
+                assert len(await db.all(pgd.select(Region).where(Region.code == "EU"))) == 1
 
         async with isolated_db(nocreatedb_dsn, tables=(Region,)) as db:
             assert db.schema.startswith("t_")
             await db.insert(Region(code="AF", name="Africa"))
-            assert len(await db.all(pg.select(Region).where(Region.code == "AF"))) == 1
+            assert len(await db.all(pgd.select(Region).where(Region.code == "AF"))) == 1
 
         # Read-only role fails CREATE DATABASE with 25006 (non-42501) -> closes admin & re-raises.
-        with pytest.raises(pg.PostgresError):
+        with pytest.raises(pgd.PostgresError):
             async with TemplateDatabase(readonly_dsn, tables=(Region,)):
                 pass  # pragma: no cover
     finally:

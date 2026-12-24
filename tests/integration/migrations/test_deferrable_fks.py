@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.migrate import (
     Migration,
     MigrationPolicy,
@@ -26,33 +26,33 @@ async def test_deferrable_initially_deferred_allows_child_before_parent(pg_db: T
         await tx.insert(Region(region_id=1, code="SUB", name="sub-region", parent_region_id=10))
         await tx.insert(Region(region_id=10, code="TOP", name="top-region"))
 
-    rows = await pg_db.all(pg.select(Region).where(Region.region_id == 1))
+    rows = await pg_db.all(pgd.select(Region).where(Region.region_id == 1))
     assert len(rows) == 1
     assert rows[0].parent_region_id == 10
 
     # Omitting the referenced parent fails with ForeignKeyViolationError at COMMIT
-    with pytest.raises(pg.ForeignKeyViolationError):
+    with pytest.raises(pgd.ForeignKeyViolationError):
         async with pg_db.transaction() as tx:
             await tx.insert(Region(region_id=2, code="ORP", name="orphan", parent_region_id=999))
 
 
 async def test_deferrable_initially_immediate_checks_immediately(pg_db: TestDB) -> None:
-    class ImmediateChild(pg.Table, schema="core"):
-        immediate_child_id: pg.Col[int] = pg.pk()
-        region_id: pg.Col[int] = pg.fk(
+    class ImmediateChild(pgd.Table, schema="core"):
+        immediate_child_id: pgd.Col[int] = pgd.pk()
+        region_id: pgd.Col[int] = pgd.fk(
             Region.region_id,
-            defer=pg.enums.DeferMode.IMMEDIATE,
-            on_delete=pg.enums.OnDelete.NO_ACTION,
+            defer=pgd.enums.DeferMode.IMMEDIATE,
+            on_delete=pgd.enums.OnDelete.NO_ACTION,
         )
 
     await pg_db.create_all(Region, ImmediateChild)
 
     async def _swallow_fk_violation() -> None:
         async with pg_db.transaction() as tx:
-            with pytest.raises(pg.ForeignKeyViolationError):
+            with pytest.raises(pgd.ForeignKeyViolationError):
                 await tx.insert(ImmediateChild(immediate_child_id=1, region_id=404))
 
-    with pytest.raises(pg.InFailedSqlTransactionError):
+    with pytest.raises(pgd.InFailedSqlTransactionError):
         await _swallow_fk_violation()
 
 

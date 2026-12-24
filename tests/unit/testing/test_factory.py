@@ -11,7 +11,7 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import Factory, assert_matches, build, create, make_factory
 from tests.test_support.dorm import (
     BankTransfer,
@@ -64,9 +64,9 @@ class _MemoryTx:
 
     def __init__(self) -> None:
         self._ids: dict[tuple[str | None, str], int] = {}
-        self.inserted: list[pg.Table] = []
+        self.inserted: list[pgd.Table] = []
 
-    async def insert[R: pg.Table](self, row: R) -> R:
+    async def insert[R: pgd.Table](self, row: R) -> R:
         cls = type(row)
         key = (cls.__pg_schema__, cls.__pg_table__)
         pk_cols = [c for c in cls.__pg_columns__.values() if c.primary_key and c.identity]
@@ -78,7 +78,7 @@ class _MemoryTx:
         self.inserted.append(hydrated)
         return hydrated
 
-    async def insert_many[R: pg.Table](self, rows: Sequence[R]) -> list[R]:
+    async def insert_many[R: pgd.Table](self, rows: Sequence[R]) -> list[R]:
         return [await self.insert(r) for r in rows]
 
 
@@ -163,8 +163,8 @@ def test_build_scalars_constraints_typetables_sti_and_reset() -> None:
     sh_f = make_factory(SlotHold)
     sh_f.reset()
     sh1, sh2 = sh_f.build(), sh_f.build()
-    assert sh1.span == pg.Range(lower=0, upper=5)
-    assert sh2.span == pg.Range(lower=10, upper=15)
+    assert sh1.span == pgd.Range(lower=0, upper=5)
+    assert sh2.span == pgd.Range(lower=10, upper=15)
 
     ev_f = make_factory(DoorEvent)
     ev_f.reset()
@@ -184,20 +184,20 @@ def test_build_scalars_constraints_typetables_sti_and_reset() -> None:
     assert s1.starts_at == time(12, 0, 0)
     assert s1.naive_ts == datetime(2026, 1, 1, 12, 0, 0)
     assert s1.elapsed == timedelta(seconds=1)
-    assert s1.calendar_span == pg.Interval(days=1)
-    assert s1.naive_window == pg.Range(
+    assert s1.calendar_span == pgd.Interval(days=1)
+    assert s1.naive_window == pgd.Range(
         lower=datetime(2026, 1, 1, 12, 0, 0), upper=datetime(2026, 1, 1, 13, 0, 0)
     )
-    assert s1.utc_window == pg.Range(
+    assert s1.utc_window == pgd.Range(
         lower=datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC),
         upper=datetime(2026, 1, 1, 13, 0, 0, tzinfo=UTC),
     )
-    assert s1.amount_band == pg.Range(lower=Decimal(0), upper=Decimal(5))
+    assert s1.amount_band == pgd.Range(lower=Decimal(0), upper=Decimal(5))
     assert s1.labels == []
     assert s1.client_ip == IPv4Address("10.0.0.1")
     assert s1.subnet == IPv4Network("10.0.1.0/24")
-    assert s1.location == pg.Point(1.0, 0.0)
-    assert s1.bounds == pg.Box(pg.Point(2.0, 1.0), pg.Point(1.0, 0.0))
+    assert s1.location == pgd.Point(1.0, 0.0)
+    assert s1.bounds == pgd.Box(pgd.Point(2.0, 1.0), pgd.Point(1.0, 0.0))
     assert s1.one_char == "1"
     assert s1.short_email == "e1@e.t"
     assert s1.tiny_email == "tin1"
@@ -466,7 +466,7 @@ async def test_validation_and_error_guardrails() -> None:
     with pytest.raises(TypeError, match="TypeTable"):
         make_factory(SpeciesType)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match=r"concrete pg\.Table subclass"):
-        make_factory(pg.Table)
+        make_factory(pgd.Table)
     with pytest.raises(TypeError, match=r"concrete pg\.Table subclass"):
         make_factory("not_a_table")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="abstract table"):
@@ -542,9 +542,11 @@ async def test_validation_and_error_guardrails() -> None:
 
 @pytest.mark.negative_guardrail
 async def test_circular_required_self_fk_raises() -> None:
-    class RequiredSelfNode(pg.Table, schema="factory_guard"):
-        required_self_node_id: pg.Col[int] = pg.pk()
-        parent_required_self_node_id: pg.Col[int] = pg.self_fk(on_delete=pg.enums.OnDelete.RESTRICT)
+    class RequiredSelfNode(pgd.Table, schema="factory_guard"):
+        required_self_node_id: pgd.Col[int] = pgd.pk()
+        parent_required_self_node_id: pgd.Col[int] = pgd.self_fk(
+            on_delete=pgd.enums.OnDelete.RESTRICT
+        )
 
     pool = _MemoryPool()
     with pytest.raises(ValueError, match="Circular required foreign key"):
@@ -553,13 +555,13 @@ async def test_circular_required_self_fk_raises() -> None:
 
 @pytest.mark.negative_guardrail
 async def test_circular_required_mutual_fk_raises() -> None:
-    class CycleLeft(pg.Table, schema="factory_guard"):
-        cycle_left_id: pg.Col[int] = pg.pk()
-        cycle_right_id: pg.Col[int] = pg.col()
+    class CycleLeft(pgd.Table, schema="factory_guard"):
+        cycle_left_id: pgd.Col[int] = pgd.pk()
+        cycle_right_id: pgd.Col[int] = pgd.col()
 
-    class CycleRight(pg.Table, schema="factory_guard"):
-        cycle_right_id: pg.Col[int] = pg.pk()
-        cycle_left_id: pg.Col[int] = pg.fk(CycleLeft, on_delete=pg.enums.OnDelete.RESTRICT)
+    class CycleRight(pgd.Table, schema="factory_guard"):
+        cycle_right_id: pgd.Col[int] = pgd.pk()
+        cycle_left_id: pgd.Col[int] = pgd.fk(CycleLeft, on_delete=pgd.enums.OnDelete.RESTRICT)
 
     # Wire CycleLeft -> CycleRight via resolved FK metadata to simulate a deferrable mutual cycle.
     CycleLeft.__pg_resolved_fks__ = (
@@ -577,9 +579,9 @@ async def test_circular_required_mutual_fk_raises() -> None:
 
 @pytest.mark.negative_guardrail
 async def test_unregistered_sti_root_and_missing_or_ambiguous_parent_guardrails() -> None:
-    class OrphanItemChild(pg.Table, schema="factory_guard"):
-        orphan_item_child_id: pg.Col[int] = pg.pk()
-        ext_item_base_id: pg.Col[int] = pg.fk(ExtItemBase, on_delete=pg.enums.OnDelete.CASCADE)
+    class OrphanItemChild(pgd.Table, schema="factory_guard"):
+        orphan_item_child_id: pgd.Col[int] = pgd.pk()
+        ext_item_base_id: pgd.Col[int] = pgd.fk(ExtItemBase, on_delete=pgd.enums.OnDelete.CASCADE)
 
     pool = _MemoryPool()
     with pytest.raises(ValueError, match="no concrete STI variants are registered"):
@@ -588,14 +590,14 @@ async def test_unregistered_sti_root_and_missing_or_ambiguous_parent_guardrails(
 
 @pytest.mark.negative_guardrail
 async def test_gc_collected_parent_table_raises_clear_error() -> None:
-    def _make_orphan_child() -> type[pg.Table]:
-        class EphemeralParent(pg.Table, schema="factory_guard"):
-            ephemeral_parent_id: pg.Col[int] = pg.pk()
+    def _make_orphan_child() -> type[pgd.Table]:
+        class EphemeralParent(pgd.Table, schema="factory_guard"):
+            ephemeral_parent_id: pgd.Col[int] = pgd.pk()
 
-        class EphemeralChild(pg.Table, schema="factory_guard"):
-            ephemeral_child_id: pg.Col[int] = pg.pk()
-            ephemeral_parent_id: pg.Col[int] = pg.fk(
-                EphemeralParent, on_delete=pg.enums.OnDelete.CASCADE
+        class EphemeralChild(pgd.Table, schema="factory_guard"):
+            ephemeral_child_id: pgd.Col[int] = pgd.pk()
+            ephemeral_parent_id: pgd.Col[int] = pgd.fk(
+                EphemeralParent, on_delete=pgd.enums.OnDelete.CASCADE
             )
 
         return EphemeralChild
@@ -609,24 +611,26 @@ async def test_gc_collected_parent_table_raises_clear_error() -> None:
 
 @pytest.mark.negative_guardrail
 async def test_duplicate_parent_class_name_disambiguation_and_alias_collision() -> None:
-    class DupHost(pg.Table, schema="factory_dup"):
-        dup_host_id: pg.Col[int] = pg.pk()
-        label: pg.Col[str]
+    class DupHost(pgd.Table, schema="factory_dup"):
+        dup_host_id: pgd.Col[int] = pgd.pk()
+        label: pgd.Col[str]
 
-    def _second_dup_host() -> type[pg.Table]:
-        class DupHost(pg.Table, schema="factory_dup"):
-            dup_host_id: pg.Col[int] = pg.pk()
-            label: pg.Col[str]
+    def _second_dup_host() -> type[pgd.Table]:
+        class DupHost(pgd.Table, schema="factory_dup"):
+            dup_host_id: pgd.Col[int] = pgd.pk()
+            label: pgd.Col[str]
 
         return DupHost
 
     _kept = _second_dup_host()
 
-    class DupChild(pg.Table, schema="factory_dup"):
-        dup_child_id: pg.Col[int] = pg.pk()
+    class DupChild(pgd.Table, schema="factory_dup"):
+        dup_child_id: pgd.Col[int] = pgd.pk()
         # Column literally named `dup_host` forces `_pick_fk_alias` collision fallback.
-        dup_host: pg.Col[str]
-        dup_host_id: pg.Col[int] = pg.fk(DupHost, on_delete=pg.enums.OnDelete.CASCADE, unique=True)
+        dup_host: pgd.Col[str]
+        dup_host_id: pgd.Col[int] = pgd.fk(
+            DupHost, on_delete=pgd.enums.OnDelete.CASCADE, unique=True
+        )
 
     pool = _MemoryPool()
     dup_f = make_factory(DupChild)

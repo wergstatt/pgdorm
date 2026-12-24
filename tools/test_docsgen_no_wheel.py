@@ -321,7 +321,7 @@ def test_test_code_sync_strips_noqa_and_preserves_explanatory_comments() -> None
         "tests/integration/docs/test_doc_quickstart_and_library.py", "quickstart_app"
     )
     assert quickstart.startswith(
-        "import asyncio\nimport os\n\nimport pgdorm as pg\n\n\nclass Guest"
+        "import asyncio\nimport os\n\nimport pgdorm as pgd\n\n\nclass Guest"
     )
     assert "noqa" not in quickstart.lower()
 

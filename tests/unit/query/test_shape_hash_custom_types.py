@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query._internal import compile_statement
 from tests.test_support.dorm import Guest
 
@@ -62,13 +62,13 @@ class _CreateTableSpec:
 
 
 def test_shape_hash_distinguishes_distinct_custom_pg_types() -> None:
-    q_citext = pg.compile(pg.select_expr(pg.lit("a", pg_type="custom:citext")))
-    q_ltree = pg.compile(pg.select_expr(pg.lit("a", pg_type="custom:ltree")))
+    q_citext = pgd.compile(pgd.select_expr(pgd.lit("a", pg_type="custom:citext")))
+    q_ltree = pgd.compile(pgd.select_expr(pgd.lit("a", pg_type="custom:ltree")))
     assert q_citext.shape_hash != q_ltree.shape_hash
 
 
 def test_ffi_ddl_partition_index_table_and_grant_validation() -> None:
-    ddl_cls = pg._pgdorm.RustCompiledDdl
+    ddl_cls = pgd._pgdorm.RustCompiledDdl
     ok_part = ddl_cls.create_partition(
         "public", "events", "events_p1", for_values="FROM ('a''b') TO ('c')"
     )
@@ -111,9 +111,9 @@ def test_ffi_ddl_partition_index_table_and_grant_validation() -> None:
 
 
 def test_ffi_pg_type_and_expr_param_validation() -> None:
-    pg_type_cls = pg._pgdorm.RustPgType
-    expr_cls = pg._pgdorm.RustExpr
-    ddl_cls = pg._pgdorm.RustCompiledDdl
+    pg_type_cls = pgd._pgdorm.RustPgType
+    expr_cls = pgd._pgdorm.RustExpr
+    ddl_cls = pgd._pgdorm.RustCompiledDdl
     t_int4 = pg_type_cls.parse("int4")
     assert t_int4.sql == "INTEGER"
     assert t_int4.canonical == "integer"
@@ -127,9 +127,9 @@ def test_ffi_pg_type_and_expr_param_validation() -> None:
     with pytest.raises(TypeError, match=r"naive datetime\.time"):
         expr_cls.param(time(12, 0, tzinfo=UTC), "time")
     with pytest.raises(TypeError, match="PgInfinity"):
-        expr_cls.param(pg.enums.PgInfinity.POSITIVE, "text")
+        expr_cls.param(pgd.enums.PgInfinity.POSITIVE, "text")
     with pytest.raises(TypeError, match="PgInfinity"):
-        expr_cls.param(pg.enums.PgInfinity.NEGATIVE, "text")
+        expr_cls.param(pgd.enums.PgInfinity.NEGATIVE, "text")
 
     _ = expr_cls.param(ip_network("10.0.0.0/8"), "cidr")
     _ = expr_cls.param(ip_network("2001:db8::/32"), "inet")
@@ -146,9 +146,9 @@ def test_ffi_pg_type_and_expr_param_validation() -> None:
 
 
 def test_ffi_expr_ddl_and_set_op_error_paths() -> None:
-    expr_any: Any = pg._pgdorm.RustExpr
-    query_any: Any = pg._pgdorm.RustCompiledQuery
-    ddl_cls = pg._pgdorm.RustCompiledDdl
+    expr_any: Any = pgd._pgdorm.RustExpr
+    query_any: Any = pgd._pgdorm.RustCompiledQuery
+    ddl_cls = pgd._pgdorm.RustCompiledDdl
 
     c1 = expr_any.column("a", "t")
     fn_expr = expr_any.func("lower", [c1])
@@ -157,8 +157,8 @@ def test_ffi_expr_ddl_and_set_op_error_paths() -> None:
     assert fn_expr.referenced_tables() == ["t"]
 
     assert ddl_cls.deallocate_all().sql == "DEALLOCATE ALL"
-    non_sel_q = pg._pgdorm.ddl_as_query(ddl_cls.deallocate_all())
-    sel_q = compile_statement(pg.select(Guest).columns(Guest.guest_id))
+    non_sel_q = pgd._pgdorm.ddl_as_query(ddl_cls.deallocate_all())
+    sel_q = compile_statement(pgd.select(Guest).columns(Guest.guest_id))
 
     with pytest.raises(ValueError, match="collation"):
         expr_any.collate(c1, "")

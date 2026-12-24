@@ -24,7 +24,7 @@ Hydrate **5,000 typed ORM model instances** in deterministic order. No pipelinin
 > Watching the raw PostgreSQL v3 wire caught a real-world protocol cost you never see in SQL logs:
 >
 > - **SQLAlchemy 2 & SQLModel (`3 RTTs`)**: `AsyncSession` implicitly issues `BEGIN` before the first `SELECT` and `ROLLBACK` on session close unless explicitly placed in `AUTOCOMMIT` mode.
-> - **`pgdorm` (`1 RTT`)** keeps pooled connections clean **by construction**: no raw SQL execution, no session-mutating functions in `pg.func()`, transaction-scoped `local_settings=`, and immediate discard of non-idle connections on drop — so idle checkouts never pay an extra `BEGIN`/`ROLLBACK` or `RESET ALL` round trip.
+> - **`pgdorm` (`1 RTT`)** keeps pooled connections clean **by construction**: no raw SQL execution, no session-mutating functions in `pgd.func()`, transaction-scoped `local_settings=`, and immediate discard of non-idle connections on drop — so idle checkouts never pay an extra `BEGIN`/`ROLLBACK` or `RESET ALL` round trip.
 
 ## Contender implementations
 
@@ -39,7 +39,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
     assert self._pool is not None
-    return await self._pool.all(pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()))
+    return await self._pool.all(pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()))
 ```
 
 </details>

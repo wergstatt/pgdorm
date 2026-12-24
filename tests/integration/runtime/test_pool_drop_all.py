@@ -1,7 +1,7 @@
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.model import Extension
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import (
@@ -75,14 +75,14 @@ async def test_drop_all_follows_the_search_path_create_all_used(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
     # A multi-schema search_path leaves no single default schema: both calls stay unqualified.
-    pool = await pg.Pool.connect(pg_db.dsn, max_size=1, search_path=[pg_db.schema, "public"])
+    pool = await pgd.Pool.connect(pg_db.dsn, max_size=1, search_path=[pg_db.schema, "public"])
     try:
         await pool.create_all(Region, RoomCategoryType)
         assert {"region", "room_category_type"} <= set(
-            (await pgm.introspect_schema(pg_db, "core")).tables
+            (await pgdm.introspect_schema(pg_db, "core")).tables
         )
         await pool.drop_all(Region, RoomCategoryType)
-        live = await pgm.introspect_schema(pg_db, "core")
+        live = await pgdm.introspect_schema(pg_db, "core")
         assert not {"region", "room_category_type"} & set(live.tables)
     finally:
         await pool.close()
@@ -101,7 +101,7 @@ async def test_whole_dormitory_schema_is_created_and_dropped_in_one_round_trip(
     async with pg_db.trace() as dropped:
         await pg_db.drop_all(*ALL_TABLES)
     assert dropped.rtts == 1
-    assert not set((await pgm.introspect_schema(pg_db, pg_db.schema)).tables)
+    assert not set((await pgdm.introspect_schema(pg_db, pg_db.schema)).tables)
 
 
 @pytest.mark.integration
@@ -135,7 +135,7 @@ async def test_pool_create_and_drop_database_in_one_rtt(pg_db: TestDB) -> None:
 
 @pytest.mark.integration
 async def test_create_all_installs_registry_extensions_with_custom_schema(pg_db: TestDB) -> None:
-    reg = pg.Registry(
+    reg = pgd.Registry(
         Region,
         extensions=(
             Extension("hstore", schema="core"),

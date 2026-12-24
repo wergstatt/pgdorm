@@ -1,6 +1,6 @@
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.runtime import ExplainOptions, TxOptions
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Region, StageGuestFeed
@@ -13,16 +13,16 @@ async def test_read_pool_json_enforces_read_only_transaction(
 ) -> None:
     ro = dorm_db.read_only()
     write_stmt = (
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="RO-WR", name="ReadPoolWrite"))
         .returning(Region.region_id, Region.code)
     )
 
-    with pytest.raises(pg.ReadOnlyTransactionError) as exc_info:
+    with pytest.raises(pgd.ReadOnlyTransactionError) as exc_info:
         await ro.json(write_stmt)  # ty: ignore[invalid-argument-type]
     assert exc_info.value.sqlstate == "25006"
 
-    persisted = await dorm_db.one_or_none(pg.select(Region).where(Region.code == "RO-WR"))
+    persisted = await dorm_db.one_or_none(pgd.select(Region).where(Region.code == "RO-WR"))
     assert persisted is None
 
 
@@ -32,9 +32,9 @@ async def test_read_pool_explain_analyze_rejects_dml_mutations(
     ro = dorm_db.read_only()
     before = await dorm_db.insert(Region(code="SEQ-A", name="Before"))
 
-    with pytest.raises(pg.ReadOnlyTransactionError) as exc_info:
+    with pytest.raises(pgd.ReadOnlyTransactionError) as exc_info:
         await ro.explain(
-            pg.insert(Region).values(Region(code="SEQ-RO", name="ExplainWrite")),  # ty: ignore[invalid-argument-type]
+            pgd.insert(Region).values(Region(code="SEQ-RO", name="ExplainWrite")),  # ty: ignore[invalid-argument-type]
             ExplainOptions(analyze=True),
         )
     assert exc_info.value.sqlstate == "25006"
@@ -46,18 +46,20 @@ async def test_read_pool_explain_analyze_rejects_dml_mutations(
 async def test_read_pool_stream_releases_connection_on_sql_error(
     dorm_db: TestDB,
 ) -> None:
-    pool = await pg.Pool.connect(dorm_db.dsn, max_size=1, config=pg.PoolConfig(acquire_timeout=0.3))
+    pool = await pgd.Pool.connect(
+        dorm_db.dsn, max_size=1, config=pgd.PoolConfig(acquire_timeout=0.3)
+    )
     try:
         ro = pool.read_only()
-        stream = ro.stream(pg.select_expr(pg.lit(1) / pg.lit(0)))
+        stream = ro.stream(pgd.select_expr(pgd.lit(1) / pgd.lit(0)))
         try:
-            with pytest.raises(pg.PostgresError) as err_info:
+            with pytest.raises(pgd.PostgresError) as err_info:
                 async for _ in stream:
                     pass
             assert err_info.value.sqlstate == "22012"
 
             assert pool.stats().connections_in_use == 0
-            assert await ro.one(pg.select_expr(pg.lit(1))) == (1,)
+            assert await ro.one(pgd.select_expr(pgd.lit(1))) == (1,)
         finally:
             await stream.aclose()
     finally:
@@ -67,9 +69,9 @@ async def test_read_pool_stream_releases_connection_on_sql_error(
 async def test_transaction_lifecycle_guards_and_typed_local_settings(
     dorm_db: TestDB,
 ) -> None:
-    dorm_id_setting = pg.setting("app.dormitory_id", int)
-    label_setting = pg.setting("app.label", str)
-    flag_setting = pg.setting("app.strict_mode", bool)
+    dorm_id_setting = pgd.setting("app.dormitory_id", int)
+    label_setting = pgd.setting("app.label", str)
+    flag_setting = pgd.setting("app.strict_mode", bool)
 
     # 1. Typed Setting[T] local_settings across Pool.transaction, Pool.read_transaction, ReadPool
     async with dorm_db.transaction(
@@ -83,7 +85,7 @@ async def test_transaction_lifecycle_guards_and_typed_local_settings(
         )
     ) as tx:
         got = await tx.one(
-            pg.select_expr(
+            pgd.select_expr(
                 dorm_id_setting.current(missing_ok=False),
                 label_setting.current(missing_ok=False),
                 flag_setting.current(missing_ok=False),
@@ -92,11 +94,11 @@ async def test_transaction_lifecycle_guards_and_typed_local_settings(
         assert got == (42, "lisbon", True)
 
     async with dorm_db.read_transaction(TxOptions(local_settings={dorm_id_setting: 99})) as rtx:
-        assert await rtx.one(pg.select_expr(dorm_id_setting.current(missing_ok=False))) == (99,)
+        assert await rtx.one(pgd.select_expr(dorm_id_setting.current(missing_ok=False))) == (99,)
 
     ro = dorm_db.read_only()
     async with ro.read_transaction(TxOptions(local_settings={dorm_id_setting: 101})) as ro_tx:
-        assert await ro_tx.one(pg.select_expr(dorm_id_setting.current(missing_ok=False))) == (101,)
+        assert await ro_tx.one(pgd.select_expr(dorm_id_setting.current(missing_ok=False))) == (101,)
 
     # 2. pipeline(commit=True) forbidden inside active savepoint(), allowed after exit
     async with dorm_db.transaction() as tx:
@@ -106,17 +108,17 @@ async def test_transaction_lifecycle_guards_and_typed_local_settings(
                     pass  # pragma: no cover
             # Non-committing pipeline inside savepoint works cleanly
             async with tx.pipeline() as pipe:
-                h = pipe.add(pg.select_expr(pg.lit(1)))
+                h = pipe.add(pgd.select_expr(pgd.lit(1)))
             assert h.one() == (1,)
 
         # After savepoint exits, pipeline(commit=True) succeeds and closes tx
         async with tx.pipeline(commit=True) as pipe:
-            h2 = pipe.add(pg.select_expr(pg.lit(2)))
+            h2 = pipe.add(pgd.select_expr(pgd.lit(2)))
         assert h2.one() == (2,)
 
         # Subsequent lock(), stage(), and savepoint() fail closed via _ensure_open()
         with pytest.raises(RuntimeError, match="already committed"):
-            await tx.lock(Region, mode=pg.enums.TableLockMode.SHARE)
+            await tx.lock(Region, mode=pgd.enums.TableLockMode.SHARE)
         with pytest.raises(RuntimeError, match="already committed"):
             await tx.stage(StageGuestFeed, [])
         with pytest.raises(RuntimeError, match="already committed"):

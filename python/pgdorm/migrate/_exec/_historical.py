@@ -335,9 +335,9 @@ def historical_table(
     schema: str | None = None,
     read_only: bool = False,
 ) -> type[Table]:
-    """Build a frozen, queryable `pg.Table` subclass from a `TableSnapshot` or `SchemaSnapshot`.
+    """Build a frozen, queryable `pgd.Table` subclass from a `TableSnapshot` or `SchemaSnapshot`.
 
-    Safe for `pgm.RunPython` data backfills: immune to future edits to live `models.py`.
+    Safe for `pgdm.RunPython` data backfills: immune to future edits to live `models.py`.
     """
     tbl_snap, eff_schema = _resolve_snapshot_table(source, table, schema=schema)
     if not tbl_snap.columns:

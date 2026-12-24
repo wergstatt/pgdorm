@@ -8,7 +8,7 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.runtime import PipeHandle
 from tests.test_support.dorm import (
@@ -54,25 +54,25 @@ def test_prepare_get_query_validation_and_template_caching() -> None:
     assert "WHERE email = $1" in q_uq1.sql
 
     # Validation guardrails
-    with pytest.raises(pg.QueryBuildError, match="cannot look up NULL"):
+    with pytest.raises(pgd.QueryBuildError, match="cannot look up NULL"):
         sc.prepare_get_query(Guest, None, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="cannot look up NULL"):
+    with pytest.raises(pgd.QueryBuildError, match="cannot look up NULL"):
         sc.prepare_get_query(Guest.email, None, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
+    with pytest.raises(pgd.QueryBuildError, match="single-column primary key"):
         sc.prepare_get_query(DoorEvent, 1, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
+    with pytest.raises(pgd.QueryBuildError, match="single-column primary key"):
         sc.prepare_get_query(StageGuestFeed, 1, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table class"):
+    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table class"):
         sc.prepare_get_query(SecurityDeskLog, 1, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="aliased columns"):
+    with pytest.raises(pgd.QueryBuildError, match="aliased columns"):
         sc.prepare_get_query(Guest.alias("g").email, "a@b.org", search_path=None)
-    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table column"):
+    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table column"):
         sc.prepare_get_query(SpeciesType.code, "savanna", search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
+    with pytest.raises(pgd.QueryBuildError, match="not a single-column primary key or UNIQUE"):
         sc.prepare_get_query(Guest.first_name, "Jumbo", search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
+    with pytest.raises(pgd.QueryBuildError, match="not a single-column primary key or UNIQUE"):
         sc.prepare_get_query(Room.number, "101", search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
+    with pytest.raises(pgd.QueryBuildError, match="not a single-column primary key or UNIQUE"):
         sc.prepare_get_query(DoorEvent.door_event_id, 1, search_path=None)
 
 
@@ -81,7 +81,7 @@ def test_prepare_exists_query_validation_and_template_caching() -> None:
 
     # Select form
     _, q_sel = sc.prepare_exists_query(
-        pg.select(Guest).where(Guest.peanut_points > 0), None, has_value=False, search_path=None
+        pgd.select(Guest).where(Guest.peanut_points > 0), None, has_value=False, search_path=None
     )
     assert "EXISTS (" in q_sel.sql
 
@@ -98,21 +98,21 @@ def test_prepare_exists_query_validation_and_template_caching() -> None:
     assert "guest.country = $1" in q_col1.sql
 
     # Validation guardrails
-    with pytest.raises(pg.QueryBuildError, match="does not accept a second argument"):
-        sc.prepare_exists_query(pg.select(Guest), 1, has_value=True, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="require a lookup value"):
+    with pytest.raises(pgd.QueryBuildError, match="does not accept a second argument"):
+        sc.prepare_exists_query(pgd.select(Guest), 1, has_value=True, search_path=None)
+    with pytest.raises(pgd.QueryBuildError, match="require a lookup value"):
         sc.prepare_exists_query(Guest, None, has_value=False, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="cannot look up NULL"):
+    with pytest.raises(pgd.QueryBuildError, match="cannot look up NULL"):
         sc.prepare_exists_query(Guest, None, has_value=True, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="cannot look up NULL"):
+    with pytest.raises(pgd.QueryBuildError, match="cannot look up NULL"):
         sc.prepare_exists_query(Guest.country, None, has_value=True, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="aliased columns"):
+    with pytest.raises(pgd.QueryBuildError, match="aliased columns"):
         sc.prepare_exists_query(Guest.alias("g").country, "PT", has_value=True, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table column"):
+    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table column"):
         sc.prepare_exists_query(SpeciesType.code, "savanna", has_value=True, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table class"):
+    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table class"):
         sc.prepare_exists_query(SecurityDeskLog, 1, has_value=True, search_path=None)
-    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
+    with pytest.raises(pgd.QueryBuildError, match="single-column primary key"):
         sc.prepare_exists_query(DoorEvent, 1, has_value=True, search_path=None)
 
 
@@ -120,20 +120,20 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     sc = importlib.import_module("pgdorm.runtime._primitives._shortcuts")
 
     # F1-full insert(row, into=, tag=)
-    g_create = pg.Create(Guest, email="a@b.org", first_name="A", last_name="B")
-    ins_plain = pg.compile(sc.build_insert_stmt(g_create, tag="guests.create"))
+    g_create = pgd.Create(Guest, email="a@b.org", first_name="A", last_name="B")
+    ins_plain = pgd.compile(sc.build_insert_stmt(g_create, tag="guests.create"))
     assert "/* op:guests.create */" in ins_plain.sql
-    ins_into = pg.compile(sc.build_insert_stmt(g_create, into=_GuestSummary, tag="guests.summary"))
+    ins_into = pgd.compile(sc.build_insert_stmt(g_create, into=_GuestSummary, tag="guests.summary"))
     assert "RETURNING guest_id, email" in ins_into.sql
     assert "/* op:guests.summary */" in ins_into.sql
 
     # Keyed single-row update(target, patch, *, by=, into=, tag=)
-    patch = pg.Patch(Guest, peanut_points=10)
-    upd_pk = pg.compile(sc.build_update_stmt(7, patch, tag="guests.bump"))
+    patch = pgd.Patch(Guest, peanut_points=10)
+    upd_pk = pgd.compile(sc.build_update_stmt(7, patch, tag="guests.bump"))
     assert "WHERE guest_id = $2" in upd_pk.sql
     assert "/* op:guests.bump */" in upd_pk.sql
 
-    upd_by = pg.compile(
+    upd_by = pgd.compile(
         sc.build_update_stmt("a@b.org", patch, by=Guest.email, into=_GuestSummary, tag="guests.uq")
     )
     assert "WHERE email = $2" in upd_by.sql
@@ -141,7 +141,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
 
     # Instance update(instance, patch) — single PK and composite PK
     g_inst = Guest(guest_id=9, email="a@b.org", first_name="A", last_name="B")
-    upd_inst = pg.compile(sc.build_update_stmt(g_inst, patch, into=_GuestSummary))
+    upd_inst = pgd.compile(sc.build_update_stmt(g_inst, patch, into=_GuestSummary))
     assert "WHERE guest_id = $2" in upd_inst.sql
 
     sa = SecurityAlert(
@@ -152,30 +152,30 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
         logged_by="ada",
         shift_code="NIGHT",
     )
-    upd_comp = pg.compile(sc.build_update_stmt(sa, pg.Patch(SecurityAlert, message="New")))
+    upd_comp = pgd.compile(sc.build_update_stmt(sa, pgd.Patch(SecurityAlert, message="New")))
     assert "security_alert_id" in upd_comp.sql
     assert "wing" in upd_comp.sql
 
     # update() guardrails
-    with pytest.raises(pg.QueryBuildError, match="key cannot be None"):
+    with pytest.raises(pgd.QueryBuildError, match="key cannot be None"):
         sc.build_update_stmt(None, patch)
-    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
-        sc.build_update_stmt(1, pg.Patch(DoorEvent, granted=True))
-    with pytest.raises(pg.QueryBuildError, match="expects a Table column"):
+    with pytest.raises(pgd.QueryBuildError, match="single-column primary key"):
+        sc.build_update_stmt(1, pgd.Patch(DoorEvent, granted=True))
+    with pytest.raises(pgd.QueryBuildError, match="expects a Table column"):
         sc.build_update_stmt("a@b.org", patch, by="email")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
+    with pytest.raises(pgd.QueryBuildError, match="not a single-column primary key or UNIQUE"):
         sc.build_update_stmt("A", patch, by=Guest.first_name)
-    with pytest.raises(pg.QueryBuildError, match="does not belong to patch target"):
+    with pytest.raises(pgd.QueryBuildError, match="does not belong to patch target"):
         sc.build_update_stmt("EU", patch, by=Region.code)
-    with pytest.raises(pg.QueryBuildError, match="does not accept by="):
+    with pytest.raises(pgd.QueryBuildError, match="does not accept by="):
         sc.build_update_stmt(g_inst, patch, by=Guest.email)
-    with pytest.raises(pg.QueryBuildError, match="instead of update\\(patch, key\\)"):
+    with pytest.raises(pgd.QueryBuildError, match="instead of update\\(patch, key\\)"):
         sc.build_update_stmt(patch, 7)
-    with pytest.raises(pg.QueryBuildError, match="expects a Patch"):
+    with pytest.raises(pgd.QueryBuildError, match="expects a Patch"):
         sc.build_update_stmt(g_inst, 123)
-    with pytest.raises(pg.QueryBuildError, match="table mismatch"):
+    with pytest.raises(pgd.QueryBuildError, match="table mismatch"):
         sc.build_update_stmt(Region(region_id=1, code="EU", name="Europe"), patch)
-    with pytest.raises(pg.QueryBuildError, match="has no primary key"):
+    with pytest.raises(pgd.QueryBuildError, match="has no primary key"):
         sc.build_update_stmt(
             StageGuestFeed(
                 email="a@b.org",
@@ -184,48 +184,48 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
                 species_type_id=Species.SAVANNA,
                 country="PT",
             ),
-            pg.Patch(StageGuestFeed, country="KE"),
+            pgd.Patch(StageGuestFeed, country="KE"),
         )
     unsaved = Guest(email="a@b.org", first_name="A", last_name="B")
-    with pytest.raises(pg.QueryBuildError, match="unset primary key"):
+    with pytest.raises(pgd.QueryBuildError, match="unset primary key"):
         sc.build_update_stmt(unsaved, patch)
-    with pytest.raises(pg.QueryBuildError, match="expects a Patch"):
+    with pytest.raises(pgd.QueryBuildError, match="expects a Patch"):
         sc.build_update_stmt("bad", "not-a-patch")
 
     # delete() builder: instance (single & composite PK), Table+PK, unique Col+val, into=, tag=
-    del_inst = pg.compile(sc.build_delete_stmt(g_inst, None, has_value=False, tag="guests.del"))
+    del_inst = pgd.compile(sc.build_delete_stmt(g_inst, None, has_value=False, tag="guests.del"))
     assert del_inst.sql == "DELETE FROM desk.guest\nWHERE guest_id = $1\n/* op:guests.del */"
-    del_pk = pg.compile(sc.build_delete_stmt(Guest, 7, has_value=True))
+    del_pk = pgd.compile(sc.build_delete_stmt(Guest, 7, has_value=True))
     assert del_pk.sql == "DELETE FROM desk.guest\nWHERE guest_id = $1"
-    del_uq = pg.compile(
+    del_uq = pgd.compile(
         sc.build_delete_stmt(Guest.email, "a@b.org", has_value=True, into=_GuestSummary, tag="g.uq")
     )
     assert "RETURNING guest_id, email" in del_uq.sql
     assert "/* op:g.uq */" in del_uq.sql
-    del_ret_tbl = pg.compile(sc.build_delete_stmt(g_inst, None, has_value=False, into=Guest))
+    del_ret_tbl = pgd.compile(sc.build_delete_stmt(g_inst, None, has_value=False, into=Guest))
     assert "RETURNING " in del_ret_tbl.sql
-    del_comp = pg.compile(sc.build_delete_stmt(sa, None, has_value=False))
+    del_comp = pgd.compile(sc.build_delete_stmt(sa, None, has_value=False))
     assert "security_alert_id" in del_comp.sql
     assert "wing" in del_comp.sql
 
     # delete() guardrails
-    with pytest.raises(pg.QueryBuildError, match="does not accept a second positional argument"):
+    with pytest.raises(pgd.QueryBuildError, match="does not accept a second positional argument"):
         sc.build_delete_stmt(g_inst, 7, has_value=True)
-    with pytest.raises(pg.QueryBuildError, match="requires a non-None value"):
+    with pytest.raises(pgd.QueryBuildError, match="requires a non-None value"):
         sc.build_delete_stmt(Guest.email, None, has_value=True)
-    with pytest.raises(pg.QueryBuildError, match="requires a non-None value"):
+    with pytest.raises(pgd.QueryBuildError, match="requires a non-None value"):
         sc.build_delete_stmt(Guest.email, None, has_value=False)
-    with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
+    with pytest.raises(pgd.QueryBuildError, match="not a single-column primary key or UNIQUE"):
         sc.build_delete_stmt(Guest.first_name, "A", has_value=True)
-    with pytest.raises(pg.QueryBuildError, match="requires a non-None key"):
+    with pytest.raises(pgd.QueryBuildError, match="requires a non-None key"):
         sc.build_delete_stmt(Guest, None, has_value=True)
-    with pytest.raises(pg.QueryBuildError, match="requires a non-None key"):
+    with pytest.raises(pgd.QueryBuildError, match="requires a non-None key"):
         sc.build_delete_stmt(Guest, None, has_value=False)
-    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
+    with pytest.raises(pgd.QueryBuildError, match="single-column primary key"):
         sc.build_delete_stmt(DoorEvent, 1, has_value=True)
-    with pytest.raises(pg.QueryBuildError, match="unset primary key"):
+    with pytest.raises(pgd.QueryBuildError, match="unset primary key"):
         sc.build_delete_stmt(unsaved, None, has_value=False)
-    with pytest.raises(pg.QueryBuildError, match="expects a Table instance"):
+    with pytest.raises(pgd.QueryBuildError, match="expects a Table instance"):
         sc.build_delete_stmt("not-a-table", 1, has_value=True)
 
     # PipeHandle scalar / scalar_or_none (both tuple-unwrapped and pre-unwrapped)
@@ -243,7 +243,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     h_empty._resolve([], 0)
     assert h_empty.scalar_or_none() is None
     assert h_empty.scalars() == []
-    with pytest.raises(pg.NoResultError):
+    with pytest.raises(pgd.NoResultError):
         h_empty.scalar()
 
     h_unflushed: PipeHandle[tuple[int]] = PipeHandle()
@@ -252,11 +252,11 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
 
     h_wide: PipeHandle[tuple[int, str]] = PipeHandle()
     h_wide._resolve([(1, "a")], 1)
-    with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
+    with pytest.raises(pgd.QueryBuildError, match="tuple of length 2"):
         h_wide.scalar()
-    with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
+    with pytest.raises(pgd.QueryBuildError, match="tuple of length 2"):
         h_wide.scalar_or_none()
-    with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
+    with pytest.raises(pgd.QueryBuildError, match="tuple of length 2"):
         h_wide.scalars()
 
     h_bool: PipeHandle[bool] = PipeHandle(unwrap_scalar=True)
@@ -268,12 +268,12 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     assert h_bool_one.scalar_or_none() is True
 
     h_non_tuple: PipeHandle[int] = PipeHandle(unwrap_scalar=True)
-    with pytest.raises(pg.QueryBuildError, match="got int"):
+    with pytest.raises(pgd.QueryBuildError, match="got int"):
         h_non_tuple._resolve([123], 1)
 
     h_entity: PipeHandle[Guest] = PipeHandle()
     h_entity._resolve([g_inst], 1)
-    with pytest.raises(pg.QueryBuildError, match="got Guest"):
+    with pytest.raises(pgd.QueryBuildError, match="got Guest"):
         h_entity.scalars()
 
     # Verify root exports, pgdorm.typing enum parity, and pipeline guardrails.
@@ -291,8 +291,8 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
         "Volatility",
     ):
         assert hasattr(pgt, name)
-    assert set(pg.enums.__all__) <= set(pgt.__all__)
-    assert "PartitionBounds" in pg.__all__
+    assert set(pgd.enums.__all__) <= set(pgt.__all__)
+    assert "PartitionBounds" in pgd.__all__
     for removed in (
         "DefaultPrivilegeObject",
         "PgInfinity",
@@ -301,7 +301,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
         "int4",
         "text_array",
     ):
-        assert removed not in pg.__all__
+        assert removed not in pgd.__all__
     assert not hasattr(pgt.ReadPipeline, "scalar_or_none")
     assert not hasattr(pgt.Pipeline, "scalar_or_none")
 

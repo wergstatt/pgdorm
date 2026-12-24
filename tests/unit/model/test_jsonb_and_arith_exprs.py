@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.model import (
     JsonObject,
     JsonValue,
@@ -115,13 +115,13 @@ def test_typed_jsonb_rejects_untyped_bags_and_missing_pydantic(
         Annotated[dict[str, str], "meta"],
     )
     for bad_ty in bad_types:
-        with pytest.raises(pg.SchemaLintError, match="Untyped JSONB bags"):
+        with pytest.raises(pgd.SchemaLintError, match="Untyped JSONB bags"):
             type(
                 "BadJsonbBag",
-                (pg.Table,),
+                (pgd.Table,),
                 {
-                    "__annotations__": {"bad_jsonb_bag_id": pg.Col[int], "bag": pg.Col[bad_ty]},
-                    "bad_jsonb_bag_id": pg.pk(),
+                    "__annotations__": {"bad_jsonb_bag_id": pgd.Col[int], "bag": pgd.Col[bad_ty]},
+                    "bad_jsonb_bag_id": pgd.pk(),
                     "bag": jsonb(),
                 },
                 schema="ext",
@@ -130,9 +130,9 @@ def test_typed_jsonb_rejects_untyped_bags_and_missing_pydantic(
     monkeypatch.setitem(sys.modules, "pydantic", None)
     with pytest.raises(ImportError, match=r"pip install 'pgdorm\[pydantic\]'"):
 
-        class NoPydanticTable(pg.Table, schema="ext"):
-            no_pydantic_table_id: pg.Col[int] = pg.pk()
-            prefs: pg.Col[ProfilePrefs] = jsonb()
+        class NoPydanticTable(pgd.Table, schema="ext"):
+            no_pydantic_table_id: pgd.Col[int] = pgd.pk()
+            prefs: pgd.Col[ProfilePrefs] = jsonb()
 
 
 def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
@@ -176,14 +176,16 @@ def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
         opt_tags: list[str] = field(default_factory=list)
 
     # Injectable loader bypasses pydantic cleanly without mocking
-    res = resolve_jsonb_type(pg.Col[_FullPayload], col_origin=pg.Col, _pydantic_loader=lambda: None)
+    res = resolve_jsonb_type(
+        pgd.Col[_FullPayload], col_origin=pgd.Col, _pydantic_loader=lambda: None
+    )
     assert res.pg_type == "jsonb"
     assert res.nullable is False
     adapter: Any = res.type_decorator
     assert type(adapter).__name__ == "_DataclassJsonbAdapter"
 
     res_opt = resolve_jsonb_type(
-        pg.Col[_FullPayload | None], col_origin=pg.Col, _pydantic_loader=lambda: None
+        pgd.Col[_FullPayload | None], col_origin=pgd.Col, _pydantic_loader=lambda: None
     )
     assert res_opt.nullable is True
     assert type(res_opt.type_decorator).__name__ == "_DataclassJsonbAdapter"
@@ -191,10 +193,10 @@ def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
     # Multi-arm union or BaseModel without pydantic raises crisp ImportError
     with pytest.raises(ImportError, match=r"BaseModel or union types requires pydantic"):
         resolve_jsonb_type(
-            pg.Col[_Child | AuditTag], col_origin=pg.Col, _pydantic_loader=lambda: None
+            pgd.Col[_Child | AuditTag], col_origin=pgd.Col, _pydantic_loader=lambda: None
         )
     with pytest.raises(ImportError, match=r"BaseModel or union types requires pydantic"):
-        resolve_jsonb_type(pg.Col[ProfilePrefs], col_origin=pg.Col, _pydantic_loader=lambda: None)
+        resolve_jsonb_type(pgd.Col[ProfilePrefs], col_origin=pgd.Col, _pydantic_loader=lambda: None)
 
     uid = uuid4()
     ts = datetime(2026, 5, 1, 12, 30, 0)
@@ -370,7 +372,7 @@ def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
     )
     for dc_cls, inst_obj, dec_val in bad_dc_cases:
         bad_ad: Any = resolve_jsonb_type(
-            pg.Col[dc_cls], col_origin=pg.Col, _pydantic_loader=lambda: None
+            pgd.Col[dc_cls], col_origin=pgd.Col, _pydantic_loader=lambda: None
         ).type_decorator
         with pytest.raises(TypeError):
             bad_ad.process_bind_param(inst_obj)
@@ -379,7 +381,7 @@ def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
 
     # Verify Table construction invokes _validate_col_value on _DataclassJsonbAdapter
     dc_audit_ad = resolve_jsonb_type(
-        pg.Col[AuditTag], col_origin=pg.Col, _pydantic_loader=lambda: None
+        pgd.Col[AuditTag], col_origin=pgd.Col, _pydantic_loader=lambda: None
     ).type_decorator
     monkeypatch.setattr(MemberProfile.audit, "type_decorator", dc_audit_ad)
     ok_row = MemberProfile(
@@ -395,7 +397,7 @@ def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
 
     # Verify default _load_pydantic() fallback when pydantic module is absent
     monkeypatch.setitem(sys.modules, "pydantic", None)
-    dc_col_res = resolve_jsonb_type(pg.Col[AuditTag], col_origin=pg.Col)
+    dc_col_res = resolve_jsonb_type(pgd.Col[AuditTag], col_origin=pgd.Col)
     dc_dec: Any = dc_col_res.type_decorator
     assert type(dc_dec).__name__ == "_DataclassJsonbAdapter"
     with pytest.raises(TypeError, match="Expected AuditTag"):

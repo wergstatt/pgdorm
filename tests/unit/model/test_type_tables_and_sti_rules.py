@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 from pydantic import TypeAdapter
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import GeneratedMode, OnCommit, OnDelete
 from pgdorm.model import auto_ck_ident, resolve_pg_type
 from tests.test_support.abstract_types import (
@@ -55,11 +55,11 @@ class FloatEnum(Enum):
 @pytest.mark.parametrize(
     ("bad_type", "exc_cls", "match"),
     [
-        pytest.param(EmptyEnum, pg.SchemaLintError, "at least one member", id="empty-enum"),
-        pytest.param(StrEnum, pg.SchemaLintError, "uses string values", id="str-enum"),
+        pytest.param(EmptyEnum, pgd.SchemaLintError, "at least one member", id="empty-enum"),
+        pytest.param(StrEnum, pgd.SchemaLintError, "uses string values", id="str-enum"),
         pytest.param(FloatEnum, TypeError, "Unsupported Enum", id="float-enum"),
         pytest.param(int | str, TypeError, "Unsupported union", id="multi-union"),
-        pytest.param(pg.Range[str], TypeError, "Unsupported PostgreSQL Range", id="range-str"),
+        pytest.param(pgd.Range[str], TypeError, "Unsupported PostgreSQL Range", id="range-str"),
         pytest.param(object, TypeError, "Unsupported Python type", id="object"),
     ],
 )
@@ -69,11 +69,11 @@ def test_invalid_column_annotations_rejected(
     with pytest.raises(exc_cls, match=match):
         type(
             "BadColTable",
-            (pg.Table,),
+            (pgd.Table,),
             {
-                "__annotations__": {"bad_col_table_id": pg.Col[int], "bad": pg.Col[bad_type]},
-                "bad_col_table_id": pg.pk(),
-                "bad": pg.col(),
+                "__annotations__": {"bad_col_table_id": pgd.Col[int], "bad": pgd.Col[bad_type]},
+                "bad_col_table_id": pgd.pk(),
+                "bad": pgd.col(),
             },
             schema="public",
         )
@@ -93,8 +93,8 @@ def _assert_type_table_lint_error(
     if annotations is not None:
         ns_vals["__annotations__"] = annotations
     kw.setdefault("schema", "public")
-    with pytest.raises(pg.SchemaLintError, match=match):
-        types.new_class(cls_name, (pg.TypeTable,), kw, lambda ns: ns.update(ns_vals))
+    with pytest.raises(pgd.SchemaLintError, match=match):
+        types.new_class(cls_name, (pgd.TypeTable,), kw, lambda ns: ns.update(ns_vals))
 
 
 def test_type_table_lint_errors() -> None:
@@ -108,11 +108,11 @@ def test_type_table_lint_errors() -> None:
     _assert_type_table_lint_error("subclasses IntEnum directly", enum=TaskKindType)
     _assert_type_table_lint_error("reserved for pgdorm", schema="_pgdorm")
     _assert_type_table_lint_error(
-        "cannot declare additional columns", annotations={"extra": pg.Col[float]}
+        "cannot declare additional columns", annotations={"extra": pgd.Col[float]}
     )
     _assert_type_table_lint_error("collides with reserved attribute", members={"code": 1})
-    with pytest.raises(pg.SchemaLintError, match="only valid on"):
-        type("BadTbl", (pg.Table,), {}, enum=TaskKindType)
+    with pytest.raises(pgd.SchemaLintError, match="only valid on"):
+        type("BadTbl", (pgd.Table,), {}, enum=TaskKindType)
 
 
 def test_abstract_type_table_inheritance_overrides_and_guardrails() -> None:
@@ -146,49 +146,49 @@ def test_abstract_type_table_inheritance_overrides_and_guardrails() -> None:
     assert BareChildType.__pg_schema__ == "desk"
     assert BareChildType.STANDARD.code == "standard"
 
-    with pytest.raises(pg.SchemaLintError, match="concrete"):
-        pg.Registry(AbstractSchemaTypeBase)
+    with pytest.raises(pgd.SchemaLintError, match="concrete"):
+        pgd.Registry(AbstractSchemaTypeBase)
 
-    reg = pg.Registry(InheritedLookupType, OverriddenLookupType, BareChildType)
+    reg = pgd.Registry(InheritedLookupType, OverriddenLookupType, BareChildType)
     assert reg.tables == (InheritedLookupType, OverriddenLookupType, BareChildType)
-    pg.model.validate_schema_set(
+    pgd.model.validate_schema_set(
         [AbstractSchemaTypeBase, AbstractUpperTypeBase, AbstractBareTypeBase, *reg.tables]
     )
 
-    with pytest.raises(pg.SchemaLintError, match="cannot define enum members"):
+    with pytest.raises(pgd.SchemaLintError, match="cannot define enum members"):
 
-        class AbstractWithMembers(pg.TypeTable, schema="core", abstract=True):
+        class AbstractWithMembers(pgd.TypeTable, schema="core", abstract=True):
             A = 1
 
-    with pytest.raises(pg.SchemaLintError, match="cannot specify `codes=`"):
+    with pytest.raises(pgd.SchemaLintError, match="cannot specify `codes=`"):
 
-        class AbstractWithCodes(pg.TypeTable, schema="core", codes={1: "a"}, abstract=True):
+        class AbstractWithCodes(pgd.TypeTable, schema="core", codes={1: "a"}, abstract=True):
             pass
 
-    with pytest.raises(pg.SchemaLintError, match="reserved for pgdorm"):
+    with pytest.raises(pgd.SchemaLintError, match="reserved for pgdorm"):
 
-        class AbstractReserved(pg.TypeTable, schema="_pgdorm", abstract=True):
+        class AbstractReserved(pgd.TypeTable, schema="_pgdorm", abstract=True):
             pass
 
     with pytest.raises(
-        pg.SchemaLintError,
+        pgd.SchemaLintError,
         match=r"cannot declare additional columns.*@property.*code_fn=.*pg\.Table",
     ):
 
-        class AbstractWithCol(pg.TypeTable, schema="core", abstract=True):
-            extra: pg.Col[str]
+        class AbstractWithCol(pgd.TypeTable, schema="core", abstract=True):
+            extra: pgd.Col[str]
 
-    with pytest.raises(pg.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
+    with pytest.raises(pgd.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
 
         class MissingSchemaChildType(AbstractBareTypeBase):
             A = 1
 
-    with pytest.raises(pg.SchemaLintError, match="must end with `Type`"):
+    with pytest.raises(pgd.SchemaLintError, match="must end with `Type`"):
 
         class MissingSuffixChild(AbstractSchemaTypeBase):
             A = 1
 
-    with pytest.raises(pg.SchemaLintError, match="at least one member"):
+    with pytest.raises(pgd.SchemaLintError, match="at least one member"):
 
         class EmptyChildType(AbstractSchemaTypeBase):
             pass
@@ -198,14 +198,14 @@ def _assert_disc_lint_error(
     match: str, ann: Any, target: Any, *, col_name: str | None = None
 ) -> None:
     cname = col_name or (target.name if hasattr(target, "name") else f"{target.__pg_table__}_id")
-    with pytest.raises(pg.SchemaLintError, match=match):
+    with pytest.raises(pgd.SchemaLintError, match=match):
         type(
             "BadDisc",
-            (pg.Table,),
+            (pgd.Table,),
             {
-                "__annotations__": {"bad_disc_id": pg.Col[int], cname: pg.Col[ann]},
-                "bad_disc_id": pg.pk(),
-                cname: pg.discriminator(target),
+                "__annotations__": {"bad_disc_id": pgd.Col[int], cname: pgd.Col[ann]},
+                "bad_disc_id": pgd.pk(),
+                cname: pgd.discriminator(target),
             },
             schema="public",
         )
@@ -220,16 +220,16 @@ _GUEST_ANY: Any = Guest
 _PAYMENT_ANY: Any = Payment
 
 
-_PATCH_REGION_ANY: Any = pg.Patch(Region)
+_PATCH_REGION_ANY: Any = pgd.Patch(Region)
 
 
 def test_discriminator_and_variant_lint_errors() -> None:
-    with pytest.raises(pg.SchemaLintError, match="string discriminators are forbidden"):
-        pg.discriminator(_RAW_STR_COL)
-    with pytest.raises(pg.SchemaLintError, match=r"belong to a pg\.TypeTable"):
-        pg.discriminator(Region.region_id)
-    with pytest.raises(pg.SchemaLintError, match="primary key column"):
-        pg.discriminator(TaskKindType.code)
+    with pytest.raises(pgd.SchemaLintError, match="string discriminators are forbidden"):
+        pgd.discriminator(_RAW_STR_COL)
+    with pytest.raises(pgd.SchemaLintError, match=r"belong to a pg\.TypeTable"):
+        pgd.discriminator(Region.region_id)
+    with pytest.raises(pgd.SchemaLintError, match="primary key column"):
+        pgd.discriminator(TaskKindType.code)
 
     _assert_disc_lint_error("cannot be nullable", TaskKindType | None, TaskKindType)
     _assert_disc_lint_error("cannot be a string type", str, TaskKindType)
@@ -246,7 +246,7 @@ def test_discriminator_and_variant_lint_errors() -> None:
     )
     _assert_disc_lint_error(
         r"must be annotated with Col\[BookingChannelType\]",
-        pg.Int2,
+        pgd.Int2,
         BookingChannelType,
     )
     _assert_disc_lint_error(
@@ -254,9 +254,9 @@ def test_discriminator_and_variant_lint_errors() -> None:
         float,
         BookingChannelType,
     )
-    with pytest.raises(pg.SchemaLintError, match="must be a member of"):
+    with pytest.raises(pgd.SchemaLintError, match="must be a member of"):
         type("BadVar", (Payment,), {}, variant=99)
-    with pytest.raises(pg.SchemaLintError, match="discriminator"):
+    with pytest.raises(pgd.SchemaLintError, match="discriminator"):
         type("BadSti", (Region,), {}, variant=BookingChannelType.DIRECT)
 
 
@@ -281,69 +281,71 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
 
     class SubSecurityLog(SecurityDeskLog, abstract=True):
         _private: ClassVar[int] = 1
-        shift_code: pg.Col[Code] = pg.col(default="DAY")
+        shift_code: pgd.Col[Code] = pgd.col(default="DAY")
 
     class SubSecurityLog2(SubSecurityLog, abstract=True):
         pass
 
     class SchemaRuleSample(SubSecurityLog2, schema="public"):
-        schema_rule_sample_id: pg.Col[int] = pg.pk()
-        shift_code: pg.Col[Code] = pg.col(default="NIGHT")
-        species_type_id: pg.Col[SpeciesType | None] = pg.col(default=None)
-        primary_species_type_id: pg.Col[SpeciesType] = pg.col(default=SpeciesType.SAVANNA)
-        stored_species_type_id: pg.Col[SpeciesType] = pg.generated(
-            mode=pg.enums.GeneratedMode.STORED
+        schema_rule_sample_id: pgd.Col[int] = pgd.pk()
+        shift_code: pgd.Col[Code] = pgd.col(default="NIGHT")
+        species_type_id: pgd.Col[SpeciesType | None] = pgd.col(default=None)
+        primary_species_type_id: pgd.Col[SpeciesType] = pgd.col(default=SpeciesType.SAVANNA)
+        stored_species_type_id: pgd.Col[SpeciesType] = pgd.generated(
+            mode=pgd.enums.GeneratedMode.STORED
         )
-        unbound: pg.Col[UnboundCode] = pg.col(default=UnboundCode.X)
-        email: pg.Col[Annotated[str, pg.MaxLen(120)]] = pg.col(unique=True)
-        balance: pg.Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col(default=Decimal("0.00"))
-        ratio: pg.Col[Annotated[Decimal, pg.Numeric(6)]] = pg.col(default=Decimal(1))
-        fallback_schema_rule_sample_id: pg.Col[int | None] = pg.self_fk(
+        unbound: pgd.Col[UnboundCode] = pgd.col(default=UnboundCode.X)
+        email: pgd.Col[Annotated[str, pgd.MaxLen(120)]] = pgd.col(unique=True)
+        balance: pgd.Col[Annotated[Decimal, pgd.Numeric(10, 2)]] = pgd.col(default=Decimal("0.00"))
+        ratio: pgd.Col[Annotated[Decimal, pgd.Numeric(6)]] = pgd.col(default=Decimal(1))
+        fallback_schema_rule_sample_id: pgd.Col[int | None] = pgd.self_fk(
             target_col="schema_rule_sample_id",
-            defer=pg.enums.DeferMode.DEFERRED,
+            defer=pgd.enums.DeferMode.DEFERRED,
             default=None,
-            on_delete=pg.enums.OnDelete.NO_ACTION,
+            on_delete=pgd.enums.OnDelete.NO_ACTION,
         )
-        ext_distinct: pg.Col[str | None] = pg.col(
-            unique=pg.enums.UniqueNulls.DISTINCT, default=None
+        ext_distinct: pgd.Col[str | None] = pgd.col(
+            unique=pgd.enums.UniqueNulls.DISTINCT, default=None
         )
-        ext_nnd: pg.Col[str | None] = pg.col(unique=pg.enums.UniqueNulls.NOT_DISTINCT, default=None)
-        tenant_code: pg.Col[str] = pg.col(default="t1")
-        rank: pg.Col[int | None] = pg.col(default=None)
+        ext_nnd: pgd.Col[str | None] = pgd.col(
+            unique=pgd.enums.UniqueNulls.NOT_DISTINCT, default=None
+        )
+        tenant_code: pgd.Col[str] = pgd.col(default="t1")
+        rank: pgd.Col[int | None] = pgd.col(default=None)
 
         @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.stored_species_type_id, pg.lit(SpeciesType.SAVANNA)),)
+        def __generated__(cls) -> tuple[pgd.Generated, ...]:
+            return (pgd.Generated(cls.stored_species_type_id, pgd.lit(SpeciesType.SAVANNA)),)
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (
-                pg.ForeignKey(
+                pgd.ForeignKey(
                     (cls.stored_species_type_id,),
                     (SpeciesType.pk,),
-                    on_delete=pg.enums.OnDelete.NO_ACTION,
+                    on_delete=pgd.enums.OnDelete.NO_ACTION,
                 ),
-                pg.Unique(
-                    cls.tenant_code, cls.ext_distinct, nulls=pg.enums.UniqueNulls.NOT_DISTINCT
+                pgd.Unique(
+                    cls.tenant_code, cls.ext_distinct, nulls=pgd.enums.UniqueNulls.NOT_DISTINCT
                 ),
-                pg.Index(
+                pgd.Index(
                     cls.tenant_code,
                     cls.ext_distinct,
-                    unique=pg.enums.UniqueNulls.NOT_DISTINCT,
+                    unique=pgd.enums.UniqueNulls.NOT_DISTINCT,
                 ),
-                pg.Index(
+                pgd.Index(
                     cls.tenant_code,
                     cls.ext_nnd,
                     unique=True,
                     where=cls.ext_nnd.is_not_null(),
                 ),
-                pg.Index(cls.tenant_code, pg.Index.desc(cls.email)),
-                pg.Index(
-                    pg.Index.asc(cls.tenant_code, nulls_first=True),
-                    pg.Index.desc(cls.rank, nulls_last=True),
+                pgd.Index(cls.tenant_code, pgd.Index.desc(cls.email)),
+                pgd.Index(
+                    pgd.Index.asc(cls.tenant_code, nulls_first=True),
+                    pgd.Index.desc(cls.rank, nulls_last=True),
                 ),
-                pg.Index(pg.Index.asc(cls.tenant_code)),
-                pg.Index(pg.Index.desc(cls.email, nulls_last=True)),
+                pgd.Index(pgd.Index.asc(cls.tenant_code)),
+                pgd.Index(pgd.Index.desc(cls.email, nulls_last=True)),
             )
 
     assert SchemaRuleSample.__pg_columns__["species_type_id"].fk is not None
@@ -370,87 +372,87 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
     assert ("DESC NULLS LAST",) in ord_tuples
 
     # 2. Wrong column name rejected for both explicit pg.fk(...) and auto-FK sugar.
-    with pytest.raises(pg.SchemaLintError, match="must be named 'species_type_id'"):
+    with pytest.raises(pgd.SchemaLintError, match="must be named 'species_type_id'"):
 
-        class BadFkName(pg.Table, schema="public"):
-            bad_fk_name_id: pg.Col[int] = pg.pk()
-            species_id: pg.Col[SpeciesType] = pg.fk(
-                SpeciesType, on_delete=pg.enums.OnDelete.NO_ACTION
+        class BadFkName(pgd.Table, schema="public"):
+            bad_fk_name_id: pgd.Col[int] = pgd.pk()
+            species_id: pgd.Col[SpeciesType] = pgd.fk(
+                SpeciesType, on_delete=pgd.enums.OnDelete.NO_ACTION
             )
 
-    with pytest.raises(pg.SchemaLintError, match="must be named 'species_type_id'"):
+    with pytest.raises(pgd.SchemaLintError, match="must be named 'species_type_id'"):
 
-        class BadAutoName(pg.Table, schema="public"):
-            bad_auto_name_id: pg.Col[int] = pg.pk()
-            species: pg.Col[SpeciesType]
+        class BadAutoName(pgd.Table, schema="public"):
+            bad_auto_name_id: pgd.Col[int] = pgd.pk()
+            species: pgd.Col[SpeciesType]
 
     # 3. Raw integer annotation rejected on TypeTable FK.
-    with pytest.raises(pg.SchemaLintError, match=r"must be annotated with Col\[SpeciesType\]"):
+    with pytest.raises(pgd.SchemaLintError, match=r"must be annotated with Col\[SpeciesType\]"):
 
-        class BadRawInt(pg.Table, schema="public"):
-            bad_raw_int_id: pg.Col[int] = pg.pk()
-            species_type_id: pg.Col[pg.Int4] = pg.fk(
-                SpeciesType, on_delete=pg.enums.OnDelete.NO_ACTION
+        class BadRawInt(pgd.Table, schema="public"):
+            bad_raw_int_id: pgd.Col[int] = pgd.pk()
+            species_type_id: pgd.Col[pgd.Int4] = pgd.fk(
+                SpeciesType, on_delete=pgd.enums.OnDelete.NO_ACTION
             )
 
     # 4. Table-level pg.ForeignKey targeting a TypeTable enforces exact name and Enum type.
-    with pytest.raises(pg.SchemaLintError, match="must be named 'species_type_id'"):
+    with pytest.raises(pgd.SchemaLintError, match="must be named 'species_type_id'"):
 
-        class BadTableFkName(pg.Table, schema="public"):
-            bad_table_fk_name_id: pg.Col[int] = pg.pk()
-            species_id: pg.Col[pg.Int4] = pg.col()
+        class BadTableFkName(pgd.Table, schema="public"):
+            bad_table_fk_name_id: pgd.Col[int] = pgd.pk()
+            species_id: pgd.Col[pgd.Int4] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey(
+                    pgd.ForeignKey(
                         (cls.species_id,),
                         (SpeciesType.pk,),
-                        on_delete=pg.enums.OnDelete.NO_ACTION,
+                        on_delete=pgd.enums.OnDelete.NO_ACTION,
                     ),
                 )
 
-    with pytest.raises(pg.SchemaLintError, match=r"must be annotated with Col\[SpeciesType\]"):
+    with pytest.raises(pgd.SchemaLintError, match=r"must be annotated with Col\[SpeciesType\]"):
 
-        class BadTableFkCol(pg.Table, schema="public"):
-            bad_table_fk_col_id: pg.Col[int] = pg.pk()
-            species_type_id: pg.Col[pg.Int4] = pg.col()
+        class BadTableFkCol(pgd.Table, schema="public"):
+            bad_table_fk_col_id: pgd.Col[int] = pgd.pk()
+            species_type_id: pgd.Col[pgd.Int4] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey(
+                    pgd.ForeignKey(
                         (cls.species_type_id,),
                         (SpeciesType.pk,),
-                        on_delete=pg.enums.OnDelete.NO_ACTION,
+                        on_delete=pgd.enums.OnDelete.NO_ACTION,
                     ),
                 )
 
     # 4b. Redundant table-level ForeignKey on an auto-FK TypeTable column fails as duplicate name.
-    with pytest.raises(pg.SchemaLintError, match="Duplicate constraint name"):
+    with pytest.raises(pgd.SchemaLintError, match="Duplicate constraint name"):
 
-        class DupAutoAndTableTypeFk(pg.Table, schema="public"):
-            dup_auto_and_table_type_fk_id: pg.Col[int] = pg.pk()
-            species_type_id: pg.Col[SpeciesType]
+        class DupAutoAndTableTypeFk(pgd.Table, schema="public"):
+            dup_auto_and_table_type_fk_id: pgd.Col[int] = pgd.pk()
+            species_type_id: pgd.Col[SpeciesType]
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (
-                    pg.ForeignKey(
+                    pgd.ForeignKey(
                         (cls.species_type_id,),
                         (SpeciesType.pk,),
-                        on_delete=pg.enums.OnDelete.RESTRICT,
+                        on_delete=pgd.enums.OnDelete.RESTRICT,
                     ),
                 )
 
     # 5. Runtime DML on TypeTable is forbidden.
     tt_any: Any = SpeciesType
-    with pytest.raises(pg.UnsafeDmlError, match="read-only TypeTable"):
-        pg.insert(tt_any)
-    with pytest.raises(pg.UnsafeDmlError, match="read-only TypeTable"):
-        pg.update(tt_any)
-    with pytest.raises(pg.UnsafeDmlError, match="read-only TypeTable"):
-        pg.delete(tt_any)
+    with pytest.raises(pgd.UnsafeDmlError, match="read-only TypeTable"):
+        pgd.insert(tt_any)
+    with pytest.raises(pgd.UnsafeDmlError, match="read-only TypeTable"):
+        pgd.update(tt_any)
+    with pytest.raises(pgd.UnsafeDmlError, match="read-only TypeTable"):
+        pgd.delete(tt_any)
 
 
 def test_sti_multi_empty_variant_and_table_pk_refs() -> None:
@@ -494,55 +496,55 @@ def test_abstract_mixin_diamond_and_private_fields() -> None:
             id="empty-alias",
         ),
         pytest.param(
-            lambda: pg.Create(SecurityDeskLog, logged_by="x", shift_code="S1"),
+            lambda: pgd.Create(SecurityDeskLog, logged_by="x", shift_code="S1"),
             TypeError,
             "abstract mixin",
             id="create-abstract",
         ),
         pytest.param(
-            lambda: pg.Patch(SecurityDeskLog),
+            lambda: pgd.Patch(SecurityDeskLog),
             TypeError,
             "abstract mixin",
             id="patch-abstract",
         ),
         pytest.param(
-            lambda: pg.Create(Region, code="EU", name="Europe").nonexistent_field,
+            lambda: pgd.Create(Region, code="EU", name="Europe").nonexistent_field,
             AttributeError,
             "nonexistent_field",
             id="create-bad-getattr",
         ),
         pytest.param(
-            lambda: pg.Create(Region, code="EU", name="Europe", bogus=1),
+            lambda: pgd.Create(Region, code="EU", name="Europe", bogus=1),
             AttributeError,
             "bogus",
             id="create-unknown-kwarg",
         ),
         pytest.param(
-            lambda: pg.Create(Region, code="EU", name=None),
+            lambda: pgd.Create(Region, code="EU", name=None),
             TypeError,
             "NOT NULL",
             id="create-null-for-not-null",
         ),
         pytest.param(
-            lambda: pg.Create(Region, code="EU").to_model(),
+            lambda: pgd.Create(Region, code="EU").to_model(),
             TypeError,
             "missing required",
             id="create-missing-required",
         ),
         pytest.param(
-            lambda: pg.Patch(Region).nonexistent_field,
+            lambda: pgd.Patch(Region).nonexistent_field,
             AttributeError,
             "nonexistent_field",
             id="patch-bad-getattr",
         ),
         pytest.param(
-            lambda: pg.Patch(Region, bogus=1),
+            lambda: pgd.Patch(Region, bogus=1),
             AttributeError,
             "bogus",
             id="patch-unknown-kwarg",
         ),
         pytest.param(
-            lambda: pg.Patch(Region).set(Payment.booking_id, 1),
+            lambda: pgd.Patch(Region).set(Payment.booking_id, 1),
             TypeError,
             "does not belong to",
             id="patch-wrong-table-col",
@@ -554,13 +556,13 @@ def test_abstract_mixin_diamond_and_private_fields() -> None:
             id="patch-null-for-not-null",
         ),
         pytest.param(
-            lambda: TypeAdapter(pg.Create),
+            lambda: TypeAdapter(pgd.Create),
             TypeError,
             r"Create\[T\]",
             id="pydantic-unparam-create",
         ),
         pytest.param(
-            lambda: TypeAdapter(pg.Patch),
+            lambda: TypeAdapter(pgd.Patch),
             TypeError,
             r"Patch\[T\]",
             id="pydantic-unparam-patch",
@@ -578,15 +580,17 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
     class UuidColEnum(Enum):
         U1 = UUID("00000000-0000-0000-0000-000000000001")
 
-    assert resolve_pg_type(pg.Col[UuidColEnum], col_origin=pg.Col).pg_type == "uuid"
-    guest_dto = pg.Create(Guest, email="a@herd.org", first_name="Ada", last_name="Herd").to_dict()
+    assert resolve_pg_type(pgd.Col[UuidColEnum], col_origin=pgd.Col).pg_type == "uuid"
+    guest_dto = pgd.Create(Guest, email="a@herd.org", first_name="Ada", last_name="Herd").to_dict()
     assert "guest_id" not in guest_dto
     assert "public_id" not in guest_dto
-    assert pg.Patch(Region, name=pg.UNSET).dirty_mask == 0
-    assert pg.Patch(Payment, amount=Decimal("10.00")).to_dict() == {"amount": Decimal("10.00")}
+    assert pgd.Patch(Region, name=pgd.UNSET).dirty_mask == 0
+    assert pgd.Patch(Payment, amount=Decimal("10.00")).to_dict() == {"amount": Decimal("10.00")}
     assert (
         "card_last4"
-        in pg.Create(CardPayment, booking_id=1, amount=Decimal("5.00"), card_last4="4242").to_dict()
+        in pgd.Create(
+            CardPayment, booking_id=1, amount=Decimal("5.00"), card_last4="4242"
+        ).to_dict()
     )
 
     inst_sti = TypeAdapter(Payment).validate_python(
@@ -604,7 +608,7 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
     assert isinstance(
         VoucherPayment(booking_id=1, amount=Decimal("5.00"), voucher_code="V1"), VoucherPayment
     )
-    assert "SELECT" in pg.compile(pg.select(SpeciesType).order_by(SpeciesType.pk.asc())).sql
+    assert "SELECT" in pgd.compile(pgd.select(SpeciesType).order_by(SpeciesType.pk.asc())).sql
 
     g_inst = TypeAdapter(Guest).validate_python(
         {
@@ -630,37 +634,37 @@ def test_table_init_rejects_unknown_keyword_arguments() -> None:
 def test_failed_sti_variant_does_not_leak_onto_parent_and_allows_repeat_calls() -> None:
     from datetime import date
 
-    class StiLeakKindType(pg.TypeTable, schema="public"):
+    class StiLeakKindType(pgd.TypeTable, schema="public"):
         ALPHA = 1
         BETA = 2
 
-    class StiLeakRoot(pg.Table, schema="public"):
-        sti_leak_root_id: pg.Col[int] = pg.pk()
-        sti_leak_kind_type_id: pg.Col[StiLeakKindType] = pg.discriminator(StiLeakKindType)
+    class StiLeakRoot(pgd.Table, schema="public"):
+        sti_leak_root_id: pgd.Col[int] = pgd.pk()
+        sti_leak_kind_type_id: pgd.Col[StiLeakKindType] = pgd.discriminator(StiLeakKindType)
 
     base_cols = tuple(StiLeakRoot.__pg_column_order__)
 
     # Repeating failed variant definitions (Exclude, RLS, TemporalUnique, bad default_filter)
     # in one process must never leak variant registrations or columns onto the STI root.
     for _ in range(2):
-        with pytest.raises(pg.SchemaLintError, match=r"STI variant .* cannot declare Exclude"):
+        with pytest.raises(pgd.SchemaLintError, match=r"STI variant .* cannot declare Exclude"):
 
             class BadStiExclude(StiLeakRoot, variant=StiLeakKindType.ALPHA):
-                span: pg.Col[pg.Range[date]] = pg.col()
+                span: pgd.Col[pgd.Range[date]] = pgd.col()
 
                 @classmethod
-                def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                    return (pg.Exclude((cls.span, "&&")),)
+                def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                    return (pgd.Exclude((cls.span, "&&")),)
 
-        with pytest.raises(pg.SchemaLintError, match=r"STI variant .* cannot enable RLS"):
+        with pytest.raises(pgd.SchemaLintError, match=r"STI variant .* cannot enable RLS"):
 
             class BadStiRls(StiLeakRoot, variant=StiLeakKindType.ALPHA, rls=True):
-                extra_note: pg.Col[str] = pg.col()
+                extra_note: pgd.Col[str] = pgd.col()
 
-        with pytest.raises(pg.SchemaLintError, match=r"__default_filter__ must return"):
+        with pytest.raises(pgd.SchemaLintError, match=r"__default_filter__ must return"):
 
             class BadStiFilter(StiLeakRoot, variant=StiLeakKindType.ALPHA):
-                extra_flag: pg.Col[str] = pg.col()
+                extra_flag: pgd.Col[str] = pgd.col()
 
                 @classmethod
                 def __default_filter__(cls) -> Any:
@@ -676,7 +680,7 @@ def test_failed_sti_variant_does_not_leak_onto_parent_and_allows_repeat_calls() 
 
     # A valid variant for the same enum member can still register cleanly afterward.
     class ValidStiAlpha(StiLeakRoot, variant=StiLeakKindType.ALPHA):
-        valid_note: pg.Col[str] = pg.col()
+        valid_note: pgd.Col[str] = pgd.col()
 
     assert StiLeakRoot.__pg_variants__[StiLeakKindType.ALPHA] is ValidStiAlpha
     assert StiLeakRoot.__pg_variant_own_cols__[StiLeakKindType.ALPHA] == ("valid_note",)
@@ -702,15 +706,15 @@ def test_sti_variant_checks_exact_sql_and_names() -> None:
 @pytest.mark.negative_guardrail
 def test_runtime_pk_identity_auto_fk_and_partitioned_pk_invariants() -> None:
     # Runtime _maybe_default_pk_identity + _maybe_auto_type_table_fk across table modes
-    class RuntimePkFkTable(pg.Table, schema="public"):
-        runtime_pk_fk_table_id: pg.Col[int] = dataclasses.replace(pg.pk(), identity=False)
-        species_type_id: pg.Col[SpeciesType] = pg.col()
-        alt_species_type_id: pg.Col[SpeciesType] = pg.fk(SpeciesType, on_delete=OnDelete.CASCADE)
-        stored_species_type_id: pg.Col[SpeciesType] = pg.generated(mode=GeneratedMode.STORED)
+    class RuntimePkFkTable(pgd.Table, schema="public"):
+        runtime_pk_fk_table_id: pgd.Col[int] = dataclasses.replace(pgd.pk(), identity=False)
+        species_type_id: pgd.Col[SpeciesType] = pgd.col()
+        alt_species_type_id: pgd.Col[SpeciesType] = pgd.fk(SpeciesType, on_delete=OnDelete.CASCADE)
+        stored_species_type_id: pgd.Col[SpeciesType] = pgd.generated(mode=GeneratedMode.STORED)
 
         @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.stored_species_type_id, pg.lit(SpeciesType.SAVANNA)),)
+        def __generated__(cls) -> tuple[pgd.Generated, ...]:
+            return (pgd.Generated(cls.stored_species_type_id, pgd.lit(SpeciesType.SAVANNA)),)
 
     assert RuntimePkFkTable.runtime_pk_fk_table_id.identity is True
     assert RuntimePkFkTable.species_type_id.fk is not None
@@ -722,46 +726,46 @@ def test_runtime_pk_identity_auto_fk_and_partitioned_pk_invariants() -> None:
     assert RuntimePkFkTable.alt_species_type_id.fk.on_delete is OnDelete.CASCADE
     assert RuntimePkFkTable.stored_species_type_id.fk is None
 
-    class RuntimeTempSkip(pg.Table, temp=OnCommit.DROP):
-        runtime_temp_skip_id: pg.Col[int] = dataclasses.replace(pg.pk(), identity=False)
-        species_type_id: pg.Col[SpeciesType] = pg.col()
+    class RuntimeTempSkip(pgd.Table, temp=OnCommit.DROP):
+        runtime_temp_skip_id: pgd.Col[int] = dataclasses.replace(pgd.pk(), identity=False)
+        species_type_id: pgd.Col[SpeciesType] = pgd.col()
 
     assert RuntimeTempSkip.runtime_temp_skip_id.identity is False
     assert RuntimeTempSkip.species_type_id.fk is None
 
-    class RuntimePartOk(pg.Table, schema="public"):
-        runtime_part_ok_id: pg.Col[int] = pg.pk()
-        bucket: pg.Col[int] = pg.partition_key()
+    class RuntimePartOk(pgd.Table, schema="public"):
+        runtime_part_ok_id: pgd.Col[int] = pgd.pk()
+        bucket: pgd.Col[int] = pgd.partition_key()
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.PartitionBy.range(cls.bucket),)
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (pgd.PartitionBy.range(cls.bucket),)
 
     assert RuntimePartOk.runtime_part_ok_id.identity is True
     assert RuntimePartOk.bucket.identity is False
 
     # _validate_own_bigint_identity_pk: int4 with identity=True fails; int8 without identity fails
-    with pytest.raises(pg.SchemaLintError, match="BIGINT GENERATED BY DEFAULT AS IDENTITY"):
+    with pytest.raises(pgd.SchemaLintError, match="BIGINT GENERATED BY DEFAULT AS IDENTITY"):
 
-        class Int4IdentityPk(pg.Table, schema="public"):
-            int4_identity_pk_id: pg.Col[pg.Int4] = dataclasses.replace(pg.pk(), identity=True)
+        class Int4IdentityPk(pgd.Table, schema="public"):
+            int4_identity_pk_id: pgd.Col[pgd.Int4] = dataclasses.replace(pgd.pk(), identity=True)
 
-    with pytest.raises(pg.SchemaLintError, match="BIGINT GENERATED BY DEFAULT AS IDENTITY"):
+    with pytest.raises(pgd.SchemaLintError, match="BIGINT GENERATED BY DEFAULT AS IDENTITY"):
 
-        class PartNonBigintPk(pg.Table, schema="public"):
-            part_non_bigint_pk_id: pg.Col[pg.Int4] = pg.pk()
-            bucket: pg.Col[int] = pg.partition_key()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.PartitionBy.range(cls.bucket),)
-
-    with pytest.raises(pg.SchemaLintError, match="must declare primary key"):
-
-        class PartMissingKeyInPk(pg.Table, schema="public"):
-            part_missing_key_in_pk_id: pg.Col[int] = pg.pk()
-            bucket: pg.Col[int] = pg.col()
+        class PartNonBigintPk(pgd.Table, schema="public"):
+            part_non_bigint_pk_id: pgd.Col[pgd.Int4] = pgd.pk()
+            bucket: pgd.Col[int] = pgd.partition_key()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.PartitionBy.range(cls.bucket),)
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.PartitionBy.range(cls.bucket),)
+
+    with pytest.raises(pgd.SchemaLintError, match="must declare primary key"):
+
+        class PartMissingKeyInPk(pgd.Table, schema="public"):
+            part_missing_key_in_pk_id: pgd.Col[int] = pgd.pk()
+            bucket: pgd.Col[int] = pgd.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.PartitionBy.range(cls.bucket),)

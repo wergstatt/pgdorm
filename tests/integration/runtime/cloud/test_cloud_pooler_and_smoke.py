@@ -3,7 +3,7 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query import StageOptions
 from pgdorm.runtime import ExplainOptions, TxOptions
 from pgdorm.testing import PG18_IMAGE, PgContainerInfo, TestDB, postgres_container
@@ -50,13 +50,13 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
                     f"postgresql://postgres:pgdorm_test_password@"
                     f"{bouncer.get_container_host_ip()}:{bouncer.get_exposed_port(5432)}/pgdorm"
                 )
-                async with await pg.Pool.connect(
+                async with await pgd.Pool.connect(
                     dsn,
                     max_size=4,
-                    pool_mode=pg.enums.PoolMode.TRANSACTION,
+                    pool_mode=pgd.enums.PoolMode.TRANSACTION,
                     prepared_statements=False,
                 ) as pool:
-                    report = await pg.doctor(pool, write_probe=True)
+                    report = await pgd.doctor(pool, write_probe=True)
                     assert report.ok is True
                     assert "prepared_statements=False" in report.recommended_connect_snippet
                     assert (
@@ -84,7 +84,7 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
                             StageOptions(analyze=False),
                         )
                         h = pipe.add(
-                            pg.merge(Guest)
+                            pgd.merge(Guest)
                             .using(StageGuestFeed)
                             .on(Guest.email)
                             .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
@@ -95,7 +95,7 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
                                 species_type_id=StageGuestFeed.species_type_id,
                                 peanut_points=StageGuestFeed.peanut_points,
                             )
-                            .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
+                            .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
                         )
                     assert tr.rtts == 1
                     assert h.all() == [("INSERT", "acme@dorm.test", 50)]
@@ -114,7 +114,7 @@ async def test_cloud_conformance_smoke(
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest)
 
     inserted = await pg_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(
@@ -141,12 +141,12 @@ async def test_cloud_conformance_smoke(
         pg_db.transaction(TxOptions(local_settings={"app.tenant": "alpha"})) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
-        h_rls = pipe.add(pg.select_expr(pg.func("current_setting", "app.tenant", True)))
+        h_rls = pipe.add(pgd.select_expr(pgd.func("current_setting", "app.tenant", True)))
         h_upd = pipe.add(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(peanut_points=Guest.peanut_points + 50)
             .where(Guest.email == "alpha@dorm.test")
-            .returning(pg.old(Guest.peanut_points), pg.new(Guest.peanut_points))
+            .returning(pgd.old(Guest.peanut_points), pgd.new(Guest.peanut_points))
             .tag("cloud.topup_credits")
         )
     assert tr.rtts == 1
@@ -155,7 +155,7 @@ async def test_cloud_conformance_smoke(
 
     # Transaction-pooler-safe ON COMMIT DROP staging + MERGE in 1 RTT
     merge_stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
@@ -166,7 +166,7 @@ async def test_cloud_conformance_smoke(
             species_type_id=StageGuestFeed.species_type_id,
             peanut_points=StageGuestFeed.peanut_points,
         )
-        .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
+        .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
         .tag("cloud.merge_credits")
     )
     async with (
@@ -201,10 +201,10 @@ async def test_cloud_conformance_smoke(
         ("UPDATE", "alpha@dorm.test", 175),
     ]
 
-    q_lookup = pg.select(Guest).where(Guest.email == "alpha@dorm.test").tag("cloud.tenant_by_slug")
+    q_lookup = pgd.select(Guest).where(Guest.email == "alpha@dorm.test").tag("cloud.tenant_by_slug")
     assert (await pg_db.one(q_lookup)).peanut_points == 175
 
-    report = await pg.doctor(pg_db, write_probe=True)
+    report = await pgd.doctor(pg_db, write_probe=True)
     assert report.ok is True
 
     if pg_info.major_version >= 18 and not pg_info.is_external:

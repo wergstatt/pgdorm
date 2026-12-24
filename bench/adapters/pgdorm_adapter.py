@@ -8,8 +8,8 @@ from typing import Annotated, Any
 
 from pydantic import TypeAdapter
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from bench.adapters.pg_native_pgdorm import PG_NATIVE_TABLES, PgdormNativeMixin
 from bench.adapters.stay_pgdorm import STAY_TABLES, PgdormStayMixin
 from bench.adapters.workflow_pgdorm import PgdormWorkflowMixin
@@ -24,55 +24,55 @@ from bench.dataset import (
 from pgdorm import Col
 
 
-class DoorEvent(pg.Table, schema="bench_pgdorm"):
-    door_event_id: Col[int] = pg.pk()
+class DoorEvent(pgd.Table, schema="bench_pgdorm"):
+    door_event_id: Col[int] = pgd.pk()
     category: Col[str]
-    code: Col[pg.Int4]
-    amount: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
+    code: Col[pgd.Int4]
+    amount: Col[Annotated[Decimal, pgd.Numeric(12, 2)]] = pgd.col()
     active: Col[bool]
     recorded_at: Col[datetime]
 
 
-class CheckoutBooking(pg.Table, schema="bench_pgdorm"):
-    checkout_booking_id: Col[int] = pg.pk()
+class CheckoutBooking(pgd.Table, schema="bench_pgdorm"):
+    checkout_booking_id: Col[int] = pgd.pk()
     reference_code: Col[str]
     guest_name: Col[str]
-    nights: Col[pg.Int4]
-    total_eur: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
+    nights: Col[pgd.Int4]
+    total_eur: Col[Annotated[Decimal, pgd.Numeric(12, 2)]] = pgd.col()
 
 
-class CheckoutCharge(pg.Table, schema="bench_pgdorm"):
-    checkout_charge_id: Col[int] = pg.pk()
-    checkout_booking_id: Col[int] = pg.fk(CheckoutBooking, on_delete=pg.enums.OnDelete.CASCADE)
+class CheckoutCharge(pgd.Table, schema="bench_pgdorm"):
+    checkout_charge_id: Col[int] = pgd.pk()
+    checkout_booking_id: Col[int] = pgd.fk(CheckoutBooking, on_delete=pgd.enums.OnDelete.CASCADE)
     description: Col[str]
-    quantity: Col[pg.Int4]
-    unit_price: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
+    quantity: Col[pgd.Int4]
+    unit_price: Col[Annotated[Decimal, pgd.Numeric(12, 2)]] = pgd.col()
 
 
-class RateFeed(pg.Table, schema="bench_pgdorm"):
-    rate_feed_id: Col[int] = pg.pk()
-    sku: Col[str] = pg.col(unique=True)
+class RateFeed(pgd.Table, schema="bench_pgdorm"):
+    rate_feed_id: Col[int] = pgd.pk()
+    sku: Col[str] = pgd.col(unique=True)
     label: Col[str]
-    rate: Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col()
+    rate: Col[Annotated[Decimal, pgd.Numeric(10, 2)]] = pgd.col()
     active: Col[bool]
 
 
-class StageRateFeed(pg.Table, temp=pg.enums.OnCommit.DROP):
+class StageRateFeed(pgd.Table, temp=pgd.enums.OnCommit.DROP):
     sku: Col[str]
     label: Col[str]
-    rate: Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col()
+    rate: Col[Annotated[Decimal, pgd.Numeric(10, 2)]] = pgd.col()
     active: Col[bool]
 
 
-class FrontDeskNote(pg.Table, schema="bench_pgdorm"):
-    front_desk_note_id: Col[int] = pg.pk()
+class FrontDeskNote(pgd.Table, schema="bench_pgdorm"):
+    front_desk_note_id: Col[int] = pgd.pk()
     tenant_id: Col[str]
-    code: Col[str] = pg.col(unique=True)
-    balance: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
+    code: Col[str] = pgd.col(unique=True)
+    balance: Col[Annotated[Decimal, pgd.Numeric(12, 2)]] = pgd.col()
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.tenant_id, cls.code),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Index(cls.tenant_id, cls.code),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -85,7 +85,7 @@ class _BookingWithCharges:
     charges: list[CheckoutCharge]
 
 
-BENCH_ERD_TABLES: tuple[type[pg.Table], ...] = (
+BENCH_ERD_TABLES: tuple[type[pgd.Table], ...] = (
     *STAY_TABLES,
     DoorEvent,
     CheckoutBooking,
@@ -95,21 +95,21 @@ BENCH_ERD_TABLES: tuple[type[pg.Table], ...] = (
 )
 
 
-_PREP_BOOKING = pg.prepare(
+_PREP_BOOKING = pgd.prepare(
     lambda ref, guest, nights, total: (
-        pg.insert(CheckoutBooking)
+        pgd.insert(CheckoutBooking)
         .values(
             CheckoutBooking(reference_code=ref, guest_name=guest, nights=nights, total_eur=total)
         )
         .returning(CheckoutBooking)
     )
 )
-_PREP_CHARGE = pg.prepare(
+_PREP_CHARGE = pgd.prepare(
     lambda desc, qty, price: (
-        pg.insert(CheckoutCharge)
+        pgd.insert(CheckoutCharge)
         .values(
             CheckoutCharge(
-                checkout_booking_id=pg.currval(CheckoutBooking.checkout_booking_id),
+                checkout_booking_id=pgd.currval(CheckoutBooking.checkout_booking_id),
                 description=desc,
                 quantity=qty,
                 unit_price=price,
@@ -119,7 +119,7 @@ _PREP_CHARGE = pg.prepare(
     )
 )
 _BOOKINGS_WITH_CHARGES_STMT = (
-    pg.select(CheckoutBooking)
+    pgd.select(CheckoutBooking)
     .include(
         CheckoutCharge,
         alias="charges",
@@ -127,9 +127,9 @@ _BOOKINGS_WITH_CHARGES_STMT = (
     )
     .order_by(CheckoutBooking.checkout_booking_id.asc())
 )
-_CHARGES_JSON = pg.coalesce(
-    pg.jsonb_agg(
-        pg.json_object(
+_CHARGES_JSON = pgd.coalesce(
+    pgd.jsonb_agg(
+        pgd.json_object(
             checkout_charge_id=CheckoutCharge.checkout_charge_id,
             description=CheckoutCharge.description,
             quantity=CheckoutCharge.quantity,
@@ -137,17 +137,17 @@ _CHARGES_JSON = pg.coalesce(
         ),
         order_by=[CheckoutCharge.checkout_charge_id.asc()],
     ),
-    pg.lit("[]", pg_type="jsonb"),
+    pgd.lit("[]", pg_type="jsonb"),
 ).alias("charges")
-_CHARGES_JSON_LATERAL = pg.lateral(
-    pg.select(CheckoutCharge)
+_CHARGES_JSON_LATERAL = pgd.lateral(
+    pgd.select(CheckoutCharge)
     .columns(_CHARGES_JSON)
     .where(CheckoutCharge.checkout_booking_id == CheckoutBooking.checkout_booking_id),
     alias="c_agg",
 )
 _NESTED_JSON_BOOKINGS_STMT = (
-    pg.select(CheckoutBooking)
-    .join_lateral(_CHARGES_JSON_LATERAL, kind=pg.enums.LateralJoinKind.LEFT)
+    pgd.select(CheckoutBooking)
+    .join_lateral(_CHARGES_JSON_LATERAL, kind=pgd.enums.LateralJoinKind.LEFT)
     .columns(
         CheckoutBooking.checkout_booking_id,
         CheckoutBooking.reference_code,
@@ -160,16 +160,16 @@ _NESTED_JSON_BOOKINGS_STMT = (
 )
 _TA_EVENTS = TypeAdapter(list[DoorEvent])
 _MERGE_FEED_STMT = (
-    pg.merge(RateFeed)
+    pgd.merge(RateFeed)
     .using(StageRateFeed)
     .on(RateFeed.sku)
     .when_matched_update(by_name=True)
     .when_not_matched_insert(by_name=True)
     .returning(
-        pg.merge_action(),
+        pgd.merge_action(),
         RateFeed.sku,
-        pg.old(RateFeed.rate),
-        pg.new(RateFeed.rate),
+        pgd.old(RateFeed.rate),
+        pgd.new(RateFeed.rate),
     )
 )
 
@@ -180,15 +180,15 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
     driver = "pgdorm-wire (Rust)"
 
     def __init__(self) -> None:
-        self._pool: pg.Pool | None = None
+        self._pool: pgd.Pool | None = None
         self._schema = ""
 
     def version(self) -> str:
-        return pg.__version__
+        return pgd.__version__
 
     async def connect(self, dsn: str, schema: str) -> None:
         self._schema = schema
-        self._pool = await pg.Pool.connect(dsn, max_size=4, search_path=schema)
+        self._pool = await pgd.Pool.connect(dsn, max_size=4, search_path=schema)
 
     async def setup_schema(self) -> None:
         assert self._pool is not None
@@ -196,18 +196,18 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
         await self._pool.create_schema(self._schema)
         await self._pool.create_all(DoorEvent, CheckoutBooking, CheckoutCharge, RateFeed)
         await self._pool.create_all(FrontDeskNote, *STAY_TABLES, *PG_NATIVE_TABLES)
-        pred = FrontDeskNote.tenant_id == pg.func(
+        pred = FrontDeskNote.tenant_id == pgd.func(
             "current_setting", "app.tenant_id", True, returns=str
         )
-        pol = pgm.CreatePolicy(
+        pol = pgdm.CreatePolicy(
             table=FrontDeskNote,
             name="tenant_isolation",
             using=pred,
             with_check=pred,
         )
-        await pgm.apply_ddl(
+        await pgdm.apply_ddl(
             self._pool,
-            pgm.EnableRls(table=FrontDeskNote, force=True),
+            pgdm.EnableRls(table=FrontDeskNote, force=True),
             pol,
             schema=self._schema,
         )
@@ -219,16 +219,16 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
 
     async def clear_events(self) -> None:
         assert self._pool is not None
-        await self._pool.execute(pg.delete(DoorEvent).allow_full_table(reason="benchmark reset"))
+        await self._pool.execute(pgd.delete(DoorEvent).allow_full_table(reason="benchmark reset"))
 
     async def clear_bookings(self) -> None:
         assert self._pool is not None
         for tbl in (CheckoutCharge, CheckoutBooking):
-            await self._pool.execute(pg.delete(tbl).allow_full_table(reason="benchmark reset"))
+            await self._pool.execute(pgd.delete(tbl).allow_full_table(reason="benchmark reset"))
 
     async def clear_feed_items(self) -> None:
         assert self._pool is not None
-        await self._pool.execute(pg.delete(RateFeed).allow_full_table(reason="benchmark reset"))
+        await self._pool.execute(pgd.delete(RateFeed).allow_full_table(reason="benchmark reset"))
 
     async def tx_checkout(
         self, booking: BookingInput, charges: list[ChargeInput]
@@ -237,12 +237,12 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
         # BEGIN + INSERT booking + 3x INSERT charge (currval) + COMMIT fused into 1 RTT.
         async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
             h_booking = pipe.add(
-                pg.insert(CheckoutBooking).values(booking, by_name=True).returning(CheckoutBooking)
+                pgd.insert(CheckoutBooking).values(booking, by_name=True).returning(CheckoutBooking)
             )
-            bid_val = pg.currval(CheckoutBooking.checkout_booking_id)
+            bid_val = pgd.currval(CheckoutBooking.checkout_booking_id)
             charge_handles = [
                 pipe.add(
-                    pg.insert(CheckoutCharge)
+                    pgd.insert(CheckoutCharge)
                     .values(c, by_name=True, checkout_booking_id=bid_val)
                     .returning(CheckoutCharge)
                 )
@@ -272,34 +272,34 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
         assert self._pool is not None
-        return await self._pool.execute(pg.insert_many(DoorEvent, rows, by_name=True))
+        return await self._pool.execute(pgd.insert_many(DoorEvent, rows, by_name=True))
 
     async def in_lookup_events(self, codes: list[int]) -> int:
         assert self._pool is not None
-        rows = await self._pool.all(pg.select(DoorEvent).where(DoorEvent.code.in_any(codes)))
+        rows = await self._pool.all(pgd.select(DoorEvent).where(DoorEvent.code.in_any(codes)))
         return len(rows)
 
     async def bulk_read_events(self) -> Sequence[Any]:
         assert self._pool is not None
-        return await self._pool.all(pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()))
+        return await self._pool.all(pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()))
 
     async def api_json_events(self, limit: int) -> bytes:
         assert self._pool is not None
         return await self._pool.json(
-            pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit)
+            pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit)
         )
 
     async def api_json_server(self, limit: int) -> bytes:
         assert self._pool is not None
         return await self._pool.json(
-            pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit),
-            mode=pg.enums.JsonMode.SERVER,
+            pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit),
+            mode=pgd.enums.JsonMode.SERVER,
         )
 
     async def api_json_events_pydantic(self, limit: int) -> bytes:
         assert self._pool is not None
         rows = await self._pool.all(
-            pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit)
+            pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit)
         )
         return _TA_EVENTS.dump_json(rows)
 
@@ -309,7 +309,7 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
         assert self._pool is not None
         async with self._pool.transaction() as tx:
             bookings = await tx.all(
-                pg.insert_many(CheckoutBooking, [b for b, _ in items], by_name=True).returning(
+                pgd.insert_many(CheckoutBooking, [b for b, _ in items], by_name=True).returning(
                     CheckoutBooking
                 )
             )
@@ -323,7 +323,7 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
                 for b_obj, (_, chs) in zip(bookings, items, strict=True)
                 for c in chs
             ]
-            await tx.execute(pg.insert_many(CheckoutCharge, charges))
+            await tx.execute(pgd.insert_many(CheckoutCharge, charges))
 
     async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
         assert self._pool is not None
@@ -332,7 +332,7 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
         assert self._pool is not None
-        await self._pool.execute(pg.insert_many(RateFeed, rows, by_name=True))
+        await self._pool.execute(pgd.insert_many(RateFeed, rows, by_name=True))
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         assert self._pool is not None
@@ -342,18 +342,18 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
             pipe.stage(
                 StageRateFeed,
                 feed,
-                pg.StageOptions(by_name=True, index_on=(StageRateFeed.sku,), analyze=True),
+                pgd.StageOptions(by_name=True, index_on=(StageRateFeed.sku,), analyze=True),
             )
             h_deltas = pipe.add(_MERGE_FEED_STMT)
         return [(str(a), str(sku), old, new) for a, sku, old, new in h_deltas.all()]
 
     async def clear_tenant_items(self) -> None:
         assert self._pool is not None
-        await self._pool.execute(pg.delete(FrontDeskNote).allow_full_table(reason="bench reset"))
+        await self._pool.execute(pgd.delete(FrontDeskNote).allow_full_table(reason="bench reset"))
 
     async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
         assert self._pool is not None
-        await self._pool.execute(pg.insert_many(FrontDeskNote, rows, by_name=True))
+        await self._pool.execute(pgd.insert_many(FrontDeskNote, rows, by_name=True))
 
     async def rls_tenant_request(
         self, tenant_id: str, target_code: str, delta: Decimal
@@ -362,16 +362,16 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
         # BEGIN + set_config(role, tenant) + SELECT (RLS-filtered) + UPDATE + COMMIT in 1 RTT.
         async with (
             self._pool.transaction(
-                pg.TxOptions(local_settings={"app.tenant_id": tenant_id}),
-                role=pg.Role(RLS_ROLE),
+                pgd.TxOptions(local_settings={"app.tenant_id": tenant_id}),
+                role=pgd.Role(RLS_ROLE),
             ) as tx,
             tx.pipeline(commit=True) as pipe,
         ):
             h_rows = pipe.add(
-                pg.select(FrontDeskNote).order_by(FrontDeskNote.front_desk_note_id.asc())
+                pgd.select(FrontDeskNote).order_by(FrontDeskNote.front_desk_note_id.asc())
             )
             h_upd = pipe.add(
-                pg.update(FrontDeskNote)
+                pgd.update(FrontDeskNote)
                 .set(balance=FrontDeskNote.balance + delta)
                 .where(FrontDeskNote.code == target_code)
                 .returning(FrontDeskNote.balance)

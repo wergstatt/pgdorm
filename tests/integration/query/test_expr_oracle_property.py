@@ -7,7 +7,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Dormitory, Guest, Species
 
@@ -96,14 +96,14 @@ def _seed_rows() -> tuple[set[str], list[GuestOracleRow]]:
 async def _ensure_seeded(
     dorm_db: TestDB,
 ) -> tuple[datetime, set[str], list[GuestOracleRow]]:
-    existing = await dorm_db.all(pg.select(Guest).columns(Guest.guest_id))
+    existing = await dorm_db.all(pgd.select(Guest).columns(Guest.guest_id))
     cached = _SEEDED_BY_SCHEMA.get(dorm_db.schema)
     if cached is not None and existing:
         return cached
     now_utc = datetime.now(UTC)
     countries, rows = _seed_rows()
     await dorm_db.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Dormitory,
             [
                 Dormitory(
@@ -126,7 +126,7 @@ async def _ensure_seeded(
         )
     )
     await dorm_db.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(
@@ -194,12 +194,12 @@ def _reference_group_rank(
 async def test_expr_oracle_property_suite(dorm_db: TestDB, case: QueryCase) -> None:
     now_utc, countries, rows = await _ensure_seeded(dorm_db)
 
-    sub = pg.select(Dormitory).where(Dormitory.country == Guest.country)
-    exists_expr = ~pg.exists(sub) if case.negate_exists else pg.exists(sub)
+    sub = pgd.select(Dormitory).where(Dormitory.country == Guest.country)
+    exists_expr = ~pgd.exists(sub) if case.negate_exists else pgd.exists(sub)
     state_expr = Guest.species_type_id.in_any(list(case.states))
-    birth_ts = pg.cast(Guest.birth_date, "timestamptz", returns=datetime)
-    time_expr = birth_ts <= pg.now() if case.only_past else birth_ts > pg.now()
-    score_col = pg.func("nullif", Guest.peanut_points, -1, returns=int)
+    birth_ts = pgd.cast(Guest.birth_date, "timestamptz", returns=datetime)
+    time_expr = birth_ts <= pgd.now() if case.only_past else birth_ts > pgd.now()
+    score_col = pgd.func("nullif", Guest.peanut_points, -1, returns=int)
     score_expr = score_col >= case.min_score
     pred = (
         (exists_expr & state_expr) | (score_expr & time_expr)
@@ -209,10 +209,10 @@ async def test_expr_oracle_property_suite(dorm_db: TestDB, case: QueryCase) -> N
 
     # 1. Predicate + date arithmetic oracle
     actual_rows = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
             Guest.first_name.alias("owner"),
-            ((Guest.birth_date - pg.lit(_EPOCH_DATE)) * case.multiplier).alias("weighted"),
+            ((Guest.birth_date - pgd.lit(_EPOCH_DATE)) * case.multiplier).alias("weighted"),
         )
         .where(pred)
         .order_by(Guest.guest_id.asc())
@@ -226,10 +226,10 @@ async def test_expr_oracle_property_suite(dorm_db: TestDB, case: QueryCase) -> N
 
     # 2. GROUP BY literal-bearing expr + window ORDER BY over aggregate
     label = Guest.first_name.concat(":").concat(Guest.last_name).alias("lbl")
-    total = pg.sum(score_col).alias("total")
-    rk = pg.rank().over(order_by=[total.desc(nulls_first=True)]).alias("rk")
+    total = pgd.sum(score_col).alias("total")
+    rk = pgd.rank().over(order_by=[total.desc(nulls_first=True)]).alias("rk")
     grouped = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(label, total, rk)
         .where(state_expr)
         .group_by(label)

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._exec as pgm_exec
 from pgdorm.testing import PgContainerInfo, SqlCoverageConfig, SqlCoverageRecorder, TestDB
 from tests.integration.migrations.schema import Account, Order, OrderStatusType
@@ -15,7 +15,7 @@ pytestmark = pytest.mark.integration
 
 
 async def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
-    code = await pgm.run_cli(list(args))
+    code = await pgdm.run_cli(list(args))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -51,7 +51,7 @@ async def test_adopt_alembic_multi_head_render_initial_and_history_live(
     assert "Specify exactly one" in err_both
 
     # Also test invalid source on adopt_schema API directly
-    with pytest.raises(pgm.MigrationError, match="Unsupported adoption source"):
+    with pytest.raises(pgdm.MigrationError, match="Unsupported adoption source"):
         await pgm_exec.adopt_schema(pg_db, (OrderStatusType, Account, Order), source="flyway")
 
     with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
@@ -122,7 +122,7 @@ async def test_adopt_alembic_multi_head_render_initial_and_history_live(
         # Check rendered initial migration file exists and matches baseline version
         rendered_files = list(out_migs.glob("*.py"))
         assert len(rendered_files) == 1
-        rendered_mig = pgm.discover_migrations(out_migs)[0]
+        rendered_mig = pgdm.discover_migrations(out_migs)[0]
         assert rendered_mig.after_snapshot_hash is not None
 
         # History (both text and JSON) displays imported provenance beneath BASELINE row!
@@ -151,7 +151,7 @@ async def test_adopt_alembic_multi_head_render_initial_and_history_live(
         assert await pgm_exec.adopted_history(pg_db, schema=f"{schema}_other") == []
 
         # Drift check with ignore_tables={"alembic_version"} reports 100% in sync!
-        drift = await pgm.check_drift(
+        drift = await pgdm.check_drift(
             pg_db,
             schema=schema,
             tables=(OrderStatusType, Account, Order),
@@ -167,7 +167,7 @@ async def test_adopt_alembic_multi_head_render_initial_and_history_live(
     await pg_db.drop_schema("_pgdorm", cascade=True)
     await pg_db.drop_all(Order, Account, OrderStatusType)
     load_sql_schema(pg_db, pg_info, f'DROP TABLE IF EXISTS "{schema}".alembic_version;')
-    applied = await pgm.upgrade_schema(
+    applied = await pgdm.upgrade_schema(
         pg_db, [rendered_mig], schema=schema, tables=(OrderStatusType, Account, Order)
     )
     assert len(applied) == 1
@@ -200,7 +200,7 @@ async def test_adopt_alembic_without_versions_dir_and_django_with_custom_vt_sche
 
     # 2. Create django_migrations in a separate --version-table-schema
     vt_schema = f"{schema}_meta"
-    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=vt_schema, if_not_exists=True))
+    await pgdm.apply_ddl(pg_db, pgdm.CreateSchema(schema=vt_schema, if_not_exists=True))
     try:
         load_sql_schema(
             pg_db,
@@ -271,4 +271,4 @@ async def test_adopt_alembic_without_versions_dir_and_django_with_custom_vt_sche
         assert "1 legacy revision(s) imported" in al_out
         assert "abc123" in al_out
     finally:
-        await pgm.apply_ddl(pg_db, pgm.DropSchema(schema=vt_schema, if_exists=True, cascade=True))
+        await pgdm.apply_ddl(pg_db, pgdm.DropSchema(schema=vt_schema, if_exists=True, cascade=True))

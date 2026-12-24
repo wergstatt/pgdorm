@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     TestDB,
 )
@@ -24,14 +24,14 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(pg_db: 
     await pg_db.create_partition(
         DoorEvent,
         name="door_event_2026_05",
-        bounds=pg.PartitionBounds.range(
+        bounds=pgd.PartitionBounds.range(
             datetime(2026, 5, 1, tzinfo=UTC), datetime(2026, 6, 1, tzinfo=UTC)
         ),
     )
     await pg_db.create_partition(
         DoorEvent,
         name="door_event_2026_06",
-        bounds=pg.PartitionBounds.range(
+        bounds=pgd.PartitionBounds.range(
             datetime(2026, 6, 1, tzinfo=UTC), datetime(2026, 7, 1, tzinfo=UTC)
         ),
     )
@@ -49,7 +49,7 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(pg_db: 
         )
 
     await pg_db.execute(
-        pg.insert_many(
+        pgd.insert_many(
             DoorEvent,
             [
                 scan(datetime(2026, 5, 18, 21, 0, tzinfo=UTC), "MAY-1"),
@@ -59,7 +59,7 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(pg_db: 
     )
 
     q_may = (
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .columns(DoorEvent.badge_code)
         .where(
             (DoorEvent.scanned_at >= datetime(2026, 5, 1, tzinfo=UTC))
@@ -70,7 +70,7 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(pg_db: 
     assert await pg_db.all(q_may) == [("MAY-1",)]
 
     # Live PostgreSQL 18 partition pruning: ONLY `door_event_2026_05` appears in EXPLAIN!
-    plan_may = await pg_db.explain(q_may, pg.ExplainOptions(disable_seqscan=True))
+    plan_may = await pg_db.explain(q_may, pgd.ExplainOptions(disable_seqscan=True))
     plan_may.assert_no_seq_scan()
     assert "door_event_2026_05" in plan_may.raw_json
     assert "door_event_2026_06" not in plan_may.raw_json
@@ -80,7 +80,7 @@ async def test_list_and_hash_partitions_and_the_read_only_catch_all(dorm_db: Tes
     seed = await seed_full_dorm(dorm_db)
     lisbon = seed.dormitories[0]
     await dorm_db.execute(
-        pg.insert(SecurityAlert).values(
+        pgd.insert(SecurityAlert).values(
             SecurityAlert(
                 wing="east",
                 dormitory_id=lisbon.dormitory_id,
@@ -91,7 +91,7 @@ async def test_list_and_hash_partitions_and_the_read_only_catch_all(dorm_db: Tes
         )
     )
     alerts = await dorm_db.all(
-        pg.select(SecurityAlert).columns(SecurityAlert.wing, SecurityAlert.logged_by)
+        pgd.select(SecurityAlert).columns(SecurityAlert.wing, SecurityAlert.logged_by)
     )
     assert alerts == [("east", "Oskar")]  # routed into the LIST default partition
 
@@ -101,16 +101,16 @@ async def test_list_and_hash_partitions_and_the_read_only_catch_all(dorm_db: Tes
         )
         for g in seed.guests
     ]
-    await dorm_db.execute(pg.insert_many(KeycardIssue, keycards))
+    await dorm_db.execute(pgd.insert_many(KeycardIssue, keycards))
     first = seed.guests[0].guest_id
-    mine = pg.select(KeycardIssue).where(KeycardIssue.guest_id == first)
+    mine = pgd.select(KeycardIssue).where(KeycardIssue.guest_id == first)
     assert [k.badge_code for k in await dorm_db.all(mine)] == [f"KC-{first}"]
     plan = (await dorm_db.explain(mine)).summary()
     assert ("keycard_issue_0" in plan) != ("keycard_issue_1" in plan)  # one hash partition
 
     # The catch-all DoorEvent partition is readable through its read-only model, never writable.
     await dorm_db.execute(
-        pg.insert(DoorEvent).values(
+        pgd.insert(DoorEvent).values(
             DoorEvent(
                 scanned_at=datetime(2026, 8, 1, 14, 0, tzinfo=UTC),
                 dormitory_id=lisbon.dormitory_id,
@@ -123,7 +123,7 @@ async def test_list_and_hash_partitions_and_the_read_only_catch_all(dorm_db: Tes
             )
         )
     )
-    late = await dorm_db.all(pg.select(DoorEventDefault).columns(DoorEventDefault.badge_code))
+    late = await dorm_db.all(pgd.select(DoorEventDefault).columns(DoorEventDefault.badge_code))
     assert late == [("AUG-DEF",)]
-    with pytest.raises(pg.UnsafeDmlError):
-        pg.delete(DoorEventDefault)
+    with pytest.raises(pgd.UnsafeDmlError):
+        pgd.delete(DoorEventDefault)

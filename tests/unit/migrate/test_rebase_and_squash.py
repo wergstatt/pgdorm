@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._plan as pgm_plan
 from pgdorm import typing as pgt
 from tests.test_support.dorm import Dormitory, Region
@@ -16,7 +16,7 @@ pytestmark = pytest.mark.unit
 
 
 async def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
-    code = await pgm.run_cli(list(args))
+    code = await pgdm.run_cli(list(args))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -33,7 +33,7 @@ def test_next_migration_version_after_monotonic_and_clock_skew() -> None:
     assert v2 > v1
     assert pgm_plan.parse_migration_version(v1) > pgm_plan.parse_migration_version(future_ver)
     # Stepping past a future version must not poison process-wide `new_migration_version()`
-    assert pgm.new_migration_version() < future_ver
+    assert pgdm.new_migration_version() < future_ver
 
     # Explicit `now` earlier than `after_ver` still steps past `after_ver`
     past_now = datetime(2020, 1, 1, 0, 0, 0, tzinfo=UTC)
@@ -60,8 +60,8 @@ def test_discover_migration_files_ignores_broken_chain_and_underscores(tmp_path:
 
     (tmp_path / "_helper.py").write_text("X = 1\n", encoding="utf-8")
     (tmp_path / "20260101_aaaaaa_first.py").write_text(
-        "import pgdorm.migrate as pgm\n"
-        "M_FIRST = pgm.Migration(\n"
+        "import pgdorm.migrate as pgdm\n"
+        "M_FIRST = pgdm.Migration(\n"
         "    version='20260101_aaaaaa',\n"
         "    title='first',\n"
         "    ops=(),\n"
@@ -70,8 +70,8 @@ def test_discover_migration_files_ignores_broken_chain_and_underscores(tmp_path:
         encoding="utf-8",
     )
     (tmp_path / "20260102_aaaaaa_second.py").write_text(
-        "import pgdorm.migrate as pgm\n"
-        "M_SECOND = pgm.Migration(\n"
+        "import pgdorm.migrate as pgdm\n"
+        "M_SECOND = pgdm.Migration(\n"
         "    version='20260102_aaaaaa',\n"
         "    title='second',\n"
         "    ops=(),\n"
@@ -89,17 +89,17 @@ def test_rebase_preserves_python_policy_comments_and_clears_hashes(tmp_path: Pat
     f1 = tmp_path / "20260101_aaaaaa_data_and_policy.py"
     f1.write_text(
         "# Top comment must survive verbatim — ümlaut check\n"
-        "import pgdorm as pg\n"
-        "import pgdorm.migrate as pgm\n\n"
-        "async def backfill_rows(tx: pg.Transaction) -> None:\n"
+        "import pgdorm as pgd\n"
+        "import pgdorm.migrate as pgdm\n\n"
+        "async def backfill_rows(tx: pgd.Transaction) -> None:\n"
         "    # Inner comment preserved\n"
         "    _ = tx\n\n"
-        "M_20260101_AAAAAA_DATA_AND_POLICY: pgm.Migration = pgm.Migration(\n"
+        "M_20260101_AAAAAA_DATA_AND_POLICY: pgdm.Migration = pgdm.Migration(\n"
         "    version='20260101_aaaaaa',\n"
         "    title='data_and_policy',\n"
         "    ops=(\n"
-        "        pgm.RunPython(name='backfill_rows', fn=backfill_rows),\n"
-        "        pgm.CreatePolicy(table='region', name='p_read', using=pg.lit(True)),\n"
+        "        pgdm.RunPython(name='backfill_rows', fn=backfill_rows),\n"
+        "        pgdm.CreatePolicy(table='region', name='p_read', using=pgd.lit(True)),\n"
         "    ),\n"
         "    before_snapshot_hash='old_before_hash',\n"
         "    after_snapshot_hash='old_after_hash',\n"
@@ -109,14 +109,14 @@ def test_rebase_preserves_python_policy_comments_and_clears_hashes(tmp_path: Pat
     # File 2: inline hash + multiline hash + custom filename without version + None hash untouched
     f2 = tmp_path / "custom_inline.py"
     f2.write_text(
-        "import pgdorm.migrate as pgm\n"
-        "CUSTOM_MIG = pgm.Migration("
+        "import pgdorm.migrate as pgdm\n"
+        "CUSTOM_MIG = pgdm.Migration("
         "version='20260102_aaaaaa', title='inline_mig', ops=(), "
         "before_snapshot_hash=(\n"
         "    'multi_'\n"
         "    'line_hash'\n"
         "), after_snapshot_hash='inline_hash')\n"
-        "NONE_MIG = pgm.Migration(version='20260103_aaaaaa', title='none_mig', ops=(), "
+        "NONE_MIG = pgdm.Migration(version='20260103_aaaaaa', title='none_mig', ops=(), "
         "before_snapshot_hash=None)\n",
         encoding="utf-8",
     )
@@ -140,9 +140,9 @@ def test_rebase_preserves_python_policy_comments_and_clears_hashes(tmp_path: Pat
 
     rewritten_1 = r1.new_path.read_text(encoding="utf-8")
     assert "# Top comment must survive verbatim — ümlaut check" in rewritten_1
-    assert "async def backfill_rows(tx: pg.Transaction) -> None:" in rewritten_1
+    assert "async def backfill_rows(tx: pgd.Transaction) -> None:" in rewritten_1
     assert "# Inner comment preserved" in rewritten_1
-    assert "pgm.CreatePolicy(table='region', name='p_read', using=pg.lit(True))" in rewritten_1
+    assert "pgdm.CreatePolicy(table='region', name='p_read', using=pgd.lit(True))" in rewritten_1
     assert f"M_{r1.new_version.upper()}_DATA_AND_POLICY" in rewritten_1
     assert "old_before_hash" not in rewritten_1
     assert "old_after_hash" not in rewritten_1
@@ -153,7 +153,7 @@ def test_rebase_preserves_python_policy_comments_and_clears_hashes(tmp_path: Pat
     assert "inline_hash" not in rewritten_2
 
     # Re-discovered migrations load cleanly with new monotonic versions and None hashes
-    reloaded = pgm.discover_migrations(tmp_path)
+    reloaded = pgdm.discover_migrations(tmp_path)
     assert [m.version for m in reloaded] == [r1.new_version, r2.new_version, r3.new_version]
     assert all(m.before_snapshot_hash is None and m.after_snapshot_hash is None for m in reloaded)
 
@@ -166,15 +166,15 @@ def test_rebase_preserves_python_policy_comments_and_clears_hashes(tmp_path: Pat
 def test_rebase_error_guards(tmp_path: Path) -> None:
     m1 = tmp_path / "20260101_aaaaaa_applied.py"
     m1.write_text(
-        "import pgdorm.migrate as pgm\n"
-        "M_ONE = pgm.Migration(version='20260101_aaaaaa', title='applied', ops=())\n",
+        "import pgdorm.migrate as pgdm\n"
+        "M_ONE = pgdm.Migration(version='20260101_aaaaaa', title='applied', ops=())\n",
         encoding="utf-8",
     )
 
-    with pytest.raises(pgm.MigrationError, match="Invalid UTC migration version"):
+    with pytest.raises(pgdm.MigrationError, match="Invalid UTC migration version"):
         pgm_plan.rebase_migration_files(tmp_path, after_version="bad_ver")
 
-    with pytest.raises(pgm.MigrationError, match="Cannot rebase already-applied"):
+    with pytest.raises(pgdm.MigrationError, match="Cannot rebase already-applied"):
         pgm_plan.rebase_migration_files(
             tmp_path,
             after_version="20260105_aaaaaa",
@@ -182,7 +182,7 @@ def test_rebase_error_guards(tmp_path: Path) -> None:
             targets=("20260101_aaaaaa",),
         )
 
-    with pytest.raises(pgm.MigrationError, match="not found"):
+    with pytest.raises(pgdm.MigrationError, match="not found"):
         pgm_plan.rebase_migration_files(
             tmp_path,
             after_version="20260105_aaaaaa",
@@ -202,37 +202,37 @@ def test_rebase_error_guards(tmp_path: Path) -> None:
     bad_dir = tmp_path / "bad_assign"
     bad_dir.mkdir()
     (bad_dir / "20260101_aaaaaa_dyn.py").write_text(
-        "import pgdorm.migrate as pgm\n"
-        "def _mk(): return pgm.Migration(version='20260101_aaaaaa', title='dyn', ops=())\n"
+        "import pgdorm.migrate as pgdm\n"
+        "def _mk(): return pgdm.Migration(version='20260101_aaaaaa', title='dyn', ops=())\n"
         "M_DYN = _mk()\n",
         encoding="utf-8",
     )
-    with pytest.raises(pgm.MigrationError, match="no `version=` keyword"):
+    with pytest.raises(pgdm.MigrationError, match="no `version=` keyword"):
         pgm_plan.rebase_migration_files(bad_dir, after_version="20260105_aaaaaa")
 
     bad_dir2 = tmp_path / "bad_non_assign"
     bad_dir2.mkdir()
     (bad_dir2 / "20260101_aaaaaa_exec.py").write_text(
-        "import pgdorm.migrate as pgm\n"
-        "globals()['M_HID'] = pgm.Migration(version='20260101_aaaaaa', title='hid', ops=())\n",
+        "import pgdorm.migrate as pgdm\n"
+        "globals()['M_HID'] = pgdm.Migration(version='20260101_aaaaaa', title='hid', ops=())\n",
         encoding="utf-8",
     )
-    with pytest.raises(pgm.MigrationError, match="could not locate top-level"):
+    with pytest.raises(pgdm.MigrationError, match="could not locate top-level"):
         pgm_plan.rebase_migration_files(bad_dir2, after_version="20260105_aaaaaa")
 
     dup_dir = tmp_path / "dup_versions"
     dup_dir.mkdir()
     (dup_dir / "20260101_aaaaaa_first.py").write_text(
-        "import pgdorm.migrate as pgm\n"
-        "M_FIRST = pgm.Migration(version='20260101_aaaaaa', title='first', ops=())\n",
+        "import pgdorm.migrate as pgdm\n"
+        "M_FIRST = pgdm.Migration(version='20260101_aaaaaa', title='first', ops=())\n",
         encoding="utf-8",
     )
     (dup_dir / "20260101_aaaaaa_second.py").write_text(
-        "import pgdorm.migrate as pgm\n"
-        "M_SECOND = pgm.Migration(version='20260101_aaaaaa', title='second', ops=())\n",
+        "import pgdorm.migrate as pgdm\n"
+        "M_SECOND = pgdm.Migration(version='20260101_aaaaaa', title='second', ops=())\n",
         encoding="utf-8",
     )
-    with pytest.raises(pgm.HistoryDivergenceError, match="Duplicate migration version"):
+    with pytest.raises(pgdm.HistoryDivergenceError, match="Duplicate migration version"):
         pgm_plan.rebase_migration_files(
             dup_dir,
             after_version="20260105_aaaaaa",
@@ -241,29 +241,29 @@ def test_rebase_error_guards(tmp_path: Path) -> None:
 
 
 def test_squash_prefix_concatenation_model_diff_and_guards(tmp_path: Path) -> None:
-    snap_reg = pgm.snapshot_from_tables(Region, schema="core").tables["region"]
-    m1_plan = pgm.compile_plan(
+    snap_reg = pgdm.snapshot_from_tables(Region, schema="core").tables["region"]
+    m1_plan = pgdm.compile_plan(
         (
-            pgm.CreateSchema(schema="core", if_not_exists=True),
-            pgm.CreateTable(table=snap_reg),
+            pgdm.CreateSchema(schema="core", if_not_exists=True),
+            pgdm.CreateTable(table=snap_reg),
         ),
         schema="core",
         version="20260101_aaaaaa",
         title="create_region",
     )
-    m2_plan = pgm.compile_plan(
+    m2_plan = pgdm.compile_plan(
         (
-            pgm.AddColumn(
+            pgdm.AddColumn(
                 table="region",
-                column=pgm.ColumnSnapshot(name="temp_note", pg_type="text", nullable=True),
+                column=pgdm.ColumnSnapshot(name="temp_note", pg_type="text", nullable=True),
             ),
         ),
         schema="core",
         version="20260102_aaaaaa",
         title="add_temp_note",
     )
-    m3_plan = pgm.compile_plan(
-        (pgm.DropColumn(table="region", column="temp_note"),),
+    m3_plan = pgdm.compile_plan(
+        (pgdm.DropColumn(table="region", column="temp_note"),),
         schema="core",
         version="20260103_aaaaaa",
         title="drop_temp_note",
@@ -276,7 +276,7 @@ def test_squash_prefix_concatenation_model_diff_and_guards(tmp_path: Path) -> No
             (m2_plan, "h1", "h2"),
             (m3_plan, "h2", "h3"),
         ):
-            src = pgm.render_python_migration(
+            src = pgdm.render_python_migration(
                 pgt.MigrationPlan(
                     version=plan.version,
                     title=plan.title,
@@ -301,7 +301,7 @@ def test_squash_prefix_concatenation_model_diff_and_guards(tmp_path: Path) -> No
     assert res_prefix.used_model_diff is False
     assert res_prefix.squashed_versions == ("20260101_aaaaaa", "20260102_aaaaaa")
     assert len(res_prefix.removed_paths) == 2
-    remaining = pgm.discover_migrations(d_prefix)
+    remaining = pgdm.discover_migrations(d_prefix)
     assert [m.version for m in remaining] == ["20260102_aaaaaa", "20260103_aaaaaa"]
     assert remaining[0].before_snapshot_hash == "h0"
     assert remaining[0].after_snapshot_hash == "h2"
@@ -310,7 +310,7 @@ def test_squash_prefix_concatenation_model_diff_and_guards(tmp_path: Path) -> No
     # 2. Tip squash WITH model_ctx uses model-diff (cancels add+drop churn!)
     d_tip = tmp_path / "tip"
     _write_chain(d_tip)
-    desired = pgm.snapshot_from_tables(Region, Dormitory, schema="core")
+    desired = pgdm.snapshot_from_tables(Region, Dormitory, schema="core")
     res_tip = pgm_plan.squash_migration_files(
         d_tip,
         through="20260103_aaaaaa",
@@ -318,21 +318,21 @@ def test_squash_prefix_concatenation_model_diff_and_guards(tmp_path: Path) -> No
     )
     assert res_tip.used_model_diff is True
     assert res_tip.output_path.name == "20260103_aaaaaa_drop_temp_note.py"
-    tip_migs = pgm.discover_migrations(d_tip)
+    tip_migs = pgdm.discover_migrations(d_tip)
     assert len(tip_migs) == 1
     assert tip_migs[0].version == "20260103_aaaaaa"
     assert tip_migs[0].before_snapshot_hash == "h0"
     assert tip_migs[0].after_snapshot_hash == "h3"
-    assert not any(isinstance(op, (pgm.AddColumn, pgm.DropColumn)) for op in tip_migs[0].ops)
+    assert not any(isinstance(op, (pgdm.AddColumn, pgdm.DropColumn)) for op in tip_migs[0].ops)
 
     # 3. Guard errors: unknown through, <2 migrations, live-applied unless force
     d_guards = tmp_path / "guards"
     _write_chain(d_guards)
-    with pytest.raises(pgm.MigrationError, match="not found"):
+    with pytest.raises(pgdm.MigrationError, match="not found"):
         pgm_plan.squash_migration_files(d_guards, through="20260999_aaaaaa")
-    with pytest.raises(pgm.MigrationError, match="at least 2"):
+    with pytest.raises(pgdm.MigrationError, match="at least 2"):
         pgm_plan.squash_migration_files(d_guards, through="20260101_aaaaaa")
-    with pytest.raises(pgm.MigrationError, match="live-applied VERSIONED"):
+    with pytest.raises(pgdm.MigrationError, match="live-applied VERSIONED"):
         pgm_plan.squash_migration_files(
             d_guards,
             through="20260102_aaaaaa",
@@ -360,39 +360,39 @@ def test_squash_prefix_concatenation_model_diff_and_guards(tmp_path: Path) -> No
     d_bad_py = tmp_path / "bad_RunPython"
     d_bad_py.mkdir()
     (d_bad_py / "20260101_aaaaaa_m1.py").write_text(
-        "import pgdorm.migrate as pgm\n"
-        "M1 = pgm.Migration(version='20260101_aaaaaa', title='m1', ops=())\n",
+        "import pgdorm.migrate as pgdm\n"
+        "M1 = pgdm.Migration(version='20260101_aaaaaa', title='m1', ops=())\n",
         encoding="utf-8",
     )
     (d_bad_py / "20260102_aaaaaa_m2.py").write_text(
-        "import pgdorm.migrate as pgm\n"
+        "import pgdorm.migrate as pgdm\n"
         "async def fn(tx): pass\n"
-        "M2 = pgm.Migration(version='20260102_aaaaaa', title='py', "
-        "ops=(pgm.RunPython(name='fn', fn=fn),))\n",
+        "M2 = pgdm.Migration(version='20260102_aaaaaa', title='py', "
+        "ops=(pgdm.RunPython(name='fn', fn=fn),))\n",
         encoding="utf-8",
     )
-    with pytest.raises(pgm.MigrationError, match="RunPython"):
+    with pytest.raises(pgdm.MigrationError, match="RunPython"):
         pgm_plan.squash_migration_files(d_bad_py, through="20260102_aaaaaa")
 
     d_pol = tmp_path / "squash_policy"
     d_pol.mkdir()
     (d_pol / "20260101_aaaaaa_m1.py").write_text(
-        "import pgdorm.migrate as pgm\n"
-        "M1 = pgm.Migration(version='20260101_aaaaaa', title='m1', ops=())\n",
+        "import pgdorm.migrate as pgdm\n"
+        "M1 = pgdm.Migration(version='20260101_aaaaaa', title='m1', ops=())\n",
         encoding="utf-8",
     )
     (d_pol / "20260102_aaaaaa_m2.py").write_text(
-        "import pgdorm as pg\n"
-        "import pgdorm.migrate as pgm\n"
-        "M2 = pgm.Migration(version='20260102_aaaaaa', title='pol', "
-        "ops=(pgm.CreatePolicy(table='region', name='p', using=pg.lit(True)),))\n",
+        "import pgdorm as pgd\n"
+        "import pgdorm.migrate as pgdm\n"
+        "M2 = pgdm.Migration(version='20260102_aaaaaa', title='pol', "
+        "ops=(pgdm.CreatePolicy(table='region', name='p', using=pgd.lit(True)),))\n",
         encoding="utf-8",
     )
     pol_res = pgm_plan.squash_migration_files(d_pol, through="20260102_aaaaaa")
     assert len(pol_res.squashed_versions) == 2
-    squashed_migs = pgm.discover_migrations(d_pol)
+    squashed_migs = pgdm.discover_migrations(d_pol)
     assert len(squashed_migs) == 1
-    assert isinstance(squashed_migs[0].ops[0], pgm.CreatePolicy)
+    assert isinstance(squashed_migs[0].ops[0], pgdm.CreatePolicy)
     assert squashed_migs[0].ops[0].name == "p"
 
 
@@ -405,21 +405,21 @@ async def test_cli_rebase_and_squash_offline(
     mig_dir = tmp_path / "migs"
     mig_dir.mkdir()
     (mig_dir / "20260101_aaaaaa_first.py").write_text(
-        "import pgdorm.migrate as pgm\n"
-        "M_20260101_AAAAAA_FIRST = pgm.Migration(\n"
+        "import pgdorm.migrate as pgdm\n"
+        "M_20260101_AAAAAA_FIRST = pgdm.Migration(\n"
         "    version='20260101_aaaaaa',\n"
         "    title='first',\n"
-        "    ops=(pgm.CreateSchema(schema='core', if_not_exists=True),),\n"
+        "    ops=(pgdm.CreateSchema(schema='core', if_not_exists=True),),\n"
         "    after_snapshot_hash='stale_hash',\n"
         ")\n",
         encoding="utf-8",
     )
     (mig_dir / "20260102_aaaaaa_second.py").write_text(
-        "import pgdorm.migrate as pgm\n"
-        "M_20260102_AAAAAA_SECOND = pgm.Migration(\n"
+        "import pgdorm.migrate as pgdm\n"
+        "M_20260102_AAAAAA_SECOND = pgdm.Migration(\n"
         "    version='20260102_aaaaaa',\n"
         "    title='second',\n"
-        "    ops=(pgm.AnalyzeTable(table='core.region'),),\n"
+        "    ops=(pgdm.AnalyzeTable(table='core.region'),),\n"
         ")\n",
         encoding="utf-8",
     )
@@ -482,7 +482,7 @@ async def test_cli_rebase_and_squash_offline(
     assert json.loads(out_noop)["rebased"] == []
 
     # Offline squash (no --app, no --dsn) in JSON and missing-dir error handling
-    migs = pgm.discover_migrations(mig_dir)
+    migs = pgdm.discover_migrations(mig_dir)
     rc_sq, out_sq, err_sq = await _invoke(
         capsys,
         "migration",
@@ -527,4 +527,4 @@ async def test_cli_rebase_and_squash_offline(
     )
     assert rc_bad_sq == 1
     assert "MigrationError:" in err_bad_sq
-    assert pg.Table is not None
+    assert pgd.Table is not None

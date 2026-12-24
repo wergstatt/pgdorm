@@ -6,7 +6,7 @@ from weakref import WeakKeyDictionary
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import ExtractField, IndexMethod
 from pgdorm.model import CustomType, ExprBase, Int4, RegConfig, resolve_pg_type
 from tests.test_support.dorm import DoorEvent, Dormitory, GuestReview
@@ -15,8 +15,8 @@ from tests.test_support.model_fixtures import AuditTag, MemberProfile, ProfilePr
 
 def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     # Decimal / float / int arithmetic & reverse operators
-    q1 = pg.compile(
-        pg.select(DoorEvent).columns(
+    q1 = pgd.compile(
+        pgd.select(DoorEvent).columns(
             DoorEvent.tariff_eur + 1,
             1 + DoorEvent.tariff_eur,
             DoorEvent.tariff_eur - 2,
@@ -31,8 +31,8 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     assert "$2 + tariff_eur" in q1.sql
     assert "door_event_id * tariff_eur" in q1.sql
 
-    q2 = pg.compile(
-        pg.select(DoorEvent).columns(
+    q2 = pgd.compile(
+        pgd.select(DoorEvent).columns(
             DoorEvent.weight_kg + 1,
             2 + DoorEvent.weight_kg,
             DoorEvent.door_event_id + 1.5,
@@ -48,10 +48,10 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     assert "NUMERIC" in q2.param_types
 
     # Temporal arithmetic: datetime +/- interval, datetime - datetime, date +/- int, interval * num
-    delta = pg.lit(timedelta(minutes=30))
+    delta = pgd.lit(timedelta(minutes=30))
     duration = DoorEvent.scanned_at - DoorEvent.scanned_at
-    q3 = pg.compile(
-        pg.select(DoorEvent).columns(
+    q3 = pgd.compile(
+        pgd.select(DoorEvent).columns(
             DoorEvent.scanned_at + DoorEvent.door_event_id * delta,
             DoorEvent.scanned_at - delta,
             duration,
@@ -64,8 +64,8 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     assert "scanned_at + door_event_id * $1" in q3.sql
     assert ") * $3" in q3.sql
 
-    q3_date = pg.compile(
-        pg.select(Dormitory).columns(
+    q3_date = pgd.compile(
+        pgd.select(Dormitory).columns(
             Dormitory.opened_on + 7,
             Dormitory.opened_on - 3,
             Dormitory.opened_on - Dormitory.opened_on,
@@ -76,24 +76,24 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     # Untyped expr arithmetic and non-numeric fallback (bool rejected as integer parameter)
     with pytest.raises(TypeError, match="boolean"):
         _ = DoorEvent.door_event_id + True
-    q_rev = pg.compile(
-        pg.select(DoorEvent).columns(
-            pg.func("coalesce", DoorEvent.door_event_id, 0) + 1,
+    q_rev = pgd.compile(
+        pgd.select(DoorEvent).columns(
+            pgd.func("coalesce", DoorEvent.door_event_id, 0) + 1,
             DoorEvent.badge_code + "!",
         )
     )
     assert "coalesce(" in q_rev.sql
 
     # Mixed numeric comparisons
-    q_cmp = pg.compile(
-        pg.select(DoorEvent).where(
+    q_cmp = pgd.compile(
+        pgd.select(DoorEvent).where(
             (DoorEvent.tariff_eur > 0)
             & (DoorEvent.door_event_id < Decimal("9.5"))
             & (DoorEvent.door_event_id <= 9.5)
             & (DoorEvent.weight_kg >= 1)
             & (DoorEvent.door_event_id == Decimal(10))
             & (DoorEvent.door_event_id != 0)
-            & (pg.func("abs", DoorEvent.door_event_id) > 0)
+            & (pgd.func("abs", DoorEvent.door_event_id) > 0)
         )
     )
     assert "tariff_eur > $1" in q_cmp.sql
@@ -101,9 +101,9 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     assert "door_event_id <= $3" in q_cmp.sql
 
     # Unary negation (-col, -expr, -subquery)
-    sub_pts = pg.subquery(pg.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
-    q_neg = pg.compile(
-        pg.select(DoorEvent).columns(
+    sub_pts = pgd.subquery(pgd.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
+    q_neg = pgd.compile(
+        pgd.select(DoorEvent).columns(
             -DoorEvent.door_event_id,
             -DoorEvent.weight_kg,
             -DoorEvent.tariff_eur,
@@ -121,38 +121,38 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
 
 
 def test_json_object_helper() -> None:
-    empty_q = pg.compile(pg.select_expr(pg.json_object()))
+    empty_q = pgd.compile(pgd.select_expr(pgd.json_object()))
     assert empty_q.sql == "SELECT json_build_object()"
 
-    small_q = pg.compile(
-        pg.select(GuestReview).columns(
-            pg.json_object(id=GuestReview.guest_review_id, title=GuestReview.title)
+    small_q = pgd.compile(
+        pgd.select(GuestReview).columns(
+            pgd.json_object(id=GuestReview.guest_review_id, title=GuestReview.title)
         )
     )
     assert "json_build_object($1, guest_review_id, $2, title)" in small_q.sql
 
     # >50 fields automatically chunk into (jsonb_build_object(...) || ...)::json
     many_fields = {f"f{i}": i for i in range(55)}
-    chunked_q = pg.compile(pg.select_expr(pg.json_object(**many_fields)))
+    chunked_q = pgd.compile(pgd.select_expr(pgd.json_object(**many_fields)))
     assert "cast(jsonb_build_object(" in chunked_q.sql
     assert " || jsonb_build_object(" in chunked_q.sql
     assert " AS JSON)" in chunked_q.sql
 
 
 def test_full_text_search_and_whole_row_helpers() -> None:
-    search_vec = pg.to_tsvector(GuestReview.title)
-    q_fts = pg.compile(
-        pg.select(GuestReview)
+    search_vec = pgd.to_tsvector(GuestReview.title)
+    q_fts = pgd.compile(
+        pgd.select(GuestReview)
         .columns(
             GuestReview.guest_review_id,
-            pg.ts_rank(search_vec, pg.websearch_to_tsquery("rust pg", config="english")),
-            pg.ts_rank_cd(pg.to_tsvector(GuestReview.title), pg.to_tsquery("rust")),
-            pg.plainto_tsquery("hello world", config="simple"),
-            pg.phraseto_tsquery("hello world"),
-            pg.to_tsvector(GuestReview.title, config="english"),
+            pgd.ts_rank(search_vec, pgd.websearch_to_tsquery("rust pg", config="english")),
+            pgd.ts_rank_cd(pgd.to_tsvector(GuestReview.title), pgd.to_tsquery("rust")),
+            pgd.plainto_tsquery("hello world", config="simple"),
+            pgd.phraseto_tsquery("hello world"),
+            pgd.to_tsvector(GuestReview.title, config="english"),
         )
         .where(
-            search_vec.ts_match(pg.websearch_to_tsquery("elephant"))
+            search_vec.ts_match(pgd.websearch_to_tsquery("elephant"))
             & search_vec.ts_match("dorm & room")
         )
     )
@@ -166,27 +166,29 @@ def test_full_text_search_and_whole_row_helpers() -> None:
     assert "TSQUERY" in q_fts.param_types
 
     # Weighted FTS: setweight() and variadic tsvector_concat()
-    weighted = pg.tsvector_concat(
-        pg.setweight(pg.to_tsvector(GuestReview.title, config="english"), "A"),
-        pg.setweight(pg.to_tsvector(GuestReview.body, config="english"), pg.enums.LexemeWeight.B),
-        pg.setweight(pg.to_tsvector(pg.lit("dorm"), config="simple"), "D"),
+    weighted = pgd.tsvector_concat(
+        pgd.setweight(pgd.to_tsvector(GuestReview.title, config="english"), "A"),
+        pgd.setweight(
+            pgd.to_tsvector(GuestReview.body, config="english"), pgd.enums.LexemeWeight.B
+        ),
+        pgd.setweight(pgd.to_tsvector(pgd.lit("dorm"), config="simple"), "D"),
     )
-    q_w = pg.compile(pg.select(GuestReview).columns(weighted))
+    q_w = pgd.compile(pgd.select(GuestReview).columns(weighted))
     assert 'setweight(to_tsvector(cast($1 AS REGCONFIG), title), cast($2 AS "char"))' in q_w.sql
     assert "tsvector_concat(tsvector_concat(" in q_w.sql
     for bad_weight in ("E", "a", "", 1):
         with pytest.raises(ValueError, match=r"setweight\(\) weight must be"):
-            pg.setweight(search_vec, bad_weight)  # ty: ignore[invalid-argument-type]
+            pgd.setweight(search_vec, bad_weight)  # ty: ignore[invalid-argument-type]
 
     # Whole-row references on Table and aliased Table + expression argument
     rev = GuestReview.alias("r")
-    q_row = pg.compile(
-        pg.select(rev).columns(
-            pg.table_row(rev),
-            pg.row_to_json(rev),
-            pg.to_jsonb(rev),
-            pg.row_to_json(pg.table_row(GuestReview)),
-            pg.to_jsonb(rev.title),
+    q_row = pgd.compile(
+        pgd.select(rev).columns(
+            pgd.table_row(rev),
+            pgd.row_to_json(rev),
+            pgd.to_jsonb(rev),
+            pgd.row_to_json(pgd.table_row(GuestReview)),
+            pgd.to_jsonb(rev.title),
         )
     )
     assert "r" in q_row.sql
@@ -197,17 +199,17 @@ def test_full_text_search_and_whole_row_helpers() -> None:
 
 
 def test_tsvector_type_annotations_compile_in_ddl() -> None:
-    assert resolve_pg_type(pg.Col[pg.TsVector], col_origin=pg.Col).pg_type == "tsvector"
-    assert resolve_pg_type(pg.Col[pg.TsQuery | None], col_origin=pg.Col).pg_type == "tsquery"
+    assert resolve_pg_type(pgd.Col[pgd.TsVector], col_origin=pgd.Col).pg_type == "tsvector"
+    assert resolve_pg_type(pgd.Col[pgd.TsQuery | None], col_origin=pgd.Col).pg_type == "tsquery"
     with pytest.raises(TypeError, match=r"Cannot compare|Comparing Expr"):
-        _ = pg.lit(1) == None  # noqa: E711 — tests TypeError guardrail on == None
+        _ = pgd.lit(1) == None  # noqa: E711 — tests TypeError guardrail on == None
 
 
 def test_ltree_expression_operators_compile_cleanly() -> None:
-    path = pg.cast(GuestReview.title, "ltree", returns=str)
-    other = pg.cast(pg.lit("Top.Science"), "ltree", returns=str)
-    q = pg.compile(
-        pg.select(GuestReview)
+    path = pgd.cast(GuestReview.title, "ltree", returns=str)
+    other = pgd.cast(pgd.lit("Top.Science"), "ltree", returns=str)
+    q = pgd.compile(
+        pgd.select(GuestReview)
         .columns(
             path.ltree_ancestor_of("Top.Science.Astronomy"),
             path.ltree_descendant_of(other),
@@ -229,11 +231,11 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
     from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits
 
     # Floor division: int // int casts via NUMERIC + floor + BIGINT; Decimal/float use floor(a / b)
-    q_div = pg.compile(
-        pg.select(DoorEvent).columns(
+    q_div = pgd.compile(
+        pgd.select(DoorEvent).columns(
             (DoorEvent.door_event_id + 1500) // 2,
             7 // DoorEvent.door_event_id,
-            DoorEvent.door_event_id // pg.param("div_i", int),
+            DoorEvent.door_event_id // pgd.param("div_i", int),
             DoorEvent.tariff_eur // 2,
             DoorEvent.tariff_eur // Decimal("2.5"),
             Decimal(10) // DoorEvent.door_event_id,
@@ -256,34 +258,34 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
     assert "floor(door_event_id / $12)" in q_div.sql
 
     # Subquery carrier recompilation through __floordiv__ and __rfloordiv__
-    sub_int = pg.subquery(pg.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
-    q_sub_div = pg.compile(
-        pg.select(DoorEvent).columns(sub_int // 2, 10 // sub_int),
+    sub_int = pgd.subquery(pgd.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
+    q_sub_div = pgd.compile(
+        pgd.select(DoorEvent).columns(sub_int // 2, 10 // sub_int),
         search_path="tenant_a",
     )
     assert "cast(floor(cast((\n  SELECT" in q_sub_div.sql
     assert "AS BIGINT)" in q_sub_div.sql
 
     # RANGE BETWEEN timedelta / Decimal / float window frame bounds
-    q_frames = pg.compile(
-        pg.select(DoorEvent).columns(
-            pg.sum(DoorEvent.door_event_id).over(
+    q_frames = pgd.compile(
+        pgd.select(DoorEvent).columns(
+            pgd.sum(DoorEvent.door_event_id).over(
                 order_by=DoorEvent.scanned_at.asc(),
-                frame=pg.range_between(
+                frame=pgd.range_between(
                     (timedelta(minutes=5), FrameOffsetDir.PRECEDING),
                     FrameBoundKind.CURRENT_ROW,
                 ),
             ),
-            pg.sum(DoorEvent.tariff_eur).over(
+            pgd.sum(DoorEvent.tariff_eur).over(
                 order_by=DoorEvent.tariff_eur.asc(),
-                frame=pg.range_between(
+                frame=pgd.range_between(
                     (Decimal(0), FrameOffsetDir.PRECEDING),
                     (Decimal("12.50"), FrameOffsetDir.FOLLOWING),
                 ),
             ),
-            pg.sum(DoorEvent.weight_kg).over(
+            pgd.sum(DoorEvent.weight_kg).over(
                 order_by=DoorEvent.weight_kg.asc(),
-                frame=pg.range_between(
+                frame=pgd.range_between(
                     (0.0, FrameOffsetDir.PRECEDING),
                     (5.5, FrameOffsetDir.FOLLOWING),
                 ),
@@ -296,7 +298,7 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
 
     # Validation edge cases: bad tuple arity, bool, negatives, NaN, Inf, non-RANGE units
     bad_tuple: Any = (1,)
-    with pytest.raises(pg.QueryBuildError, match="2-tuple"):
+    with pytest.raises(pgd.QueryBuildError, match="2-tuple"):
         pgt.WindowFrame(units=FrameUnits.RANGE, start=bad_tuple)
 
     for bad_val in (
@@ -314,12 +316,12 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
         float("-inf"),
     ):
         bad_bound: Any = (bad_val, FrameOffsetDir.PRECEDING)
-        with pytest.raises(pg.QueryBuildError):
+        with pytest.raises(pgd.QueryBuildError):
             pgt.WindowFrame(units=FrameUnits.RANGE, start=bad_bound)
 
     for non_range_unit in (FrameUnits.ROWS, FrameUnits.GROUPS):
         for non_int_off in (timedelta(minutes=5), Decimal("1.5"), 2.5):
-            with pytest.raises(pg.QueryBuildError, match=r"requires FrameUnits\.RANGE"):
+            with pytest.raises(pgd.QueryBuildError, match=r"requires FrameUnits\.RANGE"):
                 pgt.WindowFrame(
                     units=non_range_unit,
                     start=(non_int_off, FrameOffsetDir.PRECEDING),
@@ -327,9 +329,9 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
 
 
 def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
-    sub_str = pg.subquery(pg.select(Dormitory).columns(Dormitory.name).limit(1))
-    sub_int = pg.subquery(pg.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
-    sub_ts = pg.subquery(pg.select(DoorEvent).columns(DoorEvent.scanned_at).limit(1))
+    sub_str = pgd.subquery(pgd.select(Dormitory).columns(Dormitory.name).limit(1))
+    sub_int = pgd.subquery(pgd.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
+    sub_ts = pgd.subquery(pgd.select(DoorEvent).columns(DoorEvent.scanned_at).limit(1))
 
     big_fields = {f"k{i}": sub_str if i == 0 else i for i in range(52)}
     wrapped: tuple[ExprBase, ...] = (
@@ -345,24 +347,24 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
         sub_str.ts_match("elephant"),
         sub_str.collate("C"),
         sub_ts.at_time_zone("UTC"),
-        pg.json_object(a=sub_str, b=1),
-        pg.json_object(**big_fields),
-        pg.to_tsvector(sub_str),
-        pg.to_tsvector(sub_str, config="english"),
-        pg.ts_rank(pg.to_tsvector(sub_str), "elephant"),
-        pg.ts_rank_cd(pg.to_tsvector(sub_str), "elephant"),
-        pg.setweight(pg.to_tsvector(sub_str), "A"),
-        pg.tsvector_concat(pg.to_tsvector(sub_str), pg.to_tsvector(sub_str)),
-        pg.row_to_json(sub_str),
-        pg.to_jsonb(sub_str),
-        pg.extract(ExtractField.EPOCH, sub_ts),
-        pg.tuple_(sub_int, DoorEvent.door_event_id),
+        pgd.json_object(a=sub_str, b=1),
+        pgd.json_object(**big_fields),
+        pgd.to_tsvector(sub_str),
+        pgd.to_tsvector(sub_str, config="english"),
+        pgd.ts_rank(pgd.to_tsvector(sub_str), "elephant"),
+        pgd.ts_rank_cd(pgd.to_tsvector(sub_str), "elephant"),
+        pgd.setweight(pgd.to_tsvector(sub_str), "A"),
+        pgd.tsvector_concat(pgd.to_tsvector(sub_str), pgd.to_tsvector(sub_str)),
+        pgd.row_to_json(sub_str),
+        pgd.to_jsonb(sub_str),
+        pgd.extract(ExtractField.EPOCH, sub_ts),
+        pgd.tuple_(sub_int, DoorEvent.door_event_id),
     )
     for expr in wrapped:
         assert getattr(expr, "_subqueries", ()), f"dropped _subqueries: {expr!r}"
         assert expr._rust_for_search_path("tenant_s") is not expr._rust
     assert (
-        getattr(pg.tuple_(DoorEvent.door_event_id, DoorEvent.scanned_at), "_subqueries", ()) == ()
+        getattr(pgd.tuple_(DoorEvent.door_event_id, DoorEvent.scanned_at), "_subqueries", ()) == ()
     )
 
     # DTO field caches use WeakKeyDictionary so dynamic Table subclasses can be GC'd cleanly.
@@ -376,12 +378,12 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
 def test_jsonb_query_operators_and_typed_literals() -> None:
     from pgdorm import typing as pgt
 
-    p_key = pg.param("k", str)
+    p_key = pgd.param("k", str)
     p_obj = pgt.UntypedParamRef(name="obj")
-    p_keys = pg.param("keys", list[str])
+    p_keys = pgd.param("keys", list[str])
 
-    q = pg.compile(
-        pg.select(MemberProfile)
+    q = pgd.compile(
+        pgd.select(MemberProfile)
         .columns(
             MemberProfile.prefs.json_get("theme"),
             MemberProfile.prefs.json_get(0),
@@ -399,7 +401,7 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
             MemberProfile.prefs.json_has_key(GuestReview.title),
             MemberProfile.prefs.json_has_any_key(["theme", "alerts"]),
             MemberProfile.prefs.json_has_any_key(p_keys),
-            MemberProfile.prefs.json_has_any_key(pg.lit(["a", "b"], pg_type=list[str])),
+            MemberProfile.prefs.json_has_any_key(pgd.lit(["a", "b"], pg_type=list[str])),
             MemberProfile.prefs.json_has_all_keys(("theme", "tags")),
         )
         .where(MemberProfile.prefs.json_text("theme") == "dark")
@@ -421,16 +423,16 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
     with pytest.raises(TypeError, match="keys must all be str"):
         MemberProfile.prefs.json_has_all_keys(["ok", bad])
 
-    assert resolve_pg_type(pg.Col[RegConfig], col_origin=pg.Col).pg_type == "regconfig"
-    q_lits = pg.compile(
-        pg.select_expr(
-            pg.lit(7, pg_type=Int4),
-            pg.lit(["x", "y"], pg_type=list[str]),
-            pg.lit(12, pg_type=Int4),
-            pg.lit("english", pg_type=RegConfig),
-            pg.lit("[1,2]", pg_type=CustomType("vector(2)")),
-            pg.cast("english", RegConfig),
-            pg.cast("[1,2]", CustomType("vector(2)"), returns=str),
+    assert resolve_pg_type(pgd.Col[RegConfig], col_origin=pgd.Col).pg_type == "regconfig"
+    q_lits = pgd.compile(
+        pgd.select_expr(
+            pgd.lit(7, pg_type=Int4),
+            pgd.lit(["x", "y"], pg_type=list[str]),
+            pgd.lit(12, pg_type=Int4),
+            pgd.lit("english", pg_type=RegConfig),
+            pgd.lit("[1,2]", pg_type=CustomType("vector(2)")),
+            pgd.cast("english", RegConfig),
+            pgd.cast("[1,2]", CustomType("vector(2)"), returns=str),
             MemberProfile.prefs.json_text("theme").cast(CustomType("citext"), returns=str),
         )
     )
@@ -439,12 +441,12 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
     assert "AS vector(2)" in q_lits.sql
     assert "AS citext" in q_lits.sql
 
-    with pytest.raises(pg.QueryBuildError, match="requires returns="):
-        pg.cast("[1,2]", CustomType("vector(2)"))  # ty: ignore[invalid-type-form]
-    with pytest.raises(pg.QueryBuildError, match="requires returns="):
+    with pytest.raises(pgd.QueryBuildError, match="requires returns="):
+        pgd.cast("[1,2]", CustomType("vector(2)"))  # ty: ignore[invalid-type-form]
+    with pytest.raises(pgd.QueryBuildError, match="requires returns="):
         MemberProfile.prefs.json_text("theme").cast(CustomType("citext"))  # ty: ignore[invalid-type-form]
 
     with pytest.raises(ValueError, match="Multiple indexes match"):
-        pg.index_name(MemberProfile, MemberProfile.prefs)
+        pgd.index_name(MemberProfile, MemberProfile.prefs)
     with pytest.raises(ValueError, match="Multiple indexes match"):
-        pg.index_name(MemberProfile, MemberProfile.prefs, using=IndexMethod.GIN)
+        pgd.index_name(MemberProfile, MemberProfile.prefs, using=IndexMethod.GIN)

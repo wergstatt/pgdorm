@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from pydantic import BaseModel
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB, anything, assert_matches, create, instance_of, make_factory
 from tests.test_support.dorm import (
     BankTransfer,
@@ -53,7 +53,7 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
         dorm_db,
         [
             {
-                "stay": pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                "stay": pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
                 "reference_code": "INC-01",
             },
             {"reference_code": "INC-02"},
@@ -97,7 +97,7 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
         species_list: list[SpeciesType]
 
     q_graph = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
         .include(Payment, alias="top_payment", order_by=Payment.amount.desc(), limit=1)
         .include(Payment, alias="pay_kw", order_by=Payment.payment_id.asc())
@@ -151,7 +151,7 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
         tasks: list[CleaningTask]
 
     room_rows = await dorm_db.all(
-        pg.select(Room)
+        pgd.select(Room)
         .include(CleaningTask, alias="tasks", order_by=CleaningTask.task_id.asc())
         .where(Room.room_id == r1.room_id)
         .into(_RoomWithTasks)
@@ -177,14 +177,14 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
         bookings: list[Booking]
 
     dorm_rows = await dorm_db.all(
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .include(Booking, alias="bookings", order_by=Booking.reference_code.asc())
         .where(Dormitory.dormitory_id == dorm.dormitory_id)
         .into(_DormWithBookings)
     )
     assert_matches(
         dorm_rows[0].bookings,
-        [{"stay": pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4))}, anything()],
+        [{"stay": pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4))}, anything()],
     )
 
     # 3. Exercise scalar/temporal/array/float/Decimal/UUID/range JSONB coercions via .include()
@@ -203,9 +203,9 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
     await booking_f.create_many(
         dorm_db,
         [
-            {"stay": pg.Range(empty=True), "reference_code": "INC-EMPTY-RANGE"},
+            {"stay": pgd.Range(empty=True), "reference_code": "INC-EMPTY-RANGE"},
             {
-                "stay": pg.Range(lower=date(2026, 8, 1), upper=None),
+                "stay": pgd.Range(lower=date(2026, 8, 1), upper=None),
                 "reference_code": "INC-OPEN-RANGE",
             },
         ],
@@ -224,7 +224,7 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
         bookings: list[Booking]
 
     reg_rows = await dorm_db.all(
-        pg.select(Region)
+        pgd.select(Region)
         .include(Dormitory, alias="dorms", order_by=Dormitory.code.asc())
         .where(Region.region_id == reg.region_id)
         .into(_RegionWithDorms)
@@ -245,7 +245,7 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
     )
 
     full_dorm = await dorm_db.one(
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .include(Room, alias="rooms", order_by=Room.number.asc())
         .include(DoorEvent, alias="events", order_by=DoorEvent.scanned_at.asc())
         .include(Booking, alias="bookings", order_by=Booking.reference_code.asc())

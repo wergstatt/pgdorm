@@ -19,12 +19,12 @@
 
 ## The mission
 
-Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you typed Python `pgm.Migration` modules bundled in a `pgm.MigrationApp`:
+Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you typed Python `pgdm.Migration` modules bundled in a `pgdm.MigrationApp`:
 
-1. plan and render Python migration modules offline from a single `models.py` with `app.plan_offline()` and `pgm.render_python_migration()` (`pgdorm migration render --offline`), loading directories or packages via `pgm.discover_migrations(Path | str)`,
-2. apply versioned releases with `pgm.upgrade_schema()` (`pgdorm migration upgrade`, `mode=VERSIONED`),
-3. replay committed migrations offline via `pgm.replay_migrations_to_snapshot()`, catch accidental drop+recreate renames with `pgm.detect_potential_renames()`, author explicit `pgm.RenameColumn(...)` and `pgm.CreatePolicy(...)` ops, and run typed `pgm.RunPython` backfills against frozen `pgm.SnapshotTables` / `pgm.historical_table()` handles so historical migrations keep running when `models.py` evolves,
-4. verify tamper-proof history via `pgm.ChecksumMismatchError`, `pgm.HistoryDivergenceError`, and `pgm.verify_migration_chain()`.
+1. plan and render Python migration modules offline from a single `models.py` with `app.plan_offline()` and `pgdm.render_python_migration()` (`pgdorm migration render --offline`), loading directories or packages via `pgdm.discover_migrations(Path | str)`,
+2. apply versioned releases with `pgdm.upgrade_schema()` (`pgdorm migration upgrade`, `mode=VERSIONED`),
+3. replay committed migrations offline via `pgdm.replay_migrations_to_snapshot()`, catch accidental drop+recreate renames with `pgdm.detect_potential_renames()`, author explicit `pgdm.RenameColumn(...)` and `pgdm.CreatePolicy(...)` ops, and run typed `pgdm.RunPython` backfills against frozen `pgdm.SnapshotTables` / `pgdm.historical_table()` handles so historical migrations keep running when `models.py` evolves,
+4. verify tamper-proof history via `pgdm.ChecksumMismatchError`, `pgdm.HistoryDivergenceError`, and `pgdm.verify_migration_chain()`.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -42,34 +42,34 @@ pgdorm migration render --offline \
   --dir app/migrations
 ```
 
-Under the hood, `pgdorm migration render --offline` (and `app.plan_offline()`) replays your committed `Migration` chain into a `SchemaSnapshot` via `pgm.replay_migrations_to_snapshot()`, diffs it against your current `models.py`, applies any `--rename` overrides, and emits a self-contained Python `pgm.Migration` file (including pretty multi-line `pgm.CreatePolicy(...)` definitions). When you need PostgreSQL's own expression canonicalization for complex `CHECK` or partial-index expressions, drop `--offline` and point `pgdorm migration render` at a local dev database.
+Under the hood, `pgdorm migration render --offline` (and `app.plan_offline()`) replays your committed `Migration` chain into a `SchemaSnapshot` via `pgdm.replay_migrations_to_snapshot()`, diffs it against your current `models.py`, applies any `--rename` overrides, and emits a self-contained Python `pgdm.Migration` file (including pretty multi-line `pgdm.CreatePolicy(...)` definitions). When you need PostgreSQL's own expression canonicalization for complex `CHECK` or partial-index expressions, drop `--offline` and point `pgdorm migration render` at a local dev database.
 
 ## 2. Rendering & applying an initial `Migration` offline
 
-`app.plan_offline(from_empty=True)` and `pgm.render_python_migration(plan)` format a clean, self-contained Python `pgm.Migration(...)` value indexed automatically by UTC millisecond (`YYYYMMDD_<6-char a-z>`, paired with a bounded 40-char title slug `YYYYMMDD_<6-char>_<slug>`) with zero database round trip before review:
+`app.plan_offline(from_empty=True)` and `pgdm.render_python_migration(plan)` format a clean, self-contained Python `pgdm.Migration(...)` value indexed automatically by UTC millisecond (`YYYYMMDD_<6-char a-z>`, paired with a bounded 40-char title slug `YYYYMMDD_<6-char>_<slug>`) with zero database round trip before review:
 
 <!-- dorm:code mig_versioned_migrations#render_and_apply_versioned -->
 ```python title="examples/mig_versioned_migrations.py · render_and_apply_versioned" hl_lines="9 16"
-async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
+async def render_and_apply_versioned(pool: pgd.Pool) -> list[pgdm.Migration]:
     # 1. Plan the initial migration offline from a single models.py Registry (zero DB needed)
     #    and render a reviewable Python Migration constant for Git.
-    app = pgm.MigrationApp(pg.Registry(*BASE_TABLES))
+    app = pgdm.MigrationApp(pgd.Registry(*BASE_TABLES))
     plan1 = app.plan_offline(from_empty=True, title="init_guests")
-    rendered = pgm.render_python_migration(plan1, var_name="M_INIT_GUESTS")
+    rendered = pgdm.render_python_migration(plan1, var_name="M_INIT_GUESTS")
     first_line = next(ln for ln in rendered.splitlines() if ln.startswith("M_INIT_GUESTS"))
     print(f"rendered: {first_line}")
-    # => rendered: M_INIT_GUESTS = pgm.Migration(
+    # => rendered: M_INIT_GUESTS = pgdm.Migration(
 
-    m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
-    applied = await pgm.upgrade_schema(
-        pool, (m_init,), schema="desk", policy=pgm.MigrationPolicy(schemas=("core", "desk"))
+    m_init = pgdm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
+    applied = await pgdm.upgrade_schema(
+        pool, (m_init,), schema="desk", policy=pgdm.MigrationPolicy(schemas=("core", "desk"))
     )
     print(f"applied init: {[(r.slug, r.migration_mode_type_id.name) for r in applied]}")
     # => applied init: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
     # Seed a live Guest row before renaming `phone` -> `contact_phone` and backfilling badges.
     await pool.execute(
-        pg.insert(Guest).values(
+        pgd.insert(Guest).values(
             Guest(
                 email="pip@borneo.org",
                 first_name="Pip",
@@ -85,90 +85,90 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
 
 ## 3. Offline replay, explicit renames & frozen `SnapshotTables` backfills
 
-Replaying committed revisions with `pgm.replay_migrations_to_snapshot()` reconstructs the exact schema at any point in history with zero database connection. Pair it with `pgm.detect_potential_renames()` to catch accidental drop+add renames, and build frozen `pgm.SnapshotTables` / `pgm.historical_table()` handles for `pgm.RunPython` data backfills so historical migrations keep running cleanly even after later PRs rename or drop columns in live `models.py`:
+Replaying committed revisions with `pgdm.replay_migrations_to_snapshot()` reconstructs the exact schema at any point in history with zero database connection. Pair it with `pgdm.detect_potential_renames()` to catch accidental drop+add renames, and build frozen `pgdm.SnapshotTables` / `pgdm.historical_table()` handles for `pgdm.RunPython` data backfills so historical migrations keep running cleanly even after later PRs rename or drop columns in live `models.py`:
 
 <!-- dorm:code mig_versioned_migrations#offline_replay_rename_and_backfill -->
 ```python title="examples/mig_versioned_migrations.py · offline_replay_rename_and_backfill" hl_lines="35 88 90"
 async def offline_replay_rename_and_backfill(
-    pool: pg.Pool, migrations: list[pgm.Migration]
-) -> list[pgm.Migration]:
+    pool: pgd.Pool, migrations: list[pgdm.Migration]
+) -> list[pgdm.Migration]:
     # 2. Author an explicit RenameColumn + additive badge_code + RLS policy migration.
     m_init = migrations[0]
-    m_rename = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m_rename = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="rename_phone_and_add_badge",
         ops=(
-            pgm.RenameColumn(table="guest", old_name="phone", new_name="contact_phone"),
-            pgm.AddColumn(
+            pgdm.RenameColumn(table="guest", old_name="phone", new_name="contact_phone"),
+            pgdm.AddColumn(
                 table="guest",
-                column=pgm.ColumnSnapshot(name="badge_code", pg_type="TEXT", nullable=True),
+                column=pgdm.ColumnSnapshot(name="badge_code", pg_type="TEXT", nullable=True),
             ),
-            pgm.EnableRls(table="desk.guest", force=True),
-            pgm.CreatePolicy(
+            pgdm.EnableRls(table="desk.guest", force=True),
+            pgdm.CreatePolicy(
                 table="desk.guest",
                 name="p_guest_tenant",
-                using=pg.lit(True),
+                using=pgd.lit(True),
             ),
         ),
     )
 
     # Replay committed migrations offline (the engine behind `pgdorm migration render --offline`)
     # so rename detection and historical backfill tables need zero duplicated model wrappers.
-    before_snap = pgm.replay_migrations_to_snapshot(
+    before_snap = pgdm.replay_migrations_to_snapshot(
         (m_init,), schema="desk", schemas=("core", "desk")
     )
-    after_snap = pgm.replay_migrations_to_snapshot(
+    after_snap = pgdm.replay_migrations_to_snapshot(
         (m_init, m_rename), schema="desk", schemas=("core", "desk")
     )
-    candidates = pgm.detect_potential_renames(before_snap, after_snap)
+    candidates = pgdm.detect_potential_renames(before_snap, after_snap)
     assert len(candidates) > 0
     print(f"offline replay rename hints: {candidates}")
     # => offline replay rename hints: (('desk.guest', 'phone', 'contact_phone'),)
 
     # Build a frozen historical Table from the replayed snapshot for RunPython backfills —
     # immune to any future column renames or drops in live models.py.
-    hist = pgm.SnapshotTables.from_migrations(
+    hist = pgdm.SnapshotTables.from_migrations(
         (m_init, m_rename), schema="desk", schemas=("core", "desk")
     )
-    guest_at_m2 = pgm.historical_table(after_snap, "guest", schema="desk")
+    guest_at_m2 = pgdm.historical_table(after_snap, "guest", schema="desk")
     assert guest_at_m2.__pg_table__ == hist.table("guest", schema="desk").__pg_table__
 
-    async def backfill_badge_codes(tx: pg.Transaction) -> None:
+    async def backfill_badge_codes(tx: pgd.Transaction) -> None:
         first_col = hist.col("guest", "first_name", schema="desk")
         phone_col = hist.col("guest", "contact_phone", schema="desk")
         badge_expr = (
-            pg.func("upper", first_col, returns=str)
+            pgd.func("upper", first_col, returns=str)
             .concat("-")
             .concat(
-                pg.func(
+                pgd.func(
                     "right",
-                    pg.coalesce(phone_col, "000"),
-                    pg.lit(3, pg_type=pg.Int4),
+                    pgd.coalesce(phone_col, "000"),
+                    pgd.lit(3, pg_type=pgd.Int4),
                     returns=str,
                 )
             )
         )
         await tx.execute(
-            pg.update(guest_at_m2)
+            pgd.update(guest_at_m2)
             .set(badge_code=badge_expr)
             .where(hist.col("guest", "badge_code", schema="desk").is_null())
         )
 
-    m_backfill = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m_backfill = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="backfill_guest_badges",
-        ops=(pgm.RunPython(name="backfill_badge_codes", fn=backfill_badge_codes),),
+        ops=(pgdm.RunPython(name="backfill_badge_codes", fn=backfill_badge_codes),),
     )
 
     chain = [m_init, m_rename, m_backfill]
-    applied = await pgm.upgrade_schema(
+    applied = await pgdm.upgrade_schema(
         pool,
         chain,
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk"), allow_breaking=True),
+        policy=pgdm.MigrationPolicy(schemas=("core", "desk"), allow_breaking=True),
     )
     contact_phone, badge_code = await pool.one(
-        pg.select(guest_at_m2)
+        pgd.select(guest_at_m2)
         .columns(
             hist.col("guest", "contact_phone", schema="desk"),
             hist.col("guest", "badge_code", schema="desk"),
@@ -189,38 +189,38 @@ Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` o
 
 <!-- dorm:code mig_versioned_migrations#checksum_and_divergence_guards -->
 ```python title="examples/mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="19 28 35"
-async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
+async def checksum_and_divergence_guards(pool: pgd.Pool, migrations: list[pgdm.Migration]) -> None:
     m_init, m_rename, m_backfill = migrations
 
     # Editing an already-applied migration trips ChecksumMismatchError.
-    tampered = pgm.Migration(
+    tampered = pgdm.Migration(
         version=m_rename.version,
         title=m_rename.title,
-        ops=(pgm.RenameColumn(table="guest", old_name="phone", new_name="primary_phone"),),
+        ops=(pgdm.RenameColumn(table="guest", old_name="phone", new_name="primary_phone"),),
     )
     try:
-        await pgm.upgrade_schema(
+        await pgdm.upgrade_schema(
             pool,
             (m_init, tampered, m_backfill),
             schema="desk",
-            policy=pgm.MigrationPolicy(schemas=("core", "desk"), allow_breaking=True),
+            policy=pgdm.MigrationPolicy(schemas=("core", "desk"), allow_breaking=True),
         )
-    except pgm.ChecksumMismatchError as exc:
+    except pgdm.ChecksumMismatchError as exc:
         print(f"checksum guard: {type(exc).__name__}")
         # => checksum guard: ChecksumMismatchError
 
     # Dropping an applied migration from the list trips HistoryDivergenceError.
     try:
-        await pgm.upgrade_schema(
-            pool, (m_init,), schema="desk", policy=pgm.MigrationPolicy(schemas=("core", "desk"))
+        await pgdm.upgrade_schema(
+            pool, (m_init,), schema="desk", policy=pgdm.MigrationPolicy(schemas=("core", "desk"))
         )
-    except pgm.HistoryDivergenceError as exc:
+    except pgdm.HistoryDivergenceError as exc:
         print(f"divergence guard: {type(exc).__name__}")
         # => divergence guard: HistoryDivergenceError
 
     # Re-running the authentic list is a clean 0-op no-op.
-    noop = await pgm.upgrade_schema(
-        pool, migrations, schema="desk", policy=pgm.MigrationPolicy(schemas=("core", "desk"))
+    noop = await pgdm.upgrade_schema(
+        pool, migrations, schema="desk", policy=pgdm.MigrationPolicy(schemas=("core", "desk"))
     )
     print(f"re-run applied={len(noop)}")
     # => re-run applied=0
@@ -230,39 +230,39 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 > [!TIP]
 > **🦛 Otis's basement: pre-baseline skips & opinionated UTC versions**
 >
-> When adopting a database that already matches an existing revision, pass `pgm.baseline_schema(..., as_of=M_BASE)` (or `pgdorm baseline --as-of <version>`). `pgm.upgrade_schema()` automatically skips every migration at or before the baseline version and applies only newer revisions.
+> When adopting a database that already matches an existing revision, pass `pgdm.baseline_schema(..., as_of=M_BASE)` (or `pgdorm baseline --as-of <version>`). `pgdm.upgrade_schema()` automatically skips every migration at or before the baseline version and applies only newer revisions.
 >
 > Every migration version is a canonical UTC millisecond stamp (`YYYYMMDD_<6-char base-26 ms>`, lossless bijection to UTC ms), titles slugify to `<= 40` characters, and `MigrationApp.migrations` keeps history strictly linear.
 
 ## 5. Discovering & verifying Python migration chains
 
-`pgdorm migration render` writes a pure Python `pgm.Migration` module with deterministic MD5-UUID checksums. `pgm.discover_migrations(path_or_package)` loads every `.py` revision in UTC version order, and `pgm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
+`pgdorm migration render` writes a pure Python `pgdm.Migration` module with deterministic MD5-UUID checksums. `pgdm.discover_migrations(path_or_package)` loads every `.py` revision in UTC version order, and `pgdm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
 
 <!-- dorm:code mig_versioned_migrations#python_migration_files_and_chain_verification -->
 ```python title="examples/mig_versioned_migrations.py · python_migration_files_and_chain_verification" hl_lines="36"
-def python_migration_files_and_chain_verification(migrations: list[pgm.Migration]) -> None:
+def python_migration_files_and_chain_verification(migrations: list[pgdm.Migration]) -> None:
     # Render pure-DDL Python migration files (including CreatePolicy), discover from disk,
     # and verify linear chain order.
     m_init, m_rename = migrations[0], migrations[1]
-    p_init = pgm.compile_plan(m_init.ops, schema="desk", version=m_init.version, title=m_init.title)
-    p_rename = pgm.compile_plan(
+    p_init = pgdm.compile_plan(m_init.ops, schema="desk", version=m_init.version, title=m_init.title)
+    p_rename = pgdm.compile_plan(
         m_rename.ops, schema="desk", version=m_rename.version, title=m_rename.title
     )
-    rendered_rename = pgm.render_python_migration(p_rename, var_name="MIGRATION")
-    assert "pgm.CreatePolicy(" in rendered_rename
+    rendered_rename = pgdm.render_python_migration(p_rename, var_name="MIGRATION")
+    assert "pgdm.CreatePolicy(" in rendered_rename
     with tempfile.TemporaryDirectory() as tmp_dir:
         migs_dir = Path(tmp_dir)
         (migs_dir / f"{p_init.slug}.py").write_text(
-            pgm.render_python_migration(p_init, var_name="MIGRATION"), encoding="utf-8"
+            pgdm.render_python_migration(p_init, var_name="MIGRATION"), encoding="utf-8"
         )
         (migs_dir / f"{p_rename.slug}.py").write_text(rendered_rename, encoding="utf-8")
-        discovered = pgm.discover_migrations(migs_dir)
-        pgm.verify_migration_chain(discovered)
+        discovered = pgdm.discover_migrations(migs_dir)
+        pgdm.verify_migration_chain(discovered)
 
     # Self-contained comment ops compile cleanly from literal table/column identifiers.
-    comment_plan = pgm.compile_plan(
+    comment_plan = pgdm.compile_plan(
         (
-            pgm.SetComment(
+            pgdm.SetComment(
                 table="desk.guest",
                 column="contact_phone",
                 comment="Primary guest contact phone",
@@ -286,15 +286,15 @@ def python_migration_files_and_chain_verification(migrations: list[pgm.Migration
 | Situation | Recommended Mode | Why |
 | :--- | :--- | :--- |
 | Local dev, prototypes, test schemas, ephemeral review apps | **Mode A (`pgdorm sync --title ...`)** | Zero migration files; diffs live `pg_catalog` against `models.py` directly |
-| Production services, multi-step expand-contract, data backfills, column renames | **Mode B (`pgdorm migration upgrade`)** | Reviewed, immutable, MD5-UUID-checksummed `pgm.Migration` history |
+| Production services, multi-step expand-contract, data backfills, column renames | **Mode B (`pgdorm migration upgrade`)** | Reviewed, immutable, MD5-UUID-checksummed `pgdm.Migration` history |
 
 ### Recommended directory layout (Mode B)
 
 ```text
 app/
-├── models.py                              # Single live source of truth (current pg.Table classes)
+├── models.py                              # Single live source of truth (current pgd.Table classes)
 └── migrations/
-    ├── __init__.py                        # Exports `APP = pgm.MigrationApp(SCHEMA, migrations=pgm.discover_migrations(Path(__file__).parent))`
+    ├── __init__.py                        # Exports `APP = pgdm.MigrationApp(SCHEMA, migrations=pgdm.discover_migrations(Path(__file__).parent))`
     ├── 20261203_fxkrmq_initial.py         # Rendered via `pgdorm migration render --from-empty --title initial --dir app/migrations`
     ├── 20261204_ajkmnp_add_badge.py       # Rendered via `pgdorm migration render --offline --title add_badge --dir app/migrations`
     └── 20261204_bkmqpt_backfill.py        # Created via `pgdorm migration new` using `SnapshotTables` inside `RunPython`
@@ -313,7 +313,7 @@ app = "myapp.db:APP"
 > **Why committed Mode B migrations stay self-contained:**
 > In a real repository with a single `app/models.py`, **never** import live `models.py` classes inside old migrations — if a later PR renames or drops a column on `models.py`, every historical migration referencing that class would break or change its MD5 `UUID` checksum (`ChecksumMismatchError`).
 >
-> Instead, generate each revision with `pgdorm migration render --title "..." --dir app/migrations` (or add `--offline` to replay committed migrations without a DB): it stamps a monotonic UTC version automatically and emits **self-contained** ops (`pgm.TableSnapshot.from_dict(...)`, literal table/column names, and pretty multi-line `pgm.CreatePolicy(...)`). For `pgm.RunPython` data backfills, query through `pgm.SnapshotTables.from_migrations(...)` or `pgm.historical_table(...)` so historical scripts stay permanently decoupled from future `models.py` edits.
+> Instead, generate each revision with `pgdorm migration render --title "..." --dir app/migrations` (or add `--offline` to replay committed migrations without a DB): it stamps a monotonic UTC version automatically and emits **self-contained** ops (`pgdm.TableSnapshot.from_dict(...)`, literal table/column names, and pretty multi-line `pgdm.CreatePolicy(...)`). For `pgdm.RunPython` data backfills, query through `pgdm.SnapshotTables.from_migrations(...)` or `pgdm.historical_table(...)` so historical scripts stay permanently decoupled from future `models.py` edits.
 
 ### Running upgrades in CI / deploy & multi-replica startup
 
@@ -323,7 +323,7 @@ Run `pgdorm migration upgrade` as a dedicated **pre-deploy release step** (Kuber
 pgdorm migration upgrade --dsn "$DATABASE_URL"
 ```
 
-Configure lock timeouts and retries via `pgm.MigrationPolicy(lock_policy=pgm.LockPolicy(lock_timeout="2s", lock_retries=3))` on `MigrationApp(..., policy=...)` or `upgrade_schema(..., policy=...)`. If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration_record` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `LockPolicy(lease_seconds=...)`) so two runners never double-apply the same revision.
+Configure lock timeouts and retries via `pgdm.MigrationPolicy(lock_policy=pgdm.LockPolicy(lock_timeout="2s", lock_retries=3))` on `MigrationApp(..., policy=...)` or `upgrade_schema(..., policy=...)`. If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration_record` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `LockPolicy(lease_seconds=...)`) so two runners never double-apply the same revision.
 
 ## What PostgreSQL actually received
 
@@ -535,15 +535,15 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Generated Python migration modules (`pgm.render_python_migration()`, `pgm.discover_migrations(Path)`, `pgm.verify_migration_chain()`)
-> - [x] Applied versioned releases with `pgm.Migration`, `pgm.MigrationApp`, and `pgm.upgrade_schema()`
-> - [x] Preserved live guest data through a rename using `pgm.detect_potential_renames()` and `pgm.RenameColumn(...)`
+> - [x] Generated Python migration modules (`pgdm.render_python_migration()`, `pgdm.discover_migrations(Path)`, `pgdm.verify_migration_chain()`)
+> - [x] Applied versioned releases with `pgdm.Migration`, `pgdm.MigrationApp`, and `pgdm.upgrade_schema()`
+> - [x] Preserved live guest data through a rename using `pgdm.detect_potential_renames()` and `pgdm.RenameColumn(...)`
 > - [x] Verified tamper and missing-revision guards (`ChecksumMismatchError`, `HistoryDivergenceError`) and typed RLS ops (`EnableRls`, `CreatePolicy`)
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Print the full string returned by `pgm.render_python_migration(plan1)` — notice it stamps an automatic UTC version (`YYYYMMDD_<6-char a-z>`), emits typed `pgm.CreateTable` / `pgm.ColumnSnapshot` dataclasses, and passes a strict type check.
+> Print the full string returned by `pgdm.render_python_migration(plan1)` — notice it stamps an automatic UTC version (`YYYYMMDD_<6-char a-z>`), emits typed `pgdm.CreateTable` / `pgdm.ColumnSnapshot` dataclasses, and passes a strict type check.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_versioned_and_evolution.py`](../../tests/integration/migrations/test_versioned_and_evolution.py) (live PostgreSQL test suites & snapshots)

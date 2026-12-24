@@ -7,8 +7,8 @@ from datetime import date
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Dormitory, Room, RoomCategory
 
@@ -59,10 +59,10 @@ async def _serve_pg17_version(
 
 @pytest.mark.integration
 async def test_unnest_array_columns_preserve_rows_and_empty_shape(dorm_db: TestDB) -> None:
-    p1, p2 = pg.Point(1.0, 2.0), pg.Point(3.0, 4.0)
+    p1, p2 = pgd.Point(1.0, 2.0), pgd.Point(3.0, 4.0)
     async with dorm_db.transaction() as tx:
         dorm_id = await tx.scalar(
-            pg.insert(Dormitory).values(_dorm("SAV1")).returning(Dormitory.dormitory_id)
+            pgd.insert(Dormitory).values(_dorm("SAV1")).returning(Dormitory.dormitory_id)
         )
         assert dorm_id is not None
         await tx.copy_in(
@@ -75,7 +75,7 @@ async def test_unnest_array_columns_preserve_rows_and_empty_shape(dorm_db: TestD
         )
 
         # 1. Ragged text[] rows: VALUES fallback avoids ragged-array codec error and 2D flattening.
-        base_u = pg.unnest(code=["R101", "R102"], tags=["x", "y"])
+        base_u = pgd.unnest(code=["R101", "R102"], tags=["x", "y"])
         pg_type_cls = type(base_u.column_types[0])
         u_ragged = dataclasses.replace(
             base_u,
@@ -84,7 +84,7 @@ async def test_unnest_array_columns_preserve_rows_and_empty_shape(dorm_db: TestD
         )
         async with dorm_db.trace() as tr:
             ragged_rows = await tx.all(
-                pg.select(u_ragged)
+                pgd.select(u_ragged)
                 .columns(u_ragged.code, u_ragged.tags, u_ragged.ord)
                 .order_by(u_ragged.ord)
             )
@@ -93,7 +93,7 @@ async def test_unnest_array_columns_preserve_rows_and_empty_shape(dorm_db: TestD
 
         # 2. NULL text[] + point[] text-format-leaf array rows preserve per-row shapes cleanly.
         u_mixed = dataclasses.replace(
-            pg.unnest(code=["R101", "R102"], tags=["x", "y"], pts=["(0,0)", "(0,0)"]).as_("mixed"),
+            pgd.unnest(code=["R101", "R102"], tags=["x", "y"], pts=["(0,0)", "(0,0)"]).as_("mixed"),
             column_types=(
                 pg_type_cls.parse("text"),
                 pg_type_cls.parse("text[]"),
@@ -106,7 +106,7 @@ async def test_unnest_array_columns_preserve_rows_and_empty_shape(dorm_db: TestD
             ),
         )
         mixed_rows = await tx.all(
-            pg.select(u_mixed)
+            pgd.select(u_mixed)
             .columns(u_mixed.code, u_mixed.tags, u_mixed.pts, u_mixed.ord)
             .order_by(u_mixed.ord)
         )
@@ -122,7 +122,7 @@ async def test_unnest_array_columns_preserve_rows_and_empty_shape(dorm_db: TestD
             column_arrays=(("R101", "R102"), (["k1", "k2"], ["m1", "m2"])),
         )
         joined = await tx.all(
-            pg.select(Room)
+            pgd.select(Room)
             .join(u_rect, on=Room.number == u_rect.code)
             .columns(Room.number, u_rect.tags, u_rect.ord)
             .order_by(u_rect.ord)
@@ -130,7 +130,7 @@ async def test_unnest_array_columns_preserve_rows_and_empty_shape(dorm_db: TestD
         assert joined == [("R101", ["k1", "k2"], 1), ("R102", ["m1", "m2"], 2)]
 
         updated = await tx.all(
-            pg.update(Room)
+            pgd.update(Room)
             .set(amenities=u_rect.tags)
             .from_(u_rect)
             .where(Room.number == u_rect.code)
@@ -145,12 +145,15 @@ async def test_unnest_array_columns_preserve_rows_and_empty_shape(dorm_db: TestD
         )
         async with dorm_db.trace() as tr_empty:
             empty_rows = await tx.all(
-                pg.select(u_empty).columns(u_empty.code, u_empty.tags, u_empty.ord)
+                pgd.select(u_empty).columns(u_empty.code, u_empty.tags, u_empty.ord)
             )
         assert empty_rows == []
         assert any("WHERE FALSE" in st.sql for fl in tr_empty.events for st in fl.statements)
         deleted = await tx.all(
-            pg.delete(Room).using(u_empty).where(Room.number == u_empty.code).returning(Room.number)
+            pgd.delete(Room)
+            .using(u_empty)
+            .where(Room.number == u_empty.code)
+            .returning(Room.number)
         )
         assert deleted == []
 
@@ -159,11 +162,11 @@ async def test_unnest_array_columns_preserve_rows_and_empty_shape(dorm_db: TestD
 async def test_tuple_array_parameters_and_invalid_type_rejection(dorm_db: TestDB) -> None:
     async with dorm_db.transaction() as tx:
         dorm_id = await tx.scalar(
-            pg.insert(Dormitory).values(_dorm("SAV2")).returning(Dormitory.dormitory_id)
+            pgd.insert(Dormitory).values(_dorm("SAV2")).returning(Dormitory.dormitory_id)
         )
         assert dorm_id is not None
         row = await tx.one(
-            pg.insert(Room)
+            pgd.insert(Room)
             .values(_room(dorm_id, "R201", ("alpha", "beta")))
             .returning(Room.number, Room.amenities)
         )
@@ -173,19 +176,19 @@ async def test_tuple_array_parameters_and_invalid_type_rejection(dorm_db: TestDB
         assert n == 1
 
         with pytest.raises(TypeError, match="expected list or tuple"):
-            await tx.execute(pg.insert(Room).values(_room(dorm_id, "R203", "not_a_list")))
+            await tx.execute(pgd.insert(Room).values(_room(dorm_id, "R203", "not_a_list")))
         with pytest.raises(TypeError, match="expected list or tuple"):
-            await tx.execute(pg.insert(Room).values(_room(dorm_id, "R204", b"raw_bytes")))
+            await tx.execute(pgd.insert(Room).values(_room(dorm_id, "R204", b"raw_bytes")))
 
 
 @pytest.mark.integration
 async def test_execute_ddl_error_attaches_sql_and_unsupported_server_attrs(
     dorm_db: TestDB,
 ) -> None:
-    with pytest.raises(pg.PostgresError) as exc_info:
-        await pgm.apply_ddl(
+    with pytest.raises(pgd.PostgresError) as exc_info:
+        await pgdm.apply_ddl(
             dorm_db,
-            pgm.DropColumn(table="nonexistent_ddl_err_tbl", column="id"),
+            pgdm.DropColumn(table="nonexistent_ddl_err_tbl", column="id"),
             schema="core",
         )
     err = exc_info.value
@@ -196,8 +199,10 @@ async def test_execute_ddl_error_attaches_sql_and_unsupported_server_attrs(
     server = await asyncio.start_server(_serve_pg17_version, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
     try:
-        with pytest.raises(pg.PostgresError) as ver_exc:
-            await pg.Pool.connect(f"postgresql://u@127.0.0.1:{port}/db?sslmode=disable", max_size=1)
+        with pytest.raises(pgd.PostgresError) as ver_exc:
+            await pgd.Pool.connect(
+                f"postgresql://u@127.0.0.1:{port}/db?sslmode=disable", max_size=1
+            )
         ver_err = ver_exc.value
         assert ver_err.sqlstate == "0A000"
         assert "18" in ver_err.message
@@ -217,10 +222,10 @@ async def test_rust_trace_recorder_multi_pool_and_lazy_trace_import(
     dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    p1 = await pg.Pool.connect(
+    p1 = await pgd.Pool.connect(
         dorm_db.dsn, max_size=1, search_path=dorm_db.schema, pool_mode=pg_info.pool_mode
     )
-    p2 = await pg.Pool.connect(
+    p2 = await pgd.Pool.connect(
         dorm_db.dsn, max_size=1, search_path=dorm_db.schema, pool_mode=pg_info.pool_mode
     )
     try:
@@ -234,8 +239,8 @@ async def test_rust_trace_recorder_multi_pool_and_lazy_trace_import(
         rec_all = recorder_cls(None)
         token = cvar.set((rec_both, rec_p1, rec_none, rec_all))
         try:
-            assert await p1.one(pg.select_expr(pg.lit(1))) == (1,)
-            assert await p2.one(pg.select_expr(pg.lit(2))) == (2,)
+            assert await p1.one(pgd.select_expr(pgd.lit(1))) == (1,)
+            assert await p2.one(pgd.select_expr(pgd.lit(2))) == (2,)
         finally:
             cvar.reset(token)
         assert len(rec_both.snapshot()) == 2

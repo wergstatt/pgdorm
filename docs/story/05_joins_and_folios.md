@@ -35,16 +35,16 @@ A single guest checking into a single room was Act I. Now Maya has to model real
 
 ## 1. Bookings, co-travellers and stored charges
 
-Notice `BookingGuest` in [`examples/schema/__init__.py`](../../examples/schema/__init__.py): even a link table keeps its own `<table_name>_id` primary key (`booking_guest_id`) plus `pg.Unique(booking_id, guest_id)`. And `Charge.amount` is a `stored` generated column (`quantity * unit_price`), so a line item's subtotal can never drift out of sync with its quantity or unit price.
+Notice `BookingGuest` in [`examples/schema/__init__.py`](../../examples/schema/__init__.py): even a link table keeps its own `<table_name>_id` primary key (`booking_guest_id`) plus `pgd.Unique(booking_id, guest_id)`. And `Charge.amount` is a `stored` generated column (`quantity * unit_price`), so a line item's subtotal can never drift out of sync with its quantity or unit price.
 
 <!-- dorm:code joins_and_folios#create_group_bookings -->
 ```python title="examples/joins_and_folios.py · create_group_bookings"
 async def create_group_bookings(
-    pool: pg.Pool, dorm: Dormitory, guests: list[Guest]
+    pool: pgd.Pool, dorm: Dormitory, guests: list[Guest]
 ) -> list[Booking]:
     jumbo, pip, bram = guests
     calf = await pool.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(
             Guest(
                 email="nala@savanna.org",
@@ -58,19 +58,19 @@ async def create_group_bookings(
     )
 
     bookings = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Booking,
             [
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=jumbo.guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13)),
+                    stay=pgd.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13)),
                     reference_code="HERD-101",
                 ),
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=bram.guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 11), upper=date(2026, 7, 14)),
+                    stay=pgd.Range(lower=date(2026, 7, 11), upper=date(2026, 7, 14)),
                     reference_code="HERD-102",
                 ),
             ],
@@ -80,7 +80,7 @@ async def create_group_bookings(
 
     # Link table (`booking_guest`) tracks co-travellers with its own PK + UNIQUE(booking, guest).
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             BookingGuest,
             [
                 BookingGuest(booking_id=b_jumbo.booking_id, guest_id=jumbo.guest_id),
@@ -93,7 +93,7 @@ async def create_group_bookings(
 
     # Stored generated column `Charge.amount = quantity * unit_price` is computed by PostgreSQL.
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Charge,
             [
                 Charge(
@@ -126,7 +126,7 @@ async def create_group_bookings(
 
 **What just happened**
 
-- `Booking` carries `primary_guest_id` (a role-named foreign key to `Guest.guest_id`) alongside `stay`, a PostgreSQL date range (`pg.Range`).
+- `Booking` carries `primary_guest_id` (a role-named foreign key to `Guest.guest_id`) alongside `stay`, a PostgreSQL date range (`pgd.Range`).
 - `BookingGuest` links each booking to every elephant in the party — Jumbo and Nala on `HERD-101`, Bram and Pip on `HERD-102`.
 - `Charge` rows never pass `amount`: PostgreSQL calculates `quantity * unit_price` on insert (`3 × 120.00 = 360.00`, `4 × 7.50 = 30.00`, `1 × 85.00 = 85.00`).
 
@@ -138,17 +138,17 @@ Because every table uses `<table_name>_id`, `BookingGuest.booking_id` and `Booki
 
 <!-- dorm:code joins_and_folios#demonstrate_joins_and_include -->
 ```python title="examples/joins_and_folios.py · demonstrate_joins_and_include" hl_lines="21 24 25 26 27 35 38 50 59 60 69"
-async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
+async def demonstrate_joins_and_include(pool: pgd.Pool) -> None:
     # Symmetric FKs auto-emit `JOIN ... USING`; `via=` disambiguates multiple FKs to Guest.
     using_q = (
-        pg.select(BookingGuest)
+        pgd.select(BookingGuest)
         .join(Booking, require_using=True)
         .join(Guest, via=BookingGuest.guest_id, require_using=True)
         .columns(Booking.reference_code, Guest.full_name)
         .order_by(Booking.reference_code.asc(), Guest.first_name.asc())
     )
     primary_q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Guest)
         .columns(Booking.reference_code, Guest.full_name)
         .order_by(Booking.reference_code.asc())
@@ -169,8 +169,8 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
     # Role-named FK (`primary_guest_id` != `guest_id`) falls back to `ON`; `require_using=True`
     # fails loudly via JoinLintError so asymmetric joins are always deliberate.
     try:
-        pg.compile(pg.select(Booking).join(Guest, require_using=True))
-    except pg.JoinLintError:
+        pgd.compile(pgd.select(Booking).join(Guest, require_using=True))
+    except pgd.JoinLintError:
         print("role-named FK rejected by require_using=True (JoinLintError)")
         # => role-named FK rejected by require_using=True (JoinLintError)
 
@@ -180,7 +180,7 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
     # Load bookings + charges + co-travellers in 1 RTT via Select.include(), zero Cartesian bloat.
     async with pool.trace() as tr:
         folios = await pool.all(
-            pg.select(Booking)
+            pgd.select(Booking)
             .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
             .include(BookingGuest, alias="members")
             .order_by(Booking.reference_code.asc())
@@ -200,7 +200,7 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
         # =>   HERD-102: 2 guest(s), 1 charge(s), folio EUR 85.00
 
     charge_codes = await pool.all(
-        pg.select(Charge)
+        pgd.select(Charge)
         .join(ChargeKindType)
         .columns(ChargeKindType.code, Charge.amount)
         .order_by(Charge.charge_id.asc())
@@ -214,7 +214,7 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
 
 - `.join(Booking, require_using=True)` emits `JOIN booking USING (booking_id)` with zero manual `ON` condition.
 - Joining `Guest` after `Booking` and `BookingGuest` has two paths (`Booking.primary_guest_id` and `BookingGuest.guest_id`), so `via=BookingGuest.guest_id` picks the exact foreign key unambiguously.
-- `Booking.primary_guest_id` does **not** share a column name with `Guest.guest_id`, so `.join(Guest, require_using=True)` fails immediately with `pg.JoinLintError`. Without `require_using=True`, pgdorm falls back cleanly to `ON "booking"."primary_guest_id" = "guest"."guest_id"`.
+- `Booking.primary_guest_id` does **not** share a column name with `Guest.guest_id`, so `.join(Guest, require_using=True)` fails immediately with `pgd.JoinLintError`. Without `require_using=True`, pgdorm falls back cleanly to `ON "booking"."primary_guest_id" = "guest"."guest_id"`.
 - `Select.include(...)` + `.into(BookingFolio)` compiles each 1:N child collection (`Charge` and `BookingGuest`) into an isolated `CROSS JOIN LATERAL` `jsonb_agg(jsonb_build_array(...))` subquery — fetching bookings, charges, and co-travellers in **1 round trip** with zero Cartesian explosion.
 
 > [!TIP]

@@ -21,11 +21,11 @@
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#home_sql_cov_showcase title="test_loyalty.py · pytest --pgdorm-sql-cov" -->
 ```python title="test_loyalty.py · pytest --pgdorm-sql-cov" hl_lines="15 18 19 20 21"
 # 1 VIP with a review → 100% Python coverage, yet half the SQL never ran:
-tier = pg.case((Guest.peanut_points >= 50, pg.lit("vip")), else_=pg.lit("std"))
+tier = pgd.case((Guest.peanut_points >= 50, pgd.lit("vip")), else_=pgd.lit("std"))
 query = (
-    pg.select(Guest)
+    pgd.select(Guest)
     .left_join(GuestReview)
-    .columns(Guest.email, tier, pg.coalesce(GuestReview.title, pg.lit("none")))
+    .columns(Guest.email, tier, pgd.coalesce(GuestReview.title, pgd.lit("none")))
     .where(Guest.peanut_points >= 10)
 )
 
@@ -56,7 +56,7 @@ for b in q.missed_branches:
 # One constant 1-RTT graph combining 1:1 joins with 1:N (`Payment`) and M:N (`Guest` via
 # `BookingGuest`) `.include(...)` lateral collections without parent row multiplication.
 BOOKING_QUERY = (
-    pg.select(Booking)
+    pgd.select(Booking)
     .join(Dormitory)
     .join(LeadGuest, via=Booking.primary_guest_id)
     .left_join(RoomAssignment)
@@ -95,14 +95,14 @@ Stage a partner feed in `pg_temp`, reconcile inserts and updates with `MERGE …
 
 <!-- dorm:code staging_and_merge_import#sync_ota_feed -->
 ```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="23 26 27"
-async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
+async def sync_ota_feed(pool: pgd.Pool, feed_rows: list[StageGuestFeed]) -> None:
     merge_stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(last_name=StageGuestFeed.last_name, country=StageGuestFeed.country)
         .when_not_matched_insert(by_name=True)
-        .returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))
+        .returning(pgd.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name))
         .tag("examples.merge_ota_guests")
     )
 
@@ -111,7 +111,7 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
         pipe.stage(
             StageGuestFeed,
             feed_rows,
-            pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
+            pgd.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
         )
         h_deltas = pipe.add(merge_stmt)
 
@@ -134,32 +134,32 @@ Fail closed on table rewrites and destructive drops, expand safe changes via `CO
 
 <!-- dorm:code mig_online_ddl_and_hazards#hazard_guardrails_and_opt_ins -->
 ```python title="examples/mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 28"
-async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
+async def hazard_guardrails_and_opt_ins(pool: pgd.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
     try:
-        await pgm.sync_schema(pool, REWRITE_TABLES, title="rewrite_blocked")
-    except pgm.UnsafeMigrationError as exc:
+        await pgdm.sync_schema(pool, REWRITE_TABLES, title="rewrite_blocked")
+    except pgdm.UnsafeMigrationError as exc:
         codes = ", ".join(sorted(h.code for h in exc.hazards))
         print(f"rewrite hazards: {codes}")
         # => rewrite hazards: stored_generated_column_rewrite, volatile_column_default_rewrite
 
     # Dropping out_of_service + INT4->INT8 rewrite on max_weight_kg both fail closed.
     try:
-        await pgm.sync_schema(pool, DROP_TABLES, title="cleanup_blocked")
-    except pgm.UnsafeMigrationError as exc:
+        await pgdm.sync_schema(pool, DROP_TABLES, title="cleanup_blocked")
+    except pgdm.UnsafeMigrationError as exc:
         pairs = ", ".join(sorted({f"{h.level.name}:{h.code}" for h in exc.hazards}))
         print(f"drop+rewrite: {pairs}")
         # => drop+rewrite: DESTRUCTIVE:drop_column
 
     # Once reviewed for a maintenance window, explicit opt-in flags allow execution.
-    rec = await pgm.sync_schema(
+    rec = await pgdm.sync_schema(
         pool,
         DROP_TABLES,
         title="drop_legacy_and_widen_int8",
-        policy=pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True),
+        policy=pgdm.MigrationPolicy(allow_breaking=True, allow_destructive=True),
     )
     assert rec is not None
-    drift = await pgm.check_drift(pool, tables=DROP_TABLES)
+    drift = await pgdm.check_drift(pool, tables=DROP_TABLES)
     print(f"opted-in migration={rec.slug} in_sync={drift.in_sync}")
     # => opted-in migration=<UTC_VER>_drop_legacy_and_widen_int8 in_sync=True
 ```
@@ -173,7 +173,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 - **Close the SQL Coverage Gap (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
 - **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)`, `pool.json()` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes, transcode binary rows straight to UTF-8 JSON bytes in Rust, and assert `tr.rtts == 1` in CI. **[See Benchmarks →](benchmarks/index.md)** · **[Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
 - **Guardrails Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous or unindexed joins at compile time with zero raw SQL strings, and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
-- **Lock-Safe Online Migrations (`pgdorm plan` &amp; `pgm.check_drift()`)**: plan `CONCURRENTLY` + `NOT VALID` DDL, fail closed on table rewrites and destructive drops, run 1-RTT CTE backfills, and detect live `pg_catalog` drift. **[Explore Migrations →](migrations/index.md)**
+- **Lock-Safe Online Migrations (`pgdorm plan` &amp; `pgdm.check_drift()`)**: plan `CONCURRENTLY` + `NOT VALID` DDL, fail closed on table rewrites and destructive drops, run 1-RTT CTE backfills, and detect live `pg_catalog` drift. **[Explore Migrations →](migrations/index.md)**
 
 ## A tutorial that can't lie to you
 

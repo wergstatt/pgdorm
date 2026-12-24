@@ -23,7 +23,7 @@ Application-level `WHERE tenant_id = ...` filters fail open: forget it once and 
 
 1. enable forced RLS on `FrontDeskNote` with typed `pgdorm.migrate` DDL operations,
 2. attach a `USING` + `WITH CHECK` policy bound to `current_setting('app.dormitory_id', true)::bigint`,
-3. pass `pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pg.Role(RLS_ROLE)` into `pool.transaction(...)` so `set_config(..., true)` is transaction-scoped and fused into the same 1-RTT pipeline.
+3. pass `pgd.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pgd.Role(RLS_ROLE)` into `pool.transaction(...)` so `set_config(..., true)` is transaction-scoped and fused into the same 1-RTT pipeline.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -46,23 +46,23 @@ Notice we use `pgdorm.migrate` (`pgm`) for typed DDL operations, including grant
 <!-- dorm:schema FrontDeskNote -->
 ```python title="examples/schema/ · FrontDeskNote"
 class FrontDeskNote(OpsTable, optimistic_lock=True):
-    front_desk_note_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+    front_desk_note_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
+    room_id: Col[int | None] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.SET_NULL, default=None)
     message: Col[str]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.dormitory_id, cls.room_id),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Index(cls.dormitory_id, cls.room_id),)
 ```
 <!-- /dorm:schema -->
 
 <!-- dorm:code multitenancy_rls#configure_rls -->
 ```python title="examples/multitenancy_rls.py · configure_rls"
-async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
+async def configure_rls(pool: pgd.Pool) -> tuple[int, int]:
     await pool.create_all(*ACT1_TABLES, FrontDeskNote, RatePlan, StayQuote)
     lis, opo = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Dormitory,
             [
                 Dormitory(
@@ -87,13 +87,13 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
     # Typed DDL ops: FORCE RLS and bind a typed Setting[int] policy to `app.dormitory_id`.
     note_schema = FrontDeskNote.__pg_schema__ or "public"
     tenant_pred = FrontDeskNote.dormitory_id == DORM_ID_SETTING.current()
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pool,
-        pgm.EnableRls(table=FrontDeskNote, force=True),
-        pgm.CreatePolicy(
+        pgdm.EnableRls(table=FrontDeskNote, force=True),
+        pgdm.CreatePolicy(
             table=FrontDeskNote,
             name="dorm_isolation",
-            cmd=pgm.enums.PolicyCmd.ALL,
+            cmd=pgdm.enums.PolicyCmd.ALL,
             using=tenant_pred,
             with_check=tenant_pred,
         ),
@@ -105,28 +105,28 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
 
 **What just happened**
 
-- `pgm.EnableRls(table=FrontDeskNote, force=True)` turns on Row-Level Security **and** `FORCE ROW LEVEL SECURITY` so even the table owner obeys the policy when assuming `pgdorm_rls_user` (`NOBYPASSRLS`).
-- `pgm.CreatePolicy(...)` defines both `USING` (filters reads/updates/deletes) and `WITH CHECK` (rejects cross-tenant inserts/updates) against PostgreSQL's `current_setting('app.dormitory_id', true)::bigint`.
-- Putting the tenant key (`dormitory_id`) first in the composite index `pg.Index(cls.dormitory_id, cls.room_id)` lets PostgreSQL serve RLS-filtered queries straight from the index.
+- `pgdm.EnableRls(table=FrontDeskNote, force=True)` turns on Row-Level Security **and** `FORCE ROW LEVEL SECURITY` so even the table owner obeys the policy when assuming `pgdorm_rls_user` (`NOBYPASSRLS`).
+- `pgdm.CreatePolicy(...)` defines both `USING` (filters reads/updates/deletes) and `WITH CHECK` (rejects cross-tenant inserts/updates) against PostgreSQL's `current_setting('app.dormitory_id', true)::bigint`.
+- Putting the tenant key (`dormitory_id`) first in the composite index `pgd.Index(cls.dormitory_id, cls.room_id)` lets PostgreSQL serve RLS-filtered queries straight from the index.
 
 ## 2. Fuse `local_settings` into 1-RTT transactions
 
-Now Lisbon and Porto run the **exact same unfiltered `pg.select(FrontDeskNote)`** — and PostgreSQL guarantees each city only ever sees and writes its own rows:
+Now Lisbon and Porto run the **exact same unfiltered `pgd.select(FrontDeskNote)`** — and PostgreSQL guarantees each city only ever sees and writes its own rows:
 
 <!-- dorm:code multitenancy_rls#exercise_tenant_isolation -->
 ```python title="examples/multitenancy_rls.py · exercise_tenant_isolation" hl_lines="17 36 45 59"
-async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
+async def exercise_tenant_isolation(pool: pgd.Pool, lis_id: int, opo_id: int) -> None:
     # `local_settings` fuses `BEGIN` + `set_config(..., true)` + DML + `COMMIT` in 1 RTT
     # and stays 100% safe under PgBouncer transaction pooling (settings reset at COMMIT).
     async with (
         pool.trace() as tr,
         pool.transaction(
-            pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pg.Role(RLS_ROLE)
+            pgd.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pgd.Role(RLS_ROLE)
         ) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         pipe.add(
-            pg.insert(FrontDeskNote).values(
+            pgd.insert(FrontDeskNote).values(
                 FrontDeskNote(dormitory_id=lis_id, message="Extra peanuts for Jumbo")
             )
         )
@@ -134,44 +134,44 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     # => Lisbon write fused with set_config in 1 RTT
 
     async with pool.transaction(
-        pg.TxOptions(local_settings={DORM_ID_SETTING: opo_id}), role=pg.Role(RLS_ROLE)
+        pgd.TxOptions(local_settings={DORM_ID_SETTING: opo_id}), role=pgd.Role(RLS_ROLE)
     ) as tx:
         await tx.execute(
-            pg.insert(FrontDeskNote).values(
+            pgd.insert(FrontDeskNote).values(
                 FrontDeskNote(dormitory_id=opo_id, message="Warm mud bath for Bram")
             )
         )
 
     # Lisbon front desk sees ONLY Lisbon rows; Porto sees ONLY Porto rows.
     async with pool.transaction(
-        pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}),
+        pgd.TxOptions(local_settings={DORM_ID_SETTING: lis_id}),
         read_only=True,
-        role=pg.Role(RLS_ROLE),
+        role=pgd.Role(RLS_ROLE),
     ) as tx_lis:
-        lis_notes = await tx_lis.all(pg.select(FrontDeskNote))
+        lis_notes = await tx_lis.all(pgd.select(FrontDeskNote))
     print("Lisbon sees:", [(n.dormitory_id, n.message) for n in lis_notes])
     # => Lisbon sees: [(1, 'Extra peanuts for Jumbo')]
 
     async with pool.transaction(
-        pg.TxOptions(local_settings={DORM_ID_SETTING: opo_id}),
+        pgd.TxOptions(local_settings={DORM_ID_SETTING: opo_id}),
         read_only=True,
-        role=pg.Role(RLS_ROLE),
+        role=pgd.Role(RLS_ROLE),
     ) as tx_opo:
-        opo_notes = await tx_opo.all(pg.select(FrontDeskNote))
+        opo_notes = await tx_opo.all(pgd.select(FrontDeskNote))
     print("Porto sees:", [(n.dormitory_id, n.message) for n in opo_notes])
     # => Porto sees: [(2, 'Warm mud bath for Bram')]
 
     # Cross-tenant write attempt is blocked by PostgreSQL RLS WITH CHECK (SQLSTATE 42501).
     try:
         async with pool.transaction(
-            pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pg.Role(RLS_ROLE)
+            pgd.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pgd.Role(RLS_ROLE)
         ) as tx_bad:
             await tx_bad.execute(
-                pg.insert(FrontDeskNote).values(
+                pgd.insert(FrontDeskNote).values(
                     FrontDeskNote(dormitory_id=opo_id, message="Sneaky cross-tenant note")
                 )
             )
-    except pg.PostgresError as err:
+    except pgd.PostgresError as err:
         print(f"cross-tenant insert blocked by RLS: sqlstate={err.sqlstate}")
         # => cross-tenant insert blocked by RLS: sqlstate=42501
 ```
@@ -179,15 +179,15 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
 
 **What just happened**
 
-- `pool.transaction(pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pg.Role(RLS_ROLE))` compiles `set_config('role', $1, true)` and `set_config('app.dormitory_id', $2, true)`. The `true` flag means **transaction-local** (`SET LOCAL`): the moment `COMMIT` or `ROLLBACK` runs, PostgreSQL resets every setting automatically — 100% safe for Rocco's transaction pooler!
+- `pool.transaction(pgd.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pgd.Role(RLS_ROLE))` compiles `set_config('role', $1, true)` and `set_config('app.dormitory_id', $2, true)`. The `true` flag means **transaction-local** (`SET LOCAL`): the moment `COMMIT` or `ROLLBACK` runs, PostgreSQL resets every setting automatically — 100% safe for Rocco's transaction pooler!
 - Fused with `tx.pipeline(commit=True)`, `BEGIN` + `set_config` + `INSERT` + `COMMIT` all cross the wire in **1 RTT** (`tr.rtts == 1`).
-- Reading `pg.select(FrontDeskNote)` with **no `.where(...)` clause at all** returns only Lisbon's note for Lisbon and only Porto's note for Porto.
+- Reading `pgd.select(FrontDeskNote)` with **no `.where(...)` clause at all** returns only Lisbon's note for Lisbon and only Porto's note for Porto.
 - When Lisbon attempts to insert a row tagged `dormitory_id=opo_id`, PostgreSQL's `WITH CHECK` policy rejects it with SQLSTATE `42501` (`insufficient_privilege`).
 
 > [!TIP]
 > **🦛 Otis's basement: PgBouncer transaction-pooling hygiene**
 >
-> When connecting through PgBouncer (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`), pgdorm automatically omits startup `options` (which would otherwise trigger `08P01` protocol errors), supports `prepared_statements=False` when proxies disable prepared statements, and ensures `local_settings=` always uses `set_config(..., true)` inside the transaction so no session state ever leaks between pooled tenants.
+> When connecting through PgBouncer (`Pool.connect(..., pool_mode=pgd.enums.PoolMode.TRANSACTION)`), pgdorm automatically omits startup `options` (which would otherwise trigger `08P01` protocol errors), supports `prepared_statements=False` when proxies disable prepared statements, and ensures `local_settings=` always uses `set_config(..., true)` inside the transaction so no session state ever leaks between pooled tenants.
 
 ## 3. Tenant-safe references: composite keys with `SET NULL (column)`
 
@@ -198,13 +198,13 @@ Row-level security hides rows, but a foreign key could still point across tenant
 class RatePlan(DeskTable):
     """A dormitory's own named price plan; `(dormitory_id, rate_plan_id)` keys tenant-safe refs."""
 
-    rate_plan_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    rate_plan_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
     name: Col[str]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Unique(cls.dormitory_id, cls.rate_plan_id),)
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Unique(cls.dormitory_id, cls.rate_plan_id),)
 
 
 class StayQuote(DeskTable):
@@ -214,19 +214,19 @@ class StayQuote(DeskTable):
     keeps its NOT NULL `dormitory_id` and never leaks across tenants.
     """
 
-    stay_quote_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
-    rate_plan_id: Col[int | None] = pg.col(default=None)
+    stay_quote_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
+    guest_id: Col[int] = pgd.fk(Guest, on_delete=pgd.enums.OnDelete.CASCADE)
+    rate_plan_id: Col[int | None] = pgd.col(default=None)
     nightly_price: Col[Money]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
         return (
-            pg.ForeignKey(
+            pgd.ForeignKey(
                 local_refs=(cls.dormitory_id, cls.rate_plan_id),
                 ref_cols=(RatePlan.dormitory_id, RatePlan.rate_plan_id),
-                on_delete=pg.SetNull(cls.rate_plan_id),
+                on_delete=pgd.SetNull(cls.rate_plan_id),
             ),
         )
 ```
@@ -234,12 +234,12 @@ class StayQuote(DeskTable):
 
 <!-- dorm:code multitenancy_rls#tenant_safe_rate_plans -->
 ```python title="examples/multitenancy_rls.py · tenant_safe_rate_plans" hl_lines="35 44"
-async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
+async def tenant_safe_rate_plans(pool: pgd.Pool, lis_id: int, opo_id: int) -> None:
     # A quote cites a plan through the composite FK (dormitory_id, rate_plan_id) -> rate_plan,
     # so Lisbon can only ever quote Lisbon's own plans.
     async with pool.pipeline() as pipe:
         h_plans = pipe.add(
-            pg.insert_many(
+            pgd.insert_many(
                 RatePlan,
                 [
                     RatePlan(dormitory_id=lis_id, name="Lisbon Summer"),
@@ -248,7 +248,7 @@ async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> Non
             ).returning(RatePlan)
         )
         h_jumbo = pipe.add(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Savanna"))
             .returning(Guest)
         )
@@ -263,18 +263,18 @@ async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> Non
             nightly_price=Decimal("240.00"),
         )
 
-    summer = await pool.one(pg.insert(StayQuote).values(quote(lis_plan)).returning(StayQuote))
+    summer = await pool.one(pgd.insert(StayQuote).values(quote(lis_plan)).returning(StayQuote))
     try:
-        await pool.execute(pg.insert(StayQuote).values(quote(opo_plan)))
-    except pg.ForeignKeyViolationError:
+        await pool.execute(pgd.insert(StayQuote).values(quote(opo_plan)))
+    except pgd.ForeignKeyViolationError:
         print("Lisbon cannot quote Porto's plan")
         # => Lisbon cannot quote Porto's plan
 
     # Retiring a plan clears only `rate_plan_id` (`ON DELETE SET NULL (rate_plan_id)`); the quote
     # keeps its NOT NULL `dormitory_id` instead of being deleted or orphaned across tenants.
-    await pool.execute(pg.delete(RatePlan).where(RatePlan.rate_plan_id == lis_plan.rate_plan_id))
+    await pool.execute(pgd.delete(RatePlan).where(RatePlan.rate_plan_id == lis_plan.rate_plan_id))
     kept = await pool.one(
-        pg.select(StayQuote).where(StayQuote.stay_quote_id == summer.stay_quote_id)
+        pgd.select(StayQuote).where(StayQuote.stay_quote_id == summer.stay_quote_id)
     )
     print(f"quote kept for dormitory {kept.dormitory_id}, plan now {kept.rate_plan_id}")
     # => quote kept for dormitory 1, plan now None
@@ -284,7 +284,7 @@ async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> Non
 **What just happened**
 
 - Quoting Porto's plan from a Lisbon quote failed with `ForeignKeyViolationError`, because no `rate_plan` row has Lisbon's `dormitory_id` together with Porto's `rate_plan_id`.
-- `pg.SetNull(cls.rate_plan_id)` compiled to PostgreSQL's `ON DELETE SET NULL (rate_plan_id)`. Retiring the plan cleared only the plan reference. A plain `SET NULL` would also have nulled the NOT NULL `dormitory_id` and failed.
+- `pgd.SetNull(cls.rate_plan_id)` compiled to PostgreSQL's `ON DELETE SET NULL (rate_plan_id)`. Retiring the plan cleared only the plan reference. A plain `SET NULL` would also have nulled the NOT NULL `dormitory_id` and failed.
 
 ## What PostgreSQL actually received
 

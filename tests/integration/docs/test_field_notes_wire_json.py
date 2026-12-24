@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
     Guest,
@@ -20,7 +20,7 @@ from tests.test_support.dorm import (
 async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: TestDB) -> None:
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest, GuestReview, GuestReviewArchive)
     jumbo, pip = await pg_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(
@@ -39,7 +39,7 @@ async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: Test
         ).returning(Guest)
     )
     await pg_db.execute(
-        pg.insert_many(
+        pgd.insert_many(
             GuestReview,
             [
                 GuestReview(
@@ -62,35 +62,35 @@ async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: Test
 
     # 1. Direct Slot Hydration in 1 RTT (zero __dict__).
     async with pg_db.trace() as tr_slots:
-        guests = await pg_db.all(pg.select(Guest).order_by(Guest.guest_id.asc()))
+        guests = await pg_db.all(pgd.select(Guest).order_by(Guest.guest_id.asc()))
     assert tr_slots.rtts == 1
     assert len(guests) == 2
     assert not any(hasattr(g, "__dict__") for g in guests)
 
     # 2. Wire JSON Transcoding (JsonMode.CLIENT) vs. Server JSON Aggregation (JsonMode.SERVER).
     q_notes = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .columns(GuestReview.title, GuestReview.score)
         .order_by(GuestReview.guest_review_id.asc())
     )
     async with pg_db.trace() as tr_client:
-        client_bytes = await pg_db.json(q_notes, mode=pg.enums.JsonMode.CLIENT)
+        client_bytes = await pg_db.json(q_notes, mode=pgd.enums.JsonMode.CLIENT)
     async with pg_db.trace() as tr_server:
-        server_bytes = await pg_db.json(q_notes, mode=pg.enums.JsonMode.SERVER)
+        server_bytes = await pg_db.json(q_notes, mode=pgd.enums.JsonMode.SERVER)
     assert tr_client.rtts == 1
     assert tr_server.rtts == 1
     assert json.loads(client_bytes)[0]["score"] == "250.00"
     assert Decimal(str(json.loads(server_bytes)[0]["score"])) == Decimal("250.00")
 
     # 3. Full-text search + relational featured filter + 1-RTT INSERT ... SELECT archival.
-    query_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
-    body_vec = pg.to_tsvector(GuestReview.body, config="english")
+    query_ts = pgd.websearch_to_tsquery("mud spa OR peanuts", config="english")
+    body_vec = pgd.to_tsvector(GuestReview.body, config="english")
     async with pg_db.trace() as tr_fts:
         matches = await pg_db.all(
-            pg.select(GuestReview)
-            .columns(GuestReview.title, pg.ts_rank(body_vec, query_ts).alias("rank"))
+            pgd.select(GuestReview)
+            .columns(GuestReview.title, pgd.ts_rank(body_vec, query_ts).alias("rank"))
             .where(body_vec.ts_match(query_ts) & GuestReview.featured.is_true())
-            .order_by(pg.ts_rank(body_vec, query_ts).desc())
+            .order_by(pgd.ts_rank(body_vec, query_ts).desc())
         )
     assert tr_fts.rtts == 1
     assert len(matches) == 1
@@ -98,7 +98,7 @@ async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: Test
     assert matches[0][1] > 0.0
 
     src = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .columns(
             GuestReview.guest_id,
             GuestReview.title,
@@ -108,7 +108,7 @@ async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: Test
     )
     async with pg_db.trace() as tr_arch:
         archived = await pg_db.all(
-            pg.insert(GuestReviewArchive)
+            pgd.insert(GuestReviewArchive)
             .from_select(
                 src,
                 columns=(

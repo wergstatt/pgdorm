@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.testing import TestDB
 from tests.integration.migrations.schema import (
     Account,
@@ -27,135 +27,135 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: TestDB) -> None:
-    plan1 = await pgm.plan_migration(pg_db, (Account,), title="init_accounts")
+    plan1 = await pgdm.plan_migration(pg_db, (Account,), title="init_accounts")
 
     # Verify render_python_migration() emits valid executable Python Migration value!
-    rendered_src = pgm.render_python_migration(plan1, var_name="M0001_INIT")
+    rendered_src = pgdm.render_python_migration(plan1, var_name="M0001_INIT")
     ns: dict[str, Any] = {}
     exec(rendered_src, ns)
     m0001 = ns["M0001_INIT"]
-    assert isinstance(m0001, pgm.Migration)
+    assert isinstance(m0001, pgdm.Migration)
 
     class _VRenamed:
-        class Account(pg.Table, schema="public"):
-            account_id: pg.Col[int] = pg.pk()
-            email: pg.Col[str] = pg.col(unique=True)
-            display_name: pg.Col[str] = pg.col()
+        class Account(pgd.Table, schema="public"):
+            account_id: pgd.Col[int] = pgd.pk()
+            email: pgd.Col[str] = pgd.col(unique=True)
+            display_name: pgd.Col[str] = pgd.col()
 
     AccountRenamed = _VRenamed.Account
 
-    async def _backfill_display(tx: pg.Transaction) -> None:
+    async def _backfill_display(tx: pgd.Transaction) -> None:
         await tx.execute(
-            pg.update(AccountRenamed)
-            .set(display_name=pg.func("upper", AccountRenamed.display_name))
+            pgd.update(AccountRenamed)
+            .set(display_name=pgd.func("upper", AccountRenamed.display_name))
             .allow_full_table(reason="uppercase display_name during migration")
         )
 
-    v2 = pgm.new_migration_version()
-    m0002 = pgm.Migration(
+    v2 = pgdm.new_migration_version()
+    m0002 = pgdm.Migration(
         version=v2,
         title="rename_and_backfill",
         ops=(
-            pgm.RenameColumn(table="account", old_name="full_name", new_name="display_name"),
-            pgm.RunPython(name="upper_display", fn=_backfill_display),
+            pgdm.RenameColumn(table="account", old_name="full_name", new_name="display_name"),
+            pgdm.RunPython(name="upper_display", fn=_backfill_display),
         ),
     )
 
-    applied1 = await pgm.upgrade_schema(pg_db, [m0001])
+    applied1 = await pgdm.upgrade_schema(pg_db, [m0001])
     assert len(applied1) == 1
     await pg_db.execute(
-        pg.insert(Account).values(Account(email="grace@example.com", full_name="Grace"))
+        pgd.insert(Account).values(Account(email="grace@example.com", full_name="Grace"))
     )
 
-    applied2 = await pgm.upgrade_schema(
-        pg_db, [m0001, m0002], policy=pgm.MigrationPolicy(allow_breaking=True)
+    applied2 = await pgdm.upgrade_schema(
+        pg_db, [m0001, m0002], policy=pgdm.MigrationPolicy(allow_breaking=True)
     )
     assert len(applied2) == 1
     assert applied2[0].version == v2
 
-    rows = await pg_db.all(pg.select(AccountRenamed).columns(AccountRenamed.display_name))
+    rows = await pg_db.all(pgd.select(AccountRenamed).columns(AccountRenamed.display_name))
     assert rows == [("GRACE",)]
 
     # Fixing a typo in title alone does NOT trip ChecksumMismatchError
-    m0002_retitled = pgm.Migration(version=v2, title="Rename and backfill", ops=m0002.ops)
-    assert await pgm.upgrade_schema(pg_db, [m0001, m0002_retitled]) == []
+    m0002_retitled = pgdm.Migration(version=v2, title="Rename and backfill", ops=m0002.ops)
+    assert await pgdm.upgrade_schema(pg_db, [m0001, m0002_retitled]) == []
 
-    m0002_tampered = pgm.Migration(
+    m0002_tampered = pgdm.Migration(
         version=v2,
         title="rename_and_backfill",
-        ops=(pgm.RenameColumn(table="account", old_name="full_name", new_name="other_name"),),
+        ops=(pgdm.RenameColumn(table="account", old_name="full_name", new_name="other_name"),),
     )
-    with pytest.raises(pgm.ChecksumMismatchError):
-        await pgm.upgrade_schema(
-            pg_db, [m0001, m0002_tampered], policy=pgm.MigrationPolicy(allow_breaking=True)
+    with pytest.raises(pgdm.ChecksumMismatchError):
+        await pgdm.upgrade_schema(
+            pg_db, [m0001, m0002_tampered], policy=pgdm.MigrationPolicy(allow_breaking=True)
         )
 
     # verify_checksums=False bypasses checksum mismatch cleanly (0 pending migrations)
     assert (
-        await pgm.upgrade_schema(
+        await pgdm.upgrade_schema(
             pg_db,
             [m0001, m0002_tampered],
-            policy=pgm.MigrationPolicy(allow_breaking=True, verify_checksums=False),
+            policy=pgdm.MigrationPolicy(allow_breaking=True, verify_checksums=False),
         )
         == []
     )
 
-    with pytest.raises(pgm.HistoryDivergenceError):
-        await pgm.upgrade_schema(pg_db, [m0001])
+    with pytest.raises(pgdm.HistoryDivergenceError):
+        await pgdm.upgrade_schema(pg_db, [m0001])
 
     # Inserting an unapplied migration whose version precedes an already-applied version fails
-    m_inserted_before = pgm.Migration(
+    m_inserted_before = pgdm.Migration(
         version="20200101_aaaaaa",
         title="retroactive_insert",
         ops=(),
     )
-    with pytest.raises(pgm.HistoryDivergenceError, match="precedes already-applied"):
-        await pgm.upgrade_schema(pg_db, [m_inserted_before, m0001, m0002])
+    with pytest.raises(pgdm.HistoryDivergenceError, match="precedes already-applied"):
+        await pgdm.upgrade_schema(pg_db, [m_inserted_before, m0001, m0002])
 
 
 async def test_baseline_adoption_and_pre_baseline_skip(pg_db: TestDB) -> None:
     await pg_db.create_all(OrderStatusType, Account, Order)
 
-    async def _must_not_run(_tx: pg.Transaction) -> None:
+    async def _must_not_run(_tx: pgd.Transaction) -> None:
         raise AssertionError("pre-baseline migration must be skipped")
 
-    m_old = pgm.Migration(
+    m_old = pgdm.Migration(
         version="20260101_aaaaaa",
         title="pre_baseline_ignored",
-        ops=(pgm.RunPython(name="must_be_skipped", fn=_must_not_run),),
+        ops=(pgdm.RunPython(name="must_be_skipped", fn=_must_not_run),),
     )
-    m_base = pgm.Migration(
+    m_base = pgdm.Migration(
         version="20260102_aaaaaa",
         title="baseline_point",
-        ops=(pgm.RunPython(name="also_skipped", fn=_must_not_run),),
+        ops=(pgdm.RunPython(name="also_skipped", fn=_must_not_run),),
     )
-    m_next = pgm.Migration(
+    m_next = pgdm.Migration(
         version="20260103_aaaaaa",
         title="post_baseline_col",
         ops=(
-            pgm.AddColumn(
+            pgdm.AddColumn(
                 table="account",
-                column=pgm.ColumnSnapshot(name="locale", pg_type="text", nullable=True),
+                column=pgdm.ColumnSnapshot(name="locale", pg_type="text", nullable=True),
             ),
         ),
     )
 
-    base = await pgm.baseline_schema(
+    base = await pgdm.baseline_schema(
         pg_db,
         (OrderStatusType, Account, Order),
         title="existing_prod",
         as_of=m_base,
     )
-    assert base.migration_mode_type_id is pgm.MigrationMode.BASELINE
+    assert base.migration_mode_type_id is pgdm.MigrationMode.BASELINE
     assert base.version == m_base.version
-    assert (await pgm.check_drift(pg_db, tables=(OrderStatusType, Account, Order))).in_sync
-    assert (await pgm.plan_migration(pg_db, (OrderStatusType, Account, Order))).ops == ()
+    assert (await pgdm.check_drift(pg_db, tables=(OrderStatusType, Account, Order))).in_sync
+    assert (await pgdm.plan_migration(pg_db, (OrderStatusType, Account, Order))).ops == ()
 
-    applied = await pgm.upgrade_schema(pg_db, [m_old, m_base, m_next])
+    applied = await pgdm.upgrade_schema(pg_db, [m_old, m_base, m_next])
     assert [r.version for r in applied] == ["20260103_aaaaaa"]
     assert (
         "locale"
-        in (await pgm.introspect_schema(pg_db, pg_db.schema)).tables["account"].column_map()
+        in (await pgdm.introspect_schema(pg_db, pg_db.schema)).tables["account"].column_map()
     )
 
 
@@ -167,14 +167,14 @@ async def test_baseline_adoption_and_pre_baseline_skip(pg_db: TestDB) -> None:
 def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -> None:
     bad = tmp_path / "bad_migrator.py"
     bad.write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from pgdorm import typing as pgt\n"
-        "import pgdorm.migrate as pgm\n"
+        "import pgdorm.migrate as pgdm\n"
         "from tests.integration.migrations.schema import Account\n"
         "\n"
         "async def bad(ro: pgt.ReadPool) -> None:\n"
-        "    await pgm.sync_schema(ro, (Account,), title='bad')\n"
-        "    await pgm.upgrade_schema(ro, ())\n",
+        "    await pgdm.sync_schema(ro, (Account,), title='bad')\n"
+        "    await pgdm.upgrade_schema(ro, ())\n",
         encoding="utf-8",
     )
     proc = subprocess.run(
@@ -214,18 +214,18 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
     )
 
     # Exercise cross-schema FK catalog resolution + SET NULL (col) decoding
-    live = await pgm.introspect_schema(pg_db, "desk")
-    desired = pgm.snapshot_from_tables(Guest, RatePlan, StayQuote, schema="desk")
+    live = await pgdm.introspect_schema(pg_db, "desk")
+    desired = pgdm.snapshot_from_tables(Guest, RatePlan, StayQuote, schema="desk")
     assert (
-        pgm.diff_snapshots(
-            pgm.SchemaSnapshot(
+        pgdm.diff_snapshots(
+            pgdm.SchemaSnapshot(
                 schema="desk",
                 tables={
                     "rate_plan": live.tables["rate_plan"],
                     "stay_quote": live.tables["stay_quote"],
                 },
             ),
-            pgm.SchemaSnapshot(
+            pgdm.SchemaSnapshot(
                 schema="desk",
                 tables={
                     "rate_plan": desired.tables["rate_plan"],
@@ -237,21 +237,21 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
     )
 
     # Also add an ON DELETE SET DEFAULT FK via typed AddForeignKey and verify introspection
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.AddColumn(
+        pgdm.AddColumn(
             table="stay_quote",
-            column=pgm.ColumnSnapshot(
+            column=pgdm.ColumnSnapshot(
                 name="fallback_region_id", pg_type="bigint", nullable=False, default_sql="1"
             ),
         ),
         schema="desk",
     )
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.AddForeignKey(
+        pgdm.AddForeignKey(
             table="stay_quote",
-            fk=pgm.FkSnapshot(
+            fk=pgdm.FkSnapshot(
                 name="fk_stay_quote_fallback_default",
                 columns=("fallback_region_id",),
                 ref_schema="core",
@@ -262,7 +262,7 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
         ),
         schema="desk",
     )
-    live_with_default = await pgm.introspect_schema(pg_db, "desk")
+    live_with_default = await pgdm.introspect_schema(pg_db, "desk")
     fks_by_cols = {fk.columns: fk for fk in live_with_default.tables["stay_quote"].foreign_keys}
     assert fks_by_cols[("dormitory_id", "rate_plan_id")].on_delete == "SET NULL (rate_plan_id)"
     assert any(
@@ -272,38 +272,38 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
 
 
 def test_render_python_migration_round_trip_for_all_ops() -> None:
-    async def backfill_fn(tx: pg.Transaction) -> None:
-        await tx.all(pg.select_expr(pg.lit(1)))
+    async def backfill_fn(tx: pgd.Transaction) -> None:
+        await tx.all(pgd.select_expr(pgd.lit(1)))
 
-    tbl = pgm.TableSnapshot(
+    tbl = pgdm.TableSnapshot(
         name="item",
         columns=(
-            pgm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True, identity=True),
-            pgm.ColumnSnapshot(name="code", pg_type="text", nullable=False),
+            pgdm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True, identity=True),
+            pgdm.ColumnSnapshot(name="code", pg_type="text", nullable=False),
         ),
     )
-    all_ops: tuple[pgm.MigrationOp, ...] = (
-        pgm.CreateSchema(schema="aux_schema"),
-        pgm.CreateTable(table=tbl, defer_fks=()),
-        pgm.AddColumn(
+    all_ops: tuple[pgdm.MigrationOp, ...] = (
+        pgdm.CreateSchema(schema="aux_schema"),
+        pgdm.CreateTable(table=tbl, defer_fks=()),
+        pgdm.AddColumn(
             table="item",
-            column=pgm.ColumnSnapshot(name="label", pg_type="text", nullable=True),
+            column=pgdm.ColumnSnapshot(name="label", pg_type="text", nullable=True),
         ),
-        pgm.SetColumnDefault(table="item", column="label", default_sql="'none'"),
-        pgm.DropColumnDefault(table="item", column="label"),
-        pgm.SetNotNull(table="item", column="label", constraint_name="item_label_nn"),
-        pgm.DropNotNull(table="item", column="label"),
-        pgm.AlterColumnType(
+        pgdm.SetColumnDefault(table="item", column="label", default_sql="'none'"),
+        pgdm.DropColumnDefault(table="item", column="label"),
+        pgdm.SetNotNull(table="item", column="label", constraint_name="item_label_nn"),
+        pgdm.DropNotNull(table="item", column="label"),
+        pgdm.AlterColumnType(
             table="item",
             column="label",
             old_type="character varying(32)",
             new_type="text",
             using_sql="label::text",
         ),
-        pgm.RenameColumn(table="item", old_name="label", new_name="title"),
-        pgm.AddForeignKey(
+        pgdm.RenameColumn(table="item", old_name="label", new_name="title"),
+        pgdm.AddForeignKey(
             table="item",
-            fk=pgm.FkSnapshot(
+            fk=pgdm.FkSnapshot(
                 name="fk_item_parent",
                 columns=("item_id",),
                 ref_schema="public",
@@ -311,50 +311,50 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
                 ref_columns=("item_id",),
             ),
         ),
-        pgm.AddCheck(
+        pgdm.AddCheck(
             table="item",
-            check=pgm.CheckSnapshot(name="chk_code", expr_sql="length(code) > 0"),
+            check=pgdm.CheckSnapshot(name="chk_code", expr_sql="length(code) > 0"),
         ),
-        pgm.AddUnique(
+        pgdm.AddUnique(
             table="item",
-            unique=pgm.UniqueSnapshot(name="uq_code", columns=("code",)),
+            unique=pgdm.UniqueSnapshot(name="uq_code", columns=("code",)),
         ),
-        pgm.ValidateConstraint(table="item", name="chk_code"),
-        pgm.DropConstraint(table="item", name="chk_code"),
-        pgm.CreateIndex(
+        pgdm.ValidateConstraint(table="item", name="chk_code"),
+        pgdm.DropConstraint(table="item", name="chk_code"),
+        pgdm.CreateIndex(
             table="item",
-            index=pgm.IndexSnapshot(name="idx_item_title", columns=("title",)),
+            index=pgdm.IndexSnapshot(name="idx_item_title", columns=("title",)),
             partitioned=False,
         ),
-        pgm.DropIndex(table="item", name="idx_item_title", partitioned=False),
-        pgm.SyncTypeTable(
+        pgdm.DropIndex(table="item", name="idx_item_title", partitioned=False),
+        pgdm.SyncTypeTable(
             table="status",
             pk_column="status_id",
             pk_pg_type="integer",
             seeds=(("1", "open"),),
         ),
-        pgm.AnalyzeTable(table="item"),
-        pgm.EnableRls(table="item", force=True),
-        pgm.ForceRls(table="item", force=True),
-        pgm.RunPython(name="backfill_fn", fn=backfill_fn),
-        pgm.DropColumn(table="item", column="title"),
-        pgm.RenameTable(old_name="item", new_name="archived_item"),
-        pgm.DropTable(table="archived_item", cascade=True),
-        pgm.DropSchema(schema="aux_schema", if_exists=True, cascade=True),
+        pgdm.AnalyzeTable(table="item"),
+        pgdm.EnableRls(table="item", force=True),
+        pgdm.ForceRls(table="item", force=True),
+        pgdm.RunPython(name="backfill_fn", fn=backfill_fn),
+        pgdm.DropColumn(table="item", column="title"),
+        pgdm.RenameTable(old_name="item", new_name="archived_item"),
+        pgdm.DropTable(table="archived_item", cascade=True),
+        pgdm.DropSchema(schema="aux_schema", if_exists=True, cascade=True),
     )
 
-    plan = pgm.compile_plan(
+    plan = pgdm.compile_plan(
         all_ops, version="20261203_aaaadj", title="full_catalog", schema="public"
     )
-    rendered = pgm.render_python_migration(plan)
+    rendered = pgdm.render_python_migration(plan)
 
-    ns: dict[str, Any] = {"pg": pg, "backfill_fn": backfill_fn}
+    ns: dict[str, Any] = {"pg": pgd, "backfill_fn": backfill_fn}
     exec(rendered, ns)
     rehydrated = ns["M_20261203_AAAADJ_FULL_CATALOG"]
-    assert isinstance(rehydrated, pgm.Migration)
+    assert isinstance(rehydrated, pgdm.Migration)
     assert rehydrated.ops == all_ops
 
-    plan2 = pgm.compile_plan(
+    plan2 = pgdm.compile_plan(
         rehydrated.ops, version=rehydrated.version, title=rehydrated.title, schema="public"
     )
     assert plan2.checksum == plan.checksum

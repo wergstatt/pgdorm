@@ -32,7 +32,7 @@ Three house rules make the schema boring in the best way:
 
 <!-- dorm:schema SpeciesType, Dormitory, Room, Guest -->
 ```python title="examples/schema/ · SpeciesType, Dormitory, Room, Guest"
-class SpeciesType(pg.TypeTable, schema="core"):
+class SpeciesType(pgd.TypeTable, schema="core"):
     SAVANNA = 1
     FOREST = 2
     PYGMY = 3
@@ -40,81 +40,81 @@ class SpeciesType(pg.TypeTable, schema="core"):
 
 
 class Dormitory(CoreTable):
-    dormitory_id: Col[int] = pg.pk()
-    region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
-    code: Col[Code] = pg.col(unique=True)
+    dormitory_id: Col[int] = pgd.pk()
+    region_id: Col[int | None] = pgd.fk(Region, on_delete=pgd.enums.OnDelete.SET_NULL, default=None)
+    code: Col[Code] = pgd.col(unique=True)
     name: Col[str]
     city: Col[str]
     country: Col[Country]
     timezone: Col[str]
-    check_in: Col[time] = pg.col(default=time(15, 0))
-    check_out: Col[time] = pg.col(default=time(11, 0))
-    city_tax: Col[Money] = pg.col(default=Decimal("2.50"))
+    check_in: Col[time] = pgd.col(default=time(15, 0))
+    check_out: Col[time] = pgd.col(default=time(11, 0))
+    city_tax: Col[Money] = pgd.col(default=Decimal("2.50"))
     opened_on: Col[date]
 
 
 class Room(OpsTable):
-    room_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    room_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
     number: Col[Code]
-    floor: Col[pg.Int2]
+    floor: Col[pgd.Int2]
     room_category_type_id: Col[RoomCategory]
-    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
-    max_guests: Col[pg.Int2]
-    amenities: Col[list[str]] = pg.col(default_factory=list)
-    out_of_service: Col[bool] = pg.col(default=False)
+    max_weight_kg: Col[pgd.Int4] = pgd.col(default=6_000)
+    max_guests: Col[pgd.Int2]
+    amenities: Col[list[str]] = pgd.col(default_factory=list)
+    out_of_service: Col[bool] = pgd.col(default=False)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
         return (
-            pg.Check(cls.max_weight_kg >= 500),
-            pg.Check(cls.max_guests.between(1, 8)),
-            pg.Unique(cls.dormitory_id, cls.number),
-            pg.Index(
+            pgd.Check(cls.max_weight_kg >= 500),
+            pgd.Check(cls.max_guests.between(1, 8)),
+            pgd.Unique(cls.dormitory_id, cls.number),
+            pgd.Index(
                 cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
             ),
         )
 
 
 class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
-    guest_id: Col[int] = pg.pk()
-    public_id: Col[UUID] = pg.public_id()
-    email: Col[Email] = pg.col(
+    guest_id: Col[int] = pgd.pk()
+    public_id: Col[UUID] = pgd.public_id()
+    email: Col[Email] = pgd.col(
         unique=True, comment="Primary contact email for booking confirmations."
     )
     first_name: Col[str]
     last_name: Col[str]
-    full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-    species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
-    phone: Col[str | None] = pg.col(default=None)
-    country: Col[Country | None] = pg.col(default=None)
-    birth_date: Col[date | None] = pg.col(default=None)
-    loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
-    peanut_points: Col[int] = pg.col(default=0)
-    reinforced_floor: Col[bool] = pg.col(default=False)
-    extra_peanuts: Col[bool] = pg.col(default=False)
-    mud_bath_access: Col[bool] = pg.col(default=False)
-    pillow: Col[str | None] = pg.col(default=None)
-    marketing_opt_in: Col[bool] = pg.col(default=False)
-    created_at: Col[datetime] = pg.created_at()
+    full_name: Col[str] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
+    species_type_id: Col[Species] = pgd.col(default=Species.SAVANNA)
+    phone: Col[str | None] = pgd.col(default=None)
+    country: Col[Country | None] = pgd.col(default=None)
+    birth_date: Col[date | None] = pgd.col(default=None)
+    loyalty_tier_type_id: Col[LoyaltyTier] = pgd.col(default=LoyaltyTier.CALF)
+    peanut_points: Col[int] = pgd.col(default=0)
+    reinforced_floor: Col[bool] = pgd.col(default=False)
+    extra_peanuts: Col[bool] = pgd.col(default=False)
+    mud_bath_access: Col[bool] = pgd.col(default=False)
+    pillow: Col[str | None] = pgd.col(default=None)
+    marketing_opt_in: Col[bool] = pgd.col(default=False)
+    created_at: Col[datetime] = pgd.created_at()
 
     @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
+    def __generated__(cls) -> tuple[pgd.Generated, ...]:
+        return (pgd.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
         return (
-            pg.Index(cls.last_name, cls.guest_id),
-            pg.Index(
-                pg.Index.col(pg.func("lower", cls.last_name), opclass="gin_trgm_ops"),
-                using=pg.enums.IndexMethod.GIN,
+            pgd.Index(cls.last_name, cls.guest_id),
+            pgd.Index(
+                pgd.Index.col(pgd.func("lower", cls.last_name), opclass="gin_trgm_ops"),
+                using=pgd.enums.IndexMethod.GIN,
             ),
         )
 ```
 <!-- /dorm:schema -->
 
-pgdorm draws the same model as an entity-relationship diagram, straight from those classes (`pg.to_svg_erd(*ACT1_TABLES)`, pure Rust, no Graphviz):
+pgdorm draws the same model as an entity-relationship diagram, straight from those classes (`pgd.to_svg_erd(*ACT1_TABLES)`, pure Rust, no Graphviz):
 
 <!-- dorm:erd act1 -->
 [![Entity-relationship diagram of Act 1, generated by pg.to_svg_erd()](../../assets/erd/schema_act1.svg)](../../assets/erd/schema_act1.svg)

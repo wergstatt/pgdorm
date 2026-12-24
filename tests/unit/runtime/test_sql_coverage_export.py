@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import SqlBranchKind
 from pgdorm.runtime import (
     SqlBranch,
@@ -33,10 +33,10 @@ def test_recorder_lifecycle_and_sources_filtering(tmp_path: Path) -> None:
     test_file = (tmp_path / "tests" / "test_orders.py").resolve()
 
     pgdorm_migrate_file = str(
-        (Path(pg.__file__).resolve().parent / "migrate" / "_catalog" / "_from_pg.py").resolve()
+        (Path(pgd.__file__).resolve().parent / "migrate" / "_catalog" / "_from_pg.py").resolve()
     )
     pgdorm_doctor_file = str(
-        (Path(pg.__file__).resolve().parent / "runtime" / "_doctor.py").resolve()
+        (Path(pgd.__file__).resolve().parent / "runtime" / "_doctor.py").resolve()
     )
 
     cs_app = SqlCallsite(file=str(app_file), line=12, function="list_orders")
@@ -82,7 +82,7 @@ def test_recorder_lifecycle_and_sources_filtering(tmp_path: Path) -> None:
     )
     assert rec_missing._match_callsites(cs_test, None) is None
     rec_enums = SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.enums",)))
-    enums_file = str((Path(pg.__file__).resolve().parent / "enums.py").resolve())
+    enums_file = str((Path(pgd.__file__).resolve().parent / "enums.py").resolve())
     cs_enums = SqlCallsite(file=enums_file, line=1, function="x")
     assert rec_enums._match_callsites(cs_enums, None) == (cs_enums,)
 

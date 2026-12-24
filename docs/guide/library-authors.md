@@ -6,25 +6,25 @@ This guide covers the exact contracts for embedding `pgdorm` inside a downstream
 
 ---
 
-## 1. Isolated `pg.Registry()` & `FrozenRegistry`
+## 1. Isolated `pgd.Registry()` & `FrozenRegistry`
 
-Construct a private `pg.Registry()`, register your library's tables into it, and call `.freeze()` to produce an immutable `FrozenRegistry` validated by `validate_schema_set`:
+Construct a private `pgd.Registry()`, register your library's tables into it, and call `.freeze()` to produce an immutable `FrozenRegistry` validated by `validate_schema_set`:
 
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_registry -->
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_registry"
-class Job(pg.Table, schema="public"):
-    job_id: pg.Col[int] = pg.pk()
-    queue: pg.Col[str] = pg.col(index=True)
-    payload: pg.Col[str] = pg.col()
+class Job(pgd.Table, schema="public"):
+    job_id: pgd.Col[int] = pgd.pk()
+    queue: pgd.Col[str] = pgd.col(index=True)
+    payload: pgd.Col[str] = pgd.col()
 
 
-class JobAttempt(pg.Table, schema="public"):
-    job_attempt_id: pg.Col[int] = pg.pk()
-    job_id: pg.Col[int] = pg.fk(Job.job_id, on_delete=pg.enums.OnDelete.NO_ACTION)
+class JobAttempt(pgd.Table, schema="public"):
+    job_attempt_id: pgd.Col[int] = pgd.pk()
+    job_id: pgd.Col[int] = pgd.fk(Job.job_id, on_delete=pgd.enums.OnDelete.NO_ACTION)
 
 
 def build_registry() -> pgt.FrozenRegistry:
-    reg = pg.Registry()
+    reg = pgd.Registry()
     reg.register(Job, JobAttempt)
     return reg.freeze()
 
@@ -53,11 +53,11 @@ Never force host applications to hand your library a raw DSN and spin up a secon
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_protocols -->
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_protocols"
 async def get_job(conn: ReadPool | Transaction, job_id: int) -> Job | None:
-    return await conn.one_or_none(pg.select(Job).where(Job.job_id == job_id))
+    return await conn.one_or_none(pgd.select(Job).where(Job.job_id == job_id))
 
 
 async def enqueue_job(tx: Transaction, queue: str, payload: str) -> Job:
-    return await tx.one(pg.insert(Job).values(Job(queue=queue, payload=payload)).returning(Job))
+    return await tx.one(pgd.insert(Job).values(Job(queue=queue, payload=payload)).returning(Job))
 ```
 <!-- /dorm:test-code -->
 
@@ -67,7 +67,7 @@ Because `Transaction` satisfies `ReadPool`, `get_job(tx, ...)` and `get_job(pool
 
 ## 3. Schema-Scoped Embedded Migrations
 
-Isolate your library's tables into a dedicated PostgreSQL schema (`schema="my_lib"`) and run migrations programmatically inside your library's `async def setup(pool: pg.Pool)` lifecycle hook using `pgdorm.migrate` (see [Migrations Runner Reference](../reference/migrations-runner.md)):
+Isolate your library's tables into a dedicated PostgreSQL schema (`schema="my_lib"`) and run migrations programmatically inside your library's `async def setup(pool: pgd.Pool)` lifecycle hook using `pgdorm.migrate` (see [Migrations Runner Reference](../reference/migrations-runner.md)):
 
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_migrations -->
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_migrations"
@@ -78,11 +78,11 @@ APP = MigrationApp(
 )
 
 
-async def setup_library(pool: pg.Pool, schema: str = "my_lib") -> None:
+async def setup_library(pool: pgd.Pool, schema: str = "my_lib") -> None:
     await sync_schema(pool, tables=LIB_REGISTRY.tables, title="init_library", schema=schema)
 
 
-async def ensure_no_drift(pool: pg.Pool, schema: str = "my_lib") -> None:
+async def ensure_no_drift(pool: pgd.Pool, schema: str = "my_lib") -> None:
     report = await check_drift(pool, tables=LIB_REGISTRY.tables, schema=schema)
     if not report.in_sync:
         raise RuntimeError(f"my_lib schema drift detected: {report}")
@@ -97,19 +97,19 @@ For development or ephemeral test databases, `await sync_schema(pool, tables=LIB
 
 Catch specific `pgdorm` exceptions rather than parsing error strings (see [Errors & Linters Reference](../reference/errors-and-linters.md)):
 
-- **`pg.UniqueViolationError`** (`23505`): Idempotent inserts or duplicate natural keys.
-- **`pg.LockNotAvailableError`** (`55P03`): `NOWAIT` lock contention when claiming a resource.
-- **`pg.RetryablePgError`** (`40001` serialization failure, `40P01` deadlock): Wrap retryable library operations in `pool.retry_transaction(...)`.
-- **`pg.PostgresError`**: Base class for all server-returned PostgreSQL errors (exposes `.sqlstate`, `.message`, `.constraint_name`).
+- **`pgd.UniqueViolationError`** (`23505`): Idempotent inserts or duplicate natural keys.
+- **`pgd.LockNotAvailableError`** (`55P03`): `NOWAIT` lock contention when claiming a resource.
+- **`pgd.RetryablePgError`** (`40001` serialization failure, `40P01` deadlock): Wrap retryable library operations in `pool.retry_transaction(...)`.
+- **`pgd.PostgresError`**: Base class for all server-returned PostgreSQL errors (exposes `.sqlstate`, `.message`, `.constraint_name`).
 
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_idempotent -->
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_idempotent"
-async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
+async def claim_idempotent(pool: pgd.Pool, job_id: int) -> bool:
     try:
         await pool.execute(
-            pg.insert(Job).values(Job(job_id=job_id, queue="default", payload=f"job:{job_id}"))
+            pgd.insert(Job).values(Job(job_id=job_id, queue="default", payload=f"job:{job_id}"))
         )
-    except pg.UniqueViolationError:
+    except pgd.UniqueViolationError:
         return False
     return True
 ```
@@ -125,13 +125,13 @@ async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
 
 ### `PoolMode` Capability Contract (`DIRECT` vs `TRANSACTION`)
 
-Host applications frequently run behind PgBouncer or Supavisor in transaction-pooling mode (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`). Design your library against this capability matrix:
+Host applications frequently run behind PgBouncer or Supavisor in transaction-pooling mode (`Pool.connect(..., pool_mode=pgd.enums.PoolMode.TRANSACTION)`). Design your library against this capability matrix:
 
 | Capability | `PoolMode.DIRECT` | `PoolMode.TRANSACTION` | Library Author Guidance |
 | :--- | :--- | :--- | :--- |
 | Standard queries & `tx.pipeline()` | Supported | Supported | Safe everywhere |
 | `local_settings=` (`set_config(..., true)`) | Supported | Supported | Always use transaction-scoped settings |
-| `pg_temp` staging (`temp=pg.enums.OnCommit.DROP`) | Supported | Supported | Always use `OnCommit.DROP` (never `OnCommit.DELETE_ROWS`) |
+| `pg_temp` staging (`temp=pgd.enums.OnCommit.DROP`) | Supported | Supported | Always use `OnCommit.DROP` (never `OnCommit.DELETE_ROWS`) |
 | Prepared statements | Enabled by default | Optional (`prepared_statements=False`) | Works transparently with unnamed statements |
 | Session-level `LISTEN / NOTIFY` | Supported | **Not supported** | Require a dedicated direct connection for listeners |
 | Session advisory locks (`pg_advisory_lock`) | Supported | **Not safe** | Use transaction-scoped `pg_advisory_xact_lock` instead |
@@ -161,15 +161,15 @@ def example_pg_dsn() -> Iterator[str]:
 @pytest.fixture
 async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
     schema = f"t_{uuid4().hex[:12]}"
-    async with await pg.Pool.connect(example_pg_dsn) as admin:
+    async with await pgd.Pool.connect(example_pg_dsn) as admin:
         await admin.create_schema(schema)
     try:
-        async with await pg.Pool.connect(example_pg_dsn, search_path=schema) as pool:
+        async with await pgd.Pool.connect(example_pg_dsn, search_path=schema) as pool:
             test_db = TestDB(pool, schema=schema)
             await test_db.create_all(*LIB_REGISTRY.tables)
             yield test_db
     finally:
-        async with await pg.Pool.connect(example_pg_dsn) as admin:
+        async with await pgd.Pool.connect(example_pg_dsn) as admin:
             await admin.drop_schema(schema, cascade=True)
 ```
 <!-- /dorm:test-code -->

@@ -1,7 +1,7 @@
 # Chapter 1 — Opening the Blueprints
 
 <!-- dorm:hero -->
-**Renovations · Act I · Chapter 1** · 🕛 Year 2 · Spring · 08:30 · ⏱ 12 min read · 🥜🥜◌◌◌
+**Renovations · Act I · Chapter 1** · 🕛 Year 2 · Spring · 08:30 · ⏱ 13 min read · 🥜🥜◌◌◌
 
 `baseline_schema()` · `plan_migration()` · `sync_schema()` · `check_drift()` · `PgClass / _pgdorm`
 
@@ -19,12 +19,12 @@
 
 ## The mission
 
-Real projects keep **one** `models.py` — you never duplicate classes into `V1` / `V2` namespaces. You edit your `pg.Table` class in place, review the compiled plan with `pgdorm plan`, and apply it with `pgdorm sync`. Using the `pgdorm` CLI and its programmatic `pgdorm.migrate` (`pgm`) API, Maya will:
+Real projects keep **one** `models.py` — you never duplicate classes into `V1` / `V2` namespaces. You edit your `pgd.Table` class in place, review the compiled plan with `pgdorm plan`, and apply it with `pgdorm sync`. Using the `pgdorm` CLI and its programmatic `pgdorm.migrate` (`pgm`) API, Maya will:
 
-1. walk through the everyday schema loop — **add a column**, **update a column**, and **delete a column** (seeing `UnsafeMigrationError` block drops until `--allow-destructive` / `pgm.MigrationPolicy(allow_destructive=True)`),
-2. adopt an existing `create_all()` schema cleanly via `pgdorm baseline` (`pgm.baseline_schema()`),
-3. query PostgreSQL's live `pg_catalog` via typed read-only ORM models (`pgm.PgClass`, `pgm.PgNamespace`) and inspect the self-hosted `_pgdorm` ledger (`pgdorm migration history` / `pgm.migration_history()`),
-4. catch an out-of-band table change with `pgdorm drift` (`pgm.check_drift()` / `pgm.DriftError`), then isolate it with `--ignore-table` or reconcile it explicitly with `--allow-drift`.
+1. walk through the everyday schema loop — **add a column**, **update a column**, and **delete a column** (seeing `UnsafeMigrationError` block drops until `--allow-destructive` / `pgdm.MigrationPolicy(allow_destructive=True)`),
+2. adopt an existing `create_all()` schema cleanly via `pgdorm baseline` (`pgdm.baseline_schema()`),
+3. query PostgreSQL's live `pg_catalog` via typed read-only ORM models (`pgdm.PgClass`, `pgdm.PgNamespace`) and inspect the self-hosted `_pgdorm` ledger (`pgdorm migration history` / `pgdm.migration_history()`),
+4. catch an out-of-band table change with `pgdorm drift` (`pgdm.check_drift()` / `pgdm.DriftError`), then isolate it with `--ignore-table` or reconcile it explicitly with `--allow-drift`.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -46,22 +46,22 @@ From that point on, your normal loop is simply: edit a model in `models.py`, run
 <!-- dorm:schema Dormitory -->
 ```python title="examples/schema/ · Dormitory"
 class Dormitory(CoreTable):
-    dormitory_id: Col[int] = pg.pk()
-    region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
-    code: Col[Code] = pg.col(unique=True)
+    dormitory_id: Col[int] = pgd.pk()
+    region_id: Col[int | None] = pgd.fk(Region, on_delete=pgd.enums.OnDelete.SET_NULL, default=None)
+    code: Col[Code] = pgd.col(unique=True)
     name: Col[str]
     city: Col[str]
     country: Col[Country]
     timezone: Col[str]
-    check_in: Col[time] = pg.col(default=time(15, 0))
-    check_out: Col[time] = pg.col(default=time(11, 0))
-    city_tax: Col[Money] = pg.col(default=Decimal("2.50"))
+    check_in: Col[time] = pgd.col(default=time(15, 0))
+    check_out: Col[time] = pgd.col(default=time(11, 0))
+    city_tax: Col[Money] = pgd.col(default=Decimal("2.50"))
     opened_on: Col[date]
 ```
 <!-- /dorm:schema -->
 
 > [!NOTE]
-> **About the runnable script:** Because this chapter's script runs all six steps end-to-end inside one Python file, it keeps each step's `Dormitory` snapshot in memory (`BASE_TABLES`, `AFTER_ADD`, `AFTER_UPDATE`, `AFTER_DROP`) and calls the underlying `pgm.*` functions directly.
+> **About the runnable script:** Because this chapter's script runs all six steps end-to-end inside one Python file, it keeps each step's `Dormitory` snapshot in memory (`BASE_TABLES`, `AFTER_ADD`, `AFTER_UPDATE`, `AFTER_DROP`) and calls the underlying `pgdm.*` functions directly.
 
 ## 2. Everyday edits: add, update, and delete a column
 
@@ -72,27 +72,41 @@ Edit `Dormitory` in place to add `quiet_hours`, and add a new `MaintenanceNote` 
 <!-- dorm:schema-diff mig_blueprints_and_sync#AfterAdd.Dormitory -->
 ```diff title="models.py · Dormitory"
 -class Dormitory(CoreTable):
-+class Dormitory(pg.Table, schema="core"):
-     dormitory_id: Col[int] = pg.pk()
--    region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
-+    region_id: Col[int | None] = pg.fk(
-+        Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
+-    dormitory_id: Col[int] = pgd.pk()
+-    region_id: Col[int | None] = pgd.fk(Region, on_delete=pgd.enums.OnDelete.SET_NULL, default=None)
+-    code: Col[Code] = pgd.col(unique=True)
+-    name: Col[str]
+-    city: Col[str]
+-    country: Col[Country]
+-    timezone: Col[str]
+-    check_in: Col[time] = pgd.col(default=time(15, 0))
+-    check_out: Col[time] = pgd.col(default=time(11, 0))
+-    city_tax: Col[Money] = pgd.col(default=Decimal("2.50"))
+-    opened_on: Col[date]
++class Dormitory(pgd.Table, schema="core"):
++    dormitory_id: pgd.Col[int] = pgd.pk()
++    region_id: pgd.Col[int | None] = pgd.fk(
++        Region, default=None, on_delete=pgd.enums.OnDelete.SET_NULL
 +    )
-     code: Col[Code] = pg.col(unique=True)
-     name: Col[str]
-     ...
-     city_tax: Col[Money] = pg.col(default=Decimal("2.50"))
-     opened_on: Col[date]
-+    quiet_hours: Col[bool] = pg.col(default=True)
++    code: pgd.Col[Code] = pgd.col(unique=True)
++    name: pgd.Col[str]
++    city: pgd.Col[str]
++    country: pgd.Col[Country]
++    timezone: pgd.Col[str]
++    check_in: pgd.Col[time] = pgd.col(default=time(15, 0))
++    check_out: pgd.Col[time] = pgd.col(default=time(11, 0))
++    city_tax: pgd.Col[Money] = pgd.col(default=Decimal("2.50"))
++    opened_on: pgd.Col[date]
++    quiet_hours: pgd.Col[bool] = pgd.col(default=True)
 ```
 <!-- /dorm:schema-diff -->
 
 <!-- dorm:code mig_blueprints_and_sync#MaintenanceNote -->
 ```python title="examples/mig_blueprints_and_sync.py · MaintenanceNote"
-class MaintenanceNote(pg.Table, schema="ops"):
-    maintenance_note_id: pg.Col[int] = pg.pk()
-    room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
-    summary: pg.Col[str] = pg.col()
+class MaintenanceNote(pgd.Table, schema="ops"):
+    maintenance_note_id: pgd.Col[int] = pgd.pk()
+    room_id: pgd.Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.CASCADE)
+    summary: pgd.Col[str] = pgd.col()
 ```
 <!-- /dorm:code -->
 
@@ -107,17 +121,17 @@ Programmatic / test API (live-verified):
 
 <!-- dorm:code mig_blueprints_and_sync#add_column_and_table -->
 ```python title="examples/mig_blueprints_and_sync.py · add_column_and_table" hl_lines="5 14"
-async def add_column_and_table(pool: pg.Pool) -> None:
+async def add_column_and_table(pool: pgd.Pool) -> None:
     # Dry-run plan (`pgdorm plan`), then apply (`pgdorm sync --title "add_quiet_hours"`).
-    plan = await pgm.plan_migration(pool, AFTER_ADD, title="add_quiet_hours")
+    plan = await pgdm.plan_migration(pool, AFTER_ADD, title="add_quiet_hours")
     print(f"add plan: ops={[op.op_kind for op in plan.ops]} hazards={len(plan.hazards)}")
     # => add plan: ops=['create_table', 'add_column'] hazards=0
 
-    rec = await pgm.sync_schema(pool, AFTER_ADD, title="add_quiet_hours")
+    rec = await pgdm.sync_schema(pool, AFTER_ADD, title="add_quiet_hours")
     assert rec is not None
     # Golden rule: immediate re-plan is empty and sync_schema returns None.
-    replan = await pgm.plan_migration(pool, AFTER_ADD)
-    noop = await pgm.sync_schema(pool, AFTER_ADD, title="noop_check")
+    replan = await pgdm.plan_migration(pool, AFTER_ADD)
+    noop = await pgdm.sync_schema(pool, AFTER_ADD, title="noop_check")
     is_idem = replan.is_empty and noop is None
     print(f"synced={rec.slug} parent={rec.parent_version} idempotent={is_idem}")
     # => synced=<UTC_VER>_add_quiet_hours parent=<UTC_VER> idempotent=True
@@ -135,21 +149,21 @@ Next, Management decides hostel codes can exceed 8 characters (`Code` / `VARCHAR
 
 <!-- dorm:schema-diff mig_blueprints_and_sync#AfterAdd.Dormitory mig_blueprints_and_sync#AfterUpdate.Dormitory -->
 ```diff title="models.py · Dormitory"
- class Dormitory(pg.Table, schema="core"):
+ class Dormitory(pgd.Table, schema="core"):
      ...
-         Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
+         Region, default=None, on_delete=pgd.enums.OnDelete.SET_NULL
      )
--    code: Col[Code] = pg.col(unique=True)
-+    code: Col[str] = pg.col(unique=True)
-     name: Col[str]
-     city: Col[str]
+-    code: pgd.Col[Code] = pgd.col(unique=True)
++    code: pgd.Col[str] = pgd.col(unique=True)
+     name: pgd.Col[str]
+     city: pgd.Col[str]
      ...
-     check_in: Col[time] = pg.col(default=time(15, 0))
-     check_out: Col[time] = pg.col(default=time(11, 0))
--    city_tax: Col[Money] = pg.col(default=Decimal("2.50"))
-+    city_tax: Col[Money] = pg.col(default=Decimal("3.00"))
-     opened_on: Col[date]
-     quiet_hours: Col[bool] = pg.col(default=True)
+     check_in: pgd.Col[time] = pgd.col(default=time(15, 0))
+     check_out: pgd.Col[time] = pgd.col(default=time(11, 0))
+-    city_tax: pgd.Col[Money] = pgd.col(default=Decimal("2.50"))
++    city_tax: pgd.Col[Money] = pgd.col(default=Decimal("3.00"))
+     opened_on: pgd.Col[date]
+     quiet_hours: pgd.Col[bool] = pgd.col(default=True)
 ```
 <!-- /dorm:schema-diff -->
 
@@ -162,13 +176,13 @@ Programmatic / test API:
 
 <!-- dorm:code mig_blueprints_and_sync#update_columns -->
 ```python title="examples/mig_blueprints_and_sync.py · update_columns" hl_lines="5 10"
-async def update_columns(pool: pg.Pool) -> None:
+async def update_columns(pool: pgd.Pool) -> None:
     # Widen VARCHAR(8) -> TEXT and update city_tax default (both metadata-only in PostgreSQL).
-    plan = await pgm.plan_migration(pool, AFTER_UPDATE, title="widen_code_and_tax")
+    plan = await pgdm.plan_migration(pool, AFTER_UPDATE, title="widen_code_and_tax")
     print(f"update plan: ops={[op.op_kind for op in plan.ops]} hazards={len(plan.hazards)}")
     # => update plan: ops=['alter_column_type', 'set_column_default'] hazards=0
 
-    rec = await pgm.sync_schema(pool, AFTER_UPDATE, title="widen_code_and_tax")
+    rec = await pgdm.sync_schema(pool, AFTER_UPDATE, title="widen_code_and_tax")
     assert rec is not None
     print(f"updated={rec.slug}")
     # => updated=<UTC_VER>_widen_code_and_tax
@@ -181,11 +195,11 @@ An hour later, Management scraps `quiet_hours`. Remove the line from `Dormitory`
 
 <!-- dorm:schema-diff mig_blueprints_and_sync#AfterUpdate.Dormitory mig_blueprints_and_sync#AfterDrop.Dormitory -->
 ```diff title="models.py · Dormitory"
- class Dormitory(pg.Table, schema="core"):
+ class Dormitory(pgd.Table, schema="core"):
      ...
-     city_tax: Col[Money] = pg.col(default=Decimal("3.00"))
-     opened_on: Col[date]
--    quiet_hours: Col[bool] = pg.col(default=True)
+     city_tax: pgd.Col[Money] = pgd.col(default=Decimal("3.00"))
+     opened_on: pgd.Col[date]
+-    quiet_hours: pgd.Col[bool] = pgd.col(default=True)
 ```
 <!-- /dorm:schema-diff -->
 
@@ -201,24 +215,24 @@ Programmatic / test API:
 
 <!-- dorm:code mig_blueprints_and_sync#delete_column -->
 ```python title="examples/mig_blueprints_and_sync.py · delete_column" hl_lines="6 12 22"
-async def delete_column(pool: pg.Pool) -> None:
+async def delete_column(pool: pgd.Pool) -> None:
     # Removing a column fails closed until you pass MigrationPolicy(allow_destructive=True).
-    plan = await pgm.plan_migration(pool, AFTER_DROP, title="drop_quiet_hours")
+    plan = await pgdm.plan_migration(pool, AFTER_DROP, title="drop_quiet_hours")
     levels = [h.level.name for h in plan.hazards]
     print(f"drop plan: ops={[op.op_kind for op in plan.ops]} hazards={levels}")
     # => drop plan: ops=['drop_column'] hazards=['DESTRUCTIVE']
 
     try:
-        await pgm.sync_schema(pool, AFTER_DROP, title="drop_quiet_hours")
-    except pgm.UnsafeMigrationError as exc:
+        await pgdm.sync_schema(pool, AFTER_DROP, title="drop_quiet_hours")
+    except pgdm.UnsafeMigrationError as exc:
         print(f"blocked drop: {exc.hazards[0].code}")
         # => blocked drop: drop_column
 
-    rec = await pgm.sync_schema(
+    rec = await pgdm.sync_schema(
         pool,
         AFTER_DROP,
         title="drop_quiet_hours",
-        policy=pgm.MigrationPolicy(allow_destructive=True),
+        policy=pgdm.MigrationPolicy(allow_destructive=True),
     )
     assert rec is not None
     print(f"dropped={rec.slug}")
@@ -228,7 +242,7 @@ async def delete_column(pool: pg.Pool) -> None:
 
 ## 3. Adopting an existing schema, `pg_catalog`, and the `_pgdorm` ledger
 
-Apps often start with `pool.create_all()` during prototyping and later graduate to tracked migrations. `pgdorm baseline` (`pgm.baseline_schema()`) adopts those existing tables into `_pgdorm.migration_record` **without** re-executing `CREATE TABLE`, stamping an automatic UTC version (`YYYYMMDD_<6-char base-26 ms>`) and recording the canonical live catalog snapshot:
+Apps often start with `pool.create_all()` during prototyping and later graduate to tracked migrations. `pgdorm baseline` (`pgdm.baseline_schema()`) adopts those existing tables into `_pgdorm.migration_record` **without** re-executing `CREATE TABLE`, stamping an automatic UTC version (`YYYYMMDD_<6-char base-26 ms>`) and recording the canonical live catalog snapshot:
 
 ```bash
 pgdorm baseline --title "adopt_existing"
@@ -239,11 +253,11 @@ Programmatic / test API (baseline adoption + typed `pg_catalog` & `_pgdorm` insp
 
 <!-- dorm:code mig_blueprints_and_sync#adopt_existing_schema -->
 ```python title="examples/mig_blueprints_and_sync.py · adopt_existing_schema" hl_lines="26"
-async def adopt_existing_schema(pool: pg.Pool) -> None:
+async def adopt_existing_schema(pool: pgd.Pool) -> None:
     # Existing app created its tables with pool.create_all() before turning on migrations.
     await pool.create_all(*BASE_TABLES)
     await pool.execute(
-        pg.insert(Dormitory).values(
+        pgd.insert(Dormitory).values(
             Dormitory(
                 code="LIS-01",
                 name="Tagus House",
@@ -255,13 +269,13 @@ async def adopt_existing_schema(pool: pg.Pool) -> None:
         )
     )
     # Adopt existing tables into _pgdorm without re-running DDL (`pgdorm baseline`).
-    base = await pgm.baseline_schema(pool, BASE_TABLES, title="adopt_existing")
+    base = await pgdm.baseline_schema(pool, BASE_TABLES, title="adopt_existing")
     core_tables = (Region, RoomCategoryType, Dormitory)
-    live = await pgm.introspect_schema(pool, "core", type_tables=core_tables)
-    canon = await pgm.canonicalize_snapshot_with_pg(
-        pool, pgm.snapshot_from_tables(*core_tables, schema="core")
+    live = await pgdm.introspect_schema(pool, "core", type_tables=core_tables)
+    canon = await pgdm.canonicalize_snapshot_with_pg(
+        pool, pgdm.snapshot_from_tables(*core_tables, schema="core")
     )
-    diff_ops = pgm.diff_snapshots(live, canon)
+    diff_ops = pgdm.diff_snapshots(live, canon)
     assert diff_ops == ()
     print(f"baseline={base.slug} mode={base.migration_mode_type_id.name} diff_ops={len(diff_ops)}")
     # => baseline=<UTC_VER>_adopt_existing mode=BASELINE diff_ops=0
@@ -270,26 +284,26 @@ async def adopt_existing_schema(pool: pg.Pool) -> None:
 
 <!-- dorm:code mig_blueprints_and_sync#inspect_catalog_and_ledger -->
 ```python title="examples/mig_blueprints_and_sync.py · inspect_catalog_and_ledger" hl_lines="12 22 24"
-async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
+async def inspect_catalog_and_ledger(pool: pgd.Pool) -> None:
     # Read PostgreSQL's own pg_catalog with typed ORM models on a ReadPool (zero raw SQL!).
     ro = pool.read_only()
     rel_rows = await ro.all(
-        pg.select(pgm.PgClass)
-        .join(pgm.PgNamespace)
-        .where((pgm.PgNamespace.nspname == "core") & (pgm.PgClass.relkind == "r"))
-        .order_by(pgm.PgClass.relname.asc())
+        pgd.select(pgdm.PgClass)
+        .join(pgdm.PgNamespace)
+        .where((pgdm.PgNamespace.nspname == "core") & (pgdm.PgClass.relkind == "r"))
+        .order_by(pgdm.PgClass.relname.asc())
     )
     assert len(rel_rows) == 3
     print(f"catalog tables: {[r.relname for r in rel_rows]}")
     # => catalog tables: ['dormitory', 'region', 'room_category_type']
 
     # Inspect the self-hosted _pgdorm ledger (`pgdorm migration history`).
-    history = await pgm.migration_history(pool)
-    steps = await pgm.migration_steps(pool, migration_record_id=history[-1].migration_record_id)
-    events = await pgm.migration_events(pool, migration_record_id=history[-1].migration_record_id)
-    assert all(isinstance(s, pgm.MigrationStepRecord) for s in steps)
-    assert all(isinstance(e, pgm.MigrationEventRecord) for e in events)
-    assert any(e.migration_event_type_id == pgm.MigrationEventType.COMPLETE for e in events)
+    history = await pgdm.migration_history(pool)
+    steps = await pgdm.migration_steps(pool, migration_record_id=history[-1].migration_record_id)
+    events = await pgdm.migration_events(pool, migration_record_id=history[-1].migration_record_id)
+    assert all(isinstance(s, pgdm.MigrationStepRecord) for s in steps)
+    assert all(isinstance(e, pgdm.MigrationEventRecord) for e in events)
+    assert any(e.migration_event_type_id == pgdm.MigrationEventType.COMPLETE for e in events)
     print(f"history: {[h.title for h in history]}")
     # => history: ['adopt_existing', 'add_quiet_hours', 'widen_code_and_tax', 'drop_quiet_hours']
     print(f"last migration steps: {[s.op_kind for s in steps]} ({len(events)} events)")
@@ -299,13 +313,13 @@ async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `pgm.baseline_schema()` bootstrapped the self-hosted `_pgdorm` ledger (`migration_record`, `migration_step_record`, `migration_event_record`, `ledger_layout`, and `legacy_migration_record`, plus five `TypeTable` lookups) and recorded an automatic UTC-indexed revision with `mode=BASELINE`.
-- `pgm.canonicalize_snapshot_with_pg()` normalized default/check expressions through PostgreSQL's own parser so `pgm.diff_snapshots(live, canon)` compares canonical PostgreSQL definitions rather than raw text.
+- `pgdm.baseline_schema()` bootstrapped the self-hosted `_pgdorm` ledger (`migration_record`, `migration_step_record`, `migration_event_record`, `ledger_layout`, and `legacy_migration_record`, plus five `TypeTable` lookups) and recorded an automatic UTC-indexed revision with `mode=BASELINE`.
+- `pgdm.canonicalize_snapshot_with_pg()` normalized default/check expressions through PostgreSQL's own parser so `pgdm.diff_snapshots(live, canon)` compares canonical PostgreSQL definitions rather than raw text.
 - `pool.read_only()` queried `pg_catalog.pg_class` joined to `pg_catalog.pg_namespace` using typed `pgdorm` models, hydrated straight into slotted `PgClass` instances.
 
 ## 4. Three-way drift detection (`pgdorm drift`, `--ignore-table`, `--allow-drift`)
 
-`pgdorm drift` (`pgm.check_drift()`) compares three sources of truth: the last recorded `_pgdorm.migration_record` snapshot, live `pg_catalog`, and your Python tables. If someone creates or alters a table out-of-band behind the ledger's back, `pgdorm drift` exits with code `2` and `pgdorm sync` halts with `pgm.DriftError` until you either ignore that table or reconcile explicitly:
+`pgdorm drift` (`pgdm.check_drift()`) compares three sources of truth: the last recorded `_pgdorm.migration_record` snapshot, live `pg_catalog`, and your Python tables. If someone creates or alters a table out-of-band behind the ledger's back, `pgdorm drift` exits with code `2` and `pgdorm sync` halts with `pgdm.DriftError` until you either ignore that table or reconcile explicitly:
 
 ```bash
 pgdorm drift                                                           # exit 2: scratch_temp_log
@@ -317,38 +331,38 @@ Programmatic / test API:
 
 <!-- dorm:code mig_blueprints_and_sync#detect_and_resolve_drift -->
 ```python title="examples/mig_blueprints_and_sync.py · detect_and_resolve_drift" hl_lines="8 15 22 34"
-async def detect_and_resolve_drift(pool: pg.Pool) -> None:
+async def detect_and_resolve_drift(pool: pgd.Pool) -> None:
     # Someone creates an out-of-band table directly in the schema behind the ledger's back!
     await pool.create_all(ScratchTempLog)
 
-    report = await pgm.check_drift(pool, tables=AFTER_DROP)
+    report = await pgdm.check_drift(pool, tables=AFTER_DROP)
     items = [(d.kind, d.table) for d in report.items]
     print(f"drift: in_sync={report.in_sync} items={items}")
     # => drift: in_sync=False items=[('create_table', 'scratch_temp_log')]
 
     # sync_schema refuses to overwrite a drifted schema unless you ignore it or pass allow_drift.
     try:
-        await pgm.sync_schema(pool, AFTER_DROP, title="blocked_by_drift")
-    except pgm.DriftError as exc:
+        await pgdm.sync_schema(pool, AFTER_DROP, title="blocked_by_drift")
+    except pgdm.DriftError as exc:
         print(f"blocked by DriftError: {len(exc.report.items)} item(s)")
         # => blocked by DriftError: 1 item(s)
 
     # Option 1: isolate unmanaged/external tables with ignore_tables.
-    ignored_report = await pgm.check_drift(
+    ignored_report = await pgdm.check_drift(
         pool, tables=AFTER_DROP, ignore_tables=frozenset({"scratch_temp_log"})
     )
     print(f"with ignore_tables: in_sync={ignored_report.in_sync}")
     # => with ignore_tables: in_sync=True
 
     # Option 2: reconcile explicitly with MigrationPolicy(allow_drift=True, allow_destructive=True).
-    cleaned = await pgm.sync_schema(
+    cleaned = await pgdm.sync_schema(
         pool,
         AFTER_DROP,
         title="drop_scratch",
-        policy=pgm.MigrationPolicy(allow_drift=True, allow_destructive=True),
+        policy=pgdm.MigrationPolicy(allow_drift=True, allow_destructive=True),
     )
     assert cleaned is not None
-    final = await pgm.check_drift(pool, tables=AFTER_DROP)
+    final = await pgdm.check_drift(pool, tables=AFTER_DROP)
     print(f"reconciled={cleaned.slug} in_sync={final.in_sync}")
     # => reconciled=<UTC_VER>_drop_scratch in_sync=True
 ```
@@ -630,14 +644,14 @@ ORDER BY room_category_type_id ASC;
 > **📋 Shift report**
 >
 > - [x] Added a column (`quiet_hours`) and table (`MaintenanceNote`), updated column type/default (`code`, `city_tax`), and dropped a column with the `--allow-destructive` guardrail
-> - [x] Adopted an existing `create_all()` schema cleanly with `pgdorm baseline` (`pgm.baseline_schema()`)
+> - [x] Adopted an existing `create_all()` schema cleanly with `pgdorm baseline` (`pgdm.baseline_schema()`)
 > - [x] Queried `pg_catalog` via typed read-only `PgClass` / `PgNamespace` models and audited `_pgdorm` via `pgdorm migration history`
 > - [x] Caught out-of-band DDL with `pgdorm drift` (`DriftError`) and resolved via `--ignore-table` and `--allow-drift`
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add a `floor_count: pg.Col[int] = pg.col(default=3)` column to `AfterAdd.Dormitory` in the example script and re-run it — watch `plan_migration()` detect the new column and `sync_schema()` apply it idempotently in a single metadata-only `ALTER TABLE`.
+> Add a `floor_count: pgd.Col[int] = pgd.col(default=3)` column to `AfterAdd.Dormitory` in the example script and re-run it — watch `plan_migration()` detect the new column and `sync_schema()` apply it idempotently in a single metadata-only `ALTER TABLE`.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_sync_lifecycle.py`](../../tests/integration/migrations/test_sync_lifecycle.py) (live PostgreSQL test suites & snapshots)

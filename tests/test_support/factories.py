@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from tests.test_support.dorm import (
     DORM_CORE_TABLES,
@@ -65,37 +65,37 @@ class DormSeededEnv:
     seed: DormSeed
 
 
-async def create_dorm_schema(pool: pg.Pool) -> None:
+async def create_dorm_schema(pool: pgd.Pool) -> None:
     """Create every Dormitory table in 1 RTT, then the partitions inserts route into."""
     await pool.create_all(*DORM_CORE_TABLES)
     await pool.create_partition(
-        DoorEvent, name="door_event_default", bounds=pg.PartitionBounds.default()
+        DoorEvent, name="door_event_default", bounds=pgd.PartitionBounds.default()
     )
     await pool.create_partition(
-        SecurityAlert, name="security_alert_default", bounds=pg.PartitionBounds.default()
+        SecurityAlert, name="security_alert_default", bounds=pgd.PartitionBounds.default()
     )
     await pool.create_partitions(
         KeycardIssue,
-        [(f"keycard_issue_{r}", pg.PartitionBounds.hash(modulus=2, remainder=r)) for r in (0, 1)],
+        [(f"keycard_issue_{r}", pgd.PartitionBounds.hash(modulus=2, remainder=r)) for r in (0, 1)],
     )
 
 
-async def reset_dorm_tables(pool: pg.Pool) -> None:
+async def reset_dorm_tables(pool: pgd.Pool) -> None:
     """Clear all mutable Dormitory rows in 1 pipelined RTT while keeping TypeTables & DDL intact."""
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         # Null self-referencing parent_region_id first so Region deletes cleanly in 1 RTT.
         pipe.add(
-            pg.update(Region)
+            pgd.update(Region)
             .set(parent_region_id=None)
             .allow_full_table(reason="reset worker dorm_db")
         )
         for tbl in MUTABLE_DORM_TABLES:
             if tbl.__pg_table__ == "guest_review_archive":
                 continue
-            pipe.add(pg.delete(tbl).allow_full_table(reason="reset worker dorm_db"))
+            pipe.add(pgd.delete(tbl).allow_full_table(reason="reset worker dorm_db"))
 
 
-async def seed_lisbon(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
+async def seed_lisbon(pool: pgd.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
     """Populate a baseline Lisbon Elephant Dormitory (1 dorm, 8 rooms, 4 guests)."""
     async with pool.transaction() as tx:
         dorm = await tx.insert(
@@ -172,7 +172,7 @@ async def seed_lisbon(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]
     return dorm, rooms, guests
 
 
-async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
+async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
     """Populate a multi-region Elephant Dormitory dataset once per worker for `dorm_seeded`."""
     async with pool.transaction() as tx:
         europe = await tx.insert(Region(code="EU", name="Europe"))
@@ -320,7 +320,7 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
                     primary_guest_id=jumbo.guest_id,
                     booking_status_type_id=BookingStatus.CHECKED_IN,
                     booking_channel_type_id=BookingChannel.DIRECT,
-                    stay=pg.Range(lower=date(2026, 5, 1), upper=date(2026, 5, 4)),
+                    stay=pgd.Range(lower=date(2026, 5, 1), upper=date(2026, 5, 4)),
                     reference_code="DORM-LIS-001",
                 ),
                 Booking(
@@ -328,7 +328,7 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
                     primary_guest_id=bram.guest_id,
                     booking_status_type_id=BookingStatus.CONFIRMED,
                     booking_channel_type_id=BookingChannel.HERD_OTA,
-                    stay=pg.Range(lower=date(2026, 5, 2), upper=date(2026, 5, 6)),
+                    stay=pgd.Range(lower=date(2026, 5, 2), upper=date(2026, 5, 6)),
                     reference_code="DORM-LIS-002",
                 ),
                 Booking(
@@ -336,7 +336,7 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
                     primary_guest_id=ada.guest_id,
                     booking_status_type_id=BookingStatus.CHECKED_OUT,
                     booking_channel_type_id=BookingChannel.TRAVEL_DESK,
-                    stay=pg.Range(lower=date(2026, 4, 20), upper=date(2026, 4, 23)),
+                    stay=pgd.Range(lower=date(2026, 4, 20), upper=date(2026, 4, 23)),
                     reference_code="DORM-OPO-001",
                 ),
             ]
@@ -373,13 +373,13 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
                 Rate(
                     dormitory_id=lis.dormitory_id,
                     room_category_type_id=RoomCategory.PENTHOUSE,
-                    valid_during=pg.Range(lower=date(2026, 5, 1), upper=date(2026, 6, 1)),
+                    valid_during=pgd.Range(lower=date(2026, 5, 1), upper=date(2026, 6, 1)),
                     nightly_price=Decimal("240.00"),
                 ),
                 Rate(
                     dormitory_id=lis.dormitory_id,
                     room_category_type_id=RoomCategory.PRIVATE,
-                    valid_during=pg.Range(lower=date(2026, 5, 1), upper=date(2026, 6, 1)),
+                    valid_during=pgd.Range(lower=date(2026, 5, 1), upper=date(2026, 6, 1)),
                     nightly_price=Decimal("140.00"),
                 ),
             ]
@@ -451,7 +451,7 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
         )
 
         await tx.one(
-            pg.insert(CleaningTask)
+            pgd.insert(CleaningTask)
             .values(
                 CleaningTask(
                     room_id=rooms[2].room_id,
@@ -463,7 +463,7 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
             .returning(CleaningTask)
         )
         await tx.one(
-            pg.insert(MaintenanceTask)
+            pgd.insert(MaintenanceTask)
             .values(
                 MaintenanceTask(
                     room_id=rooms[3].room_id,

@@ -82,7 +82,7 @@ def test_extract_incremental_stat_skip_hash_skip_and_parity(tmp_path: Path) -> N
         encoding="utf-8",
     )
     (tmp_path / "python" / "app.py").write_text(
-        "import pgdorm as pg\ndef go():\n    return pg.run_core()\n", encoding="utf-8"
+        "import pgdorm as pgd\ndef go():\n    return pgd.run_core()\n", encoding="utf-8"
     )
     (tmp_path / "python" / "gone.py").write_text("def old():\n    pass\n", encoding="utf-8")
 
@@ -115,7 +115,7 @@ def test_extract_incremental_stat_skip_hash_skip_and_parity(tmp_path: Path) -> N
 
     # 3. Modify python/app.py + crates/pgdorm-py/src/lib.rs, delete python/gone.py.
     app_p.write_text(
-        "import pgdorm as pg\ndef go():\n    return pg.run_core() + 1\n", encoding="utf-8"
+        "import pgdorm as pgd\ndef go():\n    return pgd.run_core() + 1\n", encoding="utf-8"
     )
     (rs_dir / "lib.rs").write_text(
         '#[pyclass(name = "Pool")]\n'
@@ -298,16 +298,16 @@ def test_incremental_promotes_cross_file_abstract_table_from_seed(tmp_path: Path
         'from dorm._bases import DeskTable\n__all__ = ["DeskTable"]\n', encoding="utf-8"
     )
     (pkg / "_bases.py").write_text(
-        "import pgdorm as pg\n\n"
-        'class DeskTable(pg.Table, abstract=True, schema="desk"):\n'
+        "import pgdorm as pgd\n\n"
+        'class DeskTable(pgd.Table, abstract=True, schema="desk"):\n'
         "    pass\n",
         encoding="utf-8",
     )
     (pkg / "desk.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from dorm import DeskTable\n\n"
         "class Guest(DeskTable):\n"
-        "    guest_id: pg.Col[int] = pg.pk()\n",
+        "    guest_id: pgd.Col[int] = pgd.pk()\n",
         encoding="utf-8",
     )
     full = extract_repository(tmp_path)
@@ -316,11 +316,11 @@ def test_incremental_promotes_cross_file_abstract_table_from_seed(tmp_path: Path
 
     # Edit only a new/modified subclass file while _bases.py and __init__.py stay unchanged.
     (pkg / "vip.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from dorm import DeskTable\n\n"
         "class VipGuest(DeskTable):\n"
-        "    vip_id: pg.Col[int] = pg.pk()\n"
-        "    badge: pg.Col[str] = pg.col()\n",
+        "    vip_id: pgd.Col[int] = pgd.pk()\n"
+        "    badge: pgd.Col[str] = pgd.col()\n",
         encoding="utf-8",
     )
     inc = extract_incremental(tmp_path, existing_files=meta, seed_symbols=seeds)

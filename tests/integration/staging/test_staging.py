@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.query import StageOptions
 from pgdorm.testing import (
@@ -30,7 +30,7 @@ async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
     await pg_db.create_all(Region, Dormitory)
 
     merge_stmt = (
-        pg.merge(Dormitory)
+        pgd.merge(Dormitory)
         .using(StageDormitoryDeleteRows)
         .on(Dormitory.code)
         .when_matched_update(
@@ -49,10 +49,10 @@ async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
             opened_on=StageDormitoryDeleteRows.opened_on,
         )
         .returning(
-            pg.merge_action(),
+            pgd.merge_action(),
             Dormitory.code,
-            pg.old(Dormitory.city_tax),
-            pg.new(Dormitory.city_tax),
+            pgd.old(Dormitory.city_tax),
+            pgd.new(Dormitory.city_tax),
         )
         .tag("staging.upsert_dormitories")
     )
@@ -130,10 +130,10 @@ async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
 
     # Verify `ON COMMIT DELETE ROWS` emptied the temp table after commit
     async with pg_db.transaction() as tx:
-        leftover = await tx.all(pg.select(StageDormitoryDeleteRows))
+        leftover = await tx.all(pgd.select(StageDormitoryDeleteRows))
         assert leftover == []
 
-    all_dorms = await pg_db.all(pg.select(Dormitory).order_by(Dormitory.code.asc()))
+    all_dorms = await pg_db.all(pgd.select(Dormitory).order_by(Dormitory.code.asc()))
     assert all_dorms == pg_snapshot(name="final_dormitories")
 
 
@@ -143,12 +143,12 @@ async def test_pg_temp_on_commit_drop_and_readme(
     request: pytest.FixtureRequest,
 ) -> None:
     merge_drop = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_delete()
         .when_not_matched_insert(by_name=True)
-        .returning(pg.merge_action(), Guest.email)
+        .returning(pgd.merge_action(), Guest.email)
         .tag("staging.drop_stage_merge")
     )
 
@@ -171,7 +171,7 @@ async def test_pg_temp_on_commit_drop_and_readme(
 
     # After COMMIT, `ON COMMIT DROP` temp table is completely gone from pg_temp!
     exists = await dorm_db.all(
-        pg.select(pgm_catalog.PgClass)
+        pgd.select(pgm_catalog.PgClass)
         .join(
             pgm_catalog.PgNamespace,
             on=pgm_catalog.PgClass.relnamespace == pgm_catalog.PgNamespace.oid,
@@ -187,7 +187,7 @@ async def test_pg_temp_on_commit_drop_and_readme(
 
 async def test_merge_when_not_matched_do_nothing(dorm_db: TestDB) -> None:
     await dorm_db.execute(
-        pg.insert(Guest).values(
+        pgd.insert(Guest).values(
             Guest(
                 email="exist-1@herd.org",
                 first_name="Original",
@@ -218,7 +218,7 @@ async def test_merge_when_not_matched_do_nothing(dorm_db: TestDB) -> None:
             ],
         )
         h_merge = pipe.add(
-            pg.merge(Guest)
+            pgd.merge(Guest)
             .using(StageGuestFeed)
             .on((Guest.email, StageGuestFeed.email))
             .when_matched_update(
@@ -226,45 +226,45 @@ async def test_merge_when_not_matched_do_nothing(dorm_db: TestDB) -> None:
                 peanut_points=StageGuestFeed.peanut_points,
             )
             .when_not_matched_do_nothing()
-            .returning(pg.merge_action(), Guest.email)
+            .returning(pgd.merge_action(), Guest.email)
         )
 
     assert h_merge.all() == [("UPDATE", "exist-1@herd.org")]
-    rows = await dorm_db.all(pg.select(Guest).order_by(Guest.email.asc()))
+    rows = await dorm_db.all(pgd.select(Guest).order_by(Guest.email.asc()))
     assert [(r.email, r.first_name, r.peanut_points) for r in rows] == [
         ("exist-1@herd.org", "Updated", 15)
     ]
 
 
 async def test_merge_using_unnest_rows_and_select_subquery(dorm_db: TestDB) -> None:
-    await dorm_db.execute(pg.insert(Region).values(Region(code="P1", name="Old")))
+    await dorm_db.execute(pgd.insert(Region).values(Region(code="P1", name="Old")))
 
     # Zero-staging-table 1-RTT MERGE directly from UNNEST rows!
     async with dorm_db.trace() as tr_unnest:
         actions = await dorm_db.all(
-            pg.merge(Region)
+            pgd.merge(Region)
             .using_rows([Region(code="P1", name="New P1"), Region(code="P2", name="New P2")])
             .on(Region.code)
             .when_matched_update(name=Region.name)
             .when_not_matched_insert(code=Region.code, name=Region.name)
-            .returning(pg.merge_action(), Region.code)
+            .returning(pgd.merge_action(), Region.code)
         )
     assert tr_unnest.rtts == 1
     assert actions == [("UPDATE", "P1"), ("INSERT", "P2")]
 
     # MERGE USING a typed SELECT subquery (deleting matched rows in 1 RTT)
-    sub = pg.select(Region).where(Region.code == "P2")
+    sub = pgd.select(Region).where(Region.code == "P2")
     async with dorm_db.trace() as tr_sel:
         sel_actions = await dorm_db.all(
-            pg.merge(Region)
+            pgd.merge(Region)
             .using(sub)
             .on(Region.code)
             .when_matched_delete()
-            .returning(pg.merge_action(), Region.code)
+            .returning(pgd.merge_action(), Region.code)
         )
     assert tr_sel.rtts == 1
     assert sel_actions == [("DELETE", "P2")]
-    remaining = await dorm_db.all(pg.select(Region))
+    remaining = await dorm_db.all(pgd.select(Region))
     assert [(r.code, r.name) for r in remaining] == [("P1", "New P1")]
 
 
@@ -272,7 +272,7 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(
     dorm_db: TestDB,
 ) -> None:
     await dorm_db.execute(
-        pg.insert(Guest).values(
+        pgd.insert(Guest).values(
             Guest(
                 email="c1@savanna.org",
                 first_name="Original",
@@ -285,12 +285,12 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(
 
     # 1. Stage + MERGE by_name=True in 1 RTT (new optional `country` auto-propagates!)
     merge_stmt = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
-        .returning(pg.merge_action(), Guest.email, Guest.country)
+        .returning(pgd.merge_action(), Guest.email, Guest.country)
     )
     async with (
         dorm_db.trace() as tr,
@@ -328,7 +328,7 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(
     # 2. Inline UNNEST using_rows(...) + by_name=True in 1 RTT
     async with dorm_db.trace() as tr_rows:
         res_rows = await dorm_db.all(
-            pg.merge(Guest)
+            pgd.merge(Guest)
             .using_rows(
                 [
                     Guest(
@@ -350,14 +350,14 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(
             .on(Guest.email)
             .when_matched_update(by_name=True)
             .when_not_matched_insert(by_name=True)
-            .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
+            .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
         )
     assert tr_rows.rtts == 1
     assert res_rows == [("UPDATE", "c2@savanna.org", 30), ("INSERT", "c3@savanna.org", 5)]
 
     # 3. Select projection with computed .alias(...) + by_name=True in 1 RTT
     sub = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
             Guest.email,
             Guest.first_name,
@@ -367,16 +367,16 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(
     )
     async with dorm_db.trace() as tr_sel:
         res_sel = await dorm_db.all(
-            pg.merge(Guest)
+            pgd.merge(Guest)
             .using(sub)
             .on(Guest.email)
             .when_matched_update(by_name=True)
-            .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
+            .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
         )
     assert tr_sel.rtts == 1
     assert res_sel == [("UPDATE", "c3@savanna.org", 6)]
 
-    final = await dorm_db.all(pg.select(Guest).order_by(Guest.email.asc()))
+    final = await dorm_db.all(pgd.select(Guest).order_by(Guest.email.asc()))
     assert [(r.email, r.first_name, r.peanut_points, r.country) for r in final] == [
         ("c1@savanna.org", "Updated", 0, "KE"),
         ("c2@savanna.org", "Added v2", 30, "NA"),
@@ -402,12 +402,12 @@ async def test_nightly_guest_feed_merges_through_a_dropped_temp_stage(dorm_db: T
         ),
     ]
     merge = (
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(last_name=StageGuestFeed.last_name)
         .when_not_matched_insert(by_name=True)
-        .returning(pg.merge_action(), Guest.email)
+        .returning(pgd.merge_action(), Guest.email)
     )
     async with (
         dorm_db.trace() as tr,

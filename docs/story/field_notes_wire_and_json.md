@@ -21,11 +21,11 @@ When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot
 
 <!-- dorm:code wire_slots_and_json_modes#slot_hydration_and_compact_models -->
 ```python title="examples/wire_slots_and_json_modes.py · slot_hydration_and_compact_models" hl_lines="10 12"
-async def slot_hydration_and_compact_models(pool: pg.Pool) -> None:
+async def slot_hydration_and_compact_models(pool: pgd.Pool) -> None:
     # Direct Slot Hydration + narrow __slots__ DTO projection pipelined together in 1 RTT.
     async with pool.trace() as tr_slots, pool.pipeline() as pipe:
-        h_guests = pipe.add(pg.select(Guest).order_by(Guest.guest_id.asc()))
-        h_badges = pipe.add(pg.select(Guest).order_by(Guest.guest_id.asc()).into(GuestBadgeRow))
+        h_guests = pipe.add(pgd.select(Guest).order_by(Guest.guest_id.asc()))
+        h_badges = pipe.add(pgd.select(Guest).order_by(Guest.guest_id.asc()).into(GuestBadgeRow))
     guests = h_guests.all()
     badges = h_badges.all()
     has_dict = any(hasattr(g, "__dict__") for g in guests)
@@ -49,20 +49,20 @@ When an API endpoint only needs UTF-8 JSON bytes, hydrating Python objects just 
 
 <!-- dorm:code wire_slots_and_json_modes#client_vs_server_json_modes -->
 ```python title="examples/wire_slots_and_json_modes.py · client_vs_server_json_modes" hl_lines="22"
-async def client_vs_server_json_modes(pool: pg.Pool) -> None:
+async def client_vs_server_json_modes(pool: pgd.Pool) -> None:
     q = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .columns(GuestReview.title, GuestReview.score)
         .order_by(GuestReview.guest_review_id.asc())
     )
 
     # Wire JSON Transcoding (JsonMode.CLIENT, default): compact binary wire, exact string Decimal.
     async with pool.trace() as tr_client:
-        client_bytes = await pool.json(q, mode=pg.enums.JsonMode.CLIENT)
+        client_bytes = await pool.json(q, mode=pgd.enums.JsonMode.CLIENT)
 
     # Server JSON Aggregation (JsonMode.SERVER): PG emits COALESCE(json_agg(row_to_json(..)), '[]').
     async with pool.trace() as tr_server:
-        server_bytes = await pool.json(q, mode=pg.enums.JsonMode.SERVER)
+        server_bytes = await pool.json(q, mode=pgd.enums.JsonMode.SERVER)
 
     client_first = json.loads(client_bytes)[0]
     server_first = json.loads(server_bytes)[0]
@@ -85,35 +85,35 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
 
 The concierge desk needs full-text search across guest reviews (`GuestReview`), relational `featured` filtering, and 1-RTT archival of high-scoring reviews into `GuestReviewArchive` — all without a single line of raw SQL:
 
-- **Full-text search**: `pg.to_tsvector(...)`, `.ts_match(pg.websearch_to_tsquery(...))`, and `pg.ts_rank(...)`.
+- **Full-text search**: `pgd.to_tsvector(...)`, `.ts_match(pgd.websearch_to_tsquery(...))`, and `pgd.ts_rank(...)`.
 - **Relational filtering**: `GuestReview.featured.is_true()`.
-- **1-RTT archival**: `pg.insert(GuestReviewArchive).from_select(src).returning(...)`.
+- **1-RTT archival**: `pgd.insert(GuestReviewArchive).from_select(src).returning(...)`.
 
 <!-- dorm:code wire_slots_and_json_modes#concierge_search_and_archival -->
 ```python title="examples/wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="13 35"
-async def concierge_search_and_archival(pool: pg.Pool) -> None:
+async def concierge_search_and_archival(pool: pgd.Pool) -> None:
     # 1. Full-text search + relational featured filter in 1 RTT.
-    query_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
-    body_vec = pg.to_tsvector(GuestReview.body, config="english")
+    query_ts = pgd.websearch_to_tsquery("mud spa OR peanuts", config="english")
+    body_vec = pgd.to_tsvector(GuestReview.body, config="english")
     async with pool.trace() as tr_search:
         matches = await pool.all(
-            pg.select(GuestReview)
-            .columns(GuestReview.title, pg.ts_rank(body_vec, query_ts).alias("rank"))
+            pgd.select(GuestReview)
+            .columns(GuestReview.title, pgd.ts_rank(body_vec, query_ts).alias("rank"))
             .where(body_vec.ts_match(query_ts) & GuestReview.featured.is_true())
-            .order_by(pg.ts_rank(body_vec, query_ts).desc())
+            .order_by(pgd.ts_rank(body_vec, query_ts).desc())
         )
     print(f"search ({tr_search.rtts} RTT): {[title for title, _rank in matches]}")
     # => search (1 RTT): ['VIP Mud Spa Request']
 
     # 2. 1-RTT archival via INSERT ... SELECT.
     src = (
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .columns(GuestReview.guest_id, GuestReview.title, GuestReview.score)
         .where(GuestReview.score >= Decimal("80.00"))
     )
     async with pool.trace() as tr_arch:
         archived = await pool.all(
-            pg.insert(GuestReviewArchive)
+            pgd.insert(GuestReviewArchive)
             .from_select(
                 src,
                 columns=(

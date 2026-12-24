@@ -21,13 +21,13 @@
 
 Pulling raw financial ledgers across the wire just to group, sum, and rank them in Python wastes bandwidth, RAM, and CPU. Maya builds Management's entire morning digest inside PostgreSQL using typed ORM analytics primitives:
 
-1. **Multi-city subtotals + grand total + conditional sum** in one query via `pg.rollup()`, `pg.grouping()`, and `.filter(...)` (`FILTER (WHERE ...)`),
-2. **Top-1 charge per city + running total + ticket bucket** via `pg.row_number().over(...)`, `pg.rows_between(...)`, `pg.case(...)`, and a `pg.cte(...)` filter (`rn == 1`).
+1. **Multi-city subtotals + grand total + conditional sum** in one query via `pgd.rollup()`, `pgd.grouping()`, and `.filter(...)` (`FILTER (WHERE ...)`),
+2. **Top-1 charge per city + running total + ticket bucket** via `pgd.row_number().over(...)`, `pgd.rows_between(...)`, `pgd.case(...)`, and a `pgd.cte(...)` filter (`rn == 1`).
 
 > [!WARNING]
 > **🦒 Gerald's plan**
 >
-> `charges = await pool.all(pg.select(Charge))` followed by 60 lines of nested Python `for`-loops, `itertools.groupby`, and `Decimal` accumulators. Works fine with 4 charges in dev; OOM-kills the web worker six months later when the ledger hits 4 million rows.
+> `charges = await pool.all(pgd.select(Charge))` followed by 60 lines of nested Python `for`-loops, `itertools.groupby`, and `Decimal` accumulators. Works fine with 4 charges in dev; OOM-kills the web worker six months later when the ledger hits 4 million rows.
 
 ## 1. Seed two cities (Lisbon and Porto)
 
@@ -35,10 +35,10 @@ First, our example adds Porto alongside Lisbon with a mix of room nights, peanut
 
 <!-- dorm:code analytics_revenue_report#seed_multi_city_folios -->
 ```python title="examples/analytics_revenue_report.py · seed_multi_city_folios"
-async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[Guest]) -> None:
+async def seed_multi_city_folios(pool: pgd.Pool, lisbon: Dormitory, guests: list[Guest]) -> None:
     # Seed a second dormitory in Porto plus paired bookings and itemized charges across both cities.
     porto = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="OPO",
@@ -52,26 +52,26 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
         .returning(Dormitory)
     )
     b_lis, b_opo = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Booking,
             [
                 Booking(
                     dormitory_id=lisbon.dormitory_id,
                     primary_guest_id=guests[0].guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                    stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
                     reference_code="REV-LIS-1",
                 ),
                 Booking(
                     dormitory_id=porto.dormitory_id,
                     primary_guest_id=guests[2].guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
+                    stay=pgd.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
                     reference_code="REV-OPO-1",
                 ),
             ],
         ).returning(Booking)
     )
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Charge,
             [
                 Charge(
@@ -114,30 +114,30 @@ Now both reports run directly on PostgreSQL as typed queries:
 
 <!-- dorm:code analytics_revenue_report#run_revenue_reports -->
 ```python title="examples/analytics_revenue_report.py · run_revenue_reports" hl_lines="109 113 114 115 118 121 122 125 128 129 132 138 139 140 141"
-async def run_revenue_reports(pool: pg.Pool) -> None:
+async def run_revenue_reports(pool: pgd.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
-    is_total = pg.grouping(Dormitory.city).alias("is_total")
+    is_total = pgd.grouping(Dormitory.city).alias("is_total")
     peanut_rev = (
-        pg.sum(Charge.amount)
+        pgd.sum(Charge.amount)
         .filter(Charge.charge_kind_type_id == ChargeKind.PEANUT_BAR)
         .alias("peanut_rev")
     )
     rollup_q = (
-        pg.select(Charge)
+        pgd.select(Charge)
         .join(Booking, require_using=True)
         .join(Dormitory, require_using=True)
         .columns(
             Dormitory.city,
             is_total,
-            pg.sum(Charge.amount).alias("gross"),
+            pgd.sum(Charge.amount).alias("gross"),
             peanut_rev,
         )
-        .group_by(pg.rollup(Dormitory.city))
+        .group_by(pgd.rollup(Dormitory.city))
         .order_by(is_total.asc(), Dormitory.city.asc(nulls_last=True))
     )
     # 2. Window functions + running frame + CASE + typed CTE filter (`rn = 1`) for top charge/city.
     rn = (
-        pg.row_number()
+        pgd.row_number()
         .over(
             partition_by=Dormitory.city,
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
@@ -145,31 +145,31 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .alias("rn")
     )
     running_city = (
-        pg.sum(Charge.amount)
+        pgd.sum(Charge.amount)
         .over(
             partition_by=Dormitory.city,
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
-            frame=pg.rows_between(
-                pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW
+            frame=pgd.rows_between(
+                pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pgd.enums.FrameBoundKind.CURRENT_ROW
             ),
         )
         .alias("running")
     )
-    bucket = pg.case(
+    bucket = pgd.case(
         (Charge.amount >= Decimal("200.00"), "mammoth_ticket"),
         else_="regular_ticket",
     ).alias("bucket")
 
-    ranked_charges = pg.cte(
+    ranked_charges = pgd.cte(
         "ranked_charges",
-        pg.select(Charge)
+        pgd.select(Charge)
         .join(Booking, require_using=True)
         .join(Dormitory, require_using=True)
         .columns(Dormitory.city, Charge.description, Charge.amount, bucket, rn, running_city),
     )
-    top_q = pg.with_(
+    top_q = pgd.with_(
         ranked_charges,
-        query=pg.select(ranked_charges)
+        query=pgd.select(ranked_charges)
         .columns(
             ranked_charges[Dormitory.city],
             ranked_charges[Charge.description],
@@ -182,35 +182,35 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .order_by(ranked_charges[Dormitory.city].asc()),
     )
     # 3. Scalar subquery finds charges strictly above portfolio average in the same 1-RTT pipeline.
-    avg_charge = pg.subquery(pg.select(Charge).columns(pg.avg(Charge.amount)))
+    avg_charge = pgd.subquery(pgd.select(Charge).columns(pgd.avg(Charge.amount)))
     above_avg_q = (
-        pg.select(Charge)
+        pgd.select(Charge)
         .columns(Charge.description, Charge.amount)
         .where(Charge.amount > avg_charge)
         .order_by(Charge.amount.desc())
     )
     # 4. Distribution ranks (percent_rank/cume_dist), RANGE BETWEEN INTERVAL, and // floor division.
-    stay_start = pg.func("lower", Booking.stay, returns=date)
+    stay_start = pgd.func("lower", Booking.stay, returns=date)
     rolling_2d = (
-        pg.sum(Charge.amount)
+        pgd.sum(Charge.amount)
         .over(
             order_by=stay_start.asc(),
-            frame=pg.range_between(
-                (timedelta(days=1), pg.enums.FrameOffsetDir.PRECEDING),
-                pg.enums.FrameBoundKind.CURRENT_ROW,
+            frame=pgd.range_between(
+                (timedelta(days=1), pgd.enums.FrameOffsetDir.PRECEDING),
+                pgd.enums.FrameBoundKind.CURRENT_ROW,
             ),
         )
         .alias("rolling_2d")
     )
     dist_q = (
-        pg.select(Charge)
+        pgd.select(Charge)
         .join(Booking, require_using=True)
         .columns(
             Charge.description,
             Charge.amount,
             (Charge.amount // Decimal(100)).alias("vouchers"),
-            pg.percent_rank().over(order_by=Charge.amount.asc()).alias("pct_rank"),
-            pg.cume_dist().over(order_by=Charge.amount.asc()).alias("cume"),
+            pgd.percent_rank().over(order_by=Charge.amount.asc()).alias("pct_rank"),
+            pgd.cume_dist().over(order_by=Charge.amount.asc()).alias("cume"),
             rolling_2d,
         )
         .order_by(Charge.amount.asc(), Charge.charge_id.asc())
@@ -260,11 +260,11 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `pg.sum(Charge.amount).filter(Charge.charge_kind_type_id == ChargeKind.PEANUT_BAR)` compiles to PostgreSQL's crisp SQL-standard `sum(charge.amount) FILTER (WHERE charge.charge_kind_type_id = $1)` — no ugly `sum(CASE WHEN ...)` boilerplate.
-- `.group_by(pg.rollup(Dormitory.city))` computes per-city rows **plus** the `ALL CITIES` grand total in a single scan. `pg.grouping(Dormitory.city)` returns `1` on the rollup subtotal row and `0` on real cities, so you never confuse a grand total with a `NULL` city!
-- In the second query, `pg.row_number().over(partition_by=Dormitory.city, ...)` ranks charges within each city, while `pg.sum(Charge.amount).over(..., frame=pg.rows_between(pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW))` maintains a running city total.
-- Wrapping the window query in `pg.cte("ranked_charges", ...)` + `.where(ranked_charges[rn] == 1)` keeps only the top charge per city using standard PostgreSQL CTE syntax with full static typing.
-- In the third query, `pg.subquery(pg.select(Charge).columns(pg.avg(Charge.amount)))` embeds a typed scalar subquery in the `WHERE` predicate — all four queries run together in 1 RTT.
+- `pgd.sum(Charge.amount).filter(Charge.charge_kind_type_id == ChargeKind.PEANUT_BAR)` compiles to PostgreSQL's crisp SQL-standard `sum(charge.amount) FILTER (WHERE charge.charge_kind_type_id = $1)` — no ugly `sum(CASE WHEN ...)` boilerplate.
+- `.group_by(pgd.rollup(Dormitory.city))` computes per-city rows **plus** the `ALL CITIES` grand total in a single scan. `pgd.grouping(Dormitory.city)` returns `1` on the rollup subtotal row and `0` on real cities, so you never confuse a grand total with a `NULL` city!
+- In the second query, `pgd.row_number().over(partition_by=Dormitory.city, ...)` ranks charges within each city, while `pgd.sum(Charge.amount).over(..., frame=pgd.rows_between(pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pgd.enums.FrameBoundKind.CURRENT_ROW))` maintains a running city total.
+- Wrapping the window query in `pgd.cte("ranked_charges", ...)` + `.where(ranked_charges[rn] == 1)` keeps only the top charge per city using standard PostgreSQL CTE syntax with full static typing.
+- In the third query, `pgd.subquery(pgd.select(Charge).columns(pgd.avg(Charge.amount)))` embeds a typed scalar subquery in the `WHERE` predicate — all four queries run together in 1 RTT.
 
 Look at the actual `ROLLUP` SQL PostgreSQL received:
 
@@ -283,7 +283,7 @@ ORDER BY is_total ASC, dormitory.city ASC NULLS LAST;
 > [!TIP]
 > **🦛 Otis's basement: Filtering window functions cleanly on PostgreSQL**
 >
-> SQL evaluates `WHERE` *before* window functions (`row_number()`, `rank()`, `lag()`), so you can't write `WHERE row_number() OVER (...) = 1` directly in PostgreSQL. Wrapping the window query in `pg.cte(...)` and filtering the outer `SELECT` with `.where(ranked_charges[rn] == 1)` matches PostgreSQL's native execution model cleanly with typed column references.
+> SQL evaluates `WHERE` *before* window functions (`row_number()`, `rank()`, `lag()`), so you can't write `WHERE row_number() OVER (...) = 1` directly in PostgreSQL. Wrapping the window query in `pgd.cte(...)` and filtering the outer `SELECT` with `.where(ranked_charges[rn] == 1)` matches PostgreSQL's native execution model cleanly with typed column references.
 
 ## What PostgreSQL actually received
 
@@ -333,10 +333,10 @@ ORDER BY charge.amount ASC, charge.charge_id ASC;
 > **📋 Shift report**
 >
 > - [x] Computed conditional aggregates cleanly with `.filter(...)` (`FILTER (WHERE ...)`)
-> - [x] Produced per-city subtotals and a grand total in one scan with `pg.rollup()` + `pg.grouping()`
-> - [x] Ranked and accumulated per-partition running totals with `.over()` and `pg.rows_between()`
-> - [x] Classified amounts with typed `pg.case(...)`
-> - [x] Filtered window results cleanly with a typed `pg.cte(...)` (`rn == 1`)
+> - [x] Produced per-city subtotals and a grand total in one scan with `pgd.rollup()` + `pgd.grouping()`
+> - [x] Ranked and accumulated per-partition running totals with `.over()` and `pgd.rows_between()`
+> - [x] Classified amounts with typed `pgd.case(...)`
+> - [x] Filtered window results cleanly with a typed `pgd.cte(...)` (`rn == 1`)
 
 > [!TIP]
 > **🧪 Try it yourself**
@@ -348,7 +348,7 @@ ORDER BY charge.amount ASC, charge.charge_id ASC;
 <!-- /dorm:dives -->
 
 > [!NOTE]
-> **Also in `pgdorm`:** Combine window CTEs with `pg.cube(...)`, `pg.grouping_sets(...)`, and ordered-set aggregates like `percentile_cont` (`WITHIN GROUP`) — see the [Queries & DML Reference](../reference/queries-and-dml.md).
+> **Also in `pgdorm`:** Combine window CTEs with `pgd.cube(...)`, `pgd.grouping_sets(...)`, and ordered-set aggregates like `percentile_cont` (`WITHIN GROUP`) — see the [Queries & DML Reference](../reference/queries-and-dml.md).
 
 > [!NOTE]
 > **📝 Sticky note from Management**

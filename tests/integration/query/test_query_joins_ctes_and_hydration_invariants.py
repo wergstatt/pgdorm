@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
     Booking,
@@ -38,7 +38,7 @@ async def test_join_on_or_predicate_and_cross_join_enforce_sti_variant_scope(
     dorm_seeded: DormSeededEnv,
 ) -> None:
     or_rows = await dorm_seeded.pool.all(
-        pg.select(Booking)
+        pgd.select(Booking)
         .left_join(
             CardPayment,
             on=(CardPayment.booking_id == Booking.booking_id) | (CardPayment.amount == Decimal(-1)),
@@ -48,8 +48,8 @@ async def test_join_on_or_predicate_and_cross_join_enforce_sti_variant_scope(
     leaked_or = [r for r in or_rows if r[2] is not None and r[2] != PaymentMethod.CARD]
 
     cross_rows = await dorm_seeded.pool.all(
-        pg.select(Booking)
-        .join(CardPayment, kind=pg.enums.JoinKind.CROSS)
+        pgd.select(Booking)
+        .join(CardPayment, kind=pgd.enums.JoinKind.CROSS)
         .columns(Booking.booking_id, CardPayment.payment_method_type_id)
     )
     leaked_cross = [r for r in cross_rows if r[1] != PaymentMethod.CARD]
@@ -65,9 +65,9 @@ async def test_aliased_expression_comparison_evaluates_expression_not_table_colu
     doubled = (Room.max_weight_kg * 2).alias("max_weight_kg")
 
     rows = await dorm_seeded.pool.all(
-        pg.select(Room).columns(Room.room_id, doubled).where(doubled > 5000)
+        pgd.select(Room).columns(Room.room_id, doubled).where(doubled > 5000)
     )
-    compiled_ref = pg.compile(pg.select(Room).join(Dormitory).where(Room.dormitory_id == 1))
+    compiled_ref = pgd.compile(pgd.select(Room).join(Dormitory).where(Room.dormitory_id == 1))
     assert len(rows) == expected_count
     assert "room.dormitory_id = $1" in compiled_ref.sql
 
@@ -87,19 +87,19 @@ async def test_merge_target_column_rhs_and_self_merge_preserve_target_alias(
     orig_floor = r0.floor
 
     source_sub = (
-        pg.select(Room)
+        pgd.select(Room)
         .columns(Room.room_id, (Room.floor + 50).alias("floor"))
         .where(Room.room_id == r0.room_id)
     )
     (_, updated_floor) = await dorm_db.one(
-        pg.merge(Room)
+        pgd.merge(Room)
         .using(source_sub)
         .on(Room.room_id)
         .when_matched_update(Room.floor.to(Room.floor))
         .returning(Room.room_id, Room.floor)
     )
-    self_compiled = pg.compile(
-        pg.merge(Room)
+    self_compiled = pgd.compile(
+        pgd.merge(Room)
         .using(Room)
         .on(Room.room_id)
         .when_matched_update(Room.floor.to(Room.floor + 1))
@@ -111,12 +111,12 @@ async def test_merge_target_column_rhs_and_self_merge_preserve_target_alias(
 async def test_full_join_nested_into_enforces_optional_types(
     dorm_seeded: DormSeededEnv,
 ) -> None:
-    with pytest.raises(pg.QueryBuildError):
+    with pytest.raises(pgd.QueryBuildError):
         await dorm_seeded.pool.all(
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(
                 Room,
-                kind=pg.enums.JoinKind.FULL,
+                kind=pgd.enums.JoinKind.FULL,
                 on=(Booking.booking_id + 999) == Room.room_id,
             )
             .into(_BookingWithRequiredRoomRow)
@@ -133,21 +133,21 @@ async def test_insert_many_on_cti_subtype_persists_parent_and_child_rows(
         extra_towels=2,
         peanut_refill_kg=3,
     )
-    inserted = await dorm_db.all(pg.insert_many(CleaningTask, [task]).returning(CleaningTask))
+    inserted = await dorm_db.all(pgd.insert_many(CleaningTask, [task]).returning(CleaningTask))
     assert len(inserted) == 1
     assert inserted[0].summary == "sweep hay"
 
 
 async def test_unbound_ctes_in_exists_subquery_and_merge_are_hoisted(dorm_db: TestDB) -> None:
     await seed_full_dorm(dorm_db)
-    vip_guests = pg.cte(
+    vip_guests = pgd.cte(
         "vip_guests",
-        pg.select(Guest).columns(Guest.guest_id).where(Guest.peanut_points > 50),
+        pgd.select(Guest).columns(Guest.guest_id).where(Guest.peanut_points > 50),
     )
     bookings = await dorm_db.all(
-        pg.select(Booking).where(
-            pg.exists(
-                pg.select(vip_guests)
+        pgd.select(Booking).where(
+            pgd.exists(
+                pgd.select(vip_guests)
                 .columns(vip_guests[Guest.guest_id])
                 .where(vip_guests[Guest.guest_id] == Booking.primary_guest_id)
             )
@@ -155,15 +155,15 @@ async def test_unbound_ctes_in_exists_subquery_and_merge_are_hoisted(dorm_db: Te
     )
     assert len(bookings) >= 1
 
-    cheap_rooms = pg.cte(
+    cheap_rooms = pgd.cte(
         "cheap_rooms",
-        pg.select(Room).columns(Room.room_id, Room.floor).where(Room.floor == 1),
+        pgd.select(Room).columns(Room.room_id, Room.floor).where(Room.floor == 1),
     )
     await dorm_db.execute(
-        pg.merge(Room)
-        .using(pg.select(cheap_rooms).columns(cheap_rooms[Room.room_id], cheap_rooms[Room.floor]))
+        pgd.merge(Room)
+        .using(pgd.select(cheap_rooms).columns(cheap_rooms[Room.room_id], cheap_rooms[Room.floor]))
         .on(Room.room_id)
-        .when_matched_update(Room.floor.to(pg.lit(1)))
+        .when_matched_update(Room.floor.to(pgd.lit(1)))
     )
 
 
@@ -175,7 +175,7 @@ async def test_upsert_and_merge_reject_overwriting_created_at_stamp(dorm_db: Tes
     upsert_rejected = False
     try:
         await dorm_db.one(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(
                 Guest(
                     email=g0.email,
@@ -189,19 +189,19 @@ async def test_upsert_and_merge_reject_overwriting_created_at_stamp(dorm_db: Tes
             .on_conflict_do_update(Guest.email, created_at=backdated)
             .returning(Guest.created_at)
         )
-    except pg.QueryBuildError:
+    except pgd.QueryBuildError:
         upsert_rejected = True
 
     merge_rejected = False
     try:
         await dorm_db.one(
-            pg.merge(Guest)
-            .using(pg.select(Guest).where(Guest.guest_id == g0.guest_id))
+            pgd.merge(Guest)
+            .using(pgd.select(Guest).where(Guest.guest_id == g0.guest_id))
             .on(Guest.guest_id)
-            .when_matched_update(Guest.created_at.to(pg.lit(backdated)))
+            .when_matched_update(Guest.created_at.to(pgd.lit(backdated)))
             .returning(Guest.created_at)
         )
-    except pg.QueryBuildError:
+    except pgd.QueryBuildError:
         merge_rejected = True
 
     assert upsert_rejected
@@ -213,7 +213,7 @@ async def test_update_from_returning_target_column_qualifies_ambiguous_name(
 ) -> None:
     await seed_full_dorm(dorm_db)
     rows = await dorm_db.all(
-        pg.update(Booking)
+        pgd.update(Booking)
         .set(booking_status_type_id=BookingStatus.CANCELLED)
         .from_(Payment)
         .where(Payment.booking_id == Booking.booking_id)
@@ -225,9 +225,9 @@ async def test_update_from_returning_target_column_qualifies_ambiguous_name(
 async def test_join_require_using_rejects_explicit_on_predicate(
     dorm_seeded: DormSeededEnv,
 ) -> None:
-    with pytest.raises(pg.JoinLintError):
+    with pytest.raises(pgd.JoinLintError):
         await dorm_seeded.pool.all(
-            pg.select(Room).join(
+            pgd.select(Room).join(
                 Dormitory,
                 on=Room.dormitory_id == Dormitory.dormitory_id,
                 require_using=True,
@@ -240,5 +240,5 @@ async def test_col_equality_with_lit_none_is_rejected(
 ) -> None:
     with pytest.raises(TypeError):
         await dorm_seeded.pool.all(
-            pg.select(Guest).where(Guest.phone == pg.lit(None, pg_type="text"))
+            pgd.select(Guest).where(Guest.phone == pgd.lit(None, pg_type="text"))
         )

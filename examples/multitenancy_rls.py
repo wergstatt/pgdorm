@@ -6,8 +6,8 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from schema import (
     ACT1_TABLES,
     DATABASE_URL,
@@ -20,13 +20,13 @@ from schema import (
 
 SCHEMA = "ex_multitenancy_rls"
 RLS_ROLE = "pgdorm_rls_user"
-DORM_ID_SETTING = pg.setting("app.dormitory_id", int)
+DORM_ID_SETTING = pgd.setting("app.dormitory_id", int)
 
 
-async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
+async def configure_rls(pool: pgd.Pool) -> tuple[int, int]:
     await pool.create_all(*ACT1_TABLES, FrontDeskNote, RatePlan, StayQuote)
     lis, opo = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Dormitory,
             [
                 Dormitory(
@@ -51,13 +51,13 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
     # Typed DDL ops: FORCE RLS and bind a typed Setting[int] policy to `app.dormitory_id`.
     note_schema = FrontDeskNote.__pg_schema__ or "public"
     tenant_pred = FrontDeskNote.dormitory_id == DORM_ID_SETTING.current()
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pool,
-        pgm.EnableRls(table=FrontDeskNote, force=True),
-        pgm.CreatePolicy(
+        pgdm.EnableRls(table=FrontDeskNote, force=True),
+        pgdm.CreatePolicy(
             table=FrontDeskNote,
             name="dorm_isolation",
-            cmd=pgm.enums.PolicyCmd.ALL,
+            cmd=pgdm.enums.PolicyCmd.ALL,
             using=tenant_pred,
             with_check=tenant_pred,
         ),
@@ -66,18 +66,18 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
     return lis.dormitory_id, opo.dormitory_id
 
 
-async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
+async def exercise_tenant_isolation(pool: pgd.Pool, lis_id: int, opo_id: int) -> None:
     # `local_settings` fuses `BEGIN` + `set_config(..., true)` + DML + `COMMIT` in 1 RTT
     # and stays 100% safe under PgBouncer transaction pooling (settings reset at COMMIT).
     async with (
         pool.trace() as tr,
         pool.transaction(
-            pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pg.Role(RLS_ROLE)
+            pgd.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pgd.Role(RLS_ROLE)
         ) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         pipe.add(
-            pg.insert(FrontDeskNote).values(
+            pgd.insert(FrontDeskNote).values(
                 FrontDeskNote(dormitory_id=lis_id, message="Extra peanuts for Jumbo")
             )
         )
@@ -85,54 +85,54 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     # => Lisbon write fused with set_config in 1 RTT
 
     async with pool.transaction(
-        pg.TxOptions(local_settings={DORM_ID_SETTING: opo_id}), role=pg.Role(RLS_ROLE)
+        pgd.TxOptions(local_settings={DORM_ID_SETTING: opo_id}), role=pgd.Role(RLS_ROLE)
     ) as tx:
         await tx.execute(
-            pg.insert(FrontDeskNote).values(
+            pgd.insert(FrontDeskNote).values(
                 FrontDeskNote(dormitory_id=opo_id, message="Warm mud bath for Bram")
             )
         )
 
     # Lisbon front desk sees ONLY Lisbon rows; Porto sees ONLY Porto rows.
     async with pool.transaction(
-        pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}),
+        pgd.TxOptions(local_settings={DORM_ID_SETTING: lis_id}),
         read_only=True,
-        role=pg.Role(RLS_ROLE),
+        role=pgd.Role(RLS_ROLE),
     ) as tx_lis:
-        lis_notes = await tx_lis.all(pg.select(FrontDeskNote))
+        lis_notes = await tx_lis.all(pgd.select(FrontDeskNote))
     print("Lisbon sees:", [(n.dormitory_id, n.message) for n in lis_notes])
     # => Lisbon sees: [(1, 'Extra peanuts for Jumbo')]
 
     async with pool.transaction(
-        pg.TxOptions(local_settings={DORM_ID_SETTING: opo_id}),
+        pgd.TxOptions(local_settings={DORM_ID_SETTING: opo_id}),
         read_only=True,
-        role=pg.Role(RLS_ROLE),
+        role=pgd.Role(RLS_ROLE),
     ) as tx_opo:
-        opo_notes = await tx_opo.all(pg.select(FrontDeskNote))
+        opo_notes = await tx_opo.all(pgd.select(FrontDeskNote))
     print("Porto sees:", [(n.dormitory_id, n.message) for n in opo_notes])
     # => Porto sees: [(2, 'Warm mud bath for Bram')]
 
     # Cross-tenant write attempt is blocked by PostgreSQL RLS WITH CHECK (SQLSTATE 42501).
     try:
         async with pool.transaction(
-            pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pg.Role(RLS_ROLE)
+            pgd.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pgd.Role(RLS_ROLE)
         ) as tx_bad:
             await tx_bad.execute(
-                pg.insert(FrontDeskNote).values(
+                pgd.insert(FrontDeskNote).values(
                     FrontDeskNote(dormitory_id=opo_id, message="Sneaky cross-tenant note")
                 )
             )
-    except pg.PostgresError as err:
+    except pgd.PostgresError as err:
         print(f"cross-tenant insert blocked by RLS: sqlstate={err.sqlstate}")
         # => cross-tenant insert blocked by RLS: sqlstate=42501
 
 
-async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
+async def tenant_safe_rate_plans(pool: pgd.Pool, lis_id: int, opo_id: int) -> None:
     # A quote cites a plan through the composite FK (dormitory_id, rate_plan_id) -> rate_plan,
     # so Lisbon can only ever quote Lisbon's own plans.
     async with pool.pipeline() as pipe:
         h_plans = pipe.add(
-            pg.insert_many(
+            pgd.insert_many(
                 RatePlan,
                 [
                     RatePlan(dormitory_id=lis_id, name="Lisbon Summer"),
@@ -141,7 +141,7 @@ async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> Non
             ).returning(RatePlan)
         )
         h_jumbo = pipe.add(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Savanna"))
             .returning(Guest)
         )
@@ -156,35 +156,35 @@ async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> Non
             nightly_price=Decimal("240.00"),
         )
 
-    summer = await pool.one(pg.insert(StayQuote).values(quote(lis_plan)).returning(StayQuote))
+    summer = await pool.one(pgd.insert(StayQuote).values(quote(lis_plan)).returning(StayQuote))
     try:
-        await pool.execute(pg.insert(StayQuote).values(quote(opo_plan)))
-    except pg.ForeignKeyViolationError:
+        await pool.execute(pgd.insert(StayQuote).values(quote(opo_plan)))
+    except pgd.ForeignKeyViolationError:
         print("Lisbon cannot quote Porto's plan")
         # => Lisbon cannot quote Porto's plan
 
     # Retiring a plan clears only `rate_plan_id` (`ON DELETE SET NULL (rate_plan_id)`); the quote
     # keeps its NOT NULL `dormitory_id` instead of being deleted or orphaned across tenants.
-    await pool.execute(pg.delete(RatePlan).where(RatePlan.rate_plan_id == lis_plan.rate_plan_id))
+    await pool.execute(pgd.delete(RatePlan).where(RatePlan.rate_plan_id == lis_plan.rate_plan_id))
     kept = await pool.one(
-        pg.select(StayQuote).where(StayQuote.stay_quote_id == summer.stay_quote_id)
+        pgd.select(StayQuote).where(StayQuote.stay_quote_id == summer.stay_quote_id)
     )
     print(f"quote kept for dormitory {kept.dormitory_id}, plan now {kept.rate_plan_id}")
     # => quote kept for dormitory 1, plan now None
 
 
-async def setup(pool: pg.Pool) -> tuple[int, int]:
+async def setup(pool: pgd.Pool) -> tuple[int, int]:
     return await configure_rls(pool)
 
 
-async def run(pool: pg.Pool, ctx: tuple[int, int]) -> None:
+async def run(pool: pgd.Pool, ctx: tuple[int, int]) -> None:
     lis_id, opo_id = ctx
     await exercise_tenant_isolation(pool, lis_id, opo_id)
     await tenant_safe_rate_plans(pool, lis_id, opo_id)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

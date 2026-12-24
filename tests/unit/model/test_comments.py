@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 from pydantic import TypeAdapter
 
-import pgdorm as pg
+import pgdorm as pgd
 from tests.test_support.dorm import Dormitory, Guest, Species
 from tests.test_support.external_fk_fixtures import AuthUser
 
@@ -12,19 +12,19 @@ pytestmark = pytest.mark.unit
 
 def test_all_field_specifiers_accept_comment_and_reject_invalid() -> None:
     specs = (
-        pg.pk(comment="surrogate pk"),
-        pg.col(comment="plain col"),
-        pg.jsonb(comment="json payload"),
-        pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE, comment="guest fk"),
-        pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, comment="parent fk"),
-        pg.generated(comment="computed col"),
-        pg.created_at(comment="creation ts"),
-        pg.updated_at(comment="update ts"),
-        pg.public_id(comment="server uuid"),
-        pg.public_id(server_managed=False, default=pg.UNSET, comment="client uuid"),
-        pg.partition_key(comment="partition key"),
-        pg.logical_fk(AuthUser, comment="external ref"),
-        pg.discriminator(Species, comment="variant kind"),
+        pgd.pk(comment="surrogate pk"),
+        pgd.col(comment="plain col"),
+        pgd.jsonb(comment="json payload"),
+        pgd.fk(Guest, on_delete=pgd.enums.OnDelete.CASCADE, comment="guest fk"),
+        pgd.self_fk(on_delete=pgd.enums.OnDelete.SET_NULL, comment="parent fk"),
+        pgd.generated(comment="computed col"),
+        pgd.created_at(comment="creation ts"),
+        pgd.updated_at(comment="update ts"),
+        pgd.public_id(comment="server uuid"),
+        pgd.public_id(server_managed=False, default=pgd.UNSET, comment="client uuid"),
+        pgd.partition_key(comment="partition key"),
+        pgd.logical_fk(AuthUser, comment="external ref"),
+        pgd.discriminator(Species, comment="variant kind"),
     )
     comments = [s.comment for s in specs]
     assert comments == [
@@ -44,39 +44,39 @@ def test_all_field_specifiers_accept_comment_and_reject_invalid() -> None:
     ]
 
     for bad in ("", "has\0nul"):
-        with pytest.raises(pg.SchemaLintError):
-            pg.col(comment=bad)
-        with pytest.raises(pg.SchemaLintError):
-            pg.pk(comment=bad)
+        with pytest.raises(pgd.SchemaLintError):
+            pgd.col(comment=bad)
+        with pytest.raises(pgd.SchemaLintError):
+            pgd.pk(comment=bad)
 
     with pytest.raises(TypeError, match="comment must be str or None"):
-        pg.col(comment=123)  # ty: ignore[invalid-argument-type]
+        pgd.col(comment=123)  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.negative_guardrail
 def test_table_and_type_table_comments_ir_ddl_erd_and_validation() -> None:
-    class AbstractKind(pg.TypeTable, schema="app", abstract=True, comment="Base kind"):
+    class AbstractKind(pgd.TypeTable, schema="app", abstract=True, comment="Base kind"):
         pass
 
     assert AbstractKind.__pg_comment__ == "Base kind"
 
-    class AlertType(pg.TypeTable, schema="app", comment="Alert severities"):
+    class AlertType(pgd.TypeTable, schema="app", comment="Alert severities"):
         LOW = 1
         HIGH = 2
 
     assert AlertType.__pg_comment__ == "Alert severities"
-    ddl_cls = pg._pgdorm.RustCompiledDdl
+    ddl_cls = pgd._pgdorm.RustCompiledDdl
     tt_spec = AlertType._to_ir_spec()
     assert tt_spec.comment == "Alert severities"
     tt_ddls = [d.sql for d in ddl_cls.create_table_from_ir(tt_spec)]
     assert tt_ddls[-1] == "COMMENT ON TABLE app.alert_type IS 'Alert severities'"
 
-    class Alert(pg.Table, schema="app", comment="System's alerts"):
-        alert_id: pg.Col[int] = pg.pk(comment="Primary alert id")
-        alert_type_id: pg.Col[AlertType] = pg.fk(
-            AlertType, on_delete=pg.enums.OnDelete.RESTRICT, comment="Severity code"
+    class Alert(pgd.Table, schema="app", comment="System's alerts"):
+        alert_id: pgd.Col[int] = pgd.pk(comment="Primary alert id")
+        alert_type_id: pgd.Col[AlertType] = pgd.fk(
+            AlertType, on_delete=pgd.enums.OnDelete.RESTRICT, comment="Severity code"
         )
-        title: pg.Col[str] = pg.col(comment="Short & <clear> title")
+        title: pgd.Col[str] = pgd.col(comment="Short & <clear> title")
 
     spec = Alert._to_ir_spec()
     assert spec.comment == "System's alerts"
@@ -91,7 +91,7 @@ def test_table_and_type_table_comments_ir_ddl_erd_and_validation() -> None:
     assert "COMMENT ON COLUMN app.alert.alert_type_id IS 'Severity code'" in ddls
     assert "COMMENT ON COLUMN app.alert.title IS 'Short & <clear> title'" in ddls
 
-    svg = pg.to_svg_erd(AlertType, Alert)
+    svg = pgd.to_svg_erd(AlertType, Alert)
     assert "<title>alert — System's alerts</title>" in svg
     assert "<title>Short &amp; &lt;clear&gt; title</title>title</text>" in svg
     assert "<title>alert_type — Alert severities</title>" in svg
@@ -104,11 +104,11 @@ def test_table_and_type_table_comments_ir_ddl_erd_and_validation() -> None:
         assert tbl_js["properties"]["alert_type_id"]["description"] == "Severity code"
         assert tbl_js["properties"]["title"]["description"] == "Short & <clear> title"
 
-    create_js = TypeAdapter(pg.Create[Alert]).json_schema()
+    create_js = TypeAdapter(pgd.Create[Alert]).json_schema()
     assert create_js["description"] == "System's alerts"
     assert create_js["properties"]["title"]["description"] == "Short & <clear> title"
 
-    patch_js = TypeAdapter(pg.Patch[Alert]).json_schema()
+    patch_js = TypeAdapter(pgd.Patch[Alert]).json_schema()
     assert patch_js["description"] == "System's alerts"
     assert patch_js["properties"]["title"]["description"] == "Short & <clear> title"
 
@@ -120,29 +120,29 @@ def test_table_and_type_table_comments_ir_ddl_erd_and_validation() -> None:
     plain_js = TypeAdapter(AuthUser).json_schema()
     assert "description" not in plain_js
 
-    with pytest.raises(pg.SchemaLintError, match="empty string comment"):
+    with pytest.raises(pgd.SchemaLintError, match="empty string comment"):
 
-        class EmptyTableComment(pg.Table, schema="app", comment=""):
-            empty_table_comment_id: pg.Col[int] = pg.pk()
+        class EmptyTableComment(pgd.Table, schema="app", comment=""):
+            empty_table_comment_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pg.SchemaLintError, match="NUL bytes"):
+    with pytest.raises(pgd.SchemaLintError, match="NUL bytes"):
 
-        class NulTableComment(pg.Table, schema="app", comment="bad\0"):
-            nul_table_comment_id: pg.Col[int] = pg.pk()
+        class NulTableComment(pgd.Table, schema="app", comment="bad\0"):
+            nul_table_comment_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pg.SchemaLintError, match="empty string comment"):
+    with pytest.raises(pgd.SchemaLintError, match="empty string comment"):
 
-        class EmptyTypeTableCommentType(pg.TypeTable, schema="app", comment=""):
+        class EmptyTypeTableCommentType(pgd.TypeTable, schema="app", comment=""):
             A = 1
 
-    with pytest.raises(pg.SchemaLintError, match="NUL bytes"):
+    with pytest.raises(pgd.SchemaLintError, match="NUL bytes"):
 
-        class NulTypeTableCommentType(pg.TypeTable, schema="app", comment="a\0b"):
+        class NulTypeTableCommentType(pgd.TypeTable, schema="app", comment="a\0b"):
             A = 1
 
 
 def test_compiled_ddl_comment_helpers_and_ir_guardrails() -> None:
-    ddl_cls = pg._pgdorm.RustCompiledDdl
+    ddl_cls = pgd._pgdorm.RustCompiledDdl
     assert (
         ddl_cls.comment_on_table("dorm", "room", "Room's note").sql
         == "COMMENT ON TABLE dorm.room IS 'Room''s note'"

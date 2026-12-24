@@ -35,20 +35,20 @@ Sometimes a business operation touches several statements, one optional sub-step
 
 <!-- dorm:code transactions_locks_queue#savepoints_and_advisory_lock -->
 ```python title="examples/transactions_locks_queue.py · savepoints_and_advisory_lock" hl_lines="24 40"
-async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
+async def savepoints_and_advisory_lock(pool: pgd.Pool, guest: Guest) -> None:
     # Serialize loyalty adjustments per guest with a transaction-scoped advisory lock,
     # and recover from a nested error using a PostgreSQL SAVEPOINT.
     async with pool.transaction() as tx:
         await tx.advisory_xact_lock(f"guest:{guest.guest_id}:loyalty")
         await tx.execute(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(peanut_points=Guest.peanut_points + 200)
             .where(Guest.guest_id == guest.guest_id)
         )
         try:
             async with tx.savepoint():
                 await tx.execute(
-                    pg.update(Guest)
+                    pgd.update(Guest)
                     .set(peanut_points=Guest.peanut_points + 9_999)
                     .where(Guest.guest_id == guest.guest_id)
                 )
@@ -56,14 +56,14 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
         except ValueError:
             pass
 
-    refreshed = await pool.one(pg.select(Guest).where(Guest.guest_id == guest.guest_id))
+    refreshed = await pool.one(pgd.select(Guest).where(Guest.guest_id == guest.guest_id))
     print(f"after savepoint rollback: {refreshed.first_name} has {refreshed.peanut_points} pts")
     # => after savepoint rollback: Jumbo has 200 pts
 
     # retry_transaction transparently retries serialization failures (40001) and deadlocks (40P01).
-    async def award_bonus(tx: pg.Transaction) -> int:
+    async def award_bonus(tx: pgd.Transaction) -> int:
         updated = await tx.one(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(peanut_points=Guest.peanut_points + 50)
             .where(Guest.guest_id == guest.guest_id)
             .returning(Guest.peanut_points)
@@ -71,7 +71,7 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
         return updated[0]
 
     total_pts = await pool.retry_transaction(
-        award_bonus, options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)
+        award_bonus, options=pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE)
     )
     print(f"after serializable retry_transaction: {total_pts} pts")
     # => after serializable retry_transaction: 250 pts
@@ -82,7 +82,7 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
 
 - `tx.advisory_xact_lock("guest:1:loyalty")` hashes the string key into a PostgreSQL advisory lock that releases **automatically** when the transaction commits or rolls back — no leaked locks on crash.
 - Inside `async with tx.savepoint():`, the bogus `+9,999` bonus raises `ValueError`. PostgreSQL rolls back **only** to the savepoint, leaving Jumbo's earlier `+200` points intact.
-- `pool.retry_transaction(award_bonus, options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE))` runs the callback under `SERIALIZABLE` isolation and transparently retries PostgreSQL serialization failures (`40001`) and deadlocks (`40P01`) with backoff. Once PostgreSQL commits, `retry_transaction` never replays the callback: if a `tx.on_commit(...)` hook raises, all remaining hooks still run and their failures surface together in `pg.OnCommitError`; if the connection drops during `COMMIT`, `pg.OutcomeUnknownError` is raised instead of silently retrying.
+- `pool.retry_transaction(award_bonus, options=pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE))` runs the callback under `SERIALIZABLE` isolation and transparently retries PostgreSQL serialization failures (`40001`) and deadlocks (`40P01`) with backoff. Once PostgreSQL commits, `retry_transaction` never replays the callback: if a `tx.on_commit(...)` hook raises, all remaining hooks still run and their failures surface together in `pgd.OnCommitError`; if the connection drops during `COMMIT`, `pgd.OutcomeUnknownError` is raised instead of silently retrying.
 
 ## 2. A transactional work queue with `SKIP LOCKED` and `LISTEN/NOTIFY`
 
@@ -92,10 +92,10 @@ First, a tiny reusable claim helper that grabs the oldest unclaimed task without
 
 <!-- dorm:code transactions_locks_queue#claim_next_task -->
 ```python title="examples/transactions_locks_queue.py · claim_next_task"
-async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
+async def claim_next_task(tx: pgd.Transaction, keeper: str) -> Task | None:
     # FOR UPDATE SKIP LOCKED lets multiple housekeepers grab distinct tasks with zero blocking.
     nxt = await tx.one_or_none(
-        pg.select(Task)
+        pgd.select(Task)
         .where(Task.claimed_by.is_null() & Task.done.is_false())
         .order_by(Task.task_id.asc())
         .limit(1)
@@ -104,7 +104,7 @@ async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
     if nxt is None:
         return None
     return await tx.one(
-        pg.update(Task).set(claimed_by=keeper).where(Task.task_id == nxt.task_id).returning(Task)
+        pgd.update(Task).set(claimed_by=keeper).where(Task.task_id == nxt.task_id).returning(Task)
     )
 ```
 <!-- /dorm:code -->
@@ -113,14 +113,14 @@ Now pair it with `pool.listen(channel)` and transactional `tx.notify(...)`:
 
 <!-- dorm:code transactions_locks_queue#housekeeping_queue_and_notify -->
 ```python title="examples/transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 58 60 62"
-async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> None:
+async def housekeeping_queue_and_notify(pool: pgd.Pool, rooms: list[Room]) -> None:
     channel = f"dorm_tasks_{uuid.uuid4().hex[:8]}"
 
     async with pool.listen(channel) as listener:
         # Enqueue two cleaning tasks and notify listeners atomically on COMMIT.
         async with pool.transaction() as tx:
             t1 = await tx.one(
-                pg.insert(CleaningTask)
+                pgd.insert(CleaningTask)
                 .values(
                     CleaningTask(
                         room_id=rooms[0].room_id,
@@ -131,7 +131,7 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
                 .returning(CleaningTask)
             )
             t2 = await tx.one(
-                pg.insert(CleaningTask)
+                pgd.insert(CleaningTask)
                 .values(
                     CleaningTask(
                         room_id=rooms[3].room_id,
@@ -157,7 +157,7 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
         # => listener received committed alert: queued:1,2
 
     # Typed pg.Channel[T] encodes and decodes structured payloads end-to-end.
-    alert_channel = pg.Channel(f"dorm_typed_{uuid.uuid4().hex[:8]}", TaskAlert)
+    alert_channel = pgd.Channel(f"dorm_typed_{uuid.uuid4().hex[:8]}", TaskAlert)
     async with pool.listen(alert_channel) as typed_listener:
         await pool.notify(alert_channel, TaskAlert(room="101", urgent=True))
         alert = await typed_listener.recv(timeout=2.0)
@@ -195,10 +195,10 @@ When two clerks edit the same `FrontDeskNote` over an HTTP form (where you canno
 
 <!-- dorm:code transactions_locks_queue#optimistic_locking_with_xmin -->
 ```python title="examples/transactions_locks_queue.py · optimistic_locking_with_xmin" hl_lines="40"
-async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Room) -> None:
+async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Room) -> None:
     # optimistic_lock=True hydrates PostgreSQL's built-in `xmin` system column (zero version col).
     note = await pool.one(
-        pg.insert(FrontDeskNote)
+        pgd.insert(FrontDeskNote)
         .values(
             FrontDeskNote(
                 dormitory_id=dorm.dormitory_id,
@@ -209,7 +209,7 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
         .returning(FrontDeskNote)
     )
     # Two night clerks read the same row; Oskar commits first, advancing PostgreSQL's `xmin`.
-    note_q = pg.select(FrontDeskNote).where(
+    note_q = pgd.select(FrontDeskNote).where(
         FrontDeskNote.front_desk_note_id == note.front_desk_note_id
     )
     async with pool.pipeline() as pipe:
@@ -218,20 +218,20 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
     oskar_copy = h_oskar.one()
     maya_stale = h_maya.one()
     await pool.update_versioned(
-        oskar_copy, pg.Patch(FrontDeskNote, message="Extra peanuts + fresh hay")
+        oskar_copy, pgd.Patch(FrontDeskNote, message="Extra peanuts + fresh hay")
     )
 
     # Maya's stale `xmin` is rejected cleanly with OptimisticLockError instead of clobbering Oskar.
     try:
-        await pool.update_versioned(maya_stale, pg.Patch(FrontDeskNote, message="Quiet floor"))
-    except pg.OptimisticLockError:
+        await pool.update_versioned(maya_stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
+    except pgd.OptimisticLockError:
         fresh = await pool.one(
-            pg.select(FrontDeskNote).where(
+            pgd.select(FrontDeskNote).where(
                 FrontDeskNote.front_desk_note_id == note.front_desk_note_id
             )
         )
         merged = await pool.update_versioned(
-            fresh, pg.Patch(FrontDeskNote, message=f"{fresh.message}; quiet floor")
+            fresh, pgd.Patch(FrontDeskNote, message=f"{fresh.message}; quiet floor")
         )
         print(f"optimistic retry succeeded: {merged.message}")
         # => optimistic retry succeeded: Extra peanuts + fresh hay; quiet floor
@@ -241,7 +241,7 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
 **What just happened**
 
 - Oskar's `update_versioned` succeeded and advanced the row's PostgreSQL `xmin`.
-- Maya's stale `update_versioned` matched zero rows and raised `pg.OptimisticLockError` instead of silently overwriting Oskar's edit — so Maya reloaded the fresh row, merged her change, and retried cleanly.
+- Maya's stale `update_versioned` matched zero rows and raised `pgd.OptimisticLockError` instead of silently overwriting Oskar's edit — so Maya reloaded the fresh row, merged her change, and retried cleanly.
 
 ## 4. Transaction-scoped table locks (`tx.lock` / `pipe.lock`)
 
@@ -249,13 +249,13 @@ When a batch job needs a deterministic table-level lock without risking unbounde
 
 <!-- dorm:code transactions_locks_queue#table_locks_with_timeout -->
 ```python title="examples/transactions_locks_queue.py · table_locks_with_timeout" hl_lines="13"
-async def table_locks_with_timeout(pool: pg.Pool, guest: Guest) -> None:
+async def table_locks_with_timeout(pool: pgd.Pool, guest: Guest) -> None:
     # Acquire a deterministic, timeout-guarded table lock fused with the query + COMMIT in 1 RTT.
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.lock(Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout=2.0)
+        pipe.lock(Guest, mode=pgd.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout=2.0)
         h_pts = pipe.add(
-            pg.select(Guest)
-            .columns(Guest.peanut_points, pg.xmax(Guest))
+            pgd.select(Guest)
+            .columns(Guest.peanut_points, pgd.xmax(Guest))
             .where(Guest.guest_id == guest.guest_id)
         )
     pts, row_xmax = h_pts.one()
@@ -472,7 +472,7 @@ COMMIT;
 <!-- /dorm:dives -->
 
 > [!NOTE]
-> **Also in `pgdorm`:** Collapse `SELECT ... FOR UPDATE SKIP LOCKED` + `UPDATE` into a single statement using `WriteCte` (`pg.cte("claimed", dml_stmt)`) and `Update.from_` — see [Field Note 6 · Search, JSON & Advanced DML](field_notes_search_json_and_dml.md).
+> **Also in `pgdorm`:** Collapse `SELECT ... FOR UPDATE SKIP LOCKED` + `UPDATE` into a single statement using `WriteCte` (`pgd.cte("claimed", dml_stmt)`) and `Update.from_` — see [Field Note 6 · Search, JSON & Advanced DML](field_notes_search_json_and_dml.md).
 
 > [!NOTE]
 > **📝 Sticky note from Management**

@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.enums import (
     DefaultPrivilegeObject,
     IndexMethod,
@@ -22,50 +22,50 @@ pytestmark = pytest.mark.unit
 
 
 async def _invoke(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, str, str]:
-    rc = await pgm.run_cli(list(argv))
+    rc = await pgdm.run_cli(list(argv))
     captured = capsys.readouterr()
     return rc, captured.out, captured.err
 
 
 def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
-    async def _noop(tx: pg.Transaction) -> None:
+    async def _noop(tx: pgd.Transaction) -> None:
         del tx
 
-    parent_tbl = pgm.TableSnapshot(
+    parent_tbl = pgdm.TableSnapshot(
         name="account",
         schema="app",
         columns=(
-            pgm.ColumnSnapshot(
+            pgdm.ColumnSnapshot(
                 name="account_id", pg_type="bigint", primary_key=True, identity=True
             ),
-            pgm.ColumnSnapshot(name="code", pg_type="text"),
-            pgm.ColumnSnapshot(name="span", pg_type="daterange"),
+            pgdm.ColumnSnapshot(name="code", pg_type="text"),
+            pgdm.ColumnSnapshot(name="span", pg_type="daterange"),
         ),
         primary_key_columns=("account_id",),
         primary_key_name="account_pkey",
-        partition_by=pgm.PartitionSnapshot(
+        partition_by=pgdm.PartitionSnapshot(
             strategy=PartitionStrategy.RANGE, columns=("account_id",)
         ),
     )
-    child_tbl = pgm.TableSnapshot(
+    child_tbl = pgdm.TableSnapshot(
         name="entry",
         schema="app",
         columns=(
-            pgm.ColumnSnapshot(name="entry_id", pg_type="bigint", primary_key=True, identity=True),
-            pgm.ColumnSnapshot(name="account_id", pg_type="bigint"),
-            pgm.ColumnSnapshot(name="amount", pg_type="integer", nullable=True),
-            pgm.ColumnSnapshot(
+            pgdm.ColumnSnapshot(name="entry_id", pg_type="bigint", primary_key=True, identity=True),
+            pgdm.ColumnSnapshot(name="account_id", pg_type="bigint"),
+            pgdm.ColumnSnapshot(name="amount", pg_type="integer", nullable=True),
+            pgdm.ColumnSnapshot(
                 name="double_amt",
                 pg_type="integer",
                 generated_expr="amount * 2",
                 generated_stored=True,
             ),
-            pgm.ColumnSnapshot(name="legacy_col", pg_type="text", nullable=True),
+            pgdm.ColumnSnapshot(name="legacy_col", pg_type="text", nullable=True),
         ),
         primary_key_columns=("entry_id",),
         primary_key_name="entry_pkey",
         foreign_keys=(
-            pgm.FkSnapshot(
+            pgdm.FkSnapshot(
                 name="fk_entry_account",
                 columns=("account_id",),
                 ref_schema="app",
@@ -75,128 +75,130 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
             ),
         ),
     )
-    type_tbl = pgm.TableSnapshot(
+    type_tbl = pgdm.TableSnapshot(
         name="status_type",
         schema="app",
         columns=(
-            pgm.ColumnSnapshot(name="status_type_id", pg_type="integer", primary_key=True),
-            pgm.ColumnSnapshot(name="label", pg_type="text"),
+            pgdm.ColumnSnapshot(name="status_type_id", pg_type="integer", primary_key=True),
+            pgdm.ColumnSnapshot(name="label", pg_type="text"),
         ),
         primary_key_columns=("status_type_id",),
         type_seeds=(("1", "open"),),
     )
-    temp_tbl = pgm.TableSnapshot(
+    temp_tbl = pgdm.TableSnapshot(
         name="scratch",
         schema="scratch_sch",
-        columns=(pgm.ColumnSnapshot(name="scratch_id", pg_type="bigint", primary_key=True),),
+        columns=(pgdm.ColumnSnapshot(name="scratch_id", pg_type="bigint", primary_key=True),),
         primary_key_columns=("scratch_id",),
     )
 
-    m1 = pgm.Migration(
+    m1 = pgdm.Migration(
         version="20261201_000001",
         title="init_all",
         ops=(
-            pgm.CreateExtension(name="btree_gist"),
-            pgm.CreateSchema(schema="app"),
-            pgm.CreateSchema(schema="scratch_sch"),
-            pgm.CreateTable(table=parent_tbl),
-            pgm.CreateTable(table=child_tbl),
-            pgm.CreateTable(table=type_tbl),
-            pgm.CreateTable(table=temp_tbl),
-            pgm.CreateRole(name="app_rw"),
-            pgm.GrantRole(role="app_rw", grantee="app_rw"),
-            pgm.RevokeRole(role="app_rw", grantee="app_rw"),
-            pgm.GrantSchema(
+            pgdm.CreateExtension(name="btree_gist"),
+            pgdm.CreateSchema(schema="app"),
+            pgdm.CreateSchema(schema="scratch_sch"),
+            pgdm.CreateTable(table=parent_tbl),
+            pgdm.CreateTable(table=child_tbl),
+            pgdm.CreateTable(table=type_tbl),
+            pgdm.CreateTable(table=temp_tbl),
+            pgdm.CreateRole(name="app_rw"),
+            pgdm.GrantRole(role="app_rw", grantee="app_rw"),
+            pgdm.RevokeRole(role="app_rw", grantee="app_rw"),
+            pgdm.GrantSchema(
                 schema="app", role="app_rw", privileges=(Privilege.USAGE, Privilege.CREATE)
             ),
-            pgm.RevokeSchema(schema="app", role="app_rw", privileges=(Privilege.CREATE,)),
-            pgm.GrantTable(table="app.entry", role="app_rw", privileges=(Privilege.ALL,)),
-            pgm.RevokeTable(table="app.entry", role="app_rw", privileges=(Privilege.TRUNCATE,)),
-            pgm.GrantSchemaSequences(schema="app", role="app_rw", privileges=(Privilege.ALL,)),
-            pgm.RevokeSchemaSequences(schema="app", role="app_rw", privileges=(Privilege.UPDATE,)),
-            pgm.AlterDefaultPrivileges(
+            pgdm.RevokeSchema(schema="app", role="app_rw", privileges=(Privilege.CREATE,)),
+            pgdm.GrantTable(table="app.entry", role="app_rw", privileges=(Privilege.ALL,)),
+            pgdm.RevokeTable(table="app.entry", role="app_rw", privileges=(Privilege.TRUNCATE,)),
+            pgdm.GrantSchemaSequences(schema="app", role="app_rw", privileges=(Privilege.ALL,)),
+            pgdm.RevokeSchemaSequences(schema="app", role="app_rw", privileges=(Privilege.UPDATE,)),
+            pgdm.AlterDefaultPrivileges(
                 schema="app",
                 role="app_rw",
                 object_kind=DefaultPrivilegeObject.TABLES,
                 privileges=(Privilege.SELECT, Privilege.INSERT),
             ),
-            pgm.AlterDefaultPrivileges(
+            pgdm.AlterDefaultPrivileges(
                 schema="app",
                 role="app_rw",
                 object_kind=DefaultPrivilegeObject.TABLES,
                 privileges=(Privilege.INSERT,),
                 revoke=True,
             ),
-            pgm.AlterDefaultPrivileges(
+            pgdm.AlterDefaultPrivileges(
                 schema="app",
                 role="app_rw",
                 object_kind=DefaultPrivilegeObject.SEQUENCES,
                 privileges=(Privilege.USAGE,),
             ),
-            pgm.GrantTable(
+            pgdm.GrantTable(
                 table="scratch_sch.scratch", role="app_rw", privileges=(Privilege.SELECT,)
             ),
-            pgm.GrantTable(table="app.account", role="app_rw", privileges=(Privilege.SELECT,)),
-            pgm.GrantSchema(schema="scratch_sch", role="app_rw", privileges=(Privilege.USAGE,)),
-            pgm.CreateTable(
-                table=pgm.TableSnapshot(
+            pgdm.GrantTable(table="app.account", role="app_rw", privileges=(Privilege.SELECT,)),
+            pgdm.GrantSchema(schema="scratch_sch", role="app_rw", privileges=(Privilege.USAGE,)),
+            pgdm.CreateTable(
+                table=pgdm.TableSnapshot(
                     name="scratch_orphan",
                     schema="scratch_sch",
-                    columns=(pgm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),),
+                    columns=(pgdm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),),
                 )
             ),
-            pgm.GrantTable(table="app.status_type", role="app_rw", privileges=(Privilege.SELECT,)),
-            pgm.RevokeTable(table="app.status_type", role="app_rw", privileges=(Privilege.SELECT,)),
+            pgdm.GrantTable(table="app.status_type", role="app_rw", privileges=(Privilege.SELECT,)),
+            pgdm.RevokeTable(
+                table="app.status_type", role="app_rw", privileges=(Privilege.SELECT,)
+            ),
         ),
     )
-    m2 = pgm.Migration(
+    m2 = pgdm.Migration(
         version="20261201_000002",
         title="mutate_all",
         ops=(
             # Column mutations
-            pgm.AddColumn(
+            pgdm.AddColumn(
                 table="app.entry",
-                column=pgm.ColumnSnapshot(
+                column=pgdm.ColumnSnapshot(
                     name="note", pg_type="text", nullable=True, not_null_constraint="nn_note"
                 ),
             ),
-            pgm.AddColumn(
+            pgdm.AddColumn(
                 table="app.entry",
-                column=pgm.ColumnSnapshot(name="extra_pk", pg_type="bigint", primary_key=True),
+                column=pgdm.ColumnSnapshot(name="extra_pk", pg_type="bigint", primary_key=True),
             ),
-            pgm.AlterColumnType(table="app.entry", column="amount", new_type="bigint"),
-            pgm.AlterColumnExpression(
+            pgdm.AlterColumnType(table="app.entry", column="amount", new_type="bigint"),
+            pgdm.AlterColumnExpression(
                 table="app.entry", column="double_amt", new_expr="amount * 3", stored=False
             ),
-            pgm.SetColumnDefault(table="app.entry", column="note", default_sql="'n/a'"),
-            pgm.DropColumnDefault(table="app.entry", column="note"),
-            pgm.SetNotNull(table="app.entry", column="amount"),
-            pgm.DropNotNull(table="app.entry", column="note"),
-            pgm.DropColumn(table="app.entry", column="legacy_col"),
-            pgm.DropColumn(table="app.entry", column="extra_pk"),
+            pgdm.SetColumnDefault(table="app.entry", column="note", default_sql="'n/a'"),
+            pgdm.DropColumnDefault(table="app.entry", column="note"),
+            pgdm.SetNotNull(table="app.entry", column="amount"),
+            pgdm.DropNotNull(table="app.entry", column="note"),
+            pgdm.DropColumn(table="app.entry", column="legacy_col"),
+            pgdm.DropColumn(table="app.entry", column="extra_pk"),
             # Constraints & indexes
-            pgm.AddCheck(
+            pgdm.AddCheck(
                 table="app.entry",
-                check=pgm.CheckSnapshot(name="ck_amt", expr_sql="amount >= 0", validated=False),
+                check=pgdm.CheckSnapshot(name="ck_amt", expr_sql="amount >= 0", validated=False),
             ),
-            pgm.AddUnique(
-                table="app.account", unique=pgm.UniqueSnapshot(name="uq_code", columns=("code",))
+            pgdm.AddUnique(
+                table="app.account", unique=pgdm.UniqueSnapshot(name="uq_code", columns=("code",))
             ),
-            pgm.AddTemporalConstraint(
+            pgdm.AddTemporalConstraint(
                 table="app.account",
-                temporal=pgm.TemporalSnapshot(
+                temporal=pgdm.TemporalSnapshot(
                     name="tq_acct", columns=("code",), range_column="span", is_primary_key=False
                 ),
             ),
-            pgm.AddExclude(
+            pgdm.AddExclude(
                 table="app.account",
-                exclude=pgm.ExcludeSnapshot(
+                exclude=pgdm.ExcludeSnapshot(
                     name="ex_acct", using=IndexMethod.GIST, elements=(("span", "&&"),)
                 ),
             ),
-            pgm.AddForeignKey(
+            pgdm.AddForeignKey(
                 table="app.entry",
-                fk=pgm.FkSnapshot(
+                fk=pgdm.FkSnapshot(
                     name="fk_self",
                     columns=("entry_id",),
                     ref_schema="app",
@@ -204,69 +206,69 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
                     ref_columns=("entry_id",),
                 ),
             ),
-            pgm.AlterConstraintEnforced(table="app.entry", name="ck_amt", enforced=False),
-            pgm.ValidateConstraint(table="app.entry", name="ck_amt"),
-            pgm.ValidateConstraint(table="app.entry", name="fk_entry_account"),
-            pgm.RenameConstraint(table="app.entry", old_name="ck_amt", new_name="ck_amt_pos"),
-            pgm.DropConstraint(
+            pgdm.AlterConstraintEnforced(table="app.entry", name="ck_amt", enforced=False),
+            pgdm.ValidateConstraint(table="app.entry", name="ck_amt"),
+            pgdm.ValidateConstraint(table="app.entry", name="fk_entry_account"),
+            pgdm.RenameConstraint(table="app.entry", old_name="ck_amt", new_name="ck_amt_pos"),
+            pgdm.DropConstraint(
                 table="app.entry", name="fk_self", constraint_kind=ConstraintKind.FK
             ),
-            pgm.DropConstraint(
+            pgdm.DropConstraint(
                 table="app.entry", name="entry_pkey", constraint_kind=ConstraintKind.PK
             ),
-            pgm.AddPrimaryKey(table="app.entry", name="pk_entry_new", columns=("entry_id",)),
-            pgm.CreateIndex(
+            pgdm.AddPrimaryKey(table="app.entry", name="pk_entry_new", columns=("entry_id",)),
+            pgdm.CreateIndex(
                 table="app.entry",
-                index=pgm.IndexSnapshot(name="ix_amt", columns=("amount",), include=("note",)),
+                index=pgdm.IndexSnapshot(name="ix_amt", columns=("amount",), include=("note",)),
             ),
-            pgm.RenameIndex(table="app.entry", old_name="ix_amt", new_name="ix_entry_amt"),
-            pgm.DropIndex(table="app.entry", name="ix_unmanaged"),
+            pgdm.RenameIndex(table="app.entry", old_name="ix_amt", new_name="ix_entry_amt"),
+            pgdm.DropIndex(table="app.entry", name="ix_unmanaged"),
             # Comments, seeds, RLS, policies
-            pgm.SetComment(table="app.entry", comment="Ledger entries"),
-            pgm.SetComment(table="app.entry", column="amount", comment="Amount in cents"),
-            pgm.SyncTypeTable(
+            pgdm.SetComment(table="app.entry", comment="Ledger entries"),
+            pgdm.SetComment(table="app.entry", column="amount", comment="Amount in cents"),
+            pgdm.SyncTypeTable(
                 table="app.status_type",
                 pk_column="status_type_id",
                 pk_pg_type="integer",
                 seeds=(("2", "closed"),),
                 prune=False,
             ),
-            pgm.EnableRls(table="app.entry", force=False),
-            pgm.ForceRls(table="app.entry", force=True),
-            pgm.CreatePolicy(
+            pgdm.EnableRls(table="app.entry", force=False),
+            pgdm.ForceRls(table="app.entry", force=True),
+            pgdm.CreatePolicy(
                 table="app.entry",
-                policy=pgm.PolicySnapshot(
+                policy=pgdm.PolicySnapshot(
                     name="p_entry", cmd=PolicyCmd.SELECT, using_sql="amount > 0"
                 ),
             ),
-            pgm.CreatePolicy(
+            pgdm.CreatePolicy(
                 table="app.entry",
-                policy=pgm.PolicySnapshot(name="p_temp", cmd=PolicyCmd.ALL, using_sql="true"),
+                policy=pgdm.PolicySnapshot(name="p_temp", cmd=PolicyCmd.ALL, using_sql="true"),
             ),
-            pgm.DropPolicy(table="app.entry", name="p_temp"),
-            pgm.DisableRls(table="app.entry", no_force=True),
+            pgdm.DropPolicy(table="app.entry", name="p_temp"),
+            pgdm.DisableRls(table="app.entry", no_force=True),
             # Column rename, table rename, and drops
-            pgm.RenameColumn(table="app.account", old_name="account_id", new_name="acct_id"),
-            pgm.RenameTable(old_name="app.account", new_name="ledger_account"),
-            pgm.DropTable(table="scratch_sch.scratch"),
-            pgm.DropSchema(schema="scratch_sch", cascade=True),
+            pgdm.RenameColumn(table="app.account", old_name="account_id", new_name="acct_id"),
+            pgdm.RenameTable(old_name="app.account", new_name="ledger_account"),
+            pgdm.DropTable(table="scratch_sch.scratch"),
+            pgdm.DropSchema(schema="scratch_sch", cascade=True),
             # No-op schema-state ops
-            pgm.CreatePartitions(
+            pgdm.CreatePartitions(
                 table="app.ledger_account",
-                partitions=(("ledger_account_default", pg.PartitionBounds.default()),),
+                partitions=(("ledger_account_default", pgd.PartitionBounds.default()),),
             ),
-            pgm.ReindexIndex(name="ix_entry_amt", schema="app"),
-            pgm.RepackTable(table="app.entry"),
-            pgm.CreateCollation(
+            pgdm.ReindexIndex(name="ix_entry_amt", schema="app"),
+            pgdm.RepackTable(table="app.entry"),
+            pgdm.CreateCollation(
                 schema="app", name="ci", provider=CollationProvider.ICU, locale="und-u-ks-level2"
             ),
-            pgm.DropCollation(schema="app", name="ci"),
-            pgm.AnalyzeTable(table="app.entry"),
-            pgm.RunPython(name="noop", fn=_noop),
+            pgdm.DropCollation(schema="app", name="ci"),
+            pgdm.AnalyzeTable(table="app.entry"),
+            pgdm.RunPython(name="noop", fn=_noop),
         ),
     )
 
-    replayed = pgm.replay_migrations_to_snapshot((m1, m2), schema="app")
+    replayed = pgdm.replay_migrations_to_snapshot((m1, m2), schema="app")
     assert replayed.extensions == ("btree_gist",)
     assert replayed.schemas == ("app",)
     assert set(replayed.tables) == {"ledger_account", "entry", "status_type"}
@@ -315,53 +317,53 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
     assert ("app_rw", GrantTargetKind.TABLE, "app", "status_type") not in grants
 
     # Error branches: unknown table / unknown column
-    bad_tbl = pgm.Migration(
+    bad_tbl = pgdm.Migration(
         version="20261201_000003",
         title="bad_tbl",
-        ops=(pgm.SetNotNull(table="app.missing", column="x"),),
+        ops=(pgdm.SetNotNull(table="app.missing", column="x"),),
     )
-    with pytest.raises(pgm.MigrationError, match="unknown table"):
-        pgm.replay_migrations_to_snapshot((bad_tbl,), schema="app")
+    with pytest.raises(pgdm.MigrationError, match="unknown table"):
+        pgdm.replay_migrations_to_snapshot((bad_tbl,), schema="app")
 
-    bad_col = pgm.Migration(
+    bad_col = pgdm.Migration(
         version="20261201_000004",
         title="bad_col",
-        ops=(pgm.SetNotNull(table="app.entry", column="no_such_col"),),
+        ops=(pgdm.SetNotNull(table="app.entry", column="no_such_col"),),
     )
-    with pytest.raises(pgm.MigrationError, match="unknown column"):
-        pgm.replay_migrations_to_snapshot((m1, m2, bad_col), schema="app")
+    with pytest.raises(pgdm.MigrationError, match="unknown column"):
+        pgdm.replay_migrations_to_snapshot((m1, m2, bad_col), schema="app")
 
     # CreateTable.defer_fks omits deferred FKs until AddForeignKey runs
-    fk_ab = pgm.FkSnapshot(
+    fk_ab = pgdm.FkSnapshot(
         name="fk_a_b",
         columns=("b_id",),
         ref_schema="app",
         ref_table="b",
         ref_columns=("b_id",),
     )
-    tbl_a = pgm.TableSnapshot(
+    tbl_a = pgdm.TableSnapshot(
         name="a",
         schema="app",
         columns=(
-            pgm.ColumnSnapshot(name="a_id", pg_type="bigint", primary_key=True),
-            pgm.ColumnSnapshot(name="b_id", pg_type="bigint"),
+            pgdm.ColumnSnapshot(name="a_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="b_id", pg_type="bigint"),
         ),
         primary_key_columns=("a_id",),
         foreign_keys=(fk_ab,),
     )
-    m_def = pgm.Migration(
+    m_def = pgdm.Migration(
         version="20261201_000010",
         title="defer_fk",
-        ops=(pgm.CreateTable(table=tbl_a, defer_fks=("fk_a_b",)),),
+        ops=(pgdm.CreateTable(table=tbl_a, defer_fks=("fk_a_b",)),),
     )
-    mid_snap = pgm.replay_migrations_to_snapshot((m_def,), schema="app")
+    mid_snap = pgdm.replay_migrations_to_snapshot((m_def,), schema="app")
     assert mid_snap.tables["a"].foreign_keys == ()
-    m_add_fk = pgm.Migration(
+    m_add_fk = pgdm.Migration(
         version="20261201_000011",
         title="attach_fk",
-        ops=(pgm.AddForeignKey(table="app.a", fk=fk_ab),),
+        ops=(pgdm.AddForeignKey(table="app.a", fk=fk_ab),),
     )
-    after_snap = pgm.replay_migrations_to_snapshot((m_def, m_add_fk), schema="app")
+    after_snap = pgdm.replay_migrations_to_snapshot((m_def, m_add_fk), schema="app")
     assert [fk.name for fk in after_snap.tables["a"].foreign_keys] == ["fk_a_b"]
 
 
@@ -375,33 +377,33 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
     mig_dir.mkdir()
 
     # App v1: only Region; generate v1 offline with --from-empty
-    app_v1 = pgm.MigrationApp(pg.Registry(Region), schema="core", migrations_dir=mig_dir)
+    app_v1 = pgdm.MigrationApp(pgd.Registry(Region), schema="core", migrations_dir=mig_dir)
     plan_v1 = app_v1.plan_offline(title="v1_region", from_empty=True)
     assert plan_v1.before_snapshot_hash is None
     assert plan_v1.after_snapshot_hash is None
     (mig_dir / f"{plan_v1.slug}.py").write_text(
-        pgm.render_python_migration(plan_v1), encoding="utf-8"
+        pgdm.render_python_migration(plan_v1), encoding="utf-8"
     )
 
     # App v2: add Dormitory + Room; plan_offline() replays v1 and emits ONLY Dormitory + Room!
-    app_v2 = pgm.MigrationApp(
-        pg.Registry(Region, Dormitory, Room),
+    app_v2 = pgdm.MigrationApp(
+        pgd.Registry(Region, Dormitory, Room),
         schemas=("core", "ops"),
         schema="core",
         migrations_dir=mig_dir,
     )
     plan_v2 = app_v2.plan_offline(title="v2_dorm_room")
-    created_tables = [op.table.name for op in plan_v2.ops if isinstance(op, pgm.CreateTable)]
+    created_tables = [op.table.name for op in plan_v2.ops if isinstance(op, pgdm.CreateTable)]
     assert created_tables == ["dormitory", "room"]
     assert "region" not in created_tables
 
     # CLI incremental render works automatically offline when --dir has committed migrations!
     app_mod = tmp_path / "offline_evol_app.py"
     app_mod.write_text(
-        "import pgdorm as pg\n"
-        "import pgdorm.migrate as pgm\n"
+        "import pgdorm as pgd\n"
+        "import pgdorm.migrate as pgdm\n"
         "from tests.test_support.dorm import Dormitory, Region, Room\n\n"
-        'APP = pgm.MigrationApp(pg.Registry(Region, Dormitory, Room), schemas=("core", "ops"), '
+        'APP = pgdm.MigrationApp(pgd.Registry(Region, Dormitory, Room), schemas=("core", "ops"), '
         f'schema="core", migrations_dir={str(mig_dir)!r})\n',
         encoding="utf-8",
     )
@@ -503,13 +505,13 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
     # Inline app.migrations auto-triggers offline render without --dir or DSN
     inline_mod = tmp_path / "inline_mig_app.py"
     inline_mod.write_text(
-        "import pgdorm as pg\n"
-        "import pgdorm.migrate as pgm\n"
+        "import pgdorm as pgd\n"
+        "import pgdorm.migrate as pgdm\n"
         "from tests.test_support.dorm import Region\n\n"
-        "_P = pgm.MigrationApp(pg.Registry(Region), schema='core').plan_offline("
+        "_P = pgdm.MigrationApp(pgd.Registry(Region), schema='core').plan_offline("
         "title='inline_init', from_empty=True)\n"
-        "_M = pgm.Migration(version=_P.version, title=_P.title, ops=_P.ops)\n"
-        "APP = pgm.MigrationApp(pg.Registry(Region), schema='core', migrations=(_M,))\n",
+        "_M = pgdm.Migration(version=_P.version, title=_P.title, ops=_P.ops)\n"
+        "APP = pgdm.MigrationApp(pgd.Registry(Region), schema='core', migrations=(_M,))\n",
         encoding="utf-8",
     )
     rc_inline, out_inline, err_inline = await _invoke(
@@ -527,83 +529,83 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
     assert "ops=()," in out_inline
 
     # plan_offline enforces closed-world FK boundary (Room in ops references Dormitory in core)
-    bad_scope_app = pgm.MigrationApp(
-        pg.Registry(Room), schemas=("ops",), schema="ops", migrations_dir=mig_dir
+    bad_scope_app = pgdm.MigrationApp(
+        pgd.Registry(Room), schemas=("ops",), schema="ops", migrations_dir=mig_dir
     )
-    with pytest.raises(pgm.MigrationError, match="Closed-world FK boundary violation"):
+    with pytest.raises(pgdm.MigrationError, match="Closed-world FK boundary violation"):
         bad_scope_app.plan_offline(title="bad_fk_boundary", from_empty=True)
 
 
 def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
-    rich_tbl = pgm.TableSnapshot(
+    rich_tbl = pgdm.TableSnapshot(
         name="audit_type",
         schema="vault",
         columns=(
-            pgm.ColumnSnapshot(
+            pgdm.ColumnSnapshot(
                 name="audit_type_id", pg_type="bigint", primary_key=True, identity=True
             ),
-            pgm.ColumnSnapshot(name="code", pg_type="character varying(16)"),
-            pgm.ColumnSnapshot(name="ext_ref", pg_type="text", nullable=True),
-            pgm.ColumnSnapshot(name="badge_code", pg_type="text", nullable=True),
-            pgm.ColumnSnapshot(name="ratio", pg_type="numeric(10,2)"),
-            pgm.ColumnSnapshot(name="tags", pg_type="text[]"),
-            pgm.ColumnSnapshot(name="payload", pg_type="jsonb", nullable=True),
-            pgm.ColumnSnapshot(name="payload_list", pg_type="jsonb[]", nullable=True),
-            pgm.ColumnSnapshot(name="raw_json", pg_type="json", nullable=True),
-            pgm.ColumnSnapshot(name="raw_json_list", pg_type="json[]", nullable=True),
-            pgm.ColumnSnapshot(name="span", pg_type="daterange", nullable=True),
-            pgm.ColumnSnapshot(name="vec", pg_type="vector(3)", nullable=True),
-            pgm.ColumnSnapshot(
+            pgdm.ColumnSnapshot(name="code", pg_type="character varying(16)"),
+            pgdm.ColumnSnapshot(name="ext_ref", pg_type="text", nullable=True),
+            pgdm.ColumnSnapshot(name="badge_code", pg_type="text", nullable=True),
+            pgdm.ColumnSnapshot(name="ratio", pg_type="numeric(10,2)"),
+            pgdm.ColumnSnapshot(name="tags", pg_type="text[]"),
+            pgdm.ColumnSnapshot(name="payload", pg_type="jsonb", nullable=True),
+            pgdm.ColumnSnapshot(name="payload_list", pg_type="jsonb[]", nullable=True),
+            pgdm.ColumnSnapshot(name="raw_json", pg_type="json", nullable=True),
+            pgdm.ColumnSnapshot(name="raw_json_list", pg_type="json[]", nullable=True),
+            pgdm.ColumnSnapshot(name="span", pg_type="daterange", nullable=True),
+            pgdm.ColumnSnapshot(name="vec", pg_type="vector(3)", nullable=True),
+            pgdm.ColumnSnapshot(
                 name="computed",
                 pg_type="integer",
                 generated_expr="1 + 1",
                 generated_stored=True,
                 server_managed=True,
             ),
-            pgm.ColumnSnapshot(name="created_at", pg_type="timestamptz", default_sql="now()"),
+            pgdm.ColumnSnapshot(name="created_at", pg_type="timestamptz", default_sql="now()"),
         ),
         primary_key_columns=("audit_type_id", "stale_pk_col"),
         unique_constraints=(
-            pgm.UniqueSnapshot(name="uq_audit_code", columns=("code",)),
-            pgm.UniqueSnapshot(name="uq_audit_code_dup", columns=("code",)),
-            pgm.UniqueSnapshot(
+            pgdm.UniqueSnapshot(name="uq_audit_code", columns=("code",)),
+            pgdm.UniqueSnapshot(name="uq_audit_code_dup", columns=("code",)),
+            pgdm.UniqueSnapshot(
                 name="uq_audit_ext_ref", columns=("ext_ref",), nulls_not_distinct=False
             ),
-            pgm.UniqueSnapshot(
+            pgdm.UniqueSnapshot(
                 name="uq_audit_badge", columns=("badge_code",), nulls_not_distinct=True
             ),
-            pgm.UniqueSnapshot(name="uq_stale_col", columns=("stale_col",)),
+            pgdm.UniqueSnapshot(name="uq_stale_col", columns=("stale_col",)),
         ),
         indexes=(
-            pgm.IndexSnapshot(name="ix_audit_code", columns=("code",)),
-            pgm.IndexSnapshot(name="ix_audit_code_hash", columns=("code",), using="hash"),
-            pgm.IndexSnapshot(name="ix_audit_code_uniq", columns=("code",), unique=True),
-            pgm.IndexSnapshot(
+            pgdm.IndexSnapshot(name="ix_audit_code", columns=("code",)),
+            pgdm.IndexSnapshot(name="ix_audit_code_hash", columns=("code",), using="hash"),
+            pgdm.IndexSnapshot(name="ix_audit_code_uniq", columns=("code",), unique=True),
+            pgdm.IndexSnapshot(
                 name="ix_audit_ext_ref_uniq",
                 columns=("ext_ref",),
                 unique=True,
                 where_sql="ext_ref IS NOT NULL",
                 nulls_not_distinct=False,
             ),
-            pgm.IndexSnapshot(
+            pgdm.IndexSnapshot(
                 name="ix_audit_ext_ref_uniq_pending",
                 columns=("ext_ref",),
                 unique=True,
                 where_sql="code <> ''",
                 nulls_not_distinct=False,
             ),
-            pgm.IndexSnapshot(
+            pgdm.IndexSnapshot(
                 name="ix_audit_badge_uniq",
                 columns=("badge_code",),
                 unique=True,
                 nulls_not_distinct=True,
             ),
-            pgm.IndexSnapshot(name="ix_audit_lower", columns=("expr_0",), exprs=("lower(code)",)),
+            pgdm.IndexSnapshot(name="ix_audit_lower", columns=("expr_0",), exprs=("lower(code)",)),
         ),
     )
-    snap = pgm.SchemaSnapshot(schema="vault", schemas=("vault",), tables={"audit_type": rich_tbl})
+    snap = pgdm.SchemaSnapshot(schema="vault", schemas=("vault",), tables={"audit_type": rich_tbl})
 
-    Hist = pgm.historical_table(rich_tbl)
+    Hist = pgdm.historical_table(rich_tbl)
     assert Hist.__pg_table__ == "audit_type"
     assert Hist.__pg_schema__ == "vault"
     assert Hist.__pg_pk_order__ == ("audit_type_id", "stale_pk_col")
@@ -611,7 +613,7 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
     assert set(Hist.__pg_columns__) == {c.name for c in rich_tbl.columns}
     assert Hist.__pg_columns__["computed"].server_managed is True
     payload_dec = Hist.__pg_columns__["payload"].type_decorator
-    assert isinstance(payload_dec, pg.TypeDecorator)
+    assert isinstance(payload_dec, pgd.TypeDecorator)
     assert payload_dec.process_result_value('{"a": [1, true, null, {"b": "x"}]}') == {
         "a": [1, True, None, {"b": "x"}]
     }
@@ -619,7 +621,7 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
     assert Hist.__pg_columns__["payload_list"].type_decorator is None
     assert Hist.__pg_columns__["raw_json"].pg_type == "json"
     raw_json_dec = Hist.__pg_columns__["raw_json"].type_decorator
-    assert isinstance(raw_json_dec, pg.TypeDecorator)
+    assert isinstance(raw_json_dec, pgd.TypeDecorator)
     assert raw_json_dec.impl == "json"
     assert Hist.__pg_columns__["raw_json_list"].pg_type == "json[]"
     assert Hist.__pg_columns__["raw_json_list"].type_decorator is None
@@ -639,7 +641,7 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
     }
 
     # SnapshotTables caches handles, supports Mapping protocol and from_migrations()
-    reg_tables = pgm.SnapshotTables(snap)
+    reg_tables = pgdm.SnapshotTables(snap)
     assert len(reg_tables) == 1
     assert list(reg_tables) == ["audit_type"]
     assert reg_tables.snapshot is snap
@@ -651,20 +653,20 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
         reg_tables.col("audit_type", "missing_col")
 
     # Typed query compilation works on reconstructed historical Table with zero raw SQL!
-    compiled_sql = pg.compile(pg.select(Hist).where(code_col == "A1")).sql
+    compiled_sql = pgd.compile(pgd.select(Hist).where(code_col == "A1")).sql
     assert "FROM vault.audit_type" in compiled_sql
 
-    m_rbac = pgm.Migration(
+    m_rbac = pgdm.Migration(
         version="20261202_000001",
         title="init_ws",
-        ops=pgm.diff_snapshots(
-            pgm.SchemaSnapshot(schema="workspace", tables={}),
-            pgm.snapshot_from_tables(
+        ops=pgdm.diff_snapshots(
+            pgdm.SchemaSnapshot(schema="workspace", tables={}),
+            pgdm.snapshot_from_tables(
                 Workspace, Member, Document, schema="workspace", roles=(APP_ROLE,)
             ),
         ),
     )
-    from_migs = pgm.SnapshotTables.from_migrations((m_rbac,), schema="workspace")
+    from_migs = pgdm.SnapshotTables.from_migrations((m_rbac,), schema="workspace")
     assert set(from_migs) == {"workspace", "member", "document"}
     DocHist = from_migs["document"]
     assert DocHist.__pg_table__ == "document"
@@ -672,41 +674,41 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
 
     # Validation errors
     with pytest.raises(ValueError, match="did not match"):
-        pgm.historical_table(rich_tbl, "other")
+        pgdm.historical_table(rich_tbl, "other")
     with pytest.raises(TypeError, match="TableSnapshot or SchemaSnapshot"):
-        pgm.historical_table("bad")  # ty: ignore[invalid-argument-type]
+        pgdm.historical_table("bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError, match="requires a table name"):
-        pgm.historical_table(snap)
+        pgdm.historical_table(snap)
     with pytest.raises(KeyError, match="not found"):
-        pgm.historical_table(snap, "missing")
+        pgdm.historical_table(snap, "missing")
     with pytest.raises(KeyError, match="not found"):
-        pgm.historical_table(snap, "other_schema.audit_type")
+        pgdm.historical_table(snap, "other_schema.audit_type")
 
     # Multi-schema lookup disambiguates same bare table name across schemas
-    t_pub = pgm.TableSnapshot(
+    t_pub = pgdm.TableSnapshot(
         name="event",
         schema="public",
         columns=(
-            pgm.ColumnSnapshot(name="event_id", pg_type="bigint", primary_key=True),
-            pgm.ColumnSnapshot(name="pub_col", pg_type="text"),
+            pgdm.ColumnSnapshot(name="event_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="pub_col", pg_type="text"),
         ),
         primary_key_columns=("event_id",),
     )
-    t_aud = pgm.TableSnapshot(
+    t_aud = pgdm.TableSnapshot(
         name="event",
         schema="audit",
         columns=(
-            pgm.ColumnSnapshot(name="event_id", pg_type="bigint", primary_key=True),
-            pgm.ColumnSnapshot(name="audit_col", pg_type="text"),
+            pgdm.ColumnSnapshot(name="event_id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="audit_col", pg_type="text"),
         ),
         primary_key_columns=("event_id",),
     )
-    ms_snap = pgm.SchemaSnapshot(
+    ms_snap = pgdm.SchemaSnapshot(
         schema="public",
         schemas=("audit", "public"),
         tables={"event": t_pub, "audit.event": t_aud},
     )
-    ms_tables = pgm.SnapshotTables(ms_snap)
+    ms_tables = pgdm.SnapshotTables(ms_snap)
     aud_cls = ms_tables.table("event", schema="audit")
     assert aud_cls.__pg_schema__ == "audit"
     assert "audit_col" in aud_cls.__pg_columns__
@@ -720,6 +722,6 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
     with pytest.raises(KeyError, match="does not match explicit schema"):
         ms_tables.table("audit.event", schema="public")
     with pytest.raises(ValueError, match="has no columns"):
-        pgm.historical_table(pgm.TableSnapshot(name="empty", columns=()))
+        pgdm.historical_table(pgdm.TableSnapshot(name="empty", columns=()))
     with pytest.raises(TypeError, match="expected a SchemaSnapshot"):
-        pgm.SnapshotTables("bad")  # ty: ignore[invalid-argument-type]
+        pgdm.SnapshotTables("bad")  # ty: ignore[invalid-argument-type]

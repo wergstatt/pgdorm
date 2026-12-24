@@ -6,16 +6,16 @@ import tracemalloc
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Region
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-async def _backend_activity(pool: pg.Pool, pid: int) -> tuple[str | None, str | None] | None:
-    act = pg.select_from_func(
-        pg.func("pg_stat_get_activity", pg.cast(pid, pg.Int4)),
+async def _backend_activity(pool: pgd.Pool, pid: int) -> tuple[str | None, str | None] | None:
+    act = pgd.select_from_func(
+        pgd.func("pg_stat_get_activity", pgd.cast(pid, pgd.Int4)),
         alias="act",
     )
     rows = await pool.all(
@@ -33,7 +33,7 @@ async def _backend_activity(pool: pg.Pool, pid: int) -> tuple[str | None, str | 
     )
 
 
-async def _wait_for_active_sleep(observer: pg.Pool, pid: int, *, timeout_s: float = 5.0) -> None:
+async def _wait_for_active_sleep(observer: pgd.Pool, pid: int, *, timeout_s: float = 5.0) -> None:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         info = await _backend_activity(observer, pid)
@@ -45,7 +45,7 @@ async def _wait_for_active_sleep(observer: pg.Pool, pid: int, *, timeout_s: floa
     )
 
 
-async def _wait_for_sleep_gone(observer: pg.Pool, pid: int, *, timeout_s: float = 5.0) -> float:
+async def _wait_for_sleep_gone(observer: pgd.Pool, pid: int, *, timeout_s: float = 5.0) -> float:
     start = time.monotonic()
     deadline = start + timeout_s
     while time.monotonic() < deadline:
@@ -60,10 +60,10 @@ async def _wait_for_sleep_gone(observer: pg.Pool, pid: int, *, timeout_s: float 
 async def test_cancel_request_terminates_backend_query_and_preserves_pool_health(
     dorm_db: TestDB,
 ) -> None:
-    pool = await pg.Pool.connect(dorm_db.dsn, max_size=1, pool_mode=pg.enums.PoolMode.DIRECT)
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1, pool_mode=pgd.enums.PoolMode.DIRECT)
     try:
-        pid = await pool.scalar(pg.select_expr(pg.func("pg_backend_pid", returns=int)))
-        slow_task = asyncio.create_task(pool.scalar(pg.select_expr(pg.func("pg_sleep", 10.0))))
+        pid = await pool.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
+        slow_task = asyncio.create_task(pool.scalar(pgd.select_expr(pgd.func("pg_sleep", 10.0))))
         await _wait_for_active_sleep(dorm_db, pid)
 
         slow_task.cancel()
@@ -74,7 +74,7 @@ async def test_cancel_request_terminates_backend_query_and_preserves_pool_health
         assert stop_elapsed < 5.0
 
         # Pool immediately recovers with a healthy connection and zero leaks.
-        assert await pool.scalar(pg.select_expr(pg.lit(42))) == 42
+        assert await pool.scalar(pgd.select_expr(pgd.lit(42))) == 42
         stats = pool.stats()
         assert stats.connections_in_use == 0
         assert stats.connections_idle <= stats.max_size
@@ -85,18 +85,18 @@ async def test_cancel_request_terminates_backend_query_and_preserves_pool_health
 @pytest.mark.pool_mode("direct")
 async def test_mid_pool_backend_termination_evicts_and_recovers(dorm_db: TestDB) -> None:
     pool_size = 3
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dorm_db.dsn,
         max_size=pool_size,
-        pool_mode=pg.enums.PoolMode.DIRECT,
-        config=pg.PoolConfig(test_before_acquire=True),
+        pool_mode=pgd.enums.PoolMode.DIRECT,
+        config=pgd.PoolConfig(test_before_acquire=True),
     )
     try:
         barrier = asyncio.Barrier(pool_size)
 
         async def _grab_pid() -> int:
             async with pool.transaction() as tx:
-                pid = await tx.scalar(pg.select_expr(pg.func("pg_backend_pid", returns=int)))
+                pid = await tx.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
                 await barrier.wait()
                 return pid
 
@@ -107,7 +107,9 @@ async def test_mid_pool_backend_termination_evicts_and_recovers(dorm_db: TestDB)
         # Terminate every pooled backend session externally via pg_terminate_backend.
         for pid in killed_pids:
             terminated = await dorm_db.scalar(
-                pg.select_expr(pg.func("pg_terminate_backend", pg.cast(pid, pg.Int4), returns=bool))
+                pgd.select_expr(
+                    pgd.func("pg_terminate_backend", pgd.cast(pid, pgd.Int4), returns=bool)
+                )
             )
             assert terminated is True
 
@@ -117,9 +119,9 @@ async def test_mid_pool_backend_termination_evicts_and_recovers(dorm_db: TestDB)
         # Pool evicts dead sockets and serves concurrent queries cleanly on fresh backends.
         async def _post_recovery_tx(idx: int) -> int:
             async with pool.transaction() as tx:
-                val = await tx.scalar(pg.select_expr(pg.lit(idx)))
+                val = await tx.scalar(pgd.select_expr(pgd.lit(idx)))
                 assert val == idx
-                return await tx.scalar(pg.select_expr(pg.func("pg_backend_pid", returns=int)))
+                return await tx.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
 
         new_pids = set(await asyncio.gather(*(_post_recovery_tx(i) for i in range(pool_size * 2))))
         assert new_pids.isdisjoint(killed_pids)
@@ -130,15 +132,17 @@ async def test_mid_pool_backend_termination_evicts_and_recovers(dorm_db: TestDB)
         await pool.close()
 
     # Also verify recovery when test_before_acquire=False (lazy eviction on dead socket).
-    lazy_pool = await pg.Pool.connect(
+    lazy_pool = await pgd.Pool.connect(
         dorm_db.dsn,
         max_size=1,
-        pool_mode=pg.enums.PoolMode.DIRECT,
+        pool_mode=pgd.enums.PoolMode.DIRECT,
     )
     try:
-        old_pid = await lazy_pool.scalar(pg.select_expr(pg.func("pg_backend_pid", returns=int)))
+        old_pid = await lazy_pool.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
         await dorm_db.scalar(
-            pg.select_expr(pg.func("pg_terminate_backend", pg.cast(old_pid, pg.Int4), returns=bool))
+            pgd.select_expr(
+                pgd.func("pg_terminate_backend", pgd.cast(old_pid, pgd.Int4), returns=bool)
+            )
         )
         await asyncio.sleep(0.05)
 
@@ -147,10 +151,10 @@ async def test_mid_pool_backend_termination_evicts_and_recovers(dorm_db: TestDB)
         for _ in range(2):
             try:
                 recovered_pid = await lazy_pool.scalar(
-                    pg.select_expr(pg.func("pg_backend_pid", returns=int))
+                    pgd.select_expr(pgd.func("pg_backend_pid", returns=int))
                 )
                 break
-            except pg.PostgresError, RuntimeError:
+            except pgd.PostgresError, RuntimeError:
                 continue
         assert recovered_pid is not None
         assert recovered_pid != old_pid
@@ -169,15 +173,15 @@ async def test_bounded_concurrent_soak_memory_pool_and_prepared_cache(dorm_db: T
     codes = [f"SOAK-{i:02d}" for i in range(concurrency)]
     await dorm_db.insert_many([Region(code=c, name=f"init-{i}") for i, c in enumerate(codes)])
 
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dorm_db.dsn,
         max_size=pool_size,
-        pool_mode=pg.enums.PoolMode.DIRECT,
-        config=pg.PoolConfig(max_queries=max_queries_per_conn),
+        pool_mode=pgd.enums.PoolMode.DIRECT,
+        config=pgd.PoolConfig(max_queries=max_queries_per_conn),
     )
     was_tracing = tracemalloc.is_tracing()
     try:
-        sel_region = pg.prepare(pg.select(Region).where(Region.code == pg.param("code", str)))
+        sel_region = pgd.prepare(pgd.select(Region).where(Region.code == pgd.param("code", str)))
 
         async def _run_batch(worker_id: int, iterations: int, *, offset: int) -> None:
             code = codes[worker_id]
@@ -186,7 +190,7 @@ async def test_bounded_concurrent_soak_memory_pool_and_prepared_cache(dorm_db: T
                     row = await tx.one(sel_region.bind(code=code))
                     assert row.code == code
                     updated = await tx.one(
-                        pg.update(Region)
+                        pgd.update(Region)
                         .set(name=f"w{worker_id}-{offset + step}")
                         .where(Region.code == code)
                         .returning(Region.region_id, Region.name)
@@ -224,7 +228,7 @@ async def test_bounded_concurrent_soak_memory_pool_and_prepared_cache(dorm_db: T
         assert stats.prepared_hits >= total_txs * 2 - stats.connections_opened * 4
         assert stats.prepared_misses <= total_txs * 2 + stats.connections_opened * 8
         # Verify server-side per-connection prepared statement cache stays tiny & bounded.
-        prep_srf = pg.select_from_func(pg.func("pg_prepared_statement"), alias="ps")
+        prep_srf = pgd.select_from_func(pgd.func("pg_prepared_statement"), alias="ps")
         prepared_names = await pool.all(prep_srf.columns(prep_srf.col("name", str)))
         assert len(prepared_names) <= 8
         assert heap_growth < 8 * 1024 * 1024, (

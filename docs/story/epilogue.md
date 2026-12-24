@@ -13,10 +13,10 @@
 
 Seventeen chapters ago, Maya was handed a crashed spreadsheet and ninety seconds before Jumbo checked in. Look at everything you and Maya built across four acts on **PostgreSQL** and **pgdorm**:
 
-- **Act I (The First Night):** Typed tables across explicit `core` and `desk` schemas, `RETURNING`, `pg.UNSET` partial updates, PostgreSQL `RETURNING OLD/NEW`, `UNNEST` bulk inserts, `= ANY($1)`, `TypeTable` lookups, `TypeDecorator` codecs, `uuidv7()`, virtual generated columns, and partial indexes.
+- **Act I (The First Night):** Typed tables across explicit `core` and `desk` schemas, `RETURNING`, `pgd.UNSET` partial updates, PostgreSQL `RETURNING OLD/NEW`, `UNNEST` bulk inserts, `= ANY($1)`, `TypeTable` lookups, `TypeDecorator` codecs, `uuidv7()`, virtual generated columns, and partial indexes.
 - **Act II (Relational Modeling, Concurrency & Queues):** Symmetric `JOIN … USING`, `JoinLintError`, 1-RTT `Select.include()`, PostgreSQL `WITHOUT OVERLAPS` temporal unique constraints, STI inheritance without string discriminators, 1:1 fixture composition, savepoints, advisory locks, `FOR UPDATE SKIP LOCKED`, and transactional `LISTEN/NOTIFY`.
-- **Act III (High-Throughput Wire, Queries & Analytics):** Row-value keyset pagination with `EXPLAIN` assertions, `Select.include()` JSONB nesting, 1-RTT pipelines with `pg.currval()`, compile-once `pg.prepare()`, `ReadPool`, server-side portal streaming, `ROLLUP` / `FILTER` / window CTE analytics, typed `WITH RECURSIVE` (`SEARCH` / `CYCLE`) trees, `pg_temp` staging fused with `MERGE … RETURNING`, PgBouncer-safe Row-Level Security via `local_settings=`, and monthly range partitioning with proven pruning.
-- **Act IV (Web APIs, Telemetry & Online Evolution):** FastAPI routes derived straight from tables (`pg.Create[T]`, `pg.Patch[T]`, `pool.json()`, telemetry) and lock-safe online schema evolution (`CONCURRENTLY`, `NOT VALID` / `VALIDATE`).
+- **Act III (High-Throughput Wire, Queries & Analytics):** Row-value keyset pagination with `EXPLAIN` assertions, `Select.include()` JSONB nesting, 1-RTT pipelines with `pgd.currval()`, compile-once `pgd.prepare()`, `ReadPool`, server-side portal streaming, `ROLLUP` / `FILTER` / window CTE analytics, typed `WITH RECURSIVE` (`SEARCH` / `CYCLE`) trees, `pg_temp` staging fused with `MERGE … RETURNING`, PgBouncer-safe Row-Level Security via `local_settings=`, and monthly range partitioning with proven pruning.
+- **Act IV (Web APIs, Telemetry & Online Evolution):** FastAPI routes derived straight from tables (`pgd.Create[T]`, `pgd.Patch[T]`, `pool.json()`, telemetry) and lock-safe online schema evolution (`CONCURRENTLY`, `NOT VALID` / `VALIDATE`).
 
 ## Where to go next
 

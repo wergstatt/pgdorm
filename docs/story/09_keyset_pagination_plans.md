@@ -34,14 +34,14 @@ A growing guest directory exposes two silent performance killers: `OFFSET` pagin
 
 ![OFFSET scanning and discarding rows linearly versus keyset pagination jumping directly into the B-tree index](../assets/art/diagrams/keyset.svg)
 
-In [`examples/schema/__init__.py`](../../examples/schema/__init__.py), `Guest` declares a composite index matching the sort order: `pg.Index("last_name", "guest_id")` (named deterministically via `ix_<8-char-hash>`). Adding `guest_id` as a tie-breaker guarantees a strict total order even when two elephants share a last name (like Pip and Dumbo Kinabatangan).
+In [`examples/schema/__init__.py`](../../examples/schema/__init__.py), `Guest` declares a composite index matching the sort order: `pgd.Index("last_name", "guest_id")` (named deterministically via `ix_<8-char-hash>`). Adding `guest_id` as a tie-breaker guarantees a strict total order even when two elephants share a last name (like Pip and Dumbo Kinabatangan).
 
 <!-- dorm:code keyset_pagination_plans#paginate_guest_directory -->
 ```python title="examples/keyset_pagination_plans.py · paginate_guest_directory" hl_lines="7 20 29 39 48 49 50"
-async def paginate_guest_directory(pool: pg.Pool) -> None:
+async def paginate_guest_directory(pool: pgd.Pool) -> None:
     # Page 1: deterministic tie-breaker on `(last_name, guest_id)` matches the composite index.
     page1 = await pool.all(
-        pg.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc()).limit(2)
+        pgd.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc()).limit(2)
     )
     print("page 1:", [g.full_name for g in page1])
     # => page 1: ['Ada Amboseli', 'Babar Celesteville']
@@ -49,7 +49,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     # Page 2+: `.seek_after(...)` compiles to a sound B-tree keyset predicate matching `.order_by()`
     # and stays O(log N) at page 10,000 with zero skipped/duplicated rows mid-scroll.
     page2_q = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .seek_after(page1[-1].last_name, page1[-1].guest_id)
         .limit(2)
@@ -60,7 +60,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     # => page 2: ['Jumbo Kalahari', 'Pip Kinabatangan']
 
     page3 = await pool.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .seek_after(page2[-1].last_name, page2[-1].guest_id)
         .limit(2)
@@ -70,7 +70,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
 
     # Bounded UI jumps can still use explicit OFFSET with a documented reason.
     offset_page = await pool.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .limit(2)
         .offset(2, reason="small bounded admin preview")
@@ -81,7 +81,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     dir_idx = next(
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
-    plan = await pool.explain(page2_q, pg.ExplainOptions(disable_seqscan=True))
+    plan = await pool.explain(page2_q, pgd.ExplainOptions(disable_seqscan=True))
     plan.assert_no_seq_scan()
     plan.assert_uses_index(dir_idx)
     print(plan.format_structure())
@@ -105,10 +105,10 @@ When an API endpoint wants a dormitory alongside an ordered typed list of its ro
 
 <!-- dorm:code keyset_pagination_plans#nested_rooms_with_include -->
 ```python title="examples/keyset_pagination_plans.py · nested_rooms_with_include" hl_lines="13"
-async def nested_rooms_with_include(pool: pg.Pool) -> None:
+async def nested_rooms_with_include(pool: pgd.Pool) -> None:
     # Select.include() hydrates nested 1:N child collections in 1 RTT without Cartesian row bloat.
     q_inc = (
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .include(Room, alias="rooms", order_by=Room.number.asc())
         .where(Dormitory.code == "LIS")
         .into(DormWithRooms)
@@ -129,7 +129,7 @@ async def nested_rooms_with_include(pool: pg.Pool) -> None:
 > [!TIP]
 > **🦛 Otis's basement: why `ExplainOptions(disable_seqscan=True)` in `explain()`?**
 >
-> On a tiny 6-row test table, PostgreSQL's cost planner rightly decides a sequential scan of one 8 KB heap page is cheaper than touching an index page plus a heap page. Passing `pg.ExplainOptions(disable_seqscan=True)` (the default) runs `SET LOCAL enable_seqscan = off` inside a rolled-back `EXPLAIN` transaction so you verify that your index is **structurally usable** (matching columns, operator class, and predicate) without needing to seed a million rows in every unit test.
+> On a tiny 6-row test table, PostgreSQL's cost planner rightly decides a sequential scan of one 8 KB heap page is cheaper than touching an index page plus a heap page. Passing `pgd.ExplainOptions(disable_seqscan=True)` (the default) runs `SET LOCAL enable_seqscan = off` inside a rolled-back `EXPLAIN` transaction so you verify that your index is **structurally usable** (matching columns, operator class, and predicate) without needing to seed a million rows in every unit test.
 
 ## What PostgreSQL actually received
 

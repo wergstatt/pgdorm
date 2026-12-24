@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._plan as pgm_plan
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.integration.migrations.schema import Account, Order, OrderStatusType
@@ -15,7 +15,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 async def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
-    code = await pgm.run_cli(list(args))
+    code = await pgdm.run_cli(list(args))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -55,7 +55,7 @@ async def test_cli_end_to_end(
     # 2. Render tamper-sealed Python migrations (stdout and --out-dir)
     rc, out, err = await _invoke(capsys, "migration", "render", "--title", "cli_init", *common)
     assert rc == 0, err
-    assert "_CLI_INIT = pgm.Migration(" in out
+    assert "_CLI_INIT = pgdm.Migration(" in out
     assert 'title="cli_init"' in out
     assert "after_snapshot_hash=" in out
 
@@ -114,25 +114,25 @@ async def test_cli_end_to_end(
     assert "in sync" in out
 
     # 5. Out-of-band DDL + unvalidated CHECK -> `drift` exits 2 (DRIFTED), `sync` blocked (BLOCKED)
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.AddColumn(
+        pgdm.AddColumn(
             table="account",
-            column=pgm.ColumnSnapshot(name="cli_rogue", pg_type="text", nullable=True),
+            column=pgdm.ColumnSnapshot(name="cli_rogue", pg_type="text", nullable=True),
         ),
     )
-    unval_plan = pgm.compile_plan(
+    unval_plan = pgdm.compile_plan(
         (
-            pgm.AddCheck(
+            pgdm.AddCheck(
                 table="account",
-                check=pgm.CheckSnapshot(name="chk_cli_unval", expr_sql="length(email) > 0"),
+                check=pgdm.CheckSnapshot(name="chk_cli_unval", expr_sql="length(email) > 0"),
             ),
         ),
         title="tmp",
         schema=pg_db.schema,
         online=True,
     )
-    await pgm.execute_step(pg_db, unval_plan.steps[0])
+    await pgdm.execute_step(pg_db, unval_plan.steps[0])
     rc, out, err = await _invoke(capsys, "drift", *common, "--json")
     assert rc == 2
     assert json.loads(out)["in_sync"] is False
@@ -175,9 +175,9 @@ async def test_cli_baseline_upgrade_and_config_guards(
 
     # Invalid app targets fail loudly
     with pytest.raises(ValueError, match=r"module\.path:attr"):
-        await pgm.run_cli(["status", "--app", "not_a_target", "--dsn", pg_db.dsn])
+        await pgdm.run_cli(["status", "--app", "not_a_target", "--dsn", pg_db.dsn])
     with pytest.raises(TypeError, match="MigrationApp"):
-        await pgm.run_cli(
+        await pgdm.run_cli(
             ["status", "--app", "tests.integration.migrations.schema:Account", "--dsn", pg_db.dsn]
         )
 
@@ -239,14 +239,14 @@ async def test_cli_baseline_upgrade_and_config_guards(
     base_schema = f"{pg_db.schema}_cli_base"
     base_app_file = tmp_path / "base_only_app.py"
     base_app_file.write_text(
-        "import pgdorm.migrate as pgm\n"
+        "import pgdorm.migrate as pgdm\n"
         "from tests.integration.migrations.schema import CLI_MIGRATION_APP\n"
-        f"APP = pgm.MigrationApp(schemas=({base_schema!r},), "
+        f"APP = pgdm.MigrationApp(schemas=({base_schema!r},), "
         "migrations=CLI_MIGRATION_APP.migrations)\n",
         encoding="utf-8",
     )
     sys.path.insert(0, str(tmp_path))
-    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=base_schema, if_not_exists=True))
+    await pgdm.apply_ddl(pg_db, pgdm.CreateSchema(schema=base_schema, if_not_exists=True))
     try:
         rc, out, err = await _invoke(
             capsys,
@@ -270,7 +270,9 @@ async def test_cli_baseline_upgrade_and_config_guards(
     finally:
         sys.path.remove(str(tmp_path))
         sys.modules.pop("base_only_app", None)
-        await pgm.apply_ddl(pg_db, pgm.DropSchema(schema=base_schema, if_exists=True, cascade=True))
+        await pgdm.apply_ddl(
+            pg_db, pgdm.DropSchema(schema=base_schema, if_exists=True, cascade=True)
+        )
 
 
 async def test_cli_non_table_pgdorm_config_ignored(
@@ -315,7 +317,8 @@ async def test_cli_sync_reports_2bp01_error_diagnostics(
     )
     app_file = tmp_path / "sync_err_app.py"
     app_file.write_text(
-        f"import pgdorm.migrate as pgm\nAPP = pgm.MigrationApp(schemas=({schema!r},), tables=())\n",
+        f"import pgdorm.migrate as pgdm\n"
+        f"APP = pgdm.MigrationApp(schemas=({schema!r},), tables=())\n",
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))

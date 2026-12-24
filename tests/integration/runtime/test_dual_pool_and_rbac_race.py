@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import CheckStatus, IsolationLevel, JsonMode
 from pgdorm.runtime import DoctorCheck, DualPool, ExplainOptions, RetryPolicy, TxOptions
 from pgdorm.testing import (
@@ -58,7 +58,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
     direct_dsn = (
         f"{pg_info.admin_dsn.rsplit('/', 1)[0]}/{db_name}" if pg_info.admin_dsn else dorm_db.dsn
     )
-    tx_cfg = pg.PoolConfig(
+    tx_cfg = pgd.PoolConfig(
         acquire_timeout=timedelta(seconds=10),
         max_lifetime=timedelta(minutes=5),
         idle_timeout=timedelta(minutes=1),
@@ -84,7 +84,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         )
 
         # Compile & query/shortcut writes + reads through DualPool directly
-        compiled = dual.compile(pg.select(Guest))
+        compiled = dual.compile(pgd.select(Guest))
         assert "desk.guest" in compiled.sql
 
         dorm = await dual.insert(build(Dormitory, code="DUAL-1"))
@@ -115,17 +115,17 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         assert await dual.exists(Guest, g_view.guest_id) is True
         assert await dual.exists(Guest.email, "dual-1@savanna.org") is True
         assert await dual.exists(Guest.email, "missing@savanna.org") is False
-        assert await dual.exists(pg.select(Guest).where(Guest.peanut_points >= 20)) is True
+        assert await dual.exists(pgd.select(Guest).where(Guest.peanut_points >= 20)) is True
 
         assert (
             await dual.scalar_or_none(
-                pg.select(Guest).columns(Guest.email).where(Guest.guest_id == g_view.guest_id)
+                pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == g_view.guest_id)
             )
             == "dual-1@savanna.org"
         )
         assert (
             await dual.scalar_or_none(
-                pg.select(Guest).columns(Guest.email).where(Guest.guest_id == -999)
+                pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == -999)
             )
             is None
         )
@@ -133,42 +133,42 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         streamed = [
             row.email
             async for batch in dual.stream(
-                pg.select(Guest).order_by(Guest.guest_id.asc()), batch_size=1
+                pgd.select(Guest).order_by(Guest.guest_id.asc()), batch_size=1
             )
             for row in batch
         ]
         assert streamed == ["dual-1@savanna.org", "dual-2@savanna.org"]
 
         arr_json = json.loads(
-            await dual.json(pg.select(Guest).order_by(Guest.guest_id.asc()), mode=JsonMode.CLIENT)
+            await dual.json(pgd.select(Guest).order_by(Guest.guest_id.asc()), mode=JsonMode.CLIENT)
         )
         assert len(arr_json) == 2
         one_json = json.loads(
-            await dual.json_one(pg.select(Guest).where(Guest.guest_id == g_view.guest_id))
+            await dual.json_one(pgd.select(Guest).where(Guest.guest_id == g_view.guest_id))
         )
         assert one_json["email"] == "dual-1@savanna.org"
-        assert await dual.json_one_or_none(pg.select(Guest).where(Guest.guest_id == -999)) is None
+        assert await dual.json_one_or_none(pgd.select(Guest).where(Guest.guest_id == -999)) is None
 
         # update (PK, by=, instance) + update_versioned (hit & miss for 100% SQL coverage)
-        upd_pk = await dual.update(g_view.guest_id, pg.Patch(Guest, peanut_points=15))
+        upd_pk = await dual.update(g_view.guest_id, pgd.Patch(Guest, peanut_points=15))
         assert upd_pk.peanut_points == 15
-        with pytest.raises(pg.NoResultError):
-            await dual.update(-999, pg.Patch(Guest, peanut_points=15))
+        with pytest.raises(pgd.NoResultError):
+            await dual.update(-999, pgd.Patch(Guest, peanut_points=15))
         upd_by = await dual.update(
             "dual-1@savanna.org",
-            pg.Patch(Guest, peanut_points=25),
+            pgd.Patch(Guest, peanut_points=25),
             by=Guest.email,
             into=_GuestView,
         )
         assert upd_by.peanut_points == 25
-        with pytest.raises(pg.NoResultError):
+        with pytest.raises(pgd.NoResultError):
             await dual.update(
                 "missing@savanna.org",
-                pg.Patch(Guest, peanut_points=25),
+                pgd.Patch(Guest, peanut_points=25),
                 by=Guest.email,
                 into=_GuestView,
             )
-        upd_inst = await dual.update(upd_pk, pg.Patch(Guest, peanut_points=30))
+        upd_inst = await dual.update(upd_pk, pgd.Patch(Guest, peanut_points=30))
         assert upd_inst.peanut_points == 30
 
         temp_g = await dual.insert(build(Guest, email="dual-del@savanna.org"))
@@ -176,11 +176,11 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         assert await dual.delete(temp_g) is False
 
         note = await dual.insert(FrontDeskNote(dormitory_id=dorm.dormitory_id, message="v1"))
-        note_v2 = await dual.update_versioned(note, pg.Patch(FrontDeskNote, message="v2"))
+        note_v2 = await dual.update_versioned(note, pgd.Patch(FrontDeskNote, message="v2"))
         assert note_v2.message == "v2"
-        with pytest.raises(pg.OptimisticLockError):
-            await dual.update_versioned(note, pg.Patch(FrontDeskNote, message="stale"))
-        with pytest.raises(pg.OptimisticLockError):
+        with pytest.raises(pgd.OptimisticLockError):
+            await dual.update_versioned(note, pgd.Patch(FrontDeskNote, message="stale"))
+        with pytest.raises(pgd.OptimisticLockError):
             await dual.delete_versioned(note)
         await dual.delete_versioned(note_v2)
 
@@ -189,19 +189,19 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         assert await ro.exists(Guest, g_view.guest_id) is True
 
         plan = await dual.explain(
-            pg.select(Guest).where(Guest.email == "dual-1@savanna.org"),
+            pgd.select(Guest).where(Guest.email == "dual-1@savanna.org"),
             ExplainOptions(disable_seqscan=True),
         )
         assert plan.root.node_type
 
         async with dual.trace() as tr:
-            assert await dual.one(pg.select_expr(pg.lit(1))) == (1,)
-            assert await dual.direct.one(pg.select_expr(pg.lit(2))) == (2,)
+            assert await dual.one(pgd.select_expr(pgd.lit(1))) == (1,)
+            assert await dual.direct.one(pgd.select_expr(pgd.lit(2))) == (2,)
             await dual.simulate_scale(Guest, relpages=1, reltuples=10.0)
         assert tr.rtts == 3
 
         assert_matches(
-            await pg.doctor(dual),
+            await pgd.doctor(dual),
             ok=is_(True),
             recommended_connect_snippet=contains("DualPool.connect"),
             checks=contains(
@@ -209,7 +209,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
             ),
         )
         assert_matches(
-            await pg.doctor(dual, write_probe=True),
+            await pgd.doctor(dual, write_probe=True),
             ok=is_(True),
             checks=contains(instance_of(DoctorCheck, name="temp_staging_and_returning")),
         )
@@ -217,10 +217,10 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         async with dual.read_transaction(
             TxOptions(isolation=IsolationLevel.SERIALIZABLE, deferrable=True)
         ) as rtx:
-            assert await rtx.scalar(pg.select(Guest).columns(pg.count())) == 2
+            assert await rtx.scalar(pgd.select(Guest).columns(pgd.count())) == 2
 
         retried = await dual.retry_transaction(
-            lambda tx: tx.scalar(pg.select(Guest).columns(pg.count())),
+            lambda tx: tx.scalar(pgd.select(Guest).columns(pgd.count())),
             retry=RetryPolicy(
                 max_attempts=2,
                 base_delay=timedelta(milliseconds=10),
@@ -251,13 +251,13 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         await dual.drop_all(AnalyticsMetric)
         await dual.drop_schema("analytics", cascade=True)
 
-        b1 = pg.PartitionBounds.range(
+        b1 = pgd.PartitionBounds.range(
             datetime(2028, 1, 1, tzinfo=UTC), datetime(2028, 2, 1, tzinfo=UTC)
         )
-        b2 = pg.PartitionBounds.range(
+        b2 = pgd.PartitionBounds.range(
             datetime(2028, 2, 1, tzinfo=UTC), datetime(2028, 3, 1, tzinfo=UTC)
         )
-        b3 = pg.PartitionBounds.range(
+        b3 = pgd.PartitionBounds.range(
             datetime(2028, 3, 1, tzinfo=UTC), datetime(2028, 4, 1, tzinfo=UTC)
         )
         p1 = f"door_event_dual_{uuid.uuid4().hex[:6]}_1"
@@ -276,9 +276,9 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
 
         # copy_in(temp=OnCommit.DROP) must fail fast outside Transaction on Pool/DualPool/ScopedPool
         stage_row = build(StageGuestFeed, email="tmp@savanna.org", species_type_id=Species.SAVANNA)
-        with pytest.raises(pg.QueryBuildError, match=r"pool\.transaction"):
+        with pytest.raises(pgd.QueryBuildError, match=r"pool\.transaction"):
             await dorm_db.copy_in(StageGuestFeed, [stage_row])
-        with pytest.raises(pg.QueryBuildError, match=r"pool\.transaction"):
+        with pytest.raises(pgd.QueryBuildError, match=r"pool\.transaction"):
             await dual.copy_in(StageGuestFeed, [stage_row])
 
         # Live untraced query in a fresh subprocess must NOT eagerly load _trace.
@@ -307,9 +307,9 @@ async def test_concurrent_create_all_tolerates_cluster_role_creation_race(
 ) -> None:
     """Concurrent workers bootstrapping the same pg.Role never fail with 23505 or 42710."""
     suffix = uuid.uuid4().hex[:10]
-    role_a = pg.Role(f"race_role_a_{suffix}")
-    role_b = pg.Role(f"race_role_b_{suffix}")
-    race_tables: tuple[type[pg.Table], ...] = (
+    role_a = pgd.Role(f"race_role_a_{suffix}")
+    role_b = pgd.Role(f"race_role_b_{suffix}")
+    race_tables: tuple[type[pgd.Table], ...] = (
         Region,
         AnalyticsMetric,
         SameNameA.SharedRow,
@@ -318,17 +318,17 @@ async def test_concurrent_create_all_tolerates_cluster_role_creation_race(
         ExternalOrderMirror,
     )
     schemas = [tbl.__pg_schema__ or "public" for tbl in race_tables]
-    registries: list[pg.Registry] = []
+    registries: list[pgd.Registry] = []
     for tbl, sch in zip(race_tables, schemas, strict=True):
-        r_a = pg.Role(role_a.name).grant(pg.Grant.tables(sch))
-        r_b = pg.Role(role_b.name).grant(pg.Grant.tables(sch))
-        registries.append(pg.Registry(tbl, roles=(r_a, r_b)))
+        r_a = pgd.Role(role_a.name).grant(pgd.Grant.tables(sch))
+        r_b = pgd.Role(role_b.name).grant(pgd.Grant.tables(sch))
+        registries.append(pgd.Registry(tbl, roles=(r_a, r_b)))
 
-    rls_role = pg.Role(f"race_rls_role_{suffix}").grant(pg.Grant.tables("workspace"))
-    rls_reg = pg.Registry(Workspace, roles=(rls_role,))
+    rls_role = pgd.Role(f"race_rls_role_{suffix}").grant(pgd.Grant.tables("workspace"))
+    rls_reg = pgd.Registry(Workspace, roles=(rls_role,))
     await pg_db.create_schema("workspace")
 
-    pools = [await pg.Pool.connect(pg_db.dsn, max_size=2) for _ in registries]
+    pools = [await pgd.Pool.connect(pg_db.dsn, max_size=2) for _ in registries]
     try:
         # Fire all 6 create_all() calls simultaneously against the same cluster!
         results = await asyncio.gather(
@@ -349,4 +349,4 @@ async def test_concurrent_create_all_tolerates_cluster_role_creation_race(
         for sch in (*schemas, "workspace"):
             await pg_db.drop_schema(sch, if_exists=True, cascade=True)
         # Clean up cluster-global test roles cleanly via direct DDL
-        await pg_db.execute(pg.select_expr(pg.lit(1)))
+        await pg_db.execute(pgd.select_expr(pgd.lit(1)))

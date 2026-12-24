@@ -4,7 +4,7 @@
 
 ## 1. One database, on purpose
 
-`pgdorm` targets modern PostgreSQL only ([requirements](first-shift.md#requirements)). That buys modern features on day one with zero dialect translation overhead: `WITHOUT OVERLAPS` temporal constraints, `MERGE … RETURNING OLD/NEW`, `uuidv7()`, virtual generated columns, `NULLS NOT DISTINCT`, covering `INCLUDE` indexes, ICU collations (`pg.Collate`), capability-gated `REPACK (CONCURRENTLY)`, and `UNNEST WITH ORDINALITY`. It also costs portability: if you need SQLite or MySQL, stop here.
+`pgdorm` targets modern PostgreSQL only ([requirements](first-shift.md#requirements)). That buys modern features on day one with zero dialect translation overhead: `WITHOUT OVERLAPS` temporal constraints, `MERGE … RETURNING OLD/NEW`, `uuidv7()`, virtual generated columns, `NULLS NOT DISTINCT`, covering `INCLUDE` indexes, ICU collations (`pgd.Collate`), capability-gated `REPACK (CONCURRENTLY)`, and `UNNEST WITH ORDINALITY`. It also costs portability: if you need SQLite or MySQL, stop here.
 
 - See it: [Ch. 6 · No Double Bookings](../story/06_temporal_bookings.md), [Ch. 13 · The Nightly Feed](../story/13_staging_and_merge_import.md).
 
@@ -16,7 +16,7 @@ Membership filters always emit `= ANY($1)` and bulk inserts always emit `UNNEST(
 
 ## 3. Zero raw SQL, and SQL you can read
 
-There is no `execute_raw` or `pg.raw(...)`. Queries, DDL, catalog introspection, and migrations are typed Python, compiled by Rust into deterministic, clause-per-line SQL.
+There is no `execute_raw` or `pgd.raw(...)`. Queries, DDL, catalog introspection, and migrations are typed Python, compiled by Rust into deterministic, clause-per-line SQL.
 
 - See it: [Field Note 6 · Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md).
 
@@ -26,9 +26,9 @@ There is no `execute_raw` or `pg.raw(...)`. Queries, DDL, catalog introspection,
 
 - **Structural SQL AST branch coverage (`pytest --pgdorm-sql-cov`)**: computes a deterministic, `NOT NULL`-pruned branch catalog and probes every SQL branch directly in PostgreSQL — impossible in raw-SQL or string-templated ORMs — pinpointing missed SQL arms to exact Python callsites for both CI gates and agentic coding loops.
 - **1-RTT wire budgets (`pool.trace()`)**: asserts exact network round trips (`tr.rtts == 1`) and constant prepared-statement shapes in CI, without probe interference.
-- **Compile-time & live index proofs (`JoinLintError` + `pool.explain()`)**: rejects unindexed joins before anything hits the wire and asserts PostgreSQL uses your index under `pg.ExplainOptions(disable_seqscan=True)`.
+- **Compile-time & live index proofs (`JoinLintError` + `pool.explain()`)**: rejects unindexed joins before anything hits the wire and asserts PostgreSQL uses your index under `pgd.ExplainOptions(disable_seqscan=True)`.
 - **Zero-mock live wire & probe transcripts (`__wire__/` & `__probes__/`)**: executes every tutorial chapter against live PostgreSQL and diffs outputs, wire SQL, and coverage probes on every build.
-- **Zero-lock `pg_temp` resets (`pg.truncate()`)**: resets ephemeral staging and graph-algorithm working tables cleanly while refusing permanent tables at compile time.
+- **Zero-lock `pg_temp` resets (`pgd.truncate()`)**: resets ephemeral staging and graph-algorithm working tables cleanly while refusing permanent tables at compile time.
 
 - See it: [SQL Branch Coverage Guide](sql-branch-coverage.md), [Ch. 20 · Testing Your App](../story/20_testing_your_app.md).
 
@@ -36,7 +36,7 @@ There is no `execute_raw` or `pg.raw(...)`. Queries, DDL, catalog introspection,
 
 Schema and query rules are enforced before anything hits the wire:
 
-- explicit `schema="..."` on every `pg.Table` and `pg.TypeTable`;
+- explicit `schema="..."` on every `pgd.Table` and `pgd.TypeTable`;
 - explicit `on_delete` on every foreign key and `NULLS [NOT] DISTINCT` on nullable uniques;
 - `<table_name>_id` primary keys and `IMMUTABLE` volatility checks on generated/index expressions;
 - unindexed joins (`JoinLintError`) and full-table `UPDATE`/`DELETE` (`UnsafeDmlError`) refused until you opt in.
@@ -55,10 +55,10 @@ Versioned migrations are planned from your models, checked for lock hazards, and
 
 - **#1 fastest on 12 of 13 workloads at 1 ms/RTT** (one-zone latency), leading by **1.1×–4.0×** thanks to 1-RTT transaction pipelining, constant `UNNEST` / `= ANY($1)` shapes, and Rust wire-to-JSON encoding.
 - **Faster than a native compiled Rust ORM on raw 0 ms localhost wall time in 8 of 13 workloads** — and fewer wire round trips across **all 13 of 13** workloads — because protocol round trips and binary batch encoding dominate even on loopback.
-- **Honest trade-offs published alongside the wins:** single-row ad-hoc AST cost (solved by `pg.prepare()`) and repeated-PK session-cache workloads where Identity Map ORMs win are measured and documented explicitly.
+- **Honest trade-offs published alongside the wins:** single-row ad-hoc AST cost (solved by `pgd.prepare()`) and repeated-PK session-cache workloads where Identity Map ORMs win are measured and documented explicitly.
 
 > [!TIP]
-> **Built for humans and coding agents (`pgdorm[codegraph]`):** Strict schemas, zero raw SQL, and deterministic ASTs also power `pgdorm[codegraph]`, indexing Rust crates, PyO3 FFI bindings, Python `pg.Table` models, and live Markdown docs directly inside PostgreSQL's disposable `cg` schema — with Copy-on-Write worktree overlays, `schema` topology queries, architectural `audit` checks, Graphviz `viz` diagrams, and a **10-tool MCP server** ([Postgres CodeGraph](codegraph.md)).
+> **Built for humans and coding agents (`pgdorm[codegraph]`):** Strict schemas, zero raw SQL, and deterministic ASTs also power `pgdorm[codegraph]`, indexing Rust crates, PyO3 FFI bindings, Python `pgd.Table` models, and live Markdown docs directly inside PostgreSQL's disposable `cg` schema — with Copy-on-Write worktree overlays, `schema` topology queries, architectural `audit` checks, Graphviz `viz` diagrams, and a **10-tool MCP server** ([Postgres CodeGraph](codegraph.md)).
 
 - See it: [Benchmarks](../benchmarks/index.md), [Where pgdorm Does Not Win](../benchmarks/trade-offs.md).
 

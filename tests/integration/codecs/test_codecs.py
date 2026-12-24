@@ -16,8 +16,8 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import BaseModel
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.model import Box, InfixOp, Point, xmax
 from pgdorm.testing import (
     PgContainerInfo,
@@ -44,7 +44,7 @@ async def test_scalar_and_composite_codec_boundaries(
 ) -> None:
     await pg_db.create_all(*ACT4_TABLES)
     await pg_db.create_partition(
-        DoorEvent, name="door_event_default", bounds=pg.PartitionBounds.default()
+        DoorEvent, name="door_event_default", bounds=pgd.PartitionBounds.default()
     )
     dorm, rooms, guests = await seed_lisbon(pg_db)
     room_id = rooms[0].room_id
@@ -104,7 +104,7 @@ async def test_scalar_and_composite_codec_boundaries(
         ),
     ]
     inserted = await pg_db.all(
-        pg.insert_many(DoorEvent, events_in).returning(DoorEvent).tag("codecs.insert_boundaries")
+        pgd.insert_many(DoorEvent, events_in).returning(DoorEvent).tag("codecs.insert_boundaries")
     )
     assert len(inserted) == 4
     r0, r1, r2, r3 = inserted
@@ -121,7 +121,7 @@ async def test_scalar_and_composite_codec_boundaries(
 
     # 2. Unbounded NUMERIC extreme weights & Unicode/SQLi round-trip on Dormitory GuestReview.
     reviews = await pg_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             GuestReview,
             [
                 GuestReview(
@@ -159,13 +159,13 @@ async def test_scalar_and_composite_codec_boundaries(
 
     # 3. Signed int bounds, bytea, nullable text[], int4range & tstzrange over binary wire.
     [(i2_min, i2_max, i4_min, i4_max, i8_min, i8_max)] = await pg_db.all(
-        pg.select_expr(
-            pg.lit(-(2**15), pg_type="int2"),
-            pg.lit(2**15 - 1, pg_type="int2"),
-            pg.lit(-(2**31), pg_type="int4"),
-            pg.lit(2**31 - 1, pg_type="int4"),
-            pg.lit(-(2**63), pg_type="int8"),
-            pg.lit(2**63 - 1, pg_type="int8"),
+        pgd.select_expr(
+            pgd.lit(-(2**15), pg_type="int2"),
+            pgd.lit(2**15 - 1, pg_type="int2"),
+            pgd.lit(-(2**31), pg_type="int4"),
+            pgd.lit(2**31 - 1, pg_type="int4"),
+            pgd.lit(-(2**63), pg_type="int8"),
+            pgd.lit(2**63 - 1, pg_type="int8"),
         )
     )
     assert (i2_min, i2_max) == (-(2**15), 2**15 - 1)
@@ -173,74 +173,80 @@ async def test_scalar_and_composite_codec_boundaries(
     assert (i8_min, i8_max) == (-(2**63), 2**63 - 1)
 
     [(b_empty, b_bin, b_nul)] = await pg_db.all(
-        pg.select_expr(
-            pg.lit(b"", pg_type="bytea"),
-            pg.lit(b"\x00\x01\xff\xfe", pg_type="bytea"),
-            pg.lit(b"binary\x00bytes", pg_type="bytea"),
+        pgd.select_expr(
+            pgd.lit(b"", pg_type="bytea"),
+            pgd.lit(b"\x00\x01\xff\xfe", pg_type="bytea"),
+            pgd.lit(b"binary\x00bytes", pg_type="bytea"),
         )
     )
     assert (b_empty, b_bin, b_nul) == (b"", b"\x00\x01\xff\xfe", b"binary\x00bytes")
 
     [(arr_empty, arr_mixed, arr_null)] = await pg_db.all(
-        pg.select_expr(
-            pg.lit([], pg_type="text[]"),
-            pg.lit(["a", None, ""], pg_type="text[]"),
-            pg.lit([None], pg_type="text[]"),
+        pgd.select_expr(
+            pgd.lit([], pg_type="text[]"),
+            pgd.lit(["a", None, ""], pg_type="text[]"),
+            pgd.lit([None], pg_type="text[]"),
         )
     )
     assert (arr_empty, arr_mixed, arr_null) == ([], ["a", None, ""], [None])
 
     [(ir_empty, ir_canon, ir_unb_hi, ir_unb_lo)] = await pg_db.all(
-        pg.select_expr(
-            pg.lit(pg.Range(empty=True), pg_type="int4range"),
-            pg.lit(pg.Range(lower=1, upper=5, lower_inc=True, upper_inc=True), pg_type="int4range"),
-            pg.lit(
-                pg.Range(lower=10, upper=None, lower_inc=True, upper_inc=False), pg_type="int4range"
+        pgd.select_expr(
+            pgd.lit(pgd.Range(empty=True), pg_type="int4range"),
+            pgd.lit(
+                pgd.Range(lower=1, upper=5, lower_inc=True, upper_inc=True), pg_type="int4range"
             ),
-            pg.lit(
-                pg.Range(lower=None, upper=0, lower_inc=False, upper_inc=False), pg_type="int4range"
+            pgd.lit(
+                pgd.Range(lower=10, upper=None, lower_inc=True, upper_inc=False),
+                pg_type="int4range",
+            ),
+            pgd.lit(
+                pgd.Range(lower=None, upper=0, lower_inc=False, upper_inc=False),
+                pg_type="int4range",
             ),
         )
     )
-    assert isinstance(ir_empty, pg.Range)
+    assert isinstance(ir_empty, pgd.Range)
     assert ir_empty.empty is True
     # Discrete INT4RANGE canonicalization [1, 5] -> [1, 6)
-    assert ir_canon == pg.Range(lower=1, upper=6, lower_inc=True, upper_inc=False)
-    assert ir_unb_hi == pg.Range(lower=10, upper=None, lower_inc=True, upper_inc=False)
-    assert ir_unb_lo == pg.Range(lower=None, upper=0, lower_inc=False, upper_inc=False)
+    assert ir_canon == pgd.Range(lower=1, upper=6, lower_inc=True, upper_inc=False)
+    assert ir_unb_hi == pgd.Range(lower=10, upper=None, lower_inc=True, upper_inc=False)
+    assert ir_unb_lo == pgd.Range(lower=None, upper=0, lower_inc=False, upper_inc=False)
 
     [(tr_lo, tr_both, tr_hi, tr_empty)] = await pg_db.all(
-        pg.select_expr(
-            pg.lit(
-                pg.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False),
+        pgd.select_expr(
+            pgd.lit(
+                pgd.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False),
                 pg_type="tstzrange",
             ),
-            pg.lit(
-                pg.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True),
+            pgd.lit(
+                pgd.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True),
                 pg_type="tstzrange",
             ),
-            pg.lit(
-                pg.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False),
+            pgd.lit(
+                pgd.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False),
                 pg_type="tstzrange",
             ),
-            pg.lit(pg.Range(empty=True), pg_type="tstzrange"),
+            pgd.lit(pgd.Range(empty=True), pg_type="tstzrange"),
         )
     )
-    assert tr_lo == pg.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False)
-    assert tr_both == pg.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True)
-    assert tr_hi == pg.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False)
-    assert isinstance(tr_empty, pg.Range)
+    assert tr_lo == pgd.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False)
+    assert tr_both == pgd.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True)
+    assert tr_hi == pgd.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False)
+    assert isinstance(tr_empty, pgd.Range)
     assert tr_empty.empty is True
 
     # Empty ANY($1) array must return 0 rows cleanly (no syntax error / no type ambiguity)
     q_empty_any = (
-        pg.select(DoorEvent).where(DoorEvent.door_event_id.in_any([])).tag("codecs.empty_any_array")
+        pgd.select(DoorEvent)
+        .where(DoorEvent.door_event_id.in_any([]))
+        .tag("codecs.empty_any_array")
     )
     assert await pg_db.all(q_empty_any) == []
 
     # SQL-injection payload binds safely as a binary parameter (zero raw SQL execution)
     q_sqli = (
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .where(DoorEvent.badge_code == SQLI_PAYLOAD)
         .tag("codecs.sqli_bound_where")
     )
@@ -248,7 +254,7 @@ async def test_scalar_and_composite_codec_boundaries(
     assert [r.door_event_id for r in by_where] == [r2.door_event_id]
 
     by_like = await pg_db.all(
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .columns(DoorEvent.door_event_id, DoorEvent.badge_code)
         .where(DoorEvent.badge_code.like(SQLI_PAYLOAD))
     )
@@ -261,7 +267,7 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB)
     # Naive datetime rejected at encode time before hitting the wire
     with pytest.raises(TypeError, match="timezone-aware"):
         await dorm_db.execute(
-            pg.insert(DoorEvent).values(
+            pgd.insert(DoorEvent).values(
                 DoorEvent(
                     scanned_at=datetime(2026, 1, 1, 0, 0, 0),
                     dormitory_id=dorm.dormitory_id,
@@ -277,59 +283,59 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB)
 
     # PostgreSQL arbitrary-precision NUMERIC (>28 digits) and NaN / ±Infinity round-trip losslessly
     huge = Decimal(10**30) + Decimal("0.0000000000000001")
-    [(got_huge,)] = await dorm_db.all(pg.select_expr(pg.lit(huge, pg_type="numeric")))
+    [(got_huge,)] = await dorm_db.all(pgd.select_expr(pgd.lit(huge, pg_type="numeric")))
     assert got_huge == huge
 
-    [(got_nan,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("NaN"), Decimal)))
+    [(got_nan,)] = await dorm_db.all(pgd.select_expr(pgd.cast(pgd.lit("NaN"), Decimal)))
     assert isinstance(got_nan, Decimal)
     assert got_nan.is_nan()
 
-    [(got_pinf,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("Infinity"), Decimal)))
+    [(got_pinf,)] = await dorm_db.all(pgd.select_expr(pgd.cast(pgd.lit("Infinity"), Decimal)))
     assert got_pinf == Decimal("Infinity")
 
-    [(got_ninf,)] = await dorm_db.all(pg.select_expr(pg.cast(pg.lit("-Infinity"), Decimal)))
+    [(got_ninf,)] = await dorm_db.all(pgd.select_expr(pgd.cast(pgd.lit("-Infinity"), Decimal)))
     assert got_ninf == Decimal("-Infinity")
 
     # PostgreSQL DATE / TIMESTAMP / TIMESTAMPTZ 'infinity' and '-infinity' round-trip losslessly
     [(d_pos, d_neg, ts_pos, ts_neg, tz_pos, tz_neg)] = await dorm_db.all(
-        pg.select_expr(
-            pg.cast(pg.lit("infinity"), date),
-            pg.cast(pg.lit("-infinity"), date),
-            pg.cast(pg.lit("infinity"), pg.Timestamp),
-            pg.cast(pg.lit("-infinity"), pg.Timestamp),
-            pg.cast(pg.lit("infinity"), datetime),
-            pg.cast(pg.lit("-infinity"), datetime),
+        pgd.select_expr(
+            pgd.cast(pgd.lit("infinity"), date),
+            pgd.cast(pgd.lit("-infinity"), date),
+            pgd.cast(pgd.lit("infinity"), pgd.Timestamp),
+            pgd.cast(pgd.lit("-infinity"), pgd.Timestamp),
+            pgd.cast(pgd.lit("infinity"), datetime),
+            pgd.cast(pgd.lit("-infinity"), datetime),
         )
     )
-    assert d_pos is pg.enums.PgInfinity.POSITIVE
-    assert d_neg is pg.enums.PgInfinity.NEGATIVE
-    assert ts_pos is pg.enums.PgInfinity.POSITIVE
-    assert ts_neg is pg.enums.PgInfinity.NEGATIVE
-    assert tz_pos is pg.enums.PgInfinity.POSITIVE
-    assert tz_neg is pg.enums.PgInfinity.NEGATIVE
+    assert d_pos is pgd.enums.PgInfinity.POSITIVE
+    assert d_neg is pgd.enums.PgInfinity.NEGATIVE
+    assert ts_pos is pgd.enums.PgInfinity.POSITIVE
+    assert ts_neg is pgd.enums.PgInfinity.NEGATIVE
+    assert tz_pos is pgd.enums.PgInfinity.POSITIVE
+    assert tz_neg is pgd.enums.PgInfinity.NEGATIVE
 
     [(rt_d_pos, rt_d_neg, rt_ts_pos, rt_tz_neg, inf_arr, inf_rng)] = await dorm_db.all(
-        pg.select_expr(
-            pg.lit(pg.enums.PgInfinity.POSITIVE, pg_type="date"),
-            pg.lit(pg.enums.PgInfinity.NEGATIVE, pg_type="date"),
-            pg.lit(pg.enums.PgInfinity.POSITIVE, pg_type="timestamp"),
-            pg.lit(pg.enums.PgInfinity.NEGATIVE, pg_type="timestamptz"),
-            pg.lit(
-                [pg.enums.PgInfinity.NEGATIVE, pg.enums.PgInfinity.POSITIVE],
+        pgd.select_expr(
+            pgd.lit(pgd.enums.PgInfinity.POSITIVE, pg_type="date"),
+            pgd.lit(pgd.enums.PgInfinity.NEGATIVE, pg_type="date"),
+            pgd.lit(pgd.enums.PgInfinity.POSITIVE, pg_type="timestamp"),
+            pgd.lit(pgd.enums.PgInfinity.NEGATIVE, pg_type="timestamptz"),
+            pgd.lit(
+                [pgd.enums.PgInfinity.NEGATIVE, pgd.enums.PgInfinity.POSITIVE],
                 pg_type="timestamptz[]",
             ),
-            pg.lit(
-                pg.Range(lower=date(2026, 1, 1), upper=pg.enums.PgInfinity.POSITIVE),
+            pgd.lit(
+                pgd.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE),
                 pg_type="daterange",
             ),
         )
     )
-    assert rt_d_pos is pg.enums.PgInfinity.POSITIVE
-    assert rt_d_neg is pg.enums.PgInfinity.NEGATIVE
-    assert rt_ts_pos is pg.enums.PgInfinity.POSITIVE
-    assert rt_tz_neg is pg.enums.PgInfinity.NEGATIVE
-    assert inf_arr == [pg.enums.PgInfinity.NEGATIVE, pg.enums.PgInfinity.POSITIVE]
-    assert inf_rng == pg.Range(lower=date(2026, 1, 1), upper=pg.enums.PgInfinity.POSITIVE)
+    assert rt_d_pos is pgd.enums.PgInfinity.POSITIVE
+    assert rt_d_neg is pgd.enums.PgInfinity.NEGATIVE
+    assert rt_ts_pos is pgd.enums.PgInfinity.POSITIVE
+    assert rt_tz_neg is pgd.enums.PgInfinity.NEGATIVE
+    assert inf_arr == [pgd.enums.PgInfinity.NEGATIVE, pgd.enums.PgInfinity.POSITIVE]
+    assert inf_rng == pgd.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE)
 
     # Native CIDR (IPv4Network / IPv6Network) round-trip + network containment operators
     net_v4 = IPv4Network("10.0.0.0/8")
@@ -337,14 +343,14 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB)
     net_v6 = IPv6Network("2001:db8::/32")
     host_v4 = IPv4Address("10.20.1.5")
     [(got_v4, got_v6, got_cidrs, c1, c2, c3, c4)] = await dorm_db.all(
-        pg.select_expr(
-            pg.lit(net_v4, pg_type="cidr"),
-            pg.lit(net_v6, pg_type="cidr"),
-            pg.lit([net_v4, sub_v4], pg_type="cidr[]"),
-            pg.lit(sub_v4, pg_type="cidr").inet_contained_by(net_v4),
-            pg.lit(net_v4, pg_type="cidr").inet_contained_by_or_eq(net_v4),
-            pg.lit(net_v4, pg_type="cidr").inet_contains(sub_v4),
-            pg.lit(net_v4, pg_type="inet").inet_contains_or_eq(host_v4),
+        pgd.select_expr(
+            pgd.lit(net_v4, pg_type="cidr"),
+            pgd.lit(net_v6, pg_type="cidr"),
+            pgd.lit([net_v4, sub_v4], pg_type="cidr[]"),
+            pgd.lit(sub_v4, pg_type="cidr").inet_contained_by(net_v4),
+            pgd.lit(net_v4, pg_type="cidr").inet_contained_by_or_eq(net_v4),
+            pgd.lit(net_v4, pg_type="cidr").inet_contains(sub_v4),
+            pgd.lit(net_v4, pg_type="inet").inet_contains_or_eq(host_v4),
         )
     )
     assert got_v4 == net_v4
@@ -366,7 +372,7 @@ class _PayloadDc:
     active: bool
 
 
-class _UpperText(pg.TypeDecorator[str, str]):
+class _UpperText(pgd.TypeDecorator[str, str]):
     impl = "text"
 
     def process_bind_param(self, value: str) -> str:
@@ -381,21 +387,23 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
 ) -> None:
     # Extended binary scalar/array/network codecs over select_expr
     [(f4, d, t, span, ip4, ip6, net4, net6, d_range, dates, ips)] = await pg_db.all(
-        pg.select_expr(
-            pg.lit(1.5, pg_type="float4"),
-            pg.lit(date(2026, 11, 28), pg_type="date"),
-            pg.lit(time(14, 30, 15, 123456), pg_type="time"),
-            pg.lit(
+        pgd.select_expr(
+            pgd.lit(1.5, pg_type="float4"),
+            pgd.lit(date(2026, 11, 28), pg_type="date"),
+            pgd.lit(time(14, 30, 15, 123456), pg_type="time"),
+            pgd.lit(
                 timedelta(days=3, hours=4, minutes=5, seconds=6, microseconds=789),
                 pg_type="interval",
             ),
-            pg.lit(IPv4Address("192.168.1.42"), pg_type="inet"),
-            pg.lit(IPv6Address("2001:db8::1"), pg_type="inet"),
-            pg.lit(IPv4Interface("10.0.0.5/24"), pg_type="inet"),
-            pg.lit(IPv6Interface("fe80::1/64"), pg_type="inet"),
-            pg.lit(pg.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31)), pg_type="daterange"),
-            pg.lit([date(2025, 1, 1), date(2026, 6, 15)], pg_type="date[]"),
-            pg.lit([IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")], pg_type="inet[]"),
+            pgd.lit(IPv4Address("192.168.1.42"), pg_type="inet"),
+            pgd.lit(IPv6Address("2001:db8::1"), pg_type="inet"),
+            pgd.lit(IPv4Interface("10.0.0.5/24"), pg_type="inet"),
+            pgd.lit(IPv6Interface("fe80::1/64"), pg_type="inet"),
+            pgd.lit(
+                pgd.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31)), pg_type="daterange"
+            ),
+            pgd.lit([date(2025, 1, 1), date(2026, 6, 15)], pg_type="date[]"),
+            pgd.lit([IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")], pg_type="inet[]"),
         )
     )
     assert f4 == pytest.approx(1.5)
@@ -406,45 +414,45 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert ip6 == IPv6Address("2001:db8::1")
     assert net4 == IPv4Interface("10.0.0.5/24")
     assert net6 == IPv6Interface("fe80::1/64")
-    assert d_range == pg.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31))
+    assert d_range == pgd.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31))
     assert dates == [date(2025, 1, 1), date(2026, 6, 15)]
     assert ips == [IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")]
 
     # Table-column hydration for TypeDecorator, CustomType, Inet/Cidr, ranges & arrays
-    class ExtendedCodecRow(pg.Table, schema="public"):
-        extended_codec_row_id: pg.Col[int] = pg.pk()
-        region_id: pg.Col[int | None] = pg.fk(
-            Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None
+    class ExtendedCodecRow(pgd.Table, schema="public"):
+        extended_codec_row_id: pgd.Col[int] = pgd.pk()
+        region_id: pgd.Col[int | None] = pgd.fk(
+            Region, on_delete=pgd.enums.OnDelete.SET_NULL, default=None
         )
-        decorated: pg.Col[Annotated[str, _UpperText()] | None] = pg.col()
-        mac: pg.Col[Annotated[str, pg.CustomType(pg_type="macaddr")]] = pg.col()
-        raw_bytes: pg.Col[bytes | None] = pg.col(default=None)
-        host_ip: pg.Col[IPv4Address | IPv4Interface | None] = pg.col(default=None)
-        iface_ip: pg.Col[IPv4Interface | None] = pg.col(default=None)
-        net_cidr: pg.Col[IPv4Network | None] = pg.col(default=None)
-        ts_naive: pg.Col[pg.Timestamp | None] = pg.col(default=None)
-        date_rng_hi: pg.Col[pg.Range[date] | None] = pg.col(default=None)
-        date_rng_lo: pg.Col[pg.Range[date] | None] = pg.col(default=None)
-        int_rng: pg.Col[pg.Range[int] | None] = pg.col(default=None)
-        num_rng: pg.Col[pg.Range[Decimal] | None] = pg.col(default=None)
-        tstz_rng: pg.Col[pg.Range[datetime] | None] = pg.col(default=None)
-        uid: pg.Col[UUID | None] = pg.col(default=None)
-        ratio: pg.Col[float | None] = pg.col(default=None)
-        tags: pg.Col[list[str] | None] = pg.col(default=None)
-        center: pg.Col[Point | None] = pg.col(default=None)
-        bounds: pg.Col[Box | None] = pg.col(default=None, index=True)
-        center_box: pg.Col[Box | None] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
-        prefs: pg.Col[_PayloadModel] = pg.jsonb(default=pg.ServerDefault(sql="'{}'::jsonb"))
+        decorated: pgd.Col[Annotated[str, _UpperText()] | None] = pgd.col()
+        mac: pgd.Col[Annotated[str, pgd.CustomType(pg_type="macaddr")]] = pgd.col()
+        raw_bytes: pgd.Col[bytes | None] = pgd.col(default=None)
+        host_ip: pgd.Col[IPv4Address | IPv4Interface | None] = pgd.col(default=None)
+        iface_ip: pgd.Col[IPv4Interface | None] = pgd.col(default=None)
+        net_cidr: pgd.Col[IPv4Network | None] = pgd.col(default=None)
+        ts_naive: pgd.Col[pgd.Timestamp | None] = pgd.col(default=None)
+        date_rng_hi: pgd.Col[pgd.Range[date] | None] = pgd.col(default=None)
+        date_rng_lo: pgd.Col[pgd.Range[date] | None] = pgd.col(default=None)
+        int_rng: pgd.Col[pgd.Range[int] | None] = pgd.col(default=None)
+        num_rng: pgd.Col[pgd.Range[Decimal] | None] = pgd.col(default=None)
+        tstz_rng: pgd.Col[pgd.Range[datetime] | None] = pgd.col(default=None)
+        uid: pgd.Col[UUID | None] = pgd.col(default=None)
+        ratio: pgd.Col[float | None] = pgd.col(default=None)
+        tags: pgd.Col[list[str] | None] = pgd.col(default=None)
+        center: pgd.Col[Point | None] = pgd.col(default=None)
+        bounds: pgd.Col[Box | None] = pgd.col(default=None, index=True)
+        center_box: pgd.Col[Box | None] = pgd.generated(mode=pgd.enums.GeneratedMode.STORED)
+        prefs: pgd.Col[_PayloadModel] = pgd.jsonb(default=pgd.ServerDefault(sql="'{}'::jsonb"))
 
         @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
+        def __generated__(cls) -> tuple[pgd.Generated, ...]:
             return (
-                pg.Generated(cls.center_box, pg.func("box", cls.center, cls.center, returns=Box)),
+                pgd.Generated(cls.center_box, pgd.func("box", cls.center, cls.center, returns=Box)),
             )
 
         @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Exclude((cls.bounds, "&&"), using=pg.enums.IndexMethod.GIST),)
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (pgd.Exclude((cls.bounds, "&&"), using=pgd.enums.IndexMethod.GIST),)
 
     await pg_db.create_all(Region, ExtendedCodecRow)
 
@@ -452,7 +460,7 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
         decorated="MiXeD",
         mac="08:00:2b:01:02:03",
     )
-    inserted = await pg_db.one(pg.insert(ExtendedCodecRow).values(row).returning(ExtendedCodecRow))
+    inserted = await pg_db.one(pgd.insert(ExtendedCodecRow).values(row).returning(ExtendedCodecRow))
     # TypeDecorator bound "MIXED" into PG and hydrated "mixed" back
     assert inserted.decorated == "mixed"
     assert inserted.mac == "08:00:2b:01:02:03"
@@ -463,37 +471,37 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
 
     # Verify TypeDecorator hydrates on .columns() AND actually stored uppercase in PostgreSQL
     hydrated_col = await pg_db.all(
-        pg.select(ExtendedCodecRow)
+        pgd.select(ExtendedCodecRow)
         .columns(ExtendedCodecRow.decorated)
         .where(ExtendedCodecRow.decorated == "mixed")
     )
     assert hydrated_col == [("mixed",)]
     raw_stored = await pg_db.all(
-        pg.select(ExtendedCodecRow)
-        .columns(pg.cast(ExtendedCodecRow.decorated, str))
+        pgd.select(ExtendedCodecRow)
+        .columns(pgd.cast(ExtendedCodecRow.decorated, str))
         .where(ExtendedCodecRow.decorated == "mixed")
     )
     assert raw_stored == [("MIXED",)]
 
     # Verify TypeDecorator on in_any / ne_all / UPDATE / None
     found = await pg_db.all(
-        pg.select(ExtendedCodecRow).where(ExtendedCodecRow.decorated.in_any(["mixed", "other"]))
+        pgd.select(ExtendedCodecRow).where(ExtendedCodecRow.decorated.in_any(["mixed", "other"]))
     )
     assert len(found) == 1
     assert found[0].decorated == "mixed"
     not_found = await pg_db.all(
-        pg.select(ExtendedCodecRow).where(ExtendedCodecRow.decorated.ne_all(["mixed"]))
+        pgd.select(ExtendedCodecRow).where(ExtendedCodecRow.decorated.ne_all(["mixed"]))
     )
     assert not_found == []
     updated = await pg_db.one(
-        pg.update(ExtendedCodecRow)
+        pgd.update(ExtendedCodecRow)
         .set(decorated="NeW")
         .where(ExtendedCodecRow.extended_codec_row_id == inserted.extended_codec_row_id)
         .returning(ExtendedCodecRow)
     )
     assert updated.decorated == "new"
     updated_null = await pg_db.one(
-        pg.update(ExtendedCodecRow)
+        pgd.update(ExtendedCodecRow)
         .set(decorated=None)
         .where(ExtendedCodecRow.extended_codec_row_id == inserted.extended_codec_row_id)
         .returning(ExtendedCodecRow)
@@ -501,7 +509,7 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert updated_null.decorated is None
 
     # Cold + warm SELECT of unknown/extension OID (`point`, `macaddr`) uses per-column text fallback
-    q_point = pg.select_expr(pg.cast(pg.lit("(1,2)"), "custom:point", returns=str))
+    q_point = pgd.select_expr(pgd.cast(pgd.lit("(1,2)"), "custom:point", returns=str))
     [(pt_cold,)] = await pg_db.all(q_point)
     [(pt_warm,)] = await pg_db.all(q_point)
     assert pt_cold == "(1,2)"
@@ -509,25 +517,25 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
 
     # AT TIME ZONE returns naive TIMESTAMP without time zone (OID 1114)
     ts_utc = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
-    [(naive_ts,)] = await pg_db.all(pg.select_expr(pg.lit(ts_utc).at_time_zone("UTC")))
+    [(naive_ts,)] = await pg_db.all(pgd.select_expr(pgd.lit(ts_utc).at_time_zone("UTC")))
     assert isinstance(naive_ts, datetime)
     assert naive_ts == datetime(2026, 6, 15, 12, 0, 0)
     assert naive_ts.tzinfo is None
 
     # Zero-hydration json() works cleanly on extended codecs & text-format columns
-    raw_json = await pg_db.json(pg.select(ExtendedCodecRow))
+    raw_json = await pg_db.json(pgd.select(ExtendedCodecRow))
     assert b"08:00:2b:01:02:03" in raw_json
 
     # Nested Select.include() JSONB coercion for bytea, inet/interface, cidr, timestamp,
     # +/-infinity, int4range, numrange, tstzrange, uuid, float, and array columns
     reg = await pg_db.one(
-        pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
+        pgd.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
     )
     uid_val = uuid4()
     ts_lo = datetime(2026, 7, 1, 10, 0, tzinfo=UTC)
     ts_hi = datetime(2026, 7, 2, 10, 0, tzinfo=UTC)
     await pg_db.execute(
-        pg.insert(ExtendedCodecRow).values(
+        pgd.insert(ExtendedCodecRow).values(
             ExtendedCodecRow(
                 region_id=reg.region_id,
                 decorated="AbC",
@@ -537,9 +545,9 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
                 iface_ip=IPv4Interface("10.0.0.5/24"),
                 net_cidr=IPv4Network("10.0.0.0/8"),
                 ts_naive=datetime(2026, 7, 2, 12, 30, 0),
-                int_rng=pg.Range(lower=1, upper=5),
-                num_rng=pg.Range(lower=Decimal("1.5"), upper=Decimal("9.5")),
-                tstz_rng=pg.Range(lower=ts_lo, upper=ts_hi),
+                int_rng=pgd.Range(lower=1, upper=5),
+                num_rng=pgd.Range(lower=Decimal("1.5"), upper=Decimal("9.5")),
+                tstz_rng=pgd.Range(lower=ts_lo, upper=ts_hi),
                 uid=uid_val,
                 ratio=2.0,
                 tags=["alpha", "beta"],
@@ -549,14 +557,14 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
         )
     )
     await pg_db.execute(
-        pg.update(ExtendedCodecRow)
+        pgd.update(ExtendedCodecRow)
         .set(
-            date_rng_hi=pg.lit(
-                pg.Range(lower=date(2026, 1, 1), upper=pg.enums.PgInfinity.POSITIVE),
+            date_rng_hi=pgd.lit(
+                pgd.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE),
                 pg_type="daterange",
             ),
-            date_rng_lo=pg.lit(
-                pg.Range(lower=pg.enums.PgInfinity.NEGATIVE, upper=date(2026, 1, 2)),
+            date_rng_lo=pgd.lit(
+                pgd.Range(lower=pgd.enums.PgInfinity.NEGATIVE, upper=date(2026, 1, 2)),
                 pg_type="daterange",
             ),
         )
@@ -568,7 +576,7 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
         rows: list[ExtendedCodecRow]
 
     nested_reg = await pg_db.one(
-        pg.select(Region)
+        pgd.select(Region)
         .include(ExtendedCodecRow, alias="rows", order_by=ExtendedCodecRow.extended_codec_row_id)
         .where(Region.region_id == reg.region_id)
         .into(_RegionWithExtended)
@@ -580,11 +588,11 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert got.iface_ip == IPv4Interface("10.0.0.5/24")
     assert got.net_cidr == IPv4Network("10.0.0.0/8")
     assert got.ts_naive == datetime(2026, 7, 2, 12, 30, 0)
-    assert got.date_rng_hi == pg.Range(lower=date(2026, 1, 1), upper=pg.enums.PgInfinity.POSITIVE)
-    assert got.date_rng_lo == pg.Range(lower=pg.enums.PgInfinity.NEGATIVE, upper=date(2026, 1, 2))
-    assert got.int_rng == pg.Range(lower=1, upper=5)
-    assert got.num_rng == pg.Range(lower=Decimal("1.5"), upper=Decimal("9.5"))
-    assert got.tstz_rng == pg.Range(lower=ts_lo, upper=ts_hi)
+    assert got.date_rng_hi == pgd.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE)
+    assert got.date_rng_lo == pgd.Range(lower=pgd.enums.PgInfinity.NEGATIVE, upper=date(2026, 1, 2))
+    assert got.int_rng == pgd.Range(lower=1, upper=5)
+    assert got.num_rng == pgd.Range(lower=Decimal("1.5"), upper=Decimal("9.5"))
+    assert got.tstz_rng == pgd.Range(lower=ts_lo, upper=ts_hi)
     assert got.uid == uid_val
     assert got.ratio == 2.0
     assert got.tags == ["alpha", "beta"]
@@ -596,31 +604,31 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     # Native Point/Box spatial predicates, KNN distance, batch UNNEST, Exclusion & zero drift
     knn_dist = InfixOp("<->", returns=float)
     overlap_hits = await pg_db.all(
-        pg.select(ExtendedCodecRow).where(
+        pgd.select(ExtendedCodecRow).where(
             ExtendedCodecRow.bounds.overlaps(Box.from_bounds(5, 0, 15, 15))
         )
     )
     assert len(overlap_hits) == 1
     assert overlap_hits[0].bounds == Box.from_bounds(0, -5, 10, 10)
     contains_pt = await pg_db.all(
-        pg.select(ExtendedCodecRow).where(ExtendedCodecRow.bounds.contains(Point(2.5, -1.5)))
+        pgd.select(ExtendedCodecRow).where(ExtendedCodecRow.bounds.contains(Point(2.5, -1.5)))
     )
     assert len(contains_pt) == 1
     in_box = await pg_db.all(
-        pg.select(ExtendedCodecRow).where(
+        pgd.select(ExtendedCodecRow).where(
             ExtendedCodecRow.center.contained_by(Box.from_bounds(0, -5, 10, 10))
         )
     )
     assert len(in_box) == 1
     [(dist_val,)] = await pg_db.all(
-        pg.select(ExtendedCodecRow)
+        pgd.select(ExtendedCodecRow)
         .columns(ExtendedCodecRow.center.op(knn_dist, Point(5.5, 2.5)))
         .where(ExtendedCodecRow.center.is_not_null())
     )
     assert dist_val == pytest.approx(5.0)
 
     batch_geo = await pg_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             ExtendedCodecRow,
             [
                 ExtendedCodecRow(
@@ -642,9 +650,9 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
         Box.from_bounds(20, 20, 30, 30),
         Box.from_bounds(40, 40, 50, 50),
     ]
-    with pytest.raises(pg.ExclusionViolationError):
+    with pytest.raises(pgd.ExclusionViolationError):
         await pg_db.execute(
-            pg.insert(ExtendedCodecRow).values(
+            pgd.insert(ExtendedCodecRow).values(
                 ExtendedCodecRow(
                     decorated="Overlap",
                     mac="08:00:2b:01:02:07",
@@ -653,19 +661,19 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
             )
         )
     # Schema plan against live catalog confirms zero drift for point/box and jsonb ServerDefault
-    plan = await pgm.plan_migration(pg_db, pg.Registry(Region, ExtendedCodecRow))
+    plan = await pgdm.plan_migration(pg_db, pgd.Registry(Region, ExtendedCodecRow))
     assert plan.steps == ()
 
 
 async def test_xmax_upsert_and_case_else_null_live(dorm_db: TestDB) -> None:
     [(rid1, created1)] = await dorm_db.all(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="XMAX", name="Initial"))
         .on_conflict_do_update(Region.code, name="Updated")
         .returning(Region.region_id, (xmax(Region) == 0).alias("created"))
     )
     [(rid2, created2)] = await dorm_db.all(
-        pg.insert(Region)
+        pgd.insert(Region)
         .values(Region(code="XMAX", name="Initial"))
         .on_conflict_do_update(Region.code, name="Updated Again")
         .returning(Region.region_id, (xmax(Region) == 0).alias("created"))
@@ -676,25 +684,25 @@ async def test_xmax_upsert_and_case_else_null_live(dorm_db: TestDB) -> None:
 
     r_alias = Region.alias("r")
     [(xm_val,)] = await dorm_db.all(
-        pg.select(r_alias).columns(xmax(r_alias)).where(r_alias.region_id == rid1)
+        pgd.select(r_alias).columns(xmax(r_alias)).where(r_alias.region_id == rid1)
     )
     assert isinstance(xm_val, int)
 
     shift = await dorm_db.one(
-        pg.insert(SecurityShift)
+        pgd.insert(SecurityShift)
         .values(SecurityShift(shift_code="NIGHT-1"))
         .returning(SecurityShift)
     )
     closed = await dorm_db.one(
-        pg.update(SecurityShift)
-        .set(closed_at=pg.case((SecurityShift.shift_code == "NIGHT-1", pg.now()), else_=None))
+        pgd.update(SecurityShift)
+        .set(closed_at=pgd.case((SecurityShift.shift_code == "NIGHT-1", pgd.now()), else_=None))
         .where(SecurityShift.security_shift_id == shift.security_shift_id)
         .returning(SecurityShift)
     )
     assert closed.closed_at is not None
     reopened = await dorm_db.one(
-        pg.update(SecurityShift)
-        .set(closed_at=pg.case((SecurityShift.shift_code == "OTHER", pg.now()), else_=None))
+        pgd.update(SecurityShift)
+        .set(closed_at=pgd.case((SecurityShift.shift_code == "OTHER", pgd.now()), else_=None))
         .where(SecurityShift.security_shift_id == shift.security_shift_id)
         .returning(SecurityShift)
     )

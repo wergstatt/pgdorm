@@ -5,20 +5,20 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._exec as pgm_exec
 from tests.test_support.dorm import Region
 
 pytestmark = pytest.mark.unit
 
 
-async def _noop_backfill(_tx: pg.Transaction) -> None:
+async def _noop_backfill(_tx: pgd.Transaction) -> None:
     return None
 
 
 async def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
-    code = await pgm.run_cli(list(args))
+    code = await pgdm.run_cli(list(args))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -31,10 +31,10 @@ async def test_render_from_empty_offline_stdout_and_out_dir(
     monkeypatch.delenv("DATABASE_URL", raising=False)
     app_mod = tmp_path / "offline_dorm_app.py"
     app_mod.write_text(
-        "import pgdorm as pg\n"
-        "import pgdorm.migrate as pgm\n"
+        "import pgdorm as pgd\n"
+        "import pgdorm.migrate as pgdm\n"
         "from tests.test_support.dorm import Dormitory, Region\n\n"
-        'APP = pgm.MigrationApp(pg.Registry(Region, Dormitory), schema="core")\n',
+        'APP = pgdm.MigrationApp(pgd.Registry(Region, Dormitory), schema="core")\n',
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -52,10 +52,10 @@ async def test_render_from_empty_offline_stdout_and_out_dir(
         str(tmp_path / "missing.toml"),
     )
     assert rc == 0, err
-    assert "pgm.Migration(" in out
+    assert "pgdm.Migration(" in out
     assert 'title="initial_schema"' in out
-    assert 'pgm.CreateSchema(schema="core"' in out
-    assert "pgm.CreateTable(" in out
+    assert 'pgdm.CreateSchema(schema="core"' in out
+    assert "pgdm.CreateTable(" in out
     # Offline render omits snapshot hashes to avoid false DriftError without PG canonicalization.
     assert "before_snapshot_hash" not in out
     assert "after_snapshot_hash" not in out
@@ -92,9 +92,9 @@ async def test_render_from_empty_offline_rejects_cross_boundary_fk(
     # Booking in `desk` references Dormitory in `core`; managing only `desk` fails FK closure.
     bad_mod = tmp_path / "bad_closure_app.py"
     bad_mod.write_text(
-        "import pgdorm.migrate as pgm\n"
+        "import pgdorm.migrate as pgdm\n"
         "from tests.test_support.dorm import Booking, Guest\n\n"
-        'APP = pgm.MigrationApp(tables=(Guest, Booking), schemas=("desk",), schema="desk")\n',
+        'APP = pgdm.MigrationApp(tables=(Guest, Booking), schemas=("desk",), schema="desk")\n',
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -121,16 +121,16 @@ def test_upgrade_dry_run_plan_properties() -> None:
     assert empty_dry.total_steps == 0
     assert empty_dry.hazards == ()
 
-    ops: tuple[pgm.MigrationOp, ...] = (
-        pgm.CreateSchema(schema="core", if_not_exists=True),
-        pgm.CreateTable(
-            table=pgm.snapshot_from_tables(Region, schema="core").tables["region"],
+    ops: tuple[pgdm.MigrationOp, ...] = (
+        pgdm.CreateSchema(schema="core", if_not_exists=True),
+        pgdm.CreateTable(
+            table=pgdm.snapshot_from_tables(Region, schema="core").tables["region"],
         ),
-        pgm.RunPython(name="seed_regions", fn=_noop_backfill),
-        pgm.DropColumn(table="region", column="name"),
+        pgdm.RunPython(name="seed_regions", fn=_noop_backfill),
+        pgdm.DropColumn(table="region", column="name"),
     )
-    plan = pgm.compile_plan(ops, schema="core", version="20261201_aaaaaa", title="mixed_step")
-    mig = pgm.Migration(version="20261201_aaaaaa", title="mixed_step", ops=ops)
+    plan = pgdm.compile_plan(ops, schema="core", version="20261201_aaaaaa", title="mixed_step")
+    mig = pgdm.Migration(version="20261201_aaaaaa", title="mixed_step", ops=ops)
     groups = tuple(
         pgm_exec.UpgradeStepGroup(transactional=is_tx, steps=tuple(s for _, s in grp))
         for is_tx, grp in pgm_exec._group_steps(plan.steps)

@@ -6,7 +6,7 @@ from typing import NamedTuple
 import pytest
 from pydantic import BaseModel, computed_field
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.migrate import AlterColumnType, apply_ddl
 from pgdorm.testing import TestDB, assert_matches, contains, create, instance_of, is_, make_factory
 from tests.test_support.dorm import (
@@ -46,7 +46,7 @@ async def test_nested_table_projections_live(dorm_db: TestDB) -> None:
         [
             {
                 "primary_guest": jumbo,
-                "stay": pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                "stay": pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
                 "reference_code": "NEST-01",
             },
             {"primary_guest": jumbo, "reference_code": "NEST-02"},
@@ -60,7 +60,7 @@ async def test_nested_table_projections_live(dorm_db: TestDB) -> None:
         RoomAssignment,
         booking=b1,
         room=room_busy,
-        stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+        stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
     )
     await create(
         dorm_db,
@@ -91,7 +91,7 @@ async def test_nested_table_projections_live(dorm_db: TestDB) -> None:
             return (self.booking.stay.upper - self.booking.stay.lower).days
 
     base_q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Dormitory)
         .join(BookingStatusType)
         .join(Lead, via=Booking.primary_guest_id)
@@ -175,7 +175,7 @@ async def test_nested_table_projections_live(dorm_db: TestDB) -> None:
         status: BookingStatusType | None
 
     room_rows = await dorm_db.all(
-        pg.select(Room)
+        pgd.select(Room)
         .left_join(CT)
         .left_join(RoomAssignment)
         .left_join(Booking, via=RoomAssignment.booking_id)
@@ -229,7 +229,7 @@ async def test_nested_table_oid_drift_and_null_guard_live(pg_db: TestDB) -> None
         status: BookingStatusType | None
 
     q_null = (
-        pg.select(Room)
+        pgd.select(Room)
         .left_join(RoomAssignment)
         .left_join(Booking, via=RoomAssignment.booking_id)
         .left_join(BookingStatusType, via=Booking.booking_status_type_id)
@@ -279,7 +279,7 @@ async def test_nested_table_oid_drift_and_null_guard_live(pg_db: TestDB) -> None
         (("status", (BookingStatusType, False, 0, 1)),),
     )
     bad_tt_carrier = type("_BadTtCarrier", (), {"__pg_nested_plan__": bad_tt_plan})
-    compiled_text = pg_db._compile(pg.select(Room).columns(Room.number))
+    compiled_text = pg_db._compile(pgd.select(Room).columns(Room.number))
     with pytest.raises(ValueError, match="Schema drift hydrating TypeTable BookingStatusType"):
         await pg_db._rust.execute_compiled(compiled_text, hydrate_cls=bad_tt_carrier)
 
@@ -294,5 +294,5 @@ async def test_nested_table_oid_drift_and_null_guard_live(pg_db: TestDB) -> None
         schema="core",
     )
     with pytest.raises(ValueError, match='Schema drift hydrating column "city_tax"'):
-        await pg_db.all(pg.select(Booking).join(Dormitory).into(_BookingDorm))
+        await pg_db.all(pgd.select(Booking).join(Dormitory).into(_BookingDorm))
     assert room.number == "101"

@@ -2,7 +2,7 @@
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from tests.test_support.dorm import ALL_TABLES, Guest, Payment, Region
 from tests.test_support.external_fk_fixtures import AuthUser, ExternalOrder
@@ -11,8 +11,8 @@ pytestmark = pytest.mark.unit
 
 
 def test_registry_describe_markdown_dict_and_secret_filtering() -> None:
-    role = pg.Role("app_reader").grant(pg.Grant.schema("desk"))
-    reg = pg.Registry(
+    role = pgd.Role("app_reader").grant(pgd.Grant.schema("desk"))
+    reg = pgd.Registry(
         *ALL_TABLES,
         AuthUser,
         ExternalOrder,
@@ -64,9 +64,9 @@ def test_registry_describe_markdown_dict_and_secret_filtering() -> None:
     assert all(not c.secret for t in redacted.tables for c in t.columns)
 
     # FrozenRegistry.describe() matches Registry.describe() identically.
-    frozen = pg.Registry(Region).freeze()
+    frozen = pgd.Registry(Region).freeze()
     f_desc = frozen.describe()
-    assert f_desc == pg.Registry(Region).describe()
+    assert f_desc == pgd.Registry(Region).describe()
     f_md = f_desc.to_markdown()
     assert "Roles:" not in f_md
     assert "Extensions:" not in f_md

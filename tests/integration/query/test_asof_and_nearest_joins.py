@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 from examples.asof_and_knn_joins import TariffQuote
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import Factory, TestDB, create, make_factory
 from tests.test_support.dorm import (
     DoorEvent,
@@ -29,7 +29,7 @@ async def _setup_asof_tables(pg_db: TestDB) -> tuple[Factory[TariffQuote], Facto
         TariffQuote,
     )
     await pg_db.create_partition(
-        DoorEvent, name="door_event_default", bounds=pg.PartitionBounds.default()
+        DoorEvent, name="door_event_default", bounds=pgd.PartitionBounds.default()
     )
     dorm = await create(pg_db, Dormitory, code="LIS", opened_on=date(2025, 1, 1))
     room = await create(
@@ -80,7 +80,7 @@ async def test_asof_join_live_execution_tolerance_and_explain(pg_db: TestDB) -> 
     )
 
     q = (
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .asof_join(
             TariffQuote,
             by=(DoorEvent.dormitory_id, TariffQuote.dormitory_id),
@@ -98,7 +98,7 @@ async def test_asof_join_live_execution_tolerance_and_explain(pg_db: TestDB) -> 
 
     # Tolerance=timedelta(days=3) filters out S-1 (5 days after t0) while keeping S-2 (2 days).
     q_tol = (
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .asof_join(
             TariffQuote,
             by=(DoorEvent.dormitory_id, TariffQuote.dormitory_id),
@@ -117,7 +117,7 @@ async def test_asof_join_live_execution_tolerance_and_explain(pg_db: TestDB) -> 
 
     # Planner proof: B-tree Index Scan Backward with Limit 1 (zero Sort node!).
     q_explain = (
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .asof_join(
             TariffQuote,
             by=(DoorEvent.dormitory_id, TariffQuote.dormitory_id),
@@ -148,7 +148,7 @@ async def test_knn_join_live_two_way_btree_closest_k_and_max_distance(pg_db: Tes
 
     # Closest k=2 quotes around t0: +1h (120.00) and -2h (100.00), skipping -10h and +8h!
     q = (
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .knn_join(
             TariffQuote,
             by=(DoorEvent.dormitory_id, TariffQuote.dormitory_id),
@@ -162,7 +162,7 @@ async def test_knn_join_live_two_way_btree_closest_k_and_max_distance(pg_db: Tes
 
     # max_distance=90m keeps only +1h (120.00), dropping -2h.
     q_max = (
-        pg.select(DoorEvent)
+        pgd.select(DoorEvent)
         .knn_join(
             TariffQuote,
             by=(DoorEvent.dormitory_id, TariffQuote.dormitory_id),

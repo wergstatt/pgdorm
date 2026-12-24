@@ -6,7 +6,7 @@
 
 - **Graph-aware test factories** (`make_factory`, `create`, `build`, `create_many`, `build_many`, `use=`) resolve foreign-key DAGs topologically, collapse diamond ancestors onto one shared parent row, bind composite FKs and single-table inheritance (STI) variants automatically, skip `BEGIN`/`COMMIT` on 1-RTT parentless inserts, and pause SQL branch coverage automatically during fixture setup.
 - **Composable subtree matchers** (`assert_matches`, `instance_of`, `unordered`, `contains`, `~contains`, `is_`, `ne`, `has_length`, `each`, `ge`, `gt`) assert an entire nested `.include(...).into(BaseModel)` response graph, polymorphic STI rows, exact `TypeTable` singleton identity, and `secret=True` JSON redaction in one readable tree.
-- **Production guardrails in the same test flow**: assert hard 1-RTT `pool.trace()` budgets, 100% live structural SQL AST branch coverage with `sql_coverage()` + `assert_sql_cov(...)`, and index-backed query plans across the service corpus with `vet_plans(..., policy=pg.ExplainPolicy(forbid_seq_scan=True))`.
+- **Production guardrails in the same test flow**: assert hard 1-RTT `pool.trace()` budgets, 100% live structural SQL AST branch coverage with `sql_coverage()` + `assert_sql_cov(...)`, and index-backed query plans across the service corpus with `vet_plans(..., policy=pgd.ExplainPolicy(forbid_seq_scan=True))`.
 
 > [!TIP]
 > **Optional test extra**
@@ -36,7 +36,7 @@ class BookingFolio(BaseModel):
 def active_folios_query(dormitory_id: int) -> Select[BookingFolio]:
     # Load active bookings, room assignments, M:N companions, and STI payments in 1 RTT.
     return (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Dormitory)
         .join(LeadGuest, via=Booking.primary_guest_id)
         .left_join(RoomAssignment)
@@ -59,7 +59,7 @@ def active_folios_query(dormitory_id: int) -> Select[BookingFolio]:
 def dorm_quotes_query(dormitory_id: int) -> Select[QuoteSummary]:
     # Join StayQuote to RatePlan via the tenant-safe composite FK (dormitory_id, rate_plan_id).
     return (
-        pg.select(StayQuote)
+        pgd.select(StayQuote)
         .join(RatePlan, require_using=True)
         .join(Guest)
         .where(StayQuote.dormitory_id == dormitory_id)
@@ -74,16 +74,16 @@ def dorm_quotes_query(dormitory_id: int) -> Select[QuoteSummary]:
 
 ## 2. Seed the entire FK graph with graph-aware factories
 
-Instead of hand-wiring `Region`, `Dormitory`, `Room`, `Guest`, `Booking`, `RoomAssignment`, `BookingGuest`, `RatePlan`, `StayQuote`, and polymorphic `Payment` rows column by column, `pgdorm.testing` factories inspect your `pg.Table` schema metadata and synthesize valid non-overlapping values, unique keys, and parent dependencies automatically:
+Instead of hand-wiring `Region`, `Dormitory`, `Room`, `Guest`, `Booking`, `RoomAssignment`, `BookingGuest`, `RatePlan`, `StayQuote`, and polymorphic `Payment` rows column by column, `pgdorm.testing` factories inspect your `pgd.Table` schema metadata and synthesize valid non-overlapping values, unique keys, and parent dependencies automatically:
 
-- **`build(...)` and `build_many(...)`** synthesize valid unsaved `pg.Table` rows synchronously with zero database I/O — ideal for pure-Python unit assertions or feeding straight into 1-RTT `pool.insert_many(...)`.
+- **`build(...)` and `build_many(...)`** synthesize valid unsaved `pgd.Table` rows synchronously with zero database I/O — ideal for pure-Python unit assertions or feeding straight into 1-RTT `pool.insert_many(...)`.
 - **1-RTT parentless `create(...)`** detects when no missing required FK parents need to be inserted and executes a single `INSERT ... RETURNING` with no transaction wrapper.
 - **Nested self-FK and role-named overrides** (`region={"code": "PT", "parent_region": {"code": "EU"}}`, `primary_guest=lead`) build arbitrary parent hierarchies inline.
 - **`use=` and automatic diamond sharing**: passing `use=lisbon` anchors every ancestor edge targeting `Dormitory` (including composite-FK `StayQuote -> RatePlan`), and creating a standalone `RoomAssignment` automatically shares **one** `Dormitory` across both `Room` and `Booking`.
 
 <!-- dorm:code cookbook_testing_factories_and_matchers#seed_folio_scenario -->
 ```python title="examples/cookbook_testing_factories_and_matchers.py · seed_folio_scenario" hl_lines="93"
-async def seed_folio_scenario(pool: pg.Pool) -> Dormitory:
+async def seed_folio_scenario(pool: pgd.Pool) -> Dormitory:
     # 1. Pure-Python build() validates unsaved models instantaneously with zero DB round trips.
     preview = build(Guest, first_name="Maya", last_name="Savanna")
     assert_matches(preview, first_name="Maya", email=contains("@example.test") & ~contains(" "))
@@ -130,7 +130,7 @@ async def seed_folio_scenario(pool: pg.Pool) -> Dormitory:
         [
             {
                 "reference_code": "LIS-VIP-01",
-                "stay": pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
+                "stay": pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
             },
             {"reference_code": "LIS-WAIT-02"},
             {
@@ -166,8 +166,8 @@ async def seed_folio_scenario(pool: pg.Pool) -> Dormitory:
 
     # 5. Diamond FK sharing: one call creates Room + Booking sharing ONE new Dormitory row.
     other_ra = await create(pool, RoomAssignment, booking={"reference_code": "OPO-01"})
-    dorms = await pool.all(pg.select(Dormitory).order_by(Dormitory.dormitory_id.asc()))
-    regions = await pool.all(pg.select(Region).order_by(Region.region_id.asc()))
+    dorms = await pool.all(pgd.select(Dormitory).order_by(Dormitory.dormitory_id.asc()))
+    regions = await pool.all(pgd.select(Region).order_by(Region.region_id.asc()))
     assert len(dorms) == 2
     assert other_ra.room_assignment_id > 0
     await create(pool, StayQuote, use=dorms[1], rate_plan={"name": "Porto Winter"})
@@ -188,7 +188,7 @@ Run the real service queries against PostgreSQL inside `sql_coverage()` and `poo
 
 <!-- dorm:code cookbook_testing_factories_and_matchers#assert_folio_graph_and_coverage -->
 ```python title="examples/cookbook_testing_factories_and_matchers.py · assert_folio_graph_and_coverage" hl_lines="93"
-async def assert_folio_graph_and_coverage(pool: pg.Pool, lisbon: Dormitory) -> None:
+async def assert_folio_graph_and_coverage(pool: pgd.Pool, lisbon: Dormitory) -> None:
     # Execute real service queries inside sql_coverage() + 1-RTT pool.trace().
     with sql_coverage() as cov:
         async with pool.trace() as tr:
@@ -294,11 +294,11 @@ async def assert_folio_graph_and_coverage(pool: pg.Pool, lisbon: Dormitory) -> N
 
 ## 4. Vet service query plans declaratively with `vet_plans()`
 
-Finally, pass the service's query corpus through `vet_plans()` with `pg.ExplainPolicy(forbid_seq_scan=True, forbid_temp_spill=True)`. PostgreSQL runs `EXPLAIN (GENERIC_PLAN, FORMAT JSON)` over every statement, fails loudly if any join or filter loses its index, and honors explicit `.allow_seq_scan(reason=...)` opt-outs on small catalog scans:
+Finally, pass the service's query corpus through `vet_plans()` with `pgd.ExplainPolicy(forbid_seq_scan=True, forbid_temp_spill=True)`. PostgreSQL runs `EXPLAIN (GENERIC_PLAN, FORMAT JSON)` over every statement, fails loudly if any join or filter loses its index, and honors explicit `.allow_seq_scan(reason=...)` opt-outs on small catalog scans:
 
 <!-- dorm:code cookbook_testing_factories_and_matchers#vet_service_plans -->
 ```python title="examples/cookbook_testing_factories_and_matchers.py · vet_service_plans" hl_lines="19"
-async def vet_service_plans(pool: pg.Pool, lisbon: Dormitory) -> None:
+async def vet_service_plans(pool: pgd.Pool, lisbon: Dormitory) -> None:
     # Vet every service query with EXPLAIN (GENERIC_PLAN) against an index-only policy.
     vet: VetReport = await vet_plans(
         pool,
@@ -307,8 +307,8 @@ async def vet_service_plans(pool: pg.Pool, lisbon: Dormitory) -> None:
             dorm_quotes_query(lisbon.dormitory_id),
             property_catalog_query(),
         ],
-        policy=pg.ExplainPolicy(forbid_seq_scan=True, forbid_temp_spill=True),
-        options=pg.ExplainOptions(generic_plan=True, disable_seqscan=True),
+        policy=pgd.ExplainPolicy(forbid_seq_scan=True, forbid_temp_spill=True),
+        options=pgd.ExplainOptions(generic_plan=True, disable_seqscan=True),
     )
     vet.assert_ok()
     assert_matches(vet, ok=True, checked=3, skipped_allow_seq_scan=1, violations=())

@@ -2,7 +2,7 @@
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.migrate import (
     CheckSnapshot,
     ColumnSnapshot,
@@ -204,31 +204,31 @@ def test_rename_constraint_and_index_diff_and_compile() -> None:
 
 
 def test_error_matches_on_violation_errors() -> None:
-    uq_err = pg.UniqueViolationError("dup")
+    uq_err = pgd.UniqueViolationError("dup")
     assert not uq_err.matches(Dormitory.code)
     uq_err.table_name = "dormitory"
-    uq_err.constraint_name = pg.model.auto_uq_ident("dormitory", ("code",))
-    assert isinstance(uq_err, pg.UniqueViolationError)
+    uq_err.constraint_name = pgd.model.auto_uq_ident("dormitory", ("code",))
+    assert isinstance(uq_err, pgd.UniqueViolationError)
     assert uq_err.matches(Dormitory.code)
-    assert uq_err.matches(pg.Unique(Dormitory.code))
+    assert uq_err.matches(pgd.Unique(Dormitory.code))
     assert uq_err.matches(uq_err.constraint_name)
     assert not uq_err.matches(Guest.full_name)
     assert not uq_err.matches(123)  # ty: ignore[invalid-argument-type]
 
-    pk_err = pg.UniqueViolationError("pk dup")
+    pk_err = pgd.UniqueViolationError("pk dup")
     pk_err.table_name = "dormitory"
-    pk_err.constraint_name = pg.model.auto_pk_ident("dormitory", ("dormitory_id",))
+    pk_err.constraint_name = pgd.model.auto_pk_ident("dormitory", ("dormitory_id",))
     assert pk_err.matches(Dormitory.dormitory_id)
 
-    ck_err = pg.CheckViolationError("chk")
+    ck_err = pgd.CheckViolationError("chk")
     assert not ck_err.matches("ck_x")
     ck_err.table_name = "dormitory"
-    ck_err.constraint_name = pg.model.auto_ck_ident("dormitory", "length(code) > 0")
+    ck_err.constraint_name = pgd.model.auto_ck_ident("dormitory", "length(code) > 0")
     assert ck_err.matches(ck_err.constraint_name)
-    assert not ck_err.matches(pg.Check(Dormitory.code != ""))
+    assert not ck_err.matches(pgd.Check(Dormitory.code != ""))
     assert not ck_err.matches(123)  # ty: ignore[invalid-argument-type]
 
-    fk_err = pg.ForeignKeyViolationError("fk")
+    fk_err = pgd.ForeignKeyViolationError("fk")
     assert not fk_err.matches(Dormitory.region_id)
     dorm_region_fk = next(
         fk for fk in Dormitory.__pg_resolved_fks__ if fk.columns == ("region_id",)
@@ -237,8 +237,8 @@ def test_error_matches_on_violation_errors() -> None:
     fk_err.constraint_name = dorm_region_fk.name
     assert fk_err.matches(Dormitory.region_id)
     assert fk_err.matches(
-        pg.ForeignKey(
-            (Dormitory.region_id,), (Region.region_id,), on_delete=pg.enums.OnDelete.RESTRICT
+        pgd.ForeignKey(
+            (Dormitory.region_id,), (Region.region_id,), on_delete=pgd.enums.OnDelete.RESTRICT
         )
     )
     assert dorm_region_fk.name is not None

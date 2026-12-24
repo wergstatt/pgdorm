@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Guest, Species
@@ -61,7 +61,7 @@ def test_multithreaded_model_create_and_patch_construction() -> None:
         built = 0
         for idx in range(_MODEL_ITERS_PER_THREAD):
             email = f"mt-model-{tid}-{idx}@dorm.test"
-            create_dto: pg.Create[Guest] = pg.Create(
+            create_dto: pgd.Create[Guest] = pgd.Create(
                 Guest,
                 email=email,
                 first_name=f"Ada{tid}",
@@ -74,8 +74,8 @@ def test_multithreaded_model_create_and_patch_construction() -> None:
             assert model.email == email
             assert model.peanut_points == tid * 100 + idx
 
-            patch: pg.Patch[Guest] = (
-                pg.Patch(Guest)
+            patch: pgd.Patch[Guest] = (
+                pgd.Patch(Guest)
                 .set(Guest.peanut_points, model.peanut_points + 1)
                 .set(Guest.pillow, f"moss-{tid}")
                 .set(Guest.phone, None)
@@ -109,11 +109,11 @@ async def _run_thread_db_workload(
     tid: int,
     run_id: str,
     dsn: str,
-    pool_mode: pg.enums.PoolMode,
+    pool_mode: pgd.enums.PoolMode,
     shared_hook: _SharedTelemetryHook,
     barrier: threading.Barrier,
 ) -> tuple[int, int]:
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dsn,
         max_size=2,
         pool_mode=pool_mode,
@@ -125,7 +125,7 @@ async def _run_thread_db_workload(
         barrier.wait(timeout=30.0)
         for round_idx in range(_ROUNDS_PER_THREAD):
             email = f"ft-{run_id}-t{tid}-r{round_idx}@dorm.test"
-            create_dto = pg.Create(
+            create_dto = pgd.Create(
                 Guest,
                 email=email,
                 first_name=f"Ele{tid}",
@@ -135,14 +135,14 @@ async def _run_thread_db_workload(
                 marketing_opt_in=(round_idx % 2 == 0),
             )
             patch = (
-                pg.Patch(Guest)
+                pgd.Patch(Guest)
                 .set(Guest.peanut_points, tid * 10 + round_idx + 5)
                 .set(Guest.pillow, f"feather-{tid}-{round_idx}")
             )
 
             async with pool.transaction() as tx:
                 inserted = await tx.one(
-                    pg.insert(Guest)
+                    pgd.insert(Guest)
                     .values(create_dto)
                     .returning(Guest)
                     .tag(f"ft.guest_insert.{tid}")
@@ -152,7 +152,7 @@ async def _run_thread_db_workload(
                 assert isinstance(inserted.public_id, uuid.UUID)
 
                 updated = await tx.one(
-                    pg.update(Guest)
+                    pgd.update(Guest)
                     .patch(patch)
                     .where(Guest.guest_id == inserted.guest_id)
                     .returning(Guest)
@@ -180,7 +180,7 @@ async def _run_thread_db_workload(
             )
 
             prof = await pool.one(
-                pg.insert(MemberProfile)
+                pgd.insert(MemberProfile)
                 .values(
                     MemberProfile(
                         prefs=expected_prefs,
@@ -202,18 +202,18 @@ async def _run_thread_db_workload(
 
             async with pool.pipeline() as pipe:
                 h_guests = pipe.add(
-                    pg.select(Guest)
+                    pgd.select(Guest)
                     .where(Guest.guest_id.in_any(guest_ids))
                     .order_by(Guest.guest_id.asc())
                     .tag(f"ft.guest_hydrate.{tid}")
                 )
                 h_prof = pipe.add(
-                    pg.select(MemberProfile)
+                    pgd.select(MemberProfile)
                     .where(MemberProfile.member_profile_id == prof.member_profile_id)
                     .tag(f"ft.jsonb_hydrate.{tid}")
                 )
                 h_theme = pipe.add(
-                    pg.select(MemberProfile)
+                    pgd.select(MemberProfile)
                     .columns(MemberProfile.prefs.json_text("theme"))
                     .where(MemberProfile.member_profile_id == prof.member_profile_id)
                     .tag(f"ft.jsonb_op.{tid}")
@@ -233,8 +233,8 @@ async def _run_thread_db_workload(
         local_hook = _SharedTelemetryHook()
         pool.set_telemetry(local_hook)
         local_count = await pool.scalar(
-            pg.select(Guest)
-            .columns(pg.count())
+            pgd.select(Guest)
+            .columns(pgd.count())
             .where(Guest.guest_id.in_any(guest_ids))
             .tag(f"ft.local_hook.{tid}")
         )
@@ -243,8 +243,8 @@ async def _run_thread_db_workload(
 
         pool.set_telemetry(None)
         detached_count = await pool.scalar(
-            pg.select(MemberProfile)
-            .columns(pg.count())
+            pgd.select(MemberProfile)
+            .columns(pgd.count())
             .where(MemberProfile.member_profile_id.in_any(profile_ids))
         )
         assert detached_count == _ROUNDS_PER_THREAD
@@ -285,13 +285,13 @@ async def test_multithreaded_live_pg_hydration_jsonb_and_telemetry(
 
         expected_rows = _THREAD_COUNT * _ROUNDS_PER_THREAD
         total_guests = await dorm_db.scalar(
-            pg.select(Guest).columns(pg.count()).where(Guest.email.like(f"ft-{run_id}-%"))
+            pgd.select(Guest).columns(pgd.count()).where(Guest.email.like(f"ft-{run_id}-%"))
         )
         assert total_guests == expected_rows
 
         total_profiles = await dorm_db.scalar(
-            pg.select(MemberProfile)
-            .columns(pg.count())
+            pgd.select(MemberProfile)
+            .columns(pgd.count())
             .where(MemberProfile.prefs.json_text("theme").like(f"ft-{run_id}-%"))
         )
         assert total_profiles == expected_rows
@@ -307,7 +307,7 @@ async def test_multithreaded_live_pg_hydration_jsonb_and_telemetry(
             assert shared_hook.op_tags.count(f"ft.jsonb_op.{tid}") == _ROUNDS_PER_THREAD
     finally:
         await dorm_db.execute(
-            pg.delete(MemberProfile).where(
+            pgd.delete(MemberProfile).where(
                 MemberProfile.prefs.json_text("theme").like(f"ft-{run_id}-%")
             )
         )

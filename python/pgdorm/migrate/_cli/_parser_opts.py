@@ -113,7 +113,7 @@ class AppOptions:
         str | None,
         Parameter(
             group=CONN_GROUP,
-            help="Dotted Python target 'module:attr' pointing to a `pgm.MigrationApp` "
+            help="Dotted Python target 'module:attr' pointing to a `pgdm.MigrationApp` "
             "(default: [tool.pgdorm].app in pyproject.toml).",
         ),
     ] = None

@@ -21,7 +21,7 @@ Atomically claim the next **10 pending tasks** from a 500-row PostgreSQL job que
 > [!IMPORTANT]
 > **Under the hood: Why writable CTEs collapse job-queue lock hold times**
 >
-> In a traditional ORM job worker, row locks acquired by `SELECT ... FOR UPDATE SKIP LOCKED` remain held across network round trips while the client parses IDs and sends a second `UPDATE` plus `COMMIT`. Fusing selection and update into a single typed `pg.with_(next_tasks, query=pg.update(...).from_(next_tasks).returning(...))` executes atomically in **1 RTT**, slashing contention and retiring the **lowest PostgreSQL server instructions of all 5 ORMs**.
+> In a traditional ORM job worker, row locks acquired by `SELECT ... FOR UPDATE SKIP LOCKED` remain held across network round trips while the client parses IDs and sends a second `UPDATE` plus `COMMIT`. Fusing selection and update into a single typed `pgd.with_(next_tasks, query=pgd.update(...).from_(next_tasks).returning(...))` executes atomically in **1 RTT**, slashing contention and retiring the **lowest PostgreSQL server instructions of all 5 ORMs**.
 
 ## Contender implementations
 
@@ -38,18 +38,18 @@ async def claim_job_batch(
     self, queue_name: str, worker_id: str, limit: int
 ) -> list[tuple[int, str]]:
     assert self._pool is not None
-    next_tasks = pg.cte(
+    next_tasks = pgd.cte(
         "next_tasks",
-        pg.select(JobTask)
+        pgd.select(JobTask)
         .columns(JobTask.job_task_id)
         .where((JobTask.queue_name == queue_name) & (JobTask.state_code == 0))
         .order_by(JobTask.job_task_id.asc())
         .limit(limit)
         .for_update(skip_locked=True),
     )
-    stmt = pg.with_(
+    stmt = pgd.with_(
         next_tasks,
-        query=pg.update(JobTask)
+        query=pgd.update(JobTask)
         .from_(next_tasks)
         .set(claimed_by=worker_id, state_code=1)
         .where(JobTask.job_task_id == next_tasks[JobTask.job_task_id])

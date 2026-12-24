@@ -6,8 +6,8 @@ from uuid import uuid4
 import pytest
 from pydantic import BaseModel
 
-import pgdorm as pg
-from pgdorm import migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.migrate import _catalog as pgm_catalog
 from pgdorm.model import InfixOp
 from pgdorm.query import (
@@ -78,12 +78,12 @@ STARTS_WITH = InfixOp("^@", returns=bool)
 
 async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) -> None:
     ada = await dorm_db.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(
             email="ada@dorm.test",
-            first_name=pg.func("initcap", "ada"),
+            first_name=pgd.func("initcap", "ada"),
             last_name="Tusk",
-            peanut_points=pg.lit(20) + 5,
+            peanut_points=pgd.lit(20) + 5,
             extra_peanuts=True,
             mud_bath_access=True,
         )
@@ -131,7 +131,7 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
 
     # Bare Col[bool] in where, having, aggregates, include, and bare Expr in order_by
     vip_names = await dorm_db.scalars(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(Guest.first_name)
         .where(Guest.extra_peanuts, Guest.mud_bath_access)
         .order_by(Guest.peanut_points * -1)
@@ -139,7 +139,7 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
     assert vip_names == ["Ada"]
 
     agg_row = await dorm_db.one(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
             count(filter=Guest.extra_peanuts),
             pg_sum(Guest.peanut_points, filter=Guest.extra_peanuts),
@@ -161,9 +161,9 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
 
     # Bare Expr in Select.order_by + include(where=Col[bool])
     included = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .include(GuestReview, where=GuestReview.featured, order_by=GuestReview.title)
-        .order_by(pg.func("length", Guest.first_name), Guest.first_name)
+        .order_by(pgd.func("length", Guest.first_name), Guest.first_name)
         .into(GuestReviewsView)
     )
     assert_matches(
@@ -176,13 +176,13 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
 
     # Custom InfixOp via Expr.op(InfixOp, rhs)
     prefix_hits = await dorm_db.scalars(
-        pg.select(Guest).columns(Guest.first_name).where(Guest.first_name.op(STARTS_WITH, "Ad"))
+        pgd.select(Guest).columns(Guest.first_name).where(Guest.first_name.op(STARTS_WITH, "Ad"))
     )
     assert prefix_hits == ["Ada"]
 
     # Bare Col[bool] in on_conflict_do_update, Update.where, Merge.when_*, Delete.where
     upserted = await dorm_db.one_or_none(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(email="ada@dorm.test", first_name="Ada2", last_name="Tusk", peanut_points=99)
         .on_conflict_do_update(
             Guest.email,
@@ -194,7 +194,7 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
     assert upserted == (99,)
 
     updated_pts = await dorm_db.scalars(
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(peanut_points=100)
         .where(Guest.extra_peanuts)
         .returning(Guest.peanut_points)
@@ -202,7 +202,7 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
     assert updated_pts == [100]
 
     merged = await dorm_db.all(
-        pg.merge(Guest)
+        pgd.merge(Guest)
         .using_rows(
             [
                 StageGuestFeed(
@@ -231,7 +231,7 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
     assert merged == [("ada@dorm.test", "AdaMerged")]
 
     deleted_ids = await dorm_db.scalars(
-        pg.delete(Guest).where(Guest.extra_peanuts).returning(Guest.guest_id)
+        pgd.delete(Guest).where(Guest.extra_peanuts).returning(Guest.guest_id)
     )
     assert deleted_ids == [ada.guest_id]
 
@@ -250,33 +250,33 @@ async def test_select_from_func_ts_headline_and_params_live(dorm_db: TestDB) -> 
     )
 
     # ts_headline with RegConfig + options + CompiledQuery.params inspection
-    headline_stmt = pg.select(GuestReview).columns(
+    headline_stmt = pgd.select(GuestReview).columns(
         ts_headline(
             GuestReview.body,
-            pg.plainto_tsquery("mud elephant", config="english"),
+            pgd.plainto_tsquery("mud elephant", config="english"),
             config="english",
             options="StartSel=[, StopSel=]",
         ).alias("snippet")
     )
-    compiled_hl = pg.compile(headline_stmt)
+    compiled_hl = pgd.compile(headline_stmt)
     assert compiled_hl.params == ("english", "english", "mud elephant", "StartSel=[, StopSel=]")
     snippet = await dorm_db.scalar(headline_stmt)
     assert_matches(snippet, instance_of(str) & contains("[mud]") & contains("[elephants]"))
 
     # select_from_func with scalar SRF (generate_series) + where/order_by/limit/into
     gen = select_from_func(
-        pg.func("generate_series", pg.lit(1, pg_type=pg.Int4), pg.lit(5, pg_type=pg.Int4)),
+        pgd.func("generate_series", pgd.lit(1, pg_type=pgd.Int4), pgd.lit(5, pg_type=pgd.Int4)),
         alias="n",
     )
     n_col = gen.col("n", int)
     filtered_gen = gen.where(n_col >= 2).order_by(n_col.desc()).limit(3).into(SeriesItem)
-    assert pg.compile(filtered_gen).params == (1, 5, 2, 3)
+    assert pgd.compile(filtered_gen).params == (1, 5, 2, 3)
     items = await dorm_db.all(filtered_gen)
     assert items == [SeriesItem(n=5), SeriesItem(n=4), SeriesItem(n=3)]
 
     # select_from_func with composite SRF (jsonb_each_text) + .columns + .into
     kv = select_from_func(
-        pg.func("jsonb_each_text", pg.lit({"b": "two", "a": "one"}, "jsonb")),
+        pgd.func("jsonb_each_text", pgd.lit({"b": "two", "a": "one"}, "jsonb")),
         alias="kv",
     )
     kv_rows = await dorm_db.all(
@@ -298,7 +298,7 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
     click = ClickPayload(target="upgrade")
     view = ViewPayload(seconds=42)
     p1 = await pg_db.one(
-        pg.insert(MemberProfile)
+        pgd.insert(MemberProfile)
         .values(
             MemberProfile(prefs=dark, opt_prefs=compact, audit=web, payload=click, plain_union=view)
         )
@@ -307,16 +307,16 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
     assert_matches(p1, prefs=dark, opt_prefs=compact, audit=web, payload=click, plain_union=view)
 
     p2 = await pg_db.one(
-        pg.insert(MemberProfile)
+        pgd.insert(MemberProfile)
         .values(
-            prefs=pg.func(
+            prefs=pgd.func(
                 "jsonb_build_object",
                 "theme",
                 "solarized",
                 "alerts",
                 False,
                 "tags",
-                pg.func("jsonb_build_array", "nightly"),
+                pgd.func("jsonb_build_array", "nightly"),
             ),
             payload=ViewPayload(seconds=15),
         )
@@ -332,7 +332,7 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
 
     # 2. Live JSONB operators: ->, ->>, @>, ?, ?|, ?&
     row = await pg_db.one(
-        pg.select(MemberProfile)
+        pgd.select(MemberProfile)
         .columns(
             MemberProfile.prefs.json_text("theme"),
             MemberProfile.prefs.json_get("alerts"),
@@ -348,7 +348,7 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
 
     # 3. Hydrate full typed rows back via SELECT
     hydrated = await pg_db.all(
-        pg.select(MemberProfile).order_by(MemberProfile.prefs.json_text("theme"))
+        pgd.select(MemberProfile).order_by(MemberProfile.prefs.json_text("theme"))
     )
     assert_matches(
         hydrated,
@@ -411,7 +411,7 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
         notes: list[MemberProfileNote]
 
     flat_models = await pg_db.all(
-        pg.select(MemberProfile).order_by(MemberProfile.member_profile_id).into(_FlatProfileModel)
+        pgd.select(MemberProfile).order_by(MemberProfile.member_profile_id).into(_FlatProfileModel)
     )
     assert_matches(
         flat_models,
@@ -423,13 +423,13 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
     )
 
     flat_dcs = await pg_db.all(
-        pg.select(MemberProfile).order_by(MemberProfile.member_profile_id).into(_FlatProfileDc)
+        pgd.select(MemberProfile).order_by(MemberProfile.member_profile_id).into(_FlatProfileDc)
     )
     assert_matches(flat_dcs, [{"prefs": dark}, anything(), {"opt_audit": backup}])
 
     async with pg_db.trace() as tr_pyd:
         nested_models = await pg_db.all(
-            pg.select(MemberProfile)
+            pgd.select(MemberProfile)
             .include(
                 MemberProfileNote,
                 alias="notes",
@@ -451,7 +451,7 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
 
     async with pg_db.trace() as tr_dc:
         nested_dcs = await pg_db.all(
-            pg.select(MemberProfile)
+            pgd.select(MemberProfile)
             .include(
                 MemberProfileNote,
                 alias="notes",
@@ -471,7 +471,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
     writable_customer = make_writable_legacy_customer()
     await pg_db.create_all(Region, writable_customer, ExternalCustomerNote)
     reg = await create(pg_db, Region, code="EXT-REG", name="External Region")
-    cust = await pg_db.one(pg.insert(writable_customer).returning(writable_customer))
+    cust = await pg_db.one(pgd.insert(writable_customer).returning(writable_customer))
     cust_id: int = cust.legacy_customer_id  # ty: ignore[missing-attribute]
     await make_factory(ExternalCustomerNote).create_many(
         pg_db,
@@ -481,7 +481,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
 
     # Auto-resolved logical_fk join (ON owner_legacy_customer_id = legacy_customer_id)
     joined = await pg_db.all(
-        pg.select(ExternalCustomerNote)
+        pgd.select(ExternalCustomerNote)
         .join(LegacyCustomer)
         .columns(ExternalCustomerNote.label, LegacyCustomer.legacy_customer_id)
         .order_by(ExternalCustomerNote.label)
@@ -496,7 +496,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
 
     async with pg_db.trace() as tr_inc:
         cust_rows = await pg_db.all(
-            pg.select(LegacyCustomer)
+            pgd.select(LegacyCustomer)
             .include(
                 ExternalCustomerNote,
                 alias="notes",
@@ -508,18 +508,18 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
     assert_matches(cust_rows, [{"notes": [{"label": "alpha"}, {"label": "beta"}]}])
 
     # baseline_schema + check_drift on managed logical_fk table reports in_sync=True, 0 physical FKs
-    logical_reg = pg.Registry(LegacyCustomer, ExternalCustomerNote)
-    await pgm.baseline_schema(pg_db, logical_reg, schema="ext", title="logical_fk_base")
-    drift = await pgm.check_drift(pg_db, tables=logical_reg, schema="ext")
+    logical_reg = pgd.Registry(LegacyCustomer, ExternalCustomerNote)
+    await pgdm.baseline_schema(pg_db, logical_reg, schema="ext", title="logical_fk_base")
+    drift = await pgdm.check_drift(pg_db, tables=logical_reg, schema="ext")
     assert drift.in_sync
 
-    ns_ext = await pg_db.one(pg.select(pgm.PgNamespace).where(pgm.PgNamespace.nspname == "ext"))
+    ns_ext = await pg_db.one(pgd.select(pgdm.PgNamespace).where(pgdm.PgNamespace.nspname == "ext"))
     fk_constraints = await pg_db.all(
-        pg.select(pgm_catalog.PgConstraint)
-        .join(pgm.PgClass, on=pgm_catalog.PgConstraint.conrelid == pgm.PgClass.oid)
+        pgd.select(pgm_catalog.PgConstraint)
+        .join(pgdm.PgClass, on=pgm_catalog.PgConstraint.conrelid == pgdm.PgClass.oid)
         .where(
-            (pgm.PgClass.relnamespace == ns_ext.oid)
-            & (pgm.PgClass.relname == "external_customer_note")
+            (pgdm.PgClass.relnamespace == ns_ext.oid)
+            & (pgdm.PgClass.relname == "external_customer_note")
             & (pgm_catalog.PgConstraint.contype == "f")
         )
     )
@@ -529,7 +529,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
     await pg_db.create_all(ExternalOrder)
     client_uid = uuid4()
     inserted = await pg_db.one(
-        pg.insert(ExternalOrder)
+        pgd.insert(ExternalOrder)
         .values(
             ExternalOrder(
                 order_uuid=client_uid,
@@ -551,7 +551,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
     # UUID string coercion on scalar == and in_any([...]) + unary negation (-col)
     uid_str: Any = str(client_uid)
     found_uid, neg_id = await pg_db.one(
-        pg.select(ExternalOrder)
+        pgd.select(ExternalOrder)
         .columns(ExternalOrder.order_uuid, -ExternalOrder.external_order_id)
         .where(
             ExternalOrder.order_uuid == uid_str,
@@ -563,7 +563,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
 
     # Upsert(by_name=True) updates mutable `notes` while preserving immutable columns
     upserted = await pg_db.one(
-        pg.insert(ExternalOrder)
+        pgd.insert(ExternalOrder)
         .values(
             ExternalOrder(
                 order_uuid=client_uid,
@@ -597,7 +597,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
         )
         gp = TempTreeNode.alias("gp")
         updated = await tx.all(
-            pg.update(TempTreeNode)
+            pgd.update(TempTreeNode)
             .from_(gp)
             .set(parent_id=gp.parent_id)
             .where(
@@ -608,7 +608,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
         assert updated == [(3, 1)]
 
         deleted = await tx.all(
-            pg.delete(TempTreeNode)
+            pgd.delete(TempTreeNode)
             .using(gp)
             .where((TempTreeNode.parent_id == gp.node_id) & (TempTreeNode.node_id != gp.node_id))
             .returning(TempTreeNode.node_id)

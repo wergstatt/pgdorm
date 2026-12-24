@@ -8,8 +8,8 @@ from uuid import uuid4
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.model import CustomType, PgValue, UnsetType, dump_json, resolve_pg_type, to_svg_erd
 from tests.test_support.dorm import (
     Booking,
@@ -48,18 +48,18 @@ def test_column_descriptors_and_operators() -> None:
     assert r.amenities == []
 
     # Bound TypeDecorator, operators, ordering, range ops, and xmin helper
-    assert "WHERE" in pg.compile(pg.select(Guest).where(Guest.email == "ABC@HERD.ORG")).sql
-    assert "ORDER BY" in pg.compile(pg.select(Guest).order_by(Guest.first_name.desc())).sql
+    assert "WHERE" in pgd.compile(pgd.select(Guest).where(Guest.email == "ABC@HERD.ORG")).sql
+    assert "ORDER BY" in pgd.compile(pgd.select(Guest).order_by(Guest.first_name.desc())).sql
     assert (
         "&&"
-        in pg.compile(
-            pg.select(Booking).where(
-                Booking.stay.overlaps(pg.Range(lower=date(2026, 1, 1), upper=date(2026, 1, 5)))
+        in pgd.compile(
+            pgd.select(Booking).where(
+                Booking.stay.overlaps(pgd.Range(lower=date(2026, 1, 1), upper=date(2026, 1, 5)))
             )
         ).sql
     )
-    assert "@>" in pg.compile(pg.select(Room).where(Room.amenities.contains(["mud"]))).sql
-    xm = pg.xmin(Guest)
+    assert "@>" in pgd.compile(pgd.select(Room).where(Room.amenities.contains(["mud"]))).sql
+    xm = pgd.xmin(Guest)
     assert xm.name == "xmin"
     assert xm.pg_type == "xid"
 
@@ -68,28 +68,28 @@ def test_column_descriptors_and_operators() -> None:
     with pytest.raises(TypeError, match=r"Comparing .* != None is forbidden"):
         _ = Guest.phone != None  # noqa: E711 — tests TypeError guardrail on != None
     with pytest.raises(ValueError, match="param name must be non-empty"):
-        pg.param("   ", str)
+        pgd.param("   ", str)
 
 
 def test_expr_operators_coercion_ordering_and_filters() -> None:
     now = datetime(2026, 1, 1, tzinfo=UTC)
     uid = uuid4()
     # Trigger _infer_scalar_pg_type branches via pg.lit
-    assert pg.lit(1.5)._pg_type == "float8"
-    assert pg.lit(Decimal("1.25"))._pg_type == "numeric"
-    assert pg.lit(uid)._pg_type == "uuid"
-    assert pg.lit(now)._pg_type == "timestamptz"
-    assert pg.lit(b"raw")._pg_type == "bytea"
+    assert pgd.lit(1.5)._pg_type == "float8"
+    assert pgd.lit(Decimal("1.25"))._pg_type == "numeric"
+    assert pgd.lit(uid)._pg_type == "uuid"
+    assert pgd.lit(now)._pg_type == "timestamptz"
+    assert pgd.lit(b"raw")._pg_type == "bytea"
 
     from pgdorm import typing as pgt
 
     # Untyped / typed param slots in function args
-    typed_p = pg.param("lim", int)
+    typed_p = pgd.param("lim", int)
     untyped_p = pgt.UntypedParamRef(name="raw")
-    fn_typed = pg.func("coalesce", Guest.guest_id, typed_p)
+    fn_typed = pgd.func("coalesce", Guest.guest_id, typed_p)
     assert fn_typed is not None
     with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
-        pg.func("coalesce", untyped_p)
+        pgd.func("coalesce", untyped_p)
 
     # Expr comparison operators, NULL/distinct/LIKE, boolean combinators, filter/over, ordering
     e_id = Guest.guest_id + 1
@@ -105,14 +105,14 @@ def test_expr_operators_coercion_ordering_and_filters() -> None:
         Guest.first_name.not_like("b%"),
         Guest.first_name.ilike("c%"),
     ):
-        assert isinstance(expr, pg.Expr)
+        assert isinstance(expr, pgd.Expr)
 
-    aliased = pg.row_number().over(order_by=(Guest.guest_id.asc(),)).alias("rn")
+    aliased = pgd.row_number().over(order_by=(Guest.guest_id.asc(),)).alias("rn")
     cond = (aliased <= 2) | ~(aliased >= 10)
-    assert isinstance(cond, pg.Expr)
+    assert isinstance(cond, pgd.Expr)
     assert aliased.asc().descending is False
     assert aliased.desc().descending is True
-    assert isinstance(pg.count().filter(Guest.marketing_opt_in), pg.Expr)
+    assert isinstance(pgd.count().filter(Guest.marketing_opt_in), pgd.Expr)
 
     assert e_id.asc().expr is not None
     assert e_id.desc(nulls_first=True).nulls_first is True
@@ -123,14 +123,14 @@ def test_expr_operators_coercion_ordering_and_filters() -> None:
 
 
 def test_create_and_patch_dtos_and_pydantic_integration() -> None:
-    assert bool(pg.UNSET) is False
-    assert isinstance(pg.UNSET, UnsetType)
+    assert bool(pgd.UNSET) is False
+    assert isinstance(pgd.UNSET, UnsetType)
 
-    c1 = pg.Create(Region, code="EU", name="Europe")
-    c2 = pg.Create(Region, code="EU", name="Europe")
+    c1 = pgd.Create(Region, code="EU", name="Europe")
+    c2 = pgd.Create(Region, code="EU", name="Europe")
     assert c1.target is Region
     assert c1.name == "Europe"
-    assert c1.parent_region_id is pg.UNSET
+    assert c1.parent_region_id is pgd.UNSET
     assert c1 == c2
     assert (c1 == object()) is False
     assert "Create[Region]" in repr(c1)
@@ -139,28 +139,28 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
     with pytest.raises(AttributeError):
         _ = c1.does_not_exist
 
-    p0 = pg.Patch(Region)
+    p0 = pgd.Patch(Region)
     assert not p0
-    assert p0.get(Region.name) is pg.UNSET
-    assert p0.set(Region.name, pg.UNSET) is p0
+    assert p0.get(Region.name) is pgd.UNSET
+    assert p0.set(Region.name, pgd.UNSET) is p0
     p1 = p0.set(Region.name, "Africa").set(Region.parent_region_id, None)
     assert bool(p1)
     assert p1.get(Region.name) == "Africa"
     assert p1.name == "Africa"
     assert p1.dirty_fields() == ("name", "parent_region_id")
-    assert p1 == pg.Patch(Region, name="Africa", parent_region_id=None)
+    assert p1 == pgd.Patch(Region, name="Africa", parent_region_id=None)
     assert (p1 == object()) is False
     assert "Patch[Region]" in repr(p1)
 
     with pytest.raises(AttributeError):
         _ = p1.does_not_exist
     with pytest.raises(TypeError, match="NOT NULL"):
-        pg.Patch(Region, name=None)
+        pgd.Patch(Region, name=None)
     with pytest.raises(ValueError, match="read-only"):
         p0.set(Region.region_id, 99)
 
     # Direct ColBase expression in pg.Generated(col, other_col)
-    gen_direct = pg.Generated(Guest.full_name, Guest.first_name)
+    gen_direct = pgd.Generated(Guest.full_name, Guest.first_name)
     assert gen_direct.expr_sql == "first_name"
 
     # Pydantic TypeAdapter round-trips for Table (plain, generated, STI), Create, Patch
@@ -225,21 +225,21 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
     assert ta_sti.dump_python(sti_obj)["summary"] == "hi"
 
     class CreateWrapper(BaseModel):
-        item: pg.Create[Region]
+        item: pgd.Create[Region]
 
     cw = CreateWrapper.model_validate({"item": {"code": "EU", "name": "Europe"}})
     assert cw.item.name == "Europe"
     assert cw.model_dump()["item"] == {"code": "EU", "name": "Europe"}
 
     class PatchWrapper(BaseModel):
-        item: pg.Patch[Region]
+        item: pgd.Patch[Region]
 
     pw_wrap = PatchWrapper.model_validate({"item": {"name": "Europe", "parent_region_id": None}})
     assert pw_wrap.item.dirty_fields() == ("name", "parent_region_id")
     assert pw_wrap.model_dump()["item"] == {"name": "Europe", "parent_region_id": None}
 
-    raw_create: Any = pg.Create
-    raw_patch: Any = pg.Patch
+    raw_create: Any = pgd.Create
+    raw_patch: Any = pgd.Patch
     with pytest.raises(TypeError, match="Create must be parameterized"):
         TypeAdapter(raw_create)
     with pytest.raises(TypeError, match="Patch must be parameterized"):
@@ -265,60 +265,60 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     assert "first_name" in w_alias.__pg_columns__
 
     # PartitionBy list / hash + CustomType + Nested Annotated + int8range + to_svg_erd
-    pb_list = pg.PartitionBy.list(Payment.payment_method_type_id)
-    pb_hash = pg.PartitionBy.hash(Guest.guest_id)
+    pb_list = pgd.PartitionBy.list(Payment.payment_method_type_id)
+    pb_hash = pgd.PartitionBy.hash(Guest.guest_id)
     assert pb_list.strategy == "list"
     assert pb_hash.strategy == "hash"
 
-    with pytest.raises(pg.SchemaLintError, match="non-empty"):
+    with pytest.raises(pgd.SchemaLintError, match="non-empty"):
 
-        class EmptyCustom(pg.Table, schema="public"):
-            empty_custom_id: pg.Col[int] = pg.pk()
-            bad_col: pg.Col[Annotated[str, CustomType(pg_type="  ")]] = pg.col()
+        class EmptyCustom(pgd.Table, schema="public"):
+            empty_custom_id: pgd.Col[int] = pgd.pk()
+            bad_col: pgd.Col[Annotated[str, CustomType(pg_type="  ")]] = pgd.col()
 
-    NestedInt = Annotated[Annotated[int, pg.Int4], pg.BigInt]
-    assert resolve_pg_type(pg.Col[NestedInt], col_origin=pg.Col).pg_type == "int8"
-    assert resolve_pg_type(pg.Col[pg.Range[int]], col_origin=pg.Col).pg_type == "int8range"
+    NestedInt = Annotated[Annotated[int, pgd.Int4], pgd.BigInt]
+    assert resolve_pg_type(pgd.Col[NestedInt], col_origin=pgd.Col).pg_type == "int8"
+    assert resolve_pg_type(pgd.Col[pgd.Range[int]], col_origin=pgd.Col).pg_type == "int8range"
     assert "<svg" in to_svg_erd(SpeciesType, Region)
 
     # Abstract & read_only _to_ir_spec errors
     with pytest.raises(TypeError, match="abstract mixin"):
         SecurityDeskLog._to_ir_spec()
 
-    with pytest.raises(pg.SchemaLintError, match="read_only=True"):
+    with pytest.raises(pgd.SchemaLintError, match="read_only=True"):
         DoorEventDefault._to_ir_spec()
 
     # __default_filter__ validation errors & inheritance on subclass
-    with pytest.raises(pg.SchemaLintError, match="must be a"):
+    with pytest.raises(pgd.SchemaLintError, match="must be a"):
         type(
             "BadFilter1",
-            (pg.Table,),
+            (pgd.Table,),
             {
-                "__annotations__": {"bad_filter1_id": pg.Col[int]},
-                "bad_filter1_id": pg.pk(),
+                "__annotations__": {"bad_filter1_id": pgd.Col[int]},
+                "bad_filter1_id": pgd.pk(),
                 "__default_filter__": 123,
             },
         )
 
-    with pytest.raises(pg.SchemaLintError, match=r"must return pg\.Expr"):
+    with pytest.raises(pgd.SchemaLintError, match=r"must return pg\.Expr"):
 
-        class BadFilter2(pg.Table, schema="public"):
-            bad_filter2_id: pg.Col[int] = pg.pk()
+        class BadFilter2(pgd.Table, schema="public"):
+            bad_filter2_id: pgd.Col[int] = pgd.pk()
 
             @classmethod
             def __default_filter__(cls) -> Any:
                 return "not-expr"
 
-    class NoneFilterTable(pg.Table, schema="public"):
-        none_filter_table_id: pg.Col[int] = pg.pk()
+    class NoneFilterTable(pgd.Table, schema="public"):
+        none_filter_table_id: pgd.Col[int] = pgd.pk()
 
         @classmethod
-        def __default_filter__(cls) -> pg.Expr[bool] | None:
+        def __default_filter__(cls) -> pgd.Expr[bool] | None:
             return None
 
     assert len(NoneFilterTable.__pg_filters__) == 1
     assert NoneFilterTable.__pg_filters__[0](NoneFilterTable) is None
-    assert "WHERE" not in pg.compile(pg.select(NoneFilterTable)).sql
+    assert "WHERE" not in pgd.compile(pgd.select(NoneFilterTable)).sql
     assert ExplicitNoneFilterTable.__pg_filters__ == ()
     # Single-column Table Pydantic serializer fast path (`len(col_names) == 1`)
     ta_single = TypeAdapter(NoneFilterTable)
@@ -326,56 +326,56 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     assert ta_single.dump_python(sc_obj) == {"none_filter_table_id": 7}
 
     # Subclass concrete table without variant
-    with pytest.raises(pg.SchemaLintError, match="Single-Table Inheritance"):
+    with pytest.raises(pgd.SchemaLintError, match="Single-Table Inheritance"):
 
         class BadSub(Region):
-            extra: pg.Col[str] = pg.col()
+            extra: pgd.Col[str] = pgd.col()
 
     # TypeTable enum= rejection, unknown codes key, duplicate variant
-    with pytest.raises(pg.SchemaLintError, match="subclasses IntEnum directly"):
+    with pytest.raises(pgd.SchemaLintError, match="subclasses IntEnum directly"):
 
-        class EnumKwBadType(pg.TypeTable, enum=TaskKindType, schema="public"):
+        class EnumKwBadType(pgd.TypeTable, enum=TaskKindType, schema="public"):
             A = 1
 
-    with pytest.raises(pg.SchemaLintError, match="contains keys not in"):
+    with pytest.raises(pgd.SchemaLintError, match="contains keys not in"):
 
-        class BadCodesType(pg.TypeTable, codes={"NOPE": "z"}, schema="public"):
+        class BadCodesType(pgd.TypeTable, codes={"NOPE": "z"}, schema="public"):
             ALPHA = 1
 
-    with pytest.raises(pg.SchemaLintError, match="Duplicate variant"):
+    with pytest.raises(pgd.SchemaLintError, match="Duplicate variant"):
 
         class DupSti(Payment, variant=PaymentMethodType.CARD):
-            y: pg.Col[str] = pg.col()
+            y: pgd.Col[str] = pgd.col()
 
     # Primary key lint branches: missing PK, composite PK, wrong PK name, partitioned PK mismatch
-    with pytest.raises(pg.SchemaLintError, match="must declare primary key"):
+    with pytest.raises(pgd.SchemaLintError, match="must declare primary key"):
 
-        class NoPk(pg.Table, schema="public"):
-            val: pg.Col[str] = pg.col()
+        class NoPk(pgd.Table, schema="public"):
+            val: pgd.Col[str] = pgd.col()
 
-    with pytest.raises(pg.SchemaLintError, match="composite PK"):
+    with pytest.raises(pgd.SchemaLintError, match="composite PK"):
 
-        class CompPk(pg.Table, schema="public"):
-            a: pg.Col[int] = pg.pk()
-            b: pg.Col[int] = pg.pk()
+        class CompPk(pgd.Table, schema="public"):
+            a: pgd.Col[int] = pgd.pk()
+            b: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pg.SchemaLintError, match="primary key must be named"):
+    with pytest.raises(pgd.SchemaLintError, match="primary key must be named"):
 
-        class WrongPk(pg.Table, schema="public"):
-            id: pg.Col[int] = pg.pk()
+        class WrongPk(pgd.Table, schema="public"):
+            id: pgd.Col[int] = pgd.pk()
 
     with pytest.raises(
-        pg.SchemaLintError,
+        pgd.SchemaLintError,
         match=r"Partitioned table .* must declare primary key \(bad_part_id, ts\)",
     ):
 
-        class BadPart(pg.Table, schema="public"):
-            bad_part_id: pg.Col[int] = pg.pk()
-            ts: pg.Col[date] = pg.col()
+        class BadPart(pgd.Table, schema="public"):
+            bad_part_id: pgd.Col[int] = pgd.pk()
+            ts: pgd.Col[date] = pgd.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.PartitionBy.range(cls.ts),)
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.PartitionBy.range(cls.ts),)
 
     # validate_schema_set exercises resolve_table_index_names on table without PK
     assert "<svg" in to_svg_erd(StageGuestFeed)
@@ -384,16 +384,16 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
 
 def test_arbitrary_py_type_decorator_and_non_scalar_enum_json() -> None:
     # TypeDecorator-backed column flows cleanly through operators, in_any, ne_all, and Col.to(...)
-    q = pg.select(Guest).where(
+    q = pgd.select(Guest).where(
         (Guest.email == "A@HERD.ORG")
         & (Guest.email >= "a@herd.org")
         & Guest.email.in_any(["A@HERD.ORG", "B@HERD.ORG"])
         & Guest.email.ne_all(["C@HERD.ORG"])
     )
-    compiled = pg.compile(q)
+    compiled = pgd.compile(q)
     assert "guest" in compiled.sql
-    u = pg.update(Guest).set(Guest.email.to("D@HERD.ORG")).where(Guest.guest_id == 1)
-    assert "UPDATE" in pg.compile(u).sql
+    u = pgd.update(Guest).set(Guest.email.to("D@HERD.ORG")).where(Guest.guest_id == 1)
+    assert "UPDATE" in pgd.compile(u).sql
 
     # Non-scalar Enum values (e.g. Decimal) serialize recursively via dump_json
     class Rate(Enum):
@@ -405,10 +405,10 @@ def test_arbitrary_py_type_decorator_and_non_scalar_enum_json() -> None:
 
 def test_func_session_state_guardrails() -> None:
     # Transaction-local set_config and pg_advisory_xact_lock remain allowed.
-    ok_cfg = pg.func("set_config", "app.tenant", "lisbon", True)
-    assert "set_config" in pg.compile(pg.select_expr(ok_cfg)).sql
-    ok_lock = pg.func("pg_advisory_xact_lock", 42)
-    assert "pg_advisory_xact_lock" in pg.compile(pg.select_expr(ok_lock)).sql
+    ok_cfg = pgd.func("set_config", "app.tenant", "lisbon", True)
+    assert "set_config" in pgd.compile(pgd.select_expr(ok_cfg)).sql
+    ok_lock = pgd.func("pg_advisory_xact_lock", 42)
+    assert "pg_advisory_xact_lock" in pgd.compile(pgd.select_expr(ok_lock)).sql
 
     bad_calls: tuple[tuple[str, tuple[PgValue, ...]], ...] = (
         ("set_config", ("work_mem", "16MB", False)),
@@ -420,12 +420,12 @@ def test_func_session_state_guardrails() -> None:
         ("lo_open", (1, 0)),
     )
     for fn_name, fn_args in bad_calls:
-        with pytest.raises(pg.QueryBuildError):
-            pg.func(fn_name, *fn_args)
+        with pytest.raises(pgd.QueryBuildError):
+            pgd.func(fn_name, *fn_args)
 
-    assert pg.Table.__constraints__() == ()
-    assert pg.Table.__generated__() == ()
-    assert pg.Table.__default_filter__() is None
+    assert pgd.Table.__constraints__() == ()
+    assert pgd.Table.__generated__() == ()
+    assert pgd.Table.__default_filter__() is None
 
 
 def test_inspect_registry_expr_and_query_boundary_branches() -> None:
@@ -442,38 +442,38 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
     )
 
     # Expr.contained_by
-    assert "<@" in pg.compile(pg.select(Room).where(Room.amenities.contained_by(["spa"]))).sql
+    assert "<@" in pgd.compile(pgd.select(Room).where(Room.amenities.contained_by(["spa"]))).sql
 
     # constraint_name & index_name edge branches
     with pytest.raises(TypeError, match="Expected Col descriptors"):
-        pg.constraint_name(Guest, "email")  # ty: ignore[invalid-argument-type]
+        pgd.constraint_name(Guest, "email")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="ConstraintKind enum member"):
-        pg.constraint_name(Guest, Guest.email, kind="unique")  # ty: ignore[invalid-argument-type]
-    assert pg.constraint_name(Guest, Guest.email, kind=pg.enums.ConstraintKind.UNIQUE).startswith(
+        pgd.constraint_name(Guest, Guest.email, kind="unique")  # ty: ignore[invalid-argument-type]
+    assert pgd.constraint_name(Guest, Guest.email, kind=pgd.enums.ConstraintKind.UNIQUE).startswith(
         "uq__guest__email__"
     )
-    assert pg.constraint_name(Guest, kind=pg.enums.ConstraintKind.PK).startswith("pk__guest__")
-    assert pg.enums.ConstraintKind is pgm.enums.ConstraintKind
+    assert pgd.constraint_name(Guest, kind=pgd.enums.ConstraintKind.PK).startswith("pk__guest__")
+    assert pgd.enums.ConstraintKind is pgdm.enums.ConstraintKind
     with pytest.raises(ValueError, match="cannot combine"):
-        pg.constraint_name(Guest, Guest.email, check=Room.max_weight_kg >= 500)
+        pgd.constraint_name(Guest, Guest.email, check=Room.max_weight_kg >= 500)
     with pytest.raises(LookupError, match="no primary key"):
-        pg.constraint_name(StageGuestFeed, kind=pg.enums.ConstraintKind.PK)
+        pgd.constraint_name(StageGuestFeed, kind=pgd.enums.ConstraintKind.PK)
     with pytest.raises(ValueError, match="requires column"):
-        pg.constraint_name(Guest)
+        pgd.constraint_name(Guest)
     with pytest.raises(ValueError, match="Multiple constraints"):
-        pg.constraint_name(Bath, Bath.room_fixture_id)
+        pgd.constraint_name(Bath, Bath.room_fixture_id)
 
     with pytest.raises(LookupError):
-        pg.index_name(Room, pg.Index.desc(Room.number))
+        pgd.index_name(Room, pgd.Index.desc(Room.number))
     with pytest.raises(LookupError):
-        pg.index_name(Guest, pg.Index.col(pg.func("lower", Guest.email)))
+        pgd.index_name(Guest, pgd.Index.col(pgd.func("lower", Guest.email)))
     with pytest.raises(LookupError):
-        pg.index_name(Guest, pg.func("lower", Guest.email))
+        pgd.index_name(Guest, pgd.func("lower", Guest.email))
     with pytest.raises(LookupError):
-        pg.index_name(PgClass, PgClass.relname)
+        pgd.index_name(PgClass, PgClass.relname)
 
     # Registry deduplication & NotImplemented fallback
-    reg = pg.Registry(pg.Registry(Region), pg.Registry(Region))
+    reg = pgd.Registry(pgd.Registry(Region), pgd.Registry(Region))
     assert reg.tables == (Region,)
     reg.register(Region)
     assert reg.tables == (Region,)
@@ -490,14 +490,14 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
         room_category_type_id: RoomCategory
         max_guests: int
 
-    ins_tbl = pg.insert_many(
+    ins_tbl = pgd.insert_many(
         GuestReviewArchive,
         [GuestReview(guest_id=1, title="t", body="b", score=Decimal("9.0"))],
         by_name=True,
         exclude=("body", "featured"),
     )
-    assert "guest_review_id" not in pg.compile(ins_tbl).sql
-    ins_dto = pg.insert_many(
+    assert "guest_review_id" not in pgd.compile(ins_tbl).sql
+    ins_dto = pgd.insert_many(
         Room,
         [
             _RoomIn(
@@ -510,16 +510,16 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
         ],
         by_name=True,
     )
-    assert "amenities" in pg.compile(ins_dto).sql
+    assert "amenities" in pgd.compile(ins_dto).sql
 
     # DML returning non-target column in UPDATE ... FROM + subquery() type check
     upd_ret = (
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(peanut_points=1)
         .from_(Region)
         .where(Guest.guest_id == 1)
         .returning(Region.code)
     )
-    assert "RETURNING" in pg.compile(upd_ret).sql
+    assert "RETURNING" in pgd.compile(upd_ret).sql
     with pytest.raises(TypeError, match="requires a Select"):
-        pg.subquery("not-a-select")  # ty: ignore[invalid-argument-type]
+        pgd.subquery("not-a-select")  # ty: ignore[invalid-argument-type]

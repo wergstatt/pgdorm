@@ -101,10 +101,10 @@ def test_prepared_callable_defined_in_module_a_attributed_when_run_in_module_b(
     (pkg_a / "__init__.py").write_text("", encoding="utf-8")
     queries_py = pkg_a / "queries.py"
     queries_py.write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from tests.test_support.dorm import Guest\n"
-        "FIND_GUEST_FN = pg.prepare(\n"
-        "    lambda email: pg.select(Guest).where(Guest.email == email)\n"
+        "FIND_GUEST_FN = pgd.prepare(\n"
+        "    lambda email: pgd.select(Guest).where(Guest.email == email)\n"
         ")\n",
         encoding="utf-8",
     )
@@ -135,10 +135,10 @@ def test_prepared_statement_defined_in_module_a_attributed_when_run_in_module_b(
     (pkg_a / "__init__.py").write_text("", encoding="utf-8")
     queries_py = pkg_a / "queries.py"
     queries_py.write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from tests.test_support.dorm import Guest\n"
-        "FIND_GUEST_STMT = pg.prepare(\n"
-        "    pg.select(Guest).where(Guest.email == pg.param('email', str))\n"
+        "FIND_GUEST_STMT = pgd.prepare(\n"
+        "    pgd.select(Guest).where(Guest.email == pgd.param('email', str))\n"
         ")\n",
         encoding="utf-8",
     )
@@ -179,13 +179,13 @@ def test_prepared_decorated_callable_unwraps_to_defining_module_a(
     (pkg_a / "__init__.py").write_text("", encoding="utf-8")
     queries_py = pkg_a / "queries.py"
     queries_py.write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from adv_dec_helper import tag_factory\n"
         "from tests.test_support.dorm import Guest\n"
         "@tag_factory\n"
         "def _find_guest(email):\n"
-        "    return pg.select(Guest).where(Guest.email == email)\n"
-        "FIND_GUEST_DEC = pg.prepare(_find_guest)\n",
+        "    return pgd.select(Guest).where(Guest.email == email)\n"
+        "FIND_GUEST_DEC = pgd.prepare(_find_guest)\n",
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))

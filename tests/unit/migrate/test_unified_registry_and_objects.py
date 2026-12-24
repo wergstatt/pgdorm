@@ -4,8 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from tests.test_support.dorm import (
     Dormitory,
     Guest,
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_unified_registry_and_migration_app_guards() -> None:
-    reg = pg.Registry(
+    reg = pgd.Registry(
         Region,
         Dormitory,
         RoomCategoryType,
@@ -28,7 +28,7 @@ def test_unified_registry_and_migration_app_guards() -> None:
     )
     assert reg.tables == (Region, Dormitory, RoomCategoryType, Room)
     assert reg.schemas() == ("core", "ops")
-    assert pg.Registry().schemas(default_schema="app") == ("app",)
+    assert pgd.Registry().schemas(default_schema="app") == ("app",)
 
     prev_frozen = {t: t.__pg_frozen__ for t in reg.tables}
     try:
@@ -38,63 +38,63 @@ def test_unified_registry_and_migration_app_guards() -> None:
         assert frozen.get("dormitory", schema="core") is Dormitory
         assert "<svg" in frozen.to_svg_erd()
 
-        with pytest.raises(pg.SchemaLintError, match="already-frozen"):
+        with pytest.raises(pgd.SchemaLintError, match="already-frozen"):
             reg.register(Guest)
-        with pytest.raises(pg.SchemaLintError, match="concrete"):
-            pg.Registry(SecurityDeskLog)
+        with pytest.raises(pgd.SchemaLintError, match="concrete"):
+            pgd.Registry(SecurityDeskLog)
 
         # MigrationApp auto-infers schemas from Registry and validates positional arg
-        app = pgm.MigrationApp(reg, tables=(StageGuestFeed,))
+        app = pgdm.MigrationApp(reg, tables=(StageGuestFeed,))
         assert app.schemas == ("core", "ops")
 
         with pytest.raises(TypeError, match="MigrationApp positional argument"):
-            pgm.MigrationApp((Room,))  # ty: ignore[invalid-argument-type]
+            pgdm.MigrationApp((Room,))  # ty: ignore[invalid-argument-type]
         with pytest.raises(ValueError, match="at least one"):
-            pgm.MigrationApp(tables=(Room,))
+            pgdm.MigrationApp(tables=(Room,))
 
         # Guided TypeError on bare tuple/list and mixed Registry+table in snapshot_from_tables
         with pytest.raises(TypeError, match="bare tuple"):
-            pgm.snapshot_from_tables((Room,), schema="core")  # ty: ignore[invalid-argument-type]
+            pgdm.snapshot_from_tables((Room,), schema="core")  # ty: ignore[invalid-argument-type]
         with pytest.raises(TypeError, match=r"either a single pg\.Registry"):
-            pgm.snapshot_from_tables(reg, Guest, schema="core")
-        assert pgm.snapshot_from_tables(frozen, schema="core").tables
+            pgdm.snapshot_from_tables(reg, Guest, schema="core")
+        assert pgdm.snapshot_from_tables(frozen, schema="core").tables
     finally:
         for tbl, was_frozen in prev_frozen.items():
             tbl.__pg_frozen__ = was_frozen
 
 
 def test_single_non_public_schema_emits_create_schema() -> None:
-    desired = pgm.snapshot_from_tables(Region, schema="core")
+    desired = pgdm.snapshot_from_tables(Region, schema="core")
     assert desired.schemas == ("core",)
 
-    empty = pgm.SchemaSnapshot(schema="core", tables={})
-    ops = pgm.diff_snapshots(empty, desired)
-    assert ops[0] == pgm.CreateSchema(schema="core", if_not_exists=True)
-    assert pgm.diff_snapshots(desired, desired) == ()
+    empty = pgdm.SchemaSnapshot(schema="core", tables={})
+    ops = pgdm.diff_snapshots(empty, desired)
+    assert ops[0] == pgdm.CreateSchema(schema="core", if_not_exists=True)
+    assert pgdm.diff_snapshots(desired, desired) == ()
 
 
 def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
-    pol = pgm.PolicySnapshot(
+    pol = pgdm.PolicySnapshot(
         name="tenant_insert",
         permissive=False,
-        cmd=pgm.enums.PolicyCmd.INSERT,
+        cmd=pgdm.enums.PolicyCmd.INSERT,
         roles=("app_writer", "PUBLIC"),
         using_sql=None,
         with_check_sql="dormitory_id > 0",
     )
-    assert pgm.PolicySnapshot.from_dict(pol.to_dict()) == pol
+    assert pgdm.PolicySnapshot.from_dict(pol.to_dict()) == pol
 
     # Legacy list[str] and full dict policy snapshots both deserialize cleanly
-    legacy_tbl = pgm.TableSnapshot.from_dict(
+    legacy_tbl = pgdm.TableSnapshot.from_dict(
         {
             "name": "guest",
             "columns": [{"name": "guest_id", "pg_type": "bigint", "primary_key": True}],
             "policies": ["legacy_p", pol.to_dict()],
         }
     )
-    assert legacy_tbl.policies == (pgm.PolicySnapshot(name="legacy_p"), pol)
+    assert legacy_tbl.policies == (pgdm.PolicySnapshot(name="legacy_p"), pol)
 
-    op = pgm.CreatePolicy(
+    op = pgdm.CreatePolicy(
         table=Dormitory,
         name="tenant_insert",
         with_check=Dormitory.dormitory_id > 0,
@@ -103,7 +103,7 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
         roles=("app_writer", "PUBLIC"),
     )
     assert op.table == "core.dormitory"
-    plan = pgm.compile_plan((op,), schema="desk", title="add_policy")
+    plan = pgdm.compile_plan((op,), schema="desk", title="add_policy")
     sql = plan.steps[0].sql or ""
     assert "ON core.dormitory" in sql
     assert "AS RESTRICTIVE" in sql
@@ -113,16 +113,16 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
     assert "USING" not in sql
 
     # Typed Table + Expr inputs across RLS and constraint ops (using pg.constraint_name!)
-    fk_room_dorm = pg.constraint_name(Room, Room.dormitory_id, kind=pg.enums.ConstraintKind.FK)
-    rls_plan = pgm.compile_plan(
+    fk_room_dorm = pgd.constraint_name(Room, Room.dormitory_id, kind=pgd.enums.ConstraintKind.FK)
+    rls_plan = pgdm.compile_plan(
         (
-            pgm.EnableRls(table=Dormitory, force=False),
-            pgm.ForceRls(table=Dormitory, force=True),
-            pgm.ForceRls(table=Dormitory, force=False),
-            pgm.DisableRls(table=Dormitory),
-            pgm.DropPolicy(table=Dormitory, name="tenant_insert"),
-            pgm.AlterConstraintEnforced(table=Room, name=fk_room_dorm, enforced=False),
-            pgm.AlterConstraintEnforced(table=Room, name=fk_room_dorm, enforced=True),
+            pgdm.EnableRls(table=Dormitory, force=False),
+            pgdm.ForceRls(table=Dormitory, force=True),
+            pgdm.ForceRls(table=Dormitory, force=False),
+            pgdm.DisableRls(table=Dormitory),
+            pgdm.DropPolicy(table=Dormitory, name="tenant_insert"),
+            pgdm.AlterConstraintEnforced(table=Room, name=fk_room_dorm, enforced=False),
+            pgdm.AlterConstraintEnforced(table=Room, name=fk_room_dorm, enforced=True),
         ),
         schema="public",
     )
@@ -136,13 +136,13 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
     assert f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {fk_room_dorm} ENFORCED" in rls_sqls
 
     # Schema-less Table resolves to bare table name so schema override applies
-    pub_op = pgm.EnableRls(table=StageGuestFeed, force=False)
+    pub_op = pgdm.EnableRls(table=StageGuestFeed, force=False)
     assert pub_op.table == "stage_guest_feed"
-    pub_pol = pgm.CreatePolicy(
+    pub_pol = pgdm.CreatePolicy(
         table=StageGuestFeed,
         name="pub_iso",
         using=StageGuestFeed.peanut_points
-        == pg.cast(pg.func("current_setting", "app.tenant_id", True, returns=str), int),
+        == pgd.cast(pgd.func("current_setting", "app.tenant_id", True, returns=str), int),
     )
     assert (
         pub_pol.using_sql
@@ -150,31 +150,31 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
     )
 
     # TypeTable subclasses are accepted by TableRef; bare base classes and abstract tables rejected
-    assert pgm.EnableRls(table=RoomCategoryType).table == "core.room_category_type"
+    assert pgdm.EnableRls(table=RoomCategoryType).table == "core.room_category_type"
 
     # Validation: raw string predicate, abstract table, bare base classes, and invalid refs fail
     with pytest.raises(TypeError, match=r"requires a typed pg\.Expr"):
-        pgm.CreatePolicy(table=Dormitory, name="raw", using="true")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pg.SchemaLintError, match="abstract Table"):
-        pgm.EnableRls(table=SecurityDeskLog)
+        pgdm.CreatePolicy(table=Dormitory, name="raw", using="true")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.SchemaLintError, match="abstract Table"):
+        pgdm.EnableRls(table=SecurityDeskLog)
     with pytest.raises(TypeError, match=r"Expected a pg\.Table or pg\.TypeTable subclass or str"):
-        pgm.EnableRls(table=pg.Table)
+        pgdm.EnableRls(table=pgd.Table)
     with pytest.raises(TypeError, match=r"Expected a pg\.Table or pg\.TypeTable subclass or str"):
-        pgm.EnableRls(table=pg.TypeTable)
+        pgdm.EnableRls(table=pgd.TypeTable)
     with pytest.raises(TypeError, match=r"Expected a pg\.Table or pg\.TypeTable subclass or str"):
-        pgm.EnableRls(table=123)  # ty: ignore[invalid-argument-type]
+        pgdm.EnableRls(table=123)  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(ValueError, match="requires at least one of"):
-        pgm.compile_plan((pgm.CreatePolicy(table="guest", name="bad"),), schema="desk")
+        pgdm.compile_plan((pgdm.CreatePolicy(table="guest", name="bad"),), schema="desk")
     with pytest.raises(ValueError, match="invalid RLS policy command"):
-        pgm.compile_plan(
-            (pgm.CreatePolicy(table="guest", name="bad", using=pg.lit(True), cmd="TRUNCATE"),),
+        pgdm.compile_plan(
+            (pgdm.CreatePolicy(table="guest", name="bad", using=pgd.lit(True), cmd="TRUNCATE"),),
             schema="desk",
         )
 
-    snap0 = pgm.snapshot_from_tables(Guest, schema="desk")
+    snap0 = pgdm.snapshot_from_tables(Guest, schema="desk")
     guest_tbl = snap0.tables["guest"]
-    snap1 = pgm.SchemaSnapshot(
+    snap1 = pgdm.SchemaSnapshot(
         schema="desk",
         schemas=snap0.schemas,
         tables={"guest": replace(guest_tbl, policies=(pol,))},
@@ -183,7 +183,7 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
 
 
 def test_migration_policy_defaults() -> None:
-    pol = pgm.MigrationPolicy()
+    pol = pgdm.MigrationPolicy()
     assert pol.online is True
     assert pol.verify_checksums is True
     assert pol.allow_newer_migrations is False

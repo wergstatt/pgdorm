@@ -25,20 +25,20 @@ When you only care whether a matching row exists in another table (and don't wan
 
 <!-- dorm:code semi_and_anti_joins#query_semi_and_anti_joins -->
 ```python title="examples/semi_and_anti_joins.py · query_semi_and_anti_joins" hl_lines="19 21 23 29"
-async def query_semi_and_anti_joins(pool: pg.Pool) -> None:
+async def query_semi_and_anti_joins(pool: pgd.Pool) -> None:
     # 1. semi_join: Dumbo appears once even with two checked-in bookings (no DISTINCT hack).
     # 2. anti_join: guests who have zero bookings at all.
     # 3. Self anti_join with Table.alias(): leaf regions with no children (NULL-safe).
     child_region = Region.alias("child_region")
     async with pool.pipeline() as pipe:
         h_checked_in = pipe.add(
-            pg.select(Guest)
+            pgd.select(Guest)
             .semi_join(Booking, where=Booking.booking_status_type_id == BookingStatus.CHECKED_IN)
             .order_by(Guest.first_name.asc())
         )
-        h_unbooked = pipe.add(pg.select(Guest).anti_join(Booking).order_by(Guest.first_name.asc()))
+        h_unbooked = pipe.add(pgd.select(Guest).anti_join(Booking).order_by(Guest.first_name.asc()))
         h_leaves = pipe.add(
-            pg.select(Region)
+            pgd.select(Region)
             .anti_join(child_region, via=child_region.parent_region_id)
             .order_by(Region.code.asc())
         )
@@ -50,7 +50,7 @@ async def query_semi_and_anti_joins(pool: pg.Pool) -> None:
     # => leaf_regions=['PT-LIS', 'PT-OPO']
 
     # 4. Planner proof: PostgreSQL flattens both into native joins (zero correlated SubPlan).
-    anti_plan = await pool.explain(pg.select(Guest).anti_join(Booking))
+    anti_plan = await pool.explain(pgd.select(Guest).anti_join(Booking))
     has_native_anti = "Anti" in anti_plan.raw_json and "SubPlan" not in anti_plan.raw_json
     print(f"anti_has_native_join={has_native_anti}")
     # => anti_has_native_join=True

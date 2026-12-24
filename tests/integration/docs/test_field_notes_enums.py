@@ -4,8 +4,8 @@ from datetime import date
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Dormitory, Region, Room, RoomCategory, RoomCategoryType
 from type_table_evolution import V2, V3, V2Tables, V3Tables
@@ -15,7 +15,7 @@ from type_table_evolution import V2, V3, V2Tables, V3Tables
 async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
     await pg_db.create_all(Region, Dormitory, RoomCategoryType, Room)
     dorm = await pg_db.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS",
@@ -29,7 +29,7 @@ async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
         .returning(Dormitory)
     )
     await pg_db.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Room,
             [
                 Room(
@@ -59,13 +59,13 @@ async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
 
     # 1. V1 -> V2 diff is a single lock-free SyncTypeTable step (LockMode.NONE).
     v2_tables = (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room)
-    plan = await pgm.plan_migration(pg_db, v2_tables)
+    plan = await pgdm.plan_migration(pg_db, v2_tables)
     assert len(plan.steps) == 1
-    assert plan.steps[0].lock_mode is pgm.LockMode.NONE
+    assert plan.steps[0].lock_mode is pgdm.LockMode.NONE
 
-    await pgm.sync_schema(pg_db, v2_tables, title="add_suite_category")
+    await pgdm.sync_schema(pg_db, v2_tables, title="add_suite_category")
     suite = await pg_db.one(
-        pg.insert(V2Tables.Room)
+        pgd.insert(V2Tables.Room)
         .values(
             V2Tables.Room(
                 dormitory_id=dorm.dormitory_id,
@@ -81,27 +81,27 @@ async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
 
     # 2. Removing POD while room 201 references it is blocked by PostgreSQL's FK!
     v3_tables = (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room)
-    with pytest.raises(pg.RestrictViolationError):
-        await pgm.sync_schema(
+    with pytest.raises(pgd.RestrictViolationError):
+        await pgdm.sync_schema(
             pg_db,
             v3_tables,
             title="retire_blocked",
-            policy=pgm.MigrationPolicy(allow_destructive=True),
+            policy=pgdm.MigrationPolicy(allow_destructive=True),
         )
 
     # 3. Reassign room 201 and sync V3 to prune POD cleanly.
     await pg_db.execute(
-        pg.update(V2Tables.Room)
+        pgd.update(V2Tables.Room)
         .set(room_category_type_id=V2.RoomCategoryType.PRIVATE)
         .where(V2Tables.Room.room_category_type_id == V2.RoomCategoryType.POD)
     )
-    await pgm.sync_schema(
+    await pgdm.sync_schema(
         pg_db,
         v3_tables,
         title="retire_pod_category",
-        policy=pgm.MigrationPolicy(allow_destructive=True),
+        policy=pgdm.MigrationPolicy(allow_destructive=True),
     )
     remaining = await pg_db.all(
-        pg.select(V3.RoomCategoryType).order_by(V3.RoomCategoryType.pk.asc())
+        pgd.select(V3.RoomCategoryType).order_by(V3.RoomCategoryType.pk.asc())
     )
     assert [r.code for r in remaining] == ["bunk", "private", "penthouse", "suite"]

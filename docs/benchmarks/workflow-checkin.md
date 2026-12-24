@@ -30,7 +30,7 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 > Flip the **Network Latency** switcher above from **Localhost (0 ms)** to **One-Zone (1 ms)** and **Remote (10 ms)**:
 >
 > - Every eliminated round-trip saves a full network turnaround *and* avoids holding row locks across idle TCP waits.
-> - Pairing `tx.pipeline(commit=True)` with [`pg.prepare()`](../guide/prepared-queries.md) also eliminates per-call AST compilation across all 9 statements, cutting client CPU instructions by >3× on top of the 4.5×–5× RTT reduction.
+> - Pairing `tx.pipeline(commit=True)` with [`pgd.prepare()`](../guide/prepared-queries.md) also eliminates per-call AST compilation across all 9 statements, cutting client CPU instructions by >3× on top of the 4.5×–5× RTT reduction.
 
 ## Contender implementations
 
@@ -43,28 +43,28 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 **pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **2 RTTs** · **5.0M** instr · 4.63 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
-_PREP_WF_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
+_PREP_WF_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))
 
 
-_PREP_WF_ROOM = pg.prepare(
-    pg.select(RoomAssignment)
+_PREP_WF_ROOM = pgd.prepare(
+    pgd.select(RoomAssignment)
     .join(Room)
     .columns(Room.floor, Room.number)
-    .where(RoomAssignment.room_assignment_id == pg.param("aid", int))
+    .where(RoomAssignment.room_assignment_id == pgd.param("aid", int))
 )
 
 
-_PREP_WF_PRIOR = pg.prepare(
-    pg.select(Booking)
+_PREP_WF_PRIOR = pgd.prepare(
+    pgd.select(Booking)
     .columns(Booking.booking_id)
-    .where(Booking.guest_id == pg.param("gid", int))
+    .where(Booking.guest_id == pgd.param("gid", int))
     .limit(10)
 )
 
 
-_PREP_WF_BOOKING = pg.prepare(
+_PREP_WF_BOOKING = pgd.prepare(
     lambda gid, ref, nights: (
-        pg.insert(Booking)
+        pgd.insert(Booking)
         .values(
             Booking(
                 guest_id=gid,
@@ -78,10 +78,10 @@ _PREP_WF_BOOKING = pg.prepare(
 )
 
 
-_PREP_WF_CHARGE = pg.prepare(
-    lambda desc, amount: pg.insert(Charge).values(
+_PREP_WF_CHARGE = pgd.prepare(
+    lambda desc, amount: pgd.insert(Charge).values(
         Charge(
-            booking_id=pg.currval(Booking.booking_id),
+            booking_id=pgd.currval(Booking.booking_id),
             description=desc,
             amount=amount,
         )
@@ -89,10 +89,10 @@ _PREP_WF_CHARGE = pg.prepare(
 )
 
 
-_PREP_WF_PAYMENT = pg.prepare(
-    lambda amount: pg.insert(Payment).values(
+_PREP_WF_PAYMENT = pgd.prepare(
+    lambda amount: pgd.insert(Payment).values(
         Payment(
-            booking_id=pg.currval(Booking.booking_id),
+            booking_id=pgd.currval(Booking.booking_id),
             payment_method_id=int(PaymentMethod.CARD),
             amount=amount,
         )
@@ -100,10 +100,10 @@ _PREP_WF_PAYMENT = pg.prepare(
 )
 
 
-_PREP_WF_TIER = pg.prepare(
-    pg.update(Guest)
-    .set(loyalty_tier_id=pg.param("tier", int))
-    .where(Guest.guest_id == pg.param("gid", int))
+_PREP_WF_TIER = pgd.prepare(
+    pgd.update(Guest)
+    .set(loyalty_tier_id=pgd.param("tier", int))
+    .where(Guest.guest_id == pgd.param("gid", int))
 )
 
 
@@ -114,15 +114,15 @@ async def workflow_checkin(
     async with self._pool.transaction() as tx:
         # Wave 1 (1 RTT): lazy BEGIN + 3 independent reads fused into one Sync.
         async with tx.pipeline() as read_pipe:
-            h_guest = read_pipe.add(pg.select(Guest).where(Guest.guest_id == guest_id))
+            h_guest = read_pipe.add(pgd.select(Guest).where(Guest.guest_id == guest_id))
             h_room = read_pipe.add(
-                pg.select(RoomAssignment)
+                pgd.select(RoomAssignment)
                 .join(Room)
                 .columns(Room.floor, Room.number)
                 .where(RoomAssignment.room_assignment_id == assignment_id)
             )
             h_prior = read_pipe.add(
-                pg.select(Booking)
+                pgd.select(Booking)
                 .columns(Booking.booking_id)
                 .where(Booking.guest_id == guest_id)
                 .limit(10)
@@ -140,7 +140,7 @@ async def workflow_checkin(
         # Wave 2 (1 RTT): INSERT booking + 3 charges + payment + UPDATE guest + COMMIT.
         async with tx.pipeline(commit=True) as write_pipe:
             h_bk = write_pipe.add(
-                pg.insert(Booking)
+                pgd.insert(Booking)
                 .values(
                     Booking(
                         guest_id=guest_id,
@@ -153,25 +153,25 @@ async def workflow_checkin(
             )
             for desc, amount in charges:
                 write_pipe.add(
-                    pg.insert(Charge).values(
+                    pgd.insert(Charge).values(
                         Charge(
-                            booking_id=pg.currval(Booking.booking_id),
+                            booking_id=pgd.currval(Booking.booking_id),
                             description=desc,
                             amount=amount,
                         )
                     )
                 )
             write_pipe.add(
-                pg.insert(Payment).values(
+                pgd.insert(Payment).values(
                     Payment(
-                        booking_id=pg.currval(Booking.booking_id),
+                        booking_id=pgd.currval(Booking.booking_id),
                         payment_method_id=int(PaymentMethod.CARD),
                         amount=total_eur,
                     )
                 )
             )
             write_pipe.add(
-                pg.update(Guest).set(loyalty_tier_id=new_tier).where(Guest.guest_id == guest_id)
+                pgd.update(Guest).set(loyalty_tier_id=new_tier).where(Guest.guest_id == guest_id)
             )
     return h_bk.one()[0], total_eur
 

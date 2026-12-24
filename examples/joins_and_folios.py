@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import (
     ACT2_TABLES,
@@ -43,11 +43,11 @@ class BookingFolio:
 
 
 async def create_group_bookings(
-    pool: pg.Pool, dorm: Dormitory, guests: list[Guest]
+    pool: pgd.Pool, dorm: Dormitory, guests: list[Guest]
 ) -> list[Booking]:
     jumbo, pip, bram = guests
     calf = await pool.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(
             Guest(
                 email="nala@savanna.org",
@@ -61,19 +61,19 @@ async def create_group_bookings(
     )
 
     bookings = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Booking,
             [
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=jumbo.guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13)),
+                    stay=pgd.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13)),
                     reference_code="HERD-101",
                 ),
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=bram.guest_id,
-                    stay=pg.Range(lower=date(2026, 7, 11), upper=date(2026, 7, 14)),
+                    stay=pgd.Range(lower=date(2026, 7, 11), upper=date(2026, 7, 14)),
                     reference_code="HERD-102",
                 ),
             ],
@@ -83,7 +83,7 @@ async def create_group_bookings(
 
     # Link table (`booking_guest`) tracks co-travellers with its own PK + UNIQUE(booking, guest).
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             BookingGuest,
             [
                 BookingGuest(booking_id=b_jumbo.booking_id, guest_id=jumbo.guest_id),
@@ -96,7 +96,7 @@ async def create_group_bookings(
 
     # Stored generated column `Charge.amount = quantity * unit_price` is computed by PostgreSQL.
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Charge,
             [
                 Charge(
@@ -126,17 +126,17 @@ async def create_group_bookings(
     return bookings
 
 
-async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
+async def demonstrate_joins_and_include(pool: pgd.Pool) -> None:
     # Symmetric FKs auto-emit `JOIN ... USING`; `via=` disambiguates multiple FKs to Guest.
     using_q = (
-        pg.select(BookingGuest)
+        pgd.select(BookingGuest)
         .join(Booking, require_using=True)
         .join(Guest, via=BookingGuest.guest_id, require_using=True)
         .columns(Booking.reference_code, Guest.full_name)
         .order_by(Booking.reference_code.asc(), Guest.first_name.asc())
     )
     primary_q = (
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Guest)
         .columns(Booking.reference_code, Guest.full_name)
         .order_by(Booking.reference_code.asc())
@@ -157,8 +157,8 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
     # Role-named FK (`primary_guest_id` != `guest_id`) falls back to `ON`; `require_using=True`
     # fails loudly via JoinLintError so asymmetric joins are always deliberate.
     try:
-        pg.compile(pg.select(Booking).join(Guest, require_using=True))
-    except pg.JoinLintError:
+        pgd.compile(pgd.select(Booking).join(Guest, require_using=True))
+    except pgd.JoinLintError:
         print("role-named FK rejected by require_using=True (JoinLintError)")
         # => role-named FK rejected by require_using=True (JoinLintError)
 
@@ -168,7 +168,7 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
     # Load bookings + charges + co-travellers in 1 RTT via Select.include(), zero Cartesian bloat.
     async with pool.trace() as tr:
         folios = await pool.all(
-            pg.select(Booking)
+            pgd.select(Booking)
             .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
             .include(BookingGuest, alias="members")
             .order_by(Booking.reference_code.asc())
@@ -188,7 +188,7 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
         # =>   HERD-102: 2 guest(s), 1 charge(s), folio EUR 85.00
 
     charge_codes = await pool.all(
-        pg.select(Charge)
+        pgd.select(Charge)
         .join(ChargeKindType)
         .columns(ChargeKindType.code, Charge.amount)
         .order_by(Charge.charge_id.asc())
@@ -197,18 +197,18 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
     # => charges: [('nightly_rate', '360.00'), ('peanut_bar', '30.00'), ('mud_spa', '85.00')]
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     dorm, _, guests = await seed_lisbon_dorm(pool)
     await create_group_bookings(pool, dorm, guests)
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await demonstrate_joins_and_include(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

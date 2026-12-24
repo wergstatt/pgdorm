@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.migrate import CreateSchema, DropSchema, apply_ddl
 from pgdorm.query import StageOptions
@@ -24,10 +24,10 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
     dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dorm_db.dsn,
         max_size=2,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
     )
     try:
         assert pool.pool_mode == "transaction"
@@ -49,7 +49,7 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
                 )
 
         merge_stmt = (
-            pg.merge(Guest)
+            pgd.merge(Guest)
             .using(StageGuestFeed)
             .on(Guest.email)
             .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
@@ -60,7 +60,7 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
                 species_type_id=StageGuestFeed.species_type_id,
                 peanut_points=StageGuestFeed.peanut_points,
             )
-            .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
+            .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
             .tag("pgbouncer.merge_drop_stage")
         )
 
@@ -117,7 +117,7 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
         assert h2.all() == [("UPDATE", "l1@dorm.test", 150)]
 
         q_select = (
-            pg.select(Guest).where(Guest.email == "l1@dorm.test").tag("pgbouncer.select_by_code")
+            pgd.select(Guest).where(Guest.email == "l1@dorm.test").tag("pgbouncer.select_by_code")
         )
         assert (await pool.one(q_select)).peanut_points == 150
 
@@ -138,10 +138,10 @@ async def test_unnamed_prepared_statements_mode(
     dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         dorm_db.dsn,
         max_size=2,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     )
     try:
@@ -154,7 +154,7 @@ async def test_unnamed_prepared_statements_mode(
             tx.pipeline(commit=True) as pipe,
         ):
             h = pipe.add(
-                pg.insert(Guest)
+                pgd.insert(Guest)
                 .values(
                     Guest(
                         email="u1@dorm.test",
@@ -169,7 +169,7 @@ async def test_unnamed_prepared_statements_mode(
         assert h.one().peanut_points == 77
 
         # Repeated identical queries never cache named statements (`prepared_hit == False`)
-        q = pg.select(Guest).where(Guest.email == "u1@dorm.test")
+        q = pgd.select(Guest).where(Guest.email == "u1@dorm.test")
         async with pool.trace() as tr_q:
             r1 = await pool.one(q)
             r2 = await pool.one(q)
@@ -195,18 +195,18 @@ async def test_unnamed_prepared_statements_custom_enum_and_domain_params(
             "CREATE DOMAIN unnamed_badge AS text CHECK (length(VALUE) >= 2);"
         ),
     )
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         pg_db.dsn,
         max_size=2,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     )
     try:
 
         def build_query(mood: str, badge: str) -> pgt.Select[pgt.ResultRow]:
-            return pg.select_expr(
-                pg.cast(pg.lit(mood, pg_type="unnamed_mood"), "unnamed_mood", returns=str),
-                pg.cast(pg.lit(badge, pg_type="unnamed_badge"), "unnamed_badge", returns=str),
+            return pgd.select_expr(
+                pgd.cast(pgd.lit(mood, pg_type="unnamed_mood"), "unnamed_mood", returns=str),
+                pgd.cast(pgd.lit(badge, pg_type="unnamed_badge"), "unnamed_badge", returns=str),
             )
 
         async with pool.trace() as tr:
@@ -229,10 +229,10 @@ async def test_live_pgbouncer_multiplexing_and_rls_isolation(
 ) -> None:
     # Client pool (max_size=8) exceeds PgBouncer DEFAULT_POOL_SIZE=4 -> forces multiplexing!
     for use_prepared in (True, False):
-        pool = await pg.Pool.connect(
+        pool = await pgd.Pool.connect(
             dorm_db.dsn,
             max_size=8,
-            pool_mode=pg.enums.PoolMode.TRANSACTION,
+            pool_mode=pgd.enums.PoolMode.TRANSACTION,
             prepared_statements=use_prepared,
         )
         try:
@@ -241,7 +241,7 @@ async def test_live_pgbouncer_multiplexing_and_rls_isolation(
             async def worker(
                 idx: int,
                 *,
-                active_pool: pg.Pool = pool,
+                active_pool: pgd.Pool = pool,
                 tag: str = prefix,
             ) -> tuple[str, int]:
                 tenant = f"tenant-{tag}-{idx}"
@@ -249,7 +249,7 @@ async def test_live_pgbouncer_multiplexing_and_rls_isolation(
                     TxOptions(local_settings={"app.tenant_id": tenant})
                 ) as tx:
                     await tx.execute(
-                        pg.insert(Guest).values(
+                        pgd.insert(Guest).values(
                             Guest(
                                 email=f"{tag}-{idx}@dorm.test",
                                 first_name=tag,
@@ -259,9 +259,9 @@ async def test_live_pgbouncer_multiplexing_and_rls_isolation(
                         )
                     )
                     [(seen_tenant, pid)] = await tx.all(
-                        pg.select_expr(
-                            pg.func("current_setting", pg.lit("app.tenant_id")),
-                            pg.func("pg_backend_pid"),
+                        pgd.select_expr(
+                            pgd.func("current_setting", pgd.lit("app.tenant_id")),
+                            pgd.func("pg_backend_pid"),
                         )
                     )
                     assert isinstance(pid, int)
@@ -295,18 +295,18 @@ async def test_multi_schema_search_path_direct_and_transaction(
             ),
         )
 
-        direct_pool = await pg.Pool.connect(
-            pg_dsn, search_path=[s1, s2], pool_mode=pg.enums.PoolMode.DIRECT
+        direct_pool = await pgd.Pool.connect(
+            pg_dsn, search_path=[s1, s2], pool_mode=pgd.enums.PoolMode.DIRECT
         )
         try:
             (schemas,) = await direct_pool.one(
-                pg.select_expr(pg.cast(pg.func("current_schemas", pg.lit(False)), list[str]))
+                pgd.select_expr(pgd.cast(pgd.func("current_schemas", pgd.lit(False)), list[str]))
             )
             assert schemas == [s1, s2]
             (reg_a, reg_b) = await direct_pool.one(
-                pg.select_expr(
-                    pg.cast(pg.func("to_regclass", pg.lit("sp_note_a")), str),
-                    pg.cast(pg.func("to_regclass", pg.lit("sp_note_b")), str),
+                pgd.select_expr(
+                    pgd.cast(pgd.func("to_regclass", pgd.lit("sp_note_a")), str),
+                    pgd.cast(pgd.func("to_regclass", pgd.lit("sp_note_b")), str),
                 )
             )
             assert reg_a == "sp_note_a"
@@ -314,19 +314,21 @@ async def test_multi_schema_search_path_direct_and_transaction(
         finally:
             await direct_pool.close()
 
-        tx_pool = await pg.Pool.connect(
-            pg_dsn, search_path=[s1, s2], pool_mode=pg.enums.PoolMode.TRANSACTION
+        tx_pool = await pgd.Pool.connect(
+            pg_dsn, search_path=[s1, s2], pool_mode=pgd.enums.PoolMode.TRANSACTION
         )
         try:
             async with tx_pool.transaction() as tx:
                 (schemas,) = await tx.one(
-                    pg.select_expr(pg.cast(pg.func("current_schemas", pg.lit(False)), list[str]))
+                    pgd.select_expr(
+                        pgd.cast(pgd.func("current_schemas", pgd.lit(False)), list[str])
+                    )
                 )
                 assert schemas == [s1, s2]
                 (reg_a, reg_b) = await tx.one(
-                    pg.select_expr(
-                        pg.cast(pg.func("to_regclass", pg.lit("sp_note_a")), str),
-                        pg.cast(pg.func("to_regclass", pg.lit("sp_note_b")), str),
+                    pgd.select_expr(
+                        pgd.cast(pgd.func("to_regclass", pgd.lit("sp_note_a")), str),
+                        pgd.cast(pgd.func("to_regclass", pgd.lit("sp_note_b")), str),
                     )
                 )
                 assert reg_a == "sp_note_a"
@@ -358,7 +360,7 @@ async def test_dual_pool_routes_tx_and_direct_and_cleans_up_on_partial_failure(
             "postgresql://postgres:bad@127.0.0.1:1/nope",
             tx_max_size=2,
             direct_max_size=1,
-            direct_config=pg.PoolConfig(acquire_timeout=1.0),
+            direct_config=pgd.PoolConfig(acquire_timeout=1.0),
         )
 
     flushes: list[WireFlushInfo] = []
@@ -373,13 +375,13 @@ async def test_dual_pool_routes_tx_and_direct_and_cleans_up_on_partial_failure(
         tx_max_size=4,
         direct_max_size=2,
     ) as dual:
-        assert dual.tx.pool_mode is pg.enums.PoolMode.TRANSACTION
-        assert dual.direct.pool_mode is pg.enums.PoolMode.DIRECT
+        assert dual.tx.pool_mode is pgd.enums.PoolMode.TRANSACTION
+        assert dual.direct.pool_mode is pgd.enums.PoolMode.DIRECT
 
         dual.set_telemetry(_FlushSink())
         assert (
             await dual.execute(
-                pg.insert(Guest).values(
+                pgd.insert(Guest).values(
                     Guest(
                         email="dual@dorm.test",
                         first_name="Dual",
@@ -390,28 +392,28 @@ async def test_dual_pool_routes_tx_and_direct_and_cleans_up_on_partial_failure(
             )
             == 1
         )
-        got = await dual.one(pg.select(Guest).where(Guest.email == "dual@dorm.test"))
+        got = await dual.one(pgd.select(Guest).where(Guest.email == "dual@dorm.test"))
         assert got.peanut_points == 42
         assert (
-            await dual.one_or_none(pg.select(Guest).where(Guest.email == "missing@dorm.test"))
+            await dual.one_or_none(pgd.select(Guest).where(Guest.email == "missing@dorm.test"))
             is None
         )
-        assert len(await dual.all(pg.select(Guest).where(Guest.email == "dual@dorm.test"))) == 1
-        assert await dual.scalar(pg.select(Guest).columns(Guest.peanut_points)) == 42
-        assert await dual.scalars(pg.select(Guest).columns(Guest.email)) == ["dual@dorm.test"]
+        assert len(await dual.all(pgd.select(Guest).where(Guest.email == "dual@dorm.test"))) == 1
+        assert await dual.scalar(pgd.select(Guest).columns(Guest.peanut_points)) == 42
+        assert await dual.scalars(pgd.select(Guest).columns(Guest.email)) == ["dual@dorm.test"]
 
         async with dual.transaction() as tx:
-            assert await tx.scalar(pg.lit(1)) == 1
+            assert await tx.scalar(pgd.lit(1)) == 1
         async with dual.transaction(read_only=True) as rtx:
-            assert await rtx.scalar(pg.lit(2)) == 2
+            assert await rtx.scalar(pgd.lit(2)) == 2
         async with dual.read_transaction() as rtx2:
-            assert await rtx2.scalar(pg.lit(3)) == 3
+            assert await rtx2.scalar(pgd.lit(3)) == 3
         async with dual.pipeline() as pipe:
-            h_cnt = pipe.scalar(pg.select(Guest).columns(pg.count()))
+            h_cnt = pipe.scalar(pgd.select(Guest).columns(pgd.count()))
         assert h_cnt.scalar() == 1
 
-        scoped = dual.as_role(pg.Role("postgres"))
-        assert isinstance(scoped, pg.ScopedPool)
+        scoped = dual.as_role(pgd.Role("postgres"))
+        assert isinstance(scoped, pgd.ScopedPool)
 
         # LISTEN runs over the direct pool while NOTIFY runs over the tx pool!
         ch_raw = f"dual_raw_{uuid.uuid4().hex[:8]}"

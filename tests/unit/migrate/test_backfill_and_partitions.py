@@ -7,8 +7,8 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.model import PartitionBounds
 from pgdorm.query._internal import (
     compile_attach_partition,
@@ -148,13 +148,13 @@ def test_partition_ddl_compilation_create_attach_detach() -> None:
 
 
 def test_run_python_non_atomic_compile() -> None:
-    async def _non_tx(pool: pg.Pool) -> None:
+    async def _non_tx(pool: pgd.Pool) -> None:
         del pool
 
-    op = pgm.RunPython(name="chunked_backfill", fn=_non_tx, atomic=False)
-    plan = pgm.compile_plan((op,), schema="public", version="20260601_000001", title="backfill")
+    op = pgdm.RunPython(name="chunked_backfill", fn=_non_tx, atomic=False)
+    plan = pgdm.compile_plan((op,), schema="public", version="20260601_000001", title="backfill")
     assert len(plan.steps) == 1
     assert plan.steps[0].transactional is False
     assert plan.steps[0].sql is None
-    rendered = pgm.render_python_migration(plan)
+    rendered = pgdm.render_python_migration(plan)
     assert "atomic=False" in rendered

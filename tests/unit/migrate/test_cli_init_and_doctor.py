@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 
 pytestmark = pytest.mark.unit
 
@@ -68,7 +68,7 @@ async def test_pgdorm_init_scaffolds_valid_conftest_db_fixture_and_starter_parit
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    rc = await pgm.run_cli(["init", "--package", "savanna", "--project-dir", str(tmp_path)])
+    rc = await pgdm.run_cli(["init", "--package", "savanna", "--project-dir", str(tmp_path)])
     assert rc == 0
     out = capsys.readouterr().out
     assert "pgdorm[cli,testing]" in out
@@ -128,12 +128,12 @@ async def test_doctor_cli_and_wire_errors_for_pg17_shutdown_and_connection_failu
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     async with _loopback_pg_server(_pg_handshake_frames("17.4")) as dsn:
-        with pytest.raises(pg.PostgresError, match=r"PostgreSQL 17\.4") as exc_info:
-            await pg.Pool.connect(dsn, max_size=1)
+        with pytest.raises(pgd.PostgresError, match=r"PostgreSQL 17\.4") as exc_info:
+            await pgd.Pool.connect(dsn, max_size=1)
         assert isinstance(exc_info.value, RuntimeError)
         assert "postgres:19-alpine" in str(exc_info.value)
 
-        rc_text = await pgm.run_cli(["doctor", "--dsn", dsn])
+        rc_text = await pgdm.run_cli(["doctor", "--dsn", dsn])
         assert rc_text == 1
         captured = capsys.readouterr()
         assert "[FAIL] server_version" in captured.out
@@ -141,7 +141,7 @@ async def test_doctor_cli_and_wire_errors_for_pg17_shutdown_and_connection_failu
         assert "postgres:19-alpine" in captured.out
         assert captured.err == ""
 
-        rc_json = await pgm.run_cli(["doctor", "--dsn", dsn, "--json"])
+        rc_json = await pgdm.run_cli(["doctor", "--dsn", dsn, "--json"])
         assert rc_json == 1
         payload = json.loads(capsys.readouterr().out)
         assert payload["ok"] is False
@@ -155,18 +155,18 @@ async def test_doctor_cli_and_wire_errors_for_pg17_shutdown_and_connection_failu
         ("57P03", "the database system is starting up"),
     ):
         async with _loopback_pg_server(_pg_error_frame(sqlstate, msg)) as dsn:
-            with pytest.raises(pg.AdminShutdownError) as exc_info:
-                await pg.Pool.connect(dsn, max_size=1)
+            with pytest.raises(pgd.AdminShutdownError) as exc_info:
+                await pgd.Pool.connect(dsn, max_size=1)
             assert exc_info.value.sqlstate == sqlstate
 
     bad_dsn = "postgresql://postgres:secret@127.0.0.1:5432/app?pgbouncer=true"
-    rc_bad = await pgm.run_cli(["doctor", "--dsn", bad_dsn])
+    rc_bad = await pgdm.run_cli(["doctor", "--dsn", bad_dsn])
     assert rc_bad == 1
     out_bad = capsys.readouterr().out
     assert "[FAIL] connection" in out_bad
     assert "PoolMode.TRANSACTION" in out_bad
 
-    rc_bad_json = await pgm.run_cli(["doctor", "--dsn", bad_dsn, "--json"])
+    rc_bad_json = await pgdm.run_cli(["doctor", "--dsn", bad_dsn, "--json"])
     assert rc_bad_json == 1
     payload_bad = json.loads(capsys.readouterr().out)
     assert payload_bad["ok"] is False
@@ -183,10 +183,10 @@ async def test_doctor_cli_and_wire_errors_for_pg17_shutdown_and_connection_failu
     )
     probe_pooler = importlib.import_module("pgdorm.runtime._pool._doctor")._probe_pooler_mode
     async with _loopback_pg_server(no_key_frames) as no_key_dsn:
-        pool_no_key = await pg.Pool.connect(no_key_dsn, max_size=1)
+        pool_no_key = await pgd.Pool.connect(no_key_dsn, max_size=1)
         try:
             chk = await probe_pooler(pool_no_key)
             assert chk.name == "pooler_mode"
-            assert chk.status is pg.enums.CheckStatus.SKIP
+            assert chk.status is pgd.enums.CheckStatus.SKIP
         finally:
             await pool_no_key.close()

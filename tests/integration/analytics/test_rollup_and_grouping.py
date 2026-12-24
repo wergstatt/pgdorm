@@ -2,28 +2,28 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
-import pgdorm as pg
+import pgdorm as pgd
 from tests.test_support.dorm import Charge, ChargeKind, Guest
 from tests.test_support.factories import DormSeededEnv
 
 
 async def test_rollup_grouping_filter_and_having(dorm_seeded: DormSeededEnv) -> None:
     stay_total = (
-        pg.sum(Charge.amount)
+        pgd.sum(Charge.amount)
         .filter(Charge.charge_kind_type_id == ChargeKind.NIGHTLY_RATE)
         .alias("stay_total")
     )
-    is_grand_total = pg.grouping(Charge.booking_id).alias("is_grand_total")
+    is_grand_total = pgd.grouping(Charge.booking_id).alias("is_grand_total")
     q = (
-        pg.select(Charge)
+        pgd.select(Charge)
         .columns(
             Charge.booking_id,
             is_grand_total,
-            pg.count().alias("cnt"),
+            pgd.count().alias("cnt"),
             stay_total,
         )
-        .group_by(pg.rollup(Charge.booking_id))
-        .having(pg.count() >= 1)
+        .group_by(pgd.rollup(Charge.booking_id))
+        .having(pgd.count() >= 1)
         .order_by(is_grand_total.asc(), Charge.booking_id.asc(nulls_last=True))
         .tag("analytics.charge_rollup")
     )
@@ -41,13 +41,13 @@ async def test_aggregates_group_by_and_typed_literals(
     dorm_seeded: DormSeededEnv,
 ) -> None:
     agg_row = await dorm_seeded.pool.one(
-        pg.select(Charge).columns(
-            pg.count(Charge.charge_kind_type_id, distinct=True).alias("distinct_kinds"),
-            pg.avg(Charge.unit_price).alias("avg_unit"),
-            pg.min(Charge.unit_price).alias("min_unit"),
-            pg.max(Charge.unit_price).alias("max_unit"),
-            pg.cast(pg.max(Charge.unit_price), str).alias("max_txt"),
-            pg.cast(42, str).alias("lit_txt"),
+        pgd.select(Charge).columns(
+            pgd.count(Charge.charge_kind_type_id, distinct=True).alias("distinct_kinds"),
+            pgd.avg(Charge.unit_price).alias("avg_unit"),
+            pgd.min(Charge.unit_price).alias("min_unit"),
+            pgd.max(Charge.unit_price).alias("max_unit"),
+            pgd.cast(pgd.max(Charge.unit_price), str).alias("max_txt"),
+            pgd.cast(42, str).alias("lit_txt"),
         )
     )
     assert agg_row[0] == 4
@@ -57,9 +57,9 @@ async def test_aggregates_group_by_and_typed_literals(
     assert agg_row[5] == "42"
 
     plain_grp = await dorm_seeded.pool.all(
-        pg.select(Charge)
-        .columns(Charge.booking_id, pg.count().alias("n"))
-        .group_by(Charge.booking_id, pg.cast(Charge.charge_kind_type_id, str))
+        pgd.select(Charge)
+        .columns(Charge.booking_id, pgd.count().alias("n"))
+        .group_by(Charge.booking_id, pgd.cast(Charge.charge_kind_type_id, str))
     )
     assert len(plain_grp) == 6
 
@@ -67,21 +67,21 @@ async def test_aggregates_group_by_and_typed_literals(
     sample_uuid = UUID("12345678-1234-5678-1234-567812345678")
     sample_dt = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
     lit_row = await dorm_seeded.pool.one(
-        pg.select_expr(
-            pg.lit(True),
-            pg.lit(7),
-            pg.lit(3.5),
-            pg.lit(Decimal("9.99")),
-            pg.lit(sample_uuid),
-            pg.lit(sample_dt),
-            pg.lit(b"\xde\xad"),
+        pgd.select_expr(
+            pgd.lit(True),
+            pgd.lit(7),
+            pgd.lit(3.5),
+            pgd.lit(Decimal("9.99")),
+            pgd.lit(sample_uuid),
+            pgd.lit(sample_dt),
+            pgd.lit(b"\xde\xad"),
         )
     )
     assert lit_row == (True, 7, 3.5, Decimal("9.99"), sample_uuid, sample_dt, b"\xde\xad")
 
     # Column & Expr operator round-trip on live PG 18
     filtered = await dorm_seeded.pool.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .where(
             ((Guest.peanut_points <= 210) & (Guest.country != "FR"))
             | (~Guest.marketing_opt_in.is_false())

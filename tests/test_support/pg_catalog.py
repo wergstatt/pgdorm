@@ -1,83 +1,83 @@
 """Read-only PostgreSQL system catalog tables for test assertions."""
 
-import pgdorm as pg
+import pgdorm as pgd
 import pgdorm.migrate._catalog as pgm_catalog
 
 
-class PgDatabase(pg.Table, schema="pg_catalog", read_only=True):
+class PgDatabase(pgd.Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_database`."""
 
-    oid: pg.Col[int] = pg.pk()
-    datname: pg.Col[str] = pg.col()
+    oid: pgd.Col[int] = pgd.pk()
+    datname: pgd.Col[str] = pgd.col()
 
 
-class PgType(pg.Table, schema="pg_catalog", read_only=True):
+class PgType(pgd.Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_type` with I/O function OIDs."""
 
-    oid: pg.Col[int] = pg.pk()
-    typname: pg.Col[str] = pg.col()
-    typnamespace: pg.Col[int] = pg.fk(
-        pgm_catalog.PgNamespace.oid, on_delete=pg.enums.OnDelete.RESTRICT
+    oid: pgd.Col[int] = pgd.pk()
+    typname: pgd.Col[str] = pgd.col()
+    typnamespace: pgd.Col[int] = pgd.fk(
+        pgm_catalog.PgNamespace.oid, on_delete=pgd.enums.OnDelete.RESTRICT
     )
-    typtype: pg.Col[str] = pg.col()
-    typbasetype: pg.Col[int] = pg.col()
-    typinput: pg.Col[int] = pg.col()
-    typoutput: pg.Col[int] = pg.col()
-    typreceive: pg.Col[int] = pg.col()
-    typsend: pg.Col[int] = pg.col()
-    typmodin: pg.Col[int] = pg.col()
-    typmodout: pg.Col[int] = pg.col()
-    typanalyze: pg.Col[int] = pg.col()
-    typsubscript: pg.Col[int] = pg.col()
+    typtype: pgd.Col[str] = pgd.col()
+    typbasetype: pgd.Col[int] = pgd.col()
+    typinput: pgd.Col[int] = pgd.col()
+    typoutput: pgd.Col[int] = pgd.col()
+    typreceive: pgd.Col[int] = pgd.col()
+    typsend: pgd.Col[int] = pgd.col()
+    typmodin: pgd.Col[int] = pgd.col()
+    typmodout: pgd.Col[int] = pgd.col()
+    typanalyze: pgd.Col[int] = pgd.col()
+    typsubscript: pgd.Col[int] = pgd.col()
 
 
-class PgProc(pg.Table, schema="pg_catalog", read_only=True):
+class PgProc(pgd.Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_proc`."""
 
-    oid: pg.Col[int] = pg.pk()
-    proname: pg.Col[str] = pg.col()
-    pronamespace: pg.Col[int] = pg.fk(
-        pgm_catalog.PgNamespace.oid, on_delete=pg.enums.OnDelete.RESTRICT
+    oid: pgd.Col[int] = pgd.pk()
+    proname: pgd.Col[str] = pgd.col()
+    pronamespace: pgd.Col[int] = pgd.fk(
+        pgm_catalog.PgNamespace.oid, on_delete=pgd.enums.OnDelete.RESTRICT
     )
-    prokind: pg.Col[str] = pg.col()
-    provolatile: pg.Col[str] = pg.col()
-    proisstrict: pg.Col[bool] = pg.col()
-    proretset: pg.Col[bool] = pg.col()
-    pronargs: pg.Col[pg.Int2] = pg.col()
-    prorettype: pg.Col[int] = pg.col()
-    prosrc: pg.Col[str] = pg.col()
+    prokind: pgd.Col[str] = pgd.col()
+    provolatile: pgd.Col[str] = pgd.col()
+    proisstrict: pgd.Col[bool] = pgd.col()
+    proretset: pgd.Col[bool] = pgd.col()
+    pronargs: pgd.Col[pgd.Int2] = pgd.col()
+    prorettype: pgd.Col[int] = pgd.col()
+    prosrc: pgd.Col[str] = pgd.col()
 
 
-class PgOperator(pg.Table, schema="pg_catalog", read_only=True):
+class PgOperator(pgd.Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_operator`."""
 
-    oid: pg.Col[int] = pg.pk()
-    oprcode: pg.Col[int] = pg.col()
+    oid: pgd.Col[int] = pgd.pk()
+    oprcode: pgd.Col[int] = pgd.col()
 
 
-class PgCast(pg.Table, schema="pg_catalog", read_only=True):
+class PgCast(pgd.Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_cast`."""
 
-    oid: pg.Col[int] = pg.pk()
-    castfunc: pg.Col[int] = pg.col()
+    oid: pgd.Col[int] = pgd.pk()
+    castfunc: pgd.Col[int] = pgd.col()
 
 
-class PgAmproc(pg.Table, schema="pg_catalog", read_only=True):
+class PgAmproc(pgd.Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_amproc`."""
 
-    oid: pg.Col[int] = pg.pk()
-    amproc: pg.Col[int] = pg.col()
+    oid: pgd.Col[int] = pgd.pk()
+    amproc: pgd.Col[int] = pgd.col()
 
 
-class PgAggregate(pg.Table, schema="pg_catalog", read_only=True):
+class PgAggregate(pgd.Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_aggregate`."""
 
-    aggfnoid: pg.Col[int] = pg.pk()
-    aggtransfn: pg.Col[int] = pg.col()
-    aggfinalfn: pg.Col[int] = pg.col()
-    aggcombinefn: pg.Col[int] = pg.col()
-    aggserialfn: pg.Col[int] = pg.col()
-    aggdeserialfn: pg.Col[int] = pg.col()
-    aggmtransfn: pg.Col[int] = pg.col()
-    aggminvtransfn: pg.Col[int] = pg.col()
-    aggmfinalfn: pg.Col[int] = pg.col()
+    aggfnoid: pgd.Col[int] = pgd.pk()
+    aggtransfn: pgd.Col[int] = pgd.col()
+    aggfinalfn: pgd.Col[int] = pgd.col()
+    aggcombinefn: pgd.Col[int] = pgd.col()
+    aggserialfn: pgd.Col[int] = pgd.col()
+    aggdeserialfn: pgd.Col[int] = pgd.col()
+    aggmtransfn: pgd.Col[int] = pgd.col()
+    aggminvtransfn: pgd.Col[int] = pgd.col()
+    aggmfinalfn: pgd.Col[int] = pgd.col()

@@ -54,7 +54,7 @@ class AddColumn(_TableOp):
                 t,
                 f"Adding NOT NULL column {t}.{col.name} without a DEFAULT fails if the table "
                 "already contains rows.",
-                "Add as nullable, backfill via RunPython, then use pgm.SetNotNull(...) for "
+                "Add as nullable, backfill via RunPython, then use pgdm.SetNotNull(...) for "
                 "online NOT VALID validation.",
             )
         if is_volatile_default(col.default_sql):

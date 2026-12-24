@@ -1,6 +1,6 @@
 # Composite-FK 1:1 Subtype Composition vs. Single-Table Inheritance
 
-**Problem:** Some domain hierarchies fit cleanly inside one table with a typed `pg.discriminator()` column (Single-Table Inheritance — see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)). Other hierarchies carry wide, diverging subtype payloads, independent constraints, or separate lifecycle policies where sparse nullable columns bloat one wide table. How do you split subtypes into separate extension tables while guaranteeing **strict 1:1 exclusivity inside PostgreSQL** using declarative constraints and **1-RTT** single-row and bulk writes?
+**Problem:** Some domain hierarchies fit cleanly inside one table with a typed `pgd.discriminator()` column (Single-Table Inheritance — see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)). Other hierarchies carry wide, diverging subtype payloads, independent constraints, or separate lifecycle policies where sparse nullable columns bloat one wide table. How do you split subtypes into separate extension tables while guaranteeing **strict 1:1 exclusivity inside PostgreSQL** using declarative constraints and **1-RTT** single-row and bulk writes?
 
 ---
 
@@ -8,27 +8,27 @@
 
 | Pattern | When to pick it | Exclusivity mechanism | Write & read RTTs |
 | :--- | :--- | :--- | :--- |
-| **Single-Table Inheritance (`pg.discriminator`)** | Small, cohesive variant sets (2–5 subtypes, few subtype-only columns) queried polymorphically together (`Payment` → `CardPayment` / `VoucherPayment`) | `TypeTable` discriminator + compiler-emitted `CHECK` constraints per variant | 1 RTT insert / 1 RTT polymorphic `SELECT` |
-| **Composite-FK 1:1 Extension Composition** | Wide diverging payloads, distinct `NOT NULL` invariants, or subtypes added over time without altering the parent table (`ConciergeEntry` → `IncidentDetail` / `ShuttleDetail`) | Parent `pg.Unique(entry_id, entry_type_id)` + child `GeneratedMode.STORED` constant + composite `pg.ForeignKey(..., on_delete=OnDelete.CASCADE)` | 1 RTT single-row (`tx.pipeline` + `pg.currval`), 1 RTT bulk (`MERGE ... ON FALSE` CTE), 1 RTT nested `.into(...)` |
+| **Single-Table Inheritance (`pgd.discriminator`)** | Small, cohesive variant sets (2–5 subtypes, few subtype-only columns) queried polymorphically together (`Payment` → `CardPayment` / `VoucherPayment`) | `TypeTable` discriminator + compiler-emitted `CHECK` constraints per variant | 1 RTT insert / 1 RTT polymorphic `SELECT` |
+| **Composite-FK 1:1 Extension Composition** | Wide diverging payloads, distinct `NOT NULL` invariants, or subtypes added over time without altering the parent table (`ConciergeEntry` → `IncidentDetail` / `ShuttleDetail`) | Parent `pgd.Unique(entry_id, entry_type_id)` + child `GeneratedMode.STORED` constant + composite `pgd.ForeignKey(..., on_delete=OnDelete.CASCADE)` | 1 RTT single-row (`tx.pipeline` + `pgd.currval`), 1 RTT bulk (`MERGE ... ON FALSE` CTE), 1 RTT nested `.into(...)` |
 
 > [!TIP]
 > **Why `GeneratedMode.STORED` instead of `VIRTUAL`?**
 >
-> PostgreSQL does not allow `FOREIGN KEY`, `UNIQUE`, or `INDEX` definitions to reference a `VIRTUAL` generated column. `pgdorm` fails fast with `SchemaLintError` at model definition time and steers you to `pg.generated(mode=pg.enums.GeneratedMode.STORED)` for the constant subtype tag column.
+> PostgreSQL does not allow `FOREIGN KEY`, `UNIQUE`, or `INDEX` definitions to reference a `VIRTUAL` generated column. `pgdorm` fails fast with `SchemaLintError` at model definition time and steers you to `pgd.generated(mode=pgd.enums.GeneratedMode.STORED)` for the constant subtype tag column.
 
 ---
 
-## 1. Single-row 1-RTT insert (`tx.pipeline(commit=True)` + `pg.currval`)
+## 1. Single-row 1-RTT insert (`tx.pipeline(commit=True)` + `pgd.currval`)
 
-Insert the parent `ConciergeEntry` and its 1:1 `IncidentDetail` extension inside one single-`Sync` pipeline. `pg.currval(ConciergeEntry.concierge_entry_id)` chains the newly generated identity key directly on the PostgreSQL server — zero extra round trips:
+Insert the parent `ConciergeEntry` and its 1:1 `IncidentDetail` extension inside one single-`Sync` pipeline. `pgd.currval(ConciergeEntry.concierge_entry_id)` chains the newly generated identity key directly on the PostgreSQL server — zero extra round trips:
 
 <!-- dorm:code cookbook_composite_fk_subtypes#insert_single_subtype_1rtt -->
 ```python title="examples/cookbook_composite_fk_subtypes.py · insert_single_subtype_1rtt" hl_lines="28"
-async def insert_single_subtype_1rtt(pool: pg.Pool, dorm: Dormitory) -> ConciergeEntry:
+async def insert_single_subtype_1rtt(pool: pgd.Pool, dorm: Dormitory) -> ConciergeEntry:
     # Insert a parent entry and its 1:1 IncidentDetail in 1 RTT using tx.pipeline + currval.
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_entry = pipe.add(
-            pg.insert(ConciergeEntry)
+            pgd.insert(ConciergeEntry)
             .values(
                 ConciergeEntry(
                     dormitory_id=dorm.dormitory_id,
@@ -39,9 +39,9 @@ async def insert_single_subtype_1rtt(pool: pg.Pool, dorm: Dormitory) -> Concierg
             .returning(ConciergeEntry)
         )
         h_detail = pipe.add(
-            pg.insert(IncidentDetail)
+            pgd.insert(IncidentDetail)
             .values(
-                concierge_entry_id=pg.currval(ConciergeEntry.concierge_entry_id),
+                concierge_entry_id=pgd.currval(ConciergeEntry.concierge_entry_id),
                 severity=2,
                 notes="Maintenance notified before morning rush",
             )
@@ -64,24 +64,24 @@ async def insert_single_subtype_1rtt(pool: pg.Pool, dorm: Dormitory) -> Concierg
 
 <!-- dorm:code cookbook_composite_fk_subtypes#bulk_insert_subtypes_1rtt -->
 ```python title="examples/cookbook_composite_fk_subtypes.py · bulk_insert_subtypes_1rtt" hl_lines="55"
-async def bulk_insert_subtypes_1rtt(pool: pg.Pool, dorm: Dormitory) -> list[ShuttleDetail]:
+async def bulk_insert_subtypes_1rtt(pool: pgd.Pool, dorm: Dormitory) -> list[ShuttleDetail]:
     # Bulk-insert N parent entries + N ShuttleDetail rows in 1 RTT via MERGE ... ON FALSE CTE.
     batch = [
         ("Airport pickup — Jumbo", "TRUNK-01", "Gate A"),
         ("Station transfer — Pip", "TRUNK-02", "Gate C"),
         ("Harbor tour — Barnaby", "TRUNK-03", "Pier 4"),
     ]
-    u = pg.unnest(
+    u = pgd.unnest(
         dormitory_id=[dorm.dormitory_id] * len(batch),
         concierge_entry_type_id=[int(ConciergeEntryType.SHUTTLE)] * len(batch),
         summary=[r[0] for r in batch],
         vehicle_code=[r[1] for r in batch],
         pickup_gate=[r[2] for r in batch],
     )
-    inp = pg.cte("input", pg.select(u))
-    ins_parent = pg.cte(
+    inp = pgd.cte("input", pgd.select(u))
+    ins_parent = pgd.cte(
         "ins_parent",
-        pg.merge(ConciergeEntry)
+        pgd.merge(ConciergeEntry)
         .using(inp)
         .on_never()
         .when_not_matched_insert(
@@ -95,12 +95,12 @@ async def bulk_insert_subtypes_1rtt(pool: pg.Pool, dorm: Dormitory) -> list[Shut
             inp[ShuttleDetail.pickup_gate],
         ),
     )
-    bulk_stmt = pg.with_(
+    bulk_stmt = pgd.with_(
         inp,
         ins_parent,
-        query=pg.insert(ShuttleDetail)
+        query=pgd.insert(ShuttleDetail)
         .from_select(
-            pg.select(ins_parent).columns(
+            pgd.select(ins_parent).columns(
                 ins_parent[ConciergeEntry.concierge_entry_id],
                 ins_parent[ShuttleDetail.vehicle_code],
                 ins_parent[ShuttleDetail.pickup_gate],
@@ -131,10 +131,10 @@ Because each subtype declares an unambiguous composite FK referencing `(concierg
 
 <!-- dorm:code cookbook_composite_fk_subtypes#hydrate_composed_entries_1rtt -->
 ```python title="examples/cookbook_composite_fk_subtypes.py · hydrate_composed_entries_1rtt" hl_lines="14 18 24 25 26"
-async def hydrate_composed_entries_1rtt(pool: pg.Pool) -> None:
+async def hydrate_composed_entries_1rtt(pool: pgd.Pool) -> None:
     # Hydrate ConciergeEntry plus optional IncidentDetail and ShuttleDetail slices in 1 RTT.
     q = (
-        pg.select(ConciergeEntry)
+        pgd.select(ConciergeEntry)
         .left_join(IncidentDetail)
         .left_join(ShuttleDetail)
         .order_by(ConciergeEntry.concierge_entry_id.asc())
@@ -169,12 +169,12 @@ Every integrity rule is enforced natively by PostgreSQL's foreign-key and unique
 <!-- dorm:code cookbook_composite_fk_subtypes#verify_db_enforced_exclusivity -->
 ```python title="examples/cookbook_composite_fk_subtypes.py · verify_db_enforced_exclusivity" hl_lines="17 27 41 50"
 async def verify_db_enforced_exclusivity(
-    pool: pg.Pool, incident_entry: ConciergeEntry, shuttle: ShuttleDetail
+    pool: pgd.Pool, incident_entry: ConciergeEntry, shuttle: ShuttleDetail
 ) -> None:
     # Prove PostgreSQL rejects wrong subtypes, parent type mutations, duplicates, and cascades.
     try:
         await pool.execute(
-            pg.insert(IncidentDetail).values(
+            pgd.insert(IncidentDetail).values(
                 IncidentDetail(
                     concierge_entry_id=shuttle.concierge_entry_id,
                     severity=5,
@@ -182,23 +182,23 @@ async def verify_db_enforced_exclusivity(
                 )
             )
         )
-    except pg.ForeignKeyViolationError:
+    except pgd.ForeignKeyViolationError:
         print("wrong subtype blocked by composite FK: ForeignKeyViolationError")
         # => wrong subtype blocked by composite FK: ForeignKeyViolationError
 
     try:
         await pool.execute(
-            pg.update(ConciergeEntry)
+            pgd.update(ConciergeEntry)
             .set(concierge_entry_type_id=ConciergeEntryType.SHUTTLE)
             .where(ConciergeEntry.concierge_entry_id == incident_entry.concierge_entry_id)
         )
-    except pg.ForeignKeyViolationError:
+    except pgd.ForeignKeyViolationError:
         print("parent type mutation blocked by composite FK: ForeignKeyViolationError")
         # => parent type mutation blocked by composite FK: ForeignKeyViolationError
 
     try:
         await pool.execute(
-            pg.insert(IncidentDetail).values(
+            pgd.insert(IncidentDetail).values(
                 IncidentDetail(
                     concierge_entry_id=incident_entry.concierge_entry_id,
                     severity=1,
@@ -206,16 +206,16 @@ async def verify_db_enforced_exclusivity(
                 )
             )
         )
-    except pg.UniqueViolationError:
+    except pgd.UniqueViolationError:
         print("duplicate 1:1 extension blocked by composite UNIQUE: UniqueViolationError")
         # => duplicate 1:1 extension blocked by composite UNIQUE: UniqueViolationError
 
     await pool.execute(
-        pg.delete(ConciergeEntry).where(
+        pgd.delete(ConciergeEntry).where(
             ConciergeEntry.concierge_entry_id == incident_entry.concierge_entry_id
         )
     )
-    remaining = await pool.scalar(pg.select(IncidentDetail).columns(pg.count()))
+    remaining = await pool.scalar(pgd.select(IncidentDetail).columns(pgd.count()))
     print(f"after parent delete (ON DELETE CASCADE): remaining incidents={remaining}")
     # => after parent delete (ON DELETE CASCADE): remaining incidents=0
 ```

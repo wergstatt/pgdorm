@@ -4,8 +4,8 @@ from typing import Annotated
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm import Col, CustomType, Table
 from pgdorm.testing import PgContainerInfo, TestDB, create, make_factory
 from tests.test_support.dorm import Guest, Region
@@ -23,10 +23,10 @@ async def test_date_subtraction_and_column_alias_projection(dorm_db: TestDB) -> 
         ],
     )
     cost_rows = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
             Guest.first_name.alias("fname"),
-            ((Guest.birth_date - pg.lit(date(2026, 1, 1))) * 25).alias("cost"),
+            ((Guest.birth_date - pgd.lit(date(2026, 1, 1))) * 25).alias("cost"),
         )
         .order_by(Guest.first_name.asc())
     )
@@ -44,7 +44,7 @@ async def test_reverse_arithmetic_extract_and_sql_cast_spellings(dorm_db: TestDB
     )
 
     rsub_rows = await dorm_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(100 - Guest.peanut_points)
         .where((Guest.peanut_points + 5).in_any([15, 25]))
         .order_by(Guest.peanut_points.asc())
@@ -52,18 +52,18 @@ async def test_reverse_arithmetic_extract_and_sql_cast_spellings(dorm_db: TestDB
     assert rsub_rows == [(90,), (80,)]
 
     years = await dorm_db.all(
-        pg.select(Guest)
-        .columns(pg.extract(pg.enums.ExtractField.YEAR, Guest.birth_date))
+        pgd.select(Guest)
+        .columns(pgd.extract(pgd.enums.ExtractField.YEAR, Guest.birth_date))
         .distinct()
-        .order_by(pg.extract(pg.enums.ExtractField.YEAR, Guest.birth_date).asc())
+        .order_by(pgd.extract(pgd.enums.ExtractField.YEAR, Guest.birth_date).asc())
     )
     assert years == [(Decimal(2025),), (Decimal(2026),)]
 
     cast_row = await dorm_db.one(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
-            pg.cast(Guest.peanut_points, "integer", returns=int),
-            pg.cast(Guest.peanut_points, "double precision", returns=float),
+            pgd.cast(Guest.peanut_points, "integer", returns=int),
+            pgd.cast(Guest.peanut_points, "double precision", returns=float),
         )
         .where(Guest.peanut_points == 30)
     )
@@ -72,7 +72,7 @@ async def test_reverse_arithmetic_extract_and_sql_cast_spellings(dorm_db: TestDB
 
 async def test_leading_underscore_column_roundtrip(dorm_db: TestDB) -> None:
     await create(dorm_db, Region, name="user:anne")
-    reg = await dorm_db.one(pg.select(Region))
+    reg = await dorm_db.one(pgd.select(Region))
     assert reg.name == "user:anne"
 
 
@@ -84,12 +84,12 @@ async def test_custom_pg_enum_in_any_array_cast(pg_db: TestDB, pg_info: PgContai
     )
 
     class JobRun(Table, schema="public"):
-        job_run_id: Col[int] = pg.pk()
+        job_run_id: Col[int] = pgd.pk()
         state: Col[Annotated[str, CustomType(pg_type="job_state")]]
 
     await pg_db.create_all(JobRun)
     await pg_db.execute(
-        pg.insert_many(
+        pgd.insert_many(
             JobRun,
             [
                 JobRun(state="queued"),
@@ -99,7 +99,7 @@ async def test_custom_pg_enum_in_any_array_cast(pg_db: TestDB, pg_info: PgContai
         )
     )
     active = await pg_db.all(
-        pg.select(JobRun)
+        pgd.select(JobRun)
         .where(JobRun.state.in_any(["queued", "running"]))
         .order_by(JobRun.job_run_id.asc())
     )
@@ -114,7 +114,7 @@ async def test_select_except_live_execution(dorm_db: TestDB) -> None:
         ]
     )
     rows = await dorm_db.all(
-        pg.select(Region)
+        pgd.select(Region)
         .select_except(Region.region_id, Region.parent_region_id)
         .order_by(Region.code.asc())
     )
@@ -122,24 +122,24 @@ async def test_select_except_live_execution(dorm_db: TestDB) -> None:
 
 
 async def test_ltree_operators_live_execution(pg_db: TestDB) -> None:
-    await pgm.upgrade_schema(
+    await pgdm.upgrade_schema(
         pg_db,
         [
-            pgm.Migration(
-                version=pgm.new_migration_version(),
+            pgdm.Migration(
+                version=pgdm.new_migration_version(),
                 title="enable_ltree",
-                ops=(pgm.CreateExtension(name="ltree"),),
+                ops=(pgdm.CreateExtension(name="ltree"),),
             )
         ],
     )
-    root = pg.cast(pg.lit("Top.Science"), "ltree", returns=str)
-    leaf = pg.cast(pg.lit("Top.Science.Astronomy"), "ltree", returns=str)
+    root = pgd.cast(pgd.lit("Top.Science"), "ltree", returns=str)
+    leaf = pgd.cast(pgd.lit("Top.Science.Astronomy"), "ltree", returns=str)
     anc, desc, matched, joined = await pg_db.one(
-        pg.select_expr(
+        pgd.select_expr(
             root.ltree_ancestor_of("Top.Science.Astronomy"),
             leaf.ltree_descendant_of("Top.Science"),
             leaf.ltree_match("*.Science.*"),
-            pg.cast(root.ltree_concat("Physics"), str),
+            pgd.cast(root.ltree_concat("Physics"), str),
         )
     )
     assert anc is True

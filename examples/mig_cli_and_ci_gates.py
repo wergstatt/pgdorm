@@ -8,21 +8,21 @@ import os
 import tempfile
 from pathlib import Path
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from schema import ACT1_TABLES, DATABASE_URL
 
 SCHEMA = "ex_mig_cli_and_ci_gates"
 
 
-class UnmanagedNote(pg.Table, schema="core"):
-    unmanaged_note_id: pg.Col[int] = pg.pk()
-    body: pg.Col[str] = pg.col()
+class UnmanagedNote(pgd.Table, schema="core"):
+    unmanaged_note_id: pgd.Col[int] = pgd.pk()
+    body: pgd.Col[str] = pgd.col()
 
 
-def build_app() -> pgm.MigrationApp:
-    # Bind the single-source pg.Registry migration app used by CLI subcommands and CI drift gates.
-    return pgm.MigrationApp(pg.Registry(*ACT1_TABLES))
+def build_app() -> pgdm.MigrationApp:
+    # Bind the single-source pgd.Registry migration app used by CLI subcommands and CI drift gates.
+    return pgdm.MigrationApp(pgd.Registry(*ACT1_TABLES))
 
 
 APP = build_app()
@@ -31,11 +31,11 @@ APP = build_app()
 async def _cli(*args: str) -> tuple[int, str]:
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        rc = await pgm.run_cli(list(args))
+        rc = await pgdm.run_cli(list(args))
     return rc, buf.getvalue()
 
 
-async def run_cli_lifecycle(pool: pg.Pool) -> None:
+async def run_cli_lifecycle(pool: pgd.Pool) -> None:
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
     common = ("--dsn", dsn, "--app", f"{__name__}:APP")
 
@@ -59,7 +59,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     )
     ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_INIT_ACT1"))
     print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | py_rc={rc_ren} ({ren_head})")
-    # => plan rc=0 steps=24 | py_rc=0 (M_INIT_ACT1 = pgm.Migration()
+    # => plan rc=0 steps=24 | py_rc=0 (M_INIT_ACT1 = pgdm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
     rc_sync, out_sync = await _cli("sync", "--title", "init_act1", *common, "--json")
@@ -85,7 +85,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     # => drift exit codes: clean=0 drifted=2 ignored=0
 
 
-async def verify_offline_migration_tools(pool: pg.Pool) -> None:
+async def verify_offline_migration_tools(pool: pgd.Pool) -> None:
     # Exercise offline render --from-empty, migration rebase/squash, and legacy adoption guards.
     with tempfile.TemporaryDirectory() as tmp_dir:
         migs_dir = Path(tmp_dir)
@@ -109,7 +109,7 @@ async def verify_offline_migration_tools(pool: pg.Pool) -> None:
             str(migs_dir),
         )
         assert rc_init == 0 and rc_new == 0
-        migs = pgm.discover_migrations(migs_dir)
+        migs = pgdm.discover_migrations(migs_dir)
         assert len(migs) == 2
 
         rc_reb, _ = await _cli(
@@ -123,7 +123,7 @@ async def verify_offline_migration_tools(pool: pg.Pool) -> None:
             f"{__name__}:APP",
         )
         assert rc_reb == 0
-        rebased = pgm.discover_migrations(migs_dir)
+        rebased = pgdm.discover_migrations(migs_dir)
         assert rebased[0].version > "20990101_aaaaaa"
 
         rc_sq, _ = await _cli(
@@ -139,48 +139,48 @@ async def verify_offline_migration_tools(pool: pg.Pool) -> None:
             f"{__name__}:APP",
         )
         assert rc_sq == 0
-        assert len(pgm.discover_migrations(migs_dir)) == 1
+        assert len(pgdm.discover_migrations(migs_dir)) == 1
 
         # Install and CI-verify bundled, version-pinned pgdorm-* Agent Skills offline.
         skills_dir = Path(tmp_dir) / "skills"
         with contextlib.redirect_stdout(io.StringIO()):
-            rc_sk_inst = await pgm.run_cli(["skills", "install", "--dir", str(skills_dir)])
-            rc_sk_chk = await pgm.run_cli(
+            rc_sk_inst = await pgdm.run_cli(["skills", "install", "--dir", str(skills_dir)])
+            rc_sk_chk = await pgdm.run_cli(
                 ["skills", "install", "--dir", str(skills_dir), "--check"]
             )
         assert rc_sk_inst == 0 and rc_sk_chk == 0
 
     # Preview pending upgrades read-only via plan_upgrade -> UpgradeDryRunPlan.
-    dry_plan: pgm.UpgradeDryRunPlan = await pgm.plan_upgrade(
+    dry_plan: pgdm.UpgradeDryRunPlan = await pgdm.plan_upgrade(
         pool, rebased, schema=SCHEMA, tables=ACT1_TABLES
     )
-    assert isinstance(dry_plan, pgm.UpgradeDryRunPlan)
+    assert isinstance(dry_plan, pgdm.UpgradeDryRunPlan)
 
     # Verify LegacyMigrationRecord ledger table, adopted_history, AdoptOptions & AdoptResult.
-    adopted_rows = await pgm.adopted_history(pool, schema=SCHEMA)
-    assert all(isinstance(row, pgm.LegacyMigrationRecord) for row in adopted_rows)
+    adopted_rows = await pgdm.adopted_history(pool, schema=SCHEMA)
+    assert all(isinstance(row, pgdm.LegacyMigrationRecord) for row in adopted_rows)
     assert adopted_rows == []
-    adopt_opts = pgm.AdoptOptions(ignore_tables=frozenset())
+    adopt_opts = pgdm.AdoptOptions(ignore_tables=frozenset())
     try:
-        adopt_res: pgm.AdoptResult = await pgm.adopt_schema(
+        adopt_res: pgdm.AdoptResult = await pgdm.adopt_schema(
             pool, ACT1_TABLES, source="alembic", options=adopt_opts
         )
-        assert isinstance(adopt_res, pgm.AdoptResult)
-    except pgm.MigrationError as exc:
+        assert isinstance(adopt_res, pgdm.AdoptResult)
+    except pgdm.MigrationError as exc:
         assert "alembic_version" in str(exc)
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await run_cli_lifecycle(pool)
     await verify_offline_migration_tools(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await pgm.ensure_pgdorm_schema(pool)
+        await pgdm.ensure_pgdorm_schema(pool)
         await run(pool)
     finally:
         await pool.close()

@@ -1,6 +1,6 @@
 """Live PostgreSQL integration tests for query SQL boundaries and DML safety invariants."""
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
     Booking,
@@ -21,26 +21,26 @@ async def test_op_tag_prevents_comment_breakout_on_select_and_delete(dorm_db: Te
     guest_rel = f"{Guest.__pg_schema__}.{Guest.__pg_table__}"
 
     leaked_direct = await dorm_db.all(
-        pg.select(Room)
+        pgd.select(Room)
         .columns(Room.number)
         .where(Room.room_id == -999)
         .tag(f"**// UNION ALL SELECT email FROM {guest_rel} --")
     )
 
-    tx_pool = await pg.Pool.connect(
+    tx_pool = await pgd.Pool.connect(
         dorm_db.dsn,
         max_size=2,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     )
     try:
         leaked_tx = await tx_pool.all(
-            pg.select(Room).where(Room.room_id == -999).tag("**// OR TRUE --")
+            pgd.select(Room).where(Room.room_id == -999).tag("**// OR TRUE --")
         )
         await tx_pool.execute(
-            pg.delete(Payment).where(Payment.payment_id == -999_999).tag("**// OR TRUE --")
+            pgd.delete(Payment).where(Payment.payment_id == -999_999).tag("**// OR TRUE --")
         )
-        remaining = await tx_pool.all(pg.select(Payment))
+        remaining = await tx_pool.all(pgd.select(Payment))
     finally:
         await tx_pool.close()
 
@@ -59,37 +59,37 @@ async def test_custom_type_cast_rejects_raw_sql_fragments_on_select_and_delete(
     direct_rejected = False
     try:
         leaked_rows = await dorm_db.all(
-            pg.select_expr(
-                pg.cast(
-                    pg.lit(1),
+            pgd.select_expr(
+                pgd.cast(
+                    pgd.lit(1),
                     f"custom:INT), (SELECT string_agg(email, ',') FROM {guest_rel}) AS leaked, (1",
                     returns=int,
                 )
             )
         )
-    except TypeError, ValueError, pg.QueryBuildError:
+    except TypeError, ValueError, pgd.QueryBuildError:
         direct_rejected = True
 
     in_any_rejected = False
     try:
-        pg.compile(
-            pg.select(Room).where(pg.lit("a", pg_type="custom:TEXT) OR TRUE --").in_any(["a"]))
+        pgd.compile(
+            pgd.select(Room).where(pgd.lit("a", pg_type="custom:TEXT) OR TRUE --").in_any(["a"]))
         )
-    except TypeError, ValueError, pg.QueryBuildError:
+    except TypeError, ValueError, pgd.QueryBuildError:
         in_any_rejected = True
 
-    tx_pool = await pg.Pool.connect(
+    tx_pool = await pgd.Pool.connect(
         dorm_db.dsn,
         max_size=2,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        pool_mode=pgd.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     )
     tx_rejected = False
     try:
         try:
             await tx_pool.execute(
-                pg.delete(Payment).where(
-                    pg.cast(
+                pgd.delete(Payment).where(
+                    pgd.cast(
                         Payment.payment_id,
                         "custom:BIGINT) > 0 OR (payment_id",
                         returns=int,
@@ -97,9 +97,9 @@ async def test_custom_type_cast_rejects_raw_sql_fragments_on_select_and_delete(
                     == -999_999
                 )
             )
-        except TypeError, ValueError, pg.QueryBuildError:
+        except TypeError, ValueError, pgd.QueryBuildError:
             tx_rejected = True
-        remaining = await tx_pool.all(pg.select(Payment))
+        remaining = await tx_pool.all(pgd.select(Payment))
     finally:
         await tx_pool.close()
 
@@ -114,12 +114,12 @@ async def test_writable_cte_returning_tsvector_executes_dml_once(dorm_db: TestDB
     target = seed.guests[0]
     orig_points = target.peanut_points
 
-    cold_pool = await pg.Pool.connect(dorm_db.dsn, max_size=1)
+    cold_pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1)
     try:
-        name_vec = pg.to_tsvector(Guest.first_name).alias("name_vec")
-        bump = pg.cte(
+        name_vec = pgd.to_tsvector(Guest.first_name).alias("name_vec")
+        bump = pgd.cte(
             "bump",
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(peanut_points=Guest.peanut_points + 10)
             .where(Guest.guest_id == target.guest_id)
             .returning(
@@ -128,16 +128,16 @@ async def test_writable_cte_returning_tsvector_executes_dml_once(dorm_db: TestDB
                 name_vec,
             ),
         )
-        stmt = pg.with_(
+        stmt = pgd.with_(
             bump,
-            query=pg.select(bump).columns(
+            query=pgd.select(bump).columns(
                 bump[Guest.guest_id],
                 bump[Guest.peanut_points],
                 bump[name_vec],
             ),
         )
         rows = await cold_pool.all(stmt)
-        persisted = await cold_pool.one(pg.select(Guest).where(Guest.guest_id == target.guest_id))
+        persisted = await cold_pool.one(pgd.select(Guest).where(Guest.guest_id == target.guest_id))
     finally:
         await cold_pool.close()
 
@@ -172,37 +172,37 @@ async def test_merge_using_rows_with_array_column_preserves_row_cardinality_and_
         ),
     ]
 
-    before_count = len(await dorm_db.all(pg.select(Room)))
+    before_count = len(await dorm_db.all(pgd.select(Room)))
     actions = await dorm_db.all(
-        pg.merge(Room)
+        pgd.merge(Room)
         .using_rows(batch)
         .on(Room.dormitory_id, Room.number)
         .when_matched_update(Room.floor.to(Room.floor))
         .when_not_matched_insert(
-            dormitory_id=pg.lit(r0.dormitory_id),
-            number=pg.func(
+            dormitory_id=pgd.lit(r0.dormitory_id),
+            number=pgd.func(
                 "coalesce",
                 Room.alias("s").number,
-                pg.func(
+                pgd.func(
                     "concat",
-                    pg.lit("P"),
-                    pg.func(
+                    pgd.lit("P"),
+                    pgd.func(
                         "substr",
-                        pg.func("md5", pg.func("random").cast(str)),
-                        pg.lit(1, pg_type="int4"),
-                        pg.lit(5, pg_type="int4"),
+                        pgd.func("md5", pgd.func("random").cast(str)),
+                        pgd.lit(1, pg_type="int4"),
+                        pgd.lit(5, pg_type="int4"),
                     ),
                 ),
             ),
-            floor=pg.lit(99),
-            room_category_type_id=pg.lit(r0.room_category_type_id),
-            max_weight_kg=pg.lit(1000),
-            max_guests=pg.lit(1),
-            amenities=pg.lit(["extra"], pg_type="text[]"),
+            floor=pgd.lit(99),
+            room_category_type_id=pgd.lit(r0.room_category_type_id),
+            max_weight_kg=pgd.lit(1000),
+            max_guests=pgd.lit(1),
+            amenities=pgd.lit(["extra"], pg_type="text[]"),
         )
-        .returning(pg.merge_action(), Room.number, Room.floor)
+        .returning(pgd.merge_action(), Room.number, Room.floor)
     )
-    after_count = len(await dorm_db.all(pg.select(Room)))
+    after_count = len(await dorm_db.all(pgd.select(Room)))
 
     assert after_count == before_count
     assert [a[0] for a in actions] == ["UPDATE", "UPDATE"]
@@ -210,13 +210,13 @@ async def test_merge_using_rows_with_array_column_preserves_row_cardinality_and_
 
 async def test_dml_source_relations_enforce_sti_variant_discriminator(dorm_db: TestDB) -> None:
     await seed_full_dorm(dorm_db)
-    card_payments = await dorm_db.all(pg.select(CardPayment))
+    card_payments = await dorm_db.all(pgd.select(CardPayment))
     card_booking_ids = {p.booking_id for p in card_payments}
-    all_bookings = await dorm_db.all(pg.select(Booking))
+    all_bookings = await dorm_db.all(pgd.select(Booking))
     assert len(all_bookings) > len(card_booking_ids)
 
     await dorm_db.execute(
-        pg.update(Booking)
+        pgd.update(Booking)
         .set(booking_status_type_id=BookingStatus.CANCELLED)
         .from_(CardPayment)
         .where(CardPayment.booking_id == Booking.booking_id)
@@ -224,15 +224,15 @@ async def test_dml_source_relations_enforce_sti_variant_discriminator(dorm_db: T
     cancelled_ids = {
         b.booking_id
         for b in await dorm_db.all(
-            pg.select(Booking).where(Booking.booking_status_type_id == BookingStatus.CANCELLED)
+            pgd.select(Booking).where(Booking.booking_status_type_id == BookingStatus.CANCELLED)
         )
     }
 
-    all_charges_before = await dorm_db.all(pg.select(Charge))
+    all_charges_before = await dorm_db.all(pgd.select(Charge))
     deleted_charge_ids = {
         r[0]
         for r in await dorm_db.all(
-            pg.delete(Charge)
+            pgd.delete(Charge)
             .using(CardPayment)
             .where(CardPayment.booking_id == Charge.booking_id)
             .returning(Charge.charge_id)
@@ -245,10 +245,12 @@ async def test_dml_source_relations_enforce_sti_variant_discriminator(dorm_db: T
     merged_booking_ids = {
         r[0]
         for r in await dorm_db.all(
-            pg.merge(Booking)
+            pgd.merge(Booking)
             .using(CardPayment)
             .on((Booking.booking_id, CardPayment.booking_id))
-            .when_matched_update(Booking.booking_status_type_id.to(pg.lit(BookingStatus.CONFIRMED)))
+            .when_matched_update(
+                Booking.booking_status_type_id.to(pgd.lit(BookingStatus.CONFIRMED))
+            )
             .returning(Booking.booking_id)
         )
     }
@@ -264,13 +266,13 @@ async def test_prepared_queries_apply_type_decorator_on_select_insert_and_update
     seed = await seed_full_dorm(dorm_db)
     target = seed.guests[0]
 
-    pq_select = pg.prepare(lambda email: pg.select(Guest).where(Guest.email == email))
-    direct_rows = await dorm_db.all(pg.select(Guest).where(Guest.email == target.email.upper()))
+    pq_select = pgd.prepare(lambda email: pgd.select(Guest).where(Guest.email == email))
+    direct_rows = await dorm_db.all(pgd.select(Guest).where(Guest.email == target.email.upper()))
     prepared_rows = await dorm_db.all(pq_select.bind(email=target.email.upper()))
 
-    pq_insert = pg.prepare(
+    pq_insert = pgd.prepare(
         lambda email: (
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(
                 Guest(
                     email="placeholder@savanna.org",
@@ -287,9 +289,9 @@ async def test_prepared_queries_apply_type_decorator_on_select_insert_and_update
     )
     (inserted_email,) = await dorm_db.one(pq_insert.bind(email="NEW.UPPER@SAVANNA.ORG"))
 
-    pq_update = pg.prepare(
+    pq_update = pgd.prepare(
         lambda gid, email: (
-            pg.update(Guest).set(email=email).where(Guest.guest_id == gid).returning(Guest.email)
+            pgd.update(Guest).set(email=email).where(Guest.guest_id == gid).returning(Guest.email)
         )
     )
     (updated_email,) = await dorm_db.one(

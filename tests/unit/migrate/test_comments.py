@@ -6,8 +6,8 @@ from dataclasses import replace
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.migrate._plan import (
     OperationDependency,
     SetComment,
@@ -31,20 +31,20 @@ def _dep(kind: str, schema: str, table: str, name: str = "") -> OperationDepende
 def test_canonical_hash_preserves_uncommented_and_tracks_comments() -> None:
     # A comment-less table must hash identically to the pre-comment canonical JSON payload
     # (no `"comment"` key emitted when `comment is None`).
-    plain_col = pgm.ColumnSnapshot(
+    plain_col = pgdm.ColumnSnapshot(
         name="item_id",
         pg_type="bigint",
         nullable=False,
         primary_key=True,
         identity=True,
     )
-    plain_tbl = pgm.TableSnapshot(
+    plain_tbl = pgdm.TableSnapshot(
         name="item",
         schema="core",
         columns=(plain_col,),
         primary_key_columns=("item_id",),
     )
-    plain_snap = pgm.SchemaSnapshot(schema="core", schemas=("core",), tables={"item": plain_tbl})
+    plain_snap = pgdm.SchemaSnapshot(schema="core", schemas=("core",), tables={"item": plain_tbl})
     expected_payload = {
         "schemas": ["core"],
         "tables": [
@@ -80,7 +80,7 @@ def test_canonical_hash_preserves_uncommented_and_tracks_comments() -> None:
     ).hexdigest()
     assert plain_snap.canonical_hash() == expected_hash
 
-    base = pgm.snapshot_from_tables(Region, SpeciesType, schema="core")
+    base = pgdm.snapshot_from_tables(Region, SpeciesType, schema="core")
     region = base.tables["region"]
     base_hash = base.canonical_hash()
 
@@ -136,7 +136,7 @@ def test_set_comment_op_validation_refs_deps_and_compilation() -> None:
         {_dep("table", "desk", "guest"), _dep("col", "desk", "guest", "email")}
     )
 
-    plan = pgm.compile_plan(
+    plan = pgdm.compile_plan(
         (op_tbl_typed, op_col_typed, op_clear_tbl, op_clear_col),
         schema="core",
         version="20260801_aaaaaa",
@@ -155,26 +155,26 @@ def test_set_comment_op_validation_refs_deps_and_compilation() -> None:
         "Clear comment on guest.email",
     ]
     for step in plan.steps:
-        assert step.lock_mode is pgm.LockMode.SHARE_UPDATE_EXCLUSIVE
-        assert step.hazard_level is pgm.HazardLevel.SAFE
+        assert step.lock_mode is pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE
+        assert step.hazard_level is pgdm.HazardLevel.SAFE
         assert step.transactional is True
         assert step.retry_on_lock_timeout is True
 
-    rendered = pgm.render_python_migration(plan)
-    assert "pgm.SetComment(" in rendered
+    rendered = pgdm.render_python_migration(plan)
+    assert "pgdm.SetComment(" in rendered
 
     with pytest.raises(ValueError, match="empty string comment"):
         SetComment(table=Guest, comment="")
     with pytest.raises(ValueError, match="NUL bytes"):
         SetComment(table=Guest, column=Guest.email, comment="bad\0text")
-    with pytest.raises(pg.SchemaLintError, match="does not belong"):
+    with pytest.raises(pgd.SchemaLintError, match="does not belong"):
         SetComment(table=Room, column=Guest.email, comment="wrong owner")
 
 
 def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas() -> None:
     # 1. New tables (including TypeTable) emit SetComment ordered after CreateTable
-    guest_snap = pgm.snapshot_from_tables(Guest, schema="desk")
-    species_snap = pgm.snapshot_from_tables(SpeciesType, schema="core")
+    guest_snap = pgdm.snapshot_from_tables(Guest, schema="desk")
+    species_snap = pgdm.snapshot_from_tables(SpeciesType, schema="core")
     species_commented = replace(
         species_snap,
         tables={
@@ -188,18 +188,18 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
             )
         },
     )
-    empty_desk = pgm.SchemaSnapshot(schema="desk", tables={})
-    new_ops = pgm.diff_snapshots(empty_desk, guest_snap)
+    empty_desk = pgdm.SchemaSnapshot(schema="desk", tables={})
+    new_ops = pgdm.diff_snapshots(empty_desk, guest_snap)
     comment_ops = [op for op in new_ops if isinstance(op, SetComment)]
     assert comment_ops == [
         SetComment(table="desk.guest", comment=Guest.__pg_comment__),
         SetComment(table="desk.guest", column="email", comment=Guest.email.comment),
     ]
-    create_idx = next(i for i, op in enumerate(new_ops) if isinstance(op, pgm.CreateTable))
+    create_idx = next(i for i, op in enumerate(new_ops) if isinstance(op, pgdm.CreateTable))
     first_comment_idx = next(i for i, op in enumerate(new_ops) if isinstance(op, SetComment))
     assert create_idx < first_comment_idx
 
-    tt_ops = pgm.diff_snapshots(pgm.SchemaSnapshot(schema="core", tables={}), species_commented)
+    tt_ops = pgdm.diff_snapshots(pgdm.SchemaSnapshot(schema="core", tables={}), species_commented)
     assert [op for op in tt_ops if isinstance(op, SetComment)] == [
         SetComment(table="core.species_type", comment="Supported elephant species."),
         SetComment(
@@ -210,7 +210,7 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
     ]
 
     # 2. Recreated table (partition_by changed) re-emits table and column comments after CreateTable
-    part_cur = pgm.snapshot_from_tables(DoorEvent, schema="ops")
+    part_cur = pgdm.snapshot_from_tables(DoorEvent, schema="ops")
     door = part_cur.tables["door_event"]
     door_recreated = replace(
         door,
@@ -221,7 +221,7 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
             for c in door.columns
         ),
     )
-    recreate_ops = pgm.diff_snapshots(
+    recreate_ops = pgdm.diff_snapshots(
         part_cur, replace(part_cur, tables={"door_event": door_recreated})
     )
     assert [op.op_kind for op in recreate_ops[:4]] == [
@@ -238,17 +238,17 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
     )
 
     # 3. Newly added regular + generated columns (with and without comments)
-    region_cur = pgm.snapshot_from_tables(Region, schema="core")
+    region_cur = pgdm.snapshot_from_tables(Region, schema="core")
     reg_tbl = region_cur.tables["region"]
     reg_added = replace(
         reg_tbl,
         columns=(
             *reg_tbl.columns,
-            pgm.ColumnSnapshot(
+            pgdm.ColumnSnapshot(
                 name="summary", pg_type="text", nullable=True, comment="Short region summary."
             ),
-            pgm.ColumnSnapshot(name="notes", pg_type="text", nullable=True),
-            pgm.ColumnSnapshot(
+            pgdm.ColumnSnapshot(name="notes", pg_type="text", nullable=True),
+            pgdm.ColumnSnapshot(
                 name="upper_code",
                 pg_type="text",
                 nullable=False,
@@ -256,7 +256,7 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
                 generated_stored=False,
                 comment="Uppercase code projection.",
             ),
-            pgm.ColumnSnapshot(
+            pgdm.ColumnSnapshot(
                 name="lower_code",
                 pg_type="text",
                 nullable=False,
@@ -265,7 +265,7 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
             ),
         ),
     )
-    add_ops = pgm.diff_snapshots(region_cur, replace(region_cur, tables={"region": reg_added}))
+    add_ops = pgdm.diff_snapshots(region_cur, replace(region_cur, tables={"region": reg_added}))
     add_comments = [op for op in add_ops if isinstance(op, SetComment)]
     assert add_comments == [
         SetComment(table="region", column="summary", comment="Short region summary."),
@@ -275,7 +275,7 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
         add_i = next(
             i
             for i, op in enumerate(add_ops)
-            if isinstance(op, pgm.AddColumn) and op.column.name == col_name
+            if isinstance(op, pgdm.AddColumn) and op.column.name == col_name
         )
         com_i = next(
             i
@@ -285,7 +285,7 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
         assert add_i < com_i
 
     # 4. Replaced generated column (STORED -> VIRTUAL) preserves desired comment
-    charge_cur = pgm.snapshot_from_tables(Charge, schema="desk")
+    charge_cur = pgdm.snapshot_from_tables(Charge, schema="desk")
     chg = charge_cur.tables["charge"]
     chg_virtual_with_comment = replace(
         chg,
@@ -296,7 +296,7 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
             for c in chg.columns
         ),
     )
-    rep_ops = pgm.diff_snapshots(
+    rep_ops = pgdm.diff_snapshots(
         charge_cur, replace(charge_cur, tables={"charge": chg_virtual_with_comment})
     )
     assert [op.op_kind for op in rep_ops] == ["drop_column", "add_column", "set_comment"]
@@ -309,14 +309,14 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
             for c in chg.columns
         ),
     )
-    rep_plain_ops = pgm.diff_snapshots(
+    rep_plain_ops = pgdm.diff_snapshots(
         charge_cur, replace(charge_cur, tables={"charge": chg_virtual_no_comment})
     )
     assert [op.op_kind for op in rep_plain_ops] == ["drop_column", "add_column"]
 
     # 5. Existing table/column comment add, update, clear, and unchanged (0 ops) + detect_drift
     guest_tbl = guest_snap.tables["guest"]
-    assert pgm.diff_snapshots(guest_snap, guest_snap) == ()
+    assert pgdm.diff_snapshots(guest_snap, guest_snap) == ()
 
     guest_updated = replace(
         guest_tbl,
@@ -328,7 +328,7 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
             for c in guest_tbl.columns
         ),
     )
-    upd_ops = pgm.diff_snapshots(guest_snap, replace(guest_snap, tables={"guest": guest_updated}))
+    upd_ops = pgdm.diff_snapshots(guest_snap, replace(guest_snap, tables={"guest": guest_updated}))
     assert upd_ops == (
         SetComment(table="guest", column="email", comment="Updated email doc."),
         SetComment(table="guest", column="first_name", comment="Given name."),
@@ -340,7 +340,9 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
         comment=None,
         columns=tuple(replace(c, comment=None) for c in guest_tbl.columns),
     )
-    clear_ops = pgm.diff_snapshots(guest_snap, replace(guest_snap, tables={"guest": guest_cleared}))
+    clear_ops = pgdm.diff_snapshots(
+        guest_snap, replace(guest_snap, tables={"guest": guest_cleared})
+    )
     assert clear_ops == (
         SetComment(table="guest", column="email", comment=None),
         SetComment(table="guest", comment=None),
@@ -350,9 +352,9 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
     reversed_ops = order_ops_by_dependencies(
         (
             SetComment(table="region", column="tagline", comment="Short tagline."),
-            pgm.AddColumn(
+            pgdm.AddColumn(
                 table="region",
-                column=pgm.ColumnSnapshot(name="tagline", pg_type="text", nullable=True),
+                column=pgdm.ColumnSnapshot(name="tagline", pg_type="text", nullable=True),
             ),
         ),
         schema="core",
@@ -361,7 +363,7 @@ def test_diff_snapshots_emits_set_comment_for_new_recreated_and_evolved_schemas(
     assert [op.op_kind for op in reversed_ops] == ["add_column", "set_comment"]
 
     # Drift detection flags comment mismatches and clears when comments match
-    drift_diff = pgm.detect_drift(guest_snap, replace(guest_snap, tables={"guest": guest_cleared}))
+    drift_diff = pgdm.detect_drift(guest_snap, replace(guest_snap, tables={"guest": guest_cleared}))
     assert not drift_diff.in_sync
     assert [item.kind for item in drift_diff.items] == ["set_comment", "set_comment"]
-    assert pgm.detect_drift(guest_snap, guest_snap).in_sync
+    assert pgdm.detect_drift(guest_snap, guest_snap).in_sync

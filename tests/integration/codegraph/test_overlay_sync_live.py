@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 import pgdorm.codegraph as cg
 from pgdorm.testing import TestDB
 from tests.integration.codegraph._helpers import _EdgeRec, _Extraction, _FileRec, _SymbolRec
@@ -107,7 +107,7 @@ async def test_root_path_preserved_and_cold_overlay_fallback_live(pg_db: TestDB)
     await cg.sync_extraction(
         pool, repo_key="demo", root_path="/overlay/ws", workspace="feat", result=base
     )
-    row = await pool.one(select_root := pg.select(cg.CodeRepo).columns(cg.CodeRepo.root_path))
+    row = await pool.one(select_root := pgd.select(cg.CodeRepo).columns(cg.CodeRepo.root_path))
     assert row[0] == "/main/checkout"
     assert select_root is not None
 
@@ -115,7 +115,7 @@ async def test_root_path_preserved_and_cold_overlay_fallback_live(pg_db: TestDB)
     await cg.sync_extraction(
         pool, repo_key="demo", root_path="/main/moved", workspace="main", result=base
     )
-    assert (await pool.one(pg.select(cg.CodeRepo).columns(cg.CodeRepo.root_path)))[0] == (
+    assert (await pool.one(pgd.select(cg.CodeRepo).columns(cg.CodeRepo.root_path)))[0] == (
         "/main/moved"
     )
 
@@ -179,10 +179,12 @@ async def test_sync_delta_and_incremental_workspace_live(pg_db: TestDB, tmp_path
     # Empty workspace in DB falls back to full extraction cleanly.
     await cg.init_codegraph(pool, reset=True)
     await pool.execute(
-        pg.insert(cg.CodeRepo(repo_key="empty", root_path=str(repo), schema_version=1))
+        pgd.insert(cg.CodeRepo(repo_key="empty", root_path=str(repo), schema_version=1))
     )
-    repo_id = (await pool.one(pg.select(cg.CodeRepo).columns(cg.CodeRepo.code_repo_id)))[0]
-    await pool.execute(pg.insert(cg.CodeWorkspace(code_repo_id=repo_id, name="main", is_base=True)))
+    repo_id = (await pool.one(pgd.select(cg.CodeRepo).columns(cg.CodeRepo.code_repo_id)))[0]
+    await pool.execute(
+        pgd.insert(cg.CodeWorkspace(code_repo_id=repo_id, name="main", is_base=True))
+    )
     s_empty = await cg.sync_workspace(
         pool, repo, repo_key="empty", workspace="main", incremental_extractor=inc_fn
     )

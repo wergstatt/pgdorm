@@ -3,7 +3,7 @@
 import asyncio
 import sys
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from pgdorm.testing import (
     SqlBranch,
@@ -20,29 +20,29 @@ from schema import ACT2_TABLES, DATABASE_URL, Dormitory, Guest, Room, Species
 
 SCHEMA = "ex_sql_branch_coverage"
 
-GUEST_BY_EMAIL = pg.prepare(pg.select(Guest).where(Guest.email == pg.param("email", str)))
+GUEST_BY_EMAIL = pgd.prepare(pgd.select(Guest).where(Guest.email == pgd.param("email", str)))
 
 
-async def prove_where_and_case_branches(pool: pg.Pool) -> SqlCoverageReport:
+async def prove_where_and_case_branches(pool: pgd.Pool) -> SqlCoverageReport:
     # Measure WHERE, CASE, COALESCE, NULLIF, and LEFT JOIN branches without altering pool.trace().
-    tier = pg.case(
-        (Guest.peanut_points >= 50, pg.lit("vip")),
-        else_=pg.lit("standard"),
+    tier = pgd.case(
+        (Guest.peanut_points >= 50, pgd.lit("vip")),
+        else_=pgd.lit("standard"),
     )
     guest_summary = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
             Guest.guest_id,
             tier,
-            pg.coalesce(Guest.phone, pg.lit("no-phone")),
-            pg.nullif(Guest.country, pg.lit("PT")),
+            pgd.coalesce(Guest.phone, pgd.lit("no-phone")),
+            pgd.nullif(Guest.country, pgd.lit("PT")),
         )
         .where((Guest.country == "PT") | (Guest.peanut_points >= 0))
         .order_by(Guest.guest_id.asc())
         .tag("desk.guest_branch_summary")
     )
     room_coverage_q = (
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .left_join(Room)
         .columns(Dormitory.code, Room.number)
         .order_by(Dormitory.dormitory_id.asc())
@@ -73,19 +73,19 @@ async def prove_where_and_case_branches(pool: pg.Pool) -> SqlCoverageReport:
     return report
 
 
-async def prove_dml_upsert_and_read_pool(pool: pg.Pool) -> SqlCoverageReport:
+async def prove_dml_upsert_and_read_pool(pool: pgd.Pool) -> SqlCoverageReport:
     # Probe UPDATE (0-row + matched), ON CONFLICT (inserted + conflicted), and ReadPool in 1 RTT.
     ro = pool.read_only()
     with sql_coverage() as cov:
         async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
             h_hit = pipe.add(
-                pg.update(Guest)
+                pgd.update(Guest)
                 .set(peanut_points=Guest.peanut_points + 10)
                 .where(Guest.email == "jumbo@savanna.org")
                 .returning(Guest.guest_id)
             )
             h_miss = pipe.add(
-                pg.update(Guest)
+                pgd.update(Guest)
                 .set(peanut_points=Guest.peanut_points + 10)
                 .where(Guest.email == "nobody@savanna.org")
                 .returning(Guest.guest_id)
@@ -113,11 +113,11 @@ async def prove_dml_upsert_and_read_pool(pool: pg.Pool) -> SqlCoverageReport:
             ),
         ]
         await pool.all(
-            pg.insert_many(Guest, upsert_batch)
+            pgd.insert_many(Guest, upsert_batch)
             .on_conflict_do_update(Guest.email, by_name=True)
             .returning(Guest.email)
         )
-        await ro.one(pg.select(Guest).where(Guest.email == "nala@okavango.org"))
+        await ro.one(pgd.select(Guest).where(Guest.email == "nala@okavango.org"))
 
     report = cov.report()
     dml_kinds = {b.kind for q in report.queries for b in q.covered_branches}
@@ -158,11 +158,11 @@ async def merge_and_enforce_reports(
 
 def inspect_static_coverage() -> None:
     # Statically inspect verifiable and acknowledged unprobeable queries without PostgreSQL.
-    verifiable = inspect_coverage(pg.select(Guest).where(Guest.peanut_points >= 50))
+    verifiable = inspect_coverage(pgd.select(Guest).where(Guest.peanut_points >= 50))
     assert verifiable.is_probeable is True
     assert verifiable.probe_sql is not None
     unprobeable = inspect_coverage(
-        pg.select_expr(pg.func("uuidv7")).allow_unprobeable(reason="volatile uuidv7 generation")
+        pgd.select_expr(pgd.func("uuidv7")).allow_unprobeable(reason="volatile uuidv7 generation")
     )
     assert unprobeable.is_probeable is False
     assert unprobeable.unprobeable_ack_reason == "volatile uuidv7 generation"
@@ -176,12 +176,12 @@ def inspect_static_coverage() -> None:
     # => inspect branches=2 reason=volatile_function:uuidv7 ack='volatile uuidv7 generation'
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     await seed_lisbon_dorm(pool)
 
 
-async def run(pool: pg.Pool, _: None = None) -> None:
+async def run(pool: pgd.Pool, _: None = None) -> None:
     read_report = await prove_where_and_case_branches(pool)
     write_report = await prove_dml_upsert_and_read_pool(pool)
     await merge_and_enforce_reports(read_report, write_report)
@@ -189,7 +189,7 @@ async def run(pool: pg.Pool, _: None = None) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

@@ -10,9 +10,9 @@
 
 Standard coverage tools (`coverage.py`, `pytest-cov`) stop at the database driver boundary. A single Python line:
 
-- `pg.select(Guest).where((Guest.country == "PT") | (Guest.peanut_points >= 50))`
-- `pg.case((Guest.peanut_points >= 50, pg.lit("vip")), else_=pg.lit("standard"))`
-- `pg.insert_many(Guest, rows).on_conflict_do_update(Guest.email, by_name=True)`
+- `pgd.select(Guest).where((Guest.country == "PT") | (Guest.peanut_points >= 50))`
+- `pgd.case((Guest.peanut_points >= 50, pgd.lit("vip")), else_=pgd.lit("standard"))`
+- `pgd.insert_many(Guest, rows).on_conflict_do_update(Guest.email, by_name=True)`
 
 counts as **100% covered in Python** the moment it executes once — even if the `else_` arm never matched, the `LEFT JOIN` never saw an unmatched row, the `UPDATE` never hit 0 rows, or the `ON CONFLICT` path never actually conflicted in PostgreSQL.
 
@@ -26,7 +26,7 @@ Every soundness rule in `pgdorm`'s coverage engine is designed to prevent **both
 
 1. **Zero-overhead production path (default OFF)**: When coverage is inactive, Python checks a single module-level integer gate (`~5 ns`, zero allocations, zero stack inspection, zero probe compilation) and Rust executes the unmodified hot path.
 2. **Value-invariant static branch catalog**: A query's branch list (24 `SqlBranchKind` variants across `WHERE`, `HAVING`, `FILTER (WHERE ...)`, `CASE WHEN`, `COALESCE`, `NULLIF`, outer `JOIN`, set ops, recursive CTEs, `UPDATE`/`DELETE` match, `ON CONFLICT`, `MERGE`, `include`, seek cursors, optimistic locks, `GREATEST`/`LEAST`, `LIMIT`/`OFFSET`, `DISTINCT`, and array predicates) is derived purely from `(QueryAst, SchemaNullability)` keyed by `ShapeHash`. Identical queries always produce identical branch IDs across every `pytest-xdist` worker.
-3. **`NOT NULL` 3-valued logic pruning**: Columns proven `NOT NULL` in your `pg.Table` schema (and not on the nullable side of an outer join or `ROLLUP`/`CUBE` subtotal) never emit dead `unknown` (`NULL`) branches.
+3. **`NOT NULL` 3-valued logic pruning**: Columns proven `NOT NULL` in your `pgd.Table` schema (and not on the nullable side of an outer join or `ROLLUP`/`CUBE` subtotal) never emit dead `unknown` (`NULL`) branches.
 4. **2-valued short-circuit barriers**: Guarded probes evaluate nested `CASE WHEN` expressions that return non-null `bool` (`false` when short-circuited), preventing division-by-zero traps (such as `denom <> 0 AND total / denom > 5`) and eliminating false `unknown` hits.
 5. **Trace, cache, and `pg_stat_statements` invisibility**: Probes run unnamed inside a self-healing `SAVEPOINT _pgdorm_cov` (0 subxids on read-only statements), carry no `/* op:... */` tag, and are completely excluded from `pool.trace()`, `TelemetrySink`, `PoolCounters`, and prepared-statement caches. Existing `assert tr.rtts == 1` and `pg_stat_statements` O(1) `queryid` tests stay 100% green under `--pgdorm-sql-cov`.
 6. **`ReadPool` and PgBouncer safe**: Pure read queries wrap standalone probes in `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY ... COMMIT` (snapshot-exact on `ReadPool`); write/locking batches use `READ COMMITTED`; all probes work identically under `PoolMode.TRANSACTION` (PgBouncer / RDS Proxy / Supavisor).
@@ -114,26 +114,26 @@ Use `sql_coverage(...)` directly in scripts or tests — or inject the function-
 
 <!-- dorm:code sql_branch_coverage#prove_where_and_case_branches -->
 ```python title="examples/sql_branch_coverage.py · prove_where_and_case_branches" hl_lines="47"
-async def prove_where_and_case_branches(pool: pg.Pool) -> SqlCoverageReport:
+async def prove_where_and_case_branches(pool: pgd.Pool) -> SqlCoverageReport:
     # Measure WHERE, CASE, COALESCE, NULLIF, and LEFT JOIN branches without altering pool.trace().
-    tier = pg.case(
-        (Guest.peanut_points >= 50, pg.lit("vip")),
-        else_=pg.lit("standard"),
+    tier = pgd.case(
+        (Guest.peanut_points >= 50, pgd.lit("vip")),
+        else_=pgd.lit("standard"),
     )
     guest_summary = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
             Guest.guest_id,
             tier,
-            pg.coalesce(Guest.phone, pg.lit("no-phone")),
-            pg.nullif(Guest.country, pg.lit("PT")),
+            pgd.coalesce(Guest.phone, pgd.lit("no-phone")),
+            pgd.nullif(Guest.country, pgd.lit("PT")),
         )
         .where((Guest.country == "PT") | (Guest.peanut_points >= 0))
         .order_by(Guest.guest_id.asc())
         .tag("desk.guest_branch_summary")
     )
     room_coverage_q = (
-        pg.select(Dormitory)
+        pgd.select(Dormitory)
         .left_join(Room)
         .columns(Dormitory.code, Room.number)
         .order_by(Dormitory.dormitory_id.asc())
@@ -178,19 +178,19 @@ Write statements (`UPDATE`, `DELETE`, `INSERT ... ON CONFLICT`, `MERGE`) execute
 
 <!-- dorm:code sql_branch_coverage#prove_dml_upsert_and_read_pool -->
 ```python title="examples/sql_branch_coverage.py · prove_dml_upsert_and_read_pool" hl_lines="52"
-async def prove_dml_upsert_and_read_pool(pool: pg.Pool) -> SqlCoverageReport:
+async def prove_dml_upsert_and_read_pool(pool: pgd.Pool) -> SqlCoverageReport:
     # Probe UPDATE (0-row + matched), ON CONFLICT (inserted + conflicted), and ReadPool in 1 RTT.
     ro = pool.read_only()
     with sql_coverage() as cov:
         async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
             h_hit = pipe.add(
-                pg.update(Guest)
+                pgd.update(Guest)
                 .set(peanut_points=Guest.peanut_points + 10)
                 .where(Guest.email == "jumbo@savanna.org")
                 .returning(Guest.guest_id)
             )
             h_miss = pipe.add(
-                pg.update(Guest)
+                pgd.update(Guest)
                 .set(peanut_points=Guest.peanut_points + 10)
                 .where(Guest.email == "nobody@savanna.org")
                 .returning(Guest.guest_id)
@@ -218,11 +218,11 @@ async def prove_dml_upsert_and_read_pool(pool: pg.Pool) -> SqlCoverageReport:
             ),
         ]
         await pool.all(
-            pg.insert_many(Guest, upsert_batch)
+            pgd.insert_many(Guest, upsert_batch)
             .on_conflict_do_update(Guest.email, by_name=True)
             .returning(Guest.email)
         )
-        await ro.one(pg.select(Guest).where(Guest.email == "nala@okavango.org"))
+        await ro.one(pgd.select(Guest).where(Guest.email == "nala@okavango.org"))
 
     report = cov.report()
     dml_kinds = {b.kind for q in report.queries for b in q.covered_branches}
@@ -291,11 +291,11 @@ Call `inspect_coverage(stmt)` (exported from `pgdorm.testing`) in pure unit test
 ```python title="examples/sql_branch_coverage.py · inspect_static_coverage" hl_lines="18"
 def inspect_static_coverage() -> None:
     # Statically inspect verifiable and acknowledged unprobeable queries without PostgreSQL.
-    verifiable = inspect_coverage(pg.select(Guest).where(Guest.peanut_points >= 50))
+    verifiable = inspect_coverage(pgd.select(Guest).where(Guest.peanut_points >= 50))
     assert verifiable.is_probeable is True
     assert verifiable.probe_sql is not None
     unprobeable = inspect_coverage(
-        pg.select_expr(pg.func("uuidv7")).allow_unprobeable(reason="volatile uuidv7 generation")
+        pgd.select_expr(pgd.func("uuidv7")).allow_unprobeable(reason="volatile uuidv7 generation")
     )
     assert unprobeable.is_probeable is False
     assert unprobeable.unprobeable_ack_reason == "volatile uuidv7 generation"
@@ -319,9 +319,9 @@ When a query calls an extension or user-defined SQL function outside the built-i
 ### Semantic provenance, schema-side coverage, strict mode, dead queries & saturation fast path
 
 - **Semantic sugar provenance & table-filter rollups**: Shortcut DML and read helpers (`pool.get`, `pool.exists`, `pool.update`, `insert_many`) carry transparent AST provenance rather than polluting reports with synthetic boilerplate branches, and reusable `Table.__filters__` predicates roll up once per table (`table_filter:<table>`) across all queries that inherit them.
-- **Schema-side `Check`, `Exclude`, `Generated`, and `Policy` coverage + `assert_rls_coverage()`**: `pg.Check`, `pg.Exclude`, `pg.Generated`, and `pg.Policy` retain their typed Rust AST expressions so DML executions roll up constraint pass/violation and generated-expression branches directly onto the table definition. For Row-Level Security `USING` policies, call `await assert_rls_coverage(admin_pool, Table, role=..., local_settings=...)` to prove both `allowed` and `filtered_out` branches in a single read-only 1-RTT pipeline (paused from app coverage) without weakening production role boundaries.
+- **Schema-side `Check`, `Exclude`, `Generated`, and `Policy` coverage + `assert_rls_coverage()`**: `pgd.Check`, `pgd.Exclude`, `pgd.Generated`, and `pgd.Policy` retain their typed Rust AST expressions so DML executions roll up constraint pass/violation and generated-expression branches directly onto the table definition. For Row-Level Security `USING` policies, call `await assert_rls_coverage(admin_pool, Table, role=..., local_settings=...)` to prove both `allowed` and `filtered_out` branches in a single read-only 1-RTT pipeline (paused from app coverage) without weakening production role boundaries.
 - **Opt-in strict branch profile (`--pgdorm-sql-cov-strict` / `strict=True`)**: Enables stricter AST branch extraction, including `GREATEST(...)` and `LEAST(...)` argument-winner branches and strict schema-side checks.
-- **Dead-query tracking (`PreparedQuery` + `discover_queries()`)**: Passing `--pgdorm-sql-cov-source` (or `sql_coverage(SqlCoverageConfig(include_unexecuted_prepared=True))`) surfaces every registered `pg.prepare(...)` query that never executed during the test run at 0% coverage. Combine with `pgdorm.testing.discover_queries("myapp.queries")` to import a package recursively and statically inspect every module-level `PreparedQuery`, `Executable`, and zero-argument query builder in CI.
+- **Dead-query tracking (`PreparedQuery` + `discover_queries()`)**: Passing `--pgdorm-sql-cov-source` (or `sql_coverage(SqlCoverageConfig(include_unexecuted_prepared=True))`) surfaces every registered `pgd.prepare(...)` query that never executed during the test run at 0% coverage. Combine with `pgdorm.testing.discover_queries("myapp.queries")` to import a package recursively and statically inspect every module-level `PreparedQuery`, `Executable`, and zero-argument query builder in CI.
 - **100%-saturation probe fast path (`--pgdorm-sql-cov-exact-counts`)**: Once every branch of a `ShapeHash` has been proven hit in the current session, `pgdorm` skips redundant shadow probes on subsequent executions of that query automatically — cutting test-suite overhead sharply on hot loops while preserving 100% branch soundness. Pass `--pgdorm-sql-cov-exact-counts` (or `sql_coverage(SqlCoverageConfig(exact_counts=True))`) whenever you need exact per-branch hit counts beyond saturation.
 - **Fail-closed probe assertions**: `assert_sql_cov(report, fail_under=100.0)` fails on both unacknowledged unprobeable queries and probe errors (`allow_probe_errors=False` by default), and `--pgdorm-sql-cov-fail-on-stale-ack` catches obsolete `.allow_unprobeable(...)` waivers once a query becomes probeable.
 

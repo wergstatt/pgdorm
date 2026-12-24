@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-import pgdorm as pg
+import pgdorm as pgd
 from schema import ACT1_TABLES, DATABASE_URL, Guest, Species
 
 SCHEMA = "ex_web_api_and_telemetry"
@@ -24,17 +24,17 @@ class PatchGuestOut(BaseModel):
     dirty_fields: list[str]
 
 
-def get_pool(request: Request) -> pg.Pool:
+def get_pool(request: Request) -> pgd.Pool:
     # Extract the lifespan-managed pgdorm Pool from FastAPI application state.
     pool = request.app.state.pool
-    assert isinstance(pool, pg.Pool)
+    assert isinstance(pool, pgd.Pool)
     return pool
 
 
-type PoolDep = Annotated[pg.Pool, Depends(get_pool)]
+type PoolDep = Annotated[pgd.Pool, Depends(get_pool)]
 
 
-def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI:
+def build_app(dsn: str | None = None, *, pool: pgd.Pool | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         if pool is not None:
@@ -42,7 +42,9 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
             yield
             return
         assert dsn is not None
-        managed = await pg.Pool.connect(dsn, config=pg.PoolConfig(application_name="dorm-desk-api"))
+        managed = await pgd.Pool.connect(
+            dsn, config=pgd.PoolConfig(application_name="dorm-desk-api")
+        )
         app.state.pool = managed
         try:
             yield
@@ -51,30 +53,30 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
 
     app = FastAPI(title="The Elephant Dormitory Desk API", lifespan=lifespan)
 
-    @app.exception_handler(pg.NoResultError)
-    async def handle_not_found(_request: Request, exc: pg.NoResultError) -> JSONResponse:
+    @app.exception_handler(pgd.NoResultError)
+    async def handle_not_found(_request: Request, exc: pgd.NoResultError) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": str(exc)})
 
-    @app.exception_handler(pg.UniqueViolationError)
-    async def handle_conflict(_request: Request, exc: pg.UniqueViolationError) -> JSONResponse:
+    @app.exception_handler(pgd.UniqueViolationError)
+    async def handle_conflict(_request: Request, exc: pgd.UniqueViolationError) -> JSONResponse:
         return JSONResponse(
             status_code=409,
             content={"detail": f"conflict on {exc.constraint_name or 'unique constraint'}"},
         )
 
     @app.post("/guests")
-    async def create_guest(body: pg.Create[Guest], db: PoolDep) -> Guest:
+    async def create_guest(body: pgd.Create[Guest], db: PoolDep) -> Guest:
         return await db.insert(body, tag="api.create_guest")
 
     @app.get("/guests/by-badge/{public_id}")
     async def get_guest_by_badge(public_id: UUID, db: PoolDep) -> Guest:
         guest = await db.get(Guest.public_id, public_id)
         if guest is None:
-            raise pg.NoResultError(f"Guest badge {public_id} not found")
+            raise pgd.NoResultError(f"Guest badge {public_id} not found")
         return guest
 
     @app.patch("/guests/{guest_id}")
-    async def patch_guest(guest_id: int, body: pg.Patch[Guest], db: PoolDep) -> PatchGuestOut:
+    async def patch_guest(guest_id: int, body: pgd.Patch[Guest], db: PoolDep) -> PatchGuestOut:
         updated = await db.update(guest_id, body, tag="api.patch_guest")
         return PatchGuestOut(
             full_name=updated.full_name,
@@ -86,14 +88,14 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
     async def list_guests_raw(db: PoolDep) -> Response:
         # Encodes PG binary wire rows straight to UTF-8 JSON bytes in Rust (zero Python hydration).
         payload = await db.json(
-            pg.select(Guest).order_by(Guest.guest_id.asc()).tag("api.list_guests_raw")
+            pgd.select(Guest).order_by(Guest.guest_id.asc()).tag("api.list_guests_raw")
         )
         return Response(content=payload, media_type="application/json")
 
     return app
 
 
-async def exercise_desk_api(pool: pg.Pool) -> None:
+async def exercise_desk_api(pool: pgd.Pool) -> None:
     app = build_app(pool=pool)
     transport = httpx.ASGITransport(app=app)
     before = pool.stats()
@@ -186,9 +188,9 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
     # => pool telemetry: +7 queries executed, open_conns=1
 
 
-async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
+async def preflight_doctor_and_n_plus_one(pool: pgd.Pool) -> None:
     # 1. Pre-flight check: verify PG engine baseline, protocol, and rolled-back write probes.
-    report = await pg.doctor(pool, write_probe=True)
+    report = await pgd.doctor(pool, write_probe=True)
     assert report.ok
     print(f"doctor pre-flight: ok={report.ok} ({len(report.checks)} checks passed)")
     # => doctor pre-flight: ok=True (14 checks passed)
@@ -196,27 +198,27 @@ async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
     # 2. Catch an accidental N+1 query loop before launch with trace().n_plus_1_patterns().
     async with pool.trace() as tr:
         for _ in range(3):
-            await pool.all(pg.select(Guest).where(Guest.email == "raja@savanna.org"))
+            await pool.all(pgd.select(Guest).where(Guest.email == "raja@savanna.org"))
     patterns = tr.n_plus_1_patterns(threshold=3)
     assert len(patterns) == 1
     print(f"N+1 detector flagged: {patterns[0].count}x same SQL shape")
     # => N+1 detector flagged: 3x same SQL shape
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await exercise_desk_api(pool)
     await preflight_doctor_and_n_plus_one(pool)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(
+    pool = await pgd.Pool.connect(
         DATABASE_URL,
         search_path=SCHEMA,
-        config=pg.PoolConfig(application_name="dorm-desk-api"),
+        config=pgd.PoolConfig(application_name="dorm-desk-api"),
     )
     try:
         await pool.drop_schema(SCHEMA, cascade=True)

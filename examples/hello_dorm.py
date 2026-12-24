@@ -4,16 +4,16 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, LoyaltyTier, Species
 
 SCHEMA = "ex_hello_dorm"
 
 
-async def open_dormitory(pool: pg.Pool) -> Dormitory:
+async def open_dormitory(pool: pgd.Pool) -> Dormitory:
     # Insert the flagship Lisbon dormitory and hydrate the created row via RETURNING.
     dorm = await pool.one(
-        pg.insert(Dormitory)
+        pgd.insert(Dormitory)
         .values(
             Dormitory(
                 code="LIS",
@@ -32,10 +32,10 @@ async def open_dormitory(pool: pg.Pool) -> Dormitory:
     return dorm
 
 
-async def check_in(pool: pg.Pool) -> Guest:
+async def check_in(pool: pgd.Pool) -> Guest:
     # Check in a savanna elephant guest; PostgreSQL populates defaults and VIRTUAL full_name.
     jumbo = await pool.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(
             Guest(
                 email="jumbo@savanna.org",
@@ -55,21 +55,21 @@ async def check_in(pool: pg.Pool) -> Guest:
     return jumbo
 
 
-async def look_up(pool: pg.Pool, guest_id: int) -> None:
+async def look_up(pool: pgd.Pool, guest_id: int) -> None:
     # Pipeline two guest lookups (one hit, one miss) in a single round trip.
     async with pool.pipeline() as pipe:
-        h_found = pipe.add(pg.select(Guest).where(Guest.guest_id == guest_id))
-        h_missing = pipe.add(pg.select(Guest).where(Guest.email == "ghost@tundra.org"))
+        h_found = pipe.add(pgd.select(Guest).where(Guest.guest_id == guest_id))
+        h_missing = pipe.add(pgd.select(Guest).where(Guest.email == "ghost@tundra.org"))
     found = h_found.one()
     missing = next(iter(h_missing.all()), None)
     print(f"lookup: found={found.first_name}, missing={missing}")
     # => lookup: found=Jumbo, missing=None
 
 
-async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
+async def upgrade_and_check_out(pool: pgd.Pool, guest_id: int) -> None:
     # Upgrade loyalty tier and peanut points with RETURNING, then delete the checked-out guest.
     upgraded = await pool.one(
-        pg.update(Guest)
+        pgd.update(Guest)
         .set(loyalty_tier_type_id=LoyaltyTier.SILVER, peanut_points=500)
         .where(Guest.guest_id == guest_id)
         .returning(Guest)
@@ -80,16 +80,16 @@ async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
     )
     # => upgraded Jumbo Kalahari: SILVER, 500 pts
 
-    deleted = await pool.execute(pg.delete(Guest).where(Guest.guest_id == guest_id))
+    deleted = await pool.execute(pgd.delete(Guest).where(Guest.guest_id == guest_id))
     print(f"checked out {deleted} guest")
     # => checked out 1 guest
 
 
-async def setup(pool: pg.Pool) -> None:
+async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
 
 
-async def run(pool: pg.Pool) -> None:
+async def run(pool: pgd.Pool) -> None:
     await open_dormitory(pool)
     jumbo = await check_in(pool)
     await look_up(pool, jumbo.guest_id)
@@ -97,7 +97,7 @@ async def run(pool: pg.Pool) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

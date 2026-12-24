@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 from pgdorm.testing import PgContainerInfo, TestDB
 
 STARTER_DIR = Path(__file__).resolve().parents[3] / "starter"
@@ -28,7 +28,7 @@ async def test_starter_project_cli_end_to_end(
 
     migs_dir = work / "dorm" / "migrations"
     assert (
-        await pgm.run_cli(
+        await pgdm.run_cli(
             [
                 "migration",
                 "render",
@@ -54,15 +54,15 @@ async def test_starter_project_cli_end_to_end(
     import importlib
 
     db_mod = importlib.import_module("dorm.db")
-    app: pgm.MigrationApp = db_mod.APP
+    app: pgdm.MigrationApp = db_mod.APP
     assert len(app.migrations) == 1
-    await pgm.upgrade_schema(pg_db, app.migrations, schema=pg_db.schema, tables=app.tables)
-    report = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=app.tables)
+    await pgdm.upgrade_schema(pg_db, app.migrations, schema=pg_db.schema, tables=app.tables)
+    report = await pgdm.check_drift(pg_db, schema=pg_db.schema, tables=app.tables)
     assert report.in_sync
 
     # Live render with an unmatched --rename flag fails fast instead of silently dropping typos.
     with pytest.raises(ValueError, match=r"matched no Drop/Add pair.*guest\.phone=contact_phone"):
-        await pgm.run_cli(
+        await pgdm.run_cli(
             [
                 "migration",
                 "render",
@@ -80,14 +80,14 @@ async def test_starter_project_cli_end_to_end(
         )
 
     # Live render with a matching --rename flag rewrites Drop+Add into RenameColumn cleanly.
-    await pgm.apply_ddl(
+    await pgdm.apply_ddl(
         pg_db,
-        pgm.RenameColumn(table="region", old_name="name", new_name="legacy_name"),
+        pgdm.RenameColumn(table="region", old_name="name", new_name="legacy_name"),
         schema=pg_db.schema,
     )
     capsys.readouterr()
     assert (
-        await pgm.run_cli(
+        await pgdm.run_cli(
             [
                 "migration",
                 "render",
@@ -106,6 +106,6 @@ async def test_starter_project_cli_end_to_end(
         == 0
     )
     rendered_rename = capsys.readouterr().out
-    assert "pgm.RenameColumn(" in rendered_rename
+    assert "pgdm.RenameColumn(" in rendered_rename
     assert 'old_name="legacy_name"' in rendered_rename
     assert 'new_name="name"' in rendered_rename

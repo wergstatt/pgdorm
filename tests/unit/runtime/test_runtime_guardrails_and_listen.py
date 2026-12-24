@@ -13,7 +13,7 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import IsolationLevel, PoolMode
 from pgdorm.model import Extension
 from pgdorm.runtime import DualPool, Notification, ReadPool, RetryPolicy, TxOptions
@@ -59,7 +59,7 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
     async def _hook(conn: object) -> None:
         _ = conn
 
-    cfg_default = pg.PoolConfig()
+    cfg_default = pgd.PoolConfig()
     assert cfg_default.acquire_timeout == 30.0
     assert cfg_default.prepare_threshold == 1
     assert cfg_default.stmt_cache_capacity == 256
@@ -67,34 +67,34 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
     with pytest.raises(FrozenInstanceError):
         cfg_default.prepare_threshold = 2  # ty: ignore[invalid-assignment]
 
-    connect_params = list(inspect.signature(pg.Pool.connect).parameters.values())
+    connect_params = list(inspect.signature(pgd.Pool.connect).parameters.values())
     assert len(connect_params) == 7
     assert "config" in {p.name for p in connect_params}
 
     for bad_max in (0, -1, True, False):
         with pytest.raises(ValueError, match="max_size must be >= 1"):
-            await pg.Pool.connect(dsn, max_size=bad_max)
+            await pgd.Pool.connect(dsn, max_size=bad_max)
 
     for bad_thresh in (0, -3, True, False):
         with pytest.raises(ValueError, match="prepare_threshold must be >= 1"):
-            pg.PoolConfig(prepare_threshold=bad_thresh)
+            pgd.PoolConfig(prepare_threshold=bad_thresh)
 
     for bad_cap in (0, -5, True, False):
         with pytest.raises(ValueError, match="stmt_cache_capacity must be >= 1"):
-            pg.PoolConfig(stmt_cache_capacity=bad_cap)
+            pgd.PoolConfig(stmt_cache_capacity=bad_cap)
     with pytest.raises(ValueError, match="stmt_cache_capacity must be <= 4096"):
-        pg.PoolConfig(stmt_cache_capacity=4097)
-    assert pg.PoolConfig(stmt_cache_capacity=1).stmt_cache_capacity == 1
-    assert pg.PoolConfig(stmt_cache_capacity=4096).stmt_cache_capacity == 4096
+        pgd.PoolConfig(stmt_cache_capacity=4097)
+    assert pgd.PoolConfig(stmt_cache_capacity=1).stmt_cache_capacity == 1
+    assert pgd.PoolConfig(stmt_cache_capacity=4096).stmt_cache_capacity == 4096
 
     for bad_int in (0, -1, True, False):
         with pytest.raises(ValueError, match="max_queries must be >= 1"):
-            pg.PoolConfig(max_queries=bad_int)
+            pgd.PoolConfig(max_queries=bad_int)
 
     for bad_wait in (-1, True, False):
         with pytest.raises(ValueError, match="max_waiting must be >= 0"):
-            pg.PoolConfig(max_waiting=bad_wait)
-    assert pg.PoolConfig(max_waiting=0).max_waiting == 0
+            pgd.PoolConfig(max_waiting=bad_wait)
+    assert pgd.PoolConfig(max_waiting=0).max_waiting == 0
 
     for field_name in ("acquire_timeout", "max_lifetime", "idle_timeout"):
         for bad_val in (
@@ -107,12 +107,12 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
             timedelta(seconds=-1),
         ):
             with pytest.raises(ValueError, match=f"{field_name} must be a finite duration > 0"):
-                pg.PoolConfig(**{field_name: bad_val})  # ty: ignore[invalid-argument-type]
+                pgd.PoolConfig(**{field_name: bad_val})  # ty: ignore[invalid-argument-type]
         for bad_type in (True, False, "5s"):
             with pytest.raises(TypeError, match=f"{field_name} must be float seconds or timedelta"):
-                pg.PoolConfig(**{field_name: bad_type})  # ty: ignore[invalid-argument-type]
+                pgd.PoolConfig(**{field_name: bad_type})  # ty: ignore[invalid-argument-type]
 
-    valid_cfg = pg.PoolConfig(
+    valid_cfg = pgd.PoolConfig(
         acquire_timeout=timedelta(seconds=5),
         max_lifetime=timedelta(minutes=1),
         idle_timeout=15.0,
@@ -129,16 +129,16 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
     assert cfg_default.oauth_token is None
 
     with pytest.raises(TypeError, match="oauth_token must be a str"):
-        await pg.Pool.connect(
+        await pgd.Pool.connect(
             dsn,
-            config=pg.PoolConfig(oauth_token=123),  # ty: ignore[invalid-argument-type]
+            config=pgd.PoolConfig(oauth_token=123),  # ty: ignore[invalid-argument-type]
         )
 
     with pytest.raises(ValueError, match="after_connect is incompatible with pool_mode"):
-        await pg.Pool.connect(
+        await pgd.Pool.connect(
             dsn,
             pool_mode=PoolMode.TRANSACTION,
-            config=pg.PoolConfig(after_connect=_hook),
+            config=pgd.PoolConfig(after_connect=_hook),
         )
 
 
@@ -149,7 +149,7 @@ async def test_pool_direct_construction_dual_pool_and_retry_policy_guardrails() 
         TypeError,
         match=r"Use `await pg\.Pool\.connect\(dsn\)` to open a Pool instead of calling Pool\(dsn\)",
     ):
-        pg.Pool(dsn)  # ty: ignore[invalid-argument-type]
+        pgd.Pool(dsn)  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(
         TypeError,
@@ -161,7 +161,7 @@ async def test_pool_direct_construction_dual_pool_and_retry_policy_guardrails() 
         ReadPool(dsn)  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError, match=r"Pool\(\) cannot be constructed directly from NoneType"):
-        pg.Pool(None)  # ty: ignore[invalid-argument-type]
+        pgd.Pool(None)  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError, match=r"ReadPool\(\) cannot be constructed directly from int"):
         ReadPool(123)  # ty: ignore[invalid-argument-type]
@@ -191,7 +191,7 @@ async def test_pool_direct_construction_dual_pool_and_retry_policy_guardrails() 
     with pytest.raises(TypeError, match="base_delay must be float seconds or timedelta"):
         RetryPolicy(base_delay="50ms")  # ty: ignore[invalid-argument-type]
 
-    stub_pool = pg.Pool.__new__(pg.Pool)
+    stub_pool = pgd.Pool.__new__(pgd.Pool)
     with pytest.raises(TypeError, match="retry must be a RetryPolicy instance"):
         await stub_pool.retry_transaction(
             lambda _tx: _noop_coro(),
@@ -215,12 +215,12 @@ def test_registry_extension_extraction_and_merging() -> None:
     ext_other = Extension("btree_gist", schema="alt_ext")
     ext_trgm = Extension("pg_trgm", schema="ext")
 
-    reg_a = pg.Registry(Region, extensions=(ext_custom,))
-    reg_b = pg.Registry(Region, extensions=(ext_custom, ext_trgm)).freeze()
+    reg_a = pgd.Registry(Region, extensions=(ext_custom,))
+    reg_b = pgd.Registry(Region, extensions=(ext_custom, ext_trgm)).freeze()
     assert extract((Region, reg_a, reg_b)) == (ext_custom, ext_trgm)
 
-    reg_conflict = pg.Registry(Region, extensions=(ext_other,))
-    with pytest.raises(pg.SchemaLintError, match="Conflicting pg\\.Extension definitions"):
+    reg_conflict = pgd.Registry(Region, extensions=(ext_other,))
+    with pytest.raises(pgd.SchemaLintError, match="Conflicting pg\\.Extension definitions"):
         extract((reg_a, reg_conflict))
 
     # Explicit custom schema overrides default auto-detected spec, and vice versa.
@@ -228,7 +228,7 @@ def test_registry_extension_extraction_and_merging() -> None:
     assert merge((ext_custom,), (ext_default,)) == (ext_custom,)
     assert merge((ext_default,), (ext_custom,)) == (ext_custom,)
     assert merge((), (ext_default, ext_trgm)) == (ext_default, ext_trgm)
-    with pytest.raises(pg.SchemaLintError, match="Conflicting pg\\.Extension definitions"):
+    with pytest.raises(pgd.SchemaLintError, match="Conflicting pg\\.Extension definitions"):
         merge((ext_custom,), (ext_other,))
 
 
@@ -330,7 +330,7 @@ def test_trace_module_is_lazily_imported_on_startup() -> None:
     import pgdorm.runtime as pg_runtime
 
     assert pg_runtime.StageOptions is pg_query.StageOptions
-    assert inspect.signature(pg.Pool.exists) == inspect.signature(pg.DualPool.exists)
+    assert inspect.signature(pgd.Pool.exists) == inspect.signature(pgd.DualPool.exists)
     for method in (
         "get",
         "one_or_none",
@@ -343,11 +343,11 @@ def test_trace_module_is_lazily_imported_on_startup() -> None:
     ):
         pool_params = [
             (p.name, p.kind, p.default)
-            for p in inspect.signature(getattr(pg.Pool, method)).parameters.values()
+            for p in inspect.signature(getattr(pgd.Pool, method)).parameters.values()
         ]
         dual_params = [
             (p.name, p.kind, p.default)
-            for p in inspect.signature(getattr(pg.DualPool, method)).parameters.values()
+            for p in inspect.signature(getattr(pgd.DualPool, method)).parameters.values()
         ]
         assert pool_params == dual_params, f"signature mismatch on {method}"
 
@@ -384,13 +384,13 @@ def test_local_settings_normalization_for_typed_settings_and_strings() -> None:
 
     tx_mod = importlib.import_module("pgdorm.runtime._exec._tx_settings")
     normalize = tx_mod._normalize_local_settings
-    dorm_id = pg.setting("app.dormitory_id", int)
-    role_name = pg.setting("app.role", str)
-    flag = pg.setting("app.strict", bool)
-    uid_setting = pg.setting("app.trace_id", UUID)
-    budget = pg.setting("app.budget", Decimal)
-    task_kind = pg.setting("app.task_kind", TaskKindType)
-    uid = pg.new_uuidv7()
+    dorm_id = pgd.setting("app.dormitory_id", int)
+    role_name = pgd.setting("app.role", str)
+    flag = pgd.setting("app.strict", bool)
+    uid_setting = pgd.setting("app.trace_id", UUID)
+    budget = pgd.setting("app.budget", Decimal)
+    task_kind = pgd.setting("app.task_kind", TaskKindType)
+    uid = pgd.new_uuidv7()
 
     assert normalize(None) is None
     assert normalize({}) is None
@@ -442,7 +442,7 @@ def test_notify_payload_encoding_and_size_limit() -> None:
     with pytest.raises(TypeError, match="str, dataclass instance, or Pydantic model"):
         encode(_BookingEventDc)
 
-    uid = pg.new_uuidv7()
+    uid = pgd.new_uuidv7()
     dc_ev = _BookingEventDc(
         event_id=uid,
         kind=_EventKind.CREATED,
@@ -476,7 +476,7 @@ def test_payload_decoders_dataclass_pydantic_and_zero_pydantic_cold_start() -> N
     assert build_decoder(None)("raw") == "raw"
     assert build_decoder(str)("raw") == "raw"
 
-    uid = pg.new_uuidv7()
+    uid = pgd.new_uuidv7()
     dc_ev = _BookingEventDc(
         event_id=uid,
         kind=_EventKind.CREATED,
@@ -556,13 +556,13 @@ def test_typed_channel_and_discriminated_union_validation() -> None:
     # Channel name validation: empty, non-str, NUL byte, >63 UTF-8 bytes
     for bad_name in ("", 123, "bad\x00name", "a" * 64, "🐘" * 16):
         with pytest.raises(ValueError, match="Channel name"):
-            pg.Channel(bad_name)  # ty: ignore[invalid-argument-type]
+            pgd.Channel(bad_name)  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError, match="Channel payload_type"):
-        pg.Channel("bad_schema", int)
+        pgd.Channel("bad_schema", int)
 
-    raw_ch = pg.Channel("raw_events")
-    assert raw_ch == pg.Channel("raw_events", str)
+    raw_ch = pgd.Channel("raw_events")
+    assert raw_ch == pgd.Channel("raw_events", str)
     assert raw_ch != "raw_events"
     assert "raw_events" in repr(raw_ch)
     with pytest.raises(AttributeError, match="immutable"):
@@ -574,7 +574,7 @@ def test_typed_channel_and_discriminated_union_validation() -> None:
         listen_mod.resolve_notify(raw_ch, 123)
 
     # Dataclass channel validates instance type and never imports pydantic
-    dc_ch = pg.Channel("meta_ch", _NestedMeta)
+    dc_ch = pgd.Channel("meta_ch", _NestedMeta)
     assert listen_mod.resolve_notify(dc_ch, _NestedMeta(region="PT"))[0] == "meta_ch"
     assert dc_ch.build_decoder()('{"region": "PT"}') == _NestedMeta(region="PT")
     with pytest.raises(TypeError, match="expects _NestedMeta payload"):
@@ -585,7 +585,7 @@ def test_typed_channel_and_discriminated_union_validation() -> None:
     assert listen_mod.build_payload_decoder(ann_dc)('{"region": "DE"}') == _NestedMeta(region="DE")
 
     # Discriminated union PEP 695 alias works in both Channel and listen(into=...)
-    ev_ch = pg.Channel[_GuestEvent]("guest_events", _GuestEvent)
+    ev_ch = pgd.Channel[_GuestEvent]("guest_events", _GuestEvent)
     ev1 = _Created(guest_id=7)
     ev2 = _Deleted(guest_id=9)
     ch_name, wire1 = listen_mod.resolve_notify(ev_ch, ev1)
@@ -624,7 +624,7 @@ async def test_listener_accepts_channel_objects() -> None:
         async def unlisten(self, channel: str) -> None:
             calls.append(("unlisten", channel))
 
-    ch = pg.Channel("events_ch")
+    ch = pgd.Channel("events_ch")
     listener: pg_runtime.Listener[str] = pg_runtime.Listener(
         _FakeRustListener(),  # ty: ignore[invalid-argument-type]
         decoder=lambda s: s,
@@ -662,10 +662,10 @@ async def test_listener_recv_clamps_sub_ms_timeout_and_runtime_exports_versions(
     assert await listener.recv(timeout=timedelta(milliseconds=25)) is None
     assert seen_ms == [None, 0, 0, 1, 1, 25]
 
-    assert pg_runtime.engine_version() == pg.__version__
+    assert pg_runtime.engine_version() == pgd.__version__
     assert pg_runtime.min_postgres_version() >= 180_000
-    assert not hasattr(pg, "engine_version")
-    assert not hasattr(pg, "min_postgres_version")
+    assert not hasattr(pgd, "engine_version")
+    assert not hasattr(pgd, "min_postgres_version")
 
 
 async def test_copy_in_temp_drop_rejected_outside_transaction_and_scoped_retry_validation() -> None:
@@ -674,7 +674,7 @@ async def test_copy_in_temp_drop_rejected_outside_transaction_and_scoped_retry_v
     from tests.test_support.dorm import Guest, StageGuestFeed
 
     write_mod.reject_temp_drop_copy_outside_tx(Guest)
-    with pytest.raises(pg.QueryBuildError, match=r"temp=OnCommit\.DROP.*pool\.transaction"):
+    with pytest.raises(pgd.QueryBuildError, match=r"temp=OnCommit\.DROP.*pool\.transaction"):
         write_mod.reject_temp_drop_copy_outside_tx(StageGuestFeed)
 
     ext_mod = importlib.import_module("pgdorm.runtime._exec._extensions")

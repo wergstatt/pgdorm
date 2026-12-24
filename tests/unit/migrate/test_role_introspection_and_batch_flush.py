@@ -5,8 +5,8 @@ from collections.abc import Sequence
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.migrate._catalog import MigrationStep, QueryAction
 
 pytestmark = pytest.mark.unit
@@ -33,9 +33,9 @@ class _RecordingRustTx:
 
 def _make_stub_tx(
     responses: Sequence[list[tuple[object, ...]]] | None = None,
-) -> tuple[pg.Transaction, _RecordingRustTx]:
+) -> tuple[pgd.Transaction, _RecordingRustTx]:
     recorder = _RecordingRustTx(responses)
-    tx = pg.Transaction(recorder)  # ty: ignore[invalid-argument-type]
+    tx = pgd.Transaction(recorder)  # ty: ignore[invalid-argument-type]
     return tx, recorder
 
 
@@ -91,9 +91,9 @@ async def test_flush_batch_skips_empty_batch_and_executes_nonempty_batch() -> No
 
     tx, recorder = _make_stub_tx()
     action = (
-        pgm.compile_plan(
+        pgdm.compile_plan(
             (
-                pgm.SyncTypeTable(
+                pgdm.SyncTypeTable(
                     table="status_type",
                     pk_column="status_type_id",
                     pk_pg_type="integer",
@@ -123,7 +123,7 @@ async def test_flush_batch_skips_empty_batch_and_executes_nonempty_batch() -> No
     assert pending_owners == []
 
 
-class _FakePgError(pg.PostgresError):
+class _FakePgError(pgd.PostgresError):
     def __init__(
         self,
         sqlstate: str,
@@ -151,7 +151,7 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
     batch_mod = importlib.import_module("pgdorm.migrate._exec._batch")
     is_dup = batch_mod.is_duplicate_role_error
     run_role = batch_mod.run_idempotent_create_role
-    ddl = pg._pgdorm.RustCompiledDdl.create_role("concurrent_worker_role")
+    ddl = pgd._pgdorm.RustCompiledDdl.create_role("concurrent_worker_role")
 
     assert is_dup(_FakePgError("42710", 'role "x" already exists')) is True
     assert (
@@ -193,5 +193,5 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
     assert ok_pool.calls == 1
 
     bad_pool = _RaisingRolePool(_FakePgError("23505", "dup", constraint_name="some_other_idx"))
-    with pytest.raises(pg.PostgresError):
+    with pytest.raises(pgd.PostgresError):
         await run_role(bad_pool, ddl)  # ty: ignore[invalid-argument-type]

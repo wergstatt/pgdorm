@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.query import lateral, prepare
 from pgdorm.query._internal import extract_not_null_cols, table_not_null_cols, table_range_cols
 from pgdorm.runtime import SqlCoverageRecorder, inspect_coverage
@@ -30,17 +30,17 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     assert "phone" not in guest_cols  # nullable column excluded
 
     # StageGuestFeed is temp=True (schema=None)
-    stage_map = dict(extract_not_null_cols(pg.select(StageGuestFeed)))
+    stage_map = dict(extract_not_null_cols(pgd.select(StageGuestFeed)))
     assert "stage_guest_feed" in stage_map
 
     # Aliased select + join + semi_join + subqueries in WHERE
     r_alias = Room.alias("r")
-    sub_guest = pg.select(Guest).where(Guest.guest_id == Booking.primary_guest_id)
+    sub_guest = pgd.select(Guest).where(Guest.guest_id == Booking.primary_guest_id)
     sel = (
-        pg.select(r_alias)
+        pgd.select(r_alias)
         .join(Dormitory, on=(r_alias.dormitory_id == Dormitory.dormitory_id))
         .semi_join(Booking, on=(Booking.dormitory_id == r_alias.dormitory_id))
-        .where(pg.exists(sub_guest))
+        .where(pgd.exists(sub_guest))
     )
     sel_map = dict(extract_not_null_cols(sel))
     assert "r" in sel_map
@@ -51,37 +51,37 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     assert "guest" in sel_map
 
     # CTE (including shared & recursive) + WithQuery + WriteWithQuery
-    base_cte = pg.cte("active_rooms", pg.select(Room).where(Room.max_guests > 0))
-    cte_union = pg.union(pg.select(base_cte), pg.select(base_cte))
+    base_cte = pgd.cte("active_rooms", pgd.select(Room).where(Room.max_guests > 0))
+    cte_union = pgd.union(pgd.select(base_cte), pgd.select(base_cte))
     assert "room" in dict(extract_not_null_cols(cte_union))
 
-    rec_cte = pg.recursive_cte(
+    rec_cte = pgd.recursive_cte(
         "region_tree",
-        pg.select(Region),
-        lambda r: pg.select(Region).join_cte(r, Region.region_id, r[Region.region_id]),
+        pgd.select(Region),
+        lambda r: pgd.select(Region).join_cte(r, Region.region_id, r[Region.region_id]),
     )
-    wq = pg.with_(rec_cte, query=pg.select(rec_cte))
+    wq = pgd.with_(rec_cte, query=pgd.select(rec_cte))
     assert "region" in dict(extract_not_null_cols(wq))
 
-    wcte = pg.cte("del_rooms", pg.delete(Room).where(Room.room_id == 1).returning(Room.room_id))
-    wwq = pg.with_(wcte, query=pg.select(wcte))
+    wcte = pgd.cte("del_rooms", pgd.delete(Room).where(Room.room_id == 1).returning(Room.room_id))
+    wwq = pgd.with_(wcte, query=pgd.select(wcte))
     assert "room" in dict(extract_not_null_cols(wwq))
 
     # Lateral subquery + asof_join + knn_join
     lat_sub = lateral(
-        pg.select(Booking).where(Booking.dormitory_id == Room.dormitory_id), alias="b"
+        pgd.select(Booking).where(Booking.dormitory_id == Room.dormitory_id), alias="b"
     )
-    lat_q = pg.select(Room).join_lateral(lat_sub)
+    lat_q = pgd.select(Room).join_lateral(lat_sub)
     assert {"room", "booking"} <= set(dict(extract_not_null_cols(lat_q)))
 
-    asof_q = pg.select(Booking).asof_join(
+    asof_q = pgd.select(Booking).asof_join(
         DoorEvent,
         on_at=(Booking.created_at, DoorEvent.scanned_at),
         by=(Booking.dormitory_id, DoorEvent.dormitory_id),
     )
     assert {"booking", "door_event"} <= set(dict(extract_not_null_cols(asof_q)))
 
-    knn_q = pg.select(Booking).knn_join(
+    knn_q = pgd.select(Booking).knn_join(
         DoorEvent,
         on_at=(Booking.created_at, DoorEvent.scanned_at),
         by=(Booking.dormitory_id, DoorEvent.dormitory_id),
@@ -90,14 +90,14 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     assert {"booking", "door_event"} <= set(dict(extract_not_null_cols(knn_q)))
 
     # DML statements: Insert, InsertMany, InsertFromSelect, Update, Delete, Merge
-    ins = pg.insert(Region).values(Region(code="eu", name="Europe")).returning(Region)
+    ins = pgd.insert(Region).values(Region(code="eu", name="Europe")).returning(Region)
     assert "region" in dict(extract_not_null_cols(ins))
 
-    ins_many = pg.insert_many(Region, [Region(code="eu", name="Europe")])
+    ins_many = pgd.insert_many(Region, [Region(code="eu", name="Europe")])
     assert "region" in dict(extract_not_null_cols(ins_many))
 
-    ins_sel = pg.insert(StageGuestFeed).from_select(
-        pg.select(Guest).columns(
+    ins_sel = pgd.insert(StageGuestFeed).from_select(
+        pgd.select(Guest).columns(
             Guest.email, Guest.first_name, Guest.last_name, Guest.species_type_id
         ),
         columns=(
@@ -109,25 +109,25 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     )
     assert {"stage_guest_feed", "guest"} <= set(dict(extract_not_null_cols(ins_sel)))
 
-    upd_tbl = pg.update(Room).from_(Dormitory).set(max_guests=2).where(Room.room_id == 1)
+    upd_tbl = pgd.update(Room).from_(Dormitory).set(max_guests=2).where(Room.room_id == 1)
     assert {"room", "dormitory"} <= set(dict(extract_not_null_cols(upd_tbl)))
 
-    upd_cte = pg.update(Room).from_(base_cte).set(max_guests=2).where(Room.room_id == 1)
+    upd_cte = pgd.update(Room).from_(base_cte).set(max_guests=2).where(Room.room_id == 1)
     assert "room" in dict(extract_not_null_cols(upd_cte))
 
-    del_tbl = pg.delete(Task).using(Room).where(Task.room_id == Room.room_id)
+    del_tbl = pgd.delete(Task).using(Room).where(Task.room_id == Room.room_id)
     assert {"task", "room"} <= set(dict(extract_not_null_cols(del_tbl)))
 
-    del_wcte = pg.delete(Task).using(wcte).where(Task.room_id == wcte[Room.room_id])
+    del_wcte = pgd.delete(Task).using(wcte).where(Task.room_id == wcte[Room.room_id])
     assert "task" in dict(extract_not_null_cols(del_wcte))
 
-    m_none = pg.merge(Guest)
+    m_none = pgd.merge(Guest)
     assert "guest" in dict(extract_not_null_cols(m_none))
 
-    m_tbl = pg.merge(Guest).using(StageGuestFeed)
+    m_tbl = pgd.merge(Guest).using(StageGuestFeed)
     assert {"guest", "stage_guest_feed"} <= set(dict(extract_not_null_cols(m_tbl)))
 
-    m_unnest = pg.merge(Guest).using_rows(
+    m_unnest = pgd.merge(Guest).using_rows(
         [
             StageGuestFeed(
                 email="dumbo@dorm.example",
@@ -139,17 +139,17 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     )
     assert {"guest", "stage_guest_feed"} <= set(dict(extract_not_null_cols(m_unnest)))
 
-    m_sel = pg.merge(Guest).using(pg.select(StageGuestFeed))
+    m_sel = pgd.merge(Guest).using(pgd.select(StageGuestFeed))
     assert {"guest", "stage_guest_feed"} <= set(dict(extract_not_null_cols(m_sel)))
 
     # PreparedQuery callsite & BoundQuery unwrapping
-    pq_fn = prepare(lambda min_g: pg.select(Room).where(Room.max_guests > min_g))
+    pq_fn = prepare(lambda min_g: pgd.select(Room).where(Room.max_guests > min_g))
     bound_fn = pq_fn.bind(2)
     assert bound_fn._cov_def_callsite is not None
     assert bound_fn._cov_def_callsite[0].endswith("test_sql_coverage_extraction.py")
     assert "room" in dict(extract_not_null_cols(bound_fn))
 
-    pq_stmt = prepare(pg.select(Room).where(Room.max_guests > pg.param("min_g", int)))
+    pq_stmt = prepare(pgd.select(Room).where(Room.max_guests > pgd.param("min_g", int)))
     assert pq_stmt.param_names == ("min_g",)
     assert "max_guests" in pq_stmt.sql
     bound_stmt = pq_stmt.bind(min_g=2)
@@ -159,7 +159,7 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     assert bound_stmt._cov_def_callsite[0].endswith("test_sql_coverage_extraction.py")
     assert "room" in dict(extract_not_null_cols(bound_stmt))
 
-    pq_dml = prepare(pg.delete(Task).where(Task.task_id == pg.param("tid", int)))
+    pq_dml = prepare(pgd.delete(Task).where(Task.task_id == pgd.param("tid", int)))
     bound_dml = pq_dml.bind(1)
     assert bound_dml._cov_def_callsite is not None
     with pytest.raises(TypeError, match="at most 1 positional"):
@@ -167,7 +167,7 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     with pytest.raises(TypeError, match="multiple values for parameter"):
         pq_dml.bind(1, tid=2)
     with pytest.raises(TypeError, match=r"does not support \*args or \*\*kwargs"):
-        prepare(lambda *_args: pg.select(Room))
+        prepare(lambda *_args: pgd.select(Room))
 
 
 def test_sql_cov_internal_edge_branches() -> None:
@@ -207,10 +207,10 @@ def test_sql_cov_internal_edge_branches() -> None:
     # prepare_query_probe returns (compiled, None) when no recorder is active
     from pgdorm.query._internal import compile_statement
 
-    compiled = compile_statement(pg.select(Region))
+    compiled = compile_statement(pgd.select(Region))
     probed, pending = importlib.import_module(
         "pgdorm.runtime._sql_cov._probe_runner"
-    ).prepare_query_probe(pg.select(Region), compiled)
+    ).prepare_query_probe(pgd.select(Region), compiled)
     assert probed is compiled
     assert pending is None
 
@@ -218,7 +218,7 @@ def test_sql_cov_internal_edge_branches() -> None:
     with rec_probe:
         _, pending_cap = importlib.import_module(
             "pgdorm.runtime._sql_cov._probe_runner"
-        ).prepare_query_probe(pg.select(Region), compiled)
+        ).prepare_query_probe(pgd.select(Region), compiled)
         assert pending_cap is not None
         rec_probe._record_probe(pending_cap, pending_cap.targets[0][1], [], None)
         rep_cap = rec_probe.report()
@@ -235,13 +235,13 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
     # 1. Update.from_(Table.alias) and Delete.using(Table.alias) include aliased NOT NULL columns.
     g_alias = Guest.alias("g2")
     upd_alias = (
-        pg.update(Booking)
+        pgd.update(Booking)
         .from_(g_alias)
         .set(reference_code="REF-1")
         .where((Booking.primary_guest_id == g_alias.guest_id) & (g_alias.email == "a@b.org"))
     )
     del_alias = (
-        pg.delete(Booking)
+        pgd.delete(Booking)
         .using(g_alias)
         .where((Booking.primary_guest_id == g_alias.guest_id) & (g_alias.email == "a@b.org"))
     )
@@ -253,10 +253,10 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
         assert all(b.outcome != "unknown" for b in cov.branches)
 
     # 3. Uncorrelated scalar subquery in SELECT columns() (including .alias on subquery & carrier).
-    sub_cnt = pg.select(Room).columns(pg.func("count", pg.lit(1))).where(Room.room_id > 2)
-    scalar_expr = pg.subquery(sub_cnt).alias("room_cnt")
-    carrier_expr = (pg.subquery(sub_cnt) + 1).alias("room_cnt_plus")
-    sel_sub = pg.select(Dormitory).columns(Dormitory.code, scalar_expr, carrier_expr)
+    sub_cnt = pgd.select(Room).columns(pgd.func("count", pgd.lit(1))).where(Room.room_id > 2)
+    scalar_expr = pgd.subquery(sub_cnt).alias("room_cnt")
+    carrier_expr = (pgd.subquery(sub_cnt) + 1).alias("room_cnt_plus")
+    sel_sub = pgd.select(Dormitory).columns(Dormitory.code, scalar_expr, carrier_expr)
     nn_sub = {tbl for tbl, _ in extract_not_null_cols(sel_sub)}
     assert {"dormitory", "room"}.issubset(nn_sub)
     cov_sub = inspect_coverage(sel_sub)
@@ -264,10 +264,12 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
     assert all(b.outcome != "unknown" for b in cov_sub.branches if "room_id" in b.sql_fragment)
 
     # Scalar subquery inside projection referencing a read CTE still hoists the CTE cleanly.
-    rcte = pg.cte("active_rooms", pg.select(Room).where(Room.room_id > 0))
-    sub_from_cte = pg.select(rcte).columns(pg.func("count", pg.lit(1)))
-    hoisted_sel = pg.select(Dormitory).columns(Dormitory.code, pg.subquery(sub_from_cte).alias("c"))
-    assert "WITH active_rooms AS" in pg.compile(hoisted_sel).sql
+    rcte = pgd.cte("active_rooms", pgd.select(Room).where(Room.room_id > 0))
+    sub_from_cte = pgd.select(rcte).columns(pgd.func("count", pgd.lit(1)))
+    hoisted_sel = pgd.select(Dormitory).columns(
+        Dormitory.code, pgd.subquery(sub_from_cte).alias("c")
+    )
+    assert "WITH active_rooms AS" in pgd.compile(hoisted_sel).sql
 
     # 3. get_pk_template returns the compiled Select statement with NOT NULL info.
     pk_col, pk_stmt, _ = get_pk_template(MudBath, None)

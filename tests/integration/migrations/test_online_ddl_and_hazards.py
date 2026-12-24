@@ -3,8 +3,8 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.model import auto_nn_ident
 from pgdorm.testing import TestDB, normalize_sql_for_docs
@@ -21,13 +21,13 @@ from tests.test_support.dorm import (
 async def test_pg18_online_not_null_and_separate_tx_boundary(
     pg_db: TestDB, pg_snapshot: Any
 ) -> None:
-    profile_v1 = pgm.TableSnapshot(
+    profile_v1 = pgdm.TableSnapshot(
         name="profile",
         columns=(
-            pgm.ColumnSnapshot(
+            pgdm.ColumnSnapshot(
                 name="profile_id", pg_type="bigint", primary_key=True, identity=True
             ),
-            pgm.ColumnSnapshot(name="bio", pg_type="text", nullable=True),
+            pgdm.ColumnSnapshot(name="bio", pg_type="text", nullable=True),
         ),
         primary_key_columns=("profile_id",),
     )
@@ -35,7 +35,7 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
         profile_v1,
         columns=(
             profile_v1.columns[0],
-            pgm.ColumnSnapshot(
+            pgdm.ColumnSnapshot(
                 name="bio",
                 pg_type="text",
                 nullable=False,
@@ -44,48 +44,50 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
             ),
         ),
     )
-    snap_v2 = pgm.SchemaSnapshot(schema=pg_db.schema, tables={"profile": profile_v2})
+    snap_v2 = pgdm.SchemaSnapshot(schema=pg_db.schema, tables={"profile": profile_v2})
 
-    m_init = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m_init = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="init_profile",
-        ops=(pgm.CreateTable(table=profile_v1),),
+        ops=(pgdm.CreateTable(table=profile_v1),),
     )
-    await pgm.upgrade_schema(pg_db, [m_init])
+    await pgdm.upgrade_schema(pg_db, [m_init])
 
-    live_v1 = await pgm.introspect_schema(pg_db, pg_db.schema)
-    diff_ops = pgm.diff_snapshots(live_v1, snap_v2)
-    plan = pgm.compile_plan(diff_ops, title="bio_not_null", schema=pg_db.schema)
+    live_v1 = await pgdm.introspect_schema(pg_db, pg_db.schema)
+    diff_ops = pgdm.diff_snapshots(live_v1, snap_v2)
+    plan = pgdm.compile_plan(diff_ops, title="bio_not_null", schema=pg_db.schema)
     assert len(plan.steps) == 2
     assert "ADD CONSTRAINT" in (plan.steps[0].sql or "")
     assert "NOT NULL" in (plan.steps[0].sql or "")
     assert "NOT VALID" in (plan.steps[0].sql or "")
-    assert plan.steps[0].lock_mode is pgm.LockMode.ACCESS_EXCLUSIVE
+    assert plan.steps[0].lock_mode is pgdm.LockMode.ACCESS_EXCLUSIVE
     assert "VALIDATE CONSTRAINT" in (plan.steps[1].sql or "")
     assert plan.steps[1].separate_tx is True
-    assert plan.steps[1].lock_mode is pgm.LockMode.SHARE_UPDATE_EXCLUSIVE
+    assert plan.steps[1].lock_mode is pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE
     assert [normalize_sql_for_docs(s.sql or "") for s in plan.steps] == pg_snapshot(
         name="pg18_online_not_null"
     )
 
-    m_nn = pgm.Migration(version=pgm.new_migration_version(), title="bio_not_null", ops=diff_ops)
-    await pgm.upgrade_schema(pg_db, [m_init, m_nn])
+    m_nn = pgdm.Migration(version=pgdm.new_migration_version(), title="bio_not_null", ops=diff_ops)
+    await pgdm.upgrade_schema(pg_db, [m_init, m_nn])
 
     # Verify PG 18 catalog via our read-only `PgConstraint` ORM model!
-    ns = await pg_db.one(pg.select(pgm.PgNamespace).where(pgm.PgNamespace.nspname == pg_db.schema))
+    ns = await pg_db.one(
+        pgd.select(pgdm.PgNamespace).where(pgdm.PgNamespace.nspname == pg_db.schema)
+    )
     nn = await pg_db.one(
-        pg.select(pgm_catalog.PgConstraint)
-        .join(pgm.PgClass)
+        pgd.select(pgm_catalog.PgConstraint)
+        .join(pgdm.PgClass)
         .where(
-            (pgm.PgClass.relnamespace == ns.oid)
-            & (pgm.PgClass.relname == "profile")
+            (pgdm.PgClass.relnamespace == ns.oid)
+            & (pgdm.PgClass.relname == "profile")
             & (pgm_catalog.PgConstraint.contype == "n")
             & pgm_catalog.PgConstraint.conname.like("nn_%")
         )
     )
     assert nn.convalidated is True
-    live_v2 = await pgm.introspect_schema(pg_db, pg_db.schema)
-    assert pgm.diff_snapshots(live_v2, snap_v2) == ()
+    live_v2 = await pgdm.introspect_schema(pg_db, pg_db.schema)
+    assert pgdm.diff_snapshots(live_v2, snap_v2) == ()
 
 
 # ---------------------------------------------------------------------------
@@ -106,8 +108,8 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
         default_sql: str | None = None,
         generated_expr: str | None = None,
         generated_stored: bool = False,
-    ) -> pgm.ColumnSnapshot:
-        return pgm.ColumnSnapshot(
+    ) -> pgdm.ColumnSnapshot:
+        return pgdm.ColumnSnapshot(
             name=name,
             pg_type=pg_type,
             nullable=nullable,
@@ -120,7 +122,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             generated_stored=generated_stored,
         )
 
-    item_v1 = pgm.TableSnapshot(
+    item_v1 = pgdm.TableSnapshot(
         name="item",
         columns=(
             _col("item_id", "bigint", primary_key=True, identity=True),
@@ -132,12 +134,12 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
         ),
         primary_key_columns=("item_id",),
     )
-    m_init = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m_init = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="init_item",
-        ops=(pgm.CreateTable(table=item_v1),),
+        ops=(pgdm.CreateTable(table=item_v1),),
     )
-    await pgm.upgrade_schema(pg_db, [m_init])
+    await pgdm.upgrade_schema(pg_db, [m_init])
 
     item_vol = replace(
         item_v1,
@@ -158,21 +160,21 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             ),
         ),
     )
-    live_v1 = await pgm.introspect_schema(pg_db, pg_db.schema)
-    vol_ops = pgm.diff_snapshots(
-        live_v1, pgm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_vol})
+    live_v1 = await pgdm.introspect_schema(pg_db, pg_db.schema)
+    vol_ops = pgdm.diff_snapshots(
+        live_v1, pgdm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_vol})
     )
-    p_vol = pgm.compile_plan(vol_ops, schema=pg_db.schema)
+    p_vol = pgdm.compile_plan(vol_ops, schema=pg_db.schema)
     hazard_codes = {h.code for h in p_vol.hazards}
     assert "volatile_column_default_rewrite" in hazard_codes
     assert "stored_generated_column_rewrite" in hazard_codes
-    m_vol = pgm.Migration(
-        version=pgm.new_migration_version(), title="volatile_blocked", ops=vol_ops
+    m_vol = pgdm.Migration(
+        version=pgdm.new_migration_version(), title="volatile_blocked", ops=vol_ops
     )
-    with pytest.raises(pgm.UnsafeMigrationError):
-        await pgm.upgrade_schema(pg_db, [m_init, m_vol])
+    with pytest.raises(pgdm.UnsafeMigrationError):
+        await pgdm.upgrade_schema(pg_db, [m_init, m_vol])
 
-    item_wide = pgm.TableSnapshot(
+    item_wide = pgdm.TableSnapshot(
         name="item",
         columns=(
             _col("item_id", "bigint", primary_key=True, identity=True),
@@ -190,23 +192,23 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
         ),
         primary_key_columns=("item_id",),
     )
-    wide_ops = pgm.diff_snapshots(
-        live_v1, pgm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_wide})
+    wide_ops = pgdm.diff_snapshots(
+        live_v1, pgdm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_wide})
     )
-    p_wide = pgm.compile_plan(wide_ops, title="safe_widen", schema=pg_db.schema)
+    p_wide = pgdm.compile_plan(wide_ops, title="safe_widen", schema=pg_db.schema)
     assert not p_wide.has_destructive
     assert not p_wide.has_breaking
-    m_wide = pgm.Migration(version=pgm.new_migration_version(), title="safe_widen", ops=wide_ops)
-    await pgm.upgrade_schema(pg_db, [m_init, m_wide])
-    live_wide = await pgm.introspect_schema(pg_db, pg_db.schema)
+    m_wide = pgdm.Migration(version=pgdm.new_migration_version(), title="safe_widen", ops=wide_ops)
+    await pgdm.upgrade_schema(pg_db, [m_init, m_wide])
+    live_wide = await pgdm.introspect_schema(pg_db, pg_db.schema)
     assert (
-        pgm.diff_snapshots(
-            live_wide, pgm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_wide})
+        pgdm.diff_snapshots(
+            live_wide, pgdm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_wide})
         )
         == ()
     )
 
-    item_dest = pgm.TableSnapshot(
+    item_dest = pgdm.TableSnapshot(
         name="item",
         columns=(
             _col("item_id", "bigint", primary_key=True, identity=True),
@@ -223,35 +225,35 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
         ),
         primary_key_columns=("item_id",),
     )
-    dest_ops = pgm.diff_snapshots(
-        live_wide, pgm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_dest})
+    dest_ops = pgdm.diff_snapshots(
+        live_wide, pgdm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_dest})
     )
-    m_dest = pgm.Migration(
-        version=pgm.new_migration_version(), title="destructive_ok", ops=dest_ops
+    m_dest = pgdm.Migration(
+        version=pgdm.new_migration_version(), title="destructive_ok", ops=dest_ops
     )
-    with pytest.raises(pgm.UnsafeMigrationError) as exc_info:
-        await pgm.upgrade_schema(pg_db, [m_init, m_wide, m_dest])
+    with pytest.raises(pgdm.UnsafeMigrationError) as exc_info:
+        await pgdm.upgrade_schema(pg_db, [m_init, m_wide, m_dest])
     codes = {h.code for h in exc_info.value.hazards}
     assert "drop_column" in codes
     assert "alter_column_type_rewrite" in codes
 
-    await pgm.upgrade_schema(
-        pg_db, [m_init, m_wide, m_dest], policy=pgm.MigrationPolicy(allow_destructive=True)
+    await pgdm.upgrade_schema(
+        pg_db, [m_init, m_wide, m_dest], policy=pgdm.MigrationPolicy(allow_destructive=True)
     )
-    live_dest = await pgm.introspect_schema(pg_db, pg_db.schema)
+    live_dest = await pgdm.introspect_schema(pg_db, pg_db.schema)
     assert (
-        pgm.diff_snapshots(
-            live_dest, pgm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_dest})
+        pgdm.diff_snapshots(
+            live_dest, pgdm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_dest})
         )
         == ()
     )
 
-    with pytest.raises(pgm.UnsafeMigrationError):
-        await pgm.sync_schema(pg_db, (), title="drop_all_blocked")
-    await pgm.sync_schema(
-        pg_db, (), title="drop_all_ok", policy=pgm.MigrationPolicy(allow_destructive=True)
+    with pytest.raises(pgdm.UnsafeMigrationError):
+        await pgdm.sync_schema(pg_db, (), title="drop_all_blocked")
+    await pgdm.sync_schema(
+        pg_db, (), title="drop_all_ok", policy=pgdm.MigrationPolicy(allow_destructive=True)
     )
-    assert (await pgm.introspect_schema(pg_db, pg_db.schema)).tables == {}
+    assert (await pgdm.introspect_schema(pg_db, pg_db.schema)).tables == {}
 
 
 # ---------------------------------------------------------------------------
@@ -261,7 +263,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 
 async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: TestDB) -> None:
     long_tbl = "very_long_enterprise_order_fulfillment_audit_record"
-    all_tbls: tuple[pg.AnyTable, ...] = (
+    all_tbls: tuple[pgd.AnyTable, ...] = (
         Region,
         Dormitory,
         RoomCategoryType,
@@ -269,25 +271,25 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
         Room,
         DoorEvent,
     )
-    desired = pgm.snapshot_from_tables(*all_tbls, schema="security")
+    desired = pgdm.snapshot_from_tables(*all_tbls, schema="security")
     for tsnap in desired.tables.values():
         for idx in tsnap.indexes:
             assert len(idx.name.encode("utf-8")) <= 63
-    await pgm.sync_schema(pg_db, all_tbls, title="edge_cases", schema="security")
-    assert (await pgm.plan_migration(pg_db, all_tbls, schema="security")).ops == ()
+    await pgdm.sync_schema(pg_db, all_tbls, title="edge_cases", schema="security")
+    assert (await pgdm.plan_migration(pg_db, all_tbls, schema="security")).ops == ()
 
-    long_snap = pgm.TableSnapshot(
+    long_snap = pgdm.TableSnapshot(
         name=long_tbl,
         columns=(
-            pgm.ColumnSnapshot(
+            pgdm.ColumnSnapshot(
                 name=f"{long_tbl}_id", pg_type="bigint", primary_key=True, identity=True
             ),
-            pgm.ColumnSnapshot(name="region_id", pg_type="bigint", nullable=False),
-            pgm.ColumnSnapshot(name="parent_id", pg_type="bigint", nullable=True),
+            pgdm.ColumnSnapshot(name="region_id", pg_type="bigint", nullable=False),
+            pgdm.ColumnSnapshot(name="parent_id", pg_type="bigint", nullable=True),
         ),
         primary_key_columns=(f"{long_tbl}_id",),
         foreign_keys=(
-            pgm.FkSnapshot(
+            pgdm.FkSnapshot(
                 name="fk_long_audit_region",
                 columns=("region_id",),
                 ref_schema="core",
@@ -297,14 +299,14 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
             ),
         ),
     )
-    team_snap = pgm.TableSnapshot(
+    team_snap = pgdm.TableSnapshot(
         name="team",
         columns=(
-            pgm.ColumnSnapshot(name="team_id", pg_type="bigint", primary_key=True, identity=True),
-            pgm.ColumnSnapshot(name="lead_member_id", pg_type="bigint", nullable=True),
+            pgdm.ColumnSnapshot(name="team_id", pg_type="bigint", primary_key=True, identity=True),
+            pgdm.ColumnSnapshot(name="lead_member_id", pg_type="bigint", nullable=True),
         ),
         foreign_keys=(
-            pgm.FkSnapshot(
+            pgdm.FkSnapshot(
                 name="team_lead_member_id_fkey",
                 columns=("lead_member_id",),
                 ref_schema="security",
@@ -313,14 +315,16 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
             ),
         ),
     )
-    member_snap = pgm.TableSnapshot(
+    member_snap = pgdm.TableSnapshot(
         name="member",
         columns=(
-            pgm.ColumnSnapshot(name="member_id", pg_type="bigint", primary_key=True, identity=True),
-            pgm.ColumnSnapshot(name="team_id", pg_type="bigint", nullable=True),
+            pgdm.ColumnSnapshot(
+                name="member_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgdm.ColumnSnapshot(name="team_id", pg_type="bigint", nullable=True),
         ),
         foreign_keys=(
-            pgm.FkSnapshot(
+            pgdm.FkSnapshot(
                 name="member_team_id_fkey",
                 columns=("team_id",),
                 ref_schema="security",
@@ -329,42 +333,42 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
             ),
         ),
     )
-    self_fk = pgm.FkSnapshot(
+    self_fk = pgdm.FkSnapshot(
         name="fk_audit_record_self_parent",
         columns=("parent_id",),
         ref_schema="security",
         ref_table=long_tbl,
         ref_columns=(f"{long_tbl}_id",),
     )
-    cyc_ops = pgm.diff_snapshots(
-        pgm.SchemaSnapshot(schema="security", tables={}),
-        pgm.SchemaSnapshot(
+    cyc_ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="security", tables={}),
+        pgdm.SchemaSnapshot(
             schema="security",
             tables={"team": team_snap, "member": member_snap, long_tbl: long_snap},
         ),
     )
 
-    m0002 = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m0002 = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="circular_and_part_idx",
         ops=(
             *cyc_ops,
-            pgm.AddForeignKey(table=long_tbl, fk=self_fk),
-            pgm.CreateIndex(
+            pgdm.AddForeignKey(table=long_tbl, fk=self_fk),
+            pgdm.CreateIndex(
                 table="door_event",
-                index=pgm.IndexSnapshot(name="ix_door_event_badge_code", columns=("badge_code",)),
+                index=pgdm.IndexSnapshot(name="ix_door_event_badge_code", columns=("badge_code",)),
                 partitioned=True,
             ),
         ),
     )
-    applied = await pgm.upgrade_schema(
+    applied = await pgdm.upgrade_schema(
         pg_db,
         [m0002],
         schema="security",
-        policy=pgm.MigrationPolicy(schemas=("core", "ops", "security")),
+        policy=pgdm.MigrationPolicy(schemas=("core", "ops", "security")),
     )
     assert len(applied) == 1
-    steps = await pgm.migration_steps(pg_db, migration_record_id=applied[0].migration_record_id)
+    steps = await pgdm.migration_steps(pg_db, migration_record_id=applied[0].migration_record_id)
     part_idx_steps = [s for s in steps if s.op_kind == "create_index"]
     assert len(part_idx_steps) == 1
     assert part_idx_steps[0].transactional is False
@@ -372,35 +376,37 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
 
 
 async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> None:
-    new_snap = pgm.TableSnapshot(
+    new_snap = pgdm.TableSnapshot(
         name="widget",
         columns=(
-            pgm.ColumnSnapshot(name="widget_id", pg_type="bigint", primary_key=True, identity=True),
-            pgm.ColumnSnapshot(name="old_title", pg_type="text"),
+            pgdm.ColumnSnapshot(
+                name="widget_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgdm.ColumnSnapshot(name="old_title", pg_type="text"),
         ),
     )
-    m0001 = pgm.Migration(
-        version=pgm.new_migration_version(),
+    m0001 = pgdm.Migration(
+        version=pgdm.new_migration_version(),
         title="chained",
         ops=(
-            pgm.CreateTable(table=new_snap),
-            pgm.CreateIndex(
+            pgdm.CreateTable(table=new_snap),
+            pgdm.CreateIndex(
                 table="widget",
-                index=pgm.IndexSnapshot(name="idx_widget_title", columns=("old_title",)),
+                index=pgdm.IndexSnapshot(name="idx_widget_title", columns=("old_title",)),
             ),
-            pgm.RenameTable(old_name="widget", new_name="gadget"),
-            pgm.RenameColumn(table="gadget", old_name="old_title", new_name="title"),
-            pgm.CreateIndex(
+            pgdm.RenameTable(old_name="widget", new_name="gadget"),
+            pgdm.RenameColumn(table="gadget", old_name="old_title", new_name="title"),
+            pgdm.CreateIndex(
                 table="gadget",
-                index=pgm.IndexSnapshot(name="idx_gadget_title", columns=("title",)),
+                index=pgdm.IndexSnapshot(name="idx_gadget_title", columns=("title",)),
             ),
         ),
     )
-    applied = await pgm.upgrade_schema(
-        pg_db, [m0001], policy=pgm.MigrationPolicy(allow_breaking=True)
+    applied = await pgdm.upgrade_schema(
+        pg_db, [m0001], policy=pgdm.MigrationPolicy(allow_breaking=True)
     )
-    steps = await pgm.migration_steps(pg_db, migration_record_id=applied[0].migration_record_id)
+    steps = await pgdm.migration_steps(pg_db, migration_record_id=applied[0].migration_record_id)
     assert all("CONCURRENTLY" not in (s.sql_text or "") for s in steps)
-    snap = await pgm.introspect_schema(pg_db, pg_db.schema)
+    snap = await pgdm.introspect_schema(pg_db, pg_db.schema)
     assert "gadget" in snap.tables
     assert "title" in snap.tables["gadget"].column_map()

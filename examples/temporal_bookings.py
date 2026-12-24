@@ -4,7 +4,7 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 
-import pgdorm as pg
+import pgdorm as pgd
 from _seed import seed_lisbon_dorm
 from schema import (
     ACT2_TABLES,
@@ -22,16 +22,16 @@ SCHEMA = "ex_temporal_bookings"
 
 
 async def guard_room_assignments(
-    pool: pg.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
+    pool: pgd.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
 ) -> None:
     jumbo, pip, bram = guests
     # Half-open [check_in, check_out) date ranges let back-to-back guests share a turnover day.
-    july_10_to_13 = pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
-    july_13_to_16 = pg.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
-    july_12_to_14 = pg.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
+    july_10_to_13 = pgd.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
+    july_13_to_16 = pgd.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
+    july_12_to_14 = pgd.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
 
     b1, b2, b3 = await pool.all(
-        pg.insert_many(
+        pgd.insert_many(
             Booking,
             [
                 Booking(
@@ -59,14 +59,14 @@ async def guard_room_assignments(
     # Adjacent stay starting on July 13 succeeds because [10, 13) and [13, 16) do not overlap.
     async with pool.pipeline() as pipe:
         pipe.add(
-            pg.insert(RoomAssignment).values(
+            pgd.insert(RoomAssignment).values(
                 RoomAssignment(
                     room_id=penthouse.room_id, stay=july_10_to_13, booking_id=b1.booking_id
                 )
             )
         )
         pipe.add(
-            pg.insert(RoomAssignment).values(
+            pgd.insert(RoomAssignment).values(
                 RoomAssignment(
                     room_id=penthouse.room_id, stay=july_13_to_16, booking_id=b2.booking_id
                 )
@@ -78,7 +78,7 @@ async def guard_room_assignments(
     # Bram tries to book [Jul 12, Jul 14) on the same room — rejected by WITHOUT OVERLAPS.
     try:
         await pool.execute(
-            pg.insert(RoomAssignment).values(
+            pgd.insert(RoomAssignment).values(
                 RoomAssignment(
                     room_id=penthouse.room_id,
                     stay=july_12_to_14,
@@ -86,15 +86,15 @@ async def guard_room_assignments(
                 )
             )
         )
-    except pg.ExclusionViolationError as err:
+    except pgd.ExclusionViolationError as err:
         print(f"blocked: sqlstate={err.sqlstate} constraint={err.constraint_name}")
         # => blocked: sqlstate=23P01 constraint=tu__room_assignment__room_id__stay__mdbeyd
 
     # The front desk moves Bram to [Jul 16, Jul 18): pgdorm re-stamps the opt-in `updated_at`
     # (`SET ..., updated_at = now()`) while the server-set `created_at` never changes.
     moved = await pool.one(
-        pg.update(Booking)
-        .set(stay=pg.Range(lower=date(2026, 7, 16), upper=date(2026, 7, 18)))
+        pgd.update(Booking)
+        .set(stay=pgd.Range(lower=date(2026, 7, 16), upper=date(2026, 7, 18)))
         .where(Booking.booking_id == b3.booking_id)
         .returning(Booking)
     )
@@ -104,7 +104,7 @@ async def guard_room_assignments(
 
     # Overlap search (`&&`) hits the GiST temporal unique index directly.
     conflicts_q = (
-        pg.select(RoomAssignment)
+        pgd.select(RoomAssignment)
         .join(Booking, require_using=True)
         .columns(Booking.reference_code, RoomAssignment.stay)
         .where(
@@ -119,20 +119,20 @@ async def guard_room_assignments(
 
     tuq_name = RoomAssignment.__pg_resolved_temporal__[0].name
     assert tuq_name is not None
-    plan = await pool.explain(conflicts_q, pg.ExplainOptions(disable_seqscan=True))
+    plan = await pool.explain(conflicts_q, pgd.ExplainOptions(disable_seqscan=True))
     plan.assert_uses_index(tuq_name)
     print(f"overlap query used temporal unique index: {tuq_name in plan.summary()}")
     # => overlap query used temporal unique index: True
 
 
-async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
+async def guard_seasonal_rates(pool: pgd.Pool, dorm: Dormitory) -> None:
     # Publish adjacent Summer and Autumn rates without overlap under PG 18 TemporalUnique.
-    summer = pg.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
-    autumn = pg.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
-    overlapping_august = pg.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
+    summer = pgd.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
+    autumn = pgd.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
+    overlapping_august = pgd.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
 
     await pool.execute(
-        pg.insert_many(
+        pgd.insert_many(
             Rate,
             [
                 Rate(
@@ -156,7 +156,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
     # Confirm PostgreSQL rejects an overlapping August-September rate with SQLSTATE 23P01.
     try:
         await pool.execute(
-            pg.insert(Rate).values(
+            pgd.insert(Rate).values(
                 Rate(
                     dormitory_id=dorm.dormitory_id,
                     room_category_type_id=RoomCategory.PENTHOUSE,
@@ -165,26 +165,26 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
                 )
             )
         )
-    except pg.ExclusionViolationError as err:
+    except pgd.ExclusionViolationError as err:
         print(f"overlapping seasonal rate blocked: {err.sqlstate}")
         # => overlapping seasonal rate blocked: 23P01
 
 
-async def setup(pool: pg.Pool) -> tuple[Dormitory, Room, list[Guest]]:
+async def setup(pool: pgd.Pool) -> tuple[Dormitory, Room, list[Guest]]:
     await pool.create_all(*ACT2_TABLES)
     dorm, rooms, guests = await seed_lisbon_dorm(pool)
     penthouse = next(r for r in rooms if r.number == "304")
     return dorm, penthouse, guests
 
 
-async def run(pool: pg.Pool, ctx: tuple[Dormitory, Room, list[Guest]]) -> None:
+async def run(pool: pgd.Pool, ctx: tuple[Dormitory, Room, list[Guest]]) -> None:
     dorm, penthouse, guests = ctx
     await guard_room_assignments(pool, dorm, penthouse, guests)
     await guard_seasonal_rates(pool, dorm)
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pgd.Pool.connect(DATABASE_URL, search_path=SCHEMA)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

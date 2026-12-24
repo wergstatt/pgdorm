@@ -35,16 +35,16 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _MERGE_FEED_STMT = (
-    pg.merge(RateFeed)
+    pgd.merge(RateFeed)
     .using(StageRateFeed)
     .on(RateFeed.sku)
     .when_matched_update(by_name=True)
     .when_not_matched_insert(by_name=True)
     .returning(
-        pg.merge_action(),
+        pgd.merge_action(),
         RateFeed.sku,
-        pg.old(RateFeed.rate),
-        pg.new(RateFeed.rate),
+        pgd.old(RateFeed.rate),
+        pgd.new(RateFeed.rate),
     )
 )
 
@@ -57,7 +57,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         pipe.stage(
             StageRateFeed,
             feed,
-            pg.StageOptions(by_name=True, index_on=(StageRateFeed.sku,), analyze=True),
+            pgd.StageOptions(by_name=True, index_on=(StageRateFeed.sku,), analyze=True),
         )
         h_deltas = pipe.add(_MERGE_FEED_STMT)
     return [(str(a), str(sku), old, new) for a, sku, old, new in h_deltas.all()]

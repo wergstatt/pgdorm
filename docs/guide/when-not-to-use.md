@@ -10,7 +10,7 @@ If your project falls into one of the categories below, stop here and choose a t
 
 **`pgdorm` forbids untyped `dict` / `JsonObject` `JSONB` columns at class-definition time (`SchemaLintError`).**
 
-If your domain revolves around arbitrary, user-defined document blobs with unpredictable keys or heavy `jsonb_path_query` scripting, use a driver or ORM designed for schemaless document storage. For structured relational schemas with typed, Pydantic-validated payloads (`BaseModel`, `@dataclass`, discriminated `Union`), see `pg.jsonb()` in [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md).
+If your domain revolves around arbitrary, user-defined document blobs with unpredictable keys or heavy `jsonb_path_query` scripting, use a driver or ORM designed for schemaless document storage. For structured relational schemas with typed, Pydantic-validated payloads (`BaseModel`, `@dataclass`, discriminated `Union`), see `pgd.jsonb()` in [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md).
 
 ---
 
@@ -18,8 +18,8 @@ If your domain revolves around arbitrary, user-defined document blobs with unpre
 
 `pgdorm` is designed **greenfield-first**. Its schema linter enforces strict relational conventions at import time:
 
-- Permanent tables must declare an own `<table_name>_id` integer primary key (exemptions: `temp=pg.enums.OnCommit.*`, `read_only=True`, and partitioned tables adding `pg.partition_key(...)`). For multi-table subtype hierarchies, use own-PK 1:1 extension tables linked by composite foreign keys (see [Composite-FK 1:1 Subtype Composition](../cookbook/composite-fk-subtypes.md)).
-- External/API-facing UUID identifiers use `pg.public_id()` alongside the internal integer primary key rather than replacing it with an arbitrary UUID primary key.
+- Permanent tables must declare an own `<table_name>_id` integer primary key (exemptions: `temp=pgd.enums.OnCommit.*`, `read_only=True`, and partitioned tables adding `pgd.partition_key(...)`). For multi-table subtype hierarchies, use own-PK 1:1 extension tables linked by composite foreign keys (see [Composite-FK 1:1 Subtype Composition](../cookbook/composite-fk-subtypes.md)).
+- External/API-facing UUID identifiers use `pgd.public_id()` alongside the internal integer primary key rather than replacing it with an arbitrary UUID primary key.
 - Multi-column composite primary keys (outside partitioned tables), string enum discriminators, and implicit `public` schema tables are rejected.
 
 If you are inheriting a large legacy database with UUID primary keys, composite keys everywhere, or naming conventions you cannot change, do not force `pgdorm` over the whole database. Instead, either stay with a flexible multi-convention ORM (see [Coming From Another ORM?](coming-from-other-orms.md)) or isolate new greenfield services in their own `schema="..."` namespace alongside legacy tables (see [Adopting Existing Databases](../assimilation/index.md)).
@@ -28,7 +28,7 @@ If you are inheriting a large legacy database with UUID primary keys, composite 
 
 ## 3. Raw SQL escape hatches & unmanaged server routines
 
-**`pgdorm` has zero public raw SQL execution APIs** — `execute_raw`, `query_raw`, and `pg.raw` do not exist. Every query is built from typed Python AST primitives so the compiler can enforce join lints, SQL shape stability, and branch-coverage probing.
+**`pgdorm` has zero public raw SQL execution APIs** — `execute_raw`, `query_raw`, and `pgd.raw` do not exist. Every query is built from typed Python AST primitives so the compiler can enforce join lints, SQL shape stability, and branch-coverage probing.
 
 If your workload depends heavily on `FDW` foreign tables, legacy `INHERITS` hierarchies, `CALL` stored procedures, or arbitrary hand-tuned SQL strings, keep your core relational domain in `pgdorm` and use a small sidecar `psycopg` pool for those routines (see [Production Apps: Query Boundaries](production-apps.md#5-query-boundaries-what-pgdorm-can-cannot-express)). For indexed PostgreSQL extension operators (`pgvector`, PostGIS, `pg_trgm`), see [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md).
 

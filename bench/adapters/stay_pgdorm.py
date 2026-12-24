@@ -5,67 +5,67 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any
 
-import pgdorm as pg
+import pgdorm as pgd
 from bench.stay_graph import BookingStatus, StayGraphDataset
 from pgdorm import Col
 
 
-class Region(pg.Table, schema="public"):
-    region_id: Col[int] = pg.pk()
-    code: Col[str] = pg.col(unique=True)
-    name: Col[str] = pg.col()
+class Region(pgd.Table, schema="public"):
+    region_id: Col[int] = pgd.pk()
+    code: Col[str] = pgd.col(unique=True)
+    name: Col[str] = pgd.col()
 
 
-class Dormitory(pg.Table, schema="public"):
-    dormitory_id: Col[int] = pg.pk()
-    region_id: Col[int] = pg.fk(Region.region_id, on_delete=pg.enums.OnDelete.CASCADE)
-    name: Col[str] = pg.col()
+class Dormitory(pgd.Table, schema="public"):
+    dormitory_id: Col[int] = pgd.pk()
+    region_id: Col[int] = pgd.fk(Region.region_id, on_delete=pgd.enums.OnDelete.CASCADE)
+    name: Col[str] = pgd.col()
 
 
-class Room(pg.Table, schema="public"):
-    room_id: Col[int] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete=pg.enums.OnDelete.CASCADE)
-    number: Col[str] = pg.col()
-    floor: Col[pg.Int4] = pg.col()
+class Room(pgd.Table, schema="public"):
+    room_id: Col[int] = pgd.pk()
+    dormitory_id: Col[int] = pgd.fk(Dormitory.dormitory_id, on_delete=pgd.enums.OnDelete.CASCADE)
+    number: Col[str] = pgd.col()
+    floor: Col[pgd.Int4] = pgd.col()
 
 
-class Guest(pg.Table, schema="public"):
-    guest_id: Col[int] = pg.pk()
-    first_name: Col[str] = pg.col()
-    last_name: Col[str] = pg.col()
-    loyalty_tier_id: Col[pg.Int4] = pg.col()
+class Guest(pgd.Table, schema="public"):
+    guest_id: Col[int] = pgd.pk()
+    first_name: Col[str] = pgd.col()
+    last_name: Col[str] = pgd.col()
+    loyalty_tier_id: Col[pgd.Int4] = pgd.col()
 
 
-class Booking(pg.Table, schema="public"):
-    booking_id: Col[int] = pg.pk()
-    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
-    reference_code: Col[str] = pg.col(unique=True)
-    status_id: Col[pg.Int4] = pg.col()
-    nights: Col[pg.Int4] = pg.col()
+class Booking(pgd.Table, schema="public"):
+    booking_id: Col[int] = pgd.pk()
+    guest_id: Col[int] = pgd.fk(Guest.guest_id, on_delete=pgd.enums.OnDelete.CASCADE)
+    reference_code: Col[str] = pgd.col(unique=True)
+    status_id: Col[pgd.Int4] = pgd.col()
+    nights: Col[pgd.Int4] = pgd.col()
 
 
-class RoomAssignment(pg.Table, schema="public"):
-    room_assignment_id: Col[int] = pg.pk()
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
-    room_id: Col[int] = pg.fk(Room.room_id, on_delete=pg.enums.OnDelete.CASCADE)
-    assigned_label: Col[str] = pg.col()
+class RoomAssignment(pgd.Table, schema="public"):
+    room_assignment_id: Col[int] = pgd.pk()
+    booking_id: Col[int] = pgd.fk(Booking.booking_id, on_delete=pgd.enums.OnDelete.CASCADE)
+    room_id: Col[int] = pgd.fk(Room.room_id, on_delete=pgd.enums.OnDelete.CASCADE)
+    assigned_label: Col[str] = pgd.col()
 
 
-class Charge(pg.Table, schema="public"):
-    charge_id: Col[int] = pg.pk()
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
-    description: Col[str] = pg.col()
-    amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+class Charge(pgd.Table, schema="public"):
+    charge_id: Col[int] = pgd.pk()
+    booking_id: Col[int] = pgd.fk(Booking.booking_id, on_delete=pgd.enums.OnDelete.CASCADE)
+    description: Col[str] = pgd.col()
+    amount: Col[Annotated[Decimal, pgd.Numeric(precision=12, scale=2)]] = pgd.col()
 
 
-class Payment(pg.Table, schema="public"):
-    payment_id: Col[int] = pg.pk()
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete=pg.enums.OnDelete.CASCADE)
-    payment_method_id: Col[pg.Int4] = pg.col()
-    amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+class Payment(pgd.Table, schema="public"):
+    payment_id: Col[int] = pgd.pk()
+    booking_id: Col[int] = pgd.fk(Booking.booking_id, on_delete=pgd.enums.OnDelete.CASCADE)
+    payment_method_id: Col[pgd.Int4] = pgd.col()
+    amount: Col[Annotated[Decimal, pgd.Numeric(precision=12, scale=2)]] = pgd.col()
 
 
-STAY_TABLES: tuple[type[pg.Table], ...] = (
+STAY_TABLES: tuple[type[pgd.Table], ...] = (
     Region,
     Dormitory,
     Room,
@@ -137,25 +137,25 @@ class StayGraphCard:
 
 
 class PgdormStayMixin:
-    _pool: pg.Pool | None
+    _pool: pgd.Pool | None
 
     async def clear_stay_graph(self) -> None:
         assert self._pool is not None
         async with self._pool.transaction() as tx:
             for tbl in reversed(STAY_TABLES):
-                await tx.execute(pg.delete(tbl).allow_full_table(reason="benchmark reset"))
+                await tx.execute(pgd.delete(tbl).allow_full_table(reason="benchmark reset"))
 
     async def seed_stay_graph(self, dataset: StayGraphDataset) -> None:
         assert self._pool is not None
         async with self._pool.transaction() as tx:
             reg_rows = await tx.all(
-                pg.insert_many(
+                pgd.insert_many(
                     Region, [Region(code=r.code, name=r.name) for r in dataset.regions]
                 ).returning(Region)
             )
             reg_ids = [r.region_id for r in reg_rows]
             dorm_rows = await tx.all(
-                pg.insert_many(
+                pgd.insert_many(
                     Dormitory,
                     [
                         Dormitory(region_id=reg_ids[d.region_idx], name=d.name)
@@ -165,7 +165,7 @@ class PgdormStayMixin:
             )
             dorm_ids = [d.dormitory_id for d in dorm_rows]
             room_rows = await tx.all(
-                pg.insert_many(
+                pgd.insert_many(
                     Room,
                     [
                         Room(
@@ -179,7 +179,7 @@ class PgdormStayMixin:
             )
             room_ids = [r.room_id for r in room_rows]
             guest_rows = await tx.all(
-                pg.insert_many(
+                pgd.insert_many(
                     Guest,
                     [
                         Guest(
@@ -193,7 +193,7 @@ class PgdormStayMixin:
             )
             guest_ids = [g.guest_id for g in guest_rows]
             bk_rows = await tx.all(
-                pg.insert_many(
+                pgd.insert_many(
                     Booking,
                     [
                         Booking(
@@ -208,7 +208,7 @@ class PgdormStayMixin:
             )
             bk_ids = [b.booking_id for b in bk_rows]
             await tx.execute(
-                pg.insert_many(
+                pgd.insert_many(
                     RoomAssignment,
                     [
                         RoomAssignment(
@@ -221,7 +221,7 @@ class PgdormStayMixin:
                 )
             )
             await tx.execute(
-                pg.insert_many(
+                pgd.insert_many(
                     Charge,
                     [
                         Charge(
@@ -234,7 +234,7 @@ class PgdormStayMixin:
                 )
             )
             await tx.execute(
-                pg.insert_many(
+                pgd.insert_many(
                     Payment,
                     [
                         Payment(
@@ -250,7 +250,7 @@ class PgdormStayMixin:
     async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
         assert self._pool is not None
         cards = await self._pool.all(
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(Guest)
             .join(RoomAssignment)
             .join(Room)
@@ -268,12 +268,12 @@ class PgdormStayMixin:
         bk_ids = [c.booking_id for c in cards]
         async with self._pool.pipeline() as pipe:
             ch_f = pipe.add(
-                pg.select(Charge)
+                pgd.select(Charge)
                 .where(Charge.booking_id.in_any(bk_ids))
                 .order_by(Charge.charge_id.asc())
             )
             pm_f = pipe.add(
-                pg.select(Payment)
+                pgd.select(Payment)
                 .where(Payment.booking_id.in_any(bk_ids))
                 .order_by(Payment.payment_id.asc())
             )
@@ -300,7 +300,7 @@ class PgdormStayMixin:
     async def list_stay_guest_ids(self, limit: int) -> list[int]:
         assert self._pool is not None
         rows = await self._pool.all(
-            pg.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc()).limit(limit)
+            pgd.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc()).limit(limit)
         )
         return [r[0] for r in rows]
 
@@ -308,7 +308,7 @@ class PgdormStayMixin:
         assert self._pool is not None
         out: list[str] = []
         for gid in ids:
-            row = await self._pool.one(pg.select(Guest).where(Guest.guest_id == gid))
+            row = await self._pool.one(pgd.select(Guest).where(Guest.guest_id == gid))
             out.append(f"{row.first_name} {row.last_name}")
         return out
 
@@ -321,4 +321,4 @@ class PgdormStayMixin:
         return out
 
 
-_PREP_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
+_PREP_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))

@@ -5,7 +5,7 @@ from types import MappingProxyType
 
 import pytest
 
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 from pgdorm.migrate._catalog import normalize_pg_type, normalize_sql_expr
 from tests.test_support.dorm import (
     Charge,
@@ -30,8 +30,8 @@ def _col(
     primary_key: bool = False,
     identity: bool = False,
     default_sql: str | None = None,
-) -> pgm.ColumnSnapshot:
-    return pgm.ColumnSnapshot(
+) -> pgdm.ColumnSnapshot:
+    return pgdm.ColumnSnapshot(
         name=name,
         pg_type=pg_type,
         nullable=nullable,
@@ -49,8 +49,8 @@ def _fk(
     *,
     ref_schema: str | None = "public",
     validated: bool = True,
-) -> pgm.FkSnapshot:
-    return pgm.FkSnapshot(
+) -> pgdm.FkSnapshot:
+    return pgdm.FkSnapshot(
         name=name,
         columns=columns,
         ref_schema=ref_schema,
@@ -61,14 +61,14 @@ def _fk(
 
 
 def test_snapshot_serialization_and_unvalidated_constraints() -> None:
-    s_part = pgm.PartitionSnapshot(strategy=pgm.enums.PartitionStrategy.RANGE, columns=("ts",))
-    s_temp = pgm.TemporalSnapshot(
+    s_part = pgdm.PartitionSnapshot(strategy=pgdm.enums.PartitionStrategy.RANGE, columns=("ts",))
+    s_temp = pgdm.TemporalSnapshot(
         name="tpk", columns=("room_id",), range_column="during", is_primary_key=True
     )
     assert s_part.to_dict()["strategy"] == "range"
     assert s_temp.to_dict()["is_primary_key"] is True
 
-    custom_tbl = pgm.TableSnapshot.from_dict(
+    custom_tbl = pgdm.TableSnapshot.from_dict(
         {"name": "x", "columns": [{"name": "x_id", "pg_type": "citext"}]}
     )
     assert custom_tbl.columns[0].pg_type == "citext"
@@ -81,13 +81,13 @@ def test_diff_snapshots_and_detect_drift() -> None:
         _col("amt", "numeric(12)", default_sql="CURRENT_TIMESTAMP"),
         _col("custom", "citext"),
     )
-    unval_tbl = pgm.TableSnapshot(
+    unval_tbl = pgdm.TableSnapshot(
         name="t",
         columns=base_cols,
         foreign_keys=(_fk("fk_unval", ("t_id",), "t", ("t_id",), validated=False),),
-        checks=(pgm.CheckSnapshot(name="chk_unval", expr_sql="amt > 0", validated=False),),
+        checks=(pgdm.CheckSnapshot(name="chk_unval", expr_sql="amt > 0", validated=False),),
     )
-    unval_snap = pgm.SchemaSnapshot(schema="public", tables={"t": unval_tbl})
+    unval_snap = pgdm.SchemaSnapshot(schema="public", tables={"t": unval_tbl})
     assert ("t", "fk_unval") in unval_snap.unvalidated_constraints
     assert ("t", "chk_unval") in unval_snap.unvalidated_constraints
 
@@ -98,49 +98,49 @@ def test_diff_snapshots_and_detect_drift() -> None:
             _fk("fk_unval", ("t_id",), "t", ("t_id",), validated=True),
             _fk("fk_new", ("amt",), "t", ("t_id",), validated=True),
         ),
-        checks=(pgm.CheckSnapshot(name="chk_unval", expr_sql="amt > 0", validated=True),),
+        checks=(pgdm.CheckSnapshot(name="chk_unval", expr_sql="amt > 0", validated=True),),
     )
-    target_snap = pgm.SchemaSnapshot(schema="public", tables={"t": target_tbl})
+    target_snap = pgdm.SchemaSnapshot(schema="public", tables={"t": target_tbl})
 
-    d_kinds = {op.op_kind for op in pgm.diff_snapshots(unval_snap, target_snap)}
+    d_kinds = {op.op_kind for op in pgdm.diff_snapshots(unval_snap, target_snap)}
     assert {"set_column_default", "validate_constraint", "add_foreign_key"} <= d_kinds
-    drift = pgm.detect_drift(recorded=unval_snap, live=target_snap)
+    drift = pgdm.detect_drift(recorded=unval_snap, live=target_snap)
     assert not drift.in_sync
     assert drift.items
     assert all(item.table == "t" for item in drift.items)
-    assert pgm.detect_drift(recorded=unval_snap, live=unval_snap).items == ()
+    assert pgdm.detect_drift(recorded=unval_snap, live=unval_snap).items == ()
 
 
 def test_detect_drift_suppresses_invalid_index_drop_and_handles_cycles() -> None:
     pk_col = (_col("t_id", primary_key=True),)
-    snap_with_inv = pgm.SchemaSnapshot(
+    snap_with_inv = pgdm.SchemaSnapshot(
         schema="public",
         tables=MappingProxyType(
             {
-                "t": pgm.TableSnapshot(
+                "t": pgdm.TableSnapshot(
                     name="t",
                     columns=pk_col,
-                    indexes=(pgm.IndexSnapshot(name="idx_broken", columns=("amt",), valid=False),),
+                    indexes=(pgdm.IndexSnapshot(name="idx_broken", columns=("amt",), valid=False),),
                 )
             }
         ),
     )
-    snap_clean = pgm.SchemaSnapshot(
+    snap_clean = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "t": pgm.TableSnapshot(
+            "t": pgdm.TableSnapshot(
                 name="t",
                 columns=pk_col,
-                indexes=(pgm.IndexSnapshot(name="idx_broken", columns=("other",), valid=True),),
+                indexes=(pgdm.IndexSnapshot(name="idx_broken", columns=("other",), valid=True),),
             )
         },
     )
-    inv_drift = pgm.detect_drift(recorded=snap_clean, live=snap_with_inv)
+    inv_drift = pgdm.detect_drift(recorded=snap_clean, live=snap_with_inv)
     assert inv_drift.invalid_indexes == (("t", "idx_broken"),)
     assert any(i.kind == "create_index" for i in inv_drift.items)
     assert not any(i.kind == "drop_index" for i in inv_drift.items)
 
-    cyc_a = pgm.TableSnapshot(
+    cyc_a = pgdm.TableSnapshot(
         name="cyc_a",
         columns=(_col("cyc_a_id", primary_key=True), _col("cyc_b_id"), _col("plain_id")),
         foreign_keys=(
@@ -148,56 +148,56 @@ def test_detect_drift_suppresses_invalid_index_drop_and_handles_cycles() -> None
             _fk("fk_a_plain", ("plain_id",), "plain_base", ("plain_base_id",)),
         ),
     )
-    cyc_b = pgm.TableSnapshot(
+    cyc_b = pgdm.TableSnapshot(
         name="cyc_b",
         columns=(_col("cyc_b_id", primary_key=True), _col("cyc_a_id")),
         foreign_keys=(_fk("fk_b_a", ("cyc_a_id",), "cyc_a", ("cyc_a_id",)),),
     )
-    ops = pgm.diff_snapshots(
-        pgm.SchemaSnapshot(schema="public", tables={}),
-        pgm.SchemaSnapshot(schema="public", tables={"cyc_a": cyc_a, "cyc_b": cyc_b}),
+    ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="public", tables={}),
+        pgdm.SchemaSnapshot(schema="public", tables={"cyc_a": cyc_a, "cyc_b": cyc_b}),
     )
-    assert any(isinstance(op, pgm.AddForeignKey) and op.fk.name == "fk_a_b" for op in ops)
+    assert any(isinstance(op, pgdm.AddForeignKey) and op.fk.name == "fk_a_b" for op in ops)
 
 
 @pytest.mark.parametrize(
     ("op", "expected_hazard"),
     [
         pytest.param(
-            pgm.AddColumn(table="t", column=_col("req", "text")),
-            (pgm.HazardLevel.BREAKING, "add_not_null_without_default", "t"),
+            pgdm.AddColumn(table="t", column=_col("req", "text")),
+            (pgdm.HazardLevel.BREAKING, "add_not_null_without_default", "t"),
             id="not-null-without-default",
         ),
         pytest.param(
-            pgm.AlterColumnType(
+            pgdm.AlterColumnType(
                 table="t",
                 column="c1",
                 old_type="character varying(64)",
                 new_type="character varying(16)",
             ),
-            (pgm.HazardLevel.DESTRUCTIVE, "alter_column_type_rewrite", "t"),
+            (pgdm.HazardLevel.DESTRUCTIVE, "alter_column_type_rewrite", "t"),
             id="narrow-varchar",
         ),
         pytest.param(
-            pgm.AlterColumnType(
+            pgdm.AlterColumnType(
                 table="t", column="c2", old_type="numeric(10,2)", new_type="numeric(8,2)"
             ),
-            (pgm.HazardLevel.DESTRUCTIVE, "alter_column_type_rewrite", "t"),
+            (pgdm.HazardLevel.DESTRUCTIVE, "alter_column_type_rewrite", "t"),
             id="narrow-numeric",
         ),
         pytest.param(
-            pgm.AlterColumnType(table="t", column="c3", old_type="numeric(10,2)", new_type="text"),
-            (pgm.HazardLevel.DESTRUCTIVE, "alter_column_type_rewrite", "t"),
+            pgdm.AlterColumnType(table="t", column="c3", old_type="numeric(10,2)", new_type="text"),
+            (pgdm.HazardLevel.DESTRUCTIVE, "alter_column_type_rewrite", "t"),
             id="numeric-to-text",
         ),
-        pytest.param(pgm.EnableRls(table="t", force=False), None, id="enable-rls-no-force"),
+        pytest.param(pgdm.EnableRls(table="t", force=False), None, id="enable-rls-no-force"),
         pytest.param(
-            pgm.SyncTypeTable(table="empty_tt", pk_column="id", pk_pg_type="text", seeds=()),
+            pgdm.SyncTypeTable(table="empty_tt", pk_column="id", pk_pg_type="text", seeds=()),
             None,
             id="sync-empty-seeds",
         ),
         pytest.param(
-            pgm.SyncTypeTable(
+            pgdm.SyncTypeTable(
                 table="str_tt", pk_column="id", pk_pg_type="text", seeds=(("k", "code"),)
             ),
             None,
@@ -206,10 +206,10 @@ def test_detect_drift_suppresses_invalid_index_drop_and_handles_cycles() -> None
     ],
 )
 def test_compile_plan_hazards_and_ops(
-    op: pgm.MigrationOp,
-    expected_hazard: tuple[pgm.HazardLevel, str, str] | None,
+    op: pgdm.MigrationOp,
+    expected_hazard: tuple[pgdm.HazardLevel, str, str] | None,
 ) -> None:
-    plan = pgm.compile_plan((op,), version="20261203_aaaaaa", title="haz", schema="public")
+    plan = pgdm.compile_plan((op,), version="20261203_aaaaaa", title="haz", schema="public")
     actual = [(h.level, h.code, h.table) for h in plan.hazards]
     if expected_hazard is None:
         assert not actual
@@ -237,28 +237,28 @@ def test_temporal_precision_canonicalization_in_diff(
     des_type: str,
     expects_alter: bool,
 ) -> None:
-    cur = pgm.SchemaSnapshot(
+    cur = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "event": pgm.TableSnapshot(
+            "event": pgdm.TableSnapshot(
                 name="event",
                 columns=(_col("event_id", primary_key=True), _col("ts", cur_type)),
             )
         },
     )
-    des = pgm.SchemaSnapshot(
+    des = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "event": pgm.TableSnapshot(
+            "event": pgdm.TableSnapshot(
                 name="event",
                 columns=(_col("event_id", primary_key=True), _col("ts", des_type)),
             )
         },
     )
-    ops = pgm.diff_snapshots(cur, des)
+    ops = pgdm.diff_snapshots(cur, des)
     if expects_alter:
         assert len(ops) == 1
-        assert isinstance(ops[0], pgm.AlterColumnType)
+        assert isinstance(ops[0], pgdm.AlterColumnType)
         assert ops[0].column == "ts"
     else:
         assert ops == ()
@@ -272,34 +272,34 @@ def test_diff_canonicalized_indexes_and_drop_exclude_kind() -> None:
         _col("email", "character varying(255)"),
     )
     live_indexes = (
-        pgm.IndexSnapshot(
+        pgdm.IndexSnapshot(
             name="ix_account_active",
             columns=("tenant_id",),
             where_sql="((status)::text = 'active'::text)",
         ),
-        pgm.IndexSnapshot(
+        pgdm.IndexSnapshot(
             name="ix_account_email_lower",
             columns=("tenant_id", "expr_deadbeef"),
             exprs=(None, "lower((email)::text)"),
         ),
     )
     des_indexes = (
-        pgm.IndexSnapshot(
+        pgdm.IndexSnapshot(
             name="ix_account_active", columns=("tenant_id",), where_sql="status = 'active'"
         ),
-        pgm.IndexSnapshot(
+        pgdm.IndexSnapshot(
             name="ix_account_email_lower",
             columns=("tenant_id", "expr_cafebabe"),
             exprs=(None, "lower(email)"),
         ),
     )
-    cur = pgm.SchemaSnapshot(
+    cur = pgdm.SchemaSnapshot(
         schema="public",
-        tables={"account": pgm.TableSnapshot(name="account", columns=cols, indexes=live_indexes)},
+        tables={"account": pgdm.TableSnapshot(name="account", columns=cols, indexes=live_indexes)},
     )
-    des = pgm.SchemaSnapshot(
+    des = pgdm.SchemaSnapshot(
         schema="public",
-        tables={"account": pgm.TableSnapshot(name="account", columns=cols, indexes=des_indexes)},
+        tables={"account": pgdm.TableSnapshot(name="account", columns=cols, indexes=des_indexes)},
     )
     canon_des = replace(
         des,
@@ -313,7 +313,7 @@ def test_diff_canonicalized_indexes_and_drop_exclude_kind() -> None:
             )
         },
     )
-    assert pgm.diff_snapshots(cur, des, canonical_desired=canon_des) == ()
+    assert pgdm.diff_snapshots(cur, des, canonical_desired=canon_des) == ()
 
     # Dropping an EXCLUDE constraint preserves ConstraintKind.EXCLUDE and BREAKING hazard
     ex_cols = (
@@ -321,15 +321,15 @@ def test_diff_canonicalized_indexes_and_drop_exclude_kind() -> None:
         _col("room_id"),
         _col("stay", "daterange"),
     )
-    ex_cur = pgm.SchemaSnapshot(
+    ex_cur = pgdm.SchemaSnapshot(
         schema="desk",
         tables={
-            "booking": pgm.TableSnapshot(
+            "booking": pgdm.TableSnapshot(
                 name="booking",
                 schema="desk",
                 columns=ex_cols,
                 excludes=(
-                    pgm.ExcludeSnapshot(
+                    pgdm.ExcludeSnapshot(
                         name="ex_room_window",
                         using="gist",
                         elements=(("room_id", "="), ("stay", "&&")),
@@ -338,16 +338,18 @@ def test_diff_canonicalized_indexes_and_drop_exclude_kind() -> None:
             )
         },
     )
-    ex_des = pgm.SchemaSnapshot(
+    ex_des = pgdm.SchemaSnapshot(
         schema="desk",
-        tables={"booking": pgm.TableSnapshot(name="booking", schema="desk", columns=ex_cols)},
+        tables={"booking": pgdm.TableSnapshot(name="booking", schema="desk", columns=ex_cols)},
     )
-    drops = [op for op in pgm.diff_snapshots(ex_cur, ex_des) if isinstance(op, pgm.DropConstraint)]
+    drops = [
+        op for op in pgdm.diff_snapshots(ex_cur, ex_des) if isinstance(op, pgdm.DropConstraint)
+    ]
     assert len(drops) == 1
-    assert drops[0].constraint_kind is pgm.enums.ConstraintKind.EXCLUDE
+    assert drops[0].constraint_kind is pgdm.enums.ConstraintKind.EXCLUDE
     hazards = drops[0].hazards(is_new_table=False)
     assert [(h.level, h.code, h.table) for h in hazards] == [
-        (pgm.HazardLevel.BREAKING, "drop_constraint", "booking")
+        (pgdm.HazardLevel.BREAKING, "drop_constraint", "booking")
     ]
     assert "Dropping EXCLUDE constraint 'ex_room_window'" in hazards[0].message
 
@@ -355,7 +357,7 @@ def test_diff_canonicalized_indexes_and_drop_exclude_kind() -> None:
 def test_snapshot_from_tables_filtering_and_normalization(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    snap = pgm.snapshot_from_tables(
+    snap = pgdm.snapshot_from_tables(
         SecurityDeskLog, StageGuestFeed, DoorEventDefault, Region, Room, schema="core"
     )
     assert set(snap.tables) == {"core.region", "ops.room"}
@@ -371,7 +373,7 @@ def test_snapshot_from_tables_filtering_and_normalization(
     no_action_fk = replace(Region.__pg_resolved_fks__[0], on_delete="no_action")
     monkeypatch.setattr(Region, "__pg_resolved_fks__", (no_action_fk,))
     assert (
-        pgm.snapshot_from_tables(Region, schema="core").tables["region"].foreign_keys[0].on_delete
+        pgdm.snapshot_from_tables(Region, schema="core").tables["region"].foreign_keys[0].on_delete
         is None
     )
     assert normalize_sql_expr("TRUE") == "true"
@@ -380,33 +382,33 @@ def test_snapshot_from_tables_filtering_and_normalization(
 
 def test_dormitory_check_sti_generated_and_fk_ordering_evolutions() -> None:
     # 1. Stable-name and renamed CHECK expression edits emit DropConstraint before AddCheck
-    room_tbl = pgm.snapshot_from_tables(Room, schema="ops").tables["room"]
+    room_tbl = pgdm.snapshot_from_tables(Room, schema="ops").tables["room"]
     orig_chk = next(c for c in room_tbl.checks if "max_weight_kg" in c.expr_sql)
     for c_old, c_new in (
-        (orig_chk, pgm.CheckSnapshot(name="ck_room_weight_v2", expr_sql="max_weight_kg >= 1000")),
+        (orig_chk, pgdm.CheckSnapshot(name="ck_room_weight_v2", expr_sql="max_weight_kg >= 1000")),
         (
-            pgm.CheckSnapshot(name="legacy_weight_chk", expr_sql="max_weight_kg >= 500"),
-            pgm.CheckSnapshot(name="legacy_weight_chk", expr_sql="max_weight_kg >= 1000"),
+            pgdm.CheckSnapshot(name="legacy_weight_chk", expr_sql="max_weight_kg >= 500"),
+            pgdm.CheckSnapshot(name="legacy_weight_chk", expr_sql="max_weight_kg >= 1000"),
         ),
     ):
-        ops = pgm.diff_snapshots(
-            pgm.SchemaSnapshot(schema="ops", tables={"room": replace(room_tbl, checks=(c_old,))}),
-            pgm.SchemaSnapshot(schema="ops", tables={"room": replace(room_tbl, checks=(c_new,))}),
+        ops = pgdm.diff_snapshots(
+            pgdm.SchemaSnapshot(schema="ops", tables={"room": replace(room_tbl, checks=(c_old,))}),
+            pgdm.SchemaSnapshot(schema="ops", tables={"room": replace(room_tbl, checks=(c_new,))}),
         )
         drop_i = next(
             i
             for i, o in enumerate(ops)
-            if isinstance(o, pgm.DropConstraint) and o.name == c_old.name
+            if isinstance(o, pgdm.DropConstraint) and o.name == c_old.name
         )
         add_i = next(
             i
             for i, o in enumerate(ops)
-            if isinstance(o, pgm.AddCheck) and o.check.expr_sql == c_new.expr_sql
+            if isinstance(o, pgdm.AddCheck) and o.check.expr_sql == c_new.expr_sql
         )
         assert drop_i < add_i
 
     # 2. Adding an STI variant widens generated variant checks
-    snap_v2 = pgm.snapshot_from_tables(TaskKindType, Task, schema="ops")
+    snap_v2 = pgdm.snapshot_from_tables(TaskKindType, Task, schema="ops")
     task_v2 = snap_v2.tables["ops.task"]
     task_v1 = replace(
         task_v2,
@@ -414,8 +416,8 @@ def test_dormitory_check_sti_generated_and_fk_ordering_evolutions() -> None:
             c for c in task_v2.columns if c.name not in {"requires_welder", "parts_cost"}
         ),
         checks=(
-            pgm.CheckSnapshot(name="ck_task_kind_v1", expr_sql="task_kind_type_id IN (1)"),
-            pgm.CheckSnapshot(
+            pgdm.CheckSnapshot(name="ck_task_kind_v1", expr_sql="task_kind_type_id IN (1)"),
+            pgdm.CheckSnapshot(
                 name="ck_task_cleaning_v1",
                 expr_sql=(
                     "task_kind_type_id = 1 OR (extra_towels IS NULL AND peanut_refill_kg IS NULL)"
@@ -423,17 +425,17 @@ def test_dormitory_check_sti_generated_and_fk_ordering_evolutions() -> None:
             ),
         ),
     )
-    sti_ops = pgm.diff_snapshots(
-        pgm.SchemaSnapshot(schema="ops", tables={**snap_v2.tables, "ops.task": task_v1}), snap_v2
+    sti_ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="ops", tables={**snap_v2.tables, "ops.task": task_v1}), snap_v2
     )
-    assert any(isinstance(op, pgm.AddColumn) and op.column.name == "parts_cost" for op in sti_ops)
-    added_checks = {op.check.expr_sql for op in sti_ops if isinstance(op, pgm.AddCheck)}
+    assert any(isinstance(op, pgdm.AddColumn) and op.column.name == "parts_cost" for op in sti_ops)
+    added_checks = {op.check.expr_sql for op in sti_ops if isinstance(op, pgdm.AddCheck)}
     assert any("task_kind_type_id" in e and "1, 2" in e for e in added_checks)
     assert any("parts_cost" in e for e in added_checks)
     assert any("extra_towels" in e for e in added_checks)
 
     # 3. Generated column expression edit -> AlterColumnExpression; stored->virtual -> Drop + Add
-    charge_v1 = pgm.snapshot_from_tables(Charge, schema="desk").tables["charge"]
+    charge_v1 = pgdm.snapshot_from_tables(Charge, schema="desk").tables["charge"]
     charge_v2 = replace(
         charge_v1,
         columns=tuple(
@@ -448,24 +450,24 @@ def test_dormitory_check_sti_generated_and_fk_ordering_evolutions() -> None:
             for c in charge_v2.columns
         ),
     )
-    gen_ops = pgm.diff_snapshots(
-        pgm.SchemaSnapshot(schema="desk", tables={"charge": charge_v1}),
-        pgm.SchemaSnapshot(schema="desk", tables={"charge": charge_v2}),
+    gen_ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="desk", tables={"charge": charge_v1}),
+        pgdm.SchemaSnapshot(schema="desk", tables={"charge": charge_v2}),
     )
     assert any(
-        isinstance(o, pgm.AlterColumnExpression) and o.column == "amount" and o.stored
+        isinstance(o, pgdm.AlterColumnExpression) and o.column == "amount" and o.stored
         for o in gen_ops
     )
-    flip_ops = pgm.diff_snapshots(
-        pgm.SchemaSnapshot(schema="desk", tables={"charge": charge_v2}),
-        pgm.SchemaSnapshot(schema="desk", tables={"charge": charge_v3}),
+    flip_ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="desk", tables={"charge": charge_v2}),
+        pgdm.SchemaSnapshot(schema="desk", tables={"charge": charge_v3}),
     )
-    assert next(i for i, o in enumerate(flip_ops) if isinstance(o, pgm.DropColumn)) < next(
-        i for i, o in enumerate(flip_ops) if isinstance(o, pgm.AddColumn)
+    assert next(i for i, o in enumerate(flip_ops) if isinstance(o, pgdm.DropColumn)) < next(
+        i for i, o in enumerate(flip_ops) if isinstance(o, pgdm.AddColumn)
     )
 
     # 4. New table FK referencing newly added column + UNIQUE waits for AddUnique
-    full = pgm.snapshot_from_tables(Region, Dormitory, schema="core")
+    full = pgdm.snapshot_from_tables(Region, Dormitory, schema="core")
     reg_v2 = full.tables["region"]
     reg_v1 = replace(
         reg_v2,
@@ -478,23 +480,23 @@ def test_dormitory_check_sti_generated_and_fk_ordering_evolutions() -> None:
             _fk("fk_dormitory_code__region", ("code",), "region", ("code",), ref_schema="core"),
         ),
     )
-    fk_ops = pgm.diff_snapshots(
-        pgm.SchemaSnapshot(schema="core", tables={"region": reg_v1}),
-        pgm.SchemaSnapshot(schema="core", tables={"region": reg_v2, "dormitory": dorm_v2}),
+    fk_ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="core", tables={"region": reg_v1}),
+        pgdm.SchemaSnapshot(schema="core", tables={"region": reg_v2, "dormitory": dorm_v2}),
     )
     add_uq_at = next(
-        i for i, o in enumerate(fk_ops) if isinstance(o, pgm.AddUnique) and o.table == "region"
+        i for i, o in enumerate(fk_ops) if isinstance(o, pgdm.AddUnique) and o.table == "region"
     )
     create_at, create_op = next(
         (i, o)
         for i, o in enumerate(fk_ops)
-        if isinstance(o, pgm.CreateTable) and o.table.name == "dormitory"
+        if isinstance(o, pgdm.CreateTable) and o.table.name == "dormitory"
     )
     fk_at = (
         next(
             i
             for i, o in enumerate(fk_ops)
-            if isinstance(o, pgm.AddForeignKey) and o.table == "dormitory"
+            if isinstance(o, pgdm.AddForeignKey) and o.table == "dormitory"
         )
         if create_op.defer_fks
         else create_at
@@ -508,18 +510,18 @@ def test_temporal_check_sig_repartition_and_explicit_schema_compilation() -> Non
         _col("seq"),
         _col("during", "tstzrange"),
     )
-    s1 = pgm.SchemaSnapshot(
+    s1 = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "t": pgm.TableSnapshot(
+            "t": pgdm.TableSnapshot(
                 name="t",
                 columns=(*common, _col("old_title", "text")),
                 checks=(
-                    pgm.CheckSnapshot(name="chk_old_sig", expr_sql="seq > 0", validated=False),
-                    pgm.CheckSnapshot(name="chk_drop_me", expr_sql="seq < 100", validated=True),
+                    pgdm.CheckSnapshot(name="chk_old_sig", expr_sql="seq > 0", validated=False),
+                    pgdm.CheckSnapshot(name="chk_drop_me", expr_sql="seq < 100", validated=True),
                 ),
                 temporal_constraints=(
-                    pgm.TemporalSnapshot(
+                    pgdm.TemporalSnapshot(
                         name="t_old_uq",
                         columns=("seq",),
                         range_column="during",
@@ -529,18 +531,18 @@ def test_temporal_check_sig_repartition_and_explicit_schema_compilation() -> Non
             )
         },
     )
-    s2 = pgm.SchemaSnapshot(
+    s2 = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "t": pgm.TableSnapshot(
+            "t": pgdm.TableSnapshot(
                 name="t",
                 columns=(*common, _col("new_title", "text")),
                 checks=(
-                    pgm.CheckSnapshot(name="chk_renamed_sig", expr_sql="seq > 0", validated=True),
-                    pgm.CheckSnapshot(name="chk_brand_new", expr_sql="seq < 50", validated=True),
+                    pgdm.CheckSnapshot(name="chk_renamed_sig", expr_sql="seq > 0", validated=True),
+                    pgdm.CheckSnapshot(name="chk_brand_new", expr_sql="seq < 50", validated=True),
                 ),
                 temporal_constraints=(
-                    pgm.TemporalSnapshot(
+                    pgdm.TemporalSnapshot(
                         name="t_new_uq",
                         columns=("t_id",),
                         range_column="during",
@@ -551,59 +553,59 @@ def test_temporal_check_sig_repartition_and_explicit_schema_compilation() -> Non
         },
     )
     assert {"add_temporal_constraint", "drop_constraint", "validate_constraint", "add_check"} <= {
-        op.op_kind for op in pgm.diff_snapshots(s1, s2)
+        op.op_kind for op in pgdm.diff_snapshots(s1, s2)
     }
-    assert pgm.detect_potential_renames(s1, s2) == (("t", "old_title", "new_title"),)
+    assert pgdm.detect_potential_renames(s1, s2) == (("t", "old_title", "new_title"),)
 
-    extra_ops: tuple[pgm.MigrationOp, ...] = (
-        pgm.AlterColumnExpression(table="t", column="g", new_expr="a * 2", stored=False),
-        pgm.AlterColumnExpression(table="t", column="gs", new_expr="a * 3", stored=True),
-        pgm.AddTemporalConstraint(
+    extra_ops: tuple[pgdm.MigrationOp, ...] = (
+        pgdm.AlterColumnExpression(table="t", column="g", new_expr="a * 2", stored=False),
+        pgdm.AlterColumnExpression(table="t", column="gs", new_expr="a * 3", stored=True),
+        pgdm.AddTemporalConstraint(
             table="t",
-            temporal=pgm.TemporalSnapshot(
+            temporal=pgdm.TemporalSnapshot(
                 name="t_new_uq", columns=("t_id",), range_column="during", is_primary_key=False
             ),
         ),
     )
-    plan = pgm.compile_plan(extra_ops, version="20261203_aaaadj", title="extra", schema="public")
+    plan = pgdm.compile_plan(extra_ops, version="20261203_aaaadj", title="extra", schema="public")
     assert any(h.code == "stored_generated_column_rewrite" for h in plan.hazards)
-    rendered = pgm.render_python_migration(plan)
+    rendered = pgdm.render_python_migration(plan)
     assert "AlterColumnExpression" in rendered
     assert "AddTemporalConstraint" in rendered
 
     # Repartitioning recreates table; self/cyclic FKs defer cleanly; ambiguous rename -> ()
     base_pk = _col("base_id", primary_key=True)
-    ev_tbl = pgm.TableSnapshot(name="ev", columns=(_col("ev_id", primary_key=True),))
-    s_cur = pgm.SchemaSnapshot(
+    ev_tbl = pgdm.TableSnapshot(name="ev", columns=(_col("ev_id", primary_key=True),))
+    s_cur = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "base": pgm.TableSnapshot(
+            "base": pgdm.TableSnapshot(
                 name="base",
                 columns=(base_pk, _col("x", "text"), _col("y", "text")),
                 checks=(
-                    pgm.CheckSnapshot(name="chk_old_val", expr_sql="base_id > 0", validated=True),
+                    pgdm.CheckSnapshot(name="chk_old_val", expr_sql="base_id > 0", validated=True),
                 ),
             ),
             "ev": ev_tbl,
         },
     )
-    s_des = pgm.SchemaSnapshot(
+    s_des = pgdm.SchemaSnapshot(
         schema="public",
         tables={
-            "base": pgm.TableSnapshot(
+            "base": pgdm.TableSnapshot(
                 name="base",
                 columns=(base_pk, _col("code", "text"), _col("a", "text"), _col("b", "text")),
                 checks=(
-                    pgm.CheckSnapshot(name="chk_new_val", expr_sql="base_id > 0", validated=True),
+                    pgdm.CheckSnapshot(name="chk_new_val", expr_sql="base_id > 0", validated=True),
                 ),
             ),
             "ev": replace(
                 ev_tbl,
-                partition_by=pgm.PartitionSnapshot(
-                    strategy=pgm.enums.PartitionStrategy.RANGE, columns=("ev_id",)
+                partition_by=pgdm.PartitionSnapshot(
+                    strategy=pgdm.enums.PartitionStrategy.RANGE, columns=("ev_id",)
                 ),
             ),
-            "node": pgm.TableSnapshot(
+            "node": pgdm.TableSnapshot(
                 name="node",
                 columns=(
                     _col("node_id", primary_key=True),
@@ -615,7 +617,7 @@ def test_temporal_check_sig_repartition_and_explicit_schema_compilation() -> Non
                     _fk("fk_node_other", ("other_id",), "other", ("other_id",), ref_schema=None),
                 ),
             ),
-            "other": pgm.TableSnapshot(
+            "other": pgdm.TableSnapshot(
                 name="other",
                 columns=(_col("other_id", primary_key=True), _col("node_id", nullable=True)),
                 foreign_keys=(
@@ -624,31 +626,31 @@ def test_temporal_check_sig_repartition_and_explicit_schema_compilation() -> Non
             ),
         },
     )
-    ops_mix = pgm.diff_snapshots(s_cur, s_des)
+    ops_mix = pgdm.diff_snapshots(s_cur, s_des)
     assert next(
-        i for i, o in enumerate(ops_mix) if isinstance(o, pgm.DropTable) and o.table == "ev"
+        i for i, o in enumerate(ops_mix) if isinstance(o, pgdm.DropTable) and o.table == "ev"
     ) < next(
-        i for i, o in enumerate(ops_mix) if isinstance(o, pgm.CreateTable) and o.table.name == "ev"
+        i for i, o in enumerate(ops_mix) if isinstance(o, pgdm.CreateTable) and o.table.name == "ev"
     )
-    assert pgm.detect_potential_renames(s_cur, s_des) == ()
+    assert pgdm.detect_potential_renames(s_cur, s_des) == ()
 
     # Explicit vs default table schema resolution in compile_plan
-    explicit_tbl = pgm.TableSnapshot(
+    explicit_tbl = pgdm.TableSnapshot(
         name="guest", schema="desk", columns=(_col("guest_id", primary_key=True),)
     )
-    default_tbl = pgm.TableSnapshot(
+    default_tbl = pgdm.TableSnapshot(
         name="note", schema="", columns=(_col("note_id", primary_key=True),)
     )
-    ms_plan = pgm.compile_plan(
+    ms_plan = pgdm.compile_plan(
         (
-            pgm.AddColumn(table="guest", column=_col("badge", "text", nullable=True)),
-            pgm.AddColumn(table="note", column=_col("body", "text", nullable=True)),
+            pgdm.AddColumn(table="guest", column=_col("badge", "text", nullable=True)),
+            pgdm.AddColumn(table="note", column=_col("body", "text", nullable=True)),
         ),
         version="20261205_aaaaaa",
         title="multi_schema",
         schema="public",
-        current_snapshot=pgm.SchemaSnapshot(schema="public", tables={"guest": explicit_tbl}),
-        target_snapshot=pgm.SchemaSnapshot(
+        current_snapshot=pgdm.SchemaSnapshot(schema="public", tables={"guest": explicit_tbl}),
+        target_snapshot=pgdm.SchemaSnapshot(
             schema="public", tables={"guest": explicit_tbl, "note": default_tbl}
         ),
     )

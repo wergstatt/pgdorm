@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     PgContainerInfo,
     SqlBranchKind,
@@ -40,7 +40,7 @@ async def test_sql_coverage_static_vs_live_parity_across_executors(
 
     # Seed a Dormitory Guest for SELECT, PreparedQuery, UPDATE, and aliased UPDATE parity.
     guest = await dorm_db.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(
             Guest(
                 email="parity@savanna.org",
@@ -55,18 +55,18 @@ async def test_sql_coverage_static_vs_live_parity_across_executors(
     )
 
     # Static inspect_coverage vs live SqlCoverageRecorder across all read/write executors.
-    sel_q = pg.select(Guest).where(Guest.email == guest.email)
-    prep_q = pg.prepare(lambda email: pg.select(Guest).where(Guest.email == email))
-    prep_in = pg.prepare(lambda ids: pg.select(Guest).where(Guest.guest_id.in_any(ids)))
+    sel_q = pgd.select(Guest).where(Guest.email == guest.email)
+    prep_q = pgd.prepare(lambda email: pgd.select(Guest).where(Guest.email == email))
+    prep_in = pgd.prepare(lambda ids: pgd.select(Guest).where(Guest.guest_id.in_any(ids)))
     g_alias = Guest.alias("g2")
     upd_alias_q = (
-        pg.update(Booking)
+        pgd.update(Booking)
         .from_(g_alias)
         .set(reference_code="PARITY")
         .where((Booking.primary_guest_id == g_alias.guest_id) & (g_alias.email == guest.email))
     )
-    upd_mud_q = pg.update(MudBath).set(mud_temp_c=40).where(MudBath.bath_id == -1)
-    unp_q = pg.select_expr(pg.func("uuidv7")).allow_unprobeable(reason="parity ack")
+    upd_mud_q = pgd.update(MudBath).set(mud_temp_c=40).where(MudBath.bath_id == -1)
+    unp_q = pgd.select_expr(pgd.func("uuidv7")).allow_unprobeable(reason="parity ack")
 
     static_sel = inspect_coverage(sel_q)
     static_prep_unbound = inspect_coverage(prep_q)
@@ -86,8 +86,8 @@ async def test_sql_coverage_static_vs_live_parity_across_executors(
         await dorm_db.all(sel_q)
         await dorm_db.one(prep_q.bind(email=guest.email))
         await dorm_db.all(prep_in.bind(ids=[guest.guest_id]))
-        await dorm_db.json(sel_q, mode=pg.enums.JsonMode.CLIENT)
-        await dorm_db.json(sel_q, mode=pg.enums.JsonMode.SERVER)
+        await dorm_db.json(sel_q, mode=pgd.enums.JsonMode.CLIENT)
+        await dorm_db.json(sel_q, mode=pgd.enums.JsonMode.SERVER)
         async for _ in dorm_db.stream(sel_q):
             pass
         await dorm_db.get(Guest, guest.guest_id)
@@ -122,12 +122,12 @@ def test_sql_coverage_xdist_fail_closed_unprobeable_ack_live(
 
     test_ack.write_text(
         f"""
-import pgdorm as pg
+import pgdorm as pgd
 
 async def test_acknowledged_volatile() -> None:
-    pool = await pg.Pool.connect({dsn!r}, max_size=2, pool_mode=pg.enums.PoolMode({pool_mode!r}))
+    pool = await pgd.Pool.connect({dsn!r}, max_size=2, pool_mode=pgd.enums.PoolMode({pool_mode!r}))
     try:
-        await pool.one(pg.select_expr(pg.func("uuidv7")).allow_unprobeable(reason="worker a ack"))
+        await pool.one(pgd.select_expr(pgd.func("uuidv7")).allow_unprobeable(reason="worker a ack"))
     finally:
         await pool.close()
 """,
@@ -135,12 +135,12 @@ async def test_acknowledged_volatile() -> None:
     )
     test_unack.write_text(
         f"""
-import pgdorm as pg
+import pgdorm as pgd
 
 async def test_unacknowledged_volatile() -> None:
-    pool = await pg.Pool.connect({dsn!r}, max_size=2, pool_mode=pg.enums.PoolMode({pool_mode!r}))
+    pool = await pgd.Pool.connect({dsn!r}, max_size=2, pool_mode=pgd.enums.PoolMode({pool_mode!r}))
     try:
-        await pool.one(pg.select_expr(pg.func("uuidv7")))
+        await pool.one(pgd.select_expr(pgd.func("uuidv7")))
     finally:
         await pool.close()
 """,
@@ -215,23 +215,25 @@ async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
 
     with sql_coverage() as cov:
         # 1. Shortcut update(key, Patch): only DML_MATCH branches (no redundant PK WHERE branches).
-        await dorm_db.update(g.guest_id, pg.Patch(Guest, peanut_points=99), tag="sc.upd")
-        with pytest.raises(pg.NoResultError):
-            await dorm_db.update(-999, pg.Patch(Guest, peanut_points=100), tag="sc.upd")
+        await dorm_db.update(g.guest_id, pgd.Patch(Guest, peanut_points=99), tag="sc.upd")
+        with pytest.raises(pgd.NoResultError):
+            await dorm_db.update(-999, pgd.Patch(Guest, peanut_points=100), tag="sc.upd")
 
         # 2. update_versioned & delete_versioned: emit OPTIMISTIC_LOCK (matched + conflict).
-        fresh = await dorm_db.update_versioned(note, pg.Patch(FrontDeskNote, message="Updated"))
-        with pytest.raises(pg.OptimisticLockError):
-            await dorm_db.update_versioned(note, pg.Patch(FrontDeskNote, message="Stale"))
+        fresh = await dorm_db.update_versioned(note, pgd.Patch(FrontDeskNote, message="Updated"))
+        with pytest.raises(pgd.OptimisticLockError):
+            await dorm_db.update_versioned(note, pgd.Patch(FrontDeskNote, message="Stale"))
         assert fresh.message == "Updated"
-        with pytest.raises(pg.OptimisticLockError):
+        with pytest.raises(pgd.OptimisticLockError):
             await dorm_db.delete_versioned(note)
         await dorm_db.delete_versioned(fresh)
 
         # 3. STI CleaningTask rolls discriminator into a single table-scoped rollup entry.
-        await dorm_db.all(pg.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sti.q1"))
         await dorm_db.all(
-            pg.select(CleaningTask).where(CleaningTask.summary == "Sweep floor").tag("sti.q2")
+            pgd.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sti.q1")
+        )
+        await dorm_db.all(
+            pgd.select(CleaningTask).where(CleaningTask.summary == "Sweep floor").tag("sti.q2")
         )
 
     report = cov.report()
@@ -274,12 +276,12 @@ async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    import pgdorm.migrate as pgm
+    import pgdorm.migrate as pgdm
     from tests.test_support.factories import create_dorm_schema
     from tests.test_support.onboarding import load_sql_schema
 
     await create_dorm_schema(pg_db)
-    await pgm.apply_ddl(pg_db, pgm.CreateExtension(name="pg_trgm", schema="public"))
+    await pgdm.apply_ddl(pg_db, pgdm.CreateExtension(name="pg_trgm", schema="public"))
     load_sql_schema(
         pg_db,
         pg_info,
@@ -312,14 +314,16 @@ async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
     )
 
     trgm_q = (
-        pg.select(Guest)
-        .where(pg.func("public.similarity", Guest.first_name, "Jumbo") > 0.5)
+        pgd.select(Guest)
+        .where(pgd.func("public.similarity", Guest.first_name, "Jumbo") > 0.5)
         .tag("dyn.trgm")
     )
     udf_q = (
-        pg.select(Guest).where(pg.func("double_points", Guest.peanut_points) > 20).tag("dyn.udf")
+        pgd.select(Guest).where(pgd.func("double_points", Guest.peanut_points) > 20).tag("dyn.udf")
     )
-    mixed_q = pg.select(Guest).where(pg.func("mixed_vol", Guest.peanut_points) > 0).tag("dyn.mixed")
+    mixed_q = (
+        pgd.select(Guest).where(pgd.func("mixed_vol", Guest.peanut_points) > 0).tag("dyn.mixed")
+    )
 
     # Measure baseline queries_executed / RTTs outside sql_coverage (direct & PgBouncer).
     base_before = pg_db.stats()

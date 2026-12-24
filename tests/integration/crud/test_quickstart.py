@@ -5,8 +5,8 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm import typing as pgt
 from pgdorm.runtime import min_postgres_version
@@ -25,7 +25,7 @@ from tests.test_support.dorm import (
 )
 
 # The guest corner of the Elephant Dormitory, created fresh per test so ids stay deterministic.
-GUEST_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest, GuestReview)
+GUEST_TABLES: tuple[pgd.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest, GuestReview)
 
 
 async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: Any) -> None:
@@ -33,7 +33,7 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: An
     assert pg_db.server_version_num >= 180_000
 
     jumbo = await pg_db.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(
             Guest(
                 email="jumbo@savanna.org",
@@ -51,32 +51,32 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: An
     assert len({Guest.guest_id, Guest.email}) == 2
 
     fetched = await pg_db.one_or_none(
-        pg.select(Guest).where((Guest.email == "jumbo@savanna.org") & Guest.phone.is_null())
+        pgd.select(Guest).where((Guest.email == "jumbo@savanna.org") & Guest.phone.is_null())
     )
     assert fetched == jumbo
 
     # Single-shape null-safe comparisons (`IS [NOT] DISTINCT FROM`) + 3-state `pg.UNSET` patch
     pip = await pg_db.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(Guest(email="pip@borneo.org", first_name="Pip", last_name="Borneo", phone="+60-1"))
         .returning(Guest)
     )
-    assert (await pg_db.all(pg.select(Guest).where(Guest.phone.is_not_distinct_from(None)))) == [
+    assert (await pg_db.all(pgd.select(Guest).where(Guest.phone.is_not_distinct_from(None)))) == [
         jumbo
     ]
-    assert (await pg_db.all(pg.select(Guest).where(Guest.phone.is_not_distinct_from("+60-1")))) == [
-        pip
-    ]
-    assert (await pg_db.all(pg.select(Guest).where(Guest.phone.is_distinct_from(None)))) == [pip]
+    assert (
+        await pg_db.all(pgd.select(Guest).where(Guest.phone.is_not_distinct_from("+60-1")))
+    ) == [pip]
+    assert (await pg_db.all(pgd.select(Guest).where(Guest.phone.is_distinct_from(None)))) == [pip]
 
     # Pool-scoped dry-run compile emits the table's explicit schema
-    compiled = pg_db.compile(pg.select(Guest).where(Guest.phone.is_not_distinct_from(None)))
+    compiled = pg_db.compile(pgd.select(Guest).where(Guest.phone.is_not_distinct_from(None)))
     assert "desk.guest" in compiled.sql
     assert compiled.cacheable is True
 
     patched = await pg_db.one(
-        pg.update(Guest)
-        .set(first_name=pg.UNSET, phone=None, peanut_points=0)
+        pgd.update(Guest)
+        .set(first_name=pgd.UNSET, phone=None, peanut_points=0)
         .where(Guest.guest_id == pip.guest_id)
         .returning(Guest)
     )
@@ -86,7 +86,7 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: An
 
     # Explicit full-table DML opt-in works end-to-end
     deleted_all = await pg_db.execute(
-        pg.delete(Guest).allow_full_table(reason="clear isolated test schema")
+        pgd.delete(Guest).allow_full_table(reason="clear isolated test schema")
     )
     assert deleted_all == 2
 
@@ -105,14 +105,14 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
     await pg_db.create_all(*GUEST_TABLES)
 
     jumbo = await pg_db.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Savanna"))
         .returning(Guest)
     )
 
     # Bulk insert via PostgreSQL `UNNEST(...) WITH ORDINALITY` (1 fixed SQL & ordered RETURNING!)
     created = await pg_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             GuestReview,
             [
                 _review(jumbo.guest_id, "Mud Spa", featured=True, score="91.00"),
@@ -128,7 +128,7 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
 
     # Filter with `= ANY($1::int8[])` (never variable-length `IN (...)`)
     selected = await pg_db.all(
-        pg.select(GuestReview)
+        pgd.select(GuestReview)
         .where(
             GuestReview.guest_review_id.in_any(
                 [created[0].guest_review_id, created[2].guest_review_id]
@@ -141,7 +141,7 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
 
     # UPDATE ... RETURNING
     updated = await pg_db.one(
-        pg.update(GuestReview)
+        pgd.update(GuestReview)
         .set(featured=True, score=Decimal("75.00"))
         .where(GuestReview.guest_review_id == created[1].guest_review_id)
         .returning(GuestReview)
@@ -151,13 +151,13 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
 
     # DELETE ... RETURNING
     deleted = await pg_db.one(
-        pg.delete(GuestReview)
+        pgd.delete(GuestReview)
         .where(GuestReview.guest_review_id == created[0].guest_review_id)
         .returning(GuestReview)
         .tag("quickstart.delete_review")
     )
     assert deleted == pg_snapshot(name="deleted_review")
-    remaining = await pg_db.all(pg.select(GuestReview).order_by(GuestReview.guest_review_id.asc()))
+    remaining = await pg_db.all(pgd.select(GuestReview).order_by(GuestReview.guest_review_id.asc()))
     assert [r.guest_review_id for r in remaining] == [2, 3, 4]
 
 
@@ -166,12 +166,12 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
     await pg_db.create_all(*GUEST_TABLES)
 
     pip = await pg_db.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(Guest(email="pip@borneo.org", first_name="Pip", last_name="Borneo"))
         .returning(Guest)
     )
     await pg_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             GuestReview,
             [
                 _review(pip.guest_id, "One", featured=True, score="60.00"),
@@ -183,10 +183,10 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
     # Cold pipeline: 2 separate statements flushed in ONE PostgreSQL network round-trip!
     async with pg_db.trace() as cold, pg_db.pipeline() as pipe:
         guest_h = pipe.add(
-            pg.select(Guest).where(Guest.guest_id == pip.guest_id).tag("quickstart.get_guest")
+            pgd.select(Guest).where(Guest.guest_id == pip.guest_id).tag("quickstart.get_guest")
         )
         reviews_h = pipe.add(
-            pg.select(GuestReview)
+            pgd.select(GuestReview)
             .where(GuestReview.guest_id == pip.guest_id)
             .order_by(GuestReview.score.desc())
             .tag("quickstart.reviews_by_guest")
@@ -201,9 +201,11 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
 
     # Warm pipeline: 1 RTT AND 100% prepared-statement cache hits (zero Parse messages!)
     async with pg_db.trace() as warm, pg_db.pipeline() as pipe:
-        pipe.add(pg.select(Guest).where(Guest.guest_id == pip.guest_id).tag("quickstart.get_guest"))
         pipe.add(
-            pg.select(GuestReview)
+            pgd.select(Guest).where(Guest.guest_id == pip.guest_id).tag("quickstart.get_guest")
+        )
+        pipe.add(
+            pgd.select(GuestReview)
             .where(GuestReview.guest_id == pip.guest_id)
             .order_by(GuestReview.score.desc())
             .tag("quickstart.reviews_by_guest")
@@ -219,7 +221,9 @@ async def test_auto_fk_index_created_and_container_ready(
     pg_info: PgContainerInfo,
 ) -> None:
     rows = await pg_db.all(
-        pg.select_expr(pg.cast(pg.func("current_setting", pg.lit("server_version_num")), pg.Int4))
+        pgd.select_expr(
+            pgd.cast(pgd.func("current_setting", pgd.lit("server_version_num")), pgd.Int4)
+        )
     )
     ver = rows[0][0]
     assert isinstance(ver, int)
@@ -231,14 +235,14 @@ async def test_auto_fk_index_created_and_container_ready(
     idx_cls = pgm_catalog.PgClass.alias("i")
     tbl_cls = pgm_catalog.PgClass.alias("t")
     idx_rows = await pg_db.all(
-        pg.select(pgm_catalog.PgIndex)
+        pgd.select(pgm_catalog.PgIndex)
         .join(idx_cls, on=pgm_catalog.PgIndex.indexrelid == idx_cls.oid)
         .join(tbl_cls, on=pgm_catalog.PgIndex.indrelid == tbl_cls.oid)
         .join(pgm_catalog.PgNamespace, on=tbl_cls.relnamespace == pgm_catalog.PgNamespace.oid)
         .columns(idx_cls.relname)
         .where((pgm_catalog.PgNamespace.nspname == "desk") & (tbl_cls.relname == "guest_review"))
     )
-    review_snap = pgm.snapshot_from_tables(*GUEST_TABLES, schema=pg_db.schema).tables[
+    review_snap = pgdm.snapshot_from_tables(*GUEST_TABLES, schema=pg_db.schema).tables[
         "desk.guest_review"
     ]
     expected_fk_idx = next(i.name for i in review_snap.indexes if i.columns == ("guest_id",))
@@ -250,7 +254,7 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
 ) -> None:
     await pg_db.create_all(*GUEST_TABLES)
     rows = await pg_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(email="a@herd.org", first_name="A", last_name="Herd"),
@@ -276,7 +280,7 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
 
     # Mixed explicit vs omitted identity falls back cleanly to VALUES with literal DEFAULT
     id_rows = await pg_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(email="auto@herd.org", first_name="Auto", last_name="Id"),
@@ -299,12 +303,12 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
 ) -> None:
     await pg_db.create_all(*GUEST_TABLES)
     created = await pg_db.one(
-        pg.insert(Guest)
+        pgd.insert(Guest)
         .values(_herd("one@herd.org", "Initial 1", 10))
         .on_conflict_do_update(
             Guest.email,
-            first_name=pg.excluded(Guest.first_name),
-            peanut_points=pg.excluded(Guest.peanut_points),
+            first_name=pgd.excluded(Guest.first_name),
+            peanut_points=pgd.excluded(Guest.peanut_points),
         )
         .returning(Guest)
     )
@@ -313,7 +317,7 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
     # Single-row upsert updates existing row in 1 RTT
     async with pg_db.trace() as tr_one:
         updated = await pg_db.one(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(_herd("one@herd.org", "Renamed 1", 25))
             .on_conflict_do_update(Guest.email, update_cols=(Guest.first_name, Guest.peanut_points))
             .returning(Guest)
@@ -326,7 +330,7 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
     # Bulk UNNEST upsert preserves O(1) shape_hash across batch sizes + supports WHERE filter
     def bulk(guests: list[Guest]) -> pgt.Returning[Guest]:
         return (
-            pg.insert_many(Guest, guests)
+            pgd.insert_many(Guest, guests)
             .on_conflict_do_update(
                 Guest.email,
                 update_cols=(Guest.first_name, Guest.peanut_points),
@@ -337,7 +341,7 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
 
     q_bulk_1 = bulk([_herd("one@herd.org", "Blocked", 1)])
     q_bulk_2 = bulk([_herd("one@herd.org", "Skip Me", 1), _herd("two@herd.org", "Brand New", 7)])
-    c1, c2 = pg.compile(q_bulk_1), pg.compile(q_bulk_2)
+    c1, c2 = pgd.compile(q_bulk_1), pgd.compile(q_bulk_2)
     assert "FROM unnest(" in c1.sql
     assert c1.cacheable
     assert c1.shape_hash == c2.shape_hash
@@ -347,7 +351,7 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
     assert tr_bulk.rtts == 1
     # one@ matched the conflict but WHERE blocked the update; two@ was inserted!
     assert [r.email for r in upserted] == ["two@herd.org"]
-    row1 = await pg_db.one(pg.select(Guest).where(Guest.email == "one@herd.org"))
+    row1 = await pg_db.one(pgd.select(Guest).where(Guest.email == "one@herd.org"))
     assert row1.first_name == "Renamed 1"
     assert row1.peanut_points == 25
 
@@ -367,7 +371,7 @@ async def test_insert_stage_and_upsert_by_name_live_single_rtt(pg_db: TestDB) ->
     # 1. Single Insert.values(..., by_name=True, **overrides) in 1 RTT
     async with pg_db.trace() as tr_one:
         first = await pg_db.one(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(
                 GuestPayload(
                     email="s1@herd.org", first_name="First", last_name="H", peanut_points=5
@@ -384,7 +388,7 @@ async def test_insert_stage_and_upsert_by_name_live_single_rtt(pg_db: TestDB) ->
     #    both server-defaulted public_id (uuidv7) AND unprovided loyalty tier on existing rows.
     async with pg_db.trace() as tr_bulk:
         synced = await pg_db.all(
-            pg.insert_many(
+            pgd.insert_many(
                 Guest,
                 [
                     GuestPayload(
@@ -426,14 +430,14 @@ async def test_insert_stage_and_upsert_by_name_live_single_rtt(pg_db: TestDB) ->
                     email="s3@herd.org", first_name="Third", last_name="H", peanut_points=1
                 ),
             ],
-            pg.StageOptions(
+            pgd.StageOptions(
                 by_name=True,
                 index_on=(StageGuestFeed.email,),
                 analyze=True,
             ),
         )
         h_merged = pipe.add(
-            pg.merge(Guest)
+            pgd.merge(Guest)
             .using(StageGuestFeed)
             .on(Guest.email)
             .when_matched_update(by_name=True, exclude=(StageGuestFeed.loyalty_tier_type_id,))
@@ -448,7 +452,7 @@ async def test_insert_stage_and_upsert_by_name_live_single_rtt(pg_db: TestDB) ->
 
     async with pg_db.trace() as tr_excl:
         excl_row = await pg_db.one(
-            pg.insert(Guest)
+            pgd.insert(Guest)
             .values(
                 Guest(
                     email="s1@herd.org",
@@ -472,7 +476,7 @@ async def test_open_expression_algebra_atomic_counter_case_and_subqueries(
 ) -> None:
     await pg_db.create_all(*GUEST_TABLES)
     guests = await pg_db.all(
-        pg.insert_many(
+        pgd.insert_many(
             Guest,
             [
                 Guest(
@@ -489,7 +493,7 @@ async def test_open_expression_algebra_atomic_counter_case_and_subqueries(
         ).returning(Guest)
     )
     await pg_db.execute(
-        pg.insert(GuestReview).values(
+        pgd.insert(GuestReview).values(
             _review(guests[0].guest_id, "Hay pillows", featured=False, score="80.00")
         )
     )
@@ -497,7 +501,7 @@ async def test_open_expression_algebra_atomic_counter_case_and_subqueries(
     # Atomic counter decrement (`SET peanut_points = peanut_points - $1`) in 1 RTT!
     async with pg_db.trace() as tr_dec:
         updated = await pg_db.one(
-            pg.update(Guest)
+            pgd.update(Guest)
             .set(peanut_points=Guest.peanut_points - 2)
             .where((Guest.email == "a@herd.org") & (Guest.peanut_points >= 2))
             .returning(Guest)
@@ -506,17 +510,17 @@ async def test_open_expression_algebra_atomic_counter_case_and_subqueries(
     assert updated.peanut_points == 8
 
     # CASE + arithmetic + relational predicates + EXISTS + scalar subquery + BETWEEN + <> ALL
-    has_review = pg.exists(
-        pg.select(GuestReview)
+    has_review = pgd.exists(
+        pgd.select(GuestReview)
         .columns(GuestReview.guest_review_id)
         .where(GuestReview.guest_id == Guest.guest_id)
     )
-    most_points = pg.subquery(pg.select(Guest).columns(pg.max(Guest.peanut_points)))
+    most_points = pgd.subquery(pgd.select(Guest).columns(pgd.max(Guest.peanut_points)))
     rows = await pg_db.all(
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
             Guest.first_name.concat("-ok").alias("name_tag"),
-            pg.case((Guest.peanut_points >= 5, "plenty"), else_="low").alias("level"),
+            pgd.case((Guest.peanut_points >= 5, "plenty"), else_="low").alias("level"),
             Guest.pillow,
         )
         .where(

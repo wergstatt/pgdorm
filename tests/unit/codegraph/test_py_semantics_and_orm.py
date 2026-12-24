@@ -21,7 +21,7 @@ pytestmark = pytest.mark.unit
 
 def test_pg_table_columns_fks_constraints_hatches_and_registry() -> None:
     src = """
-import pgdorm as pg
+import pgdorm as pgd
 from typing import Annotated, Optional
 from uuid import UUID
 from pgdorm.enums import OnDelete
@@ -141,7 +141,7 @@ DORM_REGISTRY = Registry(Room, Guest)
 
 def test_query_reads_writes_columns_contexts_and_hatches() -> None:
     src = """
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.runtime import Pool, Transaction, with_rls
 from dorm.models import Guest, Room
 
@@ -149,7 +149,7 @@ from dorm.models import Guest, Room
 async def read_guests(pool: Pool) -> list[object]:
     async with pool.pipeline() as pipe:
         q = (
-            pg.select(Guest)
+            pgd.select(Guest)
             .join(Room)
             .left_join(Room)
             .from_(Guest)
@@ -167,23 +167,23 @@ async def write_tx(pool: Pool) -> None:
     async with pool.transaction() as tx:
         async with tx.savepoint():
             await tx.execute(
-                pg.insert(Guest(notes="hi")).on_conflict_do_update(
+                pgd.insert(Guest(notes="hi")).on_conflict_do_update(
                     Guest.guest_id, notes="hi2", by_name=True
                 )
             )
-            await tx.execute(pg.insert_many(Guest, [Guest(notes="bulk")]))
-            await tx.execute(pg.update(Guest).set(notes="upd").where(Guest.guest_id == 1))
-            await tx.execute(pg.delete(Guest).where(Guest.guest_id == 2))
+            await tx.execute(pgd.insert_many(Guest, [Guest(notes="bulk")]))
+            await tx.execute(pgd.update(Guest).set(notes="upd").where(Guest.guest_id == 1))
+            await tx.execute(pgd.delete(Guest).where(Guest.guest_id == 2))
 
 
 async def helper_in_tx(tx: Transaction) -> None:
-    await tx.execute(pg.insert(Guest).values(notes="v"))
+    await tx.execute(pgd.insert(Guest).values(notes="v"))
 
 
 async def rls_and_external(pool: Pool) -> None:
     async with with_rls(pool, tenant_id=1):
-        pg.select_expr(Guest.guest_id)
-    pg.run_external_sql_tx(pool, reason="legacy proc")
+        pgd.select_expr(Guest.guest_id)
+    pgd.run_external_sql_tx(pool, reason="legacy proc")
 """
     det = extract_python_details("python/dorm/service.py", src, root_names=("python",))
     edges = det.result.edges
@@ -351,18 +351,18 @@ def test_cross_file_facade_column_and_registry_linking(tmp_path: Path) -> None:
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("from ._models import Order\n", encoding="utf-8")
     (pkg / "_models.py").write_text(
-        "import pgdorm as pg\n\n"
-        "class Order(pg.Table):\n"
-        "    order_id: pg.Col[int] = pg.pk()\n"
-        "    total_cents: pg.Col[int] = pg.col()\n",
+        "import pgdorm as pgd\n\n"
+        "class Order(pgd.Table):\n"
+        "    order_id: pgd.Col[int] = pgd.pk()\n"
+        "    total_cents: pgd.Col[int] = pgd.col()\n",
         encoding="utf-8",
     )
     (pkg / "ops.py").write_text(
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from shop import Order\n\n"
-        "SHOP_REG = pg.Registry(Order)\n\n"
+        "SHOP_REG = pgd.Registry(Order)\n\n"
         "def fetch_totals():\n"
-        "    return pg.select(Order).columns(Order.total_cents)\n",
+        "    return pgd.select(Order).columns(Order.total_cents)\n",
         encoding="utf-8",
     )
     res = extract_repository(tmp_path)
@@ -382,19 +382,19 @@ def test_cross_file_facade_column_and_registry_linking(tmp_path: Path) -> None:
 
 def test_orm_and_semantics_edge_cases() -> None:
     src = """
-import pgdorm as pg
+import pgdorm as pgd
 from dorm.models import Guest
 from app.pkg import sub
 
 class Plain:
     x: int = 1
 
-class WeirdTable(pg.Table, other_kw=1):
-    a: pg.Col[int | str] = col()
-    b: pg.Col[None | None] = pg.col()
-    c: pg.Col[list[str]] = pg.col()
+class WeirdTable(pgd.Table, other_kw=1):
+    a: pgd.Col[int | str] = col()
+    b: pgd.Col[None | None] = pgd.col()
+    c: pgd.Col[list[str]] = pgd.col()
     d: list[int] = [1]
-    e: pg.Col[int] = pg.fk(get_target())
+    e: pgd.Col[int] = pgd.fk(get_target())
     self.attr: int = 2
 
     @classmethod
@@ -402,8 +402,8 @@ class WeirdTable(pg.Table, other_kw=1):
         helper()
         return (Unique(cls.a),)
 
-REG_ANN: object = pg.Registry(WeirdTable, 123)
-obj.reg = pg.Registry(WeirdTable)
+REG_ANN: object = pgd.Registry(WeirdTable, 123)
+obj.reg = pgd.Registry(WeirdTable)
 
 @get_dec()()
 def decorated_dynamic():
@@ -419,18 +419,18 @@ def non_ep(a: sub.Thing, b: sub.Thing) -> None:
         pass
     with get_ctx()():
         pass
-    pg.insert(get_row()())
-    pg.insert().values(x=1)
-    pg.insert(get_tbl()).values(x=1)
-    pg.update(get_tbl()()).set(x=1)
+    pgd.insert(get_row()())
+    pgd.insert().values(x=1)
+    pgd.insert(get_tbl()).values(x=1)
+    pgd.update(get_tbl()()).set(x=1)
     obj.set(x=1)
-    pg.insert_many(Guest)
-    pg.insert_many(get_tbl(), [])
-    pg.select(Guest).join(plain_var).columns(
+    pgd.insert_many(Guest)
+    pgd.insert_many(get_tbl(), [])
+    pgd.select(Guest).join(plain_var).columns(
         Guest._hidden, obj.x, Plain.x, UnknownClass.col, Guest.name, k=Guest.name
     )
-    pg.select(get_mod().tbl)
-    pg.select(mod.lower_col)
+    pgd.select(get_mod().tbl)
+    pgd.select(mod.lower_col)
     WeirdTable(a=1)
     chain().set(x=1)
     def inner():
@@ -467,19 +467,19 @@ def non_ep(a: sub.Thing, b: sub.Thing) -> None:
 
 def test_abstract_table_subclasses_insert_many_and_imported_model_kwargs() -> None:
     src = """
-import pgdorm as pg
+import pgdorm as pgd
 from shop.models import Order
 
-class BaseDomainTable(pg.Table, abstract=True, schema="grid"):
+class BaseDomainTable(pgd.Table, abstract=True, schema="grid"):
     pass
 
 class Substation(BaseDomainTable):
-    substation_id: pg.Col[int] = pg.pk()
-    code: pg.Col[str] = pg.col()
+    substation_id: pgd.Col[int] = pgd.pk()
+    code: pgd.Col[str] = pgd.col()
 
 def persist(rows):
     item = Order(total_cents=500)
-    pg.insert_many(Substation, rows)
+    pgd.insert_many(Substation, rows)
     return item
 """
     det = extract_python_details("python/grid/models.py", src, root_names=("python",))
@@ -498,28 +498,28 @@ def persist(rows):
 
 def test_nested_route_closures_local_imports_and_isolated_complexity() -> None:
     src = """
-import pgdorm as pg
+import pgdorm as pgd
 from fastapi import FastAPI
 
 SCHEMA = "vault"
 
 
-class BaseVault(pg.Table, abstract=True, schema=SCHEMA):
+class BaseVault(pgd.Table, abstract=True, schema=SCHEMA):
     pass
 
 
 class Board(BaseVault):
-    board_id: pg.Col[int] = pg.pk()
-    public_id: pg.Col[str] = pg.col(unique=pg.UniqueNulls.NOT_DISTINCT)
-    title: pg.Col[str] = pg.col()
+    board_id: pgd.Col[int] = pgd.pk()
+    public_id: pgd.Col[str] = pgd.col(unique=pgd.UniqueNulls.NOT_DISTINCT)
+    title: pgd.Col[str] = pgd.col()
 
 
-class StageBoard(pg.Table, temp=pg.OnCommit.DROP):
-    title: pg.Col[str] = pg.col()
+class StageBoard(pgd.Table, temp=pgd.OnCommit.DROP):
+    title: pgd.Col[str] = pgd.col()
 
 
-class DynamicSchemaBoard(pg.Table, schema=UNKNOWN_SCHEMA):
-    board_id: pg.Col[int] = pg.pk()
+class DynamicSchemaBoard(pgd.Table, schema=UNKNOWN_SCHEMA):
+    board_id: pgd.Col[int] = pgd.pk()
 
 
 def create_app(pool, debug: bool = False) -> FastAPI:
@@ -541,7 +541,7 @@ def create_app(pool, debug: bool = False) -> FastAPI:
             if board is None:
                 return None
         return await pool.all(
-            pg.select(Board)
+            pgd.select(Board)
             .include(Account, through=Board, alias="accounts")
             .columns(Board.public_id, Board.title)
             .where(Board.public_id == uid)
@@ -549,7 +549,7 @@ def create_app(pool, debug: bool = False) -> FastAPI:
 
     if debug:
         @app.post("/boards")
-        async def create_board(body: pg.Create[Board]):
+        async def create_board(body: pgd.Create[Board]):
             from shop.models import *
             from . import *
             return await pool.insert(body)
@@ -619,20 +619,20 @@ def create_app(pool, debug: bool = False) -> FastAPI:
 
 def test_executor_write_read_methods_pipeline_context_and_non_table_guards() -> None:
     src = """
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.runtime import Pipeline, Pool
 from shop.models import Item, Order
 
 ALL_CONST = 1
 
 
-class DAG(pg.Table):
-    name: pg.Col[str] = pg.col()
+class DAG(pgd.Table):
+    name: pgd.Col[str] = pgd.col()
 
 
 async def executor_mutations(
     pool: Pool,
-    patch: pg.Patch[Order],
+    patch: pgd.Patch[Order],
     rows: list[Item],
     plain: int,
 ) -> None:
@@ -658,9 +658,9 @@ async def executor_mutations(
     await pool.get(Order, 1)
     await pool.get(Order.code, "X")
     await pool.exists(Order.code, "X")
-    await pool.execute(pg.insert(Order).values(Order(total=60)))
-    await pool.execute(pg.insert(Order).values(make_row()))
-    await pool.execute(pg.update(Order).set(total=Order.total + 1))
+    await pool.execute(pgd.insert(Order).values(Order(total=60)))
+    await pool.execute(pgd.insert(Order).values(make_row()))
+    await pool.execute(pgd.update(Order).set(total=Order.total + 1))
 
     # Non-table calls that must NOT emit WRITES_TABLE / READS_TABLE.
     items = []

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     SqlBranchKind,
     SqlCoverageConfig,
@@ -61,7 +61,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
                 max_guests=4,
             )
         )
-        with pytest.raises(pg.CheckViolationError):
+        with pytest.raises(pgd.CheckViolationError):
             await dorm_db.insert(
                 Room(
                     dormitory_id=dorm.dormitory_id,
@@ -91,7 +91,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
                 max_guests=4,
             )
         )
-        with pytest.raises(pg.CheckViolationError):
+        with pytest.raises(pgd.CheckViolationError):
             await dorm_db.insert(
                 Room(
                     dormitory_id=dorm.dormitory_id,
@@ -111,12 +111,12 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
 
     # 2. Exclude.where_expr on ScheduleBooking (checked + exempt + ExclusionViolationError 23P01).
     await pg_db.create_all(ScheduleSlot, ScheduleBooking)
-    stay = pg.Range(date(2026, 6, 1), date(2026, 6, 5))
+    stay = pgd.Range(date(2026, 6, 1), date(2026, 6, 5))
     await pg_db.insert(ScheduleSlot(resource_id=1, during=stay))
     with sql_coverage() as cov_ex:
         await pg_db.insert(ScheduleBooking(resource_id=1, during=stay, confirmed=True))
         await pg_db.insert(ScheduleBooking(resource_id=1, during=stay, confirmed=False))
-        with pytest.raises(pg.ExclusionViolationError):
+        with pytest.raises(pgd.ExclusionViolationError):
             await pg_db.insert(ScheduleBooking(resource_id=1, during=stay, confirmed=True))
     ex_entries = [
         q for q in cov_ex.report().queries if (q.op_tag or "").startswith("schema_exclude:")
@@ -125,7 +125,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     assert ex_entries[0].covered_count == ex_entries[0].total_count == 3
 
     # 3. Policy.with_check_expr live inside ScopedPool + assert_rls_coverage for Policy.using_expr.
-    rls_reg = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
+    rls_reg = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
     await pg_db.create_all(rls_reg)
     ws1 = await pg_db.insert(Workspace(slug="savanna"))
     ws2 = await pg_db.insert(Workspace(slug="forest"))
@@ -133,7 +133,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
 
     with sql_coverage() as cov_rls:
         await scoped.insert(Document(workspace_id=ws1.workspace_id, is_public=True, title="OK"))
-        with pytest.raises(pg.InsufficientPrivilegeError):
+        with pytest.raises(pgd.InsufficientPrivilegeError):
             await scoped.insert(
                 Document(workspace_id=ws2.workspace_id, is_public=False, title="Denied")
             )
@@ -168,7 +168,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
 
     with pytest.raises(ValueError, match="No RLS USING policies"):
         await assert_rls_coverage(
-            pg_db, Document, role=pg.Role("unknown_role"), policies=("workspace_restrictive",)
+            pg_db, Document, role=pgd.Role("unknown_role"), policies=("workspace_restrictive",)
         )
 
     # 4. Branching Generated.expr on Step2.Room (heavy_duty := max_weight_kg >= 6000) + json error.
@@ -207,12 +207,12 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
         )
     )
     with sql_coverage() as cov_gen:
-        gen_rows = await pg_db.all(pg.select(variants_mod.Step2.Room))
+        gen_rows = await pg_db.all(pgd.select(variants_mod.Step2.Room))
         assert len(gen_rows) == 2
-        with pytest.raises(pg.PostgresError):
+        with pytest.raises(pgd.PostgresError):
             await pg_db.json(
-                pg.select(variants_mod.Step2.Room).where(
-                    (variants_mod.Step2.Room.max_weight_kg / pg.lit(0)) > 0
+                pgd.select(variants_mod.Step2.Room).where(
+                    (variants_mod.Step2.Room.max_weight_kg / pgd.lit(0)) > 0
                 )
             )
     gen_entries = [
@@ -275,17 +275,17 @@ async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
     )
 
     q_gl = (
-        pg.select(Guest)
+        pgd.select(Guest)
         .columns(
-            pg.greatest(Guest.peanut_points, pg.lit(20)).alias("hi"),
-            pg.least(Guest.peanut_points, pg.lit(20)).alias("lo"),
+            pgd.greatest(Guest.peanut_points, pgd.lit(20)).alias("hi"),
+            pgd.least(Guest.peanut_points, pgd.lit(20)).alias("lo"),
         )
         .tag("strict.gl")
     )
-    q_inner = pg.select(Dormitory).join(Room).tag("strict.inner")
-    q_lim = pg.select(Guest).order_by(Guest.guest_id.asc()).limit(1).tag("strict.limit")
-    q_dist = pg.select(Guest).columns(Guest.country).distinct().tag("strict.distinct")
-    q_any = pg.select(Guest).where(Guest.country.in_any(["PT", "KE"])).tag("strict.any")
+    q_inner = pgd.select(Dormitory).join(Room).tag("strict.inner")
+    q_lim = pgd.select(Guest).order_by(Guest.guest_id.asc()).limit(1).tag("strict.limit")
+    q_dist = pgd.select(Guest).columns(Guest.country).distinct().tag("strict.distinct")
+    q_any = pgd.select(Guest).where(Guest.country.in_any(["PT", "KE"])).tag("strict.any")
 
     with (
         sql_coverage() as cov_default,
@@ -296,7 +296,7 @@ async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
         await dorm_db.all(q_lim)
         await dorm_db.all(q_dist)
         await dorm_db.all(q_any)
-        await dorm_db.all(pg.select(Guest).where(Guest.country.in_any([])).tag("strict.any"))
+        await dorm_db.all(pgd.select(Guest).where(Guest.country.in_any([])).tag("strict.any"))
 
     rep_def = cov_default.report()
     rep_str = cov_strict.report()
@@ -332,9 +332,11 @@ async def test_prepared_query_executed_vs_unexecuted_live(dorm_db: TestDB) -> No
             peanut_points=25,
         )
     )
-    q_used = pg.prepare(lambda c: pg.select(Guest).where(Guest.country == c).tag("prep.live.used"))
-    q_dead = pg.prepare(
-        lambda pts: pg.select(Guest).where(Guest.peanut_points > pts).tag("prep.live.dead")
+    q_used = pgd.prepare(
+        lambda c: pgd.select(Guest).where(Guest.country == c).tag("prep.live.used")
+    )
+    q_dead = pgd.prepare(
+        lambda pts: pgd.select(Guest).where(Guest.peanut_points > pts).tag("prep.live.dead")
     )
     with sql_coverage(
         SqlCoverageConfig(sources=(_THIS_FILE,), include_unexecuted_prepared=True)
@@ -374,7 +376,7 @@ async def test_saturation_skips_redundant_probes_unless_exact_counts(dorm_db: Te
             peanut_points=90,
         )
     )
-    q = pg.select(Guest).where(Guest.peanut_points > 50).tag("sat.q")
+    q = pgd.select(Guest).where(Guest.peanut_points > 50).tag("sat.q")
 
     # 1. Default exact_counts=False: saturates on exec 1 and skips shadow probes on runs 2-4.
     with sql_coverage() as cov_fast:
@@ -419,8 +421,10 @@ async def test_saturation_skips_redundant_probes_unless_exact_counts(dorm_db: Te
     await dorm_db.insert(CleaningTask(room_id=room.room_id, summary="Clean", done=False))
     await dorm_db.insert(CleaningTask(room_id=room.room_id, summary="Done", done=True))
     await dorm_db.insert(MaintenanceTask(room_id=room.room_id, summary="Fix", done=False))
-    q_prep = pg.prepare(lambda pts: pg.select(Guest).where(Guest.peanut_points > pts).tag("sat.p"))
-    q_sti = pg.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sat.sti")
+    q_prep = pgd.prepare(
+        lambda pts: pgd.select(Guest).where(Guest.peanut_points > pts).tag("sat.p")
+    )
+    q_sti = pgd.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sat.sti")
     with sql_coverage() as cov_more:
         # First STI run with only done=False misses nothing; second hits saturated rollup_hashes.
         await dorm_db.all(q_sti)

@@ -606,7 +606,7 @@ class ForceRls(_TableOp):
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
-Toggles `FORCE ROW LEVEL SECURITY` / `NO FORCE ROW LEVEL SECURITY` on a table (accepts a typed `pg.Table` / `pg.TypeTable` class or table name string). See [Multi-Tenancy & RLS](../story/14_multitenancy_rls.md).
+Toggles `FORCE ROW LEVEL SECURITY` / `NO FORCE ROW LEVEL SECURITY` on a table (accepts a typed `pgd.Table` / `pgd.TypeTable` class or table name string). See [Multi-Tenancy & RLS](../story/14_multitenancy_rls.md).
 
 ### `Migration` {#Migration}
 
@@ -648,7 +648,7 @@ class MigrationApp:
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
-Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`. Register versioned `.py` revisions via `migrations=pgm.discover_migrations("migrations")` or let `app.resolve_migrations(migrations_dir=...)` fall back cleanly from an explicit directory override to `app.migrations` and then `app.migrations_dir`. `migrations=` accepts only code-defined `pgm.Migration` values and raises `TypeError` if passed persisted `MigrationRecord` rows (such as those returned by `baseline_schema()` or `sync_schema()`). Pass `ignore_tables=frozenset(...)` to exclude unmanaged tables from `plan`, `sync`, and `drift`.
+Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`. Register versioned `.py` revisions via `migrations=pgdm.discover_migrations("migrations")` or let `app.resolve_migrations(migrations_dir=...)` fall back cleanly from an explicit directory override to `app.migrations` and then `app.migrations_dir`. `migrations=` accepts only code-defined `pgdm.Migration` values and raises `TypeError` if passed persisted `MigrationRecord` rows (such as those returned by `baseline_schema()` or `sync_schema()`). Pass `ignore_tables=frozenset(...)` to exclude unmanaged tables from `plan`, `sync`, and `drift`.
 
 ### `MigrationOp` {#MigrationOp}
 

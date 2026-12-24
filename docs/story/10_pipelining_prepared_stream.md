@@ -22,8 +22,8 @@
 Network latency multiplies every sequential `await`. Over a 15 ms link, four round trips cost 60 ms even if PostgreSQL finishes in 0.4 ms. Maya applies four wire-level superpowers:
 
 1. **Read pipelining (`pool.pipeline()`):** load the dormitory, its 12 rooms, and all guests in **1 RTT**.
-2. **Write pipelining (`tx.pipeline(commit=True)` + `pg.currval()`):** send `BEGIN`, `INSERT booking`, `INSERT charge`, and `COMMIT` in **1 RTT** — without waiting for the booking ID to come back first!
-3. **Compile-once prepared queries & `ReadPool`:** compile a hot query once at import time (`pg.prepare()`) and route reads through `pool.read_only()`.
+2. **Write pipelining (`tx.pipeline(commit=True)` + `pgd.currval()`):** send `BEGIN`, `INSERT booking`, `INSERT charge`, and `COMMIT` in **1 RTT** — without waiting for the booking ID to come back first!
+3. **Compile-once prepared queries & `ReadPool`:** compile a hot query once at import time (`pgd.prepare()`) and route reads through `pool.read_only()`.
 4. **Server-side portal streaming (`ro.stream()`):** iterate large results in fixed chunks without buffering the entire table in Python memory.
 
 > [!WARNING]
@@ -48,14 +48,14 @@ Network latency multiplies every sequential `await`. Over a 15 ms link, four rou
 
 <!-- dorm:code pipelining_prepared_stream#load_desk_in_one_rtt -->
 ```python title="examples/pipelining_prepared_stream.py · load_desk_in_one_rtt" hl_lines="15"
-async def load_desk_in_one_rtt(pool: pg.Pool, dorm_id: int) -> None:
+async def load_desk_in_one_rtt(pool: pgd.Pool, dorm_id: int) -> None:
     # Pipeline three independent queries (including pipe.get()) into one TCP flush / Sync = 1 RTT.
     async with pool.trace() as tr, pool.pipeline() as pipe:
         h_dorm = pipe.get(Dormitory, dorm_id)
         h_rooms = pipe.add(
-            pg.select(Room).where(Room.dormitory_id == dorm_id).order_by(Room.number.asc())
+            pgd.select(Room).where(Room.dormitory_id == dorm_id).order_by(Room.number.asc())
         )
-        h_guests = pipe.add(pg.select(Guest).order_by(Guest.guest_id.asc()))
+        h_guests = pipe.add(pgd.select(Guest).order_by(Guest.guest_id.asc()))
 
     dorm = h_dorm.one()
     print(
@@ -73,30 +73,30 @@ async def load_desk_in_one_rtt(pool: pg.Pool, dorm_id: int) -> None:
 
 ## 2. `BEGIN` + parent + child + `COMMIT` in 1 RTT
 
-Normally you can't pipeline a child insert behind a parent insert because you don't know the parent's auto-generated primary key yet. `pg.currval(Booking.booking_id)` solves that inside PostgreSQL itself:
+Normally you can't pipeline a child insert behind a parent insert because you don't know the parent's auto-generated primary key yet. `pgd.currval(Booking.booking_id)` solves that inside PostgreSQL itself:
 
 <!-- dorm:code pipelining_prepared_stream#book_and_bill_in_one_rtt -->
 ```python title="examples/pipelining_prepared_stream.py · book_and_bill_in_one_rtt" hl_lines="36"
-async def book_and_bill_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -> None:
+async def book_and_bill_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id: int) -> None:
     # BEGIN + INSERT booking + INSERT charge referencing currval(booking_id) + COMMIT = 1 RTT!
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_booking = pipe.add(
-            pg.insert(Booking)
+            pgd.insert(Booking)
             .values(
                 Booking(
                     dormitory_id=dorm_id,
                     primary_guest_id=guest_id,
-                    stay=pg.Range(lower=date(2026, 9, 1), upper=date(2026, 9, 4)),
+                    stay=pgd.Range(lower=date(2026, 9, 1), upper=date(2026, 9, 4)),
                     reference_code="PIPE-901",
                 )
             )
             .returning(Booking)
         )
         h_charge = pipe.add(
-            pg.insert(Charge)
+            pgd.insert(Charge)
             .values(
                 Charge(
-                    booking_id=pg.currval(Booking.booking_id),
+                    booking_id=pgd.currval(Booking.booking_id),
                     charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="3-night savanna stay",
                     quantity=3,
@@ -119,16 +119,16 @@ async def book_and_bill_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -
 **What just happened**
 
 - `tx.pipeline(commit=True)` fuses lazy `BEGIN`, the `Booking` insert, the `Charge` insert, and `COMMIT` into **one** TCP flush: **4 statements in 1 RTT**.
-- `pg.currval(Booking.booking_id)` resolves the exact identity sequence value PostgreSQL just allocated for `Booking` on the same session — no extra round trip to fetch `booking_id` back to Python first.
+- `pgd.currval(Booking.booking_id)` resolves the exact identity sequence value PostgreSQL just allocated for `Booking` on the same session — no extra round trip to fetch `booking_id` back to Python first.
 - Both `.returning(...)` payloads ride back in the same response.
 
 ## 3. Compile-once queries, `ReadPool`, and portal streaming
 
-For hot endpoints, `pg.prepare(...)` compiles the AST and Rust SQL **once** at module import time:
+For hot endpoints, `pgd.prepare(...)` compiles the AST and Rust SQL **once** at module import time:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#story10_prepare -->
 ```python title="tests/unit/docs/test_doc_guide_recipes.py · story10_prepare"
-FIND_GUEST_BY_EMAIL = pg.prepare(lambda email: pg.select(Guest).where(Guest.email == email))
+FIND_GUEST_BY_EMAIL = pgd.prepare(lambda email: pgd.select(Guest).where(Guest.email == email))
 ```
 <!-- /dorm:test-code -->
 
@@ -136,14 +136,14 @@ Pair it with `pool.read_only()` and chunked server-side portal streaming:
 
 <!-- dorm:code pipelining_prepared_stream#prepared_readonly_and_streaming -->
 ```python title="examples/pipelining_prepared_stream.py · prepared_readonly_and_streaming" hl_lines="14 21 29"
-async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
+async def prepared_readonly_and_streaming(pool: pgd.Pool) -> None:
     # ReadPool + ReadPipeline enforce BEGIN READ ONLY and batch prepared/exists/scalar in 1 RTT.
     ro = pool.read_only()
     async with ro.trace() as tr, ro.pipeline() as rpipe:
         read_pipe: ReadPipeline = rpipe
         h_jumbo = read_pipe.add(FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org"))
         h_has_jumbo = read_pipe.exists(Guest.email, "jumbo@savanna.org")
-        h_room_cnt = read_pipe.scalar(pg.select(Room).columns(pg.count()))
+        h_room_cnt = read_pipe.scalar(pgd.select(Room).columns(pgd.count()))
     jumbo = h_jumbo.one()
     print(
         f"prepared ReadPipeline hit: {jumbo.full_name} "
@@ -153,14 +153,14 @@ async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
 
     # E6: stream rooms incrementally in fixed server-side portal chunks without buffering all rows.
     batch_sizes: list[int] = []
-    async for batch in ro.stream(pg.select(Room).order_by(Room.number.asc()), batch_size=5):
+    async for batch in ro.stream(pgd.select(Room).order_by(Room.number.asc()), batch_size=5):
         batch_sizes.append(len(batch))
     print(f"streamed 12 rooms in batches: {batch_sizes}")
     # => streamed 12 rooms in batches: [5, 5, 2]
 
     # Early break cleanly closes the server portal without poisoning the pool.
     first_chunk: list[str] = []
-    async for batch in ro.stream(pg.select(Room).order_by(Room.number.asc()), batch_size=3):
+    async for batch in ro.stream(pgd.select(Room).order_by(Room.number.asc()), batch_size=3):
         first_chunk = [r.number for r in batch]
         break
     print(f"early-break stream peeked: {first_chunk}")
@@ -170,7 +170,7 @@ async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org")` skips Python AST construction and Rust SQL compilation completely — only the bound parameter changes. For typed `pg.param()` placeholders, prepared DML pipelines, and PgBouncer transaction-pooler hygiene, see the dedicated [Prepared Queries Guide](../guide/prepared-queries.md).
+- `FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org")` skips Python AST construction and Rust SQL compilation completely — only the bound parameter changes. For typed `pgd.param()` placeholders, prepared DML pipelines, and PgBouncer transaction-pooler hygiene, see the dedicated [Prepared Queries Guide](../guide/prepared-queries.md).
 - `pool.read_only()` returns a `ReadPool` that enforces `BEGIN READ ONLY` at both the type level (write queries won't typecheck) and the wire layer, fused into **1 RTT**.
 - `ro.stream(..., batch_size=5)` fetches 5 rows at a time from a server-side PostgreSQL portal (`[5, 5, 2]` for 12 rooms). Breaking out early cleanly closes the portal without leaving the connection dirty.
 
@@ -250,7 +250,7 @@ ROLLBACK;
 >
 > - [x] Loaded 3 independent queries in 1 RTT with `pool.pipeline()`
 > - [x] Fused `BEGIN` + parent insert + `currval()` child insert + `COMMIT` into 1 RTT
-> - [x] Compiled a hot query once at import time with `pg.prepare()`
+> - [x] Compiled a hot query once at import time with `pgd.prepare()`
 > - [x] Enforced read-only access with `pool.read_only()`
 > - [x] Streamed rows in fixed chunks with `ro.stream()`, including clean early `break`
 

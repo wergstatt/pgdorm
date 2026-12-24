@@ -24,7 +24,7 @@ Hiding multi-table loading behind `selectinload()` / `joinedload()` metadata on 
 - **Multi-hop `JOIN ... USING` & `via=`**: `Booking -> Guest`, `Booking -> Dormitory -> Region`, and `Booking -> RoomAssignment -> Room` are written right in the `Select` pipeline (`JoinLintError` catches ambiguous FKs at build time).
 - **NULL-safe `LEFT JOIN` sub-DTOs**: `room: RoomCard | None` and `region: RegionCard | None` automatically become `None` when the outer-joined side has no matching row.
 - **Single-RTT 1:N & M:N collections (`Select.include(...)`)**: Attach 1:N child lists (`.include(Payment, alias="payments")`) and M:N collections (`.include(Guest, through=BookingGuest, alias="companions")`) via lateral positional `jsonb_agg(jsonb_build_array(...))` — zero Cartesian row multiplication, hydrated directly into nested `@dataclass` or `pydantic.BaseModel` DTOs in **1 RTT**.
-- **Embedded `pg.Table` & `pg.TypeTable` fields**: You can also embed full `pg.Table` (regular, STI polymorphic, or repeated `Table.alias(...)`) and `pg.TypeTable` fields directly inside `@dataclass`, `NamedTuple`, or `pydantic.BaseModel` DTOs at any depth — Rust hydrates each table slice via `TableHydrationPlan` in the same 1 RTT while omitting unused bridge tables from `SELECT` (see [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md)).
+- **Embedded `pgd.Table` & `pgd.TypeTable` fields**: You can also embed full `pgd.Table` (regular, STI polymorphic, or repeated `Table.alias(...)`) and `pgd.TypeTable` fields directly inside `@dataclass`, `NamedTuple`, or `pydantic.BaseModel` DTOs at any depth — Rust hydrates each table slice via `TableHydrationPlan` in the same 1 RTT while omitting unused bridge tables from `SELECT` (see [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md)).
 - **Rust-side `__slots__` hydration**: `ConciergeStayCard` and all nested cards are `frozen=True, slots=True` dataclasses with zero `__dict__` overhead, hydrated in **1 RTT**.
 
 ---
@@ -33,17 +33,17 @@ Hiding multi-table loading behind `selectinload()` / `joinedload()` metadata on 
 
 <!-- dorm:code nested_hydration_and_graphs#nested_into_multi_hop_board -->
 ```python title="examples/nested_hydration_and_graphs.py · nested_into_multi_hop_board" hl_lines="22"
-async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
+async def nested_into_multi_hop_board(pool: pgd.Pool) -> None:
     # Explicit multi-hop JOIN + LEFT JOIN hydrated into nested __slots__ dataclasses in 1 RTT.
     # Zero implicit auto-joins, zero global state, and NULL-safe SubDto | None handling.
     async with pool.trace() as tr:
         cards = await pool.all(
-            pg.select(Booking)
+            pgd.select(Booking)
             .join(Guest, via=Booking.primary_guest_id)
             .join(Dormitory)
-            .join(Region, kind=pg.enums.JoinKind.LEFT)
-            .join(RoomAssignment, kind=pg.enums.JoinKind.LEFT)
-            .join(Room, via=RoomAssignment.room_id, kind=pg.enums.JoinKind.LEFT)
+            .join(Region, kind=pgd.enums.JoinKind.LEFT)
+            .join(RoomAssignment, kind=pgd.enums.JoinKind.LEFT)
+            .join(Room, via=RoomAssignment.room_id, kind=pgd.enums.JoinKind.LEFT)
             .order_by(Booking.reference_code.asc())
             .into(ConciergeStayCard)
         )
@@ -77,10 +77,10 @@ Instead, `Select.include()` aggregates each independent child collection (`Charg
 
 <!-- dorm:code nested_hydration_and_graphs#include_vs_cartesian_trap -->
 ```python title="examples/nested_hydration_and_graphs.py · include_vs_cartesian_trap" hl_lines="11 26 36"
-async def include_vs_cartesian_trap(pool: pg.Pool) -> None:
+async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
     # 1. Naive multi-1:N JOIN multiplies M charges x N payments (3 x 2 = 6 rows for 1 booking!).
     naive_rows = await pool.all(
-        pg.select(Booking)
+        pgd.select(Booking)
         .join(Charge)
         .join(Payment)
         .columns(Booking.reference_code, Charge.charge_id, Payment.payment_id)
@@ -92,7 +92,7 @@ async def include_vs_cartesian_trap(pool: pg.Pool) -> None:
     # 2. Select.include() aggregates sibling 1:N children in correlated LATERAL subqueries in 1 RTT.
     async with pool.trace() as tr:
         folios = await pool.all(
-            pg.select(Booking)
+            pgd.select(Booking)
             .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
             .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
             .order_by(Booking.reference_code.asc())
@@ -107,7 +107,7 @@ async def include_vs_cartesian_trap(pool: pg.Pool) -> None:
     # 3. For API endpoints returning JSON directly, pool.json() serializes in PostgreSQL (1 RTT).
     async with pool.trace() as tr_json:
         payload = await pool.json(
-            pg.select(Booking)
+            pgd.select(Booking)
             .columns(Booking.reference_code)
             .order_by(Booking.reference_code.asc())
         )
@@ -127,7 +127,7 @@ When you want **1:1 joins plus 1:N and M:N child collections in a single round t
 # One constant 1-RTT graph combining 1:1 joins with 1:N (`Payment`) and M:N (`Guest` via
 # `BookingGuest`) `.include(...)` lateral collections without parent row multiplication.
 BOOKING_QUERY = (
-    pg.select(Booking)
+    pgd.select(Booking)
     .join(Dormitory)
     .join(LeadGuest, via=Booking.primary_guest_id)
     .left_join(RoomAssignment)

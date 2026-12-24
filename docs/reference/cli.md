@@ -31,7 +31,7 @@ pgdorm <subcommand> [subcommand-options] [--app MODULE:ATTR] [--config PATH]
 | Flag | Type / Values | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `-V`, `--version` | flag | — | Print the installed `pgdorm` version and exit. |
-| `--app` | `module.path:attr` | `[tool.pgdorm].app` | Dotted Python target pointing to a `pgm.MigrationApp` (not required for `init`, `migration new`, or `doctor`). |
+| `--app` | `module.path:attr` | `[tool.pgdorm].app` | Dotted Python target pointing to a `pgdm.MigrationApp` (not required for `init`, `migration new`, or `doctor`). |
 | `--config` | `PATH` | `./pyproject.toml` | Path to `pyproject.toml` containing `[tool.pgdorm]`. |
 | `--dsn` | `str` | `$DATABASE_URL` or `[tool.pgdorm].dsn` | PostgreSQL connection DSN. |
 | `--schema` | `str` (repeatable) | App schema / `public` | Target PostgreSQL schema(s). |
@@ -165,7 +165,7 @@ Adopt an existing database managed by an external migration tool into `_pgdorm`,
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
 <!-- /dorm:cli-usage -->
 
-Create an empty or data-backfill `pgm.Migration` skeleton (no DB connection required).
+Create an empty or data-backfill `pgdm.Migration` skeleton (no DB connection required).
 
 - `--title` (required): Human title for the new migration.
 - `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
@@ -176,7 +176,7 @@ Create an empty or data-backfill `pgm.Migration` skeleton (no DB connection requ
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · +2 more
 <!-- /dorm:cli-usage -->
 
-Render a code-defined Python `pgm.Migration` module from the current schema diff with an automatically generated UTC version (`YYYYMMDD_<6-char base-26 ms>`).
+Render a code-defined Python `pgdm.Migration` module from the current schema diff with an automatically generated UTC version (`YYYYMMDD_<6-char base-26 ms>`).
 
 - `--title` (required): Human title for the rendered migration (slugified to `<= 40` chars).
 - `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
@@ -192,7 +192,7 @@ Render a code-defined Python `pgm.Migration` module from the current schema diff
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md) · [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · +2 more
 <!-- /dorm:cli-usage -->
 
-Apply code-defined `pgm.Migration` values registered on the `MigrationApp` (or resolved via `app.resolve_migrations()`) in strictly increasing UTC version order, verifying MD5 `UUID` checksums against `_pgdorm`.
+Apply code-defined `pgdm.Migration` values registered on the `MigrationApp` (or resolved via `app.resolve_migrations()`) in strictly increasing UTC version order, verifying MD5 `UUID` checksums against `_pgdorm`.
 
 - `--to` (default `None`): Stop upgrading after reaching this target migration version.
 - `--allow-destructive`: Permit destructive operations in pending migrations.
@@ -252,7 +252,7 @@ Install or CI-verify the five bundled, version-pinned `pgdorm-*` Agent Skills (`
 
 ## `pgdorm-codegraph`
 
-Optional **`pgdorm[codegraph]`** CLI and stdio MCP server (`pgdorm-codegraph` or `python -m pgdorm.codegraph`) for indexing Rust, PyO3 FFI stubs, Python `pg.Table` models, and Markdown documentation into the disposable `cg` schema inside PostgreSQL. See **[Postgres CodeGraph](../guide/codegraph.md)** for architecture, Copy-on-Write overlays, and MCP tool details.
+Optional **`pgdorm[codegraph]`** CLI and stdio MCP server (`pgdorm-codegraph` or `python -m pgdorm.codegraph`) for indexing Rust, PyO3 FFI stubs, Python `pgd.Table` models, and Markdown documentation into the disposable `cg` schema inside PostgreSQL. See **[Postgres CodeGraph](../guide/codegraph.md)** for architecture, Copy-on-Write overlays, and MCP tool details.
 
 ```bash
 uv add "pgdorm[codegraph]"
@@ -273,7 +273,7 @@ export PGDORM_CODEGRAPH_DSN="postgresql://localhost:5432/pgd"
 | `pgdorm-codegraph ingest-telemetry [--sql-cov PATH] [--workspace NAME] [--root PATH] [--dsn DSN]` | Ingest `_pgdorm_pytest` SQL coverage JSON (`SQL_SHAPE` nodes & `EXECUTES_SHAPE` edges) and VCS churn hotspots (`hotspot_score`) without re-syncing files. |
 | `pgdorm-codegraph status [--workspace NAME] [--root PATH] [--dsn DSN]` | Print repository, workspace, file, symbol, and edge counts stored in `cg.*`. Fresh secondary workspaces automatically fall back to reading `main` before their first `sync`. |
 | `pgdorm-codegraph stats [--days N] [--root PATH] [--dsn DSN]` | Summarize `cg.query_log` tool usage, hit/empty/error rates, p50/p95 latencies, and recent zero-hit misses over the past `N` days (default `30`). |
-| `pgdorm-codegraph query <text> [--workspace NAME] [--limit N] [--offset N] [--no-sync]` | Hybrid GIN `TsVector` full-text (`ts_rank`) and substring search across Rust, Python, `pg.Table`, `PG_COLUMN`, `SQL_SHAPE`, and Markdown `DOC_SECTION` nodes (auto-syncs dirty files unless `--no-sync`). |
+| `pgdorm-codegraph query <text> [--workspace NAME] [--limit N] [--offset N] [--no-sync]` | Hybrid GIN `TsVector` full-text (`ts_rank`) and substring search across Rust, Python, `pgd.Table`, `PG_COLUMN`, `SQL_SHAPE`, and Markdown `DOC_SECTION` nodes (auto-syncs dirty files unless `--no-sync`). |
 | `pgdorm-codegraph explore <text> [--workspace NAME] [--limit N] [--include-docs] [--include-tests] [--no-sync]` | Render a code-first token-lean area overview of matching symbols, health badges, compact 35-line snippets (including short containers), FFI badges, and partitioned callers. |
 | `pgdorm-codegraph node <symbol-or-path> [--workspace NAME] [--no-sync]` | Show a file's structural outline (`FILE`), a container's members, or a symbol's line-numbered snippet (up to 120 lines) plus health badges, FFI bindings, and partitioned Code/Test/Doc callers. |
 | `pgdorm-codegraph callers <symbol> [--scope {all,code,tests,docs}] [--show-snippets] [--workspace NAME] [--limit N] [--offset N] [--no-sync]` | List incoming callers and cross-layer references for `<symbol>`, deduplicated with grouped call-site lines and optional `±2`-line call-site snippets. |

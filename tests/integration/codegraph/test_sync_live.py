@@ -5,9 +5,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 import pgdorm.codegraph as cg
-import pgdorm.migrate as pgm
+import pgdorm.migrate as pgdm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.integration.codegraph._helpers import _EdgeRec, _Extraction, _FileRec, _SymbolRec
 from tests.test_support.dorm import DORM_CORE_TABLES
@@ -37,9 +37,9 @@ def _base_extraction() -> _Extraction:
     )
 
 
-async def _workspace_file_state(pool: pg.Pool, ws_name: str) -> dict[str, tuple[str, bool]]:
+async def _workspace_file_state(pool: pgd.Pool, ws_name: str) -> dict[str, tuple[str, bool]]:
     rows = await pool.all(
-        pg.select(cg.GraphFile)
+        pgd.select(cg.GraphFile)
         .columns(cg.GraphFile.file_path, cg.GraphFile.content_hash, cg.GraphFile.is_tombstone)
         .join(cg.CodeWorkspace)
         .where(cg.CodeWorkspace.name == ws_name)
@@ -49,7 +49,7 @@ async def _workspace_file_state(pool: pg.Pool, ws_name: str) -> dict[str, tuple[
 
 async def test_ensure_database_creates_missing_db_and_validates_dsn(
     pg_info: PgContainerInfo,
-    admin_pool: pg.Pool,
+    admin_pool: pgd.Pool,
 ) -> None:
     db_name = f"cg_boot_{uuid.uuid4().hex[:10]}"
     base_dsn = pg_info.admin_dsn or pg_info.dsn
@@ -69,7 +69,7 @@ async def test_ensure_database_creates_missing_db_and_validates_dsn(
     bad_auth_dsn = urlunsplit(
         (bad_user_parsed.scheme, bad_auth_netloc, "/postgres", bad_user_parsed.query, "")
     )
-    with pytest.raises(pg.PostgresError) as exc_info:
+    with pytest.raises(pgd.PostgresError) as exc_info:
         await _sync.ensure_database(bad_auth_dsn)
     assert exc_info.value.sqlstate != "3D000"
 
@@ -86,16 +86,16 @@ async def test_init_codegraph_idempotent_reset_and_version_mismatch(pg_db: TestD
     )
     # Repeat init is a no-op and preserves data.
     await cg.init_codegraph(pool)
-    assert len(await pool.all(pg.select(cg.GraphFile))) == 2
+    assert len(await pool.all(pgd.select(cg.GraphFile))) == 2
 
     # Version mismatch triggers clean rebuild.
     await pool.execute(
-        pg.update(cg.CodeRepo)
+        pgd.update(cg.CodeRepo)
         .set(schema_version=_schema.CODEGRAPH_SCHEMA_VERSION + 1)
         .where(cg.CodeRepo.repo_key == "r")
     )
     await cg.init_codegraph(pool)
-    assert await pool.all(pg.select(cg.GraphFile)) == []
+    assert await pool.all(pgd.select(cg.GraphFile)) == []
 
     # Explicit reset=True rebuilds cleanly.
     await cg.sync_extraction(
@@ -106,7 +106,7 @@ async def test_init_codegraph_idempotent_reset_and_version_mismatch(pg_db: TestD
         result=_base_extraction(),
     )
     await cg.init_codegraph(pool, reset=True)
-    assert await pool.all(pg.select(cg.GraphFile)) == []
+    assert await pool.all(pgd.select(cg.GraphFile)) == []
 
 
 async def test_sync_extraction_main_incremental_and_cow_overlay(pg_db: TestDB) -> None:
@@ -223,7 +223,7 @@ async def test_codegraph_coexists_with_migration_app_zero_drift(pg_db: TestDB) -
         t for t in DORM_CORE_TABLES if not t.__pg_read_only__ and t.__pg_temp_mode__ is None
     )
     dorm_schemas = tuple(sorted({t.__pg_schema__ for t in dorm_tables if t.__pg_schema__}))
-    app = pgm.MigrationApp(schemas=dorm_schemas, tables=dorm_tables)
+    app = pgdm.MigrationApp(schemas=dorm_schemas, tables=dorm_tables)
     await app.sync(pool, title="initial dorm")
     drift = await app.check_drift(pool)
     assert drift.in_sync is True
@@ -261,7 +261,7 @@ async def test_sync_conflict_update_and_absent_delete_live(pg_db: TestDB) -> Non
     )
     assert stats.symbols_written == 1
     owner_row = await pool.one(
-        pg.select(cg.SymbolNode)
+        pgd.select(cg.SymbolNode)
         .columns(cg.SymbolNode.file_path, cg.SymbolNode.qualified_name)
         .where(cg.SymbolNode.symbol_key == "a.py::a")
     )
@@ -273,7 +273,7 @@ async def test_sync_conflict_update_and_absent_delete_live(pg_db: TestDB) -> Non
         ws_id = int(
             (
                 await tx.one(
-                    pg.select(cg.CodeWorkspace)
+                    pgd.select(cg.CodeWorkspace)
                     .columns(cg.CodeWorkspace.code_workspace_id)
                     .where(cg.CodeWorkspace.name == "main")
                 )
@@ -295,7 +295,7 @@ async def test_schema_v4_constraints_sparse_jsonb_and_virtual_columns_live(pg_db
 
     # Default symbol rows leave sparse metadata_json NULL, and PG 18 virtual line_span computes.
     node_row = await pool.one(
-        pg.select(cg.SymbolNode)
+        pgd.select(cg.SymbolNode)
         .columns(cg.SymbolNode.metadata_json, cg.SymbolNode.line_span)
         .where(cg.SymbolNode.symbol_key == "a.py::a")
     )
@@ -304,7 +304,7 @@ async def test_schema_v4_constraints_sparse_jsonb_and_virtual_columns_live(pg_db
 
     # PG 18 virtual total_ms on durable QueryLog computes sync_ms + query_ms.
     await pool.execute(
-        pg.insert(cg.QueryLog).values(
+        pgd.insert(cg.QueryLog).values(
             cg.QueryLog(
                 repo_key="r",
                 workspace="main",
@@ -316,7 +316,7 @@ async def test_schema_v4_constraints_sparse_jsonb_and_virtual_columns_live(pg_db
         )
     )
     log_row = await pool.one(
-        pg.select(cg.QueryLog).columns(cg.QueryLog.total_ms).where(cg.QueryLog.repo_key == "r")
+        pgd.select(cg.QueryLog).columns(cg.QueryLog.total_ms).where(cg.QueryLog.repo_key == "r")
     )
     assert int(log_row[0]) == 17
 
@@ -324,15 +324,15 @@ async def test_schema_v4_constraints_sparse_jsonb_and_virtual_columns_live(pg_db
     repo_id = int(
         (
             await pool.one(
-                pg.select(cg.CodeRepo)
+                pgd.select(cg.CodeRepo)
                 .columns(cg.CodeRepo.code_repo_id)
                 .where(cg.CodeRepo.repo_key == "r")
             )
         )[0]
     )
-    with pytest.raises(pg.UniqueViolationError):
+    with pytest.raises(pgd.UniqueViolationError):
         await pool.execute(
-            pg.insert(cg.CodeWorkspace).values(
+            pgd.insert(cg.CodeWorkspace).values(
                 cg.CodeWorkspace(code_repo_id=repo_id, name="second_base", is_base=True)
             )
         )
@@ -341,7 +341,7 @@ async def test_schema_v4_constraints_sparse_jsonb_and_virtual_columns_live(pg_db
     ws_id = int(
         (
             await pool.one(
-                pg.select(cg.CodeWorkspace)
+                pgd.select(cg.CodeWorkspace)
                 .columns(cg.CodeWorkspace.code_workspace_id)
                 .where(cg.CodeWorkspace.name == "main")
             )
@@ -397,7 +397,7 @@ async def test_schema_v4_constraints_sparse_jsonb_and_virtual_columns_live(pg_db
         }
         return cg.QueryLog(**(base | kw))
 
-    invalid_rows: tuple[tuple[type[pg.Table], pg.Table], ...] = (
+    invalid_rows: tuple[tuple[type[pgd.Table], pgd.Table], ...] = (
         (cg.CodeRepo, cg.CodeRepo(repo_key="", root_path="/x")),
         (cg.CodeRepo, cg.CodeRepo(repo_key="bad_ver", root_path="/x", schema_version=0)),
         (cg.CodeWorkspace, cg.CodeWorkspace(code_repo_id=repo_id, name="")),
@@ -426,5 +426,5 @@ async def test_schema_v4_constraints_sparse_jsonb_and_virtual_columns_live(pg_db
         (cg.QueryLog, _ql(result_count=-1)),
     )
     for tbl_cls, bad_row in invalid_rows:
-        with pytest.raises(pg.CheckViolationError):
-            await pool.execute(pg.insert(tbl_cls).values(bad_row))
+        with pytest.raises(pgd.CheckViolationError):
+            await pool.execute(pgd.insert(tbl_cls).values(bad_row))

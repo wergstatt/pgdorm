@@ -1,4 +1,4 @@
-import pgdorm as pg
+import pgdorm as pgd
 from schema._types import (
     DATABASE_URL,
     BookingChannel,
@@ -69,7 +69,7 @@ from schema.security import (
 
 # ── Per-Schema Table Slices ────────────────────────────────────────────────────────────────
 
-CORE_TABLES: tuple[pg.AnyTable, ...] = (
+CORE_TABLES: tuple[pgd.AnyTable, ...] = (
     SpeciesType,
     RoomCategoryType,
     LoyaltyTierType,
@@ -82,7 +82,7 @@ CORE_TABLES: tuple[pg.AnyTable, ...] = (
     Dormitory,
 )
 
-DESK_TABLES: tuple[pg.AnyTable, ...] = (
+DESK_TABLES: tuple[pgd.AnyTable, ...] = (
     Guest,
     Booking,
     BookingGuest,
@@ -97,7 +97,7 @@ DESK_TABLES: tuple[pg.AnyTable, ...] = (
     GuestReviewArchive,
 )
 
-OPS_TABLES: tuple[pg.AnyTable, ...] = (
+OPS_TABLES: tuple[pgd.AnyTable, ...] = (
     Room,
     Task,
     FrontDeskNote,
@@ -107,7 +107,7 @@ OPS_TABLES: tuple[pg.AnyTable, ...] = (
     TrunkShower,
 )
 
-SECURITY_TABLES: tuple[pg.AnyTable, ...] = (
+SECURITY_TABLES: tuple[pgd.AnyTable, ...] = (
     DoorEvent,
     SecurityShift,
     SecurityAlert,
@@ -116,7 +116,7 @@ SECURITY_TABLES: tuple[pg.AnyTable, ...] = (
 
 # ── Progressive Table Groups ───────────────────────────────────────────────────────────────
 
-ACT1_TABLES: tuple[pg.AnyTable, ...] = (
+ACT1_TABLES: tuple[pgd.AnyTable, ...] = (
     SpeciesType,
     RoomCategoryType,
     LoyaltyTierType,
@@ -126,7 +126,7 @@ ACT1_TABLES: tuple[pg.AnyTable, ...] = (
     Guest,
 )
 
-ACT2_TABLES: tuple[pg.AnyTable, ...] = (
+ACT2_TABLES: tuple[pgd.AnyTable, ...] = (
     *ACT1_TABLES,
     BookingStatusType,
     BookingChannelType,
@@ -149,7 +149,7 @@ ACT2_TABLES: tuple[pg.AnyTable, ...] = (
     TrunkShower,
 )
 
-ACT4_TABLES: tuple[pg.AnyTable, ...] = (
+ACT4_TABLES: tuple[pgd.AnyTable, ...] = (
     *ACT1_TABLES,
     FrontDeskNote,
     DoorEvent,
@@ -161,7 +161,7 @@ ACT4_TABLES: tuple[pg.AnyTable, ...] = (
     GuestReviewArchive,
 )
 
-ALL_TABLES: tuple[pg.AnyTable, ...] = (
+ALL_TABLES: tuple[pgd.AnyTable, ...] = (
     *ACT2_TABLES,
     DoorEvent,
     SecurityShift,
@@ -172,23 +172,23 @@ ALL_TABLES: tuple[pg.AnyTable, ...] = (
     GuestReviewArchive,
 )
 
-CORE_REGISTRY = pg.Registry(*CORE_TABLES)
-DESK_REGISTRY = pg.Registry(*DESK_TABLES)
-OPS_REGISTRY = pg.Registry(*OPS_TABLES)
-SECURITY_REGISTRY = pg.Registry(*SECURITY_TABLES)
-SCHEMA = pg.Registry(CORE_REGISTRY, DESK_REGISTRY, OPS_REGISTRY, SECURITY_REGISTRY)
+CORE_REGISTRY = pgd.Registry(*CORE_TABLES)
+DESK_REGISTRY = pgd.Registry(*DESK_TABLES)
+OPS_REGISTRY = pgd.Registry(*OPS_TABLES)
+SECURITY_REGISTRY = pgd.Registry(*SECURITY_TABLES)
+SCHEMA = pgd.Registry(CORE_REGISTRY, DESK_REGISTRY, OPS_REGISTRY, SECURITY_REGISTRY)
 
-TEMP_TABLES: tuple[type[pg.Table], ...] = (StageGuestFeed,)
+TEMP_TABLES: tuple[type[pgd.Table], ...] = (StageGuestFeed,)
 
 # Ephemeral unlogged cache tables (created on demand, never in `ALL_TABLES`).
-UNLOGGED_TABLES: tuple[type[pg.Table], ...] = (RoomAvailability,)
+UNLOGGED_TABLES: tuple[type[pgd.Table], ...] = (RoomAvailability,)
 
 # Read-only models over relations PostgreSQL creates for us (never in `create_all`).
-READ_ONLY_TABLES: tuple[type[pg.Table], ...] = (DoorEventDefault,)
+READ_ONLY_TABLES: tuple[type[pgd.Table], ...] = (DoorEventDefault,)
 
 # ── The Internship: the Dormitory schema grown one migration at a time ─────────────────────
 
-INTERNSHIP_STEPS: tuple[tuple[str, tuple[pg.AnyTable, ...]], ...] = (
+INTERNSHIP_STEPS: tuple[tuple[str, tuple[pgd.AnyTable, ...]], ...] = (
     ("first_table", (Region,)),
     ("lookups", (SpeciesType, RoomCategoryType, LoyaltyTierType)),
     ("buildings", (Dormitory, Room)),

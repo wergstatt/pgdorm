@@ -2,7 +2,7 @@ import os
 from decimal import Decimal
 from typing import Annotated
 
-import pgdorm as pg
+import pgdorm as pgd
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL",
@@ -11,12 +11,12 @@ DATABASE_URL = os.environ.get(
 
 # Domain aliases — Annotated metadata picks the exact PostgreSQL type while keeping
 # Python signatures idiomatic and type-checker clean.
-Money = Annotated[Decimal, pg.Numeric(10, 2)]
-Country = Annotated[str, pg.MaxLen(2)]
-Code = Annotated[str, pg.MaxLen(8)]
+Money = Annotated[Decimal, pgd.Numeric(10, 2)]
+Country = Annotated[str, pgd.MaxLen(2)]
+Code = Annotated[str, pgd.MaxLen(8)]
 
 
-class LowerEmail(pg.TypeDecorator[str, str]):
+class LowerEmail(pgd.TypeDecorator[str, str]):
     """Normalize guest email addresses to lowercase before binding and on hydration."""
 
     impl = "text"
@@ -34,47 +34,47 @@ Email = Annotated[str, LowerEmail()]
 # ── Abstract Schema Bases ──────────────────────────────────────────────────────────────────
 
 
-class CoreTable(pg.Table, abstract=True, schema="core"):
+class CoreTable(pgd.Table, abstract=True, schema="core"):
     pass
 
 
-class DeskTable(pg.Table, abstract=True, schema="desk"):
+class DeskTable(pgd.Table, abstract=True, schema="desk"):
     pass
 
 
-class OpsTable(pg.Table, abstract=True, schema="ops"):
+class OpsTable(pgd.Table, abstract=True, schema="ops"):
     pass
 
 
-class SecurityTable(pg.Table, abstract=True, schema="security"):
+class SecurityTable(pgd.Table, abstract=True, schema="security"):
     pass
 
 
 # ── Lookup TypeTables ───────────────────────────────────────────────────────────────────────
 
 
-class SpeciesType(pg.TypeTable, schema="core"):
+class SpeciesType(pgd.TypeTable, schema="core"):
     SAVANNA = 1
     FOREST = 2
     PYGMY = 3
     MAMMOTH = 4
 
 
-class RoomCategoryType(pg.TypeTable, schema="core"):
+class RoomCategoryType(pgd.TypeTable, schema="core"):
     BUNK = 1
     POD = 2
     PRIVATE = 3
     PENTHOUSE = 4
 
 
-class LoyaltyTierType(pg.TypeTable, schema="core"):
+class LoyaltyTierType(pgd.TypeTable, schema="core"):
     CALF = 1
     SILVER = 2
     GOLD = 3
     MATRIARCH = 4
 
 
-class BookingStatusType(pg.TypeTable, schema="core"):
+class BookingStatusType(pgd.TypeTable, schema="core"):
     PENDING = 1
     CONFIRMED = 2
     CHECKED_IN = 3
@@ -82,26 +82,26 @@ class BookingStatusType(pg.TypeTable, schema="core"):
     CANCELLED = 5
 
 
-class BookingChannelType(pg.TypeTable, schema="core"):
+class BookingChannelType(pgd.TypeTable, schema="core"):
     DIRECT = 1
     HERD_OTA = 2
     TRAVEL_DESK = 3
 
 
-class ChargeKindType(pg.TypeTable, schema="core"):
+class ChargeKindType(pgd.TypeTable, schema="core"):
     NIGHTLY_RATE = 1
     PEANUT_BAR = 2
     MUD_SPA = 3
     CITY_TAX = 4
 
 
-class PaymentMethodType(pg.TypeTable, schema="core"):
+class PaymentMethodType(pgd.TypeTable, schema="core"):
     CARD = 1
     TRANSFER = 2
     VOUCHER = 3
 
 
-class TaskKindType(pg.TypeTable, schema="core"):
+class TaskKindType(pgd.TypeTable, schema="core"):
     CLEANING = 1
     MAINTENANCE = 2
 

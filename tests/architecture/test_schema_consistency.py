@@ -41,12 +41,12 @@ def test_example_companions_guard_catches_unregistered_and_stale(tmp_path: Path)
     category = tools.CompanionCategory
 
     (tmp_path / "valid_demo.py").write_text(
-        "import pgdorm as pg\n\n"
-        "class AllowedCompanion(pg.Table):\n"
-        "    allowed_companion_id: pg.Col[int] = pg.col(pk=True)\n\n"
+        "import pgdorm as pgd\n\n"
+        "class AllowedCompanion(pgd.Table):\n"
+        "    allowed_companion_id: pgd.Col[int] = pgd.col(pk=True)\n\n"
         "def build() -> None:\n"
-        "    class NestedRogue(pg.Table):\n"
-        "        nested_rogue_id: pg.Col[int] = pg.col(pk=True)\n",
+        "    class NestedRogue(pgd.Table):\n"
+        "        nested_rogue_id: pgd.Col[int] = pgd.col(pk=True)\n",
         encoding="utf-8",
     )
 
@@ -75,34 +75,34 @@ def test_guide_snippet_guard_catches_column_collisions(tmp_path: Path) -> None:
     tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
     schema_file = tmp_path / "schema.py"
     schema_file.write_text(
-        "import pgdorm as pg\n\n"
-        "class Guest(pg.Table):\n"
-        "    guest_id: pg.Col[int] = pg.col(pk=True)\n"
-        "    first_name: pg.Col[str]\n"
-        "    last_name: pg.Col[str]\n"
-        "    full_name: pg.Col[str] = pg.col(generated='first_name')\n",
+        "import pgdorm as pgd\n\n"
+        "class Guest(pgd.Table):\n"
+        "    guest_id: pgd.Col[int] = pgd.col(pk=True)\n"
+        "    first_name: pgd.Col[str]\n"
+        "    last_name: pgd.Col[str]\n"
+        "    full_name: pgd.Col[str] = pgd.col(generated='first_name')\n",
         encoding="utf-8",
     )
 
     good_snippet = tmp_path / "good_snippet.py"
     good_snippet.write_text(
-        "import pgdorm as pg\n\n"
-        "class Guest(pg.Table):\n"
-        "    guest_id: pg.Col[int] = pg.col(pk=True)\n"
-        "    first_name: pg.Col[str]\n\n"
-        "class _Guest(pg.Table):\n"
-        "    bogus_col: pg.Col[str]\n",
+        "import pgdorm as pgd\n\n"
+        "class Guest(pgd.Table):\n"
+        "    guest_id: pgd.Col[int] = pgd.col(pk=True)\n"
+        "    first_name: pgd.Col[str]\n\n"
+        "class _Guest(pgd.Table):\n"
+        "    bogus_col: pgd.Col[str]\n",
         encoding="utf-8",
     )
     assert tools.check_guide_snippet_collisions(schema_file, (good_snippet,)) == []
 
     bad_snippet = tmp_path / "bad_snippet.py"
     bad_snippet.write_text(
-        "import pgdorm as pg\n\n"
-        "class Guest(pg.Table):\n"
-        "    guest_id: pg.Col[int] = pg.col(pk=True)\n"
-        "    full_name: pg.Col[str]\n"
-        "    unknown_field: pg.Col[int]\n",
+        "import pgdorm as pgd\n\n"
+        "class Guest(pgd.Table):\n"
+        "    guest_id: pgd.Col[int] = pgd.col(pk=True)\n"
+        "    full_name: pgd.Col[str]\n"
+        "    unknown_field: pgd.Col[int]\n",
         encoding="utf-8",
     )
     errors: list[str] = tools.check_guide_snippet_collisions(schema_file, (bad_snippet,))
@@ -126,7 +126,7 @@ def test_guide_snippets_match_canonical_schema() -> None:
 
 def test_renovation_steps_match_declared_deltas() -> None:
     """Rule E: each chained Renovation step's diff matches its declared expected op kinds."""
-    import pgdorm.migrate as pgm
+    import pgdorm.migrate as pgdm
 
     examples_dir = str(REPO_ROOT / "examples")
     if examples_dir not in sys.path:
@@ -135,9 +135,9 @@ def test_renovation_steps_match_declared_deltas() -> None:
     for step in variants.RENOVATION_STEPS:
         prev = variants.renovated_tables(step.chapter - 1)
         curr = variants.renovated_tables(step.chapter)
-        diff = pgm.diff_snapshots(
-            pgm.snapshot_from_tables(*prev, schema="public"),
-            pgm.snapshot_from_tables(*curr, schema="public"),
+        diff = pgdm.diff_snapshots(
+            pgdm.snapshot_from_tables(*prev, schema="public"),
+            pgdm.snapshot_from_tables(*curr, schema="public"),
         )
         actual = tuple(sorted(type(op).__name__ for op in diff))
         expected = tuple(sorted(step.expected_op_kinds))
@@ -151,7 +151,7 @@ def test_multi_schema_stitches_cleanly() -> None:
     """All four Dormitory sub-schemas stitch cleanly into one validated schema set and ERD."""
     from examples import schema
 
-    import pgdorm as pg
+    import pgdorm as pgd
     from pgdorm.model import validate_schema_set
 
     stitched = (
@@ -162,7 +162,7 @@ def test_multi_schema_stitches_cleanly() -> None:
     )
     assert set(stitched) == set(schema.ALL_TABLES)
     validate_schema_set(stitched)
-    svg = pg.to_svg_erd(*stitched)
+    svg = pgd.to_svg_erd(*stitched)
     assert "<svg" in svg
     assert {t.__pg_schema__ for t in stitched} == {"core", "desk", "ops", "security"}
 
@@ -213,7 +213,7 @@ def test_all_concrete_dormitory_tables_are_exercised_by_examples() -> None:
     """Inverse check: every concrete Dormitory table is referenced by at least one example."""
     from examples import schema
 
-    import pgdorm as pg
+    import pgdorm as pgd
 
     examples_dir = REPO_ROOT / "examples"
     example_sources = {
@@ -235,14 +235,14 @@ def test_all_concrete_dormitory_tables_are_exercised_by_examples() -> None:
     fk_referenced_type_tables = {
         (fk.ref_schema, fk.ref_table)
         for t in direct_tables
-        if issubclass(t, pg.Table)
+        if issubclass(t, pgd.Table)
         for fk in t.__pg_resolved_fks__
     }
     for tbl in all_concrete:
         if tbl in direct_tables:
             continue
         is_used_type_table = (
-            issubclass(tbl, pg.TypeTable)
+            issubclass(tbl, pgd.TypeTable)
             and (tbl.__pg_schema__, tbl.__pg_table__) in fk_referenced_type_tables
         )
         assert is_used_type_table, (

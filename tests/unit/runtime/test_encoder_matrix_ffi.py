@@ -22,7 +22,7 @@ from uuid import UUID
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Range
 from pgdorm.runtime import PoolTimeoutError, WireTransportError
@@ -70,9 +70,9 @@ class _CreateTableSpec:
 
 def _compile_param_roundtrip(value: PgValue, pg_type: str) -> tuple[str, object]:
     """Compile a single typed parameter through `pgdorm_py::convert` and return `(ddl_sql, rt)`."""
-    expr = pg._pgdorm.RustExpr.param(value, pg_type)
+    expr = pgd._pgdorm.RustExpr.param(value, pg_type)
     ddl_sql = expr.to_ddl_sql()
-    compiled = pg.compile(pg.select_expr(pg.lit(value, pg_type=pg_type)))
+    compiled = pgd.compile(pgd.select_expr(pgd.lit(value, pg_type=pg_type)))
     return ddl_sql, compiled.params[0]
 
 
@@ -422,7 +422,7 @@ def test_ffi_convert_matrix_error_bounds(
 ) -> None:
     _ = case_id
     with pytest.raises(exc_type, match=match):
-        pg._pgdorm.RustExpr.param(value, pg_type)  # ty: ignore[invalid-argument-type]
+        pgd._pgdorm.RustExpr.param(value, pg_type)  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.unit
@@ -432,7 +432,7 @@ def test_ffi_convert_matrix_error_bounds(
 )
 def test_rust_pg_type_parse_rejects_malformed_specs(bad_spec: str) -> None:
     with pytest.raises(TypeError):
-        pg._pgdorm.RustPgType.parse(bad_spec)
+        pgd._pgdorm.RustPgType.parse(bad_spec)
 
 
 # ---------------------------------------------------------------------------
@@ -454,34 +454,34 @@ cov = coverage.Coverage(
     branch=True,
 )
 cov.start()
-import pgdorm as pg
+import pgdorm as pgd
 
 try:
-    pg._pgdorm.RustExpr.param(pg.enums.PgInfinity.POSITIVE, "text")
+    pgd._pgdorm.RustExpr.param(pgd.enums.PgInfinity.POSITIVE, "text")
 except TypeError as exc:
     assert "PgInfinity" in str(exc), exc
 else:
     raise AssertionError("PgInfinity.POSITIVE on text did not raise TypeError after reload")
 
 try:
-    pg._pgdorm.RustExpr.param(pg.enums.PgInfinity.NEGATIVE, "text")
+    pgd._pgdorm.RustExpr.param(pgd.enums.PgInfinity.NEGATIVE, "text")
 except TypeError as exc:
     assert "PgInfinity" in str(exc), exc
 else:
     raise AssertionError("PgInfinity.NEGATIVE on text did not raise TypeError after reload")
 
-pos_ddl = pg._pgdorm.RustExpr.param(pg.enums.PgInfinity.POSITIVE, "date").to_ddl_sql()
+pos_ddl = pgd._pgdorm.RustExpr.param(pgd.enums.PgInfinity.POSITIVE, "date").to_ddl_sql()
 assert pos_ddl == "'infinity'::date"
-q_inf = pg.compile(pg.select_expr(pg.lit(pg.enums.PgInfinity.POSITIVE, pg_type="date")))
-assert q_inf.params[0] is pg.enums.PgInfinity.POSITIVE
+q_inf = pgd.compile(pgd.select_expr(pgd.lit(pgd.enums.PgInfinity.POSITIVE, pg_type="date")))
+assert q_inf.params[0] is pgd.enums.PgInfinity.POSITIVE
 
-expected_rng = pg.model.Range(date(2026, 1, 1), date(2026, 1, 10))
-q_rng = pg.compile(pg.select_expr(pg.lit(expected_rng, pg_type="daterange")))
+expected_rng = pgd.model.Range(date(2026, 1, 1), date(2026, 1, 10))
+q_rng = pgd.compile(pgd.select_expr(pgd.lit(expected_rng, pg_type="daterange")))
 rt_rng = q_rng.params[0]
-assert isinstance(rt_rng, pg.model.Range), type(rt_rng)
+assert isinstance(rt_rng, pgd.model.Range), type(rt_rng)
 assert rt_rng == expected_rng
 
-json_ddl = pg._pgdorm.RustExpr.param({{"ok": True}}, "jsonb").to_ddl_sql()
+json_ddl = pgd._pgdorm.RustExpr.param({{"ok": True}}, "jsonb").to_ddl_sql()
 assert json_ddl == "'" + '{{"ok": true}}' + "'::jsonb"
 cov.stop()
 """
@@ -502,13 +502,13 @@ def test_reloadable_pgdorm_cache_survives_explicit_sys_modules_purge() -> None:
     script = """
 import sys
 from datetime import date
-import pgdorm as pg
+import pgdorm as pgd
 
-old_inf = pg.enums.PgInfinity.POSITIVE
-old_range_cls = pg.model.Range
-assert pg._pgdorm.RustExpr.param(old_inf, "date").to_ddl_sql() == "'infinity'::date"
-_ = pg.compile(pg.select_expr(pg.lit(old_range_cls(1, 5), pg_type="int4range"))).params[0]
-_ = pg._pgdorm.RustExpr.param({"v": 1}, "jsonb").to_ddl_sql()
+old_inf = pgd.enums.PgInfinity.POSITIVE
+old_range_cls = pgd.model.Range
+assert pgd._pgdorm.RustExpr.param(old_inf, "date").to_ddl_sql() == "'infinity'::date"
+_ = pgd.compile(pgd.select_expr(pgd.lit(old_range_cls(1, 5), pg_type="int4range"))).params[0]
+_ = pgd._pgdorm.RustExpr.param({"v": 1}, "jsonb").to_ddl_sql()
 
 stale = [
     k for k in sys.modules
@@ -563,16 +563,16 @@ def test_wire_error_hierarchy_and_runtime_exports(
     stdlib_base: type[Exception],
     attr_name: str,
 ) -> None:
-    assert getattr(pg._pgdorm, attr_name) is exc_cls
-    assert attr_name in pg.runtime.__all__
-    assert attr_name not in pg.__all__
-    assert issubclass(exc_cls, pg.PgdormError)
+    assert getattr(pgd._pgdorm, attr_name) is exc_cls
+    assert attr_name in pgd.runtime.__all__
+    assert attr_name not in pgd.__all__
+    assert issubclass(exc_cls, pgd.PgdormError)
     assert issubclass(exc_cls, stdlib_base)
 
     err = exc_cls("boom")
-    assert isinstance(err, pg.PgdormError)
+    assert isinstance(err, pgd.PgdormError)
     assert isinstance(err, stdlib_base)
-    with pytest.raises(pg.PgdormError, match="boom"):
+    with pytest.raises(pgd.PgdormError, match="boom"):
         raise err
     with pytest.raises(stdlib_base, match="boom"):
         raise err
@@ -581,8 +581,8 @@ def test_wire_error_hierarchy_and_runtime_exports(
 @pytest.mark.unit
 def test_invalid_dsn_raises_wire_transport_error() -> None:
     with pytest.raises(WireTransportError) as exc_info:
-        asyncio.run(pg.Pool.connect("not-a-valid-dsn"))
-    assert isinstance(exc_info.value, pg.PgdormError)
+        asyncio.run(pgd.Pool.connect("not-a-valid-dsn"))
+    assert isinstance(exc_info.value, pgd.PgdormError)
     assert isinstance(exc_info.value, RuntimeError)
 
 
@@ -593,8 +593,8 @@ def test_invalid_dsn_raises_wire_transport_error() -> None:
 
 @pytest.mark.unit
 def test_ffi_checked_ddl_temp_scratch_and_temp_ops() -> None:
-    ddl_cls = pg._pgdorm.RustCompiledDdl
-    q_cls = pg._pgdorm.RustCompiledQuery
+    ddl_cls = pgd._pgdorm.RustCompiledDdl
+    q_cls = pgd._pgdorm.RustCompiledQuery
 
     scratch = ddl_cls.create_temp_scratch(
         "tmp_vals",

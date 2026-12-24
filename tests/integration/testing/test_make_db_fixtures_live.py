@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-import pgdorm as pg
+import pgdorm as pgd
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -92,7 +92,7 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     testing_mod = importlib.import_module("pgdorm.testing")
 
     # 1. Exercise make_db_fixtures() closures in-process + schema-fallback + container starter.
-    fixtures = testing_mod.make_db_fixtures(pg.Registry(Region), dsn=pg_info.dsn)
+    fixtures = testing_mod.make_db_fixtures(pgd.Registry(Region), dsn=pg_info.dsn)
 
     def _fixture_fn(fixture: Any) -> Any:
         return fixture._fixture_function
@@ -137,7 +137,7 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
             cloned = await db_agen.__anext__()
             try:
                 await cloned.insert(Region(code="EU", name="Europe"))
-                assert len(await cloned.all(pg.select(Region))) == 1
+                assert len(await cloned.all(pgd.select(Region))) == 1
             finally:
                 with contextlib.suppress(StopIteration, StopAsyncIteration):
                     await db_agen.__anext__()
@@ -152,7 +152,7 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
         dsn=pg_info.dsn,
         tables=(Region,),
         setup=None,
-        pool_mode=pg.enums.PoolMode.DIRECT,
+        pool_mode=pgd.enums.PoolMode.DIRECT,
         template_name=None,
         can_create_db=False,
     )
@@ -164,7 +164,7 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
         is_failed=lambda: False,
     ) as fallback_db:
         await fallback_db.insert(Region(code="AF", name="Africa"))
-        assert len(await fallback_db.all(pg.select(Region))) == 1
+        assert len(await fallback_db.all(pgd.select(Region))) == 1
     await testing_mod._drop_template_spec(fallback_spec)
 
     started_url, stop_started = await asyncio.to_thread(
@@ -187,13 +187,13 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     )
     (app_dir / "test_regions.py").write_text(
         "import os\n"
-        "import pgdorm as pg\n"
+        "import pgdorm as pgd\n"
         "from pgdorm.testing import TestDB\n"
         "from tests.test_support.dorm import Region\n\n"
         "async def test_query_regions(db: TestDB) -> None:\n"
         "    await db.insert(Region(code='EU', name='Europe'))\n"
         "    await db.insert(Region(code='AS', name='Asia'))\n"
-        "    rows = await db.all(pg.select(Region).where(Region.code == 'EU'))\n"
+        "    rows = await db.all(pgd.select(Region).where(Region.code == 'EU'))\n"
         "    assert [r.code for r in rows] == ['EU']\n"
         "    if os.environ.get('FAIL_KEEP_DB') == '1':\n"
         "        (db_marker := os.environ['KEEP_MARKER_FILE'])\n"
@@ -265,10 +265,10 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     assert res_keep.returncode == 1
     kept_dsn = marker_file.read_text(encoding="utf-8").strip()
     kept_db_name = kept_dsn.rsplit("/", 1)[-1]
-    async with await pg.Pool.connect(pg_info.dsn, max_size=1) as admin:
+    async with await pgd.Pool.connect(pg_info.dsn, max_size=1) as admin:
         try:
-            async with await pg.Pool.connect(kept_dsn, max_size=1) as kept_pool:
-                rows = await kept_pool.all(pg.select(Region))
+            async with await pgd.Pool.connect(kept_dsn, max_size=1) as kept_pool:
+                rows = await kept_pool.all(pgd.select(Region))
                 assert len(rows) == 2
         finally:
             await admin.drop_database(kept_db_name, if_exists=True, force=True)

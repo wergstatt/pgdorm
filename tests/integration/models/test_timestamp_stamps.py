@@ -1,7 +1,7 @@
 import pytest
 
-import pgdorm as pg
-import pgdorm.migrate as pgm
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import ALL_TABLES, Booking, BookingStatus
 from tests.test_support.factories import seed_full_dorm
@@ -18,7 +18,7 @@ async def test_front_desk_amendment_restamps_updated_at_but_never_created_at(
 
     async with dorm_db.trace() as tr:
         amended = await dorm_db.one(
-            pg.update(Booking)
+            pgd.update(Booking)
             .set(booking_status_type_id=BookingStatus.CHECKED_IN)
             .where(Booking.booking_id == booking.booking_id)
             .returning(Booking)
@@ -29,7 +29,7 @@ async def test_front_desk_amendment_restamps_updated_at_but_never_created_at(
 
 
 async def test_stamp_columns_round_trip_through_migrations_without_drift(dorm_db: TestDB) -> None:
-    plan = await pgm.plan_migration(dorm_db, ALL_TABLES, schema=dorm_db.schema)
+    plan = await pgdm.plan_migration(dorm_db, ALL_TABLES, schema=dorm_db.schema)
     touched = {
         step.target_table
         for step in plan.steps
@@ -48,7 +48,7 @@ async def test_updated_at_ignore_preserves_timestamp_on_noisy_column_updates(
 
     # Updating only ignored column leaves updated_at unchanged across transactions
     viewed = await pg_db.one(
-        pg.update(DormBulletin)
+        pgd.update(DormBulletin)
         .set(view_count=DormBulletin.view_count + 1)
         .where(DormBulletin.dorm_bulletin_id == post.dorm_bulletin_id)
         .returning(DormBulletin)
@@ -58,7 +58,7 @@ async def test_updated_at_ignore_preserves_timestamp_on_noisy_column_updates(
 
     # Updating content column advances updated_at
     edited = await pg_db.one(
-        pg.update(DormBulletin)
+        pgd.update(DormBulletin)
         .set(title="Welcome Back", view_count=DormBulletin.view_count + 1)
         .where(DormBulletin.dorm_bulletin_id == post.dorm_bulletin_id)
         .returning(DormBulletin)

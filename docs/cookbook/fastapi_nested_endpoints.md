@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > **Optional FastAPI + Pydantic integration**
 >
-> Core `pgdorm` has zero mandatory Python dependencies and never imports `pydantic` on startup. Every `pg.Table`, `pg.Create[T]`, and `pg.Patch[T]` implements Pydantic v2's `__get_pydantic_core_schema__` lazily, so standard `pydantic.BaseModel` DTOs work out of the box once you install `pydantic` and `fastapi`:
+> Core `pgdorm` has zero mandatory Python dependencies and never imports `pydantic` on startup. Every `pgd.Table`, `pgd.Create[T]`, and `pgd.Patch[T]` implements Pydantic v2's `__get_pydantic_core_schema__` lazily, so standard `pydantic.BaseModel` DTOs work out of the box once you install `pydantic` and `fastapi`:
 >
 > ```bash
 > uv add "pgdorm[pydantic]" fastapi
@@ -11,11 +11,11 @@
 
 **Problem:** Returning a joined `Booking` together with its `Dormitory`, aliased `lead` and optional `companion` `Guest`s, optional `Room` (joined through a `RoomAssignment` bridge), and polymorphic `Payment` — alongside `POST`, `PATCH`, and `DELETE` endpoints — usually forces you either to maintain sprawling hand-sliced row mappers or to sacrifice static type checking with dynamic model factories.
 
-With `pgdorm`, you write **ordinary, 100% statically-typed `BaseModel` (or `@dataclass` / `NamedTuple`) classes** that embed `pg.Table` fields directly:
+With `pgdorm`, you write **ordinary, 100% statically-typed `BaseModel` (or `@dataclass` / `NamedTuple`) classes** that embed `pgd.Table` fields directly:
 
-- **Nested `pg.Table` fields & `CROSS JOIN LATERAL` includes inside `.into(Model)`**: `BookingDetail` declares `booking: Booking`, `dormitory: Dormitory`, `lead: Guest`, `room: Room | None`, plus 1:N `payments: list[Payment]` and M:N `companions: list[Guest]` aggregated via isolated `CROSS JOIN LATERAL` `jsonb_agg(jsonb_build_array(...))` subqueries. Rust hydrates each table slice and lateral collection directly via `TableHydrationPlan::hydrate_row_at` in **1 RTT**, checks column OIDs once per result, skips scalar allocations for table slices, and omits unused bridge tables (`BookingGuest`, `RoomAssignment`) from `SELECT`.
+- **Nested `pgd.Table` fields & `CROSS JOIN LATERAL` includes inside `.into(Model)`**: `BookingDetail` declares `booking: Booking`, `dormitory: Dormitory`, `lead: Guest`, `room: Room | None`, plus 1:N `payments: list[Payment]` and M:N `companions: list[Guest]` aggregated via isolated `CROSS JOIN LATERAL` `jsonb_agg(jsonb_build_array(...))` subqueries. Rust hydrates each table slice and lateral collection directly via `TableHydrationPlan::hydrate_row_at` in **1 RTT**, checks column OIDs once per result, skips scalar allocations for table slices, and omits unused bridge tables (`BookingGuest`, `RoomAssignment`) from `SELECT`.
 - **Compile-time join guardrails**: `LEFT`/`RIGHT`/`FULL` joins (and inner joins chained after an outer join) require `T | None`; repeated table joins require `Table.alias(...)`; unjoined table fields fail with `QueryBuildError` before touching PostgreSQL.
-- **Narrowed `Returning.into(Model)`**: `pg.insert(T).values(body).returning(T).into(Receipt)` and `pg.update(T).patch(body)...returning(T).into(Receipt)` automatically narrow `RETURNING` to the DTO's declared columns (supporting `extra="forbid"`, `@dataclass`, and `NamedTuple` with zero over-fetching).
+- **Narrowed `Returning.into(Model)`**: `pgd.insert(T).values(body).returning(T).into(Receipt)` and `pgd.update(T).patch(body)...returning(T).into(Receipt)` automatically narrow `RETURNING` to the DTO's declared columns (supporting `extra="forbid"`, `@dataclass`, and `NamedTuple` with zero over-fetching).
 - **Automatic `secret=True` redaction**: `BankTransfer.iban` (`secret=True`) hydrates polymorphically through `payment: Payment | None` and serializes as `"<redacted>"` in `model_dump_json()` and HTTP JSON responses.
 
 ---
@@ -24,24 +24,24 @@ With `pgdorm`, you write **ordinary, 100% statically-typed `BaseModel` (or `@dat
 
 <!-- dorm:code cookbook_fastapi_nested_endpoints#build_fastapi_app -->
 ```python title="examples/cookbook_fastapi_nested_endpoints.py · build_fastapi_app"
-def build_fastapi_app(pool: pg.Pool) -> FastAPI:
+def build_fastapi_app(pool: pgd.Pool) -> FastAPI:
     # Mount statically-typed FastAPI routes using pg.Create[T], pg.Patch[T], and .into(BaseModel).
     app = FastAPI(title="Elephant Dormitory API")
 
     @app.post("/guests", status_code=201)
-    async def create_guest(body: pg.Create[Guest]) -> GuestPublic:
-        return await pool.one(pg.insert(Guest).values(body).returning(Guest).into(GuestPublic))
+    async def create_guest(body: pgd.Create[Guest]) -> GuestPublic:
+        return await pool.one(pgd.insert(Guest).values(body).returning(Guest).into(GuestPublic))
 
     @app.post("/bookings", status_code=201)
-    async def create_booking(body: pg.Create[Booking]) -> BookingReceipt:
+    async def create_booking(body: pgd.Create[Booking]) -> BookingReceipt:
         return await pool.one(
-            pg.insert(Booking).values(body).returning(Booking).into(BookingReceipt)
+            pgd.insert(Booking).values(body).returning(Booking).into(BookingReceipt)
         )
 
     @app.patch("/bookings/{booking_id}")
-    async def patch_booking(booking_id: int, body: pg.Patch[Booking]) -> BookingReceipt:
+    async def patch_booking(booking_id: int, body: pgd.Patch[Booking]) -> BookingReceipt:
         return await pool.one(
-            pg.update(Booking)
+            pgd.update(Booking)
             .patch(body)
             .where(Booking.booking_id == booking_id)
             .returning(Booking)
@@ -55,7 +55,7 @@ def build_fastapi_app(pool: pg.Pool) -> FastAPI:
     @app.delete("/bookings/{booking_id}")
     async def delete_booking(booking_id: int) -> BookingDeleted:
         return await pool.one(
-            pg.delete(Booking)
+            pgd.delete(Booking)
             .where(Booking.booking_id == booking_id)
             .returning(Booking.booking_id, Booking.reference_code)
             .into(BookingDeleted)
@@ -72,7 +72,7 @@ def build_fastapi_app(pool: pg.Pool) -> FastAPI:
 <!-- dorm:code cookbook_fastapi_nested_endpoints#verify_fastapi_lifecycle -->
 ```python title="examples/cookbook_fastapi_nested_endpoints.py · verify_fastapi_lifecycle" hl_lines="12 37 94 96 101 105 114"
 async def verify_fastapi_lifecycle(
-    pool: pg.Pool, lisbon: Dormitory, room: Room, jumbo: Guest
+    pool: pgd.Pool, lisbon: Dormitory, room: Room, jumbo: Guest
 ) -> None:
     # Exercise CRUD endpoints with TestClient, secret=True redaction, and OpenAPI 3.1 schemas.
     app = build_fastapi_app(pool)
@@ -110,22 +110,22 @@ async def verify_fastapi_lifecycle(
         # => patched=LIS-API-01 upper=2026-07-05
 
         await pool.execute(
-            pg.insert(RoomAssignment).values(
+            pgd.insert(RoomAssignment).values(
                 RoomAssignment(
                     booking_id=b1["booking_id"],
                     room_id=room.room_id,
-                    stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
+                    stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
                 )
             )
         )
         await pool.execute(
-            pg.insert(BookingGuest).values(
+            pgd.insert(BookingGuest).values(
                 BookingGuest(booking_id=b1["booking_id"], guest_id=pip["guest_id"])
             )
         )
         async with pool.pipeline() as pipe:
             pipe.add(
-                pg.insert(BankTransfer).values(
+                pgd.insert(BankTransfer).values(
                     BankTransfer(
                         booking_id=b1["booking_id"],
                         amount=Decimal("420.00"),
@@ -134,7 +134,7 @@ async def verify_fastapi_lifecycle(
                 )
             )
             pipe.add(
-                pg.insert(CardPayment).values(
+                pgd.insert(CardPayment).values(
                     CardPayment(
                         booking_id=b1["booking_id"],
                         amount=Decimal("80.00"),
