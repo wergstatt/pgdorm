@@ -11,11 +11,13 @@ Ingest **20,000 typed event rows** into `door_event`. `pgdorm` streams PostgreSQ
 <!-- dorm:bench copy_ingest -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **2** | **746.2M** (457.1M + 289.2M) | 1004.4 KiB | 29.26 ms | 1.07 MiB / 40 B | 67.32 ms |
-| Django ORM | **3** | **4.85B** (4.23B + 619.1M) | 12.70 MiB | 37.73 ms | 1.00 MiB / 332.1 KiB | 399.3 ms |
-| SQLModel | **4** | **2.63B** (1.56B + 1.07B) | 14.00 MiB | 55.20 ms | 2.08 MiB / 410.2 KiB | 230.8 ms |
-| SQLAlchemy 2 | **4** | **2.68B** (1.57B + 1.11B) | 13.99 MiB | 59.67 ms | 2.08 MiB / 410.2 KiB | 237.8 ms |
-| SeaORM (Rust) | **6** | **972.6M** (262.5M + 710.2M) | 0 B | 43.49 ms | 1.03 MiB / 371.2 KiB | 97.86 ms |
+| **pgdorm** | **2** | **746.0M** (457.5M + 288.5M) | 1004.4 KiB | 27.64 ms | 1.07 MiB / 40 B | 64.15 ms |
+| Django ORM | **3** | **4.82B** (4.23B + 588.4M) | 12.70 MiB | 36.66 ms | 1.00 MiB / 332.1 KiB | 397.6 ms |
+| SQLModel | **4** | **2.66B** (1.57B + 1.09B) | 14.00 MiB | 51.76 ms | 2.08 MiB / 410.2 KiB | 222.9 ms |
+| SQLAlchemy 2 | **4** | **2.69B** (1.56B + 1.12B) | 13.99 MiB | 55.38 ms | 2.08 MiB / 410.2 KiB | 228.4 ms |
+| Oxyde | **5** | **3.91B** (3.17B + 741.6M) | 33.75 MiB | 44.84 ms | 1.11 MiB / 371.2 KiB | 335.4 ms |
+| SeaORM (Rust) | **6** | **970.7M** (262.8M + 707.9M) | 0 B | 42.48 ms | 1.03 MiB / 371.2 KiB | 99.55 ms |
+| Iceaxe | **6** | **8.48B** (7.12B + 1.36B) | 25.08 MiB | 60.63 ms | 2.06 MiB / 781.3 KiB | 709.0 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -31,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **2 RTTs** · **457.1M** instr · 67.32 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **2 RTTs** · **457.5M** instr · 64.15 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 async def copy_ingest_events(self, rows: list[EventInput]) -> int:
@@ -46,7 +48,7 @@ async def copy_ingest_events(self, rows: list[EventInput]) -> int:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **262.5M** instr · 97.86 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **262.8M** instr · 99.55 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/core.rs"
 pub async fn bulk_insert_events(
@@ -79,10 +81,51 @@ pub async fn bulk_insert_events(
 
 </details>
 
+<details class="contender" data-label="Oxyde" markdown="1">
+<summary>Oxyde</summary>
+
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **5 RTTs** · **3.17B** instr · 335.4 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+
+```python title="bench/adapters/oxyde_adapter.py"
+async def bulk_insert_events(self, rows: list[EventInput]) -> int:
+    async with atomic():
+        await OxEvent.objects.bulk_create(
+            event_dicts(rows),
+            batch_size=_PG_MAX_PARAMS // 5,
+        )
+    return len(rows)
+```
+
+</details>
+
+<details class="contender" data-label="Iceaxe" markdown="1">
+<summary>Iceaxe</summary>
+
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **6 RTTs** · **7.12B** instr · 709.0 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+
+```python title="bench/adapters/iceaxe_adapter.py"
+async def bulk_insert_events(self, rows: list[EventInput]) -> int:
+    assert self._conn is not None
+    objs = [
+        _IxEvent(
+            category=r.category,
+            code=r.code,
+            amount=r.amount,
+            active=r.active,
+            recorded_at=r.recorded_at,
+        )
+        for r in rows
+    ]
+    await self._conn.insert(objs)
+    return len(rows)
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **1.57B** instr · 237.8 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **1.56B** instr · 228.4 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -100,7 +143,7 @@ async def bulk_insert_events(self, rows: list[EventInput]) -> int:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **1.56B** instr · 230.8 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **1.57B** instr · 222.9 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -118,7 +161,7 @@ async def bulk_insert_events(self, rows: list[EventInput]) -> int:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **4.23B** instr · 399.3 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **4.23B** instr · 397.6 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:

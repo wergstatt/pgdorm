@@ -21,6 +21,20 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         roots=(("pgdorm", ()),),
     ),
     ContenderSpec(
+        key="oxyde",
+        label="Oxyde",
+        orm_pkg="oxyde",
+        driver_label="oxyde-core (sqlx)",
+        roots=(("oxyde", ()),),
+    ),
+    ContenderSpec(
+        key="iceaxe",
+        label="Iceaxe",
+        orm_pkg="iceaxe",
+        driver_label="asyncpg",
+        roots=(("iceaxe", ()),),
+    ),
+    ContenderSpec(
         key="sqlalchemy",
         label="SQLAlchemy 2",
         orm_pkg="sqlalchemy",

@@ -51,7 +51,7 @@ Versioned migrations are planned from your models, checked for lock hazards, and
 
 ## 7. Benchmarks, with the method shown
 
-5 ORMs — including a native compiled Rust ORM — run 13 workloads against live PostgreSQL through a wire proxy that counts every round trip, byte, hardware CPU instruction (client + PostgreSQL server), and Python heap allocation, with full contender implementations extracted side by side:
+7 ORMs — including a native compiled Rust ORM — run 17 workloads against live PostgreSQL through a wire proxy that counts every round trip, byte, hardware CPU instruction (client + PostgreSQL server), and Python heap allocation, with full contender implementations extracted side by side:
 
 - **#1 fastest on 12 of 13 workloads at 1 ms/RTT** (one-zone latency), leading by **1.1×–4.0×** thanks to 1-RTT transaction pipelining, constant `UNNEST` / `= ANY($1)` shapes, and Rust wire-to-JSON encoding.
 - **Faster than a native compiled Rust ORM on raw 0 ms localhost wall time in 8 of 13 workloads** — and fewer wire round trips across **all 13 of 13** workloads — because protocol round trips and binary batch encoding dominate even on loopback.

@@ -11,11 +11,13 @@ Fetch **200 bookings + 2,000 nested charges** and return a verified UTF-8 JSON A
 <!-- dorm:bench nested_json_api -->
 | ORM | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **36.7M** (21.8M + 14.9M) | 0 B | **6** | 1.04 ms | 4.71 ms |
-| **pgdorm** | **80.9M** (2.5M + 78.3M) | 253.5 KiB | **1** | 7.53 ms | 8.47 ms |
-| SQLAlchemy 2 | **149.5M** (135.7M + 13.8M) | 4.45 MiB | **4** | 1.00 ms | 18.96 ms |
-| SQLModel | **171.6M** (156.3M + 15.2M) | 4.95 MiB | **4** | 0.99 ms | 20.27 ms |
-| Django ORM | **210.7M** (193.1M + 17.6M) | 3.12 MiB | **2** | 0.83 ms | 19.30 ms |
+| SeaORM (Rust) | **37.8M** (21.9M + 15.8M) | 0 B | **6** | 1.05 ms | 4.22 ms |
+| Iceaxe | **80.3M** (66.7M + 13.7M) | 2.83 MiB | **2** | 0.99 ms | 7.57 ms |
+| **pgdorm** | **82.2M** (2.5M + 79.7M) | 253.5 KiB | **1** | 6.76 ms | 7.73 ms |
+| Oxyde | **113.3M** (95.6M + 17.7M) | 3.35 MiB | **4** | 1.50 ms | 10.20 ms |
+| SQLAlchemy 2 | **150.3M** (135.3M + 15.0M) | 4.45 MiB | **4** | 0.93 ms | 16.26 ms |
+| SQLModel | **172.0M** (156.7M + 15.3M) | 4.93 MiB | **4** | 1.64 ms | 18.12 ms |
+| Django ORM | **210.6M** (194.8M + 15.8M) | 3.12 MiB | **2** | 0.94 ms | 18.06 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -31,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.5M** instr · 8.47 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **2.5M** instr · 7.73 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _CHARGES_JSON_LATERAL = pgd.lateral(
@@ -67,7 +69,7 @@ async def nested_json_bookings(self) -> bytes:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **21.8M** instr · 4.71 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **21.9M** instr · 4.22 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/core.rs"
 pub async fn nested_json_bookings(db: &DatabaseConnection) -> Result<Vec<u8>, String> {
@@ -106,10 +108,63 @@ pub async fn nested_json_bookings(db: &DatabaseConnection) -> Result<Vec<u8>, St
 
 </details>
 
+<details class="contender" data-label="Oxyde" markdown="1">
+<summary>Oxyde</summary>
+
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **4 RTTs** · **95.6M** instr · 10.20 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+
+```python title="bench/adapters/oxyde_adapter.py"
+async def nested_json_bookings(self) -> bytes:
+    bookings = await (
+        OxCheckoutBooking.objects.prefetch("charges").order_by("checkout_booking_id").all()
+    )
+    return _TA_OX_BOOKINGS.dump_json(bookings)
+```
+
+</details>
+
+<details class="contender" data-label="Iceaxe" markdown="1">
+<summary>Iceaxe</summary>
+
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **2 RTTs** · **66.7M** instr · 7.57 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+
+```python title="bench/adapters/iceaxe_adapter.py"
+async def nested_json_bookings(self) -> bytes:
+    assert self._conn is not None
+    bookings = await self._conn.exec(
+        select(_IxBooking).order_by(_IxBooking.checkout_booking_id)
+    )
+    if not bookings:
+        return b"[]"
+    bk_ids = [int(b.checkout_booking_id or 0) for b in bookings]
+    charges = await self._conn.exec(
+        select(_IxCharge)
+        .where(_IxCharge.checkout_booking_id.in_(bk_ids))
+        .order_by(_IxCharge.checkout_charge_id)
+    )
+    by_bk: dict[int, list[_IxCharge]] = {}
+    for ch in charges:
+        by_bk.setdefault(ch.checkout_booking_id, []).append(ch)
+    wrapped = [
+        _IxBookingNested(
+            checkout_booking_id=int(b.checkout_booking_id or 0),
+            reference_code=b.reference_code,
+            guest_name=b.guest_name,
+            nights=b.nights,
+            total_eur=b.total_eur,
+            charges=by_bk.get(int(b.checkout_booking_id or 0), []),
+        )
+        for b in bookings
+    ]
+    return _TA_IX_BOOKINGS_NESTED.dump_json(wrapped)
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **135.7M** instr · 18.96 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **135.3M** instr · 16.26 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def nested_json_bookings(self) -> bytes:
@@ -130,7 +185,7 @@ async def nested_json_bookings(self) -> bytes:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **156.3M** instr · 20.27 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **156.7M** instr · 18.12 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def nested_json_bookings(self) -> bytes:
@@ -151,7 +206,7 @@ async def nested_json_bookings(self) -> bytes:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **2 RTTs** · **193.1M** instr · 19.30 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **2 RTTs** · **194.8M** instr · 18.06 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def nested_json_bookings(self) -> bytes:

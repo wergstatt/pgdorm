@@ -191,11 +191,12 @@ def chart_files(data: FootprintSnapshot | Mapping[str, Any] | None = None) -> di
         f"Python {env.python} ({env.arch})"
     )
     pg = loaded.by_key("pgdorm")
+    n_orms = len(loaded.contenders)
     return {
         DIAGRAMS_DIR / "bench-footprint-wheel.svg": render_single_chart(
             ChartSpec(
                 aria_label=(
-                    "Compressed wheel download footprint across 4 Python ORMs "
+                    f"Compressed wheel download footprint across {n_orms} Python ORMs "
                     "(MiB, lower is better): "
                     f"pgdorm {_fmt_mib(pg.total_wheel_bytes)} required install "
                     "(ORM with built-in driver)"
@@ -213,7 +214,7 @@ def chart_files(data: FootprintSnapshot | Mapping[str, Any] | None = None) -> di
         DIAGRAMS_DIR / "bench-footprint-unpacked.svg": render_single_chart(
             ChartSpec(
                 aria_label=(
-                    "Unpacked on-disk install footprint across 4 Python ORMs "
+                    f"Unpacked on-disk install footprint across {n_orms} Python ORMs "
                     "(MiB, lower is better): "
                     f"pgdorm {_fmt_mib(pg.total_unpacked_bytes)} total"
                 ),
@@ -253,22 +254,25 @@ def render_tile(src: Path) -> str:
     pill_html = "".join(
         f'<span class="dorm-pill dorm-pill--{tone}">{escape(txt)}</span>' for txt, tone in pills
     )
+    n_orms = len(loaded.contenders)
     return "\n".join(
         [
             '<article class="dorm-tile" markdown="1">',
             '<div class="dorm-tile__kicker">Install Footprint · Dependency Hygiene</div>',
             "",
-            f"### [Package & Wheel Footprint (4 ORMs)]({detail_href}){{ .dorm-tile__link }}",
+            f"### [Package & Wheel Footprint ({n_orms} Python ORMs)]"
+            f"({detail_href}){{ .dorm-tile__link }}",
             "",
             f'<div class="dorm-tile__pills">{pill_html}</div>',
             "",
             '<div class="dorm-tile__chart" markdown="1">',
-            f"![Package and wheel download footprint across 4 Python ORMs]({chart_href})",
+            f"![Package and wheel download footprint across {n_orms} Python ORMs]({chart_href})",
             "</div>",
             "",
             '<p class="dorm-tile__blurb" markdown="span">'
             "Compares compressed `.whl` downloads, unpacked site-packages bytes, and transitive "
-            "package counts for the required PostgreSQL install across all 4 ORMs + drivers."
+            f"package counts for the required PostgreSQL install across all {n_orms} Python ORMs "
+            "+ drivers."
             "</p>",
             "",
             '<div class="dorm-tile__cta" aria-hidden="true">'

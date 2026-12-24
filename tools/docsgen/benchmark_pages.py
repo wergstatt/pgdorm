@@ -154,7 +154,7 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
     ),
     Page(
         path="benchmarks/package-footprint.md",
-        title="Package & Wheel Footprint (4 ORMs)",
+        title="Package & Wheel Footprint (6 Python ORMs)",
         nav="Package & Wheel Footprint",
         kind="ref",
         section="Benchmarks",

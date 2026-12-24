@@ -11,11 +11,13 @@ Query **2,000 rows** and return a verified UTF-8 JSON byte payload ready for an 
 <!-- dorm:bench api_json -->
 | ORM / Path | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **18.4M** (6.2M + 12.1M) | 258.6 KiB | 1 | 2.42 ms | 4.82 ms |
-| SeaORM (Rust) | **34.8M** (20.5M + 14.2M) | 0 B | 3 | 1.28 ms | 3.87 ms |
-| Django ORM | **96.7M** (81.4M + 15.3M) | 1.77 MiB | 1 | 1.51 ms | 8.82 ms |
-| SQLAlchemy 2 | **134.5M** (121.5M + 13.0M) | 3.97 MiB | 3 | 0.90 ms | 14.19 ms |
-| SQLModel | **160.9M** (146.6M + 14.3M) | 4.43 MiB | 3 | 1.77 ms | 16.99 ms |
+| **pgdorm** | **19.5M** (6.4M + 13.1M) | 258.6 KiB | 1 | 1.84 ms | 3.39 ms |
+| SeaORM (Rust) | **35.4M** (20.6M + 14.8M) | 0 B | 3 | 1.09 ms | 3.21 ms |
+| Iceaxe | **91.6M** (77.9M + 13.7M) | 2.55 MiB | 1 | 1.23 ms | 7.70 ms |
+| Django ORM | **96.8M** (81.5M + 15.2M) | 1.77 MiB | 1 | 1.30 ms | 8.36 ms |
+| Oxyde | **109.4M** (94.7M + 14.7M) | 3.47 MiB | 2 | 1.76 ms | 9.21 ms |
+| SQLAlchemy 2 | **134.6M** (121.4M + 13.2M) | 3.97 MiB | 3 | 0.86 ms | 12.76 ms |
+| SQLModel | **162.1M** (146.4M + 15.7M) | 4.43 MiB | 3 | 1.80 ms | 15.79 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -33,7 +35,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **6.2M** instr (`pool.json()`) / **63.5M** instr (OLTP+Pydantic) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **6.4M** instr (`pool.json()`) / **63.1M** instr (OLTP+Pydantic) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _TA_EVENTS = TypeAdapter(list[DoorEvent])
@@ -67,7 +69,7 @@ async def api_json_events_pydantic(self, limit: int) -> bytes:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **20.5M** instr · 3.87 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **20.6M** instr · 3.21 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/core.rs"
 pub async fn api_json_events(db: &DatabaseConnection, limit: u64) -> Result<Vec<u8>, String> {
@@ -83,10 +85,37 @@ pub async fn api_json_events(db: &DatabaseConnection, limit: u64) -> Result<Vec<
 
 </details>
 
+<details class="contender" data-label="Oxyde" markdown="1">
+<summary>Oxyde</summary>
+
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **2 RTTs** · **94.7M** instr · 9.21 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+
+```python title="bench/adapters/oxyde_adapter.py"
+async def api_json_events(self, limit: int) -> bytes:
+    rows = await OxEvent.objects.order_by("door_event_id").limit(limit).all()
+    return _TA_OX_EVENTS.dump_json(rows)
+```
+
+</details>
+
+<details class="contender" data-label="Iceaxe" markdown="1">
+<summary>Iceaxe</summary>
+
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **1 RTT** · **77.9M** instr · 7.70 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+
+```python title="bench/adapters/iceaxe_adapter.py"
+async def api_json_events(self, limit: int) -> bytes:
+    assert self._conn is not None
+    rows = await self._conn.exec(select(_IxEvent).order_by(_IxEvent.door_event_id).limit(limit))
+    return _TA_IX_EVENTS.dump_json(rows)
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **121.5M** instr · 14.19 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **121.4M** instr · 12.76 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:
@@ -103,7 +132,7 @@ async def api_json_events(self, limit: int) -> bytes:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **146.6M** instr · 16.99 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **146.4M** instr · 15.79 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:
@@ -120,7 +149,7 @@ async def api_json_events(self, limit: int) -> bytes:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **81.4M** instr · 8.82 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **81.5M** instr · 8.36 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:

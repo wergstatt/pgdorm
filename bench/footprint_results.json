@@ -1,14 +1,16 @@
 {
-  "generated_at": "2026-12-23T13:29:57+00:00",
+  "generated_at": "2026-12-24T07:57:40+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
     "python": "3.15.2",
     "wheel_tag": "cp315-cp315-macosx_26_0_arm64",
-    "vcs_revision": "oxkrysmznovu/9c057d2f7479"
+    "vcs_revision": "ouymvkyvspxs/4fd26a995bbb"
   },
   "contender_order": [
     "pgdorm",
+    "oxyde",
+    "iceaxe",
     "sqlalchemy",
     "sqlmodel",
     "django"
@@ -20,22 +22,272 @@
       "version": "0.130.0",
       "driver": "built-in Rust wire",
       "package_count": 1,
-      "orm_wheel_bytes": 3346733,
+      "orm_wheel_bytes": 3346745,
       "driver_wheel_bytes": 0,
       "deps_wheel_bytes": 0,
-      "total_wheel_bytes": 3346733,
-      "orm_unpacked_bytes": 7878507,
+      "total_wheel_bytes": 3346745,
+      "orm_unpacked_bytes": 7878583,
       "driver_unpacked_bytes": 0,
       "deps_unpacked_bytes": 0,
-      "total_unpacked_bytes": 7878507,
+      "total_unpacked_bytes": 7878583,
       "packages": [
         {
           "name": "pgdorm",
           "version": "0.130.0",
           "bucket": "orm",
           "wheel_filename": "pgdorm-0.130.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
-          "wheel_bytes": 3346733,
-          "unpacked_bytes": 7878507
+          "wheel_bytes": 3346745,
+          "unpacked_bytes": 7878583
+        }
+      ]
+    },
+    "oxyde": {
+      "key": "oxyde",
+      "label": "Oxyde",
+      "version": "0.9.0",
+      "driver": "oxyde-core (sqlx)",
+      "package_count": 15,
+      "orm_wheel_bytes": 146496,
+      "driver_wheel_bytes": 5697618,
+      "deps_wheel_bytes": 4583362,
+      "total_wheel_bytes": 10427476,
+      "orm_unpacked_bytes": 503227,
+      "driver_unpacked_bytes": 14475307,
+      "deps_unpacked_bytes": 14119098,
+      "total_unpacked_bytes": 29097632,
+      "packages": [
+        {
+          "name": "oxyde",
+          "version": "0.9.0",
+          "bucket": "orm",
+          "wheel_filename": "oxyde-0.9.0-py3-none-any.whl",
+          "wheel_bytes": 146496,
+          "unpacked_bytes": 503227
+        },
+        {
+          "name": "oxyde-core",
+          "version": "0.8.0",
+          "bucket": "driver",
+          "wheel_filename": "oxyde_core-0.8.0-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 5697618,
+          "unpacked_bytes": 14475307
+        },
+        {
+          "name": "pydantic-core",
+          "version": "2.50.5",
+          "bucket": "deps",
+          "wheel_filename": "pydantic_core-2.50.5-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 2116389,
+          "unpacked_bytes": 4898252
+        },
+        {
+          "name": "pygments",
+          "version": "2.21.0",
+          "bucket": "deps",
+          "wheel_filename": "pygments-2.21.0-py3-none-any.whl",
+          "wheel_bytes": 1250147,
+          "unpacked_bytes": 4621754
+        },
+        {
+          "name": "pydantic",
+          "version": "2.14.4",
+          "bucket": "deps",
+          "wheel_filename": "pydantic-2.14.4-py3-none-any.whl",
+          "wheel_bytes": 494865,
+          "unpacked_bytes": 1991078
+        },
+        {
+          "name": "rich",
+          "version": "15.0.0",
+          "bucket": "deps",
+          "wheel_filename": "rich-15.0.0-py3-none-any.whl",
+          "wheel_bytes": 310654,
+          "unpacked_bytes": 1245988
+        },
+        {
+          "name": "typer",
+          "version": "0.29.5",
+          "bucket": "deps",
+          "wheel_filename": "typer-0.29.5-py3-none-any.whl",
+          "wheel_bytes": 124255,
+          "unpacked_bytes": 479554
+        },
+        {
+          "name": "markdown-it-py",
+          "version": "4.3.0",
+          "bucket": "deps",
+          "wheel_filename": "markdown_it_py-4.3.0-py3-none-any.whl",
+          "wheel_bytes": 96951,
+          "unpacked_bytes": 259302
+        },
+        {
+          "name": "msgpack",
+          "version": "1.2.4",
+          "bucket": "deps",
+          "wheel_filename": "msgpack-1.2.4-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 91209,
+          "unpacked_bytes": 296425
+        },
+        {
+          "name": "typing-extensions",
+          "version": "4.16.0",
+          "bucket": "deps",
+          "wheel_filename": "typing_extensions-4.16.0-py3-none-any.whl",
+          "wheel_bytes": 45571,
+          "unpacked_bytes": 182965
+        },
+        {
+          "name": "typing-inspection",
+          "version": "0.4.5",
+          "bucket": "deps",
+          "wheel_filename": "typing_inspection-0.4.5-py3-none-any.whl",
+          "wheel_bytes": 14874,
+          "unpacked_bytes": 55462
+        },
+        {
+          "name": "annotated-types",
+          "version": "0.8.0",
+          "bucket": "deps",
+          "wheel_filename": "annotated_types-0.8.0-py3-none-any.whl",
+          "wheel_bytes": 13427,
+          "unpacked_bytes": 36539
+        },
+        {
+          "name": "mdurl",
+          "version": "0.1.2",
+          "bucket": "deps",
+          "wheel_filename": "mdurl-0.1.2-py3-none-any.whl",
+          "wheel_bytes": 9979,
+          "unpacked_bytes": 23480
+        },
+        {
+          "name": "shellingham",
+          "version": "1.5.4",
+          "bucket": "deps",
+          "wheel_filename": "shellingham-1.5.4-py2.py3-none-any.whl",
+          "wheel_bytes": 9755,
+          "unpacked_bytes": 18663
+        },
+        {
+          "name": "annotated-doc",
+          "version": "0.0.7",
+          "bucket": "deps",
+          "wheel_filename": "annotated_doc-0.0.7-py3-none-any.whl",
+          "wheel_bytes": 5286,
+          "unpacked_bytes": 9636
+        }
+      ]
+    },
+    "iceaxe": {
+      "key": "iceaxe",
+      "label": "Iceaxe",
+      "version": "0.18.0",
+      "driver": "asyncpg",
+      "package_count": 12,
+      "orm_wheel_bytes": 547129,
+      "driver_wheel_bytes": 689708,
+      "deps_wheel_bytes": 4479020,
+      "total_wheel_bytes": 5715857,
+      "orm_unpacked_bytes": 2623739,
+      "driver_unpacked_bytes": 2310833,
+      "deps_unpacked_bytes": 13764832,
+      "total_unpacked_bytes": 18699404,
+      "packages": [
+        {
+          "name": "iceaxe",
+          "version": "0.18.0",
+          "bucket": "orm",
+          "wheel_filename": "iceaxe-0.18.0-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 547129,
+          "unpacked_bytes": 2623739
+        },
+        {
+          "name": "asyncpg",
+          "version": "0.32.0",
+          "bucket": "driver",
+          "wheel_filename": "asyncpg-0.32.0-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 689708,
+          "unpacked_bytes": 2310833
+        },
+        {
+          "name": "pydantic-core",
+          "version": "2.50.5",
+          "bucket": "deps",
+          "wheel_filename": "pydantic_core-2.50.5-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 2116389,
+          "unpacked_bytes": 4898252
+        },
+        {
+          "name": "pygments",
+          "version": "2.21.0",
+          "bucket": "deps",
+          "wheel_filename": "pygments-2.21.0-py3-none-any.whl",
+          "wheel_bytes": 1250147,
+          "unpacked_bytes": 4621754
+        },
+        {
+          "name": "pydantic",
+          "version": "2.14.4",
+          "bucket": "deps",
+          "wheel_filename": "pydantic-2.14.4-py3-none-any.whl",
+          "wheel_bytes": 494865,
+          "unpacked_bytes": 1991078
+        },
+        {
+          "name": "rich",
+          "version": "15.0.0",
+          "bucket": "deps",
+          "wheel_filename": "rich-15.0.0-py3-none-any.whl",
+          "wheel_bytes": 310654,
+          "unpacked_bytes": 1245988
+        },
+        {
+          "name": "click",
+          "version": "8.5.1",
+          "bucket": "deps",
+          "wheel_filename": "click-8.5.1-py3-none-any.whl",
+          "wheel_bytes": 126163,
+          "unpacked_bytes": 450012
+        },
+        {
+          "name": "markdown-it-py",
+          "version": "4.3.0",
+          "bucket": "deps",
+          "wheel_filename": "markdown_it_py-4.3.0-py3-none-any.whl",
+          "wheel_bytes": 96951,
+          "unpacked_bytes": 259302
+        },
+        {
+          "name": "typing-extensions",
+          "version": "4.16.0",
+          "bucket": "deps",
+          "wheel_filename": "typing_extensions-4.16.0-py3-none-any.whl",
+          "wheel_bytes": 45571,
+          "unpacked_bytes": 182965
+        },
+        {
+          "name": "typing-inspection",
+          "version": "0.4.5",
+          "bucket": "deps",
+          "wheel_filename": "typing_inspection-0.4.5-py3-none-any.whl",
+          "wheel_bytes": 14874,
+          "unpacked_bytes": 55462
+        },
+        {
+          "name": "annotated-types",
+          "version": "0.8.0",
+          "bucket": "deps",
+          "wheel_filename": "annotated_types-0.8.0-py3-none-any.whl",
+          "wheel_bytes": 13427,
+          "unpacked_bytes": 36539
+        },
+        {
+          "name": "mdurl",
+          "version": "0.1.2",
+          "bucket": "deps",
+          "wheel_filename": "mdurl-0.1.2-py3-none-any.whl",
+          "wheel_bytes": 9979,
+          "unpacked_bytes": 23480
         }
       ]
     },

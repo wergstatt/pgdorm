@@ -1,4 +1,4 @@
-"""Measure compressed wheel & unpacked install footprint for all 4 benchmarked ORMs.
+"""Measure compressed wheel & unpacked install footprint for all benchmarked Python ORMs.
 
 Reads pinned versions, markers, extras, and compressed wheel byte sizes from `uv.lock`,
 measures unpacked on-disk bytes from the active `.venv` (excluding `__pycache__`/`.pyc`),
@@ -31,7 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 LOCK_PATH = REPO_ROOT / "uv.lock"
 DEFAULT_OUT = REPO_ROOT / "bench" / "footprint_results.json"
 
-DRIVER_PACKAGES = frozenset({"asyncpg", "psycopg", "psycopg-binary", "psycopg-c"})
+DRIVER_PACKAGES = frozenset({"asyncpg", "oxyde-core", "psycopg", "psycopg-binary", "psycopg-c"})
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

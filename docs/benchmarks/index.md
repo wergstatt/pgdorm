@@ -25,7 +25,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Insert 1 booking + 3 charges + commit: 1-RTT pipeline vs 4–6 RTT peers.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -39,7 +39,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Insert 5,000 rows and audit SQL shapes across 5 batch sizes and 5 IN/ANY lengths.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -53,7 +53,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Hydrate 5,000 typed ORM instances in order: binary decode CPU and heap/model.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -67,7 +67,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">1 single-row PK lookup: compares `pgd.prepare()` (1 RTT, #1 at 1 ms/RTT) and fresh ad-hoc AST compilation against lightweight peers.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -81,7 +81,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Load 200 bookings + 2,000 charges with zero N+1 queries and zero Cartesian blowup: `Select.include().into()` (1 RTT) vs `selectinload()` / `prefetch_related()`.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -95,7 +95,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Hydrate 200 active stays across 7 tables (4-hop N:1 chain + 2 parallel 1:N branches): nested `.into()` + `= ANY($1)` pipeline (2 RTT) vs ORM eager loaders.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -109,7 +109,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Hydrate 200 confirmed bookings across 6 tables including an M:N `through=` companion junction straight into nested Pydantic v2 DTOs in 1 RTT.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -123,7 +123,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Hydrate the latest tariff quote for each of 1,000 sites across 20,000 rows: 4-line `Select.distinct()` (1 RTT) vs peer `DISTINCT ON` hydration.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -137,7 +137,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Query 2,000 rows and emit verified UTF-8 JSON bytes ready for HTTP — comparing Rust wire-encoded `pool.json()` and OLTP+Pydantic.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -151,7 +151,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — 1-RTT `LATERAL jsonb_agg` + `pool.json()` vs prefetch + Python encode.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -165,7 +165,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Stream 20,000 rows straight into PostgreSQL via 1-line `pool.copy_in()` binary COPY — beating Rust `SeaORM` and slashing server CPU 2.0×–3.9×.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -179,7 +179,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Sync 1,000 updates + 1,000 new SKUs and return `(action, sku, old_rate, new_rate)` deltas in 1 fused temp-stage + `MERGE … RETURNING OLD/NEW` round trip.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -193,7 +193,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Idempotently insert-or-fetch 500 SKUs (80% existing) with zero dead-tuple bloat: 3-line PG 19 `on_conflict_do_select()` (1 RTT) vs insert + select (4–6 RTT).</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -207,7 +207,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Switch role + `app.tenant_id` via transaction-local settings, run an RLS-enforced SELECT + UPDATE RETURNING, and commit in 1 PgBouncer-safe RTT.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -221,7 +221,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">Atomically claim 10 pending tasks via `WITH … FOR UPDATE SKIP LOCKED` + `UPDATE … RETURNING` in 1 single RTT vs 4–6 RTT transaction loops.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -235,7 +235,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">3 independent reads → Python billing rules → 6 writes + commit: 2-RTT pipelined waves vs 9–11 RTT sequential peers.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 <article class="dorm-tile" markdown="1">
@@ -249,7 +249,7 @@
 
 <p class="dorm-tile__blurb" markdown="span">5 strictly data-dependent lookup hops → Python policy → write + commit: 6 RTTs (pipelined final write) vs 8–11 RTTs — showing the network floor.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 5 contender implementations →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
 </div>
@@ -272,22 +272,22 @@ Read the full architectural discussion and remedies in **[Trade-Offs & Design Ch
 
 ## Install Footprint
 
-Transitive wheel download and on-disk install footprint (`MiB`, lower is better) — kept separate from the runtime toggle above. This section compares the **4 Python ORMs** only; Rust `SeaORM` is excluded because it ships as a compiled Rust crate rather than a Python wheel.
+Transitive wheel download and on-disk install footprint (`MiB`, lower is better) — kept separate from the runtime toggle above. This section compares the **6 Python ORMs** only; Rust `SeaORM` is excluded because it ships as a compiled Rust crate rather than a Python wheel.
 
 <div class="dorm-mosaic dorm-mosaic--single" markdown="1">
 <!-- dorm:bench-footprint-tile -->
 <article class="dorm-tile" markdown="1">
 <div class="dorm-tile__kicker">Install Footprint · Dependency Hygiene</div>
 
-### [Package & Wheel Footprint (4 ORMs)](package-footprint.md){ .dorm-tile__link }
+### [Package & Wheel Footprint (6 Python ORMs)](package-footprint.md){ .dorm-tile__link }
 
 <div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 3.19 MiB wheel · 7.51 MiB unpacked</span><span class="dorm-pill dorm-pill--muted">Smallest wheel: pgdorm (3.19 MiB)</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
-![Package and wheel download footprint across 4 Python ORMs](../assets/art/diagrams/bench-footprint-wheel.svg)
+![Package and wheel download footprint across 6 Python ORMs](../assets/art/diagrams/bench-footprint-wheel.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Compares compressed `.whl` downloads, unpacked site-packages bytes, and transitive package counts for the required PostgreSQL install across all 4 ORMs + drivers.</p>
+<p class="dorm-tile__blurb" markdown="span">Compares compressed `.whl` downloads, unpacked site-packages bytes, and transitive package counts for the required PostgreSQL install across all 6 Python ORMs + drivers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open wheel &amp; disk breakdown + full package lists →</div>
 </article>
@@ -302,7 +302,7 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 
 1. **Interactive Total Duration (`Client CPU + PG Server + RTTs × latency`)** — use the sticky toggle above to switch between **Total Duration** at **Localhost (`0 ms`)**, **One-Zone (`1 ms/RTT`)**, and **Remote (`10 ms/RTT`)**, or flip directly to raw **Hardware Instructions** and **Wire Round-Trips**. Every bar uses three distinct shadings (**solid** = Client CPU, **45° hatch** = PG Server, **dotted** = Network) and reveals exact numbers on hover or keyboard focus.
 2. **Exact wire round trips (RTTs) & bytes** — counted objectively off the PostgreSQL v3 TCP stream by a local proxy (`bench/proxy.py`) as **network turnarounds** (each client→server write burst that begins after server bytes have arrived, post-startup). We never inject fake sleep delays during measurement: the `0 / 1 / 10 ms` latency toggle multiplies measured RTTs against clean Client CPU + PG Server execution times so the network crossover stays exact.
-3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native Rust/C extensions: `pgdorm-wire`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->4.6%<!-- /dorm:benchval --> on the 4-row checkout).
+3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native Rust/C extensions: `pgdorm-wire`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->7.0%<!-- /dorm:benchval --> on the 4-row checkout).
 4. **PostgreSQL server execution time (`Server ms`)** — measured via `pg_stat_statements.total_exec_time` (`WHERE toplevel`, avoiding nested `COPY (SELECT ...)` double-counting) outside client CPU/time brackets so work moved onto PostgreSQL (`UNNEST`, `MERGE`, `ANALYZE`, `LATERAL`) stays visible alongside client CPU.
 5. **Memory in a strictly separate pass** — `tracemalloc` slows Python allocations ~3×, so retained Python heap (`Heap/row`) and peak Python heap (`Peak Py`) are always measured separately from CPU/time. (Note: `tracemalloc` measures Python heap only; native Rust/C buffers live outside it.)
 6. **SQL shape stability** — counted directly from `Parse` (`P`) and `Query` (`Q`) wire frames across 5 varying batch sizes and 5 varying `IN` / `= ANY($1)` list lengths.
@@ -320,15 +320,15 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 - **Machine:** Apple M1 Pro (8 cores · 32 GiB RAM) · Darwin 25.6.0 (arm64)
 - **Runtime:** Python `3.15.2` · PostgreSQL `19.0` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`) (client + PostgreSQL server)
 - **Scale (`full`):** 5,000 OLTP/bulk · 20,000 COPY · 2,000 JSON · 200×10 split/nested · 1,000u+1,000i merge · 500 DO SELECT · 1,000 DISTINCT ON sites · warmup=2, repeats=7 (medians)
-- **Libraries:** **pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **SQLAlchemy 2** `2.1.10` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.4` (psycopg3)
-- **Snapshot:** `2026-12-23T13:31:55+00:00` · rev `oxkrysmznovu/c231144c24c9`
+- **Libraries:** **pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **Oxyde** `0.9.0` (oxyde-core (sqlx)) · **Iceaxe** `0.18.0` (asyncpg + Cython) · **SQLAlchemy 2** `2.1.10` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.4` (psycopg3)
+- **Snapshot:** `2026-12-24T08:06:03+00:00` · rev `ouymvkyvspxs/e4691e7b4777`
 <!-- /dorm:bench -->
 
 ---
 
 ## Benchmark Schema Projection
 
-All 5 ORMs execute against the exact same PostgreSQL 19 schema — a simplified **benchmark projection** of the canonical Elephant Dormitory model documented in the [Dormitory Schema (Full Example)](../reference/dormitory-schema.md).
+All 7 ORMs execute against the exact same PostgreSQL 19 schema — a simplified **benchmark projection** of the canonical Elephant Dormitory model documented in the [Dormitory Schema (Full Example)](../reference/dormitory-schema.md).
 
 The 8-table Stay Graph (`region`, `dormitory`, `room`, `guest`, `booking`, `room_assignment`, `charge`, `payment`), M:N companion junction (`booking_companion`), and focused microbenchmark tables (`door_event`, `checkout_booking`, `checkout_charge`, `rate_feed`, `front_desk_note`, `job_task`, `tariff_quote`) preserve the exact table names, primary-key names, and foreign-key directions of the canonical model while intentionally omitting PostgreSQL-specific features that general-purpose peer ORMs cannot express identically:
 
@@ -366,11 +366,27 @@ Performance is only half of what single-database specialization unlocks. Many of
 
 ---
 
+## Why these contenders?
+
+Each of the 7 contenders isolates a distinct architectural point in the Python/Rust PostgreSQL ORM design space:
+
+| Contender | Stack & Architecture | What it tests against `pgdorm` |
+| :--- | :--- | :--- |
+| **`pgdorm`** | Python + custom Rust PG v3 binary wire + 1-RTT pipelining + `__slots__` | Our thesis: what single-database specialization for PostgreSQL 18+ unlocks in round trips, CPU, and memory. |
+| **`SeaORM (Rust)`** | Pure Rust (`sqlx-postgres`) | Tests whether Python + a specialized Rust wire engine can match or beat a pure-Rust multi-DB ORM. |
+| **`Oxyde`** | PyO3 + Tokio + `sqlx` + MessagePack + Pydantic v2 | Closest Python/Rust architectural peer — isolates custom PG v3 wire + `__slots__` vs. `sqlx` + MessagePack + Pydantic hydration. |
+| **`Iceaxe`** | Python + PostgreSQL-only (`asyncpg` + Pydantic + Cython hydration) | Closest Python + PostgreSQL-only peer — isolates Rust PG v3 wire + pipelining vs. Postgres-only Python + Cython. |
+| **`SQLAlchemy 2`** | Python SQL toolkit & Data Mapper (`asyncio` + `asyncpg`) | The gold-standard general-purpose Python ORM and Unit-of-Work / Identity Map baseline. |
+| **`SQLModel`** | FastAPI + Pydantic + SQLAlchemy 2 (`asyncio` + `asyncpg`) | The idiomatic FastAPI + Pydantic-backed ORM stack. |
+| **`Django ORM`** | Batteries-included ActiveRecord (`psycopg` v3 sync) | The classic synchronous Python ActiveRecord baseline with persistent connections. |
+
+---
+
 ## Audit & reproduce it yourself
 
 Every adapter, harness script, and raw measurement lives in [`bench/`](../../bench/README.md).
 
-- **Adapters:** [`pgdorm`](../../bench/adapters/pgdorm_adapter.py) ([PG-native](../../bench/adapters/pg_native_pgdorm.py)) · [`SeaORM (Rust)`](../../bench/rust_seaorm/src/scenarios/core.rs) ([PG-native](../../bench/rust_seaorm/src/scenarios/pg_native.rs)) · [`SQLAlchemy 2`](../../bench/adapters/sqlalchemy_adapter.py) · [`SQLModel`](../../bench/adapters/sqlmodel_adapter.py) · [`Django ORM`](../../bench/adapters/django_adapter.py)
+- **Adapters:** [`pgdorm`](../../bench/adapters/pgdorm_adapter.py) ([PG-native](../../bench/adapters/pg_native_pgdorm.py)) · [`SeaORM (Rust)`](../../bench/rust_seaorm/src/scenarios/core.rs) ([PG-native](../../bench/rust_seaorm/src/scenarios/pg_native.rs)) · [`Oxyde`](../../bench/adapters/oxyde_adapter.py) ([PG-native](../../bench/adapters/pg_native_oxyde.py)) · [`Iceaxe`](../../bench/adapters/iceaxe_adapter.py) ([PG-native](../../bench/adapters/pg_native_iceaxe.py)) · [`SQLAlchemy 2`](../../bench/adapters/sqlalchemy_adapter.py) · [`SQLModel`](../../bench/adapters/sqlmodel_adapter.py) · [`Django ORM`](../../bench/adapters/django_adapter.py)
 - **Harness:** [`bench/run.py`](../../bench/run.py) · [`bench/worker.py`](../../bench/worker.py) · [`bench/metrics.py`](../../bench/metrics.py) · [`bench/proxy.py`](../../bench/proxy.py) · [`bench/results.json`](../../bench/results.json)
 
 ```bash
@@ -378,10 +394,10 @@ Every adapter, harness script, and raw measurement lives in [`bench/`](../../ben
 uv sync --group dev --group docs --group bench
 uv run --no-sync maturin develop --release
 
-# Quick smoke run (~15s across all 5 ORMs on a local testcontainers PostgreSQL 19)
+# Quick smoke run (~20s across all 7 ORMs on a local testcontainers PostgreSQL 19)
 uv run --no-sync python -m bench.run --scale quick
 
-# Full published run (~95s across 17 workloads x 5 ORMs) and regenerate charts + tables + mosaic
+# Full published run (~130s across 17 workloads x 7 ORMs) and regenerate charts + tables + mosaic
 uv run --no-sync python -m bench.run --scale full --output bench/results.json
 uv run --no-sync python tools/docsgen sync
 ```

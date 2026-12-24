@@ -567,12 +567,13 @@
 /benchmarks/#sequential-chain-escalation
 /benchmarks/#trade-offs-design-choices
 /benchmarks/#install-footprint
-/benchmarks/#package-wheel-footprint-4-orms
+/benchmarks/#package-wheel-footprint-6-python-orms
 /benchmarks/#how-we-measure-deterministic-first-wall-clock-second
 /benchmarks/#fairness-rules
 /benchmarks/#recorded-environment-snapshot
 /benchmarks/#benchmark-schema-projection
 /benchmarks/#beyond-speed-postgresql-native-capabilities
+/benchmarks/#why-these-contenders
 /benchmarks/#audit-reproduce-it-yourself
 /benchmarks/pipeline-tx/
 /benchmarks/pipeline-tx/#1-multi-statement-transaction-pipeline_tx
@@ -649,7 +650,7 @@
 /benchmarks/trade-offs/#3-server-side-jsonb-offloading-workload-10-nested-json-api-workload-7-mn-pydantic-dto
 /benchmarks/trade-offs/#4-sql-shape-parity-when-peers-opt-into-any-workload-2-bulk-insert
 /benchmarks/package-footprint/
-/benchmarks/package-footprint/#package-wheel-footprint-4-python-orms
+/benchmarks/package-footprint/#package-wheel-footprint-6-python-orms
 /benchmarks/package-footprint/#compressed-wheel-download-size
 /benchmarks/package-footprint/#unpacked-on-disk-install-size
 /benchmarks/package-footprint/#summary-comparison
@@ -658,7 +659,9 @@
 /benchmarks/package-footprint/#full-per-orm-package-breakdown
 /benchmarks/package-footprint/#pgdorm-01300-built-in-rust-wire-319-mib-wheel-751-mib-unpacked-1-package
 /benchmarks/package-footprint/#sqlalchemy-2-2110-asyncpg-336-mib-wheel-1308-mib-unpacked-4-packages
+/benchmarks/package-footprint/#iceaxe-0180-asyncpg-545-mib-wheel-1783-mib-unpacked-12-packages
 /benchmarks/package-footprint/#sqlmodel-0050-asyncpg-590-mib-wheel-1984-mib-unpacked-9-packages
+/benchmarks/package-footprint/#oxyde-090-oxyde-core-sqlx-994-mib-wheel-2775-mib-unpacked-15-packages
 /benchmarks/package-footprint/#django-orm-614-psycopgbinary-1228-mib-wheel-3350-mib-unpacked-5-packages
 /assimilation/
 /assimilation/#adopting-existing-databases

@@ -117,8 +117,8 @@ _CHART_META: dict[str, tuple[str, str, str, str]] = {
     "distinct_on_latest": (
         "bench-distinct-on",
         "8. Latest per Group (DISTINCT ON, 1k of 20k) — Total CPU: Client + PG",
-        "PostgreSQL SELECT DISTINCT ON (site_num) across all 5 ORMs (100% apples-to-apples)",
-        "All 5 ORMs run native DISTINCT ON; pgdorm hydrates 1,000 slotted rows in 1 RTT.",
+        "PostgreSQL SELECT DISTINCT ON (site_num) across all 7 ORMs (100% apples-to-apples)",
+        "All 7 ORMs run native DISTINCT ON; pgdorm hydrates 1,000 slotted rows in 1 RTT.",
     ),
     "copy_ingest": (
         "bench-copy-ingest",
@@ -194,7 +194,7 @@ def maybe_add_pg_native_charts(
         rows.sort(key=lambda r: r.value)
         out[DIAGRAMS_DIR / f"{prefix}.svg"] = render_single_chart(
             ChartSpec(
-                aria_label=f"{title} across 5 ORMs",
+                aria_label=f"{title} across {len(rows)} ORMs",
                 title=title,
                 subtitle=subtitle,
                 footer=footer,

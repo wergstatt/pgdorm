@@ -11,11 +11,13 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 <!-- dorm:bench pipeline_tx -->
 | ORM / Path | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (IQR) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **3.3M** (1.2M + 2.1M) | 0.32 ms | 502 B / 495 B | 2.76 ms (IQR 1.22) |
-| Django ORM | **4** | **5.9M** (2.4M + 3.5M) | 0.08 ms | 589 B / 220 B | 4.88 ms (IQR 1.95) |
-| SQLAlchemy 2 | **4** | **7.4M** (3.8M + 3.6M) | 0.13 ms | 395 B / 201 B | 5.61 ms (IQR 0.73) |
-| SQLModel | **4** | **8.1M** (4.4M + 3.7M) | 0.13 ms | 395 B / 201 B | 5.73 ms (IQR 0.72) |
-| SeaORM (Rust) | **6** | **4.7M** (686k + 4.0M) | 0.11 ms | 358 B / 236 B | 2.60 ms (IQR 0.69) |
+| **pgdorm** | **1** | **3.0M** (1.2M + 1.8M) | 0.34 ms | 502 B / 495 B | 2.45 ms (IQR 0.69) |
+| Iceaxe | **4** | **5.3M** (2.1M + 3.3M) | 0.11 ms | 479 B / 207 B | 3.19 ms (IQR 1.26) |
+| Django ORM | **4** | **6.3M** (2.4M + 3.9M) | 0.07 ms | 589 B / 220 B | 3.19 ms (IQR 1.07) |
+| SQLAlchemy 2 | **4** | **7.4M** (3.8M + 3.5M) | 0.12 ms | 395 B / 201 B | 3.85 ms (IQR 0.43) |
+| SQLModel | **4** | **8.0M** (4.4M + 3.6M) | 0.13 ms | 395 B / 201 B | 4.04 ms (IQR 0.24) |
+| SeaORM (Rust) | **6** | **4.4M** (679k + 3.7M) | 0.07 ms | 358 B / 236 B | 1.55 ms (IQR 0.08) |
+| Oxyde | **6** | **6.3M** (2.3M + 4.0M) | 0.10 ms | 545 B / 429 B | 3.44 ms (IQR 0.28) |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -110,7 +112,7 @@ async def tx_checkout_prepared(
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **686k** instr · 2.60 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **679k** instr · 1.55 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/core.rs"
 pub async fn tx_checkout(
@@ -151,10 +153,78 @@ pub async fn tx_checkout(
 
 </details>
 
+<details class="contender" data-label="Oxyde" markdown="1">
+<summary>Oxyde</summary>
+
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **6 RTTs** · **2.3M** instr · 3.44 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+
+```python title="bench/adapters/oxyde_adapter.py"
+async def tx_checkout(
+    self, booking: BookingInput, charges: list[ChargeInput]
+) -> tuple[int, int]:
+    async with atomic():
+        bk = await OxCheckoutBooking.objects.create(
+            reference_code=booking.reference_code,
+            guest_name=booking.guest_name,
+            nights=booking.nights,
+            total_eur=booking.total_eur,
+        )
+        assert bk.checkout_booking_id is not None
+        await OxCheckoutCharge.objects.bulk_create(
+            [
+                {
+                    "checkout_booking_id": bk.checkout_booking_id,
+                    "description": c.description,
+                    "quantity": c.quantity,
+                    "unit_price": c.unit_price,
+                }
+                for c in charges
+            ]
+        )
+    return int(bk.checkout_booking_id), len(charges)
+```
+
+</details>
+
+<details class="contender" data-label="Iceaxe" markdown="1">
+<summary>Iceaxe</summary>
+
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **4 RTTs** · **2.1M** instr · 3.19 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+
+```python title="bench/adapters/iceaxe_adapter.py"
+async def tx_checkout(
+    self, booking: BookingInput, charges: list[ChargeInput]
+) -> tuple[int, int]:
+    assert self._conn is not None
+    async with self._conn.transaction():
+        bk = _IxBooking(
+            reference_code=booking.reference_code,
+            guest_name=booking.guest_name,
+            nights=booking.nights,
+            total_eur=booking.total_eur,
+        )
+        await self._conn.insert([bk])
+        assert bk.checkout_booking_id is not None
+        await self._conn.insert(
+            [
+                _IxCharge(
+                    checkout_booking_id=bk.checkout_booking_id,
+                    description=c.description,
+                    quantity=c.quantity,
+                    unit_price=c.unit_price,
+                )
+                for c in charges
+            ]
+        )
+    return int(bk.checkout_booking_id), len(charges)
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **3.8M** instr · 5.61 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **3.8M** instr · 3.85 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def tx_checkout(
@@ -187,7 +257,7 @@ async def tx_checkout(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.4M** instr · 5.73 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.4M** instr · 4.04 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def tx_checkout(
@@ -221,7 +291,7 @@ async def tx_checkout(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **4 RTTs** · **2.4M** instr · 4.88 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **4 RTTs** · **2.4M** instr · 3.19 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def tx_checkout(

@@ -11,11 +11,13 @@ Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), 
 <!-- dorm:bench rls_tenant_query -->
 | ORM | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **3.8M** (1.8M + 2.0M) | 0.16 ms | 361 B / 1.7 KiB | 2.61 ms |
-| SQLModel | **5** | **10.0M** (6.2M + 3.8M) | 0.17 ms | 287 B / 1.7 KiB | 6.78 ms |
-| SQLAlchemy 2 | **5** | **10.1M** (6.0M + 4.1M) | 0.13 ms | 287 B / 1.7 KiB | 6.90 ms |
-| Django ORM | **6** | **9.7M** (4.0M + 5.7M) | 0.19 ms | 686 B / 1.8 KiB | 12.16 ms |
-| SeaORM (Rust) | **7** | **5.8M** (894k + 4.9M) | 0.15 ms | 269 B / 1.8 KiB | 3.36 ms |
+| **pgdorm** | **1** | **3.6M** (1.8M + 1.8M) | 0.12 ms | 361 B / 1.7 KiB | 1.65 ms |
+| Iceaxe | **5** | **5.7M** (1.8M + 3.9M) | 0.12 ms | 239 B / 1.7 KiB | 3.63 ms |
+| SQLAlchemy 2 | **5** | **10.0M** (5.9M + 4.0M) | 0.13 ms | 287 B / 1.7 KiB | 4.50 ms |
+| SQLModel | **5** | **10.3M** (6.1M + 4.2M) | 0.12 ms | 287 B / 1.7 KiB | 4.57 ms |
+| Oxyde | **6** | **7.0M** (2.8M + 4.2M) | 0.13 ms | 229 B / 1.8 KiB | 3.64 ms |
+| Django ORM | **6** | **9.0M** (4.0M + 5.1M) | 0.13 ms | 686 B / 1.8 KiB | 4.31 ms |
+| SeaORM (Rust) | **7** | **5.6M** (889k + 4.7M) | 0.10 ms | 269 B / 1.8 KiB | 2.19 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -31,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.8M** instr · 2.61 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.8M** instr · 1.65 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def rls_tenant_request(
@@ -64,7 +66,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **7 RTTs** · **894k** instr · 3.36 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **7 RTTs** · **889k** instr · 2.19 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/core.rs"
 pub async fn rls_tenant_request(
@@ -107,10 +109,60 @@ pub async fn rls_tenant_request(
 
 </details>
 
+<details class="contender" data-label="Oxyde" markdown="1">
+<summary>Oxyde</summary>
+
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **6 RTTs** · **2.8M** instr · 3.64 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+
+```python title="bench/adapters/oxyde_adapter.py"
+async def rls_tenant_request(
+    self, tenant_id: str, target_code: str, delta: Decimal
+) -> tuple[int, Decimal]:
+    async with atomic():
+        await execute_raw(
+            "SELECT set_config('role', $1, true), set_config('app.tenant_id', $2, true)",
+            [RLS_ROLE, tenant_id],
+        )
+        rows = await OxTenantItem.objects.order_by("front_desk_note_id").all()
+        updated = await OxTenantItem.objects.filter(code=target_code).update(
+            balance=F("balance") + delta, returning=True
+        )
+    return len(rows), Decimal(updated[0].balance)
+```
+
+</details>
+
+<details class="contender" data-label="Iceaxe" markdown="1">
+<summary>Iceaxe</summary>
+
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **5 RTTs** · **1.8M** instr · 3.63 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+
+```python title="bench/adapters/iceaxe_adapter.py"
+async def rls_tenant_request(
+    self, tenant_id: str, target_code: str, delta: Decimal
+) -> tuple[int, Decimal]:
+    assert self._conn is not None
+    async with self._conn.transaction():
+        await self._conn.conn.execute(
+            "SELECT set_config('role', $1, true), set_config('app.tenant_id', $2, true)",
+            RLS_ROLE,
+            tenant_id,
+        )
+        rows = await self._conn.exec(
+            select(_IxTenantItem).order_by(_IxTenantItem.front_desk_note_id)
+        )
+        target = next(r for r in rows if r.code == target_code)
+        target.balance = target.balance + delta
+        await self._conn.update([target])
+    return len(rows), Decimal(target.balance)
+```
+
+</details>
+
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **6.0M** instr · 6.90 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **5.9M** instr · 4.50 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def rls_tenant_request(
@@ -142,7 +194,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **6.2M** instr · 6.78 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **6.1M** instr · 4.57 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def rls_tenant_request(
@@ -174,7 +226,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **6 RTTs** · **4.0M** instr · 12.16 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **6 RTTs** · **4.0M** instr · 4.31 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def rls_tenant_request(
