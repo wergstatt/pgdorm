@@ -121,7 +121,9 @@ def register_typed_guest_routes(app: FastAPI) -> None:
         return await pool.one(pgd.insert(DormGuest).values(body).returning(DormGuest))
 
     @app.patch("/guests/{guest_id}")
-    async def patch_guest(guest_id: int, body: pgd.Patch[DormGuest], pool: PoolDep) -> PatchGuestOut:
+    async def patch_guest(
+        guest_id: int, body: pgd.Patch[DormGuest], pool: PoolDep
+    ) -> PatchGuestOut:
         return await pool.one(
             pgd.update(DormGuest)
             .patch(body)

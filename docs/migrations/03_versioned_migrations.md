@@ -239,12 +239,14 @@ async def checksum_and_divergence_guards(pool: pgd.Pool, migrations: list[pgdm.M
 `pgdorm migration render` writes a pure Python `pgdm.Migration` module with deterministic MD5-UUID checksums. `pgdm.discover_migrations(path_or_package)` loads every `.py` revision in UTC version order, and `pgdm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
 
 <!-- dorm:code mig_versioned_migrations#python_migration_files_and_chain_verification -->
-```python title="examples/mig_versioned_migrations.py · python_migration_files_and_chain_verification" hl_lines="36"
+```python title="examples/mig_versioned_migrations.py · python_migration_files_and_chain_verification" hl_lines="38"
 def python_migration_files_and_chain_verification(migrations: list[pgdm.Migration]) -> None:
     # Render pure-DDL Python migration files (including CreatePolicy), discover from disk,
     # and verify linear chain order.
     m_init, m_rename = migrations[0], migrations[1]
-    p_init = pgdm.compile_plan(m_init.ops, schema="desk", version=m_init.version, title=m_init.title)
+    p_init = pgdm.compile_plan(
+        m_init.ops, schema="desk", version=m_init.version, title=m_init.title
+    )
     p_rename = pgdm.compile_plan(
         m_rename.ops, schema="desk", version=m_rename.version, title=m_rename.title
     )

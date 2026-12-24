@@ -52,7 +52,7 @@ def extract_class_source(path: Path, dotted: str) -> str:
 
 
 def _normalize_for_diff(src: str) -> list[str]:
-    return [line.replace("pg.Col[", "Col[") for line in src.splitlines()]
+    return [line.replace("pgd.Col[", "Col[") for line in src.splitlines()]
 
 
 def _resolve_target(spec: str) -> tuple[str, str]:

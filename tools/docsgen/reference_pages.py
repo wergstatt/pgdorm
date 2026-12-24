@@ -39,7 +39,7 @@ REFERENCE_PAGES: tuple[Page, ...] = (
         nav="Expressions & Functions",
         kind="ref",
         section="Reference",
-        tech_nav="pg.func, Windows, Aggregates, FTS & Ranges",
+        tech_nav="pgd.func, Windows, Aggregates, FTS & Ranges",
     ),
     Page(
         path="reference/runtime-and-pool.md",

@@ -88,7 +88,7 @@ COOKBOOK_PAGES: tuple[Page, ...] = (
         example="cookbook_operational_doctor_and_types",
         wire=True,
         description=(
-            "Verify PostgreSQL 18+ production readiness with pg.doctor, bind TypeDecorator and "
+            "Verify PostgreSQL 18+ production readiness with pgd.doctor, bind TypeDecorator and "
             "CustomType columns, freeze schemas with Registry, and handle typed error contracts."
         ),
     ),
@@ -114,8 +114,8 @@ COOKBOOK_PAGES: tuple[Page, ...] = (
         example="cookbook_fastapi_nested_endpoints",
         wire=True,
         description=(
-            "Build 100% statically-typed FastAPI CRUD endpoints with nested pg.Table fields in "
-            ".into(BaseModel), pg.Create[T]/pg.Patch[T], Returning.into(...), and secret redaction."
+            "Build 100% statically-typed FastAPI CRUD endpoints with nested pgd.Table fields in "
+            ".into(BaseModel), pgd.Create[T]/pgd.Patch[T], Returning.into(...), and redaction."
         ),
     ),
     Page(

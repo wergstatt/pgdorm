@@ -11,9 +11,9 @@ from docsgen.sig_sync import resolve_symbol
 
 _SKIP_CALL_CLASSES = frozenset({"Table", "TypeTable", "Create", "Patch"})
 
-_PG_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:pg|pgdorm)\.([A-Za-z_][A-Za-z0-9_]*)\(")
-_PGM_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:pgm|pgdorm\.migrate)\.([A-Za-z_][A-Za-z0-9_]*)\(")
-_PGT_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:pgt|pgdorm\.testing)\.([A-Za-z_][A-Za-z0-9_]*)\(")
+_PG_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:pgd|pgdorm)\.([A-Za-z_][A-Za-z0-9_]*)\(")
+_PGM_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:pgdm|pgdorm\.migrate)\.([A-Za-z_][A-Za-z0-9_]*)\(")
+_PGT_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])(?:pgdt|pgdorm\.testing)\.([A-Za-z_][A-Za-z0-9_]*)\(")
 _POOL_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])pool\.([a-z_][A-Za-z0-9_]*)\(")
 _TX_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])tx\.([a-z_][A-Za-z0-9_]*)\(")
 _PIPE_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])pipe\.([a-z_][A-Za-z0-9_]*)\(")
@@ -218,8 +218,8 @@ def check_prose_call_kwargs(
     mod_sigs = _module_call_sigs()
     errors: list[str] = []
     mod_checks: tuple[tuple[re.Pattern[str], str, str], ...] = (
-        (_PG_CALL_RE, "pgdorm", "pg."),
-        (_PGM_CALL_RE, "pgdorm.migrate", "pgm."),
+        (_PG_CALL_RE, "pgdorm", "pgd."),
+        (_PGM_CALL_RE, "pgdorm.migrate", "pgdm."),
         (_PGT_CALL_RE, "pgdorm.testing", "pgt."),
     )
     for pat, mod_name, prefix in mod_checks:

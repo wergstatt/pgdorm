@@ -261,7 +261,7 @@ async def test_migration_app_and_upgrade_schema_reject_non_migration_entries() -
 
     with pytest.raises(
         TypeError,
-        match=r"MigrationApp\(\) migrations\[0\] must be a pgm\.Migration definition, got str\.",
+        match=r"MigrationApp\(\) migrations\[0\] must be a pgdm\.Migration definition, got str\.",
     ):
         pgdm.MigrationApp(
             schemas=("core",),
@@ -284,7 +284,7 @@ async def test_migration_app_and_upgrade_schema_reject_non_migration_entries() -
 
     with pytest.raises(
         TypeError,
-        match=r"upgrade_schema\(\) migrations\[1\] must be a pgm\.Migration definition, got str\.",
+        match=r"upgrade_schema\(\) migrations\[1\] must be a pgdm\.Migration definition, got str\.",
     ):
         await pgdm.upgrade_schema(
             stub_pool,

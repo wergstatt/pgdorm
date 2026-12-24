@@ -808,7 +808,7 @@ class DualPool(_DualPoolCrudMixin, _DualPoolDirectMixin):
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
-Paired connection pool manager for PgBouncer and transaction-pooler deployments: opens `tx` (`PoolMode.TRANSACTION`) for everyday request queries and `direct` (`PoolMode.DIRECT`) for `LISTEN`/`NOTIFY`, advisory locks, `pgd.doctor(...)`, and migrations. See [Production Apps & Wiring](../guide/production-apps.md#pgbouncer-deployments-pgdualpool).
+Paired connection pool manager for PgBouncer and transaction-pooler deployments: opens `tx` (`PoolMode.TRANSACTION`) for everyday request queries and `direct` (`PoolMode.DIRECT`) for `LISTEN`/`NOTIFY`, advisory locks, `pgd.doctor(...)`, and migrations. See [Production Apps & Wiring](../guide/production-apps.md#pgbouncer-deployments-pgddualpool).
 
 ### `DualPoolStats` {#DualPoolStats}
 

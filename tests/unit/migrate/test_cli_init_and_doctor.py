@@ -97,7 +97,7 @@ async def test_pgdorm_init_scaffolds_valid_conftest_db_fixture_and_starter_parit
     assert "make_db_fixtures(SCHEMA)" in conftest_src
 
     test_src = (tmp_path / "tests" / "test_migrations.py").read_text(encoding="utf-8")
-    assert "def test_migrations_upgrade_cleanly(db: pg.Pool)" in test_src
+    assert "def test_migrations_upgrade_cleanly(db: pgd.Pool)" in test_src
     assert "await APP.upgrade(db)" in test_src
     assert "await APP.check_drift(db)" in test_src
     assert "pg_db" not in test_src

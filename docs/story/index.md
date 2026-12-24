@@ -32,7 +32,7 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
 | 1 | [First Check-In](01_hello_dorm.md) | Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip. | `create_all()` `insert().returning()` `one_or_none()` |
-| 2 | [Partial Updates & Guardrails](02_patch_and_returning.md) | PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything. | `pg.UNSET` `RETURNING OLD/NEW` `UnsafeDmlError` |
+| 2 | [Partial Updates & Guardrails](02_patch_and_returning.md) | PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything. | `pgd.UNSET` `RETURNING OLD/NEW` `UnsafeDmlError` |
 | 3 | [The 01:00 Herd](03_bulk_insert_and_upsert.md) | Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip. | `insert_many()` `UNNEST WITH ORDINALITY` `in_any() → = ANY($1)` |
 | 4 | [A Mammoth at the Kiosk](04_column_types_and_ddl.md) | Enums the database can enforce, typed codecs, UUIDv7 public IDs and PostgreSQL virtual columns. | `TypeTable` `TypeDecorator` `public_id()` |
 
@@ -54,10 +54,10 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
 | 9 | [The Endless Guest List](09_keyset_pagination_plans.md) | Page 10,000 is as fast as page 1, and the planner's index choice is asserted in tests. | `seek_after()` `keyset pagination` `explain()` |
-| 10 | [Harbour Wi-Fi](10_pipelining_prepared_stream.md) | BEGIN, two inserts and COMMIT in a single round trip, even over terrible Wi-Fi. | `pipeline()` `currval()` `pg.prepare()` |
+| 10 | [Harbour Wi-Fi](10_pipelining_prepared_stream.md) | BEGIN, two inserts and COMMIT in a single round trip, even over terrible Wi-Fi. | `pipeline()` `currval()` `pgd.prepare()` |
 | 11 | [The Morning Revenue Digest](11_analytics_revenue_report.md) | Subtotals, grand totals and top-N per group without pulling a single row into Python. | `FILTER (WHERE …)` `ROLLUP` `grouping()` |
 | 12 | [Mapping the Empire](12_hierarchy_regions_cte.md) | Walk a whole tree in one typed recursive query, with cycle protection built in. | `Table.alias()` `recursive_cte()` `SEARCH DEPTH FIRST` |
-| 13 | [The Nightly Feed](13_staging_and_merge_import.md) | Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip. | `temp=OnCommit.DROP tables` `pipe.stage()` `pg.merge()` |
+| 13 | [The Nightly Feed](13_staging_and_merge_import.md) | Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip. | `temp=OnCommit.DROP tables` `pipe.stage()` `pgd.merge()` |
 | 14 | [Lisbon Can't See Porto](14_multitenancy_rls.md) | Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer. | `enable_rls()` `create_policy()` `TxOptions(local_settings=...)` |
 | 15 | [A Million Door Scans](15_partitioning_door_events.md) | Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped. | `PartitionBy.range()` `create_partition()` `default partition` |
 
@@ -67,7 +67,7 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
-| 18 | [The Booking Desk API](18_web_api_and_telemetry.md) | FastAPI request models derived from your tables, and JSON encoded directly from wire bytes in Rust. | `pg.Create[T]` `pg.Patch[T]` `pool.json()` |
+| 18 | [The Booking Desk API](18_web_api_and_telemetry.md) | FastAPI request models derived from your tables, and JSON encoded directly from wire bytes in Rust. | `pgd.Create[T]` `pgd.Patch[T]` `pool.json()` |
 | 19 | [Renovating While Open](19_online_migrations.md) | Schema changes planned into lock-friendly steps, applied while the lobby stays open. | `plan_migration()` `sync_schema()` `check_drift()` |
 <!-- /dorm:chapters -->
 

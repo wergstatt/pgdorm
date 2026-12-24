@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act I · Chapter 2** · 🕛 Night 1 · 00:40 · ⏱ 8 min read · 🥜🥜◌◌◌
 
-`pg.UNSET` · `RETURNING OLD/NEW` · `UnsafeDmlError` · `UniqueViolationError`
+`pgd.UNSET` · `RETURNING OLD/NEW` · `UnsafeDmlError` · `UniqueViolationError`
 
 ▶ Run it yourself: [`examples/patch_and_returning.py`](../../examples/patch_and_returning.py)
 <!-- /dorm:hero -->

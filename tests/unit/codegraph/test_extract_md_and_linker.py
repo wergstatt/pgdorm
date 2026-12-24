@@ -47,7 +47,7 @@ Inline `pgdorm.Table` ref.
 def broken(
 ```
 """
-    assert slugify_heading("`pgd.Pool` Setup!") == "pg-pool-setup"
+    assert slugify_heading("`pgd.Pool` Setup!") == "pgd-pool-setup"
     assert slugify_heading("!!!") == "section"
 
     res = extract_markdown_file("docs/guide.md", md)

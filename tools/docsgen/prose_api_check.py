@@ -19,8 +19,8 @@ _FENCED_RE = re.compile(r"^```.*?^```", re.DOTALL | re.MULTILINE)
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 
-_PG_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pg\.([A-Za-z_][A-Za-z0-9_]*)")
-_PGM_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pgm\.([A-Za-z_][A-Za-z0-9_]*)")
+_PG_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pgd\.([A-Za-z_][A-Za-z0-9_]*)")
+_PGM_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pgdm\.([A-Za-z_][A-Za-z0-9_]*)")
 _POOL_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])pool\.([A-Za-z_][A-Za-z0-9_]*)\(")
 _TX_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])tx\.([A-Za-z_][A-Za-z0-9_]*)\(")
 _PIPE_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])pipe\.([A-Za-z_][A-Za-z0-9_]*)\(")
@@ -185,8 +185,8 @@ def _check_snippet(
     pg_all, pgm_all, pool_methods, tx_methods, pipe_methods, allow_methods = surface
     errors: list[str] = []
     checks: tuple[tuple[re.Pattern[str], frozenset[str], frozenset[str], str], ...] = (
-        (_PG_ATTR_RE, pg_all, _FORBIDDEN_EXAMPLES_PG, "pg."),
-        (_PGM_ATTR_RE, pgm_all, _FORBIDDEN_EXAMPLES_PGM, "pgm."),
+        (_PG_ATTR_RE, pg_all, _FORBIDDEN_EXAMPLES_PG, "pgd."),
+        (_PGM_ATTR_RE, pgm_all, _FORBIDDEN_EXAMPLES_PGM, "pgdm."),
         (_POOL_CALL_RE, pool_methods, _FORBIDDEN_EXAMPLES_EXEC, "pool."),
         (_TX_CALL_RE, tx_methods, _FORBIDDEN_EXAMPLES_EXEC, "tx."),
         (_PIPE_CALL_RE, pipe_methods, _FORBIDDEN_EXAMPLES_EXEC, "pipe."),

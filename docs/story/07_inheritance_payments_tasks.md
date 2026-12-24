@@ -242,7 +242,9 @@ class RoomFixture(OpsTable):
 
 class Bath(OpsTable):
     bath_id: Col[int] = pgd.pk()
-    room_fixture_id: Col[int] = pgd.fk(RoomFixture, on_delete=pgd.enums.OnDelete.CASCADE, unique=True)
+    room_fixture_id: Col[int] = pgd.fk(
+        RoomFixture, on_delete=pgd.enums.OnDelete.CASCADE, unique=True
+    )
     capacity_liters: Col[pgd.Int4]
 
 
@@ -254,7 +256,9 @@ class MudBath(OpsTable):
 
 class TrunkShower(OpsTable):
     trunk_shower_id: Col[int] = pgd.pk()
-    room_fixture_id: Col[int] = pgd.fk(RoomFixture, on_delete=pgd.enums.OnDelete.CASCADE, unique=True)
+    room_fixture_id: Col[int] = pgd.fk(
+        RoomFixture, on_delete=pgd.enums.OnDelete.CASCADE, unique=True
+    )
     nozzle_count: Col[pgd.Int2]
 ```
 <!-- /dorm:schema -->

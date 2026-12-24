@@ -34,7 +34,7 @@ STORY_LATE_PAGES: tuple[Page, ...] = (
             clock="Month 2 · 07:45",
             example="pipelining_prepared_stream",
             difficulty=4,
-            features=("pipeline()", "currval()", "pg.prepare()", "read_only()", "stream()"),
+            features=("pipeline()", "currval()", "pgd.prepare()", "read_only()", "stream()"),
             pitch="BEGIN, two inserts and COMMIT in a single round trip, even over terrible Wi-Fi.",
             scene="cafe",
             tech_nav="1-RTT Pipelining & Streams",
@@ -104,7 +104,7 @@ STORY_LATE_PAGES: tuple[Page, ...] = (
             features=(
                 "temp=OnCommit.DROP tables",
                 "pipe.stage()",
-                "pg.merge()",
+                "pgd.merge()",
                 "merge_action()",
                 "MERGE … RETURNING",
             ),
@@ -181,7 +181,7 @@ STORY_LATE_PAGES: tuple[Page, ...] = (
             clock="Launch Day · 08:00",
             example="web_api_and_telemetry",
             difficulty=2,
-            features=("pg.Create[T]", "pg.Patch[T]", "pool.json()", "pool.stats()", ".tag()"),
+            features=("pgd.Create[T]", "pgd.Patch[T]", "pool.json()", "pool.stats()", ".tag()"),
             pitch=(
                 "FastAPI request models derived from your tables, "
                 "and JSON encoded directly from wire bytes in Rust."

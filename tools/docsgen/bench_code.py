@@ -298,7 +298,7 @@ def _contender_stats_line(
         pv = sc["prepared_variant"]
         stats = (
             f"**{pv['wire']['rtts']} RTT** · "
-            f"**{bench.fmt_instr(pv['work']['instructions_median'])}** instr (`pg.prepare()`) / "
+            f"**{bench.fmt_instr(pv['work']['instructions_median'])}** instr (`pgd.prepare()`) / "
             f"**{bench.fmt_instr(sc['work']['instructions_median'])}** instr (ad-hoc)"
         )
     elif key == "api_json" and name == "pgdorm" and "pydantic_variant" in sc:

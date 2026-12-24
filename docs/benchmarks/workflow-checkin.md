@@ -171,7 +171,9 @@ async def workflow_checkin(
                 )
             )
             write_pipe.add(
-                pgd.update(Guest).set(loyalty_tier_id=new_tier).where(Guest.guest_id == guest_id)
+                pgd.update(Guest)
+                .set(loyalty_tier_id=new_tier)
+                .where(Guest.guest_id == guest_id)
             )
     return h_bk.one()[0], total_eur
 

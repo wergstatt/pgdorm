@@ -58,7 +58,7 @@ class LowerEmail(pgd.TypeDecorator[str, str]):
 ## 2. Check Bram in, messy input and all
 
 <!-- dorm:code column_types_and_ddl#inspect_type_table_and_codecs -->
-```python title="examples/column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="24 26 31 36"
+```python title="examples/column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="24 26 31 38"
 async def inspect_type_table_and_codecs(pool: pgd.Pool) -> None:
     # create_all seeds every TypeTable idempotently; LowerEmail normalizes addresses on bind & read.
     async with pool.pipeline() as pipe:
@@ -92,7 +92,9 @@ async def inspect_type_table_and_codecs(pool: pgd.Pool) -> None:
     # => prefs: reinforced=True, mud_bath=True, pillow=glacier-foam
 
     # Lookup works with any casing because LowerEmail transforms filter parameters too.
-    looked_up = await pool.one(pgd.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG"))
+    looked_up = await pool.one(
+        pgd.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG")
+    )
     print(f"case-insensitive email hit: {looked_up.guest_id == bram.guest_id}")
     # => case-insensitive email hit: True
 ```

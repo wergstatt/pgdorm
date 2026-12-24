@@ -26,7 +26,7 @@ _HEADING_RE = re.compile(r"^(#{1,3})\s+(.+?)\s*#*\s*$")
 _FENCE_RE = re.compile(r"^(`{3,}|~{3,})\s*([A-Za-z0-9_+-]*)")
 _DORM_MARKER_RE = re.compile(r"<!--\s*dorm:(code|test-code)\s+([^\s#]+)(?:#([^\s-]+))?")
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
-_PG_REF_RE = re.compile(r"\b(?:pg|pgdorm)\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)")
+_PG_REF_RE = re.compile(r"\b(?:pgd|pg|pgdorm)\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)")
 _PASCAL_RE = re.compile(r"^([A-Z][A-Za-z0-9_]+)(?:\(\))?$")
 _SLUG_STRIP_RE = re.compile(r"[^a-z0-9]+")
 _NON_API_WORDS: frozenset[str] = frozenset(
@@ -90,7 +90,7 @@ def _extract_code_block_refs(source: str) -> list[tuple[str, str]]:
         if (
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
-            and node.value.id in ("pg", "pgdorm")
+            and node.value.id in ("pgd", "pg", "pgdorm")
         ):
             refs[("doc_ref", node.attr)] = None
         elif (

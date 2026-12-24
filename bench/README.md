@@ -30,10 +30,10 @@ For the full illustrated write-up (including day/night interactive charts and te
 <!-- dorm:bench summary -->
 | Scenario | RTTs (`pgdorm` vs Best Peer) | `pgdorm` Instr (Client + PG) | Best Peer Instr | CPU Ratio |
 | :--- | ---: | ---: | ---: | ---: |
-| [1. Multi-Stmt Tx (`pg.prepare()`)](../docs/benchmarks/pipeline-tx.md) | **1** vs 4 | **3.3M** (1.2M + 2.1M) | 4.7M (SeaORM (Rust)) | 1.4× |
+| [1. Multi-Stmt Tx (`pgd.prepare()`)](../docs/benchmarks/pipeline-tx.md) | **1** vs 4 | **3.3M** (1.2M + 2.1M) | 4.7M (SeaORM (Rust)) | 1.4× |
 | [2. Bulk Insert (5k)](../docs/benchmarks/bulk-insert.md) | **1** vs 3 | **248.7M** (126.4M + 122.3M) | 262.8M (SeaORM (Rust)) | 1.1× |
 | [3. OLTP Read (5k)](../docs/benchmarks/bulk-read-oltp.md) | **1** vs 1 | **86.1M** (57.7M + 28.3M) | 60.6M (SeaORM (Rust)) | 0.7× |
-| [4. Point Lookup (`pg.prepare()`)](../docs/benchmarks/point-lookup.md) | **1** vs 1 | **1.0M** (441k + 608k) | 1.6M (SeaORM (Rust)) | 1.6× |
+| [4. Point Lookup (`pgd.prepare()`)](../docs/benchmarks/point-lookup.md) | **1** vs 1 | **1.0M** (441k + 608k) | 1.6M (SeaORM (Rust)) | 1.6× |
 | [5. Split Load (200+2k)](../docs/benchmarks/split-load.md) | **1** vs 2 | **70.4M** (27.8M + 42.6M) | 32.6M (SeaORM (Rust)) | 0.5× |
 | [6. Deep 7-Table Stay Graph](../docs/benchmarks/deep-join-graph.md) | **2** vs 3 | **53.1M** (34.7M + 18.4M) | 47.7M (SeaORM (Rust)) | 0.9× |
 | [7. M:N Pydantic DTO (6 tables)](../docs/benchmarks/nested-m2m-api.md) | **1** vs 3 | **138.6M** (27.8M + 110.9M) | 49.4M (SeaORM (Rust)) | 0.4× |
@@ -45,7 +45,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 | [13. PG 19 ON CONFLICT DO SELECT](../docs/benchmarks/get-or-create-batch.md) | **1** vs 4 | **45.2M** (10.4M + 34.8M) | 59.6M (SeaORM (Rust)) | 1.3× |
 | [14. Multi-Tenant RLS](../docs/benchmarks/rls-tenant-query.md) | **1** vs 5 | **3.8M** (1.8M + 2.0M) | 5.8M (SeaORM (Rust)) | 1.5× |
 | [15. SKIP LOCKED Job Queue](../docs/benchmarks/work-queue-claim.md) | **1** vs 4 | **4.4M** (2.0M + 2.4M) | 4.9M (SeaORM (Rust)) | 1.1× |
-| [16. Check-In Workflow (`pg.prepare()`)](../docs/benchmarks/workflow-checkin.md) | **2** vs 9 | **5.1M** (1.9M + 3.3M) | 9.3M (SeaORM (Rust)) | 1.8× |
+| [16. Check-In Workflow (`pgd.prepare()`)](../docs/benchmarks/workflow-checkin.md) | **2** vs 9 | **5.1M** (1.9M + 3.3M) | 9.3M (SeaORM (Rust)) | 1.8× |
 | [17. Sequential Escalation](../docs/benchmarks/workflow-escalation.md) | **6** vs 8 | **10.1M** (5.1M + 5.0M) | 8.8M (SeaORM (Rust)) | 0.9× |
 <!-- /dorm:bench -->
 

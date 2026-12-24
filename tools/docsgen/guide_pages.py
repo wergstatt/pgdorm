@@ -51,7 +51,7 @@ GUIDE_PAGES: tuple[Page, ...] = (
         group="Production Guides",
         example="rbac_and_rls",
         wire=True,
-        tech_nav="pg.Role, pg.Grant, Subquery pg.Policy & 1-RTT pool.as_role()",
+        tech_nav="pgd.Role, pgd.Grant, Subquery pgd.Policy & 1-RTT pool.as_role()",
     ),
     Page(
         path="guide/extensions-and-jsonb.md",
@@ -62,7 +62,7 @@ GUIDE_PAGES: tuple[Page, ...] = (
         group="Production Guides",
         example="extensions_and_jsonb",
         wire=True,
-        tech_nav="pg.jsonb(), Extension Toolkit, TemporalForeignKey, Exclude & DualPool",
+        tech_nav="pgd.jsonb(), Extension Toolkit, TemporalForeignKey, Exclude & DualPool",
     ),
     Page(
         path="guide/cloud-postgres.md",
@@ -82,7 +82,7 @@ GUIDE_PAGES: tuple[Page, ...] = (
         group="Production Guides",
         example="prepared_queries",
         wire=True,
-        tech_nav="Compile-Once pg.prepare(), Typed pg.param() & Poolers",
+        tech_nav="Compile-Once pgd.prepare(), Typed pgd.param() & Poolers",
     ),
     Page(
         path="guide/library-authors.md",

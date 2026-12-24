@@ -139,7 +139,7 @@ async def mutate() -> None:
     assert sym_by_name["COUNT"].kind_id == NodeKind.VARIABLE
     assert sym_by_name["fetch_users"].kind_id == NodeKind.FUNCTION
     assert sym_by_name["mutate"].kind_id == NodeKind.FUNCTION
-    assert det.aliases["pg"] == "pgdorm"
+    assert det.aliases["pgd"] == "pgdorm"
     assert det.aliases["j"] == "json"
     assert det.aliases["P"] == "pathlib.Path"
     assert det.exported_names == frozenset({"User", "fetch_users"})

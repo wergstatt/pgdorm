@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act III · Chapter 13** · 🕛 Month 6 · 00:00 · ⏱ 6 min read · 🥜🥜🥜🥜◌
 
-`temp=OnCommit.DROP tables` · `pipe.stage()` · `pg.merge()` · `merge_action()` · `MERGE … RETURNING`
+`temp=OnCommit.DROP tables` · `pipe.stage()` · `pgd.merge()` · `merge_action()` · `MERGE … RETURNING`
 
 ▶ Run it yourself: [`examples/staging_and_merge_import.py`](../../examples/staging_and_merge_import.py)
 <!-- /dorm:hero -->
@@ -57,7 +57,7 @@ class StageGuestFeed(pgd.Table, temp=pgd.enums.OnCommit.DROP):
 Now combine `pipe.stage(...)` with `pgd.merge(Guest)` inside `tx.pipeline(commit=True)`:
 
 <!-- dorm:code staging_and_merge_import#sync_ota_feed -->
-```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="23 26 27"
+```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="25 28 29"
 async def sync_ota_feed(pool: pgd.Pool, feed_rows: list[StageGuestFeed]) -> None:
     merge_stmt = (
         pgd.merge(Guest)
@@ -65,7 +65,9 @@ async def sync_ota_feed(pool: pgd.Pool, feed_rows: list[StageGuestFeed]) -> None
         .on(Guest.email)
         .when_matched_update(last_name=StageGuestFeed.last_name, country=StageGuestFeed.country)
         .when_not_matched_insert(by_name=True)
-        .returning(pgd.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name))
+        .returning(
+            pgd.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name)
+        )
         .tag("examples.merge_ota_guests")
     )
 

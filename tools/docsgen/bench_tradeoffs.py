@@ -26,7 +26,7 @@ TRADEOFF_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         short_title="Point Lookup",
         chart="bench-point-lookup.svg",
         blurb=(
-            "1 single-row PK lookup: compares `pg.prepare()` (1 RTT, #1 at 1 ms/RTT) "
+            "1 single-row PK lookup: compares `pgd.prepare()` (1 RTT, #1 at 1 ms/RTT) "
             "and fresh ad-hoc AST compilation against lightweight peers."
         ),
         methods=("point_lookup_guests",),
@@ -52,7 +52,7 @@ def tradeoff_pills(
     prep = pg_sc.get("prepared_variant")
     if prep:
         prep_cpu = instr_key(prep)
-        pills.append((f"pg.prepare(): {ratio(pg_cpu, prep_cpu)} less CPU", "primary"))
+        pills.append((f"pgd.prepare(): {ratio(pg_cpu, prep_cpu)} less CPU", "primary"))
     return pills
 
 
@@ -85,7 +85,7 @@ def render_point_lookup_chart(
             pms = fmt_ms(float(prep["work"]["wall_ms_median"]))
             rows.append(
                 BarRow(
-                    label="pgdorm (pg.prepare())",
+                    label="pgdorm (pgd.prepare())",
                     value=pval,
                     server_value=psval,
                     value_text=ptxt,
@@ -103,7 +103,7 @@ def render_point_lookup_chart(
                 "Fresh un-prepared query per row: per-call AST compilation vs lightweight peers"
             ),
             footer=(
-                "Honest trade-off: ad-hoc pgdorm compiles AST each call; pg.prepare() removes it."
+                "Honest trade-off: ad-hoc pgdorm compiles AST each call; pgd.prepare() removes it."
             ),
             id_prefix="bench-point-lookup",
         ),

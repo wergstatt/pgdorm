@@ -9,7 +9,7 @@ from docsgen.regions import REGION_KINDS, find_regions, strip_regions
 _QUOTE_PREFIX_RE = re.compile(r"^(?:[ \t]*>[ \t]*)+")
 _FENCE_OPEN_RE = re.compile(r"^(?P<ticks>`{3,}|~{3,})(?P<info>.*)$")
 _PYTHON_INFO_RE = re.compile(r"^\s*(?:python|py)(?:\b|$)", re.IGNORECASE)
-_PGDORM_IN_FOREIGN_RE = re.compile(r"pgdorm|\bpg\.")
+_PGDORM_IN_FOREIGN_RE = re.compile(r"pgdorm|\bpgd?\.")
 
 
 def _rel(p: Path) -> str:
@@ -56,7 +56,7 @@ def _check_foreign_regions(rel: str, text: str) -> list[str]:
             errors.append(f'{rel}: dorm:foreign region requires a non-empty reason="..."')
         if _PGDORM_IN_FOREIGN_RE.search(region.body):
             errors.append(
-                f"{rel}: dorm:foreign region must not reference pgdorm or pg.* "
+                f"{rel}: dorm:foreign region must not reference pgdorm or pgd.* "
                 "(move pgdorm snippets into an executed test or example and use dorm:test-code)"
             )
     return errors

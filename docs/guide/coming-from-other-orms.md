@@ -132,7 +132,7 @@ async def manage_soft_deleted_notes(
 Unlike repository-only read scopes that silently skip `UPDATE` and `DELETE`, `pgdorm` compiles `__default_filter__` uniformly across `SELECT`, `JOIN`, `UPDATE`, `DELETE`, and `FROM`/`USING` clauses — and inherits it cleanly from abstract mixins. Use `.unfiltered(reason="...")` whenever an admin, audit, or archival query legitimately needs hidden rows.
 
 !!! warning "Soft-delete convenience vs. tenant security"
-    `__default_filter__` is an **application-level visibility default** that callers can bypass with `.unfiltered(reason=...)`. For multi-tenant isolation or authorization boundaries that must hold unconditionally inside PostgreSQL, always use declarative `pgd.Policy` instead — see **[When to use `pgd.Policy` vs `Table.__default_filter__`](rbac-and-rls.md#when-to-use-pgpolicy-vs-table__default_filter__)**.
+    `__default_filter__` is an **application-level visibility default** that callers can bypass with `.unfiltered(reason=...)`. For multi-tenant isolation or authorization boundaries that must hold unconditionally inside PostgreSQL, always use declarative `pgd.Policy` instead — see **[When to use `pgd.Policy` vs `Table.__default_filter__`](rbac-and-rls.md#when-to-use-pgdpolicy-vs-table__default_filter__)**.
 
 ### Adopting Existing Databases (Alembic & Django Cutover)
 

@@ -328,7 +328,9 @@ Raised at query-build time for structurally invalid SQL that would otherwise fai
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_write_cte -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_write_cte"
 # Missing .returning(...) — outer query cannot reference columns from the CTE
-pgd.cte("claimed", pgd.update(Task).set(claimed_by="night-shift").where(Task.done.is_false()))
+pgd.cte(
+    "claimed", pgd.update(Task).set(claimed_by="night-shift").where(Task.done.is_false())
+)
 ```
 <!-- /dorm:test-code -->
 
@@ -375,7 +377,9 @@ PostgreSQL raises SQLSTATE `40001` (`serialization_failure`) under `SERIALIZABLE
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_raw_serializable_tx -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_raw_serializable_tx"
 # Raw transaction without retry — crashes on transient 40001 / 40P01
-async with pool.transaction(pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE)) as tx:
+async with pool.transaction(
+    pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE)
+) as tx:
     await transfer_balance(tx, from_id, to_id, amount)
 ```
 <!-- /dorm:test-code -->

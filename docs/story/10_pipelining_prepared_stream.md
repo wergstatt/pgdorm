@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act III · Chapter 10** · 🕛 Month 2 · 07:45 · ⏱ 7 min read · 🥜🥜🥜🥜◌
 
-`pipeline()` · `currval()` · `pg.prepare()` · `read_only()` · `stream()`
+`pipeline()` · `currval()` · `pgd.prepare()` · `read_only()` · `stream()`
 
 ▶ Run it yourself: [`examples/pipelining_prepared_stream.py`](../../examples/pipelining_prepared_stream.py)
 <!-- /dorm:hero -->

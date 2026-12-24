@@ -1,7 +1,7 @@
 # Chapter 4 — Moving Elephants Mid-Renovation
 
 <!-- dorm:hero -->
-**Renovations · Act II · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Renovations · Act II · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 8 min read · 🥜🥜🥜◌◌
 
 `RunPython` · `add_column() / set_not_null()` · `Expand-Contract` · `apply_ddl()` · `backfill_batches()`
 
@@ -39,50 +39,17 @@ First, expand `Guest` with a nullable `phone_e164` column while keeping `phone` 
 <!-- dorm:schema-diff mig_backfills_expand_contract#AfterExpand.Guest title="models.py · Guest (Stage 1: Expand)" -->
 ```diff title="models.py · Guest (Stage 1: Expand)"
 -class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
--    guest_id: Col[int] = pgd.pk()
--    public_id: Col[UUID] = pgd.public_id()
--    email: Col[Email] = pgd.col(
 +class Guest(
 +    pgd.Table, schema="desk", comment="Registered elephant guests across all dormitories."
 +):
-+    guest_id: pgd.Col[int] = pgd.pk()
-+    public_id: pgd.Col[UUID] = pgd.public_id()
-+    email: pgd.Col[Email] = pgd.col(
-         unique=True, comment="Primary contact email for booking confirmations."
-     )
--    first_name: Col[str]
--    last_name: Col[str]
--    full_name: Col[str] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
--    species_type_id: Col[Species] = pgd.col(default=Species.SAVANNA)
--    phone: Col[str | None] = pgd.col(default=None)
--    country: Col[Country | None] = pgd.col(default=None)
--    birth_date: Col[date | None] = pgd.col(default=None)
--    loyalty_tier_type_id: Col[LoyaltyTier] = pgd.col(default=LoyaltyTier.CALF)
--    peanut_points: Col[int] = pgd.col(default=0)
--    reinforced_floor: Col[bool] = pgd.col(default=False)
--    extra_peanuts: Col[bool] = pgd.col(default=False)
--    mud_bath_access: Col[bool] = pgd.col(default=False)
--    pillow: Col[str | None] = pgd.col(default=None)
--    marketing_opt_in: Col[bool] = pgd.col(default=False)
--    created_at: Col[datetime] = pgd.created_at()
-+    first_name: pgd.Col[str]
-+    last_name: pgd.Col[str]
-+    full_name: pgd.Col[str] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
-+    species_type_id: pgd.Col[Species] = pgd.col(default=Species.SAVANNA)
-+    phone: pgd.Col[str | None] = pgd.col(default=None)
-+    phone_e164: pgd.Col[str | None] = pgd.col(default=None)
-+    country: pgd.Col[Country | None] = pgd.col(default=None)
-+    birth_date: pgd.Col[date | None] = pgd.col(default=None)
-+    loyalty_tier_type_id: pgd.Col[LoyaltyTier] = pgd.col(default=LoyaltyTier.CALF)
-+    peanut_points: pgd.Col[int] = pgd.col(default=0)
-+    reinforced_floor: pgd.Col[bool] = pgd.col(default=False)
-+    extra_peanuts: pgd.Col[bool] = pgd.col(default=False)
-+    mud_bath_access: pgd.Col[bool] = pgd.col(default=False)
-+    pillow: pgd.Col[str | None] = pgd.col(default=None)
-+    marketing_opt_in: pgd.Col[bool] = pgd.col(default=False)
-+    created_at: pgd.Col[datetime] = pgd.created_at()
- 
-     @classmethod
+     guest_id: Col[int] = pgd.pk()
+     public_id: Col[UUID] = pgd.public_id()
+     ...
+     species_type_id: Col[Species] = pgd.col(default=Species.SAVANNA)
+     phone: Col[str | None] = pgd.col(default=None)
++    phone_e164: Col[str | None] = pgd.col(default=None)
+     country: Col[Country | None] = pgd.col(default=None)
+     birth_date: Col[date | None] = pgd.col(default=None)
 ```
 <!-- /dorm:schema-diff -->
 
@@ -92,13 +59,13 @@ Once backfilled and enforced, contract `Guest` by dropping `phone` and locking d
 ```diff title="models.py · Guest (Stages 3–4: Enforce & Contract)"
  class Guest(
      ...
-     full_name: pgd.Col[str] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
-     species_type_id: pgd.Col[Species] = pgd.col(default=Species.SAVANNA)
--    phone: pgd.Col[str | None] = pgd.col(default=None)
--    phone_e164: pgd.Col[str | None] = pgd.col(default=None)
-+    phone_e164: pgd.Col[str] = pgd.col(index=True)
-     country: pgd.Col[Country | None] = pgd.col(default=None)
-     birth_date: pgd.Col[date | None] = pgd.col(default=None)
+     full_name: Col[str] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
+     species_type_id: Col[Species] = pgd.col(default=Species.SAVANNA)
+-    phone: Col[str | None] = pgd.col(default=None)
+-    phone_e164: Col[str | None] = pgd.col(default=None)
++    phone_e164: Col[str] = pgd.col(index=True)
+     country: Col[Country | None] = pgd.col(default=None)
+     birth_date: Col[date | None] = pgd.col(default=None)
      ...
                  using=pgd.enums.IndexMethod.GIN,
              ),

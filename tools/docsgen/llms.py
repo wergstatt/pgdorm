@@ -277,7 +277,7 @@ def render_llms_txt(site_url: str = "", *, full_text: str | None = None) -> str:
         f"and `uv run {audit_url}` (read-only schema audit).",
         "- MCP code graph: `pgdorm-codegraph serve --mcp` "
         "(10-tool PostgreSQL-backed symbol, FFI, and schema graph).",
-        '- Core idioms: explicit `schema="..."` on every `pg.Table`, `<table_name>_id` '
+        '- Core idioms: explicit `schema="..."` on every `pgd.Table`, `<table_name>_id` '
         "identity PK, zero raw SQL (typed AST + `Select.include()` + "
         "`tx.pipeline(commit=True)`), and `.md` twins on every page.",
         f"- Full concatenated reference: [{full_url}]({full_url}){_full_size_hint(full_text)}",

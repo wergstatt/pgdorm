@@ -100,7 +100,7 @@ def _sc(key: str, sub: str | None = None) -> Callable[[dict[str, Any]], dict[str
 _SUMMARY_SPECS: tuple[tuple[str, str, str, Callable[[dict[str, Any]], dict[str, Any]]], ...] = (
     (
         "pipeline_tx",
-        "1. Multi-Stmt Tx (`pg.prepare()`)",
+        "1. Multi-Stmt Tx (`pgd.prepare()`)",
         "pipeline-tx",
         lambda s: s["pipeline_tx"].get("prepared_variant", s["pipeline_tx"]),
     ),
@@ -108,7 +108,7 @@ _SUMMARY_SPECS: tuple[tuple[str, str, str, Callable[[dict[str, Any]], dict[str, 
     ("bulk_read_oltp", "3. OLTP Read (5k)", "bulk-read-oltp", _sc("bulk_read_oltp")),
     (
         "point_lookup",
-        "4. Point Lookup (`pg.prepare()`)",
+        "4. Point Lookup (`pgd.prepare()`)",
         "point-lookup",
         lambda s: s["point_lookup"].get("prepared_variant", s["point_lookup"]),
     ),
@@ -135,7 +135,7 @@ _SUMMARY_SPECS: tuple[tuple[str, str, str, Callable[[dict[str, Any]], dict[str, 
     ("work_queue_claim", "15. SKIP LOCKED Job Queue", "work-queue-claim", _sc("work_queue_claim")),
     (
         "workflow_checkin",
-        "16. Check-In Workflow (`pg.prepare()`)",
+        "16. Check-In Workflow (`pgd.prepare()`)",
         "workflow-checkin",
         lambda s: s["workflow_checkin"].get("prepared_variant", s["workflow_checkin"]),
     ),

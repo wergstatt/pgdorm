@@ -295,11 +295,13 @@ class ExternalOrder(pgd.Table, schema=SCHEMA):
 <!-- /dorm:code -->
 
 <!-- dorm:code extensions_and_jsonb#logical_fk_and_immutability -->
-```python title="examples/extensions_and_jsonb.py · logical_fk_and_immutability" hl_lines="44 46"
+```python title="examples/extensions_and_jsonb.py · logical_fk_and_immutability" hl_lines="46 48"
 async def logical_fk_and_immutability(pool: pgd.Pool) -> None:
     # Join via pg.logical_fk, preserve client public_id UUIDs, keep immutable cols, and negate cols.
     client_uid = UUID("01900000-0000-7000-8000-000000000042")
-    customer = await pool.one(pgd.select(LegacyCustomer).order_by(LegacyCustomer.legacy_customer_id))
+    customer = await pool.one(
+        pgd.select(LegacyCustomer).order_by(LegacyCustomer.legacy_customer_id)
+    )
     inserted = await pool.one(
         pgd.insert(ExternalOrder)
         .values(

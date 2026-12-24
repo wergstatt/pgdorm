@@ -107,7 +107,7 @@ def workflow_pills(
     if key == "workflow_checkin":
         prep = pg_sc.get("prepared_variant")
         if prep:
-            pills.append((f"pg.prepare(): {ratio(pg_cpu, instr_key(prep))} less CPU", "primary"))
+            pills.append((f"pgd.prepare(): {ratio(pg_cpu, instr_key(prep))} less CPU", "primary"))
     elif pg_cpu > best_cpu:
         pills.append((f"Best peer {ratio(pg_cpu, best_cpu)} less CPU (0 ms)", "warn"))
     return pills

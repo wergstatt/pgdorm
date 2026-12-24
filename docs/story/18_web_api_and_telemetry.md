@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act IV · Chapter 18** · 🕛 Launch Day · 08:00 · ⏱ 11 min read · 🥜🥜◌◌◌
 
-`pg.Create[T]` · `pg.Patch[T]` · `pool.json()` · `pool.stats()` · `.tag()`
+`pgd.Create[T]` · `pgd.Patch[T]` · `pool.json()` · `pool.stats()` · `.tag()`
 
 ▶ Run it yourself: [`examples/web_api_and_telemetry.py`](../../examples/web_api_and_telemetry.py)
 <!-- /dorm:hero -->
@@ -54,7 +54,9 @@ def build_app(dsn: str | None = None, *, pool: pgd.Pool | None = None) -> FastAP
             yield
             return
         assert dsn is not None
-        managed = await pgd.Pool.connect(dsn, config=pgd.PoolConfig(application_name="dorm-desk-api"))
+        managed = await pgd.Pool.connect(
+            dsn, config=pgd.PoolConfig(application_name="dorm-desk-api")
+        )
         app.state.pool = managed
         try:
             yield

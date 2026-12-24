@@ -99,7 +99,7 @@ async def seed_disputed_folio(pool: pgd.Pool) -> tuple[Dormitory, Guest, Booking
 ## 2. Triage, archive atomically, and verify audit & rollups
 
 <!-- dorm:code cookbook_disputed_folio_archival#archive_disputed_reviews -->
-```python title="examples/cookbook_disputed_folio_archival.py · archive_disputed_reviews" hl_lines="10 37 59"
+```python title="examples/cookbook_disputed_folio_archival.py · archive_disputed_reviews" hl_lines="10 37 61"
 async def archive_disputed_reviews(pool: pgd.Pool, dorm: Dormitory, booking: Booking) -> None:
     # 1. Inspect reviews with select_except() to drop heavy body/timestamp columns from triage.
     triage_rows = await pool.all(
@@ -141,7 +141,9 @@ async def archive_disputed_reviews(pool: pgd.Pool, dorm: Dormitory, booking: Boo
     # 3. Pipelined aggregate check confirms booking count, revenue, and remaining live reviews.
     async with pool.trace() as tr, pool.pipeline() as pipe:
         h_bookings = pipe.add(
-            pgd.select(Booking).columns(pgd.count()).where(Booking.dormitory_id == dorm.dormitory_id)
+            pgd.select(Booking)
+            .columns(pgd.count())
+            .where(Booking.dormitory_id == dorm.dormitory_id)
         )
         h_rev = pipe.add(
             pgd.select(Payment)

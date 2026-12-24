@@ -80,7 +80,7 @@ STORY_EARLY_PAGES: tuple[Page, ...] = (
             clock="Night 1 · 00:40",
             example="patch_and_returning",
             difficulty=2,
-            features=("pg.UNSET", "RETURNING OLD/NEW", "UnsafeDmlError", "UniqueViolationError"),
+            features=("pgd.UNSET", "RETURNING OLD/NEW", "UnsafeDmlError", "UniqueViolationError"),
             pitch=(
                 "PATCH semantics that never wipe a column by accident, "
                 "and a DELETE that refuses to delete everything."

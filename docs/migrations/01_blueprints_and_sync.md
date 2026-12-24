@@ -1,7 +1,7 @@
 # Chapter 1 — Opening the Blueprints
 
 <!-- dorm:hero -->
-**Renovations · Act I · Chapter 1** · 🕛 Year 2 · Spring · 08:30 · ⏱ 13 min read · 🥜🥜◌◌◌
+**Renovations · Act I · Chapter 1** · 🕛 Year 2 · Spring · 08:30 · ⏱ 12 min read · 🥜🥜◌◌◌
 
 `baseline_schema()` · `plan_migration()` · `sync_schema()` · `check_drift()` · `PgClass / _pgdorm`
 
@@ -72,32 +72,18 @@ Edit `Dormitory` in place to add `quiet_hours`, and add a new `MaintenanceNote` 
 <!-- dorm:schema-diff mig_blueprints_and_sync#AfterAdd.Dormitory -->
 ```diff title="models.py · Dormitory"
 -class Dormitory(CoreTable):
--    dormitory_id: Col[int] = pgd.pk()
--    region_id: Col[int | None] = pgd.fk(Region, on_delete=pgd.enums.OnDelete.SET_NULL, default=None)
--    code: Col[Code] = pgd.col(unique=True)
--    name: Col[str]
--    city: Col[str]
--    country: Col[Country]
--    timezone: Col[str]
--    check_in: Col[time] = pgd.col(default=time(15, 0))
--    check_out: Col[time] = pgd.col(default=time(11, 0))
--    city_tax: Col[Money] = pgd.col(default=Decimal("2.50"))
--    opened_on: Col[date]
 +class Dormitory(pgd.Table, schema="core"):
-+    dormitory_id: pgd.Col[int] = pgd.pk()
-+    region_id: pgd.Col[int | None] = pgd.fk(
+     dormitory_id: Col[int] = pgd.pk()
+-    region_id: Col[int | None] = pgd.fk(Region, on_delete=pgd.enums.OnDelete.SET_NULL, default=None)
++    region_id: Col[int | None] = pgd.fk(
 +        Region, default=None, on_delete=pgd.enums.OnDelete.SET_NULL
 +    )
-+    code: pgd.Col[Code] = pgd.col(unique=True)
-+    name: pgd.Col[str]
-+    city: pgd.Col[str]
-+    country: pgd.Col[Country]
-+    timezone: pgd.Col[str]
-+    check_in: pgd.Col[time] = pgd.col(default=time(15, 0))
-+    check_out: pgd.Col[time] = pgd.col(default=time(11, 0))
-+    city_tax: pgd.Col[Money] = pgd.col(default=Decimal("2.50"))
-+    opened_on: pgd.Col[date]
-+    quiet_hours: pgd.Col[bool] = pgd.col(default=True)
+     code: Col[Code] = pgd.col(unique=True)
+     name: Col[str]
+     ...
+     city_tax: Col[Money] = pgd.col(default=Decimal("2.50"))
+     opened_on: Col[date]
++    quiet_hours: Col[bool] = pgd.col(default=True)
 ```
 <!-- /dorm:schema-diff -->
 
@@ -153,17 +139,17 @@ Next, Management decides hostel codes can exceed 8 characters (`Code` / `VARCHAR
      ...
          Region, default=None, on_delete=pgd.enums.OnDelete.SET_NULL
      )
--    code: pgd.Col[Code] = pgd.col(unique=True)
-+    code: pgd.Col[str] = pgd.col(unique=True)
-     name: pgd.Col[str]
-     city: pgd.Col[str]
+-    code: Col[Code] = pgd.col(unique=True)
++    code: Col[str] = pgd.col(unique=True)
+     name: Col[str]
+     city: Col[str]
      ...
-     check_in: pgd.Col[time] = pgd.col(default=time(15, 0))
-     check_out: pgd.Col[time] = pgd.col(default=time(11, 0))
--    city_tax: pgd.Col[Money] = pgd.col(default=Decimal("2.50"))
-+    city_tax: pgd.Col[Money] = pgd.col(default=Decimal("3.00"))
-     opened_on: pgd.Col[date]
-     quiet_hours: pgd.Col[bool] = pgd.col(default=True)
+     check_in: Col[time] = pgd.col(default=time(15, 0))
+     check_out: Col[time] = pgd.col(default=time(11, 0))
+-    city_tax: Col[Money] = pgd.col(default=Decimal("2.50"))
++    city_tax: Col[Money] = pgd.col(default=Decimal("3.00"))
+     opened_on: Col[date]
+     quiet_hours: Col[bool] = pgd.col(default=True)
 ```
 <!-- /dorm:schema-diff -->
 
@@ -197,9 +183,9 @@ An hour later, Management scraps `quiet_hours`. Remove the line from `Dormitory`
 ```diff title="models.py · Dormitory"
  class Dormitory(pgd.Table, schema="core"):
      ...
-     city_tax: pgd.Col[Money] = pgd.col(default=Decimal("3.00"))
-     opened_on: pgd.Col[date]
--    quiet_hours: pgd.Col[bool] = pgd.col(default=True)
+     city_tax: Col[Money] = pgd.col(default=Decimal("3.00"))
+     opened_on: Col[date]
+-    quiet_hours: Col[bool] = pgd.col(default=True)
 ```
 <!-- /dorm:schema-diff -->
 

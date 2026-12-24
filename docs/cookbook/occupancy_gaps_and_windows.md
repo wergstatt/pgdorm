@@ -74,12 +74,14 @@ async def seed_occupancy_schedule(
 ## 2. Run the 1-RTT window & percentile analytics
 
 <!-- dorm:code cookbook_occupancy_gaps_and_windows#run_occupancy_analytics -->
-```python title="examples/cookbook_occupancy_gaps_and_windows.py · run_occupancy_analytics" hl_lines="46 51 52 53 54 65"
+```python title="examples/cookbook_occupancy_gaps_and_windows.py · run_occupancy_analytics" hl_lines="48 53 54 55 56 67"
 async def run_occupancy_analytics(pool: pgd.Pool) -> None:
     # 1. Single 1-RTT query: lag/lead gap detection, dense_rank, RANGE BETWEEN & coalesce/nullif.
     stay_start = pgd.func("lower", RoomAssignment.stay, returns=date)
     stay_end = pgd.func("upper", RoomAssignment.stay, returns=date)
-    prev_end = pgd.lag(stay_end).over(partition_by=RoomAssignment.room_id, order_by=stay_start.asc())
+    prev_end = pgd.lag(stay_end).over(
+        partition_by=RoomAssignment.room_id, order_by=stay_start.asc()
+    )
     next_start = pgd.lead(stay_start).over(
         partition_by=RoomAssignment.room_id, order_by=stay_start.asc()
     )
