@@ -92,7 +92,10 @@ from pgdorm.query._clauses._into import (
     resolve_select_into,
     validate_projected_outer_nullability,
 )
-from pgdorm.query._clauses._into_targets import compile_pydantic_tuple_validator
+from pgdorm.query._clauses._into_targets import (
+    compile_pydantic_dict_validator,
+    compile_pydantic_tuple_validator,
+)
 from pgdorm.query._clauses._joins import (
     AsofLateralSpec,
     CrossJoin,
@@ -112,6 +115,8 @@ from pgdorm.query._clauses._joins import (
     UnnestCompileSpec,
     UnnestSource,
     UsingJoin,
+    is_columnar_include_eligible,
+    is_decorrelatable_include,
     opt_bool_pred,
     unnest,
 )
@@ -275,6 +280,7 @@ __all__ = [
     "check_row_lock_compatibility",
     "check_writable_target",
     "col_belongs_to_table",
+    "compile_pydantic_dict_validator",
     "compile_pydantic_tuple_validator",
     "count",
     "cube",
@@ -298,6 +304,8 @@ __all__ = [
     "grouping",
     "grouping_sets",
     "is_col_omitted",
+    "is_columnar_include_eligible",
+    "is_decorrelatable_include",
     "jsonb_agg",
     "lag",
     "last_value",

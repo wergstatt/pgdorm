@@ -11,13 +11,13 @@ Fetch the **latest active tariff quote for each of 1,000 sites** across **20,000
 <!-- dorm:bench distinct_on_latest -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **53.5M** (10.8M + 42.8M) | 314.4 KiB | 3.71 ms | 45 B / 53.7 KiB | 5.36 ms |
-| Iceaxe | **1** | **66.6M** (23.5M + 43.1M) | 769.9 KiB | 3.68 ms | 51 B / 53.7 KiB | 5.61 ms |
-| Django ORM | **1** | **80.8M** (36.7M + 44.1M) | 507.8 KiB | 3.96 ms | 269 B / 57.0 KiB | 7.81 ms |
-| Oxyde | **2** | **83.2M** (39.3M + 43.9M) | 1.01 MiB | 3.67 ms | 52 B / 57.7 KiB | 6.82 ms |
-| SeaORM (Rust) | **3** | **61.9M** (5.2M + 56.8M) | 0 B | 4.38 ms | 57 B / 53.8 KiB | 5.33 ms |
-| SQLAlchemy 2 | **3** | **86.6M** (42.1M + 44.5M) | 2.01 MiB | 3.78 ms | 79 B / 53.8 KiB | 9.13 ms |
-| SQLModel | **3** | **95.7M** (51.1M + 44.6M) | 2.24 MiB | 3.72 ms | 79 B / 53.8 KiB | 9.80 ms |
+| **pgdorm** | **1** | **53.5M** (10.8M + 42.7M) | 320.7 KiB | 2.95 ms | 45 B / 53.7 KiB | 4.28 ms |
+| Iceaxe | **1** | **66.4M** (23.6M + 42.9M) | 769.9 KiB | 2.91 ms | 51 B / 53.7 KiB | 4.60 ms |
+| Django ORM | **1** | **81.1M** (36.8M + 44.3M) | 507.8 KiB | 3.02 ms | 269 B / 57.0 KiB | 6.25 ms |
+| Oxyde | **2** | **83.1M** (39.4M + 43.8M) | 1.01 MiB | 2.83 ms | 52 B / 57.7 KiB | 5.48 ms |
+| SeaORM (Rust) | **3** | **62.0M** (5.2M + 56.8M) | 0 B | 3.55 ms | 57 B / 53.8 KiB | 4.68 ms |
+| SQLAlchemy 2 | **3** | **86.2M** (42.0M + 44.2M) | 2.01 MiB | 2.92 ms | 79 B / 53.8 KiB | 7.25 ms |
+| SQLModel | **3** | **95.8M** (51.1M + 44.7M) | 2.24 MiB | 2.98 ms | 79 B / 53.8 KiB | 7.94 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **10.8M** instr · 5.36 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.131.0` (pgdorm-wire (Rust)) · **1 RTT** · **10.8M** instr · 4.28 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 _LATEST_TARIFF_STMT = (
@@ -53,7 +53,7 @@ async def query_latest_tariffs(self) -> Sequence[Any]:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **5.2M** instr · 5.33 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **5.2M** instr · 4.68 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/pg_native.rs"
 pub async fn query_latest_tariffs(
@@ -74,7 +74,7 @@ pub async fn query_latest_tariffs(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **2 RTTs** · **39.3M** instr · 6.82 ms · [`pg_native_oxyde.py`](../../bench/adapters/pg_native_oxyde.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **2 RTTs** · **39.4M** instr · 5.48 ms · [`pg_native_oxyde.py`](../../bench/adapters/pg_native_oxyde.py)
 
 ```python title="bench/adapters/pg_native_oxyde.py"
 async def query_latest_tariffs(self) -> Sequence[Any]:
@@ -90,7 +90,7 @@ async def query_latest_tariffs(self) -> Sequence[Any]:
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **1 RTT** · **23.5M** instr · 5.61 ms · [`pg_native_iceaxe.py`](../../bench/adapters/pg_native_iceaxe.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **1 RTT** · **23.6M** instr · 4.60 ms · [`pg_native_iceaxe.py`](../../bench/adapters/pg_native_iceaxe.py)
 
 ```python title="bench/adapters/pg_native_iceaxe.py"
 async def query_latest_tariffs(self) -> Sequence[Any]:
@@ -108,7 +108,7 @@ async def query_latest_tariffs(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **42.1M** instr · 9.13 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **42.0M** instr · 7.25 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
 
 ```python title="bench/adapters/pg_native_sa.py"
 async def query_latest_tariffs(self) -> Sequence[Any]:
@@ -127,7 +127,7 @@ async def query_latest_tariffs(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **51.1M** instr · 9.80 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **51.1M** instr · 7.94 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
 
 ```python title="bench/adapters/pg_native_sqlmodel.py"
 async def query_latest_tariffs(self) -> Sequence[Any]:
@@ -146,7 +146,7 @@ async def query_latest_tariffs(self) -> Sequence[Any]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **36.7M** instr · 7.81 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **36.8M** instr · 6.25 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
 
 ```python title="bench/adapters/pg_native_django.py"
 async def query_latest_tariffs(self) -> Sequence[Any]:

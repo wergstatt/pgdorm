@@ -100,7 +100,7 @@ type _ExprOriginKind = Literal[
     "optimistic_lock",
     "shortcut_pk_match",
 ]
-type _JoinOriginKind = Literal["include", "asof_join", "knn_join"]
+type _JoinOriginKind = Literal["include", "include_decorrelated", "asof_join", "knn_join"]
 type _DmlOriginKind = Literal["shortcut_update_by_pk", "optimistic_lock_update"]
 type _BuiltinKind = Literal["scalar", "aggregate", "window", "set_returning"]
 type _BuiltinVolatility = Literal["immutable", "mixed_immutable_stable", "stable"]
@@ -593,6 +593,8 @@ class RustExpr:
     def in_subquery(
         expr: RustExpr, subquery: RustCompiledQuery, negated: bool = False
     ) -> RustExpr: ...
+    @staticmethod
+    def eq_any_array_subquery(expr: RustExpr, subquery: RustCompiledQuery) -> RustExpr: ...
     @staticmethod
     def scalar_subquery(subquery: RustCompiledQuery) -> RustExpr: ...
     @staticmethod

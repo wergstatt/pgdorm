@@ -32,8 +32,8 @@ pub use ast::{
     UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
 };
 pub use compose::{
-    compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, QueryAst,
-    SearchOrder, SetOpKind, SetOpStmt, WithStmt,
+    compile_set_op, compile_with_ctes, flatten_with_stmt, CteCycle, CteDef, CteMaterialized,
+    CteSearch, QueryAst, SearchOrder, SetOpKind, SetOpStmt, WithStmt,
 };
 pub use coverage::{
     check_probe_safety, check_probe_safety_with_schema, compile_coverage_probe,

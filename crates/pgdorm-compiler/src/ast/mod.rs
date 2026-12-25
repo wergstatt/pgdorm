@@ -12,12 +12,12 @@ pub use dml::{
     MergeValue, OnConflict, OnConflictAction, ReturningItem, TruncateStmt, UpdateStmt, UpdateValue,
 };
 pub use expr::{
-    DmlOrigin, Expr, ExprOrigin, FrameBound, FrameUnits, FuncExpr, JoinOrigin, SqlKeyword,
-    TableFilterKind, WindowFrame, WindowSpec,
+    DmlOrigin, Expr, ExprOrigin, FrameBound, FrameUnits, FuncExpr, SqlKeyword, TableFilterKind,
+    WindowFrame, WindowSpec,
 };
 pub use select::{
-    FromSource, GroupByItem, JoinClause, JoinCondition, JoinKind, OrderBy, RowLock, RowLockWait,
-    SelectColumn, SelectItem, SelectStmt, UnnestTable,
+    FromSource, GroupByItem, JoinClause, JoinCondition, JoinKind, JoinOrigin, OrderBy, RowLock,
+    RowLockWait, SelectColumn, SelectItem, SelectStmt, UnnestTable,
 };
 
 macro_rules! sql_enum {

@@ -143,25 +143,38 @@
 # name: test_select_include_lateral_uses_child_fk_index
   ExplainPlan(
     sql:
-      SELECT dormitory.code, _inc_rooms.items
-      FROM core.dormitory
-      CROSS JOIN LATERAL (
-        SELECT coalesce(jsonb_agg(jsonb_build_array(room.number, room.floor) ORDER BY room.number ASC), jsonb_build_array()) AS items
+      WITH _pgd_inc_base AS MATERIALIZED (
+        SELECT code AS _c0, dormitory_id AS _k0
+        FROM core.dormitory
+        WHERE code = $1
+      )
+      SELECT _pgd_inc_base._c0, _inc_rooms._a0, _inc_rooms._a1
+      FROM _pgd_inc_base
+      LEFT JOIN (
+        SELECT room.dormitory_id AS _k0, array_agg(room.number ORDER BY room.number ASC) AS _a0, array_agg(room.floor ORDER BY room.number ASC) AS _a1
         FROM ops.room AS room
-        WHERE room.dormitory_id = dormitory.dormitory_id
-      ) AS _inc_rooms
-      WHERE dormitory.code = $1
+        WHERE room.dormitory_id = ANY (ARRAY (
+          SELECT _pgd_inc_base._k0
+          FROM _pgd_inc_base
+        ))
+        GROUP BY room.dormitory_id
+      ) AS _inc_rooms ON _inc_rooms._k0 = _pgd_inc_base._k0
     plan:
-      Nested Loop (Inner)
-        -> [Outer] Index Scan using uq__dormitory__code__ivjxbp on dormitory
+      Merge Join (Left)
+        merge_cond: (_pgd_inc_base._k0 = room.dormitory_id)
+        -> [InitPlan] Index Scan using uq__dormitory__code__ivjxbp on dormitory
              index_cond: ((code)::text = 'LIS'::text)
+        -> [Outer] Sort
+             sort_key: [_pgd_inc_base._k0]
+          -> [Outer] CTE Scan
         -> [Inner] Aggregate
+          -> [InitPlan] CTE Scan
           -> [Outer] Sort
-               sort_key: [room.number]
+               sort_key: [room.dormitory_id, room.number]
             -> [Outer] Bitmap Heap Scan on room
-                 recheck_cond: (dormitory_id = dormitory.dormitory_id)
+                 recheck_cond: (dormitory_id = ANY ((InitPlan array_1).col1))
               -> [Outer] Bitmap Index Scan using uq__room__dormitory_id__number__shlxfd
-                   index_cond: (dormitory_id = dormitory.dormitory_id)
+                   index_cond: (dormitory_id = ANY ((InitPlan array_1).col1))
   )
 # ---
 # name: test_sti_and_cti_subtype_plans[cti_cleaning_task]

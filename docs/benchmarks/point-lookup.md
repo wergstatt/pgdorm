@@ -4,7 +4,7 @@
 
 Fetch **1 single row by primary key** using a fresh, un-prepared query (`pgd.select(Guest).where(Guest.guest_id == gid)`), without pre-compiling.
 
-This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localhost link: native compiled `SeaORM (Rust)` edges out `pgdorm` on raw localhost wall-clock latency (`asyncio` + Rust Tokio wakeup overhead + per-call AST compilation across PyO3). Pre-compiling hot lookups once with `pgd.prepare()` cuts `pgdorm`'s client CPU instructions by ~45% (`<!-- dorm:benchval point_lookup.pgdorm.instr -->739k<!-- /dorm:benchval -->` → `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.instr -->438k<!-- /dorm:benchval -->`).
+This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localhost link: native compiled `SeaORM (Rust)` edges out `pgdorm` on raw localhost wall-clock latency (`asyncio` + Rust Tokio wakeup overhead + per-call AST compilation across PyO3). Pre-compiling hot lookups once with `pgd.prepare()` cuts `pgdorm`'s client CPU instructions by ~45% (`<!-- dorm:benchval point_lookup.pgdorm.instr -->733k<!-- /dorm:benchval -->` → `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.instr -->428k<!-- /dorm:benchval -->`).
 
 ## Chart & metrics
 
@@ -13,13 +13,13 @@ This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localho
 <!-- dorm:bench point_lookup -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1.2M** (438k + 763k) | 1 | 0.06 ms | 0.99 ms |
-| Iceaxe | **1.3M** (610k + 650k) | 1 | 0.03 ms | 0.91 ms |
-| Oxyde | **1.5M** (702k + 838k) | 2 | 0.03 ms | 0.89 ms |
-| Django ORM | **1.8M** (941k + 826k) | 1 | 0.02 ms | 1.02 ms |
-| SeaORM (Rust) | **1.8M** (328k + 1.5M) | 3 | 0.02 ms | 0.69 ms |
-| SQLAlchemy 2 | **3.2M** (1.5M + 1.7M) | 3 | 0.04 ms | 1.89 ms |
-| SQLModel | **3.3M** (1.5M + 1.7M) | 3 | 0.03 ms | 1.93 ms |
+| **pgdorm** | **1.0M** (428k + 609k) | 1 | 0.05 ms | 0.78 ms |
+| Iceaxe | **1.3M** (615k + 643k) | 1 | 0.03 ms | 0.71 ms |
+| Oxyde | **1.6M** (699k + 879k) | 2 | 0.02 ms | 0.77 ms |
+| Django ORM | **1.7M** (947k + 790k) | 1 | 0.02 ms | 0.95 ms |
+| SeaORM (Rust) | **1.8M** (327k + 1.4M) | 3 | 0.02 ms | 0.66 ms |
+| SQLAlchemy 2 | **3.3M** (1.5M + 1.7M) | 3 | 0.03 ms | 1.71 ms |
+| SQLModel | **3.5M** (1.5M + 1.9M) | 3 | 0.03 ms | 1.72 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -36,7 +36,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **739k** instr · 1.16 ms · [`stay_pgdorm.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.131.0` (pgdorm-wire (Rust)) · **1 RTT** · **733k** instr · 1.04 ms · [`stay_pgdorm.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 _PREP_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))
@@ -65,7 +65,7 @@ async def point_lookup_guests_prepared(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **328k** instr · 0.69 ms · [`scenarios/stay.rs`](../../bench/rust_seaorm/src/scenarios/stay.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **327k** instr · 0.66 ms · [`scenarios/stay.rs`](../../bench/rust_seaorm/src/scenarios/stay.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/stay.rs"
 pub async fn point_lookup_guests(
@@ -90,7 +90,7 @@ pub async fn point_lookup_guests(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **2 RTTs** · **702k** instr · 0.89 ms · [`stay_oxyde.py`](../../bench/adapters/stay_oxyde.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **2 RTTs** · **699k** instr · 0.77 ms · [`stay_oxyde.py`](../../bench/adapters/stay_oxyde.py)
 
 ```python title="bench/adapters/stay_oxyde.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -106,7 +106,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **1 RTT** · **610k** instr · 0.91 ms · [`stay_iceaxe.py`](../../bench/adapters/stay_iceaxe.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **1 RTT** · **615k** instr · 0.71 ms · [`stay_iceaxe.py`](../../bench/adapters/stay_iceaxe.py)
 
 ```python title="bench/adapters/stay_iceaxe.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -124,7 +124,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **1.5M** instr · 1.89 ms · [`stay_sa.py`](../../bench/adapters/stay_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **1.5M** instr · 1.71 ms · [`stay_sa.py`](../../bench/adapters/stay_sa.py)
 
 ```python title="bench/adapters/stay_sa.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -143,7 +143,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **1.5M** instr · 1.93 ms · [`stay_sqlmodel.py`](../../bench/adapters/stay_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **1.5M** instr · 1.72 ms · [`stay_sqlmodel.py`](../../bench/adapters/stay_sqlmodel.py)
 
 ```python title="bench/adapters/stay_sqlmodel.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -162,7 +162,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **941k** instr · 1.02 ms · [`stay_django.py`](../../bench/adapters/stay_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **947k** instr · 0.95 ms · [`stay_django.py`](../../bench/adapters/stay_django.py)
 
 ```python title="bench/adapters/stay_django.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:

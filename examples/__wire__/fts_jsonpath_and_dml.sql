@@ -19,15 +19,23 @@ ORDER BY guest_review_id ASC
 
 -- flush · 1 RTT
 -- [1] → 2 rows
-SELECT guest_review.title, guest_review.score, _inc_tags.items
-FROM desk.guest_review
-CROSS JOIN LATERAL (
-  SELECT coalesce(jsonb_agg(jsonb_build_array(guest_review_tag.tag) ORDER BY guest_review_tag.tag ASC), jsonb_build_array()) AS items
+WITH _pgd_inc_base AS MATERIALIZED (
+  SELECT title AS _c0, score AS _c1, guest_review_id AS _k0
+  FROM desk.guest_review
+  WHERE score >= $1
+)
+SELECT _pgd_inc_base._c0, _pgd_inc_base._c1, _inc_tags._a0
+FROM _pgd_inc_base
+LEFT JOIN (
+  SELECT guest_review_tag.guest_review_id AS _k0, array_agg(guest_review_tag.tag ORDER BY guest_review_tag.tag ASC) AS _a0
   FROM desk.guest_review_tag AS guest_review_tag
-  WHERE guest_review_tag.guest_review_id = guest_review.guest_review_id
-) AS _inc_tags
-WHERE guest_review.score >= $1
-ORDER BY guest_review.guest_review_id ASC
+  WHERE guest_review_tag.guest_review_id = ANY (ARRAY (
+    SELECT _pgd_inc_base._k0
+    FROM _pgd_inc_base
+  ))
+  GROUP BY guest_review_tag.guest_review_id
+) AS _inc_tags ON _inc_tags._k0 = _pgd_inc_base._k0
+ORDER BY _pgd_inc_base._k0 ASC
 
 -- flush · 1 RTT
 -- [1]

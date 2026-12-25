@@ -16,13 +16,13 @@ Hydrate **200 active Elephant Dormitory stays** across **7 linked tables** witho
 <!-- dorm:bench deep_join_graph -->
 | ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **49.3M** (18.3M + 31.0M) | 0 B | 24 | 8 | 1.21 ms | 11.60 ms |
-| **pgdorm** | **53.6M** (34.6M + 19.0M) | 2.7 KiB | 2 | 3 | 1.42 ms | 6.38 ms |
-| Iceaxe | **64.0M** (44.2M + 19.8M) | 6.4 KiB | 3 | 3 | 1.44 ms | 7.95 ms |
-| Oxyde | **85.9M** (64.4M + 21.4M) | 7.7 KiB | 14 | 6 | 0.91 ms | 10.62 ms |
-| SQLAlchemy 2 | **140.6M** (109.8M + 30.8M) | 17.2 KiB | 5 | 6 | 1.90 ms | 17.57 ms |
-| Django ORM | **145.3M** (120.5M + 24.8M) | 6.8 KiB | 3 | 6 | 1.68 ms | 15.56 ms |
-| SQLModel | **158.6M** (127.4M + 31.2M) | 19.5 KiB | 5 | 6 | 1.96 ms | 18.90 ms |
+| SeaORM (Rust) | **47.1M** (18.1M + 29.0M) | 0 B | 24 | 8 | 0.99 ms | 7.38 ms |
+| **pgdorm** | **53.4M** (34.7M + 18.8M) | 2.7 KiB | 2 | 3 | 1.18 ms | 5.26 ms |
+| Iceaxe | **70.6M** (51.2M + 19.4M) | 6.4 KiB | 3 | 3 | 1.23 ms | 6.63 ms |
+| Oxyde | **86.8M** (66.0M + 20.8M) | 7.7 KiB | 14 | 6 | 0.74 ms | 9.32 ms |
+| SQLAlchemy 2 | **140.5M** (110.1M + 30.5M) | 17.2 KiB | 5 | 6 | 1.52 ms | 14.69 ms |
+| Django ORM | **145.3M** (120.8M + 24.5M) | 6.8 KiB | 3 | 6 | 1.01 ms | 12.37 ms |
+| SQLModel | **156.5M** (126.9M + 29.7M) | 19.3 KiB | 5 | 6 | 1.88 ms | 16.10 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -40,7 +40,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **2 RTTs** · **34.6M** instr · 6.38 ms · [`stay_pgdorm.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.131.0` (pgdorm-wire (Rust)) · **2 RTTs** · **34.7M** instr · 5.26 ms · [`stay_pgdorm.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -99,7 +99,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **24 RTTs** · **18.3M** instr · 11.60 ms · [`scenarios/stay.rs`](../../bench/rust_seaorm/src/scenarios/stay.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **24 RTTs** · **18.1M** instr · 7.38 ms · [`scenarios/stay.rs`](../../bench/rust_seaorm/src/scenarios/stay.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/stay.rs"
 pub async fn load_deep_stay_graph(
@@ -184,7 +184,7 @@ pub async fn load_deep_stay_graph(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **14 RTTs** · **64.4M** instr · 10.62 ms · [`stay_oxyde.py`](../../bench/adapters/stay_oxyde.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **14 RTTs** · **66.0M** instr · 9.32 ms · [`stay_oxyde.py`](../../bench/adapters/stay_oxyde.py)
 
 ```python title="bench/adapters/stay_oxyde.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -255,7 +255,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **3 RTTs** · **44.2M** instr · 7.95 ms · [`stay_iceaxe.py`](../../bench/adapters/stay_iceaxe.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **3 RTTs** · **51.2M** instr · 6.63 ms · [`stay_iceaxe.py`](../../bench/adapters/stay_iceaxe.py)
 
 ```python title="bench/adapters/stay_iceaxe.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -335,7 +335,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **109.8M** instr · 17.57 ms · [`stay_sa.py`](../../bench/adapters/stay_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **110.1M** instr · 14.69 ms · [`stay_sa.py`](../../bench/adapters/stay_sa.py)
 
 ```python title="bench/adapters/stay_sa.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -370,7 +370,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **127.4M** instr · 18.90 ms · [`stay_sqlmodel.py`](../../bench/adapters/stay_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **126.9M** instr · 16.10 ms · [`stay_sqlmodel.py`](../../bench/adapters/stay_sqlmodel.py)
 
 ```python title="bench/adapters/stay_sqlmodel.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -405,7 +405,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **120.5M** instr · 15.56 ms · [`stay_django.py`](../../bench/adapters/stay_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **120.8M** instr · 12.37 ms · [`stay_django.py`](../../bench/adapters/stay_django.py)
 
 ```python title="bench/adapters/stay_django.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:

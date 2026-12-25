@@ -67,7 +67,8 @@ pub(crate) fn walk_expr_children<V: AstVisitor + ?Sized>(
         }
         Expr::InSubquery {
             expr: e, subquery, ..
-        } => {
+        }
+        | Expr::EqAnyArraySubquery { expr: e, subquery } => {
             walk_expr(e, v)?;
             walk_subquery(subquery, v)
         }

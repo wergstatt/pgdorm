@@ -11,19 +11,19 @@ Hydrate **200 confirmed bookings** across **6 relational tables** — joining th
 <!-- dorm:bench nested_m2m_api -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **139.4M** (28.1M + 111.3M) | 757.0 KiB | 11.60 ms | 83 B / 86.3 KiB | 15.58 ms |
-| Iceaxe | **3** | **64.0M** (43.2M + 20.9M) | 1.86 MiB | 1.47 ms | 7.2 KiB / 107.6 KiB | 7.76 ms |
-| Django ORM | **3** | **231.5M** (199.5M + 32.1M) | 2.76 MiB | 1.98 ms | 5.0 KiB / 102.2 KiB | 23.11 ms |
-| SQLAlchemy 2 | **5** | **201.0M** (176.1M + 24.9M) | 4.09 MiB | 1.52 ms | 8.4 KiB / 121.7 KiB | 23.09 ms |
-| SQLModel | **5** | **214.1M** (188.5M + 25.5M) | 4.30 MiB | 1.64 ms | 8.4 KiB / 121.7 KiB | 24.59 ms |
-| Oxyde | **10** | **138.8M** (113.5M + 25.3M) | 3.14 MiB | 1.29 ms | 10.1 KiB / 131.0 KiB | 14.31 ms |
-| SeaORM (Rust) | **24** | **50.1M** (18.2M + 31.9M) | 0 B | 0.93 ms | 25.9 KiB / 101.7 KiB | 11.39 ms |
+| **pgdorm** | **1** | **51.4M** (20.5M + 30.9M) | 762.9 KiB | 1.98 ms | 95 B / 150.6 KiB | 4.72 ms |
+| Iceaxe | **3** | **63.2M** (43.1M + 20.2M) | 1.86 MiB | 1.30 ms | 7.2 KiB / 107.6 KiB | 6.25 ms |
+| Django ORM | **3** | **239.2M** (199.6M + 39.6M) | 2.76 MiB | 1.55 ms | 5.0 KiB / 102.2 KiB | 18.10 ms |
+| SQLAlchemy 2 | **5** | **198.5M** (176.5M + 22.0M) | 4.09 MiB | 0.90 ms | 8.4 KiB / 121.7 KiB | 18.88 ms |
+| SQLModel | **5** | **213.9M** (188.5M + 25.4M) | 4.41 MiB | 1.26 ms | 8.4 KiB / 121.7 KiB | 20.26 ms |
+| Oxyde | **10** | **138.5M** (114.1M + 24.4M) | 3.14 MiB | 1.04 ms | 10.1 KiB / 131.0 KiB | 11.77 ms |
+| SeaORM (Rust) | **24** | **49.6M** (18.1M + 31.5M) | 0 B | 0.74 ms | 25.9 KiB / 101.7 KiB | 8.89 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
-> **Under the hood: Declarative M:N `through=` + `.into(PydanticDTO)` in 1 RTT**
+> **Under the hood: Decorrelated columnar `Select.include(..., through=)` + Rust Pydantic hydration in 1 RTT**
 >
-> Real API endpoints rarely return flat tables — they return nested response DTOs combining N:1 chains, 1:N children, and M:N junction tables (`booking_companion`). `pgdorm` lets you declare the entire projection once with `.include(..., through=...)` and `.into(BookingM2mDetail)`, eliminating manual `model_validate()` loops, junction stitching dicts, and multi-RTT `selectinload()` waterfalls.
+> Real API endpoints rarely return flat tables — they return nested response DTOs combining N:1 chains, 1:N children, and M:N junction tables (`booking_companion`). `pgdorm` compiles `.include(..., through=...)` into a materialized base CTE (`WITH _pgd_inc_base AS MATERIALIZED`) joined against decorrelated single-probe `= ANY (ARRAY (...))` child aggregates using native PostgreSQL binary columnar `array_agg(...)` — scanning each child index once with zero JSONB serialization overhead — and constructs each `BookingM2mDetail` directly in Rust via cached Pydantic v2 `TypeAdapter.validate_python` in **1 RTT**.
 
 ## Contender implementations
 
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **28.1M** instr · 15.58 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.131.0` (pgdorm-wire (Rust)) · **1 RTT** · **20.5M** instr · 4.72 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 class BookingM2mDetail(BaseModel):
@@ -72,7 +72,7 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **24 RTTs** · **18.2M** instr · 11.39 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **24 RTTs** · **18.1M** instr · 8.89 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/pg_native.rs"
 pub async fn load_nested_m2m_bookings(
@@ -156,7 +156,7 @@ pub async fn load_nested_m2m_bookings(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **10 RTTs** · **113.5M** instr · 14.31 ms · [`pg_native_oxyde.py`](../../bench/adapters/pg_native_oxyde.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **10 RTTs** · **114.1M** instr · 11.77 ms · [`pg_native_oxyde.py`](../../bench/adapters/pg_native_oxyde.py)
 
 ```python title="bench/adapters/pg_native_oxyde.py"
 async def load_nested_m2m_bookings(self) -> Sequence[Any]:
@@ -219,7 +219,7 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **3 RTTs** · **43.2M** instr · 7.76 ms · [`pg_native_iceaxe.py`](../../bench/adapters/pg_native_iceaxe.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **3 RTTs** · **43.1M** instr · 6.25 ms · [`pg_native_iceaxe.py`](../../bench/adapters/pg_native_iceaxe.py)
 
 ```python title="bench/adapters/pg_native_iceaxe.py"
 async def load_nested_m2m_bookings(self) -> Sequence[Any]:
@@ -270,7 +270,7 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **176.1M** instr · 23.09 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **176.5M** instr · 18.88 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
 
 ```python title="bench/adapters/pg_native_sa.py"
 async def load_nested_m2m_bookings(self) -> Sequence[Any]:
@@ -308,7 +308,7 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **188.5M** instr · 24.59 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **188.5M** instr · 20.26 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
 
 ```python title="bench/adapters/pg_native_sqlmodel.py"
 async def load_nested_m2m_bookings(self) -> Sequence[Any]:
@@ -359,7 +359,7 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **199.5M** instr · 23.11 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **199.6M** instr · 18.10 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
 
 ```python title="bench/adapters/pg_native_django.py"
 async def load_nested_m2m_bookings(self) -> Sequence[Any]:

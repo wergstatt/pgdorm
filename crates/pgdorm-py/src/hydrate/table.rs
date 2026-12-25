@@ -225,7 +225,7 @@ impl TableHydrationPlan {
         Ok(())
     }
 
-    fn hydrate_with_decoder(
+    pub(super) fn hydrate_with_decoder(
         &self,
         py: Python<'_>,
         xmin_holder: Option<Py<PyAny>>,

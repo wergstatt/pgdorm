@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" role="img" aria-label="One flat join multiplies rows, while Select.include() loads parents and lateral child collections in a single round trip">
-<title>Cartesian join multiplication versus 1-RTT lateral include</title>
-<desc>Comparison of a flat multi-table JOIN that duplicates parent rows against Select.include() using correlated LEFT JOIN LATERAL jsonb_agg subqueries in 1 round trip with zero row duplication.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" role="img" aria-label="One flat join multiplies rows, while Select.include() decorrelates child collections in a single round trip">
+<title>Cartesian join multiplication versus 1-RTT decorrelated include</title>
+<desc>Comparison of a flat multi-table JOIN that duplicates parent rows against Select.include() using a materialized base CTE and decorrelated columnar array_agg LEFT JOINs in 1 round trip with zero row duplication.</desc>
 <style>
 .d-bg{fill:var(--dorm-d-bg,#fffdf8)}.d-panel{fill:var(--dorm-d-panel,#efe9dc)}
 .d-stroke{stroke:var(--dorm-d-line,#ddd4c4);stroke-width:1.5;fill:none}
@@ -33,9 +33,9 @@
 <rect x="40" y="196" width="320" height="16" rx="3" class="d-panel"/><text x="48" y="209" class="d-m" text-anchor="start">HERD-101 · Jumbo · Private suite …</text>
 <rect x="40" y="216" width="320" height="16" rx="3" class="d-pbox"/><text x="48" y="229" class="d-m" text-anchor="start">HERD-101 · Jumbo · Private suite …</text>
 <text x="40" y="254" class="d-s" text-anchor="start">2 guests × 10 charges = 20 duplicated rows</text>
-<rect x="420" y="64" width="300" height="30" rx="15.0" class="d-prim"/><text x="570.0" y="83.5" class="d-tw" text-anchor="middle">1 query · 1 RTT: SELECT booking</text>
+<rect x="420" y="64" width="300" height="30" rx="15.0" class="d-prim"/><text x="570.0" y="83.5" class="d-tw" text-anchor="middle">1 RTT · WITH _pgd_inc_base AS MATERIALIZED</text>
 <path d="M570 94 L570 116" class="d-arrow d-sok" marker-end="url(#split-load-a)"/>
-<rect x="420" y="120" width="300" height="30" rx="15.0" class="d-ok"/><text x="570.0" y="139.5" class="d-tw" text-anchor="middle">LATERAL jsonb_agg(charges)</text>
-<rect x="420" y="160" width="300" height="30" rx="15.0" class="d-ok"/><text x="570.0" y="179.5" class="d-tw" text-anchor="middle">LATERAL jsonb_agg(members)</text>
-<text x="420" y="216" class="d-s" text-anchor="start">Correlated LEFT JOIN LATERAL subqueries keep</text><text x="420" y="234" class="d-s" text-anchor="start">1 row per parent in 1 RTT. Zero duplicates.</text>
+<rect x="420" y="120" width="300" height="30" rx="15.0" class="d-ok"/><text x="570.0" y="139.5" class="d-tw" text-anchor="middle">LEFT JOIN array_agg(charges)</text>
+<rect x="420" y="160" width="300" height="30" rx="15.0" class="d-ok"/><text x="570.0" y="179.5" class="d-tw" text-anchor="middle">LEFT JOIN array_agg(members)</text>
+<text x="420" y="216" class="d-s" text-anchor="start">Decorrelated CTE + = ANY (ARRAY (...)) keeps</text><text x="420" y="234" class="d-s" text-anchor="start">1 row per parent in 1 RTT. Zero duplicates.</text>
 </svg>

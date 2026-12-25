@@ -111,13 +111,17 @@ def _resolve_include_direct(
     joins: tuple[JoinSpec, ...],
     child_table: AnyTable,
     on: Expr[bool] | None,
-) -> tuple[Expr[bool], str | None]:
+) -> tuple[Expr[bool], tuple[tuple[str, str, str, str], ...], str | None]:
     if on is not None:
-        return on, None
+        return on, (), None
     spec = _resolve_include_hop1(source, joins, child_table)
     assert isinstance(spec.predicate, OnJoin)
     corr = pairs_expr(spec.predicate.pairs)
-    return Expr[bool](corr._rust.with_origin("semi_join_correlation")), spec.lint_warning
+    return (
+        Expr[bool](corr._rust.with_origin("semi_join_correlation")),
+        spec.predicate.pairs,
+        spec.lint_warning,
+    )
 
 
 def _resolve_include_through(
@@ -126,7 +130,7 @@ def _resolve_include_through(
     child_table: AnyTable,
     through: type[Table],
     outer_quals: set[str],
-) -> tuple[TableSource, JoinSpec, Expr[bool], str | None]:
+) -> tuple[TableSource, JoinSpec, Expr[bool], tuple[tuple[str, str, str, str], ...], str | None]:
     if getattr(through, "__pg_is_cte__", False) or not hasattr(through, "__pg_table__"):
         raise TypeError("Select.include(..., through=...) expects a pg.Table class")
     bridge_base, bridge_alias = unwrap_table_alias(through)
@@ -151,6 +155,7 @@ def _resolve_include_through(
         TableSource(table=bridge_base, alias=bridge_alias),
         hop2,
         Expr[bool](corr._rust.with_origin("semi_join_correlation")),
+        hop1.predicate.pairs,
         hop1.lint_warning or hop2.lint_warning,
     )
 
@@ -172,18 +177,19 @@ def build_include_spec(
             f"Self Select.include(...) on {child_qual!r} requires Table.alias(...)"
         )
     if opts.through is not None:
-        through_src, through_join, corr, lint_msg = _resolve_include_through(
+        through_src, through_join, corr, corr_pairs, lint_msg = _resolve_include_through(
             src, joins, child_table, opts.through, outer_quals
         )
     else:
         through_src, through_join = None, None
         on_expr = opt_bool_pred(opts.on, context="Select.include(on=...)")
-        corr, lint_msg = _resolve_include_direct(src, joins, child_table, on_expr)
+        corr, corr_pairs, lint_msg = _resolve_include_direct(src, joins, child_table, on_expr)
     return IncludeSpec(
         name=inc_name,
         lat_alias=lat_alias,
         child=TableSource(table=child_base, alias=tbl_alias),
         correlation=corr,
+        correlation_pairs=corr_pairs,
         through=through_src,
         through_join=through_join,
         where=opt_bool_pred(opts.where, context="Select.include(where=...)"),

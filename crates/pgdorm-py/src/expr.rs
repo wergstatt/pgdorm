@@ -214,6 +214,14 @@ impl PyExpr {
     }
 
     #[staticmethod]
+    fn eq_any_array_subquery(expr: &PyExpr, subquery: &PyCompiledQuery) -> PyResult<Self> {
+        Ok(Self::wrap(Expr::EqAnyArraySubquery {
+            expr: Box::new(expr.inner.clone()),
+            subquery: require_select_subquery(subquery, "ANY(ARRAY(...)) requires a SELECT")?,
+        }))
+    }
+
+    #[staticmethod]
     fn scalar_subquery(subquery: &PyCompiledQuery) -> PyResult<Self> {
         Ok(Self::wrap(Expr::ScalarSubquery(require_select_subquery(
             subquery,
@@ -244,32 +252,26 @@ impl PyExpr {
     fn is_null(inner: &PyExpr) -> Self {
         Self::wrap(Expr::IsNull(Box::new(inner.inner.clone())))
     }
-
     #[staticmethod]
     fn is_not_null(inner: &PyExpr) -> Self {
         Self::wrap(Expr::IsNotNull(Box::new(inner.inner.clone())))
     }
-
     #[staticmethod]
     fn not_(inner: &PyExpr) -> Self {
         Self::wrap(Expr::Not(Box::new(inner.inner.clone())))
     }
-
     #[staticmethod]
     fn neg(inner: &PyExpr) -> Self {
         Self::wrap(Expr::UnaryMinus(Box::new(inner.inner.clone())))
     }
-
     #[staticmethod]
     fn star() -> Self {
         Self::wrap(Expr::Star)
     }
-
     #[staticmethod]
     fn null() -> Self {
         Self::wrap(Expr::Null)
     }
-
     #[staticmethod]
     fn tuple_(items: Vec<PyExpr>) -> Self {
         Self::wrap(Expr::Tuple(items.into_iter().map(|e| e.inner).collect()))
@@ -416,16 +418,16 @@ impl PyExpr {
     fn equality_bound_columns(&self, table: &str) -> Vec<String> {
         pgdorm_compiler::refs::expr_equality_bound_columns(&self.inner, table)
     }
+
     #[pyo3(signature = (kind, target=None))]
     fn with_origin(&self, kind: &str, target: Option<String>) -> PyResult<Self> {
+        let err = |msg: String| PyValueError::new_err(msg);
         let origin = match kind {
             "default_filter" | "sti_discriminator" => {
-                let table_key = target.ok_or_else(|| {
-                    PyValueError::new_err(format!("origin {kind:?} requires a target table_key"))
-                })?;
-                let filter_kind = TableFilterKind::from_key(kind).ok_or_else(|| {
-                    PyValueError::new_err(format!("unknown table filter kind: {kind}"))
-                })?;
+                let table_key = target
+                    .ok_or_else(|| err(format!("origin {kind:?} requires a target table_key")))?;
+                let filter_kind = TableFilterKind::from_key(kind)
+                    .ok_or_else(|| err(format!("unknown table filter kind: {kind}")))?;
                 ExprOrigin::TableFilter {
                     table_key,
                     kind: filter_kind,
@@ -435,11 +437,7 @@ impl PyExpr {
             "semi_join_correlation" => ExprOrigin::SemiJoinCorrelation,
             "optimistic_lock" => ExprOrigin::OptimisticLock,
             "shortcut_pk_match" => ExprOrigin::ShortcutPkMatch,
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown expression origin: {other}"
-                )))
-            }
+            other => return Err(err(format!("unknown expression origin: {other}"))),
         };
         Ok(Self::wrap(Expr::Annotated {
             expr: Box::new(self.inner.clone()),

@@ -45,7 +45,7 @@ ENDPOINT_TABLES: tuple[pgd.AnyTable, ...] = (
 LeadGuest = Guest.alias("lead")
 
 # One constant 1-RTT graph combining 1:1 joins with 1:N (`Payment`) and M:N (`Guest` via
-# `BookingGuest`) `.include(...)` lateral collections without parent row multiplication.
+# `BookingGuest`) `.include(...)` decorrelated collections without parent row multiplication.
 BOOKING_QUERY = (
     pgd.select(Booking)
     .join(Dormitory)

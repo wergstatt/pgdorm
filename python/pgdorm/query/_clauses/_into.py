@@ -139,11 +139,13 @@ def resolve_nested_into(
 ]:
     root, joined = _bind_join_sources(source, joins)
     narrowed: dict[str, tuple[str, ...]] = {}
+    columnar_map: dict[str, bool] = {}
     state = _IntoWalkState(
         root=root,
         joined=joined,
         includes=includes,
         narrowed_includes=narrowed,
+        columnar_includes=columnar_map,
         leaf_cols=[],
         leaf_pg_types=[],
         field_getter=field_getter,
@@ -151,7 +153,13 @@ def resolve_nested_into(
     plan = _build_node(model, fields, root, state, nullable=False, parent_nullable=False)
     carrier: type[object] = type(f"_NestedInto_{model.__name__}", (), {"__pg_nested_plan__": plan})
     updated_includes = tuple(
-        replace(inc, projected_cols=narrowed[inc.lat_alias]) if inc.lat_alias in narrowed else inc
+        replace(
+            inc,
+            projected_cols=narrowed[inc.lat_alias],
+            columnar=columnar_map.get(inc.lat_alias, False),
+        )
+        if inc.lat_alias in narrowed
+        else inc
         for inc in includes
     )
     return tuple(state.leaf_cols), tuple(state.leaf_pg_types), carrier, updated_includes
@@ -204,6 +212,27 @@ def _check_projected_into_parity(
         )
 
 
+def _bind_projected_scalar(
+    model: type[object],
+    fname: str,
+    ann: object,
+    coll: tuple[type[object], bool, bool] | None,
+    hit: tuple[int, ColBase | None],
+    includes: tuple[IncludeSpec, ...],
+) -> _PlanField:
+    if coll is not None and any(
+        fname in (inc.name, inc.child.table.__pg_table__) for inc in includes
+    ):
+        raise QueryBuildError(
+            f"Row model {model.__name__} field {fname!r} collides between "
+            ".columns(...) and .include(...)"
+        )
+    col_idx, col_desc = hit
+    post = resolve_field_post(col_desc, ann, label=f"{model.__name__}.{fname}")
+    leaf: _PlanLeaf = (col_idx, *post) if post is not None else col_idx
+    return (fname, leaf)
+
+
 def resolve_projected_into(
     model: type[object],
     fields: tuple[str, ...],
@@ -211,7 +240,7 @@ def resolve_projected_into(
     includes: tuple[IncludeSpec, ...],
     projected_items: Sequence[tuple[str | None, ColBase | None]],
     field_getter: typing.Callable[[type[object]], tuple[str, ...]],
-) -> tuple[tuple[tuple[str, str], ...], type[object], tuple[IncludeSpec, ...]]:
+) -> tuple[tuple[tuple[str, str, str], ...], type[object], tuple[IncludeSpec, ...]]:
     proj_map = _index_projected_items(projected_items)
     base_count = len(projected_items)
     root = _BoundSource(
@@ -221,11 +250,13 @@ def resolve_projected_into(
         nullable=False,
     )
     narrowed: dict[str, tuple[str, ...]] = {}
+    columnar_map: dict[str, bool] = {}
     state = _IntoWalkState(
         root=root,
         joined=(),
         includes=includes,
         narrowed_includes=narrowed,
+        columnar_includes=columnar_map,
         leaf_cols=[(None, "")] * base_count,
         leaf_pg_types=[None] * base_count,
         field_getter=field_getter,
@@ -247,18 +278,8 @@ def resolve_projected_into(
             used_includes.add(lat_alias)
             plan_fields.append(field_spec)
         elif (hit := proj_map.get(fname)) is not None:
-            if coll is not None and any(
-                fname in (inc.name, inc.child.table.__pg_table__) for inc in includes
-            ):
-                raise QueryBuildError(
-                    f"Row model {model.__name__} field {fname!r} collides between "
-                    ".columns(...) and .include(...)"
-                )
-            col_idx, col_desc = hit
             used_projected.add(fname)
-            post = resolve_field_post(col_desc, ann, label=f"{model.__name__}.{fname}")
-            leaf: _PlanLeaf = (col_idx, *post) if post is not None else col_idx
-            plan_fields.append((fname, leaf))
+            plan_fields.append(_bind_projected_scalar(model, fname, ann, coll, hit, includes))
         else:
             extra_dto_fields.append(fname)
     _check_projected_into_parity(
@@ -280,10 +301,20 @@ def resolve_projected_into(
     )
     carrier: type[object] = type(f"_NestedInto_{model.__name__}", (), {"__pg_nested_plan__": plan})
     appended_cols = tuple(
-        (qual, cname) for qual, cname in state.leaf_cols[base_count:] if qual is not None
+        (qual, cname, pg_ty or "jsonb")
+        for (qual, cname), pg_ty in zip(
+            state.leaf_cols[base_count:], state.leaf_pg_types[base_count:], strict=True
+        )
+        if qual is not None
     )
     updated_includes = tuple(
-        replace(inc, projected_cols=narrowed[inc.lat_alias]) if inc.lat_alias in narrowed else inc
+        replace(
+            inc,
+            projected_cols=narrowed[inc.lat_alias],
+            columnar=columnar_map.get(inc.lat_alias, False),
+        )
+        if inc.lat_alias in narrowed
+        else inc
         for inc in includes
     )
     return appended_cols, carrier, updated_includes

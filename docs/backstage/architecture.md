@@ -128,9 +128,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `runtime._primitives` | 10 | `query`, `query._internal`, `model`, `_pgdorm` | 4 | 0.50 |
 | `query` | 1 | `query._compile`, `query._ast`, `query._clauses`, `model` | 12 | 0.25 |
 | `query._internal` | 1 | `query._compile`, `query._ast`, `query._clauses` | 4 | 0.43 |
-| `query._compile` | 11 | `query._ast`, `query._clauses`, `model`, `enums`, `_pgdorm` | 2 | 0.71 |
+| `query._compile` | 13 | `query._ast`, `query._clauses`, `model`, `enums`, `_pgdorm` | 2 | 0.71 |
 | `query._ast` | 10 | `query._clauses`, `model`, `enums`, `_pgdorm` | 3 | 0.57 |
-| `query._clauses` | 17 | `model`, `enums`, `_pgdorm` | 4 | 0.43 |
+| `query._clauses` | 18 | `model`, `enums`, `_pgdorm` | 4 | 0.43 |
 | `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr`, `enums` | 16 | 0.24 |
 | `model._schema` | 14 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `model._rules` | 9 | `model._fields`, `model._expr`, `enums`, `_pgdorm` | 2 | 0.67 |
@@ -138,7 +138,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model._expr` | 18 | `enums`, `_pgdorm` | 4 | 0.33 |
 | `enums` | 1 | — | 19 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (107), `pgdorm.model` (97), `pgdorm.enums` (92), `pgdorm.query` (54), `pgdorm.migrate._catalog` (52).
+**Most imported from other packages:** `pgdorm._pgdorm` (109), `pgdorm.model` (99), `pgdorm.enums` (93), `pgdorm.query` (54), `pgdorm.migrate._catalog` (52).
 
 **Widest importers:** `pgdorm.migrate._catalog` (15), `pgdorm.model._expr` (14), `pgdorm.query._clauses` (14), `pgdorm.runtime._exec._scoped` (14), `pgdorm.migrate._plan` (13).
 <!-- /dorm:arch -->

@@ -12,12 +12,12 @@
 <pattern id="bench-workflow-checkin-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#61564c)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-workflow-checkin-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.62"/></pattern>
 <clipPath id="bench-workflow-checkin-clip-0"><rect x="166" y="72" width="113.2" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-1"><rect x="166" y="102" width="401.4" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-2"><rect x="166" y="132" width="404.3" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-3"><rect x="166" y="162" width="416.7" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-4"><rect x="166" y="192" width="429.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-5"><rect x="166" y="222" width="435.8" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-6"><rect x="166" y="252" width="497.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-1"><rect x="166" y="102" width="371.6" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-2"><rect x="166" y="132" width="396.6" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-3"><rect x="166" y="162" width="413.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-4"><rect x="166" y="192" width="425.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-5"><rect x="166" y="222" width="434.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-6"><rect x="166" y="252" width="466.7" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="334" class="b-bg"/>
 <text x="20" y="28" class="b-h">16. Check-In &amp; Billing Workflow</text>
@@ -41,95 +41,95 @@
 <line x1="732.0" y1="68.0" x2="732.0" y2="276.0" class="b-grid"/>
 <text x="732.0" y="290.0" text-anchor="end" class="b-axis">500</text>
 <g class="b-row">
-<title>pgdorm: 100 (3.30 ms — Client 0.69 ms + PG 0.61 ms (18%) + Net 2.00 ms (61%, 2 RTT))</title>
+<title>pgdorm: 100 (3.21 ms — Client 0.55 ms + PG 0.66 ms (21%) + Net 2.00 ms (62%, 2 RTT))</title>
 <text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-0)">
-<rect x="166.0" y="72" width="23.8" height="18" class="b-fast"/>
-<line x1="189.8" y1="72" x2="189.8" y2="90" class="b-div"/>
-<rect x="189.8" y="72" width="20.8" height="18" fill="url(#bench-workflow-checkin-hatch-fast)"/>
-<line x1="210.6" y1="72" x2="210.6" y2="90" class="b-div"/>
-<rect x="210.6" y="72" width="68.6" height="18" fill="url(#bench-workflow-checkin-dots-fast)"/>
+<rect x="166.0" y="72" width="19.4" height="18" class="b-fast"/>
+<line x1="185.4" y1="72" x2="185.4" y2="90" class="b-div"/>
+<rect x="185.4" y="72" width="23.2" height="18" fill="url(#bench-workflow-checkin-hatch-fast)"/>
+<line x1="208.6" y1="72" x2="208.6" y2="90" class="b-div"/>
+<rect x="208.6" y="72" width="70.6" height="18" fill="url(#bench-workflow-checkin-dots-fast)"/>
 </g>
-<text x="244.9" y="84.5" text-anchor="middle" class="b-pgpct">61%</text>
+<text x="243.9" y="84.5" text-anchor="middle" class="b-pgpct">62%</text>
 </g>
 <g class="b-row">
-<title>Django ORM: 355 (11.7 ms — Client 2.49 ms + PG 0.21 ms (2%) + Net 9.00 ms (77%, 9 RTT))</title>
-<text x="156" y="115.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<title>Iceaxe: 328 (10.5 ms — Client 1.28 ms + PG 0.25 ms (2%) + Net 9.00 ms (85%, 9 RTT))</title>
+<text x="156" y="115.0" text-anchor="end" class="b-lbl">Iceaxe</text>
 <rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-1)">
-<rect x="166.0" y="102" width="85.6" height="18" class="b-peer"/>
-<line x1="251.6" y1="102" x2="251.6" y2="120" class="b-div"/>
-<rect x="251.6" y="102" width="7.1" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="258.7" y1="102" x2="258.7" y2="120" class="b-div"/>
-<rect x="258.7" y="102" width="308.7" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="102" width="45.2" height="18" class="b-peer"/>
+<line x1="211.2" y1="102" x2="211.2" y2="120" class="b-div"/>
+<rect x="211.2" y="102" width="8.9" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="220.1" y1="102" x2="220.1" y2="120" class="b-div"/>
+<rect x="220.1" y="102" width="317.5" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
-<text x="413.0" y="114.5" text-anchor="middle" class="b-pgpct">77%</text>
+<text x="378.9" y="114.5" text-anchor="middle" class="b-pgpct">85%</text>
 </g>
 <g class="b-row">
-<title>SeaORM (Rust): 357 (11.8 ms — Client 0.54 ms + PG 0.24 ms (2%) + Net 11.0 ms (93%, 11 RTT))</title>
-<text x="156" y="145.0" text-anchor="end" class="b-lbl">SeaORM (Rust)</text>
+<title>Django ORM: 350 (11.2 ms — Client 2.07 ms + PG 0.17 ms (2%) + Net 9.00 ms (80%, 9 RTT))</title>
+<text x="156" y="145.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-2)">
-<rect x="166.0" y="132" width="18.6" height="18" class="b-peer"/>
-<line x1="184.6" y1="132" x2="184.6" y2="150" class="b-div"/>
-<rect x="184.6" y="132" width="8.4" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="193.0" y1="132" x2="193.0" y2="150" class="b-div"/>
-<rect x="193.0" y="132" width="377.3" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="132" width="73.2" height="18" class="b-peer"/>
+<line x1="239.2" y1="132" x2="239.2" y2="150" class="b-div"/>
+<rect x="239.2" y="132" width="6.0" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="245.2" y1="132" x2="245.2" y2="150" class="b-div"/>
+<rect x="245.2" y="132" width="317.5" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
-<text x="381.7" y="144.5" text-anchor="middle" class="b-pgpct">93%</text>
+<text x="403.9" y="144.5" text-anchor="middle" class="b-pgpct">80%</text>
 </g>
 <g class="b-row">
-<title>Iceaxe: 368 (12.1 ms — Client 2.85 ms + PG 0.30 ms (2%) + Net 9.00 ms (74%, 9 RTT))</title>
-<text x="156" y="175.0" text-anchor="end" class="b-lbl">Iceaxe</text>
+<title>SeaORM (Rust): 365 (11.7 ms — Client 0.51 ms + PG 0.22 ms (2%) + Net 11.0 ms (94%, 11 RTT))</title>
+<text x="156" y="175.0" text-anchor="end" class="b-lbl">SeaORM (Rust)</text>
 <rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-3)">
-<rect x="166.0" y="162" width="97.8" height="18" class="b-peer"/>
-<line x1="263.8" y1="162" x2="263.8" y2="180" class="b-div"/>
-<rect x="263.8" y="162" width="10.2" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="274.0" y1="162" x2="274.0" y2="180" class="b-div"/>
-<rect x="274.0" y="162" width="308.7" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="162" width="17.9" height="18" class="b-peer"/>
+<line x1="183.9" y1="162" x2="183.9" y2="180" class="b-div"/>
+<rect x="183.9" y="162" width="7.6" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="191.5" y1="162" x2="191.5" y2="180" class="b-div"/>
+<rect x="191.5" y="162" width="388.0" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
-<text x="428.3" y="174.5" text-anchor="middle" class="b-pgpct">74%</text>
+<text x="385.5" y="174.5" text-anchor="middle" class="b-pgpct">94%</text>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 380 (12.5 ms — Client 3.23 ms + PG 0.29 ms (2%) + Net 9.00 ms (72%, 9 RTT))</title>
+<title>SQLAlchemy 2: 376 (12.1 ms — Client 2.80 ms + PG 0.26 ms (2%) + Net 9.00 ms (75%, 9 RTT))</title>
 <text x="156" y="205.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-4)">
-<rect x="166.0" y="192" width="110.8" height="18" class="b-peer"/>
-<line x1="276.8" y1="192" x2="276.8" y2="210" class="b-div"/>
-<rect x="276.8" y="192" width="10.1" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="286.9" y1="192" x2="286.9" y2="210" class="b-div"/>
-<rect x="286.9" y="192" width="308.7" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="192" width="98.7" height="18" class="b-peer"/>
+<line x1="264.7" y1="192" x2="264.7" y2="210" class="b-div"/>
+<rect x="264.7" y="192" width="9.2" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="273.8" y1="192" x2="273.8" y2="210" class="b-div"/>
+<rect x="273.8" y="192" width="317.5" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
-<text x="441.2" y="204.5" text-anchor="middle" class="b-pgpct">72%</text>
+<text x="432.6" y="204.5" text-anchor="middle" class="b-pgpct">75%</text>
 </g>
 <g class="b-row">
-<title>SQLModel: 385 (12.7 ms — Client 3.39 ms + PG 0.31 ms (2%) + Net 9.00 ms (71%, 9 RTT))</title>
+<title>SQLModel: 384 (12.3 ms — Client 3.03 ms + PG 0.28 ms (2%) + Net 9.00 ms (73%, 9 RTT))</title>
 <text x="156" y="235.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-5)">
-<rect x="166.0" y="222" width="116.3" height="18" class="b-peer"/>
-<line x1="282.3" y1="222" x2="282.3" y2="240" class="b-div"/>
-<rect x="282.3" y="222" width="10.7" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="293.0" y1="222" x2="293.0" y2="240" class="b-div"/>
-<rect x="293.0" y="222" width="308.7" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="222" width="106.7" height="18" class="b-peer"/>
+<line x1="272.7" y1="222" x2="272.7" y2="240" class="b-div"/>
+<rect x="272.7" y="222" width="9.9" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="282.7" y1="222" x2="282.7" y2="240" class="b-div"/>
+<rect x="282.7" y="222" width="317.5" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
-<text x="447.4" y="234.5" text-anchor="middle" class="b-pgpct">71%</text>
+<text x="441.4" y="234.5" text-anchor="middle" class="b-pgpct">73%</text>
 </g>
 <g class="b-row">
-<title>Oxyde: 440 (14.5 ms — Client 2.22 ms + PG 0.29 ms (2%) + Net 12.0 ms (83%, 12 RTT))</title>
+<title>Oxyde: 412 (13.2 ms — Client 2.00 ms + PG 0.23 ms (2%) + Net 11.0 ms (83%, 11 RTT))</title>
 <text x="156" y="265.0" text-anchor="end" class="b-lbl">Oxyde</text>
 <rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-6)">
-<rect x="166.0" y="252" width="76.2" height="18" class="b-peer"/>
-<line x1="242.2" y1="252" x2="242.2" y2="270" class="b-div"/>
-<rect x="242.2" y="252" width="10.1" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="252.2" y1="252" x2="252.2" y2="270" class="b-div"/>
-<rect x="252.2" y="252" width="411.6" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="252" width="70.7" height="18" class="b-peer"/>
+<line x1="236.7" y1="252" x2="236.7" y2="270" class="b-div"/>
+<rect x="236.7" y="252" width="8.0" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="244.7" y1="252" x2="244.7" y2="270" class="b-div"/>
+<rect x="244.7" y="252" width="388.0" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
-<text x="458.0" y="264.5" text-anchor="middle" class="b-pgpct">83%</text>
+<text x="438.7" y="264.5" text-anchor="middle" class="b-pgpct">83%</text>
 </g>
 <text x="20" y="324" class="b-s">Dashed blue line = 100 (pgdorm baseline) · % inside hatched / dotted segments = PG Server / Network share · lower is better</text>
 </svg>

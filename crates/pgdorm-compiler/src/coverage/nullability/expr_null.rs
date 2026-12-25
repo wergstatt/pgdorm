@@ -61,7 +61,7 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
                 || whens.iter().any(|(_, res)| expr_can_be_null(res, env))
         }
 
-        Expr::InSubquery { .. } | Expr::ScalarSubquery(_) => true,
+        Expr::InSubquery { .. } | Expr::EqAnyArraySubquery { .. } | Expr::ScalarSubquery(_) => true,
 
         Expr::AtTimeZone { expr, tz } => expr_can_be_null(expr, env) || expr_can_be_null(tz, env),
 

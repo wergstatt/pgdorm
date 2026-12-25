@@ -23,7 +23,7 @@ Hiding multi-table loading behind `selectinload()` / `joinedload()` metadata on 
 
 - **Multi-hop `JOIN ... USING` & `via=`**: `Booking -> Guest`, `Booking -> Dormitory -> Region`, and `Booking -> RoomAssignment -> Room` are written right in the `Select` pipeline (`JoinLintError` catches ambiguous FKs at build time).
 - **NULL-safe `LEFT JOIN` sub-DTOs**: `room: RoomCard | None` and `region: RegionCard | None` automatically become `None` when the outer-joined side has no matching row.
-- **Single-RTT 1:N & M:N collections (`Select.include(...)`)**: Attach 1:N child lists (`.include(Payment, alias="payments")`) and M:N collections (`.include(Guest, through=BookingGuest, alias="companions")`) via lateral positional `jsonb_agg(jsonb_build_array(...))` — zero Cartesian row multiplication, hydrated directly into nested `@dataclass` or `pydantic.BaseModel` DTOs in **1 RTT**.
+- **Single-RTT 1:N & M:N collections (`Select.include(...)`)**: Attach 1:N child lists (`.include(Payment, alias="payments")`) and M:N collections (`.include(Guest, through=BookingGuest, alias="companions")`) via decorrelated materialized CTEs, single-probe `= ANY (ARRAY (...))` joins, and native binary columnar `array_agg(...)` — zero Cartesian row multiplication, hydrated directly into nested `@dataclass` or `pydantic.BaseModel` DTOs in **1 RTT**.
 - **Embedded `pgd.Table` & `pgd.TypeTable` fields**: You can also embed full `pgd.Table` (regular, STI polymorphic, or repeated `Table.alias(...)`) and `pgd.TypeTable` fields directly inside `@dataclass`, `NamedTuple`, or `pydantic.BaseModel` DTOs at any depth — Rust hydrates each table slice via `TableHydrationPlan` in the same 1 RTT while omitting unused bridge tables from `SELECT` (see [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md)).
 - **Rust-side `__slots__` hydration**: `ConciergeStayCard` and all nested cards are `frozen=True, slots=True` dataclasses with zero `__dict__` overhead, hydrated in **1 RTT**.
 
@@ -73,7 +73,7 @@ async def nested_into_multi_hop_board(pool: pgd.Pool) -> None:
 >
 > Joining `Booking -> Charge` (3 rows) **and** `Booking -> Payment` (2 rows) in the same `SELECT` multiplies them into `3 × 2 = 6` rows for a single booking! At 50 charges and 20 payments, one booking explodes into 1,000 duplicate wire rows.
 
-Instead, `Select.include()` aggregates each independent child collection (`Charge` and `Payment`) inside its own correlated `CROSS JOIN LATERAL` subquery in **1 RTT** — constant SQL shape, zero Cartesian duplication. And when an API endpoint only needs JSON, `pool.json()` serializes directly inside PostgreSQL in **1 RTT**:
+Instead, `Select.include()` decorrelates each independent child collection (`Charge` and `Payment`) into its own grouped `LEFT JOIN` over a materialized parent CTE (`WHERE fk = ANY (ARRAY (...)) GROUP BY fk`) with native binary columnar `array_agg(...)` in **1 RTT** — constant SQL shape, single index probe per child table, zero Cartesian duplication. And when an API endpoint only needs JSON, `pool.json()` serializes directly inside PostgreSQL in **1 RTT**:
 
 <!-- dorm:code nested_hydration_and_graphs#include_vs_cartesian_trap -->
 ```python title="examples/nested_hydration_and_graphs.py · include_vs_cartesian_trap" hl_lines="11 26 36"
@@ -89,7 +89,7 @@ async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
     print(f"naive multi-1:N JOIN rows={len(naive_rows)} (3 charges x 2 payments Cartesian trap)")
     # => naive multi-1:N JOIN rows=6 (3 charges x 2 payments Cartesian trap)
 
-    # 2. Select.include() aggregates sibling 1:N children in correlated LATERAL subqueries in 1 RTT.
+    # 2. Select.include() decorrelates sibling 1:N children via CTE + columnar array_agg in 1 RTT.
     async with pool.trace() as tr:
         folios = await pool.all(
             pgd.select(Booking)
@@ -120,12 +120,12 @@ async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
 
 ## 3. Single-RTT 1:N & M:N collections with `Select.include(...)`
 
-When you want **1:1 joins plus 1:N and M:N child collections in a single round trip** — hydrated directly into a nested `pydantic.BaseModel` or `@dataclass` response — use `Select.include(...)`. `pgdorm` auto-resolves the child FK (and M:N `through=` bridge table), compiles each collection into an isolated `CROSS JOIN LATERAL` `coalesce(jsonb_agg(jsonb_build_array(...)), jsonb_build_array())` subquery so sibling lists never multiply parent rows, and hydrates every child element (including STI polymorphic subclasses and `secret=True` redaction) in Rust:
+When you want **1:1 joins plus 1:N and M:N child collections in a single round trip** — hydrated directly into a nested `pydantic.BaseModel` or `@dataclass` response — use `Select.include(...)`. `pgdorm` auto-resolves the child FK (and M:N `through=` bridge table), decorrelates each collection via `WITH _pgd_inc_base AS MATERIALIZED` + `LEFT JOIN (... WHERE fk = ANY (ARRAY (...)) GROUP BY fk)` with native binary columnar `array_agg(...)` (falling back to positional `jsonb_agg(...)` for array/custom columns and `LATERAL` for bounded `limit=` includes) so sibling lists never multiply parent rows, and hydrates every child element (including STI polymorphic subclasses and `secret=True` redaction) directly from binary wire buffers in Rust:
 
 <!-- dorm:code cookbook_fastapi_nested_endpoints#BOOKING_QUERY -->
 ```python title="examples/cookbook_fastapi_nested_endpoints.py · BOOKING_QUERY"
 # One constant 1-RTT graph combining 1:1 joins with 1:N (`Payment`) and M:N (`Guest` via
-# `BookingGuest`) `.include(...)` lateral collections without parent row multiplication.
+# `BookingGuest`) `.include(...)` decorrelated collections without parent row multiplication.
 BOOKING_QUERY = (
     pgd.select(Booking)
     .join(Dormitory)
@@ -160,7 +160,7 @@ class BookingDetail(BaseModel):
 Pass `BOOKING_QUERY.into(BookingDetail)` to `pool.all(...)` for **1-RTT** nested Pydantic hydration (or swap `BookingDetail` for a `@dataclass(frozen=True, slots=True)` when you don't need Pydantic validation — see [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md) and [Chapter 9 · The Endless Guest List](09_keyset_pagination_plans.md)).
 
 - **Use `Select.include(...)` + `.into(BaseModel | dataclass)`** when you want a complete nested graph in **1 RTT** with zero Cartesian blowup.
-- **Use `pool.pipeline()`** with `= ANY($1)` when a parent owns very wide or high-cardinality child tables and you want separate flat binary-wire streams without JSONB aggregation.
+- **Use `pool.pipeline()`** with `= ANY($1)` when you want independent query plans or separate streaming result sets for very wide or high-cardinality child tables.
 
 ---
 
@@ -191,19 +191,31 @@ WHERE booking.reference_code = $1;
 -- → 6 rows
 
 -- ── round trip 3 ──
-SELECT booking.booking_id, booking.reference_code, _inc_charges.items, _inc_payments.items
-FROM desk.booking
-CROSS JOIN LATERAL (
-  SELECT coalesce(jsonb_agg(jsonb_build_array(charge.charge_id, cast(charge.amount AS TEXT)) ORDER BY charge.charge_id ASC), jsonb_build_array()) AS items
+WITH _pgd_inc_base AS MATERIALIZED (
+  SELECT booking_id AS _c0, reference_code AS _c1
+  FROM desk.booking
+)
+SELECT _pgd_inc_base._c0, _pgd_inc_base._c1, _inc_charges._a0, _inc_charges._a1, _inc_payments._a0, _inc_payments._a1
+FROM _pgd_inc_base
+LEFT JOIN (
+  SELECT charge.booking_id AS _k0, array_agg(charge.charge_id ORDER BY charge.charge_id ASC) AS _a0, array_agg(charge.amount ORDER BY charge.charge_id ASC) AS _a1
   FROM desk.charge AS charge
-  WHERE charge.booking_id = booking.booking_id
-) AS _inc_charges
-CROSS JOIN LATERAL (
-  SELECT coalesce(jsonb_agg(jsonb_build_array(payment.payment_id, cast(payment.amount AS TEXT)) ORDER BY payment.payment_id ASC), jsonb_build_array()) AS items
+  WHERE charge.booking_id = ANY (ARRAY (
+    SELECT _pgd_inc_base._c0
+    FROM _pgd_inc_base
+  ))
+  GROUP BY charge.booking_id
+) AS _inc_charges ON _inc_charges._k0 = _pgd_inc_base._c0
+LEFT JOIN (
+  SELECT payment.booking_id AS _k0, array_agg(payment.payment_id ORDER BY payment.payment_id ASC) AS _a0, array_agg(payment.amount ORDER BY payment.payment_id ASC) AS _a1
   FROM desk.payment AS payment
-  WHERE payment.booking_id = booking.booking_id
-) AS _inc_payments
-ORDER BY booking.reference_code ASC;
+  WHERE payment.booking_id = ANY (ARRAY (
+    SELECT _pgd_inc_base._c0
+    FROM _pgd_inc_base
+  ))
+  GROUP BY payment.booking_id
+) AS _inc_payments ON _inc_payments._k0 = _pgd_inc_base._c0
+ORDER BY _pgd_inc_base._c1 ASC;
 -- → 2 rows
 
 -- ── round trip 4 ──
@@ -221,7 +233,7 @@ ORDER BY reference_code ASC;
 >
 > - [x] Hydrated a 6-table `JOIN` + `LEFT JOIN` chain into nested `__slots__` dataclasses via `Select.into(ConciergeStayCard)` in **1 RTT**
 > - [x] Handled missing `LEFT JOIN` rows cleanly as `RoomCard | None`
-> - [x] Demonstrated the `3 × 2 = 6` multi-1:N Cartesian trap and eliminated it with 1-RTT lateral `Select.include(...)` into nested `BaseModel` / `@dataclass` DTOs
+> - [x] Demonstrated the `3 × 2 = 6` multi-1:N Cartesian trap and eliminated it with 1-RTT decorrelated columnar `Select.include(...)` into nested `BaseModel` / `@dataclass` DTOs
 > - [x] Streamed a pre-serialized JSON array directly from PostgreSQL with `pool.json()` in **1 RTT**
 
 <!-- dorm:dives -->

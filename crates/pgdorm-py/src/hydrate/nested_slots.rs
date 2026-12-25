@@ -7,37 +7,38 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use crate::convert::ReloadableModuleCache;
 use crate::decode_py::decode_row_col_to_py;
+use crate::hydrate::columnar::{
+    hydrate_dto_columnar, hydrate_table_columnar, hydrate_type_table_columnar,
+};
 use crate::hydrate::json_coerce::{coerce_json_cell, JsonColKind};
 use crate::hydrate::table::{get_or_build_plan, TableHydrationPlan};
 use crate::hydrate::{ColPostProcess, RowHydrateCtx};
 
-static TUPLE_VALIDATOR_HELPER: ReloadableModuleCache<Py<PyAny>> = ReloadableModuleCache::new();
+static DICT_VALIDATOR_HELPER: ReloadableModuleCache<Py<PyAny>> = ReloadableModuleCache::new();
 
-fn tuple_validator_helper(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    TUPLE_VALIDATOR_HELPER.get_or_refresh(
+fn dict_validator_helper(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    DICT_VALIDATOR_HELPER.get_or_refresh(
         py,
         "pgdorm.query._clauses._into_targets",
         |py| py.import("pgdorm.query._clauses._into_targets"),
-        |m| Ok(m.getattr("compile_pydantic_tuple_validator")?.unbind()),
+        |m| Ok(m.getattr("compile_pydantic_dict_validator")?.unbind()),
         |v| v.clone_ref(py),
     )
 }
 
-pub(super) fn pydantic_tuple_validate_fn(
+pub(super) fn pydantic_dict_validate_fn(
     py: Python<'_>,
     cls: &Bound<'_, PyAny>,
-    field_names: &[Py<PyString>],
 ) -> PyResult<Option<Py<PyAny>>> {
     if !cls.hasattr("model_validate")? || !cls.hasattr("model_fields")? {
         return Ok(None);
     }
-    let helper = tuple_validator_helper(py)?;
-    let order = PyTuple::new(py, field_names.iter().map(|s| s.bind(py)))?;
-    let validator = helper.bind(py).call1((cls, order))?;
-    if validator.is_none() {
-        return Ok(None);
+    let helper = dict_validator_helper(py)?;
+    let validator = helper.bind(py).call1((cls,))?;
+    if !validator.is_none() {
+        return Ok(Some(validator.unbind()));
     }
-    Ok(Some(validator.getattr("validate_python")?.unbind()))
+    Ok(cls.getattr("model_validate").ok().map(Bound::unbind))
 }
 
 pub(super) struct DtoCollectionField {
@@ -48,8 +49,7 @@ pub(super) struct DtoCollectionField {
 
 pub(super) struct DtoCollectionSpec {
     pub(super) cls: Py<PyAny>,
-    pub(super) tuple_validate: Option<Py<PyAny>>,
-    pub(super) model_validate: Option<Py<PyAny>>,
+    pub(super) dict_validate: Option<Py<PyAny>>,
     pub(super) kw_only: bool,
     pub(super) fields: Vec<DtoCollectionField>,
     pub(super) as_tuple: bool,
@@ -81,12 +81,24 @@ pub(super) enum NestedFieldKind {
         as_tuple: bool,
         col_idx: usize,
     },
+    TableCollectionColumnar {
+        plan: Py<TableHydrationPlan>,
+        col_offset: usize,
+        col_count: usize,
+        as_tuple: bool,
+    },
     TypeTableCollection {
         cls: Py<PyAny>,
         as_tuple: bool,
         col_idx: usize,
     },
+    TypeTableCollectionColumnar {
+        cls: Py<PyAny>,
+        col_offset: usize,
+        as_tuple: bool,
+    },
     DtoCollection(DtoCollectionSpec),
+    DtoCollectionColumnar(DtoCollectionSpec),
     Child(NestedNode),
 }
 
@@ -97,8 +109,7 @@ pub(super) struct NestedField {
 
 pub(super) struct NestedNode {
     pub(super) cls: Py<PyAny>,
-    pub(super) tuple_validate: Option<Py<PyAny>>,
-    pub(super) model_validate: Option<Py<PyAny>>,
+    pub(super) dict_validate: Option<Py<PyAny>>,
     pub(super) nullable: bool,
     pub(super) kw_only: bool,
     pub(super) leaf_start: usize,
@@ -158,9 +169,26 @@ pub(super) fn parse_collection_field(
     let elem_cls = tup.get_item(2)?;
     let as_tuple: bool = tup.get_item(3)?.extract()?;
     let spec_item = tup.get_item(4)?;
-    if tag == "table" {
+    if tag == "table" || tag == "table_col" {
         let is_type_table = elem_cls.hasattr("__pg_is_type_table__")?
             && elem_cls.getattr("__pg_is_type_table__")?.is_truthy()?;
+        if tag == "table_col" {
+            if is_type_table {
+                return Ok(NestedFieldKind::TypeTableCollectionColumnar {
+                    cls: elem_cls.unbind(),
+                    col_offset: col_idx,
+                    as_tuple,
+                });
+            }
+            let col_count: usize = spec_item.extract()?;
+            let plan = get_or_build_plan(py, &elem_cls)?.unbind();
+            return Ok(NestedFieldKind::TableCollectionColumnar {
+                plan,
+                col_offset: col_idx,
+                col_count,
+                as_tuple,
+            });
+        }
         if is_type_table {
             return Ok(NestedFieldKind::TypeTableCollection {
                 cls: elem_cls.unbind(),
@@ -186,7 +214,6 @@ pub(super) fn parse_collection_field(
     let raw_fields = dto_spec.get_item(1)?;
     let fields_tup = raw_fields.cast::<PyTuple>()?;
     let mut fields = Vec::with_capacity(fields_tup.len());
-    let mut field_names = Vec::with_capacity(fields_tup.len());
     for item in fields_tup.iter() {
         let f_tup = item.cast::<PyTuple>()?;
         let fname_str: String = f_tup.get_item(0)?.extract()?;
@@ -199,31 +226,33 @@ pub(super) fn parse_collection_field(
             ColPostProcess::from_col_desc(&f_tup.get_item(2)?)?
         };
         let name = PyString::intern(py, &fname_str).unbind();
-        field_names.push(name.clone_ref(py));
         fields.push(DtoCollectionField {
             name,
             kind: JsonColKind::from_pg_type(&pg_ty),
             post,
         });
     }
-    let tuple_validate = pydantic_tuple_validate_fn(py, &elem_cls, &field_names)?;
-    let model_validate = if tuple_validate.is_some() {
-        None
-    } else {
-        elem_cls.getattr("model_validate").ok().map(Bound::unbind)
-    };
-    Ok(NestedFieldKind::DtoCollection(DtoCollectionSpec {
+    let dict_validate = pydantic_dict_validate_fn(py, &elem_cls)?;
+    let spec = DtoCollectionSpec {
         cls: elem_cls.unbind(),
-        tuple_validate,
-        model_validate,
+        dict_validate,
         kw_only,
         fields,
         as_tuple,
         col_idx,
-    }))
+    };
+    if tag == "dto_col" {
+        Ok(NestedFieldKind::DtoCollectionColumnar(spec))
+    } else {
+        Ok(NestedFieldKind::DtoCollection(spec))
+    }
 }
 
-fn wrap_collection(py: Python<'_>, items: Vec<Py<PyAny>>, as_tuple: bool) -> PyResult<Py<PyAny>> {
+pub(super) fn wrap_collection(
+    py: Python<'_>,
+    items: Vec<Py<PyAny>>,
+    as_tuple: bool,
+) -> PyResult<Py<PyAny>> {
     if as_tuple {
         Ok(PyTuple::new(py, items)?.into_any().unbind())
     } else {
@@ -233,8 +262,7 @@ fn wrap_collection(py: Python<'_>, items: Vec<Py<PyAny>>, as_tuple: bool) -> PyR
 
 pub(super) struct ModelCtor<'a> {
     pub(super) cls: &'a Py<PyAny>,
-    pub(super) tuple_validate: Option<&'a Py<PyAny>>,
-    pub(super) model_validate: Option<&'a Py<PyAny>>,
+    pub(super) dict_validate: Option<&'a Py<PyAny>>,
     pub(super) kw_only: bool,
 }
 
@@ -245,12 +273,12 @@ pub(super) fn call_model_ctor<'a>(
     name_at: impl Fn(usize) -> &'a Py<PyString>,
     val_at: impl Fn(usize) -> PyResult<Py<PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    if ctor.tuple_validate.is_none() && (ctor.model_validate.is_some() || ctor.kw_only) {
+    if ctor.dict_validate.is_some() || ctor.kw_only {
         let kwargs = PyDict::new(py);
         for i in 0..count {
             kwargs.set_item(name_at(i).bind(py), val_at(i)?)?;
         }
-        let inst = match ctor.model_validate {
+        let inst = match ctor.dict_validate {
             Some(validate_fn) => validate_fn.bind(py).call1((&kwargs,))?,
             None => ctor.cls.bind(py).call((), Some(&kwargs))?,
         };
@@ -261,11 +289,7 @@ pub(super) fn call_model_ctor<'a>(
         vals.push(val_at(i)?);
     }
     let tup = PyTuple::new(py, vals)?;
-    let inst = match ctor.tuple_validate {
-        Some(validate_fn) => validate_fn.bind(py).call1((tup,))?,
-        None => ctor.cls.bind(py).call1(tup)?,
-    };
-    Ok(inst.unbind())
+    Ok(ctor.cls.bind(py).call1(tup)?.unbind())
 }
 
 fn hydrate_dto_collection_item(
@@ -283,8 +307,7 @@ fn hydrate_dto_collection_item(
     }
     let ctor = ModelCtor {
         cls: &spec.cls,
-        tuple_validate: spec.tuple_validate.as_ref(),
-        model_validate: spec.model_validate.as_ref(),
+        dict_validate: spec.dict_validate.as_ref(),
         kw_only: spec.kw_only,
     };
     call_model_ctor(
@@ -367,6 +390,18 @@ pub(super) fn hydrate_collection_field(
                 Ok(cls_bound.call1((arr.get_item(0)?,))?.unbind())
             })
         }
+        NestedFieldKind::TableCollectionColumnar {
+            plan,
+            col_offset,
+            col_count,
+            as_tuple,
+        } => hydrate_table_columnar(py, plan, *col_offset, *col_count, *as_tuple, row, ctx),
+        NestedFieldKind::TypeTableCollectionColumnar {
+            cls,
+            col_offset,
+            as_tuple,
+        } => hydrate_type_table_columnar(py, cls, *col_offset, *as_tuple, row, ctx),
+        NestedFieldKind::DtoCollectionColumnar(spec) => hydrate_dto_columnar(py, spec, row, ctx),
         NestedFieldKind::DtoCollection(spec) => {
             decode_json_collection(py, row, spec.col_idx, spec.as_tuple, ctx, |arr| {
                 hydrate_dto_collection_item(py, spec, arr, ctx)

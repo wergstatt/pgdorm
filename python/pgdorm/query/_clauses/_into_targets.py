@@ -5,47 +5,19 @@ import typing
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum, IntEnum, StrEnum
-from functools import lru_cache
 from typing import Any, Literal
-
-lazy from pydantic import BaseModel, RootModel, TypeAdapter
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import AnyTable, ColBase, Interval, QueryBuildError, Table, TypeTable
+from pgdorm.query._clauses._into_pydantic import (
+    compile_pydantic_dict_validator,
+    compile_pydantic_tuple_validator,
+)
 from pgdorm.query._clauses._joins import (
     IncludeSpec,
 )
 
-
-class _PydanticTupleValidator:
-    __slots__ = ("_field_order", "_validate")
-
-    def __init__(
-        self,
-        field_order: tuple[str, ...],
-        validate: typing.Callable[[dict[str, object]], object],
-    ) -> None:
-        self._field_order = field_order
-        self._validate = validate
-
-    def validate_python(self, vals: tuple[object, ...]) -> object:
-        return self._validate(dict(zip(self._field_order, vals, strict=True)))
-
-
-@lru_cache(maxsize=256)
-def compile_pydantic_tuple_validator(
-    model: type[object],
-    field_order: tuple[str, ...],
-) -> _PydanticTupleValidator | None:
-    if not (
-        isinstance(model, type)
-        and isinstance(getattr(model, "model_fields", None), Mapping)
-        and callable(getattr(model, "model_validate", None))
-    ):
-        return None
-    if not issubclass(model, BaseModel) or issubclass(model, RootModel):
-        return None
-    return _PydanticTupleValidator(field_order, TypeAdapter(model).validate_python)
+__all__ = ("compile_pydantic_dict_validator", "compile_pydantic_tuple_validator")
 
 
 type PostProcessSpec = tuple[type[object] | None, object | None, bool, bool, str | None, str]
@@ -54,14 +26,21 @@ type _PlanLeaf = int | tuple[int, type[object] | None, object | None, bool, bool
 
 type _PlanTable = tuple[AnyTable, bool, int, int]
 
-type _PlanCollectionTable = tuple[Literal["table"], int, AnyTable, bool, tuple[str, ...]]
+type _PlanCollectionTable = (
+    tuple[Literal["table"], int, AnyTable, bool, tuple[str, ...]]
+    | tuple[Literal["table_col"], int, AnyTable, bool, int]
+)
 
 type _PlanCollectionDtoField = tuple[
     str, str, type[object] | None, object | None, bool, bool, str | None, str
 ]
 
 type _PlanCollectionDto = tuple[
-    Literal["dto"], int, type[object], bool, tuple[bool, tuple[_PlanCollectionDtoField, ...]]
+    Literal["dto", "dto_col"],
+    int,
+    type[object],
+    bool,
+    tuple[bool, tuple[_PlanCollectionDtoField, ...]],
 ]
 
 type _PlanCollection = _PlanCollectionTable | _PlanCollectionDto
@@ -395,11 +374,17 @@ def _match_table_source(
         hit = _pick_unique_source(compat, parent_cls, rel_field, target_cls)
         assert hit is not None
         return hit
-    exact_cls = [s for s in all_sources if s.table is target_cls]
-    if (hit := _pick_unique_source(exact_cls, parent_cls, rel_field, target_cls)) is not None:
-        return hit
-    sub_cls = [s for s in all_sources if issubclass(s.table, target_cls)]
-    if (hit := _pick_unique_source(sub_cls, parent_cls, rel_field, target_cls)) is not None:
+    if (
+        hit := _pick_unique_source(
+            [s for s in all_sources if s.table is target_cls], parent_cls, rel_field, target_cls
+        )
+        or _pick_unique_source(
+            [s for s in all_sources if issubclass(s.table, target_cls)],
+            parent_cls,
+            rel_field,
+            target_cls,
+        )
+    ) is not None:
         return hit
     raise QueryBuildError(
         f"Nested table field {rel_field!r} ({target_cls.__name__}) on {parent_cls.__name__} "
@@ -417,18 +402,16 @@ def _resolve_scalar(
 ) -> tuple[tuple[str, str], str, _BoundSource]:
     if field_name in current.table.__pg_columns__:
         col = current.table.__pg_columns__[field_name]
-        qual = current.alias or current.table.__pg_table__
-        return (qual, field_name), col.pg_type, current
+        return (current.alias or current.table.__pg_table__, field_name), col.pg_type, current
     if is_root and joined:
         hits = [s for s in joined if field_name in s.table.__pg_columns__]
         if len(hits) == 1:
             col = hits[0].table.__pg_columns__[field_name]
             return (hits[0].qualifier, field_name), col.pg_type, hits[0]
         if len(hits) > 1:
-            names = [s.qualifier for s in hits]
+            qs = [s.qualifier for s in hits]
             raise QueryBuildError(
-                f"Field {field_name!r} on {model.__name__} is ambiguous across joined tables: "
-                f"{names}"
+                f"Field {field_name!r} on {model.__name__} is ambiguous across joined tables: {qs}"
             )
     raise QueryBuildError(
         f"Row model {model.__name__} field {field_name!r} does not exist on "

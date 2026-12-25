@@ -159,7 +159,23 @@ pub(crate) fn write_cte_def(
     }
 }
 
+/// Flatten nested `WITH ... (WITH ... <main>)` into a single `WithStmt` (valid PostgreSQL SQL).
+pub fn flatten_with_stmt(mut stmt: WithStmt) -> WithStmt {
+    while let QueryAst::With(inner) = stmt.main {
+        stmt.ctes.extend(inner.ctes);
+        stmt.main = inner.main;
+    }
+    stmt
+}
+
 pub(crate) fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
+    let flat_owned;
+    let stmt = if matches!(stmt.main, QueryAst::With(_)) {
+        flat_owned = flatten_with_stmt(stmt.clone());
+        &flat_owned
+    } else {
+        stmt
+    };
     let any_recursive = stmt.ctes.iter().any(|c| c.recursive);
     w.push_str(if any_recursive {
         "WITH RECURSIVE "
@@ -220,6 +236,71 @@ pub(crate) fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::{
+        BinOp, Expr, FuncExpr, FuncName, GroupByItem, JoinClause, JoinCondition, JoinKind,
+        JoinOrigin, SelectColumn, SelectItem,
+    };
+    use crate::coverage::types::{SchemaNullability, SqlBranchKind};
+    use crate::coverage::{compile_coverage_probe, extract};
+
+    fn test_select(table: &str, items: Vec<SelectItem>) -> SelectStmt {
+        SelectStmt {
+            schema: None,
+            table: table.into(),
+            table_alias: None,
+            is_cte_ref: false,
+            unnest_from: None,
+            from_source: None,
+            items,
+            joins: Vec::new(),
+            filter: None,
+            group_by: Vec::new(),
+            having: None,
+            order_by: Vec::new(),
+            limit: None,
+            offset: None,
+            for_lock: None,
+            tag: None,
+        }
+    }
+
+    fn sel_col(table: Option<&str>, name: &str) -> SelectItem {
+        SelectItem::Column(SelectColumn {
+            table: table.map(str::to_owned),
+            name: name.into(),
+        })
+    }
+
+    fn agg_item(table: &str, col: &str, alias: &str) -> SelectItem {
+        SelectItem::Expr {
+            expr: Expr::Func(Box::new(FuncExpr {
+                name: FuncName::known_builtin("array_agg"),
+                args: vec![Expr::Column {
+                    table: Some(table.into()),
+                    name: col.into(),
+                }],
+                distinct: false,
+                order_by: Vec::new(),
+                within_group: Vec::new(),
+                filter: None,
+                over: None,
+            })),
+            alias: Some(alias.into()),
+        }
+    }
+
+    fn test_cte(name: &str, mat: Option<CteMaterialized>, table: &str) -> CteDef {
+        CteDef {
+            name: name.into(),
+            columns: Vec::new(),
+            recursive: false,
+            materialized: mat,
+            base: QueryAst::Select(Box::new(test_select(table, vec![sel_col(None, "id")]))),
+            recursive_step: None,
+            search: None,
+            cycle: None,
+        }
+    }
 
     #[test]
     fn write_query_ast_emits_truncate() {
@@ -233,5 +314,122 @@ mod tests {
             })),
         );
         assert_eq!(w.finish().sql, "TRUNCATE TABLE pg_temp.stage_buf");
+    }
+
+    #[test]
+    fn decorrelated_include_eq_any_array_subquery_flatten_and_coverage() {
+        let col = |t: &str, n: &str| Expr::Column {
+            table: Some(t.into()),
+            name: n.into(),
+        };
+        let eq_any = Expr::EqAnyArraySubquery {
+            expr: Box::new(col("payment", "booking_id")),
+            subquery: Box::new(test_select(
+                "_pgd_inc_base",
+                vec![sel_col(Some("_pgd_inc_base"), "_k0")],
+            )),
+        };
+        assert_eq!(eq_any.referenced_tables(), vec!["payment"]);
+        let mut child = test_select(
+            "payment",
+            vec![
+                SelectItem::Expr {
+                    expr: col("payment", "booking_id"),
+                    alias: Some("_k0".into()),
+                },
+                agg_item("payment", "amount", "_a0"),
+            ],
+        );
+        child.schema = Some("desk".into());
+        child.filter = Some(Expr::Binary {
+            left: Box::new(eq_any.clone()),
+            op: BinOp::And,
+            right: Box::new(Expr::Binary {
+                left: Box::new(col("payment", "amount")),
+                op: BinOp::Gt,
+                right: Box::new(Expr::Param {
+                    value: Value::Int4(10),
+                    pg_type: PgType::Int4,
+                }),
+            }),
+        });
+        child.group_by = vec![GroupByItem::Expr(col("payment", "booking_id"))];
+
+        let mut outer = test_select(
+            "_pgd_inc_base",
+            vec![
+                sel_col(Some("_pgd_inc_base"), "_c0"),
+                sel_col(Some("_inc_pay"), "_a0"),
+            ],
+        );
+        outer.is_cte_ref = true;
+        outer.joins = vec![
+            JoinClause {
+                kind: JoinKind::Left,
+                schema: None,
+                table: "_inc_pay".into(),
+                alias: Some("_inc_pay".into()),
+                condition: JoinCondition::On(vec![(
+                    "_inc_pay".into(),
+                    "_k0".into(),
+                    "_pgd_inc_base".into(),
+                    "_k0".into(),
+                )]),
+                extra_filter: None,
+                lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(child)))),
+                unnest: None,
+                origin: Some(JoinOrigin::IncludeDecorrelated),
+            },
+            JoinClause {
+                kind: JoinKind::Cross,
+                schema: None,
+                table: "_inc_chg".into(),
+                alias: Some("_inc_chg".into()),
+                condition: JoinCondition::None,
+                extra_filter: None,
+                lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(test_select(
+                    "charge",
+                    vec![agg_item("charge", "charge_id", "_a0")],
+                ))))),
+                unnest: None,
+                origin: Some(JoinOrigin::Include),
+            },
+        ];
+        let inner = WithStmt {
+            ctes: vec![test_cte(
+                "_pgd_inc_base",
+                Some(CteMaterialized::Materialized),
+                "booking",
+            )],
+            main: QueryAst::Select(Box::new(outer)),
+            tag: None,
+        };
+        let nested = WithStmt {
+            ctes: vec![test_cte("user_cte", None, "guest")],
+            main: QueryAst::With(Box::new(inner)),
+            tag: None,
+        };
+        let compiled = compile_with_ctes(&nested);
+        assert!(compiled.sql.starts_with("WITH user_cte AS ("));
+        assert!(compiled.sql.contains("_pgd_inc_base AS MATERIALIZED ("));
+        assert!(!compiled.sql.contains("LEFT JOIN LATERAL"));
+        assert!(compiled.sql.contains("= ANY (ARRAY ("));
+        assert!(compiled.sql.contains("ON _inc_pay._k0 = _pgd_inc_base._k0"));
+
+        let mut w_inline = SqlWriter::new(None);
+        w_inline.inline_literals = true;
+        w_inline.write_expr(&eq_any, 6, true);
+        assert!(w_inline.finish().sql.contains("= ANY (ARRAY ("));
+
+        let probe = compile_coverage_probe(
+            &QueryAst::With(Box::new(flatten_with_stmt(nested))),
+            &SchemaNullability::default(),
+        )
+        .unwrap();
+        let kinds: Vec<SqlBranchKind> = probe.branches.iter().map(|b| b.kind).collect();
+        assert!(kinds.contains(&SqlBranchKind::IncludeChildren));
+        assert!(!kinds.contains(&SqlBranchKind::JoinMatch));
+        assert!(!kinds.contains(&SqlBranchKind::JoinPredicate));
+        let _ = extract::strip_correlation_guards(&eq_any);
     }
 }

@@ -213,7 +213,10 @@ impl SqlWriter {
                     (false, true) => " IS NOT FALSE",
                 });
             }),
-            Expr::Exists { .. } | Expr::InSubquery { .. } | Expr::ScalarSubquery(_) => {
+            Expr::Exists { .. }
+            | Expr::InSubquery { .. }
+            | Expr::EqAnyArraySubquery { .. }
+            | Expr::ScalarSubquery(_) => {
                 self.write_subquery_expr(expr, parent_prec, qualify_tables);
             }
             Expr::Collate { .. } | Expr::AtTimeZone { .. } => {
@@ -328,6 +331,22 @@ impl SqlWriter {
                 };
                 w.push_str(if *negated { " NOT IN " } else { " IN " });
                 w.with_indented_parens(|w| crate::emit::write_select_subquery(w, subquery, false));
+                if w.inline_literals {
+                    w.default_schema = prev_schema;
+                }
+            }),
+            Expr::EqAnyArraySubquery { expr, subquery } => self.with_parens(4 < parent_prec, |w| {
+                w.ddl_expr_root = prev_root;
+                w.write_expr(expr, 5, qualify_tables);
+                w.ddl_expr_root = false;
+                let prev_schema = if w.inline_literals {
+                    w.replace_default_schema(subquery.schema.clone())
+                } else {
+                    w.default_schema.clone()
+                };
+                w.push_str(" = ANY (ARRAY ");
+                w.with_indented_parens(|w| crate::emit::write_select_subquery(w, subquery, false));
+                w.push_str(")");
                 if w.inline_literals {
                     w.default_schema = prev_schema;
                 }

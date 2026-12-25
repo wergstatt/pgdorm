@@ -37,12 +37,20 @@ OFFSET $2
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT dormitory.code, _inc_rooms.items
-FROM core.dormitory
-CROSS JOIN LATERAL (
-  SELECT coalesce(jsonb_agg(jsonb_build_array(room.number, room.floor) ORDER BY room.number ASC), jsonb_build_array()) AS items
+WITH _pgd_inc_base AS MATERIALIZED (
+  SELECT code AS _c0, dormitory_id AS _k0
+  FROM core.dormitory
+  WHERE code = $1
+)
+SELECT _pgd_inc_base._c0, _inc_rooms._a0, _inc_rooms._a1
+FROM _pgd_inc_base
+LEFT JOIN (
+  SELECT room.dormitory_id AS _k0, array_agg(room.number ORDER BY room.number ASC) AS _a0, array_agg(room.floor ORDER BY room.number ASC) AS _a1
   FROM ops.room AS room
-  WHERE room.dormitory_id = dormitory.dormitory_id
-) AS _inc_rooms
-WHERE dormitory.code = $1
+  WHERE room.dormitory_id = ANY (ARRAY (
+    SELECT _pgd_inc_base._k0
+    FROM _pgd_inc_base
+  ))
+  GROUP BY room.dormitory_id
+) AS _inc_rooms ON _inc_rooms._k0 = _pgd_inc_base._k0
 /* op:examples.dorm_include_rooms */

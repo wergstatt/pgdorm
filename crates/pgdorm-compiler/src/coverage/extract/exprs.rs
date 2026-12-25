@@ -62,7 +62,7 @@ pub(crate) fn extract_expr_branches(
         Expr::Exists { subquery, .. } | Expr::ScalarSubquery(subquery) => {
             record_subquery_expr(subquery, guards, ctx);
         }
-        Expr::InSubquery { expr, subquery, .. } => {
+        Expr::InSubquery { expr, subquery, .. } | Expr::EqAnyArraySubquery { expr, subquery } => {
             extract_expr_branches(expr, guards, ctx);
             record_subquery_expr(subquery, guards, ctx);
         }

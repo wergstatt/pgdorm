@@ -1,5 +1,6 @@
 //! PyO3 Rust hydration entrypoints (`QueryResult` -> `pg.Table`, flat/nested `.into()`, or tuples).
 
+mod columnar;
 mod json_coerce;
 mod nested;
 mod nested_slots;

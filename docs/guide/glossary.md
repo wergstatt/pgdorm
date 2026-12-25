@@ -79,7 +79,7 @@ Prepared-statement shape stability (`= ANY($1)` / `UNNEST`)
 : Row-locking modifier (`FOR UPDATE SKIP LOCKED`) that skips rows currently locked by another transaction instead of blocking, turning an ordinary PostgreSQL table into a concurrent work queue. See [Chapter 8](../story/08_transactions_locks_queue.md).
 
 `Select.include()`
-: `pgdorm`'s 1-RTT eager-loading primitive that aggregates 1:N and M:N `through=` child collections via lateral positional `jsonb_agg(jsonb_build_array(...))` directly into typed `.into(Dto)` targets — zero N+1 and zero Cartesian bloat. See [Chapter 5](../story/05_joins_and_folios.md).
+: `pgdorm`'s 1-RTT eager-loading primitive that decorrelates 1:N and M:N `through=` child collections via a materialized CTE, single-probe `= ANY (ARRAY (...))`, and native binary columnar `array_agg(...)` directly into typed `.into(Dto)` targets (falling back to positional `jsonb_agg(...)` for array/custom columns and `LATERAL` for bounded `limit=` includes) — zero N+1 and zero Cartesian bloat. See [Chapter 5](../story/05_joins_and_folios.md).
 
 ## Wire Protocol, Hydration & Pooling
 

@@ -354,19 +354,19 @@ def _extract_projected_items(
 
 def _append_include_projection(
     projection: SelectedCols | SelectedExprs,
-    appended_cols: tuple[tuple[str, str], ...],
+    appended_cols: tuple[tuple[str, str, str], ...],
 ) -> Projection:
     inc_nones = (None,) * len(appended_cols)
     if isinstance(projection, SelectedCols):
         return SelectedCols(
-            cols=(*projection.cols, *appended_cols),
-            pg_types=(*projection.pg_types, *("jsonb" for _ in appended_cols)),
+            cols=(*projection.cols, *((q, c) for q, c, _ in appended_cols)),
+            pg_types=(*projection.pg_types, *(ty for _, _, ty in appended_cols)),
             col_descs=(*projection.col_descs, *inc_nones),
         )
-    inc_exprs = tuple((RustExpr.column(cname, qual), None) for qual, cname in appended_cols)
-    inc_meta = tuple((None, "jsonb") for _ in appended_cols)
+    inc_exprs = tuple((RustExpr.column(cname, qual), None) for qual, cname, _ in appended_cols)
+    inc_meta = tuple((None, ty) for _, _, ty in appended_cols)
     inc_raw = tuple(
-        Expr(RustExpr.column(cname, qual), pg_type="jsonb") for qual, cname in appended_cols
+        Expr(RustExpr.column(cname, qual), pg_type=ty) for qual, cname, ty in appended_cols
     )
     return SelectedExprs(
         exprs=(*projection.exprs, *inc_exprs),

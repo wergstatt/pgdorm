@@ -6,6 +6,7 @@ from pgdorm.query._ast import (
     validate_keyed_state_table,
 )
 from pgdorm.query._clauses import (
+    compile_pydantic_dict_validator,
     compile_pydantic_tuple_validator,
     table_has_covered_unique_key,
 )
@@ -39,6 +40,7 @@ __all__ = [
     "compile_create_partitions",
     "compile_detach_partition",
     "compile_lock_table_batch",
+    "compile_pydantic_dict_validator",
     "compile_pydantic_tuple_validator",
     "compile_stage_batch",
     "compile_statement",

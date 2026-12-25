@@ -23,6 +23,7 @@ pub mod stream;
 pub mod transport;
 pub mod tx;
 
+pub use codec::{parse_binary_array_1d, BinaryArray1d};
 pub use config::{
     ChannelBindingMode, LoadBalanceHosts, PasswordProvider, PgConfig, PgHost, PoolMode, SslMode,
     SslNegotiation, SslRootCert, TargetSessionAttrs,

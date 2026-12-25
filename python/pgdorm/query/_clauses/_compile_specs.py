@@ -141,7 +141,7 @@ class JoinCompileSpec:
     extra_filter: RustExpr | None = None
     lateral_subquery: RustCompiledQuery | None = None
     unnest: UnnestCompileSpec | None = None
-    origin: Literal["include", "asof_join", "knn_join"] | None = None
+    origin: Literal["include", "include_decorrelated", "asof_join", "knn_join"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

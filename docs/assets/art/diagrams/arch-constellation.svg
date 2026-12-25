@@ -1,4 +1,4 @@
-<!-- archmap source sha256=f733babf18f550fe3d64577cf129d01ea097e1d479ce7e03f3b13dc0dd5e0458 -->
+<!-- archmap source sha256=1393153efa998b80b32c0f5990080e94e96a4153845e0bfdcf072f03ab035034 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 810" role="img" aria-label="pgdorm Codebase Constellation — Python, PyO3 FFI &amp; Rust" style="max-width:1440px;margin-inline:auto">
 <style>
 .dorm-constellation{--dc-bg:#fffdf8;--dc-panel:#f5f0e6;--dc-ink:#1e1915;--dc-muted:#61564c;--dc-line:#d4cab8;--dc-c-cg:#7b4b94;--dc-c-test:#a62d42;--dc-c-mig:#146352;--dc-c-rt:#1e508c;--dc-c-qry:#24608d;--dc-c-mod:#2f649c;--dc-c-enum:#163b68;--dc-c-ffi:#b37412;--dc-c-comp:#9a4319;--dc-c-wire:#a93f26;--dc-c-ir:#8a2f46;--dc-c-erd:#a63829;--dc-t-cg:#f3edf8;--dc-t-test:#fce9ec;--dc-t-mig:#e3f2ed;--dc-t-rt:#e6eef8;--dc-t-qry:#e8f0f6;--dc-t-mod:#eaf1f8;--dc-t-enum:#e3ebf5;--dc-t-ffi:#fbf1d9;--dc-t-rust:#f9ece3;--dc-d0:0.42;--dc-d1:0.62;--dc-d2:0.82;--dc-d3:1.00;font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -107,7 +107,7 @@
 <g class="dorm-constellation">
 <rect class="bg-rect" width="1440" height="810" rx="12"/>
 <text x="36" y="38" class="title">pgdorm Codebase Constellation — Python, PyO3 FFI &amp; Rust</text>
-<text x="36" y="59" class="subtitle">429 production source files (tests excluded) · dot size = symbols · sub-layer shading = outer (light) → deep (dark) · arrows show dependency direction (A → B)</text>
+<text x="36" y="59" class="subtitle">434 production source files (tests excluded) · dot size = symbols · sub-layer shading = outer (light) → deep (dark) · arrows show dependency direction (A → B)</text>
 <text x="309" y="90" text-anchor="middle" class="zone-hdr">PYTHON ORM SURFACE (IMPORT-LINTER SPINE ↓)</text>
 <text x="803" y="90" text-anchor="middle" class="zone-hdr">PYO3 FFI (PGDORM-PY)</text>
 <text x="1222" y="90" text-anchor="middle" class="zone-hdr">RUST CORE CRATES (SRC/)</text>
@@ -153,15 +153,15 @@
   <text x="350.0" y="365.2" class="sub-lbl">_sql_cov</text>
   <line class="band-sep" x1="346.0" y1="371.9" x2="574.0" y2="371.9"/>
   <text x="350.0" y="384.6" class="sub-lbl">_primitives</text>
-  <rect class="hull-py-query" x="338.0" y="442.0" width="244.0" height="110.0" rx="10"><title>pgdorm.query: 40 files, 1,200 symbols</title></rect>
+  <rect class="hull-py-query" x="338.0" y="442.0" width="244.0" height="110.0" rx="10"><title>pgdorm.query: 43 files, 1,234 symbols</title></rect>
   <rect class="bar-py-query" x="338.0" y="442.0" width="4.5" height="110.0" rx="2.2"/>
   <text x="350.0" y="460.0" class="card-hdr">pgdorm.query</text>
-  <text x="572.0" y="460.0" text-anchor="end" class="card-cnt">40f</text>
-  <text x="350.0" y="483.2" class="sub-lbl">_compile</text>
-  <line class="band-sep" x1="346.0" y1="489.5" x2="574.0" y2="489.5"/>
-  <text x="350.0" y="502.3" class="sub-lbl">_ast</text>
-  <line class="band-sep" x1="346.0" y1="508.1" x2="574.0" y2="508.1"/>
-  <text x="350.0" y="523.7" class="sub-lbl">_clauses</text>
+  <text x="572.0" y="460.0" text-anchor="end" class="card-cnt">43f</text>
+  <text x="350.0" y="483.8" class="sub-lbl">_compile</text>
+  <line class="band-sep" x1="346.0" y1="490.5" x2="574.0" y2="490.5"/>
+  <text x="350.0" y="503.0" class="sub-lbl">_ast</text>
+  <line class="band-sep" x1="346.0" y1="508.5" x2="574.0" y2="508.5"/>
+  <text x="350.0" y="524.1" class="sub-lbl">_clauses</text>
   <rect class="hull-py-model" x="338.0" y="584.0" width="244.0" height="116.0" rx="10"><title>pgdorm.model: 52 files, 1,891 symbols</title></rect>
   <rect class="bar-py-model" x="338.0" y="584.0" width="4.5" height="116.0" rx="2.2"/>
   <text x="350.0" y="602.0" class="card-hdr">pgdorm.model</text>
@@ -185,15 +185,15 @@
   <rect class="bar-ffi-pool" x="710.0" y="286.0" width="4.5" height="84.0" rx="2.2"/>
   <text x="722.0" y="304.0" class="card-hdr">py/pool+tel</text>
   <text x="886.0" y="304.0" text-anchor="end" class="card-cnt">5f</text>
-  <rect class="hull-ffi-query" x="710.0" y="434.0" width="186.0" height="104.0" rx="10"><title>pgdorm-py/query+hydrate: 12 files, 215 symbols</title></rect>
+  <rect class="hull-ffi-query" x="710.0" y="434.0" width="186.0" height="104.0" rx="10"><title>pgdorm-py/query+hydrate: 13 files, 226 symbols</title></rect>
   <rect class="bar-ffi-query" x="710.0" y="434.0" width="4.5" height="104.0" rx="2.2"/>
   <text x="722.0" y="452.0" class="card-hdr">py/query+hyd</text>
-  <text x="886.0" y="452.0" text-anchor="end" class="card-cnt">12f</text>
-  <rect class="hull-ffi-expr" x="710.0" y="592.0" width="186.0" height="104.0" rx="10"><title>pgdorm-py/expr+convert+errors: 11 files, 233 symbols</title></rect>
+  <text x="886.0" y="452.0" text-anchor="end" class="card-cnt">13f</text>
+  <rect class="hull-ffi-expr" x="710.0" y="592.0" width="186.0" height="104.0" rx="10"><title>pgdorm-py/expr+convert+errors: 11 files, 235 symbols</title></rect>
   <rect class="bar-ffi-expr" x="710.0" y="592.0" width="4.5" height="104.0" rx="2.2"/>
   <text x="722.0" y="610.0" class="card-hdr">py/expr+core</text>
   <text x="886.0" y="610.0" text-anchor="end" class="card-cnt">11f</text>
-  <rect class="hull-rs-pgdorm-compiler" x="1040.0" y="112.0" width="364.0" height="194.0" rx="10"><title>pgdorm-compiler: 63 files, 890 symbols</title></rect>
+  <rect class="hull-rs-pgdorm-compiler" x="1040.0" y="112.0" width="364.0" height="194.0" rx="10"><title>pgdorm-compiler: 63 files, 896 symbols</title></rect>
   <rect class="bar-rs-pgdorm-compiler" x="1040.0" y="112.0" width="4.5" height="194.0" rx="2.2"/>
   <text x="1052.0" y="130.0" class="card-hdr">pgdorm-compiler</text>
   <text x="1394.0" y="130.0" text-anchor="end" class="card-cnt">63f</text>
@@ -204,17 +204,17 @@
   <text x="1052.0" y="226.9" class="sub-lbl">emit</text>
   <line class="band-sep" x1="1048.0" y1="234.0" x2="1396.0" y2="234.0"/>
   <text x="1052.0" y="250.1" class="sub-lbl">ddl_ops</text>
-  <rect class="hull-rs-pgdorm-wire" x="1040.0" y="352.0" width="364.0" height="166.0" rx="10"><title>pgdorm-wire: 35 files, 673 symbols</title></rect>
+  <rect class="hull-rs-pgdorm-wire" x="1040.0" y="352.0" width="364.0" height="166.0" rx="10"><title>pgdorm-wire: 36 files, 679 symbols</title></rect>
   <rect class="bar-rs-pgdorm-wire" x="1040.0" y="352.0" width="4.5" height="166.0" rx="2.2"/>
   <text x="1052.0" y="370.0" class="card-hdr">pgdorm-wire</text>
-  <text x="1394.0" y="370.0" text-anchor="end" class="card-cnt">35f</text>
-  <text x="1052.0" y="399.8" class="sub-lbl">conn</text>
-  <line class="band-sep" x1="1048.0" y1="412.6" x2="1396.0" y2="412.6"/>
-  <text x="1052.0" y="425.1" class="sub-lbl">pool</text>
-  <line class="band-sep" x1="1048.0" y1="430.5" x2="1396.0" y2="430.5"/>
-  <text x="1052.0" y="443.0" class="sub-lbl">codec</text>
-  <line class="band-sep" x1="1048.0" y1="448.4" x2="1396.0" y2="448.4"/>
-  <text x="1052.0" y="460.4" class="sub-lbl">transport</text>
+  <text x="1394.0" y="370.0" text-anchor="end" class="card-cnt">36f</text>
+  <text x="1052.0" y="399.5" class="sub-lbl">conn</text>
+  <line class="band-sep" x1="1048.0" y1="412.0" x2="1396.0" y2="412.0"/>
+  <text x="1052.0" y="424.2" class="sub-lbl">pool</text>
+  <line class="band-sep" x1="1048.0" y1="429.5" x2="1396.0" y2="429.5"/>
+  <text x="1052.0" y="443.1" class="sub-lbl">codec</text>
+  <line class="band-sep" x1="1048.0" y1="449.7" x2="1396.0" y2="449.7"/>
+  <text x="1052.0" y="461.5" class="sub-lbl">transport</text>
   <rect class="hull-rs-pgdorm-ir" x="1040.0" y="570.0" width="204.0" height="118.0" rx="10"><title>pgdorm-ir: 10 files, 270 symbols</title></rect>
   <rect class="bar-rs-pgdorm-ir" x="1040.0" y="570.0" width="4.5" height="118.0" rx="2.2"/>
   <text x="1052.0" y="588.0" class="card-hdr">pgdorm-ir</text>
@@ -240,20 +240,20 @@
   <path class="intra edge-ffi-expr" d="M817.1,653.0 Q801.6,659.6 789.8,671.6"/>
   <path class="intra edge-ffi-expr" d="M805.8,641.1 Q773.8,645.5 746.0,661.9"/>
   <path class="intra edge-ffi-expr" d="M857.8,660.6 Q833.7,645.6 805.8,641.1"/>
+  <path class="intra edge-ffi-expr" d="M761.2,650.2 Q773.3,663.8 789.8,671.6"/>
   <path class="intra edge-ffi-expr" d="M817.1,653.0 Q826.0,643.2 830.5,630.8"/>
-  <path class="intra edge-ffi-expr" d="M789.8,671.6 Q787.5,651.9 777.7,634.6"/>
   <path class="intra edge-ffi-pool" d="M824.0,337.0 Q816.8,329.2 807.1,324.7"/>
   <path class="intra edge-ffi-pool" d="M824.0,337.0 Q782.8,327.3 741.0,334.1"/>
   <path class="intra edge-ffi-pool" d="M824.0,337.0 Q829.2,344.1 836.8,348.6"/>
   <path class="intra edge-ffi-pool" d="M776.2,343.5 Q793.5,337.2 807.1,324.7"/>
   <path class="intra edge-ffi-pool" d="M776.2,343.5 Q806.0,352.1 836.8,348.6"/>
   <path class="intra edge-ffi-pool" d="M741.0,334.1 Q775.0,336.0 807.1,324.7"/>
-  <path class="intra edge-ffi-query" d="M748.4,503.5 Q756.8,499.4 763.0,492.3"/>
-  <path class="intra edge-ffi-query" d="M816.5,495.0 Q835.3,502.5 855.5,502.2"/>
-  <path class="intra edge-ffi-query" d="M855.5,502.2 Q820.7,494.6 785.7,501.0"/>
-  <path class="intra edge-ffi-query" d="M816.5,495.0 Q800.5,494.9 785.7,501.0"/>
-  <path class="intra edge-ffi-query" d="M840.9,485.9 Q823.5,481.2 805.6,483.6"/>
-  <path class="intra edge-ffi-query" d="M816.5,495.0 Q825.1,485.7 829.3,473.8"/>
+  <path class="intra edge-ffi-query" d="M828.3,474.6 Q794.6,477.1 764.6,492.4"/>
+  <path class="intra edge-ffi-query" d="M816.0,495.0 Q834.0,502.2 853.4,502.0"/>
+  <path class="intra edge-ffi-query" d="M853.4,502.0 Q820.0,494.7 786.4,500.8"/>
+  <path class="intra edge-ffi-query" d="M816.0,495.0 Q800.6,494.9 786.4,500.8"/>
+  <path class="intra edge-ffi-query" d="M750.6,503.2 Q758.6,499.2 764.6,492.4"/>
+  <path class="intra edge-ffi-query" d="M839.4,486.2 Q822.7,481.8 805.5,484.0"/>
   <path class="intra edge-py-codegraph" d="M174.4,188.1 Q160.8,192.1 149.8,201.1"/>
   <path class="intra edge-py-codegraph" d="M146.9,188.4 Q147.1,195.0 149.8,201.1"/>
   <path class="intra edge-py-codegraph" d="M204.6,169.4 Q167.3,162.0 130.0,169.5"/>
@@ -333,26 +333,27 @@
   <path class="intra edge-py-model" d="M432.4,670.6 Q447.9,674.5 463.8,672.2"/>
   <path class="intra edge-py-model" d="M503.0,620.8 Q478.3,642.6 463.8,672.2"/>
   <path class="intra edge-py-model" d="M478.1,654.7 Q457.9,659.1 440.8,670.9"/>
-  <path class="intra edge-py-query" d="M542.1,513.1 Q496.2,504.9 450.7,515.0"/>
-  <path class="intra edge-py-query" d="M510.5,477.3 Q468.7,488.3 434.4,514.5"/>
-  <path class="intra edge-py-query" d="M517.1,496.8 Q502.9,494.3 488.7,497.4"/>
-  <path class="intra edge-py-query" d="M454.0,528.0 Q453.6,521.2 450.7,515.0"/>
-  <path class="intra edge-py-query" d="M506.0,525.0 Q511.8,520.9 515.5,515.0"/>
-  <path class="intra edge-py-query" d="M522.1,526.6 Q487.5,513.7 450.7,515.0"/>
-  <path class="intra edge-py-query" d="M534.9,479.4 Q489.2,488.8 450.7,515.0"/>
-  <path class="intra edge-py-query" d="M559.9,513.9 Q497.1,507.2 436.6,525.2"/>
-  <path class="intra edge-py-query" d="M459.7,537.1 Q482.2,529.1 500.0,513.1"/>
-  <path class="intra edge-py-query" d="M559.4,525.5 Q530.9,513.4 500.0,513.1"/>
-  <path class="intra edge-py-query" d="M534.9,479.4 Q481.1,486.9 434.4,514.5"/>
-  <path class="intra edge-py-query" d="M472.5,527.2 Q462.8,518.9 450.7,515.0"/>
-  <path class="intra edge-py-query" d="M544.1,524.8 Q498.4,510.6 450.7,515.0"/>
-  <path class="intra edge-py-query" d="M474.9,500.2 Q500.8,513.1 529.6,515.1"/>
-  <path class="intra edge-py-query" d="M450.2,500.2 Q449.0,507.7 450.7,515.0"/>
-  <path class="intra edge-py-query" d="M450.2,500.2 Q488.4,515.6 529.6,515.1"/>
-  <path class="intra edge-py-query" d="M524.4,478.2 Q475.7,487.3 434.4,514.5"/>
-  <path class="intra edge-py-query" d="M474.9,500.2 Q461.3,505.2 450.7,515.0"/>
-  <path class="intra edge-py-query" d="M542.1,513.1 Q535.6,512.9 529.6,515.1"/>
-  <path class="intra edge-py-query" d="M546.8,477.6 Q515.6,473.4 485.2,481.5"/>
+  <path class="intra edge-py-query" d="M542.1,513.5 Q496.2,505.3 450.7,515.4"/>
+  <path class="intra edge-py-query" d="M497.8,477.8 Q462.4,490.0 434.4,514.9"/>
+  <path class="intra edge-py-query" d="M517.1,497.6 Q502.9,495.0 488.7,498.1"/>
+  <path class="intra edge-py-query" d="M451.1,528.4 Q452.2,521.8 450.7,515.4"/>
+  <path class="intra edge-py-query" d="M481.8,525.4 Q499.6,523.7 515.5,515.3"/>
+  <path class="intra edge-py-query" d="M511.6,527.0 Q482.3,515.1 450.7,515.4"/>
+  <path class="intra edge-py-query" d="M529.2,479.9 Q486.4,489.8 450.7,515.4"/>
+  <path class="intra edge-py-query" d="M559.9,514.3 Q496.6,507.5 435.6,525.5"/>
+  <path class="intra edge-py-query" d="M459.7,537.2 Q482.2,529.4 500.0,513.5"/>
+  <path class="intra edge-py-query" d="M560.3,525.9 Q531.4,513.7 500.0,513.5"/>
+  <path class="intra edge-py-query" d="M529.2,479.9 Q478.3,487.9 434.4,514.9"/>
+  <path class="intra edge-py-query" d="M531.2,525.1 Q491.9,512.2 450.7,515.4"/>
+  <path class="intra edge-py-query" d="M467.6,527.5 Q460.4,519.8 450.7,515.4"/>
+  <path class="intra edge-py-query" d="M474.9,500.9 Q500.8,513.7 529.6,515.5"/>
+  <path class="intra edge-py-query" d="M450.2,501.0 Q449.0,508.2 450.7,515.4"/>
+  <path class="intra edge-py-query" d="M450.2,501.0 Q488.4,516.2 529.6,515.5"/>
+  <path class="intra edge-py-query" d="M520.3,478.7 Q473.7,488.2 434.4,514.9"/>
+  <path class="intra edge-py-query" d="M464.9,479.2 Q446.1,494.0 434.4,514.9"/>
+  <path class="intra edge-py-query" d="M474.9,500.9 Q461.4,505.7 450.7,515.4"/>
+  <path class="intra edge-py-query" d="M542.1,513.5 Q535.6,513.3 529.6,515.5"/>
+  <path class="intra edge-py-query" d="M539.3,478.1 Q507.5,473.8 476.4,482.0"/>
   <path class="intra edge-py-runtime" d="M456.9,361.0 Q445.2,358.1 433.3,360.0"/>
   <path class="intra edge-py-runtime" d="M493.1,364.0 Q463.6,356.0 433.3,360.0"/>
   <path class="intra edge-py-runtime" d="M447.1,359.9 Q451.9,361.4 456.9,361.0"/>
@@ -386,27 +387,27 @@
   <path class="intra edge-rs-pgdorm-compiler" d="M1285.9,203.5 Q1254.1,196.0 1221.8,201.2"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1320.4,185.3 Q1328.3,168.2 1329.0,149.5"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1189.0,185.9 Q1213.6,172.6 1231.2,150.8"/>
-  <path class="intra edge-rs-pgdorm-compiler" d="M1359.9,240.0 Q1311.0,245.6 1267.9,269.5"/>
+  <path class="intra edge-rs-pgdorm-compiler" d="M1359.9,240.0 Q1328.0,249.0 1301.9,269.5"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1183.2,165.6 Q1208.7,163.0 1231.2,150.8"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1257.6,223.9 Q1203.0,213.0 1148.4,224.0"/>
-  <path class="intra edge-rs-pgdorm-compiler" d="M1280.6,167.5 Q1205.4,162.7 1134.2,187.2"/>
-  <path class="intra edge-rs-pgdorm-compiler" d="M1257.4,254.7 Q1261.2,263.2 1267.9,269.5"/>
-  <path class="intra edge-rs-pgdorm-compiler" d="M1154.4,240.8 Q1222.4,253.3 1289.9,238.8"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1285.9,203.5 Q1322.2,210.9 1358.6,203.7"/>
+  <path class="intra edge-rs-pgdorm-compiler" d="M1280.6,167.5 Q1205.4,162.7 1134.2,187.2"/>
+  <path class="intra edge-rs-pgdorm-compiler" d="M1257.4,254.7 Q1278.2,266.6 1301.9,269.5"/>
+  <path class="intra edge-rs-pgdorm-compiler" d="M1154.4,240.8 Q1222.4,253.3 1289.9,238.8"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1214.2,185.9 Q1262.2,177.4 1303.2,151.1"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1271.1,184.8 Q1326.0,176.9 1373.7,148.6"/>
-  <path class="intra edge-rs-pgdorm-compiler" d="M1166.1,252.9 Q1215.4,271.4 1267.9,269.5"/>
+  <path class="intra edge-rs-pgdorm-compiler" d="M1166.1,252.9 Q1232.4,274.8 1301.9,269.5"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1257.6,223.9 Q1228.8,217.4 1199.7,222.4"/>
-  <path class="intra edge-rs-pgdorm-compiler" d="M1285.9,203.5 Q1219.4,190.3 1152.9,203.6"/>
+  <path class="intra edge-rs-pgdorm-compiler" d="M1138.3,286.9 Q1173.8,285.6 1206.0,270.7"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1257.6,223.9 Q1282.5,228.1 1307.1,222.3"/>
-  <path class="intra edge-rs-pgdorm-compiler" d="M1138.3,286.9 Q1224.8,295.8 1308.0,270.7"/>
+  <path class="intra edge-rs-pgdorm-compiler" d="M1285.9,203.5 Q1219.4,190.3 1152.9,203.6"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1158.7,185.0 Q1172.9,177.8 1183.2,165.6"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1279.2,149.9 Q1206.5,134.9 1133.7,149.1"/>
-  <path class="intra edge-rs-pgdorm-compiler" d="M1165.4,266.5 Q1236.3,282.9 1308.0,270.7"/>
+  <path class="intra edge-rs-pgdorm-compiler" d="M1165.4,266.5 Q1185.3,272.7 1206.0,270.7"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1183.2,165.6 Q1218.8,173.1 1254.6,166.4"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1134.2,187.2 Q1186.3,178.7 1231.2,150.8"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1203.2,167.1 Q1206.9,177.6 1214.2,185.9"/>
-  <path class="intra edge-rs-pgdorm-compiler" d="M1219.0,285.7 Q1229.5,277.9 1236.2,266.7"/>
+  <path class="intra edge-rs-pgdorm-compiler" d="M1219.0,285.7 Q1246.5,281.3 1270.2,266.7"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1165.4,266.5 Q1215.8,254.4 1257.6,223.9"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1183.2,165.6 Q1169.0,172.9 1158.7,185.0"/>
   <path class="intra edge-rs-pgdorm-compiler" d="M1351.9,164.4 Q1293.0,145.6 1231.2,150.8"/>
@@ -422,23 +423,24 @@
   <path class="intra edge-rs-pgdorm-ir" d="M1130.6,668.1 Q1159.3,673.3 1187.9,667.1"/>
   <path class="intra edge-rs-pgdorm-ir" d="M1130.6,668.1 Q1147.0,669.6 1162.8,664.6"/>
   <path class="intra edge-rs-pgdorm-ir" d="M1187.9,667.1 Q1188.3,637.2 1177.1,609.5"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1310.8,477.0 Q1236.6,472.3 1166.3,496.5"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1271.7,498.1 Q1204.3,474.3 1133.0,478.3"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1309.6,388.8 Q1226.6,381.6 1147.2,407.0"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1250.3,438.5 Q1205.9,429.3 1161.4,437.9"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1149.0,389.8 Q1201.2,400.5 1253.5,390.2"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1161.4,437.9 Q1252.2,455.7 1342.8,437.3"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1305.8,406.8 Q1253.0,395.4 1199.8,405.3"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1206.3,495.4 Q1171.4,479.5 1133.0,478.3"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1363.9,404.3 Q1365.6,395.4 1363.8,386.5"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1159.5,475.1 Q1146.6,482.9 1137.8,495.0"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1206.3,495.4 Q1245.4,492.8 1280.3,475.3"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1344.1,419.8 Q1357.2,405.1 1363.8,386.5"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1159.5,475.1 Q1266.0,507.5 1376.9,496.5"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1253.5,390.2 Q1184.5,422.2 1133.0,478.3"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1235.9,496.8 Q1201.1,489.7 1166.3,496.5"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1318.3,455.8 Q1251.6,443.4 1185.2,457.5"/>
-  <path class="intra edge-rs-pgdorm-wire" d="M1342.8,437.3 Q1252.0,419.5 1161.4,437.9"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1310.8,477.7 Q1236.6,472.8 1166.3,496.7"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1271.7,498.3 Q1204.3,474.8 1133.0,479.0"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1309.6,388.6 Q1226.6,381.3 1147.2,406.5"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1216.3,438.6 Q1183.3,431.7 1150.1,438.0"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1149.0,389.7 Q1201.2,400.3 1253.5,390.0"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1150.1,438.0 Q1218.2,451.3 1286.1,437.4"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1305.8,406.2 Q1253.0,394.9 1199.8,404.8"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1206.3,495.6 Q1171.3,480.0 1133.0,479.0"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1363.9,403.8 Q1365.6,395.0 1363.8,386.3"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1159.5,475.8 Q1146.7,483.3 1137.8,495.3"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1206.3,495.6 Q1245.3,493.2 1280.3,476.0"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1344.1,418.9 Q1357.2,404.5 1363.8,386.3"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1159.5,475.8 Q1266.1,508.0 1376.9,496.7"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1354.9,437.4 Q1285.5,424.2 1216.3,438.6"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1253.5,390.0 Q1184.4,422.5 1133.0,479.0"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1235.9,497.0 Q1201.1,489.9 1166.3,496.7"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1318.3,456.9 Q1251.6,444.5 1185.2,458.6"/>
+  <path class="intra edge-rs-pgdorm-wire" d="M1286.1,437.4 Q1218.0,424.1 1150.1,438.0"/>
 </g>
 <g class="nodes">
   <circle class="dot dot-ffi-ddl d2" cx="826.5" cy="185.0" r="4.3"><title>crates/pgdorm-py/src/ddl/mod.rs (71 symbols)</title></circle>
@@ -449,9 +451,9 @@
   <circle class="dot dot-ffi-expr d2" cx="825.8" cy="664.2" r="3.3"><title>crates/pgdorm-py/src/convert/cache.rs (25 symbols)</title></circle>
   <circle class="dot dot-ffi-expr d2" cx="789.8" cy="671.6" r="3.1"><title>crates/pgdorm-py/src/convert/mod.rs (18 symbols)</title></circle>
   <circle class="dot dot-ffi-expr d2" cx="777.7" cy="634.6" r="2.9"><title>crates/pgdorm-py/src/convert/params.rs (12 symbols)</title></circle>
-  <circle class="dot dot-ffi-expr d2" cx="761.2" cy="650.2" r="3.2"><title>crates/pgdorm-py/src/decode_py.rs (22 symbols)</title></circle>
+  <circle class="dot dot-ffi-expr d2" cx="761.2" cy="650.2" r="3.2"><title>crates/pgdorm-py/src/decode_py.rs (23 symbols)</title></circle>
   <circle class="dot dot-ffi-expr d2" cx="784.9" cy="659.3" r="3.5"><title>crates/pgdorm-py/src/errors.rs (31 symbols)</title></circle>
-  <circle class="dot dot-ffi-expr d2" cx="817.1" cy="653.0" r="3.8"><title>crates/pgdorm-py/src/expr.rs (48 symbols)</title></circle>
+  <circle class="dot dot-ffi-expr d2" cx="817.1" cy="653.0" r="3.9"><title>crates/pgdorm-py/src/expr.rs (49 symbols)</title></circle>
   <circle class="dot dot-ffi-expr d2" cx="830.5" cy="630.8" r="2.7"><title>crates/pgdorm-py/src/expr_window.rs (8 symbols)</title></circle>
   <circle class="dot dot-ffi-expr d2" cx="805.8" cy="641.1" r="3.4"><title>crates/pgdorm-py/src/lib.rs (30 symbols)</title></circle>
   <circle class="dot dot-ffi-expr d2" cx="857.8" cy="660.6" r="2.7"><title>crates/pgdorm-py/src/listen.rs (9 symbols)</title></circle>
@@ -461,18 +463,19 @@
   <circle class="dot dot-ffi-pool d2" cx="824.0" cy="337.0" r="3.5"><title>crates/pgdorm-py/src/pool/mod.rs (34 symbols)</title></circle>
   <circle class="dot dot-ffi-pool d2" cx="776.2" cy="343.5" r="3.3"><title>crates/pgdorm-py/src/pool/tx.rs (24 symbols)</title></circle>
   <circle class="dot dot-ffi-pool d2" cx="836.8" cy="348.6" r="2.9"><title>crates/pgdorm-py/src/telemetry.rs (13 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="790.3" cy="512.8" r="2.9"><title>crates/pgdorm-py/src/hydrate/json_coerce.rs (12 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="805.6" cy="483.6" r="3.3"><title>crates/pgdorm-py/src/hydrate/mod.rs (24 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="748.4" cy="503.5" r="2.7"><title>crates/pgdorm-py/src/hydrate/nested.rs (9 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="763.0" cy="492.3" r="3.1"><title>crates/pgdorm-py/src/hydrate/nested_slots.rs (19 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="778.8" cy="477.4" r="2.8"><title>crates/pgdorm-py/src/hydrate/post.rs (11 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="840.9" cy="485.9" r="3.1"><title>crates/pgdorm-py/src/hydrate/table.rs (19 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="855.5" cy="502.2" r="2.8"><title>crates/pgdorm-py/src/query/compose.rs (11 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="824.8" cy="505.7" r="3.2"><title>crates/pgdorm-py/src/query/coverage.rs (22 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="822.4" cy="518.4" r="2.5"><title>crates/pgdorm-py/src/query/insert_select.rs (4 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="829.3" cy="473.8" r="2.7"><title>crates/pgdorm-py/src/query/joins.rs (8 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="816.5" cy="495.0" r="3.7"><title>crates/pgdorm-py/src/query/mod.rs (43 symbols)</title></circle>
-  <circle class="dot dot-ffi-query d2" cx="785.7" cy="501.0" r="3.5"><title>crates/pgdorm-py/src/query/specs.rs (33 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="750.6" cy="503.2" r="2.8"><title>crates/pgdorm-py/src/hydrate/columnar.rs (10 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="790.8" cy="512.1" r="2.9"><title>crates/pgdorm-py/src/hydrate/json_coerce.rs (12 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="805.5" cy="484.0" r="3.3"><title>crates/pgdorm-py/src/hydrate/mod.rs (25 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="828.3" cy="474.6" r="2.7"><title>crates/pgdorm-py/src/hydrate/nested.rs (9 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="764.6" cy="492.4" r="3.1"><title>crates/pgdorm-py/src/hydrate/nested_slots.rs (19 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="779.8" cy="478.1" r="2.8"><title>crates/pgdorm-py/src/hydrate/post.rs (11 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="839.4" cy="486.2" r="3.1"><title>crates/pgdorm-py/src/hydrate/table.rs (19 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="853.4" cy="502.0" r="2.8"><title>crates/pgdorm-py/src/query/compose.rs (11 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="824.0" cy="505.3" r="3.2"><title>crates/pgdorm-py/src/query/coverage.rs (22 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="746.7" cy="482.7" r="2.5"><title>crates/pgdorm-py/src/query/insert_select.rs (4 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="821.7" cy="517.5" r="2.7"><title>crates/pgdorm-py/src/query/joins.rs (8 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="816.0" cy="495.0" r="3.7"><title>crates/pgdorm-py/src/query/mod.rs (43 symbols)</title></circle>
+  <circle class="dot dot-ffi-query d2" cx="786.4" cy="500.8" r="3.5"><title>crates/pgdorm-py/src/query/specs.rs (33 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d2" cx="149.1" cy="235.8" r="2.4"><title>python/pgdorm/codegraph/__init__.py (1 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d2" cx="205.3" cy="236.5" r="2.4"><title>python/pgdorm/codegraph/__main__.py (1 symbols)</title></circle>
   <circle class="dot dot-py-codegraph d0" cx="227.6" cy="146.8" r="2.4"><title>python/pgdorm/codegraph/_cli/__init__.py (1 symbols)</title></circle>
@@ -656,46 +659,49 @@
   <circle class="dot dot-py-model d0" cx="521.5" cy="618.8" r="3.1"><title>python/pgdorm/model/_schema/_table_slots.py (19 symbols)</title></circle>
   <circle class="dot dot-py-model d0" cx="552.9" cy="621.3" r="2.6"><title>python/pgdorm/model/_schema/_topo.py (7 symbols)</title></circle>
   <circle class="dot dot-py-model d0" cx="433.3" cy="622.5" r="4.4"><title>python/pgdorm/model/_schema/_type_table.py (78 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="459.7" cy="537.1" r="2.4"><title>python/pgdorm/query/__init__.py (3 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="562.2" cy="498.6" r="2.4"><title>python/pgdorm/query/_ast/__init__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="434.5" cy="496.7" r="4.0"><title>python/pgdorm/query/_ast/_compose.py (54 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="517.1" cy="496.8" r="3.5"><title>python/pgdorm/query/_ast/_dml_delete_merge.py (31 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="465.4" cy="498.4" r="3.6"><title>python/pgdorm/query/_ast/_dml_insert_update.py (35 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="488.7" cy="497.4" r="3.5"><title>python/pgdorm/query/_ast/_dml_merge_resolve.py (33 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="545.9" cy="498.9" r="2.8"><title>python/pgdorm/query/_ast/_dml_update_many.py (11 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="505.5" cy="501.1" r="3.5"><title>python/pgdorm/query/_ast/_insert_select.py (33 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="531.4" cy="501.1" r="3.1"><title>python/pgdorm/query/_ast/_keyed.py (17 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="450.2" cy="500.2" r="3.9"><title>python/pgdorm/query/_ast/_select.py (52 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="474.9" cy="500.2" r="3.5"><title>python/pgdorm/query/_ast/_select_clauses.py (34 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="559.4" cy="525.5" r="2.4"><title>python/pgdorm/query/_clauses/__init__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="559.9" cy="513.9" r="3.5"><title>python/pgdorm/query/_clauses/_by_name.py (31 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="436.6" cy="525.2" r="3.4"><title>python/pgdorm/query/_clauses/_by_name_merge.py (29 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="434.4" cy="514.5" r="5.4"><title>python/pgdorm/query/_clauses/_compile_specs.py (154 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="500.0" cy="513.1" r="3.8"><title>python/pgdorm/query/_clauses/_funcs.py (46 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="522.1" cy="526.6" r="3.1"><title>python/pgdorm/query/_clauses/_include.py (17 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="544.1" cy="524.8" r="3.0"><title>python/pgdorm/query/_clauses/_into.py (16 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="506.0" cy="525.0" r="3.1"><title>python/pgdorm/query/_clauses/_into_nested.py (19 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="515.5" cy="515.0" r="3.8"><title>python/pgdorm/query/_clauses/_into_targets.py (44 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="472.5" cy="527.2" r="3.2"><title>python/pgdorm/query/_clauses/_join_resolve.py (21 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="450.7" cy="515.0" r="4.5"><title>python/pgdorm/query/_clauses/_joins.py (89 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="542.1" cy="513.1" r="3.5"><title>python/pgdorm/query/_clauses/_lateral.py (34 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="529.6" cy="515.1" r="3.6"><title>python/pgdorm/query/_clauses/_projection.py (38 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="483.0" cy="513.8" r="3.9"><title>python/pgdorm/query/_clauses/_returning.py (49 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="488.7" cy="526.3" r="3.2"><title>python/pgdorm/query/_clauses/_seek.py (20 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="469.6" cy="515.5" r="4.0"><title>python/pgdorm/query/_clauses/_select_cols.py (57 symbols)</title></circle>
-  <circle class="dot dot-py-query d3" cx="454.0" cy="528.0" r="3.3"><title>python/pgdorm/query/_clauses/_temporal_joins.py (25 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="559.5" cy="478.6" r="2.4"><title>python/pgdorm/query/_compile/__init__.py (1 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="444.9" cy="477.6" r="3.5"><title>python/pgdorm/query/_compile/_compile.py (32 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="485.2" cy="481.5" r="3.2"><title>python/pgdorm/query/_compile/_compile_cov_nulls.py (20 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="546.8" cy="477.6" r="2.8"><title>python/pgdorm/query/_compile/_compile_coverage.py (11 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="524.4" cy="478.2" r="2.9"><title>python/pgdorm/query/_compile/_compile_ctes.py (14 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="457.8" cy="479.3" r="3.2"><title>python/pgdorm/query/_compile/_compile_ddl.py (23 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="510.5" cy="477.3" r="3.1"><title>python/pgdorm/query/_compile/_compile_dml.py (17 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="499.0" cy="480.1" r="3.1"><title>python/pgdorm/query/_compile/_compile_hydrate.py (19 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="534.9" cy="479.4" r="2.9"><title>python/pgdorm/query/_compile/_compile_joins.py (12 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="471.6" cy="478.6" r="3.2"><title>python/pgdorm/query/_compile/_compile_select.py (21 symbols)</title></circle>
-  <circle class="dot dot-py-query d0" cx="436.0" cy="482.0" r="3.6"><title>python/pgdorm/query/_compile/_prepare.py (35 symbols)</title></circle>
-  <circle class="dot dot-py-query d2" cx="531.3" cy="537.4" r="2.4"><title>python/pgdorm/query/_internal.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="459.7" cy="537.2" r="2.4"><title>python/pgdorm/query/__init__.py (3 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="562.2" cy="499.3" r="2.4"><title>python/pgdorm/query/_ast/__init__.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="434.5" cy="497.4" r="4.0"><title>python/pgdorm/query/_ast/_compose.py (54 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="517.1" cy="497.6" r="3.5"><title>python/pgdorm/query/_ast/_dml_delete_merge.py (31 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="465.4" cy="499.1" r="3.6"><title>python/pgdorm/query/_ast/_dml_insert_update.py (35 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="488.7" cy="498.1" r="3.5"><title>python/pgdorm/query/_ast/_dml_merge_resolve.py (33 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="545.9" cy="499.6" r="2.8"><title>python/pgdorm/query/_ast/_dml_update_many.py (11 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="505.5" cy="501.8" r="3.5"><title>python/pgdorm/query/_ast/_insert_select.py (33 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="531.4" cy="501.8" r="3.1"><title>python/pgdorm/query/_ast/_keyed.py (17 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="450.2" cy="501.0" r="3.9"><title>python/pgdorm/query/_ast/_select.py (52 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="474.9" cy="500.9" r="3.5"><title>python/pgdorm/query/_ast/_select_clauses.py (34 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="560.3" cy="525.9" r="2.4"><title>python/pgdorm/query/_clauses/__init__.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="559.9" cy="514.3" r="3.5"><title>python/pgdorm/query/_clauses/_by_name.py (31 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="435.6" cy="525.5" r="3.4"><title>python/pgdorm/query/_clauses/_by_name_merge.py (29 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="434.4" cy="514.9" r="5.4"><title>python/pgdorm/query/_clauses/_compile_specs.py (154 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="500.0" cy="513.5" r="3.8"><title>python/pgdorm/query/_clauses/_funcs.py (46 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="511.6" cy="527.0" r="3.1"><title>python/pgdorm/query/_clauses/_include.py (17 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="531.2" cy="525.1" r="3.1"><title>python/pgdorm/query/_clauses/_into.py (17 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="481.8" cy="525.4" r="3.2"><title>python/pgdorm/query/_clauses/_into_nested.py (20 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="543.2" cy="525.6" r="2.6"><title>python/pgdorm/query/_clauses/_into_pydantic.py (7 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="515.5" cy="515.3" r="3.6"><title>python/pgdorm/query/_clauses/_into_targets.py (39 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="467.6" cy="527.5" r="3.2"><title>python/pgdorm/query/_clauses/_join_resolve.py (21 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="450.7" cy="515.4" r="4.6"><title>python/pgdorm/query/_clauses/_joins.py (96 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="542.1" cy="513.5" r="3.5"><title>python/pgdorm/query/_clauses/_lateral.py (34 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="529.6" cy="515.5" r="3.6"><title>python/pgdorm/query/_clauses/_projection.py (38 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="483.0" cy="514.2" r="3.9"><title>python/pgdorm/query/_clauses/_returning.py (49 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="497.5" cy="526.6" r="3.2"><title>python/pgdorm/query/_clauses/_seek.py (20 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="469.6" cy="515.9" r="4.0"><title>python/pgdorm/query/_clauses/_select_cols.py (57 symbols)</title></circle>
+  <circle class="dot dot-py-query d3" cx="451.1" cy="528.4" r="3.3"><title>python/pgdorm/query/_clauses/_temporal_joins.py (25 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="560.8" cy="479.1" r="2.4"><title>python/pgdorm/query/_compile/__init__.py (1 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="442.3" cy="478.2" r="3.5"><title>python/pgdorm/query/_compile/_compile.py (32 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="476.4" cy="482.0" r="3.2"><title>python/pgdorm/query/_compile/_compile_cov_nulls.py (20 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="539.3" cy="478.1" r="2.8"><title>python/pgdorm/query/_compile/_compile_coverage.py (11 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="520.3" cy="478.7" r="2.9"><title>python/pgdorm/query/_compile/_compile_ctes.py (14 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="453.2" cy="479.8" r="3.2"><title>python/pgdorm/query/_compile/_compile_ddl.py (23 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="497.8" cy="477.8" r="3.1"><title>python/pgdorm/query/_compile/_compile_dml.py (17 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="488.1" cy="480.6" r="3.1"><title>python/pgdorm/query/_compile/_compile_hydrate.py (19 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="510.6" cy="481.7" r="3.0"><title>python/pgdorm/query/_compile/_compile_include.py (15 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="550.4" cy="478.5" r="2.6"><title>python/pgdorm/query/_compile/_compile_include_agg.py (6 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="529.2" cy="479.9" r="2.9"><title>python/pgdorm/query/_compile/_compile_joins.py (12 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="464.9" cy="479.2" r="3.2"><title>python/pgdorm/query/_compile/_compile_select.py (23 symbols)</title></circle>
+  <circle class="dot dot-py-query d0" cx="434.7" cy="482.5" r="3.6"><title>python/pgdorm/query/_compile/_prepare.py (35 symbols)</title></circle>
+  <circle class="dot dot-py-query d2" cx="531.3" cy="537.6" r="2.4"><title>python/pgdorm/query/_internal.py (1 symbols)</title></circle>
   <circle class="dot dot-py-runtime d2" cx="496.1" cy="396.0" r="2.4"><title>python/pgdorm/runtime/__init__.py (1 symbols)</title></circle>
   <circle class="dot dot-py-runtime d1" cx="564.0" cy="339.9" r="2.4"><title>python/pgdorm/runtime/_exec/__init__.py (1 symbols)</title></circle>
   <circle class="dot dot-py-runtime d1" cx="508.2" cy="341.0" r="3.5"><title>python/pgdorm/runtime/_exec/_exec_helpers.py (31 symbols)</title></circle>
@@ -756,10 +762,10 @@
   <circle class="dot dot-py-testing d2" cx="153.7" cy="343.4" r="2.8"><title>python/pgdorm/testing/_sql_cov.py (10 symbols)</title></circle>
   <circle class="dot dot-py-testing d2" cx="160.3" cy="321.6" r="3.1"><title>python/pgdorm/testing/_vet.py (19 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d1" cx="1221.8" cy="201.2" r="3.3"><title>crates/pgdorm-compiler/src/ast/dml.rs (24 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-compiler d1" cx="1152.9" cy="203.6" r="3.4"><title>crates/pgdorm-compiler/src/ast/expr.rs (30 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-compiler d1" cx="1152.9" cy="203.6" r="3.4"><title>crates/pgdorm-compiler/src/ast/expr.rs (27 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d1" cx="1285.9" cy="203.5" r="3.2"><title>crates/pgdorm-compiler/src/ast/mod.rs (23 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-compiler d1" cx="1358.6" cy="203.7" r="2.9"><title>crates/pgdorm-compiler/src/ast/select.rs (13 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-compiler d2" cx="1308.0" cy="270.7" r="3.1"><title>crates/pgdorm-compiler/src/compose.rs (18 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-compiler d1" cx="1358.6" cy="203.7" r="3.0"><title>crates/pgdorm-compiler/src/ast/select.rs (16 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-compiler d2" cx="1206.0" cy="270.7" r="3.3"><title>crates/pgdorm-compiler/src/compose.rs (24 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d0" cx="1133.7" cy="149.1" r="3.3"><title>crates/pgdorm-compiler/src/coverage/builtins/mod.rs (25 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d0" cx="1352.0" cy="185.1" r="2.4"><title>crates/pgdorm-compiler/src/coverage/builtins/table_a_l.rs (2 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d0" cx="1375.0" cy="182.4" r="2.4"><title>crates/pgdorm-compiler/src/coverage/builtins/table_m_z.rs (2 symbols)</title></circle>
@@ -792,9 +798,9 @@
   <circle class="dot dot-rs-pgdorm-compiler d0" cx="1306.1" cy="167.6" r="2.8"><title>crates/pgdorm-compiler/src/coverage/probe_select/set_ops_with.rs (10 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d0" cx="1178.8" cy="150.1" r="3.2"><title>crates/pgdorm-compiler/src/coverage/types.rs (23 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d0" cx="1208.0" cy="150.3" r="3.2"><title>crates/pgdorm-compiler/src/coverage/volatility.rs (21 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-compiler d2" cx="1267.9" cy="269.5" r="3.2"><title>crates/pgdorm-compiler/src/ddl.rs (20 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-compiler d2" cx="1301.9" cy="269.5" r="3.2"><title>crates/pgdorm-compiler/src/ddl.rs (20 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d2" cx="1219.0" cy="285.7" r="3.0"><title>crates/pgdorm-compiler/src/ddl_expr/literals.rs (15 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-compiler d2" cx="1236.2" cy="266.7" r="3.2"><title>crates/pgdorm-compiler/src/ddl_expr/mod.rs (22 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-compiler d2" cx="1270.2" cy="266.7" r="3.2"><title>crates/pgdorm-compiler/src/ddl_expr/mod.rs (22 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d3" cx="1257.4" cy="254.7" r="2.6"><title>crates/pgdorm-compiler/src/ddl_ops/alter.rs (7 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d3" cx="1342.1" cy="253.6" r="2.5"><title>crates/pgdorm-compiler/src/ddl_ops/ast.rs (5 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d3" cx="1166.1" cy="252.9" r="2.7"><title>crates/pgdorm-compiler/src/ddl_ops/index_admin.rs (9 symbols)</title></circle>
@@ -816,7 +822,7 @@
   <circle class="dot dot-rs-pgdorm-compiler d2" cx="1175.5" cy="288.6" r="3.1"><title>crates/pgdorm-compiler/src/visit/map.rs (17 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d2" cx="1327.8" cy="287.8" r="2.6"><title>crates/pgdorm-compiler/src/visit/mod.rs (6 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d2" cx="1338.4" cy="267.8" r="3.1"><title>crates/pgdorm-compiler/src/visit/walk.rs (18 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-compiler d2" cx="1200.6" cy="268.8" r="3.3"><title>crates/pgdorm-compiler/src/writer/binds.rs (24 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-compiler d2" cx="1234.6" cy="268.8" r="3.3"><title>crates/pgdorm-compiler/src/writer/binds.rs (24 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-compiler d2" cx="1133.6" cy="267.9" r="3.6"><title>crates/pgdorm-compiler/src/writer/mod.rs (37 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-erd d2" cx="1306.8" cy="640.4" r="2.9"><title>crates/pgdorm-erd/src/cards.rs (12 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-erd d2" cx="1371.4" cy="631.7" r="2.9"><title>crates/pgdorm-erd/src/connectors.rs (12 symbols)</title></circle>
@@ -835,81 +841,82 @@
   <circle class="dot dot-rs-pgdorm-ir d2" cx="1199.4" cy="625.9" r="3.2"><title>crates/pgdorm-ir/src/schema/validate.rs (22 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-ir d0" cx="1177.1" cy="609.5" r="4.7"><title>crates/pgdorm-ir/src/types.rs (103 symbols)</title></circle>
   <circle class="dot dot-rs-pgdorm-ir d2" cx="1187.9" cy="667.1" r="2.9"><title>crates/pgdorm-ir/src/value.rs (14 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1250.3" cy="438.5" r="3.0"><title>crates/pgdorm-wire/src/codec/array.rs (15 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1342.8" cy="437.3" r="2.9"><title>crates/pgdorm-wire/src/codec/composite.rs (12 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1161.4" cy="437.9" r="3.2"><title>crates/pgdorm-wire/src/codec/mod.rs (23 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1271.7" cy="498.1" r="2.9"><title>crates/pgdorm-wire/src/config/dsn.rs (12 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1133.0" cy="478.3" r="3.9"><title>crates/pgdorm-wire/src/config/mod.rs (49 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d0" cx="1149.0" cy="389.8" r="3.8"><title>crates/pgdorm-wire/src/conn/mod.rs (47 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d0" cx="1255.1" cy="405.6" r="2.9"><title>crates/pgdorm-wire/src/conn/pipeline/encode.rs (14 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d0" cx="1363.9" cy="404.3" r="2.8"><title>crates/pgdorm-wire/src/conn/pipeline/execute.rs (10 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d0" cx="1363.8" cy="386.5" r="3.1"><title>crates/pgdorm-wire/src/conn/pipeline/mod.rs (18 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d0" cx="1309.6" cy="388.8" r="3.2"><title>crates/pgdorm-wire/src/conn/probe/mod.rs (23 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d0" cx="1147.2" cy="407.0" r="3.1"><title>crates/pgdorm-wire/src/conn/probe/salvage.rs (17 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d0" cx="1199.8" cy="405.3" r="3.1"><title>crates/pgdorm-wire/src/conn/sasl.rs (17 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d0" cx="1253.5" cy="390.2" r="3.3"><title>crates/pgdorm-wire/src/conn/simple_exec.rs (24 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d0" cx="1201.1" cy="389.0" r="3.3"><title>crates/pgdorm-wire/src/conn/sql_lex.rs (26 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d0" cx="1305.8" cy="406.8" r="2.8"><title>crates/pgdorm-wire/src/conn/startup.rs (11 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1223.2" cy="475.8" r="3.2"><title>crates/pgdorm-wire/src/copy/mod.rs (21 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1340.3" cy="499.3" r="2.6"><title>crates/pgdorm-wire/src/copy/spec.rs (6 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1235.9" cy="496.8" r="2.9"><title>crates/pgdorm-wire/src/copy/text.rs (13 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1305.9" cy="495.5" r="2.8"><title>crates/pgdorm-wire/src/error.rs (11 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1310.8" cy="477.0" r="3.2"><title>crates/pgdorm-wire/src/json/mod.rs (20 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1251.2" cy="473.7" r="3.2"><title>crates/pgdorm-wire/src/json/numeric.rs (21 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1166.3" cy="496.5" r="2.9"><title>crates/pgdorm-wire/src/json/scalars.rs (14 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1206.3" cy="495.4" r="2.9"><title>crates/pgdorm-wire/src/lib.rs (14 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1195.8" cy="474.5" r="3.2"><title>crates/pgdorm-wire/src/listen.rs (22 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1280.3" cy="475.3" r="3.2"><title>crates/pgdorm-wire/src/observer.rs (21 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d1" cx="1250.4" cy="420.8" r="3.1"><title>crates/pgdorm-wire/src/pool/acquire.rs (19 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d1" cx="1344.1" cy="419.8" r="2.9"><title>crates/pgdorm-wire/src/pool/exec.rs (14 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d1" cx="1161.4" cy="419.9" r="3.4"><title>crates/pgdorm-wire/src/pool/mod.rs (28 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1375.2" cy="477.0" r="3.1"><title>crates/pgdorm-wire/src/row.rs (18 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1344.5" cy="477.8" r="3.2"><title>crates/pgdorm-wire/src/stream.rs (20 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d3" cx="1318.3" cy="455.8" r="3.1"><title>crates/pgdorm-wire/src/transport/mod.rs (17 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d3" cx="1185.2" cy="457.5" r="3.4"><title>crates/pgdorm-wire/src/transport/tls.rs (29 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1376.9" cy="496.5" r="2.6"><title>crates/pgdorm-wire/src/tx/guard.rs (6 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1159.5" cy="475.1" r="3.3"><title>crates/pgdorm-wire/src/tx/mod.rs (26 symbols)</title></circle>
-  <circle class="dot dot-rs-pgdorm-wire d2" cx="1137.8" cy="495.0" r="3.0"><title>crates/pgdorm-wire/src/tx/savepoint.rs (15 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1216.3" cy="438.6" r="3.0"><title>crates/pgdorm-wire/src/codec/array.rs (15 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1354.9" cy="437.4" r="2.5"><title>crates/pgdorm-wire/src/codec/array_binary.rs (5 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1286.1" cy="437.4" r="2.9"><title>crates/pgdorm-wire/src/codec/composite.rs (12 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1150.1" cy="438.0" r="3.3"><title>crates/pgdorm-wire/src/codec/mod.rs (24 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1271.7" cy="498.3" r="2.9"><title>crates/pgdorm-wire/src/config/dsn.rs (12 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1133.0" cy="479.0" r="3.9"><title>crates/pgdorm-wire/src/config/mod.rs (49 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d0" cx="1149.0" cy="389.7" r="3.8"><title>crates/pgdorm-wire/src/conn/mod.rs (47 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d0" cx="1255.1" cy="405.1" r="2.9"><title>crates/pgdorm-wire/src/conn/pipeline/encode.rs (14 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d0" cx="1363.9" cy="403.8" r="2.8"><title>crates/pgdorm-wire/src/conn/pipeline/execute.rs (10 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d0" cx="1363.8" cy="386.3" r="3.1"><title>crates/pgdorm-wire/src/conn/pipeline/mod.rs (18 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d0" cx="1309.6" cy="388.6" r="3.2"><title>crates/pgdorm-wire/src/conn/probe/mod.rs (23 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d0" cx="1147.2" cy="406.5" r="3.1"><title>crates/pgdorm-wire/src/conn/probe/salvage.rs (17 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d0" cx="1199.8" cy="404.8" r="3.1"><title>crates/pgdorm-wire/src/conn/sasl.rs (17 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d0" cx="1253.5" cy="390.0" r="3.3"><title>crates/pgdorm-wire/src/conn/simple_exec.rs (24 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d0" cx="1201.1" cy="388.9" r="3.3"><title>crates/pgdorm-wire/src/conn/sql_lex.rs (26 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d0" cx="1305.8" cy="406.2" r="2.8"><title>crates/pgdorm-wire/src/conn/startup.rs (11 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1223.2" cy="476.5" r="3.2"><title>crates/pgdorm-wire/src/copy/mod.rs (21 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1340.3" cy="499.6" r="2.6"><title>crates/pgdorm-wire/src/copy/spec.rs (6 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1235.9" cy="497.0" r="2.9"><title>crates/pgdorm-wire/src/copy/text.rs (13 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1305.9" cy="495.8" r="2.8"><title>crates/pgdorm-wire/src/error.rs (11 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1310.8" cy="477.7" r="3.2"><title>crates/pgdorm-wire/src/json/mod.rs (20 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1251.2" cy="474.4" r="3.2"><title>crates/pgdorm-wire/src/json/numeric.rs (21 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1166.3" cy="496.7" r="2.9"><title>crates/pgdorm-wire/src/json/scalars.rs (14 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1206.3" cy="495.6" r="2.9"><title>crates/pgdorm-wire/src/lib.rs (14 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1195.8" cy="475.1" r="3.2"><title>crates/pgdorm-wire/src/listen.rs (22 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1280.3" cy="476.0" r="3.2"><title>crates/pgdorm-wire/src/observer.rs (21 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d1" cx="1250.4" cy="419.9" r="3.1"><title>crates/pgdorm-wire/src/pool/acquire.rs (19 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d1" cx="1344.1" cy="418.9" r="2.9"><title>crates/pgdorm-wire/src/pool/exec.rs (14 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d1" cx="1161.4" cy="419.0" r="3.4"><title>crates/pgdorm-wire/src/pool/mod.rs (28 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1375.2" cy="477.7" r="3.1"><title>crates/pgdorm-wire/src/row.rs (18 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1344.5" cy="478.5" r="3.2"><title>crates/pgdorm-wire/src/stream.rs (20 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d3" cx="1318.3" cy="456.9" r="3.1"><title>crates/pgdorm-wire/src/transport/mod.rs (17 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d3" cx="1185.2" cy="458.6" r="3.4"><title>crates/pgdorm-wire/src/transport/tls.rs (29 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1376.9" cy="496.7" r="2.6"><title>crates/pgdorm-wire/src/tx/guard.rs (6 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1159.5" cy="475.8" r="3.3"><title>crates/pgdorm-wire/src/tx/mod.rs (26 symbols)</title></circle>
+  <circle class="dot dot-rs-pgdorm-wire d2" cx="1137.8" cy="495.3" r="3.0"><title>crates/pgdorm-wire/src/tx/savepoint.rs (15 symbols)</title></circle>
 </g>
 <g class="flows">
   <path class="flow-thin edge-py-testing" stroke-opacity=".50" stroke-width="1.5" d="M234.0,323.0 C262.0,323.0 310.0,326.0 338.0,326.0"><title>pgdorm.testing builds via root pgdorm &amp; pgdorm.typing public facades</title></path>
   <path class="flow-thin edge-rs-pgdorm-compiler" stroke-opacity="0.44" stroke-width="1.4" d="M896.0,320.0 C960.8,320.0 975.2,194.7 1040.0,194.7"><title>pgdorm-py/pool+telemetry → pgdorm-compiler: 1 refs (1 file pairs)</title></path>
   <path class="flow-thin edge-rs-pgdorm-erd" stroke-opacity="0.44" stroke-width="1.5" d="M896.0,682.0 C1040.0,716.0 1300.0,716.0 1340.0,688.0"><title>pgdorm-py/expr+convert+errors → pgdorm-erd: 2 refs (1 file pairs)</title></path>
   <path class="flow-thin edge-rs-pgdorm-compiler" stroke-opacity="0.44" stroke-width="1.7" d="M896.0,168.0 C960.8,168.0 975.2,146.0 1040.0,146.0"><title>pgdorm-py/ddl → pgdorm-compiler: 3 refs (2 file pairs)</title></path>
-  <path class="flow-thin edge-rs-pgdorm-wire" stroke-opacity="0.44" stroke-width="1.7" d="M896.0,654.0 C960.8,654.0 975.2,504.0 1040.0,504.0"><title>pgdorm-py/expr+convert+errors → pgdorm-wire: 3 refs (3 file pairs)</title></path>
-  <path class="flow-thin edge-rs-pgdorm-ir" stroke-opacity="0.44" stroke-width="1.7" d="M896.0,524.0 C960.8,524.0 975.2,639.0 1040.0,639.0"><title>pgdorm-py/query+hydrate → pgdorm-ir: 4 refs (4 file pairs)</title></path>
+  <path class="flow-thin edge-rs-pgdorm-wire" stroke-opacity="0.44" stroke-width="1.7" d="M896.0,654.0 C960.8,654.0 975.2,504.0 1040.0,504.0"><title>pgdorm-py/expr+convert+errors → pgdorm-wire: 4 refs (4 file pairs)</title></path>
   <path class="flow-thin edge-rs-pgdorm-ir" stroke-opacity="0.44" stroke-width="1.9" d="M896.0,204.0 C960.8,204.0 975.2,604.0 1040.0,604.0"><title>pgdorm-py/ddl → pgdorm-ir: 6 refs (2 file pairs)</title></path>
+  <path class="flow-thin edge-rs-pgdorm-ir" stroke-opacity="0.44" stroke-width="1.9" d="M896.0,524.0 C960.8,524.0 975.2,639.0 1040.0,639.0"><title>pgdorm-py/query+hydrate → pgdorm-ir: 6 refs (5 file pairs)</title></path>
   <path class="flow-thin edge-ffi" stroke-opacity="0.44" stroke-width="2.0" d="M230.0,252.0 Q254,278.0 254,420 L254,698 Q254,718 274,718 L761.0,718 Q781.0,718 781.0,696.0"><title>pgdorm.codegraph → pgdorm-py/expr+convert+errors: 8 refs (4 file pairs)</title></path>
   <path class="flow-thin edge-ffi" stroke-opacity="0.44" stroke-width="2.0" d="M582.0,476.0 C639.6,476.0 652.4,204.0 710.0,204.0"><title>pgdorm.query → pgdorm-py/ddl: 8 refs (1 file pairs)</title></path>
   <path class="flow-thin edge-ffi-expr" stroke-opacity="0.44" stroke-width="2.1" d="M710.0,644.0 C696.0,644.0 696.0,176.0 710.0,176.0"><title>pgdorm-py/expr+convert+errors → pgdorm-py/ddl: 9 refs (2 file pairs)</title></path>
-  <path class="flow-thin edge-rs-pgdorm-wire" stroke-opacity="0.44" stroke-width="2.1" d="M896.0,496.0 C960.8,496.0 975.2,445.0 1040.0,445.0"><title>pgdorm-py/query+hydrate → pgdorm-wire: 9 refs (5 file pairs)</title></path>
   <path class="flow-thin edge-py-codegraph" stroke-opacity="0.44" stroke-width="2.1" d="M248.0,189.0 C294.8,189.0 291.2,144.0 338.0,144.0"><title>pgdorm.codegraph → pgdorm.migrate: 9 refs (1 file pairs)</title></path>
   <path class="flow-thin edge-ffi" stroke-opacity="0.44" stroke-width="2.1" d="M582.0,192.0 C639.6,192.0 652.4,468.0 710.0,468.0"><title>pgdorm.migrate → pgdorm-py/query+hydrate: 9 refs (3 file pairs)</title></path>
   <path class="flow edge-rs-pgdorm-erd" stroke-opacity="0.48" stroke-width="2.1" d="M1276.0,635.0 C1260.0,635.0 1260.0,635.0 1244.0,635.0"><title>pgdorm-erd → pgdorm-ir: 10 refs (6 file pairs)</title></path>
   <path class="flow edge-rs-pgdorm-wire" stroke-opacity="0.48" stroke-width="2.1" d="M1256.0,352.0 C1256.0,329.0 1256.0,329.0 1256.0,306.0"><title>pgdorm-wire → pgdorm-compiler: 10 refs (10 file pairs)</title></path>
+  <path class="flow edge-rs-pgdorm-wire" stroke-opacity="0.49" stroke-width="2.2" d="M896.0,496.0 C960.8,496.0 975.2,445.0 1040.0,445.0"><title>pgdorm-py/query+hydrate → pgdorm-wire: 11 refs (6 file pairs)</title></path>
   <path class="flow edge-ffi-pool" stroke-opacity="0.51" stroke-width="2.3" d="M791.0,370.0 C791.0,402.0 791.0,402.0 791.0,434.0"><title>pgdorm-py/pool+telemetry → pgdorm-py/query+hydrate: 15 refs (8 file pairs)</title></path>
   <path class="flow edge-ffi-ddl" stroke-opacity="0.52" stroke-width="2.4" d="M896.0,176.0 C910.0,176.0 910.0,644.0 896.0,644.0"><title>pgdorm-py/ddl → pgdorm-py/expr+convert+errors: 19 refs (3 file pairs)</title></path>
   <path class="flow edge-rs-pgdorm-compiler" stroke-opacity="0.53" stroke-width="2.6" d="M896.0,626.0 C960.8,626.0 975.2,292.0 1040.0,292.0"><title>pgdorm-py/expr+convert+errors → pgdorm-compiler: 24 refs (6 file pairs)</title></path>
   <path class="flow edge-ffi-pool" stroke-opacity="0.55" stroke-width="2.7" d="M896.0,328.0 C910.0,328.0 910.0,644.0 896.0,644.0"><title>pgdorm-py/pool+telemetry → pgdorm-py/expr+convert+errors: 30 refs (9 file pairs)</title></path>
-  <path class="flow edge-ffi-query" stroke-opacity="0.55" stroke-width="2.7" d="M791.0,538.0 C791.0,565.0 791.0,565.0 791.0,592.0"><title>pgdorm-py/query+hydrate → pgdorm-py/expr+convert+errors: 31 refs (11 file pairs)</title></path>
   <path class="flow edge-rs-pgdorm-wire" stroke-opacity="0.55" stroke-width="2.8" d="M896.0,356.0 C960.8,356.0 975.2,386.0 1040.0,386.0"><title>pgdorm-py/pool+telemetry → pgdorm-wire: 32 refs (19 file pairs)</title></path>
-  <path class="flow edge-rs-pgdorm-compiler" stroke-opacity="0.56" stroke-width="2.8" d="M896.0,468.0 C960.8,468.0 975.2,243.3 1040.0,243.3"><title>pgdorm-py/query+hydrate → pgdorm-compiler: 36 refs (13 file pairs)</title></path>
+  <path class="flow edge-ffi-query" stroke-opacity="0.55" stroke-width="2.8" d="M791.0,538.0 C791.0,565.0 791.0,565.0 791.0,592.0"><title>pgdorm-py/query+hydrate → pgdorm-py/expr+convert+errors: 33 refs (13 file pairs)</title></path>
+  <path class="flow edge-rs-pgdorm-compiler" stroke-opacity="0.56" stroke-width="2.9" d="M896.0,468.0 C960.8,468.0 975.2,243.3 1040.0,243.3"><title>pgdorm-py/query+hydrate → pgdorm-compiler: 38 refs (13 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.56" stroke-width="2.9" d="M582.0,396.0 C639.6,396.0 652.4,644.7 710.0,644.7"><title>pgdorm.runtime → pgdorm-py/expr+convert+errors: 38 refs (12 file pairs)</title></path>
   <path class="flow edge-rs-pgdorm-ir" stroke-opacity="0.58" stroke-width="3.2" d="M896.0,682.0 C960.8,682.0 975.2,674.0 1040.0,674.0"><title>pgdorm-py/expr+convert+errors → pgdorm-ir: 57 refs (21 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.58" stroke-width="3.2" d="M582.0,240.0 C639.6,240.0 652.4,626.0 710.0,626.0"><title>pgdorm.migrate → pgdorm-py/expr+convert+errors: 57 refs (21 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.59" stroke-width="3.3" d="M582.0,320.0 C639.6,320.0 652.4,186.0 710.0,186.0"><title>pgdorm.runtime → pgdorm-py/ddl: 61 refs (5 file pairs)</title></path>
-  <path class="flow edge-ffi" stroke-opacity="0.59" stroke-width="3.3" d="M582.0,507.0 C639.6,507.0 652.4,524.0 710.0,524.0"><title>pgdorm.query → pgdorm-py/query+hydrate: 63 refs (10 file pairs)</title></path>
+  <path class="flow edge-ffi" stroke-opacity="0.59" stroke-width="3.4" d="M582.0,507.0 C639.6,507.0 652.4,524.0 710.0,524.0"><title>pgdorm.query → pgdorm-py/query+hydrate: 68 refs (11 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.60" stroke-width="3.4" d="M582.0,370.7 C639.6,370.7 652.4,496.0 710.0,496.0"><title>pgdorm.runtime → pgdorm-py/query+hydrate: 71 refs (17 file pairs)</title></path>
-  <path class="flow edge-rs-pgdorm-wire" stroke-opacity="0.60" stroke-width="3.4" d="M1142.0,518.0 C1142.0,544.0 1142.0,544.0 1142.0,570.0"><title>pgdorm-wire → pgdorm-ir: 72 refs (31 file pairs)</title></path>
+  <path class="flow edge-rs-pgdorm-wire" stroke-opacity="0.60" stroke-width="3.4" d="M1142.0,518.0 C1142.0,544.0 1142.0,544.0 1142.0,570.0"><title>pgdorm-wire → pgdorm-ir: 75 refs (33 file pairs)</title></path>
   <path class="flow edge-py-runtime" stroke-opacity="0.60" stroke-width="3.5" d="M338.0,394.0 C272.0,394.0 272.0,651.0 234.0,651.0"><title>pgdorm.runtime → pgdorm.enums: 80 refs (18 file pairs)</title></path>
   <path class="flow edge-py-codegraph" stroke-opacity="0.61" stroke-width="3.6" d="M248.0,189.0 C294.8,189.0 291.2,320.0 338.0,320.0"><title>pgdorm.codegraph → pgdorm.runtime: 93 refs (18 file pairs)</title></path>
-  <path class="flow edge-py-query" stroke-opacity="0.62" stroke-width="3.8" d="M338.0,536.0 C282.0,536.0 282.0,651.0 234.0,651.0"><title>pgdorm.query → pgdorm.enums: 106 refs (19 file pairs)</title></path>
+  <path class="flow edge-py-query" stroke-opacity="0.62" stroke-width="3.8" d="M338.0,536.0 C282.0,536.0 282.0,651.0 234.0,651.0"><title>pgdorm.query → pgdorm.enums: 108 refs (20 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.63" stroke-width="3.9" d="M582.0,345.3 C639.6,345.3 652.4,338.0 710.0,338.0"><title>pgdorm.runtime → pgdorm-py/pool+telemetry: 119 refs (31 file pairs)</title></path>
   <path class="flow edge-py-codegraph" stroke-opacity="0.63" stroke-width="3.9" d="M248.0,189.0 C294.8,189.0 291.2,618.0 338.0,618.0"><title>pgdorm.codegraph → pgdorm.model: 120 refs (17 file pairs)</title></path>
   <path class="flow edge-rs-pgdorm-compiler" stroke-opacity="0.63" stroke-width="3.9" d="M1040.0,292.0 C1014.0,327.0 1014.0,557.0 1040.0,592.0"><title>pgdorm-compiler → pgdorm-ir: 123 refs (63 file pairs)</title></path>
   <path class="flow edge-ffi" stroke-opacity="0.63" stroke-width="4.0" d="M582.0,144.0 C639.6,144.0 652.4,168.0 710.0,168.0"><title>pgdorm.migrate → pgdorm-py/ddl: 127 refs (18 file pairs)</title></path>
-  <path class="flow edge-ffi" stroke-opacity="0.63" stroke-width="4.0" d="M582.0,538.0 C639.6,538.0 652.4,663.3 710.0,663.3"><title>pgdorm.query → pgdorm-py/expr+convert+errors: 134 refs (24 file pairs)</title></path>
   <path class="flow edge-py-migrate" stroke-opacity="0.64" stroke-width="4.2" d="M338.0,238.0 C262.0,238.0 262.0,651.0 234.0,651.0"><title>pgdorm.migrate → pgdorm.enums: 157 refs (28 file pairs)</title></path>
+  <path class="flow edge-ffi" stroke-opacity="0.65" stroke-width="4.3" d="M582.0,538.0 C639.6,538.0 652.4,663.3 710.0,663.3"><title>pgdorm.query → pgdorm-py/expr+convert+errors: 166 refs (26 file pairs)</title></path>
   <path class="flow edge-py-codegraph" stroke-opacity="0.65" stroke-width="4.3" d="M248.0,189.0 C294.8,189.0 291.2,476.0 338.0,476.0"><title>pgdorm.codegraph → pgdorm.query: 168 refs (27 file pairs)</title></path>
   <path class="flow edge-py-migrate" stroke-opacity="0.65" stroke-width="4.3" d="M338.0,192.0 C310.0,214.0 310.0,469.0 338.0,491.0"><title>pgdorm.migrate → pgdorm.query: 169 refs (32 file pairs)</title></path>
   <path class="flow edge-py-model" stroke-opacity="0.66" stroke-width="4.5" d="M338.0,684.0 C292.0,684.0 292.0,661.0 234.0,661.0"><title>pgdorm.model → pgdorm.enums: 199 refs (24 file pairs)</title></path>
@@ -918,10 +925,10 @@
   <path class="flow edge-py-runtime" stroke-opacity="0.68" stroke-width="5.1" d="M460.0,410.0 C460.0,424.4 460.0,427.6 460.0,442.0"><title>pgdorm.runtime → pgdorm.query: 303 refs (70 file pairs)</title></path>
   <path class="flow edge-py-migrate" stroke-opacity="0.71" stroke-width="5.8" d="M338.0,192.0 C298.0,214.0 298.0,614.0 338.0,636.0"><title>pgdorm.migrate → pgdorm.model: 483 refs (92 file pairs)</title></path>
   <path class="flow edge-py-runtime" stroke-opacity="0.72" stroke-width="6.0" d="M338.0,358.0 C322.0,380.0 322.0,614.0 338.0,636.0"><title>pgdorm.runtime → pgdorm.model: 548 refs (95 file pairs)</title></path>
-  <path class="flow edge-py-query" stroke-opacity="0.76" stroke-width="6.8" d="M460.0,552.0 C460.0,566.4 460.0,569.6 460.0,584.0"><title>pgdorm.query → pgdorm.model: 1,504 refs (184 file pairs)</title></path>
+  <path class="flow edge-py-query" stroke-opacity="0.76" stroke-width="6.8" d="M460.0,552.0 C460.0,566.4 460.0,569.6 460.0,584.0"><title>pgdorm.query → pgdorm.model: 1,535 refs (188 file pairs)</title></path>
 </g>
 <g class="arrows">
-  <g transform="translate(460.0,573.5) rotate(90.0)"><title>pgdorm.query → pgdorm.model: 1,504 refs (184 file pairs)</title><path class="arrow arr-py-query" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(460.0,573.5) rotate(90.0)"><title>pgdorm.query → pgdorm.model: 1,535 refs (188 file pairs)</title><path class="arrow arr-py-query" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(327.9,570.4) rotate(86.7)"><title>pgdorm.runtime → pgdorm.model: 548 refs (95 file pairs)</title><path class="arrow arr-py-runtime" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(312.8,534.6) rotate(84.9)"><title>pgdorm.migrate → pgdorm.model: 483 refs (92 file pairs)</title><path class="arrow arr-py-migrate" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(460.0,431.5) rotate(90.0)"><title>pgdorm.runtime → pgdorm.query: 303 refs (70 file pairs)</title><path class="arrow arr-py-runtime" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
@@ -930,40 +937,40 @@
   <g transform="translate(262.7,663.4) rotate(-169.3)"><title>pgdorm.model → pgdorm.enums: 199 refs (24 file pairs)</title><path class="arrow arr-py-model" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(320.4,420.9) rotate(84.7)"><title>pgdorm.migrate → pgdorm.query: 169 refs (32 file pairs)</title><path class="arrow arr-py-migrate" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(315.2,446.2) rotate(71.5)"><title>pgdorm.codegraph → pgdorm.query: 168 refs (27 file pairs)</title><path class="arrow arr-py-codegraph" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(680.1,650.3) rotate(42.8)"><title>pgdorm.query → pgdorm-py/expr+convert+errors: 166 refs (26 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(248.3,608.0) rotate(99.0)"><title>pgdorm.migrate → pgdorm.enums: 157 refs (28 file pairs)</title><path class="arrow arr-py-migrate" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(680.1,650.3) rotate(42.8)"><title>pgdorm.query → pgdorm-py/expr+convert+errors: 134 refs (24 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,165.5) rotate(10.1)"><title>pgdorm.migrate → pgdorm-py/ddl: 127 refs (18 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1023.6,518.4) rotate(84.9)"><title>pgdorm-compiler → pgdorm-ir: 123 refs (63 file pairs)</title><path class="arrow arr-rs-pgdorm-compiler" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,338.8) rotate(-3.1)"><title>pgdorm.runtime → pgdorm-py/pool+telemetry: 119 refs (31 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(257.9,639.0) rotate(131.8)"><title>pgdorm.query → pgdorm.enums: 106 refs (19 file pairs)</title><path class="arrow arr-py-query" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(257.9,639.0) rotate(131.8)"><title>pgdorm.query → pgdorm.enums: 108 refs (20 file pairs)</title><path class="arrow arr-py-query" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(315.2,306.4) rotate(53.8)"><title>pgdorm.codegraph → pgdorm.runtime: 93 refs (18 file pairs)</title><path class="arrow arr-py-codegraph" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(253.1,624.3) rotate(108.2)"><title>pgdorm.runtime → pgdorm.enums: 80 refs (18 file pairs)</title><path class="arrow arr-py-runtime" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(1142.0,552.2) rotate(90.0)"><title>pgdorm-wire → pgdorm-ir: 72 refs (31 file pairs)</title><path class="arrow arr-rs-pgdorm-wire" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(1142.0,552.2) rotate(90.0)"><title>pgdorm-wire → pgdorm-ir: 75 refs (33 file pairs)</title><path class="arrow arr-rs-pgdorm-wire" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,483.0) rotate(42.8)"><title>pgdorm.runtime → pgdorm-py/query+hydrate: 71 refs (17 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(680.1,522.2) rotate(7.2)"><title>pgdorm.query → pgdorm-py/query+hydrate: 63 refs (10 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(680.1,522.2) rotate(7.2)"><title>pgdorm.query → pgdorm-py/query+hydrate: 68 refs (11 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,199.9) rotate(-44.7)"><title>pgdorm.runtime → pgdorm-py/ddl: 61 refs (5 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,585.9) rotate(70.7)"><title>pgdorm.migrate → pgdorm-py/expr+convert+errors: 57 refs (21 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1006.4,674.8) rotate(-3.0)"><title>pgdorm-py/expr+convert+errors → pgdorm-ir: 57 refs (21 file pairs)</title><path class="arrow arr-rs-pgdorm-ir" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,618.8) rotate(61.5)"><title>pgdorm.runtime → pgdorm-py/expr+convert+errors: 38 refs (12 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(1006.4,266.7) rotate(-55.9)"><title>pgdorm-py/query+hydrate → pgdorm-compiler: 36 refs (13 file pairs)</title><path class="arrow arr-rs-pgdorm-compiler" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(1006.4,266.7) rotate(-55.9)"><title>pgdorm-py/query+hydrate → pgdorm-compiler: 38 refs (13 file pairs)</title><path class="arrow arr-rs-pgdorm-compiler" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(791.0,573.5) rotate(90.0)"><title>pgdorm-py/query+hydrate → pgdorm-py/expr+convert+errors: 33 refs (13 file pairs)</title><path class="arrow arr-ffi-query" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1006.4,382.9) rotate(11.2)"><title>pgdorm-py/pool+telemetry → pgdorm-wire: 32 refs (19 file pairs)</title><path class="arrow arr-rs-pgdorm-wire" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(791.0,573.5) rotate(90.0)"><title>pgdorm-py/query+hydrate → pgdorm-py/expr+convert+errors: 31 refs (11 file pairs)</title><path class="arrow arr-ffi-query" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(904.8,575.7) rotate(92.4)"><title>pgdorm-py/pool+telemetry → pgdorm-py/expr+convert+errors: 30 refs (9 file pairs)</title><path class="arrow arr-ffi-pool" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1006.4,326.7) rotate(-65.5)"><title>pgdorm-py/expr+convert+errors → pgdorm-compiler: 24 refs (6 file pairs)</title><path class="arrow arr-rs-pgdorm-compiler" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(904.8,542.9) rotate(91.6)"><title>pgdorm-py/ddl → pgdorm-py/expr+convert+errors: 19 refs (3 file pairs)</title><path class="arrow arr-ffi-ddl" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(791.0,412.1) rotate(90.0)"><title>pgdorm-py/pool+telemetry → pgdorm-py/query+hydrate: 15 refs (8 file pairs)</title><path class="arrow arr-ffi-pool" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(1006.4,450.3) rotate(-18.5)"><title>pgdorm-py/query+hydrate → pgdorm-wire: 11 refs (6 file pairs)</title><path class="arrow arr-rs-pgdorm-wire" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1254.9,635.0) rotate(180.0)"><title>pgdorm-erd → pgdorm-ir: 10 refs (6 file pairs)</title><path class="arrow arr-rs-pgdorm-erd" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1256.0,321.7) rotate(-90.0)"><title>pgdorm-wire → pgdorm-compiler: 10 refs (10 file pairs)</title><path class="arrow arr-rs-pgdorm-wire" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(315.2,148.7) rotate(-25.1)"><title>pgdorm.codegraph → pgdorm.migrate: 9 refs (1 file pairs)</title><path class="arrow arr-py-codegraph" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,439.3) rotate(63.9)"><title>pgdorm.migrate → pgdorm-py/query+hydrate: 9 refs (3 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(701.2,277.1) rotate(-88.4)"><title>pgdorm-py/expr+convert+errors → pgdorm-py/ddl: 9 refs (2 file pairs)</title><path class="arrow arr-ffi-expr" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(1006.4,450.3) rotate(-18.5)"><title>pgdorm-py/query+hydrate → pgdorm-wire: 9 refs (5 file pairs)</title><path class="arrow arr-rs-pgdorm-wire" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(680.1,232.3) rotate(-63.6)"><title>pgdorm.query → pgdorm-py/ddl: 8 refs (1 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(735.0,718.0) rotate(0.0)"><title>pgdorm.codegraph → pgdorm-py/expr+convert+errors: 8 refs (4 file pairs)</title><path class="arrow arr-ffi" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1006.4,562.4) rotate(69.2)"><title>pgdorm-py/ddl → pgdorm-ir: 6 refs (2 file pairs)</title><path class="arrow arr-rs-pgdorm-ir" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(1006.4,627.0) rotate(37.1)"><title>pgdorm-py/query+hydrate → pgdorm-ir: 4 refs (4 file pairs)</title><path class="arrow arr-rs-pgdorm-ir" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(1006.4,627.0) rotate(37.1)"><title>pgdorm-py/query+hydrate → pgdorm-ir: 6 refs (5 file pairs)</title><path class="arrow arr-rs-pgdorm-ir" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(1006.4,519.6) rotate(-44.6)"><title>pgdorm-py/expr+convert+errors → pgdorm-wire: 4 refs (4 file pairs)</title><path class="arrow arr-rs-pgdorm-wire" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1006.4,148.3) rotate(-8.2)"><title>pgdorm-py/ddl → pgdorm-compiler: 3 refs (2 file pairs)</title><path class="arrow arr-rs-pgdorm-compiler" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(1006.4,519.6) rotate(-44.6)"><title>pgdorm-py/expr+convert+errors → pgdorm-wire: 3 refs (3 file pairs)</title><path class="arrow arr-rs-pgdorm-wire" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1292.3,701.4) rotate(-8.2)"><title>pgdorm-py/expr+convert+errors → pgdorm-erd: 2 refs (1 file pairs)</title><path class="arrow arr-rs-pgdorm-erd" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1006.4,207.7) rotate(-39.5)"><title>pgdorm-py/pool+telemetry → pgdorm-compiler: 1 refs (1 file pairs)</title><path class="arrow arr-rs-pgdorm-compiler" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
 </g>
@@ -974,7 +981,7 @@
 <circle class="dot dot-py-model d0" cx="168" cy="775" r="4.5"/><circle class="dot dot-py-model d1" cx="181" cy="775" r="4.5"/><circle class="dot dot-py-model d2" cx="194" cy="775" r="4.5"/><circle class="dot dot-py-model d3" cx="207" cy="775" r="4.5"/>
 <text x="220" y="779" class="leg-txt">outer (top, light) → deep (bottom, dark)</text>
 <line class="flow edge-ffi" x1="510" y1="775" x2="544" y2="775" stroke-width="3" stroke-opacity=".75"/>
-<text x="552" y="779" class="leg-txt">Python → PyO3 FFI (260 FFI_BINDS resolved 1-hop)</text>
+<text x="552" y="779" class="leg-txt">Python → PyO3 FFI (261 FFI_BINDS resolved 1-hop)</text>
 <line class="flow edge-rs-pgdorm-compiler" x1="910" y1="775" x2="944" y2="775" stroke-width="3" stroke-opacity=".75"/>
 <text x="952" y="779" class="leg-txt">FFI → Rust crates (colored by target crate)</text>
 </g>

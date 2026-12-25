@@ -99,7 +99,11 @@ fn write_wrapped_join_clause(w: &mut SqlWriter, j: &JoinClause, idx: usize) {
     let marker = format!("_cov_j{idx}");
     let alias = j.alias.as_deref().unwrap_or(&j.table);
     if let Some(sub) = &j.lateral_subquery {
-        w.push_str(" LATERAL (SELECT true AS ");
+        if j.origin == Some(crate::ast::JoinOrigin::IncludeDecorrelated) {
+            w.push_str(" (SELECT true AS ");
+        } else {
+            w.push_str(" LATERAL (SELECT true AS ");
+        }
         w.push_str(&marker);
         w.push_str(", * FROM ");
         w.with_indented_parens(|w| {

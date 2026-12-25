@@ -4,7 +4,7 @@ use pgdorm_ir::{PgType, Value};
 
 use crate::compose::QueryAst;
 
-use super::{sql_enum, Expr, FuncExpr, JoinOrigin, LockMode};
+use super::{sql_enum, Expr, FuncExpr, LockMode};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrderBy {
@@ -75,6 +75,36 @@ pub struct JoinClause {
     pub lateral_subquery: Option<Box<QueryAst>>,
     pub unnest: Option<UnnestTable>,
     pub origin: Option<JoinOrigin>,
+}
+
+/// Transparent provenance metadata for ORM-synthesized joins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum JoinOrigin {
+    Include,
+    IncludeDecorrelated,
+    AsofJoin,
+    KnnJoin,
+}
+
+impl JoinOrigin {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Include => "include",
+            Self::IncludeDecorrelated => "include_decorrelated",
+            Self::AsofJoin => "asof_join",
+            Self::KnnJoin => "knn_join",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "include" => Some(Self::Include),
+            "include_decorrelated" => Some(Self::IncludeDecorrelated),
+            "asof_join" => Some(Self::AsofJoin),
+            "knn_join" => Some(Self::KnnJoin),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

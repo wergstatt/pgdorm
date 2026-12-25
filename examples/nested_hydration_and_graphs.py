@@ -116,7 +116,7 @@ async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
     print(f"naive multi-1:N JOIN rows={len(naive_rows)} (3 charges x 2 payments Cartesian trap)")
     # => naive multi-1:N JOIN rows=6 (3 charges x 2 payments Cartesian trap)
 
-    # 2. Select.include() aggregates sibling 1:N children in correlated LATERAL subqueries in 1 RTT.
+    # 2. Select.include() decorrelates sibling 1:N children via CTE + columnar array_agg in 1 RTT.
     async with pool.trace() as tr:
         folios = await pool.all(
             pgd.select(Booking)

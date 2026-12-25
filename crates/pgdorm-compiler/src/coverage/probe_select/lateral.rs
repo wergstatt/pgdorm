@@ -23,35 +23,58 @@ pub(super) fn collect_include_children_branches(
     probes: &mut Vec<(usize, ProbeBool)>,
 ) {
     for j in &stmt.joins {
-        if j.origin != Some(JoinOrigin::Include) {
-            continue;
-        }
+        let is_decorr = match j.origin {
+            Some(JoinOrigin::Include) => false,
+            Some(JoinOrigin::IncludeDecorrelated) => true,
+            _ => continue,
+        };
         let alias = j.alias.as_deref().unwrap_or(&j.table).to_owned();
-        let len_expr = Expr::Func(Box::new(FuncExpr {
-            name: FuncName::known_builtin("jsonb_array_length"),
-            args: vec![Expr::Column {
+        let lat_is_columnar = !is_decorr
+            && matches!(
+                j.lateral_subquery.as_deref(),
+                Some(QueryAst::Select(sub))
+                    if matches!(
+                        sub.items.first(),
+                        Some(SelectItem::Expr { alias: Some(a), .. }) if a == "_a0"
+                    )
+            );
+        let (has_child_pb, empty_pb) = if is_decorr || lat_is_columnar {
+            let key_col = Expr::Column {
                 table: Some(alias.clone()),
-                name: "items".to_owned(),
-            }],
-            distinct: false,
-            order_by: Vec::new(),
-            within_group: Vec::new(),
-            filter: None,
-            over: None,
-        }));
-        let zero = Expr::Param {
-            value: Value::Int4(0),
-            pg_type: PgType::Int4,
-        };
-        let has_children = Expr::Binary {
-            left: Box::new(len_expr.clone()),
-            op: BinOp::Gt,
-            right: Box::new(zero.clone()),
-        };
-        let is_empty = Expr::Binary {
-            left: Box::new(len_expr),
-            op: BinOp::Eq,
-            right: Box::new(zero),
+                name: if is_decorr { "_k0" } else { "_a0" }.to_owned(),
+            };
+            (
+                ProbeBool::IsNotNull(key_col.clone()),
+                ProbeBool::IsNull(key_col),
+            )
+        } else {
+            let len_expr = Expr::Func(Box::new(FuncExpr {
+                name: FuncName::known_builtin("jsonb_array_length"),
+                args: vec![Expr::Column {
+                    table: Some(alias.clone()),
+                    name: "items".to_owned(),
+                }],
+                distinct: false,
+                order_by: Vec::new(),
+                within_group: Vec::new(),
+                filter: None,
+                over: None,
+            }));
+            let zero = Expr::Param {
+                value: Value::Int4(0),
+                pg_type: PgType::Int4,
+            };
+            let has_children = Expr::Binary {
+                left: Box::new(len_expr.clone()),
+                op: BinOp::Gt,
+                right: Box::new(zero.clone()),
+            };
+            let is_empty = Expr::Binary {
+                left: Box::new(len_expr),
+                op: BinOp::Eq,
+                right: Box::new(zero),
+            };
+            (ProbeBool::IsTrue(has_children), ProbeBool::IsTrue(is_empty))
         };
         let frag = format!("include {alias}");
         catalog.with_provenance(Some("include".to_owned()), None, |catalog| {
@@ -62,7 +85,7 @@ pub(super) fn collect_include_children_branches(
                 "has_children",
                 frag.clone(),
                 format!("include `{alias}` returned >= 1 child"),
-                ProbeBool::guarded(where_guard, ProbeBool::IsTrue(has_children)),
+                ProbeBool::guarded(where_guard, has_child_pb),
             );
             catalog.push_sql(
                 probes,
@@ -70,7 +93,7 @@ pub(super) fn collect_include_children_branches(
                 "empty",
                 frag,
                 format!("include `{alias}` returned 0 children"),
-                ProbeBool::guarded(where_guard, ProbeBool::IsTrue(is_empty)),
+                ProbeBool::guarded(where_guard, empty_pb),
             );
         });
     }
@@ -159,7 +182,7 @@ fn extract_correlation_expr(expr: &Expr) -> Option<Expr> {
 
 fn lateral_probe_ast_for_origin(origin: JoinOrigin, lat: &QueryAst) -> Option<QueryAst> {
     match origin {
-        JoinOrigin::Include => {
+        JoinOrigin::Include | JoinOrigin::IncludeDecorrelated => {
             let inner_sel = match lat {
                 QueryAst::Select(sub) => Some(sub.as_ref()),
                 QueryAst::With(w) => w.ctes.first().and_then(|c| match &c.base {
@@ -292,6 +315,9 @@ pub(super) fn collect_single_join_on_probes(
         outer_env,
         schema,
     } = probe_ctx;
+    if j.origin == Some(JoinOrigin::IncludeDecorrelated) {
+        return;
+    }
     let cond_expr = join_condition_expr(&j.condition);
     if cond_expr.is_none() && j.extra_filter.is_none() {
         return;

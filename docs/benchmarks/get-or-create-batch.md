@@ -11,13 +11,13 @@ Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% alrea
 <!-- dorm:bench get_or_create_batch -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **45.2M** (10.3M + 34.9M) | 114.1 KiB | 5.15 ms | 25.9 KiB / 16.1 KiB | 7.57 ms |
-| SQLAlchemy 2 | **4** | **103.1M** (45.2M + 57.9M) | 598.2 KiB | 6.64 ms | 60.5 KiB / 26.4 KiB | 16.80 ms |
-| SQLModel | **4** | **103.3M** (45.3M + 58.0M) | 621.3 KiB | 6.62 ms | 60.5 KiB / 26.4 KiB | 16.95 ms |
-| Django ORM | **4** | **157.7M** (95.5M + 62.2M) | 371.9 KiB | 9.04 ms | 25.9 KiB / 14.8 KiB | 20.25 ms |
-| Iceaxe | **4** | **191.1M** (136.0M + 55.0M) | 622.6 KiB | 6.60 ms | 59.1 KiB / 26.4 KiB | 23.40 ms |
-| Oxyde | **5** | **74.3M** (23.3M + 50.9M) | 338.6 KiB | 5.38 ms | 30.6 KiB / 16.2 KiB | 12.15 ms |
-| SeaORM (Rust) | **6** | **59.4M** (11.6M + 47.9M) | 0 B | 5.33 ms | 32.7 KiB / 37.4 KiB | 9.79 ms |
+| **pgdorm** | **1** | **45.0M** (10.3M + 34.7M) | 114.1 KiB | 4.21 ms | 25.9 KiB / 16.1 KiB | 6.08 ms |
+| SQLModel | **4** | **102.3M** (45.2M + 57.1M) | 599.2 KiB | 5.03 ms | 60.5 KiB / 26.4 KiB | 13.37 ms |
+| SQLAlchemy 2 | **4** | **114.2M** (45.2M + 69.0M) | 598.2 KiB | 5.26 ms | 60.5 KiB / 26.4 KiB | 14.48 ms |
+| Django ORM | **4** | **157.0M** (95.4M + 61.6M) | 371.9 KiB | 7.22 ms | 25.9 KiB / 14.8 KiB | 16.89 ms |
+| Iceaxe | **4** | **191.7M** (136.2M + 55.4M) | 622.6 KiB | 5.36 ms | 59.1 KiB / 26.4 KiB | 18.86 ms |
+| Oxyde | **5** | **73.7M** (23.3M + 50.4M) | 338.7 KiB | 4.35 ms | 30.6 KiB / 16.2 KiB | 10.05 ms |
+| SeaORM (Rust) | **6** | **59.4M** (11.4M + 47.9M) | 0 B | 4.41 ms | 32.7 KiB / 37.4 KiB | 8.27 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **10.3M** instr · 7.57 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.131.0` (pgdorm-wire (Rust)) · **1 RTT** · **10.3M** instr · 6.08 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
@@ -53,7 +53,7 @@ async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tup
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **11.6M** instr · 9.79 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **11.4M** instr · 8.27 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/pg_native.rs"
 pub async fn get_or_create_feed_items(
@@ -96,7 +96,7 @@ pub async fn get_or_create_feed_items(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **5 RTTs** · **23.3M** instr · 12.15 ms · [`pg_native_oxyde.py`](../../bench/adapters/pg_native_oxyde.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **5 RTTs** · **23.3M** instr · 10.05 ms · [`pg_native_oxyde.py`](../../bench/adapters/pg_native_oxyde.py)
 
 ```python title="bench/adapters/pg_native_oxyde.py"
 async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
@@ -122,7 +122,7 @@ async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tup
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **4 RTTs** · **136.0M** instr · 23.40 ms · [`pg_native_iceaxe.py`](../../bench/adapters/pg_native_iceaxe.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **4 RTTs** · **136.2M** instr · 18.86 ms · [`pg_native_iceaxe.py`](../../bench/adapters/pg_native_iceaxe.py)
 
 ```python title="bench/adapters/pg_native_iceaxe.py"
 async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
@@ -143,7 +143,7 @@ async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tup
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **45.2M** instr · 16.80 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **45.2M** instr · 14.48 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
 
 ```python title="bench/adapters/pg_native_sa.py"
 async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
@@ -169,7 +169,7 @@ async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tup
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **45.3M** instr · 16.95 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **45.2M** instr · 13.37 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
 
 ```python title="bench/adapters/pg_native_sqlmodel.py"
 async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
@@ -195,7 +195,7 @@ async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tup
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **4 RTTs** · **95.5M** instr · 20.25 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **4 RTTs** · **95.4M** instr · 16.89 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
 
 ```python title="bench/adapters/pg_native_django.py"
 async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:

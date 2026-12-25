@@ -350,6 +350,7 @@ fn provenance_enum_roundtrips_and_shortcut_annotations() {
     assert_eq!(ExprOrigin::SeekCursor.rollup_key(), None);
     for (k, v) in [
         ("include", JoinOrigin::Include),
+        ("include_decorrelated", JoinOrigin::IncludeDecorrelated),
         ("asof_join", JoinOrigin::AsofJoin),
         ("knn_join", JoinOrigin::KnnJoin),
     ] {

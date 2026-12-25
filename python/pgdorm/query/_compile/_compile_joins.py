@@ -259,7 +259,29 @@ def _compile_include_join(
         inner_joins = ()
     inner_filter = and_filter(inc.correlation, inc.where)
     empty_arr = RustExpr.func("jsonb_build_array", [])
-    if inc.limit is None:
+    if inc.limit is None and inc.columnar:
+        assert inc.projected_cols is not None
+        child_qual = inc.child.alias or inc.child.table.__pg_table__
+        arr_exprs = tuple(
+            (
+                build_func_expr(
+                    "array_agg",
+                    (Expr(RustExpr.column(cname, child_qual)),),
+                    options=FuncCallOptions(agg_order_by=inc.order_by),
+                )._rust,
+                f"_a{ci}",
+            )
+            for ci, cname in enumerate(inc.projected_cols)
+        )
+        sub_col: Select[object] = Select(
+            _source=inner_src,
+            _joins=inner_joins,
+            _projection=SelectedExprs(exprs=arr_exprs),
+            _filter=inner_filter,
+            _unfiltered_reason=unfiltered_reason,
+        )
+        compiled_lat = compile_select_fn(sub_col, search_path=search_path)
+    elif inc.limit is None:
         agg = build_func_expr(
             "jsonb_agg",
             (row_arr,),

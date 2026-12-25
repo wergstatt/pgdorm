@@ -54,7 +54,7 @@ for b in q.missed_branches:
 <!-- dorm:code cookbook_fastapi_nested_endpoints#BOOKING_QUERY -->
 ```python title="examples/cookbook_fastapi_nested_endpoints.py · BOOKING_QUERY"
 # One constant 1-RTT graph combining 1:1 joins with 1:N (`Payment`) and M:N (`Guest` via
-# `BookingGuest`) `.include(...)` lateral collections without parent row multiplication.
+# `BookingGuest`) `.include(...)` decorrelated collections without parent row multiplication.
 BOOKING_QUERY = (
     pgd.select(Booking)
     .join(Dormitory)

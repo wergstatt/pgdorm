@@ -287,6 +287,21 @@ fn decode_scalar_to_py(
     }
 }
 
+/// Decode a raw PostgreSQL binary cell slice directly into a Python object.
+#[inline]
+pub(crate) fn decode_binary_slice_to_py(
+    py: Python<'_>,
+    slice: &[u8],
+    pg_oid: u32,
+    cache: &PyTypeCache,
+) -> PyResult<Py<PyAny>> {
+    if let Some(res) = decode_scalar_to_py(py, slice, pg_oid, cache) {
+        return res;
+    }
+    let val = pgdorm_wire::codec::decode_value(slice, pg_oid).map_err(wire_err_to_py)?;
+    value_to_py(py, val)
+}
+
 /// Decode column `idx` of `row` directly from raw PostgreSQL wire bytes into a Python object.
 #[inline]
 pub fn decode_row_col_to_py(

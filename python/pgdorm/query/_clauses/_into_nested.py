@@ -24,6 +24,7 @@ from pgdorm.query._clauses._into_targets import (
 )
 from pgdorm.query._clauses._joins import (
     IncludeSpec,
+    is_columnar_include_eligible,
 )
 
 
@@ -33,6 +34,7 @@ class _IntoWalkState:
     joined: tuple[_BoundSource, ...]
     includes: tuple[IncludeSpec, ...]
     narrowed_includes: dict[str, tuple[str, ...]]
+    columnar_includes: dict[str, bool]
     leaf_cols: list[tuple[str | None, str]]
     leaf_pg_types: list[str | None]
     field_getter: typing.Callable[[type[object]], tuple[str, ...]]
@@ -108,7 +110,7 @@ def _match_dto_include(
 
 def _record_include_projection(
     inc: IncludeSpec, cols: tuple[str, ...], state: _IntoWalkState
-) -> int:
+) -> tuple[int, bool]:
     prev = state.narrowed_includes.get(inc.lat_alias)
     if prev is not None and prev != cols:
         raise QueryBuildError(
@@ -116,10 +118,19 @@ def _record_include_projection(
             "add a second .include(..., alias=...) for distinct projections"
         )
     state.narrowed_includes[inc.lat_alias] = cols
+    columnar = is_columnar_include_eligible(inc, cols)
+    state.columnar_includes[inc.lat_alias] = columnar
     idx = len(state.leaf_cols)
-    state.leaf_cols.append((inc.lat_alias, "items"))
-    state.leaf_pg_types.append("jsonb")
-    return idx
+    if columnar:
+        tbl_cols = inc.child.table.__pg_columns__
+        for i, cname in enumerate(cols):
+            state.leaf_cols.append((inc.lat_alias, f"_a{i}"))
+            pg_ty = "xid" if cname == "xmin" else tbl_cols[cname].pg_type
+            state.leaf_pg_types.append(f"{pg_ty}[]")
+    else:
+        state.leaf_cols.append((inc.lat_alias, "items"))
+        state.leaf_pg_types.append("jsonb")
+    return idx, columnar
 
 
 def _bind_collection_field(
@@ -140,7 +151,9 @@ def _bind_collection_field(
         if inc.child.table.__pg_optimistic_lock__:
             cols = (*cols, "xmin")
             pg_types = (*pg_types, "xid")
-        col_idx = _record_include_projection(inc, cols, state)
+        col_idx, columnar = _record_include_projection(inc, cols, state)
+        if columnar:
+            return (fname, ("table_col", col_idx, inc.child.table, is_tuple, len(cols)))
         return (fname, ("table", col_idx, inc.child.table, is_tuple, pg_types))
 
     dto_fields = state.field_getter(elem_cls)
@@ -151,7 +164,7 @@ def _bind_collection_field(
             f"Nested collection model {elem_cls.__name__} field(s) {missing} do not exist on "
             f"{inc.child.table.__name__}"
         )
-    col_idx = _record_include_projection(inc, dto_fields, state)
+    col_idx, columnar = _record_include_projection(inc, dto_fields, state)
     child_hints = typing.get_type_hints(elem_cls, include_extras=True)
     field_specs: tuple[_PlanCollectionDtoField, ...] = tuple(
         (
@@ -164,7 +177,8 @@ def _bind_collection_field(
         )
         for f in dto_fields
     )
-    return (fname, ("dto", col_idx, elem_cls, is_tuple, (_is_kw_only(elem_cls), field_specs)))
+    tag: typing.Literal["dto", "dto_col"] = "dto_col" if columnar else "dto"
+    return (fname, (tag, col_idx, elem_cls, is_tuple, (_is_kw_only(elem_cls), field_specs)))
 
 
 def _bind_table_field(

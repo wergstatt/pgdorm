@@ -29,7 +29,11 @@ pub(super) fn read_be_i32(
     Ok(i32::from_be_bytes(arr))
 }
 
-fn read_be_u32(bytes: &[u8], offset: usize, err: &'static str) -> Result<u32, WireError> {
+pub(super) fn read_be_u32(
+    bytes: &[u8],
+    offset: usize,
+    err: &'static str,
+) -> Result<u32, WireError> {
     read_be_i32(bytes, offset, err).map(|v| v as u32)
 }
 

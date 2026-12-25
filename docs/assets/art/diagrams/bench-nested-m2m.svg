@@ -11,13 +11,13 @@
 <pattern id="bench-nested-m2m-dots-fast" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-ok,#146352)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-ok,#146352)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-ok,#146352)" fill-opacity="0.62"/></pattern>
 <pattern id="bench-nested-m2m-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#61564c)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-nested-m2m-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.62"/></pattern>
-<clipPath id="bench-nested-m2m-clip-0"><rect x="166" y="72" width="172.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-nested-m2m-clip-1"><rect x="166" y="102" width="283.0" height="18" rx="4"/></clipPath>
-<clipPath id="bench-nested-m2m-clip-2"><rect x="166" y="132" width="400.1" height="18" rx="4"/></clipPath>
-<clipPath id="bench-nested-m2m-clip-3"><rect x="166" y="162" width="420.5" height="18" rx="4"/></clipPath>
-<clipPath id="bench-nested-m2m-clip-4"><rect x="166" y="192" width="463.7" height="18" rx="4"/></clipPath>
-<clipPath id="bench-nested-m2m-clip-5"><rect x="166" y="222" width="485.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-nested-m2m-clip-6"><rect x="166" y="252" width="521.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-nested-m2m-clip-0"><rect x="166" y="72" width="94.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-nested-m2m-clip-1"><rect x="166" y="102" width="148.4" height="18" rx="4"/></clipPath>
+<clipPath id="bench-nested-m2m-clip-2"><rect x="166" y="132" width="352.2" height="18" rx="4"/></clipPath>
+<clipPath id="bench-nested-m2m-clip-3"><rect x="166" y="162" width="364.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-nested-m2m-clip-4"><rect x="166" y="192" width="394.0" height="18" rx="4"/></clipPath>
+<clipPath id="bench-nested-m2m-clip-5"><rect x="166" y="222" width="418.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-nested-m2m-clip-6"><rect x="166" y="252" width="516.2" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="334" class="b-bg"/>
 <text x="20" y="28" class="b-h">7. M:N Junction &amp; Pydantic DTO</text>
@@ -30,105 +30,104 @@
 <rect x="660" y="39" width="12" height="10" rx="2" fill="url(#bench-nested-m2m-dots-pgdorm)"/>
 <text x="676" y="48" class="b-s">Network</text>
 <text x="166.0" y="290.0" text-anchor="start" class="b-axis">0</text>
-<line x1="307.5" y1="68.0" x2="307.5" y2="276.0" class="b-grid"/>
-<text x="307.5" y="290.0" text-anchor="middle" class="b-axis">50</text>
-<line x1="449.0" y1="68.0" x2="449.0" y2="276.0" class="b-grid-base"/>
-<text x="449.0" y="290.0" text-anchor="middle" class="b-axis-base">100</text>
-<line x1="590.5" y1="68.0" x2="590.5" y2="276.0" class="b-grid"/>
-<text x="590.5" y="290.0" text-anchor="middle" class="b-axis">150</text>
+<line x1="260.3" y1="68.0" x2="260.3" y2="276.0" class="b-grid-base"/>
+<text x="260.3" y="290.0" text-anchor="middle" class="b-axis-base">100</text>
+<line x1="354.7" y1="68.0" x2="354.7" y2="276.0" class="b-grid"/>
+<text x="354.7" y="290.0" text-anchor="middle" class="b-axis">200</text>
+<line x1="543.3" y1="68.0" x2="543.3" y2="276.0" class="b-grid"/>
+<text x="543.3" y="290.0" text-anchor="middle" class="b-axis">400</text>
 <line x1="732.0" y1="68.0" x2="732.0" y2="276.0" class="b-grid"/>
-<text x="732.0" y="290.0" text-anchor="end" class="b-axis">200</text>
+<text x="732.0" y="290.0" text-anchor="end" class="b-axis">600</text>
 <g class="b-row">
-<title>Iceaxe: 61 (9.65 ms — Client 5.18 ms + PG 1.47 ms (15%) + Net 3.00 ms (31%, 3 RTT))</title>
-<text x="156" y="85.0" text-anchor="end" class="b-lbl">Iceaxe</text>
+<title>pgdorm: 100 (5.18 ms — Client 2.21 ms + PG 1.98 ms (38%) + Net 1.00 ms (19%, 1 RTT))</title>
+<text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-nested-m2m-clip-0)">
-<rect x="166.0" y="72" width="92.7" height="18" class="b-peer"/>
-<line x1="258.7" y1="72" x2="258.7" y2="90" class="b-div"/>
-<rect x="258.7" y="72" width="26.3" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
-<line x1="284.9" y1="72" x2="284.9" y2="90" class="b-div"/>
-<rect x="284.9" y="72" width="53.7" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
+<rect x="166.0" y="72" width="40.2" height="18" class="b-fast"/>
+<line x1="206.2" y1="72" x2="206.2" y2="90" class="b-div"/>
+<rect x="206.2" y="72" width="36.0" height="18" fill="url(#bench-nested-m2m-hatch-fast)"/>
+<line x1="242.1" y1="72" x2="242.1" y2="90" class="b-div"/>
+<rect x="242.1" y="72" width="18.2" height="18" fill="url(#bench-nested-m2m-dots-fast)"/>
 </g>
-<text x="311.8" y="84.5" text-anchor="middle" class="b-pgpct">31%</text>
+<text x="224.1" y="84.5" text-anchor="middle" class="b-pgpct">38%</text>
 </g>
 <g class="b-row">
-<title>pgdorm: 100 (15.8 ms — Client 3.23 ms + PG 11.6 ms (73%) + Net 1.00 ms (6%, 1 RTT))</title>
-<text x="156" y="115.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
+<title>Iceaxe: 157 (8.15 ms — Client 3.86 ms + PG 1.30 ms (16%) + Net 3.00 ms (37%, 3 RTT))</title>
+<text x="156" y="115.0" text-anchor="end" class="b-lbl">Iceaxe</text>
 <rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-nested-m2m-clip-1)">
-<rect x="166.0" y="102" width="57.7" height="18" class="b-fast"/>
-<line x1="223.7" y1="102" x2="223.7" y2="120" class="b-div"/>
-<rect x="223.7" y="102" width="207.4" height="18" fill="url(#bench-nested-m2m-hatch-fast)"/>
-<line x1="431.1" y1="102" x2="431.1" y2="120" class="b-div"/>
-<rect x="431.1" y="102" width="17.9" height="18" fill="url(#bench-nested-m2m-dots-fast)"/>
+<rect x="166.0" y="102" width="70.2" height="18" class="b-peer"/>
+<line x1="236.2" y1="102" x2="236.2" y2="120" class="b-div"/>
+<rect x="236.2" y="102" width="23.6" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
+<line x1="259.8" y1="102" x2="259.8" y2="120" class="b-div"/>
+<rect x="259.8" y="102" width="54.6" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
 </g>
-<text x="327.4" y="114.5" text-anchor="middle" class="b-pgpct">73%</text>
+<text x="287.1" y="114.5" text-anchor="middle" class="b-pgpct">37%</text>
 </g>
 <g class="b-row">
-<title>Oxyde: 141 (22.4 ms — Client 11.1 ms + PG 1.29 ms (6%) + Net 10.0 ms (45%, 10 RTT))</title>
-<text x="156" y="145.0" text-anchor="end" class="b-lbl">Oxyde</text>
+<title>Django ORM: 373 (19.3 ms — Client 14.8 ms + PG 1.55 ms (8%) + Net 3.00 ms (16%, 3 RTT))</title>
+<text x="156" y="145.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-nested-m2m-clip-2)">
-<rect x="166.0" y="132" width="198.2" height="18" class="b-peer"/>
-<line x1="364.2" y1="132" x2="364.2" y2="150" class="b-div"/>
-<rect x="364.2" y="132" width="23.0" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
-<line x1="387.2" y1="132" x2="387.2" y2="150" class="b-div"/>
-<rect x="387.2" y="132" width="178.8" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
+<rect x="166.0" y="132" width="269.4" height="18" class="b-peer"/>
+<line x1="435.4" y1="132" x2="435.4" y2="150" class="b-div"/>
+<rect x="435.4" y="132" width="28.1" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
+<line x1="463.6" y1="132" x2="463.6" y2="150" class="b-div"/>
+<rect x="463.6" y="132" width="54.6" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
 </g>
-<text x="476.6" y="144.5" text-anchor="middle" class="b-pgpct">45%</text>
+<text x="490.9" y="144.5" text-anchor="middle" class="b-pgpct">16%</text>
 </g>
 <g class="b-row">
-<title>Django ORM: 149 (23.5 ms — Client 18.5 ms + PG 1.98 ms (8%) + Net 3.00 ms (13%, 3 RTT))</title>
-<text x="156" y="175.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<title>Oxyde: 386 (20.0 ms — Client 8.98 ms + PG 1.04 ms (5%) + Net 10.0 ms (50%, 10 RTT))</title>
+<text x="156" y="175.0" text-anchor="end" class="b-lbl">Oxyde</text>
 <rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-nested-m2m-clip-3)">
-<rect x="166.0" y="162" width="331.5" height="18" class="b-peer"/>
-<line x1="497.5" y1="162" x2="497.5" y2="180" class="b-div"/>
-<rect x="497.5" y="162" width="35.3" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
-<line x1="532.8" y1="162" x2="532.8" y2="180" class="b-div"/>
-<rect x="532.8" y="162" width="53.7" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
+<rect x="166.0" y="162" width="163.4" height="18" class="b-peer"/>
+<line x1="329.4" y1="162" x2="329.4" y2="180" class="b-div"/>
+<rect x="329.4" y="162" width="19.0" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
+<line x1="348.4" y1="162" x2="348.4" y2="180" class="b-div"/>
+<rect x="348.4" y="162" width="182.1" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
 </g>
-<text x="515.2" y="174.5" text-anchor="middle" class="b-pgpct">8%</text>
-<text x="559.6" y="174.5" text-anchor="middle" class="b-pgpct">13%</text>
+<text x="439.4" y="174.5" text-anchor="middle" class="b-pgpct">50%</text>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 164 (25.9 ms — Client 19.4 ms + PG 1.52 ms (6%) + Net 5.00 ms (19%, 5 RTT))</title>
+<title>SQLAlchemy 2: 418 (21.6 ms — Client 15.7 ms + PG 0.90 ms (4%) + Net 5.00 ms (23%, 5 RTT))</title>
 <text x="156" y="205.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-nested-m2m-clip-4)">
-<rect x="166.0" y="192" width="347.0" height="18" class="b-peer"/>
-<line x1="513.0" y1="192" x2="513.0" y2="210" class="b-div"/>
-<rect x="513.0" y="192" width="27.3" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
-<line x1="540.3" y1="192" x2="540.3" y2="210" class="b-div"/>
-<rect x="540.3" y="192" width="89.4" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
+<rect x="166.0" y="192" width="286.6" height="18" class="b-peer"/>
+<line x1="452.6" y1="192" x2="452.6" y2="210" class="b-div"/>
+<rect x="452.6" y="192" width="16.3" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
+<line x1="469.0" y1="192" x2="469.0" y2="210" class="b-div"/>
+<rect x="469.0" y="192" width="91.0" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
 </g>
-<text x="585.0" y="204.5" text-anchor="middle" class="b-pgpct">19%</text>
+<text x="514.5" y="204.5" text-anchor="middle" class="b-pgpct">23%</text>
 </g>
 <g class="b-row">
-<title>SQLModel: 172 (27.2 ms — Client 20.5 ms + PG 1.64 ms (6%) + Net 5.00 ms (18%, 5 RTT))</title>
+<title>SQLModel: 444 (23.0 ms — Client 16.7 ms + PG 1.26 ms (5%) + Net 5.00 ms (22%, 5 RTT))</title>
 <text x="156" y="235.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-nested-m2m-clip-5)">
-<rect x="166.0" y="222" width="367.1" height="18" class="b-peer"/>
-<line x1="533.1" y1="222" x2="533.1" y2="240" class="b-div"/>
-<rect x="533.1" y="222" width="29.4" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
-<line x1="562.5" y1="222" x2="562.5" y2="240" class="b-div"/>
-<rect x="562.5" y="222" width="89.4" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
+<rect x="166.0" y="222" width="304.6" height="18" class="b-peer"/>
+<line x1="470.6" y1="222" x2="470.6" y2="240" class="b-div"/>
+<rect x="470.6" y="222" width="22.9" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
+<line x1="493.5" y1="222" x2="493.5" y2="240" class="b-div"/>
+<rect x="493.5" y="222" width="91.0" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
 </g>
-<text x="607.2" y="234.5" text-anchor="middle" class="b-pgpct">18%</text>
+<text x="539.0" y="234.5" text-anchor="middle" class="b-pgpct">22%</text>
 </g>
 <g class="b-row">
-<title>SeaORM (Rust): 184 (29.1 ms — Client 4.21 ms + PG 0.93 ms (3%) + Net 24.0 ms (82%, 24 RTT))</title>
+<title>SeaORM (Rust): 547 (28.4 ms — Client 3.61 ms + PG 0.74 ms (3%) + Net 24.0 ms (85%, 24 RTT))</title>
 <text x="156" y="265.0" text-anchor="end" class="b-lbl">SeaORM (Rust)</text>
 <rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-nested-m2m-clip-6)">
-<rect x="166.0" y="252" width="75.2" height="18" class="b-peer"/>
-<line x1="241.2" y1="252" x2="241.2" y2="270" class="b-div"/>
-<rect x="241.2" y="252" width="16.6" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
-<line x1="257.9" y1="252" x2="257.9" y2="270" class="b-div"/>
-<rect x="257.9" y="252" width="429.2" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
+<rect x="166.0" y="252" width="65.7" height="18" class="b-peer"/>
+<line x1="231.7" y1="252" x2="231.7" y2="270" class="b-div"/>
+<rect x="231.7" y="252" width="13.5" height="18" fill="url(#bench-nested-m2m-hatch-peer)"/>
+<line x1="245.2" y1="252" x2="245.2" y2="270" class="b-div"/>
+<rect x="245.2" y="252" width="437.0" height="18" fill="url(#bench-nested-m2m-dots-peer)"/>
 </g>
-<text x="472.5" y="264.5" text-anchor="middle" class="b-pgpct">82%</text>
+<text x="463.7" y="264.5" text-anchor="middle" class="b-pgpct">85%</text>
 </g>
 <text x="20" y="324" class="b-s">Dashed blue line = 100 (pgdorm baseline) · % inside hatched / dotted segments = PG Server / Network share · lower is better</text>
 </svg>

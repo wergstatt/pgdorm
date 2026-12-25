@@ -647,7 +647,7 @@
 /benchmarks/trade-offs/#trade-offs-design-choices
 /benchmarks/trade-offs/#1-stateless-by-design-no-hidden-identity-map
 /benchmarks/trade-offs/#2-loopback-cpu-crossover-vs-native-compiled-rust-ad-hoc-ast-cost
-/benchmarks/trade-offs/#3-server-side-jsonb-offloading-workload-10-nested-json-api-workload-7-mn-pydantic-dto
+/benchmarks/trade-offs/#3-server-side-jsonb-offloading-workload-10-nested-json-api
 /benchmarks/trade-offs/#4-sql-shape-parity-when-peers-opt-into-any-workload-2-bulk-insert
 /benchmarks/package-footprint/
 /benchmarks/package-footprint/#package-wheel-footprint-6-python-orms

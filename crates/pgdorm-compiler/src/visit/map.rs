@@ -89,6 +89,10 @@ pub(crate) fn map_expr<M: AstMapper + ?Sized>(expr: &Expr, m: &mut M) -> Expr {
             subquery: Box::new(m.map_subquery(subquery)),
             negated: *negated,
         },
+        Expr::EqAnyArraySubquery { expr, subquery } => Expr::EqAnyArraySubquery {
+            expr: Box::new(map_expr(expr, m)),
+            subquery: Box::new(m.map_subquery(subquery)),
+        },
         Expr::ScalarSubquery(sub) => Expr::ScalarSubquery(Box::new(m.map_subquery(sub))),
         Expr::Func(f) => Expr::Func(Box::new(map_func(f, m))),
         other => map_expr_unary(other, m),
@@ -217,10 +221,6 @@ fn map_group_bys<M: AstMapper + ?Sized>(items: &[GroupByItem], m: &mut M) -> Vec
 
 fn map_join<M: AstMapper + ?Sized>(j: &JoinClause, m: &mut M) -> JoinClause {
     JoinClause {
-        kind: j.kind,
-        schema: j.schema.clone(),
-        table: j.table.clone(),
-        alias: j.alias.clone(),
         condition: match &j.condition {
             JoinCondition::OnExpr(e) => JoinCondition::OnExpr(map_expr(e, m)),
             other => other.clone(),
@@ -230,18 +230,12 @@ fn map_join<M: AstMapper + ?Sized>(j: &JoinClause, m: &mut M) -> JoinClause {
             .lateral_subquery
             .as_deref()
             .map(|ast| Box::new(map_query(ast, m))),
-        unnest: j.unnest.clone(),
-        origin: j.origin,
+        ..j.clone()
     }
 }
 
 pub(crate) fn map_select<M: AstMapper + ?Sized>(s: &SelectStmt, m: &mut M) -> SelectStmt {
     SelectStmt {
-        schema: s.schema.clone(),
-        table: s.table.clone(),
-        table_alias: s.table_alias.clone(),
-        is_cte_ref: s.is_cte_ref,
-        unnest_from: s.unnest_from.clone(),
         from_source: s.from_source.as_ref().map(|src| match src {
             FromSource::Function { func, alias } => FromSource::Function {
                 func: map_func(func, m),
@@ -267,10 +261,7 @@ pub(crate) fn map_select<M: AstMapper + ?Sized>(s: &SelectStmt, m: &mut M) -> Se
         group_by: map_group_bys(&s.group_by, m),
         having: s.having.as_ref().map(|e| map_expr(e, m)),
         order_by: map_order_bys(&s.order_by, m),
-        limit: s.limit,
-        offset: s.offset,
-        for_lock: s.for_lock.clone(),
-        tag: s.tag.clone(),
+        ..s.clone()
     }
 }
 
@@ -414,7 +405,7 @@ pub(crate) fn map_query<M: AstMapper + ?Sized>(ast: &QueryAst, m: &mut M) -> Que
                     recursive_step: c
                         .recursive_step
                         .as_ref()
-                        .map(|(ua, st)| (*ua, map_query(st, m))),
+                        .map(|(u, st)| (*u, map_query(st, m))),
                     ..c.clone()
                 })
                 .collect(),
@@ -423,7 +414,7 @@ pub(crate) fn map_query<M: AstMapper + ?Sized>(ast: &QueryAst, m: &mut M) -> Que
         })),
         QueryAst::Insert(s) => QueryAst::Insert(Box::new(InsertStmt {
             values: s.values.iter().map(|v| m.map_insert_value(v)).collect(),
-            on_conflict: s.on_conflict.as_ref().map(|oc| map_on_conflict(oc, m)),
+            on_conflict: s.on_conflict.as_ref().map(|o| map_on_conflict(o, m)),
             returning: map_returning(&s.returning, m),
             ..(**s).clone()
         })),
@@ -431,7 +422,7 @@ pub(crate) fn map_query<M: AstMapper + ?Sized>(ast: &QueryAst, m: &mut M) -> Que
         QueryAst::InsertFromSelect(s) => {
             QueryAst::InsertFromSelect(Box::new(InsertFromSelectStmt {
                 source: map_query(&s.source, m),
-                on_conflict: s.on_conflict.as_ref().map(|oc| map_on_conflict(oc, m)),
+                on_conflict: s.on_conflict.as_ref().map(|o| map_on_conflict(o, m)),
                 returning: map_returning(&s.returning, m),
                 ..(**s).clone()
             }))

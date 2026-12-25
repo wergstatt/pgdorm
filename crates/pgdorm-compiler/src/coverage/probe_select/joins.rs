@@ -33,6 +33,12 @@ pub(super) fn extract_outer_join_branches(
     };
 
     for (idx, j) in stmt.joins.iter().enumerate() {
+        if matches!(
+            j.origin,
+            Some(JoinOrigin::Include | JoinOrigin::IncludeDecorrelated)
+        ) {
+            continue;
+        }
         let is_inner_temporal = j.kind == JoinKind::Inner
             && matches!(j.origin, Some(JoinOrigin::AsofJoin | JoinOrigin::KnnJoin));
         let is_strict_inner = schema.strict && j.kind == JoinKind::Inner && j.origin.is_none();

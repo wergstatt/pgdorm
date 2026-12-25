@@ -273,16 +273,95 @@ class SemiJoinSpec:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class IncludeSpec:
-    """Typed 1:N or M:N nested collection lowered to `LEFT JOIN LATERAL (... jsonb_agg ...)`."""
+    """Typed 1:N or M:N nested collection lowered via decorrelated CTE or `CROSS JOIN LATERAL`."""
 
     name: str
     lat_alias: str
     child: TableSource
     correlation: Expr[bool]
+    correlation_pairs: tuple[tuple[str, str, str, str], ...] = ()
     through: TableSource | None = None
     through_join: JoinSpec | None = None
     where: Expr[bool] | None = None
     order_by: tuple[OrderSpec, ...] = ()
     limit: int | None = None
     projected_cols: tuple[str, ...] | None = None
+    columnar: bool = False
     lint_warning: str | None = None
+
+
+_COLUMNAR_SAFE_PG_TYPES: frozenset[str] = frozenset(
+    {
+        "bool",
+        "boolean",
+        "int2",
+        "smallint",
+        "int4",
+        "integer",
+        "int8",
+        "bigint",
+        "float4",
+        "real",
+        "float8",
+        "double precision",
+        "numeric",
+        "text",
+        "varchar",
+        "character varying",
+        "char",
+        "bpchar",
+        "character",
+        "bytea",
+        "uuid",
+        "date",
+        "time",
+        "time without time zone",
+        "timestamp",
+        "timestamp without time zone",
+        "timestamptz",
+        "timestamp with time zone",
+        "interval",
+        "json",
+        "jsonb",
+        "inet",
+        "cidr",
+        "macaddr",
+        "macaddr8",
+        "oid",
+        "xid",
+        "oid8",
+        "xid8",
+        "pg_lsn",
+        "tid",
+        "int4range",
+        "int8range",
+        "numrange",
+        "tsrange",
+        "tstzrange",
+        "daterange",
+    }
+)
+_COLUMNAR_PARAM_BASE_TYPES: frozenset[str] = frozenset(
+    {"numeric", "varchar", "character varying", "char", "bpchar", "character"}
+)
+
+
+def is_decorrelatable_include(inc: IncludeSpec) -> bool:
+    return inc.limit is None and bool(inc.correlation_pairs)
+
+
+def is_columnar_safe_pg_type(raw: str) -> bool:
+    low = raw.strip().lower()
+    if low.endswith("[]") or low.startswith("custom:"):
+        return False
+    if low in _COLUMNAR_SAFE_PG_TYPES:
+        return True
+    base = low.split("(", 1)[0].strip()
+    return base in _COLUMNAR_PARAM_BASE_TYPES
+
+
+def is_columnar_include_eligible(inc: IncludeSpec, cols: tuple[str, ...]) -> bool:
+    if not is_decorrelatable_include(inc) or not cols:
+        return False
+    tbl_cols = inc.child.table.__pg_columns__
+    return all(c == "xmin" or is_columnar_safe_pg_type(tbl_cols[c].pg_type) for c in cols)

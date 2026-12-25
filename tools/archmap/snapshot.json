@@ -70,15 +70,15 @@
     "fan_in": [
       [
         "pgdorm._pgdorm",
-        107
+        109
       ],
       [
         "pgdorm.model",
-        97
+        99
       ],
       [
         "pgdorm.enums",
-        92
+        93
       ],
       [
         "pgdorm.query",
@@ -570,27 +570,27 @@
       [
         "pgdorm.query._compile",
         "pgdorm._pgdorm",
-        8
-      ],
-      [
-        "pgdorm.query._compile",
-        "pgdorm.enums",
-        3
-      ],
-      [
-        "pgdorm.query._compile",
-        "pgdorm.model",
         10
       ],
       [
         "pgdorm.query._compile",
+        "pgdorm.enums",
+        4
+      ],
+      [
+        "pgdorm.query._compile",
+        "pgdorm.model",
+        12
+      ],
+      [
+        "pgdorm.query._compile",
         "pgdorm.query._ast",
-        8
+        10
       ],
       [
         "pgdorm.query._compile",
         "pgdorm.query._clauses",
-        9
+        11
       ],
       [
         "pgdorm.query._internal",
@@ -816,8 +816,8 @@
       "pgdorm.model._schema": 14,
       "pgdorm.query": 1,
       "pgdorm.query._ast": 10,
-      "pgdorm.query._clauses": 17,
-      "pgdorm.query._compile": 11,
+      "pgdorm.query._clauses": 18,
+      "pgdorm.query._compile": 13,
       "pgdorm.query._internal": 1,
       "pgdorm.runtime": 1,
       "pgdorm.runtime._exec": 13,

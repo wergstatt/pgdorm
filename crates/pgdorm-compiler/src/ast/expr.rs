@@ -111,33 +111,6 @@ impl ExprOrigin {
     }
 }
 
-/// Transparent provenance metadata for ORM-synthesized joins.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum JoinOrigin {
-    Include,
-    AsofJoin,
-    KnnJoin,
-}
-
-impl JoinOrigin {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Include => "include",
-            Self::AsofJoin => "asof_join",
-            Self::KnnJoin => "knn_join",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "include" => Some(Self::Include),
-            "asof_join" => Some(Self::AsofJoin),
-            "knn_join" => Some(Self::KnnJoin),
-            _ => None,
-        }
-    }
-}
-
 /// Transparent provenance metadata for ORM-synthesized DML statements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DmlOrigin {
@@ -298,6 +271,11 @@ pub enum Expr {
         subquery: Box<SelectStmt>,
         negated: bool,
     },
+    /// PostgreSQL `expr = ANY (ARRAY (SELECT ...))` for single-probe indexed array filtering.
+    EqAnyArraySubquery {
+        expr: Box<Expr>,
+        subquery: Box<SelectStmt>,
+    },
     ScalarSubquery(Box<SelectStmt>),
     Collate {
         expr: Box<Expr>,
@@ -441,7 +419,7 @@ mod tests {
                 "payment",
                 "charge",
                 "invoice",
-                "stay",
+                "stay"
             ]
         );
         Ok(())

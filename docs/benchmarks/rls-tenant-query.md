@@ -11,13 +11,13 @@ Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), 
 <!-- dorm:bench rls_tenant_query -->
 | ORM | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **3.6M** (1.8M + 1.8M) | 0.12 ms | 361 B / 1.7 KiB | 1.65 ms |
-| Iceaxe | **5** | **5.7M** (1.8M + 3.9M) | 0.12 ms | 239 B / 1.7 KiB | 3.63 ms |
-| SQLAlchemy 2 | **5** | **10.0M** (5.9M + 4.0M) | 0.13 ms | 287 B / 1.7 KiB | 4.50 ms |
-| SQLModel | **5** | **10.3M** (6.1M + 4.2M) | 0.12 ms | 287 B / 1.7 KiB | 4.57 ms |
-| Oxyde | **6** | **7.0M** (2.8M + 4.2M) | 0.13 ms | 229 B / 1.8 KiB | 3.64 ms |
-| Django ORM | **6** | **9.0M** (4.0M + 5.1M) | 0.13 ms | 686 B / 1.8 KiB | 4.31 ms |
-| SeaORM (Rust) | **7** | **5.6M** (889k + 4.7M) | 0.10 ms | 269 B / 1.8 KiB | 2.19 ms |
+| **pgdorm** | **1** | **3.6M** (1.8M + 1.7M) | 0.10 ms | 361 B / 1.7 KiB | 1.40 ms |
+| Iceaxe | **5** | **5.5M** (1.8M + 3.7M) | 0.10 ms | 239 B / 1.7 KiB | 2.91 ms |
+| SQLAlchemy 2 | **5** | **10.1M** (6.0M + 4.1M) | 0.10 ms | 287 B / 1.7 KiB | 4.10 ms |
+| SQLModel | **5** | **10.2M** (6.1M + 4.0M) | 0.12 ms | 287 B / 1.7 KiB | 4.28 ms |
+| Oxyde | **6** | **6.7M** (2.8M + 3.8M) | 0.10 ms | 229 B / 1.8 KiB | 3.15 ms |
+| Django ORM | **6** | **9.0M** (4.0M + 5.1M) | 0.12 ms | 686 B / 1.8 KiB | 4.05 ms |
+| SeaORM (Rust) | **7** | **5.4M** (885k + 4.5M) | 0.09 ms | 269 B / 1.8 KiB | 1.97 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.130.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.8M** instr · 1.65 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.131.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.8M** instr · 1.40 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def rls_tenant_request(
@@ -66,7 +66,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **7 RTTs** · **889k** instr · 2.19 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **7 RTTs** · **885k** instr · 1.97 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/core.rs"
 pub async fn rls_tenant_request(
@@ -112,7 +112,7 @@ pub async fn rls_tenant_request(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **6 RTTs** · **2.8M** instr · 3.64 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **6 RTTs** · **2.8M** instr · 3.15 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
 
 ```python title="bench/adapters/oxyde_adapter.py"
 async def rls_tenant_request(
@@ -135,7 +135,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **5 RTTs** · **1.8M** instr · 3.63 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **5 RTTs** · **1.8M** instr · 2.91 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
 
 ```python title="bench/adapters/iceaxe_adapter.py"
 async def rls_tenant_request(
@@ -162,7 +162,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **5.9M** instr · 4.50 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **6.0M** instr · 4.10 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def rls_tenant_request(
@@ -194,7 +194,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **6.1M** instr · 4.57 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **6.1M** instr · 4.28 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def rls_tenant_request(
@@ -226,7 +226,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **6 RTTs** · **4.0M** instr · 4.31 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **6 RTTs** · **4.0M** instr · 4.05 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def rls_tenant_request(

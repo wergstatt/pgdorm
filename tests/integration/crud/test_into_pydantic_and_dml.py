@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 import pgdorm as pgd
-from pgdorm.query._internal import compile_pydantic_tuple_validator
+from pgdorm.query._internal import compile_pydantic_dict_validator
 from pgdorm.testing import TestDB, assert_matches, create, make_factory, unordered
 from tests.test_support.dorm import (
     Booking,
@@ -106,10 +106,10 @@ async def test_pydantic_tuple_hydration_flat_nested_and_fallbacks(dorm_db: TestD
         _GuestTupleBM(guest_id=alice.guest_id, first_name="Alice"),
         _GuestTupleBM(guest_id=bob.guest_id, first_name="Bob"),
     ]
-    # Second execution hits the cached (model_cls, field_order) SchemaValidator.
-    hits_before = compile_pydantic_tuple_validator.cache_info().hits
+    # Second execution hits the cached TypeAdapter validator for the model class.
+    hits_before = compile_pydantic_dict_validator.cache_info().hits
     assert await dorm_db.all(flat_q) == flat_rows
-    assert compile_pydantic_tuple_validator.cache_info().hits > hits_before
+    assert compile_pydantic_dict_validator.cache_info().hits > hits_before
 
     # 2. Nested .into(PydanticModel) uses compiled tuple SchemaValidator at every level (0 dicts).
     nested_q = (

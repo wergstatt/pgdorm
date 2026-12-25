@@ -306,3 +306,285 @@ async def test_nested_and_included_optimistic_lock_xmin_hydration(dorm_db: TestD
     assert updated_from_inc.message == "Fresh hay + water + peanuts"
     with pytest.raises(pgd.OptimisticLockError):
         await dorm_db.update_versioned(inc_note, pgd.Patch(FrontDeskNote, message="Stale"))
+
+
+async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db: TestDB) -> None:
+    from datetime import date
+
+    from pydantic import BaseModel
+
+    from pgdorm.testing import SqlBranchKind, sql_coverage
+    from tests.test_support.dorm import (
+        BookingChannel,
+        BookingStatus,
+        CardPayment,
+        Charge,
+        ChargeKind,
+        ChargeKindType,
+        Payment,
+        Room,
+        RoomCategory,
+    )
+
+    dorm_with_rooms, _rooms, guests = await seed_lisbon(dorm_db)
+    dorm_empty = await dorm_db.insert(
+        Dormitory(
+            code="DEC2",
+            name="Decorr Empty",
+            city="Faro",
+            country="PT",
+            timezone="Europe/Lisbon",
+            opened_on=date(2025, 1, 1),
+        )
+    )
+    extra_rooms = await dorm_db.insert_many(
+        [
+            Room(
+                dormitory_id=dorm_with_rooms.dormitory_id,
+                number="901",
+                floor=9,
+                room_category_type_id=RoomCategory.PRIVATE,
+                max_weight_kg=6_000,
+                max_guests=3,
+                amenities=["hay", "mud-tub"],
+            ),
+            Room(
+                dormitory_id=dorm_with_rooms.dormitory_id,
+                number="902",
+                floor=9,
+                room_category_type_id=RoomCategory.PRIVATE,
+                max_weight_kg=6_000,
+                max_guests=3,
+                amenities=["peanuts"],
+            ),
+        ]
+    )
+    alice, bob, carol = guests[0], guests[1], guests[2]
+    b1, b2, b3 = await dorm_db.insert_many(
+        [
+            Booking(
+                dormitory_id=dorm_with_rooms.dormitory_id,
+                primary_guest_id=alice.guest_id,
+                booking_status_type_id=BookingStatus.CONFIRMED,
+                booking_channel_type_id=BookingChannel.DIRECT,
+                stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 3)),
+                reference_code="DEC-001",
+            ),
+            Booking(
+                dormitory_id=dorm_with_rooms.dormitory_id,
+                primary_guest_id=bob.guest_id,
+                booking_status_type_id=BookingStatus.CONFIRMED,
+                booking_channel_type_id=BookingChannel.DIRECT,
+                stay=pgd.Range(lower=date(2026, 7, 4), upper=date(2026, 7, 6)),
+                reference_code="DEC-002",
+            ),
+            Booking(
+                dormitory_id=dorm_with_rooms.dormitory_id,
+                primary_guest_id=carol.guest_id,
+                booking_status_type_id=BookingStatus.CONFIRMED,
+                booking_channel_type_id=BookingChannel.DIRECT,
+                stay=pgd.Range(lower=date(2026, 7, 7), upper=date(2026, 7, 9)),
+                reference_code="DEC-003",
+            ),
+        ]
+    )
+    await dorm_db.execute(
+        pgd.insert_many(
+            BookingGuest,
+            [
+                BookingGuest(booking_id=b1.booking_id, guest_id=bob.guest_id),
+                BookingGuest(booking_id=b1.booking_id, guest_id=carol.guest_id),
+            ],
+        )
+    )
+    p1, p2 = await dorm_db.insert_many(
+        [
+            CardPayment(booking_id=b1.booking_id, amount=Decimal("42.50"), card_last4="1111"),
+            CardPayment(booking_id=b1.booking_id, amount=Decimal("10.00"), card_last4="2222"),
+        ]
+    )
+    c1, c2, c3 = await dorm_db.insert_many(
+        [
+            Charge(
+                booking_id=b1.booking_id,
+                charge_kind_type_id=ChargeKind.PEANUT_BAR,
+                description="Item 1",
+                quantity=1,
+                unit_price=Decimal("20.00"),
+            ),
+            Charge(
+                booking_id=b1.booking_id,
+                charge_kind_type_id=ChargeKind.PEANUT_BAR,
+                description="Item 2",
+                quantity=1,
+                unit_price=Decimal("30.00"),
+            ),
+            Charge(
+                booking_id=b1.booking_id,
+                charge_kind_type_id=ChargeKind.PEANUT_BAR,
+                description="Item 3",
+                quantity=1,
+                unit_price=Decimal("40.00"),
+            ),
+        ]
+    )
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _PayDto:
+        payment_id: int
+        amount: Decimal
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _BookingM2mMixed:
+        reference_code: str
+        companions: list[Guest]
+        payments: list[_PayDto]
+        top_charges: list[Charge]
+
+    # 1. M:N + 1:N columnar DTO + limit= LATERAL + unprojected ORDER BY + LIMIT/OFFSET
+    q_mixed = (
+        pgd.select(Booking)
+        .where(Booking.booking_id.in_any([b1.booking_id, b2.booking_id, b3.booking_id]))
+        .include(Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc())
+        .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+        .include(Charge, alias="top_charges", order_by=Charge.charge_id.desc(), limit=2)
+        .order_by(Booking.booking_id.desc())
+        .limit(2)
+        .offset(1, reason="verify offset order preservation")
+        .into(_BookingM2mMixed)
+    )
+    mixed_rows = await dorm_db.all(q_mixed)
+    assert [r.reference_code for r in mixed_rows] == ["DEC-002", "DEC-001"]
+    assert mixed_rows[0].companions == []
+    assert mixed_rows[0].payments == []
+    assert mixed_rows[0].top_charges == []
+    assert [g.first_name for g in mixed_rows[1].companions] == sorted(
+        [bob.first_name, carol.first_name]
+    )
+    assert [(p.payment_id, p.amount) for p in mixed_rows[1].payments] == [
+        (p1.payment_id, Decimal("42.50")),
+        (p2.payment_id, Decimal("10.00")),
+    ]
+    assert [c.charge_id for c in mixed_rows[1].top_charges] == [c3.charge_id, c2.charge_id]
+    assert c1.charge_id not in [c.charge_id for c in mixed_rows[1].top_charges]
+
+    # 2. Child table with text[] column (Room.amenities) keeps 1-RTT CTE via jsonb fallback
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormRoomsFull:
+        code: str
+        rooms: list[Room]
+
+    dorm_rows = await dorm_db.all(
+        pgd.select(Dormitory)
+        .where(
+            Dormitory.dormitory_id.in_any([dorm_with_rooms.dormitory_id, dorm_empty.dormitory_id])
+        )
+        .include(
+            Room,
+            alias="rooms",
+            where=Room.room_id.in_any([extra_rooms[0].room_id, extra_rooms[1].room_id]),
+            order_by=Room.number.asc(),
+        )
+        .order_by(Dormitory.code.asc())
+        .into(_DormRoomsFull)
+    )
+    assert [(d.code, [(rm.number, rm.amenities) for rm in d.rooms]) for d in dorm_rows] == [
+        ("DEC2", []),
+        ("LIS", [("901", ["hay", "mud-tub"]), ("902", ["peanuts"])]),
+    ]
+
+    # 3. Outer pgd.with_(user_cte, query=select.include(...)) flattens CTEs cleanly on PG19
+    user_cte = pgd.cte(
+        "target_bk",
+        pgd.select(Booking)
+        .columns(Booking.booking_id)
+        .where(Booking.booking_id.in_any([b1.booking_id, b2.booking_id])),
+    )
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _BkWithPay:
+        reference_code: str
+        payments: tuple[_PayDto, ...]
+
+    with_rows = await dorm_db.all(
+        pgd.with_(
+            user_cte,
+            query=(
+                pgd.select(Booking)
+                .join_cte(user_cte, Booking.booking_id, user_cte[Booking.booking_id])
+                .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+                .order_by(Booking.booking_id.asc())
+                .into(_BkWithPay)
+            ),
+        )
+    )
+    assert [(r.reference_code, len(r.payments)) for r in with_rows] == [
+        ("DEC-001", 2),
+        ("DEC-002", 0),
+    ]
+
+    # 4. Live SQL coverage hits both INCLUDE_CHILDREN outcomes (has_children + empty) + inner where=
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _BkFilteredPay:
+        booking_id: int
+        payments: list[_PayDto]
+
+    with sql_coverage() as cov:
+        cov_rows = await dorm_db.all(
+            pgd.select(Booking)
+            .where(Booking.booking_id.in_any([b1.booking_id, b2.booking_id]))
+            .include(
+                Payment,
+                alias="payments",
+                where=Payment.amount > Decimal("20.00"),
+                order_by=Payment.payment_id.asc(),
+            )
+            .order_by(Booking.booking_id.asc())
+            .into(_BkFilteredPay)
+        )
+    assert [(r.booking_id, [p.payment_id for p in r.payments]) for r in cov_rows] == [
+        (b1.booking_id, [p1.payment_id]),
+        (b2.booking_id, []),
+    ]
+    report = cov.report()
+    assert not report.probe_error_queries
+    inc_branches = [
+        b for q in report.queries for b in q.branches if b.kind == SqlBranchKind.INCLUDE_CHILDREN
+    ]
+    assert {b.outcome for b in inc_branches} == {"has_children", "empty"}
+    missed_inc = [
+        b
+        for q in report.queries
+        for b in q.missed_branches
+        if b.kind == SqlBranchKind.INCLUDE_CHILDREN
+    ]
+    assert missed_inc == []
+
+    # 5. Columnar TypeTable collection (`through=Charge`) + Pydantic columnar DTO collection
+    class _PayPyd(BaseModel):
+        payment_id: int
+        amount: Decimal
+
+    class _BookingTypesAndPyd(BaseModel):
+        reference_code: str
+        charge_kinds: list[ChargeKindType]
+        payments: list[_PayPyd]
+
+    typed_rows = await dorm_db.all(
+        pgd.select(Booking)
+        .where(Booking.booking_id.in_any([b1.booking_id, b2.booking_id]))
+        .include(
+            ChargeKindType,
+            through=Charge,
+            alias="charge_kinds",
+            order_by=ChargeKindType.code.asc(),
+        )
+        .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+        .order_by(Booking.booking_id.asc())
+        .into(_BookingTypesAndPyd)
+    )
+    assert [r.reference_code for r in typed_rows] == ["DEC-001", "DEC-002"]
+    assert typed_rows[0].charge_kinds == [ChargeKindType(ChargeKind.PEANUT_BAR)] * 3
+    assert typed_rows[1].charge_kinds == []
+    assert [p.payment_id for p in typed_rows[0].payments] == [p1.payment_id, p2.payment_id]
+    assert typed_rows[1].payments == []

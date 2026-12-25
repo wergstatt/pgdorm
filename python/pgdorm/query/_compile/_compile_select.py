@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr
@@ -27,6 +27,7 @@ from pgdorm.query._clauses import (
     check_row_lock_compatibility,
 )
 from pgdorm.query._compile._compile_ddl import resolve_schema
+from pgdorm.query._compile._compile_include import compile_select_with_decorrelated_includes
 from pgdorm.query._compile._compile_joins import (
     _apply_semi_joins,
     _check_join_lint,
@@ -179,6 +180,29 @@ def _build_select_spec[RetT](
     )
 
 
+def _compile_select_joins[RetT](
+    stmt: Select[RetT],
+    eff_filter: Expr[bool] | None,
+    *,
+    search_path: str | None,
+    use_user_filters: bool,
+) -> tuple[list[JoinCompileSpec] | None, Expr[bool] | None]:
+    if not stmt._joins and not stmt._includes:
+        return None, eff_filter
+    joins_spec: list[JoinCompileSpec] = []
+    for j in stmt._joins:
+        jspec, cross_f = _compile_join_spec(
+            j,
+            search_path=search_path,
+            include_user_filters=use_user_filters,
+            unfiltered_reason=stmt._unfiltered_reason,
+            compile_select_fn=compile_select,
+        )
+        joins_spec.append(jspec)
+        eff_filter = and_filter(eff_filter, cross_f)
+    return joins_spec, eff_filter
+
+
 def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
     if stmt._includes and stmt._into is None:
         raise QueryBuildError(
@@ -195,19 +219,38 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
     cols, select_exprs = _resolve_projection(
         stmt, src.tbl, src.table_alias, search_path=search_path
     )
-    joins_spec: list[JoinCompileSpec] | None = None
-    if stmt._joins or stmt._includes:
-        joins_spec = []
-        for j in stmt._joins:
-            jspec, cross_f = _compile_join_spec(
-                j,
+    joins_spec, eff_filter = _compile_select_joins(
+        stmt, eff_filter, search_path=search_path, use_user_filters=use_user_filters
+    )
+    if stmt._includes:
+        base_joins = list(joins_spec) if joins_spec else None
+
+        def _make_base_spec(
+            base_exprs: list[tuple[RustExpr, str | None]], keep_order: bool
+        ) -> SelectCompileSpec:
+            spec = _build_select_spec(
+                stmt,
+                src,
+                cols=[],
+                select_exprs=base_exprs,
+                joins_spec=base_joins,
+                eff_filter=eff_filter,
                 search_path=search_path,
-                include_user_filters=use_user_filters,
-                unfiltered_reason=stmt._unfiltered_reason,
+            )
+            return replace(spec, order_by=spec.order_by if keep_order else None, tag=None)
+
+        if (
+            decorr_q := compile_select_with_decorrelated_includes(
+                stmt,
+                base_spec_fn=_make_base_spec,
+                cols=cols,
+                select_exprs=select_exprs,
+                search_path=search_path,
                 compile_select_fn=compile_select,
             )
-            joins_spec.append(jspec)
-            eff_filter = and_filter(eff_filter, cross_f)
+        ) is not None:
+            return decorr_q
+        assert joins_spec is not None
         for inc in stmt._includes:
             joins_spec.append(
                 _compile_include_join(

@@ -101,7 +101,7 @@ async def paginate_guest_directory(pool: pgd.Pool) -> None:
 
 ## 2. Nested child collections with `Select.include()`
 
-When an API endpoint wants a dormitory alongside an ordered typed list of its rooms in a single query without row duplication, `Select.include(...)` builds a correlated `CROSS JOIN LATERAL (...)` aggregate subquery and hydrates directly into your dataclass or Pydantic DTO via `.into(...)`:
+When an API endpoint wants a dormitory alongside an ordered typed list of its rooms in a single query without row duplication, `Select.include(...)` decorrelates the child aggregation via a materialized CTE (`WITH _pgd_inc_base AS MATERIALIZED`) and a single-probe `= ANY (ARRAY (...))` `LEFT JOIN` with native binary columnar `array_agg(...)`, hydrating directly into your dataclass or Pydantic DTO via `.into(...)`:
 
 <!-- dorm:code keyset_pagination_plans#nested_rooms_with_include -->
 ```python title="examples/keyset_pagination_plans.py · nested_rooms_with_include" hl_lines="13"
@@ -123,8 +123,8 @@ async def nested_rooms_with_include(pool: pgd.Pool) -> None:
 
 **What just happened**
 
-- PostgreSQL collects only the requested `Room` columns (`number`, `floor`), sorted by `Room.number.asc()`, directly into a lateral JSONB array and hydrates each element into `RoomSummary`.
-- Even if a dormitory has zero rooms, the scalar `coalesce(jsonb_agg(...), jsonb_build_array())` aggregate inside `CROSS JOIN LATERAL` always emits one row per parent — preserving the dormitory with an empty list instead of dropping it.
+- PostgreSQL collects only the requested `Room` columns (`number`, `floor`), sorted by `Room.number.asc()`, into native binary columnar `array_agg(...)` vectors in one index-backed probe and hydrates each element directly into `RoomSummary`.
+- Even if a dormitory has zero rooms, the outer `LEFT JOIN` preserves the parent row with `NULL` aggregates, which Rust hydrates cleanly into an empty list (`[]`) instead of dropping the dormitory.
 
 > [!TIP]
 > **🦛 Otis's basement: why `ExplainOptions(disable_seqscan=True)` in `explain()`?**
@@ -171,14 +171,22 @@ OFFSET $2;
 -- → 2 rows
 
 -- ── round trip 5 ──
-SELECT dormitory.code, _inc_rooms.items
-FROM core.dormitory
-CROSS JOIN LATERAL (
-  SELECT coalesce(jsonb_agg(jsonb_build_array(room.number, room.floor) ORDER BY room.number ASC), jsonb_build_array()) AS items
+WITH _pgd_inc_base AS MATERIALIZED (
+  SELECT code AS _c0, dormitory_id AS _k0
+  FROM core.dormitory
+  WHERE code = $1
+)
+SELECT _pgd_inc_base._c0, _inc_rooms._a0, _inc_rooms._a1
+FROM _pgd_inc_base
+LEFT JOIN (
+  SELECT room.dormitory_id AS _k0, array_agg(room.number ORDER BY room.number ASC) AS _a0, array_agg(room.floor ORDER BY room.number ASC) AS _a1
   FROM ops.room AS room
-  WHERE room.dormitory_id = dormitory.dormitory_id
-) AS _inc_rooms
-WHERE dormitory.code = $1
+  WHERE room.dormitory_id = ANY (ARRAY (
+    SELECT _pgd_inc_base._k0
+    FROM _pgd_inc_base
+  ))
+  GROUP BY room.dormitory_id
+) AS _inc_rooms ON _inc_rooms._k0 = _pgd_inc_base._k0
 /* op:examples.dorm_include_rooms */;
 -- → 1 row
 ```

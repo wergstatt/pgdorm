@@ -3,8 +3,8 @@
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    Expr, FromSource, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectColumn, SelectItem,
-    UnnestTable,
+    Expr, FromSource, GroupByItem, JoinClause, JoinCondition, JoinKind, JoinOrigin, SelectColumn,
+    SelectItem, UnnestTable,
 };
 use crate::compose::write_query_ast;
 use crate::ddl::{qualify_table, quote_ident};
@@ -229,7 +229,11 @@ pub(crate) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
         j.kind.as_sql()
     });
     if let Some(sub) = &j.lateral_subquery {
-        w.push_str(" LATERAL ");
+        if j.origin == Some(JoinOrigin::IncludeDecorrelated) {
+            w.push_str(" ");
+        } else {
+            w.push_str(" LATERAL ");
+        }
         w.with_indented_parens(|w| w.with_force_qualify(|w| write_query_ast(w, sub)));
         w.push_str(" AS ");
         w.push_str(&quote_ident(j.alias.as_deref().unwrap_or(&j.table)));
@@ -292,7 +296,10 @@ pub(crate) fn write_join_condition_only(w: &mut SqlWriter, j: &JoinClause) {
             if let Some(extra) = &j.extra_filter {
                 w.push_str(" ON ");
                 w.write_expr(extra, 0, true);
-            } else if !matches!(j.kind, JoinKind::Cross) && j.lateral_subquery.is_some() {
+            } else if !matches!(j.kind, JoinKind::Cross)
+                && j.lateral_subquery.is_some()
+                && j.origin != Some(JoinOrigin::IncludeDecorrelated)
+            {
                 w.push_str(" ON TRUE");
             }
         }

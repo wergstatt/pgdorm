@@ -1,10 +1,10 @@
 //! Composition query builders (MERGE, SetOp, CTEs) and trace recorder.
 
 use pgdorm_compiler::{
-    compile_merge, compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch,
-    Expr, FuncExpr, FuncName, LockMode, MergeAction, MergeClause, MergeMatchKind, MergeSource,
-    MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, QueryAst, ReturningItem,
-    SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
+    compile_merge, compile_set_op, compile_with_ctes, flatten_with_stmt, CteCycle, CteDef,
+    CteMaterialized, CteSearch, Expr, FuncExpr, FuncName, LockMode, MergeAction, MergeClause,
+    MergeMatchKind, MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy,
+    QueryAst, ReturningItem, SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -368,11 +368,11 @@ pub(super) fn build_with_ctes(
         .as_deref()
         .cloned()
         .ok_or_else(|| PyValueError::new_err("WITH main query must be a SELECT/SetOp/With"))?;
-    let stmt = WithStmt {
+    let stmt = flatten_with_stmt(WithStmt {
         ctes: parsed,
         main: main_ast,
         tag,
-    };
+    });
     let inner = compile_with_ctes(&stmt);
     Ok(PyCompiledQuery::from_ast(
         inner,

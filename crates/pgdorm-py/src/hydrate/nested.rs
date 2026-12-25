@@ -9,9 +9,12 @@ use pyo3::types::{PyDict, PyString, PyTuple};
 
 use crate::convert::py_types;
 use crate::decode_py::decode_row_col_to_py;
+use crate::hydrate::columnar::{
+    check_columnar_dto_oids, check_columnar_table_oids, check_columnar_type_table_oid,
+};
 use crate::hydrate::nested_slots::{
     all_cells_null, call_model_ctor, check_non_null_field, hydrate_collection_field,
-    parse_collection_field, parse_table_field, pydantic_tuple_validate_fn, DtoCollectionSpec,
+    parse_collection_field, parse_table_field, pydantic_dict_validate_fn, DtoCollectionSpec,
     ModelCtor, NestedField, NestedFieldKind, NestedNode,
 };
 use crate::hydrate::table::oids_compatible;
@@ -29,12 +32,10 @@ impl NestedNode {
         let fields_tup = raw_fields.cast::<PyTuple>()?;
 
         let mut fields = Vec::with_capacity(fields_tup.len());
-        let mut field_names = Vec::with_capacity(fields_tup.len());
         for item in fields_tup.iter() {
             let pair = item.cast::<PyTuple>()?;
             let name_str: String = pair.get_item(0)?.extract()?;
             let name = PyString::intern(py, &name_str).unbind();
-            field_names.push(name.clone_ref(py));
             let target = pair.get_item(1)?;
             let kind = if let Ok(idx) = target.extract::<usize>() {
                 NestedFieldKind::Leaf { idx, post: None }
@@ -57,17 +58,11 @@ impl NestedNode {
             fields.push(NestedField { name, kind });
         }
 
-        let tuple_validate = pydantic_tuple_validate_fn(py, &cls, &field_names)?;
-        let model_validate = if tuple_validate.is_some() {
-            None
-        } else {
-            cls.getattr("model_validate").ok().map(Bound::unbind)
-        };
+        let dict_validate = pydantic_dict_validate_fn(py, &cls)?;
 
         Ok(Self {
             cls: cls.unbind(),
-            tuple_validate,
-            model_validate,
+            dict_validate,
             nullable,
             kw_only,
             leaf_start,
@@ -110,6 +105,25 @@ impl NestedNode {
                             meta.name, meta.pg_oid
                         )));
                     }
+                }
+                NestedFieldKind::TableCollectionColumnar {
+                    plan,
+                    col_offset,
+                    col_count,
+                    ..
+                } => {
+                    check_columnar_table_oids(
+                        &plan.bind(py).borrow(),
+                        columns,
+                        *col_offset,
+                        *col_count,
+                    )?;
+                }
+                NestedFieldKind::TypeTableCollectionColumnar { col_offset, .. } => {
+                    check_columnar_type_table_oid(columns, *col_offset)?;
+                }
+                NestedFieldKind::DtoCollectionColumnar(spec) => {
+                    check_columnar_dto_oids(columns, spec.col_idx, spec.fields.len())?;
                 }
                 NestedFieldKind::Child(child) => child.check_oids(py, columns)?,
             }
@@ -167,8 +181,11 @@ impl NestedNode {
                 Ok(cls.bind(py).call1((pk_val,))?.unbind())
             }
             NestedFieldKind::TableCollection { .. }
+            | NestedFieldKind::TableCollectionColumnar { .. }
             | NestedFieldKind::TypeTableCollection { .. }
-            | NestedFieldKind::DtoCollection(_) => {
+            | NestedFieldKind::TypeTableCollectionColumnar { .. }
+            | NestedFieldKind::DtoCollection(_)
+            | NestedFieldKind::DtoCollectionColumnar(_) => {
                 hydrate_collection_field(py, &field.kind, row, ctx)
             }
             NestedFieldKind::Child(child) => child.hydrate(py, row, ctx),
@@ -185,8 +202,7 @@ impl NestedNode {
 
         let ctor = ModelCtor {
             cls: &self.cls,
-            tuple_validate: self.tuple_validate.as_ref(),
-            model_validate: self.model_validate.as_ref(),
+            dict_validate: self.dict_validate.as_ref(),
             kw_only: self.kw_only,
         };
         call_model_ctor(
@@ -285,25 +301,7 @@ fn hydrate_into_model_with_posts(
         col_names.push(PyString::intern(py, &col.name).unbind());
     }
     let cache = py_types(py)?;
-    if let Some(validate_fn) = pydantic_tuple_validate_fn(py, model_cls, &col_names)? {
-        let validate_bound = validate_fn.bind(py);
-        let mut out = Vec::with_capacity(res.rows.len());
-        for row in &res.rows {
-            let mut vals = Vec::with_capacity(ncols);
-            for i in 0..ncols {
-                let raw = decode_row_col_to_py(py, row, i, cache)?;
-                let val = match posts.and_then(|ps| ps.get(i)).and_then(Option::as_ref) {
-                    Some(post) => post.apply(py, raw)?,
-                    None => raw,
-                };
-                vals.push(val);
-            }
-            let tup = PyTuple::new(py, vals)?;
-            out.push(validate_bound.call1((tup,))?.unbind());
-        }
-        return Ok(out);
-    }
-    let model_validate = model_cls.getattr("model_validate").ok();
+    let dict_validate = pydantic_dict_validate_fn(py, model_cls)?;
     let mut out = Vec::with_capacity(res.rows.len());
     for row in &res.rows {
         let kwargs = PyDict::new(py);
@@ -315,8 +313,8 @@ fn hydrate_into_model_with_posts(
             };
             kwargs.set_item(name.bind(py), val)?;
         }
-        let inst = if let Some(ref validate_fn) = model_validate {
-            validate_fn.call1((&kwargs,))?
+        let inst = if let Some(ref validate_fn) = dict_validate {
+            validate_fn.bind(py).call1((&kwargs,))?
         } else {
             model_cls.call((), Some(&kwargs))?
         };

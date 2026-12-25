@@ -359,8 +359,10 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
 }
 
 mod array;
+mod array_binary;
 mod composite;
 use array::{decode_array, encode_array};
+pub use array_binary::{parse_binary_array_1d, BinaryArray1d};
 use composite::{decode_numeric, decode_range, decode_record, encode_numeric, encode_range};
 
 #[cfg(test)]
