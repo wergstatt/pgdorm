@@ -201,13 +201,23 @@ def pick_one[R](
 
 
 def prepare_json_query(
-    compiled: RustCompiledQuery, *, single_object: bool, mode: JsonMode
+    compiled: RustCompiledQuery,
+    *,
+    single_object: bool,
+    mode: JsonMode,
+    is_nested: bool = False,
 ) -> tuple[RustCompiledQuery, bool]:
     _require_enum(mode, JsonMode, param="mode")
     match mode:
         case JsonMode.CLIENT:
             return compiled, False
         case JsonMode.SERVER:
+            if is_nested:
+                raise QueryBuildError(
+                    "JsonMode.SERVER is not supported for nested .into(...) or "
+                    "Select.include(...) queries; use mode=JsonMode.CLIENT (the default) "
+                    "for zero-hydration Rust JSON serialization"
+                )
             try:
                 return compiled.wrap_server_json(single_object), True
             except ValueError as exc:

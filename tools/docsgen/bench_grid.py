@@ -137,6 +137,7 @@ def toolbar_html() -> str:
             _radio("metric", "duration", "Total Duration", checked=True),
             _radio("metric", "instructions", "Instructions"),
             _radio("metric", "rtts", "Round-Trips"),
+            _radio("metric", "memory", "Peak Py Memory"),
         ]
     )
     scales = "".join(

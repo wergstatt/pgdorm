@@ -1,6 +1,6 @@
 //! Direct PyO3 Rust slot hydration for `pg.Table` models (direct + STI polymorphic).
 
-use pgdorm_wire::{PgRow, QueryResult};
+use pgdorm_wire::{write_json_str, PgRow, QueryResult};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -8,6 +8,7 @@ use pyo3::types::{PyDict, PyList, PyString};
 
 use crate::decode_py::decode_row_col_to_py;
 use crate::hydrate::json_coerce::{coerce_json_cell, parse_json_uint, JsonColKind};
+use crate::hydrate::post::oids_compatible;
 use crate::hydrate::{with_hydrate_ctx, ClassSlotPlan, ColPostProcess, RowHydrateCtx, SlotTarget};
 
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
@@ -44,31 +45,16 @@ enum HydrateKind {
     },
 }
 
+pub(super) type StiColSpec<'a> = (usize, bool, &'a str);
+
 #[pyclass(name = "RustHydrationPlan", frozen)]
 pub struct TableHydrationPlan {
     col_order_len: usize,
     variants_len: usize,
     root_alloc: ClassSlotPlan,
     expected_oids: Vec<(String, u32)>,
+    json_cols: Vec<(Vec<u8>, bool)>,
     kind: HydrateKind,
-}
-
-pub(super) fn oids_compatible(expected: u32, actual: u32) -> bool {
-    if expected == 0 || actual == 0 || expected == actual {
-        return true;
-    }
-    const FAMILIES: &[&[u32]] = &[
-        &[18, 19, 25, 194, 1042, 1043, 2275],
-        &[20, 21, 23, 26, 28],
-        &[22, 1005, 1007, 1016],
-        &[700, 701],
-        &[114, 3802],
-        &[1114, 1184],
-        &[650, 869],
-    ];
-    FAMILIES
-        .iter()
-        .any(|fam| fam.contains(&expected) && fam.contains(&actual))
 }
 
 fn build_sti_kind(
@@ -157,13 +143,22 @@ impl TableHydrationPlan {
         let variants_dict = variants_obj.cast::<PyDict>()?;
         let root_alloc = ClassSlotPlan::from_cls(py, table_cls);
         let mut expected_oids = Vec::with_capacity(col_order.len());
+        let mut json_cols = Vec::with_capacity(col_order.len());
         for col_name in &col_order {
-            let oid: u32 = cols_dict
-                .get_item(col_name)?
+            let col_desc = cols_dict.get_item(col_name)?;
+            let oid: u32 = col_desc
                 .getattr("rust_pg_type")?
                 .getattr("oid")?
                 .extract()?;
             expected_oids.push((col_name.clone(), oid));
+            let mut key = Vec::with_capacity(col_name.len() + 3);
+            write_json_str(col_name, &mut key);
+            key.push(b':');
+            let sec = col_desc
+                .getattr("secret")
+                .and_then(|v| v.extract())
+                .unwrap_or(false);
+            json_cols.push((key, sec));
         }
         let kind = if variants_dict.is_empty() {
             let mut slots = Vec::with_capacity(col_order.len());
@@ -197,6 +192,7 @@ impl TableHydrationPlan {
             variants_len: variants_dict.len(),
             root_alloc,
             expected_oids,
+            json_cols,
             kind,
         })
     }
@@ -204,9 +200,46 @@ impl TableHydrationPlan {
     pub(super) fn col_order_len(&self) -> usize {
         self.col_order_len
     }
-
     pub(super) fn expected_oids(&self) -> &[(String, u32)] {
         &self.expected_oids
+    }
+    pub(super) fn json_cols(&self) -> &[(Vec<u8>, bool)] {
+        &self.json_cols
+    }
+
+    pub(super) fn col_post_at(&self, idx: usize) -> &ColPostProcess {
+        match &self.kind {
+            HydrateKind::Direct { slots, .. } => &slots[idx].1,
+            HydrateKind::PolymorphicSti { col_post, .. } => &col_post[idx],
+        }
+    }
+
+    pub(super) fn sti_disc_idx(&self) -> Option<usize> {
+        match &self.kind {
+            HydrateKind::Direct { .. } => None,
+            HydrateKind::PolymorphicSti { disc_idx, .. } => Some(*disc_idx),
+        }
+    }
+
+    pub(super) fn sti_variant_cols(
+        &self,
+        py: Python<'_>,
+        disc_val: &Bound<'_, PyAny>,
+    ) -> PyResult<Option<Vec<StiColSpec<'_>>>> {
+        let HydrateKind::PolymorphicSti { variants, .. } = &self.kind else {
+            return Ok(None);
+        };
+        for v in variants {
+            if disc_val.eq(v.key.bind(py))? {
+                return Ok(Some(
+                    v.slots
+                        .iter()
+                        .map(|(_, idx, nn, lbl)| (*idx, *nn, lbl.as_str()))
+                        .collect(),
+                ));
+            }
+        }
+        Ok(None)
     }
 
     pub(super) fn check_column_oids(

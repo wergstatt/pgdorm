@@ -11,13 +11,13 @@
 <pattern id="bench-api-json-dots-fast" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-ok,#146352)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-ok,#146352)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-ok,#146352)" fill-opacity="0.62"/></pattern>
 <pattern id="bench-api-json-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#61564c)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-api-json-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.62"/></pattern>
-<clipPath id="bench-api-json-clip-0"><rect x="166" y="72" width="141.5" height="18" rx="4"/></clipPath>
-<clipPath id="bench-api-json-clip-1"><rect x="166" y="102" width="190.4" height="18" rx="4"/></clipPath>
-<clipPath id="bench-api-json-clip-2"><rect x="166" y="132" width="255.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-api-json-clip-3"><rect x="166" y="162" width="256.0" height="18" rx="4"/></clipPath>
-<clipPath id="bench-api-json-clip-4"><rect x="166" y="192" width="318.3" height="18" rx="4"/></clipPath>
-<clipPath id="bench-api-json-clip-5"><rect x="166" y="222" width="426.7" height="18" rx="4"/></clipPath>
-<clipPath id="bench-api-json-clip-6"><rect x="166" y="252" width="504.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-api-json-clip-0"><rect x="166" y="72" width="94.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-api-json-clip-1"><rect x="166" y="102" width="186.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-api-json-clip-2"><rect x="166" y="132" width="250.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-api-json-clip-3"><rect x="166" y="162" width="271.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-api-json-clip-4"><rect x="166" y="192" width="312.4" height="18" rx="4"/></clipPath>
+<clipPath id="bench-api-json-clip-5"><rect x="166" y="222" width="438.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-api-json-clip-6"><rect x="166" y="252" width="513.7" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="334" class="b-bg"/>
 <text x="20" y="28" class="b-h">9. API JSON Endpoint</text>
@@ -30,104 +30,105 @@
 <rect x="660" y="39" width="12" height="10" rx="2" fill="url(#bench-api-json-dots-pgdorm)"/>
 <text x="676" y="48" class="b-s">Network</text>
 <text x="166.0" y="290.0" text-anchor="start" class="b-axis">0</text>
-<line x1="307.5" y1="68.0" x2="307.5" y2="276.0" class="b-grid-base"/>
-<text x="307.5" y="290.0" text-anchor="middle" class="b-axis-base">100</text>
-<line x1="449.0" y1="68.0" x2="449.0" y2="276.0" class="b-grid"/>
-<text x="449.0" y="290.0" text-anchor="middle" class="b-axis">200</text>
-<line x1="590.5" y1="68.0" x2="590.5" y2="276.0" class="b-grid"/>
-<text x="590.5" y="290.0" text-anchor="middle" class="b-axis">300</text>
+<line x1="260.3" y1="68.0" x2="260.3" y2="276.0" class="b-grid-base"/>
+<text x="260.3" y="290.0" text-anchor="middle" class="b-axis-base">100</text>
+<line x1="354.7" y1="68.0" x2="354.7" y2="276.0" class="b-grid"/>
+<text x="354.7" y="290.0" text-anchor="middle" class="b-axis">200</text>
+<line x1="543.3" y1="68.0" x2="543.3" y2="276.0" class="b-grid"/>
+<text x="543.3" y="290.0" text-anchor="middle" class="b-axis">400</text>
 <line x1="732.0" y1="68.0" x2="732.0" y2="276.0" class="b-grid"/>
-<text x="732.0" y="290.0" text-anchor="end" class="b-axis">400</text>
+<text x="732.0" y="290.0" text-anchor="end" class="b-axis">600</text>
 <g class="b-row">
-<title>pgdorm: 100 (4.30 ms — Client 0.90 ms + PG 2.41 ms (56%) + Net 1.00 ms (23%, 1 RTT))</title>
+<title>pgdorm: 100 (2.91 ms — Client 0.97 ms + PG 0.93 ms (32%) + Net 1.00 ms (34%, 1 RTT))</title>
 <text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-api-json-clip-0)">
-<rect x="166.0" y="72" width="29.5" height="18" class="b-fast"/>
-<line x1="195.5" y1="72" x2="195.5" y2="90" class="b-div"/>
-<rect x="195.5" y="72" width="79.1" height="18" fill="url(#bench-api-json-hatch-fast)"/>
-<line x1="274.6" y1="72" x2="274.6" y2="90" class="b-div"/>
-<rect x="274.6" y="72" width="32.9" height="18" fill="url(#bench-api-json-dots-fast)"/>
+<rect x="166.0" y="72" width="31.6" height="18" class="b-fast"/>
+<line x1="197.6" y1="72" x2="197.6" y2="90" class="b-div"/>
+<rect x="197.6" y="72" width="30.3" height="18" fill="url(#bench-api-json-hatch-fast)"/>
+<line x1="227.9" y1="72" x2="227.9" y2="90" class="b-div"/>
+<rect x="227.9" y="72" width="32.4" height="18" fill="url(#bench-api-json-dots-fast)"/>
 </g>
-<text x="235.0" y="84.5" text-anchor="middle" class="b-pgpct">56%</text>
 </g>
 <g class="b-row">
-<title>SeaORM (Rust): 135 (5.79 ms — Client 1.84 ms + PG 0.95 ms (16%) + Net 3.00 ms (52%, 3 RTT))</title>
+<title>SeaORM (Rust): 198 (5.74 ms — Client 1.84 ms + PG 0.91 ms (16%) + Net 3.00 ms (52%, 3 RTT))</title>
 <text x="156" y="115.0" text-anchor="end" class="b-lbl">SeaORM (Rust)</text>
 <rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-api-json-clip-1)">
-<rect x="166.0" y="102" width="60.5" height="18" class="b-peer"/>
-<line x1="226.5" y1="102" x2="226.5" y2="120" class="b-div"/>
-<rect x="226.5" y="102" width="31.3" height="18" fill="url(#bench-api-json-hatch-peer)"/>
-<line x1="257.8" y1="102" x2="257.8" y2="120" class="b-div"/>
-<rect x="257.8" y="102" width="98.7" height="18" fill="url(#bench-api-json-dots-peer)"/>
+<rect x="166.0" y="102" width="59.6" height="18" class="b-peer"/>
+<line x1="225.6" y1="102" x2="225.6" y2="120" class="b-div"/>
+<rect x="225.6" y="102" width="29.4" height="18" fill="url(#bench-api-json-hatch-peer)"/>
+<line x1="255.0" y1="102" x2="255.0" y2="120" class="b-div"/>
+<rect x="255.0" y="102" width="97.3" height="18" fill="url(#bench-api-json-dots-peer)"/>
 </g>
-<text x="307.1" y="114.5" text-anchor="middle" class="b-pgpct">52%</text>
+<text x="303.7" y="114.5" text-anchor="middle" class="b-pgpct">52%</text>
 </g>
 <g class="b-row">
-<title>Django ORM: 181 (7.78 ms — Client 5.54 ms + PG 1.24 ms (16%) + Net 1.00 ms (13%, 1 RTT))</title>
-<text x="156" y="145.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<title>Iceaxe: 265 (7.72 ms — Client 5.35 ms + PG 1.36 ms (18%) + Net 1.00 ms (13%, 1 RTT))</title>
+<text x="156" y="145.0" text-anchor="end" class="b-lbl">Iceaxe</text>
 <rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-api-json-clip-2)">
-<rect x="166.0" y="132" width="182.2" height="18" class="b-peer"/>
-<line x1="348.2" y1="132" x2="348.2" y2="150" class="b-div"/>
-<rect x="348.2" y="132" width="40.8" height="18" fill="url(#bench-api-json-hatch-peer)"/>
-<line x1="389.0" y1="132" x2="389.0" y2="150" class="b-div"/>
-<rect x="389.0" y="132" width="32.9" height="18" fill="url(#bench-api-json-dots-peer)"/>
+<rect x="166.0" y="132" width="173.6" height="18" class="b-peer"/>
+<line x1="339.6" y1="132" x2="339.6" y2="150" class="b-div"/>
+<rect x="339.6" y="132" width="44.2" height="18" fill="url(#bench-api-json-hatch-peer)"/>
+<line x1="383.9" y1="132" x2="383.9" y2="150" class="b-div"/>
+<rect x="383.9" y="132" width="32.4" height="18" fill="url(#bench-api-json-dots-peer)"/>
 </g>
-<text x="368.6" y="144.5" text-anchor="middle" class="b-pgpct">16%</text>
+<text x="361.8" y="144.5" text-anchor="middle" class="b-pgpct">18%</text>
 </g>
 <g class="b-row">
-<title>Iceaxe: 181 (7.78 ms — Client 5.38 ms + PG 1.40 ms (18%) + Net 1.00 ms (13%, 1 RTT))</title>
-<text x="156" y="175.0" text-anchor="end" class="b-lbl">Iceaxe</text>
+<title>Django ORM: 288 (8.38 ms — Client 5.64 ms + PG 1.74 ms (21%) + Net 1.00 ms (12%, 1 RTT))</title>
+<text x="156" y="175.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-api-json-clip-3)">
-<rect x="166.0" y="162" width="177.1" height="18" class="b-peer"/>
-<line x1="343.1" y1="162" x2="343.1" y2="180" class="b-div"/>
-<rect x="343.1" y="162" width="46.0" height="18" fill="url(#bench-api-json-hatch-peer)"/>
-<line x1="389.1" y1="162" x2="389.1" y2="180" class="b-div"/>
-<rect x="389.1" y="162" width="32.9" height="18" fill="url(#bench-api-json-dots-peer)"/>
+<rect x="166.0" y="162" width="182.9" height="18" class="b-peer"/>
+<line x1="348.9" y1="162" x2="348.9" y2="180" class="b-div"/>
+<rect x="348.9" y="162" width="56.5" height="18" fill="url(#bench-api-json-hatch-peer)"/>
+<line x1="405.3" y1="162" x2="405.3" y2="180" class="b-div"/>
+<rect x="405.3" y="162" width="32.4" height="18" fill="url(#bench-api-json-dots-peer)"/>
 </g>
-<text x="366.1" y="174.5" text-anchor="middle" class="b-pgpct">18%</text>
+<text x="377.1" y="174.5" text-anchor="middle" class="b-pgpct">21%</text>
 </g>
 <g class="b-row">
-<title>Oxyde: 225 (9.68 ms — Client 6.74 ms + PG 0.94 ms (10%) + Net 2.00 ms (21%, 2 RTT))</title>
+<title>Oxyde: 331 (9.63 ms — Client 6.65 ms + PG 0.98 ms (10%) + Net 2.00 ms (21%, 2 RTT))</title>
 <text x="156" y="205.0" text-anchor="end" class="b-lbl">Oxyde</text>
 <rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-api-json-clip-4)">
-<rect x="166.0" y="192" width="221.5" height="18" class="b-peer"/>
-<line x1="387.5" y1="192" x2="387.5" y2="210" class="b-div"/>
-<rect x="387.5" y="192" width="31.0" height="18" fill="url(#bench-api-json-hatch-peer)"/>
-<line x1="418.5" y1="192" x2="418.5" y2="210" class="b-div"/>
-<rect x="418.5" y="192" width="65.8" height="18" fill="url(#bench-api-json-dots-peer)"/>
+<rect x="166.0" y="192" width="215.7" height="18" class="b-peer"/>
+<line x1="381.7" y1="192" x2="381.7" y2="210" class="b-div"/>
+<rect x="381.7" y="192" width="31.8" height="18" fill="url(#bench-api-json-hatch-peer)"/>
+<line x1="413.5" y1="192" x2="413.5" y2="210" class="b-div"/>
+<rect x="413.5" y="192" width="64.9" height="18" fill="url(#bench-api-json-dots-peer)"/>
 </g>
-<text x="451.4" y="204.5" text-anchor="middle" class="b-pgpct">21%</text>
+<text x="446.0" y="204.5" text-anchor="middle" class="b-pgpct">21%</text>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 302 (13.0 ms — Client 8.98 ms + PG 0.99 ms (8%) + Net 3.00 ms (23%, 3 RTT))</title>
+<title>SQLAlchemy 2: 465 (13.5 ms — Client 9.11 ms + PG 1.42 ms (11%) + Net 3.00 ms (22%, 3 RTT))</title>
 <text x="156" y="235.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-api-json-clip-5)">
 <rect x="166.0" y="222" width="295.4" height="18" class="b-peer"/>
 <line x1="461.4" y1="222" x2="461.4" y2="240" class="b-div"/>
-<rect x="461.4" y="222" width="32.6" height="18" fill="url(#bench-api-json-hatch-peer)"/>
-<line x1="494.0" y1="222" x2="494.0" y2="240" class="b-div"/>
-<rect x="494.0" y="222" width="98.7" height="18" fill="url(#bench-api-json-dots-peer)"/>
+<rect x="461.4" y="222" width="46.2" height="18" fill="url(#bench-api-json-hatch-peer)"/>
+<line x1="507.5" y1="222" x2="507.5" y2="240" class="b-div"/>
+<rect x="507.5" y="222" width="97.3" height="18" fill="url(#bench-api-json-dots-peer)"/>
 </g>
-<text x="543.4" y="234.5" text-anchor="middle" class="b-pgpct">23%</text>
+<text x="484.4" y="234.5" text-anchor="middle" class="b-pgpct">11%</text>
+<text x="556.2" y="234.5" text-anchor="middle" class="b-pgpct">22%</text>
 </g>
 <g class="b-row">
-<title>SQLModel: 356 (15.3 ms — Client 11.3 ms + PG 0.99 ms (6%) + Net 3.00 ms (20%, 3 RTT))</title>
+<title>SQLModel: 545 (15.8 ms — Client 11.8 ms + PG 1.06 ms (7%) + Net 3.00 ms (19%, 3 RTT))</title>
 <text x="156" y="265.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-api-json-clip-6)">
-<rect x="166.0" y="252" width="372.9" height="18" class="b-peer"/>
-<line x1="538.9" y1="252" x2="538.9" y2="270" class="b-div"/>
-<rect x="538.9" y="252" width="32.5" height="18" fill="url(#bench-api-json-hatch-peer)"/>
-<line x1="571.4" y1="252" x2="571.4" y2="270" class="b-div"/>
-<rect x="571.4" y="252" width="98.7" height="18" fill="url(#bench-api-json-dots-peer)"/>
+<rect x="166.0" y="252" width="382.0" height="18" class="b-peer"/>
+<line x1="548.0" y1="252" x2="548.0" y2="270" class="b-div"/>
+<rect x="548.0" y="252" width="34.4" height="18" fill="url(#bench-api-json-hatch-peer)"/>
+<line x1="582.4" y1="252" x2="582.4" y2="270" class="b-div"/>
+<rect x="582.4" y="252" width="97.3" height="18" fill="url(#bench-api-json-dots-peer)"/>
 </g>
-<text x="620.8" y="264.5" text-anchor="middle" class="b-pgpct">20%</text>
+<text x="565.2" y="264.5" text-anchor="middle" class="b-pgpct">7%</text>
+<text x="631.0" y="264.5" text-anchor="middle" class="b-pgpct">19%</text>
 </g>
 <text x="20" y="324" class="b-s">Dashed blue line = 100 (pgdorm baseline) · % inside hatched / dotted segments = PG Server / Network share · lower is better</text>
 </svg>

@@ -15,7 +15,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
-use crate::hydrate::{hydrate_pipeline_results, hydrate_query_result};
+use crate::hydrate::{encode_nested_json_bytes, hydrate_pipeline_results, hydrate_query_result};
 use crate::pool::tx::{PyRowStream, RowStreamBackend};
 use crate::query::{AttachedProbe, PyCompiledQuery};
 
@@ -221,6 +221,7 @@ impl ExecTarget {
         single_object: bool,
         server_mode: bool,
         commit: bool,
+        hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         crate::spawn_py_future(py, async move {
             let res = if commit {
@@ -231,6 +232,8 @@ impl ExecTarget {
             };
             if server_mode {
                 extract_server_json_bytes(res, single_object)
+            } else if let Some(cls) = hydrate_cls {
+                Python::attach(|py| encode_nested_json_bytes(py, cls.bind(py), &res, single_object))
             } else {
                 encode_json_bytes(res, single_object)
             }

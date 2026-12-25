@@ -33,6 +33,13 @@
     return `${Math.round(n)}`;
   };
 
+  const fmtBytes = (b) => {
+    if (b <= 0) return "0 B";
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MiB`;
+    if (b >= 1024) return `${(b / 1024).toFixed(1)} KiB`;
+    return `${Math.round(b)} B`;
+  };
+
   const fmtIdx = (v) => {
     if (v <= 0) return "0";
     if (v < 10) return v.toFixed(1);
@@ -60,7 +67,7 @@
   const loadState = () => {
     try {
       const s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
-      const metric = ["duration", "instructions", "rtts"].includes(s.metric)
+      const metric = ["duration", "instructions", "rtts", "memory"].includes(s.metric)
         ? s.metric
         : "duration";
       const scale = ["normalized", "raw"].includes(s.scale) ? s.scale : "normalized";
@@ -90,6 +97,9 @@
     }
     if (state.metric === "instructions") {
       return Math.max(primary.client_instr + primary.server_instr, 1);
+    }
+    if (state.metric === "memory") {
+      return Math.max(Number(primary.peak_py_bytes) || 0, 1);
     }
     return 1;
   };
@@ -143,6 +153,45 @@
         tipDetail: `Client ${fmtInstr(c)} · PG Server ${fmtInstr(s)} (${pgPct}%)`,
       };
     }
+    if (state.metric === "memory") {
+      if (e.has_py_heap === false) {
+        return {
+          ...e,
+          isNA: true,
+          rawTotal: Infinity,
+          total: 0,
+          client: 0,
+          server: 0,
+          network: 0,
+          pgPct: 0,
+          netPct: 0,
+          valText: "N/A (Rust)",
+          tipTitle: `${e.label} · N/A (native Rust)`,
+          tipDetail: "Native Rust binary — no Python heap (measured via CPython tracemalloc)",
+        };
+      }
+      const peak = Math.max(Number(e.peak_py_bytes) || 0, 0);
+      const retained = Math.min(Math.max(Number(e.retained_py_bytes) || 0, 0), peak);
+      const transient = Math.max(0, peak - retained);
+      const transPct = peak > 0 ? Math.round((transient / peak) * 100) : 0;
+      const dispTot = scaleVal(peak);
+      const valText = norm ? fmtIdx(dispTot) : fmtBytes(peak);
+      const titleSuffix = norm ? `${fmtIdx(dispTot)} (${fmtBytes(peak)})` : fmtBytes(peak);
+      return {
+        ...e,
+        isNA: false,
+        rawTotal: peak,
+        total: dispTot,
+        client: scaleVal(retained),
+        server: scaleVal(transient),
+        network: 0,
+        pgPct: transPct,
+        netPct: 0,
+        valText,
+        tipTitle: `${e.label} · ${titleSuffix}`,
+        tipDetail: `Peak Py ${fmtBytes(peak)} · Retained ${fmtBytes(retained)} · Transient ${fmtBytes(transient)} (${transPct}%)`,
+      };
+    }
     const r = e.rtts;
     return {
       ...e,
@@ -174,11 +223,31 @@
       return { axisMax, ticks };
     }
     if (state.metric === "rtts") {
-      const rawStep = safeMax / targetCount;
+      if (state.metric === "memory") {
+      const k = 1024;
+      const m = k * 1024;
+      const cands = [256, 512, k, 2 * k, 5 * k, 10 * k, 25 * k, 50 * k, 100 * k, 250 * k, 512 * k, m, 2 * m, 5 * m, 10 * m, 20 * m, 50 * m];
+      const step = cands.find((s) => safeMax / s <= targetCount) || Math.ceil(safeMax / targetCount / m) * m;
+      const axisMax = Math.max(step, Math.ceil(safeMax / step) * step);
+      const ticks = [];
+      for (let v = 0; v <= axisMax + 1e-6; v += step) ticks.push(v);
+      return { axisMax, ticks };
+    }
+    const rawStep = safeMax / targetCount;
       const step = rawStep <= 1 ? 1 : rawStep <= 2 ? 2 : rawStep <= 5 ? 5 : Math.ceil(rawStep / 5) * 5;
       const axisMax = Math.max(step, Math.ceil(safeMax / step) * step);
       const ticks = [];
       for (let v = 0; v <= axisMax; v += step) ticks.push(v);
+      return { axisMax, ticks };
+    }
+    if (state.metric === "memory") {
+      const k = 1024;
+      const m = k * 1024;
+      const cands = [256, 512, k, 2 * k, 5 * k, 10 * k, 25 * k, 50 * k, 100 * k, 250 * k, 512 * k, m, 2 * m, 5 * m, 10 * m, 20 * m, 50 * m];
+      const step = cands.find((s) => safeMax / s <= targetCount) || Math.ceil(safeMax / targetCount / m) * m;
+      const axisMax = Math.max(step, Math.ceil(safeMax / step) * step);
+      const ticks = [];
+      for (let v = 0; v <= axisMax + 1e-6; v += step) ticks.push(v);
       return { axisMax, ticks };
     }
     const rawStep = safeMax / targetCount;
@@ -197,6 +266,7 @@
     if (isNorm(state)) return fmtIdx(v);
     if (state.metric === "duration") return fmtMs(v);
     if (state.metric === "instructions") return fmtInstr(v);
+    if (state.metric === "memory") return fmtBytes(v);
     return Number.isInteger(v) ? `${v}` : v.toFixed(1);
   };
 
@@ -313,20 +383,31 @@
         ? `${spec.subtitle} · Normalized Instructions (pgdorm = 100)`
         : `${spec.subtitle} · Hardware Instructions (Client + PG)`;
     }
+    if (state.metric === "memory") {
+      return norm
+        ? `${spec.subtitle} · Normalized Peak Py Heap (pgdorm = 100)`
+        : `${spec.subtitle} · Peak Python Heap (tracemalloc · Retained + Transient)`;
+    }
     return `${spec.subtitle} · Wire Round-Trips (lower is better)`;
   };
 
+  const sortRows = (a, b) => (Boolean(a.isNA) !== Boolean(b.isNA) ? (a.isNA ? 1 : -1) : a.total - b.total);
+
   const planSingle = (spec, state) => {
     const base = computeBase(spec.rows, state);
-    const rows = spec.rows.map((e) => computeRow(e, state, base)).sort((a, b) => a.total - b.total);
+    const rows = spec.rows.map((e) => computeRow(e, state, base)).sort(sortRows);
     const w = 760, top = 72, rowH = 30, barH = 18, barX = 166, barW = 566;
-    const rawMax = Math.max(...rows.map((r) => r.total), 0.001);
+    const rawMax = Math.max(...rows.filter((r) => !r.isNA).map((r) => r.total), 0.001);
     const { axisMax, ticks } = niceTicks(rawMax, state, 5);
     const frame = {};
     rows.forEach((r, idx) => {
       const y = top + idx * rowH;
-      const fillW = Math.max(5, (r.total / axisMax) * barW);
-      frame[r.label] = { y, ...segmentWidths(r, fillW), pgPct: r.pgPct, netPct: r.netPct };
+      if (r.isNA) {
+        frame[r.label] = { y, cw: 0, sw: 0, nw: 0, pgPct: 0, netPct: 0 };
+      } else {
+        const fillW = Math.max(5, (r.total / axisMax) * barW);
+        frame[r.label] = { y, ...segmentWidths(r, fillW), pgPct: r.pgPct, netPct: r.netPct };
+      }
     });
     return { kind: "single", spec, state, rows, w, top, rowH, barH, barX, barW, axisMax, ticks, frame };
   };
@@ -347,17 +428,24 @@
       const f = frameMap[r.label];
       const y = f.y;
       const midY = (y + barH / 2 + 4).toFixed(1);
+      const barInner = r.isNA
+        ? `<text x="${barX + 8}" y="${midY}" class="b-s">N/A · native Rust binary (no Python heap)</text>`
+        : barSegmentsSvg(barX, y, barH, f, r.tone, Math.round(f.pgPct), Math.round(f.netPct), spec.id_prefix, `${spec.id_prefix}-clip-${idx}`, defs);
       body.push(
         `<g class="b-row" role="img" tabindex="0" data-tip-title="${esc(r.tipTitle)}" data-tip-detail="${esc(r.tipDetail)}" aria-label="${esc(r.tipTitle + " — " + r.tipDetail)}">` +
           `<text x="${barX - 10}" y="${midY}" text-anchor="end" class="${lblCls(r.tone)}">${esc(r.label)}</text>` +
           `<rect x="${barX}" y="${y.toFixed(1)}" width="${barW}" height="${barH}" rx="4" class="b-track"/>` +
-          barSegmentsSvg(barX, y, barH, f, r.tone, Math.round(f.pgPct), Math.round(f.netPct), spec.id_prefix, `${spec.id_prefix}-clip-${idx}`, defs) +
+          barInner +
           `</g>`
       );
     });
+    const segDesc =
+      state.metric === "memory"
+        ? "Solid = Retained Py Heap · hatched = Transient Peak % · lower is better"
+        : "% inside hatched / dotted segments = PG Server / Network share · lower is better";
     const footNote = isNorm(state)
-      ? "Dashed blue line = 100 (pgdorm baseline) · % inside hatched / dotted segments = PG Server / Network share · lower is better"
-      : "Hover or focus any bar for exact numbers · % inside hatched / dotted segments = PG Server / Network share · lower is better";
+      ? `Dashed blue line = 100 (pgdorm baseline) · ${segDesc}`
+      : `Hover or focus any bar for exact numbers · ${segDesc}`;
     body.push(`<text x="20" y="${h - 10}" class="b-s">${footNote}</text>`);
     return wrapSvg(w, h, spec.title, defs, body);
   };
@@ -545,13 +633,19 @@
       btn.disabled = !showLat;
     });
 
-    const showSrv = state.metric === "duration" || state.metric === "instructions";
+    const showSrv = state.metric === "duration" || state.metric === "instructions" || state.metric === "memory";
     const showNet = state.metric === "duration" && state.latency > 0;
     const legS = document.querySelector('[data-leg="server"]');
     const legN = document.querySelector('[data-leg="network"]');
     const legC = document.querySelector('[data-leg="client"]');
-    if (legC) legC.lastChild.textContent = state.metric === "rtts" ? "Wire RTTs" : "Client";
-    if (legS) legS.hidden = !showSrv;
+    if (legC) {
+      legC.lastChild.textContent =
+        state.metric === "rtts" ? "Wire RTTs" : state.metric === "memory" ? "Retained Py" : "Client";
+    }
+    if (legS) {
+      legS.lastChild.textContent = state.metric === "memory" ? "Transient Peak" : "PG Server";
+      legS.hidden = !showSrv;
+    }
     if (legN) legN.hidden = !showNet;
   };
 

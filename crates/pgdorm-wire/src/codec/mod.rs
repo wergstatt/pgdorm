@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::error::WireError;
 
-const fn is_array_oid(pg_oid: u32) -> bool {
+pub(crate) const fn is_array_oid(pg_oid: u32) -> bool {
     matches!(
         pg_oid,
         22 | oid::BOOL_ARRAY

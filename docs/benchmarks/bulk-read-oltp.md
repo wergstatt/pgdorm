@@ -11,13 +11,13 @@ Hydrate **5,000 typed ORM model instances** in deterministic order. No pipelinin
 <!-- dorm:bench bulk_read_oltp -->
 | ORM | Instr (Client + PG) | Heap/row | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **60.9M** (30.3M + 30.6M) | 0 B | 0 B | 3 | 1.97 ms | 4.16 ms |
-| **pgdorm** | **86.9M** (57.9M + 29.0M) | 394 B | 1.89 MiB | 1 | 1.85 ms | 5.71 ms |
-| Iceaxe | **164.3M** (134.6M + 29.6M) | 1280 B | 6.11 MiB | 1 | 2.96 ms | 9.85 ms |
-| Oxyde | **214.8M** (184.5M + 30.2M) | 1435 B | 8.71 MiB | 2 | 2.06 ms | 14.10 ms |
-| Django ORM | **230.5M** (195.6M + 34.9M) | 549 B | 2.94 MiB | 1 | 2.51 ms | 15.56 ms |
-| SQLAlchemy 2 | **261.7M** (231.3M + 30.4M) | 1880 B | 9.83 MiB | 3 | 1.97 ms | 19.46 ms |
-| SQLModel | **312.8M** (282.0M + 30.8M) | 2131 B | 10.98 MiB | 3 | 2.04 ms | 24.34 ms |
+| SeaORM (Rust) | **60.7M** (30.4M + 30.2M) | 0 B | 0 B | 3 | 1.88 ms | 4.07 ms |
+| **pgdorm** | **84.6M** (55.2M + 29.4M) | 394 B | 1.88 MiB | 1 | 2.02 ms | 5.72 ms |
+| Iceaxe | **163.6M** (134.5M + 29.1M) | 1278 B | 6.10 MiB | 1 | 1.93 ms | 9.91 ms |
+| Oxyde | **215.2M** (185.3M + 29.9M) | 1435 B | 8.71 MiB | 2 | 2.00 ms | 14.07 ms |
+| Django ORM | **231.1M** (196.1M + 35.0M) | 549 B | 2.94 MiB | 1 | 2.52 ms | 15.34 ms |
+| SQLAlchemy 2 | **261.8M** (230.8M + 30.9M) | 1889 B | 9.84 MiB | 3 | 2.09 ms | 20.08 ms |
+| SQLModel | **307.0M** (276.4M + 30.6M) | 2126 B | 10.98 MiB | 3 | 2.02 ms | 23.31 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -36,7 +36,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.131.0` (pgdorm-wire (Rust)) · **1 RTT** · **57.9M** instr · 5.71 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.131.1` (pgdorm-wire (Rust)) · **1 RTT** · **55.2M** instr · 5.72 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -49,7 +49,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **30.3M** instr · 4.16 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **3 RTTs** · **30.4M** instr · 4.07 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/core.rs"
 pub async fn bulk_read_events(db: &DatabaseConnection) -> Result<Vec<door_event::Model>, String> {
@@ -66,7 +66,7 @@ pub async fn bulk_read_events(db: &DatabaseConnection) -> Result<Vec<door_event:
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **2 RTTs** · **184.5M** instr · 14.10 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **2 RTTs** · **185.3M** instr · 14.07 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
 
 ```python title="bench/adapters/oxyde_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -78,7 +78,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **1 RTT** · **134.6M** instr · 9.85 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **1 RTT** · **134.5M** instr · 9.91 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
 
 ```python title="bench/adapters/iceaxe_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -91,7 +91,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **231.3M** instr · 19.46 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **230.8M** instr · 20.08 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -105,7 +105,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **282.0M** instr · 24.34 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **276.4M** instr · 23.31 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -119,7 +119,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **195.6M** instr · 15.56 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **196.1M** instr · 15.34 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:

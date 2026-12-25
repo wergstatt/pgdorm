@@ -2,16 +2,53 @@
 
 use pgdorm_ir::{PgNumeric, PgRange, PgType, RangeSubType, Value};
 use pyo3::exceptions::{PyOverflowError, PyTypeError, PyUnicodeEncodeError, PyValueError};
+use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyTuple};
 use uuid::Uuid;
 
 use super::{py_types, PyTypeCache};
 
-fn delta_to_micros(delta: &Bound<'_, PyAny>) -> PyResult<i64> {
-    let days: i64 = delta.getattr("days")?.extract()?;
-    let secs: i64 = delta.getattr("seconds")?.extract()?;
-    let micros: i64 = delta.getattr("microseconds")?.extract()?;
+#[inline]
+pub(crate) fn py_type_ptr(obj: &Bound<'_, PyAny>) -> *mut ffi::PyObject {
+    // SAFETY: `obj` is a valid Python object pointer under `Python<'_>`.
+    unsafe { ffi::Py_TYPE(obj.as_ptr()).cast::<ffi::PyObject>() }
+}
+
+#[inline]
+pub(crate) fn is_exact_primitive_type(obj: &Bound<'_, PyAny>, cache: &PyTypeCache) -> bool {
+    let ty = py_type_ptr(obj);
+    ty == cache.str_cls.as_ptr()
+        || ty == cache.int_cls.as_ptr()
+        || ty == cache.bool_cls.as_ptr()
+        || ty == cache.float_cls.as_ptr()
+        || ty == cache.bytes_cls.as_ptr()
+        || ty == cache.decimal_cls.as_ptr()
+        || ty == cache.datetime_cls.as_ptr()
+        || ty == cache.date_cls.as_ptr()
+        || ty == cache.time_cls.as_ptr()
+        || ty == cache.uuid_cls.as_ptr()
+}
+
+#[inline]
+pub(crate) fn py_sub<'py>(
+    py: Python<'py>,
+    lhs: &Bound<'py, PyAny>,
+    rhs: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    // SAFETY: `lhs` and `rhs` are valid Python object pointers under `Python<'py>`; return value is owned or null.
+    unsafe { Bound::from_owned_ptr_or_err(py, ffi::PyNumber_Subtract(lhs.as_ptr(), rhs.as_ptr())) }
+}
+
+#[inline]
+pub(crate) fn delta_to_micros(
+    py: Python<'_>,
+    delta: &Bound<'_, PyAny>,
+    cache: &PyTypeCache,
+) -> PyResult<i64> {
+    let days: i64 = delta.getattr(cache.str_days.bind(py))?.extract()?;
+    let secs: i64 = delta.getattr(cache.str_seconds.bind(py))?.extract()?;
+    let micros: i64 = delta.getattr(cache.str_microseconds.bind(py))?.extract()?;
     Ok((days * 86_400 + secs) * 1_000_000 + micros)
 }
 
@@ -42,8 +79,10 @@ fn py_to_temporal(
                     "expected datetime.date for DATE column, got {ty}"
                 )));
             }
-            let delta = obj.call_method1("__sub__", (cache.pg_epoch_date.bind(py),))?;
-            Ok(Value::DateDays(delta.getattr("days")?.extract()?))
+            let delta = py_sub(py, obj, cache.pg_epoch_date.bind(py))?;
+            Ok(Value::DateDays(
+                delta.getattr(cache.str_days.bind(py))?.extract()?,
+            ))
         }
         PgType::Time => {
             if !obj.is_instance(cache.time_cls.bind(py))? {
@@ -52,7 +91,7 @@ fn py_to_temporal(
                     "expected datetime.time for TIME column, got {ty}"
                 )));
             }
-            if !obj.getattr("tzinfo")?.is_none() {
+            if !obj.getattr(cache.str_tzinfo.bind(py))?.is_none() {
                 return Err(PyTypeError::new_err(
                     "TIME requires a naive datetime.time without tzinfo",
                 ));
@@ -72,8 +111,8 @@ fn py_to_temporal(
                     "expected datetime.datetime for TIMESTAMP column, got {ty}"
                 )));
             }
-            let delta = obj.call_method1("__sub__", (cache.pg_epoch_naive_dt.bind(py),))?;
-            Ok(Value::TimestampMicros(delta_to_micros(&delta)?))
+            let delta = py_sub(py, obj, cache.pg_epoch_naive_dt.bind(py))?;
+            Ok(Value::TimestampMicros(delta_to_micros(py, &delta, cache)?))
         }
         PgType::Timestamptz => {
             if !obj.is_instance(cache.datetime_cls.bind(py))? {
@@ -82,14 +121,22 @@ fn py_to_temporal(
                     "expected timezone-aware datetime.datetime for TIMESTAMPTZ column, got {ty}"
                 )));
             }
-            if obj.getattr("tzinfo")?.is_none() {
+            let tz = obj.getattr(cache.str_tzinfo.bind(py))?;
+            if tz.is_none() {
                 return Err(PyTypeError::new_err(
                     "TIMESTAMPTZ requires a timezone-aware datetime",
                 ));
             }
-            let utc_dt = obj.call_method1("astimezone", (cache.utc_tz.bind(py),))?;
-            let delta = utc_dt.call_method1("__sub__", (cache.pg_epoch_dt.bind(py),))?;
-            Ok(Value::TimestamptzMicros(delta_to_micros(&delta)?))
+            let delta = if tz.as_ptr() == cache.utc_tz.as_ptr() {
+                py_sub(py, obj, cache.pg_epoch_dt.bind(py))?
+            } else {
+                let utc_dt =
+                    obj.call_method1(cache.str_astimezone.bind(py), (cache.utc_tz.bind(py),))?;
+                py_sub(py, &utc_dt, cache.pg_epoch_dt.bind(py))?
+            };
+            Ok(Value::TimestamptzMicros(delta_to_micros(
+                py, &delta, cache,
+            )?))
         }
         PgType::Interval => {
             if obj.hasattr("months")? {
@@ -180,19 +227,19 @@ fn py_to_range(obj: &Bound<'_, PyAny>, sub: RangeSubType) -> PyResult<Value> {
     Ok(Value::Range(sub, range))
 }
 
-fn py_to_uuid(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+fn py_to_uuid(py: Python<'_>, obj: &Bound<'_, PyAny>, cache: &PyTypeCache) -> PyResult<Value> {
     if let Ok(s) = obj.extract::<&str>() {
         let parsed = Uuid::parse_str(s)
             .map_err(|e| PyValueError::new_err(format!("invalid UUID string {s:?}: {e}")))?;
         return Ok(Value::Uuid(parsed));
     }
-    let Ok(bytes_attr) = obj.getattr("bytes") else {
+    let Ok(bytes_attr) = obj.getattr(cache.str_bytes.bind(py)) else {
         let ty = obj.get_type().name()?;
         return Err(PyTypeError::new_err(format!(
             "expected uuid.UUID or UUID str for pg_type 'uuid', got {ty}"
         )));
     };
-    let bytes: Vec<u8> = bytes_attr.extract()?;
+    let bytes: &[u8] = bytes_attr.extract()?;
     let arr: [u8; 16] = bytes
         .try_into()
         .map_err(|_| PyTypeError::new_err("UUID.bytes must be 16 bytes"))?;
@@ -256,7 +303,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
     }
     let py = obj.py();
     let cache = py_types(py)?;
-    if obj.is_instance(cache.enum_cls.bind(py))? {
+    if !is_exact_primitive_type(obj, cache) && obj.is_instance(cache.enum_cls.bind(py))? {
         if let Some(is_pos) = cache.match_pg_infinity(py, obj)? {
             let ts_val = if is_pos { i64::MAX } else { i64::MIN };
             return match pg_type {
@@ -281,7 +328,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
                 ))),
             };
         }
-        return py_to_value(&obj.getattr("value")?, pg_type);
+        return py_to_value(&obj.getattr(cache.str_value.bind(py))?, pg_type);
     }
     match pg_type {
         PgType::Bool => Ok(Value::Bool(obj.extract::<bool>()?)),
@@ -322,14 +369,15 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
         | PgType::Regconfig => Ok(Value::Text(obj.extract::<String>()?)),
         PgType::Custom(_) | PgType::Unknown => Ok(Value::Text(obj.str()?.extract::<String>()?)),
         PgType::Bytea => Ok(Value::Bytea(obj.extract::<Vec<u8>>()?)),
-        PgType::Uuid => py_to_uuid(obj),
+        PgType::Uuid => py_to_uuid(py, obj, cache),
         PgType::Date
         | PgType::Time
         | PgType::Timestamp
         | PgType::Timestamptz
         | PgType::Interval => py_to_temporal(py, obj, pg_type, cache),
         PgType::Numeric { .. } => {
-            let s: String = obj.str()?.extract()?;
+            let s_obj = obj.str()?;
+            let s = s_obj.to_str()?;
             let n: PgNumeric = s
                 .parse()
                 .map_err(|e| PyTypeError::new_err(format!("invalid Decimal '{s}': {e}")))?;

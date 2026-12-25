@@ -1725,7 +1725,11 @@ class RustPool:
         hydrate_cls: _HydrateTarget = None,
     ) -> Awaitable[RustRowStream]: ...
     def execute_json(
-        self, query: RustCompiledQuery, single_object: bool = False, server_mode: bool = False
+        self,
+        query: RustCompiledQuery,
+        single_object: bool = False,
+        server_mode: bool = False,
+        hydrate_cls: _HydrateTarget = None,
     ) -> Awaitable[bytes]: ...
     def execute_pipeline(
         self,
@@ -1773,6 +1777,7 @@ class RustTx:
         single_object: bool = False,
         server_mode: bool = False,
         commit: bool = False,
+        hydrate_cls: _HydrateTarget = None,
     ) -> Awaitable[bytes]: ...
     def execute_pipeline(
         self,

@@ -7,6 +7,24 @@ use pyo3::types::PyTuple;
 
 use crate::convert::py_types;
 
+pub(super) fn oids_compatible(expected: u32, actual: u32) -> bool {
+    if expected == 0 || actual == 0 || expected == actual {
+        return true;
+    }
+    const FAMILIES: &[&[u32]] = &[
+        &[18, 19, 25, 194, 1042, 1043, 2275],
+        &[20, 21, 23, 26, 28],
+        &[22, 1005, 1007, 1016],
+        &[700, 701],
+        &[114, 3802],
+        &[1114, 1184],
+        &[650, 869],
+    ];
+    FAMILIES
+        .iter()
+        .any(|fam| fam.contains(&expected) && fam.contains(&actual))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum IntervalHydrateMode {
     #[default]
@@ -130,6 +148,23 @@ impl ColPostProcess {
             || self.non_null
             || self.reject_infinity
             || !matches!(self.interval_mode, IntervalHydrateMode::None)
+    }
+
+    #[inline]
+    pub(super) const fn has_type_decorator(&self) -> bool {
+        self.type_decorator.is_some()
+    }
+
+    #[inline]
+    pub(super) const fn is_non_null(&self) -> bool {
+        self.non_null
+    }
+
+    pub(super) fn non_null_err(&self) -> PyErr {
+        PyValueError::new_err(format!(
+            "{}: received SQL NULL for non-nullable column/field",
+            self.err_prefix()
+        ))
     }
 
     fn err_prefix(&self) -> &str {

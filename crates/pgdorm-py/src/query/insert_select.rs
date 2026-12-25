@@ -6,7 +6,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-use crate::convert::{extract_pg_type, py_to_value_ctx};
+use crate::convert::{convert_column_array, extract_pg_type, py_to_value_ctx};
 use crate::query::compose::{parse_on_conflict, parse_returning_items};
 use crate::query::specs::{PyInsertManySpec, PyInsertValueSpec};
 use crate::query::PyCompiledQuery;
@@ -27,10 +27,7 @@ pub(crate) fn parse_typed_column_arrays<'py>(
     for (col_name, (ty_obj, py_col)) in columns.iter().zip(column_types.zip(column_arrays)) {
         let ty = extract_pg_type(&ty_obj)?;
         let py_list = py_col.cast::<PyList>()?;
-        let mut vals = Vec::with_capacity(py_list.len());
-        for (row_idx, item) in py_list.iter().enumerate() {
-            vals.push(py_to_value_ctx(&item, &ty, table, col_name, Some(row_idx))?);
-        }
+        let vals = convert_column_array(py_col.py(), table, col_name, &ty, py_list)?;
         parsed_types.push(ty);
         parsed_arrays.push(vals);
     }

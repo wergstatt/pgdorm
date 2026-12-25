@@ -2,11 +2,14 @@
 
 mod columnar;
 mod json_coerce;
+mod json_nested;
+mod json_nested_collect;
 mod nested;
 mod nested_slots;
 mod post;
 mod table;
 
+pub(crate) use json_nested::encode_nested_json_bytes;
 use post::ColPostProcess;
 
 use std::ffi::c_void;

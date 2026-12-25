@@ -184,7 +184,12 @@ class ScopedReadPool(_ReadExecutor):
         return rows
 
     async def _run_read_json(
-        self, compiled: RustCompiledQuery, *, single_object: bool, server_mode: bool = False
+        self,
+        compiled: RustCompiledQuery,
+        *,
+        single_object: bool,
+        server_mode: bool = False,
+        hydrate_cls: HydrationTarget = None,
     ) -> bytes:
         rust_tx = await self._rust.begin(
             read_only=self._read_only_wrap,
@@ -192,7 +197,11 @@ class ScopedReadPool(_ReadExecutor):
         )
         try:
             return await rust_tx.execute_json(
-                compiled, single_object=single_object, server_mode=server_mode, commit=True
+                compiled,
+                single_object=single_object,
+                server_mode=server_mode,
+                commit=True,
+                hydrate_cls=hydrate_cls,
             )
         except BaseException:
             await rust_tx.rollback()

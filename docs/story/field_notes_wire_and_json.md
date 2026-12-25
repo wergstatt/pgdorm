@@ -75,9 +75,9 @@ async def client_vs_server_json_modes(pool: pgd.Pool) -> None:
 <!-- /dorm:code -->
 
 > [!TIP]
-> **Choosing between `mode="client"` and `mode="server"`**
+> **Choosing between `mode="client"` and `mode="server"` — and nested graphs**
 >
-> Your database server is usually harder to scale horizontally than stateless app workers. Default to `mode="client"` (**Wire JSON Transcoding**) to keep PostgreSQL CPU lean and preserve exact `Decimal` precision; switch to `mode="server"` (**Server JSON Aggregation**) when you want PostgreSQL to assemble a single pre-shaped JSON payload with near-zero client CPU.
+> Your database server is usually harder to scale horizontally than stateless app workers. Default to `mode="client"` (**Wire JSON Transcoding**) to keep PostgreSQL CPU lean and preserve exact `Decimal` precision — and pass declarative `Select.include(...).into(Dto)` graphs directly to `pool.json()` (with `mode=JsonMode.CLIENT`) so PostgreSQL streams compact binary `array_agg` columns in 1 RTT while Rust emits nested UTF-8 JSON (redacting `secret=True` columns on embedded tables to `"<redacted>"`) with zero Python hydration. Reserve `mode="server"` (**Server JSON Aggregation**) for flat queries where you want PostgreSQL to emit a single pre-shaped JSON document (`JsonMode.SERVER` rejects nested `.into()` / `Select.include()` carriers with `QueryBuildError`).
 
 ---
 

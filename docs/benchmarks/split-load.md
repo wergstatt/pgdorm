@@ -11,13 +11,13 @@ Load **200 bookings + 2,000 charges** (10 charges per booking) without N+1 queri
 <!-- dorm:bench split_load -->
 | ORM | Instr (Client + PG) | RTTs | Peak Py | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **33.2M** (18.2M + 15.0M) | 6 | 0 B | 0.73 ms | 3.07 ms |
-| **pgdorm** | **41.9M** (19.5M + 22.4M) | 1 | 693.4 KiB | 1.56 ms | 3.88 ms |
-| Iceaxe | **62.0M** (48.5M + 13.5M) | 2 | 2.27 MiB | 0.82 ms | 4.86 ms |
-| Oxyde | **94.2M** (80.0M + 14.2M) | 4 | 3.32 MiB | 0.72 ms | 6.86 ms |
-| SQLAlchemy 2 | **136.5M** (122.0M + 14.5M) | 4 | 4.40 MiB | 1.28 ms | 11.83 ms |
-| SQLModel | **156.2M** (142.0M + 14.2M) | 4 | 4.91 MiB | 0.79 ms | 13.94 ms |
-| Django ORM | **181.6M** (166.4M + 15.2M) | 2 | 2.21 MiB | 0.76 ms | 13.29 ms |
+| SeaORM (Rust) | **32.8M** (18.2M + 14.7M) | 6 | 0 B | 0.71 ms | 3.02 ms |
+| **pgdorm** | **41.6M** (19.7M + 21.9M) | 1 | 693.7 KiB | 1.52 ms | 3.75 ms |
+| Iceaxe | **61.6M** (48.4M + 13.2M) | 2 | 2.27 MiB | 0.79 ms | 4.81 ms |
+| Oxyde | **91.8M** (78.2M + 13.6M) | 4 | 3.32 MiB | 0.71 ms | 6.80 ms |
+| SQLAlchemy 2 | **136.5M** (121.7M + 14.7M) | 4 | 4.39 MiB | 1.25 ms | 12.56 ms |
+| SQLModel | **156.3M** (141.9M + 14.4M) | 4 | 4.92 MiB | 0.71 ms | 13.91 ms |
+| Django ORM | **181.3M** (166.0M + 15.3M) | 2 | 2.21 MiB | 0.75 ms | 12.90 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.131.0` (pgdorm-wire (Rust)) · **1 RTT** · **19.5M** instr · 3.88 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.131.1` (pgdorm-wire (Rust)) · **1 RTT** · **19.7M** instr · 3.75 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _BOOKINGS_WITH_CHARGES_STMT = (
@@ -58,7 +58,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **18.2M** instr · 3.07 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **18.2M** instr · 3.02 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/core.rs"
 pub async fn load_bookings_with_charges(
@@ -86,7 +86,7 @@ pub async fn load_bookings_with_charges(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **4 RTTs** · **80.0M** instr · 6.86 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **4 RTTs** · **78.2M** instr · 6.80 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
 
 ```python title="bench/adapters/oxyde_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -101,7 +101,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **2 RTTs** · **48.5M** instr · 4.86 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **2 RTTs** · **48.4M** instr · 4.81 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
 
 ```python title="bench/adapters/iceaxe_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -130,7 +130,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **122.0M** instr · 11.83 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **121.7M** instr · 12.56 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -151,7 +151,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **142.0M** instr · 13.94 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **141.9M** instr · 13.91 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -172,7 +172,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **2 RTTs** · **166.4M** instr · 13.29 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **2 RTTs** · **166.0M** instr · 12.90 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:

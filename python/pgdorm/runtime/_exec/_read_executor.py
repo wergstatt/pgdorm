@@ -77,10 +77,18 @@ class _ReadExecutor:
         return rows
 
     async def _run_read_json(
-        self, compiled: RustCompiledQuery, *, single_object: bool, server_mode: bool = False
+        self,
+        compiled: RustCompiledQuery,
+        *,
+        single_object: bool,
+        server_mode: bool = False,
+        hydrate_cls: HydrationTarget = None,
     ) -> bytes:
         return await self._rust.execute_json(
-            compiled, single_object=single_object, server_mode=server_mode
+            compiled,
+            single_object=single_object,
+            server_mode=server_mode,
+            hydrate_cls=hydrate_cls,
         )
 
     async def _fetch_compiled[RetT](
@@ -172,10 +180,24 @@ class _ReadExecutor:
             search_path=self._search_path,
             active_role=self._active_role,
         )
-        compiled, server_mode = prepare_json_query(compiled, single_object=single_object, mode=mode)
+        raw_target = hydration_target(stmt)
+        nested_target = (
+            raw_target
+            if raw_target is not None and hasattr(raw_target, "__pg_nested_plan__")
+            else None
+        )
+        compiled, server_mode = prepare_json_query(
+            compiled,
+            single_object=single_object,
+            mode=mode,
+            is_nested=nested_target is not None,
+        )
         try:
             out = await self._run_read_json(
-                compiled, single_object=single_object, server_mode=server_mode
+                compiled,
+                single_object=single_object,
+                server_mode=server_mode,
+                hydrate_cls=nested_target,
             )
         except LookupError as exc:
             if pending is not None:

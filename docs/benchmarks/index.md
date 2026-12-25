@@ -5,7 +5,7 @@
 > [!NOTE]
 > **A PostgreSQL-focused benchmark.** Multi-database ORMs make battle-tested trade-offs to support many backends and decades of ecosystem plugins. This suite measures a narrower question: *when you commit to PostgreSQL + Python + Rust, how much client and network work disappears?*
 >
-> Use the interactive charts below to switch between **Total Duration** (an analytical model over proxy-counted wire RTTs across Localhost, One-Zone, and Remote latencies), **Hardware Instructions**, and **Wire Round-Trips**, or click any tile to inspect the full metrics table and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py). All 17 runtime workloads run on **PostgreSQL 19.0**.
+> Use the interactive charts below to switch between **Total Duration** (an analytical model over proxy-counted wire RTTs across Localhost, One-Zone, and Remote latencies), **Hardware Instructions**, **Wire Round-Trips**, and **Peak Py Memory** (`tracemalloc` Retained + Transient Python heap), or click any tile to inspect the full metrics table and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py). All 17 runtime workloads run on **PostgreSQL 19.0**.
 
 ## Workloads
 
@@ -149,7 +149,7 @@
 ![Nested Parent + Children JSON API benchmark chart](../assets/art/diagrams/bench-nested-json.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — 1-RTT `LATERAL jsonb_agg` + `pool.json()` vs prefetch + Python encode.</p>
+<p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — 1-RTT columnar `Select.include().into()` + `pool.json()` vs prefetch + Python encode.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -264,7 +264,7 @@ Single-database specialization and statelessness are deliberate engineering choi
 
 - **Stateless by design (no hidden Identity Map):** `pgdorm` never silently caches rows across calls inside a transaction, eliminating stale-object bugs and implicit flushes. When multiple layers need the same rows, load them once with `in_any()` in 1 RTT and pass the slotted objects explicitly.
 - **Loopback crossover vs compiled Rust & ad-hoc AST cost:** On `0 ms` localhost, pure compiled Rust (`SeaORM`) avoids Python/PyO3 crossings on tiny CPU-bound queries before real network latency (`1 ms/RTT`) flips every workload to `pgdorm`'s 1–2 RTT pipelining; use `pgd.prepare()` on hot single-row paths.
-- **Server-side JSONB assembly:** Hand-written `LATERAL jsonb_agg` + `pool.json()` (Workload 10) moves nested JSON assembly onto PostgreSQL (`Server ms`) to slash client CPU and round trips, while typed `Select.include()` decorrelates via a materialized CTE + native binary columnar `array_agg()` to keep server CPU low.
+- **Zero-hydration nested JSON (`Select.include().into()` + `pool.json()`):** Instead of assembling heavy `LATERAL jsonb_agg(...)` trees inside PostgreSQL, passing declarative `Select.include().into(Dto)` straight to `pool.json()` fetches compact binary `array_agg()` columns in 1 RTT and streams nested UTF-8 JSON directly in Rust — keeping both PostgreSQL CPU and Python memory lean (Workload 10).
 
 Read the full architectural discussion and remedies in **[Trade-Offs & Design Choices](trade-offs.md)**.
 
@@ -300,9 +300,9 @@ Transitive wheel download and on-disk install footprint (`MiB`, lower is better)
 
 Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networking. Every benchmark runs each ORM in its **own isolated subprocess** (`bench/worker.py`) and leads with hardware and protocol-structural counters:
 
-1. **Interactive Total Duration (`Client CPU + PG Server + RTTs × latency`)** — use the sticky toggle above to switch between **Total Duration** at **Localhost (`0 ms`)**, **One-Zone (`1 ms/RTT`)**, and **Remote (`10 ms/RTT`)**, or flip directly to raw **Hardware Instructions** and **Wire Round-Trips**. Every bar uses three distinct shadings (**solid** = Client CPU, **45° hatch** = PG Server, **dotted** = Network) and reveals exact numbers on hover or keyboard focus.
+1. **Interactive Total Duration, Instructions, RTTs & Peak Py Memory** — use the sticky toggle above to switch between **Total Duration** (`Client CPU + PG Server + RTTs × latency`) at **Localhost (`0 ms`)**, **One-Zone (`1 ms/RTT`)**, and **Remote (`10 ms/RTT`)**, or flip directly to **Hardware Instructions**, **Wire Round-Trips**, and **Peak Py Memory** (`tracemalloc` **solid** = Retained Py Heap, **45° hatch** = Transient Peak; native Rust `SeaORM` is shown as `N/A` since it has no Python heap). In Duration and Instructions views, bars use three distinct shadings (**solid** = Client CPU, **45° hatch** = PG Server, **dotted** = Network) and reveal exact numbers on hover or keyboard focus.
 2. **Exact wire round trips (RTTs) & bytes** — counted objectively off the PostgreSQL v3 TCP stream by a local proxy (`bench/proxy.py`) as **network turnarounds** (each client→server write burst that begins after server bytes have arrived, post-startup). We never inject fake sleep delays during measurement: the `0 / 1 / 10 ms` latency toggle multiplies measured RTTs against clean Client CPU + PG Server execution times so the network crossover stays exact.
-3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native Rust/C extensions: `pgdorm-wire`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->6.3%<!-- /dorm:benchval --> on the 4-row checkout).
+3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native Rust/C extensions: `pgdorm-wire`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->3.2%<!-- /dorm:benchval --> on the 4-row checkout).
 4. **PostgreSQL server execution time (`Server ms`)** — measured via `pg_stat_statements.total_exec_time` (`WHERE toplevel`, avoiding nested `COPY (SELECT ...)` double-counting) outside client CPU/time brackets so work moved onto PostgreSQL (`UNNEST`, `MERGE`, `ANALYZE`, `LATERAL`) stays visible alongside client CPU.
 5. **Memory in a strictly separate pass** — `tracemalloc` slows Python allocations ~3×, so retained Python heap (`Heap/row`) and peak Python heap (`Peak Py`) are always measured separately from CPU/time. (Note: `tracemalloc` measures Python heap only; native Rust/C buffers live outside it.)
 6. **SQL shape stability** — counted directly from `Parse` (`P`) and `Query` (`Q`) wire frames across 5 varying batch sizes and 5 varying `IN` / `= ANY($1)` list lengths.
@@ -320,8 +320,8 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 - **Machine:** Apple M1 Pro (8 cores · 32 GiB RAM) · Darwin 25.6.0 (arm64)
 - **Runtime:** Python `3.15.2` · PostgreSQL `19.0` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`) (client + PostgreSQL server)
 - **Scale (`full`):** 5,000 OLTP/bulk · 20,000 COPY · 2,000 JSON · 200×10 split/nested · 1,000u+1,000i merge · 500 DO SELECT · 1,000 DISTINCT ON sites · warmup=2, repeats=7 (medians)
-- **Libraries:** **pgdorm** `0.131.0` (pgdorm-wire (Rust)) · **SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **Oxyde** `0.9.0` (oxyde-core (sqlx)) · **Iceaxe** `0.18.0` (asyncpg + Cython) · **SQLAlchemy 2** `2.1.10` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.4` (psycopg3)
-- **Snapshot:** `2026-12-25T09:30:43+00:00` · rev `oulslksllxmx/e72192a3c5a6`
+- **Libraries:** **pgdorm** `0.131.1` (pgdorm-wire (Rust)) · **SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **Oxyde** `0.9.0` (oxyde-core (sqlx)) · **Iceaxe** `0.18.0` (asyncpg + Cython) · **SQLAlchemy 2** `2.1.10` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.4` (psycopg3)
+- **Snapshot:** `2026-12-25T11:37:16+00:00` · rev `rzwtqkqvknms/495cb6d0c294`
 <!-- /dorm:bench -->
 
 ---

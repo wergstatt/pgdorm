@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use pgdorm_wire::{ColumnMeta, PgRow, QueryResult};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyString, PyTuple};
 
 use crate::convert::py_types;
@@ -13,12 +14,44 @@ use crate::hydrate::columnar::{
     check_columnar_dto_oids, check_columnar_table_oids, check_columnar_type_table_oid,
 };
 use crate::hydrate::nested_slots::{
-    all_cells_null, call_model_ctor, check_non_null_field, hydrate_collection_field,
+    all_cells_null, call_model_ctor, check_non_null_field, hydrate_collection_field, make_json_key,
     parse_collection_field, parse_table_field, pydantic_dict_validate_fn, DtoCollectionSpec,
     ModelCtor, NestedField, NestedFieldKind, NestedNode,
 };
-use crate::hydrate::table::oids_compatible;
+use crate::hydrate::post::oids_compatible;
 use crate::hydrate::{with_hydrate_ctx, ColPostProcess, RowHydrateCtx};
+
+static NESTED_PLAN_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
+
+#[pyclass(name = "RustNestedPlan", frozen)]
+pub(super) struct RustNestedPlan {
+    pub(super) root: NestedNode,
+}
+
+pub(super) fn get_or_build_nested_plan<'py>(
+    py: Python<'py>,
+    carrier: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, RustNestedPlan>> {
+    let attr = NESTED_PLAN_ATTR
+        .get_or_init(py, || {
+            PyString::intern(py, "__pg_rust_nested_plan__").unbind()
+        })
+        .bind(py);
+    if let Ok(existing) = carrier.getattr(attr) {
+        if let Ok(cached) = existing.cast::<RustNestedPlan>() {
+            return Ok(cached.clone());
+        }
+    }
+    let plan_obj = carrier.getattr("__pg_nested_plan__")?;
+    let plan = Bound::new(
+        py,
+        RustNestedPlan {
+            root: NestedNode::from_py(py, &plan_obj)?,
+        },
+    )?;
+    let _ = carrier.setattr(attr, &plan);
+    Ok(plan)
+}
 
 impl NestedNode {
     fn from_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Self> {
@@ -55,7 +88,11 @@ impl NestedNode {
                     _ => NestedFieldKind::Child(Self::from_py(py, &target)?),
                 }
             };
-            fields.push(NestedField { name, kind });
+            fields.push(NestedField {
+                name,
+                json_key: make_json_key(&name_str),
+                kind,
+            });
         }
 
         let dict_validate = pydantic_dict_validate_fn(py, &cls)?;
@@ -213,6 +250,27 @@ impl NestedNode {
             |i| Self::hydrate_field(py, &self.fields[i], row, ctx),
         )
     }
+    pub(super) fn validate_columns(&self, py: Python<'_>, res: &QueryResult) -> PyResult<()> {
+        let expected = self.leaf_end;
+        if !res.rows.is_empty() && res.columns.len() != expected {
+            return Err(PyValueError::new_err(format!(
+                "Column count mismatch hydrating nested model: query returned {}, expected {}",
+                res.columns.len(),
+                expected
+            )));
+        }
+        if !res.columns.is_empty() {
+            if res.columns.len() < expected {
+                return Err(PyValueError::new_err(format!(
+                    "Column count mismatch hydrating nested model: query returned {}, expected {}",
+                    res.columns.len(),
+                    expected
+                )));
+            }
+            self.check_oids(py, &res.columns)?;
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn hydrate_nested_model(
@@ -220,26 +278,9 @@ pub(super) fn hydrate_nested_model(
     carrier: &Bound<'_, PyAny>,
     res: &QueryResult,
 ) -> PyResult<Vec<Py<PyAny>>> {
-    let plan_obj = carrier.getattr("__pg_nested_plan__")?;
-    let root = NestedNode::from_py(py, &plan_obj)?;
-    let expected = root.leaf_end;
-    if !res.rows.is_empty() && res.columns.len() != expected {
-        return Err(PyValueError::new_err(format!(
-            "Column count mismatch hydrating nested model: query returned {}, expected {}",
-            res.columns.len(),
-            expected
-        )));
-    }
-    if !res.columns.is_empty() {
-        if res.columns.len() < expected {
-            return Err(PyValueError::new_err(format!(
-                "Column count mismatch hydrating nested model: query returned {}, expected {}",
-                res.columns.len(),
-                expected
-            )));
-        }
-        root.check_oids(py, &res.columns)?;
-    }
+    let plan = get_or_build_nested_plan(py, carrier)?;
+    let root = &plan.borrow().root;
+    root.validate_columns(py, res)?;
     with_hydrate_ctx(py, |ctx| {
         let mut out = Vec::with_capacity(res.rows.len());
         for row in &res.rows {

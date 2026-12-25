@@ -93,10 +93,15 @@ async def run_point_lookup(
         warmup=cfg.warmup,
         repeats=cfg.repeats,
     )
+    prep_mem = await measure_memory(prep_op, verify=verify, rows=expected_len)
     prep_wire = await measure_wire(
         adapter, dsn, schema, lambda a: a.point_lookup_guests_prepared(ids)
     )
-    out["prepared_variant"] = {"work": prep_work.to_dict(), "wire": prep_wire.to_dict()}
+    out["prepared_variant"] = {
+        "work": prep_work.to_dict(),
+        "memory": prep_mem.to_dict(),
+        "wire": prep_wire.to_dict(),
+    }
     return out
 
 

@@ -1,6 +1,7 @@
 //! Direct Python <-> Rust `pgdorm_ir::Value` and `PgType` conversion using `PyOnceLock` caches.
 
 mod cache;
+mod col_arrays;
 mod params;
 
 use pgdorm_ir::{
@@ -12,6 +13,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
 pub(crate) use cache::{py_types, PyTypeCache, ReloadableModuleCache};
+pub(crate) use col_arrays::convert_column_array;
 pub use params::py_to_value;
 pub(crate) use params::py_to_value_ctx;
 

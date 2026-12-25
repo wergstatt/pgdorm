@@ -8,7 +8,7 @@ values across a boundary-value corpus.
 
 import json
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -18,18 +18,25 @@ import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
+    BankTransfer,
     Bath,
+    Booking,
+    BookingGuest,
+    Charge,
+    ChargeKindType,
     DoorEvent,
     Dormitory,
     Guest,
     GuestReview,
+    Payment,
     Room,
     RoomCategory,
+    RoomCategoryType,
     RoomFixture,
     SecurityShift,
     Species,
 )
-from tests.test_support.factories import DormSeededEnv
+from tests.test_support.factories import DormSeededEnv, seed_full_dorm
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -484,15 +491,31 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
         rooms: list[_RoomBrief]
 
     pool = dorm_seeded.pool
-    included = await pool.all(
+    include_q = (
         pgd.select(Dormitory)
         .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
         .order_by(Dormitory.dormitory_id.asc())
         .into(_DormWithRooms)
     )
+    included = await pool.all(include_q)
     expected = [
         (d.dormitory_id, d.code, [(r.room_id, r.number) for r in d.rooms]) for d in included
     ]
+    direct_nested_raw = await pool.json(include_q)
+    direct_nested = json.loads(direct_nested_raw)
+    assert [
+        (
+            item["dormitory_id"],
+            item["code"],
+            [(r["room_id"], r["number"]) for r in item["rooms"]],
+        )
+        for item in direct_nested
+    ] == expected
+    # Cached RustNestedPlan produces byte-identical output on repeated execution.
+    assert await pool.json(include_q) == direct_nested_raw
+    with pytest.raises(pgd.QueryBuildError, match=r"JsonMode\.SERVER"):
+        await pool.json(include_q, mode=pgd.enums.JsonMode.SERVER)
+
     rooms_arr = pgd.coalesce(
         pgd.jsonb_agg(
             pgd.json_object(room_id=Room.room_id, number=Room.number),
@@ -521,3 +544,228 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
             for item in raw
         ]
         assert actual == expected
+
+
+async def test_nested_json_zero_hydration_all_variants(dorm_db: TestDB) -> None:
+    """Verify nested pool.json() across STI secret redaction, TypeDecorator, columnar & JSONB."""
+    seed = await seed_full_dorm(dorm_db)
+    pool = dorm_db
+    booking = seed.bookings[0]
+    await pool.execute(
+        pgd.insert(BankTransfer).values(
+            BankTransfer(
+                booking_id=booking.booking_id,
+                amount=Decimal("99.50"),
+                iban="DE89370400440532013000",
+            )
+        )
+    )
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _GuestBrief:
+        email: str
+        first_name: str
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _PayBrief:
+        payment_id: int
+        amount: Decimal
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _BookingFullJson:
+        booking_id: int
+        reference_code: str
+        guest: _GuestBrief
+        dormitory: Dormitory | None
+        payments: list[Payment]
+        charge_kinds: list[ChargeKindType]
+        recent_payments: list[_PayBrief]
+        limited_kinds: list[ChargeKindType]
+
+    def _full_q(booking_id: int | None = None) -> pgt.Select[_BookingFullJson]:
+        q = pgd.select(Booking)
+        if booking_id is not None:
+            q = q.where(Booking.booking_id == booking_id)
+        return (
+            q.join(Guest)
+            .left_join(Dormitory)
+            .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
+            .include(
+                ChargeKindType,
+                through=Charge,
+                alias="charge_kinds",
+                order_by=(ChargeKindType.code.asc(),),
+            )
+            .include(
+                Payment, alias="recent_payments", order_by=(Payment.payment_id.asc(),), limit=1
+            )
+            .include(
+                ChargeKindType,
+                through=Charge,
+                alias="limited_kinds",
+                order_by=(ChargeKindType.code.asc(),),
+                limit=1,
+            )
+            .order_by(Booking.booking_id.asc())
+            .into(_BookingFullJson)
+        )
+
+    stmt = _full_q()
+    rows_json = json.loads(await pool.json(stmt))
+    assert len(rows_json) == len(seed.bookings)
+    first = rows_json[0]
+    assert first["booking_id"] == booking.booking_id
+    # Guest.email uses LowerEmail TypeDecorator; must still lowercase in nested JSON.
+    assert first["guest"]["email"] == first["guest"]["email"].lower()
+    assert first["dormitory"] is not None
+    # Embedded Table + STI Payment collection redacts secret=True BankTransfer.iban.
+    transfers = [p for p in first["payments"] if "iban" in p]
+    assert transfers
+    assert all(p["iban"] == "<redacted>" for p in transfers)
+    assert isinstance(first["charge_kinds"], list)
+    assert len(first["recent_payments"]) <= 1
+    assert len(first["limited_kinds"]) <= 1
+
+    # json_one / json_one_or_none on nested carrier (1 row, 0 rows, >1 rows).
+    one_stmt = _full_q(booking.booking_id)
+    one_obj = json.loads(await pool.json_one(one_stmt))
+    assert one_obj == first
+    assert json.loads(await pool.json_one_or_none(one_stmt) or b"null") == first
+
+    missing_stmt = _full_q(-999_999)
+    assert await pool.json_one_or_none(missing_stmt) is None
+    with pytest.raises(pgd.NoResultError):
+        await pool.json_one(missing_stmt)
+    if len(seed.bookings) > 1:
+        with pytest.raises(pgd.MultipleResultsError):
+            await pool.json_one(stmt)
+
+    # Nullable LEFT JOIN Child DTO + Table | None emitting JSON null.
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _BookingNullableLinks:
+        booking_id: int
+        guest: _GuestBrief | None
+        dormitory: Dormitory | None
+
+    null_links_q = (
+        pgd.select(Booking)
+        .where(Booking.booking_id == booking.booking_id)
+        .left_join(Guest, on=Guest.guest_id == -1)
+        .left_join(Dormitory, on=Dormitory.dormitory_id == -1)
+        .into(_BookingNullableLinks)
+    )
+    null_obj = json.loads(await pool.json_one(null_links_q))
+    assert null_obj == {"booking_id": booking.booking_id, "guest": None, "dormitory": None}
+
+    # Embedded STI Table + TypeTable (non-null & null), JSONB STI + TypeDecorator collections.
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _RoomWithCat:
+        room_id: int
+        cat: RoomCategoryType | None
+
+    cat_obj = json.loads(
+        await pool.json_one(
+            pgd.select(Room)
+            .where(Room.room_id == seed.rooms[0].room_id)
+            .left_join(RoomCategoryType)
+            .into(_RoomWithCat)
+        )
+    )
+    assert cat_obj["cat"] == int(seed.rooms[0].room_category_type_id)
+    null_cat_obj = json.loads(
+        await pool.json_one(
+            pgd.select(Room)
+            .where(Room.room_id == seed.rooms[0].room_id)
+            .left_join(RoomCategoryType, on=RoomCategoryType.code == "__none__")
+            .into(_RoomWithCat)
+        )
+    )
+    assert null_cat_obj["cat"] is None
+
+    await pool.execute(
+        pgd.delete(BookingGuest).where(BookingGuest.booking_id == seed.bookings[-1].booking_id)
+    )
+    await pool.execute(
+        pgd.insert(BookingGuest)
+        .values(BookingGuest(booking_id=booking.booking_id, guest_id=seed.guests[0].guest_id))
+        .on_conflict_do_nothing()
+    )
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _BookingStiAndDecorated:
+        booking_id: int
+        first_payment: Payment | None
+        limited_payments: list[Payment]
+        companions_col: list[_GuestBrief]
+        companions_lim: list[_GuestBrief]
+
+    pay_lim = Payment.alias("pay_lim")
+    sti_dec_q = (
+        pgd.select(Booking)
+        .left_join(Payment, on=Payment.booking_id == Booking.booking_id)
+        .include(
+            pay_lim,
+            alias="limited_payments",
+            order_by=(pay_lim.payment_id.desc(),),
+            limit=1,
+        )
+        .include(
+            Guest,
+            through=BookingGuest,
+            alias="companions_col",
+            order_by=(Guest.guest_id.asc(),),
+        )
+        .include(
+            Guest,
+            through=BookingGuest,
+            alias="companions_lim",
+            order_by=(Guest.guest_id.asc(),),
+            limit=1,
+        )
+        .order_by(Booking.booking_id.asc(), Payment.payment_id.desc())
+        .into(_BookingStiAndDecorated)
+    )
+    sti_rows = json.loads(await pool.json(sti_dec_q))
+    assert sti_rows
+    assert any(
+        (p := r["first_payment"]) is not None and p.get("iban") == "<redacted>" for r in sti_rows
+    )
+    assert any(
+        r["limited_payments"] and r["limited_payments"][0].get("iban") == "<redacted>"
+        for r in sti_rows
+    )
+    assert any(r["companions_col"] and r["companions_lim"] for r in sti_rows)
+    assert any(r["companions_col"] == [] and r["companions_lim"] == [] for r in sti_rows)
+
+    # ReadPool + JSONB TableCollection (Room has text[] amenities -> JSONB fallback).
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormRoomsFull:
+        dormitory_id: int
+        rooms: list[Room]
+
+    dorm_rooms_q = (
+        pgd.select(Dormitory)
+        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .order_by(Dormitory.dormitory_id.asc())
+        .into(_DormRoomsFull)
+    )
+    ro_pool = dorm_db.read_only()
+    ro_parsed = json.loads(await ro_pool.json(dorm_rooms_q))
+    assert len(ro_parsed) == len(seed.dormitories)
+    assert isinstance(ro_parsed[0]["rooms"][0]["amenities"], list)
+
+    # Non-UTC TIMESTAMPTZ + DATE + Decimal vectorized insert_many parity.
+    tz_plus2 = timezone(timedelta(hours=2))
+    shift_dt = datetime(2026, 6, 15, 14, 30, 0, 123456, tzinfo=tz_plus2)
+    inserted_shifts = await pool.all(
+        pgd.insert_many(
+            SecurityShift,
+            [
+                SecurityShift(shift_code="TZ-PLUS2", closed_at=shift_dt),
+                SecurityShift(shift_code="TZ-NULL", closed_at=None),
+            ],
+        ).returning(SecurityShift)
+    )
+    by_code = {s.shift_code: s.closed_at for s in inserted_shifts}
+    assert by_code["TZ-PLUS2"] == shift_dt.astimezone(UTC)
+    assert by_code["TZ-NULL"] is None

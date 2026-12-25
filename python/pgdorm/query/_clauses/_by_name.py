@@ -360,6 +360,23 @@ def extract_table_columns(
     return extract_plan_columns(table, plan)
 
 
+def _extract_spec_col(
+    table: type[Table], plan: ByNameInsertPlan, spec: ByNameColSpec, c: ColBase, n: int
+) -> tuple[list[PgValue], list[bool] | None]:
+    if spec.mode != "source":
+        vals = (
+            [spec.factory() for _ in range(n)]
+            if spec.factory is not None
+            else [spec.fixed_value] * n
+        )
+        return (vals if c.type_decorator is None else [c._bind_value(v) for v in vals]), None
+    col_vals, omitted = _extract_source_col(plan.source, spec, c)
+    if c.type_decorator is not None:
+        reject_insert_many_expr(table.__name__, c.name, col_vals)
+        col_vals = [c._bind_value(v) for v in col_vals]
+    return col_vals, omitted
+
+
 def extract_plan_columns(
     table: type[Table], plan: ByNameInsertPlan
 ) -> tuple[list[str], list[list[PgValue]], list[tuple[list[bool], str | None] | None] | None]:
@@ -370,20 +387,9 @@ def extract_plan_columns(
     has_mixed = False
     for spec in plan.col_specs:
         c = table.__pg_columns__[spec.col_name]
-        omitted: list[bool] | None = None
-        if spec.mode == "source":
-            col_vals, omitted = _extract_source_col(plan.source, spec, c)
-            reject_insert_many_expr(table.__name__, c.name, col_vals)
-        else:
-            col_vals = (
-                [spec.factory() for _ in range(n)]
-                if spec.factory is not None
-                else [spec.fixed_value] * n
-            )
+        col_vals, omitted = _extract_spec_col(table, plan, spec, c, n)
         im_cols.append(c.name)
-        col_arrays.append(
-            col_vals if c.type_decorator is None else [c._bind_value(v) for v in col_vals]
-        )
+        col_arrays.append(col_vals)
         has_mixed = has_mixed or omitted is not None
         col_defaults.append(
             ([not f for f in omitted], c.default_sql) if omitted is not None else None

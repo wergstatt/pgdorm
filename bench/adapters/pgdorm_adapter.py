@@ -85,6 +85,24 @@ class _BookingWithCharges:
     charges: list[CheckoutCharge]
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _ChargeJsonOut:
+    checkout_charge_id: int
+    description: str
+    quantity: int
+    unit_price: Decimal
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _BookingNestedOut:
+    checkout_booking_id: int
+    reference_code: str
+    guest_name: str
+    nights: int
+    total_eur: Decimal
+    charges: list[_ChargeJsonOut]
+
+
 BENCH_ERD_TABLES: tuple[type[pgd.Table], ...] = (
     *STAY_TABLES,
     DoorEvent,
@@ -127,37 +145,7 @@ _BOOKINGS_WITH_CHARGES_STMT = (
     )
     .order_by(CheckoutBooking.checkout_booking_id.asc())
 )
-_CHARGES_JSON = pgd.coalesce(
-    pgd.jsonb_agg(
-        pgd.json_object(
-            checkout_charge_id=CheckoutCharge.checkout_charge_id,
-            description=CheckoutCharge.description,
-            quantity=CheckoutCharge.quantity,
-            unit_price=CheckoutCharge.unit_price,
-        ),
-        order_by=[CheckoutCharge.checkout_charge_id.asc()],
-    ),
-    pgd.lit("[]", pg_type="jsonb"),
-).alias("charges")
-_CHARGES_JSON_LATERAL = pgd.lateral(
-    pgd.select(CheckoutCharge)
-    .columns(_CHARGES_JSON)
-    .where(CheckoutCharge.checkout_booking_id == CheckoutBooking.checkout_booking_id),
-    alias="c_agg",
-)
-_NESTED_JSON_BOOKINGS_STMT = (
-    pgd.select(CheckoutBooking)
-    .join_lateral(_CHARGES_JSON_LATERAL, kind=pgd.enums.LateralJoinKind.LEFT)
-    .columns(
-        CheckoutBooking.checkout_booking_id,
-        CheckoutBooking.reference_code,
-        CheckoutBooking.guest_name,
-        CheckoutBooking.nights,
-        CheckoutBooking.total_eur,
-        _CHARGES_JSON_LATERAL[_CHARGES_JSON],
-    )
-    .order_by(CheckoutBooking.checkout_booking_id.asc())
-)
+_NESTED_JSON_BOOKINGS_STMT = _BOOKINGS_WITH_CHARGES_STMT.into(_BookingNestedOut)
 _TA_EVENTS = TypeAdapter(list[DoorEvent])
 _MERGE_FEED_STMT = (
     pgd.merge(RateFeed)

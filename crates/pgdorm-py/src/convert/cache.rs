@@ -3,7 +3,7 @@
 use parking_lot::Mutex;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyModule};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyModule, PyString};
 
 struct ModuleSlot<T> {
     module: Py<PyAny>,
@@ -106,6 +106,8 @@ struct PgdormModelCache {
     range_cls: Py<PyAny>,
     interval_cls: Py<PyAny>,
     dump_json: Py<PyAny>,
+    expr_base_cls: Py<PyAny>,
+    query_build_error_cls: Py<PyAny>,
 }
 
 static PGDORM_ENUMS_CACHE: ReloadableModuleCache<PgdormEnumsCache> = ReloadableModuleCache::new();
@@ -124,11 +126,18 @@ fn extract_pgdorm_model(module: &Bound<'_, PyModule>) -> PyResult<PgdormModelCac
         range_cls: module.getattr("Range")?.unbind(),
         interval_cls: module.getattr("Interval")?.unbind(),
         dump_json: module.getattr("dump_json")?.unbind(),
+        expr_base_cls: module.getattr("ExprBase")?.unbind(),
+        query_build_error_cls: module.getattr("QueryBuildError")?.unbind(),
     })
 }
 
 pub(crate) struct PyTypeCache {
     pub(crate) sys_mod: Py<PyModule>,
+    pub(crate) str_cls: Py<PyAny>,
+    pub(crate) int_cls: Py<PyAny>,
+    pub(crate) bool_cls: Py<PyAny>,
+    pub(crate) float_cls: Py<PyAny>,
+    pub(crate) bytes_cls: Py<PyAny>,
     pub(crate) enum_cls: Py<PyAny>,
     pub(crate) uuid_cls: Py<PyAny>,
     pub(crate) decimal_cls: Py<PyAny>,
@@ -144,6 +153,13 @@ pub(crate) struct PyTypeCache {
     pub(crate) ip_interface_fn: Py<PyAny>,
     pub(crate) ip_network_fn: Py<PyAny>,
     pub(crate) json_loads: Py<PyAny>,
+    pub(crate) str_tzinfo: Py<PyString>,
+    pub(crate) str_days: Py<PyString>,
+    pub(crate) str_seconds: Py<PyString>,
+    pub(crate) str_microseconds: Py<PyString>,
+    pub(crate) str_astimezone: Py<PyString>,
+    pub(crate) str_value: Py<PyString>,
+    pub(crate) str_bytes: Py<PyString>,
 }
 
 impl PyTypeCache {
@@ -239,6 +255,43 @@ impl PyTypeCache {
             |v| v.dump_json.clone_ref(py),
         )
     }
+
+    pub(crate) fn is_expr_base(&self, py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<bool> {
+        let Some(cls) =
+            PGDORM_MODEL_CACHE.get_if_loaded(py, "pgdorm.model", extract_pgdorm_model, |v| {
+                v.expr_base_cls.clone_ref(py)
+            })?
+        else {
+            return Ok(false);
+        };
+        obj.is_instance(cls.bind(py))
+    }
+
+    pub(crate) fn insert_many_expr_error(
+        &self,
+        py: Python<'_>,
+        table: &str,
+        col_name: &str,
+    ) -> PyErr {
+        let msg = format!(
+            "insert_many({table}) cannot bind SQL Expr in column {col_name:?}: \
+             insert_many binds parameter arrays via UNNEST; use pg.insert(...).values(...) \
+             for single-row expressions or pipe.stage(...) + pg.merge(...) for bulk expressions"
+        );
+        match PGDORM_MODEL_CACHE.get_or_refresh(
+            py,
+            "pgdorm.model",
+            |py| py.import("pgdorm.model"),
+            extract_pgdorm_model,
+            |v| v.query_build_error_cls.clone_ref(py),
+        ) {
+            Ok(cls) => match cls.bind(py).call1((msg.as_str(),)) {
+                Ok(v) => PyErr::from_value(v),
+                Err(e) => e,
+            },
+            Err(e) => e,
+        }
+    }
 }
 
 static PY_TYPE_CACHE: PyOnceLock<PyTypeCache> = PyOnceLock::new();
@@ -253,6 +306,11 @@ pub(crate) fn py_types(py: Python<'_>) -> PyResult<&'static PyTypeCache> {
         let ip_mod = py.import("ipaddress")?;
         Ok(PyTypeCache {
             sys_mod: sys_mod.unbind(),
+            str_cls: py.get_type::<PyString>().into_any().unbind(),
+            int_cls: py.get_type::<PyInt>().into_any().unbind(),
+            bool_cls: py.get_type::<PyBool>().into_any().unbind(),
+            float_cls: py.get_type::<PyFloat>().into_any().unbind(),
+            bytes_cls: py.get_type::<PyBytes>().into_any().unbind(),
             enum_cls: py.import("enum")?.getattr("Enum")?.unbind(),
             uuid_cls: py.import("uuid")?.getattr("UUID")?.unbind(),
             decimal_cls: py.import("decimal")?.getattr("Decimal")?.unbind(),
@@ -270,6 +328,13 @@ pub(crate) fn py_types(py: Python<'_>) -> PyResult<&'static PyTypeCache> {
             ip_interface_fn: ip_mod.getattr("ip_interface")?.unbind(),
             ip_network_fn: ip_mod.getattr("ip_network")?.unbind(),
             json_loads: py.import("json")?.getattr("loads")?.unbind(),
+            str_tzinfo: PyString::intern(py, "tzinfo").unbind(),
+            str_days: PyString::intern(py, "days").unbind(),
+            str_seconds: PyString::intern(py, "seconds").unbind(),
+            str_microseconds: PyString::intern(py, "microseconds").unbind(),
+            str_astimezone: PyString::intern(py, "astimezone").unbind(),
+            str_value: PyString::intern(py, "value").unbind(),
+            str_bytes: PyString::intern(py, "bytes").unbind(),
         })
     })
 }

@@ -76,10 +76,13 @@ def _entry(
     tone: str,
     sc_part: dict[str, Any],
     *,
+    fallback_mem: dict[str, Any] | None = None,
+    has_py_heap: bool = True,
     is_pgdorm: bool = False,
     is_primary: bool = False,
 ) -> dict[str, Any]:
     work, wire = sc_part["work"], sc_part["wire"]
+    mem = sc_part.get("memory") or fallback_mem or {}
     return {
         "label": label,
         "tone": tone,
@@ -88,6 +91,9 @@ def _entry(
         "rtts": int(wire.get("rtts", 0)),
         "client_instr": int(work.get("instructions_median", 0)),
         "server_instr": int(work.get("server_instructions_median", 0)),
+        "peak_py_bytes": int(mem.get("peak_py_bytes", 0)),
+        "retained_py_bytes": int(mem.get("retained_py_bytes", 0)),
+        "has_py_heap": has_py_heap,
         "is_pgdorm": is_pgdorm,
         "is_primary": is_primary,
     }
@@ -96,9 +102,16 @@ def _entry(
 def _pgdorm_rows(key: str, sc: dict[str, Any], label: str) -> list[dict[str, Any]]:
     if key in {"pipeline_tx", "point_lookup", "workflow_checkin"}:
         best = sc.get("prepared_variant") or sc
-        return [_entry(label, "fast", best, is_pgdorm=True, is_primary=True)]
-    if key == "api_json":
-        return [_entry(label, "fast", sc, is_pgdorm=True, is_primary=True)]
+        return [
+            _entry(
+                label,
+                "fast",
+                best,
+                fallback_mem=sc.get("memory"),
+                is_pgdorm=True,
+                is_primary=True,
+            )
+        ]
     return [_entry(label, "fast", sc, is_pgdorm=True, is_primary=True)]
 
 
@@ -111,7 +124,7 @@ def _single_entries(key: str, adapters: list[tuple[str, dict[str, Any]]]) -> lis
         if name == "pgdorm":
             rows.extend(_pgdorm_rows(key, sc, str(info["label"])))
         else:
-            rows.append(_entry(str(info["label"]), "peer", sc))
+            rows.append(_entry(str(info["label"]), "peer", sc, has_py_heap=(name != "seaorm")))
     return rows
 
 
@@ -125,8 +138,13 @@ def _dual_entries(adapters: list[tuple[str, dict[str, Any]]]) -> dict[str, list[
         is_pg = name == "pgdorm"
         tone = "fast" if is_pg else "peer"
         lbl = str(info["label"])
-        exp.append(_entry(lbl, tone, sc["export"], is_pgdorm=is_pg, is_primary=is_pg))
-        ing.append(_entry(lbl, tone, sc["ingest"], is_pgdorm=is_pg, is_primary=is_pg))
+        has_py = name != "seaorm"
+        exp.append(
+            _entry(lbl, tone, sc["export"], has_py_heap=has_py, is_pgdorm=is_pg, is_primary=is_pg)
+        )
+        ing.append(
+            _entry(lbl, tone, sc["ingest"], has_py_heap=has_py, is_pgdorm=is_pg, is_primary=is_pg)
+        )
     return {"export": exp, "ingest": ing}
 
 

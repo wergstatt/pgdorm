@@ -133,13 +133,18 @@ async def run_workflow_checkin(
         warmup=cfg.warmup,
         repeats=cfg.repeats,
     )
+    prep_mem = await measure_memory(prep_op, verify=verify, rows=6)
     prep_wire = await measure_wire(
         adapter,
         dsn,
         schema,
         lambda a: a.workflow_checkin_prepared(guest_id, assignment_id, next_ref(), 3),
     )
-    out["prepared_variant"] = {"work": prep_work.to_dict(), "wire": prep_wire.to_dict()}
+    out["prepared_variant"] = {
+        "work": prep_work.to_dict(),
+        "memory": prep_mem.to_dict(),
+        "wire": prep_wire.to_dict(),
+    }
     return out
 
 

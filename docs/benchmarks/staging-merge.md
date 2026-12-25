@@ -11,13 +11,13 @@ Synchronize a **2,000-row partner feed** (1,000 rate updates + 1,000 new SKUs) a
 <!-- dorm:bench staging_merge -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **219.8M** (55.2M + 164.6M) | 892.4 KiB | 12.69 ms | 127.9 KiB / 107.8 KiB | 20.08 ms |
-| SeaORM (Rust) | **6** | **291.3M** (43.8M + 247.4M) | 0 B | 23.63 ms | 154.3 KiB / 110.4 KiB | 38.92 ms |
-| SQLAlchemy 2 | **5** | **531.8M** (304.1M + 227.7M) | 3.94 MiB | 16.02 ms | 259.7 KiB / 112.3 KiB | 52.93 ms |
-| SQLModel | **5** | **541.8M** (315.6M + 226.2M) | 4.15 MiB | 15.78 ms | 259.7 KiB / 112.3 KiB | 53.00 ms |
-| Oxyde | **6** | **545.0M** (298.5M + 246.5M) | 3.07 MiB | 19.06 ms | 187.6 KiB / 91.8 KiB | 50.14 ms |
-| Iceaxe | **5** | **845.4M** (613.9M + 231.4M) | 2.56 MiB | 16.59 ms | 255.9 KiB / 130.8 KiB | 71.47 ms |
-| Django ORM | **6** | **2.88B** (2.60B + 275.7M) | 7.91 MiB | 19.59 ms | 262.0 KiB / 82.0 KiB | 219.4 ms |
+| **pgdorm** | **1** | **206.4M** (42.0M + 164.4M) | 892.4 KiB | 13.18 ms | 127.9 KiB / 107.8 KiB | 19.90 ms |
+| SeaORM (Rust) | **6** | **290.9M** (43.9M + 246.9M) | 0 B | 23.90 ms | 154.3 KiB / 110.4 KiB | 37.71 ms |
+| SQLAlchemy 2 | **5** | **532.4M** (304.0M + 228.4M) | 3.94 MiB | 15.87 ms | 259.7 KiB / 112.3 KiB | 53.18 ms |
+| SQLModel | **5** | **544.1M** (315.8M + 228.3M) | 4.15 MiB | 16.18 ms | 259.7 KiB / 112.3 KiB | 54.70 ms |
+| Oxyde | **6** | **546.9M** (299.8M + 247.1M) | 3.07 MiB | 20.14 ms | 187.6 KiB / 91.8 KiB | 68.20 ms |
+| Iceaxe | **5** | **846.2M** (613.0M + 233.2M) | 2.56 MiB | 16.88 ms | 255.9 KiB / 130.8 KiB | 72.59 ms |
+| Django ORM | **6** | **2.87B** (2.60B + 275.3M) | 7.92 MiB | 19.67 ms | 262.0 KiB / 82.0 KiB | 218.4 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.131.0` (pgdorm-wire (Rust)) · **1 RTT** · **55.2M** instr · 20.08 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.131.1` (pgdorm-wire (Rust)) · **1 RTT** · **42.0M** instr · 19.90 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _MERGE_FEED_STMT = (
@@ -70,7 +70,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **43.8M** instr · 38.92 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **43.9M** instr · 37.71 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/core.rs"
 pub async fn merge_feed_items(
@@ -141,7 +141,7 @@ pub async fn merge_feed_items(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **6 RTTs** · **298.5M** instr · 50.14 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **6 RTTs** · **299.8M** instr · 68.20 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
 
 ```python title="bench/adapters/oxyde_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
@@ -184,7 +184,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **5 RTTs** · **613.9M** instr · 71.47 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **5 RTTs** · **613.0M** instr · 72.59 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
 
 ```python title="bench/adapters/iceaxe_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
@@ -226,7 +226,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **304.1M** instr · 52.93 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **304.0M** instr · 53.18 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
@@ -277,7 +277,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **315.6M** instr · 53.00 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **315.8M** instr · 54.70 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
@@ -328,7 +328,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **6 RTTs** · **2.60B** instr · 219.4 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **6 RTTs** · **2.60B** instr · 218.4 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:

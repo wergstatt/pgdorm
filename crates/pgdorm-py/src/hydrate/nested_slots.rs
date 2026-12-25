@@ -1,6 +1,6 @@
 //! Nested `.into(Model)` plan parsing, collection decoding, and model constructor dispatch.
 
-use pgdorm_wire::PgRow;
+use pgdorm_wire::{write_json_str, PgRow};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple};
@@ -41,8 +41,16 @@ pub(super) fn pydantic_dict_validate_fn(
     Ok(cls.getattr("model_validate").ok().map(Bound::unbind))
 }
 
+pub(super) fn make_json_key(name: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(name.len() + 3);
+    write_json_str(name, &mut out);
+    out.push(b':');
+    out
+}
+
 pub(super) struct DtoCollectionField {
     pub(super) name: Py<PyString>,
+    pub(super) json_key: Vec<u8>,
     pub(super) kind: JsonColKind,
     pub(super) post: ColPostProcess,
 }
@@ -104,6 +112,7 @@ pub(super) enum NestedFieldKind {
 
 pub(super) struct NestedField {
     pub(super) name: Py<PyString>,
+    pub(super) json_key: Vec<u8>,
     pub(super) kind: NestedFieldKind,
 }
 
@@ -228,6 +237,7 @@ pub(super) fn parse_collection_field(
         let name = PyString::intern(py, &fname_str).unbind();
         fields.push(DtoCollectionField {
             name,
+            json_key: make_json_key(&fname_str),
             kind: JsonColKind::from_pg_type(&pg_ty),
             post,
         });

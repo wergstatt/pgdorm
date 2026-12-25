@@ -39,6 +39,21 @@ fn vectorcall_one(
 }
 
 #[inline]
+fn vectorcall_two(
+    py: Python<'_>,
+    callable: *mut ffi::PyObject,
+    arg0: *mut ffi::PyObject,
+    arg1: *mut ffi::PyObject,
+) -> PyResult<Py<PyAny>> {
+    let args = [arg0, arg1];
+    // SAFETY: `callable`, `arg0`, and `arg1` are valid Python pointers under `Python<'_>`; `res` is owned or null.
+    unsafe {
+        let res = ffi::PyObject_Vectorcall(callable, args.as_ptr(), 2, std::ptr::null_mut());
+        owned_from_ptr(py, res)
+    }
+}
+
+#[inline]
 fn py_str_from_bytes(py: Python<'_>, slice: &[u8]) -> PyResult<Py<PyAny>> {
     // SAFETY: `slice` is valid for `slice.len()` bytes; CPython returns an owned ref or null.
     unsafe {
@@ -108,33 +123,6 @@ fn decode_numeric_to_py(py: Python<'_>, slice: &[u8], cache: &PyTypeCache) -> Py
     vectorcall_one(py, cache.decimal_cls.as_ptr(), py_str.as_ptr())
 }
 
-fn vectorcall_datetime_like(
-    py: Python<'_>,
-    cls_ptr: *mut ffi::PyObject,
-    int_args: &[i64],
-    extra: Option<*mut ffi::PyObject>,
-) -> PyResult<Py<PyAny>> {
-    let mut owned: [Option<Py<PyAny>>; 7] = [None, None, None, None, None, None, None];
-    let mut raw_ptrs: [*mut ffi::PyObject; 8] = [std::ptr::null_mut(); 8];
-    for (i, &val) in int_args.iter().enumerate() {
-        let obj = py_int(py, val)?;
-        raw_ptrs[i] = obj.as_ptr();
-        owned[i] = Some(obj);
-    }
-    let mut nargs = int_args.len();
-    if let Some(tz_ptr) = extra {
-        raw_ptrs[nargs] = tz_ptr;
-        nargs += 1;
-    }
-    // SAFETY: `cls_ptr` and `raw_ptrs[..nargs]` are valid Python pointers kept alive by `owned`/`cache`.
-    let res = unsafe {
-        ffi::PyObject_Vectorcall(cls_ptr, raw_ptrs.as_ptr(), nargs, std::ptr::null_mut())
-    };
-    drop(owned);
-    // SAFETY: `res` is a newly owned Python reference (or null with Python error set).
-    unsafe { owned_from_ptr(py, res) }
-}
-
 fn decode_temporal_to_py(
     py: Python<'_>,
     slice: &[u8],
@@ -156,12 +144,10 @@ fn decode_temporal_to_py(
                     "PostgreSQL DATE out of Python date range",
                 ));
             }
-            vectorcall_datetime_like(
-                py,
-                cache.date_cls.as_ptr(),
-                &[i64::from(y), i64::from(m), i64::from(d)],
-                None,
-            )
+            let y16 = y as u16;
+            let raw = [(y16 >> 8) as u8, (y16 & 0xff) as u8, m, d];
+            let b = py_bytes(py, &raw)?;
+            vectorcall_one(py, cache.date_cls.as_ptr(), b.as_ptr())
         }
         oid::TIME => {
             let us = i64::from_be_bytes(fixed_bytes(slice, "time")?);
@@ -171,13 +157,17 @@ fn decode_temporal_to_py(
                 ));
             }
             let secs = us / 1_000_000;
-            let rem = us % 1_000_000;
-            vectorcall_datetime_like(
-                py,
-                cache.time_cls.as_ptr(),
-                &[secs / 3_600, (secs % 3_600) / 60, secs % 60, rem],
-                None,
-            )
+            let rem = (us % 1_000_000) as u32;
+            let raw = [
+                (secs / 3_600) as u8,
+                ((secs % 3_600) / 60) as u8,
+                (secs % 60) as u8,
+                ((rem >> 16) & 0xff) as u8,
+                ((rem >> 8) & 0xff) as u8,
+                (rem & 0xff) as u8,
+            ];
+            let b = py_bytes(py, &raw)?;
+            vectorcall_one(py, cache.time_cls.as_ptr(), b.as_ptr())
         }
         oid::TIMESTAMP | oid::TIMESTAMPTZ => {
             let pg_us = i64::from_be_bytes(fixed_bytes(slice, "timestamp")?);
@@ -187,27 +177,38 @@ fn decode_temporal_to_py(
             if pg_us == i64::MIN {
                 return cache.pg_inf_neg(py);
             }
-            let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us).ok_or_else(|| {
-                PyValueError::new_err(
-                    "PostgreSQL TIMESTAMP/TIMESTAMPTZ out-of-range value \
-                     cannot be represented as Python datetime",
+            let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us)
+                .filter(|(y, ..)| (1..=9999).contains(y))
+                .ok_or_else(|| {
+                    PyValueError::new_err(
+                        "PostgreSQL TIMESTAMP/TIMESTAMPTZ out-of-range value \
+                         cannot be represented as Python datetime",
+                    )
+                })?;
+            let y16 = y as u16;
+            let raw = [
+                (y16 >> 8) as u8,
+                (y16 & 0xff) as u8,
+                mo,
+                d,
+                h,
+                mi,
+                s,
+                ((us >> 16) & 0xff) as u8,
+                ((us >> 8) & 0xff) as u8,
+                (us & 0xff) as u8,
+            ];
+            let b = py_bytes(py, &raw)?;
+            if pg_oid == oid::TIMESTAMPTZ {
+                vectorcall_two(
+                    py,
+                    cache.datetime_cls.as_ptr(),
+                    b.as_ptr(),
+                    cache.utc_tz.as_ptr(),
                 )
-            })?;
-            let tz = (pg_oid == oid::TIMESTAMPTZ).then(|| cache.utc_tz.as_ptr());
-            vectorcall_datetime_like(
-                py,
-                cache.datetime_cls.as_ptr(),
-                &[
-                    i64::from(y),
-                    i64::from(mo),
-                    i64::from(d),
-                    i64::from(h),
-                    i64::from(mi),
-                    i64::from(s),
-                    i64::from(us),
-                ],
-                tz,
-            )
+            } else {
+                vectorcall_one(py, cache.datetime_cls.as_ptr(), b.as_ptr())
+            }
         }
         _ => unreachable!("non-temporal OID passed to decode_temporal_to_py"),
     }

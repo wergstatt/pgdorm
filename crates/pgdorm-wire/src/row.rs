@@ -18,7 +18,7 @@ pub struct ColumnMeta {
     pub format: i16,
 }
 
-const INLINE_COLS: usize = 16;
+const INLINE_COLS: usize = 8;
 const NULL_SPAN: (u32, u32) = (u32::MAX, 0);
 
 #[derive(Debug, Clone)]
@@ -56,53 +56,56 @@ pub struct PgRow {
     ranges: CellRanges,
 }
 
+fn parse_cell_spans(buf: &[u8], out: &mut [(u32, u32)]) -> Result<(), WireError> {
+    let mut pos = 0usize;
+    for slot in out.iter_mut() {
+        let hdr_end = pos
+            .checked_add(4)
+            .filter(|&e| e <= buf.len())
+            .ok_or_else(|| WireError::Protocol("invalid DataRow range: truncated length".into()))?;
+        let len = i32::from_be_bytes([buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]]);
+        pos = hdr_end;
+        if len < 0 {
+            *slot = NULL_SPAN;
+            continue;
+        }
+        let end = pos
+            .checked_add(len as usize)
+            .filter(|&e| e <= buf.len())
+            .ok_or_else(|| WireError::Protocol("invalid DataRow range: truncated cell".into()))?;
+        *slot = (pos as u32, end as u32);
+        pos = end;
+    }
+    if pos != buf.len() {
+        return Err(WireError::Protocol(
+            "invalid DataRow range: trailing bytes after last column".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl PgRow {
     pub fn from_body(columns: Arc<Vec<ColumnMeta>>, body: &DataRowBody) -> Result<Self, WireError> {
         let ncols = columns.len();
-        let mut iter = body.ranges();
-        let (ranges, actual) = if ncols <= INLINE_COLS {
-            let mut spans = [NULL_SPAN; INLINE_COLS];
-            let mut count = 0usize;
-            while let Some(range) = iter
-                .next()
-                .map_err(|e| WireError::Protocol(format!("invalid DataRow range: {e}")))?
-            {
-                if count >= ncols {
-                    return Err(WireError::Protocol(format!(
-                        "DataRow has more columns than RowDescription ({ncols})"
-                    )));
-                }
-                spans[count] = range.map_or(NULL_SPAN, |r| (r.start as u32, r.end as u32));
-                count += 1;
-            }
-            (
-                CellRanges::Inline {
-                    len: count as u8,
-                    spans,
-                },
-                count,
-            )
-        } else {
-            let mut heap = Vec::with_capacity(ncols);
-            while let Some(range) = iter
-                .next()
-                .map_err(|e| WireError::Protocol(format!("invalid DataRow range: {e}")))?
-            {
-                if heap.len() >= ncols {
-                    return Err(WireError::Protocol(format!(
-                        "DataRow has more columns than RowDescription ({ncols})"
-                    )));
-                }
-                heap.push(range.map_or(NULL_SPAN, |r| (r.start as u32, r.end as u32)));
-            }
-            let count = heap.len();
-            (CellRanges::Heap(heap), count)
-        };
+        let actual = body.ranges().size_hint().0;
         if actual != ncols {
             return Err(WireError::Protocol(format!(
                 "DataRow column count ({actual}) does not match RowDescription ({ncols})"
             )));
         }
+        let buf = body.buffer();
+        let ranges = if ncols <= INLINE_COLS {
+            let mut spans = [NULL_SPAN; INLINE_COLS];
+            parse_cell_spans(buf, &mut spans[..ncols])?;
+            CellRanges::Inline {
+                len: ncols as u8,
+                spans,
+            }
+        } else {
+            let mut heap = vec![NULL_SPAN; ncols];
+            parse_cell_spans(buf, &mut heap)?;
+            CellRanges::Heap(heap)
+        };
         Ok(Self {
             columns,
             storage: body.buffer_bytes().clone(),
@@ -243,5 +246,29 @@ mod tests {
             };
             assert_eq!(wide.decode_col(i).unwrap(), expected);
         }
+
+        // Inline boundary (8 cols) vs heap boundary (9 cols).
+        let exact_inline = build_data_row(&[Some(b"a".as_slice()); 8]);
+        assert!(matches!(
+            exact_inline.ranges,
+            CellRanges::Inline { len: 8, .. }
+        ));
+        let first_heap = build_data_row(&[Some(b"b".as_slice()); 9]);
+        assert!(matches!(first_heap.ranges, CellRanges::Heap(ref v) if v.len() == 9));
+
+        // Direct slice parser rejects truncated length, truncated payload, and trailing bytes.
+        let mut spans = [NULL_SPAN; 2];
+        assert!(matches!(
+            parse_cell_spans(&[0, 0], &mut spans[..1]),
+            Err(WireError::Protocol(_))
+        ));
+        assert!(matches!(
+            parse_cell_spans(&[0, 0, 0, 5, b'a', b'b'], &mut spans[..1]),
+            Err(WireError::Protocol(_))
+        ));
+        assert!(matches!(
+            parse_cell_spans(&[0, 0, 0, 1, b'a', 0xff], &mut spans[..1]),
+            Err(WireError::Protocol(_))
+        ));
     }
 }

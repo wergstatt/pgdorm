@@ -10,10 +10,11 @@ use crate::errors::wire_err_to_py;
 use crate::hydrate::nested_slots::{
     call_model_ctor, wrap_collection, DtoCollectionSpec, ModelCtor,
 };
-use crate::hydrate::table::{oids_compatible, TableHydrationPlan};
+use crate::hydrate::post::oids_compatible;
+use crate::hydrate::table::TableHydrationPlan;
 use crate::hydrate::RowHydrateCtx;
 
-fn parse_columnar_arrays<'a>(
+pub(super) fn parse_columnar_arrays<'a>(
     row: &'a PgRow,
     col_offset: usize,
     col_count: usize,

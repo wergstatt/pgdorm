@@ -422,6 +422,7 @@ def test_fmt_duration_ms_and_three_part_interactive_bench_ui() -> None:
     sample_html = svg.replace("<svg ", '<svg class="dorm-diagram" ', 1)
     enhanced = bench_interactive.inject_bench_ui(sample_html, "benchmarks/point-lookup/")
     assert 'class="dorm-bbar"' in enhanced
+    assert 'data-bench-metric="memory"' in enhanced
     assert 'data-bench-scenario="point_lookup"' in enhanced
     assert '<template id="dorm-bench-data">' in enhanced
     assert '<script type="application/json"' not in enhanced
@@ -432,4 +433,9 @@ def test_fmt_duration_ms_and_three_part_interactive_bench_ui() -> None:
     assert tpl_match is not None
     parsed_payload = json.loads(html.unescape(tpl_match.group(1)))
     assert "point_lookup" in parsed_payload
+    rows_by_lbl = {r["label"]: r for r in parsed_payload["point_lookup"]["rows"]}
+    assert rows_by_lbl["pgdorm"]["peak_py_bytes"] > 0
+    assert rows_by_lbl["pgdorm"]["has_py_heap"] is True
+    if "SeaORM (Rust)" in rows_by_lbl:
+        assert rows_by_lbl["SeaORM (Rust)"]["has_py_heap"] is False
     assert bench_interactive.inject_bench_ui(sample_html, "guide/first-shift/") == sample_html

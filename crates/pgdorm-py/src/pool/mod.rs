@@ -283,16 +283,17 @@ impl PyPool {
             .open_stream(py, query, batch_size, hydrate_cls)
     }
 
-    #[pyo3(signature = (query, single_object=false, server_mode=false))]
+    #[pyo3(signature = (query, single_object=false, server_mode=false, hydrate_cls=None))]
     fn execute_json<'py>(
         &self,
         py: Python<'py>,
         query: PyCompiledQuery,
         single_object: bool,
         server_mode: bool,
+        hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         self.target(py)?
-            .execute_json(py, query, single_object, server_mode, false)
+            .execute_json(py, query, single_object, server_mode, false, hydrate_cls)
     }
 
     #[pyo3(signature = (queries, hydrate_classes=None))]

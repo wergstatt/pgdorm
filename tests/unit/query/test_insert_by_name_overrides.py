@@ -263,10 +263,15 @@ def test_insert_expr_values_and_insert_many_expr_rejection() -> None:
     )
     assert "upper(" in c_cti.sql
 
-    # 3. insert_many rejects SQL Expr values on both by_name=False and by_name=True paths
+    # 3. insert_many rejects SQL Expr on standard & TypeDecorator columns (both by_name modes)
     bad_row = Guest(email="a@herd.org", first_name=expr_first, last_name="Herd")
     with pytest.raises(pgd.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
         pgd.compile(pgd.insert_many(Guest, [bad_row]))
+
+    # TypeDecorator column (Guest.email uses LowerEmail) rejects SQL Expr before _bind_value.
+    bad_dec_row = Guest(email=expr_first, first_name="A", last_name="Herd")
+    with pytest.raises(pgd.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
+        pgd.compile(pgd.insert_many(Guest, [bad_dec_row]))
 
     with pytest.raises(pgd.QueryBuildError, match=r"pipe\.stage\(\.\.\.\) \+ pg\.merge"):
         pgd.compile(
