@@ -1,11 +1,11 @@
 [build-system]
-requires = ["maturin>=1.14,<2.0"]
-build-backend = "maturin"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "pgdorm"
-dynamic = ["version"]
-description = "A 100%-PostgreSQL (18+) typed Python 3.14+ ORM powered by Rust, PyO3 (abi3/abi3t), and wire pipelining."
+version = "0.132.0"
+description = "A 100%-PostgreSQL (18+) typed Python 3.14+ ORM powered by pure Python and wire pipelining."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -105,33 +105,8 @@ bench = [
     "sqlmodel>=0.0.24",
 ]
 
-[tool.maturin]
-python-source = "python"
-python-packages = ["pgdorm", "_pgdorm_pytest"]
-module-name = "pgdorm._pgdorm"
-manifest-path = "crates/pgdorm-py/Cargo.toml"
-features = ["pyo3/extension-module"]
-strip = true
-exclude = [
-    ".coveragerc.unit",
-    ".github/**",
-    ".gitlab/**",
-    ".gitlab-ci.yml",
-    ".pre-commit-config.yaml",
-    ".research/**",
-    "bench/**",
-    "benchmarks/**",
-    "clippy.toml",
-    "crates/*/tests/**",
-    "docs/**",
-    "examples/**",
-    "mkdocs.yml",
-    "packages/**",
-    "public/**",
-    "site/**",
-    "tests/**",
-    "tools/**",
-]
+[tool.hatch.build.targets.wheel]
+packages = ["python/pgdorm", "python/_pgdorm_pytest"]
 
 [tool.ruff]
 line-length = 100

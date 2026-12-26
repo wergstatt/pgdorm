@@ -1359,6 +1359,7 @@ wheels = [
 
 [[package]]
 name = "pgdorm"
+version = "0.132.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
