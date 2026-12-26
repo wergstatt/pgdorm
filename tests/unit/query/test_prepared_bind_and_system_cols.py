@@ -89,6 +89,35 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
         search_path=None
     ).params == ("f@herd.org", "a@herd.org")
 
+    # tuple_() with ParamRef operands (scalar, TypeDecorator, mixed Col/Expr/ParamRef, subquery)
+    rhs_tuple = pgd.tuple_(pgd.param("a", int), pgd.param("b", Email))
+    assert rhs_tuple._tuple_types == ("int8", "text")
+    pq_tuple = pgd.prepare(
+        pgd.select(Guest).where(pgd.tuple_(Guest.guest_id, Guest.email) > rhs_tuple)
+    )
+    bound_tuple = pq_tuple.bind(a=42, b="KOFI@HERD.ORG")._compile_bound(search_path=None)
+    assert bound_tuple.params == (42, "kofi@herd.org")
+    assert bound_tuple.param_types == ["BIGINT", "TEXT"]
+    assert "(guest_id, email) > ($1, $2)" in bound_tuple.sql
+
+    untyped_expr_tuple = pgd.tuple_(pgd.func("abs", Guest.guest_id), pgd.param("n", int))
+    assert untyped_expr_tuple._tuple_types == ("text", "int8")
+    pq_tuple_sub = pgd.prepare(
+        pgd.select(Region).where(
+            pgd.tuple_(
+                pgd.exists(pgd.select(Guest).where(Guest.email == pgd.param("e", Email))),
+                pgd.param("flag", bool),
+            )
+            == pgd.tuple_(pgd.lit(True), pgd.lit(True))
+        )
+    )
+    bound_tuple_sub = pq_tuple_sub.bind(e="SUB@HERD.ORG", flag=True)._compile_bound(
+        search_path="ops"
+    )
+    assert bound_tuple_sub.params == ("sub@herd.org", True, True, True)
+    with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
+        pgd.tuple_(pgt.UntypedParamRef(name="a"), pgd.param("b", str))
+
     # Duplicate ParamRef DAG reuse + missing binding key leaves Rust missing-param error intact
     shared_p = pgd.param("e", Email)
     pq_dup = pgd.prepare(

@@ -17,6 +17,7 @@ from pgdorm.model._expr import (
     ExprBase,
     OrderByArg,
     OrderSpec,
+    ParamRef,
     ParamRefBase,
     PgValue,
     QueryBuildError,
@@ -247,43 +248,43 @@ def cast[R: PgValue](
     )
 
 
+type _TupleItem[T] = Col[T] | Expr[T] | ParamRef[T]
+type _TupleOperand = ColBase | ExprBase | ParamRefBase
+
+
 @overload
 def tuple_[T1: PgValue, T2: PgValue](
-    c1: Col[T1] | Expr[T1], c2: Col[T2] | Expr[T2], /
+    c1: _TupleItem[T1], c2: _TupleItem[T2], /
 ) -> Expr[tuple[T1, T2]]: ...
 
 
 @overload
 def tuple_[T1: PgValue, T2: PgValue, T3: PgValue](
-    c1: Col[T1] | Expr[T1], c2: Col[T2] | Expr[T2], c3: Col[T3] | Expr[T3], /
+    c1: _TupleItem[T1], c2: _TupleItem[T2], c3: _TupleItem[T3], /
 ) -> Expr[tuple[T1, T2, T3]]: ...
 
 
 @overload
 def tuple_[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-    c1: Col[T1] | Expr[T1],
-    c2: Col[T2] | Expr[T2],
-    c3: Col[T3] | Expr[T3],
-    c4: Col[T4] | Expr[T4],
+    c1: _TupleItem[T1],
+    c2: _TupleItem[T2],
+    c3: _TupleItem[T3],
+    c4: _TupleItem[T4],
     /,
 ) -> Expr[tuple[T1, T2, T3, T4]]: ...
 
 
 @overload
 def tuple_(
-    first: ColBase | ExprBase, second: ColBase | ExprBase, *rest: ColBase | ExprBase
+    first: _TupleOperand, second: _TupleOperand, *rest: _TupleOperand
 ) -> Expr[tuple[PgValue, ...]]: ...
 
 
-def tuple_(
-    first: ColBase | ExprBase, second: ColBase | ExprBase, *rest: ColBase | ExprBase
-) -> ExprBase:
+def tuple_(first: _TupleOperand, second: _TupleOperand, *rest: _TupleOperand) -> ExprBase:
     """Build a PostgreSQL row-value tuple `(c1, c2)` for index-backed keyset pagination."""
     items = (first, second, *rest)
     rust_items = [c._to_rust_value() for c in items]
-    item_types = tuple(
-        (c.pg_type if isinstance(c, ColBase) else (c._pg_type or "text")) for c in items
-    )
+    item_types = tuple(_expr_pg_type(c) or "text" for c in items)
     subs = _collect_subqueries(*items)
     binders = collect_slot_binders(*items)
     if subs:

@@ -31,8 +31,29 @@ def test_typed_expr_positive_inference() -> None:
         & (Guest.guest_id.in_any(p_any))
         & (GuestReview.score > Decimal("1.50"))
         & (pgd.tuple_(GuestReview.title, GuestReview.score) > ("a", Decimal("1.00")))
+        & (
+            pgd.tuple_(Guest.guest_id, Guest.first_name)
+            > pgd.tuple_(pgd.param("cursor_id", int), pgd.param("cursor_name", str))
+        )
     )
     assert_type(pred, pgd.Expr[bool])
+    assert_type(
+        pgd.tuple_(pgd.param("a", int), pgd.param("b", str)),
+        pgd.Expr[tuple[int, str]],
+    )
+    assert_type(
+        pgd.tuple_(Guest.guest_id, pgd.param("b", str), pgd.lit(Decimal("1.0"))),
+        pgd.Expr[tuple[int, str, Decimal]],
+    )
+    assert_type(
+        pgd.tuple_(
+            Guest.guest_id,
+            pgd.param("b", str),
+            pgd.lit(Decimal("1.0")),
+            pgd.param("ok", bool),
+        ),
+        pgd.Expr[tuple[int, str, Decimal, bool]],
+    )
 
     total_expr = GuestReview.score + Decimal("1.00")
     assert_type(total_expr, pgd.Expr[Decimal])
