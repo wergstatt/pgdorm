@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 import pgdorm.codegraph as cg
+from pgdorm._compat import frozendict
 from tests.unit.codegraph._helpers import _sym
 
 _fmt: Any = importlib.import_module("pgdorm.codegraph._cli._format")

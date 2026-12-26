@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 
+from pgdorm._compat import frozendict
 from pgdorm.query._internal import compile_pydantic_tuple_validator
 
 pytestmark = pytest.mark.unit

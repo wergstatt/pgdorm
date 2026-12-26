@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Literal, Never, Protocol
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.model._expr._expr_ops import (
     Orderable,

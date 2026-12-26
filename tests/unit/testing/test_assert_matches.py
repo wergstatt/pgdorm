@@ -11,6 +11,7 @@ import pytest
 from pydantic import BaseModel
 
 import pgdorm as pgd
+from pgdorm._compat import frozendict
 from pgdorm.testing import (
     Matcher,
     any_of,

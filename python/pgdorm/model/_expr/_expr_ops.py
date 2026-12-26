@@ -7,6 +7,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import Protocol
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustExpr, is_session_mutating_builtin
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, _require_enum
 from pgdorm.model._expr._geom import Box, Point

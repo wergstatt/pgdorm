@@ -7,6 +7,7 @@ from typing import get_args, get_overloads
 import pytest
 
 from pgdorm import runtime as pg_runtime
+from pgdorm._compat import frozendict
 from pgdorm.runtime import (
     DualPool,
     Pipeline,

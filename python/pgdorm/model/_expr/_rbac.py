@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import is_pg_keyword, is_valid_pgdorm_ident
 from pgdorm.enums import Privilege, _require_enum
 from pgdorm.model._expr._types_custom import SchemaLintError, SettingBase, TableRef

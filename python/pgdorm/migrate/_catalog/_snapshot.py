@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import assert_never
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm.enums import Privilege
 from pgdorm.migrate._catalog._ident_norm import normalize_collation, normalize_opclass

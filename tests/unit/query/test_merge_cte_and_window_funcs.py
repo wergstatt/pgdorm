@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 
 import pgdorm as pgd
+from pgdorm._compat import frozendict
 from pgdorm.query._internal import compile_create_partition, extract_coverage_cols, hydration_target
 from tests.test_support.dorm import (
     DoorEvent,

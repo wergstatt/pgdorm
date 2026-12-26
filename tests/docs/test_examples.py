@@ -15,6 +15,7 @@ import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 from docsgen import probes, wire
 from pgdorm import typing as pgt
+from pgdorm._compat import frozendict
 from pgdorm.testing import (
     PgContainerInfo,
     SqlCoverageConfig,

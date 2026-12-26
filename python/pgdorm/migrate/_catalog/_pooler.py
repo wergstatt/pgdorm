@@ -3,6 +3,7 @@ from collections import defaultdict
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import quote_ident
 from pgdorm.enums import IndexOrder, PoolMode
 from pgdorm.migrate._catalog._models_objects import ColumnSnapshot

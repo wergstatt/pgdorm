@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
 from pgdorm.enums import IndexMethod, IndexOrder
 from pgdorm.migrate._catalog._models import DdlCheckSpec, DdlColSpec

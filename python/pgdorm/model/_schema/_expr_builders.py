@@ -3,8 +3,9 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from typing import TypeForm, overload
+from typing import overload
 
+from pgdorm._compat import TypeForm
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import ExtractField, _require_enum
 from pgdorm.model._expr import (

@@ -6,11 +6,11 @@ from typing import (
     ClassVar,
     Self,
     dataclass_transform,
-    disjoint_base,
     get_type_hints,
 )
 
 import pgdorm.model._fields as _spec
+from pgdorm._compat import disjoint_base, frozendict
 from pgdorm.enums import OnCommit, _require_opt_enum
 from pgdorm.model._expr import (
     BoolPredicate,

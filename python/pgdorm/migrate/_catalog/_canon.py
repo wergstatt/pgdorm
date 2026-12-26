@@ -3,6 +3,7 @@
 import contextlib
 from collections.abc import Sequence
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
 from pgdorm.migrate._catalog._canon_ddl import (
     _CANON_CACHE,

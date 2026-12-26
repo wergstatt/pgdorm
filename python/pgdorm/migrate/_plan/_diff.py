@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
+from pgdorm._compat import frozendict
 from pgdorm.enums import DefaultPrivilegeObject, Privilege
 from pgdorm.migrate._catalog import (
     DriftItem,

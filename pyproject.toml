@@ -5,11 +5,11 @@ build-backend = "maturin"
 [project]
 name = "pgdorm"
 dynamic = ["version"]
-description = "A 100%-PostgreSQL (18+) typed Python 3.15+ ORM powered by Rust, PyO3 (abi3t), and wire pipelining."
+description = "A 100%-PostgreSQL (18+) typed Python 3.14+ ORM powered by Rust, PyO3 (abi3/abi3t), and wire pipelining."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.15"
+requires-python = ">=3.14"
 authors = [
     { name = "Jan Wergula", email = "jan.wergula@posteo.de" },
 ]
@@ -34,6 +34,7 @@ classifiers = [
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
     "Programming Language :: Python :: Free Threading :: 3 - Stable",
     "Programming Language :: Python :: Implementation :: CPython",
@@ -134,7 +135,7 @@ exclude = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py315"
+target-version = "py314"
 src = ["python", "tests", "examples", "tools", "bench"]
 
 [tool.ruff.lint]
@@ -169,6 +170,9 @@ ignore = [
 
 [tool.ruff.lint.pylint]
 max-args = 8
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["pgdorm._compat.frozendict", "_compat.frozendict"]
 
 [tool.ruff.lint.per-file-ignores]
 # `PT` (flake8-pytest-style) targets pytest suites (`tests/`, `tools/test_*.py`), not
@@ -247,12 +251,12 @@ unused-ignore-comment = "error"
 [tool.pyright]
 extraPaths = ["python", "examples", "tools"]
 exclude = ["examples/_features.py"]
-pythonVersion = "3.15"
+pythonVersion = "3.14"
 typeCheckingMode = "standard"
 
 [tool.mypy]
 mypy_path = ["python", "examples", "tools"]
-python_version = "3.15"
+python_version = "3.14"
 strict = true
 disable_error_code = ["prop-decorator"]
 
@@ -309,10 +313,10 @@ include_external_packages = false
 
 [[tool.importlinter.contracts]]
 id = "spine"
-name = "Subpackages flow strictly downward (codegraph > testing > typing > migrate > runtime > query > model > enums)"
+name = "Subpackages flow strictly downward (codegraph > testing > typing > migrate > runtime > query > model > enums > _compat)"
 type = "layers"
 containers = ["pgdorm"]
-layers = ["codegraph", "testing", "typing", "migrate", "runtime", "query", "model", "enums"]
+layers = ["codegraph", "testing", "typing", "migrate", "runtime", "query", "model", "enums", "_compat"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -360,6 +364,7 @@ id = "facades"
 name = "Private `_modules` are imported only inside their own package (cross-package imports use facades)"
 type = "private_modules"
 ignore_imports = [
+    "pgdorm.** -> pgdorm._compat",
     "pgdorm.runtime.** -> pgdorm.query._internal",
     "pgdorm.migrate.** -> pgdorm.query._internal",
 ]

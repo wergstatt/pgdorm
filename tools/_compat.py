@@ -77,6 +77,6 @@ class _FrozenDictFallback[K, V](Mapping[K, V]):
         return f"frozendict({self._d!r})" if self._d else "frozendict()"
 
 
-frozendict = getattr(builtins, "frozendict", _FrozenDictFallback)  # noqa: A001
+frozendict = getattr(builtins, "frozendict", _FrozenDictFallback)
 
 __all__ = ["frozendict"]

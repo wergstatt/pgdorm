@@ -13,6 +13,7 @@ import pytest
 from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
 
 import pgdorm as pgd
+from pgdorm._compat import frozendict
 from pgdorm.model import (
     JsonObject,
     JsonValue,

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import overload
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import GroupByKind
 from pgdorm.model import (

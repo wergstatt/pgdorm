@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from _compat import frozendict
 from archmap.constellation_data import COMPONENTS, ConstellationFile
 
 CANVAS_W = 1440

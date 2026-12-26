@@ -7,6 +7,8 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
+from _compat import frozendict
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Strict allowlist matching the exact file types used by pgdorm.

@@ -9,6 +9,8 @@ from collections.abc import Callable
 from collections.abc import Set as AbstractSet
 from pathlib import Path
 
+from _compat import frozendict
+
 __all__ = [
     "COVERAGE_JOBS",
     "JOB_SATISFIERS",

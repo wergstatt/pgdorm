@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from functools import cache
 from pathlib import Path
 
+from _compat import frozendict
 from docsgen.paths import REPO_ROOT
 from docsgen.reference_check import EXPORT_MODULES, collect_public_exports
 from docsgen.regions import REGION_KINDS, strip_regions

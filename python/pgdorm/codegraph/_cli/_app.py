@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TextIO
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import PostgresError
 from pgdorm.codegraph._cli._diff_parse import collect_diff_spans
 from pgdorm.codegraph._cli._format import (

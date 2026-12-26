@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
+from _compat import frozendict
 from archmap.paths import DIAGRAMS_DIR, REPO_ROOT
 
 LOC_CHART_SVG = DIAGRAMS_DIR / "codebase_loc.svg"

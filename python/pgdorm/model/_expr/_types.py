@@ -26,6 +26,7 @@ from typing import (
 )
 from uuid import UUID
 
+from pgdorm._compat import frozendict
 from pgdorm.enums import PgInfinity
 from pgdorm.model._expr._geom import (
     _BOX_CODEC,
@@ -83,9 +84,7 @@ _JSONB_TYPED_ONLY_MSG = (
 
 
 type _PydanticBundle = tuple[
-    type[object],
-    type[object],
-    Callable[[TypeFormLike], PydanticAdapterProto],
+    type[object], type[object], Callable[[TypeFormLike], PydanticAdapterProto]
 ]
 
 _PYDANTIC_JSONB_REQUIRED_MSG = (
@@ -95,18 +94,10 @@ _PYDANTIC_JSONB_REQUIRED_MSG = (
 
 def _load_pydantic() -> _PydanticBundle | None:
     try:
-        from pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
-            BaseModel as PydanticBaseModel,
-        )
-        from pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
-            RootModel as PydanticRootModel,
-        )
-        from pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
-            TypeAdapter as PydanticTypeAdapter,
-        )
+        import pydantic  # noqa: PLC0415 — optional [pydantic] extra
     except ModuleNotFoundError:
         return None
-    return PydanticBaseModel, PydanticRootModel, PydanticTypeAdapter
+    return pydantic.BaseModel, pydantic.RootModel, pydantic.TypeAdapter
 
 
 class _JsonbTypeAdapter:

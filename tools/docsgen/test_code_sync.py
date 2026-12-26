@@ -8,6 +8,7 @@ import tokenize
 from collections.abc import Callable
 from pathlib import Path
 
+from _compat import frozendict
 from docsgen.examples import EXPECT_RE
 from docsgen.paths import REPO_ROOT
 from docsgen.regions import Region

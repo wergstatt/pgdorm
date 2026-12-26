@@ -2,6 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from _compat import frozendict
 from archmap import page as archmap_page
 from docsgen import (
     bench,

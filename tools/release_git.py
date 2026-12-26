@@ -14,6 +14,7 @@ from pathlib import Path
 from packaging.version import InvalidVersion
 from packaging.version import Version as PackagingVersion
 
+from _compat import frozendict
 from release_notes import BumpLevel, compute_required_bump, generate_release_notes
 from subproc import run_git, run_uv
 

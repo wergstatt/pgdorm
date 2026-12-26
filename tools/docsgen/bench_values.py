@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
+from _compat import frozendict
 from docsgen.bench_fmt import (
     MULT,
     fmt_bytes,

@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import auto_fk_indexes, clamp_pg_ident, quote_ident
 from pgdorm.enums import IndexMethod, PartitionStrategy
 from pgdorm.migrate._catalog._from_tables_rbac import expand_roles_and_grants, merge_roles

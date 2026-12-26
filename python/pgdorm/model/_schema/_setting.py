@@ -7,6 +7,7 @@ from enum import IntEnum
 from typing import Literal, overload
 from uuid import UUID
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model._expr import Expr, PgValue, SchemaLintError, SettingBase, is_plain_int
 from pgdorm.model._schema._expr_builders import FuncCallOptions, build_func_expr

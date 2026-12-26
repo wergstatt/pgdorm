@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
+from _compat import frozendict
 from archmap.local_tables import local_table_counts
 from archmap.paths import BENCH_DIR, BUDGET_TOML, CRATES_DIR, PKG_ROOT, TOOLS_DIR, rel
 from docsgen.usage_index import UNREFERENCED_API_SECTIONS, collect_unreferenced_public_api

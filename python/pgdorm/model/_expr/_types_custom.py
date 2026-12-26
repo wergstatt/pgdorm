@@ -14,9 +14,10 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import Annotated, Any, ClassVar, Never, Protocol, TypeForm, TypeGuard, runtime_checkable
+from typing import Annotated, Any, ClassVar, Never, Protocol, TypeGuard, runtime_checkable
 from uuid import UUID
 
+from pgdorm._compat import TypeForm
 from pgdorm._pgdorm import (
     PgdormError,
 )

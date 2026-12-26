@@ -2,6 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from _compat import frozendict
 from docsgen.art import avatar_files
 from docsgen.bench import chart_files
 from docsgen.bench_footprint import chart_files as footprint_chart_files

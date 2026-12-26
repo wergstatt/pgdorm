@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from pgdorm._compat import frozendict
 from pgdorm.enums import (
     IndexMethod,
     IndexOrder,

@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
+from pgdorm._compat import frozendict
 from pgdorm.enums import JoinKind, PolicyCmd, Privilege
 from pgdorm.migrate._catalog._ext_filter import IntrospectedRel
 from pgdorm.migrate._catalog._models_objects import GrantSnapshot, PolicySnapshot, RoleSnapshot

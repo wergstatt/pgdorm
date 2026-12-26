@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustPgType
 from pgdorm.enums import IndexMethod, UniqueNulls
 from pgdorm.migrate._catalog import (

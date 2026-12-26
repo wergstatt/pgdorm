@@ -8,6 +8,7 @@ import pytest
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
 from pgdorm import typing as pgt
+from pgdorm._compat import frozendict
 from pgdorm.query._internal import compile_stage_batch
 from tests.test_support.dorm import Region, StageGuestFeed
 

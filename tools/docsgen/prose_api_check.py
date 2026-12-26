@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from _compat import frozendict
 from docsgen.paths import REPO_ROOT
 from docsgen.prose_sig_check import (
     CallSig,

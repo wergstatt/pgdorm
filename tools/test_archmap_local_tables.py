@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from _compat import frozendict
 from archmap.local_tables import count_local_tables
 from archmap.metrics import (
     Budget,

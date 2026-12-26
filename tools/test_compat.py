@@ -1,3 +1,4 @@
+from _compat import frozendict
 from compat import (
     AcceptedBreaks,
     break_allowed,

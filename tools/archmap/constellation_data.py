@@ -6,6 +6,7 @@ from functools import cache
 from pathlib import Path
 from typing import Literal
 
+from _compat import frozendict
 from archmap.paths import REPO_ROOT
 from cg_offline import EdgeKind, ExtractedEdge, extract_repository
 

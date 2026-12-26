@@ -10,6 +10,7 @@ RUST_EXT = "pgdorm._pgdorm"
 # Bottom-up order of the groups drawn on the package map (mirrors [tool.importlinter]).
 GROUPS = (
     RUST_EXT,
+    "pgdorm._compat",
     "pgdorm.enums",
     "pgdorm.model._expr",
     "pgdorm.model._fields",

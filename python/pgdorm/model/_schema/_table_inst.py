@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from typing import Protocol
 
+from pgdorm._compat import frozendict
 from pgdorm.model._expr import (
     UNSET,
     ExprBase,

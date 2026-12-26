@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import SearchOrder, _require_enum
 from pgdorm.model import (

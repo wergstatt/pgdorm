@@ -6,6 +6,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from _compat import frozendict
 from docsgen.paths import REPO_ROOT, rel_link
 from docsgen.reference_check import BUILTIN_DOC_PREFIXES, REFERENCE_DIR
 from docsgen.regions import Region

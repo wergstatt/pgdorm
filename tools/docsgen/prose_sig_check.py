@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 
+from _compat import frozendict
 from docsgen.reference_check import collect_public_exports
 from docsgen.sig_sync import resolve_symbol
 

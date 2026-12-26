@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from _compat import frozendict
 from docsgen import bench
 from docsgen.bench_charts import (
     BarRow,

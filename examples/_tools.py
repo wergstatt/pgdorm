@@ -201,17 +201,12 @@ def check_schema_table_groups() -> list[str]:
 
 def check_example_companions(
     examples_dir: Path = EXAMPLES_DIR,
-    companions: Sequence[object] | None = None,
+    companions: Sequence[CompanionEntry] | None = None,
 ) -> list[str]:
     _ensure_import_paths()
-    from _companions import COMPANIONS, CompanionCategory, CompanionEntry  # noqa: PLC0415
     from docsgen.examples import discover_examples  # noqa: PLC0415
 
-    active_companions: Sequence[CompanionEntry] = (
-        COMPANIONS
-        if companions is None
-        else [c for c in companions if isinstance(c, CompanionEntry)]
-    )
+    active_companions = COMPANIONS if companions is None else companions
     found: set[tuple[str, str]] = set()
     for ex in discover_examples(examples_dir):
         tree = ast.parse(ex.path.read_text(encoding="utf-8"), filename=str(ex.path))

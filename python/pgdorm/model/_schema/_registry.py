@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Self
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import render_svg_erd
 from pgdorm.model._expr import Extension, Role, SchemaLintError
 from pgdorm.model._fields import StiVariantInfo, TableIrSpec

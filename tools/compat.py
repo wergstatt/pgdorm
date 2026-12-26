@@ -23,6 +23,7 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
+from _compat import frozendict
 from release import Version
 from subproc import run_git
 

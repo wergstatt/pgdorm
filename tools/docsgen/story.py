@@ -1,3 +1,4 @@
+from _compat import frozendict
 from docsgen.assimilation_pages import ASSIMILATION_PAGES
 from docsgen.benchmark_pages import BENCHMARK_PAGES
 from docsgen.cookbook_pages import COOKBOOK_PAGES

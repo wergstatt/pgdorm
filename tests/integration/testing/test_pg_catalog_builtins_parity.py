@@ -11,6 +11,7 @@ import pytest
 import pgdorm as pgd
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm import typing as pgt
+from pgdorm._compat import frozendict
 from pgdorm.testing import TestDB
 
 _PGDORM_EXT = importlib.import_module("pgdorm._pgdorm")

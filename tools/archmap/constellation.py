@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
+from _compat import frozendict
 from archmap.constellation_data import (
     COMPONENTS,
     ConstellationData,

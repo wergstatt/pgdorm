@@ -6,6 +6,7 @@ from dataclasses import dataclass, is_dataclass
 from typing import overload
 from weakref import WeakSet
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.model import (
     ColBase,

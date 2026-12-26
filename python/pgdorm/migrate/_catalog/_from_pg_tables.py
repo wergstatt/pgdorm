@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from pgdorm._compat import frozendict
 from pgdorm.enums import PartitionStrategy
 from pgdorm.migrate._catalog._ext_filter import IntrospectedRel, classify_table_indexes
 from pgdorm.migrate._catalog._models_objects import (

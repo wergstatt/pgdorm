@@ -3,6 +3,7 @@ from contextlib import AbstractAsyncContextManager
 from types import TracebackType
 from typing import ClassVar, Literal, overload
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import (
     RustCompiledQuery,
     RustPool,

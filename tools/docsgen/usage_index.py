@@ -5,6 +5,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+from _compat import frozendict
 from docsgen.examples import discover_examples
 from docsgen.paths import DOCS_DIR, rel_link
 from docsgen.reference_check import (

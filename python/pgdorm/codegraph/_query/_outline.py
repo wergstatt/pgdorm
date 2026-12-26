@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from pgdorm._compat import frozendict
 from pgdorm.codegraph._query._overlay import NODE_COLS, OverlayBundle, row_to_symbol_match
 from pgdorm.codegraph._query._types import (
     NEIGHBORHOOD_EDGE_IDS,

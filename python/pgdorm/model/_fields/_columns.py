@@ -1,8 +1,9 @@
 import copy
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Never, TypeForm, cast, disjoint_base, overload
+from typing import Never, cast, overload
 
+from pgdorm._compat import TypeForm, disjoint_base
 from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.enums import UniqueNulls
 from pgdorm.model._expr import (

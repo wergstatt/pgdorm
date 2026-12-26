@@ -9,6 +9,7 @@ from ipaddress import IPv4Address, IPv4Network
 from typing import TypeIs
 from uuid import NAMESPACE_URL, uuid5
 
+from pgdorm._compat import frozendict
 from pgdorm.typing import (
     Box,
     ColBase,

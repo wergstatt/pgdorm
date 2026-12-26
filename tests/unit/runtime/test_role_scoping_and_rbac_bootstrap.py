@@ -5,6 +5,7 @@ import importlib
 import pytest
 
 import pgdorm as pgd
+from pgdorm._compat import frozendict
 from pgdorm.enums import PoolMode, Privilege
 from pgdorm.runtime import ExplainOptions, TxOptions
 from tests.test_support.dorm import READ_ONLY_TABLES, StageGuestFeed

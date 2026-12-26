@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import ClassVar
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, create_extension_ddl
 from pgdorm.enums import _require_enum
 from pgdorm.migrate._catalog import (

@@ -89,7 +89,7 @@ def _identity_disjoint_base[C: type](cls: C) -> C:
     return cls
 
 
-frozendict = getattr(builtins, "frozendict", _FrozenDictFallback)  # noqa: A001
+frozendict = getattr(builtins, "frozendict", _FrozenDictFallback)
 TypeForm = getattr(typing, "TypeForm", _RuntimeTypeForm())
 disjoint_base = getattr(typing, "disjoint_base", _identity_disjoint_base)
 

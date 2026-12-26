@@ -7,6 +7,7 @@ import sys
 import pytest
 
 import pgdorm as pgd
+from pgdorm._compat import frozendict
 from pgdorm.migrate import SchemaSnapshot
 from tests.test_support.dorm import Region
 

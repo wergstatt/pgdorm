@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from pgdorm._compat import frozendict
 from pgdorm.migrate._catalog import MigrationError, SchemaSnapshot
 from pgdorm.migrate._plan._ddl import compile_plan
 from pgdorm.migrate._plan._diff import diff_snapshots

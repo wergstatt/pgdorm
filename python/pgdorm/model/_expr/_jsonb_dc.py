@@ -20,6 +20,8 @@ from typing import (
 )
 from uuid import UUID
 
+from pgdorm._compat import frozendict
+
 type _JsonScalar = bool | int | float | str | None
 type _JsonVal = _JsonScalar | list[_JsonVal] | dict[str, _JsonVal]
 

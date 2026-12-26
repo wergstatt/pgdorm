@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 import pgdorm.testing._factory_plan as _fp
+from pgdorm._compat import frozendict
 from pgdorm.testing._factory_plan import (
     _BatchSpec,
     _FactoryOverride,

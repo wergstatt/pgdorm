@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from enum import Enum, EnumType, IntEnum
 from typing import Any, ClassVar, Self, overload
 
+from pgdorm._compat import frozendict
 from pgdorm.enums import OnCommit
 from pgdorm.model._expr import (
     Expr,

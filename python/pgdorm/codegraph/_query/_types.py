@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from pgdorm._compat import frozendict
 from pgdorm.codegraph._schema import EdgeKindType, LanguageType, NodeKindType, SymbolMeta
 
 _EMPTY_META = SymbolMeta()

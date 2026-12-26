@@ -5,13 +5,14 @@ from datetime import date, datetime
 from datetime import timedelta as _td
 from decimal import Decimal as _Dc
 from string.templatelib import Template
-from typing import Literal, Protocol, Self, TypeForm, overload
+from typing import Literal, Protocol, Self, overload
 
 import pgdorm.model._expr._core as _c
 import pgdorm.model._expr._expr_build as _eb
 import pgdorm.model._expr._expr_ops as _eo
 import pgdorm.model._expr._methods_array as _ma
 import pgdorm.model._expr._templates as _tpl
+from pgdorm._compat import TypeForm
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model._expr._expr_ops import VE as _VE
 from pgdorm.model._expr._types import CustomType

@@ -5,7 +5,9 @@ table (and optional column) in `examples/schema.py`. Verified by
 `tests/architecture/test_schema_consistency.py`.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -15,7 +17,7 @@ class FeatureOwner:
     note: str = ""
 
 
-FEATURES: frozendict[str, FeatureOwner] = frozendict(
+FEATURES: Mapping[str, FeatureOwner] = MappingProxyType(
     {
         "identity_pk": FeatureOwner(table="Region", column="region_id"),
         "deferrable_self_fk": FeatureOwner(table="Region", column="parent_region_id"),

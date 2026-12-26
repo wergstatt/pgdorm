@@ -3,6 +3,7 @@
 from collections import defaultdict
 from graphlib import CycleError, TopologicalSorter
 
+from pgdorm._compat import frozendict
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     MigrationError,

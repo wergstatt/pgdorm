@@ -3,6 +3,7 @@
 import re
 from uuid import UUID
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import lookup_builtin_func
 from pgdorm.enums import IndexOrder, OnDelete
 from pgdorm.migrate._catalog import (

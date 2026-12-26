@@ -10,6 +10,7 @@ TESTS_ROOT = REPO_ROOT / "tests"
 ALLOWED_TEST_PGDORM_IMPORTS = frozenset(
     {
         "pgdorm",
+        "pgdorm._compat",
         "pgdorm.enums",
         "pgdorm.model",
         "pgdorm.query",

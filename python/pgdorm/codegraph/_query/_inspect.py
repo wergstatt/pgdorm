@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from typing import Literal
 
+from pgdorm._compat import frozendict
 from pgdorm.codegraph._query._outline import (
     DEFAULT_SNIPPET,
     EXPLORE_SNIPPET,

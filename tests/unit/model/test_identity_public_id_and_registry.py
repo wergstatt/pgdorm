@@ -10,6 +10,7 @@ import pytest
 from pydantic import TypeAdapter
 
 import pgdorm as pgd
+from pgdorm._compat import frozendict
 from pgdorm.enums import DeferMode, OnCommit, OnDelete
 from pgdorm.model import ColBase, DiscriminatedRootInfo, FkOptions, SetNull, auto_fk_ident
 from tests.test_support.dorm import (

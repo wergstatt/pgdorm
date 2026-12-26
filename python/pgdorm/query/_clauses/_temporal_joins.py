@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Literal, Self
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import AsofDirection, JoinKind, LateralJoinKind, _require_enum
 from pgdorm.model import (

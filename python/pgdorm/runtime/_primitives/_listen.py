@@ -10,6 +10,7 @@ from enum import Enum
 from typing import NoReturn, Protocol, TypeIs, overload
 from uuid import UUID
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustListener
 from pgdorm.model import dump_json
 from pgdorm.runtime._primitives._timeout import normalize_timeout_seconds

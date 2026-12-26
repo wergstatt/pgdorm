@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Self
 from weakref import WeakSet
 
+from pgdorm._compat import frozendict
 from pgdorm._pgdorm import RustBranchSpec, RustCoverageProbe
 from pgdorm.model import Table
 from pgdorm.query import PreparedQuery

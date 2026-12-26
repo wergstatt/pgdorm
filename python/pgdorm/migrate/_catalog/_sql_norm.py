@@ -2,6 +2,7 @@
 
 import re
 
+from pgdorm._compat import frozendict
 from pgdorm.enums import IndexMethod, IndexOrder
 from pgdorm.migrate._catalog._ident_norm import (
     collapse_ws_outside_quotes,
