@@ -25,13 +25,13 @@ less try.py && uv run try.py
 
 ## 60-Second Single-File Quickstart
 
-**Requirements:** **Python 3.15+** (`abi3t` free-threaded wheels) and **PostgreSQL 18 or newer** (Docker, OrbStack, Colima, or local install).
+**Requirements:** **Python 3.14+** (`abi3` wheels for 3.14+ and `abi3t` free-threaded wheels for 3.15t) and **PostgreSQL 18 or newer** (Docker, OrbStack, Colima, or local install).
 
-### 1. Install Python 3.15 + `pgdorm` and start PostgreSQL
+### 1. Install Python 3.14+ and `pgdorm` and start PostgreSQL
 
 ```bash
-uv python install 3.15
-uv init my-pgdorm-app --python 3.15 && cd my-pgdorm-app
+uv python install 3.14
+uv init my-pgdorm-app --python 3.14 && cd my-pgdorm-app
 uv add pgdorm  # includes SQL AST branch coverage out of the box; optional extras: [cli], [pydantic], [codegraph], [testing], [all]
 
 docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18-alpine
@@ -112,10 +112,10 @@ Want to run all 17 standalone story chapters (plus 8 migration chapters, field n
 
 ### Requirements
 
-- **Python 3.15+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships free-threaded `abi3t` wheels)
+- **Python 3.14+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships `abi3` wheels for 3.14+ and free-threaded `abi3t` wheels for 3.15t)
 - **PostgreSQL 18 or newer** (run `pgdorm doctor` to verify server compatibility)
 - **`uv`** (recommended Python package manager)
-- **Prebuilt wheels vs. Rust toolchain** — prebuilt free-threaded `abi3t` wheels are published for Linux (`x86_64`/`aarch64` `manylinux` & `musllinux`) and Apple Silicon macOS (`arm64` when published); otherwise `uv` builds from source and requires Rust `>= 1.95` (MSRV declared as `rust-version` in [`Cargo.toml`](../../Cargo.toml); Rust edition `2021`)
+- **Prebuilt wheels vs. Rust toolchain** — prebuilt `abi3` and free-threaded `abi3t` wheels are published for Linux (`x86_64`/`aarch64` `manylinux` & `musllinux`) and Apple Silicon macOS (`arm64` when published); otherwise `uv` builds from source and requires Rust `>= 1.95` (MSRV declared as `rust-version` in [`Cargo.toml`](../../Cargo.toml); Rust edition `2021`)
 
 ### Clone and build the Rust extension
 

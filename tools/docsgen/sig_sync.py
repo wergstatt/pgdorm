@@ -426,7 +426,7 @@ def extract_symbol_doc(pkg: str, symbol: str) -> str | None:
 
 
 def render_symbol_code(pkg: str, symbol: str) -> str:
-    """Return `ast.parse`-valid Python 3.15 signature source for `pkg:symbol`."""
+    """Return `ast.parse`-valid Python 3.14+ signature source for `pkg:symbol`."""
     if pkg not in VALID_PACKAGES:
         raise ValueError(
             f"dorm:sig: unsupported package `{pkg}` (expected {sorted(VALID_PACKAGES)})"

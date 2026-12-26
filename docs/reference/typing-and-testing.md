@@ -531,7 +531,7 @@ All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public
 
 ## `pgdorm.testing` — Zero-Mock Test Helpers
 
-`pgdorm` enforces a zero-mock testing pyramid against live PostgreSQL. Import these helpers from `pgdorm.testing` (`testcontainers` is lazily imported via PEP 810).
+`pgdorm` enforces a zero-mock testing pyramid against live PostgreSQL. Import these helpers from `pgdorm.testing` (`testcontainers` is imported lazily on first container creation).
 
 ### `PG18_IMAGE` {#PG18_IMAGE}
 

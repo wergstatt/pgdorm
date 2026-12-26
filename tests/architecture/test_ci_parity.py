@@ -14,10 +14,10 @@ from tests.test_support.hermetic import check_subprocess_event
 
 
 def test_no_future_annotations_import() -> None:
-    """Enforce native Python 3.15 PEP 649 (forbid `from __future__ import annotations`)."""
+    """Enforce native Python 3.14+ PEP 649 (forbid `from __future__ import annotations`)."""
     hits = lint_repo_cached().errors_for("future-annotations")
     assert not hits, (
-        "`from __future__ import annotations` is forbidden (Python 3.15 PEP 649 is native):\n  "
+        "`from __future__ import annotations` is forbidden (Python 3.14+ PEP 649 is native):\n  "
         + "\n  ".join(hits)
     )
 

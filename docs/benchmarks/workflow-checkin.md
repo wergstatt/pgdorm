@@ -540,6 +540,8 @@ async def workflow_checkin(
 async def workflow_checkin(
     self, guest_id: int, assignment_id: int, ref_code: str, nights: int
 ) -> tuple[int, Decimal]:
+    from bench.adapters.stay_django import build_django_stay_models
+
     _, _, _, guest_m, bk_m, asn_m, ch_m, pm_m = build_django_stay_models()
     with transaction.atomic():
         guest = guest_m.objects.get(pk=guest_id)

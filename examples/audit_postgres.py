@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.15"
+# requires-python = ">=3.14"
 # dependencies = ["pgdorm", "testcontainers[postgres]"]
 # ///
 """Read-only PostgreSQL Hygiene Auditor powered by pgdorm's typed catalog introspector.

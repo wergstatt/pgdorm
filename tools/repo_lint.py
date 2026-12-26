@@ -1,4 +1,4 @@
-"""Single-pass AST repo linter (~0.9s): subprocess allowlist & Python 3.15 invariants.
+"""Single-pass AST repo linter (~0.9s): subprocess allowlist & Python 3.14+ invariants.
 
 Usage:
     uv run --no-sync python tools/repo_lint.py
@@ -168,7 +168,7 @@ def lint_repo(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS) -> tup
 
 _APP = App(
     name="repo_lint.py",
-    help="Single-pass AST linter for subprocess allowlist and Python 3.15 invariants.",
+    help="Single-pass AST linter for subprocess allowlist and Python 3.14+ invariants.",
 )
 
 

@@ -78,7 +78,7 @@ Exact supported minimum versions of **PostgreSQL** and **CPython** are maintaine
 
 ## 6. Official Platform Support (POSIX-Only)
 
-`pgdorm` compiles its Rust wire protocol, SQL AST compiler, and native binary PGCOPY engine into native `abi3t` wheels (supporting both standard and free-threaded CPython builds in the same binary):
+`pgdorm` compiles its Rust wire protocol, SQL AST compiler, and native binary PGCOPY engine into native `abi3` and free-threaded `abi3t` wheels (supporting both standard and free-threaded CPython builds):
 
 | Platform | Architecture | Wheel tag | Support status |
 | :--- | :--- | :--- | :--- |

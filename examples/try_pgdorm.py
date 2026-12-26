@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.15"
+# requires-python = ">=3.14"
 # dependencies = ["pgdorm", "testcontainers[postgres]"]
 # ///
 """60-second sandbox: 1-RTT pipeline, RETURNING OLD/NEW, caught SQL branch miss -> 100%, EXPLAIN."""

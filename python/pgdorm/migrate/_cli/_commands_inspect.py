@@ -86,7 +86,7 @@ def run_new_command(cmd: NewCmd) -> CmdResult:
 def _starter_files(pkg: str) -> dict[str, str]:
     return {
         "pyproject.toml": (
-            f'[project]\nname = "{pkg}"\nversion = "0.1.0"\nrequires-python = ">=3.15"\n'
+            f'[project]\nname = "{pkg}"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
             'dependencies = ["pgdorm"]\n\n[dependency-groups]\n'
             'dev = ["pgdorm[cli,testing]", "pytest", "pytest-asyncio"]\n\n'
             '[tool.pytest.ini_options]\nasyncio_mode = "auto"\n\n'

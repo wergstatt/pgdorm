@@ -35,7 +35,7 @@ Generated deterministically offline from `pgdorm.codegraph.extract_repository` (
 <!-- dorm:arch contracts -->
 | Contract | import-linter type |
 | :--- | :--- |
-| Subpackages flow strictly downward (codegraph > testing > typing > migrate > runtime > query > model > enums) | `layers` |
+| Subpackages flow strictly downward (codegraph > testing > typing > migrate > runtime > query > model > enums > _compat) | `layers` |
 | pgdorm.model sub-layers flow strictly downward (_schema > _rules > _fields > _expr) | `layers` |
 | pgdorm.query sub-layers flow strictly downward (_internal > _compile > _ast > _clauses) | `layers` |
 | pgdorm.runtime sub-layers flow strictly downward (_pool > _exec > _sql_cov > _primitives) | `layers` |
@@ -107,40 +107,41 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
 | `codegraph` | 2 | `codegraph._cli`, `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `codegraph._extract` | 0 | 1.00 |
-| `codegraph._cli` | 10 | `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `runtime`, `query`, `_pgdorm` | 1 | 0.86 |
-| `codegraph._query` | 13 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model` | 2 | 0.75 |
+| `codegraph._cli` | 10 | `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `runtime`, `query`, `_compat`, `_pgdorm` | 1 | 0.88 |
+| `codegraph._query` | 13 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model`, `_compat` | 2 | 0.78 |
 | `codegraph._sync` | 8 | `codegraph._schema`, `migrate`, `runtime`, `query`, `_pgdorm` | 3 | 0.62 |
 | `codegraph._schema` | 2 | `model`, `enums` | 4 | 0.33 |
 | `codegraph._extract` | 16 | — | 2 | 0.00 |
-| `testing` | 15 | `pgdorm`, `typing` | 0 | 1.00 |
+| `testing` | 15 | `pgdorm`, `typing`, `_compat` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
 | `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 2 | 0.71 |
 | `migrate._cli` | 11 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.89 |
-| `migrate._exec` | 17 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
-| `migrate._plan` | 30 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
-| `migrate._catalog` | 18 | `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
+| `migrate._exec` | 17 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_compat`, `_pgdorm` | 2 | 0.80 |
+| `migrate._plan` | 30 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_compat`, `_pgdorm` | 3 | 0.67 |
+| `migrate._catalog` | 18 | `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_compat`, `_pgdorm` | 4 | 0.64 |
 | `migrate.enums` | 1 | `enums` | 4 | 0.20 |
 | `runtime` | 1 | `runtime._pool`, `runtime._exec`, `runtime._sql_cov`, `runtime._primitives`, `_pgdorm` | 8 | 0.38 |
 | `runtime._pool` | 8 | `runtime._exec`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_pgdorm` | 1 | 0.88 |
-| `runtime._exec` | 13 | `runtime._sql_cov`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
-| `runtime._sql_cov` | 12 | `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_pgdorm` | 2 | 0.75 |
-| `runtime._primitives` | 10 | `query`, `query._internal`, `model`, `_pgdorm` | 4 | 0.50 |
+| `runtime._exec` | 13 | `runtime._sql_cov`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat`, `_pgdorm` | 2 | 0.80 |
+| `runtime._sql_cov` | 13 | `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat`, `_pgdorm` | 2 | 0.78 |
+| `runtime._primitives` | 10 | `query`, `query._internal`, `model`, `_compat`, `_pgdorm` | 4 | 0.56 |
 | `query` | 1 | `query._compile`, `query._ast`, `query._clauses`, `model` | 12 | 0.25 |
 | `query._internal` | 1 | `query._compile`, `query._ast`, `query._clauses` | 4 | 0.43 |
-| `query._compile` | 13 | `query._ast`, `query._clauses`, `model`, `enums`, `_pgdorm` | 2 | 0.71 |
-| `query._ast` | 10 | `query._clauses`, `model`, `enums`, `_pgdorm` | 3 | 0.57 |
-| `query._clauses` | 18 | `model`, `enums`, `_pgdorm` | 4 | 0.43 |
+| `query._compile` | 13 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat`, `_pgdorm` | 2 | 0.75 |
+| `query._ast` | 10 | `query._clauses`, `model`, `enums`, `_compat`, `_pgdorm` | 3 | 0.62 |
+| `query._clauses` | 18 | `model`, `enums`, `_compat`, `_pgdorm` | 4 | 0.50 |
 | `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr`, `enums` | 16 | 0.24 |
-| `model._schema` | 14 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_pgdorm` | 1 | 0.83 |
+| `model._schema` | 15 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_compat`, `_pgdorm` | 1 | 0.86 |
 | `model._rules` | 9 | `model._fields`, `model._expr`, `enums`, `_pgdorm` | 2 | 0.67 |
-| `model._fields` | 10 | `model._expr`, `enums`, `_pgdorm` | 3 | 0.50 |
-| `model._expr` | 18 | `enums`, `_pgdorm` | 4 | 0.33 |
+| `model._fields` | 9 | `model._expr`, `enums`, `_compat`, `_pgdorm` | 3 | 0.57 |
+| `model._expr` | 18 | `enums`, `_compat`, `_pgdorm` | 4 | 0.43 |
 | `enums` | 1 | — | 19 | 0.00 |
+| `_compat` | 1 | — | 15 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (109), `pgdorm.model` (99), `pgdorm.enums` (93), `pgdorm.query` (54), `pgdorm.migrate._catalog` (52).
+**Most imported from other packages:** `pgdorm._pgdorm` (109), `pgdorm.model` (99), `pgdorm.enums` (94), `pgdorm.query` (54), `pgdorm.migrate._catalog` (52).
 
-**Widest importers:** `pgdorm.migrate._catalog` (15), `pgdorm.model._expr` (14), `pgdorm.query._clauses` (14), `pgdorm.runtime._exec._scoped` (14), `pgdorm.migrate._plan` (13).
+**Widest importers:** `pgdorm.migrate._catalog` (15), `pgdorm.runtime._exec._scoped` (15), `pgdorm.model._expr` (14), `pgdorm.query._clauses` (14), `pgdorm.migrate._plan` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates

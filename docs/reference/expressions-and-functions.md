@@ -267,26 +267,26 @@ Emits PostgreSQL `now()` returning `TIMESTAMPTZ`.
 ```python title="signature"
 @overload
 def tuple_[T1: PgValue, T2: PgValue](
-    c1: Col[T1] | Expr[T1], c2: Col[T2] | Expr[T2], /
+    c1: _TupleItem[T1], c2: _TupleItem[T2], /
 ) -> Expr[tuple[T1, T2]]: ...
 
 @overload
 def tuple_[T1: PgValue, T2: PgValue, T3: PgValue](
-    c1: Col[T1] | Expr[T1], c2: Col[T2] | Expr[T2], c3: Col[T3] | Expr[T3], /
+    c1: _TupleItem[T1], c2: _TupleItem[T2], c3: _TupleItem[T3], /
 ) -> Expr[tuple[T1, T2, T3]]: ...
 
 @overload
 def tuple_[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-    c1: Col[T1] | Expr[T1],
-    c2: Col[T2] | Expr[T2],
-    c3: Col[T3] | Expr[T3],
-    c4: Col[T4] | Expr[T4],
+    c1: _TupleItem[T1],
+    c2: _TupleItem[T2],
+    c3: _TupleItem[T3],
+    c4: _TupleItem[T4],
     /,
 ) -> Expr[tuple[T1, T2, T3, T4]]: ...
 
 @overload
 def tuple_(
-    first: ColBase | ExprBase, second: ColBase | ExprBase, *rest: ColBase | ExprBase
+    first: _TupleOperand, second: _TupleOperand, *rest: _TupleOperand
 ) -> Expr[tuple[PgValue, ...]]: ...
 ```
 
@@ -331,8 +331,19 @@ Combines boolean expressions with SQL `OR`.
 
 <!-- dorm:sig pgdorm:coalesce -->
 ```python title="signature"
+@overload
 def coalesce[T: PgValue](
-    first: ValueExpr[T | None] | ValueExpr[T], *rest: TypedOperand[T]
+    first: ValueExpr[T | None] | ValueExpr[T],
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
+
+@overload
+def coalesce[T: PgValue](first: None, *rest: TypedOperand[T]) -> Expr[T]: ...
+
+@overload
+def coalesce[T: PgValue](
+    first: TypedOperand[T] | None,
+    *rest: TypedOperand[T],
 ) -> Expr[T]: ...
 ```
 
@@ -345,7 +356,20 @@ Emits `coalesce(arg1, arg2, ...)`.
 
 <!-- dorm:sig pgdorm:nullif -->
 ```python title="signature"
-def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]) -> Expr[T | None]: ...
+@overload
+def nullif(a: None, b: None) -> Expr[None]: ...
+
+@overload
+def nullif[T: PgValue](
+    a: ValueExpr[T] | ValueExpr[T | None],
+    b: TypedOperand[T] | ValueExpr[T | None] | None,
+) -> Expr[T | None]: ...
+
+@overload
+def nullif[T: PgValue](
+    a: TypedOperand[T] | ValueExpr[T | None] | None,
+    b: TypedOperand[T] | ValueExpr[T | None] | None,
+) -> Expr[T | None]: ...
 ```
 
 Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -357,7 +381,20 @@ Emits `nullif(a, b)`.
 
 <!-- dorm:sig pgdorm:greatest -->
 ```python title="signature"
-def greatest[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]: ...
+@overload
+def greatest[T: PgValue](
+    first: ValueExpr[T | None] | ValueExpr[T],
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
+
+@overload
+def greatest[T: PgValue](first: None, *rest: TypedOperand[T]) -> Expr[T]: ...
+
+@overload
+def greatest[T: PgValue](
+    first: TypedOperand[T] | None,
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
 ```
 
 Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
@@ -369,7 +406,20 @@ Emits `greatest(arg1, arg2, ...)`.
 
 <!-- dorm:sig pgdorm:least -->
 ```python title="signature"
-def least[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]: ...
+@overload
+def least[T: PgValue](
+    first: ValueExpr[T | None] | ValueExpr[T],
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
+
+@overload
+def least[T: PgValue](first: None, *rest: TypedOperand[T]) -> Expr[T]: ...
+
+@overload
+def least[T: PgValue](
+    first: TypedOperand[T] | None,
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
 ```
 
 Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)

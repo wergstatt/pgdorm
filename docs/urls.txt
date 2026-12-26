@@ -9,7 +9,7 @@
 /guide/first-shift/#quickstart
 /guide/first-shift/#try-it-in-60-seconds-zero-install-sandbox
 /guide/first-shift/#60-second-single-file-quickstart
-/guide/first-shift/#1-install-python-315-pgdorm-and-start-postgresql
+/guide/first-shift/#1-install-python-314-and-pgdorm-and-start-postgresql
 /guide/first-shift/#2-save-apppy-and-run-your-first-query
 /guide/first-shift/#3-initialize-versioned-migrations-pgdorm-init
 /guide/first-shift/#optional-clone-the-dormitory-repo-to-run-the-full-book

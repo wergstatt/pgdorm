@@ -292,6 +292,8 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 
 ```python title="bench/adapters/workflow_django.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
+    from bench.adapters.stay_django import build_django_stay_models
+
     reg_m, dorm_m, room_m, _, bk_m, asn_m, ch_m, _ = build_django_stay_models()
     with transaction.atomic():
         bk = bk_m.objects.get(pk=booking_id)

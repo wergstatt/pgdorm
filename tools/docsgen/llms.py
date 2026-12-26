@@ -271,7 +271,7 @@ def render_llms_txt(site_url: str = "", *, full_text: str | None = None) -> str:
         "",
         "## Quick Orientation",
         "",
-        "- Install: `uv add pgdorm` (Python 3.15+, PostgreSQL 18+; "
+        "- Install: `uv add pgdorm` (Python 3.14+, PostgreSQL 18+; "
         "extras: `[cli]`, `[pydantic]`, `[codegraph]`, `[testing]`).",
         f"- Zero-install sandboxes: `uv run {try_url}` (1-RTT + SQL coverage demo) "
         f"and `uv run {audit_url}` (read-only schema audit).",
