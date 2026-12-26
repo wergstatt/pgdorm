@@ -121,9 +121,25 @@ def make_lit_expr[T: PgValue](
     return Expr(RustExpr.param(value, ty), pg_type=ty, is_null_lit=value is None)
 
 
-def _to_case_rust_arg(item: object) -> RustExpr:
+def _infer_common_pg_type(items: Sequence[object]) -> str | None:
+    for item in items:
+        if (pg_ty := _expr_pg_type(item)) is not None:
+            return pg_ty
+    return None
+
+
+def _infer_null_bind_pg_type(items: Sequence[object], resolved_ty: str | None) -> str:
+    if resolved_ty is not None:
+        return resolved_ty
+    for item in items:
+        if item is not None and not isinstance(item, (ColBase, ExprBase, ParamRefBase)):
+            return _infer_scalar_pg_type(item)
+    return "text"
+
+
+def _to_typed_rust_arg(item: object, null_pg_type: str) -> RustExpr:
     if item is None:
-        return RustExpr.null()
+        return RustExpr.param(None, null_pg_type)
     return _to_rust_arg(item)
 
 
@@ -151,15 +167,6 @@ def case[R: PgValue](
 ) -> Expr[R]: ...
 
 
-def _infer_case_pg_type(
-    whens: tuple[tuple[BoolPredicate, ExprArg], ...], else_: ExprArg | UnsetType
-) -> str | None:
-    for _, val in whens:
-        if (pg_ty := _expr_pg_type(val)) is not None:
-            return pg_ty
-    return None if isinstance(else_, UnsetType) else _expr_pg_type(else_)
-
-
 def case(
     *whens: tuple[BoolPredicate, ExprArg],
     else_: ExprArg | UnsetType = UNSET,
@@ -168,9 +175,13 @@ def case(
     """Build a typed PostgreSQL `CASE WHEN cond THEN val ... [ELSE ...] END` expression (E2)."""
     if not whens:
         raise ValueError("pg.case(...) requires at least one (condition, result) tuple")
-    resolved_ty = _resolve_lit_pg_type(pg_type) or _infer_case_pg_type(whens, else_)
-    rust_whens = [(cond._to_rust_value(), _to_case_rust_arg(val)) for cond, val in whens]
-    rust_else = None if isinstance(else_, UnsetType) else _to_case_rust_arg(else_)
+    result_vals: tuple[ExprArg, ...] = tuple(val for _, val in whens) + (
+        () if isinstance(else_, UnsetType) else (else_,)
+    )
+    resolved_ty = _resolve_lit_pg_type(pg_type) or _infer_common_pg_type(result_vals)
+    null_ty = _infer_null_bind_pg_type(result_vals, resolved_ty)
+    rust_whens = [(cond._to_rust_value(), _to_typed_rust_arg(val, null_ty)) for cond, val in whens]
+    rust_else = None if isinstance(else_, UnsetType) else _to_typed_rust_arg(else_, null_ty)
     return _make_expr(
         RustExpr.case(rust_whens, rust_else),
         *(item for pair in whens for item in pair),
@@ -300,31 +311,121 @@ def tuple_(first: _TupleOperand, second: _TupleOperand, *rest: _TupleOperand) ->
     return Expr(RustExpr.tuple_(rust_items), tuple_types=item_types, slot_binders=binders)
 
 
+def _homogenous_func_expr[R](name: str, args: tuple[ExprArg, ...]) -> Expr[R]:
+    resolved_ty = _infer_common_pg_type(args)
+    null_ty = _infer_null_bind_pg_type(args, resolved_ty)
+    bound_args: tuple[ExprArg, ...] = tuple(
+        Expr(RustExpr.param(None, null_ty), pg_type=null_ty, is_null_lit=True) if a is None else a
+        for a in args
+    )
+    return build_func_expr(name, bound_args, options=FuncCallOptions(pg_type=resolved_ty))
+
+
 def _multi_arg_func[R](name: str, first: ExprArg, rest: tuple[ExprArg, ...]) -> Expr[R]:
     if not rest:
         raise QueryBuildError(f"pg.{name}(...) requires at least two arguments")
-    return build_func_expr(
-        name, (first, *rest), options=FuncCallOptions(pg_type=_expr_pg_type(first))
-    )
+    return _homogenous_func_expr(name, (first, *rest))
+
+
+@overload
+def coalesce[T: PgValue](
+    first: ValueExpr[T | None] | ValueExpr[T],
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
+
+
+@overload
+def coalesce[T: PgValue](first: None, *rest: TypedOperand[T]) -> Expr[T]: ...
+
+
+@overload
+def coalesce[T: PgValue](
+    first: TypedOperand[T] | None,
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
 
 
 def coalesce[T: PgValue](
-    first: ValueExpr[T | None] | ValueExpr[T], *rest: TypedOperand[T]
+    first: TypedOperand[T] | ValueExpr[T | None] | None,
+    *rest: TypedOperand[T],
 ) -> Expr[T]:
     """Emit PostgreSQL `coalesce(a, b, ...)` returning the first non-null argument."""
     return _multi_arg_func("coalesce", first, rest)
 
 
-def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]) -> Expr[T | None]:
+@overload
+def nullif(a: None, b: None) -> Expr[None]: ...
+
+
+@overload
+def nullif[T: PgValue](
+    a: ValueExpr[T] | ValueExpr[T | None],
+    b: TypedOperand[T] | ValueExpr[T | None] | None,
+) -> Expr[T | None]: ...
+
+
+@overload
+def nullif[T: PgValue](
+    a: TypedOperand[T] | ValueExpr[T | None] | None,
+    b: TypedOperand[T] | ValueExpr[T | None] | None,
+) -> Expr[T | None]: ...
+
+
+def nullif[T: PgValue](
+    a: TypedOperand[T] | ValueExpr[T | None] | None,
+    b: TypedOperand[T] | ValueExpr[T | None] | None,
+) -> Expr[T | None]:
     """Emit PostgreSQL `nullif(a, b)` returning `NULL` when `a = b`."""
-    return build_func_expr("nullif", (a, b), options=FuncCallOptions(pg_type=_expr_pg_type(a)))
+    return _homogenous_func_expr("nullif", (a, b))
 
 
-def greatest[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]:
+@overload
+def greatest[T: PgValue](
+    first: ValueExpr[T | None] | ValueExpr[T],
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
+
+
+@overload
+def greatest[T: PgValue](first: None, *rest: TypedOperand[T]) -> Expr[T]: ...
+
+
+@overload
+def greatest[T: PgValue](
+    first: TypedOperand[T] | None,
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
+
+
+def greatest[T: PgValue](
+    first: TypedOperand[T] | ValueExpr[T | None] | None,
+    *rest: TypedOperand[T],
+) -> Expr[T]:
     """Emit PostgreSQL `greatest(a, b, ...)`."""
     return _multi_arg_func("greatest", first, rest)
 
 
-def least[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]:
+@overload
+def least[T: PgValue](
+    first: ValueExpr[T | None] | ValueExpr[T],
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
+
+
+@overload
+def least[T: PgValue](first: None, *rest: TypedOperand[T]) -> Expr[T]: ...
+
+
+@overload
+def least[T: PgValue](
+    first: TypedOperand[T] | None,
+    *rest: TypedOperand[T],
+) -> Expr[T]: ...
+
+
+def least[T: PgValue](
+    first: TypedOperand[T] | ValueExpr[T | None] | None,
+    *rest: TypedOperand[T],
+) -> Expr[T]:
     """Emit PostgreSQL `least(a, b, ...)`."""
     return _multi_arg_func("least", first, rest)

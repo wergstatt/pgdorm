@@ -156,14 +156,24 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
         pgd.select(Guest).columns(pgd.case((Guest.marketing_opt_in, pgd.now()), else_=None))
     )
     assert "CASE WHEN" in q_else_null.sql
-    assert "THEN now() ELSE NULL END" in q_else_null.sql
-    assert q_else_null.params == ()
+    assert "THEN now() ELSE $1 END" in q_else_null.sql
+    assert q_else_null.params == (None,)
+    assert q_else_null.param_types == ("TIMESTAMPTZ",)
 
     q_then_null = pgd.compile(
         pgd.select(Guest).columns(pgd.case((Guest.marketing_opt_in, None), else_=pgd.now()))
     )
-    assert "THEN NULL ELSE now() END" in q_then_null.sql
-    assert q_then_null.params == ()
+    assert "THEN $1 ELSE now() END" in q_then_null.sql
+    assert q_then_null.params == (None,)
+    assert q_then_null.param_types == ("TIMESTAMPTZ",)
+
+    q_lit_null = pgd.compile(
+        pgd.select(Guest).columns(
+            pgd.case((Guest.marketing_opt_in, pgd.now()), else_=pgd.lit(None))
+        )
+    )
+    assert "THEN now() ELSE NULL END" in q_lit_null.sql
+    assert q_lit_null.params == ()
 
     q_no_else = pgd.compile(pgd.select(Guest).columns(pgd.case((Guest.marketing_opt_in, 1))))
     assert "ELSE" not in q_no_else.sql
@@ -174,7 +184,9 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
     # Subquery carrier inside pg.case, build_func_expr, between, and .alias()
     sub = pgd.exists(pgd.select(Room).where(Room.dormitory_id == Guest.guest_id))
     case_sub = pgd.case((sub, pgd.now()), else_=None)
-    assert "ELSE NULL END" in pgd.compile(pgd.select(Guest).columns(case_sub.alias("flag"))).sql
+    c_sub = pgd.compile(pgd.select(Guest).columns(case_sub.alias("flag")))
+    assert "ELSE $1 END" in c_sub.sql
+    assert c_sub.param_types == ("TIMESTAMPTZ",)
 
     fn_sub = build_func_expr(
         "coalesce",
@@ -355,7 +367,8 @@ def test_case_pg_type_inference_and_geom_containment() -> None:
     case_box = pgd.case((Region.region_id > 0, box_expr), else_=None)
     assert case_box._pg_type == "box"
     compiled_box = pgd.compile(pgd.select(Region).where(case_box.contains(Point(5, 5))))
-    assert "cast($3 AS point)" in compiled_box.sql
+    assert "cast($4 AS point)" in compiled_box.sql
+    assert compiled_box.param_types == ("BIGINT", "TEXT", "box", "point")
 
     pt_expr = pgd.cast(pgd.lit("(5,5)"), Point)
     case_pt = pgd.case((Region.region_id > 0, pt_expr), else_=None)
@@ -363,23 +376,89 @@ def test_case_pg_type_inference_and_geom_containment() -> None:
     compiled_pt = pgd.compile(
         pgd.select(Region).where(case_pt.contained_by(Box.from_bounds(0, 0, 10, 10)))
     )
-    assert "cast($3 AS box)" in compiled_pt.sql
+    assert "cast($4 AS box)" in compiled_pt.sql
+    assert compiled_pt.param_types == ("BIGINT", "TEXT", "point", "box")
 
     case_range = pgd.case((Booking.booking_id > 0, None), else_=Booking.stay)
     assert case_range._pg_type == "daterange"
     compiled_range = pgd.compile(pgd.select(Booking).where(case_range.contains(date(2026, 6, 15))))
     assert "@>" in compiled_range.sql
+    assert compiled_range.param_types == ("BIGINT", "DATERANGE", "DATE")
 
     case_param = pgd.case((Region.region_id > 0, pgd.param("bx", Box)), else_=None)
     assert case_param._pg_type == "custom:box"
     assert (
-        "cast($3 AS point)"
+        "cast($4 AS point)"
         in pgd.compile(pgd.select(Region).where(case_param.contains(pgd.param("pt", Point)))).sql
     )
 
     assert pgd.case((Region.region_id > 0, 1), else_=2)._pg_type is None
     assert pgd.case((Region.region_id > 0, 1))._pg_type is None
     assert pgd.case((Region.region_id > 0, 1), pg_type=Box)._pg_type == "box"
+
+
+def test_sibling_pg_type_binding_for_none_in_coalesce_nullif_greatest_least_and_case() -> None:
+    # Each multi-arg / conditional builder binds None with the sibling column's PG OID
+    # and preserves O(1) ShapeHash parity with non-None scalar variables.
+    for fn in (pgd.coalesce, pgd.nullif, pgd.greatest, pgd.least):
+        expr_none = fn(None, Guest.peanut_points)
+        expr_val = fn(42, Guest.peanut_points)
+        assert expr_none._pg_type == "int8"
+        c_none = pgd.compile(pgd.select(Guest).columns(expr_none))
+        c_val = pgd.compile(pgd.select(Guest).columns(expr_val))
+        assert c_none.params == (None,)
+        assert c_none.param_types == ("BIGINT",)
+        assert c_none.shape_hash == c_val.shape_hash
+
+    c_case_bool = pgd.compile(
+        pgd.select(Guest).columns(
+            pgd.case((Guest.marketing_opt_in, None), else_=Guest.peanut_points)
+        )
+    )
+    assert c_case_bool.params == (None,)
+    assert c_case_bool.param_types == ("BIGINT",)
+
+    c_case_none = pgd.compile(
+        pgd.select(Guest).columns(pgd.case((Guest.guest_id == 1, None), else_=Guest.peanut_points))
+    )
+    c_case_val = pgd.compile(
+        pgd.select(Guest).columns(pgd.case((Guest.guest_id == 1, 42), else_=Guest.peanut_points))
+    )
+    assert c_case_none.params == (1, None)
+    assert c_case_none.param_types == ("BIGINT", "BIGINT")
+    assert c_case_none.shape_hash == c_case_val.shape_hash
+
+    # Non-integer sibling types (UUID, TIMESTAMPTZ) and scalar sibling inference
+    assert pgd.compile(
+        pgd.select(Guest).columns(pgd.coalesce(None, Guest.public_id))
+    ).param_types == ("UUID",)
+    assert pgd.compile(
+        pgd.select(Guest).columns(pgd.coalesce(None, Guest.created_at))
+    ).param_types == ("TIMESTAMPTZ",)
+    assert pgd.compile(pgd.select_expr(pgd.coalesce(None, 42))).param_types == (
+        "BIGINT",
+        "BIGINT",
+    )
+    assert pgd.compile(
+        pgd.select(Guest).columns(pgd.coalesce(None, None, Guest.peanut_points))
+    ).param_types == ("BIGINT", "BIGINT")
+
+    # All-None and untyped-expression fallbacks bind as TEXT
+    for fn in (pgd.coalesce, pgd.nullif, pgd.greatest, pgd.least):
+        c_all_none = pgd.compile(pgd.select_expr(fn(None, None)))
+        assert c_all_none.params == (None, None)
+        assert c_all_none.param_types == ("TEXT", "TEXT")
+    assert pgd.compile(
+        pgd.select(Guest).columns(pgd.coalesce(None, pgd.func("abs", Guest.peanut_points)))
+    ).param_types == ("TEXT",)
+    c_case_all_none = pgd.compile(
+        pgd.select(Guest).columns(pgd.case((Guest.marketing_opt_in, None), else_=None))
+    )
+    assert c_case_all_none.param_types == ("TEXT", "TEXT")
+    c_case_no_else_none = pgd.compile(
+        pgd.select(Guest).columns(pgd.case((Guest.marketing_opt_in, None)))
+    )
+    assert c_case_no_else_none.param_types == ("TEXT",)
 
 
 def test_server_default_array_literals_and_historical_table_roundtrip() -> None:

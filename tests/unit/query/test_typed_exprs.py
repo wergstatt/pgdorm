@@ -77,6 +77,24 @@ def test_typed_expr_positive_inference() -> None:
     assert_type(case_req, pgd.Expr[str])
     case_opt = pgd.case((Guest.peanut_points > 0, "ok"))
     assert_type(case_opt, pgd.Expr[str | None])
+    maybe_pts: int | None = None
+    assert_type(pgd.coalesce(None, Guest.peanut_points), pgd.Expr[int])
+    assert_type(pgd.coalesce(maybe_pts, Guest.peanut_points), pgd.Expr[int])
+    assert_type(pgd.nullif(None, Guest.peanut_points), pgd.Expr[int | None])
+    assert_type(pgd.nullif(maybe_pts, Guest.peanut_points), pgd.Expr[int | None])
+    assert_type(pgd.nullif(None, None), pgd.Expr[None])
+    assert_type(pgd.greatest(None, Guest.peanut_points), pgd.Expr[int])
+    assert_type(pgd.greatest(maybe_pts, Guest.peanut_points), pgd.Expr[int])
+    assert_type(pgd.least(None, Guest.peanut_points), pgd.Expr[int])
+    assert_type(pgd.least(maybe_pts, Guest.peanut_points), pgd.Expr[int])
+    assert_type(
+        pgd.case((Guest.guest_id == 1, None), else_=Guest.peanut_points),
+        pgd.Expr[int | None],
+    )
+    assert_type(
+        pgd.case((Guest.guest_id == 1, maybe_pts), else_=Guest.peanut_points),
+        pgd.Expr[int | None],
+    )
 
     q_scalar = pgd.select_expr(pid_expr)
     assert_type(q_scalar, pgt.Select[tuple[int]])
