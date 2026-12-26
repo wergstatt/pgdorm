@@ -54,7 +54,7 @@ repos:
         types: [python]
 
       - id: lockfiles-sync
-        name: lockfiles in sync & prebuilt cp315 wheels (uv.lock & Cargo.lock)
+        name: lockfiles in sync & prebuilt CI wheels (uv.lock & Cargo.lock)
         entry: sh -c 'uv lock --check && uv sync --dry-run --locked --no-install-project --no-build --all-groups --python-platform x86_64-manylinux_2_40 && uv sync --dry-run --locked --no-install-project --no-build --all-groups && PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo metadata --locked --format-version 1 > /dev/null'
         language: system
         pass_filenames: false
@@ -89,8 +89,8 @@ repos:
         types: [rust]
 
       - id: cargo-clippy
-        name: cargo clippy
-        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo clippy --locked --workspace --all-targets -- -D warnings'
+        name: cargo clippy (abi3-py314 default & abi3t-py315)
+        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo clippy --locked --workspace --all-targets -- -D warnings && PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo clippy --locked -p pgdorm-py --lib --no-default-features --features abi3t-py315 -- -D warnings'
         language: system
         pass_filenames: false
         types: [rust]

@@ -4,6 +4,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.specifiers import SpecifierSet
 from tools.verify_tasks import build_tasks
 
 from repo_lint import lint_repo_cached
@@ -188,34 +189,40 @@ def test_ci_uses_locked_uv_sync_and_cargo() -> None:
             assert "--locked" in line, f".gitlab-ci.yml:{lineno} `maturin build` missing `--locked`"
 
 
-def _is_ci_linux_cp315_wheel(url: str) -> bool:
+def _is_ci_linux_wheel(url: str, cp_tag: str) -> bool:
     filename = url.rsplit("/", 1)[-1]
     if "none-any" in filename:
         return True
     is_linux = "manylinux" in filename or "linux_x86_64" in filename
-    is_py315 = "cp315-" in filename or "abi3" in filename or "py3-" in filename
-    return is_linux and "x86_64" in filename and is_py315
+    is_compat_py = f"{cp_tag}-" in filename or "abi3" in filename or "py3-" in filename
+    return is_linux and "x86_64" in filename and is_compat_py
 
 
-def test_uv_lock_has_prebuilt_cp315_wheels_for_ci_linux() -> None:
-    """Every active locked package (except workspace packages and `pywin32`) ships a CI wheel."""
+def test_uv_lock_has_prebuilt_wheels_for_ci_linux() -> None:
+    """Every active locked package (except workspace packages and `pywin32`) ships CI wheels."""
     lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
     excluded = {
         ov["name"]
         for ov in lock.get("manifest", {}).get("overrides", [])
         if ov.get("marker") == "sys_platform == 'never'"
     }
+    lock_req = str(lock.get("requires-python", ""))
+    required_tags = ["cp315"]
+    if lock_req and SpecifierSet(lock_req).contains("3.14"):
+        required_tags.insert(0, "cp314")
+
     missing: list[str] = []
     for pkg in lock.get("package", []):
         name: str = pkg["name"]
         if name in {"pgdorm", "pywin32"} or name in excluded:
             continue
         wheels = [w["url"] for w in pkg.get("wheels", [])]
-        if not any(_is_ci_linux_cp315_wheel(url) for url in wheels):
-            missing.append(f"{name}=={pkg.get('version', '?')}")
+        for cp_tag in required_tags:
+            if not any(_is_ci_linux_wheel(url, cp_tag) for url in wheels):
+                missing.append(f"{name}=={pkg.get('version', '?')} ({cp_tag})")
     assert not missing, (
-        "uv.lock packages missing prebuilt cp315/abi3/pure-Python x86_64 Linux wheels:\n  "
-        + "\n  ".join(missing)
+        "uv.lock packages missing prebuilt x86_64 Linux wheels for "
+        f"{', '.join(required_tags)}:\n  " + "\n  ".join(missing)
     )
 
 
@@ -464,6 +471,49 @@ def test_ci_and_pre_push_codegraph_wheel_smoke_parity(tmp_path: Path) -> None:
         job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
         assert '"${whl}[codegraph]"' in job_body
         assert "pgdorm-codegraph --help >/dev/null" in job_body
+
+
+def test_ci_and_pre_push_dual_abi_wheel_parity(tmp_path: Path) -> None:
+    """CI and local `pre-push` build, clippy-check, and smoke-test both `abi3-py314` & `abi3t`."""
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    dual_flag = "--no-default-features --features pyo3/extension-module,abi3t-py315"
+    for job_name in (
+        "build-dev-wheel",
+        "build-wheel-linux-x86_64",
+        "build-wheel-linux-aarch64",
+        "build-wheel-musllinux-x86_64",
+        "build-wheel-musllinux-aarch64",
+        "build-wheel-macos-arm64",
+        "build-wheel-windows-x86_64",
+    ):
+        job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
+        assert dual_flag in job_body, f"{job_name} missing abi3t-py315 build command"
+
+    for smoke_job in ("wheel-smoke-test", "release-smoke-test"):
+        job_body = ci_text.split(f"\n{smoke_job}:\n", 1)[1].split("\n\n", 1)[0]
+        assert "--python 3.14" in job_body
+        assert "--python 3.15" in job_body
+        assert "--python 3.15t" in job_body
+        assert "cp314-abi3" in job_body
+        assert "cp315-abi3.abi3t" in job_body
+
+    rust_base = ci_text.split("\n.rust-checks-base:\n", 1)[1].split("\n\n", 1)[0]
+    assert "PYO3_CROSS_PYTHON_VERSION=3.14" in rust_base
+    assert "PYO3_CROSS_PYTHON_VERSION=3.15" in rust_base
+    assert "--no-default-features --features abi3t-py315" in rust_base
+
+    pc_lines = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8").splitlines()
+    assert "--no-default-features --features abi3t-py315" in _find_hook_entry(
+        pc_lines, "cargo-clippy"
+    )
+
+    tasks = {t.name: t for t in build_tasks(stage="pre-push", cpus=8, cov_dir=tmp_path)}
+    assert "--no-default-features --features abi3t-py315" in " ".join(tasks["cargo-clippy"].cmd)
+    wheel_cmd = " ".join(tasks["wheel-smoke"].cmd)
+    assert dual_flag in wheel_cmd
+    assert "--python 3.14" in wheel_cmd
+    assert "cp314-abi3" in wheel_cmd
+    assert "cp315-abi3.abi3t" in wheel_cmd
 
 
 def test_hermetic_subprocess_guard_blocks_host_binary() -> None:

@@ -7,7 +7,7 @@
 #   - Tier 1 (gate): Manual blocking `approve-and-run-integration` button — maintainer inspects
 #                    diff, clicks Play, and self-assigns as reviewer in the UI. Unlocks build-once
 #                    dev wheel + unit 100% cov, PG 18 core 100% cov, live docs, PG 19, PgBouncer,
-#                    3.15 / 3.15t wheel smoke test, and live 3.15t free-threaded concurrency.
+#                    3.14 / 3.15 / 3.15t wheel smoke test, and live 3.15t free-threaded concurrency.
 #
 # `main` & `release/*` (Automatic Fail-Stop Release with SHA Deduplication):
 #   - `verify-release` runs immediately (blocks duplicate versions against BOTH Git tags and PyPI
@@ -16,8 +16,8 @@
 #     MR pipeline already verified the same commit).
 #   - `run-verify-suite` executes `verify-suite.yml` as a blocking child pipeline (`strategy: depend`)
 #     in parallel with `security-audit`. Iff BOTH pass, release artifacts (`package` stage: sdist +
-#     Linux manylinux/musllinux x86_64/aarch64 + macOS arm64 + Windows x86_64 abi3t-py315 wheels) are built
-#     and smoke-tested (`verify` stage), then
+#     Linux manylinux/musllinux x86_64/aarch64 + macOS arm64 + Windows x86_64 abi3-py314 &
+#     abi3t-py315 wheels) are built and smoke-tested (`verify` stage), then
 #     GitLab Pages (`docs`), `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release`
 #     (auto-creates the protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute.
 
@@ -130,7 +130,7 @@ variables:
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl
     - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-cp315-abi3.abi3t-*.whl
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -334,7 +334,8 @@ run-verify-suite:
   script:
     - cargo fmt --all -- --check
     - cargo clippy --locked --workspace --exclude pgdorm-py --all-targets -- -D warnings
-    - PYO3_CROSS_PYTHON_VERSION=3.15 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy --locked -p pgdorm-py --lib -- -D warnings
+    - PYO3_CROSS_PYTHON_VERSION=3.14 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy --locked -p pgdorm-py --lib -- -D warnings
+    - PYO3_CROSS_PYTHON_VERSION=3.15 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy --locked -p pgdorm-py --lib --no-default-features --features abi3t-py315 -- -D warnings
     - |
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
         git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth=50 || true
@@ -389,6 +390,7 @@ build-dev-wheel:
     - export PATH="$HOME/.local/bin:$PATH"
     - uvx --python 3.15 maturin sdist --out dist
     - uvx --python 3.15 maturin build --locked --out dist
+    - uvx --python 3.15 maturin build --locked --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
     - CARGO_TARGET_DIR=target/llvm-cov-ffi RUSTFLAGS="-C instrument-coverage" uvx --python 3.15 maturin build --locked --out dist-cov
     - ls -lh dist/ dist-cov/
   artifacts:
@@ -401,7 +403,7 @@ build-dev-wheel:
     - *is-mr
     - *is-web-or-schedule
 
-# --- Multi-Platform abi3t-py315 Release Builds (ONLY after EVERY verification job passes) ---
+# --- Multi-Platform abi3-py314 + abi3t-py315 Release Builds (ONLY after EVERY verification job passes) ---
 
 .release-package:
   stage: package
@@ -453,6 +455,7 @@ build-wheel-linux-x86_64:
   script:
     - PY315="/tmp/maturin-venv/bin/python"
     - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target x86_64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --out dist
+    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target x86_64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-wheel-linux-x86_64-${RELEASE_TAG}"
@@ -477,6 +480,7 @@ build-wheel-linux-aarch64:
   script:
     - PY315="/tmp/maturin-venv/bin/python"
     - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --out dist
+    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-wheel-linux-aarch64-${RELEASE_TAG}"
@@ -491,6 +495,7 @@ build-wheel-musllinux-x86_64:
     - rustup target add x86_64-unknown-linux-musl
     - PY315="/tmp/maturin-venv/bin/python"
     - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target x86_64-unknown-linux-musl --zig -i python3.15 --out dist
+    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target x86_64-unknown-linux-musl --zig -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-wheel-musllinux-x86_64-${RELEASE_TAG}"
@@ -505,6 +510,7 @@ build-wheel-musllinux-aarch64:
     - rustup target add aarch64-unknown-linux-musl
     - PY315="/tmp/maturin-venv/bin/python"
     - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target aarch64-unknown-linux-musl --zig -i python3.15 --out dist
+    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target aarch64-unknown-linux-musl --zig -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-wheel-musllinux-aarch64-${RELEASE_TAG}"
@@ -531,6 +537,7 @@ build-wheel-macos-arm64:
   script:
     - export PATH="$HOME/.local/bin:$PATH"
     - uvx --python 3.15 maturin build --locked --release --strip --target aarch64-apple-darwin -i python3.15 --out dist
+    - uvx --python 3.15 maturin build --locked --release --strip --target aarch64-apple-darwin -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-wheel-macos-arm64-${RELEASE_TAG}"
@@ -568,6 +575,7 @@ build-wheel-windows-x86_64:
   script:
     - export PATH="/tmp/maturin-venv/bin:$PATH"
     - maturin build --locked --release --strip --target x86_64-pc-windows-msvc -i python3.15 --out dist
+    - maturin build --locked --release --strip --target x86_64-pc-windows-msvc -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-wheel-windows-x86_64-${RELEASE_TAG}"
@@ -617,17 +625,20 @@ wheel-smoke-test:
       artifacts: true
   script:
     - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode dev
+    - uv venv /tmp/smoke-314 --python 3.14
+    - uv pip install --python /tmp/smoke-314/bin/python dist/pgdorm-*-cp314-abi3-*.whl
+    - /tmp/smoke-314/bin/python -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; assert sys.version_info[:2] == (3, 14); print('pgdorm 3.14 OK:', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
     - uv venv /tmp/smoke --python 3.15
-    - uv pip install --python /tmp/smoke/bin/python dist/pgdorm-*.whl
+    - uv pip install --python /tmp/smoke/bin/python dist/pgdorm-*-cp315-abi3.abi3t-*.whl
     - /tmp/smoke/bin/python -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
     - 'out=$(/tmp/smoke/bin/pgdorm --help 2>&1) && exit 1 || echo "$out" | grep -q "pgdorm\[cli\]"'
-    - whl=$(echo dist/pgdorm-*.whl) && uv pip install --python /tmp/smoke/bin/python "${whl}[cli]"
+    - whl=$(echo dist/pgdorm-*-cp315-abi3.abi3t-*.whl) && uv pip install --python /tmp/smoke/bin/python "${whl}[cli]"
     - /tmp/smoke/bin/pgdorm --help
     - /tmp/smoke/bin/python -c "import sys, pgdorm, cyclopts; assert 'pydantic' not in sys.modules"
-    - whl=$(echo dist/pgdorm-*.whl) && uv pip install --python /tmp/smoke/bin/python "${whl}[codegraph]"
+    - whl=$(echo dist/pgdorm-*-cp315-abi3.abi3t-*.whl) && uv pip install --python /tmp/smoke/bin/python "${whl}[codegraph]"
     - /tmp/smoke/bin/pgdorm-codegraph --help >/dev/null
     - uv venv /tmp/smoke-ft --python 3.15t
-    - uv pip install --python /tmp/smoke-ft/bin/python dist/pgdorm-*.whl
+    - uv pip install --python /tmp/smoke-ft/bin/python dist/pgdorm-*-cp315-abi3.abi3t-*.whl
     - /tmp/smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
   rules:
     - *is-mr
@@ -645,7 +656,7 @@ freethreaded-315t:
       SQL
     - psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
     - uv venv /tmp/ft-venv --python 3.15t
-    - uv pip install --python /tmp/ft-venv/bin/python --no-build dist/pgdorm-*.whl pytest pytest-asyncio pydantic filelock syrupy testcontainers
+    - uv pip install --python /tmp/ft-venv/bin/python --no-build dist/pgdorm-*-cp315-abi3.abi3t-*.whl pytest pytest-asyncio pydantic filelock syrupy testcontainers
   script:
     - PGDORM_REQUIRE_FREETHREADED=1 /tmp/ft-venv/bin/pytest tests/integration/runtime/test_freethreaded_concurrency.py -v --junitxml=junit-freethreaded-315t.xml
   artifacts:
@@ -676,15 +687,18 @@ release-smoke-test:
       artifacts: true
   script:
     - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode release
+    - uv venv /tmp/rel-smoke-314 --python 3.14
+    - uv pip install --python /tmp/rel-smoke-314/bin/python dist/pgdorm-*-cp314-abi3-*manylinux*x86_64.whl
+    - /tmp/rel-smoke-314/bin/python -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert sys.version_info[:2] == (3, 14); assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
     - uv venv /tmp/rel-smoke --python 3.15
-    - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*manylinux*x86_64.whl
+    - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*-cp315-abi3.abi3t-*manylinux*x86_64.whl
     - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
-    - whl=$(echo dist/pgdorm-*manylinux*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[cli]"
+    - whl=$(echo dist/pgdorm-*-cp315-abi3.abi3t-*manylinux*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[cli]"
     - /tmp/rel-smoke/bin/pgdorm --help
-    - whl=$(echo dist/pgdorm-*manylinux*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[codegraph]"
+    - whl=$(echo dist/pgdorm-*-cp315-abi3.abi3t-*manylinux*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[codegraph]"
     - /tmp/rel-smoke/bin/pgdorm-codegraph --help >/dev/null
     - uv venv /tmp/rel-smoke-ft --python 3.15t
-    - uv pip install --python /tmp/rel-smoke-ft/bin/python dist/pgdorm-*manylinux*x86_64.whl
+    - uv pip install --python /tmp/rel-smoke-ft/bin/python dist/pgdorm-*-cp315-abi3.abi3t-*manylinux*x86_64.whl
     - /tmp/rel-smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
   rules:
     - *is-default-or-release-branch
@@ -834,7 +848,7 @@ sql-coverage-combine:
       artifacts: true
   before_script:
     - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-cp315-abi3.abi3t-*.whl
   script:
     - uv run --no-sync python tools/sql_cov_combine.py sql-docs.json sql-integration.json sql-pgbouncer.json --base-dir "${CI_PROJECT_DIR}" --json-out sql-combined.json --lcov-out sql-coverage.lcov --cobertura-out sql-coverage.xml --codequality-out gl-sql-cov-codequality.json --fail-on-unprobeable
   coverage: '/TOTAL: \d+\/\d+ branches \((\d+(?:\.\d+)?)%\)/'
@@ -864,7 +878,7 @@ bench-regression:
         GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO bench_rls_user;
       SQL
     - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-cp315-abi3.abi3t-*.whl
   script:
     - uv run --no-sync python -m bench.check
   rules:

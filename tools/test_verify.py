@@ -110,6 +110,13 @@ def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
     assert "rust-cov-prepare" in by_name
     assert "rust-coverage-combine" in by_name
     assert "wheel-smoke" in by_name
+    wheel_smoke_cmd = " ".join(by_name["wheel-smoke"].cmd)
+    assert "--no-default-features --features pyo3/extension-module,abi3t-py315" in wheel_smoke_cmd
+    assert "cp314-abi3" in wheel_smoke_cmd
+    assert "cp315-abi3.abi3t" in wheel_smoke_cmd
+    assert "--python 3.14" in wheel_smoke_cmd
+    assert "--python 3.15t" in wheel_smoke_cmd
+    assert "abi3t-py315" in " ".join(by_name["cargo-clippy"].cmd)
     assert "repo-lint" in by_name
     assert by_name["archmap-fresh"].lock_group == "cargo"
     pre_commit_names = {

@@ -121,7 +121,13 @@ def _fast_tasks() -> list[TaskSpec]:
 
 
 def _cargo_tasks(deps: tuple[str, ...], *, include_cov: bool = False) -> list[TaskSpec]:
-    clippy = ("cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings")
+    clippy = (
+        "sh",
+        "-c",
+        "cargo clippy --locked --workspace --all-targets -- -D warnings"
+        " && cargo clippy --locked -p pgdorm-py --lib --no-default-features"
+        " --features abi3t-py315 -- -D warnings",
+    )
     ctest = (
         "cargo",
         "test",
@@ -202,9 +208,12 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         'tmp=$(mktemp -d) && trap "rm -rf \\"$tmp\\"" EXIT'
         ' && uv run --no-sync maturin sdist --out "$tmp/dist"'
         ' && uv run --no-sync maturin build --locked --out "$tmp/dist"'
+        " && uv run --no-sync maturin build --locked --no-default-features"
+        ' --features pyo3/extension-module,abi3t-py315 --out "$tmp/dist"'
         ' && uv run --no-sync python tools/dist_smoke_check.py --dist-dir "$tmp/dist" --mode dev'
         ' && uv venv "$tmp/venv" --python 3.15'
-        ' && uv pip install --python "$tmp/venv/bin/python" "$tmp"/dist/pgdorm-*.whl'
+        ' && uv pip install --python "$tmp/venv/bin/python"'
+        ' "$tmp"/dist/pgdorm-*-cp315-abi3.abi3t-*.whl'
         ' && "$tmp/venv/bin/python" -c "'
         "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; "
         "assert 'pydantic' not in sys.modules; "
@@ -213,13 +222,23 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()\""
         ' && (out=$("$tmp/venv/bin/pgdorm" --help 2>&1); rc=$?; '
         'test "$rc" -eq 1 && echo "$out" | grep -q "pgdorm\\[cli\\]")'
-        ' && whl=$(echo "$tmp"/dist/pgdorm-*.whl)'
+        ' && whl=$(echo "$tmp"/dist/pgdorm-*-cp315-abi3.abi3t-*.whl)'
         ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[cli]"'
         ' && "$tmp/venv/bin/pgdorm" --help >/dev/null'
         ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[codegraph]"'
         ' && "$tmp/venv/bin/pgdorm-codegraph" --help >/dev/null'
+        ' && if uv python find 3.14 >/dev/null 2>&1; then uv venv "$tmp/py314" --python 3.14'
+        ' && uv pip install --python "$tmp/py314/bin/python" "$tmp"/dist/pgdorm-*-cp314-abi3-*.whl'
+        ' && "$tmp/py314/bin/python" -c "'
+        "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; "
+        "assert sys.version_info[:2] == (3, 14); "
+        "assert 'pydantic' not in sys.modules; "
+        "assert 'cyclopts' not in sys.modules; "
+        "assert 'pytest' not in sys.modules; "
+        "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()\"; fi"
         ' && if uv python find 3.15t >/dev/null 2>&1; then uv venv "$tmp/ft" --python 3.15t'
-        ' && uv pip install --python "$tmp/ft/bin/python" "$tmp"/dist/pgdorm-*.whl'
+        ' && uv pip install --python "$tmp/ft/bin/python"'
+        ' "$tmp"/dist/pgdorm-*-cp315-abi3.abi3t-*.whl'
         ' && "$tmp/ft/bin/python" -c "'
         'import sys, pgdorm; assert not sys._is_gil_enabled()"; fi'
     )

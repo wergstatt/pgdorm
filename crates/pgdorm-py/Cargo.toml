@@ -1,6 +1,6 @@
 [package]
 name = "pgdorm-py"
-description = "PyO3 abi3t-py315 Python bindings for pgdorm (GIL & free-threaded)."
+description = "PyO3 Python bindings for pgdorm (abi3-py314 default, abi3t-py315 free-threaded)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,11 @@ homepage.workspace = true
 [lib]
 name = "_pgdorm"
 crate-type = ["cdylib"]
+
+[features]
+default = ["abi3-py314"]
+abi3-py314 = ["pyo3/abi3-py314"]
+abi3t-py315 = ["pyo3/abi3t-py315"]
 
 [dependencies]
 parking_lot.workspace = true
