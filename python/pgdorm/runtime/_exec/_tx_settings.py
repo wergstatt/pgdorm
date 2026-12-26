@@ -9,7 +9,7 @@ from pgdorm.model import Expr, Role, SettingBase, SettingValue, lit
 from pgdorm.query import Executable, select_expr
 from pgdorm.query._internal import compile_statement
 from pgdorm.runtime._exec._exec_helpers import exec_compiled_affected, exec_compiled_all
-lazy from pgdorm.runtime._primitives import ExplainPlan
+from pgdorm.runtime._primitives import ExplainPlan
 
 
 class LocalSettings(Protocol):

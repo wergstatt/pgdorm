@@ -18,13 +18,15 @@ from pgdorm.runtime._exec._pipeline_read import PipeHandle, ReadPipeline
 from pgdorm.runtime._exec._read_executor import _MISSING
 from pgdorm.runtime._primitives import (
     AdvisoryLockKey,
+    Channel,
+    NotifyPayload,
     PgKeyValue,
     build_advisory_xact_lock_query,
     build_delete_stmt,
     build_insert_stmt,
     build_update_stmt,
+    resolve_notify,
 )
-lazy from pgdorm.runtime._primitives import Channel, NotifyPayload, resolve_notify
 
 _DEFAULT_STAGE_OPTIONS = StageOptions()
 

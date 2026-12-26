@@ -3,9 +3,6 @@
 from dataclasses import dataclass
 from typing import Literal
 
-# `Page.label` needs the act table, which itself is built from these types.
-lazy from docsgen.story import acts_for_section
-
 type Kind = Literal["home", "guide", "story-map", "prologue", "act", "chapter", "epilogue", "ref"]
 type Section = Literal[
     "Home",
@@ -63,6 +60,8 @@ class Page:
         if self.kind == "chapter":
             return f"Chapter {self.chapter}"
         if self.kind == "act" and self.act is not None:
+            from docsgen.story import acts_for_section  # noqa: PLC0415
+
             return acts_for_section(self.section)[self.act - 1].label
         return self.nav
 

@@ -21,7 +21,6 @@ from docsgen.bench_charts import (
 )
 from docsgen.bench_fmt import MULT, fmt_ms, load_results, metric_parts, ordered_adapters
 from docsgen.paths import DIAGRAMS_DIR
-lazy from docsgen.bench_stay import maybe_add_deep_join_chart
 
 
 def _chart_pipeline_tx(loaded: dict[str, Any], adapters: AdapterList) -> str:
@@ -236,6 +235,8 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         out[DIAGRAMS_DIR / "bench-rls-tenant.svg"] = chart_rls_tenant(loaded, adapters)
     if any("nested_json_api" in info["scenarios"] for _, info in adapters):
         out[DIAGRAMS_DIR / "bench-nested-json.svg"] = chart_nested_json(adapters, scale)
+
+    from docsgen.bench_stay import maybe_add_deep_join_chart  # noqa: PLC0415
 
     maybe_add_deep_join_chart(out, adapters, scale)
     return out

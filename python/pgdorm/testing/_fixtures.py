@@ -6,8 +6,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from uuid import uuid4
 
-lazy import pytest
-
 from pgdorm.testing._container import PG18_IMAGE, _shared_postgres_dsn
 from pgdorm.testing._db import (
     AnyTable,
@@ -274,6 +272,8 @@ def make_db_fixtures(
 
         globals().update(make_db_fixtures(SCHEMA))
     """
+    import pytest  # noqa: PLC0415 — optional pytest dependency
+
     frozen_tables = _normalize_schema_input(tables)
 
     @pytest.fixture(scope="session")

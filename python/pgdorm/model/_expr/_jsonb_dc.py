@@ -8,11 +8,28 @@ from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 from types import NoneType, UnionType
-from typing import Annotated, TypeAliasType, Union, get_args, get_origin, get_type_hints
+from typing import (
+    Annotated,
+    Literal,
+    Protocol,
+    TypeAliasType,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 from uuid import UUID
 
 type _JsonScalar = bool | int | float | str | None
 type _JsonVal = _JsonScalar | list[_JsonVal] | dict[str, _JsonVal]
+
+
+class PydanticAdapterProto(Protocol):
+    def validate_python(self, value: object, /) -> object: ...
+    def validate_json(self, value: str | bytes | bytearray, /) -> object: ...
+    def dump_python(
+        self, value: object, /, *, mode: Literal["json", "python"] = ...
+    ) -> _JsonVal: ...
 
 
 def _unwrap_hint(tp: object) -> object:

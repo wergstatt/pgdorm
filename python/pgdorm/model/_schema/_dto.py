@@ -14,8 +14,6 @@ from pgdorm.model._fields import (
     DiscriminatedRootInfo,
     PydanticCoreSchema,
     PydanticSchemaHandler,
-    build_create_core_schema,
-    build_patch_core_schema,
     fixed_variant,
 )
 from pgdorm.model._schema._table import Table
@@ -172,6 +170,10 @@ class Create[T: Table = Table](_DtoBase[T]):
     def __get_pydantic_core_schema__(
         cls, source_type: TypeFormLike, handler: PydanticSchemaHandler
     ) -> PydanticCoreSchema:
+        from pgdorm.model._schema._pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
+            build_create_core_schema,
+        )
+
         target = cls._extract_target(source_type, "Create")
         fields = _create_fields_for(target)
         return build_create_core_schema(
@@ -252,6 +254,10 @@ class Patch[T: Table = Table](_DtoBase[T]):
     def __get_pydantic_core_schema__(
         cls, source_type: TypeFormLike, handler: PydanticSchemaHandler
     ) -> PydanticCoreSchema:
+        from pgdorm.model._schema._pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
+            build_patch_core_schema,
+        )
+
         target = cls._extract_target(source_type, "Patch")
         fields, ordinals = _patch_meta_for(target)
         return build_patch_core_schema(

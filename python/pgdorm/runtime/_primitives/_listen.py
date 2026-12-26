@@ -10,8 +10,6 @@ from enum import Enum
 from typing import NoReturn, Protocol, TypeIs, overload
 from uuid import UUID
 
-lazy from pydantic import TypeAdapter
-
 from pgdorm._pgdorm import RustListener
 from pgdorm.model import dump_json
 from pgdorm.runtime._primitives._timeout import normalize_timeout_seconds
@@ -169,6 +167,8 @@ class _TypeAdapterProto(Protocol):
 
 
 def _make_type_adapter(schema: object) -> _TypeAdapterProto:
+    from pydantic import TypeAdapter  # noqa: PLC0415 — optional [pydantic] extra
+
     return TypeAdapter(schema)  # ty: ignore[invalid-type-form]
 
 

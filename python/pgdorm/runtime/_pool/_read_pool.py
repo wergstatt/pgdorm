@@ -31,12 +31,12 @@ from pgdorm.runtime._exec import (
     run_explain_compiled,
     run_ro_pipeline_one,
 )
-from pgdorm.runtime._primitives import normalize_timeout_seconds
-lazy from pgdorm.runtime._primitives import (
+from pgdorm.runtime._primitives import (
     ExplainPlan,
     PoolStats,
     TelemetryHook,
     Trace,
+    normalize_timeout_seconds,
     trace_context,
     wire_flush_from_raw,
 )

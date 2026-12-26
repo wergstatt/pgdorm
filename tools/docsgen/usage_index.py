@@ -15,7 +15,6 @@ from docsgen.reference_check import (
     collect_reference_anchors,
 )
 from docsgen.story import PAGES, Page, chapter_for_example
-lazy from docsgen.sig_sync import resolve_symbol
 
 MAX_USED_IN_LINKS = 4
 
@@ -258,6 +257,8 @@ def _base_name(expr: ast.expr) -> str | None:
 
 def _is_exception_or_type_alias(mod: str, sym: str) -> bool:
     """Return True for pure `Exception` subclasses and `type X = ...` aliases."""
+    from docsgen.sig_sync import resolve_symbol  # noqa: PLC0415
+
     try:
         _, _, defs = resolve_symbol(mod, sym)
     except ValueError:

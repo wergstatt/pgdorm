@@ -210,8 +210,10 @@ from pgdorm.query import (
     with_,
 )
 from pgdorm.runtime import (
+    Channel,
     DualPool,
     ExplainOptions,
+    ExplainPolicy,
     OnCommitError,
     Pool,
     PoolConfig,
@@ -220,9 +222,9 @@ from pgdorm.runtime import (
     ScopedReadPool,
     Transaction,
     TxOptions,
+    doctor,
 )
-lazy from pgdorm.runtime import Channel, ExplainPolicy, doctor
-lazy from pgdorm.runtime import (  # noqa: F401 — lazy re-export for pgdorm.testing
+from pgdorm.runtime import (  # noqa: F401 — re-export for pgdorm.testing
     inspect_coverage as _inspect_coverage,
 )
 

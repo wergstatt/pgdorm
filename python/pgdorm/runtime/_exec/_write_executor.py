@@ -41,12 +41,14 @@ from pgdorm.runtime._exec._exec_helpers import (
 )
 from pgdorm.runtime._exec._read_executor import _MISSING, _ReadExecutor
 from pgdorm.runtime._primitives import (
+    Channel,
+    NotifyPayload,
     PgKeyValue,
     build_delete_stmt,
     build_insert_stmt,
     build_update_stmt,
+    resolve_notify,
 )
-lazy from pgdorm.runtime._primitives import Channel, NotifyPayload, resolve_notify
 
 
 def reject_temp_drop_copy_outside_tx(table: type[Table]) -> None:

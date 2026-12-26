@@ -1,9 +1,15 @@
 from annotationlib import Format, call_annotate_function, get_annotate_from_class_namespace
 from collections.abc import Iterator, Mapping
-from typing import Annotated, Any, ClassVar, cast, get_args, get_origin
+from typing import Annotated, Any, ClassVar, Protocol, cast, get_args, get_origin
 
 from pgdorm.model._expr import UNSET, TypeFormLike, _FieldSpec
 from pgdorm.model._fields._columns import Col
+
+type PydanticCoreSchema = object
+
+
+class PydanticSchemaHandler(Protocol):
+    def generate_schema(self, source_type: TypeFormLike | None) -> PydanticCoreSchema: ...
 
 
 def extract_class_annotations(ns: Mapping[str, object]) -> dict[str, TypeFormLike]:

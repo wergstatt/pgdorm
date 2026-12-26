@@ -10,11 +10,12 @@ from bench.stay_graph import (
     compute_checkin_billing,
     compute_escalation_decision,
 )
-lazy from bench.adapters.stay_django import build_django_stay_models
 
 
 class DjangoWorkflowMixin:
     async def list_stay_workflow_seeds(self) -> tuple[int, int, int]:
+        from bench.adapters.stay_django import build_django_stay_models
+
         _, _, _, guest_m, bk_m, asn_m, _, _ = build_django_stay_models()
         gid = guest_m.objects.order_by("guest_id").values_list("guest_id", flat=True)[0]
         aid = asn_m.objects.order_by("room_assignment_id").values_list(
@@ -26,6 +27,8 @@ class DjangoWorkflowMixin:
     async def workflow_checkin(
         self, guest_id: int, assignment_id: int, ref_code: str, nights: int
     ) -> tuple[int, Decimal]:
+        from bench.adapters.stay_django import build_django_stay_models
+
         _, _, _, guest_m, bk_m, asn_m, ch_m, pm_m = build_django_stay_models()
         with transaction.atomic():
             guest = guest_m.objects.get(pk=guest_id)
@@ -56,6 +59,8 @@ class DjangoWorkflowMixin:
             return int(bk.booking_id), total_eur
 
     async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
+        from bench.adapters.stay_django import build_django_stay_models
+
         reg_m, dorm_m, room_m, _, bk_m, asn_m, ch_m, _ = build_django_stay_models()
         with transaction.atomic():
             bk = bk_m.objects.get(pk=booking_id)

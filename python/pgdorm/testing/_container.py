@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import json
 import os
@@ -7,10 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Self
-lazy import fcntl
-
-lazy from testcontainers.community.postgres import PostgresContainer
+from typing import Any, Protocol, Self
 
 from pgdorm.typing import PoolMode
 
@@ -19,7 +17,59 @@ PG19_IMAGE = "postgres:19-alpine"
 _TESTING_EXTRA_HINT = 'Install optional testing dependencies: uv add --dev "pgdorm[testing]"'
 
 
-def _load_testcontainers() -> tuple[type[PostgresContainer], str]:
+class _WrappedContainerProto(Protocol):
+    @property
+    def id(self) -> str | None: ...
+
+
+class PostgresContainer(Protocol):
+    """Minimal protocol for a `testcontainers` PostgreSQL container (zero eager import)."""
+
+    image: str
+    username: str
+    password: str
+    dbname: str
+    port: int
+    driver: str
+    _command: str | None
+    env: dict[str, str]
+
+    def start(self) -> Self: ...
+    def stop(self, *, force: bool = True, delete_volume: bool = True) -> None: ...
+    def get_container_host_ip(self) -> str: ...
+    def get_exposed_port(self, port: int) -> str: ...
+    def get_connection_url(self, host: str | None = None, driver: str | None = None) -> str: ...
+    def exec(self, command: str | list[str]) -> tuple[int, bytes]: ...
+    def get_wrapped_container(self) -> _WrappedContainerProto: ...
+    def get_docker_client(self) -> object: ...
+    def with_command(self, command: str) -> Self: ...
+    def with_env(self, key: str, value: str) -> Self: ...
+    def with_network(self, network: object) -> Self: ...
+    def with_network_aliases(self, *aliases: str) -> Self: ...
+    def waiting_for(self, strategy: object) -> Self: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None: ...
+
+
+class _ContainerFactory(Protocol):
+    def __call__(
+        self,
+        *,
+        image: str,
+        username: str,
+        password: str,
+        dbname: str,
+        port: int,
+        driver: str | None,
+    ) -> PostgresContainer: ...
+
+
+def _load_testcontainers() -> tuple[_ContainerFactory, str]:
     try:
         from testcontainers.community.postgres import (  # noqa: PLC0415 — optional [testing] extra
             PostgresContainer as ContainerCls,
@@ -31,7 +81,7 @@ def _load_testcontainers() -> tuple[type[PostgresContainer], str]:
         raise ImportError(
             f"`postgres_container()` requires `testcontainers`. {_TESTING_EXTRA_HINT}"
         ) from exc
-    return ContainerCls, str(testcontainers_config.hub_image_name_prefix)
+    return ContainerCls, str(testcontainers_config.hub_image_name_prefix)  # ty: ignore[invalid-explicit-return]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

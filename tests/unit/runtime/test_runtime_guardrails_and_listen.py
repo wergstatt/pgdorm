@@ -358,18 +358,15 @@ def test_trace_module_is_lazily_imported_on_startup() -> None:
             (
                 "import sys\n"
                 "import pgdorm\n"
-                "assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
-                "assert 'pgdorm.runtime._primitives._explain' not in sys.modules\n"
-                "import pgdorm.query, pgdorm.runtime, pgdorm.typing\n"
-                "assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
-                "assert 'pgdorm.runtime._primitives._explain' not in sys.modules\n"
-                "import pgdorm.testing, pgdorm.testing._pytest_plugin\n"
-                "assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
-                "assert 'pgdorm.runtime._primitives._explain' not in sys.modules\n"
+                "for mod in ('pydantic', 'pydantic_core', 'cyclopts', 'pytest', 'testcontainers', "
+                "'xml.etree.ElementTree'):\n"
+                "    assert mod not in sys.modules, f'{mod} imported by pgdorm'\n"
+                "import pgdorm.query, pgdorm.runtime, pgdorm.typing, pgdorm.testing\n"
+                "for mod in ('pydantic', 'pydantic_core', 'cyclopts', 'pytest', 'testcontainers', "
+                "'xml.etree.ElementTree'):\n"
+                "    assert mod not in sys.modules, f'{mod} imported eagerly'\n"
                 "_ = pgdorm.runtime.ExplainPlan\n"
-                "assert 'pgdorm.runtime._primitives._explain' in sys.modules\n"
                 "_ = pgdorm.runtime.Trace\n"
-                "assert 'pgdorm.runtime._primitives._trace' in sys.modules\n"
             ),
         ],
         capture_output=True,

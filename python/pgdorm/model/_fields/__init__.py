@@ -76,16 +76,11 @@ from pgdorm.model._fields._ir_specs import (
     build_table_ir_spec,
 )
 from pgdorm.model._fields._meta import (
+    PydanticCoreSchema,
+    PydanticSchemaHandler,
     TableMeta,
     extract_class_annotations,
     iter_own_field_specs,
-)
-from pgdorm.model._fields._pydantic import (
-    PydanticCoreSchema,
-    PydanticSchemaHandler,
-    build_create_core_schema,
-    build_patch_core_schema,
-    build_table_core_schema,
 )
 
 __all__ = [
@@ -134,9 +129,6 @@ __all__ = [
     "Unique",
     "_IndexOrder",
     "alias_table",
-    "build_create_core_schema",
-    "build_patch_core_schema",
-    "build_table_core_schema",
     "build_table_ir_spec",
     "canonical_index_order",
     "col",

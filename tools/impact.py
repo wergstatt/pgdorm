@@ -27,10 +27,6 @@ from typing import Annotated
 from cyclopts import App, Parameter
 
 from cg_offline import EdgeKind, ExtractedSymbol, NodeKind, extract_repository
-lazy from pgdorm.codegraph import WorkspaceScope, detect_workspace_context, ensure_fresh_sync
-lazy from pgdorm.codegraph import compute_impact as cg_compute_impact
-lazy from pgdorm.codegraph import find_affected as cg_find_affected
-lazy from pgdorm.runtime import Pool, PoolConfig
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUSTUP_BIN = "/opt/homebrew/opt/rustup/bin"
@@ -409,7 +405,7 @@ def compute_impact_offline(
 
 
 async def _collect_live_file_impact(
-    pool: Pool,
+    pool: object,
     files: tuple[str, ...],
     *,
     repo_key: str,
@@ -418,8 +414,14 @@ async def _collect_live_file_impact(
 ) -> tuple[set[str], list[FfiHop]]:
     if not files:
         return set(), []
+    from pgdorm.codegraph import find_affected as cg_find_affected  # noqa: PLC0415
+
     aff = await cg_find_affected(
-        pool, files, repo_key=repo_key, workspace=workspace, max_depth=max_depth
+        pool,  # ty: ignore[invalid-argument-type]
+        files,
+        repo_key=repo_key,
+        workspace=workspace,
+        max_depth=max_depth,
     )
     paths = set(aff.python_files) | set(aff.unit_tests) | set(aff.integration_tests)
     paths.update(f"crates/{crate}/src/lib.rs" for crate in aff.rust_crates)
@@ -428,7 +430,7 @@ async def _collect_live_file_impact(
 
 
 async def _collect_live_symbol_impact(
-    pool: Pool,
+    pool: object,
     symbols: tuple[str, ...],
     *,
     repo_key: str,
@@ -438,9 +440,17 @@ async def _collect_live_symbol_impact(
     seed_names: set[str] = set(symbols)
     paths: set[str] = set()
     hops: list[FfiHop] = []
+    if not symbols:
+        return seed_names, paths, hops
+    from pgdorm.codegraph import compute_impact as cg_compute_impact  # noqa: PLC0415
+
     for sym in symbols:
         res = await cg_compute_impact(
-            pool, sym, repo_key=repo_key, workspace=workspace, max_depth=max_depth
+            pool,  # ty: ignore[invalid-argument-type]
+            sym,
+            repo_key=repo_key,
+            workspace=workspace,
+            max_depth=max_depth,
         )
         seed_names.update(f.name for f in res.focal_symbols)
         paths.update(res.rust_files, res.python_files, res.unit_tests, res.integration_tests)
@@ -471,6 +481,13 @@ async def _compute_impact_live(
     max_depth: int,
     sync: bool,
 ) -> ImpactReport | None:
+    from pgdorm.codegraph import (  # noqa: PLC0415
+        WorkspaceScope,
+        detect_workspace_context,
+        ensure_fresh_sync,
+    )
+    from pgdorm.runtime import Pool, PoolConfig  # noqa: PLC0415
+
     repo_key, workspace = detect_workspace_context(root)
     try:
         pool = await asyncio.wait_for(

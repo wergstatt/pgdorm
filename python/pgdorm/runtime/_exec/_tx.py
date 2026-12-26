@@ -33,13 +33,13 @@ from pgdorm.runtime._exec._tx_settings import (
 from pgdorm.runtime._exec._write_executor import _WriteExecutor
 from pgdorm.runtime._primitives import (
     AdvisoryLockKey,
+    ExplainPlan,
     build_advisory_xact_lock_query,
     build_try_advisory_xact_lock_query,
     compile_create_partitions_batch,
     compile_verify_partitions_query,
     verify_partition_rows,
 )
-lazy from pgdorm.runtime._primitives import ExplainPlan
 
 _DEFAULT_STAGE_OPTIONS = StageOptions()
 

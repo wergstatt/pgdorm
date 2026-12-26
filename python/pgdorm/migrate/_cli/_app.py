@@ -44,7 +44,6 @@ from pgdorm.migrate._exec import (
     migration_history,
 )
 from pgdorm.runtime import DoctorCheck, DoctorReport, Pool, doctor
-lazy from pgdorm.migrate._cli._parser import parse_cli_args
 
 _PG_VER_RE = re.compile(r"PostgreSQL (\d+\.\d+(?:\.\d+)?) \(server_version_num=(\d+)\)")
 
@@ -357,6 +356,10 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
 
 async def run_cli(argv: Sequence[str]) -> int:
     try:
+        from pgdorm.migrate._cli._parser import (  # noqa: PLC0415 — optional [cli] extra
+            parse_cli_args,
+        )
+
         parsed = parse_cli_args(list(argv))
     except ModuleNotFoundError as exc:  # pragma: no cover - verified without [cli] in wheel smoke
         if exc.name == "cyclopts":

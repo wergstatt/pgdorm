@@ -6,7 +6,7 @@ from typing import overload
 
 from pgdorm.model import PartitionBounds, RegistryItem, Table
 from pgdorm.runtime._pool._pool import Pool
-lazy from pgdorm.runtime._primitives import Channel, Listener
+from pgdorm.runtime._primitives import Channel, Listener
 
 
 class _DualPoolDirectMixin:

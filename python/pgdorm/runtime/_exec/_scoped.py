@@ -41,7 +41,7 @@ from pgdorm.runtime._exec._tx_settings import (
     run_explain_compiled,
 )
 from pgdorm.runtime._exec._write_executor import _WriteExecutor, reject_temp_drop_copy_outside_tx
-lazy from pgdorm.runtime._primitives import (
+from pgdorm.runtime._primitives import (
     Channel,
     ExplainPlan,
     NotifyPayload,

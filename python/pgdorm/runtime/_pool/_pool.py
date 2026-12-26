@@ -46,11 +46,14 @@ from pgdorm.runtime._exec import (
 from pgdorm.runtime._pool._partitions import execute_detach_partition
 from pgdorm.runtime._pool._read_pool import _DEFAULT_EXPLAIN_OPTIONS, ReadPool
 from pgdorm.runtime._primitives import (
+    Channel,
+    ExplainPlan,
+    Listener,
     compile_create_partitions_batch,
     compile_verify_partitions_query,
+    resolve_listen,
     verify_partition_rows,
 )
-lazy from pgdorm.runtime._primitives import Channel, ExplainPlan, Listener, resolve_listen
 
 
 class Pool(_WriteExecutor, ReadPool):

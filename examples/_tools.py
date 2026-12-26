@@ -4,14 +4,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-lazy import _variants
-lazy import pgdorm as pgd
-lazy import schema as dorm_schema
-lazy from _companions import COMPANIONS, CompanionCategory, CompanionEntry
-lazy from docsgen import lint as docs_lint
-lazy from docsgen.examples import discover_examples
-lazy from docsgen.paths import ERD_DIR
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES_DIR = REPO_ROOT / "examples"
 SCHEMA_PATH = EXAMPLES_DIR / "schema"
@@ -27,6 +19,9 @@ def _ensure_import_paths() -> None:
         if raw not in sys.path:
             sys.path.insert(0, raw)
 
+
+_ensure_import_paths()
+from _companions import COMPANIONS, CompanionCategory, CompanionEntry  # noqa: E402
 
 ALLOWED_PGDORM_IMPORTS = frozenset(
     {
@@ -53,7 +48,7 @@ _TABLE_BASE_NAMES = frozenset(
 )
 
 
-def _load_bench_erd_tables() -> tuple[pgd.AnyTable, ...] | None:
+def _load_bench_erd_tables() -> tuple[object, ...] | None:
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
     try:
@@ -65,6 +60,11 @@ def _load_bench_erd_tables() -> tuple[pgd.AnyTable, ...] | None:
 
 def gen_erds() -> None:
     _ensure_import_paths()
+    import _variants  # noqa: PLC0415
+    import pgdorm as pgd  # noqa: PLC0415
+    import schema as dorm_schema  # noqa: PLC0415
+    from docsgen.paths import ERD_DIR  # noqa: PLC0415
+
     ERD_DIR.mkdir(parents=True, exist_ok=True)
     act1_set = set(dorm_schema.ACT1_TABLES)
     act2_focus = tuple(t for t in dorm_schema.ACT2_TABLES if t not in act1_set)
@@ -84,7 +84,12 @@ def gen_erds() -> None:
         "schema_security.svg": (dorm_schema.SECURITY_TABLES, ()),
     }
     if (bench_tables := _load_bench_erd_tables()) is not None:
-        targets["schema_bench.svg"] = (bench_tables, ())
+        valid_bench: tuple[pgd.AnyTable, ...] = tuple(
+            t
+            for t in bench_tables
+            if isinstance(t, type) and issubclass(t, (pgd.Table, pgd.TypeTable))
+        )
+        targets["schema_bench.svg"] = (valid_bench, ())
     for filename, (tables, focus) in targets.items():
         out = ERD_DIR / filename
         out.write_text(pgd.to_svg_erd(*tables, focus=focus), encoding="utf-8")
@@ -136,6 +141,10 @@ def _collect_table_columns(path: Path) -> dict[str, tuple[set[str], set[str]]]:
 
 
 def check_schema_dead_tables() -> list[str]:
+    _ensure_import_paths()
+    import pgdorm as pgd  # noqa: PLC0415
+    import schema as dorm_schema  # noqa: PLC0415
+
     registered = {
         t.__pg_table__
         for t in (
@@ -162,6 +171,9 @@ def check_schema_dead_tables() -> list[str]:
 
 
 def check_schema_table_groups() -> list[str]:
+    _ensure_import_paths()
+    import schema as dorm_schema  # noqa: PLC0415
+
     all_set = set(dorm_schema.ALL_TABLES)
     errors: list[str] = [
         f"examples/schema.py: {group} contains {t.__name__} not in ALL_TABLES"
@@ -189,10 +201,17 @@ def check_schema_table_groups() -> list[str]:
 
 def check_example_companions(
     examples_dir: Path = EXAMPLES_DIR,
-    companions: Sequence[CompanionEntry] | None = None,
+    companions: Sequence[object] | None = None,
 ) -> list[str]:
     _ensure_import_paths()
-    active_companions = COMPANIONS if companions is None else companions
+    from _companions import COMPANIONS, CompanionCategory, CompanionEntry  # noqa: PLC0415
+    from docsgen.examples import discover_examples  # noqa: PLC0415
+
+    active_companions: Sequence[CompanionEntry] = (
+        COMPANIONS
+        if companions is None
+        else [c for c in companions if isinstance(c, CompanionEntry)]
+    )
     found: set[tuple[str, str]] = set()
     for ex in discover_examples(examples_dir):
         tree = ast.parse(ex.path.read_text(encoding="utf-8"), filename=str(ex.path))
@@ -303,6 +322,9 @@ def check_public_api_imports(examples_dir: Path = EXAMPLES_DIR) -> list[str]:
 
 def check_all() -> list[str]:
     _ensure_import_paths()
+    from docsgen import lint as docs_lint  # noqa: PLC0415
+    from docsgen.examples import discover_examples  # noqa: PLC0415
+
     examples = discover_examples()
     if not examples:
         return ["No <slug>.py example scripts found in examples/"]
@@ -331,6 +353,8 @@ def check_all() -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     _ensure_import_paths()
+    from docsgen.examples import discover_examples  # noqa: PLC0415
+
     args = sys.argv[1:] if argv is None else argv
     cmd = args[0] if args else "check"
     if cmd == "gen-erds":

@@ -21,7 +21,6 @@ from typing import Annotated, Literal
 from cyclopts import App, Parameter
 
 from verify_tasks import SHARED_PG_TASKS, TaskSpec, build_tasks, filter_tasks, xdist_workers
-lazy from pgdorm.testing import postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUSTUP_BIN = "/opt/homebrew/opt/rustup/bin"
@@ -269,6 +268,8 @@ def _shared_pg_server(needed: bool) -> Generator[tuple[str | None, str | None]]:
     if existing := os.environ.get("PGDORM_TEST_DSN"):
         yield existing, os.environ.get("PGDORM_TEST_CONTAINER_ID") or None
         return
+
+    from pgdorm.testing import postgres_container  # noqa: PLC0415
 
     cmd = (
         "postgres -c shared_preload_libraries=pg_stat_statements "

@@ -4,8 +4,6 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-lazy import grimp
-
 from archmap.paths import PKG_ROOT
 
 RUST_EXT = "pgdorm._pgdorm"
@@ -107,6 +105,8 @@ def _rust_importers() -> set[str]:
 
 @cache
 def python_graph() -> PyGraph:
+    import grimp  # noqa: PLC0415
+
     graph = grimp.build_graph("pgdorm", cache_dir=None)
     edges: list[Edge] = []
     for src in sorted(graph.modules):

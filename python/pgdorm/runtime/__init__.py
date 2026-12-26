@@ -24,15 +24,17 @@ from pgdorm.runtime._exec import (
     TxOptions,
 )
 from pgdorm.runtime._pool import (
+    DoctorCheck,
+    DoctorReport,
     DualPool,
     DualPoolStats,
     Pool,
     PoolConfig,
     ReadPool,
     RetryPolicy,
+    doctor,
 )
-lazy from pgdorm.runtime._pool import DoctorCheck, DoctorReport, doctor
-lazy from pgdorm.runtime._primitives import (
+from pgdorm.runtime._primitives import (
     Channel,
     ExecutedStmtInfo,
     ExplainPlan,
@@ -46,7 +48,7 @@ lazy from pgdorm.runtime._primitives import (
     Trace,
     WireFlushInfo,
 )
-lazy from pgdorm.runtime._sql_cov import (
+from pgdorm.runtime._sql_cov import (
     SqlBranch,
     SqlBranchDelta,
     SqlCallsite,

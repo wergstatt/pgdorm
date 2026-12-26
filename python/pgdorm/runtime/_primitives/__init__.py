@@ -3,6 +3,18 @@ from pgdorm.runtime._primitives._advisory import (
     build_advisory_xact_lock_query,
     build_try_advisory_xact_lock_query,
 )
+from pgdorm.runtime._primitives._explain import ExplainPlan, ExplainPolicy, PlanNode
+from pgdorm.runtime._primitives._listen import (
+    Channel,
+    Listener,
+    Notification,
+    NotifyPayload,
+    build_payload_decoder,
+    encode_notify_payload,
+    resolve_listen,
+    resolve_notify,
+    validate_channel_name,
+)
 from pgdorm.runtime._primitives._partition_verify import (
     compile_verify_partitions_query,
     partition_bounds_match,
@@ -28,21 +40,9 @@ from pgdorm.runtime._primitives._shortcuts import (
     scalar_shape_error,
     unwrap_scalar_row,
 )
+from pgdorm.runtime._primitives._stats import PoolStats
 from pgdorm.runtime._primitives._timeout import normalize_timeout_seconds
-lazy from pgdorm.runtime._primitives._explain import ExplainPlan, ExplainPolicy, PlanNode
-lazy from pgdorm.runtime._primitives._listen import (
-    Channel,
-    Listener,
-    Notification,
-    NotifyPayload,
-    build_payload_decoder,
-    encode_notify_payload,
-    resolve_listen,
-    resolve_notify,
-    validate_channel_name,
-)
-lazy from pgdorm.runtime._primitives._stats import PoolStats
-lazy from pgdorm.runtime._primitives._trace import (
+from pgdorm.runtime._primitives._trace import (
     ExecutedStmtInfo,
     NPlusOnePattern,
     TelemetryHook,

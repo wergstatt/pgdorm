@@ -27,7 +27,7 @@ from pgdorm.runtime._sql_cov._report_model import (
     _query_to_dict,
     _resolve_base_dir,
 )
-lazy from pgdorm.runtime._sql_cov._sql_cov_export import (
+from pgdorm.runtime._sql_cov._sql_cov_export import (
     render_cobertura,
     render_codequality,
     render_lcov,

@@ -25,8 +25,6 @@ from typing import Annotated
 from cyclopts import App, Parameter
 
 from cg_offline import extract_repository
-lazy from pgdorm.codegraph import codegraph_status, detect_workspace_context
-lazy from pgdorm.runtime import Pool
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GITLAB_REPO = "wergstatt/pgdorm"
@@ -58,6 +56,9 @@ def list_agents_files(root: Path = REPO_ROOT) -> list[tuple[str, int]]:
 
 
 async def _query_live_codegraph_stats(dsn: str, root: Path) -> tuple[int, int, int] | None:
+    from pgdorm.codegraph import codegraph_status, detect_workspace_context  # noqa: PLC0415
+    from pgdorm.runtime import Pool  # noqa: PLC0415
+
     repo_key, workspace = detect_workspace_context(root)
     try:
         async with await Pool.connect(dsn, max_size=1) as pool:

@@ -251,14 +251,16 @@ async def test_rust_trace_recorder_multi_pool_and_lazy_trace_import(
         await p1.close()
         await p2.close()
 
-    # Untraced live query execution must never eagerly import pgdorm.runtime._primitives._trace.
+    # Untraced live query execution must never eagerly import optional dependencies.
     script = (
         "import asyncio, sys, pgdorm as pg\n"
         f"dsn, sp = {dorm_db.dsn!r}, {dorm_db.schema!r}\n"
         "async def run():\n"
         "    async with await pg.Pool.connect(dsn, max_size=1, search_path=sp) as p:\n"
         "        assert await p.one(pg.select_expr(pg.lit(7))) == (7,)\n"
-        "    assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
+        "    for mod in ('pydantic', 'pydantic_core', 'cyclopts', 'pytest', "
+        "'testcontainers', 'xml.etree.ElementTree'):\n"
+        "        assert mod not in sys.modules, f'{mod} imported eagerly'\n"
         "asyncio.run(run())\n"
     )
     proc = await asyncio.create_subprocess_exec(

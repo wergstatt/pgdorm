@@ -4,8 +4,6 @@ import typing
 from collections.abc import Mapping
 from functools import lru_cache
 
-lazy from pydantic import BaseModel, RootModel, TypeAdapter
-
 
 @lru_cache(maxsize=256)
 def compile_pydantic_dict_validator(
@@ -18,6 +16,12 @@ def compile_pydantic_dict_validator(
         and callable(getattr(model, "model_validate", None))
     ):
         return None
+    from pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
+        BaseModel,
+        RootModel,
+        TypeAdapter,
+    )
+
     if not issubclass(model, BaseModel) or issubclass(model, RootModel):
         return None
     return TypeAdapter(model).validate_python

@@ -4,7 +4,6 @@ import hashlib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
-lazy import xml.etree.ElementTree as ET
 
 from pgdorm.enums import SqlBranchKind
 
@@ -64,6 +63,17 @@ class _QueryProto(Protocol):
     def total_count(self) -> int: ...
     @property
     def covered_count(self) -> int: ...
+
+
+class ReportProto(Protocol):
+    @property
+    def queries(self) -> tuple[_QueryProto, ...]: ...
+    @property
+    def total_branches(self) -> int: ...
+    @property
+    def covered_branches(self) -> int: ...
+    @property
+    def coverage_pct(self) -> float: ...
 
 
 def _rel_posix_path(file_path: str, base_dir: Path) -> str:
@@ -193,98 +203,6 @@ def _cobertura_rate(covered: int, total: int) -> str:
         return "0"
     clamped = min(max(covered / total, 0.0001), 0.9999)
     return f"{clamped:.4g}"
-
-
-def _append_cobertura_conditions(
-    conds_el: ET.Element,
-    line_queries: Sequence[_QueryProto],
-) -> None:
-    block_id = 0
-    for q in line_queries:
-        for decision in _group_decisions(q):
-            d_tot = len(decision)
-            d_cov = sum(1 for _, _, is_hit in decision if is_hit)
-            d_pct = (100 * d_cov) // d_tot
-            ET.SubElement(
-                conds_el,
-                "condition",
-                {
-                    "number": str(block_id),
-                    "type": "jump" if d_tot <= 2 else "switch",
-                    "coverage": f"{d_pct}%",
-                },
-            )
-            block_id += 1
-
-
-def _build_cobertura_lines(
-    entries: Sequence[tuple[_CallsiteProto, _QueryProto]],
-) -> tuple[ET.Element, int, int, int, int]:
-    by_line: dict[int, list[_QueryProto]] = {}
-    for cs, q in entries:
-        by_line.setdefault(cs.line, []).append(q)
-    lines_el = ET.Element("lines")
-    lines_cov = lines_valid = br_cov = br_valid = 0
-    for line_no, line_queries in by_line.items():
-        line_hits = sum(q.executions for q in line_queries)
-        line_br_cov = sum(q.covered_count for q in line_queries)
-        line_br_valid = sum(q.total_count for q in line_queries)
-        lines_valid += 1
-        if line_hits > 0:
-            lines_cov += 1
-        br_cov += line_br_cov
-        br_valid += line_br_valid
-        pct = (100 * line_br_cov) // line_br_valid
-        line_el = ET.SubElement(
-            lines_el,
-            "line",
-            {
-                "number": str(line_no),
-                "hits": str(line_hits),
-                "branch": "true",
-                "condition-coverage": f"{pct}% ({line_br_cov}/{line_br_valid})",
-            },
-        )
-        conds_el = ET.SubElement(line_el, "conditions")
-        _append_cobertura_conditions(conds_el, line_queries)
-    return lines_el, lines_cov, lines_valid, br_cov, br_valid
-
-
-def _build_cobertura_class(
-    rel_path: str,
-    entries: Sequence[tuple[_CallsiteProto, _QueryProto]],
-) -> tuple[ET.Element, int, int, int, int]:
-    class_lines, lc, lv, bc, bv = _build_cobertura_lines(entries)
-    cls_el = ET.Element(
-        "class",
-        {
-            "name": Path(rel_path).name,
-            "filename": rel_path,
-            "line-rate": _cobertura_rate(lc, lv),
-            "branch-rate": _cobertura_rate(bc, bv),
-            "complexity": "0",
-        },
-    )
-    methods_el = ET.SubElement(cls_el, "methods")
-    by_func: dict[str, list[tuple[_CallsiteProto, _QueryProto]]] = {}
-    for item in entries:
-        by_func.setdefault(item[0].function, []).append(item)
-    for func_name, func_entries in sorted(by_func.items()):
-        m_lines, mlc, mlv, mbc, mbv = _build_cobertura_lines(func_entries)
-        method_el = ET.SubElement(
-            methods_el,
-            "method",
-            {
-                "name": func_name,
-                "signature": "()",
-                "line-rate": _cobertura_rate(mlc, mlv),
-                "branch-rate": _cobertura_rate(mbc, mbv),
-                "complexity": "0",
-            },
-        )
-        method_el.append(m_lines)
-    cls_el.append(class_lines)
-    return cls_el, lc, lv, bc, bv
 
 
 def _package_name(rel_path: str) -> str:

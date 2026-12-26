@@ -281,7 +281,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         with pytest.raises(pgd.QueryBuildError, match=r"pool\.transaction"):
             await dual.copy_in(StageGuestFeed, [stage_row])
 
-        # Live untraced query in a fresh subprocess must NOT eagerly load _trace.
+        # Live untraced query in a fresh subprocess must NOT eagerly load optional deps.
         import sys
 
         proc = await asyncio.create_subprocess_exec(
@@ -292,7 +292,9 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
                 "async def main():\n"
                 f"    async with await pg.Pool.connect({dorm_db.dsn!r}, max_size=1) as p:\n"
                 "        assert await p.one(pg.select_expr(pg.lit(1))) == (1,)\n"
-                "    assert 'pgdorm.runtime._primitives._trace' not in sys.modules\n"
+                "    for mod in ('pydantic', 'pydantic_core', 'cyclopts', 'pytest', "
+                "'testcontainers', 'xml.etree.ElementTree'):\n"
+                "        assert mod not in sys.modules, f'{mod} imported eagerly'\n"
                 "asyncio.run(main())\n"
             ),
             stdout=asyncio.subprocess.PIPE,

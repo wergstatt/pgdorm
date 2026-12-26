@@ -61,10 +61,16 @@ from pgdorm.testing._match import (
     unordered,
 )
 from pgdorm.testing._rls_cov import run_rls_coverage
+from pgdorm.testing._snapshot import (
+    SnapshotValue,
+    make_syrupy_extension,
+    normalize_sql_for_docs,
+)
 from pgdorm.testing._sql_cov import (
     assert_sql_cov,
     sql_coverage,
 )
+from pgdorm.testing._vet import VetReport, VetViolation, vet_plans
 from pgdorm.typing import (
     CompiledQuery,
     Executable,
@@ -80,12 +86,6 @@ from pgdorm.typing import (
     SqlQueryCoverage,
     Table,
 )
-lazy from pgdorm.testing._snapshot import (
-    SnapshotValue,
-    make_syrupy_extension,
-    normalize_sql_for_docs,
-)
-lazy from pgdorm.testing._vet import VetReport, VetViolation, vet_plans
 
 _set_insufficient_privilege_error(InsufficientPrivilegeError)
 

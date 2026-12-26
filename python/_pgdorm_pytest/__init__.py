@@ -5,11 +5,26 @@ Lives outside `pgdorm/` so pytest plugin discovery never imports `pgdorm` before
 """
 
 from collections.abc import Generator, Iterator
+from typing import Protocol
 
 import pytest
 
-lazy from pgdorm.testing import _pytest_plugin
-lazy from pgdorm.typing import SqlCoverageRecorder
+
+class _PytestPluginProto(Protocol):
+    def pytest_configure(self, config: pytest.Config) -> None: ...
+    def pytest_testnodedown(self, node: object, error: object) -> None: ...
+    def pytest_sessionfinish(self, session: pytest.Session) -> None: ...
+    def pytest_terminal_summary(
+        self, terminalreporter: pytest.TerminalReporter, config: pytest.Config
+    ) -> None: ...
+    def pytest_unconfigure(self, config: pytest.Config) -> None: ...
+    def sql_cov_impl(self, request: pytest.FixtureRequest | None = None) -> Iterator[object]: ...
+
+
+def _plugin() -> _PytestPluginProto:
+    from pgdorm.testing import _pytest_plugin  # noqa: PLC0415 — defer pgdorm import until used
+
+    return _pytest_plugin
 
 
 def _is_enabled(config: pytest.Config) -> bool:
@@ -177,7 +192,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "sql_cov(**kwargs): configure per-test sql_cov fixture options (sources, omit, ...)",
     )
     if _is_enabled(config):
-        _pytest_plugin.pytest_configure(config)
+        _plugin().pytest_configure(config)
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -186,12 +201,12 @@ def pytest_testnodedown(node: object, error: object) -> None:
     if not isinstance(config, pytest.Config):
         return
     if _is_enabled(config):
-        _pytest_plugin.pytest_testnodedown(node, error)
+        _plugin().pytest_testnodedown(node, error)
 
 
 def pytest_sessionfinish(session: pytest.Session) -> None:
     if _is_enabled(session.config):
-        _pytest_plugin.pytest_sessionfinish(session)
+        _plugin().pytest_sessionfinish(session)
 
 
 def pytest_terminal_summary(
@@ -199,15 +214,15 @@ def pytest_terminal_summary(
     config: pytest.Config,
 ) -> None:
     if _is_enabled(config):
-        _pytest_plugin.pytest_terminal_summary(terminalreporter, config)
+        _plugin().pytest_terminal_summary(terminalreporter, config)
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
     if _is_enabled(config):
-        _pytest_plugin.pytest_unconfigure(config)
+        _plugin().pytest_unconfigure(config)
 
 
 @pytest.fixture
-def sql_cov(request: pytest.FixtureRequest | None = None) -> Iterator[SqlCoverageRecorder]:
+def sql_cov(request: pytest.FixtureRequest | None = None) -> Iterator[object]:
     """Function-scoped recorder yielding structural SQL branch coverage for one test."""
-    yield from _pytest_plugin.sql_cov_impl(request)
+    yield from _plugin().sql_cov_impl(request)

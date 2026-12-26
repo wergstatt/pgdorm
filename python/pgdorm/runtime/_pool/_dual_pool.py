@@ -23,11 +23,11 @@ from pgdorm.runtime._pool._dual_pool_admin import _DualPoolDirectMixin
 from pgdorm.runtime._pool._dual_pool_crud import _DualPoolCrudMixin
 from pgdorm.runtime._pool._pool import _DEFAULT_RETRY, Pool, RetryPolicy
 from pgdorm.runtime._pool._read_pool import _DEFAULT_EXPLAIN_OPTIONS, PoolConfig, ReadPool
-from pgdorm.runtime._primitives import PgKeyValue
-lazy from pgdorm.runtime._primitives import (
+from pgdorm.runtime._primitives import (
     Channel,
     ExplainPlan,
     NotifyPayload,
+    PgKeyValue,
     PoolStats,
     TelemetryHook,
     Trace,

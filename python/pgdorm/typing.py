@@ -32,6 +32,33 @@ from pgdorm.enums import (
     UniqueNulls,
     Volatility,
 )
+from pgdorm.migrate import (
+    CrossBoundaryFk,
+    DriftItem,
+    DriftReport,
+    ExcludeSnapshot,
+    HazardLevel,
+    LockPolicy,
+    Migration,
+    MigrationApp,
+    MigrationHazard,
+    MigrationOp,
+    MigrationPlan,
+    MigrationPolicy,
+    MigrationStep,
+    MigrationTarget,
+    PartitionSpec,
+    PolicySnapshot,
+    SchemaSnapshot,
+    SnapshotTables,
+)
+from pgdorm.migrate import LockMode as DdlLockMode
+from pgdorm.migrate.enums import (
+    CollationProvider,
+    ConstraintKind,
+    DependencyState,
+    GrantTargetKind,
+)
 from pgdorm.model import (
     AliasedExpr,
     Assign,
@@ -152,34 +179,7 @@ from pgdorm.query import (
     WriteCte,
     WriteWithQuery,
 )
-lazy from pgdorm.migrate import (
-    CrossBoundaryFk,
-    DriftItem,
-    DriftReport,
-    ExcludeSnapshot,
-    HazardLevel,
-    LockPolicy,
-    Migration,
-    MigrationApp,
-    MigrationHazard,
-    MigrationOp,
-    MigrationPlan,
-    MigrationPolicy,
-    MigrationStep,
-    MigrationTarget,
-    PartitionSpec,
-    PolicySnapshot,
-    SchemaSnapshot,
-    SnapshotTables,
-)
-lazy from pgdorm.migrate import LockMode as DdlLockMode
-lazy from pgdorm.migrate.enums import (
-    CollationProvider,
-    ConstraintKind,
-    DependencyState,
-    GrantTargetKind,
-)
-lazy from pgdorm.runtime import (
+from pgdorm.runtime import (
     Connection,
     DoctorCheck,
     DoctorReport,

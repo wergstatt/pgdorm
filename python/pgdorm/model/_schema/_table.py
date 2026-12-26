@@ -41,7 +41,6 @@ from pgdorm.model._fields import (
     TableIrSpec,
     TableMeta,
     alias_table,
-    build_table_core_schema,
     extract_class_annotations,
 )
 from pgdorm.model._rules import (
@@ -348,6 +347,10 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
     def __get_pydantic_core_schema__(
         cls, source_type: TypeFormLike, handler: PydanticSchemaHandler
     ) -> PydanticCoreSchema:
+        from pgdorm.model._schema._pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
+            build_table_core_schema,
+        )
+
         return build_table_core_schema(cls, cls, handler, construct=lambda t, d: t(**d))
 
     def __replace__(self, /, **changes: PgValue | UnsetType) -> Self:

@@ -23,8 +23,6 @@ from pgdorm.testing import (
     postgres_container,
 )
 from tests.test_support import hermetic
-lazy import pgdorm.migrate as pgdm
-lazy import pgdorm.migrate._catalog as pgm_catalog
 
 pytest_plugins = ["tests.test_support.fixtures"]
 
@@ -387,6 +385,9 @@ async def pg_db(pg_info: PgContainerInfo, admin_pool: pgd.Pool) -> AsyncIterator
         try:
             yield TestDB(pool, db_name)
         finally:
+            import pgdorm.migrate as pgdm
+            import pgdorm.migrate._catalog as pgm_catalog
+
             await pool.close()
             ledger_rows = await admin.all(
                 pgd.select(pgdm.PgClass)

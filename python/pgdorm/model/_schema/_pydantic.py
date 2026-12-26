@@ -4,17 +4,17 @@ from enum import Enum
 from operator import attrgetter
 from typing import Protocol
 
-lazy from pydantic_core import core_schema
+from pydantic_core import core_schema
 
-from pgdorm.model._expr import UNSET, PgValue, TypeFormLike
-from pgdorm.model._fields._columns import ColBase
-from pgdorm.model._fields._constraints import DiscriminatedRootInfo, InheritanceInfo, fixed_variant
-
-type PydanticCoreSchema = core_schema.CoreSchema
-
-
-class PydanticSchemaHandler(Protocol):
-    def generate_schema(self, source_type: TypeFormLike | None) -> PydanticCoreSchema: ...
+from pgdorm.model._expr import UNSET, PgValue
+from pgdorm.model._fields import (
+    ColBase,
+    DiscriminatedRootInfo,
+    InheritanceInfo,
+    PydanticCoreSchema,
+    PydanticSchemaHandler,
+    fixed_variant,
+)
 
 
 class _PydanticMetaCls(Protocol):
@@ -41,7 +41,7 @@ class _DtoToDictProto(Protocol):
     def to_dict(self) -> dict[str, PgValue]: ...
 
 
-def _col_schema(col: ColBase, handler: PydanticSchemaHandler) -> PydanticCoreSchema:
+def _col_schema(col: ColBase, handler: PydanticSchemaHandler) -> core_schema.CoreSchema:
     inner: core_schema.CoreSchema
     if col.py_type is str and col.max_length is not None:
         inner = core_schema.str_schema(max_length=col.max_length)
@@ -51,7 +51,7 @@ def _col_schema(col: ColBase, handler: PydanticSchemaHandler) -> PydanticCoreSch
             decimal_places=col.numeric_scale,
         )
     else:
-        inner = handler.generate_schema(col.py_type)
+        inner = handler.generate_schema(col.py_type)  # ty: ignore[invalid-assignment]
     return core_schema.nullable_schema(inner) if col.nullable else inner
 
 
@@ -68,7 +68,7 @@ def _has_input_default(col: ColBase, *, is_discriminator: bool) -> bool:
 
 
 def _typed_dict_field(
-    col: ColBase, schema: PydanticCoreSchema, *, required: bool
+    col: ColBase, schema: core_schema.CoreSchema, *, required: bool
 ) -> core_schema.TypedDictField:
     if col.comment is None:
         return core_schema.typed_dict_field(schema, required=required)
@@ -105,7 +105,7 @@ def _wrap_model_schema[M](
     to_dict: Callable[[M], dict[str, PgValue]],
     *,
     from_json_dict: Callable[[dict[str, PgValue]], M] | None = None,
-) -> PydanticCoreSchema:
+) -> core_schema.CoreSchema:
     py_from_dict = core_schema.no_info_after_validator_function(from_dict, val_schema)
     json_from_dict = (
         py_from_dict
@@ -190,7 +190,7 @@ def _make_table_serializer[T](
     return lambda inst: dict(zip(col_names, multi_getter(inst), strict=False))
 
 
-def _ser_col_schema(col: ColBase, c_schema: PydanticCoreSchema) -> PydanticCoreSchema:
+def _ser_col_schema(col: ColBase, c_schema: core_schema.CoreSchema) -> core_schema.CoreSchema:
     if not col.secret:
         return c_schema
     return (
@@ -274,7 +274,7 @@ def _build_dto_core_schema[DtoT: _DtoToDictProto](
     ser_fields: dict[str, core_schema.TypedDictField],
     *,
     from_validated: Callable[[dict[str, PgValue]], DtoT],
-) -> PydanticCoreSchema:
+) -> core_schema.CoreSchema:
     ref = f"pgdorm.{target.__module__}.{target.__qualname__}{suffix}"
     title = f"{target.__name__}{suffix}"
     description = target.__pg_comment__

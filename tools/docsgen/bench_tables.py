@@ -17,7 +17,6 @@ from docsgen.bench_fmt import (
     ratio,
 )
 from docsgen.paths import DOCS_DIR, rel_link
-lazy from docsgen.bench_stay import render_extra_scenario_table
 
 type _AdapterList = list[tuple[str, dict[str, Any]]]
 type _TableFn = Callable[[_AdapterList], str]
@@ -332,4 +331,6 @@ def render_section(
         return _render_summary(loaded, adapters, src=src)
     if renderer := _SCENARIO_TABLES.get(section):
         return renderer(adapters)
+    from docsgen.bench_stay import render_extra_scenario_table  # noqa: PLC0415
+
     return render_extra_scenario_table(section, adapters)

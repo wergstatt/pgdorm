@@ -1,6 +1,7 @@
 """Unit tests for the Python 3.15 AST extractor (`_extract/_py_extract.py`)."""
 
 import importlib
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -68,11 +69,12 @@ def test_module_name_for_path_variants() -> None:
 
 
 def test_extract_python_pep810_pep695_and_pgdorm_semantics() -> None:
-    src = """
+    lazy_kw = "lazy " if sys.version_info >= (3, 15) else ""
+    src = f"""
 import pgdorm as pgd
 import os.path
-lazy import json as j
-lazy from pathlib import Path as P
+{lazy_kw}import json as j
+{lazy_kw}from pathlib import Path as P
 from . import helper as h
 from .sub import *
 from .* import ignored_star
@@ -94,7 +96,7 @@ class BaseEntity:
 
 class User(pgd.Table):
     async def greet(self) -> str:
-        return j.dumps({"ok": True})
+        return j.dumps({{"ok": True}})
 
 
 class StatusType(pgd.TypeTable):

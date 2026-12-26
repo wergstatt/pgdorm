@@ -26,8 +26,6 @@ from typing import (
 )
 from uuid import UUID
 
-lazy from pydantic import BaseModel, RootModel, TypeAdapter
-
 from pgdorm.enums import PgInfinity
 from pgdorm.model._expr._geom import (
     _BOX_CODEC,
@@ -36,7 +34,7 @@ from pgdorm.model._expr._geom import (
     Point,
     geom_array_decorator,
 )
-from pgdorm.model._expr._jsonb_dc import _DataclassJsonbAdapter, _unwrap_hint
+from pgdorm.model._expr._jsonb_dc import PydanticAdapterProto, _DataclassJsonbAdapter, _unwrap_hint
 from pgdorm.model._expr._type_mods import (
     Collate,
     CustomType,
@@ -84,7 +82,11 @@ _JSONB_TYPED_ONLY_MSG = (
 )
 
 
-type _PydanticBundle = tuple[type[BaseModel], type[RootModel[object]], type[TypeAdapter[object]]]
+type _PydanticBundle = tuple[
+    type[object],
+    type[object],
+    Callable[[TypeFormLike], PydanticAdapterProto],
+]
 
 _PYDANTIC_JSONB_REQUIRED_MSG = (
     "pg.jsonb() with BaseModel or union types requires pydantic: pip install 'pgdorm[pydantic]'"
@@ -112,7 +114,7 @@ class _JsonbTypeAdapter:
 
     __slots__ = ("_adapter", "py_type")
 
-    def __init__(self, py_type: TypeFormLike, adapter: TypeAdapter[object]) -> None:
+    def __init__(self, py_type: TypeFormLike, adapter: PydanticAdapterProto) -> None:
         self.py_type = py_type
         self._adapter = adapter
 
@@ -121,7 +123,6 @@ class _JsonbTypeAdapter:
 
     def process_bind_param(self, value: object) -> PgValue:
         validated = self._adapter.validate_python(value)
-        # typing-boundary: Pydantic dump_python(mode='json') returns JSON-safe PgValue tree
         return self._adapter.dump_python(validated, mode="json")
 
     def process_result_value(self, value: object) -> object:
@@ -133,8 +134,8 @@ class _JsonbTypeAdapter:
 def _is_valid_jsonb_leaf(
     tp: object,
     *,
-    base_model_cls: type[BaseModel],
-    root_model_cls: type[RootModel[object]],
+    base_model_cls: type[object],
+    root_model_cls: type[object],
 ) -> bool:
     unwrapped = _unwrap_hint(tp)
     if not isinstance(unwrapped, type):
@@ -169,8 +170,8 @@ def _extract_jsonb_target(
     annotation: TypeFormLike,
     *,
     col_origin: TypeFormLike,
-    base_model_cls: type[BaseModel],
-    root_model_cls: type[RootModel[object]],
+    base_model_cls: type[object],
+    root_model_cls: type[object],
 ) -> tuple[TypeFormLike, bool]:
     tp, inner, nullable = _unwrap_jsonb_annotation(annotation, col_origin=col_origin)
     if get_origin(inner) in (Union, UnionType):
