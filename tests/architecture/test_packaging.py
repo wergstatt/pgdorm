@@ -44,7 +44,7 @@ def test_bundled_agent_skills_present_and_included_in_wheel_package() -> None:
         assert skill_file.is_file(), f"Missing bundled skill: {skill_file}"
 
     cfg = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    maturin_cfg = cfg["tool"]["maturin"]
-    assert "pgdorm" in maturin_cfg["python-packages"]
-    excludes = maturin_cfg.get("exclude", [])
+    wheel_cfg = cfg["tool"]["hatch"]["build"]["targets"]["wheel"]
+    assert "python/pgdorm" in wheel_cfg["packages"]
+    excludes = wheel_cfg.get("exclude", [])
     assert not any("_skills" in pat or "SKILL.md" in pat or "python/" in pat for pat in excludes)

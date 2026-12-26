@@ -1,13 +1,9 @@
 import ast
-import importlib
 import io
 import re
 import tokenize
 
-import pytest
-
 import pgdorm as pgd
-from archmap.metrics import load_budget
 from pgdorm import typing as pgt
 from repo_lint import lint_repo_cached
 from tests.architecture._common import PKG_ROOT, REPO_ROOT
@@ -41,8 +37,6 @@ def test_no_mocking_in_test_suite() -> None:
 
 def test_zero_raw_sql_api_and_internal_discipline() -> None:
     """Enforce zero public raw SQL execution API across `pgdorm` and zero `query_raw` in code."""
-    rust_mod = importlib.import_module("pgdorm._pgdorm")
-
     forbidden_public = frozenset(
         {"query_raw", "execute_raw", "sql", "raw", "ident", "Sql", "RawFragment", "Ident", "RunSql"}
     )
@@ -54,22 +48,9 @@ def test_zero_raw_sql_api_and_internal_discipline() -> None:
         pgt.ReadPool,
         pgd.Transaction,
         pgt.ReadTransaction,
-        rust_mod.RustPool,
-        rust_mod.RustTx,
     ):
         leaked_attrs = sorted(a for a in forbidden_public if hasattr(cls, a))
         assert not leaked_attrs, f"{cls.__name__} must not expose raw SQL methods: {leaked_attrs}"
-
-    assert not hasattr(rust_mod.RustCompiledQuery, "compile_raw"), (
-        "RustCompiledQuery must not expose compile_raw to Python"
-    )
-
-    # Verify sealed FFI: `RustCompiledDdl` cannot be constructed directly from a raw string!
-    from typing import Any
-
-    ddl_cls: Any = rust_mod.RustCompiledDdl
-    with pytest.raises(TypeError):
-        ddl_cls("SELECT 1")
 
     ast_hits = lint_repo_cached().errors_for("raw-sql-ast")
     assert not ast_hits, (
@@ -84,16 +65,6 @@ def test_no_untyped_getattr_in_migrate_cli() -> None:
     assert not hits, (
         "CLI options in python/pgdorm/migrate/_cli/ must use typed dataclasses (no getattr):\n  "
         + "\n  ".join(hits)
-    )
-
-
-def test_ffi_call_arity_cap() -> None:
-    """Cap `_pgdorm` / `Rust*` / `_rust.*` FFI call arity at `[limits].ffi_call_arity`."""
-    max_arity = load_budget().limits.ffi_call_arity
-    violations = lint_repo_cached().errors_for("ffi-arity")
-    assert not violations, (
-        f"FFI calls into `_pgdorm` must stay <= {max_arity} args+kwargs "
-        "(pass a typed spec dataclass instead):\n  " + "\n  ".join(violations)
     )
 
 
@@ -301,64 +272,4 @@ def test_no_non_narrowing_runtime_asserts_in_pgdorm() -> None:
         "Non-narrowing `assert` statements are forbidden in python/pgdorm/ "
         "(use explicit `if ...: raise ...` so `python -O` cannot strip checks):\n  "
         + "\n  ".join(hits)
-    )
-
-
-_RUST_COV_SUPPRESSION_RE = re.compile(
-    r"#!?\[(?:cfg\s*\(\s*(?:not\s*\(\s*coverage\s*\)|coverage)\s*\)|coverage\s*\(\s*off\s*\))\]"
-)
-_RUST_TEST_ATTR_RE = re.compile(r"#\[(?:test|cfg\s*\(\s*test\s*\))\]")
-
-
-def test_no_dead_rust_tests_in_excluded_pgdorm_py() -> None:
-    """Forbid `#[test]` / `#[cfg(test)]` in excluded PyO3 cdylib crate."""
-    hits: list[str] = []
-    for p in sorted((REPO_ROOT / "crates" / "pgdorm-py").rglob("*.rs")):
-        for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
-            if _RUST_TEST_ATTR_RE.search(line):
-                hits.append(f"{p.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}")
-    assert not hits, (
-        "Move pure Rust helpers and their `#[test]` blocks out of excluded PyO3 crates into "
-        "pure-Rust workspace crates so `cargo test` actually runs them:\n  " + "\n  ".join(hits)
-    )
-
-
-def test_no_rust_coverage_suppression_attributes() -> None:
-    """Forbid `#[cfg(not(coverage))]` / `#[coverage(off)]` suppression in Rust sources."""
-    hits: list[str] = []
-    for p in sorted((REPO_ROOT / "crates").glob("*/src/**/*.rs")):
-        for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
-            if _RUST_COV_SUPPRESSION_RE.search(line):
-                hits.append(f"{p.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}")
-    assert not hits, (
-        "Coverage-suppression attributes are forbidden in Rust source files:\n  "
-        + "\n  ".join(hits)
-    )
-
-
-_RUST_PY_IMPORT_RE = re.compile(r'py\.import(?:_bound)?\(\s*"(pgdorm(?:\.[A-Za-z0-9_]+)*)"')
-
-
-def _pgdorm_module_exists(module: str) -> bool:
-    parts = module.split(".")[1:]
-    base = PKG_ROOT.joinpath(*parts) if parts else PKG_ROOT
-    return base.with_suffix(".py").is_file() or (base / "__init__.py").is_file()
-
-
-def test_rust_py_import_targets_exist() -> None:
-    """Every `py.import("pgdorm...")` literal in `pgdorm-py` must resolve under `python/pgdorm/`."""
-    missing: list[str] = []
-    checked = 0
-    for p in sorted((REPO_ROOT / "crates" / "pgdorm-py" / "src").rglob("*.rs")):
-        src = p.read_text(encoding="utf-8")
-        for match in _RUST_PY_IMPORT_RE.finditer(src):
-            module = match.group(1)
-            checked += 1
-            if not _pgdorm_module_exists(module):
-                lineno = src.count("\n", 0, match.start()) + 1
-                missing.append(f"{p.relative_to(REPO_ROOT)}:{lineno}: {module}")
-    assert checked > 0, 'Expected at least one py.import("pgdorm...") literal in pgdorm-py'
-    assert not missing, (
-        'Rust `py.import("pgdorm...")` references missing Python modules under python/pgdorm/:\n  '
-        + "\n  ".join(missing)
     )

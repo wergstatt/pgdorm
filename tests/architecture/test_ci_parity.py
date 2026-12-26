@@ -131,36 +131,6 @@ def test_ci_publish_pypi_signs_pep740_attestations() -> None:
     assert job_body.index("pypi-attestations sign") < job_body.index("uv publish")
 
 
-def test_cargo_members_inherit_workspace_metadata_and_deps() -> None:
-    """Every workspace crate inherits metadata, lints, and deps from root `Cargo.toml`."""
-    root_cargo = tomllib.loads((REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8"))
-    members: list[str] = root_cargo["workspace"]["members"]
-    required_pkg_fields = (
-        "version",
-        "edition",
-        "rust-version",
-        "license",
-        "repository",
-        "homepage",
-    )
-
-    for member in members:
-        manifest = tomllib.loads((REPO_ROOT / member / "Cargo.toml").read_text(encoding="utf-8"))
-        pkg = manifest["package"]
-        for field in required_pkg_fields:
-            assert pkg.get(field) == {"workspace": True}, (
-                f"{member}/Cargo.toml [package].{field} must inherit from workspace"
-            )
-        assert manifest.get("lints") == {"workspace": True}, (
-            f"{member}/Cargo.toml must set `[lints] workspace = true`"
-        )
-        for dep_section in ("dependencies", "dev-dependencies", "build-dependencies"):
-            for dep_name, spec in manifest.get(dep_section, {}).items():
-                msg = f"{member}/Cargo.toml [{dep_section}].{dep_name} must use `workspace = true`"
-                assert isinstance(spec, dict), msg
-                assert spec.get("workspace") is True, msg
-
-
 def test_no_manual_changelog_and_gitlab_releases_url() -> None:
     """Release notes are commit-generated in CI; no hand-maintained `CHANGELOG.md`."""
     assert not (REPO_ROOT / "CHANGELOG.md").exists(), (
@@ -323,29 +293,11 @@ def test_ci_and_pre_push_dist_smoke_parity() -> None:
     """Local `pre-push` and CI wheel/release smoke share `tools/dist_smoke_check.py`."""
     verify_text = (REPO_ROOT / "tools/verify_tasks.py").read_text(encoding="utf-8")
     assert "tools/dist_smoke_check.py" in verify_text
-    assert "maturin sdist" in verify_text
     assert "docsgen-check" in verify_text
 
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
     assert "python3 tools/dist_smoke_check.py --dist-dir dist --mode dev" in ci_text
     assert "python3 tools/dist_smoke_check.py --dist-dir dist --mode release" in ci_text
-
-
-def test_ci_and_pre_push_rust_cov_parity() -> None:
-    """Pre-commit, `pre-push`, and CI all share `tools/rust_cov_check.py`."""
-    pc_lines = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8").splitlines()
-    pc_entry = _find_hook_entry(pc_lines, "rust-cov-check")
-    assert "tools/rust_cov_check.py" in pc_entry
-
-    verify_text = (REPO_ROOT / "tools/verify_tasks.py").read_text(encoding="utf-8")
-    assert '"cargo-llvm-cov"' in verify_text
-    assert '"tools/rust_cov_check.py"' in verify_text
-
-    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
-    assert "python3 tools/rust_cov_check.py --cobertura rust-coverage.xml" in ci_text
-    assert '"rust-coverage-combine"' in verify_text
-    assert '"tools/rust_cov_ffi.py"' in verify_text
-    assert "python3 tools/rust_cov_ffi.py combine-ci" in ci_text
 
 
 def test_ci_and_pre_push_sql_cov_and_zero_dep_testing_parity(tmp_path: Path) -> None:
@@ -471,49 +423,6 @@ def test_ci_and_pre_push_codegraph_wheel_smoke_parity(tmp_path: Path) -> None:
         job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
         assert '"${whl}[codegraph]"' in job_body
         assert "pgdorm-codegraph --help >/dev/null" in job_body
-
-
-def test_ci_and_pre_push_dual_abi_wheel_parity(tmp_path: Path) -> None:
-    """CI and local `pre-push` build, clippy-check, and smoke-test both `abi3-py314` & `abi3t`."""
-    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
-    dual_flag = "--no-default-features --features pyo3/extension-module,abi3t-py315"
-    for job_name in (
-        "build-dev-wheel",
-        "build-wheel-linux-x86_64",
-        "build-wheel-linux-aarch64",
-        "build-wheel-musllinux-x86_64",
-        "build-wheel-musllinux-aarch64",
-        "build-wheel-macos-arm64",
-        "build-wheel-windows-x86_64",
-    ):
-        job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
-        assert dual_flag in job_body, f"{job_name} missing abi3t-py315 build command"
-
-    for smoke_job in ("wheel-smoke-test", "release-smoke-test"):
-        job_body = ci_text.split(f"\n{smoke_job}:\n", 1)[1].split("\n\n", 1)[0]
-        assert "--python 3.14" in job_body
-        assert "--python 3.15" in job_body
-        assert "--python 3.15t" in job_body
-        assert "cp314-abi3" in job_body
-        assert "cp315-abi3.abi3t" in job_body
-
-    rust_base = ci_text.split("\n.rust-checks-base:\n", 1)[1].split("\n\n", 1)[0]
-    assert "PYO3_CROSS_PYTHON_VERSION=3.14" in rust_base
-    assert "PYO3_CROSS_PYTHON_VERSION=3.15" in rust_base
-    assert "--no-default-features --features abi3t-py315" in rust_base
-
-    pc_lines = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8").splitlines()
-    assert "--no-default-features --features abi3t-py315" in _find_hook_entry(
-        pc_lines, "cargo-clippy"
-    )
-
-    tasks = {t.name: t for t in build_tasks(stage="pre-push", cpus=8, cov_dir=tmp_path)}
-    assert "--no-default-features --features abi3t-py315" in " ".join(tasks["cargo-clippy"].cmd)
-    wheel_cmd = " ".join(tasks["wheel-smoke"].cmd)
-    assert dual_flag in wheel_cmd
-    assert "--python 3.14" in wheel_cmd
-    assert "cp314-abi3" in wheel_cmd
-    assert "cp315-abi3.abi3t" in wheel_cmd
 
 
 def test_hermetic_subprocess_guard_blocks_host_binary() -> None:
