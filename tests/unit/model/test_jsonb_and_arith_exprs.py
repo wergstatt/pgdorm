@@ -1,6 +1,7 @@
 import importlib
 import json
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -134,6 +135,12 @@ def test_typed_jsonb_rejects_untyped_bags_and_missing_pydantic(
             no_pydantic_table_id: pgd.Col[int] = pgd.pk()
             prefs: pgd.Col[ProfilePrefs] = jsonb()
 
+    with pytest.raises(pgd.SchemaLintError, match="Untyped JSONB bags"):
+
+        class NoPydanticUntypedBag(pgd.Table, schema="ext"):
+            no_pydantic_untyped_bag_id: pgd.Col[int] = pgd.pk()
+            bag: pgd.Col[dict[str, str]] = jsonb()
+
 
 def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
     monkeypatch: pytest.MonkeyPatch,
@@ -196,7 +203,51 @@ def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
             pgd.Col[_Child | AuditTag], col_origin=pgd.Col, _pydantic_loader=lambda: None
         )
     with pytest.raises(ImportError, match=r"BaseModel or union types requires pydantic"):
+        resolve_jsonb_type(
+            pgd.Col[Annotated[_Child | ProfilePrefs | None, "meta"]],
+            col_origin=pgd.Col,
+            _pydantic_loader=lambda: None,
+        )
+    with pytest.raises(ImportError, match=r"BaseModel or union types requires pydantic"):
         resolve_jsonb_type(pgd.Col[ProfilePrefs], col_origin=pgd.Col, _pydantic_loader=lambda: None)
+
+    # Untyped bags, primitives, plain classes, and invalid unions raise SchemaLintError even
+    # when pydantic is absent (never misleading ImportError).
+    class _PlainClass:
+        pass
+
+    class _NoPydanticRoot(RootModel[dict[str, str]]):
+        pass
+
+    untyped_without_pydantic: tuple[Any, ...] = (
+        dict,
+        dict[str, str],
+        Mapping,
+        Mapping[str, int],
+        frozendict,
+        frozendict[str, int],
+        list,
+        list[int],
+        tuple[int, str],
+        set[str],
+        int,
+        str,
+        Any,
+        object,
+        type(None),
+        JsonObject,
+        JsonValue,
+        BaseModel,
+        _NoPydanticRoot,
+        _PlainClass,
+        int | str,
+        ProfilePrefs | dict[str, str],
+        _Child | str,
+        Annotated[dict[str, str], "meta"],
+    )
+    for bad_ty in untyped_without_pydantic:
+        with pytest.raises(pgd.SchemaLintError, match="Untyped JSONB bags"):
+            resolve_jsonb_type(pgd.Col[bad_ty], col_origin=pgd.Col, _pydantic_loader=lambda: None)
 
     uid = uuid4()
     ts = datetime(2026, 5, 1, 12, 30, 0)

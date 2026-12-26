@@ -188,6 +188,24 @@ def _extract_jsonb_target(
     return tp, nullable
 
 
+def _is_pydantic_model_cls(tp: object) -> bool:
+    if not isinstance(tp, type):
+        return False
+    mro = tp.__mro__
+    return any(
+        b.__name__ == "BaseModel" and b.__module__.startswith("pydantic") for b in mro[1:]
+    ) and not any(b.__name__ == "RootModel" and b.__module__.startswith("pydantic") for b in mro)
+
+
+def _requires_pydantic_jsonb(inner: TypeFormLike) -> bool:
+    if get_origin(inner) in (Union, UnionType):
+        members = [_unwrap_hint(a) for a in get_args(inner) if a is not type(None)]
+        return bool(members) and all(
+            (isinstance(m, type) and is_dataclass(m)) or _is_pydantic_model_cls(m) for m in members
+        )
+    return _is_pydantic_model_cls(_unwrap_hint(inner))
+
+
 def resolve_jsonb_type(
     annotation: TypeFormLike,
     *,
@@ -205,7 +223,9 @@ def resolve_jsonb_type(
                 py_type=inner,
                 type_decorator=_DataclassJsonbAdapter(inner),
             )
-        raise ImportError(_PYDANTIC_JSONB_REQUIRED_MSG)
+        if _requires_pydantic_jsonb(inner):
+            raise ImportError(_PYDANTIC_JSONB_REQUIRED_MSG)
+        raise SchemaLintError(_JSONB_TYPED_ONLY_MSG)
     base_model_cls, root_model_cls, adapter_cls = bundle
     py_type, nullable = _extract_jsonb_target(
         annotation,
