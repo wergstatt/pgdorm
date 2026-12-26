@@ -2,11 +2,12 @@
 
 import hashlib
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
+from pgdorm.enums import Privilege
 from pgdorm.migrate._catalog._ident_norm import normalize_collation, normalize_opclass
 from pgdorm.migrate._catalog._models import (
     HazardLevel,
@@ -26,11 +27,22 @@ from pgdorm.migrate._catalog._models_objects import (
     RoleSnapshot,
     TableSnapshot,
 )
-from pgdorm.migrate._catalog._sql_norm import normalize_pg_type_for_schema, normalize_sql_expr
+from pgdorm.migrate._catalog._sql_norm import normalize_pg_type_for_schema, normalize_sql_sig
+from pgdorm.migrate.enums import GrantTargetKind
 from pgdorm.runtime import Pool, Transaction
 
 _OMIT_WHEN_EMPTY = ("extensions", "schemas", "roles", "grants")
 _STORAGE_BOOL_NORM = frozendict({"on": "true", "off": "false"})
+_ALL_TABLE_PRIVS: tuple[Privilege, ...] = (
+    Privilege.DELETE,
+    Privilege.INSERT,
+    Privilege.REFERENCES,
+    Privilege.SELECT,
+    Privilege.TRIGGER,
+    Privilege.TRUNCATE,
+    Privilege.UPDATE,
+)
+_ALL_SEQ_PRIVS: tuple[Privilege, ...] = (Privilege.SELECT, Privilege.UPDATE, Privilege.USAGE)
 
 
 def normalize_storage_param_value(val: str) -> str:
@@ -41,6 +53,38 @@ def normalize_storage_param_value(val: str) -> str:
     return _STORAGE_BOOL_NORM.get(s.lower(), s)
 
 
+def _norm_on_delete(action: str | None) -> str | None:
+    if not action:
+        return None
+    head, sep, tail = action.strip().partition("(")
+    return f"{head.upper()}{sep}{tail}" if sep else head.upper()
+
+
+def _norm_grants(grants: Sequence[GrantSnapshot]) -> list[JsonDict]:
+    merged: dict[tuple[str, GrantTargetKind, str, str | None], set[str]] = {}
+    for g in grants:
+        bucket = merged.setdefault((g.role, g.target_kind, g.schema, g.table), set())
+        for p in g.privileges:
+            if p is Privilege.ALL:
+                expanded = _ALL_TABLE_PRIVS if "table" in g.target_kind else _ALL_SEQ_PRIVS
+                bucket.update(x.value for x in expanded)
+            else:
+                bucket.add(p.upper())
+    return [
+        {
+            "role": role,
+            "target_kind": kind,
+            "schema": sch,
+            "table": tbl,
+            "privileges": sorted(privs),
+        }
+        for (role, kind, sch, tbl), privs in sorted(
+            merged.items(),
+            key=lambda item: (item[0][0], item[0][1], item[0][2], item[0][3] or ""),
+        )
+    ]
+
+
 def _norm_column(c: ColumnSnapshot, *, table_schema: str) -> JsonDict:
     norm_coll = normalize_collation(c.collation, table_schema=table_schema)
     return {
@@ -49,8 +93,8 @@ def _norm_column(c: ColumnSnapshot, *, table_schema: str) -> JsonDict:
         "nullable": c.nullable,
         "primary_key": c.primary_key,
         "identity": c.identity,
-        "default_sql": normalize_sql_expr(c.default_sql),
-        "generated_expr": normalize_sql_expr(c.generated_expr),
+        "default_sql": normalize_sql_sig(c.default_sql),
+        "generated_expr": normalize_sql_sig(c.generated_expr),
         "generated_stored": c.generated_stored,
         **({"collation": norm_coll} if norm_coll is not None else {}),
         **({"comment": c.comment} if c.comment is not None else {}),
@@ -59,17 +103,25 @@ def _norm_column(c: ColumnSnapshot, *, table_schema: str) -> JsonDict:
 
 def _norm_index(idx: IndexSnapshot, *, table_schema: str) -> JsonDict:
     norm_ocs = [normalize_opclass(oc, table_schema=table_schema) for oc in idx.opclasses]
+    raw_exprs = [normalize_sql_sig(e) if e is not None else None for e in idx.exprs]
+    norm_exprs = raw_exprs if any(e is not None for e in raw_exprs) else []
+    norm_cols = [
+        "" if (i < len(norm_exprs) and norm_exprs[i] is not None) else c
+        for i, c in enumerate(idx.columns)
+    ]
+    raw_orders = [o.value for o in idx.column_orders]
+    norm_orders = raw_orders if any(raw_orders) else []
     return {
         "name": idx.name,
-        "columns": list(idx.columns),
-        "column_orders": list(idx.column_orders),
+        "columns": norm_cols,
+        "column_orders": norm_orders,
         "unique": idx.unique,
         "nulls_not_distinct": idx.nulls_not_distinct,
-        "where_sql": normalize_sql_expr(idx.where_sql),
+        "where_sql": normalize_sql_sig(idx.where_sql),
         "using": idx.using.lower(),
         **({"opclasses": norm_ocs} if any(norm_ocs) else {}),
         **({"include": list(idx.include)} if idx.include else {}),
-        "exprs": [normalize_sql_expr(e) if e is not None else None for e in idx.exprs],
+        "exprs": norm_exprs,
         **(
             {
                 "storage_params": [
@@ -100,7 +152,7 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
                 "ref_schema": fk.ref_schema or eff_schema,
                 "ref_table": fk.ref_table,
                 "ref_columns": list(fk.ref_columns),
-                "on_delete": fk.on_delete,
+                "on_delete": _norm_on_delete(fk.on_delete),
                 "deferrable": fk.deferrable,
                 "initially_deferred": fk.initially_deferred,
                 "enforced": fk.enforced,
@@ -117,7 +169,7 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
             for u in sorted(tbl.unique_constraints, key=lambda u: u.name)
         ],
         "checks": [
-            {"name": ck.name, "expr_sql": normalize_sql_expr(ck.expr_sql), "enforced": ck.enforced}
+            {"name": ck.name, "expr_sql": normalize_sql_sig(ck.expr_sql), "enforced": ck.enforced}
             for ck in sorted(tbl.checks, key=lambda c: c.name)
         ],
         "temporal_constraints": [
@@ -136,7 +188,7 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
                         "name": ex.name,
                         "using": ex.using.lower(),
                         "elements": [[col, op] for col, op in ex.elements],
-                        "where_sql": normalize_sql_expr(ex.where_sql),
+                        "where_sql": normalize_sql_sig(ex.where_sql),
                     }
                     for ex in sorted(tbl.excludes, key=lambda e: e.name)
                 ]
@@ -172,8 +224,8 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
                             if (not p.roles or "PUBLIC" in {r.upper() for r in p.roles})
                             else sorted(set(p.roles))
                         ),
-                        "using_sql": normalize_sql_expr(p.using_sql),
-                        "with_check_sql": normalize_sql_expr(p.with_check_sql),
+                        "using_sql": normalize_sql_sig(p.using_sql),
+                        "with_check_sql": normalize_sql_sig(p.with_check_sql),
                     }
                     for p in sorted(tbl.policies, key=lambda p: p.name)
                 ]
@@ -200,25 +252,7 @@ def _compute_canonical_hash(snap: SchemaSnapshot) -> str:
         ],
         "extensions": sorted(e for e in set(snap.extensions) if e != "plpgsql"),
         **({"roles": sorted({r.name for r in snap.roles})} if snap.roles else {}),
-        **(
-            {
-                "grants": [
-                    {
-                        "role": g.role,
-                        "target_kind": g.target_kind,
-                        "schema": g.schema,
-                        "table": g.table,
-                        "privileges": sorted({p.upper() for p in g.privileges}),
-                    }
-                    for g in sorted(
-                        snap.grants,
-                        key=lambda g: (g.role, g.target_kind, g.schema, g.table or ""),
-                    )
-                ]
-            }
-            if snap.grants
-            else {}
-        ),
+        **({"grants": _norm_grants(snap.grants)} if snap.grants else {}),
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()

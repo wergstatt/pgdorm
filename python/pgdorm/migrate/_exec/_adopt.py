@@ -161,7 +161,10 @@ async def adopt_schema(
     """Baseline an existing Alembic or Django database and import its migration provenance."""
     require_write_pool(pool)
     phys_tables, _, _ = unpack_schema_source(tables)
-    target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=options.schemas)
+    as_of_ops = options.as_of.ops if options.as_of is not None else ()
+    target_schema = resolve_schema(
+        pool, schema, tables=phys_tables, schemas=options.schemas, ops=as_of_ops
+    )
     vt_schema = options.version_table_schema or target_schema
 
     if source == "alembic":

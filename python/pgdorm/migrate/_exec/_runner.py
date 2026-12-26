@@ -53,6 +53,7 @@ from pgdorm.migrate._exec._verify import (
     require_write_pool,
     resolve_managed_schemas,
     resolve_schema,
+    roles_from_ops,
     verify_live_snapshot_hash,
 )
 from pgdorm.migrate._plan import (
@@ -97,6 +98,7 @@ def _build_scope(
         schemas=managed,
         ignore_tables=target.ignore_tables | policy.ignore_tables,
         roles=phys_roles,
+        extra_role_names=roles_from_ops(ops),
         extensions=phys_exts,
     )
     return scope, managed
@@ -290,6 +292,10 @@ async def upgrade_schema(
     failed_steps_map = await _load_failed_steps_if_needed(
         pool, target_schema, all_records, applied, compiled
     )
+    applied_vers = {r.version for r in applied}
+    tracked_op_roles = set(
+        roles_from_ops([op for m in migrations if m.version in applied_vers for op in m.ops])
+    )
     before_snapshot: SchemaSnapshot | None = None
     exec_scope = ManagedScope(
         target_schema=target_schema,
@@ -302,19 +308,22 @@ async def upgrade_schema(
     for mig, plan in compiled:
         already_applied = failed_steps_map.get((mig.version, plan.checksum), frozenset())
         if mig.before_snapshot_hash is not None and not already_applied:
+            before_scope = replace(exec_scope, extra_role_names=tuple(sorted(tracked_op_roles)))
             live_before = (
                 before_snapshot
                 if before_snapshot is not None
-                else await introspect_scope(pool, exec_scope)
+                else await introspect_scope(pool, before_scope)
             )
             verify_live_snapshot_hash(
                 live_before, mig.before_snapshot_hash, phase="before", slug=plan.slug
             )
             before_snapshot = live_before
+        tracked_op_roles.update(roles_from_ops(plan.ops))
+        after_scope = replace(exec_scope, extra_role_names=tuple(sorted(tracked_op_roles)))
         step_scope = (
-            replace(exec_scope, known_invalid_indexes=snapshot_invalid_index_keys(before_snapshot))
+            replace(after_scope, known_invalid_indexes=snapshot_invalid_index_keys(before_snapshot))
             if before_snapshot is not None
-            else exec_scope
+            else after_scope
         )
         exec_plan = _with_before_hash(plan, mig.before_snapshot_hash or prev_after_hash)
         after_hash, slug = mig.after_snapshot_hash, exec_plan.slug
@@ -359,7 +368,7 @@ async def baseline_schema(
     require_write_pool(pool)
     clean_title = validate_migration_title(title)
     resolved = resolve_target(tables, schema=schema, schemas=schemas, ignore_tables=ignore_tables)
-    scope, managed = _build_scope(pool, resolved)
+    scope, managed = _build_scope(pool, resolved, ops=as_of.ops if as_of is not None else ())
     existing, live_violations = await _fetch_records_and_fks(pool, scope.target_schema, managed)
     if existing:
         raise HistoryDivergenceError(

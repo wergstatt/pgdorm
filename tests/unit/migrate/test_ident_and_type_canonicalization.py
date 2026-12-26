@@ -1,7 +1,11 @@
+from dataclasses import replace
+
 import pytest
 
 import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
+from pgdorm.enums import IndexOrder, PolicyCmd, Privilege
+from pgdorm.migrate.enums import GrantTargetKind
 
 pytestmark = pytest.mark.unit
 
@@ -321,3 +325,277 @@ def test_drop_constraint_and_identity_add_hazards() -> None:
     codes = {h.code for h in plan.hazards}
     assert "drop_constraint" in codes
     assert "add_identity_column_rewrite" in codes
+
+
+def test_canonical_hash_matches_catalog_equivalent_snapshots_and_rejects_drift() -> None:
+    """Catalog-equivalent code/live representations hash identically; real diffs change hash."""
+    desired_tbl = pgdm.TableSnapshot(
+        name="item",
+        schema="public",
+        columns=(
+            pgdm.ColumnSnapshot(
+                name="item_id",
+                pg_type="bigint",
+                primary_key=True,
+                identity=True,
+                not_null_constraint="nn__item__item_id",
+            ),
+            pgdm.ColumnSnapshot(
+                name="code",
+                pg_type="text",
+                not_null_constraint="nn__item__code",
+                default_sql="COALESCE(label, 'KeepCase')",
+                server_managed=True,
+            ),
+            pgdm.ColumnSnapshot(
+                name="label",
+                pg_type="text",
+                nullable=True,
+            ),
+            pgdm.ColumnSnapshot(
+                name="upper_code",
+                pg_type="text",
+                generated_expr="UPPER(code)",
+                generated_stored=False,
+                not_null_constraint="nn__item__upper_code",
+            ),
+            pgdm.ColumnSnapshot(
+                name="created_at",
+                pg_type="timestamptz(6)",
+                not_null_constraint="nn__item__created_at",
+                default_sql="CURRENT_TIMESTAMP",
+                server_managed=True,
+            ),
+            pgdm.ColumnSnapshot(
+                name="slots",
+                pg_type="time(6) without time zone[]",
+                nullable=True,
+            ),
+        ),
+        primary_key_columns=("item_id",),
+        foreign_keys=(
+            pgdm.FkSnapshot(
+                name="fk_parent",
+                columns=("item_id",),
+                ref_schema="public",
+                ref_table="item",
+                ref_columns=("item_id",),
+                on_delete="cascade",
+            ),
+            pgdm.FkSnapshot(
+                name="fk_label",
+                columns=("label",),
+                ref_schema=None,
+                ref_table="item",
+                ref_columns=("code",),
+                on_delete='set null ("MyCol")',
+            ),
+            pgdm.FkSnapshot(
+                name="fk_noop",
+                columns=("code",),
+                ref_schema="public",
+                ref_table="item",
+                ref_columns=("code",),
+                on_delete="",
+            ),
+        ),
+        checks=(
+            pgdm.CheckSnapshot(name="chk_code", expr_sql="LENGTH(code) > 0 AND code <> 'KeepCase'"),
+        ),
+        excludes=(
+            pgdm.ExcludeSnapshot(
+                name="ex_code",
+                elements=(("code", "="),),
+                where_sql="CODE IS NOT NULL",
+            ),
+        ),
+        indexes=(
+            pgdm.IndexSnapshot(
+                name="ix_expr",
+                columns=("expr_code_slug", "code"),
+                column_orders=(IndexOrder.ASC, IndexOrder.ASC),
+                exprs=("COALESCE(label, 'KeepCase')", None),
+                where_sql="CODE <> 'Skip'",
+            ),
+            pgdm.IndexSnapshot(
+                name="ix_plain",
+                columns=("code", "label"),
+                column_orders=(IndexOrder.ASC, IndexOrder.ASC),
+                exprs=(None, None),
+            ),
+        ),
+        rls_enabled=True,
+        policies=(
+            pgdm.PolicySnapshot(
+                name="p_read",
+                cmd=PolicyCmd.ALL,
+                roles=("app_user",),
+                using_sql="CODE <> 'Secret' OR TRUE",
+                with_check_sql="CODE IS NOT NULL AND TRUE",
+            ),
+        ),
+    )
+    live_tbl = replace(
+        desired_tbl,
+        schema=None,
+        columns=(
+            pgdm.ColumnSnapshot(
+                name="item_id",
+                pg_type="bigint",
+                primary_key=True,
+                identity=True,
+                not_null_constraint="item_item_id_not_null",
+            ),
+            pgdm.ColumnSnapshot(
+                name="code",
+                pg_type="text",
+                not_null_constraint="item_code_not_null",
+                default_sql="coalesce(label, 'KeepCase')",
+                server_managed=False,
+            ),
+            pgdm.ColumnSnapshot(
+                name="label",
+                pg_type="text",
+                nullable=True,
+            ),
+            pgdm.ColumnSnapshot(
+                name="upper_code",
+                pg_type="text",
+                generated_expr="upper(code)",
+                generated_stored=False,
+                not_null_constraint="item_upper_code_not_null",
+            ),
+            pgdm.ColumnSnapshot(
+                name="created_at",
+                pg_type="timestamp with time zone",
+                not_null_constraint="item_created_at_not_null",
+                default_sql="now()",
+                server_managed=False,
+            ),
+            pgdm.ColumnSnapshot(
+                name="slots",
+                pg_type="time without time zone[]",
+                nullable=True,
+            ),
+        ),
+        foreign_keys=(
+            replace(desired_tbl.foreign_keys[0], ref_schema=None, on_delete="CASCADE"),
+            replace(
+                desired_tbl.foreign_keys[1], ref_schema="public", on_delete='SET NULL ("MyCol")'
+            ),
+            replace(desired_tbl.foreign_keys[2], on_delete=None),
+        ),
+        checks=(
+            pgdm.CheckSnapshot(name="chk_code", expr_sql="length(code) > 0 and code <> 'KeepCase'"),
+        ),
+        excludes=(
+            pgdm.ExcludeSnapshot(
+                name="ex_code",
+                elements=(("code", "="),),
+                where_sql="code is not null",
+            ),
+        ),
+        indexes=(
+            pgdm.IndexSnapshot(
+                name="ix_expr",
+                columns=("expr_pg_slug", "code"),
+                exprs=("coalesce(label, 'KeepCase')", None),
+                where_sql="code <> 'Skip'",
+            ),
+            pgdm.IndexSnapshot(
+                name="ix_plain",
+                columns=("code", "label"),
+            ),
+        ),
+        policies=(
+            pgdm.PolicySnapshot(
+                name="p_read",
+                cmd=PolicyCmd.ALL,
+                roles=("app_user",),
+                using_sql="code <> 'Secret' or true",
+                with_check_sql="code is not null and true",
+            ),
+        ),
+    )
+    desired_snap = pgdm.SchemaSnapshot(
+        schema="public",
+        tables={"item": desired_tbl},
+        extensions=(),
+        roles=(pgdm.RoleSnapshot(name="app_user"),),
+        grants=(
+            pgdm.GrantSnapshot(
+                role="app_user",
+                target_kind=GrantTargetKind.TABLE,
+                schema="public",
+                table="item",
+                privileges=(Privilege.ALL,),
+            ),
+            pgdm.GrantSnapshot(
+                role="app_user",
+                target_kind=GrantTargetKind.SEQUENCES,
+                schema="public",
+                privileges=(Privilege.ALL,),
+            ),
+        ),
+    )
+    live_snap = pgdm.SchemaSnapshot(
+        schema="public",
+        tables={"item": live_tbl},
+        extensions=("plpgsql",),
+        roles=(pgdm.RoleSnapshot(name="app_user"),),
+        grants=(
+            pgdm.GrantSnapshot(
+                role="app_user",
+                target_kind=GrantTargetKind.TABLE,
+                schema="public",
+                table="item",
+                privileges=(Privilege.SELECT, Privilege.INSERT, Privilege.UPDATE, Privilege.DELETE),
+            ),
+            pgdm.GrantSnapshot(
+                role="app_user",
+                target_kind=GrantTargetKind.TABLE,
+                schema="public",
+                table="item",
+                privileges=(Privilege.REFERENCES, Privilege.TRIGGER, Privilege.TRUNCATE),
+            ),
+            pgdm.GrantSnapshot(
+                role="app_user",
+                target_kind=GrantTargetKind.SEQUENCES,
+                schema="public",
+                privileges=(Privilege.SELECT, Privilege.UPDATE, Privilege.USAGE),
+            ),
+        ),
+    )
+    assert pgdm.diff_snapshots(live_snap, desired_snap) == ()
+    assert live_snap.canonical_hash() == desired_snap.canonical_hash()
+
+    # Real schema/literal differences MUST change the canonical hash.
+    base_hash = live_snap.canonical_hash()
+    mutated_literal = replace(
+        live_tbl,
+        checks=(
+            pgdm.CheckSnapshot(name="chk_code", expr_sql="length(code) > 0 and code <> 'keepcase'"),
+        ),
+    )
+    mutated_prec = replace(
+        live_tbl,
+        columns=tuple(
+            replace(c, pg_type="timestamptz(3)") if c.name == "created_at" else c
+            for c in live_tbl.columns
+        ),
+    )
+    mutated_expr = replace(
+        live_tbl,
+        indexes=(
+            replace(live_tbl.indexes[0], exprs=("coalesce(label, 'Other')", None)),
+            live_tbl.indexes[1],
+        ),
+    )
+    for bad_snap in (
+        replace(live_snap, tables={"item": mutated_literal}),
+        replace(live_snap, tables={"item": mutated_prec}),
+        replace(live_snap, tables={"item": mutated_expr}),
+        replace(live_snap, roles=()),
+        replace(live_snap, extensions=("pg_trgm",)),
+    ):
+        assert bad_snap.canonical_hash() != base_hash

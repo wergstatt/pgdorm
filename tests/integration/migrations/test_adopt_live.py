@@ -1,10 +1,13 @@
 """Live PostgreSQL 18/19 tests for `pgdorm adopt --from-alembic` and `--from-django`."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
+import pgdorm as pgd
 import pgdorm.migrate as pgdm
 import pgdorm.migrate._exec as pgm_exec
 from pgdorm.testing import PgContainerInfo, SqlCoverageConfig, SqlCoverageRecorder, TestDB
@@ -272,3 +275,150 @@ async def test_adopt_alembic_without_versions_dir_and_django_with_custom_vt_sche
         assert "abc123" in al_out
     finally:
         await pgdm.apply_ddl(pg_db, pgdm.DropSchema(schema=vt_schema, if_exists=True, cascade=True))
+
+
+async def test_render_from_empty_upgrade_and_adopt_baseline_hash_parity_live(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Online `render --from-empty` -> `APP.upgrade` -> `adopt_schema`/`baseline_schema` parity."""
+    schema = pg_db.schema
+    suffix = uuid4().hex[:8]
+    role_name = f"adopt_parity_{suffix}"
+    mod_name = f"adopt_parity_app_{suffix}"
+    app_file = tmp_path / f"{mod_name}.py"
+    app_file.write_text(
+        "import pgdorm as pgd\n"
+        "import pgdorm.migrate as pgdm\n"
+        "from tests.integration.migrations.schema import Account, Order, OrderStatusType\n"
+        f"PARITY_ROLE = pgd.Role({role_name!r}).grant(pgd.Grant.tables({schema!r}))\n"
+        "REG = pgd.Registry(OrderStatusType, Account, Order, roles=(PARITY_ROLE,))\n"
+        f"APP = pgdm.MigrationApp(REG, schema={schema!r}, schemas=({schema!r},))\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    migs_dir = tmp_path / "migs"
+    rc, _, err = await _invoke(
+        capsys,
+        "migration",
+        "render",
+        "--from-empty",
+        "--title",
+        "initial_schema",
+        "--dir",
+        str(migs_dir),
+        "--app",
+        f"{mod_name}:APP",
+        "--dsn",
+        pg_db.dsn,
+        "--schema",
+        schema,
+        "--pool-mode",
+        pg_info.pool_mode,
+    )
+    assert rc == 0, err
+    m_initial = pgdm.discover_migrations(migs_dir)[0]
+    assert m_initial.after_snapshot_hash is not None
+
+    # 1. Upgrade empty DB via APP.upgrade (roles in Registry) and confirm clean drift.
+    parity_role = pgd.Role(role_name).grant(pgd.Grant.tables(schema))
+    reg = pgd.Registry(OrderStatusType, Account, Order, roles=(parity_role,))
+    app = pgdm.MigrationApp(reg, schema=schema, schemas=(schema,))
+    applied = await app.upgrade(pg_db, migrations=(m_initial,))
+    assert len(applied) == 1
+    assert (await app.check_drift(pg_db)).in_sync
+
+    # 2. Reset ledger, seed alembic_version, adopt with bare tables (no roles) + as_of=m_initial.
+    await pg_db.drop_schema("_pgdorm", cascade=True)
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        f'CREATE TABLE "{schema}".alembic_version ('
+        "version_num VARCHAR(32) NOT NULL PRIMARY KEY);\n"
+        f"INSERT INTO \"{schema}\".alembic_version (version_num) VALUES ('rev_0001');",
+    )
+    adopted = await pgm_exec.adopt_schema(
+        pg_db,
+        (OrderStatusType, Account, Order),
+        source="alembic",
+        schema=schema,
+        options=pgm_exec.AdoptOptions(as_of=m_initial),
+    )
+    assert adopted.baseline.version == m_initial.version
+    assert adopted.baseline.after_snapshot_hash == m_initial.after_snapshot_hash
+
+    # 3. Empty-tables baseline_schema(as_of=m_initial) and tables-less upgrade_schema also match.
+    await pg_db.drop_schema("_pgdorm", cascade=True)
+    load_sql_schema(pg_db, pg_info, f'DROP TABLE "{schema}".alembic_version;')
+    base_rec = await pgdm.baseline_schema(pg_db, (), schema=schema, as_of=m_initial)
+    assert base_rec.after_snapshot_hash == m_initial.after_snapshot_hash
+
+    await pg_db.drop_schema("_pgdorm", cascade=True)
+    await pg_db.drop_all(Order, Account, OrderStatusType)
+    applied_bare = await pgdm.upgrade_schema(pg_db, (m_initial,), schema=schema)
+    assert [r.version for r in applied_bare] == [m_initial.version]
+
+    # 4. Expression index whose PG-decompiled slug differs from code IR still matches hash.
+    expr_idx = pgdm.IndexSnapshot(
+        name="ix_account_display_expr",
+        columns=("expr_code_slug",),
+        exprs=("coalesce(full_name, 'anon')",),
+    )
+    live_cur = await pgdm.introspect_schema(pg_db, schema, roles=(role_name,))
+    raw_after = pgdm.snapshot_from_tables(reg, schema=schema)
+    acct_with_expr = replace(
+        raw_after.tables["account"],
+        indexes=(*raw_after.tables["account"].indexes, expr_idx),
+    )
+    desired_with_expr = replace(
+        raw_after,
+        tables={**raw_after.tables, "account": acct_with_expr},
+        extensions=tuple(sorted(set(live_cur.extensions) | set(raw_after.extensions))),
+    )
+    canon_with_expr = await pgdm.canonicalize_snapshot_with_pg(
+        pg_db, desired_with_expr, installed_extensions=frozenset(live_cur.extensions)
+    )
+    m_expr = pgdm.Migration(
+        version="20990101_aaaaaa",
+        title="add_display_expr_index",
+        ops=(pgdm.CreateIndex(table="account", index=expr_idx),),
+        before_snapshot_hash=m_initial.after_snapshot_hash,
+        after_snapshot_hash=canon_with_expr.canonical_hash(),
+    )
+    applied_expr = await pgdm.upgrade_schema(pg_db, (m_initial, m_expr), schema=schema)
+    assert [r.version for r in applied_expr] == [m_expr.version]
+
+    # 5. Mutating live schema still raises strict DriftError on baseline_schema & adopt_schema.
+    await pg_db.drop_schema("_pgdorm", cascade=True)
+    await pgdm.apply_ddl(
+        pg_db,
+        pgdm.AddColumn(
+            table="account",
+            column=pgdm.ColumnSnapshot(name="rogue_col", pg_type="text", nullable=True),
+        ),
+        schema=schema,
+    )
+    with pytest.raises(pgdm.DriftError, match="Snapshot hash mismatch"):
+        await pgdm.baseline_schema(
+            pg_db, (OrderStatusType, Account, Order), schema=schema, as_of=m_initial
+        )
+
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        f'CREATE TABLE "{schema}".alembic_version ('
+        "version_num VARCHAR(32) NOT NULL PRIMARY KEY);\n"
+        f"INSERT INTO \"{schema}\".alembic_version (version_num) VALUES ('rev_0001');",
+    )
+    with pytest.raises(pgdm.DriftError, match="Snapshot hash mismatch"):
+        await pgm_exec.adopt_schema(
+            pg_db,
+            (OrderStatusType, Account, Order),
+            source="alembic",
+            schema=schema,
+            options=pgm_exec.AdoptOptions(as_of=m_initial),
+        )

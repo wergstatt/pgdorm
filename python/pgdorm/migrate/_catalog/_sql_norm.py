@@ -61,6 +61,14 @@ _SQL_CANON_LITERALS: frozendict[str, str] = frozendict(
 )
 _OPCLASS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
 _BUILTIN_INDEX_METHOD_VALUES = frozenset(m.value for m in IndexMethod)
+_DEFAULT_TEMPORAL_PRECISION: frozendict[str, str] = frozendict(
+    {
+        "timestamp(6) with time zone": "timestamp with time zone",
+        "timestamp(6) without time zone": "timestamp without time zone",
+        "time(6) without time zone": "time without time zone",
+        "time(6) with time zone": "time with time zone",
+    }
+)
 
 
 def normalize_pg_type_for_schema(
@@ -69,12 +77,13 @@ def normalize_pg_type_for_schema(
     table_schema: str = "public",
     extra_schemas: frozenset[str] = frozenset(),
 ) -> str:
-    """Canonicalize redundant `pg_catalog.`/`public.`/own/extension schema prefixes on types."""
+    """Canonicalize redundant schema prefixes and default `(6)` temporal precision on types."""
     norm = normalize_pg_type(pg_type)
     base, arr_suffix = peel_array_suffix(norm)
     nsp, rest = split_type_schema(base)
     if nsp is not None and nsp in {"pg_catalog", "public", table_schema, *extra_schemas}:
         base = rest
+    base = _DEFAULT_TEMPORAL_PRECISION.get(base, base)
     return f"{base}{arr_suffix}"
 
 

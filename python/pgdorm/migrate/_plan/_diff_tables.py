@@ -42,7 +42,11 @@ def _diff_column_default(
 ) -> list[MigrationOp]:
     if col.server_managed and not col.identity and col.default_sql is None:
         return []
-    if old.default_sql != cmp_col.default_sql and not col.identity and col.generated_expr is None:
+    if (
+        normalize_sql_sig(old.default_sql) != normalize_sql_sig(cmp_col.default_sql)
+        and not col.identity
+        and col.generated_expr is None
+    ):
         return [
             DropColumnDefault(table=tname, column=col.name)
             if col.default_sql is None

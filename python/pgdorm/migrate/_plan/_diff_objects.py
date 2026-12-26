@@ -84,10 +84,13 @@ def _index_sig(
     table_schema: str = "public",
     extra_schemas: frozenset[str] = frozenset(),
 ) -> _IdxSig:
-    exprs = tuple(normalize_sql_sig(e) for e in idx.exprs)
+    raw_exprs = tuple(normalize_sql_sig(e) for e in idx.exprs)
+    exprs = raw_exprs if any(e is not None for e in raw_exprs) else ()
     cols = tuple(
         "" if (i < len(exprs) and exprs[i] is not None) else c for i, c in enumerate(idx.columns)
     )
+    raw_orders = tuple(normalize_index_order(o).value for o in idx.column_orders)
+    orders = raw_orders if any(raw_orders) else ()
     storage = tuple(
         sorted((k.lower(), normalize_storage_param_value(v)) for k, v in idx.storage_params)
     )
@@ -98,7 +101,7 @@ def _index_sig(
     )
     return (
         cols,
-        tuple(normalize_index_order(o).value for o in idx.column_orders),
+        orders,
         idx.unique,
         idx.nulls_not_distinct,
         normalize_sql_sig(idx.where_sql),

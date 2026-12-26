@@ -116,6 +116,7 @@ class ManagedScope:
     schemas: Sequence[str] | None = None
     ignore_tables: frozenset[str] = frozenset()
     roles: tuple[Role, ...] = ()
+    extra_role_names: tuple[str, ...] = ()
     extensions: tuple[Extension, ...] = ()
     known_invalid_indexes: frozenset[tuple[str, str]] | None = None
 
@@ -125,7 +126,7 @@ class ManagedScope:
 
     @property
     def role_names(self) -> tuple[str, ...]:
-        return tuple(r.name for r in self.roles)
+        return tuple(dict.fromkeys((*(r.name for r in self.roles), *self.extra_role_names)))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

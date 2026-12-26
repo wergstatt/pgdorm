@@ -7,6 +7,7 @@ import pytest
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
+from pgdorm.enums import Privilege
 from pgdorm.migrate._catalog import MigrationStep, QueryAction
 
 pytestmark = pytest.mark.unit
@@ -195,3 +196,44 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
     bad_pool = _RaisingRolePool(_FakePgError("23505", "dup", constraint_name="some_other_idx"))
     with pytest.raises(pgd.PostgresError):
         await run_role(bad_pool, ddl)  # ty: ignore[invalid-argument-type]
+
+
+def test_roles_from_ops_and_managed_scope_role_names() -> None:
+    verify_mod = importlib.import_module("pgdorm.migrate._exec._verify")
+    policy_mod = importlib.import_module("pgdorm.migrate._exec._policy")
+    roles_from_ops = verify_mod.roles_from_ops
+    managed_scope_cls = policy_mod.ManagedScope
+
+    ops = (
+        pgdm.CreateRole(name="app_user"),
+        pgdm.GrantRole(role="app_user", grantee="app_writer"),
+        pgdm.RevokeRole(role="app_auditor", grantee="app_writer"),
+        pgdm.GrantTable(table="account", role="app_reader", privileges=(Privilege.SELECT,)),
+        pgdm.GrantSchema(schema="public", role="PUBLIC", privileges=(Privilege.USAGE,)),
+        pgdm.CreatePolicy(
+            table="account",
+            policy=pgdm.PolicySnapshot(
+                name="p_read",
+                roles=("PUBLIC", "app_policy_role"),
+                using_sql="true",
+            ),
+        ),
+        pgdm.AnalyzeTable(table="account"),
+    )
+    extracted = roles_from_ops(ops)
+    assert extracted == ("app_auditor", "app_policy_role", "app_reader", "app_user", "app_writer")
+
+    scope = managed_scope_cls(
+        target_schema="public",
+        tables=(),
+        roles=(pgd.Role("app_user"), pgd.Role("app_extra")),
+        extra_role_names=extracted,
+    )
+    assert scope.role_names == (
+        "app_user",
+        "app_extra",
+        "app_auditor",
+        "app_policy_role",
+        "app_reader",
+        "app_writer",
+    )

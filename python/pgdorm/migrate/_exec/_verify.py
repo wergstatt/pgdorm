@@ -19,17 +19,21 @@ from pgdorm.migrate._plan import (
     AlterDefaultPrivileges,
     CreateAppendOnlyTrigger,
     CreatePartitions,
+    CreatePolicy,
+    CreateRole,
     CreateSchema,
     CreateTable,
     DropAppendOnlyTrigger,
     DropConstraint,
     DropTable,
+    GrantRole,
     GrantSchema,
     GrantSchemaSequences,
     GrantTable,
     MigrationOp,
     RenameColumn,
     RenameTable,
+    RevokeRole,
     RevokeSchema,
     RevokeSchemaSequences,
     RevokeTable,
@@ -74,6 +78,39 @@ _SCHEMA_OPS = (
     RevokeSchema,
     RevokeSchemaSequences,
 )
+_ROLE_PRIV_OPS = (
+    AlterDefaultPrivileges,
+    GrantSchema,
+    GrantSchemaSequences,
+    GrantTable,
+    RevokeSchema,
+    RevokeSchemaSequences,
+    RevokeTable,
+)
+_ROLE_PAIR_OPS = (GrantRole, RevokeRole)
+
+
+def _role_name(val: object) -> str:
+    assert isinstance(val, str)
+    return val
+
+
+def roles_from_ops(ops: Sequence[MigrationOp]) -> tuple[str, ...]:
+    """Extract sorted distinct non-PUBLIC PostgreSQL role names referenced by `ops`."""
+    found: set[str] = set()
+    for op in ops:
+        if isinstance(op, CreateRole):
+            found.add(_role_name(op.name))
+        elif isinstance(op, _ROLE_PAIR_OPS):
+            found.add(_role_name(op.role))
+            found.add(_role_name(op.grantee))
+        elif isinstance(op, _ROLE_PRIV_OPS):
+            role = _role_name(op.role)
+            if role != "PUBLIC":
+                found.add(role)
+        elif isinstance(op, CreatePolicy):
+            found.update(r for r in op.roles if r != "PUBLIC")
+    return tuple(sorted(found))
 
 
 def _explicit_schema_from_op(op: MigrationOp) -> str | None:
