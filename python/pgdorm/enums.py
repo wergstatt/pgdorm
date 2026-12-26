@@ -1,5 +1,6 @@
 """Shared typed PostgreSQL and ORM enumerations (`pgdorm.enums`)."""
 
+from datetime import date, timedelta
 from enum import StrEnum
 
 
@@ -36,6 +37,14 @@ class DeferMode(StrEnum):
     NOT_DEFERRABLE = "not_deferrable"
     IMMEDIATE = "immediate"
     DEFERRED = "deferred"
+
+    @property
+    def is_deferrable(self) -> bool:
+        return self is not DeferMode.NOT_DEFERRABLE
+
+    @property
+    def is_initially_deferred(self) -> bool:
+        return self is DeferMode.DEFERRED
 
 
 class ExtractField(StrEnum):
@@ -161,6 +170,34 @@ class PartitionStrategy(StrEnum):
 class PgInfinity(StrEnum):
     POSITIVE = "infinity"
     NEGATIVE = "-infinity"
+
+    def __lt__(self, other: object) -> bool:
+        if isinstance(other, PgInfinity):
+            return self is PgInfinity.NEGATIVE and other is PgInfinity.POSITIVE
+        if isinstance(other, (date, timedelta)):
+            return self is PgInfinity.NEGATIVE
+        return NotImplemented
+
+    def __le__(self, other: object) -> bool:
+        if isinstance(other, PgInfinity):
+            return self is PgInfinity.NEGATIVE or other is PgInfinity.POSITIVE
+        if isinstance(other, (date, timedelta)):
+            return self is PgInfinity.NEGATIVE
+        return NotImplemented
+
+    def __gt__(self, other: object) -> bool:
+        if isinstance(other, PgInfinity):
+            return self is PgInfinity.POSITIVE and other is PgInfinity.NEGATIVE
+        if isinstance(other, (date, timedelta)):
+            return self is PgInfinity.POSITIVE
+        return NotImplemented
+
+    def __ge__(self, other: object) -> bool:
+        if isinstance(other, PgInfinity):
+            return self is PgInfinity.POSITIVE or other is PgInfinity.NEGATIVE
+        if isinstance(other, (date, timedelta)):
+            return self is PgInfinity.POSITIVE
+        return NotImplemented
 
 
 class PolicyCmd(StrEnum):
