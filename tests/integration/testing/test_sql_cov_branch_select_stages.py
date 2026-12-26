@@ -1,14 +1,20 @@
 """Live PostgreSQL 19 branch-evaluation semantics for structural SQL AST branch coverage."""
 
+import time
+
 import pgdorm as pgd
-from pgdorm.testing import SqlBranchKind, TestDB, sql_coverage
+from pgdorm.testing import SqlBranchKind, TestDB, create, inspect_coverage, sql_coverage
 from tests.integration.testing._branch_helpers import (
     _guest,
     _hits_by_outcome,
     _single_query,
 )
 from tests.test_support.dorm import (
+    Dormitory,
     Guest,
+    Region,
+    Room,
+    RoomAssignment,
 )
 
 
@@ -321,3 +327,74 @@ async def test_select_order_by_case_under_limit_must_capture_all_sorted_rows(
     q = _single_query(cov)
     assert q.probe_errors == ()
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
+
+
+async def test_nested_correlated_exists_deduplicates_sql_coverage_probes_fast(
+    dorm_db: TestDB,
+) -> None:
+    r_full = await create(dorm_db, Region, code="R-FULL", name="Full Region")
+    d_full = await create(dorm_db, Dormitory, region_id=r_full.region_id, code="D-FULL")
+    rm_full = await create(
+        dorm_db, Room, dormitory_id=d_full.dormitory_id, number="101", out_of_service=False
+    )
+    await create(dorm_db, RoomAssignment, room_id=rm_full.room_id)
+
+    r_no_assign = await create(dorm_db, Region, code="R-EMPTY", name="Unassigned Region")
+    d_no_assign = await create(dorm_db, Dormitory, region_id=r_no_assign.region_id, code="D-EMPTY")
+    await create(
+        dorm_db, Room, dormitory_id=d_no_assign.dormitory_id, number="201", out_of_service=False
+    )
+
+    await create(dorm_db, Region, code="R-BARE", name="Bare Region")
+
+    deep_exists = (
+        pgd.select(Region)
+        .columns(Region.code)
+        .where(
+            pgd.exists(
+                pgd.select(Dormitory).where(
+                    (Dormitory.region_id == Region.region_id)
+                    & pgd.exists(
+                        pgd.select(Room).where(
+                            (Room.dormitory_id == Dormitory.dormitory_id)
+                            & ~Room.out_of_service
+                            & pgd.exists(
+                                pgd.select(RoomAssignment).where(
+                                    RoomAssignment.room_id == Room.room_id
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+            & (Region.code != "R-EXCLUDED")
+        )
+        .order_by(Region.code.asc())
+    )
+
+    cov_info = inspect_coverage(deep_exists)
+    assert cov_info.probe_sql is not None
+    assert len(cov_info.probe_sql) < 10_000
+    assert "_cov_sq0" in cov_info.probe_sql
+
+    t0 = time.monotonic()
+    with sql_coverage() as cov:
+        async with dorm_db.transaction(pgd.TxOptions(local_settings={"jit": "off"})) as tx:
+            rows = await tx.all(deep_exists)
+    elapsed = time.monotonic() - t0
+
+    assert rows == [("R-FULL",)]
+    assert elapsed < 1.0, f"3-level nested EXISTS probe took too long: {elapsed:.3f}s"
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert q.covered_count > 0
+    assert q.total_count >= 6
+    covered_ids = {b.branch_id for b in q.covered_branches}
+    where_clauses = [b for b in q.branches if b.kind is SqlBranchKind.WHERE_CLAUSE]
+    for prefix in ("EXISTS (", "dormitory.region_id", "room.dormitory_id"):
+        outcomes = {
+            b.outcome: (b.branch_id in covered_ids)
+            for b in where_clauses
+            if b.sql_fragment.startswith(prefix)
+        }
+        assert outcomes == {"kept": True, "filtered_out": True}, (prefix, outcomes)

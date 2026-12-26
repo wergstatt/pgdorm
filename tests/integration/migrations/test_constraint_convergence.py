@@ -65,3 +65,36 @@ async def test_live_drift_no_baseline_flag(pg_db: TestDB) -> None:
     report = await pgdm.check_drift(pg_db, schema=schema)
     assert report.has_baseline is False
     assert report.in_sync is True
+
+
+async def test_live_check_constraint_preserves_boolean_equality_precedence(pg_db: TestDB) -> None:
+    schema = "core"
+    init_plan = pgdm.compile_plan(
+        (pgdm.CreateSchema(schema=schema),), schema=schema, title="create_core"
+    )
+    for step in init_plan.steps:
+        await pgdm.execute_step(pg_db, step)
+    await pgdm.sync_schema(pg_db, [Region], title="init_region", schema=schema)
+
+    check_op = pgdm.AddCheck(
+        table=Region,
+        check=pgd.Check((Region.code == "CHILD") == Region.parent_region_id.is_not_null()),
+        name="ck_region_child_parent_biconditional",
+    )
+    check_plan = pgdm.compile_plan((check_op,), schema=schema, title="add_biconditional_check")
+    for step in check_plan.steps:
+        await pgdm.execute_step(pg_db, step)
+
+    root = await pg_db.insert(Region(code="ROOT", name="Root Wing"))
+    child = await pg_db.insert(
+        Region(code="CHILD", name="Child Wing", parent_region_id=root.region_id)
+    )
+    assert child.parent_region_id == root.region_id
+
+    with pytest.raises(pgd.CheckViolationError):
+        await pg_db.insert(
+            Region(code="CHILD2", name="Invalid Child", parent_region_id=root.region_id)
+        )
+
+    with pytest.raises(pgd.CheckViolationError):
+        await pg_db.insert(Region(code="CHILD", name="Orphan Child", parent_region_id=None))

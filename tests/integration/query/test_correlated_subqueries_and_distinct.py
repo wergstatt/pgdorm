@@ -77,3 +77,34 @@ async def test_select_distinct_and_distinct_on(dorm_db: TestDB) -> None:
         .order_by(Guest.first_name.asc(), Guest.peanut_points.desc())
     )
     assert top_per_kind == [("a", 30), ("b", 20)]
+
+
+async def test_distinct_on_date_trunc_at_time_zone_reuses_order_by_bind_params(
+    dorm_db: TestDB,
+) -> None:
+    await dorm_db.insert_many(
+        [
+            SecurityShift(shift_code="D1-EARLY", closed_at=datetime(2026, 6, 1, 8, 0, tzinfo=UTC)),
+            SecurityShift(shift_code="D1-LATE", closed_at=datetime(2026, 6, 1, 20, 0, tzinfo=UTC)),
+            SecurityShift(shift_code="D2-ONLY", closed_at=datetime(2026, 6, 2, 11, 30, tzinfo=UTC)),
+        ]
+    )
+
+    day_bucket = pgd.func(
+        "date_trunc",
+        "day",
+        SecurityShift.closed_at.at_time_zone("UTC"),
+        returns=datetime,
+    )
+    stmt = (
+        pgd.select(SecurityShift)
+        .columns(SecurityShift.shift_code, day_bucket)
+        .distinct(day_bucket)
+        .order_by(day_bucket.desc(), SecurityShift.closed_at.desc())
+    )
+    compiled = pgd.compile(stmt)
+    assert "ORDER BY date_trunc($1, closed_at AT TIME ZONE $2) DESC" in compiled.sql
+    assert compiled.sql.count("$1") == 2
+
+    rows = await dorm_db.all(stmt)
+    assert [code for code, _ in rows] == ["D2-ONLY", "D1-LATE"]

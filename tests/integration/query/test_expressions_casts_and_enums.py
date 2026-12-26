@@ -146,3 +146,36 @@ async def test_ltree_operators_live_execution(pg_db: TestDB) -> None:
     assert desc is True
     assert matched is True
     assert joined == "Top.Science.Physics"
+
+
+async def test_none_operand_sibling_pg_type_in_coalesce_nullif_greatest_least_case(
+    dorm_db: TestDB,
+) -> None:
+    await make_factory(Guest).create_many(
+        dorm_db,
+        [
+            {"first_name": "Ada", "peanut_points": 10, "birth_date": date(2026, 4, 1)},
+            {"first_name": "Grace", "peanut_points": 0, "birth_date": None},
+        ],
+    )
+
+    fallback_day = date(2026, 1, 1)
+    rows = await dorm_db.all(
+        pgd.select(Guest)
+        .columns(
+            Guest.first_name,
+            pgd.coalesce(None, Guest.peanut_points),
+            pgd.coalesce(None, Guest.birth_date, fallback_day),
+            pgd.nullif(Guest.peanut_points, None),
+            pgd.nullif(None, Guest.peanut_points),
+            pgd.greatest(None, Guest.peanut_points, 5),
+            pgd.least(None, Guest.peanut_points, 5),
+            pgd.case((Guest.peanut_points == 0, None), else_=Guest.peanut_points),
+            pgd.case((Guest.peanut_points > 5, Guest.peanut_points), else_=None),
+        )
+        .order_by(Guest.first_name.asc())
+    )
+    assert rows == [
+        ("Ada", 10, date(2026, 4, 1), 10, None, 10, 5, 10, 10),
+        ("Grace", 0, fallback_day, 0, None, 5, 0, None, None),
+    ]
