@@ -228,12 +228,12 @@ impl SqlWriter {
                 } else {
                     " IS NOT NULL"
                 };
-                self.with_parens(!self.ddl_expr_root && 3 < parent_prec, |w| {
+                self.with_parens(3 < parent_prec, |w| {
                     w.write_expr(inner, 4, qualify_tables);
                     w.sql.push_str(suffix);
                 });
             }
-            Expr::Not(inner) => self.with_parens(!self.ddl_expr_root && 2 < parent_prec, |w| {
+            Expr::Not(inner) => self.with_parens(2 < parent_prec, |w| {
                 w.sql.push_str("NOT ");
                 w.with_parens(true, |w| w.write_expr(inner, 0, qualify_tables));
             }),
