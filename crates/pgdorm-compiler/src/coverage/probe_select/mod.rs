@@ -1,5 +1,8 @@
 //! 6-stage `SELECT`, `SetOp`, and `WITH [RECURSIVE]` coverage probe emitters.
 
+mod dedup_subqueries;
+#[cfg(test)]
+mod dedup_tests;
 mod emit_laterals;
 mod emit_plan;
 mod emit_stages;

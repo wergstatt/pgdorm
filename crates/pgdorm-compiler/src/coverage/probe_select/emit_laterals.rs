@@ -1,5 +1,6 @@
 //! Correlated `LEFT JOIN LATERAL` and boolean-array probe SQL emitters.
 
+use super::dedup_subqueries::{dedup_stage_subqueries, DedupSubquery, SubqueryAtom};
 use super::emit_plan::{
     write_false_bool_array, write_stage_body, write_stage_gates_only, write_user_cte, StageEmitMode,
 };
@@ -13,24 +14,59 @@ pub(super) fn write_direct_bools(
     gates: &[ProbeBool],
     mode: StageEmitMode,
 ) {
+    let dedup = dedup_stage_subqueries(probes, &[], gates);
+    let (eff_probes, eff_gates) = match &dedup {
+        Some(d) => (d.probes.as_slice(), d.gates.as_slice()),
+        None => (probes, gates),
+    };
     w.push_str("SELECT ");
-    if probes.is_empty() {
+    if eff_probes.is_empty() {
         w.push_str("ARRAY[]::boolean[]");
     } else {
         w.push_str("ARRAY[");
-        w.write_sep(probes, ", ", |w, (_, pb)| write_probe_bool(w, pb, false));
+        w.write_sep(eff_probes, ", ", |w, (_, pb)| {
+            write_probe_bool(w, pb, false)
+        });
         w.push_str("]");
     }
     if let Some(alias) = mode.col_alias {
         w.push_str(" AS ");
         w.push_str(alias);
     }
-    if !gates.is_empty() {
+    if !eff_gates.is_empty() {
         w.push_str(", ARRAY[");
-        w.write_sep(gates, ", ", |w, pb| write_probe_bool(w, pb, false));
+        w.write_sep(eff_gates, ", ", |w, pb| write_probe_bool(w, pb, false));
         w.push_str("] AS ");
         w.push_str(mode.gate_alias);
     }
+    if let Some(d) = &dedup {
+        write_deduped_subquery_laterals(w, &d.sq_laterals, false, true);
+    }
+}
+
+pub(super) fn write_filter_stage_with_from(
+    w: &mut SqlWriter,
+    items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
+    qualify: bool,
+    dedup_enabled: bool,
+    mode: StageEmitMode,
+    write_from: impl FnOnce(&mut SqlWriter),
+) {
+    let (probes, laterals, gates) = items;
+    let dedup = dedup_enabled
+        .then(|| dedup_stage_subqueries(probes, laterals, gates))
+        .flatten();
+    let eff_items = match &dedup {
+        Some(d) => (d.probes.as_slice(), laterals, d.gates.as_slice()),
+        None => items,
+    };
+    write_filter_array_header(w, eff_items, qualify, mode);
+    write_from(w);
+    if let Some(d) = &dedup {
+        write_deduped_subquery_laterals(w, &d.sq_laterals, qualify, false);
+    }
+    let lat_guards = dedup.as_ref().map(|d| d.lateral_guards.as_slice());
+    write_correlated_laterals(w, laterals, lat_guards, qualify);
 }
 
 pub(super) fn write_filter_array_header(
@@ -87,14 +123,71 @@ pub(super) fn write_filter_array_header(
     }
 }
 
+fn write_subquery_atom(w: &mut SqlWriter, atom: &SubqueryAtom, qualify: bool) {
+    match atom {
+        SubqueryAtom::BoolExpr(e) => {
+            w.push_str("(");
+            w.write_expr(e, 0, qualify);
+            w.push_str(")");
+        }
+        SubqueryAtom::ScalarExpr(e) => w.write_expr(e, 0, qualify),
+        SubqueryAtom::Probe(pb) => {
+            w.push_str("(");
+            write_probe_bool(w, pb, qualify);
+            w.push_str(")");
+        }
+    }
+}
+
+fn write_deduped_subquery_laterals(
+    w: &mut SqlWriter,
+    sq_laterals: &[DedupSubquery],
+    qualify: bool,
+    start_with_from: bool,
+) {
+    for (idx, sq) in sq_laterals.iter().enumerate() {
+        let is_first_from = start_with_from && idx == 0;
+        w.push_str(if is_first_from {
+            "\nFROM LATERAL "
+        } else {
+            "\nLEFT JOIN LATERAL "
+        });
+        w.with_indented_parens(|w| {
+            if sq.guards.is_empty() {
+                w.push_str("SELECT ");
+                write_subquery_atom(w, &sq.atom, qualify);
+                w.push_str(" AS _v");
+            } else {
+                w.push_str("SELECT CASE WHEN ");
+                write_lateral_guards(w, &sq.guards, qualify);
+                w.push_str(" THEN ");
+                write_subquery_atom(w, &sq.atom, qualify);
+                w.push_str(match &sq.atom {
+                    SubqueryAtom::BoolExpr(_) | SubqueryAtom::Probe(_) => " ELSE false END AS _v",
+                    SubqueryAtom::ScalarExpr(_) => " END AS _v",
+                });
+            }
+        });
+        w.push_str(" AS _cov_sq");
+        w.sql.push_str(w.itoa_buf.format(idx));
+        if !is_first_from {
+            w.push_str(" ON TRUE");
+        }
+    }
+}
+
 pub(super) fn write_correlated_laterals(
     w: &mut SqlWriter,
     laterals: &[CorrelatedLateral],
+    guards_override: Option<&[Vec<ProbeBool>]>,
     qualify: bool,
 ) {
     for (idx, lat) in laterals.iter().enumerate() {
+        let guards = guards_override
+            .and_then(|ov| ov.get(idx))
+            .map_or(lat.guards.as_slice(), Vec::as_slice);
         w.push_str("\nLEFT JOIN LATERAL ");
-        if lat.guards.is_empty() {
+        if guards.is_empty() {
             w.with_indented_parens(|w| {
                 write_correlated_lateral_plan(w, &lat.plan, StageEmitMode::LATERAL_TABLE);
             });
@@ -104,7 +197,7 @@ pub(super) fn write_correlated_laterals(
             // (`LEFT JOIN LATERAL (...) ON <guard>` runs the lateral before the join filter).
             w.with_indented_parens(|w| {
                 w.push_str("SELECT CASE WHEN ");
-                write_lateral_guards(w, &lat.guards, qualify);
+                write_lateral_guards(w, guards, qualify);
                 w.push_str(" THEN ");
                 w.with_indented_parens(|w| {
                     write_correlated_lateral_plan(w, &lat.plan, StageEmitMode::LATERAL_SCALAR);

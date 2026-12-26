@@ -58,6 +58,11 @@ pub(crate) fn write_probe_bool(w: &mut SqlWriter, pb: &ProbeBool, qualify: bool)
             slot_name,
             check,
         } => write_array_check(w, elem_type, values, slot_name.as_deref(), *check),
+        ProbeBool::SqRef(idx) => {
+            w.push_str("_cov_sq");
+            w.sql.push_str(w.itoa_buf.format(*idx));
+            w.push_str("._v");
+        }
     }
 }
 

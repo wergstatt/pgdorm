@@ -55,57 +55,13 @@ _cov_p5 AS (
     count(*) FILTER (WHERE ((ub._cov_base IS NULL AND b.booking_id IS NULL AND cte_r._cov_j1 IS NULL) AND u._cov_j2 IS NOT NULL)) > 0,
     count(*) FILTER (WHERE lat._cov_j3 IS NOT NULL) > 0,
     count(*) FILTER (WHERE lat._cov_j3 IS NULL) > 0,
-    count(*) FILTER (WHERE (ub.room_id IN (
-    SELECT room.room_id, room.name
-    FROM dorm.room
-    WHERE room.capacity > $3
-  ) AND EXISTS (
-    SELECT 1
-    FROM dorm.booking
-    WHERE booking.room_id = ub.room_id
-  )) IS TRUE) > 0,
-    count(*) FILTER (WHERE (ub.room_id IN (
-    SELECT room.room_id, room.name
-    FROM dorm.room
-    WHERE room.capacity > $3
-  ) AND EXISTS (
-    SELECT 1
-    FROM dorm.booking
-    WHERE booking.room_id = ub.room_id
-  )) IS NOT TRUE) > 0,
-    count(*) FILTER (WHERE (ub.room_id IN (
-    SELECT room.room_id, room.name
-    FROM dorm.room
-    WHERE room.capacity > $3
-  )) IS TRUE) > 0,
-    count(*) FILTER (WHERE (ub.room_id IN (
-    SELECT room.room_id, room.name
-    FROM dorm.room
-    WHERE room.capacity > $3
-  )) IS FALSE) > 0,
-    count(*) FILTER (WHERE (ub.room_id IN (
-    SELECT room.room_id, room.name
-    FROM dorm.room
-    WHERE room.capacity > $3
-  )) IS NULL) > 0,
-    count(*) FILTER (WHERE CASE WHEN (ub.room_id IN (
-    SELECT room.room_id, room.name
-    FROM dorm.room
-    WHERE room.capacity > $3
-  )) IS NOT FALSE THEN (EXISTS (
-    SELECT 1
-    FROM dorm.booking
-    WHERE booking.room_id = ub.room_id
-  )) IS TRUE ELSE false END) > 0,
-    count(*) FILTER (WHERE CASE WHEN (ub.room_id IN (
-    SELECT room.room_id, room.name
-    FROM dorm.room
-    WHERE room.capacity > $3
-  )) IS NOT FALSE THEN (EXISTS (
-    SELECT 1
-    FROM dorm.booking
-    WHERE booking.room_id = ub.room_id
-  )) IS FALSE ELSE false END) > 0,
+    count(*) FILTER (WHERE (_cov_sq0._v AND _cov_sq1._v) IS TRUE) > 0,
+    count(*) FILTER (WHERE (_cov_sq0._v AND _cov_sq1._v) IS NOT TRUE) > 0,
+    count(*) FILTER (WHERE (_cov_sq0._v) IS TRUE) > 0,
+    count(*) FILTER (WHERE (_cov_sq0._v) IS FALSE) > 0,
+    count(*) FILTER (WHERE (_cov_sq0._v) IS NULL) > 0,
+    count(*) FILTER (WHERE CASE WHEN (_cov_sq0._v) IS NOT FALSE THEN (_cov_sq1._v) IS TRUE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN (_cov_sq0._v) IS NOT FALSE THEN (_cov_sq1._v) IS FALSE ELSE false END) > 0,
     coalesce(bool_or(_cov_lat0._cov_b[1]), false),
     coalesce(bool_or(_cov_lat0._cov_b[2]), false),
     coalesce(bool_or(_cov_lat0._cov_b[3]), false)
@@ -120,11 +76,21 @@ _cov_p5 AS (
     WHERE resident.resident_id > $2
   ) AS _cov_lat) AS lat ON TRUE
   LEFT JOIN LATERAL (
-    SELECT CASE WHEN ((ub.room_id IN (
+    SELECT (ub.room_id IN (
       SELECT room.room_id, room.name
       FROM dorm.room
       WHERE room.capacity > $3
-    )) IS NOT FALSE) THEN (
+    )) AS _v
+  ) AS _cov_sq0 ON TRUE
+  LEFT JOIN LATERAL (
+    SELECT CASE WHEN ((_cov_sq0._v) IS NOT FALSE) THEN (EXISTS (
+      SELECT 1
+      FROM dorm.booking
+      WHERE booking.room_id = ub.room_id
+    )) ELSE false END AS _v
+  ) AS _cov_sq1 ON TRUE
+  LEFT JOIN LATERAL (
+    SELECT CASE WHEN ((_cov_sq0._v) IS NOT FALSE) THEN (
       SELECT ARRAY[
         count(*) FILTER (WHERE (booking.room_id = ub.room_id) IS TRUE) > 0,
         count(*) FILTER (WHERE (booking.room_id = ub.room_id) IS FALSE) > 0,

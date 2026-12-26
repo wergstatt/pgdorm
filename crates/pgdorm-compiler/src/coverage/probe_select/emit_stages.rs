@@ -1,8 +1,7 @@
 //! Stage-specific SQL writers (`FROM`/joins, flat, grouped, window, bounded).
 
 use super::emit_laterals::{
-    write_correlated_lateral_plan, write_correlated_laterals, write_filter_array_header,
-    write_lateral_guards,
+    write_correlated_lateral_plan, write_filter_stage_with_from, write_lateral_guards,
 };
 use super::emit_plan::StageEmitMode;
 use super::strip_locks_in_ast;
@@ -24,12 +23,13 @@ pub(super) fn write_flat_select_stage(
     layout: (bool, bool, &[bool]),
     mode: StageEmitMode,
 ) {
-    let (_, laterals, _) = items;
     let (qualify, wrap_base, wrapped_joins) = layout;
+    let has_from =
+        stmt.unnest_from.is_some() || stmt.from_source.is_some() || !stmt.table.is_empty();
     let prev_schema = w.replace_default_schema(stmt.schema.clone());
-    write_filter_array_header(w, items, qualify, mode);
-    write_from_and_joins(w, stmt, wrap_base, wrapped_joins);
-    write_correlated_laterals(w, laterals, qualify);
+    write_filter_stage_with_from(w, items, qualify, has_from, mode, |w| {
+        write_from_and_joins(w, stmt, wrap_base, wrapped_joins);
+    });
     w.default_schema = prev_schema;
 }
 

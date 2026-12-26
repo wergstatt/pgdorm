@@ -34,7 +34,7 @@ pub(crate) enum ArrayCheckKind {
 }
 
 /// Structured 2-valued boolean probe expression emitted inside `count(*) FILTER (WHERE ...) > 0`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ProbeBool {
     True,
     IsTrue(Expr),
@@ -69,6 +69,8 @@ pub(crate) enum ProbeBool {
         slot_name: Option<String>,
         check: ArrayCheckKind,
     },
+    /// Reference to a per-stage deduplicated subquery lateral (`_cov_sq<k>._v`).
+    SqRef(usize),
 }
 
 impl ProbeBool {

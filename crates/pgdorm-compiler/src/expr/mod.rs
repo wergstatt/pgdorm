@@ -164,7 +164,7 @@ impl SqlWriter {
     }
 
     fn write_column_expr(&mut self, table: Option<&str>, name: &str, qualify_tables: bool) {
-        if let (true, Some(t)) = (qualify_tables, table) {
+        if let Some(t) = table.filter(|t| qualify_tables || t.starts_with("_cov_sq")) {
             let eff = self
                 .table_aliases
                 .iter()

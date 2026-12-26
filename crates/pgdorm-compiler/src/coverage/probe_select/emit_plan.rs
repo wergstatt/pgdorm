@@ -1,8 +1,6 @@
 //! Multi-stage `CTE` probe-plan emitter and stage-body dispatcher.
 
-use super::emit_laterals::{
-    write_correlated_laterals, write_direct_bools, write_filter_array_header,
-};
+use super::emit_laterals::{write_direct_bools, write_filter_stage_with_from};
 use super::emit_stages::{
     write_bounded_stage, write_flat_select_stage, write_grouped_stage, write_window_stage,
 };
@@ -347,15 +345,15 @@ pub(super) fn write_stage_body_impl(
         } => {
             let prev_schema = w.replace_default_schema(schema.clone());
             let picked = pick_stage_probes(probes_override, probes, laterals, gates);
-            write_filter_array_header(w, picked, *qualify, mode);
-            w.push_str("\nFROM ");
-            w.push_str(&qualify_table(schema.as_deref(), table));
-            if let Some(alias) = table_alias {
-                w.push_str(" AS ");
-                w.push_str(&quote_ident(alias));
-            }
-            crate::emit::write_from_tables(w, ", ", extra_tables);
-            write_correlated_laterals(w, picked.1, *qualify);
+            write_filter_stage_with_from(w, picked, *qualify, true, mode, |w| {
+                w.push_str("\nFROM ");
+                w.push_str(&qualify_table(schema.as_deref(), table));
+                if let Some(alias) = table_alias {
+                    w.push_str(" AS ");
+                    w.push_str(&quote_ident(alias));
+                }
+                crate::emit::write_from_tables(w, ", ", extra_tables);
+            });
             w.default_schema = prev_schema;
         }
         ProbeStage::DmlCustomCtes {
@@ -370,9 +368,9 @@ pub(super) fn write_stage_body_impl(
             let prev_schema = w.replace_default_schema(default_schema.clone());
             let prev_aliases = std::mem::replace(&mut w.table_aliases, table_aliases.clone());
             let picked = pick_stage_probes(probes_override, probes, laterals, gates);
-            write_filter_array_header(w, picked, *qualify, mode);
-            crate::coverage::probe_dml::write_custom_from(w, from_sql);
-            write_correlated_laterals(w, picked.1, *qualify);
+            write_filter_stage_with_from(w, picked, *qualify, true, mode, |w| {
+                crate::coverage::probe_dml::write_custom_from(w, from_sql);
+            });
             w.table_aliases = prev_aliases;
             w.default_schema = prev_schema;
         }
