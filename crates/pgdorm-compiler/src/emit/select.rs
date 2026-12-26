@@ -48,17 +48,25 @@ fn write_select_item<'a>(
     }
 }
 
+pub(super) struct ProjectionCaches<'a> {
+    pub(super) select: Vec<(&'a Expr, String)>,
+    pub(super) distinct_on: Vec<(&'a Expr, String)>,
+}
+
 pub(super) fn write_select_projection<'a>(
     w: &mut SqlWriter,
     items: &'a [SelectItem],
     qualify: bool,
     exists_one: bool,
     record_exprs: bool,
-) -> Vec<(&'a Expr, String)> {
-    let mut cache = Vec::new();
+) -> ProjectionCaches<'a> {
+    let mut caches = ProjectionCaches {
+        select: Vec::new(),
+        distinct_on: Vec::new(),
+    };
     if exists_one {
         w.push_str("SELECT 1");
-        return cache;
+        return caches;
     }
     let (distinct_on, proj_items) = match items.split_first() {
         Some((SelectItem::Distinct(on), rest)) => (Some(on.as_slice()), rest),
@@ -69,7 +77,14 @@ pub(super) fn write_select_projection<'a>(
         w.push_str(" DISTINCT");
         if !on.is_empty() {
             w.push_str(" ON (");
-            w.write_sep(on, ", ", |w, e| w.write_expr(e, 0, qualify));
+            for (i, e) in on.iter().enumerate() {
+                if i > 0 {
+                    w.push_str(", ");
+                }
+                let start = w.sql.len();
+                w.write_expr(e, 0, qualify);
+                caches.distinct_on.push((e, w.sql[start..].to_owned()));
+            }
             w.push_str(")");
         }
     }
@@ -78,9 +93,9 @@ pub(super) fn write_select_projection<'a>(
         if i > 0 {
             w.push_str(", ");
         }
-        write_select_item(w, item, qualify, &mut cache, record_exprs);
+        write_select_item(w, item, qualify, &mut caches.select, record_exprs);
     }
-    cache
+    caches
 }
 
 fn write_group_expr(w: &mut SqlWriter, expr: &Expr, qualify: bool, cache: &[(&Expr, String)]) {

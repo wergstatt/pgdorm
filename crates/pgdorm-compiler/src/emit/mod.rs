@@ -2,7 +2,7 @@
 
 use pgdorm_ir::{PgType, Value};
 
-use crate::ast::{RowLockWait, SelectStmt};
+use crate::ast::{Expr, RowLockWait, SelectStmt};
 use crate::ddl::{qualify_table, quote_ident};
 use crate::writer::{compute_shape_hash, CompiledQuery, OrderQualify, SqlWriter};
 
@@ -10,6 +10,8 @@ mod dml;
 pub(crate) mod insert;
 mod json_server;
 mod select;
+#[cfg(test)]
+mod select_tests;
 pub use dml::{
     compile_delete, compile_explain, compile_explain_opts, compile_lock_table, compile_merge,
     compile_truncate, compile_update, TableLockMode,
@@ -43,7 +45,7 @@ pub(crate) fn write_select_body(
         || stmt.unnest_from.is_some()
         || stmt.from_source.is_some();
     w.with_group_by_expr_cache(&stmt.group_by, |w| {
-        let select_cache = write_select_projection(
+        let caches = write_select_projection(
             w,
             &stmt.items,
             qualify,
@@ -80,7 +82,7 @@ pub(crate) fn write_select_body(
             w.write_expr(filter, 0, qualify);
         }
 
-        write_group_by_clause(w, &stmt.group_by, qualify, &select_cache);
+        write_group_by_clause(w, &stmt.group_by, qualify, &caches.select);
 
         if let Some(having) = &stmt.having {
             w.push_str("\nHAVING ");
@@ -88,7 +90,7 @@ pub(crate) fn write_select_body(
         }
 
         if include_tail {
-            write_select_tail(w, stmt, qualify);
+            write_select_tail(w, stmt, qualify, &caches.distinct_on);
         }
     });
 }
@@ -105,7 +107,12 @@ pub(crate) fn write_limit_offset(w: &mut SqlWriter, stmt: &SelectStmt) {
     }
 }
 
-pub(super) fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: bool) {
+pub(super) fn write_select_tail(
+    w: &mut SqlWriter,
+    stmt: &SelectStmt,
+    qualify: bool,
+    distinct_on_cache: &[(&Expr, String)],
+) {
     if !stmt.order_by.is_empty() {
         w.push_str("\nORDER BY ");
         let q = if qualify {
@@ -113,7 +120,7 @@ pub(super) fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: b
         } else {
             OrderQualify::None
         };
-        w.write_order_by(&stmt.order_by, q);
+        w.write_order_by_cached(&stmt.order_by, q, distinct_on_cache);
     }
 
     write_limit_offset(w, stmt);

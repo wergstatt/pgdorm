@@ -348,10 +348,18 @@ fn write_bounded_select_inner(
 
     w.with_group_by_expr_cache(&stmt.group_by, |w| {
         w.push_str("SELECT");
+        let mut distinct_on_cache = Vec::new();
         if let Some(on) = distinct_on {
             if !on.is_empty() {
                 w.push_str(" DISTINCT ON (");
-                w.write_sep(on, ", ", |w, e| w.write_expr(e, 0, qualify));
+                for (i, e) in on.iter().enumerate() {
+                    if i > 0 {
+                        w.push_str(", ");
+                    }
+                    let start = w.sql.len();
+                    w.write_expr(e, 0, qualify);
+                    distinct_on_cache.push((e, w.sql[start..].to_owned()));
+                }
                 w.push_str(")");
             } else if has_bounds {
                 w.push_str(" DISTINCT");
@@ -382,7 +390,7 @@ fn write_bounded_select_inner(
             } else {
                 crate::writer::OrderQualify::None
             };
-            w.write_order_by(&stmt.order_by, q);
+            w.write_order_by_cached(&stmt.order_by, q, &distinct_on_cache);
         }
         write_limit_offset(w, stmt);
     });

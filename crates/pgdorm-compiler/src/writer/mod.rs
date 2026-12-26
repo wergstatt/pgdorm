@@ -287,11 +287,20 @@ impl SqlWriter {
     }
 
     pub(crate) fn write_order_by(&mut self, items: &[OrderBy], qualify: OrderQualify) {
-        self.write_order_by_inner(items, qualify, false);
+        self.write_order_by_inner(items, qualify, false, &[]);
+    }
+
+    pub(crate) fn write_order_by_cached(
+        &mut self,
+        items: &[OrderBy],
+        qualify: OrderQualify,
+        cache: &[(&Expr, String)],
+    ) {
+        self.write_order_by_inner(items, qualify, false, cache);
     }
 
     pub(crate) fn write_window_order_by(&mut self, items: &[OrderBy], qualify: OrderQualify) {
-        self.write_order_by_inner(items, qualify, true);
+        self.write_order_by_inner(items, qualify, true, &[]);
     }
 
     fn write_order_by_inner(
@@ -299,6 +308,7 @@ impl SqlWriter {
         items: &[OrderBy],
         qualify: OrderQualify,
         prefer_expr: bool,
+        cache: &[(&Expr, String)],
     ) {
         self.write_sep(items, ", ", |w, ob| {
             if let Some(expr) = ob
@@ -306,7 +316,11 @@ impl SqlWriter {
                 .as_ref()
                 .filter(|_| prefer_expr || ob.column.is_empty())
             {
-                w.write_expr(expr, 0, !matches!(qualify, OrderQualify::None));
+                if let Some((_, rendered)) = cache.iter().find(|(se, _)| se.peel() == expr.peel()) {
+                    w.sql.push_str(rendered);
+                } else {
+                    w.write_expr(expr, 0, !matches!(qualify, OrderQualify::None));
+                }
             } else {
                 match qualify {
                     OrderQualify::None => {}
