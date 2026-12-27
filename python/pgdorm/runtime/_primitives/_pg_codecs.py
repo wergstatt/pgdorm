@@ -254,6 +254,20 @@ def _psy_wrappers() -> tuple[
     return (Int2, Int4, Int8, Oid, Float4, Json, Jsonb)
 
 
+_I16_MIN, _I16_MAX = -(1 << 15), (1 << 15) - 1
+_I32_MIN, _I32_MAX = -(1 << 31), (1 << 31) - 1
+_I64_MIN, _I64_MAX = -(1 << 63), (1 << 63) - 1
+_U16_MAX = (1 << 16) - 1
+_U32_MAX = (1 << 32) - 1
+_U64_MAX = (1 << 64) - 1
+
+
+def _check_int_range(n: int, lo: int, hi: int, label: str) -> int:
+    if n < lo or n > hi:
+        raise OverflowError(f"{label} value {n} out of range [{lo}, {hi}]")
+    return n
+
+
 def _reject_bool_int(val: object, type_name: str) -> int:
     if isinstance(val, bool):
         raise TypeError(f"Expected {type_name}, got boolean {val!r}")
@@ -262,6 +276,21 @@ def _reject_bool_int(val: object, type_name: str) -> int:
     if not isinstance(val, int):
         raise TypeError(f"Expected {type_name}, got {type(val).__name__}")
     return val
+
+
+def _norm_int2(val: object) -> object:
+    n = val if type(val) is int else _reject_bool_int(val, "int2")
+    return _psy_wrappers()[0](_check_int_range(n, _I16_MIN, _I16_MAX, "int2"))
+
+
+def _norm_int4(val: object) -> object:
+    n = val if type(val) is int else _reject_bool_int(val, "int4")
+    return _psy_wrappers()[1](_check_int_range(n, _I32_MIN, _I32_MAX, "int4"))
+
+
+def _norm_int8(val: object) -> object:
+    n = val if type(val) is int else _reject_bool_int(val, "int8")
+    return _psy_wrappers()[2](_check_int_range(n, _I64_MIN, _I64_MAX, "int8"))
 
 
 def _norm_bool(val: object) -> bool:
@@ -393,7 +422,7 @@ def _norm_inet(val: object, *, is_cidr: bool) -> object:
 
 def _norm_pg_lsn(val: object) -> _PgLsn:
     if isinstance(val, int) and not isinstance(val, bool):
-        return _PgLsn(val)
+        return _PgLsn(_check_int_range(val, 0, _U64_MAX, "pg_lsn"))
     if isinstance(val, str) and "/" in val:
         hi_s, lo_s = val.split("/", 1)
         try:
@@ -410,7 +439,9 @@ def _norm_tid(val: object) -> _PgTid:
         raise TypeError("Expected 2-tuple (block, offset) for tid")
     if len(val) != 2:
         raise ValueError("tid tuple must have 2 elements")
-    return _PgTid(_reject_bool_int(val[0], "tid block"), _reject_bool_int(val[1], "tid offset"))
+    blk = _check_int_range(_reject_bool_int(val[0], "tid block"), 0, _U32_MAX, "tid block")
+    off = _check_int_range(_reject_bool_int(val[1], "tid offset"), 0, _U16_MAX, "tid offset")
+    return _PgTid(blk, off)
 
 
 def _norm_point(val: object) -> Point:
@@ -533,9 +564,9 @@ def _norm_unknown(val: object) -> object:
 
 _SCALAR_NORMALIZERS: dict[int, Callable[[object], object]] = {
     oids.OID_BOOL: _norm_bool,
-    oids.OID_INT2: lambda v: _psy_wrappers()[0](_reject_bool_int(v, "int2")),
-    oids.OID_INT4: lambda v: _psy_wrappers()[1](_reject_bool_int(v, "int4")),
-    oids.OID_INT8: lambda v: _psy_wrappers()[2](_reject_bool_int(v, "int8")),
+    oids.OID_INT2: _norm_int2,
+    oids.OID_INT4: _norm_int4,
+    oids.OID_INT8: _norm_int8,
     oids.OID_OID: _norm_u32,
     oids.OID_XID: _norm_xid,
     oids.OID_XID8: lambda v: _norm_u64(v, is_oid8=False),
@@ -606,24 +637,12 @@ def _copy_norm_float8(val: object) -> object:
     return val if type(val) is float else _norm_float8(val)
 
 
-def _copy_norm_int2(val: object) -> object:
-    return _psy_wrappers()[0](val if type(val) is int else _reject_bool_int(val, "int2"))
-
-
-def _copy_norm_int4(val: object) -> object:
-    return _psy_wrappers()[1](val if type(val) is int else _reject_bool_int(val, "int4"))
-
-
-def _copy_norm_int8(val: object) -> object:
-    return _psy_wrappers()[2](val if type(val) is int else _reject_bool_int(val, "int8"))
-
-
 _COPY_FAST_NORMS: dict[int, Callable[[object], object]] = {
     oids.OID_BOOL: _copy_norm_bool,
     oids.OID_FLOAT8: _copy_norm_float8,
-    oids.OID_INT2: _copy_norm_int2,
-    oids.OID_INT4: _copy_norm_int4,
-    oids.OID_INT8: _copy_norm_int8,
+    oids.OID_INT2: _norm_int2,
+    oids.OID_INT4: _norm_int4,
+    oids.OID_INT8: _norm_int8,
     **dict.fromkeys(_TEXT_OIDS, _copy_norm_text),
 }
 

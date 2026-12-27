@@ -1,5 +1,6 @@
 """PostgreSQL runtime wire structs, Diagnostic error extractor, and DSN redactor."""
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -177,16 +178,25 @@ def parse_command_tag_rows(tag: str) -> int:
     return 0
 
 
+_KV_PASSWORD_RE = re.compile(r"(?i)(^|\s)(password\s*=\s*)(?:'(?:\\.|[^'])*'|\S+)")
+_QUERY_PASSWORD_RE = re.compile(r"(?i)(^|&)(password=)[^&]*")
+
+
 def redact_dsn(dsn: str) -> str:
-    """Return a display-safe DSN with any password replaced by '***'."""
+    """Return a display-safe DSN with any password replaced by '***' (URI or libpq conninfo)."""
     try:
         parsed = urlparse(dsn)
     except ValueError:
         return "<invalid-dsn>"
-    if "@" not in parsed.netloc:
+    if not parsed.scheme:
+        return _KV_PASSWORD_RE.sub(r"\1\2***", dsn)
+    netloc = parsed.netloc
+    if "@" in netloc:
+        userinfo, hostpart = netloc.rsplit("@", 1)
+        if ":" in userinfo:
+            user = userinfo.split(":", 1)[0]
+            netloc = f"{user}:***@{hostpart}"
+    query = _QUERY_PASSWORD_RE.sub(r"\1\2***", parsed.query) if parsed.query else parsed.query
+    if netloc == parsed.netloc and query == parsed.query:
         return dsn
-    userinfo, hostpart = parsed.netloc.rsplit("@", 1)
-    if ":" not in userinfo:
-        return dsn
-    user = userinfo.split(":", 1)[0]
-    return urlunparse(parsed._replace(netloc=f"{user}:***@{hostpart}"))
+    return urlunparse(parsed._replace(netloc=netloc, query=query))

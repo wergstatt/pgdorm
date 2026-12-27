@@ -308,6 +308,20 @@ def test_dsn_redaction_and_conninfo_validation() -> None:
     assert wt.redact_dsn("postgresql://localhost/db") == "postgresql://localhost/db"
     assert wt.redact_dsn("postgresql://alice@localhost/db") == "postgresql://alice@localhost/db"
     assert "***" in wt.redact_dsn("postgresql://alice:secret@localhost/db")
+    assert wt.redact_dsn("postgresql://alice@localhost/db?password=topsecret&sslmode=require") == (
+        "postgresql://alice@localhost/db?password=***&sslmode=require"
+    )
+    assert (
+        wt.redact_dsn("host=localhost port=5432 user=alice password=mysecret dbname=app")
+        == "host=localhost port=5432 user=alice password=*** dbname=app"
+    )
+    assert (
+        wt.redact_dsn("host=localhost password='my \\'quoted\\' secret' dbname=app")
+        == "host=localhost password=*** dbname=app"
+    )
+    assert wt.redact_dsn("host=localhost user=alice dbname=app") == (
+        "host=localhost user=alice dbname=app"
+    )
 
     ci, cb = dc.build_connect_conninfo(
         "postgresql://u:p@localhost:5432/db?channel_binding=require",

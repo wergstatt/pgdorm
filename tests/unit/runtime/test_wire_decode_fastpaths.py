@@ -168,8 +168,16 @@ def test_pg_codecs_normalization_validation_and_copy_fastpaths() -> None:
 
     # Exhaustive validation errors across scalar, compound, and array normalizers
     bad_cases: list[tuple[object, int, type[Exception]]] = [
+        (True, oids.OID_INT2, TypeError),
+        (-32769, oids.OID_INT2, OverflowError),
+        (32768, oids.OID_INT2, OverflowError),
         (True, oids.OID_INT4, TypeError),
         ("x", oids.OID_INT4, TypeError),
+        (-(1 << 31) - 1, oids.OID_INT4, OverflowError),
+        (1 << 31, oids.OID_INT4, OverflowError),
+        (True, oids.OID_INT8, TypeError),
+        (-(1 << 63) - 1, oids.OID_INT8, OverflowError),
+        (1 << 63, oids.OID_INT8, OverflowError),
         (1, oids.OID_BOOL, TypeError),
         (123, oids.OID_TEXT, TypeError),
         ("not-bytes", oids.OID_BYTEA, TypeError),
@@ -201,8 +209,14 @@ def test_pg_codecs_normalization_validation_and_copy_fastpaths() -> None:
         ("ZZ/1", oids.OID_PG_LSN, ValueError),
         ("FFFFFFFFF/0", oids.OID_PG_LSN, ValueError),
         (True, oids.OID_PG_LSN, ValueError),
+        (-1, oids.OID_PG_LSN, OverflowError),
+        (1 << 64, oids.OID_PG_LSN, OverflowError),
         ([1, 2], oids.OID_TID, TypeError),
         ((1,), oids.OID_TID, ValueError),
+        ((-1, 0), oids.OID_TID, OverflowError),
+        ((1 << 32, 0), oids.OID_TID, OverflowError),
+        ((0, -1), oids.OID_TID, OverflowError),
+        ((0, 1 << 16), oids.OID_TID, OverflowError),
         ("bad", oids.OID_POINT, TypeError),
         (123, oids.OID_POINT, TypeError),
         ("bad", oids.OID_BOX, TypeError),
@@ -344,10 +358,17 @@ def test_pg_dumpers_and_loaders_text_and_binary_roundtrip() -> None:
     assert tx.get_dumper(arr_2d, b_fmt).dump(arr_2d) is not None
     empty_2d = pc._ARRAY_WRAPPERS[oids.OID_INT4_ARRAY]([[]])
     assert tx.get_dumper(empty_2d, b_fmt).dump(empty_2d) == struct.pack("!iiI", 0, 0, oids.OID_INT4)
+    assert pd_mod._array_dims_and_leaves([[[]], [[]]]) == ([], [])
     with pytest.raises(ValueError, match="Ragged"):
         pd_mod._array_dims_and_leaves([[1, 2], [3]])
     with pytest.raises(TypeError, match="Ragged"):
         pd_mod._array_dims_and_leaves([[1, 2], 3])
+    with pytest.raises(ValueError, match="Ragged"):
+        pd_mod._array_dims_and_leaves([[], [1, 2]])
+    with pytest.raises(TypeError, match="Ragged"):
+        pd_mod._array_dims_and_leaves([[], 1])
+    with pytest.raises(ValueError, match="Ragged"):
+        pd_mod._array_dims_and_leaves([[[]], [[1]]])
 
     # Loaders: date/time ISO formatters, tsvector npos==0, text loaders, range text, record bin
     assert pl.format_pg_date_days_iso(pl._PG_DATE_POS_INF) == "infinity"

@@ -275,115 +275,116 @@ def _reg_record_bin_loader(adapters: object) -> None:
     adapters.register_loader(oids.OID_RECORD, _RecordBinLoader)
 
 
-def _reg_range_bin_loader(adapters: object, r_oid: int, subtype_oid: int) -> None:
+def _reg_range_bin_loaders(adapters: object) -> None:
     from psycopg import pq  # noqa: PLC0415 — lazy driver import
     from psycopg.adapt import AdaptersMap, RecursiveLoader  # noqa: PLC0415
 
     assert isinstance(adapters, AdaptersMap)
     bin_fmt = pq.Format.BINARY
+    for r_oid, subtype_oid in oids.RANGE_TO_SUBTYPE_OID.items():
 
-    class _RangeBinLoader(RecursiveLoader):
-        format = bin_fmt
+        class _RangeBinLoader(RecursiveLoader):
+            format = bin_fmt
 
-        def load(self, data: Buffer) -> Range[object]:
-            mv = memoryview(data)
-            flags = mv[0]
-            if flags & 0x01:
+            def load(self, data: Buffer, _sub_oid: int = subtype_oid) -> Range[object]:
+                mv = memoryview(data)
+                flags = mv[0]
+                if flags & 0x01:
+                    mv.release()
+                    return Range(empty=True, lower_inc=False, upper_inc=False)
+                pos = 1
+                sub_loader = self._tx.get_loader(_sub_oid, bin_fmt)
+                lower: object = None
+                upper: object = None
+                if not (flags & 0x08):
+                    (llen,) = _I32.unpack_from(mv, pos)
+                    pos += 4
+                    lower = sub_loader.load(mv[pos : pos + llen])
+                    pos += llen
+                if not (flags & 0x10):
+                    (ulen,) = _I32.unpack_from(mv, pos)
+                    pos += 4
+                    upper = sub_loader.load(mv[pos : pos + ulen])
                 mv.release()
-                return Range(empty=True, lower_inc=False, upper_inc=False)
-            pos = 1
-            sub_loader = self._tx.get_loader(subtype_oid, bin_fmt)
-            lower: object = None
-            upper: object = None
-            if not (flags & 0x08):
-                (llen,) = _I32.unpack_from(mv, pos)
-                pos += 4
-                lower = sub_loader.load(mv[pos : pos + llen])
-                pos += llen
-            if not (flags & 0x10):
-                (ulen,) = _I32.unpack_from(mv, pos)
-                pos += 4
-                upper = sub_loader.load(mv[pos : pos + ulen])
-            mv.release()
-            return Range(
-                lower=lower,
-                upper=upper,
-                lower_inc=bool(flags & 0x02),
-                upper_inc=bool(flags & 0x04),
-            )
+                return Range(
+                    lower=lower,
+                    upper=upper,
+                    lower_inc=bool(flags & 0x02),
+                    upper_inc=bool(flags & 0x04),
+                )
 
-    adapters.register_loader(r_oid, _RangeBinLoader)
+        adapters.register_loader(r_oid, _RangeBinLoader)
 
 
 def _decode_multirange_text(text: str, sub_oid: int) -> list[Range[object]]:
     return [decode_pg_range_text(part, sub_oid) for part in _MULTIRANGE_ELEM_RE.findall(text)]
 
 
-def _reg_multirange_bin_loader(adapters: object, mr_oid: int, range_oid: int) -> None:
+def _reg_multirange_bin_loaders(adapters: object) -> None:
     from psycopg import pq  # noqa: PLC0415 — lazy driver import
     from psycopg.adapt import AdaptersMap, RecursiveLoader  # noqa: PLC0415
 
     assert isinstance(adapters, AdaptersMap)
     bin_fmt = pq.Format.BINARY
+    for mr_oid, range_oid in oids.MULTIRANGE_TO_RANGE_OID.items():
 
-    class _MultirangeBinLoader(RecursiveLoader):
-        format = bin_fmt
+        class _MultirangeBinLoader(RecursiveLoader):
+            format = bin_fmt
 
-        def load(self, data: Buffer) -> list[object]:
-            mv = memoryview(data)
-            (count,) = _U32.unpack_from(mv, 0)
-            pos = 4
-            r_loader = self._tx.get_loader(range_oid, bin_fmt)
-            out: list[object] = []
-            for _ in range(count):
-                (rlen,) = _I32.unpack_from(mv, pos)
-                pos += 4
-                out.append(r_loader.load(mv[pos : pos + rlen]))
-                pos += rlen
-            mv.release()
-            return out
+            def load(self, data: Buffer, _r_oid: int = range_oid) -> list[object]:
+                mv = memoryview(data)
+                (count,) = _U32.unpack_from(mv, 0)
+                pos = 4
+                r_loader = self._tx.get_loader(_r_oid, bin_fmt)
+                out: list[object] = []
+                for _ in range(count):
+                    (rlen,) = _I32.unpack_from(mv, pos)
+                    pos += 4
+                    out.append(r_loader.load(mv[pos : pos + rlen]))
+                    pos += rlen
+                mv.release()
+                return out
 
-    adapters.register_loader(mr_oid, _MultirangeBinLoader)
+        adapters.register_loader(mr_oid, _MultirangeBinLoader)
 
 
-def _reg_fn_loader(
-    adapters: object, oid: int, *, binary: bool, fn: Callable[[Buffer], object]
+def _reg_fn_loaders(
+    adapters: object,
+    entries: tuple[tuple[int, bool, Callable[[Buffer], object]], ...],
 ) -> None:
     from psycopg import pq  # noqa: PLC0415 — lazy driver import
     from psycopg.adapt import AdaptersMap, Loader  # noqa: PLC0415
 
     assert isinstance(adapters, AdaptersMap)
+    for oid, binary, fn in entries:
 
-    class _FnLoader(Loader):
-        format = pq.Format.BINARY if binary else pq.Format.TEXT
+        class _FnLoader(Loader):
+            format = pq.Format.BINARY if binary else pq.Format.TEXT
 
-        def load(self, data: Buffer) -> object:
-            return fn(data)
+            def load(self, data: Buffer, _fn: Callable[[Buffer], object] = fn) -> object:
+                return _fn(data)
 
-    adapters.register_loader(oid, _FnLoader)
+        adapters.register_loader(oid, _FnLoader)
 
 
 def register_pgdorm_loaders(adapters: object) -> None:
     """Register thin PG 18/19 Loader overrides on a psycopg AdaptersMap."""
-    bin_loaders: tuple[tuple[int, Callable[[Buffer], object]], ...] = (
-        (oids.OID_DATE, decode_pg_date_bin),
-        (oids.OID_TIME, decode_pg_time_bin),
-        (oids.OID_TIMESTAMP, lambda d: decode_pg_timestamp_bin(d, utc=False)),
-        (oids.OID_TIMESTAMPTZ, lambda d: decode_pg_timestamp_bin(d, utc=True)),
-        (oids.OID_INTERVAL, decode_pg_interval_bin),
-        (oids.OID_POINT, _decode_point_bin),
-        (oids.OID_BOX, _decode_box_bin),
-        (oids.OID_TID, _decode_tid_bin),
-        (oids.OID_PG_LSN, _decode_pg_lsn_bin),
-        (oids.OID_XID, _decode_u32_bin),
-        (oids.OID_XID8, _decode_xid8_bin),
-        (oids.OID_MACADDR, _decode_macaddr_bin),
-        (oids.OID_MACADDR8, _decode_macaddr_bin),
-        (oids.OID_TSVECTOR, decode_pg_tsvector_bin),
+    bin_entries: tuple[tuple[int, bool, Callable[[Buffer], object]], ...] = (
+        (oids.OID_DATE, True, decode_pg_date_bin),
+        (oids.OID_TIME, True, decode_pg_time_bin),
+        (oids.OID_TIMESTAMP, True, lambda d: decode_pg_timestamp_bin(d, utc=False)),
+        (oids.OID_TIMESTAMPTZ, True, lambda d: decode_pg_timestamp_bin(d, utc=True)),
+        (oids.OID_INTERVAL, True, decode_pg_interval_bin),
+        (oids.OID_POINT, True, _decode_point_bin),
+        (oids.OID_BOX, True, _decode_box_bin),
+        (oids.OID_TID, True, _decode_tid_bin),
+        (oids.OID_PG_LSN, True, _decode_pg_lsn_bin),
+        (oids.OID_XID, True, _decode_u32_bin),
+        (oids.OID_XID8, True, _decode_xid8_bin),
+        (oids.OID_MACADDR, True, _decode_macaddr_bin),
+        (oids.OID_MACADDR8, True, _decode_macaddr_bin),
+        (oids.OID_TSVECTOR, True, decode_pg_tsvector_bin),
     )
-    for oid, fn in bin_loaders:
-        _reg_fn_loader(adapters, oid, binary=True, fn=fn)
-
     text_loaders: tuple[tuple[int, Callable[[str], object]], ...] = (
         (oids.OID_DATE, _decode_date_text),
         (oids.OID_TIME, _decode_time_text),
@@ -392,24 +393,28 @@ def register_pgdorm_loaders(adapters: object) -> None:
         (oids.OID_XID, int),
         *((raw_oid, lambda s: s) for raw_oid in _RAW_TEXT_OIDS),
     )
-    for oid, tfn in text_loaders:
-        _reg_fn_loader(adapters, oid, binary=False, fn=lambda d, f=tfn: f(bytes(d).decode("utf-8")))
-
+    text_entries: tuple[tuple[int, bool, Callable[[Buffer], object]], ...] = (
+        *((oid, False, lambda d, f=tfn: f(bytes(d).decode("utf-8"))) for oid, tfn in text_loaders),
+        *(
+            (
+                r_oid,
+                False,
+                lambda d, so=sub_oid: decode_pg_range_text(bytes(d).decode("utf-8"), so),
+            )
+            for r_oid, sub_oid in oids.RANGE_TO_SUBTYPE_OID.items()
+        ),
+        *(
+            (
+                mr_oid,
+                False,
+                lambda d, so=oids.RANGE_TO_SUBTYPE_OID[r_oid]: _decode_multirange_text(
+                    bytes(d).decode("utf-8"), so
+                ),
+            )
+            for mr_oid, r_oid in oids.MULTIRANGE_TO_RANGE_OID.items()
+        ),
+    )
+    _reg_fn_loaders(adapters, (*bin_entries, *text_entries))
     _reg_record_bin_loader(adapters)
-    for r_oid, sub_oid in oids.RANGE_TO_SUBTYPE_OID.items():
-        _reg_range_bin_loader(adapters, r_oid, sub_oid)
-        _reg_fn_loader(
-            adapters,
-            r_oid,
-            binary=False,
-            fn=lambda d, so=sub_oid: decode_pg_range_text(bytes(d).decode("utf-8"), so),
-        )
-    for mr_oid, r_oid in oids.MULTIRANGE_TO_RANGE_OID.items():
-        _reg_multirange_bin_loader(adapters, mr_oid, r_oid)
-        sub_oid = oids.RANGE_TO_SUBTYPE_OID[r_oid]
-        _reg_fn_loader(
-            adapters,
-            mr_oid,
-            binary=False,
-            fn=lambda d, so=sub_oid: _decode_multirange_text(bytes(d).decode("utf-8"), so),
-        )
+    _reg_range_bin_loaders(adapters)
+    _reg_multirange_bin_loaders(adapters)
