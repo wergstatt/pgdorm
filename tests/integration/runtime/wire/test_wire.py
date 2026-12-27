@@ -173,12 +173,11 @@ async def test_typed_postgres_error_subclasses(dorm_db: TestDB) -> None:
     assert_matches(nn_exc.value, sqlstate="23502", table_name="region", column_name="code")
 
 
+@pytest.mark.pool_mode("direct")
 async def test_temp_table_rollback_recreation_on_single_connection(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    if pg_info.pgbouncer:
-        pytest.skip("ON COMMIT DELETE ROWS requires direct/session pooling")
     async with await _connect_pool(pg_info, pg_db) as pool:
         # Tx 1 creates pg_temp.stage_transfers and rolls back: must NOT mark conn initialized!
         async def _abort_stage_tx() -> None:

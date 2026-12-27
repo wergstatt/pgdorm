@@ -33,6 +33,7 @@ from tests.test_support.dorm import (
     Species,
     SpeciesType,
 )
+from tests.test_support.fixtures import direct_db_dsn
 
 pytestmark = pytest.mark.integration
 
@@ -81,18 +82,15 @@ async def test_reset_tables_populated_and_empty_branches(pg_db: TestDB) -> None:
     assert cleared_populated == cleared_empty
 
 
-@pytest.mark.pool_mode("direct")
 async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     pg_info: PgContainerInfo,
     tmp_path: Path,
 ) -> None:
-    if pg_info.pgbouncer:
-        pytest.skip("make_db_fixtures lifecycle test requires direct local container")
-
+    direct_dsn = direct_db_dsn(pg_info)
     testing_mod = importlib.import_module("pgdorm.testing")
 
     # 1. Exercise make_db_fixtures() closures in-process + schema-fallback + container starter.
-    fixtures = testing_mod.make_db_fixtures(pgd.Registry(Region), dsn=pg_info.dsn)
+    fixtures = testing_mod.make_db_fixtures(pgd.Registry(Region), dsn=direct_dsn)
 
     def _fixture_fn(fixture: Any) -> Any:
         return fixture._fixture_function
@@ -117,9 +115,9 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
             )()
             self.node = type("_Node", (), {})()
 
-    dsn_gen = pg_dsn_fn(_FakeFactory(), _FakeReq(cli_dsn=pg_info.dsn))
+    dsn_gen = pg_dsn_fn(_FakeFactory(), _FakeReq(cli_dsn=direct_dsn))
     active_dsn = next(dsn_gen)
-    assert active_dsn == pg_info.dsn
+    assert active_dsn == direct_dsn
     try:
 
         def _enter_tpl() -> tuple[Iterator[object], object]:
@@ -149,7 +147,7 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
 
     # Also verify fallback branch (can_create_db=False) and _start_postgres_container lifecycle.
     fallback_spec = testing_mod._TemplateSpec(
-        dsn=pg_info.dsn,
+        dsn=direct_dsn,
         tables=(Region,),
         setup=None,
         pool_mode=pgd.enums.PoolMode.DIRECT,
@@ -168,7 +166,7 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     await testing_mod._drop_template_spec(fallback_spec)
 
     started_url, stop_started = await asyncio.to_thread(
-        testing_mod._start_postgres_container, testing_mod.PG18_IMAGE, None
+        testing_mod._start_postgres_container, testing_mod.PG19_IMAGE, None
     )
     try:
         assert started_url.startswith("postgresql://")
@@ -204,7 +202,7 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     baseline_json = tmp_path / "baseline.json"
     env = {
         **dict(os.environ),
-        "PYTHONPATH": f"{Path.cwd()}:{Path.cwd() / 'examples'}",
+        "PYTHONPATH": f"{Path.cwd() / 'python'}:{Path.cwd()}:{Path.cwd() / 'examples'}",
     }
 
     def _run_pytest(
@@ -233,7 +231,7 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     res_base = await asyncio.to_thread(
         _run_pytest,
         [
-            f"--pgdorm-dsn={pg_info.dsn}",
+            f"--pgdorm-dsn={direct_dsn}",
             "--pgdorm-sql-cov",
             f"--pgdorm-sql-cov-report=json:{baseline_json}",
         ],
@@ -247,7 +245,7 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     res_same = await asyncio.to_thread(
         _run_pytest,
         [
-            f"--pgdorm-dsn={pg_info.dsn}",
+            f"--pgdorm-dsn={direct_dsn}",
             f"--pgdorm-sql-cov-baseline={baseline_json}",
             "--pgdorm-sql-cov-fail-on-regression",
         ],
@@ -259,13 +257,13 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     marker_file = tmp_path / "kept_dsn.txt"
     res_keep = await asyncio.to_thread(
         _run_pytest,
-        [f"--pgdorm-dsn={pg_info.dsn}", "--pgdorm-keep-db-on-failure"],
+        [f"--pgdorm-dsn={direct_dsn}", "--pgdorm-keep-db-on-failure"],
         {"FAIL_KEEP_DB": "1", "KEEP_MARKER_FILE": str(marker_file)},
     )
     assert res_keep.returncode == 1
     kept_dsn = marker_file.read_text(encoding="utf-8").strip()
     kept_db_name = kept_dsn.rsplit("/", 1)[-1]
-    async with await pgd.Pool.connect(pg_info.dsn, max_size=1) as admin:
+    async with await pgd.Pool.connect(direct_dsn, max_size=1) as admin:
         try:
             async with await pgd.Pool.connect(kept_dsn, max_size=1) as kept_pool:
                 rows = await kept_pool.all(pgd.select(Region))

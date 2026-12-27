@@ -218,7 +218,7 @@ async def test_execute_ddl_error_attaches_sql_and_unsupported_server_attrs(
 
 
 @pytest.mark.integration
-async def test_rust_trace_recorder_multi_pool_and_lazy_trace_import(
+async def test_trace_recorder_multi_pool_and_lazy_trace_import(
     dorm_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:

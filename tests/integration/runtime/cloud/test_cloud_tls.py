@@ -5,6 +5,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import pytest
 from testcontainers.core.container import DockerContainer
@@ -171,6 +172,7 @@ def _b64(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
+@pytest.mark.requires_docker
 @pytest.mark.pool_mode("direct")
 async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
     tmp_path: Path,
@@ -399,9 +401,6 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
 
 @pytest.mark.pool_mode("direct")
 async def test_connect_timeout_and_multihost_failover(pg_info: PgContainerInfo) -> None:
-    if pg_info.is_external:
-        pytest.skip("Uses raw host/port failover against local TCP stall socket")
-
     stalled: list[asyncio.StreamWriter] = []
 
     async def stall_handler(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -421,12 +420,28 @@ async def test_connect_timeout_and_multihost_failover(pg_info: PgContainerInfo) 
             )
         assert time.monotonic() - t0 < 5.0
 
-        # Multi-host DSN fails over cleanly from stalled host #1 to healthy host #2
-        failover_dsn = (
-            f"postgresql://{pg_info.user}:{pg_info.password}"
-            f"@127.0.0.1:{stall_port},{pg_info.host}:{pg_info.port}/{pg_info.database}"
-            "?connect_timeout=1"
-        )
+        # Multi-host DSN fails over cleanly from stalled host #1 to healthy host #2 (works for both
+        # local clusters and external `--dsn` targets).
+        if pg_info.is_external:
+            parsed = urlsplit(pg_info.dsn)
+            target_host = parsed.hostname or pg_info.host
+            target_port = parsed.port or pg_info.port or 5432
+            target_db = parsed.path.lstrip("/") or pg_info.database
+            creds = parsed.netloc.rsplit("@", 1)[0] if "@" in parsed.netloc else ""
+            auth_prefix = f"{creds}@" if creds else ""
+            q_pairs = [(k, v) for k, v in parse_qsl(parsed.query) if k != "connect_timeout"]
+            q_pairs.append(("connect_timeout", "1"))
+            query_str = urlencode(q_pairs)
+            failover_dsn = (
+                f"postgresql://{auth_prefix}127.0.0.1:{stall_port},"
+                f"{target_host}:{target_port}/{target_db}?{query_str}"
+            )
+        else:
+            failover_dsn = (
+                f"postgresql://{pg_info.user}:{pg_info.password}"
+                f"@127.0.0.1:{stall_port},{pg_info.host}:{pg_info.port}/{pg_info.database}"
+                "?connect_timeout=1"
+            )
         async with await pgd.Pool.connect(
             failover_dsn, max_size=1, pool_mode=pg_info.pool_mode
         ) as pool:

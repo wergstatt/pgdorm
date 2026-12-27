@@ -22,11 +22,11 @@ from tests.test_support.dorm import (
 from tests.test_support.factories import seed_full_dorm
 
 
+@pytest.mark.pool_mode("direct")
 async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
     pg_db: TestDB, pg_info: PgContainerInfo, pg_snapshot: Any
 ) -> None:
-    if pg_info.pgbouncer:
-        pytest.skip("ON COMMIT DELETE ROWS requires direct/session pooling")
+    _ = pg_info
     await pg_db.create_all(Region, Dormitory)
 
     merge_stmt = (

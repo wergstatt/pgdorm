@@ -12,7 +12,6 @@ from tests.integration.testing._isolation_helpers import (
     _guest,
     _pool_mode_cases,
     _query_by_tag,
-    _skip_direct_under_pgbouncer,
 )
 from tests.test_support.dorm import (
     Dormitory,
@@ -28,11 +27,9 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=19")]
 @pytest.mark.parametrize(("pool_mode", "prepared_statements"), _pool_mode_cases())
 async def test_stream_early_break_and_exception_mid_stream_hygiene(
     dorm_db: TestDB,
-    pg_info: PgContainerInfo,
     pool_mode: pgd.enums.PoolMode,
     prepared_statements: bool,
 ) -> None:
-    _skip_direct_under_pgbouncer(pg_info, pool_mode)
     await dorm_db.insert_many([_guest(f"stream-{i}@savanna.org", points=10 + i) for i in range(5)])
 
     pool = await pgd.Pool.connect(

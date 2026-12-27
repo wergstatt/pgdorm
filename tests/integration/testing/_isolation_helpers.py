@@ -7,7 +7,7 @@ import pytest
 
 import pgdorm as pgd
 from pgdorm import typing as pgt
-from pgdorm.testing import PgContainerInfo, SqlCoverageReport
+from pgdorm.testing import SqlCoverageReport
 from tests.test_support.dorm import Dormitory, Guest, Species
 
 
@@ -43,7 +43,12 @@ def _dorm(code: str, name: str, *, country: str = "DE") -> Dormitory:
 
 def _pool_mode_cases() -> list[Any]:
     return [
-        pytest.param(pgd.enums.PoolMode.DIRECT, True, id="direct-prep"),
+        pytest.param(
+            pgd.enums.PoolMode.DIRECT,
+            True,
+            id="direct-prep",
+            marks=pytest.mark.pool_mode("direct"),
+        ),
         pytest.param(pgd.enums.PoolMode.TRANSACTION, True, id="tx-prep"),
         pytest.param(pgd.enums.PoolMode.TRANSACTION, False, id="tx-unnamed"),
     ]
@@ -55,8 +60,3 @@ def _query_by_tag(report: SqlCoverageReport, tag: str) -> Any:
         f"Expected query tagged {tag!r} in report; got {[q.op_tag for q in report.queries]}"
     )
     return matches[0]
-
-
-def _skip_direct_under_pgbouncer(pg_info: PgContainerInfo, pool_mode: pgd.enums.PoolMode) -> None:
-    if pg_info.pgbouncer and pool_mode is pgd.enums.PoolMode.DIRECT:
-        pytest.skip("direct PoolMode requires direct PostgreSQL (not PgBouncer)")

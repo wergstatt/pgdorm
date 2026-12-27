@@ -16,11 +16,9 @@ from tests.test_support.dorm import (
 )
 
 
+@pytest.mark.requires_docker
 @pytest.mark.pool_mode("direct")
-async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo) -> None:
-    if pg_info.is_external:
-        pytest.skip("Spins up a local PgBouncer (MAX_PREPARED_STATEMENTS=0) stack")
-
+async def test_pgbouncer_zero_prepared_statements_proxy() -> None:
     network = Network()
     network.create()
     pg_box = postgres_container().with_network(network).with_network_aliases("pg0")
@@ -219,10 +217,7 @@ async def test_cloud_conformance_smoke(
         plan_lookup.assert_uses_index(email_uq)
 
 
-def test_postgres_container_defaults_and_overrides(pg_info: PgContainerInfo) -> None:
-    if pg_info.is_external:
-        pytest.skip("Constructs local Docker testcontainers configurations")
-
+def test_postgres_container_defaults_and_overrides() -> None:
     default_ctr = postgres_container()
     assert default_ctr.image == PG18_IMAGE
     assert default_ctr.username == "postgres"

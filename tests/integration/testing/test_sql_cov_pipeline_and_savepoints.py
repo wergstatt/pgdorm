@@ -9,13 +9,12 @@ import pgdorm as pgd
 import pgdorm.migrate as pgdm
 from pgdorm import typing as pgt
 from pgdorm.runtime import TxOptions
-from pgdorm.testing import PgContainerInfo, TestDB, sql_coverage
+from pgdorm.testing import TestDB, sql_coverage
 from tests.integration.testing._isolation_helpers import (
     _dorm,
     _guest,
     _pool_mode_cases,
     _query_by_tag,
-    _skip_direct_under_pgbouncer,
 )
 from tests.test_support.dorm import (
     Dormitory,
@@ -31,11 +30,9 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=19")]
 @pytest.mark.parametrize(("pool_mode", "prepared_statements"), _pool_mode_cases())
 async def test_pipeline_partial_failure_error_fidelity_and_state_invariance(
     dorm_db: TestDB,
-    pg_info: PgContainerInfo,
     pool_mode: pgd.enums.PoolMode,
     prepared_statements: bool,
 ) -> None:
-    _skip_direct_under_pgbouncer(pg_info, pool_mode)
     await dorm_db.insert(_guest("dup-target@savanna.org", points=50))
     pool = await pgd.Pool.connect(
         dorm_db.dsn,
@@ -361,11 +358,9 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
 @pytest.mark.parametrize(("pool_mode", "prepared_statements"), _pool_mode_cases())
 async def test_read_pool_read_only_safety_and_dml_rejection(
     dorm_db: TestDB,
-    pg_info: PgContainerInfo,
     pool_mode: pgd.enums.PoolMode,
     prepared_statements: bool,
 ) -> None:
-    _skip_direct_under_pgbouncer(pg_info, pool_mode)
     reg = await dorm_db.insert(Region(code="RO-REG", name="ReadOnly Region"))
     dorm = await dorm_db.insert(_dorm("RO-DORM", "ReadOnly Dorm"))
     await dorm_db.insert(

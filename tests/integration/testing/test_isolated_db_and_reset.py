@@ -34,7 +34,7 @@ from tests.test_support.dorm import (
     Species,
     SpeciesType,
 )
-from tests.test_support.fixtures import get_test_db_name, worker_db_dsn
+from tests.test_support.fixtures import direct_db_dsn, get_test_db_name
 from tests.test_support.onboarding import run_external_sql_tx
 from tests.test_support.pg_catalog import PgDatabase
 
@@ -48,9 +48,7 @@ def _dsn_with_credentials(dsn: str, user: str, password: str) -> str:
 
 
 async def test_template_database_clones_and_reset_tables_1rtt(pg_info: PgContainerInfo) -> None:
-    if pg_info.pgbouncer:
-        pytest.skip("TemplateDatabase database-clone test requires direct PostgreSQL connection")
-
+    direct_dsn = direct_db_dsn(pg_info)
     setup_calls = 0
 
     async def _setup(pool: pgd.Pool) -> None:
@@ -58,7 +56,7 @@ async def test_template_database_clones_and_reset_tables_1rtt(pg_info: PgContain
         setup_calls += 1
         await pool.create_all(Region, SpeciesType, LoyaltyTierType, Guest, GuestReviewArchive)
 
-    async with TemplateDatabase(pg_info.dsn, setup=_setup) as tpl:
+    async with TemplateDatabase(direct_dsn, setup=_setup) as tpl:
         assert tpl.name is not None
         assert setup_calls == 1
 
@@ -102,11 +100,9 @@ async def test_template_database_clones_and_reset_tables_1rtt(pg_info: PgContain
 
 
 async def test_isolated_db_and_teardown_connection_leak_warning(pg_info: PgContainerInfo) -> None:
-    if pg_info.pgbouncer:
-        pytest.skip("isolated_db test requires direct local container")
-
+    direct_dsn = direct_db_dsn(pg_info)
     tables = (Region, Dormitory, SpeciesType, LoyaltyTierType, Guest)
-    async with isolated_db(pg_info.dsn, tables=tables) as db:
+    async with isolated_db(direct_dsn, tables=tables) as db:
         eu = await db.insert(Region(code="EU", name="Europe"))
         await db.insert(Region(code="PT", name="Portugal", parent_region_id=eu.region_id))
         await db.insert(
@@ -129,7 +125,7 @@ async def test_isolated_db_and_teardown_connection_leak_warning(pg_info: PgConta
     async def _exit_with_leaked_tx() -> None:
         dangling_tx_cm = None
         try:
-            async with isolated_db(pg_info.dsn, tables=(Region,)) as db:
+            async with isolated_db(direct_dsn, tables=(Region,)) as db:
                 dangling_tx_cm = db.transaction()
                 tx = await dangling_tx_cm.__aenter__()
                 await tx.insert(Region(code="AF", name="Africa"))
@@ -143,26 +139,24 @@ async def test_isolated_db_and_teardown_connection_leak_warning(pg_info: PgConta
         await _exit_with_leaked_tx()
 
     # Empty reset_tables returns [] cleanly.
-    async with isolated_db(pg_info.dsn, tables=(SpeciesType,)) as db:
+    async with isolated_db(direct_dsn, tables=(SpeciesType,)) as db:
         assert await reset_tables(db, SpeciesType) == []
 
 
 async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_cov(
     pg_info: PgContainerInfo,
 ) -> None:
-    if pg_info.pgbouncer:
-        pytest.skip("isolated_db cleanup test requires direct local container")
-
+    direct_dsn = direct_db_dsn(pg_info)
     testing_mod = importlib.import_module("pgdorm.testing")
 
-    async with await pgd.Pool.connect(pg_info.dsn, max_size=2) as admin:
+    async with await pgd.Pool.connect(direct_dsn, max_size=2) as admin:
         before_dbs = {
             row[0]
             for row in await admin.all(pgd.select(PgDatabase).columns(PgDatabase.datname))
             if str(row[0]).startswith("pgdorm_iso_")
         }
         with pytest.raises(ValueError, match="max_size"):
-            async with isolated_db(pg_info.dsn, max_size=-1):
+            async with isolated_db(direct_dsn, max_size=-1):
                 pass  # pragma: no cover
         after_dbs = {
             row[0]
@@ -175,7 +169,7 @@ async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_c
         bad_schema = "t_connect_fail_cleanup"
         bad_cfg = testing_mod._IsolationConfig(max_size=-1)
         with pytest.raises(ValueError, match="max_size"):
-            async with testing_mod._open_isolated_schema(admin, pg_info.dsn, bad_schema, bad_cfg):
+            async with testing_mod._open_isolated_schema(admin, direct_dsn, bad_schema, bad_cfg):
                 pass  # pragma: no cover
         remaining = await admin.all(
             pgd.select(PgNamespace).where(PgNamespace.nspname == bad_schema)
@@ -192,7 +186,7 @@ async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_c
         LoyaltyTierType,
         Guest,
     )
-    async with isolated_db(pg_info.dsn, tables=cov_tables) as db:
+    async with isolated_db(direct_dsn, tables=cov_tables) as db:
         eu = await db.insert(Region(code="EU", name="Europe"))
         pt = await db.insert(Region(code="PT", name="Portugal", parent_region_id=eu.region_id))
         dorm = await db.insert(
@@ -247,9 +241,7 @@ async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_c
 async def test_template_setup_error_keep_on_failure_and_strict_leaks(
     pg_info: PgContainerInfo,
 ) -> None:
-    if pg_info.pgbouncer:
-        pytest.skip("TemplateDatabase lifecycle test requires direct local container")
-
+    direct_dsn = direct_db_dsn(pg_info)
     failed_tpl_name: str | None = None
 
     async def _boom(_pool: pgd.Pool) -> None:
@@ -257,8 +249,8 @@ async def test_template_setup_error_keep_on_failure_and_strict_leaks(
         failed_tpl_name = tpl_fail.name
         raise ValueError("setup boom")
 
-    async with await pgd.Pool.connect(pg_info.dsn, max_size=2) as admin:
-        tpl_fail = TemplateDatabase(pg_info.dsn, setup=_boom)
+    async with await pgd.Pool.connect(direct_dsn, max_size=2) as admin:
+        tpl_fail = TemplateDatabase(direct_dsn, setup=_boom)
         with pytest.raises(ValueError, match="setup boom"):
             async with tpl_fail:
                 pass  # pragma: no cover
@@ -277,7 +269,7 @@ async def test_template_setup_error_keep_on_failure_and_strict_leaks(
         async def _fail_with_keep() -> None:
             nonlocal kept_db_name
             async with isolated_db(
-                pg_info.dsn,
+                direct_dsn,
                 tables=(Region,),
                 keep_on_failure=True,
                 check_leaks=False,
@@ -299,7 +291,7 @@ async def test_template_setup_error_keep_on_failure_and_strict_leaks(
                 await admin.drop_database(kept_db_name, if_exists=True, force=True)
 
     # strict_leaks=True raises RuntimeError when a connection remains checked out at teardown.
-    async with TemplateDatabase(pg_info.dsn, tables=(Region,)) as tpl:
+    async with TemplateDatabase(direct_dsn, tables=(Region,)) as tpl:
 
         async def _exit_with_strict_leak() -> None:
             dangling_tx_cm = None
@@ -322,9 +314,6 @@ async def test_restricted_role_schema_fallback_and_create_db_error(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    if pg_info.pgbouncer:
-        pytest.skip("Role privilege fallback test requires direct local container")
-
     suffix = uuid4().hex[:8]
     nocreatedb_role = f"pgdorm_nocreatedb_{suffix}"
     readonly_role = f"pgdorm_readonly_{suffix}"
@@ -343,7 +332,7 @@ async def test_restricted_role_schema_fallback_and_create_db_error(
         ),
     )
     try:
-        base_dsn = worker_db_dsn(pg_info, db_name)
+        base_dsn = direct_db_dsn(pg_info, db_name)
         nocreatedb_dsn = _dsn_with_credentials(base_dsn, nocreatedb_role, role_pw)
         readonly_dsn = _dsn_with_credentials(base_dsn, readonly_role, role_pw)
 
