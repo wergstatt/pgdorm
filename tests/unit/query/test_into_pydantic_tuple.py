@@ -136,3 +136,28 @@ def test_into_validation_alias_choices_and_camel_by_name_compilation() -> None:
     srv_sql = pgd.compile(pgd.select(Guest).into(_ValAliasGuest)).wrap_server_json(single=False).sql
     assert "'gid'" in srv_sql
     assert "'label'" in srv_sql
+
+    # CTE.into() and FuncSelect.into() match AliasChoices candidates & preserve column_defs types
+    c_guest = pgd.cte("c_guest", pgd.select(Guest).columns(Guest.guest_id, Guest.first_name))
+    cte_sql = pgd.compile(pgd.select(c_guest).into(_ValAliasGuest)).sql
+    assert "SELECT guest_id, first_name\nFROM c_guest" in cte_sql
+
+    class _FuncOrdDto(BaseModel):
+        item_id: int = Field(validation_alias=AliasChoices("missing_id", "val"))
+        pos: int = Field(validation_alias=AliasChoices("rank_pos", "ord"))
+
+    f_sel = pgd.select_from_func(
+        pgd.func("generate_series", pgd.lit(1), pgd.lit(3)),
+        alias="gs",
+        columns=[("val", int)],
+        with_ordinality=True,
+    ).into(_FuncOrdDto)
+    assert dict(pgd.cte("cf", f_sel)._projected_cols) == {"val": "int8", "ord": "int8"}
+    f_sql = pgd.compile(f_sel).sql
+    assert "SELECT gs.val, gs.ord\nFROM generate_series($1, $2) WITH ORDINALITY AS gs(val, ord)" in (
+        f_sql
+    )
+    with pytest.raises(pgd.QueryBuildError, match="non-negative integer"):
+        pgd.select(Guest).offset(-1)
+    with pytest.raises(pgd.QueryBuildError, match=r"select\(\) expects"):
+        pgd.select(object())  # ty: ignore[invalid-argument-type]

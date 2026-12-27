@@ -459,8 +459,12 @@ def resolve_select_into(
         )
     field_specs = extract_row_model_field_specs(model_cls)
     if not bindings and isinstance(root, (Cte, WriteCte, RecursiveCte, CteRef)) and not includes:
-        cte_cols = tuple(root.col(fs.primary_key) for fs in field_specs)
-        col_map: dict[str, ColBase | None] = dict.fromkeys(fs.primary_key for fs in field_specs)
+        keys = tuple(
+            resolve_model_field_key(fs, root._projected_cols) or fs.primary_key
+            for fs in field_specs
+        )
+        cte_cols = tuple(root.col(k) for k in keys)
+        col_map: dict[str, ColBase | None] = dict.fromkeys(keys)
         return wrap_flat_into_target(model_cls, col_map), cte_cols, ()
     primary_opt = bindings[0] if bindings else None
     has_nested = any(

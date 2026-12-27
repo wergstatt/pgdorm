@@ -80,7 +80,8 @@ from pgdorm.query._clauses import (
     GroupByItem,
     NestedIncludeSlot,
     RowLock,
-    extract_row_model_fields,
+    extract_row_model_field_specs,
+    resolve_model_field_key,
     validate_into_model_cls,
     validate_non_negative_bigint,
     validate_reason,
@@ -433,16 +434,26 @@ class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP04
     def into[M](self, model_cls: type[M]) -> Select[M]:
         if isinstance(self.source, FuncSource) and not self.explicit_columns:
             cls = validate_into_model_cls(model_cls)
-            fields = extract_row_model_fields(cls)
+            field_specs = extract_row_model_field_specs(cls)
             alias = self.source.alias_name
+            def_types = dict(self.source.column_defs)
+            if self.source.with_ordinality:
+                def_types.setdefault("ord", "int8")
+            keys = tuple(
+                resolve_model_field_key(fs, def_types) or fs.primary_key for fs in field_specs
+            )
             cols = tuple(
-                NamedExpr(ColNode(table=alias, name=fn, pg_type="text"), name=fn, pg_type="text")
-                for fn, _ in fields
+                NamedExpr(
+                    ColNode(table=alias, name=k, pg_type=def_types.get(k, "text")),
+                    name=k,
+                    pg_type=def_types.get(k, "text"),
+                )
+                for k in keys
             )
             return retype_replace(
                 self,
                 explicit_columns=cols,
-                into_target=wrap_flat_into_target(cls, dict.fromkeys(fn for fn, _ in fields)),
+                into_target=wrap_flat_into_target(cls, dict.fromkeys(keys)),
             )
         target, proj_cols, inc_slots = resolve_select_into(
             model_cls,
