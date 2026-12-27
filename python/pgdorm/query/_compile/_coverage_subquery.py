@@ -25,6 +25,13 @@ from pgdorm.query._compile._coverage_nullability import (
     compute_join_nullified_tables,
 )
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
+from pgdorm.query._compile._sql_fmt import (
+    Sql,
+    SqlJoin,
+    format_exists_probe,
+    format_probe_array_cte,
+    render_sql_template,
+)
 from pgdorm.query._compile._writer import SqlWriter
 
 
@@ -82,13 +89,14 @@ def is_correlated_select(sel: Select[object]) -> bool:
 
 
 def _wrap_gated_part(part: ProbeCtePart, outer_from: str, outer_guard: str) -> ProbeCtePart:
-    falses = ", ".join("false" for _ in part.branch_indices)
-    gated_sql = (
-        f"  SELECT CASE\n"  # noqa: S608
-        f"    WHEN EXISTS (SELECT 1 FROM {outer_from} WHERE {outer_guard})\n"
-        f"    THEN (\n{part.sql}\n    )\n"
-        f"    ELSE ARRAY[{falses}]\n"
-        f"  END AS b"
+    falses = ["false" for _ in part.branch_indices]
+    exists_sql = format_exists_probe(outer_from, outer_guard)
+    gated_sql = render_sql_template(
+        t"  SELECT CASE\n"
+        t"    WHEN {Sql(exists_sql)}\n"
+        t"    THEN (\n{Sql(part.sql)}\n    )\n"
+        t"    ELSE ARRAY[{SqlJoin(falses)}]\n"
+        t"  END AS b"
     )
     return ProbeCtePart(name=part.name, sql=gated_sql, branch_indices=part.branch_indices)
 
@@ -120,24 +128,23 @@ def _emit_bounded_corr_proj(
     off_clause = (
         f"\n        OFFSET {sub_stmt.offset_val}" if sub_stmt.offset_val is not None else ""
     )
-    inner_sel = ", ".join(f"({it.bool_sql}) AS _b{i}" for i, it in enumerate(proj_items))
-    mid_aggs = ", ".join(
+    inner_sel = [f"({it.bool_sql}) AS _b{i}" for i, it in enumerate(proj_items)]
+    mid_aggs = [
         f"coalesce(bool_or(_cov_lim._b{i}), false) AS _b{i}" for i in range(len(proj_items))
+    ]
+    outer_aggs = [f"coalesce(bool_or(_cov_lat._b{i}), false)" for i in range(len(proj_items))]
+    from_sql = render_sql_template(
+        t"{Sql(outer_from)}\n"
+        t"  CROSS JOIN LATERAL (\n"
+        t"    SELECT {SqlJoin(mid_aggs)}\n"
+        t"    FROM (\n"
+        t"      SELECT {SqlJoin(inner_sel)}\n"
+        t"      FROM {Sql(inner_from)}{Sql(w_clause)}{Sql(ob_clause)}"
+        t"{Sql(lim_clause)}{Sql(off_clause)}\n"
+        t"    ) AS _cov_lim\n"
+        t"  ) AS _cov_lat"
     )
-    outer_aggs = ", ".join(
-        f"coalesce(bool_or(_cov_lat._b{i}), false)" for i in range(len(proj_items))
-    )
-    sql = (
-        f"  SELECT ARRAY[{outer_aggs}] AS b\n"  # noqa: S608
-        f"  FROM {outer_from}\n"
-        f"  CROSS JOIN LATERAL (\n"
-        f"    SELECT {mid_aggs}\n"
-        f"    FROM (\n"
-        f"      SELECT {inner_sel}\n"
-        f"      FROM {inner_from}{w_clause}{ob_clause}{lim_clause}{off_clause}\n"
-        f"    ) AS _cov_lim\n"
-        f"  ) AS _cov_lat"
-    )
+    sql = format_probe_array_cte(outer_aggs, from_sql=from_sql, multiline=False)
     parts.append(
         ProbeCtePart(
             name=f"_cov_p{len(parts)}",
@@ -156,19 +163,17 @@ def _emit_lateral_agg_part(
 ) -> None:
     if not items:
         return
-    inner_aggs = ",\n      ".join(
-        f"coalesce(bool_or({it.bool_sql}), false) AS _b{i}" for i, it in enumerate(items)
-    )
-    outer_aggs = ", ".join(f"coalesce(bool_or(_cov_lat._b{i}), false)" for i in range(len(items)))
+    inner_aggs = [f"coalesce(bool_or({it.bool_sql}), false) AS _b{i}" for i, it in enumerate(items)]
+    outer_aggs = [f"coalesce(bool_or(_cov_lat._b{i}), false)" for i in range(len(items))]
     lat_where = f"\n    WHERE ({outer_guard}) IS TRUE" if outer_guard else ""
-    sql = (
-        f"  SELECT ARRAY[{outer_aggs}] AS b\n"  # noqa: S608
-        f"  FROM {outer_from}\n"
-        f"  CROSS JOIN LATERAL (\n"
-        f"    SELECT\n      {inner_aggs}\n"
-        f"    FROM {inner_from}{lat_where}\n"
-        f"  ) AS _cov_lat"
+    from_sql = render_sql_template(
+        t"{Sql(outer_from)}\n"
+        t"  CROSS JOIN LATERAL (\n"
+        t"    SELECT\n      {SqlJoin(inner_aggs, ',\n      ')}\n"
+        t"    FROM {Sql(inner_from)}{Sql(lat_where)}\n"
+        t"  ) AS _cov_lat"
     )
+    sql = format_probe_array_cte(outer_aggs, from_sql=from_sql, multiline=False)
     parts.append(
         ProbeCtePart(
             name=f"_cov_p{len(parts)}", sql=sql, branch_indices=[it.branch_index for it in items]

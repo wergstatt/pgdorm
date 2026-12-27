@@ -47,8 +47,16 @@ from pgdorm.query._compile._coverage_joins import (
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
-from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._ddl_validate import quote_ident, quote_sql_str
 from pgdorm.query._compile._row_extract import apply_col_decorator, bind_cell, extract_row_dict
+from pgdorm.query._compile._sql_fmt import (
+    Sql,
+    SqlJoin,
+    SqlLit,
+    format_exists_probe,
+    format_unnest_with_ordinality,
+    render_sql_template,
+)
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
@@ -177,9 +185,11 @@ def _values_source_cte_sql(
                 cells.append(f"{bind_cell(writer, table, col, val)}::{raw_t}")
         cells.append(str(ord_idx))
         row_tuples.append("(" + ", ".join(cells) + ")")
-    u_defs = ", ".join([*(quote_ident(c) for c in col_names), "_cov_ord"])
-    vals_sql = ",\n    ".join(row_tuples)
-    return f"  SELECT *\n  FROM (VALUES\n    {vals_sql}\n  ) AS u({u_defs})"  # noqa: S608
+    u_defs = [*(quote_ident(c) for c in col_names), "_cov_ord"]
+    return render_sql_template(
+        t"  SELECT *\n  FROM (VALUES\n    {SqlJoin(row_tuples, ',\n    ')}\n"
+        t"  ) AS u({SqlJoin(u_defs)})"
+    )
 
 
 def _insert_source_cte_sql(
@@ -191,10 +201,12 @@ def _insert_source_cte_sql(
     if isinstance(stmt, InsertFromSelect) and stmt.from_select_query is not None:
         sub_sql = render_subq(writer, stmt.from_select_query, False)
         col_names = stmt.from_select_cols
-        cols_def = ", ".join(quote_ident(c) for c in col_names)
+        cols_def = [quote_ident(c) for c in col_names]
         return (
-            f"  SELECT _ifs.*, row_number() OVER () AS _cov_ord\n"  # noqa: S608
-            f"  FROM ({indent_sql(sub_sql)}) AS _ifs({cols_def})",
+            render_sql_template(
+                t"  SELECT _ifs.*, row_number() OVER () AS _cov_ord\n"
+                t"  FROM ({Sql(indent_sql(sub_sql))}) AS _ifs({SqlJoin(cols_def)})"
+            ),
             col_names,
         )
     rows = (
@@ -226,12 +238,11 @@ def _insert_source_cte_sql(
         arr_t = f"{str(col.pg_type).removeprefix('custom:')}[]"
         ph = writer.bind_value([apply_col_decorator(col, d.get(n)) for d in extracted], arr_t)
         arr_phs.append(f"{ph}::{arr_t}")
-    u_cols = ", ".join(f"u.{quote_ident(c)}" for c in col_names)
-    u_defs = ", ".join([*(quote_ident(c) for c in col_names), "_cov_ord"])
-    sql = (
-        f"  SELECT {u_cols}, u._cov_ord\n"  # noqa: S608
-        f"  FROM unnest({', '.join(arr_phs)}) WITH ORDINALITY AS u({u_defs})"
+    u_cols = [f"u.{quote_ident(c)}" for c in col_names]
+    unnest_sql = format_unnest_with_ordinality(
+        arr_phs, col_names, alias="u", ordinality_col="_cov_ord"
     )
+    sql = render_sql_template(t"  SELECT {SqlJoin(u_cols)}, u._cov_ord\n  FROM {Sql(unnest_sql)}")
     return sql, col_names
 
 
@@ -291,16 +302,16 @@ def _rewrite_excluded_to_s(node: ExprNode) -> ExprNode:
 
 
 def _catalog_nnd_expr(t_ref: str, cset: tuple[str, ...]) -> str:
-    reg_lit = "'" + t_ref.replace("'", "''") + "'::regclass"
-    col_lits = ", ".join("'" + c.replace("'", "''") + "'" for c in cset)
-    return (
-        f"EXISTS (SELECT 1 FROM pg_catalog.pg_index _ci "  # noqa: S608
-        f"WHERE _ci.indrelid = {reg_lit} AND _ci.indisunique AND _ci.indnullsnotdistinct "
-        f"AND ARRAY(SELECT _ca.attname::text "
-        f"FROM unnest(_ci.indkey[0:_ci.indnkeyatts - 1]) WITH ORDINALITY AS _k(_attnum, _ord) "
-        f"JOIN pg_catalog.pg_attribute _ca "
-        f"ON _ca.attrelid = _ci.indrelid AND _ca.attnum = _k._attnum "
-        f"ORDER BY _k._ord) = ARRAY[{col_lits}]::text[])"
+    col_lits = [quote_sql_str(c) for c in cset]
+    return render_sql_template(
+        t"EXISTS (SELECT 1 FROM pg_catalog.pg_index _ci "
+        t"WHERE _ci.indrelid = {SqlLit(t_ref)}::regclass "
+        t"AND _ci.indisunique AND _ci.indnullsnotdistinct "
+        t"AND ARRAY(SELECT _ca.attname::text "
+        t"FROM unnest(_ci.indkey[0:_ci.indnkeyatts - 1]) WITH ORDINALITY AS _k(_attnum, _ord) "
+        t"JOIN pg_catalog.pg_attribute _ca "
+        t"ON _ca.attrelid = _ci.indrelid AND _ca.attnum = _k._attnum "
+        t"ORDER BY _k._ord) = ARRAY[{SqlJoin(col_lits)}]::text[])"
     )
 
 
@@ -324,16 +335,16 @@ def _build_conflict_checks(
             f"_t{idx}.{quote_ident(c)} IS NOT DISTINCT FROM s.{quote_ident(c)}" for c in cset
         )
         if nnd:
-            exist_exprs.append(f"EXISTS (SELECT 1 FROM {t_ref} AS _t{idx} WHERE {nnd_join})")  # noqa: S608
+            exist_exprs.append(format_exists_probe(f"{t_ref} AS _t{idx}", nnd_join))
             dup_exprs.append(f"({rn_expr})")
         elif _has_nullable_col(table, cset):
             cat_nnd = _catalog_nnd_expr(t_ref, cset)
             nn_guard = " AND ".join(f"s.{quote_ident(c)} IS NOT NULL" for c in cset)
             cond = f"(CASE WHEN {cat_nnd} THEN ({nnd_join}) ELSE ({eq_join}) END)"
-            exist_exprs.append(f"EXISTS (SELECT 1 FROM {t_ref} AS _t{idx} WHERE {cond})")  # noqa: S608
+            exist_exprs.append(format_exists_probe(f"{t_ref} AS _t{idx}", cond))
             dup_exprs.append(f"((({cat_nnd}) OR ({nn_guard})) AND {rn_expr})")
         else:
-            exist_exprs.append(f"EXISTS (SELECT 1 FROM {t_ref} AS _t{idx} WHERE {eq_join})")  # noqa: S608
+            exist_exprs.append(format_exists_probe(f"{t_ref} AS _t{idx}", eq_join))
             dup_exprs.append(f"({rn_expr})")
     return dup_exprs, exist_exprs
 
@@ -362,7 +373,9 @@ def _emit_on_conflict_part(
     parts.append(
         ProbeCtePart(
             name="_cov_mdup_0",
-            sql=f"  SELECT s.*, ({' OR '.join(dup_exprs)}) AS _cov_dup\n  FROM _cov_msrc_0 AS s",  # noqa: S608
+            sql=render_sql_template(
+                t"  SELECT s.*, ({SqlJoin(dup_exprs, ' OR ')}) AS _cov_dup\n  FROM _cov_msrc_0 AS s"
+            ),
             branch_indices=[],
         )
     )

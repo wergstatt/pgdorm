@@ -6,6 +6,7 @@ from pgdorm.query._compile._coverage_expr import ProbeItem
 from pgdorm.query._compile._coverage_joins import ProbeCtePart, wrap_array_cte
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._sql_fmt import format_exists_probe
 from pgdorm.query._compile._writer import SqlWriter
 
 
@@ -29,14 +30,14 @@ def _include_exists_sql(stmt: Select[object], inc: IncludeSpec, writer: SqlWrite
             w_parts.append(writer.render_expr(inc.where_expr))
         where_sql = " AND ".join(w_parts) or "true"
         q_from = f"{th_sql} JOIN {child_sql} ON {c_cond or 'true'}"
-        return f"EXISTS (SELECT 1 FROM {q_from} WHERE {where_sql})"  # noqa: S608
+        return format_exists_probe(q_from, where_sql)
     conds = [
         f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(p_alias)}.{quote_ident(pc)}"
         for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
     ]
     if inc.where_expr is not None:
         conds.append(writer.render_expr(inc.where_expr))
-    return f"EXISTS (SELECT 1 FROM {child_sql} WHERE {' AND '.join(conds) or 'true'})"  # noqa: S608
+    return format_exists_probe(child_sql, " AND ".join(conds) or "true")
 
 
 def _emit_include_probe(
@@ -110,8 +111,7 @@ def _emit_semi_anti_probe(
         conds.append(writer.render_expr(sa.on_expr))
     if sa.where_expr is not None:
         conds.append(writer.render_expr(sa.where_expr))
-    w_part = f" WHERE {' AND '.join(conds)}" if conds else ""
-    ex_sql = f"{'NOT ' if sa.negated else ''}EXISTS (SELECT 1 FROM {t_sql}{w_part})"  # noqa: S608
+    ex_sql = format_exists_probe(t_sql, " AND ".join(conds) if conds else None, negated=sa.negated)
     parts.append(
         wrap_array_cte(
             len(parts),

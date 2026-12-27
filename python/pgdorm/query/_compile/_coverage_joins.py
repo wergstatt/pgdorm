@@ -34,6 +34,12 @@ from pgdorm.query._compile._coverage_expr_walk import SubqRenderer
 from pgdorm.query._compile._coverage_nullability import NullContext
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._sql_fmt import (
+    Ident,
+    Sql,
+    format_probe_array_cte,
+    render_sql_template,
+)
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 _JOIN_KW: dict[JoinKind, str] = {
@@ -87,9 +93,8 @@ def wrap_array_cte(
     where_sql: str | None = None,
 ) -> ProbeCtePart:
     name = f"_cov_p{part_idx}"
-    aggs = ",\n    ".join(f"count(*) FILTER (WHERE {it.bool_sql}) > 0" for it in items)
-    where_clause = f"\n  WHERE {where_sql}" if where_sql else ""
-    sql = f"  SELECT ARRAY[\n    {aggs}\n  ] AS b\n  FROM {from_sql}{where_clause}"  # noqa: S608
+    aggs = [f"count(*) FILTER (WHERE {it.bool_sql}) > 0" for it in items]
+    sql = format_probe_array_cte(aggs, from_sql=from_sql, where_sql=where_sql)
     return ProbeCtePart(name=name, sql=sql, branch_indices=[it.branch_index for it in items])
 
 
@@ -195,7 +200,9 @@ def _wrapped_marker_join_sql(
 ) -> tuple[str, str]:
     r_src = render_from_source(writer, j.target)
     marker_col = f"_cov_j{j_idx}"
-    wrapped_target = f"(SELECT true AS {marker_col}, * FROM {r_src}) AS {quote_ident(r_alias)}"  # noqa: S608
+    wrapped_target = render_sql_template(
+        t"(SELECT true AS {Ident(marker_col)}, * FROM {Sql(r_src)}) AS {Ident(r_alias)}"
+    )
     on_node = _join_on_node(j)
     kw = _JOIN_KW[j.kind]
     if on_node is not None:
@@ -309,10 +316,11 @@ def _emit_lateral_and_temporal_matches(
             lat_alias = lat.source.alias_name
             marker = f"_cov_lat{lat_idx}"
             sub_sql = render_subq(writer, lat.source.query, False)
-            lat_from = (
-                f"{cur}\n  LEFT JOIN LATERAL "  # noqa: S608
-                f"(SELECT true AS {marker}, _lat.* FROM ({indent_sql(sub_sql)}) AS _lat) "
-                f"AS {quote_ident(lat_alias)} ON true"
+            lat_from = render_sql_template(
+                t"{Sql(cur)}\n  LEFT JOIN LATERAL "
+                t"(SELECT true AS {Ident(marker)}, _lat.* "
+                t"FROM ({Sql(indent_sql(sub_sql))}) AS _lat) "
+                t"AS {Ident(lat_alias)} ON true"
             )
             did = state.next_decision_id()
             frag = f"LEFT JOIN LATERAL {lat_alias}"
@@ -412,7 +420,9 @@ def emit_outer_join_matches(
     left_marker = _non_null_marker_col(stmt.source, ctx)
     prefix_from = render_from_source(writer, stmt.source)
     if left_marker is None and any(j.kind in (JoinKind.RIGHT, JoinKind.FULL) for j in stmt.joins):
-        prefix_from = f"(SELECT true AS _cov_jl, * FROM {prefix_from}) AS {quote_ident(left_alias)}"  # noqa: S608
+        prefix_from = render_sql_template(
+            t"(SELECT true AS _cov_jl, * FROM {Sql(prefix_from)}) AS {Ident(left_alias)}"
+        )
         left_marker = f"{quote_ident(left_alias)}._cov_jl"
     for j_idx, j in enumerate(stmt.joins):
         r_alias = source_alias_name(j.target)

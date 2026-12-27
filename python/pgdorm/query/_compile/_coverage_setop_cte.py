@@ -16,6 +16,13 @@ from pgdorm.query._compile._coverage_nullability import NullContext, infer_cte_n
 from pgdorm.query._compile._coverage_select import ProbeCtePart, emit_select_probes
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._sql_fmt import (
+    Ident,
+    Sql,
+    format_exists_probe,
+    format_probe_array_cte,
+    render_sql_template,
+)
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
@@ -81,21 +88,17 @@ def _emit_union_probes(
         description=f"{op_label} right branch non-empty",
         decision_id=did,
     )
+    left_ind, right_ind = indent_sql(left_sql), indent_sql(right_sql)
+    left_exists = format_exists_probe(f"({left_ind}) AS _cov_l")
+    right_exists = format_exists_probe(f"({right_ind}) AS _cov_r")
     if stmt.op is SetOpKind.UNION_ALL and stmt.limit_val is not None and not stmt.order_by_specs:
-        sql = (
-            f"  SELECT ARRAY[\n"  # noqa: S608
-            f"    EXISTS (SELECT 1 FROM ({indent_sql(left_sql)}) AS _cov_l),\n"
-            f"    (SELECT count(*) FROM ({indent_sql(left_sql)}) AS _cov_lc) < {stmt.limit_val} "
-            f"AND EXISTS (SELECT 1 FROM ({indent_sql(right_sql)}) AS _cov_r)\n"
-            f"  ] AS b"
+        right_cond = render_sql_template(
+            t"(SELECT count(*) FROM ({Sql(left_ind)}) AS _cov_lc) < {Sql(str(stmt.limit_val))} "
+            t"AND {Sql(right_exists)}"
         )
+        sql = format_probe_array_cte([left_exists, right_cond])
     else:
-        sql = (
-            f"  SELECT ARRAY[\n"  # noqa: S608
-            f"    EXISTS (SELECT 1 FROM ({indent_sql(left_sql)}) AS _cov_l),\n"
-            f"    EXISTS (SELECT 1 FROM ({indent_sql(right_sql)}) AS _cov_r)\n"
-            f"  ] AS b"
-        )
+        sql = format_probe_array_cte([left_exists, right_exists])
     parts.append(
         ProbeCtePart(name=f"_cov_p{len(parts)}", sql=sql, branch_indices=[bl.index, br.index])
     )
@@ -136,12 +139,13 @@ def _emit_intersect_probes(
         description=f"{op_label} right only",
         decision_id=did,
     )
-    sql = (
-        f"  SELECT ARRAY[\n"
-        f"    EXISTS (({indent_sql(left_sql)}) INTERSECT ({indent_sql(right_sql)})),\n"
-        f"    EXISTS (({indent_sql(left_sql)}) EXCEPT ({indent_sql(right_sql)})),\n"
-        f"    EXISTS (({indent_sql(right_sql)}) EXCEPT ({indent_sql(left_sql)}))\n"
-        f"  ] AS b"
+    left_ind, right_ind = indent_sql(left_sql), indent_sql(right_sql)
+    sql = format_probe_array_cte(
+        [
+            f"EXISTS (({left_ind}) INTERSECT ({right_ind}))",
+            f"EXISTS (({left_ind}) EXCEPT ({right_ind}))",
+            f"EXISTS (({right_ind}) EXCEPT ({left_ind}))",
+        ]
     )
     parts.append(
         ProbeCtePart(
@@ -176,11 +180,12 @@ def _emit_except_probes(
     )
     except_kw = "EXCEPT ALL" if is_all else "EXCEPT"
     inter_kw = "INTERSECT ALL" if is_all else "INTERSECT"
-    sql = (
-        f"  SELECT ARRAY[\n"
-        f"    EXISTS (({indent_sql(left_sql)}) {except_kw} ({indent_sql(right_sql)})),\n"
-        f"    EXISTS (({indent_sql(left_sql)}) {inter_kw} ({indent_sql(right_sql)}))\n"
-        f"  ] AS b"
+    left_ind, right_ind = indent_sql(left_sql), indent_sql(right_sql)
+    sql = format_probe_array_cte(
+        [
+            f"EXISTS (({left_ind}) {except_kw} ({right_ind}))",
+            f"EXISTS (({left_ind}) {inter_kw} ({right_ind}))",
+        ]
     )
     parts.append(
         ProbeCtePart(name=f"_cov_p{len(parts)}", sql=sql, branch_indices=[bk.index, be.index])
@@ -216,8 +221,11 @@ def emit_recursive_cte_probes(
     cte_ident = quote_ident(cte.name)
     base_ind = indent_sql(base_sql)
     conds = [
-        f"EXISTS (SELECT 1 FROM ({base_ind}) AS _cov_rb)",  # noqa: S608
-        f"(SELECT count(*) FROM {cte_ident}) > (SELECT count(*) FROM ({base_ind}) AS _cov_rb2)",  # noqa: S608
+        format_exists_probe(f"({base_ind}) AS _cov_rb"),
+        render_sql_template(
+            t"(SELECT count(*) FROM {Ident(cte.name)}) > "
+            t"(SELECT count(*) FROM ({Sql(base_ind)}) AS _cov_rb2)"
+        ),
     ]
     indices = [bb.index, br.index]
     if cte.cycle is not None:
@@ -228,15 +236,12 @@ def emit_recursive_cte_probes(
             description=f"{frag} cycle detected",
             decision_id=did,
         )
-        conds.append(
-            f"EXISTS (SELECT 1 FROM {cte_ident} WHERE {quote_ident(cte.cycle.set_col)} IS TRUE)"  # noqa: S608
-        )
+        conds.append(format_exists_probe(cte_ident, f"{quote_ident(cte.cycle.set_col)} IS TRUE"))
         indices.append(bc.index)
-    arr_items = ",\n    ".join(conds)
     parts.append(
         ProbeCtePart(
             name=f"_cov_p{len(parts)}",
-            sql=f"  SELECT ARRAY[\n    {arr_items}\n  ] AS b",
+            sql=format_probe_array_cte(conds),
             branch_indices=indices,
         )
     )
@@ -245,12 +250,14 @@ def emit_recursive_cte_probes(
     rec_nn = infer_cte_not_null_cols(cte, ctx)
     step_ctx = ctx.with_overrides(extra_not_null={cte.name: rec_nn, f"cte:{cte.name}": rec_nn})
     if cte.cycle is not None:
-        cycle_col = quote_ident(cte.cycle.set_col)
         non_cycle_name = f"_cov_nc_{cte.name}"
         parts.append(
             ProbeCtePart(
                 name=non_cycle_name,
-                sql=f"  SELECT * FROM {cte_ident} WHERE NOT ({cycle_col} IS TRUE)",  # noqa: S608
+                sql=render_sql_template(
+                    t"  SELECT * FROM {Ident(cte.name)} "
+                    t"WHERE NOT ({Ident(cte.cycle.set_col)} IS TRUE)"
+                ),
                 branch_indices=[],
             )
         )

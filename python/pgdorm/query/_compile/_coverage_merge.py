@@ -26,6 +26,11 @@ from pgdorm.query._compile._coverage_joins import (
 from pgdorm.query._compile._coverage_nullability import NullContext
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._sql_fmt import (
+    Sql,
+    format_unnest_with_ordinality,
+    render_sql_template,
+)
 from pgdorm.query._compile._writer import SqlWriter
 
 
@@ -58,16 +63,15 @@ def _merge_source_cte(
             )
             for n in col_names
         ]
-        defs = ", ".join(quote_ident(c) for c in col_names)
         src_alias = meta.table if meta is not None and meta.table else "s"
-        return (
-            f"  SELECT * FROM unnest({', '.join(phs)}) AS _ms({defs})",  # noqa: S608
-            src_alias,
-        )
+        unnest_sql = format_unnest_with_ordinality(phs, col_names, alias="_ms", ordinality_col=None)
+        return render_sql_template(t"  SELECT * FROM {Sql(unnest_sql)}"), src_alias
     if isinstance(stmt.source, Select):
         return f"  {render_subq(writer, stmt.source, False)}", "s"
     src_sql = render_from_source(writer, stmt.source)
-    return f"  SELECT * FROM {src_sql} AS _ms", source_alias_name(stmt.source)  # noqa: S608
+    return render_sql_template(t"  SELECT * FROM {Sql(src_sql)} AS _ms"), source_alias_name(
+        stmt.source
+    )
 
 
 def _merge_on_and_key(stmt: Merge[object, object], w: SqlWriter) -> tuple[str, str]:

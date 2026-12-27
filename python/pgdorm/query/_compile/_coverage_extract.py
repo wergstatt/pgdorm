@@ -36,6 +36,7 @@ from pgdorm.query._compile._coverage_select import ProbeCtePart
 from pgdorm.query._compile._coverage_setop_cte import emit_with_and_body_probes
 from pgdorm.query._compile._coverage_types import PreparedProbe, ProbeBuilderState
 from pgdorm.query._compile._prepare import BoundQuery, PreparedQuery
+from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter
 
 
@@ -102,7 +103,7 @@ def _assemble_probe_sql(
     if user_cte_sql is not None:
         cte_blocks.append(user_cte_sql)
     for p in parts:
-        cte_blocks.append(f"{p.name} AS (\n{p.sql}\n)")
+        cte_blocks.append(format_cte_block(p.name, p.sql, already_indented=True))
 
     header = (
         ",\n".join(cte_blocks) if user_cte_sql is not None else "WITH " + ",\n".join(cte_blocks)
