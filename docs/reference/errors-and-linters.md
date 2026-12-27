@@ -49,7 +49,7 @@ Base class for all client-side `pgdorm` exceptions (schema linting, query buildi
 
 <!-- dorm:sig pgdorm:SchemaLintError -->
 ```python title="signature"
-class SchemaLintError(PgdormError, ValueError): ...
+class SchemaLintError(PgdormError): ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -61,7 +61,7 @@ Raised when a `Table` or `TypeTable` definition violates `pgdorm` schema invaria
 
 <!-- dorm:sig pgdorm:JoinLintError -->
 ```python title="signature"
-class JoinLintError(QueryBuildError): ...
+class JoinLintError(PgdormError): ...
 ```
 
 Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [ASOF & k-NN Joins](../story/field_notes_asof_and_knn_joins.md)
@@ -85,7 +85,7 @@ Raised when a query or DML builder is misconfigured (e.g., invalid projection, m
 
 <!-- dorm:sig pgdorm:UnsafeDmlError -->
 ```python title="signature"
-class UnsafeDmlError(QueryBuildError): ...
+class UnsafeDmlError(PgdormError): ...
 ```
 
 Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md)
@@ -97,7 +97,7 @@ Raised when compiling or executing an `update(...)` or `delete(...)` without a `
 
 <!-- dorm:sig pgdorm:NoResultError -->
 ```python title="signature"
-class NoResultError(_LookupResultError): ...
+class NoResultError(_QueryCardinalityError): ...
 ```
 
 Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
@@ -109,7 +109,7 @@ Raised by `Pool.one(...)`, `Transaction.one(...)`, and `Pool.json_one(...)` when
 
 <!-- dorm:sig pgdorm:MultipleResultsError -->
 ```python title="signature"
-class MultipleResultsError(_LookupResultError): ...
+class MultipleResultsError(_QueryCardinalityError): ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -121,7 +121,7 @@ Raised by `.one(...)`, `.one_or_none(...)`, and `.json_one(...)` when the query 
 
 <!-- dorm:sig pgdorm:OptimisticLockError -->
 ```python title="signature"
-class OptimisticLockError(PgdormError, RuntimeError): ...
+class OptimisticLockError(PgdormError): ...
 ```
 
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -337,7 +337,7 @@ PostgreSQL SQLSTATE `25P02` (`in_failed_sql_transaction`). Raised when further s
 
 <!-- dorm:sig pgdorm:WireTimeoutError -->
 ```python title="signature"
-class WireTimeoutError(WireTransportError, TimeoutError): ...
+class WireTimeoutError(PgdormError, TimeoutError): ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -349,7 +349,7 @@ Inherits from `PgdormError` and `TimeoutError`. Raised when a PostgreSQL wire ro
 
 <!-- dorm:sig pgdorm:OutcomeUnknownError -->
 ```python title="signature"
-class OutcomeUnknownError(WireTransportError): ...
+class OutcomeUnknownError(PgdormError, RuntimeError): ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -361,7 +361,7 @@ Inherits from `PgdormError` and `RuntimeError`. Raised when a transport failure 
 
 <!-- dorm:sig pgdorm:OnCommitError -->
 ```python title="signature"
-class OnCommitError(PgdormError, ExceptionGroup[Exception]): ...
+class OnCommitError(ExceptionGroup[Exception], PgdormError): ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)

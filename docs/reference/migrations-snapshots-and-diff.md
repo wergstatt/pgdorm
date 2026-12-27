@@ -11,14 +11,15 @@ Schema snapshots, `pg_catalog` introspection models, structural diffing, drift d
 <!-- dorm:sig pgdorm.migrate:compile_plan -->
 ```python title="signature"
 def compile_plan(
-    ops: Sequence[MigrationOp],
+    ops: Sequence[PlanOp],
     *,
-    schema: str,
+    schema: str = "public",
     version: str | None = None,
-    title: str = "plan",
+    title: str = "migration",
     online: bool = True,
-    target_snapshot: SchemaSnapshot | None = None,
     current_snapshot: SchemaSnapshot | None = None,
+    target_snapshot: SchemaSnapshot | None = None,
+    schemas: tuple[str, ...] = (),
 ) -> MigrationPlan: ...
 ```
 
@@ -31,7 +32,12 @@ Compile typed `MigrationOp`s into online lock-safe `MigrationStep`s + hazards.
 
 <!-- dorm:sig pgdorm.migrate:detect_drift -->
 ```python title="signature"
-def detect_drift(recorded: SchemaSnapshot, live: SchemaSnapshot) -> DriftReport: ...
+def detect_drift(
+    recorded: SchemaSnapshot,
+    live: SchemaSnapshot,
+    *,
+    canonical_recorded: SchemaSnapshot | None = None,
+) -> DriftReport: ...
 ```
 <!-- /dorm:sig -->
 
@@ -42,7 +48,8 @@ Public `detect_drift` export from `pgdorm.migrate`.
 <!-- dorm:sig pgdorm.migrate:detect_potential_renames -->
 ```python title="signature"
 def detect_potential_renames(
-    current: SchemaSnapshot, desired: SchemaSnapshot
+    current: SchemaSnapshot,
+    desired: SchemaSnapshot,
 ) -> tuple[tuple[str, str, str], ...]: ...
 ```
 
@@ -60,8 +67,8 @@ def diff_snapshots(
     desired: SchemaSnapshot,
     *,
     canonical_desired: SchemaSnapshot | None = None,
-    extension_schemas: Mapping[str, str] = frozendict(),
-) -> tuple[MigrationOp, ...]: ...
+    extension_schemas: Mapping[str, str] | None = None,
+) -> tuple[PlanOp, ...]: ...
 ```
 
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
@@ -74,8 +81,11 @@ Low-level structural diff primitive computing ordered `MigrationOp`s transformin
 <!-- dorm:sig pgdorm.migrate:order_ops_by_dependencies -->
 ```python title="signature"
 def order_ops_by_dependencies(
-    ops: Sequence[MigrationOp], *, schema: str, current: SchemaSnapshot | None = None
-) -> list[MigrationOp]: ...
+    ops: Sequence[PlanOp],
+    schema: str = "public",
+    *,
+    current: SchemaSnapshot | None = None,
+) -> list[PlanOp]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -85,7 +95,11 @@ Deterministically order migration ops via `graphlib.TopologicalSorter` (`DJ1`).
 
 <!-- dorm:sig pgdorm.migrate:render_python_migration -->
 ```python title="signature"
-def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None) -> str: ...
+def render_python_migration(
+    plan: MigrationPlan,
+    *,
+    var_name: str | None = None,
+) -> str: ...
 ```
 
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
@@ -98,10 +112,11 @@ Render a self-contained, type-check-clean `pgdm.Migration` data value from `plan
 <!-- dorm:sig pgdorm.migrate:replay_migrations_to_snapshot -->
 ```python title="signature"
 def replay_migrations_to_snapshot(
-    migrations: Sequence[Migration],
+    migrations: Sequence[object],
     *,
     schema: str = "public",
-    schemas: Sequence[str] = (),
+    schemas: Sequence[str] | None = None,
+    base_snapshot: SchemaSnapshot | None = None,
 ) -> SchemaSnapshot: ...
 ```
 
@@ -115,19 +130,18 @@ Deterministically replay a committed sequence of `pgdm.Migration` values from em
 <!-- dorm:sig pgdorm.migrate:SnapshotTables -->
 ```python title="signature"
 class SnapshotTables(Mapping[str, type[Table]]):
+    @property
+    def snapshot(self) -> SchemaSnapshot: ...
+    def table(self, table_name: str, *, schema: str | None = None) -> type[Table]: ...
+    def col(self, table_name: str, col_name: str, *, schema: str | None = None) -> Col[object]: ...
     @classmethod
     def from_migrations(
         cls,
-        migrations: Sequence[Migration],
+        migrations: Sequence[object],
         *,
         schema: str = "public",
-        schemas: Sequence[str] = (),
-        read_only: bool = False,
+        base_snapshot: SchemaSnapshot | None = None,
     ) -> SnapshotTables: ...
-    @property
-    def snapshot(self) -> SchemaSnapshot: ...
-    def table(self, name: str, *, schema: str | None = None) -> type[Table]: ...
-    def col(self, table: str, column: str, *, schema: str | None = None) -> Col[PgValue]: ...
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
@@ -140,11 +154,8 @@ Frozen mapping of snapshot-bound `pgd.Table` handles and typed `Col` descriptors
 <!-- dorm:sig pgdorm.migrate:historical_table -->
 ```python title="signature"
 def historical_table(
-    source: TableSnapshot | SchemaSnapshot,
-    table: str | None = None,
-    *,
-    schema: str | None = None,
-    read_only: bool = False,
+    source: SchemaSnapshot | TableSnapshot,
+    table_name: str | None = None,
 ) -> type[Table]: ...
 ```
 
@@ -162,7 +173,7 @@ Build a frozen, queryable `pgd.Table` subclass directly from a `TableSnapshot` o
 <!-- dorm:sig pgdorm.migrate:CheckSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CheckSnapshot(_ToDictMixin):
+class CheckSnapshot:
     name: str
     expr_sql: str
     validated: bool = True
@@ -179,20 +190,20 @@ CheckSnapshot(*, name: str, expr_sql: str, validated: bool = True)
 <!-- dorm:sig pgdorm.migrate:ColumnSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ColumnSnapshot(_ToDictMixin):
+class ColumnSnapshot:
     name: str
     pg_type: str
     nullable: bool = False
-    not_null_constraint: str | None = None
-    not_null_validated: bool = True
     primary_key: bool = False
     identity: bool = False
     default_sql: str | None = None
     generated_expr: str | None = None
     generated_stored: bool = False
+    not_null_constraint: str | None = None
+    not_null_validated: bool = True
     server_managed: bool = False
-    comment: str | None = None
     collation: str | None = None
+    comment: str | None = None
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +1 more
@@ -205,10 +216,10 @@ ColumnSnapshot(*, name: str, pg_type: str, nullable: bool = False, not_null_cons
 <!-- dorm:sig pgdorm.migrate:ExcludeSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ExcludeSnapshot(_ToDictMixin):
+class ExcludeSnapshot:
     name: str
     using: IndexMethod | str = IndexMethod.GIST
-    elements: tuple[tuple[str, str], ...]
+    elements: tuple[tuple[str, str], ...] = ()
     where_sql: str | None = None
 ```
 
@@ -224,8 +235,9 @@ Immutable `pg_catalog` snapshot of a PostgreSQL `EXCLUDE` constraint (`name`, `u
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DriftItem:
     kind: str
-    table: str
-    detail: str
+    table: str | None = None
+    detail: str = ""
+    schema: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -238,10 +250,12 @@ DriftItem(*, kind: str, table: str, detail: str)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DriftReport:
     schema: str
-    items: tuple[DriftItem, ...]
+    items: tuple[DriftItem, ...] = ()
+    has_baseline: bool = True
     invalid_indexes: tuple[tuple[str, str], ...] = ()
     unvalidated_constraints: tuple[tuple[str, str], ...] = ()
-    has_baseline: bool = True
+    recorded_hash: str | None = None
+    live_hash: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -252,17 +266,17 @@ DriftReport(*, schema: str, items: tuple[pgdorm.migrate._catalog._models.DriftIt
 <!-- dorm:sig pgdorm.migrate:FkSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FkSnapshot(_ToDictMixin):
+class FkSnapshot:
     name: str
     columns: tuple[str, ...]
-    ref_schema: str | None = None
     ref_table: str
     ref_columns: tuple[str, ...]
+    ref_schema: str | None = None
     on_delete: str | None = None
     validated: bool = True
+    enforced: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
-    enforced: bool = True
     period: bool = False
 ```
 
@@ -290,18 +304,18 @@ Migration hazard severity level (`SAFE`, `LOCK_SENSITIVE`, `BREAKING`, `DESTRUCT
 <!-- dorm:sig pgdorm.migrate:IndexSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class IndexSnapshot(_ToDictMixin):
+class IndexSnapshot:
     name: str
     columns: tuple[str, ...]
-    column_orders: tuple[IndexOrder, ...] = ()
     unique: bool = False
-    nulls_not_distinct: bool = False
+    using: IndexMethod | str = IndexMethod.BTREE
     where_sql: str | None = None
     valid: bool = True
-    using: IndexMethod | str = IndexMethod.BTREE
+    nulls_not_distinct: bool = False
+    column_orders: tuple[IndexOrder, ...] = ()
     opclasses: tuple[str | None, ...] = ()
-    include: tuple[str, ...] = ()
     exprs: tuple[str | None, ...] = ()
+    include: tuple[str, ...] = ()
     storage_params: tuple[tuple[str, str], ...] = ()
 ```
 
@@ -316,10 +330,14 @@ IndexSnapshot(*, name: str, columns: tuple[str, ...], column_orders: tuple[str, 
 ```python title="signature"
 class LockMode(IntEnum):
     NONE = 1
-    SHARE_UPDATE_EXCLUSIVE = 2
-    SHARE = 3
-    SHARE_ROW_EXCLUSIVE = 4
-    ACCESS_EXCLUSIVE = 5
+    ACCESS_SHARE = 2
+    ROW_SHARE = 3
+    ROW_EXCLUSIVE = 4
+    SHARE_UPDATE_EXCLUSIVE = 5
+    SHARE = 6
+    SHARE_ROW_EXCLUSIVE = 7
+    EXCLUSIVE = 8
+    ACCESS_EXCLUSIVE = 9
 ```
 <!-- /dorm:sig -->
 
@@ -333,9 +351,9 @@ PostgreSQL lock mode acquired by a migration DDL step.
 class MigrationHazard:
     level: HazardLevel
     code: str
-    table: str | None = None
     message: str
-    suggestion: str | None = None
+    table: str | None = None
+    column: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -347,15 +365,17 @@ MigrationHazard(*, level: pgdorm.migrate._catalog._models.HazardLevel, code: str
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationStep:
-    action: StepAction
-    description: str
     op_kind: str
-    target_table: str | None = None
-    transactional: bool = True
-    separate_tx: bool = False
+    description: str
+    action: StepAction
     lock_mode: LockMode = LockMode.NONE
     hazard_level: HazardLevel = HazardLevel.SAFE
-    retry_on_lock_timeout: bool = False
+    transactional: bool = True
+    separate_tx: bool = False
+    retry_on_lock_timeout: bool = True
+    idempotent_if_exists: bool = False
+    target_table: str | None = None
+    target_schema: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -366,7 +386,7 @@ MigrationStep(*, action: StepAction, description: str, op_kind: str, target_tabl
 <!-- dorm:sig pgdorm.migrate:PartitionSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class PartitionSnapshot(_ToDictMixin):
+class PartitionSnapshot:
     strategy: PartitionStrategy
     columns: tuple[str, ...]
 ```
@@ -381,14 +401,12 @@ PartitionSnapshot(*, strategy: str, columns: tuple[str, ...])
 class PgClass(Table, schema="pg_catalog", read_only=True):
     oid: Col[int] = pk()
     relname: Col[str] = col()
-    relnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
+    relnamespace: Col[int] = logical_fk(PgNamespace)
     relkind: Col[str] = col()
     relpersistence: Col[str] = col()
-    relispartition: Col[bool] = col()
-    relam: Col[int] = fk(PgAm.oid, on_delete=OnDelete.RESTRICT)
     relrowsecurity: Col[bool] = col()
     relforcerowsecurity: Col[bool] = col()
-    reltuples: Col[Float4] = col()
+    relispartition: Col[bool] = col()
     reloptions: Col[list[str] | None] = col(default=None)
 ```
 
@@ -418,7 +436,7 @@ Read-only ORM model for `pg_catalog.pg_namespace`.
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SchemaSnapshot:
     schema: str
-    tables: Mapping[str, TableSnapshot]
+    tables: Mapping[str, TableSnapshot] = field(default_factory=frozendict)
     schemas: tuple[str, ...] = ()
     extensions: tuple[str, ...] = ()
     roles: tuple[RoleSnapshot, ...] = ()
@@ -433,10 +451,10 @@ SchemaSnapshot(*, schema: str, tables: collections.abc.Mapping[str, pgdorm.migra
 <!-- dorm:sig pgdorm.migrate:TableSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TableSnapshot(_ToDictMixin):
+class TableSnapshot:
     name: str
     schema: str | None = None
-    columns: tuple[ColumnSnapshot, ...]
+    columns: tuple[ColumnSnapshot, ...] = ()
     primary_key_columns: tuple[str, ...] = ()
     primary_key_name: str | None = None
     foreign_keys: tuple[FkSnapshot, ...] = ()
@@ -445,14 +463,14 @@ class TableSnapshot(_ToDictMixin):
     temporal_constraints: tuple[TemporalSnapshot, ...] = ()
     excludes: tuple[ExcludeSnapshot, ...] = ()
     indexes: tuple[IndexSnapshot, ...] = ()
-    preserved_constraints: tuple[str, ...] = ()
     partition_by: PartitionSnapshot | None = None
-    type_seeds: tuple[tuple[str, str], ...] = ()
     unlogged: bool = False
+    type_seeds: tuple[tuple[str, str], ...] = ()
     comment: str | None = None
     rls_enabled: bool = False
     rls_forced: bool = False
     policies: tuple[PolicySnapshot, ...] = ()
+    preserved_constraints: tuple[str, ...] = ()
 ```
 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
@@ -465,11 +483,11 @@ TableSnapshot(*, name: str, schema: str | None = None, columns: tuple[pgdorm.mig
 <!-- dorm:sig pgdorm.migrate:TemporalSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalSnapshot(_ToDictMixin):
+class TemporalSnapshot:
     name: str
     columns: tuple[str, ...]
     range_column: str
-    is_primary_key: bool
+    is_primary_key: bool = False
 ```
 <!-- /dorm:sig -->
 
@@ -480,7 +498,7 @@ TemporalSnapshot(*, name: str, columns: tuple[str, ...], range_column: str, is_p
 <!-- dorm:sig pgdorm.migrate:UniqueSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class UniqueSnapshot(_ToDictMixin):
+class UniqueSnapshot:
     name: str
     columns: tuple[str, ...]
     nulls_not_distinct: bool = False
@@ -496,11 +514,10 @@ UniqueSnapshot(*, name: str, columns: tuple[str, ...])
 <!-- dorm:sig pgdorm.migrate:canonicalize_snapshot_with_pg -->
 ```python title="signature"
 async def canonicalize_snapshot_with_pg(
-    pool: Pool,
+    pool: object,
     desired: SchemaSnapshot,
     *,
-    installed_extensions: frozenset[str] | None = None,
-    known_existing: KnownExistingCatalog | None = None,
+    installed_extensions: frozenset[str] | set[str] | tuple[str, ...] | None = None,
 ) -> SchemaSnapshot: ...
 ```
 
@@ -514,12 +531,14 @@ Canonicalize CHECK/DEFAULT/generated expressions via PostgreSQL inside a rolled-
 <!-- dorm:sig pgdorm.migrate:introspect_schema -->
 ```python title="signature"
 async def introspect_schema(
-    conn: Pool | Transaction,
-    schema: str,
+    pool: ReadPool,
+    schema: str | None = None,
     *,
+    schemas: Sequence[str] | None = None,
     ignore_tables: frozenset[str] = frozenset(),
-    type_tables: Sequence[AnyTable] = (),
-    roles: Sequence[str] = (),
+    type_tables: Sequence[type] = (),
+    tracked_roles: frozenset[str] = frozenset(),
+    roles: Sequence[object] = (),
 ) -> SchemaSnapshot: ...
 ```
 
@@ -533,10 +552,12 @@ Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
 <!-- dorm:sig pgdorm.migrate:snapshot_from_tables -->
 ```python title="signature"
 def snapshot_from_tables(
-    *tables: AnyTable | Registry | FrozenRegistry,
-    schema: str,
-    roles: Sequence[Role] = (),
-    extensions: Sequence[Extension | str] = (),
+    *tables: object,
+    schema: str = "public",
+    schemas: Sequence[str] | None = None,
+    roles: Sequence[object] = (),
+    grants: Sequence[object] = (),
+    extensions: Sequence[object] = (),
 ) -> SchemaSnapshot: ...
 ```
 
@@ -553,12 +574,12 @@ Convert `pgd.Table` classes into a canonical `SchemaSnapshot` matching live intr
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CrossBoundaryFk:
-    constraint_name: str
+    direction: str
     source_schema: str
     source_table: str
+    constraint_name: str
     target_schema: str
     target_table: str
-    direction: Literal["outward", "inward"]
 ```
 <!-- /dorm:sig -->
 
@@ -570,15 +591,10 @@ Foreign key crossing the closed-world managed-schema boundary (`outward` or `inw
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PartitionBounds:
-    MINVALUE: ClassVar[_BoundLimit] = _MINVALUE
-    MAXVALUE: ClassVar[_BoundLimit] = _MAXVALUE
-    strategy: PartitionBoundStrategy
-    lower: tuple[PartitionScalar, ...] = ()
-    upper: tuple[PartitionScalar, ...] = ()
-    values: tuple[PartitionScalar, ...] = ()
-    modulus: int | None = None
-    remainder: int | None = None
-    allow_naive: bool = False
+    MINVALUE: ClassVar[_PartitionBoundSentinel] = _MINVALUE
+    MAXVALUE: ClassVar[_PartitionBoundSentinel] = _MAXVALUE
+    kind: str  # "range" | "list" | "hash" | "default"
+    values_sql: str | None = None
 ```
 
 Used in: [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
@@ -591,7 +607,7 @@ Typed partition bound specification (`PartitionBounds.range(...)`, `.list(...)`,
 <!-- dorm:sig pgdorm.migrate:PolicySnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class PolicySnapshot(_ToDictMixin):
+class PolicySnapshot:
     name: str
     permissive: bool = True
     cmd: PolicyCmd = PolicyCmd.ALL
@@ -610,8 +626,9 @@ Immutable snapshot of a PostgreSQL row-level security policy (`name`, `permissiv
 <!-- dorm:sig pgdorm.migrate:RoleSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class RoleSnapshot(_ToDictMixin):
+class RoleSnapshot:
     name: str
+    members: tuple[str, ...] = ()
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -624,12 +641,12 @@ Immutable snapshot of a declarative PostgreSQL capability role (`name`) captured
 <!-- dorm:sig pgdorm.migrate:GrantSnapshot -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GrantSnapshot(_ToDictMixin):
+class GrantSnapshot:
     role: str
     target_kind: GrantTargetKind
     schema: str
     table: str | None = None
-    privileges: tuple[Privilege, ...]
+    privileges: tuple[Privilege, ...] = ()
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)

@@ -12,83 +12,72 @@ See [Analytics Revenue Report](../story/11_analytics_revenue_report.md), [Keyset
 
 <!-- dorm:sig pgdorm:Expr -->
 ```python title="signature"
-class Expr[T = PgValue](_c.ExprBase, _ExprOpsMixin[T], _eo.ValueExpr[T]):
+class Expr[T](ExprBase):
+    def is_null(self) -> Expr[bool]: ...
+    def is_not_null(self) -> Expr[bool]: ...
+    def is_true(self) -> Expr[bool]: ...
+    def is_not_true(self) -> Expr[bool]: ...
+    def is_false(self) -> Expr[bool]: ...
+    def is_not_false(self) -> Expr[bool]: ...
+    def is_distinct_from(self, other: object) -> Expr[bool]: ...
+    def is_not_distinct_from(self, other: object) -> Expr[bool]: ...
+    def between(self, low: object, high: object) -> Expr[bool]: ...
+    def not_between(self, low: object, high: object) -> Expr[bool]: ...
+    def in_any(self, values: _IS[T]) -> Expr[bool]: ...
+    def ne_all(self, values: _IS[T]) -> Expr[bool]: ...
+    def like(self, pattern: object) -> Expr[bool]: ...
+    def not_like(self, pattern: object) -> Expr[bool]: ...
+    def ilike(self, pattern: object) -> Expr[bool]: ...
+    def not_ilike(self, pattern: object) -> Expr[bool]: ...
+    def regex(self, pattern: object) -> Expr[bool]: ...
+    def not_regex(self, pattern: object) -> Expr[bool]: ...
+    def iregex(self, pattern: object) -> Expr[bool]: ...
+    def not_iregex(self, pattern: object) -> Expr[bool]: ...
+    def startswith(self, prefix: str, *, case_sensitive: bool = True) -> Expr[bool]: ...
+    def endswith(self, suffix: str, *, case_sensitive: bool = True) -> Expr[bool]: ...
+    def like_template(self, template: Template) -> Expr[bool]: ...
+    def ilike_template(self, template: Template) -> Expr[bool]: ...
+    def concat(self, other: object) -> Expr[str]: ...
+    def collate(self, collation: str) -> Expr[str]: ...
+    def at_time_zone(self, tz: object) -> Expr[datetime]: ...
+    def contains(self, other: object, *, case_sensitive: bool = True) -> Expr[bool]: ...
+    def contained_by(self, other: object) -> Expr[bool]: ...
+    def overlaps(self, other: object) -> Expr[bool]: ...
+    def array_append(self, elem: object) -> Expr[list[object]]: ...
+    def array_prepend(self, elem: object) -> Expr[list[object]]: ...
+    def array_cat(self, other: object) -> Expr[list[object]]: ...
+    def array_remove(self, elem: object) -> Expr[list[object]]: ...
+    def array_replace(self, old: object, new: object) -> Expr[list[object]]: ...
+    def json_get(self, key: object) -> Expr[JsonValue]: ...
+    def json_text(self, key: object) -> Expr[str | None]: ...
+    def json_contains(self, value: object) -> Expr[bool]: ...
+    def json_has_key(self, key: object) -> Expr[bool]: ...
+    def json_has_any_key(self, keys: Sequence[str] | object) -> Expr[bool]: ...
+    def json_has_all_keys(self, keys: Sequence[str] | object) -> Expr[bool]: ...
+    def ts_match(self, query: object) -> Expr[bool]: ...
+    def ltree_ancestor_of(self, other: object) -> Expr[bool]: ...
+    def ltree_descendant_of(self, other: object) -> Expr[bool]: ...
+    def ltree_match(self, pattern: object) -> Expr[bool]: ...
+    def ltree_concat(self, other: object) -> Expr[str]: ...
+    def inet_contained_by(self, other: object) -> Expr[bool]: ...
+    def inet_contained_by_or_eq(self, other: object) -> Expr[bool]: ...
+    def inet_contains(self, other: object) -> Expr[bool]: ...
+    def inet_contains_or_eq(self, other: object) -> Expr[bool]: ...
+    def op[R](self, operator: InfixOp[R], other: object) -> Expr[R]: ...
+    @overload
+    def cast[R](self, target: TypeForm[R], *, returns: None = None) -> Expr[R]: ...
+    @overload
+    def cast[R](self, target: str | CustomType, *, returns: TypeForm[R]) -> Expr[R]: ...
     def alias(self, name: str) -> AliasedExpr[T]: ...
-    def filter(self, predicate: _M[bool]) -> Self: ...
-    def within_group(self, *order_by: _eo.OrderSpec | _eo.Orderable) -> Self: ...
+    def filter(self, predicate: BoolPredicate) -> Expr[T]: ...
+    def within_group(self, *order_by: _s.OrderSpec | ExprBase) -> Expr[T]: ...
     def over(
-        self, *, partition_by: _c.PartitionByArg = (), order_by: _c.OrderByArg = (),
-        frame: _eo.WindowFrame | None = None,
-    ) -> Self: ...
-    def in_any(self, values: _eo.InAnyArg[T]) -> _EB: ...
-    def ne_all(self, values: Sequence[T]) -> _EB: ...
-    def is_null(self) -> _EB: ...
-    def is_not_null(self) -> _EB: ...
-    def is_distinct_from(self, o: _TOp[T]) -> _EB: ...
-    def is_not_distinct_from(self, o: _TOp[T]) -> _EB: ...
-    def like(self, p: str | _VE[str]) -> _EB: ...
-    def not_like(self, p: str | _VE[str]) -> _EB: ...
-    def ilike(self, p: str | _VE[str]) -> _EB: ...
-    def concat(self, other: _TOp[T]) -> _E[T]: ...
-    def between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: ...
-    def not_between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: ...
-    def is_true(self) -> _EB: ...
-    def is_false(self) -> _EB: ...
-    def is_not_true(self) -> _EB: ...
-    def is_not_false(self) -> _EB: ...
-    def not_ilike(self, p: str | _VE[str]) -> _EB: ...
-    def regex(self, p: str | _VE[str]) -> _EB: ...
-    def iregex(self, p: str | _VE[str]) -> _EB: ...
-    def not_regex(self, p: str | _VE[str]) -> _EB: ...
-    def not_iregex(self, p: str | _VE[str]) -> _EB: ...
-    def startswith(self: _MOpt[str], prefix: str, *, case_sensitive: bool = True) -> _EB: ...
-    def endswith(self: _MOpt[str], suffix: str, *, case_sensitive: bool = True) -> _EB: ...
-    def like_template(self: _MOpt[str], template: Template) -> _EB: ...
-    def ilike_template(self: _MOpt[str], template: Template) -> _EB: ...
-    def overlaps(self, other: _TOp[T]) -> _EB: ...
-    def array_append[E](self: _MOpt[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
-    def array_prepend[E](self: _MOpt[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
-    @overload
-    def array_cat[E](self: _M[_L[E]], other: _Op[_L[E]]) -> _E[_L[E]]: ...
-    @overload
-    def array_cat[E](self: _M[_LN[E]], other: _TOp[_L[E]]) -> _E[_L[E]]: ...
-    @overload
-    def array_cat[E](self: _M[_LN[E]], other: _VE[_LN[E]]) -> _E[_LN[E]]: ...
-    @overload
-    def array_remove[E](self: _M[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
-    @overload
-    def array_remove[E](self: _M[_LN[E]], elem: _TOp[E]) -> _E[_LN[E]]: ...
-    @overload
-    def array_replace[E](self: _M[_L[E]], old: _TOp[E], new: _TOp[E]) -> _E[_L[E]]: ...
-    @overload
-    def array_replace[E](self: _M[_LN[E]], old: _TOp[E], new: _TOp[E]) -> _E[_LN[E]]: ...
-    @overload
-    def contains(self: _MOpt[str], other: str, *, case_sensitive: bool = True) -> _EB: ...
-    @overload
-    def contains(self, other: _A) -> _EB: ...
-    def contained_by(self, other: _A) -> _EB: ...
-    def inet_contained_by(self, other: _A) -> _EB: ...
-    def inet_contained_by_or_eq(self, other: _A) -> _EB: ...
-    def inet_contains(self, other: _A) -> _EB: ...
-    def inet_contains_or_eq(self, other: _A) -> _EB: ...
-    def ltree_ancestor_of(self, o: _A) -> _EB: ...
-    def ltree_descendant_of(self, o: _A) -> _EB: ...
-    def ltree_match(self, p: _A) -> _EB: ...
-    def ltree_concat(self, o: _A) -> _E[str]: ...
-    def ts_match(self, q: _eo.TsArg) -> _EB: ...
-    def json_get(self, k: _JK) -> _E[_eo.JsonVal]: ...
-    def json_text(self, k: _JK) -> _E[str | None]: ...
-    def json_contains(self, v: object) -> _EB: ...
-    def json_has_key(self, k: _eo.JsonStrKey) -> _EB: ...
-    def json_has_any_key(self, ks: _eo.StrSeq) -> _EB: ...
-    def json_has_all_keys(self, ks: _eo.StrSeq) -> _EB: ...
-    def op[R = PgValue](self, operator: InfixOp[R], rhs: _A) -> _E[R]: ...
-    def collate(self, collation: str) -> _E[T]: ...
-    def at_time_zone(self, tz: str | _E[str]) -> _E[datetime]: ...
-    @overload
-    def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> _E[R]: ...
-    @overload
-    def cast[R: PgValue](self, pg_type: TypeForm[R]) -> _E[R]: ...
+        self,
+        *,
+        partition_by: _eb._PBy = None,
+        order_by: _eb._OBy = None,
+        frame: _s.WindowFrame | None = None,
+    ) -> Expr[T]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -102,12 +91,10 @@ Typed SQL expression node backed by `RustExpr`. Supports Python comparison (`==`
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class OrderSpec:
-    column: str
+    expr: object
     descending: bool = False
-    nulls_first: bool = False
-    nulls_last: bool = False
-    table: str | None = None
-    expr: RustExpr | None = None
+    nulls_first: bool | None = None
+    nulls_last: bool | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -129,7 +116,7 @@ Escapes `%`, `_`, and the escape character (`\` by default) in user-supplied str
 
 <!-- dorm:sig pgdorm:concat_template -->
 ```python title="signature"
-def concat_template(template: Template) -> _m.Expr[str]: ...
+def concat_template(template: Template) -> Expr[str]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -142,7 +129,10 @@ Compiles a PEP 750 template literal (`t"..."`) into a parameterized PostgreSQL s
 <!-- dorm:sig pgdorm.typing:ParamRef -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ParamRef[T = PgValue](ParamRefBase, ValueExpr[T]): ...
+class ParamRef[T](ParamRefBase):
+    pg_type: str
+    py_type: object = None
+    binder: SlotBinder | None = field(default=None, compare=False)
 ```
 <!-- /dorm:sig -->
 
@@ -152,7 +142,12 @@ Named typed parameter placeholder returned by `param(...)` for use with `prepare
 
 <!-- dorm:sig pgdorm:param -->
 ```python title="signature"
-def param[T](name: str, py_type: TypeForm[T], *, pg_type: str | None = None) -> ParamRef[T]: ...
+def param[T](
+    name: str,
+    py_type: TypeForm[T],
+    *,
+    pg_type: str | None = None,
+) -> ParamRef[T]: ...
 ```
 
 Used in: [Prepared Queries](../guide/prepared-queries.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -164,7 +159,7 @@ Declares a named bind parameter placeholder for `prepare(...)`.
 
 <!-- dorm:sig pgdorm:lit -->
 ```python title="signature"
-def lit[T: PgValue](value: T, pg_type: str | CustomType | TypeFormLike | None = None) -> Expr[T]: ...
+def lit[T](value: T, pg_type: str | CustomType | TypeForm[object] | None = None) -> Expr[T]: ...
 ```
 
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · +6 more
@@ -176,13 +171,7 @@ Wraps a Python value as a bound SQL expression parameter.
 
 <!-- dorm:sig pgdorm:func -->
 ```python title="signature"
-def func[R: PgValue = PgValue](
-    name: str,
-    *args: ExprArg,
-    pg_type: str | None = None,
-    order_by: OrderByArg = (),
-    returns: type[R] | None = None,
-) -> Expr[R]: ...
+func = _FuncNamespace()
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +6 more
@@ -195,12 +184,10 @@ Helper for calling arbitrary PostgreSQL SQL functions (e.g., `pgd.func("lower", 
 <!-- dorm:sig pgdorm:cast -->
 ```python title="signature"
 @overload
-def cast[R: PgValue](
-    value: ColBase | ExprBase | PgValue, pg_type: str | CustomType, *, returns: type[R]
-) -> Expr[R]: ...
+def cast[R](value: object, target: TypeForm[R], *, returns: None = None) -> Expr[R]: ...
 
 @overload
-def cast[R: PgValue](value: ColBase | ExprBase | PgValue, pg_type: TypeForm[R]) -> Expr[R]: ...
+def cast[R](value: object, target: str | CustomType, *, returns: TypeForm[R]) -> Expr[R]: ...
 ```
 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
@@ -213,25 +200,31 @@ Emits `cast(<expr> AS <pg_type>)`. Pass a direct Python type (e.g., `pgd.cast(ex
 <!-- dorm:sig pgdorm:case -->
 ```python title="signature"
 @overload
-def case[R: PgValue](
-    *whens: tuple[BoolPredicate, ValueExpr[R]],
-    else_: UnsetType | None = UNSET,
-    pg_type: str | CustomType | TypeFormLike | None = None,
-) -> Expr[R | None]: ...
+def case[T](
+    *whens: tuple[BoolPredicate, T | Expr[T]],
+    else_: T | Expr[T],
+    pg_type: str | TypeForm[T] | None = None,
+) -> Expr[T]: ...
 
 @overload
-def case[R: PgValue](
-    *whens: tuple[BoolPredicate, TypedOperand[R]],
-    else_: UnsetType | None = UNSET,
-    pg_type: str | CustomType | TypeFormLike | None = None,
-) -> Expr[R | None]: ...
+def case[T](
+    *whens: tuple[BoolPredicate, T | Expr[T] | None],
+    else_: T | Expr[T] | None,
+    pg_type: str | TypeForm[T] | None = None,
+) -> Expr[T | None]: ...
 
 @overload
-def case[R: PgValue](
-    *whens: tuple[BoolPredicate, TypedOperand[R]],
-    else_: TypedOperand[R],
-    pg_type: str | CustomType | TypeFormLike | None = None,
-) -> Expr[R]: ...
+def case[T](
+    *whens: tuple[BoolPredicate, T | Expr[T] | None],
+    pg_type: str | TypeForm[T] | None = None,
+) -> Expr[T | None]: ...
+
+@overload
+def case(
+    *whens: tuple[BoolPredicate, object],
+    else_: object = ...,
+    pg_type: str | TypeForm[object] | None = None,
+) -> Expr[object]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -243,7 +236,7 @@ Emits a SQL `CASE WHEN ... THEN ... ELSE ... END` expression.
 
 <!-- dorm:sig pgdorm:extract -->
 ```python title="signature"
-def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]: ...
+def extract(field: ExtractField, expr: object) -> Expr[Decimal]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -253,7 +246,7 @@ Emits `extract(<field> FROM <source>)`.
 
 <!-- dorm:sig pgdorm:now -->
 ```python title="signature"
-def now() -> ServerDefaultExpr[datetime]: ...
+def now() -> _NowExpr: ...
 ```
 
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -266,28 +259,21 @@ Emits PostgreSQL `now()` returning `TIMESTAMPTZ`.
 <!-- dorm:sig pgdorm:tuple_ -->
 ```python title="signature"
 @overload
-def tuple_[T1: PgValue, T2: PgValue](
-    c1: _TupleItem[T1], c2: _TupleItem[T2], /
-) -> Expr[tuple[T1, T2]]: ...
+def tuple_[T1](a: _TArg[T1]) -> Expr[tuple[T1]]: ...
 
 @overload
-def tuple_[T1: PgValue, T2: PgValue, T3: PgValue](
-    c1: _TupleItem[T1], c2: _TupleItem[T2], c3: _TupleItem[T3], /
-) -> Expr[tuple[T1, T2, T3]]: ...
+def tuple_[T1, T2](a: _TArg[T1], b: _TArg[T2]) -> Expr[tuple[T1, T2]]: ...
 
 @overload
-def tuple_[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-    c1: _TupleItem[T1],
-    c2: _TupleItem[T2],
-    c3: _TupleItem[T3],
-    c4: _TupleItem[T4],
-    /,
+def tuple_[T1, T2, T3](a: _TArg[T1], b: _TArg[T2], c: _TArg[T3]) -> Expr[tuple[T1, T2, T3]]: ...
+
+@overload
+def tuple_[T1, T2, T3, T4](
+    a: _TArg[T1], b: _TArg[T2], c: _TArg[T3], d: _TArg[T4]
 ) -> Expr[tuple[T1, T2, T3, T4]]: ...
 
 @overload
-def tuple_(
-    first: _TupleOperand, second: _TupleOperand, *rest: _TupleOperand
-) -> Expr[tuple[PgValue, ...]]: ...
+def tuple_(*items: object) -> Expr[tuple[object, ...]]: ...
 ```
 
 Used in: [Testing Your App](../story/20_testing_your_app.md)
@@ -299,11 +285,7 @@ Builds a SQL row-value tuple `(a, b, ...)` for keyset pagination comparisons (`t
 
 <!-- dorm:sig pgdorm:and_ -->
 ```python title="signature"
-@overload
-def and_(first: _ExprOpsMixin[bool], /, *rest: _ExprOpsMixin[bool] | None) -> Expr[bool]: ...
-
-@overload
-def and_(*exprs: _ExprOpsMixin[bool] | None) -> Expr[bool] | None: ...
+def and_(*preds: BoolPredicate | None) -> Expr[bool] | None: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -315,11 +297,7 @@ Combines boolean expressions with SQL `AND`.
 
 <!-- dorm:sig pgdorm:or_ -->
 ```python title="signature"
-@overload
-def or_(first: _ExprOpsMixin[bool], /, *rest: _ExprOpsMixin[bool] | None) -> Expr[bool]: ...
-
-@overload
-def or_(*exprs: _ExprOpsMixin[bool] | None) -> Expr[bool] | None: ...
+def or_(*preds: BoolPredicate | None) -> Expr[bool] | None: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -332,19 +310,18 @@ Combines boolean expressions with SQL `OR`.
 <!-- dorm:sig pgdorm:coalesce -->
 ```python title="signature"
 @overload
-def coalesce[T: PgValue](
-    first: ValueExpr[T | None] | ValueExpr[T],
-    *rest: TypedOperand[T],
+def coalesce[T](first: None, second: T | Expr[T], *rest: T | Expr[T] | None) -> Expr[T]: ...
+
+@overload
+def coalesce[T](
+    first: T | Expr[T | None] | None, second: T | Expr[T], *rest: T | Expr[T] | None
 ) -> Expr[T]: ...
 
 @overload
-def coalesce[T: PgValue](first: None, *rest: TypedOperand[T]) -> Expr[T]: ...
+def coalesce[T](first: T | Expr[T], *rest: T | Expr[T] | None) -> Expr[T]: ...
 
 @overload
-def coalesce[T: PgValue](
-    first: TypedOperand[T] | None,
-    *rest: TypedOperand[T],
-) -> Expr[T]: ...
+def coalesce(*args: object) -> Expr[object]: ...
 ```
 
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · +1 more
@@ -360,16 +337,13 @@ Emits `coalesce(arg1, arg2, ...)`.
 def nullif(a: None, b: None) -> Expr[None]: ...
 
 @overload
-def nullif[T: PgValue](
-    a: ValueExpr[T] | ValueExpr[T | None],
-    b: TypedOperand[T] | ValueExpr[T | None] | None,
-) -> Expr[T | None]: ...
+def nullif[T](a: None, b: T | Expr[T]) -> Expr[T | None]: ...
 
 @overload
-def nullif[T: PgValue](
-    a: TypedOperand[T] | ValueExpr[T | None] | None,
-    b: TypedOperand[T] | ValueExpr[T | None] | None,
-) -> Expr[T | None]: ...
+def nullif[T](a: T | Expr[T] | None, b: T | Expr[T] | None) -> Expr[T | None]: ...
+
+@overload
+def nullif(a: object, b: object) -> Expr[object]: ...
 ```
 
 Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -382,19 +356,18 @@ Emits `nullif(a, b)`.
 <!-- dorm:sig pgdorm:greatest -->
 ```python title="signature"
 @overload
-def greatest[T: PgValue](
-    first: ValueExpr[T | None] | ValueExpr[T],
-    *rest: TypedOperand[T],
+def greatest[T](first: None, second: T | Expr[T], *rest: T | Expr[T] | None) -> Expr[T]: ...
+
+@overload
+def greatest[T](
+    first: T | Expr[T | None] | None, second: T | Expr[T], *rest: T | Expr[T] | None
 ) -> Expr[T]: ...
 
 @overload
-def greatest[T: PgValue](first: None, *rest: TypedOperand[T]) -> Expr[T]: ...
+def greatest[T](first: T | Expr[T], *rest: T | Expr[T]) -> Expr[T]: ...
 
 @overload
-def greatest[T: PgValue](
-    first: TypedOperand[T] | None,
-    *rest: TypedOperand[T],
-) -> Expr[T]: ...
+def greatest(*args: object) -> Expr[object]: ...
 ```
 
 Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
@@ -407,19 +380,18 @@ Emits `greatest(arg1, arg2, ...)`.
 <!-- dorm:sig pgdorm:least -->
 ```python title="signature"
 @overload
-def least[T: PgValue](
-    first: ValueExpr[T | None] | ValueExpr[T],
-    *rest: TypedOperand[T],
+def least[T](first: None, second: T | Expr[T], *rest: T | Expr[T] | None) -> Expr[T]: ...
+
+@overload
+def least[T](
+    first: T | Expr[T | None] | None, second: T | Expr[T], *rest: T | Expr[T] | None
 ) -> Expr[T]: ...
 
 @overload
-def least[T: PgValue](first: None, *rest: TypedOperand[T]) -> Expr[T]: ...
+def least[T](first: T | Expr[T], *rest: T | Expr[T]) -> Expr[T]: ...
 
 @overload
-def least[T: PgValue](
-    first: TypedOperand[T] | None,
-    *rest: TypedOperand[T],
-) -> Expr[T]: ...
+def least(*args: object) -> Expr[object]: ...
 ```
 
 Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -436,7 +408,7 @@ Emits `least(arg1, arg2, ...)`.
 <!-- dorm:sig pgdorm:count -->
 ```python title="signature"
 def count(
-    col: ColBase | ExprBase | None = None,
+    expr: ExprBase | None = None,
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
@@ -454,7 +426,7 @@ Emits `count(*)` (when `col is None`) or `count([DISTINCT] <col>) [FILTER (WHERE
 ```python title="signature"
 @overload
 def sum(
-    col: Col[Decimal] | Expr[Decimal] | Col[Decimal | None] | Expr[Decimal | None],
+    expr: Expr[Decimal] | Expr[Decimal | None],
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
@@ -462,19 +434,19 @@ def sum(
 
 @overload
 def sum(
-    col: Col[int] | Expr[int] | Col[int | None] | Expr[int | None],
-    *,
-    distinct: bool = False,
-    filter: BoolPredicate | None = None,
-) -> Expr[int | Decimal | None]: ...
-
-@overload
-def sum(
-    col: Col[float] | Expr[float] | Col[float | None] | Expr[float | None],
+    expr: Expr[float] | Expr[float | None],
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
 ) -> Expr[float | None]: ...
+
+@overload
+def sum(
+    expr: Expr[int] | Expr[int | None],
+    *,
+    distinct: bool = False,
+    filter: BoolPredicate | None = None,
+) -> Expr[int | Decimal | None]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
@@ -487,11 +459,11 @@ Emits `sum([DISTINCT] <col>)`.
 <!-- dorm:sig pgdorm:avg -->
 ```python title="signature"
 def avg(
-    col: ColBase | ExprBase,
+    expr: ExprBase,
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
-) -> Expr[Decimal | None]: ...
+) -> Expr[Decimal | float | None]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -503,7 +475,11 @@ Emits `avg([DISTINCT] <col>)`.
 
 <!-- dorm:sig pgdorm:min -->
 ```python title="signature"
-def min[T: PgValue](col: ValueExpr[T], *, filter: BoolPredicate | None = None) -> Expr[T | None]: ...
+def min[T](
+    expr: Expr[T],
+    *,
+    filter: BoolPredicate | None = None,
+) -> Expr[T | None]: ...
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -515,7 +491,11 @@ Emits `min(<col>)`.
 
 <!-- dorm:sig pgdorm:max -->
 ```python title="signature"
-def max[T: PgValue](col: ValueExpr[T], *, filter: BoolPredicate | None = None) -> Expr[T | None]: ...
+def max[T](
+    expr: Expr[T],
+    *,
+    filter: BoolPredicate | None = None,
+) -> Expr[T | None]: ...
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -527,11 +507,11 @@ Emits `max(<col>)`.
 
 <!-- dorm:sig pgdorm:array_agg -->
 ```python title="signature"
-def array_agg[T: PgValue](
-    expr: ValueExpr[T],
+def array_agg[T](
+    expr: Expr[T],
     *,
     distinct: bool = False,
-    order_by: OrderByArg = (),
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
     filter: BoolPredicate | None = None,
 ) -> Expr[list[T] | None]: ...
 ```
@@ -546,11 +526,11 @@ Emits `array_agg([DISTINCT] <expr> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 <!-- dorm:sig pgdorm:string_agg -->
 ```python title="signature"
 def string_agg(
-    expr: ValueExpr[str] | ValueExpr[str | None],
-    sep: str | ValueExpr[str],
+    expr: Expr[str] | Expr[str | None],
+    delimiter: str | Expr[str] | ParamRef[str],
     *,
     distinct: bool = False,
-    order_by: OrderByArg = (),
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
     filter: BoolPredicate | None = None,
 ) -> Expr[str | None]: ...
 ```
@@ -565,12 +545,12 @@ Emits `string_agg([DISTINCT] <expr>, <sep> [ORDER BY ...]) [FILTER (WHERE ...)]`
 <!-- dorm:sig pgdorm:jsonb_agg -->
 ```python title="signature"
 def jsonb_agg(
-    expr: ExprArg,
+    expr: ExprBase,
     *,
     distinct: bool = False,
-    order_by: OrderByArg = (),
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
     filter: BoolPredicate | None = None,
-) -> Expr[JsonValue | None]: ...
+) -> Expr[list[object] | None]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -583,7 +563,9 @@ Emits `jsonb_agg([DISTINCT] <expr> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 <!-- dorm:sig pgdorm:bool_and -->
 ```python title="signature"
 def bool_and(
-    expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: BoolPredicate | None = None
+    expr: BoolPredicate,
+    *,
+    filter: BoolPredicate | None = None,
 ) -> Expr[bool | None]: ...
 ```
 
@@ -597,7 +579,9 @@ Emits `bool_and(<expr>) [FILTER (WHERE ...)]`.
 <!-- dorm:sig pgdorm:bool_or -->
 ```python title="signature"
 def bool_or(
-    expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: BoolPredicate | None = None
+    expr: BoolPredicate,
+    *,
+    filter: BoolPredicate | None = None,
 ) -> Expr[bool | None]: ...
 ```
 
@@ -611,9 +595,11 @@ Emits `bool_or(<expr>) [FILTER (WHERE ...)]`.
 <!-- dorm:sig pgdorm:percentile_cont -->
 ```python title="signature"
 def percentile_cont(
-    fraction: float | ValueExpr[float],
+    fraction: float | Decimal | Expr[float] | ParamRef[float],
     *,
-    order_by: OrderByArg,
+    within_group: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[float | None]: ...
 ```
 
@@ -626,10 +612,12 @@ Emits the ordered-set aggregate `percentile_cont(<fraction>) WITHIN GROUP (ORDER
 
 <!-- dorm:sig pgdorm:percentile_disc -->
 ```python title="signature"
-def percentile_disc[T: PgValue](
-    fraction: float | ValueExpr[float],
+def percentile_disc[T](
+    fraction: float | Decimal | Expr[float] | ParamRef[float],
     *,
-    order_by: OrderByArg,
+    within_group: OrderSpec | Expr[T] | Sequence[OrderSpec | Expr[T]] | None = None,
+    order_by: OrderSpec | Expr[T] | Sequence[OrderSpec | Expr[T]] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[T | None]: ...
 ```
 
@@ -642,7 +630,7 @@ Emits the ordered-set aggregate `percentile_disc(<fraction>) WITHIN GROUP (ORDER
 
 <!-- dorm:sig pgdorm:rollup -->
 ```python title="signature"
-def rollup(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec: ...
+def rollup(*cols: ExprBase) -> GroupByItem: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
@@ -654,7 +642,7 @@ Produces a `ROLLUP(...)` grouping specification for `Select.group_by(...)`. See 
 
 <!-- dorm:sig pgdorm:cube -->
 ```python title="signature"
-def cube(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec: ...
+def cube(*cols: ExprBase) -> GroupByItem: ...
 ```
 <!-- /dorm:sig -->
 
@@ -664,7 +652,7 @@ Produces a `CUBE(...)` grouping specification for `Select.group_by(...)`.
 
 <!-- dorm:sig pgdorm:grouping_sets -->
 ```python title="signature"
-def grouping_sets(*sets: Sequence[ColBase | ExprBase]) -> GroupBySpec: ...
+def grouping_sets(*sets: Sequence[ExprBase] | ExprBase) -> GroupByItem: ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -676,7 +664,7 @@ Produces a `GROUPING SETS ((...), ...)` specification for `Select.group_by(...)`
 
 <!-- dorm:sig pgdorm:grouping -->
 ```python title="signature"
-def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]: ...
+def grouping(*cols: ExprBase) -> Expr[int]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
@@ -688,10 +676,7 @@ Emits PostgreSQL `grouping(...)` bitmask expression for distinguishing subtotal 
 
 <!-- dorm:sig pgdorm.typing:GroupBySpec -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class GroupBySpec:
-    kind: GroupByKind
-    sets: tuple[tuple[RustExpr, ...], ...]
+type GroupBySpec = GroupByItem | ExprBase
 ```
 <!-- /dorm:sig -->
 
@@ -765,10 +750,10 @@ Emits `cume_dist()` (cumulative distribution in `(0.0, 1.0]`). Chain with `.over
 
 <!-- dorm:sig pgdorm:lag -->
 ```python title="signature"
-def lag[T: PgValue](
-    col: ValueExpr[T],
-    offset: int | None = None,
-    default: TypedOperand[T] | None = None,
+def lag[T](
+    expr: Expr[T],
+    offset: int | Expr[int] | ParamRef[int] | None = None,
+    default: T | Expr[T] | ParamRef[T] | None = None,
 ) -> Expr[T | None]: ...
 ```
 
@@ -781,10 +766,10 @@ Emits `lag(<expr>, <offset>, <default>)`. Chain with `.over(...)`.
 
 <!-- dorm:sig pgdorm:lead -->
 ```python title="signature"
-def lead[T: PgValue](
-    col: ValueExpr[T],
-    offset: int | None = None,
-    default: TypedOperand[T] | None = None,
+def lead[T](
+    expr: Expr[T],
+    offset: int | Expr[int] | ParamRef[int] | None = None,
+    default: T | Expr[T] | ParamRef[T] | None = None,
 ) -> Expr[T | None]: ...
 ```
 
@@ -797,7 +782,7 @@ Emits `lead(<expr>, <offset>, <default>)`. Chain with `.over(...)`.
 
 <!-- dorm:sig pgdorm:first_value -->
 ```python title="signature"
-def first_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
+def first_value[T](expr: Expr[T]) -> Expr[T | None]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -809,7 +794,7 @@ Emits `first_value(<expr>)`. Chain with `.over(...)`.
 
 <!-- dorm:sig pgdorm:last_value -->
 ```python title="signature"
-def last_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
+def last_value[T](expr: Expr[T]) -> Expr[T | None]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -824,8 +809,10 @@ Emits `last_value(<expr>)`. Chain with `.over(...)`.
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WindowFrame:
     units: FrameUnits = FrameUnits.ROWS
-    start: FrameBound = FrameBoundKind.UNBOUNDED_PRECEDING
-    end: FrameBound | None = FrameBoundKind.CURRENT_ROW
+    start: FrameBoundKind | tuple[int | timedelta | Decimal | float, FrameOffsetDir] = (
+        FrameBoundKind.UNBOUNDED_PRECEDING
+    )
+    end: FrameBoundKind | tuple[int | timedelta | Decimal | float, FrameOffsetDir] | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -848,7 +835,7 @@ Window frame mode (`ROWS`, `RANGE`, or `GROUPS`).
 
 <!-- dorm:sig pgdorm.typing:FrameBound -->
 ```python title="signature"
-type FrameBound = FrameBoundKind | tuple[int | timedelta | Decimal | float, FrameOffsetDir]
+type FrameBound = FrameBoundKind | tuple[int | float | Decimal | timedelta, FrameOffsetDir]
 ```
 <!-- /dorm:sig -->
 
@@ -858,7 +845,7 @@ Start or end boundary of a `WindowFrame`.
 
 <!-- dorm:sig pgdorm:rows_between -->
 ```python title="signature"
-def rows_between(start: _IntFrameBound, end: _IntFrameBound | None = None) -> WindowFrame: ...
+def rows_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -882,7 +869,7 @@ Constructs a `RANGE BETWEEN <start> AND <end>` window frame, supporting `FrameBo
 
 <!-- dorm:sig pgdorm:groups_between -->
 ```python title="signature"
-def groups_between(start: _IntFrameBound, end: _IntFrameBound | None = None) -> WindowFrame: ...
+def groups_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame: ...
 ```
 <!-- /dorm:sig -->
 
@@ -896,7 +883,12 @@ Constructs a `GROUPS BETWEEN <start> AND <end>` window frame.
 
 <!-- dorm:sig pgdorm:to_tsvector -->
 ```python title="signature"
-def to_tsvector(document: ExprArg, *, config: str | None = None) -> Expr[str]: ...
+def to_tsvector(
+    first: object,
+    second: object = None,
+    *,
+    config: str | ExprBase | None = None,
+) -> Expr[str]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
@@ -908,7 +900,9 @@ Emits `to_tsvector([<config>, ]<document>)`.
 
 <!-- dorm:sig pgdorm:to_tsquery -->
 ```python title="signature"
-def to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
+def to_tsquery(
+    first: object, second: object = None, *, config: str | ExprBase | None = None
+) -> Expr[str]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -920,7 +914,9 @@ Emits `to_tsquery([<config>, ]<query>)`.
 
 <!-- dorm:sig pgdorm:plainto_tsquery -->
 ```python title="signature"
-def plainto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
+def plainto_tsquery(
+    first: object, second: object = None, *, config: str | ExprBase | None = None
+) -> Expr[str]: ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -933,11 +929,11 @@ Emits `plainto_tsquery([<config>, ]<query>)`.
 <!-- dorm:sig pgdorm:ts_headline -->
 ```python title="signature"
 def ts_headline(
-    doc: ExprArg,
-    query: ExprArg,
+    document: Expr[str] | Expr[str | None],
+    query: ExprBase,
     *,
-    config: str | RegConfig | None = None,
-    options: str | None = None,
+    config: str | ExprBase | None = None,
+    options: str | Expr[str] | None = None,
 ) -> Expr[str]: ...
 ```
 
@@ -950,7 +946,9 @@ Emits PostgreSQL `ts_headline([<config>::regconfig, ]<document>, <query>[, <opti
 
 <!-- dorm:sig pgdorm:phraseto_tsquery -->
 ```python title="signature"
-def phraseto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
+def phraseto_tsquery(
+    first: object, second: object = None, *, config: str | ExprBase | None = None
+) -> Expr[str]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -962,7 +960,9 @@ Emits `phraseto_tsquery([<config>, ]<query>)`.
 
 <!-- dorm:sig pgdorm:websearch_to_tsquery -->
 ```python title="signature"
-def websearch_to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
+def websearch_to_tsquery(
+    first: object, second: object = None, *, config: str | ExprBase | None = None
+) -> Expr[str]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
@@ -974,7 +974,7 @@ Emits `websearch_to_tsquery([<config>, ]<query>)`.
 
 <!-- dorm:sig pgdorm:ts_rank -->
 ```python title="signature"
-def ts_rank(vector: ExprArg, query: ExprArg) -> Expr[float]: ...
+def ts_rank(vector: object, query: object) -> Expr[float]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
@@ -986,7 +986,7 @@ Emits `ts_rank(<vector>, <query>)`.
 
 <!-- dorm:sig pgdorm:ts_rank_cd -->
 ```python title="signature"
-def ts_rank_cd(vector: ExprArg, query: ExprArg) -> Expr[float]: ...
+def ts_rank_cd(vector: object, query: object) -> Expr[float]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -998,10 +998,7 @@ Emits `ts_rank_cd(<vector>, <query>)` (cover-density ranking).
 
 <!-- dorm:sig pgdorm:setweight -->
 ```python title="signature"
-def setweight(
-    vector: ExprArg,
-    weight: LexemeWeight | Literal["A", "B", "C", "D"],
-) -> Expr[str]: ...
+def setweight(vector: object, weight: LexemeWeight | str) -> Expr[str]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -1013,7 +1010,7 @@ Emits PostgreSQL `setweight(<vector>, <weight>)` assigning a typed `LexemeWeight
 
 <!-- dorm:sig pgdorm:tsvector_concat -->
 ```python title="signature"
-def tsvector_concat(first: ExprArg, second: ExprArg, *rest: ExprArg) -> Expr[str]: ...
+def tsvector_concat(*vectors: object) -> Expr[str]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -1043,7 +1040,7 @@ Strict `StrEnum` of PostgreSQL full-text lexeme weights (`A`, `B`, `C`, `D`) acc
 
 <!-- dorm:sig pgdorm:table_row -->
 ```python title="signature"
-def table_row(target: TableRef) -> Expr[JsonObject]: ...
+def table_row(target: object) -> Expr[object]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1053,7 +1050,7 @@ References a whole-row composite value (`<table>`) for use with `row_to_json(...
 
 <!-- dorm:sig pgdorm:row_to_json -->
 ```python title="signature"
-def row_to_json(target: type[Table] | TableAlias | ExprArg) -> Expr[JsonObject]: ...
+def row_to_json(target: object) -> Expr[JsonObject]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1063,7 +1060,7 @@ Emits `row_to_json(<target>)`.
 
 <!-- dorm:sig pgdorm:to_jsonb -->
 ```python title="signature"
-def to_jsonb(target: type[Table] | TableAlias | ExprArg) -> Expr[JsonValue]: ...
+def to_jsonb(target: object) -> Expr[JsonObject]: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -1075,7 +1072,7 @@ Emits `to_jsonb(<target>)`.
 
 <!-- dorm:sig pgdorm:json_object -->
 ```python title="signature"
-def json_object(**fields: ExprArg) -> Expr[JsonObject]: ...
+def json_object(**fields: object) -> Expr[JsonObject]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1149,7 +1146,7 @@ Emits PostgreSQL's parentheseless `CURRENT_CATALOG` expression (current database
 
 <!-- dorm:sig pgdorm:xmax -->
 ```python title="signature"
-def xmax(table: TableRef) -> Col[int]: ...
+def xmax(table: object) -> Col[int]: ...
 ```
 
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md)

@@ -14,7 +14,11 @@ These symbols are exported exclusively from `pgdorm.typing` for static type chec
 
 <!-- dorm:sig pgdorm.typing:AliasedExpr -->
 ```python title="signature"
-class AliasedExpr[T = PgValue](NamedExpr[T]): ...
+class AliasedExpr[T](NamedExpr[T]):
+    @property
+    def alias_name(self) -> str: ...
+    @property
+    def inner(self) -> Expr[T]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -25,7 +29,12 @@ Typed expression bound to an explicit SQL `AS <alias>` output column name via `.
 <!-- dorm:sig pgdorm.typing:BoundCol -->
 ```python title="signature"
 class BoundCol[OwnerT, T](Col[T]):
-    def to(self, value: TypedOperand[T] | UnsetType) -> Assign[OwnerT]: ...
+    @overload
+    def to[V](
+        self: BoundCol[OwnerT, V | None], value: V | Expr[V] | Expr[V | None] | UnsetType | None
+    ) -> Assign[OwnerT]: ...
+    @overload
+    def to(self, value: T | Expr[T] | UnsetType) -> Assign[OwnerT]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -35,11 +44,19 @@ Column descriptor parameterized by both its owning `Table` subclass (`OwnerT`) a
 
 <!-- dorm:sig pgdorm.typing:ColBase -->
 ```python title="signature"
-class ColBase:
+class ColBase[T = _AnyCol](Expr[T]):
     @property
     def qualifier(self) -> str: ...
-    def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec: ...
-    def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec: ...
+    @property
+    def pg_type_info(self) -> PgType: ...
+    def for_alias(self, alias_name: str) -> ColBase[T]: ...
+    def alias(self, name: str) -> AliasedExpr[T]: ...
+    @overload
+    def to[V](
+        self: ColBase[V | None], value: V | Expr[V] | Expr[V | None] | UnsetType | None
+    ) -> Assign[object]: ...
+    @overload
+    def to(self, value: T | Expr[T] | UnsetType) -> Assign[object]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -51,10 +68,14 @@ Non-generic runtime base class of `Col[T]`, used in generic helper signatures th
 ```python title="signature"
 class LockMode(IntEnum):
     NONE = 1
-    SHARE_UPDATE_EXCLUSIVE = 2
-    SHARE = 3
-    SHARE_ROW_EXCLUSIVE = 4
-    ACCESS_EXCLUSIVE = 5
+    ACCESS_SHARE = 2
+    ROW_SHARE = 3
+    ROW_EXCLUSIVE = 4
+    SHARE_UPDATE_EXCLUSIVE = 5
+    SHARE = 6
+    SHARE_ROW_EXCLUSIVE = 7
+    EXCLUSIVE = 8
+    ACCESS_EXCLUSIVE = 9
 ```
 <!-- /dorm:sig -->
 
@@ -65,7 +86,7 @@ Lock severity level (`NONE`, `SHARE_UPDATE_EXCLUSIVE`, `SHARE`, `SHARE_ROW_EXCLU
 <!-- dorm:sig pgdorm.typing:LocalSettings -->
 ```python title="signature"
 class LocalSettings(Protocol):
-    def items(self) -> Iterable[tuple[str | SettingBase, SettingValue]]: ...
+    def items(self) -> Iterable[tuple[str | Setting[object], SettingValue]]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -91,8 +112,16 @@ Lock timeout, retry, and lease policy passed to `sync_schema` and `upgrade_schem
 
 <!-- dorm:sig pgdorm.typing:DmlStatement -->
 ```python title="signature"
-type DmlStatement[T: Table = Table, S: Table = Table] = (
-    Insert[T] | InsertFromSelect[T] | InsertMany[T] | Update[T] | Delete[T] | Merge[T, S]
+type DmlStatement = (
+    Insert[object]
+    | InsertMany[object]
+    | Update[object]
+    | UpdateMany[object]
+    | Delete[object]
+    | Truncate[object]
+    | Merge[object, object]
+    | Returning[object]
+    | WriteWithQuery[object]
 )
 ```
 <!-- /dorm:sig -->
@@ -101,12 +130,10 @@ type DmlStatement[T: Table = Table, S: Table = Table] = (
 
 <!-- dorm:sig pgdorm.typing:Generated -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Generated:
-    def __init__[T: PgValue](self, col: Col[T], expr: ValueExpr[T]) -> None: ...
     col: ColBase
+    expr: ExprNode
     expr_sql: str
-    expr: RustExpr | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -116,17 +143,7 @@ Typed binding returned from `@classmethod def __generated__(cls) -> tuple[Genera
 
 <!-- dorm:sig pgdorm.typing:TableConstraint -->
 ```python title="signature"
-type TableConstraint = (
-    Unique
-    | Index
-    | Check
-    | ForeignKey
-    | TemporalForeignKey
-    | TemporalUnique
-    | Exclude
-    | PartitionBy
-    | ExternalPartition
-)
+class TableConstraint: ...
 ```
 <!-- /dorm:sig -->
 
@@ -138,10 +155,12 @@ Union of all table-level constraint and partitioning descriptors returned from `
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class UnnestSource:
-    alias: str = "u"
-    columns: tuple[str, ...]
-    column_types: tuple[RustPgType, ...]
-    column_arrays: tuple[tuple[PgValue, ...], ...]
+    columns: frozendict[str, tuple[object, ...]]
+    col_types: frozendict[str, str]
+    alias_name: str = "u"
+    with_ordinality: bool = True
+    column_types: tuple[PgType, ...] = ()
+    column_arrays: tuple[tuple[object, ...], ...] = ()
 ```
 <!-- /dorm:sig -->
 
@@ -153,7 +172,7 @@ Union of all write DML statement builders.
 
 <!-- dorm:sig pgdorm.typing:ExprArg -->
 ```python title="signature"
-type ExprArg = ExprBase | _ToRustValue | ParamRefBase | PgValue
+type ExprArg[T] = T | Expr[T]
 ```
 <!-- /dorm:sig -->
 
@@ -164,8 +183,16 @@ Accepted operand type for `pgd.func(...)`, `pgd.case(...)`, and expression opera
 <!-- dorm:sig pgdorm.typing:ExprBase -->
 ```python title="signature"
 class ExprBase:
-    def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec: ...
-    def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec: ...
+    @property
+    def node(self) -> _a.ExprNode: ...
+    def to_ddl_sql(self) -> str: ...
+    def to_policy_sql(self) -> str: ...
+    def policy_subqueries(self) -> tuple[_a.PolicySubqueryCheck, ...]: ...
+    def contains_aggregate(self) -> bool: ...
+    def contains_window(self) -> bool: ...
+    def alias(self, name: str) -> ExprBase: ...
+    def asc(self, *, nulls_first: bool | None = None, nulls_last: bool | None = None) -> OrderSpec: ...
+    def desc(self, *, nulls_first: bool | None = None, nulls_last: bool | None = None) -> OrderSpec: ...
 ```
 <!-- /dorm:sig -->
 
@@ -175,7 +202,7 @@ Non-generic base class of `Expr[T]` and `ValueExpr[T]`.
 
 <!-- dorm:sig pgdorm.typing:HydrationTarget -->
 ```python title="signature"
-type HydrationTarget = type[object] | None
+type HydrationTarget = object
 ```
 <!-- /dorm:sig -->
 
@@ -209,7 +236,9 @@ JSON scalar leaf type used in `JsonValue` and `JsonObject`.
 
 <!-- dorm:sig pgdorm.typing:NamedExpr -->
 ```python title="signature"
-class NamedExpr[T = PgValue](Expr[T], _eb.NamedExprBase): ...
+class NamedExpr[T](Expr[T]):
+    @property
+    def name(self) -> str: ...
 ```
 <!-- /dorm:sig -->
 
@@ -222,9 +251,6 @@ Expression carrying a statically known SQL output column name (produced by `.ali
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ParamRefBase:
     name: str
-    pg_type: str | None = None
-    type_decorator: BindParamProto | None = field(default=None, repr=False, compare=False)
-    elementwise: bool = field(default=False, repr=False, compare=False)
 ```
 <!-- /dorm:sig -->
 
@@ -235,10 +261,28 @@ Base dataclass for named query parameters (`ParamRef[T]` and `UntypedParamRef`).
 <!-- dorm:sig pgdorm.typing:PgScalar -->
 ```python title="signature"
 type PgScalar = (
-    bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
-    | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
-    | IPv4Network | IPv6Network | PgInfinity | Point | Box | Enum
-    | _RangeLike | _IntervalLike | _ModelDumpable | _DataclassLike | None
+    bool
+    | int
+    | float
+    | str
+    | bytes
+    | Decimal
+    | UUID
+    | date
+    | datetime
+    | time
+    | timedelta
+    | Interval
+    | Point
+    | Box
+    | IPv4Address
+    | IPv6Address
+    | IPv4Interface
+    | IPv6Interface
+    | IPv4Network
+    | IPv6Network
+    | Enum
+    | None
 )
 ```
 <!-- /dorm:sig -->
@@ -266,7 +310,7 @@ Strict `StrEnum` command scope (`ALL`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`) f
 
 <!-- dorm:sig pgdorm.typing:QueryRow -->
 ```python title="signature"
-type QueryRow = Table | TypeTable | ResultRow
+type QueryRow = object
 ```
 <!-- /dorm:sig -->
 
@@ -277,19 +321,24 @@ Row shape returned by `Select[T]` and `RETURNING` projections.
 <!-- dorm:sig pgdorm.typing:ReadPipeline -->
 ```python title="signature"
 class ReadPipeline:
-    def add[RetT](self, stmt: ReadQuery[RetT]) -> PipeHandle[RetT]: ...
+    def add[T](self, stmt: ReadQuery[T]) -> PipeHandle[T]: ...
     @overload
-    def get[T: Table](self, table: type[T], pk_value: PgKeyValue) -> PipeHandle[T]: ...
+    def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> PipeHandle[T]: ...
     @overload
-    def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> PipeHandle[T]: ...
+    def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> PipeHandle[T]: ...
     @overload
-    def exists(self, stmt: Select[object], /) -> PipeHandle[bool]: ...
+    def exists(self, target: Select[object]) -> PipeHandle[bool]: ...
     @overload
-    def exists[T: Table](self, table: type[T], pk_value: PgKeyValue, /) -> PipeHandle[bool]: ...
+    def exists(self, target: type[Table], pk_value: PgKeyValue) -> PipeHandle[bool]: ...
     @overload
-    def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> PipeHandle[bool]: ...
-    def scalar[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> PipeHandle[T]: ...
-    def wave(self, builder: Callable[[Self], None]) -> Callable[[Self], None]: ...
+    def exists[V](self, target: BoundCol[Table, V], pk_value: V) -> PipeHandle[bool]: ...
+    @overload
+    def scalar[V](self, stmt: Expr[V]) -> PipeHandle[V]: ...
+    @overload
+    def scalar[T](self, stmt: ReadQuery[tuple[T]]) -> PipeHandle[T]: ...
+    @overload
+    def scalar(self, stmt: object) -> PipeHandle[object]: ...
+    def wave(self, fn: Callable[[Self], None]) -> Callable[[Self], None]: ...
     async def flush(self) -> None: ...
 ```
 
@@ -317,10 +366,10 @@ Row-level locking mode accepted by `Select.for_update(...)` / `.for_share(...)` 
 <!-- dorm:sig pgdorm.typing:Setting -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Setting[T = PgValue](SettingBase):
+class Setting[T](SettingBase):
     name: str
     value_type: type[T]
-    pg_type: str = field(init=False)
+    pg_type: str = ""
 ```
 <!-- /dorm:sig -->
 
@@ -330,7 +379,7 @@ Typed PostgreSQL GUC setting descriptor returned by `pgd.setting(name, value_typ
 
 <!-- dorm:sig pgdorm.typing:Statement -->
 ```python title="signature"
-type Statement[T: Table = Table, S: Table = Table, RetT = T] = Select[RetT] | DmlStatement[T, S]
+type Statement = ReadQuery[object] | DmlStatement
 ```
 <!-- /dorm:sig -->
 
@@ -350,14 +399,7 @@ Metaclass for `pgd.Table` and `pgd.TypeTable` that validates schema lint rules, 
 
 <!-- dorm:sig pgdorm.typing:TableRef -->
 ```python title="signature"
-class TableRef(Protocol):
-    @property
-    @property
-    def __name__(self) -> str: ...
-    @property
-    def __pg_table__(self) -> str: ...
-    @property
-    def __pg_schema__(self) -> str | None: ...
+type TableRef = AnyTableLike
 ```
 <!-- /dorm:sig -->
 
@@ -390,10 +432,10 @@ Literal target kind (`"schema" | "table" | "tables" | "sequences"`) of a declara
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PolicySubqueryCheck:
-    schema: str | None = None
+    schema: str | None
     table: str
+    is_correlated: bool
     filtered_cols: tuple[str, ...] = ()
-    is_correlated: bool = False
     allow_seq_scan_reason: str | None = None
 ```
 <!-- /dorm:sig -->
@@ -407,13 +449,13 @@ Metadata extracted from correlated or uncorrelated subqueries inside a `pgd.Poli
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ResolvedPolicy:
     name: str
-    cmd: PolicyCmd = PolicyCmd.ALL
+    cmd: PolicyCmd
     permissive: bool = True
     roles: tuple[str, ...] = ()
     using_sql: str | None = None
     with_check_sql: str | None = None
-    using_expr: RustExpr | None = None
-    with_check_expr: RustExpr | None = None
+    using_expr: ExprNode | None = None
+    with_check_expr: ExprNode | None = None
     subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
 ```
 <!-- /dorm:sig -->
@@ -424,7 +466,7 @@ Compiled table-level RLS policy descriptor attached to `Table.__pg_resolved_poli
 
 <!-- dorm:sig pgdorm.typing:ValueExpr -->
 ```python title="signature"
-class ValueExpr[T]: ...
+type ValueExpr[T] = Expr[T]
 ```
 <!-- /dorm:sig -->
 
@@ -434,7 +476,7 @@ Typed value expression protocol/base shared by `Col[T]` and `Expr[T]`.
 
 <!-- dorm:sig pgdorm.typing:BoolPredicate -->
 ```python title="signature"
-type BoolPredicate = _ExprOpsMixin[bool]
+type BoolPredicate = Expr[bool] | Expr[bool | None]
 ```
 <!-- /dorm:sig -->
 
@@ -444,10 +486,9 @@ Typed boolean predicate accepted across `where()`, `having()`, `Check`, `Index(w
 
 <!-- dorm:sig pgdorm.typing:InfixOpBase -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class InfixOpBase:
-    symbol: str = field(kw_only=False)
-    extension: Extension | None = None
+    symbol: str
+    extension: Extension | None
 ```
 <!-- /dorm:sig -->
 
@@ -461,9 +502,9 @@ Non-generic runtime base class of `pgd.InfixOp[R]` used in helper signatures acc
 class ResolvedExclude:
     name: str
     using: IndexMethod | str = IndexMethod.GIST
-    elements: tuple[tuple[str, str], ...]
+    elements: tuple[tuple[str, str], ...] = ()
     where_sql: str | None = None
-    where_expr: RustExpr | None = None
+    where_expr: ExprNode | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -660,6 +701,14 @@ class SqlCoverageRecorder:
     def install_session(self) -> None: ...
     def uninstall_session(self) -> None: ...
     def reset(self) -> None: ...
+    def record_rollup_direct(
+        self,
+        *,
+        rollup_key: str,
+        branches: tuple[SqlBranch, ...],
+        callsites: tuple[SqlCallsite, ...],
+        hits: Sequence[bool] | None,
+    ) -> None: ...
     def report(self) -> SqlCoverageReport: ...
 ```
 
@@ -799,10 +848,9 @@ Session-scoped async context manager that creates a dedicated template database,
 
 <!-- dorm:sig pgdorm.testing:TestDB -->
 ```python title="signature"
-class TestDB(Pool): ...
+class TestDB(Pool):
+    async def close(self) -> None: ...
 ```
-
-Inherited executor methods: see [`ReadPool`](runtime-and-pool.md#ReadPool) and [`Pool`](runtime-and-pool.md#Pool).
 
 Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
@@ -893,7 +941,12 @@ class Factory[T: Table](_FactoryBase):
     @property
     def fk_aliases(self) -> tuple[str, ...]: ...
     def reset(self) -> None: ...
-    def build(self, *, use: Table | Sequence[Table] = (), **overrides: _FactoryOverride) -> T: ...
+    def build(
+        self,
+        *,
+        use: Table | Sequence[Table] = (),
+        **overrides: _FactoryOverride,
+    ) -> T: ...
     def build_many(
         self,
         count_or_rows: _BatchSpec,
@@ -1204,6 +1257,7 @@ class VetReport:
     checked: int
     skipped_allow_seq_scan: int
     violations: tuple[VetViolation, ...]
+    plans: tuple[ExplainPlan, ...] = ()
 ```
 
 Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
@@ -1245,11 +1299,7 @@ Import a Python module or package recursively and return a deduplicated tuple of
 
 <!-- dorm:sig pgdorm.testing:compile_query -->
 ```python title="signature"
-def compile(
-    stmt: Executable[object],
-    *,
-    search_path: str | None = None,
-) -> CompiledQuery: ...
+compile_query = pgd.compile
 ```
 
 Used in: [Testing Your App](../story/20_testing_your_app.md)
@@ -1261,7 +1311,7 @@ Re-export of `pgdorm.compile` for pure-unit compilation tests.
 
 <!-- dorm:sig pgdorm.testing:make_syrupy_extension -->
 ```python title="signature"
-def make_syrupy_extension() -> type[_SnapshotExtensionProto]: ...
+def make_syrupy_extension() -> type[object]: ...
 ```
 
 Used in: [Testing Your App](../story/20_testing_your_app.md)
@@ -1296,7 +1346,7 @@ def postgres_container(
     password: str = "pgdorm_test_password",
     dbname: str = "pgdorm",
     command: str | None = None,
-) -> PostgresContainer: ...
+) -> _LazyPostgresContainer: ...
 ```
 
 Used in: [Testing Your App](../story/20_testing_your_app.md)
@@ -1308,13 +1358,7 @@ Construct a configured `testcontainers` PostgreSQL container (`driver=None`, def
 
 <!-- dorm:sig pgdorm.testing:inspect_coverage -->
 ```python title="signature"
-def inspect_coverage(
-    stmt: Executable[object] | PreparedQuery[object],
-    *,
-    search_path: str | None = None,
-    safe_functions: Sequence[str] = (),
-    strict: bool = False,
-) -> SqlQueryCoverage: ...
+inspect_coverage = SqlCoverageRecorder._inspect_coverage
 ```
 
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -1390,7 +1434,7 @@ All discrete ORM choices live under `pgd.enums` (`pgdorm.enums`) and are re-expo
 
 <!-- dorm:sig pgdorm:enums -->
 ```python title="signature"
-from pgdorm import enums as enums
+from pgdorm import enums
 ```
 
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +20 more
@@ -1605,8 +1649,8 @@ Structural SQL AST branch taxonomy (17 variants across `WHERE`, `HAVING`, `FILTE
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SqlReportTargets:
-    show_term: bool = False
-    show_missing: bool = False
+    show_term: bool
+    show_missing: bool
     json_paths: tuple[Path, ...] = ()
     lcov_paths: tuple[Path, ...] = ()
     cobertura_paths: tuple[Path, ...] = ()

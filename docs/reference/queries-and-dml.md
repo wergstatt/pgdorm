@@ -12,11 +12,10 @@ See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upse
 
 <!-- dorm:sig pgdorm:select -->
 ```python title="signature"
-@overload
-def select[T: Table | TypeTable](table: type[T]) -> Select[T]: ...
-
-@overload
-def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
+def select[T](
+    source: type[T] | TableAlias | TypeTableAlias | AnyCte | UnnestSource | FuncSource,
+    *extra: object,
+) -> Select[T]: ...
 ```
 
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +37 more
@@ -28,11 +27,7 @@ Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
 
 <!-- dorm:sig pgdorm:select_expr -->
 ```python title="signature"
-@overload
-def select_expr[T1: PgValue](first: ProjectableExpr[T1], /) -> Select[tuple[T1]]: ...
-
-@overload
-def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]: ...
+def select_expr(*exprs: object) -> Select[Any]: ...
 ```
 
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -44,7 +39,11 @@ Starts a table-less `SELECT <expr>, ...` query (e.g., `select_expr(now())` or sc
 
 <!-- dorm:sig pgdorm:unnest -->
 ```python title="signature"
-def unnest(**cols: Sequence[PgValue]) -> UnnestSource: ...
+def unnest(
+    *,
+    with_ordinality: bool = True,
+    **columns: Sequence[object],
+) -> UnnestSource: ...
 ```
 
 Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md)
@@ -57,237 +56,33 @@ Builds a typed inline `unnest($1::T[], ...) WITH ORDINALITY AS <alias>(..., ord)
 <!-- dorm:sig pgdorm.typing:Select -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select(SelectClausesMixin, _SetOpChainMixin, ReadQuery[_RetT_co]):
-    @overload
-    def columns[T1: PgValue](self, c1: ProjectableExpr[T1], /) -> Select[tuple[T1]]: ...
-    @overload
-    def columns[T1: PgValue, T2: PgValue](
-        self, c1: ProjectableExpr[T1], c2: ProjectableExpr[T2], /
-    ) -> Select[tuple[T1, T2]]: ...
-    @overload
-    def columns[T1: PgValue, T2: PgValue, T3: PgValue](
-        self, c1: ProjectableExpr[T1], c2: ProjectableExpr[T2], c3: ProjectableExpr[T3], /
-    ) -> Select[tuple[T1, T2, T3]]: ...
-    @overload
-    def columns[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-        self,
-        c1: ProjectableExpr[T1],
-        c2: ProjectableExpr[T2],
-        c3: ProjectableExpr[T3],
-        c4: ProjectableExpr[T4],
-        /,
-    ) -> Select[tuple[T1, T2, T3, T4]]: ...
-    @overload
-    def columns[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
-        self,
-        c1: ProjectableExpr[T1],
-        c2: ProjectableExpr[T2],
-        c3: ProjectableExpr[T3],
-        c4: ProjectableExpr[T4],
-        c5: ProjectableExpr[T5],
-        /,
-    ) -> Select[tuple[T1, T2, T3, T4, T5]]: ...
-    @overload
-    def columns[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
-        self,
-        c1: ProjectableExpr[T1],
-        c2: ProjectableExpr[T2],
-        c3: ProjectableExpr[T3],
-        c4: ProjectableExpr[T4],
-        c5: ProjectableExpr[T5],
-        c6: ProjectableExpr[T6],
-        /,
-    ) -> Select[tuple[T1, T2, T3, T4, T5, T6]]: ...
-    @overload
-    def columns[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-    ](
-        self,
-        c1: ProjectableExpr[T1],
-        c2: ProjectableExpr[T2],
-        c3: ProjectableExpr[T3],
-        c4: ProjectableExpr[T4],
-        c5: ProjectableExpr[T5],
-        c6: ProjectableExpr[T6],
-        c7: ProjectableExpr[T7],
-        /,
-    ) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
-    @overload
-    def columns[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-        T8: PgValue,
-    ](
-        self,
-        c1: ProjectableExpr[T1],
-        c2: ProjectableExpr[T2],
-        c3: ProjectableExpr[T3],
-        c4: ProjectableExpr[T4],
-        c5: ProjectableExpr[T5],
-        c6: ProjectableExpr[T6],
-        c7: ProjectableExpr[T7],
-        c8: ProjectableExpr[T8],
-        /,
-    ) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
-    @overload
-    def columns(self, *items: ColBase | ExprBase) -> Select[ResultRow]: ...
-    def select_except(self, *cols: ColBase) -> Select[ResultRow]: ...
-    def into[M](self, model: type[M]) -> Select[M]: ...
-    def join(
-        self,
-        target: AnyTable | UnnestSource | CteTarget,
-        *,
-        kind: JoinKind = JoinKind.INNER,
-        via: ColBase | Sequence[ColBase] | None = None,
-        on: BoolPredicate | None = None,
-        require_using: bool = False,
-    ) -> Self: ...
-    def left_join(
-        self,
-        target: AnyTable | UnnestSource | CteTarget,
-        *,
-        via: ColBase | Sequence[ColBase] | None = None,
-        on: BoolPredicate | None = None,
-        require_using: bool = False,
-    ) -> Self: ...
-    def semi_join(
-        self,
-        target: AnyTable,
-        *,
-        via: ColBase | Sequence[ColBase] | None = None,
-        on: BoolPredicate | None = None,
-        where: BoolPredicate | None = None,
-    ) -> Self: ...
-    def anti_join(
-        self,
-        target: AnyTable,
-        *,
-        via: ColBase | Sequence[ColBase] | None = None,
-        on: BoolPredicate | None = None,
-        where: BoolPredicate | None = None,
-    ) -> Self: ...
-    def every_join(
-        self,
-        target: AnyTable,
-        *,
-        where: BoolPredicate,
-        via: ColBase | Sequence[ColBase] | None = None,
-        on: BoolPredicate | None = None,
-        require_non_empty: bool = False,
-    ) -> Self: ...
-    def join_lateral(
-        self,
-        target: LateralSubquery,
-        *,
-        kind: LateralJoinKind = LateralJoinKind.LEFT,
-        on: BoolPredicate | None = None,
-    ) -> Self: ...
-    def include(
-        self,
-        child_table: AnyTable,
-        *,
-        alias: str | None = None,
-        through: type[Table] | None = None,
-        on: BoolPredicate | None = None,
-        where: BoolPredicate | None = None,
-        order_by: IncludeOrderBy = None,
-        limit: int | None = None,
-    ) -> Self: ...
-    @overload
-    def join_cte(
-        self,
-        target: CteTarget,
-        *,
-        on: BoolPredicate | Sequence[tuple[CteJoinCol, CteJoinCol]],
-        kind: JoinKind = JoinKind.INNER,
-    ) -> Self: ...
-    @overload
-    def join_cte(
-        self,
-        target: CteTarget,
-        *,
-        kind: Literal[JoinKind.CROSS],
-    ) -> Self: ...
-    @overload
-    def join_cte(
-        self,
-        target: CteTarget,
-        left: CteJoinKey,
-        right: CteJoinKey,
-        *,
-        kind: JoinKind = JoinKind.INNER,
-    ) -> Self: ...
-    def distinct(self, *on: ColBase | ExprBase) -> Self: ...
-    def group_by(self, *items: ColBase | ExprBase | GroupBySpec) -> Self: ...
-    def having(self, *predicates: BoolPredicate | None) -> Self: ...
-    def allow_seq_scan(self, *, reason: str) -> Self: ...
-    def offset(self, n: int, *, reason: str | None = None) -> Self: ...
-    def seek_after(
-        self, *cursor_vals: SeekCursorVal, allow_non_unique_reason: str | None = None
-    ) -> Self: ...
-    def seek_before(
-        self, *cursor_vals: SeekCursorVal, allow_non_unique_reason: str | None = None
-    ) -> Self: ...
-    def asof_join(
-        self,
-        target: AnyTable,
-        *,
-        on_at: tuple[ColBase | ExprBase, ColBase],
-        by: TemporalBy | None = None,
-        via: ColBase | Sequence[ColBase] | None = None,
-        direction: AsofDirection = AsofDirection.BACKWARD,
-        tolerance: PgValue | None = None,
-        where: BoolPredicate | None = None,
-        kind: LateralJoinKind = LateralJoinKind.LEFT,
-    ) -> Self: ...
-    def knn_join(
-        self,
-        target: AnyTable,
-        *,
-        on_at: tuple[ColBase | ExprBase, ColBase],
-        k: int = 1,
-        by: TemporalBy | None = None,
-        via: ColBase | Sequence[ColBase] | None = None,
-        max_distance: PgValue | None = None,
-        where: BoolPredicate | None = None,
-        kind: LateralJoinKind = LateralJoinKind.LEFT,
-    ) -> Self: ...
-    def for_update(
-        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Self: ...
-    def for_no_key_update(
-        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Self: ...
-    def for_share(
-        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Self: ...
-    def for_key_share(
-        self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Self: ...
-    def where(self, *predicates: BoolPredicate | None) -> Self: ...
-    def unfiltered(self, *, reason: str) -> Self: ...
-    def order_by(self, *specs: OrderSpec | ColBase | ExprBase) -> Self: ...
-    def limit(self, n: int) -> Self: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
-    def union[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
-    def union_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
-    def intersect[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
-    def intersect_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
-    def except_[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
-    def except_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+class Select[T](_SelectJoinsMixin, ReadQuery[T]):
+    source: AnyTableLike | AnyCte | UnnestSource | FuncSource | None = None
+    explicit_columns: tuple[object, ...] = ()
+    distinct_flag: bool = False
+    distinct_on: tuple[ExprBase, ...] = ()
+    joins: tuple[JoinSpec, ...] = ()
+    laterals: tuple[LateralJoinSpec, ...] = ()
+    semi_anti_joins: tuple[SemiAntiJoinSpec, ...] = ()
+    asof_joins: tuple[AsofJoinSpec, ...] = ()
+    knn_joins: tuple[KnnJoinSpec, ...] = ()
+    includes: tuple[IncludeSpec, ...] = ()
+    where_preds: tuple[ExprBase, ...] = ()
+    group_by_items: tuple[GroupByItem | ExprBase, ...] = ()
+    having_preds: tuple[ExprBase, ...] = ()
+    order_by_specs: tuple[OrderSpec, ...] = ()
+    limit_val: int | None = None
+    offset_val: int | None = None
+    offset_reason: str | None = None
+    seek_spec: SeekSpec | None = None
+    row_lock: RowLock | None = None
+    into_target: object | None = None
+    include_slots: tuple[tuple[IncludeSpec, NestedIncludeSlot], ...] = ()
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    unfiltered_reason: str | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md)
@@ -307,7 +102,7 @@ Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `
 
 <!-- dorm:sig pgdorm:insert -->
 ```python title="signature"
-def insert[T: Table](target: type[T] | T | Create[T]) -> Insert[T]: ...
+def insert[T: Table](table: type[T] | T | Create[T]) -> Insert[T]: ...
 ```
 
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +33 more
@@ -320,139 +115,20 @@ Starts a single-row `INSERT INTO <table>` builder.
 <!-- dorm:sig pgdorm.typing:Insert -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
-    @overload
-    def values(
-        self,
-        instance: T | Create[T],
-        /,
-        *,
-        by_name: Literal[False] = False,
-        **overrides: InsertOverrideValue,
-    ) -> Insert[T]: ...
-    @overload
-    def values(
-        self,
-        instance: object,
-        /,
-        *,
-        by_name: Literal[True],
-        exclude: Sequence[ColBase | str] = (),
-        **overrides: InsertOverrideValue,
-    ) -> Insert[T]: ...
-    @overload
-    def values(
-        self,
-        **overrides: InsertOverrideValue,
-    ) -> Insert[T]: ...
-    def from_select(
-        self,
-        query: InsertSourceQuery,
-        columns: Sequence[ColBase] | None = None,
-    ) -> InsertFromSelect[T]: ...
-    def on_conflict_do_nothing(self, *target: ColBase) -> Self: ...
-    def on_conflict_do_update(
-        self,
-        *target: ColBase,
-        by_name: bool = False,
-        exclude: Sequence[ColBase | str] = (),
-        update_cols: Sequence[ColBase] | None = None,
-        assignments: Assign[T] | Sequence[Assign[T]] = (),
-        where: BoolPredicate | None = None,
-        **sets: UpdateValue | UnsetType,
-    ) -> Self: ...
-    def on_conflict_do_select(self, *target: ColBase, for_lock: RowLockMode | None = None) -> Self: ...
-    @overload
-    def returning(self, target: type[T], /) -> Returning[T]: ...
-    @overload
-    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Returning[tuple[T1]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
-    ) -> Returning[tuple[T1, T2]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
-    ) -> Returning[tuple[T1, T2, T3]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-        T8: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        c8: ReturningExpr[T8],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
-    @overload
-    def returning(
-        self, *targets: ColBase | ReturningRefBase | ExprBase
-    ) -> Returning[ResultRow]: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
+class Insert[T](Executable[T]):
+    table: type[Table]
+    row_value: object | None = None
+    has_values: bool = False
+    by_name: bool = False
+    exclude_cols: tuple[str, ...] = ()
+    overrides: tuple[tuple[str, object], ...] = ()
+    from_select_query: ReadQuery[object] | None = None
+    from_select_cols: tuple[str, ...] = ()
+    on_conflict: OnConflictSpec | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -463,110 +139,7 @@ Single-row `INSERT` builder with `ON CONFLICT DO NOTHING / DO UPDATE / DO SELECT
 <!-- dorm:sig pgdorm.typing:InsertFromSelect -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class InsertFromSelect[T: Table](_OnConflictMixin[T], Executable[T]):
-    def on_conflict_do_nothing(self, *target: ColBase) -> Self: ...
-    def on_conflict_do_update(
-        self,
-        *target: ColBase,
-        by_name: bool = False,
-        exclude: Sequence[ColBase | str] = (),
-        update_cols: Sequence[ColBase] | None = None,
-        assignments: Assign[T] | Sequence[Assign[T]] = (),
-        where: BoolPredicate | None = None,
-        **sets: UpdateValue | UnsetType,
-    ) -> Self: ...
-    def on_conflict_do_select(self, *target: ColBase, for_lock: RowLockMode | None = None) -> Self: ...
-    @overload
-    def returning(self, target: type[T], /) -> Returning[T]: ...
-    @overload
-    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Returning[tuple[T1]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
-    ) -> Returning[tuple[T1, T2]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
-    ) -> Returning[tuple[T1, T2, T3]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-        T8: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        c8: ReturningExpr[T8],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
-    @overload
-    def returning(
-        self, *targets: ColBase | ReturningRefBase | ExprBase
-    ) -> Returning[ResultRow]: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
+class InsertFromSelect[T](Insert[T]): ...
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -578,18 +151,13 @@ Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topolog
 
 <!-- dorm:sig pgdorm:insert_many -->
 ```python title="signature"
-@overload
-def insert_many[T: Table](
-    table: type[T], instances: Sequence[T], *, by_name: Literal[False] = False
-) -> InsertMany[T]: ...
-
-@overload
-def insert_many[T: Table](
+def insert_many[T](
     table: type[T],
-    instances: Sequence[object],
+    rows: Sequence[object],
     *,
-    by_name: Literal[True],
-    exclude: Sequence[ColBase | str] = (),
+    by_name: bool = False,
+    exclude: Sequence[object] | None = None,
+    **overrides: object,
 ) -> InsertMany[T]: ...
 ```
 
@@ -603,110 +171,17 @@ Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINAL
 <!-- dorm:sig pgdorm.typing:InsertMany -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]):
-    def on_conflict_do_nothing(self, *target: ColBase) -> Self: ...
-    def on_conflict_do_update(
-        self,
-        *target: ColBase,
-        by_name: bool = False,
-        exclude: Sequence[ColBase | str] = (),
-        update_cols: Sequence[ColBase] | None = None,
-        assignments: Assign[T] | Sequence[Assign[T]] = (),
-        where: BoolPredicate | None = None,
-        **sets: UpdateValue | UnsetType,
-    ) -> Self: ...
-    def on_conflict_do_select(self, *target: ColBase, for_lock: RowLockMode | None = None) -> Self: ...
-    @overload
-    def returning(self, target: type[T], /) -> Returning[T]: ...
-    @overload
-    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Returning[tuple[T1]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
-    ) -> Returning[tuple[T1, T2]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
-    ) -> Returning[tuple[T1, T2, T3]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-        T8: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        c8: ReturningExpr[T8],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
-    @overload
-    def returning(
-        self, *targets: ColBase | ReturningRefBase | ExprBase
-    ) -> Returning[ResultRow]: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
+class InsertMany[T](Executable[T]):
+    table: type[Table]
+    rows: tuple[object, ...]
+    by_name: bool = False
+    exclude_cols: tuple[str, ...] = ()
+    overrides: tuple[tuple[str, object], ...] = ()
+    on_conflict: OnConflictSpec | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -716,7 +191,7 @@ Bulk `UNNEST`-backed `INSERT` builder.
 
 <!-- dorm:sig pgdorm:update -->
 ```python title="signature"
-def update[T: Table](target: type[T] | Patch[T]) -> Update[T]: ...
+def update[T: Table](table: type[T] | Patch[T]) -> Update[T]: ...
 ```
 
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +17 more
@@ -728,25 +203,14 @@ Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute i
 
 <!-- dorm:sig pgdorm:update_many -->
 ```python title="signature"
-@overload
-def update_many[T: Table](
-    table: type[T],
-    rows: Sequence[T],
-    *,
-    fields: Sequence[ColBase],
-    key: ColBase | Sequence[ColBase] | None = None,
-    by_name: Literal[False] = False,
-) -> Update[T]: ...
-
-@overload
-def update_many[T: Table](
+def update_many[T](
     table: type[T],
     rows: Sequence[object],
     *,
     fields: Sequence[ColBase],
     key: ColBase | Sequence[ColBase] | None = None,
-    by_name: Literal[True],
-) -> Update[T]: ...
+    by_name: bool = False,
+) -> UpdateMany[T]: ...
 ```
 
 Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md)
@@ -759,104 +223,17 @@ Builds a constant-shape bulk `UPDATE <table> SET ... FROM unnest($1::..., ...) A
 <!-- dorm:sig pgdorm.typing:Update -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
-    def from_(self, *sources: AnyTable | CteTarget | UnnestSource) -> Update[T]: ...
-    def set(self, *assignments: Assign[T], **values: UpdateValue | UnsetType) -> Update[T]: ...
-    def patch(self, patch: Patch[T]) -> Update[T]: ...
-    def where(self, *predicates: BoolPredicate | None) -> Self: ...
-    def allow_full_table(self, *, reason: str) -> Self: ...
-    def unfiltered(self, *, reason: str) -> Self: ...
-    @overload
-    def returning(self, target: type[T], /) -> Returning[T]: ...
-    @overload
-    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Returning[tuple[T1]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
-    ) -> Returning[tuple[T1, T2]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
-    ) -> Returning[tuple[T1, T2, T3]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-        T8: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        c8: ReturningExpr[T8],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
-    @overload
-    def returning(
-        self, *targets: ColBase | ReturningRefBase | ExprBase
-    ) -> Returning[ResultRow]: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
+class Update[T](_DmlMetaMixin, Executable[T]):
+    table: type[Table]
+    assignments: tuple[tuple[str, object], ...] = ()
+    from_sources: tuple[AnyTableLike | AnyCte | UnnestSource, ...] = ()
+    where_preds: tuple[ExprBase, ...] = ()
+    allow_full_table_reason: str | None = None
+    unfiltered_reason: str | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -869,9 +246,9 @@ Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM` (tables, `Table.
 <!-- dorm:sig pgdorm.typing:Assign -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Assign[OwnerT = Never]:
-    column: ColBase
-    value: PgValue | ExprBase | ColBase | ParamRefBase | UnsetType
+class Assign[OwnerT]:
+    col: object
+    value: object
 ```
 
 Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
@@ -883,7 +260,7 @@ Column assignment pair constructed with `pgt.Assign(column=..., value=...)` and 
 
 <!-- dorm:sig pgdorm:delete -->
 ```python title="signature"
-def delete[T: Table](table: type[T]) -> Delete[T]: ...
+def delete[T](table: type[T]) -> Delete[T]: ...
 ```
 
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · +5 more
@@ -908,102 +285,16 @@ Builds a `TRUNCATE <table>` statement strictly restricted to temporary (`temp=pg
 <!-- dorm:sig pgdorm.typing:Delete -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
-    def using(self, *sources: AnyTable | CteTarget | UnnestSource) -> Delete[T]: ...
-    def where(self, *predicates: BoolPredicate | None) -> Self: ...
-    def allow_full_table(self, *, reason: str) -> Self: ...
-    def unfiltered(self, *, reason: str) -> Self: ...
-    @overload
-    def returning(self, target: type[T], /) -> Returning[T]: ...
-    @overload
-    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Returning[tuple[T1]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
-    ) -> Returning[tuple[T1, T2]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
-    ) -> Returning[tuple[T1, T2, T3]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-        T8: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        c8: ReturningExpr[T8],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
-    @overload
-    def returning(
-        self, *targets: ColBase | ReturningRefBase | ExprBase
-    ) -> Returning[ResultRow]: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
+class Delete[T](_DmlMetaMixin, Executable[T]):
+    table: type[Table]
+    using_sources: tuple[AnyTableLike | AnyCte | UnnestSource, ...] = ()
+    where_preds: tuple[ExprBase, ...] = ()
+    allow_full_table_reason: str | None = None
+    unfiltered_reason: str | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -1013,7 +304,7 @@ Immutable `DELETE` builder supporting `USING` (tables, `Table.alias(...)` self-j
 
 <!-- dorm:sig pgdorm:merge -->
 ```python title="signature"
-def merge[T: Table](target: type[T]) -> Merge[T, Table]: ...
+def merge[T](table: type[T]) -> Merge[T, Any]: ...
 ```
 
 Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · +1 more
@@ -1026,143 +317,20 @@ Starts a `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13
 <!-- dorm:sig pgdorm.typing:Merge -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Executable[TargetT]):
-    def using[S: Table = Table](
-        self, source: type[S] | Select[QueryRow] | CteTarget
-    ) -> Merge[TargetT, S]: ...
-    def using_rows[S: Table](self, rows: Sequence[S]) -> Merge[TargetT, S]: ...
-    def on(
-        self, *keys: ColBase | tuple[ColBase, ColBase | NamedExprBase]
-    ) -> Merge[TargetT, SourceT]: ...
-    def on_never(self) -> Merge[TargetT, SourceT]: ...
-    def when_matched_update(
-        self,
-        *assignments: Assign[TargetT],
-        by_name: bool = False,
-        exclude: Sequence[ColBase | str] = (),
-        where: BoolPredicate | None = None,
-        **sets: MergeAssignValue,
-    ) -> Merge[TargetT, SourceT]: ...
-    def when_matched_delete(self, where: BoolPredicate | None = None) -> Merge[TargetT, SourceT]: ...
-    def when_matched_do_nothing(
-        self, where: BoolPredicate | None = None
-    ) -> Merge[TargetT, SourceT]: ...
-    def when_not_matched_insert(
-        self,
-        *assignments: Assign[TargetT],
-        by_name: bool = False,
-        exclude: Sequence[ColBase | str] = (),
-        where: BoolPredicate | None = None,
-        **cols: MergeAssignValue,
-    ) -> Merge[TargetT, SourceT]: ...
-    def when_not_matched_do_nothing(
-        self, where: BoolPredicate | None = None
-    ) -> Merge[TargetT, SourceT]: ...
-    def when_not_matched_by_source_delete(
-        self, where: BoolPredicate | None = None
-    ) -> Merge[TargetT, SourceT]: ...
-    def when_not_matched_by_source_update(
-        self,
-        *assignments: Assign[TargetT],
-        where: BoolPredicate | None = None,
-        **sets: MergeAssignValue,
-    ) -> Merge[TargetT, SourceT]: ...
-    def when_not_matched_by_source_do_nothing(
-        self, where: BoolPredicate | None = None
-    ) -> Merge[TargetT, SourceT]: ...
-    def allow_full_table(self, *, reason: str) -> Self: ...
-    def unfiltered(self, *, reason: str) -> Self: ...
-    @overload
-    def returning(self, target: type[T], /) -> Returning[T]: ...
-    @overload
-    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Returning[tuple[T1]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
-    ) -> Returning[tuple[T1, T2]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
-    ) -> Returning[tuple[T1, T2, T3]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
-    @overload
-    def returning[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-        T8: PgValue,
-    ](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        c5: ReturningExpr[T5],
-        c6: ReturningExpr[T6],
-        c7: ReturningExpr[T7],
-        c8: ReturningExpr[T8],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
-    @overload
-    def returning(
-        self, *targets: ColBase | ReturningRefBase | ExprBase
-    ) -> Returning[ResultRow]: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
+class Merge[T, S](Executable[T]):
+    table: type[Table]
+    source: AnyTableLike | AnyCte | ReadQuery[object] | None = None
+    source_rows: tuple[object, ...] = ()
+    source_row_type: type[object] | None = None
+    on_pairs: tuple[tuple[str, str], ...] = ()
+    on_pred: ExprBase | None = None
+    on_never_flag: bool = False
+    when_clauses: tuple[MergeWhenClause, ...] = ()
+    allow_full_table_reason: str | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -1172,7 +340,7 @@ Immutable `MERGE` builder supporting table, `SELECT`, or `UNNEST` sources and `R
 
 <!-- dorm:sig pgdorm:merge_action -->
 ```python title="signature"
-def merge_action() -> ReturningRef[str]: ...
+def merge_action() -> MergeActionRef: ...
 ```
 
 Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
@@ -1188,7 +356,7 @@ Emits PostgreSQL's `merge_action()` expression inside `Merge.returning(...)` (`'
 
 <!-- dorm:sig pgdorm:excluded -->
 ```python title="signature"
-def excluded[T](col: Col[T]) -> Expr[T]: ...
+def excluded[T](col: ColBase) -> Expr[T]: ...
 ```
 
 Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -1200,7 +368,7 @@ References `EXCLUDED.<column>` inside `Insert.on_conflict_do_update(...)` and `I
 
 <!-- dorm:sig pgdorm:old -->
 ```python title="signature"
-def old[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
+def old[T](col: ColBase) -> OldRef[T]: ...
 ```
 
 Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
@@ -1212,7 +380,7 @@ References `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)
 
 <!-- dorm:sig pgdorm:new -->
 ```python title="signature"
-def new[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
+def new[T](col: ColBase) -> NewRef[T]: ...
 ```
 
 Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
@@ -1225,11 +393,14 @@ References `NEW.<column>` inside `Insert.returning(...)`, `Update.returning(...)
 <!-- dorm:sig pgdorm.typing:Returning -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Returning[RetT](_TimeoutMixin, Executable[RetT]):
-    def into[M](self, model: type[M]) -> Returning[M]: ...
-    def tag(self, op_name: str) -> Returning[RetT]: ...
-    def allow_unprobeable(self, *, reason: str) -> Returning[RetT]: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
+class Returning[T](_DmlMetaMixin, Executable[T]):
+    stmt: Executable[object]
+    returning_items: tuple[object, ...]
+    into_target: object | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -1239,8 +410,7 @@ Sentinel/type namespace representing `RETURNING` projections on DML statements (
 
 <!-- dorm:sig pgdorm.typing:ReturningRef -->
 ```python title="signature"
-class ReturningRef[T = PgValue](ReturningRefBase):
-    def alias(self, name: str) -> ReturningRef[T]: ...
+type ReturningRef = OldRef[object] | NewRef[object] | MergeActionRef
 ```
 <!-- /dorm:sig -->
 
@@ -1254,23 +424,13 @@ Typed reference to a column, `old(col)`, `new(col)`, or expression returned by a
 
 <!-- dorm:sig pgdorm:cte -->
 ```python title="signature"
-@overload
-def cte(
-    name: str,
-    query: ReadQuery[object],
-    *,
-    materialized: bool | None = None,
-    columns: Sequence[str] = (),
-) -> Cte: ...
-
-@overload
 def cte(
     name: str,
     query: Executable[object],
     *,
-    materialized: bool | None = None,
     columns: Sequence[str] = (),
-) -> WriteCte: ...
+    materialized: bool | None = None,
+) -> Cte | WriteCte: ...
 ```
 
 Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · +2 more
@@ -1284,14 +444,14 @@ Defines a named Common Table Expression (`WITH <name> AS [NOT] MATERIALIZED (...
 ```python title="signature"
 def recursive_cte(
     name: str,
-    base: Select[object],
-    step: Callable[[CteRef], Select[object]],
+    base: ReadQuery[object],
+    step: Callable[[CteRef], ReadQuery[object]],
     *,
-    union_all: bool = True,
     columns: Sequence[str] = (),
+    union_all: bool = True,
     search: SearchClause | None = None,
     cycle: CycleClause | None = None,
-) -> Cte: ...
+) -> RecursiveCte: ...
 ```
 
 Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
@@ -1306,7 +466,7 @@ Defines a `WITH RECURSIVE` CTE with optional SQL-standard `SEARCH DEPTH/BREADTH 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SearchClause:
     order: SearchOrder
-    by: CteKeyArg | Sequence[CteKeyArg]
+    by: object
     set_col: str
 ```
 
@@ -1321,9 +481,11 @@ Typed `SEARCH DEPTH/BREADTH FIRST BY <cols> SET <set_col>` clause passed to `pgd
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CycleClause:
-    columns: CteKeyArg | Sequence[CteKeyArg]
+    columns: object
     set_col: str = "is_cycle"
     using_col: str = "path"
+    mark_value: bool | str | int = True
+    default_value: bool | str | int = False
 ```
 
 Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
@@ -1336,15 +498,11 @@ Typed `CYCLE <cols> SET <set_col> USING <using_col>` cycle-detection clause pass
 <!-- dorm:sig pgdorm.typing:Cte -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Cte(_CteColMixin):
+class Cte(_CteLookupMixin):
     name: str
+    query: ReadQuery[object]
     columns: tuple[str, ...] = ()
-    recursive: bool = False
     materialized: bool | None = None
-    base: Select[object] | SetOpBase
-    recursive_step: tuple[bool, Select[object]] | None = None
-    search: SearchClause | None = None
-    cycle: CycleClause | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -1355,11 +513,10 @@ Read-only CTE definition. Access projected columns via typed subscript handles (
 <!-- dorm:sig pgdorm.typing:WriteCte -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WriteCte(_CteColMixin):
+class WriteCte(_CteLookupMixin):
     name: str
+    query: Executable[object]
     columns: tuple[str, ...] = ()
-    materialized: bool | None = None
-    base: Executable[object]
 ```
 <!-- /dorm:sig -->
 
@@ -1370,7 +527,7 @@ Data-modifying CTE wrapping an `Insert`, `Update`, `Delete`, or `Merge` with `RE
 <!-- dorm:sig pgdorm.typing:CteRef -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CteRef(_CteColMixin):
+class CteRef(_CteLookupMixin):
     name: str
 ```
 <!-- /dorm:sig -->
@@ -1381,11 +538,7 @@ Self-reference handle passed into the `step` callback of `recursive_cte(...)`.
 
 <!-- dorm:sig pgdorm.typing:CteTarget -->
 ```python title="signature"
-class CteTarget(Protocol):
-    @property
-    def name(self) -> str: ...
-    def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]: ...
-    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
+type CteTarget = AnyCte
 ```
 <!-- /dorm:sig -->
 
@@ -1396,9 +549,9 @@ Protocol satisfied by `Cte`, `WriteCte`, and `CteRef` when used as a `FROM` or `
 <!-- dorm:sig pgdorm.typing:KeyedFixpointPlan -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class KeyedFixpointPlan[T: Table]:
-    state_table: type[T]
-    ddl: tuple[RustCompiledQuery, ...]
+class KeyedFixpointPlan:
+    state_table: type[Table]
+    ddl: tuple[CompiledDdl, ...]
     reset_stmt: Executable[object] | None
     seed_stmt: Executable[object] | None
     step_stmts: tuple[Executable[object], ...]
@@ -1412,7 +565,7 @@ Compiled pure-SQL plan executed by [`Transaction.iterate_keyed(...)`](runtime-an
 
 <!-- dorm:sig pgdorm.typing:KeyedSeed -->
 ```python title="signature"
-type KeyedSeed = Select[object] | SetOpBase | WithQuery[object] | Executable[object]
+type KeyedSeed = Executable[object] | None
 ```
 <!-- /dorm:sig -->
 
@@ -1422,7 +575,11 @@ Seed statement union accepted by `Transaction.iterate_keyed(..., seed=...)`. Rea
 
 <!-- dorm:sig pgdorm.typing:KeyedStepInput -->
 ```python title="signature"
-type KeyedStepInput[T: Table] = Callable[[type[T]], KeyedStepResult] | KeyedStepResult
+type KeyedStepInput[T] = (
+    Executable[object]
+    | Sequence[Executable[object]]
+    | Callable[[type[T]], Executable[object] | Sequence[Executable[object]]]
+)
 ```
 <!-- /dorm:sig -->
 
@@ -1432,13 +589,10 @@ Per-round step input accepted by `Transaction.iterate_keyed(..., step=...)`: a D
 
 <!-- dorm:sig pgdorm:with_ -->
 ```python title="signature"
-@overload
-def with_[RetT](first: Cte, *rest: Cte, query: Select[RetT] | SetOp[RetT]) -> WithQuery[RetT]: ...
-
-@overload
-def with_[RetT](
-    first: Cte | WriteCte, *rest: Cte | WriteCte, query: Executable[RetT]
-) -> WriteWithQuery[RetT]: ...
+def with_[T](
+    *ctes: Cte | WriteCte | RecursiveCte,
+    query: Executable[T],
+) -> WithQuery[T] | WriteWithQuery[T]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · +2 more
@@ -1451,11 +605,14 @@ Attaches one or more CTEs to a main query. Returns `WithQuery[RetT]` (a `ReadQue
 <!-- dorm:sig pgdorm.typing:WithQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WithQuery[RetT = ResultRow](_TaggableMixin, ReadQuery[RetT]):
-    def into[M](self, model: type[M]) -> WithQuery[M]: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
+class WithQuery[T](_QueryMetaMixin, ReadQuery[T]):
+    ctes: tuple[Cte | WriteCte | RecursiveCte, ...]
+    query: ReadQuery[T]
+    into_target: object | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -1466,11 +623,14 @@ Read-only `WITH ... SELECT ...` query accepted by `Pool`, `ReadPool`, `Transacti
 <!-- dorm:sig pgdorm.typing:WriteWithQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WriteWithQuery[RetT = ResultRow](_TaggableMixin, Executable[RetT]):
-    def into[M](self, model: type[M]) -> WriteWithQuery[M]: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
+class WriteWithQuery[T](_QueryMetaMixin, Executable[T]):
+    ctes: tuple[Cte | WriteCte | RecursiveCte, ...]
+    query: Executable[T]
+    into_target: object | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -1480,7 +640,7 @@ Data-modifying `WITH ...` query accepted by `Pool` and `Transaction` (statically
 
 <!-- dorm:sig pgdorm:lateral -->
 ```python title="signature"
-def lateral(subquery: SelectSubquery, *, alias: str) -> LateralSubquery: ...
+def lateral(query: ReadQuery[object], *, alias: str) -> LateralSource: ...
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -1492,10 +652,7 @@ Wraps a correlated `Select` as a `LATERAL (...) AS <alias>` join source.
 
 <!-- dorm:sig pgdorm.typing:LateralSubquery -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class LateralSubquery:
-    subquery: SelectSubquery
-    alias: str
+type LateralSubquery = LateralSource
 ```
 <!-- /dorm:sig -->
 
@@ -1546,7 +703,7 @@ Row-level lock wait policy used by `Select.for_update(nowait=..., skip_locked=..
 
 <!-- dorm:sig pgdorm:union -->
 ```python title="signature"
-def union[RetT](left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]: ...
+def union[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -1558,9 +715,7 @@ Combines two compatible queries with `UNION` (deduplicating rows).
 
 <!-- dorm:sig pgdorm:union_all -->
 ```python title="signature"
-def union_all[RetT](
-    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
-) -> SetOp[RetT]: ...
+def union_all[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]: ...
 ```
 
 Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -1572,9 +727,7 @@ Combines two compatible queries with `UNION ALL`.
 
 <!-- dorm:sig pgdorm:intersect -->
 ```python title="signature"
-def intersect[RetT](
-    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
-) -> SetOp[RetT]: ...
+def intersect[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -1586,9 +739,7 @@ Combines two compatible queries with `INTERSECT`.
 
 <!-- dorm:sig pgdorm:intersect_all -->
 ```python title="signature"
-def intersect_all[RetT](
-    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
-) -> SetOp[RetT]: ...
+def intersect_all[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -1600,9 +751,7 @@ Combines two compatible queries with `INTERSECT ALL` (preserving duplicate multi
 
 <!-- dorm:sig pgdorm:except_ -->
 ```python title="signature"
-def except_[RetT](
-    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
-) -> SetOp[RetT]: ...
+def except_[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]: ...
 ```
 
 Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
@@ -1614,9 +763,7 @@ Combines two compatible queries with `EXCEPT`.
 
 <!-- dorm:sig pgdorm:except_all -->
 ```python title="signature"
-def except_all[RetT](
-    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
-) -> SetOp[RetT]: ...
+def except_all[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -1629,14 +776,19 @@ Combines two compatible queries with `EXCEPT ALL` (preserving duplicate multipli
 <!-- dorm:sig pgdorm.typing:SetOp -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetOp[RetT = ResultRow](SetOpBase, _SetOpChainMixin, ReadQuery[RetT]):
-    def into[M](self, model: type[M]) -> SetOp[M]: ...
-    def union[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
-    def union_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
-    def intersect[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
-    def intersect_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
-    def except_[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
-    def except_all[R](self: Select[R] | SetOp[R], other: Select[R] | SetOp[R]) -> SetOp[R]: ...
+class SetOp[T](_QueryMetaMixin, ReadQuery[T]):
+    op: SetOpKind
+    left: ReadQuery[object]
+    right: ReadQuery[object]
+    order_by_specs: tuple[OrderSpec, ...] = ()
+    limit_val: int | None = None
+    offset_val: int | None = None
+    offset_reason: str | None = None
+    into_target: object | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -1648,7 +800,7 @@ Executable set-operation query (`UNION`, `UNION ALL`, `INTERSECT`, `EXCEPT`).
 
 <!-- dorm:sig pgdorm:subquery -->
 ```python title="signature"
-def subquery[T: PgValue](sub: Select[tuple[T]], *, pg_type: str | None = None) -> Expr[T | None]: ...
+def subquery[T](query: ReadQuery[T], *, pg_type: str | None = None) -> Expr[T]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
@@ -1660,7 +812,7 @@ Wraps a scalar `Select` as a parenthesized scalar subquery expression.
 
 <!-- dorm:sig pgdorm:exists -->
 ```python title="signature"
-def exists[RetT](sub: Select[RetT]) -> Expr[bool]: ...
+def exists(query: ReadQuery[object]) -> Expr[bool]: ...
 ```
 
 Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -1672,7 +824,7 @@ Emits `EXISTS (<subquery>)`.
 
 <!-- dorm:sig pgdorm:not_exists -->
 ```python title="signature"
-def not_exists[RetT](sub: Select[RetT]) -> Expr[bool]: ...
+def not_exists(query: ReadQuery[object]) -> Expr[bool]: ...
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -1684,7 +836,7 @@ Emits `NOT EXISTS (<subquery>)`.
 
 <!-- dorm:sig pgdorm:in_subquery -->
 ```python title="signature"
-def in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]: ...
+def in_subquery(expr: ExprBase, query: ReadQuery[object]) -> Expr[bool]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -1696,7 +848,7 @@ Emits `<lhs> IN (<subquery>)`.
 
 <!-- dorm:sig pgdorm:not_in_subquery -->
 ```python title="signature"
-def not_in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]: ...
+def not_in_subquery(expr: ExprBase, query: ReadQuery[object]) -> Expr[bool]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -1713,7 +865,7 @@ Emits `<lhs> NOT IN (<subquery>)`.
 <!-- dorm:sig pgdorm:compile -->
 ```python title="signature"
 def compile(
-    stmt: Executable[object],
+    stmt: Executable[object] | PreparedQuery[object],
     *,
     search_path: str | None = None,
 ) -> CompiledQuery: ...
@@ -1728,13 +880,7 @@ Compiles any `Executable` query or DML builder in Rust without a database connec
 
 <!-- dorm:sig pgdorm.testing:inspect_coverage -->
 ```python title="signature"
-def inspect_coverage(
-    stmt: Executable[object] | PreparedQuery[object],
-    *,
-    search_path: str | None = None,
-    safe_functions: Sequence[str] = (),
-    strict: bool = False,
-) -> SqlQueryCoverage: ...
+inspect_coverage = SqlCoverageRecorder._inspect_coverage
 ```
 
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -1751,12 +897,21 @@ Every query and DML builder (`Select`, `Insert`, `InsertMany`, `InsertFromSelect
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CompiledQuery:
     sql: str
-    shape_hash: int
-    param_types: tuple[str, ...]
-    cacheable: bool
-    requires_pg19: bool
+    params: tuple[object, ...] = ()
+    param_types: tuple[str, ...] = ()
+    param_oids: tuple[int, ...] = ()
+    shape_hash: int = 0
     op_tag: str | None = None
-    params: tuple[PgValue, ...] = ()
+    cacheable: bool = True
+    requires_pg19: bool = False
+    timeout_ms: int | None = None
+    search_path: str | None = None
+    stmt_ast: object | None = None
+    unprobeable_ack_reason: str | None = None
+    param_names: tuple[str, ...] = ()
+    param_binders: tuple[SlotBinder | None, ...] = ()
+    custom_tags: tuple[str, ...] = ()
+    result_formats: list[int] = field(default_factory=list)
 ```
 <!-- /dorm:sig -->
 
@@ -1766,15 +921,7 @@ Deterministic Rust compilation output containing canonical SQL, 64-bit `shape_ha
 
 <!-- dorm:sig pgdorm:prepare -->
 ```python title="signature"
-@overload
-def prepare[RetT](
-    stmt_or_fn: ReadQuery[RetT] | Callable[..., ReadQuery[RetT]],
-) -> ReadPreparedQuery[RetT]: ...
-
-@overload
-def prepare[RetT](
-    stmt_or_fn: Executable[RetT] | Callable[..., Executable[RetT]],
-) -> PreparedQuery[RetT]: ...
+def prepare[T](query_or_fn: Executable[T] | Callable[..., Executable[T]]) -> PreparedQuery[T]: ...
 ```
 
 Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Prepared Queries](../guide/prepared-queries.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -1786,12 +933,14 @@ Pre-compiles a parameterized statement (using `param(...)` placeholders) once in
 
 <!-- dorm:sig pgdorm.typing:PreparedQuery -->
 ```python title="signature"
-class PreparedQuery[RetT]:
+class PreparedQuery[T]:
     @property
     def param_names(self) -> tuple[str, ...]: ...
     @property
     def sql(self) -> str: ...
-    def bind(self, *args: PgValue, **kwargs: PgValue) -> BoundQuery[RetT]: ...
+    @property
+    def statement(self) -> Executable[T]: ...
+    def bind(self, *args: object, **kwargs: object) -> BoundQuery[T]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1801,8 +950,8 @@ Pre-compiled statement ready to bind named `param(...)` arguments without re-run
 
 <!-- dorm:sig pgdorm.typing:ReadPreparedQuery -->
 ```python title="signature"
-class ReadPreparedQuery[RetT](PreparedQuery[RetT]):
-    def bind(self, *args: PgValue, **kwargs: PgValue) -> ReadBoundQuery[RetT]: ...
+class ReadPreparedQuery[T](PreparedQuery[T]):
+    def bind(self, *args: object, **kwargs: object) -> ReadBoundQuery[T]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1813,7 +962,9 @@ Read-only specialization of `PreparedQuery[RetT]` whose `.bind(...)` returns a `
 <!-- dorm:sig pgdorm.typing:BoundQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class BoundQuery[RetT](Executable[RetT]): ...
+class BoundQuery[T](Executable[T]):
+    prepared: PreparedQuery[T]
+    bound_values: Mapping[str, object]
 ```
 <!-- /dorm:sig -->
 
@@ -1823,8 +974,7 @@ Executable statement pairing a `PreparedQuery[RetT]` with concrete parameter bin
 
 <!-- dorm:sig pgdorm.typing:ReadBoundQuery -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ReadBoundQuery[RetT](BoundQuery[RetT], ReadQuery[RetT]): ...
+class ReadBoundQuery[T](BoundQuery[T], ReadQuery[T]): ...
 ```
 <!-- /dorm:sig -->
 
@@ -1834,11 +984,10 @@ Read-only specialization of `BoundQuery[RetT]` accepted by `ReadPool` and `ReadT
 
 <!-- dorm:sig pgdorm.typing:Executable -->
 ```python title="signature"
-class Executable(Generic[_RetT_co]):
-    def pipe[R](self, fn: Callable[[Self], R]) -> R: ...
-    def apply_if[V, R](self, val: V | None, fn: Callable[[Self, V], R]) -> Self | R: ...
-    def when[R](self, cond: bool, fn: Callable[[Self], R]) -> Self | R: ...
-    def fold[V](self, items: Iterable[V], fn: Callable[[Self, V], Self]) -> Self: ...
+class Executable[T]:
+    def pipe(self, fn: Callable[..., Self], *args: object, **kwargs: object) -> Self: ...
+    def apply_if[V](self, value: V | None, fn: Callable[[Self, V], Self]) -> Self: ...
+    def fold[U](self, items: Iterable[U], fn: Callable[[Self, U], Self]) -> Self: ...
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -1850,7 +999,7 @@ Base type for all executable statements (reads and writes) accepted by `Pool` an
 
 <!-- dorm:sig pgdorm.typing:ReadQuery -->
 ```python title="signature"
-class ReadQuery(Executable[_RetT_co]): ...
+class ReadQuery[T](Executable[T]): ...
 ```
 <!-- /dorm:sig -->
 
@@ -1860,7 +1009,7 @@ Base type for read-only queries (`Select`, `SetOp`, `WithQuery`, `ReadBoundQuery
 
 <!-- dorm:sig pgdorm.typing:ResultRow -->
 ```python title="signature"
-type ResultRow = tuple[PgValue, ...]
+type ResultRow = tuple[object, ...]
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1872,7 +1021,7 @@ Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and c
 
 <!-- dorm:sig pgdorm:currval -->
 ```python title="signature"
-def currval(col: Col[int]) -> int: ...
+def currval(col: ColBase) -> Expr[int]: ...
 ```
 
 Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Prepared Queries](../guide/prepared-queries.md) · [Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
@@ -1884,10 +1033,7 @@ References PostgreSQL `currval(pg_get_serial_sequence(...))` for an identity/ser
 
 <!-- dorm:sig pgdorm.typing:CurrvalRef -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CurrvalRef:
-    table: TableRef
-    column: str
+type CurrvalRef = Expr[int]
 ```
 <!-- /dorm:sig -->
 
@@ -1897,7 +1043,13 @@ Descriptor returned by `currval(...)`.
 
 <!-- dorm:sig pgdorm:select_from_func -->
 ```python title="signature"
-def select_from_func(func_expr: ExprBase, *, alias: str = "f") -> FuncSelect[ResultRow]: ...
+def select_from_func(
+    func_expr: ExprBase,
+    *,
+    alias: str = "f",
+    columns: Sequence[tuple[str, type[object] | str]] = (),
+    with_ordinality: bool = False,
+) -> FuncSelect[ResultRow]: ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1910,8 +1062,8 @@ Builds a `FuncSelect` reading rows from a PostgreSQL set-returning function (`SE
 <!-- dorm:sig pgdorm.typing:FuncSelect -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FuncSelect(Select[_RetT_co]):
-    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
+class FuncSelect[T](Select[T]):
+    def col[C](self, name: str, py_type: type[C] | object = object) -> NamedExpr[C]: ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)

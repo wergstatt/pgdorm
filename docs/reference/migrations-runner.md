@@ -11,11 +11,11 @@ Core execution lifecycle (`sync_schema`, `upgrade_schema`, `baseline_schema`), `
 <!-- dorm:sig pgdorm.migrate:apply_ddl -->
 ```python title="signature"
 async def apply_ddl(
-    conn: Pool | Transaction,
-    *ops: MigrationOp,
+    pool: Pool,
+    *ops: PlanOp,
     schema: str | None = None,
-    online: bool = True,
-) -> MigrationPlan: ...
+    online: bool = False,
+) -> object: ...
 ```
 
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +1 more
@@ -27,12 +27,12 @@ Compile and execute typed `MigrationOp`s directly without writing to the ledger.
 
 <!-- dorm:sig pgdorm.migrate:backfill_batches -->
 ```python title="signature"
-async def backfill_batches[T: Table](
+async def backfill_batches(
     pool: Pool,
-    table: type[T],
+    table: type,
     *,
-    where: Expr[bool],
-    values: Mapping[ColBase | str, BackfillValue],
+    where: object,
+    values: Mapping[object, object],
     batch_size: int = 5_000,
     lock_timeout: str = "500ms",
     max_batches: int | None = None,
@@ -50,15 +50,15 @@ Keyset-paginated, lock-timeout-guarded batched backfill helper safe inside `RunP
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationPolicy:
-    schemas: Sequence[str] | None = None
     online: bool = True
-    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY
+    verify_checksums: bool = True
     allow_destructive: bool = False
     allow_breaking: bool = False
     allow_drift: bool = False
-    verify_checksums: bool = True
     allow_newer_migrations: bool = False
-    ignore_tables: frozenset[str] = frozenset()
+    schemas: tuple[str, ...] = ()
+    ignore_tables: frozenset[str] = field(default_factory=frozenset)
+    lock_policy: LockPolicy = field(default_factory=LockPolicy)
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +8 more
@@ -72,13 +72,14 @@ Shared execution policy (`schemas`, `online`, `lock_policy`, `ignore_tables`, `v
 ```python title="signature"
 async def baseline_schema(
     pool: Pool,
-    tables: TargetSource = (),
+    tables: object = (),
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
+    version: str | None = None,
+    as_of: Migration | str | None = None,
     title: str = "baseline",
-    as_of: Migration | None = None,
-    ignore_tables: frozenset[str] = frozenset(),
+    policy: MigrationPolicy | None = None,
 ) -> MigrationRecord: ...
 ```
 
@@ -93,11 +94,14 @@ Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration_reco
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AdoptOptions:
+    versions_dir: str | None = None
+    version_table: str | None = None
     version_table_schema: str | None = None
-    schemas: Sequence[str] | None = None
+    ignore_tables: frozenset[str] = field(default_factory=frozenset)
+    as_of: Migration | str | None = None
     title: str | None = None
-    as_of: Migration | None = None
-    ignore_tables: frozenset[str] = frozenset()
+    render_initial: bool = False
+    out_dir: str | None = None
 ```
 
 Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
@@ -111,12 +115,11 @@ Configuration dataclass for `adopt_schema(...)` (ignore tables, title override, 
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AdoptResult:
-    baseline: MigrationRecord
-    source_tool: str
-    version_table: str
-    version_table_schema: str
-    imported: tuple[LegacyMigrationRecord, ...]
-    heads: tuple[str, ...]
+    source: str
+    baseline_record: MigrationRecord
+    legacy_records: tuple[LegacyMigrationRecord, ...] = ()
+    rendered_path: str | None = None
+    recommended_ignore_table: str = ""
 ```
 
 Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
@@ -129,7 +132,9 @@ Result returned by `adopt_schema(...)`, containing the recorded baseline row, im
 <!-- dorm:sig pgdorm.migrate:adopted_history -->
 ```python title="signature"
 async def adopted_history(
-    pool: ReadPool, *, schema: str | None = None
+    pool: ReadPool,
+    *,
+    schema: str | None = None,
 ) -> list[LegacyMigrationRecord]: ...
 ```
 
@@ -144,12 +149,11 @@ Returns imported `LegacyMigrationRecord` provenance rows from `_pgdorm.legacy_mi
 ```python title="signature"
 async def adopt_schema(
     pool: Pool,
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    tables: object,
     *,
     source: str,
-    versions_dir: Path | None = None,
     schema: str | None = None,
-    options: AdoptOptions = _DEFAULT_ADOPT_OPTIONS,
+    options: AdoptOptions | None = None,
 ) -> AdoptResult: ...
 ```
 
@@ -163,14 +167,12 @@ Baseline an existing schema whose history lives in an external version table (`a
 <!-- dorm:sig pgdorm.migrate:check_drift -->
 ```python title="signature"
 async def check_drift(
-    pool: Pool,
+    pool: ReadPool,
     *,
+    tables: object = (),
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: TargetSource = (),
     ignore_tables: frozenset[str] = frozenset(),
-    live: SchemaSnapshot | None = None,
-    latest: MigrationRecord | _Unset | None = _UNSET,
 ) -> DriftReport: ...
 ```
 
@@ -198,7 +200,7 @@ The bootstrap stamps a fingerprint of the ledger layout into `_pgdorm.ledger_lay
 <!-- dorm:sig pgdorm.migrate:execute_step -->
 ```python title="signature"
 async def execute_step(
-    conn: Pool | Transaction,
+    conn: object,
     step: MigrationStep,
     *,
     known_invalid_indexes: frozenset[tuple[str, str]] | None = None,
@@ -215,7 +217,10 @@ Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or
 <!-- dorm:sig pgdorm.migrate:migration_events -->
 ```python title="signature"
 async def migration_events(
-    pool: ReadPool, *, schema: str | None = None, migration_record_id: int | None = None
+    pool: ReadPool,
+    *,
+    migration_record_id: int | None = None,
+    schema: str | None = None,
 ) -> list[MigrationEventRecord]: ...
 ```
 
@@ -228,7 +233,11 @@ Return `_pgdorm.migration_event_record` rows as hydrated `MigrationEventRecord`s
 
 <!-- dorm:sig pgdorm.migrate:migration_history -->
 ```python title="signature"
-async def migration_history(pool: ReadPool, *, schema: str | None = None) -> list[MigrationRecord]: ...
+async def migration_history(
+    pool: ReadPool,
+    *,
+    schema: str | None = None,
+) -> list[MigrationRecord]: ...
 ```
 
 Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
@@ -241,7 +250,10 @@ Return all `_pgdorm.migration_record` rows for `schema` as hydrated `MigrationRe
 <!-- dorm:sig pgdorm.migrate:migration_steps -->
 ```python title="signature"
 async def migration_steps(
-    pool: ReadPool, *, schema: str | None = None, migration_record_id: int | None = None
+    pool: ReadPool,
+    *,
+    migration_record_id: int | None = None,
+    schema: str | None = None,
 ) -> list[MigrationStepRecord]: ...
 ```
 
@@ -256,14 +268,14 @@ Return `_pgdorm.migration_step_record` rows as hydrated `MigrationStepRecord`s.
 ```python title="signature"
 async def plan_migration(
     pool: Pool,
-    tables: TargetSource = (),
+    tables: object = (),
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
     title: str = "plan",
     online: bool | None = None,
     ignore_tables: frozenset[str] = frozenset(),
-    policy: MigrationPolicy = _DEFAULT_POLICY,
+    policy: MigrationPolicy | None = None,
 ) -> MigrationPlan: ...
 ```
 
@@ -288,7 +300,7 @@ Generate a strictly monotonic UTC migration version (`YYYYMMDD_<6-char base-26 m
 
 <!-- dorm:sig pgdorm.migrate:run_cli -->
 ```python title="signature"
-async def run_cli(argv: Sequence[str]) -> int: ...
+async def run_cli(argv: Sequence[str] | None = None) -> int: ...
 ```
 
 Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
@@ -320,10 +332,10 @@ Lock timeout, retry, and lease settings for online migration execution (`sync_sc
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationTarget:
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry = ()
+    tables: object
     schema: str | None = None
-    schemas: Sequence[str] | None = None
-    ignore_tables: frozenset[str] = frozenset()
+    schemas: tuple[str, ...] = ()
+    ignore_tables: frozenset[str] = field(default_factory=frozenset)
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md)
@@ -337,12 +349,12 @@ Structured schema-boundary and table/registry target (`tables`, `schema`, `schem
 ```python title="signature"
 async def sync_schema(
     pool: Pool,
-    tables: TargetSource = (),
+    tables: object,
     *,
-    title: str,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    policy: MigrationPolicy = _DEFAULT_POLICY,
+    title: str = "sync",
+    policy: MigrationPolicy | None = None,
 ) -> MigrationRecord | None: ...
 ```
 
@@ -361,9 +373,9 @@ async def plan_upgrade(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: TargetSource = (),
+    tables: object = (),
     to: str | None = None,
-    policy: MigrationPolicy = _DEFAULT_POLICY,
+    policy: MigrationPolicy | None = None,
 ) -> UpgradeDryRunPlan: ...
 ```
 
@@ -379,7 +391,7 @@ Computes a read-only dry-run plan (`UpgradeDryRunPlan`) of pending versioned mig
 @dataclass(frozen=True, kw_only=True, slots=True)
 class UpgradeDryRunPlan:
     schema: str
-    migrations: tuple[PlannedMigrationUpgrade, ...]
+    migrations: tuple[PlannedMigrationUpgrade, ...] = ()
 ```
 
 Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
@@ -397,9 +409,10 @@ async def upgrade_schema(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: TargetSource = (),
+    tables: object = None,
     to: str | None = None,
-    policy: MigrationPolicy = _DEFAULT_POLICY,
+    target_version: str | None = None,
+    policy: MigrationPolicy | None = None,
 ) -> list[MigrationRecord]: ...
 ```
 
@@ -426,7 +439,9 @@ Verify strictly monotonic UTC migration versions and adjacent `after_snapshot_ha
 
 <!-- dorm:sig pgdorm.migrate:discover_migrations -->
 ```python title="signature"
-def discover_migrations(source: str | Path, *, verify_chain: bool = True) -> tuple[Migration, ...]: ...
+def discover_migrations(
+    directory: Path | str, *, verify_chain: bool = True
+) -> tuple[Migration, ...]: ...
 ```
 
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
@@ -456,15 +471,19 @@ class MigrationRecord(Table, schema=PGDORM_SCHEMA):
     version: Col[str] = col()
     parent_version: Col[str | None] = col(default=None)
     title: Col[str] = col()
-    migration_mode_type_id: Col[MigrationModeType]
-    migration_status_type_id: Col[MigrationStatusType]
+    migration_mode_type_id: Col[MigrationModeType] = fk(
+        MigrationModeType, on_delete=OnDelete.RESTRICT
+    )
+    migration_status_type_id: Col[MigrationStatusType] = fk(
+        MigrationStatusType, on_delete=OnDelete.RESTRICT
+    )
     checksum: Col[UUID] = col()
     managed_schemas: Col[list[str] | None] = col(default=None)
     before_snapshot_hash: Col[str | None] = col(default=None)
     after_snapshot_hash: Col[str | None] = col(default=None)
     locked_by: Col[str | None] = col(default=None)
     lease_expires_at: Col[datetime | None] = col(default=None)
-    started_at: Col[datetime] = col(default=now(), server_managed=True)
+    started_at: Col[datetime] = created_at()
     finished_at: Col[datetime | None] = col(default=None)
     duration_ms: Col[int | None] = col(default=None)
     error_detail: Col[str | None] = col(default=None)
@@ -495,19 +514,19 @@ Lookup table base class backed by a Python Enum (enforces unique `code` column).
 ```python title="signature"
 class MigrationStepRecord(Table, schema=PGDORM_SCHEMA):
     migration_step_record_id: Col[int] = pk()
-    migration_record_id: Col[int] = fk(
-        MigrationRecord.migration_record_id, on_delete=OnDelete.CASCADE
-    )
+    migration_record_id: Col[int] = fk(MigrationRecord, on_delete=OnDelete.CASCADE)
     step_index: Col[int] = col()
     op_kind: Col[str] = col()
     target_table: Col[str | None] = col(default=None)
     sql_text: Col[str | None] = col(default=None)
-    lock_mode_type_id: Col[LockModeType]
-    hazard_level_type_id: Col[HazardLevelType]
+    lock_mode_type_id: Col[LockModeType] = fk(LockModeType, on_delete=OnDelete.RESTRICT)
+    hazard_level_type_id: Col[HazardLevelType] = fk(HazardLevelType, on_delete=OnDelete.RESTRICT)
     transactional: Col[bool] = col()
-    migration_status_type_id: Col[MigrationStatusType]
-    duration_ms: Col[int | None] = col(default=None)
-    executed_at: Col[datetime] = col(default=now(), server_managed=True)
+    migration_status_type_id: Col[MigrationStatusType] = fk(
+        MigrationStatusType, on_delete=OnDelete.RESTRICT
+    )
+    duration_ms: Col[int] = col(default=0)
+    executed_at: Col[datetime] = created_at()
     error_detail: Col[str | None] = col(default=None)
 ```
 
@@ -522,14 +541,14 @@ Persisted per-step DDL or `RunPython` execution row in `_pgdorm.migration_step_r
 ```python title="signature"
 class MigrationEventRecord(Table, schema=PGDORM_SCHEMA):
     migration_event_record_id: Col[int] = pk()
-    migration_record_id: Col[int] = fk(
-        MigrationRecord.migration_record_id, on_delete=OnDelete.CASCADE
+    migration_record_id: Col[int] = fk(MigrationRecord, on_delete=OnDelete.CASCADE)
+    migration_event_type_id: Col[MigrationEventType] = fk(
+        MigrationEventType, on_delete=OnDelete.RESTRICT
     )
-    migration_event_type_id: Col[MigrationEventType]
     step_index: Col[int | None] = col(default=None)
     duration_ms: Col[int | None] = col(default=None)
     detail: Col[str | None] = col(default=None)
-    created_at: Col[datetime] = col(default=now(), server_managed=True)
+    created_at: Col[datetime] = created_at()
 ```
 
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
@@ -555,17 +574,15 @@ Lookup `TypeTable` in `_pgdorm` classifying migration audit events: `START`, `ST
 ```python title="signature"
 class LegacyMigrationRecord(Table, schema=PGDORM_SCHEMA):
     legacy_migration_record_id: Col[int] = pk()
-    adopted_migration_record_id: Col[int] = fk(
-        MigrationRecord.migration_record_id, on_delete=OnDelete.CASCADE
-    )
+    migration_record_id: Col[int] = fk(MigrationRecord, on_delete=OnDelete.CASCADE)
     target_schema: Col[str] = col()
-    source_tool: Col[str] = col()
+    source: Col[str] = col()
     legacy_id: Col[str] = col()
-    app_label: Col[str | None] = col(default=None)
-    title: Col[str | None] = col(default=None)
-    parent_ids: Col[list[str]] = col()
+    parent_ids: Col[str | None] = col(default=None)
+    title: Col[str] = col(default="")
+    source_file: Col[str] = col(default="")
     applied_at: Col[datetime | None] = col(default=None)
-    adopted_at: Col[datetime] = col(default=now(), server_managed=True)
+    imported_at: Col[datetime] = created_at()
 ```
 
 Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
@@ -617,7 +634,7 @@ Raised when local migration history diverges from `_pgdorm.migration_record` (mi
 
 <!-- dorm:sig pgdorm.migrate:MigrationError -->
 ```python title="signature"
-class MigrationError(PgdormError, RuntimeError): ...
+class MigrationError(RuntimeError): ...
 ```
 
 Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
@@ -707,7 +724,6 @@ Dependency graph edge target state (`PRESENT`, `ABSENT`).
 class CollationProvider(StrEnum):
     ICU = "icu"
     LIBC = "libc"
-    BUILTIN = "builtin"
 ```
 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)

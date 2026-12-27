@@ -24,11 +24,11 @@ Union alias (`type[Table] | type[TypeTable]`) accepted by schema, DDL, and read-
 
 <!-- dorm:sig pgdorm:Table -->
 ```python title="signature"
-class Table(_TableSchemaAttrs, metaclass=TableMeta):
+class Table(metaclass=TableMeta):
     @property
     def xmin(self) -> int | None: ...
     @classmethod
-    def alias(cls, name: str) -> type[Self]: ...
+    def alias(cls, name: str) -> TableAlias: ...
 ```
 
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +12 more
@@ -40,7 +40,7 @@ Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name str
 
 <!-- dorm:sig pgdorm:TypeTable -->
 ```python title="signature"
-class TypeTable(_TypeTableBase, IntEnum, metaclass=TypeTableMeta): ...
+class TypeTable(IntEnum, metaclass=TypeTableMeta): ...
 ```
 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · +2 more
@@ -52,90 +52,8 @@ Base class for lookup / enum-backed reference tables. Subclass names must end wi
 
 <!-- dorm:sig pgdorm:Col -->
 ```python title="signature"
-class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
+class Col[T](ColBase[T]):
     def alias(self, name: str) -> AliasedExpr[T]: ...
-    def in_any(
-        self,
-        values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef,
-    ) -> Expr[bool]: ...
-    def ne_all(self, values: Sequence[T]) -> Expr[bool]: ...
-    def to(self, value: TypedOperand[T] | UnsetType) -> Assign[Never]: ...
-    @classmethod
-    def from_resolved(
-        cls,
-        *,
-        name: str,
-        resolved: ResolvedColType,
-        owner: TableRef,
-        spec: _FieldSpec,
-    ) -> ColBase: ...
-    def is_null(self) -> _EB: ...
-    def is_not_null(self) -> _EB: ...
-    def is_distinct_from(self, o: _TOp[T]) -> _EB: ...
-    def is_not_distinct_from(self, o: _TOp[T]) -> _EB: ...
-    def like(self, p: str | _VE[str]) -> _EB: ...
-    def not_like(self, p: str | _VE[str]) -> _EB: ...
-    def ilike(self, p: str | _VE[str]) -> _EB: ...
-    def concat(self, other: _TOp[T]) -> _E[T]: ...
-    def between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: ...
-    def not_between(self, lo: _TOp[T], hi: _TOp[T]) -> _EB: ...
-    def is_true(self) -> _EB: ...
-    def is_false(self) -> _EB: ...
-    def is_not_true(self) -> _EB: ...
-    def is_not_false(self) -> _EB: ...
-    def not_ilike(self, p: str | _VE[str]) -> _EB: ...
-    def regex(self, p: str | _VE[str]) -> _EB: ...
-    def iregex(self, p: str | _VE[str]) -> _EB: ...
-    def not_regex(self, p: str | _VE[str]) -> _EB: ...
-    def not_iregex(self, p: str | _VE[str]) -> _EB: ...
-    def startswith(self: _MOpt[str], prefix: str, *, case_sensitive: bool = True) -> _EB: ...
-    def endswith(self: _MOpt[str], suffix: str, *, case_sensitive: bool = True) -> _EB: ...
-    def like_template(self: _MOpt[str], template: Template) -> _EB: ...
-    def ilike_template(self: _MOpt[str], template: Template) -> _EB: ...
-    def overlaps(self, other: _TOp[T]) -> _EB: ...
-    def array_append[E](self: _MOpt[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
-    def array_prepend[E](self: _MOpt[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
-    @overload
-    def array_cat[E](self: _M[_L[E]], other: _Op[_L[E]]) -> _E[_L[E]]: ...
-    @overload
-    def array_cat[E](self: _M[_LN[E]], other: _TOp[_L[E]]) -> _E[_L[E]]: ...
-    @overload
-    def array_cat[E](self: _M[_LN[E]], other: _VE[_LN[E]]) -> _E[_LN[E]]: ...
-    @overload
-    def array_remove[E](self: _M[_L[E]], elem: _TOp[E]) -> _E[_L[E]]: ...
-    @overload
-    def array_remove[E](self: _M[_LN[E]], elem: _TOp[E]) -> _E[_LN[E]]: ...
-    @overload
-    def array_replace[E](self: _M[_L[E]], old: _TOp[E], new: _TOp[E]) -> _E[_L[E]]: ...
-    @overload
-    def array_replace[E](self: _M[_LN[E]], old: _TOp[E], new: _TOp[E]) -> _E[_LN[E]]: ...
-    @overload
-    def contains(self: _MOpt[str], other: str, *, case_sensitive: bool = True) -> _EB: ...
-    @overload
-    def contains(self, other: _A) -> _EB: ...
-    def contained_by(self, other: _A) -> _EB: ...
-    def inet_contained_by(self, other: _A) -> _EB: ...
-    def inet_contained_by_or_eq(self, other: _A) -> _EB: ...
-    def inet_contains(self, other: _A) -> _EB: ...
-    def inet_contains_or_eq(self, other: _A) -> _EB: ...
-    def ltree_ancestor_of(self, o: _A) -> _EB: ...
-    def ltree_descendant_of(self, o: _A) -> _EB: ...
-    def ltree_match(self, p: _A) -> _EB: ...
-    def ltree_concat(self, o: _A) -> _E[str]: ...
-    def ts_match(self, q: _eo.TsArg) -> _EB: ...
-    def json_get(self, k: _JK) -> _E[_eo.JsonVal]: ...
-    def json_text(self, k: _JK) -> _E[str | None]: ...
-    def json_contains(self, v: object) -> _EB: ...
-    def json_has_key(self, k: _eo.JsonStrKey) -> _EB: ...
-    def json_has_any_key(self, ks: _eo.StrSeq) -> _EB: ...
-    def json_has_all_keys(self, ks: _eo.StrSeq) -> _EB: ...
-    def op[R = PgValue](self, operator: InfixOp[R], rhs: _A) -> _E[R]: ...
-    def collate(self, collation: str) -> _E[T]: ...
-    def at_time_zone(self, tz: str | _E[str]) -> _E[datetime]: ...
-    @overload
-    def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> _E[R]: ...
-    @overload
-    def cast[R: PgValue](self, pg_type: TypeForm[R]) -> _E[R]: ...
 ```
 
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +12 more
@@ -149,15 +67,15 @@ Typed column descriptor bound to a `Table` class attribute. Accessing `MyTable.c
 ```python title="signature"
 def col(
     *,
+    default: object = UNSET,
+    default_factory: Callable[[], object] | None = None,
     unique: bool | UniqueNulls = False,
     index: bool = False,
     server_managed: bool = False,
     immutable: bool = False,
     secret: bool = False,
-    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
-    default_factory: Callable[[], PgValue] | None = None,
     comment: str | None = None,
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
 ```
 
 Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +14 more
@@ -169,7 +87,7 @@ Declares column metadata on a `Table` field: uniqueness (`unique`), server-popul
 
 <!-- dorm:sig pgdorm:pk -->
 ```python title="signature"
-def pk(*, comment: str | None = None) -> _FieldSpecReturn: ...
+def pk(*, comment: str | None = None) -> _FieldReturn: ...
 ```
 
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +12 more
@@ -182,16 +100,16 @@ Marks a field as the table's primary key (`<table_name>_id`). Permanent `pgd.Tab
 <!-- dorm:sig pgdorm:fk -->
 ```python title="signature"
 def fk(
-    target: ColBase | TableRef,
+    target: object,
     *,
     on_delete: OnDelete,
-    unique: bool | UniqueNulls = False,
     defer: DeferMode = DeferMode.NOT_DEFERRABLE,
+    unique: bool | UniqueNulls = False,
+    options: FkOptions | None = None,
+    default: object = UNSET,
     immutable: bool = False,
-    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     comment: str | None = None,
-    options: FkOptions = DEFAULT_FK_OPTIONS,
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
 ```
 
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +9 more
@@ -204,14 +122,15 @@ Declares a single-column foreign key referencing `target`. Pass the target `Tabl
 <!-- dorm:sig pgdorm:logical_fk -->
 ```python title="signature"
 def logical_fk(
-    target: ColBase | TableRef,
+    target: object,
     *,
     auto_index: bool = True,
     unique: bool | UniqueNulls = False,
+    default: object = UNSET,
     immutable: bool = False,
-    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
+    reason: str | None = None,
     comment: str | None = None,
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -227,13 +146,13 @@ def self_fk(
     *,
     on_delete: OnDelete,
     target_col: str | None = None,
-    unique: bool | UniqueNulls = False,
     defer: DeferMode = DeferMode.NOT_DEFERRABLE,
+    unique: bool | UniqueNulls = False,
+    options: FkOptions | None = None,
+    default: object = UNSET,
     immutable: bool = False,
-    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     comment: str | None = None,
-    options: FkOptions = DEFAULT_FK_OPTIONS,
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
 ```
 
 Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -264,16 +183,24 @@ def public_id(
     server_managed: Literal[True] = True,
     init: Literal[False] = False,
     comment: str | None = None,
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
 
 @overload
 def public_id(
     version: Literal[4, 7] = 7,
     *,
     server_managed: Literal[False],
-    default: UnsetType = UNSET,
+    default: UnsetType,
     comment: str | None = None,
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
+
+@overload
+def public_id(
+    version: Literal[4, 7] = 7,
+    *,
+    server_managed: Literal[False],
+    comment: str | None = None,
+) -> _FieldReturn: ...
 ```
 
 Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -286,13 +213,13 @@ Declares a write-once external `UUID` column with `DEFAULT uuidv7()` (or `gen_ra
 <!-- dorm:sig pgdorm:partition_key -->
 ```python title="signature"
 def partition_key(
-    fk: ColBase | TableRef | None = None,
+    fk: object = None,
     *,
     on_delete: OnDelete | None = None,
-    auto_index: bool = True,
-    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
+    defer: DeferMode = DeferMode.NOT_DEFERRABLE,
+    options: FkOptions | None = None,
     comment: str | None = None,
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -305,9 +232,9 @@ Declares a partition key column on a range/list/hash partitioned table (optional
 <!-- dorm:sig pgdorm:constraint_name -->
 ```python title="signature"
 def constraint_name(
-    table: AnyTable,
+    table: type[object],
     *cols: ColBase,
-    kind: ConstraintKindArg | None = None,
+    kind: ConstraintKind | None = None,
     check: Check | BoolPredicate | None = None,
 ) -> str: ...
 ```
@@ -322,12 +249,11 @@ Resolves the deterministic PostgreSQL constraint name (FK, unique, check, tempor
 <!-- dorm:sig pgdorm:index_name -->
 ```python title="signature"
 def index_name(
-    table: AnyTable,
-    *cols: IndexColArg,
-    unique: bool | None = None,
-    partial: bool | None = None,
-    where: BoolPredicate | None = None,
+    table: type[object],
+    *cols: ColBase | ExprBase | IndexCol,
     using: IndexMethod | IndexAccessMethod | None = None,
+    where: BoolPredicate | None = None,
+    partial: bool = False,
 ) -> str: ...
 ```
 
@@ -340,7 +266,7 @@ Resolves the deterministic PostgreSQL index name (explicit or auto-FK) declared 
 
 <!-- dorm:sig pgdorm:new_uuidv7 -->
 ```python title="signature"
-def new_uuidv7() -> UUID: ...
+new_uuidv7 = uuid7
 ```
 <!-- /dorm:sig -->
 
@@ -355,7 +281,7 @@ def generated(
     mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
     comment: str | None = None,
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
 ```
 
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · +1 more
@@ -367,7 +293,7 @@ Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or 
 
 <!-- dorm:sig pgdorm:created_at -->
 ```python title="signature"
-def created_at(*, init: Literal[False] = False, comment: str | None = None) -> _FieldSpecReturn: ...
+def created_at(*, init: Literal[False] = False, comment: str | None = None) -> _FieldReturn: ...
 ```
 
 Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md)
@@ -381,10 +307,10 @@ Opt-in creation stamp: `timestamptz NOT NULL DEFAULT now()`. PostgreSQL fills it
 ```python title="signature"
 def updated_at(
     *,
+    ignore: Sequence[str] = (),
     init: Literal[False] = False,
     comment: str | None = None,
-    ignore: Sequence[str] = (),
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
 ```
 
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -396,12 +322,10 @@ Opt-in change stamp with the same DDL as `created_at`. Every pgdorm write that c
 
 <!-- dorm:sig pgdorm:Generated -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Generated:
-    def __init__[T: PgValue](self, col: Col[T], expr: ValueExpr[T]) -> None: ...
     col: ColBase
+    expr: ExprNode
     expr_sql: str
-    expr: RustExpr | None = None
 ```
 
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · +1 more
@@ -413,17 +337,7 @@ Typed binding between a `pgd.generated()` column descriptor and its typed `pgd.E
 
 <!-- dorm:sig pgdorm:TableConstraint -->
 ```python title="signature"
-type TableConstraint = (
-    Unique
-    | Index
-    | Check
-    | ForeignKey
-    | TemporalForeignKey
-    | TemporalUnique
-    | Exclude
-    | PartitionBy
-    | ExternalPartition
-)
+class TableConstraint: ...
 ```
 
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +6 more
@@ -456,13 +370,13 @@ PostgreSQL `CURRENT_DATE` server-side default for `date` columns.
 <!-- dorm:sig pgdorm:discriminator -->
 ```python title="signature"
 def discriminator(
-    target: ColBase | TableRef,
+    target: object,
     *,
     on_delete: OnDelete = OnDelete.RESTRICT,
     auto_index: bool = True,
     init: Literal[False] = False,
     comment: str | None = None,
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
 ```
 
 Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -474,7 +388,7 @@ Declares an `IntEnum`/`TypeTable`-backed discriminator column for Single-Table I
 
 <!-- dorm:sig pgdorm:xmin -->
 ```python title="signature"
-def xmin(table: TableRef) -> Col[int]: ...
+def xmin(table: object) -> Col[int]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -493,24 +407,15 @@ Returns a typed `Col[int]` descriptor for PostgreSQL's `xmin` system column on `
 
 <!-- dorm:sig pgdorm:ForeignKey -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ForeignKey:
-    def __init__(
-        self,
-        local_refs: tuple[ColRefArg, ...],
-        ref_cols: tuple[ColRefArg, ...],
-        *,
-        on_delete: OnDelete | SetNull,
-        auto_index: bool = True,
-        defer: DeferMode = DeferMode.NOT_DEFERRABLE,
-        enforced: bool = True,
-    ) -> None: ...
-    local_refs: tuple[ColRefArg, ...]
-    ref_cols: tuple[ColRefArg, ...]
+class ForeignKey(TableConstraint):
+    local_refs: tuple[ColBase, ...]
+    ref_cols: tuple[ColBase, ...]
     on_delete: OnDelete | SetNull
-    auto_index: bool = True
-    defer: DeferMode = DeferMode.NOT_DEFERRABLE
-    enforced: bool = True
+    defer: DeferMode
+    auto_index: bool
+    enforced: bool
+    period: bool
+    name: str | None
 ```
 
 Used in: [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -550,12 +455,10 @@ PostgreSQL foreign-key deferrability mode (`NOT_DEFERRABLE`, `IMMEDIATE`, `DEFER
 
 <!-- dorm:sig pgdorm:Unique -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Unique(_ColRefsConstraint):
-    def __init__(
-        self, first: ColRefArg, *rest: ColRefArg, nulls: UniqueNulls | None = None
-    ) -> None: ...
-    nulls: UniqueNulls | None = None
+class Unique(TableConstraint):
+    col_refs: tuple[ColBase, ...]
+    nulls: UniqueNulls | None
+    name: str | None
 ```
 
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
@@ -567,12 +470,11 @@ Declares a `UNIQUE` constraint across one or more columns. Must be returned from
 
 <!-- dorm:sig pgdorm:Check -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Check:
-    def __init__(self, predicate: BoolPredicate, *, enforced: bool = True) -> None: ...
+class Check(TableConstraint):
+    expr: ExprNode
     expr_sql: str
-    enforced: bool = True
-    expr: RustExpr | None = None
+    enforced: bool
+    name: str | None
 ```
 
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · +1 more
@@ -584,26 +486,34 @@ Declares a `CHECK (<predicate>)` constraint returned from `@classmethod def __co
 
 <!-- dorm:sig pgdorm:Index -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Index:
-    def __init__(
-        self,
-        first: IndexColArg,
-        *rest: IndexColArg,
-        unique: bool | UniqueNulls = False,
-        where: BoolPredicate | None = None,
-        using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE,
-        include: Sequence[ColRefArg] = (),
-        with_: Mapping[str, StorageParamValue] | None = None,
-    ) -> None: ...
-    col_refs: tuple[IndexColArg, ...]
-    unique: bool = False
-    nulls: UniqueNulls | None = None
-    where_sql: str | None = None
-    where_cols: tuple[str, ...] = ()
-    using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE
-    include_refs: tuple[ColRefArg, ...] = ()
-    storage_params: tuple[tuple[str, str], ...] = ()
+class Index(TableConstraint):
+    col_refs: tuple[ColBase | ExprBase | IndexCol, ...]
+    include_refs: tuple[ColBase, ...]
+    unique: bool
+    nulls: UniqueNulls | None
+    using: IndexMethod | IndexAccessMethod
+    where_expr: ExprNode | None
+    where_sql: str | None
+    storage_params: tuple[tuple[str, str], ...]
+    name: str | None
+    @staticmethod
+    def col(target: ColBase | ExprBase, *, opclass: str | None = None) -> IndexCol: ...
+    @staticmethod
+    def asc(
+        target: ColBase | ExprBase,
+        *,
+        nulls_first: bool = False,
+        nulls_last: bool = False,
+        opclass: str | None = None,
+    ) -> IndexCol: ...
+    @staticmethod
+    def desc(
+        target: ColBase | ExprBase,
+        *,
+        nulls_first: bool = False,
+        nulls_last: bool = False,
+        opclass: str | None = None,
+    ) -> IndexCol: ...
 ```
 
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +4 more
@@ -615,9 +525,9 @@ Declares a B-tree, unique, expression, GIN/GiST/BRIN/Hash, or partial (`where=..
 
 <!-- dorm:sig pgdorm:TemporalUnique -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalUnique(_ColRefsConstraint):
-    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None: ...
+class TemporalUnique(TableConstraint):
+    col_refs: tuple[ColBase, ...]
+    name: str | None
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -630,9 +540,10 @@ Declares a PostgreSQL `UNIQUE (..., <range_col> WITHOUT OVERLAPS)` constraint re
 <!-- dorm:sig pgdorm:PartitionBy -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class PartitionBy:
+class PartitionBy(TableConstraint):
     strategy: PartitionStrategy
     columns: tuple[str, ...]
+    col_refs: tuple[ColBase, ...] = ()
 ```
 
 Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -644,10 +555,8 @@ Configures declarative PostgreSQL partitioning (`PARTITION BY RANGE | LIST | HAS
 
 <!-- dorm:sig pgdorm:SetNull -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class SetNull:
-    def __init__(self, *cols: ColRefArg) -> None: ...
-    col_refs: tuple[ColRefArg, ...]
+    columns: tuple[ColBase, ...]
 ```
 
 Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -670,17 +579,17 @@ class Registry:
     def roles(self) -> tuple[Role, ...]: ...
     @property
     def extensions(self) -> tuple[Extension, ...]: ...
-    def schemas(self, *, default_schema: str = "public") -> tuple[str, ...]: ...
     def register(
         self,
-        *items: RegistryItem,
+        *items: object,
         roles: Sequence[Role] = (),
         extensions: Sequence[Extension | str] = (),
-    ) -> Self: ...
-    def replace(self, *tables: AnyTable) -> Registry: ...
-    def to_svg_erd(self, *, focus: Sequence[AnyTable] = ()) -> str: ...
-    def describe(self, *, exclude_secret: bool = False) -> SchemaDescription: ...
+    ) -> Registry: ...
+    def replace(self, *items: object) -> Registry: ...
     def freeze(self) -> FrozenRegistry: ...
+    def schemas(self, *, default_schema: str | None = None) -> tuple[str, ...]: ...
+    def describe(self, *, exclude_secret: bool = False) -> SchemaDescription: ...
+    def to_svg_erd(self, *, focus: Sequence[AnyTable] | None = None) -> str: ...
 ```
 
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md) · +4 more
@@ -692,12 +601,16 @@ Mutable collector for a set of `Table` classes. Calling `.freeze()` validates sc
 
 <!-- dorm:sig pgdorm.typing:FrozenRegistry -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class FrozenRegistry:
     tables: tuple[AnyTable, ...]
+    roles: tuple[Role, ...]
+    extensions: tuple[Extension, ...]
     ir_specs: tuple[TableIrSpec, ...]
-    roles: tuple[Role, ...] = ()
-    extensions: tuple[Extension, ...] = ()
+    def get(self, table_name: str, *, schema: str | None = None) -> AnyTable: ...
+    def replace(self, *items: object) -> Registry: ...
+    def schemas(self, *, default_schema: str | None = None) -> tuple[str, ...]: ...
+    def describe(self, *, exclude_secret: bool = False) -> SchemaDescription: ...
+    def to_svg_erd(self, *, focus: Sequence[AnyTable] | None = None) -> str: ...
 ```
 <!-- /dorm:sig -->
 
@@ -727,11 +640,11 @@ class TableDescription:
     schema: str | None
     table_name: str
     class_name: str
-    kind: TableKind
-    read_only: bool
-    comment: str | None
-    columns: tuple[ColumnDescription, ...]
-    foreign_keys: tuple[ForeignKeyDescription, ...]
+    kind: TableKind = "table"
+    read_only: bool = False
+    comment: str | None = None
+    columns: tuple[ColumnDescription, ...] = ()
+    foreign_keys: tuple[ForeignKeyDescription, ...] = ()
     enum_values: tuple[EnumMemberPair, ...] = ()
 ```
 <!-- /dorm:sig -->
@@ -747,11 +660,11 @@ class ColumnDescription:
     name: str
     pg_type: str
     nullable: bool
-    primary_key: bool
-    unique: bool
-    secret: bool
-    immutable: bool
-    server_managed: bool
+    primary_key: bool = False
+    unique: bool = False
+    secret: bool = False
+    immutable: bool = False
+    server_managed: bool = False
     generated: Literal["virtual", "stored"] | None = None
     fk_target: str | None = None
     enum_values: tuple[EnumMemberPair, ...] = ()
@@ -782,11 +695,11 @@ Per-foreign-key entry in `TableDescription.foreign_keys`, capturing local column
 
 <!-- dorm:sig pgdorm:Create -->
 ```python title="signature"
-class Create[T: Table = Table](_DtoBase[T]):
-    def to_dict(self) -> dict[str, PgValue]: ...
-    def to_model(self, **overrides: PgValue | UnsetType) -> T: ...
+class Create[T: Table = Table]:
     @property
     def target(self) -> type[T]: ...
+    def to_dict(self) -> dict[str, object]: ...
+    def to_model(self, **overrides: object) -> T: ...
 ```
 
 Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md)
@@ -798,15 +711,15 @@ Typed creation DTO for `Pool.insert(...)` and `insert(...)`, omitting server-man
 
 <!-- dorm:sig pgdorm:Patch -->
 ```python title="signature"
-class Patch[T: Table = Table](_DtoBase[T]):
-    @property
-    def dirty_mask(self) -> int: ...
-    def set[V](self, column: Col[V], value: V | UnsetType) -> Self: ...
-    def get[V: PgValue](self, column: Col[V]) -> V | UnsetType: ...
-    def dirty_fields(self) -> tuple[str, ...]: ...
-    def to_dict(self) -> dict[str, PgValue]: ...
+class Patch[T: Table = Table]:
     @property
     def target(self) -> type[T]: ...
+    @property
+    def dirty_mask(self) -> int: ...
+    def dirty_fields(self) -> tuple[str, ...]: ...
+    def get[V](self, col: ColBase[V]) -> V | UnsetType: ...
+    def set[V](self, col: ColBase[V], value: V | UnsetType) -> Patch[T]: ...
+    def to_dict(self) -> dict[str, object]: ...
 ```
 
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · +1 more
@@ -846,11 +759,10 @@ Type of the `UNSET` sentinel.
 
 <!-- dorm:sig pgdorm:TypeDecorator -->
 ```python title="signature"
-class TypeDecorator[PyT, WireT: PgValue]:
+class TypeDecorator[PyT, DbT]:
     impl: str = "text"
-    def process_bind_param(self, value: PyT) -> WireT: ...
-    def process_result_value(self, value: WireT) -> PyT: ...
-    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType: ...
+    def process_bind_param(self, value: PyT) -> DbT: ...
+    def process_result_value(self, value: DbT) -> PyT: ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -862,10 +774,9 @@ Base class for user-defined Python-to-PostgreSQL value codecs. Subclass and atta
 
 <!-- dorm:sig pgdorm:CustomType -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class CustomType:
-    pg_type: str = field(kw_only=False)
-    extension: Extension | None = None
+    pg_type: str
+    extension: Extension | None
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -877,7 +788,7 @@ Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor
 
 <!-- dorm:sig pgdorm:Int2 -->
 ```python title="signature"
-type Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
+type Int2 = Annotated[int, _PgMarker("int2")]
 ```
 
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
@@ -889,7 +800,7 @@ Maps a Python `int` field to PostgreSQL `SMALLINT` (`int2`).
 
 <!-- dorm:sig pgdorm:Int4 -->
 ```python title="signature"
-type Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
+type Int4 = Annotated[int, _PgMarker("int4")]
 ```
 
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · +1 more
@@ -901,7 +812,7 @@ Maps a Python `int` field to PostgreSQL `INTEGER` (`int4`).
 
 <!-- dorm:sig pgdorm:BigInt -->
 ```python title="signature"
-type BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
+type BigInt = Annotated[int, _PgMarker("int8")]
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -913,7 +824,7 @@ Maps a Python `int` field to PostgreSQL `BIGINT` (`int8`).
 
 <!-- dorm:sig pgdorm:Oid8 -->
 ```python title="signature"
-type Oid8 = Annotated[int, _PgTypeHint(pg_type="oid8", explicit_int_width=True)]
+type Oid8 = Annotated[int, _PgMarker("oid8")]
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -925,7 +836,7 @@ Maps a Python `int` field or expression to PostgreSQL's 64-bit unsigned object i
 
 <!-- dorm:sig pgdorm:Xid8 -->
 ```python title="signature"
-type Xid8 = Annotated[int, _PgTypeHint(pg_type="xid8", explicit_int_width=True)]
+type Xid8 = Annotated[int, _PgMarker("xid8")]
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -937,7 +848,7 @@ Maps a Python `int` field or expression to PostgreSQL's 64-bit full transaction 
 
 <!-- dorm:sig pgdorm:PgLsn -->
 ```python title="signature"
-type PgLsn = Annotated[str, _PgTypeHint(pg_type="pg_lsn")]
+type PgLsn = Annotated[str, _PgMarker("pg_lsn")]
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -965,7 +876,7 @@ Maps a Python `str` field or expression (formatted as `HEX/HEX`, e.g. `"0/16B374
 
 <!-- dorm:sig pgdorm:Tid -->
 ```python title="signature"
-type Tid = Annotated[tuple[int, int], _PgTypeHint(pg_type="tid")]
+type Tid = Annotated[tuple[int, int], _PgMarker("tid")]
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -977,7 +888,7 @@ Maps a Python `tuple[int, int]` (`(block_number, offset_number)`) field or expre
 
 <!-- dorm:sig pgdorm:Float4 -->
 ```python title="signature"
-type Float4 = Annotated[float, _PgTypeHint(pg_type="float4")]
+type Float4 = Annotated[float, _PgMarker("float4")]
 ```
 <!-- /dorm:sig -->
 
@@ -987,11 +898,9 @@ Maps a Python `float` field to PostgreSQL `REAL` (`float4`).
 
 <!-- dorm:sig pgdorm:Numeric -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Numeric:
-    def __init__(self, precision: int, scale: int | None = None) -> None: ...
     precision: int
-    scale: int | None = None
+    scale: int | None
 ```
 
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -1003,9 +912,7 @@ Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_onl
 
 <!-- dorm:sig pgdorm:MaxLen -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class MaxLen:
-    def __init__(self, length: int) -> None: ...
     length: int
 ```
 
@@ -1018,9 +925,7 @@ Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
 
 <!-- dorm:sig pgdorm:Collate -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Collate:
-    def __init__(self, name: str) -> None: ...
     name: str
 ```
 
@@ -1033,7 +938,7 @@ Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/
 
 <!-- dorm:sig pgdorm:Timestamp -->
 ```python title="signature"
-type Timestamp = Annotated[datetime, _PgTypeHint(pg_type="timestamp")]
+type Timestamp = Annotated[datetime, _PgMarker("timestamp")]
 ```
 <!-- /dorm:sig -->
 
@@ -1043,7 +948,7 @@ Maps a `datetime` field to `TIMESTAMP WITHOUT TIME ZONE` (bare `datetime` defaul
 
 <!-- dorm:sig pgdorm:Inet -->
 ```python title="signature"
-type Inet = IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
+type Inet = Annotated[IPv4Address | IPv6Address | IPv4Interface | IPv6Interface, _PgMarker("inet")]
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -1055,7 +960,7 @@ Type alias for PostgreSQL `INET` host/interface values (`IPv4Address | IPv6Addre
 
 <!-- dorm:sig pgdorm:Cidr -->
 ```python title="signature"
-type Cidr = IPv4Network | IPv6Network
+type Cidr = Annotated[IPv4Network | IPv6Network, _PgMarker("cidr")]
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -1079,13 +984,12 @@ Lossless PostgreSQL `'infinity'` / `'-infinity'` sentinel (`POSITIVE` / `NEGATIV
 
 <!-- dorm:sig pgdorm:Range -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Range[T]:
-    lower: T | None = field(default=None, kw_only=False)
-    upper: T | None = field(default=None, kw_only=False)
-    lower_inc: bool = True
-    upper_inc: bool = False
-    empty: bool = False
+    lower: T | None
+    upper: T | None
+    lower_inc: bool
+    upper_inc: bool
+    empty: bool
 ```
 
 Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +16 more
@@ -1097,10 +1001,9 @@ Immutable representation of PostgreSQL range types (`int4range`, `int8range`, `n
 
 <!-- dorm:sig pgdorm:Point -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Point:
-    x: float = field(kw_only=False)
-    y: float = field(kw_only=False)
+    x: float
+    y: float
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1112,10 +1015,11 @@ Native PostgreSQL `point` coordinate pair `(x, y)` with finite float validation 
 
 <!-- dorm:sig pgdorm:Box -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Box:
-    high: Point = field(kw_only=False)
-    low: Point = field(kw_only=False)
+    high: Point
+    low: Point
+    @classmethod
+    def from_bounds(cls, x1: float, y1: float, x2: float, y2: float) -> Box: ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1137,7 +1041,7 @@ Recursive type alias for any JSON-compatible value.
 
 <!-- dorm:sig pgdorm.typing:JsonObject -->
 ```python title="signature"
-type JsonObject = dict[str, JsonValue]
+type JsonObject = Mapping[str, JsonValue]
 ```
 <!-- /dorm:sig -->
 
@@ -1159,7 +1063,7 @@ Controls whether `Pool.json(...)` / `Pool.json_one(...)` serializes JSON in Rust
 
 <!-- dorm:sig pgdorm:TsVector -->
 ```python title="signature"
-type TsVector = Annotated[str, _PgTypeHint(pg_type="tsvector")]
+type TsVector = Annotated[str, _PgMarker("tsvector")]
 ```
 
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
@@ -1171,7 +1075,7 @@ Maps a `str` field to PostgreSQL `tsvector` for full-text search.
 
 <!-- dorm:sig pgdorm:TsQuery -->
 ```python title="signature"
-type TsQuery = Annotated[str, _PgTypeHint(pg_type="tsquery")]
+type TsQuery = Annotated[str, _PgMarker("tsquery")]
 ```
 <!-- /dorm:sig -->
 
@@ -1181,7 +1085,7 @@ Maps a `str` field or parameter to PostgreSQL `tsquery`.
 
 <!-- dorm:sig pgdorm.typing:PgValue -->
 ```python title="signature"
-type PgValue = PgScalar | Sequence[PgValue] | Mapping[str, PgValue]
+type PgValue = PgScalar | Range[object] | Sequence[object] | Mapping[str, object]
 ```
 <!-- /dorm:sig -->
 
@@ -1197,12 +1101,13 @@ Union of all Python values accepted as bind parameters by the Rust wire encoder.
 ```python title="signature"
 def jsonb(
     *,
-    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
-    default_factory: Callable[[], PgValue] | None = None,
+    default: object = UNSET,
+    default_factory: Callable[[], object] | None = None,
     index: bool = False,
     immutable: bool = False,
+    secret: bool = False,
     comment: str | None = None,
-) -> _FieldSpecReturn: ...
+) -> _FieldReturn: ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1214,11 +1119,10 @@ Declares a typed, Pydantic-validated PostgreSQL `JSONB` column backed by a `Base
 
 <!-- dorm:sig pgdorm:Extension -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Extension:
-    name: str = field(kw_only=False)
-    schema: str = "public"
-    version: str | None = None
+    name: str
+    schema: str | None
+    version: str | None
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1230,10 +1134,9 @@ Declares a PostgreSQL extension dependency (`name`, optional `schema`, optional 
 
 <!-- dorm:sig pgdorm:IndexAccessMethod -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class IndexAccessMethod:
-    name: str = field(kw_only=False)
-    extension: Extension | None = None
+    name: str
+    extension: Extension | None
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1245,8 +1148,7 @@ Declares a custom PostgreSQL index access method (for example `hnsw`, `ivfflat`,
 
 <!-- dorm:sig pgdorm:InfixOp -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class InfixOp[R = PgValue](InfixOpBase):
+class InfixOp[R](InfixOpBase):
     returns: type[R]
 ```
 
@@ -1259,18 +1161,7 @@ Typed infix PostgreSQL operator descriptor (`symbol`, `returns`, optional `exten
 
 <!-- dorm:sig pgdorm:TemporalForeignKey -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalForeignKey(ForeignKey):
-    def __init__(
-        self,
-        local_refs: tuple[ColRefArg, ...],
-        ref_cols: tuple[ColRefArg, ...],
-        *,
-        on_delete: OnDelete | SetNull,
-        auto_index: bool = True,
-        defer: DeferMode = DeferMode.NOT_DEFERRABLE,
-        enforced: bool = True,
-    ) -> None: ...
+class TemporalForeignKey(ForeignKey): ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1282,20 +1173,12 @@ Declares a PostgreSQL temporal `FOREIGN KEY (key..., PERIOD range_col) REFERENCE
 
 <!-- dorm:sig pgdorm:Exclude -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Exclude:
-    def __init__(
-        self,
-        *elements: tuple[ColRefArg, str | InfixOpBase],
-        using: IndexMethod | IndexAccessMethod = IndexMethod.GIST,
-        where: BoolPredicate | None = None,
-    ) -> None: ...
-    elements: tuple[tuple[ColRefArg, str], ...]
-    using: IndexMethod | IndexAccessMethod = IndexMethod.GIST
-    where_sql: str | None = None
-    where_cols: tuple[str, ...] = ()
-    where_expr: RustExpr | None = None
-    op_extensions: tuple[Extension, ...] = ()
+class Exclude(TableConstraint):
+    elements: tuple[tuple[ColBase, str | InfixOpBase], ...]
+    using: IndexMethod | IndexAccessMethod
+    where_expr: ExprNode | None
+    where_sql: str | None
+    name: str | None
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1307,11 +1190,10 @@ Declares a PostgreSQL `EXCLUDE USING <method> (col WITH op, ...) [WHERE (...)]` 
 
 <!-- dorm:sig pgdorm:ExternalPartition -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ExternalPartition:
-    def __init__(self, extension: Extension, *cols: str | ColBase) -> None: ...
+class ExternalPartition(TableConstraint):
     extension: Extension
     columns: tuple[str, ...]
+    col_refs: tuple[ColBase | str, ...]
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1323,7 +1205,17 @@ Declares extension-managed partitioning (such as hypertables) inside `Table.__co
 
 <!-- dorm:sig pgdorm:RegConfig -->
 ```python title="signature"
-type RegConfig = Annotated[str, _PgTypeHint(pg_type="regconfig")]
+class RegConfig(str):
+    SIMPLE: ClassVar[RegConfig]
+    ENGLISH: ClassVar[RegConfig]
+    GERMAN: ClassVar[RegConfig]
+    FRENCH: ClassVar[RegConfig]
+    SPANISH: ClassVar[RegConfig]
+    PORTUGUESE: ClassVar[RegConfig]
+    ITALIAN: ClassVar[RegConfig]
+    DUTCH: ClassVar[RegConfig]
+    RUSSIAN: ClassVar[RegConfig]
+    SWEDISH: ClassVar[RegConfig]
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1339,7 +1231,9 @@ PostgreSQL `regconfig` text-search configuration type marker (`Annotated[str, ..
 
 <!-- dorm:sig pgdorm:to_svg_erd -->
 ```python title="signature"
-def to_svg_erd(*targets: RegistryItem, focus: Sequence[AnyTable] = ()) -> str: ...
+def to_svg_erd(
+    *items: object, focus: Sequence[AnyTable] | None = None
+) -> str: ...
 ```
 
 Used in: [Testing Your App](../story/20_testing_your_app.md)
@@ -1353,7 +1247,7 @@ Pass `focus=(...)` to draw an *excerpt*: the focus tables in full with a highlig
 
 <!-- dorm:sig pgdorm.runtime:engine_version -->
 ```python title="signature"
-def engine_version() -> _FreeText: ...
+def engine_version() -> str: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1379,8 +1273,7 @@ Returns the minimum supported PostgreSQL `server_version_num` (see [Requirements
 class ServerDefault:
     sql: str | None = None
     is_identity: bool = False
-    is_pk_mode: bool = False
-    client_factory: Callable[[], PgValue] | None = None
+    client_factory: Callable[[], object] | None = None
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
@@ -1394,7 +1287,7 @@ Typed marker for a PostgreSQL server-side column default expression.
 
 <!-- dorm:sig pgdorm:setting -->
 ```python title="signature"
-def setting[T: SettingValue](name: str, value_type: type[T]) -> Setting[T]: ...
+def setting[T](name: str, value_type: type[T]) -> Setting[T]: ...
 ```
 
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -1412,11 +1305,12 @@ See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
 
 <!-- dorm:sig pgdorm:Role -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Role:
-    name: str = field(kw_only=False)
-    grants: tuple[Grant, ...] = ()
-    required_settings: tuple[SettingBase, ...] = ()
+    name: str
+    grants: tuple[Grant, ...]
+    required_settings: tuple[SettingBase, ...]
+    def grant(self, *grants: Grant) -> Role: ...
+    def require_settings(self, *settings: SettingBase) -> Role: ...
 ```
 
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -1430,13 +1324,13 @@ Declarative PostgreSQL capability role (`NOLOGIN NOBYPASSRLS`, zero passwords) c
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Grant:
-    kind: GrantKind
+    kind: str  # "schema" | "table" | "tables" | "sequences"
     schema_name: str
     table_name: str | None = None
-    privileges: tuple[Privilege, ...]
-    include_schema: bool = False
-    include_sequences: bool = False
-    default_privileges: bool = False
+    privileges: tuple[Privilege, ...] = ()
+    include_schema: bool = True
+    include_sequences: bool = True
+    default_privileges: bool = True
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -1448,29 +1342,18 @@ Declarative PostgreSQL privilege grant attached to a `pgd.Role` via `Grant.schem
 
 <!-- dorm:sig pgdorm:Policy -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Policy:
-    def __init__(
-        self,
-        name: str,
-        *,
-        cmd: PolicyCmd = PolicyCmd.ALL,
-        permissive: bool = True,
-        roles: Sequence[Role | str] = (),
-        using: BoolPredicate | PolicyOf | None = None,
-        with_check: BoolPredicate | PolicyOf | None = None,
-    ) -> None: ...
     name: str
-    cmd: PolicyCmd = PolicyCmd.ALL
-    permissive: bool = True
-    roles: tuple[str, ...] = ()
-    using_sql: str | None = None
-    with_check_sql: str | None = None
-    using_expr: RustExpr | None = None
-    with_check_expr: RustExpr | None = None
-    subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
-    using_delegate: PolicyOf | None = None
-    with_check_delegate: PolicyOf | None = None
+    cmd: PolicyCmd
+    permissive: bool
+    roles: tuple[str, ...]
+    using_sql: str | None
+    with_check_sql: str | None
+    using_expr: ExprNode | None
+    with_check_expr: ExprNode | None
+    using_delegate: PolicyOf | None
+    with_check_delegate: PolicyOf | None
+    subquery_checks: tuple[PolicySubqueryCheck, ...]
 ```
 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -1483,9 +1366,9 @@ Declarative Row-Level Security policy declared inside `Table.__constraints__(cls
 <!-- dorm:sig pgdorm:policy_of -->
 ```python title="signature"
 def policy_of(
-    parent: TableRef,
+    target: type[object],
     *,
-    cmd: PolicyCmd = PolicyCmd.SELECT,
+    cmd: PolicyCmd = PolicyCmd.ALL,
     via: ColBase | None = None,
 ) -> PolicyOf: ...
 ```
@@ -1501,8 +1384,8 @@ Delegates a child table's `pgd.Policy` clause (`using=` or `with_check=`) to a p
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PolicyOf:
-    parent: TableRef
-    cmd: PolicyCmd = PolicyCmd.SELECT
+    target: type[object]
+    cmd: PolicyCmd = PolicyCmd.ALL
     via: ColBase | None = None
 ```
 <!-- /dorm:sig -->
