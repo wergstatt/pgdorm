@@ -1,5 +1,6 @@
 """Pure-Python deterministic vector SVG ERD layout & renderer (`to_svg_erd`)."""
 
+import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -146,7 +147,7 @@ def _layout_boxes(
     return layouts, max_w, max(cur_y - _PAD_Y + _MARGIN, 100)
 
 
-def _render_style() -> str:
+def _render_style(pfx: str) -> str:
     return (
         "<style>"
         "svg.pgdorm-erd{--dorm-d-bg:#fdfaf4;--dorm-d-card:#ffffff;--dorm-d-border:#b8a99a;"
@@ -165,13 +166,13 @@ def _render_style() -> str:
         ".edge{fill:none;stroke:var(--dorm-d-edge);stroke-width:1.2}"
         ".banner{fill:var(--dorm-d-muted);font-weight:600;font-size:12px}"
         "</style>"
-        '<defs><filter id="shadow">'
+        f'<defs><filter id="{pfx}-shadow">'
         '<feDropShadow dx="0" dy="1" stdDeviation="1.5" flood-opacity="0.08"/>'
         "</filter></defs>"
     )
 
 
-def _render_box(box: _BoxLayout) -> str:
+def _render_box(box: _BoxLayout, pfx: str) -> str:
     t = box.table
     tname = str(t.__pg_table__)
     schema = getattr(t, "__pg_schema__", None)
@@ -181,7 +182,7 @@ def _render_box(box: _BoxLayout) -> str:
     parts: list[str] = [f'<g {cls_attr} transform="translate({box.x},{box.y})">']
     if comment:
         parts.append(f"<title>{_xml_escape(f'{tname} — {comment}')}</title>")
-    parts.append(f'<rect width="{box.w}" height="{box.h}" filter="url(#shadow)"/>')
+    parts.append(f'<rect width="{box.w}" height="{box.h}" filter="url(#{pfx}-shadow)"/>')
     if box.ghost:
         parts.append(f'<text x="10" y="20" font-weight="600">{_xml_escape(label)}</text></g>')
         return "".join(parts)
@@ -249,15 +250,17 @@ def to_svg_erd(
         top_offset = 24
     rows = _assign_layers(tables, edges)
     layouts, width, height = _layout_boxes(rows, ghosts, top_offset=top_offset)
+    key_str = "|".join(f"{s or ''}.{n}" for s, n in sorted(_table_key(t) for t in tables))
+    pfx = f"erd-{hashlib.sha256(key_str.encode()).hexdigest()[:8]}"
     parts: list[str] = [
         f'<svg class="pgdorm-erd" xmlns="http://www.w3.org/2000/svg" '
         f'viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
-        _render_style(),
+        _render_style(pfx),
     ]
     if banner:
         parts.append(banner)
     parts.extend(_render_edges(edges, layouts))
-    parts.extend(_render_box(layouts[_table_key(t)]) for t in tables)
+    parts.extend(_render_box(layouts[_table_key(t)], pfx) for t in tables)
     parts.append("</svg>")
     return "".join(parts)
 
