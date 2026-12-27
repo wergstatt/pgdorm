@@ -17,6 +17,7 @@ from pgdorm.model import (
     NamedExpr,
     QueryBuildError,
     SubqueryNode,
+    TableInfo,
     coerce_bool_predicate,
     resolve_pg_type,
 )
@@ -35,6 +36,7 @@ from pgdorm.query._ast._sources import (
     LateralSource,
     ReadQuery,
     RecursiveCte,
+    SelectLike,
     UnnestSource,
     WriteCte,
     is_concrete_table,
@@ -243,14 +245,14 @@ def subquery[T](query: ReadQuery[T], *, pg_type: str | None = None) -> Expr[T | 
             f"pg.subquery() requires a Select, SetOp, or WithQuery, got {type(query).__name__}"
         )
     pg_t: str | None = pg_type
-    if pg_t is None:
-        explicit = getattr(query, "explicit_columns", ())
+    if pg_t is None and isinstance(query, SelectLike):
+        explicit = query.explicit_columns
         if len(explicit) == 1:
             col0 = explicit[0]
             if isinstance(col0, ColBase):
                 pg_t = col0.pg_type
             elif isinstance(col0, ExprBase):
-                pg_t = getattr(col0, "_pg_type", None)
+                pg_t = col0._pg_type
     return Expr(SubqueryNode(payload=query, pg_type=pg_t), pg_type=pg_t)
 
 
@@ -295,18 +297,17 @@ def resolve_select_except_cols(source: object, cols: Sequence[object]) -> tuple[
     if source is None or not is_concrete_table(source):
         raise QueryBuildError("select_except() requires a Table or TypeTable source")
     src_tbl = unwrap_table_cls(source)
-    all_cols = getattr(src_tbl, "__pg_columns__", {})
+    src_cols = TableInfo.of(source).columns
     excluded_names: set[str] = set()
     for c in cols:
         if not isinstance(c, ColBase):
             raise QueryBuildError(
                 f"select_except() expects column references, got {type(c).__name__}"
             )
-        c_tbl = getattr(c, "owner", None)
-        if c_tbl is None or not issubclass(src_tbl, c_tbl):
+        if c.owner is None or not issubclass(src_tbl, c.owner):
             raise QueryBuildError(f"Column '{c.name}' does not belong to {src_tbl.__name__}")
         excluded_names.add(c.name)
-    remaining = tuple(getattr(source, name) for name in all_cols if name not in excluded_names)
+    remaining = tuple(col for name, col in src_cols.items() if name not in excluded_names)
     if not remaining:
         raise QueryBuildError(f"select_except() excluded all columns of {src_tbl.__name__}")
     return remaining
@@ -315,15 +316,14 @@ def resolve_select_except_cols(source: object, cols: Sequence[object]) -> tuple[
 def multi_arg_select_error(source: object, extra: tuple[object, ...]) -> QueryBuildError:
     all_args = (source, *extra)
     if all(isinstance(a, ColBase) for a in all_args):
-        owners = {getattr(a, "owner", None) for a in all_args}
-        if len(owners) == 1:
-            owner = next(iter(owners))
-            if owner is not None:
-                cols = ", ".join(f"{owner.__name__}.{a.name}" for a in all_args)  # ty: ignore[missing-attribute]
-                return QueryBuildError(
-                    f"select() takes a single FROM source; "
-                    f"use pg.select({owner.__name__}).columns({cols})"
-                )
+        col_args = [a for a in all_args if isinstance(a, ColBase)]
+        owners = {a.owner for a in col_args}
+        if len(owners) == 1 and (owner := next(iter(owners))) is not None:
+            cols = ", ".join(f"{owner.__name__}.{a.name}" for a in col_args)
+            return QueryBuildError(
+                f"select() takes a single FROM source; "
+                f"use pg.select({owner.__name__}).columns({cols})"
+            )
     return QueryBuildError(
         "select() takes a single FROM source; chain .columns(...) for table columns "
         "or use pg.select_expr(...) for scalar expressions"

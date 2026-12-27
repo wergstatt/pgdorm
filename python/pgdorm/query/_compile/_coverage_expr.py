@@ -16,6 +16,7 @@ from pgdorm.model import (
     InSubqueryNode,
     SubqueryNode,
 )
+from pgdorm.query._clauses import node_pg_type
 from pgdorm.query._compile._coverage_expr_walk import (
     ProbeItem,
     _as_node,
@@ -171,7 +172,7 @@ def _extract_single_predicate_atom(
 
 def _emit_array_pred_outcome(node: InAnyNode, env: ExprExtractEnv, guard_sql: str | None) -> None:
     rhs_sql = env.writer.render_expr(node.right)
-    raw_pg_type = getattr(node.right, "pg_type", None)
+    raw_pg_type = node_pg_type(node.right)
     if isinstance(raw_pg_type, str) and raw_pg_type:
         arr_t = raw_pg_type.removeprefix("custom:")
         if not arr_t.endswith("[]"):

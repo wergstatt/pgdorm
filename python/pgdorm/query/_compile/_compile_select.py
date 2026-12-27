@@ -3,6 +3,7 @@
 from pgdorm.enums import GroupByKind, JoinKind, RowLockMode, RowLockWait
 from pgdorm.model import (
     AliasedExpr,
+    ColBase,
     ExprBase,
     OrderSpec,
     ParamNode,
@@ -269,10 +270,10 @@ def _render_unnest_projection(writer: SqlWriter, src: UnnestSource) -> str:
 
 
 def _render_table_projection(writer: SqlWriter, src: object) -> str:
-    tbl = unwrap_table_cls(src)
+    meta = unwrap_table_cls(src).__pg_meta__
     alias = source_alias_name(src)
-    t_cols = list(getattr(tbl, "__pg_columns__", {}).keys())
-    if getattr(tbl, "__pg_optimistic_lock__", False) and "xmin" not in t_cols:
+    t_cols = list(meta.columns.keys())
+    if meta.optimistic_lock and "xmin" not in t_cols:
         t_cols.append("xmin")
     prefix = f"{quote_ident(alias)}." if writer.qualify_cols else ""
     return ", ".join(f"{prefix}{quote_ident(c)}" for c in t_cols)
@@ -325,7 +326,9 @@ def _seek_op(descending: bool, before: bool) -> str:
 
 
 def _seek_pg_type(spec: OrderSpec) -> str | None:
-    return getattr(spec.expr, "pg_type", None) or getattr(spec.expr, "_pg_type", None)
+    if isinstance(spec.expr, ColBase):
+        return spec.expr.pg_type
+    return spec.expr._pg_type if isinstance(spec.expr, ExprBase) else None
 
 
 def _render_seek_val(writer: SqlWriter, val: object, pg_type: str | None) -> str:
@@ -346,7 +349,7 @@ def _render_seek_predicate(writer: SqlWriter, sel: Select[object]) -> str:
     specs = sel.order_by_specs
     vals = sel.seek_spec.values
     before = sel.seek_spec.before
-    has_nullable = any(getattr(s.expr, "nullable", False) for s in specs)
+    has_nullable = any(isinstance(s.expr, ColBase) and s.expr.nullable for s in specs)
     if has_nullable:
         return _render_nullable_seek(writer, specs, vals, before=before)
     if len(specs) == 1:
@@ -382,7 +385,7 @@ def _render_nullable_seek(
     le_op = "<=" if strict_op == "<" else ">="
     col_sql = writer.render_expr(s0.expr)
     pg_t = _seek_pg_type(s0)
-    is_null_col = bool(getattr(s0.expr, "nullable", False))
+    is_null_col = isinstance(s0.expr, ColBase) and s0.expr.nullable
     nulls_after = bool(
         is_null_col and ((s0.nulls_last and not before) or (s0.nulls_first and before))
     )

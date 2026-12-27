@@ -8,6 +8,8 @@ from pgdorm.model import (
     ColBase,
     ExprBase,
     OrderSpec,
+    ResolvedForeignKey,
+    ResolvedIndex,
     Table,
     TableAlias,
     TypeTable,
@@ -124,38 +126,34 @@ class IncludeSpec:
 
 
 def _table_schema_and_name(tbl: type[Table | TypeTable]) -> tuple[str | None, str]:
-    if getattr(tbl, "__pg_temp_mode__", None):
-        return ("pg_temp", str(getattr(tbl, "__pg_table__", tbl.__name__.lower())))
-    return (
-        getattr(tbl, "__pg_schema__", None),
-        str(getattr(tbl, "__pg_table__", tbl.__name__.lower())),
-    )
+    meta = tbl.__pg_meta__
+    tname = meta.table or tbl.__name__.lower()
+    if meta.temp_mode is not None:
+        return ("pg_temp", tname)
+    return (meta.schema, tname)
 
 
-def _all_fks_of(tbl: type[Table | TypeTable]) -> tuple[object, ...]:
-    resolved = tuple(getattr(tbl, "__pg_resolved_fks__", ()))
-    logical = tuple(getattr(tbl, "__pg_logical_fks__", ()))
-    return (*resolved, *logical)
+def _all_fks_of(tbl: type[Table | TypeTable]) -> tuple[ResolvedForeignKey, ...]:
+    meta = tbl.__pg_meta__
+    return (*meta.resolved_fks, *meta.logical_fks)
 
 
-def _fk_targets_table(fk: object, target_tbl: type[Table | TypeTable]) -> bool:
+def _fk_targets_table(fk: ResolvedForeignKey, target_tbl: type[Table | TypeTable]) -> bool:
     t_schema, t_name = _table_schema_and_name(target_tbl)
-    ref_table = str(getattr(fk, "ref_table", ""))
-    if ref_table != t_name:
+    if fk.ref_table != t_name:
         return False
-    ref_schema = getattr(fk, "ref_schema", None)
-    return ref_schema == t_schema or (ref_schema is None and t_schema is None)
+    return fk.ref_schema == t_schema or (fk.ref_schema is None and t_schema is None)
 
 
 def _cols_have_prefix(candidate: tuple[str, ...], needed: tuple[str, ...]) -> bool:
     return len(candidate) >= len(needed) and candidate[: len(needed)] == needed
 
 
-def _is_non_partial_btree_prefix(idx: object, needed: tuple[str, ...]) -> bool:
-    if getattr(idx, "where_sql", None) is not None:
+def _is_non_partial_btree_prefix(idx: ResolvedIndex, needed: tuple[str, ...]) -> bool:
+    if idx.where_sql is not None:
         return False
-    method = str(getattr(idx, "using", "btree") or "btree").lower()
-    return method == "btree" and _cols_have_prefix(tuple(getattr(idx, "columns", ())), needed)
+    method = str(idx.using).lower()
+    return method == "btree" and _cols_have_prefix(idx.columns, needed)
 
 
 def is_cols_indexed_btree(
@@ -168,22 +166,16 @@ def is_cols_indexed_btree(
     needed = tuple(cols)
     if auto_index or not needed:
         return True
-    pk_cols: tuple[str, ...] = tuple(getattr(tbl, "__pg_pk_order__", ()))
-    if _cols_have_prefix(pk_cols, needed):
+    meta = tbl.__pg_meta__
+    if _cols_have_prefix(meta.pk_order, needed):
         return True
     if len(needed) == 1:
-        col_obj = getattr(tbl, "__pg_columns__", {}).get(needed[0])
-        if col_obj is not None and getattr(col_obj, "unique", False):
+        col_obj = meta.columns.get(needed[0])
+        if col_obj is not None and col_obj.unique:
             return True
-    if any(
-        _cols_have_prefix(tuple(getattr(uq, "columns", ())), needed)
-        for uq in getattr(tbl, "__pg_resolved_uniques__", ())
-    ):
+    if any(_cols_have_prefix(uq.columns, needed) for uq in meta.resolved_uniques):
         return True
-    return any(
-        _is_non_partial_btree_prefix(idx, needed)
-        for idx in getattr(tbl, "__pg_resolved_indexes__", ())
-    )
+    return any(_is_non_partial_btree_prefix(idx, needed) for idx in meta.resolved_indexes)
 
 
 def _find_fk_candidates(
@@ -215,13 +207,13 @@ def _find_fk_candidates(
 
 def _parse_via(
     via_cols: tuple[ColBase, ...] | None,
-) -> tuple[type[Table | TypeTable] | None, str | None, tuple[str, ...] | None]:
+) -> tuple[type[object] | None, str | None, tuple[str, ...] | None]:
     if via_cols is None:
         return None, None, None
-    owners = {getattr(c, "owner", None) for c in via_cols}
+    owners = {c.owner for c in via_cols}
     if len(owners) != 1:
         raise JoinLintError("join(via=...) columns must belong to a single table")
-    aliases = {getattr(c, "table_alias", None) for c in via_cols}
+    aliases = {c.table_alias for c in via_cols}
     if len(aliases) != 1:
         raise JoinLintError("join(via=...) columns must share a single table alias")
     return next(iter(owners)), next(iter(aliases)), tuple(c.name for c in via_cols)
@@ -242,7 +234,7 @@ def _fk_matches_via(
     if via_alias is not None:
         return via_alias == owner_alias
     if owner_tbl is peer_tbl:
-        default_alias = str(getattr(owner_tbl, "__pg_table__", owner_tbl.__name__.lower()))
+        default_alias = owner_tbl.__pg_meta__.table or owner_tbl.__name__.lower()
         return owner_alias == default_alias
     return True
 
@@ -257,11 +249,9 @@ def _matching_fks(
     for fk in _all_fks_of(owner_tbl):
         if not _fk_targets_table(fk, peer_tbl):
             continue
-        fk_cols = tuple(getattr(fk, "columns", ()))
-        if not _fk_matches_via(owner_tbl, owner_alias, peer_tbl, fk_cols, via_spec):
+        if not _fk_matches_via(owner_tbl, owner_alias, peer_tbl, fk.columns, via_spec):
             continue
-        ref_cols = tuple(getattr(fk, "ref_columns", ()))
-        out.append((fk_cols, ref_cols, bool(getattr(fk, "auto_index", True))))
+        out.append((fk.columns, fk.ref_columns, fk.auto_index))
     return out
 
 
@@ -372,9 +362,7 @@ def _raise_no_fk_error(
         for cand in all_candidates:
             if via_names in (cand.right_cols, cand.left_cols):
                 fk_tbl = cand.fk_table
-                fk_tbl_name = (
-                    getattr(fk_tbl, "__pg_table__", "") if fk_tbl is not None else cand.left_alias
-                )
+                fk_tbl_name = fk_tbl.__pg_meta__.table if fk_tbl is not None else cand.left_alias
                 fk_hint = ", ".join(f"{fk_tbl_name}.{c}" for c in cand.fk_cols)
                 raise JoinLintError(
                     f"No foreign key matching via={via_names}; join(via=...) expects the child "
@@ -389,7 +377,7 @@ def lint_join_pair_indexed(pair: ResolvedJoinPair, *, allow_seq_scan: bool) -> N
     if allow_seq_scan or pair.fk_table is None:
         return
     if not is_cols_indexed_btree(pair.fk_table, pair.fk_cols, auto_index=pair.fk_auto_index):
-        tbl_name = getattr(pair.fk_table, "__pg_table__", pair.fk_table.__name__)
+        tbl_name = pair.fk_table.__pg_meta__.table or pair.fk_table.__name__
         cols = ", ".join(pair.fk_cols)
         raise JoinLintError(
             f"Join hits unindexed FK {tbl_name}({cols}); add an index or call "

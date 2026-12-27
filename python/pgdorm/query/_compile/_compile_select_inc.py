@@ -1,10 +1,22 @@
 """`Select.include(...)` materialized-base CTE lowering helpers."""
 
+import dataclasses
 from collections.abc import Callable
 from dataclasses import replace
 
-from pgdorm.model import AliasedExpr, ColBase, ColNode, ExprBase, OrderSpec
-from pgdorm.query._ast import IncludeSpec, Select, source_alias_name, unwrap_table_cls
+from pgdorm.model import AliasedExpr, ColBase, ColNode, ExprBase, OrderSpec, TableInfo
+from pgdorm.query._ast import (
+    Cte,
+    CteRef,
+    FuncSource,
+    IncludeSpec,
+    LateralSource,
+    RecursiveCte,
+    Select,
+    WriteCte,
+    source_alias_name,
+    unwrap_table_cls,
+)
 from pgdorm.query._clauses import NestedIncludeSlot
 from pgdorm.query._compile._compile_includes import (
     lint_include_specs,
@@ -40,10 +52,7 @@ def _find_mapped_order_col(
     spec: OrderSpec, base_col_map: dict[tuple[str, str], str], base_cte: str
 ) -> str | None:
     if isinstance(spec.expr, ColBase):
-        owner = getattr(spec.expr, "table_alias", None) or getattr(
-            getattr(spec.expr, "owner", None), "__pg_table__", ""
-        )
-        mapped = base_col_map.get((str(owner), spec.expr.name))
+        mapped = base_col_map.get(_col_owner_key(spec.expr))
         if mapped is not None:
             return f"{base_cte}.{mapped} {_order_suffix(spec)}"
     return None
@@ -67,16 +76,29 @@ def _outer_source_aliases(sel: Select[object]) -> dict[str, object]:
     return out
 
 
+def _resolve_source_col(src: object, col_name: str) -> object:
+    meta = TableInfo.try_of(src)
+    if meta is not None:
+        return meta.columns[col_name]
+    if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef, LateralSource, FuncSource)):
+        return src.col(col_name, object)
+    raise TypeError(
+        f"Unsupported include outer source {type(src).__name__} for column {col_name!r}"
+    )
+
+
 def _collect_on_expr_col_refs(node: object, out: list[tuple[str, str]]) -> None:
     if isinstance(node, ColNode) and node.table is not None:
         out.append((node.table, node.name))
         return
-    for fname in getattr(node, "__dataclass_fields__", ()):
-        val = getattr(node, fname)
+    if not dataclasses.is_dataclass(node) or isinstance(node, type):
+        return
+    for f in dataclasses.fields(node):
+        val = getattr(node, f.name)
         if isinstance(val, tuple):
             for x in val:
                 _collect_on_expr_col_refs(x, out)
-        elif hasattr(val, "__dataclass_fields__"):
+        elif dataclasses.is_dataclass(val) and not isinstance(val, type):
             _collect_on_expr_col_refs(val, out)
 
 
@@ -98,7 +120,7 @@ def _append_on_expr_cols(
             and (ref_tbl, ref_col) not in base_col_map
         ):
             cname = f"_c{len(base_projs)}"
-            base_projs.append((getattr(outer_sources[ref_tbl], ref_col), cname))
+            base_projs.append((_resolve_source_col(outer_sources[ref_tbl], ref_col), cname))
             base_col_map[(ref_tbl, ref_col)] = cname
 
 
@@ -118,7 +140,7 @@ def _append_unprojected_inc_keys(
                 continue
             cname = f"_k{k_idx}" if is_comp else f"_c{len(base_projs)}"
             k_idx += int(is_comp)
-            base_projs.append((getattr(_find_source_by_alias(sel, p_alias), pc), cname))
+            base_projs.append((_resolve_source_col(_find_source_by_alias(sel, p_alias), pc), cname))
             base_col_map[(p_alias, pc)] = cname
         _append_on_expr_cols(inc, outer_sources, base_projs, base_col_map)
 
@@ -156,10 +178,11 @@ def _build_remapped_order_by(
 
 
 def _col_owner_key(col: ColBase) -> tuple[str, str]:
-    owner = getattr(col, "table_alias", None) or getattr(
-        getattr(col, "owner", None), "__pg_table__", ""
-    )
-    return str(owner), col.name
+    owner = col.table_alias
+    if owner is None:
+        meta = TableInfo.try_of(col.owner)
+        owner = meta.table if meta is not None else ""
+    return owner, col.name
 
 
 def _effective_include_slots(
@@ -175,8 +198,9 @@ def _effective_include_slots(
         if inc.alias in bound:
             continue
         tbl = unwrap_table_cls(inc.target)
-        cols = list(getattr(tbl, "__pg_columns__", {}).keys())
-        if getattr(tbl, "__pg_optimistic_lock__", False) and "xmin" not in cols:
+        meta = tbl.__pg_meta__
+        cols = list(meta.columns.keys())
+        if meta.optimistic_lock and "xmin" not in cols:
             cols.append("xmin")
         pairs.append(
             (

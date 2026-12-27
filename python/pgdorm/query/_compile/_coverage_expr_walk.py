@@ -203,7 +203,7 @@ def substitute_col_exprs(node: ExprNode, subs: dict[str, ExprNode]) -> ExprNode:
 def assignment_subs(
     assignments: Sequence[tuple[str, object]], table: type[Table]
 ) -> dict[str, ExprNode]:
-    cols = getattr(table, "__pg_columns__", {})
+    cols = table.__pg_meta__.columns
     subs: dict[str, ExprNode] = {}
     for col_name, val in assignments:
         if isinstance(val, ExprBase):

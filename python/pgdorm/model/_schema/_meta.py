@@ -85,6 +85,9 @@ type AnyTable = type[Table | TypeTable]
 class TableMeta(type):
     """Metaclass powering `pg.Table`, abstract mixins, temp/unlogged/read-only tables, and STI."""
 
+    __pg_meta__: TableInfo
+    __pg_append_only__: bool
+
     def __new__(
         mcs,
         cls_name: str,

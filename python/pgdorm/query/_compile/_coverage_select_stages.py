@@ -3,6 +3,7 @@
 from pgdorm.enums import GroupByKind, SqlBranchKind
 from pgdorm.model import BoolCombineNode, ColNode, ExprNode
 from pgdorm.query._ast import Select
+from pgdorm.query._clauses import GroupByItem
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
@@ -34,19 +35,18 @@ def _render_group_by(
         return ""
     gb_parts: list[str] = []
     for item in stmt.group_by_items:
-        kind = getattr(item, "kind", None)
-        if kind is GroupByKind.ROLLUP:
-            inner = ", ".join(writer.render_expr(e) for e in getattr(item, "exprs", ()))
-            gb_parts.append(f"ROLLUP ({inner})")
-        elif kind is GroupByKind.CUBE:
-            inner = ", ".join(writer.render_expr(e) for e in getattr(item, "exprs", ()))
-            gb_parts.append(f"CUBE ({inner})")
-        elif kind is GroupByKind.GROUPING_SETS:
-            sets_sql = ", ".join(
-                "(" + ", ".join(writer.render_expr(e) for e in gs) + ")"
-                for gs in getattr(item, "sets", ())
-            )
-            gb_parts.append(f"GROUPING SETS ({sets_sql})")
+        if isinstance(item, GroupByItem):
+            if item.kind is GroupByKind.ROLLUP:
+                inner = ", ".join(writer.render_expr(e) for e in item.exprs)
+                gb_parts.append(f"ROLLUP ({inner})")
+            elif item.kind is GroupByKind.CUBE:
+                inner = ", ".join(writer.render_expr(e) for e in item.exprs)
+                gb_parts.append(f"CUBE ({inner})")
+            elif item.kind is GroupByKind.GROUPING_SETS:
+                sets_sql = ", ".join(
+                    "(" + ", ".join(writer.render_expr(e) for e in gs) + ")" for gs in item.sets
+                )
+                gb_parts.append(f"GROUPING SETS ({sets_sql})")
         else:
             node = _as_node(item)
             eff = replace_nodes_by_eq(node, gb_pairs) if (node is not None and gb_pairs) else item

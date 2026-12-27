@@ -2,9 +2,8 @@
 
 from dataclasses import dataclass
 
-from pgdorm.enums import IndexMethod, IndexOrder, OnCommit, OnDelete
+from pgdorm.enums import GeneratedMode, IndexMethod, IndexOrder, OnCommit, OnDelete
 from pgdorm.model._expr import ExprNode
-from pgdorm.model._fields import GeneratedSpec
 from pgdorm.model._rules._partitions import PartitionBy
 from pgdorm.model._rules._rbac import ResolvedPolicy
 
@@ -16,7 +15,7 @@ class ResolvedForeignKey:
     ref_schema: str | None
     ref_table: str
     ref_columns: tuple[str, ...]
-    on_delete: OnDelete = OnDelete.RESTRICT
+    on_delete: OnDelete | str | None = OnDelete.RESTRICT
     on_delete_columns: tuple[str, ...] = ()
     deferrable: bool = False
     initially_deferred: bool = False
@@ -103,7 +102,8 @@ class ColumnIrSpec:
     nulls_not_distinct: bool = False
     not_null_name: str | None = None
     default_sql: str | None = None
-    generated: GeneratedSpec | None = None
+    generated_expr_sql: str | None = None
+    generated_mode: GeneratedMode = GeneratedMode.VIRTUAL
     collation: str | None = None
     comment: str | None = None
 

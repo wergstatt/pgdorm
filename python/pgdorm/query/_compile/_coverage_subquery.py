@@ -247,7 +247,11 @@ def emit_correlated_select_probe(
         )
 
     for nested_sq, nested_guard in nested_subqs:
-        nested_payload = getattr(nested_sq, "payload", None)
+        nested_payload = (
+            nested_sq.payload
+            if isinstance(nested_sq, (ExistsNode, InSubqueryNode, SubqueryNode))
+            else None
+        )
         if isinstance(nested_payload, Select):
             combined_outer = f"{outer_from},\n  {inner_from}"
             emit_correlated_select_probe(
@@ -297,7 +301,11 @@ def emit_collected_subquery_probes(
         if id(sq_node) in seen:
             continue
         seen.add(id(sq_node))
-        payload = getattr(sq_node, "payload", None)
+        payload = (
+            sq_node.payload
+            if isinstance(sq_node, (ExistsNode, InSubqueryNode, SubqueryNode))
+            else None
+        )
         if not isinstance(payload, Select):
             continue
         if is_correlated_select(payload):

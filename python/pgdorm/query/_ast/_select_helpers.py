@@ -12,6 +12,7 @@ from pgdorm.model import (
     ParamRef,
     QueryBuildError,
     Table,
+    TableInfo,
     TypeTable,
     UntypedParamRef,
     coerce_bool_predicate,
@@ -82,23 +83,18 @@ def check_target_not_duplicate_table(
 
 
 def _has_not_null_unique_key(tbl: type[Table | TypeTable], order_col_names: set[str]) -> bool:
-    pk_cols = tuple(getattr(tbl, "__pg_pk_order__", ()))
-    if pk_cols and set(pk_cols).issubset(order_col_names):
+    meta = tbl.__pg_meta__
+    if meta.pk_order and set(meta.pk_order).issubset(order_col_names):
         return True
-    t_cols = getattr(tbl, "__pg_columns__", {})
+    t_cols = meta.columns
     for col_name, col_obj in t_cols.items():
-        if (
-            col_name in order_col_names
-            and getattr(col_obj, "unique", False)
-            and not getattr(col_obj, "nullable", True)
-        ):
+        if col_name in order_col_names and col_obj.unique and not col_obj.nullable:
             return True
-    for uq in getattr(tbl, "__pg_resolved_uniques__", ()):
-        u_cols = tuple(getattr(uq, "columns", ()))
+    for uq in meta.resolved_uniques:
         if (
-            u_cols
-            and set(u_cols).issubset(order_col_names)
-            and all(not getattr(t_cols.get(c), "nullable", True) for c in u_cols)
+            uq.columns
+            and set(uq.columns).issubset(order_col_names)
+            and all((c_obj := t_cols.get(c)) is not None and not c_obj.nullable for c in uq.columns)
         ):
             return True
     return False
@@ -122,13 +118,11 @@ def _check_one_seek_col(
     if not isinstance(spec.expr, ColBase):
         raise QueryBuildError("seek_after/seek_before only supports column ORDER BY expressions")
     col = spec.expr
-    owner = getattr(col, "owner", None)
-    if owner is not None and not any(issubclass(t, owner) for t in avail_tables):
+    if col.owner is not None and not any(issubclass(t, col.owner) for t in avail_tables):
         raise QueryBuildError(
             f"seek_after/seek_before could not resolve ORDER BY column '{col.name}'"
         )
-    is_nullable = bool(getattr(col, "nullable", False))
-    if not is_nullable:
+    if not col.nullable:
         if val is None:
             raise QueryBuildError(
                 f"seek cursor value for non-null column '{col.name}' cannot be None"
@@ -249,7 +243,7 @@ def resolve_temporal_by_pairs(
     if by is not None and via is not None:
         raise QueryBuildError("Cannot combine by= with via= on temporal join")
     _, right_at = on_at
-    if not isinstance(right_at, ColBase) or getattr(right_at, "owner", None) is not target_tbl:
+    if not isinstance(right_at, ColBase) or right_at.owner is not target_tbl:
         raise QueryBuildError(
             f"on_at right column must belong to target table {target_tbl.__name__}"
         )
@@ -264,9 +258,12 @@ def resolve_temporal_by_pairs(
         return ()
     # Build (left_col, right_col) pairs
     left_src = next(src for alias, src in existing_tables if alias == pair.left_alias)
-    out: list[tuple[ExprBase, ColBase]] = []
-    for lcol_name, rcol_name in zip(pair.left_cols, pair.right_cols, strict=True):
-        out.append((getattr(left_src, lcol_name), getattr(target, rcol_name)))
+    left_cols = TableInfo.of(left_src).columns
+    target_cols = TableInfo.of(target).columns
+    out: list[tuple[ExprBase, ColBase]] = [
+        (left_cols[lcol_name], target_cols[rcol_name])
+        for lcol_name, rcol_name in zip(pair.left_cols, pair.right_cols, strict=True)
+    ]
     return tuple(out)
 
 
@@ -292,7 +289,7 @@ def _normalize_by_pairs(
         if not isinstance(pair, tuple) or len(pair) != 2:
             raise TypeError("Each by= entry must be a (left_expr, right_col) 2-tuple")
         l_expr, r_col = pair
-        if not isinstance(r_col, ColBase) or getattr(r_col, "owner", None) is not target_tbl:
+        if not isinstance(r_col, ColBase) or r_col.owner is not target_tbl:
             raise QueryBuildError(
                 f"by= right column must belong to target table {target_tbl.__name__}"
             )
@@ -399,7 +396,7 @@ def track_uncoalesced_cols(
     """Track column names present on >= 2 joined tables without USING coalescing."""
     counts: dict[str, int] = {}
     if is_concrete_table(root):
-        for cname in getattr(unwrap_table_cls(root), "__pg_columns__", {}):
+        for cname in unwrap_table_cls(root).__pg_meta__.columns:
             counts[cname] = counts.get(cname, 0) + 1
     for j in joins:
         if not is_concrete_table(j.target):
@@ -407,7 +404,7 @@ def track_uncoalesced_cols(
         using_set = set(j.using_cols)
         if j.resolved_pair and j.resolved_pair.use_using:
             using_set.update(j.resolved_pair.right_cols)
-        for cname in getattr(unwrap_table_cls(j.target), "__pg_columns__", {}):
+        for cname in unwrap_table_cls(j.target).__pg_meta__.columns:
             if cname not in using_set:
                 counts[cname] = counts.get(cname, 0) + 1
     return {cname for cname, cnt in counts.items() if cnt >= 2}

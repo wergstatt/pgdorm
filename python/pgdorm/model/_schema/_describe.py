@@ -208,7 +208,7 @@ def _describe_table_fks(tbl: AnyTable) -> tuple[ForeignKeyDescription, ...]:
     meta = tbl.__pg_meta__
     out: list[ForeignKeyDescription] = []
     for fk in meta.resolved_fks:
-        on_del = fk.on_delete.value.upper().replace("_", " ")
+        on_del = str(fk.on_delete or "RESTRICT").upper().replace("_", " ")
         out.append(
             ForeignKeyDescription(
                 column=",".join(fk.columns),

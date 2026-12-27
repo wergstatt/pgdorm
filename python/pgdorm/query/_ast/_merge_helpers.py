@@ -6,11 +6,13 @@ from dataclasses import dataclass
 from pgdorm.model import (
     AliasedExpr,
     ColBase,
+    ColNode,
     ExprBase,
     NamedExpr,
     PgType,
     QueryBuildError,
     Table,
+    TableInfo,
     UnsetType,
 )
 from pgdorm.query._ast._dml import _check_assign_column
@@ -21,6 +23,7 @@ from pgdorm.query._ast._sources import (
     CteRef,
     ReadQuery,
     RecursiveCte,
+    SelectLike,
     WriteCte,
     _pg_types_compatible,
     is_concrete_table,
@@ -52,7 +55,7 @@ def check_merge_target_col(
     if col_name not in t_cols:
         raise QueryBuildError(f"Unknown target column '{col_name}' on {table.__name__}")
     col = t_cols[col_name]
-    if getattr(col, "generated", None) is not None:
+    if col.generated is not None:
         raise QueryBuildError(f"Cannot write generated column '{col_name}' on {table.__name__}")
     if not is_insert:
         _check_assign_column(table, col_name, context=context, allow_stamps=True)
@@ -73,13 +76,14 @@ def check_merge_value_source(
     if (
         isinstance(value, NamedExpr)
         and src_cte_name is not None
-        and getattr(value.node, "table", None) == src_cte_name
+        and isinstance(value.node, ColNode)
+        and value.node.table == src_cte_name
     ):
         raise QueryBuildError(f"{ctx} cannot reference source column '{src_cte_name}.{value.name}'")
     if (
         isinstance(value, ColBase)
         and is_concrete_table(source)
-        and getattr(value, "owner", None) is unwrap_table_cls(source)
+        and value.owner is unwrap_table_cls(source)
         and unwrap_table_cls(source) is not table
     ):
         raise QueryBuildError(f"{ctx} cannot reference source column '{value.name}'")
@@ -89,17 +93,16 @@ def _extract_select_proj_entry(item: object) -> tuple[str, str]:
     if isinstance(item, ColBase):
         return item.name, item.pg_type
     if isinstance(item, (AliasedExpr, NamedExpr)):
-        return item.name, getattr(item, "_pg_type", None) or "text"
+        return item.name, item._pg_type or "text"
     raise QueryBuildError("Merge Select source expression in .columns(...) requires .alias(...)")
 
 
 def _validate_select_source_cols(source: ReadQuery[object]) -> dict[str, str]:
-    exp_cols: Sequence[object] = getattr(source, "explicit_columns", ())
-    src_inner = getattr(source, "source", None)
+    exp_cols: Sequence[object] = source.explicit_columns if isinstance(source, SelectLike) else ()
+    src_inner = source.source if isinstance(source, SelectLike) else None
+    joins = source.joins if isinstance(source, SelectLike) else ()
     needs_cols = (
-        getattr(source, "joins", ())
-        or src_inner is None
-        or isinstance(src_inner, (Cte, WriteCte, RecursiveCte, CteRef))
+        joins or src_inner is None or isinstance(src_inner, (Cte, WriteCte, RecursiveCte, CteRef))
     )
     if not exp_cols and needs_cols:
         raise QueryBuildError("Merge Select source for by_name=True needs .columns(...)")
@@ -129,14 +132,11 @@ def resolve_merge_source_col_types(
             )
         return dict(source._projected_cols)
     if is_concrete_table(source):
-        return {
-            c: col.pg_type
-            for c, col in getattr(unwrap_table_cls(source), "__pg_columns__", {}).items()
-        }
+        return {c: col.pg_type for c, col in unwrap_table_cls(source).__pg_meta__.columns.items()}
     if isinstance(source, ReadQuery):
         return _validate_select_source_cols(source)
     if source_row_type is not None and is_concrete_table(source_row_type):
-        return {c: col.pg_type for c, col in getattr(source_row_type, "__pg_columns__", {}).items()}
+        return {c: col.pg_type for c, col in TableInfo.of(source_row_type).columns.items()}
     return {}
 
 
@@ -149,13 +149,13 @@ def _check_one_merge_col_type(
     is_table_source: bool,
 ) -> None:
     t_col = t_cols.get(cname)
-    if t_col is None or getattr(t_col, "generated", None) is not None:
+    if t_col is None or t_col.generated is not None:
         if is_table_source:
             return
         raise QueryBuildError(
             f"Source column '{cname}' does not match a writable column on {table.__name__}"
         )
-    if getattr(t_col, "identity", False):
+    if t_col.identity:
         return
     a = PgType.parse(t_col.pg_type).canonical
     b = PgType.parse(s_pg).canonical
@@ -173,7 +173,7 @@ def validate_merge_by_name_types(
     exclude: set[str] | frozenset[str] = frozenset(),
     is_table_source: bool = False,
 ) -> None:
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_cols = table.__pg_meta__.columns
     for cname, s_pg in src_types.items():
         if cname not in exclude:
             _check_one_merge_col_type(table, t_cols, cname, s_pg, is_table_source=is_table_source)
@@ -181,7 +181,7 @@ def validate_merge_by_name_types(
 
 def _extract_merge_source_col_name(s_col: object, src_cte: AnyCte | None) -> str:
     if isinstance(s_col, NamedExpr):
-        tbl_ref = getattr(s_col.node, "table", None)
+        tbl_ref = s_col.node.table if isinstance(s_col.node, ColNode) else None
         if src_cte is None or tbl_ref != src_cte.name:
             raise QueryBuildError(f"Column '{tbl_ref}.{s_col.name}' does not belong to source CTE")
         return s_col.name
@@ -196,12 +196,11 @@ def _resolve_single_merge_key(
     src_cte: AnyCte | None,
     key: ColBase,
 ) -> tuple[str, str]:
-    owner = getattr(key, "owner", None)
-    if owner is not None and not issubclass(table, owner):
+    if key.owner is not None and not issubclass(table, key.owner):
         raise QueryBuildError(f"Column '{key.name}' does not belong to {table.__name__}")
     if src_cte is not None and src_cte._projected_cols and key.name not in src_cte._projected_cols:
         raise QueryBuildError(f"Column '{key.name}' is not projected by CTE '{src_cte.name}'")
-    if src_tbl is not None and key.name not in getattr(src_tbl, "__pg_columns__", {}):
+    if src_tbl is not None and key.name not in src_tbl.__pg_meta__.columns:
         raise QueryBuildError(
             f"Column '{key.name}' does not exist on source table {src_tbl.__name__}"
         )
@@ -217,18 +216,20 @@ def _resolve_pair_merge_key(
 ) -> tuple[str, str]:
     if not isinstance(t_col, ColBase):
         raise QueryBuildError("Merge.on((target, source)) expects target Col")
-    t_owner = getattr(t_col, "owner", None)
-    if t_owner is not None and not issubclass(table, t_owner):
+    if t_col.owner is not None and not issubclass(table, t_col.owner):
         raise QueryBuildError(
             f"Merge.on() left column '{t_col.name}' does not belong to {table.__name__}"
         )
-    if isinstance(s_col, ColBase) and src_tbl is not None:
-        s_owner = getattr(s_col, "owner", None)
-        if s_owner is not None and not issubclass(src_tbl, s_owner):
-            raise QueryBuildError(
-                f"Merge.on() right column '{s_col.name}' does not belong to source table "
-                f"{src_tbl.__name__}"
-            )
+    if (
+        isinstance(s_col, ColBase)
+        and src_tbl is not None
+        and s_col.owner is not None
+        and not issubclass(src_tbl, s_col.owner)
+    ):
+        raise QueryBuildError(
+            f"Merge.on() right column '{s_col.name}' does not belong to source table "
+            f"{src_tbl.__name__}"
+        )
     return (t_col.name, _extract_merge_source_col_name(s_col, src_cte))
 
 
@@ -254,7 +255,7 @@ def check_merge_update_not_empty(
 ) -> None:
     if pairs:
         return
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_cols = table.__pg_meta__.columns
     on_set, excl_set = {tc for tc, _ in on_pairs}, set(excl)
     matched = [
         c
@@ -262,11 +263,11 @@ def check_merge_update_not_empty(
         if c in t_cols
         and c not in on_set
         and c not in excl_set
-        and not getattr(t_cols[c], "immutable", False)
-        and not getattr(t_cols[c], "identity", False)
-        and getattr(t_cols[c], "generated", None) is None
-        and not getattr(t_cols[c], "is_created_at", False)
-        and not getattr(t_cols[c], "is_updated_at", False)
+        and not t_cols[c].immutable
+        and not t_cols[c].identity
+        and t_cols[c].generated is None
+        and not t_cols[c].is_created_at
+        and not t_cols[c].is_updated_at
     ]
     if not matched:
         raise QueryBuildError("Merge.when_matched_update(by_name=True) matched 0 columns")
@@ -278,21 +279,21 @@ def check_merge_insert_required(
     excl: tuple[str, ...],
     pairs: tuple[tuple[str, object], ...],
 ) -> None:
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_cols = table.__pg_meta__.columns
     provided = (set(src_names) - set(excl)) | {k for k, _ in pairs}
     missing = [
         c
         for c, col in t_cols.items()
-        if not getattr(col, "nullable", False)
-        and not getattr(col, "identity", False)
-        and getattr(col, "generated", None) is None
-        and not getattr(col, "server_managed", False)
-        and not getattr(col, "is_created_at", False)
-        and not getattr(col, "is_updated_at", False)
-        and not getattr(col, "is_public_id", False)
-        and getattr(col, "default_sql", None) is None
-        and getattr(col, "default_factory", None) is None
-        and isinstance(getattr(col, "default", UnsetType()), UnsetType)
+        if not col.nullable
+        and not col.identity
+        and col.generated is None
+        and not col.server_managed
+        and not col.is_created_at
+        and not col.is_updated_at
+        and not col.is_public_id
+        and col.default_sql is None
+        and col.default_factory is None
+        and isinstance(col.default, UnsetType)
         and c not in provided
     ]
     if missing:

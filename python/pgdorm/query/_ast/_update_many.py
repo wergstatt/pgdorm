@@ -77,9 +77,9 @@ def _validate_owned_col(tbl: type[Table], col: object, *, label: str) -> ColBase
         raise TypeError(f"{label} expects Col descriptors, not raw strings")
     if not isinstance(col, ColBase):
         raise TypeError(f"{label} expects Col descriptors, got {type(col).__name__}")
-    if getattr(col, "table_alias", None) is not None:
+    if col.table_alias is not None:
         raise QueryBuildError("update_many() does not accept aliased columns")
-    if getattr(col, "owner", None) is not tbl:
+    if col.owner is not tbl:
         raise QueryBuildError(f"Column '{col.name}' does not belong to {tbl.__name__}")
     return col
 
@@ -98,7 +98,7 @@ def _resolve_update_many_keys(
     tbl: type[Table], key: ColBase | Sequence[ColBase] | None
 ) -> tuple[str, ...]:
     if key is None:
-        pk = tuple(getattr(tbl, "__pg_pk_order__", ()))
+        pk = tbl.__pg_meta__.pk_order
         if not pk:
             raise QueryBuildError(
                 f"Table '{tbl.__name__}' has no primary key; pass key=... explicitly"
@@ -122,16 +122,14 @@ def _resolve_update_many_keys(
 
 
 def _is_unique_key(tbl: type[Table], cols: tuple[str, ...]) -> bool:
-    if tuple(getattr(tbl, "__pg_pk_order__", ())) == cols:
+    meta = tbl.__pg_meta__
+    if meta.pk_order == cols:
         return True
     if len(cols) == 1:
-        c_obj = getattr(tbl, "__pg_columns__", {}).get(cols[0])
-        if c_obj is not None and getattr(c_obj, "unique", False):
+        c_obj = meta.columns.get(cols[0])
+        if c_obj is not None and c_obj.unique:
             return True
-    return any(
-        tuple(getattr(uq, "columns", ())) == cols
-        for uq in getattr(tbl, "__pg_resolved_uniques__", ())
-    )
+    return any(uq.columns == cols for uq in meta.resolved_uniques)
 
 
 def _resolve_update_many_fields(
@@ -177,7 +175,7 @@ def _check_update_many_null(
         return
     if cname in key_set:
         raise QueryBuildError(f"update_many() received None for key column '{cname}'")
-    if not getattr(t_cols[cname], "nullable", True):
+    if not t_cols[cname].nullable:
         raise QueryBuildError(f"update_many() received None for non-nullable column '{cname}'")
 
 
@@ -189,7 +187,7 @@ def _extract_update_many_arrays(
     *,
     by_name: bool,
 ) -> tuple[tuple[str, tuple[object, ...]], ...]:
-    t_cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
+    t_cols = tbl.__pg_meta__.columns
     all_cols = (*key_cols, *field_cols)
     key_set = set(key_cols)
     buckets: dict[str, list[object]] = {c: [] for c in all_cols}

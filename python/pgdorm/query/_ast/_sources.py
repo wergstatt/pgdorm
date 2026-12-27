@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Generic, TypeVar, overload
+from typing import Generic, Protocol, TypeVar, overload, runtime_checkable
 
 from pgdorm._compat import frozendict
 from pgdorm.model import (
@@ -79,12 +79,24 @@ type KeyedStepInput[T] = (
 )
 
 
+@runtime_checkable
+class SelectLike(Protocol):
+    """Structural protocol for `Select` ASTs inspected by sibling `_ast` modules."""
+
+    @property
+    def explicit_columns(self) -> tuple[object, ...]: ...
+    @property
+    def source(self) -> object: ...
+    @property
+    def joins(self) -> tuple[object, ...]: ...
+
+
 def is_concrete_table(obj: object) -> bool:
     """Return True if `obj` is a concrete `Table`/`TypeTable` class or alias (not base/abstract)."""
     if isinstance(obj, (TableAlias, TypeTableAlias)):
         return True
     if isinstance(obj, TableMeta):
-        return obj is not Table and not getattr(obj, "__pg_abstract__", False)
+        return obj is not Table and not obj.__pg_meta__.abstract
     if isinstance(obj, TypeTableMeta):
         return obj is not TypeTable
     return False
@@ -104,7 +116,7 @@ def source_alias_name(obj: object) -> str:
     if isinstance(obj, (TableAlias, TypeTableAlias)):
         return obj.__pg_alias__
     if isinstance(obj, (TableMeta, TypeTableMeta)):
-        return str(getattr(obj, "__pg_table__", obj.__name__.lower()))
+        return obj.__pg_meta__.table or obj.__name__.lower()
     if isinstance(obj, (Cte, WriteCte, RecursiveCte, CteRef)):
         return obj.name
     if isinstance(obj, (UnnestSource, LateralSource, FuncSource)):
@@ -190,10 +202,8 @@ class LateralSource:
 def _extract_cte_lookup_key(col: object, *, owner: str) -> tuple[str, str | None]:
     if isinstance(col, ColBase):
         return col.name, col.pg_type
-    if isinstance(col, AliasedExpr):
-        return col.name, getattr(col, "_pg_type", None)
-    if isinstance(col, NamedExpr):
-        return col.name, getattr(col, "_pg_type", None)
+    if isinstance(col, (AliasedExpr, NamedExpr)):
+        return col.name, col._pg_type
     raise QueryBuildError(
         f"{owner}[...] expects a Col or aliased Expr, got {type(col).__name__}; "
         "use .col('name', py_type) for untyped access"

@@ -35,11 +35,11 @@ def _check_on_conflict_do_select(oc: OnConflictSpec | None, *, has_returning: bo
 
 def _is_auto_upsertable_col(col: ColBase) -> bool:
     return not (
-        getattr(col, "generated", None) is not None
-        or getattr(col, "immutable", False)
-        or getattr(col, "is_created_at", False)
-        or getattr(col, "is_updated_at", False)
-        or getattr(col, "identity", False)
+        col.generated is not None
+        or col.immutable
+        or col.is_created_at
+        or col.is_updated_at
+        or col.identity
     )
 
 
@@ -75,7 +75,7 @@ def _render_on_conflict(
         writer.requires_pg19 = True
         lock_s = f" {_OC_LOCK_SQL[oc.for_lock]}" if oc.for_lock is not None else ""
         return f"\nON CONFLICT{target_sql} DO SELECT{lock_s}"
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_cols = table.__pg_meta__.columns
     assign_map = _build_oc_assign_map(t_cols, oc, supplied_cols)
     stamp_col = updated_at_stamp_col(table, set(assign_map.keys()))
     if not assign_map and stamp_col is None:
@@ -112,7 +112,7 @@ def compile_insert_body(
     """Compile `Insert` (`DEFAULT VALUES`, `VALUES`, or `INSERT ... SELECT`)."""
     _check_on_conflict_do_select(ins.on_conflict, has_returning=has_returning)
     tbl_sql = writer.format_table_ref(ins.table)
-    t_cols: Mapping[str, ColBase] = getattr(ins.table, "__pg_columns__", {})
+    t_cols = ins.table.__pg_meta__.columns
     if ins.from_select_query is not None:
         cols_s = ", ".join(quote_ident(c) for c in ins.from_select_cols)
         sub_sql = render_any_stmt(writer, ins.from_select_query, False)
@@ -144,22 +144,21 @@ def compile_insert_body(
 def _compile_insert_no_values(
     writer: SqlWriter, table: type[Table], tbl_sql: str, oc: OnConflictSpec | None
 ) -> str:
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_cols = table.__pg_meta__.columns
     required_missing: list[str] = []
     optional_cols: list[tuple[str, object]] = []
     for cname, col in t_cols.items():
         if (
-            getattr(col, "identity", False)
-            or getattr(col, "generated", None) is not None
-            or getattr(col, "default_sql", None) is not None
-            or getattr(col, "is_created_at", False)
-            or getattr(col, "is_updated_at", False)
+            col.identity
+            or col.generated is not None
+            or col.default_sql is not None
+            or col.is_created_at
+            or col.is_updated_at
         ):
             continue
-        default_val = getattr(col, "default", UnsetType())
-        if not isinstance(default_val, UnsetType):
-            optional_cols.append((cname, default_val))
-        elif getattr(col, "nullable", False):
+        if not isinstance(col.default, UnsetType):
+            optional_cols.append((cname, col.default))
+        elif col.nullable:
             optional_cols.append((cname, None))
         else:
             required_missing.append(cname)
@@ -184,16 +183,16 @@ def _check_sparse_required_cols(
     req_cols = [
         c
         for c, col in t_cols.items()
-        if not getattr(col, "nullable", False)
-        and not getattr(col, "identity", False)
-        and getattr(col, "generated", None) is None
-        and not getattr(col, "server_managed", False)
-        and not getattr(col, "is_created_at", False)
-        and not getattr(col, "is_updated_at", False)
-        and not getattr(col, "is_public_id", False)
-        and getattr(col, "default_sql", None) is None
-        and getattr(col, "default_factory", None) is None
-        and isinstance(getattr(col, "default", UnsetType()), UnsetType)
+        if not col.nullable
+        and not col.identity
+        and col.generated is None
+        and not col.server_managed
+        and not col.is_created_at
+        and not col.is_updated_at
+        and not col.is_public_id
+        and col.default_sql is None
+        and col.default_factory is None
+        and isinstance(col.default, UnsetType)
     ]
     for idx, (row_dict, _) in enumerate(extracted):
         for cname in req_cols:
@@ -215,13 +214,13 @@ def _needs_values_fallback(
             return True
         if (
             any(cname not in d for d, _ in extracted)
-            and getattr(col, "default_sql", None) is None
+            and col.default_sql is None
             and (
-                getattr(col, "identity", False)
-                or getattr(col, "server_managed", False)
-                or getattr(col, "is_public_id", False)
-                or getattr(col, "is_created_at", False)
-                or getattr(col, "is_updated_at", False)
+                col.identity
+                or col.server_managed
+                or col.is_public_id
+                or col.is_created_at
+                or col.is_updated_at
             )
         ):
             return True
@@ -250,7 +249,7 @@ def _compile_insert_many_unnest_columnar(
     supplied_cols: list[str],
 ) -> str:
     meta = get_table_extract_meta(table)
-    tname = str(getattr(table, "__pg_table__", table.__name__.lower()))
+    tname = table.__pg_meta__.table or table.__name__.lower()
     unnest_phs: list[str] = []
     unnest_aliases: list[str] = []
     select_exprs: list[str] = []
@@ -313,7 +312,7 @@ def compile_insert_many_body(
     fast_sql = _try_compile_insert_many_homogeneous(writer, ins, tbl_sql)
     if fast_sql is not None:
         return fast_sql
-    t_cols: Mapping[str, ColBase] = getattr(ins.table, "__pg_columns__", {})
+    t_cols = ins.table.__pg_meta__.columns
     extracted = [
         extract_row_dict(
             ins.table, row, by_name=ins.by_name, exclude=ins.exclude_cols, overrides=ins.overrides
@@ -348,8 +347,8 @@ def _compile_insert_many_unnest(
     oc: OnConflictSpec | None,
     supplied_cols: list[str],
 ) -> str:
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
-    tname = str(getattr(table, "__pg_table__", table.__name__.lower()))
+    t_cols = table.__pg_meta__.columns
+    tname = table.__pg_meta__.table or table.__name__.lower()
     unnest_phs: list[str] = []
     unnest_aliases: list[str] = []
     select_exprs: list[str] = []
@@ -362,7 +361,7 @@ def _compile_insert_many_unnest(
         u_idx += 1
         unnest_phs.append(_bind_unnest_col_array(writer, tname, col, arr_vals))
         unnest_aliases.append(val_alias)
-        default_sql = getattr(col, "default_sql", None)
+        default_sql = col.default_sql
         if sparse_missing and default_sql is not None:
             flag_alias = f"c{u_idx}"
             u_idx += 1
@@ -391,8 +390,7 @@ def _collect_unnest_column(
 ) -> tuple[list[object], list[bool]]:
     arr_vals: list[object] = []
     flags: list[bool] = []
-    default_val = getattr(col, "default", UnsetType())
-    fallback = None if isinstance(default_val, UnsetType) else default_val
+    fallback = None if isinstance(col.default, UnsetType) else col.default
     for d, _ in extracted:
         if cname in d:
             arr_vals.append(apply_col_decorator(col, d[cname]))
@@ -412,7 +410,7 @@ def _compile_insert_many_values(
     oc: OnConflictSpec | None,
     supplied_cols: list[str],
 ) -> str:
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_cols = table.__pg_meta__.columns
     row_sqls: list[str] = []
     for row_idx, (d, _) in enumerate(extracted):
         cells: list[str] = []

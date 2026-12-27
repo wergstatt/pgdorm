@@ -340,8 +340,12 @@ def test_merge_and_returning_edge_cases() -> None:
     ret_mod = importlib.import_module("pgdorm.query._ast._returning")
 
     # External partition guard (non-Table dummy object)
+    from pgdorm.model import TableInfo
+
     class _ExtPart:
-        __pg_external_partition__ = True
+        __pg_meta__ = TableInfo(
+            external_partition=pgd.ExternalPartition(pgd.Extension("timescaledb"), "ts")
+        )
 
     with pytest.raises(pgd.UnsafeDmlError, match="external partition"):
         pgd.merge(_ExtPart)

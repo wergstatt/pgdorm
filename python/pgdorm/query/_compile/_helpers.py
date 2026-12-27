@@ -74,16 +74,12 @@ def compile_stage_batch(
     """Compile temp-table staging batch: CREATE TEMP TABLE, INSERT, CREATE INDEX, ANALYZE."""
     if not isinstance(pool_mode, PoolMode):
         raise TypeError(f"pool_mode expects a PoolMode enum, got {type(pool_mode).__name__}")
-    if (
-        not isinstance(table, TableMeta)
-        or table is Table
-        or not getattr(table, "__pg_temp_mode__", None)
-    ):
+    if not isinstance(table, TableMeta) or table is Table or table.__pg_meta__.temp_mode is None:
         raise_value_error(
             f"compile_stage_batch() requires a temp Table (temp=OnCommit.*), got {table!r}"
         )
-    temp_mode: OnCommit | None = getattr(table, "__pg_temp_mode__", None)
-    if pool_mode is PoolMode.TRANSACTION and temp_mode is not OnCommit.DROP:
+    meta = table.__pg_meta__
+    if pool_mode is PoolMode.TRANSACTION and meta.temp_mode is not OnCommit.DROP:
         raise_value_error(
             "Temp table with OnCommit.DELETE_ROWS is forbidden under "
             "pool_mode=PoolMode.TRANSACTION; use temp=OnCommit.DROP"
@@ -93,13 +89,13 @@ def compile_stage_batch(
             f"compile_stage_batch() expects a StageOptions instance, got {type(options).__name__}"
         )
     opts = options or StageOptions()
-    tname = str(getattr(table, "__pg_table__", table.__name__.lower()))
+    tname = meta.table or table.__name__.lower()
     batch: list[CompiledQuery] = [
         _ddl_to_query(CompiledDdl.create_table(table._to_ir_spec(), if_not_exists=True))
     ]
     if rows:
-        eff_by_name = by_name or getattr(opts, "by_name", False)
-        eff_exclude = exclude if exclude is not None else getattr(opts, "exclude", None)
+        eff_by_name = by_name or opts.by_name
+        eff_exclude = exclude if exclude is not None else opts.exclude
         batch.append(
             compile_statement(insert_many(table, rows, by_name=eff_by_name, exclude=eff_exclude))
         )
@@ -141,12 +137,11 @@ def _validate_lock_batch_args(
 
 
 def _lock_target_ref(tbl: object) -> str:
-    if not isinstance(tbl, TableMeta) or tbl is Table or getattr(tbl, "__pg_abstract__", False):
+    if not isinstance(tbl, TableMeta) or tbl is Table or tbl.__pg_meta__.abstract:
         raise TypeError(f"compile_lock_table_batch() requires concrete pg.Table, got {tbl!r}")
-    schema = (
-        "pg_temp" if getattr(tbl, "__pg_temp_mode__", None) else getattr(tbl, "__pg_schema__", None)
-    )
-    tname = str(getattr(tbl, "__pg_table__", tbl.__name__.lower()))
+    meta = tbl.__pg_meta__
+    schema = "pg_temp" if meta.temp_mode is not None else meta.schema
+    tname = meta.table or tbl.__name__.lower()
     return qual_ident(schema, tname)
 
 
@@ -204,8 +199,9 @@ def compile_type_table_seed(
     search_path: str | None = None,
 ) -> tuple[str, tuple[object, ...]]:
     """Compile idempotent `INSERT INTO <type_table> VALUES ... ON CONFLICT (<pk>) DO NOTHING`."""
-    schema = getattr(type_table, "__pg_schema__", None) or search_path
-    tname = str(getattr(type_table, "__pg_table__", type_table.__name__.lower()))
+    meta = type_table.__pg_meta__
+    schema = meta.schema or search_path
+    tname = meta.table or type_table.__name__.lower()
     pk_col = f"{tname}_id"
     placeholders: list[str] = []
     params: list[object] = []
@@ -232,17 +228,14 @@ def _validate_copy_in_target(
 ) -> tuple[type[Table], OnCommit | None]:
     if isinstance(table, TypeTableMeta):
         raise UnsafeDmlError(f"Cannot COPY IN into TypeTable '{table.__name__}'")
-    if (
-        not isinstance(table, TableMeta)
-        or table is Table
-        or getattr(table, "__pg_abstract__", False)
-    ):
+    if not isinstance(table, TableMeta) or table is Table or table.__pg_meta__.abstract:
         raise QueryBuildError(f"copy_in() cannot target abstract or non-concrete Table {table!r}")
-    if getattr(table, "__pg_read_only__", False):
+    meta = table.__pg_meta__
+    if meta.read_only:
         raise UnsafeDmlError(
             f"Cannot COPY IN into read-only table '{table.__name__}' (read_only=True)"
         )
-    temp_mode: OnCommit | None = getattr(table, "__pg_temp_mode__", None)
+    temp_mode = meta.temp_mode
     if (
         pool_mode is PoolMode.TRANSACTION
         and temp_mode is not None
@@ -264,9 +257,7 @@ def _check_copy_in_consistency(
 ) -> None:
     for cname in col_names:
         col = t_cols[cname]
-        has_default = (
-            getattr(col, "identity", False) or getattr(col, "default_sql", None) is not None
-        )
+        has_default = col.identity or col.default_sql is not None
         if not has_default:
             continue
         has_present = any(cname in d for d, _ in extracted)
@@ -301,7 +292,7 @@ def prepare_copy_in(
             for c, arr in zip(col_names, raw_arrays, strict=True)
         ]
     else:
-        t_cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
+        t_cols = tbl.__pg_meta__.columns
         extracted = [
             _extract_row_dict(tbl, r, by_name=by_name, exclude=excl, overrides=()) for r in rows
         ]
@@ -314,8 +305,9 @@ def prepare_copy_in(
         raise QueryBuildError(f"copy_in() on {tbl.__name__} requires at least one populated column")
     param_types = [meta.col_map[c].pg_info.sql for c in col_names]
     param_oids = [meta.col_map[c].pg_info.oid for c in col_names]
-    schema = "pg_temp" if temp_mode else getattr(tbl, "__pg_schema__", None)
-    tname = str(getattr(tbl, "__pg_table__", tbl.__name__.lower()))
+    tbl_meta = tbl.__pg_meta__
+    schema = "pg_temp" if temp_mode else tbl_meta.schema
+    tname = tbl_meta.table or tbl.__name__.lower()
     return CopyInPayload(
         schema=schema,
         table=tname,

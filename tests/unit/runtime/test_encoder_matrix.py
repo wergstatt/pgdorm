@@ -2,7 +2,6 @@
 
 import asyncio
 import math
-from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import IntEnum, StrEnum
@@ -34,34 +33,6 @@ class _Priority(IntEnum):
 
 class _Tag(StrEnum):
     ALPHA = "alpha"
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _DdlCol:
-    name: str
-    pg_type: str
-    nullable: bool = False
-    identity: bool = False
-    default_sql: str | None = None
-    generated_expr: str | None = None
-    generated_stored: bool = False
-    collation: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _CreateTableSpec:
-    schema: str
-    name: str
-    columns: list[_DdlCol]
-    primary_key_name: str | None = None
-    pk_columns: list[str] = field(default_factory=list)
-    uniques: list[object] = field(default_factory=list)
-    temporals: list[object] = field(default_factory=list)
-    excludes: list[object] = field(default_factory=list)
-    fks: list[object] = field(default_factory=list)
-    checks: list[object] = field(default_factory=list)
-    partition_by: object | None = None
-    unlogged: bool = False
 
 
 def _compile_param_roundtrip(value: PgValue, pg_type: str) -> tuple[str, object]:
@@ -481,16 +452,17 @@ def test_invalid_dsn_raises_wire_transport_error() -> None:
 
 @pytest.mark.unit
 def test_checked_ddl_unlogged_and_temp_ops() -> None:
+    from pgdorm.model import ColumnIrSpec, TableIrSpec
     from pgdorm.query._internal import CompiledDdl
 
     ddl_cls = CompiledDdl
 
     unlogged = ddl_cls.create_table(
-        _CreateTableSpec(
+        TableIrSpec(
             schema="public",
             name="ephemeral_log",
-            columns=[_DdlCol(name="ephemeral_log_id", pg_type="bigint", identity=True)],
-            pk_columns=["ephemeral_log_id"],
+            columns=(ColumnIrSpec(name="ephemeral_log_id", pg_type="bigint", identity=True),),
+            pk_order=("ephemeral_log_id",),
             unlogged=True,
         )
     )

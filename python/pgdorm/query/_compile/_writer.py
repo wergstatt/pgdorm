@@ -11,6 +11,7 @@ from pgdorm.model import (
     BinaryOpNode,
     BoolCombineNode,
     CaseNode,
+    CastNode,
     ColNode,
     CompareNode,
     CurrvalNode,
@@ -32,6 +33,7 @@ from pgdorm.model import (
     SubqueryNode,
     Table,
     TableAlias,
+    TableInfo,
     TypeTable,
     TypeTableAlias,
     UnaryOpNode,
@@ -159,11 +161,9 @@ class SqlWriter:
             base = tbl.__pg_table_cls__
         else:
             base = tbl
-        tname = str(getattr(base, "__pg_table__", base.__name__.lower()))
-        if getattr(base, "__pg_temp_mode__", None):
-            schema: str | None = "pg_temp"
-        else:
-            schema = getattr(base, "__pg_schema__", None) or self.search_path
+        meta = TableInfo.of(base)
+        tname = meta.table or base.__name__.lower()
+        schema = "pg_temp" if meta.temp_mode is not None else (meta.schema or self.search_path)
         sql = qual_ident(schema, tname)
         return f"{sql} AS {quote_ident(alias_name)}" if alias_name else sql
 
@@ -207,7 +207,11 @@ class SqlWriter:
         op = "<> ALL" if node.negated else "= ANY"
         lhs = self.render_expr(node.left, parent_prec=50)
         rhs = self.render_expr(node.right)
-        rhs_pg = getattr(node.right, "pg_type", None)
+        rhs_pg = (
+            node.right.pg_type
+            if isinstance(node.right, (ColNode, LitNode, ParamNode, CastNode, SubqueryNode))
+            else None
+        )
         if isinstance(rhs_pg, str):
             pg_info = PgType.parse(rhs_pg)
             if pg_info.oid == 0 or rhs_pg.startswith("custom:"):

@@ -1,6 +1,6 @@
 """Unit tests for ShapeHash discrimination and compiler boundary validation."""
 
-from dataclasses import dataclass, field
+import importlib
 from datetime import UTC, time
 from ipaddress import ip_network
 from typing import Any
@@ -8,58 +8,9 @@ from typing import Any
 import pytest
 
 import pgdorm as pgd
-from pgdorm.model import PgType, WindowFrame
+from pgdorm.model import PgType, ResolvedForeignKey, ResolvedIndex, TableIrSpec, WindowFrame
 from pgdorm.query._internal import CompiledDdl
 from tests.test_support.dorm import Guest
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _IndexSpec:
-    schema: str = "public"
-    table: str = "room"
-    name: str = "ix_room"
-    columns: list[str] = field(default_factory=lambda: ["room_id"])
-    unique: bool = False
-    nulls_not_distinct: bool = False
-    concurrently: bool = False
-    where_sql: str | None = None
-    column_orders: list[str] | None = None
-    using: str | None = None
-    opclasses: tuple[str | None, ...] = ()
-    exprs: list[str | None] = field(default_factory=list)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _PartitionSpec:
-    strategy: str
-    columns: list[str]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _FkSpec:
-    name: str = "fk_bad"
-    columns: list[str] = field(default_factory=lambda: ["room_id"])
-    ref_schema: str | None = "public"
-    ref_table: str = "room"
-    ref_columns: list[str] = field(default_factory=lambda: ["room_id"])
-    on_delete: str | None = None
-    on_delete_columns: list[str] = field(default_factory=list)
-    deferrable: bool = False
-    initially_deferred: bool = False
-    enforced: bool = True
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _CreateTableSpec:
-    schema: str = "public"
-    name: str = "demo"
-    columns: list[object] = field(default_factory=list)
-    pk_columns: list[str] = field(default_factory=list)
-    uniques: list[object] = field(default_factory=list)
-    temporals: list[object] = field(default_factory=list)
-    fks: list[_FkSpec] = field(default_factory=list)
-    checks: list[object] = field(default_factory=list)
-    partition_by: _PartitionSpec | None = None
 
 
 def test_shape_hash_distinguishes_distinct_custom_pg_types() -> None:
@@ -70,6 +21,7 @@ def test_shape_hash_distinguishes_distinct_custom_pg_types() -> None:
 
 def test_ddl_partition_index_table_and_grant_validation() -> None:
     ddl_cls = CompiledDdl
+    validate_mod = importlib.import_module("pgdorm.query._compile._ddl_validate")
     ok_part = ddl_cls.create_partition(
         "public", "events", "events_p1", for_values="FROM ('a''b') TO ('c')"
     )
@@ -94,15 +46,45 @@ def test_ddl_partition_index_table_and_grant_validation() -> None:
             ddl_cls.create_partition("public", "events", "events_bad", for_values=bad_fv)
 
     with pytest.raises(ValueError, match=r"opclass|operator class"):
-        ddl_cls.create_index(_IndexSpec(opclasses=("gist_trgm_ops; DROP TABLE x",)))
-    with pytest.raises(ValueError, match="SIDEWAYS"):
-        ddl_cls.create_index(_IndexSpec(column_orders=["SIDEWAYS"]))
-    with pytest.raises(ValueError, match="MAGIC"):
-        ddl_cls.create_table(
-            _CreateTableSpec(partition_by=_PartitionSpec(strategy="MAGIC", columns=["id"]))
+        ddl_cls.create_index(
+            ResolvedIndex(
+                name="ix_room",
+                columns=("room_id",),
+                opclasses=("gist_trgm_ops; DROP TABLE x",),
+            ),
+            schema="public",
+            table="room",
         )
+    with pytest.raises(ValueError, match="SIDEWAYS"):
+        ddl_cls.create_index(
+            ResolvedIndex(
+                name="ix_room",
+                columns=("room_id",),
+                column_orders=("SIDEWAYS",),
+            ),
+            schema="public",
+            table="room",
+        )
+    with pytest.raises(ValueError, match="MAGIC"):
+        validate_mod.validate_partition_strategy("MAGIC")
     with pytest.raises(ValueError, match="EXPLODE"):
-        ddl_cls.create_table(_CreateTableSpec(fks=[_FkSpec(on_delete="EXPLODE")]))
+        ddl_cls.create_table(
+            TableIrSpec(
+                schema="public",
+                name="demo",
+                columns=(),
+                foreign_keys=(
+                    ResolvedForeignKey(
+                        name="fk_bad",
+                        columns=("room_id",),
+                        ref_schema="public",
+                        ref_table="room",
+                        ref_columns=("room_id",),
+                        on_delete="EXPLODE",
+                    ),
+                ),
+            )
+        )
 
 
 def test_pg_type_and_expr_param_validation() -> None:

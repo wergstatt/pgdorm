@@ -1,6 +1,7 @@
 """Pure-AST SQL coverage metadata extractors (`not_null_cols`, `range_cols`, `unprobeable_ack`)."""
 
 from collections.abc import Mapping, Sequence
+from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import GroupByKind, JoinKind
 from pgdorm.model import (
@@ -16,6 +17,7 @@ from pgdorm.model import (
     NamedExpr,
     SubqueryNode,
     Table,
+    TableInfo,
     TypeTable,
 )
 from pgdorm.query._ast import (
@@ -38,7 +40,7 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import GroupByItem
+from pgdorm.query._clauses import GroupByItem, child_expr_nodes
 from pgdorm.query._compile._prepare import BoundQuery, PreparedQuery
 
 _RANGE_PG_TYPES = frozenset(
@@ -46,19 +48,26 @@ _RANGE_PG_TYPES = frozenset(
 )
 
 
+@runtime_checkable
+class _HasUnprobeableAck(Protocol):
+    @property
+    def unprobeable_ack_reason(self) -> str | None: ...
+
+
 def table_not_null_cols(tbl: type[Table | TypeTable]) -> tuple[str, ...]:
     """Return all guaranteed-NOT-NULL column names for a Table or TypeTable."""
-    cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
-    out = [cname for cname, col in cols.items() if not getattr(col, "nullable", True)]
-    if getattr(tbl, "__pg_optimistic_lock__", False) and "xmin" not in out:
+    meta = tbl.__pg_meta__
+    out = [cname for cname, col in meta.columns.items() if not col.nullable]
+    if meta.optimistic_lock and "xmin" not in out:
         out.append("xmin")
     return tuple(out)
 
 
 def table_range_cols(tbl: type[Table | TypeTable]) -> tuple[str, ...]:
     """Return all PostgreSQL range-typed column names on a Table."""
-    cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
-    return tuple(cname for cname, col in cols.items() if col.pg_type in _RANGE_PG_TYPES)
+    return tuple(
+        cname for cname, col in tbl.__pg_meta__.columns.items() if col.pg_type in _RANGE_PG_TYPES
+    )
 
 
 def extract_unprobeable_ack_reason(stmt: object) -> str | None:
@@ -69,9 +78,8 @@ def extract_unprobeable_ack_reason(stmt: object) -> str | None:
         return extract_unprobeable_ack_reason(stmt.prepared._stmt)
     if isinstance(stmt, PreparedQuery):
         return extract_unprobeable_ack_reason(stmt._stmt)
-    reason = getattr(stmt, "unprobeable_ack_reason", None)
-    if isinstance(reason, str):
-        return reason
+    if isinstance(stmt, _HasUnprobeableAck) and isinstance(stmt.unprobeable_ack_reason, str):
+        return stmt.unprobeable_ack_reason
     inner = (
         stmt.stmt
         if isinstance(stmt, Returning)
@@ -117,10 +125,9 @@ def _record_table(
         return
     tbl = unwrap_table_cls(tbl_like)
     alias = source_alias_name(tbl_like)
-    tname = str(getattr(tbl, "__pg_table__", tbl.__name__.lower()))
-    schema = (
-        "pg_temp" if getattr(tbl, "__pg_temp_mode__", None) else getattr(tbl, "__pg_schema__", None)
-    )
+    meta = tbl.__pg_meta__
+    tname = meta.table or tbl.__name__.lower()
+    schema = "pg_temp" if meta.temp_mode is not None else meta.schema
     keys = [alias]
     if tname not in keys:
         keys.append(tname)
@@ -155,13 +162,8 @@ def _walk_expr_subqueries(
 def _walk_node_children(
     node: ExprNode, nn_map: dict[str, tuple[str, ...]], range_map: dict[str, tuple[str, ...]]
 ) -> None:
-    attrs = ("left", "right", "expr", "operand", "agg", "predicate", "low", "high", "else_expr")
-    for attr in attrs:
-        if (sub := getattr(node, attr, None)) is not None:
-            _walk_expr_subqueries(sub, nn_map, range_map)
-    for seq_attr in ("args", "items", "whens"):
-        for item in getattr(node, seq_attr, ()):
-            _walk_expr_subqueries(item, nn_map, range_map)
+    for child in child_expr_nodes(node):
+        _walk_expr_subqueries(child, nn_map, range_map)
 
 
 def _walk_dml_stmt(
@@ -171,11 +173,18 @@ def _walk_dml_stmt(
         _record_table(stmt.table, nn_map, range_map)
         if isinstance(stmt, Insert) and stmt.from_select_query is not None:
             _walk_cov_stmt(stmt.from_select_query, nn_map, range_map)
-    elif isinstance(stmt, (Update, UpdateMany, Delete)):
+    elif isinstance(stmt, Update):
         _record_table(stmt.table, nn_map, range_map)
-        for src in getattr(stmt, "from_sources", ()) or getattr(stmt, "using_sources", ()):
+        for src in stmt.from_sources:
             _record_source_cov(src, nn_map, range_map)
-        _walk_expr_subqueries(getattr(stmt, "where_preds", ()), nn_map, range_map)
+        _walk_expr_subqueries(stmt.where_preds, nn_map, range_map)
+    elif isinstance(stmt, Delete):
+        _record_table(stmt.table, nn_map, range_map)
+        for src in stmt.using_sources:
+            _record_source_cov(src, nn_map, range_map)
+        _walk_expr_subqueries(stmt.where_preds, nn_map, range_map)
+    elif isinstance(stmt, UpdateMany):
+        _record_table(stmt.table, nn_map, range_map)
     elif isinstance(stmt, Merge):
         _record_table(stmt.table, nn_map, range_map)
         if stmt.source is not None:
@@ -392,10 +401,11 @@ def _expr_node_non_null(
 def _col_item_non_null(col: ColBase, outer_aliases: set[str], *, has_grouping_sets: bool) -> bool:
     if has_grouping_sets:
         return False
-    owner = getattr(col, "table_alias", None) or getattr(
-        getattr(col, "owner", None), "__pg_table__", ""
-    )
-    return str(owner) not in outer_aliases and not getattr(col, "nullable", True)
+    owner = col.table_alias
+    if owner is None:
+        meta = TableInfo.try_of(col.owner)
+        owner = meta.table if meta is not None else ""
+    return owner not in outer_aliases and not col.nullable
 
 
 def _named_item_non_null(

@@ -1,5 +1,6 @@
 """Helper dataclasses and validators for `Insert[T]` and `InsertMany[T]` AST builders."""
 
+import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -38,15 +39,14 @@ class OnConflictSpec:
 
 
 def normalize_conflict_targets(table: type[Table], targets: Sequence[object]) -> tuple[str, ...]:
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_cols = table.__pg_meta__.columns
     names: list[str] = []
     for item in targets:
         if not isinstance(item, ColBase):
             raise QueryBuildError(
                 f"on_conflict target must be a Table column, got {type(item).__name__}"
             )
-        owner = getattr(item, "owner", None)
-        if owner is not None and not issubclass(table, owner):
+        if item.owner is not None and not issubclass(table, item.owner):
             raise QueryBuildError(f"Column '{item.name}' does not belong to {table.__name__}")
         if item.name not in t_cols:
             raise QueryBuildError(f"Unknown column '{item.name}' on {table.__name__}")
@@ -63,12 +63,12 @@ def collect_oc_update_cols(
 ) -> list[tuple[str, object]]:
     pairs: list[tuple[str, object]] = []
     for ucol in update_cols:
-        owner = getattr(ucol, "owner", None)
-        bad_owner = owner is not None and not issubclass(table, owner)
-        if not isinstance(ucol, ColBase) or ucol.name not in t_cols or bad_owner:
-            raise QueryBuildError(
-                f"Unknown column '{getattr(ucol, 'name', ucol)}' on {table.__name__}"
-            )
+        if not isinstance(ucol, ColBase):
+            raise QueryBuildError(f"Unknown column '{ucol}' on {table.__name__}")
+        if ucol.name not in t_cols or (
+            ucol.owner is not None and not issubclass(table, ucol.owner)
+        ):
+            raise QueryBuildError(f"Unknown column '{ucol.name}' on {table.__name__}")
         _check_assign_column(table, ucol.name, context="on_conflict_do_update", allow_stamps=True)
         pairs.append((ucol.name, excluded(ucol)))
     return pairs
@@ -88,8 +88,7 @@ def collect_oc_assignments[A](
             )
         col = assign.col
         assert isinstance(col, ColBase)
-        owner = getattr(col, "owner", None)
-        if owner is not None and not issubclass(table, owner):
+        if col.owner is not None and not issubclass(table, col.owner):
             raise QueryBuildError(f"Column '{col.name}' does not belong to {table.__name__}")
         if isinstance(assign.value, UnsetType):
             continue
@@ -118,7 +117,7 @@ def build_on_conflict_update[A](
         raise QueryBuildError("on_conflict_do_update() requires at least one conflict target")
     target_names = normalize_conflict_targets(table, targets)
     excl_names = _normalize_exclude(exclude, by_name=by_name)
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_cols = table.__pg_meta__.columns
     for ex in excl_names:
         if ex not in t_cols:
             raise QueryBuildError(f"Unknown exclude column '{ex}' on {table.__name__}")
@@ -147,9 +146,9 @@ def validate_from_select_cols(table: type[Table], columns: Sequence[ColBase]) ->
     seen: set[str] = set()
     col_names: list[str] = []
     for c in columns:
-        if not isinstance(c, ColBase) or getattr(c, "owner", None) is not table:
+        if not isinstance(c, ColBase) or c.owner is not table:
             raise QueryBuildError(f"Column {c!r} does not belong to {table.__name__}")
-        if getattr(c, "generated", None) is not None:
+        if c.generated is not None:
             raise QueryBuildError(
                 f"Cannot insert into generated column '{c.name}' on {table.__name__}"
             )
@@ -165,7 +164,7 @@ def validate_by_name_source_obj(row: object) -> None:
         return
     cls = type(row)
     if (
-        hasattr(cls, "__dataclass_fields__")
+        dataclasses.is_dataclass(cls)
         or (isinstance(row, tuple) and hasattr(cls, "_fields"))
         or hasattr(cls, "model_fields")
     ):
@@ -179,14 +178,22 @@ def _source_field_names(row: object) -> set[str]:
     if isinstance(row, Mapping):
         return {str(k) for k in row}
     if isinstance(row, Create):
-        return set(getattr(row, "_values", {}).keys())
+        return set(row._values.keys())
+    if isinstance(row, Table):
+        return set(type(row).__pg_meta__.columns.keys())
     cls = type(row)
-    for attr in ("__pg_columns__", "__dataclass_fields__", "model_fields"):
-        if hasattr(cls, attr):
-            return set(getattr(cls, attr, {}).keys())
-    if isinstance(row, tuple) and hasattr(cls, "_fields"):
-        return set(getattr(cls, "_fields", ()))
-    return set()
+    if dataclasses.is_dataclass(cls):
+        return set(cls.__dataclass_fields__.keys())
+    model_fields: Mapping[str, object] | None = getattr(cls, "model_fields", None)
+    return (
+        set(model_fields.keys())
+        if isinstance(model_fields, Mapping)
+        else (
+            set(getattr(cls, "_fields", ()))
+            if isinstance(row, tuple) and hasattr(cls, "_fields")
+            else set()
+        )
+    )
 
 
 def _source_col_pg_types(row: object) -> dict[str, str]:
@@ -195,7 +202,7 @@ def _source_col_pg_types(row: object) -> dict[str, str]:
     )
     if src_tbl is None:
         return {}
-    return {c: col.pg_type for c, col in getattr(src_tbl, "__pg_columns__", {}).items()}
+    return {c: col.pg_type for c, col in src_tbl.__pg_meta__.columns.items()}
 
 
 def _validate_override_entry(
@@ -204,30 +211,29 @@ def _validate_override_entry(
     if k not in t_cols:
         raise QueryBuildError(f"Unknown override column '{k}' on {table.__name__}")
     col = t_cols[k]
-    if getattr(col, "generated", None) is not None:
+    if col.generated is not None:
         raise QueryBuildError(f"Cannot override generated column '{k}' on {table.__name__}")
     if validate_col and not isinstance(v, (ExprBase, ParamRef, UntypedParamRef, UnsetType)):
         col._validate_col_value(v)
 
 
 def _is_required_insert_col(table: type[Table], cname: str, col: ColBase) -> bool:
-    inh = getattr(table, "__pg_inheritance__", None)
-    disc_col = getattr(inh, "discriminator_col", None) if inh is not None else None
-    if disc_col is not None and cname == str(disc_col):
+    inh = table.__pg_meta__.inheritance
+    if inh is not None and cname == inh.discriminator_col:
         return False
     if (
-        getattr(col, "nullable", False)
-        or getattr(col, "identity", False)
-        or getattr(col, "generated", None) is not None
-        or getattr(col, "server_managed", False)
-        or getattr(col, "is_created_at", False)
-        or getattr(col, "is_updated_at", False)
-        or getattr(col, "is_public_id", False)
-        or getattr(col, "default_sql", None) is not None
-        or getattr(col, "default_factory", None) is not None
+        col.nullable
+        or col.identity
+        or col.generated is not None
+        or col.server_managed
+        or col.is_created_at
+        or col.is_updated_at
+        or col.is_public_id
+        or col.default_sql is not None
+        or col.default_factory is not None
     ):
         return False
-    return isinstance(getattr(col, "default", UnsetType()), UnsetType)
+    return isinstance(col.default, UnsetType)
 
 
 def _check_one_by_name_field(
@@ -243,13 +249,13 @@ def _check_one_by_name_field(
         raise QueryBuildError(
             f"Source field '{fname}' does not match a writable column on {table.__name__}"
         )
-    if getattr(col, "generated", None) is not None:
+    if col.generated is not None:
         if is_tbl_row:
             return
         raise QueryBuildError(
             f"Source field '{fname}' does not match a writable column on {table.__name__}"
         )
-    if fname in src_pg and not getattr(col, "identity", False):
+    if fname in src_pg and not col.identity:
         a = PgType.parse(col.pg_type).canonical
         b = PgType.parse(src_pg[fname]).canonical
         if not _pg_types_compatible(a, b):
@@ -290,7 +296,7 @@ def validate_insert_values_args(
     exclude: Sequence[str],
     overrides: Mapping[str, object],
 ) -> None:
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_cols = table.__pg_meta__.columns
     src_names = _source_field_names(row)
     excl_set = set(exclude)
     for ex in exclude:
@@ -358,7 +364,7 @@ def _validate_by_name_insert_many(
     if not row_tuple:
         return
     first = row_tuple[0]
-    t_cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
+    t_cols = tbl.__pg_meta__.columns
     excl_set, ov_keys = set(exclude), set(overrides.keys())
     if isinstance(first, (Mapping, Create)):
         union_keys: set[str] = set(ov_keys)
@@ -412,9 +418,9 @@ def validate_homogeneous_supplied_sets(table: type[Table], rows: tuple[object, .
                 )
         return
     if isinstance(first, table):
-        first_mask = getattr(first, "_pg_supplied_mask", None)
+        first_mask = first._pg_supplied_mask
         for r in rows[1:]:
-            if getattr(r, "_pg_supplied_mask", None) != first_mask:
+            if not isinstance(r, Table) or r._pg_supplied_mask != first_mask:
                 raise QueryBuildError(
                     "on_conflict_do_update(by_name=True) cannot infer update columns across "
                     "Table rows with heterogeneous supplied sets"

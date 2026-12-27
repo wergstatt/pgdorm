@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from pgdorm.enums import OnCommit
+from pgdorm.enums import GeneratedMode, OnCommit
 from pgdorm.migrate._catalog._from_pg_parse import as_int, parse_indexdef
 from pgdorm.migrate._catalog._norm_sql import normalize_sql_expr
 from pgdorm.migrate._catalog._pg_catalog import (
@@ -17,45 +17,9 @@ from pgdorm.migrate._catalog._pg_catalog import (
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot, PolicySnapshot
 from pgdorm.migrate._catalog._snap_parts import CheckSnapshot, ColumnSnapshot
 from pgdorm.migrate._catalog._snap_schema import TableSnapshot
-from pgdorm.model import func
+from pgdorm.model import ColumnIrSpec, ResolvedCheck, TableIrSpec, func
 from pgdorm.query import ReadQuery, select
 from pgdorm.query._internal import CompiledDdl
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TempColSpec:
-    name: str
-    pg_type: str
-    nullable: bool = True
-    primary_key: bool = False
-    identity: bool = False
-    unique: bool = False
-    default_sql: str | None = None
-    generated: object = None
-    collation: str | None = None
-    not_null_name: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TempGenSpec:
-    expr_sql: str
-    mode: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TempTableSpec:
-    name: str
-    schema: str | None
-    columns: tuple[TempColSpec, ...]
-    checks: tuple[CheckSnapshot, ...]
-    temp: object = OnCommit.DROP
-    unlogged: bool = False
-    pk_order: tuple[str, ...] = ()
-    unique_constraints: tuple[object, ...] = ()
-    foreign_keys: tuple[object, ...] = ()
-    temporal_constraints: tuple[object, ...] = ()
-    excludes: tuple[object, ...] = ()
-    partition_by: object = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -95,23 +59,22 @@ def can_canon_index_opclasses(
 
 def build_temp_table_ddl(tname: str, tbl: TableSnapshot) -> CompiledDdl:
     cols = tuple(
-        TempColSpec(
+        ColumnIrSpec(
             name=c.name,
             pg_type=c.pg_type,
             nullable=True,
             default_sql=None if c.generated_expr is not None else c.default_sql,
-            generated=(
-                TempGenSpec(
-                    expr_sql=c.generated_expr,
-                    mode="stored" if c.generated_stored else "virtual",
-                )
-                if c.generated_expr is not None
-                else None
-            ),
+            generated_expr_sql=c.generated_expr,
+            generated_mode=(GeneratedMode.STORED if c.generated_stored else GeneratedMode.VIRTUAL),
         )
         for c in tbl.columns
     )
-    spec = TempTableSpec(name=tname, schema="pg_temp", columns=cols, checks=tbl.checks)
+    checks = tuple(
+        ResolvedCheck(name=ck.name, expr_sql=ck.expr_sql, enforced=ck.enforced) for ck in tbl.checks
+    )
+    spec = TableIrSpec(
+        name=tname, schema="pg_temp", columns=cols, checks=checks, temp_mode=OnCommit.DROP
+    )
     return CompiledDdl.create_table(spec, if_not_exists=False)
 
 

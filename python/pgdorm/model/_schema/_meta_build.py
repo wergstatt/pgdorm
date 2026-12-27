@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from pgdorm.enums import OnCommit, UniqueNulls
+from pgdorm.enums import GeneratedMode, OnCommit, UniqueNulls
 from pgdorm.model._expr import (
     UNSET,
     SchemaLintError,
@@ -315,28 +315,31 @@ def build_table_ir_spec(cls: type[object]) -> TableIrSpec:
     is_sti = root_meta.inheritance is not None
     col_specs = tuple(
         ColumnIrSpec(
-            name=cols[cn].name,
-            pg_type=cols[cn].pg_type,
-            nullable=cols[cn].nullable,
-            primary_key=cols[cn].primary_key,
-            identity=cols[cn].identity,
-            unique=cols[cn].unique,
+            name=col.name,
+            pg_type=col.pg_type,
+            nullable=col.nullable,
+            primary_key=col.primary_key,
+            identity=col.identity,
+            unique=col.unique,
             unique_name=(
                 auto_uq_ident(
                     tbl_name,
-                    (cols[cn].name,),
-                    nulls_not_distinct=cols[cn].nulls is UniqueNulls.NOT_DISTINCT,
+                    (col.name,),
+                    nulls_not_distinct=col.nulls is UniqueNulls.NOT_DISTINCT,
                 )
-                if cols[cn].unique
+                if col.unique
                 else None
             ),
-            nulls_not_distinct=cols[cn].nulls is UniqueNulls.NOT_DISTINCT,
-            default_sql=None if (is_sti and cn not in base_names) else cols[cn].default_sql,
-            generated=cols[cn].generated,
-            collation=cols[cn].collation,
-            comment=cols[cn].comment,
+            nulls_not_distinct=col.nulls is UniqueNulls.NOT_DISTINCT,
+            default_sql=None if (is_sti and cn not in base_names) else col.default_sql,
+            generated_expr_sql=gen.expr_sql if gen is not None else None,
+            generated_mode=gen.mode if gen is not None else GeneratedMode.VIRTUAL,
+            collation=col.collation,
+            comment=col.comment,
         )
         for cn in col_order
+        for col in (cols[cn],)
+        for gen in (col.generated,)
     )
     all_checks = (*root_meta.resolved_checks, *build_sti_inheritance_checks(root))
     return TableIrSpec(

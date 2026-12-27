@@ -115,12 +115,13 @@ def test_json_object_chunking_discriminators_and_key_maps() -> None:
     assert _cjo.table_has_secrets_or_sti(Dormitory, include_secrets=False) is False
 
     # Stub table with __pg_variants__ and no discriminator column falls back cleanly
-    class _NoDiscCol:
-        is_discriminator = False
-        secret = False
+    from pgdorm.model import TableInfo
 
     class _NoDiscTbl:
-        __pg_columns__: ClassVar[dict[str, object]] = {"id": _NoDiscCol()}
+        __pg_meta__: ClassVar[TableInfo] = TableInfo(
+            columns={"id": Room.room_id},
+            variants={"a": object},
+        )
         __pg_variants__: ClassVar[dict[object, type[object]]] = {"a": object}
 
     assert _cjo._find_disc_col_name(_NoDiscTbl) is None

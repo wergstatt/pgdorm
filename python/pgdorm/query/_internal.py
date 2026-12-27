@@ -1,6 +1,9 @@
 """Internal query bridge imported exclusively by `pgdorm.runtime` and `pgdorm.migrate`."""
 
 from pgdorm.query._clauses import (
+    FlatIntoTarget,
+    NestedIntoTarget,
+    TuplePostTarget,
     compile_pydantic_dict_validator,
     compile_pydantic_tuple_validator,
 )
@@ -41,8 +44,11 @@ __all__ = [
     "CopyInPayload",
     "FkAddTarget",
     "FkDdlOptions",
+    "FlatIntoTarget",
     "IndexDdlOptions",
     "KeyedFixpointPlan",
+    "NestedIntoTarget",
+    "TuplePostTarget",
     "build_keyed_fixpoint_plan",
     "compile_attach_partition",
     "compile_create_partition",

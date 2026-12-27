@@ -100,7 +100,7 @@ class ResolvedType:
     max_length: int | None = None
     array_dims: int = 0
     enum_type: type[Enum] | None = None
-    type_decorator: object = None
+    type_decorator: TypeDecorator[object, object] | None = None
     collation: str | None = None
     extension: Extension | None = None
 

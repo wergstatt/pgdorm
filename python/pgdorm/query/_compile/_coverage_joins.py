@@ -121,7 +121,7 @@ def _non_null_marker_col(target: object, ctx: NullContext) -> str | None:
     if not nn_cols:
         return None
     tbl = unwrap_table_cls(target)
-    pk_cols: tuple[str, ...] = tuple(getattr(tbl, "__pg_pk_order__", ()))
+    pk_cols = tbl.__pg_meta__.pk_order
     col_name = pk_cols[0] if pk_cols and pk_cols[0] in nn_cols else min(nn_cols)
     return f"{quote_ident(alias)}.{quote_ident(col_name)}"
 
@@ -366,9 +366,8 @@ def _emit_temporal_join_match(
         else render_knn_join(writer, spec, allow_seq_scan=True, unfiltered=True)
     )
     del is_asof
-    tbl = unwrap_table_cls(target)
-    pk_cols: tuple[str, ...] = tuple(getattr(tbl, "__pg_pk_order__", ()))
-    col = pk_cols[0] if pk_cols else next(iter(getattr(tbl, "__pg_columns__", {"ctid": None})))
+    meta = unwrap_table_cls(target).__pg_meta__
+    col = meta.pk_order[0] if meta.pk_order else next(iter(meta.columns or {"ctid": None}))
     marker = f"{quote_ident(alias)}.{quote_ident(col)}"
     did = state.next_decision_id()
     frag = f"{label} {alias}"

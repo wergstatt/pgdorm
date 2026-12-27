@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 
-from pgdorm.model import AliasedExpr, ColBase, ColNode, Table, TypeTable
+from pgdorm.model import AliasedExpr, ColBase, ColNode, Table, TableInfo, TypeTable
 from pgdorm.query._ast import (
     Returning,
     Select,
@@ -12,7 +12,7 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import NestedIntoPlan
+from pgdorm.query._clauses import FlatIntoTarget, NestedIntoPlan
 from pgdorm.query._compile._ddl_validate import quote_ident
 
 _PG_MAX_JSON_PAIRS = 50
@@ -45,7 +45,7 @@ def build_json_object_sql(pairs: Sequence[tuple[str, str]]) -> str:
 
 def redact_col_expr(ref_sql: str, col: ColBase | None, *, include_secrets: bool) -> str:
     """Emit SQL redaction `CASE` for `secret=True` columns unless `include_secrets=True`."""
-    if not include_secrets and col is not None and getattr(col, "secret", False):
+    if not include_secrets and col is not None and col.secret:
         return f"CASE WHEN {ref_sql} IS NOT NULL THEN {_REDACTED_SQL_LIT} ELSE NULL END"
     return ref_sql
 
@@ -74,14 +74,16 @@ def table_has_secrets_or_sti(tbl: type[object], *, include_secrets: bool) -> boo
         return True
     if include_secrets:
         return False
-    pg_cols: Mapping[str, object] = getattr(tbl, "__pg_columns__", {})
-    return any(getattr(col, "secret", False) for col in pg_cols.values())
+    meta = TableInfo.try_of(tbl)
+    return meta is not None and any(col.secret for col in meta.columns.values())
 
 
 def _find_disc_col_name(tbl: type[object]) -> str | None:
-    pg_cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
-    for cname, col in pg_cols.items():
-        if getattr(col, "is_discriminator", False):
+    meta = TableInfo.try_of(tbl)
+    if meta is None:
+        return None
+    for cname, col in meta.columns.items():
+        if col.is_discriminator:
             return cname
     return None
 
@@ -92,7 +94,8 @@ def _render_concrete_table_obj(
     *,
     include_secrets: bool,
 ) -> str:
-    pg_cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
+    meta = TableInfo.try_of(tbl)
+    pg_cols = meta.columns if meta is not None else {}
     pairs = [
         (
             cname,
@@ -114,7 +117,7 @@ def render_table_json_obj(
 ) -> str:
     """Render a `Table`, STI variant `CASE`, or `TypeTable` PK as a SQL JSON expression."""
     if isinstance(tbl, type) and issubclass(tbl, TypeTable):
-        pk_cols: tuple[str, ...] = getattr(tbl, "__pg_pk_order__", ())
+        pk_cols = tbl.__pg_meta__.pk_order
         pk_name = pk_cols[0] if pk_cols and pk_cols[0] in col_ref_map else next(iter(col_ref_map))
         return col_ref_map[pk_name]
     variants = _own_sti_variants(tbl)
@@ -143,7 +146,7 @@ def render_include_item_json(
     col_ref_map = {cn: f"{t_alias_q}.{quote_ident(cn)}" for cn in col_names}
     if isinstance(elem_cls, type) and issubclass(elem_cls, (Table, TypeTable)):
         return render_table_json_obj(elem_cls, col_ref_map, include_secrets=include_secrets)
-    pg_cols: Mapping[str, ColBase] = getattr(target_tbl, "__pg_columns__", {})
+    pg_cols = target_tbl.__pg_meta__.columns
     key_map = model_json_key_map(elem_cls)
     pairs = [
         (
@@ -219,9 +222,8 @@ def render_nested_plan_json(
 def _extract_flat_into_cls(into_target: object) -> type[object] | None:
     if into_target is None:
         return None
-    plan = getattr(into_target, "__pg_into_plan__", None)
-    if isinstance(plan, tuple) and plan and isinstance(plan[0], type):
-        return plan[0]
+    if isinstance(into_target, FlatIntoTarget):
+        return into_target.__pg_into_plan__[0]
     return into_target if isinstance(into_target, type) else None
 
 
@@ -232,7 +234,7 @@ def _select_source_table_map(sel: Select[object]) -> dict[str, type[Table | Type
         if src is not None and is_concrete_table(src):
             tbl = unwrap_table_cls(src)
             out[source_alias_name(src)] = tbl
-            out[str(getattr(tbl, "__pg_table__", ""))] = tbl
+            out[tbl.__pg_meta__.table] = tbl
     return out
 
 
@@ -245,9 +247,8 @@ def _resolve_proj_col(
         col_obj: ColBase | None = None
         if isinstance(item.node, ColNode) and item.node.table is not None:
             tbl = src_tables.get(item.node.table)
-            raw_col = getattr(tbl, "__pg_columns__", {}).get(item.node.name) if tbl else None
-            if isinstance(raw_col, ColBase):
-                col_obj = raw_col
+            if tbl is not None:
+                col_obj = tbl.__pg_meta__.columns.get(item.node.name)
         return item.name, col_obj
     if isinstance(item, ColBase):
         return item.name, item
@@ -265,7 +266,7 @@ def _explicit_cols_flat_override(
     pairs: list[tuple[str, str]] = []
     for idx, item in enumerate(items):
         sql_name, col_obj = _resolve_proj_col(item, idx, src_tables)
-        if not include_secrets and col_obj is not None and getattr(col_obj, "secret", False):
+        if not include_secrets and col_obj is not None and col_obj.secret:
             needs_custom = True
         out_key = key_map.get(sql_name, sql_name)
         ref = f"_pgdorm_j.{quote_ident(sql_name)}"
@@ -277,7 +278,7 @@ def _returning_flat_override(ret: Returning[object], *, include_secrets: bool) -
     if len(ret.returning_items) == 1 and is_concrete_table(ret.returning_items[0]):
         tbl = unwrap_table_cls(ret.returning_items[0])
         if table_has_secrets_or_sti(tbl, include_secrets=include_secrets):
-            cols = getattr(tbl, "__pg_columns__", {})
+            cols = tbl.__pg_meta__.columns
             ref_map = {c: f"_pgdorm_j.{quote_ident(c)}" for c in cols}
             return render_table_json_obj(tbl, ref_map, include_secrets=include_secrets)
     return None
@@ -303,7 +304,7 @@ def flat_obj_override(stmt_ast: object, *, include_secrets: bool) -> str | None:
     if stmt_ast.source is not None and is_concrete_table(stmt_ast.source):
         tbl = unwrap_table_cls(stmt_ast.source)
         if table_has_secrets_or_sti(tbl, include_secrets=include_secrets):
-            cols = getattr(tbl, "__pg_columns__", {})
+            cols = tbl.__pg_meta__.columns
             ref_map = {c: f"_pgdorm_j.{quote_ident(c)}" for c in cols}
             return render_table_json_obj(tbl, ref_map, include_secrets=include_secrets)
     return None

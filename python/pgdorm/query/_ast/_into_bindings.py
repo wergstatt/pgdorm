@@ -8,11 +8,15 @@ from pgdorm.enums import JoinKind, LateralJoinKind
 from pgdorm.model import (
     AliasedExpr,
     ColBase,
+    ColNode,
     ExprBase,
+    ExprNode,
     FuncNode,
+    LitNode,
     NamedExpr,
     QueryBuildError,
     Table,
+    TableInfo,
     TableMeta,
     TypeTable,
     TypeTableMeta,
@@ -34,6 +38,7 @@ from pgdorm.query._clauses import (
     NestedIncludeSlot,
     NestedIntoPlan,
     NestedScalarSlot,
+    child_expr_nodes,
     extract_row_model_fields,
     is_optional_annotation,
     is_row_model_cls,
@@ -71,7 +76,7 @@ def is_nested_model_ann(ann: object) -> bool:
 
 
 def table_col_map(tbl: type[Table | TypeTable]) -> Mapping[str, ColBase]:
-    return getattr(tbl, "__pg_columns__", {})
+    return tbl.__pg_meta__.columns
 
 
 def is_scalar_col_field(
@@ -87,7 +92,7 @@ def is_scalar_col_field(
     if len(candidates) != 1:
         return False
     col = table_col_map(candidates[0].table_cls)[fname]
-    return isinstance(inner, TypeTableMeta) or bool(getattr(col, "is_jsonb", False))
+    return isinstance(inner, TypeTableMeta) or col.is_jsonb
 
 
 def is_pure_container_dto(cls: type[object]) -> bool:
@@ -192,14 +197,18 @@ def compute_source_bindings(
     return updated, outer_aliases
 
 
+def _col_owner_alias(col: ColBase) -> str | None:
+    if col.table_alias is not None:
+        return col.table_alias
+    meta = TableInfo.try_of(col.owner)
+    return meta.table if meta is not None else None
+
+
 def _expr_is_guaranteed_non_null(expr: object, outer_aliases: set[str]) -> bool:
     if isinstance(expr, AliasedExpr):
         return _node_guaranteed_non_null(expr.node, outer_aliases)
     if isinstance(expr, ColBase):
-        owner_alias = getattr(expr, "table_alias", None) or getattr(
-            getattr(expr, "owner", None), "__pg_table__", None
-        )
-        return owner_alias not in outer_aliases and not getattr(expr, "nullable", True)
+        return _col_owner_alias(expr) not in outer_aliases and not expr.nullable
     if isinstance(expr, ExprBase) and isinstance(expr.node, FuncNode):
         fn = expr.node.name.lower()
         if fn == "count":
@@ -209,13 +218,11 @@ def _expr_is_guaranteed_non_null(expr: object, outer_aliases: set[str]) -> bool:
     return False
 
 
-def _node_guaranteed_non_null(node: object, outer_aliases: set[str]) -> bool:
-    cls_name = type(node).__name__
-    if cls_name == "LitNode":
-        return not getattr(node, "is_null_lit", False) and getattr(node, "value", None) is not None
-    if cls_name == "ColNode":
-        tbl = getattr(node, "table", None)
-        return tbl is not None and tbl not in outer_aliases
+def _node_guaranteed_non_null(node: ExprNode, outer_aliases: set[str]) -> bool:
+    if isinstance(node, LitNode):
+        return not node.is_null_lit and node.value is not None
+    if isinstance(node, ColNode):
+        return node.table is not None and node.table not in outer_aliases
     if isinstance(node, FuncNode):
         fn = node.name.lower()
         if fn == "count":
@@ -231,33 +238,22 @@ def _expr_references_outer(expr: object, outer_aliases: set[str]) -> bool:
     if isinstance(expr, AliasedExpr):
         return _node_references_outer(expr.node, outer_aliases)
     if isinstance(expr, ColBase):
-        owner_alias = getattr(expr, "table_alias", None) or getattr(
-            getattr(expr, "owner", None), "__pg_table__", None
-        )
-        return owner_alias in outer_aliases
+        return _col_owner_alias(expr) in outer_aliases
     if isinstance(expr, ExprBase):
         return _node_references_outer(expr.node, outer_aliases)
     return False
 
 
-def _node_references_outer(node: object, outer_aliases: set[str]) -> bool:
-    if type(node).__name__ == "ColNode":
-        return getattr(node, "table", None) in outer_aliases
-    for attr in ("left", "right", "expr", "operand", "agg", "predicate"):
-        sub = getattr(node, attr, None)
-        if sub is not None and _node_references_outer(sub, outer_aliases):
-            return True
-    for seq_attr in ("args", "items"):
-        for item in getattr(node, seq_attr, ()):
-            if _node_references_outer(item, outer_aliases):
-                return True
-    return False
+def _node_references_outer(node: ExprNode, outer_aliases: set[str]) -> bool:
+    if isinstance(node, ColNode):
+        return node.table in outer_aliases
+    return any(_node_references_outer(child, outer_aliases) for child in child_expr_nodes(node))
 
 
 def _projected_name(item: object) -> str | None:
     if isinstance(item, (ColBase, AliasedExpr, NamedExpr)):
         return item.name
-    return getattr(item, "name", None)
+    return None
 
 
 def resolve_explicit_columns_into(

@@ -1,5 +1,7 @@
 """`UPDATE`, `DELETE`, `INSERT`, and `ON CONFLICT` SQL coverage probe emitters."""
 
+from collections.abc import Mapping
+
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import (
     BoolCombineNode,
@@ -159,7 +161,7 @@ def _values_source_cte_sql(
     table: type[Table],
     rows: list[dict[str, object]],
     col_names: tuple[str, ...],
-    cols_map: dict[str, ColBase],
+    cols_map: Mapping[str, ColBase],
     writer: SqlWriter,
 ) -> str:
     row_tuples: list[str] = []
@@ -185,7 +187,7 @@ def _insert_source_cte_sql(
     writer: SqlWriter,
     render_subq: SubqRenderer,
 ) -> tuple[str, tuple[str, ...]]:
-    cols_map: dict[str, ColBase] = getattr(stmt.table, "__pg_columns__", {})
+    cols_map = stmt.table.__pg_meta__.columns
     if isinstance(stmt, InsertFromSelect) and stmt.from_select_query is not None:
         sub_sql = render_subq(writer, stmt.from_select_query, False)
         col_names = stmt.from_select_cols
@@ -234,15 +236,12 @@ def _insert_source_cte_sql(
 
 
 def _has_nulls_not_distinct(table: type[Table], target: tuple[str, ...]) -> bool:
-    for uq in getattr(table, "__pg_resolved_uniques__", ()):
-        if tuple(getattr(uq, "columns", ())) == target and getattr(uq, "nulls_not_distinct", False):
+    meta = table.__pg_meta__
+    for uq in meta.resolved_uniques:
+        if uq.columns == target and uq.nulls_not_distinct:
             return True
-    for ix in getattr(table, "__pg_resolved_indexes__", ()):
-        if (
-            getattr(ix, "unique", False)
-            and tuple(getattr(ix, "columns", ())) == target
-            and getattr(ix, "nulls_not_distinct", False)
-        ):
+    for ix in meta.resolved_indexes:
+        if ix.unique and ix.columns == target and ix.nulls_not_distinct:
             return True
     return False
 
@@ -252,16 +251,17 @@ def _target_conflict_cols(
 ) -> list[tuple[tuple[str, ...], bool]]:
     if explicit_targets:
         return [(explicit_targets, _has_nulls_not_distinct(table, explicit_targets))]
+    meta = table.__pg_meta__
     sets: list[tuple[tuple[str, ...], bool]] = []
-    pk: tuple[str, ...] = tuple(getattr(table, "__pg_pk_order__", ()))
+    pk = meta.pk_order
     if pk:
         sets.append((pk, False))
-    for name, col in getattr(table, "__pg_columns__", {}).items():
-        if getattr(col, "unique", False) and (name,) != pk:
+    for name, col in meta.columns.items():
+        if col.unique and (name,) != pk:
             sets.append(((name,), False))
-    for uq in getattr(table, "__pg_resolved_uniques__", ()):
-        if ucols := tuple(getattr(uq, "columns", ())):
-            sets.append((ucols, bool(getattr(uq, "nulls_not_distinct", False))))
+    for uq in meta.resolved_uniques:
+        if uq.columns:
+            sets.append((uq.columns, uq.nulls_not_distinct))
     return sets
 
 
@@ -305,8 +305,8 @@ def _catalog_nnd_expr(t_ref: str, cset: tuple[str, ...]) -> str:
 
 
 def _has_nullable_col(table: type[Table], cset: tuple[str, ...]) -> bool:
-    cols_map = getattr(table, "__pg_columns__", {})
-    return any(getattr(cols_map.get(c), "nullable", True) for c in cset)
+    cols_map = table.__pg_meta__.columns
+    return any((col := cols_map.get(c)) is None or col.nullable for c in cset)
 
 
 def _build_conflict_checks(

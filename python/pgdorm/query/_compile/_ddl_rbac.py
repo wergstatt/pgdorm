@@ -72,20 +72,6 @@ def sql_create_policy(
     return " ".join(parts)
 
 
-def sql_create_policy_from_spec(spec: object) -> str:
-    """Emit `CREATE POLICY` from a policy spec object (`schema`, `table`, `name`, ...)."""
-    return sql_create_policy(
-        getattr(spec, "schema", None),
-        str(getattr(spec, "table", "")),
-        str(getattr(spec, "name", "")),
-        cmd=str(getattr(spec, "cmd", "ALL")),
-        roles=getattr(spec, "roles", ()),
-        using_sql=getattr(spec, "using_sql", None),
-        with_check_sql=getattr(spec, "with_check_sql", None),
-        permissive=bool(getattr(spec, "permissive", True)),
-    )
-
-
 def sql_drop_policy(
     schema: str | None,
     table: str,

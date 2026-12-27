@@ -7,8 +7,6 @@ from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.migrate._catalog._canon_rows import (
     CanonRows,
-    TempColSpec,
-    TempTableSpec,
     apply_canon_to_table,
     build_temp_canon_selects,
     build_temp_index_ddl,
@@ -20,6 +18,7 @@ from pgdorm.migrate._catalog._canon_rows import (
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot, PolicySnapshot
 from pgdorm.migrate._catalog._snap_schema import SchemaSnapshot, TableSnapshot
 from pgdorm.migrate.enums import IndexMethod
+from pgdorm.model import ColumnIrSpec, TableIrSpec
 from pgdorm.query import CompiledQuery, Executable
 from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime import PostgresError, TxOptions
@@ -170,8 +169,10 @@ async def _retry_failed_policies(
         await _exec_temp_ddl(tx, CompiledDdl.create_schema(sch, if_not_exists=True))
     for tbl in desired.tables.values():
         sch = tbl.schema or desired.schema
-        cols = tuple(TempColSpec(name=c.name, pg_type=c.pg_type) for c in tbl.columns)
-        stub = TempTableSpec(name=tbl.name, schema=sch, columns=cols, checks=(), temp=None)
+        cols = tuple(
+            ColumnIrSpec(name=c.name, pg_type=c.pg_type, nullable=True) for c in tbl.columns
+        )
+        stub = TableIrSpec(name=tbl.name, schema=sch, columns=cols)
         await _exec_temp_ddl(tx, CompiledDdl.create_table(stub, if_not_exists=True))
     all_ok = True
     for tname, pol in failed_policies:

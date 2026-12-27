@@ -1,8 +1,8 @@
 """Canonical PG 18/19 `UPDATE`, `UPDATE MANY`, `DELETE`, `TRUNCATE`, and `RETURNING` compilers."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
-from pgdorm.model import AliasedExpr, ColBase, ExprBase, QueryBuildError, Table
+from pgdorm.model import AliasedExpr, ExprBase, QueryBuildError, Table
 from pgdorm.query._ast import (
     Cte,
     CteRef,
@@ -44,7 +44,7 @@ _validate_unnest_elem = validate_unnest_elem
 
 
 def _check_dml_source_aliases(table: type[Table], sources: Sequence[object]) -> None:
-    target_alias = str(getattr(table, "__pg_table__", table.__name__.lower()))
+    target_alias = table.__pg_meta__.table or table.__name__.lower()
     seen = {target_alias}
     for src in sources:
         alias = source_alias_name(src)
@@ -77,7 +77,7 @@ def compile_update_body(writer: SqlWriter, upd: Update[object]) -> str:
     if upd.from_sources:
         _check_dml_source_aliases(upd.table, upd.from_sources)
     tbl_sql = writer.format_table_ref(upd.table)
-    t_cols: Mapping[str, ColBase] = getattr(upd.table, "__pg_columns__", {})
+    t_cols = upd.table.__pg_meta__.columns
     prev_qual = writer.qualify_cols
     writer.qualify_cols = bool(upd.from_sources)
     try:
@@ -113,8 +113,9 @@ def compile_update_body(writer: SqlWriter, upd: Update[object]) -> str:
 def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
     """Compile constant-shape `UpdateMany` (`UPDATE ... SET ... FROM unnest(...) AS _u(...)`)."""
     tbl_sql = writer.format_table_ref(upd.table)
-    tname = str(getattr(upd.table, "__pg_table__", upd.table.__name__.lower()))
-    t_cols: Mapping[str, ColBase] = getattr(upd.table, "__pg_columns__", {})
+    upd_meta = upd.table.__pg_meta__
+    tname = upd_meta.table or upd.table.__name__.lower()
+    t_cols = upd_meta.columns
     set_parts = [f"{quote_ident(c)} = _u.{quote_ident(c)}" for c in upd.field_cols]
     stamp_col = updated_at_stamp_col(upd.table, set(upd.field_cols))
     if stamp_col is not None:
@@ -225,8 +226,8 @@ def render_returning_clause(
     stmt = ret.stmt
     has_extra_sources = bool(
         isinstance(stmt, UpdateMany)
-        or getattr(stmt, "from_sources", ())
-        or getattr(stmt, "using_sources", ())
+        or (isinstance(stmt, Update) and stmt.from_sources)
+        or (isinstance(stmt, Delete) and stmt.using_sources)
     )
     if qualify_target_as or has_extra_sources:
         writer.qualify_cols = True
@@ -250,9 +251,9 @@ def _render_returning_item(
     writer: SqlWriter, item: object, *, qualify_target_as: str | None
 ) -> list[str]:
     if is_concrete_table(item):
-        tbl = unwrap_table_cls(item)
-        cols = list(getattr(tbl, "__pg_columns__", {}).keys())
-        if getattr(tbl, "__pg_optimistic_lock__", False) and "xmin" not in cols:
+        meta = unwrap_table_cls(item).__pg_meta__
+        cols = list(meta.columns.keys())
+        if meta.optimistic_lock and "xmin" not in cols:
             cols.append("xmin")
         prefix = f"{quote_ident(qualify_target_as)}." if qualify_target_as else ""
         return [f"{prefix}{quote_ident(c)}" for c in cols]

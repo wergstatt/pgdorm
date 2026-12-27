@@ -2,7 +2,17 @@
 
 from collections.abc import Sequence
 
-from pgdorm.model import PgType
+from pgdorm.enums import OnCommit
+from pgdorm.model import (
+    ColumnIrSpec,
+    PgType,
+    ResolvedCheck,
+    ResolvedExclude,
+    ResolvedForeignKey,
+    ResolvedTemporal,
+    ResolvedUnique,
+    TableIrSpec,
+)
 from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_fk_constraint
 from pgdorm.query._compile._ddl_validate import (
     qual_ident,
@@ -11,85 +21,62 @@ from pgdorm.query._compile._ddl_validate import (
 )
 
 
-def req_str(obj: object, attr: str) -> str:
-    return str(getattr(obj, attr, ""))
-
-
-def _format_generated_clause(col: object) -> str | None:
-    gen = getattr(col, "generated", None)
-    if gen is not None:
-        expr_sql = getattr(gen, "expr_sql", None)
-        if expr_sql:
-            mode = getattr(gen, "mode", "virtual")
-            mode_s = str(getattr(mode, "value", mode)).upper()
-            return f"GENERATED ALWAYS AS ({expr_sql}) {mode_s}"
-    gen_expr = getattr(col, "generated_expr_sql", None) or getattr(col, "generated_sql", None)
-    if gen_expr:
-        gen_mode = getattr(col, "generated_mode", "virtual")
-        mode_s = str(getattr(gen_mode, "value", gen_mode)).upper()
-        return f"GENERATED ALWAYS AS ({gen_expr}) {mode_s}"
+def _format_generated_clause(col: ColumnIrSpec) -> str | None:
+    if col.generated_expr_sql:
+        mode_s = col.generated_mode.value.upper()
+        return f"GENERATED ALWAYS AS ({col.generated_expr_sql}) {mode_s}"
     return None
 
 
-def _format_col_nullability_and_unique(col: object, name: str, table_name: str) -> list[str]:
+def _format_col_nullability_and_unique(col: ColumnIrSpec, table_name: str) -> list[str]:
     parts: list[str] = []
-    if not getattr(col, "nullable", True):
-        not_null_name = getattr(col, "not_null_name", None)
+    if not col.nullable:
         parts.append(
-            f"CONSTRAINT {quote_ident(str(not_null_name))} NOT NULL"
-            if not_null_name
+            f"CONSTRAINT {quote_ident(col.not_null_name)} NOT NULL"
+            if col.not_null_name
             else "NOT NULL"
         )
-    if getattr(col, "unique", False):
-        uq_name = getattr(col, "unique_name", None) or (
-            f"uq__{table_name}__{name}" if table_name else ""
-        )
-        uq_prefix = f"CONSTRAINT {quote_ident(str(uq_name))} " if uq_name else ""
-        nnd = " NULLS NOT DISTINCT" if getattr(col, "nulls_not_distinct", False) else ""
+    if col.unique:
+        uq_name = col.unique_name or (f"uq__{table_name}__{col.name}" if table_name else "")
+        uq_prefix = f"CONSTRAINT {quote_ident(uq_name)} " if uq_name else ""
+        nnd = " NULLS NOT DISTINCT" if col.nulls_not_distinct else ""
         parts.append(f"{uq_prefix}UNIQUE{nnd}")
     return parts
 
 
-def format_column_def(col: object, *, table_name: str = "") -> str:
-    name = req_str(col, "name")
-    raw_pg = req_str(col, "pg_type")
-    pg_type = PgType.parse(raw_pg).sql if raw_pg else raw_pg
-    parts = [quote_ident(name), pg_type]
-    collation = getattr(col, "collation", None)
-    if collation:
-        parts.append(f"COLLATE {collation}")
-    if getattr(col, "identity", False):
-        id_kind = "ALWAYS" if getattr(col, "identity_always", False) else "BY DEFAULT"
+def format_column_def(col: ColumnIrSpec, *, table_name: str = "") -> str:
+    pg_type = PgType.parse(col.pg_type).sql if col.pg_type else col.pg_type
+    parts = [quote_ident(col.name), pg_type]
+    if col.collation:
+        parts.append(f"COLLATE {col.collation}")
+    if col.identity:
+        id_kind = "ALWAYS" if col.identity_always else "BY DEFAULT"
         parts.append(f"GENERATED {id_kind} AS IDENTITY")
     gen_clause = _format_generated_clause(col)
     if gen_clause:
         parts.append(gen_clause)
-    parts.extend(_format_col_nullability_and_unique(col, name, table_name))
-    default_sql = getattr(col, "default_sql", None)
-    if default_sql is not None:
-        parts.append(f"DEFAULT {default_sql}")
+    parts.extend(_format_col_nullability_and_unique(col, table_name))
+    if col.default_sql is not None:
+        parts.append(f"DEFAULT {col.default_sql}")
     return " ".join(parts)
 
 
-def format_table_constraints(spec: object) -> list[str]:
+def format_table_constraints(spec: TableIrSpec) -> list[str]:
     constraints: list[str] = []
-    table_name = req_str(spec, "name")
-    pk_cols: Sequence[str] = getattr(spec, "pk_order", ()) or getattr(spec, "pk_columns", ())
-    pk_name = getattr(spec, "pk_name", None) or (f"pk__{table_name}" if table_name else None)
-    pk_period = bool(getattr(spec, "pk_without_overlaps", False))
-    if pk_cols:
-        cols_s = _format_period_cols(pk_cols, without_overlaps=pk_period)
-        prefix = f"CONSTRAINT {quote_ident(str(pk_name))} " if pk_name else ""
+    pk_name = spec.pk_name or (f"pk__{spec.name}" if spec.name else None)
+    if spec.pk_order:
+        cols_s = _format_period_cols(spec.pk_order, without_overlaps=spec.pk_without_overlaps)
+        prefix = f"CONSTRAINT {quote_ident(pk_name)} " if pk_name else ""
         constraints.append(f"{prefix}PRIMARY KEY ({cols_s})")
-    for uq in getattr(spec, "unique_constraints", ()) or getattr(spec, "uniques", ()):
+    for uq in spec.unique_constraints:
         constraints.append(_format_unique_constraint(uq))
-    for temp in getattr(spec, "temporal_constraints", ()) or getattr(spec, "temporals", ()):
+    for temp in spec.temporal_constraints:
         constraints.append(_format_temporal_constraint(temp))
-    for ex in getattr(spec, "excludes", ()):
+    for ex in spec.excludes:
         constraints.append(_format_exclude_constraint(ex))
-    for fk in getattr(spec, "foreign_keys", ()) or getattr(spec, "fks", ()):
+    for fk in spec.foreign_keys:
         constraints.append(_format_fk_from_spec(fk))
-    for ck in getattr(spec, "checks", ()):
+    for ck in spec.checks:
         constraints.append(_format_check_constraint(ck))
     return constraints
 
@@ -102,86 +89,72 @@ def _format_period_cols(cols: Sequence[str], *, without_overlaps: bool) -> str:
     return ", ".join(head)
 
 
-def _format_unique_constraint(uq: object) -> str:
-    name = getattr(uq, "name", None)
-    cols: Sequence[str] = getattr(uq, "columns", ())
-    nnd = bool(getattr(uq, "nulls_not_distinct", False))
-    wo = bool(getattr(uq, "without_overlaps", False))
-    prefix = f"CONSTRAINT {quote_ident(str(name))} " if name else ""
-    nulls_clause = "NULLS NOT DISTINCT " if nnd else ""
-    cols_s = _format_period_cols(cols, without_overlaps=wo)
+def _format_unique_constraint(uq: ResolvedUnique) -> str:
+    prefix = f"CONSTRAINT {quote_ident(uq.name)} " if uq.name else ""
+    nulls_clause = "NULLS NOT DISTINCT " if uq.nulls_not_distinct else ""
+    cols_s = _format_period_cols(uq.columns, without_overlaps=uq.without_overlaps)
     return f"{prefix}UNIQUE {nulls_clause}({cols_s})"
 
 
-def _format_temporal_constraint(temp: object) -> str:
-    name = getattr(temp, "name", None)
-    kind = str(getattr(temp, "kind", "unique")).lower()
-    if kind == "fk":
+def _format_temporal_constraint(temp: ResolvedTemporal) -> str:
+    if temp.kind.lower() == "fk":
         return _format_fk_from_spec(temp, force_period=True)
-    base_cols: tuple[str, ...] = tuple(getattr(temp, "columns", ()))
-    range_col = getattr(temp, "range_column", None)
-    cols = (*base_cols, str(range_col)) if range_col else base_cols
-    prefix = f"CONSTRAINT {quote_ident(str(name))} " if name else ""
-    kw = "PRIMARY KEY" if getattr(temp, "is_primary_key", False) else "UNIQUE"
+    cols = (*temp.columns, temp.range_column) if temp.range_column else temp.columns
+    prefix = f"CONSTRAINT {quote_ident(temp.name)} " if temp.name else ""
+    kw = "PRIMARY KEY" if temp.is_primary_key else "UNIQUE"
     return f"{prefix}{kw} ({_format_period_cols(cols, without_overlaps=True)})"
 
 
-def _format_exclude_constraint(ex: object) -> str:
-    name = getattr(ex, "name", None)
-    using = str(getattr(ex, "using", "gist")).lower()
-    elements: Sequence[tuple[str, str]] = getattr(ex, "elements", ())
-    elems_s = ", ".join(f"{col} WITH {op}" for col, op in elements)
-    where_sql = getattr(ex, "where_sql", None)
-    prefix = f"CONSTRAINT {quote_ident(str(name))} " if name else ""
-    tail = f" WHERE ({where_sql})" if where_sql else ""
+def _format_exclude_constraint(ex: ResolvedExclude) -> str:
+    using = str(ex.using).lower()
+    elems_s = ", ".join(f"{col} WITH {op}" for col, op in ex.elements)
+    prefix = f"CONSTRAINT {quote_ident(ex.name)} " if ex.name else ""
+    tail = f" WHERE ({ex.where_sql})" if ex.where_sql else ""
     return f"{prefix}EXCLUDE USING {using} ({elems_s}){tail}"
 
 
-def _format_fk_from_spec(fk: object, *, force_period: bool = False) -> str:
+def _format_fk_from_spec(
+    fk: ResolvedForeignKey | ResolvedTemporal, *, force_period: bool = False
+) -> str:
+    is_period = force_period or (isinstance(fk, ResolvedForeignKey) and fk.period)
     opts = FkDdlOptions(
-        on_delete=getattr(fk, "on_delete", None),
-        on_delete_columns=tuple(getattr(fk, "on_delete_columns", ())),
-        deferrable=bool(getattr(fk, "deferrable", False)),
-        initially_deferred=bool(getattr(fk, "initially_deferred", False)),
-        enforced=bool(getattr(fk, "enforced", True)),
-        period=force_period or bool(getattr(fk, "period", False)),
+        on_delete=fk.on_delete,
+        on_delete_columns=fk.on_delete_columns,
+        deferrable=fk.deferrable,
+        initially_deferred=fk.initially_deferred,
+        enforced=fk.enforced,
+        period=is_period,
     )
     return sql_fk_constraint(
-        req_str(fk, "name"),
-        tuple(getattr(fk, "columns", ())),
-        getattr(fk, "ref_schema", None),
-        req_str(fk, "ref_table"),
-        tuple(getattr(fk, "ref_columns", ())),
+        fk.name or "",
+        fk.columns,
+        fk.ref_schema,
+        fk.ref_table,
+        fk.ref_columns,
         options=opts,
     )
 
 
-def _format_check_constraint(ck: object) -> str:
-    name = getattr(ck, "name", None)
-    expr_sql = req_str(ck, "expr_sql")
-    enforced = bool(getattr(ck, "enforced", True))
-    not_valid = bool(getattr(ck, "not_valid", False))
-    prefix = f"CONSTRAINT {quote_ident(str(name))} " if name else ""
+def _format_check_constraint(ck: ResolvedCheck) -> str:
+    prefix = f"CONSTRAINT {quote_ident(ck.name)} " if ck.name else ""
     tail = ""
-    if not enforced:
+    if not ck.enforced:
         tail += " NOT ENFORCED"
-    if not_valid:
+    if ck.not_valid:
         tail += " NOT VALID"
-    return f"{prefix}CHECK ({expr_sql}){tail}"
+    return f"{prefix}CHECK ({ck.expr_sql}){tail}"
 
 
-def build_create_table_sql(spec: object, *, if_not_exists: bool = True) -> str:
-    temp_mode = getattr(spec, "temp", None)
-    unlogged = bool(getattr(spec, "unlogged", False))
-    schema = None if temp_mode else getattr(spec, "schema", None)
-    name = req_str(spec, "name")
+def build_create_table_sql(spec: TableIrSpec, *, if_not_exists: bool = True) -> str:
+    temp_mode = spec.temp_mode
+    schema = None if temp_mode is not None else spec.schema
     ine = "IF NOT EXISTS " if if_not_exists else ""
     prefix = (
         "CREATE TEMP TABLE "
-        if temp_mode
-        else ("CREATE UNLOGGED TABLE " if unlogged else "CREATE TABLE ")
+        if temp_mode is not None
+        else ("CREATE UNLOGGED TABLE " if spec.unlogged else "CREATE TABLE ")
     )
-    col_lines = [f"  {format_column_def(c, table_name=name)}" for c in getattr(spec, "columns", ())]
+    col_lines = [f"  {format_column_def(c, table_name=spec.name)}" for c in spec.columns]
     constraint_lines = [f"  {c}" for c in format_table_constraints(spec)]
     body_blocks: list[str] = []
     if col_lines and constraint_lines:
@@ -192,14 +165,53 @@ def build_create_table_sql(spec: object, *, if_not_exists: bool = True) -> str:
         body_blocks.append(",\n".join(constraint_lines))
     body = "\n".join(body_blocks)
     tail_parts: list[str] = []
-    part = getattr(spec, "partition_by", None)
-    if part is not None:
-        raw_strat = getattr(part, "strategy", "")
-        strategy = validate_partition_strategy(str(getattr(raw_strat, "value", raw_strat)))
-        p_cols = ", ".join(quote_ident(str(c)) for c in getattr(part, "columns", ()))
+    if spec.partition_by is not None:
+        strategy = validate_partition_strategy(spec.partition_by.strategy.value)
+        p_cols = ", ".join(quote_ident(c) for c in spec.partition_by.columns)
         tail_parts.append(f"PARTITION BY {strategy} ({p_cols})")
-    if temp_mode:
-        mode_s = str(getattr(temp_mode, "value", temp_mode)).lower()
-        tail_parts.append("ON COMMIT DROP" if mode_s == "drop" else "ON COMMIT DELETE ROWS")
+    if temp_mode is not None:
+        tail_parts.append(
+            "ON COMMIT DROP" if temp_mode is OnCommit.DROP else "ON COMMIT DELETE ROWS"
+        )
     tail = (" " + " ".join(tail_parts)) if tail_parts else ""
-    return f"{prefix}{ine}{qual_ident(schema, name)} (\n{body}\n){tail}"
+    return f"{prefix}{ine}{qual_ident(schema, spec.name)} (\n{body}\n){tail}"
+
+
+def build_table_ir_extra_sqls(spec: TableIrSpec, schema: str | None) -> list[str]:
+    """Emit post-index table/column comment, RLS, policy, and append-only trigger SQL strings."""
+    from pgdorm.query._compile._ddl_alter import sql_comment  # noqa: PLC0415
+    from pgdorm.query._compile._ddl_rbac import (  # noqa: PLC0415
+        sql_append_only_function,
+        sql_append_only_trigger,
+        sql_create_policy,
+        sql_enable_rls,
+    )
+
+    sqls: list[str] = []
+    if spec.comment is not None:
+        sqls.append(sql_comment("TABLE", qual_ident(schema, spec.name), spec.comment))
+    for col in spec.columns:
+        if col.comment is not None:
+            target = f"{qual_ident(schema, spec.name)}.{quote_ident(col.name)}"
+            sqls.append(sql_comment("COLUMN", target, col.comment))
+    if spec.rls_enabled:
+        sqls.append(sql_enable_rls(schema, spec.name, force=False))
+    if spec.rls_forced:
+        sqls.append(sql_enable_rls(schema, spec.name, force=True))
+    for pol in spec.policies:
+        sqls.append(
+            sql_create_policy(
+                schema,
+                spec.name,
+                pol.name,
+                cmd=str(pol.cmd),
+                roles=pol.roles,
+                using_sql=pol.using_sql,
+                with_check_sql=pol.with_check_sql,
+                permissive=pol.permissive,
+            )
+        )
+    if spec.append_only and schema:
+        sqls.append(sql_append_only_function(schema))
+        sqls.append(sql_append_only_trigger(schema, spec.name))
+    return sqls

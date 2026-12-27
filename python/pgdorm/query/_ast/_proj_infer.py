@@ -1,6 +1,7 @@
 """Projection column & PostgreSQL type inference helpers for CTEs, SetOps, and `.into(...)`."""
 
 from collections.abc import Sequence
+from typing import Protocol, runtime_checkable
 
 from pgdorm.model import AliasedExpr, ColBase, ExprBase, NamedExpr, QueryBuildError
 from pgdorm.query._ast._sources import (
@@ -44,14 +45,20 @@ def clean_explicit_cte_names(explicit_names: Sequence[str]) -> list[str]:
     return cleaned
 
 
+@runtime_checkable
+class _HasPgTypeNode(Protocol):
+    @property
+    def pg_type(self) -> str | None: ...
+
+
 def source_projected_pairs(src: object) -> list[tuple[str | None, str]]:
     """Return `(col_name, pg_type)` pairs for an implicit `FROM <src>` projection."""
     if is_concrete_table(src):
-        tbl = unwrap_table_cls(src)
+        meta = unwrap_table_cls(src).__pg_meta__
         pairs: list[tuple[str | None, str]] = [
-            (cname, col.pg_type) for cname, col in getattr(tbl, "__pg_columns__", {}).items()
+            (cname, col.pg_type) for cname, col in meta.columns.items()
         ]
-        if getattr(tbl, "__pg_optimistic_lock__", False) and not any(c == "xmin" for c, _ in pairs):
+        if meta.optimistic_lock and not any(c == "xmin" for c, _ in pairs):
             pairs.append(("xmin", "xid"))
         return pairs
     if isinstance(src, UnnestSource):
@@ -71,11 +78,9 @@ def returning_projected_pairs(items: Sequence[object]) -> list[tuple[str | None,
     out: list[tuple[str | None, str]] = []
     for item in items:
         if is_concrete_table(item):
-            tbl = unwrap_table_cls(item)
-            out.extend((c, col.pg_type) for c, col in getattr(tbl, "__pg_columns__", {}).items())
-            if getattr(tbl, "__pg_optimistic_lock__", False) and not any(
-                c == "xmin" for c, _ in out
-            ):
+            meta = unwrap_table_cls(item).__pg_meta__
+            out.extend((c, col.pg_type) for c, col in meta.columns.items())
+            if meta.optimistic_lock and not any(c == "xmin" for c, _ in out):
                 out.append(("xmin", "xid"))
         else:
             out.append(item_name_and_type(item))
@@ -83,10 +88,14 @@ def returning_projected_pairs(items: Sequence[object]) -> list[tuple[str | None,
 
 
 def _expr_pg_type_or_text(item: AliasedExpr[object] | ExprBase) -> str:
-    node_pg = getattr(item.node, "pg_type", None)
-    if isinstance(node_pg, str) and node_pg.startswith("custom:"):
-        return node_pg
-    return getattr(item, "_pg_type", None) or "text"
+    node = item.node
+    if (
+        isinstance(node, _HasPgTypeNode)
+        and isinstance(node.pg_type, str)
+        and node.pg_type.startswith("custom:")
+    ):
+        return node.pg_type
+    return item._pg_type or "text"
 
 
 def item_name_and_type(item: object) -> tuple[str | None, str]:
@@ -96,7 +105,7 @@ def item_name_and_type(item: object) -> tuple[str | None, str]:
     if isinstance(item, AliasedExpr):
         return (item.name, _expr_pg_type_or_text(item))
     if isinstance(item, NamedExpr):
-        return (item.name, getattr(item, "_pg_type", None) or "text")
+        return (item.name, item._pg_type or "text")
     if isinstance(item, (OldRef, NewRef, MergeActionRef)):
         return (item.name, item._pg_type)
     if isinstance(item, ExprBase):

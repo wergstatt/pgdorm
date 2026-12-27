@@ -12,6 +12,7 @@ from pgdorm.model import (
     CastNode,
     CollateNode,
     CompareNode,
+    Create,
     CurrvalNode,
     ExistsNode,
     ExprBase,
@@ -25,6 +26,7 @@ from pgdorm.model import (
     IsDistinctNode,
     IsNullNode,
     LikeNode,
+    OrderSpec,
     SubqueryNode,
     TupleNode,
     UnaryOpNode,
@@ -50,6 +52,7 @@ from pgdorm.query._ast import (
     WriteCte,
     WriteWithQuery,
 )
+from pgdorm.query._clauses import GroupByItem
 
 _EXTRA_SRF_NAMES: frozenset[str] = frozenset(
     {
@@ -157,12 +160,15 @@ def _expr_children(node: ExprNode) -> Sequence[ExprNode]:
         out = [
             node.expr,
             *node.partition_by,
-            *(_as_node(getattr(o, "expr", None)) for o in node.order_by),
+            *(_as_node(o.expr if isinstance(o, OrderSpec) else None) for o in node.order_by),
         ]
         res = [n for n in out if n is not None]
     elif isinstance(node, FuncNode):
         extra = (*node.order_by, *node.within_group)
-        out = [*node.args, *(_as_node(getattr(o, "expr", None)) for o in extra)]
+        out = [
+            *node.args,
+            *(_as_node(o.expr if isinstance(o, OrderSpec) else None) for o in extra),
+        ]
         res = [n for n in out if n is not None]
     elif isinstance(node, InSubqueryNode):
         res = (node.left,)
@@ -279,9 +285,8 @@ def _check_select(
         if (r := _check_expr_seq(group, safe_functions, seen_ctes)) is not None:
             return r
     for gb in stmt.group_by_items:
-        if (
-            r := _check_expr_seq(getattr(gb, "exprs", (gb,)), safe_functions, seen_ctes)
-        ) is not None:
+        gb_exprs = gb.exprs if isinstance(gb, GroupByItem) else (gb,)
+        if (r := _check_expr_seq(gb_exprs, safe_functions, seen_ctes)) is not None:
             return r
     return None
 
@@ -309,9 +314,8 @@ def _check_merge(
 def _row_field_values(row: object, col_names: tuple[str, ...]) -> Sequence[object]:
     if isinstance(row, Mapping):
         return tuple(row.values())
-    raw = getattr(row, "_values", None)
-    if isinstance(raw, Mapping):
-        return tuple(raw.values())
+    if isinstance(row, Create):
+        return tuple(row._values.values())
     return tuple(getattr(row, cname, None) for cname in col_names)
 
 
@@ -331,7 +335,7 @@ def _check_insert_rows(
         if isinstance(stmt, InsertMany)
         else ((stmt.row_value,) if stmt.row_value is not None else ())
     )
-    col_names = tuple(getattr(stmt.table, "__pg_columns__", ()))
+    col_names = tuple(stmt.table.__pg_meta__.columns)
     for row in rows:
         if (
             r := _check_expr_seq(_row_field_values(row, col_names), safe_functions, seen_ctes)

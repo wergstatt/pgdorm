@@ -8,6 +8,7 @@ from pgdorm.model import (
     ColNode,
     NamedExpr,
     QueryBuildError,
+    TableInfo,
     TableMeta,
     TypeTableMeta,
 )
@@ -56,9 +57,9 @@ def _match_binding_for_field(
     if is_table_field:
         return _match_table_field_binding(field_name, child_cls, bindings)
     for b in bindings:
-        if b.alias == field_name and b.alias != getattr(b.table_cls, "__pg_table__", ""):
+        if b.alias == field_name and b.alias != b.table_cls.__pg_meta__.table:
             return b
-    by_tname = [b for b in bindings if getattr(b.table_cls, "__pg_table__", "") == field_name]
+    by_tname = [b for b in bindings if b.table_cls.__pg_meta__.table == field_name]
     if len(by_tname) == 1:
         return by_tname[0]
     if len(by_tname) > 1:
@@ -149,8 +150,8 @@ def _match_include(
 
 
 def _bind_table_col(binding: SourceBinding, cname: str, col: ColBase) -> object:
-    raw_col: object = getattr(binding.source, cname, None)
-    if raw_col is not None:
+    meta = TableInfo.try_of(binding.source)
+    if meta is not None and (raw_col := meta.columns.get(cname)) is not None:
         return raw_col
     node = ColNode(table=binding.alias, name=cname, pg_type=col.pg_type)
     return NamedExpr(node, name=cname, pg_type=col.pg_type)
@@ -159,17 +160,18 @@ def _bind_table_col(binding: SourceBinding, cname: str, col: ColBase) -> object:
 def _build_table_node(
     binding: SourceBinding, *, optional: bool, proj_cols: list[object]
 ) -> NestedIntoPlan:
-    cols_map = table_col_map(binding.table_cls)
+    meta = binding.table_cls.__pg_meta__
+    cols_map = meta.columns
     scalars: list[NestedScalarSlot] = []
     pres_indices: list[int] = []
-    pk_set = set(getattr(binding.table_cls, "__pg_pk_order__", ()))
+    pk_set = set(meta.pk_order)
     for cname, col in cols_map.items():
         idx = len(proj_cols)
         proj_cols.append(_bind_table_col(binding, cname, col))
         if cname in pk_set or not pres_indices:
             pres_indices.append(idx)
         scalars.append(NestedScalarSlot(field_name=cname, col_index=idx))
-    if getattr(binding.table_cls, "__pg_optimistic_lock__", False) and "xmin" not in cols_map:
+    if meta.optimistic_lock and "xmin" not in cols_map:
         xmin_idx = len(proj_cols)
         xmin_node = ColNode(table=binding.alias, name="xmin", pg_type="xid")
         proj_cols.append(NamedExpr(xmin_node, name="xmin", pg_type="xid"))
@@ -213,7 +215,7 @@ def _resolve_scalar_from_bindings(
             f"Field '{fname}' on {owner_cls_name} targets an outer-joined table "
             "and must be typed as optional (| None)"
         )
-    return binding, getattr(binding.source, fname)
+    return binding, TableInfo.of(binding.source).columns[fname]
 
 
 def _resolve_nested_child_field(
@@ -337,7 +339,7 @@ def _build_include_slot(
     t_cols = table_col_map(target_tbl)
     if isinstance(elem_cls, (TableMeta, TypeTableMeta)):
         names = list(t_cols.keys())
-        if getattr(target_tbl, "__pg_optimistic_lock__", False) and "xmin" not in names:
+        if target_tbl.__pg_meta__.optimistic_lock and "xmin" not in names:
             names.append("xmin")
         col_names = tuple(names)
         posts = tuple(
@@ -425,8 +427,9 @@ def resolve_select_into(
                 f"Fields {missing} on {model_cls.__name__} do not exist on "
                 f"{root_b.table_cls.__name__}"
             )
-        cols = tuple(getattr(root_b.source, fn) for fn, _ in fields)
-        col_map = {fn: getattr(root_b.source, fn) for fn, _ in fields}
+        root_cols = TableInfo.of(root_b.source).columns
+        cols = tuple(root_cols[fn] for fn, _ in fields)
+        col_map = {fn: root_cols[fn] for fn, _ in fields}
         return wrap_flat_into_target(model_cls, col_map), cols, ()
     proj_cols: list[object] = []
     inc_slots_out: list[tuple[IncludeSpec, NestedIncludeSlot]] = []

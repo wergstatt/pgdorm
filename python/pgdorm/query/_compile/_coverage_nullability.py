@@ -4,12 +4,14 @@ from dataclasses import dataclass, field, replace
 
 from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind
 from pgdorm.model import (
+    AliasedExpr,
     AtTimeZoneNode,
     BetweenNode,
     BinaryOpNode,
     BoolCombineNode,
     CaseNode,
     CastNode,
+    ColBase,
     CollateNode,
     ColNode,
     CompareNode,
@@ -27,6 +29,7 @@ from pgdorm.model import (
     IsNullNode,
     LikeNode,
     LitNode,
+    NamedExpr,
     OldNewNode,
     ParamNode,
     SubqueryNode,
@@ -43,6 +46,7 @@ from pgdorm.query._ast import (
     SetOp,
     source_alias_name,
 )
+from pgdorm.query._clauses import GroupByItem
 
 _JSON_NULLABLE_OPS = frozenset({"->", "->>", "#>", "#>>"})
 
@@ -242,14 +246,14 @@ def _col_key_of(expr: object) -> tuple[str | None, str] | None:
 
 
 def _grouping_item_nulls(item: object) -> set[tuple[str | None, str]]:
-    kind = getattr(item, "kind", None)
-    if kind in (GroupByKind.ROLLUP, GroupByKind.CUBE):
-        return {ck for e in getattr(item, "exprs", ()) if (ck := _col_key_of(e)) is not None}
-    if kind is GroupByKind.GROUPING_SETS:
-        raw_sets = getattr(item, "sets", ())
-        if not raw_sets:
+    if not isinstance(item, GroupByItem):
+        return set()
+    if item.kind in (GroupByKind.ROLLUP, GroupByKind.CUBE):
+        return {ck for e in item.exprs if (ck := _col_key_of(e)) is not None}
+    if item.kind is GroupByKind.GROUPING_SETS:
+        if not item.sets:
             return set()
-        key_sets = [{ck for e in gs if (ck := _col_key_of(e)) is not None} for gs in raw_sets]
+        key_sets = [{ck for e in gs if (ck := _col_key_of(e)) is not None} for gs in item.sets]
         return set().union(*key_sets) - set.intersection(*key_sets)
     return set()
 
@@ -299,8 +303,9 @@ def infer_cte_not_null_cols(
 def _projected_col_name(item: object, idx: int, explicit_names: tuple[str, ...]) -> str | None:
     if idx < len(explicit_names):
         return explicit_names[idx]
-    name = getattr(item, "alias_name", None) or getattr(item, "name", None)
-    return str(name) if name else None
+    if isinstance(item, (ColBase, AliasedExpr, NamedExpr)):
+        return item.name or None
+    return None
 
 
 def _infer_query_not_null_cols(

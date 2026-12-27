@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping, Sequence
 
-from pgdorm.model import ColBase, ExprBase, QueryBuildError
+from pgdorm.model import ColBase, ExprBase, QueryBuildError, TableInfo
 from pgdorm.query._ast import (
     Cte,
     CteRef,
@@ -10,6 +10,7 @@ from pgdorm.query._ast import (
     MergeWhenClause,
     ReadQuery,
     RecursiveCte,
+    Select,
     WriteCte,
     is_concrete_table,
     source_alias_name,
@@ -32,7 +33,7 @@ from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 def merge_alias_map(mrg: Merge[object, object]) -> dict[str, str]:
     """Return `{relation_name: 't'|'s'}` alias remap for `MERGE` expressions & `RETURNING`."""
-    tname = str(getattr(mrg.table, "__pg_table__", mrg.table.__name__.lower()))
+    tname = mrg.table.__pg_meta__.table or mrg.table.__name__.lower()
     remap: dict[str, str] = {tname: "t"}
     src = mrg.source
     if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
@@ -41,8 +42,8 @@ def merge_alias_map(mrg: Merge[object, object]) -> dict[str, str]:
         sname = source_alias_name(src)
         if sname != tname:
             remap[sname] = "s"
-    elif isinstance(src, ReadQuery):
-        inner_src = getattr(src, "source", None)
+    elif isinstance(src, Select):
+        inner_src = src.source
         if inner_src is not None and is_concrete_table(inner_src):
             sname = source_alias_name(inner_src)
             if sname != tname:
@@ -78,10 +79,9 @@ def compile_merge_body(
                 on_parts = [writer.render_expr(mrg.on_pred, parent_prec=20)]
             else:
                 on_parts = [f"t.{quote_ident(tc)} = s.{quote_ident(sc)}" for tc, sc in mrg.on_pairs]
-            unfiltered = getattr(mrg, "unfiltered_reason", None) is not None
             if (sti_t := sti_discriminator_predicate(mrg.table)) is not None:
                 on_parts.append(writer.render_expr(sti_t, parent_prec=20))
-            if (df_t := default_filter_predicate(mrg.table, unfiltered=unfiltered)) is not None:
+            if (df_t := default_filter_predicate(mrg.table, unfiltered=False)) is not None:
                 on_parts.append(writer.render_expr(df_t, parent_prec=20))
             on_sql = f"ON {' AND '.join(on_parts)}"
         lines = [f"MERGE INTO {tbl_sql} AS t", f"USING {using_sql}", on_sql]
@@ -94,7 +94,7 @@ def compile_merge_body(
 
 
 def _check_merge_by_source_safety(mrg: Merge[object, object]) -> None:
-    if getattr(mrg, "allow_full_table_reason", None) is not None:
+    if mrg.allow_full_table_reason is not None:
         return
     for clause in mrg.when_clauses:
         if clause.match_kind == "not_matched_by_source" and clause.condition is None:
@@ -122,7 +122,7 @@ def _render_merge_using(
         return f"{quote_ident(src.name)} AS s", tuple(src._projected_cols.keys())
     if is_concrete_table(src):
         tbl = unwrap_table_cls(src)
-        cols = tuple(getattr(tbl, "__pg_columns__", {}).keys())
+        cols = tuple(tbl.__pg_meta__.columns.keys())
         sti_p = sti_discriminator_predicate(src)  # ty: ignore[invalid-argument-type]
         df_p = default_filter_predicate(src, unfiltered=False)  # ty: ignore[invalid-argument-type]
         preds = [p for p in (sti_p, df_p) if p is not None]
@@ -154,8 +154,7 @@ def _collect_merge_col_arrays(
             arr_vals.append(_apply_col_decorator(col, d[cname]))
             flags.append(True)
         else:
-            default = getattr(col, "default", None)
-            arr_vals.append(None if default is None else default)
+            arr_vals.append(col.default)
             flags.append(False)
         _validate_unnest_elem(tname, col, arr_vals[-1], row_idx=r_idx)
     return arr_vals, flags, sparse_missing
@@ -188,8 +187,9 @@ def _render_merge_using_rows(
 ) -> tuple[str, tuple[str, ...]]:
     row_cls = mrg.source_row_type or mrg.table
     tbl = row_cls if is_concrete_table(row_cls) else mrg.table
-    t_cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
-    tname = str(getattr(tbl, "__pg_table__", tbl.__name__.lower()))
+    tbl_meta = TableInfo.of(tbl)
+    t_cols = tbl_meta.columns
+    tname = tbl_meta.table or tbl.__name__.lower()
     extracted = [
         _extract_row_dict(tbl, r, by_name=False, exclude=(), overrides=())  # ty: ignore[invalid-argument-type]
         for r in mrg.source_rows
@@ -208,7 +208,7 @@ def _render_merge_using_rows(
         u_idx += 1
         phs.append(writer.bind_value(arr_vals, f"{col.pg_type}[]", context=f"{tname}.{cname}"))
         u_aliases.append(val_alias)
-        default_sql = getattr(col, "default_sql", None)
+        default_sql = col.default_sql
         if sparse_missing and default_sql is not None:
             flag_alias = f"c{u_idx}"
             u_idx += 1
@@ -261,7 +261,7 @@ def _render_merge_update_arm(
     source_cols: tuple[str, ...],
     head_kw: str,
 ) -> str:
-    t_cols: Mapping[str, ColBase] = getattr(mrg.table, "__pg_columns__", {})
+    t_cols = mrg.table.__pg_meta__.columns
     on_target_cols = {tc for tc, _ in mrg.on_pairs}
     excl = set(clause.exclude)
     assign_map: dict[str, object] = {}
@@ -271,11 +271,11 @@ def _render_merge_update_arm(
                 continue
             col = t_cols[sc]
             if (
-                getattr(col, "generated", None) is not None
-                or getattr(col, "immutable", False)
-                or getattr(col, "is_created_at", False)
-                or getattr(col, "is_updated_at", False)
-                or getattr(col, "identity", False)
+                col.generated is not None
+                or col.immutable
+                or col.is_created_at
+                or col.is_updated_at
+                or col.identity
             ):
                 continue
             assign_map[sc] = ("__src_col__", sc)
@@ -305,7 +305,7 @@ def _render_merge_insert_arm(
     source_cols: tuple[str, ...],
     head_kw: str,
 ) -> str:
-    t_cols: Mapping[str, ColBase] = getattr(mrg.table, "__pg_columns__", {})
+    t_cols = mrg.table.__pg_meta__.columns
     excl = set(clause.exclude)
     assign_map: dict[str, object] = {}
     if clause.by_name:
@@ -313,12 +313,7 @@ def _render_merge_insert_arm(
             if sc in excl or sc not in t_cols:
                 continue
             col = t_cols[sc]
-            if (
-                getattr(col, "generated", None) is not None
-                or getattr(col, "is_created_at", False)
-                or getattr(col, "is_updated_at", False)
-                or getattr(col, "identity", False)
-            ):
+            if col.generated is not None or col.is_created_at or col.is_updated_at or col.identity:
                 continue
             assign_map[sc] = ("__src_col__", sc)
     assign_map.update(clause.assignments)
@@ -342,7 +337,7 @@ def _render_merge_rhs(
     if isinstance(val, ColBase):
         # When merging a table with itself, Col refs in WHEN MATCHED / NOT MATCHED
         # refer to source `s.<col>` unless NOT MATCHED BY SOURCE.
-        if for_source and getattr(val, "owner", None) is mrg.table:
+        if for_source and val.owner is mrg.table:
             return f"s.{quote_ident(val.name)}"
         return writer.render_expr(val)
     if isinstance(val, ExprBase):

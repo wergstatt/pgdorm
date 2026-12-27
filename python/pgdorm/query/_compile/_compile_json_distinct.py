@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
-from pgdorm.model import AliasedExpr, ColBase, ExprBase
+from pgdorm.model import AliasedExpr, ColBase, ExprBase, TableInfo
 from pgdorm.query._ast import IncludeSpec, Select, source_alias_name, unwrap_table_cls
 from pgdorm.query._clauses import NestedIncludeSlot
 from pgdorm.query._compile._compile_includes import (
@@ -95,10 +95,11 @@ def _build_distinct_col_map(sel: Select[object]) -> dict[tuple[str, str], str]:
     col_map: dict[tuple[str, str], str] = {}
     for i, col in enumerate(sel.explicit_columns):
         if isinstance(col, ColBase):
-            owner = getattr(col, "table_alias", None) or getattr(
-                getattr(col, "owner", None), "__pg_table__", ""
-            )
-            col_map[(str(owner), col.name)] = f"_c{i}"
+            owner = col.table_alias
+            if owner is None:
+                meta = TableInfo.try_of(col.owner)
+                owner = meta.table if meta is not None else ""
+            col_map[(owner, col.name)] = f"_c{i}"
     return col_map
 
 

@@ -100,9 +100,8 @@ def _build_where_parts(
         sti_pred = sti_discriminator_predicate(stmt.source)  # ty: ignore[invalid-argument-type]
         if sti_pred is not None:
             sti_node = sti_pred.node
-            tbl = unwrap_table_cls(stmt.source)
-            schema = getattr(tbl, "__pg_schema__", None)
-            tbl_key = f"{schema}.{tbl.__pg_table__}" if schema else str(tbl.__pg_table__)
+            meta = unwrap_table_cls(stmt.source).__pg_meta__
+            tbl_key = f"{meta.schema}.{meta.table}" if meta.schema else meta.table
             sti_rollup = f"table_filter:{tbl_key}:sti_discriminator"
     user_preds = [p.node for p in stmt.where_preds]
     user_node = (

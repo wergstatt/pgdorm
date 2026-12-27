@@ -132,7 +132,7 @@ def _infer_interval_kind(col: ColBase | None, members: tuple[object, ...]) -> st
     if has_td:
         return "timedelta"
     if col is not None and col.pg_type == "interval":
-        return "pg_interval" if getattr(col, "is_pg_interval", False) else "timedelta"
+        return "pg_interval" if col.is_pg_interval else "timedelta"
     return None
 
 
@@ -141,7 +141,7 @@ def _infer_enum_cls(col: ColBase | None, members: tuple[object, ...]) -> type[En
         if isinstance(m, type) and issubclass(m, Enum) and m is not PgInfinity:
             return m
     if col is not None:
-        col_enum = getattr(col, "enum_type", None) or getattr(col, "type_table", None)
+        col_enum = col.enum_type
         if isinstance(col_enum, type) and issubclass(col_enum, Enum):
             return col_enum
     return None
@@ -157,7 +157,7 @@ def resolve_field_post(
     members = split_union_members(annotation)
     # typing-boundary: detect dynamic Any/object annotations on user DTOs
     is_dynamic = any(m in (Any, object) for m in members)
-    type_dec = getattr(col, "type_decorator", None) if col is not None else None
+    type_dec = col.type_decorator if col is not None else None
     enum_cls = _infer_enum_cls(col, members)
     interval_kind = _infer_interval_kind(col, members)
     if is_dynamic and type_dec is None and enum_cls is None and interval_kind is None:
@@ -178,7 +178,7 @@ def resolve_field_post(
     return (enum_cls, type_dec, reject_none, reject_inf, interval_kind, label)
 
 
-class _FlatIntoTarget:
+class FlatIntoTarget:
     """Internal hydration carrier attaching `__pg_into_plan__` to a flat row model."""
 
     __slots__ = ("__pg_into_plan__",)
@@ -187,13 +187,17 @@ class _FlatIntoTarget:
         self.__pg_into_plan__ = (model_cls, post_map)
 
 
-class _TuplePostTarget:
+class TuplePostTarget:
     """Internal hydration carrier attaching `__pg_tuple_post__` to a projected column tuple."""
 
     __slots__ = ("__pg_tuple_post__",)
 
     def __init__(self, posts: tuple[FieldPostSpec | None, ...]) -> None:
         self.__pg_tuple_post__ = posts
+
+
+_FlatIntoTarget = FlatIntoTarget
+_TuplePostTarget = TuplePostTarget
 
 
 def wrap_flat_into_target(
@@ -225,10 +229,11 @@ def build_tuple_post_target(
         if col is None:
             posts.append(None)
             continue
-        type_dec = getattr(col, "type_decorator", None)
-        enum_cls = getattr(col, "enum_type", None) or getattr(col, "type_table", None)
+        type_dec = col.type_decorator
+        raw_enum = col.enum_type
+        enum_cls = raw_enum if isinstance(raw_enum, type) and issubclass(raw_enum, Enum) else None
         iv_kind = (
-            ("pg_interval" if getattr(col, "is_pg_interval", False) else "timedelta")
+            ("pg_interval" if col.is_pg_interval else "timedelta")
             if col.pg_type == "interval"
             else None
         )
@@ -298,7 +303,7 @@ class NestedIntoPlan:
     field_order: tuple[str, ...] = ()
 
 
-class _NestedIntoTarget:
+class NestedIntoTarget:
     """Hydration target wrapper carrying a tuple-encoded `__pg_nested_plan__`."""
 
     __slots__ = ("__pg_nested_plan__", "_plan")
@@ -306,6 +311,9 @@ class _NestedIntoTarget:
     def __init__(self, plan: NestedIntoPlan) -> None:
         self._plan = plan
         self.__pg_nested_plan__ = _encode_nested_plan(plan)
+
+
+_NestedIntoTarget = NestedIntoTarget
 
 
 def wrap_nested_into_target(plan: NestedIntoPlan) -> object:

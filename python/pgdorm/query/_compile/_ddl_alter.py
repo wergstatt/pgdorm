@@ -2,7 +2,9 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 
+from pgdorm.enums import IndexMethod, IndexOrder
 from pgdorm.query._compile._ddl_validate import (
     normalize_on_delete,
     qual_ident,
@@ -13,6 +15,45 @@ from pgdorm.query._compile._ddl_validate import (
     validate_index_order,
     validate_opclass,
 )
+
+
+class IndexSpecProto(Protocol):
+    """Typed structural contract shared by `ResolvedIndex`, `IndexSnapshot`, and DDL index specs."""
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def columns(self) -> Sequence[str]: ...
+    @property
+    def unique(self) -> bool: ...
+    @property
+    def nulls_not_distinct(self) -> bool: ...
+    @property
+    def using(self) -> IndexMethod | str | None: ...
+    @property
+    def where_sql(self) -> str | None: ...
+    @property
+    def column_orders(self) -> Sequence[IndexOrder | str] | None: ...
+    @property
+    def opclasses(self) -> Sequence[str | None]: ...
+    @property
+    def exprs(self) -> Sequence[str | None]: ...
+    @property
+    def include(self) -> Sequence[str]: ...
+    @property
+    def storage_params(self) -> Sequence[tuple[str, str]]: ...
+
+
+@runtime_checkable
+class QualifiedIndexSpecProto(IndexSpecProto, Protocol):
+    """Index DDL spec carrying target `schema`, `table`, and `concurrently` fields."""
+
+    @property
+    def schema(self) -> str | None: ...
+    @property
+    def table(self) -> str | None: ...
+    @property
+    def concurrently(self) -> bool: ...
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

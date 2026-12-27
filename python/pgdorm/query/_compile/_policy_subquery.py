@@ -13,18 +13,9 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
+from pgdorm.query._clauses import child_expr_nodes
 from pgdorm.query._compile._compile_core import render_stmt_recursive
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
-
-
-def _walk_expr_node_cols(node: ExprNode, out: list[ColNode]) -> None:
-    for attr in ("left", "right", "expr", "operand", "agg", "predicate", "low", "high"):
-        sub = getattr(node, attr, None)
-        if sub is not None:
-            _collect_col_nodes(sub, out)
-    for seq_attr in ("args", "items", "whens"):
-        for item in getattr(node, seq_attr, ()):
-            _collect_col_nodes(item, out)
 
 
 def _collect_col_nodes(obj: object, out: list[ColNode]) -> None:
@@ -35,7 +26,8 @@ def _collect_col_nodes(obj: object, out: list[ColNode]) -> None:
     elif isinstance(obj, (ColBase, ExprBase)):
         _collect_col_nodes(obj.node, out)
     elif isinstance(obj, ExprNode):
-        _walk_expr_node_cols(obj, out)
+        for child in child_expr_nodes(obj):
+            _collect_col_nodes(child, out)
     elif isinstance(obj, (tuple, list)):
         for item in obj:
             _collect_col_nodes(item, out)
@@ -46,8 +38,9 @@ def _extract_policy_checks(sel: Select[object]) -> tuple[PolicySubqueryCheck, ..
         return ()
     tbl = unwrap_table_cls(sel.source)
     t_alias = source_alias_name(sel.source)
-    schema = getattr(tbl, "__pg_schema__", None)
-    tname = str(getattr(tbl, "__pg_table__", tbl.__name__.lower()))
+    meta = tbl.__pg_meta__
+    schema = meta.schema
+    tname = meta.table or tbl.__name__.lower()
     cols: list[ColNode] = []
     _collect_col_nodes(sel.where_preds, cols)
     filtered: list[str] = []

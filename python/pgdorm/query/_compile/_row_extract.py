@@ -1,5 +1,6 @@
 """Row-value extraction, `TypeDecorator` binding, and `updated_at` helpers for DML compilers."""
 
+import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -52,20 +53,18 @@ class TableExtractMeta:
 
 
 def _build_col_meta(cname: str, col: ColBase) -> ColExtractMeta:
-    default_val = getattr(col, "default", UnsetType())
-    factory = getattr(col, "default_factory", None)
-    default_sql = getattr(col, "default_sql", None)
-    is_identity = bool(getattr(col, "identity", False))
-    is_srv = bool(
+    default_val = col.default
+    factory = col.default_factory
+    default_sql = col.default_sql
+    is_identity = col.identity
+    is_srv = (
         is_identity
-        or getattr(col, "server_managed", False)
-        or getattr(col, "is_created_at", False)
-        or getattr(col, "is_updated_at", False)
-        or getattr(col, "is_public_id", False)
+        or col.server_managed
+        or col.is_created_at
+        or col.is_updated_at
+        or col.is_public_id
     )
-    is_bn_skip = bool(
-        is_identity or getattr(col, "is_updated_at", False) or getattr(col, "is_public_id", False)
-    )
+    is_bn_skip = is_identity or col.is_updated_at or col.is_public_id
     return ColExtractMeta(
         name=cname,
         col=col,
@@ -77,7 +76,7 @@ def _build_col_meta(cname: str, col: ColBase) -> ColExtractMeta:
         default_val=default_val,
         default_factory=factory,
         default_sql=default_sql,
-        decorator=getattr(col, "type_decorator", None),
+        decorator=col.type_decorator,
         getter=attrgetter(cname),
     )
 
@@ -85,43 +84,40 @@ def _build_col_meta(cname: str, col: ColBase) -> ColExtractMeta:
 @lru_cache(maxsize=256)
 def get_table_extract_meta(table: type[Table]) -> TableExtractMeta:
     """Build and cache non-generated column metadata for `table`."""
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_meta = table.__pg_meta__
     cols: list[ColExtractMeta] = []
     req_sparse: list[str] = []
-    for cname, col in t_cols.items():
-        if getattr(col, "generated", None) is not None:
+    for cname, col in t_meta.columns.items():
+        if col.generated is not None:
             continue
         cm = _build_col_meta(cname, col)
         cols.append(cm)
         if (
-            not getattr(col, "nullable", False)
+            not col.nullable
             and not cm.is_server_managed
             and cm.default_sql is None
             and not cm.has_py_default
         ):
             req_sparse.append(cname)
-    inh = getattr(table, "__pg_inheritance__", None)
-    disc_col = getattr(inh, "discriminator_col", None) if inh is not None else None
+    inh = t_meta.inheritance
     return TableExtractMeta(
         cols=tuple(cols),
         col_map={cm.name: cm for cm in cols},
         required_sparse_cols=tuple(req_sparse),
-        disc_col=str(disc_col) if disc_col is not None else None,
-        disc_val=getattr(table, "__pg_variant__", None),
-        col_bits=getattr(table, "__pg_col_bits__", {}),
+        disc_col=inh.discriminator_col if inh is not None else None,
+        disc_val=t_meta.variant,
+        col_bits=t_meta.col_bits,
     )
 
 
 def updated_at_stamp_col(table: type[Table], updated_cols: set[str]) -> str | None:
     """Return `updated_at` column name if auto-stamping should run for `updated_cols`."""
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
-    for cname, col in t_cols.items():
-        if not getattr(col, "is_updated_at", False):
+    for cname, col in table.__pg_meta__.columns.items():
+        if not col.is_updated_at:
             continue
         if cname in updated_cols:
             return None
-        ignored: frozenset[str] = frozenset(getattr(col, "updated_at_ignore", ()))
-        if updated_cols and updated_cols.issubset(ignored):
+        if updated_cols and updated_cols.issubset(col.updated_at_ignore):
             return None
         return cname
     return None
@@ -136,11 +132,11 @@ def _should_skip_unset_table_field(cm: ColExtractMeta, val: object) -> bool:
 
 
 def _supplied_fields_of(meta: TableExtractMeta, row: object) -> frozenset[str] | None:
-    mask = getattr(row, "_pg_supplied_mask", None)
-    if isinstance(mask, int):
-        col_bits: Mapping[str, int] = getattr(type(row), "__pg_col_bits__", None) or meta.col_bits
+    if isinstance(row, Table):
+        mask = row._pg_supplied_mask
+        col_bits = type(row).__pg_meta__.col_bits or meta.col_bits
         return frozenset(cname for cname, bit in col_bits.items() if mask & bit)
-    return getattr(row, "__pg_fields_set__", None)
+    return None
 
 
 def _fill_create_defaults(
@@ -184,9 +180,7 @@ def extract_row_dict(
         else:
             _fill_python_only_factories(meta, values, excl_set)
     elif isinstance(row, Create):
-        values, supplied = _extract_mapping_row(
-            meta, getattr(row, "_values", {}), excl_set, ov_map, by_name=False
-        )
+        values, supplied = _extract_mapping_row(meta, row._values, excl_set, ov_map, by_name=False)
         _fill_create_defaults(meta, values, excl_set)
     else:
         values, supplied = _extract_object_row(meta, row, excl_set, ov_map, by_name=by_name)
@@ -275,19 +269,21 @@ def _homogeneous_source_fields(
     first_cls = type(first)
     if isinstance(first, (Mapping, Create)) or not all(type(r) is first_cls for r in rows):
         return None
-    if first_cls is table:
-        mask0 = getattr(first, "_pg_supplied_mask", None)
-        if not isinstance(mask0, int) or not all(
-            getattr(r, "_pg_supplied_mask", None) == mask0 for r in rows
-        ):
+    if first_cls is table and isinstance(first, Table):
+        mask0 = first._pg_supplied_mask
+        if not all(isinstance(r, Table) and r._pg_supplied_mask == mask0 for r in rows):
             return None
         return frozenset(cname for cname, bit in meta.col_bits.items() if mask0 & bit), True
-    for attr in ("__dataclass_fields__", "model_fields"):
-        if hasattr(first_cls, attr):
-            return frozenset(getattr(first_cls, attr).keys()), False
-    if isinstance(first, tuple) and hasattr(first_cls, "_fields"):
-        return frozenset(getattr(first_cls, "_fields", ())), False
-    return None
+    if dataclasses.is_dataclass(first_cls):
+        return frozenset(first_cls.__dataclass_fields__.keys()), False
+    model_fields = getattr(first_cls, "model_fields", None)
+    if isinstance(model_fields, Mapping):
+        return frozenset(model_fields.keys()), False
+    return (
+        (frozenset(getattr(first_cls, "_fields", ())), False)
+        if isinstance(first, tuple) and hasattr(first_cls, "_fields")
+        else None
+    )
 
 
 def _extract_hom_table_col(
@@ -384,11 +380,11 @@ def extract_homogeneous_columns(
 def apply_col_decorator(col: ColBase, val: object) -> object:
     if val is None or isinstance(val, ExprBase):
         return val
-    dec = getattr(col, "type_decorator", None)
+    dec = col.type_decorator
     if dec is None:
         return val
     pg_t = col.pg_type
-    dec_impl = str(getattr(dec, "impl", ""))
+    dec_impl = str(dec.impl)
     if pg_t.endswith("[]") and not dec_impl.endswith("[]") and isinstance(val, Sequence):
         return [None if item is None else dec.process_bind_param(item) for item in val]
     return dec.process_bind_param(val)
@@ -402,8 +398,8 @@ def apply_col_decorator_list(cm: ColExtractMeta, values: list[object]) -> list[o
 
 
 def _col_param_binder(col: ColBase) -> SlotBinder | None:
-    dec = getattr(col, "type_decorator", None)
-    is_jsonb = bool(getattr(col, "is_jsonb", False))
+    dec = col.type_decorator
+    is_jsonb = col.is_jsonb
     if dec is None and not is_jsonb:
         return None
     return SlotBinder(
@@ -431,7 +427,7 @@ def bind_cell(
         return writer.render_expr(
             ParamNode(name=val.name, pg_type=col.pg_type, binder=_col_param_binder(col))
         )
-    tname = str(getattr(table, "__pg_table__", table.__name__.lower()))
+    tname = table.__pg_meta__.table or table.__name__.lower()
     ctx = f"{tname}.{col.name}" if row_idx is None else f"{tname}.{col.name} (row {row_idx})"
     return writer.bind_value(apply_col_decorator(col, val), col.pg_type, context=ctx)
 

@@ -1,6 +1,6 @@
 """Immutable DML AST builders (`Update`, `Delete`, `Truncate`, `Returning`) and shared guards."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
@@ -41,24 +41,19 @@ def _check_writable_table(table: object, *, op: str) -> type[Table]:
         raise UnsafeDmlError(
             f"Cannot {op} into read-only TypeTable '{table.__name__}' (lookup tables are read-only)"
         )
-    if (
-        not isinstance(table, TableMeta)
-        or table is Table
-        or getattr(table, "__pg_abstract__", False)
-    ):
+    if not isinstance(table, TableMeta) or table is Table or table.__pg_meta__.abstract:
         raise QueryBuildError(f"{op}() requires a concrete pg.Table subclass, got {table!r}")
-    if getattr(table, "__pg_read_only__", False):
+    meta = table.__pg_meta__
+    if meta.read_only:
         raise UnsafeDmlError(f"Cannot {op} read-only table '{table.__name__}' (read_only=True)")
-    if getattr(table, "__pg_append_only__", False) and op in ("UPDATE", "DELETE", "TRUNCATE"):
+    if table.__pg_append_only__ and op in ("UPDATE", "DELETE", "TRUNCATE"):
         raise UnsafeDmlError(f"Cannot {op} append-only table '{table.__name__}' (append_only=True)")
     return table  # ty: ignore[invalid-explicit-return]
 
 
 def _check_not_sti_root(table: type[Table], *, op: str) -> None:
-    if (
-        getattr(table, "__pg_inheritance__", None) is not None
-        and getattr(table, "__pg_variant__", None) is None
-    ):
+    meta = table.__pg_meta__
+    if meta.inheritance is not None and meta.variant is None:
         raise QueryBuildError(
             f"Cannot {op} STI root '{table.__name__}'; use a concrete variant subclass"
         )
@@ -90,19 +85,17 @@ def _check_assign_column(
     context: str,
     allow_stamps: bool = False,
 ) -> ColBase:
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    t_cols = table.__pg_meta__.columns
     if col_name not in t_cols:
         raise QueryBuildError(f"Unknown columns on {table.__name__}: {col_name!r}")
     col = t_cols[col_name]
-    if getattr(col, "generated", None) is not None:
+    if col.generated is not None:
         raise QueryBuildError(f"Cannot assign generated column '{col_name}' on {table.__name__}")
-    if not allow_stamps and (
-        getattr(col, "is_created_at", False) or getattr(col, "is_updated_at", False)
-    ):
+    if not allow_stamps and (col.is_created_at or col.is_updated_at):
         raise QueryBuildError(
             f"pgdorm maintains created_at/updated_at stamps automatically on {table.__name__}"
         )
-    if getattr(col, "immutable", False):
+    if col.immutable:
         raise QueryBuildError(
             f"Cannot UPDATE immutable column '{col_name}' in {context} on {table.__name__}"
         )
@@ -154,8 +147,7 @@ class Update[T](_DmlMetaMixin, _ReturningMixin, Executable[T]):
                 )
             col = item.col
             assert isinstance(col, ColBase)
-            owner = getattr(col, "owner", None)
-            if owner is not None and not issubclass(self.table, owner):
+            if col.owner is not None and not issubclass(self.table, col.owner):
                 raise QueryBuildError(
                     f"Column '{col.name}' does not belong to {self.table.__name__}"
                 )
@@ -175,13 +167,10 @@ class Update[T](_DmlMetaMixin, _ReturningMixin, Executable[T]):
             raise TypeError(
                 f"Update.patch() expects a pg.Patch instance, got {type(patch_obj).__name__}"
             )
-        p_table = getattr(patch_obj, "_target", None)
-        if p_table is None or not issubclass(self.table, p_table):
-            raise TypeError(
-                f"Cannot apply Patch for {getattr(p_table, '__name__', p_table)} "
-                f"to {self.table.__name__}"
-            )
-        vals: Mapping[str, object] = getattr(patch_obj, "_values", {})
+        p_table = patch_obj._target
+        if not issubclass(self.table, p_table):
+            raise TypeError(f"Cannot apply Patch for {p_table.__name__} to {self.table.__name__}")
+        vals = patch_obj._values
         if not vals:
             raise QueryBuildError("Cannot apply empty Patch in Update.patch()")
         return self.set(**vals)
@@ -273,13 +262,9 @@ def delete[T](table: type[T]) -> Delete[T]:
 
 
 def truncate[T: Table](table: type[T]) -> Truncate[T]:
-    if (
-        not isinstance(table, TableMeta)
-        or table is Table
-        or getattr(table, "__pg_abstract__", False)
-    ):
+    if not isinstance(table, TableMeta) or table is Table or table.__pg_meta__.abstract:
         raise QueryBuildError(f"truncate() requires a concrete pg.Table subclass, got {table!r}")
-    if not getattr(table, "__pg_temp_mode__", None):
+    if table.__pg_meta__.temp_mode is None:
         raise QueryBuildError(
             f"truncate() only allows temp tables (temp=OnCommit.*); '{table.__name__}' is permanent"
         )

@@ -12,6 +12,7 @@ from pgdorm.model import (
     ExprBase,
     QueryBuildError,
     Table,
+    TableInfo,
     UnsetType,
     coerce_bool_predicate,
 )
@@ -116,7 +117,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         src_types = resolve_merge_source_col_types(
             self.source, self.source_rows, self.source_row_type
         )
-        t_cols: Mapping[str, ColBase] = getattr(self.table, "__pg_columns__", {})
+        t_cols = self.table.__pg_meta__.columns
         excl_set = set(exclude)
         for ex in exclude:
             if ex not in t_cols and ex not in src_types:
@@ -138,7 +139,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         is_insert: bool,
         forbid_source: bool = False,
     ) -> tuple[tuple[str, object], ...]:
-        t_cols: Mapping[str, ColBase] = getattr(self.table, "__pg_columns__", {})
+        t_cols = self.table.__pg_meta__.columns
         src_cte_name = (
             self.source.name
             if isinstance(self.source, (Cte, WriteCte, RecursiveCte, CteRef))
@@ -152,8 +153,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
                 )
             col = item.col
             assert isinstance(col, ColBase)
-            owner = getattr(col, "owner", None)
-            if owner is not None and not issubclass(self.table, owner):
+            if col.owner is not None and not issubclass(self.table, col.owner):
                 raise QueryBuildError(
                     f"Column '{col.name}' does not belong to {self.table.__name__}"
                 )
@@ -392,9 +392,9 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
 
 def merge[T](table: type[T]) -> Merge[T, Any]:  # typing-boundary: source unbound until .using()
     """Start a typed `MERGE INTO <table>` statement."""
-    if getattr(table, "__pg_external_partition__", False):
-        raise UnsafeDmlError(
-            f"Cannot MERGE directly into external partition '{getattr(table, '__name__', table)}'"
-        )
+    meta = TableInfo.try_of(table)
+    if meta is not None and meta.external_partition is not None:
+        tname = table.__name__ if isinstance(table, type) else str(table)
+        raise UnsafeDmlError(f"Cannot MERGE directly into external partition '{tname}'")
     tbl = _check_writable_table(table, op="MERGE")
     return Merge(table=tbl)

@@ -4,9 +4,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from pgdorm.model import TableIrSpec
 from pgdorm.query._compile._ddl_alter import (
     CollationDdlOptions,
     IndexDdlOptions,
+    IndexSpecProto,
+    QualifiedIndexSpecProto,
     sql_attach_partition,
     sql_comment,
     sql_create_collation,
@@ -18,10 +21,7 @@ from pgdorm.query._compile._ddl_alter import (
 )
 from pgdorm.query._compile._ddl_rbac import (
     sql_alter_default_privileges,
-    sql_append_only_function,
-    sql_append_only_trigger,
     sql_create_policy,
-    sql_create_policy_from_spec,
     sql_create_role,
     sql_disable_rls,
     sql_drop_policy,
@@ -29,7 +29,7 @@ from pgdorm.query._compile._ddl_rbac import (
     sql_enable_rls,
     sql_grant,
 )
-from pgdorm.query._compile._ddl_table import build_create_table_sql, req_str
+from pgdorm.query._compile._ddl_table import build_create_table_sql, build_table_ir_extra_sqls
 from pgdorm.query._compile._ddl_table_mixin import TableOpsDdlMixin
 from pgdorm.query._compile._ddl_table_ops import sql_create_database, sql_repack_table
 from pgdorm.query._compile._ddl_validate import qual_ident, quote_ident
@@ -111,21 +111,21 @@ class CompiledDdl(TableOpsDdlMixin):
         return cls(sql=f"DROP COLLATION {ie}{qual_ident(schema, name)}{casc}")
 
     @classmethod
-    def create_table(cls, spec: object, *, if_not_exists: bool = True) -> CompiledDdl:
+    def create_table(cls, spec: TableIrSpec, *, if_not_exists: bool = True) -> CompiledDdl:
         return cls(sql=build_create_table_sql(spec, if_not_exists=if_not_exists))
 
     @classmethod
-    def create_table_from_ir(cls, spec: object, *, if_not_exists: bool = True) -> list[CompiledDdl]:
+    def create_table_from_ir(
+        cls, spec: TableIrSpec, *, if_not_exists: bool = True
+    ) -> list[CompiledDdl]:
         """Compile a `TableIrSpec` into ordered CREATE TABLE, indexes, comments, RLS, triggers."""
         ddls: list[CompiledDdl] = [cls.create_table(spec, if_not_exists=if_not_exists)]
-        schema = "pg_temp" if getattr(spec, "temp", None) else getattr(spec, "schema", None)
-        table_name = req_str(spec, "name")
-        for idx in getattr(spec, "indexes", ()):
+        schema = "pg_temp" if spec.temp_mode is not None else spec.schema
+        for idx in spec.indexes:
             ddls.append(
-                cls.create_index(idx, if_not_exists=if_not_exists, schema=schema, table=table_name)
+                cls.create_index(idx, if_not_exists=if_not_exists, schema=schema, table=spec.name)
             )
-        _append_comments(ddls, cls, spec, schema, table_name)
-        _append_rls_and_triggers(ddls, cls, spec, schema, table_name)
+        ddls.extend(cls(sql=s) for s in build_table_ir_extra_sqls(spec, schema))
         return ddls
 
     @classmethod
@@ -139,35 +139,43 @@ class CompiledDdl(TableOpsDdlMixin):
     @classmethod
     def create_index(
         cls,
-        spec: object,
+        spec: IndexSpecProto,
         *,
         if_not_exists: bool = True,
         schema: str | None = None,
         table: str | None = None,
     ) -> CompiledDdl:
-        opts = IndexDdlOptions(
-            unique=bool(getattr(spec, "unique", False)),
-            nulls_not_distinct=bool(getattr(spec, "nulls_not_distinct", False)),
-            concurrently=bool(getattr(spec, "concurrently", False)),
-            if_not_exists=if_not_exists,
-            using=getattr(spec, "using", None),
-            where_sql=getattr(spec, "where_sql", None),
-            column_orders=getattr(spec, "column_orders", None),
-            opclasses=tuple(getattr(spec, "opclasses", ())),
-            exprs=tuple(getattr(spec, "exprs", ())),
-            include=tuple(getattr(spec, "include", ())),
-            storage_params=tuple(getattr(spec, "storage_params", ())),
-        )
-        idx_schema = getattr(spec, "schema", None)
-        if idx_schema is None:
+        if isinstance(spec, QualifiedIndexSpecProto):
+            idx_schema = spec.schema if spec.schema is not None else schema
+            idx_table = spec.table or table or ""
+            concurrently = spec.concurrently
+        else:
             idx_schema = schema
-        idx_table = getattr(spec, "table", None) or table or ""
+            idx_table = table or ""
+            concurrently = False
+        opts = IndexDdlOptions(
+            unique=spec.unique,
+            nulls_not_distinct=spec.nulls_not_distinct,
+            concurrently=concurrently,
+            if_not_exists=if_not_exists,
+            using=str(spec.using) if spec.using is not None else None,
+            where_sql=spec.where_sql,
+            column_orders=(
+                tuple(str(o) for o in spec.column_orders)
+                if spec.column_orders is not None
+                else None
+            ),
+            opclasses=spec.opclasses,
+            exprs=spec.exprs,
+            include=spec.include,
+            storage_params=spec.storage_params,
+        )
         return cls(
             sql=sql_create_index(
                 idx_schema,
-                str(idx_table),
-                req_str(spec, "name"),
-                tuple(getattr(spec, "columns", ())),
+                idx_table,
+                spec.name,
+                spec.columns,
                 options=opts,
             )
         )
@@ -288,9 +296,9 @@ class CompiledDdl(TableOpsDdlMixin):
     @classmethod
     def create_policy(
         cls,
-        schema: object,
-        table: str | None = None,
-        name: str | None = None,
+        schema: str | None,
+        table: str,
+        name: str,
         *,
         cmd: str = "ALL",
         roles: Sequence[str] = (),
@@ -298,14 +306,11 @@ class CompiledDdl(TableOpsDdlMixin):
         with_check_sql: str | None = None,
         permissive: bool = True,
     ) -> CompiledDdl:
-        if table is None and name is None and not isinstance(schema, str):
-            return cls(sql=sql_create_policy_from_spec(schema))
-        sch = schema if isinstance(schema, str) or schema is None else str(schema)
         return cls(
             sql=sql_create_policy(
-                sch,
-                str(table or ""),
-                str(name or ""),
+                schema,
+                table,
+                name,
                 cmd=cmd,
                 roles=roles,
                 using_sql=using_sql,
@@ -411,38 +416,3 @@ class CompiledDdl(TableOpsDdlMixin):
     @classmethod
     def deallocate_all(cls) -> CompiledDdl:
         return cls(sql="DEALLOCATE ALL")
-
-
-def _append_comments(
-    ddls: list[CompiledDdl], cls: type[CompiledDdl], spec: object, schema: str | None, table: str
-) -> None:
-    if (tbl_c := getattr(spec, "comment", None)) is not None:
-        ddls.append(cls.comment_on_table(schema, table, str(tbl_c)))
-    for col in getattr(spec, "columns", ()):
-        if (col_c := getattr(col, "comment", None)) is not None:
-            ddls.append(cls.comment_on_column(schema, table, req_str(col, "name"), str(col_c)))
-
-
-def _append_rls_and_triggers(
-    ddls: list[CompiledDdl], cls: type[CompiledDdl], spec: object, schema: str | None, table: str
-) -> None:
-    if getattr(spec, "rls_enabled", False):
-        ddls.append(cls.enable_rls(schema, table, force=False))
-    if getattr(spec, "rls_forced", False):
-        ddls.append(cls.enable_rls(schema, table, force=True))
-    for pol in getattr(spec, "policies", ()):
-        ddls.append(
-            cls.create_policy(
-                schema,
-                table,
-                req_str(pol, "name"),
-                cmd=str(getattr(pol, "cmd", "ALL")),
-                roles=tuple(getattr(pol, "roles", ())),
-                using_sql=getattr(pol, "using_sql", None),
-                with_check_sql=getattr(pol, "with_check_sql", None),
-                permissive=bool(getattr(pol, "permissive", True)),
-            )
-        )
-    if getattr(spec, "append_only", False) and schema:
-        ddls.append(cls(sql=sql_append_only_function(str(schema))))
-        ddls.append(cls(sql=sql_append_only_trigger(str(schema), table)))

@@ -1,53 +1,20 @@
 """Table and column DDL compilation helpers backed by `CompiledDdl`."""
 
-from dataclasses import dataclass
-
-from pgdorm.migrate._catalog import (
-    CheckSnapshot,
-    ColumnSnapshot,
-    ExcludeSnapshot,
-    PartitionSnapshot,
-    TableSnapshot,
-    TemporalSnapshot,
-    UniqueSnapshot,
-)
+from pgdorm.enums import GeneratedMode
+from pgdorm.migrate._catalog import ColumnSnapshot, TableSnapshot
 from pgdorm.migrate._plan._op_base import format_ident
+from pgdorm.model import (
+    ColumnIrSpec,
+    PartitionBy,
+    PgType,
+    ResolvedCheck,
+    ResolvedExclude,
+    ResolvedForeignKey,
+    ResolvedTemporal,
+    ResolvedUnique,
+    TableIrSpec,
+)
 from pgdorm.query._internal import CompiledDdl
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _GenAdapter:
-    expr_sql: str
-    mode: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _ColAdapter:
-    name: str
-    pg_type: str
-    nullable: bool
-    primary_key: bool
-    identity: bool
-    default_sql: str | None
-    generated: _GenAdapter | None
-    not_null_name: str | None
-    collation: str | None
-    unique: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _FkAdapter:
-    name: str
-    columns: tuple[str, ...]
-    ref_schema: str | None
-    ref_table: str
-    ref_columns: tuple[str, ...]
-    on_delete: str | None
-    on_delete_columns: tuple[str, ...]
-    deferrable: bool
-    initially_deferred: bool
-    enforced: bool
-    period: bool
 
 
 def split_on_delete(on_delete: str | None) -> tuple[str | None, tuple[str, ...]]:
@@ -63,26 +30,7 @@ def split_on_delete(on_delete: str | None) -> tuple[str | None, tuple[str, ...]]
     return s, ()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _TableAdapter:
-    name: str
-    schema: str | None
-    columns: tuple[_ColAdapter, ...]
-    pk_order: tuple[str, ...]
-    pk_name: str | None
-    foreign_keys: tuple[_FkAdapter, ...]
-    unique_constraints: tuple[UniqueSnapshot, ...]
-    checks: tuple[CheckSnapshot, ...]
-    temporal_constraints: tuple[TemporalSnapshot, ...]
-    excludes: tuple[ExcludeSnapshot, ...]
-    partition_by: PartitionSnapshot | None
-    unlogged: bool
-    temp: object = None
-
-
 def _format_col_sql(col: ColumnSnapshot) -> str:
-    from pgdorm.model import PgType  # noqa: PLC0415
-
     pg_type = PgType.parse(col.pg_type).sql if col.pg_type else col.pg_type
     parts = [format_ident(col.name), pg_type]
     if col.collation:
@@ -123,29 +71,23 @@ def build_create_table_sql(
 ) -> str:
     """Compile a `TableSnapshot` into canonical `CREATE [UNLOGGED] TABLE` SQL via `CompiledDdl`."""
     has_temporal_pk = any(tc.is_primary_key for tc in tbl.temporal_constraints)
-    col_adapters = tuple(
-        _ColAdapter(
+    col_specs = tuple(
+        ColumnIrSpec(
             name=c.name,
             pg_type=c.pg_type,
             nullable=c.nullable,
             primary_key=c.primary_key,
             identity=c.identity,
             default_sql=c.default_sql,
-            generated=(
-                _GenAdapter(
-                    expr_sql=c.generated_expr,
-                    mode="stored" if c.generated_stored else "virtual",
-                )
-                if c.generated_expr is not None
-                else None
-            ),
+            generated_expr_sql=c.generated_expr,
+            generated_mode=(GeneratedMode.STORED if c.generated_stored else GeneratedMode.VIRTUAL),
             not_null_name=c.not_null_constraint,
             collation=format_collation_sql(c.collation),
         )
         for c in tbl.columns
     )
     active_fks = tuple(
-        _FkAdapter(
+        ResolvedForeignKey(
             name=fk.name,
             columns=fk.columns,
             ref_schema=fk.ref_schema or schema,
@@ -161,18 +103,41 @@ def build_create_table_sql(
         for fk in tbl.foreign_keys
         if fk.name not in defer_fks
     )
-    spec = _TableAdapter(
+    spec = TableIrSpec(
         name=tbl.name,
         schema=schema,
-        columns=col_adapters,
+        columns=col_specs,
         pk_order=() if has_temporal_pk else tbl.primary_key_columns,
         pk_name=tbl.primary_key_name,
         foreign_keys=active_fks,
-        unique_constraints=tbl.unique_constraints,
-        checks=tbl.checks,
-        temporal_constraints=tbl.temporal_constraints,
-        excludes=tbl.excludes,
-        partition_by=tbl.partition_by,
+        unique_constraints=tuple(
+            ResolvedUnique(name=u.name, columns=u.columns, nulls_not_distinct=u.nulls_not_distinct)
+            for u in tbl.unique_constraints
+        ),
+        checks=tuple(
+            ResolvedCheck(name=ck.name, expr_sql=ck.expr_sql, enforced=ck.enforced)
+            for ck in tbl.checks
+        ),
+        temporal_constraints=tuple(
+            ResolvedTemporal(
+                name=tc.name,
+                columns=tc.columns,
+                range_column=tc.range_column,
+                is_primary_key=tc.is_primary_key,
+            )
+            for tc in tbl.temporal_constraints
+        ),
+        excludes=tuple(
+            ResolvedExclude(
+                name=ex.name, using=ex.using, elements=ex.elements, where_sql=ex.where_sql
+            )
+            for ex in tbl.excludes
+        ),
+        partition_by=(
+            PartitionBy(strategy=tbl.partition_by.strategy, columns=tbl.partition_by.columns)
+            if tbl.partition_by is not None
+            else None
+        ),
         unlogged=tbl.unlogged,
     )
     return CompiledDdl.create_table(spec, if_not_exists=True).sql

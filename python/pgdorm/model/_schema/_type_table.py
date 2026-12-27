@@ -224,6 +224,8 @@ def _resolve_tt_class_options(
 class TypeTableMeta(EnumType):
     """Metaclass for `pg.TypeTable` lookup enums backed by 2-column PostgreSQL tables."""
 
+    __pg_meta__: TableInfo
+
     @classmethod
     def __prepare__(  # ty: ignore[incompatible-method-override]
         metacls,  # noqa: N804

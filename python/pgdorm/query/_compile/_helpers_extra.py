@@ -26,9 +26,10 @@ def resolve_partition_target(
     """Resolve a partition name or Table class into `(schema, table_name)`."""
     if is_concrete_table(target):
         tbl = unwrap_table_cls(target)
+        meta = tbl.__pg_meta__
         return (
-            getattr(tbl, "__pg_schema__", None) or default_schema,
-            str(getattr(tbl, "__pg_table__", tbl.__name__.lower())),
+            meta.schema or default_schema,
+            meta.table or tbl.__name__.lower(),
         )
     if not isinstance(target, str) or not target.strip():
         raise QueryBuildError(f"Invalid partition target: {target!r}")
@@ -48,11 +49,11 @@ def compile_create_partition(
     """Compile `CREATE TABLE [IF NOT EXISTS] <part> PARTITION OF <parent> ...`."""
     if not isinstance(bounds, PartitionBounds):
         raise QueryBuildError(f"bounds= must be a PartitionBounds, got {type(bounds).__name__}")
-    part_by = getattr(parent, "__pg_partition_by__", None)
-    strategy = str(getattr(part_by, "strategy", "")) if part_by is not None else None
+    meta = parent.__pg_meta__
+    strategy = meta.partition_by.strategy.value if meta.partition_by is not None else None
     for_values, is_default = bounds.to_sql(expected_strategy=strategy)
-    p_schema = getattr(parent, "__pg_schema__", None)
-    p_table = str(getattr(parent, "__pg_table__", parent.__name__.lower()))
+    p_schema = meta.schema
+    p_table = meta.table or parent.__name__.lower()
     part_schema, part_name = resolve_partition_target(name, p_schema)
     return CompiledDdl.create_partition(
         p_schema,
@@ -87,11 +88,11 @@ def compile_attach_partition(
     """Compile `ALTER TABLE <parent> ATTACH PARTITION <part> ...`."""
     if not isinstance(bounds, PartitionBounds):
         raise QueryBuildError(f"bounds= must be a PartitionBounds, got {type(bounds).__name__}")
-    part_by = getattr(parent, "__pg_partition_by__", None)
-    strategy = str(getattr(part_by, "strategy", "")) if part_by is not None else None
+    meta = parent.__pg_meta__
+    strategy = meta.partition_by.strategy.value if meta.partition_by is not None else None
     for_values, is_default = bounds.to_sql(expected_strategy=strategy)
-    p_schema = getattr(parent, "__pg_schema__", None)
-    p_table = str(getattr(parent, "__pg_table__", parent.__name__.lower()))
+    p_schema = meta.schema
+    p_table = meta.table or parent.__name__.lower()
     part_schema, part_name = resolve_partition_target(name, p_schema)
     return CompiledDdl.attach_partition(
         p_schema,
@@ -115,8 +116,9 @@ def compile_detach_partition(
         raise_value_error(
             "compile_detach_partition() cannot combine concurrently=True and finalize=True"
         )
-    p_schema = getattr(parent, "__pg_schema__", None)
-    p_table = str(getattr(parent, "__pg_table__", parent.__name__.lower()))
+    p_meta = parent.__pg_meta__
+    p_schema = p_meta.schema
+    p_table = p_meta.table or parent.__name__.lower()
     part_schema, part_name = resolve_partition_target(name, p_schema)
     return CompiledDdl.detach_partition(
         p_schema,
@@ -133,22 +135,22 @@ def validate_keyed_state_table(state_table: type[Table], pool_mode: PoolMode) ->
     if (
         not isinstance(state_table, TableMeta)
         or state_table is Table
-        or getattr(state_table, "__pg_abstract__", False)
+        or state_table.__pg_meta__.abstract
     ):
         raise QueryBuildError(
             f"iterate_keyed() state_table must be a concrete pg.Table subclass, got {state_table!r}"
         )
-    temp_mode = getattr(state_table, "__pg_temp_mode__", None)
-    if temp_mode is None:
+    meta = state_table.__pg_meta__
+    if meta.temp_mode is None:
         raise QueryBuildError(
             f"iterate_keyed() state_table '{state_table.__name__}' must be temp=OnCommit.*"
         )
-    if pool_mode is PoolMode.TRANSACTION and temp_mode is not OnCommit.DROP:
+    if pool_mode is PoolMode.TRANSACTION and meta.temp_mode is not OnCommit.DROP:
         raise QueryBuildError(
             f"iterate_keyed() under PoolMode.TRANSACTION requires temp=OnCommit.DROP "
             f"on '{state_table.__name__}'"
         )
-    if not getattr(state_table, "__pg_pk_order__", ()):
+    if not meta.pk_order:
         raise QueryBuildError(
             f"iterate_keyed() state_table '{state_table.__name__}' requires a pg.pk() primary key"
         )

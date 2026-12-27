@@ -27,8 +27,10 @@ class TypeDecorator[PyT, DbT]:
 
 
 class _ColLikeProto(Protocol):
-    pg_type: str
-    type_decorator: object
+    @property
+    def pg_type(self) -> str: ...
+    @property
+    def type_decorator(self) -> TypeDecorator[object, object] | None: ...
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

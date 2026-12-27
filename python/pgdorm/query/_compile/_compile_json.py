@@ -11,7 +11,7 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import NestedIncludeSlot, NestedIntoPlan
+from pgdorm.query._clauses import NestedIncludeSlot, NestedIntoTarget
 from pgdorm.query._compile._compile_core import _collect_all_ctes, render_stmt_recursive
 from pgdorm.query._compile._compile_includes import (
     _append_target_filters,
@@ -284,7 +284,7 @@ def _compile_nested_select_json(
     include_secrets: bool,
     tag_suffix: str,
 ) -> CompiledQuery:
-    plan: NestedIntoPlan | None = getattr(sel.into_target, "_plan", None)
+    plan = sel.into_target._plan if isinstance(sel.into_target, NestedIntoTarget) else None
     if plan is None:
         raise QueryBuildError(
             "JsonMode.SERVER requires .into(RowModel) on Select.include(...) queries"

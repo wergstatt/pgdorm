@@ -378,7 +378,7 @@ def commit_sti_variant(
         **root_meta.variant_required_cols,
         variant: tuple(c for c in own_required if c not in base_names),
     }
-    set_table_meta(
+    new_root_meta = set_table_meta(
         root,
         replace(
             root_meta,
@@ -406,6 +406,29 @@ def commit_sti_variant(
             "variant_required_cols",
         ),
     )
+    for var_cls in variants_map.values():
+        set_table_meta(
+            var_cls,
+            replace(
+                table_info(var_cls),
+                pk_order=new_root_meta.pk_order,
+                inheritance=new_root_meta.inheritance,
+                resolved_fks=new_root_meta.resolved_fks,
+                logical_fks=new_root_meta.logical_fks,
+                resolved_uniques=new_root_meta.resolved_uniques,
+                resolved_indexes=new_root_meta.resolved_indexes,
+                resolved_temporal=new_root_meta.resolved_temporal,
+                resolved_excludes=new_root_meta.resolved_excludes,
+                resolved_checks=new_root_meta.resolved_checks,
+                partition_by=new_root_meta.partition_by,
+                external_partition=new_root_meta.external_partition,
+                extensions=new_root_meta.extensions,
+                unlogged=new_root_meta.unlogged,
+                optimistic_lock=new_root_meta.optimistic_lock,
+                read_only=new_root_meta.read_only,
+                temp_mode=new_root_meta.temp_mode,
+            ),
+        )
 
 
 __all__ = [

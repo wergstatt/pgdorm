@@ -22,6 +22,7 @@ from pgdorm.query._ast._proj_infer import (
     returning_projected_pairs,
     source_projected_pairs,
 )
+from pgdorm.query._ast._returning import Returning
 from pgdorm.query._ast._select_helpers import normalize_order_items
 from pgdorm.query._ast._sources import (
     Cte,
@@ -29,6 +30,7 @@ from pgdorm.query._ast._sources import (
     Executable,
     ReadQuery,
     RecursiveCte,
+    SelectLike,
     WriteCte,
     _T_co,
     is_concrete_table,
@@ -45,18 +47,12 @@ from pgdorm.query._clauses import (
 )
 
 
-def _is_select_like(query: object) -> bool:
-    return hasattr(query, "explicit_columns") and hasattr(query, "source")
-
-
 def _col_map_for_into(query: object) -> dict[str, ColBase | None]:
-    if _is_select_like(query):
-        explicit: Sequence[object] = getattr(query, "explicit_columns", ())
-        if explicit:
-            return explicit_col_map(explicit)
-        src = getattr(query, "source", None)
-        if src is not None and is_concrete_table(src):
-            return dict(getattr(unwrap_table_cls(src), "__pg_columns__", {}))
+    if isinstance(query, SelectLike):
+        if query.explicit_columns:
+            return explicit_col_map(query.explicit_columns)
+        if query.source is not None and is_concrete_table(query.source):
+            return dict(unwrap_table_cls(query.source).__pg_meta__.columns)
         return {}
     if isinstance(query, SetOp):
         return _col_map_for_into(query.left)
@@ -97,23 +93,21 @@ def infer_projected_cols(
 
 
 def _raw_projected_pairs(query: object) -> list[tuple[str | None, str]]:
-    if _is_select_like(query):
+    if isinstance(query, SelectLike):
         return _select_projected_pairs(query)
     if isinstance(query, SetOp):
         return _raw_projected_pairs(query.left)
     if isinstance(query, (WithQuery, WriteWithQuery)):
         return _raw_projected_pairs(query.query)
-    ret_items: Sequence[object] = getattr(query, "returning_items", ())
-    if ret_items:
-        return returning_projected_pairs(ret_items)
+    if isinstance(query, Returning) and query.returning_items:
+        return returning_projected_pairs(query.returning_items)
     return []
 
 
-def _select_projected_pairs(sel: object) -> list[tuple[str | None, str]]:
-    if explicit := getattr(sel, "explicit_columns", ()):
-        return [item_name_and_type(item) for item in explicit]
-    src = getattr(sel, "source", None)
-    return source_projected_pairs(src) if src is not None else []
+def _select_projected_pairs(sel: SelectLike) -> list[tuple[str | None, str]]:
+    if sel.explicit_columns:
+        return [item_name_and_type(item) for item in sel.explicit_columns]
+    return source_projected_pairs(sel.source) if sel.source is not None else []
 
 
 class _QueryMetaMixin:
@@ -305,8 +299,7 @@ def cte(
             _projected_cols=proj,
         )
     if isinstance(query, Executable):
-        ret_items = getattr(query, "returning_items", ())
-        if not ret_items:
+        if not isinstance(query, Returning) or not query.returning_items:
             raise QueryBuildError(
                 f"Writable CTE '{clean}' must include a non-empty .returning(...) clause"
             )

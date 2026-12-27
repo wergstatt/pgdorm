@@ -5,7 +5,6 @@ from dataclasses import dataclass
 
 from pgdorm.enums import JoinKind, LateralJoinKind
 from pgdorm.model import (
-    ColBase,
     ColNode,
     CompareNode,
     ExistsNode,
@@ -17,6 +16,7 @@ from pgdorm.model import (
     LitNode,
     PgType,
     SubqueryNode,
+    Table,
 )
 from pgdorm.query._ast import (
     AnyTableLike,
@@ -33,6 +33,7 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
+from pgdorm.query._clauses import child_expr_nodes
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
@@ -71,15 +72,7 @@ class _SubqueryCarrierExpr(ExprBase):
 def _has_subquery_node(node: ExprNode) -> bool:
     if isinstance(node, (ExistsNode, InSubqueryNode, SubqueryNode)):
         return True
-    for attr in ("left", "right", "expr", "operand", "agg", "predicate"):
-        sub = getattr(node, attr, None)
-        if isinstance(sub, ExprNode) and _has_subquery_node(sub):
-            return True
-    for seq_attr in ("args", "items"):
-        for item in getattr(node, seq_attr, ()):
-            if isinstance(item, ExprNode) and _has_subquery_node(item):
-                return True
-    return False
+    return any(_has_subquery_node(child) for child in child_expr_nodes(node))
 
 
 def _tag_expr(expr: ExprBase, provenance: str, owner: str) -> ExprBase:
@@ -91,19 +84,17 @@ def _tag_expr(expr: ExprBase, provenance: str, owner: str) -> ExprBase:
 
 def sti_discriminator_predicate(source: AnyTableLike) -> ExprBase | None:
     """Return the STI variant discriminator filter (`col = variant_value`) if applicable."""
-    tbl = unwrap_table_cls(source)
-    inh = getattr(tbl, "__pg_inheritance__", None)
-    disc_col = getattr(inh, "discriminator_col", None) if inh is not None else None
-    disc_val = getattr(tbl, "__pg_variant__", None)
-    if disc_col is None or disc_val is None:
+    meta = unwrap_table_cls(source).__pg_meta__
+    inh = meta.inheritance
+    if inh is None or meta.variant is None:
         return None
     alias = source_alias_name(source)
-    col_obj: ColBase | None = getattr(tbl, "__pg_columns__", {}).get(str(disc_col))
+    col_obj = meta.columns.get(inh.discriminator_col)
     pg_t = col_obj.pg_type if col_obj is not None else "int4"
     node = CompareNode(
         op="=",
-        left=ColNode(table=alias, name=str(disc_col), pg_type=pg_t),
-        right=LitNode(value=disc_val, pg_type=pg_t),
+        left=ColNode(table=alias, name=inh.discriminator_col, pg_type=pg_t),
+        right=LitNode(value=meta.variant, pg_type=pg_t),
     )
     return Expr(node, pg_type="bool")
 
@@ -113,14 +104,16 @@ def default_filter_predicate(source: AnyTableLike, *, unfiltered: bool) -> ExprB
     if unfiltered:
         return None
     tbl = unwrap_table_cls(source)
-    fn: Callable[[], ExprBase | None] | None = getattr(tbl, "__default_filter__", None)
-    if fn is None or not callable(fn):
+    if not issubclass(tbl, Table):
+        return None
+    fn = tbl.__default_filter__
+    if not callable(fn):
         return None
     pred = fn()
     if pred is None:
         return None
     alias = source_alias_name(source)
-    tname = str(getattr(tbl, "__pg_table__", tbl.__name__.lower()))
+    tname = tbl.__pg_meta__.table or tbl.__name__.lower()
     if alias != tname:
         pred = _rebind_table_alias(pred, tname, alias)
     return _tag_expr(pred, "default_filter", alias)
@@ -129,7 +122,7 @@ def default_filter_predicate(source: AnyTableLike, *, unfiltered: bool) -> ExprB
 def _rebind_table_alias(expr: ExprBase, old_alias: str, new_alias: str) -> ExprBase:
     return Expr(
         _remap_node_table(expr.node, old_alias, new_alias),
-        pg_type=getattr(expr, "_pg_type", None),
+        pg_type=expr._pg_type,
     )
 
 

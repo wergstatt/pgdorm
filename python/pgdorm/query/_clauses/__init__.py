@@ -13,6 +13,7 @@ from pgdorm.query._clauses._ddl_validate import (
     validate_partition_strategy,
 )
 from pgdorm.query._clauses._errors import JoinLintError, UnsafeDmlError
+from pgdorm.query._clauses._expr_nodes import child_expr_nodes, node_pg_type
 from pgdorm.query._clauses._funcs import (
     CurrvalRef,
     array_agg,
@@ -54,9 +55,12 @@ from pgdorm.query._clauses._grouping import (
 )
 from pgdorm.query._clauses._into_targets import (
     FieldPostSpec,
+    FlatIntoTarget,
     NestedIncludeSlot,
     NestedIntoPlan,
+    NestedIntoTarget,
     NestedScalarSlot,
+    TuplePostTarget,
     build_tuple_post_target,
     extract_row_model_fields,
     is_optional_annotation,
@@ -103,6 +107,7 @@ __all__ = [
     "CurrvalRef",
     "CycleClause",
     "FieldPostSpec",
+    "FlatIntoTarget",
     "FrameBound",
     "GroupByItem",
     "GroupBySpec",
@@ -110,6 +115,7 @@ __all__ = [
     "MergeActionRef",
     "NestedIncludeSlot",
     "NestedIntoPlan",
+    "NestedIntoTarget",
     "NestedScalarSlot",
     "NewRef",
     "OldRef",
@@ -118,6 +124,7 @@ __all__ = [
     "RowLock",
     "SearchClause",
     "StageOptions",
+    "TuplePostTarget",
     "UnsafeDmlError",
     "WindowFrame",
     "array_agg",
@@ -125,6 +132,7 @@ __all__ = [
     "bool_and",
     "bool_or",
     "build_tuple_post_target",
+    "child_expr_nodes",
     "coerce_uuid_str",
     "compile_pydantic_dict_validator",
     "compile_pydantic_tuple_validator",
@@ -153,6 +161,7 @@ __all__ = [
     "merge_action",
     "min",
     "new",
+    "node_pg_type",
     "normalize_on_delete",
     "old",
     "percent_rank",

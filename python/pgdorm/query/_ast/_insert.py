@@ -75,7 +75,7 @@ class Insert[T](_ReturningMixin, Executable[T]):
             and not by_name
             and isinstance(row, Table)
             and issubclass(type(row), self.table)
-            and getattr(type(row), "__pg_variant__", None) is not None
+            and type(row).__pg_meta__.variant is not None
         ):
             eff_table = type(row)
         else:
@@ -162,11 +162,9 @@ class Insert[T](_ReturningMixin, Executable[T]):
         if columns is not None:
             col_names = validate_from_select_cols(self.table, columns)
         else:
-            t_cols: Mapping[str, ColBase] = getattr(self.table, "__pg_columns__", {})
+            t_cols = self.table.__pg_meta__.columns
             col_names = tuple(
-                cname
-                for cname, col in t_cols.items()
-                if not getattr(col, "identity", False) and getattr(col, "generated", None) is None
+                cname for cname, col in t_cols.items() if not col.identity and col.generated is None
             )
             if not col_names:
                 raise QueryBuildError(f"Table '{self.table.__name__}' has no writable columns")

@@ -4,6 +4,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Protocol, runtime_checkable
 
+from pgdorm.enums import GeneratedMode
 from pgdorm.migrate._catalog._from_tables_rbac import extract_roles_and_grants
 from pgdorm.migrate._catalog._norm_types import PG_KEYWORDS, normalize_on_delete
 from pgdorm.migrate._catalog._snap_index import (
@@ -99,11 +100,8 @@ def _build_columns(ir: TableIrSpec, col_defs: Mapping[str, object]) -> tuple[Col
     cols: list[ColumnSnapshot] = []
     for c in ir.columns:
         c_obj = col_defs.get(c.name)
-        gen = c.generated
-        gen_expr = getattr(gen, "expr_sql", None) if gen is not None else None
-        gen_stored = (
-            str(getattr(gen, "mode", "virtual")).lower() == "stored" if gen is not None else False
-        )
+        gen_expr = c.generated_expr_sql
+        gen_stored = c.generated_expr_sql is not None and c.generated_mode is GeneratedMode.STORED
         nn_name = None if c.nullable else getattr(c_obj, "not_null_name", None)
         cols.append(
             ColumnSnapshot(
@@ -113,7 +111,7 @@ def _build_columns(ir: TableIrSpec, col_defs: Mapping[str, object]) -> tuple[Col
                 primary_key=c.primary_key,
                 identity=c.identity,
                 default_sql=c.default_sql,
-                generated_expr=str(gen_expr) if gen_expr is not None else None,
+                generated_expr=gen_expr,
                 generated_stored=gen_stored,
                 not_null_constraint=str(nn_name) if nn_name is not None else None,
                 server_managed=bool(getattr(c_obj, "server_managed", False)),

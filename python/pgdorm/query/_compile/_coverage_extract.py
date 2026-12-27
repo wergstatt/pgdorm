@@ -1,7 +1,7 @@
 """Entry points (`inspect_compiled_coverage`, `attach_compiled_probe`) for SQL AST coverage."""
 
-from collections.abc import Mapping
-from typing import Protocol
+from collections.abc import Iterable, Mapping
+from typing import Protocol, runtime_checkable
 
 from pgdorm.query._ast import (
     Cte,
@@ -46,17 +46,35 @@ class _CompiledLike(Protocol):
     search_path: str | None
 
 
+@runtime_checkable
+class _CoverageSpecProto(Protocol):
+    @property
+    def not_null_cols(
+        self,
+    ) -> Iterable[tuple[str, Iterable[str]]] | Mapping[str, Iterable[str]]: ...
+    @property
+    def range_cols(self) -> Iterable[tuple[str, Iterable[str]]] | Mapping[str, Iterable[str]]: ...
+    @property
+    def safe_functions(self) -> Iterable[tuple[str, str]]: ...
+    @property
+    def strict(self) -> bool: ...
+    @property
+    def shortcut_dml(self) -> bool: ...
+
+
 def _build_null_context(spec: object) -> tuple[NullContext, frozenset[str], bool]:
     if isinstance(spec, Mapping):
         raw_nn = spec.get("not_null_cols", ()) or ()
         raw_rc = spec.get("range_cols", ()) or ()
         raw_sf = spec.get("safe_functions", ()) or ()
         strict = bool(spec.get("strict", False))
+    elif isinstance(spec, _CoverageSpecProto):
+        raw_nn = spec.not_null_cols
+        raw_rc = spec.range_cols
+        raw_sf = spec.safe_functions
+        strict = spec.strict
     else:
-        raw_nn = getattr(spec, "not_null_cols", ()) or ()
-        raw_rc = getattr(spec, "range_cols", ()) or ()
-        raw_sf = getattr(spec, "safe_functions", ()) or ()
-        strict = bool(getattr(spec, "strict", False))
+        raw_nn, raw_rc, raw_sf, strict = (), (), (), False
 
     nn_items = raw_nn.items() if isinstance(raw_nn, Mapping) else raw_nn
     rc_items = raw_rc.items() if isinstance(raw_rc, Mapping) else raw_rc
@@ -211,10 +229,10 @@ def _compile_probe_for_stmt(
         bound_values=bound_values,
         subquery_renderer=_render_subquery_cb,
     )
-    shortcut_dml = bool(
-        spec.get("shortcut_dml", False)
+    shortcut_dml = (
+        bool(spec.get("shortcut_dml", False))
         if isinstance(spec, Mapping)
-        else getattr(spec, "shortcut_dml", False)
+        else (spec.shortcut_dml if isinstance(spec, _CoverageSpecProto) else False)
     )
     state = ProbeBuilderState(
         search_path=compiled.search_path,

@@ -1,8 +1,9 @@
 """Core AST-to-`CompiledQuery` compiler and hydration-target resolver (below `_prepare.py`)."""
 
 from collections.abc import Callable
+from typing import Protocol, runtime_checkable
 
-from pgdorm.model import AliasedExpr, ColBase, ColNode, PgType, Table, TypeTable
+from pgdorm.model import AliasedExpr, ColBase, ColNode, PgType, Table, TableInfo, TypeTable
 from pgdorm.query._ast import (
     Cte,
     Delete,
@@ -24,7 +25,7 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import NewRef, OldRef, build_tuple_post_target
+from pgdorm.query._clauses import NewRef, OldRef, TuplePostTarget, build_tuple_post_target
 from pgdorm.query._compile._compile_dml import (
     compile_delete_body,
     compile_insert_body,
@@ -162,6 +163,25 @@ def _sanitize_op_tag(tag: str) -> str:
     return clean.strip()
 
 
+@runtime_checkable
+class _StmtMetaProto(Protocol):
+    @property
+    def op_tag(self) -> str | None: ...
+    @property
+    def timeout_ms(self) -> int | None: ...
+
+
+@runtime_checkable
+class _HasUnprobeableAck(Protocol):
+    @property
+    def unprobeable_ack_reason(self) -> str | None: ...
+
+
+def _col_owner_table_name(col: ColBase) -> str:
+    meta = TableInfo.try_of(col.owner)
+    return meta.table if meta is not None and meta.table else "col"
+
+
 def compile_ast_statement(
     stmt: object,
     *,
@@ -183,7 +203,9 @@ def compile_ast_statement(
         sql = _merge_with_clauses(cte_sql, body_sql)
     else:
         sql = render_stmt_recursive(writer, main_stmt, False)
-    op_tag: str | None = getattr(stmt, "op_tag", None)
+    op_tag = stmt.op_tag if isinstance(stmt, _StmtMetaProto) else None
+    timeout_ms = stmt.timeout_ms if isinstance(stmt, _StmtMetaProto) else None
+    unprobeable_ack = stmt.unprobeable_ack_reason if isinstance(stmt, _HasUnprobeableAck) else None
     if op_tag is not None:
         safe_tag = _sanitize_op_tag(op_tag)
         sql = f"{sql}\n/* op:{safe_tag} */"
@@ -199,10 +221,10 @@ def compile_ast_statement(
         op_tag=op_tag,
         cacheable=True,
         requires_pg19=writer.requires_pg19,
-        timeout_ms=getattr(stmt, "timeout_ms", None),
+        timeout_ms=timeout_ms,
         search_path=search_path,
         stmt_ast=stmt,
-        unprobeable_ack_reason=getattr(stmt, "unprobeable_ack_reason", None),
+        unprobeable_ack_reason=unprobeable_ack,
         param_names=tuple(writer.param_names),
         param_binders=tuple(writer.param_binders),
         custom_tags=custom_tags,
@@ -226,12 +248,12 @@ def _select_source_tables(stmt: Select[object]) -> dict[str, type[Table | TypeTa
     if stmt.source is not None and is_concrete_table(stmt.source):
         tbl = unwrap_table_cls(stmt.source)
         out[source_alias_name(stmt.source)] = tbl
-        out[str(getattr(tbl, "__pg_table__", ""))] = tbl
+        out[tbl.__pg_meta__.table] = tbl
     for j in stmt.joins:
         if is_concrete_table(j.target):
             tbl = unwrap_table_cls(j.target)
             out[source_alias_name(j.target)] = tbl
-            out[str(getattr(tbl, "__pg_table__", ""))] = tbl
+            out[tbl.__pg_meta__.table] = tbl
     return out
 
 
@@ -247,10 +269,9 @@ def _returning_hydration_target(stmt: Returning[object]) -> object | None:
     if len(stmt.returning_items) == 1 and is_concrete_table(stmt.returning_items[0]):
         return unwrap_table_cls(stmt.returning_items[0])
     tbl_map: dict[str, type[Table | TypeTable]] = {}
-    inner_tbl = getattr(stmt.stmt, "table", None)
+    inner_tbl = target_table_of(stmt.stmt)
     if inner_tbl is not None and is_concrete_table(inner_tbl):
-        tbl = unwrap_table_cls(inner_tbl)
-        tbl_map[str(getattr(tbl, "__pg_table__", ""))] = tbl
+        tbl_map[inner_tbl.__pg_meta__.table] = inner_tbl
     return _tuple_post_for_items(stmt.returning_items, tbl_map)
 
 
@@ -259,15 +280,22 @@ def _setop_hydration_target(stmt: SetOp[object]) -> object | None:
     right_h = ast_hydration_target(stmt.right)
     if left_h is right_h:
         return left_h
-    lp = getattr(left_h, "__pg_tuple_post__", None)
-    return left_h if lp is not None and lp == getattr(right_h, "__pg_tuple_post__", None) else None
+    if (
+        isinstance(left_h, TuplePostTarget)
+        and isinstance(right_h, TuplePostTarget)
+        and left_h.__pg_tuple_post__ == right_h.__pg_tuple_post__
+    ):
+        return left_h
+    return None
 
 
 def ast_hydration_target(stmt: object) -> object | None:
     """Resolve runtime hydration target for a concrete AST statement."""
-    into = getattr(stmt, "into_target", None)
-    if into is not None:
-        return into
+    if (
+        isinstance(stmt, (Select, SetOp, WithQuery, WriteWithQuery, Returning))
+        and stmt.into_target is not None
+    ):
+        return stmt.into_target
     if isinstance(stmt, Select):
         return _select_hydration_target(stmt)
     if isinstance(stmt, SetOp):
@@ -285,9 +313,7 @@ def _resolve_aliased_col(
     if isinstance(item.node, ColNode) and item.node.table is not None:
         tbl = source_tables.get(item.node.table)
         if tbl is not None:
-            col = getattr(tbl, "__pg_columns__", {}).get(item.node.name)
-            if isinstance(col, ColBase):
-                return col
+            return tbl.__pg_meta__.columns.get(item.node.name)
     return None
 
 
@@ -299,17 +325,14 @@ def _tuple_post_for_items(
     specs: list[tuple[ColBase | None, str]] = []
     for item in items:
         if isinstance(item, ColBase):
-            tbl_name = getattr(getattr(item, "owner", None), "__pg_table__", "col")
-            specs.append((item, f"{tbl_name}.{item.name}"))
+            specs.append((item, f"{_col_owner_table_name(item)}.{item.name}"))
         elif isinstance(item, (OldRef, NewRef)):
             col = item.col
-            tbl_name = getattr(getattr(col, "owner", None), "__pg_table__", "col")
-            specs.append((col, f"{tbl_name}.{col.name}"))
+            specs.append((col, f"{_col_owner_table_name(col)}.{col.name}"))
         elif isinstance(item, AliasedExpr):
             inner_col = _resolve_aliased_col(item, tbl_map)
             if isinstance(inner_col, ColBase):
-                tbl_name = getattr(getattr(inner_col, "owner", None), "__pg_table__", "col")
-                specs.append((inner_col, f"{tbl_name}.{inner_col.name}"))
+                specs.append((inner_col, f"{_col_owner_table_name(inner_col)}.{inner_col.name}"))
             else:
                 specs.append((None, ""))
         else:

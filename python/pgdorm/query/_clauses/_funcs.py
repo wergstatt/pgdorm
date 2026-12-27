@@ -18,6 +18,7 @@ from pgdorm.model import (
     ParamNode,
     ParamRef,
     QueryBuildError,
+    TableInfo,
     UntypedParamRef,
     coerce_bool_predicate,
 )
@@ -60,7 +61,7 @@ def _wrap_filter(node: ExprNode, filter_pred: BoolPredicate | None) -> ExprNode:
 def _expr_pg_type(expr: object) -> str | None:
     if isinstance(expr, ColBase):
         return expr.pg_type
-    return getattr(expr, "_pg_type", None)
+    return expr._pg_type if isinstance(expr, ExprBase) else None
 
 
 def _sum_result_pg_type(operand_pg_type: str | None) -> str:
@@ -408,14 +409,15 @@ def currval(col: ColBase) -> Expr[int]:
     """SQL `currval(pg_get_serial_sequence('schema.table', 'col'))`."""
     if not isinstance(col, ColBase):
         raise TypeError(f"currval() expects a Col descriptor, got {type(col).__name__}")
-    tbl = getattr(col, "owner", None)
-    if tbl is None:
+    if col.owner is None:
         raise QueryBuildError(f"currval() requires a Table-bound column, got {col!r}")
-    schema = getattr(tbl, "__pg_schema__", None)
-    table_name = getattr(tbl, "__pg_table__", None)
-    if not table_name:
+    meta = TableInfo.try_of(col.owner)
+    if meta is None or not meta.table:
         raise QueryBuildError(f"currval() requires a concrete Table column, got {col!r}")
-    return Expr(CurrvalNode(schema=schema, table=str(table_name), column=col.name), pg_type="int8")
+    return Expr(
+        CurrvalNode(schema=meta.schema, table=meta.table, column=col.name),
+        pg_type="int8",
+    )
 
 
 def _niladic(name: str) -> Expr[str]:

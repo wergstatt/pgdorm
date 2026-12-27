@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, Self, overload
+from typing import Any, Protocol, Self, overload, runtime_checkable
 
 from pgdorm.model import (
     AliasedExpr,
@@ -35,6 +35,18 @@ from pgdorm.query._clauses import (
 type _RetExpr[R] = Expr[R] | OldRef[R] | NewRef[R]
 
 
+@runtime_checkable
+class _HasTable(Protocol):
+    @property
+    def table(self) -> type[Table | TypeTable]: ...
+
+
+@runtime_checkable
+class _HasSeqScanReason(Protocol):
+    @property
+    def allow_seq_scan_reason(self) -> str | None: ...
+
+
 def _returning_nested_table_plan(
     cls: type[object],
     fields: Sequence[tuple[str, object]],
@@ -46,8 +58,9 @@ def _returning_nested_table_plan(
     inner = unwrap_optional_inner(ann)
     if not isinstance(inner, (TableMeta, TypeTableMeta)) or not issubclass(target_table, inner):
         return None
-    t_cols: dict[str, ColBase] = dict(getattr(target_table, "__pg_columns__", {}))
-    pk_set = set(getattr(target_table, "__pg_pk_order__", ()))
+    meta = target_table.__pg_meta__
+    t_cols = meta.columns
+    pk_set = set(meta.pk_order)
     scalars = tuple(NestedScalarSlot(field_name=cn, col_index=i) for i, cn in enumerate(t_cols))
     pres = tuple(i for i, cn in enumerate(t_cols) if cn in pk_set) or (0,)
     child = NestedIntoPlan(
@@ -92,7 +105,7 @@ def validate_returning_into_model(
     """Validate `.into(RowModel)` on `Returning`, narrowing whole-table RETURNING projections."""
     cls = validate_into_model_cls(model_cls_obj)
     fields = extract_row_model_fields(cls)
-    t_cols: dict[str, ColBase] = dict(getattr(target_table, "__pg_columns__", {}))
+    t_cols = target_table.__pg_meta__.columns
     if len(returning_items) == 1 and is_concrete_table(returning_items[0]):
         if (nested := _returning_nested_table_plan(cls, fields, target_table)) is not None:
             return nested, returning_items
@@ -101,7 +114,7 @@ def validate_returning_into_model(
                 f"Fields {missing} on {cls.__name__} do not exist on {target_table.__name__}"
             )
         col_map: dict[str, ColBase | None] = {fn: t_cols[fn] for fn, _ in fields}
-        narrowed = tuple(getattr(target_table, fn) for fn, _ in fields)
+        narrowed = tuple(t_cols[fn] for fn, _ in fields)
         return wrap_flat_into_target(cls, col_map), narrowed
     by_name: dict[str, ColBase | None] = {}
     for item in returning_items:
@@ -142,10 +155,11 @@ class Returning[T](_DmlMetaMixin, Executable[T]):
     unprobeable_ack_reason: str | None = None
 
     def into[M](self, model_cls: type[M]) -> Returning[M]:
-        tbl = getattr(self.stmt, "table", None)
-        if tbl is None:
+        if not isinstance(self.stmt, _HasTable):
             raise QueryBuildError("Returning statement has no target table")
-        target, items = validate_returning_into_model(model_cls, tbl, self.returning_items)
+        target, items = validate_returning_into_model(
+            model_cls, self.stmt.table, self.returning_items
+        )
         return replace(self, returning_items=items, into_target=target)  # ty: ignore[invalid-explicit-return]
 
     def allow_seq_scan(self, *, reason: str) -> Returning[T]:
@@ -192,11 +206,12 @@ class _ReturningMixin:
                 "returning() requires a Table or at least one column or expression"
             )
         assert isinstance(self, Executable)
+        seq_reason = self.allow_seq_scan_reason if isinstance(self, _HasSeqScanReason) else None
         return Returning(
             stmt=self,
             returning_items=tuple(items),
             op_tag=self.op_tag,
             timeout_ms=self.timeout_ms,
-            allow_seq_scan_reason=getattr(self, "allow_seq_scan_reason", None),
+            allow_seq_scan_reason=seq_reason,
             unprobeable_ack_reason=self.unprobeable_ack_reason,
         )

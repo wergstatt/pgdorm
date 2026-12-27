@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from pgdorm.enums import SqlBranchKind
-from pgdorm.model import ExprNode
+from pgdorm.model import ExprNode, TableInfo
 from pgdorm.query._ast import Merge, MergeWhenClause, Select, source_alias_name
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
@@ -44,8 +44,9 @@ def _merge_source_cte(
 ) -> tuple[str, str]:
     if stmt.source_rows:
         row_cls = stmt.source_row_type or type(stmt.source_rows[0])
-        cols_map = getattr(row_cls, "__pg_columns__", {})
-        col_names = tuple(n for n, c in cols_map.items() if getattr(c, "generated", None) is None)
+        meta = TableInfo.try_of(row_cls)
+        cols_map = meta.columns if meta is not None else {}
+        col_names = tuple(n for n, c in cols_map.items() if c.generated is None)
         phs = [
             writer.bind_value(
                 [getattr(r, n, None) for r in stmt.source_rows],
@@ -58,7 +59,7 @@ def _merge_source_cte(
             for n in col_names
         ]
         defs = ", ".join(quote_ident(c) for c in col_names)
-        src_alias = str(getattr(row_cls, "__pg_table__", "s"))
+        src_alias = meta.table if meta is not None and meta.table else "s"
         return (
             f"  SELECT * FROM unnest({', '.join(phs)}) AS _ms({defs})",  # noqa: S608
             src_alias,
@@ -70,7 +71,7 @@ def _merge_source_cte(
 
 
 def _merge_on_and_key(stmt: Merge[object, object], w: SqlWriter) -> tuple[str, str]:
-    default_key = next(iter(getattr(stmt.table, "__pg_pk_order__", ("ctid",))))
+    default_key = next(iter(stmt.table.__pg_meta__.pk_order or ("ctid",)))
     if stmt.on_never_flag:
         return "false", default_key
     if stmt.on_pred is not None:

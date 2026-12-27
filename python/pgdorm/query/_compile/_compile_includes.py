@@ -1,5 +1,6 @@
 """Temporal (`asof_join`, `knn_join`) and `Select.include(...)` SQL compilation helpers."""
 
+import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
@@ -42,7 +43,7 @@ def render_asof_join(
     lint_temporal_index(spec.target, spec.by_pairs, spec.on_at_right, allow_seq_scan=allow_seq_scan)
     tbl = unwrap_table_cls(spec.target)
     alias = source_alias_name(spec.target)
-    t_cols = getattr(tbl, "__pg_columns__", {})
+    t_cols = tbl.__pg_meta__.columns
     kw = _LAT_JOIN_KW[spec.kind]
     prev_qual = writer.qualify_cols
     writer.qualify_cols = True
@@ -83,7 +84,7 @@ def render_knn_join(
     lint_temporal_index(spec.target, spec.by_pairs, spec.on_at_right, allow_seq_scan=allow_seq_scan)
     tbl = unwrap_table_cls(spec.target)
     alias = source_alias_name(spec.target)
-    t_cols = getattr(tbl, "__pg_columns__", {})
+    t_cols = tbl.__pg_meta__.columns
     kw = _LAT_JOIN_KW[spec.kind]
     prev_qual = writer.qualify_cols
     writer.qualify_cols = True
@@ -253,7 +254,7 @@ def _jsonb_row_item(target_alias: str, col_name: str, col: ColBase | None) -> st
 
 
 def _include_uses_jsonb_items(inc: IncludeSpec, slot: NestedIncludeSlot) -> bool:
-    t_cols = getattr(unwrap_table_cls(inc.target), "__pg_columns__", {})
+    t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
     return any(
         (col := t_cols.get(c)) is not None and col.pg_type.endswith("[]") for c in slot.col_names
     )
@@ -276,7 +277,7 @@ def _render_equi_include(
     )
     use_jsonb = slot.is_jsonb_rows or _include_uses_jsonb_items(inc, slot)
     if use_jsonb:
-        t_cols = getattr(unwrap_table_cls(inc.target), "__pg_columns__", {})
+        t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
         row_items = ", ".join(
             _jsonb_row_item(target_alias, c, t_cols.get(c)) for c in slot.col_names
         )
@@ -370,6 +371,16 @@ def _through_join_cond(
     return "ON " + " AND ".join(eqs)
 
 
+def _remap_field_val(
+    val: object, base_cte: str, base_col_map: Mapping[tuple[str, str], str]
+) -> object:
+    if isinstance(val, tuple):
+        return tuple(remap_on_node(x, base_cte, base_col_map) for x in val)
+    if dataclasses.is_dataclass(val) and not isinstance(val, type):
+        return remap_on_node(val, base_cte, base_col_map)
+    return val
+
+
 def remap_on_node(
     node: object, base_cte: str, base_col_map: Mapping[tuple[str, str], str]
 ) -> object:
@@ -377,21 +388,15 @@ def remap_on_node(
     if isinstance(node, ColNode) and node.table is not None:
         mapped = base_col_map.get((node.table, node.name))
         return replace(node, table=base_cte, name=mapped) if mapped is not None else node
-    dc_fields: Mapping[str, object] | None = getattr(node, "__dataclass_fields__", None)
-    if dc_fields is None:
+    if not dataclasses.is_dataclass(node) or isinstance(node, type):
         return node
     updates: dict[str, object] = {}
-    for fname in dc_fields:
-        val = getattr(node, fname)
-        if isinstance(val, tuple):
-            new_v: object = tuple(remap_on_node(x, base_cte, base_col_map) for x in val)
-        elif hasattr(val, "__dataclass_fields__"):
-            new_v = remap_on_node(val, base_cte, base_col_map)
-        else:
-            new_v = val
+    for f in dataclasses.fields(node):
+        val = getattr(node, f.name)
+        new_v = _remap_field_val(val, base_cte, base_col_map)
         if new_v != val:
-            updates[fname] = new_v
-    return replace(node, **updates) if updates else node  # ty: ignore[invalid-argument-type]
+            updates[f.name] = new_v
+    return replace(node, **updates) if updates else node
 
 
 def _render_lateral_include(
@@ -404,7 +409,7 @@ def _render_lateral_include(
     unfiltered: bool,
 ) -> tuple[str, list[str]]:
     target_alias = source_alias_name(inc.target)
-    t_cols = getattr(unwrap_table_cls(inc.target), "__pg_columns__", {})
+    t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
     row_items = ", ".join(_jsonb_row_item(target_alias, c, t_cols.get(c)) for c in slot.col_names)
     wheres: list[str] = []
     if inc.on_expr is not None:

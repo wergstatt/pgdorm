@@ -7,8 +7,21 @@ from types import SimpleNamespace
 import pytest
 
 import pgdorm as pgd
-from pgdorm.enums import OnCommit, PartitionStrategy, TableLockMode
-from pgdorm.model import ColNode, PartitionBounds, QueryBuildError
+from pgdorm.enums import GeneratedMode, OnCommit, PartitionStrategy, TableLockMode
+from pgdorm.model import (
+    ColNode,
+    ColumnIrSpec,
+    PartitionBounds,
+    PartitionBy,
+    QueryBuildError,
+    ResolvedCheck,
+    ResolvedExclude,
+    ResolvedIndex,
+    ResolvedPolicy,
+    ResolvedTemporal,
+    ResolvedUnique,
+    TableIrSpec,
+)
 from tests.test_support.dorm import Booking, DoorEvent, Guest, Room, StageGuestFeed
 from tests.test_support.model_fixtures import (
     CollatedEntry,
@@ -159,27 +172,35 @@ def test_ddl_comments_indexes_and_partitions() -> None:
     assert "WITH (fastupdate = off)" in idx_sql
     assert "WHERE active = TRUE" in idx_sql
 
-    idx_spec_no_schema = SimpleNamespace(
+    idx_spec_no_schema = ResolvedIndex(
         name="idx_plain",
         columns=("id",),
         unique=False,
         nulls_not_distinct=True,
-        concurrently=False,
         using="btree",
         where_sql=None,
         column_orders=("   ",),
-        opclasses=(),
-        exprs=(),
-        include=(),
-        storage_params=(),
-        schema=None,
-        table=None,
     )
     plain_idx = CompiledDdl.create_index(idx_spec_no_schema, schema="app", table="t")
     assert "NULLS NOT DISTINCT" not in plain_idx.sql
     assert "ON app.t (id)" in plain_idx.sql
 
-    idx_spec_with_schema = SimpleNamespace(name="idx_s", columns=("id",), schema="s1", table="t1")
+    idx_spec_with_schema = SimpleNamespace(
+        name="idx_s",
+        columns=("id",),
+        unique=False,
+        nulls_not_distinct=False,
+        using="btree",
+        where_sql=None,
+        column_orders=(),
+        opclasses=(),
+        exprs=(),
+        include=(),
+        storage_params=(),
+        schema="s1",
+        table="t1",
+        concurrently=False,
+    )
     assert "ON s1.t1 (id)" in CompiledDdl.create_index(idx_spec_with_schema).sql
 
     assert CompiledDdl.create_partition("app", "ev", "ev_def", is_default=True).sql == (
@@ -239,18 +260,15 @@ def test_ddl_rbac_policies_roles_grants_and_triggers() -> None:
     pol_min = CompiledDdl.create_policy("app", "t", "p_min")
     assert pol_min.sql == "CREATE POLICY p_min ON app.t FOR ALL"
 
-    pol_spec = SimpleNamespace(
-        schema="app",
-        table="t",
-        name="p_spec",
-        cmd="INSERT",
-        roles=("writer",),
-        using_sql=None,
-        with_check_sql="TRUE",
-        permissive=True,
-    )
     assert (
-        CompiledDdl.create_policy(pol_spec).sql
+        CompiledDdl.create_policy(
+            "app",
+            "t",
+            "p_spec",
+            cmd="INSERT",
+            roles=("writer",),
+            with_check_sql="TRUE",
+        ).sql
     ) == "CREATE POLICY p_spec ON app.t FOR INSERT TO writer WITH CHECK (TRUE)"
     with pytest.raises(ValueError, match="Invalid policy command"):
         CompiledDdl.create_policy("app", "t", "p_bad", cmd="TRUNCATE")
@@ -469,45 +487,45 @@ def test_ddl_table_ops_mixin_and_table_builder() -> None:
         assert ddls
         assert ddls[0].sql.startswith("CREATE TABLE")
 
-    col_gen_obj = SimpleNamespace(
+    col_gen_obj = ColumnIrSpec(
         name="g1",
         pg_type="text",
         nullable=False,
         not_null_name="nn_g1",
         unique=True,
         nulls_not_distinct=True,
-        generated=SimpleNamespace(expr_sql="a || b", mode="stored"),
+        generated_expr_sql="a || b",
+        generated_mode=GeneratedMode.STORED,
         comment="gen col",
     )
-    col_gen_empty = SimpleNamespace(
+    col_gen_empty = ColumnIrSpec(
         name="g2",
         pg_type="int4",
         nullable=True,
-        generated=SimpleNamespace(expr_sql=None, mode="virtual"),
         generated_expr_sql="1 + 1",
-        generated_mode="virtual",
+        generated_mode=GeneratedMode.VIRTUAL,
         identity=True,
         identity_always=True,
     )
-    col_plain = SimpleNamespace(name="c3", pg_type="", nullable=True, default_sql="0", comment=None)
-    rich_spec = SimpleNamespace(
+    col_plain = ColumnIrSpec(name="c3", pg_type="", nullable=True, default_sql="0", comment=None)
+    rich_spec = TableIrSpec(
         schema="app",
         name="rich_t",
-        temp=None,
+        temp_mode=None,
         unlogged=True,
         columns=(col_gen_obj, col_gen_empty, col_plain),
         pk_order=("g1",),
         pk_without_overlaps=True,
-        uniques=(
-            SimpleNamespace(
+        unique_constraints=(
+            ResolvedUnique(
                 name="uq_g2", columns=("g2",), nulls_not_distinct=True, without_overlaps=True
             ),
         ),
-        temporals=(
-            SimpleNamespace(
+        temporal_constraints=(
+            ResolvedTemporal(
                 name="tpk", kind="unique", columns=("g1",), range_column="g2", is_primary_key=True
             ),
-            SimpleNamespace(
+            ResolvedTemporal(
                 name="tfk",
                 kind="fk",
                 columns=("g1", "g2"),
@@ -517,19 +535,28 @@ def test_ddl_table_ops_mixin_and_table_builder() -> None:
             ),
         ),
         excludes=(
-            SimpleNamespace(name="ex1", using="gist", elements=(("g1", "="),), where_sql="g2 > 0"),
+            ResolvedExclude(name="ex1", using="gist", elements=(("g1", "="),), where_sql="g2 > 0"),
         ),
         checks=(
-            SimpleNamespace(name="ck1", expr_sql="g2 > 0", enforced=False, not_valid=True),
-            SimpleNamespace(name=None, expr_sql="g2 < 10", enforced=True, not_valid=False),
+            ResolvedCheck(name="ck1", expr_sql="g2 > 0", enforced=False, not_valid=True),
+            ResolvedCheck(name="", expr_sql="g2 < 10", enforced=True, not_valid=False),
         ),
-        indexes=(SimpleNamespace(name="idx_g1", columns=("g1",)),),
+        indexes=(ResolvedIndex(name="idx_g1", columns=("g1",)),),
         comment="table comment",
         rls_enabled=True,
         rls_forced=True,
-        policies=(SimpleNamespace(name="p1", cmd="SELECT", roles=(), using_sql="TRUE"),),
+        policies=(
+            ResolvedPolicy(
+                name="p1",
+                cmd="SELECT",
+                permissive=True,
+                roles=(),
+                using_sql="TRUE",
+                with_check_sql=None,
+            ),
+        ),
         append_only=True,
-        partition_by=SimpleNamespace(strategy=PartitionStrategy.RANGE, columns=("g1",)),
+        partition_by=PartitionBy(strategy=PartitionStrategy.RANGE, columns=("g1",)),
     )
     rich_ddls = CompiledDdl.create_table_from_ir(rich_spec, if_not_exists=False)
     create_sql = rich_ddls[0].sql
@@ -548,21 +575,23 @@ def test_ddl_table_ops_mixin_and_table_builder() -> None:
     assert any("CREATE OR REPLACE TRIGGER" in d.sql for d in rich_ddls)
 
     # Constraints-only table (no columns) and empty table (neither columns nor constraints)
-    constraints_only = SimpleNamespace(
+    constraints_only = TableIrSpec(
         schema=None,
         name="c_only",
         columns=(),
-        checks=(SimpleNamespace(name="ck_x", expr_sql="TRUE"),),
+        checks=(ResolvedCheck(name="ck_x", expr_sql="TRUE"),),
     )
     assert "CONSTRAINT ck_x CHECK (TRUE)" in CompiledDdl.create_table(constraints_only).sql
-    empty_spec = SimpleNamespace(schema=None, name="empty_t", columns=(), temp=OnCommit.DELETE_ROWS)
+    empty_spec = TableIrSpec(
+        schema=None, name="empty_t", columns=(), temp_mode=OnCommit.DELETE_ROWS
+    )
     assert "ON COMMIT DELETE ROWS" in CompiledDdl.create_table(empty_spec).sql
 
     # Column unique_name explicit vs derived vs nameless table
-    col_uq_named = SimpleNamespace(
+    col_uq_named = ColumnIrSpec(
         name="code", pg_type="text", nullable=False, unique=True, unique_name="uq__t__code__abc123"
     )
-    col_uq_fallback = SimpleNamespace(name="slug", pg_type="text", nullable=False, unique=True)
+    col_uq_fallback = ColumnIrSpec(name="slug", pg_type="text", nullable=False, unique=True)
     assert "CONSTRAINT uq__t__code__abc123 UNIQUE" in _ddl_table_mod.format_column_def(
         col_uq_named, table_name="t"
     )
