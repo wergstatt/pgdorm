@@ -149,11 +149,11 @@ def _layout_boxes(
 def _render_style() -> str:
     return (
         "<style>"
-        "svg.dorm-diagram{--dorm-d-bg:#fdfaf4;--dorm-d-card:#ffffff;--dorm-d-border:#b8a99a;"
+        "svg.pgdorm-erd{--dorm-d-bg:#fdfaf4;--dorm-d-card:#ffffff;--dorm-d-border:#b8a99a;"
         "--dorm-d-head:#ebe1d1;--dorm-d-text:#231f1a;--dorm-d-muted:#6c6258;--dorm-d-edge:#8a7968;"
         "font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;"
         "background:var(--dorm-d-bg)}"
-        "@media (prefers-color-scheme: dark){svg.dorm-diagram{--dorm-d-bg:#1a1613;"
+        "@media (prefers-color-scheme: dark){svg.pgdorm-erd{--dorm-d-bg:#1a1613;"
         "--dorm-d-card:#26201c;--dorm-d-border:#55483e;--dorm-d-head:#342b24;"
         "--dorm-d-text:#f0e8dc;--dorm-d-muted:#a99b8d;--dorm-d-edge:#8e7d6d}}"
         ".tbl rect{fill:var(--dorm-d-card);stroke:var(--dorm-d-border);stroke-width:1.2;rx:6}"
@@ -247,7 +247,7 @@ def to_svg_erd(
     rows = _assign_layers(tables, edges)
     layouts, width, height = _layout_boxes(rows, ghosts, top_offset=top_offset)
     parts: list[str] = [
-        f'<svg class="dorm-diagram" xmlns="http://www.w3.org/2000/svg" '
+        f'<svg class="pgdorm-erd" xmlns="http://www.w3.org/2000/svg" '
         f'viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
         _render_style(),
     ]
