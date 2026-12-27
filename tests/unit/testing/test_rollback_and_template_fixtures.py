@@ -186,6 +186,23 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
         async def explain(self, _s: object, _o: object = None, **_kw: object) -> str:
             return "plan"
 
+        async def _exec_explain(self, _s: object, _o: object = None, **_kw: object) -> str:
+            events.append("tx:exec_explain")
+            return "plan"
+
+        async def _execute_ddl(self, _ddl: object) -> None:
+            events.append("tx:ddl:ok")
+
+        async def create_partitions(
+            self, _parent: object, specs: object, *, if_not_exists: bool = True
+        ) -> list[str]:
+            events.append(f"tx:create_partitions:{if_not_exists}")
+            return [f"CREATE PARTITION {specs!r}"]
+
+        async def attach_partition(self, _parent: object, part: object, *, bounds: object) -> str:
+            events.append(f"tx:attach_partition:{part}:{bounds}")
+            return "ATTACH PARTITION"
+
         async def execute(self, _s: object) -> int:
             return 4
 
@@ -231,10 +248,10 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
                 raise
 
         async def detach_partition(self, *_a: object, **_kw: object) -> str:
-            return "ALTER TABLE DETACH"
+            raise AssertionError("RollbackTestDB must not call inner_pool.detach_partition")
 
         async def _execute_ddl(self, _ddl: object) -> None:
-            events.append("ddl:ok")
+            raise AssertionError("RollbackTestDB must not call inner_pool._execute_ddl")
 
     async with _rb_mod.open_rollback_db(
         cast(Any, _FakePool()), schema="public", dsn="postgresql://u@h/d"
@@ -251,6 +268,26 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
             await rb.drop_database("x")
         with pytest.raises(RuntimeError, match="CONCURRENTLY"):
             await rb.detach_partition(Region, "p1", concurrently=True)
+        with pytest.raises(RuntimeError, match="separate connection"):
+            await rb.detach_partition(Region, "p1", concurrently=False)
+        with pytest.raises(RuntimeError, match="separate connection"):
+            await rb.create_all(Region)
+        with pytest.raises(RuntimeError, match="separate connection"):
+            await rb.drop_all(Region)
+        with pytest.raises(RuntimeError, match="separate connection"):
+            await rb.create_schema("tmp_s")
+        with pytest.raises(RuntimeError, match="separate connection"):
+            await rb.drop_schema("tmp_s")
+        with pytest.raises(RuntimeError, match="separate connection"):
+            await rb.simulate_scale(Region, relpages=10, reltuples=100.0)
+        with pytest.raises(RuntimeError, match="separate connection"):
+            rb.read_only()
+        with pytest.raises(RuntimeError, match="separate connection"):
+            rb.as_role(pgd.Role("app_user"))
+        with pytest.raises(RuntimeError, match="separate connection"):
+            rb.read_transaction()
+        with pytest.raises(RuntimeError, match="separate connection"):
+            await rb.retry_transaction(lambda _tx: asyncio.sleep(0))
         with pytest.raises(RuntimeError, match="CONCURRENTLY"):
             await pgdm.apply_ddl(
                 rb,
@@ -262,8 +299,7 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
                 online=True,
             )
 
-        # Non-concurrent detach_partition and non-concurrent apply_ddl delegate cleanly
-        assert await rb.detach_partition(Region, "p1", concurrently=False) == "ALTER TABLE DETACH"
+        # Non-concurrent apply_ddl and partition ops delegate through outer_tx
         await pgdm.apply_ddl(
             rb,
             pgdm.CreateIndex(
@@ -273,6 +309,14 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
             schema="core",
             online=False,
         )
+        b_def = pgd.PartitionBounds.default()
+        assert await rb.create_partition(Region, name="p1", bounds=b_def) == (
+            f"CREATE PARTITION {[('p1', b_def)]!r}"
+        )
+        assert await rb.create_partitions(Region, [("p2", b_def)], if_not_exists=False) == [
+            f"CREATE PARTITION {[('p2', b_def)]!r}"
+        ]
+        assert await rb.attach_partition(Region, "p3", bounds=b_def) == "ATTACH PARTITION"
 
         # CRUD delegations
         sel = pgd.select(Region)
@@ -291,6 +335,7 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
         assert await rb.json_one_or_none(sel) is None
         assert rb.stream(sel, batch_size=50) == "stream:50"
         assert await rb.explain(sel) == "plan"
+        assert await rb._exec_explain(sel) == "plan"
         assert await rb.execute(sel) == 4
         assert await rb.insert(Region(code="EU", name="Europe")) == "ins"
         assert await rb.insert_many([Region(code="EU", name="Europe")]) == ["ins_many"]
@@ -302,7 +347,18 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
         assert await rb.copy_in(Region, []) == 5
         assert rb.pipeline() == "pipe-obj"
 
-        # Nested transaction uses savepoint + guards notify/listen
+        # Transaction options / read_only=True / role fail fast instead of silently dropping
+        with pytest.raises(RuntimeError, match="Transaction options"):
+            async with rb.transaction(read_only=True):
+                pass
+        with pytest.raises(RuntimeError, match="Transaction options"):
+            async with rb.transaction(role=pgd.Role("app_user")):
+                pass
+        with pytest.raises(RuntimeError, match="Transaction options"):
+            async with rb.transaction(pgd.TxOptions(read_only=True)):
+                pass
+
+        # Nested transaction uses savepoint + guards notify/listen/json/stream/explain/ddl
         async with rb.transaction() as nested:
             assert nested.extra_attr == "tx-attr"
             assert await nested.execute(sel) == 4
@@ -312,15 +368,50 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
             assert await nested.scalar(sel) == 1
             assert await nested.scalar_or_none(sel) == 2
             assert await nested.scalars(sel) == [3]
+            assert await nested.json(sel) == b"[]"
+            assert await nested.json_one(sel) == b"{}"
+            assert await nested.json_one_or_none(sel) is None
+            assert nested.stream(sel, batch_size=25) == "stream:25"
+            assert await nested.explain(sel) == "plan"
+            assert await nested._exec_explain(sel) == "plan"
+            assert nested.pipeline(commit=True) == "pipe-obj"
+            assert nested.pipeline(commit=False) == "pipe-obj"
+            with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
+                await nested._exec_explain(pgd.select_expr(pgd.func("pg_notify", "ch", "msg")))
+            await pgdm.apply_ddl(
+                nested,
+                pgdm.CreateIndex(
+                    table="region",
+                    index=pgdm.IndexSnapshot(name="ix_r_nested", columns=("name",)),
+                ),
+                schema="core",
+                online=False,
+            )
+            with pytest.raises(RuntimeError, match="CONCURRENTLY"):
+                await pgdm.apply_ddl(
+                    nested,
+                    pgdm.CreateIndex(
+                        table="region",
+                        index=pgdm.IndexSnapshot(name="ix_r_nested_c", columns=("name",)),
+                    ),
+                    schema="core",
+                    online=True,
+                )
             with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
                 await nested.notify("ch", "x")
             with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
                 nested.listen("ch")
 
     assert "tx:rollback" in events
+    assert "tx:ddl:ok" in events
+    assert "tx:exec_explain" in events
+    assert "tx:create_partitions:True" in events
+    assert "tx:create_partitions:False" in events
+    assert any(e.startswith("tx:attach_partition:p3:") for e in events)
     assert "sp:enter" in events
     assert "sp:exit" in events
-    assert "pipe:False" in events
+    assert events.count("pipe:False") == 3
+    assert "pipe:True" not in events
     assert "del_v" in events
 
 

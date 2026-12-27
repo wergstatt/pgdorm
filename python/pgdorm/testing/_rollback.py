@@ -21,6 +21,7 @@ from pgdorm.typing import (
     ExplainPolicy,
     Expr,
     JsonMode,
+    LocalSettings,
     Patch,
     Pipeline,
     Pool,
@@ -33,6 +34,7 @@ from pgdorm.typing import (
 
 type _KeyVal = int | str | UUID | date | datetime | Decimal | bytes
 type _MissingErr = type[BaseException] | Callable[[], BaseException] | None
+type _PartitionBounds = pgd.PartitionBounds
 
 _CONCURRENTLY_RE = re.compile(r"\bCONCURRENTLY\b", re.IGNORECASE)
 _LISTEN_NOTIFY_RE = re.compile(r"\b(?:pg_notify\s*\(|LISTEN\s+|NOTIFY\s+)", re.IGNORECASE)
@@ -48,6 +50,16 @@ _LISTEN_NOTIFY_MSG = (
 )
 _DB_DDL_MSG = (
     "CREATE/DROP DATABASE cannot execute inside a transaction block under isolation='rollback'. "
+    "Use isolation='template' or isolation='reset'."
+)
+_TX_OPTIONS_MSG = (
+    "Transaction options (options, read_only=True, role) cannot be applied inside a savepoint "
+    "under isolation='rollback'. Use isolation='template' or isolation='reset'."
+)
+_SEPARATE_CONN_MSG = (
+    "read_only(), as_role(), read_transaction(), retry_transaction(), create_all(), drop_all(), "
+    "create_schema(), drop_schema(), detach_partition(), and simulate_scale() require a separate "
+    "connection or top-level transaction incompatible with isolation='rollback'. "
     "Use isolation='template' or isolation='reset'."
 )
 
@@ -83,6 +95,12 @@ def _guard_rollback_stmt(stmt: object) -> None:
     except Exception:  # noqa: BLE001 — non-compilable values are handled by the underlying tx
         return
     _guard_sql_text(compiled.sql)
+
+
+async def _run_tx_ddl(tx: Transaction, ddl: object) -> None:
+    _guard_rollback_stmt(ddl)
+    # typing-boundary: forwards CompiledDdl without exposing internal DDL type in pgdorm.typing
+    await tx._execute_ddl(ddl)  # ty: ignore[invalid-argument-type]
 
 
 class _SavepointTxProxy:
@@ -128,6 +146,53 @@ class _SavepointTxProxy:
     async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]:
         _guard_rollback_stmt(stmt)
         return await self._tx.scalars(stmt)
+
+    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
+        _guard_rollback_stmt(stmt)
+        return await self._tx.json(stmt, mode=mode)
+
+    async def json_one(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
+    ) -> bytes:
+        _guard_rollback_stmt(stmt)
+        return await self._tx.json_one(stmt, mode=mode)
+
+    async def json_one_or_none(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
+    ) -> bytes | None:
+        _guard_rollback_stmt(stmt)
+        return await self._tx.json_one_or_none(stmt, mode=mode)
+
+    def stream[T](self, stmt: Executable[T], *, batch_size: int = 1000) -> AsyncIterator[list[T]]:
+        _guard_rollback_stmt(stmt)
+        return self._tx.stream(stmt, batch_size=batch_size)
+
+    async def _exec_explain(
+        self,
+        stmt: Executable[object],
+        options: ExplainOptions | None = None,
+        *,
+        policy: ExplainPolicy | None = None,
+    ) -> ExplainPlan:
+        _guard_rollback_stmt(stmt)
+        return await self._tx._exec_explain(stmt, options, policy=policy)
+
+    async def explain(
+        self,
+        stmt: Executable[object],
+        options: ExplainOptions | None = None,
+        *,
+        policy: ExplainPolicy | None = None,
+    ) -> ExplainPlan:
+        _guard_rollback_stmt(stmt)
+        return await self._tx.explain(stmt, options, policy=policy)
+
+    def pipeline(self, *, commit: bool = False) -> Pipeline:
+        del commit
+        return self._tx.pipeline(commit=False)
+
+    async def _execute_ddl(self, ddl: object) -> None:
+        await _run_tx_ddl(self._tx, ddl)
 
     def __getattr__(self, name: str) -> object:
         return getattr(self._tx, name)
@@ -178,6 +243,59 @@ class RollbackTestDB(TestDB):
         del name, if_exists, force
         raise RuntimeError(_DB_DDL_MSG)
 
+    async def create_all(self, *targets: object) -> Never:
+        del targets
+        raise RuntimeError(_SEPARATE_CONN_MSG)
+
+    async def drop_all(self, *targets: object, cascade: bool = False) -> Never:
+        del targets, cascade
+        raise RuntimeError(_SEPARATE_CONN_MSG)
+
+    async def create_schema(self, name: str, *, if_not_exists: bool = True) -> Never:
+        del name, if_not_exists
+        raise RuntimeError(_SEPARATE_CONN_MSG)
+
+    async def drop_schema(
+        self, name: str, *, if_exists: bool = True, cascade: bool = False
+    ) -> Never:
+        del name, if_exists, cascade
+        raise RuntimeError(_SEPARATE_CONN_MSG)
+
+    async def simulate_scale(self, table: type[Table], *, relpages: int, reltuples: float) -> Never:
+        del table, relpages, reltuples
+        raise RuntimeError(_SEPARATE_CONN_MSG)
+
+    async def create_partition(
+        self,
+        parent: type[Table],
+        *,
+        name: str,
+        bounds: _PartitionBounds,
+        if_not_exists: bool = True,
+    ) -> str:
+        sqls = await self._outer_tx.create_partitions(
+            parent, [(name, bounds)], if_not_exists=if_not_exists
+        )
+        return sqls[0]
+
+    async def create_partitions(
+        self,
+        parent: type[Table],
+        specs: Sequence[tuple[str, _PartitionBounds]],
+        *,
+        if_not_exists: bool = True,
+    ) -> list[str]:
+        return await self._outer_tx.create_partitions(parent, specs, if_not_exists=if_not_exists)
+
+    async def attach_partition(
+        self,
+        parent: type[Table],
+        partition: type[Table] | str,
+        *,
+        bounds: _PartitionBounds,
+    ) -> str:
+        return await self._outer_tx.attach_partition(parent, partition, bounds=bounds)
+
     async def detach_partition(
         self,
         parent: type[Table],
@@ -185,17 +303,39 @@ class RollbackTestDB(TestDB):
         *,
         concurrently: bool = False,
         finalize: bool = False,
-    ) -> str:
+    ) -> Never:
+        del parent, name, finalize
         if concurrently:
             raise RuntimeError(_CONCURRENTLY_MSG)
-        return await self._inner_pool.detach_partition(
-            parent, name, concurrently=False, finalize=finalize
-        )
+        raise RuntimeError(_SEPARATE_CONN_MSG)
+
+    def read_only(self) -> Never:
+        raise RuntimeError(_SEPARATE_CONN_MSG)
+
+    def as_role(
+        self,
+        role: Role,
+        *,
+        local_settings: LocalSettings | None = None,
+    ) -> Never:
+        del role, local_settings
+        raise RuntimeError(_SEPARATE_CONN_MSG)
+
+    def read_transaction(
+        self,
+        options: TxOptions | None = None,
+        *,
+        role: Role | None = None,
+    ) -> Never:
+        del options, role
+        raise RuntimeError(_SEPARATE_CONN_MSG)
+
+    async def retry_transaction(self, *args: object, **kwargs: object) -> Never:
+        del args, kwargs
+        raise RuntimeError(_SEPARATE_CONN_MSG)
 
     async def _execute_ddl(self, ddl: object) -> None:
-        _guard_rollback_stmt(ddl)
-        # typing-boundary: forwards CompiledDdl without exposing internal DDL type in pgdorm.typing
-        await self._inner_pool._execute_ddl(ddl)  # ty: ignore[invalid-argument-type]
+        await _run_tx_ddl(self._outer_tx, ddl)
 
     async def all[T](self, stmt: Executable[T]) -> list[T]:
         _guard_rollback_stmt(stmt)
@@ -269,6 +409,16 @@ class RollbackTestDB(TestDB):
     ) -> AsyncIterator[list[T]]:
         _guard_rollback_stmt(stmt)
         return self._outer_tx.stream(stmt, batch_size=batch_size)
+
+    async def _exec_explain(
+        self,
+        stmt: Executable[object],
+        options: ExplainOptions | None = None,
+        *,
+        policy: ExplainPolicy | None = None,
+    ) -> ExplainPlan:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx._exec_explain(stmt, options, policy=policy)
 
     async def explain(
         self,
@@ -475,7 +625,8 @@ class RollbackTestDB(TestDB):
         read_only: bool | None = None,
         role: Role | None = None,
     ) -> AsyncGenerator[_SavepointTxProxy]:
-        del options, read_only, role
+        if options is not None or read_only is True or role is not None:
+            raise RuntimeError(_TX_OPTIONS_MSG)
         async with self._outer_tx.savepoint():
             yield _SavepointTxProxy(self._outer_tx)
 

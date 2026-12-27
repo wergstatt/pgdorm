@@ -5,6 +5,7 @@ import contextlib
 import importlib
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,16 @@ from pgdorm.testing import (
     RollbackTestDB,
     find_native_pg_binaries,
     make_db_fixtures,
+    vet_plans,
 )
-from tests.test_support.dorm import Region
+from tests.test_support.dorm import (
+    DoorEvent,
+    Dormitory,
+    Region,
+    Room,
+    RoomCategoryType,
+    SpeciesType,
+)
 from tests.test_support.fixtures import direct_db_dsn
 
 pytestmark = pytest.mark.integration
@@ -153,7 +162,11 @@ async def test_make_db_fixtures_reset_and_rollback_isolation_live(
         await asyncio.to_thread(_exit_tpl, reset_gen)
 
     # 2. isolation="rollback": rolls back writes, supports savepoints, guards CONCURRENTLY/LISTEN
-    rb_fixtures = make_db_fixtures((Region,), dsn=direct_dsn, isolation="rollback")
+    rb_fixtures = make_db_fixtures(
+        (Region, SpeciesType, RoomCategoryType, Dormitory, Room, DoorEvent),
+        dsn=direct_dsn,
+        isolation="rollback",
+    )
     rb_tpl_fn = _fixture_fn(rb_fixtures["pg_template"])
     rb_db_fn = _fixture_fn(rb_fixtures["db"])
 
@@ -163,15 +176,74 @@ async def test_make_db_fixtures_reset_and_rollback_isolation_live(
         rb1 = await agen_rb1.__anext__()
         try:
             assert isinstance(rb1, RollbackTestDB)
+            # Non-concurrent DDL and vet_plans execute on outer_tx (no max_size=1 deadlock)
+            await pgdm.apply_ddl(
+                rb1,
+                pgdm.CreateIndex(
+                    table="region",
+                    index=pgdm.IndexSnapshot(name="ix_region_name_rb", columns=("name",)),
+                ),
+                schema="core",
+                online=False,
+            )
+            idx_in_rb1 = await rb1.exists(
+                pgd.select(pgdm.PgClass)
+                .join(pgdm.PgNamespace)
+                .where(
+                    (pgdm.PgNamespace.nspname == "core")
+                    & (pgdm.PgClass.relname == "ix_region_name_rb")
+                )
+            )
+            assert idx_in_rb1 is True
+
             created = await rb1.insert(Region(code="SA", name="South America"))
             assert (await rb1.get(Region, created.region_id)) is not None
             assert await rb1.exists(Region, created.region_id) is True
 
-            # Nested transaction uses savepoint: inner rollback preserves outer row, commit keeps it
-            async with rb1.transaction() as inner_ok:
-                await inner_ok.insert(Region(code="OC", name="Oceania"))
+            vet = await vet_plans(
+                rb1, [pgd.select(Region).allow_seq_scan(reason="small lookup table")]
+            )
+            vet.assert_ok()
+
+            # Partition DDL delegates to outer_tx (no max_size=1 deadlock) and rolls back cleanly
+            await rb1.create_partition(
+                DoorEvent,
+                name="door_event_2026_rb",
+                bounds=pgd.PartitionBounds.range(
+                    datetime(2026, 1, 1, tzinfo=UTC),
+                    datetime(2026, 2, 1, tzinfo=UTC),
+                ),
+            )
+            part_in_rb1 = await rb1.exists(
+                pgd.select(pgdm.PgClass)
+                .join(pgdm.PgNamespace)
+                .where(
+                    (pgdm.PgNamespace.nspname == "security")
+                    & (pgdm.PgClass.relname == "door_event_2026_rb")
+                )
+            )
+            assert part_in_rb1 is True
+
+            # Nested transaction uses savepoint + pipeline(commit=True) fused idiom works cleanly
+            async with rb1.transaction() as inner_ok, inner_ok.pipeline(commit=True) as pipe:
+                h_ins = pipe.add(
+                    pgd.insert(Region).values(Region(code="OC", name="Oceania")).returning(Region)
+                )
+            assert h_ins.one().code == "OC"
             assert len(await rb1.all(pgd.select(Region))) == 2
 
+            # Fail-fast guards for pool-level DDL helpers that would deadlock on max_size=1
+            for bad_coro in (
+                rb1.create_schema("rb_leak_s"),
+                rb1.drop_schema("rb_leak_s"),
+                rb1.create_all(Region),
+                rb1.drop_all(Region),
+                rb1.simulate_scale(Region, relpages=1, reltuples=1.0),
+            ):
+                with pytest.raises(RuntimeError, match="separate connection"):
+                    await bad_coro
+
+            # Nested transaction savepoint rollback preserves outer rows
             async def _abort_inner() -> None:
                 async with rb1.transaction() as inner_bad:
                     await inner_bad.insert(Region(code="AN", name="Antarctica"))
@@ -181,13 +253,18 @@ async def test_make_db_fixtures_reset_and_rollback_isolation_live(
                 await _abort_inner()
             assert len(await rb1.all(pgd.select(Region))) == 2
 
-            # Fail-fast guards for CONCURRENTLY and LISTEN/NOTIFY
+            # Fail-fast guards for CONCURRENTLY, LISTEN/NOTIFY, and unsupported tx options
             with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
                 await rb1.notify("events", "ping")
             with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
                 rb1.listen("events")
             with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
                 await rb1.all(pgd.select_expr(pgd.func("pg_notify", "events", "ping")))
+            with pytest.raises(RuntimeError, match="Transaction options"):
+                async with rb1.transaction(read_only=True):
+                    pass
+            with pytest.raises(RuntimeError, match="separate connection"):
+                rb1.read_transaction()
             with pytest.raises(RuntimeError, match="CONCURRENTLY"):
                 await pgdm.apply_ddl(
                     rb1,
@@ -202,10 +279,27 @@ async def test_make_db_fixtures_reset_and_rollback_isolation_live(
             with contextlib.suppress(StopAsyncIteration):
                 await agen_rb1.__anext__()
 
-        # Second rollback test sees 0 persisted rows from rb1!
+        # Second rollback test sees 0 persisted rows and 0 leaked DDL indexes from rb1!
         agen_rb2 = rb_db_fn(rb_spec, _make_fake_req())
         rb2 = await agen_rb2.__anext__()
         assert await rb2.all(pgd.select(Region)) == []
+        idx_exists = await rb2.exists(
+            pgd.select(pgdm.PgClass)
+            .join(pgdm.PgNamespace)
+            .where(
+                (pgdm.PgNamespace.nspname == "core") & (pgdm.PgClass.relname == "ix_region_name_rb")
+            )
+        )
+        assert idx_exists is False
+        part_exists = await rb2.exists(
+            pgd.select(pgdm.PgClass)
+            .join(pgdm.PgNamespace)
+            .where(
+                (pgdm.PgNamespace.nspname == "security")
+                & (pgdm.PgClass.relname == "door_event_2026_rb")
+            )
+        )
+        assert part_exists is False
         with contextlib.suppress(StopAsyncIteration):
             await agen_rb2.__anext__()
     finally:
