@@ -113,8 +113,7 @@ def record_rust_symbol(
     _record_short_name(index.crate_short_names.setdefault(crate, {}), name, symbol_key, kind_id)
     if kind_id in (int(NodeKind.METHOD), int(NodeKind.VARIABLE)) and "::" in qualified_name:
         parts = qualified_name.split("::")
-        if len(parts) >= 2:
-            index.crate_methods.setdefault(crate, {})[(parts[-2], parts[-1])] = symbol_key
+        index.crate_methods.setdefault(crate, {})[(parts[-2], parts[-1])] = symbol_key
 
 
 def ingest_rust_details(details: RustFileDetails, index: RustScopeIndex) -> None:

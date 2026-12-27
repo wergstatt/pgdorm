@@ -130,8 +130,6 @@ def resolve_dsn(dsn: str | None = None) -> str:
 
 def _detect_jj_base_repo(root: Path) -> Path | None:
     repo_ptr = root / ".jj" / "repo"
-    if not repo_ptr.is_file():
-        return None
     try:
         raw = repo_ptr.read_text(encoding="utf-8").strip()
     except OSError:
@@ -147,8 +145,6 @@ def _detect_jj_base_repo(root: Path) -> Path | None:
 
 def _detect_git_worktree_base(root: Path) -> Path | None:
     git_file = root / ".git"
-    if not git_file.is_file():
-        return None
     try:
         first_line = git_file.read_text(encoding="utf-8").splitlines()[0].strip()
     except OSError, IndexError:

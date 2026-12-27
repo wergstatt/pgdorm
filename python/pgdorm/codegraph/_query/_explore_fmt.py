@@ -110,7 +110,7 @@ def _format_explore_callers(callers: Sequence[SymbolMatch]) -> list[str]:
         shown = ", ".join(_format_neighbor_ref(g) for g in group_neighbors(test_c)[:6])
         tail = f" [+{len(group_neighbors(doc_c))} docs]" if doc_c else ""
         lines.append(f"callers (tests): {shown}{tail}")
-    elif doc_c:
+    else:
         shown = ", ".join(_format_neighbor_ref(g) for g in group_neighbors(doc_c)[:6])
         lines.append(f"callers (docs): {shown}")
     return lines

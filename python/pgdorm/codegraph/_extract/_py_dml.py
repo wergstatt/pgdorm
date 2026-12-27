@@ -205,8 +205,6 @@ def record_col_write(st: BodyState, table_key: str, col_name: str, line: int) ->
 
 
 def record_col_read(st: BodyState, table_key: str, col_name: str, line: int) -> None:
-    if col_name.startswith("_"):
-        return
     st.edges.append(
         ExtractedEdge(
             file_path=st.env.file_path,
@@ -312,13 +310,11 @@ def _handle_executor_write(call: ast.Call, method: str, st: BodyState) -> None:
                 record_col_read(st, tkey, col, call.lineno)
 
 
-def _handle_col_write_call(call: ast.Call, last: str, st: BodyState) -> None:
-    if not isinstance(call.func, ast.Attribute):
-        return
+def _handle_col_write_call(call: ast.Call, func: ast.Attribute, last: str, st: BodyState) -> None:
     tkey = (
-        resolve_table_expr(call.func.value, st)[0]
-        if (last == "patch" and isinstance(call.func.value, ast.Name))
-        else _root_dml_table(call.func.value, st)
+        resolve_table_expr(func.value, st)[0]
+        if (last == "patch" and isinstance(func.value, ast.Name))
+        else _root_dml_table(func.value, st)
     )
     if tkey is None:
         return
@@ -338,14 +334,14 @@ def _handle_exec_read_call(call: ast.Call, st: BodyState) -> None:
         record_col_read(st, tkey, col, call.lineno)
 
 
-def _handle_attr_orm_call(call: ast.Call, last: str, st: BodyState) -> None:
+def _handle_attr_orm_call(call: ast.Call, func: ast.Attribute, last: str, st: BodyState) -> None:
     if last in _QUERY_JOIN_METHODS:
         for arg in call.args:
             if (tkey := resolve_table_expr(arg, st)[0]) is not None:
                 record_table_read(st, tkey, call.lineno)
         return
     if last in _COL_WRITE_METHODS:
-        _handle_col_write_call(call, last, st)
+        _handle_col_write_call(call, func, last, st)
         return
     if last in _EXEC_READ_METHODS:
         _handle_exec_read_call(call, st)
@@ -375,4 +371,4 @@ def handle_orm_call(call: ast.Call, last: str, st: BodyState) -> None:
             record_table_write(st, tkey, call, is_builder=True)
         return
     if isinstance(call.func, ast.Attribute):
-        _handle_attr_orm_call(call, last, st)
+        _handle_attr_orm_call(call, call.func, last, st)

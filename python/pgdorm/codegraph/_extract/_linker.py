@@ -1,11 +1,10 @@
 """Cross-file Python/Rust/FFI/Markdown linker and two-phase incremental extractor."""
 
-import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
-from pgdorm.codegraph._extract._discover import discover_source_files
+from pgdorm.codegraph._extract._discover import discover_source_entries
 from pgdorm.codegraph._extract._linker_helpers import (
     RepoState,
     emit_ffi_edges,
@@ -36,6 +35,7 @@ from pgdorm.codegraph._extract._types import (
     LanguageKind,
     SeedSymbol,
     detect_language,
+    sha256_text,
 )
 
 _star_match = star_match
@@ -100,10 +100,7 @@ def _link_all_edges(
 
 def _load_unchanged_facades(root: Path, changed_paths: set[str], st: RepoState) -> None:
     for init_path in sorted(root.rglob("__init__.py")):
-        try:
-            rel = init_path.relative_to(root).as_posix()
-        except ValueError:
-            continue
+        rel = init_path.relative_to(root).as_posix()
         if rel in changed_paths or any(part.startswith(".") for part in Path(rel).parts):
             continue
         try:
@@ -153,26 +150,19 @@ def scan_changed_files(
     present: set[str] = set()
     changed: list[tuple[str, Path, int, int, str]] = []
     unchanged = 0
-    for fpath in discover_source_files(resolved_root, include_paths=paths):
-        try:
-            st = fpath.stat()
-        except OSError:
-            continue
-        rel = fpath.relative_to(resolved_root).as_posix()
+    for rel, fpath, size_bytes, mtime_ns in discover_source_entries(
+        resolved_root, include_paths=paths
+    ):
         present.add(rel)
         prev = existing_files.get(rel)
-        if prev is not None and prev.size_bytes == st.st_size and prev.mtime_ns == st.st_mtime_ns:
+        if prev is not None and prev.size_bytes == size_bytes and prev.mtime_ns == mtime_ns:
             unchanged += 1
             continue
-        try:
-            text = fpath.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
-        if prev is not None and prev.content_hash == digest:
+        text = fpath.read_text(encoding="utf-8", errors="replace")
+        if prev is not None and prev.content_hash == sha256_text(text):
             unchanged += 1
             continue
-        changed.append((rel, fpath, st.st_size, st.st_mtime_ns, text))
+        changed.append((rel, fpath, size_bytes, mtime_ns, text))
     return frozenset(present), tuple(changed), unchanged
 
 
@@ -249,13 +239,8 @@ def extract_repository(
     symbols: list[ExtractedSymbol] = []
     raw_edges: list[ExtractedEdge] = []
     rs_details: list[RustFileDetails] = []
-    for fpath in discover_source_files(st.root, include_paths=paths):
-        try:
-            mtime_ns = fpath.stat().st_mtime_ns
-            text = fpath.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        rel = fpath.relative_to(st.root).as_posix()
+    _, entries, _ = scan_changed_files(st.root, {}, paths=paths)
+    for rel, _, _, mtime_ns, text in entries:
         _extract_one_source(
             rel,
             text,

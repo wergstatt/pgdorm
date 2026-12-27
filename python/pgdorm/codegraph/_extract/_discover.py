@@ -2,6 +2,7 @@
 
 import fnmatch
 import os
+import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,13 +60,19 @@ def _parse_rule_line(raw: str) -> _IgnoreRule | None:
 
 def _parse_gitignore(root: Path) -> tuple[_IgnoreRule, ...]:
     gi = root / ".gitignore"
-    if not gi.is_file():
-        return ()
     try:
         lines = gi.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return ()
     return tuple(rule for raw in lines if (rule := _parse_rule_line(raw)) is not None)
+
+
+def _stat_regular(path: Path) -> os.stat_result | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return st if stat.S_ISREG(st.st_mode) else None
 
 
 def _rule_matches(rule: _IgnoreRule, rel_posix: str, *, is_dir: bool) -> bool:
@@ -113,7 +120,7 @@ def _collect_dir_files(
     filenames: list[str],
     rel_dir: str,
     rules: tuple[_IgnoreRule, ...],
-    found: set[Path],
+    found: dict[Path, tuple[str, int, int]],
 ) -> None:
     for fname in sorted(filenames):
         if fname.startswith("."):
@@ -122,15 +129,15 @@ def _collect_dir_files(
         if not _is_supported_source(f_rel) or _is_ignored(f_rel, rules, is_dir=False):
             continue
         fpath = cur / fname
-        if fpath.is_file():
-            found.add(fpath)
+        if (st := _stat_regular(fpath)) is not None:
+            found[fpath] = (f_rel, st.st_size, st.st_mtime_ns)
 
 
 def _walk_directory(
     root: Path,
     start: Path,
     rules: tuple[_IgnoreRule, ...],
-    found: set[Path],
+    found: dict[Path, tuple[str, int, int]],
 ) -> None:
     for dirpath, dirnames, filenames in os.walk(start):
         cur = Path(dirpath)
@@ -149,29 +156,40 @@ def _resolve_include_target(root: Path, raw_path: str) -> Path | None:
     return full if full.exists() else None
 
 
-def discover_source_files(
+def _sorted_entries(found: dict[Path, tuple[str, int, int]]) -> list[tuple[str, Path, int, int]]:
+    return [(found[p][0], p, found[p][1], found[p][2]) for p in sorted(found)]
+
+
+def discover_source_entries(
     root: Path,
     *,
     include_paths: Sequence[str] | None = None,
-) -> list[Path]:
+) -> list[tuple[str, Path, int, int]]:
     resolved_root = Path(root).resolve()
     rules = _parse_gitignore(resolved_root)
-    found: set[Path] = set()
+    found: dict[Path, tuple[str, int, int]] = {}
     if include_paths is None:
         _walk_directory(resolved_root, resolved_root, rules, found)
-        return sorted(found)
-
+        return _sorted_entries(found)
     for raw in include_paths:
         target = _resolve_include_target(resolved_root, raw)
         if target is None:
             continue
         if target.is_dir():
             _walk_directory(resolved_root, target, rules, found)
-        elif target.is_file():
+        elif (st := _stat_regular(target)) is not None:
             rel = target.relative_to(resolved_root).as_posix()
             if _is_supported_source(rel) and not _is_ignored(rel, rules, is_dir=False):
-                found.add(target)
-    return sorted(found)
+                found[target] = (rel, st.st_size, st.st_mtime_ns)
+    return _sorted_entries(found)
+
+
+def discover_source_files(
+    root: Path,
+    *,
+    include_paths: Sequence[str] | None = None,
+) -> list[Path]:
+    return [p for _, p, _, _ in discover_source_entries(root, include_paths=include_paths)]
 
 
 def discover_source_stats(
@@ -179,13 +197,7 @@ def discover_source_stats(
     *,
     include_paths: Sequence[str] | None = None,
 ) -> dict[str, tuple[int, int]]:
-    resolved_root = Path(root).resolve()
-    stats: dict[str, tuple[int, int]] = {}
-    for path in discover_source_files(resolved_root, include_paths=include_paths):
-        try:
-            st = path.stat()
-        except OSError:
-            continue
-        rel = path.relative_to(resolved_root).as_posix()
-        stats[rel] = (st.st_size, st.st_mtime_ns)
-    return stats
+    return {
+        rel: (size, mtime_ns)
+        for rel, _, size, mtime_ns in discover_source_entries(root, include_paths=include_paths)
+    }

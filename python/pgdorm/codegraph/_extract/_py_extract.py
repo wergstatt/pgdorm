@@ -79,8 +79,6 @@ def _read_pyproject_roots(pyproject: Path) -> list[str]:
         data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     except OSError, tomllib.TOMLDecodeError:
         return []
-    if not isinstance(data, dict):
-        return []
     roots: list[str] = []
     maturin_src = _dig_toml(data, "tool", "maturin", "python-source")
     if isinstance(maturin_src, str) and maturin_src.strip():

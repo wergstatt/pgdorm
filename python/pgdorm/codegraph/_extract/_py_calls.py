@@ -24,9 +24,7 @@ _WRAPPER_TYPES: frozenset[str] = frozenset(
 )
 
 
-def _table_from_annotation(ann: ast.expr | None, st: BodyState) -> str | None:
-    if ann is None:
-        return None
+def _table_from_annotation(ann: ast.expr, st: BodyState) -> str | None:
     if isinstance(ann, ast.Name) and is_probable_table_name(ann.id, st.env, st.aliases):
         return resolve_name_key(ann.id, st)
     if isinstance(ann, ast.Subscript):
