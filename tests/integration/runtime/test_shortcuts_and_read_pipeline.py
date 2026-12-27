@@ -7,7 +7,14 @@ import pytest
 import pgdorm as pgd
 from pgdorm import typing as pgt
 from pgdorm.runtime import TxOptions
-from pgdorm.testing import TestDB, assert_sql_cov, sql_coverage
+from pgdorm.testing import (
+    TestDB,
+    assert_matches,
+    assert_sql_cov,
+    assert_wire,
+    not_none,
+    sql_coverage,
+)
 from tests.test_support.dorm import Guest, Region, SecurityAlert
 from tests.test_support.factories import seed_full_dorm
 
@@ -94,8 +101,7 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
         into=_GuestSummary,
         tag="runtime.ins_create_dto",
     )
-    assert created.email == "create@savanna.org"
-    assert created.peanut_points == 0
+    assert_matches(created, email="create@savanna.org", peanut_points=0)
 
     async with dorm_db.pipeline() as wpipe:
         h_ins = wpipe.insert(
@@ -143,7 +149,7 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
         await dorm_db.update(missing_inst, pgd.Patch(Guest, peanut_points=77))
 
     # Pipeline.update (1 RTT) for hit & miss
-    async with dorm_db.trace() as tr_upd, dorm_db.pipeline() as wpipe:
+    async with assert_wire(dorm_db, rtts=1), dorm_db.pipeline() as wpipe:
         h_upd_hit = wpipe.update(
             piped_summary.email,
             pgd.Patch(Guest, peanut_points=88),
@@ -158,7 +164,6 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
             into=_GuestSummary,
             tag="runtime.upd_by_email",
         )
-    assert tr_upd.rtts == 1
     assert h_upd_hit.one().peanut_points == 88
     with pytest.raises(pgd.NoResultError):
         h_upd_miss.one()
@@ -211,7 +216,7 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
     ro = dorm_db.read_only()
 
     # 1. ReadPool.pipeline() fuses BEGIN READ ONLY + batch + COMMIT in 1 single RTT!
-    async with ro.trace() as tr, ro.pipeline() as pipe:
+    async with assert_wire(ro, rtts=1), ro.pipeline() as pipe:
         h_pk = pipe.get(Guest, jumbo.guest_id)
         h_email = pipe.get(Guest.email, jumbo.email)
         h_ex_pk = pipe.exists(Guest, jumbo.guest_id)
@@ -223,7 +228,6 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
         h_col = pipe.add(
             pgd.select(Guest).columns(Guest.guest_id).where(Guest.guest_id == jumbo.guest_id)
         )
-    assert tr.rtts == 1
     assert h_pk.one_or_none() == jumbo
     assert h_email.one() == jumbo
     assert h_ex_pk.scalar() is True
@@ -233,9 +237,8 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
     assert h_col.scalar() == jumbo.guest_id
 
     # 2. Empty ReadPool.pipeline() costs 0 RTTs
-    async with ro.trace() as tr_empty, ro.pipeline():
+    async with assert_wire(ro, rtts=0, queries=0), ro.pipeline():
         pass
-    assert tr_empty.rtts == 0
 
     # 3. Multi-wave ReadPool.pipeline() shares one READ ONLY snapshot and commits cleanly
     async with ro.pipeline() as pipe:
@@ -255,18 +258,17 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
     assert h_flushed.scalar() == 11
 
     # 4. ReadTransaction.pipeline() batches inside an open read tx (1 batch RTT + 1 COMMIT RTT)
-    async with ro.trace() as tr_rtx, ro.read_transaction() as rtx:
+    async with assert_wire(ro, rtts=2), ro.read_transaction() as rtx:
         async with rtx.pipeline() as rpipe:
             h1 = rpipe.get(Guest, jumbo.guest_id)
             h2 = rpipe.exists(Guest, 999_999)
         assert h1.one() == jumbo
         assert h2.scalar() is False
-    assert tr_rtx.rtts == 2
 
     # 4b. ReadTransaction.pipeline(commit=True) fuses BEGIN READ ONLY + set_config + COMMIT in 1 RTT
     tenant_setting = pgd.setting("app.tenant_id", str)
     async with (
-        dorm_db.trace() as tr_rtx_fused,
+        assert_wire(dorm_db, rtts=1) as tr_rtx_fused,
         dorm_db.read_transaction(TxOptions(local_settings={tenant_setting: "DE"})) as rtx_fused,
     ):
         async with rtx_fused.pipeline(commit=True) as rpipe_fused:
@@ -283,18 +285,16 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
         with pytest.raises(RuntimeError, match="already committed"):
             async with rtx_fused.pipeline():
                 pass  # pragma: no cover
-    assert tr_rtx_fused.rtts == 1
-    assert tr_rtx_fused.statements[0].sql == "BEGIN READ ONLY"
-    assert tr_rtx_fused.statements[-1].sql == "COMMIT"
+    assert tr_rtx_fused.sqls[0] == "BEGIN READ ONLY"
+    assert tr_rtx_fused.sqls[-1] == "COMMIT"
 
     # Empty ReadTransaction.pipeline(commit=True) costs 0 RTTs and closes the tx cleanly
     async with (
-        ro.trace() as tr_rtx_empty,
+        assert_wire(ro, rtts=0, queries=0),
         ro.read_transaction() as rtx_empty,
         rtx_empty.pipeline(commit=True),
     ):
         pass
-    assert tr_rtx_empty.rtts == 0
 
     # 4c. scalars() across Pool, ReadPool, Transaction, ReadTransaction, and PipeHandle
     expected_emails = [g.email for g in seed.guests]
@@ -419,7 +419,7 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
 
     # 3. Pool.create_partitions & Transaction.create_partitions in 1 RTT (plus empty no-op)
     assert await dorm_db.create_partitions(DoorEvent, []) == []
-    async with dorm_db.trace() as tr_parts:
+    async with assert_wire(dorm_db, rtts=1):
         created_sqls = await dorm_db.create_partitions(
             DoorEvent,
             [
@@ -440,7 +440,6 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
             ],
             if_not_exists=True,
         )
-    assert tr_parts.rtts == 1
     assert len(created_sqls) == 2
 
     async with dorm_db.transaction() as tx:
@@ -463,13 +462,12 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
     if dorm_db.pool_mode == pgd.enums.PoolMode.DIRECT:
         async with dorm_db.listen("pipe_notify_ch") as listener:
             async with (
-                dorm_db.trace() as tr_pn,
+                assert_wire(dorm_db, rtts=1),
                 dorm_db.transaction() as tx,
                 tx.pipeline(commit=True) as p,
             ):
                 p.advisory_xact_lock("dorm:pipe-lock")
                 p.notify("pipe_notify_ch", "ping")
-            assert tr_pn.rtts == 1
             note = await listener.recv(timeout=2.0)
             assert note is not None
             assert note.payload == "ping"
@@ -507,10 +505,13 @@ async def test_delete_shortcut_on_pool_transaction_and_pipeline(dorm_db: TestDB)
 
     # 3. Pipeline.delete(...) in 1 RTT (both plain and into=Region)
     r5 = await dorm_db.insert(Region(code="DEL-5", name="Del Five"))
-    async with dorm_db.trace() as tr, dorm_db.transaction() as tx, tx.pipeline(commit=True) as pipe:
+    async with (
+        assert_wire(dorm_db, rtts=1),
+        dorm_db.transaction() as tx,
+        tx.pipeline(commit=True) as pipe,
+    ):
         h_plain = pipe.delete(r4)
         h_ret = pipe.delete(Region, r5.region_id, into=Region)
-    assert tr.rtts == 1
     assert h_plain.rows_affected == 1
     assert h_ret.one() == r5
     assert await dorm_db.all(pgd.select(Region)) == []
@@ -525,9 +526,7 @@ async def test_delete_shortcut_on_pool_transaction_and_pipeline(dorm_db: TestDB)
     ) as exc_i:
         await dorm_db.one(missing_q)
     assert "MISSING-404" not in str(exc_i.value)
-    assert exc_i.value.table == "region"
-    assert exc_i.value.tag == "get_region"
-    assert exc_i.value.shape_hash is not None
+    assert_matches(exc_i.value, table="region", tag="get_region", shape_hash=not_none())
 
     with pytest.raises(_RegionMissingError, match="custom-404"):
         await dorm_db.one(missing_q, error=lambda: _RegionMissingError("custom-404"))

@@ -1,6 +1,7 @@
 """Edge-case unit tests for DDL emitters, policy subqueries, and staging/partition helpers."""
 
 import importlib
+from collections.abc import Callable
 from datetime import date
 from types import SimpleNamespace
 
@@ -33,122 +34,422 @@ from tests.test_support.model_fixtures import (
 
 _ddl_mod = importlib.import_module("pgdorm.query._compile._ddl")
 _ddl_alter_mod = importlib.import_module("pgdorm.query._compile._ddl_alter")
-_ddl_rbac_mod = importlib.import_module("pgdorm.query._compile._ddl_rbac")
 _ddl_table_mod = importlib.import_module("pgdorm.query._compile._ddl_table")
 _ddl_table_ops_mod = importlib.import_module("pgdorm.query._compile._ddl_table_ops")
 _policy_mod = importlib.import_module("pgdorm.query._compile._policy_subquery")
 _helpers_mod = importlib.import_module("pgdorm.query._compile._helpers")
 _helpers_extra_mod = importlib.import_module("pgdorm.query._compile._helpers_extra")
 
-CompiledDdl = _ddl_mod.CompiledDdl
+D = _ddl_mod.CompiledDdl
 CollationDdlOptions = _ddl_alter_mod.CollationDdlOptions
 FkDdlOptions = _ddl_alter_mod.FkDdlOptions
 IndexDdlOptions = _ddl_alter_mod.IndexDdlOptions
 FkAddTarget = _ddl_table_ops_mod.FkAddTarget
 
+type _DdlBuilder = Callable[[], object]
 
-def test_ddl_database_schema_extension_collation_and_maintenance() -> None:
-    assert CompiledDdl.create_database("app").sql == "CREATE DATABASE app"
-    assert (
-        CompiledDdl.create_database("app", template="tpl").sql == "CREATE DATABASE app TEMPLATE tpl"
-    )
-    assert CompiledDdl.drop_database("app").sql == "DROP DATABASE IF EXISTS app"
-    assert CompiledDdl.drop_database("app", if_exists=False, force=True).sql == (
-        "DROP DATABASE app WITH (FORCE)"
-    )
-
-    assert CompiledDdl.create_schema("app").sql == "CREATE SCHEMA IF NOT EXISTS app"
-    assert CompiledDdl.create_schema("app", if_not_exists=False).sql == "CREATE SCHEMA app"
-    assert CompiledDdl.drop_schema("app").sql == "DROP SCHEMA IF EXISTS app"
-    assert CompiledDdl.drop_schema("app", if_exists=False, cascade=True).sql == (
-        "DROP SCHEMA app CASCADE"
-    )
-
-    assert CompiledDdl.create_extension("vector").sql == "CREATE EXTENSION IF NOT EXISTS vector"
-    ext_full = CompiledDdl.create_extension(
-        "vector", schema="ext", version="0.8.0", if_not_exists=False
-    )
-    assert ext_full.sql == "CREATE EXTENSION vector WITH SCHEMA ext VERSION '0.8.0'"
-    assert CompiledDdl.drop_extension("vector").sql == "DROP EXTENSION IF EXISTS vector"
-    assert CompiledDdl.drop_extension("vector", if_exists=False, cascade=True).sql == (
-        "DROP EXTENSION vector CASCADE"
-    )
-
-    coll_min = CompiledDdl.create_collation(
-        "app", "ci", options=CollationDdlOptions(provider="icu", locale="und-u-ks-level2")
-    )
-    assert "CREATE COLLATION IF NOT EXISTS app.ci" in coll_min.sql
-    assert "deterministic = true" in coll_min.sql
-    coll_full = CompiledDdl.create_collation(
-        None,
-        "ci2",
-        options=CollationDdlOptions(
-            provider="ICU",
-            locale="de-DE",
-            deterministic=False,
-            rules="&a < b",
-            version="1.0",
-            if_not_exists=False,
+_EXACT_DDL_CASES: dict[str, tuple[_DdlBuilder, str]] = {
+    "create-db": (lambda: D.create_database("app"), "CREATE DATABASE app"),
+    "create-db-tpl": (
+        lambda: D.create_database("app", template="tpl"),
+        "CREATE DATABASE app TEMPLATE tpl",
+    ),
+    "drop-db": (lambda: D.drop_database("app"), "DROP DATABASE IF EXISTS app"),
+    "drop-db-force": (
+        lambda: D.drop_database("app", if_exists=False, force=True),
+        "DROP DATABASE app WITH (FORCE)",
+    ),
+    "create-schema": (lambda: D.create_schema("app"), "CREATE SCHEMA IF NOT EXISTS app"),
+    "create-schema-strict": (
+        lambda: D.create_schema("app", if_not_exists=False),
+        "CREATE SCHEMA app",
+    ),
+    "drop-schema": (lambda: D.drop_schema("app"), "DROP SCHEMA IF EXISTS app"),
+    "drop-schema-cascade": (
+        lambda: D.drop_schema("app", if_exists=False, cascade=True),
+        "DROP SCHEMA app CASCADE",
+    ),
+    "create-ext": (
+        lambda: D.create_extension("vector"),
+        "CREATE EXTENSION IF NOT EXISTS vector",
+    ),
+    "create-ext-full": (
+        lambda: D.create_extension("vector", schema="ext", version="0.8.0", if_not_exists=False),
+        "CREATE EXTENSION vector WITH SCHEMA ext VERSION '0.8.0'",
+    ),
+    "drop-ext": (lambda: D.drop_extension("vector"), "DROP EXTENSION IF EXISTS vector"),
+    "drop-ext-cascade": (
+        lambda: D.drop_extension("vector", if_exists=False, cascade=True),
+        "DROP EXTENSION vector CASCADE",
+    ),
+    "drop-collation": (lambda: D.drop_collation("app", "ci"), "DROP COLLATION IF EXISTS app.ci"),
+    "drop-collation-cascade": (
+        lambda: D.drop_collation(None, "ci", if_exists=False, cascade=True),
+        "DROP COLLATION ci CASCADE",
+    ),
+    "drop-table": (lambda: D.drop_table("app", "t"), "DROP TABLE IF EXISTS app.t"),
+    "drop-table-cascade": (
+        lambda: D.drop_table(None, "t", if_exists=False, cascade=True),
+        "DROP TABLE t CASCADE",
+    ),
+    "drop-index": (lambda: D.drop_index("app", "idx_a"), "DROP INDEX IF EXISTS app.idx_a"),
+    "drop-index-conc": (
+        lambda: D.drop_index(None, "idx_a", concurrently=True, if_exists=False),
+        "DROP INDEX CONCURRENTLY idx_a",
+    ),
+    "analyze-table": (lambda: D.analyze_table("app", "t"), "ANALYZE app.t"),
+    "reindex-index": (lambda: D.reindex_index("app", "i"), "REINDEX INDEX app.i"),
+    "reindex-index-conc": (
+        lambda: D.reindex_index("app", "i", concurrently=True),
+        "REINDEX INDEX CONCURRENTLY app.i",
+    ),
+    "reindex-table": (lambda: D.reindex_table("app", "t"), "REINDEX TABLE app.t"),
+    "reindex-table-conc": (
+        lambda: D.reindex_table("app", "t", concurrently=True),
+        "REINDEX TABLE CONCURRENTLY app.t",
+    ),
+    "repack-min": (
+        lambda: D.repack_table(None, "t", concurrently=False, analyze=False),
+        "REPACK t",
+    ),
+    "deallocate-all": (D.deallocate_all, "DEALLOCATE ALL"),
+    "comment-table": (
+        lambda: D.comment_on_table("app", "t", "tbl doc"),
+        "COMMENT ON TABLE app.t IS 'tbl doc'",
+    ),
+    "comment-table-null": (
+        lambda: D.comment_on_table("app", "t", None),
+        "COMMENT ON TABLE app.t IS NULL",
+    ),
+    "comment-column": (
+        lambda: D.comment_on_column("app", "t", "c", "col doc"),
+        "COMMENT ON COLUMN app.t.c IS 'col doc'",
+    ),
+    "comment-schema": (
+        lambda: D.comment_on_schema("app", "sch doc"),
+        "COMMENT ON SCHEMA app IS 'sch doc'",
+    ),
+    "comment-index": (
+        lambda: D.comment_on_index("app", "idx", "idx doc"),
+        "COMMENT ON INDEX app.idx IS 'idx doc'",
+    ),
+    "comment-constraint": (
+        lambda: D.comment_on_constraint("app", "t", "ck_1", "ck doc"),
+        "COMMENT ON CONSTRAINT ck_1 ON app.t IS 'ck doc'",
+    ),
+    "create-part-default": (
+        lambda: D.create_partition("app", "ev", "ev_def", is_default=True),
+        "CREATE TABLE IF NOT EXISTS app.ev_def PARTITION OF app.ev DEFAULT",
+    ),
+    "create-part-values": (
+        lambda: D.create_partition(
+            "app", "ev", "ev_1", for_values="IN (1)", if_not_exists=False, part_schema="p"
         ),
-    )
-    assert "deterministic = false" in coll_full.sql
-    assert "rules = '&a < b'" in coll_full.sql
-    assert "version = '1.0'" in coll_full.sql
-    assert CompiledDdl.drop_collation("app", "ci").sql == "DROP COLLATION IF EXISTS app.ci"
-    assert CompiledDdl.drop_collation(None, "ci", if_exists=False, cascade=True).sql == (
-        "DROP COLLATION ci CASCADE"
-    )
+        "CREATE TABLE p.ev_1 PARTITION OF app.ev FOR VALUES IN (1)",
+    ),
+    "attach-part-default": (
+        lambda: D.attach_partition("app", "ev", "ev_def", is_default=True),
+        "ALTER TABLE app.ev ATTACH PARTITION app.ev_def DEFAULT",
+    ),
+    "attach-part-values": (
+        lambda: D.attach_partition("app", "ev", "ev_1", for_values="IN (1)", part_schema="p"),
+        "ALTER TABLE app.ev ATTACH PARTITION p.ev_1 FOR VALUES IN (1)",
+    ),
+    "detach-part": (
+        lambda: D.detach_partition("app", "ev", "ev_1"),
+        "ALTER TABLE app.ev DETACH PARTITION app.ev_1",
+    ),
+    "detach-part-conc": (
+        lambda: D.detach_partition("app", "ev", "ev_1", concurrently=True),
+        "ALTER TABLE app.ev DETACH PARTITION app.ev_1 CONCURRENTLY",
+    ),
+    "detach-part-finalize": (
+        lambda: D.detach_partition("app", "ev", "ev_1", finalize=True, part_schema="p"),
+        "ALTER TABLE app.ev DETACH PARTITION p.ev_1 FINALIZE",
+    ),
+    "policy-min": (
+        lambda: D.create_policy("app", "t", "p_min"),
+        "CREATE POLICY p_min ON app.t FOR ALL",
+    ),
+    "policy-insert": (
+        lambda: D.create_policy(
+            "app", "t", "p_spec", cmd="INSERT", roles=("writer",), with_check_sql="TRUE"
+        ),
+        "CREATE POLICY p_spec ON app.t FOR INSERT TO writer WITH CHECK (TRUE)",
+    ),
+    "drop-policy": (
+        lambda: D.drop_policy("app", "t", "p1"),
+        "DROP POLICY IF EXISTS p1 ON app.t",
+    ),
+    "drop-policy-strict": (
+        lambda: D.drop_policy("app", "t", "p1", if_exists=False),
+        "DROP POLICY p1 ON app.t",
+    ),
+    "create-role-full": (
+        lambda: D.create_role(
+            "svc_user", login=True, inherit=False, bypassrls=True, in_roles=("parent_r",)
+        ),
+        "CREATE ROLE svc_user LOGIN NOINHERIT BYPASSRLS IN ROLE parent_r",
+    ),
+    "create-role-default": (lambda: D.create_role("r2"), "CREATE ROLE r2 NOLOGIN NOBYPASSRLS"),
+    "drop-role": (lambda: D.drop_role("r2"), "DROP ROLE IF EXISTS r2"),
+    "drop-role-strict": (lambda: D.drop_role("r2", if_exists=False), "DROP ROLE r2"),
+    "grant-table-public": (
+        lambda: D.grant(("SELECT", "INSERT"), "TABLE", "app.t", "PUBLIC"),
+        "GRANT SELECT, INSERT ON TABLE app.t TO PUBLIC",
+    ),
+    "revoke-table-generic": (
+        lambda: D.grant(("SELECT",), "TABLE", "app.t", "r1", revoke=True),
+        "REVOKE SELECT ON TABLE app.t FROM r1",
+    ),
+    "grant-schema": (
+        lambda: D.grant_schema("app", "r1", ("USAGE", "CREATE")),
+        "GRANT USAGE, CREATE ON SCHEMA app TO r1",
+    ),
+    "revoke-schema": (
+        lambda: D.revoke_schema("app", "r1", ("USAGE",)),
+        "REVOKE USAGE ON SCHEMA app FROM r1",
+    ),
+    "grant-table": (
+        lambda: D.grant_table("app", "t", "r1", ("SELECT",)),
+        "GRANT SELECT ON TABLE app.t TO r1",
+    ),
+    "revoke-table": (
+        lambda: D.revoke_table("app", "t", "r1", ("SELECT",)),
+        "REVOKE SELECT ON TABLE app.t FROM r1",
+    ),
+    "grant-seqs": (
+        lambda: D.grant_schema_sequences("app", "r1", ("USAGE", "SELECT")),
+        "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO r1",
+    ),
+    "revoke-seqs": (
+        lambda: D.revoke_schema_sequences("app", "r1", ("USAGE",)),
+        "REVOKE USAGE ON ALL SEQUENCES IN SCHEMA app FROM r1",
+    ),
+    "grant-role": (lambda: D.grant_role("r_parent", "r_child"), "GRANT r_parent TO r_child"),
+    "revoke-role": (lambda: D.revoke_role("r_parent", "r_child"), "REVOKE r_parent FROM r_child"),
+    "adp-grant": (
+        lambda: D.alter_default_privileges(
+            "app", "PUBLIC", "TABLES", ("SELECT",), for_role="owner_r"
+        ),
+        "ALTER DEFAULT PRIVILEGES FOR ROLE owner_r IN SCHEMA app GRANT SELECT ON TABLES TO PUBLIC",
+    ),
+    "adp-revoke": (
+        lambda: D.alter_default_privileges("app", "r1", "SEQUENCES", ("USAGE",), revoke=True),
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA app REVOKE USAGE ON SEQUENCES FROM r1",
+    ),
+    "drop-ao-trigger": (
+        lambda: D.drop_append_only_trigger("app", "t"),
+        "DROP TRIGGER IF EXISTS trg__append_only__t ON app.t",
+    ),
+    "drop-ao-trigger-custom": (
+        lambda: D.drop_append_only_trigger("app", "t", trigger_name="custom_trg", if_exists=False),
+        "DROP TRIGGER custom_trg ON app.t",
+    ),
+    "drop-fn": (lambda: D.drop_function("app", "fn"), "DROP FUNCTION IF EXISTS app.fn()"),
+    "drop-fn-strict": (
+        lambda: D.drop_function("app", "fn", if_exists=False),
+        "DROP FUNCTION app.fn()",
+    ),
+    "rename-index": (
+        lambda: D.rename_index("app", "i1", "i2"),
+        "ALTER INDEX app.i1\n  RENAME TO i2",
+    ),
+    "attach-index-part": (
+        lambda: D.attach_index_partition("app", "p_idx", "app", "c_idx"),
+        "ALTER INDEX app.p_idx ATTACH PARTITION app.c_idx",
+    ),
+}
 
-    assert CompiledDdl.drop_table("app", "t").sql == "DROP TABLE IF EXISTS app.t"
-    assert CompiledDdl.drop_table(None, "t", if_exists=False, cascade=True).sql == (
-        "DROP TABLE t CASCADE"
-    )
-    assert CompiledDdl.drop_index("app", "idx_a").sql == "DROP INDEX IF EXISTS app.idx_a"
-    assert CompiledDdl.drop_index(None, "idx_a", concurrently=True, if_exists=False).sql == (
-        "DROP INDEX CONCURRENTLY idx_a"
-    )
+_CLAUSE_DDL_CASES: dict[str, tuple[_DdlBuilder, str | tuple[str, ...]]] = {
+    "coll-min": (
+        lambda: D.create_collation(
+            "app", "ci", options=CollationDdlOptions(provider="icu", locale="und-u-ks-level2")
+        ),
+        ("CREATE COLLATION IF NOT EXISTS app.ci", "deterministic = true"),
+    ),
+    "coll-full": (
+        lambda: D.create_collation(
+            None,
+            "ci2",
+            options=CollationDdlOptions(
+                provider="ICU",
+                locale="de-DE",
+                deterministic=False,
+                rules="&a < b",
+                version="1.0",
+                if_not_exists=False,
+            ),
+        ),
+        ("deterministic = false", "rules = '&a < b'", "version = '1.0'"),
+    ),
+    "enable-rls": (lambda: D.enable_rls("app", "t"), "ENABLE ROW LEVEL SECURITY"),
+    "force-rls": (lambda: D.enable_rls("app", "t", force=True), "FORCE ROW LEVEL SECURITY"),
+    "disable-rls": (lambda: D.disable_rls("app", "t"), "DISABLE ROW LEVEL SECURITY"),
+    "no-force-rls": (
+        lambda: D.disable_rls("app", "t", no_force=True),
+        "NO FORCE ROW LEVEL SECURITY",
+    ),
+    "policy-restrictive": (
+        lambda: D.create_policy(
+            "app",
+            "t",
+            "p_restrict",
+            cmd="select",
+            roles=("PUBLIC", "app_reader"),
+            using_sql="tenant_id = 1",
+            with_check_sql="tenant_id = 1",
+            permissive=False,
+        ),
+        (
+            "AS RESTRICTIVE FOR SELECT TO PUBLIC, app_reader",
+            "USING (tenant_id = 1)",
+            "WITH CHECK (tenant_id = 1)",
+        ),
+    ),
+    "ao-fn": (
+        lambda: D.create_append_only_function("app"),
+        "RAISE EXCEPTION 'table % is append-only",
+    ),
+    "ao-fn-custom": (
+        lambda: D.create_append_only_function("app", message="no $pgdorm$ edit's"),
+        ("$pgdorm_1$", "edit''s"),
+    ),
+    "ao-trg": (
+        lambda: D.create_append_only_trigger("app", "t"),
+        "BEFORE UPDATE OR DELETE ON app.t",
+    ),
+    "rename-tbl": (lambda: D.rename_table("app", "old_t", "new_t"), "RENAME TO new_t"),
+    "add-col": (
+        lambda: D.add_column("app", "t", "c int", if_not_exists=True),
+        "ADD COLUMN IF NOT EXISTS c int",
+    ),
+    "drop-col": (
+        lambda: D.drop_column("app", "t", "c", if_exists=False, cascade=True),
+        "DROP COLUMN c CASCADE",
+    ),
+    "rename-col": (lambda: D.rename_column("app", "t", "a", "b"), "RENAME COLUMN a TO b"),
+    "alter-type": (
+        lambda: D.alter_column_type("app", "t", "c", "bigint", using_sql="c::bigint"),
+        "TYPE bigint USING c::bigint",
+    ),
+    "alter-expr": (
+        lambda: D.alter_column_expression("app", "t", "c", "a + b"),
+        "SET EXPRESSION AS (a + b)",
+    ),
+    "set-def": (lambda: D.set_column_default("app", "t", "c", "0"), "SET DEFAULT 0"),
+    "drop-def": (lambda: D.drop_column_default("app", "t", "c"), "DROP DEFAULT"),
+    "set-nn": (lambda: D.set_not_null("app", "t", "c"), "ALTER COLUMN c SET NOT NULL"),
+    "set-nn-named": (
+        lambda: D.set_not_null("app", "t", "c", constraint_name="nn_c", not_valid=True),
+        "ADD CONSTRAINT nn_c NOT NULL c NOT VALID",
+    ),
+    "set-nn-nv": (
+        lambda: D.set_not_null("app", "t", "c", not_valid=True),
+        "ADD NOT NULL c NOT VALID",
+    ),
+    "drop-nn": (lambda: D.drop_not_null("app", "t", "c"), "DROP NOT NULL"),
+    "add-pk": (lambda: D.add_primary_key("app", "t", "pk_t", ("id",)), "PRIMARY KEY (id)"),
+    "add-tpk": (
+        lambda: D.add_temporal_constraint("app", "t", "pk_t", ("id", "span"), is_pk=True),
+        "PRIMARY KEY (id, span WITHOUT OVERLAPS)",
+    ),
+    "add-tuq": (
+        lambda: D.add_temporal_constraint("app", "t", "uq_t", ("id", "span"), is_pk=False),
+        "UNIQUE (id, span WITHOUT OVERLAPS)",
+    ),
+    "add-uq-idx": (
+        lambda: D.add_unique("app", "t", "uq_t", ("a",), using_index="idx_u"),
+        "UNIQUE USING INDEX idx_u",
+    ),
+    "add-uq-nnd": (
+        lambda: D.add_unique("app", "t", "uq_t", ("a",), nulls_not_distinct=True),
+        "UNIQUE NULLS NOT DISTINCT (a)",
+    ),
+    "add-ck-ne": (
+        lambda: D.add_check("app", "t", "ck_a", "a > 0", not_valid=True, enforced=False),
+        "CHECK (a > 0) NOT ENFORCED NOT VALID",
+    ),
+    "add-ck": (lambda: D.add_check("app", "t", "ck_a", "a > 0"), "CHECK (a > 0)"),
+    "add-ex-wh": (
+        lambda: D.add_exclude("app", "t", "ex_a", "GIST", (("a", "="),), where_sql="active"),
+        "EXCLUDE USING gist (a WITH =) WHERE (active)",
+    ),
+    "add-ex": (
+        lambda: D.add_exclude("app", "t", "ex_a", "GIST", (("a", "="),)),
+        "EXCLUDE USING gist (a WITH =)",
+    ),
+    "drop-ck": (
+        lambda: D.drop_constraint("app", "t", "ck_1", cascade=True),
+        "DROP CONSTRAINT IF EXISTS ck_1 CASCADE",
+    ),
+    "rename-ck": (lambda: D.rename_constraint("app", "t", "a", "b"), "RENAME CONSTRAINT a TO b"),
+    "validate-ck": (lambda: D.validate_constraint("app", "t", "ck_1"), "VALIDATE CONSTRAINT ck_1"),
+    "enf-on": (
+        lambda: D.alter_constraint_enforced("app", "t", "ck_1", enforced=True),
+        "ALTER CONSTRAINT ck_1 ENFORCED",
+    ),
+    "enf-off": (
+        lambda: D.alter_constraint_enforced("app", "t", "ck_1", enforced=False),
+        "ALTER CONSTRAINT ck_1 NOT ENFORCED",
+    ),
+}
 
-    assert CompiledDdl.analyze_table("app", "t").sql == "ANALYZE app.t"
-    assert CompiledDdl.reindex_index("app", "i").sql == "REINDEX INDEX app.i"
-    assert CompiledDdl.reindex_index("app", "i", concurrently=True).sql == (
-        "REINDEX INDEX CONCURRENTLY app.i"
-    )
-    assert CompiledDdl.reindex_table("app", "t").sql == "REINDEX TABLE app.t"
-    assert CompiledDdl.reindex_table("app", "t", concurrently=True).sql == (
-        "REINDEX TABLE CONCURRENTLY app.t"
-    )
-    repack_full = CompiledDdl.repack_table(
-        "app", "t", concurrently=True, analyze=True, using_index="idx_t"
-    )
-    assert repack_full.requires_pg19 is True
-    assert repack_full.sql == "REPACK (CONCURRENTLY, ANALYZE) app.t USING INDEX idx_t"
-    repack_min = CompiledDdl.repack_table(None, "t", concurrently=False, analyze=False)
-    assert repack_min.sql == "REPACK t"
-    assert CompiledDdl.deallocate_all().sql == "DEALLOCATE ALL"
+_ERROR_DDL_CASES: dict[str, tuple[_DdlBuilder, str]] = {
+    "comment-empty": (lambda: D.comment_on_table("app", "t", ""), "empty SQL comment"),
+    "comment-nul": (lambda: D.comment_on_table("app", "t", "bad\x00comment"), "NUL bytes"),
+    "create-part-nobounds": (lambda: D.create_partition("app", "ev", "x"), "create_partition"),
+    "attach-part-nobounds": (lambda: D.attach_partition("app", "ev", "x"), "attach_partition"),
+    "policy-bad-cmd": (lambda: D.create_policy("app", "t", "p", cmd="TRUNCATE"), "policy command"),
+    "role-public": (lambda: D.create_role("public"), "PUBLIC"),
+    "grant-empty": (lambda: D.grant((), "TABLE", "app.t", "r1"), "must not be empty"),
+    "grant-bad": (lambda: D.grant(("DROP",), "TABLE", "app.t", "r1"), "Invalid PostgreSQL"),
+    "grant-sch-bad": (lambda: D.grant_schema("app", "r1", ("SELECT",)), "schema privilege"),
+    "grant-seq-bad": (
+        lambda: D.grant_schema_sequences("app", "r1", ("DELETE",)),
+        "sequences privilege",
+    ),
+    "adp-kind": (
+        lambda: D.alter_default_privileges("app", "r1", "FUNCTIONS", ("USAGE",)),
+        "object_kind",
+    ),
+    "adp-empty": (lambda: D.alter_default_privileges("app", "r1", "TABLES", ()), "At least one"),
+    "adp-seq": (
+        lambda: D.alter_default_privileges("app", "r1", "SEQUENCES", ("INSERT",)),
+        "sequences privilege",
+    ),
+}
 
 
-def test_ddl_comments_indexes_and_partitions() -> None:
-    assert CompiledDdl.comment_on_table("app", "t", "tbl doc").sql == (
-        "COMMENT ON TABLE app.t IS 'tbl doc'"
-    )
-    assert CompiledDdl.comment_on_table("app", "t", None).sql == "COMMENT ON TABLE app.t IS NULL"
-    assert CompiledDdl.comment_on_column("app", "t", "c", "col doc").sql == (
-        "COMMENT ON COLUMN app.t.c IS 'col doc'"
-    )
-    assert CompiledDdl.comment_on_schema("app", "sch doc").sql == (
-        "COMMENT ON SCHEMA app IS 'sch doc'"
-    )
-    assert CompiledDdl.comment_on_index("app", "idx", "idx doc").sql == (
-        "COMMENT ON INDEX app.idx IS 'idx doc'"
-    )
-    assert CompiledDdl.comment_on_constraint("app", "t", "ck_1", "ck doc").sql == (
-        "COMMENT ON CONSTRAINT ck_1 ON app.t IS 'ck doc'"
-    )
-    with pytest.raises(ValueError, match="empty SQL comment"):
-        CompiledDdl.comment_on_table("app", "t", "")
-    with pytest.raises(ValueError, match="NUL bytes"):
-        CompiledDdl.comment_on_table("app", "t", "bad\x00comment")
+@pytest.mark.parametrize(
+    ("build", "expected"), _EXACT_DDL_CASES.values(), ids=list(_EXACT_DDL_CASES)
+)
+def test_ddl_exact_sql_emission(build: _DdlBuilder, expected: str) -> None:
+    assert getattr(build(), "sql", None) == expected
 
+
+def test_ddl_repack_full_requires_pg19() -> None:
+    repack = D.repack_table("app", "t", concurrently=True, analyze=True, using_index="idx_t")
+    assert repack.requires_pg19 is True
+    assert repack.sql == "REPACK (CONCURRENTLY, ANALYZE) app.t USING INDEX idx_t"
+
+
+@pytest.mark.parametrize(
+    ("build", "snippets"), _CLAUSE_DDL_CASES.values(), ids=list(_CLAUSE_DDL_CASES)
+)
+def test_ddl_clause_emission(build: _DdlBuilder, snippets: str | tuple[str, ...]) -> None:
+    sql = str(getattr(build(), "sql", ""))
+    for snippet in (snippets,) if isinstance(snippets, str) else snippets:
+        assert snippet in sql
+
+
+@pytest.mark.parametrize(("build", "match"), _ERROR_DDL_CASES.values(), ids=list(_ERROR_DDL_CASES))
+def test_ddl_validation_errors(build: _DdlBuilder, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        build()
+
+
+def test_ddl_index_options_and_specs() -> None:
     idx_opts = IndexDdlOptions(
         unique=True,
         nulls_not_distinct=True,
@@ -165,12 +466,15 @@ def test_ddl_comments_indexes_and_partitions() -> None:
     idx_sql = _ddl_alter_mod.sql_create_index(
         "app", "guest", "uq_guest_email", ("title", "email"), options=idx_opts
     )
-    assert "CREATE UNIQUE INDEX CONCURRENTLY uq_guest_email" in idx_sql
-    assert "USING gin" in idx_sql
-    assert "INCLUDE (name)" in idx_sql
-    assert "NULLS NOT DISTINCT" in idx_sql
-    assert "WITH (fastupdate = off)" in idx_sql
-    assert "WHERE active = TRUE" in idx_sql
+    for snippet in (
+        "CREATE UNIQUE INDEX CONCURRENTLY uq_guest_email",
+        "USING gin",
+        "INCLUDE (name)",
+        "NULLS NOT DISTINCT",
+        "WITH (fastupdate = off)",
+        "WHERE active = TRUE",
+    ):
+        assert snippet in idx_sql
 
     idx_spec_no_schema = ResolvedIndex(
         name="idx_plain",
@@ -181,7 +485,7 @@ def test_ddl_comments_indexes_and_partitions() -> None:
         where_sql=None,
         column_orders=("   ",),
     )
-    plain_idx = CompiledDdl.create_index(idx_spec_no_schema, schema="app", table="t")
+    plain_idx = D.create_index(idx_spec_no_schema, schema="app", table="t")
     assert "NULLS NOT DISTINCT" not in plain_idx.sql
     assert "ON app.t (id)" in plain_idx.sql
 
@@ -201,229 +505,10 @@ def test_ddl_comments_indexes_and_partitions() -> None:
         table="t1",
         concurrently=False,
     )
-    assert "ON s1.t1 (id)" in CompiledDdl.create_index(idx_spec_with_schema).sql
-
-    assert CompiledDdl.create_partition("app", "ev", "ev_def", is_default=True).sql == (
-        "CREATE TABLE IF NOT EXISTS app.ev_def PARTITION OF app.ev DEFAULT"
-    )
-    assert (
-        CompiledDdl.create_partition(
-            "app", "ev", "ev_1", for_values="IN (1)", if_not_exists=False, part_schema="p"
-        ).sql
-        == "CREATE TABLE p.ev_1 PARTITION OF app.ev FOR VALUES IN (1)"
-    )
-    with pytest.raises(ValueError, match="create_partition requires"):
-        CompiledDdl.create_partition("app", "ev", "ev_bad")
-
-    assert CompiledDdl.attach_partition("app", "ev", "ev_def", is_default=True).sql == (
-        "ALTER TABLE app.ev ATTACH PARTITION app.ev_def DEFAULT"
-    )
-    assert (
-        CompiledDdl.attach_partition("app", "ev", "ev_1", for_values="IN (1)", part_schema="p").sql
-        == "ALTER TABLE app.ev ATTACH PARTITION p.ev_1 FOR VALUES IN (1)"
-    )
-    with pytest.raises(ValueError, match="attach_partition requires"):
-        CompiledDdl.attach_partition("app", "ev", "ev_bad")
-
-    assert CompiledDdl.detach_partition("app", "ev", "ev_1").sql == (
-        "ALTER TABLE app.ev DETACH PARTITION app.ev_1"
-    )
-    assert CompiledDdl.detach_partition("app", "ev", "ev_1", concurrently=True).sql == (
-        "ALTER TABLE app.ev DETACH PARTITION app.ev_1 CONCURRENTLY"
-    )
-    assert (
-        CompiledDdl.detach_partition("app", "ev", "ev_1", finalize=True, part_schema="p").sql
-        == "ALTER TABLE app.ev DETACH PARTITION p.ev_1 FINALIZE"
-    )
+    assert "ON s1.t1 (id)" in D.create_index(idx_spec_with_schema).sql
 
 
-def test_ddl_rbac_policies_roles_grants_and_triggers() -> None:
-    assert "ENABLE ROW LEVEL SECURITY" in CompiledDdl.enable_rls("app", "t").sql
-    assert "FORCE ROW LEVEL SECURITY" in CompiledDdl.enable_rls("app", "t", force=True).sql
-    assert "DISABLE ROW LEVEL SECURITY" in CompiledDdl.disable_rls("app", "t").sql
-    assert "NO FORCE ROW LEVEL SECURITY" in CompiledDdl.disable_rls("app", "t", no_force=True).sql
-
-    pol_full = CompiledDdl.create_policy(
-        "app",
-        "t",
-        "p_restrict",
-        cmd="select",
-        roles=("PUBLIC", "app_reader"),
-        using_sql="tenant_id = 1",
-        with_check_sql="tenant_id = 1",
-        permissive=False,
-    )
-    assert "AS RESTRICTIVE FOR SELECT TO PUBLIC, app_reader" in pol_full.sql
-    assert "USING (tenant_id = 1)" in pol_full.sql
-    assert "WITH CHECK (tenant_id = 1)" in pol_full.sql
-
-    pol_min = CompiledDdl.create_policy("app", "t", "p_min")
-    assert pol_min.sql == "CREATE POLICY p_min ON app.t FOR ALL"
-
-    assert (
-        CompiledDdl.create_policy(
-            "app",
-            "t",
-            "p_spec",
-            cmd="INSERT",
-            roles=("writer",),
-            with_check_sql="TRUE",
-        ).sql
-    ) == "CREATE POLICY p_spec ON app.t FOR INSERT TO writer WITH CHECK (TRUE)"
-    with pytest.raises(ValueError, match="Invalid policy command"):
-        CompiledDdl.create_policy("app", "t", "p_bad", cmd="TRUNCATE")
-
-    assert CompiledDdl.drop_policy("app", "t", "p1").sql == "DROP POLICY IF EXISTS p1 ON app.t"
-    assert CompiledDdl.drop_policy("app", "t", "p1", if_exists=False).sql == (
-        "DROP POLICY p1 ON app.t"
-    )
-
-    role_full = CompiledDdl.create_role(
-        "svc_user", login=True, inherit=False, bypassrls=True, in_roles=("parent_r",)
-    )
-    assert role_full.sql == "CREATE ROLE svc_user LOGIN NOINHERIT BYPASSRLS IN ROLE parent_r"
-    assert CompiledDdl.create_role("r2").sql == "CREATE ROLE r2 NOLOGIN NOBYPASSRLS"
-    with pytest.raises(ValueError, match="PUBLIC"):
-        CompiledDdl.create_role("public")
-    assert CompiledDdl.drop_role("r2").sql == "DROP ROLE IF EXISTS r2"
-    assert CompiledDdl.drop_role("r2", if_exists=False).sql == "DROP ROLE r2"
-
-    assert CompiledDdl.grant(("SELECT", "INSERT"), "TABLE", "app.t", "PUBLIC").sql == (
-        "GRANT SELECT, INSERT ON TABLE app.t TO PUBLIC"
-    )
-    assert CompiledDdl.grant(("SELECT",), "TABLE", "app.t", "r1", revoke=True).sql == (
-        "REVOKE SELECT ON TABLE app.t FROM r1"
-    )
-    assert CompiledDdl.grant_schema("app", "r1", ("USAGE", "CREATE")).sql == (
-        "GRANT USAGE, CREATE ON SCHEMA app TO r1"
-    )
-    assert CompiledDdl.revoke_schema("app", "r1", ("USAGE",)).sql == (
-        "REVOKE USAGE ON SCHEMA app FROM r1"
-    )
-    assert CompiledDdl.grant_table("app", "t", "r1", ("SELECT",)).sql == (
-        "GRANT SELECT ON TABLE app.t TO r1"
-    )
-    assert CompiledDdl.revoke_table("app", "t", "r1", ("SELECT",)).sql == (
-        "REVOKE SELECT ON TABLE app.t FROM r1"
-    )
-    assert CompiledDdl.grant_schema_sequences("app", "r1", ("USAGE", "SELECT")).sql == (
-        "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO r1"
-    )
-    assert CompiledDdl.revoke_schema_sequences("app", "r1", ("USAGE",)).sql == (
-        "REVOKE USAGE ON ALL SEQUENCES IN SCHEMA app FROM r1"
-    )
-    assert CompiledDdl.grant_role("r_parent", "r_child").sql == "GRANT r_parent TO r_child"
-    assert CompiledDdl.revoke_role("r_parent", "r_child").sql == "REVOKE r_parent FROM r_child"
-
-    with pytest.raises(ValueError, match="privilege list must not be empty"):
-        CompiledDdl.grant((), "TABLE", "app.t", "r1")
-    with pytest.raises(ValueError, match="Invalid PostgreSQL privilege"):
-        CompiledDdl.grant(("DROP",), "TABLE", "app.t", "r1")
-    with pytest.raises(ValueError, match="invalid schema privilege"):
-        CompiledDdl.grant_schema("app", "r1", ("SELECT",))
-    with pytest.raises(ValueError, match="invalid sequences privilege"):
-        CompiledDdl.grant_schema_sequences("app", "r1", ("DELETE",))
-
-    adp1 = CompiledDdl.alter_default_privileges(
-        "app", "PUBLIC", "TABLES", ("SELECT",), for_role="owner_r"
-    )
-    assert adp1.sql == (
-        "ALTER DEFAULT PRIVILEGES FOR ROLE owner_r IN SCHEMA app GRANT SELECT ON TABLES TO PUBLIC"
-    )
-    adp2 = CompiledDdl.alter_default_privileges("app", "r1", "SEQUENCES", ("USAGE",), revoke=True)
-    assert adp2.sql == "ALTER DEFAULT PRIVILEGES IN SCHEMA app REVOKE USAGE ON SEQUENCES FROM r1"
-    with pytest.raises(ValueError, match="invalid ALTER DEFAULT PRIVILEGES object_kind"):
-        CompiledDdl.alter_default_privileges("app", "r1", "FUNCTIONS", ("USAGE",))
-    with pytest.raises(ValueError, match="At least one privilege"):
-        CompiledDdl.alter_default_privileges("app", "r1", "TABLES", ())
-    with pytest.raises(ValueError, match="invalid sequences privilege"):
-        CompiledDdl.alter_default_privileges("app", "r1", "SEQUENCES", ("INSERT",))
-
-    fn_default = CompiledDdl.create_append_only_function("app")
-    assert "RAISE EXCEPTION 'table % is append-only" in fn_default.sql
-    fn_custom = CompiledDdl.create_append_only_function("app", message="no $pgdorm$ edit's")
-    assert "$pgdorm_1$" in fn_custom.sql
-    assert "edit''s" in fn_custom.sql
-    assert (
-        "BEFORE UPDATE OR DELETE ON app.t" in CompiledDdl.create_append_only_trigger("app", "t").sql
-    )
-    assert CompiledDdl.drop_append_only_trigger("app", "t").sql == (
-        "DROP TRIGGER IF EXISTS trg__append_only__t ON app.t"
-    )
-    assert (
-        CompiledDdl.drop_append_only_trigger(
-            "app", "t", trigger_name="custom_trg", if_exists=False
-        ).sql
-        == "DROP TRIGGER custom_trg ON app.t"
-    )
-    assert CompiledDdl.drop_function("app", "fn").sql == "DROP FUNCTION IF EXISTS app.fn()"
-    assert CompiledDdl.drop_function("app", "fn", if_exists=False).sql == "DROP FUNCTION app.fn()"
-
-
-def test_ddl_table_ops_mixin_and_table_builder() -> None:
-    assert "RENAME TO new_t" in CompiledDdl.rename_table("app", "old_t", "new_t").sql
-    assert (
-        "ADD COLUMN IF NOT EXISTS c int"
-        in CompiledDdl.add_column("app", "t", "c int", if_not_exists=True).sql
-    )
-    assert (
-        "DROP COLUMN c CASCADE"
-        in CompiledDdl.drop_column("app", "t", "c", if_exists=False, cascade=True).sql
-    )
-    assert "RENAME COLUMN a TO b" in CompiledDdl.rename_column("app", "t", "a", "b").sql
-    assert (
-        "TYPE bigint USING c::bigint"
-        in CompiledDdl.alter_column_type("app", "t", "c", "bigint", using_sql="c::bigint").sql
-    )
-    assert (
-        "SET EXPRESSION AS (a + b)"
-        in CompiledDdl.alter_column_expression("app", "t", "c", "a + b").sql
-    )
-    assert "SET DEFAULT 0" in CompiledDdl.set_column_default("app", "t", "c", "0").sql
-    assert "DROP DEFAULT" in CompiledDdl.drop_column_default("app", "t", "c").sql
-    assert "ALTER COLUMN c SET NOT NULL" in CompiledDdl.set_not_null("app", "t", "c").sql
-    assert (
-        "ADD CONSTRAINT nn_c NOT NULL c NOT VALID"
-        in CompiledDdl.set_not_null("app", "t", "c", constraint_name="nn_c", not_valid=True).sql
-    )
-    assert (
-        "ADD NOT NULL c NOT VALID" in CompiledDdl.set_not_null("app", "t", "c", not_valid=True).sql
-    )
-    assert "DROP NOT NULL" in CompiledDdl.drop_not_null("app", "t", "c").sql
-
-    assert "PRIMARY KEY (id)" in CompiledDdl.add_primary_key("app", "t", "pk_t", ("id",)).sql
-    assert (
-        "PRIMARY KEY (id, span WITHOUT OVERLAPS)"
-        in CompiledDdl.add_temporal_constraint("app", "t", "pk_t", ("id", "span"), is_pk=True).sql
-    )
-    assert (
-        "UNIQUE (id, span WITHOUT OVERLAPS)"
-        in CompiledDdl.add_temporal_constraint("app", "t", "uq_t", ("id", "span"), is_pk=False).sql
-    )
-    assert (
-        "UNIQUE USING INDEX idx_u"
-        in CompiledDdl.add_unique("app", "t", "uq_t", ("a",), using_index="idx_u").sql
-    )
-    assert (
-        "UNIQUE NULLS NOT DISTINCT (a)"
-        in CompiledDdl.add_unique("app", "t", "uq_t", ("a",), nulls_not_distinct=True).sql
-    )
-    assert (
-        "CHECK (a > 0) NOT ENFORCED NOT VALID"
-        in CompiledDdl.add_check("app", "t", "ck_a", "a > 0", not_valid=True, enforced=False).sql
-    )
-    assert "CHECK (a > 0)" in CompiledDdl.add_check("app", "t", "ck_a", "a > 0").sql
-    assert (
-        "EXCLUDE USING gist (a WITH =) WHERE (active)"
-        in CompiledDdl.add_exclude(
-            "app", "t", "ex_a", "GIST", (("a", "="),), where_sql="active"
-        ).sql
-    )
-    assert (
-        "EXCLUDE USING gist (a WITH =)"
-        in CompiledDdl.add_exclude("app", "t", "ex_a", "GIST", (("a", "="),)).sql
-    )
-
+def test_ddl_fk_options_and_table_ir_builder() -> None:
     fk_full = FkAddTarget(
         name="fk_t_p",
         columns=("p_id", "span"),
@@ -440,11 +525,14 @@ def test_ddl_table_ops_mixin_and_table_builder() -> None:
         ),
         not_valid=True,
     )
-    fk_sql = CompiledDdl.add_foreign_key("app", "t", fk_full).sql
-    assert "PERIOD span" in fk_sql
-    assert "ON DELETE SET NULL (p_id)" in fk_sql
-    assert "DEFERRABLE INITIALLY DEFERRED" in fk_sql
-    assert "NOT ENFORCED" in fk_sql
+    fk_sql = D.add_foreign_key("app", "t", fk_full).sql
+    for snippet in (
+        "PERIOD span",
+        "ON DELETE SET NULL (p_id)",
+        "DEFERRABLE INITIALLY DEFERRED",
+        "NOT ENFORCED",
+    ):
+        assert snippet in fk_sql
     assert fk_sql.endswith("NOT VALID")
 
     fk_cascade = _ddl_alter_mod.sql_fk_constraint(
@@ -462,28 +550,8 @@ def test_ddl_table_ops_mixin_and_table_builder() -> None:
     assert "ON DELETE" not in fk_no_action
     assert _ddl_alter_mod._format_fk_cols((), period=True) == ""
 
-    assert (
-        "DROP CONSTRAINT IF EXISTS ck_1 CASCADE"
-        in CompiledDdl.drop_constraint("app", "t", "ck_1", cascade=True).sql
-    )
-    assert "RENAME CONSTRAINT a TO b" in CompiledDdl.rename_constraint("app", "t", "a", "b").sql
-    assert "VALIDATE CONSTRAINT ck_1" in CompiledDdl.validate_constraint("app", "t", "ck_1").sql
-    assert (
-        "ALTER CONSTRAINT ck_1 ENFORCED"
-        in CompiledDdl.alter_constraint_enforced("app", "t", "ck_1", enforced=True).sql
-    )
-    assert (
-        "ALTER CONSTRAINT ck_1 NOT ENFORCED"
-        in CompiledDdl.alter_constraint_enforced("app", "t", "ck_1", enforced=False).sql
-    )
-    assert CompiledDdl.rename_index("app", "i1", "i2").sql == "ALTER INDEX app.i1\n  RENAME TO i2"
-    assert (
-        CompiledDdl.attach_index_partition("app", "p_idx", "app", "c_idx").sql
-    ) == "ALTER INDEX app.p_idx ATTACH PARTITION app.c_idx"
-
-    # Exercise create_table_from_ir on rich model fixtures + synthetic TableIrSpec edge cases
     for tbl in (CollatedEntry, ScheduleSlot, ScheduleBooking, VectorDoc, InheritedPolicyChild):
-        ddls = CompiledDdl.create_table_from_ir(tbl._to_ir_spec())
+        ddls = D.create_table_from_ir(tbl._to_ir_spec())
         assert ddls
         assert ddls[0].sql.startswith("CREATE TABLE")
 
@@ -558,36 +626,37 @@ def test_ddl_table_ops_mixin_and_table_builder() -> None:
         append_only=True,
         partition_by=PartitionBy(strategy=PartitionStrategy.RANGE, columns=("g1",)),
     )
-    rich_ddls = CompiledDdl.create_table_from_ir(rich_spec, if_not_exists=False)
+    rich_ddls = D.create_table_from_ir(rich_spec, if_not_exists=False)
     create_sql = rich_ddls[0].sql
-    assert "CREATE UNLOGGED TABLE app.rich_t" in create_sql
-    assert "GENERATED ALWAYS AS (a || b) STORED" in create_sql
-    assert "CONSTRAINT nn_g1 NOT NULL" in create_sql
-    assert "NULLS NOT DISTINCT" in create_sql
-    assert "GENERATED ALWAYS AS IDENTITY" in create_sql
-    assert "GENERATED ALWAYS AS (1 + 1) VIRTUAL" in create_sql
-    assert "PRIMARY KEY (g1 WITHOUT OVERLAPS)" in create_sql
-    assert "NOT ENFORCED NOT VALID" in create_sql
-    assert "PARTITION BY RANGE (g1)" in create_sql
+    for snippet in (
+        "CREATE UNLOGGED TABLE app.rich_t",
+        "GENERATED ALWAYS AS (a || b) STORED",
+        "CONSTRAINT nn_g1 NOT NULL",
+        "NULLS NOT DISTINCT",
+        "GENERATED ALWAYS AS IDENTITY",
+        "GENERATED ALWAYS AS (1 + 1) VIRTUAL",
+        "PRIMARY KEY (g1 WITHOUT OVERLAPS)",
+        "NOT ENFORCED NOT VALID",
+        "PARTITION BY RANGE (g1)",
+    ):
+        assert snippet in create_sql
     assert any("COMMENT ON TABLE app.rich_t" in d.sql for d in rich_ddls)
     assert any("COMMENT ON COLUMN app.rich_t.g1" in d.sql for d in rich_ddls)
     assert any("FORCE ROW LEVEL SECURITY" in d.sql for d in rich_ddls)
     assert any("CREATE OR REPLACE TRIGGER" in d.sql for d in rich_ddls)
 
-    # Constraints-only table (no columns) and empty table (neither columns nor constraints)
     constraints_only = TableIrSpec(
         schema=None,
         name="c_only",
         columns=(),
         checks=(ResolvedCheck(name="ck_x", expr_sql="TRUE"),),
     )
-    assert "CONSTRAINT ck_x CHECK (TRUE)" in CompiledDdl.create_table(constraints_only).sql
+    assert "CONSTRAINT ck_x CHECK (TRUE)" in D.create_table(constraints_only).sql
     empty_spec = TableIrSpec(
         schema=None, name="empty_t", columns=(), temp_mode=OnCommit.DELETE_ROWS
     )
-    assert "ON COMMIT DELETE ROWS" in CompiledDdl.create_table(empty_spec).sql
+    assert "ON COMMIT DELETE ROWS" in D.create_table(empty_spec).sql
 
-    # Column unique_name explicit vs derived vs nameless table
     col_uq_named = ColumnIrSpec(
         name="code", pg_type="text", nullable=False, unique=True, unique_name="uq__t__code__abc123"
     )
@@ -606,7 +675,6 @@ def test_policy_subquery_compilation_and_checks() -> None:
     with pytest.raises(TypeError, match="expects a Select query"):
         compile_policy_subquery("not a select")
 
-    # Correlated + joined + duplicate filtered col + complex exprs (between, func args, case)
     q = (
         pgd.select(Booking)
         .join(Room, on=Booking.dormitory_id == Room.dormitory_id)
@@ -626,7 +694,6 @@ def test_policy_subquery_compilation_and_checks() -> None:
     assert checks[0].filtered_cols == ("primary_guest_id", "booking_id")
     assert checks[0].allow_seq_scan_reason == "policy_test"
 
-    # Non-concrete source (scalar select) yields empty checks; tuple & unknown object walk
     scalar_q = pgd.select_expr(pgd.lit(1))
     s_sql, s_checks = compile_policy_subquery(scalar_q)
     assert "SELECT 1" in s_sql
@@ -668,8 +735,7 @@ def test_helpers_and_partition_edge_cases() -> None:
         )
 
     ddls = _helpers_extra_mod.compile_create_partitions(
-        DoorEvent,
-        [("door_event_2026", PartitionBounds.range(date(2026, 1, 1), date(2027, 1, 1)))],
+        DoorEvent, [("door_event_2026", PartitionBounds.range(date(2026, 1, 1), date(2027, 1, 1)))]
     )
     assert len(ddls) == 1
     assert "PARTITION OF" in ddls[0].sql
