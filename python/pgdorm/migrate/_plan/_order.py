@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from pgdorm.migrate._catalog import SchemaSnapshot
 from pgdorm.migrate._plan._op_base import OperationDependency, PlanOp, dep
+from pgdorm.migrate._plan._ops_columns import AddColumn, RenameColumn
 from pgdorm.migrate._plan._ops_constraints import AddForeignKey
 from pgdorm.migrate._plan._ops_table import CreateTable
 from pgdorm.migrate.enums import DependencyState
@@ -15,24 +16,16 @@ def _record_op_known_cols(op: PlanOp, default_schema: str, known: dict[str, set[
         sch = op.table.schema or default_schema
         known.setdefault(f"{sch}.{op.table.name}", set()).update(c.name for c in op.table.columns)
         return
-    if op.op_kind == "add_column":
-        raw = str(getattr(op, "table", ""))
-        sch, bare = raw.split(".", 1) if "." in raw else (default_schema, raw)
-        col = getattr(op, "column", None)
-        col_name = getattr(col, "name", None)
-        if isinstance(col_name, str):
-            known.setdefault(f"{sch}.{bare}", set()).add(col_name)
-    elif op.op_kind == "rename_column":
-        raw = str(getattr(op, "table", ""))
-        exp_sch = getattr(op, "schema", None)
+    if isinstance(op, AddColumn):
+        sch, bare = op.table.split(".", 1) if "." in op.table else (default_schema, op.table)
+        known.setdefault(f"{sch}.{bare}", set()).add(op.column.name)
+    elif isinstance(op, RenameColumn):
         sch, bare = (
-            raw.split(".", 1)
-            if "." in raw
-            else (exp_sch if isinstance(exp_sch, str) else default_schema, raw)
+            op.table.split(".", 1)
+            if "." in op.table
+            else (op.schema if op.schema is not None else default_schema, op.table)
         )
-        new_name = getattr(op, "new_name", None)
-        if isinstance(new_name, str):
-            known.setdefault(f"{sch}.{bare}", set()).add(new_name)
+        known.setdefault(f"{sch}.{bare}", set()).add(op.new_name)
 
 
 def _build_known_cols(
@@ -213,8 +206,6 @@ def order_ops_by_dependencies(
         else:
             ready.sort()
             next_idx = ready.pop(0)
-        if placed[next_idx]:
-            continue
         placed[next_idx] = True
         order.append(next_idx)
         for nxt in adj[next_idx]:

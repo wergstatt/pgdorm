@@ -58,8 +58,8 @@ class CreateAppendOnlyTrigger:
     op_kind: ClassVar[str] = "create_append_only_trigger"
     table: str
     schema: str | None = None
-    name: str | None = None
-    function_name: str | None = None
+    name: str = ""
+    function_name: str = ""
     message: str | None = None
 
     def __init__(
@@ -82,12 +82,10 @@ class CreateAppendOnlyTrigger:
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
         del is_new_table
-        out: list[MigrationHazard] = []
-        if self.name:
-            out.extend(check_ident_length(self.name, table=self.table))
-        if self.function_name:
-            out.extend(check_ident_length(self.function_name, table=self.table))
-        return tuple(out)
+        return (
+            *check_ident_length(self.name, table=self.table),
+            *check_ident_length(self.function_name, table=self.table),
+        )
 
     def provides(
         self, default_schema: str, *, current: SchemaSnapshot | None = None
@@ -95,19 +93,17 @@ class CreateAppendOnlyTrigger:
         sch, bare = resolve_op_target(
             self.table, default_schema, explicit_schema=self.schema, current=current
         )
-        tname = self.name or f"trg__append_only__{bare}"
-        return frozenset({dep("append_only_trigger", sch, bare, tname)})
+        return frozenset({dep("append_only_trigger", sch, bare, self.name)})
 
     def requires(
         self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         del known_cols_by_table
         sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
-        tname = self.name or f"trg__append_only__{bare}"
         return frozenset(
             {
                 dep("table", sch, bare),
-                dep("append_only_trigger", sch, bare, tname, DependencyState.ABSENT),
+                dep("append_only_trigger", sch, bare, self.name, DependencyState.ABSENT),
             }
         )
 
@@ -124,18 +120,18 @@ class CreateAppendOnlyTrigger:
         sch, bare = resolve_op_target(
             self.table, default_schema, explicit_schema=self.schema, current=current, target=target
         )
-        trg = self.name or f"trg__append_only__{bare}"
-        fn = self.function_name or f"_pgdorm_forbid_mutation_{bare}"
         fn_ddl = CompiledDdl.create_append_only_function(
-            sch, function_name=fn, message=self.message or f"table {bare} is append-only"
+            sch,
+            function_name=self.function_name,
+            message=self.message or f"table {bare} is append-only",
         )
         trg_ddl = CompiledDdl.create_append_only_trigger(
-            sch, bare, trigger_name=trg, function_name=fn
+            sch, bare, trigger_name=self.name, function_name=self.function_name
         )
         return (
             MigrationStep(
                 op_kind=self.op_kind,
-                description=f"Create append-only trigger function {fn}",
+                description=f"Create append-only trigger function {self.function_name}",
                 action=DdlAction(ddl=fn_ddl),
                 lock_mode=LockMode.NONE,
                 hazard_level=HazardLevel.SAFE,
@@ -146,7 +142,7 @@ class CreateAppendOnlyTrigger:
             ),
             MigrationStep(
                 op_kind=self.op_kind,
-                description=f"Create append-only trigger {trg} on {bare}",
+                description=f"Create append-only trigger {self.name} on {bare}",
                 action=DdlAction(ddl=trg_ddl),
                 lock_mode=LockMode.SHARE_ROW_EXCLUSIVE,
                 hazard_level=HazardLevel.SAFE if is_new_table else HazardLevel.LOCK_SENSITIVE,
@@ -165,8 +161,8 @@ class DropAppendOnlyTrigger:
     op_kind: ClassVar[str] = "drop_append_only_trigger"
     table: str
     schema: str | None = None
-    name: str | None = None
-    function_name: str | None = None
+    name: str = ""
+    function_name: str = ""
     if_exists: bool = True
 
     def __init__(
@@ -200,8 +196,7 @@ class DropAppendOnlyTrigger:
         sch, bare = resolve_op_target(
             self.table, default_schema, explicit_schema=self.schema, current=current
         )
-        tname = self.name or f"trg__append_only__{bare}"
-        return frozenset({dep("append_only_trigger", sch, bare, tname, DependencyState.ABSENT)})
+        return frozenset({dep("append_only_trigger", sch, bare, self.name, DependencyState.ABSENT)})
 
     def requires(
         self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
@@ -223,14 +218,13 @@ class DropAppendOnlyTrigger:
         sch, bare = resolve_op_target(
             self.table, default_schema, explicit_schema=self.schema, current=current, target=target
         )
-        trg = self.name or f"trg__append_only__{bare}"
-        steps = [
+        return (
             MigrationStep(
                 op_kind=self.op_kind,
-                description=f"Drop append-only trigger {trg} on {bare}",
+                description=f"Drop append-only trigger {self.name} on {bare}",
                 action=DdlAction(
                     ddl=CompiledDdl.drop_append_only_trigger(
-                        sch, bare, trigger_name=trg, if_exists=self.if_exists
+                        sch, bare, trigger_name=self.name, if_exists=self.if_exists
                     )
                 ),
                 lock_mode=LockMode.ACCESS_EXCLUSIVE,
@@ -240,25 +234,19 @@ class DropAppendOnlyTrigger:
                 idempotent_if_exists=self.if_exists,
                 target_table=self.table,
                 target_schema=sch,
-            )
-        ]
-        if self.function_name:
-            steps.append(
-                MigrationStep(
-                    op_kind=self.op_kind,
-                    description=f"Drop trigger function {self.function_name}",
-                    action=DdlAction(
-                        ddl=CompiledDdl.drop_function(
-                            sch, self.function_name, if_exists=self.if_exists
-                        )
-                    ),
-                    lock_mode=LockMode.NONE,
-                    hazard_level=HazardLevel.BREAKING,
-                    transactional=True,
-                    retry_on_lock_timeout=False,
-                    idempotent_if_exists=self.if_exists,
-                    target_table=self.table,
-                    target_schema=sch,
-                )
-            )
-        return tuple(steps)
+            ),
+            MigrationStep(
+                op_kind=self.op_kind,
+                description=f"Drop trigger function {self.function_name}",
+                action=DdlAction(
+                    ddl=CompiledDdl.drop_function(sch, self.function_name, if_exists=self.if_exists)
+                ),
+                lock_mode=LockMode.NONE,
+                hazard_level=HazardLevel.BREAKING,
+                transactional=True,
+                retry_on_lock_timeout=False,
+                idempotent_if_exists=self.if_exists,
+                target_table=self.table,
+                target_schema=sch,
+            ),
+        )

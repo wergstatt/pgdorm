@@ -14,7 +14,6 @@ from pgdorm.migrate._catalog import (
     PlanOp,
     SchemaSnapshot,
     TableSnapshot,
-    split_type_schema,
 )
 from pgdorm.migrate._plan._op_validate import (
     check_ident_length,
@@ -191,10 +190,8 @@ def index_ddl_spec(
 
 
 def _raise_schema_lint(message: str) -> None:
-    try:
-        from pgdorm.model import SchemaLintError  # noqa: PLC0415
-    except ImportError:
-        raise ValueError(message) from None
+    from pgdorm.model import SchemaLintError  # noqa: PLC0415
+
     raise SchemaLintError(message)
 
 
@@ -369,10 +366,6 @@ def set_fields(obj: object, /, **fields: object) -> None:
         object.__setattr__(obj, name, val)
 
 
-def split_schema_from_type(pg_type: str) -> tuple[str | None, str]:
-    return split_type_schema(pg_type)
-
-
 __all__ = [
     "ColRef",
     "ColumnDdlSpec",
@@ -399,7 +392,6 @@ __all__ = [
     "resolve_op_target",
     "resolve_role_ref",
     "resolve_table_ref",
-    "split_schema_from_type",
     "split_table_schema",
     "validate_sql_fragment",
 ]

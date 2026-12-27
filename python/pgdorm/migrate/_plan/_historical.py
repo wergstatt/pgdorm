@@ -300,9 +300,7 @@ def _apply_historical_col_meta(
 ) -> None:
     pg_cols: Mapping[str, _MutableColMeta] = getattr(tbl_cls, "__pg_columns__", {})
     for c in tbl_snap.columns:
-        col_obj = pg_cols.get(c.name)
-        if col_obj is None:
-            continue
+        col_obj = pg_cols[c.name]
         col_obj.default_sql = c.default_sql
         col_obj.server_managed = c.server_managed
         col_obj.identity = c.identity

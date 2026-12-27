@@ -381,8 +381,7 @@ def squash_migration_files(
     out_path = root / f"{plan.slug}.py"
     removed_paths = tuple(dict.fromkeys(item.path for item in prefix))
     for old_path in removed_paths:
-        if old_path.exists():
-            old_path.unlink()
+        old_path.unlink(missing_ok=True)
     out_path.write_text(rendered, encoding="utf-8")
     return SquashResult(
         squashed_version=through,

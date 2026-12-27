@@ -67,8 +67,6 @@ def _infer_schemas_from_chain(migs: Sequence[Migration]) -> tuple[str, ...]:
 def _check_monotonic_versions(migs: Sequence[Migration]) -> None:
     prev: str | None = None
     for mig in migs:
-        if not mig.version or not mig.version.strip():
-            raise ValueError("Migration must have a non-empty `version`")
         if prev is not None and mig.version <= prev:
             raise HistoryDivergenceError(
                 f"Migration versions must be strictly increasing: '{mig.version}' <= '{prev}'"

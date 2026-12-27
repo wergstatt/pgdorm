@@ -2,7 +2,6 @@
 
 import asyncio
 import importlib
-import importlib.metadata
 import json
 import os
 import sys
@@ -22,7 +21,7 @@ from pgdorm.migrate._cli._online import (
     write_migration_file,
 )
 from pgdorm.migrate._cli._parser import HELP_TEXT, parse_cli_args
-from pgdorm.migrate._cli._skills import install_skills
+from pgdorm.migrate._cli._skills import _package_version, install_skills
 from pgdorm.migrate._cli._types import (
     CliCommand,
     CommonOptions,
@@ -109,9 +108,7 @@ def _configured_dsn(common: CommonOptions, cfg: dict[str, object]) -> str | None
     return raw if isinstance(raw, str) and raw else None
 
 
-def _resolve_render_migrations(app: MigrationApp, cmd: RenderCmd) -> tuple[object, ...] | None:
-    if cmd.from_empty:
-        return None
+def _resolve_render_migrations(app: MigrationApp, cmd: RenderCmd) -> tuple[object, ...]:
     if cmd.out_dir is not None and Path(cmd.out_dir).is_dir():
         dir_migs = app.resolve_migrations(cmd.out_dir)
         return dir_migs or app.migrations
@@ -371,11 +368,7 @@ async def _cmd_online(cmd: CliCommand, common: CommonOptions, cfg: dict[str, obj
 
 
 def _cli_version_text() -> str:
-    try:
-        ver = importlib.metadata.version("pgdorm")
-    except importlib.metadata.PackageNotFoundError:
-        ver = "0.0.0"
-    return f"pgdorm {ver}"
+    return f"pgdorm {_package_version()}"
 
 
 async def _dispatch_parsed(cmd: CliCommand, common: CommonOptions, cfg: dict[str, object]) -> int:

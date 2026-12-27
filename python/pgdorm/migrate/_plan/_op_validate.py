@@ -141,8 +141,6 @@ def extract_referenced_cols(
     found: set[str] = set()
     for m in _IDENT_TOKEN_RE.finditer(cleaned):
         ident = m.group(1) or m.group(2)
-        if not ident:
-            continue
         if known_cols:
             if ident in known_cols:
                 found.add(ident)

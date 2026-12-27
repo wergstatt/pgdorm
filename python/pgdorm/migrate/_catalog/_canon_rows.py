@@ -18,7 +18,7 @@ from pgdorm.migrate._catalog._snap_index import IndexSnapshot, PolicySnapshot
 from pgdorm.migrate._catalog._snap_parts import CheckSnapshot, ColumnSnapshot
 from pgdorm.migrate._catalog._snap_schema import TableSnapshot
 from pgdorm.model import func
-from pgdorm.query import Select, select
+from pgdorm.query import ReadQuery, select
 from pgdorm.query._internal import CompiledDdl
 
 
@@ -69,11 +69,11 @@ class CanonRows:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CanonSelectBundle:
-    attr: Select[object]
-    ad: Select[object]
-    con: Select[object]
-    idx: Select[object]
-    pol: Select[object] | None
+    attr: ReadQuery[object]
+    ad: ReadQuery[object]
+    con: ReadQuery[object]
+    idx: ReadQuery[object]
+    pol: ReadQuery[object] | None
 
 
 def can_canon_index_opclasses(
@@ -135,7 +135,7 @@ def build_temp_policy_ddl(tname: str, pol: PolicySnapshot) -> CompiledDdl:
 
 def build_temp_canon_selects(temp_names: list[str], *, include_policies: bool) -> CanonSelectBundle:
     tbl_rel, idx_rel = PgClass.alias("tbl_rel"), PgClass.alias("idx_rel")
-    q_attr: Select[object] = (
+    q_attr: ReadQuery[object] = (
         select(PgAttribute)
         .columns(
             PgClass.relname,
@@ -151,7 +151,7 @@ def build_temp_canon_selects(temp_names: list[str], *, include_policies: bool) -
         )
         .allow_seq_scan(reason="pg_temp canonicalization attribute read")
     )
-    q_ad: Select[object] = (
+    q_ad: ReadQuery[object] = (
         select(PgAttrdef)
         .columns(
             PgClass.relname,
@@ -162,7 +162,7 @@ def build_temp_canon_selects(temp_names: list[str], *, include_policies: bool) -
         .where(PgClass.relpersistence == "t", PgClass.relname.in_any(temp_names))
         .allow_seq_scan(reason="pg_temp canonicalization attrdef read")
     )
-    q_con: Select[object] = (
+    q_con: ReadQuery[object] = (
         select(PgConstraint)
         .columns(
             PgClass.relname,
@@ -173,7 +173,7 @@ def build_temp_canon_selects(temp_names: list[str], *, include_policies: bool) -
         .where(PgClass.relpersistence == "t", PgClass.relname.in_any(temp_names))
         .allow_seq_scan(reason="pg_temp canonicalization check read")
     )
-    q_idx: Select[object] = (
+    q_idx: ReadQuery[object] = (
         select(PgIndex)
         .columns(
             tbl_rel.relname.alias("tbl_relname"),
@@ -188,7 +188,7 @@ def build_temp_canon_selects(temp_names: list[str], *, include_policies: bool) -
         .where(tbl_rel.relpersistence == "t", tbl_rel.relname.in_any(temp_names))
         .allow_seq_scan(reason="pg_temp canonicalization index read")
     )
-    q_pol: Select[object] | None = None
+    q_pol: ReadQuery[object] | None = None
     if include_policies:
         q_pol = (
             select(PgPolicy)

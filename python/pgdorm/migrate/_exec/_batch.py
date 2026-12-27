@@ -127,19 +127,10 @@ async def _flush_batch(
     try:
         eng = getattr(tx, "_engine", None)
         eng_exec = getattr(eng, "execute_pipeline", None)
-        rust_obj = getattr(tx, "_rust", None)
-        pipe_fn = getattr(tx, "pipeline", None)
-        tx_exec = getattr(tx, "execute_pipeline", None)
         if callable(eng_exec):
             await eng_exec(list(pending_batch), commit=False)
-        elif rust_obj is not None and hasattr(rust_obj, "execute_pipeline"):
-            await rust_obj.execute_pipeline(list(pending_batch), commit=False)
-        elif callable(pipe_fn):
-            async with pipe_fn() as pipe:
-                for q in pending_batch:
-                    pipe.add(q)
-        elif callable(tx_exec):
-            await tx_exec(list(pending_batch), commit=False)
+        else:
+            raise TypeError(f"Transaction {type(tx).__name__} does not support batch flushing")
     finally:
         pending_batch.clear()
         pending_owners.clear()
@@ -149,16 +140,6 @@ async def _exec_ddl_on(conn: object, ddl: object) -> None:
     fn = getattr(conn, "_execute_ddl", None)
     if callable(fn):
         await fn(ddl)
-        return
-    eng = getattr(conn, "_engine", None)
-    eng_fn = getattr(eng, "execute_ddl", None)
-    if callable(eng_fn):
-        await eng_fn(ddl)
-        return
-    rust_obj = getattr(conn, "_rust", None)
-    rust_fn = getattr(rust_obj, "execute_ddl", None)
-    if callable(rust_fn):
-        await rust_fn(ddl)
         return
     raise TypeError(f"Connection object {type(conn).__name__} does not support DDL execution")
 
@@ -179,15 +160,15 @@ async def _exec_ddl_action(conn: object, step: MigrationStep, action: DdlAction)
 
 async def _exec_query_action(conn: object, action: QueryAction) -> None:
     exec_comp = getattr(conn, "_execute_compiled", None)
-    tx_fn = getattr(conn, "transaction", None)
     if callable(exec_comp):
         await exec_comp(action.query)
-    elif callable(tx_fn):
+        return
+    tx_fn = getattr(conn, "transaction", None)
+    if callable(tx_fn):
         async with tx_fn() as tx:
             await tx._execute_compiled(action.query)
-    else:
-        runner = getattr(conn, "_rust", None) or conn
-        await runner.execute_pipeline([action.query], commit=False)  # ty: ignore[missing-attribute]
+        return
+    raise TypeError(f"Connection object {type(conn).__name__} does not support query execution")
 
 
 async def execute_step(
@@ -203,7 +184,8 @@ async def execute_step(
         await _exec_ddl_action(conn, step, action)
     elif isinstance(action, QueryAction):
         await _exec_query_action(conn, action)
-    elif isinstance(action, PythonAction):
+    else:
+        assert isinstance(action, PythonAction)
         if not step.transactional and not isinstance(conn, Pool):
             raise MigrationError(
                 "Non-atomic RunPython(atomic=False) requires a Pool, not a Transaction"
@@ -221,10 +203,9 @@ async def apply_ddl(
     from pgdorm.migrate._plan import compile_plan  # noqa: PLC0415
 
     norm_ops = normalize_migration_ops(ops)
-    eff_schema = schema or getattr(pool, "search_path", None) or "public"
-    if "," in str(eff_schema):
-        eff_schema = str(eff_schema).split(",", 1)[0].strip()
-    plan = compile_plan(norm_ops, schema=str(eff_schema), title="apply_ddl", online=online)
+    raw_schema = str(schema or getattr(pool, "search_path", None) or "public")
+    eff_schema = raw_schema.split(",", 1)[0].strip()
+    plan = compile_plan(norm_ops, schema=eff_schema, title="apply_ddl", online=online)
     for step in plan.steps:
         await execute_step(pool, step)
     return plan

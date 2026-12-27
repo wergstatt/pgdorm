@@ -92,6 +92,7 @@ def _clean_double_quoted_ident(raw_ident: str) -> str:
 
 
 def _tokenize_and_clean(expr: str) -> str:
+    expr = expr.strip()
     out: list[str] = []
     i = 0
     n = len(expr)
@@ -99,8 +100,7 @@ def _tokenize_and_clean(expr: str) -> str:
     while i < n:
         ch = expr[i]
         if ch.isspace():
-            if out:
-                pending_space = True
+            pending_space = True
             i += 1
             continue
         if pending_space:

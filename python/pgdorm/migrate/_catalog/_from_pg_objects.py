@@ -12,7 +12,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
 from pgdorm.migrate._catalog._snap_schema import GrantSnapshot, RoleSnapshot
 from pgdorm.migrate.enums import GrantTargetKind, Privilege
 from pgdorm.model import Col, Table, col, pk
-from pgdorm.query import CompiledQuery, ReadQuery, Select, select
+from pgdorm.query import CompiledQuery, ReadQuery, select
 from pgdorm.query import compile as compile_q
 
 
@@ -89,7 +89,7 @@ def parse_acl_item(acl: str) -> tuple[str, tuple[Privilege, ...]]:
     return role, tuple(privs)
 
 
-def _build_default_acl_select(sch_list: list[str]) -> Select[object]:
+def _build_default_acl_select(sch_list: list[str]) -> ReadQuery[object]:
     return (
         select(PgDefaultAcl)
         .columns(
@@ -111,23 +111,23 @@ def _build_role_and_grant_selects(
     tracked_roles: frozenset[str],
     *,
     include_default_acl: bool = True,
-) -> list[Select[object]]:
+) -> list[ReadQuery[object]]:
     role_list = sorted(r for r in tracked_roles if r != "PUBLIC")
-    q_roles: Select[object] = (
+    q_roles: ReadQuery[object] = (
         select(PgRoles)
         .columns(PgRoles.rolname)
         .where(PgRoles.rolname.in_any(role_list))
         .order_by(PgRoles.rolname)
         .allow_seq_scan(reason="pg_catalog role introspection")
     )
-    selects: list[Select[object]] = [q_roles]
+    selects: list[ReadQuery[object]] = [q_roles]
     if not existing_schemas:
         return selects
 
     sch_list = list(existing_schemas)
     r_parent = PgRoles.alias("r_parent")
     r_member = PgRoles.alias("r_member")
-    q_members: Select[object] = (
+    q_members: ReadQuery[object] = (
         select(PgAuthMembers)
         .columns(r_parent.rolname.alias("parent_role"), r_member.rolname.alias("member_role"))
         .join(r_parent, on=PgAuthMembers.roleid == r_parent.oid)
@@ -135,13 +135,13 @@ def _build_role_and_grant_selects(
         .where(r_parent.rolname.in_any(role_list), r_member.rolname.in_any(role_list))
         .allow_seq_scan(reason="pg_catalog role membership introspection")
     )
-    q_ns: Select[object] = (
+    q_ns: ReadQuery[object] = (
         select(_PgNamespaceAcl)
         .columns(_PgNamespaceAcl.nspname, _PgNamespaceAcl.nspacl.cast("text[]", returns=list[str]))
         .where(_PgNamespaceAcl.nspname.in_any(sch_list))
         .allow_seq_scan(reason="pg_catalog namespace ACL introspection")
     )
-    q_rel: Select[object] = (
+    q_rel: ReadQuery[object] = (
         select(_PgClassAcl)
         .columns(
             _PgNamespaceAcl.nspname,

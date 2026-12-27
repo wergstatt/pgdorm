@@ -15,7 +15,6 @@ from pgdorm.migrate._plan._op_base import (
     RoleRef,
     check_ident_length,
     dep,
-    format_ident,
     resolve_role_ref,
     set_fields,
 )
@@ -83,10 +82,6 @@ def _normalize_privileges(
         if priv not in seen:
             seen.append(priv)
     return tuple(seen)
-
-
-def _role_sql(role: str) -> str:
-    return "PUBLIC" if role == "PUBLIC" else format_ident(role)
 
 
 def _privs_sql(privs: tuple[Privilege, ...]) -> str:

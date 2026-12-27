@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from pgdorm.migrate._catalog import (
+    ColumnSnapshot,
     DriftItem,
     DriftReport,
     SchemaSnapshot,
@@ -306,8 +307,6 @@ def _missing_baseline_drift_items(
 
 def _drift_table_label(op: PlanOp, ambiguous_names: set[str]) -> str:
     raw_tbl = getattr(op, "target_table", None) or getattr(op, "table", None)
-    if isinstance(raw_tbl, TableSnapshot):
-        raw_tbl = f"{raw_tbl.schema}.{raw_tbl.name}" if raw_tbl.schema else raw_tbl.name
     if not isinstance(raw_tbl, str) or not raw_tbl:
         return ""
     bare = raw_tbl.split(".", 1)[-1]
@@ -367,6 +366,20 @@ def detect_drift(
     )
 
 
+def _pick_rename_candidate(
+    dc: ColumnSnapshot,
+    cands: list[ColumnSnapshot],
+) -> ColumnSnapshot | None:
+    if len(cands) == 1:
+        return cands[0]
+    if len(cands) > 1:
+        dc_toks = {t for t in dc.name.split("_") if len(t) >= 3}
+        tok_hits = [ac for ac in cands if dc_toks & {t for t in ac.name.split("_") if len(t) >= 3}]
+        if len(tok_hits) == 1:
+            return tok_hits[0]
+    return None
+
+
 def detect_potential_renames(
     current: SchemaSnapshot,
     desired: SchemaSnapshot,
@@ -374,11 +387,21 @@ def detect_potential_renames(
     """Detect strict same-type + same-nullability column drop+add rename candidates."""
     cur_map = _table_key_map(current)
     des_map = _table_key_map(desired)
+    multi_schema = (
+        len(
+            set(current.schemas)
+            | set(desired.schemas)
+            | {s for s, _ in cur_map}
+            | {s for s, _ in des_map}
+        )
+        > 1
+    )
     hints: list[tuple[str, str, str]] = []
     for key, cur_tbl in sorted(cur_map.items()):
         des_tbl = des_map.get(key)
         if des_tbl is None:
             continue
+        tbl_label = _tbl_ref(cur_tbl, current.schema, multi_schema=multi_schema)
         cur_cols = cur_tbl.column_map()
         des_cols = des_tbl.column_map()
         dropped = [c for name, c in cur_cols.items() if name not in des_cols]
@@ -392,9 +415,10 @@ def detect_potential_renames(
                 and ac.pg_type == dc.pg_type
                 and ac.nullable == dc.nullable
             ]
-            if len(cands) == 1:
-                used_added.add(cands[0].name)
-                hints.append((cur_tbl.name, dc.name, cands[0].name))
+            match = _pick_rename_candidate(dc, cands)
+            if match is not None:
+                used_added.add(match.name)
+                hints.append((tbl_label, dc.name, match.name))
     return tuple(hints)
 
 

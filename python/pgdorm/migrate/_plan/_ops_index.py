@@ -1,7 +1,6 @@
 """Index, partition, maintenance (REINDEX/REPACK/ANALYZE), and comment migration operations."""
 
 import hashlib
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -34,43 +33,12 @@ from pgdorm.model import Index
 from pgdorm.query._internal import CompiledDdl
 
 
-def _format_storage_val(v: object) -> str:
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return str(v)
-    s = str(v)
-    if s.startswith("'") and s.endswith("'"):
-        return s
-    return "'" + s.replace("'", "''") + "'"
-
-
-def _order_from_direction(item: object) -> IndexOrder:
-    direction = str(getattr(item, "direction", "asc")).lower()
-    if direction == "desc":
-        return (
-            IndexOrder.DESC_NULLS_LAST
-            if bool(getattr(item, "nulls_last", False))
-            else IndexOrder.DESC
-        )
-    return (
-        IndexOrder.ASC_NULLS_FIRST if bool(getattr(item, "nulls_first", False)) else IndexOrder.ASC
-    )
-
-
 def _unpack_index_item(item: object) -> tuple[object, IndexOrder, str | None]:
     if hasattr(item, "target") and hasattr(item, "order"):
         raw_order = getattr(item, "order", IndexOrder.ASC)
         order = raw_order if isinstance(raw_order, IndexOrder) else IndexOrder.ASC
         raw_opc = getattr(item, "opclass", None)
         return getattr(item, "target", item), order, str(raw_opc) if raw_opc is not None else None
-    if hasattr(item, "expr") and hasattr(item, "direction"):
-        raw_opc = getattr(item, "opclass", None)
-        return (
-            getattr(item, "expr", item),
-            _order_from_direction(item),
-            str(raw_opc) if raw_opc is not None else None,
-        )
     return item, IndexOrder.ASC, None
 
 
@@ -89,12 +57,8 @@ def _coerce_index_item(table: str, item: object) -> tuple[str, IndexOrder, str |
 
 
 def _coerce_storage_params(raw: object) -> tuple[tuple[str, str], ...]:
-    with_raw = getattr(raw, "storage_params", None) or getattr(raw, "with_", None) or ()
-    if isinstance(with_raw, Mapping):
-        return tuple((str(k), _format_storage_val(v)) for k, v in with_raw.items())
-    if isinstance(with_raw, Sequence):
-        return tuple((str(k), str(v)) for k, v in with_raw)
-    return ()
+    with_raw = getattr(raw, "storage_params", None) or ()
+    return tuple((str(k), str(v)) for k, v in with_raw)
 
 
 def _coerce_index_where(raw: object) -> str | None:
@@ -118,8 +82,6 @@ def _coerce_index(table: str, raw: object, name: str | None) -> IndexSnapshot:
         return replace(raw, name=name) if name else raw
     is_decl = type(raw).__name__ == "Index"
     raw_items = getattr(raw, "col_refs", None) if is_decl else None
-    if raw_items is None and is_decl:
-        raw_items = getattr(raw, "keys", None)
     if raw_items is None:
         raise TypeError(f"Expected IndexSnapshot or pg.Index, got {type(raw).__name__}")
     unpacked = [_coerce_index_item(table, item) for item in raw_items]

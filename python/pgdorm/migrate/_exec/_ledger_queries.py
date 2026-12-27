@@ -14,7 +14,7 @@ from pgdorm.migrate._exec._ledger_models import (
 from pgdorm.migrate._exec._policy import StepRecordEvent
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
 from pgdorm.query import insert, select, update
-from pgdorm.runtime import Pool, ReadPool
+from pgdorm.runtime import Pool, PostgresError, ReadPool
 
 _MISSING_LEDGER_SQLSTATES: frozenset[str] = frozenset({"42P01", "3F000", "42703"})
 _BOOTSTRAPPED_POOLS: set[tuple[int, str]] = set()
@@ -29,6 +29,12 @@ def _pool_token(pool: object) -> tuple[int, str]:
 
 def _is_missing_ledger_error(exc: Exception) -> bool:
     return getattr(exc, "sqlstate", None) in _MISSING_LEDGER_SQLSTATES
+
+
+def _reraise_unless_missing_ledger(pool: ReadPool, exc: Exception) -> None:
+    if not _is_missing_ledger_error(exc):
+        raise exc
+    _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
 
 
 def remember_recorded_snapshot(snapshot_hash: str, snap: SchemaSnapshot) -> None:
@@ -63,11 +69,9 @@ async def latest_applied(
             .order_by(MigrationRecord.migration_record_id.desc())
             .limit(1)
         )
-    except Exception as exc:
-        if _is_missing_ledger_error(exc):
-            _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
-            return None
-        raise
+    except PostgresError as exc:
+        _reraise_unless_missing_ledger(pool, exc)
+        return None
 
 
 async def latest_applied_and_failed(
@@ -96,11 +100,9 @@ async def latest_applied_and_failed(
                 .order_by(MigrationRecord.migration_record_id.desc())
                 .limit(1)
             )
-    except Exception as exc:
-        if _is_missing_ledger_error(exc):
-            _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
-            return None, None
-        raise
+    except PostgresError as exc:
+        _reraise_unless_missing_ledger(pool, exc)
+        return None, None
     applied = h_app.one_or_none()
     failed = h_fail.one_or_none()
     if (
@@ -134,10 +136,9 @@ async def find_already_applied_steps(
                 MigrationRecord.migration_record_id > min_id,
             )
         )
-    except Exception as exc:
-        if _is_missing_ledger_error(exc):
-            return frozenset()
-        raise
+    except PostgresError as exc:
+        _reraise_unless_missing_ledger(pool, exc)
+        return frozenset()
     rec_ids = [r[0] for r in failed_recs]
     if not rec_ids:
         return frozenset()
@@ -270,11 +271,9 @@ async def migration_history(
         q = q.where(MigrationRecord.target_schema == schema)
     try:
         return list(await pool.all(q))
-    except Exception as exc:
-        if _is_missing_ledger_error(exc):
-            _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
-            return []
-        raise
+    except PostgresError as exc:
+        _reraise_unless_missing_ledger(pool, exc)
+        return []
 
 
 async def migration_steps(
@@ -296,11 +295,9 @@ async def migration_steps(
         ).where(MigrationRecord.target_schema == schema)
     try:
         return list(await pool.all(q))
-    except Exception as exc:
-        if _is_missing_ledger_error(exc):
-            _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
-            return []
-        raise
+    except PostgresError as exc:
+        _reraise_unless_missing_ledger(pool, exc)
+        return []
 
 
 async def migration_events(
@@ -320,11 +317,9 @@ async def migration_events(
         ).where(MigrationRecord.target_schema == schema)
     try:
         return list(await pool.all(q))
-    except Exception as exc:
-        if _is_missing_ledger_error(exc):
-            _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
-            return []
-        raise
+    except PostgresError as exc:
+        _reraise_unless_missing_ledger(pool, exc)
+        return []
 
 
 async def adopted_history(
@@ -338,8 +333,6 @@ async def adopted_history(
         q = q.where(LegacyMigrationRecord.target_schema == schema)
     try:
         return list(await pool.all(q))
-    except Exception as exc:
-        if _is_missing_ledger_error(exc):
-            _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
-            return []
-        raise
+    except PostgresError as exc:
+        _reraise_unless_missing_ledger(pool, exc)
+        return []

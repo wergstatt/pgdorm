@@ -118,10 +118,13 @@ async def fetch_applied_versions(dsn: str, common: CommonOptions, sch: str) -> l
 async def connect_pool(dsn: str, common: CommonOptions, *, schema: str | None = None) -> Pool:
     """Connect a short-lived migration `Pool` matching CLI options."""
     pool_mode = PoolMode(common.pool_mode.strip().lower()) if common.pool_mode else PoolMode.DIRECT
+    eff_search_path: str | tuple[str, ...] | None = (
+        (schema, "public") if (schema and schema != "public") else schema
+    )
     return await Pool.connect(
         dsn,
         max_size=2,
-        search_path=schema,
+        search_path=eff_search_path,
         pool_mode=pool_mode,
         prepared_statements=common.prepared_statements,
     )

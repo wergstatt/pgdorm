@@ -64,10 +64,6 @@ class LeaseHeartbeat:
         self._lost = False
         self._task: asyncio.Task[None] | None = None
 
-    @property
-    def lease_lost(self) -> bool:
-        return self._lost
-
     def check_alive(self) -> None:
         if self._lost:
             raise MigrationLockError(
@@ -88,8 +84,6 @@ class LeaseHeartbeat:
                         MigrationRecord.locked_by == self._owner,
                     )
                 )
-            except asyncio.CancelledError:
-                raise
             except (PostgresError, OSError, RuntimeError) as exc:
                 _LOG.debug("Lease heartbeat renewal transient error: %s", exc)
                 continue
@@ -212,7 +206,8 @@ async def _exec_pipelined_attempt(
                         sql=step.action.ddl.sql, params=(), op_tag="ddl", cacheable=False
                     )
                     pipe._enqueue(None, cq, with_handle=False)
-                elif isinstance(step.action, QueryAction):
+                else:
+                    assert isinstance(step.action, QueryAction)
                     pipe._enqueue(None, step.action.query, with_handle=False)
             for idx, step in group_steps:
                 pipe.add(_step_record_insert(rec_id, idx, step, 0))  # ty: ignore[invalid-argument-type]
@@ -300,7 +295,8 @@ async def run_tx_step_group(
     """Execute one transactional step group atomically with lock-timeout retry & exact blame."""
     max_attempts = max(1, lock_policy.lock_retries)
     use_pipeline = _can_pipeline_group(group_steps)
-    for attempt in range(max_attempts):
+    attempt = 0
+    while True:
         try:
             if use_pipeline:
                 return await _exec_pipelined_attempt(
@@ -323,6 +319,7 @@ async def run_tx_step_group(
             cause = wrap.cause
             is_lock = getattr(cause, "sqlstate", None) == "55P03"
             if is_lock and attempt + 1 < max_attempts:
+                attempt += 1
                 await asyncio.sleep(lock_policy.lock_retry_delay)
                 continue
             await _record_and_raise_failure(
@@ -331,11 +328,11 @@ async def run_tx_step_group(
         except (PostgresError, MigrationError, OSError, RuntimeError, ValueError, TypeError) as exc:
             is_lock = getattr(exc, "sqlstate", None) == "55P03"
             if is_lock and attempt + 1 < max_attempts:
+                attempt += 1
                 await asyncio.sleep(lock_policy.lock_retry_delay)
                 continue
             blamed = _pick_blamed_step(group_steps, getattr(exc, "stmt_index", None))
             await _record_and_raise_failure(pool, rec_id, blamed, exc, is_lock_timeout=is_lock)
-    return None
 
 
 _CIC_DEPENDENT_KINDS: frozenset[str] = frozenset(

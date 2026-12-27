@@ -6,13 +6,12 @@ from pgdorm.migrate._catalog import (
     CheckSnapshot,
     ColumnSnapshot,
     ExcludeSnapshot,
-    FkSnapshot,
     PartitionSnapshot,
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
 )
-from pgdorm.migrate._plan._op_base import format_ident, qual_table
+from pgdorm.migrate._plan._op_base import format_ident
 from pgdorm.query._internal import CompiledDdl
 
 
@@ -101,33 +100,6 @@ def _format_col_sql(col: ColumnSnapshot) -> str:
     if col.default_sql is not None:
         parts.append(f"DEFAULT {col.default_sql}")
     return " ".join(parts)
-
-
-def _format_period_list(cols: tuple[str, ...], *, period: bool) -> str:
-    if not period or not cols:
-        return ", ".join(format_ident(c) for c in cols)
-    head = [format_ident(c) for c in cols[:-1]]
-    head.append(f"PERIOD {format_ident(cols[-1])}")
-    return ", ".join(head)
-
-
-def _format_fk_inline(fk: FkSnapshot, default_schema: str) -> str:
-    cols = _format_period_list(fk.columns, period=fk.period)
-    ref_cols = _format_period_list(fk.ref_columns, period=fk.period)
-    ref_target = qual_table(fk.ref_schema or default_schema, fk.ref_table)
-    tail: list[str] = []
-    if fk.on_delete:
-        tail.append(f"ON DELETE {fk.on_delete}")
-    if fk.deferrable:
-        init = "INITIALLY DEFERRED" if fk.initially_deferred else "INITIALLY IMMEDIATE"
-        tail.append(f"DEFERRABLE {init}")
-    if not fk.enforced:
-        tail.append("NOT ENFORCED")
-    suffix = (" " + " ".join(tail)) if tail else ""
-    return (
-        f"CONSTRAINT {format_ident(fk.name)} FOREIGN KEY ({cols}) "
-        f"REFERENCES {ref_target} ({ref_cols}){suffix}"
-    )
 
 
 def format_collation_sql(collation: str | None) -> str | None:

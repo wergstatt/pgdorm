@@ -134,16 +134,12 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
                 await tx._execute_ddl(ddl)
             if isinstance(tbl, type) and issubclass(tbl, TypeTable):
                 seed_sql, seed_params = compile_type_table_seed(tbl)
-                if seed_params:
-                    seed_queries.append(
-                        CompiledQuery(
-                            sql=seed_sql, params=seed_params, op_tag="ddl", cacheable=False
-                        )
-                    )
-        if seed_queries:
-            async with tx.pipeline() as pipe:
-                for sq in seed_queries:
-                    pipe._enqueue(None, sq, with_handle=False)
+                seed_queries.append(
+                    CompiledQuery(sql=seed_sql, params=seed_params, op_tag="ddl", cacheable=False)
+                )
+        async with tx.pipeline() as pipe:
+            for sq in seed_queries:
+                pipe._enqueue(None, sq, with_handle=False)
         await tx.execute(
             insert(LedgerLayout)
             .values(
@@ -211,7 +207,8 @@ def _raise_if_active_running(active: MigrationRecord | None, target_schema: str)
 async def check_no_active_running(pool: Pool, target_schema: str) -> None:
     """Reclaim expired leases and raise `MigrationLockError` if an active runner holds the lease."""
     await ensure_pgdorm_schema(pool)
-    for attempt in range(2):
+    attempt = 0
+    while True:
         now = datetime.now(UTC)
         try:
             async with pool.transaction() as tx:
@@ -226,6 +223,7 @@ async def check_no_active_running(pool: Pool, target_schema: str) -> None:
                 )
         except Exception as exc:
             if attempt == 0 and _is_missing_ledger_error(exc):
+                attempt += 1
                 _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
                 await ensure_pgdorm_schema(pool)
                 continue
@@ -351,7 +349,8 @@ async def acquire_running(
     )
     reclaim_stmt = _reclaim_expired_stmt(eff_schema, now)
     lock_key = f"pgdorm:lease:{eff_schema}"
-    for attempt in range(2):
+    attempt = 0
+    while True:
         try:
             if verify_parent:
                 return await _acquire_with_parent_check(
@@ -373,11 +372,11 @@ async def acquire_running(
             )
         except Exception as exc:
             if attempt == 0 and _is_missing_ledger_error(exc):
+                attempt += 1
                 _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
                 await ensure_pgdorm_schema(pool)
                 continue
             raise
-    raise MigrationLockError(f"Failed to acquire migration lease for schema '{eff_schema}'")
 
 
 __all__ = [

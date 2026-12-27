@@ -16,7 +16,7 @@ from pgdorm.query import ReadQuery, select
 
 
 class CatalogPipeHandle[T](Protocol):
-    def all(self) -> list[T]: ...
+    def all(self) -> Sequence[T]: ...
 
 
 class CatalogPipeline(Protocol):

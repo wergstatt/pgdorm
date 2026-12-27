@@ -32,42 +32,28 @@ def _iter_attr_seq(obj: object, attr: str) -> Sequence[object]:
 
 
 def _grant_to_snapshot(g: object, default_schema: str) -> GrantSnapshot | None:
+    kind_raw = getattr(g, "target_kind", None)
+    if kind_raw is None:
+        return None
     rname = _obj_name(getattr(g, "role", ""))
     privs = tuple(
         p if isinstance(p, Privilege) else Privilege(str(p).upper())
         for p in _iter_attr_seq(g, "privileges")
     )
-    kind_raw = getattr(g, "target_kind", None)
-    if kind_raw is not None:
-        kind = (
-            kind_raw
-            if isinstance(kind_raw, GrantTargetKind)
-            else GrantTargetKind(str(kind_raw).lower())
-        )
-        sch_attr = getattr(g, "schema", None)
-        tbl_attr = getattr(g, "table", None)
-        return GrantSnapshot(
-            role=rname,
-            target_kind=kind,
-            schema=str(sch_attr) if sch_attr else default_schema,
-            table=str(tbl_attr) if tbl_attr is not None else None,
-            privileges=privs,
-        )
-    on_obj = getattr(g, "on", None)
-    if isinstance(on_obj, type) and hasattr(on_obj, "__pg_table__"):
-        sch = str(getattr(on_obj, "__pg_schema__", None) or default_schema)
-        return GrantSnapshot(
-            role=rname,
-            target_kind=GrantTargetKind.TABLE,
-            schema=sch,
-            table=str(getattr(on_obj, "__pg_table__", "")),
-            privileges=privs,
-        )
-    if isinstance(on_obj, str):
-        return GrantSnapshot(
-            role=rname, target_kind=GrantTargetKind.SCHEMA, schema=on_obj, privileges=privs
-        )
-    return None
+    kind = (
+        kind_raw
+        if isinstance(kind_raw, GrantTargetKind)
+        else GrantTargetKind(str(kind_raw).lower())
+    )
+    sch_attr = getattr(g, "schema", None)
+    tbl_attr = getattr(g, "table", None)
+    return GrantSnapshot(
+        role=rname,
+        target_kind=kind,
+        schema=str(sch_attr) if sch_attr else default_schema,
+        table=str(tbl_attr) if tbl_attr is not None else None,
+        privileges=privs,
+    )
 
 
 def _expand_privs(kind: str, raw: Sequence[object]) -> tuple[Privilege, ...]:
@@ -294,19 +280,15 @@ def _record_role_def(
     role_members.setdefault(rname, set())
     for m in _iter_attr_seq(r, "members"):
         role_members[rname].add(_obj_name(m))
-    for p in _iter_attr_seq(r, "in_roles"):
-        role_members.setdefault(_obj_name(p), set()).add(rname)
     for rg in _iter_attr_seq(r, "grants"):
         grants.extend(_expand_role_grant(rname, rg, tables, default_schema))
 
 
 def _collect_table_rbac(
     tables: Sequence[type],
-    all_grants: list[object],
     role_members: dict[str, set[str]],
 ) -> None:
     for cls in tables:
-        all_grants.extend(_iter_attr_seq(cls, "__pg_grants__"))
         for p in _iter_attr_seq(cls, "__pg_resolved_policies__"):
             for rn in _iter_attr_seq(p, "roles"):
                 rn_str = str(rn)
@@ -334,10 +316,9 @@ def extract_roles_and_grants(
             default_schema=default_schema,
         )
 
-    all_grants: list[object] = list(raw_grants)
-    _collect_table_rbac(tables, all_grants, role_members)
+    _collect_table_rbac(tables, role_members)
 
-    for g in all_grants:
+    for g in raw_grants:
         rname = _obj_name(getattr(g, "role", ""))
         if rname != "PUBLIC":
             role_members.setdefault(rname, set())

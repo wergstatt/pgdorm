@@ -88,6 +88,10 @@ def _unpack_tables_arg(
     return ((), (), (), ())
 
 
+def _first_schema(raw: str) -> str:
+    return raw.split(",", 1)[0].strip()
+
+
 async def introspect_schema(
     pool: ReadPool,
     schema: str | None = None,
@@ -99,10 +103,8 @@ async def introspect_schema(
     roles: Sequence[object] = (),
 ) -> SchemaSnapshot:
     """Introspect one or more PostgreSQL schemas into a `SchemaSnapshot`."""
-    prim = schema or getattr(pool, "search_path", None) or "public"
-    if "," in str(prim):
-        prim = str(prim).split(",", 1)[0].strip()
-    target_schemas = tuple(schemas) if schemas else (str(prim),)
+    prim = _first_schema(str(schema or getattr(pool, "search_path", None) or "public"))
+    target_schemas = tuple(schemas) if schemas else (prim,)
     return await introspect_schemas(
         pool,
         target_schemas,
@@ -125,11 +127,11 @@ async def check_drift(
     """Compare live PostgreSQL schema against target ORM models (or latest baseline)."""
     target = resolve_target(tables, schema=schema, schemas=schemas, ignore_tables=ignore_tables)
     tbls, roles, grants, exts = _unpack_tables_arg(target.tables)
-    prim = infer_target_schema(
-        target.schema or getattr(pool, "search_path", None), tbls, default="public"
+    prim = _first_schema(
+        infer_target_schema(
+            target.schema or getattr(pool, "search_path", None), tbls, default="public"
+        )
     )
-    if "," in prim:
-        prim = prim.split(",", 1)[0].strip()
     managed_schemas = resolve_managed_schemas(prim, tbls, schemas=target.schemas)
     desired = snapshot_from_tables(
         *tbls, schema=prim, schemas=managed_schemas, roles=roles, grants=grants, extensions=exts
@@ -324,11 +326,9 @@ async def plan_migration(
     eff_ignore = pol.ignore_tables | frozenset(ignore_tables)
     tbls, roles, grants, exts = _unpack_tables_arg(tables)
     eff_schemas = tuple(schemas) if schemas is not None else pol.schemas
-    prim = infer_target_schema(
-        schema or getattr(pool, "search_path", None), tbls, schemas=eff_schemas
+    prim = _first_schema(
+        infer_target_schema(schema or getattr(pool, "search_path", None), tbls, schemas=eff_schemas)
     )
-    if "," in prim:
-        prim = prim.split(",", 1)[0].strip()
     managed = resolve_managed_schemas(prim, tbls, schemas=eff_schemas)
     desired = snapshot_from_tables(
         *tbls, schema=prim, schemas=managed, roles=roles, grants=grants, extensions=exts
@@ -384,9 +384,7 @@ async def plan_upgrade(
     pol = policy or MigrationPolicy()
     verify_migration_chain(migrations)
     tbls, _, _, _ = _unpack_tables_arg(tables)
-    prim = infer_target_schema(schema or getattr(pool, "search_path", None), tbls)
-    if "," in prim:
-        prim = prim.split(",", 1)[0].strip()
+    prim = _first_schema(infer_target_schema(schema or getattr(pool, "search_path", None), tbls))
     if to is not None and to not in {m.version for m in migrations}:
         raise MigrationError(f"Unknown target migration version {to!r}")
     history = await migration_history(pool, schema=prim)

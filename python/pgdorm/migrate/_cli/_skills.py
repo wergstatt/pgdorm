@@ -26,9 +26,9 @@ class _SkillsScan:
     up_to_date: list[str] = field(default_factory=list)
 
 
-def _package_version() -> str:
+def _package_version(dist_name: str = "pgdorm") -> str:
     try:
-        return importlib.metadata.version("pgdorm")
+        return importlib.metadata.version(dist_name)
     except importlib.metadata.PackageNotFoundError:
         return "0.0.0"
 

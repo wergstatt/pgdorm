@@ -13,7 +13,7 @@ from pgdorm.migrate._plan._ops_col_alter import (
     SetColumnDefault,
     SetNotNull,
 )
-from pgdorm.migrate._plan._ops_columns import AddColumn, DropColumn, RenameColumn
+from pgdorm.migrate._plan._ops_columns import AddColumn, DropColumn
 from pgdorm.migrate._plan._ops_con_check import AddCheck, AddExclude, AddTemporalConstraint
 from pgdorm.migrate._plan._ops_constraints import AddForeignKey, AddPrimaryKey, AddUnique
 from pgdorm.migrate._plan._ops_constraints_misc import (
@@ -321,11 +321,6 @@ def _mutate_table(tbl: TableSnapshot, op: PlanOp) -> TableSnapshot:
         return replace(tbl, columns=(*tbl.columns, op.column))
     if isinstance(op, DropColumn):
         return _drop_column_cascade(tbl, op.column)
-    if isinstance(op, RenameColumn):
-        cols = tuple(
-            replace(c, name=op.new_name) if c.name == op.old_name else c for c in tbl.columns
-        )
-        return replace(tbl, columns=cols)
     altered = _mutate_col_alter(tbl, op)
     if altered is not None:
         return altered

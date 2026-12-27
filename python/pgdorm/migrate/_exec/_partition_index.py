@@ -77,8 +77,6 @@ async def _fetch_attached_child_tables(
     parent_idx_by_oid: Mapping[int, tuple[str, str]],
 ) -> set[int]:
     """Return table OIDs that already have an index attached under any parent index OID."""
-    if not parent_idx_by_oid:
-        return set()
     parent_oids = [oid for oid in parent_idx_by_oid if oid > 0]
     if not parent_oids:
         return set()

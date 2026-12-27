@@ -24,7 +24,14 @@ from pgdorm.migrate._catalog._snap_schema import (
     TableSnapshot,
 )
 from pgdorm.migrate.enums import IndexOrder, PartitionStrategy, PolicyCmd
-from pgdorm.model import SchemaLintError, Table, TableIrSpec, required_extension_specs
+from pgdorm.model import (
+    SchemaLintError,
+    Table,
+    TableIrSpec,
+    auto_pk_ident,
+    auto_uq_ident,
+    required_extension_specs,
+)
 
 _SIMPLE_QUOTED_IDENT_RE = re.compile(r'"([a-z_][a-z0-9_]*)"')
 _PG_KEEP_QUOTED = PG_KEYWORDS | frozenset({"between", "is", "join", "like"})
@@ -75,12 +82,6 @@ def _extract_type_seeds(cls: type) -> tuple[tuple[str, str], ...]:
     codes = getattr(cls, "__pg_codes__", None)
     if isinstance(codes, Mapping) and codes:
         return tuple((str(k), str(v)) for k, v in sorted(codes.items()))
-    seeds = getattr(cls, "__pg_type_seeds__", None)
-    if isinstance(seeds, Sequence) and seeds:
-        return tuple((str(k), str(v)) for k, v in seeds)
-    members = getattr(cls, "__pg_type_members__", None)
-    if isinstance(members, Mapping) and members:
-        return tuple((str(v), str(k).lower()) for k, v in members.items())
     return ()
 
 
@@ -132,16 +133,17 @@ def _build_uniques(ir: TableIrSpec, col_defs: Mapping[str, object]) -> tuple[Uni
     for c in ir.columns:
         if getattr(c, "unique", False) and (c.name,) not in covered:
             c_obj = col_defs.get(c.name)
+            nnd = bool(getattr(c, "nulls_not_distinct", False))
             uq_name = (
                 getattr(c, "unique_name", None)
                 or getattr(c_obj, "unique_name", None)
-                or f"uq__{ir.name}__{c.name}"
+                or auto_uq_ident(ir.name, (c.name,), nulls_not_distinct=nnd)
             )
             uq_list.append(
                 UniqueSnapshot(
                     name=str(uq_name),
                     columns=(c.name,),
-                    nulls_not_distinct=bool(getattr(c, "nulls_not_distinct", False)),
+                    nulls_not_distinct=nnd,
                 )
             )
             covered.add((c.name,))
@@ -251,8 +253,12 @@ def _table_cls_to_snapshot(cls: type, default_schema: str) -> TableSnapshot:
         )
         for ix in ir.indexes
     )
-    raw_pk_name = getattr(cls, "__pg_pk_name__", None)
-    pk_name = str(raw_pk_name) if raw_pk_name else (f"pk__{ir.name}" if ir.pk_order else None)
+    raw_pk_name = getattr(ir, "pk_name", None) or getattr(cls, "__pg_pk_name__", None)
+    pk_name = (
+        str(raw_pk_name)
+        if raw_pk_name
+        else (auto_pk_ident(ir.name, ir.pk_order) if ir.pk_order else None)
+    )
     return TableSnapshot(
         name=ir.name,
         schema=sch,
@@ -283,18 +289,10 @@ def _extend_from_registry(
     grants: list[object],
     exts: list[object],
 ) -> None:
-    raw_tables = getattr(item, "tables", ())
-    if isinstance(raw_tables, Sequence):
-        tables.extend(t for t in raw_tables if isinstance(t, type))
-    raw_roles = getattr(item, "roles", ())
-    if isinstance(raw_roles, Sequence):
-        roles.extend(raw_roles)
-    raw_grants = getattr(item, "grants", ())
-    if isinstance(raw_grants, Sequence):
-        grants.extend(raw_grants)
-    raw_exts = getattr(item, "extensions", ())
-    if isinstance(raw_exts, Sequence):
-        exts.extend(raw_exts)
+    tables.extend(t for t in (getattr(item, "tables", None) or ()) if isinstance(t, type))
+    roles.extend(getattr(item, "roles", None) or ())
+    grants.extend(getattr(item, "grants", None) or ())
+    exts.extend(getattr(item, "extensions", None) or ())
 
 
 def _flatten_tables(
