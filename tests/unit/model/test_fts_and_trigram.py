@@ -78,8 +78,8 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
         _ = DoorEvent.door_event_id + True
     q_rev = pgd.compile(
         pgd.select(DoorEvent).columns(
-            pgd.func("coalesce", DoorEvent.door_event_id, 0) + 1,
-            DoorEvent.badge_code + "!",
+            pgd.func("coalesce", DoorEvent.door_event_id, 0) + 1,  # ty: ignore[unsupported-operator]
+            DoorEvent.badge_code + "!",  # ty: ignore[unsupported-operator]
         )
     )
     assert "coalesce(" in q_rev.sql

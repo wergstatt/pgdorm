@@ -200,6 +200,7 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 
 
 async def test_library_authors_end_to_end(pg_db: TestDB) -> None:
+    assert pg_db.schema is not None
     pool: pgd.Pool = pg_db
     await setup_library(pool, schema=pg_db.schema)
     await ensure_no_drift(pool, schema=pg_db.schema)

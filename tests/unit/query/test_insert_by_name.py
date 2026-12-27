@@ -302,7 +302,7 @@ def test_insert_and_conflict_by_name_error_guards() -> None:
 
     # Insert.values guards
     with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
-        pgd.insert(Guest).values(
+        pgd.insert(Guest).values(  # ty: ignore[no-matching-overload]
             Guest(email="a@herd.org", first_name="Alpha", last_name="Herd"),
             exclude=("peanut_points",),
         )
@@ -368,7 +368,7 @@ def test_insert_and_conflict_by_name_error_guards() -> None:
 
     # insert_many guards
     with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
-        pgd.insert_many(Guest, [], exclude=("peanut_points",))  # ty: ignore[no-matching-overload]
+        pgd.insert_many(Guest, [], exclude=("peanut_points",))
     with pytest.raises(pgd.QueryBuildError, match="not a bare str"):
         pgd.insert_many(Guest, [], by_name=True, exclude=bad_exclude)
     with pytest.raises(TypeError, match="pass by_name=True"):

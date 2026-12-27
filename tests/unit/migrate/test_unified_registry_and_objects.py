@@ -54,7 +54,7 @@ def test_unified_registry_and_migration_app_guards() -> None:
 
         # Guided TypeError on bare tuple/list and mixed Registry+table in snapshot_from_tables
         with pytest.raises(TypeError, match="bare tuple"):
-            pgdm.snapshot_from_tables((Room,), schema="core")  # ty: ignore[invalid-argument-type]
+            pgdm.snapshot_from_tables((Room,), schema="core")
         with pytest.raises(TypeError, match=r"either a single pg\.Registry"):
             pgdm.snapshot_from_tables(reg, Guest, schema="core")
         assert pgdm.snapshot_from_tables(frozen, schema="core").tables

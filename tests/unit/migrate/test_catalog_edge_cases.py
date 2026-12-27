@@ -3,7 +3,7 @@
 import importlib
 from dataclasses import dataclass
 from types import TracebackType
-from typing import ClassVar, Self
+from typing import Any, ClassVar, Self, cast
 
 import pytest
 
@@ -148,7 +148,7 @@ class _StubPoolSearchPath:
 
 
 async def test_canon_fallback_handles_temp_table_and_policy_retry_failures() -> None:
-    canon_mod = importlib.import_module("pgdorm.migrate._catalog._canon")
+    canon_mod: Any = importlib.import_module("pgdorm.migrate._catalog._canon")
     canon_mod.clear_canon_cache()
 
     tbl_no_pol = pgdm.TableSnapshot(
@@ -244,7 +244,7 @@ def test_canon_rows_opclasses_packing_and_fallback_appliers() -> None:
 
 
 async def test_from_pg_empty_schemas_and_seed_target_filtering() -> None:
-    from_pg = importlib.import_module("pgdorm.migrate._catalog._from_pg")
+    from_pg: Any = importlib.import_module("pgdorm.migrate._catalog._from_pg")
 
     empty = await from_pg.introspect_schemas(_StubPipelineOnlyTx([]), ())
     assert empty == pgdm.SchemaSnapshot(schema="public", schemas=(), tables={})
@@ -375,13 +375,13 @@ def test_from_tables_and_rbac_edge_cases() -> None:
     assert from_tables._extract_type_seeds(_EmptyTypeTableStub) == ()
 
     with pytest.raises(TypeError, match="Expected a Table class"):
-        pgdm.snapshot_from_tables(int, schema="core")
+        pgdm.snapshot_from_tables(cast(Any, int), schema="core")
 
     reg = pgd.Registry(Region)
     with pytest.raises(TypeError, match="not mixed arguments"):
         pgdm.snapshot_from_tables(Region, reg, schema="core")
 
-    ignored_snap = pgdm.snapshot_from_tables(object(), schema="core")
+    ignored_snap = pgdm.snapshot_from_tables(cast(Any, object()), schema="core")
     assert ignored_snap.tables == {}
 
     role_all_schema = pgd.Role(
@@ -401,21 +401,24 @@ def test_from_tables_and_rbac_edge_cases() -> None:
         Region,
         schema="core",
         roles=(role_all_schema, pgdm.RoleSnapshot(name="team_group", members=("schema_admin",))),
-        grants=(
-            pgdm.GrantSnapshot(
-                role="PUBLIC",
-                target_kind=GrantTargetKind.SCHEMA,
-                schema="core",
-                privileges=(Privilege.USAGE,),
+        grants=cast(
+            Any,
+            (
+                pgdm.GrantSnapshot(
+                    role="PUBLIC",
+                    target_kind=GrantTargetKind.SCHEMA,
+                    schema="core",
+                    privileges=(Privilege.USAGE,),
+                ),
+                pgdm.GrantSnapshot(
+                    role="auditor",
+                    target_kind=GrantTargetKind.TABLE,
+                    schema="core",
+                    table="region",
+                    privileges=(Privilege.SELECT,),
+                ),
+                object(),
             ),
-            pgdm.GrantSnapshot(
-                role="auditor",
-                target_kind=GrantTargetKind.TABLE,
-                schema="core",
-                table="region",
-                privileges=(Privilege.SELECT,),
-            ),
-            object(),
         ),
     )
     role_map = {r.name: r.members for r in snap.roles}
@@ -569,12 +572,12 @@ async def test_canon_fallback_index_and_empty_temp_branches() -> None:
     snap = pgdm.SchemaSnapshot(schema="public", tables={"t_fb": tbl})
 
     _, _, _, ok_idx = await canon_mod._run_fallback_canon(
-        _StubCanonPool(fail_substrs=("INDEX",)), snap, has_trgm=False
+        cast(Any, _StubCanonPool(fail_substrs=("INDEX",))), snap, has_trgm=False
     )
     assert ok_idx is False
 
     tnames, _, _, ok_all = await canon_mod._run_fallback_canon(
-        _StubCanonPool(fail_substrs=("CREATE",)), snap, has_trgm=False
+        cast(Any, _StubCanonPool(fail_substrs=("CREATE",))), snap, has_trgm=False
     )
     assert tnames == {}
     assert ok_all is False

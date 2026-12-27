@@ -44,7 +44,7 @@ def test_column_descriptors_and_operators() -> None:
     assert g == Guest(email="Jumbo@Herd.Org", first_name="Babar", last_name="Savanna")
     assert (g == object()) is False
 
-    r = Room(dormitory_id=1, number="101", floor=1, room_category_type_id=1, max_guests=2)  # ty: ignore[invalid-argument-type]
+    r = Room(dormitory_id=1, number="101", floor=1, room_category_type_id=1, max_guests=2)
     assert r.amenities == []
 
     # Bound TypeDecorator, operators, ordering, range ops, and xmin helper

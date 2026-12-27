@@ -53,6 +53,7 @@ async def test_online_ddl_barriers_preserve_index_and_validate_before_renames(
 
 
 async def test_rename_override_with_dependent_index_executes_in_order(pg_db: TestDB) -> None:
+    assert pg_db.schema is not None
     from pgdorm.migrate._plan import apply_rename_overrides
 
     await pgdm.sync_schema(pg_db, (Account,), title="init_account_rename_override")

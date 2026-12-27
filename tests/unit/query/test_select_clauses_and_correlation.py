@@ -87,7 +87,7 @@ def test_select_except_projection_and_validation() -> None:
         pgd.select_expr(pgd.lit(1)).select_except(Region.code)
 
     with pytest.raises(pgd.QueryBuildError, match="expects column references"):
-        pgd.select(Region).select_except("code")  # ty: ignore[invalid-argument-type]
+        pgd.select(Region).select_except("code")
 
     with pytest.raises(pgd.QueryBuildError, match="does not belong to Region"):
         pgd.select(Region).select_except(Guest.email)

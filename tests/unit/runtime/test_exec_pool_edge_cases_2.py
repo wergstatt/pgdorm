@@ -4,6 +4,7 @@ import asyncio
 import importlib
 from collections.abc import AsyncGenerator
 from datetime import date
+from typing import Any, cast
 
 import pytest
 
@@ -47,7 +48,7 @@ _exec_re = importlib.import_module("pgdorm.runtime._exec._read_executor")
 _exec_rp = importlib.import_module("pgdorm.runtime._exec._read_pipeline")
 _exec_rtx = importlib.import_module("pgdorm.runtime._exec._read_tx")
 _exec_sp = importlib.import_module("pgdorm.runtime._exec._savepoint")
-_exec_st = importlib.import_module("pgdorm.runtime._exec._stream")
+_exec_st: Any = importlib.import_module("pgdorm.runtime._exec._stream")
 _exec_tx = importlib.import_module("pgdorm.runtime._exec._tx")
 _exec_we = importlib.import_module("pgdorm.runtime._exec._write_executor")
 _sql_cov = importlib.import_module("pgdorm.runtime._sql_cov")
@@ -173,8 +174,8 @@ async def test_ddl_ops_and_rbac_edge_cases() -> None:
         name = "app_reader"
         grants = (_FakeGrant("table", "not_in_eligible"), _FakeGrant("other_kind"))
 
-    out_ddls: list[object] = []
-    _exec_rbac._plan_role_grants(_FakeRole(), [Dormitory], out_ddls, set())
+    out_ddls: list[Any] = []
+    _exec_rbac._plan_role_grants(cast(Any, _FakeRole()), [Dormitory], out_ddls, set())
     assert out_ddls == []
 
     # prepare_rbac_bootstrap_ddls with a fake policy (not in existing -> appended)
@@ -393,7 +394,7 @@ async def test_tx_savepoint_pipeline_stream_and_fixpoint_edge_cases() -> None:
     upd_d = await tx.update(1, pg.Patch(Dormitory, name="N"))
     assert upd_d.dormitory_id == 1
     assert await tx.delete(Dormitory, 1) is True
-    _ht = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
+    _ht: Any = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
     note = _ht.instantiate_table_from_dict(FrontDeskNote, {"front_desk_note_id": 1, "xmin": 5})
     upd_n = await tx.update_versioned(note, pg.Patch(FrontDeskNote, message="updated"))
     assert upd_n.front_desk_note_id == 1
@@ -539,7 +540,7 @@ async def test_tx_savepoint_pipeline_stream_and_fixpoint_edge_cases() -> None:
 
     async def _fake_stream_batches(
         *_args: object, **_kwargs: object
-    ) -> AsyncGenerator[tuple[tuple[object, ...], list[object]]]:
+    ) -> AsyncGenerator[tuple[tuple[_prim.ColumnDesc, ...], list[object]]]:
         yield (_col("x", 23, 1),), [(11,)]
 
     orig_stream = _exec_st.stream_query_batches
@@ -595,7 +596,7 @@ async def test_probe_helpers_edge_cases() -> None:
             "probe_param_oids": (0,),
         },
     )()
-    w = _exec_ps.encode_probe_wire(probe_obj)
+    w = _exec_ps.encode_probe_wire(cast(Any, probe_obj))
     assert w.param_oids == (23,)
 
     # decode_probe_hits: empty, array single col, multi scalar cols, bare bool
@@ -676,6 +677,6 @@ async def test_probe_helpers_edge_cases() -> None:
     )()
     token = _sql_cov._SCOPED_RECORDERS.set((_FakeRec(),))
     try:
-        await _exec_ps.record_schema_cov_after_dml(c_idle, eng, pending, rows_affected=1)
+        await _exec_ps.record_schema_cov_after_dml(c_idle, eng, cast(Any, pending), rows_affected=1)
     finally:
         _sql_cov._SCOPED_RECORDERS.reset(token)

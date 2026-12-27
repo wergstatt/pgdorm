@@ -142,6 +142,7 @@ async def _ensure_seeded(
             ],
         )
     )
+    assert dorm_db.schema is not None
     state = (now_utc, countries, rows)
     _SEEDED_BY_SCHEMA[dorm_db.schema] = state
     return state

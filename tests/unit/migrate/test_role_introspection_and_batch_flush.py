@@ -108,7 +108,7 @@ async def test_flush_batch_skips_empty_batch_and_executes_nonempty_batch() -> No
     )
     assert isinstance(action, QueryAction)
     compiled = action.query
-    empty_batch = [compiled]
+    empty_batch: list[object] = [compiled]
     empty_batch.clear()
     empty_owners: list[tuple[int, MigrationStep] | None] = []
     await flush_batch(tx, empty_batch, empty_owners)
@@ -116,7 +116,7 @@ async def test_flush_batch_skips_empty_batch_and_executes_nonempty_batch() -> No
     assert empty_batch == []
     assert empty_owners == []
 
-    pending_batch = [compiled]
+    pending_batch: list[object] = [compiled]
     pending_owners: list[tuple[int, MigrationStep] | None] = [None]
     await flush_batch(tx, pending_batch, pending_owners)
     assert recorder.calls == [((compiled,), False)]
@@ -192,12 +192,12 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
     ok_pool = _RaisingRolePool(
         _FakePgError("23505", "dup", constraint_name="pg_authid_rolname_index")
     )
-    await run_role(ok_pool, ddl)  # ty: ignore[invalid-argument-type]
+    await run_role(ok_pool, ddl)
     assert ok_pool.calls == 1
 
     bad_pool = _RaisingRolePool(_FakePgError("23505", "dup", constraint_name="some_other_idx"))
     with pytest.raises(pgd.PostgresError):
-        await run_role(bad_pool, ddl)  # ty: ignore[invalid-argument-type]
+        await run_role(bad_pool, ddl)
 
 
 def test_roles_from_ops_and_managed_scope_role_names() -> None:

@@ -71,10 +71,10 @@ def test_bigint_identity_pk_enforcement_and_exemptions() -> None:
                 return (pgd.PartitionBy.range(cls.scanned_at),)
 
     with pytest.raises(pgd.SchemaLintError, match="requires an explicit `on_delete="):
-        pgd.partition_key(Guest)
+        pgd.partition_key(Guest)  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(pgd.SchemaLintError, match="only valid when `fk` is given"):
-        pgd.partition_key(on_delete=pgd.enums.OnDelete.CASCADE)
+        pgd.partition_key(on_delete=pgd.enums.OnDelete.CASCADE)  # ty: ignore[no-matching-overload]
 
     assert DoorEvent.door_event_id.identity is True
     assert DoorEvent.scanned_at.partition_key is True

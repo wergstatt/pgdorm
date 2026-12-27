@@ -221,14 +221,12 @@ async def test_autosync_outline_dead_helpers_and_usage_stats_live(
     old_id_row = await pool.one(
         pgd.insert(cg.QueryLog)
         .values(
-            cg.QueryLog(
-                repo_key=repo_key,
-                workspace="main",
-                surface="cli",
-                tool_name="old_tool",
-                query_text="ancient",
-                created_at=datetime.now(tz=UTC) - timedelta(days=90),
-            )
+            repo_key=repo_key,
+            workspace="main",
+            surface="cli",
+            tool_name="old_tool",
+            query_text="ancient",
+            created_at=datetime.now(tz=UTC) - timedelta(days=90),
         )
         .returning(cg.QueryLog.query_log_id)
     )

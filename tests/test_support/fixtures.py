@@ -109,7 +109,7 @@ async def create_test_database(
     supports_strategy = "strategy" in inspect.signature(create_fn).parameters
     try:
         if template is not None and supports_strategy:
-            await create_fn(db_name, template=template, strategy="file_copy")  # ty: ignore[unknown-argument]
+            await create_fn(db_name, template=template, strategy="file_copy")
         else:
             await create_fn(db_name, template=template)
     except pgd.PostgresError as exc:

@@ -25,6 +25,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
     pg_db: TestDB,
 ) -> None:
+    assert pg_db.schema is not None
+
     class Tag(pgd.Table, schema="public"):
         tag_id: pgd.Col[int] = pgd.pk()
         slug: pgd.Col[str]
@@ -149,6 +151,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
 
 
 async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB) -> None:
+    assert pg_db.schema is not None
     await pgdm.sync_schema(pg_db, (Account,), title="init_account")
 
     # Insert an active RUNNING row directly via our typed `MigrationRecord` ORM model!
@@ -245,6 +248,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
 async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestDB) -> None:
     # Cold-schema queries before any migrations (incl. missing TypeTable introspection)
+    assert pg_db.schema is not None
     assert await pgdm.migration_history(pg_db, schema="core") == []
     assert await pgdm.migration_steps(pg_db) == []
     assert await pgdm.migration_events(pg_db) == []

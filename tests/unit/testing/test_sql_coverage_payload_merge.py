@@ -14,6 +14,7 @@ from pgdorm.testing import (
     SqlCoverageReport,
     SqlQueryCoverage,
 )
+from pgdorm.typing import JsonValue
 from tests.unit.testing._plugin_helpers import (
     _DummySession,
     _DummyTerminalReporter,
@@ -62,7 +63,7 @@ def _query_payload(
     hit_mask_hex: str = "0",
     hit_counts: list[int] | None = None,
     executions: int = 1,
-) -> dict[str, object]:
+) -> dict[str, JsonValue]:
     return {
         "shape_hash": shape_hash,
         "sql": "SELECT guest_id FROM ops.guest",

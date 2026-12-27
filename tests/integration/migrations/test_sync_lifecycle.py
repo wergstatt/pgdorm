@@ -192,6 +192,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
 
 
 async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) -> None:
+    assert pg_db.schema is not None
     await pgdm.sync_schema(pg_db, (OrderStatusType, Account, Order), title="init_catalog")
 
     # Query `pg_catalog.pg_namespace` directly via ReadPool -> hydrated slotted PgNamespace!
@@ -318,6 +319,7 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
 
 
 async def test_one_sync_apply_has_a_pinned_round_trip_budget(pg_db: TestDB) -> None:
+    assert pg_db.schema is not None
     await pgdm.ensure_pgdorm_schema(pg_db)  # this pool now knows the ledger layout stamp
     pgm_catalog.clear_canon_cache()
     async with pg_db.trace() as tr:

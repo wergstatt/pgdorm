@@ -214,7 +214,7 @@ def test_returning_scalar_exprs_across_dml() -> None:
 
 def test_select_col_and_invalid_on_conflict_target_raise_query_build_error() -> None:
     with pytest.raises(QueryBuildError, match="expects a Table, Cte, or UnnestSource"):
-        pgd.select(Guest.email)  # ty: ignore[no-matching-overload]
+        pgd.select(Guest.email)  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(QueryBuildError, match="must be a Table column"):
         pgd.insert(Room).on_conflict_do_update("number", max_weight_kg=1)  # ty: ignore[invalid-argument-type]
@@ -226,7 +226,7 @@ def test_select_col_and_invalid_on_conflict_target_raise_query_build_error() -> 
         pgd.insert(Room).on_conflict_do_update(Room.number, Room.number, max_weight_kg=1)
 
     with pytest.raises(QueryBuildError, match="expects a Table, Cte, or UnnestSource"):
-        pgd.select(123)  # ty: ignore[no-matching-overload]
+        pgd.select(123)  # ty: ignore[invalid-argument-type]
 
     u = pgd.unnest(x=[None, None])
     with pytest.raises(AttributeError):

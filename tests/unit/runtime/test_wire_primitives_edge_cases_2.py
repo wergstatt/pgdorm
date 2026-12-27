@@ -5,6 +5,7 @@ import importlib
 import os
 from collections.abc import Callable
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -400,8 +401,13 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
     with pytest.raises(TypeError, match="must be a str or callable"):
         eh.validate_secret_provider(123, "password")
 
-    # _TrackingPrepareManager.clear() when empty vs populated
-    pm = dc._make_tracking_prepare_manager(threshold=0, cap=8)
+    # _TrackingPrepareManager.clear() when empty vs populated + multirange text decoder
+    loaders_mod = importlib.import_module("pgdorm.runtime._primitives._pg_loaders")
+    assert loaders_mod._decode_multirange_text("{}", 23) == []
+    mr_ranges = loaders_mod._decode_multirange_text("{[1,5),[10,20]}", 23)
+    assert len(mr_ranges) == 2
+    assert (mr_ranges[0].lower, mr_ranges[0].upper, mr_ranges[0].upper_inc) == (1, 5, False)
+    pm: Any = dc._make_tracking_prepare_manager(threshold=0, cap=8)
     assert pm.clear() is False
     pm._names[("q", ())] = b"_pg3_0"
     assert pm.clear() is True

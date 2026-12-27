@@ -4,6 +4,7 @@ import asyncio
 import importlib
 from collections.abc import AsyncGenerator, Callable, Iterator
 from datetime import date
+from typing import Any, cast
 
 import pytest
 
@@ -42,7 +43,7 @@ _exec_kf = importlib.import_module("pgdorm.runtime._exec._keyed_fixpoint")
 _exec_pipe = importlib.import_module("pgdorm.runtime._exec._pipeline")
 _exec_re = importlib.import_module("pgdorm.runtime._exec._read_executor")
 _exec_rp = importlib.import_module("pgdorm.runtime._exec._read_pipeline")
-_exec_st = importlib.import_module("pgdorm.runtime._exec._stream")
+_exec_st: Any = importlib.import_module("pgdorm.runtime._exec._stream")
 _exec_tx = importlib.import_module("pgdorm.runtime._exec._tx")
 _exec_we = importlib.import_module("pgdorm.runtime._exec._write_executor")
 _sql_cov = importlib.import_module("pgdorm.runtime._sql_cov")
@@ -100,7 +101,7 @@ async def test_ddl_compile_wire_helpers_extensions_and_pipeline_branches() -> No
         __pg_table__ = "empty_tt"
         __pg_meta__ = TableInfo(table="empty_tt")
 
-    assert _exec_ddl._build_type_table_seed_wire(_EmptyTT, search_path=None) is None
+    assert _exec_ddl._build_type_table_seed_wire(cast(Any, _EmptyTT), search_path=None) is None
 
     eng_nonrace = _FakeEngine(
         lambda: _FakeConn(
@@ -164,7 +165,7 @@ async def test_read_write_executor_and_pool_branches() -> None:
     class _Carrier:
         __pg_nested_plan__ = (tuple, "model", False, (), None, ())
 
-    assert _exec_re.hydrate_result(_empty_res(), _Carrier()) == []
+    assert _exec_re.hydrate_result(_empty_res(), cast(Any, _Carrier())) == []
 
     # _read_executor: cardinality, JsonMode validation, server JSON helpers
     with pytest.raises(MultipleResultsError):
@@ -262,7 +263,7 @@ async def test_read_write_executor_and_pool_branches() -> None:
             ),
         },
     )
-    assert _exec_we._single_unique_col_names(fake_tbl) == {"a"}
+    assert _exec_we._single_unique_col_names(cast(Any, fake_tbl)) == {"a"}
     upd_w = pg.update(Dormitory).set(name="A").where(Dormitory.dormitory_id == 1)
     assert len(_exec_we._extract_raw_where_preds(upd_w)) == 1
     assert _exec_we._extract_raw_where_preds(object()) == ()
@@ -373,7 +374,9 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
     )
     assert tx.compile(q).sql == tx._compile(q).sql
     assert await tx.scalar_or_none(q) == 1
-    assert (await tx.get(Dormitory, 1)).dormitory_id == 1
+    got_dorm = await tx.get(Dormitory, 1)
+    assert got_dorm is not None
+    assert got_dorm.dormitory_id == 1
     assert await tx.json(q) == b"[]"
     assert await tx.json(q, mode=JsonMode.CLIENT) == b'[{"x":1}]'
     assert await tx.json(q, mode=JsonMode.SERVER) == b"[]"
@@ -426,8 +429,10 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
 
         # _stream.py:195-201 pre_flushes + second flush call -> engine.record_flush
         async def _fake_stream_1(
-            *_args: object, on_flush: Callable[[object], None] | None = None, **_kwargs: object
-        ) -> AsyncGenerator[tuple[tuple[object, ...], list[object]]]:
+            *_args: object,
+            on_flush: Callable[[_prim.BatchFlushSummary], None] | None = None,
+            **_kwargs: object,
+        ) -> AsyncGenerator[tuple[tuple[_prim.ColumnDesc, ...], list[object]]]:
             if on_flush is not None:
                 on_flush(
                     _prim.BatchFlushSummary(
@@ -440,7 +445,7 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
 
         async def _fake_stream_2(
             *_args: object, **_kwargs: object
-        ) -> AsyncGenerator[tuple[tuple[object, ...], list[object]]]:
+        ) -> AsyncGenerator[tuple[tuple[_prim.ColumnDesc, ...], list[object]]]:
             yield (_col("x", 23, 1),), [(2,)]
 
         orig_sb = _exec_st.stream_query_batches
@@ -568,7 +573,7 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
     # _stream.py:125->exit: del_state cleared externally before generator exits normally
     async def _fake_pool_stream(
         *_args: object, **_kwargs: object
-    ) -> AsyncGenerator[tuple[tuple[object, ...], list[object]]]:
+    ) -> AsyncGenerator[tuple[tuple[_prim.ColumnDesc, ...], list[object]]]:
         yield (_col("x", 23, 1),), [(1,)]
 
     eng_ok_st = _FakeEngine(_FakeConn)

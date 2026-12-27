@@ -3,6 +3,7 @@
 import importlib
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -47,11 +48,13 @@ _pool_scr = importlib.import_module("pgdorm.runtime._pool._scoped")
 _pool_ws = importlib.import_module("pgdorm.runtime._pool._write_shortcuts")
 
 
-def _col(name: str, type_oid: int, format_code: int = 1) -> object:
+def _col(name: str, type_oid: int, format_code: int = 1) -> _prim.ColumnDesc:
     return _prim.ColumnDesc(name=name, type_oid=type_oid, format_code=format_code)
 
 
-def _res(columns: tuple[object, ...], rows: list[object], *, rows_affected: int = 0) -> object:
+def _res(
+    columns: tuple[_prim.ColumnDesc, ...], rows: list[object], *, rows_affected: int = 0
+) -> _prim.WireStmtResult:
     return _prim.WireStmtResult(
         columns=columns,
         rows=rows,
@@ -63,15 +66,15 @@ def _res(columns: tuple[object, ...], rows: list[object], *, rows_affected: int 
     )
 
 
-def _int4_res(val: int, *, col_name: str = "x", rows_affected: int = 1) -> object:
+def _int4_res(val: int, *, col_name: str = "x", rows_affected: int = 1) -> _prim.WireStmtResult:
     return _res((_col(col_name, 23, 1),), [(val,)], rows_affected=rows_affected)
 
 
-def _text_res(val: str, *, col_name: str = "x", rows_affected: int = 1) -> object:
+def _text_res(val: str, *, col_name: str = "x", rows_affected: int = 1) -> _prim.WireStmtResult:
     return _res((_col(col_name, 25, 0),), [(val,)], rows_affected=rows_affected)
 
 
-def _empty_res(rows_affected: int = 0) -> object:
+def _empty_res(rows_affected: int = 0) -> _prim.WireStmtResult:
     return _res((), [], rows_affected=rows_affected)
 
 
@@ -87,7 +90,7 @@ def _wire_err(sqlstate: str, msg: str = "boom", constraint: str | None = None) -
 class _FakeConn(_prim.PgConnection):
     def __init__(
         self,
-        handler: Callable[[list[object]], list[object]] | None = None,
+        handler: Callable[[list[object]], Sequence[Any]] | None = None,
         *,
         backend_pid: int = 1234,
         tx_status: bytes = b"I",
@@ -126,14 +129,19 @@ class _FakeConn(_prim.PgConnection):
 
     async def execute_batch(
         self,
-        stmts: list[object],
+        stmts: Sequence[_prim.WireStmt],
         *,
-        on_flush: Callable[[object], None] | None = None,
+        on_flush: Callable[[_prim.BatchFlushSummary], None] | None = None,
         stmt_offset: int = 0,
-    ) -> list[object]:
+    ) -> list[_prim.WireStmtResult]:
         _ = stmt_offset
-        self.batches.append(list(stmts))
-        res = self._handler(stmts) if self._handler is not None else [_empty_res() for _ in stmts]
+        stmt_list: list[object] = list(stmts)
+        self.batches.append(stmt_list)
+        res = (
+            list(self._handler(stmt_list))
+            if self._handler is not None
+            else [_empty_res() for _ in stmts]
+        )
         if on_flush is not None:
             on_flush(_prim.BatchFlushSummary(sync_count=1, wall_us=5, statements=()))
         return res
@@ -145,7 +153,7 @@ class _FakeConn(_prim.PgConnection):
         rows: Sequence[tuple[object, ...]],
         *,
         binary: bool = True,
-        on_flush: Callable[[object], None] | None = None,
+        on_flush: Callable[[_prim.BatchFlushSummary], None] | None = None,
     ) -> int:
         _ = on_flush
         if self._copy_handler is not None:
@@ -169,7 +177,7 @@ class _FakeEngine(_prim.PoolEngine):
         self._prepared_statements = prepared_statements
         self._conn_factory = conn_factory or _FakeConn
         self.flushes: list[object] = []
-        self.released: list[object] = []
+        self.released: list[_prim.PgConnection] = []
         self.cleared_temps: list[set[str]] = []
         self.server_version = "19.0"
         self.server_version_num = 190000
@@ -179,7 +187,7 @@ class _FakeEngine(_prim.PoolEngine):
     async def acquire(self) -> _FakeConn:
         return self._conn_factory()
 
-    def release(self, conn: object) -> None:
+    def release(self, conn: _prim.PgConnection) -> None:
         self.released.append(conn)
 
     def record_flush(self, summary: object) -> None:
@@ -217,9 +225,9 @@ async def test_pool_write_shortcuts_abstract_and_dual_helpers() -> None:
             await coro
 
     with pytest.raises(TypeError, match="no arguments"):
-        DualPool()  # ty: ignore[invalid-argument-type]
+        DualPool()
     with pytest.raises(TypeError, match="int"):
-        DualPool(123)  # ty: ignore[invalid-argument-type]
+        DualPool(123)
 
     eng = _FakeEngine(prepared_statements=False)
     dual = _make_dual(eng, eng)
@@ -389,7 +397,7 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
         cacheable = True
         requires_pg19 = False
 
-    w = _exec_cw.compiled_to_wire(_FakeCompiled())
+    w = _exec_cw.compiled_to_wire(cast(Any, _FakeCompiled()))
     assert w.result_formats == ()
 
     # _is_non_tx_ddl edge cases
@@ -503,7 +511,7 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
             self.wire = _prim.WireStmt(sql="SELECT 1")
             self.compiled = type("_C", (), {"timeout_ms": t_ms})()
 
-    wires, idxs, has_t = _exec_hlp.expand_pipeline_ops([_Op(None), _Op(50)])
+    wires, idxs, has_t = _exec_hlp.expand_pipeline_ops(cast(Any, [_Op(None), _Op(50)]))
     assert has_t is True
     assert len(idxs) == 2
     assert len(wires) == 5
@@ -567,12 +575,12 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
             conn18,
             eng18,
             q_pg19,
-            c_pg19,
+            cast(Any, c_pg19),
             _exec_pw._ProbeContext(in_tx=False, local_settings=()),
         )
 
     # _probe_pipeline._append_unexecuted_ops (commit=True/False + silent filtering)
-    flushes_a: list[object] = []
+    flushes_a: list[_prim.BatchFlushSummary] = []
     op_vis = _exec_kf._KeyedOp(
         stmt=None,
         compiled=None,
@@ -586,7 +594,7 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
     _exec_pp._append_unexecuted_ops(flushes_a, [op_vis, op_sil], commit=True)
     assert len(flushes_a) == 1
     assert len(flushes_a[0].statements) == 2
-    flushes_b: list[object] = []
+    flushes_b: list[_prim.BatchFlushSummary] = []
     _exec_pp._append_unexecuted_ops(flushes_b, [op_sil], commit=False)
     assert flushes_b == []
 

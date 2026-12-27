@@ -4,6 +4,7 @@ import importlib
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -38,7 +39,7 @@ from tests.test_support.dorm import (
 pytestmark = pytest.mark.unit
 
 
-def _mod(name: str) -> object:
+def _mod(name: str) -> Any:
     return importlib.import_module(f"pgdorm.model.{name}")
 
 
@@ -136,7 +137,7 @@ def test_remaining_model_branches() -> None:
     with pytest.raises(TypeError):
         Index.desc("bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
-        TemporalUnique(Guest.email, range="bad")  # ty: ignore[invalid-argument-type]
+        TemporalUnique(Guest.email, range="bad")  # ty: ignore[unknown-argument]
     with pytest.raises(TypeError):
         ForeignKey((Booking.primary_guest_id,), (Guest.guest_id,), on_delete=SetNull("bad"))  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError, match="empty"):
@@ -284,7 +285,7 @@ def test_remaining_model_branches() -> None:
         class _BadConstraintsMethod(pgd.Table, schema="public"):
             bad_constraints_method_id: pgd.Col[int] = pgd.pk()
 
-            def __constraints__(self) -> tuple[object, ...]:
+            def __constraints__(self) -> tuple[object, ...]:  # ty: ignore[incompatible-method-override]
                 return ()
 
     with pytest.raises(TypeError, match="unexpected Table keyword"):

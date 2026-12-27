@@ -113,6 +113,7 @@ async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgdm.Migration, list[_SeedEx
 async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_drift(
     pg_db: TestDB,
 ) -> None:
+    assert pg_db.schema is not None
     m0001, expected_rows = await _init_and_seed_v1(pg_db)
 
     v2 = pgdm.new_migration_version()

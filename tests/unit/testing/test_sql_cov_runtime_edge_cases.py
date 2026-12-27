@@ -5,6 +5,7 @@ import importlib.machinery
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -112,7 +113,8 @@ async def test_sql_cov_catalog_edge_cases() -> None:
         async def execute_compiled_silent(self, _c: object) -> tuple[list[object], int | None]:
             return ([], None)
 
-    assert await ensure_safe_functions(_Engine(), compiled_no_unk, search_path="public") == ()
+    safe = await ensure_safe_functions(cast(Any, _Engine()), compiled_no_unk, search_path="public")
+    assert safe == ()
 
     # _cache_put updating an existing key
     _cache_put((99991, "public"), (("fn1", "scalar"),))
@@ -138,8 +140,8 @@ def test_sql_cov_schema_edge_cases() -> None:
         (),
         {
             "__pg_meta__": TableInfo(
-                resolved_excludes=(
-                    SimpleNamespace(name="ex_no_where", where_expr=None, where_sql=None),  # ty: ignore[invalid-argument-type]
+                resolved_excludes=(  # ty: ignore[invalid-argument-type]
+                    SimpleNamespace(name="ex_no_where", where_expr=None, where_sql=None),
                 )
             )
         },
@@ -156,14 +158,14 @@ def test_sql_cov_schema_edge_cases() -> None:
         (),
         {
             "__pg_meta__": TableInfo(
-                resolved_policies=(
+                resolved_policies=(  # ty: ignore[invalid-argument-type]
                     SimpleNamespace(
                         name="p_other_role",
                         cmd=PolicyCmd.INSERT,
                         roles=("other_role",),
                         with_check_expr=object(),
                         with_check_sql="true",
-                    ),  # ty: ignore[invalid-argument-type]
+                    ),
                 )
             )
         },
@@ -240,7 +242,7 @@ def test_probe_runner_and_recorder_edge_cases() -> None:
     probe_no_rollup = SimpleNamespace(
         branches=(SimpleNamespace(index=0, branch_id="b1", rollup_key=None),)
     )
-    assert _strip_rollup_branches(probe_no_rollup, (b1,), [True]) == ((b1,), [True])
+    assert _strip_rollup_branches(cast(Any, probe_no_rollup), (b1,), [True]) == ((b1,), [True])
 
     # Recorder nested exit out-of-order + rollup saturation check + _record_saturated_exec miss
     r1 = SqlCoverageRecorder(SqlCoverageConfig(include_unexecuted_prepared=True))
@@ -281,24 +283,33 @@ def test_probe_runner_and_recorder_edge_cases() -> None:
     # _recorder_entry helpers: _table_def_callsite 2-tuple & 3-tuple & bad, plumbing/attributable
     assert (
         _table_def_callsite(
-            SimpleNamespace(__name__="T", __pg_meta__=TableInfo(source_location=("a.py", 3)))
-        )
-        is not None
-    )
-    assert (
-        _table_def_callsite(
-            SimpleNamespace(
-                __name__="T",
-                __pg_meta__=TableInfo(source_location=("a.py", 3, "fn")),  # ty: ignore[invalid-argument-type]
+            cast(
+                Any,
+                SimpleNamespace(__name__="T", __pg_meta__=TableInfo(source_location=("a.py", 3))),
             )
         )
         is not None
     )
     assert (
         _table_def_callsite(
-            SimpleNamespace(
-                __name__="T",
-                __pg_meta__=TableInfo(source_location=(1, "x")),  # ty: ignore[invalid-argument-type]
+            cast(
+                Any,
+                SimpleNamespace(
+                    __name__="T",
+                    __pg_meta__=TableInfo(source_location=("a.py", 3, "fn")),  # ty: ignore[invalid-argument-type]
+                ),
+            )
+        )
+        is not None
+    )
+    assert (
+        _table_def_callsite(
+            cast(
+                Any,
+                SimpleNamespace(
+                    __name__="T",
+                    __pg_meta__=TableInfo(source_location=(1, "x")),  # ty: ignore[invalid-argument-type]
+                ),
             )
         )
         is None
@@ -338,7 +349,10 @@ def test_recorder_and_callsite_fallback_branches(monkeypatch: pytest.MonkeyPatch
             SimpleNamespace(index=1, branch_id="s1", rollup_key=None),
         )
     )
-    assert _strip_rollup_branches(probe_rollup, (normal_b, strict_b), None) == ((strict_b,), None)
+    assert _strip_rollup_branches(cast(Any, probe_rollup), (normal_b, strict_b), None) == (
+        (strict_b,),
+        None,
+    )
 
     # 2. Recorder __exit__ when self is absent from _SCOPED_RECORDERS
     rec = SqlCoverageRecorder(SqlCoverageConfig(include_unexecuted_prepared=True, root=Path.cwd()))
@@ -392,9 +406,12 @@ def test_recorder_and_callsite_fallback_branches(monkeypatch: pytest.MonkeyPatch
     # 6. _table_def_callsite wrong tuple length & capture_callsite fallback path
     assert (
         _table_def_callsite(
-            SimpleNamespace(
-                __name__="T",
-                __pg_meta__=TableInfo(source_location=("only_one",)),  # ty: ignore[invalid-argument-type]
+            cast(
+                Any,
+                SimpleNamespace(
+                    __name__="T",
+                    __pg_meta__=TableInfo(source_location=("only_one",)),  # ty: ignore[invalid-argument-type]
+                ),
             )
         )
         is None

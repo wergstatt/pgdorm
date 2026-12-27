@@ -21,6 +21,7 @@ from tests.test_support.dorm import (
 async def test_pg18_online_not_null_and_separate_tx_boundary(
     pg_db: TestDB, pg_snapshot: Any
 ) -> None:
+    assert pg_db.schema is not None
     profile_v1 = pgdm.TableSnapshot(
         name="profile",
         columns=(
@@ -98,6 +99,8 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
 async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
     pg_db: TestDB,
 ) -> None:
+    assert pg_db.schema is not None
+
     def _col(
         name: str,
         pg_type: str,

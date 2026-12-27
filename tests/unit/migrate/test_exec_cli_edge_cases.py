@@ -3,11 +3,11 @@
 import importlib
 import runpy
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Self
+from typing import Any, Self, cast
 from uuid import uuid4
 
 import pytest
@@ -20,7 +20,7 @@ from schema import Region
 pytestmark = pytest.mark.unit
 
 
-def _mod(name: str) -> object:
+def _mod(name: str) -> Any:
     return importlib.import_module(name)
 
 
@@ -51,7 +51,7 @@ def _rec(
     )
 
 
-class _AsyncCtxBase(AbstractAsyncContextManager[Self]):
+class _AsyncCtxBase:
     async def __aenter__(self) -> Self:
         return self
 
@@ -93,7 +93,7 @@ class _FakePipeline(_AsyncCtxBase):
 
 
 @asynccontextmanager
-async def _fake_savepoint() -> AsyncIterator[None]:
+async def _fake_savepoint() -> AsyncGenerator[None]:
     yield None
 
 
@@ -190,22 +190,22 @@ class _FakePoolSub(Pool):
         self._all_results = list(all_results or ())
         self.ddls: list[object] = []
 
-    async def one(self, _stmt: object) -> object:
+    async def one(self, *_args: object, **_kwargs: object) -> Any:
         return None
 
-    async def one_or_none(self, *_args: object, **_kwargs: object) -> object:
+    async def one_or_none(self, *_args: object, **_kwargs: object) -> Any:
         return self._one_results.pop(0) if self._one_results else None
 
-    async def all(self, *_args: object, **_kwargs: object) -> list[object]:
+    async def all(self, *_args: object, **_kwargs: object) -> list[Any]:
         return self._all_results.pop(0) if self._all_results else []
 
     async def _execute_ddl(self, ddl: object) -> None:
         self.ddls.append(ddl)
 
-    def pipeline(self, *_args: object, **_kwargs: object) -> _FakePipeline:
+    def pipeline(self, *_args: object, **_kwargs: object) -> Any:
         return _FakePipeline()
 
-    def transaction(self, *_args: object, **_kwargs: object) -> _FakeTx:
+    def transaction(self, *_args: object, **_kwargs: object) -> Any:
         return _FakeTx()
 
     async def execute(self, *_args: object, **_kwargs: object) -> int:
@@ -594,8 +594,10 @@ async def test_exec_batch_and_ledger_error_branches() -> None:
     )
     assert rec_id == 5
 
-    # MigrationApp.adopted delegates to ledger adopted_history.
-    assert await pgdm.MigrationApp(schema="public").adopted(miss_pool) == []
+    # MigrationApp.adopted delegates to ledger adopted_history; single Table accepted for tables=.
+    app_single = pgdm.MigrationApp(tables=Region, schema="core")
+    assert Region in app_single.tables
+    assert await pgdm.MigrationApp(schema="public").adopted(cast(Any, miss_pool)) == []
 
 
 async def test_exec_partition_index_runner_and_tx_retry_branches() -> None:
@@ -741,7 +743,12 @@ async def test_exec_partition_index_runner_and_tx_retry_branches() -> None:
     rec_done = _rec(9, "20260105_eeeeee", status=2, after_hash=empty_hash)
     rec_fail = _rec(8, "20260104_dddddd", status=3, before_hash="hash_prev")
     rec_prev = _rec(7, "20260103_cccccc", status=2, after_hash="hash_prev")
-    q_pipes = [[[], [], []], [rec_prev, rec_fail], [None, rec_done, None], [rec_done, None]]
+    q_pipes: list[list[object]] = [
+        [[], [], []],
+        [rec_prev, rec_fail],
+        [None, rec_done, None],
+        [rec_done, None],
+    ]
 
     class _SyncEmptyPool(_FakePool):
         def pipeline(self) -> _FakePipeline:

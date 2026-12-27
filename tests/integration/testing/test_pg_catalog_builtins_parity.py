@@ -220,13 +220,13 @@ async def _fetch_pg_catalog_proc_snapshot(
 
     by_name: dict[str, list[tuple[int, str, str, bool, bool, int, str, str]]] = {}
     for row in h_procs.all():
-        oid_val = int(row[0])  # ty: ignore[invalid-argument-type]
+        oid_val = int(row[0])
         proname = str(row[1])
         prokind = str(row[2])
         provolatile = str(row[3])
         proisstrict = bool(row[4])
         proretset = bool(row[5])
-        pronargs = int(row[6])  # ty: ignore[invalid-argument-type]
+        pronargs = int(row[6])
         ret_typname = str(row[7])
         identity_args = str(row[8] or "")
         by_name.setdefault(proname, []).append(

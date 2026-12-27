@@ -152,9 +152,9 @@ def test_proj_infer_and_setop_cte_edge_cases() -> None:
         so.offset(-1)
 
     with pytest.raises(TypeError, match="cte"):
-        pgd.cte("bad", "not_a_query")
+        pgd.cte("bad", "not_a_query")  # ty: ignore[no-matching-overload]
     with pytest.raises(TypeError, match="ReadQuery"):
-        pgd.recursive_cte("r_bad", s1, lambda _ref: "not_a_query")
+        pgd.recursive_cte("r_bad", s1, lambda _ref: "not_a_query")  # ty: ignore[invalid-argument-type]
     with pytest.raises(pgd.QueryBuildError, match="at least one CTE"):
         pgd.with_(query=s1)
 
@@ -164,6 +164,8 @@ def test_select_joins_ops_helpers_and_include_edge_cases() -> None:
 
     # _SelectJoinsMixin abstract stubs
     mixin = sj_mod._SelectJoinsMixin()
+    with pytest.raises(NotImplementedError):
+        _ = mixin.source
     with pytest.raises(NotImplementedError):
         mixin._existing_aliases()
     with pytest.raises(NotImplementedError):
@@ -185,9 +187,9 @@ def test_select_joins_ops_helpers_and_include_edge_cases() -> None:
     with pytest.raises(pgd.QueryBuildError, match="select_expr"):
         pgd.select_expr()
     with pytest.raises(TypeError, match=r"setting\.current"):
-        pgd.select_expr(pgd.setting("app.tenant", str))
+        pgd.select_expr(pgd.setting("app.tenant", str))  # ty: ignore[no-matching-overload]
     with pytest.raises(TypeError, match="typed Expr/Col"):
-        pgd.select_expr(123)
+        pgd.select_expr(123)  # ty: ignore[no-matching-overload]
 
     # _select_joins.py: right_join, full_join, cross_join, join_cte/join_lateral/knn_join guards
     q_right = pgd.select(Dormitory).right_join(Room)
@@ -203,14 +205,14 @@ def test_select_joins_ops_helpers_and_include_edge_cases() -> None:
 
     lat = pgd.lateral(pgd.select(Room).columns(Room.room_id), alias="lr")
     with pytest.raises(TypeError, match="LateralJoinKind"):
-        pgd.select(Dormitory).join_lateral(lat, kind="LEFT")
+        pgd.select(Dormitory).join_lateral(lat, kind="LEFT")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="LateralSource"):
-        pgd.select(Dormitory).join_lateral("not_lat")
+        pgd.select(Dormitory).join_lateral("not_lat")  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError, match="table-less Select"):
         pgd.select_expr(pgd.lit(1)).knn_join(Rate, on_at=(pgd.lit(1), Rate.rate_id))
     with pytest.raises(TypeError, match="schema Tables"):
-        pgd.select(Dormitory).knn_join("bad", on_at=(Dormitory.dormitory_id, Rate.rate_id))
+        pgd.select(Dormitory).knn_join("bad", on_at=(Dormitory.dormitory_id, Rate.rate_id))  # ty: ignore[invalid-argument-type]
     with pytest.raises(pgd.QueryBuildError, match="LEFT or INNER"):
         pgd.select(Dormitory).knn_join(
             Rate, on_at=(Dormitory.dormitory_id, Rate.rate_id), kind=LateralJoinKind.CROSS
@@ -227,9 +229,9 @@ def test_select_joins_ops_helpers_and_include_edge_cases() -> None:
 
     # _select_ops.py edge cases
     with pytest.raises(TypeError, match="JoinKind"):
-        pgd.select(Dormitory).join(Room, kind="INNER")
+        pgd.select(Dormitory).join(Room, kind="INNER")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="concrete Table"):
-        pgd.select(Dormitory).join("not_a_table")
+        pgd.select(Dormitory).join("not_a_table")  # ty: ignore[invalid-argument-type]
     u = pgd.unnest(x=[1])
     assert pgd.select(Dormitory).cross_join(u).joins[0].kind is JoinKind.CROSS
     with pytest.raises(pgd.QueryBuildError, match="CROSS JOIN"):
@@ -253,17 +255,17 @@ def test_select_joins_ops_helpers_and_include_edge_cases() -> None:
     assert sq._pg_type is None
 
     with pytest.raises(TypeError, match="not_exists"):
-        pgd.not_exists("bad")
+        pgd.not_exists("bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="not_in_subquery"):
-        pgd.not_in_subquery(Guest.guest_id, "bad")
+        pgd.not_in_subquery(Guest.guest_id, "bad")  # ty: ignore[invalid-argument-type]
 
     # multi_arg_select_error branches: multiple owners & unbound cols (owner is None)
     with pytest.raises(pgd.QueryBuildError, match="single FROM source"):
-        pgd.select(Guest.guest_id, Booking.booking_id)
-    uc1 = ColBase(name="a", resolved=resolve_pg_type(int), owner=None, spec=pgd.col())
-    uc2 = ColBase(name="b", resolved=resolve_pg_type(int), owner=None, spec=pgd.col())
+        pgd.select(Guest.guest_id, Booking.booking_id)  # ty: ignore[invalid-argument-type]
+    uc1 = ColBase(name="a", resolved=resolve_pg_type(int), owner=None, spec=pgd.col())  # ty: ignore[invalid-argument-type]
+    uc2 = ColBase(name="b", resolved=resolve_pg_type(int), owner=None, spec=pgd.col())  # ty: ignore[invalid-argument-type]
     with pytest.raises(pgd.QueryBuildError, match="single FROM source"):
-        pgd.select(uc1, uc2)
+        pgd.select(uc1, uc2)  # ty: ignore[invalid-argument-type]
 
     # _select_helpers.py edge cases
     sh_mod = importlib.import_module("pgdorm.query._ast._select_helpers")
@@ -278,22 +280,22 @@ def test_select_joins_ops_helpers_and_include_edge_cases() -> None:
         pgd.select(Dormitory).asof_join(
             Rate,
             on_at=(Dormitory.dormitory_id, Rate.rate_id),
-            by=123,
+            by=123,  # ty: ignore[invalid-argument-type]
         )
     with pytest.raises(TypeError, match="2-tuple"):
         pgd.select(Dormitory).asof_join(
             Rate,
             on_at=(Dormitory.dormitory_id, Rate.rate_id),
-            by=[(Dormitory.dormitory_id,)],
+            by=[(Dormitory.dormitory_id,)],  # ty: ignore[invalid-argument-type]
         )
     with pytest.raises(TypeError, match="join_cte"):
-        pgd.select(Guest).join_cte(c, on=123)
+        pgd.select(Guest).join_cte(c, on=123)  # ty: ignore[invalid-argument-type]
 
     # _select_include.py: fallback when parent table 0 has no FK to through, and bad order_by
     q_inc = pgd.select(Dormitory).join(Room).include(Booking, through=RoomAssignment)
     assert len(q_inc.includes) == 1
     with pytest.raises(pgd.QueryBuildError, match="include\\(order_by="):
-        pgd.select(Dormitory).include(Room, order_by=123)
+        pgd.select(Dormitory).include(Room, order_by=123)  # ty: ignore[invalid-argument-type]
 
 
 def test_joins_into_bindings_and_resolver_edge_cases() -> None:
@@ -305,7 +307,7 @@ def test_joins_into_bindings_and_resolver_edge_cases() -> None:
     # _joins.py: non-concrete source in existing, mismatched via aliases, self-FK unaliased via,
     # and via not matching existing FK
     c = pgd.cte("c_dorm", pgd.select(Dormitory).columns(Dormitory.dormitory_id))
-    pair = joins_mod.resolve_fk_join([("c_dorm", c), ("dormitory", Dormitory)], Room)
+    pair = joins_mod.resolve_fk_join([("c_dorm", c), ("dormitory", Dormitory)], Room)  # ty: ignore[invalid-argument-type]
     assert pair.left_alias == "dormitory"
 
     r1 = Room.alias("r1")
@@ -324,7 +326,7 @@ def test_joins_into_bindings_and_resolver_edge_cases() -> None:
     with pytest.raises(pgd.JoinLintError, match="No foreign key matching via="):
         joins_mod.resolve_fk_join([("booking", Booking)], Guest, via=Booking.reference_code)
     with pytest.raises(TypeError, match="non-empty sequence of Col"):
-        joins_mod.resolve_fk_join([("booking", Booking)], Guest, via=[123])
+        joins_mod.resolve_fk_join([("booking", Booking)], Guest, via=[123])  # ty: ignore[invalid-argument-type]
 
     # track_uncoalesced_cols skips non-concrete root and join targets (CTE)
     q_cte_join = (
@@ -431,7 +433,7 @@ def test_joins_into_bindings_and_resolver_edge_cases() -> None:
 
     bare_binding = ib_mod.SourceBinding(
         alias="b",
-        source=_BareSource(),
+        source=_BareSource(),  # ty: ignore[invalid-argument-type]
         table_cls=Room,
         nullable_via_outer=False,
     )

@@ -43,6 +43,7 @@ async def test_extension_installed_covers_true_and_false_branches(pg_db: TestDB)
 @pytest.mark.pool_mode("direct")
 async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> None:
     # Create permanent tables with defaults and a policy so pg_attrdef/pg_policy have non-temp rows.
+    assert pg_db.schema is not None
     await pg_db.create_all(Region, Dormitory, RoomCategoryType, Room)
     await pgdm.apply_ddl(
         pg_db,
@@ -75,7 +76,7 @@ async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> 
             schema="pg_temp",
             table="stage_guest_feed",
             name="idx_stage_guest_feed_neighbor",
-            columns=["email"],
+            columns=("email",),
         )
         async with single_pool.transaction() as tx:
             for ddl in CompiledDdl.create_table_from_ir(neighbor_spec):
@@ -150,6 +151,7 @@ async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> 
 
 
 async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> None:
+    assert pg_db.schema is not None
     await pgm_exec.ensure_pgdorm_schema(pg_db)
     await pgdm.sync_schema(pg_db, (Region, SpeciesType), title="cov_seed")
     seed_latest = await pgm_exec.latest_applied(pg_db, target_schema=pg_db.schema)
@@ -309,6 +311,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
 async def test_audit_boundary_and_external_fk_dropped_column_coverage(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
+    assert pg_db.schema is not None
     other_schema = f"{pg_db.schema}_ext"
     await pg_db.create_schema(other_schema, if_not_exists=True)
     try:
@@ -477,6 +480,7 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
 
 async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
     """Close remaining reachable SQL AST branches in catalog, ledger, backfill, and partitions."""
+    assert pg_db.schema is not None
     await pgdm.ensure_pgdorm_schema(pg_db)
     sfx = pg_db.schema[-8:]
     r_parent, r_member = f"cov_p_{sfx}", f"cov_m_{sfx}"
@@ -589,7 +593,7 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
                         schema=pg_db.schema,
                         table="cov_part_log",
                         name="ix_cov_part_id",
-                        columns=["id"],
+                        columns=("id",),
                         only=True,
                     )
                 ),

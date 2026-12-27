@@ -50,7 +50,7 @@ def test_prepare_tx_settings_role_validation_and_ordering() -> None:
     ]
 
     with pytest.raises(TypeError, match=r"role must be a pg\.Role instance.*pg\.Role\(\.\.\.\)"):
-        prepare(None, role="app_user")  # ty: ignore[invalid-argument-type]
+        prepare(None, role="app_user")
 
     with pytest.raises(ValueError, match="Cannot pass 'role' in local_settings"):
         prepare({"role": "other_role"})

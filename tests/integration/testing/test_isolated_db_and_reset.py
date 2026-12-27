@@ -340,11 +340,13 @@ async def test_restricted_role_schema_fallback_and_create_db_error(
         async with TemplateDatabase(nocreatedb_dsn, tables=(Region,)) as tpl:
             assert tpl.name is None
             async with tpl.clone() as db:
+                assert db.schema is not None
                 assert db.schema.startswith("t_")
                 await db.insert(Region(code="EU", name="Europe"))
                 assert len(await db.all(pgd.select(Region).where(Region.code == "EU"))) == 1
 
         async with isolated_db(nocreatedb_dsn, tables=(Region,)) as db:
+            assert db.schema is not None
             assert db.schema.startswith("t_")
             await db.insert(Region(code="AF", name="Africa"))
             assert len(await db.all(pgd.select(Region).where(Region.code == "AF"))) == 1

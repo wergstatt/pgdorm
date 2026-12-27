@@ -160,6 +160,7 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
     """Verify explicit `schema=`, partitioned `AddUnique`, and out-of-band PK drift detection."""
 
     # Explicit schema="core" is honored when compiling CreateTable.
+    assert pg_db.schema is not None
     plan_core = await pgdm.plan_migration(pg_db, (Region, Dormitory), schema=pg_db.schema)
     assert any(s.sql and "core.dormitory" in s.sql for s in plan_core.steps)
 

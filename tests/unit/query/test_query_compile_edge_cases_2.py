@@ -265,9 +265,9 @@ def test_prepare_compiled_and_compile_wrappers() -> None:
 
     # prepare() error branches
     with pytest.raises(TypeError, match="callable must return a query"):
-        pgd.prepare(lambda _x: "not a query")  # ty: ignore[invalid-argument-type]
+        pgd.prepare(lambda _x: "not a query")  # ty: ignore[no-matching-overload]
     with pytest.raises(TypeError, match="expects a query or callable"):
-        pgd.prepare(123)  # ty: ignore[invalid-argument-type]
+        pgd.prepare(123)  # ty: ignore[no-matching-overload]
 
     # CompiledQuery.wrap_server_json edge cases
     cq_dml = pgd.compile(
@@ -304,8 +304,8 @@ def test_prepare_compiled_and_compile_wrappers() -> None:
         with pytest.raises(RuntimeError, match="Server JSON compiler hook is not registered"):
             cq_tag.wrap_server_json(False)
         _compiled_mod.register_coverage_hooks(
-            lambda q, s: ("inspected", q.sql, s),
-            lambda q, s: (q, ("attached", s)),
+            lambda q, s: ("inspected", q.sql, s),  # ty: ignore[invalid-argument-type]
+            lambda q, s: (q, ("attached", s)),  # ty: ignore[invalid-argument-type]
         )
         assert cq_tag.inspect_coverage("sp") == ("inspected", "SELECT 1", "sp")
         assert cq_tag.attach_coverage_probe("sp") == (cq_tag, ("attached", "sp"))
@@ -550,7 +550,7 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
         == "set_returning_expr:ts_debug"
     )
     unsafe_ord = pgd.func("my_volatile_fn", Guest.guest_id).asc()
-    win_ord = ast_m.WindowNode(expr=c_id, order_by=(unsafe_ord, "not_spec"))
+    win_ord = ast_m.WindowNode(expr=c_id, order_by=(unsafe_ord, "not_spec"))  # ty: ignore[invalid-argument-type]
     assert safety_m._check_expr(win_ord, frozenset(), set()) == "volatile_function:my_volatile_fn"
     fn_ord = ast_m.FuncNode(name="array_agg", args=(c_id,), order_by=(unsafe_ord,))
     assert safety_m._check_expr(fn_ord, frozenset(), set()) == "volatile_function:my_volatile_fn"
@@ -600,3 +600,15 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
     r_alias = Region.alias("ra")
     c_aliased = pgd.cte("c_ra", pgd.select(r_alias).columns(r_alias.code))
     assert "cte:c_ra" in dict(cov_meta_m.extract_not_null_cols(pgd.select(c_aliased)))
+
+    # _compile_select_inc: unsupported include outer source raises TypeError
+    inc_m = importlib.import_module("pgdorm.query._compile._compile_select_inc")
+    with pytest.raises(TypeError, match="Unsupported include outer source"):
+        inc_m._resolve_source_col(object(), "id")
+
+    # _expr_ops: UntypedParamRef arithmetic RHS preserves LHS pg_type
+    expr_ops_m = importlib.import_module("pgdorm.model._expr._expr_ops")
+    from pgdorm.typing import UntypedParamRef
+
+    _, rty, _ = expr_ops_m.coerce_arith_rhs("int4", UntypedParamRef(name="delta"))
+    assert rty == "int4"

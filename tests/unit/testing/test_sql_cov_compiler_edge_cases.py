@@ -2,6 +2,7 @@
 
 import importlib
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -33,20 +34,25 @@ from pgdorm.model import (
 )
 from tests.test_support.dorm import Booking, Dormitory, Guest, Region, Room
 
-_ast_mod = importlib.import_module("pgdorm.query._ast")
-_dml_mod = importlib.import_module("pgdorm.query._compile._coverage_dml")
-_expr_mod = importlib.import_module("pgdorm.query._compile._coverage_expr")
-_walk_mod = importlib.import_module("pgdorm.query._compile._coverage_expr")
-_ext_mod = importlib.import_module("pgdorm.query._compile._coverage_extract")
-_join_mod = importlib.import_module("pgdorm.query._compile._coverage_joins")
-_null_mod = importlib.import_module("pgdorm.query._compile._coverage_nullability")
-_safe_mod = importlib.import_module("pgdorm.query._compile._coverage_safety")
-_st_mod = importlib.import_module("pgdorm.query._compile._coverage_select")
-_setop_mod = importlib.import_module("pgdorm.query._compile._coverage_setop_cte")
-_subq_mod = importlib.import_module("pgdorm.query._compile._coverage_subquery")
-_types_mod = importlib.import_module("pgdorm.query._compile._coverage_types")
-_writer_mod = importlib.import_module("pgdorm.query._compile._writer")
-_internal_mod = importlib.import_module("pgdorm.query._internal")
+
+def _mod(name: str) -> Any:
+    return importlib.import_module(name)
+
+
+_ast_mod = _mod("pgdorm.query._ast")
+_dml_mod = _mod("pgdorm.query._compile._coverage_dml")
+_expr_mod = _mod("pgdorm.query._compile._coverage_expr")
+_walk_mod = _mod("pgdorm.query._compile._coverage_expr")
+_ext_mod = _mod("pgdorm.query._compile._coverage_extract")
+_join_mod = _mod("pgdorm.query._compile._coverage_joins")
+_null_mod = _mod("pgdorm.query._compile._coverage_nullability")
+_safe_mod = _mod("pgdorm.query._compile._coverage_safety")
+_st_mod = _mod("pgdorm.query._compile._coverage_select")
+_setop_mod = _mod("pgdorm.query._compile._coverage_setop_cte")
+_subq_mod = _mod("pgdorm.query._compile._coverage_subquery")
+_types_mod = _mod("pgdorm.query._compile._coverage_types")
+_writer_mod = _mod("pgdorm.query._compile._writer")
+_internal_mod = _mod("pgdorm.query._internal")
 
 CteRef = _ast_mod.CteRef
 FuncSource = _ast_mod.FuncSource
@@ -101,7 +107,7 @@ SqlWriter = _writer_mod.SqlWriter
 compile_statement = _internal_mod.compile_statement
 
 
-def prepare_coverage_probe(stmt: object, spec: object = None) -> object:
+def prepare_coverage_probe(stmt: object, spec: object = None) -> Any:
     try:
         compiled = compile_statement(stmt)
     except ValueError, TypeError, pgd.QueryBuildError:
@@ -133,13 +139,8 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
     )
     assert _has_nulls_not_distinct(fake_nnd_uq, ("code",)) is True
     assert _has_nulls_not_distinct(fake_nnd_uq, ("missing_col",)) is False
-    fake_nnd_ix = SimpleNamespace(
-        __pg_meta__=TableInfo(
-            resolved_indexes=(
-                SimpleNamespace(unique=True, columns=("tag",), nulls_not_distinct=True),  # ty: ignore[invalid-argument-type]
-            ),
-        ),
-    )
+    ix_ns = SimpleNamespace(unique=True, columns=("tag",), nulls_not_distinct=True)
+    fake_nnd_ix = SimpleNamespace(__pg_meta__=TableInfo(resolved_indexes=(ix_ns,)))  # ty: ignore[invalid-argument-type]
     assert _has_nulls_not_distinct(fake_nnd_ix, ("tag",)) is True
     assert len(_target_conflict_cols(Guest, ())) >= 2
 
@@ -280,7 +281,7 @@ def test_expr_walk_and_any_param_edge_cases() -> None:
     assert prepare_coverage_probe(q_any_scalar).branches
 
     # Direct InAnyNode with ParamNode(pg_type=None)
-    p_none = ParamNode(name="p", pg_type=None)
+    p_none = ParamNode(name="p", pg_type=None)  # ty: ignore[invalid-argument-type]
     q_any_none = pgd.select(Guest).where(
         Expr(InAnyNode(left=Guest.email.node, right=p_none, negated=False))
     )
@@ -652,7 +653,7 @@ def test_remaining_compiler_branch_edge_cases() -> None:
     extract_predicate_branches(
         InAnyNode(
             left=ColNode(table="g", name="email"),
-            right=ParamNode(name="p", pg_type=None),
+            right=ParamNode(name="p", pg_type=None),  # ty: ignore[invalid-argument-type]
             negated=False,
         ),
         env=env_plain,
@@ -726,23 +727,18 @@ def test_remaining_compiler_branch_edge_cases() -> None:
     assert is_non_null_expr(lk, ctx) is True
     assert is_non_null_expr(SubqueryNode(payload=pgd.select(Region)), ctx) is False
     assert is_non_null_expr(object(), ctx) is False
+    lat_in = LateralJoinSpec(
+        kind=LateralJoinKind.INNER, source=LateralSource(query=pgd.select(Region), alias_name="l1")
+    )
     q_inner_joins = Select(
         source=Dormitory,
-        laterals=(
-            LateralJoinSpec(
-                kind=LateralJoinKind.INNER,
-                source=LateralSource(query=pgd.select(Region), alias_name="l1"),
-            ),
-        ),
+        laterals=(lat_in,),
         asof_joins=(SimpleNamespace(kind=LateralJoinKind.INNER, target=Room),),
         knn_joins=(SimpleNamespace(kind=LateralJoinKind.INNER, target=Room),),
     )
     assert compute_join_nullified_tables(q_inner_joins) == frozenset()
     empty_gs = SimpleNamespace(kind=GroupByKind.GROUPING_SETS, sets=())
-    assert (
-        compute_grouping_nullified_cols(Select(source=Dormitory, group_by_items=(empty_gs,)))
-        == frozenset()
-    )
+    assert not compute_grouping_nullified_cols(Select(source=Dormitory, group_by_items=(empty_gs,)))
     assert _infer_query_not_null_cols(object(), ctx, None) == frozenset()
     assert _infer_query_not_null_cols(Select(source=None), ctx, None) == frozenset()
 
@@ -751,8 +747,10 @@ def test_remaining_compiler_branch_edge_cases() -> None:
     niladic = Expr(FuncNode(name="current_date", args=(), niladic=True))
     assert check_probe_safety(pgd.select(Guest).where(niladic == Guest.created_at)) is None
     assert check_probe_safety(pgd.select(Guest).where(Guest.email.like("%a%"))) is None
-    srf_q = pgd.select(Guest).where(pgd.func.ts_debug(Guest.email) > 0)
-    assert check_probe_safety(srf_q) == "set_returning_expr:ts_debug"
+    assert (
+        check_probe_safety(pgd.select(Guest).where(pgd.func.ts_debug(Guest.email) > 0))
+        == "set_returning_expr:ts_debug"
+    )
     assert check_probe_safety(pgd.select(Guest).group_by(pgd.func.random())) is not None
     m_vol = (
         pgd.merge(Guest)
@@ -764,10 +762,8 @@ def test_remaining_compiler_branch_edge_cases() -> None:
     bad_wcte = pgd.cte("bw", pgd.select(Region).columns(Region.code).where(pgd.func.random() > 0))
     del_u = pgd.delete(Region).using(bad_wcte).where(Region.code == bad_wcte.col("code"))
     assert check_probe_safety(del_u) is not None
-    assert (
-        check_probe_safety(pgd.with_(bad_wcte, query=pgd.delete(Region).where(Region.code == "X")))
-        is not None
-    )
+    w_del = pgd.with_(bad_wcte, query=pgd.delete(Region).where(Region.code == "X"))
+    assert check_probe_safety(w_del) is not None
     _emit_query_probes(None, st, SqlWriter(), NullContext(), [], _render_subquery_cb)
 
     # 8. _coverage_subquery: sourceless Select, unqualified ColNode, SetOp subq payloads
@@ -788,12 +784,13 @@ def test_remaining_compiler_branch_edge_cases() -> None:
             Expr(SubqueryNode(payload=s_setop)) == "EU",
         ),
     )
+    w_sub = SqlWriter(subquery_renderer=_render_subquery_cb)
     emit_correlated_select_probe(
         sub_with_nested_setop,
         outer_from="core.dormitory",
         outer_guard=None,
         state=st,
-        writer=SqlWriter(subquery_renderer=_render_subquery_cb),
+        writer=w_sub,
         ctx=NullContext(),
         parts=[],
         from_builder=lambda _s, _w: "ops.room",

@@ -77,7 +77,7 @@ def test_partition_bounds_builders_escaping_and_validation() -> None:
     with pytest.raises(ValueError, match="only valid in LIST"):
         PartitionBounds.range(None, 10).to_sql()
     with pytest.raises(TypeError, match="Unsupported partition bound literal"):
-        PartitionBounds.list(object()).to_sql()  # ty: ignore[invalid-argument-type]
+        PartitionBounds.list(object()).to_sql()
 
 
 def test_partition_ddl_compilation_create_attach_detach() -> None:

@@ -3,6 +3,7 @@
 import importlib
 from datetime import UTC, date, datetime, time, timedelta
 from enum import Enum
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -54,7 +55,7 @@ from tests.test_support.dorm import (
 pytestmark = pytest.mark.unit
 
 
-def _mod(name: str) -> object:
+def _mod(name: str) -> Any:
     return importlib.import_module(f"pgdorm.model.{name}")
 
 
@@ -311,9 +312,9 @@ def test_geom_pg_values_markers_defaults_idents_and_types_edge_cases() -> None:
     p = Point(1, 2)
     b = Box.from_bounds(0, 0, 2, 2)
     with pytest.raises(AttributeError):
-        p.x = 3  # ty: ignore[invalid-assignment]
+        p.x = 3
     with pytest.raises(AttributeError):
-        b.high = p  # ty: ignore[invalid-assignment]
+        b.high = p
     assert (p == "nope") is False
     assert (b == "nope") is False
     assert hash(p) == hash(Point(1.0, 2.0))
@@ -329,7 +330,7 @@ def test_geom_pg_values_markers_defaults_idents_and_types_edge_cases() -> None:
     r = Range(1, 5)
     r_empty: Range[int] = Range(empty=True)
     with pytest.raises(AttributeError):
-        r.lower = 2  # ty: ignore[invalid-assignment]
+        r.lower = 2
     assert (r == "nope") is False
     assert repr(r_empty) == "Range(empty=True)"
     assert "Range(lower=1" in repr(r)
@@ -472,7 +473,7 @@ def test_fields_rules_and_schema_edge_cases() -> None:
     with pytest.raises(TypeError):
         pgd.discriminator(Species, auto_index="yes")  # ty: ignore[invalid-argument-type]
     with pytest.raises(SchemaLintError):
-        pgd.discriminator(Guest)  # ty: ignore[invalid-argument-type]
+        pgd.discriminator(Guest)
 
     # _rules/_constraints, _partitions, _ext, _fk_lint, _policy_resolve, _rbac
     with pytest.raises(SchemaLintError):
@@ -490,11 +491,11 @@ def test_fields_rules_and_schema_edge_cases() -> None:
     with pytest.raises(TypeError):
         Exclude((Guest.email, "="), using="gist")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
-        TemporalUnique("bad", range=Booking.stay)  # ty: ignore[invalid-argument-type]
+        TemporalUnique("bad", range=Booking.stay)  # ty: ignore[invalid-argument-type, unknown-argument]
     with pytest.raises(TypeError):
-        ForeignKey(("bad",), (Guest.guest_id,))  # ty: ignore[invalid-argument-type]
+        ForeignKey(("bad",), (Guest.guest_id,))  # ty: ignore[invalid-argument-type, missing-argument]
     with pytest.raises(TypeError):
-        ForeignKey((Booking.primary_guest_id,), ("bad",))  # ty: ignore[invalid-argument-type]
+        ForeignKey((Booking.primary_guest_id,), ("bad",))  # ty: ignore[invalid-argument-type, missing-argument]
     with pytest.raises(SchemaLintError):
         PartitionBy(strategy=pgd.enums.PartitionStrategy.RANGE, columns=())
     with pytest.raises(ValueError, match="empty"):
@@ -523,7 +524,7 @@ def test_fields_rules_and_schema_edge_cases() -> None:
     assert (role == "nope") is False
     with pytest.raises(SchemaLintError):
         pgd.Grant.table(
-            type("_NoSchema", (), {"__pg_schema__": None, "__pg_table__": "x"}),  # ty: ignore[invalid-argument-type]
+            type("_NoSchema", (), {"__pg_schema__": None, "__pg_table__": "x"}),
             privileges=(pgd.enums.Privilege.SELECT,),
         )
     rbac_m = _mod("_rules._rbac")

@@ -23,6 +23,7 @@ async def test_cli_rebase_and_squash_online_live(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    assert pg_db.schema is not None
     migs_dir = tmp_path / "migs"
     common = [
         "--app",

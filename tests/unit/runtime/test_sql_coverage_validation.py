@@ -12,6 +12,7 @@ from pgdorm.runtime import (
     SqlQueryCoverage,
 )
 from pgdorm.testing import assert_sql_cov, sql_coverage
+from pgdorm.typing import JsonValue
 from tests.test_support.dorm import Guest, Region
 from tests.unit.runtime._sql_cov_helpers import make_branch
 
@@ -304,7 +305,7 @@ def test_unprobeable_reason_and_payload_blank_validation() -> None:
             )
 
     # Blank or whitespace-only unprobeable_ack_reason / unprobeable_reason rejected in JSON payload.
-    base_entry: dict[str, object] = {
+    base_entry: dict[str, JsonValue] = {
         "shape_hash": "deadbeef00000001",
         "sql": "SELECT random()",
         "op_tag": None,

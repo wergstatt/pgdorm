@@ -26,6 +26,7 @@ async def test_cli_end_to_end(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    assert pg_db.schema is not None
     cfg = tmp_path / "pyproject.toml"
     cfg.write_text(
         '[tool.pgdorm]\napp = "tests.integration.migrations.schema:CLI_APP"\n',
@@ -155,6 +156,7 @@ async def test_cli_baseline_upgrade_and_config_guards(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Missing app and missing DSN fail cleanly with exit code 1
+    assert pg_db.schema is not None
     empty_cfg = tmp_path / "empty.toml"
     empty_cfg.write_text("", encoding="utf-8")
     monkeypatch.delenv("DATABASE_URL", raising=False)
@@ -304,6 +306,7 @@ async def test_cli_sync_reports_2bp01_error_diagnostics(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    assert pg_db.schema is not None
     schema = pg_db.schema
     load_sql_schema(
         pg_db,
@@ -349,6 +352,7 @@ async def test_cli_upgrade_discovers_migrations_from_dir(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    assert pg_db.schema is not None
     base_args = [
         "--app",
         "tests.integration.migrations.schema:CLI_APP",

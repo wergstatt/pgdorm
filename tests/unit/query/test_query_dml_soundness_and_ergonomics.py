@@ -131,7 +131,7 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     c4 = Guest.email.cast(Annotated[str, pgd.CustomType(pg_type="citext")])
     assert "cast(email AS citext)" in pgd.compile(pgd.select(Guest).columns(c4)).sql
     with pytest.raises(pgd.QueryBuildError, match="do not pass returns="):
-        Guest.peanut_points.cast(Decimal, returns=Decimal)  # ty: ignore[invalid-argument-type]
+        Guest.peanut_points.cast(Decimal, returns=Decimal)  # ty: ignore[no-matching-overload]
     with pytest.raises(pgd.QueryBuildError, match="requires returns="):
         Guest.peanut_points.cast("text")  # ty: ignore[unresolved-reference]
 

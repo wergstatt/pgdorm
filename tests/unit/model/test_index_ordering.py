@@ -659,7 +659,7 @@ def _rerun_resolve_constraints(monkeypatch: pytest.MonkeyPatch, tbl: type[pgd.Ta
     for col in tbl.__pg_columns__.values():
         if col.self_fk is not None:
             monkeypatch.setattr(col, "fk", None)
-    tbl.__pg_resolved_checks__ = []
+    tbl.__pg_resolved_checks__ = ()
     tbl.__pg_partition_by__ = None
     tbl.__pg_external_partition__ = None
     resolve_constraints(tbl, dict(tbl.__pg_columns__), list(tbl.__pg_column_order__))

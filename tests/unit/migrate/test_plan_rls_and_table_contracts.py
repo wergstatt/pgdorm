@@ -569,6 +569,7 @@ def test_explicit_schema_qualifies_target_table(
     op: pgdm.MigrationOp,
     expected_target: str,
 ) -> None:
+    assert hasattr(op, "target_table")
     assert op.target_table == expected_target
 
 

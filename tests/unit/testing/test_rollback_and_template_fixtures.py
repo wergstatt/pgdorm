@@ -276,12 +276,13 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
 
         # CRUD delegations
         sel = pgd.select(Region)
+        sel_id = pgd.select(Region).columns(Region.region_id)
         assert await rb.all(sel) == ["all"]
         assert await rb.one(sel) == "one"
         assert await rb.one_or_none(sel) == "one_or_none"
-        assert await rb.scalar(sel) == 1
-        assert await rb.scalar_or_none(sel) == 2
-        assert await rb.scalars(sel) == [3]
+        assert await rb.scalar(sel_id) == 1
+        assert await rb.scalar_or_none(sel_id) == 2
+        assert await rb.scalars(sel_id) == [3]
         assert await rb.exists(sel) is True
         assert await rb.exists(Region, 1) is True
         assert await rb.get(Region, 1) == "row"

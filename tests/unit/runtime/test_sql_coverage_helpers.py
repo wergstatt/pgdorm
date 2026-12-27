@@ -226,23 +226,23 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
         __pg_meta__=TableInfo(
             schema="public",
             table="fake",
-            resolved_checks=(
-                SimpleNamespace(enforced=False, expr=None, name="ck", expr_sql="x"),  # ty: ignore[invalid-argument-type]
+            resolved_checks=(  # ty: ignore[invalid-argument-type]
+                SimpleNamespace(enforced=False, expr=None, name="ck", expr_sql="x"),
             ),
-            resolved_excludes=(
-                SimpleNamespace(where_expr=None, where_sql=None, name="ex_full"),  # ty: ignore[invalid-argument-type]
+            resolved_excludes=(  # ty: ignore[invalid-argument-type]
+                SimpleNamespace(where_expr=None, where_sql=None, name="ex_full"),
                 SimpleNamespace(
                     where_expr=Guest.peanut_points > 0, where_sql="x > 0", name="ex_part"
-                ),  # ty: ignore[invalid-argument-type]
+                ),
             ),
-            resolved_policies=(
+            resolved_policies=(  # ty: ignore[invalid-argument-type]
                 SimpleNamespace(
                     name="pol_ins",
                     cmd=pgd.enums.PolicyCmd.INSERT,
                     roles=("app",),
                     with_check_expr=Guest.peanut_points > 0,
                     with_check_sql="x > 0",
-                ),  # ty: ignore[invalid-argument-type]
+                ),
             ),
         ),
     )

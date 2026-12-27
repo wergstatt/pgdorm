@@ -250,10 +250,11 @@ async def test_nested_table_oid_drift_and_null_guard_live(pg_db: TestDB) -> None
         ),
     )
     import importlib
+    from typing import Any
 
-    exec_mod = importlib.import_module("pgdorm.runtime._exec")
+    exec_mod: Any = importlib.import_module("pgdorm.runtime._exec")
 
-    async def _exec_hydrated(compiled: object, carrier: type[object]) -> object:
+    async def _exec_hydrated(compiled: Any, carrier: Any) -> object:
         res = await exec_mod.execute_standalone_compiled(pg_db._engine, compiled)
         return exec_mod.hydrate_result(res, carrier)
 

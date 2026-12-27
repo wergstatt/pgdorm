@@ -31,7 +31,7 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
 
     with pytest.raises(TypeError, match="OnCommit"):
 
-        class BadTempBool(pgd.Table, temp=True):  # ty: ignore[invalid-argument-type]
+        class BadTempBool(pgd.Table, temp=True):
             code: pgd.Col[str]
 
     bad_defer: Any = "deferred"

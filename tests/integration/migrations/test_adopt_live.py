@@ -29,6 +29,7 @@ async def test_adopt_alembic_multi_head_render_initial_and_history_live(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    assert pg_db.schema is not None
     schema = pg_db.schema
     await pg_db.create_all(OrderStatusType, Account, Order)
     common = [
@@ -182,6 +183,7 @@ async def test_adopt_alembic_without_versions_dir_and_django_with_custom_vt_sche
     pg_info: PgContainerInfo,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    assert pg_db.schema is not None
     schema = pg_db.schema
     await pg_db.create_all(OrderStatusType, Account, Order)
     common = [
@@ -285,6 +287,7 @@ async def test_render_from_empty_upgrade_and_adopt_baseline_hash_parity_live(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Online `render --from-empty` -> `APP.upgrade` -> `adopt_schema`/`baseline_schema` parity."""
+    assert pg_db.schema is not None
     schema = pg_db.schema
     suffix = uuid4().hex[:8]
     role_name = f"adopt_parity_{suffix}"

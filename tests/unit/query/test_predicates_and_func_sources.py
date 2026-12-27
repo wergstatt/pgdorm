@@ -427,9 +427,9 @@ def test_update_set_guards_and_keyword_insert_values_with_sql_overrides() -> Non
     with pytest.raises(pgd.QueryBuildError, match="requires a row instance or at least one"):
         pgd.insert(Guest).values()
     with pytest.raises(pgd.QueryBuildError, match="requires a source instance"):
-        pgd.insert(Guest).values(by_name=True)
+        pgd.insert(Guest).values(by_name=True)  # ty: ignore[invalid-argument-type]
     with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
-        pgd.insert(Guest).values(exclude=("email",))
+        pgd.insert(Guest).values(exclude=("email",))  # ty: ignore[invalid-argument-type]
     with pytest.raises(pgd.QueryBuildError, match="missing required cols"):
         pgd.insert(Guest).values(email="missing@dorm.test")
     with pytest.raises(pgd.QueryBuildError, match="Unknown override column"):

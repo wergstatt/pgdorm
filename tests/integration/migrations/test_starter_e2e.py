@@ -19,6 +19,7 @@ async def test_starter_project_cli_end_to_end(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Copy `starter/`, render initial migration against live PG, upgrade, verify 0 drift."""
+    assert pg_db.schema is not None
     work = tmp_path / "starter_copy"
     shutil.copytree(STARTER_DIR, work)
     monkeypatch.syspath_prepend(str(work))

@@ -141,7 +141,7 @@ async def test_pool_direct_construction_dual_pool_and_retry_policy_guardrails() 
         TypeError,
         match=r"Use `await pg\.Pool\.connect\(dsn\)` to open a Pool instead of calling Pool\(dsn\)",
     ):
-        pgd.Pool(dsn)  # ty: ignore[invalid-argument-type]
+        pgd.Pool(dsn)
 
     with pytest.raises(
         TypeError,
@@ -150,16 +150,16 @@ async def test_pool_direct_construction_dual_pool_and_retry_policy_guardrails() 
             r"instead of calling ReadPool\(dsn\)"
         ),
     ):
-        ReadPool(dsn)  # ty: ignore[invalid-argument-type]
+        ReadPool(dsn)
 
     with pytest.raises(TypeError, match=r"Pool\(\) cannot be constructed directly from NoneType"):
-        pgd.Pool(None)  # ty: ignore[invalid-argument-type]
+        pgd.Pool(None)
 
     with pytest.raises(TypeError, match=r"ReadPool\(\) cannot be constructed directly from int"):
-        ReadPool(123)  # ty: ignore[invalid-argument-type]
+        ReadPool(123)
 
     with pytest.raises(TypeError, match=r"Use `await pg\.DualPool\.connect\(tx_dsn, direct_dsn\)`"):
-        DualPool(dsn, dsn)  # ty: ignore[invalid-argument-type]
+        DualPool(dsn, dsn)
 
     with pytest.raises(ValueError, match="max_size must be >= 1"):
         await DualPool.connect(dsn, dsn, tx_max_size=0)
@@ -408,7 +408,7 @@ def test_local_settings_normalization_for_typed_settings_and_strings() -> None:
     with pytest.raises(TypeError, match="expects str, got int"):
         normalize({"app.role": 42})
     with pytest.raises(TypeError, match="key must be str or Setting"):
-        normalize({123: "bad"})  # ty: ignore[invalid-argument-type]
+        normalize({123: "bad"})
 
 
 def test_notify_payload_encoding_and_size_limit() -> None:
@@ -426,7 +426,7 @@ def test_notify_payload_encoding_and_size_limit() -> None:
         encode("🐘" * 2001)
 
     with pytest.raises(TypeError, match="str, dataclass instance, or Pydantic model"):
-        encode(12345)  # ty: ignore[invalid-argument-type]
+        encode(12345)
 
     with pytest.raises(TypeError, match="str, dataclass instance, or Pydantic model"):
         encode(_BookingEventDc)
@@ -544,7 +544,7 @@ def test_typed_channel_and_discriminated_union_validation() -> None:
     with pytest.raises(AttributeError, match="immutable"):
         raw_ch.name = "other"  # ty: ignore[invalid-assignment]
     with pytest.raises(AttributeError, match="immutable"):
-        del raw_ch.name  # ty: ignore[invalid-assignment]
+        del raw_ch.name
     assert listen_mod.resolve_notify(raw_ch, "hello") == ("raw_events", "hello")
     with pytest.raises(TypeError, match="expects str payload"):
         listen_mod.resolve_notify(raw_ch, 123)
@@ -656,7 +656,7 @@ async def test_copy_in_temp_drop_rejected_outside_transaction_and_scoped_retry_v
     ext_mod = importlib.import_module("pgdorm.runtime._exec._extensions")
     with pytest.raises(TypeError, match="does not accept a bare list"):
         ext_mod.unpack_schema_targets(
-            ([Guest],),  # ty: ignore[invalid-argument-type]
+            ([Guest],),
             method_name="create_all",
         )
 

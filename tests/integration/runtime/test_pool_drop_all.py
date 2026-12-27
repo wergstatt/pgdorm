@@ -74,6 +74,7 @@ async def test_pool_create_and_drop_all_deduplicates_sti_variants(pg_db: TestDB)
 async def test_drop_all_follows_the_search_path_create_all_used(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
+    assert pg_db.schema is not None
     # A multi-schema search_path leaves no single default schema: both calls stay unqualified.
     pool = await pgd.Pool.connect(pg_db.dsn, max_size=1, search_path=[pg_db.schema, "public"])
     try:

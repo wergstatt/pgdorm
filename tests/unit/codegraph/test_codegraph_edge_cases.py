@@ -5,6 +5,7 @@ import os
 import stat
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -65,8 +66,10 @@ async def test_cli_parse_format_and_mcp_edge_cases(tmp_path: Path) -> None:
         workspace="main",
     )
     assert resp is not None
-    assert resp["error"]["code"] == -32602
-    assert "'arguments' must be an object" in resp["error"]["message"]
+    err = resp["error"]
+    assert isinstance(err, dict)
+    assert err["code"] == -32602
+    assert "'arguments' must be an object" in err["message"]
 
     assert _mcp_exec.opt_int_arg({"limit": 7}, "limit", 10) == 7
 
@@ -257,7 +260,7 @@ async def test_query_helpers_models_spans_and_meta_edge_cases() -> None:
         overlay_paths=frozenset(),
         tombstones=frozenset(),
     )
-    assert await _overlay.search_symbols_in_ws(None, ws, "   ") == []
+    assert await _overlay.search_symbols_in_ws(cast(Any, None), ws, "   ") == []
 
     # _inspect._collect_neighbor_hits skips self-loops where peer is in key_set.
     out_neighbors: list[tuple[str, str, int]] = []
@@ -296,6 +299,8 @@ async def test_query_helpers_models_spans_and_meta_edge_cases() -> None:
     fn_sym = _sym("target_fn", path="app/mod.py")
     span_a = _spans.parse_file_spec("app/mod.py:2-4")
     span_b = _spans.parse_file_spec("app/mod.py:3-5")
+    assert span_a is not None
+    assert span_b is not None
     seed_keys, _ = _impact._select_seeds_for_spans({fn_sym.symbol_key: fn_sym}, [span_a, span_b])
     assert seed_keys == [fn_sym.symbol_key]
     assert _impact._collect_reached_rows(
@@ -308,8 +313,10 @@ async def test_query_helpers_models_spans_and_meta_edge_cases() -> None:
             _spans._parse_single_token(bad)
     syms = [("py:fn", "FUNCTION", 5, 15), ("file:a.py", "FILE", 1, 20)]
     unmatched_del = _spans.parse_file_spec("a.py:~1")
+    assert unmatched_del is not None
     assert _spans.select_span_seeds(syms, unmatched_del) == ["file:a.py"]
     dup_span = _spans.parse_file_spec("a.py:6,7,~8,~9")
+    assert dup_span is not None
     assert _spans.select_span_seeds(syms, dup_span) == ["py:fn"]
 
     # _schema._meta.symbol_meta_to_sparse_dict: empty -> None, populated -> sparse dict.

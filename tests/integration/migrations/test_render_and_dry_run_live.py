@@ -26,6 +26,7 @@ async def test_render_from_empty_online_plan_sql_and_upgrade_dry_run_live(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    assert pg_db.schema is not None
     common = [
         "--app",
         "tests.integration.migrations.schema:CLI_APP",

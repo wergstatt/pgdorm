@@ -253,7 +253,9 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
         assert all(b.outcome != "unknown" for b in cov.branches)
 
     # 3. Uncorrelated scalar subquery in SELECT columns() (including .alias on subquery & carrier).
-    sub_cnt = pgd.select(Room).columns(pgd.func("count", pgd.lit(1))).where(Room.room_id > 2)
+    sub_cnt = (
+        pgd.select(Room).columns(pgd.func("count", pgd.lit(1), returns=int)).where(Room.room_id > 2)
+    )
     scalar_expr = pgd.subquery(sub_cnt).alias("room_cnt")
     carrier_expr = (pgd.subquery(sub_cnt) + 1).alias("room_cnt_plus")
     sel_sub = pgd.select(Dormitory).columns(Dormitory.code, scalar_expr, carrier_expr)

@@ -238,7 +238,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
     class _DcItem:
         x: int
 
-    payload: dict[str, pgt.PgValue] = {
+    payload: dict[str, object] = {
         "d": date(2026, 1, 2),
         "t": time(3, 4, 5),
         "u": UUID("00000000-0000-0000-0000-000000000001"),

@@ -352,7 +352,7 @@ def test_fk_options_defer_mode_defaults_and_negative_guardrails() -> None:
 
     with pytest.raises(TypeError, match=r"temp must be a OnCommit"):
 
-        class BadTempMode(pgd.Table, temp=True):  # ty: ignore[invalid-argument-type]
+        class BadTempMode(pgd.Table, temp=True):
             label: pgd.Col[str]
 
     with pytest.raises(TypeError, match="bool or UniqueNulls"):

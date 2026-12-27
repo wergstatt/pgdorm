@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tools.sql_cov_combine import combine_sql_coverage
@@ -300,7 +301,7 @@ def test_plugin_xdist_fail_closed_on_crashed_malformed_and_partial_ack_workers(
     p_blank = tmp_path / "blank_ack.json"
     p_ack.write_text(r_ack.to_json(), encoding="utf-8")
     p_unack.write_text(r_unack.to_json(), encoding="utf-8")
-    blank_payload = r_ack.to_payload()
+    blank_payload: Any = r_ack.to_payload()
     assert isinstance(blank_payload["queries"], list)
     blank_payload["queries"][0]["unprobeable_ack_reason"] = "   "
     p_blank.write_text(json.dumps(blank_payload), encoding="utf-8")

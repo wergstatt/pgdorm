@@ -165,11 +165,7 @@ async def test_typed_postgres_error_subclasses(dorm_db: TestDB) -> None:
 
     # NotNullViolationError (23502) exposes table + column
     with pytest.raises(pgd.NotNullViolationError) as nn_exc:
-        await dorm_db.execute(
-            pgd.insert(Region).values(
-                Region(code=None, name="x")  # ty: ignore[invalid-argument-type]
-            )
-        )
+        await dorm_db.execute(pgd.insert(Region).values(Region(code=None, name="x")))
     assert_matches(nn_exc.value, sqlstate="23502", table_name="region", column_name="code")
 
 

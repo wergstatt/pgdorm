@@ -603,7 +603,7 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
                     Guest(email="a@h.org", first_name="A", last_name="B"),
                     Guest(
                         guest_id=2,
-                        email=pgd.lit("b@h.org"),  # ty: ignore[invalid-argument-type]
+                        email=pgd.lit("b@h.org"),
                         first_name="B",
                         last_name="C",
                     ),

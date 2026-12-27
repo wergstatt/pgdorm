@@ -316,6 +316,7 @@ async def test_sql_coverage_inactive_fast_path_and_connection_execute(
 ) -> None:
     import importlib
 
+    assert dorm_db.schema is not None
     # 1. Exercise Connection.execute under active sql_coverage() via after_connect.
     dsn = worker_db_dsn(pg_info, dorm_db.schema)
 

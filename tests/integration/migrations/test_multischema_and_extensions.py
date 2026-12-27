@@ -104,6 +104,7 @@ async def test_pg_depend_extension_filtering_excludes_extension_objects(
 async def test_non_public_enum_qualified_no_op_diff(
     pg_info: PgContainerInfo, pg_db: TestDB
 ) -> None:
+    assert pg_db.schema is not None
     schema = pg_db.schema
     load_sql_schema(
         pg_db,
@@ -149,6 +150,7 @@ async def test_non_public_enum_qualified_no_op_diff(
 
 
 async def test_snapshot_hash_verification_and_blue_green_rolling_deploy(pg_db: TestDB) -> None:
+    assert pg_db.schema is not None
     schema = pg_db.schema
     live0 = await pgdm.introspect_schema(pg_db, schema)
     m1 = pgdm.Migration(

@@ -135,7 +135,7 @@ def test_multi_column_join_cte_and_validation() -> None:
     # Error cases
     q_src = pgd.select(DoorEvent)
     with pytest.raises(pgd.QueryBuildError, match="not both"):
-        q_src.join_cte(  # ty: ignore[no-matching-overload]
+        q_src.join_cte(
             counts,
             DoorEvent.badge_code,
             "badge_code",
@@ -148,7 +148,7 @@ def test_multi_column_join_cte_and_validation() -> None:
     with pytest.raises(TypeError, match=r"Select\.join_cte\(on=\.\.\.\)"):
         pgd.select(DoorEvent).join_cte(counts, on=b"bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(pgd.QueryBuildError, match="requires"):
-        pgd.select(DoorEvent).join_cte(counts)  # ty: ignore[no-matching-overload]
+        pgd.select(DoorEvent).join_cte(counts)
     with pytest.raises(pgd.QueryBuildError, match="non-empty and equal"):
         pgd.select(DoorEvent).join_cte(
             counts, (DoorEvent.badge_code,), (counts[DoorEvent.badge_code], "room_id")
@@ -216,7 +216,7 @@ def test_multi_column_join_cte_and_validation() -> None:
             on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
         )
     with pytest.raises(pgd.QueryBuildError, match="not both"):
-        pgd.select(DoorEvent).join_cte(  # ty: ignore[no-matching-overload]
+        pgd.select(DoorEvent).join_cte(
             counts,
             DoorEvent.badge_code,
             counts[DoorEvent.badge_code],

@@ -6,7 +6,7 @@ from enum import IntEnum
 from ipaddress import IPv6Address, IPv6Network
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Self
+from typing import Any, Self, cast
 
 import pytest
 
@@ -25,17 +25,22 @@ from tests.test_support.dorm import (
     Species,
 )
 
-_assert_mod = importlib.import_module("pgdorm.testing._assertions")
-_ctr_mod = importlib.import_module("pgdorm.testing._containers")
-_disc_mod = importlib.import_module("pgdorm.testing._discover")
-_fg_mod = importlib.import_module("pgdorm.testing._factory_graph")
-_fv_mod = importlib.import_module("pgdorm.testing._factory_values")
-_fval_mod = importlib.import_module("pgdorm.testing._factory_values")
-_fix_mod = importlib.import_module("pgdorm.testing._fixtures")
-_mat_mod = importlib.import_module("pgdorm.testing._matchers")
-_rst_mod = importlib.import_module("pgdorm.testing._fixtures")
-_rls_mod = importlib.import_module("pgdorm.testing._rls_cov")
-_root_mod = importlib.import_module("pgdorm.testing._root")
+
+def _mod(name: str) -> Any:
+    return importlib.import_module(name)
+
+
+_assert_mod = _mod("pgdorm.testing._assertions")
+_ctr_mod = _mod("pgdorm.testing._containers")
+_disc_mod = _mod("pgdorm.testing._discover")
+_fg_mod = _mod("pgdorm.testing._factory_graph")
+_fv_mod = _mod("pgdorm.testing._factory_values")
+_fval_mod = _mod("pgdorm.testing._factory_values")
+_fix_mod = _mod("pgdorm.testing._fixtures")
+_mat_mod = _mod("pgdorm.testing._matchers")
+_rst_mod = _mod("pgdorm.testing._fixtures")
+_rls_mod = _mod("pgdorm.testing._rls_cov")
+_root_mod = _mod("pgdorm.testing._root")
 
 _serialize_explain = _assert_mod._serialize_explain
 _serialize_list = _assert_mod._serialize_list
@@ -173,27 +178,27 @@ def test_factory_graph_and_validate_edge_cases() -> None:
             schema="s",
             table="child",
             columns=fake_cols,  # ty: ignore[invalid-argument-type]
-            resolved_uniques=(
-                SimpleNamespace(columns=()),  # ty: ignore[invalid-argument-type]
-                SimpleNamespace(columns=("a_id", "b_id")),  # ty: ignore[invalid-argument-type]
+            resolved_uniques=(  # ty: ignore[invalid-argument-type]
+                SimpleNamespace(columns=()),
+                SimpleNamespace(columns=("a_id", "b_id")),
             ),
-            resolved_fks=(
+            resolved_fks=(  # ty: ignore[invalid-argument-type]
                 SimpleNamespace(
                     columns=("a_id",), ref_schema="s", ref_table="parent_a", ref_columns=("id",)
-                ),  # ty: ignore[invalid-argument-type]
+                ),
                 SimpleNamespace(
                     columns=("a_id",), ref_schema="s", ref_table="parent_a", ref_columns=("id",)
-                ),  # ty: ignore[invalid-argument-type]
+                ),
             ),
-            resolved_temporal=(
+            resolved_temporal=(  # ty: ignore[invalid-argument-type]
                 SimpleNamespace(
                     kind="fk",
                     columns=("b_id",),
                     ref_schema="s",
                     ref_table="parent_b",
                     ref_columns=("id",),
-                ),  # ty: ignore[invalid-argument-type]
-                SimpleNamespace(kind="pk", columns=("a_id",), ref_table=None),  # ty: ignore[invalid-argument-type]
+                ),
+                SimpleNamespace(kind="pk", columns=("a_id",), ref_table=None),
             ),
         ),
     )
@@ -306,10 +311,10 @@ async def test_factory_custom_nested_use_and_sti_fk_override(
     dorm_fac = Factory(Dormitory, factories={CardPayment: parent_fac})
     monkeypatch.setattr(dorm_fac, "_slots", (fak_slot,))
     monkeypatch.setattr(dorm_fac, "_slot_by_alias", {"pay": fak_slot})
-    row1 = await dorm_fac(pool, pay={"card_last4": "9999", "use": []})
+    row1 = await dorm_fac(cast(Any, pool), pay={"card_last4": "9999", "use": []})
     assert row1.region_id == 7
     sti_inst = CardPayment(payment_id=42, booking_id=1, amount=10, card_last4="1234")
-    row2 = await dorm_fac(pool, pay=sti_inst)
+    row2 = await dorm_fac(cast(Any, pool), pay=sti_inst)
     assert row2.region_id == 42
 
 
@@ -324,7 +329,7 @@ async def test_fixtures_reset_and_rls_cov_edge_cases(monkeypatch: pytest.MonkeyP
         async def close(self) -> None:
             closed.append(True)
 
-    tdb = TestDB(_DummyPool(), schema="s1", owns_pool=True)
+    tdb = TestDB(cast(Any, _DummyPool()), schema="s1", owns_pool=True)
     await tdb.close()
     assert closed == [True]
 
@@ -393,12 +398,12 @@ async def test_fixtures_reset_and_rls_cov_edge_cases(monkeypatch: pytest.MonkeyP
         __pg_meta__=TableInfo(
             schema="edge_reset",
             table="self_node",
-            resolved_fks=(
+            resolved_fks=(  # ty: ignore[invalid-argument-type]
                 SimpleNamespace(
                     columns=("parent_self_node_id", "opt_self_node_id"),
                     ref_schema="edge_reset",
                     ref_table="self_node",
-                ),  # ty: ignore[invalid-argument-type]
+                ),
             ),
             columns={
                 "parent_self_node_id": SimpleNamespace(nullable=False),
@@ -525,7 +530,7 @@ async def test_additional_testing_helper_branches(monkeypatch: pytest.MonkeyPatc
         def stats(self) -> object:
             return SimpleNamespace(connections_in_use=0)
 
-    tdb_non_owner = TestDB(_PoolSpy(), owns_pool=False)
+    tdb_non_owner = TestDB(cast(Any, _PoolSpy()), owns_pool=False)
     await tdb_non_owner.close()
 
     cleaned: list[bool] = []
@@ -586,7 +591,10 @@ async def test_additional_testing_helper_branches(monkeypatch: pytest.MonkeyPatc
         with pytest.raises(TypeError, match="getbasetemp is not callable"):
             next(gen)
 
-    # 7. _coerce_matcher wraps plain values
+    # 7. _coerce_matcher wraps plain values & contains() handles unhashable keys safely
     errs: list[str] = []
     _coerce_matcher(42)._check(42, "", errs)
+    assert errs == []
+    matchers_m = _mod("pgdorm.testing._matchers")
+    assert matchers_m._contains_matches({"a": 1}, [1]) is False
     assert errs == []

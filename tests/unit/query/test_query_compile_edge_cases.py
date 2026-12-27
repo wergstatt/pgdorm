@@ -616,7 +616,7 @@ def test_ddl_fk_options_and_table_ir_builder() -> None:
         policies=(
             ResolvedPolicy(
                 name="p1",
-                cmd="SELECT",
+                cmd=pgd.enums.PolicyCmd.SELECT,
                 permissive=True,
                 roles=(),
                 using_sql="TRUE",

@@ -181,10 +181,11 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
                 CardPayment(
                     booking_id=booking_id,
                     amount=Decimal("10.00"),
-                    card_last4=None,  # ty: ignore[invalid-argument-type]
+                    card_last4=None,
                 )
             )
         )
+    assert dorm_db.schema is not None
     pay_snap = pgdm.snapshot_from_tables(*DORM_CORE_TABLES, schema=dorm_db.schema).tables[
         "desk.payment"
     ]

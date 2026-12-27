@@ -31,7 +31,7 @@ def _room(dorm_id: int, number: str, amenities: object) -> Room:
         floor=1,
         room_category_type_id=RoomCategory.POD,
         max_guests=2,
-        amenities=amenities,  # ty: ignore[invalid-argument-type]
+        amenities=amenities,
     )
 
 

@@ -89,7 +89,7 @@ def test_temporal_arithmetic_type_promotion() -> None:
     assert elapsed._pg_type == "interval"
     assert (Dormitory.opened_on - date(2026, 1, 1))._pg_type == "int4"
     assert (Payment.paid_at - datetime(2026, 1, 1, tzinfo=UTC))._pg_type == "interval"
-    assert (pgd.func("coalesce", Dormitory.opened_on, Dormitory.opened_on) + 1)._pg_type is None
+    assert (pgd.func("coalesce", Dormitory.opened_on, Dormitory.opened_on) + 1)._pg_type is None  # ty: ignore[unsupported-operator]
     assert (Dormitory.opened_on + pgd.lit("x"))._pg_type == "date"  # ty: ignore[unsupported-operator]
     assert (Payment.paid_at + pgd.lit("x"))._pg_type == "timestamptz"  # ty: ignore[unsupported-operator]
     later = Payment.paid_at + timedelta(hours=1)
@@ -257,11 +257,11 @@ def test_missing_attr_in_any_dx_hints_and_string_fk_rejection() -> None:
 
     for bad_call in (
         lambda: pgd.fk(
-            "core.region",  # ty: ignore[invalid-argument-type]
+            "core.region",
             on_delete=pgd.enums.OnDelete.RESTRICT,
         ),
         lambda: pgd.partition_key(
-            "core.region",  # ty: ignore[invalid-argument-type]
+            "core.region",
             on_delete=pgd.enums.OnDelete.RESTRICT,
         ),
     ):
@@ -422,7 +422,7 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
     with pytest.raises(TypeError, match=r"boolean pg\.Expr\[bool\] or pg\.Col\[bool\]"):
         coerce_bool_predicate(bad, context="ctx")
     with pytest.raises(TypeError, match=r"typed pg\.Expr\[bool\] or pg\.Col\[bool\]"):
-        coerce_bool_predicate("true", context="ctx")  # ty: ignore[invalid-argument-type]
+        coerce_bool_predicate("true", context="ctx")
 
     with pytest.raises(pgd.SchemaLintError, match=r"OnDelete\.RESTRICT.*OnDelete\.NO_ACTION"):
         TemporalForeignKey(

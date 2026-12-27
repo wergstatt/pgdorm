@@ -83,6 +83,7 @@ async def test_live_over_64_branch_dormitory_case_and_xdist_merge(
     assert SqlCoverageReport.from_json(report.to_json()).queries[0].hit_mask == expected_mask
     assert report.merge(report).queries[0].hit_mask == expected_mask
 
+    assert dorm_db.schema is not None
     # Spawn real `pytest -n 2` where worker A hits arm 0 and worker B hits arms 70 & 75 (ELSE).
     dsn = worker_db_dsn(pg_info, dorm_db.schema)
     pool_mode = pg_info.pool_mode.value
