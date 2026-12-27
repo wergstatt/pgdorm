@@ -83,7 +83,7 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "shares one canonical Dormitory schema (`examples/schema/` via "
         "`tests/test_support/dorm.py`), and dogfoods Structural SQL AST Branch Coverage "
         "(`--pgdorm-sql-cov`, enforced at `100%` by `sql-coverage-combine`) alongside "
-        "100% Python branch coverage and 5-crate cross-FFI Rust LLVM coverage.",
+        "100% Python statement and branch coverage.",
         "",
         "## Running the tests",
         "",
@@ -96,7 +96,7 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "--pgdorm-sql-cov-source=pgdorm` |",
         "| Tutorials & docs (`__wire__/` + `__probes__/` SQL) | "
         "`uv run --no-sync pytest -m docs` |",
-        "| Full pre-push DAG (100% Py, `100%` `sql-coverage-combine`, Rust LLVM) | "
+        "| Full pre-push DAG (100% Python & `100%` `sql-coverage-combine`) | "
         "`uv run --no-sync python tools/verify.py --stage pre-push` |",
         "| Refresh this page | `uv run --no-sync pytest --update-readmes` |",
         "",
@@ -122,11 +122,10 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
             "![Codebase SLOC breakdown](../docs/assets/art/diagrams/codebase_loc.svg)",
             "",
             "*Non-blank, non-comment SLOC across the repository. The inner ring splits "
-            "production code into **Rust** (`crates/*/src/`) and **Python** (`python/pgdorm/` "
-            "plus `python/_pgdorm_pytest/`) alongside Tests, Docs & Examples, and Tools & Bench; "
-            "the outer ring breaks each down further and surfaces **SQL branch coverage** across "
-            "Rust, Python, and the test suite (inline Rust `#[cfg(test)]` blocks are counted "
-            "under Tests). Refresh with `uv run --no-sync python tools/archmap loc-chart`.*",
+            "production code into pure-Python subsystems (`python/pgdorm/` plus "
+            "`python/_pgdorm_pytest/`) alongside Tests, Docs & Examples, and Tools & Bench; "
+            "the outer ring breaks each down further into the 6 core subsystems and 4 test "
+            "tiers. Refresh with `uv run --no-sync python tools/archmap loc-chart`.*",
         ]
     )
 
@@ -151,9 +150,9 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
             "| Tests import only public facades and form a strict tree "
             "(siblings, ancestors, or `tests.test_support`) | "
             "[`test_layers.py`](./architecture/test_layers.py) |",
-            "| Zero mocking, zero raw SQL, frozen/kw-only/slotted dataclasses, FFI arity & "
+            "| Zero mocking, zero raw SQL, frozen/kw-only/slotted dataclasses & "
             "executor/CLI boundaries | [`test_invariants.py`](./architecture/test_invariants.py) |",
-            "| Zero-`Any`/dead-stub `.pyi`, typing-boundary comments & facade `__all__` hygiene | "
+            "| Typing-boundary comments, zero internal `TypedDict` & facade `__all__` hygiene | "
             "[`test_typing_invariants.py`](./architecture/test_typing_invariants.py) |",
             "| Native PEP 649 annotations (no `from __future__ import annotations`) & CI/hook "
             "parity | [`test_ci_parity.py`](./architecture/test_ci_parity.py) |",

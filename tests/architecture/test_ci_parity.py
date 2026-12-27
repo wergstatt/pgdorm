@@ -143,9 +143,10 @@ def test_no_manual_changelog_and_gitlab_releases_url() -> None:
     )
 
 
-def test_ci_uses_locked_uv_sync_and_cargo() -> None:
-    """CI must pass `--locked` (and `--no-build` for `uv sync`) to lockfile commands."""
-    ci_lines = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8").splitlines()
+def test_ci_uses_locked_uv_sync_and_no_rust_toolchain() -> None:
+    """CI passes `--locked --no-build` to `uv sync` and has zero Rust/Maturin/DinD jobs."""
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    ci_lines = ci_text.splitlines()
     for lineno, raw in enumerate(ci_lines, 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -153,10 +154,10 @@ def test_ci_uses_locked_uv_sync_and_cargo() -> None:
         if "uv sync " in line:
             assert "--locked" in line, f".gitlab-ci.yml:{lineno} `uv sync` missing `--locked`"
             assert "--no-build" in line, f".gitlab-ci.yml:{lineno} `uv sync` missing `--no-build`"
-        if "cargo clippy " in line or "cargo llvm-cov " in line:
-            assert "--locked" in line, f".gitlab-ci.yml:{lineno} cargo command missing `--locked`"
-        if "maturin build " in line:
-            assert "--locked" in line, f".gitlab-ci.yml:{lineno} `maturin build` missing `--locked`"
+        assert "maturin " not in line, f".gitlab-ci.yml:{lineno} still references maturin"
+        assert "cargo " not in line, f".gitlab-ci.yml:{lineno} still references cargo"
+        assert "docker:28-dind" not in line, f".gitlab-ci.yml:{lineno} still references DinD"
+    assert "${PGDORM_CI_RUNNER_TAG:-macos-arm64}" in ci_text
 
 
 def _is_ci_linux_wheel(url: str, cp_tag: str) -> bool:
@@ -235,12 +236,12 @@ def test_ci_docs_check_watches_synced_python_and_test_sources() -> None:
 
 
 def test_ci_mr_gate_is_non_blocking_and_separated_from_lint() -> None:
-    """MR `rust-checks` runs in `lint` and `approve-and-run-integration` stays non-blocking."""
+    """MR lint runs automatically in `lint` and `approve-and-run-integration` stays non-blocking."""
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
     gate_body = ci_text.split("\napprove-and-run-integration:\n", 1)[1].split("\n\n", 1)[0]
     assert "allow_failure: true" in gate_body
-    rust_body = ci_text.split("\nrust-checks:\n", 1)[1].split("\n\n", 1)[0]
-    assert "stage: lint" in rust_body
+    lint_body = ci_text.split("\npython-lint:\n", 1)[1].split("\n\n", 1)[0]
+    assert "stage: lint" in lint_body
 
 
 def test_no_docker_cli_subprocess_in_tests_or_tools() -> None:
@@ -268,7 +269,7 @@ def test_pre_push_includes_coverage_combine_and_wheel_smoke(tmp_path: Path) -> N
     combine = tasks["coverage-combine"]
     assert set(combine.deps) == {"pytest-unit", "pytest-docs", "pytest-integration"}
     assert "--fail-under=100" in " ".join(combine.cmd)
-    assert tasks["archmap-fresh"].lock_group == "cargo"
+    assert tasks["archmap-fresh"].lock_group is None
 
 
 def test_coverage_paths_remap_ci_wheel_site_packages() -> None:
@@ -341,19 +342,21 @@ def test_ci_rls_bootstrap_grants_parity() -> None:
         assert f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {role};" in job_body
 
 
-def test_ci_macos_and_windows_wheels_are_mandatory_release_gates() -> None:
-    """macOS arm64 and Windows x86_64 wheel builds block `release-smoke-test` and `publish-pypi`."""
+def test_ci_universal_release_dist_blocks_smoke_and_publish() -> None:
+    """Universal `build-release-dist` blocks `release-smoke-test` and `publish-pypi`."""
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    dist_body = ci_text.split("\nbuild-release-dist:\n", 1)[1].split("\n\n", 1)[0]
     smoke_body = ci_text.split("\nrelease-smoke-test:\n", 1)[1].split("\n\n", 1)[0]
     publish_body = ci_text.split("\npublish-pypi:\n", 1)[1].split("\ngitlab-release:\n", 1)[0]
 
-    for job_name in ("build-wheel-macos-arm64", "build-wheel-windows-x86_64"):
-        body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
-        assert "- *is-default-or-release-branch" in body
-        assert f"- job: {job_name}\n      artifacts: true" in smoke_body
-        need = publish_body.split(f"- job: {job_name}", 1)[1].split("- job:", 1)[0]
-        assert "artifacts: true" in need
-        assert "optional: true" not in need
+    assert "- *is-default-or-release-branch" in dist_body
+    assert "uv build --out-dir dist" in dist_body
+    assert "- job: build-release-dist\n      artifacts: true" in smoke_body
+    need = publish_body.split("- job: build-release-dist", 1)[1].split("- job:", 1)[0]
+    assert "artifacts: true" in need
+    assert "optional: true" not in need
+    assert "\nbuild-wheel-" not in ci_text
+    assert "\nbuild-sdist:\n" not in ci_text
 
 
 def test_ci_freethreaded_315t_and_pyright_jobs_wired(tmp_path: Path) -> None:
@@ -408,7 +411,10 @@ def test_ci_container_binaries_match_scoped_subprocess_allowlists() -> None:
     """CI `apt-get install` packages match `repo_lint_subproc` container allowlists."""
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
     assert _extract_apt_packages(ci_text, "unit-and-architecture") == UNIT_TEST_ALLOWED_BINARIES
-    assert _extract_apt_packages(ci_text, ".integration-base") == INTEGRATION_TEST_ALLOWED_BINARIES
+    assert (
+        _extract_apt_packages(ci_text, ".pg19-service-base") - {"postgresql-client"}
+        == INTEGRATION_TEST_ALLOWED_BINARIES
+    )
 
 
 def test_ci_and_pre_push_codegraph_wheel_smoke_parity(tmp_path: Path) -> None:
@@ -422,7 +428,7 @@ def test_ci_and_pre_push_codegraph_wheel_smoke_parity(tmp_path: Path) -> None:
     for job_name in ("wheel-smoke-test", "release-smoke-test"):
         job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
         assert '"${whl}[codegraph]"' in job_body
-        assert "pgdorm-codegraph --help >/dev/null" in job_body
+        assert 'pgdorm-codegraph" --help >/dev/null' in job_body
 
 
 def test_hermetic_subprocess_guard_blocks_host_binary() -> None:

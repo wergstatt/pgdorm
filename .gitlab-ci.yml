@@ -1,13 +1,13 @@
-# GitLab CI/CD for pgdorm (optimized for GitLab Free tier — 400 compute min/month, zero PATs).
+# GitLab CI/CD for pgdorm (pure-Python universal wheel; routes compute jobs to local runner).
 #
 # Merge Requests:
-#   - Tier 0 (lint): Automatic cheap checks (ruff, ty, repo hygiene, docsgen, per-MR SemVer
-#                    increment & anti-duplicate check via `tools/release.py check-mr`, path-filtered
-#                    docs/Rust checks).
-#   - Tier 1 (gate): Manual blocking `approve-and-run-integration` button — maintainer inspects
-#                    diff, clicks Play, and self-assigns as reviewer in the UI. Unlocks build-once
-#                    dev wheel + unit 100% cov, PG 18 core 100% cov, live docs, PG 19, PgBouncer,
-#                    3.14 / 3.15 / 3.15t wheel smoke test, and live 3.15t free-threaded concurrency.
+#   - Tier 0 (lint): Automatic fast checks (ruff, ty, basedpyright, mypy, repo hygiene, docsgen,
+#                    per-MR SemVer increment & anti-duplicate check via `tools/release.py`).
+#   - Tier 1 (gate): Manual non-blocking `approve-and-run-integration` button — maintainer inspects
+#                    diff, clicks Play, and self-assigns as reviewer in the UI. Unlocks 3s
+#                    `build-dist` (universal `py3-none-any` wheel + sdist) + unit 100% cov,
+#                    PG 19 core 100% cov, PG 18 smoke, live docs, PgBouncer, 3.14/3.15/3.15t
+#                    wheel smoke test, and live 3.15t free-threaded concurrency.
 #
 # `main` & `release/*` (Automatic Fail-Stop Release with SHA Deduplication):
 #   - `verify-release` runs immediately (blocks duplicate versions against BOTH Git tags and PyPI
@@ -15,11 +15,10 @@
 #     have not yet succeeded on the exact `$CI_COMMIT_SHA` (or a 3s `already-verified` stub when an
 #     MR pipeline already verified the same commit).
 #   - `run-verify-suite` executes `verify-suite.yml` as a blocking child pipeline (`strategy: depend`)
-#     in parallel with `security-audit`. Iff BOTH pass, release artifacts (`package` stage: sdist +
-#     Linux manylinux/musllinux x86_64/aarch64 + macOS arm64 + Windows x86_64 abi3-py314 &
-#     abi3t-py315 wheels) are built and smoke-tested (`verify` stage), then
-#     GitLab Pages (`docs`), `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release`
-#     (auto-creates the protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute.
+#     in parallel with `security-audit`. Iff BOTH pass, `build-release-dist` builds the universal
+#     `py3-none-any` wheel + sdist, `release-smoke-test` validates them, then GitLab Pages (`docs`),
+#     `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release` (auto-creates the
+#     protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute.
 
 workflow:
   auto_cancel:
@@ -47,13 +46,6 @@ stages:
 
 variables:
   UV_IMAGE: "ghcr.io/astral-sh/uv:python3.15-trixie-slim"
-  RUST_IMAGE: "rust:1-slim-bookworm"
-  CARGO_AUDIT_VERSION: "0.23.0"
-  CARGO_HOME: "${CI_PROJECT_DIR}/.cargo"
-  # Incremental artifacts only bloat the cache: CI never rebuilds the same tree twice in a job.
-  CARGO_INCREMENTAL: "0"
-  # Bump to drop every per-job Rust cache (stale dependency artifacts pile up across upgrades).
-  RUST_CACHE_EPOCH: "1"
   UV_CACHE_DIR: "${CI_PROJECT_DIR}/.uv-cache"
   TESTCONTAINERS_RYUK_DISABLED: "true"
 
@@ -73,6 +65,12 @@ variables:
 .is-web-or-schedule: &is-web-or-schedule
   if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
 
+# Route compute/lint/test/build jobs to the local project runner by default (`macos-arm64`)
+# while keeping every script dual-executor safe for Linux `UV_IMAGE` containers if overridden.
+.runner-local:
+  tags:
+    - "${PGDORM_CI_RUNNER_TAG:-macos-arm64}"
+
 # `python-lint` is the only job that uploads the uv cache (pruned with `uv cache prune --ci`);
 # every other Python job only downloads it.
 .uv-cache:
@@ -84,62 +82,23 @@ variables:
         - .uv-cache
       policy: pull
 
-# One cache per job: jobs build different profiles/targets, and a shared key let the last writer
-# evict everyone else's artifacts. The key is not tied to Cargo.lock because every version bump
-# rewrites it; cargo rebuilds only what changed. `registry/src` is re-extracted from `cache`.
-.rust-cache:
-  cache:
-    - key: "rust-${RUST_CACHE_EPOCH}-${CI_JOB_NAME}"
-      paths:
-        - .cargo/registry/index
-        - .cargo/registry/cache
-        - target
-      policy: pull-push
-
-# `rust-toolchain.toml` asks for `stable`, which rustup re-downloads in full because the image's
-# toolchain is named after its version; pin the preinstalled one instead.
-.rust-toolchain:
-  before_script:
-    - export RUSTUP_TOOLCHAIN="${RUST_VERSION}"
-
 .uv-python-base:
   image: "${UV_IMAGE}"
-  extends: .uv-cache
+  extends:
+    - .uv-cache
+    - .runner-local
   before_script:
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
     - uv sync --locked --no-install-project --no-build --group dev
-
-.integration-base:
-  image: "${UV_IMAGE}"
-  stage: test
-  needs:
-    - job: build-dev-wheel
-      artifacts: true
-  services:
-    - name: docker:28-dind
-      alias: docker
-  variables:
-    DOCKER_HOST: "tcp://docker:2375"
-    DOCKER_TLS_CERTDIR: ""
-  cache:
-    - key:
-        files:
-          - uv.lock
-      paths:
-        - .uv-cache
-      policy: pull
-  before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl
-    - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-cp315-abi3.abi3t-*.whl
-  rules:
-    - *is-mr
-    - *is-web-or-schedule
 
 .pg19-service-base:
   image: "${UV_IMAGE}"
   stage: test
+  extends:
+    - .uv-cache
+    - .runner-local
   needs:
-    - job: build-dev-wheel
+    - job: build-dist
       artifacts: true
   services:
     - name: postgres:19-alpine
@@ -162,14 +121,40 @@ variables:
     POSTGRES_USER: postgres
     POSTGRES_PASSWORD: pgdorm_test_password
     POSTGRES_DB: pgdorm
-    PGDORM_TEST_DSN: "postgresql://postgres:pgdorm_test_password@postgres:5432/pgdorm"
-  cache:
-    - key:
-        files:
-          - uv.lock
-      paths:
-        - .uv-cache
-      policy: pull
+  before_script:
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
+    - |
+      if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl postgresql-client
+      fi
+    - |
+      if python3 -c "import socket; socket.getaddrinfo('postgres', 5432)" >/dev/null 2>&1; then
+        export PGDORM_TEST_DSN="postgresql://postgres:pgdorm_test_password@postgres:5432/pgdorm"
+        psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
+        CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        DO $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
+            CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
+          END IF;
+          GRANT pg_read_all_data, pg_write_all_data TO pgdorm_rls_user;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres
+            GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO pgdorm_rls_user;
+          IF NOT EXISTS (SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = 'pgdorm_noop_fdw') THEN
+            CREATE FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+          END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_foreign_server WHERE srvname = 'pgdorm_noop_srv') THEN
+            CREATE SERVER pgdorm_noop_srv FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+          END IF;
+        END $$;
+        SQL
+        psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
+      else
+        unset PGDORM_TEST_DSN
+      fi
+    - uv sync --locked --no-install-project --no-build --group dev
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -191,7 +176,11 @@ python-lint:
         - .uv-cache
       policy: pull-push
   before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
+    - |
+      if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends git
+      fi
     - uv sync --locked --no-install-project --no-build --group dev
   script:
     - uv run --no-sync ruff check python tests examples tools bench
@@ -199,7 +188,7 @@ python-lint:
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
     - uv run --no-sync python tools/repo_lint.py
-    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_dist_smoke_check.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_positioning.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_constellation.py tools/test_archmap_dot.py tools/test_archmap_local_tables.py tools/test_loc_chart.py tools/test_rust_cov_check.py tools/test_rust_cov_ffi.py tools/test_impact.py tools/test_agents_status.py tools/test_ws.py tools/test_repo_lint.py -q
+    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_dist_smoke_check.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_positioning.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_constellation.py tools/test_archmap_dot.py tools/test_archmap_local_tables.py tools/test_loc_chart.py tools/test_impact.py tools/test_agents_status.py tools/test_ws.py tools/test_repo_lint.py -q
     - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
     - |
@@ -223,7 +212,7 @@ python-lint:
 python-typecheck:
   extends: .uv-python-base
   stage: lint
-  # Reads python/pgdorm/_pgdorm.pyi directly — no Rust compilation required.
+  # Pure Python — no build step required.
   script:
     - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_tradeoffs.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py
     - uv run --no-sync basedpyright examples tests/typing/test_pyright_surface.py
@@ -235,7 +224,11 @@ python-typecheck:
 docs-check:
   image: "${UV_IMAGE}"
   stage: lint
-  extends: .uv-cache
+  extends:
+    - .uv-cache
+    - .runner-local
+  before_script:
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
   script:
     - uv sync --locked --no-install-project --no-build --only-group docs
     - uv run --no-sync --only-group docs python tools/docsgen check
@@ -256,7 +249,7 @@ docs-check:
     - *is-web-or-schedule
 
 # ---------------------------------------------------------------------------
-# Stage 2: gate (Manual Approval on MRs / One-Click Release Button on main)
+# Stage 2: gate (Manual Approval on MRs / Fail-Fast Release Preflight on main)
 # ---------------------------------------------------------------------------
 
 approve-and-run-integration:
@@ -271,9 +264,9 @@ approve-and-run-integration:
       when: manual
       allow_failure: true
 
-# The one-click release button: the ~30 s preflight (version parity across Cargo.toml / Cargo.lock,
-# SemVer since the last tag, version free on Git tags AND PyPI) fails fast before any build, and
-# hands RELEASE_TAG / RELEASE_VERSION + commit-generated release notes to the later jobs.
+# Fail-fast release preflight: verifies version parity across pyproject.toml & __init__.py,
+# SemVer since the last tag, version free on Git tags AND PyPI, and emits release notes +
+# SHA-deduplicated verify-suite.yml for the child verification pipeline.
 verify-release:
   image: "${UV_IMAGE}"
   stage: gate
@@ -283,7 +276,10 @@ verify-release:
     GIT_DEPTH: 0
   before_script:
     - 'echo "Release triggered by ${GITLAB_USER_LOGIN:-maintainer} on ${CI_COMMIT_BRANCH} (${CI_COMMIT_SHORT_SHA})."'
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
+    - |
+      if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends git
+      fi
   script:
     - git fetch --tags || true
     - uv run --no-project --with packaging --with cyclopts python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env --write-verify-suite verify-suite.yml
@@ -312,305 +308,79 @@ run-verify-suite:
     - *is-default-or-release-branch
 
 # ---------------------------------------------------------------------------
-# Stage 3: build (Compile & Package)
+# Stage 3: build (Universal Pure-Python Wheel & Sdist)
 # ---------------------------------------------------------------------------
 
-.rust-checks-base:
-  image: "${RUST_IMAGE}"
-  extends: .rust-cache
-  before_script:
-    - !reference [.rust-toolchain, before_script]
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git python3
-    - rustup component add rustfmt clippy llvm-tools-preview
-    - |
-      if ! command -v cargo-llvm-cov >/dev/null 2>&1; then
-        curl -LsSf https://github.com/taiki-e/cargo-llvm-cov/releases/latest/download/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz \
-          | tar -xzf - -C /usr/local/bin
-      fi
-    - |
-      if ! command -v uv >/dev/null 2>&1; then
-        curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
-      fi
-  script:
-    - cargo fmt --all -- --check
-    - cargo clippy --locked --workspace --exclude pgdorm-py --all-targets -- -D warnings
-    - PYO3_CROSS_PYTHON_VERSION=3.14 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy --locked -p pgdorm-py --lib -- -D warnings
-    - PYO3_CROSS_PYTHON_VERSION=3.15 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy --locked -p pgdorm-py --lib --no-default-features --features abi3t-py315 -- -D warnings
-    - |
-      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
-        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth=50 || true
-        uv run --no-project --with cyclopts python3 tools/rust_cov_check.py --cobertura rust-coverage.xml --diff-base "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" --check-base-ratchet "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
-      else
-        uv run --no-project --with cyclopts python3 tools/rust_cov_check.py --cobertura rust-coverage.xml
-      fi
-  artifacts:
-    when: always
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: rust-coverage.xml
-
-# Runs automatically in `lint` on MRs (and web/schedule) so `stage: build` only holds gated jobs.
-rust-checks:
-  extends: .rust-checks-base
-  stage: lint
-  needs: []
-  rules:
-    - <<: *is-mr
-      changes:
-        - crates/**/*
-        - Cargo.toml
-        - Cargo.lock
-        - rust-toolchain.toml
-        - tools/rust_cov_check.py
-        - tools/archmap/budget.toml
-    - *is-web-or-schedule
-
-rust-checks-release:
-  extends: .rust-checks-base
+build-dist:
+  image: "${UV_IMAGE}"
   stage: build
-  needs: []
-  rules:
-    - when: never
-
-build-dev-wheel:
-  image: "${RUST_IMAGE}"
-  stage: build
-  extends: .rust-cache
+  extends:
+    - .uv-cache
+    - .runner-local
   needs:
     - job: approve-and-run-integration
       optional: true
   before_script:
-    - !reference [.rust-toolchain, before_script]
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
-    - curl -LsSf https://astral.sh/uv/install.sh | sh
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uv python install 3.15
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
   script:
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uvx --python 3.15 maturin sdist --out dist
-    - uvx --python 3.15 maturin build --locked --out dist
-    - uvx --python 3.15 maturin build --locked --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
-    - CARGO_TARGET_DIR=target/llvm-cov-ffi RUSTFLAGS="-C instrument-coverage" uvx --python 3.15 maturin build --locked --out dist-cov
-    - ls -lh dist/ dist-cov/
+    - rm -rf dist
+    - uv build --out-dir dist
+    - ls -lh dist/
   artifacts:
-    name: "pgdorm-dev-wheel-${CI_COMMIT_SHORT_SHA}"
+    name: "pgdorm-dist-${CI_COMMIT_SHORT_SHA}"
     paths:
       - dist/*.tar.gz
       - dist/*.whl
-      - dist-cov/*.whl
   rules:
     - *is-mr
     - *is-web-or-schedule
 
-# --- Multi-Platform abi3-py314 + abi3t-py315 Release Builds (ONLY after EVERY verification job passes) ---
+# --- Universal Release Distribution Build (ONLY after EVERY verification job passes) ---
 
-.release-package:
+build-release-dist:
+  image: "${UV_IMAGE}"
   stage: package
   interruptible: false
+  extends:
+    - .uv-cache
+    - .runner-local
   needs:
     - job: verify-release
       artifacts: true
     - job: run-verify-suite
     - job: security-audit
       artifacts: false
-
-.maturin-release-base:
-  extends:
-    - .release-package
-    - .rust-cache
-  image: "${RUST_IMAGE}"
   before_script:
-    - !reference [.rust-toolchain, before_script]
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
-    - curl -LsSf https://astral.sh/uv/install.sh | sh
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uv python install 3.15
-    - uv venv /tmp/maturin-venv --python 3.15
-    - uv pip install --python /tmp/maturin-venv/bin/python maturin ziglang
-    - ln -sf "$(/tmp/maturin-venv/bin/python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')" /usr/local/bin/zig
-    - zig version
-
-# The sdist compiles nothing (`cargo` only resolves metadata): no Rust cache, no zig.
-build-sdist:
-  extends: .release-package
-  image: "${RUST_IMAGE}"
-  before_script:
-    - !reference [.rust-toolchain, before_script]
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
-    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
   script:
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uvx --python 3.15 maturin sdist --out dist
+    - rm -rf dist
+    - uv build --out-dir dist
     - ls -lh dist/
   artifacts:
-    name: "pgdorm-sdist-${RELEASE_TAG}"
+    name: "pgdorm-release-dist-${RELEASE_TAG}"
     paths:
       - dist/*.tar.gz
-  rules:
-    - *is-default-or-release-branch
-
-build-wheel-linux-x86_64:
-  extends: .maturin-release-base
-  script:
-    - PY315="/tmp/maturin-venv/bin/python"
-    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target x86_64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --out dist
-    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target x86_64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
-    - ls -lh dist/
-  artifacts:
-    name: "pgdorm-wheel-linux-x86_64-${RELEASE_TAG}"
-    paths:
-      - dist/*.whl
-  rules:
-    - *is-default-or-release-branch
-
-build-wheel-linux-aarch64:
-  extends: .maturin-release-base
-  before_script:
-    - !reference [.rust-toolchain, before_script]
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
-    - rustup target add aarch64-unknown-linux-gnu
-    - curl -LsSf https://astral.sh/uv/install.sh | sh
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uv python install 3.15
-    - uv venv /tmp/maturin-venv --python 3.15
-    - uv pip install --python /tmp/maturin-venv/bin/python maturin ziglang
-    - ln -sf "$(/tmp/maturin-venv/bin/python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')" /usr/local/bin/zig
-    - zig version
-  script:
-    - PY315="/tmp/maturin-venv/bin/python"
-    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --out dist
-    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
-    - ls -lh dist/
-  artifacts:
-    name: "pgdorm-wheel-linux-aarch64-${RELEASE_TAG}"
-    paths:
-      - dist/*.whl
-  rules:
-    - *is-default-or-release-branch
-
-build-wheel-musllinux-x86_64:
-  extends: .maturin-release-base
-  script:
-    - rustup target add x86_64-unknown-linux-musl
-    - PY315="/tmp/maturin-venv/bin/python"
-    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target x86_64-unknown-linux-musl --zig -i python3.15 --out dist
-    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target x86_64-unknown-linux-musl --zig -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
-    - ls -lh dist/
-  artifacts:
-    name: "pgdorm-wheel-musllinux-x86_64-${RELEASE_TAG}"
-    paths:
-      - dist/*.whl
-  rules:
-    - *is-default-or-release-branch
-
-build-wheel-musllinux-aarch64:
-  extends: .maturin-release-base
-  script:
-    - rustup target add aarch64-unknown-linux-musl
-    - PY315="/tmp/maturin-venv/bin/python"
-    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target aarch64-unknown-linux-musl --zig -i python3.15 --out dist
-    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target aarch64-unknown-linux-musl --zig -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
-    - ls -lh dist/
-  artifacts:
-    name: "pgdorm-wheel-musllinux-aarch64-${RELEASE_TAG}"
-    paths:
-      - dist/*.whl
-  rules:
-    - *is-default-or-release-branch
-
-# Mandatory Apple Silicon macOS wheel: requires protected CI variable MACOS_RUNNER_TAG
-# on main / release/* so a macOS runner failure blocks release instead of shipping Linux-only.
-build-wheel-macos-arm64:
-  extends: .release-package
-  image: "${MACOS_RUNNER_IMAGE:-macos-15-xcode-16}"
-  tags:
-    - "${MACOS_RUNNER_TAG}"
-  before_script:
-    - |
-      if ! command -v uv >/dev/null 2>&1; then
-        curl -LsSf https://astral.sh/uv/install.sh | sh
-        export PATH="$HOME/.local/bin:$PATH"
-      fi
-    - uv python install 3.15
-    - rustup target add aarch64-apple-darwin || true
-  script:
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uvx --python 3.15 maturin build --locked --release --strip --target aarch64-apple-darwin -i python3.15 --out dist
-    - uvx --python 3.15 maturin build --locked --release --strip --target aarch64-apple-darwin -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
-    - ls -lh dist/
-  artifacts:
-    name: "pgdorm-wheel-macos-arm64-${RELEASE_TAG}"
-    paths:
-      - dist/*.whl
-  rules:
-    - *is-default-or-release-branch
-
-# Cross-compiled Windows x86_64 wheel on Linux via maturin + cargo-xwin (LLVM clang-cl + lld-link).
-build-wheel-windows-x86_64:
-  extends:
-    - .release-package
-    - .rust-cache
-  image: "${RUST_IMAGE}"
-  variables:
-    XWIN_ACCEPT_LICENSE: "1"
-    XWIN_CACHE_DIR: "${CI_PROJECT_DIR}/.xwin-cache"
-  cache:
-    - key: "rust-${RUST_CACHE_EPOCH}-${CI_JOB_NAME}"
-      paths:
-        - .cargo/registry/index
-        - .cargo/registry/cache
-        - .xwin-cache
-        - target
-      policy: pull-push
-  before_script:
-    - !reference [.rust-toolchain, before_script]
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git clang lld llvm
-    - rustup target add x86_64-pc-windows-msvc
-    - curl -LsSf https://astral.sh/uv/install.sh | sh
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uv python install 3.15
-    - uv venv /tmp/maturin-venv --python 3.15
-    - uv pip install --python /tmp/maturin-venv/bin/python maturin cargo-xwin
-  script:
-    - export PATH="/tmp/maturin-venv/bin:$PATH"
-    - maturin build --locked --release --strip --target x86_64-pc-windows-msvc -i python3.15 --out dist
-    - maturin build --locked --release --strip --target x86_64-pc-windows-msvc -i python3.15 --no-default-features --features pyo3/extension-module,abi3t-py315 --out dist
-    - ls -lh dist/
-  artifacts:
-    name: "pgdorm-wheel-windows-x86_64-${RELEASE_TAG}"
-    paths:
       - dist/*.whl
   rules:
     - *is-default-or-release-branch
 
 # ---------------------------------------------------------------------------
-# Stage 4: test (Unit, Smoke, Docker PG Integration, Benchmarks & Security)
+# Stage 4: test (Unit, Smoke, PG Integration, Benchmarks & Security)
 # ---------------------------------------------------------------------------
 
 unit-and-architecture:
-  image: "${UV_IMAGE}"
+  extends: .uv-python-base
   stage: test
   needs:
-    - job: build-dev-wheel
+    - job: build-dist
       artifacts: true
-  cache:
-    - key:
-        files:
-          - uv.lock
-      paths:
-        - .uv-cache
-      policy: pull
   script:
-    - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist-cov/pgdorm-*.whl
-    - mkdir -p rust-prof
-    - COVERAGE_FILE=unit.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/unit-%p-%m.profraw" uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-unit.xml
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
+    - COVERAGE_FILE=unit.cov uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-unit.xml
   artifacts:
     when: always
     paths:
       - unit.cov
-      - rust-prof/*.profraw
     reports:
       junit: junit-unit.xml
   rules:
@@ -620,26 +390,35 @@ unit-and-architecture:
 wheel-smoke-test:
   image: "${UV_IMAGE}"
   stage: test
+  extends:
+    - .uv-cache
+    - .runner-local
   needs:
-    - job: build-dev-wheel
+    - job: build-dist
       artifacts: true
+  before_script:
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
   script:
     - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode dev
-    - uv venv /tmp/smoke-314 --python 3.14
-    - uv pip install --python /tmp/smoke-314/bin/python dist/pgdorm-*-cp314-abi3-*.whl
-    - /tmp/smoke-314/bin/python -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; assert sys.version_info[:2] == (3, 14); print('pgdorm 3.14 OK:', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
-    - uv venv /tmp/smoke --python 3.15
-    - uv pip install --python /tmp/smoke/bin/python dist/pgdorm-*-cp315-abi3.abi3t-*.whl
-    - /tmp/smoke/bin/python -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
-    - 'out=$(/tmp/smoke/bin/pgdorm --help 2>&1) && exit 1 || echo "$out" | grep -q "pgdorm\[cli\]"'
-    - whl=$(echo dist/pgdorm-*-cp315-abi3.abi3t-*.whl) && uv pip install --python /tmp/smoke/bin/python "${whl}[cli]"
-    - /tmp/smoke/bin/pgdorm --help
-    - /tmp/smoke/bin/python -c "import sys, pgdorm, cyclopts; assert 'pydantic' not in sys.modules"
-    - whl=$(echo dist/pgdorm-*-cp315-abi3.abi3t-*.whl) && uv pip install --python /tmp/smoke/bin/python "${whl}[codegraph]"
-    - /tmp/smoke/bin/pgdorm-codegraph --help >/dev/null
-    - uv venv /tmp/smoke-ft --python 3.15t
-    - uv pip install --python /tmp/smoke-ft/bin/python dist/pgdorm-*-cp315-abi3.abi3t-*.whl
-    - /tmp/smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
+    - |
+      SMOKE_DIR="$(mktemp -d)"
+      trap 'rm -rf "$SMOKE_DIR"' EXIT
+      whl=$(echo dist/pgdorm-*-py3-none-any.whl)
+      uv venv "$SMOKE_DIR/py314" --python 3.14
+      uv pip install --python "$SMOKE_DIR/py314/bin/python" "$whl"
+      "$SMOKE_DIR/py314/bin/python" -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; assert sys.version_info[:2] == (3, 14); print('pgdorm 3.14 OK:', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
+      uv venv "$SMOKE_DIR/py315" --python 3.15
+      uv pip install --python "$SMOKE_DIR/py315/bin/python" "$whl"
+      "$SMOKE_DIR/py315/bin/python" -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
+      out=$("$SMOKE_DIR/py315/bin/pgdorm" --help 2>&1) && exit 1 || printf '%s\n' "$out" | grep -q "pgdorm\[cli\]"
+      uv pip install --python "$SMOKE_DIR/py315/bin/python" "${whl}[cli]"
+      "$SMOKE_DIR/py315/bin/pgdorm" --help >/dev/null
+      "$SMOKE_DIR/py315/bin/python" -c "import sys, pgdorm, cyclopts; assert 'pydantic' not in sys.modules"
+      uv pip install --python "$SMOKE_DIR/py315/bin/python" "${whl}[codegraph]"
+      "$SMOKE_DIR/py315/bin/pgdorm-codegraph" --help >/dev/null
+      uv venv "$SMOKE_DIR/py315t" --python 3.15t
+      uv pip install --python "$SMOKE_DIR/py315t/bin/python" "$whl"
+      "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -647,18 +426,30 @@ wheel-smoke-test:
 freethreaded-315t:
   extends: .pg19-service-base
   before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
     - |
-      psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
-      CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
-      CREATE EXTENSION IF NOT EXISTS btree_gist;
-      CREATE EXTENSION IF NOT EXISTS pg_trgm;
-      SQL
-    - psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
-    - uv venv /tmp/ft-venv --python 3.15t
-    - uv pip install --python /tmp/ft-venv/bin/python --no-build dist/pgdorm-*-cp315-abi3.abi3t-*.whl pytest pytest-asyncio pydantic filelock syrupy testcontainers
+      if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client
+      fi
+    - |
+      if python3 -c "import socket; socket.getaddrinfo('postgres', 5432)" >/dev/null 2>&1; then
+        export PGDORM_TEST_DSN="postgresql://postgres:pgdorm_test_password@postgres:5432/pgdorm"
+        psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
+        CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        SQL
+        psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
+      else
+        unset PGDORM_TEST_DSN
+      fi
   script:
-    - PGDORM_REQUIRE_FREETHREADED=1 /tmp/ft-venv/bin/pytest tests/integration/runtime/test_freethreaded_concurrency.py -v --junitxml=junit-freethreaded-315t.xml
+    - |
+      FT_DIR="$(mktemp -d)"
+      trap 'rm -rf "$FT_DIR"' EXIT
+      uv venv "$FT_DIR/venv" --python 3.15t
+      uv pip install --python "$FT_DIR/venv/bin/python" --no-build dist/pgdorm-*-py3-none-any.whl pytest pytest-asyncio pydantic filelock syrupy testcontainers
+      PGDORM_REQUIRE_FREETHREADED=1 "$FT_DIR/venv/bin/pytest" tests/integration/runtime/test_freethreaded_concurrency.py -v --junitxml=junit-freethreaded-315t.xml
   artifacts:
     when: always
     reports:
@@ -668,106 +459,158 @@ release-smoke-test:
   image: "${UV_IMAGE}"
   stage: verify
   interruptible: false
+  extends:
+    - .uv-cache
+    - .runner-local
   needs:
     - job: verify-release
       artifacts: true
-    - job: build-sdist
+    - job: build-release-dist
       artifacts: true
-    - job: build-wheel-linux-x86_64
-      artifacts: true
-    - job: build-wheel-linux-aarch64
-      artifacts: true
-    - job: build-wheel-musllinux-x86_64
-      artifacts: true
-    - job: build-wheel-musllinux-aarch64
-      artifacts: true
-    - job: build-wheel-macos-arm64
-      artifacts: true
-    - job: build-wheel-windows-x86_64
-      artifacts: true
+  before_script:
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
   script:
     - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode release
-    - uv venv /tmp/rel-smoke-314 --python 3.14
-    - uv pip install --python /tmp/rel-smoke-314/bin/python dist/pgdorm-*-cp314-abi3-*manylinux*x86_64.whl
-    - /tmp/rel-smoke-314/bin/python -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert sys.version_info[:2] == (3, 14); assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
-    - uv venv /tmp/rel-smoke --python 3.15
-    - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*-cp315-abi3.abi3t-*manylinux*x86_64.whl
-    - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
-    - whl=$(echo dist/pgdorm-*-cp315-abi3.abi3t-*manylinux*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[cli]"
-    - /tmp/rel-smoke/bin/pgdorm --help
-    - whl=$(echo dist/pgdorm-*-cp315-abi3.abi3t-*manylinux*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[codegraph]"
-    - /tmp/rel-smoke/bin/pgdorm-codegraph --help >/dev/null
-    - uv venv /tmp/rel-smoke-ft --python 3.15t
-    - uv pip install --python /tmp/rel-smoke-ft/bin/python dist/pgdorm-*-cp315-abi3.abi3t-*manylinux*x86_64.whl
-    - /tmp/rel-smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
+    - |
+      SMOKE_DIR="$(mktemp -d)"
+      trap 'rm -rf "$SMOKE_DIR"' EXIT
+      whl=$(echo dist/pgdorm-*-py3-none-any.whl)
+      uv venv "$SMOKE_DIR/py314" --python 3.14
+      uv pip install --python "$SMOKE_DIR/py314/bin/python" "$whl"
+      "$SMOKE_DIR/py314/bin/python" -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert sys.version_info[:2] == (3, 14); assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
+      uv venv "$SMOKE_DIR/py315" --python 3.15
+      uv pip install --python "$SMOKE_DIR/py315/bin/python" "$whl"
+      "$SMOKE_DIR/py315/bin/python" -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
+      uv pip install --python "$SMOKE_DIR/py315/bin/python" "${whl}[cli]"
+      "$SMOKE_DIR/py315/bin/pgdorm" --help >/dev/null
+      uv pip install --python "$SMOKE_DIR/py315/bin/python" "${whl}[codegraph]"
+      "$SMOKE_DIR/py315/bin/pgdorm-codegraph" --help >/dev/null
+      uv venv "$SMOKE_DIR/py315t" --python 3.15t
+      uv pip install --python "$SMOKE_DIR/py315t/bin/python" "$whl"
+      "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
   rules:
     - *is-default-or-release-branch
 
 integration-pg19:
-  extends: .integration-base
+  extends: .pg19-service-base
   script:
-    - uv pip install --python .venv/bin/python --reinstall --no-deps dist-cov/pgdorm-*.whl
-    - mkdir -p rust-prof
-    - COVERAGE_FILE=integration.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/integration-%p-%m.profraw" uv run --no-sync pytest -n 4 --dist=worksteal --pg=19 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=term-missing --pgdorm-sql-cov-report=json:sql-integration.json --junitxml=junit-pg19.xml -v
+    - COVERAGE_FILE=integration.cov uv run --no-sync pytest -n 4 --dist=worksteal --pg=19 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=term-missing --pgdorm-sql-cov-report=json:sql-integration.json --junitxml=junit-pg19.xml -v
   artifacts:
     when: always
     paths:
       - integration.cov
       - sql-integration.json
-      - rust-prof/*.profraw
     reports:
       junit: junit-pg19.xml
 
 integration-pg18-smoke:
-  extends: .integration-base
+  image: "${UV_IMAGE}"
+  stage: test
+  extends:
+    - .uv-cache
+    - .runner-local
+  needs:
+    - job: build-dist
+      artifacts: true
+  services:
+    - name: postgres:18-alpine
+      alias: postgres
+      command:
+        - postgres
+        - -c
+        - shared_preload_libraries=pg_stat_statements
+        - -c
+        - pg_stat_statements.track=all
+        - -c
+        - pg_stat_statements.max=20000
+        - -c
+        - fsync=off
+        - -c
+        - synchronous_commit=off
+        - -c
+        - full_page_writes=off
+  variables:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: pgdorm_test_password
+    POSTGRES_DB: pgdorm
+  before_script:
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
+    - |
+      if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl postgresql-client
+      fi
+    - |
+      if python3 -c "import socket; socket.getaddrinfo('postgres', 5432)" >/dev/null 2>&1; then
+        export PGDORM_TEST_DSN="postgresql://postgres:pgdorm_test_password@postgres:5432/pgdorm"
+        psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
+        CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        SQL
+        psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
+      else
+        unset PGDORM_TEST_DSN
+      fi
+    - uv sync --locked --no-install-project --no-build --group dev
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
   script:
     - uv run --no-sync pytest -n 4 --dist=worksteal --pg=18 tests/integration/migrations/test_online_ddl_and_hazards.py tests/integration/runtime/test_concurrency_anomalies.py tests/integration/query/test_expressions_casts_and_enums.py tests/integration/migrations/test_cli.py --junitxml=junit-pg18-smoke.xml -v
   artifacts:
     when: always
     reports:
       junit: junit-pg18-smoke.xml
+  rules:
+    - *is-mr
+    - *is-web-or-schedule
 
 docs-examples:
   extends: .pg19-service-base
   variables:
     GIT_DEPTH: 0
   before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git postgresql-client
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
     - |
-      psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
-      CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
-      CREATE EXTENSION IF NOT EXISTS btree_gist;
-      CREATE EXTENSION IF NOT EXISTS pg_trgm;
-      DO $$ BEGIN
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
-          CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
-        END IF;
-        GRANT pg_read_all_data, pg_write_all_data TO pgdorm_rls_user;
-        ALTER DEFAULT PRIVILEGES FOR ROLE postgres
-          GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO pgdorm_rls_user;
-        IF NOT EXISTS (SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = 'pgdorm_noop_fdw') THEN
-          CREATE FOREIGN DATA WRAPPER pgdorm_noop_fdw;
-        END IF;
-        IF NOT EXISTS (SELECT 1 FROM pg_foreign_server WHERE srvname = 'pgdorm_noop_srv') THEN
-          CREATE SERVER pgdorm_noop_srv FOREIGN DATA WRAPPER pgdorm_noop_fdw;
-        END IF;
-      END $$;
-      SQL
-    - psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
+      if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends git postgresql-client
+      fi
+    - |
+      if python3 -c "import socket; socket.getaddrinfo('postgres', 5432)" >/dev/null 2>&1; then
+        export PGDORM_TEST_DSN="postgresql://postgres:pgdorm_test_password@postgres:5432/pgdorm"
+        psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
+        CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        DO $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
+            CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
+          END IF;
+          GRANT pg_read_all_data, pg_write_all_data TO pgdorm_rls_user;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres
+            GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO pgdorm_rls_user;
+          IF NOT EXISTS (SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = 'pgdorm_noop_fdw') THEN
+            CREATE FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+          END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_foreign_server WHERE srvname = 'pgdorm_noop_srv') THEN
+            CREATE SERVER pgdorm_noop_srv FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+          END IF;
+        END $$;
+        SQL
+        psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
+      else
+        unset PGDORM_TEST_DSN
+      fi
     - uv sync --locked --no-install-project --no-build --group dev --group docs
-    - uv pip install --python .venv/bin/python --no-deps dist-cov/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
   script:
-    - mkdir -p rust-prof
-    - COVERAGE_FILE=docs.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/docs-%p-%m.profraw" uv run --no-sync pytest -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-docs.json --junitxml=junit-docs.xml -v
+    - COVERAGE_FILE=docs.cov uv run --no-sync pytest -n 4 --dist=worksteal -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-docs.json --junitxml=junit-docs.xml -v
     # The latest release's examples must still produce their documented output on HEAD.
     - git fetch origin --tags --quiet || true
-    - LLVM_PROFILE_FILE=/dev/null uv run --no-sync python tools/compat.py old-examples -q
+    - uv run --no-sync python tools/compat.py old-examples -q
   artifacts:
     when: always
     paths:
       - docs.cov
       - sql-docs.json
-      - rust-prof/*.profraw
     reports:
       junit: junit-docs.xml
 
@@ -796,35 +639,41 @@ coverage-combine:
     - *is-mr
     - *is-web-or-schedule
 
-rust-coverage-combine:
-  image: "${RUST_IMAGE}"
-  stage: test
-  extends: .rust-cache
-  needs:
-    - job: build-dev-wheel
-      artifacts: true
-    - job: unit-and-architecture
-      artifacts: true
-    - job: docs-examples
-      artifacts: true
-    - job: integration-pg19
-      artifacts: true
-  before_script:
-    - !reference [.rust-toolchain, before_script]
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates python3
-    - rustup component add llvm-tools-preview
-    - |
-      if ! command -v uv >/dev/null 2>&1; then
-        curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
-      fi
-  script:
-    - uv run --no-project --with cyclopts python3 tools/rust_cov_ffi.py combine-ci --cov-wheel-dir dist-cov --profraw-dir rust-prof
-  rules:
-    - *is-mr
-    - *is-web-or-schedule
-
 integration-pgbouncer:
-  extends: .integration-base
+  extends: .pg19-service-base
+  services:
+    - name: postgres:19-alpine
+      alias: postgres
+      command:
+        - postgres
+        - -c
+        - shared_preload_libraries=pg_stat_statements
+        - -c
+        - pg_stat_statements.track=all
+        - -c
+        - pg_stat_statements.max=20000
+        - -c
+        - fsync=off
+        - -c
+        - synchronous_commit=off
+        - -c
+        - full_page_writes=off
+    - name: edoburu/pgbouncer:latest
+      alias: pgbouncer
+  variables:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: pgdorm_test_password
+    POSTGRES_DB: pgdorm
+    DB_HOST: postgres
+    DB_PORT: "5432"
+    DB_USER: postgres
+    DB_PASSWORD: pgdorm_test_password
+    DB_NAME: "*"
+    POOL_MODE: transaction
+    AUTH_TYPE: scram-sha-256
+    IGNORE_STARTUP_PARAMETERS: "extra_float_digits,options"
+    MAX_CLIENT_CONN: "500"
+    DEFAULT_POOL_SIZE: "40"
   script:
     - uv run --no-sync pytest -n 4 --dist=worksteal --pg=19 --pgbouncer -m integration --check-readmes --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-pgbouncer.json --junitxml=junit-pgbouncer.xml -v
   artifacts:
@@ -838,7 +687,7 @@ sql-coverage-combine:
   extends: .uv-python-base
   stage: test
   needs:
-    - job: build-dev-wheel
+    - job: build-dist
       artifacts: true
     - job: docs-examples
       artifacts: true
@@ -847,8 +696,9 @@ sql-coverage-combine:
     - job: integration-pgbouncer
       artifacts: true
   before_script:
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
     - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-cp315-abi3.abi3t-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
   script:
     - uv run --no-sync python tools/sql_cov_combine.py sql-docs.json sql-integration.json sql-pgbouncer.json --base-dir "${CI_PROJECT_DIR}" --json-out sql-combined.json --lcov-out sql-coverage.lcov --cobertura-out sql-coverage.xml --codequality-out gl-sql-cov-codequality.json --fail-on-unprobeable
   coverage: '/TOTAL: \d+\/\d+ branches \((\d+(?:\.\d+)?)%\)/'
@@ -869,16 +719,25 @@ sql-coverage-combine:
 bench-regression:
   extends: .pg19-service-base
   before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
     - |
-      psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
-      CREATE ROLE bench_rls_user NOLOGIN NOBYPASSRLS;
-      GRANT pg_read_all_data, pg_write_all_data TO bench_rls_user;
-      ALTER DEFAULT PRIVILEGES FOR ROLE postgres
-        GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO bench_rls_user;
-      SQL
+      if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client
+      fi
+    - |
+      if python3 -c "import socket; socket.getaddrinfo('postgres', 5432)" >/dev/null 2>&1; then
+        export PGDORM_TEST_DSN="postgresql://postgres:pgdorm_test_password@postgres:5432/pgdorm"
+        psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
+        CREATE ROLE bench_rls_user NOLOGIN NOBYPASSRLS;
+        GRANT pg_read_all_data, pg_write_all_data TO bench_rls_user;
+        ALTER DEFAULT PRIVILEGES FOR ROLE postgres
+          GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO bench_rls_user;
+        SQL
+      else
+        unset PGDORM_TEST_DSN
+      fi
     - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-cp315-abi3.abi3t-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
   script:
     - uv run --no-sync python -m bench.check
   rules:
@@ -888,21 +747,31 @@ bench-regression:
     - *is-web-or-schedule
 
 security-audit:
-  image: "${RUST_IMAGE}"
+  extends: .uv-python-base
   stage: test
   needs:
     - job: verify-release
       optional: true
-  before_script:
-    - !reference [.rust-toolchain, before_script]
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
-    - |
-      if ! command -v cargo-audit >/dev/null 2>&1; then
-        curl -LsSf "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-gnu-v${CARGO_AUDIT_VERSION}.tgz" \
-          | tar -xzf - --strip-components=1 -C /usr/local/bin --wildcards '*/cargo-audit'
-      fi
   script:
-    - cargo audit
+    - uv lock --check
+    - |
+      AUDIT_DIR="$(mktemp -d)"
+      trap 'rm -rf "$AUDIT_DIR"' EXIT
+      uv build --wheel --out-dir "$AUDIT_DIR"
+      uv run --no-sync python - "$AUDIT_DIR" <<'PY'
+      import email.parser, pathlib, sys, zipfile
+
+      wheels = sorted(pathlib.Path(sys.argv[1]).glob("pgdorm-*-py3-none-any.whl"))
+      assert len(wheels) == 1, f"Expected 1 universal wheel, found {wheels}"
+      with zipfile.ZipFile(wheels[0]) as zf:
+          meta_name = next(n for n in zf.namelist() if n.endswith(".dist-info/METADATA"))
+          msg = email.parser.Parser().parsestr(zf.read(meta_name).decode("utf-8"))
+      core_deps = [r for r in msg.get_all("Requires-Dist", []) if "; extra ==" not in r]
+      assert not core_deps, f"Universal wheel leaked core runtime dependencies: {core_deps}"
+      print(f"OK: {wheels[0].name} has 0 core runtime Requires-Dist dependencies.")
+      PY
+      uv export --locked --no-hashes --no-emit-project --format requirements.txt -o "$AUDIT_DIR/requirements.txt"
+      uvx --python 3.14 pip-audit -r "$AUDIT_DIR/requirements.txt" --no-deps --disable-pip
   rules:
     - *is-default-or-release-branch
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
@@ -945,19 +814,7 @@ publish-pypi:
       artifacts: true
     - job: run-verify-suite
     - job: security-audit
-    - job: build-sdist
-      artifacts: true
-    - job: build-wheel-linux-x86_64
-      artifacts: true
-    - job: build-wheel-linux-aarch64
-      artifacts: true
-    - job: build-wheel-musllinux-x86_64
-      artifacts: true
-    - job: build-wheel-musllinux-aarch64
-      artifacts: true
-    - job: build-wheel-macos-arm64
-      artifacts: true
-    - job: build-wheel-windows-x86_64
+    - job: build-release-dist
       artifacts: true
     - job: release-smoke-test
     - job: pages
@@ -976,8 +833,7 @@ publish-pypi:
     - cat SHA256SUMS
     - uvx twine check dist/*.whl dist/*.tar.gz
     # PEP 740: sign distributions with GitLab's ambient SIGSTORE_ID_TOKEN (`id` detects GITLAB_CI).
-    # Pin --python 3.14 --no-build so uvx fetches prebuilt manylinux wheels (UV_IMAGE uses Python 3.15
-    # without rustc, and rfc3161-client has no cp315 wheel yet).
+    # Pin --python 3.14 --no-build so uvx fetches prebuilt manylinux wheels on Linux SaaS runners.
     - uvx --python 3.14 --no-build pypi-attestations sign dist/*.whl dist/*.tar.gz
     - ls -lh dist/*.publish.attestation
     - for f in dist/*.whl dist/*.tar.gz; do test -s "${f}.publish.attestation"; done

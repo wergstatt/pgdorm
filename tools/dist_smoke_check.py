@@ -11,28 +11,11 @@ from typing import Annotated, Literal
 from cyclopts import App, Parameter
 
 MAX_SDIST_KIB = 1024.0
-MAX_DEV_WHEEL_MIB = 40.0
-MAX_RELEASE_WHEEL_MIB = 5.0
+MAX_DEV_WHEEL_MIB = 1.5
+MAX_RELEASE_WHEEL_MIB = 1.5
 
-REQUIRED_DEV_WHEEL_PATTERNS: tuple[str, ...] = (
-    "pgdorm-*-cp314-abi3-*.whl",
-    "pgdorm-*-cp315-abi3.abi3t-*.whl",
-)
-
-REQUIRED_RELEASE_WHEEL_PATTERNS: tuple[str, ...] = (
-    "pgdorm-*-cp314-abi3-*manylinux*x86_64.whl",
-    "pgdorm-*-cp315-abi3.abi3t-*manylinux*x86_64.whl",
-    "pgdorm-*-cp314-abi3-*manylinux*aarch64.whl",
-    "pgdorm-*-cp315-abi3.abi3t-*manylinux*aarch64.whl",
-    "pgdorm-*-cp314-abi3-*musllinux*x86_64.whl",
-    "pgdorm-*-cp315-abi3.abi3t-*musllinux*x86_64.whl",
-    "pgdorm-*-cp314-abi3-*musllinux*aarch64.whl",
-    "pgdorm-*-cp315-abi3.abi3t-*musllinux*aarch64.whl",
-    "pgdorm-*-cp314-abi3-*macosx*arm64.whl",
-    "pgdorm-*-cp315-abi3.abi3t-*macosx*arm64.whl",
-    "pgdorm-*-cp314-abi3-*win_amd64.whl",
-    "pgdorm-*-cp315-abi3.abi3t-*win_amd64.whl",
-)
+REQUIRED_DEV_WHEEL_PATTERNS: tuple[str, ...] = ("pgdorm-*-py3-none-any.whl",)
+REQUIRED_RELEASE_WHEEL_PATTERNS: tuple[str, ...] = ("pgdorm-*-py3-none-any.whl",)
 
 FORBIDDEN_SDIST_PARTS: tuple[str, ...] = (
     ".research/",
@@ -48,6 +31,20 @@ FORBIDDEN_SDIST_PARTS: tuple[str, ...] = (
     "/tools/",
     "/tests/",
 )
+
+FORBIDDEN_NATIVE_SUFFIXES: tuple[str, ...] = (".so", ".pyd", ".dll", ".dylib", ".rs")
+FORBIDDEN_NATIVE_BASENAMES: frozenset[str] = frozenset({"Cargo.toml", "Cargo.lock"})
+
+
+def _find_native_artifacts(names: Sequence[str]) -> list[str]:
+    bad: list[str] = []
+    for name in names:
+        basename = name.rsplit("/", 1)[-1]
+        if basename in FORBIDDEN_NATIVE_BASENAMES or name.lower().endswith(
+            FORBIDDEN_NATIVE_SUFFIXES
+        ):
+            bad.append(name)
+    return bad
 
 
 def check_sdist(dist_dir: Path) -> Path:
@@ -65,6 +62,9 @@ def check_sdist(dist_dir: Path) -> Path:
         forbidden = [n for n in names if any(p in n for p in FORBIDDEN_SDIST_PARTS)]
         if forbidden:
             raise AssertionError(f"Forbidden files leaked into sdist: {forbidden[:10]}")
+        native = _find_native_artifacts(names)
+        if native:
+            raise AssertionError(f"Native/compiled files leaked into sdist: {native[:10]}")
         pkg_infos = [n for n in names if n.endswith("/PKG-INFO") and n.count("/") == 1]
         if len(pkg_infos) != 1:
             raise AssertionError(f"Expected 1 top-level PKG-INFO in sdist, found {pkg_infos}")
@@ -107,26 +107,32 @@ def _validate_wheel_archive(whl: Path, *, mode: str, limit_mb: float) -> None:
     if mb > limit_mb:
         raise AssertionError(f"{whl.name} exceeds {limit_mb:.1f} MiB budget ({mb:.2f} MiB)")
     with zipfile.ZipFile(whl) as zf:
-        znames = set(zf.namelist())
-        if "pgdorm/py.typed" not in znames:
+        znames = zf.namelist()
+        native = _find_native_artifacts(znames)
+        if native:
+            raise AssertionError(f"Native/compiled files leaked into {whl.name}: {native[:10]}")
+        zset = set(znames)
+        if "pgdorm/py.typed" not in zset:
             raise AssertionError(f"{whl.name} missing pgdorm/py.typed")
-        if not any(n.endswith(".dist-info/METADATA") for n in znames):
+        if not any(n.endswith(".dist-info/METADATA") for n in zset):
             raise AssertionError(f"{whl.name} missing .dist-info/METADATA")
 
 
 def check_wheels(dist_dir: Path, *, mode: str) -> list[Path]:
     wheels = sorted(dist_dir.glob("pgdorm-*.whl"))
     if mode == "dev":
-        expected = len(REQUIRED_DEV_WHEEL_PATTERNS)
-        if len(wheels) != expected:
-            raise AssertionError(f"Expected {expected} dev wheels in {dist_dir}, found {wheels}")
-        _check_required_patterns(dist_dir, wheels, REQUIRED_DEV_WHEEL_PATTERNS, mode=mode)
+        patterns = REQUIRED_DEV_WHEEL_PATTERNS
         limit_mb = MAX_DEV_WHEEL_MIB
     elif mode == "release":
-        _check_required_patterns(dist_dir, wheels, REQUIRED_RELEASE_WHEEL_PATTERNS, mode=mode)
+        patterns = REQUIRED_RELEASE_WHEEL_PATTERNS
         limit_mb = MAX_RELEASE_WHEEL_MIB
     else:
         raise ValueError(f"Unsupported wheel validation mode: {mode!r}")
+
+    expected = len(patterns)
+    if len(wheels) != expected:
+        raise AssertionError(f"Expected {expected} {mode} wheel in {dist_dir}, found {wheels}")
+    _check_required_patterns(dist_dir, wheels, patterns, mode=mode)
 
     for whl in wheels:
         _validate_wheel_archive(whl, mode=mode, limit_mb=limit_mb)

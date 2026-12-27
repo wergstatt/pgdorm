@@ -11,15 +11,11 @@ from ws import add_workspace, clean_workspaces, list_workspaces, main, seed_work
 
 def _make_source(root: Path) -> Path:
     src = root / "source"
-    ext_dir = src / "python" / "pgdorm"
-    ext_dir.mkdir(parents=True)
-    (ext_dir / "_pgdorm.abi3.so").write_bytes(b"so-abi3")
-    (ext_dir / "_pgdorm.cpython-315-darwin.so").write_bytes(b"so-315")
-    (ext_dir / "other.py").write_text("# not an extension\n", encoding="utf-8")
+    src.mkdir(parents=True)
     return src
 
 
-def test_seed_workspace_copies_extensions_and_skips_self(tmp_path: Path) -> None:
+def test_seed_workspace_syncs_codegraph_and_respects_no_sync(tmp_path: Path) -> None:
     src = _make_source(tmp_path)
     dst = tmp_path / "target"
     dst.mkdir()
@@ -36,14 +32,10 @@ def test_seed_workspace_copies_extensions_and_skips_self(tmp_path: Path) -> None
         codegraph_bin=tmp_path / "pgdorm-codegraph",
         sync_runner=fake_sync,
     )
-    assert res.copied_extensions == ("_pgdorm.abi3.so", "_pgdorm.cpython-315-darwin.so")
     assert res.synced_codegraph is True
-    assert (dst / "python" / "pgdorm" / "_pgdorm.abi3.so").read_bytes() == b"so-abi3"
-    assert not (dst / "python" / "pgdorm" / "other.py").exists()
     assert sync_calls == [(tmp_path / "pgdorm-codegraph", dst.resolve())]
 
     self_res = seed_workspace(target=src, source=src, sync_codegraph=False)
-    assert self_res.copied_extensions == ()
     assert self_res.synced_codegraph is False
 
 
@@ -90,8 +82,8 @@ def test_add_list_and_clean_workspaces(tmp_path: Path) -> None:
         sync_codegraph=False,
         runner=fake_jj,
     )
-    assert res.copied_extensions == ("_pgdorm.abi3.so", "_pgdorm.cpython-315-darwin.so")
-    assert (base / "alpha" / "python" / "pgdorm" / "_pgdorm.abi3.so").is_file()
+    assert res.synced_codegraph is False
+    assert (base / "alpha").is_dir()
     assert commands[0] == [
         "--no-pager",
         "workspace",
@@ -133,7 +125,6 @@ def test_clean_empty_base_and_invalid_names_and_cli_seed(tmp_path: Path) -> None
     dst.mkdir()
     rc = main(["seed", "--target", str(dst), "--source", str(src), "--no-sync"])
     assert rc == 0
-    assert (dst / "python" / "pgdorm" / "_pgdorm.abi3.so").is_file()
 
 
 def test_clean_codegraph_drop_hook_unset_ok_and_warning(
@@ -170,7 +161,7 @@ def test_clean_codegraph_drop_hook_unset_ok_and_warning(
     assert res_unset.cg_warnings == ()
     assert cg_calls == []
 
-    monkeypatch.setenv("PGDORM_CODEGRAPH_DSN", "postgresql://postgres@localhost:5432/cg")
+    monkeypatch.setenv("PGDORM_CODEGRAPH_DSN", "postgresql://postgres@localhost:5432/pgd")
     (base / "beta").mkdir()
     res_ok = clean_workspaces("beta", base=base, jj_root=repo, runner=fake_jj, cg_drop_runner=ok_cg)
     assert res_ok.forgotten_errors == ()

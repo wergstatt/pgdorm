@@ -1,5 +1,4 @@
 import subprocess
-from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -7,14 +6,26 @@ import pytest
 from release import (
     BumpLevel,
     Version,
-    build_macos_wheel,
     bump_version_files,
     check_mr,
     compute_required_bump,
     generate_release_notes,
     parse_conventional_commit,
+    read_init_version,
+    read_project_version,
     verify_release,
 )
+
+
+def _write_project_version(root: Path, version: str, *, init_version: str | None = None) -> None:
+    (root / "pyproject.toml").write_text(
+        f'[project]\nname = "pgdorm"\nversion = "{version}"\n',
+        encoding="utf-8",
+    )
+    init_path = root / "python" / "pgdorm" / "__init__.py"
+    init_path.parent.mkdir(parents=True, exist_ok=True)
+    init_ver = init_version if init_version is not None else version
+    init_path.write_text(f'__version__ = "{init_ver}"\n', encoding="utf-8")
 
 
 def test_version_parsing_and_ordering() -> None:
@@ -120,14 +131,9 @@ def test_generate_release_notes_and_bump_files(tmp_path: Path) -> None:
     )
     assert empty_notes == "Release `v0.1.0`."
 
-    (tmp_path / "Cargo.toml").write_text(
-        '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\nedition = "2021"\n',
-        encoding="utf-8",
-    )
-    (tmp_path / "Cargo.lock").write_text(
-        '[[package]]\nname = "pgdorm-py"\nversion = "0.1.0"\n',
-        encoding="utf-8",
-    )
+    _write_project_version(tmp_path, "0.1.0")
+    assert read_project_version(tmp_path) == Version(major=0, minor=1, patch=0)
+    assert read_init_version(tmp_path) == Version(major=0, minor=1, patch=0)
 
     out = tmp_path / "notes.md"
     env_out = tmp_path / "release.env"
@@ -146,8 +152,16 @@ def test_generate_release_notes_and_bump_files(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Version mismatch"):
         verify_release(tag="v0.2.0", check_commits=False, root=tmp_path)
 
+    _write_project_version(tmp_path, "0.1.0", init_version="0.1.1")
+    with pytest.raises(ValueError, match=r"Version mismatch: pyproject\.toml"):
+        verify_release(tag="v0.1.0", check_commits=False, root=tmp_path)
+
+    _write_project_version(tmp_path, "0.1.0")
     bump_version_files(Version(major=0, minor=2, patch=0), root=tmp_path)
-    assert 'version = "0.2.0"' in (tmp_path / "Cargo.toml").read_text()
+    assert 'version = "0.2.0"' in (tmp_path / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.2.0"' in (tmp_path / "python" / "pgdorm" / "__init__.py").read_text(
+        encoding="utf-8"
+    )
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -159,18 +173,7 @@ def test_check_mr_and_duplicate_release_guard(tmp_path: Path) -> None:
     _git(tmp_path, "config", "user.name", "Test")
     _git(tmp_path, "config", "user.email", "test@example.com")
 
-    def _write_ver(v: str) -> None:
-        (tmp_path / "Cargo.toml").write_text(
-            "[workspace]\nmembers = []\n\n[workspace.package]\n"
-            f'version = "{v}"\nedition = "2021"\n',
-            encoding="utf-8",
-        )
-        (tmp_path / "Cargo.lock").write_text(
-            f'[[package]]\nname = "pgdorm-py"\nversion = "{v}"\n',
-            encoding="utf-8",
-        )
-
-    _write_ver("0.1.0")
+    _write_project_version(tmp_path, "0.1.0")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "chore: init")
 
@@ -198,14 +201,14 @@ def test_check_mr_and_duplicate_release_guard(tmp_path: Path) -> None:
         check_mr(base_ref="main", root=tmp_path)
 
     # Patch bump (0.1.1) for a feat: commit -> rejected (needs >= 0.2.0).
-    _write_ver("0.1.1")
+    _write_project_version(tmp_path, "0.1.1")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "chore: bump patch")
     with pytest.raises(ValueError, match="Insufficient SemVer bump"):
         check_mr(base_ref="main", root=tmp_path)
 
     # Minor bump (0.2.0) -> accepted!
-    _write_ver("0.2.0")
+    _write_project_version(tmp_path, "0.2.0")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "chore: bump minor")
     ver2, bump2 = check_mr(base_ref="main", root=tmp_path)
@@ -213,51 +216,37 @@ def test_check_mr_and_duplicate_release_guard(tmp_path: Path) -> None:
     assert bump2 is BumpLevel.MINOR
 
 
-def test_prerelease_cargo_semver_and_pep440_end_to_end(tmp_path: Path) -> None:
-    v_a1_pep = Version.parse("0.4.0a1")
-    v_a1_cargo = Version.parse("0.4.0-alpha.1")
-    v_b2 = Version.parse("0.4.0-beta.2")
-    v_rc1 = Version.parse("0.4.0-rc.1")
+def test_prerelease_pep440_end_to_end(tmp_path: Path) -> None:
+    v_a1 = Version.parse("0.4.0a1")
+    v_b2 = Version.parse("0.4.0b2")
+    v_rc1 = Version.parse("0.4.0rc1")
     v_final = Version.parse("0.4.0")
 
-    assert v_a1_pep == v_a1_cargo
-    assert str(v_a1_cargo) == "0.4.0a1"
-    assert v_a1_pep.cargo_str() == "0.4.0-alpha.1"
-    assert v_b2.cargo_str() == "0.4.0-beta.2"
-    assert v_rc1.cargo_str() == "0.4.0-rc.1"
-    assert v_final.cargo_str() == "0.4.0"
-    assert v_a1_pep.release_base() == v_final
-    assert v_a1_pep < v_b2 < v_rc1 < v_final
+    assert str(v_a1) == "0.4.0a1"
+    assert v_a1.release_base() == v_final
+    assert v_a1 < v_b2 < v_rc1 < v_final
 
     _git(tmp_path, "init", "-b", "main")
     _git(tmp_path, "config", "user.name", "Test")
     _git(tmp_path, "config", "user.email", "test@example.com")
 
-    def _write_ver(v: Version) -> None:
-        (tmp_path / "Cargo.toml").write_text(
-            "[workspace]\nmembers = []\n\n[workspace.package]\n"
-            f'version = "{v.cargo_str()}"\nedition = "2021"\n',
-            encoding="utf-8",
-        )
-        (tmp_path / "Cargo.lock").write_text(
-            f'[[package]]\nname = "pgdorm-py"\nversion = "{v.cargo_str()}"\n',
-            encoding="utf-8",
-        )
-
-    _write_ver(Version.parse("0.3.0"))
+    _write_project_version(tmp_path, "0.3.0")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "chore(release): prepare v0.3.0")
     _git(tmp_path, "tag", "v0.3.0")
 
-    # bump_version_files writes Cargo SemVer to Cargo.toml
-    bump_version_files(v_a1_pep, root=tmp_path)
-    assert 'version = "0.4.0-alpha.1"' in (tmp_path / "Cargo.toml").read_text(encoding="utf-8")
+    # bump_version_files writes PEP 440 to pyproject.toml and __init__.py
+    bump_version_files(v_a1, root=tmp_path)
+    assert 'version = "0.4.0a1"' in (tmp_path / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.4.0a1"' in (tmp_path / "python" / "pgdorm" / "__init__.py").read_text(
+        encoding="utf-8"
+    )
     _git(tmp_path, "checkout", "--", ".")
 
     # 0.3.0 -> 0.3.1a1 with feat: must FAIL (base 0.3.1 < 0.4.0)
     _git(tmp_path, "checkout", "-b", "pre-mr")
     (tmp_path / "f1.txt").write_text("feat\n", encoding="utf-8")
-    _write_ver(Version.parse("0.3.1a1"))
+    _write_project_version(tmp_path, "0.3.1a1")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "feat(query): add by_name")
     with pytest.raises(ValueError, match="Insufficient SemVer bump"):
@@ -266,11 +255,11 @@ def test_prerelease_cargo_semver_and_pep440_end_to_end(tmp_path: Path) -> None:
         verify_release(tag="v0.3.1a1", check_commits=True, root=tmp_path)
 
     # 0.3.0 -> 0.4.0a1 with feat: PASSES check_mr and verify_release!
-    _write_ver(v_a1_pep)
+    _write_project_version(tmp_path, "0.4.0a1")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "chore(release): prepare v0.4.0a1")
     mr_ver, mr_bump = check_mr(base_ref="main", root=tmp_path)
-    assert mr_ver == v_a1_pep
+    assert mr_ver == v_a1
     assert mr_bump is BumpLevel.MINOR
     dotenv = tmp_path / "release.env"
     notes_out = tmp_path / "release_notes.md"
@@ -281,7 +270,7 @@ def test_prerelease_cargo_semver_and_pep440_end_to_end(tmp_path: Path) -> None:
         write_dotenv=dotenv,
         root=tmp_path,
     )
-    assert rel_ver == v_a1_pep
+    assert rel_ver == v_a1
     assert dotenv.read_text(encoding="utf-8") == "RELEASE_VERSION=0.4.0a1\nRELEASE_TAG=v0.4.0a1\n"
     assert "### Added\n\n- **query**: add by_name" in notes_out.read_text(encoding="utf-8")
 
@@ -291,7 +280,7 @@ def test_prerelease_cargo_semver_and_pep440_end_to_end(tmp_path: Path) -> None:
     _git(tmp_path, "tag", "v0.4.0a1")
 
     _git(tmp_path, "checkout", "-b", "pre-mr-2")
-    _write_ver(Version.parse("0.4.0a2"))
+    _write_project_version(tmp_path, "0.4.0a2")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "feat(query): follow-up alpha feature")
     assert check_mr(base_ref="main", root=tmp_path)[0] == Version.parse("0.4.0a2")
@@ -304,80 +293,11 @@ def test_prerelease_cargo_semver_and_pep440_end_to_end(tmp_path: Path) -> None:
     _git(tmp_path, "tag", "v0.4.0a2")
 
     _git(tmp_path, "checkout", "-b", "final-mr")
-    _write_ver(v_final)
+    _write_project_version(tmp_path, "0.4.0")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "fix(query): final polish for 0.4.0")
     assert check_mr(base_ref="main", root=tmp_path)[0] == v_final
     assert verify_release(tag="v0.4.0", check_commits=True, root=tmp_path) == v_final
-
-
-def test_build_macos_wheel_commands_and_error_guards(tmp_path: Path) -> None:
-    out_dir = tmp_path / "dist"
-    with pytest.raises(RuntimeError, match="requires macOS"):
-        build_macos_wheel(out_dir=out_dir, root=tmp_path, platform_name="linux")
-
-    invoked: list[list[str]] = []
-
-    def _ok_runner(args: Sequence[str], _root: Path) -> subprocess.CompletedProcess[str]:
-        invoked.append(list(args))
-        if "maturin" in args:
-            (out_dir / "pgdorm-0.117.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl").write_bytes(b"whl")
-        return subprocess.CompletedProcess(list(args), 0, stdout="PASSED", stderr="")
-
-    wheels = build_macos_wheel(
-        out_dir=out_dir,
-        root=tmp_path,
-        platform_name="darwin",
-        runner=_ok_runner,
-    )
-    assert [w.name for w in wheels] == ["pgdorm-0.117.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl"]
-    assert invoked[0][:9] == [
-        "run",
-        "--no-sync",
-        "maturin",
-        "build",
-        "--locked",
-        "--release",
-        "--strip",
-        "--target",
-        "aarch64-apple-darwin",
-    ]
-    assert invoked[1][:4] == ["tool", "run", "twine", "check"]
-
-    def _fail_build(args: Sequence[str], _root: Path) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(list(args), 2, stdout="", stderr="cargo failed")
-
-    with pytest.raises(RuntimeError, match="maturin build failed"):
-        build_macos_wheel(
-            out_dir=tmp_path / "empty",
-            root=tmp_path,
-            platform_name="darwin",
-            runner=_fail_build,
-        )
-
-    def _no_wheel(args: Sequence[str], _root: Path) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(list(args), 0, stdout="", stderr="")
-
-    with pytest.raises(RuntimeError, match="No macOS arm64 wheel found"):
-        build_macos_wheel(
-            out_dir=tmp_path / "empty2",
-            root=tmp_path,
-            platform_name="darwin",
-            runner=_no_wheel,
-        )
-
-    def _fail_twine(args: Sequence[str], _root: Path) -> subprocess.CompletedProcess[str]:
-        if "twine" in args:
-            return subprocess.CompletedProcess(list(args), 1, stdout="", stderr="bad metadata")
-        return subprocess.CompletedProcess(list(args), 0, stdout="", stderr="")
-
-    with pytest.raises(RuntimeError, match="twine check failed"):
-        build_macos_wheel(
-            out_dir=out_dir,
-            root=tmp_path,
-            platform_name="darwin",
-            runner=_fail_twine,
-        )
 
 
 def test_check_msg_validates_conventional_commits(tmp_path: Path) -> None:

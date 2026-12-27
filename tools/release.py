@@ -12,17 +12,16 @@ from release_git import (
     REPO_ROOT,
     SEMVER_RE,
     Version,
-    build_macos_wheel,
     bump_version_files,
     check_mr,
     check_pypi_version_free,
     find_previous_tag,
     has_active_allowed_signers,
     list_release_tags,
-    read_cargo_lock_version,
-    read_cargo_version,
-    read_cargo_version_at_ref,
     read_commit_messages,
+    read_init_version,
+    read_project_version,
+    read_project_version_at_ref,
     tag_exists,
     verify_release,
     verify_tag_signature,
@@ -44,7 +43,6 @@ __all__ = [
     "BumpLevel",
     "ParsedCommit",
     "Version",
-    "build_macos_wheel",
     "bump_version_files",
     "check_mr",
     "check_pypi_version_free",
@@ -54,10 +52,10 @@ __all__ = [
     "has_active_allowed_signers",
     "list_release_tags",
     "parse_conventional_commit",
-    "read_cargo_lock_version",
-    "read_cargo_version",
-    "read_cargo_version_at_ref",
     "read_commit_messages",
+    "read_init_version",
+    "read_project_version",
+    "read_project_version_at_ref",
     "tag_exists",
     "verify_release",
     "verify_tag_signature",
@@ -120,7 +118,7 @@ def _cmd_next_version(
         bool, Parameter(negative="", help="Promote 0.x breaking -> 1.0.")
     ] = False,
 ) -> int:
-    current = read_cargo_version()
+    current = read_project_version()
     prev_tag = since or find_previous_tag()
     rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
     messages = read_commit_messages(rev_range)
@@ -131,11 +129,11 @@ def _cmd_next_version(
         return 1
     base = Version.from_tag(prev_tag) if prev_tag else current
     suggested = base.bump(bump, promote_stable=promote_stable) if prev_tag else current
-    print(f"Current Cargo.toml version : {current}")
-    print(f"Previous reachable tag     : {prev_tag or '(none — initial release)'}")
-    print(f"Commits analyzed           : {len(messages)} ({rev_range})")
-    print(f"Implied SemVer bump        : {bump.label()}")
-    print(f"Suggested next version     : {suggested}")
+    print(f"Current pyproject.toml version : {current}")
+    print(f"Previous reachable tag         : {prev_tag or '(none — initial release)'}")
+    print(f"Commits analyzed               : {len(messages)} ({rev_range})")
+    print(f"Implied SemVer bump            : {bump.label()}")
+    print(f"Suggested next version         : {suggested}")
     return 0
 
 
@@ -153,10 +151,10 @@ def _cmd_check_mr(
     return 0
 
 
-@_APP.command(name="verify", help="Verify tag/Cargo/SemVer/signature parity.")
+@_APP.command(name="verify", help="Verify tag/pyproject/__init__/SemVer/signature parity.")
 def _cmd_verify(
     *,
-    tag: Annotated[str | None, Parameter(help="Target tag (default: v<Cargo.toml>).")] = None,
+    tag: Annotated[str | None, Parameter(help="Target tag (default: v<pyproject.toml>).")] = None,
     check_signature: Annotated[bool, Parameter(negative="", help="Verify SSH signature.")] = False,
     check_unique: Annotated[bool, Parameter(negative="", help="Fail if tag exists.")] = False,
     check_pypi: Annotated[bool, Parameter(negative="", help="Fail if version is on PyPI.")] = False,
@@ -165,7 +163,7 @@ def _cmd_verify(
     write_dotenv: Annotated[Path | None, Parameter(help="Write RELEASE_* dotenv file.")] = None,
     write_verify_suite: Annotated[Path | None, Parameter(help="Write child CI YAML path.")] = None,
 ) -> int:
-    resolved_tag = tag or f"v{read_cargo_version()}"
+    resolved_tag = tag or f"v{read_project_version()}"
     try:
         ver = verify_release(
             tag=resolved_tag,
@@ -181,7 +179,7 @@ def _cmd_verify(
     except (TypeError, ValueError) as exc:
         print(f"Release verification failed: {exc}", file=sys.stderr)
         return 1
-    print(f"OK: release v{ver} matches Cargo.toml, Cargo.lock, and SemVer rules.")
+    print(f"OK: release v{ver} matches pyproject.toml, __init__.py, and SemVer rules.")
     return 0
 
 
@@ -189,9 +187,11 @@ def _cmd_verify(
 def _cmd_notes(
     *,
     since: Annotated[str | None, Parameter(help="Base tag (default: latest reachable v*).")] = None,
-    version: Annotated[str | None, Parameter(help="Target version (default: Cargo.toml).")] = None,
+    version: Annotated[
+        str | None, Parameter(help="Target version (default: pyproject.toml).")
+    ] = None,
 ) -> int:
-    ver = Version.parse(version) if version else read_cargo_version()
+    ver = Version.parse(version) if version else read_project_version()
     prev_tag = since or find_previous_tag(exclude_tag=f"v{ver}")
     rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
     messages = read_commit_messages(rev_range)
@@ -199,7 +199,7 @@ def _cmd_notes(
     return 0
 
 
-@_APP.command(name="bump", help="Bump Cargo.toml version.")
+@_APP.command(name="bump", help="Bump pyproject.toml and python/pgdorm/__init__.py versions.")
 def _cmd_bump(
     version: Annotated[str, Parameter(help="Target version (e.g. 0.2.0, 1.0.0) or 'auto'.")],
     *,
@@ -207,7 +207,7 @@ def _cmd_bump(
         bool, Parameter(negative="", help="Promote 0.x breaking -> 1.0.")
     ] = False,
 ) -> int:
-    current = read_cargo_version()
+    current = read_project_version()
     if version == "auto":
         prev_tag = find_previous_tag()
         rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
@@ -224,9 +224,9 @@ def _cmd_bump(
         target = Version.parse(version)
 
     bump_version_files(target)
-    print(f"Bumped Cargo.toml: {current} -> {target}")
+    print(f"Bumped pyproject.toml & python/pgdorm/__init__.py: {current} -> {target}")
     print("Next steps:")
-    print("  1. Sync lockfile:  cargo metadata --format-version 1 > /dev/null")
+    print("  1. Sync lockfile:  uv lock")
     print(f"  2. Commit release: jj commit -m 'chore(release): prepare v{target}'")
     print("  3. Preview notes:  uv run --no-sync python tools/release.py notes")
     return 0
@@ -274,30 +274,6 @@ def _cmd_pre_push() -> int:
         rc = _verify_pushed_ref(local_ref, local_sha, remote_sha, zero_sha=zero_sha)
         if rc != 0:
             return rc
-    return 0
-
-
-@_APP.command(
-    name="build-macos-wheel",
-    help="Build a stripped Apple Silicon (aarch64-apple-darwin) release wheel and run twine check.",
-)
-def _cmd_build_macos_wheel(
-    *,
-    out_dir: Annotated[Path, Parameter(help="Output directory for built wheel(s).")] = (
-        REPO_ROOT / "dist"
-    ),
-    python: Annotated[str, Parameter(help="Target Python interpreter for maturin -i.")] = (
-        "python3.15"
-    ),
-) -> int:
-    try:
-        wheels = build_macos_wheel(out_dir=out_dir, python=python)
-    except RuntimeError as exc:
-        print(f"macOS wheel build failed: {exc}", file=sys.stderr)
-        return 1
-    for whl in wheels:
-        size_mb = whl.stat().st_size / (1024 * 1024)
-        print(f"OK: built and verified {whl} ({size_mb:.2f} MiB)")
     return 0
 
 

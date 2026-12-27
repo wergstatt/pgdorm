@@ -13,4 +13,4 @@ Thanks for contributing to `pgdorm`!
 ### Checklist
 
 - [ ] Commits follow Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, etc.)
-- [ ] `Cargo.toml` / `Cargo.lock` versions were **not** bumped (maintainers handle SemVer bumps on release branches)
+- [ ] `pyproject.toml` / `python/pgdorm/__init__.py` versions were **not** bumped (maintainers handle SemVer bumps on release branches)

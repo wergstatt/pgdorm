@@ -55,27 +55,27 @@ def test_dag_fail_slow_runs_unrelated_siblings_and_skips_dependents() -> None:
 
 
 def test_dag_enforces_lock_group_mutual_exclusion() -> None:
-    in_cargo = 0
-    max_concurrent_cargo = 0
+    in_group = 0
+    max_concurrent = 0
     lock = threading.Lock()
 
     def runner(task: TaskSpec) -> TaskResult:
-        nonlocal in_cargo, max_concurrent_cargo
+        nonlocal in_group, max_concurrent
         with lock:
-            in_cargo += 1
-            max_concurrent_cargo = max(max_concurrent_cargo, in_cargo)
+            in_group += 1
+            max_concurrent = max(max_concurrent, in_group)
         time.sleep(0.03)
         with lock:
-            in_cargo -= 1
+            in_group -= 1
         return TaskResult(name=task.name, status="passed", elapsed_s=0.03, returncode=0)
 
     tasks = (
-        TaskSpec(name="clippy", cmd=("true",), lock_group="cargo"),
-        TaskSpec(name="test", cmd=("true",), lock_group="cargo"),
+        TaskSpec(name="job-a", cmd=("true",), lock_group="serial"),
+        TaskSpec(name="job-b", cmd=("true",), lock_group="serial"),
     )
     results = run_dag(tasks, max_weight=8, runner=runner)
     assert all(r.status == "passed" for r in results)
-    assert max_concurrent_cargo == 1
+    assert max_concurrent == 1
 
 
 def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
@@ -103,26 +103,30 @@ def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
         "pytest-pgbouncer",
     }
     assert "origin-main-ancestry" in by_name
-    for xdist_task in ("pytest-integration", "pytest-pgbouncer", "compat-old-examples"):
+    for xdist_task in (
+        "pytest-docs",
+        "pytest-integration",
+        "pytest-pgbouncer",
+        "compat-old-examples",
+    ):
         assert "--dist=worksteal" in by_name[xdist_task].cmd
-    assert "cargo-llvm-cov" in by_name
-    assert "--check-base-ratchet" in by_name["cargo-llvm-cov"].cmd
-    assert "rust-cov-prepare" in by_name
-    assert "rust-coverage-combine" in by_name
+    assert not any(
+        t.name.startswith(("cargo-", "rust-", "maturin-")) or t.lock_group == "cargo" for t in tasks
+    )
     assert "wheel-smoke" in by_name
     wheel_smoke_cmd = " ".join(by_name["wheel-smoke"].cmd)
-    assert "--no-default-features --features pyo3/extension-module,abi3t-py315" in wheel_smoke_cmd
-    assert "cp314-abi3" in wheel_smoke_cmd
-    assert "cp315-abi3.abi3t" in wheel_smoke_cmd
+    assert "uv build" in wheel_smoke_cmd
+    assert "py3-none-any.whl" in wheel_smoke_cmd
     assert "--python 3.14" in wheel_smoke_cmd
     assert "--python 3.15t" in wheel_smoke_cmd
-    assert "abi3t-py315" in " ".join(by_name["cargo-clippy"].cmd)
     assert "repo-lint" in by_name
-    assert by_name["archmap-fresh"].lock_group == "cargo"
+    assert by_name["archmap-fresh"].lock_group is None
+    assert "--rust" not in by_name["archmap-fresh"].cmd
     pre_commit_names = {
         t.name for t in build_tasks(stage="pre-commit", cpus=16, cov_dir=Path("/tmp"))
     }
     assert "origin-main-ancestry" not in pre_commit_names
+    assert not any(name.startswith(("cargo-", "rust-")) for name in pre_commit_names)
     for pg_task in (
         "pytest-docs",
         "pytest-integration",

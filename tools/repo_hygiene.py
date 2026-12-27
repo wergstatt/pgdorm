@@ -26,7 +26,6 @@ ALLOWED_EXTENSIONS: frozenset[str] = frozenset(
         ".py",
         ".pyi",
         ".rs",
-        ".snap",
         ".sql",
         ".svg",
         ".toml",
@@ -62,40 +61,13 @@ MAX_CODE_FILE_LINES = 800
 MAX_SOURCE_FILE_LINES = 450
 MAX_CODE_FILE_BYTES = 46_080  # 45 KiB hard ceiling for `.py` and `.rs` source/test files
 CODE_FILE_SUFFIXES: frozenset[str] = frozenset({".py", ".rs"})
-SOURCE_CODE_PREFIXES: tuple[str, ...] = ("python/", "crates/")
-CODE_SIZE_EXEMPT_EXACT: frozenset[str] = frozenset({"python/pgdorm/_pgdorm.pyi"})
+SOURCE_CODE_PREFIXES: tuple[str, ...] = ("python/",)
+CODE_SIZE_EXEMPT_EXACT: frozenset[str] = frozenset()
 CODE_SIZE_EXEMPT_PREFIXES: tuple[str, ...] = ("examples/",)
 
-# Shrinking grandfather caps for pre-existing source/Rust-test files above MAX_SOURCE_FILE_LINES.
-# New files under `python/` or `crates/` must stay <= 450 LOC; grandfathered files must not grow.
-GRANDFATHERED_SOURCE_FILE_LINES: frozendict[str, int] = frozendict(
-    {
-        "crates/pgdorm-compiler/src/coverage/probe_dml/insert.rs": 476,
-        "crates/pgdorm-compiler/src/coverage/probe_select/set_ops_with.rs": 469,
-        "crates/pgdorm-compiler/src/ddl.rs": 467,
-        "crates/pgdorm-compiler/src/emit/dml.rs": 530,
-        "crates/pgdorm-compiler/src/emit/insert.rs": 518,
-        "crates/pgdorm-compiler/src/visit/map.rs": 453,
-        "crates/pgdorm-compiler/tests/compiler_invariants.rs": 493,
-        "crates/pgdorm-compiler/tests/dml_merge_golden/merge.rs": 471,
-        "crates/pgdorm-compiler/tests/select_golden.rs": 573,
-        "crates/pgdorm-compiler/tests/sql_coverage_golden/cte_shadowing_and_nullability.rs": 491,
-        "crates/pgdorm-compiler/tests/sql_coverage_golden/dml_nulls_not_distinct_and_batch.rs": 452,
-        "crates/pgdorm-compiler/tests/sql_coverage_golden/stages_six_stage_and_limits.rs": 472,
-        "crates/pgdorm-erd/src/graph.rs": 484,
-        "crates/pgdorm-erd/src/layout.rs": 525,
-        "crates/pgdorm-erd/src/tests.rs": 527,
-        "crates/pgdorm-ir/src/schema/mod.rs": 495,
-        "crates/pgdorm-py/src/ddl/mod.rs": 507,
-        "crates/pgdorm-py/src/pool/mod.rs": 536,
-        "crates/pgdorm-py/src/query/mod.rs": 502,
-        "crates/pgdorm-wire/src/codec/mod.rs": 515,
-        "crates/pgdorm-wire/src/stream.rs": 506,
-        "crates/pgdorm-wire/tests/codec_roundtrip.rs": 487,
-        "crates/pgdorm-wire/tests/protocol_faults/pooler_and_fusion.rs": 521,
-        "python/pgdorm/codegraph/_sync/_telemetry.py": 459,
-    }
-)
+# Shrinking grandfather caps for pre-existing source files above MAX_SOURCE_FILE_LINES.
+# New files under `python/` must stay <= 450 LOC; grandfathered files must not grow.
+GRANDFATHERED_SOURCE_FILE_LINES: frozendict[str, int] = frozendict()
 
 
 def is_allowed_path(path: Path) -> bool:

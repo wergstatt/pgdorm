@@ -35,6 +35,5 @@ def test_size_and_complexity_stay_within_budget() -> None:
 
 @pytest.mark.parametrize("kind", ["snapshot", "diagrams"])
 def test_architecture_map_is_fresh(kind: str) -> None:
-    # The cargo-modules Rust maps take ~10 s to rebuild, so `archmap check --rust` covers them.
-    stale = drift() if kind == "snapshot" else stale_diagrams(rust_modules=False)
+    stale = drift() if kind == "snapshot" else stale_diagrams()
     assert not stale, f"Stale architecture {kind} {stale}: {_FIX}"

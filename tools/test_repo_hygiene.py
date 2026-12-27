@@ -26,14 +26,13 @@ def test_allowlist_accepts_known_and_rejects_binaries() -> None:
     assert is_allowed_path(Path("docs/assets/art/brand/social-card.png"))
     assert is_allowed_path(Path(".coveragerc.unit"))
     assert is_allowed_path(Path("tests/quickstart/__snapshots__/test_a.ambr"))
-    assert is_allowed_path(Path("crates/pgdorm-compiler/tests/snapshots/select_golden__a.snap"))
+    assert is_allowed_path(Path("bench/rust_seaorm/src/main.rs"))
 
     assert not is_allowed_path(Path("scripts/deploy.sh"))
     assert not is_allowed_path(Path("tools/helper.cjs"))
     assert not is_allowed_path(Path("random/font.woff2"))
     assert not is_allowed_path(Path("dist/pgdorm-0.1.0.whl"))
-    assert not is_allowed_path(Path("python/pgdorm/_pgdorm.abi3.so"))
-    assert not is_allowed_path(Path("python/pgdorm/_pgdorm.abi3t.so"))
+    assert not is_allowed_path(Path("python/pgdorm/ext.so"))
     assert not is_allowed_path(Path(".DS_Store"))
     assert not is_allowed_path(Path("data/sample.parquet"))
     assert not is_allowed_path(Path("docs/screenshot.png"))
@@ -69,10 +68,10 @@ def test_code_file_line_and_byte_ceilings(tmp_path: Path) -> None:
     errs_lines = check_files([over_lines], root=tmp_path)
     assert any(f"{MAX_CODE_FILE_LINES}-line code file ceiling" in e for e in errs_lines)
 
-    at_byte_limit = _write("crates/demo/src/exact.rs", b"/" * MAX_CODE_FILE_BYTES)
+    at_byte_limit = _write("bench/rust_seaorm/src/exact.rs", b"/" * MAX_CODE_FILE_BYTES)
     assert check_files([at_byte_limit], root=tmp_path) == []
 
-    over_bytes = _write("crates/demo/src/wide.rs", b"/" * (MAX_CODE_FILE_BYTES + 1))
+    over_bytes = _write("bench/rust_seaorm/src/wide.rs", b"/" * (MAX_CODE_FILE_BYTES + 1))
     errs_bytes = check_files([over_bytes], root=tmp_path)
     assert any(f"{MAX_CODE_FILE_BYTES:,}-byte code file ceiling" in e for e in errs_bytes)
 
@@ -82,14 +81,11 @@ def test_code_file_line_and_byte_ceilings(tmp_path: Path) -> None:
     assert any("byte code file ceiling" in e for e in errs_both)
 
     # Exempt paths and non-code files are unaffected.
-    pyi_stub = _write(
-        "python/pgdorm/_pgdorm.pyi", (b"x" * 100 + b"\n") * (MAX_CODE_FILE_LINES + 10)
-    )
     example_py = _write("examples/long_story.py", (b"x" * 100 + b"\n") * (MAX_CODE_FILE_LINES + 10))
     long_md = _write("docs/long.md", b"text\n" * (MAX_CODE_FILE_LINES + 10))
-    assert check_files([pyi_stub, example_py, long_md], root=tmp_path) == []
+    assert check_files([example_py, long_md], root=tmp_path) == []
 
-    # Proactive <= 450 LOC ceiling applies to python/ and crates/ source files.
+    # Proactive <= 450 LOC ceiling applies to python/ source files.
     src_at_limit = _write("python/pgdorm/demo.py", b"x = 1\n" * MAX_SOURCE_FILE_LINES)
     assert check_files([src_at_limit], root=tmp_path) == []
 
@@ -97,22 +93,9 @@ def test_code_file_line_and_byte_ceilings(tmp_path: Path) -> None:
     errs_src = check_files([src_over_limit], root=tmp_path)
     assert any(f"{MAX_SOURCE_FILE_LINES}-line source file ceiling" in e for e in errs_src)
 
-    rs_over_limit = _write("crates/demo/src/too_big.rs", b"// ok\n" * (MAX_SOURCE_FILE_LINES + 1))
-    errs_rs = check_files([rs_over_limit], root=tmp_path)
-    assert any(f"{MAX_SOURCE_FILE_LINES}-line source file ceiling" in e for e in errs_rs)
-
     # Non-source paths (tools/, tests/) remain governed by the 800-line ceiling.
     tool_mid = _write("tools/mid_size.py", b"x = 1\n" * (MAX_SOURCE_FILE_LINES + 50))
     assert check_files([tool_mid], root=tmp_path) == []
-
-    # Grandfathered source files pass up to their pinned cap and fail if grown by even 1 line.
-    sample_gf, gf_cap = next(iter(GRANDFATHERED_SOURCE_FILE_LINES.items()))
-    gf_at_cap = _write(sample_gf, b"// ok\n" * gf_cap)
-    assert check_files([gf_at_cap], root=tmp_path) == []
-
-    gf_grown = _write(sample_gf, b"// ok\n" * (gf_cap + 1))
-    errs_gf = check_files([gf_grown], root=tmp_path)
-    assert any("grandfathered source file grew" in e for e in errs_gf)
 
 
 def test_grandfathered_source_caps_match_live_repo() -> None:
@@ -282,13 +265,7 @@ def test_repo_lint_consolidated_rules(tmp_path: Path) -> None:
     issues, _ = lint_file_issues(dc_bad, root=tmp_path)
     assert {"dataclass-options", "dataclass-replace"} <= {i.rule for i in issues}
 
-    # 4. `ffi-arity`, `cli-no-getattr`, `raw-sql-ast`, `no-internal-typed-dict`.
-    ffi_bad = _write(
-        "python/pgdorm/bad_ffi.py",
-        "from pgdorm._pgdorm import compile_query\ncompile_query(1, 2, 3, 4, 5, 6, 7, 8, 9)\n",
-    )
-    assert {i.rule for i in lint_file_issues(ffi_bad, root=tmp_path)[0]} == {"ffi-arity"}
-
+    # 4. `cli-no-getattr`, `raw-sql-ast`, `no-internal-typed-dict`.
     cli_bad = _write(
         "python/pgdorm/migrate/_cli/_x.py",
         "def f(o: object) -> object:\n    return getattr(o, 'x')\n",
@@ -331,8 +308,7 @@ def test_repo_lint_consolidated_rules(tmp_path: Path) -> None:
     # Repo report respects `[limits].typing_casts` from budget.toml.
     _write(
         "tools/archmap/budget.toml",
-        "[limits]\nfunction_args = 8\nfunction_cognitive = 15\n"
-        "ffi_call_arity = 8\ntyping_casts = 0\n",
+        "[limits]\nfunction_args = 8\nfunction_cognitive = 15\ntyping_casts = 0\n",
     )
     report = lint_repo_report(root=tmp_path, dirs=("python",))
     assert report.typing_cast_count == 1
@@ -381,7 +357,6 @@ def test_load_budget_rejects_cognitive_complexity_grandfathering(tmp_path: Path)
         "function_args = 8\n"
         "function_cognitive = 15\n"
         "docs_branch_cov = 70.0\n"
-        "rust_diff_cov = 90.0\n"
         "sql_branch_cov = 99.0\n\n"
         "[functions]\n"
         '"tools/demo.py::heavy" = 20\n',

@@ -53,7 +53,6 @@ __all__ = [
     "LintReport",
     "check_cli_no_getattr",
     "check_dataclass_rules",
-    "check_ffi_arity",
     "check_imports",
     "check_indented_sql",
     "check_no_compile_value_error",
@@ -357,43 +356,3 @@ def check_raw_sql_ast(tree: ast.AST, rel: str, out: list[LintIssue]) -> None:
         _check_raw_sql_node(
             node, rel, in_pkg=in_pkg, in_ddl_pkg=in_ddl_pkg, in_tests=in_tests, out=out
         )
-
-
-def _collect_ffi_names(tree: ast.AST) -> set[str]:
-    names: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "pgdorm._pgdorm":
-            names.update(alias.asname or alias.name for alias in node.names)
-    return names
-
-
-def _is_ffi_func_src(func_src: str, ffi_names: set[str]) -> bool:
-    root_name = func_src.split(".", 1)[0]
-    return (
-        root_name in ffi_names
-        or "Rust" in func_src
-        or "_pgdorm" in func_src
-        or "._rust." in func_src
-    )
-
-
-def check_ffi_arity(tree: ast.AST, rel: str, max_arity: int, out: list[LintIssue]) -> None:
-    if not rel.startswith("python/pgdorm/"):
-        return
-    ffi_names = _collect_ffi_names(tree)
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        arity = len(node.args) + len(node.keywords)
-        if arity <= max_arity:
-            continue
-        func_src = ast.unparse(node.func)
-        if _is_ffi_func_src(func_src, ffi_names):
-            out.append(
-                LintIssue(
-                    rule="ffi-arity",
-                    path=rel,
-                    line=node.lineno,
-                    message=f"FFI call {func_src} has {arity} args+kwargs (cap: <= {max_arity})",
-                )
-            )

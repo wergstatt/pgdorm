@@ -171,16 +171,12 @@ _TIMELESS_DEF_ALLOWLIST = frozenset(
 
 def _scan_process_file_stems() -> list[str]:
     hits: list[str] = []
-    for root_name in ("python", "tests", "tools", "bench", "examples", "crates"):
+    for root_name in ("python", "tests", "tools", "bench", "examples"):
         root = REPO_ROOT / root_name
         if not root.exists():
             continue
         for p in sorted(root.rglob("*")):
-            if (
-                p.is_file()
-                and p.suffix in (".py", ".pyi", ".rs")
-                and _PROCESS_TOKEN_RE.search(p.stem)
-            ):
+            if p.is_file() and p.suffix in (".py", ".pyi") and _PROCESS_TOKEN_RE.search(p.stem):
                 hits.append(f"file stem: {p.relative_to(REPO_ROOT)}")
     return hits
 

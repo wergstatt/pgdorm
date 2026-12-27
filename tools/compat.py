@@ -24,7 +24,7 @@ from typing import Annotated
 from cyclopts import App, Parameter
 
 from _compat import frozendict
-from release import Version
+from release import Version, read_project_version
 from subproc import run_git
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -49,8 +49,7 @@ def latest_tag() -> str | None:
 
 
 def workspace_version() -> Version:
-    cargo = tomllib.loads((REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8"))
-    return Version.parse(str(cargo["workspace"]["package"]["version"]))
+    return read_project_version(REPO_ROOT)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

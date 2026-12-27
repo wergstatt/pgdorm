@@ -47,8 +47,6 @@ TOOL_TESTS: tuple[str, ...] = (
     "tools/test_archmap_dot.py",
     "tools/test_archmap_local_tables.py",
     "tools/test_loc_chart.py",
-    "tools/test_rust_cov_check.py",
-    "tools/test_rust_cov_ffi.py",
     "tools/test_impact.py",
     "tools/test_agents_status.py",
     "tools/test_ws.py",
@@ -76,7 +74,6 @@ class TaskSpec:
     weight: int = 1
     lock_group: str | None = None
     env_overrides: tuple[tuple[str, str], ...] = ()
-    rust_path: bool = False
 
 
 def xdist_workers(cpus: int) -> int:
@@ -91,7 +88,6 @@ def _fast_tasks() -> list[TaskSpec]:
         " && uv sync --dry-run --locked --no-install-project --no-build --all-groups"
         " --python-platform x86_64-manylinux_2_40"
         " && uv sync --dry-run --locked --no-install-project --no-build --all-groups"
-        " && cargo metadata --locked --format-version 1 > /dev/null"
     )
     return [
         TaskSpec(name="ruff-check", cmd=(*uv, "ruff", "check", *ruff_dirs)),
@@ -111,71 +107,19 @@ def _fast_tasks() -> list[TaskSpec]:
         ),
         TaskSpec(name="repo-hygiene", cmd=(*uv, "python", "tools/repo_hygiene.py")),
         TaskSpec(name="repo-lint", cmd=(*uv, "python", "tools/repo_lint.py")),
-        TaskSpec(name="lockfiles-sync", cmd=("sh", "-c", lock_cmd), rust_path=True),
+        TaskSpec(name="lockfiles-sync", cmd=("sh", "-c", lock_cmd)),
         TaskSpec(name="release-tool-tests", cmd=(*uv, "pytest", *TOOL_TESTS)),
         TaskSpec(name="examples-check", cmd=(*uv, "python", "examples/_tools.py", "check")),
         TaskSpec(name="docsgen-check", cmd=(*uv, "python", "tools/docsgen", "check")),
         TaskSpec(name="mkdocs-build", cmd=(*uv, "--group", "docs", "mkdocs", "build", "--strict")),
-        TaskSpec(name="cargo-fmt", cmd=("cargo", "fmt", "--all", "--", "--check"), rust_path=True),
     ]
-
-
-def _cargo_tasks(deps: tuple[str, ...], *, include_cov: bool = False) -> list[TaskSpec]:
-    clippy = (
-        "sh",
-        "-c",
-        "cargo clippy --locked --workspace --all-targets -- -D warnings"
-        " && cargo clippy --locked -p pgdorm-py --lib --no-default-features"
-        " --features abi3t-py315 -- -D warnings",
-    )
-    ctest = (
-        "cargo",
-        "test",
-        "--locked",
-        "--workspace",
-        "--exclude",
-        "pgdorm-py",
-    )
-    tasks = [
-        TaskSpec(
-            name="cargo-clippy", cmd=clippy, deps=deps, weight=2, lock_group="cargo", rust_path=True
-        ),
-        TaskSpec(
-            name="cargo-test", cmd=ctest, deps=deps, weight=2, lock_group="cargo", rust_path=True
-        ),
-    ]
-    if include_cov:
-        cov_cmd = (
-            "uv",
-            "run",
-            "--no-sync",
-            "python",
-            "tools/rust_cov_check.py",
-            "--diff-base",
-            "auto",
-            "--check-base-ratchet",
-            "auto",
-        )
-        tasks.append(
-            TaskSpec(
-                name="cargo-llvm-cov",
-                cmd=cov_cmd,
-                deps=deps,
-                weight=2,
-                lock_group="cargo",
-                rust_path=True,
-            )
-        )
-    return tasks
 
 
 def _pytest_unit_task(
     uv: tuple[str, ...],
     cov_dir: Path,
-    deps: tuple[str, ...],
     *,
     full_cov: bool,
-    extra_env: tuple[tuple[str, str], ...] = (),
 ) -> TaskSpec:
     cov_args = (
         ("--cov=pgdorm", "--cov-branch", "--cov-fail-under=0")
@@ -185,9 +129,8 @@ def _pytest_unit_task(
     return TaskSpec(
         name="pytest-unit",
         cmd=(*uv, "pytest", "-m", "unit or architecture or typing", "--check-readmes", *cov_args),
-        deps=deps,
         weight=2,
-        env_overrides=(("COVERAGE_FILE", str(cov_dir / "unit.cov")), *extra_env),
+        env_overrides=(("COVERAGE_FILE", str(cov_dir / "unit.cov")),),
     )
 
 
@@ -203,17 +146,14 @@ def _origin_main_ancestry_task() -> TaskSpec:
     return TaskSpec(name="origin-main-ancestry", cmd=("sh", "-c", cmd))
 
 
-def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
+def _wheel_smoke_task() -> TaskSpec:
     smoke_cmd = (
         'tmp=$(mktemp -d) && trap "rm -rf \\"$tmp\\"" EXIT'
-        ' && uv run --no-sync maturin sdist --out "$tmp/dist"'
-        ' && uv run --no-sync maturin build --locked --out "$tmp/dist"'
-        " && uv run --no-sync maturin build --locked --no-default-features"
-        ' --features pyo3/extension-module,abi3t-py315 --out "$tmp/dist"'
+        ' && uv build --out-dir "$tmp/dist"'
         ' && uv run --no-sync python tools/dist_smoke_check.py --dist-dir "$tmp/dist" --mode dev'
+        ' && whl=$(echo "$tmp"/dist/pgdorm-*-py3-none-any.whl)'
         ' && uv venv "$tmp/venv" --python 3.15'
-        ' && uv pip install --python "$tmp/venv/bin/python"'
-        ' "$tmp"/dist/pgdorm-*-cp315-abi3.abi3t-*.whl'
+        ' && uv pip install --python "$tmp/venv/bin/python" "$whl"'
         ' && "$tmp/venv/bin/python" -c "'
         "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; "
         "assert 'pydantic' not in sys.modules; "
@@ -221,14 +161,13 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         "assert 'pytest' not in sys.modules; "
         "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()\""
         ' && (out=$("$tmp/venv/bin/pgdorm" --help 2>&1); rc=$?; '
-        'test "$rc" -eq 1 && echo "$out" | grep -q "pgdorm\\[cli\\]")'
-        ' && whl=$(echo "$tmp"/dist/pgdorm-*-cp315-abi3.abi3t-*.whl)'
+        'test "$rc" -eq 1 && printf "%s\\n" "$out" | grep -q "pgdorm\\[cli\\]")'
         ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[cli]"'
         ' && "$tmp/venv/bin/pgdorm" --help >/dev/null'
         ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[codegraph]"'
         ' && "$tmp/venv/bin/pgdorm-codegraph" --help >/dev/null'
         ' && if uv python find 3.14 >/dev/null 2>&1; then uv venv "$tmp/py314" --python 3.14'
-        ' && uv pip install --python "$tmp/py314/bin/python" "$tmp"/dist/pgdorm-*-cp314-abi3-*.whl'
+        ' && uv pip install --python "$tmp/py314/bin/python" "$whl"'
         ' && "$tmp/py314/bin/python" -c "'
         "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; "
         "assert sys.version_info[:2] == (3, 14); "
@@ -237,18 +176,14 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         "assert 'pytest' not in sys.modules; "
         "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()\"; fi"
         ' && if uv python find 3.15t >/dev/null 2>&1; then uv venv "$tmp/ft" --python 3.15t'
-        ' && uv pip install --python "$tmp/ft/bin/python"'
-        ' "$tmp"/dist/pgdorm-*-cp315-abi3.abi3t-*.whl'
+        ' && uv pip install --python "$tmp/ft/bin/python" "$whl"'
         ' && "$tmp/ft/bin/python" -c "'
         'import sys, pgdorm; assert not sys._is_gil_enabled()"; fi'
     )
     return TaskSpec(
         name="wheel-smoke",
         cmd=("sh", "-c", smoke_cmd),
-        deps=deps,
         weight=2,
-        lock_group="cargo",
-        rust_path=True,
     )
 
 
@@ -276,17 +211,10 @@ def build_tasks(
     tasks = _fast_tasks()
 
     if stage == "pre-commit":
-        tasks.extend(_cargo_tasks(()))
-        tasks.append(_pytest_unit_task(uv, cov_dir, (), full_cov=False))
+        tasks.append(_pytest_unit_task(uv, cov_dir, full_cov=False))
         return tuple(tasks)
 
-    maturin_dep = ("maturin-develop",)
-    cov_py_deps = ("maturin-develop", "rust-cov-prepare")
     pg_env = _pg_env(shared_pg_dsn, shared_pg_container_id)
-    rust_prof_env: tuple[tuple[str, str], ...] = (
-        ("PYTHONPATH", str(cov_dir / "site-packages")),
-        ("LLVM_PROFILE_FILE", str(cov_dir / "rust-prof" / "py-%p-%m.profraw")),
-    )
     combine_cmd = (
         f"uv run --no-sync coverage combine"
         f" {cov_dir / 'unit.cov'} {cov_dir / 'docs.cov'} {cov_dir / 'integration.cov'}"
@@ -299,36 +227,11 @@ def build_tasks(
             TaskSpec(name="compat-api", cmd=(*uv, "python", "tools/compat.py", "api")),
             TaskSpec(
                 name="archmap-fresh",
-                cmd=(*uv, "python", "tools/archmap", "check", "--rust"),
+                cmd=(*uv, "python", "tools/archmap", "check"),
                 weight=2,
-                lock_group="cargo",
-                rust_path=True,
             ),
-            TaskSpec(
-                name="maturin-develop",
-                cmd=(*uv, "maturin", "develop"),
-                weight=2,
-                lock_group="cargo",
-                rust_path=True,
-            ),
-            TaskSpec(
-                name="rust-cov-prepare",
-                cmd=(
-                    *uv,
-                    "python",
-                    "tools/rust_cov_ffi.py",
-                    "prepare",
-                    "--work-dir",
-                    str(cov_dir),
-                ),
-                deps=maturin_dep,
-                weight=2,
-                lock_group="cargo",
-                rust_path=True,
-            ),
-            *_cargo_tasks(maturin_dep, include_cov=True),
-            _wheel_smoke_task(maturin_dep),
-            _pytest_unit_task(uv, cov_dir, cov_py_deps, full_cov=True, extra_env=rust_prof_env),
+            _wheel_smoke_task(),
+            _pytest_unit_task(uv, cov_dir, full_cov=True),
             TaskSpec(
                 name="docs-a11y",
                 cmd=(
@@ -364,11 +267,9 @@ def build_tasks(
                     "--pgdorm-sql-cov-report=term-missing",
                     f"--pgdorm-sql-cov-report=json:{cov_dir / 'sql-integration.json'}",
                 ),
-                deps=cov_py_deps,
                 weight=3,
                 env_overrides=(
                     *pg_env,
-                    *rust_prof_env,
                     ("COVERAGE_FILE", str(cov_dir / "integration.cov")),
                 ),
             ),
@@ -389,7 +290,6 @@ def build_tasks(
                     "--pgdorm-sql-cov-source=pgdorm",
                     f"--pgdorm-sql-cov-report=json:{cov_dir / 'sql-pgbouncer.json'}",
                 ),
-                deps=maturin_dep,
                 weight=3,
             ),
             TaskSpec(
@@ -397,6 +297,9 @@ def build_tasks(
                 cmd=(
                     *uv,
                     "pytest",
+                    "-n",
+                    n_xdist,
+                    "--dist=worksteal",
                     "-m",
                     "docs",
                     "--cov=pgdorm",
@@ -406,11 +309,9 @@ def build_tasks(
                     "--pgdorm-sql-cov-source=pgdorm",
                     f"--pgdorm-sql-cov-report=json:{cov_dir / 'sql-docs.json'}",
                 ),
-                deps=cov_py_deps,
                 weight=2,
                 env_overrides=(
                     *pg_env,
-                    *rust_prof_env,
                     ("COVERAGE_FILE", str(cov_dir / "docs.cov")),
                 ),
             ),
@@ -438,23 +339,8 @@ def build_tasks(
                 weight=1,
             ),
             TaskSpec(
-                name="rust-coverage-combine",
-                cmd=(
-                    *uv,
-                    "python",
-                    "tools/rust_cov_ffi.py",
-                    "combine",
-                    "--work-dir",
-                    str(cov_dir),
-                ),
-                deps=("rust-cov-prepare", "pytest-unit", "pytest-docs", "pytest-integration"),
-                weight=1,
-                rust_path=True,
-            ),
-            TaskSpec(
                 name="bench-regression",
                 cmd=(*uv, "python", "-m", "bench.check"),
-                deps=maturin_dep,
                 weight=2,
                 env_overrides=pg_env,
             ),
@@ -470,14 +356,12 @@ def build_tasks(
                     n_xdist,
                     "--dist=worksteal",
                 ),
-                deps=maturin_dep,
                 weight=2,
                 env_overrides=pg_env,
             ),
             TaskSpec(
                 name="docs-fresh-db",
                 cmd=(*uv, "python", "tools/docs_fresh_db_check.py"),
-                deps=maturin_dep,
                 weight=2,
                 env_overrides=pg_env,
             ),
@@ -507,7 +391,6 @@ def filter_tasks(
             weight=t.weight,
             lock_group=t.lock_group,
             env_overrides=t.env_overrides,
-            rust_path=t.rust_path,
         )
         for t in tasks
         if t.name in selected

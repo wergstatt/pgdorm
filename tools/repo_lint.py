@@ -25,7 +25,6 @@ from repo_lint_rules import (
     LintReport,
     check_cli_no_getattr,
     check_dataclass_rules,
-    check_ffi_arity,
     check_imports,
     check_indented_sql,
     check_no_compile_value_error,
@@ -88,7 +87,6 @@ def lint_file_issues(
     path: Path,
     *,
     root: Path = REPO_ROOT,
-    limits: LintLimits | None = None,
 ) -> tuple[list[LintIssue], int]:
     rel = path.relative_to(root).as_posix()
     text = path.read_text(encoding="utf-8")
@@ -99,14 +97,12 @@ def lint_file_issues(
         check_no_internal_typed_dict(tree, rel, issues)
         return issues, 0
 
-    cfg = limits or load_lint_limits(root)
     check_type_ignore_comments(text, rel, issues)
     check_indented_sql(tree, rel, issues)
     _walk_node_rules(tree, rel, issues)
     check_dataclass_rules(tree, rel, issues)
     check_raw_sql_ast(tree, rel, issues)
     check_cli_no_getattr(tree, rel, issues)
-    check_ffi_arity(tree, rel, cfg.ffi_call_arity, issues)
     check_redundant_asyncio_mark(tree, rel, issues)
     check_no_internal_typed_dict(tree, rel, issues)
     check_no_json_table_columns(tree, rel, issues)
@@ -126,9 +122,6 @@ def _collect_scan_files(root: Path, dirs: Sequence[str]) -> list[Path]:
         base = root / dirname
         if base.is_dir():
             files.extend(sorted(base.rglob("*.py")))
-    stub = root / "python" / "pgdorm" / "_pgdorm.pyi"
-    if "python" in dirs and stub.is_file():
-        files.append(stub)
     return files
 
 
@@ -138,7 +131,7 @@ def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS)
     issues: list[LintIssue] = []
     total_casts = 0
     for path in files:
-        file_issues, casts = lint_file_issues(path, root=root, limits=limits)
+        file_issues, casts = lint_file_issues(path, root=root)
         issues.extend(file_issues)
         total_casts += casts
     if total_casts > limits.typing_casts:

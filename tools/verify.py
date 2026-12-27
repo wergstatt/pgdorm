@@ -16,14 +16,13 @@ from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Protocol, runtime_checkable
 
 from cyclopts import App, Parameter
 
 from verify_tasks import SHARED_PG_TASKS, TaskSpec, build_tasks, filter_tasks, xdist_workers
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-RUSTUP_BIN = "/opt/homebrew/opt/rustup/bin"
 
 type TaskStatus = Literal["passed", "failed", "skipped"]
 
@@ -42,8 +41,6 @@ type TaskRunner = Callable[[TaskSpec], TaskResult]
 
 def _run_subprocess(task: TaskSpec) -> TaskResult:
     env = os.environ.copy()
-    if task.rust_path and Path(RUSTUP_BIN).is_dir():
-        env["PATH"] = f"{RUSTUP_BIN}:{env.get('PATH', '')}"
     for key, val in task.env_overrides:
         env[key] = val
     t0 = time.monotonic()
@@ -260,6 +257,19 @@ END $$;
 """.strip()
 
 
+class _WrappedContainer(Protocol):
+    @property
+    def id(self) -> str | None: ...
+
+
+@runtime_checkable
+class _DockerPgContainer(Protocol):
+    def exec(self, command: list[str]) -> tuple[int, bytes | str]: ...
+    def get_wrapped_container(self) -> _WrappedContainer: ...
+    def get_container_host_ip(self) -> str: ...
+    def get_exposed_port(self, port: int) -> int | str: ...
+
+
 @contextlib.contextmanager
 def _shared_pg_server(needed: bool) -> Generator[tuple[str | None, str | None]]:
     if not needed:
@@ -277,6 +287,8 @@ def _shared_pg_server(needed: bool) -> Generator[tuple[str | None, str | None]]:
         "-c fsync=off -c synchronous_commit=off -c full_page_writes=off"
     )
     with postgres_container(image="postgres:19-alpine", command=cmd) as ctr:
+        if not isinstance(ctr, _DockerPgContainer):
+            raise TypeError(f"Unsupported PostgreSQL container handle: {type(ctr).__name__}")
         for db, sql in (
             ("pgdorm", _SHARED_PG_BOOTSTRAP),
             ("postgres", "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"),
@@ -336,13 +348,9 @@ def _run_cli(
                 flush=True,
             )
             t0 = time.monotonic()
-            try:
-                results = run_dag(
-                    tasks, max_weight=max(3, cpus), fail_fast=fail_fast, on_result=_print_result
-                )
-            finally:
-                for stray in REPO_ROOT.glob("default_*.profraw"):
-                    stray.unlink(missing_ok=True)
+            results = run_dag(
+                tasks, max_weight=max(3, cpus), fail_fast=fail_fast, on_result=_print_result
+            )
             return _print_summary(results, time.monotonic() - t0)
 
 

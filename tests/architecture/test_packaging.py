@@ -15,7 +15,7 @@ def _project() -> dict[str, object]:
 
 
 def test_core_install_has_no_third_party_dependencies() -> None:
-    """`pip install pgdorm` ships only the compiled wheel; integrations are opt-in extras."""
+    """`pip install pgdorm` ships a zero-dependency pure-Python wheel; extras are opt-in."""
     assert _project().get("dependencies", []) == []
 
 

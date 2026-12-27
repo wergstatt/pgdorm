@@ -1,4 +1,4 @@
-"""Manage isolated Jujutsu workspaces seeded with CodeGraph and compiled extensions.
+"""Manage isolated Jujutsu workspaces seeded with CodeGraph overlays (`_pgdc`).
 
 Usage:
     uv run --no-sync python tools/ws.py add my-ws [-r @]
@@ -26,8 +26,6 @@ type CgDropRunner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[
 
 DEFAULT_SOURCE = Path("/Users/jawerg/wergstatt/pgdorm")
 DEFAULT_WS_BASE = Path("/tmp/pgdorm-ws")  # noqa: S108
-_EXT_DIR_REL = Path("python") / "pgdorm"
-_EXT_GLOB = "_pgdorm*.so"
 _CG_DSN_ENV = "PGDORM_CODEGRAPH_DSN"
 
 app = App(
@@ -40,7 +38,6 @@ app = App(
 class SeedResult:
     target: Path
     source: Path
-    copied_extensions: tuple[str, ...]
     synced_codegraph: bool
 
 
@@ -77,26 +74,6 @@ def _validate_ws_name(name: str) -> str:
     return cleaned
 
 
-def _copy_if_different(src: Path, dst: Path) -> bool:
-    if not src.is_file():
-        return False
-    if src.resolve() == dst.resolve():
-        return False
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dst)
-    return True
-
-
-def _copy_extensions(src_dir: Path, dst_dir: Path) -> tuple[str, ...]:
-    if not src_dir.is_dir():
-        return ()
-    copied: list[str] = []
-    for ext in sorted(src_dir.glob(_EXT_GLOB)):
-        if _copy_if_different(ext, dst_dir / ext.name):
-            copied.append(ext.name)
-    return tuple(copied)
-
-
 def _maybe_sync_codegraph(
     target: Path,
     source: Path,
@@ -125,13 +102,12 @@ def seed_workspace(
     codegraph_bin: Path | None = None,
     sync_runner: SyncRunner | None = None,
 ) -> SeedResult:
-    """Copy `_pgdorm*.so` into `target` and optionally sync the `cg` workspace overlay."""
+    """Optionally sync the `_pgdc` CodeGraph workspace overlay for `target`."""
     resolved_target = target.resolve()
     resolved_source = source.resolve()
     if not resolved_target.is_dir():
         raise FileNotFoundError(f"Target workspace directory does not exist: {resolved_target}")
 
-    copied_exts = _copy_extensions(resolved_source / _EXT_DIR_REL, resolved_target / _EXT_DIR_REL)
     synced = (
         _maybe_sync_codegraph(
             resolved_target,
@@ -146,7 +122,6 @@ def seed_workspace(
     return SeedResult(
         target=resolved_target,
         source=resolved_source,
-        copied_extensions=copied_exts,
         synced_codegraph=synced,
     )
 
@@ -161,7 +136,7 @@ def add_workspace(
     sync_codegraph: bool = True,
     runner: JjRunner | None = None,
 ) -> SeedResult:
-    """Create an isolated jj workspace under `base / name` and seed it."""
+    """Create an isolated jj workspace under `base / name` and seed its `_pgdc` overlay."""
     valid_name = _validate_ws_name(name)
     base.mkdir(parents=True, exist_ok=True)
     target = base / valid_name
@@ -274,14 +249,10 @@ def clean_workspaces(
 
 
 def _format_seed_summary(res: SeedResult) -> str:
-    parts = [
-        f"ext={len(res.copied_extensions)}",
-        f"codegraph_sync={'ok' if res.synced_codegraph else 'skipped'}",
-    ]
-    return f"Seeded {res.target} ({', '.join(parts)})"
+    return f"Seeded {res.target} (codegraph_sync={'ok' if res.synced_codegraph else 'skipped'})"
 
 
-@app.command(name="seed", help="Copy _pgdorm*.so into a workspace and sync `cg` overlay.")
+@app.command(name="seed", help="Sync `_pgdc` CodeGraph overlay for a workspace.")
 def _cmd_seed(
     *,
     target: Annotated[
@@ -290,7 +261,7 @@ def _cmd_seed(
     ] = None,
     source: Annotated[
         Path,
-        Parameter(help="Source repository containing pre-built extension."),
+        Parameter(help="Source repository providing `.venv/bin/pgdorm-codegraph`."),
     ] = DEFAULT_SOURCE,
     sync: Annotated[
         bool,
@@ -321,7 +292,7 @@ def _cmd_add(
     base: Annotated[Path, Parameter(help="Parent directory for workspaces.")] = DEFAULT_WS_BASE,
     source: Annotated[
         Path,
-        Parameter(help="Source repository to seed DB and extension from."),
+        Parameter(help="Source repository providing `.venv/bin/pgdorm-codegraph`."),
     ] = DEFAULT_SOURCE,
 ) -> int:
     try:

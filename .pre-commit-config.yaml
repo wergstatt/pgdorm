@@ -54,18 +54,18 @@ repos:
         types: [python]
 
       - id: lockfiles-sync
-        name: lockfiles in sync & prebuilt CI wheels (uv.lock & Cargo.lock)
-        entry: sh -c 'uv lock --check && uv sync --dry-run --locked --no-install-project --no-build --all-groups --python-platform x86_64-manylinux_2_40 && uv sync --dry-run --locked --no-install-project --no-build --all-groups && PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo metadata --locked --format-version 1 > /dev/null'
+        name: lockfiles in sync & prebuilt CI wheels (uv.lock)
+        entry: sh -c 'uv lock --check && uv sync --dry-run --locked --no-install-project --no-build --all-groups --python-platform x86_64-manylinux_2_40 && uv sync --dry-run --locked --no-install-project --no-build --all-groups'
         language: system
         pass_filenames: false
-        files: ^(Cargo\.toml|Cargo\.lock|crates/.*/Cargo\.toml|pyproject\.toml|uv\.lock)$
+        files: ^(pyproject\.toml|uv\.lock)$
 
       - id: release-tool-tests
         name: pytest tools/ (release, repo hygiene & docsgen tests)
-        entry: uv run --no-sync pytest tools/test_ci_dedup.py tools/test_dist_smoke_check.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_positioning.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_constellation.py tools/test_archmap_dot.py tools/test_archmap_local_tables.py tools/test_loc_chart.py tools/test_rust_cov_check.py tools/test_rust_cov_ffi.py tools/test_impact.py tools/test_agents_status.py tools/test_ws.py tools/test_repo_lint.py
+        entry: uv run --no-sync pytest tools/test_ci_dedup.py tools/test_dist_smoke_check.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_positioning.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_constellation.py tools/test_archmap_dot.py tools/test_archmap_local_tables.py tools/test_loc_chart.py tools/test_impact.py tools/test_agents_status.py tools/test_ws.py tools/test_repo_lint.py
         language: system
         pass_filenames: false
-        files: ^(tools/|examples/_tools\.py|python/pgdorm/|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock)
+        files: ^(tools/|examples/_tools\.py|python/pgdorm/|pyproject\.toml|uv\.lock)
 
       - id: examples-check
         name: examples LOC prefix & docsgen check
@@ -80,34 +80,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^(docs/|tools/docsgen/|mkdocs\.yml)
-
-      - id: cargo-fmt
-        name: cargo fmt --check
-        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo fmt --all -- --check'
-        language: system
-        pass_filenames: false
-        types: [rust]
-
-      - id: cargo-clippy
-        name: cargo clippy (abi3-py314 default & abi3t-py315)
-        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo clippy --locked --workspace --all-targets -- -D warnings && PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo clippy --locked -p pgdorm-py --lib --no-default-features --features abi3t-py315 -- -D warnings'
-        language: system
-        pass_filenames: false
-        types: [rust]
-
-      - id: cargo-test
-        name: cargo test (Rust unit, golden & TCP fault tests)
-        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo test --locked --workspace --exclude pgdorm-py'
-        language: system
-        pass_filenames: false
-        types: [rust]
-
-      - id: rust-cov-check
-        name: rust coverage ratchets & diff coverage (cargo llvm-cov)
-        entry: uv run --no-sync python tools/rust_cov_check.py --diff-base auto
-        language: system
-        pass_filenames: false
-        types: [rust]
 
       - id: pytest-unit
         name: pytest unit + architecture + typing (0 Docker)
@@ -126,7 +98,7 @@ repos:
 
       # ── Full parallel fail-slow DAG verification (pre-push / before advancing main) ──
       - id: verify-pre-push
-        name: parallel DAG pre-push verification (lint, Rust, PG 19 core 100% cov, PgBouncer, docs, bench, compat, a11y)
+        name: parallel DAG pre-push verification (lint, PG 19 core 100% cov, PgBouncer, docs, bench, compat, a11y)
         entry: uv run --no-sync python tools/verify.py --stage pre-push
         language: system
         pass_filenames: false

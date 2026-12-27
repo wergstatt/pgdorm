@@ -43,7 +43,7 @@ def _job_names(doc: dict[str, object]) -> set[str]:
 
 
 def test_ci_dedup_full_mr_hit_emits_already_verified_stub() -> None:
-    mr_succeeded = (set(VERIFY_JOBS) - {"rust-checks-release"}) | {"rust-checks", "build-dev-wheel"}
+    mr_succeeded = set(VERIFY_JOBS) | {"build-dist"}
     assert select_remaining_jobs(mr_succeeded) == ()
 
     rendered = render_verify_suite(mr_succeeded, ci_path=_REPO_CI)
@@ -58,10 +58,10 @@ def test_ci_dedup_full_mr_hit_emits_already_verified_stub() -> None:
 
 
 def test_ci_dedup_tier0_only_hit_runs_wheel_integration_and_coverage() -> None:
-    tier0 = {"python-lint", "python-typecheck", "docs-check", "rust-checks"}
+    tier0 = {"python-lint", "python-typecheck", "docs-check"}
     remaining = select_remaining_jobs(tier0)
     expected = {
-        "build-dev-wheel",
+        "build-dist",
         "unit-and-architecture",
         "wheel-smoke-test",
         "freethreaded-315t",
@@ -69,13 +69,12 @@ def test_ci_dedup_tier0_only_hit_runs_wheel_integration_and_coverage() -> None:
         "integration-pg18-smoke",
         "docs-examples",
         "coverage-combine",
-        "rust-coverage-combine",
         "integration-pgbouncer",
         "sql-coverage-combine",
         "bench-regression",
     }
     assert set(remaining) == expected
-    assert remaining[0] == "build-dev-wheel"
+    assert remaining[0] == "build-dist"
 
     rendered = render_verify_suite(tier0, ci_path=_REPO_CI)
     doc = _parse_gitlab_yaml(rendered)
@@ -85,21 +84,21 @@ def test_ci_dedup_tier0_only_hit_runs_wheel_integration_and_coverage() -> None:
     for key, val in doc.items():
         if isinstance(val, dict) and key not in _TOP_LEVEL_KEYWORDS:
             assert "rules" not in val, f"{key} should not carry parent rules in child pipeline"
-    wheel_job = doc["build-dev-wheel"]
-    assert isinstance(wheel_job, dict)
-    assert wheel_job["needs"] == []
+    dist_job = doc["build-dist"]
+    assert isinstance(dist_job, dict)
+    assert dist_job["needs"] == []
 
 
 def test_ci_dedup_coverage_combine_retains_cov_producers_and_wheel_gating() -> None:
     # Missing coverage-combine + integration-pg19 must retain unit + docs-examples too.
-    partial = (set(VERIFY_JOBS) - {"integration-pg19", "coverage-combine"}) | {"rust-checks"}
+    partial = set(VERIFY_JOBS) - {"integration-pg19", "coverage-combine"}
     remaining = set(select_remaining_jobs(partial))
     assert remaining >= COVERAGE_JOBS
-    assert "build-dev-wheel" in remaining
+    assert "build-dist" in remaining
     assert "python-lint" not in remaining
 
-    # Missing only docs-check (no wheel consumer) omits build-dev-wheel.
-    only_docs_missing = (set(VERIFY_JOBS) - {"docs-check", "rust-checks-release"}) | {"rust-checks"}
+    # Missing only docs-check (no wheel consumer) omits build-dist.
+    only_docs_missing = set(VERIFY_JOBS) - {"docs-check"}
     assert select_remaining_jobs(only_docs_missing) == ("docs-check",)
 
 
@@ -113,11 +112,11 @@ def test_ci_dedup_fetch_succeeded_jobs_and_fail_closed() -> None:
         if "/pipelines/101/jobs" in url:
             return [
                 {"name": "python-lint", "status": "success"},
-                {"name": "rust-checks", "status": "failed"},
+                {"name": "python-typecheck", "status": "failed"},
             ]
         if "/pipelines/202/jobs" in url:
             return [
-                {"name": "rust-checks", "status": "success"},
+                {"name": "python-typecheck", "status": "success"},
                 {"name": "docs-check", "status": "manual"},
             ]
         raise AssertionError(f"Unexpected URL: {url}")
@@ -128,12 +127,12 @@ def test_ci_dedup_fetch_succeeded_jobs_and_fail_closed() -> None:
         commit_sha="abc123",
         fetch_json=_fake_fetch,
     )
-    assert got == frozenset({"python-lint", "rust-checks"})
+    assert got == frozenset({"python-lint", "python-typecheck"})
     assert seen_urls[0] == (
         "https://gitlab.example/api/v4/projects/42/pipelines?sha=abc123&status=success&per_page=100"
     )
 
-    # Missing env vars -> fail closed (empty set -> full 12-job suite).
+    # Missing env vars -> fail closed (empty set -> full suite).
     assert fetch_succeeded_jobs(api_v4_url="", project_id="42", commit_sha="abc") == frozenset()
 
     # Network / HTTP errors -> fail closed.
@@ -148,12 +147,12 @@ def test_ci_dedup_fetch_succeeded_jobs_and_fail_closed() -> None:
     )
     assert failed == frozenset()
     full_suite = select_remaining_jobs(failed)
-    assert set(full_suite) == set(VERIFY_JOBS) | {"build-dev-wheel"}
+    assert set(full_suite) == set(VERIFY_JOBS) | {"build-dist"}
     doc = _parse_gitlab_yaml(render_verify_suite(failed, ci_path=_REPO_CI))
     assert _job_names(doc) == set(full_suite)
-    rust_rel = doc["rust-checks-release"]
-    assert isinstance(rust_rel, dict)
-    assert rust_rel["needs"] == []
+    dist_job = doc["build-dist"]
+    assert isinstance(dist_job, dict)
+    assert dist_job["needs"] == []
 
 
 def test_verify_release_writes_verify_suite_fail_closed(
@@ -163,14 +162,13 @@ def test_verify_release_writes_verify_suite_fail_closed(
     monkeypatch.delenv("CI_PROJECT_ID", raising=False)
     monkeypatch.delenv("CI_COMMIT_SHA", raising=False)
 
-    (tmp_path / "Cargo.toml").write_text(
-        '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\nedition = "2021"\n',
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "pgdorm"\nversion = "0.1.0"\n',
         encoding="utf-8",
     )
-    (tmp_path / "Cargo.lock").write_text(
-        '[[package]]\nname = "pgdorm-py"\nversion = "0.1.0"\n',
-        encoding="utf-8",
-    )
+    init_path = tmp_path / "python" / "pgdorm" / "__init__.py"
+    init_path.parent.mkdir(parents=True)
+    init_path.write_text('__version__ = "0.1.0"\n', encoding="utf-8")
     (tmp_path / ".gitlab-ci.yml").write_text(_REPO_CI.read_text(encoding="utf-8"), encoding="utf-8")
 
     from ci_dedup import write_verify_suite_file
@@ -179,4 +177,4 @@ def test_verify_release_writes_verify_suite_fail_closed(
     verify_release(tag="v0.1.0", check_commits=False, root=tmp_path)
     write_verify_suite_file(suite_out, ci_path=tmp_path / ".gitlab-ci.yml")
     doc = _parse_gitlab_yaml(suite_out.read_text(encoding="utf-8"))
-    assert _job_names(doc) == set(VERIFY_JOBS) | {"build-dev-wheel"}
+    assert _job_names(doc) == set(VERIFY_JOBS) | {"build-dist"}

@@ -29,7 +29,6 @@ VERIFY_JOBS: tuple[str, ...] = (
     "python-lint",
     "python-typecheck",
     "docs-check",
-    "rust-checks-release",
     "unit-and-architecture",
     "wheel-smoke-test",
     "freethreaded-315t",
@@ -37,17 +36,12 @@ VERIFY_JOBS: tuple[str, ...] = (
     "integration-pg18-smoke",
     "docs-examples",
     "coverage-combine",
-    "rust-coverage-combine",
     "integration-pgbouncer",
     "sql-coverage-combine",
     "bench-regression",
 )
 
-JOB_SATISFIERS: frozendict[str, frozenset[str]] = frozendict(
-    {
-        "rust-checks-release": frozenset({"rust-checks", "rust-checks-release"}),
-    }
-)
+JOB_SATISFIERS: frozendict[str, frozenset[str]] = frozendict()
 
 COVERAGE_JOBS: frozenset[str] = frozenset(
     {
@@ -55,7 +49,6 @@ COVERAGE_JOBS: frozenset[str] = frozenset(
         "docs-examples",
         "integration-pg19",
         "coverage-combine",
-        "rust-coverage-combine",
     }
 )
 
@@ -76,7 +69,6 @@ WHEEL_CONSUMERS: frozenset[str] = frozenset(
         "integration-pg19",
         "integration-pg18-smoke",
         "docs-examples",
-        "rust-coverage-combine",
         "integration-pgbouncer",
         "sql-coverage-combine",
         "bench-regression",
@@ -84,21 +76,13 @@ WHEEL_CONSUMERS: frozenset[str] = frozenset(
 )
 
 _CHILD_TEMPLATES: tuple[str, ...] = (
+    ".runner-local",
     ".uv-cache",
-    ".rust-cache",
-    ".rust-toolchain",
     ".uv-python-base",
-    ".integration-base",
     ".pg19-service-base",
-    ".rust-checks-base",
 )
 
-_JOBS_WITH_PARENT_NEEDS: frozenset[str] = frozenset(
-    {
-        "rust-checks-release",
-        "build-dev-wheel",
-    }
-)
+_JOBS_WITH_PARENT_NEEDS: frozenset[str] = frozenset({"build-dist"})
 
 _ALREADY_VERIFIED_JOB = """\
 already-verified:
@@ -183,7 +167,7 @@ def select_remaining_jobs(succeeded: AbstractSet[str]) -> tuple[str, ...]:
         if not (succeeded & satisfiers):
             remaining.add(job)
 
-    if remaining & {"coverage-combine", "rust-coverage-combine"}:
+    if "coverage-combine" in remaining:
         remaining.update(COVERAGE_JOBS)
     if "sql-coverage-combine" in remaining:
         remaining.update(SQL_COVERAGE_JOBS)
@@ -193,7 +177,7 @@ def select_remaining_jobs(succeeded: AbstractSet[str]) -> tuple[str, ...]:
 
     ordered: list[str] = []
     if remaining & WHEEL_CONSUMERS:
-        ordered.append("build-dev-wheel")
+        ordered.append("build-dist")
     for job in VERIFY_JOBS:
         if job in remaining:
             ordered.append(job)
