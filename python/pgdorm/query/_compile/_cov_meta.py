@@ -1,6 +1,6 @@
 """Pure-AST SQL coverage metadata extractors (`not_null_cols`, `range_cols`, `unprobeable_ack`)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import GroupByKind, JoinKind
@@ -23,14 +23,17 @@ from pgdorm.model import (
 from pgdorm.query._ast import (
     Cte,
     Delete,
+    FuncSelect,
     FuncSource,
     Insert,
+    InsertFromSelect,
     InsertMany,
     Merge,
     RecursiveCte,
     Returning,
     Select,
     SetOp,
+    Truncate,
     Update,
     UpdateMany,
     WithQuery,
@@ -40,8 +43,13 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import GroupByItem, child_expr_nodes
-from pgdorm.query._compile._prepare import BoundQuery, PreparedQuery
+from pgdorm.query._clauses import GroupByItem
+from pgdorm.query._compile._prepare import (
+    BoundQuery,
+    PreparedQuery,
+    ReadBoundQuery,
+    ReadPreparedQuery,
+)
 
 _RANGE_PG_TYPES = frozenset(
     {"int4range", "int8range", "numrange", "tsrange", "tstzrange", "daterange"}
@@ -150,67 +158,115 @@ def _walk_expr_subqueries(
         _walk_cov_stmt(obj.payload, nn_map, range_map)
         if isinstance(obj, InSubqueryNode):
             _walk_expr_subqueries(obj.left, nn_map, range_map)
-    elif isinstance(obj, (AliasedExpr, ExprBase)):
+    elif isinstance(obj, ExprBase):
         _walk_expr_subqueries(obj.node, nn_map, range_map)
     elif isinstance(obj, ExprNode):
-        _walk_node_children(obj, nn_map, range_map)
+        for child in obj.children():
+            _walk_expr_subqueries(child, nn_map, range_map)
     elif isinstance(obj, (tuple, list)):
         for item in obj:
             _walk_expr_subqueries(item, nn_map, range_map)
 
 
-def _walk_node_children(
-    node: ExprNode, nn_map: dict[str, tuple[str, ...]], range_map: dict[str, tuple[str, ...]]
+def _walk_bound_query(
+    stmt: BoundQuery[object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
 ) -> None:
-    for child in child_expr_nodes(node):
-        _walk_expr_subqueries(child, nn_map, range_map)
+    _walk_cov_stmt(stmt.prepared._stmt, nn_map, range_map)
 
 
-def _walk_dml_stmt(
-    stmt: object, nn_map: dict[str, tuple[str, ...]], range_map: dict[str, tuple[str, ...]]
+def _walk_prepared_query(
+    stmt: PreparedQuery[object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
 ) -> None:
-    if isinstance(stmt, (Insert, InsertMany)):
-        _record_table(stmt.table, nn_map, range_map)
-        if isinstance(stmt, Insert) and stmt.from_select_query is not None:
-            _walk_cov_stmt(stmt.from_select_query, nn_map, range_map)
-    elif isinstance(stmt, Update):
-        _record_table(stmt.table, nn_map, range_map)
-        for src in stmt.from_sources:
-            _record_source_cov(src, nn_map, range_map)
-        _walk_expr_subqueries(stmt.where_preds, nn_map, range_map)
-    elif isinstance(stmt, Delete):
-        _record_table(stmt.table, nn_map, range_map)
-        for src in stmt.using_sources:
-            _record_source_cov(src, nn_map, range_map)
-        _walk_expr_subqueries(stmt.where_preds, nn_map, range_map)
-    elif isinstance(stmt, UpdateMany):
-        _record_table(stmt.table, nn_map, range_map)
-    elif isinstance(stmt, Merge):
-        _record_table(stmt.table, nn_map, range_map)
-        if stmt.source is not None:
-            _record_source_cov(stmt.source, nn_map, range_map)
+    _walk_cov_stmt(stmt._stmt, nn_map, range_map)
 
 
-def _walk_cov_stmt(
-    stmt: object, nn_map: dict[str, tuple[str, ...]], range_map: dict[str, tuple[str, ...]]
+def _walk_with_query(
+    stmt: WithQuery[object] | WriteWithQuery[object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
 ) -> None:
-    if isinstance(stmt, BoundQuery):
-        _walk_cov_stmt(stmt.prepared._stmt, nn_map, range_map)
-    elif isinstance(stmt, PreparedQuery):
-        _walk_cov_stmt(stmt._stmt, nn_map, range_map)
-    elif isinstance(stmt, (WithQuery, WriteWithQuery)):
-        for c in stmt.ctes:
-            _record_cte_not_null(c, nn_map, range_map)
-        _walk_cov_stmt(stmt.query, nn_map, range_map)
-    elif isinstance(stmt, Select):
-        _walk_cov_select(stmt, nn_map, range_map)
-    elif isinstance(stmt, SetOp):
-        _walk_cov_stmt(stmt.left, nn_map, range_map)
-        _walk_cov_stmt(stmt.right, nn_map, range_map)
-    elif isinstance(stmt, Returning):
-        _walk_cov_stmt(stmt.stmt, nn_map, range_map)
-    else:
-        _walk_dml_stmt(stmt, nn_map, range_map)
+    for c in stmt.ctes:
+        _record_cte_not_null(c, nn_map, range_map)
+    _walk_cov_stmt(stmt.query, nn_map, range_map)
+
+
+def _walk_set_op(
+    stmt: SetOp[object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
+) -> None:
+    _walk_cov_stmt(stmt.left, nn_map, range_map)
+    _walk_cov_stmt(stmt.right, nn_map, range_map)
+
+
+def _walk_returning(
+    stmt: Returning[object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
+) -> None:
+    _walk_cov_stmt(stmt.stmt, nn_map, range_map)
+
+
+def _walk_insert(
+    stmt: Insert[object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
+) -> None:
+    _record_table(stmt.table, nn_map, range_map)
+    if stmt.from_select_query is not None:
+        _walk_cov_stmt(stmt.from_select_query, nn_map, range_map)
+
+
+def _walk_table_only(
+    stmt: InsertMany[object] | UpdateMany[object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
+) -> None:
+    _record_table(stmt.table, nn_map, range_map)
+
+
+def _walk_noop(
+    _stmt: Truncate[object],
+    _nn_map: dict[str, tuple[str, ...]],
+    _range_map: dict[str, tuple[str, ...]],
+) -> None:
+    return None
+
+
+def _walk_update(
+    stmt: Update[object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
+) -> None:
+    _record_table(stmt.table, nn_map, range_map)
+    for src in stmt.from_sources:
+        _record_source_cov(src, nn_map, range_map)
+    _walk_expr_subqueries(stmt.where_preds, nn_map, range_map)
+
+
+def _walk_delete(
+    stmt: Delete[object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
+) -> None:
+    _record_table(stmt.table, nn_map, range_map)
+    for src in stmt.using_sources:
+        _record_source_cov(src, nn_map, range_map)
+    _walk_expr_subqueries(stmt.where_preds, nn_map, range_map)
+
+
+def _walk_merge(
+    stmt: Merge[object, object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
+) -> None:
+    _record_table(stmt.table, nn_map, range_map)
+    if stmt.source is not None:
+        _record_source_cov(stmt.source, nn_map, range_map)
 
 
 def _record_source_cov(
@@ -222,7 +278,7 @@ def _record_source_cov(
         _walk_expr_subqueries(src.func_expr, nn_map, range_map)
     elif is_concrete_table(src):
         _record_table(src, nn_map, range_map)
-    elif isinstance(src, (Select, SetOp, WithQuery, WriteWithQuery)):
+    elif type(src) in _COV_STMT_WALKERS:
         _walk_cov_stmt(src, nn_map, range_map)
 
 
@@ -245,6 +301,36 @@ def _walk_cov_select(
     _walk_expr_subqueries(sel.explicit_columns, nn_map, range_map)
     _walk_expr_subqueries(sel.where_preds, nn_map, range_map)
     _walk_expr_subqueries(sel.having_preds, nn_map, range_map)
+
+
+_COV_STMT_WALKERS: dict[type[object], Callable[..., None]] = {
+    BoundQuery: _walk_bound_query,
+    ReadBoundQuery: _walk_bound_query,
+    PreparedQuery: _walk_prepared_query,
+    ReadPreparedQuery: _walk_prepared_query,
+    WithQuery: _walk_with_query,
+    WriteWithQuery: _walk_with_query,
+    Select: _walk_cov_select,
+    FuncSelect: _walk_cov_select,
+    SetOp: _walk_set_op,
+    Returning: _walk_returning,
+    Insert: _walk_insert,
+    InsertFromSelect: _walk_insert,
+    InsertMany: _walk_table_only,
+    UpdateMany: _walk_table_only,
+    Truncate: _walk_noop,
+    Update: _walk_update,
+    Delete: _walk_delete,
+    Merge: _walk_merge,
+}
+
+
+def _walk_cov_stmt(
+    stmt: object, nn_map: dict[str, tuple[str, ...]], range_map: dict[str, tuple[str, ...]]
+) -> None:
+    walker = _COV_STMT_WALKERS.get(type(stmt))
+    if walker is not None:
+        walker(stmt, nn_map, range_map)
 
 
 def _record_cte_not_null(
@@ -375,6 +461,42 @@ def _col_node_non_null(
     )
 
 
+def _lit_node_non_null(
+    node: LitNode,
+    _nn_map: Mapping[str, tuple[str, ...]],
+    _outer_aliases: set[str],
+    *,
+    has_grouping_sets: bool,
+) -> bool:
+    _ = has_grouping_sets
+    return not node.is_null_lit and node.value is not None
+
+
+def _func_node_non_null(
+    node: FuncNode,
+    nn_map: Mapping[str, tuple[str, ...]],
+    outer_aliases: set[str],
+    *,
+    has_grouping_sets: bool,
+) -> bool:
+    fn = node.name.lower()
+    if fn == "count":
+        return True
+    if fn == "coalesce":
+        return any(
+            _expr_node_non_null(a, nn_map, outer_aliases, has_grouping_sets=has_grouping_sets)
+            for a in node.args
+        )
+    return False
+
+
+_EXPR_NON_NULL_CHECKS: dict[type[ExprNode], Callable[..., bool]] = {
+    ColNode: _col_node_non_null,
+    LitNode: _lit_node_non_null,
+    FuncNode: _func_node_non_null,
+}
+
+
 def _expr_node_non_null(
     node: ExprNode,
     nn_map: Mapping[str, tuple[str, ...]],
@@ -382,20 +504,10 @@ def _expr_node_non_null(
     *,
     has_grouping_sets: bool,
 ) -> bool:
-    if isinstance(node, ColNode):
-        return _col_node_non_null(node, nn_map, outer_aliases, has_grouping_sets=has_grouping_sets)
-    if isinstance(node, LitNode):
-        return not node.is_null_lit and node.value is not None
-    if isinstance(node, FuncNode):
-        fn = node.name.lower()
-        if fn == "count":
-            return True
-        if fn == "coalesce":
-            return any(
-                _expr_node_non_null(a, nn_map, outer_aliases, has_grouping_sets=has_grouping_sets)
-                for a in node.args
-            )
-    return False
+    check = _EXPR_NON_NULL_CHECKS.get(type(node))
+    if check is None:
+        return False
+    return check(node, nn_map, outer_aliases, has_grouping_sets=has_grouping_sets)
 
 
 def _col_item_non_null(col: ColBase, outer_aliases: set[str], *, has_grouping_sets: bool) -> bool:

@@ -6,7 +6,6 @@ from typing import Protocol
 
 from pgdorm.enums import FrameBoundKind
 from pgdorm.model import (
-    AliasedExpr,
     AtTimeZoneNode,
     CastNode,
     CollateNode,
@@ -61,11 +60,9 @@ FRAME_BOUND_SQL: dict[FrameBoundKind, str] = {
 
 
 def unwrap_expr_node(expr: object) -> ExprNode:
-    """Unwrap an `ExprNode`, `AliasedExpr`, `ExprBase`, or `ParamRef` to its `ExprNode`."""
-    if isinstance(expr, ExprNode):
-        return expr
-    if isinstance(expr, (AliasedExpr, ExprBase)):
-        return expr.node
+    """Unwrap an `ExprNode`, `ExprBase`, or `ParamRef` to its `ExprNode`."""
+    if isinstance(expr, (ExprNode, ExprBase)):
+        return expr.to_expr_node()
     if isinstance(expr, ParamRef):
         return ParamNode(name=expr.name, pg_type=expr.pg_type, binder=expr._slot_binder())
     if isinstance(expr, UntypedParamRef):
@@ -108,20 +105,54 @@ class _ExprWriterProto(Protocol):
     ) -> str: ...
 
 
-type _SimpleHandler = Callable[[_ExprWriterProto, ExprNode], str]
-_SIMPLE_DISPATCH: dict[type[ExprNode], _SimpleHandler] = {
-    FilterNode: lambda w, n: f"{w.render_expr(n.agg)} FILTER (WHERE {w.render_expr(n.predicate)})",  # ty: ignore[missing-attribute]
-    CastNode: lambda w, n: f"cast({w.render_expr(n.expr)} AS {PgType.parse(n.pg_type).sql})",  # ty: ignore[missing-attribute]
-    ExtractNode: lambda w, n: f"extract({n.field.value} FROM {w.render_expr(n.expr)})",  # ty: ignore[missing-attribute]
-    TupleNode: lambda w, n: f"({', '.join(w.render_expr(it) for it in n.items)})",  # ty: ignore[missing-attribute]
-    CollateNode: lambda w, n: f'{w.render_expr(n.expr, parent_prec=90)} COLLATE "{n.collation}"',  # ty: ignore[missing-attribute]
-    AtTimeZoneNode: lambda w, n: (
-        f"{w.render_expr(n.expr, parent_prec=85)} AT TIME ZONE "  # ty: ignore[missing-attribute]
-        f"{w.render_expr(n.tz, parent_prec=85)}"  # ty: ignore[missing-attribute]
-    ),
-    TableRowNode: lambda w, n: quote_ident(w.alias_remap.get(n.table, n.table)),  # ty: ignore[missing-attribute]
-    ExcludedNode: lambda _w, n: f"EXCLUDED.{quote_ident(n.name)}",  # ty: ignore[missing-attribute]
-    OldNewNode: lambda _w, n: f"{n.qualifier}.{quote_ident(n.name)}",  # ty: ignore[missing-attribute]
+def _emit_filter(w: _ExprWriterProto, n: FilterNode) -> str:
+    return f"{w.render_expr(n.agg)} FILTER (WHERE {w.render_expr(n.predicate)})"
+
+
+def _emit_cast(w: _ExprWriterProto, n: CastNode) -> str:
+    return f"cast({w.render_expr(n.expr)} AS {PgType.parse(n.pg_type).sql})"
+
+
+def _emit_extract(w: _ExprWriterProto, n: ExtractNode) -> str:
+    return f"extract({n.field.value} FROM {w.render_expr(n.expr)})"
+
+
+def _emit_tuple(w: _ExprWriterProto, n: TupleNode) -> str:
+    return f"({', '.join(w.render_expr(it) for it in n.items)})"
+
+
+def _emit_collate(w: _ExprWriterProto, n: CollateNode) -> str:
+    return f'{w.render_expr(n.expr, parent_prec=90)} COLLATE "{n.collation}"'
+
+
+def _emit_at_tz(w: _ExprWriterProto, n: AtTimeZoneNode) -> str:
+    lhs = w.render_expr(n.expr, parent_prec=85)
+    rhs = w.render_expr(n.tz, parent_prec=85)
+    return f"{lhs} AT TIME ZONE {rhs}"
+
+
+def _emit_table_row(w: _ExprWriterProto, n: TableRowNode) -> str:
+    return quote_ident(w.alias_remap.get(n.table, n.table))
+
+
+def _emit_excluded(_w: _ExprWriterProto, n: ExcludedNode) -> str:
+    return f"EXCLUDED.{quote_ident(n.name)}"
+
+
+def _emit_old_new(_w: _ExprWriterProto, n: OldNewNode) -> str:
+    return f"{n.qualifier}.{quote_ident(n.name)}"
+
+
+_SIMPLE_DISPATCH: dict[type[ExprNode], Callable[..., str]] = {
+    FilterNode: _emit_filter,
+    CastNode: _emit_cast,
+    ExtractNode: _emit_extract,
+    TupleNode: _emit_tuple,
+    CollateNode: _emit_collate,
+    AtTimeZoneNode: _emit_at_tz,
+    TableRowNode: _emit_table_row,
+    ExcludedNode: _emit_excluded,
+    OldNewNode: _emit_old_new,
 }
 
 

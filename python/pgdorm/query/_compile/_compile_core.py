@@ -7,7 +7,9 @@ from pgdorm.model import AliasedExpr, ColBase, ColNode, PgType, Table, TableInfo
 from pgdorm.query._ast import (
     Cte,
     Delete,
+    FuncSelect,
     Insert,
+    InsertFromSelect,
     InsertMany,
     Merge,
     RecursiveCte,
@@ -47,55 +49,117 @@ from pgdorm.query._compile._shape_hash import compute_shape_hash
 from pgdorm.query._compile._writer import SqlWriter
 
 
-def _render_with_query(writer: SqlWriter, stmt: object, exists_mode: bool) -> str:
-    assert isinstance(stmt, (WithQuery, WriteWithQuery))
+def _render_select(writer: SqlWriter, stmt: Select[object], exists_mode: bool) -> str:
+    return compile_select_body(writer, stmt, exists_mode=exists_mode)
+
+
+def _render_set_op(writer: SqlWriter, stmt: SetOp[object], _exists_mode: bool) -> str:
+    return compile_set_op_body(writer, stmt, render_stmt_recursive)
+
+
+def _render_with_query(
+    writer: SqlWriter, stmt: WithQuery[object] | WriteWithQuery[object], exists_mode: bool
+) -> str:
     cte_sql = render_cte_list(writer, stmt.ctes, render_stmt_recursive)
     body_sql = render_stmt_recursive(writer, stmt.query, exists_mode)
     return f"{cte_sql}\n{body_sql}"
 
 
-def _render_returning_stmt(writer: SqlWriter, ret: Returning[object]) -> str:
+def _render_insert(writer: SqlWriter, stmt: Insert[object], _exists_mode: bool) -> str:
+    return compile_insert_body(writer, stmt, render_stmt_recursive, has_returning=False)
+
+
+def _render_insert_many(writer: SqlWriter, stmt: InsertMany[object], _exists_mode: bool) -> str:
+    return compile_insert_many_body(writer, stmt, has_returning=False)
+
+
+def _render_update(writer: SqlWriter, stmt: Update[object], _exists_mode: bool) -> str:
+    return compile_update_body(writer, stmt)
+
+
+def _render_update_many(writer: SqlWriter, stmt: UpdateMany[object], _exists_mode: bool) -> str:
+    return compile_update_many_body(writer, stmt)
+
+
+def _render_delete(writer: SqlWriter, stmt: Delete[object], _exists_mode: bool) -> str:
+    return compile_delete_body(writer, stmt)
+
+
+def _render_truncate(writer: SqlWriter, stmt: Truncate[object], _exists_mode: bool) -> str:
+    return compile_truncate_body(writer, stmt)
+
+
+def _render_merge(writer: SqlWriter, stmt: Merge[object, object], _exists_mode: bool) -> str:
+    return compile_merge_body(writer, stmt, render_stmt_recursive)
+
+
+def _render_returning_insert(
+    writer: SqlWriter, inner: Insert[object], ret: Returning[object]
+) -> str:
+    body = compile_insert_body(writer, inner, render_stmt_recursive, has_returning=True)
+    return f"{body}\n{render_returning_clause(writer, ret)}"
+
+
+def _render_returning_insert_many(
+    writer: SqlWriter, inner: InsertMany[object], ret: Returning[object]
+) -> str:
+    body = compile_insert_many_body(writer, inner, has_returning=True)
+    return f"{body}\n{render_returning_clause(writer, ret)}"
+
+
+def _render_returning_merge(
+    writer: SqlWriter, inner: Merge[object, object], ret: Returning[object]
+) -> str:
+    body = compile_merge_body(writer, inner, render_stmt_recursive)
+    ret_sql = render_returning_clause(
+        writer,
+        ret,
+        qualify_target_as="t",
+        source_alias_map=merge_alias_map(inner),
+    )
+    return f"{body}\n{ret_sql}"
+
+
+_RETURNING_INNER_RENDERERS: dict[type[object], Callable[..., str]] = {
+    Insert: _render_returning_insert,
+    InsertFromSelect: _render_returning_insert,
+    InsertMany: _render_returning_insert_many,
+    Merge: _render_returning_merge,
+}
+
+
+def _render_returning_stmt(writer: SqlWriter, ret: Returning[object], _exists_mode: bool) -> str:
     inner = ret.stmt
-    if isinstance(inner, Insert):
-        body = compile_insert_body(writer, inner, render_stmt_recursive, has_returning=True)
-        return f"{body}\n{render_returning_clause(writer, ret)}"
-    if isinstance(inner, InsertMany):
-        body = compile_insert_many_body(writer, inner, has_returning=True)
-        return f"{body}\n{render_returning_clause(writer, ret)}"
-    if isinstance(inner, Merge):
-        body = compile_merge_body(writer, inner, render_stmt_recursive)
-        ret_sql = render_returning_clause(
-            writer,
-            ret,
-            qualify_target_as="t",
-            source_alias_map=merge_alias_map(inner),
-        )
-        return f"{body}\n{ret_sql}"
+    special = _RETURNING_INNER_RENDERERS.get(type(inner))
+    if special is not None:
+        return special(writer, inner, ret)
     body = render_stmt_recursive(writer, inner, False)
     return f"{body}\n{render_returning_clause(writer, ret)}"
 
 
-_STMT_RENDERERS: dict[type[object], Callable[[SqlWriter, object, bool], str]] = {
-    Select: lambda w, s, ex: compile_select_body(w, s, exists_mode=ex),  # ty: ignore[invalid-argument-type]
-    SetOp: lambda w, s, _ex: compile_set_op_body(w, s, render_stmt_recursive),  # ty: ignore[invalid-argument-type]
+_STMT_RENDERERS: dict[type[object], Callable[..., str]] = {
+    Select: _render_select,
+    FuncSelect: _render_select,
+    SetOp: _render_set_op,
     WithQuery: _render_with_query,
     WriteWithQuery: _render_with_query,
-    Insert: lambda w, s, _ex: compile_insert_body(w, s, render_stmt_recursive, has_returning=False),  # ty: ignore[invalid-argument-type]
-    InsertMany: lambda w, s, _ex: compile_insert_many_body(w, s, has_returning=False),  # ty: ignore[invalid-argument-type]
-    Update: lambda w, s, _ex: compile_update_body(w, s),  # ty: ignore[invalid-argument-type]
-    UpdateMany: lambda w, s, _ex: compile_update_many_body(w, s),  # ty: ignore[invalid-argument-type]
-    Delete: lambda w, s, _ex: compile_delete_body(w, s),  # ty: ignore[invalid-argument-type]
-    Truncate: lambda w, s, _ex: compile_truncate_body(w, s),  # ty: ignore[invalid-argument-type]
-    Merge: lambda w, s, _ex: compile_merge_body(w, s, render_stmt_recursive),  # ty: ignore[invalid-argument-type]
-    Returning: lambda w, s, _ex: _render_returning_stmt(w, s),  # ty: ignore[invalid-argument-type]
+    Insert: _render_insert,
+    InsertFromSelect: _render_insert,
+    InsertMany: _render_insert_many,
+    Update: _render_update,
+    UpdateMany: _render_update_many,
+    Delete: _render_delete,
+    Truncate: _render_truncate,
+    Merge: _render_merge,
+    Returning: _render_returning_stmt,
 }
 
 
 def render_stmt_recursive(writer: SqlWriter, stmt: object, exists_mode: bool) -> str:
     """Recursively render any AST statement node into canonical PostgreSQL SQL."""
-    for cls, fn in _STMT_RENDERERS.items():
-        if isinstance(stmt, cls):
-            return fn(writer, stmt, exists_mode)
+    fn = _STMT_RENDERERS.get(type(stmt))
+    if fn is not None:
+        return fn(writer, stmt, exists_mode)
     raise TypeError(f"Unsupported statement type for compilation: {type(stmt).__name__}")
 
 
@@ -289,6 +353,20 @@ def _setop_hydration_target(stmt: SetOp[object]) -> object | None:
     return None
 
 
+def _with_hydration_target(stmt: WithQuery[object] | WriteWithQuery[object]) -> object | None:
+    return ast_hydration_target(stmt.query)
+
+
+_HYDRATION_HANDLERS: dict[type[object], Callable[..., object | None]] = {
+    Select: _select_hydration_target,
+    FuncSelect: _select_hydration_target,
+    SetOp: _setop_hydration_target,
+    WithQuery: _with_hydration_target,
+    WriteWithQuery: _with_hydration_target,
+    Returning: _returning_hydration_target,
+}
+
+
 def ast_hydration_target(stmt: object) -> object | None:
     """Resolve runtime hydration target for a concrete AST statement."""
     if (
@@ -296,15 +374,8 @@ def ast_hydration_target(stmt: object) -> object | None:
         and stmt.into_target is not None
     ):
         return stmt.into_target
-    if isinstance(stmt, Select):
-        return _select_hydration_target(stmt)
-    if isinstance(stmt, SetOp):
-        return _setop_hydration_target(stmt)
-    if isinstance(stmt, (WithQuery, WriteWithQuery)):
-        return ast_hydration_target(stmt.query)
-    if isinstance(stmt, Returning):
-        return _returning_hydration_target(stmt)
-    return None
+    handler = _HYDRATION_HANDLERS.get(type(stmt))
+    return handler(stmt) if handler is not None else None
 
 
 def _resolve_aliased_col(

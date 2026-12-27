@@ -1,5 +1,6 @@
 """3VL nullability inference over algebraic `ExprNode` trees for SQL branch coverage."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind
@@ -15,6 +16,7 @@ from pgdorm.model import (
     CollateNode,
     ColNode,
     CompareNode,
+    CurrvalNode,
     ExcludedNode,
     ExistsNode,
     ExprBase,
@@ -33,6 +35,7 @@ from pgdorm.model import (
     OldNewNode,
     ParamNode,
     SubqueryNode,
+    TableRowNode,
     TupleNode,
     UnaryOpNode,
     WindowNode,
@@ -111,6 +114,42 @@ def _col_is_non_null(node: ColNode, ctx: NullContext) -> bool:
     return any(node.name in cols for cols in ctx.not_null_cols.values())
 
 
+def _excluded_is_non_null(node: ExcludedNode, ctx: NullContext) -> bool:
+    return bool(ctx.excluded_table) and node.name in ctx.not_null_cols.get(
+        ctx.excluded_table or "", frozenset()
+    )
+
+
+def _old_new_is_non_null(node: OldNewNode, ctx: NullContext) -> bool:
+    return ctx.default_table is not None and node.name in ctx.not_null_cols.get(
+        ctx.default_table, frozenset()
+    )
+
+
+def _lit_is_non_null(node: LitNode, _ctx: NullContext) -> bool:
+    return node.value is not None and not node.is_null_lit
+
+
+def _always_true(_node: ExprNode, _ctx: NullContext) -> bool:
+    return True
+
+
+def _always_false(_node: ExprNode, _ctx: NullContext) -> bool:
+    return False
+
+
+def _all_children_non_null(node: ExprNode, ctx: NullContext) -> bool:
+    return all(is_non_null_expr(child, ctx) for child in node.children())
+
+
+def _binary_is_non_null(node: BinaryOpNode, ctx: NullContext) -> bool:
+    return (
+        node.op not in _JSON_NULLABLE_OPS
+        and is_non_null_expr(node.left, ctx)
+        and is_non_null_expr(node.right, ctx)
+    )
+
+
 def _func_is_non_null(node: FuncNode, ctx: NullContext) -> bool:
     bare = node.name.rsplit(".", 1)[-1].lower()
     if bare in ("lower", "upper") and len(node.args) == 1 and _is_range_expr(node.args[0], ctx):
@@ -133,73 +172,55 @@ def _func_is_non_null(node: FuncNode, ctx: NullContext) -> bool:
     return res
 
 
-def _leaf_is_non_null(node: ExprNode, ctx: NullContext) -> bool | None:
-    res: bool | None = None
-    if isinstance(node, ColNode):
-        res = _col_is_non_null(node, ctx)
-    elif isinstance(node, ExcludedNode):
-        res = bool(ctx.excluded_table) and node.name in ctx.not_null_cols.get(
-            ctx.excluded_table or "", frozenset()
-        )
-    elif isinstance(node, OldNewNode):
-        res = ctx.default_table is not None and node.name in ctx.not_null_cols.get(
-            ctx.default_table, frozenset()
-        )
-    elif isinstance(node, LitNode):
-        res = node.value is not None and not node.is_null_lit
-    elif isinstance(node, (ParamNode, IsNullNode, IsBoolNode, IsDistinctNode, ExistsNode)):
-        res = True
-    elif isinstance(node, (SubqueryNode, InSubqueryNode, FilterNode, TupleNode)):
-        res = False
-    return res
+def _window_is_non_null(node: WindowNode, ctx: NullContext) -> bool:
+    return isinstance(node.expr, FuncNode) and _func_is_non_null(node.expr, ctx)
 
 
-def _op_is_non_null(node: ExprNode, ctx: NullContext) -> bool | None:
-    res: bool | None = None
-    if isinstance(node, UnaryOpNode):
-        res = is_non_null_expr(node.operand, ctx)
-    elif isinstance(node, (CastNode, CollateNode, ExtractNode)):
-        res = is_non_null_expr(node.expr, ctx)
-    elif isinstance(node, AtTimeZoneNode):
-        res = is_non_null_expr(node.expr, ctx) and is_non_null_expr(node.tz, ctx)
-    elif isinstance(node, BinaryOpNode):
-        res = (
-            node.op not in _JSON_NULLABLE_OPS
-            and is_non_null_expr(node.left, ctx)
-            and is_non_null_expr(node.right, ctx)
-        )
-    elif isinstance(node, (CompareNode, InAnyNode)):
-        res = is_non_null_expr(node.left, ctx) and is_non_null_expr(node.right, ctx)
-    elif isinstance(node, BetweenNode):
-        res = all(is_non_null_expr(x, ctx) for x in (node.expr, node.low, node.high))
-    elif isinstance(node, LikeNode):
-        parts = (node.expr, node.pattern) + ((node.escape,) if node.escape is not None else ())
-        res = all(is_non_null_expr(x, ctx) for x in parts)
-    return res
+def _case_is_non_null(node: CaseNode, ctx: NullContext) -> bool:
+    return (
+        node.else_expr is not None
+        and is_non_null_expr(node.else_expr, ctx)
+        and all(is_non_null_expr(r, ctx) for _, r in node.whens)
+    )
+
+
+_NON_NULL_DISPATCH: dict[type[ExprNode], Callable[..., bool]] = {
+    ColNode: _col_is_non_null,
+    ExcludedNode: _excluded_is_non_null,
+    OldNewNode: _old_new_is_non_null,
+    LitNode: _lit_is_non_null,
+    ParamNode: _always_true,
+    IsNullNode: _always_true,
+    IsBoolNode: _always_true,
+    IsDistinctNode: _always_true,
+    ExistsNode: _always_true,
+    SubqueryNode: _always_false,
+    InSubqueryNode: _always_false,
+    FilterNode: _always_false,
+    TupleNode: _always_false,
+    TableRowNode: _always_false,
+    CurrvalNode: _always_false,
+    UnaryOpNode: _all_children_non_null,
+    CastNode: _all_children_non_null,
+    CollateNode: _all_children_non_null,
+    ExtractNode: _all_children_non_null,
+    AtTimeZoneNode: _all_children_non_null,
+    CompareNode: _all_children_non_null,
+    InAnyNode: _all_children_non_null,
+    BetweenNode: _all_children_non_null,
+    LikeNode: _all_children_non_null,
+    BoolCombineNode: _all_children_non_null,
+    BinaryOpNode: _binary_is_non_null,
+    FuncNode: _func_is_non_null,
+    WindowNode: _window_is_non_null,
+    CaseNode: _case_is_non_null,
+}
 
 
 def is_non_null_expr(node: ExprNode, ctx: NullContext) -> bool:
     """Return True iff `node` is provably never SQL NULL under `ctx`."""
-    leaf = _leaf_is_non_null(node, ctx)
-    if leaf is not None:
-        return leaf
-    op_res = _op_is_non_null(node, ctx)
-    if op_res is not None:
-        return op_res
-    res = False
-    if isinstance(node, BoolCombineNode):
-        res = all(is_non_null_expr(item, ctx) for item in node.items)
-    elif isinstance(node, FuncNode):
-        res = _func_is_non_null(node, ctx)
-    elif isinstance(node, WindowNode):
-        res = isinstance(node.expr, FuncNode) and _func_is_non_null(node.expr, ctx)
-    elif isinstance(node, CaseNode):
-        res = (
-            node.else_expr is not None
-            and is_non_null_expr(node.else_expr, ctx)
-            and all(is_non_null_expr(r, ctx) for _, r in node.whens)
-        )
-    return res
+    handler = _NON_NULL_DISPATCH.get(type(node))
+    return handler(node, ctx) if handler is not None else False
 
 
 def is_2vl_predicate(node: ExprNode, ctx: NullContext) -> bool:

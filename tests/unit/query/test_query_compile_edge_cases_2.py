@@ -16,6 +16,7 @@ import pgdorm as pgd
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits
 from pgdorm.model import (
     ColNode,
+    ExistsNode,
     ExprNode,
     InAnyNode,
     LitNode,
@@ -188,10 +189,9 @@ def test_writer_and_writer_helpers_edge_cases() -> None:
 
     # Subquery without renderer raises QueryBuildError; unknown ExprNode raises TypeError
     with pytest.raises(QueryBuildError, match="requires a query compiler renderer"):
-        w2.render_expr(_UnknownExprNode())
-    w_sub = SqlWriter(subquery_renderer=lambda _w, _p, _ex: "SELECT 1")
+        w2.render_expr(ExistsNode(payload=None))
     with pytest.raises(TypeError, match="Unsupported ExprNode"):
-        w_sub.render_expr(_UnknownExprNode())
+        w2.render_expr(_UnknownExprNode())
 
     # LitNode NULL & inline
     assert w2.render_expr(LitNode(value=None, pg_type=None, is_null_lit=True)) == "NULL"

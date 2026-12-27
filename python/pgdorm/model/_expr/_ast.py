@@ -1,6 +1,8 @@
 """Unified algebraic `ExprNode` AST dataclasses (zero PyO3 FFI boundary)."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from typing import Protocol
 
 from pgdorm.enums import ExtractField
 
@@ -20,9 +22,28 @@ class PolicySubqueryCheck:
         return self.is_correlated
 
 
+class SupportsExprNode(Protocol):
+    """Structural protocol for AST wrappers convertible to an algebraic `ExprNode`."""
+
+    def to_expr_node(self) -> ExprNode: ...
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ExprNode:
     """Base class for all algebraic SQL expression AST nodes."""
+
+    def to_expr_node(self) -> ExprNode:
+        return self
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return ()
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> ExprNode:
+        _ = fn
+        return self
+
+    def node_pg_type(self) -> str | None:
+        return None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -33,6 +54,9 @@ class ColNode(ExprNode):
     pg_type: str | None = None
     is_system: bool = False
 
+    def node_pg_type(self) -> str | None:
+        return self.pg_type
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LitNode(ExprNode):
@@ -41,6 +65,9 @@ class LitNode(ExprNode):
     is_null_lit: bool = False
     is_inline: bool = False
 
+    def node_pg_type(self) -> str | None:
+        return self.pg_type
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ParamNode(ExprNode):
@@ -48,11 +75,20 @@ class ParamNode(ExprNode):
     pg_type: str
     binder: object = None
 
+    def node_pg_type(self) -> str | None:
+        return self.pg_type
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class UnaryOpNode(ExprNode):
     op: str  # "-" | "NOT"
     operand: ExprNode
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.operand,)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> UnaryOpNode:
+        return replace(self, operand=fn(self.operand))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -61,11 +97,23 @@ class BinaryOpNode(ExprNode):
     left: ExprNode
     right: ExprNode
 
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.left, self.right)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> BinaryOpNode:
+        return replace(self, left=fn(self.left), right=fn(self.right))
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class BoolCombineNode(ExprNode):
     op: str  # "AND" | "OR"
     items: tuple[ExprNode, ...]
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return self.items
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> BoolCombineNode:
+        return replace(self, items=tuple(fn(i) for i in self.items))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -74,12 +122,24 @@ class CompareNode(ExprNode):
     left: ExprNode
     right: ExprNode
 
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.left, self.right)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> CompareNode:
+        return replace(self, left=fn(self.left), right=fn(self.right))
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class InAnyNode(ExprNode):
     left: ExprNode
     right: ExprNode
     negated: bool = False
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.left, self.right)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> InAnyNode:
+        return replace(self, left=fn(self.left), right=fn(self.right))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -88,6 +148,12 @@ class BetweenNode(ExprNode):
     low: ExprNode
     high: ExprNode
     negated: bool = False
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.expr, self.low, self.high)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> BetweenNode:
+        return replace(self, expr=fn(self.expr), low=fn(self.low), high=fn(self.high))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -98,11 +164,30 @@ class LikeNode(ExprNode):
     negated: bool = False
     escape: ExprNode | None = None
 
+    def children(self) -> tuple[ExprNode, ...]:
+        if self.escape is not None:
+            return (self.expr, self.pattern, self.escape)
+        return (self.expr, self.pattern)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> LikeNode:
+        return replace(
+            self,
+            expr=fn(self.expr),
+            pattern=fn(self.pattern),
+            escape=fn(self.escape) if self.escape is not None else None,
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class IsNullNode(ExprNode):
     expr: ExprNode
     negated: bool = False
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.expr,)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> IsNullNode:
+        return replace(self, expr=fn(self.expr))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -111,12 +196,24 @@ class IsBoolNode(ExprNode):
     value: bool
     negated: bool = False
 
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.expr,)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> IsBoolNode:
+        return replace(self, expr=fn(self.expr))
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class IsDistinctNode(ExprNode):
     left: ExprNode
     right: ExprNode
     negated: bool = False
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.left, self.right)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> IsDistinctNode:
+        return replace(self, left=fn(self.left), right=fn(self.right))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -131,11 +228,23 @@ class FuncNode(ExprNode):
     is_window: bool = False
     niladic: bool = False
 
+    def children(self) -> tuple[ExprNode, ...]:
+        return self.args
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> FuncNode:
+        return replace(self, args=tuple(fn(a) for a in self.args))
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class FilterNode(ExprNode):
     agg: ExprNode
     predicate: ExprNode
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.agg, self.predicate)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> FilterNode:
+        return replace(self, agg=fn(self.agg), predicate=fn(self.predicate))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -145,11 +254,30 @@ class WindowNode(ExprNode):
     order_by: tuple[object, ...] = ()
     frame: object = None
 
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.expr, *self.partition_by)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> WindowNode:
+        return replace(
+            self,
+            expr=fn(self.expr),
+            partition_by=tuple(fn(p) for p in self.partition_by),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CastNode(ExprNode):
     expr: ExprNode
     pg_type: str
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.expr,)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> CastNode:
+        return replace(self, expr=fn(self.expr))
+
+    def node_pg_type(self) -> str | None:
+        return self.pg_type
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -157,16 +285,39 @@ class ExtractNode(ExprNode):
     field: ExtractField
     expr: ExprNode
 
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.expr,)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> ExtractNode:
+        return replace(self, expr=fn(self.expr))
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CaseNode(ExprNode):
     whens: tuple[tuple[ExprNode, ExprNode], ...]
     else_expr: ExprNode | None = None
 
+    def children(self) -> tuple[ExprNode, ...]:
+        flat = tuple(x for pair in self.whens for x in pair)
+        return (*flat, self.else_expr) if self.else_expr is not None else flat
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> CaseNode:
+        return replace(
+            self,
+            whens=tuple((fn(c), fn(r)) for c, r in self.whens),
+            else_expr=fn(self.else_expr) if self.else_expr is not None else None,
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TupleNode(ExprNode):
     items: tuple[ExprNode, ...]
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return self.items
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> TupleNode:
+        return replace(self, items=tuple(fn(i) for i in self.items))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -174,11 +325,23 @@ class CollateNode(ExprNode):
     expr: ExprNode
     collation: str
 
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.expr,)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> CollateNode:
+        return replace(self, expr=fn(self.expr))
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AtTimeZoneNode(ExprNode):
     expr: ExprNode
     tz: ExprNode
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.expr, self.tz)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> AtTimeZoneNode:
+        return replace(self, expr=fn(self.expr), tz=fn(self.tz))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -192,12 +355,18 @@ class ExcludedNode(ExprNode):
     name: str
     pg_type: str | None = None
 
+    def node_pg_type(self) -> str | None:
+        return self.pg_type
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class OldNewNode(ExprNode):
     qualifier: str
     name: str
     pg_type: str | None = None
+
+    def node_pg_type(self) -> str | None:
+        return self.pg_type
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -213,6 +382,9 @@ class SubqueryNode(ExprNode):
     pg_type: str | None = None
     policy_sql: str | None = None
     policy_checks: tuple[PolicySubqueryCheck, ...] = ()
+
+    def node_pg_type(self) -> str | None:
+        return self.pg_type
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -230,6 +402,12 @@ class InSubqueryNode(ExprNode):
     negated: bool = False
     policy_sql: str | None = None
     policy_checks: tuple[PolicySubqueryCheck, ...] = ()
+
+    def children(self) -> tuple[ExprNode, ...]:
+        return (self.left,)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> InSubqueryNode:
+        return replace(self, left=fn(self.left))
 
 
 __all__ = [
@@ -260,6 +438,7 @@ __all__ = [
     "ParamNode",
     "PolicySubqueryCheck",
     "SubqueryNode",
+    "SupportsExprNode",
     "TableRowNode",
     "TupleNode",
     "UnaryOpNode",

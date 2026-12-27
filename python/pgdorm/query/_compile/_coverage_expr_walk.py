@@ -4,32 +4,17 @@ from collections.abc import Callable, Sequence
 from typing import NamedTuple
 
 from pgdorm.model import (
-    AtTimeZoneNode,
-    BetweenNode,
-    BinaryOpNode,
     BoolCombineNode,
-    CaseNode,
-    CastNode,
-    CollateNode,
     ColNode,
-    CompareNode,
     ExistsNode,
     ExprBase,
     ExprNode,
-    ExtractNode,
     FilterNode,
     FuncNode,
-    InAnyNode,
     InSubqueryNode,
-    IsBoolNode,
-    IsDistinctNode,
-    IsNullNode,
-    LikeNode,
     LitNode,
     SubqueryNode,
     Table,
-    TupleNode,
-    UnaryOpNode,
     WindowNode,
 )
 from pgdorm.query._compile._writer import SqlWriter
@@ -43,10 +28,8 @@ class ProbeItem(NamedTuple):
 
 
 def _as_node(expr: object) -> ExprNode | None:
-    if isinstance(expr, ExprNode):
-        return expr
-    if isinstance(expr, ExprBase):
-        return expr.node
+    if isinstance(expr, (ExprNode, ExprBase)):
+        return expr.to_expr_node()
     return None
 
 
@@ -91,45 +74,8 @@ def flatten_bool_chain(node: ExprNode, op: str) -> list[ExprNode]:
     return [node]
 
 
-def _basic_children(node: ExprNode) -> list[ExprNode] | None:
-    res: list[ExprNode] | None = None
-    if isinstance(node, UnaryOpNode):
-        res = [node.operand]
-    elif isinstance(node, (IsNullNode, IsBoolNode, CastNode, ExtractNode, CollateNode)):
-        res = [node.expr]
-    elif isinstance(node, (BinaryOpNode, CompareNode, InAnyNode, IsDistinctNode)):
-        res = [node.left, node.right]
-    elif isinstance(node, BoolCombineNode):
-        res = list(node.items)
-    elif isinstance(node, BetweenNode):
-        res = [node.expr, node.low, node.high]
-    elif isinstance(node, LikeNode):
-        res = [node.expr, node.pattern] + ([node.escape] if node.escape else [])
-    elif isinstance(node, AtTimeZoneNode):
-        res = [node.expr, node.tz]
-    elif isinstance(node, TupleNode):
-        res = list(node.items)
-    return res
-
-
 def direct_children(node: ExprNode) -> list[ExprNode]:
-    basic = _basic_children(node)
-    if basic is not None:
-        return basic
-    res: list[ExprNode] = []
-    if isinstance(node, CaseNode):
-        res = [x for c, r in node.whens for x in (c, r)]
-        if node.else_expr is not None:
-            res.append(node.else_expr)
-    elif isinstance(node, FilterNode):
-        res = [node.agg, node.predicate]
-    elif isinstance(node, WindowNode):
-        res = [node.expr, *node.partition_by]
-    elif isinstance(node, FuncNode):
-        res = list(node.args)
-    elif isinstance(node, InSubqueryNode):
-        res = [node.left]
-    return res
+    return list(node.children())
 
 
 def contains_aggregate_or_window(node: ExprNode) -> tuple[bool, bool]:
@@ -146,7 +92,7 @@ def contains_aggregate_or_window(node: ExprNode) -> tuple[bool, bool]:
         elif isinstance(cur, FuncNode):
             has_agg = has_agg or cur.is_aggregate
             has_win = has_win or cur.is_window
-        stack.extend(direct_children(cur))
+        stack.extend(cur.children())
     return has_agg, has_win
 
 
@@ -156,48 +102,15 @@ def collect_subquery_nodes(node: ExprNode, out: list[ExprNode]) -> None:
         if node not in out:
             out.append(node)
         return
-    for child in direct_children(node):
+    for child in node.children():
         collect_subquery_nodes(child, out)
 
 
 def substitute_col_exprs(node: ExprNode, subs: dict[str, ExprNode]) -> ExprNode:
     """Substitute `SET col = expr` into post-update `RETURNING` expressions for 1-RTT probing."""
-    result: ExprNode = node
     if isinstance(node, ColNode) and node.name in subs:
-        result = subs[node.name]
-    elif isinstance(node, CompareNode):
-        result = CompareNode(
-            op=node.op,
-            left=substitute_col_exprs(node.left, subs),
-            right=substitute_col_exprs(node.right, subs),
-        )
-    elif isinstance(node, UnaryOpNode):
-        result = UnaryOpNode(op=node.op, operand=substitute_col_exprs(node.operand, subs))
-    elif isinstance(node, BoolCombineNode):
-        result = BoolCombineNode(
-            op=node.op, items=tuple(substitute_col_exprs(i, subs) for i in node.items)
-        )
-    elif isinstance(node, CaseNode):
-        result = CaseNode(
-            whens=tuple(
-                (substitute_col_exprs(c, subs), substitute_col_exprs(r, subs))
-                for c, r in node.whens
-            ),
-            else_expr=substitute_col_exprs(node.else_expr, subs) if node.else_expr else None,
-        )
-    elif isinstance(node, FuncNode):
-        result = FuncNode(
-            name=node.name,
-            args=tuple(substitute_col_exprs(a, subs) for a in node.args),
-            distinct=node.distinct,
-            order_by=node.order_by,
-            within_group=node.within_group,
-            star=node.star,
-            is_aggregate=node.is_aggregate,
-            is_window=node.is_window,
-            niladic=node.niladic,
-        )
-    return result
+        return subs[node.name]
+    return node.map_children(lambda c: substitute_col_exprs(c, subs))
 
 
 def assignment_subs(
@@ -206,10 +119,9 @@ def assignment_subs(
     cols = table.__pg_meta__.columns
     subs: dict[str, ExprNode] = {}
     for col_name, val in assignments:
-        if isinstance(val, ExprBase):
-            subs[col_name] = val.node
-        elif isinstance(val, ExprNode):
-            subs[col_name] = val
+        node = _as_node(val)
+        if node is not None:
+            subs[col_name] = node
         else:
             col_obj = cols.get(col_name)
             subs[col_name] = LitNode(
@@ -236,59 +148,14 @@ def share_writer(
 def replace_nodes_by_id(node: ExprNode, mapping: dict[int, ColNode]) -> ExprNode:
     if id(node) in mapping:
         return mapping[id(node)]
-    if isinstance(node, BoolCombineNode):
-        return BoolCombineNode(
-            op=node.op, items=tuple(replace_nodes_by_id(it, mapping) for it in node.items)
-        )
-    if isinstance(node, UnaryOpNode):
-        return UnaryOpNode(op=node.op, operand=replace_nodes_by_id(node.operand, mapping))
-    if isinstance(node, CompareNode):
-        return CompareNode(
-            op=node.op,
-            left=replace_nodes_by_id(node.left, mapping),
-            right=replace_nodes_by_id(node.right, mapping),
-        )
-    return node
+    return node.map_children(lambda c: replace_nodes_by_id(c, mapping))
 
 
 def replace_nodes_by_eq(node: ExprNode, pairs: Sequence[tuple[ExprNode, ColNode]]) -> ExprNode:
     for target, replacement in pairs:
         if node == target:
             return replacement
-    result: ExprNode = node
-    if isinstance(node, CompareNode):
-        result = CompareNode(
-            op=node.op,
-            left=replace_nodes_by_eq(node.left, pairs),
-            right=replace_nodes_by_eq(node.right, pairs),
-        )
-    elif isinstance(node, BoolCombineNode):
-        result = BoolCombineNode(
-            op=node.op, items=tuple(replace_nodes_by_eq(i, pairs) for i in node.items)
-        )
-    elif isinstance(node, UnaryOpNode):
-        result = UnaryOpNode(op=node.op, operand=replace_nodes_by_eq(node.operand, pairs))
-    elif isinstance(node, CaseNode):
-        result = CaseNode(
-            whens=tuple(
-                (replace_nodes_by_eq(c, pairs), replace_nodes_by_eq(r, pairs))
-                for c, r in node.whens
-            ),
-            else_expr=replace_nodes_by_eq(node.else_expr, pairs) if node.else_expr else None,
-        )
-    elif isinstance(node, FuncNode):
-        result = FuncNode(
-            name=node.name,
-            args=tuple(replace_nodes_by_eq(a, pairs) for a in node.args),
-            distinct=node.distinct,
-            order_by=node.order_by,
-            within_group=node.within_group,
-            star=node.star,
-            is_aggregate=node.is_aggregate,
-            is_window=node.is_window,
-            niladic=node.niladic,
-        )
-    return result
+    return node.map_children(lambda c: replace_nodes_by_eq(c, pairs))
 
 
 __all__ = [

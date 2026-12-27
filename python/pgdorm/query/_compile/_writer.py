@@ -11,7 +11,6 @@ from pgdorm.model import (
     BinaryOpNode,
     BoolCombineNode,
     CaseNode,
-    CastNode,
     ColNode,
     CompareNode,
     CurrvalNode,
@@ -201,18 +200,14 @@ class SqlWriter:
             return handler(self, node, parent_prec)
         if (simple := emit_simple_nodes(self, node)) is not None:
             return simple
-        return self._emit_subquery_node(node, parent_prec)
+        raise TypeError(f"Unsupported ExprNode: {type(node).__name__}")
 
     def _emit_in_any(self, node: InAnyNode, _parent_prec: int) -> str:
         op = "<> ALL" if node.negated else "= ANY"
         lhs = self.render_expr(node.left, parent_prec=50)
         rhs = self.render_expr(node.right)
-        rhs_pg = (
-            node.right.pg_type
-            if isinstance(node.right, (ColNode, LitNode, ParamNode, CastNode, SubqueryNode))
-            else None
-        )
-        if isinstance(rhs_pg, str):
+        rhs_pg = node.right.node_pg_type()
+        if rhs_pg is not None:
             pg_info = PgType.parse(rhs_pg)
             if pg_info.oid == 0 or rhs_pg.startswith("custom:"):
                 rhs = f"cast({rhs} AS {pg_info.sql})"
@@ -230,31 +225,32 @@ class SqlWriter:
         )
         return maybe_paren(f"{lhs} {kw} {rhs}", 40, parent_prec)
 
-    def _emit_subquery_node(self, node: ExprNode, parent_prec: int) -> str:
+    def _render_subquery_payload(self, payload: object, *, exists_mode: bool) -> str:
         if self.subquery_renderer is None:
             raise QueryBuildError("Subquery expression requires a query compiler renderer")
         prev_qual = self.qualify_cols
         self.qualify_cols = True
         try:
-            if isinstance(node, ExistsNode):
-                sub_sql = self.subquery_renderer(self, node.payload, True)
-                kw = "NOT EXISTS" if node.negated else "EXISTS"
-                return maybe_paren(f"{kw} (\n{indent_sql(sub_sql)}\n)", 50, parent_prec)
-            if isinstance(node, InSubqueryNode):
-                self.qualify_cols = prev_qual
-                lhs = self.render_expr(node.left, parent_prec=50)
-                self.qualify_cols = True
-                sub_sql = self.subquery_renderer(self, node.payload, False)
-                kw = "NOT IN" if node.negated else "IN"
-                return maybe_paren(f"{lhs} {kw} (\n{indent_sql(sub_sql)}\n)", 50, parent_prec)
-            if isinstance(node, SubqueryNode):
-                sub_sql = self.subquery_renderer(self, node.payload, False)
-                return f"(\n{indent_sql(sub_sql)}\n)"
+            return self.subquery_renderer(self, payload, exists_mode)
         finally:
             self.qualify_cols = prev_qual
-        raise TypeError(f"Unsupported ExprNode: {type(node).__name__}")
 
-    def _emit_col(self, node: ColNode) -> str:
+    def _emit_exists(self, node: ExistsNode, parent_prec: int) -> str:
+        sub_sql = self._render_subquery_payload(node.payload, exists_mode=True)
+        kw = "NOT EXISTS" if node.negated else "EXISTS"
+        return maybe_paren(f"{kw} (\n{indent_sql(sub_sql)}\n)", 50, parent_prec)
+
+    def _emit_in_subquery(self, node: InSubqueryNode, parent_prec: int) -> str:
+        lhs = self.render_expr(node.left, parent_prec=50)
+        sub_sql = self._render_subquery_payload(node.payload, exists_mode=False)
+        kw = "NOT IN" if node.negated else "IN"
+        return maybe_paren(f"{lhs} {kw} (\n{indent_sql(sub_sql)}\n)", 50, parent_prec)
+
+    def _emit_subquery(self, node: SubqueryNode, _parent_prec: int) -> str:
+        sub_sql = self._render_subquery_payload(node.payload, exists_mode=False)
+        return f"(\n{indent_sql(sub_sql)}\n)"
+
+    def _emit_col(self, node: ColNode, _parent_prec: int = 0) -> str:
         col_sql = quote_ident(node.name)
         tbl = node.table
         if tbl is not None:
@@ -263,14 +259,14 @@ class SqlWriter:
                 return f"{quote_ident(mapped)}.{col_sql}"
         return col_sql
 
-    def _emit_lit(self, node: LitNode) -> str:
+    def _emit_lit(self, node: LitNode, _parent_prec: int = 0) -> str:
         if node.is_null_lit and node.value is None and node.pg_type is None:
             return "NULL"
         if node.is_inline or self.inline_literals:
             return format_inline_lit(node.value)
         return self.bind_value(node.value, node.pg_type)
 
-    def _emit_param(self, node: ParamNode) -> str:
+    def _emit_param(self, node: ParamNode, _parent_prec: int = 0) -> str:
         if self.forbid_params:
             raise_value_error("parameter slots ($N) are not valid in RLS policy expressions")
         binder = node.binder if isinstance(node.binder, SlotBinder) else None
@@ -350,7 +346,7 @@ class SqlWriter:
     def _join_orders(self, items: tuple[object, ...]) -> str:
         return ", ".join(self.write_order_spec(o) for o in items if isinstance(o, OrderSpec))
 
-    def _emit_func(self, node: FuncNode) -> str:
+    def _emit_func(self, node: FuncNode, _parent_prec: int = 0) -> str:
         if node.niladic:
             return node.name.upper()
         if node.star:
@@ -364,7 +360,7 @@ class SqlWriter:
             call += f" WITHIN GROUP (ORDER BY {self._join_orders(node.within_group)})"
         return call
 
-    def _emit_window(self, node: WindowNode) -> str:
+    def _emit_window(self, node: WindowNode, _parent_prec: int = 0) -> str:
         clauses: list[str] = []
         if node.partition_by:
             clauses.append(
@@ -376,7 +372,7 @@ class SqlWriter:
             clauses.append(self.write_window_frame(node.frame))
         return f"{self.render_expr(node.expr)} OVER ({' '.join(clauses)})"
 
-    def _emit_case(self, node: CaseNode) -> str:
+    def _emit_case(self, node: CaseNode, _parent_prec: int = 0) -> str:
         parts = [
             "CASE",
             *(f"WHEN {self.render_expr(c)} THEN {self.render_expr(r)}" for c, r in node.whens),
@@ -385,7 +381,7 @@ class SqlWriter:
             parts.append(f"ELSE {self.render_expr(node.else_expr)}")
         return " ".join([*parts, "END"])
 
-    def _emit_currval(self, node: CurrvalNode) -> str:
+    def _emit_currval(self, node: CurrvalNode, _parent_prec: int = 0) -> str:
         schema = node.schema or self.search_path or "public"
         seq_arg = quote_sql_str(f"{schema}.{node.table}")
         return f"currval(pg_get_serial_sequence({seq_arg}, {quote_sql_str(node.column)}))"
@@ -419,23 +415,24 @@ class SqlWriter:
         return f"{expr_sql} {direction}{nulls}"
 
 
-type _NodeHandler = Callable[[SqlWriter, ExprNode, int], str]
-
-_NODE_DISPATCH: dict[type[ExprNode], _NodeHandler] = {
-    ColNode: lambda w, n, _p: w._emit_col(n),  # ty: ignore[invalid-argument-type]
-    LitNode: lambda w, n, _p: w._emit_lit(n),  # ty: ignore[invalid-argument-type]
-    ParamNode: lambda w, n, _p: w._emit_param(n),  # ty: ignore[invalid-argument-type]
-    UnaryOpNode: lambda w, n, p: w._emit_unary(n, p),  # ty: ignore[invalid-argument-type]
-    BoolCombineNode: lambda w, n, p: w._emit_bool_combine(n, p),  # ty: ignore[invalid-argument-type]
-    CompareNode: lambda w, n, p: w._emit_compare(n, p),  # ty: ignore[invalid-argument-type]
-    InAnyNode: lambda w, n, p: w._emit_in_any(n, p),  # ty: ignore[invalid-argument-type]
-    BetweenNode: lambda w, n, p: w._emit_between(n, p),  # ty: ignore[invalid-argument-type]
-    LikeNode: lambda w, n, p: w._emit_like(n, p),  # ty: ignore[invalid-argument-type]
-    IsNullNode: lambda w, n, p: w._emit_is_null(n, p),  # ty: ignore[invalid-argument-type]
-    IsBoolNode: lambda w, n, p: w._emit_is_bool(n, p),  # ty: ignore[invalid-argument-type]
-    IsDistinctNode: lambda w, n, p: w._emit_is_distinct(n, p),  # ty: ignore[invalid-argument-type]
-    FuncNode: lambda w, n, _p: w._emit_func(n),  # ty: ignore[invalid-argument-type]
-    WindowNode: lambda w, n, _p: w._emit_window(n),  # ty: ignore[invalid-argument-type]
-    CaseNode: lambda w, n, _p: w._emit_case(n),  # ty: ignore[invalid-argument-type]
-    CurrvalNode: lambda w, n, _p: w._emit_currval(n),  # ty: ignore[invalid-argument-type]
+_NODE_DISPATCH: dict[type[ExprNode], Callable[..., str]] = {
+    ColNode: SqlWriter._emit_col,
+    LitNode: SqlWriter._emit_lit,
+    ParamNode: SqlWriter._emit_param,
+    UnaryOpNode: SqlWriter._emit_unary,
+    BoolCombineNode: SqlWriter._emit_bool_combine,
+    CompareNode: SqlWriter._emit_compare,
+    InAnyNode: SqlWriter._emit_in_any,
+    BetweenNode: SqlWriter._emit_between,
+    LikeNode: SqlWriter._emit_like,
+    IsNullNode: SqlWriter._emit_is_null,
+    IsBoolNode: SqlWriter._emit_is_bool,
+    IsDistinctNode: SqlWriter._emit_is_distinct,
+    FuncNode: SqlWriter._emit_func,
+    WindowNode: SqlWriter._emit_window,
+    CaseNode: SqlWriter._emit_case,
+    CurrvalNode: SqlWriter._emit_currval,
+    ExistsNode: SqlWriter._emit_exists,
+    InSubqueryNode: SqlWriter._emit_in_subquery,
+    SubqueryNode: SqlWriter._emit_subquery,
 }

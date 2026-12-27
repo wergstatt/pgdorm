@@ -1,7 +1,6 @@
 """Compile `Select` subqueries inside `pgd.Policy` into inline-literal policy SQL + metadata."""
 
 from pgdorm.model import (
-    ColBase,
     ColNode,
     ExprBase,
     ExprNode,
@@ -13,7 +12,6 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import child_expr_nodes
 from pgdorm.query._compile._compile_core import render_stmt_recursive
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
@@ -23,10 +21,10 @@ def _collect_col_nodes(obj: object, out: list[ColNode]) -> None:
         return
     if isinstance(obj, ColNode):
         out.append(obj)
-    elif isinstance(obj, (ColBase, ExprBase)):
+    elif isinstance(obj, ExprBase):
         _collect_col_nodes(obj.node, out)
     elif isinstance(obj, ExprNode):
-        for child in child_expr_nodes(obj):
+        for child in obj.children():
             _collect_col_nodes(child, out)
     elif isinstance(obj, (tuple, list)):
         for item in obj:

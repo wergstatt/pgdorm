@@ -28,6 +28,9 @@ class ExprBase:
     def node(self) -> _a.ExprNode:
         return self._as_expr_node()
 
+    def to_expr_node(self) -> _a.ExprNode:
+        return self._as_expr_node()
+
     def _col_slot_binder(self) -> SlotBinder | None:
         return None
 
@@ -41,18 +44,7 @@ class ExprBase:
     def _tuple_types(self) -> tuple[str, ...]:
         n = self._as_expr_node()
         if isinstance(n, _a.TupleNode):
-            typed_nodes = (
-                _a.ColNode,
-                _a.LitNode,
-                _a.ParamNode,
-                _a.CastNode,
-                _a.ExcludedNode,
-                _a.OldNewNode,
-                _a.SubqueryNode,
-            )
-            return tuple(
-                (i.pg_type or "text") if isinstance(i, typed_nodes) else "text" for i in n.items
-            )
+            return tuple(i.node_pg_type() or "text" for i in n.items)
         return ()
 
     @property

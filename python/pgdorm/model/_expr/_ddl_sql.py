@@ -324,56 +324,13 @@ def to_policy_sql(node: ExprNode) -> str:
     return _emit_node(node, policy=True)
 
 
-def _children_of(node: ExprNode) -> tuple[ExprNode, ...]:
-    out: tuple[ExprNode, ...] | None = None
-    if isinstance(node, UnaryOpNode):
-        out = (node.operand,)
-    elif isinstance(node, (CastNode, ExtractNode, CollateNode, IsNullNode, IsBoolNode)):
-        out = (node.expr,)
-    elif isinstance(node, (BinaryOpNode, CompareNode, InAnyNode, IsDistinctNode)):
-        out = (node.left, node.right)
-    elif isinstance(node, BoolCombineNode):
-        out = node.items
-    elif isinstance(node, BetweenNode):
-        out = (node.expr, node.low, node.high)
-    elif isinstance(node, LikeNode):
-        out = (node.expr, node.pattern, node.escape) if node.escape else (node.expr, node.pattern)
-    return out if out is not None else _children_of_extended(node)
-
-
-def _children_of_extended(node: ExprNode) -> tuple[ExprNode, ...]:
-    out: tuple[ExprNode, ...] = ()
-    if isinstance(node, FuncNode):
-        out = node.args
-    elif isinstance(node, FilterNode):
-        out = (node.agg, node.predicate)
-    elif isinstance(node, WindowNode):
-        out = (node.expr, *node.partition_by)
-    elif isinstance(node, CaseNode):
-        out = _case_children(node)
-    elif isinstance(node, TupleNode):
-        out = node.items
-    elif isinstance(node, AtTimeZoneNode):
-        out = (node.expr, node.tz)
-    elif isinstance(node, InSubqueryNode):
-        out = (node.left,)
-    return out
-
-
-def _case_children(n: CaseNode) -> tuple[ExprNode, ...]:
-    flat = [x for pair in n.whens for x in pair]
-    if n.else_expr is not None:
-        flat.append(n.else_expr)
-    return tuple(flat)
-
-
 def _walk_nodes(node: ExprNode) -> list[ExprNode]:
     out: list[ExprNode] = []
     stack: list[ExprNode] = [node]
     while stack:
         cur = stack.pop()
         out.append(cur)
-        stack.extend(_children_of(cur))
+        stack.extend(cur.children())
     return out
 
 
