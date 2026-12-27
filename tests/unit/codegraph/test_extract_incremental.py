@@ -56,30 +56,17 @@ def _seeds_from(full: Any, *, include_orm_meta: bool = False) -> list[Any]:
 
 
 def test_extract_incremental_stat_skip_hash_skip_and_parity(tmp_path: Path) -> None:
-
     (tmp_path / "pyproject.toml").write_text(
-        '[tool.maturin]\npython-source = "python"\n', encoding="utf-8"
+        '[tool.hatch.build.targets.wheel]\npackages = ["python/pgdorm"]\n', encoding="utf-8"
     )
     pkg = tmp_path / "python" / "pgdorm"
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("from .core import run_core\n", encoding="utf-8")
     (pkg / "core.py").write_text("def run_core():\n    return 1\n", encoding="utf-8")
-    (pkg / "_pgdorm.pyi").write_text(
-        "class Pool:\n    def ping(self) -> int: ...\n", encoding="utf-8"
-    )
-    rs_dir = tmp_path / "crates" / "pgdorm-py" / "src"
-    rs_dir.mkdir(parents=True)
-    (tmp_path / "crates" / "pgdorm-py" / "Cargo.toml").write_text(
-        '[package]\nname = "pgdorm-py"\nversion = "0.1.0"\n', encoding="utf-8"
-    )
-    (rs_dir / "lib.rs").write_text(
-        '#[pyclass(name = "Pool")]\n'
-        "pub struct PyPool {}\n"
-        "#[pymethods]\n"
-        "impl PyPool {\n"
-        "    pub fn ping(&self) {}\n"
-        "}\n",
-        encoding="utf-8",
+    # Unpruned ignored directory with __init__.py MUST NOT be scanned during incremental sync.
+    (tmp_path / ".venv" / "lib" / "huge_pkg").mkdir(parents=True)
+    (tmp_path / ".venv" / "lib" / "huge_pkg" / "__init__.py").write_text(
+        "def bad_venv_fn():\n    return 0\n", encoding="utf-8"
     )
     (tmp_path / "python" / "app.py").write_text(
         "import pgdorm as pgd\ndef go():\n    return pgd.run_core()\n", encoding="utf-8"
@@ -113,64 +100,30 @@ def test_extract_incremental_stat_skip_hash_skip_and_parity(tmp_path: Path) -> N
     assert inc_same.changed_files == ()
     assert inc_same.unchanged_count == len(full.files)
 
-    # 3. Modify python/app.py + crates/pgdorm-py/src/lib.rs, delete python/gone.py.
+    # 3. Modify python/app.py and delete python/gone.py.
     app_p.write_text(
         "import pgdorm as pgd\ndef go():\n    return pgd.run_core() + 1\n", encoding="utf-8"
-    )
-    (rs_dir / "lib.rs").write_text(
-        '#[pyclass(name = "Pool")]\n'
-        "pub struct PyPool {}\n"
-        "#[pymethods]\n"
-        "impl PyPool {\n"
-        "    pub fn ping(&self) {\n"
-        "        let _ = 1;\n"
-        "    }\n"
-        "}\n",
-        encoding="utf-8",
     )
     (tmp_path / "python" / "gone.py").unlink()
     inc1 = extract_incremental(tmp_path, existing_files=meta, seed_symbols=seeds)
     assert "python/gone.py" not in inc1.present_paths
-    assert {f.file_path for f in inc1.changed_files} == {
-        "python/app.py",
-        "crates/pgdorm-py/src/lib.rs",
-    }
+    assert {f.file_path for f in inc1.changed_files} == {"python/app.py"}
     assert any(
         e.kind_id == EdgeKind.CALLS and e.target_key == "py:pgdorm.core.run_core"
-        for e in inc1.edges
-    )
-    assert any(
-        e.kind_id == EdgeKind.FFI_BINDS and e.target_key == "py:pgdorm._pgdorm.Pool.ping"
         for e in inc1.edges
     )
 
 
 def test_edge_cases_for_branch_completeness(tmp_path: Path) -> None:
-    rs_scope = importlib.import_module("pgdorm.codegraph._extract._rs_scope")
     linker = importlib.import_module("pgdorm.codegraph._extract._linker")
 
-    # 1. `crate_name_for_path` edge case with bare `"crates"`, no `crates/` dir.
-    assert rs_scope.crate_name_for_path("crates") == ""
-    assert rs_scope.load_crate_deps(tmp_path) == {}
-
-    # 2. Duplicate same symbol key in short-name maps is idempotent.
+    # 1. Duplicate same symbol key in short-name maps is idempotent.
     shorts: dict[str, str | None] = {}
     linker.record_api_short_name(shorts, "pgdorm.x.Item", "Item", "py:pgdorm.x.Item", True)
     linker.record_api_short_name(shorts, "pgdorm.x.Item", "Item", "py:pgdorm.x.Item", True)
     assert shorts["Item"] == "py:pgdorm.x.Item"
-    rs_shorts: dict[str, str | None] = {}
-    rs_scope._record_short_name(rs_shorts, "Foo", "rs:Foo", NodeKind.STRUCT)
-    rs_scope._record_short_name(rs_shorts, "Foo", "rs:Foo", NodeKind.STRUCT)
-    assert rs_shorts["Foo"] == "rs:Foo"
 
-    # 3. 7-hop Rust pub-use chain terminates after _MAX_REEXPORT_DEPTH.
-    sc = rs_scope.RustScopeIndex(
-        crate_reexports={"c": {f"r{i}": f"r{i + 1}" for i in range(8)}},
-        crate_symbols={"c": {"r8": "rs:r8"}},
-    )
-    assert rs_scope._lookup_in_crate("r0", "c", sc) is None
-
-    # 4. Python facade cycles, star cycles, seed-export fallback, and incremental non-rust path.
+    # 2. Python facade cycles, star cycles, seed-export fallback.
     (tmp_path / "pyproject.toml").write_text(
         '[tool.pyright]\nextraPaths = ["python", "absent_dir"]\n', encoding="utf-8"
     )
@@ -260,13 +213,7 @@ def test_edge_cases_for_branch_completeness(tmp_path: Path) -> None:
     for i in range(10):
         st_seed.py_reexports[f"d{i}"] = {"T": f"d{i + 1}.T"}
     assert linker._resolve_py_facade("d0.T", st_seed) == "py:d8.T"
-    # Unchanged Rust crate + private Python seed symbol + Markdown seed symbol in incremental run.
-    rs_dir = tmp_path / "crates" / "c" / "src"
-    rs_dir.mkdir(parents=True)
-    (tmp_path / "crates" / "c" / "Cargo.toml").write_text(
-        '[package]\nname = "c"\nversion = "0.1.0"\n', encoding="utf-8"
-    )
-    (rs_dir / "lib.rs").write_text("pub fn keep() {}\n", encoding="utf-8")
+    # Private Python seed symbol + Markdown seed symbol in incremental run.
     (tmp_path / "python" / "priv.py").write_text("def _secret():\n    pass\n", encoding="utf-8")
     (tmp_path / "docs").mkdir(exist_ok=True)
     (tmp_path / "docs" / "note.md").write_text("# Note\n", encoding="utf-8")

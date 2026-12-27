@@ -7,7 +7,7 @@ from pathlib import Path
 CLI_HELP = """Usage: pgdorm-codegraph <command> [options]
 
 Commands:
-  init              Initialize disposable `cg` schema
+  init              Initialize disposable `_pgdc` schema
   sync              Index repository into CodeGraph
   status            Show repository/workspace index status
   query             Search symbols
@@ -17,10 +17,11 @@ Commands:
   callees           List callees of a symbol
   impact            Compute reverse impact blast radius
   affected          Find impacted tests/docs from changed files or VCS diff
+  test              Run or list selectively impacted tests (live PG or <80ms offline cache)
   trace             Find shortest path between two symbols
   schema            Inspect ORM tables, columns, and FKs
   audit             Run architectural guardrail audit
-  viz               Render Graphviz DOT/SVG visualization
+  viz               Render Graphviz DOT/SVG visualization (schema|layers|dataflow|calls)
   ingest-telemetry  Ingest SQL coverage and VCS churn telemetry
   stats             Show CodeGraph QueryLog usage stats
   drop-workspace    Drop a non-base overlay workspace
@@ -33,6 +34,9 @@ _VALUE_FLAGS: dict[str, str] = {
     "--repo-key": "repo_key",
     "--workspace": "workspace",
     "--rev": "rev",
+    "--from": "from_rev",
+    "--to": "to_rev",
+    "--tier": "tier",
     "--limit": "limit",
     "--offset": "offset",
     "--max-depth": "max_depth",
@@ -47,6 +51,10 @@ _VALUE_FLAGS: dict[str, str] = {
 _BOOL_FLAGS: dict[str, tuple[str, bool]] = {
     "--reset": ("reset", True),
     "--diff": ("diff", True),
+    "--stack": ("stack", True),
+    "--node-ids": ("node_ids", True),
+    "--dry-run": ("dry_run", True),
+    "--json": ("as_json", True),
     "--no-code": ("include_code", False),
     "--include-docs": ("include_docs", True),
     "--include-tests": ("include_tests", True),
@@ -74,6 +82,13 @@ class ParsedCommand:
     files: tuple[str, ...] = ()
     diff: bool = False
     rev: str | None = None
+    from_rev: str | None = None
+    to_rev: str | None = None
+    stack: bool = False
+    tier: str = "all"
+    node_ids: bool = False
+    dry_run: bool = False
+    as_json: bool = False
     limit: int = 20
     offset: int = 0
     max_depth: int = 4
@@ -86,7 +101,7 @@ class ParsedCommand:
     show_snippets: bool = False
     with_metrics: bool = False
     sql_cov: Path | None = None
-    viz_mode: str = "fullstack"
+    viz_mode: str = "dataflow"
     viz_format: str = "dot"
     days: int = 30
     mcp: bool = False
@@ -136,7 +151,7 @@ _POS_FIELD: dict[str, str] = {
 
 
 def _apply_positionals(cmd: str, pos: list[str], opts: dict[str, object]) -> None:
-    if cmd == "affected":
+    if cmd in ("affected", "test"):
         opts.update(files=tuple(pos))
         return
     if not pos:

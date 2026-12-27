@@ -3,13 +3,15 @@
 import ast
 import re
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from pgdorm.codegraph._extract._py_orm import PyExtractEnv, qual_key
 from pgdorm.codegraph._extract._py_semantics import (
+    _attr_dotted,
     _is_type_checking_if,
+    _resolve_dotted,
     collect_annotation_roots,
     collect_runtime_name_roots,
 )
@@ -20,6 +22,7 @@ from pgdorm.codegraph._extract._py_walk import (
     emit_type_refs,
     extract_class_def,
     extract_fn_and_nested,
+    process_dynamic_import_stmt,
     process_import_stmt,
 )
 from pgdorm.codegraph._extract._types import (
@@ -36,6 +39,8 @@ from pgdorm.codegraph._extract._types import (
 _DOC_ANCHOR_RE = re.compile(r"#\s*---\s*doc:([A-Za-z0-9_.-]+)\s*---")
 _PYPROJECT_ROOT_KEYS: tuple[tuple[str, ...], ...] = (
     ("tool", "pyright", "extraPaths"),
+    ("tool", "ruff", "src"),
+    ("tool", "ty", "environment", "extra-paths"),
     ("tool", "pytest", "ini_options", "pythonpath"),
     ("tool", "setuptools", "packages", "find", "where"),
 )
@@ -53,6 +58,7 @@ class PythonFileDetails:
     class_schema_override: dict[str, str]
     class_is_abstract: frozenset[str]
     doc_anchors: tuple[tuple[str, int, str], ...]
+    fixtures: dict[str, str]
 
 
 def _dig_toml(data: dict[str, object], *keys: str) -> object:
@@ -80,9 +86,11 @@ def _read_pyproject_roots(pyproject: Path) -> list[str]:
     except OSError, tomllib.TOMLDecodeError:
         return []
     roots: list[str] = []
-    maturin_src = _dig_toml(data, "tool", "maturin", "python-source")
-    if isinstance(maturin_src, str) and maturin_src.strip():
-        roots.append(maturin_src.strip().strip("/"))
+    hatch_pkgs = _dig_toml(data, "tool", "hatch", "build", "targets", "wheel", "packages")
+    if isinstance(hatch_pkgs, list):
+        for pkg in hatch_pkgs:
+            if isinstance(pkg, str) and "/" in pkg.strip("/"):
+                roots.append(pkg.strip("/").split("/", maxsplit=1)[0])
     for path_keys in _PYPROJECT_ROOT_KEYS:
         _append_str_list(_dig_toml(data, *path_keys), roots)
     return roots
@@ -91,6 +99,8 @@ def _read_pyproject_roots(pyproject: Path) -> list[str]:
 def detect_python_roots(root: Path) -> tuple[str, ...]:
     root_path = Path(root)
     roots = _read_pyproject_roots(root_path / "pyproject.toml")
+    if (root_path / "python").is_dir():
+        roots.append("python")
     if (root_path / "tools").is_dir():
         roots.append("tools")
     return tuple(dict.fromkeys(roots))
@@ -156,25 +166,49 @@ def _scan_doc_anchors(
     return tuple(anchors)
 
 
+def _extract_aliased_target(
+    value: ast.expr | None,
+    aliases: Mapping[str, str],
+    local_symbols: Mapping[str, str],
+) -> str | None:
+    if not isinstance(value, ast.Call) or not value.args:
+        return None
+    dotted = _attr_dotted(value.func)
+    if dotted is None or dotted.rsplit(".", maxsplit=1)[-1] != "aliased":
+        return None
+    arg_d = _attr_dotted(value.args[0])
+    if arg_d is None:
+        return None
+    if "." not in arg_d and arg_d in local_symbols:
+        return local_symbols[arg_d]
+    return f"py:{_resolve_dotted(arg_d, aliases)}"
+
+
 def _record_local_assign(
     name: str,
     value: ast.expr | None,
     mod_name: str,
     local_symbols: dict[str, str],
     str_consts: dict[str, str],
+    table_aliases: dict[str, str],
+    aliases: Mapping[str, str],
 ) -> None:
     local_symbols[name] = qual_key(mod_name, name)[1]
     if isinstance(value, ast.Constant) and isinstance(value.value, str):
         str_consts[name] = value.value
+    elif (tkey := _extract_aliased_target(value, aliases, local_symbols)) is not None:
+        table_aliases[name] = tkey
 
 
 def _scan_top_locals(
     tree: ast.Module,
     mod_name: str,
-) -> tuple[dict[str, str], set[str], dict[str, str]]:
+    aliases: Mapping[str, str],
+) -> tuple[dict[str, str], set[str], dict[str, str], dict[str, str]]:
     local_symbols: dict[str, str] = {}
     local_classes: set[str] = set()
     str_consts: dict[str, str] = {}
+    table_aliases: dict[str, str] = {}
     for stmt in tree.body:
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
             local_symbols[stmt.name] = qual_key(mod_name, stmt.name)[1]
@@ -190,11 +224,25 @@ def _scan_top_locals(
             and stmt.targets[0].id != "__all__"
         ):
             _record_local_assign(
-                stmt.targets[0].id, stmt.value, mod_name, local_symbols, str_consts
+                stmt.targets[0].id,
+                stmt.value,
+                mod_name,
+                local_symbols,
+                str_consts,
+                table_aliases,
+                aliases,
             )
         elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
-            _record_local_assign(stmt.target.id, stmt.value, mod_name, local_symbols, str_consts)
-    return local_symbols, local_classes, str_consts
+            _record_local_assign(
+                stmt.target.id,
+                stmt.value,
+                mod_name,
+                local_symbols,
+                str_consts,
+                table_aliases,
+                aliases,
+            )
+    return local_symbols, local_classes, str_consts, table_aliases
 
 
 def _collect_top_imports(
@@ -239,6 +287,8 @@ def _collect_top_imports(
             for sub in stmt.body:
                 if isinstance(sub, (ast.Import, ast.ImportFrom)):
                     process_import_stmt(sub, tc_ctx)
+        else:
+            process_dynamic_import_stmt(stmt, main_ctx)
     return aliases, reexports, star_imports
 
 
@@ -327,13 +377,16 @@ def extract_python_details(
             class_schema_override={},
             class_is_abstract=frozenset(),
             doc_anchors=(),
+            fixtures={},
         )
 
     edges: list[ExtractedEdge] = []
     aliases, reexports, star_imports = _collect_top_imports(
         tree, file_path=file_path, mod_name=mod_name, file_key=file_sym.symbol_key, edges=edges
     )
-    local_symbols, local_classes, str_consts = _scan_top_locals(tree, mod_name)
+    local_symbols, local_classes, str_consts, table_aliases = _scan_top_locals(
+        tree, mod_name, aliases
+    )
     base_schemas: dict[str, str] = {}
     env = PyExtractEnv(
         file_path=file_path,
@@ -345,6 +398,7 @@ def extract_python_details(
         str_consts=str_consts,
         table_bases=set(),
         base_schemas=base_schemas,
+        table_aliases=table_aliases,
     )
     acc = PyModuleAcc(
         env=env,
@@ -371,6 +425,7 @@ def extract_python_details(
         class_schema_override=acc.class_schema_override,
         class_is_abstract=frozenset(acc.class_is_abstract),
         doc_anchors=doc_anchors,
+        fixtures=acc.fixtures,
     )
 
 

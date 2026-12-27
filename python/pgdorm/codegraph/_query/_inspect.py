@@ -4,6 +4,16 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from pgdorm._compat import frozendict
+from pgdorm.codegraph._query._explore_fmt import format_explore_block, group_neighbors
+from pgdorm.codegraph._query._models import (
+    EscapeHatchRef,
+    NodeDetail,
+    PageSpec,
+    SymbolMatch,
+    WorkspaceScope,
+    edge_kind_name,
+    filter_by_caller_scope,
+)
 from pgdorm.codegraph._query._outline import (
     fetch_file_sources,
     format_snippet,
@@ -20,17 +30,6 @@ from pgdorm.codegraph._query._overlay import (
     search_symbols_in_ws,
     select_explore_matches,
 )
-from pgdorm.codegraph._query._types import (
-    EscapeHatchRef,
-    NodeDetail,
-    PageSpec,
-    SymbolMatch,
-    WorkspaceScope,
-    edge_kind_name,
-    filter_by_caller_scope,
-    format_explore_block,
-    group_neighbors,
-)
 from pgdorm.codegraph._schema import (
     BASE_WORKSPACE,
     EdgeKindType,
@@ -41,9 +40,7 @@ from pgdorm.codegraph._schema import (
 from pgdorm.query import select
 from pgdorm.runtime import Pool
 
-_CONTAINER_KINDS: frozenset[str] = frozenset(
-    {"FILE", "CLASS", "STRUCT", "ENUM", "TRAIT", "PG_TABLE"}
-)
+_CONTAINER_KINDS: frozenset[str] = frozenset({"FILE", "CLASS", "ENUM", "PG_TABLE"})
 _SKIP_NEIGHBOR_EDGES: frozenset[int] = frozenset(
     {
         int(EdgeKindType.CONTAINS),
@@ -110,17 +107,9 @@ async def _fetch_neighbors(
     key_set = set(key_tuple)
     edge_hits: list[tuple[str, str, int]] = []
     pred = (
-        (SymbolEdge.target_key.in_any(key_tuple))
-        | (
-            (SymbolEdge.edge_kind_type_id == EdgeKindType.FFI_BINDS)
-            & SymbolEdge.source_key.in_any(key_tuple)
-        )
+        SymbolEdge.target_key.in_any(key_tuple)
         if incoming
-        else (SymbolEdge.source_key.in_any(key_tuple))
-        | (
-            (SymbolEdge.edge_kind_type_id == EdgeKindType.FFI_BINDS)
-            & SymbolEdge.target_key.in_any(key_tuple)
-        )
+        else SymbolEdge.source_key.in_any(key_tuple)
     )
     for wid in effective_ws_ids(ws):
         rows = await pool.all(

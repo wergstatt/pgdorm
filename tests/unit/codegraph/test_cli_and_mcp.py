@@ -151,15 +151,13 @@ def test_truncation_pagination_and_formatters() -> None:
             _sym("caller_fn", path="python/c.py", edge_kind="REFERENCES", line=7),
             _sym("test_w", path="tests/unit/test_w.py", edge_kind="CALLS", line=3),
             _sym("DocW", path="docs/w.md", kind="DOC_SECTION", edge_kind="DOCUMENTS", line=2),
-            _sym("rs_w", path="crates/pgdorm-py/src/w.rs", edge_kind="FFI_BINDS", line=1),
         ),
         callees=(_sym("callee_fn", path="d.py", edge_kind="CALLS", line=9),),
         is_container=True,
     )
     out_c = _fmt.format_node_detail(container, symbol="Widget", repo_key="demo")
     assert "## Members (1)" in out_c
-    assert "## FFI Bindings (1)" in out_c
-    assert "## Code Callers (2)" in out_c
+    assert "## Code Callers (1)" in out_c
     assert "## Test Callers (1)" in out_c
     assert "## Doc References (1)" in out_c
     assert "## Callees (1)" in out_c
@@ -273,8 +271,8 @@ def test_truncation_pagination_and_formatters() -> None:
     assert "```" not in _fmt.format_node_detail(no_code, symbol="fn", repo_key="demo")
 
     empty_imp = ImpactResult(
-        focal_symbols=(), impacted=(), rust_crates=(), rust_files=(), ffi_hops=(),
-        python_files=(), unit_tests=(), integration_tests=(), affected_docs=(), max_depth=4,
+        focal_symbols=(), impacted=(), python_files=(),
+        unit_tests=(), integration_tests=(), affected_docs=(), max_depth=4,
     )  # fmt: skip
     assert "not found" in _fmt_graph.format_impact(empty_imp, symbol="missing")
     many_py = tuple(f"python/m{i}.py" for i in range(25))
@@ -282,21 +280,20 @@ def test_truncation_pagination_and_formatters() -> None:
     pop_imp = ImpactResult(
         focal_symbols=(_sym("fn"),),
         impacted=(_sym("caller"),),
-        rust_crates=("pgdorm-py",),
-        rust_files=("crates/pgdorm-py/src/lib.rs",),
-        ffi_hops=(_sym("exec", edge_kind="FFI_BINDS"),),
         python_files=many_py,
         unit_tests=("tests/unit/test_x.py",),
         integration_tests=("tests/integration/test_y.py",),
+        docs_tests=("tests/docs/test_docsgen.py",),
         affected_docs=many_docs,
         max_depth=4,
         hub_damped=("pgdorm.Table",),
     )
     imp_text = _fmt_graph.format_impact(pop_imp, symbol="fn")
-    assert "summary: crates=1 ffi=1 unit=1 integration=1 docs=18 py=25 hub_damped=pgdorm.Table" in (
-        imp_text
+    assert (
+        "summary: unit=1 integration=1 docs_tests=1 docs=18 py=25 hub_damped=pgdorm.Table"
+        in imp_text
     )
-    assert "## Rust Crates (1)" in imp_text
+    assert "## Docs Tests (1)" in imp_text
     assert "## Affected Docs (18)" in imp_text
     assert "... (+5 more)" in imp_text
     assert "... (+3 more)" in imp_text
@@ -308,19 +305,20 @@ def test_truncation_pagination_and_formatters() -> None:
 
     aff = AffectedResult(
         changed_files=("a.py",),
-        rust_crates=(),
-        ffi_hops=(),
         python_files=("a.py",),
         unit_tests=(),
         integration_tests=(),
+        docs_tests=("tests/docs/test_examples.py -k demo",),
         affected_docs=(),
         max_depth=4,
         changed_symbols=(_sym("fn_changed", path="a.py"),),
         unreferenced_changed=(_sym("_dead_helper", path="a.py"),),
         suggested_commands=("uv run --no-sync ruff check a.py",),
+        diff_range="@-",
     )
     aff_text = _fmt_graph.format_affected(aff)
-    assert "summary: crates=0 ffi=0 unit=0 integration=0 docs=0 py=1" in aff_text
+    assert "[diff: @-]" in aff_text
+    assert "summary: unit=0 integration=0 docs_tests=1 docs=0 py=1" in aff_text
     assert "changed: a.py" in aff_text
     assert "## Changed Symbols (1)" in aff_text
     assert "## Unreferenced Symbols (potential dead code) (1)" in aff_text
@@ -370,7 +368,7 @@ def test_truncation_pagination_and_formatters() -> None:
         steps=(
             TraceStep(symbol=_sym("a"), edge_kind="", line=0, depth=0),
             TraceStep(symbol=_sym("b"), edge_kind="CALLS", line=12, depth=1),
-            TraceStep(symbol=_sym("c"), edge_kind="FFI_BINDS", line=0, depth=2),
+            TraceStep(symbol=_sym("c"), edge_kind="READS_TABLE", line=0, depth=2),
         ),
         found=True,
         max_depth=6,
@@ -378,7 +376,7 @@ def test_truncation_pagination_and_formatters() -> None:
     tr_text = _fmt_graph.format_trace(found_trace, source="a", target="c")
     assert "(2 hop(s), max_depth=6)" in tr_text
     assert "--[CALLS @L12]-->" in tr_text
-    assert "--[FFI_BINDS]-->" in tr_text
+    assert "--[READS_TABLE]-->" in tr_text
 
 
 async def test_mcp_protocol_and_error_handling() -> None:

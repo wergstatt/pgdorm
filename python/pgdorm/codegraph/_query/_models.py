@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal
 
 from pgdorm._compat import frozendict
@@ -89,33 +90,46 @@ class GraphStatus:
 class ImpactResult:
     focal_symbols: tuple[SymbolMatch, ...]
     impacted: tuple[SymbolMatch, ...]
-    rust_crates: tuple[str, ...]
-    rust_files: tuple[str, ...]
-    ffi_hops: tuple[SymbolMatch, ...]
     python_files: tuple[str, ...]
     unit_tests: tuple[str, ...]
     integration_tests: tuple[str, ...]
     affected_docs: tuple[SymbolMatch, ...]
     max_depth: int
+    docs_tests: tuple[str, ...] = ()
     hub_damped: tuple[str, ...] = ()
+    test_node_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AffectedResult:
     changed_files: tuple[str, ...]
-    rust_crates: tuple[str, ...]
-    ffi_hops: tuple[SymbolMatch, ...]
     python_files: tuple[str, ...]
     unit_tests: tuple[str, ...]
     integration_tests: tuple[str, ...]
     affected_docs: tuple[SymbolMatch, ...]
     max_depth: int
+    docs_tests: tuple[str, ...] = ()
     hub_damped: tuple[str, ...] = ()
     direct_unit_tests: tuple[str, ...] = ()
     direct_integration_tests: tuple[str, ...] = ()
     changed_symbols: tuple[SymbolMatch, ...] = ()
     unreferenced_changed: tuple[SymbolMatch, ...] = ()
     suggested_commands: tuple[str, ...] = ()
+    test_node_ids: tuple[str, ...] = ()
+    diff_range: str = ""
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TestSelectionResult:
+    changed_files: tuple[str, ...]
+    seed_symbols: tuple[str, ...]
+    python_files: tuple[str, ...]
+    unit_tests: tuple[str, ...]
+    integration_tests: tuple[str, ...]
+    docs_tests: tuple[str, ...]
+    test_node_ids: tuple[str, ...] = ()
+    diff_range: str = ""
+    source: str = "offline"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -226,7 +240,7 @@ class FreshnessResult:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class VizOptions:
-    mode: str = "fullstack"
+    mode: str = "dataflow"
     target: str | None = None
     fmt: str = "dot"
     max_depth: int = 4
@@ -248,11 +262,15 @@ def is_integration_test_path(path: str) -> bool:
     return normalize_rel_path(path).startswith("tests/integration/")
 
 
+def is_docs_test_path(path: str) -> bool:
+    return normalize_rel_path(path).startswith("tests/docs/")
+
+
 def is_unit_test_path(path: str) -> bool:
     norm = normalize_rel_path(path)
-    if is_integration_test_path(norm):
+    if is_integration_test_path(norm) or is_docs_test_path(norm):
         return False
-    if norm.startswith(("tests/unit/", "tests/architecture/", "tests/docs/", "tests/typing/")):
+    if norm.startswith(("tests/unit/", "tests/architecture/", "tests/typing/")):
         return True
     name = norm.rsplit("/", maxsplit=1)[-1]
     return name.startswith("test_") and name.endswith(".py")
@@ -260,13 +278,12 @@ def is_unit_test_path(path: str) -> bool:
 
 def is_test_path(path: str) -> bool:
     norm = normalize_rel_path(path)
-    if norm.startswith("tests/") or is_unit_test_path(norm) or is_integration_test_path(norm):
-        return True
-    parts = norm.split("/")
-    if "tests" in parts and norm.endswith(".rs"):
-        return True
-    name = parts[-1]
-    return name in ("tests.rs", "test.rs") or name.endswith(("_tests.rs", "_test.rs"))
+    return (
+        norm.startswith("tests/")
+        or is_unit_test_path(norm)
+        or is_integration_test_path(norm)
+        or is_docs_test_path(norm)
+    )
 
 
 def is_migration_path(path: str) -> bool:
@@ -277,11 +294,16 @@ def is_migration_path(path: str) -> bool:
     return "migrations" in parts[:-1] and norm.endswith(".py")
 
 
-def extract_rust_crate(path: str) -> str | None:
+def docs_test_target_for_path(path: str) -> str | None:
     norm = normalize_rel_path(path)
-    parts = norm.split("/")
-    if len(parts) >= 3 and parts[0] == "crates" and norm.endswith(".rs"):
-        return parts[1]
+    if is_docs_test_path(norm) and Path(norm).name.startswith("test_") and norm.endswith(".py"):
+        return norm
+    if norm.startswith("examples/") and norm.endswith(".py"):
+        stem = Path(norm).stem
+        if stem and not stem.startswith("_"):
+            return f"tests/docs/test_examples.py -k {stem}"
+    if norm.startswith("docs/") and norm.endswith(".md"):
+        return "tests/docs/test_docsgen.py"
     return None
 
 

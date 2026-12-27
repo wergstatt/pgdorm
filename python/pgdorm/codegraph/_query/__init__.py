@@ -1,6 +1,12 @@
-"""CodeGraph query, impact, trace, schema, audit, viz, and freshness facade."""
+"""CodeGraph query, impact, trace, schema, audit, viz, offline selector, and freshness facade."""
 
 from pgdorm.codegraph._query._audit import audit_codegraph, inspect_schema
+from pgdorm.codegraph._query._explore_fmt import (
+    format_callsite_lines,
+    format_explore_block,
+    format_health_badges,
+    group_neighbors,
+)
 from pgdorm.codegraph._query._freshness import (
     StatCache,
     ensure_fresh_sync,
@@ -16,11 +22,7 @@ from pgdorm.codegraph._query._inspect import (
     find_callers,
     get_node,
 )
-from pgdorm.codegraph._query._outline import extract_callsite_snippet
-from pgdorm.codegraph._query._overlay import codegraph_status, search_symbols
-from pgdorm.codegraph._query._spans import FileSpan, merge_file_specs, parse_file_spec
-from pgdorm.codegraph._query._trace import trace_path
-from pgdorm.codegraph._query._types import (
+from pgdorm.codegraph._query._models import (
     AffectedResult,
     AuditReport,
     DuplicateTableFinding,
@@ -37,17 +39,37 @@ from pgdorm.codegraph._query._types import (
     SchemaInspectResult,
     SymbolMatch,
     TableSchemaInfo,
+    TestSelectionResult,
     TraceOptions,
     TraceResult,
     TraceStep,
     UntransactedWriteFinding,
     VizOptions,
     WorkspaceScope,
-    format_callsite_lines,
-    format_health_badges,
-    group_neighbors,
+    docs_test_target_for_path,
+    edge_kind_name,
+    file_priority_rank,
+    filter_by_caller_scope,
+    is_doc_path,
+    is_docs_test_path,
+    is_integration_test_path,
+    is_migration_path,
+    is_test_path,
+    is_unit_test_path,
+    kind_name,
+    language_name,
+    normalize_rel_path,
     partition_neighbors,
 )
+from pgdorm.codegraph._query._offline import default_cache_path, select_tests_offline
+from pgdorm.codegraph._query._outline import extract_callsite_snippet
+from pgdorm.codegraph._query._overlay import (
+    codegraph_status,
+    search_symbols,
+    tokenize_search_query,
+)
+from pgdorm.codegraph._query._spans import FileSpan, merge_file_specs, parse_file_spec
+from pgdorm.codegraph._query._trace import trace_path
 from pgdorm.codegraph._query._viz import render_codegraph_viz, render_dot_graph, render_svg_from_dot
 
 __all__ = [
@@ -69,6 +91,7 @@ __all__ = [
     "StatCache",
     "SymbolMatch",
     "TableSchemaInfo",
+    "TestSelectionResult",
     "TraceOptions",
     "TraceResult",
     "TraceStep",
@@ -78,20 +101,35 @@ __all__ = [
     "audit_codegraph",
     "codegraph_status",
     "compute_impact",
+    "default_cache_path",
+    "docs_test_target_for_path",
+    "edge_kind_name",
     "ensure_fresh_sync",
     "explore_area",
     "extract_callsite_snippet",
     "fetch_neighbor_sources",
+    "file_priority_rank",
+    "filter_by_caller_scope",
     "find_affected",
     "find_callees",
     "find_callers",
     "format_callsite_lines",
+    "format_explore_block",
     "format_freshness_header",
     "format_health_badges",
     "get_node",
     "group_neighbors",
     "inspect_schema",
+    "is_doc_path",
+    "is_docs_test_path",
+    "is_integration_test_path",
+    "is_migration_path",
+    "is_test_path",
+    "is_unit_test_path",
+    "kind_name",
+    "language_name",
     "merge_file_specs",
+    "normalize_rel_path",
     "parse_file_spec",
     "partition_neighbors",
     "render_codegraph_viz",
@@ -99,6 +137,8 @@ __all__ = [
     "render_svg_from_dot",
     "resolve_repo_root",
     "search_symbols",
+    "select_tests_offline",
     "snapshot_workspace_stats",
+    "tokenize_search_query",
     "trace_path",
 ]

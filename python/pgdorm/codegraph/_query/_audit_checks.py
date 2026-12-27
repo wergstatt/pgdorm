@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from pgdorm.codegraph._query._types import (
+from pgdorm.codegraph._query._models import (
     DuplicateTableFinding,
     LiveModelInMigrationFinding,
     SymbolMatch,
@@ -15,7 +15,9 @@ from pgdorm.codegraph._query._types import (
 
 _SYSTEM_SCHEMAS: frozenset[str] = frozenset({"pg_temp", "pg_catalog", "information_schema"})
 _RUNTIME_SNAPSHOT_CALLS: frozenset[str] = frozenset({"diff_snapshots", "snapshot_from_tables"})
-_SAFE_WRITE_DETAILS: frozenset[str] = frozenset({"transaction", "pipeline", "builder"})
+_SAFE_WRITE_DETAILS: frozenset[str] = frozenset(
+    {"transaction", "pipeline", "builder", "migration_op"}
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -149,7 +151,11 @@ def find_live_models_in_migrations(
     findings: list[LiveModelInMigrationFinding] = []
     seen: set[tuple[str, str, str]] = set()
     for edge in sorted(edges, key=lambda e: (e.file_path, e.line, e.target_key)):
-        if edge.edge_kind == "CONTAINS" or not is_migration_path(edge.file_path):
+        if (
+            edge.edge_kind == "CONTAINS"
+            or edge.detail == "migration_op"
+            or not is_migration_path(edge.file_path)
+        ):
             continue
         hit = _classify_migration_edge(edge, node_map, pg_tables, registries)
         if hit is None:

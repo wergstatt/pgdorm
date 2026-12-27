@@ -25,8 +25,8 @@ class _FileRec:
 
 
 def test_codegraph_schema_registry_and_type_tables() -> None:
-    assert cg.CODEGRAPH_SCHEMA == "cg"
-    assert _schema.CODEGRAPH_SCHEMA_VERSION == 4
+    assert cg.CODEGRAPH_SCHEMA == "_pgdc"
+    assert _schema.CODEGRAPH_SCHEMA_VERSION == 5
     assert cg.BASE_WORKSPACE == "main"
     assert len(cg.CODEGRAPH_REGISTRY.tables) == 10
     assert cg.QueryLog in cg.CODEGRAPH_REGISTRY.tables
@@ -50,22 +50,27 @@ def test_codegraph_schema_registry_and_type_tables() -> None:
     assert cg.SymbolNode.__pg_columns__["search_tsv"].generated.stored is True
     assert cg.QueryLog.__pg_columns__["total_ms"].generated is not None
     assert cg.QueryLog.__pg_columns__["total_ms"].generated.stored is False
-    assert [m.value for m in cg.LanguageType] == [1, 2, 3]
+    assert [m.value for m in cg.LanguageType] == [1, 2]
     assert cg.LanguageType.PYTHON == 1
-    assert cg.LanguageType.RUST == 2
-    assert cg.LanguageType.MARKDOWN == 3
-    assert cg.NodeKindType.PG_TABLE == 11
-    assert cg.NodeKindType.DOC_SECTION == 12
-    assert cg.NodeKindType.PG_COLUMN == 13
-    assert cg.NodeKindType.PG_CONSTRAINT == 14
-    assert cg.NodeKindType.ENTRYPOINT == 15
-    assert cg.NodeKindType.SQL_SHAPE == 16
-    assert cg.EdgeKindType.READS_TABLE == 9
-    assert cg.EdgeKindType.DOCUMENTS == 10
-    assert cg.EdgeKindType.WRITES_TABLE == 11
-    assert cg.EdgeKindType.TYPE_ONLY_IMPORT == 19
-    assert cg.ProvenanceType.DOC_LINK == 4
-    assert cg.ProvenanceType.HEURISTIC == 8
+    assert cg.LanguageType.MARKDOWN == 2
+    assert not hasattr(cg.LanguageType, "RUST")
+    assert not hasattr(cg.NodeKindType, "STRUCT")
+    assert not hasattr(cg.NodeKindType, "TRAIT")
+    assert not hasattr(cg.EdgeKindType, "FFI_BINDS")
+    assert not hasattr(cg.EdgeKindType, "IMPLEMENTS")
+    assert not hasattr(cg.ProvenanceType, "FFI_ATTR")
+    assert cg.NodeKindType.PG_TABLE == 9
+    assert cg.NodeKindType.DOC_SECTION == 10
+    assert cg.NodeKindType.PG_COLUMN == 11
+    assert cg.NodeKindType.PG_CONSTRAINT == 12
+    assert cg.NodeKindType.ENTRYPOINT == 13
+    assert cg.NodeKindType.SQL_SHAPE == 14
+    assert cg.EdgeKindType.READS_TABLE == 7
+    assert cg.EdgeKindType.DOCUMENTS == 8
+    assert cg.EdgeKindType.WRITES_TABLE == 9
+    assert cg.EdgeKindType.TYPE_ONLY_IMPORT == 17
+    assert cg.ProvenanceType.DOC_LINK == 3
+    assert cg.ProvenanceType.HEURISTIC == 7
 
 
 def test_resolve_dsn_explicit_env_and_missing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -216,7 +221,7 @@ def test_codegraph_public_all_excludes_internal_sync_protocols_and_diffs() -> No
         "sync_delta_extraction",
     }
     assert trimmed.isdisjoint(cg.__all__)
-    assert len(cg.__all__) == 69
+    assert len(cg.__all__) == 75
 
 
 def test_usage_stats_formatting_and_stat_cache(tmp_path: Any) -> None:

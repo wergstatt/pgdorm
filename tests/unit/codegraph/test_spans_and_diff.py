@@ -12,13 +12,13 @@ import pytest
 _spans: Any = importlib.import_module("pgdorm.codegraph._query._spans")
 _trace: Any = importlib.import_module("pgdorm.codegraph._query._trace")
 _diff_parse: Any = importlib.import_module("pgdorm.codegraph._cli._diff_parse")
-_types: Any = importlib.import_module("pgdorm.codegraph._query._types")
+_query: Any = importlib.import_module("pgdorm.codegraph._query")
 
 pytestmark = pytest.mark.unit
 
 
 def _sym(name: str, path: str = "a.py", kind: str = "FUNCTION") -> Any:
-    return _types.SymbolMatch(
+    return _query.SymbolMatch(
         symbol_key=f"{path}::{name}",
         name=name,
         qualified_name=name,
@@ -169,6 +169,52 @@ def test_parse_unified_diff_spans_and_vcs_detection(tmp_path: Path) -> None:
         "-r",
         "@-",
     ]
+    assert _diff_parse.detect_vcs_diff_command(jj_dir, stack=True) == [
+        "jj",
+        "--no-pager",
+        "diff",
+        "--git",
+        "--context=0",
+        "--from",
+        "trunk()",
+        "--to",
+        "@",
+    ]
+    assert _diff_parse.detect_vcs_diff_command(jj_dir, from_rev="a", to_rev="b") == [
+        "jj",
+        "--no-pager",
+        "diff",
+        "--git",
+        "--context=0",
+        "--from",
+        "a",
+        "--to",
+        "b",
+    ]
+    assert _diff_parse.detect_vcs_diff_command(git_dir, stack=True) == [
+        "git",
+        "diff",
+        "-U0",
+        "main..HEAD",
+    ]
+    assert _diff_parse.detect_vcs_diff_command(git_dir, from_rev="v1", to_rev="v2") == [
+        "git",
+        "diff",
+        "-U0",
+        "v1..v2",
+    ]
+    assert _diff_parse.detect_vcs_diff_command(git_dir, from_rev="v1") == [
+        "git",
+        "diff",
+        "-U0",
+        "v1",
+    ]
+    assert _diff_parse.detect_vcs_diff_command(git_dir, to_rev="v2") == [
+        "git",
+        "diff",
+        "-U0",
+        "HEAD~1..v2",
+    ]
 
     seen: list[tuple[list[str], Path]] = []
 
@@ -178,6 +224,41 @@ def test_parse_unified_diff_spans_and_vcs_detection(tmp_path: Path) -> None:
 
     assert _diff_parse.collect_diff_spans(jj_dir, rev="@", runner=_runner) == spans
     assert seen == [(["jj", "--no-pager", "diff", "--git", "--context=0", "-r", "@"], jj_dir)]
+
+    # Empty post-commit `@` in jj auto-falls back to `@-` and reports diff_range="@-".
+    calls: list[list[str]] = []
+
+    def _empty_at_runner(argv: Sequence[str], *, cwd: Path) -> str:
+        del cwd
+        calls.append(list(argv))
+        return "" if "-r" not in argv else "--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n"
+
+    fb_res = _diff_parse.collect_diff_result(jj_dir, runner=_empty_at_runner)
+    assert fb_res.spans == ("x.py:1",)
+    assert fb_res.diff_range == "@-"
+    assert len(calls) == 2
+
+    # When fallback `@-` fails (root commit), returns empty spans gracefully.
+    def _fail_fb_runner(argv: Sequence[str], *, cwd: Path) -> str:
+        del cwd
+        if "-r" in argv:
+            raise ValueError("no parent")
+        return ""
+
+    root_res = _diff_parse.collect_diff_result(jj_dir, runner=_fail_fb_runner)
+    assert root_res.spans == ()
+    assert root_res.diff_range == "@"
+
+    # Git --stack falls back to HEAD~1..HEAD when `main` does not exist.
+    def _git_stack_runner(argv: Sequence[str], *, cwd: Path) -> str:
+        del cwd
+        if "main..HEAD" in argv:
+            raise ValueError("unknown revision main")
+        return "--- a/g.py\n+++ b/g.py\n@@ -2 +2 @@\n"
+
+    git_stack = _diff_parse.collect_diff_result(git_dir, stack=True, runner=_git_stack_runner)
+    assert git_stack.spans == ("g.py:2",)
+    assert git_stack.diff_range == "HEAD~1..HEAD"
 
 
 def test_default_diff_runner_and_collect_diff_spans(
@@ -221,7 +302,7 @@ def test_default_diff_runner_and_collect_diff_spans(
 
 def test_trace_path_reconstruction_and_step_assembly() -> None:
     calls_id = 3
-    ffi_id = 8
+    reads_id = 7
     hop1_rows = [
         ("a", "b", calls_id, 10),
         ("a", "b", calls_id, 10),  # duplicate edge deduplicated
@@ -231,7 +312,7 @@ def test_trace_path_reconstruction_and_step_assembly() -> None:
     assert hop1_edges == [("a", "b", "CALLS", 10), ("a", "c", "CALLS", 12)]
 
     fwd_parent: dict[str, tuple[str, str, int] | None] = {"a": None}
-    rev_parent: dict[str, tuple[str, str, int] | None] = {"e": None, "d": ("e", "FFI_BINDS", 30)}
+    rev_parent: dict[str, tuple[str, str, int] | None] = {"e": None, "d": ("e", "READS_TABLE", 30)}
     meet, next_fwd = _trace._advance_frontier(hop1_edges, fwd_parent, rev_parent)
     assert meet is None
     assert next_fwd == ("b", "c")
@@ -247,13 +328,13 @@ def test_trace_path_reconstruction_and_step_assembly() -> None:
 
     # Cycle/revisit skipped; first meeting hit reconstructs shortest path across both halves.
     hop2_edges = _trace._dedupe_hop_edges(
-        [("c", "b", calls_id, 14), ("b", "d", calls_id, 20), ("d", "e", ffi_id, 30)]
+        [("c", "b", calls_id, 14), ("b", "d", calls_id, 20), ("d", "e", reads_id, 30)]
     )
     hit, next_after_hit = _trace._advance_frontier(hop2_edges, fwd_parent, rev_parent)
     assert hit == "d"
     assert next_after_hit == ()
     path = _trace._reconstruct_meeting_path(hit, fwd_parent, rev_parent)
-    assert path == [("a", "", 0), ("b", "CALLS", 10), ("d", "CALLS", 20), ("e", "FFI_BINDS", 30)]
+    assert path == [("a", "", 0), ("b", "CALLS", 10), ("d", "CALLS", 20), ("e", "READS_TABLE", 30)]
 
     hydrated = {"a": _sym("a"), "e": _sym("e")}
     assert (

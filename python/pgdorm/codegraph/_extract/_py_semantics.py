@@ -54,6 +54,19 @@ def has_property_decorator(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return False
 
 
+def _fixture_name_arg(call: ast.Call | None) -> str:
+    if call is None:
+        return ""
+    for kw in call.keywords:
+        if (
+            kw.arg == "name"
+            and isinstance(kw.value, ast.Constant)
+            and isinstance(kw.value.value, str)
+        ):
+            return kw.value.value
+    return ""
+
+
 def _classify_decorator(dec: ast.expr, aliases: Mapping[str, str]) -> tuple[str, str] | None:
     call = dec if isinstance(dec, ast.Call) else None
     target = dec.func if isinstance(dec, ast.Call) else dec
@@ -67,7 +80,7 @@ def _classify_decorator(dec: ast.expr, aliases: Mapping[str, str]) -> tuple[str,
     if last in _CLI_DECORATORS and "." in dotted:
         return ("cli", "")
     if last == "fixture" and (dotted == "fixture" or resolved.startswith("pytest.")):
-        return ("fixture", "")
+        return ("fixture", _fixture_name_arg(call))
     return None
 
 
@@ -304,6 +317,63 @@ def _collect_runtime_expr(expr: ast.expr | None, roots: set[str]) -> None:
     for node in ast.walk(expr):
         if isinstance(node, ast.Name):
             roots.add(node.id)
+
+
+def _unwrap_union_none(node: ast.BinOp) -> ast.expr | None:
+    if not isinstance(node.op, ast.BitOr):
+        return None
+    if isinstance(node.left, ast.Constant) and node.left.value is None:
+        return node.right
+    if isinstance(node.right, ast.Constant) and node.right.value is None:
+        return node.left
+    return None
+
+
+def _unwrap_subscript_type(node: ast.Subscript) -> tuple[ast.expr, bool]:
+    base_d = _attr_dotted(node.value)
+    bname = base_d.rsplit(".", maxsplit=1)[-1] if base_d else ""
+    if bname == "Optional":
+        return node.slice, True
+    if bname == "Annotated" and isinstance(node.slice, ast.Tuple) and node.slice.elts:
+        return node.slice.elts[0], True
+    return node.value, False
+
+
+def unwrap_type_expr(ann: ast.expr) -> ast.expr:
+    cur = ann
+    while True:
+        if isinstance(cur, ast.BinOp):
+            if (unwrapped := _unwrap_union_none(cur)) is not None:
+                cur = unwrapped
+                continue
+            return cur
+        if isinstance(cur, ast.Subscript):
+            cur, keep_going = _unwrap_subscript_type(cur)
+            if keep_going:
+                continue
+            return cur
+        return cur
+
+
+def fn_metadata_and_kind(
+    fn: ast.FunctionDef | ast.AsyncFunctionDef,
+    aliases: Mapping[str, str],
+    *,
+    is_method: bool,
+) -> tuple[str, str, str, tuple[tuple[str, str | int | bool], ...]]:
+    ep = detect_entrypoint(fn, aliases)
+    meta: list[tuple[str, str | int | bool]] = []
+    ep_kind, ep_detail = ep if ep is not None else ("", "")
+    if ep is not None:
+        kind_tag = "ENTRYPOINT"
+        meta.append(("entrypoint_kind", ep_kind))
+        if ep_detail and ep_kind == "route":
+            meta.append(("route_path", ep_detail))
+    else:
+        kind_tag = "METHOD" if is_method else "FUNCTION"
+    if is_method and has_property_decorator(fn):
+        meta.append(("is_property", True))
+    return kind_tag, ep_kind, ep_detail, tuple(meta)
 
 
 def format_fn_sig(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> str:

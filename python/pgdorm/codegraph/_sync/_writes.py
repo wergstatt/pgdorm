@@ -302,6 +302,7 @@ async def _load_ws_seed_symbols(
                 qualified_name=str(row[5]),
                 schema_name=meta.schema_name,
                 is_abstract_table=meta.is_abstract_table,
+                is_fixture=meta.entrypoint_kind == "fixture",
             )
         )
     return out

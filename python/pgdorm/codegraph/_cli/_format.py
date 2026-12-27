@@ -214,11 +214,6 @@ def _append_caller_bucket(lines: list[str], heading: str, bucket: Sequence[Symbo
 
 
 def _append_node_neighbors(detail: NodeDetail, lines: list[str]) -> None:
-    ffi_peers = [c for c in detail.callers if c.edge_kind == "FFI_BINDS"]
-    if ffi_peers:
-        lines.append(f"\n## FFI Bindings ({len(ffi_peers)})")
-        for f in ffi_peers[:20]:
-            lines.append(f"- {f.qualified_name} (`{f.file_path}:{f.start_line}`)")
     if detail.callers:
         code_c, test_c, doc_c = partition_neighbors(detail.callers)
         _append_caller_bucket(lines, "Code Callers", code_c)

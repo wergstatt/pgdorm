@@ -20,7 +20,6 @@ _fmt_audit = importlib.import_module("pgdorm.codegraph._cli._format_audit")
 _impact = importlib.import_module("pgdorm.codegraph._query._impact")
 _inspect = importlib.import_module("pgdorm.codegraph._query._inspect")
 _linker = importlib.import_module("pgdorm.codegraph._extract._linker")
-_linker_helpers = importlib.import_module("pgdorm.codegraph._extract._linker_helpers")
 _mcp = importlib.import_module("pgdorm.codegraph._cli._mcp")
 _mcp_exec = importlib.import_module("pgdorm.codegraph._cli._mcp_exec")
 _md_extract = importlib.import_module("pgdorm.codegraph._extract._md_extract")
@@ -29,10 +28,6 @@ _models = importlib.import_module("pgdorm.codegraph._query._models")
 _overlay = importlib.import_module("pgdorm.codegraph._query._overlay")
 _parse = importlib.import_module("pgdorm.codegraph._cli._parse")
 _py_extract = importlib.import_module("pgdorm.codegraph._extract._py_extract")
-_rs_extract = importlib.import_module("pgdorm.codegraph._extract._rs_extract")
-_rs_lex = importlib.import_module("pgdorm.codegraph._extract._rs_lex")
-_rs_scope = importlib.import_module("pgdorm.codegraph._extract._rs_scope")
-_rs_use = importlib.import_module("pgdorm.codegraph._extract._rs_use")
 _spans = importlib.import_module("pgdorm.codegraph._query._spans")
 _tele_parse = importlib.import_module("pgdorm.codegraph._sync._telemetry_parse")
 _types = importlib.import_module("pgdorm.codegraph._extract._types")
@@ -119,7 +114,7 @@ def test_discover_and_linker_edge_cases(tmp_path: Path) -> None:
     # Directory named __init__.py triggers OSError on read_text in _load_unchanged_facades.
     (tmp_path / "pkg" / "__init__.py").mkdir(parents=True)
     st = _linker.new_repo_state(tmp_path)
-    _linker._load_unchanged_facades(tmp_path, set(), st)
+    _linker._load_unchanged_facades(tmp_path, frozenset({"pkg/__init__.py"}), set(), st)
 
     # _link_py_edge with non-py target_key leaves edge unchanged.
     edge_pg = _types.ExtractedEdge(
@@ -145,41 +140,25 @@ def test_discover_and_linker_edge_cases(tmp_path: Path) -> None:
     assert len(_types.sha256_text("hello")) == 64
 
 
-def test_linker_helpers_and_markdown_edge_cases(tmp_path: Path) -> None:
+def test_linker_and_markdown_edge_cases(tmp_path: Path) -> None:
     st = _linker.new_repo_state(tmp_path)
-    # _register_pyi_symbol: METHOD without dot, and non-class/fn/method kind (VARIABLE).
-    _linker_helpers._register_pyi_symbol(
-        st,
-        file_path="stub.pyi",
-        kind_id=int(_types.NodeKind.METHOD),
-        name="bare",
-        qualified_name="bare",
-        symbol_key="py:bare",
-    )
-    _linker_helpers._register_pyi_symbol(
-        st,
-        file_path="stub.pyi",
-        kind_id=int(_types.NodeKind.VARIABLE),
-        name="CONST",
-        qualified_name="stub.CONST",
-        symbol_key="py:stub.CONST",
-    )
-    assert st.pyi_symbols == {}
 
-    # Module-less path (empty module_name) in ingest_py_details and _ingest_py_seed.
+    # Module-less path (empty module_name) in ingest_py_details and ingest_seed_symbols.
     det_empty_mod = _py_extract.extract_python_details(
         "python/.py", "x = 1\n", root_names=("python",)
     )
     assert det_empty_mod.module_name == ""
-    _linker_helpers.ingest_py_details(det_empty_mod, st)
-    _linker_helpers._ingest_py_seed(
-        _types.SeedSymbol(
-            file_path="__init__.py",
-            symbol_key="file:__init__.py",
-            kind_id=int(_types.NodeKind.FILE),
-            language_id=int(_types.LanguageKind.PYTHON),
-            name="__init__.py",
-            qualified_name="__init__.py",
+    _linker.ingest_py_details(det_empty_mod, st)
+    _linker.ingest_seed_symbols(
+        (
+            _types.SeedSymbol(
+                file_path="__init__.py",
+                symbol_key="file:__init__.py",
+                kind_id=int(_types.NodeKind.FILE),
+                language_id=int(_types.LanguageKind.PYTHON),
+                name="__init__.py",
+                qualified_name="__init__.py",
+            ),
         ),
         st,
     )
@@ -187,9 +166,9 @@ def test_linker_helpers_and_markdown_edge_cases(tmp_path: Path) -> None:
     # resolve_doc_target: missing doc_code, root-level doc_code fallback, and unknown prefix.
     st.file_symbols["app.py"] = "file:app.py"
     st.doc_anchors[("app.py", "sec")] = "py:app.sec"
-    assert _linker_helpers.resolve_doc_target("doc_code:missing#x", st) is None
-    assert _linker_helpers.resolve_doc_target("doc_code:app#sec", st) == "py:app.sec"
-    assert _linker_helpers.resolve_doc_target("custom:target", st) == "custom:target"
+    assert _linker.resolve_doc_target("doc_code:missing#x", st) is None
+    assert _linker.resolve_doc_target("doc_code:app#sec", st) == "py:app.sec"
+    assert _linker.resolve_doc_target("custom:target", st) == "custom:target"
 
     # Markdown: duplicate ref on same line, blank/spaced code, ignored bare, non-pgd import.
     md = (
@@ -256,124 +235,6 @@ def test_python_extractor_constraints_dml_and_semantics_edge_cases() -> None:
     assert not any(e.target_key.endswith("._private_col") for e in edges)
 
 
-def test_rust_lexer_extractor_items_use_and_scope_edge_cases() -> None:
-    # Lexer edge cases: EOF comment, trailing quote, multi-char/unterminated escape, bad b'.
-    assert _rs_lex.strip_rust_comments_and_strings("fn a() {} // eof").startswith("fn a() {} ")
-    assert _rs_lex.strip_rust_comments_and_strings("let c = '").endswith("'")
-    assert _rs_lex.strip_rust_comments_and_strings(r"let c = '\x41';").endswith(";")
-    assert _rs_lex.strip_rust_comments_and_strings("let c = '\\n").endswith("\\n")
-    assert _rs_lex.strip_rust_comments_and_strings("let c = b'abc;").endswith("b'abc;")
-
-    # Extractor + items edge cases: \r in comment, top-level macro, unparseable impl header,
-    # keyword method call (.match()), macro inside impl block.
-    rs_src = (
-        "// split\rcarriage\n"
-        "my_top_macro!(42);\n"
-        "impl () {\n"
-        "    fn ignored() {}\n"
-        "}\n"
-        "pub struct Widget;\n"
-        "impl Widget {\n"
-        "    inner_macro!(1);\n"
-        "    pub fn work(&self) {\n"
-        "        self.match();\n"
-        "    }\n"
-        "}\n"
-    )
-    rdet = _rs_extract.extract_rust_details("crates/demo/src/lib.rs", rs_src)
-    sym_names = {s.name for s in rdet.result.symbols}
-    assert "Widget" in sym_names
-    assert "work" in sym_names
-
-    # _rs_use edge cases: unclosed brace, missing semicolon, non-use statement.
-    assert _rs_use.expand_use_tree("", "foo::{bar") == []
-    is_pub, items, nxt = _rs_use.parse_use_statement(["use foo::bar"], 0)
-    assert is_pub is False
-    assert items == [("foo::bar", "bar")]
-    assert nxt == 1
-    assert _rs_use.parse_use_statement(["not_a_use;"], 0) == (False, [], 1)
-
-    # _rs_scope edge cases: MODULE ignored in short names, src/ prefix, non-.rs suffix,
-    # allow_short=False, cross-module short hit, dep_crate miss, non-rs target, src resolve.
-    assert _rs_scope._module_prefix_for_mod_file("src/foo.rs") == "foo"
-    assert _rs_scope._module_prefix_for_mod_file("src/foo.txt") == ""
-    mod_shorts: dict[str, str | None] = {}
-    _rs_scope._record_short_name(mod_shorts, "sub", "rs:app::sub", int(_types.NodeKind.MODULE))
-    assert mod_shorts == {}
-
-    idx = _rs_scope.RustScopeIndex()
-    idx.crate_deps["app"] = frozenset({"dep"})
-    _rs_scope.record_rust_symbol(
-        idx,
-        file_path="crates/app/src/sub.rs",
-        symbol_key="rs:app::sub",
-        kind_id=int(_types.NodeKind.MODULE),
-        name="sub",
-        qualified_name="sub",
-    )
-    _rs_scope.record_rust_symbol(
-        idx,
-        file_path="crates/dep/src/lib.rs",
-        symbol_key="rs:dep::UniqueHelper",
-        kind_id=int(_types.NodeKind.STRUCT),
-        name="UniqueHelper",
-        qualified_name="UniqueHelper",
-    )
-    _rs_scope.record_rust_symbol(
-        idx,
-        file_path="crates/app/src/types.rs",
-        symbol_key="rs:app::types::Target",
-        kind_id=int(_types.NodeKind.STRUCT),
-        name="Target",
-        qualified_name="types::Target",
-    )
-    # IMPORTS edge with unresolved bare ident -> allow_short=False returns None.
-    imp_edge = _types.ExtractedEdge(
-        file_path="crates/app/src/lib.rs",
-        source_key="file:crates/app/src/lib.rs",
-        target_key="rs:unresolved_bare",
-        kind_id=int(_types.EdgeKind.IMPORTS),
-        provenance_id=int(_types.ProvenanceKind.AST),
-        line=1,
-    )
-    assert _rs_scope.resolve_rust_edge(imp_edge, idx) == imp_edge
-
-    # IMPLEMENTS edge resolving source_key via _resolve_rust_path + cross-crate short-name target.
-    impl_edge = _types.ExtractedEdge(
-        file_path="crates/app/src/lib.rs",
-        source_key="rs:Target",
-        target_key="rs:UniqueHelper",
-        kind_id=int(_types.EdgeKind.IMPLEMENTS),
-        provenance_id=int(_types.ProvenanceKind.AST),
-        line=2,
-    )
-    resolved_impl = _rs_scope.resolve_rust_edge(impl_edge, idx)
-    assert resolved_impl.source_key == "rs:app::types::Target"
-    assert resolved_impl.target_key == "rs:dep::UniqueHelper"
-
-    # External crate in crate_deps missing symbol -> falls through to _lookup_method_or_short.
-    miss_dep_edge = _types.ExtractedEdge(
-        file_path="crates/app/src/lib.rs",
-        source_key="file:crates/app/src/lib.rs",
-        target_key="rs:dep::NoSuchThing",
-        kind_id=int(_types.EdgeKind.CALLS),
-        provenance_id=int(_types.ProvenanceKind.AST),
-        line=3,
-    )
-    assert _rs_scope.resolve_rust_edge(miss_dep_edge, idx) == miss_dep_edge
-
-    # Non-rs target_key passes through untouched.
-    non_rs = _types.ExtractedEdge(
-        file_path="crates/app/src/lib.rs",
-        source_key="file:crates/app/src/lib.rs",
-        target_key="py:demo.fn",
-        kind_id=int(_types.EdgeKind.FFI_BINDS),
-        provenance_id=int(_types.ProvenanceKind.FFI_ATTR),
-        line=4,
-    )
-    assert _rs_scope.resolve_rust_edge(non_rs, idx) == non_rs
-
-
 async def test_query_helpers_models_spans_and_meta_edge_cases() -> None:
     # _audit._matches_table_filter blank target.
     tbl_sym = _sym("User", path="app/models.py", kind="PG_TABLE")
@@ -421,43 +282,27 @@ async def test_query_helpers_models_spans_and_meta_edge_cases() -> None:
     )
     assert out_neighbors == []
 
-    # _impact helpers: _record_damped(None/dup), missing node key, damp_focal_hubs,
-    # rust bucket, duplicate doc, non-code seed_file, duplicate span key.
-    seen_damped: set[str] = set()
-    damped: list[str] = []
-    _impact._record_damped(None, seen_damped, damped)
-    hub_sym = _sym("hub", path="app/hub.py")
-    _impact._record_damped(hub_sym, seen_damped, damped)
-    _impact._record_damped(hub_sym, seen_damped, damped)
-    assert damped == [hub_sym.qualified_name]
-
-    nodes = {"py:hub": hub_sym}
-    rev_adj = {
-        "py:hub": [(f"py:caller_{i}", "CALLS", i) for i in range(_impact._HUB_IN_DEGREE)],
-    }
-    imp_damped, damped_names = _impact._bfs_reverse(
-        ["py:hub"], nodes, rev_adj, max_depth=2, damp_focal_hubs=True
-    )
-    assert imp_damped == []
-    assert damped_names == (hub_sym.qualified_name,)
-
-    # Missing caller node key in _expand_reverse_node still enqueues caller_key without crashing.
-    imp_missing, _ = _impact._bfs_reverse(
-        ["py:hub"],
-        nodes,
-        {"py:hub": [("py:ghost", "CALLS", 1)]},
-        max_depth=1,
-        damp_focal_hubs=False,
-    )
-    assert imp_missing == []
-
-    rs_sym = _sym("compile", path="crates/pgdorm-compiler/src/lib.rs", kind="FUNCTION")
+    # _spans.partition_impact_symbols: duplicate doc, docs_tests, examples, test_node_ids.
     doc_sym = _sym("Intro", path="docs/guide.md", kind="DOC_SECTION")
-    crates, rs_files, _, _, _, _, _, _, docs = _impact._partition_impact(
-        [rs_sym, doc_sym, doc_sym], seed_files=["docs/readme.md"]
+    ex_sym = _sym("run", path="examples/demo_slug.py", kind="FUNCTION")
+    test_m = _sym(
+        "test_m",
+        path="tests/unit/test_m.py",
+        kind="METHOD",
+        qname="tests.unit.test_m.TestSuite.test_m",
     )
-    assert crates == ("pgdorm-compiler",)
-    assert rs_files == ("crates/pgdorm-compiler/src/lib.rs",)
+    docs_t_sym = _sym("test_ex", path="tests/docs/test_examples.py", kind="ENTRYPOINT")
+    py_f, unit_t, _, _, _, docs_t, docs, nids = _spans.partition_impact_symbols(
+        [doc_sym, doc_sym, ex_sym, test_m, docs_t_sym],
+        seed_files=["docs/readme.md", "tests/unit/test_seed.py", "tests/integration/test_i.py"],
+    )
+    assert py_f == ("examples/demo_slug.py",)
+    assert "tests/unit/test_m.py" in unit_t
+    assert "tests/unit/test_seed.py" in unit_t
+    assert "tests/docs/test_docsgen.py" in docs_t
+    assert "tests/docs/test_examples.py -k demo_slug" in docs_t
+    assert "tests/docs/test_examples.py" in docs_t
+    assert "tests/unit/test_m.py::TestSuite::test_m" in nids
     assert len(docs) == 1
 
     fn_sym = _sym("target_fn", path="app/mod.py")
@@ -465,6 +310,9 @@ async def test_query_helpers_models_spans_and_meta_edge_cases() -> None:
     span_b = _spans.parse_file_spec("app/mod.py:3-5")
     seed_keys, _ = _impact._select_seeds_for_spans({fn_sym.symbol_key: fn_sym}, [span_a, span_b])
     assert seed_keys == [fn_sym.symbol_key]
+    assert _impact._collect_reached_rows(
+        [("py:seed", 3, 1, 1), ("py:a", 3, 2, 1), ("py:a", 3, 5, 2)], {"py:seed"}
+    ) == {"py:a": (3, 2, 1)}
 
     # _spans: empty token, bad deletion/range, unmatched deletion, duplicate range/del.
     for bad in ("   ", "~abc", "a-3", "1-b"):

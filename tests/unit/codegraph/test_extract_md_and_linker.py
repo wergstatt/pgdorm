@@ -1,4 +1,4 @@
-"""Unit tests for Markdown doc extraction, doc anchors, and repository/FFI linking."""
+"""Unit tests for Markdown doc extraction, doc anchors, and pure-Python repository linking."""
 
 import importlib
 from pathlib import Path
@@ -85,7 +85,7 @@ def broken(
 
 def test_discover_and_extract_repository_full_stack(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(
-        '[tool.maturin]\npython-source = "python"\n', encoding="utf-8"
+        '[tool.hatch.build.targets.wheel]\npackages = ["python/pgdorm"]\n', encoding="utf-8"
     )
     (tmp_path / ".gitignore").write_text(
         "# comment\n\n/\nignored_dir/\n*.gen.py\n!keep.gen.py\n/root_only.py\n",
@@ -101,20 +101,18 @@ def test_discover_and_extract_repository_full_stack(tmp_path: Path) -> None:
     (tmp_path / "root_notes.md").write_text("# Ignore me\n", encoding="utf-8")
     (tmp_path / "notes.txt").write_text("ignore\n", encoding="utf-8")
 
-    # Python facade + re-export chain + pgd.Table + pgd.select(T) + .pyi stub.
+    # Python facade + re-export chain + pgd.Table + pgd.select(T).
     pkg = tmp_path / "python" / "pgdorm"
     pkg.mkdir(parents=True)
-    (pkg / "__init__.py").write_text("from .models import Table, select\n", encoding="utf-8")
+    (pkg / "__init__.py").write_text(
+        "from .models import Table, select\nfrom .runtime import Pool\n", encoding="utf-8"
+    )
     (pkg / "models.py").write_text(
         "class Table:\n    pass\ndef select(t):\n    return t\n", encoding="utf-8"
     )
-    (pkg / "_pgdorm.pyi").write_text(
-        "class RustPool:\n    def execute(self) -> int: ...\n"
-        "def parse_dsn(s: str) -> str: ...\n"
-        "class PostgresError(Exception): ...\n",
-        encoding="utf-8",
+    (pkg / "runtime.py").write_text(
+        "class Pool:\n    def execute(self) -> int:\n        return 1\n", encoding="utf-8"
     )
-    (tmp_path / "python" / "other.pyi").write_text("class Extra:\n    pass\n", encoding="utf-8")
 
     app_dir = tmp_path / "python" / "app"
     app_dir.mkdir(parents=True)
@@ -161,38 +159,13 @@ def test_discover_and_extract_repository_full_stack(tmp_path: Path) -> None:
         "<!-- dorm:code demo_pkg#fn_in_examples -->\n"
         "<!-- dorm:test-code tests/test_sample.py#sample_anchor -->\n"
         "<!-- dorm:test-code tests/test_sample.py -->\n"
-        "Use `pgd.select`, `pgdorm.models.Table`, `Elephant`, `RustPool`, `MissingSymbol`.\n",
+        "Use `pgd.select`, `pgdorm.models.Table`, `Elephant`, `Pool`, `MissingSymbol`.\n",
         encoding="utf-8",
     )
     (ex_dir / "demo_pkg.py").write_text("def fn_in_examples():\n    pass\n", encoding="utf-8")
     (ex_dir / "__init__.py").write_text("", encoding="utf-8")
 
-    # Rust PyO3 crate with renamed pyclass, renamed pymethod, pyfunction, and create_exception!.
-    rs_dir = tmp_path / "crates" / "pgdorm-py" / "src"
-    (rs_dir / "sub").mkdir(parents=True)
-    (rs_dir / "lib.rs").write_text(
-        "pub fn shared() {}\ncreate_exception!(pgdorm._pgdorm, PostgresError, PyException);\n",
-        encoding="utf-8",
-    )
-    (rs_dir / "pool.rs").write_text(
-        "use crate::shared;\nuse self::helper;\n"
-        '#[pyclass(name = "RustPool")]\n'
-        "pub struct PyPool {}\n"
-        "#[pymethods]\n"
-        "impl PyPool {\n"
-        '    #[pyo3(name = "execute")]\n'
-        "    pub fn exec_sql(&self) { shared(); }\n"
-        "    pub fn unmapped(&self) {}\n"
-        "}\n"
-        "#[pyfunction]\n"
-        "pub fn parse_dsn() {}\n"
-        "fn helper() {}\n",
-        encoding="utf-8",
-    )
-    (rs_dir / "sub" / "mod.rs").write_text("use super::shared;\n", encoding="utf-8")
-
-    # Bare files covering standalone paths and 3-hop facade limit.
-    (tmp_path / "standalone.rs").write_text("use external_crate::thing;\n", encoding="utf-8")
+    # Bare files covering standalone paths and 3-hop facade chain.
     (tmp_path / "root_script.py").write_text("x = 1\n", encoding="utf-8")
     for name, body in (
         ("h1", "from h2 import Target\n"),
@@ -225,12 +198,6 @@ def test_discover_and_extract_repository_full_stack(tmp_path: Path) -> None:
         for e in res.edges
     )
 
-    ffi_pairs = {(e.source_key, e.target_key) for e in res.edges if e.kind_id == EdgeKind.FFI_BINDS}
-    assert ("rs:pool::PyPool", "py:pgdorm._pgdorm.RustPool") in ffi_pairs
-    assert ("rs:pool::PyPool::exec_sql", "py:pgdorm._pgdorm.RustPool.execute") in ffi_pairs
-    assert ("rs:pool::parse_dsn", "py:pgdorm._pgdorm.parse_dsn") in ffi_pairs
-    assert ("rs:PostgresError", "py:pgdorm._pgdorm.PostgresError") in ffi_pairs
-
     doc_targets = {e.target_key for e in res.edges if e.kind_id == EdgeKind.DOCUMENTS}
     assert "py:examples.demo_anchor.run_demo" in doc_targets
     assert "py:examples.demo_marked.inner" in doc_targets
@@ -241,38 +208,14 @@ def test_discover_and_extract_repository_full_stack(tmp_path: Path) -> None:
     assert "py:pgdorm.models.select" in doc_targets
     assert "py:pgdorm.models.Table" in doc_targets
     assert "py:app.domain.Elephant" not in doc_targets
-    assert "py:pgdorm._pgdorm.RustPool" in doc_targets
+    assert "py:pgdorm.runtime.Pool" in doc_targets
     assert not any(
         t.startswith(("doc_code:", "doc_test:", "doc_ref:", "doc_bare:")) for t in doc_targets
-    )
-
-    # Rust crate::, super::, self::, and external links.
-    assert any(
-        e.kind_id == EdgeKind.IMPORTS and e.target_key == "rs:shared"
-        for e in res.edges
-        if e.file_path.endswith("pool.rs")
-    )
-    assert any(
-        e.kind_id == EdgeKind.IMPORTS and e.target_key == "rs:shared"
-        for e in res.edges
-        if e.file_path.endswith("sub/mod.rs")
-    )
-    assert any(
-        e.kind_id == EdgeKind.IMPORTS and e.target_key == "rs:external_crate::thing"
-        for e in res.edges
     )
     assert any(e.kind_id == EdgeKind.IMPORTS and e.target_key == "py:h4.Target" for e in res.edges)
 
 
-def test_extract_repository_rust_module_link_and_bare_root(tmp_path: Path) -> None:
-    (tmp_path / "crates" / "c" / "src" / "sub").mkdir(parents=True)
-    (tmp_path / "crates" / "c" / "src" / "sub" / "mod.rs").write_text(
-        "pub fn f() {}\n", encoding="utf-8"
-    )
-    (tmp_path / "crates" / "c" / "src" / "lib.rs").write_text(
-        "use crate::sub;\nuse super::top;\n", encoding="utf-8"
-    )
-    # Cover root __init__.py (empty module_name), explicit non-source path, and examples root hit.
+def test_extract_repository_bare_root_and_examples(tmp_path: Path) -> None:
     (tmp_path / "__init__.py").write_text("V = 1\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text(
         '[tool.pyright]\nextraPaths = ["examples"]\n', encoding="utf-8"
@@ -282,15 +225,8 @@ def test_extract_repository_rust_module_link_and_bare_root(tmp_path: Path) -> No
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "a.md").write_text("<!-- dorm:code s#go -->\n", encoding="utf-8")
     (tmp_path / "raw.txt").write_text("ignored\n", encoding="utf-8")
-    res = extract_repository(
-        tmp_path, paths=["crates", "__init__.py", "examples", "docs", "raw.txt"]
-    )
+    res = extract_repository(tmp_path, paths=["__init__.py", "examples", "docs", "raw.txt"])
     assert any(e.kind_id == EdgeKind.DOCUMENTS and e.target_key == "py:s.go" for e in res.edges)
-    assert any(
-        e.kind_id == EdgeKind.IMPORTS and e.target_key == "file:crates/c/src/sub/mod.rs"
-        for e in res.edges
-    )
-    assert any(e.kind_id == EdgeKind.IMPORTS and e.target_key == "rs:top" for e in res.edges)
 
 
 def test_cross_file_abstract_table_promotion_and_schema_inheritance(tmp_path: Path) -> None:

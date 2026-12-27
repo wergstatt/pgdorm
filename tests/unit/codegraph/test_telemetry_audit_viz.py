@@ -18,7 +18,7 @@ _viz: Any = importlib.import_module("pgdorm.codegraph._query._viz")
 _fmt: Any = importlib.import_module("pgdorm.codegraph._cli._format")
 _fmt_audit: Any = importlib.import_module("pgdorm.codegraph._cli._format_audit")
 _cli: Any = importlib.import_module("pgdorm.codegraph._cli._app")
-_qtypes: Any = importlib.import_module("pgdorm.codegraph._query._types")
+_qtypes: Any = importlib.import_module("pgdorm.codegraph._query")
 _audit: Any = importlib.import_module("pgdorm.codegraph._query._audit")
 
 pytestmark = pytest.mark.unit

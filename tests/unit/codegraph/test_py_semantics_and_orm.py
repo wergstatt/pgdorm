@@ -345,7 +345,7 @@ def test_smoke() -> None:
 
 def test_cross_file_facade_column_and_registry_linking(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(
-        '[tool.maturin]\npython-source = "python"\n', encoding="utf-8"
+        '[tool.hatch.build.targets.wheel]\npackages = ["python/dorm"]\n', encoding="utf-8"
     )
     pkg = tmp_path / "python" / "shop"
     pkg.mkdir(parents=True)

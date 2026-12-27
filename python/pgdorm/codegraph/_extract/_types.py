@@ -1,41 +1,37 @@
 """Core data structures and enums for the pure-stdlib CodeGraph extractor."""
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path
 
 _EXT_LANG: dict[str, int] = {
     ".py": 1,
     ".pyi": 1,
-    ".rs": 2,
-    ".md": 3,
+    ".md": 2,
 }
 
 
 class LanguageKind(IntEnum):
     PYTHON = 1
-    RUST = 2
-    MARKDOWN = 3
+    MARKDOWN = 2
 
 
 class NodeKind(IntEnum):
     FILE = 1
     MODULE = 2
     CLASS = 3
-    STRUCT = 4
-    ENUM = 5
-    TRAIT = 6
-    FUNCTION = 7
-    METHOD = 8
-    VARIABLE = 9
-    TYPE_ALIAS = 10
-    PG_TABLE = 11
-    DOC_SECTION = 12
-    PG_COLUMN = 13
-    PG_CONSTRAINT = 14
-    ENTRYPOINT = 15
-    SQL_SHAPE = 16
+    ENUM = 4
+    FUNCTION = 5
+    METHOD = 6
+    VARIABLE = 7
+    TYPE_ALIAS = 8
+    PG_TABLE = 9
+    DOC_SECTION = 10
+    PG_COLUMN = 11
+    PG_CONSTRAINT = 12
+    ENTRYPOINT = 13
+    SQL_SHAPE = 14
 
 
 class EdgeKind(IntEnum):
@@ -43,32 +39,29 @@ class EdgeKind(IntEnum):
     IMPORTS = 2
     CALLS = 3
     EXTENDS = 4
-    IMPLEMENTS = 5
-    INSTANTIATES = 6
-    REFERENCES = 7
-    FFI_BINDS = 8
-    READS_TABLE = 9
-    DOCUMENTS = 10
-    WRITES_TABLE = 11
-    READS_COLUMN = 12
-    WRITES_COLUMN = 13
-    FK_REFERENCES = 14
-    REGISTERS_IN = 15
-    WITHIN_CONTEXT = 16
-    USES_ESCAPE_HATCH = 17
-    EXECUTES_SQL_SHAPE = 18
-    TYPE_ONLY_IMPORT = 19
+    INSTANTIATES = 5
+    REFERENCES = 6
+    READS_TABLE = 7
+    DOCUMENTS = 8
+    WRITES_TABLE = 9
+    READS_COLUMN = 10
+    WRITES_COLUMN = 11
+    FK_REFERENCES = 12
+    REGISTERS_IN = 13
+    WITHIN_CONTEXT = 14
+    USES_ESCAPE_HATCH = 15
+    EXECUTES_SQL_SHAPE = 16
+    TYPE_ONLY_IMPORT = 17
 
 
 class ProvenanceKind(IntEnum):
     AST = 1
     IMPORT_RESOLVED = 2
-    FFI_ATTR = 3
-    DOC_LINK = 4
-    TYPE_RESOLVED = 5
-    ORM_CONTRACT = 6
-    SQL_TELEMETRY = 7
-    HEURISTIC = 8
+    DOC_LINK = 3
+    TYPE_RESOLVED = 4
+    ORM_CONTRACT = 5
+    SQL_TELEMETRY = 6
+    HEURISTIC = 7
 
 
 def detect_language(path: str | Path) -> LanguageKind | None:
@@ -79,6 +72,19 @@ def detect_language(path: str | Path) -> LanguageKind | None:
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+
+
+def camel_to_snake(name: str) -> str:
+    out: list[str] = []
+    for idx, ch in enumerate(name):
+        if (
+            ch.isupper()
+            and idx > 0
+            and (name[idx - 1].islower() or (idx + 1 < len(name) and name[idx + 1].islower()))
+        ):
+            out.append("_")
+        out.append(ch.lower())
+    return "".join(out)
 
 
 def make_file_record(
@@ -184,6 +190,7 @@ class SeedSymbol:
     qualified_name: str
     schema_name: str = ""
     is_abstract_table: bool = False
+    is_fixture: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -193,3 +200,30 @@ class IncrementalExtractionResult:
     symbols: tuple[ExtractedSymbol, ...]
     edges: tuple[ExtractedEdge, ...]
     unchanged_count: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RepoState:
+    root: Path
+    py_roots: tuple[str, ...]
+    py_symbols: dict[str, str] = field(default_factory=dict)
+    py_sym_keys: set[str] = field(default_factory=set)
+    py_modules: dict[str, str] = field(default_factory=dict)
+    py_reexports: dict[str, dict[str, str]] = field(default_factory=dict)
+    py_star_reexports: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    py_exports: dict[str, frozenset[str]] = field(default_factory=dict)
+    py_seed_exports: dict[str, set[str]] = field(default_factory=dict)
+    py_file_stars: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    api_short_names: dict[str, str | None] = field(default_factory=dict)
+    unique_methods: dict[str, str | None] = field(default_factory=dict)
+    py_fixtures: dict[tuple[str, str], str] = field(default_factory=dict)
+    pg_table_by_sql_name: dict[tuple[str, str], str] = field(default_factory=dict)
+    doc_anchors: dict[tuple[str, str], str] = field(default_factory=dict)
+    file_symbols: dict[str, str] = field(default_factory=dict)
+    file_symbol_names: dict[tuple[str, str], str] = field(default_factory=dict)
+    abstract_tables: dict[str, str] = field(default_factory=dict)
+    concrete_tables: dict[str, str] = field(default_factory=dict)
+    class_bases: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    class_files: dict[str, str] = field(default_factory=dict)
+    class_schema_override: dict[str, str] = field(default_factory=dict)
+    class_is_abstract: set[str] = field(default_factory=set)

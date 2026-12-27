@@ -1,4 +1,4 @@
-"""Declarative PostgreSQL 18+ ORM schema (`cg`) for CodeGraph."""
+"""Declarative PostgreSQL 18+ ORM schema (`_pgdc`) for CodeGraph."""
 
 from datetime import datetime
 
@@ -12,6 +12,7 @@ from pgdorm.enums import GeneratedMode, IndexMethod, OnDelete
 from pgdorm.model import (
     Check,
     Col,
+    Expr,
     Extension,
     Generated,
     Index,
@@ -27,6 +28,7 @@ from pgdorm.model import (
     func,
     generated,
     jsonb,
+    lit,
     pk,
     setweight,
     to_tsvector,
@@ -35,29 +37,34 @@ from pgdorm.model import (
 )
 
 
+def _split_ident_subwords(expr: object) -> Expr[object]:
+    split_camel = func("regexp_replace", expr, lit("([a-z0-9])([A-Z])"), lit(r"\1 \2"), lit("g"))
+    split_acronym = func(
+        "regexp_replace", split_camel, lit("([A-Z]+)([A-Z][a-z])"), lit(r"\1 \2"), lit("g")
+    )
+    return func("regexp_replace", split_acronym, lit("[_./:-]+"), lit(" "), lit("g"))
+
+
 class LanguageType(TypeTable, schema=CODEGRAPH_SCHEMA):
     PYTHON = 1
-    RUST = 2
-    MARKDOWN = 3
+    MARKDOWN = 2
 
 
 class NodeKindType(TypeTable, schema=CODEGRAPH_SCHEMA):
     FILE = 1
     MODULE = 2
     CLASS = 3
-    STRUCT = 4
-    ENUM = 5
-    TRAIT = 6
-    FUNCTION = 7
-    METHOD = 8
-    VARIABLE = 9
-    TYPE_ALIAS = 10
-    PG_TABLE = 11
-    DOC_SECTION = 12
-    PG_COLUMN = 13
-    PG_CONSTRAINT = 14
-    ENTRYPOINT = 15
-    SQL_SHAPE = 16
+    ENUM = 4
+    FUNCTION = 5
+    METHOD = 6
+    VARIABLE = 7
+    TYPE_ALIAS = 8
+    PG_TABLE = 9
+    DOC_SECTION = 10
+    PG_COLUMN = 11
+    PG_CONSTRAINT = 12
+    ENTRYPOINT = 13
+    SQL_SHAPE = 14
 
 
 class EdgeKindType(TypeTable, schema=CODEGRAPH_SCHEMA):
@@ -65,32 +72,29 @@ class EdgeKindType(TypeTable, schema=CODEGRAPH_SCHEMA):
     IMPORTS = 2
     CALLS = 3
     EXTENDS = 4
-    IMPLEMENTS = 5
-    INSTANTIATES = 6
-    REFERENCES = 7
-    FFI_BINDS = 8
-    READS_TABLE = 9
-    DOCUMENTS = 10
-    WRITES_TABLE = 11
-    READS_COLUMN = 12
-    WRITES_COLUMN = 13
-    FK_REFERENCES = 14
-    REGISTERS_IN = 15
-    WITHIN_CONTEXT = 16
-    USES_ESCAPE_HATCH = 17
-    EXECUTES_SQL_SHAPE = 18
-    TYPE_ONLY_IMPORT = 19
+    INSTANTIATES = 5
+    REFERENCES = 6
+    READS_TABLE = 7
+    DOCUMENTS = 8
+    WRITES_TABLE = 9
+    READS_COLUMN = 10
+    WRITES_COLUMN = 11
+    FK_REFERENCES = 12
+    REGISTERS_IN = 13
+    WITHIN_CONTEXT = 14
+    USES_ESCAPE_HATCH = 15
+    EXECUTES_SQL_SHAPE = 16
+    TYPE_ONLY_IMPORT = 17
 
 
 class ProvenanceType(TypeTable, schema=CODEGRAPH_SCHEMA):
     AST = 1
     IMPORT_RESOLVED = 2
-    FFI_ATTR = 3
-    DOC_LINK = 4
-    TYPE_RESOLVED = 5
-    ORM_CONTRACT = 6
-    SQL_TELEMETRY = 7
-    HEURISTIC = 8
+    DOC_LINK = 3
+    TYPE_RESOLVED = 4
+    ORM_CONTRACT = 5
+    SQL_TELEMETRY = 6
+    HEURISTIC = 7
 
 
 class CodeRepo(Table, schema=CODEGRAPH_SCHEMA, unlogged=True):
@@ -174,8 +178,14 @@ class SymbolNode(Table, schema=CODEGRAPH_SCHEMA, unlogged=True):
                 cls.search_tsv,
                 tsvector_concat(
                     setweight(to_tsvector(cls.name, config="simple"), "A"),
-                    setweight(to_tsvector(cls.qualified_name, config="simple"), "B"),
-                    setweight(to_tsvector(cls.file_path, config="simple"), "C"),
+                    setweight(to_tsvector(_split_ident_subwords(cls.name), config="simple"), "A"),
+                    setweight(
+                        to_tsvector(_split_ident_subwords(cls.qualified_name), config="simple"),
+                        "B",
+                    ),
+                    setweight(
+                        to_tsvector(_split_ident_subwords(cls.file_path), config="simple"), "C"
+                    ),
                 ),
             ),
         )

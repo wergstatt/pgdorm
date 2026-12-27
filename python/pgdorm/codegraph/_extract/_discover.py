@@ -2,12 +2,18 @@
 
 import fnmatch
 import os
+import re
 import stat
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from pgdorm.codegraph._extract._types import LanguageKind, detect_language
+from pgdorm.codegraph._extract._types import (
+    ExistingFileMeta,
+    LanguageKind,
+    detect_language,
+    sha256_text,
+)
 
 _SKIP_DIRS: frozenset[str] = frozenset(
     {
@@ -38,6 +44,24 @@ class _IgnoreRule:
     negated: bool
     dir_only: bool
     anchored: bool
+    literal: bool
+    regex: re.Pattern[str] | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _FastBucket:
+    lit_parts: frozenset[str]
+    lit_paths: frozenset[str]
+    part_rx: re.Pattern[str] | None
+    path_rx: re.Pattern[str] | None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _IgnoreSet:
+    rules: tuple[_IgnoreRule, ...]
+    has_negation: bool
+    file_bucket: _FastBucket
+    dir_bucket: _FastBucket
 
 
 def _parse_rule_line(raw: str) -> _IgnoreRule | None:
@@ -55,16 +79,57 @@ def _parse_rule_line(raw: str) -> _IgnoreRule | None:
         line = line.lstrip("/")
     if not line:
         return None
-    return _IgnoreRule(pattern=line, negated=negated, dir_only=dir_only, anchored=anchored)
+    is_lit = not any(ch in line for ch in "*?[")
+    rx = None if is_lit else re.compile(fnmatch.translate(line))
+    return _IgnoreRule(
+        pattern=line,
+        negated=negated,
+        dir_only=dir_only,
+        anchored=anchored,
+        literal=is_lit,
+        regex=rx,
+    )
 
 
-def _parse_gitignore(root: Path) -> tuple[_IgnoreRule, ...]:
+def _compile_bucket(rules: Sequence[_IgnoreRule], *, include_dir_only: bool) -> _FastBucket:
+    active = [r for r in rules if include_dir_only or not r.dir_only]
+    lit_parts = frozenset(
+        r.pattern for r in active if r.literal and not (r.anchored or "/" in r.pattern)
+    )
+    lit_paths = frozenset(
+        r.pattern for r in active if r.literal and (r.anchored or "/" in r.pattern)
+    )
+    part_pats = [
+        fnmatch.translate(r.pattern)
+        for r in active
+        if not r.literal and not (r.anchored or "/" in r.pattern)
+    ]
+    path_pats = [
+        fnmatch.translate(r.pattern)
+        for r in active
+        if not r.literal and (r.anchored or "/" in r.pattern)
+    ]
+    return _FastBucket(
+        lit_parts=lit_parts,
+        lit_paths=lit_paths,
+        part_rx=re.compile("|".join(part_pats)) if part_pats else None,
+        path_rx=re.compile("|".join(path_pats)) if path_pats else None,
+    )
+
+
+def _parse_gitignore(root: Path) -> _IgnoreSet:
     gi = root / ".gitignore"
     try:
         lines = gi.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
-        return ()
-    return tuple(rule for raw in lines if (rule := _parse_rule_line(raw)) is not None)
+        lines = []
+    rules = tuple(rule for raw in lines if (rule := _parse_rule_line(raw)) is not None)
+    return _IgnoreSet(
+        rules=rules,
+        has_negation=any(r.negated for r in rules),
+        file_bucket=_compile_bucket(rules, include_dir_only=False),
+        dir_bucket=_compile_bucket(rules, include_dir_only=True),
+    )
 
 
 def _stat_regular(path: Path) -> os.stat_result | None:
@@ -75,18 +140,39 @@ def _stat_regular(path: Path) -> os.stat_result | None:
     return st if stat.S_ISREG(st.st_mode) else None
 
 
-def _rule_matches(rule: _IgnoreRule, rel_posix: str, *, is_dir: bool) -> bool:
+def _rule_matches(rule: _IgnoreRule, rel_posix: str, parts: Sequence[str], *, is_dir: bool) -> bool:
     if rule.dir_only and not is_dir:
         return False
     if rule.anchored or "/" in rule.pattern:
-        return fnmatch.fnmatchcase(rel_posix, rule.pattern)
-    return any(fnmatch.fnmatchcase(part, rule.pattern) for part in rel_posix.split("/"))
+        return (
+            rel_posix == rule.pattern
+            if rule.literal
+            else (rule.regex is not None and rule.regex.match(rel_posix) is not None)
+        )
+    if rule.literal:
+        return rule.pattern in parts
+    return rule.regex is not None and any(rule.regex.match(part) is not None for part in parts)
 
 
-def _is_ignored(rel_posix: str, rules: tuple[_IgnoreRule, ...], *, is_dir: bool) -> bool:
+def _matches_fast_bucket(rel_posix: str, parts: Sequence[str], bucket: _FastBucket) -> bool:
+    if rel_posix in bucket.lit_paths or any(p in bucket.lit_parts for p in parts):
+        return True
+    if bucket.path_rx is not None and bucket.path_rx.match(rel_posix) is not None:
+        return True
+    return bucket.part_rx is not None and any(bucket.part_rx.match(p) is not None for p in parts)
+
+
+def _is_ignored(rel_posix: str, ignores: _IgnoreSet, *, is_dir: bool) -> bool:
+    if not ignores.rules:
+        return False
+    parts = rel_posix.split("/")
+    if not ignores.has_negation:
+        return _matches_fast_bucket(
+            rel_posix, parts, ignores.dir_bucket if is_dir else ignores.file_bucket
+        )
     ignored = False
-    for rule in rules:
-        if _rule_matches(rule, rel_posix, is_dir=is_dir):
+    for rule in ignores.rules:
+        if _rule_matches(rule, rel_posix, parts, is_dir=is_dir):
             ignored = not rule.negated
     return ignored
 
@@ -96,54 +182,61 @@ def _is_supported_source(rel_posix: str) -> bool:
     if lang is None:
         return False
     if lang == LanguageKind.MARKDOWN:
-        parts = rel_posix.split("/")
-        return len(parts) >= 2 and parts[0] in _MD_ALLOWED_ROOTS
+        slash = rel_posix.find("/")
+        return slash > 0 and rel_posix[:slash] in _MD_ALLOWED_ROOTS
     return True
 
 
-def _join_rel(rel_dir: str, name: str) -> str:
-    return name if rel_dir == "." else f"{rel_dir}/{name}"
-
-
-def _filter_subdirs(dirnames: list[str], rel_dir: str, rules: tuple[_IgnoreRule, ...]) -> list[str]:
-    kept: list[str] = []
-    for dname in sorted(dirnames):
-        if dname in _SKIP_DIRS or dname.startswith("."):
-            continue
-        if not _is_ignored(_join_rel(rel_dir, dname), rules, is_dir=True):
-            kept.append(dname)
-    return kept
-
-
-def _collect_dir_files(
-    cur: Path,
-    filenames: list[str],
+def _handle_scan_entry(
+    entry: os.DirEntry[str],
     rel_dir: str,
-    rules: tuple[_IgnoreRule, ...],
-    found: dict[Path, tuple[str, int, int]],
+    ignores: _IgnoreSet,
+    subdirs: list[tuple[str, str]],
+    found: dict[str, tuple[int, int]],
 ) -> None:
-    for fname in sorted(filenames):
-        if fname.startswith("."):
-            continue
-        f_rel = _join_rel(rel_dir, fname)
-        if not _is_supported_source(f_rel) or _is_ignored(f_rel, rules, is_dir=False):
-            continue
-        fpath = cur / fname
-        if (st := _stat_regular(fpath)) is not None:
-            found[fpath] = (f_rel, st.st_size, st.st_mtime_ns)
+    name = entry.name
+    if name.startswith("."):
+        return
+    rel = name if not rel_dir else f"{rel_dir}/{name}"
+    if entry.is_dir(follow_symlinks=False):
+        if name not in _SKIP_DIRS and not _is_ignored(rel, ignores, is_dir=True):
+            subdirs.append((entry.path, rel))
+        return
+    if not _is_supported_source(rel) or _is_ignored(rel, ignores, is_dir=False):
+        return
+    try:
+        st = entry.stat(follow_symlinks=True)
+    except OSError:
+        return
+    if stat.S_ISREG(st.st_mode):
+        found[rel] = (st.st_size, st.st_mtime_ns)
+
+
+def _scan_dir(
+    dir_path: str,
+    rel_dir: str,
+    ignores: _IgnoreSet,
+    found: dict[str, tuple[int, int]],
+) -> None:
+    try:
+        entries = list(os.scandir(dir_path))
+    except OSError:
+        return
+    subdirs: list[tuple[str, str]] = []
+    for entry in entries:
+        _handle_scan_entry(entry, rel_dir, ignores, subdirs, found)
+    for sub_path, sub_rel in subdirs:
+        _scan_dir(sub_path, sub_rel, ignores, found)
 
 
 def _walk_directory(
     root: Path,
     start: Path,
-    rules: tuple[_IgnoreRule, ...],
-    found: dict[Path, tuple[str, int, int]],
+    ignores: _IgnoreSet,
+    found: dict[str, tuple[int, int]],
 ) -> None:
-    for dirpath, dirnames, filenames in os.walk(start):
-        cur = Path(dirpath)
-        rel_dir = cur.relative_to(root).as_posix()
-        dirnames[:] = _filter_subdirs(dirnames, rel_dir, rules)
-        _collect_dir_files(cur, filenames, rel_dir, rules, found)
+    rel_start = start.relative_to(root).as_posix()
+    _scan_dir(str(start), "" if rel_start == "." else rel_start, ignores, found)
 
 
 def _resolve_include_target(root: Path, raw_path: str) -> Path | None:
@@ -156,8 +249,28 @@ def _resolve_include_target(root: Path, raw_path: str) -> Path | None:
     return full if full.exists() else None
 
 
-def _sorted_entries(found: dict[Path, tuple[str, int, int]]) -> list[tuple[str, Path, int, int]]:
-    return [(found[p][0], p, found[p][1], found[p][2]) for p in sorted(found)]
+def discover_source_stats(
+    root: Path,
+    *,
+    include_paths: Sequence[str] | None = None,
+) -> dict[str, tuple[int, int]]:
+    resolved_root = Path(root).resolve()
+    ignores = _parse_gitignore(resolved_root)
+    found: dict[str, tuple[int, int]] = {}
+    if include_paths is None:
+        _walk_directory(resolved_root, resolved_root, ignores, found)
+        return found
+    for raw in include_paths:
+        target = _resolve_include_target(resolved_root, raw)
+        if target is None:
+            continue
+        if target.is_dir():
+            _walk_directory(resolved_root, target, ignores, found)
+        elif (st := _stat_regular(target)) is not None:
+            rel = target.relative_to(resolved_root).as_posix()
+            if _is_supported_source(rel) and not _is_ignored(rel, ignores, is_dir=False):
+                found[rel] = (st.st_size, st.st_mtime_ns)
+    return found
 
 
 def discover_source_entries(
@@ -166,22 +279,8 @@ def discover_source_entries(
     include_paths: Sequence[str] | None = None,
 ) -> list[tuple[str, Path, int, int]]:
     resolved_root = Path(root).resolve()
-    rules = _parse_gitignore(resolved_root)
-    found: dict[Path, tuple[str, int, int]] = {}
-    if include_paths is None:
-        _walk_directory(resolved_root, resolved_root, rules, found)
-        return _sorted_entries(found)
-    for raw in include_paths:
-        target = _resolve_include_target(resolved_root, raw)
-        if target is None:
-            continue
-        if target.is_dir():
-            _walk_directory(resolved_root, target, rules, found)
-        elif (st := _stat_regular(target)) is not None:
-            rel = target.relative_to(resolved_root).as_posix()
-            if _is_supported_source(rel) and not _is_ignored(rel, rules, is_dir=False):
-                found[target] = (rel, st.st_size, st.st_mtime_ns)
-    return _sorted_entries(found)
+    stats = discover_source_stats(resolved_root, include_paths=include_paths)
+    return [(rel, resolved_root / rel, sz, mt) for rel, (sz, mt) in sorted(stats.items())]
 
 
 def discover_source_files(
@@ -192,12 +291,27 @@ def discover_source_files(
     return [p for _, p, _, _ in discover_source_entries(root, include_paths=include_paths)]
 
 
-def discover_source_stats(
+def scan_changed_files(
     root: Path,
+    existing_files: Mapping[str, ExistingFileMeta],
     *,
-    include_paths: Sequence[str] | None = None,
-) -> dict[str, tuple[int, int]]:
-    return {
-        rel: (size, mtime_ns)
-        for rel, _, size, mtime_ns in discover_source_entries(root, include_paths=include_paths)
-    }
+    paths: Sequence[str] | None = None,
+) -> tuple[frozenset[str], tuple[tuple[str, Path, int, int, str], ...], int]:
+    resolved_root = Path(root).resolve()
+    present: set[str] = set()
+    changed: list[tuple[str, Path, int, int, str]] = []
+    unchanged = 0
+    for rel, fpath, size_bytes, mtime_ns in discover_source_entries(
+        resolved_root, include_paths=paths
+    ):
+        present.add(rel)
+        prev = existing_files.get(rel)
+        if prev is not None and prev.size_bytes == size_bytes and prev.mtime_ns == mtime_ns:
+            unchanged += 1
+            continue
+        text = fpath.read_text(encoding="utf-8", errors="replace")
+        if prev is not None and prev.content_hash == sha256_text(text):
+            unchanged += 1
+            continue
+        changed.append((rel, fpath, size_bytes, mtime_ns, text))
+    return frozenset(present), tuple(changed), unchanged

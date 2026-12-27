@@ -1,6 +1,13 @@
-"""PostgreSQL-backed multi-language CodeGraph (`pgdorm.codegraph`)."""
+"""PostgreSQL-backed Python & Markdown CodeGraph (`pgdorm.codegraph`)."""
 
-from pgdorm.codegraph._cli import run_cli, serve_mcp
+from pgdorm.codegraph._cli import (
+    DiffSpecResult,
+    collect_diff_result,
+    collect_diff_spans,
+    parse_unified_diff_spans,
+    run_cli,
+    serve_mcp,
+)
 from pgdorm.codegraph._extract import (
     ExtractedEdge,
     ExtractedFile,
@@ -24,6 +31,7 @@ from pgdorm.codegraph._query import (
     SchemaInspectResult,
     SymbolMatch,
     TableSchemaInfo,
+    TestSelectionResult,
     TraceOptions,
     TraceResult,
     TraceStep,
@@ -42,6 +50,7 @@ from pgdorm.codegraph._query import (
     inspect_schema,
     render_codegraph_viz,
     search_symbols,
+    select_tests_offline,
     trace_path,
 )
 from pgdorm.codegraph._schema import (
@@ -87,6 +96,7 @@ __all__ = [
     "AuditReport",
     "CodeRepo",
     "CodeWorkspace",
+    "DiffSpecResult",
     "DuplicateTableFinding",
     "EdgeKindType",
     "EscapeHatchFinding",
@@ -115,6 +125,7 @@ __all__ = [
     "SyncStats",
     "TableSchemaInfo",
     "TelemetryStats",
+    "TestSelectionResult",
     "ToolUsageRow",
     "TraceOptions",
     "TraceResult",
@@ -125,6 +136,8 @@ __all__ = [
     "WorkspaceScope",
     "audit_codegraph",
     "codegraph_status",
+    "collect_diff_result",
+    "collect_diff_spans",
     "compute_impact",
     "detect_workspace_context",
     "drop_workspace",
@@ -140,9 +153,11 @@ __all__ = [
     "ingest_sql_coverage",
     "init_codegraph",
     "inspect_schema",
+    "parse_unified_diff_spans",
     "render_codegraph_viz",
     "run_cli",
     "search_symbols",
+    "select_tests_offline",
     "serve_mcp",
     "sync_extraction",
     "sync_workspace",

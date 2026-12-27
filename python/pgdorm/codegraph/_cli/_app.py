@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, TextIO
 
-from pgdorm.codegraph._cli._diff_parse import collect_diff_spans
+from pgdorm.codegraph._cli._diff_parse import collect_diff_result
 from pgdorm.codegraph._cli._format import (
     format_node_detail,
     format_status,
@@ -22,6 +22,7 @@ from pgdorm.codegraph._cli._format_audit import (
 from pgdorm.codegraph._cli._format_graph import format_affected, format_impact, format_trace
 from pgdorm.codegraph._cli._mcp import MCP_TOOLS, serve_mcp
 from pgdorm.codegraph._cli._parse import CLI_HELP, ParsedCommand, parse_cli_args
+from pgdorm.codegraph._cli._test_cmd import run_test_command
 from pgdorm.codegraph._query import (
     PageSpec,
     TraceOptions,
@@ -223,9 +224,23 @@ async def _dispatch_graph_cmd(
         )
         return format_impact(imp, symbol=cmd.symbol, surface="cli")
     if cmd.name == "affected":
-        specs = list(collect_diff_spans(root, rev=cmd.rev)) if cmd.diff else list(cmd.files)
+        use_diff = cmd.diff or cmd.stack or bool(cmd.from_rev or cmd.to_rev or cmd.rev)
+        if use_diff:
+            diff_res = collect_diff_result(
+                root, rev=cmd.rev, from_rev=cmd.from_rev, to_rev=cmd.to_rev, stack=cmd.stack
+            )
+            specs: list[str] = list(diff_res.spans)
+            diff_range = diff_res.diff_range
+        else:
+            specs = list(cmd.files)
+            diff_range = ""
         aff = await find_affected(
-            pool, specs, repo_key=scope.repo_key, workspace=scope.workspace, max_depth=cmd.max_depth
+            pool,
+            specs,
+            repo_key=scope.repo_key,
+            workspace=scope.workspace,
+            max_depth=cmd.max_depth,
+            diff_range=diff_range,
         )
         return format_affected(aff)
     if cmd.name == "trace":
@@ -327,6 +342,8 @@ def _parse_and_resolve_dsn(args: Sequence[str]) -> tuple[ParsedCommand | None, s
     cmd = parse_cli_args(args)
     if cmd is None:
         return None, ""
+    if cmd.name == "test":
+        return cmd, ""
     if cmd.name == "drop-workspace" and cmd.workspace == BASE_WORKSPACE:
         raise ValueError(f"Cannot drop base workspace {BASE_WORKSPACE!r}")
     return cmd, resolve_dsn(cmd.dsn)
@@ -351,6 +368,12 @@ async def run_cli(
         out.write(CLI_HELP)
         return 0
     scope, root = _resolve_scope(cmd)
+    if cmd.name == "test":
+        try:
+            return await run_test_command(cmd, scope=scope, root=root, out=out)
+        except Exception as exc:  # noqa: BLE001
+            err.write(f"Error: {exc}\n")
+            return 1
     if cmd.name in ("init", "sync"):
         await ensure_database(dsn)
     pool = await Pool.connect(dsn, max_size=4)

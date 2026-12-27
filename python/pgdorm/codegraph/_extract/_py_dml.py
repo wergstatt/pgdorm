@@ -4,6 +4,7 @@ import ast
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from pgdorm.codegraph._extract._py_constraints import emit_migration_op_edges
 from pgdorm.codegraph._extract._py_orm import PyExtractEnv, resolve_str_expr
 from pgdorm.codegraph._extract._py_semantics import _attr_dotted, _resolve_dotted
 from pgdorm.codegraph._extract._types import EdgeKind, ExtractedEdge, ProvenanceKind
@@ -36,7 +37,7 @@ _QUERY_JOIN_METHODS: frozenset[str] = frozenset(
 )
 _EXEC_READ_METHODS: frozenset[str] = frozenset({"get", "exists"})
 _EXEC_WRITE_METHODS: frozenset[str] = frozenset(
-    {"insert", "insert_many", "update", "delete", "stage"}
+    {"insert", "insert_many", "update", "delete", "stage", "copy_in"}
 )
 _COL_WRITE_METHODS: frozenset[str] = frozenset({"values", "set", "on_conflict_do_update", "patch"})
 _HATCH_NAMES: frozenset[str] = frozenset(
@@ -72,7 +73,9 @@ class BodyState:
     is_async: bool
     env: PyExtractEnv
     aliases: dict[str, str]
+    enclosing_class: str = ""
     var_tables: dict[str, str] = field(default_factory=dict)
+    var_types: dict[str, str] = field(default_factory=dict)
     cte_exprs: dict[str, ast.expr] = field(default_factory=dict)
     cte_writes: dict[int, str] = field(default_factory=dict)
     ctx_stack: list[str] = field(default_factory=list)
@@ -99,21 +102,28 @@ def resolve_name_key(name: str, st: BodyState) -> str:
 
 
 def _table_from_call(expr: ast.Call, st: BodyState) -> str | None:
-    if isinstance(expr.func, ast.Name) and is_probable_table_name(expr.func.id, st.env, st.aliases):
-        return resolve_name_key(expr.func.id, st)
-    if (
-        isinstance(expr.func, ast.Attribute)
-        and expr.func.attr == "patch"
-        and isinstance(expr.func.value, ast.Name)
-        and is_probable_table_name(expr.func.value.id, st.env, st.aliases)
-    ):
-        return resolve_name_key(expr.func.value.id, st)
+    if isinstance(expr.func, ast.Name):
+        if expr.func.id == "aliased" and expr.args:
+            return resolve_table_expr(expr.args[0], st)[0]
+        if is_probable_table_name(expr.func.id, st.env, st.aliases):
+            return resolve_name_key(expr.func.id, st)
+    if isinstance(expr.func, ast.Attribute):
+        if expr.func.attr == "aliased" and expr.args:
+            return resolve_table_expr(expr.args[0], st)[0]
+        if (
+            expr.func.attr == "patch"
+            and isinstance(expr.func.value, ast.Name)
+            and is_probable_table_name(expr.func.value.id, st.env, st.aliases)
+        ):
+            return resolve_name_key(expr.func.value.id, st)
     return None
 
 
 def _table_from_name(name: str, st: BodyState) -> str | None:
     if name in st.var_tables:
         return st.var_tables[name]
+    if name in st.env.table_aliases:
+        return st.env.table_aliases[name]
     if is_probable_table_name(name, st.env, st.aliases):
         return resolve_name_key(name, st)
     return None
@@ -124,8 +134,8 @@ def resolve_table_expr(expr: ast.expr, st: BodyState) -> tuple[str | None, str |
         return _table_from_name(expr.id, st), None
     if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
         tbl = expr.value.id
-        if not expr.attr.startswith("_") and is_probable_table_name(tbl, st.env, st.aliases):
-            return resolve_name_key(tbl, st), expr.attr
+        if not expr.attr.startswith("_") and (tkey := _table_from_name(tbl, st)) is not None:
+            return tkey, expr.attr
         return None, None
     if isinstance(expr, ast.Call):
         return _table_from_call(expr, st), None
@@ -278,6 +288,17 @@ def _handle_exec_insert_many(call: ast.Call, st: BodyState) -> None:
                 return
 
 
+def _handle_exec_copy_in(call: ast.Call, st: BodyState) -> None:
+    tbl_expr: ast.expr | None = call.args[0] if call.args else None
+    if tbl_expr is None:
+        for kw in call.keywords:
+            if kw.arg == "table":
+                tbl_expr = kw.value
+                break
+    if tbl_expr is not None and (tkey := resolve_table_expr(tbl_expr, st)[0]) is not None:
+        record_table_write(st, tkey, call, is_builder=False)
+
+
 def _handle_exec_update(call: ast.Call, st: BodyState) -> None:
     tkey: str | None = None
     for arg in call.args:
@@ -300,6 +321,8 @@ def _handle_executor_write(call: ast.Call, method: str, st: BodyState) -> None:
             record_table_write(st, tkey, call, is_builder=False)
     elif method in ("insert_many", "stage"):
         _handle_exec_insert_many(call, st)
+    elif method == "copy_in":
+        _handle_exec_copy_in(call, st)
     elif method == "update":
         _handle_exec_update(call, st)
     elif method == "delete" and call.args:
@@ -339,6 +362,9 @@ def _handle_attr_orm_call(call: ast.Call, func: ast.Attribute, last: str, st: Bo
         for arg in call.args:
             if (tkey := resolve_table_expr(arg, st)[0]) is not None:
                 record_table_read(st, tkey, call.lineno)
+        for kw in call.keywords:
+            if kw.arg == "through" and (tkey := resolve_table_expr(kw.value, st)[0]) is not None:
+                record_table_read(st, tkey, call.lineno)
         return
     if last in _COL_WRITE_METHODS:
         _handle_col_write_call(call, func, last, st)
@@ -360,6 +386,14 @@ def _handle_pgd_read_call(call: ast.Call, st: BodyState) -> None:
 
 
 def handle_orm_call(call: ast.Call, last: str, st: BodyState) -> None:
+    emit_migration_op_edges(
+        call,
+        last,
+        file_path=st.env.file_path,
+        source_key=st.source_key,
+        str_consts=st.env.str_consts,
+        edges=st.edges,
+    )
     is_pgd = (isinstance(call.func, ast.Name) and last in (PGD_READ_FUNCS | PGD_WRITE_FUNCS)) or (
         isinstance(call.func, ast.Attribute) and _is_pgd_receiver(call.func.value, st.aliases)
     )

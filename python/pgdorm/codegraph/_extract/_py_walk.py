@@ -5,7 +5,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from pgdorm.codegraph._extract._py_calls import extract_function_body_edges
-from pgdorm.codegraph._extract._py_imports import ImportCtx, process_import_stmt
+from pgdorm.codegraph._extract._py_constraints import walk_migration_op_calls
+from pgdorm.codegraph._extract._py_imports import (
+    ImportCtx,
+    child_statement_blocks,
+    collect_fixture_param_edges,
+    collect_type_ref_edges,
+    process_dynamic_import_stmt,
+    process_import_stmt,
+)
 from pgdorm.codegraph._extract._py_orm import (
     PyExtractEnv,
     extract_candidate_columns,
@@ -16,13 +24,11 @@ from pgdorm.codegraph._extract._py_orm import (
 from pgdorm.codegraph._extract._py_semantics import (
     _attr_dotted,
     _resolve_dotted,
-    collect_annotation_names,
     compute_cognitive_complexity,
     count_params,
-    detect_entrypoint,
+    fn_metadata_and_kind,
     format_class_sig,
     format_fn_sig,
-    has_property_decorator,
 )
 from pgdorm.codegraph._extract._types import (
     EdgeKind,
@@ -30,7 +36,6 @@ from pgdorm.codegraph._extract._types import (
     ExtractedSymbol,
     LanguageKind,
     NodeKind,
-    ProvenanceKind,
 )
 
 
@@ -45,6 +50,7 @@ class PyModuleAcc:
     class_schema_override: dict[str, str] = field(default_factory=dict)
     class_is_abstract: set[str] = field(default_factory=set)
     base_schemas: dict[str, str] = field(default_factory=dict)
+    fixtures: dict[str, str] = field(default_factory=dict)
 
 
 def _emit_contains(acc: PyModuleAcc, source_key: str, target_key: str, line: int) -> None:
@@ -66,84 +72,24 @@ def emit_type_refs(
     source_key: str,
     aliases: dict[str, str],
 ) -> None:
-    seen: set[str] = set()
-    for node in ann_nodes:
-        for dotted, lineno in collect_annotation_names(node):
-            head = dotted.split(".", maxsplit=1)[0]
-            if head in aliases:
-                tkey = f"py:{_resolve_dotted(dotted, aliases)}"
-            elif dotted in acc.env.local_symbols:
-                tkey = acc.env.local_symbols[dotted]
-            else:
-                continue
-            if tkey not in seen:
-                seen.add(tkey)
-                acc.edges.append(
-                    ExtractedEdge(
-                        file_path=acc.env.file_path,
-                        source_key=source_key,
-                        target_key=tkey,
-                        kind_id=int(EdgeKind.REFERENCES),
-                        provenance_id=int(ProvenanceKind.TYPE_RESOLVED),
-                        line=lineno,
-                    )
-                )
+    acc.edges.extend(
+        collect_type_ref_edges(
+            ann_nodes,
+            file_path=acc.env.file_path,
+            source_key=source_key,
+            aliases=aliases,
+            local_symbols=acc.env.local_symbols,
+        )
+    )
 
 
-def _fn_metadata_and_kind(
-    fn: ast.FunctionDef | ast.AsyncFunctionDef,
-    aliases: dict[str, str],
-    *,
-    is_method: bool,
-) -> tuple[NodeKind, tuple[tuple[str, str | int | bool], ...]]:
-    ep = detect_entrypoint(fn, aliases)
-    meta: list[tuple[str, str | int | bool]] = []
-    if ep is not None:
-        kind = NodeKind.ENTRYPOINT
-        meta.append(("entrypoint_kind", ep[0]))
-        if ep[1]:
-            meta.append(("route_path", ep[1]))
-    else:
-        kind = NodeKind.METHOD if is_method else NodeKind.FUNCTION
-    if is_method and has_property_decorator(fn):
-        meta.append(("is_property", True))
-    return kind, tuple(meta)
-
-
-def extract_fn_and_nested(
+def _collect_fn_body_imports(
     fn: ast.FunctionDef | ast.AsyncFunctionDef,
     *,
     acc: PyModuleAcc,
-    parent_key: str,
-    prefix_parts: tuple[str, ...],
-    is_method: bool,
-    is_nested: bool,
-    parent_aliases: dict[str, str],
+    sym_key: str,
+    local_aliases: dict[str, str],
 ) -> None:
-    qname, sym_key = qual_key(acc.env.module_name, *prefix_parts, fn.name)
-    kind, meta = _fn_metadata_and_kind(fn, parent_aliases, is_method=is_method)
-    is_exp = (not is_nested) and (not fn.name.startswith("_"))
-    if not is_nested and not is_method and not fn.name.startswith("_"):
-        acc.exported_auto.add(fn.name)
-    acc.symbols.append(
-        ExtractedSymbol(
-            file_path=acc.env.file_path,
-            symbol_key=sym_key,
-            kind_id=int(kind),
-            language_id=int(LanguageKind.PYTHON),
-            name=fn.name,
-            qualified_name=qname,
-            signature=format_fn_sig(fn),
-            start_line=fn.lineno,
-            end_line=fn.end_lineno or fn.lineno,
-            is_exported=is_exp,
-            metadata=meta,
-            cognitive_complexity=compute_cognitive_complexity(fn),
-            param_count=count_params(fn),
-        )
-    )
-    _emit_contains(acc, parent_key, sym_key, fn.lineno)
-    local_aliases = dict(parent_aliases)
     imp_ctx = ImportCtx(
         file_path=acc.env.file_path,
         module_name=acc.env.module_name,
@@ -157,6 +103,53 @@ def extract_fn_and_nested(
     for stmt in fn.body:
         if isinstance(stmt, (ast.Import, ast.ImportFrom)):
             process_import_stmt(stmt, imp_ctx)
+        else:
+            process_dynamic_import_stmt(stmt, imp_ctx)
+
+
+def extract_fn_and_nested(
+    fn: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    acc: PyModuleAcc,
+    parent_key: str,
+    prefix_parts: tuple[str, ...],
+    is_method: bool,
+    is_nested: bool,
+    parent_aliases: dict[str, str],
+) -> None:
+    qname, sym_key = qual_key(acc.env.module_name, *prefix_parts, fn.name)
+    kind_tag, ep_kind, ep_detail, meta = fn_metadata_and_kind(
+        fn, parent_aliases, is_method=is_method
+    )
+    if ep_kind == "fixture":
+        acc.fixtures[ep_detail or fn.name] = sym_key
+    is_exp = (not is_nested) and (not fn.name.startswith("_"))
+    if not is_nested and not is_method and not fn.name.startswith("_"):
+        acc.exported_auto.add(fn.name)
+    acc.symbols.append(
+        ExtractedSymbol(
+            file_path=acc.env.file_path,
+            symbol_key=sym_key,
+            kind_id=int(NodeKind[kind_tag]),
+            language_id=int(LanguageKind.PYTHON),
+            name=fn.name,
+            qualified_name=qname,
+            signature=format_fn_sig(fn),
+            start_line=fn.lineno,
+            end_line=fn.end_lineno or fn.lineno,
+            is_exported=is_exp,
+            metadata=meta,
+            cognitive_complexity=compute_cognitive_complexity(fn),
+            param_count=count_params(fn),
+        )
+    )
+    _emit_contains(acc, parent_key, sym_key, fn.lineno)
+    if ep_kind in ("test", "fixture"):
+        acc.edges.extend(
+            collect_fixture_param_edges(fn, file_path=acc.env.file_path, sym_key=sym_key)
+        )
+    local_aliases = dict(parent_aliases)
+    _collect_fn_body_imports(fn, acc=acc, sym_key=sym_key, local_aliases=local_aliases)
     ann_nodes: list[ast.expr | None] = [
         fn.returns,
         *(a.annotation for a in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)),
@@ -164,9 +157,16 @@ def extract_fn_and_nested(
         fn.args.kwarg.annotation if fn.args.kwarg else None,
     ]
     emit_type_refs(ann_nodes, acc=acc, source_key=sym_key, aliases=local_aliases)
+    enclosing_cls = (
+        qual_key(acc.env.module_name, *prefix_parts)[0] if (is_method and prefix_parts) else ""
+    )
     acc.edges.extend(
         extract_function_body_edges(
-            fn, source_key=sym_key, env=acc.env, local_aliases=local_aliases
+            fn,
+            source_key=sym_key,
+            env=acc.env,
+            local_aliases=local_aliases,
+            enclosing_class=enclosing_cls,
         )
     )
     _extract_nested_defs(
@@ -176,21 +176,6 @@ def extract_fn_and_nested(
         prefix_parts=(*prefix_parts, fn.name),
         local_aliases=local_aliases,
     )
-
-
-def _child_blocks(stmt: ast.stmt) -> list[ast.stmt]:
-    if isinstance(stmt, ast.If):
-        return [*stmt.body, *stmt.orelse]
-    if isinstance(stmt, (ast.Try, ast.TryStar)):
-        return [
-            *stmt.body,
-            *stmt.orelse,
-            *stmt.finalbody,
-            *(s for h in stmt.handlers for s in h.body),
-        ]
-    if isinstance(stmt, ast.Match):
-        return [s for case in stmt.cases for s in case.body]
-    return []
 
 
 def _extract_nested_defs(
@@ -212,7 +197,7 @@ def _extract_nested_defs(
                 is_nested=True,
                 parent_aliases=local_aliases,
             )
-        elif nested := _child_blocks(stmt):
+        elif nested := child_statement_blocks(stmt):
             _extract_nested_defs(
                 nested,
                 acc=acc,
@@ -427,6 +412,13 @@ def emit_module_var(
         acc.exported_auto.add(name)
     _emit_var_symbol(name, stmt, qname=qname, sym_key=sk, parent_key=acc.file_key, acc=acc)
     extract_registry_assign(name, value, env=acc.env, edges=acc.edges)
+    walk_migration_op_calls(
+        value,
+        file_path=acc.env.file_path,
+        source_key=sk,
+        str_consts=acc.env.str_consts,
+        edges=acc.edges,
+    )
 
 
 __all__ = [
@@ -438,5 +430,6 @@ __all__ = [
     "extract_fn_and_nested",
     "format_class_sig",
     "format_fn_sig",
+    "process_dynamic_import_stmt",
     "process_import_stmt",
 ]

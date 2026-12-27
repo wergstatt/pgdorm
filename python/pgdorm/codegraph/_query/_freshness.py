@@ -9,7 +9,7 @@ from pgdorm.codegraph._extract import (
     extract_changed_files,
     scan_changed_files,
 )
-from pgdorm.codegraph._query._types import FreshnessResult, WorkspaceScope
+from pgdorm.codegraph._query._models import FreshnessResult, WorkspaceScope
 from pgdorm.codegraph._schema import CodeRepo
 from pgdorm.codegraph._sync import (
     DeltaBatch,

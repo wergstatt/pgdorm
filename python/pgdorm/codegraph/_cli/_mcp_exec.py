@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pgdorm.codegraph._cli._diff_parse import collect_diff_spans
+from pgdorm.codegraph._cli._diff_parse import collect_diff_result
 from pgdorm.codegraph._cli._format import (
     format_node_detail,
     format_symbol_list,
@@ -258,6 +258,10 @@ async def _tool_affected(ctx: _ToolCtx) -> str:
     files_arg = opt_str_list_arg(ctx.args, "files")
     use_diff = opt_bool_arg(ctx.args, "diff", files_arg is None)
     rev = opt_str_arg(ctx.args, "rev")
+    from_rev = opt_str_arg(ctx.args, "from_rev")
+    to_rev = opt_str_arg(ctx.args, "to_rev")
+    stack = opt_bool_arg(ctx.args, "stack", False)
+    diff_range = ""
     if files_arg is not None:
         specs: list[str] = files_arg
     elif use_diff:
@@ -265,7 +269,11 @@ async def _tool_affected(ctx: _ToolCtx) -> str:
             raise ValueError(
                 "Cannot compute VCS diff without a repository root; pass `project_path` or `files`."
             )
-        specs = list(collect_diff_spans(ctx.root, rev=rev))
+        diff_res = collect_diff_result(
+            ctx.root, rev=rev, from_rev=from_rev, to_rev=to_rev, stack=stack
+        )
+        specs = list(diff_res.spans)
+        diff_range = diff_res.diff_range
     else:
         specs = []
     res = await find_affected(
@@ -274,6 +282,7 @@ async def _tool_affected(ctx: _ToolCtx) -> str:
         repo_key=ctx.scope.repo_key,
         workspace=ctx.scope.workspace,
         max_depth=opt_int_arg(ctx.args, "max_depth", 4),
+        diff_range=diff_range,
     )
     return format_affected(res)
 

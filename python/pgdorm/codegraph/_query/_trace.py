@@ -2,13 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 
-from pgdorm.codegraph._query._overlay import (
-    load_effective_edges,
-    load_effective_nodes,
-    lookup_symbol_candidates,
-    resolve_workspace,
-)
-from pgdorm.codegraph._query._types import (
+from pgdorm.codegraph._query._models import (
     SymbolMatch,
     TraceOptions,
     TraceResult,
@@ -16,6 +10,12 @@ from pgdorm.codegraph._query._types import (
     WorkspaceScope,
     edge_kind_name,
     is_test_path,
+)
+from pgdorm.codegraph._query._overlay import (
+    load_effective_edges,
+    load_effective_nodes,
+    lookup_symbol_candidates,
+    resolve_workspace,
 )
 from pgdorm.runtime import Pool
 
@@ -123,10 +123,10 @@ def _build_trace_adj(
     for _, src, tgt, ek, line, _, _ in edges:
         if ek in _SKIP_TRACE_EDGES or not (_allowed(src) and _allowed(tgt)):
             continue
-        if direction in ("forward", "both") or ek == "FFI_BINDS":
+        if direction in ("forward", "both"):
             fwd.setdefault(src, []).append((tgt, ek, line))
             rev.setdefault(tgt, []).append((src, ek, line))
-        if direction in ("reverse", "both") or ek == "FFI_BINDS":
+        if direction in ("reverse", "both"):
             fwd.setdefault(tgt, []).append((src, ek, line))
             rev.setdefault(src, []).append((tgt, ek, line))
     return fwd, rev

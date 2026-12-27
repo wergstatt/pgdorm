@@ -16,12 +16,51 @@ from pgdorm.codegraph._extract._py_dml import (
     resolve_table_expr,
 )
 from pgdorm.codegraph._extract._py_orm import PyExtractEnv
-from pgdorm.codegraph._extract._py_semantics import _attr_dotted, _resolve_dotted
-from pgdorm.codegraph._extract._types import EdgeKind, ExtractedEdge
+from pgdorm.codegraph._extract._py_semantics import _attr_dotted, _resolve_dotted, unwrap_type_expr
+from pgdorm.codegraph._extract._types import EdgeKind, ExtractedEdge, ProvenanceKind
 
 _WRAPPER_TYPES: frozenset[str] = frozenset(
     {"Create", "Patch", "list", "Sequence", "Iterable", "tuple"}
 )
+_BUILTIN_TYPES: frozenset[str] = frozenset(
+    {
+        "int",
+        "str",
+        "float",
+        "bool",
+        "bytes",
+        "list",
+        "dict",
+        "set",
+        "frozenset",
+        "tuple",
+        "object",
+        "None",
+        "Any",
+        "Self",
+        "Sequence",
+        "Mapping",
+        "Iterable",
+        "Iterator",
+        "Callable",
+        "Path",
+    }
+)
+_FLUENT_BUILDERS: dict[str, str] = {
+    "select": "pgdorm.query.Select",
+    "select_expr": "pgdorm.query.Select",
+    "insert": "pgdorm.query.Insert",
+    "insert_many": "pgdorm.query.Insert",
+    "update": "pgdorm.query.Update",
+    "delete": "pgdorm.query.Delete",
+    "merge": "pgdorm.query.Merge",
+}
+_CTX_VAR_TYPES: dict[str, str] = {
+    "transaction": "pgdorm.runtime.Transaction",
+    "savepoint": "pgdorm.runtime.Transaction",
+    "pipeline": "pgdorm.runtime.Pipeline",
+    "connect": "pgdorm.runtime.Pool",
+}
 
 
 def _table_from_annotation(ann: ast.expr, st: BodyState) -> str | None:
@@ -31,6 +70,57 @@ def _table_from_annotation(ann: ast.expr, st: BodyState) -> str | None:
         base_d = _attr_dotted(ann.value)
         if base_d and base_d.rsplit(".", maxsplit=1)[-1] in _WRAPPER_TYPES:
             return _table_from_annotation(ann.slice, st)
+    return None
+
+
+def _type_from_annotation(ann: ast.expr, st: BodyState) -> str | None:
+    dotted = _attr_dotted(unwrap_type_expr(ann))
+    if dotted is None:
+        return None
+    head = dotted.split(".", maxsplit=1)[0]
+    if head in _BUILTIN_TYPES:
+        return None
+    if head in st.aliases:
+        return _resolve_dotted(dotted, st.aliases)
+    if dotted in st.env.local_symbols:
+        return st.env.local_symbols[dotted].removeprefix("py:")
+    return None
+
+
+def _infer_dotted_call_type(func: ast.expr, dotted: str, st: BodyState) -> str | None:
+    last = dotted.rsplit(".", maxsplit=1)[-1]
+    if last in _FLUENT_BUILDERS:
+        resolved = _resolve_dotted(dotted, st.aliases)
+        if resolved == last or resolved.startswith("pgdorm."):
+            return _FLUENT_BUILDERS[last]
+    if isinstance(func, ast.Name):
+        if func.id in st.env.local_classes or (func.id in st.aliases and func.id[0].isupper()):
+            return resolve_name_key(func.id, st).removeprefix("py:")
+    elif (
+        isinstance(func, ast.Attribute)
+        and last
+        and last[0].isupper()
+        and dotted.split(".", maxsplit=1)[0] in st.aliases
+    ):
+        return _resolve_dotted(dotted, st.aliases)
+    return None
+
+
+def _infer_expr_type(expr: ast.expr | None, st: BodyState) -> str | None:
+    if expr is None:
+        return None
+    if isinstance(expr, ast.Name):
+        return st.var_types.get(expr.id)
+    if not isinstance(expr, ast.Call):
+        return None
+    if (dotted := _attr_dotted(expr.func)) is not None and (
+        direct := _infer_dotted_call_type(expr.func, dotted, st)
+    ) is not None:
+        return direct
+    if isinstance(expr.func, ast.Attribute):
+        recv_type = _infer_expr_type(expr.func.value, st)
+        if recv_type in _FLUENT_BUILDERS.values():
+            return recv_type
     return None
 
 
@@ -51,6 +141,8 @@ def _seed_param_bindings(fn: ast.FunctionDef | ast.AsyncFunctionDef, st: BodySta
             emit_context(st, "pipeline", fn.lineno)
         if (tbl_key := _table_from_annotation(ann, st)) is not None:
             st.var_tables[arg.arg] = tbl_key
+        if (vtype := _type_from_annotation(ann, st)) is not None:
+            st.var_types[arg.arg] = vtype
     return replace(st, in_tx_param=in_tx, in_pipe_param=in_pipe)
 
 
@@ -91,20 +183,21 @@ def _pre_scan_node(node: ast.AST, st: BodyState) -> None:
         _pre_scan_node(child, st)
 
 
-def _detect_with_context(item: ast.withitem) -> str | None:
+def _detect_with_context(item: ast.withitem) -> tuple[str | None, str | None]:
     if not isinstance(item.context_expr, ast.Call):
-        return None
+        return None, None
     d = _attr_dotted(item.context_expr.func)
     if d is None:
-        return None
+        return None, None
     last = d.rsplit(".", maxsplit=1)[-1]
+    ctx: str | None = None
     if last in ("transaction", "savepoint"):
-        return "transaction"
-    if last == "pipeline":
-        return "pipeline"
-    if last == "with_rls":
-        return "rls"
-    return None
+        ctx = "transaction"
+    elif last == "pipeline":
+        ctx = "pipeline"
+    elif last == "with_rls":
+        ctx = "rls"
+    return ctx, _CTX_VAR_TYPES.get(last)
 
 
 def _emit_name_call_edge(call: ast.Call, fname: str, st: BodyState) -> None:
@@ -125,10 +218,22 @@ def _emit_name_call_edge(call: ast.Call, fname: str, st: BodyState) -> None:
                 record_col_write(st, tkey, kw.arg, call.lineno)
 
 
-def _emit_direct_call_edge(call: ast.Call, dotted: str | None, st: BodyState) -> None:
-    if isinstance(call.func, ast.Name):
-        _emit_name_call_edge(call, call.func.id, st)
-    elif isinstance(call.func, ast.Attribute) and dotted is not None:
+def _emit_attr_call_edge(
+    call: ast.Call, func: ast.Attribute, dotted: str | None, st: BodyState
+) -> None:
+    if isinstance(func.value, ast.Name) and func.value.id in ("self", "cls") and st.enclosing_class:
+        st.edges.append(
+            ExtractedEdge(
+                file_path=st.env.file_path,
+                source_key=st.source_key,
+                target_key=f"py:{st.enclosing_class}.{func.attr}",
+                kind_id=int(EdgeKind.CALLS),
+                provenance_id=int(ProvenanceKind.AST),
+                line=call.lineno,
+            )
+        )
+        return
+    if dotted is not None:
         head = dotted.split(".", maxsplit=1)[0]
         if head in st.aliases or head in st.env.local_symbols:
             st.edges.append(
@@ -140,18 +245,45 @@ def _emit_direct_call_edge(call: ast.Call, dotted: str | None, st: BodyState) ->
                     line=call.lineno,
                 )
             )
+            return
+    if (recv_type := _infer_expr_type(func.value, st)) is not None:
+        st.edges.append(
+            ExtractedEdge(
+                file_path=st.env.file_path,
+                source_key=st.source_key,
+                target_key=f"py:{recv_type}.{func.attr}",
+                kind_id=int(EdgeKind.CALLS),
+                provenance_id=int(ProvenanceKind.TYPE_RESOLVED),
+                line=call.lineno,
+            )
+        )
+        return
+    if not func.attr.startswith("__"):
+        st.edges.append(
+            ExtractedEdge(
+                file_path=st.env.file_path,
+                source_key=st.source_key,
+                target_key=f"py_method:{func.attr}",
+                kind_id=int(EdgeKind.CALLS),
+                provenance_id=int(ProvenanceKind.HEURISTIC),
+                line=call.lineno,
+                confidence=60,
+            )
+        )
 
 
 def _handle_call(call: ast.Call, st: BodyState) -> None:
-    dotted = _attr_dotted(call.func)
-    if dotted is not None:
-        last = dotted.rsplit(".", maxsplit=1)[-1]
+    if isinstance(call.func, ast.Name):
+        last = call.func.id
+        emit_hatch_if_any(call, last, st)
+        _emit_name_call_edge(call, call.func.id, st)
     elif isinstance(call.func, ast.Attribute):
+        dotted = _attr_dotted(call.func)
         last = call.func.attr
+        emit_hatch_if_any(call, last, st)
+        _emit_attr_call_edge(call, call.func, dotted, st)
     else:
         return
-    emit_hatch_if_any(call, last, st)
-    _emit_direct_call_edge(call, dotted, st)
     handle_orm_call(call, last, st)
 
 
@@ -202,7 +334,9 @@ def _walk_with_stmt(stmt: ast.With | ast.AsyncWith, st: BodyState) -> None:
     pushed = 0
     for item in stmt.items:
         _walk_expr(item.context_expr, st)
-        ctx = _detect_with_context(item)
+        ctx, var_type = _detect_with_context(item)
+        if var_type is not None and isinstance(item.optional_vars, ast.Name):
+            st.var_types[item.optional_vars.id] = var_type
         if ctx is not None:
             emit_context(st, ctx, stmt.lineno)
             st.ctx_stack.append(ctx)
@@ -212,22 +346,30 @@ def _walk_with_stmt(stmt: ast.With | ast.AsyncWith, st: BodyState) -> None:
         st.ctx_stack.pop()
 
 
+def _bind_ann_assign(stmt: ast.AnnAssign, st: BodyState) -> None:
+    if not isinstance(stmt.target, ast.Name):
+        return
+    tname = stmt.target.id
+    tkey = _table_from_annotation(stmt.annotation, st) or (
+        resolve_table_expr(stmt.value, st)[0] if stmt.value is not None else None
+    )
+    if tkey is not None:
+        st.var_tables[tname] = tkey
+    if vtype := _type_from_annotation(stmt.annotation, st) or _infer_expr_type(stmt.value, st):
+        st.var_types[tname] = vtype
+
+
 def _walk_assign_stmt(stmt: ast.Assign | ast.AnnAssign, st: BodyState) -> None:
     if isinstance(stmt, ast.AnnAssign):
-        if isinstance(stmt.target, ast.Name):
-            tkey = _table_from_annotation(stmt.annotation, st)
-            if tkey is None and stmt.value is not None:
-                tkey = resolve_table_expr(stmt.value, st)[0]
-            if tkey is not None:
-                st.var_tables[stmt.target.id] = tkey
+        _bind_ann_assign(stmt, st)
         _walk_expr(stmt.value, st)
         return
-    if (
-        len(stmt.targets) == 1
-        and isinstance(stmt.targets[0], ast.Name)
-        and (tkey := resolve_table_expr(stmt.value, st)[0]) is not None
-    ):
-        st.var_tables[stmt.targets[0].id] = tkey
+    if len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+        tname = stmt.targets[0].id
+        if (tkey := resolve_table_expr(stmt.value, st)[0]) is not None:
+            st.var_tables[tname] = tkey
+        if (vtype := _infer_expr_type(stmt.value, st)) is not None:
+            st.var_types[tname] = vtype
     _walk_expr(stmt.value, st)
 
 
@@ -285,12 +427,14 @@ def extract_function_body_edges(
     source_key: str,
     env: PyExtractEnv,
     local_aliases: Mapping[str, str],
+    enclosing_class: str = "",
 ) -> list[ExtractedEdge]:
     st = BodyState(
         source_key=source_key,
         is_async=isinstance(fn, ast.AsyncFunctionDef),
         env=env,
         aliases=dict(local_aliases),
+        enclosing_class=enclosing_class,
     )
     st = _seed_param_bindings(fn, st)
     for stmt in fn.body:

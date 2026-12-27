@@ -2,8 +2,8 @@
 
 from collections.abc import Sequence
 
+from pgdorm.codegraph._query._models import SymbolMatch
 from pgdorm.codegraph._query._overlay import ResolvedWorkspace, effective_ws_ids, is_masked_base_row
-from pgdorm.codegraph._query._types import SymbolMatch
 from pgdorm.codegraph._schema import GraphFile
 from pgdorm.query import select
 from pgdorm.runtime import Pool

@@ -52,7 +52,7 @@ MCP_TOOLS: tuple[dict[str, object], ...] = (
     ),
     _tool(
         "pgdorm_cg_search",
-        "Search symbols across Python, Rust, and Markdown docs.",
+        "Search symbols across Python and Markdown docs.",
         {"query": {"type": "string"}, "limit": {"type": "integer"}, "offset": {"type": "integer"}},
         ["query"],
     ),
@@ -81,7 +81,7 @@ MCP_TOOLS: tuple[dict[str, object], ...] = (
     ),
     _tool(
         "pgdorm_cg_impact",
-        "Compute reverse blast radius (crates, FFI hops, tests, docs, Python files).",
+        "Compute reverse blast radius (tests, docs, Python files).",
         {"symbol": {"type": "string"}, "max_depth": {"type": "integer"}},
         ["symbol"],
     ),
@@ -92,12 +92,15 @@ MCP_TOOLS: tuple[dict[str, object], ...] = (
             "files": {"type": "array", "items": {"type": "string"}},
             "diff": {"type": "boolean"},
             "rev": {"type": "string"},
+            "from_rev": {"type": "string"},
+            "to_rev": {"type": "string"},
+            "stack": {"type": "boolean"},
             "max_depth": {"type": "integer"},
         },
     ),
     _tool(
         "pgdorm_cg_trace",
-        "Find shortest call/FFI/table path between two symbols.",
+        "Find shortest call/ORM/table path between two symbols.",
         {
             "source": {"type": "string"},
             "target": {"type": "string"},

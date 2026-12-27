@@ -2,6 +2,7 @@
 
 import ast
 import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from pgdorm.codegraph._extract._types import (
@@ -217,3 +218,82 @@ def extract_markdown_file(file_path: str, source: str, *, mtime_ns: int = 0) -> 
         symbols=_build_md_symbols(file_path, file_sym, st),
         edges=tuple(st.edges),
     )
+
+
+def record_api_short_name(
+    shorts: dict[str, str | None],
+    qualified_name: str,
+    name: str,
+    symbol_key: str,
+    is_exported: bool,
+) -> None:
+    if not is_exported or name.startswith("_") or not qualified_name.startswith("pgdorm."):
+        return
+    if any(seg.startswith("_") for seg in qualified_name.split(".")[1:-1]):
+        return
+    if name not in shorts:
+        shorts[name] = symbol_key
+    elif shorts[name] != symbol_key:
+        shorts[name] = None
+
+
+def _resolve_anchor_in_file(
+    fp: str,
+    anchor: str,
+    *,
+    doc_anchors: Mapping[tuple[str, str], str],
+    file_symbol_names: Mapping[tuple[str, str], str],
+    file_symbols: Mapping[str, str],
+) -> str:
+    if anchor:
+        if (fp, anchor) in doc_anchors:
+            return doc_anchors[(fp, anchor)]
+        if (fp, anchor) in file_symbol_names:
+            return file_symbol_names[(fp, anchor)]
+    return file_symbols[fp]
+
+
+def resolve_doc_ref_target(
+    raw_target: str,
+    *,
+    file_symbols: Mapping[str, str],
+    doc_anchors: Mapping[tuple[str, str], str],
+    file_symbol_names: Mapping[tuple[str, str], str],
+    api_short_names: Mapping[str, str | None],
+    py_sym_keys: set[str],
+    resolve_facade: Callable[[str], str],
+) -> str | None:
+    result: str | None = raw_target
+    if raw_target.startswith("doc_code:"):
+        mod_part, _, anchor = raw_target[len("doc_code:") :].partition("#")
+        result = None
+        for fp in (f"examples/{mod_part}.py", f"{mod_part}.py"):
+            if fp in file_symbols:
+                result = _resolve_anchor_in_file(
+                    fp,
+                    anchor,
+                    doc_anchors=doc_anchors,
+                    file_symbol_names=file_symbol_names,
+                    file_symbols=file_symbols,
+                )
+                break
+    elif raw_target.startswith("doc_test:"):
+        fp, _, anchor = raw_target[len("doc_test:") :].partition("#")
+        result = (
+            _resolve_anchor_in_file(
+                fp,
+                anchor,
+                doc_anchors=doc_anchors,
+                file_symbol_names=file_symbol_names,
+                file_symbols=file_symbols,
+            )
+            if fp in file_symbols
+            else None
+        )
+    elif raw_target.startswith("doc_ref:"):
+        name = raw_target[len("doc_ref:") :]
+        resolved = resolve_facade(f"pgdorm.{name}")
+        result = resolved if resolved in py_sym_keys else api_short_names.get(name)
+    elif raw_target.startswith("doc_bare:"):
+        result = api_short_names.get(raw_target[len("doc_bare:") :])
+    return result

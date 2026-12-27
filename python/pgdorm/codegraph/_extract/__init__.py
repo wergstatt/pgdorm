@@ -1,4 +1,4 @@
-"""Pure-stdlib multi-language CodeGraph extractor facade."""
+"""Pure-stdlib Python & Markdown CodeGraph extractor facade."""
 
 from pgdorm.codegraph._extract._discover import discover_source_files, discover_source_stats
 from pgdorm.codegraph._extract._linker import (
@@ -9,7 +9,6 @@ from pgdorm.codegraph._extract._linker import (
 )
 from pgdorm.codegraph._extract._md_extract import extract_markdown_file
 from pgdorm.codegraph._extract._py_extract import extract_python_file
-from pgdorm.codegraph._extract._rs_extract import extract_rust_file
 from pgdorm.codegraph._extract._types import (
     EdgeKind,
     ExistingFileMeta,
@@ -45,6 +44,5 @@ __all__ = [
     "extract_markdown_file",
     "extract_python_file",
     "extract_repository",
-    "extract_rust_file",
     "scan_changed_files",
 ]

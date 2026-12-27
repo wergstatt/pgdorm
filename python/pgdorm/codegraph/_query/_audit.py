@@ -9,12 +9,7 @@ from pgdorm.codegraph._query._audit_checks import (
     find_live_models_in_migrations,
     find_untransacted_writes,
 )
-from pgdorm.codegraph._query._overlay import (
-    load_effective_edges,
-    load_effective_nodes,
-    resolve_workspace,
-)
-from pgdorm.codegraph._query._types import (
+from pgdorm.codegraph._query._models import (
     AuditReport,
     EscapeHatchFinding,
     EscapeHatchRef,
@@ -22,6 +17,11 @@ from pgdorm.codegraph._query._types import (
     SchemaInspectResult,
     SymbolMatch,
     TableSchemaInfo,
+)
+from pgdorm.codegraph._query._overlay import (
+    load_effective_edges,
+    load_effective_nodes,
+    resolve_workspace,
 )
 from pgdorm.codegraph._schema import BASE_WORKSPACE
 from pgdorm.runtime import Pool

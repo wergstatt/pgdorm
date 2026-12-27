@@ -2,7 +2,7 @@
 
 import ast
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pgdorm.codegraph._extract._py_constraints import emit_registry_edges, extract_constraints
 from pgdorm.codegraph._extract._py_semantics import _attr_dotted, _resolve_dotted
@@ -50,6 +50,7 @@ class PyExtractEnv:
     str_consts: Mapping[str, str]
     table_bases: set[str]
     base_schemas: Mapping[str, str]
+    table_aliases: Mapping[str, str] = field(default_factory=dict)
 
 
 def qual_key(module_name: str, *parts: str) -> tuple[str, str]:

@@ -22,14 +22,18 @@ pytestmark = pytest.mark.integration
 
 def _write_rich_dorm_repo(root: Path) -> None:
     (root / "pyproject.toml").write_text(
-        '[tool.maturin]\npython-source = "python"\n', encoding="utf-8"
+        '[tool.hatch.build.targets.wheel]\npackages = ["python/dorm"]\n', encoding="utf-8"
     )
     app = root / "python" / "dorm"
-    app.mkdir(parents=True)
+    migs = app / "migrations"
+    migs.mkdir(parents=True)
     (app / "__init__.py").write_text("from .models import Guest, Room, Stay\n", encoding="utf-8")
     (app / "models.py").write_text(
         "import pgdorm as pgd\n"
         "from pgdorm.enums import OnDelete\n\n"
+        'class RoomKind(pgd.TypeTable, schema="dorm"):\n'
+        "    STANDARD = 1\n"
+        "    SUITE = 2\n\n"
         'class Room(pgd.Table, schema="dorm", read_only=True):\n'
         "    room_id: pgd.Col[int] = pgd.pk()\n"
         "    room_code: pgd.Col[str] = pgd.col(unique=True, immutable=True)\n"
@@ -45,12 +49,13 @@ def _write_rich_dorm_repo(root: Path) -> None:
         "    @classmethod\n"
         "    def __constraints__(cls):\n"
         "        return (pgd.Unique(cls.guest_id, cls.room_id, name='uq_stay_pair'),)\n\n"
-        "DORM_REG = pgd.Registry(Room, Guest, Stay)\n",
+        "DORM_REG = pgd.Registry(RoomKind, Room, Guest, Stay)\n",
         encoding="utf-8",
     )
     (app / "service.py").write_text(
         "import pgdorm as pgd\n"
-        "from dorm.models import Guest, Room, Stay\n\n"
+        "from dorm.models import Guest, Room, Stay\n"
+        "from dorm.helper import ping_helper\n\n"
         '@app.get("/guests")\n'
         "async def list_guests(pool):\n"
         "    q = (\n"
@@ -59,6 +64,7 @@ def _write_rich_dorm_repo(root: Path) -> None:
         "        .columns(Guest.full_name, Stay.room_id)\n"
         "        .allow_seq_scan(reason='small roster')\n"
         "    )\n"
+        "    ping_helper()\n"
         "    return await pool.all(q)\n\n"
         "async def book_stay_tx(pool):\n"
         "    async with pool.transaction() as tx:\n"
@@ -69,6 +75,35 @@ def _write_rich_dorm_repo(root: Path) -> None:
         "        await pool.execute(pgd.insert(Guest(full_name='Dumbo')))\n"
         "        await pool.execute(pgd.insert(Guest(full_name='Babar')))\n\n"
         "TOP_QUERY = pgd.select(Guest)\n",
+        encoding="utf-8",
+    )
+    (app / "helper.py").write_text(
+        "from dorm.service import list_guests\n\ndef ping_helper():\n    return list_guests\n",
+        encoding="utf-8",
+    )
+    alpha = app / "alpha"
+    beta = app / "beta"
+    alpha.mkdir()
+    beta.mkdir()
+    (alpha / "a.py").write_text(
+        "from dorm.beta.b import run_b\n\n"
+        "def run_a(x):\n"
+        "    if x:\n"
+        "        return run_b(x)\n"
+        "    return 0\n",
+        encoding="utf-8",
+    )
+    (beta / "b.py").write_text(
+        "from dorm.alpha.a import run_a\n\ndef run_b(x):\n    return run_a(x)\n",
+        encoding="utf-8",
+    )
+    (migs / "m0001_init.py").write_text(
+        "import pgdorm.migrate as pgdm\n\n"
+        "def up():\n"
+        "    return [\n"
+        "        pgdm.CreateTable(schema='dorm', table='guest'),\n"
+        "        pgdm.AddColumn(schema='dorm', table='stay', column='room_id'),\n"
+        "    ]\n",
         encoding="utf-8",
     )
     tests_dir = root / "tests" / "unit"
@@ -96,8 +131,8 @@ def _sample_cov_payload(root: Path) -> dict[str, object]:
                 "covered_count": 1,
                 "executions": 4,
                 "callsites": [
-                    {"file": svc, "line": 6, "function": "list_guests"},
-                    {"file": svc, "line": 6, "function": "list_guests"},
+                    {"file": svc, "line": 7, "function": "list_guests"},
+                    {"file": svc, "line": 7, "function": "list_guests"},
                     {"file": svc, "line": 999, "function": "missing_span"},
                 ],
             },
@@ -108,7 +143,7 @@ def _sample_cov_payload(root: Path) -> dict[str, object]:
                 "total_count": 1,
                 "covered_count": 1,
                 "executions": 2,
-                "callsites": [{"file": svc, "line": 16, "function": "book_stay_tx"}],
+                "callsites": [{"file": svc, "line": 18, "function": "book_stay_tx"}],
             },
             "ignored-non-mapping",
             {"shape_hash": ""},
@@ -141,16 +176,28 @@ async def test_hybrid_fts_telemetry_schema_audit_and_viz_live(
     un_aud = await cg.audit_codegraph(pool, repo_key="dorm")
     assert un_aud.indexed is False
     un_viz = await cg.render_codegraph_viz(
-        pool, scope=dorm_scope, options=cg.VizOptions(mode="fullstack")
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="dataflow")
     )
-    assert 'digraph "fullstack:dorm"' in un_viz
+    assert 'digraph "dataflow:dorm"' in un_viz
+    un_sch_viz = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="schema")
+    )
+    assert 'digraph "schema:dorm"' in un_sch_viz
+    un_layers = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="layers")
+    )
+    assert 'digraph "layers:dorm"' in un_layers
+    un_imp = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="impact", target="Missing")
+    )
+    assert 'digraph "impact:Missing"' in un_imp
     assert (
         await cg.ingest_sql_coverage(pool, {"queries": []}, repo_key="dorm")
     ).sql_shapes_upserted == 0
     assert await cg.ingest_churn_hotspots(pool, {"a.py": 2}, repo_key="dorm") == 0
 
     stats = await cg.sync_workspace(pool, repo, repo_key="dorm", workspace="main")
-    assert stats.files_upserted == 4
+    assert stats.files_upserted == 8
 
     # Exercise ALL OR-branches of hybrid FTS search for 100% SQL AST branch coverage:
     # 1. FTS ts_match hit ("list_guests")
@@ -162,11 +209,11 @@ async def test_hybrid_fts_telemetry_schema_audit_and_viz_live(
     # 3. Substring in qualified_name NOT in name or FTS ("dorm.models.Gu")
     m_qname, _ = await cg.search_symbols(pool, "dorm.models.Gu", repo_key="dorm")
     assert any(m.qualified_name == "dorm.models.Guest" for m in m_qname)
-    # 4. Substring in file_path NOT in name/qname/FTS ("models.py")
-    m_fp, _ = await cg.search_symbols(pool, "models.py", repo_key="dorm")
-    assert any(m.file_path.endswith("models.py") for m in m_fp)
+    # 4. Substring in file_path NOT in name/qname/FTS ("thon/")
+    m_fp, _ = await cg.search_symbols(pool, "thon/", repo_key="dorm")
+    assert any(m.file_path.startswith("python/dorm") for m in m_fp)
     # 5. Complete miss (all OR arms FALSE)
-    m_none, total_none = await cg.search_symbols(pool, "zzzz_no_such_symbol_zzzz", repo_key="dorm")
+    m_none, total_none = await cg.search_symbols(pool, "zzzz_qzxv_zzzz", repo_key="dorm")
     assert m_none == []
     assert total_none == 0
 
@@ -210,7 +257,7 @@ async def test_hybrid_fts_telemetry_schema_audit_and_viz_live(
     # Schema inspector: all tables + filtered table.
     schema_all = await cg.inspect_schema(pool, repo_key="dorm")
     assert schema_all.indexed is True
-    assert {t.table.name for t in schema_all.tables} == {"Room", "Guest", "Stay"}
+    assert {t.table.name for t in schema_all.tables} == {"RoomKind", "Room", "Guest", "Stay"}
     stay_info = next(t for t in schema_all.tables if t.table.name == "Stay")
     assert {c.name for c in stay_info.columns} == {"stay_id", "guest_id", "room_id"}
     assert len(stay_info.constraints) == 1
@@ -223,27 +270,55 @@ async def test_hybrid_fts_telemetry_schema_audit_and_viz_live(
     assert [t.table.name for t in guest_only.tables] == ["Guest"]
     assert len(guest_only.tables[0].incoming_fks) == 1
 
-    # Architectural audit catches all 5 categories.
+    # Architectural audit catches all categories without false-flagging MigrationOp string lineage.
     audit = await cg.audit_codegraph(pool, repo_key="dorm")
     assert audit.indexed is True
     assert any(w.source.name == "quick_insert_guest" for w in audit.untransacted_writes)
     assert not any(w.source.name == "book_stay_tx" for w in audit.untransacted_writes)
+    assert not any(w.source.name == "up" for w in audit.untransacted_writes)
+    assert audit.live_models_in_migrations == ()
     assert any(h.reason == "small roster" for h in audit.escape_hatches)
     assert any(h.reason == "sharded rooms" for h in audit.escape_hatches)
     assert any(c.name == "unused_note" for c in audit.unreferenced_columns)
     assert len(audit.uncovered_sql_shapes) == 1
     assert len(audit.top_hotspots) >= 1
 
-    # Graphviz export: all 4 modes + validation errors + hermetic SVG shim.
-    dot_full = await cg.render_codegraph_viz(
-        pool, scope=dorm_scope, options=cg.VizOptions(mode="fullstack")
+    # Graphviz export: all Python+PG modes + validation errors + hermetic SVG shim.
+    dot_df = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="dataflow")
     )
-    assert "digraph" in dot_full
-    assert "list_guests" in dot_full
+    assert 'digraph "dataflow:dorm"' in dot_df
+    assert "list_guests" in dot_df
+
+    dot_calls = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="calls")
+    )
+    assert 'digraph "calls:dorm"' in dot_calls
+
+    dot_calls_target = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="calls", target="list_guests")
+    )
+    assert 'digraph "calls:list_guests"' in dot_calls_target
+
+    dot_layers = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="layers")
+    )
+    assert 'digraph "layers:dorm"' in dot_layers
+    assert "dorm.alpha" in dot_layers
+    assert "(CYCLE)" in dot_layers
+
+    dot_pkg = await cg.render_codegraph_viz(
+        pool, scope=dorm_scope, options=cg.VizOptions(mode="package")
+    )
+    assert 'digraph "package:dorm"' in dot_pkg
+
     dot_sch = await cg.render_codegraph_viz(
         pool, scope=dorm_scope, options=cg.VizOptions(mode="schema")
     )
     assert "FK:guest_id" in dot_sch
+    assert "[TypeTable]" in dot_sch
+    assert "migrations:" in dot_sch
+
     dot_imp = await cg.render_codegraph_viz(
         pool, scope=dorm_scope, options=cg.VizOptions(mode="impact", target="Guest")
     )
@@ -339,6 +414,7 @@ async def test_cli_and_mcp_schema_audit_viz_and_telemetry_live(
 ) -> None:
     pool = pg_db
     dsn = pool.dsn
+    assert dsn is not None
     repo = tmp_path / "cli_dorm"
     repo.mkdir()
     _write_rich_dorm_repo(repo)
@@ -441,7 +517,7 @@ async def test_cli_and_mcp_schema_audit_viz_and_telemetry_live(
 
 def _write_fastapi_guardrail_repo(root: Path) -> None:
     (root / "pyproject.toml").write_text(
-        '[tool.maturin]\npython-source = "python"\n', encoding="utf-8"
+        '[tool.hatch.build.targets.wheel]\npackages = ["python/vault"]\n', encoding="utf-8"
     )
     app = root / "python" / "vault"
     migs = app / "migrations"

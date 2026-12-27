@@ -1,4 +1,4 @@
-"""CodeGraph PostgreSQL schema (`cg`), type tables, and typed metadata facade."""
+"""CodeGraph PostgreSQL schema (`_pgdc`), type tables, and typed metadata facade."""
 
 from pgdorm.codegraph._schema._meta import (
     BASE_WORKSPACE,

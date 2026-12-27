@@ -46,27 +46,18 @@ def _append_capped_docs(
         lines.append(f"... (+{extra} more)")
 
 
-def _append_ffi_section(lines: list[str], ffi_hops: Sequence[SymbolMatch]) -> None:
-    if not ffi_hops:
-        return
-    lines.append(f"\n## FFI Hops ({len(ffi_hops)})")
-    for h in ffi_hops[:20]:
-        lines.append(f"- {h.qualified_name} (`{h.file_path}:{h.start_line}`)")
-
-
 def _summary_line(
     *,
-    crates: int,
-    ffi: int,
     unit: int,
     integration: int,
+    docs_tests: int,
     docs: int,
     py: int,
     hub_damped: Sequence[str] = (),
 ) -> str:
     base = (
-        f"summary: crates={crates} ffi={ffi} unit={unit} "
-        f"integration={integration} docs={docs} py={py}"
+        f"summary: unit={unit} integration={integration} "
+        f"docs_tests={docs_tests} docs={docs} py={py}"
     )
     if hub_damped:
         return f"{base} hub_damped={','.join(hub_damped)}"
@@ -90,19 +81,17 @@ def format_impact(
     lines: list[str] = [
         f"# Impact of {symbol} (max_depth={res.max_depth})",
         _summary_line(
-            crates=len(res.rust_crates),
-            ffi=len(res.ffi_hops),
             unit=len(res.unit_tests),
             integration=len(res.integration_tests),
+            docs_tests=len(res.docs_tests),
             docs=len(res.affected_docs),
             py=len(res.python_files),
             hub_damped=res.hub_damped,
         ),
     ]
-    _append_capped_paths(lines, "Rust Crates", res.rust_crates, cap=20)
-    _append_ffi_section(lines, res.ffi_hops)
     _append_capped_paths(lines, "Unit Tests", res.unit_tests, cap=25)
     _append_capped_paths(lines, "Integration Tests", res.integration_tests, cap=25)
+    _append_capped_paths(lines, "Docs Tests", res.docs_tests, cap=25)
     _append_capped_docs(lines, res.affected_docs)
     _append_capped_paths(lines, "Python Files", res.python_files, cap=_MAX_PY_FILES)
     return "\n".join(lines)
@@ -110,19 +99,23 @@ def format_impact(
 
 def format_affected(res: AffectedResult) -> str:
     changed_s = ", ".join(res.changed_files) if res.changed_files else "(none)"
-    lines: list[str] = [
-        f"# Affected Scope (max_depth={res.max_depth})",
-        f"changed: {changed_s}",
-        _summary_line(
-            crates=len(res.rust_crates),
-            ffi=len(res.ffi_hops),
-            unit=len(res.unit_tests),
-            integration=len(res.integration_tests),
-            docs=len(res.affected_docs),
-            py=len(res.python_files),
-            hub_damped=res.hub_damped,
-        ),
-    ]
+    lines: list[str] = []
+    if res.diff_range:
+        lines.append(f"[diff: {res.diff_range}]")
+    lines.extend(
+        [
+            f"# Affected Scope (max_depth={res.max_depth})",
+            f"changed: {changed_s}",
+            _summary_line(
+                unit=len(res.unit_tests),
+                integration=len(res.integration_tests),
+                docs_tests=len(res.docs_tests),
+                docs=len(res.affected_docs),
+                py=len(res.python_files),
+                hub_damped=res.hub_damped,
+            ),
+        ]
+    )
     if res.changed_symbols:
         lines.append(f"\n## Changed Symbols ({len(res.changed_symbols)})")
         for s in res.changed_symbols[:25]:
@@ -133,10 +126,9 @@ def format_affected(res: AffectedResult) -> str:
         )
         for s in res.unreferenced_changed[:20]:
             lines.append(f"- {s.qualified_name} ({s.kind}) `{s.file_path}:{s.start_line}`")
-    _append_capped_paths(lines, "Rust Crates", res.rust_crates, cap=20)
-    _append_ffi_section(lines, res.ffi_hops)
     _append_capped_paths(lines, "Unit Tests", res.unit_tests, cap=25)
     _append_capped_paths(lines, "Integration Tests", res.integration_tests, cap=25)
+    _append_capped_paths(lines, "Docs Tests", res.docs_tests, cap=25)
     _append_capped_docs(lines, res.affected_docs)
     _append_capped_paths(lines, "Python Files", res.python_files, cap=_MAX_PY_FILES)
     if res.suggested_commands:

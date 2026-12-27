@@ -21,7 +21,7 @@ detect_language = _types.detect_language
 def test_detect_language_and_python_roots(tmp_path: Path) -> None:
     assert detect_language("a.py") == LanguageKind.PYTHON
     assert detect_language("a.pyi") == LanguageKind.PYTHON
-    assert detect_language("a.rs") == LanguageKind.RUST
+    assert detect_language("a.rs") is None
     assert detect_language("guide.md") == LanguageKind.MARKDOWN
     assert detect_language("README.txt") is None
     assert detect_language("a.ts") is None
@@ -29,13 +29,13 @@ def test_detect_language_and_python_roots(tmp_path: Path) -> None:
     assert detect_python_roots(tmp_path) == ()
 
     bad = tmp_path / "pyproject.toml"
-    bad.write_text("[tool.maturin\nbroken", encoding="utf-8")
+    bad.write_text("[tool.hatch\nbroken", encoding="utf-8")
     assert detect_python_roots(tmp_path) == ()
 
     bad.write_text(
         """
-[tool.maturin]
-python-source = "python"
+[tool.hatch.build.targets.wheel]
+packages = ["python/pgdorm"]
 
 [tool.pyright]
 extraPaths = ["python", "tools", 123, ""]
@@ -54,9 +54,10 @@ where = ["src", "python"]
     bad.write_text('tool = "not-a-table"\n', encoding="utf-8")
     assert detect_python_roots(tmp_path) == ()
 
-    # Existing `tools/` directory is auto-detected even without pyproject.toml entries.
+    # Existing `python/` and `tools/` directories are auto-detected without pyproject.toml entries.
+    (tmp_path / "python").mkdir()
     (tmp_path / "tools").mkdir()
-    assert detect_python_roots(tmp_path) == ("tools",)
+    assert detect_python_roots(tmp_path) == ("python", "tools")
 
 
 def test_module_name_for_path_variants() -> None:
