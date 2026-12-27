@@ -1,5 +1,6 @@
 """Table constraint, index, exclude, partition, and extension resolution."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from pgdorm.enums import IndexMethod, IndexOrder
@@ -24,6 +25,7 @@ from pgdorm.model._rules._constraints import (
     ForeignKey,
     Index,
     IndexCol,
+    TemporalForeignKey,
     TemporalUnique,
     Unique,
 )
@@ -349,34 +351,92 @@ def _apply_external_partition(
     bag.ext_part = item
 
 
-def _dispatch_constraint(
+def _apply_check_item(
+    _cls: type[object], item: Check, _cols: dict[str, ColBase], tbl_name: str, bag: _ResolveBag
+) -> None:
+    ck_name = item.name or auto_ck_ident(tbl_name, item.expr_sql)
+    bag.checks.append(
+        ResolvedCheck(name=ck_name, expr_sql=item.expr_sql, enforced=item.enforced, expr=item.expr)
+    )
+
+
+def _apply_unique_item(
+    cls: type[object], item: Unique, cols: dict[str, ColBase], tbl_name: str, bag: _ResolveBag
+) -> None:
+    bag.uniques.append(_resolve_unique_item(cls, item, cols, tbl_name))
+
+
+def _apply_index_item(
+    cls: type[object], item: Index, cols: dict[str, ColBase], tbl_name: str, bag: _ResolveBag
+) -> None:
+    bag.indexes.append(_resolve_index_item(cls, item, cols, tbl_name, bag.exts))
+
+
+def _apply_fk_item(
+    cls: type[object], item: ForeignKey, cols: dict[str, ColBase], tbl_name: str, bag: _ResolveBag
+) -> None:
+    bag.fks.append(resolve_table_fk(cls, item, cols, tbl_name))
+
+
+def _apply_temporal_item(
     cls: type[object],
-    item: TableConstraint,
+    item: TemporalUnique,
     cols: dict[str, ColBase],
     tbl_name: str,
     bag: _ResolveBag,
 ) -> None:
-    if isinstance(item, Check):
-        ck_name = item.name or auto_ck_ident(tbl_name, item.expr_sql)
-        bag.checks.append(
-            ResolvedCheck(
-                name=ck_name, expr_sql=item.expr_sql, enforced=item.enforced, expr=item.expr
-            )
-        )
-    elif isinstance(item, Unique):
-        bag.uniques.append(_resolve_unique_item(cls, item, cols, tbl_name))
-    elif isinstance(item, Index):
-        bag.indexes.append(_resolve_index_item(cls, item, cols, tbl_name, bag.exts))
-    elif isinstance(item, ForeignKey):
-        bag.fks.append(resolve_table_fk(cls, item, cols, tbl_name))
-    elif isinstance(item, TemporalUnique):
-        bag.temporals.append(_resolve_temporal_item(cls, item, cols, tbl_name))
-    elif isinstance(item, Exclude):
-        bag.excludes.append(_resolve_exclude_item(cls, item, cols, tbl_name, bag.exts))
-    elif isinstance(item, PartitionBy):
-        _apply_partition_by(cls, item, cols, bag)
-    elif isinstance(item, ExternalPartition):
-        _apply_external_partition(cls, item, cols, bag)
+    bag.temporals.append(_resolve_temporal_item(cls, item, cols, tbl_name))
+
+
+def _apply_exclude_item(
+    cls: type[object], item: Exclude, cols: dict[str, ColBase], tbl_name: str, bag: _ResolveBag
+) -> None:
+    bag.excludes.append(_resolve_exclude_item(cls, item, cols, tbl_name, bag.exts))
+
+
+def _apply_partition_by_item(
+    cls: type[object],
+    item: PartitionBy,
+    cols: dict[str, ColBase],
+    _tbl_name: str,
+    bag: _ResolveBag,
+) -> None:
+    _apply_partition_by(cls, item, cols, bag)
+
+
+def _apply_external_partition_item(
+    cls: type[object],
+    item: ExternalPartition,
+    cols: dict[str, ColBase],
+    _tbl_name: str,
+    bag: _ResolveBag,
+) -> None:
+    _apply_external_partition(cls, item, cols, bag)
+
+
+_CONSTRAINT_RESOLVERS: dict[type[object], Callable[..., None]] = {
+    Check: _apply_check_item,
+    Unique: _apply_unique_item,
+    Index: _apply_index_item,
+    ForeignKey: _apply_fk_item,
+    TemporalForeignKey: _apply_fk_item,
+    TemporalUnique: _apply_temporal_item,
+    Exclude: _apply_exclude_item,
+    PartitionBy: _apply_partition_by_item,
+    ExternalPartition: _apply_external_partition_item,
+}
+
+
+def _dispatch_constraint(
+    cls: type[object],
+    item: object,
+    cols: dict[str, ColBase],
+    tbl_name: str,
+    bag: _ResolveBag,
+) -> None:
+    resolver = _CONSTRAINT_RESOLVERS.get(type(item))
+    if resolver is not None:
+        resolver(cls, item, cols, tbl_name, bag)
 
 
 def _check_duplicates(cls: type[object], bag: _ResolveBag) -> None:

@@ -1,5 +1,6 @@
 """Single-Table Inheritance (STI) variant registration, rollback safety, and CHECK synthesis."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import Enum
 
@@ -23,6 +24,7 @@ from pgdorm.model._rules import (
     ResolvedForeignKey,
     ResolvedIndex,
     TableConstraint,
+    TemporalForeignKey,
     TemporalUnique,
     Unique,
     _resolve_target_owner_and_col,
@@ -267,37 +269,76 @@ def _resolve_variant_fk(tbl_name: str, item: ForeignKey) -> ResolvedForeignKey:
     )
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _VariantConstraintBag:
+    tbl_name: str
+    disc_col: str
+    disc_val: int
+    checks: list[ResolvedCheck]
+    indexes: list[ResolvedIndex]
+    fks: list[ResolvedForeignKey]
+
+
+def _collect_variant_check(item: Check, bag: _VariantConstraintBag) -> None:
+    sql = f"{bag.disc_col} <> {bag.disc_val} OR ({item.expr_sql})"
+    bag.checks.append(ResolvedCheck(name=auto_ck_ident(bag.tbl_name, sql), expr_sql=sql))
+
+
+def _collect_variant_unique(item: Unique, bag: _VariantConstraintBag) -> None:
+    cnames = tuple(c.name for c in item.col_refs)
+    where_sql = f"{bag.disc_col} = {bag.disc_val}"
+    ix_name = auto_ix_ident(bag.tbl_name, cnames, where_sql=where_sql, unique=True)
+    bag.indexes.append(
+        ResolvedIndex(name=ix_name, columns=cnames, unique=True, where_sql=where_sql)
+    )
+
+
+def _collect_variant_index(item: Index, bag: _VariantConstraintBag) -> None:
+    bag.indexes.append(_resolve_variant_index(bag.tbl_name, item, bag.disc_col, bag.disc_val))
+
+
+def _collect_variant_fk(item: ForeignKey, bag: _VariantConstraintBag) -> None:
+    bag.fks.append(_resolve_variant_fk(bag.tbl_name, item))
+
+
+_FORBIDDEN_STI_CONSTRAINTS: frozenset[type[object]] = frozenset(
+    {TemporalUnique, PartitionBy, ExternalPartition, Exclude}
+)
+
+_VARIANT_CONSTRAINT_HANDLERS: dict[type[object], Callable[..., None]] = {
+    Check: _collect_variant_check,
+    Unique: _collect_variant_unique,
+    Index: _collect_variant_index,
+    ForeignKey: _collect_variant_fk,
+    TemporalForeignKey: _collect_variant_fk,
+}
+
+
 def _collect_variant_constraints(
     vcls: type[object], root: type[object], disc_col: str, disc_val: int
 ) -> tuple[list[ResolvedCheck], list[ResolvedIndex], list[ResolvedForeignKey]]:
-    tbl_name = table_info(root).table
-    checks: list[ResolvedCheck] = []
-    indexes: list[ResolvedIndex] = []
-    fks: list[ResolvedForeignKey] = []
+    bag = _VariantConstraintBag(
+        tbl_name=table_info(root).table,
+        disc_col=disc_col,
+        disc_val=disc_val,
+        checks=[],
+        indexes=[],
+        fks=[],
+    )
     constraints_fn = getattr(vcls, "__constraints__", None)
     raw_constraints = constraints_fn() if callable(constraints_fn) else ()
     for item in raw_constraints:
-        if isinstance(item, (TemporalUnique, PartitionBy, ExternalPartition, Exclude)):
+        item_type = type(item)
+        if item_type in _FORBIDDEN_STI_CONSTRAINTS:
             raise SchemaLintError(
-                f"STI variant {vcls.__name__} cannot declare {type(item).__name__}."
+                f"STI variant {vcls.__name__} cannot declare {item_type.__name__}."
             )
-        if isinstance(item, Check):
-            sql = f"{disc_col} <> {disc_val} OR ({item.expr_sql})"
-            checks.append(ResolvedCheck(name=auto_ck_ident(tbl_name, sql), expr_sql=sql))
-        elif isinstance(item, Unique):
-            cnames = tuple(c.name for c in item.col_refs)
-            where_sql = f"{disc_col} = {disc_val}"
-            ix_name = auto_ix_ident(tbl_name, cnames, where_sql=where_sql, unique=True)
-            indexes.append(
-                ResolvedIndex(name=ix_name, columns=cnames, unique=True, where_sql=where_sql)
-            )
-        elif isinstance(item, Index):
-            indexes.append(_resolve_variant_index(tbl_name, item, disc_col, disc_val))
-        elif isinstance(item, ForeignKey):
-            fks.append(_resolve_variant_fk(tbl_name, item))
+        handler = _VARIANT_CONSTRAINT_HANDLERS.get(item_type)
+        if handler is not None:
+            handler(item, bag)
         elif not isinstance(item, TableConstraint):
             raise TypeError(f"Unsupported constraint {item!r} on STI variant {vcls.__name__}")
-    return checks, indexes, fks
+    return bag.checks, bag.indexes, bag.fks
 
 
 def _merge_unique_fks(

@@ -4,6 +4,7 @@ import math
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
+from functools import singledispatch
 from ipaddress import (
     IPv4Address,
     IPv4Interface,
@@ -23,70 +24,44 @@ from pgdorm.model._expr._pg_type import PgType
 _UNCAST_STR_TYPES: frozenset[str] = frozenset(
     {"text", "varchar", "jsonpath", "tsvector", "tsquery", "regconfig"}
 )
+_TEMPORAL_PG_TYPES: frozenset[str] = frozenset(
+    {"timestamp", "timestamptz", "date", "time", "interval"}
+)
 _I64_MAX: int = (1 << 63) - 1
 
 
+@singledispatch
 def format_temporal_for_ddl(val: object) -> str | None:
-    if isinstance(val, datetime):
-        dt = val.astimezone(UTC) if val.tzinfo is not None else val
-        s = dt.isoformat(sep=" ")
-        return s[:-6] + "+00" if s.endswith("+00:00") else s
-    if isinstance(val, date):
-        return val.isoformat()
-    if isinstance(val, time):
-        return val.isoformat()
-    if isinstance(val, timedelta):
-        us = val.seconds * 1_000_000 + val.microseconds
-        return f"0 mon {val.days} day {us} us"
+    _ = val
     return None
 
 
-def _emit_str_lit_ddl(val: str, pg_type: str | None) -> str:
-    if pg_type == "pg_lsn":
-        return f"{quote_literal(val.upper())}::pg_lsn"
-    q = quote_literal(val)
-    if pg_type and pg_type not in _UNCAST_STR_TYPES and not pg_type.startswith("varchar("):
-        return f"{q}::{pg_type.removeprefix('custom:')}"
-    return q
+@format_temporal_for_ddl.register(datetime)
+def _fmt_datetime_ddl(val: datetime) -> str:
+    dt = val.astimezone(UTC) if val.tzinfo is not None else val
+    s = dt.isoformat(sep=" ")
+    return s[:-6] + "+00" if s.endswith("+00:00") else s
 
 
-def _emit_float_lit_ddl(val: float, pg_type: str | None) -> str:
-    if math.isnan(val) or math.isinf(val):
-        cast_ty = "real" if pg_type in ("float4", "real") else "double precision"
-        if math.isnan(val):
-            return f"'NaN'::{cast_ty}"
-        return f"'{'Infinity' if val > 0 else '-Infinity'}'::{cast_ty}"
-    return repr(val)
+@format_temporal_for_ddl.register(date)
+def _fmt_date_ddl(val: date) -> str:
+    return val.isoformat()
 
 
-def _emit_decimal_lit_ddl(val: Decimal) -> str:
-    if val.is_nan():
-        return "'NaN'::numeric"
-    if val.is_infinite():
-        return "'Infinity'::numeric" if val > 0 else "'-Infinity'::numeric"
-    return str(val)
+@format_temporal_for_ddl.register(time)
+def _fmt_time_ddl(val: time) -> str:
+    return val.isoformat()
 
 
-def _emit_int_lit_ddl(val: int, pg_type: str | None) -> str:
-    if pg_type in ("xid", "xid8"):
-        return f"'{val}'::{pg_type}"
-    if pg_type == "oid8":
-        return f"{val}::oid8" if 0 <= val <= _I64_MAX else f"'{val}'::oid8"
-    return str(val)
+@format_temporal_for_ddl.register(timedelta)
+def _fmt_timedelta_ddl(val: timedelta) -> str:
+    us = val.seconds * 1_000_000 + val.microseconds
+    return f"0 mon {val.days} day {us} us"
 
 
-def _emit_temporal_lit_ddl(val: datetime | date | time | timedelta, pg_type: str | None) -> str:
+def _emit_temporal_cast(val: object, pg_type: str | None, default_cast: str) -> str:
     formatted = format_temporal_for_ddl(val) or str(val)
-    if pg_type in ("timestamp", "timestamptz", "date", "time", "interval"):
-        cast_ty = pg_type
-    elif isinstance(val, datetime):
-        cast_ty = "timestamptz" if val.tzinfo is not None else "timestamp"
-    elif isinstance(val, date):
-        cast_ty = "date"
-    elif isinstance(val, time):
-        cast_ty = "time"
-    else:
-        cast_ty = "interval"
+    cast_ty = pg_type if pg_type in _TEMPORAL_PG_TYPES else default_cast
     return f"{quote_literal(formatted)}::{cast_ty}"
 
 
@@ -99,6 +74,151 @@ def _format_range_bound(bound: object) -> str:
     return temporal if temporal is not None else str(bound)
 
 
+def _emit_array_lit_ddl(val: list[object] | tuple[object, ...], pg_type: str | None) -> str:
+    elem_ty = pg_type[:-2] if pg_type and pg_type.endswith("[]") else None
+    items = ", ".join(emit_lit_ddl(LitNode(value=x, pg_type=elem_ty)) for x in val)
+    cast_sql = PgType.parse(pg_type).sql if pg_type else "TEXT[]"
+    return f"ARRAY[{items}]::{cast_sql}"
+
+
+@singledispatch
+def _emit_lit_value(val: object, _pg_type: str | None) -> str:
+    return quote_literal(str(val))
+
+
+@_emit_lit_value.register(bool)
+def _emit_bool_lit_ddl(val: bool, _pg_type: str | None) -> str:
+    return "TRUE" if val else "FALSE"
+
+
+@_emit_lit_value.register(int)
+def _emit_int_lit_ddl(val: int, pg_type: str | None) -> str:
+    if pg_type in ("xid", "xid8"):
+        return f"'{val}'::{pg_type}"
+    if pg_type == "oid8":
+        return f"{val}::oid8" if 0 <= val <= _I64_MAX else f"'{val}'::oid8"
+    return str(val)
+
+
+@_emit_lit_value.register(float)
+def _emit_float_lit_ddl(val: float, pg_type: str | None) -> str:
+    if math.isnan(val) or math.isinf(val):
+        cast_ty = "real" if pg_type in ("float4", "real") else "double precision"
+        if math.isnan(val):
+            return f"'NaN'::{cast_ty}"
+        return f"'{'Infinity' if val > 0 else '-Infinity'}'::{cast_ty}"
+    return repr(val)
+
+
+@_emit_lit_value.register(Decimal)
+def _emit_decimal_lit_ddl(val: Decimal, _pg_type: str | None) -> str:
+    if val.is_nan():
+        return "'NaN'::numeric"
+    if val.is_infinite():
+        return "'Infinity'::numeric" if val > 0 else "'-Infinity'::numeric"
+    return str(val)
+
+
+@_emit_lit_value.register(str)
+def _emit_str_lit_ddl(val: str, pg_type: str | None) -> str:
+    if pg_type == "pg_lsn":
+        return f"{quote_literal(val.upper())}::pg_lsn"
+    q = quote_literal(val)
+    if pg_type and pg_type not in _UNCAST_STR_TYPES and not pg_type.startswith("varchar("):
+        return f"{q}::{pg_type.removeprefix('custom:')}"
+    return q
+
+
+@_emit_lit_value.register(bytes)
+@_emit_lit_value.register(bytearray)
+@_emit_lit_value.register(memoryview)
+def _emit_bytes_lit_ddl(val: bytes | bytearray | memoryview, _pg_type: str | None) -> str:
+    return f"'\\x{bytes(val).hex()}'::bytea"
+
+
+@_emit_lit_value.register(IPv4Interface)
+@_emit_lit_value.register(IPv6Interface)
+def _emit_ip_iface_ddl(val: IPv4Interface | IPv6Interface, _pg_type: str | None) -> str:
+    return f"'{val}'::inet"
+
+
+@_emit_lit_value.register(IPv4Address)
+def _emit_ipv4_addr_ddl(val: IPv4Address, _pg_type: str | None) -> str:
+    return f"'{val}/32'::inet"
+
+
+@_emit_lit_value.register(IPv6Address)
+def _emit_ipv6_addr_ddl(val: IPv6Address, _pg_type: str | None) -> str:
+    return f"'{val}/128'::inet"
+
+
+@_emit_lit_value.register(IPv4Network)
+@_emit_lit_value.register(IPv6Network)
+def _emit_ip_net_ddl(val: IPv4Network | IPv6Network, _pg_type: str | None) -> str:
+    return f"'{val}'::cidr"
+
+
+@_emit_lit_value.register(UUID)
+def _emit_uuid_lit_ddl(val: UUID, _pg_type: str | None) -> str:
+    return f"{quote_literal(str(val))}::uuid"
+
+
+@_emit_lit_value.register(Interval)
+def _emit_interval_lit_ddl(val: Interval, _pg_type: str | None) -> str:
+    txt = f"{val.months} months {val.days} days {val.microseconds} us"
+    return f"{quote_literal(txt)}::interval"
+
+
+@_emit_lit_value.register(Point)
+def _emit_point_lit_ddl(val: Point, _pg_type: str | None) -> str:
+    return f"{quote_literal(str(val))}::point"
+
+
+@_emit_lit_value.register(Box)
+def _emit_box_lit_ddl(val: Box, _pg_type: str | None) -> str:
+    return f"{quote_literal(str(val))}::box"
+
+
+@_emit_lit_value.register(list)
+def _emit_list_lit_ddl(val: list[object], pg_type: str | None) -> str:
+    return _emit_array_lit_ddl(val, pg_type)
+
+
+@_emit_lit_value.register(tuple)
+def _emit_tuple_lit_ddl(val: tuple[object, ...], pg_type: str | None) -> str:
+    if pg_type == "tid" and len(val) == 2:
+        return f"'({val[0]},{val[1]})'::tid"
+    return _emit_array_lit_ddl(val, pg_type)
+
+
+@_emit_lit_value.register(dict)
+def _emit_dict_lit_ddl(val: dict[object, object], pg_type: str | None) -> str:
+    cast_ty = "json" if pg_type == "json" else "jsonb"
+    return f"{quote_literal(dump_json(val))}::{cast_ty}"
+
+
+@_emit_lit_value.register(datetime)
+def _emit_datetime_lit_ddl(val: datetime, pg_type: str | None) -> str:
+    default_cast = "timestamptz" if val.tzinfo is not None else "timestamp"
+    return _emit_temporal_cast(val, pg_type, default_cast)
+
+
+@_emit_lit_value.register(date)
+def _emit_date_lit_ddl(val: date, pg_type: str | None) -> str:
+    return _emit_temporal_cast(val, pg_type, "date")
+
+
+@_emit_lit_value.register(time)
+def _emit_time_lit_ddl(val: time, pg_type: str | None) -> str:
+    return _emit_temporal_cast(val, pg_type, "time")
+
+
+@_emit_lit_value.register(timedelta)
+def _emit_timedelta_lit_ddl(val: timedelta, pg_type: str | None) -> str:
+    return _emit_temporal_cast(val, pg_type, "interval")
+
+
+@_emit_lit_value.register(Range)
 def _emit_range_lit_ddl(val: Range[object], pg_type: str | None) -> str:
     cast_ty = pg_type or "daterange"
     if val.empty:
@@ -110,89 +230,13 @@ def _emit_range_lit_ddl(val: Range[object], pg_type: str | None) -> str:
     return f"{quote_literal(f'{lo}{lo_s},{hi_s}{hi}')}::{cast_ty}"
 
 
-def _emit_array_lit_ddl(val: list[object] | tuple[object, ...], pg_type: str | None) -> str:
-    elem_ty = pg_type[:-2] if pg_type and pg_type.endswith("[]") else None
-    items = ", ".join(emit_lit_ddl(LitNode(value=x, pg_type=elem_ty)) for x in val)
-    cast_sql = PgType.parse(pg_type).sql if pg_type else "TEXT[]"
-    return f"ARRAY[{items}]::{cast_sql}"
-
-
-def _emit_scalar_lit_ddl(val: object, pg_type: str | None) -> str | None:
-    if isinstance(val, bool):
-        return "TRUE" if val else "FALSE"
-    if isinstance(val, int):
-        return _emit_int_lit_ddl(val, pg_type)
-    if isinstance(val, float):
-        return _emit_float_lit_ddl(val, pg_type)
-    if isinstance(val, Decimal):
-        return _emit_decimal_lit_ddl(val)
-    if isinstance(val, str):
-        return _emit_str_lit_ddl(val, pg_type)
-    return None
-
-
-def _emit_net_or_bytes_ddl(val: object) -> str | None:
-    if isinstance(val, (bytes, bytearray, memoryview)):
-        return f"'\\x{bytes(val).hex()}'::bytea"
-    if isinstance(val, (IPv4Interface, IPv6Interface)):
-        return f"'{val}'::inet"
-    if isinstance(val, IPv4Address):
-        return f"'{val}/32'::inet"
-    if isinstance(val, IPv6Address):
-        return f"'{val}/128'::inet"
-    if isinstance(val, (IPv4Network, IPv6Network)):
-        return f"'{val}'::cidr"
-    return None
-
-
-def _emit_geom_or_interval_ddl(val: object) -> str | None:
-    if isinstance(val, UUID):
-        return f"{quote_literal(str(val))}::uuid"
-    if isinstance(val, Interval):
-        txt = f"{val.months} months {val.days} days {val.microseconds} us"
-        return f"{quote_literal(txt)}::interval"
-    if isinstance(val, (Point, Box)):
-        cast_t = "point" if isinstance(val, Point) else "box"
-        return f"{quote_literal(str(val))}::{cast_t}"
-    return None
-
-
-def _emit_collection_ddl(val: object, pg_type: str | None) -> str | None:
-    if pg_type == "tid" and isinstance(val, tuple) and len(val) == 2:
-        return f"'({val[0]},{val[1]})'::tid"
-    if isinstance(val, (list, tuple)):
-        return _emit_array_lit_ddl(val, pg_type)
-    if isinstance(val, dict):
-        cast_ty = "json" if pg_type == "json" else "jsonb"
-        return f"{quote_literal(dump_json(val))}::{cast_ty}"
-    return None
-
-
-def _emit_rich_lit_ddl(val: object, pg_type: str | None) -> str:
-    direct = (
-        _emit_net_or_bytes_ddl(val)
-        or _emit_geom_or_interval_ddl(val)
-        or _emit_collection_ddl(val, pg_type)
-    )
-    if direct is not None:
-        return direct
-    if isinstance(val, (datetime, date, time, timedelta)):
-        return _emit_temporal_lit_ddl(val, pg_type)
-    if isinstance(val, Range):
-        return _emit_range_lit_ddl(val, pg_type)
-    return quote_literal(str(val))
-
-
 def emit_lit_ddl(node: LitNode) -> str:
     val = node.value
     if val is None or node.is_null_lit:
         return "NULL"
     if isinstance(val, Enum):
         val = val.value
-    scalar = _emit_scalar_lit_ddl(val, node.pg_type)
-    if scalar is not None:
-        return scalar
-    return _emit_rich_lit_ddl(val, node.pg_type)
+    return _emit_lit_value(val, node.pg_type)
 
 
 __all__ = ["emit_lit_ddl", "format_temporal_for_ddl"]

@@ -7,6 +7,7 @@ import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from enum import Enum
+from functools import singledispatch
 from uuid import UUID
 
 from pgdorm.testing._root import pgd
@@ -16,6 +17,7 @@ from pgdorm.typing import (
     ExplainPlan,
     SqlCoverageReport,
     SqlQueryCoverage,
+    Table,
     Trace,
 )
 
@@ -277,27 +279,51 @@ def _serialize_explain(plan: ExplainPlan, indent: str = "") -> str:
     return "\n".join(lines)
 
 
-def _serialize_value(data: object, indent: str = "") -> str:
-    res: str | None = None
-    if isinstance(data, datetime):
-        res = _format_datetime(data)
-    elif isinstance(data, UUID):
-        res = f"<UUID(v{data.version})>"
-    elif isinstance(data, Enum):
-        res = f"{type(data).__name__}.{data.name}"
-    elif isinstance(data, pgd.Range):
-        res = _format_range(data)
-    elif isinstance(data, ExplainPlan):
-        res = _serialize_explain(data, indent)
-    elif isinstance(data, Trace):
-        res = _serialize_trace(data, indent)
-    elif isinstance(data, pgd.Table):
-        res = _serialize_table(data, indent)
-    elif isinstance(data, tuple):
-        res = "(" + ", ".join(_serialize_value(x, indent) for x in data) + ")"
-    elif isinstance(data, list):
-        res = _serialize_list(data, indent)
-    return res if res is not None else repr(data)
+@singledispatch
+def _serialize_value(data: object, _indent: str = "") -> str:
+    if isinstance(data, pgd.Range):
+        return _format_range(data)
+    return repr(data)
+
+
+@_serialize_value.register(datetime)
+def _serialize_datetime(data: datetime, _indent: str = "") -> str:
+    return _format_datetime(data)
+
+
+@_serialize_value.register(UUID)
+def _serialize_uuid(data: UUID, _indent: str = "") -> str:
+    return f"<UUID(v{data.version})>"
+
+
+@_serialize_value.register(Enum)
+def _serialize_enum(data: Enum, _indent: str = "") -> str:
+    return f"{type(data).__name__}.{data.name}"
+
+
+@_serialize_value.register(ExplainPlan)
+def _serialize_explain_val(data: ExplainPlan, indent: str = "") -> str:
+    return _serialize_explain(data, indent)
+
+
+@_serialize_value.register(Trace)
+def _serialize_trace_val(data: Trace, indent: str = "") -> str:
+    return _serialize_trace(data, indent)
+
+
+@_serialize_value.register(Table)
+def _serialize_table_val(data: Table, indent: str = "") -> str:
+    return _serialize_table(data, indent)
+
+
+@_serialize_value.register(tuple)
+def _serialize_tuple_val(data: tuple[object, ...], indent: str = "") -> str:
+    return "(" + ", ".join(_serialize_value(x, indent) for x in data) + ")"
+
+
+@_serialize_value.register(list)
+def _serialize_list_val(data: list[object], indent: str = "") -> str:
+    return _serialize_list(data, indent)
 
 
 def make_syrupy_extension() -> type[object]:

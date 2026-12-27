@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
+from functools import singledispatch
 from uuid import UUID, uuid4, uuid7
 
 from pgdorm.enums import GeneratedMode, OnDelete, PartitionStrategy, UniqueNulls
@@ -118,34 +119,81 @@ def uuidv7(*, client_generated: bool = False) -> ServerDefault:
     )
 
 
-def _numeric_default_sql(val: object) -> str | None:
-    if isinstance(val, bool):
-        return "true" if val else "false"
-    if isinstance(val, int):
-        return str(val)
-    if isinstance(val, float):
-        if not math.isfinite(val):
-            raise ValueError(f"Default must be a finite float, got {val!r}")
-        return repr(val)
-    if isinstance(val, Decimal):
-        if not val.is_finite():
-            raise ValueError(f"Default must be a finite Decimal, got {val!r}")
-        return str(val)
+@singledispatch
+def _scalar_default_value(val: object, _pg_type: str) -> str | None:
+    _ = val
     return None
 
 
-def _temporal_or_uuid_default_sql(val: object) -> str | None:
-    if isinstance(val, UUID):
-        return f"{quote_literal(str(val))}::uuid"
-    if isinstance(val, datetime):
-        return f"{quote_literal(val.isoformat())}::timestamptz"
-    if isinstance(val, date):
-        return f"{quote_literal(val.isoformat())}::date"
-    if isinstance(val, time):
-        return f"{quote_literal(val.isoformat())}::time"
-    if isinstance(val, timedelta):
-        return f"{quote_literal(f'{val.total_seconds()} seconds')}::interval"
+@_scalar_default_value.register(bool)
+def _default_bool(val: bool, _pg_type: str) -> str:
+    return "true" if val else "false"
+
+
+@_scalar_default_value.register(int)
+def _default_int(val: int, _pg_type: str) -> str:
+    return str(val)
+
+
+@_scalar_default_value.register(float)
+def _default_float(val: float, _pg_type: str) -> str:
+    if not math.isfinite(val):
+        raise ValueError(f"Default must be a finite float, got {val!r}")
+    return repr(val)
+
+
+@_scalar_default_value.register(Decimal)
+def _default_decimal(val: Decimal, _pg_type: str) -> str:
+    if not val.is_finite():
+        raise ValueError(f"Default must be a finite Decimal, got {val!r}")
+    return str(val)
+
+
+@_scalar_default_value.register(str)
+def _default_str(val: str, _pg_type: str) -> str:
+    return quote_literal(val)
+
+
+@_scalar_default_value.register(Point)
+def _default_point(val: Point, _pg_type: str) -> str:
+    return f"{quote_literal(str(val))}::point"
+
+
+@_scalar_default_value.register(Box)
+def _default_box(val: Box, _pg_type: str) -> str:
+    return f"{quote_literal(str(val))}::box"
+
+
+@_scalar_default_value.register(list)
+def _default_list(val: list[object], pg_type: str) -> str | None:
+    if not val and pg_type.endswith("[]"):
+        return "'{}'"
     return None
+
+
+@_scalar_default_value.register(UUID)
+def _default_uuid(val: UUID, _pg_type: str) -> str:
+    return f"{quote_literal(str(val))}::uuid"
+
+
+@_scalar_default_value.register(datetime)
+def _default_datetime(val: datetime, _pg_type: str) -> str:
+    return f"{quote_literal(val.isoformat())}::timestamptz"
+
+
+@_scalar_default_value.register(date)
+def _default_date(val: date, _pg_type: str) -> str:
+    return f"{quote_literal(val.isoformat())}::date"
+
+
+@_scalar_default_value.register(time)
+def _default_time(val: time, _pg_type: str) -> str:
+    return f"{quote_literal(val.isoformat())}::time"
+
+
+@_scalar_default_value.register(timedelta)
+def _default_timedelta(val: timedelta, _pg_type: str) -> str:
+    return f"{quote_literal(f'{val.total_seconds()} seconds')}::interval"
 
 
 def scalar_default_sql(val: object, pg_type: str) -> str | None:
@@ -153,16 +201,7 @@ def scalar_default_sql(val: object, pg_type: str) -> str | None:
         val = val.value
     if val is None:
         return "NULL"
-    if (num_sql := _numeric_default_sql(val)) is not None:
-        return num_sql
-    if isinstance(val, str):
-        return quote_literal(val)
-    if isinstance(val, (Point, Box)):
-        cast_t = "point" if isinstance(val, Point) else "box"
-        return f"{quote_literal(str(val))}::{cast_t}"
-    if isinstance(val, list) and not val and pg_type.endswith("[]"):
-        return "'{}'"
-    return _temporal_or_uuid_default_sql(val)
+    return _scalar_default_value(val, pg_type)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
