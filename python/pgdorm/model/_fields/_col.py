@@ -2,7 +2,7 @@
 
 import weakref
 from dataclasses import dataclass, field
-from typing import Any, Self, overload
+from typing import Any, overload
 
 from pgdorm.enums import DeferMode, GeneratedMode, OnDelete
 from pgdorm.model._expr import (
@@ -311,7 +311,7 @@ class Col[T](ColBase[T]):
     __slots__ = ()
 
     @overload
-    def __get__(self, instance: None, owner: object = None) -> Self: ...
+    def __get__[OwnerT](self, instance: None, owner: type[OwnerT]) -> BoundCol[OwnerT, T]: ...
     @overload
     def __get__(self, instance: object, owner: object = None) -> T: ...
     def __get__(self, instance: object, owner: object = None) -> object:
