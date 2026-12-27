@@ -31,7 +31,7 @@ from pgdorm.migrate._exec._policy import LockPolicy, StepRecordEvent
 from pgdorm.migrate._plan import Migration
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
 from pgdorm.model import ExprBase, func
-from pgdorm.query import CompiledQuery, insert, select_expr, update
+from pgdorm.query import CompiledQuery, insert, insert_many, select_expr, update
 from pgdorm.runtime import Pool, PostgresError, Transaction
 
 _LOG = logging.getLogger(__name__)
@@ -116,32 +116,38 @@ def _build_prelude_stmt(lock_policy: LockPolicy, managed_schemas: tuple[str, ...
     )
 
 
-def _step_record_insert(rec_id: int, step_idx: int, step: MigrationStep, dur_ms: int) -> object:
-    return insert(MigrationStepRecord).values(
-        MigrationStepRecord(
-            migration_record_id=rec_id,
-            step_index=step_idx,
-            op_kind=step.op_kind,
-            target_table=step.target_table,
-            sql_text=step.sql,
-            lock_mode_type_id=int(step.lock_mode),
-            hazard_level_type_id=int(step.hazard_level),
-            transactional=step.transactional,
-            migration_status_type_id=int(MigrationStatusEnum.APPLIED),
-            duration_ms=dur_ms,
-        )
+def _make_step_record(
+    rec_id: int, step_idx: int, step: MigrationStep, dur_ms: int
+) -> MigrationStepRecord:
+    return MigrationStepRecord(
+        migration_record_id=rec_id,
+        step_index=step_idx,
+        op_kind=step.op_kind,
+        target_table=step.target_table,
+        sql_text=step.sql,
+        lock_mode_type_id=int(step.lock_mode),
+        hazard_level_type_id=int(step.hazard_level),
+        transactional=step.transactional,
+        migration_status_type_id=int(MigrationStatusEnum.APPLIED),
+        duration_ms=dur_ms,
     )
+
+
+def _make_step_event(rec_id: int, step_idx: int, dur_ms: int) -> MigrationEventRecord:
+    return MigrationEventRecord(
+        migration_record_id=rec_id,
+        migration_event_type_id=int(MigrationEventTypeEnum.STEP_OK),
+        step_index=step_idx,
+        duration_ms=dur_ms,
+    )
+
+
+def _step_record_insert(rec_id: int, step_idx: int, step: MigrationStep, dur_ms: int) -> object:
+    return insert(MigrationStepRecord).values(_make_step_record(rec_id, step_idx, step, dur_ms))
 
 
 def _step_event_insert(rec_id: int, step_idx: int, dur_ms: int) -> object:
-    return insert(MigrationEventRecord).values(
-        MigrationEventRecord(
-            migration_record_id=rec_id,
-            migration_event_type_id=int(MigrationEventTypeEnum.STEP_OK),
-            step_index=step_idx,
-            duration_ms=dur_ms,
-        )
-    )
+    return insert(MigrationEventRecord).values(_make_step_event(rec_id, step_idx, dur_ms))
 
 
 def _can_pipeline_group(group_steps: Sequence[tuple[int, MigrationStep]]) -> bool:
@@ -209,9 +215,15 @@ async def _exec_pipelined_attempt(
                 else:
                     assert isinstance(step.action, QueryAction)
                     pipe._enqueue(None, step.action.query, with_handle=False)
-            for idx, step in group_steps:
+            if len(group_steps) == 1:
+                idx, step = group_steps[0]
                 pipe.add(_step_record_insert(rec_id, idx, step, 0))  # ty: ignore[invalid-argument-type]
                 pipe.add(_step_event_insert(rec_id, idx, 0))  # ty: ignore[invalid-argument-type]
+            else:
+                step_rows = [_make_step_record(rec_id, idx, step, 0) for idx, step in group_steps]
+                event_rows = [_make_step_event(rec_id, idx, 0) for idx, _ in group_steps]
+                pipe.add(insert_many(MigrationStepRecord, step_rows))
+                pipe.add(insert_many(MigrationEventRecord, event_rows))
         if after_check is not None:
             return await _verify_after_hash_in_tx(tx, after_check)
     return None
@@ -238,13 +250,16 @@ async def _exec_sequential_attempt(
     try:
         async with pool.transaction() as tx:
             await tx.one(prelude)  # ty: ignore[invalid-argument-type]
-            for idx, step in group_steps:
+            last_pos = len(group_steps) - 1
+            for pos, (idx, step) in enumerate(group_steps):
                 blamed = (idx, step)
                 t0 = time.monotonic()
                 await execute_step(tx, step)
                 dur = int((time.monotonic() - t0) * 1000)
-                await tx.execute(_step_record_insert(rec_id, idx, step, dur))  # ty: ignore[invalid-argument-type]
-                await tx.execute(_step_event_insert(rec_id, idx, dur))  # ty: ignore[invalid-argument-type]
+                fuse_commit = pos == last_pos and after_check is None
+                async with tx.pipeline(commit=fuse_commit) as pipe:
+                    pipe.add(_step_record_insert(rec_id, idx, step, dur))  # ty: ignore[invalid-argument-type]
+                    pipe.add(_step_event_insert(rec_id, idx, dur))  # ty: ignore[invalid-argument-type]
             if after_check is not None:
                 return await _verify_after_hash_in_tx(tx, after_check)
     except Exception as exc:

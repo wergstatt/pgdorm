@@ -332,7 +332,9 @@ def test_from_pg_parse_index_fk_type_policy_and_partition_edge_cases() -> None:
 
     assert parse_mod._qualify_live_type("app.status_enum[]", "app") == "app.status_enum[]"
 
-    pols = parse_mod._parse_policies([(1, "p_empty_roles", "*", True, [], None, None)], {})
+    pols = parse_mod._parse_policies(
+        [("public", "t", "p_empty_roles", "PERMISSIVE", [], "ALL", None, None)]
+    )
     assert pols[0].roles == ("PUBLIC",)
 
     att_map = {1: "tenant_id", 2: "created_at"}
@@ -548,3 +550,33 @@ def test_snapshot_validation_serialization_and_schema_all_grant_hash() -> None:
         pgdm.SchemaSnapshot(schema="public", tables={"booking": tbl_period}).canonical_hash()
         != pgdm.SchemaSnapshot(schema="public", tables={"booking": tbl_plain}).canonical_hash()
     )
+
+
+async def test_canon_fallback_index_and_empty_temp_branches() -> None:
+    canon_mod = importlib.import_module("pgdorm.migrate._catalog._canon")
+    idx_plain = pgdm.IndexSnapshot(name="ix_plain", columns=("id",))
+    idx_trgm = pgdm.IndexSnapshot(
+        name="ix_trgm", columns=("bio",), using="gin", opclasses=("gin_trgm_ops",)
+    )
+    idx_expr = pgdm.IndexSnapshot(name="ix_expr", columns=(), exprs=("lower(bio)",))
+    tbl = pgdm.TableSnapshot(
+        name="t_fb",
+        columns=(
+            pgdm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),
+            pgdm.ColumnSnapshot(name="bio", pg_type="text", default_sql="''"),
+        ),
+        primary_key_columns=("id",),
+        indexes=(idx_plain, idx_trgm, idx_expr),
+    )
+    snap = pgdm.SchemaSnapshot(schema="public", tables={"t_fb": tbl})
+
+    _, _, _, ok_idx = await canon_mod._run_fallback_canon(
+        _StubCanonPool(fail_substrs=("INDEX",)), snap, has_trgm=False
+    )
+    assert ok_idx is False
+
+    tnames, _, _, ok_all = await canon_mod._run_fallback_canon(
+        _StubCanonPool(fail_substrs=("CREATE",)), snap, has_trgm=False
+    )
+    assert tnames == {}
+    assert ok_all is False

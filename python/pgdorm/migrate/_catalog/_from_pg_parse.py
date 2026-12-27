@@ -55,11 +55,11 @@ _PART_STRAT_MAP: dict[str, PartitionStrategy] = {
     "h": PartitionStrategy.HASH,
 }
 _POL_CMD_MAP: dict[str, PolicyCmd] = {
-    "*": PolicyCmd.ALL,
-    "r": PolicyCmd.SELECT,
-    "a": PolicyCmd.INSERT,
-    "w": PolicyCmd.UPDATE,
-    "d": PolicyCmd.DELETE,
+    "ALL": PolicyCmd.ALL,
+    "SELECT": PolicyCmd.SELECT,
+    "INSERT": PolicyCmd.INSERT,
+    "UPDATE": PolicyCmd.UPDATE,
+    "DELETE": PolicyCmd.DELETE,
 }
 
 
@@ -107,7 +107,6 @@ class LiveTableInputs:
     part_row: Sequence[object] | None
     ad_map: dict[tuple[int, int], str]
     rel_pols: Sequence[Sequence[object]] = ()
-    role_oid_map: dict[int, str] | None = None
     desc_map: dict[tuple[int, int], str] | None = None
 
 
@@ -309,25 +308,21 @@ def _build_column_snapshot(
     )
 
 
-def _parse_policies(
-    rows: Sequence[Sequence[object]], role_oid_map: dict[int, str]
-) -> tuple[PolicySnapshot, ...]:
+def _parse_policies(rows: Sequence[Sequence[object]]) -> tuple[PolicySnapshot, ...]:
     out: list[PolicySnapshot] = []
     for row in rows:
-        raw_roles = _as_int_seq(row[4])
-        rnames = tuple(
-            "PUBLIC" if roid == 0 else role_oid_map.get(roid, str(roid)) for roid in raw_roles
-        )
+        raw_roles = _as_opt_str_seq(row[4]) or ()
+        rnames = tuple("PUBLIC" if r.lower() == "public" else r for r in raw_roles)
         if not rnames:
             rnames = ("PUBLIC",)
         out.append(
             PolicySnapshot(
-                name=str(row[1]),
-                permissive=bool(row[3]),
-                cmd=_POL_CMD_MAP.get(str(row[2]), PolicyCmd.ALL),
+                name=str(row[2]),
+                permissive=str(row[3]).upper() == "PERMISSIVE",
+                cmd=_POL_CMD_MAP.get(str(row[5]).upper(), PolicyCmd.ALL),
                 roles=rnames,
-                using_sql=normalize_sql_expr(str(row[5])) if row[5] is not None else None,
-                with_check_sql=normalize_sql_expr(str(row[6])) if row[6] is not None else None,
+                using_sql=normalize_sql_expr(str(row[6])) if row[6] is not None else None,
+                with_check_sql=normalize_sql_expr(str(row[7])) if row[7] is not None else None,
             )
         )
     return tuple(sorted(out, key=lambda p: p.name))
@@ -401,5 +396,5 @@ def build_live_table(inputs: LiveTableInputs) -> TableSnapshot:
         comment=(inputs.desc_map or {}).get((oid_i, 0)),
         rls_enabled=bool(rel[5]),
         rls_forced=bool(rel[6]),
-        policies=_parse_policies(inputs.rel_pols, inputs.role_oid_map or {}),
+        policies=_parse_policies(inputs.rel_pols),
     )

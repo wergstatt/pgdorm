@@ -5,7 +5,12 @@ from pgdorm.migrate._catalog._from_pg import (
     extension_installed,
     find_live_cross_boundary_fks,
     introspect_schemas,
+    introspect_schemas_with_fks,
     validate_external_fks,
+)
+from pgdorm.migrate._catalog._from_pg_fks import (
+    build_cross_boundary_fk_select,
+    parse_cross_boundary_fk_rows,
 )
 from pgdorm.migrate._catalog._from_tables import snapshot_from_tables
 from pgdorm.migrate._catalog._norm_sql import (
@@ -145,6 +150,7 @@ __all__ = [
     "TemporalSnapshot",
     "UniqueSnapshot",
     "UnsafeMigrationError",
+    "build_cross_boundary_fk_select",
     "can_canon_index_opclasses",
     "canonicalize_snapshot_with_pg",
     "canonicalize_sql_expr_for_hash",
@@ -153,6 +159,7 @@ __all__ = [
     "extension_installed",
     "find_live_cross_boundary_fks",
     "introspect_schemas",
+    "introspect_schemas_with_fks",
     "is_builtin_pg_type",
     "normalize_collation",
     "normalize_on_delete",
@@ -160,6 +167,7 @@ __all__ = [
     "normalize_pg_type",
     "normalize_sql_expr",
     "normalize_storage_param_value",
+    "parse_cross_boundary_fk_rows",
     "parse_exclude_condef",
     "parse_reloptions",
     "pooler_search_path",

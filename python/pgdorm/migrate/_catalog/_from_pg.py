@@ -1,14 +1,20 @@
 """Pipelined 2-pass live `pg_catalog` schema introspection (`introspect_schemas`)."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from pgdorm.migrate._catalog._from_pg_fks import (
     CatalogPipeHandle,
     CatalogPipeline,
     CatalogPool,
+    _collect_seed_targets,
+    _filter_active_rels,
+    _Pass2Catalog,
+    _RelPipeHandles,
+    build_cross_boundary_fk_select,
     extension_installed,
     find_live_cross_boundary_fks,
+    parse_cross_boundary_fk_rows,
     validate_external_fks,
 )
 from pgdorm.migrate._catalog._from_pg_objects import (
@@ -27,8 +33,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgIndex,
     PgNamespace,
     PgPartitionedTable,
-    PgPolicy,
-    PgRoles,
+    PgPolicies,
     PgType,
 )
 from pgdorm.migrate._catalog._snap_schema import (
@@ -37,41 +42,17 @@ from pgdorm.migrate._catalog._snap_schema import (
     SchemaSnapshot,
     TableSnapshot,
 )
-from pgdorm.model import AnyTable, Table, TypeTable, func, lit
+from pgdorm.migrate._catalog._types import CrossBoundaryFk
+from pgdorm.model import AnyTable, func, lit
 from pgdorm.query import select
 
 __all__ = [
     "extension_installed",
     "find_live_cross_boundary_fks",
     "introspect_schemas",
+    "introspect_schemas_with_fks",
     "validate_external_fks",
 ]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _Pass2Catalog:
-    attr: Sequence[Sequence[object]]
-    ad: Sequence[Sequence[object]]
-    con: Sequence[Sequence[object]]
-    idx: Sequence[Sequence[object]]
-    part: Sequence[Sequence[object]]
-    pol: Sequence[Sequence[object]]
-    desc: Sequence[Sequence[object]]
-    roles: Sequence[Sequence[object]]
-    rbac_rows: Sequence[Sequence[Sequence[object]]]
-    seed_rows: dict[str, Sequence[Sequence[object]]]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _RelPipeHandles:
-    attr: CatalogPipeHandle[Sequence[object]]
-    ad: CatalogPipeHandle[Sequence[object]]
-    con: CatalogPipeHandle[Sequence[object]]
-    idx: CatalogPipeHandle[Sequence[object]]
-    part: CatalogPipeHandle[Sequence[object]]
-    pol: CatalogPipeHandle[Sequence[object]]
-    desc: CatalogPipeHandle[Sequence[object]]
-    roles: CatalogPipeHandle[Sequence[object]]
 
 
 async def _fetch_pass1(
@@ -212,19 +193,18 @@ def _enqueue_rel_queries(
         .allow_seq_scan(reason="pg_catalog partition introspection")
     )
     h_pol = pipe.add(
-        select(PgPolicy)
+        select(PgPolicies)
         .columns(
-            PgPolicy.polrelid,
-            PgPolicy.polname,
-            PgPolicy.polcmd,
-            PgPolicy.polpermissive,
-            PgPolicy.polroles,
-            func("pg_get_expr", PgPolicy.polqual, PgPolicy.polrelid),
-            func("pg_get_expr", PgPolicy.polwithcheck, PgPolicy.polrelid),
+            PgPolicies.schemaname,
+            PgPolicies.tablename,
+            PgPolicies.policyname,
+            PgPolicies.permissive,
+            PgPolicies.roles,
+            PgPolicies.cmd,
+            PgPolicies.qual,
+            PgPolicies.with_check,
         )
-        .join(PgClass, on=PgPolicy.polrelid == PgClass.oid)
-        .join(PgNamespace, on=PgClass.relnamespace == PgNamespace.oid)
-        .where(PgNamespace.nspname.in_any(sch_list))
+        .where(PgPolicies.schemaname.in_any(sch_list))
         .allow_seq_scan(reason="pg_catalog policy introspection")
     )
     h_desc = pipe.add(
@@ -236,11 +216,6 @@ def _enqueue_rel_queries(
         )
         .allow_seq_scan(reason="pg_catalog description introspection")
     )
-    h_roles = pipe.add(
-        select(PgRoles)
-        .columns(PgRoles.oid, PgRoles.rolname)
-        .allow_seq_scan(reason="pg_catalog role oid map")
-    )
     return _RelPipeHandles(
         attr=h_attr,
         ad=h_ad,
@@ -249,7 +224,6 @@ def _enqueue_rel_queries(
         part=h_part,
         pol=h_pol,
         desc=h_desc,
-        roles=h_roles,
     )
 
 
@@ -273,6 +247,7 @@ async def _fetch_pass2(
     rel_oids: list[int],
     tracked_roles: frozenset[str],
     seed_targets: list[tuple[str, AnyTable]],
+    include_cross_fks: bool = False,
 ) -> _Pass2Catalog:
     rbac_selects = (
         _build_role_and_grant_selects(existing_schemas, tracked_roles) if tracked_roles else []
@@ -281,6 +256,9 @@ async def _fetch_pass2(
         rel_h = _enqueue_rel_queries(pipe, sch_list, rel_oids) if rel_oids else None
         h_rbac = [pipe.add(q) for q in rbac_selects]
         h_seeds = _enqueue_seed_queries(pipe, seed_targets)
+        h_cfks = (
+            pipe.add(build_cross_boundary_fk_select()) if include_cross_fks and rel_oids else None
+        )
 
     rbac_rows: list[list[Sequence[object]]] = [
         [r for r in h.all() if isinstance(r, Sequence)] for h in h_rbac
@@ -293,9 +271,9 @@ async def _fetch_pass2(
         part=rel_h.part.all() if rel_h is not None else (),
         pol=rel_h.pol.all() if rel_h is not None else (),
         desc=rel_h.desc.all() if rel_h is not None else (),
-        roles=rel_h.roles.all() if rel_h is not None else (),
         rbac_rows=rbac_rows,
         seed_rows={k: h.all() for k, h in h_seeds},
+        cross_fk_rows=h_cfks.all() if h_cfks is not None else (),
     )
 
 
@@ -306,57 +284,20 @@ def _group_by_oid(rows: Sequence[Sequence[object]]) -> dict[int, list[Sequence[o
     return grouped
 
 
-def _filter_active_rels(
-    rel_rows: Sequence[Sequence[object]],
-    ignore_tables: frozenset[str],
-    *,
-    multi: bool,
-) -> tuple[list[Sequence[object]], list[tuple[str, str]], set[str]]:
-    active_rels: list[Sequence[object]] = []
-    target_rels: list[tuple[str, str]] = []
-    active_keys: set[str] = set()
-    for rel in rel_rows:
-        sch, rname, is_part = str(rel[1]), str(rel[2]), bool(rel[7])
-        if is_part or rname in ignore_tables or f"{sch}.{rname}" in ignore_tables:
-            continue
-        active_rels.append(rel)
-        target_rels.append((sch, rname))
-        active_keys.add(f"{sch}.{rname}" if multi else rname)
-    return active_rels, target_rels, active_keys
-
-
-def _collect_seed_targets(
-    type_tables: Sequence[type],
-    active_keys: set[str],
-    *,
-    prim: str,
-    multi: bool,
-) -> list[tuple[str, AnyTable]]:
-    targets: list[tuple[str, AnyTable]] = []
-    for tt in type_tables:
-        if not issubclass(tt, (Table, TypeTable)):
-            continue
-        tname = getattr(tt, "__pg_table__", None)
-        tsch = getattr(tt, "__pg_schema__", None) or prim
-        key = f"{tsch}.{tname}" if multi else str(tname)
-        if key in active_keys:
-            targets.append((key, tt))
-    return targets
-
-
 def _assemble_live_tables(
     active_rels: Sequence[Sequence[object]],
     p2: _Pass2Catalog,
     *,
     multi: bool,
 ) -> dict[str, TableSnapshot]:
-    role_oid_map = {as_int(r[0]): str(r[1]) for r in p2.roles}
     ad_map = {(as_int(r[0]), as_int(r[1])): str(r[2]) for r in p2.ad if r[2] is not None}
     desc_map = {(as_int(r[0]), as_int(r[1])): str(r[2]) for r in p2.desc if r[2] is not None}
     attrs_by = _group_by_oid(p2.attr)
     cons_by = _group_by_oid(p2.con)
     idxs_by = _group_by_oid(p2.idx)
-    pols_by = _group_by_oid(p2.pol)
+    pols_by: dict[tuple[str, str], list[Sequence[object]]] = {}
+    for prow in p2.pol:
+        pols_by.setdefault((str(prow[0]), str(prow[1])), []).append(prow)
     part_by = {as_int(r[0]): r for r in p2.part}
 
     tables: dict[str, TableSnapshot] = {}
@@ -372,8 +313,7 @@ def _assemble_live_tables(
                 rel_idxs=idxs_by.get(oid_i, ()),
                 part_row=part_by.get(oid_i),
                 ad_map=ad_map,
-                rel_pols=pols_by.get(oid_i, ()),
-                role_oid_map=role_oid_map,
+                rel_pols=pols_by.get((sch, rname), ()),
                 desc_map=desc_map,
             )
         )
@@ -382,6 +322,65 @@ def _assemble_live_tables(
             tbl = replace(tbl, type_seeds=seeds)
         tables[key] = tbl
     return tables
+
+
+async def _introspect_impl(
+    pool: CatalogPool,
+    schemas: Sequence[str],
+    *,
+    primary_schema: str,
+    ignore_tables: frozenset[str],
+    type_tables: Sequence[type],
+    tracked_roles: frozenset[str],
+    include_cross_fks: bool,
+) -> tuple[SchemaSnapshot, tuple[CrossBoundaryFk, ...]]:
+    sch_list = list(dict.fromkeys(schemas))
+    if not sch_list:
+        return SchemaSnapshot(schema=primary_schema, schemas=(), tables={}), ()
+
+    ns_rows, rel_rows, ext_rows = await _fetch_pass1(pool, sch_list)
+    existing_schemas = tuple(str(r[1]) for r in ns_rows)
+    exts = tuple(str(r[0]) for r in ext_rows)
+    multi = len(sch_list) > 1
+
+    active_rels, target_rels, active_keys = _filter_active_rels(
+        rel_rows, ignore_tables, multi=multi
+    )
+    if not active_rels and not tracked_roles:
+        return (
+            SchemaSnapshot(
+                schema=primary_schema, schemas=existing_schemas, tables={}, extensions=exts
+            ),
+            (),
+        )
+
+    seed_targets = _collect_seed_targets(type_tables, active_keys, prim=primary_schema, multi=multi)
+    p2 = await _fetch_pass2(
+        pool,
+        sch_list,
+        existing_schemas,
+        rel_oids=[as_int(r[0]) for r in active_rels],
+        tracked_roles=tracked_roles,
+        seed_targets=seed_targets,
+        include_cross_fks=include_cross_fks,
+    )
+    tables = _assemble_live_tables(active_rels, p2, multi=multi)
+    out_roles: tuple[RoleSnapshot, ...] = ()
+    out_grants: tuple[GrantSnapshot, ...] = ()
+    if tracked_roles:
+        out_roles, out_grants = _parse_roles_and_grants_rows(
+            p2.rbac_rows, target_rels=tuple(target_rels), tracked_roles=tracked_roles
+        )
+    cfks = parse_cross_boundary_fk_rows(p2.cross_fk_rows, sch_list) if include_cross_fks else ()
+    snap = SchemaSnapshot(
+        schema=primary_schema,
+        schemas=existing_schemas,
+        tables=tables,
+        extensions=exts,
+        roles=out_roles,
+        grants=out_grants,
+    )
+    return snap, cfks
 
 
 async def introspect_schemas(
@@ -396,46 +395,38 @@ async def introspect_schemas(
     roles: Sequence[object] = (),
 ) -> SchemaSnapshot:
     """Introspect one or more PostgreSQL schemas into a normalized `SchemaSnapshot` (<= 2 RTTs)."""
-    sch_list = list(dict.fromkeys(schemas))
-    prim = primary_schema or default_schema or (sch_list[0] if sch_list else "public")
+    prim = primary_schema or default_schema or (schemas[0] if schemas else "public")
     if roles:
         tracked_roles = tracked_roles | frozenset(getattr(r, "name", str(r)) for r in roles)
-    if not sch_list:
-        return SchemaSnapshot(schema=prim, schemas=(), tables={})
-
-    ns_rows, rel_rows, ext_rows = await _fetch_pass1(pool, sch_list)
-    existing_schemas = tuple(str(r[1]) for r in ns_rows)
-    exts = tuple(str(r[0]) for r in ext_rows)
-    multi = len(sch_list) > 1
-
-    active_rels, target_rels, active_keys = _filter_active_rels(
-        rel_rows, ignore_tables, multi=multi
-    )
-    if not active_rels and not tracked_roles:
-        return SchemaSnapshot(schema=prim, schemas=existing_schemas, tables={}, extensions=exts)
-
-    seed_targets = _collect_seed_targets(type_tables, active_keys, prim=prim, multi=multi)
-    p2 = await _fetch_pass2(
+    snap, _ = await _introspect_impl(
         pool,
-        sch_list,
-        existing_schemas,
-        rel_oids=[as_int(r[0]) for r in active_rels],
+        schemas,
+        primary_schema=prim,
+        ignore_tables=ignore_tables,
+        type_tables=type_tables,
         tracked_roles=tracked_roles,
-        seed_targets=seed_targets,
+        include_cross_fks=False,
     )
-    tables = _assemble_live_tables(active_rels, p2, multi=multi)
+    return snap
 
-    out_roles: tuple[RoleSnapshot, ...] = ()
-    out_grants: tuple[GrantSnapshot, ...] = ()
-    if tracked_roles:
-        out_roles, out_grants = _parse_roles_and_grants_rows(
-            p2.rbac_rows, target_rels=tuple(target_rels), tracked_roles=tracked_roles
-        )
-    return SchemaSnapshot(
-        schema=prim,
-        schemas=existing_schemas,
-        tables=tables,
-        extensions=exts,
-        roles=out_roles,
-        grants=out_grants,
+
+async def introspect_schemas_with_fks(
+    pool: CatalogPool,
+    schemas: Sequence[str],
+    *,
+    primary_schema: str | None = None,
+    ignore_tables: frozenset[str] = frozenset(),
+    type_tables: Sequence[type] = (),
+    tracked_roles: frozenset[str] = frozenset(),
+) -> tuple[SchemaSnapshot, tuple[CrossBoundaryFk, ...]]:
+    """Introspect schemas and fuse live cross-boundary FK lookup into Pass 2 (<= 2 RTTs)."""
+    prim = primary_schema or (schemas[0] if schemas else "public")
+    return await _introspect_impl(
+        pool,
+        schemas,
+        primary_schema=prim,
+        ignore_tables=ignore_tables,
+        type_tables=type_tables,
+        tracked_roles=tracked_roles,
+        include_cross_fks=True,
     )

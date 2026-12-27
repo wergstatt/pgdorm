@@ -141,6 +141,7 @@ class _FakePool:
         one_results: list[object] | None = None,
         all_results: list[list[object]] | None = None,
         pipe_results: list[object] | None = None,
+        pipe_exc: Exception | None = None,
         tx_factory: list[_FakeTx] | None = None,
     ) -> None:
         self.dsn = f"postgres://fake/{uuid4().hex[:8]}"
@@ -149,6 +150,7 @@ class _FakePool:
         self._one_results = list(one_results or ())
         self._all_results = list(all_results or ())
         self._pipe_results = pipe_results
+        self._pipe_exc = pipe_exc
         self._tx_queue = list(tx_factory or ())
         self.ddls: list[object] = []
 
@@ -166,7 +168,7 @@ class _FakePool:
         return self._one_results.pop(0) if self._one_results else None
 
     def pipeline(self) -> _FakePipeline:
-        return _FakePipeline(self._pipe_results)
+        return _FakePipeline(self._pipe_results, exc=self._pipe_exc)
 
     def transaction(self) -> _FakeTx:
         return self._tx_queue.pop(0) if self._tx_queue else _FakeTx()
@@ -199,6 +201,9 @@ class _FakePoolSub(Pool):
 
     async def _execute_ddl(self, ddl: object) -> None:
         self.ddls.append(ddl)
+
+    def pipeline(self, *_args: object, **_kwargs: object) -> _FakePipeline:
+        return _FakePipeline()
 
     def transaction(self, *_args: object, **_kwargs: object) -> _FakeTx:
         return _FakeTx()
@@ -531,6 +536,19 @@ async def test_exec_batch_and_ledger_error_branches() -> None:
     miss_pool = _FakePool(all_exc=_pg_err("42P01", "missing"))
     assert await lq_mod.adopted_history(miss_pool) == []
     assert await lq_mod.adopted_history(miss_pool, schema="core") == []
+    uid = uuid4()
+    assert (
+        await lq_mod.find_already_applied_steps(
+            miss_pool, target_schema="public", version="v1", checksum=uid
+        )
+        == frozenset()
+    )
+    assert (
+        await lq_mod.find_already_applied_steps(
+            _FakePool(), target_schema="public", version="v1", checksum=uid
+        )
+        == frozenset()
+    )
 
     # latest_applied_and_failed drops stale failed record with id <= applied.id.
     app_rec = _rec(5, "20260102_bbbbbb", status=2)
@@ -544,26 +562,35 @@ async def test_exec_batch_and_ledger_error_branches() -> None:
     # _ledger.py non-missing error re-raises & active lock in parent check.
     with pytest.raises(PostgresError):
         await ledger_mod._read_layout_fingerprint(bad_pool)
-    with pytest.raises(PostgresError):
-        await ledger_mod._double_check_layout_in_tx(
-            _FakeTx(one_or_none_exc=_pg_err("42501")), uuid4()
-        )
     fp = ledger_mod._ledger_fingerprint()
     boot_pool = _FakePool(
         one_results=[(fp,)],
-        tx_factory=[_FakeTx(execute_exc=_pg_err("42501"))],
+        pipe_exc=_pg_err("42501"),
     )
     with pytest.raises(PostgresError):
         await ledger_mod.check_no_active_running(boot_pool, "public")
     with pytest.raises(PostgresError):
         await ledger_mod._acquire_fast_1rtt(
-            _FakePool(tx_factory=[_FakeTx(pipe_exc=_pg_err("42501"))]),
+            _FakePool(pipe_exc=_pg_err("42501")),
             eff_schema="public",
             lock_key="k",
             reclaim_stmt=object(),
             rec_row=app_rec,
             start_detail=None,
         )
+    upgrade_mod = _mod("pgdorm.migrate._exec._upgrade")
+    with pytest.raises(PostgresError):
+        await upgrade_mod._fetch_history_and_live_fks(
+            _FakePool(pipe_exc=_pg_err("42501")), "public", ("public",)
+        )
+    role_step = pgdm.MigrationStep(
+        op_kind="create_role", description="r", action=cat.DdlAction(ddl=object())
+    )
+    py_step = pgdm.MigrationStep(
+        op_kind="run_python", description="p", action=cat.PythonAction(name="p", fn=lambda _c: None)
+    )
+    assert not batch_mod._can_pipeline_ddl_steps((role_step, role_step))
+    assert not batch_mod._can_pipeline_ddl_steps((py_step, py_step))
     with pytest.raises(pgdm.MigrationLockError, match="already holds the lease"):
         await ledger_mod._acquire_with_parent_check(
             _FakePool(tx_factory=[_FakeTx(pipe_results=[None, None, app_rec, None])]),
@@ -576,13 +603,18 @@ async def test_exec_batch_and_ledger_error_branches() -> None:
         )
 
     # acquire_running retries once on missing-ledger error (42P01) when pool was cached warm.
-    retry_pool = _FakePool(
-        one_results=[(fp,)],
-        tx_factory=[
-            _FakeTx(pipe_exc=_pg_err("42P01", "dropped ledger")),
-            _FakeTx(pipe_results=[None, None, app_rec, None]),
-        ],
-    )
+    class _RetryAcquirePool(_FakePool):
+        def __init__(self) -> None:
+            super().__init__(one_results=[(fp,)])
+            self._pipe_attempts = 0
+
+        def pipeline(self) -> _FakePipeline:
+            self._pipe_attempts += 1
+            if self._pipe_attempts == 1:
+                return _FakePipeline(exc=_pg_err("42P01", "dropped ledger"))
+            return _FakePipeline([None, None, app_rec, None])
+
+    retry_pool = _RetryAcquirePool()
     lq_mod._BOOTSTRAPPED_POOLS.add(lq_mod._pool_token(retry_pool))
     rec_id = await ledger_mod.acquire_running(
         retry_pool,
@@ -723,21 +755,14 @@ async def test_exec_partition_index_runner_and_tx_retry_branches() -> None:
         description="flaky",
         action=cat.PythonAction(name="flaky", fn=_flaky_py),
     )
-
-    class _SeqRetryPool(_FakePool):
-        def transaction(self) -> _FakeTx:
-            return _FakeTx()
-
     res_h = await tx_mod.run_tx_step_group(
-        _SeqRetryPool(),
+        _FakePool(),
         1,
         [(0, py_step)],
         lock_policy=pgdm.LockPolicy(lock_retries=2, lock_retry_delay=0.001),
         managed_schemas=("public",),
     )
-    assert res_h is None
-    assert calls == 2
-    assert live_snap.schema == "public"
+    assert (res_h, calls, live_snap.schema) == (None, 2, "public")
 
     # sync_schema closes out an already-converged failed SYNC when plan is empty.
     lq_mod = _mod("pgdorm.migrate._exec._ledger_queries")
@@ -745,28 +770,18 @@ async def test_exec_partition_index_runner_and_tx_retry_branches() -> None:
     rec_done = _rec(9, "20260105_eeeeee", status=2, after_hash=empty_hash)
     rec_fail = _rec(8, "20260104_dddddd", status=3, before_hash="hash_prev")
     rec_prev = _rec(7, "20260103_cccccc", status=2, after_hash="hash_prev")
+    q_pipes = [[[], [], []], [rec_prev, rec_fail], [None, None, rec_done, None], [rec_done, None]]
 
     class _SyncEmptyPool(_FakePool):
-        def __init__(self) -> None:
-            super().__init__(
-                tx_factory=[_FakeTx(pipe_results=[None, None, rec_done, None])],
-            )
-            self._pipe_queue: list[list[object]] = [
-                [[], [], []],
-                [rec_prev, rec_fail],
-                [rec_done, None],
-            ]
-
         def pipeline(self) -> _FakePipeline:
-            return _FakePipeline(self._pipe_queue.pop(0) if self._pipe_queue else [])
+            return _FakePipeline(q_pipes.pop(0) if q_pipes else [])
 
         async def execute(self, _stmt: object) -> int:
             return 0
 
     sync_pool = _SyncEmptyPool()
     lq_mod._BOOTSTRAPPED_POOLS.add(lq_mod._pool_token(sync_pool))
-    res_rec = await runner_mod.sync_schema(sync_pool, (), schema="public")
-    assert res_rec is rec_done
+    assert await runner_mod.sync_schema(sync_pool, (), schema="public") is rec_done
 
 
 async def _noop_coro() -> None:

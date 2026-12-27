@@ -17,20 +17,44 @@ from pgdorm.migrate._catalog._canon_rows import (
     can_canon_index_opclasses,
     pack_canon_rows,
 )
-from pgdorm.migrate._catalog._snap_index import PolicySnapshot
+from pgdorm.migrate._catalog._snap_index import IndexSnapshot, PolicySnapshot
 from pgdorm.migrate._catalog._snap_schema import SchemaSnapshot, TableSnapshot
 from pgdorm.migrate.enums import IndexMethod
 from pgdorm.query import CompiledQuery, Executable
 from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime import PostgresError, TxOptions
 
-_CANON_CACHE: dict[str, SchemaSnapshot] = {}
+_TABLE_CANON_CACHE: dict[str, TableSnapshot] = {}
 _CANON_RECOVERABLE_ERRORS = (PostgresError, RuntimeError, ValueError, TypeError)
 
 
 def clear_canon_cache() -> None:
     """Clear the process-local `pg_temp` canonicalization cache."""
-    _CANON_CACHE.clear()
+    _TABLE_CANON_CACHE.clear()
+
+
+def _index_needs_canon(ix: IndexSnapshot) -> bool:
+    return ix.where_sql is not None or bool(ix.exprs) or any(o is not None for o in ix.opclasses)
+
+
+def _table_needs_canon(tbl: TableSnapshot) -> bool:
+    if tbl.checks or tbl.policies:
+        return True
+    if any(c.default_sql is not None or c.generated_expr is not None for c in tbl.columns):
+        return True
+    return any(_index_needs_canon(ix) for ix in tbl.indexes)
+
+
+def _table_canon_key(tbl: TableSnapshot, *, has_trgm: bool, schema_tables: tuple[str, ...]) -> str:
+    base = SchemaSnapshot(schema=tbl.schema or "public", tables={tbl.name: tbl}).canonical_hash()
+    needs_trgm = any(
+        opc is not None and "trgm" in opc.lower() for ix in tbl.indexes for opc in ix.opclasses
+    )
+    if needs_trgm:
+        base = f"{base}:trgm={int(has_trgm)}"
+    if tbl.policies:
+        base = f"{base}:st={','.join(schema_tables)}"
+    return base
 
 
 class _CanonRollbackError(Exception):
@@ -120,6 +144,8 @@ async def _stage_table_objects(
 ) -> bool:
     all_ok = True
     for j, ix in enumerate(tbl.indexes):
+        if not _index_needs_canon(ix):
+            continue
         using = _index_using_str(ix.using)
         if not can_canon_index_opclasses(ix.opclasses, has_pg_trgm=has_trgm, using=using):
             all_ok = False
@@ -203,28 +229,45 @@ async def _fetch_temp_canon_rows(tx: _CanonTx, temp_names: list[str]) -> CanonRo
     )
 
 
-async def _try_fast_1rtt_canon(
-    pool: _CanonPool, desired: SchemaSnapshot, has_trgm: bool
-) -> tuple[dict[str, str], dict[str, str], CanonRows] | None:
-    """Fast 1-RTT `pg_temp` canonicalization using `ON COMMIT DROP` + fused `COMMIT`."""
-    if any(tbl.policies for tbl in desired.tables.values()):
-        return None
+def _collect_fast_canon_ddls(
+    desired: SchemaSnapshot, *, has_trgm: bool
+) -> tuple[list[CompiledDdl], dict[str, str], dict[str, str], bool, bool]:
+    name_counts: dict[str, int] = {}
+    for tbl in desired.tables.values():
+        name_counts[tbl.name] = name_counts.get(tbl.name, 0) + 1
     ddls: list[CompiledDdl] = []
     temp_names: dict[str, str] = {}
     idx_alias_map: dict[str, str] = {}
+    all_ok = True
+    has_policies = False
     for i, (tkey, tbl) in enumerate(sorted(desired.tables.items())):
-        tname = f"_pgdorm_canon_{i}_{tbl.name}"[:60]
+        tname = tbl.name if name_counts[tbl.name] == 1 else f"_pgdorm_canon_{i}_{tbl.name}"[:60]
         ddls.append(build_temp_table_ddl(tname, tbl))
         temp_names[tkey] = tname
         for j, ix in enumerate(tbl.indexes):
+            if not _index_needs_canon(ix):
+                continue
             using = _index_using_str(ix.using)
             if not can_canon_index_opclasses(ix.opclasses, has_pg_trgm=has_trgm, using=using):
-                return None
+                all_ok = False
+                continue
             iname = f"_pgd_cix_{i}_{j}"
             ddls.append(build_temp_index_ddl(tname, iname, ix))
             idx_alias_map[f"{tname}:{ix.name}"] = iname
+        for pol in tbl.policies:
+            has_policies = True
+            ddls.append(build_temp_policy_ddl(tname, pol))
+    return ddls, temp_names, idx_alias_map, all_ok, has_policies
 
-    bundle = build_temp_canon_selects(list(temp_names.values()), include_policies=False)
+
+async def _try_fast_1rtt_canon(
+    pool: _CanonPool, desired: SchemaSnapshot, has_trgm: bool
+) -> tuple[dict[str, str], dict[str, str], CanonRows, bool] | None:
+    """Fast 1-RTT `pg_temp` canonicalization using `ON COMMIT DROP` + fused `COMMIT`."""
+    ddls, temp_names, idx_alias_map, all_ok, has_policies = _collect_fast_canon_ddls(
+        desired, has_trgm=has_trgm
+    )
+    bundle = build_temp_canon_selects(list(temp_names.values()), include_policies=has_policies)
     try:
         async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
             for ddl in ddls:
@@ -234,6 +277,7 @@ async def _try_fast_1rtt_canon(
             h_ad = pipe.add(bundle.ad)
             h_con = pipe.add(bundle.con)
             h_idx = pipe.add(bundle.idx)
+            h_pol = pipe.add(bundle.pol) if bundle.pol is not None else None
     except _CANON_RECOVERABLE_ERRORS:
         return None
     else:
@@ -242,9 +286,9 @@ async def _try_fast_1rtt_canon(
             _rows_from_handle(h_ad),
             _rows_from_handle(h_con),
             _rows_from_handle(h_idx),
-            (),
+            _rows_from_handle(h_pol) if h_pol is not None else (),
         )
-        return temp_names, idx_alias_map, rows
+        return temp_names, idx_alias_map, rows, all_ok
 
 
 def _trigger_rollback() -> None:
@@ -276,41 +320,44 @@ async def canonicalize_snapshot_with_pg(
     installed_extensions: frozenset[str] | set[str] | tuple[str, ...] | None = None,
 ) -> SchemaSnapshot:
     """Canonicalize desired snapshot expressions using live PostgreSQL catalog formatting."""
+    if not desired.tables or not isinstance(pool, _CanonPool):
+        return desired
     ext_set = set(desired.extensions)
     if installed_extensions is not None:
         ext_set.update(installed_extensions)
     has_trgm = "pg_trgm" in ext_set
-    needs_trgm = any(
-        opc is not None and "trgm" in opc.lower()
-        for tbl in desired.tables.values()
-        for ix in tbl.indexes
-        for opc in ix.opclasses
-    )
-    cache_key = (
-        f"{desired.canonical_hash()}:trgm={int(has_trgm)}"
-        if needs_trgm
-        else desired.canonical_hash()
-    )
-    cached = _CANON_CACHE.get(cache_key)
-    if cached is not None:
-        return cached
-    if not desired.tables or not isinstance(pool, _CanonPool):
-        _CANON_CACHE[cache_key] = desired
-        return desired
-    fast = await _try_fast_1rtt_canon(pool, desired, has_trgm)
+    schema_tables = tuple(sorted(desired.tables))
+
+    resolved: dict[str, TableSnapshot] = {}
+    uncached: dict[str, TableSnapshot] = {}
+    key_map: dict[str, str] = {}
+    for tkey, tbl in desired.tables.items():
+        if not _table_needs_canon(tbl):
+            resolved[tkey] = tbl
+            continue
+        ck = _table_canon_key(tbl, has_trgm=has_trgm, schema_tables=schema_tables)
+        hit = _TABLE_CANON_CACHE.get(ck)
+        if hit is not None:
+            resolved[tkey] = hit
+            continue
+        uncached[tkey] = tbl
+        key_map[tkey] = ck
+
+    if not uncached:
+        return replace(desired, tables=resolved)
+
+    sub_desired = replace(desired, tables=uncached)
+    fast = await _try_fast_1rtt_canon(pool, sub_desired, has_trgm)
     if fast is not None:
-        temp_names, idx_alias_map, rows = fast
-        all_ok = True
+        temp_names, idx_alias_map, rows, all_ok = fast
     else:
         temp_names, idx_alias_map, rows, all_ok = await _run_fallback_canon(
             pool, desired, has_trgm=has_trgm
         )
 
-    new_tables = {
-        tkey: apply_canon_to_table(tbl, temp_names.get(tkey), rows, idx_alias_map)
-        for tkey, tbl in desired.tables.items()
-    }
-    result = replace(desired, tables=new_tables)
-    if all_ok:
-        _CANON_CACHE[cache_key] = result
-    return result
+    for tkey, tbl in uncached.items():
+        canon_tbl = apply_canon_to_table(tbl, temp_names.get(tkey), rows, idx_alias_map)
+        resolved[tkey] = canon_tbl
+        if all_ok:
+            _TABLE_CANON_CACHE[key_map[tkey]] = canon_tbl
+    return replace(desired, tables=resolved)

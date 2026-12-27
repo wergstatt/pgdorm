@@ -7,7 +7,7 @@ from pgdorm.migrate._catalog import (
     DriftError,
     DriftReport,
     MigrationError,
-    introspect_schemas,
+    introspect_schemas_with_fks,
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec._ledger import (
@@ -16,7 +16,6 @@ from pgdorm.migrate._exec._ledger import (
     acquire_running,
     check_no_active_running,
     complete_migration,
-    latest_applied,
     remember_recorded_snapshot,
 )
 from pgdorm.migrate._exec._policy import (
@@ -86,8 +85,7 @@ async def baseline_schema(
         .split(",", 1)[0]
         .strip()
     )
-    await check_no_active_running(pool, prim)
-    existing = await latest_applied(pool, schema=prim)
+    existing = await check_no_active_running(pool, prim, fetch_latest=True)
     if existing is not None:
         raise MigrationError(
             f"Schema '{prim}' already has applied migration history (latest={existing.version})"
@@ -96,19 +94,24 @@ async def baseline_schema(
     desired = snapshot_from_tables(
         *tbls, schema=prim, schemas=managed, roles=roles, grants=grants, extensions=exts
     )
-    await enforce_closed_world_fks(
-        pool, managed, desired=desired, primary_schema=prim, check_live=True
-    )
     as_of_roles = set(roles_from_ops(as_of.ops)) if isinstance(as_of, Migration) else set()
     tracked = frozenset(r.name for r in desired.roles) | frozenset(as_of_roles)
     type_tbls = tuple(t for t in tbls if getattr(t, "__pg_is_type_table__", False))
-    live = await introspect_schemas(
+    live, live_cfks = await introspect_schemas_with_fks(
         pool,
         managed,
         primary_schema=prim,
         ignore_tables=pol.ignore_tables,
         type_tables=type_tbls,
         tracked_roles=tracked,
+    )
+    await enforce_closed_world_fks(
+        pool,
+        managed,
+        desired=desired,
+        primary_schema=prim,
+        check_live=True,
+        prefetched_live_fks=live_cfks,
     )
     live_hash = live.canonical_hash()
     alt_live_hash = replace(live, extensions=desired.extensions).canonical_hash()

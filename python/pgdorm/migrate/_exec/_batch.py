@@ -15,6 +15,7 @@ from pgdorm.migrate._exec._partition_index import (
     execute_online_partitioned_index,
 )
 from pgdorm.migrate._plan import PlanOp, normalize_migration_ops
+from pgdorm.query import CompiledQuery
 from pgdorm.runtime import Pool
 
 _ADD_NN_NV_RE = re.compile(
@@ -144,13 +145,21 @@ async def _exec_ddl_on(conn: object, ddl: object) -> None:
     raise TypeError(f"Connection object {type(conn).__name__} does not support DDL execution")
 
 
-async def _exec_ddl_action(conn: object, step: MigrationStep, action: DdlAction) -> None:
+async def _exec_ddl_action(
+    conn: object,
+    step: MigrationStep,
+    action: DdlAction,
+    *,
+    known_indexes: frozenset[tuple[str, str]] | None = None,
+) -> None:
     if action.partitioned_index is not None:
         await execute_online_partitioned_index(conn, step)
         return
     if action.concurrent_index is not None and isinstance(conn, Pool):
         idx_sch, idx_name = action.concurrent_index
-        if await check_or_clean_concurrent_index(conn, idx_sch, idx_name):
+        if (known_indexes is None or (idx_sch, idx_name) in known_indexes) and (
+            await check_or_clean_concurrent_index(conn, idx_sch, idx_name)
+        ):
             return
     if step.op_kind == "create_role":
         await run_idempotent_create_role(conn, action.ddl)
@@ -178,10 +187,9 @@ async def execute_step(
     known_invalid_indexes: frozenset[tuple[str, str]] | None = None,
 ) -> None:
     """Execute a single compiled `MigrationStep` against a `Pool` or `Transaction`."""
-    del known_invalid_indexes
     action = step.action
     if isinstance(action, DdlAction):
-        await _exec_ddl_action(conn, step, action)
+        await _exec_ddl_action(conn, step, action, known_indexes=known_invalid_indexes)
     elif isinstance(action, QueryAction):
         await _exec_query_action(conn, action)
     else:
@@ -191,6 +199,20 @@ async def execute_step(
                 "Non-atomic RunPython(atomic=False) requires a Pool, not a Transaction"
             )
         await action.fn(conn)
+
+
+def _can_pipeline_ddl_steps(steps: Sequence[MigrationStep]) -> bool:
+    if len(steps) < 2:
+        return False
+    for step in steps:
+        if not step.transactional or step.separate_tx:
+            return False
+        if isinstance(step.action, DdlAction):
+            if step.op_kind == "create_role" or step.action.partitioned_index is not None:
+                return False
+        elif not isinstance(step.action, QueryAction):
+            return False
+    return True
 
 
 async def apply_ddl(
@@ -206,6 +228,18 @@ async def apply_ddl(
     raw_schema = str(schema or getattr(pool, "search_path", None) or "public")
     eff_schema = raw_schema.split(",", 1)[0].strip()
     plan = compile_plan(norm_ops, schema=eff_schema, title="apply_ddl", online=online)
+    if _can_pipeline_ddl_steps(plan.steps):
+        async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+            for step in plan.steps:
+                if isinstance(step.action, DdlAction):
+                    cq = CompiledQuery(
+                        sql=step.action.ddl.sql, params=(), op_tag="ddl", cacheable=False
+                    )
+                    pipe._enqueue(None, cq, with_handle=False)
+                else:
+                    assert isinstance(step.action, QueryAction)
+                    pipe._enqueue(None, step.action.query, with_handle=False)
+        return plan
     for step in plan.steps:
         await execute_step(pool, step)
     return plan

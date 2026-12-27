@@ -40,18 +40,25 @@ from pgdorm.migrate._exec._tx_batch import (
     run_tx_step_group,
 )
 from pgdorm.migrate._exec._verify import (
+    _plan_migration_core,
     _unpack_tables_arg,
     check_drift,
-    plan_migration,
 )
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationModeEnum, MigrationStatusEnum
 from pgdorm.runtime import Pool
 
 
-async def _exec_non_tx_step(pool: Pool, rec_id: int, step_idx: int, step: MigrationStep) -> None:
+async def _exec_non_tx_step(
+    pool: Pool,
+    rec_id: int,
+    step_idx: int,
+    step: MigrationStep,
+    *,
+    known_indexes: frozenset[tuple[str, str]] | None = None,
+) -> None:
     t0 = time.monotonic()
     try:
-        await execute_step(pool, step)
+        await execute_step(pool, step, known_invalid_indexes=known_indexes)
     except Exception as exc:
         await record_step_event(
             pool,
@@ -152,6 +159,26 @@ async def _finalize_after_hash(
     return actual_h
 
 
+def _build_after_hash_check(
+    plan: MigrationPlan,
+    ctx: PlanRunContext,
+    ignore_tables: frozenset[str],
+    *,
+    is_last: bool,
+) -> AfterHashCheck | None:
+    if not (is_last and ctx.expected_after_hash is not None and ctx.after_hash_schemas):
+        return None
+    return AfterHashCheck(
+        schema=plan.schema,
+        version=plan.version,
+        schemas=ctx.after_hash_schemas,
+        expected_hash=ctx.expected_after_hash,
+        ignore_tables=ignore_tables,
+        tracked_roles=ctx.tracked_roles,
+        expected_extensions=ctx.expected_extensions,
+    )
+
+
 async def _execute_step_groups(
     pool: Pool,
     plan: MigrationPlan,
@@ -164,24 +191,14 @@ async def _execute_step_groups(
     ctx: PlanRunContext,
 ) -> str | None:
     verified_after_hash: str | None = plan.after_snapshot_hash
+    known_indexes = None if ctx.already_applied_steps else ctx.known_live_indexes
     for g_idx, (is_tx, group_steps) in enumerate(groups):
         hb.check_alive()
         pending = await _filter_pending_steps(pool, rec_id, group_steps, ctx.already_applied_steps)
         if not pending:
             continue
-        is_last = g_idx == len(groups) - 1
-        after_chk = (
-            AfterHashCheck(
-                schema=plan.schema,
-                version=plan.version,
-                schemas=ctx.after_hash_schemas,
-                expected_hash=ctx.expected_after_hash,
-                ignore_tables=policy.ignore_tables,
-                tracked_roles=ctx.tracked_roles,
-                expected_extensions=ctx.expected_extensions,
-            )
-            if is_last and ctx.expected_after_hash is not None and ctx.after_hash_schemas
-            else None
+        after_chk = _build_after_hash_check(
+            plan, ctx, policy.ignore_tables, is_last=g_idx == len(groups) - 1
         )
         if is_tx:
             chk_h = await run_tx_step_group(
@@ -197,7 +214,7 @@ async def _execute_step_groups(
         else:
             for idx, step in pending:
                 hb.check_alive()
-                await _exec_non_tx_step(pool, rec_id, idx, step)
+                await _exec_non_tx_step(pool, rec_id, idx, step, known_indexes=known_indexes)
     hb.check_alive()
     return verified_after_hash
 
@@ -329,7 +346,9 @@ async def sync_schema(
     pol = policy or MigrationPolicy()
     if schemas is not None:
         pol = replace(pol, schemas=tuple(schemas))
-    plan = await plan_migration(pool, tables, schema=schema, title=title, policy=pol)
+    plan, live_snap = await _plan_migration_core(
+        pool, tables, schema=schema, title=title, policy=pol
+    )
     if plan.is_empty:
         latest, failed_rec = await latest_applied_and_failed(pool, schema=plan.schema)
         if (
@@ -357,6 +376,11 @@ async def sync_schema(
     managed = plan.schemas or (plan.schema,)
     _, t_roles, _, _ = _unpack_tables_arg(tables)
     tracked = frozenset(str(getattr(r, "name", r)) for r in t_roles)
+    live_idxs = frozenset(
+        (tbl.schema or live_snap.schema, ix.name)
+        for tbl in live_snap.tables.values()
+        for ix in tbl.indexes
+    )
     return await _run_compiled_plan(
         pool,
         replace(plan, after_snapshot_hash=None),
@@ -367,6 +391,7 @@ async def sync_schema(
             after_hash_schemas=managed,
             tracked_roles=tracked,
             managed_schemas=managed,
+            known_live_indexes=live_idxs,
         ),
     )
 

@@ -93,6 +93,17 @@ class PgPolicy(Table, schema="pg_catalog", read_only=True):
     polwithcheck: Col[str | None] = col(default=None)
 
 
+class PgPolicies(Table, schema="pg_catalog", read_only=True):
+    schemaname: Col[str] = col()
+    tablename: Col[str] = col()
+    policyname: Col[str] = col()
+    permissive: Col[str] = col()
+    roles: Col[list[str] | None] = col(default=None)
+    cmd: Col[str] = col()
+    qual: Col[str | None] = col(default=None)
+    with_check: Col[str | None] = col(default=None)
+
+
 class PgDescription(Table, schema="pg_catalog", read_only=True):
     objoid: Col[int] = pk()
     classoid: Col[int] = pk()

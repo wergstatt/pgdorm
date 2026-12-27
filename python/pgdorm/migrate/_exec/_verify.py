@@ -4,13 +4,16 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
+    CrossBoundaryFk,
     DriftReport,
     MigrationError,
     MigrationPlan,
     SchemaSnapshot,
+    TableSnapshot,
     canonicalize_snapshot_with_pg,
     find_live_cross_boundary_fks,
     introspect_schemas,
+    introspect_schemas_with_fks,
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec._batch import _group_steps
@@ -27,6 +30,7 @@ from pgdorm.migrate._exec._policy import (
     infer_target_schema,
     resolve_managed_schemas,
     resolve_target,
+    roles_from_ops,
 )
 from pgdorm.migrate._plan import (
     Migration,
@@ -38,37 +42,14 @@ from pgdorm.migrate._plan import (
 from pgdorm.migrate.enums import MigrationStatusEnum
 from pgdorm.runtime import Pool, ReadPool
 
-_ROLE_SINGLE_ATTR_KINDS: frozenset[str] = frozenset(
-    {
-        "grant_schema",
-        "revoke_schema",
-        "grant_table",
-        "revoke_table",
-        "grant_schema_sequences",
-        "revoke_schema_sequences",
-        "alter_default_privileges",
-    }
-)
-
-
-def roles_from_ops(ops: Sequence[object]) -> tuple[str, ...]:
-    """Extract sorted unique non-PUBLIC role names referenced by a sequence of `MigrationOp`s."""
-    found: set[str] = set()
-    for op in ops:
-        kind = getattr(op, "op_kind", "")
-        if kind == "create_role":
-            found.add(str(getattr(op, "name", "")))
-        elif kind in ("grant_role", "revoke_role"):
-            found.add(str(getattr(op, "role", "")))
-            found.add(str(getattr(op, "grantee", "")))
-        elif kind in _ROLE_SINGLE_ATTR_KINDS:
-            found.add(str(getattr(op, "role", "")))
-        elif kind == "create_policy":
-            for r in getattr(op, "roles", ()):
-                found.add(str(r))
-    found.discard("PUBLIC")
-    found.discard("")
-    return tuple(sorted(found))
+__all__ = [
+    "check_drift",
+    "enforce_closed_world_fks",
+    "introspect_schema",
+    "plan_migration",
+    "plan_upgrade",
+    "roles_from_ops",
+]
 
 
 def _unpack_tables_arg(
@@ -114,6 +95,18 @@ async def introspect_schema(
         tracked_roles=tracked_roles,
         roles=roles,
     )
+
+
+def _align_recorded_type_seeds(recorded: SchemaSnapshot, desired: SchemaSnapshot) -> SchemaSnapshot:
+    updated: dict[str, TableSnapshot] = {
+        key: replace(r_tbl, type_seeds=d_tbl.type_seeds)
+        if (d_tbl := desired.tables.get(key)) is not None
+        and not r_tbl.type_seeds
+        and d_tbl.type_seeds
+        else r_tbl
+        for key, r_tbl in recorded.tables.items()
+    }
+    return replace(recorded, tables=updated)
 
 
 async def check_drift(
@@ -180,7 +173,7 @@ async def check_drift(
         lookup_recorded_snapshot(applied.after_snapshot_hash) if applied is not None else None
     )
     if recorded_snap is not None and not seed_mismatch:
-        report = detect_drift(recorded_snap, live)
+        report = detect_drift(_align_recorded_type_seeds(recorded_snap, desired), live)
     else:
         canon_desired = await canonicalize_snapshot_with_pg(pool, desired)
         report = detect_drift(desired, live, canonical_recorded=canon_desired)
@@ -202,14 +195,9 @@ async def check_drift(
 def _record_fk_violation(
     violations: list[str],
     seen: set[tuple[str, str, str, str, str]],
-    *,
-    tag: str,
-    src_schema: str,
-    src_table: str,
-    fk_name: str,
-    ref_schema: str,
-    ref_table: str,
+    entry: tuple[str, str, str, str, str, str],
 ) -> None:
+    tag, src_schema, src_table, fk_name, ref_schema, ref_table = entry
     key = (tag, src_schema, src_table, ref_schema, ref_table)
     if key not in seen:
         seen.add(key)
@@ -233,12 +221,14 @@ def _collect_table_fk_violations(
             _record_fk_violation(
                 violations,
                 seen,
-                tag="OUTWARD",
-                src_schema=s_sch,
-                src_table=tname,
-                fk_name=str(getattr(fk, "name", "")),
-                ref_schema=r_sch,
-                ref_table=str(getattr(fk, "ref_table", "")),
+                (
+                    "OUTWARD",
+                    s_sch,
+                    tname,
+                    str(getattr(fk, "name", "")),
+                    r_sch,
+                    str(getattr(fk, "ref_table", "")),
+                ),
             )
 
 
@@ -264,12 +254,14 @@ def _collect_op_fk_violations(
                 _record_fk_violation(
                     violations,
                     seen,
-                    tag="OUTWARD",
-                    src_schema=s_sch,
-                    src_table=s_tbl,
-                    fk_name=str(getattr(fk, "name", "")),
-                    ref_schema=r_sch,
-                    ref_table=str(getattr(fk, "ref_table", "")),
+                    (
+                        "OUTWARD",
+                        s_sch,
+                        s_tbl,
+                        str(getattr(fk, "name", "")),
+                        r_sch,
+                        str(getattr(fk, "ref_table", "")),
+                    ),
                 )
 
 
@@ -281,6 +273,7 @@ async def enforce_closed_world_fks(
     ops: Sequence[object] = (),
     primary_schema: str = "public",
     check_live: bool = True,
+    prefetched_live_fks: Sequence[CrossBoundaryFk] | None = None,
 ) -> None:
     """Reject OUTWARD and INWARD foreign keys crossing the managed schema boundary."""
     managed_set = set(managed_schemas)
@@ -291,22 +284,89 @@ async def enforce_closed_world_fks(
             _collect_table_fk_violations(tbl, managed_set, primary_schema, violations, seen)
     _collect_op_fk_violations(ops, managed_set, primary_schema, violations, seen)
     if check_live:
-        for cfk in await find_live_cross_boundary_fks(pool, managed_schemas):
+        live_fks = (
+            prefetched_live_fks
+            if prefetched_live_fks is not None
+            else await find_live_cross_boundary_fks(pool, managed_schemas)
+        )
+        for cfk in live_fks:
             _record_fk_violation(
                 violations,
                 seen,
-                tag=cfk.direction.upper(),
-                src_schema=cfk.source_schema,
-                src_table=cfk.source_table,
-                fk_name=cfk.constraint_name,
-                ref_schema=cfk.target_schema,
-                ref_table=cfk.target_table,
+                (
+                    cfk.direction.upper(),
+                    cfk.source_schema,
+                    cfk.source_table,
+                    cfk.constraint_name,
+                    cfk.target_schema,
+                    cfk.target_table,
+                ),
             )
     if violations:
         raise MigrationError(
             f"Closed-world FK boundary violation across managed schemas {tuple(managed_schemas)}: "
             + "; ".join(violations)
         )
+
+
+async def _plan_migration_core(
+    pool: Pool,
+    tables: object,
+    *,
+    schema: str | None,
+    title: str,
+    policy: MigrationPolicy,
+) -> tuple[MigrationPlan, SchemaSnapshot]:
+    tbls, roles, grants, exts = _unpack_tables_arg(tables)
+    prim = _first_schema(
+        infer_target_schema(
+            schema or getattr(pool, "search_path", None), tbls, schemas=policy.schemas
+        )
+    )
+    managed = resolve_managed_schemas(prim, tbls, schemas=policy.schemas)
+    desired = snapshot_from_tables(
+        *tbls, schema=prim, schemas=managed, roles=roles, grants=grants, extensions=exts
+    )
+    await enforce_closed_world_fks(
+        pool, managed, desired=desired, primary_schema=prim, check_live=False
+    )
+    tracked = frozenset(r.name for r in desired.roles)
+    type_tbls = tuple(t for t in tbls if getattr(t, "__pg_is_type_table__", False))
+    live, live_cfks = await introspect_schemas_with_fks(
+        pool,
+        managed,
+        primary_schema=prim,
+        ignore_tables=policy.ignore_tables,
+        type_tables=type_tbls,
+        tracked_roles=tracked,
+    )
+    if live.tables:
+        await enforce_closed_world_fks(
+            pool,
+            managed,
+            desired=desired,
+            primary_schema=prim,
+            check_live=True,
+            prefetched_live_fks=live_cfks,
+        )
+    canon_desired = await canonicalize_snapshot_with_pg(
+        pool, desired, installed_extensions=frozenset(live.extensions)
+    )
+    ops = diff_snapshots(live, desired, canonical_desired=canon_desired)
+    aligned_target = replace(
+        canon_desired,
+        extensions=tuple(sorted(set(live.extensions) | set(canon_desired.extensions))),
+    )
+    plan = compile_plan(
+        ops,
+        schema=prim,
+        title=title,
+        online=policy.online,
+        current_snapshot=live,
+        target_snapshot=aligned_target,
+        schemas=managed,
+    )
+    return plan, live
 
 
 async def plan_migration(
@@ -322,51 +382,14 @@ async def plan_migration(
 ) -> MigrationPlan:
     """Compute a dry-run `MigrationPlan` from live PostgreSQL state to `tables`."""
     pol = policy or MigrationPolicy()
-    eff_online = pol.online if online is None else online
-    eff_ignore = pol.ignore_tables | frozenset(ignore_tables)
-    tbls, roles, grants, exts = _unpack_tables_arg(tables)
-    eff_schemas = tuple(schemas) if schemas is not None else pol.schemas
-    prim = _first_schema(
-        infer_target_schema(schema or getattr(pool, "search_path", None), tbls, schemas=eff_schemas)
+    eff_pol = replace(
+        pol,
+        online=pol.online if online is None else online,
+        ignore_tables=pol.ignore_tables | frozenset(ignore_tables),
+        schemas=tuple(schemas) if schemas is not None else pol.schemas,
     )
-    managed = resolve_managed_schemas(prim, tbls, schemas=eff_schemas)
-    desired = snapshot_from_tables(
-        *tbls, schema=prim, schemas=managed, roles=roles, grants=grants, extensions=exts
-    )
-    await enforce_closed_world_fks(
-        pool, managed, desired=desired, primary_schema=prim, check_live=False
-    )
-    tracked = frozenset(r.name for r in desired.roles)
-    type_tbls = tuple(t for t in tbls if getattr(t, "__pg_is_type_table__", False))
-    live = await introspect_schemas(
-        pool,
-        managed,
-        primary_schema=prim,
-        ignore_tables=eff_ignore,
-        type_tables=type_tbls,
-        tracked_roles=tracked,
-    )
-    if live.tables:
-        await enforce_closed_world_fks(
-            pool, managed, desired=desired, primary_schema=prim, check_live=True
-        )
-    canon_desired = await canonicalize_snapshot_with_pg(
-        pool, desired, installed_extensions=frozenset(live.extensions)
-    )
-    ops = diff_snapshots(live, desired, canonical_desired=canon_desired)
-    aligned_target = replace(
-        canon_desired,
-        extensions=tuple(sorted(set(live.extensions) | set(canon_desired.extensions))),
-    )
-    return compile_plan(
-        ops,
-        schema=prim,
-        title=title,
-        online=eff_online,
-        current_snapshot=live,
-        target_snapshot=aligned_target,
-        schemas=managed,
-    )
+    plan, _ = await _plan_migration_core(pool, tables, schema=schema, title=title, policy=eff_pol)
+    return plan
 
 
 async def plan_upgrade(
@@ -403,20 +426,11 @@ async def plan_upgrade(
         ):
             continue
         plan = compile_plan(
-            mig.ops,
-            schema=prim,
-            version=mig.version,
-            title=mig.title,
-            online=pol.online,
+            mig.ops, schema=prim, version=mig.version, title=mig.title, online=pol.online
         )
-        pending.append(
-            PlannedMigrationUpgrade(
-                migration=mig,
-                plan=plan,
-                groups=tuple(
-                    UpgradeStepGroup(steps=tuple(s for _, s in grp), transactional=is_tx)
-                    for is_tx, grp in _group_steps(plan.steps)
-                ),
-            )
+        groups = tuple(
+            UpgradeStepGroup(steps=tuple(s for _, s in grp), transactional=is_tx)
+            for is_tx, grp in _group_steps(plan.steps)
         )
+        pending.append(PlannedMigrationUpgrade(migration=mig, plan=plan, groups=groups))
     return UpgradeDryRunPlan(schema=prim, migrations=tuple(pending))

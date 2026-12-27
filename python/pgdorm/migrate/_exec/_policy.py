@@ -103,6 +103,7 @@ class PlanRunContext:
     expected_extensions: tuple[str, ...] = ()
     already_applied_steps: frozenset[int] = field(default_factory=frozenset)
     managed_schemas: tuple[str, ...] = ()
+    known_live_indexes: frozenset[tuple[str, str]] | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -391,3 +392,36 @@ def enforce_policy(plan: MigrationPlan, policy: MigrationPolicy) -> None:
             f"Migration '{plan.slug}' blocked by policy: {summary}",
             hazards=tuple(blocked),
         )
+
+
+_ROLE_SINGLE_ATTR_KINDS: frozenset[str] = frozenset(
+    {
+        "grant_schema",
+        "revoke_schema",
+        "grant_table",
+        "revoke_table",
+        "grant_schema_sequences",
+        "revoke_schema_sequences",
+        "alter_default_privileges",
+    }
+)
+
+
+def roles_from_ops(ops: Sequence[object]) -> tuple[str, ...]:
+    """Extract sorted unique non-PUBLIC role names referenced by a sequence of `MigrationOp`s."""
+    found: set[str] = set()
+    for op in ops:
+        kind = getattr(op, "op_kind", "")
+        if kind == "create_role":
+            found.add(str(getattr(op, "name", "")))
+        elif kind in ("grant_role", "revoke_role"):
+            found.add(str(getattr(op, "role", "")))
+            found.add(str(getattr(op, "grantee", "")))
+        elif kind in _ROLE_SINGLE_ATTR_KINDS:
+            found.add(str(getattr(op, "role", "")))
+        elif kind == "create_policy":
+            for r in getattr(op, "roles", ()):
+                found.add(str(r))
+    found.discard("PUBLIC")
+    found.discard("")
+    return tuple(sorted(found))

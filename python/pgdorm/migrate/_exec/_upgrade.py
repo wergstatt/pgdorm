@@ -5,17 +5,21 @@ from dataclasses import dataclass, replace
 
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
+    CrossBoundaryFk,
     DriftError,
     DriftReport,
     HistoryDivergenceError,
     MigrationError,
+    build_cross_boundary_fk_select,
+    find_live_cross_boundary_fks,
     introspect_schemas,
+    parse_cross_boundary_fk_rows,
 )
 from pgdorm.migrate._exec._ledger import (
     MigrationRecord,
     find_already_applied_steps,
-    migration_history,
 )
+from pgdorm.migrate._exec._ledger_queries import _is_missing_ledger_error
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
     PlanRunContext,
@@ -34,7 +38,8 @@ from pgdorm.migrate._exec._verify import (
 )
 from pgdorm.migrate._plan import Migration, compile_plan
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
-from pgdorm.runtime import Pool
+from pgdorm.query import select
+from pgdorm.runtime import Pool, PostgresError
 
 
 def _op_schema_hint(op: object) -> str | None:
@@ -194,10 +199,64 @@ class _UpgradeChainCtx:
     type_tbls: tuple[type, ...]
     exp_exts: tuple[str, ...]
     pol: MigrationPolicy
+    failed_keys: frozenset[tuple[str, object]] = frozenset()
+
+
+async def _fetch_history_and_live_fks(
+    pool: Pool, prim: str, managed_schemas: tuple[str, ...]
+) -> tuple[list[MigrationRecord], tuple[CrossBoundaryFk, ...]]:
+    hist_q = (
+        select(MigrationRecord)
+        .where(MigrationRecord.target_schema == prim)
+        .order_by(MigrationRecord.migration_record_id)
+    )
+    try:
+        async with pool.pipeline() as pipe:
+            h_hist = pipe.add(hist_q)
+            h_fks = pipe.add(build_cross_boundary_fk_select())
+        return list(h_hist.all()), parse_cross_boundary_fk_rows(h_fks.all(), managed_schemas)
+    except PostgresError as exc:
+        if not _is_missing_ledger_error(exc):
+            raise
+        return [], await find_live_cross_boundary_fks(pool, managed_schemas)
+
+
+def _check_prefetched_live_fks(
+    live_fks: Sequence[CrossBoundaryFk], managed_schemas: Sequence[str]
+) -> None:
+    if live_fks:
+        details = "; ".join(
+            f"{cfk.direction.upper()} FK '{cfk.constraint_name}' on "
+            f"{cfk.source_schema}.{cfk.source_table} -> {cfk.target_schema}.{cfk.target_table}"
+            for cfk in live_fks
+        )
+        raise MigrationError(
+            f"Closed-world FK boundary violation across managed schemas {tuple(managed_schemas)}: "
+            + details
+        )
+
+
+def _failed_retry_keys(history: Sequence[MigrationRecord]) -> frozenset[tuple[str, object]]:
+    applied_ids = [
+        r.migration_record_id
+        for r in history
+        if r.migration_status_type_id == int(MigrationStatusEnum.APPLIED)
+    ]
+    min_id = max(applied_ids) if applied_ids else 0
+    return frozenset(
+        (r.version, r.checksum)
+        for r in history
+        if r.migration_status_type_id == int(MigrationStatusEnum.FAILED)
+        and r.migration_record_id > min_id
+    )
 
 
 async def _apply_single_migration(
-    pool: Pool, mig: Migration, chain: _UpgradeChainCtx
+    pool: Pool,
+    mig: Migration,
+    chain: _UpgradeChainCtx,
+    *,
+    parent_version: str | None = None,
 ) -> MigrationRecord:
     plan = compile_plan(
         mig.ops, schema=chain.prim, version=mig.version, title=mig.title, online=chain.pol.online
@@ -208,10 +267,14 @@ async def _apply_single_migration(
         else chain.chain_managed
     )
     await enforce_closed_world_fks(
-        pool, managed_schs, ops=mig.ops, primary_schema=chain.prim, check_live=True
+        pool, managed_schs, ops=mig.ops, primary_schema=chain.prim, check_live=False
     )
-    already = await find_already_applied_steps(
-        pool, target_schema=chain.prim, version=mig.version, checksum=mig.checksum
+    already: frozenset[int] = (
+        await find_already_applied_steps(
+            pool, target_schema=chain.prim, version=mig.version, checksum=mig.checksum
+        )
+        if (mig.version, mig.checksum) in chain.failed_keys
+        else frozenset()
     )
     if not already:
         await _verify_before_hash(
@@ -230,6 +293,7 @@ async def _apply_single_migration(
         mode=MigrationModeEnum.VERSIONED,
         policy=chain.pol,
         ctx=PlanRunContext(
+            parent_version=parent_version,
             after_hash_schemas=managed_schs,
             expected_after_hash=mig.after_snapshot_hash,
             tracked_roles=chain.chain_roles,
@@ -238,6 +302,46 @@ async def _apply_single_migration(
             managed_schemas=managed_schs,
         ),
     )
+
+
+async def _apply_pending_chain(
+    pool: Pool,
+    migs: Sequence[Migration],
+    chain: _UpgradeChainCtx,
+    *,
+    history: Sequence[MigrationRecord],
+    live_fks: Sequence[CrossBoundaryFk],
+    eff_target: str | None,
+) -> list[MigrationRecord]:
+    local_versions = {m.version for m in migs}
+    applied_by_ver, baseline_ver, max_ver = _analyze_ledger_history(
+        history, local_versions, allow_newer=chain.pol.allow_newer_migrations
+    )
+    applied_vers = [
+        r.version for r in history if r.migration_status_type_id == int(MigrationStatusEnum.APPLIED)
+    ]
+    prev_parent: str | None = applied_vers[-1] if applied_vers else None
+    applied_records: list[MigrationRecord] = []
+    checked_live_fks = False
+    for mig in migs:
+        if eff_target is not None and mig.version > eff_target:
+            break
+        if _check_applied_or_skip(
+            mig,
+            applied_by_ver=applied_by_ver,
+            baseline_ver=baseline_ver,
+            max_applied_versioned=max_ver,
+            local_versions=local_versions,
+            verify_checksums=chain.pol.verify_checksums,
+        ):
+            continue
+        if not checked_live_fks:
+            _check_prefetched_live_fks(live_fks, chain.chain_managed)
+            checked_live_fks = True
+        rec = await _apply_single_migration(pool, mig, chain, parent_version=prev_parent)
+        applied_records.append(rec)
+        prev_parent = rec.version
+    return applied_records
 
 
 async def upgrade_schema(
@@ -268,48 +372,30 @@ async def upgrade_schema(
         .split(",", 1)[0]
         .strip()
     )
-
-    history = await migration_history(pool, schema=prim)
-    local_versions = {m.version for m in migs}
-    applied_by_ver, baseline_ver, max_ver = _analyze_ledger_history(
-        history, local_versions, allow_newer=pol.allow_newer_migrations
+    all_chain_ops = tuple(op for m in migs for op in m.ops)
+    chain_managed = resolve_managed_schemas(
+        prim, tbls, schemas=explicit_schemas or inferred_schemas, ops=all_chain_ops
     )
+    history, live_fks = await _fetch_history_and_live_fks(pool, prim, chain_managed)
     if not migs:
-        eff_managed = resolve_managed_schemas(prim, tbls, schemas=inferred_schemas)
-        await enforce_closed_world_fks(pool, eff_managed, primary_schema=prim, check_live=True)
+        _analyze_ledger_history(history, set(), allow_newer=pol.allow_newer_migrations)
+        _check_prefetched_live_fks(live_fks, chain_managed)
         return []
 
     eff_target = to if to is not None else target_version
-    if eff_target is not None and eff_target not in local_versions:
+    if eff_target is not None and eff_target not in {m.version for m in migs}:
         raise MigrationError(f"Unknown target migration version {eff_target!r}")
-    all_chain_ops = tuple(op for m in migs for op in m.ops)
-    chain_managed = resolve_managed_schemas(prim, tbls, schemas=explicit_schemas, ops=all_chain_ops)
-    chain_roles = _collect_chain_roles(migs, t_roles)
-    type_tbls = tuple(t for t in tbls if getattr(t, "__pg_is_type_table__", False))
-    exp_exts = tuple(sorted({str(getattr(e, "name", e)) for e in t_exts}))
-
     chain = _UpgradeChainCtx(
         prim=prim,
         tbls=tbls,
         explicit_schemas=explicit_schemas,
         chain_managed=chain_managed,
-        chain_roles=chain_roles,
-        type_tbls=type_tbls,
-        exp_exts=exp_exts,
+        chain_roles=_collect_chain_roles(migs, t_roles),
+        type_tbls=tuple(t for t in tbls if getattr(t, "__pg_is_type_table__", False)),
+        exp_exts=tuple(sorted({str(getattr(e, "name", e)) for e in t_exts})),
         pol=pol,
+        failed_keys=_failed_retry_keys(history),
     )
-    applied_records: list[MigrationRecord] = []
-    for mig in migs:
-        if eff_target is not None and mig.version > eff_target:
-            break
-        if _check_applied_or_skip(
-            mig,
-            applied_by_ver=applied_by_ver,
-            baseline_ver=baseline_ver,
-            max_applied_versioned=max_ver,
-            local_versions=local_versions,
-            verify_checksums=pol.verify_checksums,
-        ):
-            continue
-        applied_records.append(await _apply_single_migration(pool, mig, chain))
-    return applied_records
+    return await _apply_pending_chain(
+        pool, migs, chain, history=history, live_fks=live_fks, eff_target=eff_target
+    )

@@ -91,21 +91,6 @@ async def _read_layout_fingerprint(conn: Pool | ReadPool) -> UUID | None:
     return row[0] if row is not None else None
 
 
-async def _double_check_layout_in_tx(tx: object, expected_fp: UUID) -> bool:
-    try:
-        async with tx.savepoint():  # ty: ignore[missing-attribute]
-            row = await tx.one_or_none(  # ty: ignore[missing-attribute]
-                select(LedgerLayout)
-                .columns(LedgerLayout.fingerprint)
-                .where(LedgerLayout.ledger_layout_id == 1)
-            )
-        return row is not None and row[0] == expected_fp
-    except Exception as exc:
-        if not _is_missing_ledger_error(exc):
-            raise
-        return False
-
-
 async def ensure_pgdorm_schema(pool: Pool) -> None:
     """Idempotently bootstrap `_pgdorm` with a 0-RTT warm / 1-RTT cold layout stamp."""
     tok = _pool_token(pool)
@@ -117,43 +102,48 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
         _BOOTSTRAPPED_POOLS.add(tok)
         return
 
-    async with pool.transaction() as tx:
-        await tx.scalar(
+    ddl_queries: list[CompiledQuery] = [
+        CompiledQuery(
+            sql=CompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True).sql,
+            params=(),
+            op_tag="ddl",
+            cacheable=False,
+        )
+    ]
+    seed_queries: list[CompiledQuery] = []
+    for tbl in PGDORM_LEDGER_TABLES:
+        for ddl in CompiledDdl.create_table_from_ir(tbl._to_ir_spec(), if_not_exists=True):
+            ddl_queries.append(CompiledQuery(sql=ddl.sql, params=(), op_tag="ddl", cacheable=False))
+        if isinstance(tbl, type) and issubclass(tbl, TypeTable):
+            seed_sql, seed_params = compile_type_table_seed(tbl)
+            seed_queries.append(
+                CompiledQuery(sql=seed_sql, params=seed_params, op_tag="ddl", cacheable=False)
+            )
+    layout_stmt = (
+        insert(LedgerLayout)
+        .values(
+            LedgerLayout(
+                ledger_layout_id=1,
+                layout_version=_LEDGER_LAYOUT_VERSION,
+                fingerprint=expected_fp,
+            )
+        )
+        .on_conflict_do_update(
+            LedgerLayout.ledger_layout_id,
+            update_cols=(LedgerLayout.layout_version, LedgerLayout.fingerprint),
+        )
+    )
+    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        pipe.add(
             select_expr(
                 func("pg_advisory_xact_lock", func("hashtext", _BOOTSTRAP_LOCK_KEY))
             ).allow_unprobeable(reason="migration bootstrap advisory lock")
         )
-        if await _double_check_layout_in_tx(tx, expected_fp):
-            _BOOTSTRAPPED_POOLS.add(tok)
-            return
-
-        await tx._execute_ddl(CompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True))
-        seed_queries: list[CompiledQuery] = []
-        for tbl in PGDORM_LEDGER_TABLES:
-            for ddl in CompiledDdl.create_table_from_ir(tbl._to_ir_spec(), if_not_exists=True):
-                await tx._execute_ddl(ddl)
-            if isinstance(tbl, type) and issubclass(tbl, TypeTable):
-                seed_sql, seed_params = compile_type_table_seed(tbl)
-                seed_queries.append(
-                    CompiledQuery(sql=seed_sql, params=seed_params, op_tag="ddl", cacheable=False)
-                )
-        async with tx.pipeline() as pipe:
-            for sq in seed_queries:
-                pipe._enqueue(None, sq, with_handle=False)
-        await tx.execute(
-            insert(LedgerLayout)
-            .values(
-                LedgerLayout(
-                    ledger_layout_id=1,
-                    layout_version=_LEDGER_LAYOUT_VERSION,
-                    fingerprint=expected_fp,
-                )
-            )
-            .on_conflict_do_update(
-                LedgerLayout.ledger_layout_id,
-                update_cols=(LedgerLayout.layout_version, LedgerLayout.fingerprint),
-            )
-        )
+        for dq in ddl_queries:
+            pipe._enqueue(None, dq, with_handle=False)
+        for sq in seed_queries:
+            pipe._enqueue(None, sq, with_handle=False)
+        pipe.add(layout_stmt)
     _BOOTSTRAPPED_POOLS.add(tok)
 
 
@@ -204,16 +194,18 @@ def _raise_if_active_running(active: MigrationRecord | None, target_schema: str)
         )
 
 
-async def check_no_active_running(pool: Pool, target_schema: str) -> None:
-    """Reclaim expired leases and raise `MigrationLockError` if an active runner holds the lease."""
+async def check_no_active_running(
+    pool: Pool, target_schema: str, *, fetch_latest: bool = False
+) -> MigrationRecord | None:
+    """Reclaim expired leases, reject active runners, and optionally return latest applied."""
     await ensure_pgdorm_schema(pool)
     attempt = 0
     while True:
         now = datetime.now(UTC)
         try:
-            async with pool.transaction() as tx:
-                await tx.execute(_reclaim_expired_stmt(target_schema, now))  # ty: ignore[invalid-argument-type]
-                active = await tx.one_or_none(
+            async with pool.pipeline() as pipe:
+                pipe.add(_reclaim_expired_stmt(target_schema, now))  # ty: ignore[invalid-argument-type]
+                h_active = pipe.add(
                     select(MigrationRecord)
                     .where(
                         MigrationRecord.target_schema == target_schema,
@@ -221,6 +213,21 @@ async def check_no_active_running(pool: Pool, target_schema: str) -> None:
                     )
                     .limit(1)
                 )
+                h_applied = (
+                    pipe.add(
+                        select(MigrationRecord)
+                        .where(
+                            MigrationRecord.target_schema == target_schema,
+                            MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED,
+                        )
+                        .order_by(MigrationRecord.migration_record_id.desc())
+                        .limit(1)
+                    )
+                    if fetch_latest
+                    else None
+                )
+            active = h_active.one_or_none()
+            applied = h_applied.one_or_none() if h_applied is not None else None
         except Exception as exc:
             if attempt == 0 and _is_missing_ledger_error(exc):
                 attempt += 1
@@ -229,7 +236,7 @@ async def check_no_active_running(pool: Pool, target_schema: str) -> None:
                 continue
             raise
         _raise_if_active_running(active, target_schema)
-        return
+        return applied
 
 
 async def _acquire_fast_1rtt(
@@ -242,17 +249,16 @@ async def _acquire_fast_1rtt(
     start_detail: str | None,
 ) -> int:
     try:
-        async with pool.transaction() as tx:
-            async with tx.pipeline(commit=True) as pipe:
-                pipe.add(
-                    select_expr(
-                        func("pg_advisory_xact_lock", func("hashtext", lock_key))
-                    ).allow_unprobeable(reason="migration lease advisory lock")
-                )
-                pipe.add(reclaim_stmt)  # ty: ignore[invalid-argument-type]
-                h_ins = pipe.add(insert(MigrationRecord).values(rec_row).returning(MigrationRecord))
-                pipe.add(_start_event_insert(start_detail))  # ty: ignore[invalid-argument-type]
-            return h_ins.one().migration_record_id
+        async with pool.pipeline() as pipe:
+            pipe.add(
+                select_expr(
+                    func("pg_advisory_xact_lock", func("hashtext", lock_key))
+                ).allow_unprobeable(reason="migration lease advisory lock")
+            )
+            pipe.add(reclaim_stmt)  # ty: ignore[invalid-argument-type]
+            h_ins = pipe.add(insert(MigrationRecord).values(rec_row).returning(MigrationRecord))
+            pipe.add(_start_event_insert(start_detail))  # ty: ignore[invalid-argument-type]
+        return h_ins.one().migration_record_id
     except Exception as exc:
         if getattr(exc, "sqlstate", None) == "23505":
             raise MigrationLockError(
