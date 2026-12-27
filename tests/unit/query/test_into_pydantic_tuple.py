@@ -1,32 +1,36 @@
 from dataclasses import dataclass
-from typing import Self
 
 import pytest
 from pydantic import (
+    AliasChoices,
+    AliasPath,
     BaseModel,
     ConfigDict,
     Field,
-    PrivateAttr,
     RootModel,
     ValidationError,
-    ValidationInfo,
     field_validator,
-    model_validator,
 )
+from pydantic.alias_generators import to_camel
 
-from pgdorm._compat import frozendict
-from pgdorm.query._internal import compile_pydantic_tuple_validator
+import pgdorm as pgd
+from pgdorm.query._internal import (
+    compile_pydantic_dict_validator,
+    compile_pydantic_list_validator,
+    is_pydantic_row_model,
+)
+from tests.test_support.dorm import Booking, Charge, Guest
 
 pytestmark = pytest.mark.unit
 
 
-def test_compile_pydantic_tuple_validator_fast_paths_and_caching() -> None:
+def test_pydantic_row_model_validators_and_caching() -> None:
     @dataclass(frozen=True, slots=True)
     class _Dc:
         a: int
 
-    assert compile_pydantic_tuple_validator(_Dc, ("a",)) is None
-    assert compile_pydantic_tuple_validator(int, ("a",)) is None
+    class _Root(RootModel[int]):
+        pass
 
     class _Inner(BaseModel):
         model_config = ConfigDict(frozen=True)
@@ -40,180 +44,95 @@ def test_compile_pydantic_tuple_validator_fast_paths_and_caching() -> None:
                 raise ValueError("x must be positive")
             return v
 
-    class _Outer(BaseModel):
-        model_config = ConfigDict(frozen=True)
-        a: int
-        inner: _Inner | None
-        tags: list[str]
-        note: int | str = "none"
+    assert is_pydantic_row_model(_Dc) is False
+    assert is_pydantic_row_model(_Root) is False
+    assert is_pydantic_row_model(int) is False
+    assert is_pydantic_row_model(123) is False
+    assert is_pydantic_row_model(_Inner) is True
 
-        @model_validator(mode="after")
-        def _check_after(self) -> Self:
-            if self.a == 999:
-                raise ValueError("forbidden sentinel")
-            return self
+    assert compile_pydantic_dict_validator(_Dc) is None
+    assert compile_pydantic_list_validator(_Dc) is None
+    assert compile_pydantic_list_validator(_Root) is None
 
-    v_inner = compile_pydantic_tuple_validator(_Inner, ("x", "y"))
-    assert v_inner is not None
-    assert compile_pydantic_tuple_validator(_Inner, ("x", "y")) is v_inner
-    inner_obj = v_inner.validate_python((7, "ok"))
-    assert isinstance(inner_obj, _Inner)
-    assert inner_obj == _Inner(x=7, y="ok")
-    assert inner_obj.model_fields_set == {"x", "y"}
-
+    v_dict = compile_pydantic_dict_validator(_Inner)
+    v_list = compile_pydantic_list_validator(_Inner)
+    assert v_dict is not None
+    assert v_list is not None
+    assert compile_pydantic_dict_validator(_Inner) is v_dict
+    assert compile_pydantic_list_validator(_Inner) is v_list
+    assert v_dict.validate_python({"x": 7, "y": "ok"}) == _Inner(x=7, y="ok")
+    assert v_list.validate_python([{"x": 1, "y": "a"}, {"x": 2, "y": "b"}]) == [
+        _Inner(x=1, y="a"),
+        _Inner(x=2, y="b"),
+    ]
     with pytest.raises(ValidationError, match="x must be positive"):
-        v_inner.validate_python((-1, "bad"))
-
-    v_outer = compile_pydantic_tuple_validator(_Outer, ("a", "inner", "tags", "note"))
-    assert v_outer is not None
-    outer_obj = v_outer.validate_python((1, inner_obj, ["a", "b"], "hi"))
-    assert outer_obj == _Outer(a=1, inner=inner_obj, tags=["a", "b"], note="hi")
-    assert v_outer.validate_python((2, None, [], 5)) == _Outer(a=2, inner=None, tags=[], note=5)
-    with pytest.raises(ValidationError, match="forbidden sentinel"):
-        v_outer.validate_python((999, None, [], "x"))
+        v_list.validate_python([{"x": -1, "y": "bad"}])
 
 
-def test_compile_pydantic_tuple_validator_post_init_and_definitions() -> None:
-    seen_post_init: list[int] = []
+def test_into_validation_alias_choices_and_camel_by_name_compilation() -> None:
+    class _ValAliasGuest(BaseModel):
+        gid: int = Field(validation_alias="guest_id")
+        label: str = Field(
+            validation_alias=AliasChoices("display_name", AliasPath("nested", "name"), "first_name")
+        )
 
-    class _WithPostInit(BaseModel):
-        a: int
+    class _CamelGuest(BaseModel):
+        model_config = ConfigDict(alias_generator=to_camel)
+        guest_id: int
+        first_name: str
 
-        def model_post_init(self, context: object, /) -> None:
-            _ = context
-            seen_post_init.append(self.a)
+    class _CamelCharge(BaseModel):
+        model_config = ConfigDict(alias_generator=to_camel)
+        charge_id: int
+        description: str
 
-    v_post = compile_pydantic_tuple_validator(_WithPostInit, ("a",))
-    assert v_post is not None
-    inst = v_post.validate_python((42,))
-    assert seen_post_init == [42]
-    assert inst == _WithPostInit(a=42)
+    class _CamelBookingWithCharges(BaseModel):
+        model_config = ConfigDict(alias_generator=to_camel)
+        booking_id: int
+        guest: _CamelGuest
+        charges: list[_CamelCharge]
 
-    class _TreeNode(BaseModel):
-        node_id: int
-        children: list[_TreeNode]
+    # Single-table flat Select.into() resolves validation_alias, AliasChoices, and alias_generator
+    sql_va = pgd.compile(pgd.select(Guest).into(_ValAliasGuest)).sql
+    assert "guest_id" in sql_va
+    assert "first_name" in sql_va
 
-    _TreeNode.model_rebuild()
-    v_tree = compile_pydantic_tuple_validator(_TreeNode, ("node_id", "children"))
-    assert v_tree is not None
-    leaf = v_tree.validate_python((2, []))
-    assert isinstance(leaf, _TreeNode)
-    root = v_tree.validate_python((1, [leaf]))
-    assert root == _TreeNode(node_id=1, children=[_TreeNode(node_id=2, children=[])])
+    sql_camel = pgd.compile(pgd.select(Guest).into(_CamelGuest)).sql
+    assert "guest_id" in sql_camel
+    assert "first_name" in sql_camel
 
-    class _PairHolder(BaseModel):
-        left: _TreeNode
-        right: _TreeNode
+    # Explicit columns().into() matches first matching AliasChoices candidate ("display_name")
+    sql_exp = pgd.compile(
+        pgd.select(Guest)
+        .columns(Guest.guest_id, Guest.first_name.alias("display_name"))
+        .into(_ValAliasGuest)
+    ).sql
+    assert "display_name" in sql_exp
 
-    v_pair = compile_pydantic_tuple_validator(_PairHolder, ("left", "right"))
-    assert v_pair is not None
-    assert v_pair.validate_python((leaf, leaf)) == _PairHolder(left=leaf, right=leaf)
+    # Nested join + include with camelCase alias_generator models resolves DB snake_case cols
+    nested_q = (
+        pgd.select(Booking)
+        .join(Guest)
+        .include(Charge, alias="charges")
+        .into(_CamelBookingWithCharges)
+    )
+    nested_sql = pgd.compile(nested_q).sql
+    assert "booking_id" in nested_sql
+    assert "guest_id" in nested_sql
+    assert "charge_id" in nested_sql
 
+    # Returning(Table).into() narrows using validation_alias / AliasChoices
+    ret_sql = pgd.compile(
+        pgd.insert(Guest)
+        .values(Guest(email="a@b.c", first_name="A", last_name="B"))
+        .returning(Guest)
+        .into(_ValAliasGuest)
+    ).sql
+    assert "RETURNING" in ret_sql
+    assert "guest_id" in ret_sql
+    assert "first_name" in ret_sql
 
-def test_compile_pydantic_tuple_validator_extended_models_and_non_models() -> None:
-    class _DuckNonModel:
-        model_fields = frozendict({"a": int})
-
-        @classmethod
-        def model_validate(cls, data: object) -> object:
-            return data
-
-    class _WithBefore(BaseModel):
-        a: int
-
-        @model_validator(mode="before")
-        @classmethod
-        def _before(cls, v: object) -> object:
-            return {"a": int(v["a"]) * 10} if isinstance(v, dict) else v
-
-    class _WithWrap(BaseModel):
-        a: int
-
-        @model_validator(mode="wrap")
-        @classmethod
-        def _wrap(cls, v: object, handler: object) -> object:
-            assert callable(handler)
-            return handler(v)
-
-    class _WithAlias(BaseModel):
-        a: int = Field(alias="alpha")
-
-    class _WithExtraAllow(BaseModel):
-        model_config = ConfigDict(extra="allow")
-        a: int
-
-    class _WithPrivate(BaseModel):
-        a: int
-        _secret: str = PrivateAttr(default="x")
-
-    class _WithCustomInit(BaseModel):
-        a: int
-
-        def __init__(self, **data: object) -> None:
-            super().__init__(**data)
-
-    class _Root(RootModel[int]):
-        pass
-
-    class _WithFieldInfo(BaseModel):
-        a: int
-        b: int
-
-        @field_validator("b")
-        @classmethod
-        def _uses_info(cls, v: int, info: ValidationInfo) -> int:
-            return v + int(info.data.get("a", 0))
-
-    class _NestedHasInfo(BaseModel):
-        a: int
-        child: _WithFieldInfo
-
-    class _Plain(BaseModel):
-        a: int
-        b: str = "default"
-
-    # Non-BaseModel duck types and RootModel subclasses are not field-keyed row models.
-    assert compile_pydantic_tuple_validator(_DuckNonModel, ("a",)) is None
-    assert compile_pydantic_tuple_validator(_Root, ("root",)) is None
-
-    # Public TypeAdapter handles every BaseModel feature cleanly without private schema walking.
-    v_before = compile_pydantic_tuple_validator(_WithBefore, ("a",))
-    assert v_before is not None
-    assert v_before.validate_python((3,)) == _WithBefore(a=3)
-
-    v_wrap = compile_pydantic_tuple_validator(_WithWrap, ("a",))
-    assert v_wrap is not None
-    assert v_wrap.validate_python((4,)) == _WithWrap(a=4)
-
-    v_alias = compile_pydantic_tuple_validator(_WithAlias, ("alpha",))
-    assert v_alias is not None
-    assert v_alias.validate_python((5,)) == _WithAlias(alpha=5)
-
-    v_extra = compile_pydantic_tuple_validator(_WithExtraAllow, ("a", "extra_col"))
-    assert v_extra is not None
-    extra_obj = v_extra.validate_python((1, "bonus"))
-    assert isinstance(extra_obj, _WithExtraAllow)
-    assert extra_obj.model_extra == {"extra_col": "bonus"}
-
-    v_priv = compile_pydantic_tuple_validator(_WithPrivate, ("a",))
-    assert v_priv is not None
-    priv_obj = v_priv.validate_python((6,))
-    assert isinstance(priv_obj, _WithPrivate)
-    assert priv_obj._secret == "x"
-
-    v_init = compile_pydantic_tuple_validator(_WithCustomInit, ("a",))
-    assert v_init is not None
-    assert v_init.validate_python((7,)) == _WithCustomInit(a=7)
-
-    v_info = compile_pydantic_tuple_validator(_WithFieldInfo, ("a", "b"))
-    assert v_info is not None
-    assert v_info.validate_python((2, 3)) == _WithFieldInfo(a=2, b=3)
-
-    v_subset = compile_pydantic_tuple_validator(_Plain, ("a",))
-    assert v_subset is not None
-    assert v_subset.validate_python((9,)) == _Plain(a=9, b="default")
-
-    v_nested = compile_pydantic_tuple_validator(_NestedHasInfo, ("a", "child"))
-    assert v_nested is not None
-    child = _WithFieldInfo(a=2, b=3)
-    assert v_nested.validate_python((1, child)) == _NestedHasInfo(a=1, child=child)
+    # JsonMode.SERVER maps validation_alias & AliasChoices back to Python output keys
+    srv_sql = pgd.compile(pgd.select(Guest).into(_ValAliasGuest)).wrap_server_json(single=False).sql
+    assert "'gid'" in srv_sql
+    assert "'label'" in srv_sql

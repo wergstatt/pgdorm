@@ -38,11 +38,14 @@ from pgdorm.query._clauses import (
     NestedIncludeSlot,
     NestedIntoPlan,
     NestedScalarSlot,
+    RowModelField,
     child_expr_nodes,
+    extract_row_model_field_specs,
     extract_row_model_fields,
     is_optional_annotation,
     is_row_model_cls,
     resolve_field_post,
+    resolve_model_field_key,
     unwrap_optional_inner,
     unwrap_type_annotation,
     wrap_flat_into_target,
@@ -80,19 +83,24 @@ def table_col_map(tbl: type[Table | TypeTable]) -> Mapping[str, ColBase]:
 
 
 def is_scalar_col_field(
-    fname: str, ann: object, primary: SourceBinding | None, all_bindings: Sequence[SourceBinding]
+    fname: str | RowModelField,
+    ann: object,
+    primary: SourceBinding | None,
+    all_bindings: Sequence[SourceBinding],
 ) -> bool:
     inner = unwrap_optional_inner(ann)
     if inner is None:
         return False
-    if primary is not None and fname in table_col_map(primary.table_cls):
-        candidates = [primary]
-    else:
-        candidates = [b for b in all_bindings if fname in table_col_map(b.table_cls)]
-    if len(candidates) != 1:
-        return False
-    col = table_col_map(candidates[0].table_cls)[fname]
-    return isinstance(inner, TypeTableMeta) or col.is_jsonb
+    cands = fname.candidates if isinstance(fname, RowModelField) else (fname,)
+    for cand in cands:
+        if primary is not None and cand in table_col_map(primary.table_cls):
+            col = table_col_map(primary.table_cls)[cand]
+            return isinstance(inner, TypeTableMeta) or col.is_jsonb
+        hits = [b for b in all_bindings if cand in table_col_map(b.table_cls)]
+        if len(hits) == 1:
+            col = table_col_map(hits[0].table_cls)[cand]
+            return isinstance(inner, TypeTableMeta) or col.is_jsonb
+    return False
 
 
 def is_pure_container_dto(cls: type[object]) -> bool:
@@ -262,7 +270,7 @@ def resolve_explicit_columns_into(
     outer_aliases: set[str],
 ) -> object:
     """Validate and build a flat `.into(model_cls)` target against explicit `.columns(...)`."""
-    fields = extract_row_model_fields(model_cls)
+    field_specs = extract_row_model_field_specs(model_cls)
     by_name: dict[str, object] = {}
     for item in columns:
         if (name := _projected_name(item)) is not None:
@@ -270,20 +278,21 @@ def resolve_explicit_columns_into(
                 raise ValueError(f"Duplicate column name {name!r} in .columns(...).into(...)")
             by_name[name] = item
     col_map: dict[str, ColBase | None] = {}
-    for fname, ann in fields:
-        proj = by_name.get(fname)
+    for fspec in field_specs:
+        key = resolve_model_field_key(fspec, by_name) or fspec.primary_key
+        proj = by_name.get(key)
         if (
             proj is not None
             and outer_aliases
-            and not is_optional_annotation(ann)
+            and not is_optional_annotation(fspec.annotation)
             and _expr_references_outer(proj, outer_aliases)
             and not _expr_is_guaranteed_non_null(proj, outer_aliases)
         ):
             raise QueryBuildError(
-                f"Field '{fname}' on {model_cls.__name__} targets an outer-joined table "
+                f"Field '{key}' on {model_cls.__name__} targets an outer-joined table "
                 "and must be typed as optional (| None)"
             )
-        col_map[fname] = proj if isinstance(proj, ColBase) else None
+        col_map[key] = proj if isinstance(proj, ColBase) else None
     return wrap_flat_into_target(model_cls, col_map)
 
 
@@ -303,29 +312,30 @@ def _index_explicit_columns(columns: Sequence[object]) -> dict[str, tuple[int, o
 
 def _resolve_scalar_explicit_slot(
     model_cls: type[object],
-    fname: str,
-    ann: object,
+    fspec: RowModelField,
     proj_map: dict[str, tuple[int, object]],
     outer_aliases: set[str],
 ) -> NestedScalarSlot:
-    if fname not in proj_map:
+    key = resolve_model_field_key(fspec, proj_map)
+    if key is None:
         raise QueryBuildError(
-            f"Field '{fname}' on {model_cls.__name__} does not match any projected column"
+            f"Field '{fspec.primary_key}' on {model_cls.__name__} "
+            "does not match any projected column"
         )
-    idx, item = proj_map[fname]
+    idx, item = proj_map[key]
     if (
         outer_aliases
-        and not is_optional_annotation(ann)
+        and not is_optional_annotation(fspec.annotation)
         and _expr_references_outer(item, outer_aliases)
         and not _expr_is_guaranteed_non_null(item, outer_aliases)
     ):
         raise QueryBuildError(
-            f"Field '{fname}' on {model_cls.__name__} targets an outer-joined table "
+            f"Field '{key}' on {model_cls.__name__} targets an outer-joined table "
             "and must be typed as optional (| None)"
         )
     col = item if isinstance(item, ColBase) else None
-    post = resolve_field_post(col, ann, label=f"{model_cls.__name__}.{fname}")
-    return NestedScalarSlot(field_name=fname, col_index=idx, post=post)
+    post = resolve_field_post(col, fspec.annotation, label=f"{model_cls.__name__}.{key}")
+    return NestedScalarSlot(field_name=key, col_index=idx, post=post)
 
 
 def _check_unused_explicit_and_includes(
@@ -369,24 +379,25 @@ def resolve_explicit_columns_with_includes(
     used_proj: set[str] = set()
     used_inc: set[str] = set()
     field_order: list[str] = []
-    for fname, ann in extract_row_model_fields(model_cls):
-        field_order.append(fname)
-        is_coll, elem_cls, as_tuple = is_coll_fn(ann)  # ty: ignore[not-callable]
+    for fspec in extract_row_model_field_specs(model_cls):
+        is_coll, elem_cls, as_tuple = is_coll_fn(fspec.annotation)  # ty: ignore[not-callable]
         if is_coll and elem_cls is not None:
-            inc = match_inc_fn(fname, elem_cls, includes)  # ty: ignore[not-callable]
+            inc = match_inc_fn(fspec.candidates, elem_cls, includes)  # ty: ignore[not-callable]
             if inc is None:
                 raise QueryBuildError(
-                    f"Field '{fname}' on {model_cls.__name__} does not match any .include(...)"
+                    f"Field '{fspec.primary_key}' on {model_cls.__name__} "
+                    "does not match any .include(...)"
                 )
-            slot = build_slot_fn(fname, elem_cls, inc, as_tuple=as_tuple)  # ty: ignore[not-callable]
+            slot = build_slot_fn(fspec.py_name, elem_cls, inc, as_tuple=as_tuple)  # ty: ignore[not-callable]
             inc_slots.append(slot)
             inc_pairs.append((inc, slot))
             used_inc.add(inc.alias)
+            field_order.append(fspec.py_name)
         else:
-            scalars.append(
-                _resolve_scalar_explicit_slot(model_cls, fname, ann, proj_map, outer_aliases)
-            )
-            used_proj.add(fname)
+            sc_slot = _resolve_scalar_explicit_slot(model_cls, fspec, proj_map, outer_aliases)
+            scalars.append(sc_slot)
+            used_proj.add(sc_slot.field_name)
+            field_order.append(sc_slot.field_name)
     _check_unused_explicit_and_includes(model_cls, proj_map, includes, used_proj, used_inc)
     plan = NestedIntoPlan(
         model_cls=model_cls,

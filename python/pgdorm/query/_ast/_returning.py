@@ -23,7 +23,10 @@ from pgdorm.query._clauses import (
     NestedScalarSlot,
     NewRef,
     OldRef,
-    extract_row_model_fields,
+    RowModelField,
+    extract_row_model_field_specs,
+    resolve_model_field_key,
+    resolve_required_model_fields,
     unwrap_optional_inner,
     validate_into_model_cls,
     validate_reason,
@@ -49,13 +52,13 @@ class _HasSeqScanReason(Protocol):
 
 def _returning_nested_table_plan(
     cls: type[object],
-    fields: Sequence[tuple[str, object]],
+    field_specs: Sequence[RowModelField],
     target_table: type[Table | TypeTable],
 ) -> object | None:
-    if len(fields) != 1:
+    if len(field_specs) != 1:
         return None
-    fname, ann = fields[0]
-    inner = unwrap_optional_inner(ann)
+    fspec = field_specs[0]
+    inner = unwrap_optional_inner(fspec.annotation)
     if not isinstance(inner, (TableMeta, TypeTableMeta)) or not issubclass(target_table, inner):
         return None
     meta = target_table.__pg_meta__
@@ -77,8 +80,8 @@ def _returning_nested_table_plan(
         optional=False,
         presence_indices=pres,
         scalars=(),
-        children=((fname, child),),
-        field_order=(fname,),
+        children=((fspec.py_name, child),),
+        field_order=(fspec.py_name,),
     )
     return wrap_nested_into_target(plan)
 
@@ -104,24 +107,27 @@ def validate_returning_into_model(
 ) -> tuple[object, tuple[object, ...]]:
     """Validate `.into(RowModel)` on `Returning`, narrowing whole-table RETURNING projections."""
     cls = validate_into_model_cls(model_cls_obj)
-    fields = extract_row_model_fields(cls)
+    field_specs = extract_row_model_field_specs(cls)
     t_cols = target_table.__pg_meta__.columns
     if len(returning_items) == 1 and is_concrete_table(returning_items[0]):
-        if (nested := _returning_nested_table_plan(cls, fields, target_table)) is not None:
+        if (nested := _returning_nested_table_plan(cls, field_specs, target_table)) is not None:
             return nested, returning_items
-        if missing := [fn for fn, _ in fields if fn not in t_cols]:
-            raise QueryBuildError(
-                f"Fields {missing} on {cls.__name__} do not exist on {target_table.__name__}"
-            )
-        col_map: dict[str, ColBase | None] = {fn: t_cols[fn] for fn, _ in fields}
-        narrowed = tuple(t_cols[fn] for fn, _ in fields)
+        resolved = resolve_required_model_fields(
+            cls, field_specs, t_cols, target_name=target_table.__name__
+        )
+        col_map: dict[str, ColBase | None] = {fn: t_cols[fn] for fn, _ in resolved}
+        narrowed = tuple(t_cols[fn] for fn, _ in resolved)
         return wrap_flat_into_target(cls, col_map), narrowed
     by_name: dict[str, ColBase | None] = {}
     for item in returning_items:
         iname, icol = _returning_col_from_item(item)
         if iname is not None:
             by_name[iname] = icol
-    return wrap_flat_into_target(cls, {fn: by_name.get(fn) for fn, _ in fields}), returning_items
+    mapped: dict[str, ColBase | None] = {}
+    for fs in field_specs:
+        key = resolve_model_field_key(fs, by_name) or fs.primary_key
+        mapped[key] = by_name.get(key)
+    return wrap_flat_into_target(cls, mapped), returning_items
 
 
 class _DmlMetaMixin:

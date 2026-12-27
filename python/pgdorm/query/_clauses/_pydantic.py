@@ -1,56 +1,56 @@
-"""Deferred Pydantic BaseModel validators for flat and nested `.into(...)` hydration."""
+"""Cached Pydantic v2 `SchemaValidator` compilers for flat and nested `.into(...)` hydration."""
 
 from functools import lru_cache
 from typing import Protocol
 
-
-class PydanticTupleValidator(Protocol):
-    """Minimal validator protocol matching `pydantic_core.SchemaValidator`."""
-
-    def validate_python(self, value: object, /) -> object: ...
+from pydantic import BaseModel, RootModel, TypeAdapter
 
 
-def _is_pydantic_row_model(model_cls: object) -> bool:
-    if not isinstance(model_cls, type):
-        return False
-    try:
-        from pydantic import BaseModel, RootModel  # noqa: PLC0415
-    except ImportError:
-        return False
-    return issubclass(model_cls, BaseModel) and not issubclass(model_cls, RootModel)
+class PydanticValidator(Protocol):
+    """Structural interface shared by `SchemaValidator` and `PluggableSchemaValidator`."""
+
+    def validate_python(
+        self,
+        input: object,  # noqa: A002 — matches pydantic_core.SchemaValidator signature
+        /,
+        *,
+        by_alias: bool | None = None,
+        by_name: bool | None = None,
+    ) -> object: ...
 
 
-class _DictBackedTupleValidator:
-    __slots__ = ("_fields", "_validator")
-
-    def __init__(self, validator: PydanticTupleValidator, fields: tuple[str, ...]) -> None:
-        self._validator = validator
-        self._fields = fields
-
-    def validate_python(self, value: object, /) -> object:
-        if not isinstance(value, tuple):
-            return self._validator.validate_python(value)
-        return self._validator.validate_python(dict(zip(self._fields, value, strict=True)))
+def is_pydantic_row_model(model_cls: object) -> bool:
+    """Return True if `model_cls` is a non-`RootModel` Pydantic `BaseModel` subclass."""
+    return (
+        isinstance(model_cls, type)
+        and issubclass(model_cls, BaseModel)
+        and not issubclass(model_cls, RootModel)
+    )
 
 
 @lru_cache(maxsize=512)
-def compile_pydantic_dict_validator(model_cls: object) -> PydanticTupleValidator | None:
-    """Return a cached `TypeAdapter` validator for a Pydantic `BaseModel`, or `None`."""
-    if not _is_pydantic_row_model(model_cls):
+def compile_pydantic_dict_validator(model_cls: object) -> PydanticValidator | None:
+    """Return a cached single-row `SchemaValidator` for a Pydantic `BaseModel`, or `None`."""
+    if not is_pydantic_row_model(model_cls):
         return None
-    from pydantic import TypeAdapter  # noqa: PLC0415
-
-    adapter = TypeAdapter(model_cls)  # ty: ignore[invalid-type-form]
+    # typing-boundary: dynamic user BaseModel subclass passed to TypeAdapter
+    adapter: TypeAdapter[object] = TypeAdapter(model_cls)  # ty: ignore[invalid-type-form]
     return adapter.validator
 
 
 @lru_cache(maxsize=512)
-def compile_pydantic_tuple_validator(
-    model_cls: object,
-    field_names: tuple[str, ...],
-) -> PydanticTupleValidator | None:
-    """Return a cached positional-tuple validator for a Pydantic `BaseModel`, or `None`."""
-    dict_validator = compile_pydantic_dict_validator(model_cls)
-    if dict_validator is None:
+def compile_pydantic_list_validator(model_cls: object) -> PydanticValidator | None:
+    """Return a cached batch `list[Model]` `SchemaValidator` for a Pydantic `BaseModel`."""
+    if not is_pydantic_row_model(model_cls):
         return None
-    return _DictBackedTupleValidator(dict_validator, field_names)
+    # typing-boundary: dynamic user BaseModel subclass wrapped in list[...] for batch validation
+    adapter: TypeAdapter[list[object]] = TypeAdapter(list[model_cls])  # ty: ignore[invalid-type-form]
+    return adapter.validator
+
+
+__all__ = [
+    "PydanticValidator",
+    "compile_pydantic_dict_validator",
+    "compile_pydantic_list_validator",
+    "is_pydantic_row_model",
+]

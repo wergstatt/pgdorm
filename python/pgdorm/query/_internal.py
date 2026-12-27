@@ -5,7 +5,8 @@ from pgdorm.query._clauses import (
     NestedIntoTarget,
     TuplePostTarget,
     compile_pydantic_dict_validator,
-    compile_pydantic_tuple_validator,
+    compile_pydantic_list_validator,
+    is_pydantic_row_model,
 )
 from pgdorm.query._compile import (
     CollationDdlOptions,
@@ -75,7 +76,7 @@ __all__ = [
     "compile_detach_partition",
     "compile_lock_table_batch",
     "compile_pydantic_dict_validator",
-    "compile_pydantic_tuple_validator",
+    "compile_pydantic_list_validator",
     "compile_stage_batch",
     "compile_statement",
     "compile_type_table_seed",
@@ -92,6 +93,7 @@ __all__ = [
     "format_set_clause",
     "format_unnest_with_ordinality",
     "hydration_target",
+    "is_pydantic_row_model",
     "prepare_copy_in",
     "registered_prepared_queries",
     "render_sql_template",

@@ -9,8 +9,12 @@ from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Annotated, Any, NewType, TypeAliasType, Union, get_args, get_origin
 
+from pydantic import AliasChoices, BaseModel
+from pydantic.fields import FieldInfo
+
 from pgdorm.enums import PgInfinity
-from pgdorm.model import ColBase, Interval, TableMeta, TypeTableMeta
+from pgdorm.model import ColBase, Interval, QueryBuildError, TableMeta, TypeTableMeta
+from pgdorm.query._clauses._pydantic import is_pydantic_row_model
 
 type FieldPostSpec = tuple[
     type[Enum] | None,
@@ -68,6 +72,19 @@ def unwrap_optional_inner(ann: object) -> object | None:
     return None
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RowModelField:
+    """Ordered field descriptor for a `@dataclass`, `NamedTuple`, or Pydantic `BaseModel`."""
+
+    py_name: str
+    candidates: tuple[str, ...]
+    annotation: object
+
+    @property
+    def primary_key(self) -> str:
+        return self.candidates[0]
+
+
 def is_row_model_cls(cls: object) -> bool:
     """Return True for `@dataclass`, `NamedTuple`, or Pydantic `BaseModel` row models."""
     if not isinstance(cls, type):
@@ -78,17 +95,7 @@ def is_row_model_cls(cls: object) -> bool:
         return True
     if issubclass(cls, tuple) and hasattr(cls, "_fields"):
         return True
-    return _is_pydantic_base_model(cls)
-
-
-def _is_pydantic_base_model(cls: type[object]) -> bool:
-    if not hasattr(cls, "model_fields"):
-        return False
-    try:
-        from pydantic import BaseModel, RootModel  # noqa: PLC0415
-    except ImportError:
-        return False
-    return issubclass(cls, BaseModel) and not issubclass(cls, RootModel)
+    return is_pydantic_row_model(cls)
 
 
 def _safe_type_hints(cls: type[object]) -> dict[str, object]:
@@ -98,28 +105,98 @@ def _safe_type_hints(cls: type[object]) -> dict[str, object]:
         return dict(getattr(cls, "__annotations__", {}))
 
 
-def extract_row_model_fields(cls: type[object]) -> tuple[tuple[str, object], ...]:
-    """Extract ordered `(field_name, annotation)` pairs for a row model class."""
+def _pydantic_field_candidates(py_name: str, info: FieldInfo) -> tuple[str, ...]:
+    out: list[str] = []
+    va = info.validation_alias
+    if isinstance(va, str) and va:
+        out.append(va)
+    elif isinstance(va, AliasChoices):
+        for choice in va.choices:
+            if isinstance(choice, str) and choice and choice not in out:
+                out.append(choice)
+    if py_name not in out:
+        out.append(py_name)
+    return tuple(out)
+
+
+def extract_row_model_field_specs(cls: type[object]) -> tuple[RowModelField, ...]:
+    """Extract ordered `RowModelField` specs with alias/validation_alias candidates."""
     hints = _safe_type_hints(cls)
     if dataclasses.is_dataclass(cls):
-        return tuple((f.name, hints.get(f.name, f.type)) for f in dataclasses.fields(cls) if f.init)
+        return tuple(
+            RowModelField(
+                py_name=f.name, candidates=(f.name,), annotation=hints.get(f.name, f.type)
+            )
+            for f in dataclasses.fields(cls)
+            if f.init
+        )
     if issubclass(cls, tuple) and hasattr(cls, "_fields"):
         fields: tuple[str, ...] = getattr(cls, "_fields", ())
-        # typing-boundary: untyped NamedTuple field defaults to Any
-        return tuple((name, hints.get(name, Any)) for name in fields)
-    model_fields: Mapping[str, object] | None = getattr(cls, "model_fields", None)
-    if model_fields is not None:
-        out: list[tuple[str, object]] = []
-        for name, info in model_fields.items():
-            alias = getattr(info, "alias", None)
-            col_key = alias if isinstance(alias, str) and alias else name
+        return tuple(
+            RowModelField(
+                py_name=name,
+                candidates=(name,),
+                # typing-boundary: untyped NamedTuple field defaults to Any
+                annotation=hints.get(name, Any),
+            )
+            for name in fields
+        )
+    if is_pydantic_row_model(cls):
+        assert issubclass(cls, BaseModel)
+        out: list[RowModelField] = []
+        for name, info in cls.model_fields.items():
             # typing-boundary: dynamic Pydantic model_fields annotation fallback
-            ann = hints.get(name, getattr(info, "annotation", Any))
-            out.append((col_key, ann))
+            ann = hints.get(name, info.annotation if info.annotation is not None else Any)
+            out.append(
+                RowModelField(
+                    py_name=name,
+                    candidates=_pydantic_field_candidates(name, info),
+                    annotation=ann,
+                )
+            )
         return tuple(out)
     raise TypeError(
         f"into() requires a @dataclass, NamedTuple, or Pydantic BaseModel, got {cls.__name__}"
     )
+
+
+def resolve_model_field_key(
+    field: RowModelField,
+    available: Mapping[str, object] | Sequence[str] | set[str] | frozenset[str],
+) -> str | None:
+    """Return the first candidate column/alias name for `field` present in `available`."""
+    for cand in field.candidates:
+        if cand in available:
+            return cand
+    return None
+
+
+def resolve_required_model_fields(
+    model_cls: type[object],
+    field_specs: Sequence[RowModelField],
+    available: Mapping[str, object],
+    *,
+    target_name: str,
+) -> tuple[tuple[str, object], ...]:
+    """Resolve every field in `field_specs` against `available` or raise `QueryBuildError`."""
+    resolved: list[tuple[str, object]] = []
+    missing: list[str] = []
+    for fs in field_specs:
+        key = resolve_model_field_key(fs, available)
+        if key is None:
+            missing.append(fs.primary_key)
+        else:
+            resolved.append((key, fs.annotation))
+    if missing:
+        raise QueryBuildError(
+            f"Fields {missing} on {model_cls.__name__} do not exist on {target_name}"
+        )
+    return tuple(resolved)
+
+
+def extract_row_model_fields(cls: type[object]) -> tuple[tuple[str, object], ...]:
+    """Extract ordered `(field_name, annotation)` pairs for a row model class."""
+    return tuple((f.primary_key, f.annotation) for f in extract_row_model_field_specs(cls))
 
 
 def _infer_interval_kind(col: ColBase | None, members: tuple[object, ...]) -> str | None:
@@ -205,13 +282,14 @@ def wrap_flat_into_target(
     col_map: Mapping[str, ColBase | None],
 ) -> object:
     """Return a flat hydration target for `model_cls` (unwrapped if no field needs coercion)."""
-    fields = extract_row_model_fields(model_cls)
+    field_specs = extract_row_model_field_specs(model_cls)
     post_map: dict[str, FieldPostSpec | None] = {}
     any_needed = False
-    for fname, ann in fields:
-        col = col_map.get(fname)
-        spec = resolve_field_post(col, ann, label=f"{model_cls.__name__}.{fname}")
-        post_map[fname] = spec
+    for fspec in field_specs:
+        key = resolve_model_field_key(fspec, col_map) or fspec.primary_key
+        col = col_map.get(key)
+        spec = resolve_field_post(col, fspec.annotation, label=f"{model_cls.__name__}.{key}")
+        post_map[key] = spec
         if spec is not None:
             any_needed = True
     if not any_needed:

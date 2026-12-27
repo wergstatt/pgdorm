@@ -36,10 +36,13 @@ from pgdorm.query._clauses import (
     NestedIncludeSlot,
     NestedIntoPlan,
     NestedScalarSlot,
-    extract_row_model_fields,
+    RowModelField,
+    extract_row_model_field_specs,
     is_optional_annotation,
     is_row_model_cls,
     resolve_field_post,
+    resolve_model_field_key,
+    resolve_required_model_fields,
     unwrap_optional_inner,
     validate_into_model_cls,
     wrap_flat_into_target,
@@ -48,62 +51,72 @@ from pgdorm.query._clauses import (
 
 
 def _match_binding_for_field(
-    field_name: str,
+    field_names: Sequence[str],
     child_cls: type[object],
     bindings: Sequence[SourceBinding],
     *,
     is_table_field: bool,
 ) -> SourceBinding:
+    primary_name = field_names[0]
     if is_table_field:
-        return _match_table_field_binding(field_name, child_cls, bindings)
-    for b in bindings:
-        if b.alias == field_name and b.alias != b.table_cls.__pg_meta__.table:
-            return b
-    by_tname = [b for b in bindings if b.table_cls.__pg_meta__.table == field_name]
-    if len(by_tname) == 1:
-        return by_tname[0]
-    if len(by_tname) > 1:
-        raise QueryBuildError(f"Field '{field_name}' ambiguously matches multiple joined tables")
-    return _match_dto_by_column_coverage(field_name, child_cls, bindings)
+        return _match_table_field_binding(field_names, child_cls, bindings)
+    for fn in field_names:
+        for b in bindings:
+            if b.alias == fn and b.alias != b.table_cls.__pg_meta__.table:
+                return b
+        by_tname = [b for b in bindings if b.table_cls.__pg_meta__.table == fn]
+        if len(by_tname) == 1:
+            return by_tname[0]
+        if len(by_tname) > 1:
+            raise QueryBuildError(f"Field '{fn}' ambiguously matches multiple joined tables")
+    return _match_dto_by_column_coverage(primary_name, child_cls, bindings)
 
 
 def _match_table_field_binding(
-    field_name: str, child_cls: type[object], bindings: Sequence[SourceBinding]
+    field_names: Sequence[str], child_cls: type[object], bindings: Sequence[SourceBinding]
 ) -> SourceBinding:
-    exact_alias = [b for b in bindings if b.alias == field_name]
-    if len(exact_alias) == 1:
-        b = exact_alias[0]
-        if issubclass(b.table_cls, child_cls):
-            return b
-        raise QueryBuildError(
-            f"Field '{field_name}' matched {b.table_cls.__name__}, "
-            f"which is not a {child_cls.__name__}"
-        )
+    primary_name = field_names[0]
+    for fn in field_names:
+        exact_alias = [b for b in bindings if b.alias == fn]
+        if len(exact_alias) == 1:
+            b = exact_alias[0]
+            if issubclass(b.table_cls, child_cls):
+                return b
+            raise QueryBuildError(
+                f"Field '{fn}' matched {b.table_cls.__name__}, which is not a {child_cls.__name__}"
+            )
     by_cls = [b for b in bindings if issubclass(b.table_cls, child_cls)]
     if len(by_cls) == 1:
         return by_cls[0]
     if len(by_cls) > 1:
         raise QueryBuildError(
-            f"Field '{field_name}' ambiguously matches multiple joined tables for "
+            f"Field '{primary_name}' ambiguously matches multiple joined tables for "
             f"{child_cls.__name__}"
         )
     raise QueryBuildError(
-        f"Field '{field_name}' ({child_cls.__name__}) does not match any FROM/JOIN table"
+        f"Field '{primary_name}' ({child_cls.__name__}) does not match any FROM/JOIN table"
     )
 
 
 def _match_dto_by_column_coverage(
     field_name: str, child_cls: type[object], bindings: Sequence[SourceBinding]
 ) -> SourceBinding:
-    child_fields = extract_row_model_fields(child_cls)
-    scalar_names = [
-        fn
-        for fn, ann in child_fields
-        if not is_nested_model_ann(ann) and not is_collection_of_model(ann)[0]
+    child_specs = extract_row_model_field_specs(child_cls)
+    scalar_specs = [
+        fs
+        for fs in child_specs
+        if not is_nested_model_ann(fs.annotation) and not is_collection_of_model(fs.annotation)[0]
     ]
-    if not scalar_names:
+    if not scalar_specs:
         raise QueryBuildError(f"Field '{field_name}' does not match any joined table")
-    cov = [b for b in bindings if all(sn in table_col_map(b.table_cls) for sn in scalar_names)]
+    cov = [
+        b
+        for b in bindings
+        if all(
+            resolve_model_field_key(sf, table_col_map(b.table_cls)) is not None
+            for sf in scalar_specs
+        )
+    ]
     if len(cov) == 1:
         return cov[0]
     if len(cov) > 1:
@@ -111,20 +124,32 @@ def _match_dto_by_column_coverage(
     raise QueryBuildError(f"Field '{field_name}' does not match any joined table")
 
 
-def _match_include(
-    field_name: str, elem_cls: type[object], includes: Sequence[IncludeSpec]
+def _match_include_by_alias(
+    cands: tuple[str, ...], elem_cls: type[object], includes: Sequence[IncludeSpec]
 ) -> IncludeSpec | None:
-    for inc in includes:
-        if inc.alias == field_name:
+    for fn in cands:
+        for inc in includes:
+            if inc.alias != fn:
+                continue
             actual_tbl = unwrap_table_cls(inc.target)
             if isinstance(elem_cls, (TableMeta, TypeTableMeta)) and not issubclass(
                 actual_tbl, elem_cls
             ):
                 raise QueryBuildError(
-                    f"Field '{field_name}' matched {actual_tbl.__name__}, "
+                    f"Field '{fn}' matched {actual_tbl.__name__}, "
                     f"which is not a {elem_cls.__name__}"
                 )
             return inc
+    return None
+
+
+def _match_include(
+    field_names: str | Sequence[str], elem_cls: type[object], includes: Sequence[IncludeSpec]
+) -> IncludeSpec | None:
+    cands = (field_names,) if isinstance(field_names, str) else tuple(field_names)
+    if (matched := _match_include_by_alias(cands, elem_cls, includes)) is not None:
+        return matched
+    primary_name = cands[0]
     matching = [
         inc
         for inc in includes
@@ -134,18 +159,21 @@ def _match_include(
     if len(matching) == 1:
         return matching[0]
     if len(matching) > 1:
-        raise QueryBuildError(f"Field '{field_name}' ambiguously matches multiple includes")
+        raise QueryBuildError(f"Field '{primary_name}' ambiguously matches multiple includes")
     if is_row_model_cls(elem_cls):
-        dto_fields = [fn for fn, _ in extract_row_model_fields(elem_cls)]
+        dto_specs = extract_row_model_field_specs(elem_cls)
         cov = [
             inc
             for inc in includes
-            if all(fn in table_col_map(unwrap_table_cls(inc.target)) for fn in dto_fields)
+            if all(
+                resolve_model_field_key(sf, table_col_map(unwrap_table_cls(inc.target))) is not None
+                for sf in dto_specs
+            )
         ]
         if len(cov) == 1:
             return cov[0]
         if len(cov) > 1:
-            raise QueryBuildError(f"Field '{field_name}' ambiguously matches multiple includes")
+            raise QueryBuildError(f"Field '{primary_name}' ambiguously matches multiple includes")
     return None
 
 
@@ -186,49 +214,59 @@ def _build_table_node(
     )
 
 
+def _find_scalar_binding(
+    fspec: RowModelField,
+    owner_cls_name: str,
+    primary: SourceBinding | None,
+    all_bindings: Sequence[SourceBinding],
+) -> tuple[SourceBinding, str]:
+    for cand in fspec.candidates:
+        if primary is not None and cand in table_col_map(primary.table_cls):
+            return primary, cand
+        hits = [b for b in all_bindings if cand in table_col_map(b.table_cls)]
+        if len(hits) == 1:
+            return hits[0], cand
+        if len(hits) > 1:
+            raise QueryBuildError(
+                f"Field '{cand}' on {owner_cls_name} is ambiguous across joined tables"
+            )
+    root_name = primary.table_cls.__name__ if primary is not None else "source"
+    raise QueryBuildError(
+        f"Field '{fspec.primary_key}' on {owner_cls_name} does not exist on {root_name}"
+    )
+
+
 def _resolve_scalar_from_bindings(
-    fname: str,
-    ann: object,
+    fspec: RowModelField,
     owner_cls_name: str,
     primary: SourceBinding | None,
     all_bindings: Sequence[SourceBinding],
     *,
     skip_outer_null_check: bool = False,
-) -> tuple[SourceBinding, ColBase]:
-    if primary is not None and fname in table_col_map(primary.table_cls):
-        binding = primary
-    else:
-        hits = [b for b in all_bindings if fname in table_col_map(b.table_cls)]
-        if len(hits) == 1:
-            binding = hits[0]
-        elif len(hits) > 1:
-            raise QueryBuildError(
-                f"Field '{fname}' on {owner_cls_name} is ambiguous across joined tables"
-            )
-        else:
-            root_name = primary.table_cls.__name__ if primary is not None else "source"
-            raise QueryBuildError(
-                f"Field '{fname}' on {owner_cls_name} does not exist on {root_name}"
-            )
-    if binding.nullable_via_outer and not skip_outer_null_check and not is_optional_annotation(ann):
+) -> tuple[SourceBinding, ColBase, str]:
+    binding, col_name = _find_scalar_binding(fspec, owner_cls_name, primary, all_bindings)
+    if (
+        binding.nullable_via_outer
+        and not skip_outer_null_check
+        and not is_optional_annotation(fspec.annotation)
+    ):
         raise QueryBuildError(
-            f"Field '{fname}' on {owner_cls_name} targets an outer-joined table "
+            f"Field '{col_name}' on {owner_cls_name} targets an outer-joined table "
             "and must be typed as optional (| None)"
         )
-    return binding, TableInfo.of(binding.source).columns[fname]
+    return binding, TableInfo.of(binding.source).columns[col_name], col_name
 
 
 def _resolve_nested_child_field(
-    fname: str,
-    ann: object,
+    fspec: RowModelField,
     owner_cls_name: str,
     all_bindings: Sequence[SourceBinding],
     proj_cols: list[object],
     include_slots_out: list[tuple[IncludeSpec, NestedIncludeSlot]],
 ) -> NestedIntoPlan:
-    inner = unwrap_optional_inner(ann)
+    inner = unwrap_optional_inner(fspec.annotation)
     assert isinstance(inner, type)
-    child_opt = is_optional_annotation(ann)
+    child_opt = is_optional_annotation(fspec.annotation)
     is_tbl = isinstance(inner, (TableMeta, TypeTableMeta))
     if not is_tbl and is_pure_container_dto(inner):
         return _build_dto_plan(
@@ -240,10 +278,12 @@ def _resolve_nested_child_field(
             proj_cols=proj_cols,
             include_slots_out=include_slots_out,
         )
-    target_b = _match_binding_for_field(fname, inner, all_bindings, is_table_field=is_tbl)
+    target_b = _match_binding_for_field(
+        fspec.candidates, inner, all_bindings, is_table_field=is_tbl
+    )
     if target_b.nullable_via_outer and not child_opt:
         raise QueryBuildError(
-            f"Field '{fname}' on {owner_cls_name} targets an outer-joined table "
+            f"Field '{fspec.primary_key}' on {owner_cls_name} targets an outer-joined table "
             f"and must be typed as {inner.__name__} | None"
         )
     if is_tbl:
@@ -287,29 +327,32 @@ def _build_dto_plan(
     inc_slots: list[NestedIncludeSlot] = []
     pres_indices: list[int] = []
     field_order: list[str] = []
-    for fname, ann in extract_row_model_fields(model_cls):
-        field_order.append(fname)
-        is_coll, elem_cls, as_tuple = is_collection_of_model(ann)
+    for fspec in extract_row_model_field_specs(model_cls):
+        is_coll, elem_cls, as_tuple = is_collection_of_model(fspec.annotation)
         if is_coll and elem_cls is not None:
-            inc = _match_include(fname, elem_cls, includes)
+            inc = _match_include(fspec.candidates, elem_cls, includes)
             if inc is None:
                 raise QueryBuildError(
-                    f"Field '{fname}' on {model_cls.__name__} does not match any .include(...)"
+                    f"Field '{fspec.primary_key}' on {model_cls.__name__} "
+                    "does not match any .include(...)"
                 )
-            slot = _build_include_slot(fname, elem_cls, inc, as_tuple=as_tuple)
+            slot = _build_include_slot(fspec.py_name, elem_cls, inc, as_tuple=as_tuple)
             _check_include_proj_conflict(include_slots_out, inc, slot)
             inc_slots.append(slot)
             include_slots_out.append((inc, slot))
+            field_order.append(fspec.py_name)
             continue
-        if is_nested_model_ann(ann) and not is_scalar_col_field(fname, ann, primary, all_bindings):
+        if is_nested_model_ann(fspec.annotation) and not is_scalar_col_field(
+            fspec, fspec.annotation, primary, all_bindings
+        ):
             child_plan = _resolve_nested_child_field(
-                fname, ann, model_cls.__name__, all_bindings, proj_cols, include_slots_out
+                fspec, model_cls.__name__, all_bindings, proj_cols, include_slots_out
             )
-            children.append((fname, child_plan))
+            children.append((fspec.py_name, child_plan))
+            field_order.append(fspec.py_name)
             continue
-        _, col = _resolve_scalar_from_bindings(
-            fname,
-            ann,
+        _, col, col_name = _resolve_scalar_from_bindings(
+            fspec,
             model_cls.__name__,
             primary,
             all_bindings,
@@ -318,8 +361,9 @@ def _build_dto_plan(
         idx = len(proj_cols)
         proj_cols.append(col)
         pres_indices.append(idx)
-        post = resolve_field_post(col, ann, label=f"{model_cls.__name__}.{fname}")
-        scalars.append(NestedScalarSlot(field_name=fname, col_index=idx, post=post))
+        post = resolve_field_post(col, fspec.annotation, label=f"{model_cls.__name__}.{col_name}")
+        scalars.append(NestedScalarSlot(field_name=col_name, col_index=idx, post=post))
+        field_order.append(col_name)
     return NestedIntoPlan(
         model_cls=model_cls,
         is_table=False,
@@ -353,16 +397,16 @@ def _build_include_slot(
             for c in col_names
         )
     else:
-        dto_fields = extract_row_model_fields(elem_cls)
-        col_names = tuple(fn for fn, _ in dto_fields)
-        missing = [fn for fn in col_names if fn not in t_cols]
-        if missing:
-            raise QueryBuildError(
-                f"Fields {missing} on {elem_cls.__name__} do not exist on {target_tbl.__name__}"
-            )
+        resolved_pairs = resolve_required_model_fields(
+            elem_cls,
+            extract_row_model_field_specs(elem_cls),
+            t_cols,
+            target_name=target_tbl.__name__,
+        )
+        col_names = tuple(k for k, _ in resolved_pairs)
         posts = tuple(
-            resolve_field_post(t_cols[fn], ann, label=f"{elem_cls.__name__}.{fn}")
-            for fn, ann in dto_fields
+            resolve_field_post(t_cols[k], ann, label=f"{elem_cls.__name__}.{k}")
+            for k, ann in resolved_pairs
         )
     has_array = any(t_cols[c].pg_type.endswith("[]") for c in col_names if c in t_cols)
     is_jsonb = inc.limit is not None or inc.on_expr is not None or has_array
@@ -407,29 +451,31 @@ def resolve_select_into(
             match_inc_fn=_match_include,
             build_slot_fn=_build_include_slot,
         )
-    fields = extract_row_model_fields(model_cls)
+    field_specs = extract_row_model_field_specs(model_cls)
     if not bindings and hasattr(root, "_projected_cols") and not includes:
-        cte_cols = tuple(root.col(fn, object) for fn, _ in fields)  # ty: ignore[missing-attribute]
-        col_map: dict[str, ColBase | None] = dict.fromkeys(fn for fn, _ in fields)
+        cte_cols = tuple(root.col(fs.primary_key, object) for fs in field_specs)  # ty: ignore[missing-attribute]
+        col_map: dict[str, ColBase | None] = dict.fromkeys(fs.primary_key for fs in field_specs)
         return wrap_flat_into_target(model_cls, col_map), cte_cols, ()
     primary_opt = bindings[0] if bindings else None
     has_nested = any(
-        (is_nested_model_ann(ann) and not is_scalar_col_field(fn, ann, primary_opt, bindings))
-        or is_collection_of_model(ann)[0]
-        for fn, ann in fields
+        (
+            is_nested_model_ann(fs.annotation)
+            and not is_scalar_col_field(fs, fs.annotation, primary_opt, bindings)
+        )
+        or is_collection_of_model(fs.annotation)[0]
+        for fs in field_specs
     )
     if not has_nested and not includes and len(bindings) == 1:
         root_b = bindings[0]
-        t_cols = table_col_map(root_b.table_cls)
-        missing = [fn for fn, _ in fields if fn not in t_cols]
-        if missing:
-            raise QueryBuildError(
-                f"Fields {missing} on {model_cls.__name__} do not exist on "
-                f"{root_b.table_cls.__name__}"
-            )
+        resolved_pairs = resolve_required_model_fields(
+            model_cls,
+            field_specs,
+            table_col_map(root_b.table_cls),
+            target_name=root_b.table_cls.__name__,
+        )
         root_cols = TableInfo.of(root_b.source).columns
-        cols = tuple(root_cols[fn] for fn, _ in fields)
-        col_map = {fn: root_cols[fn] for fn, _ in fields}
+        cols = tuple(root_cols[fn] for fn, _ in resolved_pairs)
+        col_map = {fn: root_cols[fn] for fn, _ in resolved_pairs}
         return wrap_flat_into_target(model_cls, col_map), cols, ()
     proj_cols: list[object] = []
     inc_slots_out: list[tuple[IncludeSpec, NestedIncludeSlot]] = []

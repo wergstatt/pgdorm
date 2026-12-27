@@ -12,7 +12,12 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import FlatIntoTarget, NestedIntoPlan
+from pgdorm.query._clauses import (
+    FlatIntoTarget,
+    NestedIntoPlan,
+    extract_row_model_field_specs,
+    is_pydantic_row_model,
+)
 from pgdorm.query._compile._ddl_validate import quote_ident
 
 _PG_MAX_JSON_PAIRS = 50
@@ -51,15 +56,14 @@ def redact_col_expr(ref_sql: str, col: ColBase | None, *, include_secrets: bool)
 
 
 def model_json_key_map(model_cls: type[object]) -> dict[str, str]:
-    """Map SQL column alias keys to Python output field names for Pydantic DTOs."""
-    model_fields = getattr(model_cls, "model_fields", None)
-    if not isinstance(model_fields, Mapping):
+    """Map SQL column alias/validation_alias keys to Python output field names for Pydantic DTOs."""
+    if not is_pydantic_row_model(model_cls):
         return {}
     out: dict[str, str] = {}
-    for py_name, info in model_fields.items():
-        alias = getattr(info, "alias", None)
-        if isinstance(alias, str) and alias and alias != py_name:
-            out[alias] = str(py_name)
+    for fspec in extract_row_model_field_specs(model_cls):
+        for cand in fspec.candidates:
+            if cand != fspec.py_name:
+                out[cand] = fspec.py_name
     return out
 
 

@@ -1,9 +1,8 @@
 """Edge-case unit tests for `pgdorm.query._clauses` and DML/returning `pgdorm.query._ast`."""
 
 import importlib
-import sys
 from dataclasses import dataclass
-from typing import ClassVar, NamedTuple
+from typing import NamedTuple
 
 import pydantic
 import pytest
@@ -173,32 +172,16 @@ def test_into_targets_and_pydantic_edge_cases() -> None:
     with pytest.raises(TypeError, match="into"):
         targets.validate_into_model_cls(123)
 
-    # _pydantic non-type & dict-backed non-tuple input
+    # _pydantic non-type & BaseModel dict/list validators
     assert pyd_mod.compile_pydantic_dict_validator(123) is None
+    assert pyd_mod.compile_pydantic_list_validator(123) is None
 
     class _ItemModel(pydantic.BaseModel):
         a: int
 
-    tv = pyd_mod.compile_pydantic_tuple_validator(_ItemModel, ("a",))
-    assert tv is not None
-    assert tv.validate_python({"a": 7}) == _ItemModel(a=7)
-
-    # Simulate missing optional pydantic dependency without unittest.mock
-    class _FakeModelLike:
-        model_fields: ClassVar[dict[str, object]] = {}
-
-    orig_pyd = sys.modules.get("pydantic")
-    pyd_mod.compile_pydantic_dict_validator.cache_clear()
-    try:
-        sys.modules["pydantic"] = None
-        assert targets._is_pydantic_base_model(_FakeModelLike) is False
-        assert pyd_mod.compile_pydantic_dict_validator(_FakeModelLike) is None
-    finally:
-        if orig_pyd is None:
-            sys.modules.pop("pydantic", None)
-        else:
-            sys.modules["pydantic"] = orig_pyd
-        pyd_mod.compile_pydantic_dict_validator.cache_clear()
+    lv = pyd_mod.compile_pydantic_list_validator(_ItemModel)
+    assert lv is not None
+    assert lv.validate_python([{"a": 7}]) == [_ItemModel(a=7)]
 
 
 @pytest.mark.negative_guardrail
