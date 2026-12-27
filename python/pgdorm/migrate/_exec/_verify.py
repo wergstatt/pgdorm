@@ -6,6 +6,11 @@ from dataclasses import replace
 from pgdorm.migrate._catalog import (
     CrossBoundaryFk,
     DriftReport,
+    HasExtensionsProto,
+    HasGrantsProto,
+    HasRolesProto,
+    HasSearchPathProto,
+    HasTablesProto,
     MigrationError,
     MigrationPlan,
     SchemaSnapshot,
@@ -33,6 +38,8 @@ from pgdorm.migrate._exec._policy import (
     roles_from_ops,
 )
 from pgdorm.migrate._plan import (
+    AddForeignKey,
+    CreateTable,
     Migration,
     compile_plan,
     detect_drift,
@@ -40,6 +47,7 @@ from pgdorm.migrate._plan import (
     verify_migration_chain,
 )
 from pgdorm.migrate.enums import MigrationStatusEnum
+from pgdorm.model import TableInfo
 from pgdorm.runtime import Pool, ReadPool
 
 __all__ = [
@@ -55,18 +63,22 @@ __all__ = [
 def _unpack_tables_arg(
     raw: object,
 ) -> tuple[tuple[type, ...], tuple[object, ...], tuple[object, ...], tuple[object, ...]]:
-    if hasattr(raw, "tables") and not isinstance(raw, type):
+    if isinstance(raw, HasTablesProto) and not isinstance(raw, type):
         return (
-            tuple(getattr(raw, "tables", ())),
-            tuple(getattr(raw, "roles", ())),
-            tuple(getattr(raw, "grants", ())),
-            tuple(getattr(raw, "extensions", ())),
+            tuple(t for t in raw.tables if isinstance(t, type)),
+            tuple(raw.roles) if isinstance(raw, HasRolesProto) else (),
+            tuple(raw.grants) if isinstance(raw, HasGrantsProto) else (),
+            tuple(raw.extensions) if isinstance(raw, HasExtensionsProto) else (),
         )
     if isinstance(raw, type):
         return ((raw,), (), (), ())
     if isinstance(raw, Iterable):
         return (tuple(t for t in raw if isinstance(t, type)), (), (), ())
     return ((), (), (), ())
+
+
+def _pool_search_path(pool: object) -> str | None:
+    return pool.search_path if isinstance(pool, HasSearchPathProto) else None
 
 
 def _first_schema(raw: str) -> str:
@@ -84,7 +96,7 @@ async def introspect_schema(
     roles: Sequence[object] = (),
 ) -> SchemaSnapshot:
     """Introspect one or more PostgreSQL schemas into a `SchemaSnapshot`."""
-    prim = _first_schema(str(schema or getattr(pool, "search_path", None) or "public"))
+    prim = _first_schema(str(schema or _pool_search_path(pool) or "public"))
     target_schemas = tuple(schemas) if schemas else (prim,)
     return await introspect_schemas(
         pool,
@@ -121,9 +133,7 @@ async def check_drift(
     target = resolve_target(tables, schema=schema, schemas=schemas, ignore_tables=ignore_tables)
     tbls, roles, grants, exts = _unpack_tables_arg(target.tables)
     prim = _first_schema(
-        infer_target_schema(
-            target.schema or getattr(pool, "search_path", None), tbls, default="public"
-        )
+        infer_target_schema(target.schema or _pool_search_path(pool), tbls, default="public")
     )
     managed_schemas = resolve_managed_schemas(prim, tbls, schemas=target.schemas)
     desired = snapshot_from_tables(
@@ -136,7 +146,7 @@ async def check_drift(
             *tbls, schema=prim, schemas=managed_schemas, roles=roles, grants=grants, extensions=exts
         )
     tracked = frozenset(r.name for r in desired.roles)
-    type_tbls = tuple(t for t in tbls if getattr(t, "__pg_is_type_table__", False))
+    type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
     live = await introspect_schemas(
         pool,
         managed_schemas,
@@ -207,28 +217,20 @@ def _record_fk_violation(
 
 
 def _collect_table_fk_violations(
-    tbl: object,
+    tbl: TableSnapshot,
     managed_set: set[str],
     primary_schema: str,
     violations: list[str],
     seen: set[tuple[str, str, str, str, str]],
 ) -> None:
-    s_sch = str(getattr(tbl, "schema", None) or primary_schema)
-    tname = str(getattr(tbl, "name", ""))
-    for fk in getattr(tbl, "foreign_keys", ()):
-        r_sch = str(getattr(fk, "ref_schema", None) or primary_schema)
+    s_sch = tbl.schema or primary_schema
+    for fk in tbl.foreign_keys:
+        r_sch = fk.ref_schema or primary_schema
         if r_sch not in managed_set:
             _record_fk_violation(
                 violations,
                 seen,
-                (
-                    "OUTWARD",
-                    s_sch,
-                    tname,
-                    str(getattr(fk, "name", "")),
-                    r_sch,
-                    str(getattr(fk, "ref_table", "")),
-                ),
+                ("OUTWARD", s_sch, tbl.name, fk.name, r_sch, fk.ref_table),
             )
 
 
@@ -240,28 +242,19 @@ def _collect_op_fk_violations(
     seen: set[tuple[str, str, str, str, str]],
 ) -> None:
     for op in ops:
-        kind = getattr(op, "op_kind", "")
-        if kind == "create_table":
-            _collect_table_fk_violations(
-                getattr(op, "table", None), managed_set, primary_schema, violations, seen
-            )
-        elif kind == "add_foreign_key":
-            fk = getattr(op, "fk", None)
-            r_sch = str(getattr(fk, "ref_schema", None) or primary_schema)
+        if isinstance(op, CreateTable):
+            _collect_table_fk_violations(op.table, managed_set, primary_schema, violations, seen)
+        elif isinstance(op, AddForeignKey):
+            fk = op.fk
+            r_sch = fk.ref_schema or primary_schema
             if r_sch not in managed_set:
-                t_raw = str(getattr(op, "table", ""))
-                s_sch, s_tbl = t_raw.split(".", 1) if "." in t_raw else (primary_schema, t_raw)
+                s_sch, s_tbl = (
+                    op.table.split(".", 1) if "." in op.table else (primary_schema, op.table)
+                )
                 _record_fk_violation(
                     violations,
                     seen,
-                    (
-                        "OUTWARD",
-                        s_sch,
-                        s_tbl,
-                        str(getattr(fk, "name", "")),
-                        r_sch,
-                        str(getattr(fk, "ref_table", "")),
-                    ),
+                    ("OUTWARD", s_sch, s_tbl, fk.name, r_sch, fk.ref_table),
                 )
 
 
@@ -319,9 +312,7 @@ async def _plan_migration_core(
 ) -> tuple[MigrationPlan, SchemaSnapshot]:
     tbls, roles, grants, exts = _unpack_tables_arg(tables)
     prim = _first_schema(
-        infer_target_schema(
-            schema or getattr(pool, "search_path", None), tbls, schemas=policy.schemas
-        )
+        infer_target_schema(schema or _pool_search_path(pool), tbls, schemas=policy.schemas)
     )
     managed = resolve_managed_schemas(prim, tbls, schemas=policy.schemas)
     desired = snapshot_from_tables(
@@ -331,7 +322,7 @@ async def _plan_migration_core(
         pool, managed, desired=desired, primary_schema=prim, check_live=False
     )
     tracked = frozenset(r.name for r in desired.roles)
-    type_tbls = tuple(t for t in tbls if getattr(t, "__pg_is_type_table__", False))
+    type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
     live, live_cfks = await introspect_schemas_with_fks(
         pool,
         managed,
@@ -407,7 +398,7 @@ async def plan_upgrade(
     pol = policy or MigrationPolicy()
     verify_migration_chain(migrations)
     tbls, _, _, _ = _unpack_tables_arg(tables)
-    prim = _first_schema(infer_target_schema(schema or getattr(pool, "search_path", None), tbls))
+    prim = _first_schema(infer_target_schema(schema or _pool_search_path(pool), tbls))
     if to is not None and to not in {m.version for m in migrations}:
         raise MigrationError(f"Unknown target migration version {to!r}")
     history = await migration_history(pool, schema=prim)

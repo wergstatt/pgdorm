@@ -7,7 +7,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Self
+from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     DdlAction,
@@ -35,6 +35,16 @@ from pgdorm.query import CompiledQuery, insert, insert_many, select_expr, update
 from pgdorm.runtime import Pool, PostgresError, Transaction
 
 _LOG = logging.getLogger(__name__)
+
+
+@runtime_checkable
+class _HasSqlstate(Protocol):
+    sqlstate: str | None
+
+
+@runtime_checkable
+class _HasStmtIndex(Protocol):
+    stmt_index: int | None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -298,6 +308,19 @@ async def _record_and_raise_failure(
     raise exc
 
 
+def _is_lock_timeout_error(exc: Exception) -> bool:
+    return isinstance(exc, _HasSqlstate) and exc.sqlstate == "55P03"
+
+
+def _unwrap_tx_failure(
+    exc: Exception, group_steps: Sequence[tuple[int, MigrationStep]]
+) -> tuple[Exception, tuple[int, MigrationStep]]:
+    if isinstance(exc, _SeqStepFailureError):
+        return exc.cause, exc.blamed
+    stmt_idx = exc.stmt_index if isinstance(exc, _HasStmtIndex) else None
+    return exc, _pick_blamed_step(group_steps, stmt_idx)
+
+
 async def run_tx_step_group(
     pool: Pool,
     rec_id: int,
@@ -309,20 +332,13 @@ async def run_tx_step_group(
 ) -> str | None:
     """Execute one transactional step group atomically with lock-timeout retry & exact blame."""
     max_attempts = max(1, lock_policy.lock_retries)
-    use_pipeline = _can_pipeline_group(group_steps)
+    runner = (
+        _exec_pipelined_attempt if _can_pipeline_group(group_steps) else _exec_sequential_attempt
+    )
     attempt = 0
     while True:
         try:
-            if use_pipeline:
-                return await _exec_pipelined_attempt(
-                    pool,
-                    rec_id,
-                    group_steps,
-                    lock_policy=lock_policy,
-                    managed_schemas=managed_schemas,
-                    after_check=after_check,
-                )
-            return await _exec_sequential_attempt(
+            return await runner(
                 pool,
                 rec_id,
                 group_steps,
@@ -330,24 +346,22 @@ async def run_tx_step_group(
                 managed_schemas=managed_schemas,
                 after_check=after_check,
             )
-        except _SeqStepFailureError as wrap:
-            cause = wrap.cause
-            is_lock = getattr(cause, "sqlstate", None) == "55P03"
+        except (
+            _SeqStepFailureError,
+            PostgresError,
+            MigrationError,
+            OSError,
+            RuntimeError,
+            ValueError,
+            TypeError,
+        ) as exc:
+            cause, blamed = _unwrap_tx_failure(exc, group_steps)
+            is_lock = _is_lock_timeout_error(cause)
             if is_lock and attempt + 1 < max_attempts:
                 attempt += 1
                 await asyncio.sleep(lock_policy.lock_retry_delay)
                 continue
-            await _record_and_raise_failure(
-                pool, rec_id, wrap.blamed, cause, is_lock_timeout=is_lock
-            )
-        except (PostgresError, MigrationError, OSError, RuntimeError, ValueError, TypeError) as exc:
-            is_lock = getattr(exc, "sqlstate", None) == "55P03"
-            if is_lock and attempt + 1 < max_attempts:
-                attempt += 1
-                await asyncio.sleep(lock_policy.lock_retry_delay)
-                continue
-            blamed = _pick_blamed_step(group_steps, getattr(exc, "stmt_index", None))
-            await _record_and_raise_failure(pool, rec_id, blamed, exc, is_lock_timeout=is_lock)
+            await _record_and_raise_failure(pool, rec_id, blamed, cause, is_lock_timeout=is_lock)
 
 
 _CIC_DEPENDENT_KINDS: frozenset[str] = frozenset(

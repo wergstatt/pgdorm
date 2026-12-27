@@ -53,7 +53,7 @@ from pgdorm.migrate.enums import (
 from pgdorm.model import TypeTable, func
 from pgdorm.query import CompiledQuery, insert, select, select_expr, update
 from pgdorm.query._internal import CompiledDdl, compile_type_table_seed
-from pgdorm.runtime import Pool, ReadPool
+from pgdorm.runtime import Pool, PostgresError, ReadPool
 
 _LEDGER_LAYOUT_VERSION = 4
 _LEDGER_FINGERPRINT_CACHE: UUID | None = None
@@ -262,7 +262,7 @@ async def _acquire_fast_1rtt(
         await maybe_cancel_reclaimed(pool, h_reclaimed.all())
         return h_ins.one().migration_record_id
     except Exception as exc:
-        if getattr(exc, "sqlstate", None) == "23505":
+        if isinstance(exc, PostgresError) and exc.sqlstate == "23505":
             raise MigrationLockError(
                 f"Active migration already holds the lease for schema '{eff_schema}'"
             ) from exc

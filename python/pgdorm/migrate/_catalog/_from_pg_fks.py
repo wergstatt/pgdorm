@@ -198,9 +198,10 @@ def _collect_seed_targets(
     for tt in type_tables:
         if not issubclass(tt, (Table, TypeTable)):
             continue
-        tname = getattr(tt, "__pg_table__", None)
-        tsch = getattr(tt, "__pg_schema__", None) or prim
-        key = f"{tsch}.{tname}" if multi else str(tname)
+        meta = tt.__pg_meta__
+        tname = meta.table
+        tsch = meta.schema or prim
+        key = f"{tsch}.{tname}" if multi else tname
         if key in active_keys:
             targets.append((key, tt))
     return targets

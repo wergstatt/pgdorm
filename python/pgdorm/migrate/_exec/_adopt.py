@@ -118,11 +118,7 @@ async def adopt_schema(
             f"Unsupported adoption source '{source}'; expected 'alembic' or 'django'"
         )
     tbls, _, _, _ = _unpack_tables_arg(tables)
-    prim = (
-        infer_target_schema(schema or getattr(pool, "search_path", None), tbls)
-        .split(",", 1)[0]
-        .strip()
-    )
+    prim = infer_target_schema(schema or pool.search_path, tbls).split(",", 1)[0].strip()
     ver_table = opts.version_table or (
         "alembic_version" if src_norm == "alembic" else "django_migrations"
     )

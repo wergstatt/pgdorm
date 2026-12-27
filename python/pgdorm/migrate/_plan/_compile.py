@@ -1,6 +1,7 @@
 """Plan compiler converting typed `MigrationOp` sequences into a hazard-checked `MigrationPlan`."""
 
 from collections.abc import Sequence
+from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     MigrationHazard,
@@ -9,12 +10,23 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
 )
 from pgdorm.migrate._plan._op_base import PlanOp, resolve_op_target
-from pgdorm.migrate._plan._ops_table import CreateTable
+from pgdorm.migrate._plan._ops_index import DropIndex
+from pgdorm.migrate._plan._ops_table import CreateTable, RenameTable
 from pgdorm.migrate._plan._versioning import (
     compute_checksum,
     format_migration_slug,
     new_migration_version,
 )
+
+
+@runtime_checkable
+class _HasSchemaAttr(Protocol):
+    schema: str | None
+
+
+@runtime_checkable
+class _HasTableAttr(Protocol):
+    table: object
 
 
 def _collect_invalid_index_names(
@@ -42,28 +54,28 @@ def _track_op_target(
         sch = op.table.schema or schema
         created_tables.add((sch, op.table.name))
         return sch, True
-    explicit_sch = getattr(op, "schema", None)
-    explicit_str = explicit_sch if isinstance(explicit_sch, str) else None
-    tbl_attr = getattr(op, "table", None)
-    if isinstance(tbl_attr, str):
+    explicit_str = (
+        op.schema if isinstance(op, _HasSchemaAttr) and isinstance(op.schema, str) else None
+    )
+    if isinstance(op, _HasTableAttr) and isinstance(op.table, str):
         sch, bare = resolve_op_target(
-            tbl_attr,
+            op.table,
             schema,
             explicit_schema=explicit_str,
             current=current_snapshot,
             target=target_snapshot,
         )
         return sch, (sch, bare) in created_tables
-    if op.op_kind == "rename_table":
+    if isinstance(op, RenameTable):
         old_sch, old_bare = resolve_op_target(
-            str(getattr(op, "old_name", "")),
+            op.old_name,
             schema,
             explicit_schema=explicit_str,
             current=current_snapshot,
             target=target_snapshot,
         )
         new_sch, new_bare = resolve_op_target(
-            str(getattr(op, "new_name", "")),
+            op.new_name,
             old_sch,
             explicit_schema=explicit_str,
             current=current_snapshot,
@@ -83,7 +95,7 @@ def _op_hazards(
     is_new: bool,
     invalid_idx_names: set[tuple[str, str]],
 ) -> tuple[MigrationHazard, ...]:
-    if op.op_kind == "drop_index" and (sch, str(getattr(op, "name", ""))) in invalid_idx_names:
+    if isinstance(op, DropIndex) and (sch, op.name) in invalid_idx_names:
         return ()
     return op.hazards(is_new_table=is_new)
 

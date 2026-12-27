@@ -1,10 +1,11 @@
 """RBAC role and declarative grant extraction from Python model definitions."""
 
 from collections.abc import Sequence
+from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog._snap_schema import GrantSnapshot, RoleSnapshot
 from pgdorm.migrate.enums import GrantTargetKind, Privilege
-from pgdorm.model import SchemaLintError
+from pgdorm.model import Grant, Role, SchemaLintError, TableInfo
 
 _ALL_TABLE_PRIVS: tuple[Privilege, ...] = (
     Privilege.DELETE,
@@ -19,40 +20,35 @@ _ALL_SEQ_PRIVS: tuple[Privilege, ...] = (Privilege.SELECT, Privilege.UPDATE, Pri
 _ALL_SCHEMA_PRIVS: tuple[Privilege, ...] = (Privilege.CREATE, Privilege.USAGE)
 
 
+@runtime_checkable
+class _Named(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+@runtime_checkable
+class _RoleGrantProto(Protocol):
+    @property
+    def kind(self) -> str: ...
+    @property
+    def schema_name(self) -> str: ...
+    @property
+    def privileges(self) -> Sequence[Privilege]: ...
+
+
 def _obj_name(val: object) -> str:
-    name = getattr(val, "name", None)
-    return str(name) if name is not None else str(val)
-
-
-def _iter_attr_seq(obj: object, attr: str) -> Sequence[object]:
-    raw = getattr(obj, attr, ())
-    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
-        return raw
-    return ()
+    return val.name if isinstance(val, _Named) else str(val)
 
 
 def _grant_to_snapshot(g: object, default_schema: str) -> GrantSnapshot | None:
-    kind_raw = getattr(g, "target_kind", None)
-    if kind_raw is None:
+    if not isinstance(g, GrantSnapshot):
         return None
-    rname = _obj_name(getattr(g, "role", ""))
-    privs = tuple(
-        p if isinstance(p, Privilege) else Privilege(str(p).upper())
-        for p in _iter_attr_seq(g, "privileges")
-    )
-    kind = (
-        kind_raw
-        if isinstance(kind_raw, GrantTargetKind)
-        else GrantTargetKind(str(kind_raw).lower())
-    )
-    sch_attr = getattr(g, "schema", None)
-    tbl_attr = getattr(g, "table", None)
     return GrantSnapshot(
-        role=rname,
-        target_kind=kind,
-        schema=str(sch_attr) if sch_attr else default_schema,
-        table=str(tbl_attr) if tbl_attr is not None else None,
-        privileges=privs,
+        role=g.role,
+        target_kind=g.target_kind,
+        schema=g.schema or default_schema,
+        table=g.table,
+        privileges=g.privileges,
     )
 
 
@@ -74,13 +70,10 @@ def _expand_privs(kind: str, raw: Sequence[object]) -> tuple[Privilege, ...]:
 
 def _schema_has_identity(tables: Sequence[type], sch: str, default_schema: str) -> bool:
     for cls in tables:
-        c_sch = str(getattr(cls, "__pg_schema__", None) or default_schema)
-        if c_sch != sch:
+        meta = TableInfo.try_of(cls)
+        if meta is None or (meta.schema or default_schema) != sch:
             continue
-        col_defs = getattr(cls, "__pg_columns__", {})
-        if isinstance(col_defs, dict) and any(
-            getattr(col, "identity", False) for col in col_defs.values()
-        ):
+        if any(col.identity for col in meta.columns.values()):
             return True
     return False
 
@@ -95,7 +88,7 @@ def _seq_privs_for_grant(raw_privs: Sequence[object]) -> tuple[Privilege, ...]:
 
 def _expand_schema_grant(
     rname: str,
-    g: object,
+    g: Grant,
     *,
     sch: str,
     privs: tuple[Privilege, ...],
@@ -105,7 +98,7 @@ def _expand_schema_grant(
     out = [
         GrantSnapshot(role=rname, target_kind=GrantTargetKind.SCHEMA, schema=sch, privileges=privs)
     ]
-    if getattr(g, "include_sequences", False) and has_ident:
+    if g.include_sequences and has_ident:
         out.append(
             GrantSnapshot(
                 role=rname,
@@ -119,14 +112,14 @@ def _expand_schema_grant(
 
 def _expand_single_table_grant(
     rname: str,
-    g: object,
+    g: Grant,
     *,
     sch: str,
     tname: str,
     privs: tuple[Privilege, ...],
 ) -> list[GrantSnapshot]:
     out: list[GrantSnapshot] = []
-    if getattr(g, "include_schema", False):
+    if g.include_schema:
         out.append(
             GrantSnapshot(
                 role=rname,
@@ -149,13 +142,13 @@ def _expand_single_table_grant(
 
 def _expand_default_priv_grants(
     rname: str,
-    g: object,
+    g: Grant,
     *,
     sch: str,
     privs: tuple[Privilege, ...],
     seq_privs: tuple[Privilege, ...],
 ) -> list[GrantSnapshot]:
-    if not getattr(g, "default_privileges", False):
+    if not g.default_privileges:
         return []
     out = [
         GrantSnapshot(
@@ -165,7 +158,7 @@ def _expand_default_priv_grants(
             privileges=privs,
         )
     ]
-    if getattr(g, "include_sequences", False):
+    if g.include_sequences:
         out.append(
             GrantSnapshot(
                 role=rname,
@@ -179,7 +172,7 @@ def _expand_default_priv_grants(
 
 def _expand_tables_grant(
     rname: str,
-    g: object,
+    g: Grant,
     tables: Sequence[type],
     *,
     sch: str,
@@ -189,7 +182,7 @@ def _expand_tables_grant(
     has_ident: bool,
 ) -> list[GrantSnapshot]:
     out: list[GrantSnapshot] = []
-    if getattr(g, "include_schema", False):
+    if g.include_schema:
         out.append(
             GrantSnapshot(
                 role=rname,
@@ -199,19 +192,19 @@ def _expand_tables_grant(
             )
         )
     for cls in tables:
-        c_sch = str(getattr(cls, "__pg_schema__", None) or default_schema)
-        c_tbl = getattr(cls, "__pg_table__", None)
-        if c_sch == sch and c_tbl:
+        meta = TableInfo.of(cls)
+        c_sch = meta.schema or default_schema
+        if c_sch == sch and meta.table:
             out.append(
                 GrantSnapshot(
                     role=rname,
                     target_kind=GrantTargetKind.TABLE,
                     schema=sch,
-                    table=str(c_tbl),
+                    table=meta.table,
                     privileges=privs,
                 )
             )
-    if getattr(g, "include_sequences", False) and has_ident:
+    if g.include_sequences and has_ident:
         out.append(
             GrantSnapshot(
                 role=rname,
@@ -226,15 +219,16 @@ def _expand_tables_grant(
 
 def _expand_role_grant(
     rname: str,
-    g: object,
+    g: Grant | _RoleGrantProto,
     tables: Sequence[type],
     default_schema: str,
 ) -> list[GrantSnapshot]:
-    kind = str(getattr(g, "kind", "")).lower()
-    raw_privs = _iter_attr_seq(g, "privileges")
+    if not isinstance(g, Grant):
+        return []
+    kind = g.kind.lower()
+    raw_privs = g.privileges
     privs = _expand_privs(kind, raw_privs)
-    sch = str(getattr(g, "schema_name", None) or getattr(g, "schema", None) or default_schema)
-    tname_raw = getattr(g, "table_name", None) or getattr(g, "table", None)
+    sch = g.schema_name or default_schema
     seq_privs = _seq_privs_for_grant(raw_privs)
     has_ident = _schema_has_identity(tables, sch, default_schema)
     if kind == "schema":
@@ -247,20 +241,18 @@ def _expand_role_grant(
                 role=rname, target_kind=GrantTargetKind.SEQUENCES, schema=sch, privileges=privs
             )
         ]
-    if kind == "table" and tname_raw:
-        return _expand_single_table_grant(rname, g, sch=sch, tname=str(tname_raw), privs=privs)
-    if kind == "tables":
-        return _expand_tables_grant(
-            rname,
-            g,
-            tables,
-            sch=sch,
-            default_schema=default_schema,
-            privs=privs,
-            seq_privs=seq_privs,
-            has_ident=has_ident,
-        )
-    return []
+    if kind == "table" and g.table_name:
+        return _expand_single_table_grant(rname, g, sch=sch, tname=g.table_name, privs=privs)
+    return _expand_tables_grant(
+        rname,
+        g,
+        tables,
+        sch=sch,
+        default_schema=default_schema,
+        privs=privs,
+        seq_privs=seq_privs,
+        has_ident=has_ident,
+    )
 
 
 def _record_role_def(
@@ -278,10 +270,13 @@ def _record_role_def(
         raise SchemaLintError(f"Conflicting pg.Role definitions for '{rname}'")
     seen_role_defs[rname] = r
     role_members.setdefault(rname, set())
-    for m in _iter_attr_seq(r, "members"):
-        role_members[rname].add(_obj_name(m))
-    for rg in _iter_attr_seq(r, "grants"):
-        grants.extend(_expand_role_grant(rname, rg, tables, default_schema))
+    if isinstance(r, RoleSnapshot):
+        for m in r.members:
+            role_members[rname].add(m)
+    else:
+        assert isinstance(r, Role)
+        for rg in r.grants:
+            grants.extend(_expand_role_grant(rname, rg, tables, default_schema))
 
 
 def _collect_table_rbac(
@@ -289,11 +284,11 @@ def _collect_table_rbac(
     role_members: dict[str, set[str]],
 ) -> None:
     for cls in tables:
-        for p in _iter_attr_seq(cls, "__pg_resolved_policies__"):
-            for rn in _iter_attr_seq(p, "roles"):
-                rn_str = str(rn)
-                if rn_str != "PUBLIC":
-                    role_members.setdefault(rn_str, set())
+        meta = TableInfo.of(cls)
+        for p in meta.resolved_policies:
+            for rn in p.roles:
+                if rn != "PUBLIC":
+                    role_members.setdefault(rn, set())
 
 
 def extract_roles_and_grants(
@@ -319,11 +314,10 @@ def extract_roles_and_grants(
     _collect_table_rbac(tables, role_members)
 
     for g in raw_grants:
-        rname = _obj_name(getattr(g, "role", ""))
-        if rname != "PUBLIC":
-            role_members.setdefault(rname, set())
         snap = _grant_to_snapshot(g, default_schema)
         if snap is not None:
+            if snap.role != "PUBLIC":
+                role_members.setdefault(snap.role, set())
             grants.append(snap)
 
     roles_out = tuple(

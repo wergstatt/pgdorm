@@ -31,6 +31,7 @@ from pgdorm.migrate._exec._verify import (
 )
 from pgdorm.migrate._plan import Migration, compile_plan, new_migration_version
 from pgdorm.migrate.enums import MigrationModeEnum
+from pgdorm.model import TableInfo
 from pgdorm.runtime import Pool
 
 
@@ -81,7 +82,7 @@ async def baseline_schema(
     eff_schemas = tuple(schemas) if schemas is not None else pol.schemas
     tbls, roles, grants, exts = _unpack_tables_arg(tables)
     prim = (
-        infer_target_schema(schema or getattr(pool, "search_path", None), tbls, schemas=eff_schemas)
+        infer_target_schema(schema or pool.search_path, tbls, schemas=eff_schemas)
         .split(",", 1)[0]
         .strip()
     )
@@ -96,7 +97,7 @@ async def baseline_schema(
     )
     as_of_roles = set(roles_from_ops(as_of.ops)) if isinstance(as_of, Migration) else set()
     tracked = frozenset(r.name for r in desired.roles) | frozenset(as_of_roles)
-    type_tbls = tuple(t for t in tbls if getattr(t, "__pg_is_type_table__", False))
+    type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
     live, live_cfks = await introspect_schemas_with_fks(
         pool,
         managed,

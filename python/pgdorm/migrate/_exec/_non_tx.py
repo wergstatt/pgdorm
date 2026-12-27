@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     DdlAction,
@@ -23,11 +24,19 @@ class _LeaseLostError(Exception):
         self.cause = cause
 
 
+@runtime_checkable
+class _HasSqlstate(Protocol):
+    sqlstate: str | None
+
+
 def _is_non_tx_timeout_error(exc: Exception) -> bool:
-    sqlstate = getattr(exc, "sqlstate", None)
-    if sqlstate == "55P03":
+    if isinstance(exc, _HasSqlstate) and exc.sqlstate == "55P03":
         return True
-    return sqlstate == "57014" and "statement timeout" in str(exc).lower()
+    return (
+        isinstance(exc, _HasSqlstate)
+        and exc.sqlstate == "57014"
+        and "statement timeout" in str(exc).lower()
+    )
 
 
 async def _set_session_timeouts(step_pool: Pool, lock_timeout: str, statement_timeout: str) -> None:

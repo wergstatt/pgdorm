@@ -2,7 +2,7 @@
 
 import hashlib
 from dataclasses import dataclass, replace
-from typing import ClassVar
+from typing import ClassVar, Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     DdlAction,
@@ -29,88 +29,62 @@ from pgdorm.migrate._plan._op_base import (
 )
 from pgdorm.migrate._plan._ops_constraints import _format_create_index_sql
 from pgdorm.migrate.enums import DependencyState, HazardLevel, IndexOrder, LockMode, UniqueNulls
-from pgdorm.model import Index
+from pgdorm.model import ColBase, ExprBase, Index, IndexAccessMethod
 from pgdorm.query._internal import CompiledDdl
 
 
+@runtime_checkable
+class _IndexColLike(Protocol):
+    target: ColBase | ExprBase
+    order: IndexOrder
+    opclass: str | None
+
+
 def _unpack_index_item(item: object) -> tuple[object, IndexOrder, str | None]:
-    if hasattr(item, "target") and hasattr(item, "order"):
-        raw_order = getattr(item, "order", IndexOrder.ASC)
-        order = raw_order if isinstance(raw_order, IndexOrder) else IndexOrder.ASC
-        raw_opc = getattr(item, "opclass", None)
-        return getattr(item, "target", item), order, str(raw_opc) if raw_opc is not None else None
+    if isinstance(item, _IndexColLike):
+        return item.target, item.order, item.opclass
     return item, IndexOrder.ASC, None
 
 
 def _coerce_index_item(table: str, item: object) -> tuple[str, IndexOrder, str | None, str | None]:
     target, order, opclass = _unpack_index_item(item)
-    if isinstance(target, str) or (
-        hasattr(target, "name") and (hasattr(target, "table") or hasattr(target, "owner"))
-    ):
+    if isinstance(target, (str, ColBase)):
         return resolve_col_ref(target, table_ref=table), order, opclass, None
-    to_ddl = getattr(target, "to_ddl_sql", None)
-    if not callable(to_ddl):
-        raise TypeError(f"Unsupported index key expression: {type(target).__name__}")
-    expr_sql = str(to_ddl())
-    slug = f"expr_{hashlib.sha256(expr_sql.encode()).hexdigest()[:8]}"
-    return slug, order, opclass, expr_sql
-
-
-def _coerce_storage_params(raw: object) -> tuple[tuple[str, str], ...]:
-    with_raw = getattr(raw, "storage_params", None) or ()
-    return tuple((str(k), str(v)) for k, v in with_raw)
-
-
-def _coerce_index_where(raw: object) -> str | None:
-    where_sql = getattr(raw, "where_sql", None)
-    if where_sql is not None:
-        return str(where_sql)
-    where_obj = getattr(raw, "where", None)
-    to_ddl = getattr(where_obj, "to_ddl_sql", None) if where_obj is not None else None
-    return str(to_ddl()) if callable(to_ddl) else None
-
-
-def _coerce_index_using(raw: object) -> str:
-    using_raw = getattr(raw, "using", "btree")
-    if hasattr(using_raw, "name") and type(using_raw).__name__ == "IndexAccessMethod":
-        return str(getattr(using_raw, "name", using_raw))
-    return str(getattr(using_raw, "value", using_raw))
+    if isinstance(target, ExprBase):
+        expr_sql = target.to_ddl_sql()
+        slug = f"expr_{hashlib.sha256(expr_sql.encode()).hexdigest()[:8]}"
+        return slug, order, opclass, expr_sql
+    raise TypeError(f"Unsupported index key expression: {type(target).__name__}")
 
 
 def _coerce_index(table: str, raw: object, name: str | None) -> IndexSnapshot:
     if isinstance(raw, IndexSnapshot):
         return replace(raw, name=name) if name else raw
-    is_decl = type(raw).__name__ == "Index"
-    raw_items = getattr(raw, "col_refs", None) if is_decl else None
-    if raw_items is None:
+    if not isinstance(raw, Index):
         raise TypeError(f"Expected IndexSnapshot or pg.Index, got {type(raw).__name__}")
-    unpacked = [_coerce_index_item(table, item) for item in raw_items]
+    unpacked = [_coerce_index_item(table, item) for item in raw.col_refs]
     cols = tuple(c for c, _, _, _ in unpacked)
     orders = tuple(o for _, o, _, _ in unpacked)
     opclasses = tuple(opc for _, _, opc, _ in unpacked)
     exprs = tuple(ex for _, _, _, ex in unpacked)
     bare = table.split(".", 1)[-1]
-    raw_name = getattr(raw, "name", None)
-    ix_name = name or (str(raw_name) if raw_name else None) or f"ix__{bare}__{'_'.join(cols)}"[:63]
-    unique_raw = getattr(raw, "unique", False)
-    nulls_raw = getattr(raw, "nulls", None)
-    nnd = unique_raw is UniqueNulls.NOT_DISTINCT or nulls_raw is UniqueNulls.NOT_DISTINCT
-    raw_inc = getattr(raw, "include_refs", None)
-    inc_seq = getattr(raw, "include", ()) if raw_inc is None else raw_inc
-    inc = tuple(resolve_col_ref(c, table_ref=table) for c in inc_seq)
+    ix_name = name or raw.name or f"ix__{bare}__{'_'.join(cols)}"[:63]
+    nnd = raw.nulls is UniqueNulls.NOT_DISTINCT
+    inc = tuple(resolve_col_ref(c, table_ref=table) for c in raw.include_refs)
+    using = raw.using.name if isinstance(raw.using, IndexAccessMethod) else raw.using.value
     return IndexSnapshot(
         name=ix_name,
         columns=cols,
-        unique=bool(unique_raw),
-        using=_coerce_index_using(raw),
-        where_sql=_coerce_index_where(raw),
+        unique=raw.unique,
+        using=using,
+        where_sql=raw.where_sql,
         valid=True,
         nulls_not_distinct=nnd,
         column_orders=orders if any(o is not IndexOrder.ASC for o in orders) else (),
         opclasses=opclasses if any(o is not None for o in opclasses) else (),
         exprs=exprs if any(e is not None for e in exprs) else (),
         include=inc,
-        storage_params=_coerce_storage_params(raw),
+        storage_params=raw.storage_params,
     )
 
 

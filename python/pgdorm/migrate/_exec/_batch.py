@@ -1,7 +1,9 @@
 """Batch grouping, pipelined flushing, concurrent role race recovery, and step execution."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
+from types import TracebackType
+from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     DdlAction,
@@ -16,7 +18,51 @@ from pgdorm.migrate._exec._partition_index import (
 )
 from pgdorm.migrate._plan import PlanOp, normalize_migration_ops
 from pgdorm.query import CompiledQuery
-from pgdorm.runtime import Pool
+from pgdorm.runtime import Pool, PostgresError
+
+
+class _AsyncCtx(Protocol):
+    async def __aenter__(self) -> Self: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> object: ...
+
+
+class _EnqueuePipeline(_AsyncCtx, Protocol):
+    def _enqueue(
+        self, stmt: object, compiled: CompiledQuery, *, with_handle: bool = True
+    ) -> object: ...
+
+
+@runtime_checkable
+class _HasSavepoint(Protocol):
+    def savepoint(self) -> _AsyncCtx: ...
+
+
+@runtime_checkable
+class _HasEngine(Protocol):
+    _engine: object
+
+
+@runtime_checkable
+class _HasExecutePipeline(Protocol):
+    def execute_pipeline(
+        self, batch: Sequence[object], *, commit: bool = False
+    ) -> Awaitable[object]: ...
+
+
+@runtime_checkable
+class _HasExecuteDdl(Protocol):
+    def _execute_ddl(self, ddl: object) -> Awaitable[object]: ...
+
+
+@runtime_checkable
+class _HasPipeline(Protocol):
+    def pipeline(self) -> _EnqueuePipeline: ...
+
 
 _ADD_NN_NV_RE = re.compile(
     r"ALTER\s+TABLE\s+(\S+)\s+ADD\s+CONSTRAINT\s+(\S+)\s+NOT\s+NULL\s+(\S+)\s+NOT\s+VALID",
@@ -46,25 +92,21 @@ def parse_validate_con(sql: str) -> tuple[str, str] | None:
 
 def is_duplicate_role_error(exc: Exception) -> bool:
     """Return True when `exc` is PG `42710` duplicate_object or `pg_authid` 23505 race."""
-    sqlstate = getattr(exc, "sqlstate", "")
-    if sqlstate == "42710":
+    if isinstance(exc, PostgresError) and exc.sqlstate == "42710":
         return True
-    if sqlstate == "23505":
-        cname = getattr(exc, "constraint_name", None)
-        if cname == "pg_authid_rolname_index":
-            return True
-        msg = f"{getattr(exc, 'message', '')} {exc}"
-        if "pg_authid_rolname_index" in msg:
-            return True
+    if isinstance(exc, PostgresError) and exc.sqlstate == "23505":
+        return (
+            exc.constraint_name == "pg_authid_rolname_index"
+            or "pg_authid_rolname_index" in f"{exc.message} {exc}"
+        )
     return False
 
 
 async def run_idempotent_create_role(pool: object, ddl: object) -> None:
     """Execute a `CREATE ROLE` DDL statement, tolerating concurrent creation races."""
     try:
-        sp = getattr(pool, "savepoint", None)
-        if callable(sp):
-            async with sp():
+        if isinstance(pool, _HasSavepoint):
+            async with pool.savepoint():
                 await _exec_ddl_on(pool, ddl)
         else:
             await _exec_ddl_on(pool, ddl)
@@ -126,10 +168,9 @@ async def _flush_batch(
         pending_owners.clear()
         return
     try:
-        eng = getattr(tx, "_engine", None)
-        eng_exec = getattr(eng, "execute_pipeline", None)
-        if callable(eng_exec):
-            await eng_exec(list(pending_batch), commit=False)
+        eng = tx._engine if isinstance(tx, _HasEngine) else None
+        if isinstance(eng, _HasExecutePipeline):
+            await eng.execute_pipeline(list(pending_batch), commit=False)
         else:
             raise TypeError(f"Transaction {type(tx).__name__} does not support batch flushing")
     finally:
@@ -138,9 +179,8 @@ async def _flush_batch(
 
 
 async def _exec_ddl_on(conn: object, ddl: object) -> None:
-    fn = getattr(conn, "_execute_ddl", None)
-    if callable(fn):
-        await fn(ddl)
+    if isinstance(conn, _HasExecuteDdl):
+        await conn._execute_ddl(ddl)
         return
     raise TypeError(f"Connection object {type(conn).__name__} does not support DDL execution")
 
@@ -168,9 +208,8 @@ async def _exec_ddl_action(
 
 
 async def _exec_query_action(conn: object, action: QueryAction) -> None:
-    pipe_fn = getattr(conn, "pipeline", None)
-    if callable(pipe_fn):
-        async with pipe_fn() as pipe:
+    if isinstance(conn, _HasPipeline):
+        async with conn.pipeline() as pipe:
             pipe._enqueue(None, action.query, with_handle=False)
         return
     raise TypeError(f"Connection object {type(conn).__name__} does not support query execution")
@@ -221,7 +260,7 @@ async def apply_ddl(
     from pgdorm.migrate._plan import compile_plan  # noqa: PLC0415
 
     norm_ops = normalize_migration_ops(ops)
-    raw_schema = str(schema or getattr(pool, "search_path", None) or "public")
+    raw_schema = str(schema or pool.search_path or "public")
     eff_schema = raw_schema.split(",", 1)[0].strip()
     plan = compile_plan(norm_ops, schema=eff_schema, title="apply_ddl", online=online)
     if _can_pipeline_ddl_steps(plan.steps):

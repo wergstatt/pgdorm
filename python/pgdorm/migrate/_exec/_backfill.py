@@ -4,11 +4,17 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
-from typing import Protocol, Self
+from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.migrate._catalog import MigrationError
 from pgdorm.model import BoolPredicate, ColBase, Table, TableInfo
 from pgdorm.runtime import Pool
+
+
+@runtime_checkable
+class _HasSqlstate(Protocol):
+    sqlstate: str | None
+
 
 ACTIVE_MIGRATION_RECORD_ID: ContextVar[int | None] = ContextVar(
     "pgdorm_active_migration_record_id", default=None
@@ -111,7 +117,11 @@ async def _run_batch_with_retry(
                 lock_timeout=lock_timeout,
             )
         except Exception as exc:
-            if getattr(exc, "sqlstate", None) == "55P03" and attempt < _BACKFILL_RETRIES:
+            if (
+                isinstance(exc, _HasSqlstate)
+                and exc.sqlstate == "55P03"
+                and attempt < _BACKFILL_RETRIES
+            ):
                 attempt += 1
                 await asyncio.sleep(_BACKFILL_RETRY_DELAY_S)
                 continue

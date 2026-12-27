@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog._from_pg_fks import (
     CatalogPipeHandle,
@@ -43,8 +44,15 @@ from pgdorm.migrate._catalog._snap_schema import (
     TableSnapshot,
 )
 from pgdorm.migrate._catalog._types import CrossBoundaryFk
-from pgdorm.model import AnyTable, func, lit
+from pgdorm.model import AnyTable, TypeTable, func, lit
 from pgdorm.query import select
+
+
+@runtime_checkable
+class _NamedRole(Protocol):
+    @property
+    def name(self) -> str: ...
+
 
 __all__ = [
     "extension_installed",
@@ -232,10 +240,12 @@ def _enqueue_seed_queries(
 ) -> list[tuple[str, CatalogPipeHandle[Sequence[object]]]]:
     out: list[tuple[str, CatalogPipeHandle[Sequence[object]]]] = []
     for key, tt in seed_targets:
-        pk_col, code_col = getattr(tt, "pk", None), getattr(tt, "code", None)
-        if pk_col is not None and code_col is not None:
-            raw_pk = pk_col.cast("text", returns=str) if hasattr(pk_col, "cast") else pk_col
-            out.append((key, pipe.add(select(tt).columns(raw_pk, code_col))))
+        if not issubclass(tt, TypeTable):
+            continue
+        meta = tt.__pg_meta__
+        pk_col = meta.columns[meta.pk_order[0]]
+        code_col = meta.columns["code"]
+        out.append((key, pipe.add(select(tt).columns(pk_col.cast("text", returns=str), code_col))))
     return out
 
 
@@ -397,7 +407,9 @@ async def introspect_schemas(
     """Introspect one or more PostgreSQL schemas into a normalized `SchemaSnapshot` (<= 2 RTTs)."""
     prim = primary_schema or default_schema or (schemas[0] if schemas else "public")
     if roles:
-        tracked_roles = tracked_roles | frozenset(getattr(r, "name", str(r)) for r in roles)
+        tracked_roles = tracked_roles | frozenset(
+            r.name if isinstance(r, _NamedRole) else str(r) for r in roles
+        )
     snap, _ = await _introspect_impl(
         pool,
         schemas,

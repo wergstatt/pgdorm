@@ -3,7 +3,8 @@
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from enum import Enum
+from typing import NoReturn, Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
@@ -24,8 +25,23 @@ from pgdorm.migrate._plan._op_validate import (
     validate_sql_fragment,
 )
 from pgdorm.migrate.enums import DependencyState
-from pgdorm.model import PartitionBounds, Role, Table, TypeTable
+from pgdorm.model import ColBase, PartitionBounds, Role, Table, TableInfo, TypeTable
 from pgdorm.query._internal import CompiledDdl
+
+
+@runtime_checkable
+class _BoundsToSql(Protocol):
+    def to_sql(self, *, expected_strategy: object = None) -> object: ...
+
+
+@runtime_checkable
+class _HasBoundsKind(Protocol):
+    kind: str
+
+
+@runtime_checkable
+class _HasIsDefault(Protocol):
+    is_default: bool
 
 
 class _ColLike(Protocol):
@@ -53,6 +69,23 @@ class CompileContext:
     op_hazards: tuple[MigrationHazard, ...] = ()
     current: SchemaSnapshot | None = None
     target: SchemaSnapshot | None = None
+
+
+def _check_bounds_strategy(bounds: object, strategy: object) -> None:
+    if strategy is None or not isinstance(bounds, _HasBoundsKind):
+        return
+    p_val = str(strategy.value if isinstance(strategy, Enum) else strategy).lower()
+    b_val = str(bounds.kind).lower()
+    if p_val != b_val:
+        raise ValueError(
+            f"Partition bounds strategy {b_val!r} does not match parent table strategy {p_val!r}"
+        )
+
+
+def _is_default_bounds(bounds: object) -> bool:
+    return (isinstance(bounds, _HasIsDefault) and bounds.is_default) or (
+        isinstance(bounds, _HasBoundsKind) and bounds.kind == "default"
+    )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -97,23 +130,14 @@ class PartitionSpec:
     def from_bounds(
         cls, name: str, bounds: PartitionBounds, *, strategy: object = None
     ) -> PartitionSpec:
-        to_sql = getattr(bounds, "to_sql", None)
-        if not callable(to_sql):
+        if not isinstance(bounds, _BoundsToSql):
             raise TypeError(
                 f"PartitionSpec.from_bounds expected PartitionBounds, got {type(bounds).__name__}"
             )
-        if getattr(bounds, "is_default", False) or getattr(bounds, "kind", None) == "default":
+        if _is_default_bounds(bounds):
             return cls(name=name, is_default=True)
-        b_strat = getattr(bounds, "strategy", None) or getattr(bounds, "kind", None)
-        if strategy is not None and b_strat is not None:
-            p_val = str(getattr(strategy, "value", strategy)).lower()
-            b_val = str(getattr(b_strat, "value", b_strat)).lower()
-            if p_val != b_val:
-                raise ValueError(
-                    f"Partition bounds strategy {b_val!r} does not match parent table "
-                    f"strategy {p_val!r}"
-                )
-        raw = to_sql(expected_strategy=strategy)
+        _check_bounds_strategy(bounds, strategy)
+        raw = bounds.to_sql(expected_strategy=strategy)
         sql = str(raw[0]) if isinstance(raw, tuple) else str(raw)
         if sql.strip().upper() == "DEFAULT":
             return cls(name=name, is_default=True)
@@ -189,7 +213,7 @@ def index_ddl_spec(
     )
 
 
-def _raise_schema_lint(message: str) -> None:
+def _raise_schema_lint(message: str) -> NoReturn:
     from pgdorm.model import SchemaLintError  # noqa: PLC0415
 
     raise SchemaLintError(message)
@@ -202,24 +226,27 @@ def resolve_table_ref(ref: object) -> str:
         if not clean:
             raise ValueError("Table name must be non-empty")
         return clean
-    if isinstance(ref, type) and hasattr(ref, "__pg_table__"):
-        if getattr(ref, "__pg_abstract__", False):
+    if (
+        isinstance(ref, type)
+        and ref not in (Table, TypeTable)
+        and (meta := TableInfo.try_of(ref)) is not None
+    ):
+        if meta.abstract:
             _raise_schema_lint(
                 f"Cannot reference abstract Table '{ref.__name__}' in a migration operation"
             )
-        tbl_name = getattr(ref, "__pg_table__", None)
-        if not isinstance(tbl_name, str) or not tbl_name:
+        if not meta.table:
             raise TypeError(f"Expected a pg.Table or pg.TypeTable subclass or str, got {ref!r}")
-        sch = getattr(ref, "__pg_schema__", None)
-        return f"{sch}.{tbl_name}" if sch else tbl_name
+        return f"{meta.schema}.{meta.table}" if meta.schema else meta.table
     raise TypeError(
         f"Expected a pg.Table or pg.TypeTable subclass or str, got {type(ref).__name__}"
     )
 
 
 def _check_col_owner(table_ref: str, owner: type) -> None:
-    owner_tbl = getattr(owner, "__pg_table__", None)
-    owner_sch = getattr(owner, "__pg_schema__", None)
+    meta = TableInfo.try_of(owner)
+    owner_tbl = meta.table if meta is not None else None
+    owner_sch = meta.schema if meta is not None else None
     t_sch, t_name = split_table_schema(table_ref)
     if owner_tbl != t_name:
         _raise_schema_lint(
@@ -244,12 +271,10 @@ def resolve_col_ref(col: object, *, table_ref: str | None = None) -> str:
         if not clean:
             raise ValueError("Column name must be non-empty")
         return clean
-    name = getattr(col, "name", None)
-    owner = getattr(col, "table", None) or getattr(col, "owner", None)
-    if isinstance(name, str) and name and owner is not None:
-        if table_ref is not None and isinstance(owner, type):
-            _check_col_owner(table_ref, owner)
-        return name
+    if isinstance(col, ColBase) and col.name and col.owner is not None:
+        if table_ref is not None:
+            _check_col_owner(table_ref, col.owner)
+        return col.name
     raise TypeError(f"Expected a pg.Col or str, got {type(col).__name__}")
 
 
@@ -257,8 +282,8 @@ def resolve_role_ref(role: object, *, allow_public: bool = True) -> str:
     """Resolve a `pg.Role` or string into a normalized role name."""
     if isinstance(role, str):
         clean = role.strip()
-    elif hasattr(role, "name") and type(role).__name__ == "Role":
-        clean = str(getattr(role, "name", "")).strip()
+    elif isinstance(role, Role):
+        clean = role.name.strip()
     else:
         raise TypeError(f"Expected a pg.Role or str, got {type(role).__name__}")
     if not clean or "\x00" in clean:

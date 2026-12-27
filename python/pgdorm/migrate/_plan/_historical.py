@@ -6,7 +6,7 @@ import types
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Annotated, Optional, Protocol
+from typing import Annotated, Optional
 from uuid import UUID
 
 from pgdorm.enums import IndexMethod, UniqueNulls
@@ -25,6 +25,7 @@ from pgdorm.model import (
     IndexAccessMethod,
     Range,
     Table,
+    TableInfo,
     Timestamp,
     TypeDecorator,
     Unique,
@@ -82,10 +83,12 @@ class SnapshotTables(Mapping[str, type[Table]]):
     def col(self, table_name: str, col_name: str, *, schema: str | None = None) -> Col[object]:
         """Return a typed `Col` descriptor from a historical table."""
         tbl_cls = self.table(table_name, schema=schema)
-        cols: Mapping[str, Col[object]] = getattr(tbl_cls, "__pg_columns__", {})
+        cols = tbl_cls.__pg_meta__.columns
         if col_name not in cols:
             raise KeyError(f"Column {col_name!r} not found on historical table {table_name!r}")
-        return cols[col_name]
+        col_obj = cols[col_name]
+        assert isinstance(col_obj, Col)
+        return col_obj
 
     @classmethod
     def from_migrations(
@@ -195,13 +198,14 @@ def _build_unique_constraints(
     col_names: set[str],
     nullable_cols: set[str],
 ) -> list[object]:
+    cols = TableInfo.of(cls).columns
     out: list[object] = []
     seen_uq: set[tuple[str, ...]] = set()
     for uq in snap_uqs:
         if uq.columns in seen_uq or not all(cname in col_names for cname in uq.columns):
             continue
         seen_uq.add(uq.columns)
-        col_refs = [getattr(cls, cname) for cname in uq.columns]
+        col_refs = [cols[cname] for cname in uq.columns]
         any_null = any(cname in nullable_cols for cname in uq.columns)
         out.append(
             Unique(
@@ -217,6 +221,7 @@ def _build_index_constraints(
     col_names: set[str],
     nullable_cols: set[str],
 ) -> list[object]:
+    cols = TableInfo.of(cls).columns
     out: list[object] = []
     seen_ix: set[tuple[tuple[str, ...], bool, str]] = set()
     for ix in snap_idxs:
@@ -227,7 +232,7 @@ def _build_index_constraints(
         if ix_key in seen_ix:
             continue
         seen_ix.add(ix_key)
-        col_refs = [getattr(cls, cname) for cname in ix.columns]
+        col_refs = [cols[cname] for cname in ix.columns]
         using: IndexMethod | IndexAccessMethod = (
             ix.using if isinstance(ix.using, IndexMethod) else IndexAccessMethod(using_str)
         )
@@ -284,21 +289,12 @@ def _normalize_hist_collation(collation: str) -> str:
     return raw
 
 
-class _MutableColMeta(Protocol):
-    default_sql: str | None
-    server_managed: bool
-    identity: bool
-    collation: str | None
-    pg_type: str
-    type_decorator: TypeDecorator[object, object] | None
-
-
 def _apply_historical_col_meta(
-    tbl_cls: type,
+    tbl_cls: type[Table],
     tbl_snap: TableSnapshot,
     json_overrides: dict[str, str],
 ) -> None:
-    pg_cols: Mapping[str, _MutableColMeta] = getattr(tbl_cls, "__pg_columns__", {})
+    pg_cols = tbl_cls.__pg_meta__.columns
     for c in tbl_snap.columns:
         col_obj = pg_cols[c.name]
         col_obj.default_sql = c.default_sql

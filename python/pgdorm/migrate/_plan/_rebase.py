@@ -98,9 +98,9 @@ def _offset(lines: list[str], lineno: int, col: int) -> int:
     return sum(len(ln) for ln in lines[: lineno - 1]) + col
 
 
-def _node_span(lines: list[str], node: ast.AST) -> tuple[int, int]:
-    start = _offset(lines, getattr(node, "lineno", 1), getattr(node, "col_offset", 0))
-    end = _offset(lines, getattr(node, "end_lineno", 1), getattr(node, "end_col_offset", 0))
+def _node_span(lines: list[str], node: ast.expr) -> tuple[int, int]:
+    start = _offset(lines, node.lineno, node.col_offset)
+    end = _offset(lines, node.end_lineno or node.lineno, node.end_col_offset or node.col_offset)
     return start, end
 
 

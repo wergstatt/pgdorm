@@ -367,9 +367,10 @@ def test_from_tables_and_rbac_edge_cases() -> None:
     from_tables = importlib.import_module("pgdorm.migrate._catalog._from_tables")
     rbac_mod = importlib.import_module("pgdorm.migrate._catalog._from_tables_rbac")
 
+    from pgdorm.model import TableInfo
+
     class _EmptyTypeTableStub:
-        __pg_is_type_table__ = True
-        __pg_codes__: ClassVar[dict[int, str]] = {}
+        __pg_meta__: ClassVar[TableInfo] = TableInfo(is_type_table=True, codes={})
 
     assert from_tables._extract_type_seeds(_EmptyTypeTableStub) == ()
 
@@ -382,9 +383,6 @@ def test_from_tables_and_rbac_edge_cases() -> None:
 
     ignored_snap = pgdm.snapshot_from_tables(object(), schema="core")
     assert ignored_snap.tables == {}
-
-    assert rbac_mod._iter_attr_seq(object(), "missing") == ()
-    assert rbac_mod._iter_attr_seq(_StubPoolSearchPath(search_path="abc"), "search_path") == ()
 
     role_all_schema = pgd.Role(
         "schema_admin",

@@ -22,7 +22,7 @@ from pgdorm.migrate._plan._op_base import (
     set_fields,
 )
 from pgdorm.migrate.enums import HazardLevel, LockMode
-from pgdorm.model import PartitionBounds
+from pgdorm.model import PartitionBounds, TableInfo
 from pgdorm.query._internal import CompiledDdl
 
 type PartitionEntry = PartitionSpec | tuple[str, str | PartitionBounds]
@@ -169,14 +169,14 @@ class RepackTable:
 
 
 def _extract_partition_strategy(table: TableRef) -> object:
-    if not (isinstance(table, type) and hasattr(table, "__pg_table__")):
+    if not isinstance(table, type):
         return None
-    part_by = getattr(table, "__pg_partition_by__", None)
+    part_by = TableInfo.of(table).partition_by
     if part_by is None:
         _raise_schema_lint(
             f"CreatePartitions target '{table.__name__}' is not declared with `partition_by=`"
         )
-    return getattr(part_by, "strategy", None)
+    return part_by.strategy
 
 
 def _coerce_partition_entry(entry: object, *, strategy: object) -> PartitionSpec:

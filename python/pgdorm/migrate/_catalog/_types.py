@@ -1,8 +1,8 @@
 """Core migration error types, execution actions, steps, hazards, plans, and drift reports."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import ClassVar, Protocol
+from typing import ClassVar, Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot
@@ -258,3 +258,54 @@ class MigrationPlan:
     @property
     def has_breaking(self) -> bool:
         return any(h.level is HazardLevel.BREAKING for h in self.hazards)
+
+
+@runtime_checkable
+class NamedProto(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+@runtime_checkable
+class HasSchemaAttr(Protocol):
+    schema: str | None
+
+
+@runtime_checkable
+class HasTableAttr(Protocol):
+    table: object
+
+
+@runtime_checkable
+class HasTargetTableAttr(Protocol):
+    target_table: str | None
+
+
+@runtime_checkable
+class HasTablesProto(Protocol):
+    @property
+    def tables(self) -> Iterable[object]: ...
+
+
+@runtime_checkable
+class HasRolesProto(Protocol):
+    @property
+    def roles(self) -> Iterable[object]: ...
+
+
+@runtime_checkable
+class HasGrantsProto(Protocol):
+    @property
+    def grants(self) -> Iterable[object]: ...
+
+
+@runtime_checkable
+class HasExtensionsProto(Protocol):
+    @property
+    def extensions(self) -> Iterable[object]: ...
+
+
+@runtime_checkable
+class HasSearchPathProto(Protocol):
+    @property
+    def search_path(self) -> str | None: ...

@@ -4,6 +4,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from enum import StrEnum
+from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
@@ -144,6 +145,16 @@ def _render_tuple_arg(val: tuple[object, ...], indent: int) -> str:
     return f"(\n{items}\n{pad})"
 
 
+@runtime_checkable
+class _HasDunderName(Protocol):
+    __name__: str
+
+
+@runtime_checkable
+class _HasOpKind(Protocol):
+    op_kind: str
+
+
 def _render_scalar_arg(val: object) -> str | None:
     if isinstance(val, (Privilege, DefaultPrivilegeObject)):
         return _quote_str(str(val.value))
@@ -154,7 +165,7 @@ def _render_scalar_arg(val: object) -> str | None:
     if isinstance(val, str):
         return _quote_str(val)
     if callable(val):
-        return str(getattr(val, "__name__", "_fn"))
+        return val.__name__ if isinstance(val, _HasDunderName) else "_fn"
     return None
 
 
@@ -186,7 +197,7 @@ def _op_render_kwargs(op: object) -> list[tuple[str, object]]:
         return [("table", op.table), ("policy", op.policy)]
     if not is_dataclass(op) or isinstance(op, type):
         return []
-    op_kind = str(getattr(op, "op_kind", ""))
+    op_kind = op.op_kind if isinstance(op, _HasOpKind) else ""
     pairs: list[tuple[str, object]] = []
     for f in fields(op):
         val = getattr(op, f.name)
@@ -202,7 +213,8 @@ def _render_op(op: object, indent: int = 8) -> str:
     kwargs = _op_render_kwargs(op)
     rendered_parts = [f"{k}={_render_arg_value(v, indent + 4)}" for k, v in kwargs]
     inline = f"{pad}pgdm.{cls_name}({', '.join(rendered_parts)}),"
-    if "\n" not in inline and len(inline) <= 100 and getattr(op, "op_kind", "") != "run_python":
+    op_kind = op.op_kind if isinstance(op, _HasOpKind) else ""
+    if "\n" not in inline and len(inline) <= 100 and op_kind != "run_python":
         return inline
     body = "\n".join(f"{inner}{part}," for part in rendered_parts)
     return f"{pad}pgdm.{cls_name}(\n{body}\n{pad}),"

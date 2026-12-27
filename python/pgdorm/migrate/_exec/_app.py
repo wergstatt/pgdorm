@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     DriftReport,
@@ -37,16 +38,31 @@ from pgdorm.migrate._exec._verify import (
     plan_upgrade,
 )
 from pgdorm.migrate._plan import Migration, discover_migrations, verify_migration_chain
-from pgdorm.model import RESERVED_INTERNAL_SCHEMAS
+from pgdorm.model import RESERVED_INTERNAL_SCHEMAS, TableInfo
 from pgdorm.runtime import Pool, ReadPool
 
 
+@runtime_checkable
+class _HasSchemas(Protocol):
+    def schemas(self) -> Sequence[str]: ...
+
+
+@runtime_checkable
+class _Named(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+@runtime_checkable
+class _HasReadOnly(Protocol):
+    @property
+    def read_only(self) -> object: ...
+
+
 def _resolve_registry_schemas(registry: object) -> tuple[str, ...]:
-    if registry is None:
+    if not isinstance(registry, _HasSchemas):
         return ()
-    attr = getattr(registry, "schemas", None)
-    raw = attr() if callable(attr) else (attr or ())
-    return tuple(str(s) for s in raw)
+    return tuple(str(s) for s in registry.schemas())
 
 
 def _clean_app_schemas(raw_schemas: Sequence[str]) -> tuple[str, ...]:
@@ -69,16 +85,12 @@ def _clean_app_schemas(raw_schemas: Sequence[str]) -> tuple[str, ...]:
 
 def _validate_app_tables(tables: Sequence[type], managed: tuple[str, ...], prim: str) -> None:
     for tbl in tables:
-        if (
-            getattr(tbl, "__pg_abstract__", False)
-            or getattr(tbl, "__pg_temp__", None) is not None
-            or getattr(tbl, "__pg_temp_mode__", None) is not None
-            or getattr(tbl, "__pg_read_only__", False)
-        ):
+        meta = TableInfo.try_of(tbl)
+        if meta is not None and (meta.abstract or meta.temp_mode is not None or meta.read_only):
             continue
-        tsch = str(getattr(tbl, "__pg_schema__", None) or prim)
+        tsch = (meta.schema if meta is not None and meta.schema else None) or prim
         if tsch not in managed:
-            tname = getattr(tbl, "__pg_table__", getattr(tbl, "__name__", str(tbl)))
+            tname = meta.table if meta is not None and meta.table else tbl.__name__
             raise MigrationError(f"Table {tsch}.{tname} is outside MigrationApp.schemas {managed}")
 
 
@@ -116,7 +128,9 @@ class MigrationApp:
         self.tables = tbls
         self.roles = roles
         self.grants = grants
-        raw_exts = [str(getattr(e, "name", e)).strip() for e in (*reg_exts, *extensions)]
+        raw_exts = [
+            (e.name if isinstance(e, _Named) else str(e)).strip() for e in (*reg_exts, *extensions)
+        ]
         self.extensions = tuple(dict.fromkeys(e for e in raw_exts if e))
         self.migrations = validated_migs
         self.migrations_dir = Path(migrations_dir) if migrations_dir is not None else None
@@ -153,8 +167,7 @@ class MigrationApp:
 
     @staticmethod
     def _require_write_pool(pool: object) -> None:
-        ro_flag = getattr(pool, "read_only", False)
-        is_ro = isinstance(ro_flag, bool) and ro_flag
+        is_ro = isinstance(pool, _HasReadOnly) and pool.read_only is True
         if not (hasattr(pool, "transaction") and callable(pool.transaction)) or is_ro:
             raise TypeError(
                 f"MigrationApp requires a read-write `pgdorm.Pool`, got {type(pool).__name__}"

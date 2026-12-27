@@ -32,8 +32,10 @@ def test_op_base_partition_refs_col_owner_and_ident_quoting() -> None:
     with pytest.raises(ValueError, match="Table name must be non-empty"):
         op_base.resolve_table_ref("   ")
 
+    from pgdorm.model import TableInfo
+
     class _EmptyPgTable:
-        __pg_table__ = ""
+        __pg_meta__ = TableInfo(table="")
 
     with pytest.raises(TypeError, match=r"Expected a pg\.Table"):
         op_base.resolve_table_ref(_EmptyPgTable)

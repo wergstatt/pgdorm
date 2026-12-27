@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
@@ -36,26 +37,38 @@ from pgdorm.migrate._exec._verify import (
     enforce_closed_world_fks,
     roles_from_ops,
 )
-from pgdorm.migrate._plan import Migration, compile_plan
+from pgdorm.migrate._plan import CreateSchema, CreateTable, DropSchema, Migration, compile_plan
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
+from pgdorm.model import TableInfo
 from pgdorm.query import select
 from pgdorm.runtime import Pool, PostgresError
 
 
+@runtime_checkable
+class _Named(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+@runtime_checkable
+class _HasSchemaAttr(Protocol):
+    schema: str | None
+
+
+@runtime_checkable
+class _HasTableAttr(Protocol):
+    table: object
+
+
 def _op_schema_hint(op: object) -> str | None:
-    kind = getattr(op, "op_kind", "")
-    if kind in ("create_schema", "drop_schema"):
-        val = getattr(op, "schema", None)
-        return str(val) if val else None
-    if kind == "create_table":
-        val = getattr(getattr(op, "table", None), "schema", None)
-        return str(val) if val else None
-    explicit_sch = getattr(op, "schema", None)
-    if isinstance(explicit_sch, str) and explicit_sch:
-        return explicit_sch
-    tbl_ref = getattr(op, "table", None)
-    if isinstance(tbl_ref, str) and "." in tbl_ref:
-        return tbl_ref.split(".", 1)[0]
+    if isinstance(op, (CreateSchema, DropSchema)):
+        return op.schema or None
+    if isinstance(op, CreateTable):
+        return op.table.schema or None
+    if isinstance(op, _HasSchemaAttr) and isinstance(op.schema, str) and op.schema:
+        return op.schema
+    if isinstance(op, _HasTableAttr) and isinstance(op.table, str) and "." in op.table:
+        return op.table.split(".", 1)[0]
     return None
 
 
@@ -185,7 +198,7 @@ def _collect_chain_roles(migs: Sequence[Migration], t_roles: Sequence[object]) -
     for mig in migs:
         found.update(roles_from_ops(mig.ops))
     for r in t_roles:
-        found.add(str(getattr(r, "name", r)))
+        found.add(r.name if isinstance(r, _Named) else str(r))
     return frozenset(found)
 
 
@@ -366,9 +379,7 @@ async def upgrade_schema(
     explicit_schemas = tuple(schemas) if schemas is not None else pol.schemas
     inferred_schemas = explicit_schemas or _infer_schemas_from_chain(migs)
     prim = (
-        infer_target_schema(
-            schema or getattr(pool, "search_path", None), tbls, schemas=inferred_schemas
-        )
+        infer_target_schema(schema or pool.search_path, tbls, schemas=inferred_schemas)
         .split(",", 1)[0]
         .strip()
     )
@@ -391,8 +402,10 @@ async def upgrade_schema(
         explicit_schemas=explicit_schemas,
         chain_managed=chain_managed,
         chain_roles=_collect_chain_roles(migs, t_roles),
-        type_tbls=tuple(t for t in tbls if getattr(t, "__pg_is_type_table__", False)),
-        exp_exts=tuple(sorted({str(getattr(e, "name", e)) for e in t_exts})),
+        type_tbls=tuple(
+            t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table
+        ),
+        exp_exts=tuple(sorted({e.name if isinstance(e, _Named) else str(e) for e in t_exts})),
         pol=pol,
         failed_keys=_failed_retry_keys(history),
     )

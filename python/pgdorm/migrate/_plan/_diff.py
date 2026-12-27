@@ -6,6 +6,9 @@ from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     DriftItem,
     DriftReport,
+    HasSchemaAttr,
+    HasTableAttr,
+    HasTargetTableAttr,
     SchemaSnapshot,
     TableSnapshot,
 )
@@ -306,7 +309,11 @@ def _missing_baseline_drift_items(
 
 
 def _drift_table_label(op: PlanOp, ambiguous_names: set[str]) -> str:
-    raw_tbl = getattr(op, "target_table", None) or getattr(op, "table", None)
+    raw_tbl: object = None
+    if isinstance(op, HasTargetTableAttr) and op.target_table:
+        raw_tbl = op.target_table
+    elif isinstance(op, HasTableAttr):
+        raw_tbl = op.table
     if not isinstance(raw_tbl, str) or not raw_tbl:
         return ""
     bare = raw_tbl.split(".", 1)[-1]
@@ -330,13 +337,8 @@ def _op_to_drift_item(
         if isinstance(op, SyncTypeTable) and not op.seeds
         else repr(op)
     )
-    op_sch = getattr(op, "schema", None)
-    return DriftItem(
-        kind=op.op_kind,
-        table=tbl_label,
-        detail=detail,
-        schema=op_sch if isinstance(op_sch, str) else None,
-    )
+    op_sch = op.schema if isinstance(op, HasSchemaAttr) and isinstance(op.schema, str) else None
+    return DriftItem(kind=op.op_kind, table=tbl_label, detail=detail, schema=op_sch)
 
 
 def detect_drift(

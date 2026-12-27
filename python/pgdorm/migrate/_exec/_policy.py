@@ -4,20 +4,40 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from pgdorm.migrate._catalog import (
+    HasSchemaAttr,
+    HasTableAttr,
+    HasTargetTableAttr,
     MigrationHazard,
     MigrationPlan,
     MigrationStep,
+    NamedProto,
+    TableSnapshot,
     UnsafeMigrationError,
 )
 from pgdorm.migrate._exec._ledger_models import LegacyMigrationRecord, MigrationRecord
-from pgdorm.migrate._plan import Migration
+from pgdorm.migrate._plan import (
+    AlterDefaultPrivileges,
+    CreateExtension,
+    CreatePolicy,
+    CreateRole,
+    CreateTable,
+    GrantRole,
+    GrantSchema,
+    GrantSchemaSequences,
+    GrantTable,
+    Migration,
+    RevokeRole,
+    RevokeSchema,
+    RevokeSchemaSequences,
+    RevokeTable,
+)
 from pgdorm.migrate.enums import (
     HazardLevel,
     MigrationEventTypeEnum,
     MigrationModeEnum,
     MigrationStatusEnum,
 )
-from pgdorm.model import RESERVED_INTERNAL_SCHEMAS, SchemaLintError
+from pgdorm.model import RESERVED_INTERNAL_SCHEMAS, SchemaLintError, TableInfo
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -83,7 +103,7 @@ class ManagedScope:
     def role_names(self) -> tuple[str, ...]:
         seen: list[str] = []
         for r in self.roles:
-            name = str(getattr(r, "name", r))
+            name = r.name if isinstance(r, NamedProto) else str(r)
             if name and name != "PUBLIC" and name not in seen:
                 seen.append(name)
         for name in self.extra_role_names:
@@ -246,41 +266,48 @@ def _check_not_reserved_schema(sch: str) -> str:
 
 
 def _is_skippable_table_cls(cls: type) -> bool:
-    return bool(
-        getattr(cls, "__pg_abstract__", False)
-        or getattr(cls, "__pg_temp__", None) is not None
-        or getattr(cls, "__pg_temp_mode__", None) is not None
-        or getattr(cls, "__pg_read_only__", False)
-    )
+    meta = TableInfo.try_of(cls)
+    if meta is None:
+        return False
+    return bool(meta.abstract or meta.temp_mode is not None or meta.read_only)
 
 
 def _schema_from_table_list(tables: Sequence[type]) -> str | None:
     for cls in tables:
         if _is_skippable_table_cls(cls):
             continue
-        sch = getattr(cls, "__pg_schema__", None)
-        if sch and sch not in RESERVED_INTERNAL_SCHEMAS:
-            return str(sch)
+        meta = TableInfo.try_of(cls)
+        if meta is not None and meta.schema and meta.schema not in RESERVED_INTERNAL_SCHEMAS:
+            return meta.schema
     return None
 
 
-def _schema_from_single_op(op: object, default: str) -> str | None:
-    op_kind = getattr(op, "op_kind", "")
-    if op_kind == "create_extension":
-        return None
-    if op_kind == "create_table":
-        t_sch = getattr(getattr(op, "table", None), "schema", None)
-        return str(t_sch) if (t_sch and t_sch not in RESERVED_INTERNAL_SCHEMAS) else default
-    op_sch = getattr(op, "schema", None)
-    if isinstance(op_sch, str) and op_sch and op_sch not in RESERVED_INTERNAL_SCHEMAS:
-        return op_sch
-    for attr in ("table", "target_table"):
-        ref = getattr(op, attr, None)
+def _schema_from_op_table_ref(op: object) -> str | None:
+    for ref in (
+        op.table if isinstance(op, HasTableAttr) else None,
+        op.target_table if isinstance(op, HasTargetTableAttr) else None,
+    ):
         if isinstance(ref, str) and "." in ref:
             sch = ref.split(".", 1)[0]
             if sch and sch not in RESERVED_INTERNAL_SCHEMAS:
                 return sch
     return None
+
+
+def _schema_from_single_op(op: object, default: str) -> str | None:
+    if isinstance(op, CreateExtension):
+        return None
+    if isinstance(op, CreateTable):
+        t_sch = op.table.schema
+        return t_sch if (t_sch and t_sch not in RESERVED_INTERNAL_SCHEMAS) else default
+    if (
+        isinstance(op, HasSchemaAttr)
+        and isinstance(op.schema, str)
+        and op.schema
+        and op.schema not in RESERVED_INTERNAL_SCHEMAS
+    ):
+        return op.schema
+    return _schema_from_op_table_ref(op)
 
 
 def _schema_from_search_path(search_path: str | None) -> str | None:
@@ -329,15 +356,15 @@ def infer_target_schema(
 
 
 def _schemas_for_single_op(op: object, primary_schema: str) -> list[str]:
-    if getattr(op, "op_kind", "") == "create_extension":
+    if isinstance(op, CreateExtension):
         return []
     found: list[str] = []
-    op_sch = getattr(op, "schema", None)
-    if isinstance(op_sch, str) and op_sch:
+    op_sch = op.schema if isinstance(op, HasSchemaAttr) and isinstance(op.schema, str) else None
+    if op_sch:
         found.append(op_sch)
-    tbl = getattr(op, "table", None)
-    if hasattr(tbl, "schema"):
-        found.append(str(tbl.schema) if tbl.schema else primary_schema)
+    tbl = op.table if isinstance(op, HasTableAttr) else None
+    if isinstance(tbl, TableSnapshot):
+        found.append(tbl.schema or primary_schema)
     elif isinstance(tbl, str):
         if "." in tbl:
             found.append(tbl.split(".", 1)[0])
@@ -365,9 +392,11 @@ def resolve_managed_schemas(
         ordered = list(dict.fromkeys(c for s in schemas if (c := _check_not_reserved_schema(s))))
         return tuple(ordered) if ordered else (_check_not_reserved_schema(primary_schema),)
     candidates = [
-        str(sch)
+        meta.schema
         for cls in tables
-        if not _is_skippable_table_cls(cls) and (sch := getattr(cls, "__pg_schema__", None))
+        if not _is_skippable_table_cls(cls)
+        and (meta := TableInfo.try_of(cls)) is not None
+        and meta.schema
     ]
     candidates.extend(_collect_op_schemas(ops, primary_schema))
     cleaned = list(dict.fromkeys(c for s in candidates if (c := _check_not_reserved_schema(s))))
@@ -390,16 +419,14 @@ def enforce_policy(plan: MigrationPlan, policy: MigrationPolicy) -> None:
         )
 
 
-_ROLE_SINGLE_ATTR_KINDS: frozenset[str] = frozenset(
-    {
-        "grant_schema",
-        "revoke_schema",
-        "grant_table",
-        "revoke_table",
-        "grant_schema_sequences",
-        "revoke_schema_sequences",
-        "alter_default_privileges",
-    }
+_SINGLE_ROLE_OPS = (
+    GrantSchema,
+    RevokeSchema,
+    GrantTable,
+    RevokeTable,
+    GrantSchemaSequences,
+    RevokeSchemaSequences,
+    AlterDefaultPrivileges,
 )
 
 
@@ -407,17 +434,15 @@ def roles_from_ops(ops: Sequence[object]) -> tuple[str, ...]:
     """Extract sorted unique non-PUBLIC role names referenced by a sequence of `MigrationOp`s."""
     found: set[str] = set()
     for op in ops:
-        kind = getattr(op, "op_kind", "")
-        if kind == "create_role":
-            found.add(str(getattr(op, "name", "")))
-        elif kind in ("grant_role", "revoke_role"):
-            found.add(str(getattr(op, "role", "")))
-            found.add(str(getattr(op, "grantee", "")))
-        elif kind in _ROLE_SINGLE_ATTR_KINDS:
-            found.add(str(getattr(op, "role", "")))
-        elif kind == "create_policy":
-            for r in getattr(op, "roles", ()):
-                found.add(str(r))
+        if isinstance(op, CreateRole):
+            found.add(op.name)
+        elif isinstance(op, (GrantRole, RevokeRole)):
+            found.add(op.role)
+            found.add(op.grantee)
+        elif isinstance(op, _SINGLE_ROLE_OPS):
+            found.add(op.role)
+        elif isinstance(op, CreatePolicy):
+            found.update(op.roles)
     found.discard("PUBLIC")
     found.discard("")
     return tuple(sorted(found))

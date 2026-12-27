@@ -25,7 +25,7 @@ from pgdorm.migrate._plan._op_base import (
     set_fields,
 )
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode, PolicyCmd
-from pgdorm.model import BoolPredicate, Expr, Policy
+from pgdorm.model import BoolPredicate, Expr, ExprBase, Policy, Role
 from pgdorm.query._internal import CompiledDdl
 
 
@@ -46,7 +46,7 @@ def _normalize_policy_role_entry(entry: object) -> str:
         if not clean:
             raise ValueError("CreatePolicy role name must be non-empty")
         return "PUBLIC" if clean.upper() == "PUBLIC" else clean
-    if hasattr(entry, "name") and type(entry).__name__ == "Role":
+    if isinstance(entry, Role):
         return resolve_role_ref(entry)
     msg = f"CreatePolicy `roles` entries must be Role or str, got {type(entry).__name__}"
     raise TypeError(msg)
@@ -68,9 +68,8 @@ def _compile_policy_expr(expr: object) -> str | None:
         return None
     if isinstance(expr, str):
         raise TypeError("CreatePolicy requires a typed pg.Expr, not raw SQL str")
-    to_pol = getattr(expr, "to_policy_sql", None)
-    if callable(to_pol):
-        return str(to_pol())
+    if isinstance(expr, ExprBase):
+        return expr.to_policy_sql()
     raise TypeError(f"CreatePolicy requires a typed pg.Expr or None, got {type(expr).__name__}")
 
 
@@ -104,22 +103,14 @@ def _validate_policy_clauses(
 def _extract_policy_from_model(raw: object) -> PolicySnapshot:
     if isinstance(raw, PolicySnapshot):
         return raw
-    if type(raw).__name__ == "Policy" and hasattr(raw, "name"):
-        cmd = _normalize_policy_cmd(getattr(raw, "cmd", PolicyCmd.ALL))
-        roles = _normalize_policy_roles(getattr(raw, "roles", ("PUBLIC",)))
-        u_sql = getattr(raw, "using_sql", None)
-        if u_sql is None:
-            u_sql = _compile_policy_expr(getattr(raw, "using", None))
-        wc_sql = getattr(raw, "with_check_sql", None)
-        if wc_sql is None:
-            wc_sql = _compile_policy_expr(getattr(raw, "with_check", None))
+    if isinstance(raw, Policy):
         return PolicySnapshot(
-            name=str(getattr(raw, "name", "")).strip(),
-            permissive=bool(getattr(raw, "permissive", True)),
-            cmd=cmd,
-            roles=roles,
-            using_sql=str(u_sql) if u_sql is not None else None,
-            with_check_sql=str(wc_sql) if wc_sql is not None else None,
+            name=raw.name.strip(),
+            permissive=raw.permissive,
+            cmd=raw.cmd,
+            roles=raw.roles or ("PUBLIC",),
+            using_sql=raw.using_sql,
+            with_check_sql=raw.with_check_sql,
         )
     raise TypeError(f"Expected PolicySnapshot or pg.Policy, got {type(raw).__name__}")
 

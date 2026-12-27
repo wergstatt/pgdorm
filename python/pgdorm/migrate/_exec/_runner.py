@@ -3,6 +3,7 @@
 import time
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     DdlAction,
@@ -49,6 +50,12 @@ from pgdorm.migrate._exec._verify import (
 )
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationModeEnum, MigrationStatusEnum
 from pgdorm.runtime import Pool
+
+
+@runtime_checkable
+class _Named(Protocol):
+    @property
+    def name(self) -> str: ...
 
 
 async def _exec_non_tx_step(
@@ -395,7 +402,7 @@ async def sync_schema(
     parent_ver = await _check_sync_drift(pool, tables, plan, pol)
     managed = plan.schemas or (plan.schema,)
     _, t_roles, _, _ = _unpack_tables_arg(tables)
-    tracked = frozenset(str(getattr(r, "name", r)) for r in t_roles)
+    tracked = frozenset(r.name if isinstance(r, _Named) else str(r) for r in t_roles)
     live_idxs = frozenset(
         (tbl.schema or live_snap.schema, ix.name)
         for tbl in live_snap.tables.values()

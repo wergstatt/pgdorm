@@ -10,10 +10,32 @@ from dataclasses import dataclass, is_dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.migrate._catalog import HistoryDivergenceError, to_json_value
 from pgdorm.migrate._plan._op_base import PlanOp
+
+
+@runtime_checkable
+class _HasToDict(Protocol):
+    def to_dict(self) -> object: ...
+
+
+@runtime_checkable
+class _HasOpKind(Protocol):
+    op_kind: str
+
+
+@runtime_checkable
+class _HasModule(Protocol):
+    __module__: str
+
+
+@runtime_checkable
+class _HasQualname(Protocol):
+    __qualname__: str
+
 
 _VERSION_RE = re.compile(r"^(\d{8})_([a-z]{6})$")
 _SLUG_SEP_RE = re.compile(r"[^a-z0-9]+")
@@ -116,16 +138,20 @@ def format_migration_slug(version: str, title: str) -> str:
     return f"{version}_{clean}"
 
 
+def _callable_qualname(val: object) -> str:
+    mod = val.__module__ if isinstance(val, _HasModule) else ""
+    assert isinstance(val, _HasQualname)
+    qual = val.__qualname__
+    return f"{mod}.{qual}" if mod else qual
+
+
 def _serialize_op_field(val: object) -> object:
-    to_dict_fn = getattr(val, "to_dict", None)
-    if callable(to_dict_fn):
-        return to_dict_fn()
+    if isinstance(val, _HasToDict):
+        return val.to_dict()
     if isinstance(val, Enum):
         return val.value
     if callable(val):
-        mod = getattr(val, "__module__", "")
-        qual = getattr(val, "__qualname__", getattr(val, "__name__", ""))
-        return f"{mod}.{qual}" if mod else qual
+        return _callable_qualname(val)
     if isinstance(val, (tuple, list)):
         return [_serialize_op_field(x) for x in val]
     if is_dataclass(val) and not isinstance(val, type):
@@ -135,12 +161,11 @@ def _serialize_op_field(val: object) -> object:
 
 def op_to_dict(op: object) -> dict[str, object]:
     """Serialize any `MigrationOp` into a canonical JSON-compatible dictionary."""
-    to_dict_fn = getattr(op, "to_dict", None)
-    if callable(to_dict_fn):
-        raw = to_dict_fn()
+    if isinstance(op, _HasToDict):
+        raw = op.to_dict()
         if isinstance(raw, Mapping):
             return {str(k): v for k, v in raw.items()}
-    out: dict[str, object] = {"op_kind": str(getattr(op, "op_kind", ""))}
+    out: dict[str, object] = {"op_kind": op.op_kind if isinstance(op, _HasOpKind) else ""}
     if is_dataclass(op) and not isinstance(op, type):
         for fname in op.__dataclass_fields__:
             out[fname] = _serialize_op_field(getattr(op, fname))
@@ -257,7 +282,7 @@ def _discover_from_package(pkg_name: str) -> list[DiscoveredMigrationFile]:
         if mod_info.name.startswith("_"):
             continue
         sub = importlib.import_module(f"{pkg_name}.{mod_info.name}")
-        sub_path = Path(getattr(sub, "__file__", mod_info.name) or mod_info.name)
+        sub_path = Path(sub.__file__ or mod_info.name)
         for name, val in vars(sub).items():
             if isinstance(val, Migration) and id(val) not in seen_ids:
                 seen_ids.add(id(val))

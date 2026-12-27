@@ -1,8 +1,27 @@
 """Pooler search-path helpers and `pg_get_indexdef` expression/opclass extraction."""
 
 import re
+from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog._norm_sql import next_quoted_end
+
+
+@runtime_checkable
+class _HasSearchPath(Protocol):
+    @property
+    def search_path(self) -> object: ...
+
+
+@runtime_checkable
+class _HasSearchPathSql(Protocol):
+    @property
+    def search_path_sql(self) -> object: ...
+
+
+@runtime_checkable
+class _HasEngine(Protocol):
+    _engine: object
+
 
 _OPCLASS_IDENT_RE = re.compile(
     r'^(?:(?:"[^"]+"|[a-z_][a-z0-9_]*)\.)?(?:"[^"]+"|[a-z_][a-z0-9_]*)$',
@@ -32,13 +51,9 @@ def _clean_sp_token(token: str) -> str:
 
 
 def _extract_pool_sp_parts(pool: object) -> list[str]:
-    eng = getattr(pool, "_engine", None)
-    raw_sp = (
-        getattr(pool, "search_path", None)
-        or getattr(pool, "_search_path", None)
-        or getattr(eng, "search_path", None)
-        or getattr(eng, "search_path_sql", None)
-    )
+    raw_sp: object = pool.search_path if isinstance(pool, _HasSearchPath) else None
+    if not raw_sp and isinstance(pool, _HasEngine) and isinstance(pool._engine, _HasSearchPathSql):
+        raw_sp = pool._engine.search_path_sql
     if isinstance(raw_sp, str):
         return [c for p in raw_sp.split(",") if (c := _clean_sp_token(p))]
     if isinstance(raw_sp, (list, tuple)):

@@ -67,6 +67,11 @@ class _HasPipeline(Protocol):
 
 
 @runtime_checkable
+class _HasEngine(Protocol):
+    _engine: object
+
+
+@runtime_checkable
 class _HasExecutePipeline(Protocol):
     def execute_pipeline(
         self,
@@ -323,9 +328,8 @@ async def _introspect_roles_and_grants(
     """Introspect tracked roles, memberships, and schema/table/sequence/default ACLs in 1 RTT."""
     if not tracked_roles:
         return (), ()
-    engine = getattr(tx, "_engine", None)
-    rust_tx = getattr(tx, "_rust", None)
-    has_stub = rust_tx is not None or hasattr(engine, "execute_pipeline")
+    engine = tx._engine if isinstance(tx, _HasEngine) else None
+    has_stub = isinstance(engine, _HasExecutePipeline)
     if isinstance(tx, _HasPipeline) and not has_stub:
         selects = _build_role_and_grant_selects(existing_schemas, tracked_roles)
         async with tx.pipeline() as pipe:
@@ -335,7 +339,7 @@ async def _introspect_roles_and_grants(
         ]
     else:
         queries = _compile_role_and_grant_queries(existing_schemas, tracked_roles)
-        runner = engine or rust_tx or tx
+        runner = engine if engine is not None else tx
         if not isinstance(runner, _HasExecutePipeline):
             raise TypeError(f"Unsupported transaction runner: {type(runner).__name__}")
         raw_results = await runner.execute_pipeline(queries, commit=False)

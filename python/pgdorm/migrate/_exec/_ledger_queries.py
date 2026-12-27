@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.migrate._catalog import MigrationLockError, SchemaSnapshot
@@ -23,14 +24,34 @@ _BOOTSTRAPPED_POOLS: set[tuple[int, str]] = set()
 _RECORDED_SNAPSHOTS: dict[str, SchemaSnapshot] = {}
 
 
+@runtime_checkable
+class _HasEngine(Protocol):
+    _engine: object
+
+
+@runtime_checkable
+class _HasDsn(Protocol):
+    @property
+    def dsn(self) -> str: ...
+
+
+@runtime_checkable
+class _HasSqlstate(Protocol):
+    sqlstate: str | None
+
+
 def _pool_token(pool: object) -> tuple[int, str]:
-    eng = getattr(pool, "_engine", pool)
-    dsn = str(getattr(pool, "dsn", None) or getattr(eng, "dsn", "") or "")
+    eng = pool._engine if isinstance(pool, _HasEngine) else pool
+    dsn = (
+        pool.dsn
+        if isinstance(pool, _HasDsn) and pool.dsn
+        else (eng.dsn if isinstance(eng, _HasDsn) and eng.dsn else "")
+    )
     return (id(eng), dsn)
 
 
 def _is_missing_ledger_error(exc: Exception) -> bool:
-    return getattr(exc, "sqlstate", None) in _MISSING_LEDGER_SQLSTATES
+    return isinstance(exc, _HasSqlstate) and exc.sqlstate in _MISSING_LEDGER_SQLSTATES
 
 
 def _reraise_unless_missing_ledger(pool: ReadPool, exc: Exception) -> None:

@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     GrantSnapshot,
@@ -60,6 +61,22 @@ _TABLE_ALL: tuple[Privilege, ...] = (
 )
 _SEQ_ALL: tuple[Privilege, ...] = (Privilege.USAGE, Privilege.SELECT, Privilege.UPDATE)
 _SCHEMA_ALL: tuple[Privilege, ...] = (Privilege.USAGE, Privilege.CREATE)
+
+
+@runtime_checkable
+class _HasTableAttr(Protocol):
+    table: object
+
+
+@runtime_checkable
+class _HasSchemaAttr(Protocol):
+    schema: str | None
+
+
+@runtime_checkable
+class _HasOps(Protocol):
+    ops: Sequence[PlanOp]
+
 
 _NOOP_REPLAY_OPS: frozenset[type[PlanOp]] = frozenset(
     {
@@ -265,14 +282,17 @@ class _ReplayState:
             cur.update(expanded)
 
     def _apply_table_op(self, op: PlanOp) -> None:
-        tbl_ref = str(getattr(op, "table", ""))
-        exp_sch = getattr(op, "schema", None)
-        key = self._find_key(tbl_ref, exp_sch if isinstance(exp_sch, str) else None)
+        assert isinstance(op, _HasTableAttr)
+        tbl_ref = str(op.table)
+        exp_sch = (
+            op.schema if isinstance(op, _HasSchemaAttr) and isinstance(op.schema, str) else None
+        )
+        key = self._find_key(tbl_ref, exp_sch)
         tbl = self.tables.get(key)
         if tbl is None:
             if op.op_kind in ("drop_index", "drop_policy"):
                 return
-            raise MigrationError(f"Cannot replay {op.op_kind}: unknown table '{tbl_ref}'")
+            raise MigrationError(f"Cannot replay {op.op_kind}: unknown table '{op.table}'")
         self.tables[key] = _mutate_table(tbl, op)
 
     def to_snapshot(self) -> SchemaSnapshot:
@@ -343,7 +363,7 @@ def replay_migrations_to_snapshot(
             if s not in state.schemas:
                 state.schemas.append(s)
     for mig in migrations:
-        ops: Sequence[PlanOp] = getattr(mig, "ops", ())
+        ops: Sequence[PlanOp] = mig.ops if isinstance(mig, _HasOps) else ()
         for op in ops:
             state.apply(op)
     return state.to_snapshot()
