@@ -116,22 +116,16 @@ def _collect_str_constants(node: ast.expr, out: set[str]) -> None:
                 out.add(elt.value)
 
 
-def _public_methods_of_class(cls_node: ast.ClassDef) -> set[str]:
-    return {
-        item.name
-        for item in cls_node.body
-        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and not item.name.startswith("_")
-    }
-
-
 def _collect_class_methods(paths: tuple[Path, ...], class_names: frozenset[str]) -> frozenset[str]:
-    methods: set[str] = set()
+    raw: dict[str, _ClassInfo] = {}
     for path in paths:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in tree.body:
-            if isinstance(node, ast.ClassDef) and node.name in class_names:
-                methods |= _public_methods_of_class(node)
+            if isinstance(node, ast.ClassDef):
+                raw[node.name] = _parse_class_info(node)
+    methods: set[str] = set()
+    for name in class_names:
+        methods.update(_resolve_class_members(raw, name))
     return frozenset(methods)
 
 
