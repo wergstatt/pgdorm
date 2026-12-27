@@ -165,6 +165,9 @@ def _render_style() -> str:
         ".edge{fill:none;stroke:var(--dorm-d-edge);stroke-width:1.2}"
         ".banner{fill:var(--dorm-d-muted);font-weight:600;font-size:12px}"
         "</style>"
+        '<defs><filter id="shadow">'
+        '<feDropShadow dx="0" dy="1" stdDeviation="1.5" flood-opacity="0.08"/>'
+        "</filter></defs>"
     )
 
 
@@ -178,7 +181,7 @@ def _render_box(box: _BoxLayout) -> str:
     parts: list[str] = [f'<g {cls_attr} transform="translate({box.x},{box.y})">']
     if comment:
         parts.append(f"<title>{_xml_escape(f'{tname} — {comment}')}</title>")
-    parts.append(f'<rect width="{box.w}" height="{box.h}"/>')
+    parts.append(f'<rect width="{box.w}" height="{box.h}" filter="url(#shadow)"/>')
     if box.ghost:
         parts.append(f'<text x="10" y="20" font-weight="600">{_xml_escape(label)}</text></g>')
         return "".join(parts)
