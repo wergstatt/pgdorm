@@ -1,8 +1,11 @@
-"""Strictly deferred Pydantic v2 core-schema builders for `Table`, `Create[T]`, and `Patch[T]`."""
+"""Pydantic v2 core-schema builders for `Table`, `Create[T]`, and `Patch[T]`."""
 
 import re
 from collections.abc import Callable, Mapping
-from typing import Protocol
+from typing import Protocol, cast
+
+from pydantic import GetCoreSchemaHandler, GetJsonSchemaHandler
+from pydantic_core import core_schema as cs
 
 from pgdorm.model._expr import UNSET, Box, Interval, Point, Range
 from pgdorm.model._fields import ColBase
@@ -14,57 +17,43 @@ class _HasToDict(Protocol):
     def to_dict(self) -> dict[str, object]: ...
 
 
-class _ValidationInfoProto(Protocol):
-    @property
-    def mode(self) -> str: ...
-
-
-type _CoreSchema = dict[str, object]
 _NUMERIC_PG_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
+_SPECIAL_SER_PG_PREFIXES = ("point", "box", "interval")
+_OMITTED_MASK_ATTR = "_pg_omitted_mask"
 
 
-class _CoreSchemaHandler(Protocol):
-    def generate_schema(self, source_type: object) -> _CoreSchema: ...
+def _col_needs_slot_ser(col: ColBase) -> bool:
+    pg_base = col.pg_type.removesuffix("[]").removeprefix("custom:")
+    return (
+        pg_base in _SPECIAL_SER_PG_PREFIXES
+        or pg_base.endswith("range")
+        or col.py_type in (Range, Point, Box, Interval)
+    )
 
 
-class _JsonSchemaHandler(Protocol):
-    def __call__(self, core_schema: object) -> object: ...
-    def resolve_ref_schema(self, json_schema: object) -> object: ...
-
-
-def _base_col_schema(
-    col: ColBase,
-    handler: _CoreSchemaHandler,
-    str_schema: Callable[..., object],
-    decimal_schema: Callable[..., object],
-) -> object:
+def _base_col_schema(col: ColBase, handler: GetCoreSchemaHandler) -> cs.CoreSchema:
     if not col.pg_type.endswith("[]"):
         if col.max_length is not None:
-            return str_schema(max_length=col.max_length)
+            return cs.str_schema(max_length=col.max_length)
         if m := _NUMERIC_PG_RE.match(col.pg_type):
             prec = int(m.group(1))
             scale = int(m.group(2)) if m.group(2) is not None else None
-            return decimal_schema(max_digits=prec, decimal_places=scale)
+            return cs.decimal_schema(max_digits=prec, decimal_places=scale)
     py_t: object = list[object] if col.pg_type.endswith("[]") else col.py_type
     return handler.generate_schema(py_t)
 
 
-def _col_core_schema(
-    col: ColBase,
-    handler: _CoreSchemaHandler,
-    nullable_schema: Callable[..., object],
-    str_schema: Callable[..., object],
-    decimal_schema: Callable[..., object],
-) -> _CoreSchema:
-    inner = _base_col_schema(col, handler, str_schema, decimal_schema)
+def _col_core_schema(col: ColBase, handler: GetCoreSchemaHandler) -> cs.CoreSchema:
+    inner = _base_col_schema(col, handler)
     if col.nullable:
-        inner = nullable_schema(inner)
-    if isinstance(inner, Mapping) and col.comment is not None:
+        inner = cs.nullable_schema(inner)
+    if col.comment is not None:
         raw_meta = inner.get("metadata")
         meta = dict(raw_meta) if isinstance(raw_meta, Mapping) else {}
         meta.update(description=col.comment)
-        return {**inner, "metadata": meta}
-    return dict(inner) if isinstance(inner, Mapping) else {}
+        # typing-boundary: CoreSchema TypedDict accepts dynamic metadata dict
+        return cast("cs.CoreSchema", {**inner, "metadata": meta})
+    return inner
 
 
 def _apply_js_descriptions(
@@ -84,11 +73,11 @@ def _apply_js_descriptions(
 
 
 def _wrap_json_schema_meta(
-    schema: _CoreSchema,
+    schema: cs.CoreSchema,
     title: str,
     comment: str | None,
     fields_comments: dict[str, str],
-) -> _CoreSchema:
+) -> cs.CoreSchema:
     raw_meta = schema.get("metadata")
     meta: dict[str, object] = dict(raw_meta) if isinstance(raw_meta, Mapping) else {}
     updates: dict[str, object] = {"title": title}
@@ -97,7 +86,7 @@ def _wrap_json_schema_meta(
     meta.update(pydantic_js_updates=updates)
     if comment or fields_comments:
 
-        def _update(core_schema: object, json_handler: _JsonSchemaHandler) -> object:
+        def _update(core_schema: cs.CoreSchema, json_handler: GetJsonSchemaHandler) -> object:
             js = json_handler.resolve_ref_schema(json_handler(core_schema))
             if isinstance(js, dict):
                 _apply_js_descriptions(js, comment, fields_comments)
@@ -107,7 +96,8 @@ def _wrap_json_schema_meta(
         fn_list = list(existing_fns) if isinstance(existing_fns, (list, tuple)) else []
         fn_list.append(_update)
         meta.update(pydantic_js_functions=fn_list)
-    return {**schema, "metadata": meta}
+    # typing-boundary: CoreSchema TypedDict accepts dynamic metadata dict
+    return cast("cs.CoreSchema", {**schema, "metadata": meta})
 
 
 def _serialize_slot_val(val: object) -> object:
@@ -169,10 +159,10 @@ def _split_generated_inputs(
 
 def _make_table_validator(
     cls: type[object],
-) -> Callable[[dict[str, object], _ValidationInfoProto], object]:
+) -> Callable[[dict[str, object], cs.ValidationInfo], object]:
     cols = table_info(cls).columns
 
-    def _validate(val: dict[str, object], info: _ValidationInfoProto) -> object:
+    def _validate(val: dict[str, object], info: cs.ValidationInfo) -> object:
         is_json = info.mode == "json"
         clean_in, gen_vals = _split_generated_inputs(cols, val, is_json=is_json)
         inst = _instantiate_validated_table(cls, clean_in)
@@ -183,16 +173,59 @@ def _make_table_validator(
     return _validate
 
 
+def _transform_cell(val: object, *, is_secret: bool, needs_special: bool) -> object:
+    if val is None:
+        return None
+    if is_secret:
+        return "<redacted>"
+    return _serialize_slot_val(val) if needs_special else val
+
+
 def _make_table_serializer(cls: type[object]) -> Callable[[object], dict[str, object]]:
     meta = table_info(cls)
     cols = meta.columns
     col_order = meta.column_order
+    slot_specs = tuple(
+        (cname, cols[cname]._slot_name, cols[cname].secret, _col_needs_slot_ser(cols[cname]))
+        for cname in col_order
+    )
+    any_transform = any(sec or sp for _, _, sec, sp in slot_specs)
+    can_fast_slot = not meta.variants and all(hasattr(cls, sn) for _, sn, _, _ in slot_specs)
+    if not can_fast_slot:
 
-    def _serialize(inst: object) -> dict[str, object]:
-        raw = {cname: getattr(inst, cols[cname]._slot_name, None) for cname in col_order}
-        return _redact_dump_dict(cols, raw)
+        def _serialize_sti(inst: object) -> dict[str, object]:
+            return {
+                cn: _transform_cell(getattr(inst, sn, None), is_secret=sec, needs_special=sp)
+                for cn, sn, sec, sp in slot_specs
+            }
 
-    return _serialize
+        return _serialize_sti
+
+    omitted_get = getattr(cls, _OMITTED_MASK_ATTR).__get__
+    if not any_transform:
+        plain_pairs = tuple((cn, getattr(cls, sn).__get__) for cn, sn, _, _ in slot_specs)
+
+        def _serialize_plain(inst: object) -> dict[str, object]:
+            if omitted_get(inst) == 0:
+                return {cn: get(inst) for cn, get in plain_pairs}
+            return {cn: getattr(inst, sn, None) for cn, sn, _, _ in slot_specs}
+
+        return _serialize_plain
+
+    fast_specs = tuple((cn, getattr(cls, sn).__get__, sec, sp) for cn, sn, sec, sp in slot_specs)
+
+    def _serialize_transformed(inst: object) -> dict[str, object]:
+        if omitted_get(inst) == 0:
+            return {
+                cn: _transform_cell(get(inst), is_secret=sec, needs_special=sp)
+                for cn, get, sec, sp in fast_specs
+            }
+        return {
+            cn: _transform_cell(getattr(inst, sn, None), is_secret=sec, needs_special=sp)
+            for cn, sn, sec, sp in slot_specs
+        }
+
+    return _serialize_transformed
 
 
 def _is_table_field_required(col: ColBase) -> bool:
@@ -209,19 +242,18 @@ def _is_table_field_required(col: ColBase) -> bool:
 def _build_dto_core_schema(
     dto_cls: type[object],
     target: type[object],
-    handler: _CoreSchemaHandler,
+    handler: GetCoreSchemaHandler,
     *,
     allowed: frozenset[str],
     check_required: bool,
-) -> object:
-    from pydantic_core import core_schema as cs  # noqa: PLC0415
-
+) -> cs.CoreSchema:
     meta = table_info(target)
     cols = meta.columns
     col_order = meta.column_order
     comment = meta.comment
-    fields: dict[str, object] = {}
+    fields: dict[str, cs.TypedDictField] = {}
     comments: dict[str, str] = {}
+    missing_schema = cs.missing_sentinel_schema()
     for cname in col_order:
         if cname not in allowed:
             continue
@@ -232,15 +264,16 @@ def _build_dto_core_schema(
             and col.default_factory is None
             and not col.is_public_id
         )
-        inner = _col_core_schema(col, handler, cs.nullable_schema, cs.str_schema, cs.decimal_schema)
-        fields[cname] = cs.typed_dict_field(inner, required=req)  # ty: ignore[invalid-argument-type]
+        inner = _col_core_schema(col, handler)
+        field_schema = inner if req else cs.union_schema([inner, missing_schema])
+        fields[cname] = cs.typed_dict_field(field_schema, required=req)
         if col.comment is not None:
             comments[cname] = col.comment
 
     suffix = "Create" if check_required else "Patch"
     title = f"{target.__name__}{suffix}"
     ref = f"{target.__module__}.{target.__qualname__}{suffix}:{suffix.lower()}"
-    td_raw: _CoreSchema = cs.typed_dict_schema(fields, extra_behavior="forbid", ref=ref)  # ty: ignore[invalid-argument-type,invalid-assignment]
+    td_raw = cs.typed_dict_schema(fields, extra_behavior="forbid", ref=ref)
     td_schema = _wrap_json_schema_meta(td_raw, title, comment, comments)
 
     def _validate(val: dict[str, object]) -> object:
@@ -251,37 +284,29 @@ def _build_dto_core_schema(
 
     return cs.no_info_after_validator_function(
         _validate,
-        td_schema,  # ty: ignore[invalid-argument-type]
+        td_schema,
         serialization=cs.plain_serializer_function_ser_schema(_serialize),
     )
 
 
-def build_table_core_schema(cls: type[object], handler: _CoreSchemaHandler) -> object:
-    from pydantic_core import core_schema as cs  # noqa: PLC0415
-
+def build_table_core_schema(cls: type[object], handler: GetCoreSchemaHandler) -> cs.CoreSchema:
     meta = table_info(cls)
     cols = meta.columns
     col_order = meta.column_order
     comment = meta.comment
-    fields: dict[str, object] = {}
+    fields: dict[str, cs.TypedDictField] = {}
     comments: dict[str, str] = {}
     for cname in col_order:
         col = cols[cname]
-        inner = _col_core_schema(col, handler, cs.nullable_schema, cs.str_schema, cs.decimal_schema)
-        fields[cname] = cs.typed_dict_field(
-            inner,  # ty: ignore[invalid-argument-type]
-            required=_is_table_field_required(col),
-        )
+        inner = _col_core_schema(col, handler)
+        fields[cname] = cs.typed_dict_field(inner, required=_is_table_field_required(col))
         if col.comment is not None:
             comments[cname] = col.comment
 
     ref = f"{cls.__module__}.{cls.__qualname__}:table"
-    td_raw: _CoreSchema = cs.typed_dict_schema(fields, extra_behavior="forbid", ref=ref)  # ty: ignore[invalid-argument-type,invalid-assignment]
+    td_raw = cs.typed_dict_schema(fields, extra_behavior="forbid", ref=ref)
     td_schema = _wrap_json_schema_meta(td_raw, cls.__name__, comment, comments)
-    validator = cs.with_info_after_validator_function(
-        _make_table_validator(cls),
-        td_schema,  # ty: ignore[invalid-argument-type]
-    )
+    validator = cs.with_info_after_validator_function(_make_table_validator(cls), td_schema)
     return cs.json_or_python_schema(
         json_schema=validator,
         python_schema=cs.union_schema([cs.is_instance_schema(cls), validator]),
@@ -292,8 +317,8 @@ def build_table_core_schema(cls: type[object], handler: _CoreSchemaHandler) -> o
 def build_create_core_schema(
     create_cls: type[object],
     target: type[object],
-    handler: _CoreSchemaHandler,
-) -> object:
+    handler: GetCoreSchemaHandler,
+) -> cs.CoreSchema:
     return _build_dto_core_schema(
         create_cls, target, handler, allowed=create_fields_for(target), check_required=True
     )
@@ -302,8 +327,8 @@ def build_create_core_schema(
 def build_patch_core_schema(
     patch_cls: type[object],
     target: type[object],
-    handler: _CoreSchemaHandler,
-) -> object:
+    handler: GetCoreSchemaHandler,
+) -> cs.CoreSchema:
     writable, _ = patch_meta_for(target)
     return _build_dto_core_schema(
         patch_cls, target, handler, allowed=writable, check_required=False

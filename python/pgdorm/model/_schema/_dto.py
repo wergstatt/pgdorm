@@ -2,6 +2,9 @@
 
 from typing import ClassVar, get_args, get_origin
 
+from pydantic import MISSING, GetCoreSchemaHandler
+from pydantic_core import core_schema as cs
+
 from pgdorm.model._expr import UNSET, UnsetType
 from pgdorm.model._fields import ColBase
 from pgdorm.model._schema._dto_cache import (
@@ -12,6 +15,7 @@ from pgdorm.model._schema._dto_cache import (
 from pgdorm.model._schema._dto_cache import create_fields_for as _create_fields_for
 from pgdorm.model._schema._dto_cache import patch_meta_for as _patch_meta_for
 from pgdorm.model._schema._meta import Table
+from pgdorm.model._schema._pydantic import build_create_core_schema, build_patch_core_schema
 
 
 class Create[T: Table = Table]:
@@ -30,7 +34,7 @@ class Create[T: Table = Table]:
                 raise AttributeError(
                     f"Invalid or server-managed field {k!r} for Create[{target.__name__}]."
                 )
-            if v is UNSET:
+            if v is UNSET or v is MISSING:
                 continue
             col = cols[k]
             if v is None and not col.nullable:
@@ -47,7 +51,10 @@ class Create[T: Table = Table]:
         return dict(self._values)
 
     def to_model(self, **overrides: object) -> T:
-        merged = {**self._values, **{k: v for k, v in overrides.items() if v is not UNSET}}
+        merged = {
+            **self._values,
+            **{k: v for k, v in overrides.items() if v is not UNSET and v is not MISSING},
+        }
         target = self._target
         meta = target.__pg_meta__
         if meta.inheritance is not None and meta.variants and meta.sti_root is None:
@@ -82,14 +89,14 @@ class Create[T: Table = Table]:
         return f"Create[{self._target.__name__}]({', '.join(parts)})"
 
     @classmethod
-    def __get_pydantic_core_schema__(cls, source_type: object, handler: object) -> object:
+    def __get_pydantic_core_schema__(
+        cls, source_type: object, handler: GetCoreSchemaHandler
+    ) -> cs.CoreSchema:
         origin = get_origin(source_type)
         args = get_args(source_type)
         if origin is None or len(args) != 1:
             raise TypeError("Create must be parameterized as Create[T] for Pydantic validation.")
-        from pgdorm.model._schema._pydantic import build_create_core_schema  # noqa: PLC0415
-
-        return build_create_core_schema(cls, args[0], handler)  # ty: ignore[invalid-argument-type]
+        return build_create_core_schema(cls, args[0], handler)
 
 
 class Patch[T: Table = Table]:
@@ -110,7 +117,7 @@ class Patch[T: Table = Table]:
                 raise AttributeError(
                     f"Invalid or read-only field {k!r} for Patch[{target.__name__}]."
                 )
-            if v is UNSET:
+            if v is UNSET or v is MISSING:
                 continue
             col = cols[k]
             if v is None and not col.nullable:
@@ -136,14 +143,14 @@ class Patch[T: Table = Table]:
         self._check_col_belongs(col)
         return self._values.get(col.name, UNSET)  # ty: ignore[invalid-explicit-return]
 
-    def set[V](self, col: ColBase[V], value: V | UnsetType) -> Patch[T]:
+    def set[V](self, col: ColBase[V], value: V | UnsetType | MISSING) -> Patch[T]:
         self._check_col_belongs(col)
         writable, _ = _patch_meta_for(self._target)
         if col.name not in writable:
             raise ValueError(
                 f"Column {col.name!r} on {self._target.__name__} is read-only/immutable."
             )
-        if value is UNSET:
+        if value is UNSET or value is MISSING:
             return self
         if value is None and not col.nullable:
             raise TypeError(f"Column {col.name!r} on {self._target.__name__} is NOT NULL.")
@@ -189,14 +196,14 @@ class Patch[T: Table = Table]:
         return f"Patch[{self._target.__name__}]({', '.join(parts)})"
 
     @classmethod
-    def __get_pydantic_core_schema__(cls, source_type: object, handler: object) -> object:
+    def __get_pydantic_core_schema__(
+        cls, source_type: object, handler: GetCoreSchemaHandler
+    ) -> cs.CoreSchema:
         origin = get_origin(source_type)
         args = get_args(source_type)
         if origin is None or len(args) != 1:
             raise TypeError("Patch must be parameterized as Patch[T] for Pydantic validation.")
-        from pgdorm.model._schema._pydantic import build_patch_core_schema  # noqa: PLC0415
-
-        return build_patch_core_schema(cls, args[0], handler)  # ty: ignore[invalid-argument-type]
+        return build_patch_core_schema(cls, args[0], handler)
 
 
 __all__ = [

@@ -4,6 +4,9 @@ import math
 import re
 from collections.abc import Sequence
 
+from pydantic import GetCoreSchemaHandler
+from pydantic_core import core_schema as cs
+
 from pgdorm.model._expr._setting import TypeDecorator
 
 _FLOAT_PAT = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
@@ -52,9 +55,9 @@ class Point:
         return f"({self.x!r},{self.y!r})"
 
     @classmethod
-    def __get_pydantic_core_schema__(cls, _source: object, _handler: object) -> object:
-        from pydantic_core import core_schema as cs  # noqa: PLC0415
-
+    def __get_pydantic_core_schema__(
+        cls, _source: object, _handler: GetCoreSchemaHandler
+    ) -> cs.CoreSchema:
         td = cs.typed_dict_schema(
             {
                 "x": cs.typed_dict_field(cs.float_schema(), required=True),
@@ -114,11 +117,10 @@ class Box:
         return f"({self.high},{self.low})"
 
     @classmethod
-    def __get_pydantic_core_schema__(cls, _source: object, handler: object) -> object:
-        from pydantic_core import core_schema as cs  # noqa: PLC0415
-
-        gen = getattr(handler, "generate_schema", None)
-        pt_schema = gen(Point) if callable(gen) else cs.is_instance_schema(Point)
+    def __get_pydantic_core_schema__(
+        cls, _source: object, handler: GetCoreSchemaHandler
+    ) -> cs.CoreSchema:
+        pt_schema = handler.generate_schema(Point)
         td = cs.typed_dict_schema(
             {
                 "high": cs.typed_dict_field(pt_schema, required=True),
@@ -128,7 +130,10 @@ class Box:
         )
 
         def _from_dict(d: dict[str, Point]) -> Box:
-            return cls(d.get("high"), d.get("low"))  # ty: ignore[invalid-argument-type]
+            high, low = d.get("high"), d.get("low")
+            assert high is not None
+            assert low is not None
+            return cls(high, low)
 
         return cs.union_schema(
             [

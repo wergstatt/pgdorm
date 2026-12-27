@@ -13,7 +13,6 @@ from pgdorm.model._fields._col import (
     SetNull,
 )
 from pgdorm.model._fields._jsonb import (
-    _DataclassJsonbAdapter,
     _PydanticJsonbAdapter,
     jsonb,
     resolve_jsonb_type,
@@ -58,7 +57,6 @@ __all__ = [
     "FkRef",
     "GeneratedSpec",
     "SetNull",
-    "_DataclassJsonbAdapter",
     "_PydanticJsonbAdapter",
     "col",
     "created_at",

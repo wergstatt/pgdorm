@@ -17,6 +17,9 @@ from ipaddress import (
 from typing import get_args
 from uuid import UUID
 
+from pydantic import BaseModel, GetCoreSchemaHandler
+from pydantic_core import core_schema as cs
+
 _I32_MIN = -(2**31)
 _I32_MAX = 2**31 - 1
 _I64_MIN = -(2**63)
@@ -116,12 +119,11 @@ class Range[T]:
         )
 
     @classmethod
-    def __get_pydantic_core_schema__(cls, source_type: object, handler: object) -> object:
-        from pydantic_core import core_schema as cs  # noqa: PLC0415
-
+    def __get_pydantic_core_schema__(
+        cls, source_type: object, handler: GetCoreSchemaHandler
+    ) -> cs.CoreSchema:
         args = get_args(source_type)
-        gen = getattr(handler, "generate_schema", None)
-        elem_schema = gen(args[0]) if (args and callable(gen)) else cs.any_schema()
+        elem_schema = handler.generate_schema(args[0]) if args else cs.any_schema()
         td_schema = cs.typed_dict_schema(
             {
                 "lower": cs.typed_dict_field(cs.nullable_schema(elem_schema), required=False),
@@ -185,9 +187,8 @@ def _json_default(obj: object) -> object:
         return obj.isoformat()
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)}
-    model_dump = getattr(obj, "model_dump", None)
-    if callable(model_dump):
-        return model_dump(mode="json")
+    if isinstance(obj, BaseModel):
+        return obj.model_dump(mode="json")
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 

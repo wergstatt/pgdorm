@@ -1,10 +1,11 @@
-"""Typed JSONB column resolution (`pg.jsonb()`) and lazy Pydantic v2 adapter."""
+"""Typed JSONB column resolution (`pg.jsonb()`) backed by Pydantic v2 `TypeAdapter`."""
 
 import dataclasses
-import importlib
 import types
 from collections.abc import Callable, Mapping
-from typing import Protocol, Union, get_args, get_origin
+from typing import Annotated, Union, get_args, get_origin, is_typeddict
+
+from pydantic import BaseModel, RootModel, TypeAdapter
 
 from pgdorm._compat import frozendict
 from pgdorm.model._expr import (
@@ -17,7 +18,6 @@ from pgdorm.model._expr import (
     unwrap_type_aliases,
     validate_comment,
 )
-from pgdorm.model._fields._jsonb_dc import _DataclassJsonbAdapter, strip_ann
 from pgdorm.model._fields._specifiers import _FieldReturn
 
 _UNTYPED_BAG_TYPES = (
@@ -37,41 +37,11 @@ _UNTYPED_BAG_TYPES = (
 )
 
 
-class _TypeAdapterProto(Protocol):
-    def validate_python(self, data: object) -> object: ...
-    def validate_json(self, data: str | bytes) -> object: ...
-    def dump_python(self, instance: object, *, mode: str = ...) -> object: ...
-
-
-class _PydanticModProto(Protocol):
-    def TypeAdapter(self, type_: object) -> _TypeAdapterProto: ...  # noqa: N802
-
-
-def _default_pydantic_loader() -> _PydanticModProto | None:
-    try:
-        mod: object = importlib.import_module("pydantic")
-    except ImportError:
-        return None
-    else:
-        return mod  # ty: ignore[invalid-explicit-return]
-
-
-def _is_pydantic_base_model_subclass(tp: object) -> bool:
-    if not isinstance(tp, type):
-        return False
-    return any(
-        base.__name__ == "BaseModel" and base.__module__.startswith("pydantic")
-        for base in tp.__mro__[1:]
-    )
-
-
-def _is_pydantic_root_model(tp: object) -> bool:
-    if not isinstance(tp, type):
-        return False
-    return any(
-        base.__name__ == "RootModel" and base.__module__.startswith("pydantic")
-        for base in tp.__mro__
-    )
+def strip_ann(tp: object) -> object:
+    cur = unwrap_type_aliases(tp)
+    while get_origin(cur) is Annotated:
+        cur = unwrap_type_aliases(get_args(cur)[0])
+    return cur
 
 
 def _extract_jsonb_arms(raw: object) -> tuple[list[object], bool]:
@@ -95,11 +65,9 @@ def _is_valid_jsonb_arm(arm: object) -> bool:
         return False
     if not isinstance(arm, type):
         return False
-    if arm.__name__ == "BaseModel" and arm.__module__.startswith("pydantic"):
+    if arm is BaseModel or issubclass(arm, RootModel):
         return False
-    if _is_pydantic_root_model(arm):
-        return False
-    return dataclasses.is_dataclass(arm) or _is_pydantic_base_model_subclass(arm)
+    return dataclasses.is_dataclass(arm) or is_typeddict(arm) or issubclass(arm, BaseModel)
 
 
 def _strip_none_from_target(raw: object) -> object:
@@ -117,13 +85,14 @@ def _strip_none_from_target(raw: object) -> object:
 
 
 class _PydanticJsonbAdapter(TypeDecorator[object, object]):
-    """Pydantic v2 `TypeAdapter`-backed JSONB bind/result adapter (loaded lazily)."""
+    """Pydantic v2 `TypeAdapter`-backed JSONB bind/result adapter."""
 
     impl = "jsonb"
 
-    def __init__(self, target_type: object, pydantic_mod: _PydanticModProto) -> None:
+    def __init__(self, target_type: object) -> None:
         self._target = target_type
-        self._adapter = pydantic_mod.TypeAdapter(target_type)
+        # typing-boundary: dynamic user JSONB schema annotation passed to TypeAdapter
+        self._adapter: TypeAdapter[object] = TypeAdapter(target_type)  # ty: ignore[invalid-type-form]
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, _PydanticJsonbAdapter) and self._target == other._target
@@ -144,31 +113,12 @@ class _PydanticJsonbAdapter(TypeDecorator[object, object]):
         return self._adapter.validate_python(value)
 
 
-def _build_jsonb_adapter(
-    raw: object,
-    arms: list[object],
-    *,
-    nullable: bool,
-    pydantic_mod: _PydanticModProto | None,
-) -> _PydanticJsonbAdapter | _DataclassJsonbAdapter:
-    if pydantic_mod is not None:
-        inner_target = _strip_none_from_target(raw) if nullable else raw
-        return _PydanticJsonbAdapter(inner_target, pydantic_mod)
-    if len(arms) == 1 and dataclasses.is_dataclass(arms[0]) and isinstance(arms[0], type):
-        return _DataclassJsonbAdapter(arms[0])
-    raise ImportError(
-        "Typed JSONB with BaseModel or union types requires pydantic: "
-        "pip install 'pgdorm[pydantic]'"
-    )
-
-
 def resolve_jsonb_type(
     ann: object,
     *,
     col_origin: object = None,
-    _pydantic_loader: Callable[[], _PydanticModProto | None] | None = None,
 ) -> ResolvedType:
-    """Validate and resolve a typed `pg.jsonb()` annotation (dataclass, BaseModel, or union)."""
+    """Validate and resolve a typed `pg.jsonb()` annotation (BaseModel/dataclass/TypedDict)."""
     raw = unwrap_type_aliases(ann)
     if col_origin is not None and get_origin(raw) is col_origin:
         raw = unwrap_type_aliases(get_args(raw)[0])
@@ -176,10 +126,10 @@ def resolve_jsonb_type(
     if not arms or any(not _is_valid_jsonb_arm(a) for a in arms):
         raise SchemaLintError(
             f"Untyped JSONB bags are forbidden in pg.jsonb(): got {ann!r}. "
-            "Pass a typed Pydantic BaseModel, @dataclass, or union of them."
+            "Pass a typed Pydantic BaseModel, @dataclass, TypedDict, or union of them."
         )
-    loader = _pydantic_loader if _pydantic_loader is not None else _default_pydantic_loader
-    adapter = _build_jsonb_adapter(raw, arms, nullable=nullable, pydantic_mod=loader())
+    inner_target = _strip_none_from_target(raw) if nullable else raw
+    adapter = _PydanticJsonbAdapter(inner_target)
     return ResolvedType(
         pg_type="jsonb",
         py_type=arms[0] if len(arms) == 1 else raw,
@@ -218,7 +168,6 @@ def jsonb(
 
 
 __all__ = [
-    "_DataclassJsonbAdapter",
     "_PydanticJsonbAdapter",
     "jsonb",
     "resolve_jsonb_type",

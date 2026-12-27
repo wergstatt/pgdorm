@@ -52,7 +52,6 @@ def test_remaining_model_branches() -> None:
     idents_m = _mod("_expr._idents")
     setting_m = _mod("_expr._setting")
     col_m = _mod("_fields._col")
-    jdc_m = _mod("_fields._jsonb_dc")
     ext_m = _mod("_rules._ext")
     fk_m = _mod("_rules._fk_lint")
     ir_m = _mod("_rules._ir")
@@ -106,7 +105,7 @@ def test_remaining_model_branches() -> None:
 
     assert setting_m.SlotBinder(type_decorator=_ArrDec(), is_array=True).elementwise is False
 
-    # _fields/_col, _jsonb_dc, _specifiers
+    # _fields/_col, _specifiers
     assert col_m.BoundCol.to(Guest.email, "a").value == "a"
     types_m = _mod("_expr._types")
     defaults_m = _mod("_expr._defaults")
@@ -129,9 +128,6 @@ def test_remaining_model_branches() -> None:
     class _MiniDc:
         k: int
 
-    ad = jdc_m._DataclassJsonbAdapter(_MiniDc)
-    mi = _MiniDc(k=1)
-    assert ad.process_result_value(mi) is mi
     assert pgd.discriminator(Species.pk).discriminator_target is Species
 
     # _rules/_constraints, _partitions, _ext, _fk_lint, _resolve, _validate

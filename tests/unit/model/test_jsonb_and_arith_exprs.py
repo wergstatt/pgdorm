@@ -1,15 +1,10 @@
-import json
-import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime
 from decimal import Decimal
-from enum import Enum, IntEnum
-from typing import Annotated, Any, List, TypeVar  # noqa: UP035 — tests bare List origin validation
-from uuid import UUID, uuid4
+from typing import Annotated, Any, TypedDict
 
 import pytest
-from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
+from pydantic import MISSING, BaseModel, RootModel, TypeAdapter, ValidationError
 
 import pgdorm as pgd
 from pgdorm._compat import frozendict
@@ -19,6 +14,7 @@ from pgdorm.model import (
     jsonb,
     resolve_jsonb_type,
 )
+from tests.test_support.dorm import BankTransfer, Booking, Guest, Region, Room, Species
 from tests.test_support.model_fixtures import (
     AliasedJsonbDoc,
     AuditTag,
@@ -57,18 +53,18 @@ def test_typed_jsonb_columns_validation_hydration_and_pydantic_fastapi() -> None
     assert isinstance(row.plain_union, ViewPayload)
 
     coerced = MemberProfile(
-        prefs={"theme": "solarized", "alerts": False},  # ty: ignore[invalid-argument-type]
-        payload={"kind": "view", "seconds": 42},  # ty: ignore[invalid-argument-type]
+        prefs={"theme": "solarized", "alerts": False},
+        payload={"kind": "view", "seconds": 42},
     )
     assert coerced.prefs == ProfilePrefs(theme="solarized", alerts=False)
     assert coerced.payload == ViewPayload(seconds=42)
 
     with pytest.raises(ValidationError):
-        MemberProfile(prefs=None, payload=ClickPayload(target="x"))  # ty: ignore[invalid-argument-type]
+        MemberProfile(prefs=None, payload=ClickPayload(target="x"))
     with pytest.raises(ValidationError):
         MemberProfile(
             prefs=ProfilePrefs(),
-            payload={"kind": "unknown"},  # ty: ignore[invalid-argument-type]
+            payload={"kind": "unknown"},
         )
 
     dec: Any = MemberProfile.prefs.type_decorator
@@ -90,19 +86,27 @@ def test_typed_jsonb_columns_validation_hydration_and_pydantic_fastapi() -> None
     assert isinstance(AliasedJsonbDoc(payload=ClickPayload(target="go")).payload, ClickPayload)
 
 
-def test_typed_jsonb_rejects_untyped_bags_and_missing_pydantic(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_typed_jsonb_rejects_untyped_bags_and_supports_typeddict_and_frozendict() -> None:
     class BadRoot(RootModel[dict[str, str]]):
+        pass
+
+    class _PlainClass:
         pass
 
     bad_types: tuple[Any, ...] = (
         dict,
         dict[str, Any],
+        Mapping,
+        Mapping[str, int],
+        frozendict,
+        frozendict[str, int],
         JsonObject,
         JsonValue,
+        list,
         list[int],
         list[ProfilePrefs],
+        tuple[int, str],
+        set[str],
         object,
         Any,
         str,
@@ -110,6 +114,7 @@ def test_typed_jsonb_rejects_untyped_bags_and_missing_pydantic(
         type(None),
         BaseModel,
         BadRoot,
+        _PlainClass,
         ProfilePrefs | dict[str, str],
         ProfilePrefs | str,
         Annotated[dict[str, str], "meta"],
@@ -127,328 +132,103 @@ def test_typed_jsonb_rejects_untyped_bags_and_missing_pydantic(
                 schema="ext",
             )
 
-    monkeypatch.setitem(sys.modules, "pydantic", None)
-    with pytest.raises(ImportError, match=r"pip install 'pgdorm\[pydantic\]'"):
+    class _FeatureFlags(TypedDict):
+        theme: str
+        counts: frozendict[str, int]
 
-        class NoPydanticTable(pgd.Table, schema="ext"):
-            no_pydantic_table_id: pgd.Col[int] = pgd.pk()
-            prefs: pgd.Col[ProfilePrefs] = jsonb()
-
-    with pytest.raises(pgd.SchemaLintError, match="Untyped JSONB bags"):
-
-        class NoPydanticUntypedBag(pgd.Table, schema="ext"):
-            no_pydantic_untyped_bag_id: pgd.Col[int] = pgd.pk()
-            bag: pgd.Col[dict[str, str]] = jsonb()
-
-
-def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class _Mode(IntEnum):
-        FAST = 1
-        SLOW = 2
-
-    class _UidEnum(Enum):
-        A = UUID("01960000-0000-7000-8000-000000000001")
-        B = UUID("01960000-0000-7000-8000-000000000002")
-
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _Child:
-        label: str
-        count: int = 0
-
-    type _TagAlias = Annotated[str, "tag"]
-
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _FullPayload:
-        flag: bool
-        n: int
-        ratio: float
-        tag: _TagAlias
-        uid: UUID
-        ts: datetime
-        day: date
-        clock: time
-        amount: Decimal
-        mode: _Mode
-        uid_enum: _UidEnum
-        items: list[int]
-        var_tup: tuple[str, ...]
-        pair: tuple[int, str]
-        mapping: dict[str, int]
-        child: _Child
-        opt_note: str | None = None
-        always_none: None = None
-        opt_tags: list[str] = field(default_factory=list)
-
-    # Injectable loader bypasses pydantic cleanly without mocking
-    res = resolve_jsonb_type(
-        pgd.Col[_FullPayload], col_origin=pgd.Col, _pydantic_loader=lambda: None
-    )
+    res = resolve_jsonb_type(pgd.Col[_FeatureFlags], col_origin=pgd.Col)
     assert res.pg_type == "jsonb"
     assert res.nullable is False
-    adapter: Any = res.type_decorator
-    assert type(adapter).__name__ == "_DataclassJsonbAdapter"
+    ad: Any = res.type_decorator
+    bound = ad.process_bind_param({"theme": "dark", "counts": frozendict({"a": 1})})
+    assert bound == {"theme": "dark", "counts": {"a": 1}}
+    decoded = ad.process_result_value('{"theme":"dark","counts":{"a":1}}')
+    assert decoded == {"theme": "dark", "counts": frozendict({"a": 1})}
+    assert isinstance(decoded["counts"], frozendict)
 
-    res_opt = resolve_jsonb_type(
-        pgd.Col[_FullPayload | None], col_origin=pgd.Col, _pydantic_loader=lambda: None
+    # TypedDict | dataclass optional union also resolves via Pydantic TypeAdapter
+    res_union = resolve_jsonb_type(pgd.Col[_FeatureFlags | AuditTag | None], col_origin=pgd.Col)
+    assert res_union.nullable is True
+    union_ad: Any = res_union.type_decorator
+    assert union_ad.process_result_value({"source": "web", "score": 2}) == AuditTag(
+        source="web", score=2
     )
-    assert res_opt.nullable is True
-    assert type(res_opt.type_decorator).__name__ == "_DataclassJsonbAdapter"
+    with pytest.raises(ValidationError):
+        ad.validate_value({"theme": "dark", "counts": "not-a-mapping"})
 
-    # Multi-arm union or BaseModel without pydantic raises crisp ImportError
-    with pytest.raises(ImportError, match=r"BaseModel or union types requires pydantic"):
-        resolve_jsonb_type(
-            pgd.Col[_Child | AuditTag], col_origin=pgd.Col, _pydantic_loader=lambda: None
-        )
-    with pytest.raises(ImportError, match=r"BaseModel or union types requires pydantic"):
-        resolve_jsonb_type(
-            pgd.Col[Annotated[_Child | ProfilePrefs | None, "meta"]],
-            col_origin=pgd.Col,
-            _pydantic_loader=lambda: None,
-        )
-    with pytest.raises(ImportError, match=r"BaseModel or union types requires pydantic"):
-        resolve_jsonb_type(pgd.Col[ProfilePrefs], col_origin=pgd.Col, _pydantic_loader=lambda: None)
 
-    # Untyped bags, primitives, plain classes, and invalid unions raise SchemaLintError even
-    # when pydantic is absent (never misleading ImportError).
-    class _PlainClass:
-        pass
+def test_patch_create_pydantic_missing_and_fast_table_serializer() -> None:
+    class _PatchInput(BaseModel):
+        first_name: str | MISSING = MISSING
+        phone: str | MISSING | None = MISSING
 
-    class _NoPydanticRoot(RootModel[dict[str, str]]):
-        pass
+    req = _PatchInput(first_name="Ada")
+    assert req.phone is MISSING
 
-    untyped_without_pydantic: tuple[Any, ...] = (
-        dict,
-        dict[str, str],
-        Mapping,
-        Mapping[str, int],
-        frozendict,
-        frozendict[str, int],
-        list,
-        list[int],
-        tuple[int, str],
-        set[str],
-        int,
-        str,
-        Any,
-        object,
-        type(None),
-        JsonObject,
-        JsonValue,
-        BaseModel,
-        _NoPydanticRoot,
-        _PlainClass,
-        int | str,
-        ProfilePrefs | dict[str, str],
-        _Child | str,
-        Annotated[dict[str, str], "meta"],
+    p_ctor = pgd.Patch(Guest, first_name=req.first_name, phone=req.phone)
+    assert p_ctor.dirty_fields() == ("first_name",)
+    assert p_ctor.get(Guest.first_name) == "Ada"
+    assert p_ctor.get(Guest.phone) is pgd.UNSET
+
+    p_fluent = pgd.Patch(Guest).set(Guest.first_name, "Ada").set(Guest.phone, req.phone)
+    assert p_fluent == p_ctor
+
+    c_dto = pgd.Create(
+        Guest, email="ada@dorm.pt", first_name="Ada", last_name="Tusk", phone=MISSING
     )
-    for bad_ty in untyped_without_pydantic:
-        with pytest.raises(pgd.SchemaLintError, match="Untyped JSONB bags"):
-            resolve_jsonb_type(pgd.Col[bad_ty], col_origin=pgd.Col, _pydantic_loader=lambda: None)
+    assert "phone" not in c_dto.to_dict()
+    assert c_dto.to_model(phone=MISSING).phone is None
 
-    uid = uuid4()
-    ts = datetime(2026, 5, 1, 12, 30, 0)
-    day = date(2026, 5, 1)
-    clk = time(12, 30, 0)
-    sample = _FullPayload(
-        flag=True,
-        n=7,
-        ratio=1.5,
-        tag="vip",
-        uid=uid,
-        ts=ts,
-        day=day,
-        clock=clk,
-        amount=Decimal("42.50"),
-        mode=_Mode.FAST,
-        uid_enum=_UidEnum.A,
-        items=[1, 2],
-        var_tup=("a", "b"),
-        pair=(3, "x"),
-        mapping={"k": 9},
-        child=_Child(label="nested"),
-        opt_note="hi",
-    )
-    assert adapter.validate_value(sample) is sample
-    encoded = adapter.process_bind_param(sample)
-    assert encoded["uid"] == str(uid)
-    assert encoded["amount"] == "42.50"
-    assert encoded["mode"] == 1
-    assert encoded["uid_enum"] == str(_UidEnum.A.value)
-    assert encoded["var_tup"] == ["a", "b"]
-    assert encoded["pair"] == [3, "x"]
-    assert encoded["child"] == {"label": "nested", "count": 0}
+    # TypeAdapter(Patch[Guest]) accepts MISSING, omits it from JSON schema, and forbids extra keys
+    patch_ta = TypeAdapter(pgd.Patch[Guest])
+    validated = patch_ta.validate_python({"first_name": "Ada", "phone": MISSING})
+    assert validated == p_ctor
+    schema_props = patch_ta.json_schema()["properties"]
+    assert schema_props["first_name"] == {"title": "First Name", "type": "string"}
+    with pytest.raises(ValidationError):
+        patch_ta.validate_python({"first_name": "Ada", "bogus": MISSING})
 
-    # Result decoding from dict, JSON str, JSON bytes, and native typed values
-    assert adapter.process_result_value(encoded) == sample
-    dumped = json.dumps(encoded)
-    assert adapter.process_result_value(dumped) == sample
-    assert adapter.process_result_value(dumped.encode("utf-8")) == sample
-
-    # Native Python values already decoded in dict (UUID, temporal, Decimal, Enum, tuple)
-    native_dict = {
-        **encoded,
-        "uid": uid,
-        "ts": ts,
-        "day": day,
-        "clock": clk,
-        "amount": Decimal("42.50"),
-        "mode": _Mode.FAST,
-        "uid_enum": _UidEnum.A,
-        "var_tup": ("a", "b"),
-        "pair": (3, "x"),
-        "opt_note": None,
-        "always_none": None,
+    # Fast pre-bound slot serializer covers both full-loaded (omitted_mask==0) and partial Tables
+    reg_full = Region(region_id=1, code="EU", name="Europe", parent_region_id=None)
+    assert reg_full._pg_omitted_mask == 0
+    reg_ta = TypeAdapter(Region)
+    assert reg_ta.dump_python(reg_full) == {
+        "region_id": 1,
+        "code": "EU",
+        "name": "Europe",
+        "parent_region_id": None,
     }
-    expected_no_note = replace(sample, opt_note=None)
-    assert adapter.process_result_value(native_dict) == expected_no_note
-    # Default omission on decode (opt_note, always_none, opt_tags omitted)
-    minimal_dict = {k: v for k, v in encoded.items() if k not in ("opt_note", "opt_tags")}
-    assert adapter.process_result_value(minimal_dict) == expected_no_note
-    # Numeric Decimal decode (int/float)
-    assert adapter.process_result_value({**encoded, "amount": 10}) == replace(
-        sample, amount=Decimal(10)
+
+    reg_partial = Region(code="AF", name="Africa")
+    assert reg_partial._pg_omitted_mask != 0
+    assert reg_ta.dump_python(reg_partial) == {
+        "region_id": None,
+        "code": "AF",
+        "name": "Africa",
+        "parent_region_id": None,
+    }
+
+    # Transformed serializer covers full-loaded (omitted_mask==0) and partial secret/Range tables
+    bt_full = BankTransfer(
+        payment_id=1,
+        booking_id=2,
+        amount=Decimal("10.00"),
+        paid_at=datetime(2026, 5, 1, tzinfo=UTC),
+        iban="DE89",
     )
-    # Encodes None for opt_note & always_none
-    none_sample = replace(sample, opt_note=None)
-    assert adapter.process_bind_param(none_sample)["opt_note"] is None
+    assert bt_full._pg_omitted_mask == 0
+    bt_ta = TypeAdapter(BankTransfer)
+    assert bt_ta.dump_python(bt_full)["iban"] == "<redacted>"
+    bt_partial = BankTransfer(booking_id=2, amount=Decimal("10.00"), iban=None)
+    assert bt_ta.dump_python(bt_partial)["iban"] is None
 
-    # Strict validation: rejects raw dict on bind/validate and non-dict on decode
-    with pytest.raises(TypeError, match="Expected _FullPayload"):
-        adapter.validate_value(encoded)
-    with pytest.raises(TypeError, match="Expected _FullPayload"):
-        adapter.process_bind_param(encoded)
-    with pytest.raises(TypeError, match="Expected JSON object"):
-        adapter.process_result_value([1, 2, 3])
-
-    # Unknown keys and missing required fields on decode
-    with pytest.raises(ValueError, match="Unknown field"):
-        adapter.process_result_value({**encoded, "extra_key": 1})
-    with pytest.raises(ValueError, match="Missing required field"):
-        adapter.process_result_value({k: v for k, v in encoded.items() if k != "flag"})
-
-    # Scalar & container encode errors (bool-as-int, non-finite float/Decimal, date vs datetime)
-    bad_encode_cases: list[tuple[str, Any, type[Exception]]] = [
-        ("flag", 1, TypeError),
-        ("n", True, TypeError),
-        ("ratio", True, TypeError),
-        ("ratio", float("inf"), ValueError),
-        ("tag", 123, TypeError),
-        ("uid", "not-uuid-obj", TypeError),
-        ("ts", day, TypeError),
-        ("day", ts, TypeError),
-        ("clock", "12:00", TypeError),
-        ("amount", 1.5, TypeError),
-        ("amount", Decimal("NaN"), ValueError),
-        ("mode", 1, TypeError),
-        ("items", (1, 2), TypeError),
-        ("var_tup", ["a"], TypeError),
-        ("pair", (1,), ValueError),
-        ("mapping", [1], TypeError),
-        ("mapping", {1: 2}, TypeError),
-        ("child", {"label": "x"}, TypeError),
-        ("tag", None, TypeError),
-    ]
-    for field_name, bad_val, err_cls in bad_encode_cases:
-        bad_inst = replace(sample, **{field_name: bad_val})
-        with pytest.raises(err_cls):
-            adapter.process_bind_param(bad_inst)
-
-    # Scalar & container decode errors
-    bad_decode_cases: list[tuple[str, Any, type[Exception]]] = [
-        ("flag", "yes", TypeError),
-        ("n", False, TypeError),
-        ("ratio", False, TypeError),
-        ("uid", 123, TypeError),
-        ("ts", 123, TypeError),
-        ("day", ts, TypeError),
-        ("clock", 123, TypeError),
-        ("amount", True, TypeError),
-        ("amount", "not-a-dec", ValueError),
-        ("amount", "NaN", ValueError),
-        ("mode", 999, ValueError),
-        ("mode", True, TypeError),
-        ("mode", False, TypeError),
-        ("uid_enum", "not-a-uuid", ValueError),
-        ("items", "not-list", TypeError),
-        ("var_tup", "not-seq", TypeError),
-        ("pair", [1], ValueError),
-        ("mapping", [1], TypeError),
-        ("mapping", {1: 2}, TypeError),
-        ("tag", None, TypeError),
-    ]
-    for field_name, bad_val, err_cls in bad_decode_cases:
-        with pytest.raises(err_cls):
-            adapter.process_result_value({**encoded, field_name: bad_val})
-
-    # Unsupported field type annotations (bare list, non-str dict key, set, bytes, union, TypeVar)
-    _T = TypeVar("_T")
-
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _BadList:
-        x: List  # noqa: UP006
-
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _BadDict:
-        x: dict[int, str]
-
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _BadContainer:
-        x: set[int]
-
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _BadType:
-        x: bytes
-
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _BadUnion:
-        x: int | str
-
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _BadTypeVar:
-        x: Any = None
-
-    _BadTypeVar.__annotations__["x"] = _T
-
-    bad_dc_cases: tuple[tuple[type[object], object, object], ...] = (
-        (_BadList, _BadList(x=[]), []),
-        (_BadDict, _BadDict(x={1: "a"}), {1: "a"}),
-        (_BadContainer, _BadContainer(x={1}), [1]),
-        (_BadType, _BadType(x=b"x"), "x"),
-        (_BadUnion, _BadUnion(x=1), 1),
-        (_BadTypeVar, _BadTypeVar(x=1), 1),
+    bk = Booking(
+        booking_id=1,
+        dormitory_id=1,
+        primary_guest_id=1,
+        stay=pgd.Range(date(2026, 6, 1), date(2026, 6, 3)),
+        reference_code="BK-1",
     )
-    for dc_cls, inst_obj, dec_val in bad_dc_cases:
-        bad_ad: Any = resolve_jsonb_type(
-            pgd.Col[dc_cls], col_origin=pgd.Col, _pydantic_loader=lambda: None
-        ).type_decorator
-        with pytest.raises(TypeError):
-            bad_ad.process_bind_param(inst_obj)
-        with pytest.raises(TypeError):
-            bad_ad.process_result_value({"x": dec_val})
-
-    # Verify Table construction invokes _validate_col_value on _DataclassJsonbAdapter
-    dc_audit_ad = resolve_jsonb_type(
-        pgd.Col[AuditTag], col_origin=pgd.Col, _pydantic_loader=lambda: None
-    ).type_decorator
-    monkeypatch.setattr(MemberProfile.audit, "type_decorator", dc_audit_ad)
-    ok_row = MemberProfile(
-        prefs=ProfilePrefs(), payload=ClickPayload(target="x"), audit=AuditTag(source="dc")
-    )
-    assert ok_row.audit == AuditTag(source="dc")
-    with pytest.raises(TypeError, match="Expected AuditTag"):
-        MemberProfile(
-            prefs=ProfilePrefs(),
-            payload=ClickPayload(target="x"),
-            audit={"source": "raw"},  # ty: ignore[invalid-argument-type]
-        )
-
-    # Verify default _load_pydantic() fallback when pydantic module is absent
-    monkeypatch.setitem(sys.modules, "pydantic", None)
-    dc_col_res = resolve_jsonb_type(pgd.Col[AuditTag], col_origin=pgd.Col)
-    dc_dec: Any = dc_col_res.type_decorator
-    assert type(dc_dec).__name__ == "_DataclassJsonbAdapter"
-    with pytest.raises(TypeError, match="Expected AuditTag"):
-        dc_dec.validate_value({"source": "raw"})
+    assert TypeAdapter(Booking).dump_python(bk)["stay"]["lower"] == date(2026, 6, 1)
+    assert "amenities" in TypeAdapter(Room).json_schema()["properties"]
+    assert Species.SAVANNA.value == 1

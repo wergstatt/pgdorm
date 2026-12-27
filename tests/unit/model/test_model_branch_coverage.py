@@ -1,9 +1,7 @@
 """Targeted branch-coverage unit tests for `pgdorm.model`."""
 
 import importlib
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal
 from enum import Enum
 from uuid import UUID
 
@@ -417,7 +415,6 @@ def test_geom_pg_values_markers_defaults_idents_and_types_edge_cases() -> None:
 
 def test_fields_rules_and_schema_edge_cases() -> None:
     col_m = _mod("_fields._col")
-    jdc_m = _mod("_fields._jsonb_dc")
     jb_m = _mod("_fields._jsonb")
     spec_m = _mod("_fields._specifiers")
     ext_m = _mod("_rules._ext")
@@ -460,43 +457,13 @@ def test_fields_rules_and_schema_edge_cases() -> None:
     assert Guest.email._bind_value("a@b") == "a@b"
     assert Guest.email.to("x").value == "x"
 
-    # _fields/_jsonb_dc & _fields/_jsonb edge paths
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _DcItem:
-        s: str
-        d: date
-        dec: Decimal
-        n: None
-
-    ad = jdc_m._DataclassJsonbAdapter(_DcItem)
-    assert ad == jdc_m._DataclassJsonbAdapter(_DcItem)
-    assert hash(ad) == hash(jdc_m._DataclassJsonbAdapter(_DcItem))
-    inst = _DcItem(s="a", d=date(2026, 1, 1), dec=Decimal("1.5"), n=None)
-    assert ad.validate_value(inst) is inst
-    with pytest.raises(TypeError):
-        jdc_m._dec_str(123, "s")
-    with pytest.raises(TypeError):
-        jdc_m._dec_date(123, "d")
-    with pytest.raises(TypeError):
-        jdc_m._dec_decimal(object(), "dec")
-    with pytest.raises(TypeError):
-        jdc_m._encode_dc_value(1, type(None), "n")
-    with pytest.raises(TypeError):
-        jdc_m._encode_dc_value(1, object(), "x")
-    with pytest.raises(TypeError):
-        jdc_m._decode_dc_value(1, type(None), "n")
-    with pytest.raises(TypeError):
-        jdc_m._decode_dc_value(1, object(), "x")
-
+    # _fields/_jsonb edge paths
     class _Bm(BaseModel):
         a: int
 
-    pyd_pkg = importlib.import_module("pydantic")
-    pad = jb_m._PydanticJsonbAdapter(_Bm, pyd_pkg)
-    assert pad == jb_m._PydanticJsonbAdapter(_Bm, pyd_pkg)
-    assert hash(pad) == hash(jb_m._PydanticJsonbAdapter(_Bm, pyd_pkg))
-    assert jb_m._is_pydantic_root_model(123) is False
-    assert jb_m._is_pydantic_base_model_subclass(123) is False
+    pad = jb_m._PydanticJsonbAdapter(_Bm)
+    assert pad == jb_m._PydanticJsonbAdapter(_Bm)
+    assert hash(pad) == hash(jb_m._PydanticJsonbAdapter(_Bm))
     assert jb_m._is_valid_jsonb_arm(123) is False
     assert jb_m._strip_none_from_target(int | str | None) == (int | str)
     assert jb_m._strip_none_from_target(int) is int
