@@ -51,7 +51,6 @@ BEGIN
 END $$;
 """.strip()
 
-_BOOTSTRAP_SHA = hashlib.sha256(BOOTSTRAP_SQL.encode("utf-8")).hexdigest()[:16]
 _PG_VERSION_RE = re.compile(r"\(PostgreSQL\)\s+(\d+)")
 _READY_BYTES = b"database system is ready to accept connections"
 _FAST_PG_CONF = (
@@ -59,10 +58,12 @@ _FAST_PG_CONF = (
     "fsync = off\nsynchronous_commit = off\nfull_page_writes = off\n"
     "checkpoint_timeout = 1h\nmax_wal_size = 2GB\nshared_buffers = 128MB\n"
     "max_connections = 200\nlisten_addresses = '127.0.0.1'\nunix_socket_directories = ''\n"
+    "timezone = 'UTC'\nlog_timezone = 'UTC'\n"
     "shared_preload_libraries = 'pg_stat_statements'\n"
     "pg_stat_statements.track = 'all'\npg_stat_statements.max = 20000\n"
     "logging_collector = off\n"
 )
+_BOOTSTRAP_SHA = hashlib.sha256(f"{BOOTSTRAP_SQL}\n{_FAST_PG_CONF}".encode()).hexdigest()[:16]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

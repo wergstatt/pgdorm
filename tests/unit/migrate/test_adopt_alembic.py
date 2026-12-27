@@ -173,3 +173,77 @@ def test_parse_alembic_errors_and_cycles(tmp_path: Path) -> None:
     }
     with pytest.raises(pgdm.MigrationError, match="Cycle detected"):
         pgm_plan.resolve_alembic_lineage(cycle, ["a"])
+
+
+async def test_adopt_cli_argv_validation_and_online_render_dispatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib
+    from typing import Any, cast
+
+    from tests.test_support.dorm import Region
+
+    typer_mod = importlib.import_module("pgdorm.migrate._cli._typer_app")
+    online_mod = importlib.import_module("pgdorm.migrate._cli._online")
+    types_mod = importlib.import_module("pgdorm.migrate._cli._types")
+    adopt_mod = importlib.import_module("pgdorm.migrate._exec._adopt")
+
+    # Trailing --from-alembic at end of argv must not IndexError and expands to default sentinel
+    assert typer_mod._normalize_adopt_argv(["adopt", "--from-alembic"]) == [
+        "adopt",
+        f"--from-alembic={typer_mod._ALEMBIC_DEFAULT_SENTINEL}",
+    ]
+    assert typer_mod._normalize_adopt_argv(["adopt", "--from-alembic", "alembic/versions"]) == [
+        "adopt",
+        "--from-alembic=alembic/versions",
+    ]
+
+    # adopt_schema rejects invalid source and checks PgNamespace.nspname == vt_sch
+    seen_sqls: list[str] = []
+
+    class _FakeRwPool:
+        search_path = "core"
+
+        def transaction(self) -> object:
+            return None
+
+        async def execute(self, _stmt: object) -> int:
+            return 0
+
+        async def one_or_none(self, stmt: Any) -> None:
+            import pgdorm as pgd
+
+            seen_sqls.append(pgd.compile(stmt).sql)
+
+    fake_pool: Any = _FakeRwPool()
+    with pytest.raises(pgdm.MigrationError, match="Unsupported adoption source"):
+        await adopt_mod.adopt_schema(fake_pool, (Region,), source="flyway")
+    with pytest.raises(pgdm.MigrationError, match="does not exist"):
+        await adopt_mod.adopt_schema(fake_pool, (Region,), source="alembic", schema="core")
+    assert len(seen_sqls) == 1
+    assert "nspname = $1" in seen_sqls[0]
+    assert "relnamespace = " in seen_sqls[0]
+
+    # handle_plan_render_sync dispatches RenderCmd vs SyncCmd accurately
+    calls: list[str] = []
+
+    async def _fake_render(*_a: object, **_kw: object) -> int:
+        calls.append("render")
+        return 17
+
+    monkeypatch.setattr(online_mod, "_handle_render_online", _fake_render)
+
+    class _FakeApp:
+        async def sync(self, *_a: object, **_kw: object) -> None:
+            calls.append("sync")
+
+    common = types_mod.CommonOptions(json_output=True)
+    pol = pgdm.MigrationPolicy()
+    rc_render = await online_mod.handle_plan_render_sync(
+        types_mod.RenderCmd(), cast(Any, _FakeApp()), fake_pool, common, "core", pol
+    )
+    rc_sync = await online_mod.handle_plan_render_sync(
+        types_mod.SyncCmd(), cast(Any, _FakeApp()), fake_pool, common, "core", pol
+    )
+    assert (rc_render, rc_sync) == (17, 0)
+    assert calls == ["render", "sync"]

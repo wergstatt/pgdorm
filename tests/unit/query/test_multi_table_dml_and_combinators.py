@@ -390,3 +390,12 @@ def test_table_alias_in_update_from_and_delete_using() -> None:
     )
     assert "FROM ops.room AS r2" in pgd.compile(upd_perm).sql
     assert "room_id" in dict(extract_not_null_cols(upd_perm))["r2"]
+
+    # SetOp.limit(0) is a valid non-negative lower bound
+    u_zero = pgd.union(
+        pgd.select(GuestReview).columns(GuestReview.guest_id),
+        pgd.select(GuestReviewArchive).columns(GuestReviewArchive.guest_id),
+    ).limit(0)
+    u_zero_c = pgd.compile(u_zero)
+    assert "LIMIT $1" in u_zero_c.sql
+    assert u_zero_c.params == (0,)

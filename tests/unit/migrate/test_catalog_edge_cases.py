@@ -581,3 +581,70 @@ async def test_canon_fallback_index_and_empty_temp_branches() -> None:
     )
     assert tnames == {}
     assert ok_all is False
+
+    # pack_canon_rows policy USING vs None handling + _table_needs_canon check/policy gate
+    packed = canon_mod.pack_canon_rows(
+        [],
+        [],
+        [],
+        [],
+        [("t1", "p_using", "a > 0", None), ("t1", "p_check", None, "b > 0")],
+    )
+    assert packed.policies["t1"]["p_using"] == ("a > 0", None)
+    assert packed.policies["t1"]["p_check"] == (None, "b > 0")
+
+    plain_tbl = pgdm.TableSnapshot(
+        name="t_plain",
+        columns=(pgdm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),),
+        primary_key_columns=("id",),
+    )
+    chk_tbl = pgdm.TableSnapshot(
+        name="t_chk",
+        columns=(pgdm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),),
+        primary_key_columns=("id",),
+        checks=(pgdm.CheckSnapshot(name="ck_id", expr_sql="id > 0"),),
+    )
+    assert canon_mod._table_needs_canon(plain_tbl) is False
+    assert canon_mod._table_needs_canon(chk_tbl) is True
+
+    # _record_single_constraint parses ctype=='f' as FK and ignores unknown constraint types
+    parse_mod = importlib.import_module("pgdorm.migrate._catalog._from_pg_parse")
+    acc = parse_mod._ConstraintAccum()
+    fk_row = (
+        0,
+        "fk_parent",
+        "f",
+        [1],
+        None,
+        None,
+        True,
+        True,
+        False,
+        False,
+        False,
+        "FOREIGN KEY (parent_id) REFERENCES core.parent(id)",
+    )
+    parse_mod._record_single_constraint(acc, fk_row, {1: "parent_id"})
+    parse_mod._record_single_constraint(
+        acc,
+        (0, "trig_c", "t", [1], None, None, True, True, False, False, False, "TRIGGER"),
+        {1: "parent_id"},
+    )
+    assert len(acc.fks) == 1
+    assert acc.fks[0].name == "fk_parent"
+
+    # IndexSnapshot canonical hash omits all-None opclasses but includes real opclasses
+    ix_none_opc = pgdm.IndexSnapshot(name="ix_o", columns=("bio",), opclasses=(None,))
+    ix_empty_opc = pgdm.IndexSnapshot(name="ix_o", columns=("bio",), opclasses=())
+    ix_real_opc = pgdm.IndexSnapshot(name="ix_o", columns=("bio",), opclasses=("gin_trgm_ops",))
+    h_none = pgdm.SchemaSnapshot(
+        schema="public", tables={"t": pgdm.TableSnapshot(name="t", indexes=(ix_none_opc,))}
+    ).canonical_hash()
+    h_empty = pgdm.SchemaSnapshot(
+        schema="public", tables={"t": pgdm.TableSnapshot(name="t", indexes=(ix_empty_opc,))}
+    ).canonical_hash()
+    h_real = pgdm.SchemaSnapshot(
+        schema="public", tables={"t": pgdm.TableSnapshot(name="t", indexes=(ix_real_opc,))}
+    ).canonical_hash()
+    assert h_none == h_empty
+    assert h_real != h_empty

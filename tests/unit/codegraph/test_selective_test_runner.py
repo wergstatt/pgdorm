@@ -446,3 +446,21 @@ def test_viz_layers_diff_and_spans_helpers(tmp_path: Path) -> None:
     assert _spans._test_node_id_for_symbol(helper_sym) is None
     part = _spans.partition_impact_symbols([helper_sym], seed_files=["pyproject.toml"])
     assert "tests/unit/test_a.py" in part[1]
+
+    # build_pytest_commands combines plain docs targets with plain_targets and splits `-k` docs
+    cmds = _test_cmd.build_pytest_commands(
+        ["tests/unit/test_a.py"],
+        ["tests/integration/docs/test_plain.py", "tests/integration/docs/test_f.py -k smoke"],
+        python_exe="py",
+    )
+    assert cmds == [
+        [
+            "py",
+            "-m",
+            "pytest",
+            "-q",
+            "tests/unit/test_a.py",
+            "tests/integration/docs/test_plain.py",
+        ],
+        ["py", "-m", "pytest", "-q", "tests/integration/docs/test_f.py", "-k", "smoke"],
+    ]

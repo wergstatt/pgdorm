@@ -491,3 +491,32 @@ def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
     p_gb_unused = ext_mod.inspect_compiled_coverage(pgd.compile(q_gb_unused), {})
     assert p_gb_unused.probe_sql is not None
     assert "_cov_pre" not in p_gb_unused.probe_sql
+
+    # Semi-anti join safety checks propagate volatile predicates and clear safe joins
+    from tests.test_support.dorm import Dormitory, Room
+
+    sa_unsafe = pgd.select(Dormitory).semi_join(Room, where=Room.floor == cv)
+    assert check_probe_safety(sa_unsafe) == "volatile_function:currval"
+    sa_safe = pgd.select(Dormitory).semi_join(Room, where=Room.floor > 0)
+    assert check_probe_safety(sa_safe) is None
+
+    # RLS coverage helper filters out policies without using_expr and marks allowed_cnt==0 unhit
+    rls_mod = importlib.import_module("pgdorm.testing._rls_cov")
+    pol_no_using = SimpleNamespace(name="p_insert_only", using_expr=None, roles=("app_user",))
+    pol_with_using = SimpleNamespace(
+        name="p_select", using_expr=object(), using_sql="dormitory_id = 1", roles=("app_user",)
+    )
+    fake_tbl = SimpleNamespace(
+        __pg_meta__=SimpleNamespace(resolved_policies=(pol_no_using, pol_with_using))
+    )
+    matched_pols = rls_mod._matching_using_policies(
+        cast(Any, fake_tbl), cast(Any, SimpleNamespace(name="app_user")), None
+    )
+    assert [p.name for p in matched_pols] == ["p_select"]
+
+    q_cov_zero, missing_zero = rls_mod._build_policy_coverage(
+        cast(Any, pol_with_using), "ops.room", (), allowed_cnt=0, filtered_cnt=2
+    )
+    assert q_cov_zero.hit_mask == 0b10
+    assert q_cov_zero.hit_counts == (0, 1)
+    assert missing_zero == ["ops.room.p_select: missing `allowed` row"]

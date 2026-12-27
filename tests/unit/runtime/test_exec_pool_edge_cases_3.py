@@ -627,3 +627,152 @@ async def test_copy_in_text_format_fallback_custom_oid() -> None:
     )
     assert n_txt == 1
     assert seen_bin == [False]
+
+
+async def test_retry_optimistic_delete_and_pool_json_routing() -> None:
+    from contextlib import asynccontextmanager
+    from dataclasses import dataclass
+
+    from tests.test_support.dorm import FrontDeskNote
+
+    _exec_sp = importlib.import_module("pgdorm.runtime._exec._savepoint")
+    tx_k = _exec_tx.Transaction(
+        _FakeEngine(),
+        _FakeConn(),
+        options=TxOptions(),
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+
+    @asynccontextmanager
+    async def _noop_tx() -> Any:
+        yield tx_k
+
+    attempts = 0
+
+    async def _flaky(_tx: object) -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise _prim.SerializationFailureError("retry me")
+        return "ok"
+
+    pol2 = pg.RetryPolicy(max_attempts=2, base_delay=0.0, max_delay=0.0)
+    assert await _exec_sp.run_retry_transaction(_noop_tx, _flaky, retry=pol2) == "ok"
+    assert attempts == 2
+
+    fail_calls = 0
+
+    async def _always_fail(_tx: object) -> str:
+        nonlocal fail_calls
+        fail_calls += 1
+        raise _prim.SerializationFailureError("always")
+
+    with pytest.raises(_prim.SerializationFailureError):
+        await _exec_sp.run_retry_transaction(_noop_tx, _always_fail, retry=pol2)
+    assert fail_calls == 2
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _NoteIdDto:
+        front_desk_note_id: int
+
+    note = FrontDeskNote(front_desk_note_id=1, dormitory_id=1, message="hi")
+    object.__setattr__(note, "_pg_xmin", 9)
+    tx_zero = _exec_tx.Transaction(
+        _FakeEngine(),
+        _FakeConn(lambda stmts: [_empty_res(rows_affected=0) for _ in stmts]),
+        options=TxOptions(),
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+    with pytest.raises(pg.OptimisticLockError):
+        await tx_zero.delete(note)
+    with pytest.raises(pg.OptimisticLockError):
+        await tx_zero.delete(note, into=_NoteIdDto)
+
+    tx_hit = _exec_tx.Transaction(
+        _FakeEngine(),
+        _FakeConn(
+            lambda stmts: [
+                _res((_col("front_desk_note_id", 20, 1),), [(1,)], rows_affected=1) for _ in stmts
+            ]
+        ),
+        options=TxOptions(),
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+    assert await tx_hit.delete(note) is True
+    assert await tx_hit.delete(note, into=_NoteIdDto) == _NoteIdDto(front_desk_note_id=1)
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _CodeDto:
+        code: str
+
+    captured_cjson: list[bool] = []
+    eng_cj = _FakeEngine(
+        lambda: _FakeConn(
+            lambda stmts: [
+                captured_cjson.append(getattr(s, "client_json", False))
+                or (
+                    _res((_col("code", 25, 0),), [("EU",)], rows_affected=1)
+                    if "UPDATE" in getattr(s, "sql", "")
+                    else _empty_res()
+                )
+                for s in stmts
+            ]
+        )
+    )
+    upd_raw = (
+        pg.update(Region).set(name="Europe").where(Region.region_id == 1).returning(Region.code)
+    )
+    out_raw = await _exec_we.run_atomic_single_dml(
+        eng_cj,
+        upd_raw,
+        _exec_we.compile_for_write(upd_raw, None),
+        allow_none=False,
+        result_kind=JsonMode.CLIENT,
+    )
+    assert out_raw == b'{"code":"EU"}'
+    assert any(captured_cjson)
+
+    captured_cjson.clear()
+    upd_dto = upd_raw.into(_CodeDto)
+    out_dto = await _exec_we.run_atomic_single_dml(
+        eng_cj,
+        upd_dto,
+        _exec_we.compile_for_write(upd_dto, None),
+        allow_none=False,
+        result_kind=JsonMode.CLIENT,
+    )
+    assert out_dto == b'{"code":"EU"}'
+    assert not any(captured_cjson)
+    _hyd = importlib.import_module("pgdorm.runtime._primitives._hydrate")
+    assert _hyd._get_dto_json_serializer(_CodeDto, single=False)([_CodeDto(code="EU")]) == (
+        b'[{"code":"EU"}]'
+    )
+
+    pool_sqls: list[list[str]] = []
+    eng_p = _FakeEngine(
+        lambda: _FakeConn(
+            lambda stmts: (
+                pool_sqls.append([getattr(s, "sql", "") for s in stmts])
+                or [
+                    _res((_col("json", 114, 0),), [(b'{"code":"EU"}',)], rows_affected=1)
+                    if "SELECT" in getattr(s, "sql", "") or "UPDATE" in getattr(s, "sql", "")
+                    else _empty_res()
+                    for s in stmts
+                ]
+            )
+        )
+    )
+    p = pg.Pool._from_engine(eng_p, search_path=None, pool_mode=PoolMode.DIRECT)
+    assert await p.json(pg.select(Region).columns(Region.code)) == b'{"code":"EU"}'
+    pool_sqls.clear()
+    assert await p.json_one(pg.select(Region).columns(Region.code)) == b'{"code":"EU"}'
+    assert not any("BEGIN" in s for batch in pool_sqls for s in batch)
+    upd_multi = (
+        pg.update(Region).set(name="Europe").where(Region.name == "Old").returning(Region.code)
+    )
+    pool_sqls.clear()
+    assert await p.json_one(upd_multi) == b'{"code":"EU"}'
+    assert any("BEGIN" in s for batch in pool_sqls for s in batch)

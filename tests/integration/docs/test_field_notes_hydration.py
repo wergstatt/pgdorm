@@ -1,5 +1,6 @@
 """Live PostgreSQL 18 verification for Field Note 3 (Nested .into(), split_load & pool.json)."""
 
+import json
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -222,4 +223,5 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
             .order_by(Booking.reference_code.asc())
         )
     assert tr_json.rtts == 1
-    assert raw_json == b'[{"reference_code":"NH-01"},{"reference_code":"NH-02"}]'
+    assert isinstance(raw_json, bytes)
+    assert json.loads(raw_json) == [{"reference_code": "NH-01"}, {"reference_code": "NH-02"}]

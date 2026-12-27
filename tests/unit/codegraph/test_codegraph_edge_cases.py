@@ -380,3 +380,195 @@ def test_viz_diff_and_telemetry_parse_edge_cases(
     _write_exec_shim(ok_tred_only / "dot", bad_shebang)
     with pytest.raises(ValueError, match="Graphviz 'dot' is not available on PATH:"):
         _viz.render_svg_from_dot("digraph G {}")
+
+
+async def test_codegraph_dml_audit_freshness_impact_trace_and_drop_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    import pgdorm as pgd
+
+    extract_python_file = importlib.import_module(
+        "pgdorm.codegraph._extract._py_extract"
+    ).extract_python_file
+
+    audit_mod = importlib.import_module("pgdorm.codegraph._query._audit")
+    fresh_mod = importlib.import_module("pgdorm.codegraph._query._freshness")
+    impact_mod = importlib.import_module("pgdorm.codegraph._query._impact")
+    trace_mod = importlib.import_module("pgdorm.codegraph._query._trace")
+    sync_mod = importlib.import_module("pgdorm.codegraph._sync._sync")
+
+    # 1. _py_dml._handle_exec_update resolves target table from `by=` kwarg only
+    src = (
+        "import pgdorm as pgd\n"
+        "class Guest(pgd.Table, schema='desk'):\n"
+        "    guest_id: pgd.Col[int] = pgd.pk()\n"
+        "    email: pgd.Col[str]\n"
+        "async def f(pool, g):\n"
+        "    await pool.update(g, by=Guest.email)\n"
+    )
+    py_dml_mod = importlib.import_module("pgdorm.codegraph._extract._py_dml")
+    ext = extract_python_file("app/u.py", src)
+    writes = {e.target_key for e in ext.edges if e.kind_id == int(py_dml_mod.EdgeKind.WRITES_TABLE)}
+    assert "py:app.u.Guest" in writes
+
+    # 2. _audit._build_col_to_table_map requires e.source_key in nodes
+    tbl_sym = cg.SymbolMatch(
+        symbol_key="pg:core.region",
+        name="region",
+        qualified_name="core.region",
+        kind="PG_TABLE",
+        language="PG",
+        file_path="schema.py",
+        start_line=1,
+        end_line=5,
+        signature="",
+        is_exported=True,
+    )
+    e_ok = audit_mod.EdgeView(
+        file_path="schema.py",
+        source_key="pg:core.region",
+        target_key="pg:core.region.code",
+        edge_kind="CONTAINS",
+        line=2,
+        confidence=100,
+        detail="",
+    )
+    e_dangling = audit_mod.EdgeView(
+        file_path="schema.py",
+        source_key="pg:missing.tbl",
+        target_key="pg:missing.tbl.x",
+        edge_kind="CONTAINS",
+        line=3,
+        confidence=100,
+        detail="",
+    )
+    assert audit_mod._build_col_to_table_map({"pg:core.region": tbl_sym}, [e_ok, e_dangling]) == {
+        "pg:core.region.code": "core.region"
+    }
+
+    # 3. _freshness.resolve_repo_root & ensure_fresh_sync full vs incremental seed branches
+    class _FakeFreshPool:
+        def __init__(self, row: tuple[str] | None, deleted: int = 0) -> None:
+            self._row = row
+            self._deleted = deleted
+
+        async def one_or_none(self, _q: object) -> tuple[str] | None:
+            return self._row
+
+        async def execute(self, _q: object) -> int:
+            return self._deleted
+
+    assert await fresh_mod.resolve_repo_root(cast(Any, _FakeFreshPool(None)), repo_key="r") is None
+    res_root = await fresh_mod.resolve_repo_root(
+        cast(Any, _FakeFreshPool((str(tmp_path),))), repo_key="r"
+    )
+    assert res_root is not None
+    assert res_root.name == tmp_path.name
+
+    (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
+    scope = cg.WorkspaceScope(repo_key="r", workspace="main")
+    sync_calls: list[str] = []
+
+    async def _fake_sync(*_a: object, **_kw: object) -> object:
+        sync_calls.append("full")
+        return SimpleNamespace(files_upserted=1, files_deleted=0, files_tombstoned=0)
+
+    async def _fake_apply_inc(*_a: object, **_kw: object) -> object:
+        sync_calls.append("inc")
+        return SimpleNamespace(files_upserted=0, files_deleted=0, files_tombstoned=0)
+
+    seed_val: object = None
+
+    async def _fake_seed(*_a: object, **_kw: object) -> object:
+        return seed_val
+
+    monkeypatch.setattr(fresh_mod, "load_effective_seed", _fake_seed)
+    monkeypatch.setattr(fresh_mod, "sync_workspace", _fake_sync)
+    monkeypatch.setattr(fresh_mod, "sync_delta_extraction", _fake_apply_inc)
+    r_full = await fresh_mod.ensure_fresh_sync(
+        cast(Any, _FakeFreshPool(None)), tmp_path, scope=scope
+    )
+    assert r_full.synced is True
+    seed_val = ({}, {})
+    await fresh_mod.ensure_fresh_sync(cast(Any, _FakeFreshPool(None)), tmp_path, scope=scope)
+    assert sync_calls == ["full", "inc"]
+
+    # 4. _impact._build_recursive_walk_query uses strict `<` for hub in-degree threshold
+    overlay_mod = importlib.import_module("pgdorm.codegraph._query._overlay")
+    ws_obj = overlay_mod.ResolvedWorkspace(
+        repo_id=1,
+        repo_key="r",
+        root_path=".",
+        workspace="main",
+        ws_id=1,
+        base_ws_id=1,
+        is_base=True,
+        fallback_to_base=False,
+        overlay_paths=frozenset(),
+        tombstones=frozenset(),
+    )
+    imp_sql = pgd.compile(
+        impact_mod._build_recursive_walk_query(ws_obj, ("py:a",), max_depth=2)
+    ).sql
+    assert "deg < " in imp_sql
+    assert "deg <= " not in imp_sql
+    assert "depth < " in imp_sql
+    assert "depth <= " not in imp_sql
+
+    # 5. _trace._build_trace_adjacency filters _SKIP_TRACE_EDGES and respects direction
+    node_a = cg.SymbolMatch(
+        symbol_key="py:a",
+        name="a",
+        qualified_name="a",
+        kind="FUNCTION",
+        language="PYTHON",
+        file_path="python/a.py",
+        start_line=1,
+        end_line=2,
+        signature="()",
+        is_exported=True,
+    )
+    node_b = cg.SymbolMatch(
+        symbol_key="py:b",
+        name="b",
+        qualified_name="b",
+        kind="FUNCTION",
+        language="PYTHON",
+        file_path="python/b.py",
+        start_line=1,
+        end_line=2,
+        signature="()",
+        is_exported=True,
+    )
+    raw_edges = [
+        ("python/a.py", "py:a", "py:b", "CALLS", 1, 100, ""),
+        ("python/a.py", "py:a", "py:b", "CONTAINS", 1, 100, ""),
+    ]
+    fwd_only, _ = trace_mod._build_trace_adj(
+        raw_edges, {"py:a": node_a, "py:b": node_b}, direction="forward", include_tests=False
+    )
+    assert "py:a" in fwd_only
+    assert "py:b" not in fwd_only
+    assert [e[1] for e in fwd_only["py:a"]] == ["CALLS"]
+    rev_only, _ = trace_mod._build_trace_adj(
+        raw_edges, {"py:a": node_a, "py:b": node_b}, direction="reverse", include_tests=False
+    )
+    assert "py:b" in rev_only
+    assert "py:a" not in rev_only
+
+    # 6. _sync.drop_workspace returns False on 0 deleted and True on 1 deleted
+    assert (
+        await sync_mod.drop_workspace(
+            cast(Any, _FakeFreshPool(None, deleted=0)), repo_key="r", workspace="w"
+        )
+        is False
+    )
+    assert (
+        await sync_mod.drop_workspace(
+            cast(Any, _FakeFreshPool(None, deleted=1)), repo_key="r", workspace="w"
+        )
+        is True
+    )

@@ -214,6 +214,9 @@ def test_native_pg_cluster_lifecycle_cache_and_errors(
     fresh_cache = tmp_path / "fresh_cache"
     fresh_tpl = _native._ensure_template_cluster(bins, cache_root=fresh_cache)
     assert fresh_tpl.is_dir()
+    assert _native._marker_is_current(fresh_tpl, bins) is True
+    assert "timezone = 'UTC'" in _native._FAST_PG_CONF
+    assert "log_timezone = 'UTC'" in _native._FAST_PG_CONF
 
     # Corrupt marker causes stale template_dir replacement
     tpl_dir = cache_root / "pgcluster-19"
@@ -561,3 +564,19 @@ def test_warm_docker_and_provider_priority(tmp_path: Path, monkeypatch: pytest.M
         )
         with pytest.raises(RuntimeError, match="Failed to create pgdorm_template"):
             _prov._bootstrap_ephemeral_pg(lazy_fail_tpl, "SELECT 1;")
+
+        # Custom command or custom-image major mismatch bypasses native PG startup
+        def _fail_native(*_a: object, **_kw: object) -> object:
+            raise AssertionError("_try_start_native_pg must not be called")
+
+        mp.setattr(_prov, "_try_start_native_pg", _fail_native)
+        stop_cmd, info_cmd = _prov.start_local_postgres(
+            19, backend="auto", command="-c work_mem=16MB", bootstrap_sql=None
+        )
+        assert info_cmd.port == 55441
+        stop_cmd()
+        stop_img, info_img = _prov.start_local_postgres(
+            19, backend="auto", image="pgvector/pgvector:pg18", bootstrap_sql=None
+        )
+        assert info_img.port == 55441
+        stop_img()

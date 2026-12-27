@@ -14,7 +14,16 @@ from pgdorm.model import (
     jsonb,
     resolve_jsonb_type,
 )
-from tests.test_support.dorm import BankTransfer, Booking, Guest, Region, Room, Species
+from tests.test_support.dorm import (
+    BankTransfer,
+    Booking,
+    Charge,
+    DoorEvent,
+    Guest,
+    Region,
+    Room,
+    Species,
+)
 from tests.test_support.model_fixtures import (
     AliasedJsonbDoc,
     AuditTag,
@@ -232,3 +241,10 @@ def test_patch_create_pydantic_missing_and_fast_table_serializer() -> None:
     assert TypeAdapter(Booking).dump_python(bk)["stay"]["lower"] == date(2026, 6, 1)
     assert "amenities" in TypeAdapter(Room).json_schema()["properties"]
     assert Species.SAVANNA.value == 1
+
+    # Floor-division and arithmetic type inference preserve numeric(p,s) vs float8 distinction
+    assert (Charge.unit_price // 2)._pg_type == "numeric"
+    assert (Decimal(10) // DoorEvent.door_event_id)._pg_type == "numeric"
+    assert (Charge.unit_price + 1)._pg_type == "numeric"
+    assert (2 % Charge.unit_price)._pg_type == "numeric"
+    assert (DoorEvent.weight_kg // 2)._pg_type == "float8"

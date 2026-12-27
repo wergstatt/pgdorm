@@ -331,3 +331,23 @@ def test_fail_closed_ack_merge_stale_acks_and_json_compat() -> None:
     loaded_legacy = SqlCoverageReport.from_payload(legacy_payload)
     assert loaded_legacy.queries[0].unprobeable_ack_reason is None
     assert len(loaded_legacy.unacknowledged_unprobeable_queries) == 1
+
+    # Session recorder install/uninstall idempotency and _STATE.active accounting
+    rec_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
+    st = rec_mod._STATE
+    prev_session = st.session
+    base_active = st.active
+    sess_rec = SqlCoverageRecorder()
+    try:
+        sess_rec.install_session()
+        assert st.session is sess_rec
+        after_first = st.active
+        assert after_first == base_active + (0 if prev_session is not None else 1)
+        sess_rec.install_session()
+        assert st.active == after_first
+    finally:
+        sess_rec.uninstall_session()
+        if prev_session is not None:
+            prev_session.install_session()
+    assert st.session is prev_session
+    assert st.active == base_active

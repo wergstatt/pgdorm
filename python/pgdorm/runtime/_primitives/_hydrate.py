@@ -143,9 +143,17 @@ def _extract_dto_model_cls(target: object) -> type[object] | None:
 
 @lru_cache(maxsize=512)
 def _get_dto_json_serializer(model_cls: type[object], *, single: bool) -> Callable[[object], bytes]:
-    cfg = None if is_pydantic_row_model(model_cls) else ConfigDict(ser_json_timedelta="float")
-    schema: object = model_cls if single else types.GenericAlias(list, (model_cls,))
-    return build_type_adapter(schema, config=cfg).dump_json
+    if is_pydantic_row_model(model_cls):
+        schema: object = model_cls if single else types.GenericAlias(list, (model_cls,))
+        return build_type_adapter(schema).dump_json
+    list_ta = build_type_adapter(
+        types.GenericAlias(list, (model_cls,)),
+        config=ConfigDict(ser_json_timedelta="float"),
+    )
+    if not single:
+        return list_ta.dump_json
+    ser_list = list_ta.dump_json
+    return lambda obj: ser_list([obj])[1:-1]
 
 
 def _as_tuple_rows(rows: list[object]) -> list[tuple[object, ...]]:

@@ -612,3 +612,95 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
     assert len(res_kf1) == 1
     res_kf2 = await _exec_kf._exec_probed_fixpoint_round(tx_kf, [op_vis])
     assert len(res_kf2) == 1
+
+
+async def test_exec_and_pool_mutation_guards() -> None:
+    from schema.core import StageRegionDepthSession
+    from tests.test_support.dorm import Region
+
+    q_one = pg.select_expr(pg.lit(1))
+    c_one = _exec_we.compile_for_write(q_one, None)
+
+    # 1. _compile_wire: TRANSACTION mode injects search_path inside tx envelope; DIRECT does not
+    seen_tx_sqls: list[str] = []
+    eng_tx = _FakeEngine(
+        lambda: _FakeConn(
+            lambda stmts: (
+                seen_tx_sqls.extend(getattr(s, "sql", "") for s in stmts)
+                or [_empty_res() for _ in stmts]
+            )
+        ),
+        pool_mode=PoolMode.TRANSACTION,
+        search_path_sql="core",
+    )
+    await _exec_cw.execute_standalone_compiled(eng_tx, c_one, read_only=True)
+    assert any("set_config" in s for s in seen_tx_sqls)
+
+    seen_dir_sqls: list[str] = []
+    eng_dir = _FakeEngine(
+        lambda: _FakeConn(
+            lambda stmts: (
+                seen_dir_sqls.extend(getattr(s, "sql", "") for s in stmts)
+                or [_empty_res() for _ in stmts]
+            )
+        ),
+        pool_mode=PoolMode.DIRECT,
+        search_path_sql="core",
+    )
+    await _exec_cw.execute_standalone_compiled(eng_dir, c_one, read_only=True)
+    assert not any("set_config" in s for s in seen_dir_sqls)
+
+    # 2. _connection: inactive SQL-cov with engine!=None runs direct execute_batch
+    conn_direct = _FakeConn(lambda stmts: [_int4_res(7) for _ in stmts])
+    sess = _exec_conn.Connection(conn_direct, engine=_FakeEngine(), search_path=None)
+    assert await sess.all(q_one) == [(7,)]
+    assert len(conn_direct.batches) == 1
+
+    # 3. _keyed_fixpoint: second run_iterate_keyed in same tx skips CREATE TEMP TABLE
+    kf_sqls: list[list[str]] = []
+    kf_conn = _FakeConn(
+        lambda stmts: (
+            kf_sqls.append([getattr(s, "sql", "") for s in stmts])
+            or [
+                _int4_res(0)
+                if "count(" in getattr(s, "sql", "").lower()
+                else _empty_res(rows_affected=0)
+                for s in stmts
+            ]
+        )
+    )
+    tx_k = _exec_tx.Transaction(
+        _FakeEngine(),
+        kf_conn,
+        options=_prim.TxOptions(),
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+    await _exec_kf.run_iterate_keyed(
+        tx_k,
+        StageRegionDepthSession,
+        seed=None,
+        step=lambda t: pg.delete(t).where(t.region_id == 0),
+        max_rounds=1,
+    )
+    await _exec_kf.run_iterate_keyed(
+        tx_k,
+        StageRegionDepthSession,
+        seed=None,
+        step=lambda t: pg.delete(t).where(t.region_id == 0),
+        max_rounds=1,
+    )
+    assert any("CREATE TEMP TABLE" in s for s in kf_sqls[0])
+    assert not any("CREATE TEMP TABLE" in s for s in kf_sqls[1])
+
+    # 4. _pipeline.lock: requires tx pipeline, succeeds when _tx is present
+    pool_pipe = _exec_pipe.Pipeline(
+        _FakeEngine(), search_path=None, pool_mode=PoolMode.DIRECT, tx=None
+    )
+    with pytest.raises(RuntimeError, match="requires a transaction pipeline"):
+        pool_pipe.lock(Region)
+    tx_pipe = _exec_pipe.Pipeline(
+        _FakeEngine(), search_path=None, pool_mode=PoolMode.DIRECT, tx=tx_k
+    )
+    tx_pipe.lock(Region, nowait=True)
+    assert any("LOCK TABLE" in item.compiled.sql for item in tx_pipe._entries)

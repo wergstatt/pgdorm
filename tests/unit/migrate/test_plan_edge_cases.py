@@ -424,3 +424,215 @@ def test_versioning_clock_rollover_serialization_and_non_python_file(tmp_path: P
     txt_file = tmp_path / "readme.txt"
     txt_file.write_text("not python", encoding="utf-8")
     assert ver_mod._load_migrations_from_file(txt_file) == []
+
+
+async def test_exec_batch_non_tx_runner_tx_batch_upgrade_and_verify_guards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    batch_mod = importlib.import_module("pgdorm.migrate._exec._batch")
+    non_tx_mod = importlib.import_module("pgdorm.migrate._exec._non_tx")
+    runner_mod = importlib.import_module("pgdorm.migrate._exec._runner")
+    tx_batch_mod = importlib.import_module("pgdorm.migrate._exec._tx_batch")
+    upgrade_mod = importlib.import_module("pgdorm.migrate._exec._upgrade")
+    verify_mod = importlib.import_module("pgdorm.migrate._exec._verify")
+
+    # 1. _batch.group_steps_for_execution: merges non-barriers, splits structural barriers
+    ddl_act = batch_mod.DdlAction(ddl=cast(Any, SimpleNamespace(sql="SELECT 1")))
+    s_norm1 = batch_mod.MigrationStep(
+        op_kind="add_column", description="a", action=ddl_act, transactional=True
+    )
+    s_norm2 = batch_mod.MigrationStep(
+        op_kind="add_column", description="b", action=ddl_act, transactional=True
+    )
+    s_bar = batch_mod.MigrationStep(
+        op_kind="drop_table", description="c", action=ddl_act, transactional=True
+    )
+    assert len(batch_mod._group_steps([s_norm1, s_norm2])) == 1
+    assert len(batch_mod._group_steps([s_norm1, s_bar])) == 2
+
+    # 2. _non_tx._is_non_tx_timeout_error & _run_non_tx_attempts lease-loss guard
+    class _SqlStateError(Exception):
+        def __init__(self, sqlstate: str, msg: str) -> None:
+            super().__init__(msg)
+            self.sqlstate = sqlstate
+
+    assert non_tx_mod._is_non_tx_timeout_error(
+        _SqlStateError("57014", "canceling statement timeout")
+    )
+    assert not non_tx_mod._is_non_tx_timeout_error(_SqlStateError("57014", "user cancel"))
+
+    async def _boom_step(*_a: object, **_kw: object) -> None:
+        raise _SqlStateError("55P03", "lock timeout")
+
+    monkeypatch.setattr(non_tx_mod, "execute_step", _boom_step)
+    lp = pgdm.LockPolicy(lock_retries=1, lock_retry_delay=0.0)
+    lease_ok = False
+
+    async def _lease_fn(*_a: object, **_kw: object) -> bool:
+        return lease_ok
+
+    monkeypatch.setattr(non_tx_mod, "is_lease_running", _lease_fn)
+    with pytest.raises(non_tx_mod._LeaseLostError):
+        await non_tx_mod._run_non_tx_attempts(
+            cast(Any, object()), cast(Any, object()), 1, s_norm1, lock_policy=lp, known_indexes=None
+        )
+    lease_ok = True
+    with pytest.raises(pgdm.MigrationLockError):
+        await non_tx_mod._run_non_tx_attempts(
+            cast(Any, object()), cast(Any, object()), 1, s_norm1, lock_policy=lp, known_indexes=None
+        )
+
+    # 3. _runner._check_sync_drift: allow_drift bypass + before_snapshot_hash drift detection
+    latest_rec = SimpleNamespace(version="v1", after_snapshot_hash="hash_a")
+
+    async def _fake_latest(*_a: object, **_kw: object) -> tuple[object, None]:
+        return latest_rec, None
+
+    drift_calls: list[str] = []
+
+    async def _fake_check_drift(*_a: object, **_kw: object) -> object:
+        drift_calls.append("called")
+        return SimpleNamespace(drift_summary="drifted")
+
+    monkeypatch.setattr(runner_mod, "latest_applied_and_failed", _fake_latest)
+    monkeypatch.setattr(runner_mod, "check_drift", _fake_check_drift)
+    plan_mismatch = SimpleNamespace(schema="core", before_snapshot_hash="hash_b", ops=())
+    plan_none = SimpleNamespace(schema="core", before_snapshot_hash=None, ops=())
+    assert (
+        await runner_mod._check_sync_drift(
+            cast(Any, object()),
+            (),
+            cast(Any, plan_mismatch),
+            pgdm.MigrationPolicy(allow_drift=True),
+        )
+        == "v1"
+    )
+    assert drift_calls == []
+    assert (
+        await runner_mod._check_sync_drift(
+            cast(Any, object()), (), cast(Any, plan_none), pgdm.MigrationPolicy(allow_drift=False)
+        )
+        == "v1"
+    )
+    assert drift_calls == []
+    with pytest.raises(pgdm.DriftError):
+        await runner_mod._check_sync_drift(
+            cast(Any, object()),
+            (),
+            cast(Any, plan_mismatch),
+            pgdm.MigrationPolicy(allow_drift=False),
+        )
+    assert drift_calls == ["called"]
+
+    # 4. _tx_batch._exec_pipelined_attempt commit flag & _record_and_raise_failure lock error
+    pipe_commits: list[bool] = []
+
+    class _FakePipe:
+        def add(self, _stmt: object) -> None:
+            pass
+
+        def _enqueue(self, *_a: object, **_kw: object) -> None:
+            pass
+
+    class _FakeTx:
+        @asynccontextmanager
+        async def pipeline(self, *, commit: bool = False) -> Any:
+            pipe_commits.append(commit)
+            yield _FakePipe()
+
+    class _FakePool:
+        @asynccontextmanager
+        async def transaction(self) -> Any:
+            yield _FakeTx()
+
+    async def _fake_verify_after(*_a: object, **_kw: object) -> str:
+        return "verified_hash"
+
+    monkeypatch.setattr(tx_batch_mod, "_verify_after_hash_in_tx", _fake_verify_after)
+    await tx_batch_mod._exec_pipelined_attempt(
+        cast(Any, _FakePool()),
+        1,
+        [(0, s_norm1)],
+        lock_policy=lp,
+        managed_schemas=("core",),
+        after_check=None,
+    )
+    await tx_batch_mod._exec_pipelined_attempt(
+        cast(Any, _FakePool()),
+        1,
+        [(0, s_norm1)],
+        lock_policy=lp,
+        managed_schemas=("core",),
+        after_check=cast(Any, SimpleNamespace()),
+    )
+    assert pipe_commits == [True, False]
+
+    async def _noop_rec(*_a: object, **_kw: object) -> None:
+        pass
+
+    monkeypatch.setattr(tx_batch_mod, "record_step_event", _noop_rec)
+    with pytest.raises(pgdm.MigrationLockError):
+        await tx_batch_mod._record_and_raise_failure(
+            cast(Any, object()), 1, (0, s_norm1), RuntimeError("lt"), is_lock_timeout=True
+        )
+    with pytest.raises(ValueError, match="plain"):
+        await tx_batch_mod._record_and_raise_failure(
+            cast(Any, object()), 1, (0, s_norm1), ValueError("plain"), is_lock_timeout=False
+        )
+
+    # 5. _upgrade._verify_before_hash skips when None and raises DriftError on mismatch
+    introspect_calls: list[str] = []
+
+    async def _fake_introspect(*_a: object, **_kw: object) -> pgdm.SchemaSnapshot:
+        introspect_calls.append("hit")
+        return pgdm.SchemaSnapshot(schema="core")
+
+    monkeypatch.setattr(upgrade_mod, "introspect_schemas", _fake_introspect)
+    await upgrade_mod._verify_before_hash(
+        cast(Any, object()),
+        cast(Any, SimpleNamespace(version="v1", before_snapshot_hash=None)),
+        prim="core",
+        managed_schs=("core",),
+        ignore_tables=frozenset(),
+        type_tbls=(),
+        tracked_roles=frozenset(),
+        exp_exts=(),
+    )
+    assert introspect_calls == []
+    with pytest.raises(pgdm.DriftError):
+        await upgrade_mod._verify_before_hash(
+            cast(Any, object()),
+            cast(Any, SimpleNamespace(version="v1", before_snapshot_hash="wrong_hash")),
+            prim="core",
+            managed_schs=("core",),
+            ignore_tables=frozenset(),
+            type_tbls=(),
+            tracked_roles=frozenset(),
+            exp_exts=(),
+        )
+    assert introspect_calls == ["hit"]
+
+    # 6. _verify._collect_table_fk_violations flags unmanaged ref_schema and allows managed
+    fk_out = pgdm.FkSnapshot(
+        name="fk_ext",
+        columns=("ext_id",),
+        ref_schema="other",
+        ref_table="ext",
+        ref_columns=("id",),
+    )
+    fk_in = pgdm.FkSnapshot(
+        name="fk_ok",
+        columns=("ok_id",),
+        ref_schema="core",
+        ref_table="region",
+        ref_columns=("id",),
+    )
+    tbl_fk = pgdm.TableSnapshot(name="t", schema="core", foreign_keys=(fk_out, fk_in))
+    viols: list[str] = []
+    verify_mod._collect_table_fk_violations(tbl_fk, {"core"}, "core", viols, set())
+    assert len(viols) == 1
+    assert "fk_ext" in viols[0]

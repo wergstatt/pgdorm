@@ -699,4 +699,24 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
             await base_copy_conn.execute_copy_in("COPY t FROM STDIN", (23,), [(1,)])
         assert base_copy_conn.poisoned is True
 
+        # _open_stream_cursor passes row_factory iff stmt.row_factory_builder is not None
+        ds = importlib.import_module("pgdorm.runtime._primitives._driver_stream")
+        cur_calls: list[dict[str, object]] = []
+
+        class _FakeStreamConn(psycopg.AsyncConnection):
+            def cursor(self, *_args: object, **kwargs: object) -> Any:
+                cur_calls.append(kwargs)
+                return kwargs
+
+        sc = _FakeStreamConn.__new__(_FakeStreamConn)
+        ds._open_stream_cursor(sc, _wt_mod.WireStmt(sql="SELECT 1"), use_bin=True)
+        ds._open_stream_cursor(
+            sc,
+            _wt_mod.WireStmt(sql="SELECT 1", row_factory_builder=lambda _cols: lambda r: r),
+            use_bin=False,
+        )
+        assert cur_calls[0] == {"binary": True}
+        assert cur_calls[1]["binary"] is False
+        assert "row_factory" in cur_calls[1]
+
     asyncio.run(_run_async())

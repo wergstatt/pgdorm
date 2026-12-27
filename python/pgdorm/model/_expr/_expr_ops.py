@@ -117,13 +117,17 @@ def _infer_temporal_arith(op: str, left_ty: str | None, right_ty: str | None) ->
     return None
 
 
+def _is_numeric_pg_type(pg_type: str | None) -> bool:
+    return pg_type is not None and (pg_type == "numeric" or pg_type.startswith("numeric("))
+
+
 def infer_arith_pg_type(op: str, left_ty: str | None, right_ty: str | None) -> str | None:
     temp = _infer_temporal_arith(op, left_ty, right_ty)
     if temp is not None:
         return temp
     if left_ty is None or right_ty is None:
         return None
-    if "numeric" in (left_ty, right_ty):
+    if _is_numeric_pg_type(left_ty) or _is_numeric_pg_type(right_ty):
         return "numeric"
     if left_ty in _FLOAT_TYPES or right_ty in _FLOAT_TYPES:
         return "float8"
@@ -142,7 +146,9 @@ def build_floordiv_node(
         num_div = BinaryOpNode(op="/", left=CastNode(expr=lhs, pg_type="numeric"), right=rhs)
         return CastNode(expr=FuncNode(name="floor", args=(num_div,)), pg_type="int8"), "int8"
     div = BinaryOpNode(op="/", left=lhs, right=rhs)
-    res_ty = "numeric" if "numeric" in (left_ty, right_ty) else "float8"
+    res_ty = (
+        "numeric" if (_is_numeric_pg_type(left_ty) or _is_numeric_pg_type(right_ty)) else "float8"
+    )
     return FuncNode(name="floor", args=(div,)), res_ty
 
 
@@ -160,7 +166,8 @@ def build_mod_node(
     adj = BinaryOpNode(op="%", left=BinaryOpNode(op="+", left=rem, right=rhs), right=rhs)
     if left_ty in _INT_TYPES and right_ty in _INT_TYPES:
         return CastNode(expr=adj, pg_type="int8"), "int8"
-    return adj, "numeric" if "numeric" in (left_ty, right_ty) else left_ty
+    is_num = _is_numeric_pg_type(left_ty) or _is_numeric_pg_type(right_ty)
+    return adj, "numeric" if is_num else left_ty
 
 
 def coerce_compare_rhs(

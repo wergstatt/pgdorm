@@ -521,3 +521,46 @@ async def test_cli_help_validation_and_missing_dsn(
     ):
         res_bad = runner.invoke(typer_mod.APP, bad_argv)
         assert res_bad.exit_code == 2, f"{bad_argv}: expected exit 2, got {res_bad.exit_code}"
+
+    # _run_connected_action dispatches run_connected vs _execute_query_action
+    class _FakePool:
+        async def close(self) -> None:
+            pass
+
+    async def _fake_connect(*_a: object, **_kw: object) -> _FakePool:
+        return _FakePool()
+
+    calls: list[str] = []
+
+    async def _fake_query(*_a: object, **_kw: object) -> int:
+        calls.append("query")
+        return 3
+
+    async def _fake_conn_cb(*_a: object, **_kw: object) -> int:
+        calls.append("connected")
+        return 5
+
+    monkeypatch.setattr(typer_mod.Pool, "connect", _fake_connect)
+    monkeypatch.setattr(typer_mod, "_execute_query_action", _fake_query)
+    from pathlib import Path
+
+    scope_opts = typer_mod.ScopeOpts(dsn="postgresql://u:p@127.0.0.1:5432/db")
+    ec = typer_mod.ExecCtx(
+        scope=cg.WorkspaceScope(repo_key="r", workspace="main"),
+        root=Path(),
+        scope_opts=scope_opts,
+        in_stream=io.StringIO(),
+        out=io.StringIO(),
+    )
+    rc1 = await typer_mod._run_connected_action(
+        typer_mod.CliAction(scope_opts=scope_opts, run_connected=_fake_conn_cb),
+        ec,
+        err=io.StringIO(),
+    )
+    rc2 = await typer_mod._run_connected_action(
+        typer_mod.CliAction(scope_opts=scope_opts, run_connected=None),
+        ec,
+        err=io.StringIO(),
+    )
+    assert (rc1, rc2) == (5, 3)
+    assert calls == ["connected", "query"]

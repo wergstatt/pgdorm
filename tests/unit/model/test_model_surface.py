@@ -523,3 +523,7 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
     assert "RETURNING" in pgd.compile(upd_ret).sql
     with pytest.raises(TypeError, match="requires a Select"):
         pgd.subquery("not-a-select")  # ty: ignore[invalid-argument-type]
+
+    # Hash partition modulus == 1 is the minimal valid lower bound
+    h1 = pgd.PartitionBounds.hash(modulus=1, remainder=0)
+    assert h1.values_sql == "WITH (MODULUS 1, REMAINDER 0)"

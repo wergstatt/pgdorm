@@ -162,6 +162,9 @@ def test_pg_codecs_normalization_validation_and_copy_fastpaths() -> None:
     assert pc.normalize_param(123, 0) == 123
     assert pc.normalize_params((), ()) is None
     assert pc.normalize_params((1, "x"), (oids.OID_INT4,)) == (1, "x")
+    assert oids.oid_for_pg_type_name("int4[]") == oids.OID_INT4_ARRAY
+    assert oids.oid_for_pg_type_name("text[][]") == oids.OID_TEXT_ARRAY
+    assert oids.oid_for_pg_type_name("unknown_custom[]") == 0
 
     # Exhaustive validation errors across scalar, compound, and array normalizers
     bad_cases: list[tuple[object, int, type[Exception]]] = [

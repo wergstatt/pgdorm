@@ -435,6 +435,33 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
         == "_p._c0"
     )
 
+    # Single-key include uses = ANY (...) rather than composite-key IN (SELECT DISTINCT ...)
+    single_inc_sql = (
+        pgd.compile(
+            pgd.select(Dormitory)
+            .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+            .into(_DormRoomsColl)
+        )
+        .wrap_server_json(single=False)
+        .sql
+    )
+    assert "= ANY (" in single_inc_sql
+    assert "SELECT DISTINCT" not in single_inc_sql
+
+    # NestedScalarSlot with col_index == len(explicit_cols) safely defaults src_col to None
+    scalar_slot_cls = _clauses.NestedScalarSlot
+    oob_plan = NestedIntoPlan(
+        model_cls=_RoomBrief,
+        is_table=False,
+        optional=False,
+        presence_indices=(0,),
+        scalars=(scalar_slot_cls(field_name="room_id", col_index=0),),
+        children=(),
+    )
+    oob_sql = _cjo.render_nested_plan_json(oob_plan, "_p", {}, (), include_secrets=False)
+    assert "'room_id'" in oob_sql
+    assert "_p._c0" in oob_sql
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _DormRoomsColl:

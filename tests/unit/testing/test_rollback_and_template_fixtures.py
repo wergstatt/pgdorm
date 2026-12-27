@@ -464,3 +464,20 @@ def test_pgdorm_pytest_shim_options_and_hooks(request: pytest.FixtureRequest) ->
     assert next(g2) is not None
     with pytest.raises(StopIteration):
         next(g2)
+
+
+async def test_rollback_testdb_exists_dispatches_select_vs_pk() -> None:
+    rb_mod = importlib.import_module("pgdorm.testing._rollback")
+    calls: list[tuple[object, ...]] = []
+
+    class _OuterTx:
+        async def _exists_impl(self, *args: object) -> bool:
+            calls.append(args)
+            return True
+
+    rb = rb_mod.RollbackTestDB.__new__(rb_mod.RollbackTestDB)
+    rb._outer_tx = cast(Any, _OuterTx())
+    q = pgd.select(Region)
+    assert await rb.exists(q) is True
+    assert await rb.exists(Region, 42) is True
+    assert calls == [(q,), (Region, 42)]
