@@ -1,4 +1,4 @@
-"""Unified algebraic `ExprNode` AST dataclasses (zero PyO3 FFI boundary)."""
+"""Unified algebraic `ExprNode` AST dataclasses for PostgreSQL expressions."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace

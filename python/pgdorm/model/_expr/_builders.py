@@ -233,6 +233,9 @@ def build_func_expr(
         n, b = to_expr_node(arg)
         nodes.append(n)
         binders.extend(b)
+    for sp in (*opts.order_by, *opts.within_group):
+        assert isinstance(sp.expr, ExprBase)
+        binders.extend(sp.expr._slot_binders)
     meta = lookup_builtin_func(valid_name)
     is_agg = opts.is_aggregate or (meta is not None and meta.kind == "aggregate")
     is_win = opts.is_window or (meta is not None and meta.kind == "window")

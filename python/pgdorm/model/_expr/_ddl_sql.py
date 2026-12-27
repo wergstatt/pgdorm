@@ -37,7 +37,7 @@ from pgdorm.model._expr._ast import (
     WindowNode,
 )
 from pgdorm.model._expr._ddl_lit import emit_lit_ddl
-from pgdorm.model._expr._idents import maybe_quote_ident
+from pgdorm.model._expr._idents import maybe_quote_ident, quote_ident
 from pgdorm.model._expr._pg_values import PgType
 
 _BIN_PREC: dict[str, int] = {
@@ -67,7 +67,7 @@ def _emit_unary(node: UnaryOpNode, *, policy: bool, parent_prec: int) -> str:
         s = f"NOT ({inner})" if not inner.startswith("(") else f"NOT {inner}"
         return f"({s})" if parent_prec > 22 else s
     inner = _emit_node(node.operand, policy=policy, parent_prec=55)
-    if isinstance(node.operand, UnaryOpNode) and node.operand.op == "-":
+    if inner.startswith("-"):
         inner = f"({inner})"
     s = f"-{inner}"
     return f"({s})" if parent_prec > 55 else s
@@ -151,7 +151,14 @@ def _emit_is_distinct(node: IsDistinctNode, *, policy: bool, parent_prec: int) -
 
 def _emit_func(node: FuncNode, *, policy: bool, parent_prec: int) -> str:
     _ = parent_prec
-    if node.is_aggregate or node.is_window:
+    if (
+        node.is_aggregate
+        or node.is_window
+        or node.distinct
+        or node.order_by
+        or node.within_group
+        or node.star
+    ):
         raise ValueError("DDL/policy expressions cannot contain window and aggregate clauses")
     if node.niladic:
         return node.name
@@ -184,9 +191,18 @@ def _emit_tuple(node: TupleNode, *, policy: bool, parent_prec: int) -> str:
     return "(" + ", ".join(_emit_node(i, policy=policy) for i in node.items) + ")"
 
 
+def _format_collation(name: str) -> str:
+    if name.startswith('"'):
+        return name
+    return ".".join(quote_ident(part) for part in name.split("."))
+
+
 def _emit_collate(node: CollateNode, *, policy: bool, parent_prec: int) -> str:
     _ = parent_prec
-    return f"{_emit_node(node.expr, policy=policy, parent_prec=60)} COLLATE {node.collation}"
+    return (
+        f"{_emit_node(node.expr, policy=policy, parent_prec=60)} "
+        f"COLLATE {_format_collation(node.collation)}"
+    )
 
 
 def _emit_at_tz(node: AtTimeZoneNode, *, policy: bool, parent_prec: int) -> str:

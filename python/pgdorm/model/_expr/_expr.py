@@ -97,8 +97,6 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def __eq__(self, other: object) -> Expr[bool]:  # ty: ignore[incompatible-method-override]
         return self._wb(_ed.cmp(self, "=", other))
 
-    _eq_raw = __eq__
-
     @overload
     def __ne__(self: _NumSelf, other: _NumAny) -> Expr[bool]: ...
     @overload
@@ -256,7 +254,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def contains(self: _EOpt[str], other: str, *, case_sensitive: bool = True) -> Expr[bool]: ...
     @overload
     def contains(self, other: object) -> Expr[bool]: ...
-    def contains(self, other: object, *, case_sensitive: bool = True) -> Expr[bool]:
+    def contains(self, other: object, *, case_sensitive: bool | None = None) -> Expr[bool]:
         return self._wb(_ed.contains(self, other, case_sensitive=case_sensitive))
 
     def contained_by(self, other: object) -> Expr[bool]:
@@ -744,7 +742,8 @@ class Expr[T](ExprBase, ValueExpr[T]):
         order_by: _eb._OBy = None,
         frame: _s.WindowFrame | None = None,
     ) -> Expr[T]:
-        return self._mk(_ed.window_for(self, partition_by, order_by, frame), self._pg_type)
+        n, b = _ed.window_for(self, partition_by, order_by, frame)
+        return self._mk(n, self._pg_type, b)
 
 
 class NamedExpr[T](Expr[T], NamedExprBase):

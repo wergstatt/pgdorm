@@ -473,7 +473,6 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
         lambda: pgd.select_expr(raw_setting),
         lambda: pgd.func("coalesce", raw_setting, 0),
         lambda: pgd.lit(raw_setting),
-        lambda: Region.region_id._eq_raw(raw_setting),
         lambda: Region.name.ts_match(raw_setting),
     ):
         with pytest.raises(TypeError, match=hint):

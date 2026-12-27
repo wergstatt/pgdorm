@@ -51,6 +51,22 @@ def test_expr_to_ddl_sql_compiles_unqualified_predicates_and_literals() -> None:
         tuple_(DoorEvent.door_event_id, DoorEvent.badge_code).to_ddl_sql()
         == "(door_event_id, badge_code)"
     )
+    # Negating a negative literal must parenthesize to avoid SQL `--` line comment syntax
+    assert (-lit(-5)).to_ddl_sql() == "-(-5)"
+    # Collate quotes unquoted collation names (preserving case) without double-quoting ICU tags
+    assert DoorEvent.badge_code.collate("C").to_ddl_sql() == 'badge_code COLLATE "C"'
+    assert (
+        DoorEvent.badge_code.collate('"en-US-x-icu"').to_ddl_sql()
+        == 'badge_code COLLATE "en-US-x-icu"'
+    )
+    assert (
+        DoorEvent.badge_code.collate("pg_catalog.C").to_ddl_sql()
+        == 'badge_code COLLATE "pg_catalog"."C"'
+    )
+    assert (
+        DoorEvent.badge_code.collate('"pg_catalog"."C"').to_ddl_sql()
+        == 'badge_code COLLATE "pg_catalog"."C"'
+    )
 
 
 @pytest.mark.unit
@@ -61,8 +77,69 @@ def test_expr_to_ddl_sql_rejects_non_ddl_constructs() -> None:
         (pgd.excluded(DoorEvent.door_event_id) >= 0).to_ddl_sql()
     with pytest.raises(ValueError, match="window and aggregate"):
         pgd.row_number().over(order_by=[DoorEvent.door_event_id.asc()]).to_ddl_sql()
+    with pytest.raises(ValueError, match="window and aggregate"):
+        func(
+            "my_custom_agg", DoorEvent.badge_code, order_by=DoorEvent.door_event_id.asc()
+        ).to_ddl_sql()
     with pytest.raises(ValueError, match="NUL bytes"):
         (DoorEvent.badge_code == "bad\x00value").to_ddl_sql()
+
+
+@pytest.mark.unit
+def test_window_func_slot_binder_propagation_and_mixed_numeric_coercion() -> None:
+    from decimal import Decimal
+
+    from tests.test_support.dorm import Charge
+
+    p_pt = pgd.param("pt", pgd.Point)
+    p_ord = pgd.param("ord_pt", pgd.Point)
+    # Window .over() propagates _slot_binders from both partition_by and order_by
+    win_expr = pgd.count().over(
+        partition_by=pgd.func("point_eq", DoorEvent.door_event_id, p_pt),
+        order_by=pgd.func("point_eq", DoorEvent.door_event_id, p_ord).asc(),
+    )
+    binder_names = {name for name, _ in win_expr._slot_binders}
+    assert binder_names == {"pt", "ord_pt"}
+    # build_func_expr propagates _slot_binders from order_by
+    fn_ord = func(
+        "string_agg",
+        DoorEvent.badge_code,
+        ",",
+        order_by=pgd.func("point_eq", DoorEvent.door_event_id, p_ord).asc(),
+    )
+    assert {name for name, _ in fn_ord._slot_binders} == {"ord_pt"}
+    # Mixed numeric coercion: numeric(p,s) + small int -> INTEGER, float8 == Decimal -> NUMERIC
+    q_num = pgd.compile(pgd.select(Charge).columns(Charge.unit_price + 1))
+    assert q_num.param_types == ("INTEGER",)
+    q_flt_dec = pgd.compile(pgd.select(DoorEvent).where(DoorEvent.weight_kg == Decimal("12.5")))
+    assert q_flt_dec.param_types == ("NUMERIC",)
+
+    # Bounded string array contains() uses @> (not LIKE), and bytes/bytearray fail fast in window
+    import importlib
+
+    ops_m = importlib.import_module("pgdorm.model._expr._expr_ops")
+    dom_m = importlib.import_module("pgdorm.model._expr._expr_domain")
+    arr_expr = pgd.model.Expr(
+        pgd.model.ColNode(table="t", name="tags", pg_type="varchar(32)[]"),
+        pg_type="varchar(32)[]",
+    )
+    contains_arr = arr_expr.contains(["foo"])
+    assert isinstance(contains_arr.node, pgd.model.BinaryOpNode)
+    assert contains_arr.node.op == "@>"
+    with pytest.raises(TypeError, match="expects a str substring"):
+        ops_m.build_contains_node(
+            arr_expr.node, ["foo"], lhs_pg_type="varchar(32)[]", case_sensitive=False
+        )
+    with pytest.raises(TypeError, match="got bytes"):
+        pgd.count().over(partition_by=b"")
+    with pytest.raises(TypeError, match="got bytes"):
+        dom_m._normalize_partition_by(b"abc")
+    with pytest.raises(TypeError, match="got bytearray"):
+        dom_m._normalize_partition_by(bytearray(b"a"))
+    with pytest.raises(TypeError, match="got bytes"):
+        pgd.count().over(order_by=b"")
+    with pytest.raises(TypeError, match="got bytearray"):
+        dom_m._normalize_order_by(bytearray(b"a"))
 
 
 @pytest.mark.unit

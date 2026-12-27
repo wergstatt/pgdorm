@@ -89,10 +89,12 @@ def test_remaining_model_branches() -> None:
 
     with pytest.raises(TypeError, match="PARTITION BY"):
         domain_m._as_node_item(_BadNodeObj())
-    assert domain_m._normalize_partition_by(42) == ()
+    with pytest.raises(TypeError, match="PARTITION BY"):
+        domain_m._normalize_partition_by(42)
     with pytest.raises(TypeError, match="ORDER BY"):
         domain_m._as_order_item(_BadNodeObj())
-    assert domain_m._normalize_order_by(42) == ()
+    with pytest.raises(TypeError, match="ORDER BY"):
+        domain_m._normalize_order_by(42)
 
     # _expr/_expr_ops, _expr_arith, _pg_markers, _setting
     assert "@>" in Booking.stay.contains(Range(date(2026, 1, 1), date(2026, 1, 2))).to_ddl_sql()
@@ -315,7 +317,13 @@ def test_remaining_model_branches() -> None:
     part_m = _mod("_rules._partitions")
     opts_m = _mod("_schema._meta_build")
     assert "concat" in fts_m.concat_template(t"hi {Guest.first_name}").to_ddl_sql()
-    assert "@>" in Guest.first_name.contains(123).to_ddl_sql()
+    with pytest.raises(TypeError, match=r"contains\(\) expects a str substring"):
+        Guest.first_name.contains(123)
+    amenities_any: Any = Room.amenities
+    with pytest.raises(TypeError, match=r"contains\(\) expects a str substring"):
+        amenities_any.contains(["wifi"], case_sensitive=False)
+    assert "LIKE" in pgd.func("lower", Guest.first_name).contains("abc").to_ddl_sql()
+    assert "@>" in pgd.func("coalesce", Room.amenities, Room.amenities).contains(["a"]).to_ddl_sql()
     assert arith_m.to_expr_node(_MiniDc(k=1), expected_pg_type=None)[0].pg_type == "jsonb"
     with pytest.raises(TypeError, match="Extension"):
         pgd.InfixOp("&&", returns=bool, extension="bad")  # ty: ignore[invalid-argument-type]

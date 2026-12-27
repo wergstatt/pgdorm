@@ -8,7 +8,6 @@ from string.templatelib import Template
 from pgdorm.model._expr._ast import (
     BinaryOpNode,
     CastNode,
-    ColNode,
     CompareNode,
     ExprNode,
     FuncNode,
@@ -186,7 +185,7 @@ def coerce_compare_rhs(
     expected = lhs_ty
     if isinstance(rhs, float) and lhs_ty in _INT_TYPES:
         expected = "float8"
-    elif isinstance(rhs, Decimal) and lhs_ty in _INT_TYPES:
+    elif isinstance(rhs, Decimal) and lhs_ty is not None and not _is_numeric_pg_type(lhs_ty):
         expected = "numeric"
     return to_expr_node(rhs, expected_pg_type=expected, col_binder=col_binder)
 
@@ -208,7 +207,9 @@ def coerce_arith_rhs(
         return rnode, lhs_ty, binders
     rty = infer_scalar_pg_type(rhs)
     is_small_int = isinstance(rhs, int) and -(2**31) <= rhs <= 2**31 - 1
-    if is_small_int and lhs_ty in (_DATE_TYPES | {"numeric", "float8", "int4", "int2"}):
+    if is_small_int and (
+        lhs_ty in (_DATE_TYPES | _FLOAT_TYPES | {"int4", "int2"}) or _is_numeric_pg_type(lhs_ty)
+    ):
         rty = "int4"
     rnode, binders = to_expr_node(rhs, expected_pg_type=rty)
     return rnode, rty, binders
@@ -228,8 +229,7 @@ def build_tuple_compare(
         rhs_nodes: list[ExprNode] = []
         binders: list[tuple[str, SlotBinder]] = []
         for l_item, r_val in zip(lhs_items, rhs, strict=True):
-            l_ty = l_item.pg_type if isinstance(l_item, ColNode) else None
-            rn, b = to_expr_node(r_val, expected_pg_type=l_ty)
+            rn, b = to_expr_node(r_val, expected_pg_type=l_item.node_pg_type())
             rhs_nodes.append(rn)
             binders.extend(b)
         left_t = TupleNode(items=lhs_items)
@@ -315,33 +315,47 @@ def _build_geom_op_node(
     return BinaryOpNode(op=op, left=lhs, right=rnode), binders
 
 
+_STR_PG_TYPES = frozenset({"text", "varchar", "char", "bpchar", "citext", "name"})
+
+
+def _is_string_pg_type(pg_type: str | None) -> bool:
+    if pg_type is None or pg_type.endswith("[]"):
+        return False
+    norm = pg_type.removeprefix("custom:").lower()
+    return norm in _STR_PG_TYPES or norm.startswith(("varchar(", "char(", "character("))
+
+
 def build_contains_node(
     lhs: ExprNode,
     val: object,
     *,
     lhs_pg_type: str | None,
-    case_sensitive: bool = True,
+    case_sensitive: bool | None = None,
 ) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
     reject_null_operand(val, ctx="contains()")
-    if not isinstance(case_sensitive, bool):
-        raise TypeError("case_sensitive must be a bool")
+    if (
+        case_sensitive is not None
+        or _is_string_pg_type(lhs_pg_type)
+        or (lhs_pg_type is None and isinstance(val, str))
+    ):
+        cs = True if case_sensitive is None else case_sensitive
+        if not isinstance(val, str):
+            raise TypeError(f"contains() expects a str substring, got {type(val).__name__}")
+        if not isinstance(cs, bool):
+            raise TypeError("case_sensitive must be a bool")
+        like_n = LikeNode(
+            expr=lhs,
+            pattern=LitNode(value=f"%{escape_like(val)}%", pg_type="text"),
+            ilike=not cs,
+            escape=LitNode(value="\\", pg_type="text"),
+        )
+        return like_n, ()
     if lhs_pg_type and is_range_pg_type(lhs_pg_type):
         expected = lhs_pg_type if isinstance(val, Range) else range_element_pg_type(lhs_pg_type)
         rnode, binders = to_expr_node(val, expected_pg_type=expected)
         return BinaryOpNode(op="@>", left=lhs, right=rnode), binders
     if lhs_pg_type in ("box", "custom:box"):
         return _build_geom_op_node(lhs, "@>", val, target_cast="point", match_type=Point)
-    if (lhs_pg_type and lhs_pg_type.endswith("[]")) or isinstance(val, (list, tuple)):
-        rnode, binders = to_expr_node(val, expected_pg_type=lhs_pg_type)
-        return BinaryOpNode(op="@>", left=lhs, right=rnode), binders
-    if isinstance(val, str):
-        like_n = LikeNode(
-            expr=lhs,
-            pattern=LitNode(value=f"%{escape_like(val)}%", pg_type="text"),
-            ilike=not case_sensitive,
-            escape=LitNode(value="\\", pg_type="text"),
-        )
-        return like_n, ()
     rnode, binders = to_expr_node(val, expected_pg_type=lhs_pg_type)
     return BinaryOpNode(op="@>", left=lhs, right=rnode), binders
 
@@ -363,7 +377,7 @@ def _coerce_array_cat_rhs(
     rhs_val: object, lhs_pg_type: str | None
 ) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
     reject_null_operand(rhs_val, ctx="array_cat()")
-    if hasattr(rhs_val, "_as_expr_node") or isinstance(rhs_val, (ParamRef, UntypedParamRef)):
+    if isinstance(rhs_val, (ExprBase, ExprNode, ParamRef, UntypedParamRef)):
         return to_expr_node(rhs_val, expected_pg_type=lhs_pg_type)
     if isinstance(rhs_val, (str, bytes, bytearray, memoryview)) or not isinstance(
         rhs_val, Sequence
@@ -405,7 +419,7 @@ def build_json_key_node(
     lhs: ExprNode, op: str, key: object
 ) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
     reject_setting(key)
-    if hasattr(key, "_as_expr_node") or isinstance(key, (ParamRef, UntypedParamRef)):
+    if isinstance(key, (ExprBase, ExprNode, ParamRef, UntypedParamRef)):
         rnode, binders = to_expr_node(key, expected_pg_type="text")
         return BinaryOpNode(op=op, left=lhs, right=rnode), binders
     if isinstance(key, bool) or not isinstance(key, (str, int)):
@@ -418,7 +432,7 @@ def build_json_keys_node(
     lhs: ExprNode, op: str, keys: object
 ) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
     reject_setting(keys)
-    if hasattr(keys, "_as_expr_node") or isinstance(keys, (ParamRef, UntypedParamRef)):
+    if isinstance(keys, (ExprBase, ExprNode, ParamRef, UntypedParamRef)):
         rnode, binders = to_expr_node(keys, expected_pg_type="text[]")
         return BinaryOpNode(op=op, left=lhs, right=rnode), binders
     if isinstance(keys, (str, bytes, bytearray, memoryview)) or not isinstance(keys, Sequence):

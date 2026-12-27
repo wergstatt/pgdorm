@@ -68,7 +68,7 @@ class Point:
         )
 
         def _from_dict(d: dict[str, float]) -> Point:
-            return cls(d.get("x", 0.0), d.get("y", 0.0))
+            return cls(**d)
 
         return cs.union_schema(
             [
@@ -130,11 +130,11 @@ class Box:
             extra_behavior="forbid",
         )
 
-        def _from_dict(d: dict[str, Point]) -> Box:
-            high, low = d.get("high"), d.get("low")
-            assert high is not None
-            assert low is not None
+        def _from_corners(*, high: Point, low: Point) -> Box:
             return cls(high, low)
+
+        def _from_dict(d: dict[str, Point]) -> Box:
+            return _from_corners(**d)
 
         return cs.union_schema(
             [

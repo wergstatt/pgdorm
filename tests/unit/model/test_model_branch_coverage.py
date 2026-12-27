@@ -282,7 +282,7 @@ def test_fts_builders_expr_base_and_builders_edge_cases() -> None:
     assert domain_m.resolve_named_name(raw_node, None, None) == ""
     with pytest.raises(TypeError, match="PARTITION BY"):
         domain_m._normalize_partition_by((123,))
-    assert domain_m._normalize_partition_by(None) == ()
+    assert domain_m._normalize_partition_by(None) == ((), ())
     with pytest.raises(TypeError, match="ORDER BY"):
         domain_m._normalize_order_by((123,))
     assert domain_m._normalize_order_by(None) == ()

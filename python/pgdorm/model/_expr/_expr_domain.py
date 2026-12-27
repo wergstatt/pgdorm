@@ -11,14 +11,17 @@ from pgdorm.model._expr._ast import (
     BoolCombineNode,
     CastNode,
     CollateNode,
+    ColNode,
     CompareNode,
     ExprNode,
     FilterNode,
     FuncNode,
+    IsBoolNode,
     IsDistinctNode,
     LikeNode,
     LitNode,
     TupleNode,
+    UnaryOpNode,
     WindowNode,
 )
 from pgdorm.model._expr._errors import QueryBuildError, SchemaLintError
@@ -163,14 +166,10 @@ def endswith(expr: _ExprLike, suffix: str, case_sensitive: bool) -> ExprNode:
 
 
 def is_bool(expr: _ExprLike, value: bool, negated: bool) -> ExprNode:
-    from pgdorm.model._expr._ast import IsBoolNode  # noqa: PLC0415
-
     return IsBoolNode(expr=expr._as_expr_node(), value=value, negated=negated)
 
 
 def resolve_named_name(node: ExprNode, name: str | None, col_ref: tuple[str, str] | None) -> str:
-    from pgdorm.model._expr._ast import ColNode  # noqa: PLC0415
-
     if name is not None:
         return name
     if col_ref is not None:
@@ -208,7 +207,7 @@ def at_tz(expr: _ExprLike, tz: object) -> _NodeTyBinders:
     return AtTimeZoneNode(expr=expr._as_expr_node(), tz=rnode), res_ty, extra
 
 
-def contains(expr: _ExprLike, other: object, *, case_sensitive: bool) -> _NodeBinders:
+def contains(expr: _ExprLike, other: object, *, case_sensitive: bool | None = None) -> _NodeBinders:
     return build_contains_node(
         expr._as_expr_node(), other, lhs_pg_type=expr._pg_type, case_sensitive=case_sensitive
     )
@@ -265,8 +264,6 @@ def bool_op(lhs: object, op: str, rhs: object) -> _NodeBinders:
 
 
 def bool_not(val: object) -> ExprNode:
-    from pgdorm.model._expr._ast import UnaryOpNode  # noqa: PLC0415
-
     p = coerce_bool_predicate(val, context="boolean NOT")
     return UnaryOpNode(op="NOT", operand=p._as_expr_node())
 
@@ -312,7 +309,7 @@ def within_group_node(expr: _ExprLike, order_by: tuple[object, ...]) -> _NodeBin
 
 def window_for(
     expr: _ExprLike, partition_by: object, order_by: object, frame: WindowFrame | None
-) -> WindowNode:
+) -> _NodeBinders:
     return window_node(
         expr._as_expr_node(), partition_by=partition_by, order_by=order_by, frame=frame
     )
@@ -324,7 +321,7 @@ def window_node(
     partition_by: object,
     order_by: object,
     frame: WindowFrame | None,
-) -> WindowNode:
+) -> _NodeBinders:
     is_agg_or_win = isinstance(node, FilterNode) or (
         isinstance(node, FuncNode) and (node.is_aggregate or node.is_window)
     )
@@ -334,30 +331,47 @@ def window_node(
         raise TypeError(
             f".over(frame=...) requires a typed pg.WindowFrame, got {type(frame).__name__}"
         )
-    return WindowNode(
-        expr=node,
-        partition_by=_normalize_partition_by(partition_by),
-        order_by=_normalize_order_by(order_by),
-        frame=frame,
+    part_nodes, part_binders = _normalize_partition_by(partition_by)
+    order_specs = _normalize_order_by(order_by)
+    order_binders = _collect_order_binders(order_specs)
+    return (
+        WindowNode(expr=node, partition_by=part_nodes, order_by=order_specs, frame=frame),
+        (*part_binders, *order_binders),
     )
 
 
-def _as_node_item(item: object) -> ExprNode:
+def _as_node_item(item: object) -> _NodeBinders:
     if isinstance(item, str):
-        return LitNode(value=item, pg_type="text")
+        return LitNode(value=item, pg_type="text"), ()
     if isinstance(item, ExprBase):
-        return item._as_expr_node()
+        return item._as_expr_node(), item._slot_binders
     raise TypeError(f"Expected Expr or Col in PARTITION BY, got {type(item).__name__}")
 
 
-def _normalize_partition_by(partition_by: object) -> tuple[ExprNode, ...]:
+def _normalize_partition_by(partition_by: object) -> tuple[tuple[ExprNode, ...], _Binders]:
     if partition_by is None:
-        return ()
-    if isinstance(partition_by, (str, ExprBase)):
-        return (_as_node_item(partition_by),)
-    if isinstance(partition_by, Sequence):
-        return tuple(_as_node_item(it) for it in partition_by)
-    return ()
+        return (), ()
+    items: Sequence[object] = (
+        partition_by
+        if isinstance(partition_by, Sequence)
+        and not isinstance(partition_by, (str, bytes, bytearray))
+        else (partition_by,)
+    )
+    nodes: list[ExprNode] = []
+    binders: list[tuple[str, SlotBinder]] = []
+    for it in items:
+        n, b = _as_node_item(it)
+        nodes.append(n)
+        binders.extend(b)
+    return tuple(nodes), tuple(binders)
+
+
+def _collect_order_binders(specs: tuple[OrderSpec, ...]) -> _Binders:
+    binders: list[tuple[str, SlotBinder]] = []
+    for sp in specs:
+        assert isinstance(sp.expr, ExprBase)
+        binders.extend(sp.expr._slot_binders)
+    return tuple(binders)
 
 
 def _as_order_item(item: object) -> OrderSpec:
@@ -373,9 +387,9 @@ def _normalize_order_by(order_by: object) -> tuple[OrderSpec, ...]:
         return ()
     if isinstance(order_by, (OrderSpec, ExprBase)):
         return (_as_order_item(order_by),)
-    if isinstance(order_by, Sequence):
+    if isinstance(order_by, Sequence) and not isinstance(order_by, (str, bytes, bytearray)):
         return tuple(_as_order_item(it) for it in order_by)
-    return ()
+    raise TypeError(f"Expected OrderSpec or Expr in ORDER BY, got {type(order_by).__name__}")
 
 
 __all__ = [
