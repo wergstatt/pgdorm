@@ -124,7 +124,7 @@ async def scoped_pool_isolation(pool: pgd.Pool, lis_id: int, opo_id: int) -> Non
     print(f"Maya sees ({tr_r.rtts} RTT): {[r.entry for r in visible]}")
     # => Maya sees (1 RTT): ['Lisbon night shift handoff', 'Porto public menu']
 
-    # Child table WingJournalNote inherits WingJournal's SELECT policy via pg.policy_of().
+    # Child table WingJournalNote inherits WingJournal's SELECT policy via pgd.policy_of().
     visible_notes = await maya_ro.all(
         pgd.select(WingJournalNote).order_by(WingJournalNote.note.asc())
     )

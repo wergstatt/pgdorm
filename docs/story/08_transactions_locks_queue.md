@@ -156,7 +156,7 @@ async def housekeeping_queue_and_notify(pool: pgd.Pool, rooms: list[Room]) -> No
         print(f"listener received committed alert: {note.payload}")
         # => listener received committed alert: queued:1,2
 
-    # Typed pg.Channel[T] encodes and decodes structured payloads end-to-end.
+    # Typed pgd.Channel[T] encodes and decodes structured payloads end-to-end.
     alert_channel = pgd.Channel(f"dorm_typed_{uuid.uuid4().hex[:8]}", TaskAlert)
     async with pool.listen(alert_channel) as typed_listener:
         await pool.notify(alert_channel, TaskAlert(room="101", urgent=True))

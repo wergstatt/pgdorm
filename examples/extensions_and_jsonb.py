@@ -1,5 +1,5 @@
-# Typed pg.jsonb(), Extension Author Toolkit, TemporalForeignKey, Exclude, DualPool,
-# pg.logical_fk, immutable write-once columns, and tx.iterate_keyed().
+# Typed pgd.jsonb(), Extension Author Toolkit, TemporalForeignKey, Exclude, DualPool,
+# pgd.logical_fk, immutable write-once columns, and tx.iterate_keyed().
 
 import asyncio
 import os
@@ -277,7 +277,7 @@ async def dual_pool_retry_and_tx_explain(pool: pgd.Pool) -> None:
 
 
 async def logical_fk_and_immutability(pool: pgd.Pool) -> None:
-    # Join via pg.logical_fk, preserve client public_id UUIDs, keep immutable cols, and negate cols.
+    # Join via pgd.logical_fk, keep client public_id UUIDs, keep immutable cols, and negate cols.
     client_uid = UUID("01900000-0000-7000-8000-000000000042")
     customer = await pool.one(
         pgd.select(LegacyCustomer).order_by(LegacyCustomer.legacy_customer_id)

@@ -10,7 +10,13 @@ from uuid import UUID
 
 import pgdorm as pgd
 from pgdorm import Col
-from pgdorm.testing import PG19_IMAGE, assert_sql_cov, postgres_container, sql_coverage
+from pgdorm.testing import (
+    PG19_IMAGE,
+    assert_sql_cov,
+    assert_wire,
+    postgres_container,
+    sql_coverage,
+)
 
 
 class TierType(pgd.TypeTable, schema="demo"):
@@ -37,7 +43,11 @@ async def demo(dsn: str) -> None:
         await pool.create_all(SCHEMA)
 
         # 1. 1-RTT transactional pipeline + PG 18 RETURNING OLD/NEW
-        async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as p:
+        async with (
+            assert_wire(pool, rtts=1) as tr,
+            pool.transaction() as tx,
+            tx.pipeline(commit=True) as p,
+        ):
             h_ins = p.add(
                 pgd.insert(Guest).values(Guest(email="ada@pg.dev", points=10)).returning(Guest)
             )
@@ -47,7 +57,6 @@ async def demo(dsn: str) -> None:
                 .where(Guest.email == "ada@pg.dev")
                 .returning(pgd.old(Guest.points), pgd.new(Guest.points))
             )
-        assert tr.rtts == 1
         old_pts, new_pts = h_upd.one()
         print(
             f"1-RTT pipeline    : {tr.statement_count} stmts in {tr.rtts} RTT"
@@ -79,14 +88,11 @@ async def demo(dsn: str) -> None:
             print(f"  {line}")
 
         # Add a standard-tier guest + negative-points row so every CASE & WHERE branch actually runs
-        await pool.execute(
-            pgd.insert_many(
-                Guest,
-                [
-                    Guest(email="ben@pg.dev", points=15),
-                    Guest(email="hold@pg.dev", points=-5),
-                ],
-            )
+        await pool.insert(
+            [
+                Guest(email="ben@pg.dev", points=15),
+                Guest(email="hold@pg.dev", points=-5),
+            ]
         )
         with sql_coverage() as cov_after:
             rows_after = await pool.all(tier_query)

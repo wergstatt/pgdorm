@@ -1,4 +1,4 @@
-# Compile-once pg.prepare(), typed pg.param(), prepared DML pipelines, and ReadPool safety.
+# Compile-once pgd.prepare(), typed pgd.param(), prepared DML pipelines, and ReadPool safety.
 
 import asyncio
 from datetime import date
@@ -20,7 +20,7 @@ SCHEMA = "ex_prepared_queries"
 # 1a. Lambda shorthand: compact for single-column lookups.
 GUEST_BY_EMAIL_FN = pgd.prepare(lambda email: pgd.select(Guest).where(Guest.email == email))
 
-# 1b. Typed pg.param(): PEP 747 TypeForm checked by ty & mypy against column types.
+# 1b. Typed pgd.param(): PEP 747 TypeForm checked by ty & mypy against column types.
 GUEST_BY_EMAIL = pgd.prepare(pgd.select(Guest).where(Guest.email == pgd.param("email", str)))
 
 # Constant-shape array lookup (`= ANY($1)`): one prepared statement for 1 or 10,000 keys.
@@ -30,8 +30,8 @@ GUESTS_BY_EMAILS = pgd.prepare(
     .order_by(Guest.guest_id.asc())
 )
 
-# 2. Module-hoisted prepared DML fused into a 1-RTT transaction pipeline with pg.currval().
-#    INSERT uses `lambda` placeholders inside `Model(...)`; UPDATE/SELECT use typed `pg.param()`.
+# 2. Module-hoisted prepared DML fused into a 1-RTT transaction pipeline with pgd.currval().
+#    INSERT uses `lambda` placeholders inside `Model(...)`; UPDATE/SELECT use typed `pgd.param()`.
 INSERT_BOOKING = pgd.prepare(
     lambda dorm_id, guest_id, stay, ref: (
         pgd.insert(Booking)
@@ -117,7 +117,7 @@ async def prepared_dml_pipeline(pool: pgd.Pool, dorm_id: int, guest_id: int) -> 
 
 
 async def read_pool_type_safety(pool: pgd.Pool) -> None:
-    # pg.prepare(pg.select(...)) yields ReadPreparedQuery -> ReadBoundQuery, accepted by ReadPool.
+    # pgd.prepare(pgd.select(...)) yields ReadPreparedQuery -> ReadBoundQuery for ReadPool.
     ro = pool.read_only()
     async with ro.trace() as tr:
         guest = await ro.one(GUEST_BY_EMAIL.bind(email="jumbo@savanna.org"))

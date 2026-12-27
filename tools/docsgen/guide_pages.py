@@ -23,7 +23,7 @@ GUIDE_PAGES: tuple[Page, ...] = (
         nav="When NOT to Use pgdorm",
         kind="guide",
         section="Get Started",
-        tech_nav="JSONB, Raw SQL, Identity Map & Wire Auth Boundaries",
+        tech_nav="JSONB, Raw SQL, Identity Map & libpq Boundaries",
     ),
     Page(
         path="guide/house-rules-and-errors.md",
@@ -100,7 +100,7 @@ GUIDE_PAGES: tuple[Page, ...] = (
         kind="guide",
         section="Get Started",
         group="Production Guides",
-        tech_nav="Public Facades, Ledger Contract, POSIX Wheels & Deprecations",
+        tech_nav="Public Facades, Ledger Contract, Pure-Python Wheel & Deprecations",
     ),
 )
 
@@ -146,7 +146,7 @@ TESTING_GUIDE_PAGES: tuple[Page, ...] = (
         group="SQL Branch Coverage & Testing",
         example="codegraph_on_postgres",
         wire=False,
-        tech_nav="4-Layer CoW Code Graph, CLI & 10-Tool MCP Server",
+        tech_nav="3-Layer CoW Code Graph, CLI & 10-Tool MCP Server",
     ),
     Page(
         path="story/20_testing_your_app.md",

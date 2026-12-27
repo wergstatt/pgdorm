@@ -151,7 +151,7 @@ async def prepared_readonly_and_streaming(pool: pgd.Pool) -> None:
     )
     # => prepared ReadPipeline hit: Jumbo Kalahari (exists=True, rooms=12) in 1 RTT
 
-    # E6: stream rooms incrementally in fixed server-side portal chunks without buffering all rows.
+    # Stream rooms incrementally in fixed server-side portal chunks without buffering all rows.
     batch_sizes: list[int] = []
     async for batch in ro.stream(pgd.select(Room).order_by(Room.number.asc()), batch_size=5):
         batch_sizes.append(len(batch))

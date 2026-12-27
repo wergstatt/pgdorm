@@ -35,7 +35,7 @@ async def create_and_insert_defaults(pool: pgd.Pool) -> None:
     # Arbitrary table order: create_all() sorts topologically (parents & TypeTables first).
     await pool.create_all(Keycard, KeycardBatch, AccessZoneType)
 
-    # All columns have defaults -> pg.insert(Table) works directly without .values().
+    # All columns have defaults -> pgd.insert(Table) works directly without .values().
     batch = await pool.one(pgd.insert(KeycardBatch).returning(KeycardBatch))
     print(f"default-only batch_id={batch.keycard_batch_id}")
     # => default-only batch_id=1

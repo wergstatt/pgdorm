@@ -172,7 +172,7 @@ async def import_and_sync_herd(pool: pgd.Pool) -> None:
         # => synced Koko Odzala-Mbomo [SILVER] phone=+242 06 555 010
         # => synced Pip Kinabatangan [CALF] phone=None
 
-    # Inline pg.unnest(...) + auto-hoisted Update.from_(cte) applies batch bonuses in 1 RTT.
+    # Inline pgd.unnest(...) + auto-hoisted Update.from_(cte) applies batch bonuses in 1 RTT.
     bonus_src = pgd.unnest(
         email=["jumbo@savanna.org", "koko@congo.org"],
         bonus=[500, 750],
@@ -194,7 +194,7 @@ async def import_and_sync_herd(pool: pgd.Pool) -> None:
     print(f"credited via unnest+from_(cte): {[(r[0], r[1]) for r in credited_sorted]}")
     # => credited via unnest+from_(cte): [('Jumbo', 500), ('Koko', 750)]
 
-    # Constant-shape bulk UPDATE ... FROM UNNEST via pg.update_many().
+    # Constant-shape bulk UPDATE ... FROM UNNEST via pgd.update_many().
     updated_batch = await pool.all(
         pgd.update_many(
             Guest,

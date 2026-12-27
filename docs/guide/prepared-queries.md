@@ -116,7 +116,7 @@ async def prepared_dml_pipeline(pool: pgd.Pool, dorm_id: int, guest_id: int) -> 
 <!-- dorm:code prepared_queries#read_pool_type_safety -->
 ```python title="examples/prepared_queries.py · read_pool_type_safety" hl_lines="8"
 async def read_pool_type_safety(pool: pgd.Pool) -> None:
-    # pg.prepare(pg.select(...)) yields ReadPreparedQuery -> ReadBoundQuery, accepted by ReadPool.
+    # pgd.prepare(pgd.select(...)) yields ReadPreparedQuery -> ReadBoundQuery for ReadPool.
     ro = pool.read_only()
     async with ro.trace() as tr:
         guest = await ro.one(GUEST_BY_EMAIL.bind(email="jumbo@savanna.org"))

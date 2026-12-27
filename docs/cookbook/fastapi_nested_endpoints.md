@@ -25,7 +25,7 @@ With `pgdorm`, you write **ordinary, 100% statically-typed `BaseModel` (or `@dat
 <!-- dorm:code cookbook_fastapi_nested_endpoints#build_fastapi_app -->
 ```python title="examples/cookbook_fastapi_nested_endpoints.py · build_fastapi_app"
 def build_fastapi_app(pool: pgd.Pool) -> FastAPI:
-    # Mount statically-typed FastAPI routes using pg.Create[T], pg.Patch[T], and .into(BaseModel).
+    # Mount statically-typed FastAPI routes using pgd.Create[T], pgd.Patch[T], and .into(BaseModel).
     app = FastAPI(title="Elephant Dormitory API")
 
     @app.post("/guests", status_code=201)

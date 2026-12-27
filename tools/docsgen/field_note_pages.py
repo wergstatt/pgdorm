@@ -92,8 +92,9 @@ FEATURE_QUERY_PAGES: tuple[Page, ...] = (
             "INSERT ... SELECT",
         ),
         pitch=(
-            "Matching output paths to consumers: Direct Slot Hydration, Wire JSON Transcoding "
-            "vs. Server JSON Aggregation, full-text search, and INSERT ... SELECT."
+            "Matching output paths to consumers: Direct Slot Hydration, Server JSON Aggregation "
+            "(JsonMode.SERVER) vs. Client JSON (JsonMode.CLIENT), full-text search, and "
+            "INSERT ... SELECT."
         ),
         scene="basement",
         deep_dives=("tests/integration/docs/test_field_notes_wire_json.py",),

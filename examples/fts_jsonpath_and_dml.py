@@ -57,7 +57,7 @@ async def full_text_search(pool: pgd.Pool) -> None:
 
 
 async def weighted_fts_and_templates(pool: pgd.Pool) -> None:
-    # Combine weighted tsvectors with pg.setweight() + pg.tsvector_concat() and PEP 750 t-strings.
+    # Combine weighted tsvectors with pgd.setweight() + pgd.tsvector_concat() & PEP 750 t-strings.
     weighted = pgd.tsvector_concat(
         pgd.setweight(
             pgd.to_tsvector(GuestReview.title, config="english"), pgd.enums.LexemeWeight.A

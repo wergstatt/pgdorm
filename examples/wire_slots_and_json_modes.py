@@ -47,7 +47,7 @@ async def client_vs_server_json_modes(pool: pgd.Pool) -> None:
         .order_by(GuestReview.guest_review_id.asc())
     )
 
-    # Wire JSON Transcoding (JsonMode.CLIENT, opt-in): binary wire cells, exact string Decimal.
+    # Client JSON Serialization (JsonMode.CLIENT, opt-in): binary wire cells, exact string Decimal.
     async with pool.trace() as tr_client:
         client_bytes = await pool.json(q, mode=pgd.enums.JsonMode.CLIENT)
 

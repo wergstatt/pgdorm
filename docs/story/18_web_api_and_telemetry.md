@@ -147,7 +147,7 @@ async def exercise_desk_api(pool: pgd.Pool) -> None:
         )
         # => POST /guests -> 200 Raja Ngorongoro (raja@savanna.org) badge=<UUIDv7>
 
-        # 2. Duplicate email -> @app.exception_handler(pg.UniqueViolationError) returns 409.
+        # 2. Duplicate email -> @app.exception_handler(pgd.UniqueViolationError) returns 409.
         r_dup = await client.post("/guests", json=guest_payload)
         assert r_dup.status_code == 409
         print(f"POST /guests (dup) -> {r_dup.status_code}")
@@ -170,7 +170,7 @@ async def exercise_desk_api(pool: pgd.Pool) -> None:
         print(f"PATCH /guests (clear) -> dirty={cleared['dirty_fields']} phone={cleared['phone']}")
         # => PATCH /guests (clear) -> dirty=['phone'] phone=None
 
-        # 5. Missing guest -> @app.exception_handler(pg.NoResultError) returns 404.
+        # 5. Missing guest -> @app.exception_handler(pgd.NoResultError) returns 404.
         r_miss = await client.patch("/guests/999999", json={"phone": "+255 000"})
         assert r_miss.status_code == 404
         print(f"PATCH /guests/999999 -> {r_miss.status_code}")
@@ -189,7 +189,7 @@ async def exercise_desk_api(pool: pgd.Pool) -> None:
         print(f"GET /guests-raw -> {r_raw.status_code} ({len(raw_rows)} guest in wire JSON)")
         # => GET /guests-raw -> 200 (1 guest in wire JSON)
 
-        # 8. GET /openapi.json -> verify generated OpenAPI schema from pg.Create[T] / pg.Patch[T].
+        # 8. GET /openapi.json -> verify OpenAPI schema from pgd.Create[T] / pgd.Patch[T].
         r_spec = await client.get("/openapi.json")
         assert r_spec.status_code == 200
         spec = r_spec.json()

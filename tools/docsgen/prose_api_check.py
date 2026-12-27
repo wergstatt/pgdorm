@@ -1,4 +1,4 @@
-"""Wheel-free AST checker verifying prose API mentions (`pg.*`, `pgm.*`, `pool.*`, `tx.*`)."""
+"""Wheel-free AST checker verifying prose API mentions (`pgd.*`, `pgdm.*`, `pool.*`, `tx.*`)."""
 
 import ast
 import re
@@ -85,7 +85,7 @@ _REMOVED_FEATURE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 _BENCHMARK_SLUG_EXEMPT = frozenset({"split_load"})
 
-# Documented intentionally non-existent APIs (e.g. "pg.raw does not exist") or generic placeholders.
+# Documented intentionally non-existent APIs (e.g. "pgd.raw does not exist") or placeholders.
 _FORBIDDEN_EXAMPLES_PG = frozenset({"raw", "sql", "RunSql", "text", "fn", "foo", "bar", "name"})
 _FORBIDDEN_EXAMPLES_PGM = frozenset({"RunSql", "raw", "sql", "name"})
 _FORBIDDEN_EXAMPLES_EXEC = frozenset({"query_raw", "execute_raw", "raw", "sql", "name"})
@@ -301,7 +301,7 @@ def check_removed_feature_prose(src: Path, text: str) -> list[str]:
 
 
 def check_prose_api_names(src: Path, text: str) -> list[str]:
-    """Verify inline-code `pg.*`, `pgm.*`, `pool.*(`, `tx.*(`, `.allow_*(`, and ORM methods."""
+    """Verify inline-code `pgd.*`, `pgdm.*`, `pool.*(`, `tx.*(`, `.allow_*(`, and ORM methods."""
     rel = src.relative_to(REPO_ROOT).as_posix()
     prose = _FENCED_RE.sub("", text)
     surface = _public_surface()
@@ -338,7 +338,7 @@ def check_readme_prose() -> list[str]:
 
 
 def check_hazard_suggestions() -> list[str]:
-    """Verify `pg.*` / `pgm.*` mentions inside migration hazard `suggestion=` literals."""
+    """Verify `pgd.*` / `pgdm.*` mentions inside migration hazard `suggestion=` literals."""
     surface = _public_surface()
     errors: list[str] = []
     migrate_dir = _PGDORM_DIR / "migrate"

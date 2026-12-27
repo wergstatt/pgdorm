@@ -75,7 +75,7 @@ async def seed_quotes_and_bookings(pool: pgd.Pool) -> None:
         .returning(Guest)
     )
 
-    # Booking.created_at is the server clock (pg.created_at()): quotes are placed around it.
+    # Booking.created_at is the server clock (pgd.created_at()): quotes are placed around it.
     booking = await pool.one(
         pgd.insert(Booking)
         .values(

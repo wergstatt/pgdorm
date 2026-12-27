@@ -1,4 +1,4 @@
-# Cookbook: Production readiness checks with pg.doctor, custom types, Registry, and typed errors.
+# Cookbook: Production readiness checks with pgd.doctor, custom types, Registry, and typed errors.
 
 import asyncio
 from datetime import date
@@ -48,7 +48,7 @@ class GatewaySubnet(pgd.Table, schema="ops"):
 
 
 async def run_production_doctor(pool: pgd.Pool) -> None:
-    # Execute pg.doctor with write_probe=True to verify PG 18 wire, RLS, and staging readiness.
+    # Execute pgd.doctor with write_probe=True to verify PG 18 wire, RLS, and staging readiness.
     report: DoctorReport = await pgd.doctor(pool, write_probe=True)
     assert isinstance(report, DoctorReport)
     assert all(isinstance(chk, DoctorCheck) for chk in report.checks)
@@ -58,7 +58,7 @@ async def run_production_doctor(pool: pgd.Pool) -> None:
 
 
 async def verify_custom_types_and_registry(pool: pgd.Pool, dorm: Dormitory) -> None:
-    # Freeze the operational table set in pg.Registry so late schema mutations fail fast.
+    # Freeze the operational table set in pgd.Registry so late schema mutations fail fast.
     registry = pgd.Registry(*ACT1_TABLES, DoorGateway)
     frozen = registry.freeze()
     assert frozen.get("door_gateway", schema="ops") is DoorGateway

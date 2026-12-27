@@ -174,8 +174,8 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         class_name="GatewaySubnet",
         category=CompanionCategory.TYPE_DEMO,
         reason=(
-            "Network subnet table showcasing pg.Inet, pg.Cidr, inet_contained_by, "
-            "and pg.enums.PgInfinity range bounds."
+            "Network subnet table showcasing pgd.Inet, pgd.Cidr, inet_contained_by, "
+            "and pgd.enums.PgInfinity range bounds."
         ),
     ),
     CompanionEntry(
@@ -195,7 +195,7 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         class_name="ExternalOrder",
         category=CompanionCategory.TYPE_DEMO,
         reason=(
-            "Managed table showcasing pg.logical_fk, write-once immutable columns, "
+            "Managed table showcasing pgd.logical_fk, write-once immutable columns, "
             "and client-supplied public_id."
         ),
     ),
@@ -203,13 +203,13 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         example_slug="extensions_and_jsonb",
         class_name="GuestPreference",
         category=CompanionCategory.TYPE_DEMO,
-        reason="Typed pg.jsonb() discriminated union and custom extension index demo table.",
+        reason="Typed pgd.jsonb() discriminated union and custom extension index demo table.",
     ),
     CompanionEntry(
         example_slug="extensions_and_jsonb",
         class_name="LegacyCustomer",
         category=CompanionCategory.LEGACY,
-        reason="Read-only external customer stub referenced via pg.logical_fk.",
+        reason="Read-only external customer stub referenced via pgd.logical_fk.",
     ),
     CompanionEntry(
         example_slug="extensions_and_jsonb",
@@ -243,7 +243,7 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         class_name="RoomLabel",
         category=CompanionCategory.TYPE_DEMO,
         reason=(
-            "Collated label table showcasing CreateCollation, pg.Collate, INCLUDE, and opclasses."
+            "Collated label table showcasing CreateCollation, pgd.Collate, INCLUDE, and opclasses."
         ),
     ),
     CompanionEntry(
@@ -304,13 +304,13 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         example_slug="rbac_and_rls",
         class_name="WingJournal",
         category=CompanionCategory.TYPE_DEMO,
-        reason="Declarative pg.Policy table with correlated EXISTS subquery and FORCE RLS.",
+        reason="Declarative pgd.Policy table with correlated EXISTS subquery and FORCE RLS.",
     ),
     CompanionEntry(
         example_slug="rbac_and_rls",
         class_name="WingJournalNote",
         category=CompanionCategory.TYPE_DEMO,
-        reason="Child table delegating RLS policy to WingJournal via pg.policy_of().",
+        reason="Child table delegating RLS policy to WingJournal via pgd.policy_of().",
     ),
     CompanionEntry(
         example_slug="rbac_and_rls",
