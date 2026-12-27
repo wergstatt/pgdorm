@@ -729,6 +729,17 @@ def test_pool_engine_lifecycle_guards_and_silent_exec() -> None:
         assert life_engine._is_conn_expired(expired_conn, now=expired_conn.created_at + 10.0)
         life_engine.release(expired_conn)
         assert expired_conn.is_closed is True
+        idle_engine = _TestPoolEngine(
+            "postgresql://u:p@127.0.0.1:5432/db",
+            parsed,
+            max_size=2,
+            search_path_sql=None,
+            pool_mode=PoolMode.DIRECT,
+            prepared_statements=True,
+            config=opts.PoolConfig(max_lifetime=None, idle_timeout=0.001),
+        )
+        idle_conn = _StubPgConn()
+        assert idle_engine._is_conn_expired(idle_conn, now=idle_conn.last_used_at + 10.0)
 
         # Active other bucket with in_use conn is kept; temp cache cleared; close() closes in_use
         other_loop = SimpleNamespace(is_closed=lambda: False, is_running=lambda: True)
