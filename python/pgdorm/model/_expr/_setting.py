@@ -1,0 +1,213 @@
+"""Parameter slots, binders, window frames, ordering, and assignments."""
+
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import timedelta
+from decimal import Decimal
+from typing import Protocol
+
+from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits
+from pgdorm.model._expr._errors import QueryBuildError
+
+
+class _TypeDecoratorProto(Protocol):
+    impl: str
+
+    def process_bind_param(self, value: object) -> object: ...
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SlotBinder:
+    """Transforms a runtime parameter value (e.g. TypeDecorator or JSONB model) before binding."""
+
+    fn: Callable[[object], object] | None = None
+    type_decorator: _TypeDecoratorProto | None = None
+    elementwise: bool = False
+    is_array: bool = False
+    is_jsonb: bool = False
+    pg_type: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.fn is None and self.type_decorator is not None:
+            object.__setattr__(self, "fn", self.type_decorator.process_bind_param)
+        if self.is_array and not self.elementwise and self.type_decorator is not None:
+            dec_impl = str(getattr(self.type_decorator, "impl", ""))
+            if not dec_impl.endswith("[]"):
+                object.__setattr__(self, "elementwise", True)
+
+    def bind(self, value: object) -> object:
+        if value is None:
+            return None
+        fn = self.fn
+        if fn is None:
+            return value
+        if not self.elementwise:
+            return fn(value)
+        if isinstance(value, (str, bytes, bytearray, memoryview)) or not isinstance(
+            value, Sequence
+        ):
+            raise TypeError(
+                f"Prepared array parameter expects a sequence, got {type(value).__name__}"
+            )
+        return [None if item is None else fn(item) for item in value]
+
+    @classmethod
+    def from_col(cls, col: object) -> SlotBinder | None:
+        dec = getattr(col, "type_decorator", None)
+        if dec is None:
+            return None
+        pg_type: str = getattr(col, "pg_type", "")
+        dec_impl: str = getattr(dec, "impl", "")
+        is_arr = pg_type.endswith("[]") and not dec_impl.endswith("[]")
+        return cls(fn=dec.process_bind_param, type_decorator=dec, elementwise=is_arr)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WindowFrame:
+    """SQL window frame specification (`ROWS`/`RANGE`/`GROUPS BETWEEN ...`)."""
+
+    units: FrameUnits = FrameUnits.ROWS
+    start: FrameBoundKind | tuple[int | timedelta | Decimal | float, FrameOffsetDir] = (
+        FrameBoundKind.UNBOUNDED_PRECEDING
+    )
+    end: FrameBoundKind | tuple[int | timedelta | Decimal | float, FrameOffsetDir] | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.units, FrameUnits):
+            raise TypeError(
+                "WindowFrame.units must be a FrameUnits enum member, "
+                f"got {type(self.units).__name__}"
+            )
+        _validate_frame_bound(self.units, self.start)
+        if self.end is not None:
+            _validate_frame_bound(self.units, self.end)
+
+
+def _validate_frame_bound(units: FrameUnits, bound: object) -> None:
+    if isinstance(bound, FrameBoundKind):
+        return
+    if not isinstance(bound, tuple):
+        raise TypeError(
+            f"WindowFrame bound must be FrameBoundKind or (offset, FrameOffsetDir), got {bound!r}"
+        )
+    if len(bound) != 2:
+        raise QueryBuildError(
+            f"Window frame offset bound must be a 2-tuple (offset, FrameOffsetDir), got {bound!r}"
+        )
+    val, direction = bound
+    if not isinstance(direction, FrameOffsetDir):
+        raise TypeError(f"Window frame direction must be FrameOffsetDir, got {direction!r}")
+    if units is FrameUnits.RANGE:
+        _validate_range_unit_offset(val)
+        return
+    if isinstance(val, (timedelta, Decimal, float)):
+        raise QueryBuildError(f"Non-integer window frame offset {val!r} requires FrameUnits.RANGE")
+    if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+        raise ValueError(f"Window frame offset must be a non-negative integer, got {val!r}")
+
+
+def _validate_range_unit_offset(val: object) -> None:
+    if isinstance(val, bool):
+        raise QueryBuildError("Window frame offset cannot be a boolean")
+    if isinstance(val, int):
+        if val < 0:
+            raise QueryBuildError(f"Window frame offset must be >= 0, got {val}")
+        return
+    if isinstance(val, (timedelta, Decimal, float)):
+        _validate_range_frame_offset(val)
+        return
+    raise QueryBuildError(f"Unsupported window frame offset type: {type(val).__name__}")
+
+
+def _validate_range_frame_offset(val: timedelta | Decimal | float) -> None:
+    if isinstance(val, timedelta):
+        if val < timedelta(0):
+            raise QueryBuildError("Window frame timedelta offset must be >= 0")
+    elif isinstance(val, Decimal):
+        if not val.is_finite() or val < 0:
+            raise QueryBuildError(f"Window frame Decimal offset must be finite >= 0, got {val!r}")
+    elif not math.isfinite(val) or val < 0:
+        raise QueryBuildError(f"Window frame float offset must be finite >= 0, got {val!r}")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OrderSpec:
+    """Ordering item (`expr ASC|DESC [NULLS FIRST|LAST]`)."""
+
+    expr: object
+    descending: bool = False
+    nulls_first: bool | None = None
+    nulls_last: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.nulls_first and self.nulls_last:
+            raise ValueError("Cannot specify both nulls_first=True and nulls_last=True")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Assign[OwnerT]:
+    """Typed column assignment (`Col.to(value)`) for UPDATE / ON CONFLICT / MERGE."""
+
+    col: object
+    value: object
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FuncCallOptions:
+    """Bundled optional knobs for `build_func_expr` (keeps parameter count <= 8)."""
+
+    pg_type: str | None = None
+    distinct: bool = False
+    order_by: tuple[OrderSpec, ...] = ()
+    within_group: tuple[OrderSpec, ...] = ()
+    filter_expr: object = None
+    is_aggregate: bool = False
+    is_window: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ParamRefBase:
+    """Common frozen base for typed and untyped named parameter references."""
+
+    name: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("param name must be non-empty")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class UntypedParamRef(ParamRefBase):
+    """Internal untyped parameter reference (rejected when PG type cannot be inferred)."""
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ParamRef[T](ParamRefBase):
+    """Typed named parameter slot for `pg.prepare(...)`."""
+
+    pg_type: str
+    py_type: object = None
+    binder: SlotBinder | None = field(default=None, compare=False)
+
+    def _slot_binder(self) -> SlotBinder | None:
+        return self.binder
+
+
+class SettingBase:
+    """Marker base class for `Setting[T]` so expression guards avoid circular imports."""
+
+    __slots__ = ()
+
+
+__all__ = [
+    "Assign",
+    "FuncCallOptions",
+    "OrderSpec",
+    "ParamRef",
+    "ParamRefBase",
+    "SettingBase",
+    "SlotBinder",
+    "UntypedParamRef",
+    "WindowFrame",
+]

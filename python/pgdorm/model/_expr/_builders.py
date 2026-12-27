@@ -1,0 +1,313 @@
+"""Core SQL expression builders (`lit`, `param`, `and_`, `or_`, `func`, `cast`, `tuple_`)."""
+
+from collections.abc import Callable, Sequence
+from datetime import datetime
+from decimal import Decimal
+from typing import overload
+
+from pgdorm._compat import TypeForm
+from pgdorm.enums import ExtractField
+from pgdorm.model._expr._ast import (
+    BoolCombineNode,
+    CastNode,
+    ExprNode,
+    ExtractNode,
+    FilterNode,
+    FuncNode,
+    LitNode,
+    TupleNode,
+)
+from pgdorm.model._expr._builtins import lookup_builtin_func, validate_session_safe_func
+from pgdorm.model._expr._cond_builders import case, coalesce, greatest, least, nullif
+from pgdorm.model._expr._errors import SchemaLintError
+from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, coerce_bool_predicate
+from pgdorm.model._expr._expr_arith import reject_setting, to_expr_node
+from pgdorm.model._expr._expr_domain import _normalize_order_by
+from pgdorm.model._expr._expr_ops import resolve_cast_target
+from pgdorm.model._expr._guc import Setting
+from pgdorm.model._expr._idents import validate_sql_func_name
+from pgdorm.model._expr._pg_markers import CustomType
+from pgdorm.model._expr._setting import FuncCallOptions, OrderSpec, ParamRef, SlotBinder
+from pgdorm.model._expr._types import ResolvedType, infer_scalar_pg_type, resolve_pg_type
+
+type _TArg[X] = X | Expr[X] | ParamRef[X]
+type _OrderArg = OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None
+
+_NILADIC_KEYWORDS = frozenset(
+    {"current_user", "session_user", "current_role", "current_schema", "current_catalog"}
+)
+
+
+class _NowExpr(Expr[datetime]):
+    """Hybrid object returned by `pg.now()`: usable as both a column `DEFAULT` and SQL `Expr`."""
+
+    __slots__ = ("sql",)
+
+    def __init__(self) -> None:
+        super().__init__(FuncNode(name="now", args=()), pg_type="timestamptz")
+        self.sql = "now()"
+
+
+def now() -> _NowExpr:
+    """PostgreSQL `now()` expression, valid as both a column default and a SQL scalar expression."""
+    return _NowExpr()
+
+
+def lit[T](value: T, pg_type: str | CustomType | TypeForm[object] | None = None) -> Expr[T]:
+    reject_setting(value)
+    resolved_pg: str | None = None
+    if pg_type is not None:
+        if isinstance(pg_type, str):
+            resolved_pg = pg_type
+        elif isinstance(pg_type, CustomType):
+            resolved_pg = f"custom:{pg_type.pg_type}"
+        else:
+            resolved_pg = resolve_pg_type(pg_type).pg_type
+    if value is None:
+        return Expr(
+            LitNode(value=None, pg_type=resolved_pg, is_null_lit=True),
+            pg_type=resolved_pg,
+            is_null_lit=True,
+        )
+    if resolved_pg is None:
+        resolved_pg = infer_scalar_pg_type(value)
+    return Expr(LitNode(value=value, pg_type=resolved_pg), pg_type=resolved_pg)
+
+
+def param[T](
+    name: str,
+    py_type: TypeForm[T],
+    *,
+    pg_type: str | None = None,
+    _jsonb_resolver: Callable[[object], ResolvedType] | None = None,
+) -> ParamRef[T]:
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("param name must be non-empty")
+    if pg_type is not None:
+        binder = _try_resolve_param_binder(py_type, _jsonb_resolver=_jsonb_resolver)
+        return ParamRef(name=name, pg_type=pg_type, py_type=py_type, binder=binder)
+    resolved_pg, binder = _resolve_param_type_and_binder(py_type, _jsonb_resolver=_jsonb_resolver)
+    return ParamRef(name=name, pg_type=resolved_pg, py_type=py_type, binder=binder)
+
+
+def _try_resolve_param_binder(
+    py_type: object, *, _jsonb_resolver: Callable[[object], ResolvedType] | None
+) -> SlotBinder | None:
+    try:
+        _, binder = _resolve_param_type_and_binder(py_type, _jsonb_resolver=_jsonb_resolver)
+    except TypeError, ValueError, LookupError, ImportError:
+        return None
+    else:
+        return binder
+
+
+def _resolve_param_type_and_binder(
+    py_type: object, *, _jsonb_resolver: Callable[[object], ResolvedType] | None
+) -> tuple[str, SlotBinder | None]:
+    try:
+        res = resolve_pg_type(py_type)
+    except TypeError as exc:
+        if _jsonb_resolver is None:
+            raise
+        try:
+            res = _jsonb_resolver(py_type)
+        except SchemaLintError:
+            raise exc from None
+    return res.pg_type, _binder_from_resolved(res)
+
+
+def _binder_from_resolved(res: ResolvedType) -> SlotBinder | None:
+    dec = res.type_decorator
+    if dec is None:
+        return None
+    dec_impl = str(getattr(dec, "impl", ""))
+    is_arr = res.pg_type.endswith("[]") and not dec_impl.endswith("[]")
+    bind_fn = getattr(dec, "process_bind_param", None)
+    if not callable(bind_fn):
+        return None
+    return SlotBinder(fn=bind_fn, elementwise=is_arr)
+
+
+def _combine_bool_preds(op: str, preds: tuple[BoolPredicate | None, ...]) -> Expr[bool] | None:
+    live = [coerce_bool_predicate(p, context=f"{op.lower()}_()") for p in preds if p is not None]
+    if not live:
+        return None
+    if len(live) == 1:
+        p0 = live[0]
+        return Expr(
+            p0._as_expr_node(), pg_type="bool", slot_binders=getattr(p0, "_slot_binders", ())
+        )
+    items: list[ExprNode] = []
+    binders: list[tuple[str, SlotBinder]] = []
+    for p in live:
+        n = p._as_expr_node()
+        if isinstance(n, BoolCombineNode) and n.op == op:
+            items.extend(n.items)
+        else:
+            items.append(n)
+        binders.extend(getattr(p, "_slot_binders", ()))
+    return Expr(
+        BoolCombineNode(op=op, items=tuple(items)), pg_type="bool", slot_binders=tuple(binders)
+    )
+
+
+def and_(*preds: BoolPredicate | None) -> Expr[bool] | None:
+    return _combine_bool_preds("AND", preds)
+
+
+def or_(*preds: BoolPredicate | None) -> Expr[bool] | None:
+    return _combine_bool_preds("OR", preds)
+
+
+def _reject_niladic_keyword(name: str) -> None:
+    low = name.lower()
+    bare = low.split(".", 1)[1] if low.startswith("pg_catalog.") else low
+    if bare in _NILADIC_KEYWORDS:
+        raise SchemaLintError(
+            f"Cannot call niladic SQL keyword {bare!r} via pg.func(); use pg.{bare}() instead."
+        )
+
+
+def build_func_expr(
+    name: str,
+    args: tuple[object, ...],
+    *,
+    options: FuncCallOptions | None = None,
+) -> Expr[object]:
+    valid_name = validate_sql_func_name(name)
+    validate_session_safe_func(valid_name, args)
+    opts = options or FuncCallOptions()
+    nodes: list[ExprNode] = []
+    binders: list[tuple[str, SlotBinder]] = []
+    for arg in args:
+        reject_setting(arg)
+        n, b = to_expr_node(arg)
+        nodes.append(n)
+        binders.extend(b)
+    meta = lookup_builtin_func(valid_name)
+    is_agg = opts.is_aggregate or (meta is not None and meta.kind == "aggregate")
+    is_win = opts.is_window or (meta is not None and meta.kind == "window")
+    fn_node: ExprNode = FuncNode(
+        name=valid_name,
+        args=tuple(nodes),
+        distinct=opts.distinct,
+        order_by=opts.order_by,
+        within_group=opts.within_group,
+        is_aggregate=is_agg,
+        is_window=is_win,
+    )
+    if opts.filter_expr is not None:
+        pred = coerce_bool_predicate(opts.filter_expr, context="FILTER (WHERE ...)")
+        binders.extend(getattr(pred, "_slot_binders", ()))
+        fn_node = FilterNode(agg=fn_node, predicate=pred._as_expr_node())
+    return Expr(fn_node, pg_type=opts.pg_type, slot_binders=tuple(binders))
+
+
+class _FuncNamespace:
+    """Callable SQL function builder supporting both `func('lower', x)` and `func.lower(x)`."""
+
+    __slots__ = ()
+
+    @overload
+    def __call__[R](
+        self, name: str, *args: object, returns: TypeForm[R], order_by: _OrderArg = None
+    ) -> Expr[R]: ...
+    @overload
+    def __call__(
+        self, name: str, *args: object, returns: None = None, order_by: _OrderArg = None
+    ) -> Expr[object]: ...
+    def __call__(
+        self,
+        name: str,
+        *args: object,
+        returns: TypeForm[object] | None = None,
+        order_by: _OrderArg = None,
+    ) -> Expr[object]:
+        _reject_niladic_keyword(name)
+        pg_t = resolve_pg_type(returns).pg_type if returns is not None else None
+        order_specs = _normalize_order_by(order_by)
+        return build_func_expr(
+            name, args, options=FuncCallOptions(pg_type=pg_t, order_by=order_specs)
+        )
+
+    def __getattr__(self, name: str) -> Callable[..., Expr[object]]:
+        if name.startswith("_"):
+            raise AttributeError(name)
+
+        def _invoke(
+            *args: object, returns: TypeForm[object] | None = None, order_by: _OrderArg = None
+        ) -> Expr[object]:
+            return self(name, *args, returns=returns, order_by=order_by)
+
+        return _invoke
+
+
+func = _FuncNamespace()
+
+
+@overload
+def cast[R](value: object, target: TypeForm[R], *, returns: None = None) -> Expr[R]: ...
+@overload
+def cast[R](value: object, target: str | CustomType, *, returns: TypeForm[R]) -> Expr[R]: ...
+def cast(value: object, target: object, *, returns: object = None) -> Expr[object]:
+    reject_setting(value)
+    pg_t = resolve_cast_target(target, returns=returns)
+    inner, binders = to_expr_node(value)
+    out_pg = pg_t.removeprefix("custom:") if pg_t in ("custom:point", "custom:box") else pg_t
+    return Expr(CastNode(expr=inner, pg_type=pg_t), pg_type=out_pg, slot_binders=binders)
+
+
+def extract(field: ExtractField, expr: object) -> Expr[Decimal]:
+    if not isinstance(field, ExtractField):
+        raise TypeError(f"extract() field must be ExtractField, got {type(field).__name__}")
+    inner, binders = to_expr_node(expr)
+    return Expr(ExtractNode(field=field, expr=inner), pg_type="numeric", slot_binders=binders)
+
+
+@overload
+def tuple_[T1](a: _TArg[T1]) -> Expr[tuple[T1]]: ...
+@overload
+def tuple_[T1, T2](a: _TArg[T1], b: _TArg[T2]) -> Expr[tuple[T1, T2]]: ...
+@overload
+def tuple_[T1, T2, T3](a: _TArg[T1], b: _TArg[T2], c: _TArg[T3]) -> Expr[tuple[T1, T2, T3]]: ...
+@overload
+def tuple_[T1, T2, T3, T4](
+    a: _TArg[T1], b: _TArg[T2], c: _TArg[T3], d: _TArg[T4]
+) -> Expr[tuple[T1, T2, T3, T4]]: ...
+@overload
+def tuple_(*items: object) -> Expr[tuple[object, ...]]: ...
+def tuple_(*items: object) -> Expr[tuple[object, ...]]:
+    if not items:
+        raise ValueError("pg.tuple_() requires at least one element.")
+    nodes: list[ExprNode] = []
+    binders: list[tuple[str, SlotBinder]] = []
+    for item in items:
+        n, b = to_expr_node(item)
+        nodes.append(n)
+        binders.extend(b)
+    return Expr(TupleNode(items=tuple(nodes)), slot_binders=tuple(binders))
+
+
+def setting[T](name: str, value_type: type[T]) -> Setting[T]:
+    return Setting(name=name, value_type=value_type)
+
+
+__all__ = [
+    "_NowExpr",
+    "and_",
+    "build_func_expr",
+    "case",
+    "cast",
+    "coalesce",
+    "extract",
+    "func",
+    "greatest",
+    "least",
+    "lit",
+    "now",
+    "nullif",
+    "or_",
+    "param",
+    "setting",
+    "tuple_",
+]

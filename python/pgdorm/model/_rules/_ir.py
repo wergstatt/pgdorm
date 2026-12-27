@@ -1,0 +1,128 @@
+"""Resolved table constraint, index, and DDL IR specification dataclasses."""
+
+from dataclasses import dataclass
+
+from pgdorm.enums import IndexMethod, IndexOrder, OnCommit, OnDelete
+from pgdorm.model._expr import ExprNode
+from pgdorm.model._fields import GeneratedSpec
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedForeignKey:
+    name: str | None
+    columns: tuple[str, ...]
+    ref_schema: str | None
+    ref_table: str
+    ref_columns: tuple[str, ...]
+    on_delete: OnDelete = OnDelete.RESTRICT
+    on_delete_columns: tuple[str, ...] = ()
+    deferrable: bool = False
+    initially_deferred: bool = False
+    auto_index: bool = True
+    enforced: bool = True
+    period: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedUnique:
+    name: str
+    columns: tuple[str, ...]
+    nulls_not_distinct: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedIndex:
+    name: str
+    columns: tuple[str, ...]
+    unique: bool = False
+    nulls_not_distinct: bool = False
+    using: IndexMethod | str = IndexMethod.BTREE
+    where_sql: str | None = None
+    where_expr: ExprNode | None = None
+    column_orders: tuple[IndexOrder | str, ...] = ()
+    opclasses: tuple[str | None, ...] = ()
+    exprs: tuple[str | None, ...] = ()
+    include: tuple[str, ...] = ()
+    storage_params: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedTemporal:
+    name: str
+    columns: tuple[str, ...]
+    range_column: str
+    is_primary_key: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedExclude:
+    name: str
+    using: IndexMethod | str = IndexMethod.GIST
+    elements: tuple[tuple[str, str], ...] = ()
+    where_sql: str | None = None
+    where_expr: ExprNode | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedCheck:
+    name: str
+    expr_sql: str
+    enforced: bool = True
+    expr: ExprNode | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DiscriminatedRootInfo:
+    discriminator_col: str
+    type_table: type[object]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ColumnIrSpec:
+    name: str
+    pg_type: str
+    nullable: bool = False
+    primary_key: bool = False
+    identity: bool = False
+    unique: bool = False
+    nulls_not_distinct: bool = False
+    default_sql: str | None = None
+    generated: GeneratedSpec | None = None
+    collation: str | None = None
+    comment: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TableIrSpec:
+    schema: str | None
+    name: str
+    columns: tuple[ColumnIrSpec, ...]
+    pk_order: tuple[str, ...] = ()
+    foreign_keys: tuple[ResolvedForeignKey, ...] = ()
+    unique_constraints: tuple[ResolvedUnique, ...] = ()
+    indexes: tuple[ResolvedIndex, ...] = ()
+    temporal_constraints: tuple[ResolvedTemporal, ...] = ()
+    excludes: tuple[ResolvedExclude, ...] = ()
+    checks: tuple[ResolvedCheck, ...] = ()
+    partition_by: object = None
+    external_partition: bool = False
+    temp: OnCommit | None = None
+    unlogged: bool = False
+    comment: str | None = None
+    preserved_constraints: tuple[str, ...] = ()
+    rls_enabled: bool = False
+    rls_forced: bool = False
+    policies: tuple[object, ...] = ()
+
+
+__all__ = [
+    "ColumnIrSpec",
+    "DiscriminatedRootInfo",
+    "ResolvedCheck",
+    "ResolvedExclude",
+    "ResolvedForeignKey",
+    "ResolvedIndex",
+    "ResolvedTemporal",
+    "ResolvedUnique",
+    "TableIrSpec",
+]

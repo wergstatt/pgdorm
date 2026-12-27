@@ -1,0 +1,416 @@
+"""Pure AST node builders for domain SQL operators (LIKE, regex, JSONB, FTS, ltree, inet, op)."""
+
+from collections.abc import Sequence
+from string.templatelib import Template
+from typing import Protocol
+
+from pgdorm.model._expr._ast import (
+    AtTimeZoneNode,
+    BetweenNode,
+    BinaryOpNode,
+    BoolCombineNode,
+    CastNode,
+    CollateNode,
+    CompareNode,
+    ExprNode,
+    FilterNode,
+    FuncNode,
+    IsDistinctNode,
+    LikeNode,
+    LitNode,
+    TupleNode,
+    WindowNode,
+)
+from pgdorm.model._expr._errors import QueryBuildError, SchemaLintError
+from pgdorm.model._expr._expr_arith import (
+    build_floordiv_node,
+    build_mod_node,
+    build_tuple_compare,
+    coerce_arith_rhs,
+    coerce_compare_rhs,
+    infer_arith_pg_type,
+    reject_null_operand,
+    reject_setting,
+    to_expr_node,
+)
+from pgdorm.model._expr._expr_base import coerce_bool_predicate
+from pgdorm.model._expr._expr_ops import (
+    build_array_mut_node,
+    build_contained_by_node,
+    build_contains_node,
+    build_in_any_node,
+    build_json_key_node,
+    build_json_keys_node,
+    build_like_template_node,
+    escape_like,
+    resolve_cast_target,
+)
+from pgdorm.model._expr._idents import validate_collation
+from pgdorm.model._expr._pg_markers import InfixOp
+from pgdorm.model._expr._setting import OrderSpec, ParamRef, SlotBinder, WindowFrame
+
+_INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
+type _Binders = tuple[tuple[str, SlotBinder], ...]
+type _NodeBinders = tuple[ExprNode, _Binders]
+type _NodeTyBinders = tuple[ExprNode, str | None, _Binders]
+
+
+class _ExprLike(Protocol):
+    @property
+    def _pg_type(self) -> str | None: ...
+    def _as_expr_node(self) -> ExprNode: ...
+    def _col_slot_binder(self) -> SlotBinder | None: ...
+
+
+def cmp(expr: _ExprLike, op: str, other: object) -> _NodeBinders:
+    lhs = expr._as_expr_node()
+    if isinstance(lhs, TupleNode):
+        return build_tuple_compare(lhs.items, op, other)
+    if op not in ("=", "<>"):
+        reject_null_operand(other, ctx=f"operator {op!r}")
+    rhs, extra = coerce_compare_rhs(expr._pg_type, other, expr._col_slot_binder(), op=op)
+    return CompareNode(op=op, left=lhs, right=rhs), extra
+
+
+def arith(expr: _ExprLike, op: str, other: object, *, reverse: bool = False) -> _NodeTyBinders:
+    lhs, lty = expr._as_expr_node(), expr._pg_type
+    rnode, rty, extra = coerce_arith_rhs(lty, other)
+    left_n, right_n = (rnode, lhs) if reverse else (lhs, rnode)
+    left_t, right_t = (rty, lty) if reverse else (lty, rty)
+    node: ExprNode = BinaryOpNode(op=op, left=left_n, right=right_n)
+    res_ty = infer_arith_pg_type(op, left_t, right_t)
+    if op == "/" and left_t in _INT_PG_TYPES and right_t in _INT_PG_TYPES:
+        node = CastNode(expr=node, pg_type="numeric")
+    return node, res_ty, extra
+
+
+def floordiv(expr: _ExprLike, other: object, *, reverse: bool = False) -> _NodeTyBinders:
+    lhs, lty = expr._as_expr_node(), expr._pg_type
+    rnode, rty, extra = coerce_arith_rhs(lty, other)
+    node, res_ty = (
+        build_floordiv_node(rnode, lhs, rty, lty)
+        if reverse
+        else build_floordiv_node(lhs, rnode, lty, rty)
+    )
+    return node, res_ty, extra
+
+
+def mod(expr: _ExprLike, other: object, *, reverse: bool = False) -> _NodeTyBinders:
+    lhs, lty = expr._as_expr_node(), expr._pg_type
+    rnode, rty, extra = coerce_arith_rhs(lty, other)
+    node, res_ty = (
+        build_mod_node(rnode, lhs, rty, lty) if reverse else build_mod_node(lhs, rnode, lty, rty)
+    )
+    return node, res_ty, extra
+
+
+def bool_bin(op: str, l_node: ExprNode, r_node: ExprNode) -> BoolCombineNode:
+    l_i = l_node.items if isinstance(l_node, BoolCombineNode) and l_node.op == op else (l_node,)
+    r_i = r_node.items if isinstance(r_node, BoolCombineNode) and r_node.op == op else (r_node,)
+    return BoolCombineNode(op=op, items=(*l_i, *r_i))
+
+
+def is_distinct(expr: _ExprLike, other: object, *, negated: bool) -> _NodeBinders:
+    rhs, b = to_expr_node(other, expected_pg_type=expr._pg_type, col_binder=expr._col_slot_binder())
+    return IsDistinctNode(left=expr._as_expr_node(), right=rhs, negated=negated), b
+
+
+def between(expr: _ExprLike, low: object, high: object, *, negated: bool) -> _NodeBinders:
+    ctx = "not_between()" if negated else "between()"
+    reject_null_operand(low, ctx=ctx)
+    reject_null_operand(high, ctx=ctx)
+    ln, b1 = to_expr_node(low, expected_pg_type=expr._pg_type, col_binder=expr._col_slot_binder())
+    hn, b2 = to_expr_node(high, expected_pg_type=expr._pg_type, col_binder=expr._col_slot_binder())
+    return BetweenNode(expr=expr._as_expr_node(), low=ln, high=hn, negated=negated), (*b1, *b2)
+
+
+def in_any(expr: _ExprLike, values: object, *, negated: bool) -> _NodeBinders:
+    return build_in_any_node(
+        expr._as_expr_node(),
+        values,
+        lhs_pg_type=expr._pg_type,
+        col_binder=expr._col_slot_binder(),
+        negated=negated,
+    )
+
+
+def like(expr: _ExprLike, pattern: object, *, ilike: bool, negated: bool) -> _NodeBinders:
+    reject_null_operand(pattern, ctx="LIKE/ILIKE")
+    pnode, extra = to_expr_node(pattern, expected_pg_type="text")
+    return LikeNode(expr=expr._as_expr_node(), pattern=pnode, ilike=ilike, negated=negated), extra
+
+
+def substr_like(
+    expr: _ExprLike, needle: str, *, fmt: str, ctx: str, case_sensitive: bool
+) -> ExprNode:
+    reject_null_operand(needle, ctx=ctx)
+    if not isinstance(needle, str):
+        raise TypeError(f"{ctx} expects a str substring, got {type(needle).__name__}")
+    if not isinstance(case_sensitive, bool):
+        raise TypeError("case_sensitive must be a bool")
+    return LikeNode(
+        expr=expr._as_expr_node(),
+        pattern=LitNode(value=fmt.format(escape_like(needle)), pg_type="text"),
+        ilike=not case_sensitive,
+        escape=LitNode(value="\\", pg_type="text"),
+    )
+
+
+def startswith(expr: _ExprLike, prefix: str, case_sensitive: bool) -> ExprNode:
+    return substr_like(expr, prefix, fmt="{}%", ctx="startswith()", case_sensitive=case_sensitive)
+
+
+def endswith(expr: _ExprLike, suffix: str, case_sensitive: bool) -> ExprNode:
+    return substr_like(expr, suffix, fmt="%{}", ctx="endswith()", case_sensitive=case_sensitive)
+
+
+def is_bool(expr: _ExprLike, value: bool, negated: bool) -> ExprNode:
+    from pgdorm.model._expr._ast import IsBoolNode  # noqa: PLC0415
+
+    return IsBoolNode(expr=expr._as_expr_node(), value=value, negated=negated)
+
+
+def resolve_named_name(node: ExprNode, name: str | None, col_ref: tuple[str, str] | None) -> str:
+    from pgdorm.model._expr._ast import ColNode  # noqa: PLC0415
+
+    if name is not None:
+        return name
+    if col_ref is not None:
+        return col_ref[1]
+    return node.name if isinstance(node, ColNode) else ""
+
+
+def like_tmpl(expr: _ExprLike, template: Template, *, ilike: bool) -> ExprNode:
+    return build_like_template_node(expr._as_expr_node(), template, ilike=ilike)
+
+
+def typed_bin(expr: _ExprLike, op: str, other: object, expected: str | None) -> _NodeBinders:
+    reject_setting(other)
+    rnode, extra = to_expr_node(other, expected_pg_type=expected)
+    return BinaryOpNode(op=op, left=expr._as_expr_node(), right=rnode), extra
+
+
+def regex(expr: _ExprLike, pattern: object, *, op: str, ctx: str) -> _NodeBinders:
+    reject_null_operand(pattern, ctx=ctx)
+    pnode, extra = to_expr_node(pattern, expected_pg_type="text")
+    return BinaryOpNode(op=op, left=expr._as_expr_node(), right=pnode), extra
+
+
+def collate(expr: _ExprLike, collation: str) -> ExprNode:
+    try:
+        valid = validate_collation(collation)
+    except SchemaLintError as exc:
+        raise QueryBuildError(str(exc)) from exc
+    return CollateNode(expr=expr._as_expr_node(), collation=valid)
+
+
+def at_tz(expr: _ExprLike, tz: object) -> _NodeTyBinders:
+    rnode, extra = to_expr_node(tz, expected_pg_type="text")
+    res_ty = "timestamp" if expr._pg_type == "timestamptz" else "timestamptz"
+    return AtTimeZoneNode(expr=expr._as_expr_node(), tz=rnode), res_ty, extra
+
+
+def contains(expr: _ExprLike, other: object, *, case_sensitive: bool) -> _NodeBinders:
+    return build_contains_node(
+        expr._as_expr_node(), other, lhs_pg_type=expr._pg_type, case_sensitive=case_sensitive
+    )
+
+
+def contained_by(expr: _ExprLike, other: object) -> _NodeBinders:
+    return build_contained_by_node(expr._as_expr_node(), other, lhs_pg_type=expr._pg_type)
+
+
+def overlaps(expr: _ExprLike, other: object) -> _NodeBinders:
+    reject_null_operand(other, ctx="overlaps()")
+    return typed_bin(expr, "&&", other, expr._pg_type)
+
+
+def arr_mut(expr: _ExprLike, fn: str, *args: object) -> _NodeTyBinders:
+    return build_array_mut_node(fn, expr._as_expr_node(), expr._pg_type, *args)
+
+
+def json_key(expr: _ExprLike, op: str, key: object) -> _NodeBinders:
+    return build_json_key_node(expr._as_expr_node(), op, key)
+
+
+def json_keys(expr: _ExprLike, op: str, keys: object) -> _NodeBinders:
+    return build_json_keys_node(expr._as_expr_node(), op, keys)
+
+
+def json_has_key(expr: _ExprLike, key: object) -> _NodeBinders:
+    reject_setting(key)
+    if not (isinstance(key, (str, ParamRef)) or hasattr(key, "_as_expr_node")):
+        raise TypeError(f"json_has_key() expects a str key, got {type(key).__name__}")
+    rnode, extra = to_expr_node(key, expected_pg_type="text")
+    return BinaryOpNode(op="?", left=expr._as_expr_node(), right=rnode), extra
+
+
+def infix_op[R](expr: _ExprLike, operator: InfixOp[R], other: object) -> _NodeTyBinders:
+    if not isinstance(operator, InfixOp):
+        raise TypeError(
+            f".op() requires a typed pg.InfixOp instance, got {type(operator).__name__}"
+        )
+    rnode, extra = to_expr_node(other, expected_pg_type=expr._pg_type)
+    ret_pg = "bool" if operator.returns is bool else "float8" if operator.returns is float else None
+    return BinaryOpNode(op=operator.symbol, left=expr._as_expr_node(), right=rnode), ret_pg, extra
+
+
+def cast_node(expr: _ExprLike, target: object, *, returns: object) -> tuple[ExprNode, str]:
+    pg_t = resolve_cast_target(target, returns=returns)
+    return CastNode(expr=expr._as_expr_node(), pg_type=pg_t), pg_t
+
+
+def bool_op(lhs: object, op: str, rhs: object) -> _NodeBinders:
+    left = coerce_bool_predicate(lhs, context=f"boolean {op}")
+    right = coerce_bool_predicate(rhs, context=f"boolean {op}")
+    return bool_bin(op, left._as_expr_node(), right._as_expr_node()), getattr(
+        right, "_slot_binders", ()
+    )
+
+
+def bool_not(val: object) -> ExprNode:
+    from pgdorm.model._expr._ast import UnaryOpNode  # noqa: PLC0415
+
+    p = coerce_bool_predicate(val, context="boolean NOT")
+    return UnaryOpNode(op="NOT", operand=p._as_expr_node())
+
+
+def validate_alias(name: str) -> str:
+    if not isinstance(name, str) or not name.strip():
+        raise QueryBuildError("Expression alias must be a non-empty alias string")
+    return name
+
+
+def filter_node(expr: _ExprLike, predicate: object) -> _NodeBinders:
+    node = expr._as_expr_node()
+    if not (isinstance(node, FuncNode) and node.is_aggregate):
+        raise TypeError(".filter(...) is only valid on aggregate expressions")
+    p = coerce_bool_predicate(predicate, context="FILTER (WHERE ...)")
+    return FilterNode(agg=node, predicate=p._as_expr_node()), getattr(p, "_slot_binders", ())
+
+
+def within_group_node(expr: _ExprLike, order_by: tuple[object, ...]) -> _NodeBinders:
+    node = expr._as_expr_node()
+    if not isinstance(node, FuncNode):
+        raise TypeError(".within_group(...) is only valid on ordered-set aggregate expressions")
+    if not order_by:
+        raise QueryBuildError(".within_group(...) requires at least one ordering expression")
+    specs = _normalize_order_by(order_by)
+    binders: list[tuple[str, SlotBinder]] = []
+    for sp in specs:
+        binders.extend(getattr(sp.expr, "_slot_binders", ()))
+    new_fn = FuncNode(
+        name=node.name,
+        args=node.args,
+        distinct=node.distinct,
+        order_by=node.order_by,
+        within_group=specs,
+        star=node.star,
+        is_aggregate=True,
+        is_window=node.is_window,
+        niladic=node.niladic,
+    )
+    return new_fn, tuple(binders)
+
+
+def window_for(
+    expr: _ExprLike, partition_by: object, order_by: object, frame: WindowFrame | None
+) -> WindowNode:
+    return window_node(
+        expr._as_expr_node(), partition_by=partition_by, order_by=order_by, frame=frame
+    )
+
+
+def window_node(
+    node: ExprNode,
+    *,
+    partition_by: object,
+    order_by: object,
+    frame: WindowFrame | None,
+) -> WindowNode:
+    is_agg_or_win = isinstance(node, FilterNode) or (
+        isinstance(node, FuncNode) and (node.is_aggregate or node.is_window)
+    )
+    if not is_agg_or_win:
+        raise TypeError(".over(...) is only valid on aggregate or window expressions")
+    if frame is not None and not isinstance(frame, WindowFrame):
+        raise TypeError(
+            f".over(frame=...) requires a typed pg.WindowFrame, got {type(frame).__name__}"
+        )
+    return WindowNode(
+        expr=node,
+        partition_by=_normalize_partition_by(partition_by),
+        order_by=_normalize_order_by(order_by),
+        frame=frame,
+    )
+
+
+def _as_node_item(item: object) -> ExprNode:
+    if isinstance(item, str):
+        return LitNode(value=item, pg_type="text")
+    fn = getattr(item, "_as_expr_node", None)
+    if callable(fn):
+        res = fn()
+        if isinstance(res, ExprNode):
+            return res
+    raise TypeError(f"Expected Expr or Col in PARTITION BY, got {type(item).__name__}")
+
+
+def _normalize_partition_by(partition_by: object) -> tuple[ExprNode, ...]:
+    if partition_by is None:
+        return ()
+    if isinstance(partition_by, str) or hasattr(partition_by, "_as_expr_node"):
+        return (_as_node_item(partition_by),)
+    if isinstance(partition_by, Sequence):
+        return tuple(_as_node_item(it) for it in partition_by)
+    return ()
+
+
+def _as_order_item(item: object) -> OrderSpec:
+    if isinstance(item, OrderSpec):
+        return item
+    fn = getattr(item, "asc", None)
+    if callable(fn):
+        res = fn()
+        if isinstance(res, OrderSpec):
+            return res
+    raise TypeError(f"Expected OrderSpec or Expr in ORDER BY, got {type(item).__name__}")
+
+
+def _normalize_order_by(order_by: object) -> tuple[OrderSpec, ...]:
+    if order_by is None:
+        return ()
+    if isinstance(order_by, OrderSpec) or hasattr(order_by, "asc"):
+        return (_as_order_item(order_by),)
+    if isinstance(order_by, Sequence):
+        return tuple(_as_order_item(it) for it in order_by)
+    return ()
+
+
+__all__ = [
+    "arith",
+    "arr_mut",
+    "at_tz",
+    "between",
+    "bool_bin",
+    "cast_node",
+    "cmp",
+    "collate",
+    "contained_by",
+    "contains",
+    "floordiv",
+    "in_any",
+    "infix_op",
+    "is_distinct",
+    "json_has_key",
+    "json_key",
+    "json_keys",
+    "like",
+    "like_tmpl",
+    "mod",
+    "overlaps",
+    "regex",
+    "substr_like",
+    "typed_bin",
+    "window_node",
+]
