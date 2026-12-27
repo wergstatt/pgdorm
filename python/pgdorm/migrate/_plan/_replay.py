@@ -1,6 +1,6 @@
 """Offline migration replay to `SchemaSnapshot`."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
@@ -12,7 +12,14 @@ from pgdorm.migrate._catalog import (
 )
 from pgdorm.migrate._plan._op_base import PlanOp, resolve_op_target
 from pgdorm.migrate._plan._ops_columns import RenameColumn
-from pgdorm.migrate._plan._ops_ext_coll import CreateExtension
+from pgdorm.migrate._plan._ops_data import RunPython
+from pgdorm.migrate._plan._ops_ext_coll import CreateCollation, CreateExtension, DropCollation
+from pgdorm.migrate._plan._ops_maint import (
+    AnalyzeTable,
+    CreatePartitions,
+    ReindexIndex,
+    RepackTable,
+)
 from pgdorm.migrate._plan._ops_rbac import (
     CreateRole,
     GrantRole,
@@ -34,7 +41,12 @@ from pgdorm.migrate._plan._ops_table import (
     DropTable,
     RenameTable,
 )
-from pgdorm.migrate._plan._replay_table import _mutate_table, _rename_column_in_tbl
+from pgdorm.migrate._plan._ops_triggers import CreateAppendOnlyTrigger, DropAppendOnlyTrigger
+from pgdorm.migrate._plan._replay_table import (
+    _TABLE_MUTATORS,
+    _mutate_table,
+    _rename_column_in_tbl,
+)
 from pgdorm.migrate.enums import DefaultPrivilegeObject, GrantTargetKind, Privilege
 
 _TABLE_ALL: tuple[Privilege, ...] = (
@@ -48,13 +60,18 @@ _TABLE_ALL: tuple[Privilege, ...] = (
 )
 _SEQ_ALL: tuple[Privilege, ...] = (Privilege.USAGE, Privilege.SELECT, Privilege.UPDATE)
 _SCHEMA_ALL: tuple[Privilege, ...] = (Privilege.USAGE, Privilege.CREATE)
-_NOOP_TABLE_OPS: frozenset[str] = frozenset(
+
+_NOOP_REPLAY_OPS: frozenset[type[PlanOp]] = frozenset(
     {
-        "create_partitions",
-        "analyze_table",
-        "repack_table",
-        "create_append_only_trigger",
-        "drop_append_only_trigger",
+        AnalyzeTable,
+        CreateAppendOnlyTrigger,
+        CreateCollation,
+        CreatePartitions,
+        DropAppendOnlyTrigger,
+        DropCollation,
+        ReindexIndex,
+        RepackTable,
+        RunPython,
     }
 )
 
@@ -101,6 +118,18 @@ class _ReplayState:
             if k[1] == bare and explicit_schema is None and "." not in table_ref:
                 return k
         return (sch, bare)
+
+    def _apply_create_schema(self, op: CreateSchema) -> None:
+        if op.schema not in self.schemas:
+            self.schemas.append(op.schema)
+
+    def _apply_drop_schema(self, op: DropSchema) -> None:
+        self.schemas = [s for s in self.schemas if s != op.schema]
+        for k in [k for k in self.tables if k[0] == op.schema]:
+            del self.tables[k]
+
+    def _apply_create_extension(self, op: CreateExtension) -> None:
+        self.extensions.add(op.name)
 
     def _apply_create_table(self, op: CreateTable) -> None:
         sch = op.table.schema or self.schema
@@ -171,92 +200,50 @@ class _ReplayState:
             if new_fks != other_tbl.foreign_keys:
                 self.tables[other_k] = replace(other_tbl, foreign_keys=new_fks)
 
-    def _apply_schema_or_lifecycle(self, op: PlanOp) -> bool:
-        if isinstance(op, CreateSchema):
-            if op.schema not in self.schemas:
-                self.schemas.append(op.schema)
-            return True
-        if isinstance(op, DropSchema):
-            self.schemas = [s for s in self.schemas if s != op.schema]
-            for k in [k for k in self.tables if k[0] == op.schema]:
-                del self.tables[k]
-            return True
-        if isinstance(op, CreateExtension):
-            self.extensions.add(op.name)
-            return True
-        if isinstance(op, CreateTable):
-            self._apply_create_table(op)
-            return True
-        if isinstance(op, DropTable):
-            self._apply_drop_table(op)
-            return True
-        return False
+    def _apply_create_role(self, op: CreateRole) -> None:
+        self.roles.setdefault(op.name, set())
+
+    def _apply_grant_role(self, op: GrantRole) -> None:
+        self.roles.setdefault(op.role, set()).add(op.grantee)
+
+    def _apply_revoke_role(self, op: RevokeRole) -> None:
+        self.roles.setdefault(op.role, set()).discard(op.grantee)
+
+    def _apply_grant_schema(self, op: GrantSchema) -> None:
+        self._mut_grant(op.role, GrantTargetKind.SCHEMA, op.schema, None, op.privileges, False)
+
+    def _apply_revoke_schema(self, op: RevokeSchema) -> None:
+        self._mut_grant(op.role, GrantTargetKind.SCHEMA, op.schema, None, op.privileges, True)
+
+    def _apply_grant_table(self, op: GrantTable) -> None:
+        sch, bare = self._find_key(op.table, op.schema)
+        self._mut_grant(op.role, GrantTargetKind.TABLE, sch, bare, op.privileges, False)
+
+    def _apply_revoke_table(self, op: RevokeTable) -> None:
+        sch, bare = self._find_key(op.table, op.schema)
+        self._mut_grant(op.role, GrantTargetKind.TABLE, sch, bare, op.privileges, True)
+
+    def _apply_grant_schema_sequences(self, op: GrantSchemaSequences) -> None:
+        self._mut_grant(op.role, GrantTargetKind.SEQUENCES, op.schema, None, op.privileges, False)
+
+    def _apply_revoke_schema_sequences(self, op: RevokeSchemaSequences) -> None:
+        self._mut_grant(op.role, GrantTargetKind.SEQUENCES, op.schema, None, op.privileges, True)
+
+    def _apply_alter_default_privileges(self, op: AlterDefaultPrivileges) -> None:
+        kind = (
+            GrantTargetKind.DEFAULT_TABLES
+            if op.object_kind is DefaultPrivilegeObject.TABLES
+            else GrantTargetKind.DEFAULT_SEQUENCES
+        )
+        self._mut_grant(op.role, kind, op.schema, None, op.privileges, op.revoke)
 
     def apply(self, op: PlanOp) -> None:
-        if self._apply_schema_or_lifecycle(op):
+        op_type = type(op)
+        if (applier := _STATE_APPLIERS.get(op_type)) is not None:
+            applier(self, op)
             return
-        if isinstance(op, RenameTable):
-            self._apply_rename_table(op)
-        elif isinstance(op, RenameColumn):
-            self._apply_rename_column(op)
-        elif not self._apply_rbac(op):
+        if op_type in _TABLE_MUTATORS:
             self._apply_table_op(op)
-
-    def _apply_role_op(self, op: PlanOp) -> bool:
-        if isinstance(op, CreateRole):
-            self.roles.setdefault(op.name, set())
-            return True
-        if isinstance(op, GrantRole):
-            self.roles.setdefault(op.role, set()).add(op.grantee)
-            return True
-        if isinstance(op, RevokeRole):
-            self.roles.setdefault(op.role, set()).discard(op.grantee)
-            return True
-        return False
-
-    def _apply_rbac(self, op: PlanOp) -> bool:
-        if self._apply_role_op(op):
-            return True
-        if isinstance(op, (GrantSchema, RevokeSchema)):
-            self._mut_grant(
-                op.role,
-                GrantTargetKind.SCHEMA,
-                op.schema,
-                None,
-                op.privileges,
-                isinstance(op, RevokeSchema),
-            )
-            return True
-        if isinstance(op, (GrantTable, RevokeTable)):
-            sch, bare = self._find_key(op.table, op.schema)
-            self._mut_grant(
-                op.role,
-                GrantTargetKind.TABLE,
-                sch,
-                bare,
-                op.privileges,
-                isinstance(op, RevokeTable),
-            )
-            return True
-        if isinstance(op, (GrantSchemaSequences, RevokeSchemaSequences)):
-            self._mut_grant(
-                op.role,
-                GrantTargetKind.SEQUENCES,
-                op.schema,
-                None,
-                op.privileges,
-                isinstance(op, RevokeSchemaSequences),
-            )
-            return True
-        if isinstance(op, AlterDefaultPrivileges):
-            kind = (
-                GrantTargetKind.DEFAULT_TABLES
-                if op.object_kind is DefaultPrivilegeObject.TABLES
-                else GrantTargetKind.DEFAULT_SEQUENCES
-            )
-            self._mut_grant(op.role, kind, op.schema, None, op.privileges, op.revoke)
-            return True
-        return False
 
     def _mut_grant(
         self,
@@ -278,9 +265,7 @@ class _ReplayState:
             cur.update(expanded)
 
     def _apply_table_op(self, op: PlanOp) -> None:
-        tbl_ref = getattr(op, "table", None)
-        if not isinstance(tbl_ref, str) or op.op_kind in _NOOP_TABLE_OPS:
-            return
+        tbl_ref = str(getattr(op, "table", ""))
         exp_sch = getattr(op, "schema", None)
         key = self._find_key(tbl_ref, exp_sch if isinstance(exp_sch, str) else None)
         tbl = self.tables.get(key)
@@ -321,6 +306,27 @@ class _ReplayState:
             roles=roles,
             grants=grants,
         )
+
+
+_STATE_APPLIERS: dict[type[PlanOp], Callable[..., None]] = {
+    CreateSchema: _ReplayState._apply_create_schema,
+    DropSchema: _ReplayState._apply_drop_schema,
+    CreateExtension: _ReplayState._apply_create_extension,
+    CreateTable: _ReplayState._apply_create_table,
+    DropTable: _ReplayState._apply_drop_table,
+    RenameTable: _ReplayState._apply_rename_table,
+    RenameColumn: _ReplayState._apply_rename_column,
+    CreateRole: _ReplayState._apply_create_role,
+    GrantRole: _ReplayState._apply_grant_role,
+    RevokeRole: _ReplayState._apply_revoke_role,
+    GrantSchema: _ReplayState._apply_grant_schema,
+    RevokeSchema: _ReplayState._apply_revoke_schema,
+    GrantTable: _ReplayState._apply_grant_table,
+    RevokeTable: _ReplayState._apply_revoke_table,
+    GrantSchemaSequences: _ReplayState._apply_grant_schema_sequences,
+    RevokeSchemaSequences: _ReplayState._apply_revoke_schema_sequences,
+    AlterDefaultPrivileges: _ReplayState._apply_alter_default_privileges,
+}
 
 
 def replay_migrations_to_snapshot(

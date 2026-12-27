@@ -158,65 +158,87 @@ def _replace_col(
     )
 
 
-def _mutate_col_alter(tbl: TableSnapshot, op: PlanOp) -> TableSnapshot | None:
-    res: TableSnapshot | None = None
-    if isinstance(op, AlterColumnType):
-        res = _replace_col(tbl, op.column, op.op_kind, lambda c: replace(c, pg_type=op.new_type))
-    elif isinstance(op, AlterColumnExpression):
-        res = _replace_col(
-            tbl,
-            op.column,
-            op.op_kind,
-            lambda c: replace(c, generated_expr=op.new_expr, generated_stored=op.stored),
-        )
-    elif isinstance(op, SetColumnDefault):
-        res = _replace_col(
-            tbl, op.column, op.op_kind, lambda c: replace(c, default_sql=op.default_sql)
-        )
-    elif isinstance(op, DropColumnDefault):
-        res = _replace_col(tbl, op.column, op.op_kind, lambda c: replace(c, default_sql=None))
-    elif isinstance(op, SetNotNull):
-        res = _replace_col(
-            tbl,
-            op.column,
-            op.op_kind,
-            lambda c: replace(
-                c,
-                nullable=False,
-                not_null_constraint=op.constraint_name or c.not_null_constraint,
-                not_null_validated=True,
-            ),
-        )
-    elif isinstance(op, DropNotNull):
-        res = _replace_col(
-            tbl,
-            op.column,
-            op.op_kind,
-            lambda c: replace(c, nullable=True, not_null_constraint=None),
-        )
-    return res
+def _mut_add_column(tbl: TableSnapshot, op: AddColumn) -> TableSnapshot:
+    return replace(tbl, columns=(*tbl.columns, op.column))
 
 
-def _mutate_add_constraint(tbl: TableSnapshot, op: PlanOp) -> TableSnapshot | None:
-    res: TableSnapshot | None = None
-    if isinstance(op, AddPrimaryKey):
-        pk_set = set(op.columns)
-        cols = tuple(replace(c, primary_key=c.name in pk_set) for c in tbl.columns)
-        res = replace(tbl, columns=cols, primary_key_columns=op.columns, primary_key_name=op.name)
-    elif isinstance(op, AddForeignKey):
-        res = replace(tbl, foreign_keys=(*tbl.foreign_keys, replace(op.fk, validated=True)))
-    elif isinstance(op, AddUnique):
-        res = replace(tbl, unique_constraints=(*tbl.unique_constraints, op.unique))
-    elif isinstance(op, AddCheck):
-        res = replace(tbl, checks=(*tbl.checks, replace(op.check, validated=True)))
-    elif isinstance(op, AddExclude):
-        res = replace(tbl, excludes=(*tbl.excludes, op.exclude))
-    elif isinstance(op, AddTemporalConstraint):
-        res = replace(tbl, temporal_constraints=(*tbl.temporal_constraints, op.temporal))
-    return res
+def _mut_drop_column(tbl: TableSnapshot, op: DropColumn) -> TableSnapshot:
+    return _drop_column_cascade(tbl, op.column)
 
 
-def _mutate_drop_constraint(tbl: TableSnapshot, op: DropConstraint) -> TableSnapshot:
+def _mut_alter_col_type(tbl: TableSnapshot, op: AlterColumnType) -> TableSnapshot:
+    return _replace_col(tbl, op.column, op.op_kind, lambda c: replace(c, pg_type=op.new_type))
+
+
+def _mut_alter_col_expr(tbl: TableSnapshot, op: AlterColumnExpression) -> TableSnapshot:
+    return _replace_col(
+        tbl,
+        op.column,
+        op.op_kind,
+        lambda c: replace(c, generated_expr=op.new_expr, generated_stored=op.stored),
+    )
+
+
+def _mut_set_col_default(tbl: TableSnapshot, op: SetColumnDefault) -> TableSnapshot:
+    return _replace_col(
+        tbl, op.column, op.op_kind, lambda c: replace(c, default_sql=op.default_sql)
+    )
+
+
+def _mut_drop_col_default(tbl: TableSnapshot, op: DropColumnDefault) -> TableSnapshot:
+    return _replace_col(tbl, op.column, op.op_kind, lambda c: replace(c, default_sql=None))
+
+
+def _mut_set_not_null(tbl: TableSnapshot, op: SetNotNull) -> TableSnapshot:
+    return _replace_col(
+        tbl,
+        op.column,
+        op.op_kind,
+        lambda c: replace(
+            c,
+            nullable=False,
+            not_null_constraint=op.constraint_name or c.not_null_constraint,
+            not_null_validated=True,
+        ),
+    )
+
+
+def _mut_drop_not_null(tbl: TableSnapshot, op: DropNotNull) -> TableSnapshot:
+    return _replace_col(
+        tbl,
+        op.column,
+        op.op_kind,
+        lambda c: replace(c, nullable=True, not_null_constraint=None),
+    )
+
+
+def _mut_add_pk(tbl: TableSnapshot, op: AddPrimaryKey) -> TableSnapshot:
+    pk_set = set(op.columns)
+    cols = tuple(replace(c, primary_key=c.name in pk_set) for c in tbl.columns)
+    return replace(tbl, columns=cols, primary_key_columns=op.columns, primary_key_name=op.name)
+
+
+def _mut_add_fk(tbl: TableSnapshot, op: AddForeignKey) -> TableSnapshot:
+    return replace(tbl, foreign_keys=(*tbl.foreign_keys, replace(op.fk, validated=True)))
+
+
+def _mut_add_unique(tbl: TableSnapshot, op: AddUnique) -> TableSnapshot:
+    return replace(tbl, unique_constraints=(*tbl.unique_constraints, op.unique))
+
+
+def _mut_add_check(tbl: TableSnapshot, op: AddCheck) -> TableSnapshot:
+    return replace(tbl, checks=(*tbl.checks, replace(op.check, validated=True)))
+
+
+def _mut_add_exclude(tbl: TableSnapshot, op: AddExclude) -> TableSnapshot:
+    return replace(tbl, excludes=(*tbl.excludes, op.exclude))
+
+
+def _mut_add_temporal(tbl: TableSnapshot, op: AddTemporalConstraint) -> TableSnapshot:
+    return replace(tbl, temporal_constraints=(*tbl.temporal_constraints, op.temporal))
+
+
+def _mut_drop_constraint(tbl: TableSnapshot, op: DropConstraint) -> TableSnapshot:
     dropping_pk = tbl.primary_key_name == op.name or op.constraint_kind.value == "pk"
     cols = tuple(replace(c, primary_key=False) for c in tbl.columns) if dropping_pk else tbl.columns
     return replace(
@@ -232,99 +254,123 @@ def _mutate_drop_constraint(tbl: TableSnapshot, op: DropConstraint) -> TableSnap
     )
 
 
-def _mutate_table_constraints(tbl: TableSnapshot, op: PlanOp) -> TableSnapshot | None:
-    added = _mutate_add_constraint(tbl, op)
-    if added is not None:
-        return added
-    if isinstance(op, DropConstraint):
-        return _mutate_drop_constraint(tbl, op)
-    if isinstance(op, ValidateConstraint):
-        return replace(
-            tbl,
-            columns=tuple(
-                replace(c, not_null_validated=True) if c.not_null_constraint == op.name else c
-                for c in tbl.columns
-            ),
-            foreign_keys=tuple(
-                replace(f, validated=True) if f.name == op.name else f for f in tbl.foreign_keys
-            ),
-            checks=tuple(
-                replace(c, validated=True) if c.name == op.name else c for c in tbl.checks
-            ),
-        )
-    if isinstance(op, AlterConstraintEnforced):
-        return replace(
-            tbl,
-            foreign_keys=tuple(
-                replace(f, enforced=op.enforced, validated=op.enforced) if f.name == op.name else f
-                for f in tbl.foreign_keys
-            ),
-            checks=tuple(
-                replace(c, enforced=op.enforced, validated=op.enforced) if c.name == op.name else c
-                for c in tbl.checks
-            ),
-        )
-    if isinstance(op, RenameConstraint):
-        return _rename_constraint_in_tbl(tbl, op.old_name, op.new_name)
-    return None
+def _mut_validate_constraint(tbl: TableSnapshot, op: ValidateConstraint) -> TableSnapshot:
+    return replace(
+        tbl,
+        columns=tuple(
+            replace(c, not_null_validated=True) if c.not_null_constraint == op.name else c
+            for c in tbl.columns
+        ),
+        foreign_keys=tuple(
+            replace(f, validated=True) if f.name == op.name else f for f in tbl.foreign_keys
+        ),
+        checks=tuple(replace(c, validated=True) if c.name == op.name else c for c in tbl.checks),
+    )
 
 
-def _mutate_index_or_rls(tbl: TableSnapshot, op: PlanOp) -> TableSnapshot | None:
-    res: TableSnapshot | None = None
-    if isinstance(op, CreateIndex):
-        res = replace(tbl, indexes=(*tbl.indexes, replace(op.index, valid=True)))
-    elif isinstance(op, DropIndex):
-        res = replace(tbl, indexes=tuple(i for i in tbl.indexes if i.name != op.name))
-    elif isinstance(op, RenameIndex):
-        res = replace(
-            tbl,
-            indexes=tuple(
-                replace(i, name=op.new_name) if i.name == op.old_name else i for i in tbl.indexes
-            ),
-        )
-    elif isinstance(op, EnableRls):
-        res = replace(tbl, rls_enabled=True, rls_forced=tbl.rls_forced or op.force)
-    elif isinstance(op, ForceRls):
-        res = replace(tbl, rls_forced=op.force)
-    elif isinstance(op, DisableRls):
-        res = replace(tbl, rls_enabled=False, rls_forced=False if op.no_force else tbl.rls_forced)
-    return res
+def _mut_alter_constraint_enforced(
+    tbl: TableSnapshot, op: AlterConstraintEnforced
+) -> TableSnapshot:
+    return replace(
+        tbl,
+        foreign_keys=tuple(
+            replace(f, enforced=op.enforced, validated=op.enforced) if f.name == op.name else f
+            for f in tbl.foreign_keys
+        ),
+        checks=tuple(
+            replace(c, enforced=op.enforced, validated=op.enforced) if c.name == op.name else c
+            for c in tbl.checks
+        ),
+    )
 
 
-def _mutate_table_misc(tbl: TableSnapshot, op: PlanOp) -> TableSnapshot:
-    res = _mutate_index_or_rls(tbl, op)
-    if res is not None:
-        return res
-    out = tbl
-    if isinstance(op, CreatePolicy):
-        existing = tuple(p for p in tbl.policies if p.name != op.policy.name)
-        out = replace(tbl, policies=tuple(sorted((*existing, op.policy), key=lambda p: p.name)))
-    elif isinstance(op, DropPolicy):
-        out = replace(tbl, policies=tuple(p for p in tbl.policies if p.name != op.name))
-    elif isinstance(op, SetComment):
-        if op.column is None:
-            out = replace(tbl, comment=op.comment)
-        else:
-            cols = tuple(
-                replace(c, comment=op.comment) if c.name == op.column else c for c in tbl.columns
-            )
-            out = replace(tbl, columns=cols)
-    elif isinstance(op, SyncTypeTable):
-        merged = dict(tbl.type_seeds) if not op.prune else {}
-        merged.update(op.seeds)
-        out = replace(tbl, type_seeds=tuple(sorted(merged.items())))
-    return out
+def _mut_rename_constraint(tbl: TableSnapshot, op: RenameConstraint) -> TableSnapshot:
+    return _rename_constraint_in_tbl(tbl, op.old_name, op.new_name)
+
+
+def _mut_create_index(tbl: TableSnapshot, op: CreateIndex) -> TableSnapshot:
+    return replace(tbl, indexes=(*tbl.indexes, replace(op.index, valid=True)))
+
+
+def _mut_drop_index(tbl: TableSnapshot, op: DropIndex) -> TableSnapshot:
+    return replace(tbl, indexes=tuple(i for i in tbl.indexes if i.name != op.name))
+
+
+def _mut_rename_index(tbl: TableSnapshot, op: RenameIndex) -> TableSnapshot:
+    return replace(
+        tbl,
+        indexes=tuple(
+            replace(i, name=op.new_name) if i.name == op.old_name else i for i in tbl.indexes
+        ),
+    )
+
+
+def _mut_enable_rls(tbl: TableSnapshot, op: EnableRls) -> TableSnapshot:
+    return replace(tbl, rls_enabled=True, rls_forced=tbl.rls_forced or op.force)
+
+
+def _mut_force_rls(tbl: TableSnapshot, op: ForceRls) -> TableSnapshot:
+    return replace(tbl, rls_forced=op.force)
+
+
+def _mut_disable_rls(tbl: TableSnapshot, op: DisableRls) -> TableSnapshot:
+    return replace(tbl, rls_enabled=False, rls_forced=False if op.no_force else tbl.rls_forced)
+
+
+def _mut_create_policy(tbl: TableSnapshot, op: CreatePolicy) -> TableSnapshot:
+    existing = tuple(p for p in tbl.policies if p.name != op.policy.name)
+    return replace(tbl, policies=tuple(sorted((*existing, op.policy), key=lambda p: p.name)))
+
+
+def _mut_drop_policy(tbl: TableSnapshot, op: DropPolicy) -> TableSnapshot:
+    return replace(tbl, policies=tuple(p for p in tbl.policies if p.name != op.name))
+
+
+def _mut_set_comment(tbl: TableSnapshot, op: SetComment) -> TableSnapshot:
+    if op.column is None:
+        return replace(tbl, comment=op.comment)
+    cols = tuple(replace(c, comment=op.comment) if c.name == op.column else c for c in tbl.columns)
+    return replace(tbl, columns=cols)
+
+
+def _mut_sync_type_table(tbl: TableSnapshot, op: SyncTypeTable) -> TableSnapshot:
+    merged = dict(tbl.type_seeds) if not op.prune else {}
+    merged.update(op.seeds)
+    return replace(tbl, type_seeds=tuple(sorted(merged.items())))
+
+
+_TABLE_MUTATORS: dict[type[PlanOp], Callable[..., TableSnapshot]] = {
+    AddColumn: _mut_add_column,
+    DropColumn: _mut_drop_column,
+    AlterColumnType: _mut_alter_col_type,
+    AlterColumnExpression: _mut_alter_col_expr,
+    SetColumnDefault: _mut_set_col_default,
+    DropColumnDefault: _mut_drop_col_default,
+    SetNotNull: _mut_set_not_null,
+    DropNotNull: _mut_drop_not_null,
+    AddPrimaryKey: _mut_add_pk,
+    AddForeignKey: _mut_add_fk,
+    AddUnique: _mut_add_unique,
+    AddCheck: _mut_add_check,
+    AddExclude: _mut_add_exclude,
+    AddTemporalConstraint: _mut_add_temporal,
+    DropConstraint: _mut_drop_constraint,
+    ValidateConstraint: _mut_validate_constraint,
+    AlterConstraintEnforced: _mut_alter_constraint_enforced,
+    RenameConstraint: _mut_rename_constraint,
+    CreateIndex: _mut_create_index,
+    DropIndex: _mut_drop_index,
+    RenameIndex: _mut_rename_index,
+    EnableRls: _mut_enable_rls,
+    ForceRls: _mut_force_rls,
+    DisableRls: _mut_disable_rls,
+    CreatePolicy: _mut_create_policy,
+    DropPolicy: _mut_drop_policy,
+    SetComment: _mut_set_comment,
+    SyncTypeTable: _mut_sync_type_table,
+}
 
 
 def _mutate_table(tbl: TableSnapshot, op: PlanOp) -> TableSnapshot:
-    if isinstance(op, AddColumn):
-        return replace(tbl, columns=(*tbl.columns, op.column))
-    if isinstance(op, DropColumn):
-        return _drop_column_cascade(tbl, op.column)
-    altered = _mutate_col_alter(tbl, op)
-    if altered is not None:
-        return altered
-    constrained = _mutate_table_constraints(tbl, op)
-    if constrained is not None:
-        return constrained
-    return _mutate_table_misc(tbl, op)
+    mutator = _TABLE_MUTATORS.get(type(op))
+    return mutator(tbl, op) if mutator is not None else tbl
