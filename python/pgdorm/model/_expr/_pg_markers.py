@@ -12,7 +12,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import Annotated, ClassVar
+from typing import Annotated
 from uuid import UUID
 
 from pgdorm.model._expr._errors import SchemaLintError
@@ -255,33 +255,7 @@ type TsVector = Annotated[str, _PgMarker("tsvector")]
 type TsQuery = Annotated[str, _PgMarker("tsquery")]
 
 
-class RegConfig(str):
-    """PostgreSQL `regconfig` text search configuration identifier (`RegConfig.SIMPLE`, etc.)."""
-
-    __slots__ = ()
-
-    SIMPLE: ClassVar[RegConfig]
-    ENGLISH: ClassVar[RegConfig]
-    GERMAN: ClassVar[RegConfig]
-    FRENCH: ClassVar[RegConfig]
-    SPANISH: ClassVar[RegConfig]
-    PORTUGUESE: ClassVar[RegConfig]
-    ITALIAN: ClassVar[RegConfig]
-    DUTCH: ClassVar[RegConfig]
-    RUSSIAN: ClassVar[RegConfig]
-    SWEDISH: ClassVar[RegConfig]
-
-
-RegConfig.SIMPLE = RegConfig("simple")
-RegConfig.ENGLISH = RegConfig("english")
-RegConfig.GERMAN = RegConfig("german")
-RegConfig.FRENCH = RegConfig("french")
-RegConfig.SPANISH = RegConfig("spanish")
-RegConfig.PORTUGUESE = RegConfig("portuguese")
-RegConfig.ITALIAN = RegConfig("italian")
-RegConfig.DUTCH = RegConfig("dutch")
-RegConfig.RUSSIAN = RegConfig("russian")
-RegConfig.SWEDISH = RegConfig("swedish")
+type RegConfig = Annotated[str, _PgMarker("regconfig")]
 type PgLsn = Annotated[str, _PgMarker("pg_lsn")]
 type Tid = Annotated[tuple[int, int], _PgMarker("tid")]
 type Xid8 = Annotated[int, _PgMarker("xid8")]

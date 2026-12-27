@@ -278,10 +278,10 @@ class ColBase[T = _AnyCol](Expr[T]):
     @overload
     def to[V](
         self: ColBase[V | None], value: V | Expr[V] | Expr[V | None] | UnsetType | None
-    ) -> Assign[object]: ...
+    ) -> Assign[_AnyCol]: ...
     @overload
-    def to(self, value: T | Expr[T] | UnsetType) -> Assign[object]: ...
-    def to(self, value: object) -> Assign[object]:
+    def to(self, value: T | Expr[T] | UnsetType) -> Assign[_AnyCol]: ...
+    def to(self, value: object) -> Assign[_AnyCol]:
         return Assign(col=self, value=value)
 
     def __repr__(self) -> str:

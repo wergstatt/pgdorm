@@ -74,7 +74,7 @@ class Create[T: Table = Table]:
     def __eq__(self, other: object) -> bool:
         if isinstance(other, Create):
             return self._target is other._target and self._values == other._values
-        return False
+        return NotImplemented
 
     __hash__: ClassVar[None] = None
 
@@ -181,7 +181,7 @@ class Patch[T: Table = Table]:
     def __eq__(self, other: object) -> bool:
         if isinstance(other, Patch):
             return self._target is other._target and self._values == other._values
-        return False
+        return NotImplemented
 
     __hash__: ClassVar[None] = None
 

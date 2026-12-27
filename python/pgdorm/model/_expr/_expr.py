@@ -21,11 +21,18 @@ type _C[T] = (
     T | Expr[T] | Expr[T | None] | _s.ParamRef[T] | _s.ParamRef[T | None] | _s.UntypedParamRef
 )
 type _IS[T] = Sequence[T] | Expr[list[T]] | _s.ParamRef[list[T]] | _s.UntypedParamRef
-type _IA = int | Expr[int]
-type _IO = int | Expr[int] | Expr[int | None]
-type _DA = int | Decimal | Expr[int] | Expr[Decimal]
-type _FA = float | Expr[int] | Expr[float]
-type _TA = timedelta | Interval | Expr[timedelta] | Expr[Interval]
+type _IA = int | Expr[int] | _s.ParamRef[int]
+type _IO = int | Expr[int] | Expr[int | None] | _s.ParamRef[int] | _s.ParamRef[int | None]
+type _DA = int | Decimal | Expr[int] | Expr[Decimal] | _s.ParamRef[int] | _s.ParamRef[Decimal]
+type _FA = float | Expr[int] | Expr[float] | _s.ParamRef[int] | _s.ParamRef[float]
+type _TA = (
+    timedelta
+    | Interval
+    | Expr[timedelta]
+    | Expr[Interval]
+    | _s.ParamRef[timedelta]
+    | _s.ParamRef[Interval]
+)
 
 
 class Expr[T](ExprBase):

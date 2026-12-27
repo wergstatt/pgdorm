@@ -162,7 +162,7 @@ def replace_table_instance[T](self: T, changes: dict[str, object]) -> T:
 
 def eq_table_instance(self: object, other: object) -> bool:
     if type(self) is not type(other):
-        return False
+        return NotImplemented
     cls = type(self)
     cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
     return all(
