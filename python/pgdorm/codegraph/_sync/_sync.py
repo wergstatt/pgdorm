@@ -118,7 +118,7 @@ async def init_codegraph(pool: Pool, *, reset: bool = False) -> None:
             return
         if drop_first:
             await pool.drop_schema(CODEGRAPH_SCHEMA, if_exists=True, cascade=True)
-    target_snap = snapshot_from_tables(CODEGRAPH_REGISTRY.tables, schema=CODEGRAPH_SCHEMA)
+    target_snap = snapshot_from_tables(CODEGRAPH_REGISTRY, schema=CODEGRAPH_SCHEMA)
     ops = (
         CreateSchema(schema=CODEGRAPH_SCHEMA),
         CreateExtension(name="pg_trgm"),
