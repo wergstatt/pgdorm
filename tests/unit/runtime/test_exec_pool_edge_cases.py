@@ -561,3 +561,26 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
     await tx_ctx.__aexit__(None, None, None)
     with pytest.raises(TypeError, match="TxOptions"):
         _exec_txs.prepare_scoped_tx_options((), "bad")  # ty: ignore[invalid-argument-type]
+
+    # _read_tx.explain & run_tx_explain_on_conn (unbegun BEGIN fusion, already-begun, PgWireError)
+    exp_res = _text_res('[{"Plan": {"Node Type": "Result"}}]')
+    tx_e = _exec_tx.Transaction(
+        eng_ok,
+        _FakeConn(lambda stmts: [exp_res for _ in stmts]),
+        options=_prim.TxOptions(),
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+    q_e = pg.select_expr(pg.lit(1))
+    assert (await tx_e.explain(q_e)).raw_json
+    assert tx_e._begun is True
+    assert (await tx_e.explain(q_e)).raw_json
+    tx_ee = _exec_tx.Transaction(
+        eng_ok,
+        _FakeConn(lambda _s: (_ for _ in ()).throw(_wire_err("42000", "exp err"))),
+        options=_prim.TxOptions(),
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+    with pytest.raises(PostgresError):
+        await tx_ee.explain(q_e)

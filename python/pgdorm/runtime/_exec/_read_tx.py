@@ -7,11 +7,7 @@ from typing import overload
 from pgdorm.enums import JsonMode, PoolMode
 from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
 from pgdorm.query import BoundQuery, CompiledQuery, ReadQuery, Select, select_expr
-from pgdorm.query._internal import (
-    CompiledDdl,
-    compile_statement,
-    hydration_target,
-)
+from pgdorm.query._internal import CompiledDdl, compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
     compiled_to_wire,
@@ -26,16 +22,13 @@ from pgdorm.runtime._exec._exec_helpers import (
     validate_tx_explain_options,
     wrap_tx_timeout_batch,
 )
-from pgdorm.runtime._exec._probe_wire import (
-    is_sql_cov_active,
-    run_probed_in_tx,
-)
+from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_in_tx
 from pgdorm.runtime._exec._read_executor import (
     _extract_server_json,
     check_one,
     check_one_or_none,
     hydrate_result,
-    run_explain_on_conn,
+    run_tx_explain_on_conn,
     unpack_scalar_list,
 )
 from pgdorm.runtime._exec._read_pipeline import ReadPipeline
@@ -373,16 +366,21 @@ class ReadTransaction:
         self._require_open()
         validate_tx_explain_options(options)
         await self._drain_active_stream()
-        if not self._begun:
-            await self._exec_raw(self._build_begin_prefix())
-            self._begun = True
+        begin_prefix = [] if self._begun else self._build_begin_prefix()
         compiled = self._compile(stmt)
         try:
-            return await run_explain_on_conn(
-                self._conn, self._engine, compiled, options=options, policy=policy, in_tx=True
+            return await run_tx_explain_on_conn(
+                self._conn,
+                self._engine,
+                compiled,
+                options=options,
+                policy=policy,
+                begin_prefix=begin_prefix,
             )
         except PgWireError as exc:
             raise translate_wire_error(exc) from exc
+        finally:
+            self._begun = True
 
     def stream[T](self, stmt: ReadQuery[T], *, batch_size: int = 1000) -> AsyncIterator[list[T]]:
         if batch_size < 1:

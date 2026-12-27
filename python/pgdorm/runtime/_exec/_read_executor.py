@@ -307,20 +307,9 @@ async def _cleanup_failed_explain(conn: PgConnection, *, in_tx: bool) -> None:
         await conn.execute_batch([WireStmt(sql="ROLLBACK", cacheable=False, silent=True)])
 
 
-async def run_explain_on_conn(
-    conn: PgConnection,
-    engine: PoolEngine,
-    compiled: CompiledQuery,
-    *,
-    options: ExplainOptions | None = None,
-    policy: ExplainPolicy | None = None,
-    in_tx: bool = False,
-    force_read_only: bool = False,
-    local_settings: Sequence[tuple[str, str]] = (),
-) -> ExplainPlan:
-    opts = options or ExplainOptions()
+def _make_explain_wire(compiled: CompiledQuery, opts: ExplainOptions) -> WireStmt:
     base_wire = compiled_to_wire(compiled)
-    explain_wire = WireStmt(
+    return WireStmt(
         sql=build_explain_sql(compiled.sql, opts),
         params=base_wire.params,
         param_formats=base_wire.param_formats,
@@ -328,14 +317,17 @@ async def run_explain_on_conn(
         result_binary=False,
         cacheable=False,
     )
-    batch, target_idx = _build_explain_batch(
-        engine,
-        explain_wire,
-        opts,
-        in_tx=in_tx,
-        force_read_only=force_read_only,
-        local_settings=local_settings,
-    )
+
+
+async def _exec_explain_batch(
+    conn: PgConnection,
+    compiled_sql: str,
+    batch: list[WireStmt],
+    target_idx: int,
+    *,
+    in_tx: bool,
+    policy: ExplainPolicy | None,
+) -> ExplainPlan:
     try:
         results = await conn.execute_batch(batch)
     except BaseException:
@@ -349,7 +341,60 @@ async def run_explain_on_conn(
         raw_json = val if isinstance(val, str) else json.dumps(val)
     else:
         raw_json = "[]"
-    return parse_explain_plan(compiled.sql, raw_json, policy=policy)
+    return parse_explain_plan(compiled_sql, raw_json, policy=policy)
+
+
+async def run_explain_on_conn(
+    conn: PgConnection,
+    engine: PoolEngine,
+    compiled: CompiledQuery,
+    *,
+    options: ExplainOptions | None = None,
+    policy: ExplainPolicy | None = None,
+    in_tx: bool = False,
+    force_read_only: bool = False,
+    local_settings: Sequence[tuple[str, str]] = (),
+) -> ExplainPlan:
+    opts = options or ExplainOptions()
+    explain_wire = _make_explain_wire(compiled, opts)
+    batch, target_idx = _build_explain_batch(
+        engine,
+        explain_wire,
+        opts,
+        in_tx=in_tx,
+        force_read_only=force_read_only,
+        local_settings=local_settings,
+    )
+    return await _exec_explain_batch(
+        conn, compiled.sql, batch, target_idx, in_tx=in_tx, policy=policy
+    )
+
+
+async def run_tx_explain_on_conn(
+    conn: PgConnection,
+    engine: PoolEngine,
+    compiled: CompiledQuery,
+    *,
+    options: ExplainOptions | None = None,
+    policy: ExplainPolicy | None = None,
+    begin_prefix: Sequence[WireStmt] = (),
+) -> ExplainPlan:
+    opts = options or ExplainOptions()
+    explain_wire = _make_explain_wire(compiled, opts)
+    batch, target_idx = _build_explain_batch(
+        engine,
+        explain_wire,
+        opts,
+        in_tx=True,
+        force_read_only=False,
+        local_settings=(),
+    )
+    if begin_prefix:
+        batch = [*begin_prefix, *batch]
+        target_idx += len(begin_prefix)
+    return await _exec_explain_batch(
+        conn, compiled.sql, batch, target_idx, in_tx=True, policy=policy
+    )
 
 
 def unpack_scalar_list(rows: list[object]) -> list[object]:
