@@ -15,9 +15,9 @@ This document defines what `pgdorm` treats as its stable public contract, how br
 | `pgdorm.typing` | Static typing protocols and generic aliases (`Select`, `Insert`, `Update`, `Delete`, `Merge`, `Executable`, etc.) |
 | `pgdorm.enums` | Public `StrEnum` / `IntEnum` definitions (`OnDelete`, `PoolMode`, `OnCommit`, `GeneratedMode`, `IndexMethod`, `FrameBoundKind`, `FrameOffsetDir`, `UniqueNulls`, etc.) |
 | `pgdorm.testing` | Local PostgreSQL helpers (`NativePgCluster`, `postgres_container`, `make_db_fixtures`), `TestDB`, `SqlCoverageRecorder`, pytest plugin hooks |
-| `pgdorm.codegraph` (`pgdorm[codegraph]`) | Repository indexing into PostgreSQL `_pgdc` schema, CoW workspace overlays, selective test runner, impact/trace/audit/viz helpers, 10-tool MCP server |
-| `pgdorm` CLI (`pgdorm[cli]`) | `init`, `doctor`, `status`, `drift`, `plan`, `sync`, `baseline`, `adopt`, `migration new/render/upgrade/history/rebase/squash` |
-| `pgdorm-codegraph` CLI (`pgdorm[codegraph]`) | `init`, `sync`, `status`, `stats`, `query`, `explore`, `node`, `callers`, `callees`, `impact`, `affected`, `test`, `trace`, `schema`, `audit`, `viz`, `drop-workspace`, `serve` |
+| `pgdorm.codegraph` | Repository indexing into PostgreSQL `_pgdc` schema, CoW workspace overlays, selective test runner, impact/trace/audit/viz helpers, 10-tool MCP server |
+| `pgdorm` CLI | Built-in Typer CLI (`init`, `doctor`, `status`, `drift`, `plan`, `sync`, `baseline`, `adopt`, `migration new/render/upgrade/history/rebase/squash`, `skills install`) |
+| `pgdorm-codegraph` CLI | Built-in Typer CLI (`init`, `sync`, `status`, `stats`, `query`, `explore`, `node`, `callers`, `callees`, `impact`, `affected`, `test`, `trace`, `schema`, `audit`, `viz`, `drop-workspace`, `serve`) |
 
 ### Out of scope (internal)
 
@@ -78,7 +78,7 @@ Exact supported minimum versions of **PostgreSQL** and **CPython** are maintaine
 
 ## 6. Official Platform & Distribution Support
 
-`pgdorm` ships as a **single universal pure-Python `py3-none-any` wheel** with zero hard runtime dependencies (`dependencies = []`), supporting both standard and free-threaded CPython builds without native compilation:
+`pgdorm` ships as a **single universal pure-Python `py3-none-any` wheel** built on `psycopg>=3.3.10`, `pydantic>=2.14.2`, and lazy-loaded `typer>=0.29.1`, supporting both standard CPython (optionally with `pgdorm[binary]` for bundled Cython `pq: binary` + `libpq` wheels) and free-threaded `3.15t` CPython (pure `psycopg` + system `libpq`) without compiling `pgdorm` itself:
 
 | Platform | Architecture | Wheel tag | Support status |
 | :--- | :--- | :--- | :--- |

@@ -6,7 +6,7 @@ Moving a live application from Django, SQLAlchemy, SQLModel, Flask, Tortoise, Pi
 
 ## 1. `pgdorm` Is 100% Async-Only
 
-`pgdorm` has **no synchronous API**. Every `Pool` and `Transaction` method is `async def`, powered by a pure-Python `asyncio` PostgreSQL binary wire client.
+`pgdorm` has **no synchronous API**. Every `Pool` and `Transaction` method is `async def`, executing 1-RTT PostgreSQL binary wire pipelines over async `psycopg` and `libpq`.
 
 | Legacy caller | Recommended migration path |
 | :--- | :--- |

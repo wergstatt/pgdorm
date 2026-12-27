@@ -10,7 +10,7 @@ Meet the elephants, engineers, poolers, and data animals keeping **The Elephant 
 | <img src="../assets/art/cast/bram-neutral.svg" alt="" width="56"> | 🦣 **Bram** | Bram Pleistocene, an eight-ton woolly mammoth who always wants the top bunk | Edge cases and heavy data |
 | <img src="../assets/art/cast/pip-neutral.svg" alt="" width="56"> | 🐘 **Pip** | Pip Kinabatangan, a Bornean pygmy elephant who changes her mind a lot | Partial updates and fickle customers |
 | <img src="../assets/art/cast/management-neutral.svg" alt="" width="56"> | 📝 **Management** | Never seen. Communicates only through increasingly urgent sticky notes | Requirements (and deadlines) |
-| <img src="../assets/art/cast/otis-neutral.svg" alt="" width="56"> | 🦛 **Otis** | Otis the Hippo, who runs the humming basement boiler, wire pipes, and isolated test tanks | pgdorm's pure-Python binary wire core, pipelining, and isolated test databases |
+| <img src="../assets/art/cast/otis-neutral.svg" alt="" width="56"> | 🦛 **Otis** | Otis the Hippo, who runs the humming basement boiler, wire pipes, and isolated test tanks | pgdorm's 1-RTT psycopg binary pipeline, wire traces, and isolated test databases |
 | <img src="../assets/art/cast/gerald-neutral.svg" alt="" width="56"> | 🦒 **Gerald** | Gerald the Giraffe from Head-Office Legacy Finance, who loves CSV exports and spreadsheet macros | Well-meaning naive patterns we all wrote once |
 | <img src="../assets/art/cast/rocco-neutral.svg" alt="" width="56"> | 🦏 **Rocco** | Rocco the Bouncer, a rhino who runs the connection door in Porto | PgBouncer in transaction pooling mode |
 <!-- /dorm:cast -->

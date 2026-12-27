@@ -20,7 +20,7 @@ from schema import (
 
 SCHEMA = "ex_pipelining_prepared_stream"
 
-# E7: compile the AST & Rust SQL once at import time, then bind arguments at zero compile cost.
+# Compile the AST & SQL once at import time, then bind arguments at zero compile cost.
 FIND_GUEST_BY_EMAIL = pgd.prepare(lambda email: pgd.select(Guest).where(Guest.email == email))
 
 

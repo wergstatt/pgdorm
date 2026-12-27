@@ -98,7 +98,7 @@ def build_app(dsn: str | None = None, *, pool: pgd.Pool | None = None) -> FastAP
 
     @app.get("/guests-raw")
     async def list_guests_raw(db: PoolDep) -> Response:
-        # Encodes PG binary wire rows straight to UTF-8 JSON bytes in Rust (zero Python hydration).
+        # Aggregates UTF-8 JSON bytes directly in PostgreSQL (JsonMode.SERVER default).
         payload = await db.json(
             pgd.select(Guest).order_by(Guest.guest_id.asc()).tag("api.list_guests_raw")
         )
@@ -183,7 +183,7 @@ async def exercise_desk_api(pool: pgd.Pool) -> None:
         print(f"GET /guests/by-badge -> {r_badge.status_code} {r_badge.json()['full_name']}")
         # => GET /guests/by-badge -> 200 Raja Ngorongoro
 
-        # 7. GET /guests-raw -> zero-hydration JSON bytes encoded in Rust from PG binary wire.
+        # 7. GET /guests-raw -> zero-hydration JSON bytes aggregated directly in PostgreSQL.
         r_raw = await client.get("/guests-raw")
         raw_rows = r_raw.json()
         print(f"GET /guests-raw -> {r_raw.status_code} ({len(raw_rows)} guest in wire JSON)")

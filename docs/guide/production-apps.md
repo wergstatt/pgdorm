@@ -165,14 +165,16 @@ def register_typed_guest_routes(app: FastAPI) -> None:
 
     @app.get("/guests/{guest_id}/raw.json")
     async def get_guest_raw_json(guest_id: int, pool: PoolDep) -> Response:
-        # Zero Python row hydration: Rust transcodes wire bytes straight to UTF-8 JSON.
+        # Zero Python row hydration: PostgreSQL aggregates UTF-8 JSON directly (JsonMode.SERVER).
         payload = await pool.json_one(pgd.select(DormGuest).where(DormGuest.guest_id == guest_id))
         return Response(content=payload, media_type="application/json")
 ```
 <!-- /dorm:test-code -->
 
 - **Direct `pgd.Table` responses (`-> Guest`)**: Every `pgd.Table` implements Pydantic v2 core schema hooks, so FastAPI validates/serializes models directly and strips `secret=True` columns automatically.
-- **Projected & computed models (`.columns(..., expr.alias(...)).into(ScoreOut)`)**: Hydrate column subsets and aliased SQL expressions straight into a `BaseModel` or slotted `@dataclass` — eliminating positional tuple unpacking and ad-hoc `dict` building.
+- **Projected & computed models (`.columns(..., expr.alias(...)).into(ScoreOut)`)**: Hydrate column subsets and aliased SQL expressions straight into a `BaseModel` (honoring `validation_alias`, `AliasChoices`, and `by_name=True`) or slotted `@dataclass` — eliminating positional tuple unpacking and ad-hoc `dict` building.
+- **Unified batch & optimistic-locking shortcuts**: `pool.insert(rows)` accepts either a single row or a sequence (compiling to `UNNEST`), while `pool.update(instance, patch)` and `pool.delete(instance)` automatically enforce `xmin` optimistic locking (`OptimisticLockError` on conflict) whenever `instance.xmin` is populated.
+- **Connection startup timeouts (`PoolConfig`)**: Set `statement_timeout`, `lock_timeout`, and `idle_in_transaction_session_timeout` directly on `pgd.PoolConfig(...)` so every pooled connection enforces bounded deadlines from connect time (and applies them transaction-locally under `PoolMode.TRANSACTION`).
 - **1-RTT multi-query endpoints (`pool.pipeline()`)**: Queue multiple `.into(ResponseModel)` reads and scalar aggregates in one wire `Sync`.
 - **Zero-hydration JSON (`pool.json()` / `pool.json_one()`)**: Defaults to **`JsonMode.SERVER`**, compiling flat and nested (`Select.include(...).into(Dto)`) read endpoints into decorrelated CTE JSON aggregation (`WITH _p AS MATERIALIZED (...), _c0 AS (SELECT fk, json_agg(json_build_object(...) ORDER BY ...) ...) SELECT coalesce(json_agg(...), '[]'::json) ...`) that returns UTF-8 JSON bytes directly from PostgreSQL in **1 RTT** without constructing Python row objects (automatically redacting `secret=True` columns on embedded tables). Pass `mode=pgd.enums.JsonMode.CLIENT` to explicitly opt into client-side encoding.
 - **Nested 1:N / M:N graphs**: See **[Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md)** for `Select.include(...).into(BookingDetail)` with OpenAPI 3.1 schemas.
@@ -183,10 +185,10 @@ def register_typed_guest_routes(app: FastAPI) -> None:
 | :--- | :--- | :--- |
 | **Nested JSON API responses** | `pool.json(select(...).include(...).into(Dto))` (`JsonMode.SERVER` default) | 1 RTT, zero Python hydration via decorrelated CTE `json_agg(json_build_object(...))` directly in PostgreSQL (`mode=pgd.enums.JsonMode.CLIENT` available as explicit opt-in) |
 | **Nested Python / Pydantic DTOs** | `select(...).include(...).into(Dto)` (with `through=` for M:N) | Decorrelated materialized CTE + binary `array_agg` + pre-bound `__slots__` setters and trusted Pydantic DTO hydration in 1 RTT with zero Cartesian row blowup |
-| **Hot single-row lookups & checkout txs** | Pre-compile once at module scope with `pgd.prepare(...)` | Eliminates per-request AST compilation and cuts client CPU ~42%–60% while keeping 1 RTT |
-| **Bulk writes (> ~1,000 rows)** | `pool.copy_in(Table, rows, by_name=True)` (or `insert_many` when needing `ON CONFLICT` / `RETURNING`) | Pure-Python binary `PGCOPY` / `UNNEST` streaming with O(1) SQL plan shapes and minimal Python peak heap |
+| **Hot single-row lookups & checkout txs** | Pre-compile once at module scope with `pgd.prepare(...)` | Eliminates per-request AST compilation and `ShapeHash` computation while keeping 1 RTT (even behind PgBouncer with `prepared_statements=False`) |
+| **Bulk writes (> ~1,000 rows)** | `pool.copy_in(Table, rows, by_name=True)` (or `insert(rows)` / `insert_many` when needing `ON CONFLICT` / `RETURNING`) | Binary `PGCOPY` over `psycopg` / `UNNEST` streaming with O(1) SQL plan shapes and 2.3×–6.2× lower peak Python heap |
 | **Multi-statement writes & RLS** | `tx.pipeline(commit=True)` + `pool.as_role(role, local_settings=...)` | Fuses `BEGIN` + `set_config` + statements + `COMMIT` into 1 PgBouncer-safe wire round trip |
-| **Memory-constrained workers** | `pgd.Table` (`__slots__`), slotted `@dataclass(frozen=True, kw_only=True, slots=True)` DTOs, or `pool.json()` | Avoids per-row `__dict__` allocation and transient serializer trees — 2.5×–34× lower peak Python heap than peers across all 17 benchmarks |
+| **Memory-constrained workers** | `pgd.Table` (`__slots__`), slotted `@dataclass(frozen=True, kw_only=True, slots=True)` DTOs, or `pool.json()` | Avoids per-row `__dict__` allocation and transient serializer trees — lowest peak Python heap in 14 of 17 benchmarks (up to 18× lower on JSON endpoints) |
 
 ### PgBouncer Deployments (`pgd.DualPool`)
 
@@ -256,7 +258,7 @@ def create_pgbouncer_app() -> FastAPI:
 | :--- | :---: | :--- |
 | `pgd.NoResultError` | `404` | Raised by `pool.one(q)` when 0 rows match |
 | `pgd.UniqueViolationError` | `409` | Inspect `exc.constraint_name` for the exact unique index/constraint |
-| `pgd.OptimisticLockError` | `409` | Stale `xmin` on `pool.update_versioned(...)` |
+| `pgd.OptimisticLockError` | `409` | Stale `xmin` on `pool.update(instance, patch)`, `pool.delete(instance)`, or `pool.update_versioned(...)` |
 | `pgd.ForeignKeyViolationError` | `409` / `422` | Inspect `exc.constraint_name` |
 | `pgd.CheckViolationError` | `422` | Inspect `exc.constraint_name` |
 | `pgd.RetryablePgError` | `503` (or retry) | SQLSTATE `40001` / `40P01` — safe to retry the transaction |

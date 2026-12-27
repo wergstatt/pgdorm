@@ -180,4 +180,4 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 
 - **`py.typed` marker**: `pgdorm` ships strict inline PEP 561 type annotations across all pure-Python modules with zero `Any` leaks.
 - **Strict type checkers**: The public API is fully annotated and checked in strict mode, so your type checker sees precise types without stubs or plugins.
-- **Universal `py3-none-any` wheels**: `pgdorm` ships as a pure-Python universal wheel with zero hard runtime dependencies, supporting both standard and free-threaded CPython builds without platform-specific compilation.
+- **Universal `py3-none-any` wheels**: `pgdorm` ships as a pure-Python universal wheel built on `psycopg`, `pydantic`, and lazy-loaded `typer` CLIs, supporting both standard (with optional `pgdorm[binary]`) and free-threaded `3.15t` CPython builds without custom native compilation.

@@ -4,7 +4,7 @@
 
 Fetch **1 single row by primary key** using a fresh, un-prepared query (`pgd.select(Guest).where(Guest.guest_id == gid)`), without pre-compiling.
 
-This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localhost link: native compiled `SeaORM (Rust)` edges out `pgdorm` on raw localhost wall-clock latency (`asyncio` scheduling + per-call Python AST compilation). Pre-compiling hot lookups once with `pgd.prepare()` cuts `pgdorm`'s client CPU instructions by ~45% (`<!-- dorm:benchval point_lookup.pgdorm.instr -->1.6M<!-- /dorm:benchval -->` → `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.instr -->1.6M<!-- /dorm:benchval -->`).
+This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localhost link: native compiled `SeaORM (Rust)` and lightweight Cython/Rust-backed drivers (`Iceaxe`, `Oxyde`) edge out `pgdorm` on raw localhost wall-clock latency (`asyncio` + `psycopg` driver overhead + per-call Python AST compilation). Pre-compiling hot lookups once with `pgd.prepare()` eliminates per-call AST compilation (`<!-- dorm:benchval point_lookup.pgdorm.instr -->1.6M<!-- /dorm:benchval -->` → `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.instr -->1.6M<!-- /dorm:benchval -->`, trimming median latency from `<!-- dorm:benchval point_lookup.pgdorm.wall_ms -->1.56 ms<!-- /dorm:benchval -->` to `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.wall_ms -->1.50 ms<!-- /dorm:benchval -->`) while keeping **1 RTT** vs `SeaORM`'s **3 RTTs**.
 
 ## Chart & metrics
 
@@ -25,7 +25,7 @@ This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localho
 > [!IMPORTANT]
 > **Under the hood: When to reach for `pgd.prepare()` (or `in_any()`)**
 >
-> - **Single-row hot endpoints**: hoist `GET_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))` to module scope once and bind `GET_GUEST.bind(gid=gid)` at request time — cutting client CPU instructions roughly in half while keeping 100% static typing (see the [Prepared Queries Guide](../guide/prepared-queries.md)).
+> - **Single-row hot endpoints**: hoist `GET_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))` to module scope once and bind `GET_GUEST.bind(gid=gid)` at request time — removing per-call Python AST construction and SQL compilation while keeping 100% static typing and remaining effective behind PgBouncer (`prepared_statements=False`; see the [Prepared Queries Guide](../guide/prepared-queries.md)).
 > - **Loops over known IDs**: whenever you already have a list of IDs, `Guest.guest_id.in_any(ids)` collapses 50 sequential RTTs into **1 RTT** with a single constant `= ANY($1)` prepared shape.
 
 ## Contender implementations

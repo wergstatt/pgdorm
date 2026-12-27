@@ -6,7 +6,7 @@ description: Plan, lint, render, verify, and execute zero-downtime PostgreSQL 18
 
 # `pgdorm` Migrations & Drift Gates
 
-Bind your `pg.Registry` to `pgm.MigrationApp` for online DDL planning, versioned Python migrations, and CI drift checks.
+Bind your `pg.Registry` to `pgm.MigrationApp` for online DDL planning, versioned Python migrations tracked in the self-hosted `_pgdm` ledger, CI drift checks, and the built-in Typer `pgdorm` CLI (`pgdorm init`, `plan`, `migration render`, `migration upgrade`, `drift`, `adopt`).
 
 ```python
 import pgdorm as pg

@@ -3,7 +3,7 @@
 How much code and how many transitive packages does each ORM pull into a clean PostgreSQL application environment?
 
 > [!NOTE]
-> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` bundles its pure-Python PostgreSQL v3 binary wire protocol, TLS (stdlib `ssl`), SQL compiler, and migration engine inside one universal `py3-none-any` wheel (`0.00 MiB` external driver, zero hard runtime dependencies), so its *ORM* share is really *ORM + driver*. Rust `SeaORM` is excluded because it is distributed as a Cargo crate rather than a Python wheel. Optional extras (`pgdorm[pydantic]` at `+2.56 MiB`) are documented on the [API JSON](api-json.md) benchmark page.
+> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`pgdorm[binary]`, `sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` itself ships as a single `0.90 MiB` universal pure-Python `py3-none-any` wheel (compiler, migrations, SQL AST branch coverage, testing toolkit, and CodeGraph included) built on three ecosystem pillars: `psycopg`, `pydantic`, and lazy-loaded `typer` CLIs. Rust `SeaORM` is excluded because it is distributed as a Cargo crate rather than a Python wheel.
 
 ## Compressed Wheel Download Size
 
@@ -28,9 +28,9 @@ How much code and how many transitive packages does each ORM pull into a clean P
 
 ### Key Observations
 
-- **Smallest wheel download & on-disk install, driver included:** `pgdorm`'s required install is a single universal pure-Python `py3-none-any` wheel (`1` package) — PostgreSQL wire client, TLS, and compiler included — the **smallest wheel and unpacked footprint of all 6 Python ORMs**.
-- **Opt-in extras stay off the default install:** `pgdorm[pydantic]` adds `+2.56 MiB` wheel (`+6.83 MiB` unpacked; zero extra cost if your app already uses Pydantic/FastAPI) for dataclass JSON validation and FastAPI DTOs.
-- **Dependency-graph breadth:** **pgdorm** (`1` package), **SQLAlchemy 2** (`4`), and **Django** (`5`) keep small, auditable base dependency trees, whereas **SQLModel** pulls `9` transitive packages (`sqlalchemy`, `asyncpg`, `pydantic`, `pydantic-core`, `greenlet`, ...).
+- **Compact pure-Python ORM wheel (`0.90 MiB`):** `pgdorm` itself is only `0.90 MiB` compressed (`3.38 MiB` unpacked) — containing the typed AST compiler, 1-RTT pipeline runtime, online migrations, SQL AST branch coverage, testing toolkit, and CodeGraph MCP server in one universal `py3-none-any` wheel.
+- **Honest batteries-included footprint (`9.33 MiB` wheel with `psycopg[binary]`):** Standing on `psycopg[binary]` (`4.15 MiB` including bundled `libpq`), `pydantic` / `pydantic-core` (`2.50 MiB`), and lazy-loaded `typer` / `rich` CLIs brings the full `pgdorm[binary]` closure to **`9.33 MiB` wheel (`27.08 MiB` unpacked, 15 packages)** — smaller than Rust-backed **Oxyde** (`9.94 MiB`, 15 packages) and **Django ORM** (`12.28 MiB`, `33.50 MiB` unpacked), while trailing slimmer driver-only stacks (**SQLAlchemy 2** at `3.36 MiB`, **Iceaxe** at `5.45 MiB`, **SQLModel** at `5.90 MiB`).
+- **System `libpq` & shared-stack savings:** Installing plain `uv add pgdorm` against system `libpq` (the default on Linux/macOS containers with `libpq` installed and on free-threaded Python `3.15t`) drops the `3.93 MiB` `psycopg-binary` wheel (`9.76 MiB` unpacked) entirely; and in FastAPI / Pydantic services, `pydantic` + `pydantic-core` (`2.50 MiB` wheel) are already present at zero marginal cost.
 
 ## Measurement Methodology
 

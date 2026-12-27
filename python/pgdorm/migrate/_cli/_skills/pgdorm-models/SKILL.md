@@ -6,9 +6,11 @@ description: Define typed PostgreSQL 18+ Table, TypeTable, constraints, RBAC/RLS
 
 # `pgdorm` Models & Schema Design
 
-Declare PostgreSQL tables as slotted `pg.Table` subclasses with `pg.Col[T]` annotations and register them in a single `pg.Registry`.
+Declare PostgreSQL tables as lightweight `__slots__` `pg.Table` subclasses with `pg.Col[T]` annotations and register them in a single `pg.Registry`. Use `pg.generated(lambda t: ...)` for inline virtual/stored columns, `pg.partition_key(strategy=...)` for inline partitioning, and `pg.Create[T]` / `pg.Patch[T]` (supporting both `pg.UNSET` and `pydantic.MISSING`) for Pydantic v2 API DTOs.
 
 ```python
+from datetime import datetime
+
 import pgdorm as pg
 
 
@@ -20,8 +22,9 @@ class StatusType(pg.TypeTable, schema="app"):
 class Account(pg.Table, schema="app"):
     account_id: pg.Col[int] = pg.pk()
     email: pg.Col[str] = pg.col(unique=True)
-    status_type_id: pg.Col[int] = pg.fk(StatusType)
-    created_at: pg.Col[str] = pg.created_at()
+    email_lower: pg.Col[str] = pg.generated(lambda t: t.email.lower())
+    status_type_id: pg.Col[int] = pg.fk(StatusType, on_delete=pg.enums.OnDelete.RESTRICT)
+    created_at: pg.Col[datetime] = pg.created_at()
 
 
 SCHEMA = pg.Registry(StatusType, Account)

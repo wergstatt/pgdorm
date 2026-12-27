@@ -6,7 +6,7 @@ description: Write 0-mock PostgreSQL integration tests with disposable schemas a
 
 # `pgdorm` Testing & SQL Coverage
 
-Use `pgtest.make_db_fixtures` for fast isolated PostgreSQL schemas and `pgtest.assert_compiles` for unit assertions.
+Use `pgtest.make_db_fixtures` (auto-discovering local PostgreSQL via `NativePgCluster` with `warm-docker` / `ephemeral-testcontainers` fallback, supporting `isolation="template"`, `"reset"`, or `"rollback"`), `pgtest.assert_wire` for RTT/SQL-shape budgets, `pgtest.assert_compiles` for unit assertions, and `pytest --pgdorm-sql-cov` for 100% SQL AST branch coverage.
 
 ```python
 import pgdorm as pg

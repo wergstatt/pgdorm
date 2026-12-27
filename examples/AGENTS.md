@@ -4,7 +4,7 @@ This guide applies to `examples/`, `docs/`, and `tools/docsgen/`.
 
 ## Marketing Positioning & `README.md`
 
-- **Root `README.md` is strictly human-written:** Never overwrite, expand, or auto-sync `README.md` unless explicitly instructed by the user.
+- **Root `README.md` is strictly human-written:** Never overwrite, expand, or auto-sync `README.md` unless explicitly instructed by the user. `README.md` stays code-block-free, relative-link-free, and competitor-name-free (`tests/docs/test_readme_integrity.py` + `tools/test_docsgen_positioning.py`).
 - **Docs as core marketing material:** Showcase `pgdorm`'s features and decisive edges clearly — **do not name competing frameworks** in general narrative, guides, or story pages. Competitor names belong strictly in `docs/benchmarks/` and dedicated assimilation / "coming from other ORMs" guides (verified by `tools/test_docsgen_positioning.py`).
 
 ## Executable Elephant Dormitory (`examples/` + `tools/docsgen/`)
@@ -19,5 +19,5 @@ This guide applies to `examples/`, `docs/`, and `tools/docsgen/`.
 
 ```bash
 PYTHONPATH=tools uv run --no-sync python -m docsgen check
-uv run --no-sync mkdocs build --strict -d site-check
+uv run --no-sync --group docs mkdocs build --strict -d site-check
 ```

@@ -372,7 +372,7 @@ def register_typed_guest_routes(app: FastAPI) -> None:
 
     @app.get("/guests/{guest_id}/raw.json")
     async def get_guest_raw_json(guest_id: int, pool: PoolDep) -> Response:
-        # Zero Python row hydration: Rust transcodes wire bytes straight to UTF-8 JSON.
+        # Zero Python row hydration: PostgreSQL aggregates UTF-8 JSON directly (JsonMode.SERVER).
         payload = await pool.json_one(pgd.select(DormGuest).where(DormGuest.guest_id == guest_id))
         return Response(content=payload, media_type="application/json")
 

@@ -33,11 +33,11 @@ We aim to acknowledge reports within **72 hours**, complete initial triage withi
 
 `pgdorm` is engineered with structural SQL-injection resistance as a core invariant:
 
-- **Zero Raw SQL Execution Surface**: Public raw SQL escape hatches (`query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, `pg.RunSql`) do not exist and are prohibited by AST lint gates.
-- **Typed AST & Parameterized Binary Wire Protocol**: Every query, expression, window frame offset, and DML statement is compiled from a typed pure-Python AST (`pgdorm.query._compile`) and sent over the PostgreSQL v3 extended query protocol (`pgdorm.runtime._exec`) with strictly out-of-band `$1..$N` typed bind parameters.
+- **Zero Raw SQL Execution Surface**: Public raw SQL escape hatches (`query_raw`, `execute_raw`, `pgd.sql`, `pgd.raw`, `pgd.RunSql`) do not exist and are prohibited by AST lint gates.
+- **Typed AST, PEP 750 SQL Templates & Parameterized Binary Wire Protocol**: Every query, expression, window frame offset, and DML statement is compiled from a typed pure-Python AST (`pgdorm.query._compile`, using `_sql_fmt.py` PEP 750 `t"..."` templates that reject untagged raw interpolations) and sent over `psycopg` / `libpq` PostgreSQL v3 extended query pipelines (`pgdorm.runtime._exec`) with strictly out-of-band `$1..$N` typed bind parameters.
 - **Strict Lexical Validation & Identifier Quoting**:
-  - Custom PostgreSQL type names (`pg.CustomType`) and typmods are validated against a strict grammar (`validate_custom_pg_type`).
+  - Custom PostgreSQL type names (`pgd.CustomType`) and typmods are validated against a strict grammar (`validate_custom_pg_type`).
   - Custom infix operators (`InfixOp`) enforce PostgreSQL §4.1.3 lexical operator rules (`validate_pg_operator`), rejecting comment tokens (`--`, `/*`, `*/`), quotes, whitespace, and keywords.
   - Index storage parameters (`Index(..., with_=...)`) validate keys and scalar values (`validate_storage_param`) before DDL emission.
   - Identifiers are deterministically clamped to PostgreSQL's 63-byte `NAMEDATALEN - 1` limit (`clamp_pg_ident`) and double-quoted (`quote_ident`) whenever they are not safe lowercase unquoted identifiers.
-- **Continuous Property-Based Fuzzing**: Hypothesis property suites fuzz SQL expression/compiler semantics, identifier quoting/clamping, and binary wire codecs against live PostgreSQL (`tests/integration/query/test_expr_oracle_property.py` and `tests/unit/`).
+- **Continuous Property-Based Fuzzing**: Three live-PostgreSQL Hypothesis property oracles (`tests/integration/query/test_expr_oracle_property.py`, `tests/integration/query/test_json_and_algebra_oracle_property.py`, `tests/integration/query/test_relational_oracle.py`) and unit property suites fuzz SQL expression/compiler semantics, JSON/algebra equivalence, identifier quoting/clamping, and wire codecs continuously.

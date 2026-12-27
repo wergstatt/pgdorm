@@ -2,7 +2,7 @@
 
 `pgdorm` is **all-in on modern PostgreSQL**. Every managed, serverless, and lakehouse-attached PostgreSQL service that runs genuine upstream PostgreSQL works natively — including 1-RTT pipelining, `UNNEST WITH ORDINALITY`, `RETURNING OLD/NEW`, `MERGE`, `uuidv7()`, `WITHOUT OVERLAPS`, Row-Level Security, and online migrations.
 
-Because `pgdorm`'s pure-Python runtime speaks the PostgreSQL v3 binary protocol directly over `asyncio` and `ssl`, cloud compatibility comes down to two things:
+Because `pgdorm` executes 1-RTT PostgreSQL v3 binary pipelines directly over `psycopg` and `libpq 18+`, cloud compatibility comes down to two things:
 
 1. **Engine reality** — does the service run genuine upstream PostgreSQL underneath (verified automatically by `pgdorm doctor`), or is it a wire-protocol rewrite?
 2. **Transport & auth hygiene** — TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, native `libpq 18+` `OAUTHBEARER` SASL (`oauth_issuer`/`oauth_client_id`/`oauth_scope`), Linux abstract Unix sockets (`?host=@/...`), OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode=pgd.enums.PoolMode.TRANSACTION` for cloud poolers.

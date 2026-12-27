@@ -163,7 +163,7 @@
 ![Native Binary COPY Ingest benchmark chart](../assets/art/diagrams/bench-copy-ingest.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Stream 20,000 rows straight into PostgreSQL via 1-line `pool.copy_in()` binary COPY — beating Rust `SeaORM` and slashing server CPU 2.0×–3.9×.</p>
+<p class="dorm-tile__blurb" markdown="span">Stream 20,000 rows straight into PostgreSQL via 1-line `pool.copy_in()` binary COPY — beating Rust `SeaORM` and slashing server CPU 2.2×–4.4×.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -372,10 +372,10 @@ Each of the 7 contenders isolates a distinct architectural point in the Python/R
 
 | Contender | Stack & Architecture | What it tests against `pgdorm` |
 | :--- | :--- | :--- |
-| **`pgdorm`** | Pure Python 3.14+/3.15+ + built-in PG v3 binary wire + 1-RTT pipelining + `__slots__` | Our thesis: what single-database specialization for PostgreSQL 18+ unlocks in round trips, CPU, memory, and zero-dependency universality. |
+| **`pgdorm`** | Pure Python 3.14+/3.15+ + `psycopg[binary]` (`libpq`) 1-RTT pipelining + Pydantic v2 + `__slots__` | Our thesis: what single-database specialization for PostgreSQL 18+ unlocks on top of Python's ecosystem pillars in round trips, memory, and pure-Python transparency. |
 | **`SeaORM (Rust)`** | Pure Rust (`sqlx-postgres`) | Tests whether pure Python + 1-RTT binary pipelining can match or beat a pure-Rust multi-DB ORM on real workloads. |
-| **`Oxyde`** | PyO3 + Tokio + `sqlx` + MessagePack + Pydantic v2 | Rust-backed Python ORM contender — isolates pure-Python 1-RTT PG v3 wire + `__slots__` vs. `sqlx` + MessagePack + Pydantic hydration. |
-| **`Iceaxe`** | Python + PostgreSQL-only (`asyncpg` + Pydantic + Cython hydration) | Closest Python + PostgreSQL-only peer — isolates built-in pure-Python PG v3 wire + pipelining vs. Postgres-only Python + Cython. |
+| **`Oxyde`** | PyO3 + Tokio + `sqlx` + MessagePack + Pydantic v2 | Rust-backed Python ORM contender — isolates pure-Python 1-RTT `psycopg` pipelining + `__slots__` vs. custom Rust `sqlx` + MessagePack + Pydantic hydration. |
+| **`Iceaxe`** | Python + PostgreSQL-only (`asyncpg` + Pydantic + Cython hydration) | Closest Python + PostgreSQL-only peer — isolates pure-Python 1-RTT `psycopg` pipelining + `__slots__` vs. `asyncpg` + Cython hydration. |
 | **`SQLAlchemy 2`** | Python SQL toolkit & Data Mapper (`asyncio` + `asyncpg`) | The gold-standard general-purpose Python ORM and Unit-of-Work / Identity Map baseline. |
 | **`SQLModel`** | FastAPI + Pydantic + SQLAlchemy 2 (`asyncio` + `asyncpg`) | The idiomatic FastAPI + Pydantic-backed ORM stack. |
 | **`Django ORM`** | Batteries-included ActiveRecord (`psycopg` v3 sync) | The classic synchronous Python ActiveRecord baseline with persistent connections. |
@@ -390,8 +390,7 @@ Every adapter, harness script, and raw measurement lives in [`bench/`](../../ben
 - **Harness:** [`bench/run.py`](../../bench/run.py) · [`bench/worker.py`](../../bench/worker.py) · [`bench/metrics.py`](../../bench/metrics.py) · [`bench/proxy.py`](../../bench/proxy.py) · [`bench/results.json`](../../bench/results.json)
 
 ```bash
-# Install the optional benchmark dependency group and compile pgdorm in --release mode
-uv sync --group dev --group docs --group bench
+# Install the optional benchmark dependency group (no custom native build required)
 uv sync --group dev --group docs --group bench
 
 # Quick smoke run (~20s across all 7 ORMs on a local testcontainers PostgreSQL 19)

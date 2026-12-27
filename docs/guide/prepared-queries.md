@@ -8,7 +8,7 @@ For hot single-row endpoints and tight multi-statement transactions, hoist `pgd.
 
 ## Why compile once?
 
-Every ad-hoc `pgd.select(...)` or `pgd.insert(...)` call builds a fresh typed AST and compiles deterministic SQL and a `ShapeHash`. For bulk queries or dynamic search screens that cost is noise; for **hot single-row endpoints** and **tight multi-statement transactions** it is roughly half of your client CPU (see [Point Lookups](../benchmarks/point-lookup.md) and [Multi-Statement Transaction](../benchmarks/pipeline-tx.md)).
+Every ad-hoc `pgd.select(...)` or `pgd.insert(...)` call builds a fresh typed AST and compiles deterministic SQL and a `ShapeHash`. For bulk queries or dynamic search screens that cost is noise; for **hot single-row endpoints** and **tight multi-statement transactions**, hoisting `pgd.prepare(...)` eliminates per-request AST construction and SQL compilation up front (see [Point Lookups](../benchmarks/point-lookup.md) and [Multi-Statement Transaction](../benchmarks/pipeline-tx.md)).
 
 > [!WARNING]
 > **Recompiling on every hot-path request**
@@ -16,7 +16,7 @@ Every ad-hoc `pgd.select(...)` or `pgd.insert(...)` call builds a fresh typed AS
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#prepared_adhoc_loop quote=true -->
 > ```python title="tests/unit/docs/test_doc_guide_recipes.py · prepared_adhoc_loop"
 > async def adhoc_kiosk_tap(pool: pgd.Pool, email: str) -> Guest:
->     # Rebuilds the Python AST and compiles Rust SQL from scratch on every single tap!
+>     # Rebuilds the Python AST and compiles SQL from scratch on every single tap!
 >     return await pool.one(pgd.select(Guest).where(Guest.email == email))
 > ```
 <!-- /dorm:test-code -->
@@ -37,7 +37,7 @@ Hoisting `pgd.prepare(...)` to module scope turns that work into a one-time impo
 <!-- dorm:code prepared_queries#kiosk_lookup_prepared -->
 ```python title="examples/prepared_queries.py · kiosk_lookup_prepared" hl_lines="12 13"
 async def kiosk_lookup_prepared(pool: pgd.Pool) -> None:
-    # Bind positionally or by keyword; zero Python AST or Rust SQL compilation per call.
+    # Bind positionally or by keyword; zero AST or SQL compilation per call.
     async with pool.pipeline() as pipe:
         h_jumbo = pipe.add(GUEST_BY_EMAIL_FN.bind("jumbo@savanna.org"))
         h_pip = pipe.add(GUEST_BY_EMAIL.bind(email="pip@borneo.org"))
@@ -172,7 +172,7 @@ GUEST_BY_EMAIL = pgd.prepare(pgd.select(Guest).where(Guest.email == pgd.param("e
 
 async def kiosk_behind_pooler(dsn: str, email: str) -> Guest:
     # Transaction poolers (PgBouncer / RDS Proxy / Supavisor) disable server-side Parse caching,
-    # yet pg.prepare() STILL skips Python AST + Rust SQL compilation on every request.
+    # yet pgd.prepare() STILL skips Python AST + SQL compilation on every request.
     pool = await pgd.Pool.connect(
         dsn,
         pool_mode=pgd.enums.PoolMode.TRANSACTION,
@@ -209,8 +209,8 @@ def build_optional_guest_search(*, email: str | None = None, limit: int = 50) ->
 
 | Workload | Best choice | Why |
 | :--- | :--- | :--- |
-| Hot single-row API lookups (`GET /guests/{id}`) | **`pgd.prepare()`** | Cuts client CPU ~2×; zero AST build per request |
-| Multi-step transactional workflows (`tx.pipeline(commit=True)`) | **`pgd.prepare()`** | Cuts client CPU >3× alongside 1-RTT pipelining |
+| Hot single-row API lookups (`GET /guests/{id}`) | **`pgd.prepare()`** | Zero AST build & SQL compilation per request; stays effective even with `prepared_statements=False` |
+| Multi-step transactional workflows (`tx.pipeline(commit=True)`) | **`pgd.prepare()`** | Zero per-call AST/SQL compilation across every statement fused into the 1-RTT pipeline |
 | Fixed batch lookups (`in_any(pgd.param("ids", list[int]))`) | **`pgd.prepare()`** | Constant `= ANY($1)` shape for any batch size |
 | Dynamic search screens with optional `WHERE` / `ORDER BY` clauses | **Ad-hoc `pgd.select()`** | SQL shape varies per request; `pgdorm` still caches server `Parse` per shape |
 | Bulk reads/writes (5,000+ rows) | **Ad-hoc** | Wire decode / I/O dominates; per-call AST cost is negligible |

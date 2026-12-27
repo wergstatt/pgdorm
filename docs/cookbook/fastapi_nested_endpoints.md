@@ -1,12 +1,12 @@
 # FastAPI Nested Table Projections & Typed CRUD Endpoints
 
 > [!IMPORTANT]
-> **Optional FastAPI + Pydantic integration**
+> **Built-in Pydantic v2 + FastAPI integration**
 >
-> Core `pgdorm` has zero mandatory Python dependencies and never imports `pydantic` on startup. Every `pgd.Table`, `pgd.Create[T]`, and `pgd.Patch[T]` implements Pydantic v2's `__get_pydantic_core_schema__` lazily, so standard `pydantic.BaseModel` DTOs work out of the box once you install `pydantic` and `fastapi`:
+> `pydantic>=2.14.2` ships built into `pgdorm`, while `pgd.Table` stays a lightweight `__slots__` class (zero Pydantic overhead on raw DB reads). Every `pgd.Table`, `pgd.Create[T]`, and `pgd.Patch[T]` implements Pydantic v2's `__get_pydantic_core_schema__`, and `.into(BaseModel)` honors `validation_alias`, `AliasChoices`, and `by_name=True` out of the box:
 >
 > ```bash
-> uv add "pgdorm[pydantic]" fastapi
+> uv add pgdorm fastapi
 > ```
 
 **Problem:** Returning a joined `Booking` together with its `Dormitory`, aliased `lead` and optional `companion` `Guest`s, optional `Room` (joined through a `RoomAssignment` bridge), and polymorphic `Payment` — alongside `POST`, `PATCH`, and `DELETE` endpoints — usually forces you either to maintain sprawling hand-sliced row mappers or to sacrifice static type checking with dynamic model factories.

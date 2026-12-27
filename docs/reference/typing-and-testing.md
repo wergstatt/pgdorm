@@ -1657,7 +1657,7 @@ class SqlBranchKind(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-Structural SQL AST branch taxonomy (17 variants across `WHERE`, `HAVING`, `FILTER`, `CASE`, `COALESCE`, `NULLIF`, outer joins, set ops, recursive CTEs, DML, `ON CONFLICT`, and `MERGE`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Structural SQL AST branch taxonomy (24 variants across `WHERE`, `HAVING`, `FILTER`, `CASE`, `COALESCE`, `NULLIF`, outer joins, set ops, recursive CTEs, DML, `ON CONFLICT`, `MERGE`, `.include()`, keyset cursors, optimistic locks, `GREATEST`/`LEAST`, `LIMIT`/`OFFSET`, `DISTINCT`, and array predicates). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ## SQL Coverage Reporting
 

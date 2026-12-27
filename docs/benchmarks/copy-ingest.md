@@ -2,7 +2,7 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 3 · The 01:00 Herd](../story/03_bulk_insert_and_upsert.md)
 
-Ingest **20,000 typed event rows** into `door_event`. `pgdorm` streams PostgreSQL's native binary `COPY FROM STDIN (FORMAT binary)` protocol directly over its pure-Python binary wire client via a single line: `await pool.copy_in(DoorEvent, rows, by_name=True)`. Peer ORMs must serialize parameters into chunked multi-row `INSERT` batches (`<= 65,535` bind parameters per statement), paying SQL parsing, planning, and dictionary allocation overhead on both client and server.
+Ingest **20,000 typed event rows** into `door_event`. `pgdorm` streams PostgreSQL's native binary `COPY FROM STDIN (FORMAT binary)` protocol directly over `psycopg` via a single line: `await pool.copy_in(DoorEvent, rows, by_name=True)`. Peer ORMs must serialize parameters into chunked multi-row `INSERT` batches (`<= 65,535` bind parameters per statement), paying SQL parsing, planning, and dictionary allocation overhead on both client and server.
 
 ## Chart & metrics
 
@@ -23,7 +23,7 @@ Ingest **20,000 typed event rows** into `door_event`. `pgdorm` streams PostgreSQ
 > [!IMPORTANT]
 > **Under the hood: Why binary `COPY` beats even compiled Rust multi-row `INSERT`**
 >
-> PostgreSQL's binary `COPY` path bypasses the SQL parser, planner, and parameter-binding machinery entirely. Streaming binary `PGCOPY` frames straight over `pgdorm`'s wire engine cuts PostgreSQL server CPU **2.0×–3.9×** versus every peer (including Rust `SeaORM`), shrinks Python peak heap by **>12×**, and reduces wire bytes to the smallest payload in the suite — all in **one line of Python**.
+> PostgreSQL's binary `COPY` path bypasses the SQL parser, planner, and parameter-binding machinery entirely. Streaming binary `PGCOPY` frames over `psycopg` cuts PostgreSQL server CPU **2.2×–4.4×** versus every peer (including Rust `SeaORM`), shrinks Python peak heap **2.3×–6.2×** versus Python peers, and drops server response traffic to **40 bytes** — all in **one line of Python**.
 
 ## Contender implementations
 

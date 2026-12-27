@@ -4,8 +4,8 @@ Thank you for your interest in contributing to `pgdorm`!
 
 ## Development Prerequisites
 
-- **Python 3.14+/3.15+** managed via [`uv`](https://docs.astral.sh/uv/) (pure Python, zero build toolchain required)
-- **Local PostgreSQL 18/19** (e.g. Homebrew `/opt/homebrew/opt/postgresql@19` for instant ~50 ms APFS-cloned `NativePgCluster` test runs) or **Docker** (`warm-docker` / `ephemeral-testcontainers` for PostgreSQL 18/19 and PgBouncer integration tests)
+- **Python 3.14+/3.15+** managed via [`uv`](https://docs.astral.sh/uv/) (pure Python built on `psycopg`, `pydantic`, and `typer`; zero build toolchain required)
+- **Local PostgreSQL 18/19** (e.g. Homebrew `/opt/homebrew/opt/postgresql@19` for instant ~40–80 ms APFS-cloned `NativePgCluster` test runs) or **Docker** (`warm-docker` / `ephemeral-testcontainers` for PostgreSQL 18/19 and PgBouncer integration tests)
 - **Jujutsu (`jj`)** or **Git**
 
 ## Local Setup
@@ -17,10 +17,11 @@ uv run pre-commit install --hook-type commit-msg
 uv run pre-commit install --hook-type pre-push
 ```
 
-Run the full verification suite before opening a Merge Request:
+Run selective tests for your diff with `pgdorm-codegraph test`, or run the full verification DAG before opening a Merge Request:
 
 ```bash
-uv run --no-sync pre-commit run --all-files
+uv run --no-sync pgdorm-codegraph test --from main@origin
+uv run --no-sync python tools/verify.py --stage pre-push
 ```
 
 If you change test schemas or query plans, regenerate executable README snapshots with:

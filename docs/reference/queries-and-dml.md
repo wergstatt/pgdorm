@@ -111,7 +111,7 @@ Immutable `SELECT` query builder. Every fluent method returns a new `Select` ins
 
 Use `.select_except(*cols)` on a `Table` or `TypeTable` query to project every column except the excluded ones in declaration order (returns `Select[ResultRow]`; raises `QueryBuildError` on non-column arguments, columns not belonging to the target table, non-table sources, or excluding every column).
 
-Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `BaseModel` — including nested DTO containers and embedded `pgd.Table` / `pgd.TypeTable` fields (regular, STI polymorphic, and repeated `Table.alias(...)` roles) at any nesting depth. Outer-joined tables (`LEFT`/`RIGHT`/`FULL`, or inner joins chained after an outer join) must be annotated `T | None`; unreferenced bridge tables are omitted from `SELECT`. See [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md).
+Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `BaseModel` — including nested DTO containers, Pydantic `validation_alias` / `AliasChoices` / `by_name=True` field matching, and embedded `pgd.Table` / `pgd.TypeTable` fields (regular, STI polymorphic, and repeated `Table.alias(...)` roles) at any nesting depth. Outer-joined tables (`LEFT`/`RIGHT`/`FULL`, or inner joins chained after an outer join) must be annotated `T | None`; unreferenced bridge tables are omitted from `SELECT`. See [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md).
 
 ---
 
@@ -131,7 +131,7 @@ def insert[T: Table](table: Sequence[T | Create[T]]) -> InsertMany[T]: ...
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +33 more
 <!-- /dorm:sig -->
 
-Starts a single-row `INSERT INTO <table>` builder.
+Starts a single-row `INSERT INTO <table>` builder (or, when passed a sequence of `Table` / `Create[T]` rows, a constant-shape `UNNEST` `InsertMany[T]` builder).
 
 ### `Insert` {#Insert}
 

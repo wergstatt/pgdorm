@@ -19,7 +19,7 @@
 
 ## The mission
 
-Interactive Python helpers are great inside scripts and tests, while production CI/CD pipelines and AI coding agents want a scriptable command-line interface with deterministic exit codes and `--json` output (installed via the optional `pgdorm[cli]` extra). In this renovation, Maya wires up the full `pgdorm` CLI lifecycle:
+Interactive Python helpers are great inside scripts and tests, while production CI/CD pipelines and AI coding agents want a scriptable command-line interface with deterministic exit codes and `--json` output (powered by the built-in lazy-loaded Typer `pgdorm` CLI). In this renovation, Maya wires up the full `pgdorm` CLI lifecycle:
 
 1. configure `[tool.pgdorm]` in `pyproject.toml` once (`app`, `dsn`, `ignore_tables`),
 2. run `pgdorm doctor --write-probe --json` to verify PostgreSQL wire & write capabilities before deploying,
@@ -68,7 +68,7 @@ ignore_tables = ["unmanaged_note"]
 
 ## 2. Live CLI lifecycle (`doctor` → `plan` → `migration render` → `sync` → `drift`)
 
-Every `pgdorm` CLI command is also callable in-process via `await pgdm.run_cli(argv)` (powering `python -m pgdorm` and the `pgdorm` console entry point when `pgdorm[cli]` is installed). All options — including shared connection and project flags (`--dsn`, `--schema`, `--app`, `--config`, `--ignore-table`, `--pool-mode`, `--json`) — follow the leaf subcommand:
+Every `pgdorm` CLI command is also callable in-process via `await pgdm.run_cli(argv)` (powering `python -m pgdorm` and the built-in `pgdorm` console entry point). All options — including shared connection and project flags (`--dsn`, `--schema`, `--app`, `--config`, `--ignore-table`, `--pool-mode`, `--json`) — follow the leaf subcommand:
 
 <!-- dorm:code mig_cli_and_ci_gates#run_cli_lifecycle -->
 ```python title="examples/mig_cli_and_ci_gates.py · run_cli_lifecycle" hl_lines="9 25 40 48"
@@ -128,7 +128,7 @@ async def run_cli_lifecycle(pool: pgd.Pool) -> None:
 | Exit code | Meaning |
 | :---: | :--- |
 | `0` | Clean / succeeded (no drift) |
-| `1` | Configuration error, missing `[cli]` extra or DSN/`--app`, failed `doctor` probe, or `MigrationError` |
+| `1` | Configuration error, missing DSN/`--app`, failed `doctor` probe, or `MigrationError` |
 | `2` | `pgdorm drift` detected live `pg_catalog` divergence from `_pgdm`, or `plan --check` found pending changes |
 | `3` | `pgdorm drift` found no baseline recorded in `_pgdm` |
 

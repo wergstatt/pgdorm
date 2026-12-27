@@ -70,7 +70,7 @@ AWARD_PEANUT_POINTS = pgd.prepare(
 
 
 async def kiosk_lookup_prepared(pool: pgd.Pool) -> None:
-    # Bind positionally or by keyword; zero Python AST or Rust SQL compilation per call.
+    # Bind positionally or by keyword; zero AST or SQL compilation per call.
     async with pool.pipeline() as pipe:
         h_jumbo = pipe.add(GUEST_BY_EMAIL_FN.bind("jumbo@savanna.org"))
         h_pip = pipe.add(GUEST_BY_EMAIL.bind(email="pip@borneo.org"))

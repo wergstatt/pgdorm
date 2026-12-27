@@ -60,7 +60,7 @@ def test_story_10_prepare_snippet() -> None:
 
 # --- doc:prepared_adhoc_loop ---
 async def adhoc_kiosk_tap(pool: pgd.Pool, email: str) -> Guest:
-    # Rebuilds the Python AST and compiles Rust SQL from scratch on every single tap!
+    # Rebuilds the Python AST and compiles SQL from scratch on every single tap!
     return await pool.one(pgd.select(Guest).where(Guest.email == email))
 
 
@@ -73,7 +73,7 @@ GUEST_BY_EMAIL = pgd.prepare(pgd.select(Guest).where(Guest.email == pgd.param("e
 
 async def kiosk_behind_pooler(dsn: str, email: str) -> Guest:
     # Transaction poolers (PgBouncer / RDS Proxy / Supavisor) disable server-side Parse caching,
-    # yet pg.prepare() STILL skips Python AST + Rust SQL compilation on every request.
+    # yet pgd.prepare() STILL skips Python AST + SQL compilation on every request.
     pool = await pgd.Pool.connect(
         dsn,
         pool_mode=pgd.enums.PoolMode.TRANSACTION,

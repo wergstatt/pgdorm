@@ -1,6 +1,6 @@
 # Quickstart
 
-Sixty seconds from now you'll have a live PostgreSQL instance running on localhost, your first explicit-schema `pgd.Table` queried over `pgdorm`'s pure-Python binary wire protocol, and a versioned migration project initialized with `pgdorm init`.
+Sixty seconds from now you'll have a live PostgreSQL instance running on localhost, your first explicit-schema `pgd.Table` queried over `pgdorm`'s 1-RTT `psycopg` binary wire pipeline, and a versioned migration project initialized with `pgdorm init`.
 
 ## Try It in 60 Seconds (Zero-Install Sandbox)
 
@@ -25,14 +25,14 @@ less try.py && uv run try.py
 
 ## 60-Second Single-File Quickstart
 
-**Requirements:** **Python 3.14+/3.15+** (universal pure-Python `py3-none-any` wheel, zero hard runtime dependencies, supporting standard and free-threaded CPython) and **PostgreSQL 18 or newer** (local install such as `/opt/homebrew/opt/postgresql@19` for ~50 ms APFS-cloned `NativePgCluster` test runs, or Docker / OrbStack / Colima).
+**Requirements:** **Python 3.14+/3.15+** (universal pure-Python `py3-none-any` wheel built on `psycopg`, `pydantic`, and `typer`, supporting standard and free-threaded `3.15t` CPython) and **PostgreSQL 18 or newer** (local install such as `/opt/homebrew/opt/postgresql@19` for ~40–80 ms APFS-cloned `NativePgCluster` test runs, or Docker / OrbStack / Colima).
 
 ### 1. Install Python 3.14+ and `pgdorm` and start PostgreSQL
 
 ```bash
 uv python install 3.14
 uv init my-pgdorm-app --python 3.14 && cd my-pgdorm-app
-uv add pgdorm  # includes SQL AST branch coverage out of the box; optional extras: [cli], [pydantic], [codegraph], [testing], [all]
+uv add "pgdorm[binary]"  # core `pgdorm` bundles psycopg, pydantic, typer CLIs, codegraph & SQL coverage; `[binary]` adds bundled libpq/Cython wheels (use plain `uv add pgdorm` with system libpq on free-threaded 3.15t); optional extras: [binary], [testing], [all]
 
 docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18-alpine
 export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"
@@ -95,10 +95,9 @@ Need the full column type table (`int → BIGINT`, `datetime → TIMESTAMPTZ`, `
 
 ### 3. Initialize versioned migrations (`pgdorm init`)
 
-Ready to evolve your schema with lock-safe, multi-schema migrations? Install the optional `cli` extra (or run via `uvx`) and scaffold a starter project in one command:
+Ready to evolve your schema with lock-safe, multi-schema migrations? The Typer-powered `pgdorm` CLI ships built in — scaffold a starter project in one command (or run via `uvx`):
 
 ```bash
-uv add --dev "pgdorm[cli]"
 uv run pgdorm init
 ```
 
@@ -115,7 +114,7 @@ Want to run all 17 standalone story chapters (plus 8 migration chapters, field n
 - **Python 3.14+/3.15+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships a single universal pure-Python `py3-none-any` wheel supporting both standard and free-threaded CPython)
 - **PostgreSQL 18 or newer** (run `pgdorm doctor` to verify server compatibility; tests auto-discover local PostgreSQL via `NativePgCluster`, then fall back to `warm-docker` and `ephemeral-testcontainers`)
 - **`uv`** (recommended Python package manager)
-- **Zero hard runtime dependencies (`dependencies = []`)** — installs directly from [`pyproject.toml`](../../pyproject.toml) with zero native build toolchain required
+- **Pure-Python universal wheel (`py3-none-any`)** — installs directly from [`pyproject.toml`](../../pyproject.toml) on three core ecosystem pillars (`psycopg`, `pydantic`, `typer`) with zero custom build toolchain required (add `pgdorm[binary]` for bundled Cython `libpq` wheels, or use plain `pgdorm` with system `libpq` on free-threaded `3.15t`)
 
 ### Clone and sync the workspace
 

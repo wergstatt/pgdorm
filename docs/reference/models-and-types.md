@@ -235,7 +235,7 @@ def partition_key(
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
-Declares a partition key column on a range/list/hash partitioned table (optionally referencing a foreign key target). See [Partitioning Door Events](../story/15_partitioning_door_events.md).
+Declares a partition key column on a range/list/hash partitioned table (optionally referencing a foreign key target). Pass `strategy=pgd.enums.PartitionStrategy.RANGE|LIST|HASH` (or positionally as `pgd.partition_key(pgd.enums.PartitionStrategy.RANGE)`) as a concise inline alternative to returning `pgd.PartitionBy(...)` from `__constraints__`. See [Partitioning Door Events](../story/15_partitioning_door_events.md).
 
 ### `constraint_name` {#constraint_name}
 
@@ -298,7 +298,7 @@ def generated(
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · +1 more
 <!-- /dorm:sig -->
 
-Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`), paired with a `pgd.Generated(cls.<col>, <expr>)` entry inside `@classmethod def __generated__(cls)`. Excluded from `__init__` and `INSERT` payloads.
+Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`). Pass an inline lambda expression (`pgd.generated(lambda t: t.first_name.concat(" ").concat(t.last_name))`) or pair bare `pgd.generated()` with a `pgd.Generated(cls.<col>, <expr>)` entry inside `@classmethod def __generated__(cls)`. Excluded from `__init__` and `INSERT` payloads.
 
 ### `created_at` {#created_at}
 
@@ -716,7 +716,7 @@ class Create[T: Table = Table]:
 Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md)
 <!-- /dorm:sig -->
 
-Typed creation DTO for `Pool.insert(...)` and `insert(...)`, omitting server-managed and generated columns. See [Patch & Returning](../story/02_patch_and_returning.md).
+Typed creation DTO for `Pool.insert(...)` and `insert(...)`, omitting server-managed and generated columns and accepting both `pgd.UNSET` and `pydantic.MISSING` for omitted optional fields. See [Patch & Returning](../story/02_patch_and_returning.md).
 
 ### `Patch` {#Patch}
 
@@ -736,7 +736,7 @@ class Patch[T: Table = Table]:
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · +1 more
 <!-- /dorm:sig -->
 
-Typed partial-update DTO distinguishing omitted fields (`UNSET`) from explicit `None` (`NULL`) values. Used with `Update.patch(...)` and `Pool.update_versioned(...)`.
+Typed partial-update DTO distinguishing omitted fields (`UNSET` or `pydantic.MISSING`) from explicit `None` (`NULL`) values. Used with `Update.patch(...)`, `Pool.update(instance, patch)` (auto-`xmin` guarded when `instance.xmin` is present), and `Pool.update_versioned(...)`.
 
 ### `UNSET` {#UNSET}
 

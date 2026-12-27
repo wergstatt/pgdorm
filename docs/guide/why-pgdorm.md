@@ -1,6 +1,6 @@
 # Why pgdorm?
 
-`pgdorm` is a pure-Python typed ORM and binary PostgreSQL v3 wire engine targeting **modern PostgreSQL**, shipped as a universal `py3-none-any` wheel with zero hard runtime dependencies. Every design decision below is an explicit architectural trade-off — not a lowest-common-denominator compromise.
+`pgdorm` is a pure-Python typed ORM targeting **modern PostgreSQL**, built on Python's gold-standard ecosystem pillars (`psycopg` / `libpq`, `pydantic`, and lazy-loaded `typer` CLIs) while keeping `pgd.Table` models as lightweight `__slots__` objects. Every design decision below is an explicit architectural trade-off — not a lowest-common-denominator compromise.
 
 ## 1. One database, on purpose
 
@@ -58,7 +58,7 @@ Versioned migrations are planned from your models, checked for lock hazards, and
 - **Honest trade-offs published alongside the wins:** single-row ad-hoc AST cost (solved by `pgd.prepare()`) and repeated-PK session-cache workloads where Identity Map ORMs win are measured and documented explicitly.
 
 > [!TIP]
-> **Built for humans and coding agents (`pgdorm[codegraph]`):** Strict schemas, zero raw SQL, and deterministic ASTs also power `pgdorm[codegraph]`, indexing Python packages, `pgd.Table` models, migrations, and live Markdown docs directly inside PostgreSQL's disposable `_pgdc` schema — with Copy-on-Write worktree overlays, selective test execution (`pgdorm-codegraph test`), `schema` topology queries, architectural `audit` checks, Python Graphviz `viz` diagrams, and a **10-tool MCP server** ([Postgres CodeGraph](codegraph.md)).
+> **Built for humans and coding agents (`pgdorm.codegraph`):** Strict schemas, zero raw SQL, and deterministic ASTs also power **`pgdorm-codegraph`** (built straight into `pgdorm`), indexing Python packages, `pgd.Table` models, migrations, and live Markdown docs directly inside PostgreSQL's disposable `_pgdc` schema — with Copy-on-Write worktree overlays, selective test execution (`pgdorm-codegraph test`), `schema` topology queries, architectural `audit` checks, Python Graphviz `viz` diagrams, and a **10-tool MCP server** ([Postgres CodeGraph](codegraph.md)).
 
 - See it: [Benchmarks](../benchmarks/index.md), [Where pgdorm Does Not Win](../benchmarks/trade-offs.md).
 

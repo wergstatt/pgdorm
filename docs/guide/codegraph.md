@@ -1,6 +1,6 @@
 # Postgres CodeGraph
 
-Large repositories span multiple layers — Python packages and entrypoints, typed ORM models (tables, columns, foreign keys, constraints, migrations), runtime SQL shapes, tests, and live Markdown documentation. **`pgdorm[codegraph]`** indexes all layers directly into a disposable **`_pgdc` schema** inside PostgreSQL, supports **Copy-on-Write multi-workspace overlays** for parallel development branches and AI agent worktrees, and serves subword OR-ranked search, schema inspection, architectural health audits, Graphviz diagrams, selective test selection (`pgdorm-codegraph test`), and cross-layer path tracing over CLI and a **10-tool MCP server** with **zero raw SQL**.
+Large repositories span multiple layers — Python packages and entrypoints, typed ORM models (tables, columns, foreign keys, constraints, migrations), runtime SQL shapes, tests, and live Markdown documentation. **`pgdorm.codegraph`** (built straight into `pgdorm`) indexes all layers directly into a disposable **`_pgdc` schema** inside PostgreSQL, supports **Copy-on-Write multi-workspace overlays** for parallel development branches and AI agent worktrees, and serves subword OR-ranked search, schema inspection, architectural health audits, Graphviz diagrams, selective test selection (`pgdorm-codegraph test`), and cross-layer path tracing over a Typer CLI and a **10-tool MCP server** with **zero raw SQL**.
 
 *Want to prove every SQL branch ran too? Pair CodeGraph with [Structural SQL AST Branch Coverage](sql-branch-coverage.md).*
 
@@ -8,7 +8,7 @@ Large repositories span multiple layers — Python packages and entrypoints, typ
 
 ## Why PostgreSQL for a code graph
 
-Instead of maintaining a fragile sidecar index file or running a second database engine, `pgdorm[codegraph]` stores your entire symbol graph inside the PostgreSQL instance your team already runs:
+Instead of maintaining a fragile sidecar index file or running a second database engine, `pgdorm.codegraph` stores your entire symbol graph inside the PostgreSQL instance your team already runs:
 
 1. **1-RTT typed `pgdorm` queries (zero raw SQL)**: Every read, PG-native `WITH RECURSIVE` blast-radius traversal, and batched upsert compiles through `pgdorm`'s typed AST against `CODEGRAPH_REGISTRY` (`_pgdc.*`) — using `NOT MATERIALIZED` overlay CTEs so PostgreSQL pushes predicates directly into covering B-tree, `pg_trgm` GIN, and subword-tokenized `TsVector` GIN indexes.
 2. **Disposable `UNLOGGED` cache + durable telemetry alongside `_pgdm` migrations**: All 10 tables live in the isolated `_pgdc` schema. The 5 disposable cache tables (`CodeRepo`, `CodeWorkspace`, `GraphFile`, `SymbolNode`, `SymbolEdge`) are `UNLOGGED` for zero-WAL bulk ingestion, while the 4 `TypeTable` lookups and `QueryLog` telemetry stay durable (`LOGGED`). Your application migrations in `_pgdm` stay completely untouched, and `init_codegraph(pool, reset=True)` rebuilds the graph from scratch in seconds.
@@ -19,7 +19,7 @@ Instead of maintaining a fragile sidecar index file or running a second database
 
 ## 3-layer end-to-end trace
 
-Most code-navigation indexes stop at single-file syntax trees. `pgdorm[codegraph]` links all three layers of a typed PostgreSQL application so a single change immediately surfaces affected Python modules, database tables, tests, **and** documentation:
+Most code-navigation indexes stop at single-file syntax trees. `pgdorm.codegraph` links all three layers of a typed PostgreSQL application so a single change immediately surfaces affected Python modules, database tables, tests, **and** documentation:
 
 <div class="dorm-flow" role="figure" aria-label="3-layer CodeGraph architecture">
   <div class="dorm-flow__steps">
@@ -62,7 +62,7 @@ Resolution stays strictly scoped so unrelated packages never collide:
 
 When multiple feature branches or parallel AI agent worktrees operate on the same repository, duplicating a full symbol graph per worktree wastes disk space and sync time.
 
-`pgdorm[codegraph]` solves this with **Copy-on-Write workspace overlays**:
+`pgdorm.codegraph` solves this with **Copy-on-Write workspace overlays**:
 
 - **`workspace="main"`** holds the base graph (full incremental sync keyed by `file_path`, `(size_bytes, mtime_ns)`, and `content_hash`).
 - **Any secondary workspace** (such as `workspace="feature-branch"`) stores **only the delta**:
@@ -78,10 +78,10 @@ When multiple feature branches or parallel AI agent worktrees operate on the sam
 
 ## 60-second setup
 
-Install the optional extra, point `PGDORM_CODEGRAPH_DSN` at a PostgreSQL database, initialize the disposable `_pgdc` schema, and index your repository:
+`pgdorm-codegraph` ships built into `pgdorm` (no separate extra required). Point `PGDORM_CODEGRAPH_DSN` at a PostgreSQL database, initialize the disposable `_pgdc` schema, and index your repository:
 
 ```bash
-pip install "pgdorm[codegraph]"
+uv add pgdorm                 # or: pip install pgdorm (add [binary] for bundled libpq)
 export PGDORM_CODEGRAPH_DSN="postgresql://localhost:5432/pgd"
 
 # Create the disposable `_pgdc` schema (safe alongside `_pgdm` migrations)
@@ -121,7 +121,7 @@ For full subcommand flags and environment details, see the [CLI Reference](../re
 
 ### Agent-focused impact & tracing workflows
 
-`pgdorm[codegraph]` formats every response for direct editing and minimal token overhead:
+`pgdorm.codegraph` formats every response for direct editing and minimal token overhead:
 
 - **Hunk, line-range, & stacked VCS blast radius (`affected <file:start-end>`, `--diff`, `--from`, `--to`, `--stack`, and zero-arg MCP)**: Pass `file.py`, `file.py:42`, `file.py:10-20`, `file.py:10-20,55-60`, or omit `files` / pass `--diff [--from REV] [--to REV] [--stack]` (auto-detecting `.jj` and `.git` zero-context diff hunks; when `@` is an empty post-commit `.jj` working copy, automatically diffs `@-` or `trunk()..@` under `--stack` and prints `[diff: <range>]`). Spans resolve to the **innermost-enclosing** symbol (pure deletions match only symbols strictly straddling the anchor line), and output lists **Changed Symbols**, **Unreferenced Symbols** (changed private helpers with zero incoming callers), impacted tests/docs/modules, and **Suggested Inner-Loop Commands**.
 - **PG-native `WITH RECURSIVE` impact & mega-hub dampening**: Transitive impact runs as a typed 4-hop `WITH RECURSIVE` CTE directly in PostgreSQL (zero full-graph Python loads) and stops expanding through high-fan-in hubs (threshold `40`) at depth `>= 1` unless the hub itself is the sole queried symbol, listing damped hubs explicitly. Output opens with exact counts (`unit=... integration=... docs=... py=...`), then orders `Unit Tests → Integration Tests → Affected Docs → Python Files` with direct depth-1 tests ranked first and per-section caps (`+N more`) so critical tests are never truncated.

@@ -14,9 +14,9 @@ For side-by-side Python and compiled SQL across search, `LATERAL` joins, and DML
 
 | Stack | How it works | What changes in `pgdorm` |
 | :--- | :--- | :--- |
-| **SQLModel** | Pydantic + SQLAlchemy `Session` wrapper | Models are zero-`__dict__` `__slots__` classes (no Pydantic overhead on DB reads); `pgd.Create[T]` / `pgd.Patch[T]` generate API DTOs on demand; built-in pure-Python binary wire client replaces external drivers + Session tracking. |
+| **SQLModel** | Pydantic + SQLAlchemy `Session` wrapper | Models are zero-`__dict__` `__slots__` classes (no Pydantic overhead on DB reads); `pgd.Create[T]` / `pgd.Patch[T]` (accepting `pgd.UNSET` and `pydantic.MISSING`) and `.into(BaseModel)` (with `validation_alias` / `AliasChoices` / `by_name=True`) integrate Pydantic v2 cleanly; 1-RTT `psycopg` pipelining replaces Session tracking. |
 | **Prisma** | External schema DSL (`.prisma`) + codegen | Pure Python `pgd.Table` classes are the single source of truth — no separate DSL or codegen step, and native PostgreSQL primitives (`MERGE`, `SKIP LOCKED`, `WITHOUT OVERLAPS`, `LATERAL`) work without `$queryRaw`. |
-| **Supabase SDK (`postgrest-py`)** | HTTP REST calls through PostgREST | Direct binary PostgreSQL v3 wire protocol over `asyncio`: multi-statement transactions (`tx.pipeline(commit=True)`), `FOR UPDATE SKIP LOCKED`, `pg_temp` staging, and `local_settings=` RLS in **1 RTT** (and still works seamlessly against hosted Supabase + Supavisor via `pool_mode=pgd.enums.PoolMode.TRANSACTION`). |
+| **Supabase SDK (`postgrest-py`)** | HTTP REST calls through PostgREST | Direct binary PostgreSQL v3 pipelining over `psycopg` / `libpq`: multi-statement transactions (`tx.pipeline(commit=True)`), `FOR UPDATE SKIP LOCKED`, `pg_temp` staging, and `local_settings=` RLS in **1 RTT** (and still works seamlessly against hosted Supabase + Supavisor via `pool_mode=pgd.enums.PoolMode.TRANSACTION`). |
 | **SQLAlchemy 2 / Django / Psycopg 3** | Unit-of-work ORM or raw SQL strings | Explicit queries with zero implicit lazy loads, constant-shape prepared statements (`= ANY($1)` / `UNNEST`), compile-time `JoinLintError` / `UnsafeDmlError` guardrails, and 1-RTT pipelining. |
 
 ## Vocabulary map
@@ -25,14 +25,14 @@ For side-by-side Python and compiled SQL across search, `LATERAL` joins, and DML
 | :--- | :--- | :--- |
 | `Session` / `AsyncSession` | `pgd.Pool` + `async with pool.transaction() as tx:` | [Ch. 1](../story/01_hello_dorm.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
 | `session.add(obj); session.commit()` | `await pool.one(pgd.insert(T).values(obj).returning(T))` | [Ch. 1](../story/01_hello_dorm.md) |
-| `bulk_insert_mappings` / `bulk_create` | `pgd.insert_many(T, rows)` (`UNNEST WITH ORDINALITY`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
+| `bulk_insert_mappings` / `bulk_create` | `pgd.insert(rows)` or `pgd.insert_many(T, rows)` (`UNNEST WITH ORDINALITY`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
 | `.where(User.id.in_(values))` | `Col.in_any(values)` (always `= ANY($1)`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
 | `and_(a, b)` / `or_(a, b)` / query composition | `pgd.and_(a, b)`, `pgd.or_(a, b)`, and `query.pipe(fn)` | [Queries & DML Reference](../reference/queries-and-dml.md) |
 | `selectinload()` / `prefetch_related()` | `Select.include(Child, alias="...").into(Dto)` (1 RTT) | [Ch. 5](../story/05_joins_and_folios.md) |
 | Correlated `LATERAL` subquery / Top-K per group | `Select.join_lateral(subq, ...)` | [Field Note 6](../story/field_notes_search_json_and_dml.md) |
 | `UPDATE ... FROM` / `DELETE ... USING` | `pgd.update(T).from_(S)` / `pgd.delete(T).using(S)` | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 13](../story/13_staging_and_merge_import.md) |
 | Data-modifying CTE (`WITH x AS (UPDATE ... RETURNING ...)`) | `pgd.cte("x", dml_stmt)` (`WriteCte`) | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
-| `exclude_unset=True` PATCH boilerplate | `pgd.UNSET` + `pgd.Patch[T]` + `.patch(body)` | [Ch. 2](../story/02_patch_and_returning.md), [Ch. 18](../story/18_web_api_and_telemetry.md) |
+| `exclude_unset=True` PATCH boilerplate | `pgd.UNSET` / `pydantic.MISSING` + `pgd.Patch[T]` + `.patch(body)` (and auto-`xmin` on `pool.update(instance, body)`) | [Ch. 2](../story/02_patch_and_returning.md), [Ch. 18](../story/18_web_api_and_telemetry.md) |
 | `DateTimeField(auto_now_add=True)` / `auto_now=True`, SQLAlchemy `server_default=func.now()` / `onupdate=func.now()` | Opt-in `pgd.created_at()` / `pgd.updated_at()` (server `DEFAULT now()`; pgdorm re-stamps `updated_at` on every UPDATE, upsert, and MERGE) | [Ch. 6](../story/06_temporal_bookings.md), [Models Reference](../reference/models-and-types.md#updated_at) |
 | String `polymorphic_identity` | `pgd.discriminator(TypeTable.pk)` + `variant=Enum.X` | [Ch. 7](../story/07_inheritance_payments_tasks.md) |
 | `with_for_update(skip_locked=True)` | `.for_update(skip_locked=True)` | [Ch. 8](../story/08_transactions_locks_queue.md) |

@@ -69,7 +69,7 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-copy-ingest.svg",
         blurb=(
             "Stream 20,000 rows straight into PostgreSQL via 1-line `pool.copy_in()` binary "
-            "COPY — beating Rust `SeaORM` and slashing server CPU 2.0\u00d7\u20133.9\u00d7."
+            "COPY — beating Rust `SeaORM` and slashing server CPU 2.2\u00d7\u20134.4\u00d7."
         ),
         methods=("copy_ingest_events",),
         story_path="story/03_bulk_insert_and_upsert.md",
@@ -124,7 +124,7 @@ _CHART_META: dict[str, tuple[str, str, str, str]] = {
         "bench-copy-ingest",
         "11. Native Binary COPY Ingest (20,000 rows) — Total CPU: Client + PG",
         "pool.copy_in() binary COPY protocol vs chunked multi-row INSERT",
-        "Binary COPY bypasses SQL parsing on PostgreSQL and cuts Python peak heap >12x.",
+        "Binary COPY bypasses SQL parsing on PostgreSQL and cuts Python peak heap 2.3x-6.2x.",
     ),
     "get_or_create_batch": (
         "bench-get-or-create",

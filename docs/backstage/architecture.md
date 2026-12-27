@@ -1,6 +1,6 @@
 # Backstage — Architecture Map & Code Health
 
-`pgdorm` is a 100%-PostgreSQL pure-Python 3.14+/3.15+ ORM powered by a typed SQL compiler, native `asyncio` + `ssl` PostgreSQL v3 binary wire pipelining, schema migrations (`_pgdm` internal metadata), and an integrated CodeGraph (`_pgdc` internal metadata). This page maps how the nine package layers depend on each other and where the code carries debt. Every diagram and table is generated from the live code by `tools/archmap`, assembled from standard tools rather than custom graph code:
+`pgdorm` is a 100%-PostgreSQL pure-Python 3.14+/3.15+ ORM built on three Python ecosystem pillars — **`psycopg>=3.3.10`** (`libpq` / optional `pgdorm[binary]` Cython `pq: binary`, running 1-RTT `autocommit=True` `conn.pipeline()` execution and binary `COPY`), **`pydantic>=2.14.2`** (`pydantic-core` DTO/JSON engine while keeping `pgd.Table` as lightweight `__slots__`), and lazy-loaded **`typer>=0.29.1`** CLIs (`no-typer-rich-outside-cli`) — paired with a typed SQL compiler (`_sql_fmt.py` + PEP 750 `t"..."` templates, `TableInfo` / `TableIrSpec`, `JsonMode.SERVER` decorrelated CTEs), online migrations (`_pgdm` internal metadata), and an integrated CodeGraph (`_pgdc` internal metadata). This page maps how the nine package layers depend on each other and where the code carries debt. Every diagram and table is generated from the live code by `tools/archmap`, assembled from standard tools rather than custom graph code:
 
 - **[grimp](https://github.com/python-grimp/grimp)** builds the Python import graph. It is the engine behind import-linter, and it also knows which imports are `lazy` ([PEP 810](https://peps.python.org/pep-0810/)).
 - **[import-linter](https://import-linter.readthedocs.io/)** enforces the layering contracts in `pyproject.toml`.
@@ -26,7 +26,7 @@ Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/
 Generated deterministically offline from `pgdorm.codegraph.extract_repository` (zero live database or Graphviz required) across all production Python source files (`python/pgdorm/**/*.py`, excluding tests). The nine `import-linter` layers are arranged into **three horizontal architectural bands** whose dependencies flow strictly downward:
 
 - **Band 3 — Migrations, Facade, Testing & CodeGraph:** `pgdorm.migrate`, `pgdorm` (`__init__` & `typing`), `pgdorm.testing`, and `pgdorm.codegraph`
-- **Band 2 — Typed SQL Compiler & 1-RTT Binary Wire Engine:** `pgdorm.query` and `pgdorm.runtime`
+- **Band 2 — Typed SQL Compiler & 1-RTT `psycopg` Pipeline Runtime:** `pgdorm.query` and `pgdorm.runtime`
 - **Band 1 — Foundation & Schema IR:** `pgdorm.model`, `pgdorm.enums`, and `pgdorm._compat`
 
 Inside each banded card, files are stratified top-to-bottom and shaded light-to-dark from outer facades to deep sub-layers; dot size reflects symbol count, flow width scales with total cross-component semantic references, and arrows show dependency direction (`A → B`).
@@ -54,12 +54,17 @@ Inside each banded card, files are stratified top-to-bottom and shaded light-to-
 | typer and rich are imported only inside pgdorm.{migrate,codegraph}._cli | `forbidden` |
 <!-- /dorm:arch -->
 
-A few rules have no import-linter contract type and stay as AST checks in `tests/architecture/test_layers.py`:
+A few rules have no import-linter contract type and stay as single-pass AST checks in `tools/repo_lint.py`, `tools/repo_hygiene.py`, and `tests/architecture/`:
 
 - an internal module never imports its own package facade;
-- every `@dataclass` is `frozen=True, kw_only=True, slots=True`;
-- the code has zero raw-SQL entry points, zero `if TYPE_CHECKING:` blocks, zero `from __future__ import annotations`, and zero mocking;
-- every `typing.cast` and `typing.Any` carries a `# typing-boundary:` comment.
+- every internal `@dataclass` is `frozen=True, kw_only=True, slots=True` (no internal `TypedDict` outside external JSON boundaries);
+- the code has zero raw-SQL entry points, zero `if TYPE_CHECKING:` blocks, zero `from __future__ import annotations`, zero `# noqa: S608` (PEP 750 `t"..."` templates in `_sql_fmt.py` reject raw interpolations), and zero mocking;
+- unified `<= 800`-LOC and `<= 46,080`-byte ceiling on source and test files (`examples/` exempt);
+- **3-Level / Four-Wall Typing Incentives:**
+  - `getattr_calls` shrinking ratchet (`<= 95`; prefer unified `TableInfo` / `__pg_meta__`, frozen dataclasses, and Protocols — forbidding `getattr` on `__pg_*` dunders, private attributes, or `or`-chains);
+  - `typing_any` and non-punitive `typing_casts` (floor `>= 12`) both require `# typing-boundary: <reason>` comments;
+  - `ty_ignores` (`<= 5`, `typing-boundary-ty-ignore` LIVE; `0` in `tools/`; bare `# ty: ignore` and `# type: ignore` forbidden repo-wide);
+  - `getattr-never-return` (`__getattr__(self, name: Never) -> Never` on unconditional-raising fallbacks) and pure-AST `typing_public_objects` ratchet (`<= 209`).
 
 ## Inside each package
 
@@ -78,7 +83,7 @@ A few rules have no import-linter contract type and stay as AST checks in `tests
 </details>
 
 <details markdown="1">
-<summary><code>pgdorm.runtime</code>: pure-Python PG v3 binary wire protocol, pools, transactions, telemetry, SQL branch coverage, and the doctor</summary>
+<summary><code>pgdorm.runtime</code>: 1-RTT <code>psycopg</code> binary pipeline execution, pools, transactions, <code>__slots__</code>/Pydantic hydration, telemetry, SQL branch coverage, and the doctor</summary>
 
 ![Module dependencies inside pgdorm.runtime](../assets/art/diagrams/arch-runtime.svg)
 
@@ -163,7 +168,7 @@ Because `pgdorm` compiles every query from a typed pure-Python AST with zero raw
     </div>
     <span class="dorm-flow__arrow" aria-hidden="true"></span>
     <div class="dorm-flow__node">
-      <span class="dorm-flow__kicker">2 · Wire Engine</span>
+      <span class="dorm-flow__kicker">2 · Pipeline Runtime</span>
       <span class="dorm-flow__title"><code>pgdorm.runtime.<wbr>_exec.<wbr>_probe</code></span>
       <span class="dorm-flow__desc">1-RTT interleaved <code>SAVEPOINT _pgdorm_cov</code> silent wire slots</span>
     </div>
@@ -183,7 +188,7 @@ Because `pgdorm` compiles every query from a typed pure-Python AST with zero raw
 </div>
 
 - **Compiler (`pgdorm.query._compile._coverage*`):** Extracts a deterministic, value-invariant branch catalog from `(QueryAst, SchemaNullability)` across 6 stages (safety/volatility check, `NOT NULL` 3-valued logic pruning, SELECT/CTE/set-op & DML branch extraction, short-circuit barrier wrapping, shadow probe SQL emission, and `CommandComplete` result-derived hit finalization).
-- **Wire engine (`pgdorm.runtime._exec._probe*`):** Interleaves unnamed shadow probes inside self-healing `SAVEPOINT _pgdorm_cov` / `RELEASE SAVEPOINT _pgdorm_cov` slots in the same 1-RTT pipeline `Sync` batch. Probe and wrapper slots are marked `silent=True`, so `pool.trace()`, `TelemetryHook`, `PoolCounters`, prepared-statement caches, and `examples/__wire__/` never drift.
+- **Pipeline runtime (`pgdorm.runtime._exec._probe*`):** Interleaves unnamed shadow probes inside self-healing `SAVEPOINT _pgdorm_cov` / `RELEASE SAVEPOINT _pgdorm_cov` slots in the same 1-RTT `conn.pipeline()` `Sync` batch. Probe and wrapper slots are marked `silent=True`, so `pool.trace()`, `TelemetryHook`, `PoolCounters`, prepared-statement caches, and `examples/__wire__/` never drift.
 - **Coverage runtime (`pgdorm.runtime._sql_cov`):** Manages active coverage sessions, maps compiled queries by `ShapeHash`, decodes bitmask probe results, serializes worker payloads, and renders JSON, LCOV, Cobertura, and GitLab Code Quality exports with zero overhead when inactive.
 - **Testing & pytest plugin (`pgdorm.testing`, `_pgdorm_pytest`):** Hooks pytest collection and `pytest-xdist` controller merging, prints `term-missing` reports, and enforces `pgdorm`'s own `sql_branch_cov` self-dogfooding ratchet in `tools/archmap/budget.toml`. See the [Structural SQL AST Branch Coverage guide](../guide/sql-branch-coverage.md) for usage and CI recipes.
 
@@ -192,7 +197,7 @@ Because `pgdorm` compiles every query from a typed pure-Python AST with zero raw
 `tools/archmap/budget.toml` turns complexity, signature, typing, and coverage budgets into a ratchet, and `tests/architecture/test_archmap.py` enforces it:
 
 - every Python function must stay within a SonarSource cognitive complexity of 15 with **zero grandfathered exceptions**;
-- every Python function must take at most 8 non-`self`/`cls` parameters (grandfathered caps apply only to public ergonomic `pgdorm` APIs);
+- every Python function must take at most 8 non-`self`/`cls` parameters (with a narrow exemption for `@*.command()` / `@*.callback()` Typer CLI entrypoints; grandfathered caps apply only to public ergonomic `pgdorm` APIs);
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new parameter or table debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->

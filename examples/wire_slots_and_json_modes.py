@@ -47,11 +47,11 @@ async def client_vs_server_json_modes(pool: pgd.Pool) -> None:
         .order_by(GuestReview.guest_review_id.asc())
     )
 
-    # Wire JSON Transcoding (JsonMode.CLIENT, default): compact binary wire, exact string Decimal.
+    # Wire JSON Transcoding (JsonMode.CLIENT, opt-in): binary wire cells, exact string Decimal.
     async with pool.trace() as tr_client:
         client_bytes = await pool.json(q, mode=pgd.enums.JsonMode.CLIENT)
 
-    # Server JSON Aggregation (JsonMode.SERVER): PG emits COALESCE(json_agg(row_to_json(..)), '[]').
+    # Server JSON Aggregation (JsonMode.SERVER, default): PG emits json_agg(row_to_json(..)).
     async with pool.trace() as tr_server:
         server_bytes = await pool.json(q, mode=pgd.enums.JsonMode.SERVER)
 

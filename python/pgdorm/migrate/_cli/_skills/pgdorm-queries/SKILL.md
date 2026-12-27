@@ -6,7 +6,7 @@ description: Build typed, O(1)-shape PostgreSQL 18+ SELECT, INSERT, UPDATE, DELE
 
 # `pgdorm` Typed Queries
 
-Compose immutable query builders with `pg.select`, `pg.insert`, `pg.update`, `pg.delete`, and `pg.merge`.
+Compose immutable query builders with `pg.select`, `pg.insert` (accepting either a single row or a batch sequence), `pg.update`, `pg.delete`, and `pg.merge`. Hydrate into Pydantic `BaseModel` DTOs (honoring `validation_alias`, `AliasChoices`, and `by_name=True`) via `.into(Dto)`, use `pool.json()` (`JsonMode.SERVER` default) for decorrelated CTE JSON aggregation, and rely on automatic `xmin` optimistic locking when passing loaded instances to `pool.update(instance, patch)` or `pool.delete(instance)`.
 
 ```python
 import pgdorm as pg

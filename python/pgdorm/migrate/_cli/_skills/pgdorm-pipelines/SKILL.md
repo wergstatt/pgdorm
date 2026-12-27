@@ -6,15 +6,16 @@ description: Execute 1-RTT pipelined PostgreSQL batches, transactions, and high-
 
 # `pgdorm` Pipelines & Transactions
 
-Use `pool.pipeline()` and `pool.transaction()` to fuse multiple statements into a single network round-trip.
+`pgdorm` executes over `psycopg` / `libpq 18+` using 1-RTT `conn.pipeline()` batches (`pool.pipeline()` and `tx.pipeline(commit=True)`), native binary `pool.copy_in(...)`, `pg.PoolConfig` startup timeouts (`statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`), and rotating IAM/OAuth tokens via async `pg.PoolConfig(password=...)` or `libpq 18+` OAuth DSN keywords.
 
 ```python
 import pgdorm as pg
 
 
 async def run_tx(pool: pg.Pool, table: type[pg.Table]) -> list[object]:
-    async with pool.transaction() as tx:
-        return await tx.all(pg.select(table).limit(10))
+    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        handle = pipe.add(pg.select(table).limit(10))
+    return handle.all()
 ```
 
 ## What `pgdorm` Intentionally Does Not Do

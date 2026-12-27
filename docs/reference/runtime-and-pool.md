@@ -1,6 +1,6 @@
 # Runtime & Pool
 
-The `pgdorm` runtime executes compiled queries over a pure-Python `asyncio` PostgreSQL v3 binary wire pool with 1-RTT pipelining, prepared statement caching, server-side decorrelated CTE JSON aggregation (`JsonMode.SERVER` default), and structured diagnostics.
+The `pgdorm` runtime executes compiled queries over async `psycopg` / `libpq 18+` connections with `autocommit=True` 1-RTT `conn.pipeline()` batching, prepared statement caching, server-side decorrelated CTE JSON aggregation (`JsonMode.SERVER` default), and structured diagnostics.
 
 See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md), [Pipelining, Prepared & Streaming](../story/10_pipelining_prepared_stream.md), and [Web API & Telemetry](../story/18_web_api_and_telemetry.md).
 
@@ -34,7 +34,9 @@ class PoolConfig:
 Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
 <!-- /dorm:sig -->
 
-Immutable connection-pool tuning and authentication configuration (`acquire_timeout`, `idle_timeout`, `max_lifetime`, `max_queries`, `max_waiting`, `prepare_threshold`, `application_name`, `password`, `after_connect`, `test_before_acquire`) passed via `config=` to `Pool.connect()` and `ReadPool.connect()`.
+Immutable connection-pool tuning, startup timeouts, and authentication configuration (`acquire_timeout`, `idle_timeout`, `max_lifetime`, `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `max_queries`, `max_waiting`, `prepare_threshold`, `application_name`, `password`, `after_connect`, `test_before_acquire`) passed via `config=` to `Pool.connect()` and `ReadPool.connect()`.
+
+- **Startup & session timeouts**: `statement_timeout`, `lock_timeout`, and `idle_in_transaction_session_timeout` are applied automatically when each physical connection opens (or injected transaction-locally under `PoolMode.TRANSACTION`).
 
 - **Native libpq 18+ OAuth & IAM token rotation**: Pass `oauth_issuer`, `oauth_client_id`, and `oauth_scope` directly in the PostgreSQL DSN (handled by `libpq 18+`), or pass a zero-argument sync/async callback via `PoolConfig(password=...)` with `max_lifetime` for short-lived IAM/OAuth tokens.
 - **Unix & Linux abstract Unix sockets**: Pass filesystem socket directories (`?host=/var/run/postgresql&port=5432`) or Linux abstract Unix socket namespaces prefixed with `@` (`?host=@/path` or `?host=@`), resolving `.s.PGSQL.<port>` automatically.
@@ -286,9 +288,10 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +46 more
 <!-- /dorm:sig -->
 
-Async PostgreSQL connection pool built on Python `asyncio` and `ssl`. Supports `async with await Pool.connect(...) as pool:`.
+Async PostgreSQL connection pool built on `psycopg` and `libpq 18+` with 1-RTT `autocommit=True` `conn.pipeline()` execution. Supports `async with await Pool.connect(...) as pool:`.
 
 - **`pool_mode=pgd.enums.PoolMode.TRANSACTION`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `temp=pgd.enums.OnCommit.DELETE_ROWS`).
+- **Unified `insert(rows)` & automatic `xmin` optimistic locking**: `pool.insert(row_or_rows)` accepts either a single row/`Create[T]` or a sequence (compiling to `UNNEST`), while `pool.update(instance, patch)` and `pool.delete(instance)` automatically guard against concurrent edits using `instance.xmin` (`OptimisticLockError` on mismatch) whenever the instance was loaded with `xmin`.
 - **`one` / `one_or_none`**: Raise `NoResultError` (for `one`) or `MultipleResultsError` (for both).
 - **`retry_transaction`**: Retries `RetryablePgError` (`40001`, `40P01`) with exponential backoff up to `max_attempts`.
 - **Unified caller-relative `stmt_index`**: When any multi-statement batch fails on `Pool`, `Transaction`, or a `Pipeline` (including under `--pgdorm-sql-cov` shadow probing), `PostgresError.stmt_index` reports the 0-based index of the caller's failing statement — invisible `BEGIN`, `set_config`, `SAVEPOINT`, and coverage-probe frames never shift the index, and single-statement calls always report `stmt_index=None`.

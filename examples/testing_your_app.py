@@ -118,7 +118,7 @@ async def verify_app_invariants(pool: pgd.Pool, dorm_id: int) -> None:
     # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__itmxwe on guest
     # =>        index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '0'::bigint))
 
-    # 4. Generate a deterministic pure-Rust SVG ERD straight from your Python models.
+    # 4. Generate a deterministic pure-Python SVG ERD straight from your Python models.
     svg = pgd.to_svg_erd(*ACT1_TABLES)
     assert svg.startswith("<svg") and "guest" in svg
     print(f"ERD generated from {len(ACT1_TABLES)} tables (valid_svg={svg.startswith('<svg')})")

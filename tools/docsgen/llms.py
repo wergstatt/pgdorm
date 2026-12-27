@@ -265,14 +265,14 @@ def render_llms_txt(site_url: str = "", *, full_text: str | None = None) -> str:
     lines = [
         "# pgdorm",
         "",
-        "> 100%-PostgreSQL pure-Python typed ORM with a 1-RTT binary wire pipeline, "
-        "constant SQL shapes, and structural SQL AST branch coverage proven directly "
-        "inside live PostgreSQL.",
+        "> 100%-PostgreSQL pure-Python typed ORM built on `psycopg`, `pydantic`, and `typer` "
+        "with 1-RTT binary pipelining, constant SQL shapes, and structural SQL AST branch "
+        "coverage proven directly inside live PostgreSQL.",
         "",
         "## Quick Orientation",
         "",
-        "- Install: `uv add pgdorm` (Python 3.14+, PostgreSQL 18+; "
-        "extras: `[cli]`, `[pydantic]`, `[codegraph]`, `[testing]`).",
+        "- Install: `uv add pgdorm` (Python 3.14+, PostgreSQL 18+; includes `psycopg`, "
+        "`pydantic`, and `typer` CLIs; optional extras: `[binary]`, `[testing]`, `[all]`).",
         f"- Zero-install sandboxes: `uv run {try_url}` (1-RTT + SQL coverage demo) "
         f"and `uv run {audit_url}` (read-only schema audit).",
         "- MCP code graph: `pgdorm-codegraph serve --mcp` "

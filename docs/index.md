@@ -3,7 +3,7 @@
 
 ![The Elephant Dormitory, a hostel for elephants in Lisbon, at night](assets/art/brand/cover.svg)
 
-**100% Python coverage stops at the database driver.** `pgdorm` is the 100%-PostgreSQL pure-Python typed ORM: typed `__slots__` models, a 1-RTT binary wire engine, compile-time join guardrails, lock-safe online migrations, and live **Structural SQL AST Branch Coverage** proved directly inside PostgreSQL.
+**100% Python coverage stops at the database driver.** `pgdorm` is the 100%-PostgreSQL pure-Python typed ORM built on `psycopg`, `pydantic`, and `typer`: typed `__slots__` models, 1-RTT binary wire pipelining, compile-time join guardrails, lock-safe online migrations, and live **Structural SQL AST Branch Coverage** proved directly inside PostgreSQL.
 
 **[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Benchmarks](benchmarks/index.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Postgres CodeGraph](guide/codegraph.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md)
 

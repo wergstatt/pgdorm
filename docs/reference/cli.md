@@ -2,10 +2,11 @@
 
 Command-line interface for `pgdorm` migrations, drift detection, and live PostgreSQL compatibility checks (`python -m pgdorm` or `pgdorm`).
 
-The CLI is powered by `cyclopts` under the optional **`pgdorm[cli]`** extra so base `pgdorm` installs stay zero-dependency:
+The CLI is powered by lazy-loaded `typer` (`typer>=0.29.1`, never imported on library startup) and ships built into `pgdorm` with shell completion (`--install-completion` / `--show-completion`):
 
 ```bash
-uv add "pgdorm[cli]"          # or: uvx --from "pgdorm[cli]" pgdorm --help
+uv add pgdorm                 # or: uvx pgdorm --help
+pgdorm --install-completion   # bash, zsh, fish, powershell
 ```
 
 For guided workflows, see **[The Foreman's Toolkit (CLI & CI)](../migrations/07_cli_and_ci_gates.md)**, [First Shift](../guide/first-shift.md), and [Adopting Existing Databases](../assimilation/index.md).
@@ -58,7 +59,7 @@ ignore_tables = ["legacy_audit"]
 | Code | Meaning |
 | :---: | :--- |
 | `0` | Success (or clean check with no drift). |
-| `1` | Configuration error, missing `[cli]` extra, missing DSN/app, failed `doctor` probe, or `MigrationError`. |
+| `1` | Configuration error, missing DSN/app, failed `doctor` probe, or `MigrationError`. |
 | `2` | `drift` detected live `pg_catalog` divergence from `_pgdm`, or `plan --check` found pending changes (or invalid CLI usage). |
 | `3` | `drift` found no recorded `_pgdm` baseline (use `pgdorm baseline` or `pgdorm plan` to compare against models). |
 
@@ -254,10 +255,10 @@ Install or CI-verify the five bundled, version-pinned `pgdorm-*` Agent Skills (`
 
 ## `pgdorm-codegraph`
 
-Optional **`pgdorm[codegraph]`** CLI and stdio MCP server (`pgdorm-codegraph` or `python -m pgdorm.codegraph`) for indexing Python packages, `pgd.Table` models, migrations, tests, and Markdown documentation into the disposable `_pgdc` schema inside PostgreSQL. See **[Postgres CodeGraph](../guide/codegraph.md)** for architecture, Copy-on-Write overlays, and MCP tool details.
+Built-in Typer CLI and stdio MCP server (`pgdorm-codegraph` or `python -m pgdorm.codegraph`, supporting `--install-completion` / `--show-completion`) for indexing Python packages, `pgd.Table` models, migrations, tests, and Markdown documentation into the disposable `_pgdc` schema inside PostgreSQL. See **[Postgres CodeGraph](../guide/codegraph.md)** for architecture, Copy-on-Write overlays, and MCP tool details.
 
 ```bash
-uv add "pgdorm[codegraph]"
+uv add pgdorm
 export PGDORM_CODEGRAPH_DSN="postgresql://localhost:5432/pgd"
 ```
 

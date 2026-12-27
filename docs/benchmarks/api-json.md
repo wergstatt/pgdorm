@@ -25,7 +25,7 @@ Query **2,000 rows** and return a verified UTF-8 JSON byte payload ready for an 
 >
 > Read-only REST endpoints spend most of their CPU hydrating ORM objects only to serialize them to JSON and immediately throw every Python object away. `pool.json()` keeps the exact same typed `pgd.select(...)` query AST and aggregates UTF-8 JSON directly inside PostgreSQL (`JsonMode.SERVER` default, `<!-- dorm:benchval api_json.pgdorm.peak_py -->269.9 KiB<!-- /dorm:benchval -->` peak Python heap).
 >
-> **Install footprint:** both `pool.json()` (`JsonMode.SERVER` default) and `pool.json(mode=pgd.enums.JsonMode.CLIENT)` are built into the universal pure-Python `py3-none-any` `pgdorm` wheel with zero third-party dependencies. The `pool.all() + Pydantic` comparison path requires the optional `pgdorm[pydantic]` extra (`+2.56 MiB` wheel / `+6.83 MiB` unpacked across `pydantic` and `pydantic-core` — zero extra cost if your application already depends on Pydantic or FastAPI). See [Package & Wheel Footprint](package-footprint.md).
+> **Install footprint:** both `pool.json()` (`JsonMode.SERVER` default, zero Python hydration) and `pool.all() + Pydantic` (`TypeAdapter.dump_json()`) work out of the box with `pgdorm` (`pydantic` / `pydantic-core` ship as core dependencies, while `pgd.Table` models remain lightweight `__slots__` objects). See [Package & Wheel Footprint](package-footprint.md).
 
 ## Contender implementations
 
