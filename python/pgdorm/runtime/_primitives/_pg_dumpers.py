@@ -1,0 +1,441 @@
+"""Custom psycopg 3.3+ Dumper overrides for PG 18/19 lossless types."""
+
+import struct
+from collections.abc import Callable
+
+from pgdorm.model import Box, Interval, Point
+from pgdorm.runtime._primitives import _codecs_oids as oids
+from pgdorm.runtime._primitives._pg_codecs import (
+    _ARRAY_WRAPPERS,
+    _MULTIRANGE_WRAPPERS,
+    _NULL_WRAPPERS,
+    _RANGE_WRAPPERS,
+    _TEXT_WRAPPERS,
+    _InfBase,
+    _InfDate,
+    _InfInterval,
+    _InfTimestamp,
+    _InfTimestamptz,
+    _PgLsn,
+    _PgOid8,
+    _PgTid,
+    _PgXid,
+    _PgXid8,
+    _RawJsonbBytes,
+    _RawJsonBytes,
+    _TypedArray,
+    _TypedMultirange,
+    _TypedNull,
+    _TypedRange,
+)
+
+_I32 = struct.Struct("!i")
+_U32 = struct.Struct("!I")
+_I64 = struct.Struct("!q")
+_U64 = struct.Struct("!Q")
+_TID = struct.Struct("!IH")
+_INTERVAL = struct.Struct("!qii")
+_POINT = struct.Struct("!dd")
+_BOX = struct.Struct("!dddd")
+
+_PG_DATE_POS_INF = 0x7FFFFFFF
+_PG_DATE_NEG_INF = -0x80000000
+_PG_TS_POS_INF = 0x7FFFFFFFFFFFFFFF
+_PG_TS_NEG_INF = -0x8000000000000000
+_PG_IV_POS_INF = _INTERVAL.pack(_PG_TS_POS_INF, _PG_DATE_POS_INF, _PG_DATE_POS_INF)
+_PG_IV_NEG_INF = _INTERVAL.pack(_PG_TS_NEG_INF, _PG_DATE_NEG_INF, _PG_DATE_NEG_INF)
+
+
+def _encode_interval_text(iv: Interval) -> bytes:
+    parts: list[str] = []
+    if iv.months:
+        parts.append(f"{iv.months} mon")
+    if iv.days:
+        parts.append(f"{iv.days} day")
+    if iv.microseconds or not parts:
+        parts.append(f"{iv.microseconds} us")
+    return " ".join(parts).encode("ascii")
+
+
+def _quote_range_text_elem(raw: bytes) -> bytes:
+    s = raw.decode("utf-8")
+    if any(ch in s for ch in (",", '"', "\\", "(", ")", "[", "]", " ")):
+        esc = s.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{esc}"'.encode()
+    return raw
+
+
+def _inf_txt(obj: _InfBase) -> bytes:
+    return b"infinity" if obj.positive else b"-infinity"
+
+
+def _reg_range_txt_dumper(adapters: object, r_cls: type[_TypedRange], r_oid: int) -> None:
+    from psycopg import pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.adapt import AdaptersMap, PyFormat, RecursiveDumper  # noqa: PLC0415
+
+    assert isinstance(adapters, AdaptersMap)
+
+    class _RangeTxt(RecursiveDumper):
+        format = pq.Format.TEXT
+        oid = r_oid
+
+        def dump(self, obj: _TypedRange) -> bytes:
+            if obj.empty:
+                return b"empty"
+            out = bytearray(b"[" if obj.lower_inc else b"(")
+            if obj.lower is not None:
+                lb = self._tx.get_dumper(obj.lower, PyFormat.TEXT).dump(obj.lower)
+                assert lb is not None
+                out.extend(_quote_range_text_elem(bytes(lb)))
+            out.append(ord(","))
+            if obj.upper is not None:
+                ub = self._tx.get_dumper(obj.upper, PyFormat.TEXT).dump(obj.upper)
+                assert ub is not None
+                out.extend(_quote_range_text_elem(bytes(ub)))
+            out.append(ord("]") if obj.upper_inc else ord(")"))
+            return bytes(out)
+
+    adapters.register_dumper(r_cls, _RangeTxt)
+
+
+def _reg_range_bin_dumper(adapters: object, r_cls: type[_TypedRange], r_oid: int) -> None:
+    from psycopg import pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.adapt import AdaptersMap, PyFormat, RecursiveDumper  # noqa: PLC0415
+
+    assert isinstance(adapters, AdaptersMap)
+
+    class _RangeBin(RecursiveDumper):
+        format = pq.Format.BINARY
+        oid = r_oid
+
+        def dump(self, obj: _TypedRange) -> bytes:
+            if obj.empty:
+                return b"\x01"
+            flags = 0
+            out = bytearray(1)
+            if obj.lower is None:
+                flags |= 0x08
+            else:
+                if obj.lower_inc:
+                    flags |= 0x02
+                lb = self._tx.get_dumper(obj.lower, PyFormat.BINARY).dump(obj.lower)
+                assert lb is not None
+                lb_b = bytes(lb)
+                out.extend(_I32.pack(len(lb_b)))
+                out.extend(lb_b)
+            if obj.upper is None:
+                flags |= 0x10
+            else:
+                if obj.upper_inc:
+                    flags |= 0x04
+                ub = self._tx.get_dumper(obj.upper, PyFormat.BINARY).dump(obj.upper)
+                assert ub is not None
+                ub_b = bytes(ub)
+                out.extend(_I32.pack(len(ub_b)))
+                out.extend(ub_b)
+            out[0] = flags
+            return bytes(out)
+
+    adapters.register_dumper(r_cls, _RangeBin)
+
+
+def _reg_multirange_dumpers(adapters: object, mr_cls: type[_TypedMultirange], mr_oid: int) -> None:
+    from psycopg import pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.adapt import AdaptersMap, PyFormat, RecursiveDumper  # noqa: PLC0415
+
+    assert isinstance(adapters, AdaptersMap)
+
+    class _MrTxt(RecursiveDumper):
+        format = pq.Format.TEXT
+        oid = mr_oid
+
+        def dump(self, obj: _TypedMultirange) -> bytes:
+            parts: list[bytes] = []
+            for item in obj.items:
+                rb = self._tx.get_dumper(item, PyFormat.TEXT).dump(item)
+                assert rb is not None
+                parts.append(bytes(rb))
+            return b"{" + b",".join(parts) + b"}"
+
+    class _MrBin(RecursiveDumper):
+        format = pq.Format.BINARY
+        oid = mr_oid
+
+        def dump(self, obj: _TypedMultirange) -> bytes:
+            out = bytearray(_U32.pack(len(obj.items)))
+            for item in obj.items:
+                rb = self._tx.get_dumper(item, PyFormat.BINARY).dump(item)
+                assert rb is not None
+                rb_b = bytes(rb)
+                out.extend(_I32.pack(len(rb_b)))
+                out.extend(rb_b)
+            return bytes(out)
+
+    adapters.register_dumper(mr_cls, _MrTxt)
+    adapters.register_dumper(mr_cls, _MrBin)
+
+
+def _reg_scalar_pair[T](
+    adapters: object,
+    cls: type[T],
+    pg_oid: int,
+    txt_fn: Callable[[T], bytes],
+    bin_fn: Callable[[T], bytes],
+) -> None:
+    from psycopg import pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.adapt import AdaptersMap, Dumper  # noqa: PLC0415
+
+    assert isinstance(adapters, AdaptersMap)
+
+    class _TxtDumper(Dumper):
+        format = pq.Format.TEXT
+        oid = pg_oid
+
+        def dump(self, obj: T) -> bytes:
+            return txt_fn(obj)
+
+    class _BinDumper(Dumper):
+        format = pq.Format.BINARY
+        oid = pg_oid
+
+        def dump(self, obj: T) -> bytes:
+            return bin_fn(obj)
+
+    adapters.register_dumper(cls, _TxtDumper)
+    adapters.register_dumper(cls, _BinDumper)
+
+
+def _flatten_array(node: list[object], dims: list[int], depth: int, leaves: list[object]) -> None:
+    if len(node) != dims[depth]:
+        raise ValueError("Ragged multidimensional arrays are not supported by PostgreSQL")
+    if depth + 1 == len(dims):
+        leaves.extend(node)
+        return
+    for child in node:
+        if not isinstance(child, list):
+            raise TypeError("Ragged multidimensional arrays are not supported")
+        _flatten_array(child, dims, depth + 1, leaves)
+
+
+def _array_dims_and_leaves(items: list[object]) -> tuple[list[int], list[object]]:
+    if not items:
+        return [], []
+    dims: list[int] = [len(items)]
+    cur: object = items[0]
+    while isinstance(cur, list):
+        if not cur:
+            return [], []
+        dims.append(len(cur))
+        cur = cur[0]
+    leaves: list[object] = []
+    _flatten_array(items, dims, 0, leaves)
+    return dims, leaves
+
+
+def _quote_pg_array_text_elem(raw: bytes) -> bytes:
+    s = raw.decode("utf-8")
+    if not s or s.upper() == "NULL" or any(ch in s for ch in (",", '"', "\\", "{", "}", " ")):
+        esc = s.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{esc}"'.encode()
+    return raw
+
+
+def _reg_array_txt_dumper(adapters: object, arr_cls: type[_TypedArray], arr_oid: int) -> None:
+    from psycopg import pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.adapt import AdaptersMap, PyFormat, RecursiveDumper  # noqa: PLC0415
+
+    assert isinstance(adapters, AdaptersMap)
+
+    sep = b";" if arr_oid == oids.OID_BOX_ARRAY else b","
+
+    class _ArrTxt(RecursiveDumper):
+        format = pq.Format.TEXT
+        oid = arr_oid
+
+        def dump(self, obj: _TypedArray) -> bytes:
+            def _fmt(node: list[object]) -> bytes:
+                parts: list[bytes] = []
+                for item in node:
+                    if item is None:
+                        parts.append(b"NULL")
+                    elif isinstance(item, list):
+                        parts.append(_fmt(item))
+                    else:
+                        b = self._tx.get_dumper(item, PyFormat.TEXT).dump(item)
+                        assert b is not None
+                        parts.append(_quote_pg_array_text_elem(bytes(b)))
+                return b"{" + sep.join(parts) + b"}"
+
+            return _fmt(obj.items)
+
+    adapters.register_dumper(arr_cls, _ArrTxt)
+
+
+def _reg_array_bin_dumper(
+    adapters: object, arr_cls: type[_TypedArray], arr_oid: int, elem_oid: int
+) -> None:
+    from psycopg import pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.adapt import AdaptersMap, PyFormat, RecursiveDumper  # noqa: PLC0415
+
+    assert isinstance(adapters, AdaptersMap)
+
+    class _ArrBin(RecursiveDumper):
+        format = pq.Format.BINARY
+        oid = arr_oid
+
+        def dump(self, obj: _TypedArray) -> bytes:
+            dims, leaves = _array_dims_and_leaves(obj.items)
+            if not dims:
+                return _I32.pack(0) + _I32.pack(0) + _U32.pack(elem_oid)
+            has_null = 1 if any(x is None for x in leaves) else 0
+            buf = bytearray(_I32.pack(len(dims)) + _I32.pack(has_null) + _U32.pack(elem_oid))
+            for d in dims:
+                buf.extend(_I32.pack(d))
+                buf.extend(_I32.pack(1))
+            for leaf in leaves:
+                if leaf is None:
+                    buf.extend(_I32.pack(-1))
+                else:
+                    b = self._tx.get_dumper(leaf, PyFormat.BINARY).dump(leaf)
+                    assert b is not None
+                    raw = bytes(b)
+                    buf.extend(_I32.pack(len(raw)))
+                    buf.extend(raw)
+            return bytes(buf)
+
+    adapters.register_dumper(arr_cls, _ArrBin)
+
+
+def _reg_null_pair(adapters: object, cls: type[_TypedNull], pg_oid: int) -> None:
+    from psycopg import pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.adapt import AdaptersMap, Dumper  # noqa: PLC0415
+
+    assert isinstance(adapters, AdaptersMap)
+
+    class _NullTxt(Dumper):
+        format = pq.Format.TEXT
+        oid = pg_oid
+
+        def dump(self, obj: _TypedNull) -> None:
+            return None
+
+    class _NullBin(Dumper):
+        format = pq.Format.BINARY
+        oid = pg_oid
+
+        def dump(self, obj: _TypedNull) -> None:
+            return None
+
+    adapters.register_dumper(cls, _NullTxt)
+    adapters.register_dumper(cls, _NullBin)
+
+
+def register_pgdorm_dumpers(adapters: object) -> None:
+    """Register thin PG 18/19 Dumper overrides on a psycopg AdaptersMap."""
+    _reg_scalar_pair(
+        adapters,
+        _InfDate,
+        oids.OID_DATE,
+        _inf_txt,
+        lambda o: _I32.pack(_PG_DATE_POS_INF if o.positive else _PG_DATE_NEG_INF),
+    )
+    _reg_scalar_pair(
+        adapters,
+        _InfTimestamp,
+        oids.OID_TIMESTAMP,
+        _inf_txt,
+        lambda o: _I64.pack(_PG_TS_POS_INF if o.positive else _PG_TS_NEG_INF),
+    )
+    _reg_scalar_pair(
+        adapters,
+        _InfTimestamptz,
+        oids.OID_TIMESTAMPTZ,
+        _inf_txt,
+        lambda o: _I64.pack(_PG_TS_POS_INF if o.positive else _PG_TS_NEG_INF),
+    )
+    _reg_scalar_pair(
+        adapters,
+        _InfInterval,
+        oids.OID_INTERVAL,
+        _inf_txt,
+        lambda o: _PG_IV_POS_INF if o.positive else _PG_IV_NEG_INF,
+    )
+    _reg_scalar_pair(
+        adapters,
+        Interval,
+        oids.OID_INTERVAL,
+        _encode_interval_text,
+        lambda o: _INTERVAL.pack(o.microseconds, o.days, o.months),
+    )
+    _reg_scalar_pair(
+        adapters,
+        Point,
+        oids.OID_POINT,
+        lambda o: f"({o.x},{o.y})".encode("ascii"),
+        lambda o: _POINT.pack(float(o.x), float(o.y)),
+    )
+    _reg_scalar_pair(
+        adapters,
+        Box,
+        oids.OID_BOX,
+        lambda o: f"(({o.high.x},{o.high.y}),({o.low.x},{o.low.y}))".encode("ascii"),
+        lambda o: _BOX.pack(float(o.high.x), float(o.high.y), float(o.low.x), float(o.low.y)),
+    )
+    _reg_scalar_pair(
+        adapters,
+        _PgTid,
+        oids.OID_TID,
+        lambda o: f"({o.block},{o.offset})".encode("ascii"),
+        lambda o: _TID.pack(o.block, o.offset),
+    )
+    _reg_scalar_pair(
+        adapters,
+        _PgLsn,
+        oids.OID_PG_LSN,
+        lambda o: f"{(o.value >> 32):X}/{(o.value & 0xFFFFFFFF):X}".encode("ascii"),
+        lambda o: _U64.pack(o.value),
+    )
+    _reg_scalar_pair(
+        adapters,
+        _PgXid,
+        oids.OID_XID,
+        lambda o: str(o.value).encode("ascii"),
+        lambda o: _U32.pack(o.value),
+    )
+    _reg_scalar_pair(
+        adapters,
+        _PgXid8,
+        oids.OID_XID8,
+        lambda o: str(o.value).encode("ascii"),
+        lambda o: _U64.pack(o.value),
+    )
+    _reg_scalar_pair(
+        adapters,
+        _PgOid8,
+        oids.OID_OID8,
+        lambda o: str(o.value).encode("ascii"),
+        lambda o: _U64.pack(o.value),
+    )
+    _reg_scalar_pair(adapters, _RawJsonBytes, oids.OID_JSON, lambda o: o.data, lambda o: o.data)
+    _reg_scalar_pair(
+        adapters, _RawJsonbBytes, oids.OID_JSONB, lambda o: o.data, lambda o: b"\x01" + o.data
+    )
+    for t_oid, t_cls in _TEXT_WRAPPERS.items():
+        _reg_scalar_pair(
+            adapters,
+            t_cls,
+            t_oid,
+            lambda o: o.value.encode("utf-8"),
+            lambda o: o.value.encode("utf-8"),
+        )
+    for n_oid, n_cls in _NULL_WRAPPERS.items():
+        _reg_null_pair(adapters, n_cls, n_oid)
+    for arr_oid, arr_cls in _ARRAY_WRAPPERS.items():
+        elem_oid = oids.ARRAY_TO_ELEM_OID[arr_oid]
+        _reg_array_txt_dumper(adapters, arr_cls, arr_oid)
+        _reg_array_bin_dumper(adapters, arr_cls, arr_oid, elem_oid)
+    for r_oid, r_cls in _RANGE_WRAPPERS.items():
+        _reg_range_txt_dumper(adapters, r_cls, r_oid)
+        _reg_range_bin_dumper(adapters, r_cls, r_oid)
+    for mr_oid, mr_cls in _MULTIRANGE_WRAPPERS.items():
+        _reg_multirange_dumpers(adapters, mr_cls, mr_oid)
