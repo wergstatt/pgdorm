@@ -9,7 +9,11 @@ from pgdorm.enums import PgInfinity
 from pgdorm.model import Interval, Table, TypeTable
 from pgdorm.query._internal import compile_pydantic_dict_validator
 from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
-from pgdorm.runtime._primitives._hydrate_jsonb_coerce import coerce_jsonb_table_value
+from pgdorm.runtime._primitives._hydrate_nested import (
+    compile_field_eval,
+    compile_include_eval,
+    compile_nested_hydrator,
+)
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
 
 type _PostSpec = tuple[type[Enum] | None, object | None, bool, bool, str | None, str]
@@ -171,96 +175,10 @@ def hydrate_tuple_post(
     return out
 
 
-def _hydrate_include_vals(
-    vals: dict[str, object],
-    col_names: tuple[str, ...],
-    elem_cls: type[object],
-) -> object:
-    if elem_cls is tuple:
-        return tuple(vals[cn] for cn in col_names)
-    if isinstance(elem_cls, type) and issubclass(elem_cls, (Table, TypeTable)):
-        return instantiate_table_from_dict(elem_cls, vals)
-    return instantiate_row_model(elem_cls, vals)
-
-
-def _hydrate_jsonb_include_entry(
-    entry: object,
-    col_names: tuple[str, ...],
-    post_specs: tuple[_PostSpec | None, ...],
-    elem_cls: type[object],
-) -> object:
-    pg_cols: dict[str, object] = getattr(elem_cls, "__pg_columns__", {})
-    if isinstance(entry, dict):
-        vals = {
-            cn: apply_field_post(
-                coerce_jsonb_table_value(entry.get(cn), pg_cols.get(cn)),
-                post_specs[i] if i < len(post_specs) else None,
-            )
-            for i, cn in enumerate(col_names)
-        }
-        return _hydrate_include_vals(vals, col_names, elem_cls)
-    if isinstance(entry, list):
-        vals = {
-            cn: apply_field_post(
-                coerce_jsonb_table_value(entry[i] if i < len(entry) else None, pg_cols.get(cn)),
-                post_specs[i] if i < len(post_specs) else None,
-            )
-            for i, cn in enumerate(col_names)
-        }
-        return _hydrate_include_vals(vals, col_names, elem_cls)
-    return entry
-
-
-def _eval_columnar_include(
-    col_indices: tuple[int, ...],
-    col_names: tuple[str, ...],
-    post_specs: tuple[_PostSpec | None, ...],
-    elem_cls: type[object],
-    row: tuple[object, ...],
-) -> list[object]:
-    arrays = [row[ci] if isinstance(row[ci], list) else [] for ci in col_indices]
-    if not arrays or not arrays[0]:
-        return []
-    out: list[object] = []
-    for raw_tuple in zip(*arrays, strict=True):
-        if len(col_names) == len(raw_tuple):
-            vals = {
-                cn: apply_field_post(v, post_specs[i] if i < len(post_specs) else None)
-                for i, (cn, v) in enumerate(zip(col_names, raw_tuple, strict=True))
-            }
-            out.append(_hydrate_include_vals(vals, col_names, elem_cls))
-        else:
-            out.append(raw_tuple)
-    return out
-
-
 def _eval_include_slot(inc: object, row: tuple[object, ...]) -> list[object] | tuple[object, ...]:
-    col_indices: tuple[int, ...] = getattr(inc, "col_indices", ())
-    as_tuple = bool(getattr(inc, "as_tuple", False))
-    if not col_indices:
-        return () if as_tuple else []
-    col_names: tuple[str, ...] = getattr(inc, "col_names", ())
-    elem_cls: type[object] = getattr(inc, "elem_cls", object)
-    is_jsonb = bool(getattr(inc, "is_jsonb_rows", False))
-    post_specs: tuple[_PostSpec | None, ...] = getattr(inc, "post_specs", ())
-    if is_jsonb:
-        raw_val = row[col_indices[0]]
-        items = (
-            [
-                _hydrate_jsonb_include_entry(entry, col_names, post_specs, elem_cls)
-                for entry in raw_val
-                if entry is not None
-            ]
-            if isinstance(raw_val, list)
-            else []
-        )
-    elif len(col_indices) > 1 or (col_names and elem_cls is not object):
-        items = _eval_columnar_include(col_indices, col_names, post_specs, elem_cls, row)
-    else:
-        raw_val = row[col_indices[0]]
-        p0 = post_specs[0] if post_specs else None
-        items = [apply_field_post(v, p0) for v in raw_val] if isinstance(raw_val, list) else []
-    return tuple(items) if as_tuple else items
+    out = compile_include_eval(inc, apply_field_post)(row)
+    assert isinstance(out, (list, tuple))
+    return out
 
 
 _NESTED_COMPAT_GROUPS: tuple[frozenset[int], ...] = (
@@ -379,34 +297,7 @@ def _validate_nested_plan_oids(node: tuple[object, ...], columns: tuple[ColumnDe
 
 
 def _eval_nested_field(spec: object, row: tuple[object, ...]) -> object:
-    if isinstance(spec, int):
-        return row[spec]
-    if isinstance(spec, tuple) and spec:
-        if spec[0] == "include":
-            return _eval_include_slot(spec[1], row)
-        if isinstance(spec[0], int):
-            post: _PostSpec = spec[1:]
-            return apply_field_post(row[spec[0]], post)
-        return _eval_nested_node(spec, row)
-    return None
-
-
-def _eval_nested_node(node: tuple[object, ...], row: tuple[object, ...]) -> object:
-    model_cls, kind, optional, presence_indices, fields = _unpack_nested_node(node)
-    if presence_indices and all(row[i] is None for i in presence_indices):
-        if optional:
-            return None
-        if kind == "table":
-            lbl = "TypeTable" if issubclass(model_cls, TypeTable) else "table"
-            raise ValueError(
-                f"Non-optional nested {lbl} field {model_cls.__name__} received all-NULL columns"
-            )
-    vals = {fname: _eval_nested_field(spec, row) for fname, spec in fields}
-    if optional and kind != "table" and vals and all(v is None for v in vals.values()):
-        return None
-    if kind == "table":
-        return instantiate_table_from_dict(model_cls, vals)
-    return instantiate_row_model(model_cls, vals)
+    return compile_field_eval(spec, _unpack_nested_node, apply_field_post)(row)
 
 
 def hydrate_nested_into(
@@ -418,7 +309,8 @@ def hydrate_nested_into(
         return []
     if columns:
         _validate_nested_plan_oids(nested_plan, columns)
-    return [_eval_nested_node(nested_plan, r) for r in rows]
+    hydrator = compile_nested_hydrator(nested_plan, _unpack_nested_node, apply_field_post)
+    return [hydrator(r) for r in rows]
 
 
 def decode_sti_table_rows(
