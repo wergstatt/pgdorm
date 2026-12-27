@@ -267,3 +267,34 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
     assert reloaded_accepted.limits.typing_any == 35
     assert reloaded_accepted.limits.public_api_root == 180
     assert reloaded_accepted.limits.public_api_migrate == 110
+
+
+def test_typer_cli_endpoint_arg_exemption_is_strictly_scoped() -> None:
+    import ast
+
+    from archmap.metrics import _walk_fn_args
+
+    src = """
+@app.command()
+def render(a, b, c, d, e, f, g, h, i, j):
+    pass
+
+@app.callback()
+def main_cb(a, b, c, d, e, f, g, h, i):
+    pass
+
+def helper(a, b, c, d, e, f, g, h, i):
+    pass
+"""
+    tree = ast.parse(src)
+    cli_counts: dict[str, int] = {}
+    _walk_fn_args(tree.body, "python/pgdorm/migrate/_cli/_typer_app.py", (), cli_counts)
+    assert cli_counts == {"python/pgdorm/migrate/_cli/_typer_app.py::helper": 9}
+
+    other_counts: dict[str, int] = {}
+    _walk_fn_args(tree.body, "python/pgdorm/runtime/_exec.py", (), other_counts)
+    assert set(other_counts) == {
+        "python/pgdorm/runtime/_exec.py::render",
+        "python/pgdorm/runtime/_exec.py::main_cb",
+        "python/pgdorm/runtime/_exec.py::helper",
+    }

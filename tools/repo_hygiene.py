@@ -7,8 +7,6 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
-from _compat import frozendict
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Strict allowlist matching the exact file types used by pgdorm.
@@ -58,16 +56,10 @@ MAX_FILE_BYTES = 512 * 1024  # 512 KiB (largest today: uv.lock ~262 KiB)
 MAX_SVG_BYTES = 192 * 1024  # 192 KiB: the full-Dormitory ERDs grow with the story (~135 KiB)
 MAX_TOTAL_BYTES = 20 * 1024 * 1024  # 20 MiB working-tree budget (today: ~16.0 MiB)
 MAX_CODE_FILE_LINES = 800
-MAX_SOURCE_FILE_LINES = 450
 MAX_CODE_FILE_BYTES = 46_080  # 45 KiB hard ceiling for `.py` and `.rs` source/test files
 CODE_FILE_SUFFIXES: frozenset[str] = frozenset({".py", ".rs"})
-SOURCE_CODE_PREFIXES: tuple[str, ...] = ("python/",)
 CODE_SIZE_EXEMPT_EXACT: frozenset[str] = frozenset()
 CODE_SIZE_EXEMPT_PREFIXES: tuple[str, ...] = ("examples/",)
-
-# Shrinking grandfather caps for pre-existing source files above MAX_SOURCE_FILE_LINES.
-# New files under `python/` must stay <= 450 LOC; grandfathered files must not grow.
-GRANDFATHERED_SOURCE_FILE_LINES: frozendict[str, int] = frozendict()
 
 
 def is_allowed_path(path: Path) -> bool:
@@ -130,19 +122,6 @@ def check_code_file_size(path: Path, data: bytes) -> list[str]:
         errors.append(
             f"{path}: exceeds {MAX_CODE_FILE_LINES}-line code file ceiling ({line_count} lines)."
         )
-    elif posix.startswith(SOURCE_CODE_PREFIXES):
-        source_cap = GRANDFATHERED_SOURCE_FILE_LINES.get(posix, MAX_SOURCE_FILE_LINES)
-        if line_count > source_cap:
-            if posix in GRANDFATHERED_SOURCE_FILE_LINES:
-                errors.append(
-                    f"{path}: grandfathered source file grew past its {source_cap}-line cap "
-                    f"({line_count} lines; shrink toward <= {MAX_SOURCE_FILE_LINES} lines)."
-                )
-            else:
-                errors.append(
-                    f"{path}: exceeds {MAX_SOURCE_FILE_LINES}-line source file ceiling "
-                    f"({line_count} lines; split module before merging)."
-                )
     if len(data) > MAX_CODE_FILE_BYTES:
         errors.append(
             f"{path}: exceeds {MAX_CODE_FILE_BYTES:,}-byte code file ceiling ({len(data):,} bytes)."

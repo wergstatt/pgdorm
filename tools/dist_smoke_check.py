@@ -34,6 +34,7 @@ FORBIDDEN_SDIST_PARTS: tuple[str, ...] = (
 
 FORBIDDEN_NATIVE_SUFFIXES: tuple[str, ...] = (".so", ".pyd", ".dll", ".dylib", ".rs")
 FORBIDDEN_NATIVE_BASENAMES: frozenset[str] = frozenset({"Cargo.toml", "Cargo.lock"})
+REQUIRED_CORE_DEPS: tuple[str, ...] = ("psycopg", "pydantic", "typer")
 
 
 def _find_native_artifacts(names: Sequence[str]) -> list[str]:
@@ -114,8 +115,13 @@ def _validate_wheel_archive(whl: Path, *, mode: str, limit_mb: float) -> None:
         zset = set(znames)
         if "pgdorm/py.typed" not in zset:
             raise AssertionError(f"{whl.name} missing pgdorm/py.typed")
-        if not any(n.endswith(".dist-info/METADATA") for n in zset):
+        meta_entries = [n for n in zset if n.endswith(".dist-info/METADATA")]
+        if not meta_entries:
             raise AssertionError(f"{whl.name} missing .dist-info/METADATA")
+        metadata = zf.read(meta_entries[0]).decode("utf-8")
+        for dep in REQUIRED_CORE_DEPS:
+            if f"Requires-Dist: {dep}" not in metadata:
+                raise AssertionError(f"{whl.name} METADATA missing core dependency {dep!r}")
 
 
 def check_wheels(dist_dir: Path, *, mode: str) -> list[Path]:

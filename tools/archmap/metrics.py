@@ -89,11 +89,28 @@ def module_sizes() -> dict[str, int]:
     return {rel(p): loc(p) for p in source_files()}
 
 
+_TYPER_CLI_PREFIXES: tuple[str, ...] = (
+    "python/pgdorm/migrate/_cli/",
+    "python/pgdorm/codegraph/_cli/",
+)
+_TYPER_ENDPOINT_ATTRS: frozenset[str] = frozenset({"command", "callback"})
+
+
 def _is_overload(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     for dec in node.decorator_list:
         if isinstance(dec, ast.Name) and dec.id == "overload":
             return True
         if isinstance(dec, ast.Attribute) and dec.attr == "overload":
+            return True
+    return False
+
+
+def _is_typer_cli_endpoint(prefix: str, node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    if not prefix.startswith(_TYPER_CLI_PREFIXES):
+        return False
+    for dec in node.decorator_list:
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        if isinstance(target, ast.Attribute) and target.attr in _TYPER_ENDPOINT_ATTRS:
             return True
     return False
 
@@ -112,7 +129,7 @@ def _walk_fn_args(
         if isinstance(node, ast.ClassDef):
             _walk_fn_args(node.body, prefix, (*scopes, node.name), out)
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            if not _is_overload(node):
+            if not _is_overload(node) and not _is_typer_cli_endpoint(prefix, node):
                 key = f"{prefix}::{'::'.join((*scopes, node.name))}"
                 out[key] = max(out.get(key, 0), _param_count(node))
             _walk_fn_args(node.body, prefix, (*scopes, node.name), out)

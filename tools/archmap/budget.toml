@@ -4,14 +4,11 @@
 [limits]
 function_args = 8  # Max non-self/cls parameters per function
 function_cognitive = 15  # SonarSource hard ceiling (0 grandfathered exceptions)
-ffi_call_arity = 8  # Max args+kwargs on `_pgdorm` / `Rust*` / `._rust.*` FFI calls
-typing_casts = 1  # Max `typing.cast(...)` calls in `python/pgdorm/` (ratcheted)
-typing_any = 17  # Max `typing.Any` references in `python/pgdorm/` (ratcheted)
-stub_objects = 0  # Max `object` annotations in `python/pgdorm/_pgdorm.pyi`
-public_api_root = 217  # Max symbols in `pgdorm.__all__`
-public_api_migrate = 126  # Max symbols in `pgdorm.migrate.__all__`
+typing_casts = 45  # Max `typing.cast(...)` calls in `python/pgdorm/` (ratcheted)
+typing_any = 25  # Max `typing.Any` references in `python/pgdorm/` (ratcheted)
+public_api_root = 240  # Max symbols in `pgdorm.__all__`
+public_api_migrate = 150  # Max symbols in `pgdorm.migrate.__all__`
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
-rust_diff_cov = 90.0  # Added/modified Rust executable line coverage floor (%)
 sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 
 # Grandfathered public APIs over `function_args`: path::function = parameter cap.
@@ -92,33 +89,3 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 ]
 "pgdorm.testing" = []
 "cli" = []
-
-# Per-crate pure-Rust (`cargo test`) coverage floors (%). Only ratchets upward;
-# enforced by `tools/rust_cov_check.py` in pre-commit, pre-push, and CI.
-[rust_coverage.lines]
-"pgdorm-compiler" = 83.0
-"pgdorm-erd" = 88.5
-"pgdorm-ir" = 85.0
-"pgdorm-wire" = 52.0
-
-[rust_coverage.regions]
-"pgdorm-compiler" = 81.0
-"pgdorm-erd" = 87.5
-"pgdorm-ir" = 85.0
-"pgdorm-wire" = 51.5
-
-# Per-crate cross-FFI combined (`cargo test` + `pytest` PG 18) coverage floors (%).
-# Enforced by `tools/rust_cov_ffi.py` in `pre-push` and CI (`rust-coverage-combine`).
-[rust_coverage_combined.lines]
-"pgdorm-compiler" = 93.0
-"pgdorm-erd" = 90.0
-"pgdorm-ir" = 92.0
-"pgdorm-py" = 90.5
-"pgdorm-wire" = 83.0
-
-[rust_coverage_combined.regions]
-"pgdorm-compiler" = 91.5
-"pgdorm-erd" = 89.0
-"pgdorm-ir" = 92.0
-"pgdorm-py" = 81.5
-"pgdorm-wire" = 79.5

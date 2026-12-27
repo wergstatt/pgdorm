@@ -147,6 +147,10 @@ def _origin_main_ancestry_task() -> TaskSpec:
 
 
 def _wheel_smoke_task() -> TaskSpec:
+    libpq_dyld = (
+        'DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib:'
+        '/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib"'
+    )
     smoke_cmd = (
         'tmp=$(mktemp -d) && trap "rm -rf \\"$tmp\\"" EXIT'
         ' && uv build --out-dir "$tmp/dist"'
@@ -156,28 +160,26 @@ def _wheel_smoke_task() -> TaskSpec:
         ' && uv pip install --python "$tmp/venv/bin/python" "$whl"'
         ' && "$tmp/venv/bin/python" -c "'
         "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; "
-        "assert 'pydantic' not in sys.modules; "
-        "assert 'cyclopts' not in sys.modules; "
+        "assert 'typer' not in sys.modules; "
+        "assert 'rich' not in sys.modules; "
+        "assert 'psycopg' not in sys.modules; "
         "assert 'pytest' not in sys.modules; "
         "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()\""
-        ' && (out=$("$tmp/venv/bin/pgdorm" --help 2>&1); rc=$?; '
-        'test "$rc" -eq 1 && printf "%s\\n" "$out" | grep -q "pgdorm\\[cli\\]")'
-        ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[cli]"'
         ' && "$tmp/venv/bin/pgdorm" --help >/dev/null'
-        ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[codegraph]"'
         ' && "$tmp/venv/bin/pgdorm-codegraph" --help >/dev/null'
         ' && if uv python find 3.14 >/dev/null 2>&1; then uv venv "$tmp/py314" --python 3.14'
         ' && uv pip install --python "$tmp/py314/bin/python" "$whl"'
         ' && "$tmp/py314/bin/python" -c "'
         "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; "
         "assert sys.version_info[:2] == (3, 14); "
-        "assert 'pydantic' not in sys.modules; "
-        "assert 'cyclopts' not in sys.modules; "
+        "assert 'typer' not in sys.modules; "
+        "assert 'rich' not in sys.modules; "
+        "assert 'psycopg' not in sys.modules; "
         "assert 'pytest' not in sys.modules; "
         "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()\"; fi"
         ' && if uv python find 3.15t >/dev/null 2>&1; then uv venv "$tmp/ft" --python 3.15t'
-        ' && uv pip install --python "$tmp/ft/bin/python" "$whl"'
-        ' && "$tmp/ft/bin/python" -c "'
+        ' && uv pip install --python "$tmp/ft/bin/python" --no-build "$whl"'
+        f' && {libpq_dyld} "$tmp/ft/bin/python" -c "'
         'import sys, pgdorm; assert not sys._is_gil_enabled()"; fi'
     )
     return TaskSpec(

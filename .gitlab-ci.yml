@@ -406,19 +406,15 @@ wheel-smoke-test:
       whl=$(echo dist/pgdorm-*-py3-none-any.whl)
       uv venv "$SMOKE_DIR/py314" --python 3.14
       uv pip install --python "$SMOKE_DIR/py314/bin/python" "$whl"
-      "$SMOKE_DIR/py314/bin/python" -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; assert sys.version_info[:2] == (3, 14); print('pgdorm 3.14 OK:', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
+      "$SMOKE_DIR/py314/bin/python" -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; assert sys.version_info[:2] == (3, 14); print('pgdorm 3.14 OK:', pgdorm.__version__); assert 'typer' not in sys.modules; assert 'rich' not in sys.modules; assert 'psycopg' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
       uv venv "$SMOKE_DIR/py315" --python 3.15
       uv pip install --python "$SMOKE_DIR/py315/bin/python" "$whl"
-      "$SMOKE_DIR/py315/bin/python" -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
-      out=$("$SMOKE_DIR/py315/bin/pgdorm" --help 2>&1) && exit 1 || printf '%s\n' "$out" | grep -q "pgdorm\[cli\]"
-      uv pip install --python "$SMOKE_DIR/py315/bin/python" "${whl}[cli]"
+      "$SMOKE_DIR/py315/bin/python" -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; print('pgdorm', pgdorm.__version__); assert 'typer' not in sys.modules; assert 'rich' not in sys.modules; assert 'psycopg' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
       "$SMOKE_DIR/py315/bin/pgdorm" --help >/dev/null
-      "$SMOKE_DIR/py315/bin/python" -c "import sys, pgdorm, cyclopts; assert 'pydantic' not in sys.modules"
-      uv pip install --python "$SMOKE_DIR/py315/bin/python" "${whl}[codegraph]"
       "$SMOKE_DIR/py315/bin/pgdorm-codegraph" --help >/dev/null
       uv venv "$SMOKE_DIR/py315t" --python 3.15t
-      uv pip install --python "$SMOKE_DIR/py315t/bin/python" "$whl"
-      "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
+      uv pip install --python "$SMOKE_DIR/py315t/bin/python" --no-build "$whl"
+      DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -429,7 +425,7 @@ freethreaded-315t:
     - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
     - |
       if command -v apt-get >/dev/null 2>&1; then
-        apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client libpq5
       fi
     - |
       if python3 -c "import socket; socket.getaddrinfo('postgres', 5432)" >/dev/null 2>&1; then
@@ -448,8 +444,8 @@ freethreaded-315t:
       FT_DIR="$(mktemp -d)"
       trap 'rm -rf "$FT_DIR"' EXIT
       uv venv "$FT_DIR/venv" --python 3.15t
-      uv pip install --python "$FT_DIR/venv/bin/python" --no-build dist/pgdorm-*-py3-none-any.whl pytest pytest-asyncio pydantic filelock syrupy testcontainers
-      PGDORM_REQUIRE_FREETHREADED=1 "$FT_DIR/venv/bin/pytest" tests/integration/runtime/test_freethreaded_concurrency.py -v --junitxml=junit-freethreaded-315t.xml
+      uv pip install --python "$FT_DIR/venv/bin/python" --no-build dist/pgdorm-*-py3-none-any.whl pytest pytest-asyncio filelock syrupy testcontainers
+      DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" PGDORM_REQUIRE_FREETHREADED=1 "$FT_DIR/venv/bin/pytest" tests/integration/runtime/test_freethreaded_concurrency.py -v --junitxml=junit-freethreaded-315t.xml
   artifacts:
     when: always
     reports:
@@ -477,17 +473,15 @@ release-smoke-test:
       whl=$(echo dist/pgdorm-*-py3-none-any.whl)
       uv venv "$SMOKE_DIR/py314" --python 3.14
       uv pip install --python "$SMOKE_DIR/py314/bin/python" "$whl"
-      "$SMOKE_DIR/py314/bin/python" -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert sys.version_info[:2] == (3, 14); assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
+      "$SMOKE_DIR/py314/bin/python" -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert sys.version_info[:2] == (3, 14); assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'typer' not in sys.modules; assert 'rich' not in sys.modules; assert 'psycopg' not in sys.modules; assert 'pytest' not in sys.modules"
       uv venv "$SMOKE_DIR/py315" --python 3.15
       uv pip install --python "$SMOKE_DIR/py315/bin/python" "$whl"
-      "$SMOKE_DIR/py315/bin/python" -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
-      uv pip install --python "$SMOKE_DIR/py315/bin/python" "${whl}[cli]"
+      "$SMOKE_DIR/py315/bin/python" -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'typer' not in sys.modules; assert 'rich' not in sys.modules; assert 'psycopg' not in sys.modules; assert 'pytest' not in sys.modules"
       "$SMOKE_DIR/py315/bin/pgdorm" --help >/dev/null
-      uv pip install --python "$SMOKE_DIR/py315/bin/python" "${whl}[codegraph]"
       "$SMOKE_DIR/py315/bin/pgdorm-codegraph" --help >/dev/null
       uv venv "$SMOKE_DIR/py315t" --python 3.15t
-      uv pip install --python "$SMOKE_DIR/py315t/bin/python" "$whl"
-      "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
+      uv pip install --python "$SMOKE_DIR/py315t/bin/python" --no-build "$whl"
+      DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
   rules:
     - *is-default-or-release-branch
 
@@ -722,7 +716,7 @@ bench-regression:
     - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
     - |
       if command -v apt-get >/dev/null 2>&1; then
-        apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client libpq5
       fi
     - |
       if python3 -c "import socket; socket.getaddrinfo('postgres', 5432)" >/dev/null 2>&1; then

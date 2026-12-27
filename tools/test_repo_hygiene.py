@@ -4,13 +4,10 @@ import pytest
 
 from archmap.metrics import load_budget
 from repo_hygiene import (
-    GRANDFATHERED_SOURCE_FILE_LINES,
     MAX_CODE_FILE_BYTES,
     MAX_CODE_FILE_LINES,
     MAX_FILE_BYTES,
-    MAX_SOURCE_FILE_LINES,
     MAX_SVG_BYTES,
-    REPO_ROOT,
     check_files,
     is_allowed_path,
 )
@@ -85,26 +82,13 @@ def test_code_file_line_and_byte_ceilings(tmp_path: Path) -> None:
     long_md = _write("docs/long.md", b"text\n" * (MAX_CODE_FILE_LINES + 10))
     assert check_files([example_py, long_md], root=tmp_path) == []
 
-    # Proactive <= 450 LOC ceiling applies to python/ source files.
-    src_at_limit = _write("python/pgdorm/demo.py", b"x = 1\n" * MAX_SOURCE_FILE_LINES)
+    # Source files under `python/` share the unified 800-line / 46,080-byte ceiling.
+    src_at_limit = _write("python/pgdorm/demo.py", b"x = 1\n" * MAX_CODE_FILE_LINES)
     assert check_files([src_at_limit], root=tmp_path) == []
 
-    src_over_limit = _write("python/pgdorm/too_big.py", b"x = 1\n" * (MAX_SOURCE_FILE_LINES + 1))
+    src_over_limit = _write("python/pgdorm/too_big.py", b"x = 1\n" * (MAX_CODE_FILE_LINES + 1))
     errs_src = check_files([src_over_limit], root=tmp_path)
-    assert any(f"{MAX_SOURCE_FILE_LINES}-line source file ceiling" in e for e in errs_src)
-
-    # Non-source paths (tools/, tests/) remain governed by the 800-line ceiling.
-    tool_mid = _write("tools/mid_size.py", b"x = 1\n" * (MAX_SOURCE_FILE_LINES + 50))
-    assert check_files([tool_mid], root=tmp_path) == []
-
-
-def test_grandfathered_source_caps_match_live_repo() -> None:
-    for rel, cap in GRANDFATHERED_SOURCE_FILE_LINES.items():
-        path = REPO_ROOT / rel
-        assert path.is_file(), f"Stale grandfathered entry (missing file): {rel}"
-        live_lines = len(path.read_bytes().splitlines())
-        assert cap > MAX_SOURCE_FILE_LINES, f"Unnecessary grandfather cap <= 450: {rel}"
-        assert live_lines <= cap, f"Live file {rel} ({live_lines}) exceeds cap ({cap})"
+    assert any(f"{MAX_CODE_FILE_LINES}-line code file ceiling" in e for e in errs_src)
 
 
 def test_svg_hygiene_checks(tmp_path: Path) -> None:

@@ -41,9 +41,9 @@ def test_typeform_param_preserves_union_and_generic_pg_types() -> None:
         pytest.param(
             "pgdorm",
             (
-                "pydantic",
-                "pydantic_core",
-                "cyclopts",
+                "typer",
+                "rich",
+                "psycopg",
                 "pytest",
                 "testcontainers",
                 "xml.etree.ElementTree",
@@ -53,9 +53,9 @@ def test_typeform_param_preserves_union_and_generic_pg_types() -> None:
         pytest.param(
             "pgdorm.typing",
             (
-                "pydantic",
-                "pydantic_core",
-                "cyclopts",
+                "typer",
+                "rich",
+                "psycopg",
                 "pytest",
                 "testcontainers",
                 "xml.etree.ElementTree",
@@ -65,9 +65,9 @@ def test_typeform_param_preserves_union_and_generic_pg_types() -> None:
         pytest.param(
             "pgdorm.migrate",
             (
-                "pydantic",
-                "pydantic_core",
-                "cyclopts",
+                "typer",
+                "rich",
+                "psycopg",
                 "pytest",
                 "testcontainers",
                 "xml.etree.ElementTree",
@@ -77,9 +77,9 @@ def test_typeform_param_preserves_union_and_generic_pg_types() -> None:
         pytest.param(
             "pgdorm.testing",
             (
-                "pydantic",
-                "pydantic_core",
-                "cyclopts",
+                "typer",
+                "rich",
+                "psycopg",
                 "pytest",
                 "testcontainers",
                 "xml.etree.ElementTree",

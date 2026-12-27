@@ -358,11 +358,11 @@ def test_trace_module_is_lazily_imported_on_startup() -> None:
             (
                 "import sys\n"
                 "import pgdorm\n"
-                "for mod in ('pydantic', 'pydantic_core', 'cyclopts', 'pytest', 'testcontainers', "
+                "for mod in ('typer', 'rich', 'psycopg', 'pytest', 'testcontainers', "
                 "'xml.etree.ElementTree'):\n"
                 "    assert mod not in sys.modules, f'{mod} imported by pgdorm'\n"
                 "import pgdorm.query, pgdorm.runtime, pgdorm.typing, pgdorm.testing\n"
-                "for mod in ('pydantic', 'pydantic_core', 'cyclopts', 'pytest', 'testcontainers', "
+                "for mod in ('typer', 'rich', 'psycopg', 'pytest', 'testcontainers', "
                 "'xml.etree.ElementTree'):\n"
                 "    assert mod not in sys.modules, f'{mod} imported eagerly'\n"
                 "_ = pgdorm.runtime.ExplainPlan\n"

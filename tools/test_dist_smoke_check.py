@@ -22,6 +22,9 @@ _VALID_PKG_INFO = (
     "Name: pgdorm\n"
     "Version: 0.133.0\n"
     "Description-Content-Type: text/markdown\n"
+    "Requires-Dist: psycopg>=3.3.10\n"
+    "Requires-Dist: pydantic>=2.14.2\n"
+    "Requires-Dist: typer>=0.29.1\n"
 )
 
 

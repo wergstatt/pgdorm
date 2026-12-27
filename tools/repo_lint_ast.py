@@ -44,7 +44,6 @@ class LintReport:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LintLimits:
-    ffi_call_arity: int = 8
     typing_casts: int = 15
 
 
@@ -55,7 +54,6 @@ def load_lint_limits(root: Path = REPO_ROOT) -> LintLimits:
     data = tomllib.loads(budget_path.read_text(encoding="utf-8"))
     lim = data.get("limits", {})
     return LintLimits(
-        ffi_call_arity=int(lim.get("ffi_call_arity", 8)),
         typing_casts=int(lim.get("typing_casts", 15)),
     )
 

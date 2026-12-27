@@ -40,13 +40,15 @@ classifiers = [
     "Topic :: Database :: Front-Ends",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    "psycopg>=3.3.10",
+    "pydantic>=2.14.2",
+    "typer>=0.29.1",
+]
 
 [project.optional-dependencies]
-all = ["pgdorm[cli,codegraph,pydantic]"]
-cli = ["cyclopts>=5.0"]
-codegraph = ["cyclopts>=5.0"]
-pydantic = ["pydantic>=2.10"]
+all = ["pgdorm[binary,testing]"]
+binary = ["psycopg[binary]>=3.3.10"]
 testing = ["syrupy>=4.8", "testcontainers[postgres]>=4.9"]
 
 [project.urls]
@@ -75,11 +77,11 @@ dev = [
     "httpx>=0.28",
     "hypothesis>=6.120",
     "import-linter>=2.17",
-    "maturin>=1.14,<2.0",
     "mypy>=2.5",
     "packaging>=24.0",
     "pre-commit>=4.0",
-    "pydantic>=2.10",
+    "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.2",
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
     "pytest-cov>=6.0",
@@ -88,6 +90,7 @@ dev = [
     "syrupy>=4.8",
     "testcontainers[postgres]>=4.9",
     "ty>=1.4.0",
+    "typer>=0.29.1",
 ]
 docs = [
     "mkdocs-material>=9.6",
@@ -166,7 +169,9 @@ extend-immutable-calls = ["pgdorm._compat.frozendict", "_compat.frozendict"]
 "python/pgdorm/query/_clauses/_funcs.py" = ["A001", "A002"]
 "python/pgdorm/query/_compile/__init__.py" = ["A004"]
 "python/pgdorm/query/_compile/_compile.py" = ["A001"]
+"python/pgdorm/migrate/_cli/**" = ["PLR0913"]
 "python/pgdorm/migrate/_cli/_app.py" = ["T201"]
+"python/pgdorm/codegraph/_cli/**" = ["PLR0913"]
 "examples/**" = ["PT", "T201", "INP001"]
 "examples/transactions_locks_queue.py" = ["TRY301"]
 "bench/**" = ["PT", "T201", "PLC0415", "S603", "S607"]
@@ -288,7 +293,7 @@ exclude_also = [
 # Import contracts for `python/pgdorm/` (`lint-imports`; also run by tests/architecture/).
 [tool.importlinter]
 root_package = "pgdorm"
-include_external_packages = false
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "spine"
@@ -377,3 +382,17 @@ type = "protected"
 protected_modules = ["pgdorm"]
 allowed_importers = ["pgdorm.testing", "pgdorm.codegraph"]
 as_packages = false
+
+[[tool.importlinter.contracts]]
+id = "no-typer-rich-outside-cli"
+name = "typer and rich are imported only inside pgdorm.{migrate,codegraph}._cli"
+type = "forbidden"
+source_modules = ["pgdorm"]
+forbidden_modules = ["typer", "rich"]
+ignore_imports = [
+    "pgdorm.migrate._cli.** -> typer",
+    "pgdorm.migrate._cli.** -> rich",
+    "pgdorm.codegraph._cli.** -> typer",
+    "pgdorm.codegraph._cli.** -> rich",
+]
+unmatched_ignore_imports_alerting = "none"

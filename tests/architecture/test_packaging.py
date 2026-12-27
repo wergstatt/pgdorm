@@ -1,10 +1,11 @@
 import re
 import tomllib
 
+from packaging.requirements import Requirement
+
 from tests.architecture._common import REPO_ROOT
 
-# Dev tooling, not a runtime capability: `[all]` deliberately leaves it out.
-_DEV_ONLY_EXTRAS = frozenset({"testing"})
+_EXPECTED_CORE_DEPS = frozenset({"psycopg", "pydantic", "typer"})
 
 
 def _project() -> dict[str, object]:
@@ -14,19 +15,22 @@ def _project() -> dict[str, object]:
     return project
 
 
-def test_core_install_has_no_third_party_dependencies() -> None:
-    """`pip install pgdorm` ships a zero-dependency pure-Python wheel; extras are opt-in."""
-    assert _project().get("dependencies", []) == []
+def test_core_install_declares_explicit_runtime_dependencies() -> None:
+    """`pip install pgdorm` declares only its 3 explicit pure-Python core dependencies."""
+    raw_deps = _project().get("dependencies", [])
+    assert isinstance(raw_deps, list)
+    names = {Requirement(str(dep)).name.lower() for dep in raw_deps}
+    assert names == _EXPECTED_CORE_DEPS
 
 
-def test_all_extra_bundles_every_runtime_extra() -> None:
+def test_all_extra_bundles_every_optional_extra() -> None:
     extras = _project()["optional-dependencies"]
     assert isinstance(extras, dict)
     (spec,) = extras["all"]
     match = re.fullmatch(r"pgdorm\[(?P<names>[a-z,]+)\]", spec)
     assert match, spec
     bundled = set(match["names"].split(","))
-    assert bundled == set(extras) - {"all"} - _DEV_ONLY_EXTRAS
+    assert bundled == set(extras) - {"all"}
 
 
 def test_bundled_agent_skills_present_and_included_in_wheel_package() -> None:
