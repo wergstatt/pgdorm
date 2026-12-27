@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Queries, Joins & Hydration** · 🕛 Post-Launch · 17:00 · ⏱ 5 min read · 🥜🥜🥜🥜◌
 
-`Direct Slot Hydration` · `pool.json(mode="client"|"server")` · `ts_match() & ts_rank()` · `INSERT ... SELECT`
+`Direct Slot Hydration` · `pool.json(mode="server"|"client")` · `ts_match() & ts_rank()` · `INSERT ... SELECT`
 
 ▶ Run it yourself: [`examples/wire_slots_and_json_modes.py`](../../examples/wire_slots_and_json_modes.py)
 <!-- /dorm:hero -->
@@ -17,7 +17,7 @@
 
 ## 1. Direct Slot Hydration & Narrow DTOs
 
-When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot Hydration**: Rust decodes PostgreSQL v3 binary `DataRow` frames directly into CPython `__slots__` descriptors (`tp_alloc` + `Py_tp_descr_set`), with zero `__dict__` allocation (~380 B/row, 1 RTT). When a caller only needs a few fields, `.into(GuestBadgeRow)` projects and hydrates just those columns directly into a compact `@dataclass(frozen=True, slots=True)`:
+When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot Hydration**: `pgdorm` decodes PostgreSQL v3 binary `DataRow` frames straight into pre-bound `__slots__` descriptors with zero `__dict__` allocation (~380 B/row, 1 RTT). When a caller only needs a few fields, `.into(GuestBadgeRow)` projects and hydrates just those columns directly into a compact `@dataclass(frozen=True, slots=True)`:
 
 <!-- dorm:code wire_slots_and_json_modes#slot_hydration_and_compact_models -->
 ```python title="examples/wire_slots_and_json_modes.py · slot_hydration_and_compact_models" hl_lines="10 12"
@@ -44,8 +44,8 @@ When an API endpoint only needs UTF-8 JSON bytes, hydrating Python objects just 
 
 | Mode | Where JSON is built | Wire format | `NUMERIC` / `Decimal` | Best for |
 | :--- | :--- | :--- | :--- | :--- |
-| `mode="client"` (default) | **Wire JSON Transcoding** in Rust | Compact PG binary `DataRow` | Exact string-quoted (`"95.00"`) | Offloading CPU from PostgreSQL; exact financial precision |
-| `mode="server"` | **Server JSON Aggregation** in PostgreSQL (`coalesce(json_agg(row_to_json(...)), '[]'::json)`) | Single JSON text column | JSON number (`95.0`) | Near-zero Python/Rust CPU for shaped/nested API payloads |
+| `JsonMode.SERVER` (default) | **Server JSON Aggregation** in PostgreSQL (decorrelated CTE `coalesce(json_agg(json_build_object(...)), '[]'::json)`) | Single UTF-8 JSON bytes payload | JSON number (`95.0`) | Default for flat and nested `.include()` / `.into()` HTTP API payloads with minimal client CPU and peak heap |
+| `JsonMode.CLIENT` (opt-in) | **Client JSON Serialization** from decoded binary wire cells | Compact PG binary `DataRow` | Exact string-quoted (`"95.00"`) | Offloading serialization CPU from PostgreSQL; exact financial `Decimal` string precision or custom `TypeDecorator` transforms |
 
 <!-- dorm:code wire_slots_and_json_modes#client_vs_server_json_modes -->
 ```python title="examples/wire_slots_and_json_modes.py · client_vs_server_json_modes" hl_lines="22"
@@ -77,7 +77,7 @@ async def client_vs_server_json_modes(pool: pgd.Pool) -> None:
 > [!TIP]
 > **Choosing between `mode="client"` and `mode="server"` — and nested graphs**
 >
-> Your database server is usually harder to scale horizontally than stateless app workers. Default to `mode="client"` (**Wire JSON Transcoding**) to keep PostgreSQL CPU lean and preserve exact `Decimal` precision — and pass declarative `Select.include(...).into(Dto)` graphs directly to `pool.json()` (with `mode=JsonMode.CLIENT`) so PostgreSQL streams compact binary `array_agg` columns in 1 RTT while Rust emits nested UTF-8 JSON (redacting `secret=True` columns on embedded tables to `"<redacted>"`) with zero Python hydration. Reserve `mode="server"` (**Server JSON Aggregation**) for flat queries where you want PostgreSQL to emit a single pre-shaped JSON document (`JsonMode.SERVER` rejects nested `.into()` / `Select.include()` carriers with `QueryBuildError`).
+> `pool.json()` defaults to **`JsonMode.SERVER`**, compiling both flat queries and declarative `Select.include(...).into(Dto)` graphs (1:N, N:1, M:N `through=`, and multi-level nesting) into a decorrelated CTE pipeline (`WITH _p AS MATERIALIZED (...), _c0 AS (SELECT fk, json_agg(json_build_object(...) ORDER BY ...) ...) SELECT coalesce(json_agg(json_build_object(...)), '[]'::json) FROM _p LEFT JOIN _c0 ...`) that streams ready-to-send UTF-8 JSON bytes in **1 RTT** with zero Python object allocation (redacting `secret=True` columns on embedded tables to `"<redacted>"`). Pass `mode=pgd.enums.JsonMode.CLIENT` explicitly whenever you want to offload JSON formatting from PostgreSQL or preserve string-quoted `Decimal` precision on the client.
 
 ---
 

@@ -2,7 +2,7 @@
 
 `pgdorm` is **all-in on modern PostgreSQL**. Every managed, serverless, and lakehouse-attached PostgreSQL service that runs genuine upstream PostgreSQL works natively — including 1-RTT pipelining, `UNNEST WITH ORDINALITY`, `RETURNING OLD/NEW`, `MERGE`, `uuidv7()`, `WITHOUT OVERLAPS`, Row-Level Security, and online migrations.
 
-Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust, cloud compatibility comes down to two things:
+Because `pgdorm`'s pure-Python runtime speaks the PostgreSQL v3 binary protocol directly over `asyncio` and `ssl`, cloud compatibility comes down to two things:
 
 1. **Engine reality** — does the service run genuine upstream PostgreSQL underneath (verified automatically by `pgdorm doctor`), or is it a wire-protocol rewrite?
 2. **Transport & auth hygiene** — TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, native `OAUTHBEARER` SASL (`PoolConfig(oauth_token=...)`), Linux abstract Unix sockets (`?host=@/...`), OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode=pgd.enums.PoolMode.TRANSACTION` for cloud poolers.
@@ -244,7 +244,7 @@ oauth_pool = await pgd.Pool.connect(
 
 ### Linux Abstract Unix Domain Sockets (`@/...`)
 
-In addition to filesystem Unix sockets (`?host=/var/run/postgresql` or `?host=/cloudsql/...`), `pgdorm-wire` supports Linux abstract Unix socket namespaces prefixed with `@` (for example `?host=@/var/run/postgresql&port=5432` or `?host=@&port=5432`), normalizing trailing slashes and appending `.s.PGSQL.<port>` automatically.
+In addition to filesystem Unix sockets (`?host=/var/run/postgresql` or `?host=/cloudsql/...`), `pgdorm` supports Linux abstract Unix socket namespaces prefixed with `@` (for example `?host=@/var/run/postgresql&port=5432` or `?host=@&port=5432`), normalizing trailing slashes and appending `.s.PGSQL.<port>` automatically.
 
 ---
 

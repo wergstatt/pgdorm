@@ -21,9 +21,9 @@ Hydrate **200 confirmed bookings** across **6 relational tables** — joining th
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
-> **Under the hood: Decorrelated columnar `Select.include(..., through=)` + Rust Pydantic hydration in 1 RTT**
+> **Under the hood: Decorrelated columnar `Select.include(..., through=)` + trusted Pydantic hydration in 1 RTT**
 >
-> Real API endpoints rarely return flat tables — they return nested response DTOs combining N:1 chains, 1:N children, and M:N junction tables (`booking_companion`). `pgdorm` compiles `.include(..., through=...)` into a materialized base CTE (`WITH _pgd_inc_base AS MATERIALIZED`) joined against decorrelated single-probe `= ANY (ARRAY (...))` child aggregates using native PostgreSQL binary columnar `array_agg(...)` — scanning each child index once with zero JSONB serialization overhead — and constructs each `BookingM2mDetail` directly in Rust via cached Pydantic v2 `TypeAdapter.validate_python` in **1 RTT**.
+> Real API endpoints rarely return flat tables — they return nested response DTOs combining N:1 chains, 1:N children, and M:N junction tables (`booking_companion`). `pgdorm` compiles `.include(..., through=...)` into a materialized base CTE (`WITH _pgd_inc_base AS MATERIALIZED`) joined against decorrelated single-probe `= ANY (ARRAY (...))` child aggregates using native PostgreSQL binary columnar `array_agg(...)` — scanning each child index once with zero JSONB serialization overhead — and constructs each `BookingM2mDetail` directly via pre-bound `__slots__` setters and trusted Pydantic v2 construction in **1 RTT**.
 
 ## Contender implementations
 

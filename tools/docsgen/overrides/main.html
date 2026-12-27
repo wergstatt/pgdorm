@@ -20,7 +20,7 @@
   <meta property="og:image" content="{{ og_image }}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="pgdorm — Typed PostgreSQL ORM in Rust with 1-RTT wire pipelines and SQL AST branch coverage">
+  <meta property="og:image:alt" content="pgdorm — Pure-Python Typed PostgreSQL ORM with 1-RTT wire pipelines and SQL AST branch coverage">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ og_title }}">
   <meta name="twitter:description" content="{{ og_description }}">
@@ -36,7 +36,7 @@
         "description": {{ og_description | tojson }},
         "url": {{ site_root | tojson }},
         "codeRepository": {{ (config.repo_url or "") | tojson }},
-        "programmingLanguage": ["Python", "Rust"],
+        "programmingLanguage": ["Python"],
         "license": "https://opensource.org/licenses/MIT",
         "softwareHelp": {{ (site_root ~ "llms.txt") | tojson }}
       }

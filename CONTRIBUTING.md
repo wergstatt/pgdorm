@@ -4,22 +4,18 @@ Thank you for your interest in contributing to `pgdorm`!
 
 ## Development Prerequisites
 
-- **Python 3.15+** managed via [`uv`](https://docs.astral.sh/uv/)
-- **Rust stable** (`rustfmt`, `clippy`)
-- **Docker** (for Testcontainers PostgreSQL 18/19 and PgBouncer integration tests)
+- **Python 3.14+/3.15+** managed via [`uv`](https://docs.astral.sh/uv/) (pure Python, zero build toolchain required)
+- **Local PostgreSQL 18/19** (e.g. Homebrew `/opt/homebrew/opt/postgresql@19` for instant ~50 ms APFS-cloned `NativePgCluster` test runs) or **Docker** (`warm-docker` / `ephemeral-testcontainers` for PostgreSQL 18/19 and PgBouncer integration tests)
 - **Jujutsu (`jj`)** or **Git**
 
 ## Local Setup
 
 ```bash
-uv sync --no-install-project --group dev --group docs
-uv run --no-sync maturin develop
-uv run --no-sync pre-commit install
-uv run --no-sync pre-commit install --hook-type commit-msg
-uv run --no-sync pre-commit install --hook-type pre-push
+uv sync --group dev --group docs
+uv run pre-commit install
+uv run pre-commit install --hook-type commit-msg
+uv run pre-commit install --hook-type pre-push
 ```
-
-> Always invoke tools with `uv run --no-sync ...` after `maturin develop` so `uv` does not strip the editable Rust extension.
 
 Run the full verification suite before opening a Merge Request:
 
@@ -48,7 +44,7 @@ See [`AGENTS.md`](AGENTS.md) for architectural invariants, including:
   - `feat:` → **minor** bump (`0.1.0` → `0.2.0`)
   - `feat!:` / `fix!:` or `BREAKING CHANGE:` footer → **major** bump (pre-1.0 bumps minor unless promoting to `1.0.0`)
   - `docs:`, `test:`, `ci:`, `chore:`, `refactor:` (without `!`) → no version bump
-- **Do not bump `Cargo.toml` or `Cargo.lock` in feature/fix PRs.** Submit Conventional Commits (`feat:`, `fix:`, `docs:`, etc.) — maintainers cherry-pick or merge contributor PRs into the next `release/vX.Y.Z` branch with full attribution and run `tools/release.py bump auto` as the final commit before merging to `main`.
+- **Do not bump `pyproject.toml` or `python/pgdorm/__init__.py` versions in feature/fix PRs.** Submit Conventional Commits (`feat:`, `fix:`, `docs:`, etc.) — maintainers cherry-pick or merge contributor PRs into the next `release/vX.Y.Z` branch with full attribution and run `tools/release.py bump auto` as the final commit before merging to `main`.
 - Check your commits and implied SemVer bump at any time:
   ```bash
   uv run --no-sync python tools/release.py check-commits
@@ -63,7 +59,7 @@ See [`AGENTS.md`](AGENTS.md) for architectural invariants, including:
 
 ## GitLab CI & Review Gate
 
-- **Tier 0 (automatic on every MR)**: Fast lint, `ty` typecheck, docs strict-build, and Rust unit/clippy checks run automatically.
+- **Tier 0 (automatic on every MR)**: Fast lint, `ty` typecheck, unit tests, architecture checks, and docs strict-build run automatically.
 - **Tier 1 (maintainer-gated)**: Expensive Docker/PostgreSQL integration jobs sit behind the manual `approve-and-run-integration` gate. After reviewing the diff, a maintainer clicks **Play** to run the full PG 18 / PG 19 / PgBouncer matrix and assigns themselves as reviewer.
 - **Releases (`main` / `release/X.Y`)**: Merging into `main` (or pushing a release branch) triggers the automatic release pipeline — running preflight checks (version parity, SemVer, and free Git tag / PyPI version), the full test matrix, release wheels, smoke test, Pages deployment, PyPI OIDC publishing, and the GitLab Release.
 - External contributors do **not** need signed commits to open issues or Merge Requests. Only `v*` release tags published by maintainers are cryptographically verified against `.gitlab/allowed_signers`.

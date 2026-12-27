@@ -174,17 +174,17 @@ def register_typed_guest_routes(app: FastAPI) -> None:
 - **Direct `pgd.Table` responses (`-> Guest`)**: Every `pgd.Table` implements Pydantic v2 core schema hooks, so FastAPI validates/serializes models directly and strips `secret=True` columns automatically.
 - **Projected & computed models (`.columns(..., expr.alias(...)).into(ScoreOut)`)**: Hydrate column subsets and aliased SQL expressions straight into a `BaseModel` or slotted `@dataclass` — eliminating positional tuple unpacking and ad-hoc `dict` building.
 - **1-RTT multi-query endpoints (`pool.pipeline()`)**: Queue multiple `.into(ResponseModel)` reads and scalar aggregates in one wire `Sync`.
-- **Zero-hydration JSON (`pool.json()` / `pool.json_one()`)**: For high-throughput flat **and** nested (`Select.include(...).into(Dto)`) read endpoints, transcode PostgreSQL binary wire rows straight into UTF-8 JSON bytes in Rust without constructing Python row objects (automatically redacting `secret=True` columns on embedded tables).
+- **Zero-hydration JSON (`pool.json()` / `pool.json_one()`)**: Defaults to **`JsonMode.SERVER`**, compiling flat and nested (`Select.include(...).into(Dto)`) read endpoints into decorrelated CTE JSON aggregation (`WITH _p AS MATERIALIZED (...), _c0 AS (SELECT fk, json_agg(json_build_object(...) ORDER BY ...) ...) SELECT coalesce(json_agg(...), '[]'::json) ...`) that returns UTF-8 JSON bytes directly from PostgreSQL in **1 RTT** without constructing Python row objects (automatically redacting `secret=True` columns on embedded tables). Pass `mode=pgd.enums.JsonMode.CLIENT` to explicitly opt into client-side encoding.
 - **Nested 1:N / M:N graphs**: See **[Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md)** for `Select.include(...).into(BookingDetail)` with OpenAPI 3.1 schemas.
 
 ### Performance Best Practices (Distilled from the Benchmarks)
 
 | Workload Pattern | Recommended `pgdorm` Path | Why It Wins |
 | :--- | :--- | :--- |
-| **Nested JSON API responses** | `pool.json(select(...).include(...).into(Dto))` (`JsonMode.CLIENT`) | 1 RTT, zero Python hydration, and **~3.8× less PostgreSQL CPU** than hand-rolled `LATERAL jsonb_agg(...)` (compact binary `array_agg` streamed straight to JSON in Rust) |
-| **Nested Python / Pydantic DTOs** | `select(...).include(...).into(Dto)` (with `through=` for M:N) | Decorrelated materialized CTE + native binary `array_agg` + direct Rust `PyDict` validation in 1 RTT with zero Cartesian row blowup |
+| **Nested JSON API responses** | `pool.json(select(...).include(...).into(Dto))` (`JsonMode.SERVER` default) | 1 RTT, zero Python hydration via decorrelated CTE `json_agg(json_build_object(...))` directly in PostgreSQL (`mode=pgd.enums.JsonMode.CLIENT` available as explicit opt-in) |
+| **Nested Python / Pydantic DTOs** | `select(...).include(...).into(Dto)` (with `through=` for M:N) | Decorrelated materialized CTE + binary `array_agg` + pre-bound `__slots__` setters and trusted Pydantic DTO hydration in 1 RTT with zero Cartesian row blowup |
 | **Hot single-row lookups & checkout txs** | Pre-compile once at module scope with `pgd.prepare(...)` | Eliminates per-request AST compilation and cuts client CPU ~42%–60% while keeping 1 RTT |
-| **Bulk writes (> ~1,000 rows)** | `pool.copy_in(Table, rows, by_name=True)` (or `insert_many` when needing `ON CONFLICT` / `RETURNING`) | Vectorized Rust binary `PGCOPY` / `UNNEST` encoding with O(1) SQL plan shapes and minimal Python peak heap |
+| **Bulk writes (> ~1,000 rows)** | `pool.copy_in(Table, rows, by_name=True)` (or `insert_many` when needing `ON CONFLICT` / `RETURNING`) | Pure-Python binary `PGCOPY` / `UNNEST` streaming with O(1) SQL plan shapes and minimal Python peak heap |
 | **Multi-statement writes & RLS** | `tx.pipeline(commit=True)` + `pool.as_role(role, local_settings=...)` | Fuses `BEGIN` + `set_config` + statements + `COMMIT` into 1 PgBouncer-safe wire round trip |
 | **Memory-constrained workers** | `pgd.Table` (`__slots__`), slotted `@dataclass(frozen=True, kw_only=True, slots=True)` DTOs, or `pool.json()` | Avoids per-row `__dict__` allocation and transient serializer trees — 2.5×–34× lower peak Python heap than peers across all 17 benchmarks |
 
@@ -266,7 +266,7 @@ def create_pgbouncer_app() -> FastAPI:
 | `pgd.OnCommitError` | `500` | Transaction committed in PostgreSQL, then one or more `tx.on_commit(...)` hooks failed (`ExceptionGroup`) |
 
 > [!TIP]
-> **Multi-worker servers, dead peers & pooler modes:** `pgd.Pool` owns a Tokio runtime per process and fails fast with `pgd.PgdormError` if reused across `os.fork()` — always open it inside `lifespan` (after fork), never at module import time. Sockets enable TCP keepalives (plus `TCP_USER_TIMEOUT` on Linux) so silently dropped NAT/load-balancer connections fail fast instead of hanging. Behind session-mode poolers, pass `pool_mode=pgd.enums.PoolMode.SESSION`; `pgd.doctor(pool)` probes the connection and warns when `PoolMode.DIRECT` is pointed at PgBouncer.
+> **Multi-worker servers, dead peers & pooler modes:** `pgd.Pool` binds to the active `asyncio` event loop per process and fails fast with `pgd.PgdormError` if reused across `os.fork()` — always open it inside `lifespan` (after fork), never at module import time. Sockets enable TCP keepalives (plus `TCP_USER_TIMEOUT` on Linux) so silently dropped NAT/load-balancer connections fail fast instead of hanging. Behind session-mode poolers, pass `pool_mode=pgd.enums.PoolMode.SESSION`; `pgd.doctor(pool)` probes the connection and warns when `PoolMode.DIRECT` is pointed at PgBouncer.
 
 ---
 

@@ -87,7 +87,7 @@ Coalesced Local Settings (`ScopedPool` / `local_settings=`)
 : Packing multiple transaction-scoped session parameters (`set_config(..., true)`) into the same single-`Sync` preamble as lazy `BEGIN` and the first query, keeping tenant/role context PgBouncer-safe in **1 RTT** with zero extra round trips. See [RBAC & RLS](rbac-and-rls.md) and [Chapter 14](../story/14_multitenancy_rls.md).
 
 Direct Slot Hydration
-: Decoding PostgreSQL v3 binary wire cells straight into CPython `tp_alloc` + `Py_tp_descr_set` slot descriptors in a single pass without intermediate Rust `Value` trees, Python attribute dictionaries, or tuple call frames. See [Field Note 5](../story/field_notes_wire_and_json.md).
+: Decoding PostgreSQL v3 binary wire cells straight into pre-bound `__slots__` descriptors in a single pass without intermediate per-row Python dictionaries or reflection overhead. See [Field Note 5](../story/field_notes_wire_and_json.md).
 
 ELT / `pg_temp` Staging
 : Loading raw feeds into a transaction-scoped `pg_temp` staging table (`pipe.stage()`) and running set-oriented SQL transforms (`pgd.merge()`, `UPDATE ... FROM`) inside PostgreSQL in 1 RTT. See [Chapter 13](../story/13_staging_and_merge_import.md).
@@ -101,13 +101,13 @@ Pipeline (`pool.pipeline()` / `tx.pipeline()`)
 <span id="rtt"></span>RTT (Round Trip Time)
 : One full network exchange between your application and PostgreSQL. Counted explicitly in tests with `pool.trace()` (`assert tr.rtts == 1`). See [Prologue](../story/00_prologue.md) and [Chapter 10](../story/10_pipelining_prepared_stream.md).
 
-Server JSON Aggregation (`pool.json(..., mode="server")`)
+Server JSON Aggregation (`pool.json(...)` — `JsonMode.SERVER` default)
 : Wrapping a compiled query in PostgreSQL `row_to_json` / `json_agg` (OID `114` binary `json`) so the database emits a ready-to-forward UTF-8 JSON payload in 1 RTT, minimizing client CPU instructions. See [Field Note 5](../story/field_notes_wire_and_json.md) and [Chapter 18](../story/18_web_api_and_telemetry.md).
 
 ## Migrations & Assimilation
 
 Migration Adoption (`pgdorm adopt`)
-: Non-destructive onboarding workflow that introspects an existing live database, baselines its current schema into the `_pgdorm` migration ledger without rewriting existing tables, and verifies drift against typed models. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
+: Non-destructive onboarding workflow that introspects an existing live database, baselines its current schema into the `_pgdm` migration ledger without rewriting existing tables, and verifies drift against typed models. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
 
 Online Maintenance (`ReindexIndex` & `RepackTable`)
 : Lock-safe index rebuilds (`REINDEX INDEX CONCURRENTLY`) and online heap repacking (`REPACK (CONCURRENTLY)`) modeled as typed non-transactional migration ops. `RepackTable` is capability-gated before hitting the wire on older servers. See [Online DDL & Hazards](../migrations/02_online_ddl_and_hazards.md).

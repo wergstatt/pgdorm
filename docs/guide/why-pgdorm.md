@@ -1,6 +1,6 @@
 # Why pgdorm?
 
-`pgdorm` pairs a typed Python ORM surface with a compiled Rust core targeting **modern PostgreSQL**. Every design decision below is an explicit architectural trade-off — not a lowest-common-denominator compromise.
+`pgdorm` is a pure-Python typed ORM and binary PostgreSQL v3 wire engine targeting **modern PostgreSQL**, shipped as a universal `py3-none-any` wheel with zero hard runtime dependencies. Every design decision below is an explicit architectural trade-off — not a lowest-common-denominator compromise.
 
 ## 1. One database, on purpose
 
@@ -16,13 +16,13 @@ Membership filters always emit `= ANY($1)` and bulk inserts always emit `UNNEST(
 
 ## 3. Zero raw SQL, and SQL you can read
 
-There is no `execute_raw` or `pgd.raw(...)`. Queries, DDL, catalog introspection, and migrations are typed Python, compiled by Rust into deterministic, clause-per-line SQL.
+There is no `execute_raw` or `pgd.raw(...)`. Queries, DDL, catalog introspection, and migrations are typed Python, compiled deterministically into clause-per-line PostgreSQL SQL.
 
 - See it: [Field Note 6 · Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md).
 
 ## 4. Structural SQL AST branch coverage — "tested iff proven in PostgreSQL"
 
-**Tested inside PostgreSQL is `pgdorm`'s core differentiator.** 100% Python branch coverage stops at the database driver boundary: every SQL `WHERE`, `HAVING`, `CASE WHEN`, `COALESCE`, `NULLIF`, outer `JOIN`, `ON CONFLICT`, and `MERGE` branch runs inside PostgreSQL, invisible to `coverage.py`. Because `pgdorm` forbids raw SQL and compiles every query from a typed Rust AST, your test suite proves four guarantees directly against live PostgreSQL with zero mocks:
+**Tested inside PostgreSQL is `pgdorm`'s core differentiator.** 100% Python branch coverage stops at the database driver boundary: every SQL `WHERE`, `HAVING`, `CASE WHEN`, `COALESCE`, `NULLIF`, outer `JOIN`, `ON CONFLICT`, and `MERGE` branch runs inside PostgreSQL, invisible to `coverage.py`. Because `pgdorm` forbids raw SQL and compiles every query from a closed typed AST, your test suite proves four guarantees directly against live PostgreSQL with zero mocks:
 
 - **Structural SQL AST branch coverage (`pytest --pgdorm-sql-cov`)**: computes a deterministic, `NOT NULL`-pruned branch catalog and probes every SQL branch directly in PostgreSQL — impossible in raw-SQL or string-templated ORMs — pinpointing missed SQL arms to exact Python callsites for both CI gates and agentic coding loops.
 - **1-RTT wire budgets (`pool.trace()`)**: asserts exact network round trips (`tr.rtts == 1`) and constant prepared-statement shapes in CI, without probe interference.
@@ -51,14 +51,14 @@ Versioned migrations are planned from your models, checked for lock hazards, and
 
 ## 7. Benchmarks, with the method shown
 
-7 ORMs — including a native compiled Rust ORM — run 17 workloads against live PostgreSQL through a wire proxy that counts every round trip, byte, hardware CPU instruction (client + PostgreSQL server), and Python heap allocation, with full contender implementations extracted side by side:
+7 ORMs — including a native compiled contender — run 17 workloads against live PostgreSQL through a wire proxy that counts every round trip, byte, hardware CPU instruction (client + PostgreSQL server), and Python heap allocation, with full contender implementations extracted side by side:
 
-- **#1 fastest on 12 of 13 workloads at 1 ms/RTT** (one-zone latency), leading by **1.1×–4.0×** thanks to 1-RTT transaction pipelining, constant `UNNEST` / `= ANY($1)` shapes, and Rust wire-to-JSON encoding.
-- **Faster than a native compiled Rust ORM on raw 0 ms localhost wall time in 8 of 13 workloads** — and fewer wire round trips across **all 13 of 13** workloads — because protocol round trips and binary batch encoding dominate even on loopback.
+- **1-RTT wire dominance across multi-statement and nested workloads** thanks to single-`Sync` transaction pipelining, constant `UNNEST` / `= ANY($1)` shapes, and decorrelated CTE server-side JSON aggregation (`pool.json()`).
+- **Fewer wire round trips across every multi-statement workload** — because protocol round trips and binary batch encoding dominate real service latency even on low-latency networks.
 - **Honest trade-offs published alongside the wins:** single-row ad-hoc AST cost (solved by `pgd.prepare()`) and repeated-PK session-cache workloads where Identity Map ORMs win are measured and documented explicitly.
 
 > [!TIP]
-> **Built for humans and coding agents (`pgdorm[codegraph]`):** Strict schemas, zero raw SQL, and deterministic ASTs also power `pgdorm[codegraph]`, indexing Rust crates, PyO3 FFI bindings, Python `pgd.Table` models, and live Markdown docs directly inside PostgreSQL's disposable `cg` schema — with Copy-on-Write worktree overlays, `schema` topology queries, architectural `audit` checks, Graphviz `viz` diagrams, and a **10-tool MCP server** ([Postgres CodeGraph](codegraph.md)).
+> **Built for humans and coding agents (`pgdorm[codegraph]`):** Strict schemas, zero raw SQL, and deterministic ASTs also power `pgdorm[codegraph]`, indexing Python packages, `pgd.Table` models, migrations, and live Markdown docs directly inside PostgreSQL's disposable `_pgdc` schema — with Copy-on-Write worktree overlays, selective test execution (`pgdorm-codegraph test`), `schema` topology queries, architectural `audit` checks, Python Graphviz `viz` diagrams, and a **10-tool MCP server** ([Postgres CodeGraph](codegraph.md)).
 
 - See it: [Benchmarks](../benchmarks/index.md), [Where pgdorm Does Not Win](../benchmarks/trade-offs.md).
 

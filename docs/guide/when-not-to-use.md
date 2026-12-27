@@ -45,16 +45,16 @@ If your workload depends heavily on `FDW` foreign tables, legacy `INHERITS` hier
 
 ## 5. Synchronous-only runtimes & multi-database portability
 
-- **Async-only runtime:** `pgdorm`'s `Pool`, `ReadPool`, `Transaction`, and `Listener` run on an embedded Rust Tokio runtime and expose `async`/`await` APIs only. If you have a synchronous WSGI application or scripts that cannot run an `asyncio` event loop, use a synchronous PostgreSQL driver.
+- **Async-only runtime:** `pgdorm`'s `Pool`, `ReadPool`, `Transaction`, and `Listener` run on Python `asyncio` and expose `async`/`await` APIs only. If you have a synchronous WSGI application or scripts that cannot run an `asyncio` event loop, use a synchronous PostgreSQL driver.
 - **Modern PostgreSQL only:** `pgdorm` requires a modern PostgreSQL server and runtime (see [Requirements](first-shift.md#requirements)) and will never add SQLite, MySQL, or older PostgreSQL compatibility shims. If you need multi-database portability or local SQLite test runs, `pgdorm` is the wrong tool.
 
 ---
 
-## 6. Custom Rust wire client authentication scope
+## 6. Built-in pure-Python wire client authentication scope
 
-`pgdorm` speaks the PostgreSQL v3 binary wire protocol directly in Rust (`pgdorm-wire`) rather than wrapping `libpq`.
+`pgdorm` speaks the PostgreSQL v3 binary wire protocol directly over Python `asyncio` and `ssl` rather than wrapping `libpq`.
 
-- **Supported today:** `SCRAM-SHA-256`, `SCRAM-SHA-256-PLUS` (TLS channel binding), `OAUTHBEARER` SASL (`PoolConfig(oauth_token=...)`), `MD5`, cleartext, and `trust` authentication; TLS via `rustls` (`sslmode=disable|prefer|require|verify-ca|verify-full`, client certificates); multi-host failover DSN lists (`host1,host2?target_session_attrs=...`); and PgBouncer transaction pooling (`PoolMode.TRANSACTION`).
+- **Supported today:** `SCRAM-SHA-256`, `SCRAM-SHA-256-PLUS` (TLS channel binding), `OAUTHBEARER` SASL (`PoolConfig(oauth_token=...)`), `MD5`, cleartext, and `trust` authentication; TLS via Python `ssl` (`sslmode=disable|prefer|require|verify-ca|verify-full`, client certificates); multi-host failover DSN lists (`host1,host2?target_session_attrs=...`); and PgBouncer transaction pooling (`PoolMode.TRANSACTION`).
 - **Not yet supported:** Kerberos / `GSSAPI`, `SSPI`, and `~/.pgpass` / `pg_service.conf` files. If your enterprise environment mandates Kerberos/GSSAPI or `libpq`-specific auth plugins, use a `libpq`-backed driver until support lands.
 
 ---

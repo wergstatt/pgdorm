@@ -51,7 +51,7 @@ In the database, species won't be free-text strings that someone eventually miss
 
 ## Why pgdorm, in one paragraph
 
-pgdorm is a typed Python ORM built exclusively for PostgreSQL. You describe tables as Python classes and build queries from typed expressions; a compiler written in Rust turns them into canonical SQL, and a Rust wire client sends them with as few **round trips** as possible. Every query construct is typed, so your editor catches mistakes before PostgreSQL does.
+pgdorm is a pure-Python typed ORM built exclusively for PostgreSQL. You describe tables as Python classes and build queries from typed expressions; a deterministic AST compiler turns them into canonical SQL, and a built-in binary wire client sends them with as few **round trips** as possible. Every query construct is typed, so your editor catches mistakes before PostgreSQL does.
 
 > [!TIP]
 > **🦛 Otis's basement: what's a round trip, and why do we keep counting them?**

@@ -287,7 +287,7 @@ type PgScalar = (
 ```
 <!-- /dorm:sig -->
 
-Union of scalar Python types natively encoded/decoded by `pgdorm-wire`.
+Union of scalar Python types natively encoded/decoded by the binary wire codec.
 
 ### `PolicyCmd` {#PolicyCmd}
 
@@ -510,7 +510,7 @@ class ResolvedExclude:
 ```
 <!-- /dorm:sig -->
 
-Compiled table-level `EXCLUDE` constraint descriptor attached to `Table.__pg_resolved_excludes__` and passed across the Rust FFI schema boundary.
+Compiled table-level `EXCLUDE` constraint descriptor attached to `Table.__pg_resolved_excludes__` and passed to the DDL compiler.
 
 ### `AsofDirection` {#AsofDirection}
 
@@ -1355,6 +1355,16 @@ Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Construct a configured `testcontainers` PostgreSQL container (`driver=None`, defaulting to `PG18_IMAGE`).
+
+#### Local PostgreSQL Provider Priority (`NativePgCluster` → `warm-docker` → `ephemeral-testcontainers`)
+
+When running local test suites without an explicit `--dsn` / `PGDORM_TEST_DSN`, `pgdorm.testing` resolves PostgreSQL providers in order (overridable via `PGDORM_TEST_BACKEND=auto|native|docker`):
+
+1. **`native` (`NativePgCluster`)**: Auto-discovers matching local `initdb` / `pg_ctl` / `postgres` binaries (including Homebrew `/opt/homebrew/opt/postgresql@19/bin` on macOS and `/usr/lib/postgresql/<major>/bin` on Linux), initializes a pre-bootstrapped template cluster once under `~/.cache/pgdorm/pgcluster-<major>/`, clones it per session via APFS `cp -c` (~15 ms on macOS) or `cp -a` on Linux, boots on an ephemeral loopback port in ~40–80 ms, shares across `pytest-xdist` workers via `FileLock` refcounts, and tears down cleanly on exit.
+2. **`warm-docker`**: Reuses a labelled Docker container (`org.pgdorm.testing.pg=<major>`) unless `--pgdorm-fresh-container` or `PGDORM_FRESH_CONTAINER=1` is set.
+3. **`ephemeral-testcontainers`**: Falls back to a fresh disposable container via `postgres_container(...)`.
+
+Per-test cloning uses `CREATE DATABASE ... TEMPLATE ... STRATEGY = FILE_COPY` over a reused session `admin_pool`, and `make_db_fixtures(...)` supports opt-in `"template"`, `"reset"`, and `"rollback"` isolation modes for pure CRUD tests (failing fast if `CONCURRENTLY` or `LISTEN`/`NOTIFY` runs inside `"rollback"`).
 
 ### `inspect_coverage` {#inspect_coverage}
 

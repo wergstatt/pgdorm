@@ -7,7 +7,7 @@
 >
 > **🦒 Gerald (smug):** Easy! I'll just open `psql`, paste some `ALTER TABLE` scripts in production, and hope nobody notices!
 >
-> **🦛 Otis (worried):** Put the crowbar down, Gerald. `pgdorm.migrate` reads PostgreSQL's own `pg_catalog`, plans lock-safe online steps, guards against hazards, and records every single change in `_pgdorm`.
+> **🦛 Otis (worried):** Put the crowbar down, Gerald. `pgdorm.migrate` reads PostgreSQL's own `pg_catalog`, plans lock-safe online steps, guards against hazards, and records every single change in `_pgdm`.
 
 **The Renovations** is the companion narrative to [The Story](../story/index.md), guiding you through every corner of `pgdorm.migrate` and the `pgdorm` CLI in learning-graph order. Every chapter is backed by a standalone runnable script in [`examples/`](../../examples/README.md) executed against live PostgreSQL with verified `# =>` outputs and captured wire SQL.
 
@@ -22,7 +22,7 @@
 
 `pgdorm.migrate` lets you pick the workflow that matches your project stage without switching tools:
 
-- **Mode A — Zero-file declarative sync (`pgdm.sync_schema()` / `pgdorm sync`):** Diff your single `models.py` `pgd.Table` models directly against live `pg_catalog`, review hazards, execute lock-safe online DDL, and record the resulting snapshot in `_pgdorm`.
+- **Mode A — Zero-file declarative sync (`pgdm.sync_schema()` / `pgdorm sync`):** Diff your single `models.py` `pgd.Table` models directly against live `pg_catalog`, review hazards, execute lock-safe online DDL, and record the resulting snapshot in `_pgdm`.
 - **Mode B — Code-defined versioned releases (`pgdm.Migration` + `pgdm.MigrationApp` / `pgdorm migration upgrade`):** Keep **one** `models.py` and commit explicit, code-reviewed, MD5-UUID-checksummed Python `Migration` modules — generated from live diffs or offline migration replay (`pgdorm migration render --offline` / `pgdm.replay_migrations_to_snapshot()`), indexed automatically by UTC millisecond, with declarative `CreatePolicy`, `CreatePartitions`, `CreateAppendOnlyTrigger`, and frozen `SnapshotTables` / `historical_table()` handles for `RunPython` zero-raw-SQL data backfills.
 
 <!-- dorm:chapters migrations -->

@@ -87,7 +87,7 @@ FEATURE_QUERY_PAGES: tuple[Page, ...] = (
         difficulty=4,
         features=(
             "Direct Slot Hydration",
-            'pool.json(mode="client"|"server")',
+            'pool.json(mode="server"|"client")',
             "ts_match() & ts_rank()",
             "INSERT ... SELECT",
         ),

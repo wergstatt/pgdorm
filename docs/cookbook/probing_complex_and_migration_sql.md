@@ -461,7 +461,7 @@ FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
 ### Spotlight B: Short-circuit `AND` guarding in lease-reclaim (`acquire_running`)
 
-Before acquiring a `RUNNING` migration slot, `acquire_running` pipelines a lease-reclaim `UPDATE _pgdorm.migration_record SET status = FAILED WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6`. Because this standalone recipe creates no expired lease, `dml_match:non_zero_rows` and the short-circuited `lease_expires_at < $6` predicates stay `MISS` (the integration suite exercises expired leases to reach 100%):
+Before acquiring a `RUNNING` migration slot, `acquire_running` pipelines a lease-reclaim `UPDATE _pgdm.migration_record SET status = FAILED WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6`. Because this standalone recipe creates no expired lease, `dml_match:non_zero_rows` and the short-circuited `lease_expires_at < $6` predicates stay `MISS` (the integration suite exercises expired leases to reach 100%):
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="dml_match:zero_rows" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · dml_match:zero_rows"
@@ -509,7 +509,7 @@ FROM _pgdorm.migration_record;
 
 ### Spotlight C: Acknowledged unprobeable query (`volatile_function:currval`)
 
-In the same 1-RTT pipeline, `_event_insert` chains `currval()` to the preceding `INSERT INTO _pgdorm.migration_record`. Because `currval()` is volatile and session-dependent, `pgdorm` excludes it from the coverable denominator and requires an explicit `.allow_unprobeable(reason=...)` acknowledgement so `--pgdorm-sql-cov-fail-on-unprobeable` passes cleanly:
+In the same 1-RTT pipeline, `_event_insert` chains `currval()` to the preceding `INSERT INTO _pgdm.migration_record`. Because `currval()` is volatile and session-dependent, `pgdorm` excludes it from the coverable denominator and requires an explicit `.allow_unprobeable(reason=...)` acknowledgement so `--pgdorm-sql-cov-fail-on-unprobeable` passes cleanly:
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="volatile_function:currval" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · volatile_function:currval"
@@ -531,7 +531,7 @@ Across `pgdorm`'s entire internal runtime and migration test battery, CI enforce
 | Query | Status | Why it is explicitly acknowledged |
 | :--- | :--- | :--- |
 | `_ledger.py:acquire_running` (`_event_insert`) | `SKIP (ack)` · `volatile_function:currval` | Uses `currval()` chained to the preceding pipelined migration `INSERT` in 1 RTT. |
-| `_ledger_queries.py:ensure_pgdorm_schema` | `SKIP (ack)` · `pg_advisory_xact_lock` | Serializes `_pgdorm` bootstrap across concurrent workers. |
+| `_ledger_queries.py:ensure_pgdorm_schema` | `SKIP (ack)` · `pg_advisory_xact_lock` | Serializes `_pgdm` bootstrap across concurrent workers. |
 | `_doctor.py:_probe_pg18_and_catalog` | `SKIP (ack)` · `volatile_function:uuidv7` | Probes native PostgreSQL volatile `uuidv7()` generation. |
 
 ---

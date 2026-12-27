@@ -15,7 +15,7 @@
 >
 > **🦒 Gerald (smug):** Easy! I'll just edit `0002` in place after we deploy it to staging if I notice a typo!
 >
-> **🦛 Otis (worried):** Touch an applied migration's ops and `_pgdorm`'s MD5 `UUID` checksum check halts immediately with `ChecksumMismatchError`. Work orders are append-only!
+> **🦛 Otis (worried):** Touch an applied migration's ops and `_pgdm`'s MD5 `UUID` checksum check halts immediately with `ChecksumMismatchError`. Work orders are append-only!
 
 ## The mission
 
@@ -185,7 +185,7 @@ async def offline_replay_rename_and_backfill(
 
 ## 4. Checksum & history-divergence guards
 
-Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` of `(version, ops)` in `_pgdorm.migration_record` (so fixing a typo in `title` never breaks deploys, while tampering with `ops` halts immediately). `MigrationApp` and `upgrade_schema()` also enforce strictly increasing UTC version order with zero duplicate or retroactive insertions:
+Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` of `(version, ops)` in `_pgdm.migration_record` (so fixing a typo in `title` never breaks deploys, while tampering with `ops` halts immediately). `MigrationApp` and `upgrade_schema()` also enforce strictly increasing UTC version order with zero duplicate or retroactive insertions:
 
 <!-- dorm:code mig_versioned_migrations#checksum_and_divergence_guards -->
 ```python title="examples/mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="19 28 35"
@@ -325,7 +325,7 @@ Run `pgdorm migration upgrade` as a dedicated **pre-deploy release step** (Kuber
 pgdorm migration upgrade --dsn "$DATABASE_URL"
 ```
 
-Configure lock timeouts and retries via `pgdm.MigrationPolicy(lock_policy=pgdm.LockPolicy(lock_timeout="2s", lock_retries=3))` on `MigrationApp(..., policy=...)` or `upgrade_schema(..., policy=...)`. If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration_record` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `LockPolicy(lease_seconds=...)`) so two runners never double-apply the same revision.
+Configure lock timeouts and retries via `pgdm.MigrationPolicy(lock_policy=pgdm.LockPolicy(lock_timeout="2s", lock_retries=3))` on `MigrationApp(..., policy=...)` or `upgrade_schema(..., policy=...)`. If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdm.migration_record` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `LockPolicy(lease_seconds=...)`) so two runners never double-apply the same revision.
 
 ## What PostgreSQL actually received
 

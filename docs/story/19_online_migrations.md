@@ -21,7 +21,7 @@
 
 Schema changes under live traffic are where careless DDL causes outages. `pgdorm.migrate` (`pgm`) inspects the live PostgreSQL catalog, diffs it against your Python tables, flags destructive hazards, and expands changes into **lock-friendly online steps**:
 
-1. create the canonical `guest` table (plus its lookup tables) via a `pgdm.MigrationTarget` and record the initial revision in `_pgdorm`,
+1. create the canonical `guest` table (plus its lookup tables) via a `pgdm.MigrationTarget` and record the initial revision in `_pgdm`,
 2. prove idempotency (`replan.is_empty == True`) and zero catalog drift (`check_drift().in_sync == True`),
 3. evolve `desk.guest` with a self-contained online `pgdm.Migration` (the exact output of editing `Guest` in `models.py` and running `pgdorm migration render --title add_badge_and_tusk`, without ever duplicating a `V2` model class) using `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT … NOT VALID`, and `VALIDATE CONSTRAINT`, then verify Jumbo's live row via `pgdm.SnapshotTables`.
 
@@ -197,7 +197,7 @@ async def evolve_schema_online(pool: pgd.Pool) -> None:
 > [!TIP]
 > **🦛 Otis's basement: why `CONCURRENTLY` steps run outside transactions**
 >
-> PostgreSQL forbids `CREATE INDEX CONCURRENTLY` inside a `BEGIN … COMMIT` block. `pgdm.sync_schema()` understands which migration steps are transactional and which must execute autocommit, orchestrating each step in order while keeping the `_pgdorm` migration ledger accurate.
+> PostgreSQL forbids `CREATE INDEX CONCURRENTLY` inside a `BEGIN … COMMIT` block. `pgdm.sync_schema()` understands which migration steps are transactional and which must execute autocommit, orchestrating each step in order while keeping the `_pgdm` migration ledger accurate.
 
 ## What PostgreSQL actually received
 

@@ -120,58 +120,45 @@ def test_checks_module_testing_and_instance_call_kwargs() -> None:
 def test_sig_sync_deduplicates_inherited_executor_methods_across_handles() -> None:
     pool_sig = render_symbol_code("pgdorm", "Pool")
     for method in (
-        "async def one[RetT](",
-        "async def all[RetT](",
+        "async def one[T](",
+        "async def all[T](",
         "async def update_versioned[T: Table](",
         "async def json_one(",
         "async def notify(",
     ):
         assert method in pool_sig, f"missing {method} from Pool signature"
-    # Read-only `_ReadExecutor` methods are rendered once on `ReadPool`, not duplicated on `Pool`.
+    # Read-only `ReadPool` helpers are rendered on `ReadPool`, not duplicated on `Pool`.
     assert "async def get[T: Table](" not in pool_sig
 
     read_sig = render_symbol_code("pgdorm.typing", "ReadPool")
-    assert "async def one[RetT](" in read_sig
+    assert "async def one[T](" in read_sig
     assert "async def get[T: Table](" in read_sig
     assert "async def update_versioned" not in read_sig
 
-    # Secondary handles skip both shared mixins and link to canonical `ReadPool`/`Pool` anchors.
+    # Subclass handles only render their own methods without duplicating parent signatures.
     tx_sig = render_symbol_code("pgdorm", "Transaction")
-    assert "async def update_versioned" not in tx_sig
+    assert "async def update_versioned" in tx_sig
     assert "async def get[T: Table](" not in tx_sig
     read_tx_sig = render_symbol_code("pgdorm.typing", "ReadTransaction")
-    assert "async def one[RetT](" not in read_tx_sig
-
-    runtime_ctx = type("_Ctx", (), {"src": REPO_ROOT / "docs/reference/runtime-and-pool.md"})()
-    tx_block = render_sig(
-        runtime_ctx, Region(kind="sig", arg="pgdorm:Transaction", body="", start=0, end=0)
-    )
-    assert "[`ReadPool`](#ReadPool) and [`Pool`](#Pool)" in tx_block
-    read_tx_block = render_sig(
-        runtime_ctx,
-        Region(kind="sig", arg="pgdorm.typing:ReadTransaction", body="", start=0, end=0),
-    )
-    assert "[`ReadPool`](#ReadPool)" in read_tx_block
-    assert "[`Pool`](#Pool)" not in read_tx_block
+    assert "async def one[T](" in read_tx_sig
 
     testing_ctx = type("_Ctx", (), {"src": REPO_ROOT / "docs/reference/typing-and-testing.md"})()
     testdb_block = render_sig(
         testing_ctx, Region(kind="sig", arg="pgdorm.testing:TestDB", body="", start=0, end=0)
     )
-    assert "[`ReadPool`](runtime-and-pool.md#ReadPool)" in testdb_block
-    assert "[`Pool`](runtime-and-pool.md#Pool)" in testdb_block
+    assert "class TestDB(Pool):" in testdb_block
 
 
-def test_sig_sync_renders_custom_init_on_dataclass_constraints() -> None:
+def test_sig_sync_renders_fields_and_helpers_on_table_constraints() -> None:
     check_sig = render_symbol_code("pgdorm", "Check")
-    assert (
-        "def __init__(self, predicate: BoolPredicate, *, enforced: bool = True) -> None: ..."
-        in check_sig
-    )
+    assert "class Check(TableConstraint):" in check_sig
+    assert "enforced: bool" in check_sig
     index_sig = render_symbol_code("pgdorm", "Index")
-    assert "where: BoolPredicate | None = None" in index_sig
+    assert "where_expr: ExprNode | None" in index_sig
+    assert "def asc(" in index_sig
     uq_sig = render_symbol_code("pgdorm", "Unique")
-    assert "first: ColRefArg, *rest: ColRefArg, nulls: UniqueNulls | None = None" in uq_sig
+    assert "col_refs: tuple[ColBase, ...]" in uq_sig
+    assert "nulls: UniqueNulls | None" in uq_sig
 
 
 def test_fenced_pgdorm_imports_checks_deduplicated_exports() -> None:

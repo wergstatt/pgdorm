@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Renovations · Act I · Chapter 1** · 🕛 Year 2 · Spring · 08:30 · ⏱ 12 min read · 🥜🥜◌◌◌
 
-`baseline_schema()` · `plan_migration()` · `sync_schema()` · `check_drift()` · `PgClass / _pgdorm`
+`baseline_schema()` · `plan_migration()` · `sync_schema()` · `check_drift()` · `PgClass / _pgdm`
 
 ▶ Run it yourself: [`examples/mig_blueprints_and_sync.py`](../../examples/mig_blueprints_and_sync.py)
 <!-- /dorm:hero -->
@@ -23,7 +23,7 @@ Real projects keep **one** `models.py` — you never duplicate classes into `V1`
 
 1. walk through the everyday schema loop — **add a column**, **update a column**, and **delete a column** (seeing `UnsafeMigrationError` block drops until `--allow-destructive` / `pgdm.MigrationPolicy(allow_destructive=True)`),
 2. adopt an existing `create_all()` schema cleanly via `pgdorm baseline` (`pgdm.baseline_schema()`),
-3. query PostgreSQL's live `pg_catalog` via typed read-only ORM models (`pgdm.PgClass`, `pgdm.PgNamespace`) and inspect the self-hosted `_pgdorm` ledger (`pgdorm migration history` / `pgdm.migration_history()`),
+3. query PostgreSQL's live `pg_catalog` via typed read-only ORM models (`pgdm.PgClass`, `pgdm.PgNamespace`) and inspect the self-hosted `_pgdm` ledger (`pgdorm migration history` / `pgdm.migration_history()`),
 4. catch an out-of-band table change with `pgdorm drift` (`pgdm.check_drift()` / `pgdm.DriftError`), then isolate it with `--ignore-table` or reconcile it explicitly with `--allow-drift`.
 
 > [!WARNING]
@@ -226,16 +226,16 @@ async def delete_column(pool: pgd.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-## 3. Adopting an existing schema, `pg_catalog`, and the `_pgdorm` ledger
+## 3. Adopting an existing schema, `pg_catalog`, and the `_pgdm` ledger
 
-Apps often start with `pool.create_all()` during prototyping and later graduate to tracked migrations. `pgdorm baseline` (`pgdm.baseline_schema()`) adopts those existing tables into `_pgdorm.migration_record` **without** re-executing `CREATE TABLE`, stamping an automatic UTC version (`YYYYMMDD_<6-char base-26 ms>`) and recording the canonical live catalog snapshot:
+Apps often start with `pool.create_all()` during prototyping and later graduate to tracked migrations. `pgdorm baseline` (`pgdm.baseline_schema()`) adopts those existing tables into `_pgdm.migration_record` **without** re-executing `CREATE TABLE`, stamping an automatic UTC version (`YYYYMMDD_<6-char base-26 ms>`) and recording the canonical live catalog snapshot:
 
 ```bash
 pgdorm baseline --title "adopt_existing"
 pgdorm migration history
 ```
 
-Programmatic / test API (baseline adoption + typed `pg_catalog` & `_pgdorm` inspection):
+Programmatic / test API (baseline adoption + typed `pg_catalog` & `_pgdm` inspection):
 
 <!-- dorm:code mig_blueprints_and_sync#adopt_existing_schema -->
 ```python title="examples/mig_blueprints_and_sync.py · adopt_existing_schema" hl_lines="26"
@@ -299,13 +299,13 @@ async def inspect_catalog_and_ledger(pool: pgd.Pool) -> None:
 
 **What just happened**
 
-- `pgdm.baseline_schema()` bootstrapped the self-hosted `_pgdorm` ledger (`migration_record`, `migration_step_record`, `migration_event_record`, `ledger_layout`, and `legacy_migration_record`, plus five `TypeTable` lookups) and recorded an automatic UTC-indexed revision with `mode=BASELINE`.
+- `pgdm.baseline_schema()` bootstrapped the self-hosted `_pgdm` ledger (`migration_record`, `migration_step_record`, `migration_event_record`, `ledger_layout`, and `legacy_migration_record`, plus five `TypeTable` lookups) and recorded an automatic UTC-indexed revision with `mode=BASELINE`.
 - `pgdm.canonicalize_snapshot_with_pg()` normalized default/check expressions through PostgreSQL's own parser so `pgdm.diff_snapshots(live, canon)` compares canonical PostgreSQL definitions rather than raw text.
 - `pool.read_only()` queried `pg_catalog.pg_class` joined to `pg_catalog.pg_namespace` using typed `pgdorm` models, hydrated straight into slotted `PgClass` instances.
 
 ## 4. Three-way drift detection (`pgdorm drift`, `--ignore-table`, `--allow-drift`)
 
-`pgdorm drift` (`pgdm.check_drift()`) compares three sources of truth: the last recorded `_pgdorm.migration_record` snapshot, live `pg_catalog`, and your Python tables. If someone creates or alters a table out-of-band behind the ledger's back, `pgdorm drift` exits with code `2` and `pgdorm sync` halts with `pgdm.DriftError` until you either ignore that table or reconcile explicitly:
+`pgdorm drift` (`pgdm.check_drift()`) compares three sources of truth: the last recorded `_pgdm.migration_record` snapshot, live `pg_catalog`, and your Python tables. If someone creates or alters a table out-of-band behind the ledger's back, `pgdorm drift` exits with code `2` and `pgdorm sync` halts with `pgdm.DriftError` until you either ignore that table or reconcile explicitly:
 
 ```bash
 pgdorm drift                                                           # exit 2: scratch_temp_log
@@ -609,7 +609,7 @@ COMMIT;
 >
 > - [x] Added a column (`quiet_hours`) and table (`MaintenanceNote`), updated column type/default (`code`, `city_tax`), and dropped a column with the `--allow-destructive` guardrail
 > - [x] Adopted an existing `create_all()` schema cleanly with `pgdorm baseline` (`pgdm.baseline_schema()`)
-> - [x] Queried `pg_catalog` via typed read-only `PgClass` / `PgNamespace` models and audited `_pgdorm` via `pgdorm migration history`
+> - [x] Queried `pg_catalog` via typed read-only `PgClass` / `PgNamespace` models and audited `_pgdm` via `pgdorm migration history`
 > - [x] Caught out-of-band DDL with `pgdorm drift` (`DriftError`) and resolved via `--ignore-table` and `--allow-drift`
 
 > [!TIP]

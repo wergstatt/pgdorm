@@ -1,7 +1,7 @@
 # Chapter 20 — Testing Your App
 
 <!-- dorm:hero -->
-**SQL Branch Coverage & Testing** · 🕛 Launch Day · 18:00 · ⏱ 15 min read · 🥜🥜◌◌◌
+**SQL Branch Coverage & Testing** · 🕛 Launch Day · 18:00 · ⏱ 16 min read · 🥜🥜◌◌◌
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
@@ -24,7 +24,7 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 1. **Static SQL shape & tags:** assert `= ANY($1)` and trailing `/* op:... */` comments via `pool.compile(...)` with zero DB cost,
 2. **Hard RTT budgets:** assert `tr.rtts == 1` across a 3-query pipeline with `pool.trace()`,
 3. **Planner index proofs:** assert `plan.assert_no_seq_scan()` and `plan.assert_uses_index("idx_guest_directory")` via `pool.explain(..., pgd.ExplainOptions(disable_seqscan=True))`,
-4. **Always-fresh ERDs:** generate deterministic pure-Rust SVG diagrams straight from your Python tables with `pgd.to_svg_erd(...)`,
+4. **Always-fresh ERDs:** generate deterministic pure-Python SVG diagrams straight from your Python tables with `pgd.to_svg_erd(...)`,
 5. **Structural SQL AST branch coverage:** prove every SQL `WHERE`, `CASE`, `JOIN`, `ON CONFLICT`, and `MERGE` branch actually executed in PostgreSQL via `pytest --pgdorm-sql-cov` and `sql_coverage()` (see the [SQL Branch Coverage Guide](../guide/sql-branch-coverage.md)).
 
 > [!WARNING]
@@ -36,7 +36,10 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 
 ![One shared PostgreSQL container isolating parallel pytest workers into fresh t_hex schemas](../assets/art/diagrams/test-isolation.svg)
 
-Instead of mocking PostgreSQL or rolling back giant outer transactions (which breaks `COMMIT` visibility, `LISTEN/NOTIFY`, and multi-connection pools), every test runs in its own isolated `t_<hex>` schema inside a single shared PostgreSQL container.
+Instead of mocking PostgreSQL or rolling back giant outer transactions (which breaks `COMMIT` visibility, `LISTEN/NOTIFY`, and multi-connection pools), every test runs in its own isolated database or `t_<hex>` schema inside a shared local PostgreSQL instance.
+
+> [!TIP]
+> **Sub-100 ms local test startup (`NativePgCluster` → `warm-docker` → `ephemeral-testcontainers`):** When no explicit `--dsn` / `PGDORM_TEST_DSN` is passed, `pgdorm.testing` auto-discovers local PostgreSQL binaries (such as Homebrew `/opt/homebrew/opt/postgresql@19/bin` on macOS) via `NativePgCluster`, APFS-clones a cached pre-bootstrapped cluster (`cp -c` in ~15 ms) onto an ephemeral port in ~40–80 ms with `FileLock` sharing across `pytest-xdist` workers, and falls back transparently to a reusable `warm-docker` container or `ephemeral-testcontainers` (overridable via `PGDORM_TEST_BACKEND=auto|native|docker`). Per-test database cloning uses `STRATEGY = FILE_COPY` over a reused session `admin_pool`, and `make_db_fixtures(...)` supports opt-in `"template"`, `"reset"`, and `"rollback"` isolation modes for pure CRUD suites.
 
 With `uv add --dev 'pgdorm[testing]'`, the fastest setup is the **3-line `make_db_fixtures(SCHEMA)` shortcut** in `tests/conftest.py` (`from pgdorm.testing import make_db_fixtures` + `globals().update(make_db_fixtures(SCHEMA))`), which wires xdist-safe `pg_dsn`, session-scoped `pg_template`, and isolated per-test `db` fixtures straight from your `SCHEMA = pgd.Registry(...)` manifest:
 
@@ -142,10 +145,10 @@ async def verify_app_invariants(pool: pgd.Pool, dorm_id: int) -> None:
 
 **What just happened**
 
-- `pool.compile(lookup_q)` compiles the query locally in Rust — proving constant-shape `= ANY($1)` (one prepared statement regardless of list length) and the exact trailing `/* op:desk.lookup_herd */` tag.
+- `pool.compile(lookup_q)` compiles the query locally — proving constant-shape `= ANY($1)` (one prepared statement regardless of list length) and the exact trailing `/* op:desk.lookup_herd */` tag.
 - `async with pool.trace() as tr:` measures the live wire traffic and proves all 3 pipelined statements finished in **1 RTT** (`assert tr.rtts == 1`). If a future refactor accidentally breaks the pipeline into 3 sequential `await`s, CI fails loudly on that exact line.
 - `pool.explain(dir_q, pgd.ExplainOptions(disable_seqscan=True, analyze=True, buffers=True))` proves PostgreSQL satisfies the directory query via the composite index with zero sequential scans, zero temporary disk spill (`plan.assert_no_temp_spill()`), and typed runtime timing/buffer metrics (`plan.execution_time_ms`, `plan.shared_hit_blocks`) — while `plan.format_structure()` stays strictly cost- and timing-free for deterministic snapshots.
-- `pgd.to_svg_erd(*ACT1_TABLES)` generates a deterministic SVG entity-relationship diagram directly from your models in Rust — zero Graphviz installation needed, and zero stale hand-drawn diagrams.
+- `pgd.to_svg_erd(*ACT1_TABLES)` generates a deterministic SVG entity-relationship diagram directly from your models in pure Python — zero Graphviz installation needed, and zero stale hand-drawn diagrams.
 
 > [!TIP]
 > **🦛 Otis's basement: curated plan snapshots + explicit assertions**
@@ -275,7 +278,7 @@ async def verify_testing_toolkit(pool: pgd.Pool) -> None:
 
 **What just happened**
 
-- `compile_query()` and `assert_compiles()` compile queries locally in Rust and verify exact SQL, parameter OID types, and prepared-statement cacheability with zero database connection.
+- `compile_query()` and `assert_compiles()` compile queries locally and verify exact SQL, parameter OID types, and prepared-statement cacheability with zero database connection.
 - `normalize_sql_for_docs()` strips ephemeral `t_<hex>` schema prefixes so snapshots and docs stay deterministic across parallel workers, while `make_syrupy_extension()` teaches Syrupy to format typed `Table` rows, `Trace` waves, and `ExplainPlan` trees cleanly.
 - `postgres_container(image=PG19_IMAGE)` (or `PG18_IMAGE`) constructs a consistent PostgreSQL test container without duplicating image strings or driver flags across test suites.
 - `TemplateDatabase(dsn, tables=..., setup=...)` runs your schema setup once on a dedicated template database and clones fresh isolated `TestDB` databases per test via `async with tpl.clone() as db:` (with automatic schema fallback on `42501` insufficient privilege and teardown connection-leak checks).
@@ -416,7 +419,7 @@ FROM desk.guest;
 > - [x] Verified `= ANY($1)` and `/* op:... */` tags statically with `pool.compile()`
 > - [x] Enforced a 1-RTT pipeline budget with `pool.trace()`
 > - [x] Proved index usage and ruled out sequential scans with `pool.explain()`
-> - [x] Generated a deterministic SVG schema diagram in pure Rust with `pgd.to_svg_erd()`
+> - [x] Generated a deterministic SVG schema diagram in pure Python with `pgd.to_svg_erd()`
 > - [x] Measured structural SQL AST branch coverage directly in PostgreSQL with `pytest --pgdorm-sql-cov` and `sql_coverage()` ([SQL Branch Coverage Guide](../guide/sql-branch-coverage.md))
 
 > [!TIP]

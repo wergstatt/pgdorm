@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (neutral):** When a feature calls for `websearch_to_tsquery`, `LATERAL`, `UPDATE ... FROM`, or a writable CTE, I'd rather keep everything typed instead of falling back to SQL strings.
 >
-> **🦛 Otis (smug):** Not here. Every one of those is a first-class, statically typed AST node in `pgdorm`, compiled in Rust to canonical 1-RTT PostgreSQL.
+> **🦛 Otis (smug):** Not here. Every one of those is a first-class, statically typed AST node in `pgdorm`, compiled deterministically to canonical 1-RTT PostgreSQL.
 
 ## 1. Full-Text Search (`to_tsvector`, `websearch_to_tsquery`, `ts_rank_cd`)
 

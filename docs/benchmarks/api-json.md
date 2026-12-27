@@ -2,7 +2,7 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 18 · The Booking Desk API](../story/18_web_api_and_telemetry.md)
 
-Query **2,000 rows** and return a verified UTF-8 JSON byte payload ready for an HTTP response. We measure **both** `pgdorm`'s zero-hydration `pool.json()` (Rust encodes PostgreSQL binary wire tuples straight into UTF-8 JSON bytes) **and** `pgdorm` hydrating `__slots__` models + Pydantic `TypeAdapter.dump_json()` so you can compare apples-to-apples hydration alongside the zero-hydration path.
+Query **2,000 rows** and return a verified UTF-8 JSON byte payload ready for an HTTP response. We measure **both** `pgdorm`'s zero-hydration `pool.json()` (defaulting to `JsonMode.SERVER` decorrelated CTE JSON aggregation inside PostgreSQL, with `JsonMode.CLIENT` available as explicit opt-in) **and** `pgdorm` hydrating `__slots__` models + Pydantic `TypeAdapter.dump_json()` so you can compare apples-to-apples hydration alongside the zero-hydration path.
 
 ## Chart & metrics
 
@@ -23,9 +23,9 @@ Query **2,000 rows** and return a verified UTF-8 JSON byte payload ready for an 
 > [!IMPORTANT]
 > **Under the hood: Skipping Python object allocation for read-only HTTP responses**
 >
-> Read-only REST endpoints spend most of their CPU hydrating ORM objects only to serialize them to JSON and immediately throw every Python object away. `pool.json()` keeps the exact same typed `pgd.select(...)` query AST and binary wire decode, but writes UTF-8 JSON directly inside Rust (`<!-- dorm:benchval api_json.pgdorm.peak_py -->258.7 KiB<!-- /dorm:benchval -->` peak Python heap).
+> Read-only REST endpoints spend most of their CPU hydrating ORM objects only to serialize them to JSON and immediately throw every Python object away. `pool.json()` keeps the exact same typed `pgd.select(...)` query AST and aggregates UTF-8 JSON directly inside PostgreSQL (`JsonMode.SERVER` default, `<!-- dorm:benchval api_json.pgdorm.peak_py -->258.7 KiB<!-- /dorm:benchval -->` peak Python heap).
 >
-> **Install footprint:** both `pool.json()` and `pool.json(mode="server")` are built into the `2.48 MiB` base `pgdorm` wheel with zero third-party dependencies. The `pool.all() + Pydantic` comparison path requires the optional `pgdorm[pydantic]` extra (`+2.56 MiB` wheel / `+6.83 MiB` unpacked across `pydantic` and `pydantic-core` — zero extra cost if your application already depends on Pydantic or FastAPI). See [Package & Wheel Footprint](package-footprint.md).
+> **Install footprint:** both `pool.json()` (`JsonMode.SERVER` default) and `pool.json(mode=pgd.enums.JsonMode.CLIENT)` are built into the universal pure-Python `py3-none-any` `pgdorm` wheel with zero third-party dependencies. The `pool.all() + Pydantic` comparison path requires the optional `pgdorm[pydantic]` extra (`+2.56 MiB` wheel / `+6.83 MiB` unpacked across `pydantic` and `pydantic-core` — zero extra cost if your application already depends on Pydantic or FastAPI). See [Package & Wheel Footprint](package-footprint.md).
 
 ## Contender implementations
 

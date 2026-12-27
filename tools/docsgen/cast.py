@@ -75,7 +75,7 @@ CAST: tuple[Character, ...] = (
             "Otis the Hippo, who runs the humming basement boiler, "
             "wire pipes, and isolated test tanks"
         ),
-        represents="pgdorm's Rust binary wire core, pipelining, and isolated test databases",
+        represents="pgdorm's pure-Python binary wire core, pipelining, and isolated test databases",
         voice=(
             "Calm, precise, speaks in round trips and protocol frames. "
             "Brings disposable PostgreSQL test tanks like others bring snacks."

@@ -6,12 +6,12 @@
     <div class="md-grid dorm-home__hero">
       <div class="dorm-home__copy">
         <p class="dorm-home__kicker">
-          SQL AST Coverage <span aria-hidden="true">◆</span> 1-RTT Rust Wire <span aria-hidden="true">◆</span> Zero Raw SQL <span aria-hidden="true">◆</span> PostgreSQL&nbsp;18+
+          SQL AST Coverage <span aria-hidden="true">◆</span> 1-RTT Binary Wire <span aria-hidden="true">◆</span> Zero Raw SQL <span aria-hidden="true">◆</span> PostgreSQL&nbsp;18+
         </p>
         <h1>pgdorm — Close the <em>SQL coverage gap</em> in Python</h1>
         <p class="dorm-home__lead">
           100% Python coverage stops at the database driver. <code>pgdorm</code> pairs typed
-          <code>__slots__</code> models and a 1-RTT Rust binary wire engine with live
+          <code>__slots__</code> models and a pure-Python 1-RTT binary wire engine with live
           <strong>Structural SQL AST Branch Coverage</strong>, compile-time join guardrails,
           and lock-safe online migrations.
         </p>
@@ -59,9 +59,9 @@
         <a class="dorm-edge__card dorm-edge__card--wire" href="{{ 'story/10_pipelining_prepared_stream/' | url }}">
           <div class="dorm-edge__head">
             <span class="dorm-edge__num" aria-hidden="true">02</span>
-            <span class="dorm-edge__kicker">Compiled Wire Engine</span>
+            <span class="dorm-edge__kicker">Pure-Python Wire Engine</span>
           </div>
-          <strong>1-RTT Rust Binary Wire</strong>
+          <strong>1-RTT Binary Wire</strong>
           <span class="dorm-edge__desc">Fuse multi-statement transactions into single-<code>Sync</code> pipelines with constant <code>= ANY($1)</code> / <code>UNNEST</code> shapes and CI RTT budgets.</span>
           <span class="dorm-edge__chips"><code>tx.pipeline(commit=True)</code><code>tr.rtts == 1</code></span>
         </a>

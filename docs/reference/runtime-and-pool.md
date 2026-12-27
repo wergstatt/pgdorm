@@ -1,6 +1,6 @@
 # Runtime & Pool
 
-The `pgdorm` runtime executes compiled queries over a Tokio PostgreSQL v3 binary wire pool with 1-RTT pipelining, prepared statement caching, direct wire JSON transcoding, and structured diagnostics.
+The `pgdorm` runtime executes compiled queries over a pure-Python `asyncio` PostgreSQL v3 binary wire pool with 1-RTT pipelining, prepared statement caching, server-side decorrelated CTE JSON aggregation (`JsonMode.SERVER` default), and structured diagnostics.
 
 See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md), [Pipelining, Prepared & Streaming](../story/10_pipelining_prepared_stream.md), and [Web API & Telemetry](../story/18_web_api_and_telemetry.md).
 
@@ -302,7 +302,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +46 more
 <!-- /dorm:sig -->
 
-Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
+Async PostgreSQL connection pool built on Python `asyncio` and `ssl`. Supports `async with await Pool.connect(...) as pool:`.
 
 - **`pool_mode=pgd.enums.PoolMode.TRANSACTION`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `temp=pgd.enums.OnCommit.DELETE_ROWS`).
 - **`one` / `one_or_none`**: Raise `NoResultError` (for `one`) or `MultipleResultsError` (for both).

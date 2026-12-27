@@ -1,6 +1,6 @@
 # Structural SQL AST Branch Coverage
 
-100% Python branch coverage still leaves every `WHERE`, `CASE WHEN`, `LEFT JOIN`, and `ON CONFLICT` branch inside PostgreSQL unmeasured. Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, `pytest --pgdorm-sql-cov` enumerates every SQL branch statically and proves which ones PostgreSQL actually executed — down to the exact Python file and line.
+100% Python branch coverage still leaves every `WHERE`, `CASE WHEN`, `LEFT JOIN`, and `ON CONFLICT` branch inside PostgreSQL unmeasured. Because `pgdorm` compiles every query from a closed typed AST with zero raw SQL, `pytest --pgdorm-sql-cov` enumerates every SQL branch statically and proves which ones PostgreSQL actually executed — down to the exact Python file and line.
 
 *Prefer a narrative walkthrough? See [Chapter 20 — Testing Your App](../story/20_testing_your_app.md) in **The Elephant Dormitory**.*
 

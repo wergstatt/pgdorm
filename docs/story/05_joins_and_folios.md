@@ -225,7 +225,7 @@ async def demonstrate_joins_and_include(pool: pgd.Pool) -> None:
 > [!TIP]
 > **🦛 Otis's basement: how `Select.include()` fits N relations into 1 round trip**
 >
-> `Select.include(...)` materializes the parent query once (`WITH _pgd_inc_base AS MATERIALIZED (...)`) and `LEFT JOIN`s each child relation as a decorrelated grouped subquery (`WHERE fk = ANY (ARRAY (SELECT _k0 FROM _pgd_inc_base)) GROUP BY fk`) using native PostgreSQL binary columnar `array_agg(...)` (falling back transparently to positional `jsonb_agg(...)` for array/custom columns and `CROSS JOIN LATERAL` for bounded `limit=` or custom `on=` includes). PostgreSQL probes each child index **once** for the entire parent set instead of once per parent row, sibling includes never multiply rows, Rust hydrates every child list directly from binary wire arrays into typed slots or Pydantic models in **1 RTT**, and `pg_stat_statements` stays O(1).
+> `Select.include(...)` materializes the parent query once (`WITH _pgd_inc_base AS MATERIALIZED (...)`) and `LEFT JOIN`s each child relation as a decorrelated grouped subquery (`WHERE fk = ANY (ARRAY (SELECT _k0 FROM _pgd_inc_base)) GROUP BY fk`) using native PostgreSQL binary columnar `array_agg(...)` (falling back transparently to positional `jsonb_agg(...)` for array/custom columns and `CROSS JOIN LATERAL` for bounded `limit=` or custom `on=` includes). PostgreSQL probes each child index **once** for the entire parent set instead of once per parent row, sibling includes never multiply rows, `pgdorm` hydrates every child list directly from binary wire arrays into typed `__slots__` objects or Pydantic models in **1 RTT**, and `pg_stat_statements` stays O(1).
 
 ## What PostgreSQL actually received
 

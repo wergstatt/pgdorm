@@ -2,7 +2,7 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 9 · The Endless Guest List](../story/09_keyset_pagination_plans.md)
 
-Fetch **200 bookings + 2,000 nested charges** and return a verified UTF-8 JSON API response (`[{"reference_code": …, "charges": […]}, …]`). `pgdorm` executes declarative `Select.include().into()` (decorrelated materialized CTE + native binary columnar `array_agg`) and streams UTF-8 JSON bytes straight from Rust via `pool.json()` in **<!-- dorm:benchval nested_json_api.pgdorm.rtts -->1<!-- /dorm:benchval --> RTT** with zero Python model hydration — retiring **<!-- dorm:benchval nested_json_api.ratio_range -->1×–8×<!-- /dorm:benchval --> fewer total CPU instructions** (client + PostgreSQL combined) than every peer, including native compiled Rust `SeaORM`.
+Fetch **200 bookings + 2,000 nested charges** and return a verified UTF-8 JSON API response (`[{"reference_code": …, "charges": […]}, …]`). `pgdorm` compiles declarative `Select.include().into()` directly into a decorrelated CTE JSON aggregation (`JsonMode.SERVER` default) via `pool.json()` in **<!-- dorm:benchval nested_json_api.pgdorm.rtts -->1<!-- /dorm:benchval --> RTT** with zero Python model hydration (`JsonMode.CLIENT` available as explicit opt-in) — retiring **<!-- dorm:benchval nested_json_api.ratio_range -->1×–8×<!-- /dorm:benchval --> fewer total CPU instructions** (client + PostgreSQL combined) than peer Python ORMs.
 
 ## Chart & metrics
 
@@ -21,9 +21,9 @@ Fetch **200 bookings + 2,000 nested charges** and return a verified UTF-8 JSON A
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
-> **Best practice: Binary columnar `Select.include().into()` + `pool.json()` over `LATERAL jsonb_agg`**
+> **Best practice: Decorrelated CTE `Select.include().into()` + `pool.json()` (`JsonMode.SERVER` default)**
 >
-> Hand-rolled `LATERAL jsonb_agg(json_object(...))` offloads JSON construction to PostgreSQL, which burns ~78M server instructions constructing, key-sorting, and re-serializing JSONB inside the database. Passing declarative `Select.include(...).into(Dto)` directly to `pool.json()` (default `JsonMode.CLIENT`) keeps the exact same **1 RTT** and tiny Python heap (`<!-- dorm:benchval nested_json_api.pgdorm.peak_py -->245.9 KiB<!-- /dorm:benchval -->`), while transferring compact binary `array_agg` columns and streaming UTF-8 JSON directly in Rust — cutting PostgreSQL CPU nearly **3.8×** (`~20.4M` PG instructions) and making `pgdorm` fastest on both total CPU and wall time across all 7 ORMs.
+> Passing declarative `Select.include(...).into(Dto)` directly to `pool.json()` defaults to **`JsonMode.SERVER`**, compiling a decorrelated materialized CTE (`WITH _p AS MATERIALIZED (...), _c0 AS (SELECT fk, json_agg(json_build_object(...) ORDER BY ...) ...) SELECT coalesce(json_agg(json_build_object(...)), '[]'::json) FROM _p LEFT JOIN _c0 ...`) that keeps **1 RTT** and minimal Python heap (`<!-- dorm:benchval nested_json_api.pgdorm.peak_py -->245.9 KiB<!-- /dorm:benchval -->`) without N+1 queries or Cartesian blowup. Pass `mode=pgd.enums.JsonMode.CLIENT` explicitly whenever you want client-side serialization from binary wire arrays.
 
 ## Contender implementations
 

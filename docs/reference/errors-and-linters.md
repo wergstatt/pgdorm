@@ -1,6 +1,6 @@
 # Errors & Linters
 
-`pgdorm` separates client-side build/lint errors from server-side PostgreSQL protocol errors, mapping PostgreSQL SQLSTATE codes directly onto typed Python exception classes in the Rust wire layer.
+`pgdorm` separates client-side build/lint errors from server-side PostgreSQL protocol errors, mapping PostgreSQL SQLSTATE codes directly onto typed Python exception classes in the binary wire layer.
 
 See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md) for retry loops with `RetryablePgError` and `OptimisticLockError`, and [Joins & Folios](../story/05_joins_and_folios.md) for `JoinLintError`.
 

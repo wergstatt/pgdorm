@@ -1,6 +1,6 @@
 # pgDormitory (`pgdorm`)
 
-*The Python ORM that loves PostgreSQL unconditionally — weaving typed schemas, 1-RTT binary pipelining, SQL verification, lock-safe migrations, and codebase awareness into one compiled system.*
+*The Python ORM that loves PostgreSQL unconditionally — weaving typed schemas, 1-RTT binary pipelining, SQL verification, lock-safe migrations, and codebase awareness into one unified pure-Python system.*
 
 **[Documentation](https://pgdorm.wergstatt.eu/)** · **[Quickstart & Sandbox](https://pgdorm.wergstatt.eu/guide/first-shift/)** · **[Why pgdorm](https://pgdorm.wergstatt.eu/guide/why-pgdorm/)** · **[Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/)** · **[Migrations](https://pgdorm.wergstatt.eu/migrations/)** · **[Cookbook](https://pgdorm.wergstatt.eu/cookbook/)** · **[When NOT to Use](https://pgdorm.wergstatt.eu/guide/when-not-to-use/)**
 
@@ -10,14 +10,10 @@
 
 ## What Has Been Missing
 
-Engineers who push back on ORMs in Python are usually reacting to a real architectural fracture. Traditional stacks split PostgreSQL work across half a dozen disconnected islands that never truly understand one another:
+Engineers who push back on ORMs in Python are usually reacting to two real architectural failures:
 
-- **Lowest-common-denominator models:** Multi-database ORMs reduce PostgreSQL to a generic SQL dialect. Once a team commits to PostgreSQL, its strongest relational capabilities — temporal `WITHOUT OVERLAPS` keys, `MERGE … RETURNING OLD/NEW`, `NULLS NOT DISTINCT`, `UNNEST WITH ORDINALITY`, declarative partitioning, row-level security, `LISTEN`/`NOTIFY`, and native binary `COPY` — become second-class plugins or hand-rolled strings.
-- **Chatty sessions and hidden network behavior:** Stateful sessions, identity maps, and lazy attribute loads conceal when and how queries cross the wire. Applications quietly accumulate N+1 round trips, hold unnecessary object graphs in memory, and pollute prepared-statement caches with variable-length `IN ($1, $2, …)` shapes.
-- **Stringly-typed raw SQL escapes:** The moment a query moves beyond basic CRUD, teams drop down to raw SQL strings. Static type checkers lose visibility, query linters stop working, and schema refactors turn into production surprises.
-- **A verification blind spot at the driver boundary:** Even 100% Python test coverage stops before SQL executes. Every `WHERE`, `CASE`, `COALESCE`, outer `JOIN`, `ON CONFLICT`, and `MERGE` branch runs inside PostgreSQL completely unobserved — while mock-heavy or substitute-database test suites hide real planner choices, locks, and constraints.
-- **Migrations detached from production operations:** Schema evolution lives in a separate tool that generates lock-blind DDL, relies on unverified raw-SQL scripts, and only discovers schema drift or blocking `ACCESS EXCLUSIVE` locks during a live deploy.
-- **Opaque context for humans and coding agents:** Models, queries, migrations, wire behavior, and documentation drift into separate worlds, forcing developers — and AI coding agents — to guess how tables, foreign keys, indexes, and policies actually fit together.
+1. **The bottleneck was never Python generating SQL — we can do better than "just rewrite in Rust".** Traditional stacks split PostgreSQL work across disconnected islands and then reach for native extensions to mask protocol waste. Having built `pgdorm` both ways — first with a compiled Rust core, then in 100% pure Python with zero hard runtime dependencies — the result proves where the real cost lived all along: chatty multi-round-trip wire protocols (implicit `BEGIN`/`ROLLBACK`, sequential awaits, hidden lazy loads), prepared-statement cache churn (variable-length `VALUES`/`IN`), stateful session and Identity-Map overhead, redundant Python object hydration on read-only JSON endpoints, and lowest-common-denominator SQL dialects that leave PostgreSQL's strongest relational features (`WITHOUT OVERLAPS`, `MERGE … RETURNING OLD/NEW`, `NULLS NOT DISTINCT`, `UNNEST WITH ORDINALITY`, declarative partitioning, row-level security, `LISTEN`/`NOTIFY`, native binary `COPY`) behind.
+2. **100% Python test coverage is an illusion once an application talks to a database.** Even 100% Python branch coverage stops at the driver boundary. Every `WHERE`, `CASE`, `COALESCE`, outer `JOIN`, `ON CONFLICT`, and `MERGE` branch runs inside PostgreSQL completely unobserved — while stringly-typed raw SQL escapes blind static type checkers and query linters, mock-heavy or substitute-database tests hide real planner choices and locks, lock-blind migrations discover blocking `ACCESS EXCLUSIVE` locks only during a live deploy, and fragmented tooling forces both humans and coding agents to guess how tables, foreign keys, indexes, and policies fit together.
 
 ---
 
@@ -33,15 +29,15 @@ Engineers who push back on ORMs in Python are usually reacting to a real archite
 
 ## Why `pgdorm` Weaves All Five Pieces Together
 
-Because schema definitions, query compilation, binary wire execution, testing oracles, and migration planning share one compiled Rust core and one typed relational model, each layer reinforces the others:
+Because schema definitions, query compilation, binary wire execution, testing oracles, and migration planning share one pure-Python engine and one typed relational model, each layer reinforces the others:
 
 ### 1. Typed PostgreSQL-Native Schema (`pgd.Table`, `pgd.TypeTable`, `pgd.Registry`)
 
 Tables, constraints, indexes, and security rules are checked at import time before a single byte hits the network. Permanent tables enforce explicit schemas, `<table_name>_id` identity primary keys paired with `pgd.public_id()` UUIDv7 external identifiers, explicit `on_delete` and null-uniqueness semantics, `IntEnum` lookup tables (`pgd.TypeTable`) instead of fragile string discriminators, and typed `pgd.jsonb()` payloads rather than untyped blobs. Joins are index-enforced (`JoinLintError`), RBAC and Row-Level Security are declared alongside the schema (`pgd.Role`, `pgd.Grant`, `pgd.Policy`, `pgd.policy_of`), queries hydrate straight into Pydantic or `@dataclass` DTOs (`pgd.Create`, `pgd.Patch`, `Select.into()`), and `Registry.describe()` exposes structured metadata for introspection and tooling.
 
-### 2. Deterministic Rust AST Compiler & 1-RTT Binary Wire Pipelining
+### 2. Pure-Python AST Compiler & 1-RTT Binary Wire Pipelining
 
-SQL compilation, PostgreSQL v3 binary protocol framing, 1-RTT transaction pipelining (`tx.pipeline(commit=True)`), and wire-to-JSON transcoding (`pool.json()`) run in compiled Rust inside a single zero-dependency core wheel with free-threaded Python support. Because network round trips dominate real service latency, fusing multi-statement transactions into one wire flush with constant O(1) query shapes (`= ANY($1)`, `UNNEST`, `MERGE`), native binary `COPY` streaming, typed `LISTEN`/`NOTIFY` (`pgd.Channel`), and PgBouncer transaction-pooling support (`pgd.DualPool`) lets Python services stay fast and predictable. Models are lightweight `__slots__` objects — no hidden session, no identity map, and no surprise lazy loads.
+By committing 100% to modern PostgreSQL and closing all raw-SQL escape hatches, a single zero-dependency universal pure-Python `py3-none-any` wheel (Python 3.14+, free-threaded 3.15t) speaking PostgreSQL's v3 binary wire protocol directly over `asyncio` and `ssl` outpaces Python ORMs backed by C/Cython/Rust extensions and beats native compiled Rust ORMs once packets cross a real network — while giving humans, type checkers, debuggers, and coding agents one transparent Python codebase end to end. Fusing multi-statement transactions into single-flush 1-RTT pipelines (`tx.pipeline(commit=True)`), emitting constant O(1) query shapes (`= ANY($1)`, `UNNEST`, `MERGE`), assembling flat and nested JSON responses directly in PostgreSQL via decorrelated CTEs (`pool.json()`, defaulting to `JsonMode.SERVER` with `JsonMode.CLIENT` opt-in), streaming native binary `COPY`, typing `LISTEN`/`NOTIFY` (`pgd.Channel`), and supporting PgBouncer transaction pooling (`pgd.DualPool`) keep Python services fast and predictable. Models are lightweight `__slots__` objects — no hidden session, no identity map, and no surprise lazy loads.
 
 ### 3. Verification Built Into the Database Layer (`pgdorm.testing`)
 
@@ -53,11 +49,11 @@ The testing toolkit ships inside the same wheel with zero mocks and zero product
 
 ### 4. Self-Hosted Forward-Only Online Migrations (`pgdorm.migrate`)
 
-Schema evolution lives inside the same typed system rather than an external bolt-on. Migrations record history in a self-hosted `_pgdorm` ledger with zero raw-SQL escape hatches (`RunSql` does not exist), inspect PostgreSQL lock modes up front, fail closed on table rewrites and destructive drops until explicitly opted in, choreograph online-safe expansion (`CONCURRENTLY`, `NOT VALID` + `VALIDATE`, batched 1-RTT backfills), verify live `pg_catalog` drift, and support schema-isolated coexistence alongside existing databases.
+Schema evolution lives inside the same typed system rather than an external bolt-on. Migrations record history in a self-hosted `_pgdm` ledger with zero raw-SQL escape hatches (`RunSql` does not exist), inspect PostgreSQL lock modes up front, fail closed on table rewrites and destructive drops until explicitly opted in, choreograph online-safe expansion (`CONCURRENTLY`, `NOT VALID` + `VALIDATE`, batched 1-RTT backfills), verify live `pg_catalog` drift, and support schema-isolated coexistence alongside existing databases.
 
 ### 5. AI-Native Codebase & Schema Awareness
 
-A closed, strictly typed ORM does not just help compilers and human reviewers — it gives coding agents ground truth instead of guesswork. The same engine powers **`pgdorm[codegraph]`**, a PostgreSQL-backed code and schema graph with Copy-on-Write worktree overlays, blast-radius analysis, and an MCP server/CLI, complemented by version-pinned bundled Agent Skills (`pgdorm skills install`) and machine-readable documentation (`/llms.txt`, `/llms-full.txt`).
+A closed, strictly typed pure-Python ORM does not just help compilers and human reviewers — it gives coding agents ground truth instead of guesswork. The same engine powers **`pgdorm[codegraph]`**, a PostgreSQL-backed code and schema graph in the disposable `_pgdc` schema with Copy-on-Write worktree overlays, selective test execution, blast-radius analysis, and an MCP server/CLI, complemented by version-pinned bundled Agent Skills (`pgdorm skills install`) and machine-readable documentation (`/llms.txt`, `/llms-full.txt`).
 
 ---
 
@@ -65,7 +61,7 @@ A closed, strictly typed ORM does not just help compilers and human reviewers �
 
 Strong opinions always carry clear trade-offs. `pgdorm` intentionally says **no** to multi-database portability, synchronous runtimes, stateful identity maps, untyped document schemas, and raw SQL strings. Before adopting it, read the candid guides on [When NOT to Use `pgdorm`](https://pgdorm.wergstatt.eu/guide/when-not-to-use/) and [Trade-Offs & Design Choices](https://pgdorm.wergstatt.eu/benchmarks/trade-offs/).
 
-`pgdorm` is designed around explicit architectural invariants and built heavily with coding agents — which raises the right question for a pre-v1 database library: why trust it? Not on anyone's word, but because the verification bar is executable and non-negotiable. Every commit runs against live PostgreSQL and PgBouncer with zero mocks: strict static typing, enforced package boundaries, code-health budgets, full Python and Rust core coverage, wire round-trip budgets, live `EXPLAIN` index proofs, and dogfooded SQL AST branch coverage. The mechanical oracles built to keep both coding agents and late-night humans honest are the exact same tools shipped in the wheel for your own application.
+`pgdorm` is designed around explicit architectural invariants and built heavily with coding agents — which raises the right question for a pre-v1 database library: why trust it? Not on anyone's word, but because the verification bar is executable and non-negotiable. Every commit runs against live PostgreSQL and PgBouncer with zero mocks: strict static typing, enforced package boundaries, code-health budgets, 100% Python statement and branch coverage, wire round-trip budgets, live `EXPLAIN` index proofs, and dogfooded SQL AST branch coverage. The mechanical oracles built to keep both coding agents and late-night humans honest are the exact same tools shipped in the wheel for your own application.
 
 Nobody should move a mission-critical production database onto a pre-v1 ORM on faith. If this philosophy resonates, explore the runnable sandbox or read-only Postgres Hygiene Auditor in the [Quickstart](https://pgdorm.wergstatt.eu/guide/first-shift/), try it on a side project or isolated schema, and [open an issue](https://gitlab.com/wergstatt/pgdorm/-/issues) wherever it falls short.
 

@@ -13,7 +13,7 @@ from docsgen.timeless import timeless_errors
         "Needs Python 3.15 syntax.",
         "Checked with `mypy --strict`.",
         "Rejected by `ty` at check time.",
-        "Build it with maturin first.",
+        "Format with `ruff` first.",
     ],
 )
 def test_flags_pins_and_tool_names(tmp_path: Path, text: str) -> None:
@@ -25,7 +25,7 @@ def test_flags_pins_and_tool_names(tmp_path: Path, text: str) -> None:
     "text",
     [
         "Runs on PostgreSQL, the database.",
-        "```bash\nuv run maturin develop  # PostgreSQL 18\n```\n",
+        "```bash\nuv run pytest  # PostgreSQL 18\n```\n",
         "Reads the `type` of each column.",
     ],
 )

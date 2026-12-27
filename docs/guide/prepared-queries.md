@@ -1,6 +1,6 @@
 # Prepared Queries
 
-For hot single-row endpoints and tight multi-statement transactions, hoist `pgd.prepare(...)` once at module import to compile the Rust IR, canonical SQL, and `ShapeHash` up front. Every request then binds typed parameters straight onto the wire — keeping 100% of that client-side speedup even behind PgBouncer with `prepared_statements=False`.
+For hot single-row endpoints and tight multi-statement transactions, hoist `pgd.prepare(...)` once at module import to compile the typed AST, canonical SQL, and `ShapeHash` up front. Every request then binds typed parameters straight onto the wire — keeping 100% of that client-side speedup even behind PgBouncer with `prepared_statements=False`.
 
 *Prefer a narrative walkthrough? See [Chapter 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) in **The Elephant Dormitory**.*
 
@@ -8,7 +8,7 @@ For hot single-row endpoints and tight multi-statement transactions, hoist `pgd.
 
 ## Why compile once?
 
-Every ad-hoc `pgd.select(...)` or `pgd.insert(...)` call builds a fresh typed Python AST and crosses into Rust to compile deterministic SQL and a `ShapeHash`. For bulk queries or dynamic search screens that cost is noise; for **hot single-row endpoints** and **tight multi-statement transactions** it is roughly half of your client CPU (see [Point Lookups](../benchmarks/point-lookup.md) and [Multi-Statement Transaction](../benchmarks/pipeline-tx.md)).
+Every ad-hoc `pgd.select(...)` or `pgd.insert(...)` call builds a fresh typed AST and compiles deterministic SQL and a `ShapeHash`. For bulk queries or dynamic search screens that cost is noise; for **hot single-row endpoints** and **tight multi-statement transactions** it is roughly half of your client CPU (see [Point Lookups](../benchmarks/point-lookup.md) and [Multi-Statement Transaction](../benchmarks/pipeline-tx.md)).
 
 > [!WARNING]
 > **Recompiling on every hot-path request**
@@ -21,7 +21,7 @@ Every ad-hoc `pgd.select(...)` or `pgd.insert(...)` call builds a fresh typed Py
 > ```
 <!-- /dorm:test-code -->
 
-Calling `pgd.select(Guest).where(...)` inside a 10,000 req/s handler is completely safe and still uses PostgreSQL's server-side `Parse` cache — but Python reconstructs the AST and re-runs the Rust compiler on every single request.
+Calling `pgd.select(Guest).where(...)` inside a 10,000 req/s handler is completely safe and still uses PostgreSQL's server-side `Parse` cache — but each request reconstructs the AST and re-runs the SQL compiler.
 
 Hoisting `pgd.prepare(...)` to module scope turns that work into a one-time import cost.
 
@@ -54,7 +54,7 @@ async def kiosk_lookup_prepared(pool: pgd.Pool) -> None:
 
 **What just happened**
 
-- `GUEST_BY_EMAIL_FN.bind("jumbo@savanna.org")` binds positionally; `GUEST_BY_EMAIL.bind(email="pip@borneo.org")` binds by keyword. Both skip Python AST construction and Rust SQL compilation completely.
+- `GUEST_BY_EMAIL_FN.bind("jumbo@savanna.org")` binds positionally; `GUEST_BY_EMAIL.bind(email="pip@borneo.org")` binds by keyword. Both skip per-request AST construction and SQL compilation completely.
 - `GUESTS_BY_EMAILS` uses `pgd.param("emails", list[str])` with `.in_any(...)`, compiling to a single constant-shape `WHERE guest.email = ANY($1)` — one prepared statement whether the kiosk checks 1 email or 10,000.
 - You can inspect any prepared template at any time via `.param_names` (`('emails',)`) and `.sql`.
 
@@ -137,13 +137,13 @@ async def read_pool_type_safety(pool: pgd.Pool) -> None:
     <div class="dorm-flow__node">
       <span class="dorm-flow__kicker">Import (once)</span>
       <span class="dorm-flow__title"><code>pgd.prepare(stmt)</code></span>
-      <span class="dorm-flow__desc">Compiles typed Rust template (SQL + <code>ShapeHash</code>)</span>
+      <span class="dorm-flow__desc">Compiles typed SQL template (SQL + <code>ShapeHash</code>)</span>
     </div>
     <span class="dorm-flow__arrow" aria-hidden="true"></span>
     <div class="dorm-flow__node dorm-flow__node--amber">
       <span class="dorm-flow__kicker">Hot Request</span>
       <span class="dorm-flow__title"><code>.bind(...)</code></span>
-      <span class="dorm-flow__desc">Skips Python AST &amp; Rust SQL compile on every call</span>
+      <span class="dorm-flow__desc">Skips AST build &amp; SQL compile on every call</span>
     </div>
   </div>
   <div class="dorm-flow__branches">
@@ -162,7 +162,7 @@ async def read_pool_type_safety(pool: pgd.Pool) -> None:
 
 | Layer | Controlled by | What it skips | Works with `prepared_statements=False`? |
 | :--- | :--- | :--- | :--- |
-| **Client template** | `pgd.prepare(...)` | Python AST build + Rust IR/SQL compilation + `ShapeHash` | **Yes — always** |
+| **Client template** | `pgd.prepare(...)` | AST build + SQL compilation + `ShapeHash` | **Yes — always** |
 | **Server `Parse` cache** | `Pool.connect(..., prepared_statements=True)` | PostgreSQL `Parse` + plan lookup on direct connections | Disabled intentionally to avoid proxy session pinning |
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#prepared_transaction_pooler -->
@@ -188,7 +188,7 @@ async def kiosk_behind_pooler(dsn: str, email: str) -> Guest:
 > [!TIP]
 > **Multi-schema & `search_path` isolation**
 >
-> A single module-level `PreparedQuery` lazily caches one compiled Rust template per `search_path` (`_cache[search_path]`). You can safely share the same `GUEST_BY_EMAIL` constant across pools pointing at different tenant schemas without ever re-declaring it.
+> A single module-level `PreparedQuery` lazily caches one compiled SQL template per `search_path` (`_cache[search_path]`). You can safely share the same `GUEST_BY_EMAIL` constant across pools pointing at different tenant schemas without ever re-declaring it.
 
 ---
 

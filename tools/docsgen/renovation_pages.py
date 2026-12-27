@@ -102,7 +102,7 @@ RENOVATION_PAGES: tuple[Page, ...] = (
                 "plan_migration()",
                 "sync_schema()",
                 "check_drift()",
-                "PgClass / _pgdorm",
+                "PgClass / _pgdm",
             ),
             pitch=(
                 "Query pg_catalog with typed models, baseline an existing schema, "

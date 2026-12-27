@@ -227,7 +227,7 @@ ORDER BY order_col ASC;
 > [!TIP]
 > **🦛 Otis's basement: automatic parameter renumbering across CTEs and set operations**
 >
-> When you compose subqueries with `pgd.with_()`, `pgd.union_all()`, `pgd.intersect()`, or `pgd.except_()`, each branch might carry its own `$1, $2` parameters. pgdorm's Rust compiler merges every branch into one unified bind list and renumbers placeholders deterministically (`$1`, `$2`, `$3`, …) before the query ever reaches PostgreSQL.
+> When you compose subqueries with `pgd.with_()`, `pgd.union_all()`, `pgd.intersect()`, or `pgd.except_()`, each branch might carry its own `$1, $2` parameters. `pgdorm`'s compiler merges every branch into one unified bind list and renumbers placeholders deterministically (`$1`, `$2`, `$3`, …) before the query ever reaches PostgreSQL.
 
 ## What PostgreSQL actually received
 

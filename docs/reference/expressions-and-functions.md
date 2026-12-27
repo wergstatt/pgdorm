@@ -83,7 +83,7 @@ class Expr[T](ExprBase):
 Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
-Typed SQL expression node backed by `RustExpr`. Supports Python comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`, `*`, `/`), boolean (`&`, `|`, `~`), aliasing (`.alias(...)`), ordering, and `.over(...)` window clauses. `.in_any(...)` compiles to constant-shape `= ANY($1)`.
+Typed SQL expression node backed by `ExprNode`. Supports Python comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`, `*`, `/`), boolean (`&`, `|`, `~`), aliasing (`.alias(...)`), ordering, and `.over(...)` window clauses. `.in_any(...)` compiles to constant-shape `= ANY($1)`.
 
 ### `OrderSpec` {#OrderSpec}
 

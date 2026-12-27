@@ -3,7 +3,7 @@
 `pgdorm` ships with one recommended default path for teams and one fast path for local scratch databases:
 
 - **Shared environments (staging, production, CI):** **Mode B — Versioned migrations** (`pgdorm migration render` + `pgdorm migration upgrade`). Every schema change is a committed, checksummed Python revision in `<pkg>/migrations/`.
-- **Local scratch databases & throwaway tests:** **Mode A — Declarative sync** (`pgdorm sync --title "..."`). Zero migration files; `_pgdorm` records every snapshot automatically.
+- **Local scratch databases & throwaway tests:** **Mode A — Declarative sync** (`pgdorm sync --title "..."`). Zero migration files; `_pgdm` records every snapshot automatically.
 
 ---
 
@@ -90,7 +90,7 @@ pgdorm baseline --title "adopt_existing" --dsn "$DATABASE_URL"
 pgdorm migration render --title "next_change" --dir dorm/migrations --dsn "$DATABASE_URL"
 ```
 
-Adopting a database with an existing external migration ledger (`alembic_version` or `django_migrations`)? Use `pgdorm adopt --from-alembic` or `pgdorm adopt --from-django` to record the baseline and import full revision provenance into `_pgdorm.legacy_migration_record` in one command (see [Coming From Another ORM?](coming-from-other-orms.md) and [Adopting Existing Databases](../assimilation/index.md)).
+Adopting a database with an existing external migration ledger (`alembic_version` or `django_migrations`)? Use `pgdorm adopt --from-alembic` or `pgdorm adopt --from-django` to record the baseline and import full revision provenance into `_pgdm.legacy_migration_record` in one command (see [Coming From Another ORM?](coming-from-other-orms.md) and [Adopting Existing Databases](../assimilation/index.md)).
 
 ---
 

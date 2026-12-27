@@ -62,7 +62,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-api-json.svg",
         blurb=(
             "Query 2,000 rows and emit verified UTF-8 JSON bytes ready for HTTP — "
-            "comparing Rust wire-encoded `pool.json()` and OLTP+Pydantic."
+            "comparing server-side `pool.json()` and OLTP+Pydantic."
         ),
         methods=("api_json_events",),
         pgdorm_extra_methods=("api_json_server", "api_json_events_pydantic"),

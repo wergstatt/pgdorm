@@ -129,9 +129,7 @@ def _chart_oltp_read(adapters: AdapterList, scale: dict[str, Any]) -> str:
                 "— Total CPU & Retained Memory (lower is better)"
             ),
             subtitle="Full typed ORM hydration; CPU and tracemalloc measured in separate passes",
-            footer=(
-                "pgdorm hydrates Rust binary PG v3 tuples straight into __slots__ (no __dict__)."
-            ),
+            footer=("pgdorm hydrates binary PG v3 tuples straight into __slots__ (no __dict__)."),
             id_prefix="bench-oltp-read",
         ),
         rows,
@@ -166,7 +164,7 @@ def _chart_api_json(adapters: AdapterList, scale: dict[str, Any]) -> str:
                 f"4. API JSON Endpoint ({scale['json_rows']:,} rows) "
                 "— Total CPU Instructions: Client + PG Server"
             ),
-            subtitle="Query to UTF-8 JSON bytes: Rust client, PG server JSON, and OLTP+Pydantic",
+            subtitle="Query to UTF-8 JSON bytes: PG server JSON, client JSON, and OLTP+Pydantic",
             footer="Peer ORMs use their fastest idiomatic ORM path (zero raw SQL strings).",
             id_prefix="bench-api-json",
         ),

@@ -164,7 +164,7 @@ async def grow_step_by_step(pool: pgd.Pool) -> None:
 
 ## 3. Reading the migration ledger
 
-Every step is recorded in `_pgdorm`, so the build history is queryable and `check_drift()` confirms zero divergence:
+Every step is recorded in `_pgdm`, so the build history is queryable and `check_drift()` confirms zero divergence:
 
 <!-- dorm:code mig_internship#read_the_ledger -->
 ```python title="examples/mig_internship.py · read_the_ledger" hl_lines="5 9"
@@ -403,7 +403,7 @@ ORDER BY extname ASC;
 > - [x] Built the Dormitory schema from an empty database in seven reviewed migrations
 > - [x] Read each plan before applying it, and proved every re-plan is empty
 > - [x] Drew each step with `pgd.to_svg_erd(..., focus=...)`: new tables highlighted, neighbours faded
-> - [x] Read the build history back from the `_pgdorm` ledger and confirmed zero drift
+> - [x] Read the build history back from the `_pgdm` ledger and confirmed zero drift
 
 > [!TIP]
 > **🧪 Try it yourself**

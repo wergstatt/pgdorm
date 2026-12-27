@@ -436,7 +436,7 @@ ORDER BY u.ord;
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"Door telemetry is humming! Launch Day is tomorrow morning: wrap the Dormitory in a FastAPI Booking Desk API with `pgd.Create[T]` / `pgd.Patch[T]`, stream JSON straight from Rust via `pool.json()`, and wire up per-query telemetry."*
+> *"Door telemetry is humming! Launch Day is tomorrow morning: wrap the Dormitory in a FastAPI Booking Desk API with `pgd.Create[T]` / `pgd.Patch[T]`, aggregate JSON directly in PostgreSQL via `pool.json()`, and wire up per-query telemetry."*
 
 <!-- dorm:nav -->
 ---

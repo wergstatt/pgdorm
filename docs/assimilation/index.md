@@ -12,7 +12,7 @@ Rather than trying to translate every historical quirk of an inherited database 
    - **Automatic indexing & type parity**: creates a supporting B-tree index automatically (`auto_index=True`, deduplicated against leftmost-prefix indexes) and validates PostgreSQL column type parity against the target stub column.
    - **Managed-domain naming rule**: when the target column already starts with `<ref_table>_` (e.g. `LegacyCustomer.legacy_customer_id`), name the local column `<ref_col>` or `<role>_<ref_col>` (`owner_legacy_customer_id`); when targeting a generic legacy key such as `AuthUser.id`, include the target table prefix as `<ref_table>_<ref_col>` (`auth_user_id`) or `<role>_<ref_table>_<ref_col>` (`owner_auth_user_id`).
    - **Auto-resolved joins & `Select.include(...)`**: `.join(LegacyCustomer)` and `Select.include(...)` resolve the `ON` / `USING` clause automatically with zero manual predicate boilerplate.
-3. **Establish a clean baseline with `pgdm.baseline_schema(...)`.** If you are taking over an existing schema whose tables already match `pgdorm`'s schema rules, record the current live state in `_pgdorm` without executing destructive DDL, then enforce CI drift checks with `pgdm.check_drift(...)` (`pgdorm drift`).
+3. **Establish a clean baseline with `pgdm.baseline_schema(...)`.** If you are taking over an existing schema whose tables already match `pgdorm`'s schema rules, record the current live state in `_pgdm` without executing destructive DDL, then enforce CI drift checks with `pgdm.check_drift(...)` (`pgdorm drift`).
 
 ## Logical Foreign Keys, Client `public_id` & Write-Once Immutability
 
@@ -142,12 +142,12 @@ When moving existing SQLAlchemy, SQLModel, Django, or Alembic/Aerich tables unde
          id = models.BigAutoField(primary_key=True, db_column="invoice_id")
      ```
      <!-- /dorm:foreign -->
-   - In mixed Django + `pgdorm` test suites, use **`TransactionTestCase`** (not `TestCase`): Django's `TestCase` wraps each test in an uncommitted transaction on Django's connection, which is invisible to `pgdorm`'s separate Tokio pool connections.
+   - In mixed Django + `pgdorm` test suites, use **`TransactionTestCase`** (not `TestCase`): Django's `TestCase` wraps each test in an uncommitted transaction on Django's connection, which is invisible to `pgdorm`'s separate `asyncio` pool connections.
 5. **PostgreSQL `pg_type` collision (`CREATE TABLE state_type` vs existing `CREATE TYPE state_type AS ENUM`):**
    - PostgreSQL registers every table's composite row type in `pg_type`. Creating a `pgd.TypeTable` named `StateType` (`state_type`) inside the same schema as an existing `CREATE TYPE state_type AS ENUM` fails with `SQLSTATE 42710` (`type "state_type" already exists`). Either adopt `pgdorm` tables in a dedicated schema, rename the legacy enum type first (`ALTER TYPE state_type RENAME TO state_enum`), or drop the legacy enum after backfilling to the `TypeTable` FK.
 6. **`ignore_tables=frozenset(...)` & `baseline_schema()` ledger hygiene:**
    - Pass a `frozenset[str]` — never a tuple — to `pgdm.MigrationApp(SCHEMA, policy=pgdm.MigrationPolicy(ignore_tables=frozenset({"alembic_version"})))` or `pgdm.MigrationPolicy(ignore_tables=frozenset({"django_migrations"}))` so legacy migration metadata tables stay ignored by `plan`, `sync`, and `drift`.
-   - Call `await pgdm.baseline_schema(pool, SCHEMA, ...)` once to stamp `_pgdorm.migration_record`. Remember that `baseline_schema()` returns a persisted `MigrationRecord` ledger row — **do not** pass it into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` (both require code-defined `pgdm.Migration` values and raise `TypeError` on `MigrationRecord`).
+   - Call `await pgdm.baseline_schema(pool, SCHEMA, ...)` once to stamp `_pgdm.migration_record`. Remember that `baseline_schema()` returns a persisted `MigrationRecord` ledger row — **do not** pass it into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` (both require code-defined `pgdm.Migration` values and raise `TypeError` on `MigrationRecord`).
 
 ## Recommended Migration Rules for Existing Tables
 

@@ -74,15 +74,13 @@ py_src = str((repo / "python").resolve())
 sys.path = [p for p in sys.path if Path(p).resolve() != Path(py_src)]
 
 
-class _NoEditableOrRustExtFinder(importlib.abc.MetaPathFinder):
+class _NoEditablePgdormFinder(importlib.abc.MetaPathFinder):
     def find_spec(
         self,
         fullname: str,
         path: object = None,
         target: object = None,
     ) -> importlib.machinery.ModuleSpec | None:
-        if fullname == "pgdorm._pgdorm" or fullname.startswith("pgdorm._pgdorm."):
-            raise ModuleNotFoundError("No module named 'pgdorm._pgdorm'", name="pgdorm._pgdorm")
         if fullname == "pgdorm" and path is None:
             raise ModuleNotFoundError("No module named 'pgdorm'", name="pgdorm")
         return None
@@ -90,7 +88,7 @@ class _NoEditableOrRustExtFinder(importlib.abc.MetaPathFinder):
 
 for loaded in [k for k in sys.modules if k == "pgdorm" or k.startswith("pgdorm.")]:
     del sys.modules[loaded]
-sys.meta_path.insert(0, _NoEditableOrRustExtFinder())
+sys.meta_path.insert(0, _NoEditablePgdormFinder())
 
 try:
     import pgdorm
@@ -115,7 +113,6 @@ rc = pytest.main(
 )
 assert rc == 0, f"Tier-0 wheel-free tool tests failed with exit code {rc}"
 assert "pgdorm" not in sys.modules
-assert "pgdorm._pgdorm" not in sys.modules
 """
 
 
@@ -141,18 +138,22 @@ def test_sig_sync_collapses_multiline_constants_and_suppresses_builtin_docs() ->
     assert "\n" not in img_sig
 
     assert sig_sync.extract_symbol_doc("pgdorm.testing", "PG18_IMAGE") is None
-    assert sig_sync.extract_symbol_doc("pgdorm.migrate", "LockMode") is None
+    assert (
+        sig_sync.extract_symbol_doc("pgdorm.migrate", "LockMode")
+        == "PostgreSQL table lock strength acquired by a migration step."
+    )
 
     select_sig = sig_sync.render_symbol_code("pgdorm.typing", "Select")
-    assert "def where(" in select_sig
-    assert "def columns(" in select_sig
-    assert "def join(" in select_sig
-    assert "def semi_join(" in select_sig
+    assert "class Select(" in select_sig
+    assert "where_preds:" in select_sig
+    assert "joins:" in select_sig
+    assert "includes:" in select_sig
     assert len(select_sig.splitlines()) > 10
 
     insert_sig = sig_sync.render_symbol_code("pgdorm.typing", "Insert")
-    assert "def values(" in insert_sig
-    assert "def returning(" in insert_sig
+    assert "class Insert[" in insert_sig
+    assert "has_values:" in insert_sig
+    assert "on_conflict:" in insert_sig
 
 
 def test_usage_index_and_coverage_report() -> None:

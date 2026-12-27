@@ -12,7 +12,7 @@ from docsgen.paths import DOCS_DIR, REPO_ROOT
 
 _FENCED_RE = re.compile(r"^(```|~~~).*?^\1", re.DOTALL | re.MULTILINE)
 _VERSION_RE = re.compile(r"\b(?:PostgreSQL|Postgres|PG) ?1\d\b|\bPython 3\.\d+")
-_TOOL_RE = re.compile(r"`(?:ty|mypy|ruff|maturin|pre-commit)\b|\b(?:mypy|maturin)\b")
+_TOOL_RE = re.compile(r"`(?:ty|mypy|ruff|pre-commit)\b|\bmypy\b")
 _EXEMPT_DIRS = frozenset({"adr", "backstage", "benchmarks"})
 _EXEMPT_FILES = frozenset({"guide/first-shift.md"})
 

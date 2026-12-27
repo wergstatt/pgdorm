@@ -3,7 +3,7 @@
 How much code and how many transitive packages does each ORM pull into a clean PostgreSQL application environment?
 
 > [!NOTE]
-> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` bundles its compiled Rust PostgreSQL wire protocol, TLS (`rustls`), SQL compiler, and migration engine inside one wheel (`0.00 MiB` external driver), so its *ORM* share is really *ORM + driver*. Rust `SeaORM` is excluded because it is distributed as a Cargo crate rather than a Python wheel. Optional extras (`pgdorm[pydantic]` at `+2.56 MiB`) are documented on the [API JSON](api-json.md) benchmark page.
+> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` bundles its pure-Python PostgreSQL v3 binary wire protocol, TLS (stdlib `ssl`), SQL compiler, and migration engine inside one universal `py3-none-any` wheel (`0.00 MiB` external driver, zero hard runtime dependencies), so its *ORM* share is really *ORM + driver*. Rust `SeaORM` is excluded because it is distributed as a Cargo crate rather than a Python wheel. Optional extras (`pgdorm[pydantic]` at `+2.56 MiB`) are documented on the [API JSON](api-json.md) benchmark page.
 
 ## Compressed Wheel Download Size
 
@@ -35,7 +35,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 ## Measurement Methodology
 
 <!-- dorm:bench-footprint meta -->
-- **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built stripped release wheel (`maturin build --release --strip`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
+- **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built pure-Python universal wheel (`uv build --wheel`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
 - **Environment:** Darwin 25.6.0 (arm64) · Python `3.15.2` · wheel tag `cp315-cp315-macosx_26_0_arm64`
 - **Snapshot:** `2026-12-24T07:57:40+00:00` · rev `ouymvkyvspxs/4fd26a995bbb`
 <!-- /dorm:bench-footprint -->

@@ -14,14 +14,14 @@ This document defines what `pgdorm` treats as its stable public contract, how br
 | `pgdorm.migrate` | `MigrationApp`, `Migration`, `MigrationOp` dataclasses, `MigrationPolicy`, `LockPolicy`, runner functions (`plan_migration`, `sync_schema`, `upgrade_schema`, `baseline_schema`, `check_drift`, `migration_history`, `migration_steps`, `migration_events`), `MigrationRecord`, `PgClass` / `PgNamespace` catalog models |
 | `pgdorm.typing` | Static typing protocols and generic aliases (`Select`, `Insert`, `Update`, `Delete`, `Merge`, `Executable`, etc.) |
 | `pgdorm.enums` | Public `StrEnum` / `IntEnum` definitions (`OnDelete`, `PoolMode`, `OnCommit`, `GeneratedMode`, `IndexMethod`, `FrameBoundKind`, `FrameOffsetDir`, `UniqueNulls`, etc.) |
-| `pgdorm.testing` | Container helpers (`postgres_container`, `make_db_fixtures`), `TestDB`, `SqlCoverageRecorder`, pytest plugin hooks |
-| `pgdorm.codegraph` (`pgdorm[codegraph]`) | Repository indexing into PostgreSQL `cg` schema, CoW workspace overlays, impact/trace/audit/viz helpers, 10-tool MCP server |
+| `pgdorm.testing` | Local PostgreSQL helpers (`NativePgCluster`, `postgres_container`, `make_db_fixtures`), `TestDB`, `SqlCoverageRecorder`, pytest plugin hooks |
+| `pgdorm.codegraph` (`pgdorm[codegraph]`) | Repository indexing into PostgreSQL `_pgdc` schema, CoW workspace overlays, selective test runner, impact/trace/audit/viz helpers, 10-tool MCP server |
 | `pgdorm` CLI (`pgdorm[cli]`) | `init`, `doctor`, `status`, `drift`, `plan`, `sync`, `baseline`, `adopt`, `migration new/render/upgrade/history/rebase/squash` |
-| `pgdorm-codegraph` CLI (`pgdorm[codegraph]`) | `init`, `sync`, `status`, `stats`, `query`, `explore`, `node`, `callers`, `callees`, `impact`, `affected`, `trace`, `schema`, `audit`, `viz`, `drop-workspace`, `serve` |
+| `pgdorm-codegraph` CLI (`pgdorm[codegraph]`) | `init`, `sync`, `status`, `stats`, `query`, `explore`, `node`, `callers`, `callees`, `impact`, `affected`, `test`, `trace`, `schema`, `audit`, `viz`, `drop-workspace`, `serve` |
 
 ### Out of scope (internal)
 
-Any module, class, function, or attribute whose name starts with a leading underscore (`pgdorm._pgdorm`, `pgdorm.model._*`, `pgdorm.query._*`, `pgdorm.runtime._*`, `pgdorm.migrate._*`) is private and may change without notice in any release.
+Any module, class, function, or attribute whose name starts with a leading underscore (`pgdorm._compat`, `pgdorm.model._*`, `pgdorm.query._*`, `pgdorm.runtime._*`, `pgdorm.migrate._*`, `pgdorm.codegraph._*`) is private and may change without notice in any release.
 
 ---
 
@@ -54,16 +54,16 @@ Once `pgdorm` reaches `1.0.0`:
 
 ---
 
-## 4. Self-Hosted `_pgdorm.migration_record` Ledger Contract
+## 4. Self-Hosted `_pgdm.migration_record` Ledger Contract
 
-`pgdorm.migrate` stores its execution history, step audit, and event log in PostgreSQL under the reserved `_pgdorm` schema:
+`pgdorm.migrate` stores its execution history, step audit, and event log in PostgreSQL under the reserved `_pgdm` schema:
 
-- `_pgdorm.migration_record` (PK `migration_record_id`, surfaced as `pgdm.MigrationRecord`)
-- `_pgdorm.migration_step_record` (PK `migration_step_record_id`, FK `migration_record_id`)
-- `_pgdorm.migration_event_record` (PK `migration_event_record_id`, FK `migration_record_id`)
-- `_pgdorm.ledger_layout` (layout fingerprint checked once per pool in 1 RTT)
+- `_pgdm.migration_record` (PK `migration_record_id`, surfaced as `pgdm.MigrationRecord`)
+- `_pgdm.migration_step_record` (PK `migration_step_record_id`, FK `migration_record_id`)
+- `_pgdm.migration_event_record` (PK `migration_event_record_id`, FK `migration_record_id`)
+- `_pgdm.ledger_layout` (layout fingerprint checked once per pool in 1 RTT)
 
-`pgdm.ensure_pgdorm_schema(pool)` bootstraps and self-migrates `_pgdorm` automatically. Ledger layout evolutions are designed to remain compatible with rolling blue/green deployments (`allow_newer_migrations=True`) so older application pods continue operating safely while newer revisions upgrade the schema.
+`pgdm.ensure_pgdorm_schema(pool)` bootstraps and self-migrates `_pgdm` automatically. Ledger layout evolutions are designed to remain compatible with rolling blue/green deployments (`allow_newer_migrations=True`) so older application pods continue operating safely while newer revisions upgrade the schema.
 
 ---
 
@@ -76,18 +76,17 @@ Exact supported minimum versions of **PostgreSQL** and **CPython** are maintaine
 
 ---
 
-## 6. Official Platform Support (POSIX-Only)
+## 6. Official Platform & Distribution Support
 
-`pgdorm` compiles its Rust wire protocol, SQL AST compiler, and native binary PGCOPY engine into native `abi3` and free-threaded `abi3t` wheels (supporting both standard and free-threaded CPython builds):
+`pgdorm` ships as a **single universal pure-Python `py3-none-any` wheel** with zero hard runtime dependencies (`dependencies = []`), supporting both standard and free-threaded CPython builds without native compilation:
 
 | Platform | Architecture | Wheel tag | Support status |
 | :--- | :--- | :--- | :--- |
-| **Linux (glibc)** | `x86_64`, `aarch64` | `manylinux` | **Officially supported** (mandatory release wheel) |
-| **Linux (musl / Alpine)** | `x86_64`, `aarch64` | `musllinux` | **Officially supported** (mandatory release wheel) |
-| **macOS (Apple Silicon)** | `arm64` | `macosx_*_arm64` | **Officially supported** (mandatory release wheel) |
-| **Windows (native)** | any | — | **Unsupported** — use WSL2 or Linux containers |
+| **Linux (glibc & musl/Alpine)** | `x86_64`, `aarch64` | `py3-none-any` | **Officially supported** (CI-verified) |
+| **macOS (Apple Silicon & Intel)** | `arm64`, `x86_64` | `py3-none-any` | **Officially supported** (CI-verified) |
+| **Windows** | `x86_64`, `arm64` | `py3-none-any` | **Best-effort** (pure Python; CI tests POSIX Linux & macOS) |
 
-Every tagged release is gated on building and smoke-testing **all five** POSIX wheels (both standard and free-threaded CPython concurrency suites) before publishing. Native Windows builds are intentionally outside the support matrix so the Rust Tokio wire runtime and POSIX socket/TLS stack stay minimal, fast, and deterministic.
+Every tagged release is gated on building and smoke-testing the universal `py3-none-any` wheel and source distribution against both standard and free-threaded CPython concurrency suites before publishing.
 
 <!-- dorm:nav -->
 ---

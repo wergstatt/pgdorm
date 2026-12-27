@@ -151,7 +151,7 @@ COOKBOOK_PAGES: tuple[Page, ...] = (
         kind="guide",
         section="Cookbook",
         description=(
-            "Operator runbook for stale RUNNING _pgdorm.migration_record leases, interrupted "
+            "Operator runbook for stale RUNNING _pgdm.migration_record leases, interrupted "
             "CONCURRENTLY INVALID indexes, and PgBouncer DualPool deployments."
         ),
     ),

@@ -4,7 +4,7 @@
 
 Fetch **1 single row by primary key** using a fresh, un-prepared query (`pgd.select(Guest).where(Guest.guest_id == gid)`), without pre-compiling.
 
-This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localhost link: native compiled `SeaORM (Rust)` edges out `pgdorm` on raw localhost wall-clock latency (`asyncio` + Rust Tokio wakeup overhead + per-call AST compilation across PyO3). Pre-compiling hot lookups once with `pgd.prepare()` cuts `pgdorm`'s client CPU instructions by ~45% (`<!-- dorm:benchval point_lookup.pgdorm.instr -->740k<!-- /dorm:benchval -->` → `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.instr -->427k<!-- /dorm:benchval -->`).
+This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localhost link: native compiled `SeaORM (Rust)` edges out `pgdorm` on raw localhost wall-clock latency (`asyncio` scheduling + per-call Python AST compilation). Pre-compiling hot lookups once with `pgd.prepare()` cuts `pgdorm`'s client CPU instructions by ~45% (`<!-- dorm:benchval point_lookup.pgdorm.instr -->740k<!-- /dorm:benchval -->` → `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.instr -->427k<!-- /dorm:benchval -->`).
 
 ## Chart & metrics
 

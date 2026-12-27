@@ -6,7 +6,7 @@ Moving a live application from Django, SQLAlchemy, SQLModel, Flask, Tortoise, Pi
 
 ## 1. `pgdorm` Is 100% Async-Only
 
-`pgdorm` has **no synchronous API**. Every `Pool` and `Transaction` method is `async def`, powered by a Tokio PostgreSQL wire client.
+`pgdorm` has **no synchronous API**. Every `Pool` and `Transaction` method is `async def`, powered by a pure-Python `asyncio` PostgreSQL binary wire client.
 
 | Legacy caller | Recommended migration path |
 | :--- | :--- |
@@ -115,7 +115,7 @@ Call `bridge.connect(DATABASE_URL, pool_mode=pgd.enums.PoolMode.TRANSACTION)` on
 > **Runtime & ownership boundaries:** `pgdorm` intentionally targets the minimum CPython and PostgreSQL baseline in [Requirements](first-shift.md#requirements) (deploying smoothly as a dedicated service or container in polyglot/monorepo stacks), keeps `AsyncPoolBridge` as an explicit copy-paste recipe rather than a hidden sync runtime, and does not share open transactions across foreign DB drivers. Keep each schema owned by one migration tool.
 
 > [!NOTE]
-> **Django `TestCase` transaction isolation gotcha:** Django's `TestCase` wraps each test in an uncommitted transaction on Django's DB connection. Rows inserted by Django inside `TestCase` are invisible to `pgdorm`'s separate Tokio pool connections. Use `TransactionTestCase` whenever a test exercises both Django ORM and `pgdorm` against the same database.
+> **Django `TestCase` transaction isolation gotcha:** Django's `TestCase` wraps each test in an uncommitted transaction on Django's DB connection. Rows inserted by Django inside `TestCase` are invisible to `pgdorm`'s separate `asyncio` pool connections. Use `TransactionTestCase` whenever a test exercises both Django ORM and `pgdorm` against the same database.
 
 ---
 
@@ -177,7 +177,7 @@ Adopt an existing database schema-by-schema so legacy services keep running unto
 2. **Port application code incrementally**: switch endpoints and workers over to `pgdorm` (see [Coming From Another ORM?](coming-from-other-orms.md) for QuerySet/Session translations).
 3. **Retire legacy migration ownership**:
    - Ignore legacy migration metadata tables with a `frozenset[str]` in `pgdm.MigrationApp(SCHEMA, policy=pgdm.MigrationPolicy(ignore_tables=frozenset({"alembic_version"})))` or `pgdm.MigrationPolicy(ignore_tables=frozenset({"django_migrations"}))`.
-   - Record a `pgdm.baseline_schema(pool, SCHEMA, title="baseline")` snapshot in `_pgdorm.migration_record`. (`baseline_schema()` returns a persisted `MigrationRecord` ledger row — never pass it into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, which reject non-`pgdm.Migration` entries with `TypeError`.)
+   - Record a `pgdm.baseline_schema(pool, SCHEMA, title="baseline")` snapshot in `_pgdm.migration_record`. (`baseline_schema()` returns a persisted `MigrationRecord` ledger row — never pass it into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, which reject non-`pgdm.Migration` entries with `TypeError`.)
    - Remove `alembic upgrade` / `manage.py migrate` / Aerich from your deploy pipeline so two migration tools can never race on the same schema.
 4. **Verify drift, status, and lock safety**: run `pgdorm status`, `pgdorm drift`, and `pgdorm plan` in CI on every PR before promoting changes to production.
 

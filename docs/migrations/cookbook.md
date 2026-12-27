@@ -270,7 +270,7 @@ pgdorm migration squash --through 20260715_cccccc --title "baseline_q3"
 
 ## 17. Adopt an existing external ledger (`pgdorm adopt`)
 
-Transition an existing database into `_pgdorm` without losing audit history by importing `alembic_version` (plus optional versions directory lineage) or `django_migrations` into `_pgdorm.legacy_migration_record`:
+Transition an existing database into `_pgdm` without losing audit history by importing `alembic_version` (plus optional versions directory lineage) or `django_migrations` into `_pgdm.legacy_migration_record`:
 
 ```bash
 pgdorm adopt --from-alembic path/to/versions --render-initial --dsn "$DATABASE_URL"
@@ -283,6 +283,6 @@ See [Coming From Another ORM?](../guide/coming-from-other-orms.md) and [Adopting
 
 ## 18. Crash recovery, partial resume (`STEP_SKIP`) & PgBouncer `DualPool` production runbook
 
-If a mixed transactional and non-transactional migration fails after committing earlier steps (for example, a `CREATE INDEX CONCURRENTLY` step fails after a prior transactional batch succeeded), simply fix the root cause and re-run `pgdorm migration upgrade`: the runner skips already-succeeded steps automatically, records `MigrationEventType.STEP_SKIP` in `_pgdorm.migration_event_record`, and continues from the first incomplete step.
+If a mixed transactional and non-transactional migration fails after committing earlier steps (for example, a `CREATE INDEX CONCURRENTLY` step fails after a prior transactional batch succeeded), simply fix the root cause and re-run `pgdorm migration upgrade`: the runner skips already-succeeded steps automatically, records `MigrationEventType.STEP_SKIP` in `_pgdm.migration_event_record`, and continues from the first incomplete step.
 
-For step-by-step operator procedures covering stale `RUNNING` `_pgdorm.migration_record` leases, automatic `INVALID` concurrent-index recovery (`MigrationApp.upgrade()` + `pg_index.indisvalid`), and end-to-end PgBouncer `DualPool` wiring (`dual.direct` + `dual.tx`), see **[Production Runbook: Migration Crash Recovery & PgBouncer `DualPool`](../cookbook/migration-recovery-and-pgbouncer.md)**.
+For step-by-step operator procedures covering stale `RUNNING` `_pgdm.migration_record` leases, automatic `INVALID` concurrent-index recovery (`MigrationApp.upgrade()` + `pg_index.indisvalid`), and end-to-end PgBouncer `DualPool` wiring (`dual.direct` + `dual.tx`), see **[Production Runbook: Migration Crash Recovery & PgBouncer `DualPool`](../cookbook/migration-recovery-and-pgbouncer.md)**.

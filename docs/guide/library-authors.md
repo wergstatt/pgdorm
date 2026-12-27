@@ -178,6 +178,6 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 
 ## 7. Type-Checker Guarantees & Wheel Packaging
 
-- **`py.typed` marker**: `pgdorm` ships inline type annotations and a strict `_pgdorm.pyi` stub with zero `Any` leaks.
+- **`py.typed` marker**: `pgdorm` ships strict inline PEP 561 type annotations across all pure-Python modules with zero `Any` leaks.
 - **Strict type checkers**: The public API is fully annotated and checked in strict mode, so your type checker sees precise types without stubs or plugins.
-- **Stable-ABI wheels**: The Rust core compiles against the free-threading-compatible stable ABI, supporting both standard and free-threaded CPython builds without recompiling per minor release.
+- **Universal `py3-none-any` wheels**: `pgdorm` ships as a pure-Python universal wheel with zero hard runtime dependencies, supporting both standard and free-threaded CPython builds without platform-specific compilation.

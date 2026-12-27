@@ -1,6 +1,6 @@
 # Quickstart
 
-Sixty seconds from now you'll have a live PostgreSQL container running on localhost, your first explicit-schema `pgd.Table` queried over the Rust binary wire protocol, and a versioned migration project initialized with `pgdorm init`.
+Sixty seconds from now you'll have a live PostgreSQL instance running on localhost, your first explicit-schema `pgd.Table` queried over `pgdorm`'s pure-Python binary wire protocol, and a versioned migration project initialized with `pgdorm init`.
 
 ## Try It in 60 Seconds (Zero-Install Sandbox)
 
@@ -25,7 +25,7 @@ less try.py && uv run try.py
 
 ## 60-Second Single-File Quickstart
 
-**Requirements:** **Python 3.14+** (`abi3` wheels for 3.14+ and `abi3t` free-threaded wheels for 3.15t) and **PostgreSQL 18 or newer** (Docker, OrbStack, Colima, or local install).
+**Requirements:** **Python 3.14+/3.15+** (universal pure-Python `py3-none-any` wheel, zero hard runtime dependencies, supporting standard and free-threaded CPython) and **PostgreSQL 18 or newer** (local install such as `/opt/homebrew/opt/postgresql@19` for ~50 ms APFS-cloned `NativePgCluster` test runs, or Docker / OrbStack / Colima).
 
 ### 1. Install Python 3.14+ and `pgdorm` and start PostgreSQL
 
@@ -112,18 +112,17 @@ Want to run all 17 standalone story chapters (plus 8 migration chapters, field n
 
 ### Requirements
 
-- **Python 3.14+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships `abi3` wheels for 3.14+ and free-threaded `abi3t` wheels for 3.15t)
-- **PostgreSQL 18 or newer** (run `pgdorm doctor` to verify server compatibility)
+- **Python 3.14+/3.15+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships a single universal pure-Python `py3-none-any` wheel supporting both standard and free-threaded CPython)
+- **PostgreSQL 18 or newer** (run `pgdorm doctor` to verify server compatibility; tests auto-discover local PostgreSQL via `NativePgCluster`, then fall back to `warm-docker` and `ephemeral-testcontainers`)
 - **`uv`** (recommended Python package manager)
-- **Pure-Python wheel (`dependencies = []`)** — installs directly from [`pyproject.toml`](../../pyproject.toml) on Python 3.14+, 3.15, and free-threaded 3.15t with zero native extension build required
+- **Zero hard runtime dependencies (`dependencies = []`)** — installs directly from [`pyproject.toml`](../../pyproject.toml) with zero native build toolchain required
 
-### Clone and build the Rust extension
+### Clone and sync the workspace
 
 ```bash
 git clone https://gitlab.com/wergstatt/pgdorm.git
 cd pgdorm
 uv sync --group dev --group docs
-uv run --no-sync maturin develop
 ```
 
 ### Run Chapter 1 live (from your clone)

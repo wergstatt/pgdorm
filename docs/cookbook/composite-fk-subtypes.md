@@ -127,7 +127,7 @@ async def bulk_insert_subtypes_1rtt(pool: pgd.Pool, dorm: Dormitory) -> list[Shu
 
 ## 3. 1-RTT nested `.into(...)` hydration across extension tables
 
-Because each subtype declares an unambiguous composite FK referencing `(concierge_entry_id, concierge_entry_type_id)` backed by its composite `UNIQUE` index, `.left_join(IncidentDetail).left_join(ShuttleDetail).into(EntryView)` auto-resolves both joins and hydrates each slotted table slice directly in Rust in **1 RTT**:
+Because each subtype declares an unambiguous composite FK referencing `(concierge_entry_id, concierge_entry_type_id)` backed by its composite `UNIQUE` index, `.left_join(IncidentDetail).left_join(ShuttleDetail).into(EntryView)` auto-resolves both joins and hydrates each slotted table slice directly via pre-bound slot setters in **1 RTT**:
 
 <!-- dorm:code cookbook_composite_fk_subtypes#hydrate_composed_entries_1rtt -->
 ```python title="examples/cookbook_composite_fk_subtypes.py · hydrate_composed_entries_1rtt" hl_lines="14 18 24 25 26"

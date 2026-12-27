@@ -288,8 +288,8 @@ def _render_meta(loaded: FootprintSnapshot) -> str:
     return "\n".join(
         [
             "- **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform "
-            "tags and PEP 508 markers) plus a freshly built stripped release wheel "
-            "(`maturin build --release --strip`) for `pgdorm`; unpacked sizes sum installed "
+            "tags and PEP 508 markers) plus a freshly built pure-Python universal wheel "
+            "(`uv build --wheel`) for `pgdorm`; unpacked sizes sum installed "
             "package files excluding `__pycache__`/`.pyc`.",
             f"- **Environment:** {env.os} ({env.arch}) · Python `{env.python}` · "
             f"wheel tag `{env.wheel_tag}`",

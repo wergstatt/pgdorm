@@ -1,6 +1,6 @@
 # Queries & DML
 
-`pgdorm` compiles typed Python query and DML builders into deterministic PostgreSQL and a `ShapeHash` in Rust — with zero raw SQL execution.
+`pgdorm` compiles typed Python query and DML builders into deterministic PostgreSQL SQL and a `ShapeHash` — with zero raw SQL execution.
 
 See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md), [Joins & Folios](../story/05_joins_and_folios.md), [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md), and [Staging & Merge Import](../story/13_staging_and_merge_import.md).
 
@@ -889,7 +889,7 @@ def compile[T](
 Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) · +2 more
 <!-- /dorm:sig -->
 
-Compiles any `Executable` query or DML builder in Rust without a database connection and returns its canonical `CompiledQuery`.
+Compiles any `Executable` query or DML builder without a database connection and returns its canonical `CompiledQuery`.
 
 ### `inspect_coverage` {#inspect_coverage}
 
@@ -930,7 +930,7 @@ class CompiledQuery:
 ```
 <!-- /dorm:sig -->
 
-Deterministic Rust compilation output containing canonical SQL, 64-bit `shape_hash`, PostgreSQL parameter type OIDs/names, and newer-server capability flag.
+Deterministic compilation output containing canonical SQL, 64-bit `shape_hash`, PostgreSQL parameter type OIDs/names, and newer-server capability flag.
 
 ### `prepare` {#prepare}
 

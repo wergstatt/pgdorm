@@ -13,7 +13,7 @@
 >
 > **🦒 Gerald (smug):** Easy! Copy-paste every `Guest` column into `GuestCreate`, `GuestPatch`, and `GuestResponse` Pydantic classes! Then fetch every row as a Python object, convert it to a dict, and serialize it to JSON!
 >
-> **👩‍💻 Maya (smug):** Why write three copies of the same table when `pgd.Create[Guest]` and `pgd.Patch[Guest]` derive themselves — and Otis can encode `/guests-raw` from wire bytes straight to JSON in Rust?
+> **👩‍💻 Maya (smug):** Why write three copies of the same table when `pgd.Create[Guest]` and `pgd.Patch[Guest]` derive themselves — and Otis can aggregate `/guests-raw` directly into UTF-8 JSON bytes inside PostgreSQL in 1 RTT?
 
 ## The mission
 
@@ -22,7 +22,7 @@ Glue code between an ORM and a web framework is where subtle drift hides: add a 
 1. manage the pool cleanly through FastAPI's `lifespan` context manager and inject it via `Depends(get_pool)`,
 2. map `pgd.NoResultError` (`404`) and `pgd.UniqueViolationError` (`409`) centrally with `@app.exception_handler`,
 3. derive validated `POST` and `PATCH` Pydantic payloads straight from `Guest` using `pgd.Create[Guest]` and `pgd.Patch[Guest]` (including clearing nullable fields with explicit `null` and verifying `/openapi.json`),
-4. encode read-heavy JSON endpoints directly from PG binary wire tuples in Rust via `pool.json()` with zero Python object hydration, and observe live query counts via `pool.stats()` and `.tag(...)`.
+4. return read-heavy JSON endpoints directly from PostgreSQL via `pool.json()` (`JsonMode.SERVER` default, with decorrelated CTE JSON aggregation and zero Python object hydration), and observe live query counts via `pool.stats()` and `.tag(...)`.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -114,7 +114,7 @@ def build_app(dsn: str | None = None, *, pool: pgd.Pool | None = None) -> FastAP
 - `@app.exception_handler(pgd.NoResultError)` and `@app.exception_handler(pgd.UniqueViolationError)` translate database errors into `404` and `409` JSON responses once at the app boundary, keeping route handlers free of repetitive `try`/`except` blocks.
 - `body: pgd.Create[Guest]` generates a Pydantic-validated input schema automatically, **excluding** server-generated columns (`guest_id`, `public_id`, `full_name`, `created_at`) while enforcing required fields and types.
 - `body: pgd.Patch[Guest]` generates a partial-update schema that tracks `body.dirty_fields()` accurately. Passing it to `await db.update(guest_id, body, tag=...)` emits SQL `SET` clauses **only** for the keys that actually arrived in the JSON request body (distinguishing omitted fields from explicit `null`!).
-- `await db.json(pgd.select(Guest)...)` executes the normal typed `SELECT`, reads PostgreSQL's binary wire rows inside Rust, and encodes them directly into ready-to-send UTF-8 JSON `bytes` for `Response(content=payload, media_type="application/json")` — skipping Python model hydration and Pydantic serialization altogether.
+- `await db.json(pgd.select(Guest)...)` defaults to `JsonMode.SERVER`, compiling the typed `SELECT` into a decorrelated CTE JSON aggregation directly inside PostgreSQL and returning ready-to-send UTF-8 JSON `bytes` for `Response(content=payload, media_type="application/json")` — skipping Python model hydration and Pydantic serialization altogether. Pass `mode=pgd.enums.JsonMode.CLIENT` to opt into client-side encoding.
 
 ## 2. Exercise the API and inspect `pool.stats()`
 
@@ -220,7 +220,7 @@ async def exercise_desk_api(pool: pgd.Pool) -> None:
 
 - `"Raja@Savanna.ORG"` passed straight through `LowerEmail` on insert and returned `raja@savanna.org` plus the PostgreSQL virtual `full_name` (`Raja Ngorongoro`) and `UUIDv7` badge; re-posting the same email triggered `@app.exception_handler(pgd.UniqueViolationError)` and returned `409`.
 - `PATCH /guests/{id}` with `{"phone": "+255 754 000 111"}` marked **only** `dirty=['phone']`, and a follow-up `PATCH` with `{"phone": None}` cleared `phone` back to `None` while still leaving every omitted column untouched. Patching a missing ID triggered `@app.exception_handler(pgd.NoResultError)` for a clean `404`.
-- `GET /guests-raw` returned valid UTF-8 JSON encoded in Rust directly from PostgreSQL's binary wire rows without constructing a single Python `Guest` object.
+- `GET /guests-raw` returned valid UTF-8 JSON aggregated directly by PostgreSQL without constructing a single Python `Guest` object.
 - `GET /openapi.json` confirmed FastAPI's generated OpenAPI contract exposes all four routes and that `GuestCreate` includes `email` while excluding server-generated columns (`guest_id`, `full_name`).
 - `pool.stats()` confirmed `+7 queries executed, open_conns=1` — and every query carried its `/* op:api.* */` comment tag for `pg_stat_statements` and APM dashboards.
 
@@ -352,7 +352,7 @@ WHERE email = $1;
 > - [x] Mapped `pgd.NoResultError` → `404` and `pgd.UniqueViolationError` → `409` via `@app.exception_handler`
 > - [x] Derived FastAPI request & OpenAPI schemas automatically with `pgd.Create[T]` and `pgd.Patch[T]`
 > - [x] Applied dirty-only updates (including explicit `null` clears) with `db.update(guest_id, body)`
-> - [x] Encoded JSON bytes directly in Rust from PG binary rows with `pool.json()`
+> - [x] Aggregated JSON bytes directly in PostgreSQL in 1 RTT with `pool.json()`
 > - [x] Monitored query counts and open connections with `pool.stats()` and `.tag()`
 
 > [!TIP]
@@ -365,7 +365,7 @@ WHERE email = $1;
 <!-- /dorm:dives -->
 
 > [!NOTE]
-> **Also in `pgdorm`:** Switch between client wire transcoding (`mode="wire"`) and PostgreSQL-side `json_agg` (`pool.json(q, mode="server")` via `JsonMode`), and plug in custom observability with `TelemetryHook` + `set_telemetry` — see the [Runtime & Pool Reference](../reference/runtime-and-pool.md).
+> **Also in `pgdorm`:** `pool.json()` defaults to PostgreSQL-side decorrelated CTE aggregation (`pgd.enums.JsonMode.SERVER`) and supports explicit client-side encoding (`pool.json(q, mode=pgd.enums.JsonMode.CLIENT)`), and you can plug in custom observability with `TelemetryHook` + `set_telemetry` — see the [Runtime & Pool Reference](../reference/runtime-and-pool.md).
 
 > [!NOTE]
 > **📝 Sticky note from Management**

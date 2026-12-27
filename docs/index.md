@@ -3,7 +3,7 @@
 
 ![The Elephant Dormitory, a hostel for elephants in Lisbon, at night](assets/art/brand/cover.svg)
 
-**100% Python coverage stops at the database driver.** `pgdorm` is the 100%-PostgreSQL typed ORM for Python: typed `__slots__` models, a 1-RTT Rust binary wire engine, compile-time join guardrails, lock-safe online migrations, and live **Structural SQL AST Branch Coverage** proved directly inside PostgreSQL.
+**100% Python coverage stops at the database driver.** `pgdorm` is the 100%-PostgreSQL pure-Python typed ORM: typed `__slots__` models, a 1-RTT binary wire engine, compile-time join guardrails, lock-safe online migrations, and live **Structural SQL AST Branch Coverage** proved directly inside PostgreSQL.
 
 **[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Benchmarks](benchmarks/index.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Postgres CodeGraph](guide/codegraph.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md)
 
@@ -173,7 +173,7 @@ async def hazard_guardrails_and_opt_ins(pool: pgd.Pool) -> None:
 ## Four pillars built around PostgreSQL
 
 - **Close the SQL Coverage Gap (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
-- **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)`, `pool.json()` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes, transcode binary rows straight to UTF-8 JSON bytes in Rust, and assert `tr.rtts == 1` in CI. **[See Benchmarks →](benchmarks/index.md)** · **[Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
+- **1-RTT Binary Wire (`tx.pipeline(commit=True)`, `pool.json()` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes, aggregate JSON directly in PostgreSQL (`JsonMode.SERVER` default), and assert `tr.rtts == 1` in CI. **[See Benchmarks →](benchmarks/index.md)** · **[Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
 - **Guardrails Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous or unindexed joins at compile time with zero raw SQL strings, and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
 - **Lock-Safe Online Migrations (`pgdorm plan` &amp; `pgdm.check_drift()`)**: plan `CONCURRENTLY` + `NOT VALID` DDL, fail closed on table rewrites and destructive drops, run 1-RTT CTE backfills, and detect live `pg_catalog` drift. **[Explore Migrations →](migrations/index.md)**
 
@@ -203,7 +203,7 @@ Every code block is pulled verbatim from a runnable script in [`examples/`](../e
 - **[The Nightly Feed](story/13_staging_and_merge_import.md)**: Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip.
 - **[Lisbon Can't See Porto](story/14_multitenancy_rls.md)**: Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer.
 - **[A Million Door Scans](story/15_partitioning_door_events.md)**: Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped.
-- **[The Booking Desk API](story/18_web_api_and_telemetry.md)**: FastAPI request models derived from your tables, and JSON encoded directly from wire bytes in Rust.
+- **[The Booking Desk API](story/18_web_api_and_telemetry.md)**: FastAPI request models derived from your tables, and JSON aggregated directly by PostgreSQL in 1 RTT.
 - **[Renovating While Open](story/19_online_migrations.md)**: Schema changes planned into lock-friendly steps, applied while the lobby stays open.
 <!-- /dorm:features -->
 

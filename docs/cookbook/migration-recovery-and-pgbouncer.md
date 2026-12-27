@@ -4,7 +4,7 @@
 
 This operator runbook covers the three production recovery and deployment procedures verified continuously against live PostgreSQL and PgBouncer:
 
-1. **Stale `RUNNING` lease recovery** in `_pgdorm.migration_record`
+1. **Stale `RUNNING` lease recovery** in `_pgdm.migration_record`
 2. **Interrupted `CREATE [UNIQUE] INDEX CONCURRENTLY` (`INVALID` index) recovery**
 3. **End-to-end PgBouncer `DualPool` wiring** (`dual.direct` for `MigrationApp` + `dual.tx` for app traffic)
 
@@ -12,7 +12,7 @@ This operator runbook covers the three production recovery and deployment proced
 
 ## 1. Recovering from a Stale `RUNNING` Lease Row
 
-Every `MigrationApp.upgrade()` / `sync()` / `upgrade_schema()` run records a durable lease row in `_pgdorm.migration_record` (`migration_status_type_id = RUNNING`, `locked_by`, `lease_expires_at`, controlled by `pgdm.LockPolicy(lease_seconds=...)`).
+Every `MigrationApp.upgrade()` / `sync()` / `upgrade_schema()` run records a durable lease row in `_pgdm.migration_record` (`migration_status_type_id = RUNNING`, `locked_by`, `lease_expires_at`, controlled by `pgdm.LockPolicy(lease_seconds=...)`).
 
 ### What happens automatically
 

@@ -79,8 +79,8 @@ def chart_arrow_polars(adapters: AdapterList, scale: dict[str, Any]) -> str:
                 f"6. PostgreSQL \u2194 Polars ({scale['arrow_rows']:,} rows) "
                 "— Total CPU: Client + PG Server"
             ),
-            subtitle="pgdorm Rust COPY BINARY + Arrow C Stream vs ORM row/dict bridges",
-            footer="pgdorm decodes/encodes binary COPY in Rust with zero Python row objects.",
+            subtitle="pgdorm binary COPY streaming vs ORM row/dict bridges",
+            footer="pgdorm streams binary PG v3 COPY frames without intermediate row dicts.",
             id_prefix="bench-arrow-polars",
         ),
         rows,
@@ -197,9 +197,7 @@ def chart_nested_json(adapters: AdapterList, scale: dict[str, Any]) -> str:
                 "pgdorm columnar Select.include().into() + pool.json() (1 RTT) "
                 "vs ORM prefetch + JSON"
             ),
-            footer=(
-                "pgdorm fetches columnar binary arrays in 1 RTT and streams nested JSON from Rust."
-            ),
+            footer=("pgdorm aggregates nested JSON via decorrelated CTEs in 1 single RTT."),
             id_prefix="bench-nested-json",
         ),
         rows,

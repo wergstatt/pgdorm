@@ -23,7 +23,7 @@ Interactive Python helpers are great inside scripts and tests, while production 
 
 1. configure `[tool.pgdorm]` in `pyproject.toml` once (`app`, `dsn`, `ignore_tables`),
 2. run `pgdorm doctor --write-probe --json` to verify PostgreSQL wire & write capabilities before deploying,
-3. preview diffs (`plan --json`), generate checksummed Python migrations (`migration render`), apply (`sync` / `migration upgrade`), and inspect `_pgdorm` (`status`, `migration history`),
+3. preview diffs (`plan --json`), generate checksummed Python migrations (`migration render`), apply (`sync` / `migration upgrade`), and inspect `_pgdm` (`status`, `migration history`),
 4. enforce CI drift gates with `pgdorm drift` (exit `0` clean, exit `2` drifted, exit `0` when isolated with `--ignore-table`),
 5. lock out accidental `ReadPool` migrations at type-check time.
 
@@ -129,8 +129,8 @@ async def run_cli_lifecycle(pool: pgd.Pool) -> None:
 | :---: | :--- |
 | `0` | Clean / succeeded (no drift) |
 | `1` | Configuration error, missing `[cli]` extra or DSN/`--app`, failed `doctor` probe, or `MigrationError` |
-| `2` | `pgdorm drift` detected live `pg_catalog` divergence from `_pgdorm`, or `plan --check` found pending changes |
-| `3` | `pgdorm drift` found no baseline recorded in `_pgdorm` |
+| `2` | `pgdorm drift` detected live `pg_catalog` divergence from `_pgdm`, or `plan --check` found pending changes |
+| `3` | `pgdorm drift` found no baseline recorded in `_pgdm` |
 
 ## 3. Static safety in CI: `ReadPool` rejected before tests even run
 

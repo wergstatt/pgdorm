@@ -265,7 +265,7 @@ def render_llms_txt(site_url: str = "", *, full_text: str | None = None) -> str:
     lines = [
         "# pgdorm",
         "",
-        "> 100%-PostgreSQL typed Python ORM with a Rust 1-RTT binary wire pipeline, "
+        "> 100%-PostgreSQL pure-Python typed ORM with a 1-RTT binary wire pipeline, "
         "constant SQL shapes, and structural SQL AST branch coverage proven directly "
         "inside live PostgreSQL.",
         "",
@@ -276,7 +276,7 @@ def render_llms_txt(site_url: str = "", *, full_text: str | None = None) -> str:
         f"- Zero-install sandboxes: `uv run {try_url}` (1-RTT + SQL coverage demo) "
         f"and `uv run {audit_url}` (read-only schema audit).",
         "- MCP code graph: `pgdorm-codegraph serve --mcp` "
-        "(10-tool PostgreSQL-backed symbol, FFI, and schema graph).",
+        "(PostgreSQL-backed `_pgdc` symbol, call, and schema graph).",
         '- Core idioms: explicit `schema="..."` on every `pgd.Table`, `<table_name>_id` '
         "identity PK, zero raw SQL (typed AST + `Select.include()` + "
         "`tx.pipeline(commit=True)`), and `.md` twins on every page.",

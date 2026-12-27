@@ -124,7 +124,7 @@ async def nested_rooms_with_include(pool: pgd.Pool) -> None:
 **What just happened**
 
 - PostgreSQL collects only the requested `Room` columns (`number`, `floor`), sorted by `Room.number.asc()`, into native binary columnar `array_agg(...)` vectors in one index-backed probe and hydrates each element directly into `RoomSummary`.
-- Even if a dormitory has zero rooms, the outer `LEFT JOIN` preserves the parent row with `NULL` aggregates, which Rust hydrates cleanly into an empty list (`[]`) instead of dropping the dormitory.
+- Even if a dormitory has zero rooms, the outer `LEFT JOIN` preserves the parent row with `NULL` aggregates, which `pgdorm` hydrates cleanly into an empty list (`[]`) instead of dropping the dormitory.
 
 > [!TIP]
 > **🦛 Otis's basement: why `ExplainOptions(disable_seqscan=True)` in `explain()`?**

@@ -14,9 +14,9 @@ For side-by-side Python and compiled SQL across search, `LATERAL` joins, and DML
 
 | Stack | How it works | What changes in `pgdorm` |
 | :--- | :--- | :--- |
-| **SQLModel** | Pydantic + SQLAlchemy `Session` wrapper | Models are zero-`__dict__` `__slots__` classes (no Pydantic overhead on DB reads); `pgd.Create[T]` / `pgd.Patch[T]` generate API DTOs on demand; Rust wire client replaces Python driver + Session tracking. |
+| **SQLModel** | Pydantic + SQLAlchemy `Session` wrapper | Models are zero-`__dict__` `__slots__` classes (no Pydantic overhead on DB reads); `pgd.Create[T]` / `pgd.Patch[T]` generate API DTOs on demand; built-in pure-Python binary wire client replaces external drivers + Session tracking. |
 | **Prisma** | External schema DSL (`.prisma`) + codegen | Pure Python `pgd.Table` classes are the single source of truth — no separate DSL or codegen step, and native PostgreSQL primitives (`MERGE`, `SKIP LOCKED`, `WITHOUT OVERLAPS`, `LATERAL`) work without `$queryRaw`. |
-| **Supabase SDK (`postgrest-py`)** | HTTP REST calls through PostgREST | Direct binary PostgreSQL v3 wire protocol in Rust: multi-statement transactions (`tx.pipeline(commit=True)`), `FOR UPDATE SKIP LOCKED`, `pg_temp` staging, and `local_settings=` RLS in **1 RTT** (and still works seamlessly against hosted Supabase + Supavisor via `pool_mode=pgd.enums.PoolMode.TRANSACTION`). |
+| **Supabase SDK (`postgrest-py`)** | HTTP REST calls through PostgREST | Direct binary PostgreSQL v3 wire protocol over `asyncio`: multi-statement transactions (`tx.pipeline(commit=True)`), `FOR UPDATE SKIP LOCKED`, `pg_temp` staging, and `local_settings=` RLS in **1 RTT** (and still works seamlessly against hosted Supabase + Supavisor via `pool_mode=pgd.enums.PoolMode.TRANSACTION`). |
 | **SQLAlchemy 2 / Django / Psycopg 3** | Unit-of-work ORM or raw SQL strings | Explicit queries with zero implicit lazy loads, constant-shape prepared statements (`= ANY($1)` / `UNNEST`), compile-time `JoinLintError` / `UnsafeDmlError` guardrails, and 1-RTT pipelining. |
 
 ## Vocabulary map
@@ -37,7 +37,7 @@ For side-by-side Python and compiled SQL across search, `LATERAL` joins, and DML
 | String `polymorphic_identity` | `pgd.discriminator(TypeTable.pk)` + `variant=Enum.X` | [Ch. 7](../story/07_inheritance_payments_tasks.md) |
 | `with_for_update(skip_locked=True)` | `.for_update(skip_locked=True)` | [Ch. 8](../story/08_transactions_locks_queue.md) |
 | Multiple sequential `await`s | `pool.pipeline()` (reads) or `tx.pipeline(commit=True)` + `pgd.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |
-| Server-side `json_agg` / fast JSON APIs | `await pool.json(q, mode="server")` (or `mode="wire"`) | [Ch. 18](../story/18_web_api_and_telemetry.md), [Runtime Reference](../reference/runtime-and-pool.md) |
+| Server-side `json_agg` / fast JSON APIs | `await pool.json(q)` (`JsonMode.SERVER` default, or `mode=pgd.enums.JsonMode.CLIENT`) | [Ch. 18](../story/18_web_api_and_telemetry.md), [Runtime Reference](../reference/runtime-and-pool.md) |
 | Alembic / Django migrations | `pgdorm.migrate` (`pgdorm adopt --from-alembic` / `--from-django`, `plan --sql`, `migration render --from-empty`, `upgrade --dry-run`, `rebase`, `squash`) | [Ch. 19](../story/19_online_migrations.md), [Migration Cookbook](../migrations/cookbook.md) |
 | Existing DB adoption | `schemas=` + `read_only=True` stubs + logical `on=` joins + `baseline_schema` | [Adopting Existing Databases](../assimilation/index.md) |
 | `BaseModel` Create/Patch DTOs | `pgd.Create[T]` and `pgd.Patch[T]` | [Ch. 18](../story/18_web_api_and_telemetry.md) |
@@ -136,7 +136,7 @@ Unlike repository-only read scopes that silently skip `UPDATE` and `DELETE`, `pg
 
 ### Adopting Existing Databases (Alembic & Django Cutover)
 
-- **One-command Alembic or Django adoption (`pgdorm adopt`):** Import your existing `alembic_version` (including full `alembic/versions/` revision DAG lineage) or `django_migrations` history directly into `_pgdorm.legacy_migration_record`, record a `_pgdorm` baseline snapshot (automatically ignoring the legacy version table), and optionally emit a canonical initial `Migration` with `--render-initial`:
+- **One-command Alembic or Django adoption (`pgdorm adopt`):** Import your existing `alembic_version` (including full `alembic/versions/` revision DAG lineage) or `django_migrations` history directly into `_pgdm.legacy_migration_record`, record a `_pgdm` baseline snapshot (automatically ignoring the legacy version table), and optionally emit a canonical initial `Migration` with `--render-initial`:
   ```bash
   # From Alembic (pass path to alembic/versions for full parent lineage)
   pgdorm adopt --from-alembic alembic/versions --render-initial --dsn "$DATABASE_URL"

@@ -1,6 +1,6 @@
 # Models & Types
 
-`pgdorm` models are slot-backed Python classes (`__slots__`, zero `__dict__`) that compile directly to PostgreSQL DDL and Rust IR specs.
+`pgdorm` models are slot-backed Python classes (`__slots__`, zero `__dict__`) that compile directly to PostgreSQL DDL and typed IR specs.
 
 See [Hello Dorm](../story/01_hello_dorm.md), [Column Types & DDL](../story/04_column_types_and_ddl.md), [Temporal Bookings](../story/06_temporal_bookings.md), [Inheritance, Payments & Tasks](../story/07_inheritance_payments_tasks.md), and [Partitioning Door Events](../story/15_partitioning_door_events.md).
 
@@ -1057,7 +1057,7 @@ class JsonMode(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-Controls whether `Pool.json(...)` / `Pool.json_one(...)` serializes JSON in Rust (`"client"`, zero Python object allocation) or via PostgreSQL (`"server"`). See [Wire & JSON](../story/field_notes_wire_and_json.md).
+Controls whether `Pool.json(...)` / `Pool.json_one(...)` aggregates JSON inside PostgreSQL via decorrelated CTEs (`JsonMode.SERVER`, default) or serializes decoded wire cells on the client (`JsonMode.CLIENT`, explicit opt-in). See [Wire & JSON](../story/field_notes_wire_and_json.md).
 
 ### `TsVector` {#TsVector}
 
@@ -1089,7 +1089,7 @@ type PgValue = PgScalar | Range[object] | Sequence[object] | Mapping[str, object
 ```
 <!-- /dorm:sig -->
 
-Union of all Python values accepted as bind parameters by the Rust wire encoder.
+Union of all Python values accepted as bind parameters by the binary wire encoder.
 
 ---
 
@@ -1229,7 +1229,7 @@ def to_svg_erd(
 Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-Validates the schema set (`SchemaLintError` on collisions) and renders a deterministic SVG Entity-Relationship Diagram in Rust.
+Validates the schema set (`SchemaLintError` on collisions) and renders a deterministic pure-Python SVG Entity-Relationship Diagram.
 
 Pass `focus=(...)` to draw an *excerpt*: the focus tables in full with a highlighted border and a `NEW` tag, their direct foreign-key neighbours faded with key columns only, and every other table left out. The Renovations tutorial uses this to show each step's additions in context.
 
@@ -1241,7 +1241,7 @@ def engine_version() -> str: ...
 ```
 <!-- /dorm:sig -->
 
-Returns the compiled `pgdorm` Rust/Python package version string.
+Returns the installed `pgdorm` package version string.
 
 ### `min_postgres_version` {#min_postgres_version}
 

@@ -184,7 +184,7 @@ STORY_LATE_PAGES: tuple[Page, ...] = (
             features=("pgd.Create[T]", "pgd.Patch[T]", "pool.json()", "pool.stats()", ".tag()"),
             pitch=(
                 "FastAPI request models derived from your tables, "
-                "and JSON encoded directly from wire bytes in Rust."
+                "and JSON aggregated directly by PostgreSQL in 1 RTT."
             ),
             scene="launch",
             tech_nav="FastAPI, Wire JSON & Stats",

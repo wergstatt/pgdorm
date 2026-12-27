@@ -67,7 +67,7 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
-| 18 | [The Booking Desk API](18_web_api_and_telemetry.md) | FastAPI request models derived from your tables, and JSON encoded directly from wire bytes in Rust. | `pgd.Create[T]` `pgd.Patch[T]` `pool.json()` |
+| 18 | [The Booking Desk API](18_web_api_and_telemetry.md) | FastAPI request models derived from your tables, and JSON aggregated directly by PostgreSQL in 1 RTT. | `pgd.Create[T]` `pgd.Patch[T]` `pool.json()` |
 | 19 | [Renovating While Open](19_online_migrations.md) | Schema changes planned into lock-friendly steps, applied while the lobby stays open. | `plan_migration()` `sync_schema()` `check_drift()` |
 <!-- /dorm:chapters -->
 

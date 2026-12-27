@@ -1,6 +1,6 @@
 # Migrations: Runner, Ledger & Exceptions
 
-Core execution lifecycle (`sync_schema`, `upgrade_schema`, `baseline_schema`), `_pgdorm` ledger records, structured migration exceptions, and `pgdorm.migrate.enums`. See [Renovations Ch. 3 — Versioned Migrations](../migrations/03_versioned_migrations.md), [Chapter 19](../story/19_online_migrations.md), [Adopting Existing Databases](../assimilation/index.md), and sibling references: [Snapshots & Diff](migrations-snapshots-and-diff.md) and [Operations](migrations-ops.md).
+Core execution lifecycle (`sync_schema`, `upgrade_schema`, `baseline_schema`), `_pgdm` ledger records, structured migration exceptions, and `pgdorm.migrate.enums`. See [Renovations Ch. 3 — Versioned Migrations](../migrations/03_versioned_migrations.md), [Chapter 19](../story/19_online_migrations.md), [Adopting Existing Databases](../assimilation/index.md), and sibling references: [Snapshots & Diff](migrations-snapshots-and-diff.md) and [Operations](migrations-ops.md).
 
 ---
 
@@ -86,7 +86,7 @@ async def baseline_schema(
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
 <!-- /dorm:sig -->
 
-Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration_record`. Enforces closed-world foreign-key closure across the managed `schemas=` boundary so unmanaged cross-schema FK targets fail loudly before recording a baseline. Returns a persisted `MigrationRecord` ledger row — **not** a code-defined `pgdm.Migration`. Do not pass the return value of `baseline_schema()` (or `sync_schema()`) into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, both of which reject `MigrationRecord` entries with `TypeError`.
+Adopt an existing schema (e.g. from `create_all()`) into `_pgdm.migration_record`. Enforces closed-world foreign-key closure across the managed `schemas=` boundary so unmanaged cross-schema FK targets fail loudly before recording a baseline. Returns a persisted `MigrationRecord` ledger row — **not** a code-defined `pgdm.Migration`. Do not pass the return value of `baseline_schema()` (or `sync_schema()`) into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, both of which reject `MigrationRecord` entries with `TypeError`.
 
 ### `AdoptOptions` {#AdoptOptions}
 
@@ -141,7 +141,7 @@ async def adopted_history(
 Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
 <!-- /dorm:sig -->
 
-Returns imported `LegacyMigrationRecord` provenance rows from `_pgdorm.legacy_migration_record` for `schema=`. Accepts any `ReadPool`. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
+Returns imported `LegacyMigrationRecord` provenance rows from `_pgdm.legacy_migration_record` for `schema=`. Accepts any `ReadPool`. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
 
 ### `adopt_schema` {#adopt_schema}
 
@@ -160,7 +160,7 @@ async def adopt_schema(
 Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
 <!-- /dorm:sig -->
 
-Baseline an existing schema whose history lives in an external version table (`alembic_version` or `django_migrations`) and record imported provenance rows in `_pgdorm.legacy_migration_record` alongside the new `_pgdorm.migration_record` baseline row. Automatically adds the external version table to `ignore_tables` so subsequent `check_drift()` calls stay clean. Pass `versions_dir=` to parse full revision lineage graphs when adopting from an `alembic_version` directory. See [Adopting Existing Databases](../assimilation/index.md) and [Coming From Another ORM?](../guide/coming-from-other-orms.md).
+Baseline an existing schema whose history lives in an external version table (`alembic_version` or `django_migrations`) and record imported provenance rows in `_pgdm.legacy_migration_record` alongside the new `_pgdm.migration_record` baseline row. Automatically adds the external version table to `ignore_tables` so subsequent `check_drift()` calls stay clean. Pass `versions_dir=` to parse full revision lineage graphs when adopting from an `alembic_version` directory. See [Adopting Existing Databases](../assimilation/index.md) and [Coming From Another ORM?](../guide/coming-from-other-orms.md).
 
 ### `check_drift` {#check_drift}
 
@@ -179,7 +179,7 @@ async def check_drift(
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +4 more
 <!-- /dorm:sig -->
 
-Compare last `_pgdorm.migration_record` snapshot against live `pg_catalog` state.
+Compare last `_pgdm.migration_record` snapshot against live `pg_catalog` state.
 
 ### `ensure_pgdorm_schema` {#ensure_pgdorm_schema}
 
@@ -191,9 +191,9 @@ async def ensure_pgdorm_schema(pool: Pool) -> None: ...
 Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
 <!-- /dorm:sig -->
 
-Self-hosted bootstrap & self-migration of the internal `_pgdorm` schema.
+Self-hosted bootstrap & self-migration of the internal `_pgdm` schema.
 
-The bootstrap stamps a fingerprint of the ledger layout into `_pgdorm.ledger_layout`, and each pool remembers the stamp once it has seen it. After that, `ensure_pgdorm_schema` and the ledger reads (`migration_history`, …) cost no extra round trip. The first call on a new pool reads the stamp in 1 round trip. Only a missing or different stamp takes the locked introspect-and-diff path. If someone drops `_pgdorm` under a running pool, the next ledger read sees the missing relation, forgets the stamp and checks again.
+The bootstrap stamps a fingerprint of the ledger layout into `_pgdm.ledger_layout`, and each pool remembers the stamp once it has seen it. After that, `ensure_pgdorm_schema` and the ledger reads (`migration_history`, …) cost no extra round trip. The first call on a new pool reads the stamp in 1 round trip. Only a missing or different stamp takes the locked introspect-and-diff path. If someone drops `_pgdm` under a running pool, the next ledger read sees the missing relation, forgets the stamp and checks again.
 
 ### `execute_step` {#execute_step}
 
@@ -210,7 +210,7 @@ async def execute_step(
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
-Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or Python).
+Execute one compiler-produced `MigrationStep` (typed DDL, binary query, or Python).
 
 ### `migration_events` {#migration_events}
 
@@ -227,7 +227,7 @@ async def migration_events(
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
-Return `_pgdorm.migration_event_record` rows as hydrated `MigrationEventRecord`s.
+Return `_pgdm.migration_event_record` rows as hydrated `MigrationEventRecord`s.
 
 ### `migration_history` {#migration_history}
 
@@ -243,7 +243,7 @@ async def migration_history(
 Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
-Return all `_pgdorm.migration_record` rows for `schema` as hydrated `MigrationRecord`s.
+Return all `_pgdm.migration_record` rows for `schema` as hydrated `MigrationRecord`s.
 
 ### `migration_steps` {#migration_steps}
 
@@ -260,7 +260,7 @@ async def migration_steps(
 Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
-Return `_pgdorm.migration_step_record` rows as hydrated `MigrationStepRecord`s.
+Return `_pgdm.migration_step_record` rows as hydrated `MigrationStepRecord`s.
 
 ### `plan_migration` {#plan_migration}
 
@@ -361,7 +361,7 @@ async def sync_schema(
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +4 more
 <!-- /dorm:sig -->
 
-Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration_record` record.
+Mode A: zero-file declarative sync returning the persisted `_pgdm.migration_record` record.
 
 ### `plan_upgrade` {#plan_upgrade}
 
@@ -382,7 +382,7 @@ async def plan_upgrade(
 Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
 <!-- /dorm:sig -->
 
-Computes a read-only dry-run plan (`UpgradeDryRunPlan`) of pending versioned migrations, transaction batches, lock levels, hazards, and compiled SQL without executing DDL or mutating `_pgdorm`. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
+Computes a read-only dry-run plan (`UpgradeDryRunPlan`) of pending versioned migrations, transaction batches, lock levels, hazards, and compiled SQL without executing DDL or mutating `_pgdm`. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
 
 ### `UpgradeDryRunPlan` {#UpgradeDryRunPlan}
 
@@ -419,7 +419,7 @@ async def upgrade_schema(
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +3 more
 <!-- /dorm:sig -->
 
-Mode B: apply ordered `pgdm.Migration` values with checksum & baseline verification. `MigrationApp.resolve_migrations(migrations_dir=...)` resolves revisions uniformly across programmatic `app.upgrade()` / `app.baseline()` and CLI `pgdorm migration upgrade` / `pgdorm baseline` (explicit `migrations_dir` override → `app.migrations` → auto-discovered `app.migrations_dir`). When a mixed transactional and non-transactional migration fails mid-way, re-running resumes safely from the first incomplete step, recording already-applied steps as `MigrationEventType.STEP_SKIP` in `_pgdorm.migration_event_record` and attributing exact failing steps inside transactional DDL batches via caller-relative `stmt_index`. Raises `TypeError` if `migrations` contains any non-`Migration` entry (such as a persisted `MigrationRecord` row returned by `baseline_schema()` or `sync_schema()`).
+Mode B: apply ordered `pgdm.Migration` values with checksum & baseline verification. `MigrationApp.resolve_migrations(migrations_dir=...)` resolves revisions uniformly across programmatic `app.upgrade()` / `app.baseline()` and CLI `pgdorm migration upgrade` / `pgdorm baseline` (explicit `migrations_dir` override → `app.migrations` → auto-discovered `app.migrations_dir`). When a mixed transactional and non-transactional migration fails mid-way, re-running resumes safely from the first incomplete step, recording already-applied steps as `MigrationEventType.STEP_SKIP` in `_pgdm.migration_event_record` and attributing exact failing steps inside transactional DDL batches via caller-relative `stmt_index`. Raises `TypeError` if `migrations` contains any non-`Migration` entry (such as a persisted `MigrationRecord` row returned by `baseline_schema()` or `sync_schema()`).
 
 ## Migration Chains & Ledger
 
@@ -494,7 +494,7 @@ class MigrationRecord(Table, schema=PGDORM_SCHEMA):
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
-Persisted migration execution record in `_pgdorm.migration_record` (returned by `baseline_schema()`, `sync_schema()`, `upgrade_schema()`, and `migration_history()`). Distinct from code-defined `pgdm.Migration` definitions: passing a `MigrationRecord` into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` raises `TypeError`.
+Persisted migration execution record in `_pgdm.migration_record` (returned by `baseline_schema()`, `sync_schema()`, `upgrade_schema()`, and `migration_history()`). Distinct from code-defined `pgdm.Migration` definitions: passing a `MigrationRecord` into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` raises `TypeError`.
 
 ### `MigrationStatus` {#MigrationStatus}
 
@@ -533,7 +533,7 @@ class MigrationStepRecord(Table, schema=PGDORM_SCHEMA):
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
-Persisted per-step DDL or `RunPython` execution row in `_pgdorm.migration_step_record` (returned by `migration_steps()`). Tracks `step_index`, `op_kind`, `target_table`, compiled `sql_text`, lock mode, hazard level, transactional flag, status (`MigrationStatus`), and `duration_ms`.
+Persisted per-step DDL or `RunPython` execution row in `_pgdm.migration_step_record` (returned by `migration_steps()`). Tracks `step_index`, `op_kind`, `target_table`, compiled `sql_text`, lock mode, hazard level, transactional flag, status (`MigrationStatus`), and `duration_ms`.
 
 ### `MigrationEventRecord` {#MigrationEventRecord}
 
@@ -554,7 +554,7 @@ class MigrationEventRecord(Table, schema=PGDORM_SCHEMA):
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
-Immutable append-only migration audit event stored in `_pgdorm.migration_event_record` (returned by `migration_events()`), recording lifecycle transitions (`MigrationEventType`), `step_index`, `duration_ms`, and optional diagnostic `detail`.
+Immutable append-only migration audit event stored in `_pgdm.migration_event_record` (returned by `migration_events()`), recording lifecycle transitions (`MigrationEventType`), `step_index`, `duration_ms`, and optional diagnostic `detail`.
 
 ### `MigrationEventType` {#MigrationEventType}
 
@@ -566,7 +566,7 @@ class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA): ...
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
-Lookup `TypeTable` in `_pgdorm` classifying migration audit events: `START`, `STEP_OK`, `STEP_FAIL`, `COMPLETE`, `BASELINE`, `DRIFT`, and `STEP_SKIP` (emitted when resuming a partially failed mixed transactional / non-transactional migration past already-committed steps).
+Lookup `TypeTable` in `_pgdm` classifying migration audit events: `START`, `STEP_OK`, `STEP_FAIL`, `COMPLETE`, `BASELINE`, `DRIFT`, and `STEP_SKIP` (emitted when resuming a partially failed mixed transactional / non-transactional migration past already-committed steps).
 
 ### `LegacyMigrationRecord` {#LegacyMigrationRecord}
 
@@ -588,7 +588,7 @@ class LegacyMigrationRecord(Table, schema=PGDORM_SCHEMA):
 Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
 <!-- /dorm:sig -->
 
-Imported provenance row stored in `_pgdorm.legacy_migration_record` by `adopt_schema()` / `pgdorm adopt`, preserving external `source_tool`, `legacy_id`, `app_label`, `title`, `parent_ids`, and `applied_at` metadata linked to the adopting `MigrationRecord`.
+Imported provenance row stored in `_pgdm.legacy_migration_record` by `adopt_schema()` / `pgdorm adopt`, preserving external `source_tool`, `legacy_id`, `app_label`, `title`, `parent_ids`, and `applied_at` metadata linked to the adopting `MigrationRecord`.
 
 ---
 
@@ -628,7 +628,7 @@ class HistoryDivergenceError(MigrationError): ...
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
 <!-- /dorm:sig -->
 
-Raised when local migration history diverges from `_pgdorm.migration_record` (missing applied revisions, broken snapshot hash chains, or dirty failed migrations).
+Raised when local migration history diverges from `_pgdm.migration_record` (missing applied revisions, broken snapshot hash chains, or dirty failed migrations).
 
 ### `MigrationError` {#MigrationError}
 
