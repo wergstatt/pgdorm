@@ -37,10 +37,28 @@ def _has_typed_expr_sibling(values: Sequence[object]) -> str | None:
 
 @overload
 def case[T](
+    *whens: tuple[BoolPredicate, Expr[T]],
+    else_: Expr[T],
+    pg_type: str | None = None,
+) -> Expr[T]: ...
+@overload
+def case[T](
+    *whens: tuple[BoolPredicate, Expr[T]],
+    else_: T,
+    pg_type: str | None = None,
+) -> Expr[T]: ...
+@overload
+def case[T](
     *whens: tuple[BoolPredicate, T | Expr[T]],
     else_: T | Expr[T],
     pg_type: str | TypeForm[T] | None = None,
 ) -> Expr[T]: ...
+@overload
+def case[T](
+    *whens: tuple[BoolPredicate, Expr[T] | None],
+    else_: Expr[T] | T | None = ...,
+    pg_type: str | TypeForm[T] | None = None,
+) -> Expr[T | None]: ...
 @overload
 def case[T](
     *whens: tuple[BoolPredicate, T | Expr[T] | None],

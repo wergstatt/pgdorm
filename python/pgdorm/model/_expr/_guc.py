@@ -96,9 +96,7 @@ class Setting[T](SettingBase):
             raise TypeError(
                 f"Setting {self.name!r} expects {vt.__name__}, got {type(value).__name__}"
             )
-        if isinstance(value, Enum):
-            return str(int(value.value))
-        return str(value)
+        return str(int(value.value)) if isinstance(value, Enum) else str(value)
 
     @overload
     def current(self, *, missing_ok: Literal[False], empty_as_null: Literal[False]) -> Expr[T]: ...

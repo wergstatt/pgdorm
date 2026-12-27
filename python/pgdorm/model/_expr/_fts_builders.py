@@ -246,9 +246,8 @@ def concat_template(template: Template) -> Expr[str]:
     binders: list[tuple[str, SlotBinder]] = []
     for item in template:
         if isinstance(item, str):
-            if item:
-                args.append(LitNode(value=item, pg_type="text"))
-        elif isinstance(item, Interpolation):
+            args.append(LitNode(value=item, pg_type="text"))
+        else:
             n, b = _encode_template_interp(item)
             args.append(n)
             binders.extend(b)

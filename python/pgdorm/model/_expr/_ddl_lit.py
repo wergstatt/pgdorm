@@ -76,9 +76,7 @@ def _emit_int_lit_ddl(val: int, pg_type: str | None) -> str:
 
 
 def _emit_temporal_lit_ddl(val: datetime | date | time | timedelta, pg_type: str | None) -> str:
-    formatted = format_temporal_for_ddl(val)
-    if formatted is None:
-        return quote_literal(str(val))
+    formatted = format_temporal_for_ddl(val) or str(val)
     if pg_type in ("timestamp", "timestamptz", "date", "time", "interval"):
         cast_ty = pg_type
     elif isinstance(val, datetime):

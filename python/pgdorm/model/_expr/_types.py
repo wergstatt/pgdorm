@@ -358,25 +358,22 @@ def _resolve_scalar_type(
 def _resolve_container_pg_type(
     origin: object,
     base: object,
-    ann: object,
     *,
     col_origin: object,
     nullable: bool,
     collation: str | None,
 ) -> ResolvedType | None:
     if origin is list:
-        args = get_args(base)
-        if len(args) != 1:
-            raise TypeError(f"Unsupported bare list annotation: {ann!r}")
         return _resolve_array_type(
-            args[0], col_origin=col_origin, nullable=nullable, collation=collation
+            get_args(base)[0], col_origin=col_origin, nullable=nullable, collation=collation
         )
     if origin is Range:
-        args = get_args(base)
-        if len(args) != 1:
-            raise TypeError(f"Range[...] requires an element type, got {ann!r}")
         return _resolve_range_type(
-            args[0], col_origin=col_origin, nullable=nullable, collation=collation, raw_range=base
+            get_args(base)[0],
+            col_origin=col_origin,
+            nullable=nullable,
+            collation=collation,
+            raw_range=base,
         )
     return None
 
@@ -388,9 +385,7 @@ def resolve_pg_type(ann: object, *, col_origin: object = None) -> ResolvedType:
     if get_origin(raw) is Annotated:
         raw, outer_metas = _strip_annotated(raw)
     if col_origin is not None and get_origin(raw) is col_origin:
-        inner_args = get_args(raw)
-        if inner_args:
-            raw = unwrap_type_aliases(inner_args[0])
+        raw = unwrap_type_aliases(get_args(raw)[0])
     inner, nullable, allows_inf = _strip_optional_and_infinity(raw)
     base, inner_metas = _strip_annotated(inner)
     base, nullable2, allows_inf2 = _strip_optional_and_infinity(base)
@@ -407,7 +402,6 @@ def resolve_pg_type(ann: object, *, col_origin: object = None) -> ResolvedType:
     container = _resolve_container_pg_type(
         origin,
         base,
-        ann,
         col_origin=col_origin,
         nullable=nullable or nullable2,
         collation=collation,

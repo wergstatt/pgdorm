@@ -107,9 +107,9 @@ def _assign_layers(
     edges: list[tuple[tuple[str | None, str], tuple[str | None, str]]],
 ) -> list[list[AnyTable]]:
     rank: dict[tuple[str | None, str], int] = {_table_key(t): 0 for t in tables}
-    for _ in range(len(tables)):
-        if not _relax_ranks_once(rank, edges, len(tables)):
-            break
+    remaining = len(tables)
+    while remaining > 0 and _relax_ranks_once(rank, edges, len(tables)):
+        remaining -= 1
     max_cols_per_row = 4
     buckets: dict[int, list[AnyTable]] = {}
     for t in tables:

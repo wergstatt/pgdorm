@@ -287,11 +287,6 @@ class ColBase[T = _AnyCol](Expr[T]):
     def __repr__(self) -> str:
         return f"<Col {self.qualifier}.{self.name}: {self.pg_type}>"
 
-    def __get__(self, instance: object, owner: object = None) -> object:
-        if instance is None:
-            return self
-        return getattr(instance, self._slot_name, None)
-
     def __set__(self, instance: object, value: object) -> None:
         if self.generated is not None:
             raise ValueError(f"Cannot manually assign generated column {self.name!r}")

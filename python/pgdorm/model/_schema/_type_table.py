@@ -11,6 +11,7 @@ from pgdorm.model._expr import (
     SchemaLintError,
     _FieldSpec,
     auto_pk_ident,
+    auto_uq_ident,
     to_snake_case,
     validate_comment,
     validate_schema_name,
@@ -134,8 +135,6 @@ def _resolve_member_code(
     if codes is not None:
         if member in codes:
             return codes[member]
-        if member.value in codes:
-            return codes[member.value]
         if member.name in codes:
             return codes[member.name]
     if code_fn is not None:
@@ -394,15 +393,23 @@ class TypeTable(IntEnum, metaclass=TypeTableMeta):
     def _to_ir_spec(cls) -> TableIrSpec:
         if cls.__pg_abstract__:
             raise TypeError(f"Cannot build IR spec for abstract TypeTable {cls.__name__}.")
-        pk_name = cls.__pg_pk_order__[0]
+        pk_col_name = cls.__pg_pk_order__[0]
+        tbl_name = cls.__pg_table__
         return TableIrSpec(
             schema=cls.__pg_schema__,
-            name=cls.__pg_table__,
+            name=tbl_name,
             columns=(
-                ColumnIrSpec(name=pk_name, pg_type="int4", nullable=False, primary_key=True),
-                ColumnIrSpec(name="code", pg_type="text", nullable=False, unique=True),
+                ColumnIrSpec(name=pk_col_name, pg_type="int4", nullable=False, primary_key=True),
+                ColumnIrSpec(
+                    name="code",
+                    pg_type="text",
+                    nullable=False,
+                    unique=True,
+                    unique_name=auto_uq_ident(tbl_name, ("code",)),
+                ),
             ),
-            pk_order=(pk_name,),
+            pk_order=(pk_col_name,),
+            pk_name=auto_pk_ident(tbl_name, (pk_col_name,)),
             comment=cls.__pg_comment__,
         )
 

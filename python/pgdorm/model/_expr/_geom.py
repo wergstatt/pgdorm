@@ -126,10 +126,7 @@ class Box:
         )
 
         def _from_dict(d: dict[str, Point]) -> Box:
-            hi, lo = d.get("high"), d.get("low")
-            if not isinstance(hi, Point) or not isinstance(lo, Point):
-                raise TypeError("Box dict must contain Point 'high' and 'low'")
-            return cls(hi, lo)
+            return cls(d.get("high"), d.get("low"))  # ty: ignore[invalid-argument-type]
 
         return cs.union_schema(
             [

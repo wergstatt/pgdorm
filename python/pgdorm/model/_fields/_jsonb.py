@@ -170,9 +170,7 @@ def resolve_jsonb_type(
     """Validate and resolve a typed `pg.jsonb()` annotation (dataclass, BaseModel, or union)."""
     raw = unwrap_type_aliases(ann)
     if col_origin is not None and get_origin(raw) is col_origin:
-        args = get_args(raw)
-        if args:
-            raw = unwrap_type_aliases(args[0])
+        raw = unwrap_type_aliases(get_args(raw)[0])
     arms, nullable = _extract_jsonb_arms(raw)
     if not arms or any(not _is_valid_jsonb_arm(a) for a in arms):
         raise SchemaLintError(

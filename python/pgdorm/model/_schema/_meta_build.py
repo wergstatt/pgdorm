@@ -7,6 +7,8 @@ from pgdorm.model._expr import (
     UNSET,
     SchemaLintError,
     _FieldSpec,
+    auto_pk_ident,
+    auto_uq_ident,
     to_snake_case,
     validate_schema_name,
     validate_snake_ident,
@@ -262,8 +264,10 @@ def build_table_ir_spec(cls: type[object]) -> TableIrSpec:
             f"Cannot generate DDL IR spec for read_only=True table {cls.__name__}."
         )
     root: type[object] = getattr(cls, "__pg_sti_root__", None) or cls
+    tbl_name = str(getattr(root, "__pg_table__", ""))
     cols: dict[str, ColBase] = getattr(root, "__pg_columns__", {})
     col_order: tuple[str, ...] = getattr(root, "__pg_column_order__", ())
+    pk_order: tuple[str, ...] = tuple(getattr(root, "__pg_pk_order__", ()))
     base_names: frozenset[str] = getattr(root, "__pg_base_col_names__", frozenset())
     is_sti = getattr(root, "__pg_inheritance__", None) is not None
     col_specs = tuple(
@@ -274,6 +278,15 @@ def build_table_ir_spec(cls: type[object]) -> TableIrSpec:
             primary_key=cols[cn].primary_key,
             identity=cols[cn].identity,
             unique=cols[cn].unique,
+            unique_name=(
+                auto_uq_ident(
+                    tbl_name,
+                    (cols[cn].name,),
+                    nulls_not_distinct=cols[cn].nulls is UniqueNulls.NOT_DISTINCT,
+                )
+                if cols[cn].unique
+                else None
+            ),
             nulls_not_distinct=cols[cn].nulls is UniqueNulls.NOT_DISTINCT,
             default_sql=None if (is_sti and cn not in base_names) else cols[cn].default_sql,
             generated=cols[cn].generated,
@@ -285,9 +298,10 @@ def build_table_ir_spec(cls: type[object]) -> TableIrSpec:
     all_checks = (*getattr(root, "__pg_resolved_checks__", ()), *build_sti_inheritance_checks(root))
     return TableIrSpec(
         schema=getattr(root, "__pg_schema__", None),
-        name=str(getattr(root, "__pg_table__", "")),
+        name=tbl_name,
         columns=col_specs,
-        pk_order=tuple(getattr(root, "__pg_pk_order__", ())),
+        pk_order=pk_order,
+        pk_name=auto_pk_ident(tbl_name, pk_order) if pk_order else None,
         foreign_keys=tuple(getattr(root, "__pg_resolved_fks__", ())),
         unique_constraints=tuple(getattr(root, "__pg_resolved_uniques__", ())),
         indexes=tuple(getattr(root, "__pg_resolved_indexes__", ())),

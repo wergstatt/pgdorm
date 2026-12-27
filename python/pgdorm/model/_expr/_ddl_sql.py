@@ -210,9 +210,8 @@ def register_policy_subquery_compiler(
 def _compile_subquery_for_policy(payload: object) -> tuple[str, tuple[PolicySubqueryCheck, ...]]:
     hook = getattr(payload, "_compile_policy_sql", None)
     if callable(hook):
-        res = hook()
-        if isinstance(res, tuple) and len(res) == 2:
-            return str(res[0]), tuple(res[1])
+        sql, checks = hook()
+        return str(sql), tuple(checks)
     if _POLICY_SUBQUERY_COMPILER is not None:
         return _POLICY_SUBQUERY_COMPILER(payload)
     raise ValueError("Policy subquery is missing compiled policy SQL")

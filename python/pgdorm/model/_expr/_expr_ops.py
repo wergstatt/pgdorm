@@ -1,7 +1,7 @@
 """Range, geometry, array, JSONB, LIKE/template, and cast helpers for `ExprBase`."""
 
 from collections.abc import Sequence
-from string.templatelib import Interpolation, Template
+from string.templatelib import Template
 
 from pgdorm.model._expr._ast import (
     BinaryOpNode,
@@ -226,7 +226,7 @@ def build_like_template_node(lhs: ExprNode, template: object, *, ilike: bool) ->
     for item in template:
         if isinstance(item, str):
             parts.append(item)
-        elif isinstance(item, Interpolation):
+        else:
             if item.conversion or item.format_spec:
                 raise ValueError(
                     "Template interpolations do not support format specs or conversions."

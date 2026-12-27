@@ -85,6 +85,7 @@ class ColumnIrSpec:
     primary_key: bool = False
     identity: bool = False
     unique: bool = False
+    unique_name: str | None = None
     nulls_not_distinct: bool = False
     default_sql: str | None = None
     generated: GeneratedSpec | None = None
@@ -98,6 +99,7 @@ class TableIrSpec:
     name: str
     columns: tuple[ColumnIrSpec, ...]
     pk_order: tuple[str, ...] = ()
+    pk_name: str | None = None
     foreign_keys: tuple[ResolvedForeignKey, ...] = ()
     unique_constraints: tuple[ResolvedUnique, ...] = ()
     indexes: tuple[ResolvedIndex, ...] = ()
