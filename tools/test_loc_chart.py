@@ -17,34 +17,30 @@ def repo_categories() -> tuple[Category, ...]:
     return loc_chart.collect_categories()
 
 
-def test_collect_categories_splits_rust_and_python_with_sql_coverage(
+def test_collect_categories_splits_six_python_subsystems_and_four_test_tiers(
     repo_categories: tuple[Category, ...],
 ) -> None:
     by_name = {cat.name: cat for cat in repo_categories}
 
-    assert "Core" not in by_name
-    assert {"Rust", "Python", "Tests", "Docs & Examples", "Tools & Bench"} <= set(by_name)
-
-    rust_labels = {s.label for s in by_name["Rust"].slices}
-    assert {
-        "SQL & DDL compiler",
-        "Wire protocol & Arrow",
-        "SQL branch coverage",
-        "Schema IR & ERD",
-        "PyO3 FFI bridge",
-    } == rust_labels
+    assert set(by_name) == {"Python", "Tests", "Docs & Examples", "Tools & Bench"}
 
     python_labels = {s.label for s in by_name["Python"].slices}
-    assert {
-        "Schema migrations & assimilation",
-        "Models, types & routines",
-        "Typed query builder",
-        "Pools, pipelines & runtime",
-        "SQL coverage & testing",
-    } == python_labels
+    assert python_labels == {
+        "Migrations & assimilation",
+        "Typed SQL compiler & query AST",
+        "1-RTT binary wire & runtime",
+        "Models, schema IR & enums",
+        "CodeGraph indexer & MCP",
+        "SQL coverage & testing toolkit",
+    }
 
     test_labels = {s.label for s in by_name["Tests"].slices}
-    assert "SQL branch coverage tests" in test_labels
+    assert test_labels == {
+        "Unit tests",
+        "Integration tests (PG 18/19)",
+        "Architecture, compat & support",
+        "Docs & typing tests",
+    }
 
     for cat in repo_categories:
         assert cat.sloc > 0
@@ -52,65 +48,53 @@ def test_collect_categories_splits_rust_and_python_with_sql_coverage(
         assert all(s.sloc > 0 for s in cat.slices)
 
 
-def test_label_classifiers_bucket_sql_coverage_paths() -> None:
-    assert loc_chart.rust_label(("crates", "pgdorm-compiler", "src", "coverage", "extract.rs")) == (
-        "SQL branch coverage"
+def test_label_classifiers_bucket_python_subsystems_and_test_tiers() -> None:
+    assert loc_chart.python_label(("python", "pgdorm", "migrate", "_plan", "_diff.py")) == (
+        "Migrations & assimilation"
     )
-    assert loc_chart.rust_label(("crates", "pgdorm-wire", "src", "conn", "probe.rs")) == (
-        "SQL branch coverage"
+    assert loc_chart.python_label(("python", "pgdorm", "query", "_compile", "_select.py")) == (
+        "Typed SQL compiler & query AST"
     )
-    assert loc_chart.rust_label(("crates", "pgdorm-py", "src", "query", "coverage.rs")) == (
-        "SQL branch coverage"
+    assert loc_chart.python_label(("python", "pgdorm", "runtime", "_pool", "_pool.py")) == (
+        "1-RTT binary wire & runtime"
     )
-    assert loc_chart.rust_label(("crates", "pgdorm-compiler", "src", "ddl.rs")) == (
-        "SQL & DDL compiler"
+    assert loc_chart.python_label(("python", "pgdorm", "model", "_schema", "_table.py")) == (
+        "Models, schema IR & enums"
     )
-    assert loc_chart.rust_label(("crates", "pgdorm-ir", "src", "schema.rs")) == "Schema IR & ERD"
-
-    assert loc_chart.python_label(("python", "pgdorm", "runtime", "_sql_cov.py")) == (
-        "SQL coverage & testing"
+    assert loc_chart.python_label(("python", "pgdorm", "_compat.py")) == (
+        "Models, schema IR & enums"
     )
-    assert loc_chart.python_label(("python", "pgdorm", "runtime", "_sql_cov_report.py")) == (
-        "SQL coverage & testing"
+    assert loc_chart.python_label(("python", "pgdorm", "codegraph", "_cli", "_app.py")) == (
+        "CodeGraph indexer & MCP"
+    )
+    assert loc_chart.python_label(("python", "pgdorm", "runtime", "_sql_cov", "_recorder.py")) == (
+        "SQL coverage & testing toolkit"
     )
     assert loc_chart.python_label(("python", "pgdorm", "testing", "_pytest_plugin.py")) == (
-        "SQL coverage & testing"
+        "SQL coverage & testing toolkit"
     )
     assert loc_chart.python_label(("python", "_pgdorm_pytest", "__init__.py")) == (
-        "SQL coverage & testing"
-    )
-    assert loc_chart.python_label(("python", "pgdorm", "runtime", "_pool.py")) == (
-        "Pools, pipelines & runtime"
-    )
-    assert loc_chart.python_label(("python", "pgdorm", "migrate", "_plan", "_diff.py")) == (
-        "Schema migrations & assimilation"
-    )
-    assert loc_chart.python_label(("python", "pgdorm", "query", "_select.py")) == (
-        "Typed query builder"
-    )
-    assert loc_chart.python_label(("python", "pgdorm", "_pgdorm.pyi")) == (
-        "Models, types & routines"
+        "SQL coverage & testing toolkit"
     )
 
-    assert loc_chart.tests_label(("tests", "unit", "test_sql_coverage_plugin.py")) == (
-        "SQL branch coverage tests"
+    assert loc_chart.tests_label(("tests", "unit", "query", "test_query_compile.py")) == (
+        "Unit tests"
     )
     assert (
         loc_chart.tests_label(
             ("tests", "integration", "testing", "test_sql_branch_coverage_live.py")
         )
-        == "SQL branch coverage tests"
+        == "Integration tests (PG 18/19)"
     )
-    assert loc_chart.tests_label(("tests", "unit", "migrate", "test_migrate_pure.py")) == (
-        "Migration tests"
-    )
-    assert loc_chart.tests_label(("tests", "unit", "query", "test_query_compile.py")) == (
-        "ORM & runtime tests"
-    )
-    assert loc_chart.tests_label(("tests", "cases", "test_case.py")) == "Real-app cases"
     assert loc_chart.tests_label(("tests", "architecture", "test_layers.py")) == (
-        "Architecture & support"
+        "Architecture, compat & support"
     )
+    assert loc_chart.tests_label(("tests", "compat", "test_compat.py")) == (
+        "Architecture, compat & support"
+    )
+    assert loc_chart.tests_label(("tests", "conftest.py")) == "Architecture, compat & support"
+    assert loc_chart.tests_label(("tests", "docs", "test_docs.py")) == "Docs & typing tests"
+    assert loc_chart.tests_label(("tests", "typing", "test_typing.py")) == "Docs & typing tests"
 
 
 def _write_text(path: Path, text: str) -> None:
@@ -118,40 +102,28 @@ def _write_text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def test_collect_categories_prunes_skipped_dirs_and_splits_rust_tests(
+def test_collect_categories_prunes_skipped_dirs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _write_text(
-        tmp_path / "crates/pgdorm-compiler/src/ddl.rs",
-        "// comment\npub fn emit() {}\n\n"
-        "#[cfg(test)]\nmod tests {\n    fn it_works() {}\n}\n"
-        "#[cfg(test)] use super::emit;\n"
-        "#[cfg(test)] fn inline_helper() { emit(); }\n",
-    )
-    _write_text(
-        tmp_path / "crates/pgdorm-compiler/src/coverage/extract.rs",
-        "pub fn probe() -> usize {\n    1\n}\n",
-    )
-    _write_text(tmp_path / "crates/pgdorm-compiler/tests/sql_coverage_test.rs", "fn t() {}\n")
-    _write_text(tmp_path / "python/pgdorm/query/_select.py", "# comment\nx = 1\ny = 2\n")
+    _write_text(tmp_path / "python/pgdorm/query/_compile/_select.py", "# comment\nx = 1\ny = 2\n")
+    _write_text(tmp_path / "python/pgdorm/codegraph/_sync/_sync.py", "a = 1\n")
     _write_text(tmp_path / "tests/unit/migrate/test_plan.py", "assert True\n")
+    _write_text(tmp_path / "tests/integration/crud/test_crud.py", "assert True\n")
+    _write_text(tmp_path / "tests/docs/test_examples.py", "assert True\n")
+    _write_text(tmp_path / "tests/architecture/test_layers.py", "assert True\n")
     _write_text(tmp_path / "docs/index.md", "# Title\n\nBody\n")
     _write_text(tmp_path / "examples/demo.py", "print(1)\n")
     _write_text(tmp_path / "tools/check.py", "VALUE = 1\n")
     _write_text(tmp_path / "bench/run.py", "RUN = 1\n")
     _write_text(tmp_path / "top_level_ignored.py", "IGNORED = 1\n")
 
-    # Populate top-level and nested skipped directories with noise files.
     skipped_files = (
-        "target/debug/huge.rs",
         ".venv/lib/site.py",
         ".research/notes.md",
         ".git/config.txt",
         ".jj/repo/op.txt",
         "dist/pkg.py",
         ".cache/entry.py",
-        "bench/rust_seaorm/target/release/generated.rs",
-        "crates/pgdorm-compiler/target/debug/build.rs",
         "python/pgdorm/__pycache__/stale.py",
     )
     for rel in skipped_files:
@@ -178,12 +150,15 @@ def test_collect_categories_prunes_skipped_dirs_and_splits_rust_tests(
 
     by_name = {cat.name: {s.label: s.sloc for s in cat.slices} for cat in categories}
     assert by_name == {
-        "Rust": {"SQL & DDL compiler": 1, "SQL branch coverage": 3},
-        "Python": {"Typed query builder": 2},
+        "Python": {
+            "Typed SQL compiler & query AST": 2,
+            "CodeGraph indexer & MCP": 1,
+        },
         "Tests": {
-            "Migration tests": 1,
-            "SQL branch coverage tests": 1,
-            "Rust crate tests": 6,
+            "Unit tests": 1,
+            "Integration tests (PG 18/19)": 1,
+            "Architecture, compat & support": 1,
+            "Docs & typing tests": 1,
         },
         "Docs & Examples": {"Documentation": 2, "Executable examples & wire SQL": 1},
         "Tools & Bench": {"Docsgen, archmap & CI tools": 1, "ORM benchmark suite": 1},
@@ -208,13 +183,10 @@ def test_render_svg_height_fits_all_legend_rows_and_tracks_non_prod_pct(
     assert legend_ys
     assert height >= max(legend_ys) + 20.0
 
-    # Synthetic check: 40% Rust + 20% Python = 60% prod -> 40% tests, docs & tools.
+    # Synthetic check: 60% Python prod -> 40% tests, docs & tools.
     synthetic = (
         Category(
-            name="Rust", color="#c2410c", slices=(Slice(label="r", sloc=400, color="#c2410c"),)
-        ),
-        Category(
-            name="Python", color="#3b4bdb", slices=(Slice(label="p", sloc=200, color="#3b4bdb"),)
+            name="Python", color="#3b4bdb", slices=(Slice(label="p", sloc=600, color="#3b4bdb"),)
         ),
         Category(
             name="Tests", color="#0c8f78", slices=(Slice(label="t", sloc=400, color="#0c8f78"),)

@@ -1,7 +1,6 @@
 from collections import Counter
 
-from archmap.pygraph import GROUPS, RUST_EXT, PyGraph, group_of
-from archmap.rustgraph import Crate, RustModules
+from archmap.pygraph import GROUPS, PyGraph, group_of
 
 HEADER = (
     "graph [rankdir=TB, newrank=true, compound=true, concentrate=true, nodesep=0.22,"
@@ -17,13 +16,6 @@ PACKAGES_HEADER = (
     ' margin="0.10,0.05", penwidth=1.1]',
     "edge [arrowsize=0.52, penwidth=0.9]",
 )
-RUST_HEADER = (
-    "graph [rankdir=TB, newrank=true, compound=true, concentrate=true, nodesep=0.20,"
-    ' ranksep=0.36, pad=0.16, bgcolor="white", fontname="Helvetica", fontsize=11, labeljust=l]',
-    'node [shape=box, style="rounded,filled", fontname="Courier", fontsize=10, height=0.28,'
-    ' margin="0.09,0.04", penwidth=1.0]',
-    "edge [arrowsize=0.48, penwidth=0.85]",
-)
 
 _PACKAGE_CLUSTERS: tuple[tuple[str, str, str, str, bool], ...] = (
     ("codegraph", "pgdorm.codegraph", "c-codegraph", "k-codegraph", True),
@@ -33,13 +25,13 @@ _PACKAGE_CLUSTERS: tuple[tuple[str, str, str, str, bool], ...] = (
     ("runtime", "pgdorm.runtime", "c-runtime", "k-core", True),
     ("query", "pgdorm.query", "c-query", "k-core", True),
     ("model", "pgdorm.model", "c-model", "k-core", True),
-    ("foundation", "foundation", "c-foundation", "k-rust", False),
+    ("foundation", "foundation", "c-foundation", "k-foundation", False),
 )
 _PACKAGE_BANDS: tuple[tuple[str, ...], ...] = (
     ("pgdorm.codegraph", "pgdorm.testing"),
     ("pgdorm.migrate", "pgdorm.runtime"),
     ("pgdorm.query", "pgdorm.model"),
-    ("pgdorm.enums", RUST_EXT),
+    ("pgdorm.enums", "pgdorm._compat"),
 )
 
 
@@ -57,11 +49,11 @@ def _pen(count: int) -> float:
 
 
 def _short(group: str) -> str:
-    return {"pgdorm": "pgdorm", RUST_EXT: "_pgdorm"}.get(group, group.removeprefix("pgdorm."))
+    return "pgdorm" if group == "pgdorm" else group.removeprefix("pgdorm.")
 
 
 def _group_cluster(group: str) -> str:
-    if group in (RUST_EXT, "pgdorm.enums"):
+    if group in ("pgdorm._compat", "pgdorm.enums"):
         return "foundation"
     if group in ("pgdorm", "pgdorm.typing"):
         return "facades"
@@ -89,9 +81,6 @@ def _package_node_line(
     node_cls: str,
     inst: dict[str, str],
 ) -> str:
-    if group == RUST_EXT:
-        text = f"_pgdorm\nRust ext · {inst[group]}"
-        return f"{_q(group)} {_attrs(label=text, **{'class': 'k-rust'})};"
     short = _short(group)
     if cid in {"codegraph", "migrate", "runtime", "query", "model"} and short != cid:
         short = short.removeprefix(f"{cid}.")
@@ -226,65 +215,4 @@ def modules_dot(graph: PyGraph, groups: tuple[str, ...], name: str) -> str:
         *_emit_outside_edges(graph, members),
         "}",
     ]
-    return "\n".join(lines) + "\n"
-
-
-def crates_dot(crates: list[Crate]) -> str:
-    lines = ["digraph crates {", *HEADER]
-    label = "python/pgdorm\n(imports _pgdorm)"
-    lines.append(f"{_q('py')} {_attrs(label=label, **{'class': 'k-surface'})};")
-    lines.append(
-        'subgraph cluster_ws { style="rounded,filled"; class="c-rust";'
-        ' label="Cargo workspace (crates/)";'
-    )
-    for c in crates:
-        lines.append(f"  {_q(c.name)} {_attrs(label=c.name, **{'class': 'k-rust'})};")
-    lines.append("}")
-    lines.append(f"{_q('py')} -> {_q('pgdorm-py')} {_attrs(label=' PyO3', **{'class': 'e-ffi'})};")
-    for c in crates:
-        for dst in c.internal:
-            lines.append(f"{_q(c.name)} -> {_q(dst)} {_attrs(penwidth=1.6, **{'class': 'e-dep'})};")
-    lines.append("}")
-    return "\n".join(lines) + "\n"
-
-
-def _emit_rust_namespace(root: str, ns: str, members: list[str]) -> list[str]:
-    if len(members) < 2:
-        module = members[0]
-        label = module.removeprefix(root + "::")
-        return [f"{_q(module)} {_attrs(label=label, **{'class': 'k-mod'})};"]
-    lines = [
-        f'subgraph {_q("cluster_" + ns)} {{ style="rounded,filled"; class="c-rust"; label={_q(ns)};'
-    ]
-    for module in members:
-        rest = module.removeprefix(f"{root}::{ns}")
-        label = "mod.rs" if not rest else rest.removeprefix("::")
-        cls = "k-facade" if not rest else "k-mod"
-        lines.append(f"  {_q(module)} {_attrs(label=label, **{'class': cls})};")
-    lines.append("}")
-    return lines
-
-
-def rust_modules_dot(mods: RustModules) -> str:
-    root = mods.modules[0].split("::", 1)[0]
-    by_ns: dict[str, list[str]] = {}
-    for module in mods.modules:
-        if module == root:
-            continue
-        ns = module.removeprefix(root + "::").split("::", 1)[0]
-        by_ns.setdefault(ns, []).append(module)
-    lines = [
-        "digraph " + _q(mods.crate) + " {",
-        *RUST_HEADER,
-        f"{_q(root)} {_attrs(label='lib.rs', **{'class': 'k-facade'})};",
-    ]
-    for ns, members in sorted(by_ns.items()):
-        lines.extend(_emit_rust_namespace(root, ns, members))
-    # Drop upward child -> root (lib.rs) re-export edges so `tred` reduces transitive wires cleanly.
-    lines.extend(
-        f"{_q(src)} -> {_q(dst)} {_attrs(**{'class': 'e-dep'})};"
-        for src, dst in mods.edges
-        if dst != root
-    )
-    lines.append("}")
     return "\n".join(lines) + "\n"

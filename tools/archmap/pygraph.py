@@ -1,4 +1,3 @@
-import ast
 from collections import Counter
 from dataclasses import dataclass
 from functools import cache
@@ -6,10 +5,8 @@ from pathlib import Path
 
 from archmap.paths import PKG_ROOT
 
-RUST_EXT = "pgdorm._pgdorm"
 # Bottom-up order of the groups drawn on the package map (mirrors [tool.importlinter]).
 GROUPS = (
-    RUST_EXT,
     "pgdorm._compat",
     "pgdorm.enums",
     "pgdorm.model._expr",
@@ -72,8 +69,6 @@ class PyGraph:
 
 def group_of(module: str) -> str:
     """The drawn group of a module: a subpackage, a depth-3 sub-layer, or a top-level module."""
-    if module == RUST_EXT:
-        return RUST_EXT
     parts = module.split(".")
     if len(parts) >= 3 and parts[1] in _LAYERED_PACKAGES and parts[2] != "__main__":
         return ".".join(parts[:3])
@@ -83,25 +78,6 @@ def group_of(module: str) -> str:
 def module_path(module: str) -> Path:
     base = PKG_ROOT.joinpath(*module.split(".")[1:])
     return base / "__init__.py" if base.is_dir() else base.with_suffix(".py")
-
-
-def _rust_importers() -> set[str]:
-    # grimp only sees `.py` files, so imports of the compiled extension are found by AST.
-    found: set[str] = set()
-    for path in sorted(PKG_ROOT.rglob("*.py")):
-        rel = path.relative_to(PKG_ROOT).with_suffix("")
-        parts = [p for p in rel.parts if p != "__init__"]
-        module = ".".join(["pgdorm", *parts])
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if (
-                isinstance(node, ast.ImportFrom)
-                and (
-                    node.module == RUST_EXT
-                    or (node.module == "pgdorm" and any(a.name == "_pgdorm" for a in node.names))
-                )
-            ) or (isinstance(node, ast.Import) and any(a.name == RUST_EXT for a in node.names)):
-                found.add(module)
-    return found
 
 
 @cache
@@ -115,5 +91,4 @@ def python_graph() -> PyGraph:
             details = graph.get_import_details(importer=src, imported=dst)
             lazy = bool(details) and all(d["is_lazy"] for d in details)
             edges.append(Edge(src=src, dst=dst, lazy=lazy))
-    edges += [Edge(src=m, dst=RUST_EXT, lazy=False) for m in sorted(_rust_importers())]
     return PyGraph(modules=tuple(sorted(graph.modules)), edges=tuple(edges))

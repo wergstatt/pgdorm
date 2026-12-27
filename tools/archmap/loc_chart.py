@@ -1,6 +1,5 @@
 import math
 import os
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from html import escape
@@ -38,20 +37,17 @@ _SKIP_DIRS = frozenset(
         "upstream",
     }
 )
-_SCAN_TOP_DIRS = ("bench", "crates", "docs", "examples", "python", "tests", "tools")
+_SCAN_TOP_DIRS = ("bench", "docs", "examples", "python", "tests", "tools")
 _TEXT_SUFFIXES = frozenset(
-    {".py", ".pyi", ".rs", ".md", ".sql", ".ambr", ".toml", ".txt", ".css", ".js", ".html"}
+    {".py", ".pyi", ".md", ".sql", ".ambr", ".toml", ".txt", ".css", ".js", ".html"}
 )
-_CFG_TEST_RE = re.compile(r"#\[cfg\([^)]*\btest\b[^)]*\)\]")
 
 _FONT_MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
 _FONT_SANS = '"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif'
 
-# Fixed slice order and distinct shades per category highlight the Rust vs Python split
-# and surface SQL branch coverage across both languages and the test suite.
+# Fixed slice order and distinct shades across 6 pure-Python subsystems and 4 test tiers.
 _COLORS: frozendict[str, str] = frozendict(
     {
-        "Rust": "#a93f26",
         "Python": "#1e508c",
         "Tests": "#146352",
         "Docs & Examples": "#c88a1e",
@@ -60,27 +56,19 @@ _COLORS: frozendict[str, str] = frozendict(
 )
 _SLICES: frozendict[str, tuple[tuple[str, str], ...]] = frozendict(
     {
-        "Rust": (
-            ("SQL & DDL compiler", "#9a3412"),
-            ("Wire protocol & Arrow", "#c2410c"),
-            ("SQL branch coverage", "#ea580c"),
-            ("Schema IR & ERD", "#f97316"),
-            ("PyO3 FFI bridge", "#fb923c"),
-        ),
         "Python": (
-            ("Schema migrations & assimilation", "#28339e"),
-            ("Models, types & routines", "#3b4bdb"),
-            ("Typed query builder", "#5b6cf0"),
-            ("Pools, pipelines & runtime", "#7c3aed"),
-            ("SQL coverage & testing", "#a855f7"),
+            ("Migrations & assimilation", "#28339e"),
+            ("Typed SQL compiler & query AST", "#3b4bdb"),
+            ("1-RTT binary wire & runtime", "#5b6cf0"),
+            ("Models, schema IR & enums", "#24608d"),
+            ("CodeGraph indexer & MCP", "#7b4b94"),
+            ("SQL coverage & testing toolkit", "#9333ea"),
         ),
         "Tests": (
-            ("ORM & runtime tests", "#0a7562"),
-            ("Migration tests", "#0f9d84"),
-            ("SQL branch coverage tests", "#14b8a6"),
-            ("Rust crate tests", "#065f46"),
-            ("Architecture & support", "#5eead4"),
-            ("Real-app cases", "#2dd4bf"),
+            ("Unit tests", "#0a7562"),
+            ("Integration tests (PG 18/19)", "#0f9d84"),
+            ("Architecture, compat & support", "#14b8a6"),
+            ("Docs & typing tests", "#2dd4bf"),
         ),
         "Docs & Examples": (
             ("Documentation", "#d97706"),
@@ -92,17 +80,7 @@ _SLICES: frozendict[str, tuple[tuple[str, str], ...]] = frozendict(
         ),
     }
 )
-_MIGRATION_TEST_DIRS = frozenset({"migrate", "migrations"})
-_PROD_CATEGORIES = frozenset({"Rust", "Python"})
-_RUST_CRATE_LABELS: frozendict[str, str] = frozendict(
-    {
-        "pgdorm-compiler": "SQL & DDL compiler",
-        "pgdorm-erd": "Schema IR & ERD",
-        "pgdorm-wire": "Wire protocol & Arrow",
-        "pgdorm-ir": "Schema IR & ERD",
-        "pgdorm-py": "PyO3 FFI bridge",
-    }
-)
+_PROD_CATEGORIES = frozenset({"Python"})
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -123,45 +101,6 @@ class Category:
         return sum(s.sloc for s in self.slices)
 
 
-def _step_rust_line(
-    line: str, in_test: bool, pending_cfg: bool, depth: int
-) -> tuple[bool, bool, bool, int]:
-    """Return `(is_test_line, in_test, pending_cfg, depth)` for a non-blank Rust line."""
-    if in_test:
-        depth += line.count("{") - line.count("}")
-        return True, depth > 0, False, depth
-    if _CFG_TEST_RE.search(line):
-        if "{" in line:
-            depth = line.count("{") - line.count("}")
-            return True, depth > 0, False, depth
-        return True, False, True, depth
-    if pending_cfg:
-        if "{" in line:
-            depth = line.count("{") - line.count("}")
-            return True, depth > 0, False, depth
-        return True, False, ";" not in line, depth
-    return False, False, False, depth
-
-
-def split_rust_sloc(text: str) -> tuple[int, int]:
-    """Split a Rust source file into `(prod_sloc, test_sloc)` by tracking `#[cfg(test)]` blocks."""
-    prod = 0
-    test = 0
-    in_test = False
-    pending_cfg = False
-    depth = 0
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("//"):
-            continue
-        is_test, in_test, pending_cfg, depth = _step_rust_line(line, in_test, pending_cfg, depth)
-        if is_test:
-            test += 1
-        else:
-            prod += 1
-    return prod, test
-
-
 def _count_sloc(path: Path) -> int:
     text = path.read_text(encoding="utf-8", errors="ignore")
     suffix = path.suffix
@@ -171,8 +110,6 @@ def _count_sloc(path: Path) -> int:
         if not line:
             continue
         if suffix in {".py", ".pyi", ".toml"} and line.startswith("#"):
-            continue
-        if suffix == ".rs" and line.startswith("//"):
             continue
         if suffix == ".sql" and line.startswith("--"):
             continue
@@ -194,79 +131,44 @@ _SIMPLE_TOP_BUCKETS: frozendict[str, tuple[str, str]] = frozendict(
     }
 )
 
-
-def _is_sql_cov_test_path(rel_parts: tuple[str, ...]) -> bool:
-    return any("sql_coverage" in part or "sql_branch_coverage" in part for part in rel_parts)
-
-
-def rust_label(rel_parts: tuple[str, ...]) -> str:
-    """Bucket a Rust `crates/<crate>/src/...` file into its functional slice."""
-    crate = rel_parts[1] if len(rel_parts) > 1 else ""
-    sub = rel_parts[3:] if len(rel_parts) > 3 else ()
-    if (
-        (crate == "pgdorm-compiler" and "coverage" in sub)
-        or (crate == "pgdorm-wire" and sub == ("conn", "probe.rs"))
-        or (crate == "pgdorm-py" and sub == ("query", "coverage.rs"))
-    ):
-        return "SQL branch coverage"
-    return _RUST_CRATE_LABELS.get(crate, "SQL & DDL compiler")
-
-
-def _classify_rust(
-    path: Path, rel_parts: tuple[str, ...], buckets: dict[tuple[str, str], int]
-) -> None:
-    if "tests" in rel_parts:
-        label = (
-            "SQL branch coverage tests" if _is_sql_cov_test_path(rel_parts) else "Rust crate tests"
-        )
-        _add(buckets, "Tests", label, _count_sloc(path))
-        return
-    prod, tst = split_rust_sloc(path.read_text(encoding="utf-8", errors="ignore"))
-    _add(buckets, "Rust", rust_label(rel_parts), prod)
-    _add(buckets, "Tests", "Rust crate tests", tst)
-
-
 _PYTHON_SUB_LABELS: frozendict[str, str] = frozendict(
     {
-        "migrate": "Schema migrations & assimilation",
-        "query": "Typed query builder",
-        "testing": "SQL coverage & testing",
+        "migrate": "Migrations & assimilation",
+        "query": "Typed SQL compiler & query AST",
+        "codegraph": "CodeGraph indexer & MCP",
+        "testing": "SQL coverage & testing toolkit",
     }
 )
 
 
 def python_label(rel_parts: tuple[str, ...]) -> str:
-    """Bucket a `python/...` file into migrations, query, runtime, coverage/testing, or models."""
+    """Bucket a `python/...` file into one of the 6 pure-Python production subsystems."""
     if len(rel_parts) >= 2 and rel_parts[1] == "_pgdorm_pytest":
-        return "SQL coverage & testing"
+        return "SQL coverage & testing toolkit"
     sub = rel_parts[2] if len(rel_parts) >= 3 and rel_parts[1] == "pgdorm" else ""
     if sub == "runtime":
         if "_sql_cov" in rel_parts or rel_parts[-1].startswith(("_sql_cov", "_wire_proxy")):
-            return "SQL coverage & testing"
-        return "Pools, pipelines & runtime"
-    return _PYTHON_SUB_LABELS.get(sub, "Models, types & routines")
+            return "SQL coverage & testing toolkit"
+        return "1-RTT binary wire & runtime"
+    return _PYTHON_SUB_LABELS.get(sub, "Models, schema IR & enums")
 
 
 def tests_label(rel_parts: tuple[str, ...]) -> str:
-    """Bucket a `tests/...` path into ORM, migration, SQL coverage, case, or support tests."""
-    if _is_sql_cov_test_path(rel_parts):
-        return "SQL branch coverage tests"
+    """Bucket a `tests/...` path into one of the 4 test pyramid tiers."""
     sub = rel_parts[1] if len(rel_parts) > 2 else ""
-    if sub == "cases":
-        return "Real-app cases"
-    if sub in {"unit", "integration"}:
-        area = rel_parts[2] if len(rel_parts) > 3 else ""
-        return "Migration tests" if area in _MIGRATION_TEST_DIRS else "ORM & runtime tests"
-    return "Architecture & support"
+    if sub == "unit":
+        return "Unit tests"
+    if sub == "integration":
+        return "Integration tests (PG 18/19)"
+    if sub in {"docs", "typing"}:
+        return "Docs & typing tests"
+    return "Architecture, compat & support"
 
 
 def _classify_path(
     path: Path, rel_parts: tuple[str, ...], buckets: dict[tuple[str, str], int]
 ) -> None:
     top = rel_parts[0]
-    if top == "crates" and path.suffix == ".rs":
-        _classify_rust(path, rel_parts, buckets)
-        return
     sloc = _count_sloc(path)
     if top == "python":
         _add(buckets, "Python", python_label(rel_parts), sloc)

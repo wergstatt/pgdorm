@@ -128,10 +128,6 @@ def _sample_budget(limits: BudgetLimits) -> Budget:
         function_args_caps=frozendict(),
         test_local_tables=frozendict(),
         unreferenced_public_api=frozendict(),
-        rust_coverage_lines=frozendict(),
-        rust_coverage_regions=frozendict(),
-        rust_coverage_combined_lines=frozendict(),
-        rust_coverage_combined_regions=frozendict(),
     )
 
 
@@ -141,10 +137,6 @@ def test_collect_scalar_limits_counts_ast_metrics(tmp_path: Path) -> None:
     migrate_dir.mkdir()
     (migrate_dir / "__init__.py").write_text(
         '__all__: list[str] = ["M1", "M2"]\n', encoding="utf-8"
-    )
-    (tmp_path / "_pgdorm.pyi").write_text(
-        "def f(x: object) -> object: ...\n",
-        encoding="utf-8",
     )
     (tmp_path / "_typed.py").write_text(
         "import typing as t\n"
@@ -159,16 +151,20 @@ def test_collect_scalar_limits_counts_ast_metrics(tmp_path: Path) -> None:
     assert metrics == ScalarMetrics(
         typing_casts=2,
         typing_any=2,
-        stub_objects=2,
         public_api_root=3,
         public_api_migrate=2,
     )
 
 
-def test_load_budget_tolerates_missing_typing_any_and_uses_updated_fallback(tmp_path: Path) -> None:
+def test_load_budget_tolerates_missing_typing_any_and_legacy_keys(tmp_path: Path) -> None:
     toml_path = tmp_path / "budget.toml"
     toml_path.write_text(
-        "[limits]\nfunction_args = 8\nfunction_cognitive = 15\n",
+        "[limits]\n"
+        "function_args = 8\n"
+        "function_cognitive = 15\n"
+        "legacy_extra = 4\n"
+        "\n[legacy_section]\n"
+        "entry = 90.0\n",
         encoding="utf-8",
     )
     loaded = load_budget(toml_path)
@@ -180,7 +176,6 @@ def test_load_budget_tolerates_missing_typing_any_and_uses_updated_fallback(tmp_
             ScalarMetrics(
                 typing_casts=15,
                 typing_any=99,
-                stub_objects=0,
                 public_api_root=174,
                 public_api_migrate=97,
             ),
@@ -195,26 +190,22 @@ def test_scalar_limit_violations_reports_overruns() -> None:
         function_cognitive=15,
         typing_casts=15,
         typing_any=30,
-        stub_objects=0,
         public_api_root=174,
         public_api_migrate=97,
         docs_branch_cov=70.0,
-        rust_diff_cov=90.0,
         sql_branch_cov=100.0,
     )
     over = ScalarMetrics(
         typing_casts=16,
         typing_any=31,
-        stub_objects=1,
         public_api_root=175,
         public_api_migrate=98,
     )
     violations = scalar_limit_violations(limits, over)
-    assert len(violations) == 5
+    assert len(violations) == 4
     for key in (
         "typing_casts",
         "typing_any",
-        "stub_objects",
         "public_api_root",
         "public_api_migrate",
     ):
@@ -230,18 +221,15 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
             function_cognitive=15,
             typing_casts=16,
             typing_any=None,
-            stub_objects=4,
             public_api_root=194,
             public_api_migrate=164,
             docs_branch_cov=70.0,
-            rust_diff_cov=90.0,
             sql_branch_cov=100.0,
         )
     )
     tighter = ScalarMetrics(
         typing_casts=15,
         typing_any=30,
-        stub_objects=0,
         public_api_root=174,
         public_api_migrate=97,
     )
@@ -251,14 +239,12 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
     reloaded = load_budget(out_path)
     assert reloaded.limits.typing_casts == 15
     assert reloaded.limits.typing_any == 30
-    assert reloaded.limits.stub_objects == 0
     assert reloaded.limits.public_api_root == 174
     assert reloaded.limits.public_api_migrate == 97
 
     regressed = ScalarMetrics(
         typing_casts=19,
         typing_any=35,
-        stub_objects=2,
         public_api_root=180,
         public_api_migrate=110,
     )
@@ -269,7 +255,6 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
     reloaded_refused = load_budget(refused_path)
     assert reloaded_refused.limits.typing_casts == 15
     assert reloaded_refused.limits.typing_any == 30
-    assert reloaded_refused.limits.stub_objects == 0
     assert reloaded_refused.limits.public_api_root == 174
     assert reloaded_refused.limits.public_api_migrate == 97
 
@@ -280,6 +265,5 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
     reloaded_accepted = load_budget(accepted_path)
     assert reloaded_accepted.limits.typing_casts == 19
     assert reloaded_accepted.limits.typing_any == 35
-    assert reloaded_accepted.limits.stub_objects == 2
     assert reloaded_accepted.limits.public_api_root == 180
     assert reloaded_accepted.limits.public_api_migrate == 110

@@ -9,7 +9,6 @@ from archmap.loc_chart import LOC_CHART_SVG, write_loc_chart
 from archmap.maps import DIAGRAMS, Diagram
 from archmap.metrics import budget_violations, load_budget, render_budget
 from archmap.paths import BUDGET_TOML, SNAPSHOT_JSON, rel
-from archmap.rustgraph import cargo_available, cargo_modules_available
 from archmap.snapshot import build, drift, dump
 from archmap.svg import digest, graphviz_available, render, stamp, stamp_text
 from docsgen.sync import sync
@@ -21,17 +20,9 @@ def _is_stale(d: Diagram) -> bool:
     return stamp(d.path) != expected
 
 
-def stale_diagrams(*, rust_modules: bool) -> list[str]:
+def stale_diagrams() -> list[str]:
     """Diagrams whose committed SVG was rendered from a different source."""
-    stale: list[str] = []
-    for d in DIAGRAMS:
-        if d.source == "cargo-modules" and not rust_modules:
-            continue
-        if d.source == "cargo" and not cargo_available():
-            continue
-        if _is_stale(d):
-            stale.append(rel(d.path))
-    return stale
+    return [rel(d.path) for d in DIAGRAMS if _is_stale(d)]
 
 
 def _write(path: Path, text: str) -> None:
@@ -53,14 +44,10 @@ def _update(
         bool, Parameter(negative="", help="Grandfather new overruns.")
     ] = False,
 ) -> int:
-    if not graphviz_available() or not cargo_available():
-        print("archmap: update needs Graphviz (`brew install graphviz`) and cargo")
+    if not graphviz_available():
+        print("archmap: update needs Graphviz (`brew install graphviz`)")
         return 1
-    with_rust = cargo_modules_available()
-    if not with_rust:
-        print("archmap: cargo-modules not found; keeping the Rust module maps as they are")
-    targets: list[Diagram] = [d for d in DIAGRAMS if d.source != "cargo-modules" or with_rust]
-    for d in targets:
+    for d in DIAGRAMS:
         built = d.build()
         expected = stamp_text(built) if d.kind == "svg" else digest(built)
         if stamp(d.path) == expected:
@@ -81,14 +68,8 @@ def _update(
 
 
 @_APP.command(name="check", help="Fail on stale diagrams or budget overruns.")
-def _check(
-    *,
-    rust: Annotated[
-        bool, Parameter(negative="", help="Also check cargo-modules maps (slow).")
-    ] = False,
-) -> int:
-    with_rust = rust and cargo_modules_available()
-    problems = [f"stale diagram: {p}" for p in stale_diagrams(rust_modules=with_rust)]
+def _check() -> int:
+    problems = [f"stale diagram: {p}" for p in stale_diagrams()]
     problems += [f"stale snapshot section: {s}" for s in drift()]
     problems += [f"over budget: {p}" for p in budget_violations(load_budget())]
     for p in problems:
@@ -101,16 +82,14 @@ def _check(
 @_APP.command(name="hotspots", help="Rank files by change frequency x complexity.")
 def _hotspots(
     *,
-    limit: Annotated[int, Parameter(help="Maximum rows per language.")] = 12,
+    limit: Annotated[int, Parameter(help="Maximum rows to display.")] = 12,
 ) -> int:
-    spots = hotspots(limit=10_000)
-    for lang, suffix, metric in (("Python", ".py", "cognitive"), ("Rust", ".rs", "lines")):
-        rows = [h for h in spots if h.path.endswith(suffix)][:limit]
-        print(f"\n{lang} hotspots (commits x {metric})")
-        print(f"{'score':>7} {'commits':>7} {'lines':>6} {'cogn.':>6}  path")
-        for h in rows:
-            cc = "-" if h.complexity is None else str(h.complexity)
-            print(f"{h.score:>7} {h.revisions:>7} {h.lines:>6} {cc:>6}  {h.path}")
+    rows = [h for h in hotspots(limit=10_000) if h.path.endswith(".py")][:limit]
+    print("\nPython hotspots (commits x cognitive)")
+    print(f"{'score':>7} {'commits':>7} {'lines':>6} {'cogn.':>6}  path")
+    for h in rows:
+        cc = "-" if h.complexity is None else str(h.complexity)
+        print(f"{h.score:>7} {h.revisions:>7} {h.lines:>6} {cc:>6}  {h.path}")
     return 0
 
 

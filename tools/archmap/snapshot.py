@@ -4,9 +4,8 @@ from typing import Any
 
 from archmap.paths import SNAPSHOT_JSON
 from archmap.pygraph import GROUPS, group_of, python_graph
-from archmap.rustgraph import cargo_available, crates
 
-# The committed snapshot feeds the docs tables, so `docsgen check` needs neither grimp nor cargo.
+# The committed snapshot feeds the docs tables, so `docsgen check` needs no grimp invocation.
 
 
 def python_facts() -> dict[str, Any]:
@@ -21,15 +20,8 @@ def python_facts() -> dict[str, Any]:
     }
 
 
-def cargo_facts() -> list[dict[str, Any]]:
-    return [
-        {"name": c.name, "internal": list(c.internal), "external": list(c.external)}
-        for c in crates()
-    ]
-
-
 def build() -> dict[str, Any]:
-    return {"python": python_facts(), "crates": cargo_facts()}
+    return {"python": python_facts()}
 
 
 def dump(snapshot: dict[str, Any]) -> str:
@@ -42,9 +34,6 @@ def load() -> dict[str, Any]:
 
 
 def drift() -> list[str]:
-    """Snapshot sections that no longer match the live code (crates only when cargo exists)."""
+    """Snapshot sections that no longer match the live Python package graph."""
     stored = load()
-    stale = [] if stored.get("python") == python_facts() else ["python"]
-    if cargo_available() and stored.get("crates") != cargo_facts():
-        stale.append("crates")
-    return stale
+    return [] if stored.get("python") == python_facts() else ["python"]

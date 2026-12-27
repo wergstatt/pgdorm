@@ -4,17 +4,18 @@ from typing import Any
 
 from archmap.metrics import load_budget
 from archmap.paths import PYPROJECT
-from archmap.pygraph import GROUPS, RUST_EXT
+from archmap.pygraph import GROUPS
 from archmap.snapshot import load
 
 # Renderers for the `<!-- dorm:arch <section> -->` regions on docs/backstage/architecture.md.
 # They read only committed files (snapshot.json, budget.toml, pyproject.toml).
 
 _TYPES = {"private_modules": "private modules", "acyclic_siblings": "acyclic siblings"}
+_GROUP_SET = frozenset(GROUPS)
 
 
 def _short(group: str) -> str:
-    return {"pgdorm": "pgdorm", RUST_EXT: "_pgdorm"}.get(group, group.removeprefix("pgdorm."))
+    return "pgdorm" if group == "pgdorm" else group.removeprefix("pgdorm.")
 
 
 def render_contracts() -> str:
@@ -34,6 +35,8 @@ def render_coupling() -> str:
     deps: dict[str, set[str]] = {}
     users: dict[str, set[str]] = {}
     for src, dst, _ in facts["group_edges"]:
+        if src not in _GROUP_SET or dst not in _GROUP_SET:
+            continue
         deps.setdefault(src, set()).add(dst)
         users.setdefault(dst, set()).add(src)
     rows = [
@@ -41,13 +44,12 @@ def render_coupling() -> str:
         "| :--- | ---: | :--- | ---: | ---: |",
     ]
     for group in reversed(GROUPS):
-        if group == RUST_EXT:
-            continue
         ce, ca = len(deps.get(group, ())), len(users.get(group, ()))
         inst = f"{ce / (ca + ce):.2f}" if ca + ce else "—"
         targets = sorted(deps.get(group, ()), key=GROUPS.index, reverse=True)
         imports = ", ".join(f"`{_short(d)}`" for d in targets) or "—"
-        rows.append(f"| `{_short(group)}` | {facts['groups'][group]} | {imports} | {ca} | {inst} |")
+        mod_count = facts["groups"].get(group, 0)
+        rows.append(f"| `{_short(group)}` | {mod_count} | {imports} | {ca} | {inst} |")
     return "\n".join(
         [
             *rows,
@@ -59,15 +61,6 @@ def render_coupling() -> str:
     )
 
 
-def render_crates() -> str:
-    rows = ["| Crate | Workspace crates used | External dependencies |", "| :--- | :--- | :--- |"]
-    for c in load()["crates"]:
-        internal = ", ".join(f"`{d}`" for d in c["internal"]) or "—"
-        external = ", ".join(f"`{d}`" for d in c["external"]) or "—"
-        rows.append(f"| `{c['name']}` | {internal} | {external} |")
-    return "\n".join(rows)
-
-
 def _ranked(entries: Mapping[str, int]) -> list[tuple[str, int]]:
     return sorted(entries.items(), key=lambda kv: (-kv[1], kv[0]))
 
@@ -75,19 +68,18 @@ def _ranked(entries: Mapping[str, int]) -> list[tuple[str, int]]:
 def render_budget() -> str:
     b = load_budget()
     lim = b.limits
+    any_cap = f", typing `Any` ≤ {lim.typing_any}" if lim.typing_any is not None else ""
     return "\n".join(
         [
             f"- **Parameter count:** {len(b.function_args_caps)} public Python API functions take "
             f"more than {b.function_args} parameters (0 internal/tools/bench exceptions).",
             f"- **Cognitive complexity:** 0 exceptions — every Python function scores "
             f"≤ {b.function_cognitive} (hard rule).",
-            f"- **Boundary & surface caps:** FFI call arity ≤ {lim.ffi_call_arity}, "
-            f"typing casts ≤ {lim.typing_casts}, `_pgdorm.pyi` `object` annotations "
-            f"≤ {lim.stub_objects}, `pgdorm.__all__` ≤ {lim.public_api_root}, "
+            f"- **Typing & surface caps:** typing casts ≤ {lim.typing_casts}{any_cap}, "
+            f"`pgdorm.__all__` ≤ {lim.public_api_root}, "
             f"`pgdorm.migrate.__all__` ≤ {lim.public_api_migrate}.",
             f"- **Coverage floors:** SQL AST branches ≥ {b.sql_branch_cov:.1f}%, "
-            f"docs example branches ≥ {b.docs_branch_cov:.1f}%, "
-            f"added/modified Rust lines ≥ {b.rust_diff_cov:.1f}%.",
+            f"docs example branches ≥ {b.docs_branch_cov:.1f}%.",
             "",
             '<details markdown="1">',
             "<summary>Grandfathered functions (parameter-count caps)</summary>",
@@ -104,7 +96,6 @@ def render_budget() -> str:
 SECTIONS = {
     "contracts": render_contracts,
     "coupling": render_coupling,
-    "crates": render_crates,
     "budget": render_budget,
 }
 
