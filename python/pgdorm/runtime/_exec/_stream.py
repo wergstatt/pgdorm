@@ -95,13 +95,15 @@ async def _stream_from_pool_gen(
         sp_prefix = make_search_path_prefix(engine)
         need_tx = read_only or bool(local_settings) or bool(sp_prefix) or timeout_ms is not None
         if need_tx:
-            prefix.append(WireStmt(sql=build_begin_sql(read_only=True if read_only else None)))
+            prefix.append(
+                WireStmt(sql=build_begin_sql(read_only=True if read_only else None), silent=True)
+            )
             prefix.extend(sp_prefix)
             pairs = list(local_settings)
             if timeout_ms is not None:
                 pairs.append(("statement_timeout", f"{timeout_ms}ms"))
             prefix.extend(make_set_configs_stmt(pairs))
-            suffix.append(WireStmt(sql="COMMIT"))
+            suffix.append(WireStmt(sql="COMMIT", silent=True))
         target = hydration_target(stmt)
         inner = stream_query_batches(  # ty: ignore[invalid-assignment]
             conn,

@@ -717,6 +717,14 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
         max_rounds=2,
     )
     assert res_kf4.rounds == 1
+    with _sql_cov.SqlCoverageRecorder():
+        res_kf5 = await tx_kf.iterate_keyed(
+            StageRegionDepthSession,
+            seed=None,
+            step=lambda t: pg.delete(t).where(t.region_id == 0),
+            max_rounds=2,
+        )
+        assert res_kf5.rounds == 1
 
     # _stream.py:125->exit: del_state cleared externally before generator exits normally
     proto_ok = _FakeProto(

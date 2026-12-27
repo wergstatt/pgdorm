@@ -313,7 +313,7 @@ class ReadPool:
 
     async def get(self, target: object, pk_value: object) -> object:
         tbl, _, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
-        res = await run_pool_query(self._engine, tbl, compiled, read_only=True)
+        res = await run_pool_query(self._engine, tbl, compiled, read_only=self._read_only_pool)
         rows = hydrate_rows(res.raw_rows, res.columns, target=tbl)
         return check_one_or_none(rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
 
@@ -336,12 +336,14 @@ class ReadPool:
             has_value=(value is not _MISSING),
             search_path=self._search_path,
         )
-        res = await run_pool_query(self._engine, stmt, compiled, read_only=True)
+        res = await run_pool_query(self._engine, stmt, compiled, read_only=self._read_only_pool)
         return bool(extract_scalar_row(hydrate_rows(res.raw_rows, res.columns)[0]))
 
     def stream[T](self, stmt: ReadQuery[T], *, batch_size: int = 1000) -> RowStream[T]:
         compiled = compile_for_pool(stmt, self._search_path)
-        return stream_from_pool(self._engine, stmt, compiled, batch_size=batch_size, read_only=True)  # ty: ignore[invalid-explicit-return]
+        return stream_from_pool(
+            self._engine, stmt, compiled, batch_size=batch_size, read_only=self._read_only_pool
+        )  # ty: ignore[invalid-explicit-return]
 
     async def explain(
         self,

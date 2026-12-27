@@ -40,6 +40,8 @@ async def _run_keyed_rounds[T: Table](
     state_table: type[T],
     plan: KeyedFixpointPlan,
     max_rounds: int,
+    *,
+    first_prefix: list[WireStmt] | None = None,
 ) -> KeyedFixpointResult[T]:
     step_compiled = [tx._compile(s) for s in plan.step_stmts]
     step_wires = [compiled_to_wire(c) for c in step_compiled]
@@ -51,7 +53,9 @@ async def _run_keyed_rounds[T: Table](
                 for s, c in zip(plan.step_stmts, step_compiled, strict=True)
             ]
         else:
-            results = await tx._ensure_begun_and_exec(step_wires)
+            prefix = first_prefix if round_num == 1 and first_prefix else []
+            all_res = await tx._ensure_begun_and_exec([*prefix, *step_wires])
+            results = all_res[len(prefix) :]
         delta = sum(results[i].rows_affected for i in plan.tracked_indices)
         total_updates += delta
         if delta == 0:
@@ -107,8 +111,12 @@ async def run_iterate_keyed[T: Table](
     prep_wires: list[WireStmt] = [ddl_to_wire(d) for d in plan.ddl]
     if plan.reset_stmt is not None:
         prep_wires.append(compiled_to_wire(tx._compile(plan.reset_stmt)))
-    if prep_wires:
-        await tx._ensure_begun_and_exec(prep_wires)
+    if is_sql_cov_active():
+        if prep_wires:
+            await tx._ensure_begun_and_exec(prep_wires)
+        if plan.seed_stmt is not None:
+            await tx._execute_compiled(tx._compile(plan.seed_stmt), stmt=plan.seed_stmt)
+        return await _run_keyed_rounds(tx, state_table, plan, max_rounds)
     if plan.seed_stmt is not None:
-        await tx._execute_compiled(tx._compile(plan.seed_stmt), stmt=plan.seed_stmt)
-    return await _run_keyed_rounds(tx, state_table, plan, max_rounds)
+        prep_wires.append(compiled_to_wire(tx._compile(plan.seed_stmt)))
+    return await _run_keyed_rounds(tx, state_table, plan, max_rounds, first_prefix=prep_wires)
