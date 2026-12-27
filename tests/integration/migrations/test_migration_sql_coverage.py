@@ -1,7 +1,9 @@
 """Live integration tests closing reachable SQL AST coverage branches in `pgdorm.migrate`."""
 
+import importlib
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 
@@ -40,8 +42,22 @@ async def test_extension_installed_covers_true_and_false_branches(pg_db: TestDB)
 
 @pytest.mark.pool_mode("direct")
 async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> None:
-    # Create permanent tables with defaults so pg_attrdef has non-temp rows too.
+    # Create permanent tables with defaults and a policy so pg_attrdef/pg_policy have non-temp rows.
     await pg_db.create_all(Region, Dormitory, RoomCategoryType, Room)
+    await pgdm.apply_ddl(
+        pg_db,
+        pgdm.CreatePolicy(
+            table=Region,
+            policy=pgdm.PolicySnapshot(
+                name="p_perm_region_cov",
+                permissive=True,
+                cmd=pgdm.enums.PolicyCmd.ALL,
+                roles=("PUBLIC",),
+                using_sql="region_id > 0",
+            ),
+        ),
+        schema=pg_db.schema,
+    )
     # A dedicated 1-connection direct pool guarantees the session-lived pg_temp table
     # persists into the canonicalization transaction and is dropped cleanly on pool.close().
     single_pool = await pgd.Pool.connect(
@@ -79,12 +95,47 @@ async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> 
                     action=pgm_catalog.DdlAction(ddl=CompiledDdl.create_index(idx_spec)),
                 ),
             )
+            canon_rows_mod = importlib.import_module("pgdorm.migrate._catalog._canon_rows")
+            await pgdm.execute_step(
+                tx,
+                pgdm.MigrationStep(
+                    op_kind="create_policy",
+                    description="setup temp policy",
+                    action=pgm_catalog.DdlAction(
+                        ddl=canon_rows_mod.build_temp_policy_ddl(
+                            "stage_guest_feed",
+                            pgdm.PolicySnapshot(
+                                name="p_neighbor_tmp",
+                                permissive=True,
+                                cmd=pgdm.enums.PolicyCmd.ALL,
+                                roles=("PUBLIC",),
+                                using_sql="true",
+                            ),
+                        )
+                    ),
+                ),
+            )
 
         pgm_catalog.clear_canon_cache()
         desired = pgm_catalog.snapshot_from_tables(Room, schema=pg_db.schema)
+        pol_room = replace(
+            desired.tables["room"],
+            policies=(
+                pgdm.PolicySnapshot(
+                    name="p_room_cov",
+                    permissive=True,
+                    cmd=pgdm.enums.PolicyCmd.ALL,
+                    roles=("PUBLIC",),
+                    using_sql="room_id > 0",
+                ),
+            ),
+        )
+        desired_pol = replace(desired, tables={"room": pol_room})
 
         with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
             canon = await pgm_catalog.canonicalize_snapshot_with_pg(single_pool, desired)
+            canon_mod = importlib.import_module("pgdorm.migrate._catalog._canon")
+            await canon_mod._run_fallback_canon(single_pool, desired_pol, has_trgm=False)
 
         assert canon.tables["room"].checks
         assert canon.tables["room"].indexes
@@ -422,3 +473,261 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
         assert await pgdm.run_cli(["doctor", "--dsn", pg_db.dsn, "--json"]) == 0
     finally:
         await pg_db.drop_schema(other_schema, if_exists=True, cascade=True)
+
+
+async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
+    """Close remaining reachable SQL AST branches in catalog, ledger, backfill, and partitions."""
+    await pgdm.ensure_pgdorm_schema(pg_db)
+    sfx = pg_db.schema[-8:]
+    r_parent, r_member = f"cov_p_{sfx}", f"cov_m_{sfx}"
+    other_sch = f"{pg_db.schema}_other"
+    hb1_sch, hb2_sch = f"{pg_db.schema}_hb1", f"{pg_db.schema}_hb2"
+    backfill_mod = importlib.import_module("pgdorm.migrate._exec._backfill")
+    lq_mod = importlib.import_module("pgdorm.migrate._exec._ledger_queries")
+    tx_batch_mod = importlib.import_module("pgdorm.migrate._exec._tx_batch")
+    part_mod = importlib.import_module("pgdorm.migrate._exec._partition_index")
+    rec_cls = pgm_exec.MigrationRecord
+    st_enum = pgm_catalog.MigrationStatusEnum
+    mode_enum = pgm_catalog.MigrationModeEnum
+
+    try:
+        # 1. Dropped column + tracked role membership + non-table default privileges (4 branches).
+        await pgdm.apply_ddl(
+            pg_db,
+            pgdm.CreateRole(name=r_parent),
+            pgdm.CreateRole(name=r_member),
+            pgdm.GrantRole(role=r_parent, grantee=r_member),
+            pgdm.AlterDefaultPrivileges(
+                schema=pg_db.schema,
+                role=r_member,
+                object_kind=pgdm.enums.DefaultPrivilegeObject.SEQUENCES,
+                privileges=(pgdm.enums.Privilege.USAGE,),
+            ),
+            schema=pg_db.schema,
+        )
+        await pg_db.create_all(Region)
+
+        # 2. Ordinary dropped column (attisdropped=True) + partitioned table with 1 pre-attached
+        # child and 1 unattached child (hits _fetch_attached_child_tables inhparent=ANY TRUE).
+        drop_tbl = pgdm.TableSnapshot(
+            name="cov_drop_tbl",
+            schema=pg_db.schema,
+            columns=(
+                pgdm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),
+                pgdm.ColumnSnapshot(name="gone", pg_type="text", nullable=True),
+            ),
+            primary_key_columns=("id",),
+        )
+        part_tbl = pgdm.TableSnapshot(
+            name="cov_part_log",
+            schema=pg_db.schema,
+            columns=(
+                pgdm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),
+                pgdm.ColumnSnapshot(name="bucket", pg_type="integer", primary_key=True),
+            ),
+            primary_key_columns=("id", "bucket"),
+            partition_by=pgdm.PartitionSnapshot(
+                strategy=pgdm.enums.PartitionStrategy.RANGE, columns=("bucket",)
+            ),
+        )
+        await pgdm.apply_ddl(
+            pg_db,
+            pgdm.CreateTable(table=drop_tbl),
+            pgdm.DropColumn(table=f"{pg_db.schema}.cov_drop_tbl", column="gone"),
+            pgdm.CreateTable(table=part_tbl),
+            pgdm.CreatePartitions(
+                table="cov_part_log",
+                schema=pg_db.schema,
+                partitions=(
+                    pgdm.PartitionSpec(name="cov_part_log_p1", for_values="FROM (0) TO (100)"),
+                    pgdm.PartitionSpec(name="cov_part_log_p2", for_values="FROM (100) TO (200)"),
+                ),
+            ),
+            schema=pg_db.schema,
+        )
+        snap = await pgdm.introspect_schema(
+            pg_db, pg_db.schema, tracked_roles=frozenset({r_parent, r_member})
+        )
+        assert any(r.name == r_parent for r in snap.roles)
+        await pgdm.introspect_schema(pg_db, pg_db.schema, tracked_roles=frozenset({r_parent}))
+        part_idx = pgdm.IndexSnapshot(name="ix_cov_part_id", columns=("id",))
+        for pre_ddl in (
+            part_mod._build_index_ddl(
+                part_idx,
+                schema=pg_db.schema,
+                table="cov_part_log",
+                index_name="ix_cov_part_id",
+                concurrently=False,
+                only=True,
+            ),
+            part_mod._build_index_ddl(
+                part_idx,
+                schema=pg_db.schema,
+                table="cov_part_log_p1",
+                index_name="ix_cov_part_id__cov_part_log_p1",
+                concurrently=False,
+                only=False,
+            ),
+            CompiledDdl.attach_index_partition(
+                pg_db.schema, "ix_cov_part_id", pg_db.schema, "ix_cov_part_id__cov_part_log_p1"
+            ),
+        ):
+            await pgdm.execute_step(
+                pg_db,
+                pgdm.MigrationStep(
+                    op_kind="create_index",
+                    description="pre-attach p1",
+                    action=pgm_catalog.DdlAction(ddl=pre_ddl),
+                ),
+            )
+        part_step = pgdm.MigrationStep(
+            op_kind="create_index",
+            description="online partitioned index",
+            action=pgm_catalog.DdlAction(
+                ddl=CompiledDdl.create_index(
+                    pgm_catalog.CreateIndexDdlSpec(
+                        schema=pg_db.schema,
+                        table="cov_part_log",
+                        name="ix_cov_part_id",
+                        columns=["id"],
+                        only=True,
+                    )
+                ),
+                partitioned_index=pgm_catalog.PartitionedIndexTarget(
+                    schema=pg_db.schema, table="cov_part_log", index=part_idx
+                ),
+            ),
+            transactional=False,
+        )
+        await part_mod.execute_online_partitioned_index(pg_db, part_step)
+
+        # 3. Backfill active-lease update hitting 0 rows when active record id is missing (1 br),
+        # plus a non-matching Region row so `region.region_id = batch.region_id` hits FALSE.
+        await pg_db.execute(
+            pgd.insert_many(
+                Region, [Region(code="Z9", name="Zeta"), Region(code="Z0", name="Keep")]
+            )
+        )
+        tok = backfill_mod.ACTIVE_MIGRATION_RECORD_ID.set(999_999_999)
+        try:
+            await pgdm.backfill_batches(
+                pg_db, Region, where=Region.code == "Z9", values={"code": "Z8"}
+            )
+        finally:
+            backfill_mod.ACTIVE_MIGRATION_RECORD_ID.reset(tok)
+
+        # 4. _acquire_with_parent_check + find_already_applied_steps FALSE branches (6 branches).
+        ck1, ck2 = uuid4(), uuid4()
+        await pg_db.execute(
+            pgd.insert_many(
+                rec_cls,
+                [
+                    rec_cls(
+                        target_schema=other_sch,
+                        version="20990101_000001",
+                        title="other",
+                        migration_mode_type_id=int(mode_enum.VERSIONED),
+                        migration_status_type_id=int(st_enum.APPLIED),
+                        checksum=ck1,
+                    ),
+                    rec_cls(
+                        target_schema=pg_db.schema,
+                        version="20990101_000005",
+                        title="old_fail",
+                        migration_mode_type_id=int(mode_enum.VERSIONED),
+                        migration_status_type_id=int(st_enum.FAILED),
+                        checksum=ck1,
+                    ),
+                    rec_cls(
+                        target_schema=pg_db.schema,
+                        version="20990101_000005",
+                        title="applied",
+                        migration_mode_type_id=int(mode_enum.VERSIONED),
+                        migration_status_type_id=int(st_enum.APPLIED),
+                        checksum=ck1,
+                    ),
+                    rec_cls(
+                        target_schema=pg_db.schema,
+                        version="20990101_000005",
+                        title="diff_ck",
+                        migration_mode_type_id=int(mode_enum.VERSIONED),
+                        migration_status_type_id=int(st_enum.FAILED),
+                        checksum=ck2,
+                    ),
+                ],
+            )
+        )
+        assert (
+            await lq_mod.find_already_applied_steps(
+                pg_db, target_schema=pg_db.schema, version="20990101_000005", checksum=ck1
+            )
+            == frozenset()
+        )
+        mid = await pgm_exec.acquire_running(
+            pg_db,
+            pgdm.compile_plan((), schema=pg_db.schema, version="20990101_000006", title="vp"),
+            mode=mode_enum.VERSIONED,
+            target_schema=pg_db.schema,
+            parent_version="20990101_000005",
+            verify_parent=True,
+        )
+        await pgm_exec.complete_migration(pg_db, mid, after_snapshot_hash="0" * 64, duration_ms=0)
+
+        # 5. LeaseHeartbeat._loop locked_by FALSE (other owner) and UNKNOWN (NULL) (2 branches).
+        hb_rows = await pg_db.all(
+            pgd.insert_many(
+                rec_cls,
+                [
+                    rec_cls(
+                        target_schema=hb1_sch,
+                        version="20990101_000007",
+                        title="hb1",
+                        migration_mode_type_id=int(mode_enum.SYNC),
+                        migration_status_type_id=int(st_enum.RUNNING),
+                        checksum=ck1,
+                        locked_by="other-owner",
+                        lease_expires_at=datetime.now(UTC) + timedelta(seconds=60),
+                    ),
+                    rec_cls(
+                        target_schema=hb2_sch,
+                        version="20990101_000008",
+                        title="hb2",
+                        migration_mode_type_id=int(mode_enum.SYNC),
+                        migration_status_type_id=int(st_enum.RUNNING),
+                        checksum=ck2,
+                        locked_by=None,
+                        lease_expires_at=datetime.now(UTC) + timedelta(seconds=60),
+                    ),
+                ],
+            ).returning(rec_cls.migration_record_id)
+        )
+        for (hb_id,) in hb_rows:
+            hb = tx_batch_mod.LeaseHeartbeat(pg_db, int(hb_id), owner="my-owner", lease_seconds=1)
+            hb._interval = 0.001
+            await hb._loop()
+            assert hb._lost is True
+    finally:
+        await pg_db.execute(
+            pgd.delete(rec_cls).where(rec_cls.target_schema.in_any((other_sch, hb1_sch, hb2_sch)))
+        )
+        await pgdm.apply_ddl(
+            pg_db,
+            pgdm.AlterDefaultPrivileges(
+                schema=pg_db.schema,
+                role=r_member,
+                object_kind=pgdm.enums.DefaultPrivilegeObject.SEQUENCES,
+                privileges=(pgdm.enums.Privilege.USAGE,),
+                revoke=True,
+            ),
+            pgdm.RevokeRole(role=r_parent, grantee=r_member),
+            schema=pg_db.schema,
+        )
+        for rname in (r_member, r_parent):
+            await pgdm.execute_step(
+                pg_db,
+                pgdm.MigrationStep(
+                    op_kind="drop_role",
+                    description=f"drop {rname}",
+                    action=pgm_catalog.DdlAction(ddl=CompiledDdl.drop_role(rname, if_exists=True)),
+                ),
+            )

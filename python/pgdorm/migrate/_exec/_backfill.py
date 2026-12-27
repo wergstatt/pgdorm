@@ -80,7 +80,11 @@ async def _run_single_batch(
     )
     active_rec_id = ACTIVE_MIGRATION_RECORD_ID.get()
     async with pool.pipeline() as pipe:
-        pipe.add(select_expr(func("set_config", "lock_timeout", lock_timeout, True)))
+        pipe.add(
+            select_expr(func("set_config", "lock_timeout", lock_timeout, True)).allow_unprobeable(
+                reason="per-batch backfill lock_timeout configuration"
+            )
+        )
         h_upd = pipe.add(upd)
         if active_rec_id is not None:
             pipe.add(

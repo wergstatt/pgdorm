@@ -212,8 +212,10 @@ async def _stage_temp_objects(
     return temp_names, idx_alias_map, all_ok
 
 
-async def _fetch_temp_canon_rows(tx: _CanonTx, temp_names: list[str]) -> CanonRows:
-    bundle = build_temp_canon_selects(temp_names, include_policies=True)
+async def _fetch_temp_canon_rows(
+    tx: _CanonTx, temp_names: list[str], *, include_policies: bool = False
+) -> CanonRows:
+    bundle = build_temp_canon_selects(temp_names, include_policies=include_policies)
     async with tx.pipeline() as pipe:
         h_attr = pipe.add(bundle.attr)
         h_ad = pipe.add(bundle.ad)
@@ -306,7 +308,10 @@ async def _run_fallback_canon(
         async with pool.transaction(options=TxOptions(max_savepoints=1024)) as tx:
             temp_names, idx_alias_map, all_ok = await _stage_temp_objects(tx, desired, has_trgm)
             if temp_names:
-                rows = await _fetch_temp_canon_rows(tx, list(temp_names.values()))
+                has_pols = any(t.policies for t in desired.tables.values())
+                rows = await _fetch_temp_canon_rows(
+                    tx, list(temp_names.values()), include_policies=has_pols
+                )
             _trigger_rollback()
     except _CanonRollbackError:
         pass

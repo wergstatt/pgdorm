@@ -115,8 +115,8 @@ def _enqueue_rel_queries(
         )
         .join(PgClass, on=PgAttribute.attrelid == PgClass.oid)
         .join(PgNamespace, on=PgClass.relnamespace == PgNamespace.oid)
-        .join(PgType, on=PgAttribute.atttypid == PgType.oid)
-        .join(type_ns, on=PgType.typnamespace == type_ns.oid)
+        .left_join(PgType, on=PgAttribute.atttypid == PgType.oid)
+        .left_join(type_ns, on=PgType.typnamespace == type_ns.oid)
         .left_join(PgCollation, on=PgAttribute.attcollation == PgCollation.oid)
         .left_join(coll_ns, on=PgCollation.collnamespace == coll_ns.oid)
         .where(

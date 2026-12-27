@@ -80,9 +80,7 @@ def _ledger_fingerprint() -> UUID:
 async def _read_layout_fingerprint(conn: Pool | ReadPool) -> UUID | None:
     try:
         row = await conn.one_or_none(
-            select(LedgerLayout)
-            .columns(LedgerLayout.fingerprint)
-            .where(LedgerLayout.ledger_layout_id == 1)
+            select(LedgerLayout).columns(LedgerLayout.fingerprint).limit(1)
         )
     except Exception as exc:
         if _is_missing_ledger_error(exc):

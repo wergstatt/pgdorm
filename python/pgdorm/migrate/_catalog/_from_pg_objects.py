@@ -98,10 +98,7 @@ def _build_default_acl_select(sch_list: list[str]) -> ReadQuery[object]:
             PgDefaultAcl.defaclacl.cast("text[]", returns=list[str]),
         )
         .join(_PgNamespaceAcl, on=PgDefaultAcl.defaclnamespace == _PgNamespaceAcl.oid)
-        .where(
-            _PgNamespaceAcl.nspname.in_any(sch_list),
-            PgDefaultAcl.defaclobjtype.in_any(["r", "S"]),
-        )
+        .where(_PgNamespaceAcl.nspname.in_any(sch_list))
         .allow_seq_scan(reason="pg_catalog default ACL introspection")
     )
 

@@ -168,14 +168,10 @@ async def _exec_ddl_action(
 
 
 async def _exec_query_action(conn: object, action: QueryAction) -> None:
-    exec_comp = getattr(conn, "_execute_compiled", None)
-    if callable(exec_comp):
-        await exec_comp(action.query)
-        return
-    tx_fn = getattr(conn, "transaction", None)
-    if callable(tx_fn):
-        async with tx_fn() as tx:
-            await tx._execute_compiled(action.query)
+    pipe_fn = getattr(conn, "pipeline", None)
+    if callable(pipe_fn):
+        async with pipe_fn() as pipe:
+            pipe._enqueue(None, action.query, with_handle=False)
         return
     raise TypeError(f"Connection object {type(conn).__name__} does not support query execution")
 
