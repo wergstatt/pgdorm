@@ -334,6 +334,28 @@ def test_extract_wrappers_joins_merge_and_sugar_edge_cases() -> None:
     )
     assert prepare_coverage_probe(q_semi).probe_sql is not None
 
+    # include() 1:N with where= and M:N through= (both with and without where=)
+    from tests.test_support.dorm import BookingGuest
+
+    inc_probe = prepare_coverage_probe(
+        pgd.select(Booking)
+        .include(Guest, through=BookingGuest, alias="companions", where=Guest.peanut_points > 0)
+        .include(Guest, through=BookingGuest, alias="all_companions")
+        .include(BookingGuest, alias="bg_rows", where=BookingGuest.guest_id > 0)
+    )
+    assert inc_probe.probe_sql is not None
+    assert "booking_guest" in inc_probe.probe_sql
+
+    # Multi-join prefix_nulls propagation (LEFT + RIGHT + LATERAL)
+    q_multi_null = (
+        pgd.select(Dormitory)
+        .columns(Dormitory.code)
+        .left_join(Room, on=Dormitory.dormitory_id == Room.dormitory_id)
+        .right_join(Region, on=Dormitory.region_id == Region.region_id)
+        .join_lateral(pgd.lateral(lat_sub, alias="lat_after_outer"))
+    )
+    assert prepare_coverage_probe(q_multi_null).probe_sql is not None
+
     # SELECT DISTINCT ... ORDER BY ... LIMIT (triggers stage-6 distinct + order_by projection)
     q_dist_ob = (
         pgd.select(Guest)

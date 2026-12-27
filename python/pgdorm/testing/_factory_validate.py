@@ -168,9 +168,26 @@ def should_skip_auto_col(col: object) -> bool:
         or (getattr(col, "primary_key", False) and getattr(col, "identity", False))
         or getattr(col, "default", pgd.UNSET) is not pgd.UNSET
         or getattr(col, "default_factory", None) is not None
-        or getattr(col, "server_default", None) is not None
+        or getattr(col, "default_sql", None) is not None
+        or bool(getattr(col, "server_managed", False))
+        or bool(getattr(col, "is_public_id", False))
         or bool(getattr(col, "nullable", False))
     )
+
+
+def validate_factories_arg[F](
+    factories: Mapping[type[Table], object] | None, factory_cls: type[F]
+) -> dict[type[Table], F]:
+    out: dict[type[Table], F] = {}
+    if factories is None:
+        return out
+    for k, v in factories.items():
+        if not (isinstance(k, type) and issubclass(k, pgd.Table) and k is not pgd.Table):
+            raise TypeError(f"factories= keys must be concrete Table classes, got {k!r}")
+        if not isinstance(v, factory_cls):
+            raise TypeError(f"factories= values must be Factory instances, got {v!r}")
+        out[k] = v
+    return out
 
 
 __all__ = [
@@ -181,6 +198,7 @@ __all__ = [
     "extract_parent_fk_vals",
     "should_skip_auto_col",
     "validate_batch_spec",
+    "validate_factories_arg",
     "validate_target_table",
     "validate_use_arg",
 ]

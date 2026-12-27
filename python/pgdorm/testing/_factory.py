@@ -19,6 +19,7 @@ from pgdorm.testing._factory_validate import (
     extract_parent_fk_vals,
     should_skip_auto_col,
     validate_batch_spec,
+    validate_factories_arg,
     validate_target_table,
     validate_use_arg,
 )
@@ -58,14 +59,9 @@ class Factory[T: Table](_FactoryBase):
     ) -> None:
         self._table: type[T] = table
         self._defaults = defaults
-        self._custom_factories: dict[type[Table], Factory[Table]] = {}
-        if factories is not None:
-            for k, v in factories.items():
-                if not (isinstance(k, type) and issubclass(k, pgd.Table) and k is not pgd.Table):
-                    raise TypeError(f"factories= keys must be concrete Table classes, got {k!r}")
-                if not isinstance(v, Factory):
-                    raise TypeError(f"factories= values must be Factory instances, got {v!r}")
-                self._custom_factories[k] = v
+        self._custom_factories: dict[type[Table], Factory[Table]] = validate_factories_arg(
+            factories, Factory
+        )
         self._auto_factories: dict[type[Table], Factory[Table]] = {}
         self._slots: tuple[FkSlot, ...] = extract_fk_slots(table)
         self._slot_by_alias: dict[str, FkSlot] = {s.alias: s for s in self._slots}
@@ -86,20 +82,15 @@ class Factory[T: Table](_FactoryBase):
         for fac in self._auto_factories.values():
             fac.reset()
 
-    def _next_seq(self) -> int:
-        return _next_global_seq(self._table)
-
-    def _next_defaults_seq(self) -> int:
-        return next(self._local_seq)
-
     def _resolve_defaults(self, seq: int) -> dict[str, object]:
         if self._defaults is None:
             return {}
         if callable(self._defaults):
             res = self._defaults(seq)
             if not isinstance(res, Mapping):
-                msg = f"defaults callable must return a Mapping, got {type(res).__name__}."
-                raise TypeError(msg)
+                raise TypeError(
+                    f"defaults callable must return a Mapping, got {type(res).__name__}."
+                )
             return dict(res)
         return dict(self._defaults)
 
@@ -190,8 +181,8 @@ class Factory[T: Table](_FactoryBase):
     ) -> T:
         self._validate_override_keys(overrides)
         use_map = validate_use_arg(use)
-        seq = self._next_seq()
-        d_seq = self._next_defaults_seq()
+        seq = _next_global_seq(self._table)
+        d_seq = next(self._local_seq)
         combined = self._merge_defaults_and_overrides(self._resolve_defaults(d_seq), overrides)
         assigned, _ = self._apply_scalar_and_fk_overrides(
             combined, use_map, allow_nested_dicts=False
@@ -280,7 +271,7 @@ class Factory[T: Table](_FactoryBase):
             for col, fval in extract_parent_fk_vals(self._table, slot, parent_row).items():
                 assigned.setdefault(col, fval)
 
-    async def _create_one_with_cache(
+    async def _prepare_one_with_cache(
         self,
         exec_conn: _InsertExecutor,
         use_map: dict[type[Table], Table],
@@ -289,7 +280,7 @@ class Factory[T: Table](_FactoryBase):
         visiting: frozenset[type[Table]],
     ) -> T:
         self._validate_override_keys(overrides)
-        seq, d_seq = self._next_seq(), self._next_defaults_seq()
+        seq, d_seq = _next_global_seq(self._table), next(self._local_seq)
         combined = self._merge_defaults_and_overrides(self._resolve_defaults(d_seq), overrides)
         effective_use = {**created_cache, **use_map}
         for key, val in combined.items():
@@ -307,7 +298,21 @@ class Factory[T: Table](_FactoryBase):
         await self._resolve_required_parents(
             exec_conn, effective_use, assigned, created_cache, visiting
         )
-        return await exec_conn.insert(self._synthesize_row(assigned, seq))
+        return self._synthesize_row(assigned, seq)
+
+    async def _create_one_with_cache(
+        self,
+        exec_conn: _InsertExecutor,
+        use_map: dict[type[Table], Table],
+        overrides: Mapping[str, object],
+        created_cache: dict[type[Table], Table],
+        visiting: frozenset[type[Table]],
+    ) -> T:
+        return await exec_conn.insert(
+            await self._prepare_one_with_cache(
+                exec_conn, use_map, overrides, created_cache, visiting
+            )
+        )
 
     async def __call__(
         self,
@@ -385,22 +390,19 @@ class Factory[T: Table](_FactoryBase):
             await self._materialize_shared_nested(
                 exec_conn, use_map, shared_overrides, shared_cache
             )
-            results: list[T] = []
+            built: list[T] = []
+            visiting = frozenset({self._table})
             for idx, per_row in enumerate(row_specs):
                 row_cache = dict(shared_cache)
                 if idx > 0:
                     self._evict_unique_parents(row_cache, unique_combo, shared_overrides)
-                created = await self._create_one_with_cache(
-                    exec_conn,
-                    use_map,
-                    {**shared_overrides, **per_row},
-                    row_cache,
-                    frozenset({self._table}),
+                ov = {**shared_overrides, **per_row}
+                built.append(
+                    await self._prepare_one_with_cache(exec_conn, use_map, ov, row_cache, visiting)
                 )
                 for k, v in row_cache.items():
                     shared_cache.setdefault(k, v)
-                results.append(created)
-            return results
+            return await exec_conn.insert_many(built)
 
         tx_fn = getattr(pool, "transaction", None)
         with SqlCoverageRecorder.pause():

@@ -9,6 +9,36 @@ from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._writer import SqlWriter
 
 
+def _include_exists_sql(stmt: Select[object], inc: IncludeSpec, writer: SqlWriter) -> str:
+    child_sql = writer.format_table_ref(inc.target)
+    p_alias = inc.parent_alias or (source_alias_name(stmt.source) if stmt.source else "")
+    c_alias = source_alias_name(inc.target)
+    if inc.through is not None:
+        th_sql = writer.format_table_ref(inc.through)
+        th_alias = source_alias_name(inc.through)
+        p_cond = " AND ".join(
+            f"{quote_ident(th_alias)}.{quote_ident(tc)} = {quote_ident(p_alias)}.{quote_ident(pc)}"
+            for pc, tc in zip(inc.parent_cols, inc.through_parent_cols, strict=True)
+        )
+        c_cond = " AND ".join(
+            f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(th_alias)}.{quote_ident(tc)}"
+            for tc, cc in zip(inc.through_child_cols, inc.through_target_cols, strict=True)
+        )
+        w_parts = [p_cond] if p_cond else []
+        if inc.where_expr is not None:
+            w_parts.append(writer.render_expr(inc.where_expr))
+        where_sql = " AND ".join(w_parts) or "true"
+        q_from = f"{th_sql} JOIN {child_sql} ON {c_cond or 'true'}"
+        return f"EXISTS (SELECT 1 FROM {q_from} WHERE {where_sql})"  # noqa: S608
+    conds = [
+        f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(p_alias)}.{quote_ident(pc)}"
+        for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
+    ]
+    if inc.where_expr is not None:
+        conds.append(writer.render_expr(inc.where_expr))
+    return f"EXISTS (SELECT 1 FROM {child_sql} WHERE {' AND '.join(conds) or 'true'})"  # noqa: S608
+
+
 def _emit_include_probe(
     stmt: Select[object],
     inc: IncludeSpec,
@@ -33,17 +63,7 @@ def _emit_include_probe(
         description=f"{frag} has no children",
         decision_id=did,
     )
-    child_sql = writer.format_table_ref(inc.target)
-    p_alias = inc.parent_alias or (source_alias_name(stmt.source) if stmt.source else "")
-    c_alias = source_alias_name(inc.target)
-    cond = (
-        " AND ".join(
-            f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(p_alias)}.{quote_ident(pc)}"
-            for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
-        )
-        or "true"
-    )
-    ex_sql = f"EXISTS (SELECT 1 FROM {child_sql} WHERE {cond})"  # noqa: S608
+    ex_sql = _include_exists_sql(stmt, inc, writer)
     parts.append(
         wrap_array_cte(
             len(parts),

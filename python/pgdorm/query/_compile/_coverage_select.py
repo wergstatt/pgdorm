@@ -279,15 +279,14 @@ def emit_select_probes(
         if isinstance(s, (Cte, RecursiveCte, CteRef))
     ]
     cte_nn = {s.name: ctx.not_null_cols.get(f"cte:{s.name}", frozenset()) for s in cte_srcs}
-    sel_ctx = ctx.with_overrides(
-        default_table=src_alias, extra_not_null=cte_nn or None
-    ).with_nullified_tables(join_nulls)
+    base_ctx = ctx.with_overrides(default_table=src_alias, extra_not_null=cte_nn or None)
+    sel_ctx = base_ctx.with_nullified_tables(join_nulls)
     has_multi = bool(stmt.joins or stmt.laterals or stmt.asof_joins or stmt.knn_joins)
     local_w = (
         share_writer(writer, qualify=has_multi) if has_multi != writer.qualify_cols else writer
     )
 
-    emit_join_on_stage(stmt, state, local_w, sel_ctx, parts, render_subq)
+    emit_join_on_stage(stmt, state, local_w, base_ctx, parts, render_subq)
     emit_outer_join_matches(stmt, state, local_w, sel_ctx, parts, render_subq)
     base_from = _full_from_clause(stmt, local_w, render_subq)
     emit_sugar_probes(stmt, state, local_w, base_from, parts)

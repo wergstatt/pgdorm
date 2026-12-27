@@ -126,6 +126,19 @@ def _non_null_marker_col(target: object, ctx: NullContext) -> str | None:
     return f"{quote_ident(alias)}.{quote_ident(col_name)}"
 
 
+def _update_prefix_nulls(j: JoinSpec, seen_left: set[str], prefix_nulls: set[str]) -> None:
+    r_alias = source_alias_name(j.target)
+    if j.kind in (JoinKind.LEFT, JoinKind.FULL):
+        prefix_nulls.add(r_alias)
+    if j.kind in (JoinKind.RIGHT, JoinKind.FULL):
+        prefix_nulls.update(seen_left)
+    seen_left.add(r_alias)
+
+
+def _ctx_with_nulls(ctx: NullContext, nulls: set[str]) -> NullContext:
+    return ctx.with_nullified_tables(frozenset(nulls)) if nulls else ctx
+
+
 def emit_join_on_stage(
     stmt: Select[object],
     state: ProbeBuilderState,
@@ -138,11 +151,15 @@ def emit_join_on_stage(
     if stmt.source is None:
         return
     prefix_from = render_from_source(writer, stmt.source)
+    seen_left: set[str] = {source_alias_name(stmt.source)}
+    prefix_nulls: set[str] = set()
     for j in stmt.joins:
         on_node = _join_on_node(j)
         if on_node is not None:
             on_items: list[ProbeItem] = []
-            env = ExprExtractEnv(state=state, writer=writer, ctx=ctx, items=on_items)
+            env = ExprExtractEnv(
+                state=state, writer=writer, ctx=_ctx_with_nulls(ctx, prefix_nulls), items=on_items
+            )
             extract_predicate_branches(
                 on_node, clause_kind=None, pred_kind=SqlBranchKind.JOIN_PREDICATE, env=env
             )
@@ -151,11 +168,15 @@ def emit_join_on_stage(
                 parts.append(
                     wrap_array_cte(len(parts), on_items, f"{prefix_from}\n  CROSS JOIN {r_sql}")
                 )
+        _update_prefix_nulls(j, seen_left, prefix_nulls)
         prefix_from += "\n  " + render_cov_join_clause(writer, j)
+    lat_base_ctx = _ctx_with_nulls(ctx, prefix_nulls)
     for lat in stmt.laterals:
         if lat.on_expr is not None:
             lat_items: list[ProbeItem] = []
-            lat_ctx = ctx.with_overrides(extra_not_null={lat.source.alias_name: frozenset()})
+            lat_ctx = lat_base_ctx.with_overrides(
+                extra_not_null={lat.source.alias_name: frozenset()}
+            )
             env = ExprExtractEnv(state=state, writer=writer, ctx=lat_ctx, items=lat_items)
             extract_predicate_branches(
                 lat.on_expr.node, clause_kind=None, pred_kind=SqlBranchKind.JOIN_PREDICATE, env=env
