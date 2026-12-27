@@ -360,3 +360,143 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         format_code=0,
     )
     assert _hj._json_col_decoder(txt_col)(memoryview(b"abc"), 0, 3) == "abc"
+
+
+async def test_runtime_client_json_none_readonly_ddl_probe_error_and_scram_error() -> None:
+    import base64
+    import struct
+
+    import pgdorm as pgd
+    from pgdorm.enums import JsonMode, PoolMode
+
+    _exec_re = importlib.import_module("pgdorm.runtime._exec._read_executor")
+    _exec_rtx = importlib.import_module("pgdorm.runtime._exec._read_tx")
+    _exec_ext = importlib.import_module("pgdorm.runtime._exec._extensions")
+    _exec_pw = importlib.import_module("pgdorm.runtime._exec._probe_wire")
+    _auth = importlib.import_module("pgdorm.runtime._primitives._auth")
+    _dsn = importlib.import_module("pgdorm.runtime._primitives._dsn")
+    _prim = importlib.import_module("pgdorm.runtime._primitives")
+    _wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
+
+    empty_res = _wt.WireStmtResult(
+        columns=(),
+        raw_rows=[],
+        rows_affected=0,
+        command_tag="SELECT 0",
+        prepared_hit=False,
+        sql="",
+        op_tag=None,
+    )
+
+    class _EmptyConn:
+        is_closed = False
+        poisoned = False
+        tx_status = b"T"
+
+        async def execute_batch(
+            self, stmts: list[object], *, on_flush: object = None
+        ) -> list[object]:
+            _ = on_flush
+            return [empty_res for _ in stmts]
+
+    class _EmptyEngine:
+        pool_mode = PoolMode.DIRECT
+        search_path_sql = None
+
+        async def acquire(self) -> _EmptyConn:
+            return _EmptyConn()
+
+        def release(self, _conn: object) -> None:
+            return None
+
+        def record_flush(self, *_args: object, **_kwargs: object) -> None:
+            return None
+
+    q = pgd.select_expr(pgd.lit(1))
+    compiled = pgd.compile(q)
+    empty_eng = _EmptyEngine()
+    empty_conn = _EmptyConn()
+    # 1. _read_executor.py:170,206 + _read_tx.py:337: CLIENT json_one_or_none -> None on 0 rows
+    assert (
+        await _exec_re.run_pool_json(
+            empty_eng,  # ty: ignore[invalid-argument-type]
+            q,
+            compiled,
+            mode=JsonMode.CLIENT,
+            single=True,
+            allow_none=True,
+        )
+        is None
+    )
+    rtx = _exec_rtx.ReadTransaction(
+        empty_eng,  # ty: ignore[invalid-argument-type]
+        empty_conn,  # ty: ignore[invalid-argument-type]
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+        options=_prim.TxOptions(),
+    )
+    assert await rtx.json_one_or_none(q, mode=JsonMode.CLIENT) is None
+
+    # 2. _extensions.py:37: validate_create_all_targets rejects read_only=True Table
+    class _RoTable:
+        __pg_read_only__ = True
+
+    with pytest.raises(pgd.SchemaLintError, match="read_only=True"):
+        _exec_ext.validate_create_all_targets(PoolMode.DIRECT, [_RoTable])
+
+    # 3. _probe_wire.py:105-107: _exec_silent_probe_savepoint catches Exception & rolls back
+    rollback_calls: list[list[str]] = []
+
+    class _ProbeFailConn:
+        is_closed = False
+        poisoned = False
+        tx_status = b"T"
+
+        async def execute_batch(self, stmts: list[object]) -> list[object]:
+            sqls = [getattr(s, "sql", "") for s in stmts]
+            if sqls and sqls[0].startswith("ROLLBACK TO SAVEPOINT"):
+                rollback_calls.append(sqls)
+                return [empty_res for _ in stmts]
+            raise RuntimeError("probe boom")
+
+    fail_conn = _ProbeFailConn()
+    hits, err_msg = await _exec_pw._exec_silent_probe_savepoint(
+        fail_conn,  # ty: ignore[invalid-argument-type]
+        _prim.WireStmt(sql="SELECT 1"),
+    )
+    assert hits is None
+    assert err_msg == "probe boom"
+    assert rollback_calls
+
+    # 4. _auth.py:307: SCRAM SASLFinal tag2 == ord("E") raises _AuthPgError
+    sent_frames: list[bytes] = []
+    salt = base64.b64encode(b"0123456789abcdef").decode("ascii")
+
+    def _send(frame: bytes) -> None:
+        sent_frames.append(frame)
+
+    step = 0
+
+    async def _read_msg() -> tuple[int, bytes]:
+        nonlocal step
+        step += 1
+        if step == 1:
+            first_msg = sent_frames[0]
+            idx = first_msg.index(b"n=,r=")
+            nonce = first_msg[idx + 5 :].decode("ascii")
+            sfirst = f"r={nonce}srv,s={salt},i=4096".encode("ascii")
+            return ord("R"), struct.pack("!I", 11) + sfirst
+        return ord("E"), b"C28P01\x00Mpassword authentication failed\x00\x00"
+
+    cfg = _auth.HandshakeConfig(
+        dsn=_dsn.parse_dsn("postgresql://u:pw@localhost/db"),
+        password="pw",
+        application_name="app",
+    )
+    with pytest.raises(_auth._AuthPgError):
+        await _auth._do_sasl_auth(
+            ["SCRAM-SHA-256"],
+            cfg,
+            _send,
+            _read_msg,
+        )

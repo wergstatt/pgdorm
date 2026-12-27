@@ -477,18 +477,13 @@ async def test_read_write_executor_and_pool_branches() -> None:
     assert n_txt == 1
 
     # _pool/_read_pool.py: close(owns_pool=False), _compile, json, json_one
-    eng_rp = _FakeEngine(
-        lambda: _FakeConn(
-            lambda stmts: [
-                _text_res('[{"x":3}]')
-                if "json_agg" in getattr(s, "sql", "")
-                else (
-                    _text_res('{"x":3}') if "row_to_json" in getattr(s, "sql", "") else _int4_res(3)
-                )
-                for s in stmts
-            ]
-        )
-    )
+    def _rp_res(s: object) -> object:
+        sql = getattr(s, "sql", "")
+        if "json_agg" in sql:
+            return _text_res('[{"x":3}]')
+        return _text_res('{"x":3}') if "row_to_json" in sql else _int4_res(3)
+
+    eng_rp = _FakeEngine(lambda: _FakeConn(lambda stmts: [_rp_res(s) for s in stmts]))
     rpool = ReadPool._from_engine(
         eng_rp, search_path=None, pool_mode=PoolMode.DIRECT, owns_pool=False
     )

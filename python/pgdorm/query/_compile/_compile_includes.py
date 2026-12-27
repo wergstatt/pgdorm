@@ -1,9 +1,10 @@
 """Temporal (`asof_join`, `knn_join`) and `Select.include(...)` SQL compilation helpers."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 from pgdorm.enums import AsofDirection, LateralJoinKind
-from pgdorm.model import ColBase, ExprBase, TableAlias, TypeTableAlias
+from pgdorm.model import ColBase, ColNode, ExprBase, TableAlias, TypeTableAlias
 from pgdorm.query._ast import (
     AnyTableLike,
     AsofJoinSpec,
@@ -369,6 +370,30 @@ def _through_join_cond(
     return "ON " + " AND ".join(eqs)
 
 
+def remap_on_node(
+    node: object, base_cte: str, base_col_map: Mapping[tuple[str, str], str]
+) -> object:
+    """Rewrite outer-source `ColNode` refs in `include(on=...)` to `{base_cte}.{col}`."""
+    if isinstance(node, ColNode) and node.table is not None:
+        mapped = base_col_map.get((node.table, node.name))
+        return replace(node, table=base_cte, name=mapped) if mapped is not None else node
+    dc_fields: Mapping[str, object] | None = getattr(node, "__dataclass_fields__", None)
+    if dc_fields is None:
+        return node
+    updates: dict[str, object] = {}
+    for fname in dc_fields:
+        val = getattr(node, fname)
+        if isinstance(val, tuple):
+            new_v: object = tuple(remap_on_node(x, base_cte, base_col_map) for x in val)
+        elif hasattr(val, "__dataclass_fields__"):
+            new_v = remap_on_node(val, base_cte, base_col_map)
+        else:
+            new_v = val
+        if new_v != val:
+            updates[fname] = new_v
+    return replace(node, **updates) if updates else node  # ty: ignore[invalid-argument-type]
+
+
 def _render_lateral_include(
     writer: SqlWriter,
     inc: IncludeSpec,
@@ -384,7 +409,8 @@ def _render_lateral_include(
     wheres: list[str] = []
     if inc.on_expr is not None:
         from_sql = _temporal_from_ref(writer, inc.target, target_alias)
-        wheres.append(writer.render_expr(inc.on_expr))
+        remapped = remap_on_node(inc.on_expr.node, "_pgd_inc_base", base_col_map)
+        wheres.append(writer.render_expr(remapped))
     else:
         from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
         for pc, kc in zip(inc.parent_cols, key_cols, strict=True):

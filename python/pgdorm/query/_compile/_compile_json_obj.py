@@ -207,8 +207,7 @@ def render_nested_plan_json(
             child, base_cte, inc_alias_map, explicit_cols, include_secrets=include_secrets
         )
     for inc in plan.includes:
-        j_alias = quote_ident(inc_alias_map[inc.alias])
-        by_name[inc.field_name] = f"coalesce({j_alias}.items, '[]'::json)"
+        by_name[inc.field_name] = inc_alias_map[inc.alias]
     ordered_names = plan.field_order or tuple(by_name.keys())
     pairs = [(key_map.get(fn, fn), by_name[fn]) for fn in ordered_names if fn in by_name]
     obj_sql = build_json_object_sql(pairs)

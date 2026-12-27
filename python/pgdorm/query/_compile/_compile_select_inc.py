@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 
-from pgdorm.model import AliasedExpr, ColBase, ExprBase, OrderSpec
+from pgdorm.model import AliasedExpr, ColBase, ColNode, ExprBase, OrderSpec
 from pgdorm.query._ast import IncludeSpec, Select, source_alias_name, unwrap_table_cls
 from pgdorm.query._clauses import NestedIncludeSlot
 from pgdorm.query._compile._compile_includes import (
@@ -58,12 +58,57 @@ def _find_source_by_alias(sel: Select[object], alias: str) -> object:
     return sel.source
 
 
+def _outer_source_aliases(sel: Select[object]) -> dict[str, object]:
+    out: dict[str, object] = {}
+    if sel.source is not None:
+        out[source_alias_name(sel.source)] = sel.source
+    for j in sel.joins:
+        out[source_alias_name(j.target)] = j.target
+    return out
+
+
+def _collect_on_expr_col_refs(node: object, out: list[tuple[str, str]]) -> None:
+    if isinstance(node, ColNode) and node.table is not None:
+        out.append((node.table, node.name))
+        return
+    for fname in getattr(node, "__dataclass_fields__", ()):
+        val = getattr(node, fname)
+        if isinstance(val, tuple):
+            for x in val:
+                _collect_on_expr_col_refs(x, out)
+        elif hasattr(val, "__dataclass_fields__"):
+            _collect_on_expr_col_refs(val, out)
+
+
+def _append_on_expr_cols(
+    inc: IncludeSpec,
+    outer_sources: dict[str, object],
+    base_projs: list[tuple[object, str]],
+    base_col_map: dict[tuple[str, str], str],
+) -> None:
+    if inc.on_expr is None:
+        return
+    t_alias = source_alias_name(inc.target)
+    refs: list[tuple[str, str]] = []
+    _collect_on_expr_col_refs(inc.on_expr.node, refs)
+    for ref_tbl, ref_col in refs:
+        if (
+            ref_tbl != t_alias
+            and ref_tbl in outer_sources
+            and (ref_tbl, ref_col) not in base_col_map
+        ):
+            cname = f"_c{len(base_projs)}"
+            base_projs.append((getattr(outer_sources[ref_tbl], ref_col), cname))
+            base_col_map[(ref_tbl, ref_col)] = cname
+
+
 def _append_unprojected_inc_keys(
     sel: Select[object],
     base_projs: list[tuple[object, str]],
     base_col_map: dict[tuple[str, str], str],
 ) -> None:
     root_alias = source_alias_name(sel.source) if sel.source else ""
+    outer_sources = _outer_source_aliases(sel)
     k_idx = 0
     for inc in sel.includes:
         p_alias = inc.parent_alias or root_alias
@@ -75,6 +120,7 @@ def _append_unprojected_inc_keys(
             k_idx += int(is_comp)
             base_projs.append((getattr(_find_source_by_alias(sel, p_alias), pc), cname))
             base_col_map[(p_alias, pc)] = cname
+        _append_on_expr_cols(inc, outer_sources, base_projs, base_col_map)
 
 
 def _build_inc_base_projections(
@@ -153,10 +199,20 @@ def _distinct_needs_lateral_fallback(sel: Select[object]) -> bool:
         return False
     projected = {_col_owner_key(c) for c in sel.explicit_columns if isinstance(c, ColBase)}
     root_alias = source_alias_name(sel.source) if sel.source else ""
+    outer_aliases = set(_outer_source_aliases(sel))
     for inc in sel.includes:
         p_alias = inc.parent_alias or root_alias
         if any((p_alias, pc) not in projected for pc in inc.parent_cols):
             return True
+        if inc.on_expr is not None:
+            t_alias = source_alias_name(inc.target)
+            refs: list[tuple[str, str]] = []
+            _collect_on_expr_col_refs(inc.on_expr.node, refs)
+            if any(
+                rt != t_alias and rt in outer_aliases and (rt, rc) not in projected
+                for rt, rc in refs
+            ):
+                return True
     return any(
         not isinstance(spec.expr, ColBase) or _col_owner_key(spec.expr) not in projected
         for spec in sel.order_by_specs
@@ -206,7 +262,18 @@ def _render_distinct_lateral_select(
             inc_joins.append(lat_sql)
             inc_cols.extend(f"{quote_ident(j_alias)}._a{i}" for i in range(len(slot.col_names)))
         lines[0] = f"{lines[0]}, {', '.join(inc_cols)}"
-        return "\n".join([*lines, *inc_joins])
+        insert_at = next(
+            (
+                i
+                for i, ln in enumerate(lines)
+                if ln.startswith(
+                    ("WHERE ", "GROUP BY ", "HAVING ", "ORDER BY ", "LIMIT ", "OFFSET ")
+                )
+            ),
+            len(lines),
+        )
+        lines[insert_at:insert_at] = inc_joins
+        return "\n".join(lines)
     finally:
         writer.qualify_cols = prev_qual
 

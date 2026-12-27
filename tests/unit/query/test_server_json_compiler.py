@@ -24,8 +24,11 @@ from tests.test_support.dorm import (
 from tests.test_support.model_fixtures import ScheduleBooking, ScheduleSlot
 
 _clauses = importlib.import_module("pgdorm.query._clauses")
+_ci = importlib.import_module("pgdorm.query._compile._compile_includes")
 _cj = importlib.import_module("pgdorm.query._compile._compile_json")
+_cjd = importlib.import_module("pgdorm.query._compile._compile_json_distinct")
 _cjo = importlib.import_module("pgdorm.query._compile._compile_json_obj")
+_csi = importlib.import_module("pgdorm.query._compile._compile_select_inc")
 NestedIntoPlan = _clauses.NestedIntoPlan
 
 pytestmark = pytest.mark.unit
@@ -266,7 +269,7 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
     comp_sql = pgd.compile(comp_q).wrap_server_json(single=False).sql
     assert "IN (\n    SELECT DISTINCT _p." in comp_sql
 
-    # 4. Custom on= include (no limit) + lateral join on parent
+    # 4. Custom on= include (no limit) + unprojected parent column + lateral join on parent
     lat_sub = pgd.lateral(
         pgd.select(Room).columns(Room.room_id).where(Room.dormitory_id == Booking.dormitory_id),
         alias="lat_r",
@@ -277,7 +280,7 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
         .include(
             Charge,
             alias="charges",
-            on=(Charge.booking_id == Booking.booking_id) & (Charge.quantity > 0),
+            on=(Charge.booking_id == Booking.booking_id) & (Booking.dormitory_id > 0),
             order_by=(Charge.charge_id.asc(),),
         )
         .into(_BookingCustomOn)
@@ -285,20 +288,24 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
     on_sql = pgd.compile(on_q).wrap_server_json(single=False).sql
     assert "CROSS JOIN LATERAL (" in on_sql
     assert "charge.booking_id = _p._c0" in on_sql
+    assert "_p._c1 > $1" in on_sql
+    # CLIENT include SQL also projects & remaps unprojected parent col in on=
+    client_on_sql = pgd.compile(on_q).sql
+    assert "_pgd_inc_base._c1 > $1" in client_on_sql
 
     # 5. Pure container optional DTO recurses into child presence_indices
     cont_q = pgd.select(Booking).left_join(Dormitory).into(_BookingWithContainer)
     cont_sql = pgd.compile(cont_q).wrap_server_json(single=False).sql
     assert "CASE WHEN (" in cont_sql
 
-    # 6. _remap_on_node handles non-dataclass leaf, tuple fields, and nested dataclass nodes
+    # 6. remap_on_node & _collect_on_expr_col_refs handle leaves, tuples, and nested dataclasses
     from pgdorm.model import ColNode
 
     lit_n = pgd.lit(1).node
-    assert _cj._remap_on_node(lit_n, "_p", {}) is lit_n
-    assert _cj._remap_on_node("raw", "_p", {}) == "raw"
+    assert _ci.remap_on_node(lit_n, "_p", {}) is lit_n
+    assert _ci.remap_on_node("raw", "_p", {}) == "raw"
     col_n = ColNode(table="booking", name="booking_id", pg_type="int8")
-    assert _cj._remap_on_node(col_n, "_p", {("booking", "booking_id"): "_c0"}) == ColNode(
+    assert _ci.remap_on_node(col_n, "_p", {("booking", "booking_id"): "_c0"}) == ColNode(
         table="_p", name="_c0", pg_type="int8"
     )
 
@@ -308,13 +315,94 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
         child: object
 
     tn = _FakeTupleNode(items=(col_n, lit_n), child=col_n)
-    remapped_tn = _cj._remap_on_node(tn, "_p", {("booking", "booking_id"): "_c0"})
+    remapped_tn = _ci.remap_on_node(tn, "_p", {("booking", "booking_id"): "_c0"})
     assert isinstance(remapped_tn, _FakeTupleNode)
     assert remapped_tn.items[0] == ColNode(table="_p", name="_c0", pg_type="int8")
     assert remapped_tn.child == ColNode(table="_p", name="_c0", pg_type="int8")
-    # Unchanged dataclass node returns itself
     tn_same = _FakeTupleNode(items=(lit_n,), child=lit_n)
-    assert _cj._remap_on_node(tn_same, "_p", {}) is tn_same
+    assert _ci.remap_on_node(tn_same, "_p", {}) is tn_same
+    collected_refs: list[tuple[str, str]] = []
+    _csi._collect_on_expr_col_refs(tn, collected_refs)
+    assert collected_refs == [("booking", "booking_id"), ("booking", "booking_id")]
+
+    # 7. SELECT DISTINCT + .include(...) with unprojected parent PK uses lateral jsonb_agg CTE
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormCityRooms:
+        city: str
+        rooms: list[_RoomBrief]
+
+    dist_q = (
+        pgd.select(Dormitory)
+        .distinct()
+        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .order_by(Dormitory.city.asc())
+        .into(_DormCityRooms)
+    )
+    dist_sql = pgd.compile(dist_q).wrap_server_json(single=False).sql
+    assert "SELECT DISTINCT dormitory.city AS _c0, _c0.items AS _i0" in dist_sql
+    assert "jsonb_agg(" in dist_sql
+    assert "ORDER BY _p._c0 ASC" in dist_sql
+
+    # Distinct lateral with limit, offset, custom on=, and single=True
+    dist_lim_q = (
+        pgd.select(Dormitory)
+        .distinct()
+        .include(
+            Room,
+            alias="rooms",
+            on=Room.dormitory_id == Dormitory.dormitory_id,
+            order_by=(Room.room_id.asc(),),
+            limit=2,
+        )
+        .order_by(Dormitory.city.asc())
+        .limit(5)
+        .offset(1)
+        .into(_DormCityRooms)
+    )
+    dist_lim_sql = pgd.compile(dist_lim_q).wrap_server_json(single=True).sql
+    assert "LIMIT $1" in dist_lim_sql
+    assert "OFFSET $3" in dist_lim_sql
+    assert "ORDER BY dormitory.city ASC" in dist_lim_sql
+    # Distinct lateral with non-ColBase explicit column & no order_by
+    dist_no_ord = (
+        pgd.select(Dormitory)
+        .distinct()
+        .columns(Dormitory.city.alias("city"))
+        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .limit(3)
+        .into(_DormCityRooms)
+    )
+    assert "LIMIT $1" in pgd.compile(dist_no_ord).wrap_server_json(single=False).sql
+    assert _cjd._build_distinct_base_items(
+        pgd.select(Dormitory).columns(Dormitory.city, pgd.lit(1))
+    )
+    assert (
+        _cjd._build_distinct_col_map(pgd.select(Dormitory).columns(Dormitory.city.alias("c"))) == {}
+    )
+    # Distinct tail clauses when only offset_val is set (limit_val is None)
+    dist_off_only = (
+        pgd.select(Dormitory)
+        .distinct()
+        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .offset(1)
+        .into(_DormCityRooms)
+    )
+    assert "OFFSET $1" in pgd.compile(dist_off_only).wrap_server_json(single=False).sql
+    # Distinct with include(on=...) where outer col IS projected stays on CTE path
+    dist_on_proj = (
+        pgd.select(Booking)
+        .distinct()
+        .include(
+            Charge,
+            alias="charges",
+            on=Charge.booking_id == Booking.booking_id,
+            order_by=(Charge.charge_id.asc(),),
+        )
+        .into(_BookingCustomOn)
+    )
+    assert _csi._distinct_needs_lateral_fallback(dist_on_proj) is False
+    assert _csi._outer_source_aliases(pgd.select_expr(pgd.lit(1))) == {}
+    assert _cjo._select_source_table_map(pgd.select_expr(pgd.lit(1))) == {}
 
     # Non-Select WithQuery returns None from _unwrap_select_ast
     c_upd = pgd.cte("c_u", pgd.select(Dormitory).columns(Dormitory.dormitory_id))

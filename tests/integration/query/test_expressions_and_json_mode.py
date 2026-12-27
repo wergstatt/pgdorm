@@ -1,4 +1,5 @@
 import json
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -16,7 +17,16 @@ from pgdorm.testing import (
     instance_of,
     make_factory,
 )
-from tests.test_support.dorm import Guest, GuestReview, GuestReviewArchive, Region, Room
+from tests.test_support.dorm import (
+    Booking,
+    Charge,
+    Dormitory,
+    Guest,
+    GuestReview,
+    GuestReviewArchive,
+    Region,
+    Room,
+)
 from tests.test_support.factories import create_dorm_schema, seed_full_dorm
 
 
@@ -442,3 +452,79 @@ async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None
         pgd.select(Guest).columns(Guest.guest_id).where(Guest.email.like_template(t"{'100%'}@%"))
     )
     assert unmatched == []
+
+
+async def test_server_json_include_unprojected_on_and_distinct_parity(dorm_db: TestDB) -> None:
+    await seed_full_dorm(dorm_db)
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _ChargeOnBrief:
+        charge_id: int
+        description: str
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _BookingOnUnproj:
+        booking_id: int
+        charges: list[_ChargeOnBrief]
+
+    on_unproj_q = (
+        pgd.select(Booking)
+        .include(
+            Charge,
+            alias="charges",
+            on=(Charge.booking_id == Booking.booking_id) & (Booking.dormitory_id > 0),
+            order_by=(Charge.charge_id.asc(),),
+        )
+        .order_by(Booking.booking_id.asc())
+        .into(_BookingOnUnproj)
+    )
+    assert json.loads(
+        await dorm_db.json(on_unproj_q, mode=pgd.enums.JsonMode.SERVER)
+    ) == json.loads(await dorm_db.json(on_unproj_q, mode=pgd.enums.JsonMode.CLIENT))
+
+    await dorm_db.execute(
+        pgd.insert_many(
+            Dormitory,
+            [
+                Dormitory(
+                    code="DUP1",
+                    name="Dup Dorm 1",
+                    city="DupCity",
+                    country="PT",
+                    timezone="UTC",
+                    opened_on=date(2026, 1, 1),
+                ),
+                Dormitory(
+                    code="DUP2",
+                    name="Dup Dorm 2",
+                    city="DupCity",
+                    country="PT",
+                    timezone="UTC",
+                    opened_on=date(2026, 1, 1),
+                ),
+            ],
+        )
+    )
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _RoomNum:
+        room_id: int
+        number: str
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormCityRooms:
+        city: str
+        rooms: list[_RoomNum]
+
+    distinct_inc_q = (
+        pgd.select(Dormitory)
+        .distinct()
+        .where(Dormitory.city == "DupCity")
+        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .order_by(Dormitory.city.asc())
+        .into(_DormCityRooms)
+    )
+    srv_dist = json.loads(await dorm_db.json(distinct_inc_q, mode=pgd.enums.JsonMode.SERVER))
+    cli_dist = json.loads(await dorm_db.json(distinct_inc_q, mode=pgd.enums.JsonMode.CLIENT))
+    assert srv_dist == [{"city": "DupCity", "rooms": []}]
+    assert srv_dist == cli_dist

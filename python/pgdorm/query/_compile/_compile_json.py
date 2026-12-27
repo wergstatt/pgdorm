@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-from pgdorm.model import AliasedExpr, ColNode, ExprBase, QueryBuildError
+from pgdorm.model import AliasedExpr, ExprBase, QueryBuildError
 from pgdorm.query._ast import (
     IncludeSpec,
     Select,
@@ -18,7 +18,9 @@ from pgdorm.query._compile._compile_includes import (
     _equi_include_from_and_keys,
     _temporal_from_ref,
     lint_include_specs,
+    remap_on_node,
 )
+from pgdorm.query._compile._compile_json_distinct import build_distinct_lateral_cte
 from pgdorm.query._compile._compile_json_obj import (
     flat_obj_override,
     render_include_item_json,
@@ -32,7 +34,9 @@ from pgdorm.query._compile._compile_select import (
 from pgdorm.query._compile._compile_select_inc import (
     _build_inc_base_projections,
     _build_remapped_order_by,
+    _distinct_needs_lateral_fallback,
     _effective_include_slots,
+    _find_mapped_order_col,
 )
 from pgdorm.query._compile._compiled import CompiledQuery
 from pgdorm.query._compile._ddl_validate import quote_ident
@@ -170,7 +174,7 @@ def _render_lateral_json_join(
         wheres: list[str] = []
         if inc.on_expr is not None:
             from_sql = _temporal_from_ref(writer, inc.target, target_alias)
-            remapped = _remap_on_node(inc.on_expr.node, ctx.base_cte, ctx.base_col_map)
+            remapped = remap_on_node(inc.on_expr.node, ctx.base_cte, ctx.base_col_map)
             wheres.append(writer.render_expr(remapped))
         else:
             from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
@@ -216,34 +220,6 @@ def _render_lateral_json_sub(
     )
 
 
-def _remap_field_val(
-    val: object, base_cte: str, base_col_map: Mapping[tuple[str, str], str]
-) -> object:
-    if isinstance(val, tuple):
-        return tuple(_remap_on_node(x, base_cte, base_col_map) for x in val)
-    if hasattr(val, "__dataclass_fields__"):
-        return _remap_on_node(val, base_cte, base_col_map)
-    return val
-
-
-def _remap_on_node(
-    node: object, base_cte: str, base_col_map: Mapping[tuple[str, str], str]
-) -> object:
-    if isinstance(node, ColNode) and node.table is not None:
-        mapped = base_col_map.get((node.table, node.name))
-        return replace(node, table=base_cte, name=mapped) if mapped is not None else node
-    dc_fields: Mapping[str, object] | None = getattr(node, "__dataclass_fields__", None)
-    if dc_fields is None:
-        return node
-    updates: dict[str, object] = {}
-    for fname in dc_fields:
-        val = getattr(node, fname)
-        new_v = _remap_field_val(val, base_cte, base_col_map)
-        if new_v != val:
-            updates[fname] = new_v
-    return replace(node, **updates) if updates else node  # ty: ignore[invalid-argument-type]
-
-
 def _render_base_cte_sql(
     writer: SqlWriter,
     sel: Select[object],
@@ -286,18 +262,18 @@ def _emit_include_ctes_and_joins(
     used: set[str],
     cte_blocks: list[str],
 ) -> tuple[dict[str, str], list[str]]:
-    inc_alias_map: dict[str, str] = {}
+    inc_expr_map: dict[str, str] = {}
     outer_joins: list[str] = []
     for idx, (inc, slot) in enumerate(_effective_include_slots(sel)):
         child_alias = _pick_unique_alias(f"_c{idx}", used)
-        inc_alias_map[inc.alias] = child_alias
+        inc_expr_map[inc.alias] = f"coalesce({quote_ident(child_alias)}.items, '[]'::json)"
         if inc.on_expr is None and inc.limit is None:
             c_cte, c_join = _render_equi_json_cte(ctx, inc, slot, child_alias)
             cte_blocks.append(c_cte)
             outer_joins.append(c_join)
         else:
             outer_joins.append(_render_lateral_json_join(ctx, inc, slot, child_alias))
-    return inc_alias_map, outer_joins
+    return inc_expr_map, outer_joins
 
 
 def _compile_nested_select_json(
@@ -335,22 +311,40 @@ def _compile_nested_select_json(
         cte_blocks.append(
             render_cte_list(writer, all_ctes, render_stmt_recursive).removeprefix("WITH ")
         )
-    base_projs, base_col_map = _build_inc_base_projections(sel)
-    remapped_obs = _build_remapped_order_by(sel, base_projs, base_col_map, base_cte)
-    base_sql = _render_base_cte_sql(
-        writer, sel, base_projs, allow_seq=allow_seq, unfiltered=unfiltered
-    )
-    cte_blocks.append(f"{base_cte} AS MATERIALIZED (\n{indent_sql(base_sql)}\n)")
-    ctx = _JsonEmitCtx(
-        writer=writer,
-        base_cte=base_cte,
-        base_col_map=base_col_map,
-        unfiltered=unfiltered,
-        include_secrets=include_secrets,
-    )
-    inc_alias_map, outer_joins = _emit_include_ctes_and_joins(ctx, sel, used, cte_blocks)
+    if _distinct_needs_lateral_fallback(sel):
+        base_cte_sql, inc_expr_map, col_map = build_distinct_lateral_cte(
+            writer,
+            sel,
+            base_cte,
+            _emit_plain_select,
+            _effective_include_slots(sel),
+            lambda pfx: _pick_unique_alias(pfx, used),
+            flags=(allow_seq, unfiltered, include_secrets),
+        )
+        remapped_obs = [
+            mapped
+            for spec in sel.order_by_specs
+            if (mapped := _find_mapped_order_col(spec, col_map, base_cte)) is not None
+        ]
+        cte_blocks.append(base_cte_sql)
+        outer_joins: list[str] = []
+    else:
+        base_projs, base_col_map = _build_inc_base_projections(sel)
+        remapped_obs = _build_remapped_order_by(sel, base_projs, base_col_map, base_cte)
+        base_sql = _render_base_cte_sql(
+            writer, sel, base_projs, allow_seq=allow_seq, unfiltered=unfiltered
+        )
+        cte_blocks.append(f"{base_cte} AS MATERIALIZED (\n{indent_sql(base_sql)}\n)")
+        ctx = _JsonEmitCtx(
+            writer=writer,
+            base_cte=base_cte,
+            base_col_map=base_col_map,
+            unfiltered=unfiltered,
+            include_secrets=include_secrets,
+        )
+        inc_expr_map, outer_joins = _emit_include_ctes_and_joins(ctx, sel, used, cte_blocks)
     root_obj = render_nested_plan_json(
-        plan, base_cte, inc_alias_map, sel.explicit_columns, include_secrets=include_secrets
+        plan, base_cte, inc_expr_map, sel.explicit_columns, include_secrets=include_secrets
     )
     with_prefix = "WITH " + ",\n".join(cte_blocks)
     if single:
