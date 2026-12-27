@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from pgdorm.migrate._catalog import (
-    PGDORM_SCHEMA,
     MigrationHazard,
     MigrationPlan,
     MigrationStep,
@@ -18,6 +17,7 @@ from pgdorm.migrate.enums import (
     MigrationModeEnum,
     MigrationStatusEnum,
 )
+from pgdorm.model import RESERVED_INTERNAL_SCHEMAS, SchemaLintError
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -240,12 +240,8 @@ def resolve_target(
 
 def _check_not_reserved_schema(sch: str) -> str:
     clean = sch.strip()
-    if clean == PGDORM_SCHEMA:
-        from pgdorm.model import SchemaLintError  # noqa: PLC0415
-
-        raise SchemaLintError(
-            f"Schema '{PGDORM_SCHEMA}' is reserved for the internal pgdorm migration ledger"
-        )
+    if clean in RESERVED_INTERNAL_SCHEMAS:
+        raise SchemaLintError(f"Schema '{clean}' is reserved for pgdorm internal metadata")
     return clean
 
 
@@ -263,7 +259,7 @@ def _schema_from_table_list(tables: Sequence[type]) -> str | None:
         if _is_skippable_table_cls(cls):
             continue
         sch = getattr(cls, "__pg_schema__", None)
-        if sch and sch != PGDORM_SCHEMA:
+        if sch and sch not in RESERVED_INTERNAL_SCHEMAS:
             return str(sch)
     return None
 
@@ -274,15 +270,15 @@ def _schema_from_single_op(op: object, default: str) -> str | None:
         return None
     if op_kind == "create_table":
         t_sch = getattr(getattr(op, "table", None), "schema", None)
-        return str(t_sch) if (t_sch and t_sch != PGDORM_SCHEMA) else default
+        return str(t_sch) if (t_sch and t_sch not in RESERVED_INTERNAL_SCHEMAS) else default
     op_sch = getattr(op, "schema", None)
-    if isinstance(op_sch, str) and op_sch and op_sch != PGDORM_SCHEMA:
+    if isinstance(op_sch, str) and op_sch and op_sch not in RESERVED_INTERNAL_SCHEMAS:
         return op_sch
     for attr in ("table", "target_table"):
         ref = getattr(op, attr, None)
         if isinstance(ref, str) and "." in ref:
             sch = ref.split(".", 1)[0]
-            if sch and sch != PGDORM_SCHEMA:
+            if sch and sch not in RESERVED_INTERNAL_SCHEMAS:
                 return sch
     return None
 
@@ -364,7 +360,7 @@ def resolve_managed_schemas(
     schemas: Sequence[str] = (),
     ops: Sequence[object] = (),
 ) -> tuple[str, ...]:
-    """Compute the deduplicated managed schema tuple, rejecting reserved `_pgdorm`."""
+    """Compute the deduplicated managed schema tuple, rejecting reserved internal schemas."""
     if schemas:
         ordered = list(dict.fromkeys(c for s in schemas if (c := _check_not_reserved_schema(s))))
         return tuple(ordered) if ordered else (_check_not_reserved_schema(primary_schema),)

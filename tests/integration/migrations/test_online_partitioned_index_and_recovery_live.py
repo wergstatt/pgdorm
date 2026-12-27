@@ -413,7 +413,7 @@ async def test_concurrent_bootstrap_create_all_policy_canon_and_stale_parent_gua
             await holder_tx.scalar(
                 pgd.select_expr(
                     pgd.func(
-                        "pg_advisory_xact_lock", pgd.func("hashtext", "pgdorm:_pgdorm_bootstrap")
+                        "pg_advisory_xact_lock", pgd.func("hashtext", "pgdorm:_pgdm_bootstrap")
                     )
                 )
             )

@@ -1,6 +1,7 @@
 """Public facade for `pgdorm.model`: types, expressions, Table/TypeTable, RBAC/RLS, Registry."""
 
 from pgdorm.model._expr import (
+    RESERVED_INTERNAL_SCHEMAS,
     SYSTEM_XID_COLS,
     UNSET,
     AliasedExpr,
@@ -221,6 +222,7 @@ from pgdorm.model._schema import (
 )
 
 __all__ = [
+    "RESERVED_INTERNAL_SCHEMAS",
     "SYSTEM_XID_COLS",
     "UNSET",
     "AliasedExpr",

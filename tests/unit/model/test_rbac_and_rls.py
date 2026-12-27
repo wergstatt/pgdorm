@@ -123,7 +123,15 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
     # Role name & grant validation errors
     with pytest.raises(TypeError, match="Role name must be a str"):
         pgd.Role(_any(42))
-    for reserved in ("public", "PUBLIC", "pg_read_all_data", "_pgdorm", "_pgdorm_admin"):
+    for reserved in (
+        "public",
+        "PUBLIC",
+        "pg_read_all_data",
+        "_pgdm",
+        "_pgdm_admin",
+        "_pgdc",
+        "_pgdc_admin",
+    ):
         with pytest.raises(pgd.SchemaLintError):
             pgd.Role(reserved)
     with pytest.raises(pgd.SchemaLintError, match="PostgreSQL keyword"):
@@ -151,8 +159,10 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
         )
     with pytest.raises(TypeError, match="Grant schema must be a str"):
         pgd.Grant.schema(_any(123))
-    with pytest.raises(pgd.SchemaLintError, match="'_pgdorm' is reserved"):
-        pgd.Grant.schema("_pgdorm")
+    with pytest.raises(pgd.SchemaLintError, match="'_pgdm' is reserved"):
+        pgd.Grant.schema("_pgdm")
+    with pytest.raises(pgd.SchemaLintError, match="'_pgdc' is reserved"):
+        pgd.Grant.schema("_pgdc")
     with pytest.raises(pgd.SchemaLintError, match="'pg_' prefix"):
         pgd.Grant.schema("pg_catalog")
     with pytest.raises(TypeError, match="not str"):

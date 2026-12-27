@@ -5,7 +5,6 @@ from dataclasses import replace
 from pathlib import Path
 
 from pgdorm.migrate._catalog import (
-    PGDORM_SCHEMA,
     DriftReport,
     HistoryDivergenceError,
     MigrationError,
@@ -38,6 +37,7 @@ from pgdorm.migrate._exec._verify import (
     plan_upgrade,
 )
 from pgdorm.migrate._plan import Migration, discover_migrations, verify_migration_chain
+from pgdorm.model import RESERVED_INTERNAL_SCHEMAS
 from pgdorm.runtime import Pool, ReadPool
 
 
@@ -55,7 +55,7 @@ def _clean_app_schemas(raw_schemas: Sequence[str]) -> tuple[str, ...]:
         cs = s.strip()
         if not cs:
             raise ValueError("MigrationApp.schemas entries must be non-empty strings")
-        if cs == PGDORM_SCHEMA or cs.startswith("pg_"):
+        if cs in RESERVED_INTERNAL_SCHEMAS or cs.startswith("pg_"):
             raise ValueError(f"Schema '{cs}' is reserved and cannot be managed by MigrationApp")
         if cs not in cleaned:
             cleaned.append(cs)

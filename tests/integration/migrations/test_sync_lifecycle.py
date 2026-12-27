@@ -70,7 +70,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     assert await pgdm.sync_schema(pg_db, v1_tables, title="noop") is None
     assert (await pgdm.check_drift(pg_db, tables=v1_tables)).in_sync
 
-    # Verify normalized `_pgdorm` ORM models return real slotted pg.Table rows directly!
+    # Verify normalized `_pgdm` ORM models return real slotted pg.Table rows directly!
     steps_v1 = await pgdm.migration_steps(pg_db, migration_record_id=rec1.migration_record_id)
     events_v1 = await pgdm.migration_events(pg_db, migration_record_id=rec1.migration_record_id)
     assert len(steps_v1) == len(plan_v1.steps)
@@ -80,7 +80,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     assert events_v1[0].migration_event_type_id is pgdm.MigrationEventType.START
     assert events_v1[-1].migration_event_type_id is pgdm.MigrationEventType.COMPLETE
 
-    # Direct ORM JOIN across `_pgdorm` tables works out of the box!
+    # Direct ORM JOIN across `_pgdm` tables works out of the box!
     joined = await pg_db.all(
         pgd.select(pgdm.MigrationStepRecord)
         .columns(
@@ -94,7 +94,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     )
     assert len(joined) == len(plan_v1.steps)
 
-    # Self-hosted `_pgdorm` schema is itself 0-op idempotent & introspects in 2 pipelined RTTs!
+    # Self-hosted `_pgdm` schema is itself 0-op idempotent & introspects in 2 pipelined RTTs!
     await pgdm.ensure_pgdorm_schema(pg_db)
     async with pg_db.trace() as tr_introspect:
         pgdorm_live = await pgdm.introspect_schema(
@@ -330,7 +330,7 @@ async def test_one_sync_apply_has_a_pinned_round_trip_budget(pg_db: TestDB) -> N
     (group,) = [
         [s.sql.split(" (")[0] for s in ev.statements]
         for ev in tr.events
-        if any(s.sql.startswith("INSERT INTO _pgdorm.migration_step_record") for s in ev.statements)
+        if any(s.sql.startswith("INSERT INTO _pgdm.migration_step_record") for s in ev.statements)
     ]
     assert any(sql.startswith("CREATE TABLE") for sql in group)
     assert group[-1] == "COMMIT"
@@ -344,7 +344,7 @@ async def test_one_sync_apply_has_a_pinned_round_trip_budget(pg_db: TestDB) -> N
     async with pg_db.trace() as tr_warm:
         replan = await pgdm.plan_migration(pg_db, (Account,))
     assert replan.is_empty
-    assert not any("_pgdorm_canon_" in s.sql for s in tr_warm.statements)
+    assert not any("_pgdm_canon_" in s.sql for s in tr_warm.statements)
 
 
 async def test_a_failing_group_commits_none_of_its_ledger_rows(pg_db: TestDB) -> None:

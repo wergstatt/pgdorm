@@ -151,7 +151,7 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pgd.Pool) -> None:
     (schema_name,) = await pool.one(pgd.select_expr(pgd.current_schema()))
     assert isinstance(schema_name, str)
 
-    # Another runner behind PgBouncer holds an active RUNNING lease in _pgdorm.migration_record.
+    # Another runner behind PgBouncer holds an active RUNNING lease in _pgdm.migration_record.
     lease_ver = pgdm.new_migration_version()
     await pool.execute(
         pgd.insert(pgdm.MigrationRecord).values(

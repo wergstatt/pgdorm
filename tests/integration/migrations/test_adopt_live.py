@@ -167,7 +167,7 @@ async def test_adopt_alembic_multi_head_render_initial_and_history_live(
     assert report.unacknowledged_unprobeable_queries == ()
 
     # Prove fresh DB can upgrade cleanly from empty using the rendered initial migration!
-    await pg_db.drop_schema("_pgdorm", cascade=True)
+    await pg_db.drop_schema("_pgdm", cascade=True)
     await pg_db.drop_all(Order, Account, OrderStatusType)
     load_sql_schema(pg_db, pg_info, f'DROP TABLE IF EXISTS "{schema}".alembic_version;')
     applied = await pgdm.upgrade_schema(
@@ -254,7 +254,7 @@ async def test_adopt_alembic_without_versions_dir_and_django_with_custom_vt_sche
         assert "django_migrations" in data["reminder"]
 
         # Reset ledger and verify bare `--from-alembic` (no versions dir) imports heads directly
-        await pg_db.drop_schema("_pgdorm", cascade=True)
+        await pg_db.drop_schema("_pgdm", cascade=True)
         load_sql_schema(
             pg_db,
             pg_info,
@@ -333,7 +333,7 @@ async def test_render_from_empty_upgrade_and_adopt_baseline_hash_parity_live(
     assert (await app.check_drift(pg_db)).in_sync
 
     # 2. Reset ledger, seed alembic_version, adopt with bare tables (no roles) + as_of=m_initial.
-    await pg_db.drop_schema("_pgdorm", cascade=True)
+    await pg_db.drop_schema("_pgdm", cascade=True)
     load_sql_schema(
         pg_db,
         pg_info,
@@ -352,12 +352,12 @@ async def test_render_from_empty_upgrade_and_adopt_baseline_hash_parity_live(
     assert adopted.baseline.after_snapshot_hash == m_initial.after_snapshot_hash
 
     # 3. Empty-tables baseline_schema(as_of=m_initial) and tables-less upgrade_schema also match.
-    await pg_db.drop_schema("_pgdorm", cascade=True)
+    await pg_db.drop_schema("_pgdm", cascade=True)
     load_sql_schema(pg_db, pg_info, f'DROP TABLE "{schema}".alembic_version;')
     base_rec = await pgdm.baseline_schema(pg_db, (), schema=schema, as_of=m_initial)
     assert base_rec.after_snapshot_hash == m_initial.after_snapshot_hash
 
-    await pg_db.drop_schema("_pgdorm", cascade=True)
+    await pg_db.drop_schema("_pgdm", cascade=True)
     await pg_db.drop_all(Order, Account, OrderStatusType)
     applied_bare = await pgdm.upgrade_schema(pg_db, (m_initial,), schema=schema)
     assert [r.version for r in applied_bare] == [m_initial.version]
@@ -393,7 +393,7 @@ async def test_render_from_empty_upgrade_and_adopt_baseline_hash_parity_live(
     assert [r.version for r in applied_expr] == [m_expr.version]
 
     # 5. Mutating live schema still raises strict DriftError on baseline_schema & adopt_schema.
-    await pg_db.drop_schema("_pgdorm", cascade=True)
+    await pg_db.drop_schema("_pgdm", cascade=True)
     await pgdm.apply_ddl(
         pg_db,
         pgdm.AddColumn(

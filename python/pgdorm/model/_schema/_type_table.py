@@ -273,7 +273,7 @@ class TypeTableMeta(EnumType):
         )
         cd_map: Mapping[str, object] = classdict if isinstance(classdict, Mapping) else {}
         mod_name = str(cd_map.get("__module__", ""))
-        allow_reserved = mod_name.startswith("pgdorm.migrate.")
+        allow_reserved = mod_name.startswith(("pgdorm.migrate.", "pgdorm.codegraph."))
 
         _check_type_table_class_body(
             cls_name,

@@ -48,6 +48,9 @@ def _set_attrs(cls: type[object], attrs: Mapping[str, object]) -> None:
         type.__setattr__(cls, k, v)
 
 
+_INTERNAL_SCHEMA_MODULES: tuple[str, ...] = ("pgdorm.migrate.", "pgdorm.codegraph.")
+
+
 def finalize_abstract_table(
     cls: type[object],
     own_anns: dict[str, object],
@@ -59,7 +62,7 @@ def finalize_abstract_table(
     if opts.force_rls is True and not opts.rls:
         raise SchemaLintError(f"{cls.__name__}: `force_rls=True` requires `rls=True`.")
     if eff_schema is not None:
-        allow_reserved = cls.__module__.startswith("pgdorm.migrate.")
+        allow_reserved = cls.__module__.startswith(_INTERNAL_SCHEMA_MODULES)
         validate_schema_name(eff_schema, allow_reserved=allow_reserved)
     cols, col_order, _ = build_table_columns(
         cls,
@@ -109,7 +112,7 @@ def _validate_concrete_table_ident(
         raise SchemaLintError(
             f'{cls.__name__}: explicit `schema="..."` is required on concrete tables.'
         )
-    allow_reserved = read_only or cls.__module__.startswith("pgdorm.migrate.")
+    allow_reserved = read_only or cls.__module__.startswith(_INTERNAL_SCHEMA_MODULES)
     validate_schema_name(eff_schema, allow_reserved=allow_reserved)
     return eff_schema, tbl_name
 

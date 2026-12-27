@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
+    DdlAction,
     DriftError,
     DriftReport,
     MigrationPlan,
@@ -25,7 +26,9 @@ from pgdorm.migrate._exec._ledger import (
     record_step_event,
     remember_recorded_snapshot,
 )
+from pgdorm.migrate._exec._non_tx import exec_non_tx_ddl_step
 from pgdorm.migrate._exec._policy import (
+    LockPolicy,
     MigrationPolicy,
     PlanRunContext,
     StepRecordEvent,
@@ -54,11 +57,21 @@ async def _exec_non_tx_step(
     step_idx: int,
     step: MigrationStep,
     *,
+    lock_policy: LockPolicy,
     known_indexes: frozenset[tuple[str, str]] | None = None,
 ) -> None:
     t0 = time.monotonic()
     try:
-        await execute_step(pool, step, known_invalid_indexes=known_indexes)
+        if isinstance(step.action, DdlAction):
+            await exec_non_tx_ddl_step(
+                pool,
+                rec_id,
+                step,
+                lock_policy=lock_policy,
+                known_indexes=known_indexes,
+            )
+        else:
+            await execute_step(pool, step, known_invalid_indexes=known_indexes)
     except Exception as exc:
         await record_step_event(
             pool,
@@ -214,7 +227,14 @@ async def _execute_step_groups(
         else:
             for idx, step in pending:
                 hb.check_alive()
-                await _exec_non_tx_step(pool, rec_id, idx, step, known_indexes=known_indexes)
+                await _exec_non_tx_step(
+                    pool,
+                    rec_id,
+                    idx,
+                    step,
+                    lock_policy=policy.lock_policy,
+                    known_indexes=known_indexes,
+                )
     hb.check_alive()
     return verified_after_hash
 

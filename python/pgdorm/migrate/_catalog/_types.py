@@ -11,7 +11,7 @@ from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
 from pgdorm.query import CompiledQuery
 from pgdorm.query._internal import CompiledDdl
 
-PGDORM_SCHEMA = "_pgdorm"
+PGDORM_SCHEMA = "_pgdm"
 
 
 class MigrationError(RuntimeError):

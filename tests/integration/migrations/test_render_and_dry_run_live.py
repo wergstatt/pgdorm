@@ -161,7 +161,7 @@ async def test_render_from_empty_online_plan_sql_and_upgrade_dry_run_live(
     assert f"-- Migration: {init_mig.slug}" in sql_dry
     assert "20990101_aaaaaa" not in sql_dry
 
-    # Verify dry-run wrote ZERO tables and ZERO _pgdorm records
+    # Verify dry-run wrote ZERO tables and ZERO _pgdm records
     assert await pgdm.migration_history(pg_db, schema=pg_db.schema) == []
     live_snap = await pgdm.introspect_schema(pg_db, pg_db.schema)
     assert live_snap.tables == {}

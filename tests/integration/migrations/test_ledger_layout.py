@@ -1,7 +1,7 @@
-"""A pool that has seen the current `_pgdorm` layout stamp skips the bootstrap and existence probes.
+"""A pool that has seen the current `_pgdm` layout stamp skips the bootstrap and existence probes.
 
 Runs on an isolated `template0` database created over native wire: these tests drop and tamper
-with `_pgdorm`.
+with `_pgdm`.
 """
 
 import uuid
@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 
 
 def _stamp_table() -> type[pgd.Table]:
-    """`_pgdorm.ledger_layout`, the single-row ledger layout stamp (internal, so found by name)."""
+    """`_pgdm.ledger_layout`, the single-row ledger layout stamp (internal, so found by name)."""
     for tbl in pgm_exec.PGDORM_LEDGER_TABLES:
         if issubclass(tbl, pgd.Table) and tbl.__pg_table__ == "ledger_layout":
             return tbl

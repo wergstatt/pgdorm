@@ -104,7 +104,7 @@ async def load_squash_online_state(
 
 
 async def fetch_applied_versions(dsn: str, common: CommonOptions, sch: str) -> list[str]:
-    """Fetch applied migration versions from the live `_pgdorm` ledger for `rebase`."""
+    """Fetch applied migration versions from the live `_pgdm` ledger for `rebase`."""
     pool = await connect_pool(dsn, common)
     try:
         history = await migration_history(pool, schema=sch)

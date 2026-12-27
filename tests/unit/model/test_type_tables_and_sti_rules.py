@@ -106,7 +106,8 @@ def test_type_table_lint_errors() -> None:
         "explicit `name=` table overrides are forbidden", name="custom_tt"
     )
     _assert_type_table_lint_error("subclasses IntEnum directly", enum=TaskKindType)
-    _assert_type_table_lint_error("reserved for pgdorm", schema="_pgdorm")
+    _assert_type_table_lint_error("reserved for pgdorm", schema="_pgdm")
+    _assert_type_table_lint_error("reserved for pgdorm", schema="_pgdc")
     _assert_type_table_lint_error(
         "cannot declare additional columns", annotations={"extra": pgd.Col[float]}
     )
@@ -167,7 +168,12 @@ def test_abstract_type_table_inheritance_overrides_and_guardrails() -> None:
 
     with pytest.raises(pgd.SchemaLintError, match="reserved for pgdorm"):
 
-        class AbstractReserved(pgd.TypeTable, schema="_pgdorm", abstract=True):
+        class AbstractReserved(pgd.TypeTable, schema="_pgdm", abstract=True):
+            pass
+
+    with pytest.raises(pgd.SchemaLintError, match="reserved for pgdorm"):
+
+        class AbstractReservedCg(pgd.TypeTable, schema="_pgdc", abstract=True):
             pass
 
     with pytest.raises(

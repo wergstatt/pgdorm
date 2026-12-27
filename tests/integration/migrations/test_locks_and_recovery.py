@@ -282,7 +282,7 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
     await pgdm.execute_step(pg_db, py_plan.steps[0])
     assert ran == [7]
 
-    # A failing transactional migration records a FAILED migration + FAILED step + event in _pgdorm
+    # A failing transactional migration records a FAILED migration + FAILED step + event in _pgdm
     bad_mig = pgdm.Migration(
         version=pgdm.new_migration_version(),
         title="boom",

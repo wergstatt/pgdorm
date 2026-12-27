@@ -1,4 +1,4 @@
-"""Self-hosted `_pgdorm` migration ledger ORM table and lookup-table definitions."""
+"""Self-hosted `_pgdm` migration ledger ORM table and lookup-table definitions."""
 
 from datetime import datetime
 from uuid import UUID
@@ -79,6 +79,7 @@ class MigrationRecord(Table, schema=PGDORM_SCHEMA):
     after_snapshot_hash: Col[str | None] = col(default=None)
     locked_by: Col[str | None] = col(default=None)
     lease_expires_at: Col[datetime | None] = col(default=None)
+    backend_pid: Col[int | None] = col(default=None)
     started_at: Col[datetime] = created_at()
     finished_at: Col[datetime | None] = col(default=None)
     duration_ms: Col[int | None] = col(default=None)

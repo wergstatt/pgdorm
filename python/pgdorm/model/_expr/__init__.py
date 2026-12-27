@@ -122,6 +122,7 @@ from pgdorm.model._expr._guc import Setting
 from pgdorm.model._expr._idents import (
     MAX_PG_IDENT_BYTES,
     PG_KEYWORDS,
+    RESERVED_INTERNAL_SCHEMAS,
     auto_ck_ident,
     auto_ex_ident,
     auto_fk_ident,
@@ -210,6 +211,7 @@ from pgdorm.model._expr._types import (
 __all__ = [
     "MAX_PG_IDENT_BYTES",
     "PG_KEYWORDS",
+    "RESERVED_INTERNAL_SCHEMAS",
     "SYSTEM_XID_COLS",
     "UNSET",
     "AliasedExpr",

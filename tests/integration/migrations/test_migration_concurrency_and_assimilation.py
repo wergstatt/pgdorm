@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import importlib
 
 import pytest
 
@@ -10,13 +11,6 @@ from tests.test_support.dorm import Region
 from tests.test_support.onboarding import load_sql_schema
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Non-transactional CONCURRENTLY steps ignore LockPolicy lock_timeout and "
-        "statement_timeout, hanging past 500ms despite 50ms/100ms policy limits"
-    ),
-)
 async def test_non_transactional_steps_enforce_lock_and_statement_timeouts(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
@@ -61,13 +55,6 @@ async def test_non_transactional_steps_enforce_lock_and_statement_timeouts(
         await blocker_pool.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "After a stale runner loses its expired lease and is marked FAILED, its in-flight "
-        "CREATE INDEX CONCURRENTLY still finishes and persists idx_region_name_stale in PG"
-    ),
-)
 async def test_expired_lease_prevents_stale_runner_from_committing_concurrent_ddl(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
@@ -362,3 +349,194 @@ async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_
         assert [r.version for r in applied] == ["20990101_000207"]
     finally:
         await tx_pool.close()
+
+
+async def test_non_tx_concurrent_index_retries_55p03_and_57014_and_recovers(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    await pg_db.create_schema("core", if_not_exists=True)
+    await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
+    blocker_pool = await pgd.Pool.connect(
+        pg_db.dsn, max_size=2, search_path="core", pool_mode=pg_info.pool_mode
+    )
+    mig_stmt_retry = pgdm.Migration(
+        version="20990101_000212",
+        title="concurrent_index_stmt_timeout_retry",
+        ops=(
+            pgdm.CreateIndex(
+                table="region",
+                index=pgdm.IndexSnapshot(name="idx_region_name_retry_stmt", columns=("name",)),
+            ),
+        ),
+    )
+    mig_lock_retry = pgdm.Migration(
+        version="20990101_000213",
+        title="concurrent_index_lock_timeout_retry",
+        ops=(
+            pgdm.CreateIndex(
+                table="region",
+                index=pgdm.IndexSnapshot(name="idx_region_code_retry_lock", columns=("code",)),
+            ),
+        ),
+    )
+    try:
+        # 1. Statement-timeout (57014) retry recovery while write tx holds snapshot briefly.
+        write_ready = asyncio.Event()
+
+        async def _release_write_blocker() -> None:
+            async with blocker_pool.transaction() as btx:
+                await btx.execute(pgd.insert(Region).values(Region(code="RT1", name="Retry1")))
+                write_ready.set()
+                await asyncio.sleep(0.20)
+
+        b1 = asyncio.create_task(_release_write_blocker())
+        await write_ready.wait()
+        applied1 = await pgdm.upgrade_schema(
+            pg_db,
+            [mig_stmt_retry],
+            schema="core",
+            policy=pgdm.MigrationPolicy(
+                online=True,
+                lock_policy=pgdm.LockPolicy(
+                    lock_timeout="5s",
+                    statement_timeout="60ms",
+                    lock_retries=8,
+                    lock_retry_delay=0.05,
+                ),
+            ),
+        )
+        await b1
+        assert [r.version for r in applied1] == ["20990101_000212"]
+
+        # 2. Lock-timeout (55P03) retry recovery while ACCESS EXCLUSIVE lock is held briefly.
+        ae_ready = asyncio.Event()
+
+        async def _release_ae_blocker() -> None:
+            async with blocker_pool.transaction() as btx:
+                await btx.lock(
+                    Region,
+                    mode=pgd.enums.TableLockMode.ACCESS_EXCLUSIVE,
+                    nowait=True,
+                    reason="simulate brief ACCESS EXCLUSIVE lock for lock_timeout retry test",
+                )
+                ae_ready.set()
+                await asyncio.sleep(0.22)
+
+        b2 = asyncio.create_task(_release_ae_blocker())
+        await ae_ready.wait()
+        applied2 = await pgdm.upgrade_schema(
+            pg_db,
+            [mig_stmt_retry, mig_lock_retry],
+            schema="core",
+            policy=pgdm.MigrationPolicy(
+                online=True,
+                lock_policy=pgdm.LockPolicy(
+                    lock_timeout="50ms",
+                    statement_timeout="2s",
+                    lock_retries=8,
+                    lock_retry_delay=0.05,
+                ),
+            ),
+        )
+        await b2
+        assert [r.version for r in applied2] == ["20990101_000213"]
+    finally:
+        await blocker_pool.close()
+
+
+async def test_non_tx_lease_fencing_edge_paths_and_self_pid_cancel_guard(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    non_tx_mod = importlib.import_module("pgdorm.migrate._exec._non_tx")
+    lq_mod = importlib.import_module("pgdorm.migrate._exec._ledger_queries")
+    await pg_db.create_schema("core", if_not_exists=True)
+    rec = await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
+    assert rec is not None
+
+    # 1. Self-PID cancellation guard: canceling own backend PID is a safe no-op.
+    async with await pgd.Pool.connect(
+        pg_db.dsn, max_size=1, search_path="core", pool_mode=pg_info.pool_mode
+    ) as single_pool:
+        my_pid = int(
+            await single_pool.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
+        )
+        await lq_mod.cancel_stale_backends(single_pool, [my_pid])
+        assert int(await single_pool.scalar(pgd.select_expr(pgd.lit(1)))) == 1
+
+    # 2. Lease lost before non-tx DDL starts (APPLIED/non-RUNNING record -> MigrationLockError).
+    cic_plan = pgdm.compile_plan(
+        (
+            pgdm.CreateIndex(
+                table="region",
+                index=pgdm.IndexSnapshot(name="idx_region_pre_lost", columns=("name",)),
+            ),
+        ),
+        schema="core",
+        title="pre_lost",
+        online=True,
+    )
+    with pytest.raises(pgdm.MigrationLockError, match="lost before non-transactional step"):
+        await non_tx_mod.exec_non_tx_ddl_step(
+            pg_db,
+            rec.migration_record_id,
+            cic_plan.steps[0],
+            lock_policy=pgdm.LockPolicy(),
+        )
+
+    # 3. Lease lost silently while non-tx DDL succeeds (non-concurrent-create DDL -> no index drop).
+    live_core = await pgdm.introspect_schema(pg_db, "core")
+    pk_idx_name = live_core.tables["region"].primary_key_name
+    assert pk_idx_name is not None
+    blocker_pool = await pgd.Pool.connect(
+        pg_db.dsn, max_size=2, search_path="core", pool_mode=pg_info.pool_mode
+    )
+    try:
+        reindex_op = pgdm.ReindexIndex(name=pk_idx_name, concurrently=True)
+        reindex_plan = pgdm.compile_plan(
+            (reindex_op,),
+            schema="core",
+            title="silent_lose_reindex",
+            online=True,
+        )
+        async with blocker_pool.transaction() as btx:
+            await btx.execute(pgd.insert(Region).values(Region(code="SL1", name="Silent1")))
+            task = asyncio.create_task(
+                pgdm.upgrade_schema(
+                    pg_db,
+                    [
+                        pgdm.Migration(
+                            version="20990101_000214",
+                            title="silent_lose_reindex",
+                            ops=(reindex_op,),
+                        )
+                    ],
+                    schema="core",
+                )
+            )
+            # Wait for the RUNNING record to appear and mark it FAILED without canceling backend.
+            for _ in range(100):
+                rows = await pg_db.all(
+                    pgd.select(pgdm.MigrationRecord).where(
+                        pgdm.MigrationRecord.version == "20990101_000214",
+                        pgdm.MigrationRecord.migration_status_type_id
+                        == pgdm.MigrationStatus.RUNNING,
+                    )
+                )
+                if rows and rows[0].backend_pid is not None:
+                    await asyncio.sleep(0.15)
+                    await pg_db.execute(
+                        pgd.update(pgdm.MigrationRecord)
+                        .set(migration_status_type_id=int(pgdm.enums.MigrationStatusEnum.FAILED))
+                        .where(
+                            pgdm.MigrationRecord.migration_record_id == rows[0].migration_record_id
+                        )
+                    )
+                    break
+                await asyncio.sleep(0.02)
+            assert reindex_plan.steps[0].action.concurrent_index is None
+        with pytest.raises(pgdm.MigrationLockError, match="lost during non-transactional step"):
+            await task
+    finally:
+        await blocker_pool.close()

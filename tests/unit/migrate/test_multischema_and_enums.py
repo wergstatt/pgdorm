@@ -199,7 +199,9 @@ def test_infer_target_schema_and_resolve_managed_schemas() -> None:
     assert pgm_exec.infer_target_schema(None, None) == "public"
 
     with pytest.raises(pgd.SchemaLintError, match="reserved"):
-        pgm_exec.infer_target_schema("_pgdorm", None)
+        pgm_exec.infer_target_schema("_pgdm", None)
+    with pytest.raises(pgd.SchemaLintError, match="reserved"):
+        pgm_exec.infer_target_schema("_pgdc", None)
 
     # resolve_managed_schemas: explicit schemas override, full-chain ops merge, and fallback
     assert pgm_exec.resolve_managed_schemas(
@@ -227,9 +229,13 @@ def test_infer_target_schema_and_resolve_managed_schemas() -> None:
     )
     assert pgm_exec.resolve_managed_schemas("core", (), ops=(ext_op, py_op)) == ("core",)
     with pytest.raises(pgd.SchemaLintError, match="reserved"):
-        pgm_exec.resolve_managed_schemas("public", (), schemas=("_pgdorm",))
+        pgm_exec.resolve_managed_schemas("public", (), schemas=("_pgdm",))
     with pytest.raises(pgd.SchemaLintError, match="reserved"):
-        pgm_exec.resolve_managed_schemas("public", (), ops=(pgdm.CreateSchema(schema="_pgdorm"),))
+        pgm_exec.resolve_managed_schemas("public", (), schemas=("_pgdc",))
+    with pytest.raises(pgd.SchemaLintError, match="reserved"):
+        pgm_exec.resolve_managed_schemas("public", (), ops=(pgdm.CreateSchema(schema="_pgdm"),))
+    with pytest.raises(pgd.SchemaLintError, match="reserved"):
+        pgm_exec.resolve_managed_schemas("public", (), ops=(pgdm.CreateSchema(schema="_pgdc"),))
 
 
 async def test_migration_app_async_methods_policy_and_write_pool_guard() -> None:

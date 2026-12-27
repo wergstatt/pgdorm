@@ -1,5 +1,6 @@
-"""Read/write queries against `_pgdorm` migration ledger tables."""
+"""Read/write queries against `_pgdm` migration ledger tables."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -13,7 +14,8 @@ from pgdorm.migrate._exec._ledger_models import (
 )
 from pgdorm.migrate._exec._policy import StepRecordEvent
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
-from pgdorm.query import insert, select, update
+from pgdorm.model import Int4, cast, func, lit
+from pgdorm.query import insert, select, select_expr, update
 from pgdorm.runtime import Pool, PostgresError, ReadPool
 
 _MISSING_LEDGER_SQLSTATES: frozenset[str] = frozenset({"42P01", "3F000", "42703"})
@@ -320,6 +322,55 @@ async def migration_events(
     except PostgresError as exc:
         _reraise_unless_missing_ledger(pool, exc)
         return []
+
+
+async def cancel_stale_backends(pool: Pool, pids: Sequence[int]) -> None:
+    """Cancel PostgreSQL backends that held expired migration leases (excluding own PID)."""
+    unique_pids = tuple(dict.fromkeys(pids))
+    async with pool.transaction() as tx:
+        my_pid = int(await tx.scalar(select_expr(func("pg_backend_pid", returns=int))))
+        targets = [pid for pid in unique_pids if pid != my_pid]
+        if targets:
+            async with tx.pipeline(commit=True) as pipe:
+                for pid in targets:
+                    pipe.add(
+                        select_expr(
+                            func("pg_cancel_backend", cast(lit(pid), Int4))
+                        ).allow_unprobeable(
+                            reason="cancel stale backend after reclaiming expired migration lease"
+                        )
+                    )
+
+
+async def maybe_cancel_reclaimed(pool: Pool, rows: Sequence[Sequence[object]]) -> None:
+    """Cancel any non-null backend PIDs returned from an expired-lease reclaim update."""
+    reclaimed = [r[0] for r in rows if isinstance(r[0], int)]
+    if reclaimed:
+        await cancel_stale_backends(pool, reclaimed)
+
+
+async def set_lease_backend_pid(pool: Pool, migration_record_id: int, backend_pid: int) -> bool:
+    """Record active backend PID on a RUNNING lease; return False if lease was lost."""
+    row = await pool.one_or_none(
+        update(MigrationRecord)
+        .set(backend_pid=backend_pid)
+        .where(
+            MigrationRecord.migration_record_id == migration_record_id,
+            MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
+        )
+        .returning(MigrationRecord.migration_record_id)
+    )
+    return row is not None
+
+
+async def is_lease_running(pool: ReadPool, migration_record_id: int) -> bool:
+    """Return True if `migration_record_id` is still in `RUNNING` status."""
+    row = await pool.one_or_none(
+        select(MigrationRecord)
+        .columns(MigrationRecord.migration_status_type_id)
+        .where(MigrationRecord.migration_record_id == migration_record_id)
+    )
+    return row is not None and int(row[0]) == int(MigrationStatusEnum.RUNNING)
 
 
 async def adopted_history(

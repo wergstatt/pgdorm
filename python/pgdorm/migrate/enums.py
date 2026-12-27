@@ -71,7 +71,7 @@ class LockMode(IntEnum):
 
 
 class MigrationModeEnum(IntEnum):
-    """How a migration record was applied to the `_pgdorm` ledger."""
+    """How a migration record was applied to the `_pgdm` ledger."""
 
     SYNC = 1
     VERSIONED = 2
@@ -79,7 +79,7 @@ class MigrationModeEnum(IntEnum):
 
 
 class MigrationStatusEnum(IntEnum):
-    """Execution status of a migration or step in the `_pgdorm` ledger."""
+    """Execution status of a migration or step in the `_pgdm` ledger."""
 
     RUNNING = 1
     APPLIED = 2
@@ -87,7 +87,7 @@ class MigrationStatusEnum(IntEnum):
 
 
 class MigrationEventTypeEnum(IntEnum):
-    """Audit event kind logged in `_pgdorm.migration_event_record`."""
+    """Audit event kind logged in `_pgdm.migration_event_record`."""
 
     START = 1
     STEP_OK = 2

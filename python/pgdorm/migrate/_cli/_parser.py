@@ -34,7 +34,7 @@ Commands:
   status              Show ledger status and drift summary
   drift               Exit 2 if live PostgreSQL schema drifted from models
   baseline            Record current live PostgreSQL schema as a baseline
-  adopt               Adopt existing Alembic or Django schema into _pgdorm
+  adopt               Adopt existing Alembic or Django schema into _pgdm
   migration new       Create an empty versioned migration file
   migration render    Generate a typed Python migration file
   migration upgrade   Apply pending versioned migrations

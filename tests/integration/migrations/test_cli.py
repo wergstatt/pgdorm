@@ -89,7 +89,7 @@ async def test_cli_end_to_end(
     rc, out, err = await _invoke(capsys, "status", *common, "--json")
     assert rc == 0, err
     status_data = json.loads(out)
-    assert status_data["ledger_schema"] == "_pgdorm"
+    assert status_data["ledger_schema"] == "_pgdm"
     assert status_data["in_sync"] is True
     assert status_data["pending_ops"] == 0
 
@@ -396,7 +396,7 @@ async def test_cli_upgrade_discovers_migrations_from_dir(
     assert rows[0]["title"] == "dir_init"
 
     # 4. Reset tables + ledger then auto-discover from default `migrations/` dir without `--dir`
-    await pg_db.drop_schema("_pgdorm", cascade=True)
+    await pg_db.drop_schema("_pgdm", cascade=True)
     await pg_db.drop_all(Order, Account, OrderStatusType)
 
     default_dir = tmp_path / "migrations"

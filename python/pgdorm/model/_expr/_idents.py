@@ -8,6 +8,8 @@ from collections.abc import Sequence
 from pgdorm.model._expr._errors import SchemaLintError
 from pgdorm.model._expr._keywords import MAX_PG_IDENT_BYTES, PG_KEYWORDS
 
+RESERVED_INTERNAL_SCHEMAS: frozenset[str] = frozenset({"_pgdm", "_pgdc"})
+
 _SNAKE_IDENT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _CAMEL_1_RE = re.compile(r"(.)([A-Z][a-z]+)")
 _CAMEL_2_RE = re.compile(r"([a-z0-9])([A-Z])")
@@ -64,9 +66,9 @@ def validate_snake_ident(name: str, *, kind: str = "identifier") -> str:
 def validate_schema_name(schema: str, *, allow_reserved: bool = False) -> str:
     if not isinstance(schema, str) or not schema.strip():
         raise SchemaLintError('An explicit `schema="..."` is required on managed tables.')
-    if schema == "_pgdorm":
+    if schema in RESERVED_INTERNAL_SCHEMAS:
         if not allow_reserved:
-            raise SchemaLintError("Schema '_pgdorm' is reserved for pgdorm internal metadata.")
+            raise SchemaLintError(f"Schema {schema!r} is reserved for pgdorm internal metadata.")
         return schema
     if not allow_reserved and schema.startswith("pg_"):
         raise SchemaLintError(f"Schema {schema!r} cannot use the reserved 'pg_' prefix.")
@@ -339,6 +341,7 @@ def auto_ex_ident(
 __all__ = [
     "MAX_PG_IDENT_BYTES",
     "PG_KEYWORDS",
+    "RESERVED_INTERNAL_SCHEMAS",
     "auto_ck_ident",
     "auto_ex_ident",
     "auto_fk_ident",

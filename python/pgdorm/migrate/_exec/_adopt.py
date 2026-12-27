@@ -107,7 +107,7 @@ async def adopt_schema(
     schema: str | None = None,
     options: AdoptOptions | None = None,
 ) -> AdoptResult:
-    """Adopt an existing Alembic or Django schema into `_pgdorm` atomically with zero DDL."""
+    """Adopt an existing Alembic or Django schema into `_pgdm` atomically with zero DDL."""
     from pgdorm.migrate._exec._runner import _require_rw_pool, baseline_schema  # noqa: PLC0415
 
     _require_rw_pool(pool)

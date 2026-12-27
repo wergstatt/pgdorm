@@ -1,4 +1,4 @@
-"""Live schema baselining (`baseline_schema`) into `_pgdorm` without executing DDL."""
+"""Live schema baselining (`baseline_schema`) into `_pgdm` without executing DDL."""
 
 from collections.abc import Sequence
 from dataclasses import replace
@@ -75,7 +75,7 @@ async def baseline_schema(
     title: str = "baseline",
     policy: MigrationPolicy | None = None,
 ) -> MigrationRecord:
-    """Record the current live schema as a `BASELINE` entry in `_pgdorm` without DDL."""
+    """Record the current live schema as a `BASELINE` entry in `_pgdm` without DDL."""
     _require_rw_pool(pool)
     pol = policy or MigrationPolicy()
     eff_schemas = tuple(schemas) if schemas is not None else pol.schemas

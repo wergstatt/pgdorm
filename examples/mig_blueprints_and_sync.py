@@ -1,4 +1,4 @@
-# Everyday column edits (add, update, delete), baseline adoption, _pgdorm ledger, and drift.
+# Everyday column edits (add, update, delete), baseline adoption, _pgdm ledger, and drift.
 
 import asyncio
 from datetime import date, time
@@ -100,7 +100,7 @@ async def adopt_existing_schema(pool: pgd.Pool) -> None:
             )
         )
     )
-    # Adopt existing tables into _pgdorm without re-running DDL (`pgdorm baseline`).
+    # Adopt existing tables into _pgdm without re-running DDL (`pgdorm baseline`).
     base = await pgdm.baseline_schema(pool, BASE_TABLES, title="adopt_existing")
     core_tables = (Region, RoomCategoryType, Dormitory)
     live = await pgdm.introspect_schema(pool, "core", type_tables=core_tables)
@@ -178,7 +178,7 @@ async def inspect_catalog_and_ledger(pool: pgd.Pool) -> None:
     print(f"catalog tables: {[r.relname for r in rel_rows]}")
     # => catalog tables: ['dormitory', 'region', 'room_category_type']
 
-    # Inspect the self-hosted _pgdorm ledger (`pgdorm migration history`).
+    # Inspect the self-hosted _pgdm ledger (`pgdorm migration history`).
     history = await pgdm.migration_history(pool)
     steps = await pgdm.migration_steps(pool, migration_record_id=history[-1].migration_record_id)
     events = await pgdm.migration_events(pool, migration_record_id=history[-1].migration_record_id)

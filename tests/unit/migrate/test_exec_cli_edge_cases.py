@@ -439,7 +439,7 @@ def test_exec_policy_upgrade_baseline_and_verify_helpers() -> None:
     @dataclass(frozen=True, kw_only=True, slots=True)
     class _FakeReservedOp:
         op_kind: str = "drop_table"
-        table: str = "_pgdorm.migration_record"
+        table: str = "_pgdm.migration_record"
 
     assert policy_mod._schema_from_single_op(_FakeReservedOp(), "public") is None
     assert policy_mod._first_clean_schema(("", "   ")) is None
@@ -574,7 +574,7 @@ async def test_exec_batch_and_ledger_error_branches() -> None:
             _FakePool(pipe_exc=_pg_err("42501")),
             eff_schema="public",
             reclaim_stmt=object(),
-            rec_row=app_rec,
+            ins_stmt=object(),
             start_detail=None,
         )
     upgrade_mod = _mod("pgdorm.migrate._exec._upgrade")
@@ -596,7 +596,7 @@ async def test_exec_batch_and_ledger_error_branches() -> None:
             eff_schema="public",
             lock_key="k",
             reclaim_stmt=object(),
-            rec_row=app_rec,
+            ins_stmt=object(),
             parent_version=None,
             start_detail=None,
         )

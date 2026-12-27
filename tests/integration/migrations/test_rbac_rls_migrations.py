@@ -331,7 +331,7 @@ async def test_rbac_introspection_filtering_policy_canon_and_role_errors_live(
     await pgdm.ensure_pgdorm_schema(pg_db)
     await pgdm.apply_ddl(
         pg_db,
-        pgdm.GrantSchema(schema="_pgdorm", role="pgdorm_rls_user", privileges=(Privilege.USAGE,)),
+        pgdm.GrantSchema(schema="_pgdm", role="pgdorm_rls_user", privileges=(Privilege.USAGE,)),
     )
 
     async def _as_rls_user(conn: Connection) -> None:

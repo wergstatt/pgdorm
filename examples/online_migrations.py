@@ -17,7 +17,7 @@ BASE_TABLES: tuple[pgd.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
 async def evolve_schema_online(pool: pgd.Pool) -> None:
-    # 1. Initial schema sync creates canonical `guest` (+ lookup tables) and records in `_pgdorm`.
+    # 1. Initial schema sync creates canonical `guest` (+ lookup tables) and records in `_pgdm`.
     target = pgdm.MigrationTarget(tables=BASE_TABLES, schema="desk", schemas=("core", "desk"))
     rec1 = await pgdm.sync_schema(pool, target, title="init_guests")
     assert rec1 is not None

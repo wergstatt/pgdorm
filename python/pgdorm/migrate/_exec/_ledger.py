@@ -1,4 +1,4 @@
-"""Self-hosted `_pgdorm` migration ledger bootstrap and lease acquisition."""
+"""Self-hosted `_pgdm` migration ledger bootstrap and lease acquisition."""
 
 import os
 import socket
@@ -38,6 +38,7 @@ from pgdorm.migrate._exec._ledger_queries import (
     latest_applied,
     latest_applied_and_failed,
     lookup_recorded_snapshot,
+    maybe_cancel_reclaimed,
     migration_events,
     migration_history,
     migration_steps,
@@ -54,10 +55,10 @@ from pgdorm.query import CompiledQuery, insert, select, select_expr, update
 from pgdorm.query._internal import CompiledDdl, compile_type_table_seed
 from pgdorm.runtime import Pool, ReadPool
 
-_LEDGER_LAYOUT_VERSION = 3
+_LEDGER_LAYOUT_VERSION = 4
 _LEDGER_FINGERPRINT_CACHE: UUID | None = None
 _RECLAIM_DETAIL = "Migration lease expired and was reclaimed"
-_BOOTSTRAP_LOCK_KEY = "pgdorm:_pgdorm_bootstrap"
+_BOOTSTRAP_LOCK_KEY = "pgdorm:_pgdm_bootstrap"
 
 
 def default_runner_id() -> str:
@@ -90,7 +91,7 @@ async def _read_layout_fingerprint(conn: Pool | ReadPool) -> UUID | None:
 
 
 async def ensure_pgdorm_schema(pool: Pool) -> None:
-    """Idempotently bootstrap `_pgdorm` with a 0-RTT warm / 1-RTT cold layout stamp."""
+    """Idempotently bootstrap `_pgdm` with a 0-RTT warm / 1-RTT cold layout stamp."""
     tok = _pool_token(pool)
     if tok in _BOOTSTRAPPED_POOLS:
         return
@@ -160,18 +161,18 @@ def _reclaim_expired_stmt(target_schema: str, now: datetime) -> object:
             MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
             MigrationRecord.lease_expires_at < now,
         )
+        .returning(MigrationRecord.backend_pid)
     )
 
 
 def _start_event_insert(start_detail: str | None) -> object:
+    seq_expr = func(
+        "pg_get_serial_sequence", f"{PGDORM_SCHEMA}.migration_record", "migration_record_id"
+    )
     return (
         insert(MigrationEventRecord)
         .values(
-            migration_record_id=func(
-                "currval",
-                func("pg_get_serial_sequence", "_pgdorm.migration_record", "migration_record_id"),
-                returns=int,
-            ),
+            migration_record_id=func("currval", seq_expr, returns=int),
             migration_event_type_id=int(MigrationEventTypeEnum.START),
             detail=start_detail,
         )
@@ -208,7 +209,7 @@ async def check_no_active_running(
         now = datetime.now(UTC)
         try:
             async with pool.pipeline() as pipe:
-                pipe.add(_reclaim_expired_stmt(target_schema, now))  # ty: ignore[invalid-argument-type]
+                h_reclaimed = pipe.add(_reclaim_expired_stmt(target_schema, now))  # ty: ignore[invalid-argument-type]
                 h_active = pipe.add(
                     select(MigrationRecord)
                     .where(
@@ -230,6 +231,7 @@ async def check_no_active_running(
                     if fetch_latest
                     else None
                 )
+            reclaimed_rows = h_reclaimed.all()
             active = h_active.one_or_none()
             applied = h_applied.one_or_none() if h_applied is not None else None
         except Exception as exc:
@@ -239,6 +241,7 @@ async def check_no_active_running(
                 await ensure_pgdorm_schema(pool)
                 continue
             raise
+        await maybe_cancel_reclaimed(pool, reclaimed_rows)
         _raise_if_active_running(active, target_schema)
         return applied
 
@@ -248,14 +251,15 @@ async def _acquire_fast_1rtt(
     *,
     eff_schema: str,
     reclaim_stmt: object,
-    rec_row: MigrationRecord,
+    ins_stmt: object,
     start_detail: str | None,
 ) -> int:
     try:
         async with pool.pipeline() as pipe:
-            pipe.add(reclaim_stmt)  # ty: ignore[invalid-argument-type]
-            h_ins = pipe.add(insert(MigrationRecord).values(rec_row).returning(MigrationRecord))
+            h_reclaimed = pipe.add(reclaim_stmt)  # ty: ignore[invalid-argument-type]
+            h_ins = pipe.add(ins_stmt)  # ty: ignore[invalid-argument-type]
             pipe.add(_start_event_insert(start_detail))  # ty: ignore[invalid-argument-type]
+        await maybe_cancel_reclaimed(pool, h_reclaimed.all())
         return h_ins.one().migration_record_id
     except Exception as exc:
         if getattr(exc, "sqlstate", None) == "23505":
@@ -271,7 +275,7 @@ async def _acquire_with_parent_check(
     eff_schema: str,
     lock_key: str,
     reclaim_stmt: object,
-    rec_row: MigrationRecord,
+    ins_stmt: object,
     parent_version: str | None,
     start_detail: str | None,
 ) -> int:
@@ -282,7 +286,7 @@ async def _acquire_with_parent_check(
                     func("pg_advisory_xact_lock", func("hashtext", lock_key))
                 ).allow_unprobeable(reason="migration lease advisory lock")
             )
-            pipe.add(reclaim_stmt)  # ty: ignore[invalid-argument-type]
+            h_reclaimed = pipe.add(reclaim_stmt)  # ty: ignore[invalid-argument-type]
             h_active = pipe.add(
                 select(MigrationRecord)
                 .where(
@@ -301,6 +305,7 @@ async def _acquire_with_parent_check(
                 .order_by(MigrationRecord.migration_record_id.desc())
                 .limit(1)
             )
+        reclaimed_rows = h_reclaimed.all()
         active = h_active.one_or_none()
         if active is not None:
             raise MigrationLockError(
@@ -315,9 +320,41 @@ async def _acquire_with_parent_check(
                 f"expected {parent_version!r}, found {actual_ver!r}"
             )
         async with tx.pipeline(commit=True) as pipe2:
-            h_ins2 = pipe2.add(insert(MigrationRecord).values(rec_row).returning(MigrationRecord))
+            h_ins2 = pipe2.add(ins_stmt)  # ty: ignore[invalid-argument-type]
             pipe2.add(_start_event_insert(start_detail))  # ty: ignore[invalid-argument-type]
-        return h_ins2.one().migration_record_id
+    await maybe_cancel_reclaimed(pool, reclaimed_rows)
+    return h_ins2.one().migration_record_id
+
+
+def _running_record_insert(
+    plan: MigrationPlan,
+    *,
+    eff_schema: str,
+    mode: MigrationModeEnum,
+    parent_version: str | None,
+    opts: LeaseOptions,
+    owner: str,
+    now: datetime,
+) -> object:
+    return (
+        insert(MigrationRecord)
+        .values(
+            target_schema=eff_schema,
+            version=plan.version,
+            parent_version=parent_version,
+            title=plan.title,
+            migration_mode_type_id=int(mode),
+            migration_status_type_id=int(MigrationStatusEnum.RUNNING),
+            checksum=plan.checksum,
+            managed_schemas=list(opts.managed_schemas) if opts.managed_schemas else None,
+            before_snapshot_hash=plan.before_snapshot_hash,
+            after_snapshot_hash=plan.after_snapshot_hash,
+            locked_by=owner,
+            lease_expires_at=now + timedelta(seconds=opts.lease_seconds),
+            backend_pid=func("pg_backend_pid", returns=int),
+        )
+        .returning(MigrationRecord)
+    )
 
 
 async def acquire_running(
@@ -337,19 +374,14 @@ async def acquire_running(
     eff_schema = target_schema or plan.schema
     owner = opts.locked_by or default_runner_id()
     now = datetime.now(UTC)
-    rec_row = MigrationRecord(
-        target_schema=eff_schema,
-        version=plan.version,
+    ins_stmt = _running_record_insert(
+        plan,
+        eff_schema=eff_schema,
+        mode=mode,
         parent_version=parent_version,
-        title=plan.title,
-        migration_mode_type_id=int(mode),
-        migration_status_type_id=int(MigrationStatusEnum.RUNNING),
-        checksum=plan.checksum,
-        managed_schemas=list(opts.managed_schemas) if opts.managed_schemas else None,
-        before_snapshot_hash=plan.before_snapshot_hash,
-        after_snapshot_hash=plan.after_snapshot_hash,
-        locked_by=owner,
-        lease_expires_at=now + timedelta(seconds=opts.lease_seconds),
+        opts=opts,
+        owner=owner,
+        now=now,
     )
     reclaim_stmt = _reclaim_expired_stmt(eff_schema, now)
     lock_key = f"pgdorm:lease:{eff_schema}"
@@ -362,7 +394,7 @@ async def acquire_running(
                     eff_schema=eff_schema,
                     lock_key=lock_key,
                     reclaim_stmt=reclaim_stmt,
-                    rec_row=rec_row,
+                    ins_stmt=ins_stmt,
                     parent_version=parent_version,
                     start_detail=start_detail,
                 )
@@ -370,7 +402,7 @@ async def acquire_running(
                 pool,
                 eff_schema=eff_schema,
                 reclaim_stmt=reclaim_stmt,
-                rec_row=rec_row,
+                ins_stmt=ins_stmt,
                 start_detail=start_detail,
             )
         except Exception as exc:

@@ -243,7 +243,7 @@ def _collect_fast_canon_ddls(
     all_ok = True
     has_policies = False
     for i, (tkey, tbl) in enumerate(sorted(desired.tables.items())):
-        tname = tbl.name if name_counts[tbl.name] == 1 else f"_pgdorm_canon_{i}_{tbl.name}"[:60]
+        tname = tbl.name if name_counts[tbl.name] == 1 else f"_pgdm_canon_{i}_{tbl.name}"[:60]
         ddls.append(build_temp_table_ddl(tname, tbl))
         temp_names[tkey] = tname
         for j, ix in enumerate(tbl.indexes):
