@@ -40,7 +40,7 @@ class Notification[T = str]:
     reconnected: bool = False
 
 
-def _validate_channel_name(name: object) -> str:
+def validate_channel_name(name: object) -> str:
     if not isinstance(name, str) or not name:
         raise ValueError("Channel name must be a non-empty string")
     if "\x00" in name:
@@ -48,6 +48,9 @@ def _validate_channel_name(name: object) -> str:
     if len(name.encode("utf-8")) > _MAX_CHANNEL_BYTES:
         raise ValueError(f"Channel name exceeds {_MAX_CHANNEL_BYTES}-byte PostgreSQL limit")
     return name
+
+
+_validate_channel_name = validate_channel_name
 
 
 @lru_cache(maxsize=256)

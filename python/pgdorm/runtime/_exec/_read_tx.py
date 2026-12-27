@@ -1,7 +1,7 @@
 """Read-only transactional handle (`ReadTransaction`)."""
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from typing import overload
 
 from pgdorm.enums import JsonMode, PoolMode
@@ -425,7 +425,10 @@ class ReadTransaction:
     ) -> AsyncIterator[list[T]]:
         if batch_size < 1:
             raise ValueError(f"batch_size must be >= 1, got {batch_size}")
-        gen = self._stream_impl(stmt, batch_size)
+        prev = self._active_stream
+        holder: list[AsyncIterator[object]] = []
+        gen = self._stream_impl(stmt, batch_size, prev_stream=prev, self_holder=holder)
+        holder.append(gen)
         self._active_stream = gen
         return gen
 
@@ -433,9 +436,15 @@ class ReadTransaction:
         return self._exec_stream(stmt, batch_size=batch_size)
 
     async def _stream_impl[T](
-        self, stmt: Executable[T], batch_size: int
+        self,
+        stmt: Executable[T],
+        batch_size: int,
+        *,
+        prev_stream: AsyncIterator[object] | None = None,
+        self_holder: Sequence[AsyncIterator[object]] = (),
     ) -> AsyncGenerator[list[T]]:
         self._require_open()
+        await close_active_stream(prev_stream)
         compiled = self._compile(stmt)
         begin_prefix: list[WireStmt] = []
         if not self._begun:
@@ -443,7 +452,8 @@ class ReadTransaction:
             self._begun = True
 
         def _clear_stream() -> None:
-            self._active_stream = None
+            if not self_holder or self._active_stream is self_holder[0]:
+                self._active_stream = None
 
         gen = stream_from_tx(
             self._conn,
@@ -458,6 +468,10 @@ class ReadTransaction:
         try:
             async for batch in gen:
                 yield batch
+        except asyncio.CancelledError:
+            self._aborted = True
+            self._conn.poisoned = True
+            raise
         finally:
             await gen.aclose()
 

@@ -91,9 +91,9 @@ class RawListener:
     async def _reconnect(self) -> bool:
         delay = 0.05
         while not self._closed:
+            conn: PgConnection | None = None
             try:
                 conn = await self._connect_fn()
-                self._conn = conn
                 if self._channels:
                     stmts = [
                         WireStmt(sql=f"LISTEN {_quote_channel_ident(ch)}", cacheable=False)
@@ -101,11 +101,15 @@ class RawListener:
                     ]
                     await conn.execute_batch(stmts)
             except OSError, ConnectionError, RuntimeError, TimeoutError:
+                if conn is not None:
+                    with contextlib.suppress(OSError):
+                        conn.close()
                 if self._closed:
                     return False
                 await asyncio.sleep(delay)
                 delay = min(delay * 2.0, 1.0)
             else:
+                self._conn = conn
                 self._mark_reconnected = True
                 return True
         return False
@@ -117,6 +121,14 @@ class RawListener:
         if not self._auto_reconnect or not await self._reconnect():
             return None
         return self._conn
+
+    def _tag_reconnected(self, note: RawNotification | None) -> RawNotification | None:
+        if note is not None and self._mark_reconnected:
+            self._mark_reconnected = False
+            return RawNotification(
+                pid=note.pid, channel=note.channel, payload=note.payload, reconnected=True
+            )
+        return note
 
     async def recv(self, *, timeout_ms: int | None = None) -> RawNotification | None:
         timeout_s = None if timeout_ms is None else timeout_ms / 1000.0
@@ -133,12 +145,10 @@ class RawListener:
                     conn.close()
                 self._conn = None
                 continue
-            if note is not None and self._mark_reconnected:
-                self._mark_reconnected = False
-                return RawNotification(
-                    pid=note.pid, channel=note.channel, payload=note.payload, reconnected=True
-                )
-            return note
+            if note is None and conn.is_closed and self._auto_reconnect:
+                self._conn = None
+                continue
+            return self._tag_reconnected(note)
         return None
 
     def force_close(self) -> None:

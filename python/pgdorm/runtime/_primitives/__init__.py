@@ -65,6 +65,7 @@ from pgdorm.runtime._primitives._listen import (
     encode_notify_payload,
     resolve_listen,
     resolve_notify,
+    validate_channel_name,
 )
 from pgdorm.runtime._primitives._options import (
     MISSING_ARG,
@@ -250,6 +251,7 @@ __all__ = [
     "stream_query_batches",
     "table_row_factory_for_target",
     "translate_wire_error",
+    "validate_channel_name",
     "validate_duration",
     "validate_positive_int",
     "verify_partition_rows",

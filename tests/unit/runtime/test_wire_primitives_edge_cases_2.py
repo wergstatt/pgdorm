@@ -534,17 +534,6 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
             _wt_mod.WireStmt(sql="SELECT 1"),
             psycopg.OperationalError("link lost"),
             stmt_index=0,
-            keep_conn_alive=True,
-            err_holder=[],
-        )
-    assert bare_conn.poisoned is False
-    with pytest.raises(errs.WireTransportError):
-        ds._handle_stream_psy_error(
-            bare_conn,
-            _wt_mod.WireStmt(sql="SELECT 1"),
-            psycopg.OperationalError("link lost"),
-            stmt_index=0,
-            keep_conn_alive=False,
             err_holder=[],
         )
     assert bare_conn.poisoned is True

@@ -84,7 +84,6 @@ def _handle_stream_psy_error(
     exc: Exception,
     *,
     stmt_index: int,
-    keep_conn_alive: bool,
     err_holder: list[PgWireError],
 ) -> None:
     from psycopg import Error as PsyError  # noqa: PLC0415
@@ -96,8 +95,7 @@ def _handle_stream_psy_error(
         err_holder.append(err)
         conn._handle_batch_err_cache(err.fields.sqlstate, err.sql)
         raise err from exc
-    if not keep_conn_alive:
-        conn.poisoned = True
+    conn.poisoned = True
     raise translate_wire_error(exc) from exc
 
 
@@ -145,6 +143,22 @@ async def _iter_cursor_chunks(
         yield cols, batch
 
 
+async def _cleanup_early_stream_exit(
+    conn: PgConnection,
+    suf: list[WireStmt],
+    *,
+    keep_conn_alive: bool,
+) -> None:
+    if not keep_conn_alive:
+        conn.poisoned = True
+        return
+    if suf and not conn.is_closed and not conn.poisoned and conn.tx_status == b"T":
+        try:
+            await conn.execute_batch(suf)
+        except BaseException:  # noqa: BLE001 — poison conn if suffix restore fails
+            conn.poisoned = True
+
+
 async def stream_query_batches(
     conn: PgConnection,
     stmt: WireStmt,
@@ -164,7 +178,6 @@ async def stream_query_batches(
     sync_count = 2 if pre else 1
     total_rows = 0
     err_holder: list[PgWireError] = []
-    finished = False
     pre_infos = await _exec_stream_prefix(conn, pre)
 
     use_bin = stmt.result_binary and (0 not in stmt.result_formats)
@@ -190,7 +203,6 @@ async def stream_query_batches(
             async for cols, chunk in chunks:
                 total_rows += len(chunk)
                 yield cols, chunk
-        finished = True
         if suf:
             await conn.execute_batch(suf)
     except PsyError as exc:
@@ -199,12 +211,13 @@ async def stream_query_batches(
             stmt,
             exc,
             stmt_index=len(pre),
-            keep_conn_alive=keep_conn_alive,
             err_holder=err_holder,
         )
+    except GeneratorExit:
+        await _cleanup_early_stream_exit(conn, suf, keep_conn_alive=keep_conn_alive)
+        raise
     except BaseException:
-        if not finished and not keep_conn_alive:
-            conn.poisoned = True
+        conn.poisoned = True
         raise
     finally:
         conn._in_flight = False

@@ -12,6 +12,7 @@ from pgdorm.runtime._primitives import (
     PoolEngine,
     RawListener,
     resolve_listen,
+    validate_channel_name,
 )
 
 
@@ -34,11 +35,11 @@ class Listener[T = str]:
         self._decoder = decoder
 
     async def listen(self, channel: str | Channel[object]) -> None:
-        ch_name = channel.name if isinstance(channel, Channel) else channel
+        ch_name = channel.name if isinstance(channel, Channel) else validate_channel_name(channel)
         await self._raw.listen(ch_name)
 
     async def unlisten(self, channel: str | Channel[object]) -> None:
-        ch_name = channel.name if isinstance(channel, Channel) else channel
+        ch_name = channel.name if isinstance(channel, Channel) else validate_channel_name(channel)
         await self._raw.unlisten(ch_name)
 
     async def unlisten_all(self) -> None:
