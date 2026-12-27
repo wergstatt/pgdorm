@@ -227,6 +227,7 @@ def render_include_join_and_selects(
     slot: NestedIncludeSlot,
     base_col_map: dict[tuple[str, str], str],
     *,
+    base_cte: str = "_pgd_inc_base",
     unfiltered: bool,
 ) -> tuple[str, list[str]]:
     """Render one `include()` lowering (materialized CTE `= ANY(ARRAY(...))` or LATERAL)."""
@@ -237,10 +238,23 @@ def render_include_join_and_selects(
     try:
         if inc.on_expr is not None or inc.limit is not None:
             return _render_lateral_include(
-                writer, inc, slot, base_col_map, inc_join_alias, unfiltered=unfiltered
+                writer,
+                inc,
+                slot,
+                base_col_map,
+                inc_join_alias,
+                base_cte=base_cte,
+                unfiltered=unfiltered,
             )
         return _render_equi_include(
-            writer, inc, slot, base_col_map, target_alias, inc_join_alias, unfiltered=unfiltered
+            writer,
+            inc,
+            slot,
+            base_col_map,
+            target_alias,
+            inc_join_alias,
+            base_cte=base_cte,
+            unfiltered=unfiltered,
         )
     finally:
         writer.qualify_cols = prev_qual
@@ -269,6 +283,7 @@ def _render_equi_include(
     target_alias: str,
     inc_join_alias: str,
     *,
+    base_cte: str = "_pgd_inc_base",
     unfiltered: bool,
 ) -> tuple[str, list[str]]:
     order_sql = (
@@ -296,11 +311,11 @@ def _render_equi_include(
     sel_kw = "SELECT "
     if len(key_cols) > 1:
         lhs_tup = ", ".join(key_cols)
-        rhs_cols = ", ".join(f"_pgd_inc_base.{bc}" for bc in base_keys)
-        wheres = [f"({lhs_tup}) IN (\n  {sel_kw}DISTINCT {rhs_cols}\n  FROM _pgd_inc_base\n)"]
+        rhs_cols = ", ".join(f"{base_cte}.{bc}" for bc in base_keys)
+        wheres = [f"({lhs_tup}) IN (\n  {sel_kw}DISTINCT {rhs_cols}\n  FROM {base_cte}\n)"]
     else:
         wheres = [
-            f"{kc} = ANY (ARRAY (\n  {sel_kw}_pgd_inc_base.{bc}\n  FROM _pgd_inc_base\n))"
+            f"{kc} = ANY (ARRAY (\n  {sel_kw}{base_cte}.{bc}\n  FROM {base_cte}\n))"
             for kc, bc in zip(key_cols, base_keys, strict=True)
         ]
     _append_target_filters(writer, inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
@@ -313,7 +328,7 @@ def _render_equi_include(
         ]
     )
     on_parts = [
-        f"{quote_ident(inc_join_alias)}._k{i} = _pgd_inc_base.{bc}"
+        f"{quote_ident(inc_join_alias)}._k{i} = {base_cte}.{bc}"
         for i, bc in enumerate(base_keys)
     ]
     join_sql = (
@@ -407,6 +422,7 @@ def _render_lateral_include(
     base_col_map: dict[tuple[str, str], str],
     inc_join_alias: str,
     *,
+    base_cte: str = "_pgd_inc_base",
     unfiltered: bool,
 ) -> tuple[str, list[str]]:
     target_alias = source_alias_name(inc.target)
@@ -415,13 +431,13 @@ def _render_lateral_include(
     wheres: list[str] = []
     if inc.on_expr is not None:
         from_sql = _temporal_from_ref(writer, inc.target, target_alias)
-        remapped = remap_on_node(inc.on_expr.node, "_pgd_inc_base", base_col_map)
+        remapped = remap_on_node(inc.on_expr.node, base_cte, base_col_map)
         wheres.append(writer.render_expr(remapped))
     else:
         from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
         for pc, kc in zip(inc.parent_cols, key_cols, strict=True):
             bc = base_col_map.get((inc.parent_alias or "", pc), quote_ident(pc))
-            wheres.append(f"{kc} = _pgd_inc_base.{bc}")
+            wheres.append(f"{kc} = {base_cte}.{bc}")
     _append_target_filters(writer, inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
     where_line = f"\nWHERE {' AND '.join(wheres)}" if wheres else ""
     order_line = (

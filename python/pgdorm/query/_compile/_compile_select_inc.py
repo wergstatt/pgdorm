@@ -19,6 +19,7 @@ from pgdorm.query._ast import (
 )
 from pgdorm.query._clauses import NestedIncludeSlot
 from pgdorm.query._compile._compile_includes import (
+    _append_target_filters,
     lint_include_specs,
     render_include_join_and_selects,
 )
@@ -263,7 +264,7 @@ def _render_distinct_lateral_select(
         lines = base_sql.splitlines()
         inc_cols: list[str] = []
         inc_joins: list[str] = []
-        for inc, slot in sel.include_slots:
+        for inc, slot in _effective_include_slots(sel):
             t_alias = source_alias_name(inc.target)
             j_alias = f"_inc_{inc.alias}"
             from_sql = writer.format_table_ref(inc.target)
@@ -282,6 +283,7 @@ def _render_distinct_lateral_select(
                 f"{quote_ident(p_alias)}.{quote_ident(pc)}"
                 for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
             ]
+            _append_target_filters(writer, inc.target, inc.where_expr, conds, unfiltered=unfiltered)
             sub = f"SELECT {', '.join(aggs)}\nFROM {from_sql}\nWHERE {' AND '.join(conds)}"
             lat_sql = f"CROSS JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(j_alias)}"
             inc_joins.append(lat_sql)
@@ -326,12 +328,15 @@ def compile_select_with_includes(
         else (item.alias(cname) if isinstance(item, ExprBase) else item)
         for item, cname in base_projs
     )
+    keep_inner_order = (
+        sel.limit_val is not None or sel.offset_val is not None or bool(sel.distinct_on)
+    )
     base_sel = replace(
         sel,
         explicit_columns=base_items,
         includes=(),
         include_slots=(),
-        order_by_specs=sel.order_by_specs if sel.limit_val is not None else (),
+        order_by_specs=sel.order_by_specs if keep_inner_order else (),
         into_target=None,
     )
     prev_qual = writer.qualify_cols
@@ -352,10 +357,8 @@ def compile_select_with_includes(
     inc_joins: list[str] = []
     for inc, slot in _effective_include_slots(sel):
         j_sql, j_cols = render_include_join_and_selects(
-            writer, inc, slot, base_col_map, unfiltered=unfiltered
+            writer, inc, slot, base_col_map, base_cte=base_cte, unfiltered=unfiltered
         )
-        if base_cte != "_pgd_inc_base":
-            j_sql = j_sql.replace("_pgd_inc_base", base_cte)
         inc_joins.append(j_sql)
         outer_cols.extend(j_cols)
     outer_lines = [

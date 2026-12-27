@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from functools import lru_cache
 
 from pgdorm.enums import SetOpKind
-from pgdorm.model import AliasedExpr, ColBase, ExprBase, QueryBuildError
+from pgdorm.model import AliasedExpr, ColBase, ExprBase, NamedExpr, QueryBuildError
 from pgdorm.query._ast import (
     Cte,
     RecursiveCte,
@@ -16,7 +16,7 @@ from pgdorm.query._ast import (
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import format_cte_block
-from pgdorm.query._compile._writer import SqlWriter
+from pgdorm.query._compile._writer import SqlWriter, format_inline_lit
 
 _SETOP_KW: dict[SetOpKind, str] = {
     SetOpKind.UNION: "UNION",
@@ -193,15 +193,20 @@ def _render_search_cycle(c: RecursiveCte) -> str:
     if c.cycle is not None:
         raw_cyc = c.cycle.columns if isinstance(c.cycle.columns, tuple) else (c.cycle.columns,)
         cyc_cols = ", ".join(quote_ident(_col_or_str(col)) for col in raw_cyc)
+        mark_default = ""
+        if c.cycle.mark_value is not True or c.cycle.default_value is not False:
+            mark_sql = format_inline_lit(c.cycle.mark_value)
+            def_sql = format_inline_lit(c.cycle.default_value)
+            mark_default = f" TO {mark_sql} DEFAULT {def_sql}"
         parts.append(
-            f"\n  CYCLE {cyc_cols} SET {quote_ident(c.cycle.set_col)} "
+            f"\n  CYCLE {cyc_cols} SET {quote_ident(c.cycle.set_col)}{mark_default} "
             f"USING {quote_ident(c.cycle.using_col)}"
         )
     return "".join(parts)
 
 
 def _col_or_str(item: object) -> str:
-    return item.name if isinstance(item, ColBase) else str(item)
+    return item.name if isinstance(item, (ColBase, AliasedExpr, NamedExpr)) else str(item)
 
 
 def compile_set_op_body(

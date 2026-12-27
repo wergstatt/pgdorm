@@ -136,7 +136,7 @@ def _remap_node_table(node: ExprNode, old_alias: str, new_alias: str) -> ExprNod
             pg_type=node.pg_type,
             is_system=node.is_system,
         )
-    return node
+    return node.map_children(lambda c: _remap_node_table(c, old_alias, new_alias))
 
 
 def _render_array_unnest_values(writer: SqlWriter, src: UnnestSource) -> str:

@@ -2,7 +2,7 @@ import pytest
 
 import pgdorm as pgd
 from pgdorm.query._internal import compile_statement as compile_stmt
-from tests.test_support.dorm import CleaningTask, Dormitory, Guest, Region, Room, Task
+from tests.test_support.dorm import Booking, CleaningTask, Dormitory, Guest, Region, Room, Task
 
 pytestmark = pytest.mark.unit
 
@@ -317,3 +317,120 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
     assert (
         "WHERE last_name >= $1 AND (last_name > $2 OR (country > $3 OR country IS NULL))"
     ) in pgd.compile(q_mixed_null_tail).sql
+
+
+def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset() -> None:
+    import importlib
+    from dataclasses import dataclass
+
+    from tests.test_support.model_fixtures import SoftDeleteNote
+
+    core_mod = importlib.import_module("pgdorm.query._compile._compile_core")
+
+    # 1. Compound __default_filter__ (deleted_at IS NULL) recursively rebinds when aliased
+    sn = SoftDeleteNote.alias("sn")
+    df_sql = pgd.compile(pgd.select(sn)).sql
+    assert "FROM app.soft_delete_note AS sn" in df_sql
+    assert "WHERE sn.deleted_at IS NULL" in df_sql
+    assert "soft_delete_note.deleted_at" not in df_sql
+
+    # 2. SEARCH / CYCLE with AliasedExpr / NamedExpr + non-default CycleClause TO / DEFAULT
+    base = pgd.select(Room).columns(Room.room_id.alias("id"))
+    rcte = pgd.recursive_cte(
+        "rec",
+        base,
+        lambda r: pgd.select(r).columns(r.col("id")),
+        search=pgd.SearchClause(
+            order=pgd.enums.SearchOrder.DEPTH, by=Room.room_id.alias("id"), set_col="seq"
+        ),
+        cycle=pgd.CycleClause(
+            columns=Room.room_id.alias("id"),
+            set_col="is_cyc",
+            using_col="path",
+            mark_value="Y",
+            default_value="N",
+        ),
+    )
+    rec_sql = pgd.compile(pgd.with_(rcte, query=pgd.select(rcte).columns(rcte.col("id")))).sql
+    assert "SEARCH DEPTH FIRST BY id SET seq" in rec_sql
+    assert "CYCLE id SET is_cyc TO 'Y' DEFAULT 'N' USING path" in rec_sql
+
+    # 3. Nested WithQuery wrapping WITH RECURSIVE flattens cleanly without duplicate CTEs
+    c1 = pgd.cte("c1", pgd.select(Room).columns(Room.room_id))
+    nested_rec = pgd.with_(c1, query=pgd.with_(rcte, query=pgd.select(rcte).columns(rcte.col("id"))))
+    nested_sql = pgd.compile(nested_rec).sql
+    assert nested_sql.startswith("WITH RECURSIVE c1 AS (")
+    assert nested_sql.count("rec AS (") == 1
+    assert ",\nRECURSIVE " not in nested_sql
+
+    # Duplicate distinct CTE name across nested WithQuery & unbound CTEs raises QueryBuildError
+    c1_dup = pgd.cte("c1", pgd.select(Room).columns(Room.floor))
+    with pytest.raises(pgd.QueryBuildError, match="Duplicate CTE name 'c1'"):
+        pgd.compile(
+            pgd.with_(c1, query=pgd.with_(c1_dup, query=pgd.select(c1).columns(c1.col("room_id"))))
+        )
+    with pytest.raises(pgd.QueryBuildError, match="Duplicate CTE name 'c1'"):
+        pgd.compile(pgd.with_(c1, query=pgd.select(c1_dup).columns(c1_dup.col("floor"))))
+    same_nested = pgd.compile(
+        pgd.with_(c1, query=pgd.with_(c1, query=pgd.select(c1).columns(c1.col("room_id"))))
+    ).sql
+    assert same_nested.count("c1 AS (") == 1
+
+    # _merge_with_clauses handles WITH RECURSIVE body both when outer is plain WITH or WITH RECURSIVE
+    assert core_mod._merge_with_clauses("WITH a AS (SELECT 1)", "WITH RECURSIVE b AS (SELECT 1)") == (
+        "WITH RECURSIVE a AS (SELECT 1),\nb AS (SELECT 1)"
+    )
+    assert core_mod._merge_with_clauses(
+        "WITH RECURSIVE a AS (SELECT 1)", "WITH RECURSIVE b AS (SELECT 1)"
+    ) == ("WITH RECURSIVE a AS (SELECT 1),\nb AS (SELECT 1)")
+
+    # 4. Select.include() preserves ORDER BY inside _pgd_inc_base when offset is set without limit
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _RoomIdDto:
+        room_id: int
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormOffsetDto:
+        dormitory_id: int
+        rooms: list[_RoomIdDto]
+
+    q_off = pgd.compile(
+        pgd.select(Dormitory)
+        .order_by(Dormitory.dormitory_id.asc())
+        .offset(5)
+        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .into(_DormOffsetDto)
+    )
+    assert "ORDER BY dormitory_id ASC\n  OFFSET $1\n)" in q_off.sql
+
+    # Include with limit (no custom on=) + single=True without ORDER BY in JsonMode.SERVER
+    q_inc_lim = (
+        pgd.select(Dormitory)
+        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),), limit=2)
+        .into(_DormOffsetDto)
+    )
+    lim_json = pgd.compile(q_inc_lim).wrap_server_json(single=True).sql
+    assert "CROSS JOIN LATERAL (" in lim_json
+    assert "LIMIT $1" in lim_json
+    assert "ORDER BY _p." not in lim_json
+
+    # 5. DISTINCT + nested DTO without includes (non-ColBase ORDER BY) avoids trailing comma in JSON
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormCityOnly:
+        city: str
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _BookingDormDistinct:
+        booking_id: int
+        dormitory: _DormCityOnly | None
+
+    q_dist_no_inc = (
+        pgd.select(Booking)
+        .distinct()
+        .left_join(Dormitory)
+        .order_by((Booking.booking_id + 1).asc())
+        .into(_BookingDormDistinct)
+    )
+    dist_json = pgd.compile(q_dist_no_inc).wrap_server_json(single=False).sql
+    assert ", \n" not in dist_json
+    assert "SELECT DISTINCT booking.booking_id AS _c0, dormitory.city AS _c1\n" in dist_json

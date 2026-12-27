@@ -187,7 +187,8 @@ def build_distinct_lateral_cte(
             )
             inc_cols.append(f"{quote_ident(c_alias)}.items AS _i{idx}")
             inc_expr_map[inc.alias] = f"{base_cte}._i{idx}"
-        lines[0] = f"{lines[0]}, {', '.join(inc_cols)}"
+        if inc_cols:
+            lines[0] = f"{lines[0]}, {', '.join(inc_cols)}"
         insert_at = next(
             (i for i, ln in enumerate(lines) if ln.startswith(("WHERE ", "GROUP BY ", "HAVING "))),
             len(lines),

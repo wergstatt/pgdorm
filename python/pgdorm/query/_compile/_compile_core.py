@@ -3,7 +3,16 @@
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
-from pgdorm.model import AliasedExpr, ColBase, ColNode, PgType, Table, TableInfo, TypeTable
+from pgdorm.model import (
+    AliasedExpr,
+    ColBase,
+    ColNode,
+    PgType,
+    QueryBuildError,
+    Table,
+    TableInfo,
+    TypeTable,
+)
 from pgdorm.query._ast import (
     Cte,
     Delete,
@@ -170,12 +179,15 @@ def _collect_all_ctes(
     bound_names: set[str] = set()
     seen_by_name: dict[str, Cte | WriteCte | RecursiveCte] = {}
     main_stmt = stmt
-    if isinstance(stmt, (WithQuery, WriteWithQuery)):
-        for c in stmt.ctes:
-            explicit_ctes.append(c)
-            bound_names.add(c.name)
-            seen_by_name[c.name] = c
-        main_stmt = stmt.query
+    while isinstance(main_stmt, (WithQuery, WriteWithQuery)):
+        for c in main_stmt.ctes:
+            if c.name in seen_by_name and seen_by_name[c.name] is not c:
+                raise QueryBuildError(f"Duplicate CTE name '{c.name}'")
+            if c.name not in bound_names:
+                explicit_ctes.append(c)
+                bound_names.add(c.name)
+                seen_by_name[c.name] = c
+        main_stmt = main_stmt.query
     hoisted: list[Cte | RecursiveCte] = []
     for c in explicit_ctes:
         if isinstance(c, (Cte, WriteCte)):
@@ -215,6 +227,10 @@ def _compute_result_formats(stmt: object) -> list[int]:
 
 
 def _merge_with_clauses(cte_sql: str, body_sql: str) -> str:
+    if body_sql.startswith("WITH RECURSIVE "):
+        if not cte_sql.startswith("WITH RECURSIVE "):
+            cte_sql = f"WITH RECURSIVE {cte_sql.removeprefix('WITH ')}"
+        return f"{cte_sql},\n{body_sql.removeprefix('WITH RECURSIVE ')}"
     if body_sql.startswith("WITH "):
         return f"{cte_sql},\n{body_sql.removeprefix('WITH ')}"
     return f"{cte_sql}\n{body_sql}"
