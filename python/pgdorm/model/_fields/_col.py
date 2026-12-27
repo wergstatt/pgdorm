@@ -119,6 +119,7 @@ class ColBase[T = _AnyCol](Expr[T]):
         "default",
         "default_factory",
         "default_sql",
+        "discriminator",
         "enum_type",
         "extension",
         "fk",
@@ -197,6 +198,7 @@ class ColBase[T = _AnyCol](Expr[T]):
         self.is_jsonb = spec.is_jsonb
         self.is_logical_fk = spec.is_logical_fk
         self.is_pg_interval = resolved.pg_type == "interval"
+        self.discriminator: object = spec.discriminator_target
         self.is_discriminator = spec.discriminator_target is not None
         self.is_system = is_system
         self.fk: FkRef | None = None
