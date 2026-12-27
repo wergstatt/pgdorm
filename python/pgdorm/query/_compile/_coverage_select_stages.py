@@ -109,8 +109,11 @@ def emit_group_having_stage(
     inner_cols = ", ".join(f"({it.bool_sql}) AS _c{i}" for i, it in enumerate(items))
     outer_aggs = ", ".join(f"count(*) FILTER (WHERE _c{i}) > 0" for i in range(len(items)))
     w_sql = f"\n    WHERE {writer.render_expr(where_node)}" if where_node is not None else ""
-    gb_sql = _render_group_by(stmt, writer, gb_pairs)
-    src_sql = _group_having_from_sql(base_from, w_sql, gb_pairs, writer)
+    active_gb_pairs = (
+        gb_pairs if any(f"_cov_gb{i}" in inner_cols for i in range(len(gb_pairs))) else []
+    )
+    gb_sql = _render_group_by(stmt, writer, active_gb_pairs)
+    src_sql = _group_having_from_sql(base_from, w_sql, active_gb_pairs, writer)
     sql = (
         f"  SELECT ARRAY[{outer_aggs}] AS b\n"  # noqa: S608
         f"  FROM (\n    SELECT {inner_cols}\n    FROM {src_sql}{gb_sql}\n  ) AS _cov_g"

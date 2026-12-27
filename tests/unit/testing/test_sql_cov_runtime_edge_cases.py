@@ -430,3 +430,19 @@ def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
         _extract_def_callsite(SimpleNamespace(_cov_def_callsite=(shortcuts_path, 230, "fn")))
         is None
     )
+
+    gb_expr = pgd.coalesce(Guest.country, "XX")
+    q_gb_used = (
+        pgd.select(Guest).group_by(gb_expr).having(gb_expr != "ZZ").columns(gb_expr, pgd.count())
+    )
+    p_gb_used = ext_mod.inspect_compiled_coverage(pgd.compile(q_gb_used), {})
+    assert p_gb_used.probe_sql is not None
+    assert "_cov_pre" in p_gb_used.probe_sql
+    q_gb_unused = (
+        pgd.select(Guest)
+        .group_by(gb_expr)
+        .columns(gb_expr, pgd.coalesce(pgd.sum(Guest.peanut_points), pgd.lit(0)))
+    )
+    p_gb_unused = ext_mod.inspect_compiled_coverage(pgd.compile(q_gb_unused), {})
+    assert p_gb_unused.probe_sql is not None
+    assert "_cov_pre" not in p_gb_unused.probe_sql
