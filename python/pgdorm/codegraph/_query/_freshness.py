@@ -123,7 +123,7 @@ async def ensure_fresh_sync(
             sync_ms=int((time.monotonic() - t0) * 1000),
         )
     existing_files, seed_syms = seed
-    present, changed, unchanged = scan_changed_files(resolved, existing_files)
+    present, changed, unchanged = scan_changed_files(resolved, existing_files, disk_stats=snap)
     deleted_paths = set(existing_files) - present
     if not changed and not deleted_paths:
         if stat_cache is not None:

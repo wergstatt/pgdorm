@@ -8,7 +8,6 @@ from pgdorm.codegraph._query._models import (
     TraceResult,
     TraceStep,
     WorkspaceScope,
-    edge_kind_name,
     is_test_path,
 )
 from pgdorm.codegraph._query._overlay import (
@@ -23,20 +22,6 @@ _DEFAULT_MAX_FRONTIER = 250
 _SKIP_TRACE_EDGES: frozenset[str] = frozenset(
     {"CONTAINS", "IMPORTS", "TYPE_ONLY_IMPORT", "WITHIN_CONTEXT", "USES_ESCAPE_HATCH"}
 )
-
-
-def _dedupe_hop_edges(
-    rows: Sequence[tuple[str, str, int, int]],
-) -> list[tuple[str, str, str, int]]:
-    out: list[tuple[str, str, str, int]] = []
-    seen: set[tuple[str, str, str]] = set()
-    for src, tgt, ek_id, line in rows:
-        ek_name = edge_kind_name(ek_id)
-        key = (src, tgt, ek_name)
-        if key not in seen:
-            seen.add(key)
-            out.append((src, tgt, ek_name, line))
-    return out
 
 
 def _advance_frontier(

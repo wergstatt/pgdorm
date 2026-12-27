@@ -2,6 +2,7 @@
 
 import json
 import sys
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -368,7 +369,9 @@ async def execute_mcp_tool(
         fresh = await ensure_fresh_sync(pool, resolved_root, scope=scope, stat_cache=stat_cache)
         header = format_freshness_header(fresh) + "\n\n"
         sync_ms, files_synced = fresh.sync_ms, fresh.files_changed
+    t0 = time.monotonic()
     body = await handler(_ToolCtx(pool=pool, scope=scope, root=resolved_root, args=arguments))
+    query_ms = int((time.monotonic() - t0) * 1000)
     await record_query_log(
         pool,
         QueryLogEntry(
@@ -378,6 +381,7 @@ async def execute_mcp_tool(
             tool_name=name,
             query_text=str(arguments.get("query") or arguments.get("symbol") or ""),
             sync_ms=sync_ms,
+            query_ms=query_ms,
             files_synced=files_synced,
         ),
     )

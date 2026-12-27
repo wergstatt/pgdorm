@@ -410,8 +410,11 @@ def extract_incremental(
     existing_files: Mapping[str, ExistingFileMeta],
     seed_symbols: Sequence[SeedSymbol] = (),
     paths: Sequence[str] | None = None,
+    disk_stats: Mapping[str, tuple[int, int]] | None = None,
 ) -> IncrementalExtractionResult:
-    present, changed, unchanged = scan_changed_files(root, existing_files, paths=paths)
+    present, changed, unchanged = scan_changed_files(
+        root, existing_files, paths=paths, disk_stats=disk_stats
+    )
     return extract_changed_files(
         root,
         present_paths=present,

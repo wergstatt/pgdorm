@@ -35,7 +35,6 @@ from pgdorm.codegraph._sync._diff import (
 from pgdorm.codegraph._sync._writes import (
     WriteBatch,
     apply_writes,
-    delete_workspace_files,
     ensure_repo_and_workspace,
     load_effective_seed,
 )
@@ -47,9 +46,6 @@ from pgdorm.migrate import (
 )
 from pgdorm.query import delete, select
 from pgdorm.runtime import Pool, PostgresError, Transaction
-
-_delete_workspace_files = delete_workspace_files
-_load_effective_seed = load_effective_seed
 
 
 class _ScopeProto(Protocol):

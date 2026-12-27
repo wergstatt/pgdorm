@@ -21,6 +21,7 @@ from pgdorm.codegraph._extract._types import (
     NodeKind,
     ProvenanceKind,
     SeedSymbol,
+    camel_to_snake,
     detect_language,
 )
 
@@ -36,6 +37,7 @@ __all__ = [
     "NodeKind",
     "ProvenanceKind",
     "SeedSymbol",
+    "camel_to_snake",
     "detect_language",
     "discover_source_files",
     "discover_source_stats",

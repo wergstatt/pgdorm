@@ -564,3 +564,17 @@ async def test_cli_help_validation_and_missing_dsn(
     )
     assert (rc1, rc2) == (5, 3)
     assert calls == ["connected", "query"]
+
+    # Unreachable/failing ensure_database or Pool.connect returns exit code 1 cleanly.
+    async def _fail_connect(*_a: object, **_kw: object) -> object:
+        raise RuntimeError("connect refused")
+
+    monkeypatch.setattr(typer_mod.Pool, "connect", _fail_connect)
+    err_conn = io.StringIO()
+    rc_err = await typer_mod._run_connected_action(
+        typer_mod.CliAction(scope_opts=scope_opts, run_connected=_fake_conn_cb),
+        ec,
+        err=err_conn,
+    )
+    assert rc_err == 1
+    assert "Error: connect refused" in err_conn.getvalue()

@@ -393,17 +393,14 @@ async def _execute_query_action(pool: Pool, action: CliAction, ec: ExecCtx) -> i
 
 
 async def _run_connected_action(action: CliAction, ec: ExecCtx, *, err: TextIO) -> int:
+    pool: Pool | None = None
     try:
         if action.precheck is not None:
             action.precheck()
         dsn = resolve_dsn(action.scope_opts.dsn)
-    except ValueError as exc:
-        err.write(f"Error: {exc}\n")
-        return 1
-    if action.ensure_db:
-        await ensure_database(dsn)
-    pool = await Pool.connect(dsn, max_size=4)
-    try:
+        if action.ensure_db:
+            await ensure_database(dsn)
+        pool = await Pool.connect(dsn, max_size=4)
         if action.run_connected is not None:
             return await action.run_connected(pool, ec)
         return await _execute_query_action(pool, action, ec)
@@ -411,7 +408,8 @@ async def _run_connected_action(action: CliAction, ec: ExecCtx, *, err: TextIO) 
         err.write(f"Error: {exc}\n")
         return 1
     finally:
-        await pool.close()
+        if pool is not None:
+            await pool.close()
 
 
 async def run_typer_cli(

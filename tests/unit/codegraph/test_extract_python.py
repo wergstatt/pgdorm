@@ -376,3 +376,25 @@ class DynamicNote(pgd.Table, schema="dorm", comment=compute_doc()):
     assert not any(k == "comment" for k, _ in by_q["dorm.comments.DynamicNote"].metadata)
     assert ("comment", "Primary room identifier.") in by_q["dorm.comments.Room.room_id"].metadata
     assert ("comment", "Short room code.") in by_q["dorm.comments.Room.code"].metadata
+
+
+def test_abstract_false_subclass_and_list_insert_shorthand() -> None:
+    src = """
+import pgdorm as pgd
+from shop.models import Item, RemoteBase
+
+class ConcreteSub(RemoteBase, abstract=False):
+    concrete_sub_id: pgd.Col[int] = pgd.pk()
+
+async def bulk_writer(pool) -> None:
+    await pool.insert([Item(sku="A"), Item(sku="B")])
+    await pool.execute(pgd.insert([Item(sku="C")]))
+"""
+    det = extract_python_details("python/shop/bulk.py", src, root_names=("python",))
+    assert "shop.bulk.ConcreteSub" not in det.class_is_abstract
+    writes = [
+        e.target_key
+        for e in det.result.edges
+        if e.kind_id == EdgeKind.WRITES_TABLE and e.source_key == "py:shop.bulk.bulk_writer"
+    ]
+    assert writes == ["py:shop.models.Item", "py:shop.models.Item"]

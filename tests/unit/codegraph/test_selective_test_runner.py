@@ -3,6 +3,7 @@
 import importlib
 import io
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -471,3 +472,18 @@ def test_viz_layers_diff_and_spans_helpers(tmp_path: Path) -> None:
     assert cp.parent.name == "pgdorm-codegraph"
     assert cp.name.startswith("index-")
     assert cp.suffix == ".json"
+
+    # Touching a file without content changes updates cached mtime_ns so next call is stat-clean.
+    touch_repo = tmp_path / "touch_repo"
+    touch_repo.mkdir()
+    mod_file = touch_repo / "app.py"
+    mod_file.write_text("def alpha() -> int:\n    return 1\n", encoding="utf-8")
+    touch_cache = tmp_path / "touch_cache.json"
+    offline_m.select_tests_offline(touch_repo, files=("app.py",), cache_path=touch_cache)
+    st0 = mod_file.stat()
+    os.utime(mod_file, ns=(st0.st_atime_ns, st0.st_mtime_ns + 5_000_000))
+    offline_m.select_tests_offline(touch_repo, files=("app.py",), cache_path=touch_cache)
+    cache_mt1 = touch_cache.stat().st_mtime_ns
+    # Second call after refresh hits stat-clean fast path and does not rewrite cache.
+    offline_m.select_tests_offline(touch_repo, files=("app.py",), cache_path=touch_cache)
+    assert touch_cache.stat().st_mtime_ns == cache_mt1

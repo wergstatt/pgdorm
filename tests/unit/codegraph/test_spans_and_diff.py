@@ -301,15 +301,7 @@ def test_default_diff_runner_and_collect_diff_spans(
 
 
 def test_trace_path_reconstruction_and_step_assembly() -> None:
-    calls_id = 3
-    reads_id = 7
-    hop1_rows = [
-        ("a", "b", calls_id, 10),
-        ("a", "b", calls_id, 10),  # duplicate edge deduplicated
-        ("a", "c", calls_id, 12),
-    ]
-    hop1_edges = _trace._dedupe_hop_edges(hop1_rows)
-    assert hop1_edges == [("a", "b", "CALLS", 10), ("a", "c", "CALLS", 12)]
+    hop1_edges = [("a", "b", "CALLS", 10), ("a", "c", "CALLS", 12)]
 
     fwd_parent: dict[str, tuple[str, str, int] | None] = {"a": None}
     rev_parent: dict[str, tuple[str, str, int] | None] = {"e": None, "d": ("e", "READS_TABLE", 30)}
@@ -327,9 +319,7 @@ def test_trace_path_reconstruction_and_step_assembly() -> None:
     assert capped == ("x",)
 
     # Cycle/revisit skipped; first meeting hit reconstructs shortest path across both halves.
-    hop2_edges = _trace._dedupe_hop_edges(
-        [("c", "b", calls_id, 14), ("b", "d", calls_id, 20), ("d", "e", reads_id, 30)]
-    )
+    hop2_edges = [("c", "b", "CALLS", 14), ("b", "d", "CALLS", 20), ("d", "e", "READS_TABLE", 30)]
     hit, next_after_hit = _trace._advance_frontier(hop2_edges, fwd_parent, rev_parent)
     assert hit == "d"
     assert next_after_hit == ()

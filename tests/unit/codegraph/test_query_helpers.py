@@ -8,6 +8,7 @@ import pgdorm.codegraph as cg
 from tests.unit.codegraph._helpers import _sym
 
 _query: Any = importlib.import_module("pgdorm.codegraph._query")
+_explore_fmt: Any = importlib.import_module("pgdorm.codegraph._query._explore_fmt")
 _overlay: Any = importlib.import_module("pgdorm.codegraph._query._overlay")
 _inspect: Any = importlib.import_module("pgdorm.codegraph._query._inspect")
 _outline: Any = importlib.import_module("pgdorm.codegraph._query._outline")
@@ -130,13 +131,15 @@ def test_query_type_and_path_helpers() -> None:
     # Code-first explore match filtering + neighbor partitioning & scoping.
     doc_sym = _sym("Guide", path="docs/guide.md", kind="DOC_SECTION")
     test_sym = _sym("test_pool", path="tests/unit/test_pool.py", kind="FUNCTION")
-    assert _overlay.select_explore_matches([doc_sym, test_sym, pub_impl], 5) == [pub_impl]
-    assert _overlay.select_explore_matches([doc_sym, test_sym], 5) == [doc_sym, test_sym]
-    assert _overlay.select_explore_matches([doc_sym, test_sym], 5, include_tests=True) == [test_sym]
-    assert _overlay.select_explore_matches([doc_sym], 5) == [doc_sym]
+    assert _explore_fmt.select_explore_matches([doc_sym, test_sym, pub_impl], 5) == [pub_impl]
+    assert _explore_fmt.select_explore_matches([doc_sym, test_sym], 5) == [doc_sym, test_sym]
+    assert _explore_fmt.select_explore_matches([doc_sym, test_sym], 5, include_tests=True) == [
+        test_sym
+    ]
+    assert _explore_fmt.select_explore_matches([doc_sym], 5) == [doc_sym]
     assert (
         len(
-            _overlay.select_explore_matches(
+            _explore_fmt.select_explore_matches(
                 [doc_sym, test_sym, pub_impl], 5, include_docs=True, include_tests=True
             )
         )

@@ -1,8 +1,11 @@
 """Fast `< 80 ms` per-file `(mtime_ns, size)` cached offline test selector."""
 
+import contextlib
 import hashlib
 import json
+import os
 import tempfile
+import threading
 from collections import deque
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -87,13 +90,15 @@ def _intern_and_save_cache(
             for pair in raw_edges:
                 enc_edges.extend((_intern(str(pair[0])), _intern(str(pair[1]))))
         compact_files[fp] = {**entry, "edges": enc_edges}
+    tmp = cache_path.with_name(f"{cache_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = cache_path.with_suffix(".tmp")
         payload = {"v": _CACHE_VERSION, "k": keys, "files": compact_files}
         tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
         tmp.replace(cache_path)
     except OSError:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
         return keys, compact_files
     return keys, compact_files
 
@@ -248,9 +253,14 @@ def _refresh_cached_index(
         return keys, cached
     decoded = _decode_cached_edges(keys, cached)
     existing, seeds = _existing_meta_and_seeds(decoded)
-    inc = extract_incremental(root, existing_files=existing, seed_symbols=seeds)
+    inc = extract_incremental(
+        root, existing_files=existing, seed_symbols=seeds, disk_stats=disk_stats
+    )
     for gone in set(decoded) - set(inc.present_paths):
         decoded.pop(gone, None)
+    for fp, (sz, mt) in disk_stats.items():
+        if (entry := decoded.get(fp)) is not None:
+            decoded[fp] = {**entry, "sz": sz, "mt": mt}
     if inc.changed_files:
         decoded.update(_serialize_delta_entries(inc.changed_files, inc.symbols, inc.edges))
     return _intern_and_save_cache(target_cache, decoded)

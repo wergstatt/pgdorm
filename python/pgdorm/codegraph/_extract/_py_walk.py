@@ -386,7 +386,7 @@ def _record_class_table_state(
     elif stmt.bases:
         if any(
             kw.arg == "abstract"
-            and not (isinstance(kw.value, ast.Constant) and kw.value in (False, None, 0))
+            and not (isinstance(kw.value, ast.Constant) and kw.value.value in (False, None, 0))
             for kw in stmt.keywords
         ):
             acc.class_is_abstract.add(cls_qname)

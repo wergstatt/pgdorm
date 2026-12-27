@@ -4,7 +4,11 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from pgdorm._compat import frozendict
-from pgdorm.codegraph._query._explore_fmt import format_explore_block, group_neighbors
+from pgdorm.codegraph._query._explore_fmt import (
+    format_explore_block,
+    group_neighbors,
+    select_explore_matches,
+)
 from pgdorm.codegraph._query._models import (
     EscapeHatchRef,
     NodeDetail,
@@ -28,7 +32,6 @@ from pgdorm.codegraph._query._overlay import (
     node_row_to_match,
     resolve_workspace,
     search_symbols_in_ws,
-    select_explore_matches,
 )
 from pgdorm.codegraph._schema import (
     BASE_WORKSPACE,

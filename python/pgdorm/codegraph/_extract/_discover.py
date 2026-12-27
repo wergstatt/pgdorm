@@ -296,14 +296,18 @@ def scan_changed_files(
     existing_files: Mapping[str, ExistingFileMeta],
     *,
     paths: Sequence[str] | None = None,
+    disk_stats: Mapping[str, tuple[int, int]] | None = None,
 ) -> tuple[frozenset[str], tuple[tuple[str, Path, int, int, str], ...], int]:
     resolved_root = Path(root).resolve()
     present: set[str] = set()
     changed: list[tuple[str, Path, int, int, str]] = []
     unchanged = 0
-    for rel, fpath, size_bytes, mtime_ns in discover_source_entries(
-        resolved_root, include_paths=paths
-    ):
+    entries = (
+        [(rel, resolved_root / rel, sz, mt) for rel, (sz, mt) in sorted(disk_stats.items())]
+        if disk_stats is not None
+        else discover_source_entries(resolved_root, include_paths=paths)
+    )
+    for rel, fpath, size_bytes, mtime_ns in entries:
         present.add(rel)
         prev = existing_files.get(rel)
         if prev is not None and prev.size_bytes == size_bytes and prev.mtime_ns == mtime_ns:

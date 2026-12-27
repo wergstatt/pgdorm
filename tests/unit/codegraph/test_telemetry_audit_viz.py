@@ -152,18 +152,18 @@ def test_sql_coverage_payload_helpers(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Failed to load SQL coverage JSON"):
         _tel.load_sql_coverage_payload(p)
 
-    assert _tel._extract_branch_counts({"branches": [1, 2], "hit_mask_hex": "1"}) == (2, 1, 1)
-    assert _tel._extract_branch_counts({"branches": [1, 2], "hit_mask_hex": "zz"}) == (2, 0, 2)
-    assert _tel._extract_branch_counts({"branches": [1]}) == (1, 0, 1)
-    assert _tel._extract_callsites({"callsites": "bad"}, "") == []
+    assert _tel.extract_branch_counts({"branches": [1, 2], "hit_mask_hex": "1"}) == (2, 1, 1)
+    assert _tel.extract_branch_counts({"branches": [1, 2], "hit_mask_hex": "zz"}) == (2, 0, 2)
+    assert _tel.extract_branch_counts({"branches": [1]}) == (1, 0, 1)
+    assert _tel.extract_callsites({"callsites": "bad"}, "") == []
     assert _tel.parse_churn_output("M ./\nM python/app/a.py\n", is_jj=True) == {
         "python/app/a.py": 1
     }
-    assert _tel._extract_callsites(
+    assert _tel.extract_callsites(
         {"callsites": ["bad", {"file": "", "line": 2}, {"file": "/repo/a.py", "line": 4}]}, "/repo"
     ) == [("a.py", 4)]
-    assert _tel._find_enclosing_symbol([(1, 20, "outer"), (5, 10, "inner")], 7) == "inner"
-    assert _tel._find_enclosing_symbol([(1, 5, "a")], 99) is None
+    assert _tel.find_enclosing_symbol([(1, 20, "outer"), (5, 10, "inner")], 7) == "inner"
+    assert _tel.find_enclosing_symbol([(1, 5, "a")], 99) is None
 
 
 def test_graphviz_dot_and_hermetic_svg_shims(

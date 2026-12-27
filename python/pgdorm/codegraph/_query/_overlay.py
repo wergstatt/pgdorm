@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.codegraph._query._explore_fmt import (
-    select_explore_matches,
     symbol_sort_key,
     tokenize_search_query,
 )
@@ -27,10 +26,6 @@ from pgdorm.codegraph._schema import (
 from pgdorm.model import BoolPredicate, to_tsquery, ts_rank_cd
 from pgdorm.query import count, select
 from pgdorm.runtime import Pool
-
-_select_explore_matches = select_explore_matches
-_symbol_sort_key = symbol_sort_key
-_tokenize_search_query = tokenize_search_query
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

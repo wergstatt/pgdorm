@@ -123,10 +123,9 @@ def _build_recursive_walk_query(
     eff_edges = _build_eff_edges_cte(ws)
     in_deg = cte(
         "in_deg",
-        select(SymbolEdge)
-        .columns(SymbolEdge.target_key.alias("target_key"), count().alias("deg"))
-        .where(_edge_ws_pred(ws) & SymbolEdge.edge_kind_type_id.in_any(_IMPACT_EDGE_KINDS))
-        .group_by(SymbolEdge.target_key),
+        select(eff_edges)
+        .columns(eff_edges.col("target_key").alias("target_key"), count().alias("deg"))
+        .group_by(eff_edges.col("target_key")),
     )
     walk = recursive_cte(
         "walk",

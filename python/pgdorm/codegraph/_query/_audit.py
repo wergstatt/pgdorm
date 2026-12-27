@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from pgdorm.codegraph._extract import camel_to_snake
 from pgdorm.codegraph._query._models import (
     AuditReport,
     DuplicateTableFinding,
@@ -44,19 +45,6 @@ class EdgeView:
     line: int
     confidence: int
     detail: str
-
-
-def _camel_to_snake(name: str) -> str:
-    out: list[str] = []
-    for idx, ch in enumerate(name):
-        if (
-            ch.isupper()
-            and idx > 0
-            and (name[idx - 1].islower() or (idx + 1 < len(name) and name[idx + 1].islower()))
-        ):
-            out.append("_")
-        out.append(ch.lower())
-    return "".join(out)
 
 
 def _group_unprotected_writes(
@@ -124,7 +112,7 @@ def find_duplicate_tables(
             continue
         schema_name = sym.metadata.schema_name or "public"
         if schema_name not in _SYSTEM_SCHEMAS:
-            grouped.setdefault((schema_name, _camel_to_snake(sym.name)), []).append(sym)
+            grouped.setdefault((schema_name, camel_to_snake(sym.name)), []).append(sym)
     return tuple(
         DuplicateTableFinding(
             schema_name=schema_name,
@@ -192,7 +180,7 @@ def _matches_table_filter(sym: SymbolMatch, target: str) -> bool:
     if not needle:
         return True
     q_low = sym.qualified_name.lower()
-    return needle in (sym.name.lower(), _camel_to_snake(sym.name), q_low) or q_low.endswith(
+    return needle in (sym.name.lower(), camel_to_snake(sym.name), q_low) or q_low.endswith(
         f".{needle}"
     )
 

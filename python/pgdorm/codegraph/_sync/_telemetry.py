@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from pgdorm.codegraph._extract import camel_to_snake
 from pgdorm.codegraph._schema import (
     BASE_WORKSPACE,
     CodeRepo,
@@ -166,31 +167,12 @@ def find_enclosing_symbol(spans: Sequence[tuple[int, int, str]], line: int) -> s
     return best_key
 
 
-def camel_to_snake(name: str) -> str:
-    out: list[str] = []
-    for idx, ch in enumerate(name):
-        if (
-            ch.isupper()
-            and idx > 0
-            and (name[idx - 1].islower() or (idx + 1 < len(name) and name[idx + 1].islower()))
-        ):
-            out.append("_")
-        out.append(ch.lower())
-    return "".join(out)
-
-
 _SQL_TBL_RE = re.compile(
     r'\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:"([A-Za-z_]\w*)"\.)?"([A-Za-z_]\w*)"',
     re.IGNORECASE,
 )
 
 _TELEMETRY_FILE = "__telemetry__/sql_cov"
-
-_extract_branch_counts = extract_branch_counts
-
-_extract_callsites = extract_callsites
-
-_find_enclosing_symbol = find_enclosing_symbol
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -341,17 +323,21 @@ def _build_shape_nodes_and_edges(
 ) -> tuple[list[SymbolNode], list[SymbolEdge]]:
     nodes: list[SymbolNode] = []
     edges: list[SymbolEdge] = []
+    seen_shapes: set[str] = set()
     for entry in queries:
         if not isinstance(entry, Mapping):
             continue
         sh = entry.get("shape_hash")
         if not isinstance(sh, str) or not sh.strip():
             continue
+        shape_key = f"sql:{sh}"
+        if shape_key in seen_shapes:
+            continue
+        seen_shapes.add(shape_key)
         op_tag = str(entry.get("op_tag") or "sql")
         total, cov, missed = extract_branch_counts(entry)
         raw_exec = entry.get("executions")
         execs = raw_exec if (isinstance(raw_exec, int) and not isinstance(raw_exec, bool)) else 0
-        shape_key = f"sql:{sh}"
         meta_obj = SymbolMeta(
             total_branches=total,
             covered_branches=cov,
@@ -413,21 +399,21 @@ async def ingest_sql_coverage(
     nodes, edges = _build_shape_nodes_and_edges(
         queries, ws_id=ws_id, root_str=root_str, spans_by_file=spans_by_file, table_map=table_map
     )
-    async with pool.transaction() as tx:
-        await tx.execute(
+    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        pipe.add(
             delete(SymbolEdge).where(
                 (SymbolEdge.code_workspace_id == ws_id) & (SymbolEdge.file_path == _TELEMETRY_FILE)
             )
         )
-        await tx.execute(
+        pipe.add(
             delete(SymbolNode).where(
                 (SymbolNode.code_workspace_id == ws_id) & (SymbolNode.file_path == _TELEMETRY_FILE)
             )
         )
         if nodes:
-            await tx.execute(insert_many(SymbolNode, nodes))
+            pipe.add(insert_many(SymbolNode, nodes))
         if edges:
-            await tx.execute(insert_many(SymbolEdge, edges))
+            pipe.add(insert_many(SymbolEdge, edges))
     return TelemetryStats(sql_shapes_upserted=len(nodes), sql_edges_written=len(edges))
 
 

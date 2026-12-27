@@ -3,7 +3,12 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from pgdorm.codegraph._extract import ExistingFileMeta, SeedSymbol
+from pgdorm.codegraph._extract import (
+    ExistingFileMeta,
+    LanguageKind,
+    SeedSymbol,
+    detect_language,
+)
 from pgdorm.codegraph._schema import (
     BASE_WORKSPACE,
     CODEGRAPH_SCHEMA_VERSION,
@@ -149,7 +154,7 @@ def _build_tombstone_stmt(ws_id: int, paths: Sequence[str]) -> Executable[object
         GraphFile(
             code_workspace_id=ws_id,
             file_path=fp,
-            language_type_id=LanguageType.PYTHON,
+            language_type_id=LanguageType(int(detect_language(fp) or LanguageKind.PYTHON)),
             content_hash="",
             size_bytes=0,
             mtime_ns=0,

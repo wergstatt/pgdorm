@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+import pgdorm as pgd
 import pgdorm.codegraph as cg
 from pgdorm.testing import TestDB
 
@@ -222,8 +223,15 @@ async def test_hybrid_fts_telemetry_schema_audit_and_viz_live(
     t_stats = await cg.ingest_sql_coverage(pool, cov_payload, repo_key="dorm", workspace="main")
     assert t_stats.sql_shapes_upserted == 2
     assert t_stats.sql_edges_written >= 4
-    # Idempotent re-ingest clears prior telemetry rows and writes identical counts.
-    t_stats2 = await cg.ingest_sql_coverage(pool, cov_payload, repo_key="dorm", workspace="main")
+    # Idempotent re-ingest clears prior telemetry rows, deduplicates duplicate shape_hash entries,
+    # and runs writes in 1 RTT via tx.pipeline(commit=True).
+    raw_qs = cov_payload["queries"]
+    assert isinstance(raw_qs, list)
+    dup_payload = {
+        **cov_payload,
+        "queries": [*raw_qs, raw_qs[0]],
+    }
+    t_stats2 = await cg.ingest_sql_coverage(pool, dup_payload, repo_key="dorm", workspace="main")
     assert t_stats2 == t_stats
 
     with pytest.raises(TypeError, match="missing a 'queries' list"):
@@ -725,6 +733,10 @@ async def test_cross_file_abstract_table_inheritance_and_incremental_sync_live(
         "from dorm.desk import Guest\n\ndef run():\n    return Guest\n",
         encoding="utf-8",
     )
+    docs_dir = repo / "docs"
+    docs_dir.mkdir(exist_ok=True)
+    guide_md = docs_dir / "guide.md"
+    guide_md.write_text("# Guide\n\nSee `Guest`.\n", encoding="utf-8")
 
     await cg.init_codegraph(pool)
     await cg.sync_workspace(pool, repo, repo_key="dorm", workspace="main")
@@ -742,16 +754,28 @@ async def test_cross_file_abstract_table_inheritance_and_incremental_sync_live(
         for m in audit.live_models_in_migrations
     )
 
-    # Incremental overlay sync adding a new subclass while _bases.py stays unchanged in main.
+    # Incremental overlay sync adding a new subclass (with abstract=False) and deleting a .md doc.
     (pkg / "vip.py").write_text(
         "import pgdorm as pgd\n"
         "from dorm import DeskTable\n\n"
-        "class VipGuest(DeskTable):\n"
+        "class VipGuest(DeskTable, abstract=False):\n"
         "    vip_id: pgd.Col[int] = pgd.pk()\n"
         "    badge: pgd.Col[str] = pgd.col()\n",
         encoding="utf-8",
     )
+    guide_md.unlink()
     await cg.sync_workspace(pool, repo, repo_key="dorm", workspace="ws-vip")
+    tomb_row = await pool.one(
+        pgd.select(cg.GraphFile)
+        .columns(cg.GraphFile.language_type_id, cg.GraphFile.is_tombstone)
+        .join(
+            cg.CodeWorkspace,
+            on=cg.GraphFile.code_workspace_id == cg.CodeWorkspace.code_workspace_id,
+        )
+        .where(cg.CodeWorkspace.name == "ws-vip", cg.GraphFile.file_path == "docs/guide.md")
+    )
+    assert tomb_row[0] is cg.LanguageType.MARKDOWN
+    assert tomb_row[1] is True
     vip_schema = await cg.inspect_schema(pool, "VipGuest", repo_key="dorm", workspace="ws-vip")
     assert len(vip_schema.tables) == 1
     assert vip_schema.tables[0].table.metadata.schema_name == "desk"

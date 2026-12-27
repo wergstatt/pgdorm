@@ -268,7 +268,7 @@ async def test_sync_conflict_update_and_absent_delete_live(pg_db: TestDB) -> Non
     assert tuple(owner_row) == ("b.py", "b.a")
 
     # Deleting a path absent from graph_file hits zero-row DELETE cleanly.
-    sync_mod: Any = importlib.import_module("pgdorm.codegraph._sync._sync")
+    writes_mod: Any = importlib.import_module("pgdorm.codegraph._sync._writes")
     async with pool.transaction() as tx:
         ws_id = int(
             (
@@ -279,8 +279,8 @@ async def test_sync_conflict_update_and_absent_delete_live(pg_db: TestDB) -> Non
                 )
             )[0]
         )
-        await sync_mod._delete_workspace_files(tx, ws_id, ())
-        await sync_mod._delete_workspace_files(tx, ws_id, ("absent.py",))
+        await writes_mod.delete_workspace_files(tx, ws_id, ())
+        await writes_mod.delete_workspace_files(tx, ws_id, ("absent.py",))
 
 
 async def test_schema_v4_constraints_sparse_jsonb_and_virtual_columns_live(pg_db: TestDB) -> None:

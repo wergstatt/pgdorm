@@ -487,7 +487,7 @@ def cmd_viz(
     repo_key: OptRepoKey = None,
     workspace: OptWorkspace = None,
 ) -> None:
-    """Render Graphviz DOT/SVG visualization (schema|layers|dataflow|calls)."""
+    """Render Graphviz DOT/SVG visualization (dataflow|schema|layers|package|calls|impact|trace)."""
 
     async def _q(pool: Pool, ec: ExecCtx) -> str:
         return await render_codegraph_viz(

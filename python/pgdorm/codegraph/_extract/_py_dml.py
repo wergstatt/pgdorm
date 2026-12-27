@@ -273,19 +273,23 @@ def _is_pgd_receiver(expr: ast.expr, aliases: Mapping[str, str]) -> bool:
     return res == "pgdorm" or res.startswith("pgdorm.")
 
 
+def _resolve_write_table_arg(arg: ast.expr, st: BodyState) -> str | None:
+    tkey, _ = resolve_table_expr(arg, st)
+    if tkey is not None:
+        return tkey
+    if isinstance(arg, (ast.List, ast.Tuple)):
+        for elt in arg.elts:
+            ekey, _ = resolve_table_expr(elt, st)
+            if ekey is not None:
+                return ekey
+    return None
+
+
 def _handle_exec_insert_many(call: ast.Call, st: BodyState) -> None:
     if not call.args:
         return
-    tkey, _ = resolve_table_expr(call.args[0], st)
-    if tkey is not None:
+    if (tkey := _resolve_write_table_arg(call.args[0], st)) is not None:
         record_table_write(st, tkey, call, is_builder=False)
-        return
-    if isinstance(call.args[0], (ast.List, ast.Tuple)):
-        for elt in call.args[0].elts:
-            ekey, _ = resolve_table_expr(elt, st)
-            if ekey is not None:
-                record_table_write(st, ekey, call, is_builder=False)
-                return
 
 
 def _handle_exec_copy_in(call: ast.Call, st: BodyState) -> None:
@@ -316,10 +320,7 @@ def _handle_exec_update(call: ast.Call, st: BodyState) -> None:
 
 
 def _handle_executor_write(call: ast.Call, method: str, st: BodyState) -> None:
-    if method == "insert" and len(call.args) == 1:
-        if (tkey := resolve_table_expr(call.args[0], st)[0]) is not None:
-            record_table_write(st, tkey, call, is_builder=False)
-    elif method in ("insert_many", "stage"):
+    if (method == "insert" and len(call.args) == 1) or method in ("insert_many", "stage"):
         _handle_exec_insert_many(call, st)
     elif method == "copy_in":
         _handle_exec_copy_in(call, st)
@@ -401,7 +402,7 @@ def handle_orm_call(call: ast.Call, last: str, st: BodyState) -> None:
         _handle_pgd_read_call(call, st)
         return
     if is_pgd and last in PGD_WRITE_FUNCS:
-        if call.args and (tkey := resolve_table_expr(call.args[0], st)[0]) is not None:
+        if call.args and (tkey := _resolve_write_table_arg(call.args[0], st)) is not None:
             record_table_write(st, tkey, call, is_builder=True)
         return
     if isinstance(call.func, ast.Attribute):
