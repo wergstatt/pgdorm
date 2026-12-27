@@ -98,7 +98,7 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pgd.Pool) -> None:
     (schema_name,) = await pool.one(pgd.select_expr(pgd.current_schema()))
     assert isinstance(schema_name, str)
 
-    # Another runner behind PgBouncer holds an active RUNNING lease in _pgdorm.migration_record.
+    # Another runner behind PgBouncer holds an active RUNNING lease in _pgdm.migration_record.
     lease_ver = pgdm.new_migration_version()
     await pool.execute(
         pgd.insert(pgdm.MigrationRecord).values(
@@ -267,7 +267,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
 <!-- dorm:wire mig_locks_pgbouncer_recovery -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 165 statements in 38 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 166 statements in 39 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -287,8 +287,8 @@ ALTER TABLE desk.guest
   ADD CONSTRAINT guest_phone_not_null NOT NULL phone NOT VALID;
 
 -- ── round trip 4 ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3;
@@ -489,7 +489,7 @@ WHERE tbl_rel.relpersistence = $1 AND tbl_rel.relname = ANY($2);
 -- → 1 row
 COMMIT;
 
--- … 124 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
+-- … 125 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
 ```
 
 </details>

@@ -112,7 +112,7 @@ async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
             .order_by(Booking.reference_code.asc())
         )
     print(f"pool.json ({tr_json.rtts} RTT): {payload.decode()}")
-    # => pool.json (1 RTT): [{"reference_code":"FN-NH-001"},{"reference_code":"FN-NH-002"}]
+    # => pool.json (1 RTT): [{"reference_code":"FN-NH-001"}, {"reference_code":"FN-NH-002"}]
 ```
 <!-- /dorm:code -->
 
@@ -219,10 +219,13 @@ ORDER BY _pgd_inc_base._c1 ASC;
 -- → 2 rows
 
 -- ── round trip 4 ──
-SELECT reference_code
-FROM desk.booking
-ORDER BY reference_code ASC;
--- → 2 rows
+SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)
+FROM (
+  SELECT reference_code
+  FROM desk.booking
+  ORDER BY reference_code ASC
+) AS _pgdorm_j;
+-- → 1 row
 ```
 
 </details>

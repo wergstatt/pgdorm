@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `pipelining_prepared_stream`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 4
+-- round trips: 5
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -51,7 +51,7 @@ FROM ops.room
 -- [5]
 COMMIT
 
--- flush · 1 RTT
+-- flush · 2 RTT
 -- [1] → 12 rows
 SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service
 FROM ops.room

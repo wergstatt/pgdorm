@@ -18,10 +18,10 @@ How much code and how many transitive packages does each ORM pull into a clean P
 <!-- dorm:bench-footprint summary -->
 | ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps | **Total Wheel** | **Total Unpacked** | Packages |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** `0.130.0` | built-in Rust wire | 3.19 MiB | 0.00 MiB | 0.00 MiB | **3.19 MiB** | 7.51 MiB | 1 |
 | SQLAlchemy 2 `2.1.10` | asyncpg | 2.37 MiB | 0.66 MiB | 0.33 MiB | **3.36 MiB** | 13.08 MiB | 4 |
 | Iceaxe `0.18.0` | asyncpg | 0.52 MiB | 0.66 MiB | 4.27 MiB | **5.45 MiB** | 17.83 MiB | 12 |
 | SQLModel `0.0.50` | asyncpg | 0.03 MiB | 0.66 MiB | 5.21 MiB | **5.90 MiB** | 19.84 MiB | 9 |
+| **pgdorm** `0.132.0` | psycopg[binary] | 0.90 MiB | 4.15 MiB | 4.28 MiB | **9.33 MiB** | 27.08 MiB | 15 |
 | Oxyde `0.9.0` | oxyde-core (sqlx) | 0.14 MiB | 5.43 MiB | 4.37 MiB | **9.94 MiB** | 27.75 MiB | 15 |
 | Django ORM `6.1.4` | psycopg[binary] | 8.05 MiB | 4.15 MiB | 0.08 MiB | **12.28 MiB** | 33.50 MiB | 5 |
 <!-- /dorm:bench-footprint -->
@@ -37,7 +37,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 <!-- dorm:bench-footprint meta -->
 - **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built pure-Python universal wheel (`uv build --wheel`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
 - **Environment:** Darwin 25.6.0 (arm64) · Python `3.15.2` · wheel tag `cp315-cp315-macosx_26_0_arm64`
-- **Snapshot:** `2026-12-24T07:57:40+00:00` · rev `ouymvkyvspxs/4fd26a995bbb`
+- **Snapshot:** `2026-12-27T13:26:02+00:00` · rev `kromomvsszkk/52e2f53b6906`
 <!-- /dorm:bench-footprint -->
 
 ```bash
@@ -49,12 +49,6 @@ uv run --no-sync python tools/docsgen sync
 ## Full Per-ORM Package Breakdown
 
 <!-- dorm:bench-footprint packages -->
-### pgdorm `0.130.0` (built-in Rust wire) — 3.19 MiB wheel · 7.51 MiB unpacked · 1 package
-
-| Role | Package | Version | Wheel | Unpacked |
-| :--- | :--- | :--- | ---: | ---: |
-| `orm` | `pgdorm` | `0.130.0` | 3.19 MiB | 7.51 MiB |
-
 ### SQLAlchemy 2 `2.1.10` (asyncpg) — 3.36 MiB wheel · 13.08 MiB unpacked · 4 packages
 
 | Role | Package | Version | Wheel | Unpacked |
@@ -94,6 +88,26 @@ uv run --no-sync python tools/docsgen sync
 | `deps` | `typing-extensions` | `4.16.0` | 44.5 KiB | 178.7 KiB |
 | `deps` | `typing-inspection` | `0.4.5` | 14.5 KiB | 54.2 KiB |
 | `deps` | `annotated-types` | `0.8.0` | 13.1 KiB | 35.7 KiB |
+
+### pgdorm `0.132.0` (psycopg[binary]) — 9.33 MiB wheel · 27.08 MiB unpacked · 15 packages
+
+| Role | Package | Version | Wheel | Unpacked |
+| :--- | :--- | :--- | ---: | ---: |
+| `orm` | `pgdorm` | `0.132.0` | 918.2 KiB | 3.38 MiB |
+| `driver` | `psycopg-binary` | `3.3.10` | 3.93 MiB | 9.76 MiB |
+| `driver` | `psycopg` | `3.3.10` | 222.9 KiB | 779.6 KiB |
+| `deps` | `pydantic-core` | `2.50.5` | 2.02 MiB | 4.67 MiB |
+| `deps` | `pygments` | `2.21.0` | 1.19 MiB | 4.41 MiB |
+| `deps` | `pydantic` | `2.14.4` | 483.3 KiB | 1.90 MiB |
+| `deps` | `rich` | `15.0.0` | 303.4 KiB | 1.19 MiB |
+| `deps` | `typer` | `0.29.5` | 121.3 KiB | 468.3 KiB |
+| `deps` | `markdown-it-py` | `4.3.0` | 94.7 KiB | 253.2 KiB |
+| `deps` | `typing-extensions` | `4.16.0` | 44.5 KiB | 178.7 KiB |
+| `deps` | `typing-inspection` | `0.4.5` | 14.5 KiB | 54.2 KiB |
+| `deps` | `annotated-types` | `0.8.0` | 13.1 KiB | 35.7 KiB |
+| `deps` | `mdurl` | `0.1.2` | 9.7 KiB | 22.9 KiB |
+| `deps` | `shellingham` | `1.5.4` | 9.5 KiB | 18.2 KiB |
+| `deps` | `annotated-doc` | `0.0.7` | 5.2 KiB | 9.4 KiB |
 
 ### Oxyde `0.9.0` (oxyde-core (sqlx)) — 9.94 MiB wheel · 27.75 MiB unpacked · 15 packages
 

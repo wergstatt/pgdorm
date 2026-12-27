@@ -56,7 +56,7 @@ COMMIT
 -- flush · 1 RTT · error 42501
 -- [1]
 BEGIN
--- [2] → 2 rows
+-- [2]
 SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
 -- [3]
 INSERT INTO ops.front_desk_note (dormitory_id, room_id, message)

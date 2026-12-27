@@ -307,9 +307,12 @@ WHERE public_id = $1;
 -- → 1 row
 
 -- ── round trip 7 ──
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
-FROM desk.guest
-ORDER BY guest_id ASC
+SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)
+FROM (
+  SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
+  FROM desk.guest
+  ORDER BY guest_id ASC
+) AS _pgdorm_j
 /* op:api.list_guests_raw */;
 -- → 1 row
 

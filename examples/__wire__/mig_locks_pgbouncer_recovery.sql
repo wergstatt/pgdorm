@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_locks_pgbouncer_recovery`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 38
+-- round trips: 39
 
 -- flush · 1 RTT
 -- [1]
@@ -23,8 +23,8 @@ ALTER TABLE desk.guest
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
@@ -315,21 +315,21 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 -- [2]
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 
 -- flush · 1 RTT
 -- [1]
-UPDATE _pgdorm.migration_record
+UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
   finished_at = $2,
@@ -337,24 +337,34 @@ SET
   lease_expires_at = $4,
   error_detail = $5
 WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
+RETURNING backend_pid
 -- [2] → 1 row
-INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, pg_backend_pid(), $13, $14, $15)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 -- [3] → 1 affected
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6)
 
 -- flush · 1 RTT
--- [1]
-DROP INDEX CONCURRENTLY IF EXISTS desk.idx_booking_guest_bad
+-- [1] → 1 row
+UPDATE _pgdm.migration_record
+SET backend_pid = $1
+WHERE migration_record_id = $2 AND migration_status_type_id = $3
+RETURNING migration_record_id
+
+-- flush · 1 RTT
+-- [1] → 1 row
+SELECT migration_status_type_id
+FROM _pgdm.migration_record
+WHERE migration_record_id = $1
 
 -- flush · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+INSERT INTO _pgdm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 -- [2] → 1 affected
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush · 1 RTT
@@ -366,10 +376,10 @@ SELECT set_config($1, $2, $3), set_config($4, $5, $6), pg_advisory_xact_lock(has
 ALTER TABLE desk.guest
   VALIDATE CONSTRAINT guest_phone_not_null
 -- [4] → 1 affected
-INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+INSERT INTO _pgdm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 -- [5] → 1 affected
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 -- [6]
 COMMIT
@@ -437,7 +447,7 @@ WHERE classoid = cast($1 AS regclass) AND objoid = ANY($2)
 
 -- flush · 1 RTT
 -- [1] → 1 row
-UPDATE _pgdorm.migration_record
+UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
   finished_at = $2,
@@ -446,15 +456,15 @@ SET
   duration_ms = $5,
   after_snapshot_hash = $6
 WHERE migration_record_id = $7 AND migration_status_type_id = $8
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 -- [2] → 1 affected
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
@@ -538,8 +548,8 @@ SELECT CURRENT_SCHEMA
 
 -- flush · 1 RTT
 -- [1] → 1 affected
-INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 
 -- flush · 1 RTT
 -- [1] → 2 rows
@@ -663,21 +673,21 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 -- [2]
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 
 -- flush · 1 RTT · error 23505
 -- [1]
-UPDATE _pgdorm.migration_record
+UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
   finished_at = $2,
@@ -685,17 +695,18 @@ SET
   lease_expires_at = $4,
   error_detail = $5
 WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
+RETURNING backend_pid
 -- [2]
-INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, pg_backend_pid(), $13, $14, $15)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 -- [3]
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6)
 
 -- flush · 1 RTT
 -- [1] → 1 affected
-UPDATE _pgdorm.migration_record
+UPDATE _pgdm.migration_record
 SET lease_expires_at = $1
 WHERE target_schema = $2 AND version = $3
 
@@ -781,21 +792,21 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 -- [2]
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 
 -- flush · 1 RTT
--- [1] → 1 affected
-UPDATE _pgdorm.migration_record
+-- [1] → 1 row
+UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
   finished_at = $2,
@@ -803,12 +814,13 @@ SET
   lease_expires_at = $4,
   error_detail = $5
 WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
+RETURNING backend_pid
 -- [2] → 1 row
-INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, pg_backend_pid(), $13, $14, $15)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 -- [3] → 1 affected
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6)
 
 -- flush · 1 RTT
@@ -820,10 +832,10 @@ SELECT set_config($1, $2, $3), set_config($4, $5, $6), pg_advisory_xact_lock(has
 ALTER TABLE desk.booking
   ADD COLUMN confirmation_note TEXT
 -- [4] → 1 affected
-INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+INSERT INTO _pgdm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 -- [5] → 1 affected
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 -- [6]
 COMMIT
@@ -891,7 +903,7 @@ WHERE classoid = cast($1 AS regclass) AND objoid = ANY($2)
 
 -- flush · 1 RTT
 -- [1] → 1 row
-UPDATE _pgdorm.migration_record
+UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
   finished_at = $2,
@@ -900,7 +912,7 @@ SET
   duration_ms = $5,
   after_snapshot_hash = $6
 WHERE migration_record_id = $7 AND migration_status_type_id = $8
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 -- [2] → 1 affected
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)

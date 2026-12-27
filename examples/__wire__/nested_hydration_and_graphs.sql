@@ -51,7 +51,10 @@ LEFT JOIN (
 ORDER BY _pgd_inc_base._c1 ASC
 
 -- flush · 1 RTT
--- [1] → 2 rows
-SELECT reference_code
-FROM desk.booking
-ORDER BY reference_code ASC
+-- [1] → 1 row
+SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)
+FROM (
+  SELECT reference_code
+  FROM desk.booking
+  ORDER BY reference_code ASC
+) AS _pgdorm_j

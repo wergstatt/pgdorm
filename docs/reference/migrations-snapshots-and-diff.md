@@ -517,7 +517,7 @@ UniqueSnapshot(*, name: str, columns: tuple[str, ...])
 <!-- dorm:sig pgdorm.migrate:canonicalize_snapshot_with_pg -->
 ```python title="signature"
 async def canonicalize_snapshot_with_pg(
-    pool: object,
+    pool: ReadPool,
     desired: SchemaSnapshot,
     *,
     installed_extensions: frozenset[str] | set[str] | tuple[str, ...] | None = None,
@@ -541,7 +541,7 @@ async def introspect_schema(
     ignore_tables: frozenset[str] = frozenset(),
     type_tables: Sequence[type] = (),
     tracked_roles: frozenset[str] = frozenset(),
-    roles: Sequence[object] = (),
+    roles: Sequence[Role | str] = (),
 ) -> SchemaSnapshot: ...
 ```
 
@@ -555,12 +555,12 @@ Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
 <!-- dorm:sig pgdorm.migrate:snapshot_from_tables -->
 ```python title="signature"
 def snapshot_from_tables(
-    *tables: object,
+    *tables: RegistryItem | Iterable[RegistryItem],
     schema: str = "public",
     schemas: Sequence[str] | None = None,
-    roles: Sequence[object] = (),
-    grants: Sequence[object] = (),
-    extensions: Sequence[object] = (),
+    roles: Sequence[Role | RoleSnapshot | str] = (),
+    grants: Sequence[Grant | GrantSnapshot] = (),
+    extensions: Sequence[Extension | str] = (),
 ) -> SchemaSnapshot: ...
 ```
 

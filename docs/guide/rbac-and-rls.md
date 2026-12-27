@@ -358,7 +358,6 @@ COMMIT;
 -- ── round trip 4 · 4 statements pipelined ──
 BEGIN;
 SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
--- → 3 rows
 INSERT INTO rbac_wing.wing_journal (dorm_wing_id, is_public, entry)
 VALUES ($1, $2, $3);
 COMMIT;

@@ -212,10 +212,20 @@ Declares a write-once external `UUID` column with `DEFAULT uuidv7()` (or `gen_ra
 
 <!-- dorm:sig pgdorm:partition_key -->
 ```python title="signature"
+@overload
 def partition_key(
-    fk: object = None,
+    fk: PartitionStrategy | None = None,
     *,
-    on_delete: OnDelete | None = None,
+    strategy: PartitionStrategy | None = None,
+    comment: str | None = None,
+) -> _FieldReturn: ...
+
+@overload
+def partition_key(
+    fk: object,
+    *,
+    on_delete: OnDelete,
+    strategy: PartitionStrategy | None = None,
     defer: DeferMode = DeferMode.NOT_DEFERRABLE,
     options: FkOptions | None = None,
     comment: str | None = None,
@@ -277,6 +287,7 @@ Generates a monotonic RFC 9562 UUIDv7 via stdlib `uuid.uuid7()` without a databa
 <!-- dorm:sig pgdorm:generated -->
 ```python title="signature"
 def generated(
+    expr: Callable[[_FieldReturn], ExprBase] | None = None,
     *,
     mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
@@ -581,11 +592,11 @@ class Registry:
     def extensions(self) -> tuple[Extension, ...]: ...
     def register(
         self,
-        *items: object,
+        *items: RegistryItem,
         roles: Sequence[Role] = (),
         extensions: Sequence[Extension | str] = (),
     ) -> Registry: ...
-    def replace(self, *items: object) -> Registry: ...
+    def replace(self, *items: RegistryItem) -> Registry: ...
     def freeze(self) -> FrozenRegistry: ...
     def schemas(self, *, default_schema: str | None = None) -> tuple[str, ...]: ...
     def describe(self, *, exclude_secret: bool = False) -> SchemaDescription: ...
@@ -607,7 +618,7 @@ class FrozenRegistry:
     extensions: tuple[Extension, ...]
     ir_specs: tuple[TableIrSpec, ...]
     def get(self, table_name: str, *, schema: str | None = None) -> AnyTable: ...
-    def replace(self, *items: object) -> Registry: ...
+    def replace(self, *items: RegistryItem) -> Registry: ...
     def schemas(self, *, default_schema: str | None = None) -> tuple[str, ...]: ...
     def describe(self, *, exclude_secret: bool = False) -> SchemaDescription: ...
     def to_svg_erd(self, *, focus: Sequence[AnyTable] | None = None) -> str: ...
@@ -718,7 +729,7 @@ class Patch[T: Table = Table]:
     def dirty_mask(self) -> int: ...
     def dirty_fields(self) -> tuple[str, ...]: ...
     def get[V](self, col: ColBase[V]) -> V | UnsetType: ...
-    def set[V](self, col: ColBase[V], value: V | UnsetType) -> Patch[T]: ...
+    def set[V](self, col: ColBase[V], value: V | UnsetType | MISSING) -> Patch[T]: ...
     def to_dict(self) -> dict[str, object]: ...
 ```
 
@@ -763,6 +774,7 @@ class TypeDecorator[PyT, DbT]:
     impl: str = "text"
     def process_bind_param(self, value: PyT) -> DbT: ...
     def process_result_value(self, value: DbT) -> PyT: ...
+    def validate_value(self, value: PyT) -> PyT: ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -1222,7 +1234,8 @@ PostgreSQL `regconfig` text-search configuration type marker (`Annotated[str, ..
 <!-- dorm:sig pgdorm:to_svg_erd -->
 ```python title="signature"
 def to_svg_erd(
-    *items: object, focus: Sequence[AnyTable] | None = None
+    *items: AnyTable | HasTables | Iterable[AnyTable],
+    focus: Sequence[AnyTable] | None = None,
 ) -> str: ...
 ```
 
@@ -1277,7 +1290,7 @@ Typed marker for a PostgreSQL server-side column default expression.
 
 <!-- dorm:sig pgdorm:setting -->
 ```python title="signature"
-def setting[T](name: str, value_type: type[T]) -> Setting[T]: ...
+def setting[T: SettingValue](name: str, value_type: type[T]) -> Setting[T]: ...
 ```
 
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)

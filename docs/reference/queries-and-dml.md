@@ -27,7 +27,26 @@ Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
 
 <!-- dorm:sig pgdorm:select_expr -->
 ```python title="signature"
-def select_expr(*exprs: object) -> Select[Any]: ...
+@overload
+def select_expr[C1](e1: ValueExpr[C1], /) -> Select[tuple[C1]]: ...
+
+@overload
+def select_expr[C1, C2](e1: ValueExpr[C1], e2: ValueExpr[C2], /) -> Select[tuple[C1, C2]]: ...
+
+@overload
+def select_expr[C1, C2, C3](
+    e1: ValueExpr[C1], e2: ValueExpr[C2], e3: ValueExpr[C3], /
+) -> Select[tuple[C1, C2, C3]]: ...
+
+@overload
+def select_expr[C1, C2, C3, C4](
+    e1: ValueExpr[C1], e2: ValueExpr[C2], e3: ValueExpr[C3], e4: ValueExpr[C4], /
+) -> Select[tuple[C1, C2, C3, C4]]: ...
+
+@overload
+def select_expr(
+    *exprs: ExprBase | ParamRef[object] | UntypedParamRef,
+) -> Select[tuple[object, ...]]: ...
 ```
 
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -102,7 +121,11 @@ Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `
 
 <!-- dorm:sig pgdorm:insert -->
 ```python title="signature"
+@overload
 def insert[T: Table](table: type[T] | T | Create[T]) -> Insert[T]: ...
+
+@overload
+def insert[T: Table](table: Sequence[T | Create[T]]) -> InsertMany[T]: ...
 ```
 
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +33 more
@@ -156,7 +179,7 @@ def insert_many[T](
     rows: Sequence[object],
     *,
     by_name: bool = False,
-    exclude: Sequence[object] | None = None,
+    exclude: Sequence[ColBase | str] | None = None,
     **overrides: object,
 ) -> InsertMany[T]: ...
 ```
@@ -246,7 +269,7 @@ Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM` (tables, `Table.
 <!-- dorm:sig pgdorm.typing:Assign -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Assign[OwnerT]:
+class Assign[OwnerT = Never]:
     col: object
     value: object
 ```
@@ -476,7 +499,7 @@ Defines a `WITH RECURSIVE` CTE with optional SQL-standard `SEARCH DEPTH/BREADTH 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SearchClause:
     order: SearchOrder
-    by: object
+    by: ClauseCol | Sequence[ClauseCol]
     set_col: str
 ```
 
@@ -491,7 +514,7 @@ Typed `SEARCH DEPTH/BREADTH FIRST BY <cols> SET <set_col>` clause passed to `pgd
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CycleClause:
-    columns: object
+    columns: ClauseCol | Sequence[ClauseCol]
     set_col: str = "is_cycle"
     using_col: str = "path"
     mark_value: bool | str | int = True
@@ -811,11 +834,7 @@ Executable set-operation query (`UNION`, `UNION ALL`, `INTERSECT`, `EXCEPT`).
 
 <!-- dorm:sig pgdorm:subquery -->
 ```python title="signature"
-@overload
 def subquery[T](query: ReadQuery[tuple[T]], *, pg_type: str | None = None) -> Expr[T | None]: ...
-
-@overload
-def subquery[T](query: ReadQuery[T], *, pg_type: str | None = None) -> Expr[T | None]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
@@ -936,7 +955,15 @@ Deterministic compilation output containing canonical SQL, 64-bit `shape_hash`, 
 
 <!-- dorm:sig pgdorm:prepare -->
 ```python title="signature"
-def prepare[T](query_or_fn: Executable[T] | Callable[..., Executable[T]]) -> PreparedQuery[T]: ...
+@overload
+def prepare[T](
+    query_or_fn: ReadQuery[T] | Callable[..., ReadQuery[T]],
+) -> ReadPreparedQuery[T]: ...
+
+@overload
+def prepare[T](
+    query_or_fn: Executable[T] | Callable[..., Executable[T]],
+) -> PreparedQuery[T]: ...
 ```
 
 Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Prepared Queries](../guide/prepared-queries.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -948,14 +975,14 @@ Pre-compiles a parameterized statement (using `param(...)` placeholders) once in
 
 <!-- dorm:sig pgdorm.typing:PreparedQuery -->
 ```python title="signature"
-class PreparedQuery[T]:
+class PreparedQuery(Generic[_T_co]):
     @property
     def param_names(self) -> tuple[str, ...]: ...
     @property
     def sql(self) -> str: ...
     @property
-    def statement(self) -> Executable[T]: ...
-    def bind(self, *args: object, **kwargs: object) -> BoundQuery[T]: ...
+    def statement(self) -> Executable[_T_co]: ...
+    def bind(self, *args: object, **kwargs: object) -> BoundQuery[_T_co]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -965,8 +992,8 @@ Pre-compiled statement ready to bind named `param(...)` arguments without re-run
 
 <!-- dorm:sig pgdorm.typing:ReadPreparedQuery -->
 ```python title="signature"
-class ReadPreparedQuery[T](PreparedQuery[T]):
-    def bind(self, *args: object, **kwargs: object) -> ReadBoundQuery[T]: ...
+class ReadPreparedQuery(PreparedQuery[_T_co], Generic[_T_co]):
+    def bind(self, *args: object, **kwargs: object) -> ReadBoundQuery[_T_co]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -977,8 +1004,8 @@ Read-only specialization of `PreparedQuery[RetT]` whose `.bind(...)` returns a `
 <!-- dorm:sig pgdorm.typing:BoundQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class BoundQuery[T](Executable[T]):
-    prepared: PreparedQuery[T]
+class BoundQuery(Executable[_T_co], Generic[_T_co]):
+    prepared: PreparedQuery[_T_co]
     bound_values: Mapping[str, object]
 ```
 <!-- /dorm:sig -->
@@ -989,7 +1016,7 @@ Executable statement pairing a `PreparedQuery[RetT]` with concrete parameter bin
 
 <!-- dorm:sig pgdorm.typing:ReadBoundQuery -->
 ```python title="signature"
-class ReadBoundQuery[T](BoundQuery[T], ReadQuery[T]): ...
+class ReadBoundQuery(BoundQuery[_T_co], ReadQuery[_T_co], Generic[_T_co]): ...
 ```
 <!-- /dorm:sig -->
 
@@ -1000,10 +1027,12 @@ Read-only specialization of `BoundQuery[RetT]` accepted by `ReadPool` and `ReadT
 <!-- dorm:sig pgdorm.typing:Executable -->
 ```python title="signature"
 class Executable(Generic[_T_co]):
-    def pipe[R](self, fn: Callable[..., R], *args: object, **kwargs: object) -> R: ...
-    def apply_if[S, V](self: S, value: V | None, fn: Callable[[S, V], S]) -> S: ...
-    def when[S](self: S, cond: bool, fn: Callable[[S], S]) -> S: ...
-    def fold[S, U](self: S, items: Iterable[U], fn: Callable[[S, U], S]) -> S: ...
+    def pipe[R, **P](
+        self, fn: Callable[Concatenate[Self, P], R], *args: P.args, **kwargs: P.kwargs
+    ) -> R: ...
+    def apply_if[V, R](self, value: V | None, fn: Callable[[Self, V], R]) -> Self | R: ...
+    def when[R](self, cond: bool, fn: Callable[[Self], R]) -> Self | R: ...
+    def fold[U](self, items: Iterable[U], fn: Callable[[Self, U], Self]) -> Self: ...
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -1037,7 +1066,7 @@ Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and c
 
 <!-- dorm:sig pgdorm:currval -->
 ```python title="signature"
-def currval(col: ColBase) -> Expr[int]: ...
+def currval(col: ColBase) -> int: ...
 ```
 
 Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Prepared Queries](../guide/prepared-queries.md) · [Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
@@ -1049,7 +1078,7 @@ References PostgreSQL `currval(pg_get_serial_sequence(...))` for an identity/ser
 
 <!-- dorm:sig pgdorm.typing:CurrvalRef -->
 ```python title="signature"
-type CurrvalRef = Expr[int]
+type CurrvalRef = int
 ```
 <!-- /dorm:sig -->
 
@@ -1082,7 +1111,7 @@ class FuncSelect(Select[_T_co], Generic[_T_co]):
     @overload
     def col[C](self, name: str, py_type: type[C]) -> NamedExpr[C]: ...
     @overload
-    def col(self, name: str, py_type: object = ...) -> NamedExpr[object]: ...
+    def col(self, name: str, py_type: None = None) -> NamedExpr[object]: ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)

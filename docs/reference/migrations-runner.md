@@ -11,11 +11,11 @@ Core execution lifecycle (`sync_schema`, `upgrade_schema`, `baseline_schema`), `
 <!-- dorm:sig pgdorm.migrate:apply_ddl -->
 ```python title="signature"
 async def apply_ddl(
-    pool: Pool,
+    pool: Pool | Transaction,
     *ops: PlanOp,
     schema: str | None = None,
     online: bool = False,
-) -> object: ...
+) -> MigrationPlan: ...
 ```
 
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +1 more
@@ -29,9 +29,9 @@ Compile and execute typed `MigrationOp`s directly without writing to the ledger.
 ```python title="signature"
 async def backfill_batches(
     pool: Pool,
-    table: type,
+    table: type[Table],
     *,
-    where: object,
+    where: BoolPredicate | None,
     values: Mapping[object, object],
     batch_size: int = 5_000,
     lock_timeout: str = "500ms",
@@ -72,7 +72,7 @@ Shared execution policy (`schemas`, `online`, `lock_policy`, `ignore_tables`, `v
 ```python title="signature"
 async def baseline_schema(
     pool: Pool,
-    tables: object = (),
+    tables: MigrationTablesArg = (),
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
@@ -149,7 +149,7 @@ Returns imported `LegacyMigrationRecord` provenance rows from `_pgdm.legacy_migr
 ```python title="signature"
 async def adopt_schema(
     pool: Pool,
-    tables: object,
+    tables: MigrationTablesArg,
     *,
     source: str,
     schema: str | None = None,
@@ -169,7 +169,7 @@ Baseline an existing schema whose history lives in an external version table (`a
 async def check_drift(
     pool: ReadPool,
     *,
-    tables: object = (),
+    tables: MigrationTablesArg = (),
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
     ignore_tables: frozenset[str] = frozenset(),
@@ -268,7 +268,7 @@ Return `_pgdm.migration_step_record` rows as hydrated `MigrationStepRecord`s.
 ```python title="signature"
 async def plan_migration(
     pool: Pool,
-    tables: object = (),
+    tables: MigrationTablesArg = (),
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
@@ -332,7 +332,7 @@ Lock timeout, retry, and lease settings for online migration execution (`sync_sc
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationTarget:
-    tables: object
+    tables: RegistryItem | Iterable[RegistryItem] = ()
     schema: str | None = None
     schemas: tuple[str, ...] = ()
     ignore_tables: frozenset[str] = field(default_factory=frozenset)
@@ -349,7 +349,7 @@ Structured schema-boundary and table/registry target (`tables`, `schema`, `schem
 ```python title="signature"
 async def sync_schema(
     pool: Pool,
-    tables: object,
+    tables: MigrationTablesArg,
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
@@ -373,7 +373,7 @@ async def plan_upgrade(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: object = (),
+    tables: MigrationTablesArg = (),
     to: str | None = None,
     policy: MigrationPolicy | None = None,
 ) -> UpgradeDryRunPlan: ...
@@ -409,7 +409,7 @@ async def upgrade_schema(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: object = None,
+    tables: MigrationTablesArg = None,
     to: str | None = None,
     target_version: str | None = None,
     policy: MigrationPolicy | None = None,
@@ -483,6 +483,7 @@ class MigrationRecord(Table, schema=PGDORM_SCHEMA):
     after_snapshot_hash: Col[str | None] = col(default=None)
     locked_by: Col[str | None] = col(default=None)
     lease_expires_at: Col[datetime | None] = col(default=None)
+    backend_pid: Col[int | None] = col(default=None)
     started_at: Col[datetime] = created_at()
     finished_at: Col[datetime | None] = col(default=None)
     duration_ms: Col[int | None] = col(default=None)

@@ -222,7 +222,7 @@ pooled = await pgd.Pool.connect(
 
 ### `OAUTHBEARER` SASL Authentication (`libpq 18+` & `PoolConfig.password`)
 
-Modern PostgreSQL 18+ supports native `OAUTHBEARER` SASL authentication (RFC 7628) directly via `libpq` DSN keywords (`oauth_issuer`, `oauth_client_id`, `oauth_scope`) alongside rotating short-lived tokens supplied by an async `PoolConfig(password=...)` callback with `max_lifetime`:
+Modern PostgreSQL supports native `OAUTHBEARER` SASL authentication (RFC 7628) directly via `libpq` DSN keywords (`oauth_issuer`, `oauth_client_id`, `oauth_scope`) alongside rotating short-lived tokens supplied by an async `PoolConfig(password=...)` callback with `max_lifetime`:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_oauth_bearer -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · cloud_oauth_bearer"

@@ -139,7 +139,7 @@ async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
             .order_by(Booking.reference_code.asc())
         )
     print(f"pool.json ({tr_json.rtts} RTT): {payload.decode()}")
-    # => pool.json (1 RTT): [{"reference_code":"FN-NH-001"},{"reference_code":"FN-NH-002"}]
+    # => pool.json (1 RTT): [{"reference_code":"FN-NH-001"}, {"reference_code":"FN-NH-002"}]
 
 
 async def setup(pool: pgd.Pool) -> None:

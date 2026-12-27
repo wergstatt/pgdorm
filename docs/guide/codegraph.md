@@ -156,11 +156,11 @@ The snippets below are pulled verbatim from [`examples/codegraph_on_postgres.py`
 <!-- dorm:code codegraph_on_postgres#bootstrap_codegraph -->
 ```python title="examples/codegraph_on_postgres.py · bootstrap_codegraph" hl_lines="6"
 async def bootstrap_codegraph(pool: pgd.Pool) -> None:
-    # Create the disposable `cg` schema cleanly alongside application migrations (no ledger edits).
+    # Create the disposable `_pgdc` schema cleanly alongside application migrations.
     await init_codegraph(pool, reset=True)
     table_names = sorted(t.__pg_table__ for t in CODEGRAPH_REGISTRY.tables)
     print(f"schema={CODEGRAPH_SCHEMA} tables={len(table_names)}")
-    # => schema=cg tables=10
+    # => schema=_pgdc tables=10
 ```
 <!-- /dorm:code -->
 
@@ -171,7 +171,7 @@ Extract the sample repository's Python services, `pgd.Table` models, and Markdow
 <!-- dorm:code codegraph_on_postgres#index_main_workspace -->
 ```python title="examples/codegraph_on_postgres.py · index_main_workspace" hl_lines="23 28"
 async def index_main_workspace(pool: pgd.Pool, repo_root: Path) -> None:
-    # Extract Rust, PyO3 stub, Python `pgd.Table`, and Markdown docs into `workspace="main"`.
+    # Extract Python modules, `pgd.Table` models, and Markdown docs into `workspace="main"`.
     extraction = extract_repository(repo_root)
     stats = await sync_extraction(
         pool,
@@ -192,12 +192,12 @@ async def index_main_workspace(pool: pgd.Pool, repo_root: Path) -> None:
         f"main: upserted={stats.files_upserted} unchanged={stats.files_unchanged} "
         f"symbols={stats.symbols_written} edges={stats.edges_written}"
     )
-    # => main: upserted=5 unchanged=0 symbols=12 edges=18
+    # => main: upserted=5 unchanged=0 symbols=11 edges=18
     print(
-        f"cross-layer: ffi={counts['FFI_BINDS']} "
-        f"reads_table={counts['READS_TABLE']} documents={counts['DOCUMENTS']}"
+        f"cross-layer: calls={counts['CALLS']} "
+        f"reads_table={counts['READS_TABLE']} reads_column={counts['READS_COLUMN']}"
     )
-    # => cross-layer: ffi=1 reads_table=1 documents=0
+    # => cross-layer: calls=4 reads_table=1 reads_column=1
 ```
 <!-- /dorm:code -->
 
@@ -232,7 +232,7 @@ async def apply_cow_overlay(pool: pgd.Pool, repo_root: Path) -> None:
 <!-- dorm:code codegraph_on_postgres#inspect_workspace_isolation -->
 ```python title="examples/codegraph_on_postgres.py · inspect_workspace_isolation" hl_lines="21"
 async def inspect_workspace_isolation(pool: pgd.Pool) -> None:
-    # Query `cg.graph_file` in 1 RTT: `main` stays intact, `feature-branch` stores only deltas.
+    # Query `_pgdc.graph_file` in 1 RTT: `main` stays intact, `feature-branch` stores only deltas.
     async with pool.trace() as tr:
         rows = await pool.all(
             pgd.select(GraphFile)
@@ -258,7 +258,7 @@ async def inspect_workspace_isolation(pool: pgd.Pool) -> None:
 <!-- dorm:code codegraph_on_postgres#query_table_callers -->
 ```python title="examples/codegraph_on_postgres.py · query_table_callers" hl_lines="30 31"
 async def query_table_callers(pool: pgd.Pool) -> None:
-    # Find every symbol that queries `Guest` or binds to Rust via typed `pgdorm` joins in 1 RTT.
+    # Find every symbol that queries `Guest` via typed `pgdorm` joins in 1 RTT.
     rows = await pool.all(
         pgd.select(SymbolEdge)
         .columns(
@@ -279,15 +279,15 @@ async def query_table_callers(pool: pgd.Pool) -> None:
             (CodeRepo.repo_key == REPO_KEY)
             & (CodeWorkspace.name == "main")
             & SymbolEdge.edge_kind_type_id.in_any(
-                (EdgeKindType.FFI_BINDS, EdgeKindType.READS_TABLE)
+                (EdgeKindType.READS_TABLE, EdgeKindType.READS_COLUMN)
             )
         )
         .order_by(SymbolEdge.edge_kind_type_id.asc(), SymbolNode.qualified_name.asc())
     )
     for kind_id, source_name, target_key in rows:
         print(f"{EdgeKindType(int(kind_id)).name}: {source_name} -> {target_key}")
-        # => FFI_BINDS: compute_score -> py:python.myapp._core.compute_score
-        # => READS_TABLE: python.myapp.service.rank_guests -> py:myapp.models.Guest
+    # => READS_TABLE: myapp.service.rank_guests -> py:myapp.models.Guest
+    # => READS_COLUMN: myapp.service.rank_guests -> py:myapp.models.Guest.peanut_points
 ```
 <!-- /dorm:code -->
 

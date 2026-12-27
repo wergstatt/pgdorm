@@ -160,7 +160,7 @@ async def verify_app_invariants(pool: pgd.Pool, dorm_id: int) -> None:
 Beyond live traces and `EXPLAIN` proofs, `pgdorm.testing` ships first-class helpers for offline SQL assertions, deterministic snapshot normalization, single-source PostgreSQL containers, session-scoped `TemplateDatabase` cloning, per-test `isolated_db(...)`, and 1-RTT `reset_tables(...)`:
 
 <!-- dorm:code testing_your_app#verify_testing_toolkit -->
-```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="20 40 58 99 112"
+```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="20 40 57 98 111"
 async def verify_testing_toolkit(pool: pgd.Pool) -> None:
     # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
     assert pgd.__version__
@@ -208,9 +208,8 @@ async def verify_testing_toolkit(pool: pgd.Pool) -> None:
     assert test_db.schema == SCHEMA
     async with TemplateDatabase(dsn, tables=ACT1_TABLES) as tpl, tpl.clone() as db:
         await seed_lisbon_dorm(db)
-        async with db.trace() as tr:
+        async with assert_wire(db, rtts=1) as tr:
             cleared = await reset_tables(db, *ACT1_TABLES)
-        assert tr.rtts == 1
         assert "guest" in cleared
         assert "species_type" not in cleared
         assert await db.all(pgd.select(Guest)) == []
@@ -316,7 +315,7 @@ ORDER BY last_name ASC, guest_id ASC
 <summary>🔬 Compiled SQL coverage probes: 4/6 branches (66.7%) across 6 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/testing_your_app.py:81 (verify_app_invariants) ══
+-- ══ query 1 · examples/testing_your_app.py:82 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -335,7 +334,7 @@ SELECT ARRAY[
 ]
 FROM ops.room;
 
--- ══ query 2 · examples/testing_your_app.py:81 (verify_app_invariants) ══
+-- ══ query 2 · examples/testing_your_app.py:82 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -354,7 +353,7 @@ SELECT ARRAY[
 ]
 FROM core.dormitory;
 
--- ══ query 3 · examples/testing_your_app.py:81 (verify_app_invariants) [desk.lookup_herd] ══
+-- ══ query 3 · examples/testing_your_app.py:82 (verify_app_invariants) [desk.lookup_herd] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:

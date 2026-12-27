@@ -20,13 +20,13 @@ Because hops 1–5 are strictly serial, **no ORM can pipeline them away**. `pgdo
 <!-- dorm:bench workflow_escalation -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **8.2M** (1.3M + 7.0M) | 11 | 0.18 ms | 3.47 ms |
-| **pgdorm** | **8.9M** (5.0M + 3.9M) | 6 | 0.14 ms | 3.50 ms |
-| Iceaxe | **9.6M** (4.2M + 5.4M) | 9 | 0.18 ms | 4.42 ms |
-| SQLAlchemy 2 | **12.2M** (6.5M + 5.7M) | 8 | 0.15 ms | 5.38 ms |
-| Oxyde | **12.2M** (5.0M + 7.3M) | 10 | 0.18 ms | 6.02 ms |
-| SQLModel | **12.5M** (6.8M + 5.7M) | 8 | 0.15 ms | 5.56 ms |
-| Django ORM | **13.0M** (6.1M + 6.9M) | 9 | 0.14 ms | 5.35 ms |
+| SeaORM (Rust) | **8.3M** (1.3M + 7.1M) | 11 | 0.14 ms | 3.30 ms |
+| Iceaxe | **10.5M** (4.1M + 6.3M) | 9 | 0.17 ms | 4.65 ms |
+| Oxyde | **11.6M** (4.9M + 6.7M) | 10 | 0.17 ms | 5.43 ms |
+| SQLModel | **12.7M** (6.8M + 5.9M) | 8 | 0.14 ms | 5.60 ms |
+| Django ORM | **13.2M** (6.1M + 7.1M) | 9 | 0.14 ms | 5.84 ms |
+| **pgdorm** | **15.6M** (10.3M + 5.3M) | 6 | 0.18 ms | 4.91 ms |
+| SQLAlchemy 2 | **17.9M** (6.6M + 11.3M) | 8 | 0.14 ms | 5.69 ms |
 <!-- /dorm:bench -->
 
 > [!NOTE]
@@ -42,7 +42,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.131.1` (pgdorm-wire (Rust)) · **6 RTTs** · **5.0M** instr · 3.50 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.132.0` (psycopg[binary] (libpq)) · **6 RTTs** · **10.3M** instr · 4.91 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -87,7 +87,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="SeaORM (Rust)" markdown="1">
 <summary>SeaORM (Rust)</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **11 RTTs** · **1.3M** instr · 3.47 ms · [`scenarios/workflow.rs`](../../bench/rust_seaorm/src/scenarios/workflow.rs)
+**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **11 RTTs** · **1.3M** instr · 3.30 ms · [`scenarios/workflow.rs`](../../bench/rust_seaorm/src/scenarios/workflow.rs)
 
 ```rust title="bench/rust_seaorm/src/scenarios/workflow.rs"
 pub async fn workflow_escalation(
@@ -147,7 +147,7 @@ pub async fn workflow_escalation(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **10 RTTs** · **5.0M** instr · 6.02 ms · [`workflow_oxyde.py`](../../bench/adapters/workflow_oxyde.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **10 RTTs** · **4.9M** instr · 5.43 ms · [`workflow_oxyde.py`](../../bench/adapters/workflow_oxyde.py)
 
 ```python title="bench/adapters/workflow_oxyde.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -176,7 +176,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **9 RTTs** · **4.2M** instr · 4.42 ms · [`workflow_iceaxe.py`](../../bench/adapters/workflow_iceaxe.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **9 RTTs** · **4.1M** instr · 4.65 ms · [`workflow_iceaxe.py`](../../bench/adapters/workflow_iceaxe.py)
 
 ```python title="bench/adapters/workflow_iceaxe.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -213,7 +213,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **8 RTTs** · **6.5M** instr · 5.38 ms · [`workflow_sa.py`](../../bench/adapters/workflow_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **8 RTTs** · **6.6M** instr · 5.69 ms · [`workflow_sa.py`](../../bench/adapters/workflow_sa.py)
 
 ```python title="bench/adapters/workflow_sa.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -250,7 +250,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **8 RTTs** · **6.8M** instr · 5.56 ms · [`workflow_sqlmodel.py`](../../bench/adapters/workflow_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **8 RTTs** · **6.8M** instr · 5.60 ms · [`workflow_sqlmodel.py`](../../bench/adapters/workflow_sqlmodel.py)
 
 ```python title="bench/adapters/workflow_sqlmodel.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -288,7 +288,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **9 RTTs** · **6.1M** instr · 5.35 ms · [`workflow_django.py`](../../bench/adapters/workflow_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **9 RTTs** · **6.1M** instr · 5.84 ms · [`workflow_django.py`](../../bench/adapters/workflow_django.py)
 
 ```python title="bench/adapters/workflow_django.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:

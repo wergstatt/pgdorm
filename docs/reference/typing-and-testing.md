@@ -29,12 +29,7 @@ Typed expression bound to an explicit SQL `AS <alias>` output column name via `.
 <!-- dorm:sig pgdorm.typing:BoundCol -->
 ```python title="signature"
 class BoundCol[OwnerT, T](Col[T]):
-    @overload
-    def to[V](
-        self: BoundCol[OwnerT, V | None], value: V | Expr[V] | Expr[V | None] | UnsetType | None
-    ) -> Assign[OwnerT]: ...
-    @overload
-    def to(self, value: T | Expr[T] | UnsetType) -> Assign[OwnerT]: ...
+    def to(self, value: T | ValueExpr[T] | UntypedParamRef | UnsetType) -> Assign[OwnerT]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -51,12 +46,7 @@ class ColBase[T = _AnyCol](Expr[T]):
     def pg_type_info(self) -> PgType: ...
     def for_alias(self, alias_name: str) -> ColBase[T]: ...
     def alias(self, name: str) -> AliasedExpr[T]: ...
-    @overload
-    def to[V](
-        self: ColBase[V | None], value: V | Expr[V] | Expr[V | None] | UnsetType | None
-    ) -> Assign[_AnyCol]: ...
-    @overload
-    def to(self, value: T | Expr[T] | UnsetType) -> Assign[_AnyCol]: ...
+    def to(self, value: T | ValueExpr[T] | UntypedParamRef | UnsetType) -> Assign[_AnyCol]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -172,7 +162,7 @@ Union of all write DML statement builders.
 
 <!-- dorm:sig pgdorm.typing:ExprArg -->
 ```python title="signature"
-type ExprArg[T] = T | Expr[T]
+type ExprArg[T] = T | ValueExpr[T]
 ```
 <!-- /dorm:sig -->
 
@@ -185,6 +175,7 @@ Accepted operand type for `pgd.func(...)`, `pgd.case(...)`, and expression opera
 class ExprBase:
     @property
     def node(self) -> _a.ExprNode: ...
+    def to_expr_node(self) -> _a.ExprNode: ...
     def to_ddl_sql(self) -> str: ...
     def to_policy_sql(self) -> str: ...
     def policy_subqueries(self) -> tuple[_a.PolicySubqueryCheck, ...]: ...
@@ -236,9 +227,7 @@ JSON scalar leaf type used in `JsonValue` and `JsonObject`.
 
 <!-- dorm:sig pgdorm.typing:NamedExpr -->
 ```python title="signature"
-class NamedExpr[T](Expr[T]):
-    @property
-    def name(self) -> str: ...
+class NamedExpr[T](Expr[T], NamedExprBase): ...
 ```
 <!-- /dorm:sig -->
 
@@ -321,7 +310,7 @@ Row shape returned by `Select[T]` and `RETURNING` projections.
 <!-- dorm:sig pgdorm.typing:ReadPipeline -->
 ```python title="signature"
 class ReadPipeline:
-    def add[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> PipeHandle[T]: ...
+    def add[T](self, stmt: ReadQuery[T]) -> PipeHandle[T]: ...
     @overload
     def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> PipeHandle[T]: ...
     @overload
@@ -334,12 +323,7 @@ class ReadPipeline:
     def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> PipeHandle[bool]: ...
     @overload
     def exists[V](self, target: Col[V], pk_value: V) -> PipeHandle[bool]: ...
-    @overload
-    def scalar[V](self, stmt: Expr[V]) -> PipeHandle[V]: ...
-    @overload
-    def scalar[T](self, stmt: ReadQuery[tuple[T]]) -> PipeHandle[T]: ...
-    @overload
-    def scalar(self, stmt: object) -> PipeHandle[object]: ...
+    def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> PipeHandle[V]: ...
     def wave(self, fn: Callable[[Self], None]) -> Callable[[Self], None]: ...
     async def flush(self) -> None: ...
 ```
@@ -468,7 +452,7 @@ Compiled table-level RLS policy descriptor attached to `Table.__pg_resolved_poli
 
 <!-- dorm:sig pgdorm.typing:ValueExpr -->
 ```python title="signature"
-type ValueExpr[T] = Expr[T]
+class ValueExpr[T]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -743,11 +727,11 @@ def make_db_fixtures(
     *,
     setup: _SetupCallback | None = None,
     image: str = PG18_IMAGE,
-    command: str | None = None,
     dsn: str | None = None,
     pool_mode: PoolMode = PoolMode.DIRECT,
     max_size: int = 4,
     keep_on_failure: bool = False,
+    isolation: IsolationMode = "template",
 ) -> dict[str, object]: ...
 ```
 
@@ -1335,7 +1319,7 @@ Re-export of `pgdorm.compile` for pure-unit compilation tests.
 
 <!-- dorm:sig pgdorm.testing:make_syrupy_extension -->
 ```python title="signature"
-def make_syrupy_extension() -> type[object]: ...
+def make_syrupy_extension() -> type[_SyrupyExtensionProto]: ...
 ```
 
 Used in: [Testing Your App](../story/20_testing_your_app.md)
@@ -1367,7 +1351,7 @@ def postgres_container(
     *,
     image: str = PG18_IMAGE,
     username: str = "postgres",
-    password: str = "pgdorm_test_password",
+    password: str = NATIVE_PG_TEST_PASSWORD,
     dbname: str = "pgdorm",
     command: str | None = None,
 ) -> _LazyPostgresContainer: ...

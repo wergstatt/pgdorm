@@ -204,7 +204,7 @@ _cov_p1 AS (
 SELECT _cov_p1.b
 FROM _cov_p1;
 
--- ══ query 7 · python/pgdorm/migrate/_catalog/_from_pg.py:65 (_fetch_pass1) ══
+-- ══ query 7 · python/pgdorm/migrate/_catalog/_from_pg.py:241 (_fetch_pass1) ══
 -- coverage: 0/0 branches (100.0%) · 3 execs
 --
 -- application SQL:
@@ -216,7 +216,7 @@ FROM _cov_p1;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 8 · python/pgdorm/migrate/_catalog/_from_pg.py:65 (_fetch_pass1) ══
+-- ══ query 8 · python/pgdorm/migrate/_catalog/_from_pg.py:241 (_fetch_pass1) ══
 -- coverage: 8/8 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -259,7 +259,7 @@ _cov_p1 AS (
 SELECT _cov_p0.b || _cov_p1.b
 FROM _cov_p0, _cov_p1;
 
--- ══ query 9 · python/pgdorm/migrate/_catalog/_from_pg.py:65 (_fetch_pass1) ══
+-- ══ query 9 · python/pgdorm/migrate/_catalog/_from_pg.py:241 (_fetch_pass1) ══
 -- coverage: 2/2 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -278,7 +278,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_namespace;
 
--- ══ query 10 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 10 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -289,7 +289,7 @@ FROM pg_catalog.pg_namespace;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 11 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 11 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 5/6 branches (83.3%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -316,7 +316,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_description;
 
--- ══ query 12 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 12 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -327,7 +327,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -338,7 +338,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 28/32 branches (87.5%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -523,7 +523,7 @@ _cov_p10 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b || _cov_p5.b || _cov_p6.b || _cov_p7.b || _cov_p8.b || _cov_p9.b || _cov_p10.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6, _cov_p7, _cov_p8, _cov_p9, _cov_p10;
 
--- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 9/10 branches (90.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -579,7 +579,7 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 0/6 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -627,7 +627,7 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -638,7 +638,7 @@ FROM _cov_p0, _cov_p1, _cov_p2;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 8/8 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -700,7 +700,7 @@ _cov_p3 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
--- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 0/2 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -719,7 +719,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_policies;
 
--- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 8/8 branches (100.0%) · 2 execs · timing: read_only
 --
 -- application SQL:
@@ -782,7 +782,7 @@ _cov_p3 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
--- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -793,7 +793,7 @@ FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
 -- coverage: 6/6 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -841,11 +841,68 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 23 · python/pgdorm/migrate/_exec/_ledger.py:210 (check_no_active_running) ══
+-- ══ query 23 · python/pgdorm/migrate/_exec/_ledger.py:211 (check_no_active_running) ══
+-- coverage: 2/6 branches (33.3%) · 1 exec · timing: read_only
+--
+-- application SQL:
+--   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+--   FROM _pgdm.migration_record
+--   WHERE target_schema = $1 AND migration_status_type_id = $2
+--   LIMIT $3
+--
+-- branches (6 total):
+--   [ 1] [MISS 0x] where_clause:kept         — target_schema = $1 AND migration_status_type_id = $2  (always filtered_out)
+--   [ 2] [HIT  1x] where_clause:filtered_out — target_schema = $1 AND migration_status_type_id = $2
+--   [ 3] [MISS 0x] where_predicate:true      — target_schema = $1                                    (always false)
+--   [ 4] [HIT  1x] where_predicate:false     — target_schema = $1
+--   [ 5] [MISS 0x] where_predicate:true      — migration_status_type_id = $1                         (never evaluated)
+--   [ 6] [MISS 0x] where_predicate:false     — migration_status_type_id = $1                         (never evaluated)
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS TRUE) > 0, -- [ 1] MISS
+  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS NOT TRUE) > 0, -- [ 2] HIT
+  count(*) FILTER (WHERE (target_schema = $3) IS TRUE) > 0, -- [ 3] MISS
+  count(*) FILTER (WHERE (target_schema = $3) IS FALSE) > 0, -- [ 4] HIT
+  count(*) FILTER (WHERE CASE WHEN (target_schema = $4) IS NOT FALSE THEN (migration_status_type_id = $5) IS TRUE ELSE false END) > 0, -- [ 5] MISS
+  count(*) FILTER (WHERE CASE WHEN (target_schema = $4) IS NOT FALSE THEN (migration_status_type_id = $5) IS FALSE ELSE false END) > 0 -- [ 6] MISS
+]
+FROM _pgdm.migration_record;
+
+-- ══ query 24 · python/pgdorm/migrate/_exec/_ledger.py:211 (check_no_active_running) ══
+-- coverage: 5/6 branches (83.3%) · 2 execs · timing: read_only
+--
+-- application SQL:
+--   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+--   FROM _pgdm.migration_record
+--   WHERE target_schema = $1 AND migration_status_type_id = $2
+--   ORDER BY migration_record_id DESC
+--   LIMIT $3
+--
+-- branches (6 total):
+--   [ 1] [HIT  1x] where_clause:kept         — target_schema = $1 AND migration_status_type_id = $2
+--   [ 2] [HIT  2x] where_clause:filtered_out — target_schema = $1 AND migration_status_type_id = $2
+--   [ 3] [HIT  1x] where_predicate:true      — target_schema = $1
+--   [ 4] [HIT  2x] where_predicate:false     — target_schema = $1
+--   [ 5] [HIT  1x] where_predicate:true      — migration_status_type_id = $1
+--   [ 6] [MISS 0x] where_predicate:false     — migration_status_type_id = $1                         (always true)
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS NOT TRUE) > 0, -- [ 2] HIT
+  count(*) FILTER (WHERE (target_schema = $3) IS TRUE) > 0, -- [ 3] HIT
+  count(*) FILTER (WHERE (target_schema = $3) IS FALSE) > 0, -- [ 4] HIT
+  count(*) FILTER (WHERE CASE WHEN (target_schema = $4) IS NOT FALSE THEN (migration_status_type_id = $5) IS TRUE ELSE false END) > 0, -- [ 5] HIT
+  count(*) FILTER (WHERE CASE WHEN (target_schema = $4) IS NOT FALSE THEN (migration_status_type_id = $5) IS FALSE ELSE false END) > 0 -- [ 6] MISS
+]
+FROM _pgdm.migration_record;
+
+-- ══ query 25 · python/pgdorm/migrate/_exec/_ledger.py:211 (check_no_active_running) ══
 -- coverage: 5/11 branches (45.5%) · 3 execs · timing: before_main
 --
 -- application SQL:
---   UPDATE _pgdorm.migration_record
+--   UPDATE _pgdm.migration_record
 --   SET
 --     migration_status_type_id = $1,
 --     finished_at = $2,
@@ -853,6 +910,7 @@ FROM _cov_p0, _cov_p1, _cov_p2;
 --     lease_expires_at = $4,
 --     error_detail = $5
 --   WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
+--   RETURNING backend_pid
 --
 -- branches (11 total):
 --   [ 1] [MISS 0x] dml_match:non_zero_rows   — UPDATE migration_record                                                         (always zero_rows)
@@ -879,91 +937,34 @@ SELECT ARRAY[
   count(*) FILTER (WHERE CASE WHEN ((target_schema = $5) IS NOT FALSE) AND ((migration_status_type_id = $7) IS NOT FALSE) THEN (lease_expires_at < $8) IS FALSE ELSE false END) > 0, -- [10] MISS
   count(*) FILTER (WHERE CASE WHEN ((target_schema = $5) IS NOT FALSE) AND ((migration_status_type_id = $7) IS NOT FALSE) THEN (lease_expires_at < $8) IS NULL ELSE false END) > 0 -- [11] MISS
 ]
-FROM _pgdorm.migration_record;
+FROM _pgdm.migration_record;
 
--- ══ query 24 · python/pgdorm/migrate/_exec/_ledger.py:210 (check_no_active_running) ══
--- coverage: 2/6 branches (33.3%) · 1 exec · timing: read_only
---
--- application SQL:
---   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
---   FROM _pgdorm.migration_record
---   WHERE target_schema = $1 AND migration_status_type_id = $2
---   LIMIT $3
---
--- branches (6 total):
---   [ 1] [MISS 0x] where_clause:kept         — target_schema = $1 AND migration_status_type_id = $2  (always filtered_out)
---   [ 2] [HIT  1x] where_clause:filtered_out — target_schema = $1 AND migration_status_type_id = $2
---   [ 3] [MISS 0x] where_predicate:true      — target_schema = $1                                    (always false)
---   [ 4] [HIT  1x] where_predicate:false     — target_schema = $1
---   [ 5] [MISS 0x] where_predicate:true      — migration_status_type_id = $1                         (never evaluated)
---   [ 6] [MISS 0x] where_predicate:false     — migration_status_type_id = $1                         (never evaluated)
---
--- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
-SELECT ARRAY[
-  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS TRUE) > 0, -- [ 1] MISS
-  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS NOT TRUE) > 0, -- [ 2] HIT
-  count(*) FILTER (WHERE (target_schema = $3) IS TRUE) > 0, -- [ 3] MISS
-  count(*) FILTER (WHERE (target_schema = $3) IS FALSE) > 0, -- [ 4] HIT
-  count(*) FILTER (WHERE CASE WHEN (target_schema = $4) IS NOT FALSE THEN (migration_status_type_id = $5) IS TRUE ELSE false END) > 0, -- [ 5] MISS
-  count(*) FILTER (WHERE CASE WHEN (target_schema = $4) IS NOT FALSE THEN (migration_status_type_id = $5) IS FALSE ELSE false END) > 0 -- [ 6] MISS
-]
-FROM _pgdorm.migration_record;
-
--- ══ query 25 · python/pgdorm/migrate/_exec/_ledger.py:210 (check_no_active_running) ══
--- coverage: 5/6 branches (83.3%) · 2 execs · timing: read_only
---
--- application SQL:
---   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
---   FROM _pgdorm.migration_record
---   WHERE target_schema = $1 AND migration_status_type_id = $2
---   ORDER BY migration_record_id DESC
---   LIMIT $3
---
--- branches (6 total):
---   [ 1] [HIT  1x] where_clause:kept         — target_schema = $1 AND migration_status_type_id = $2
---   [ 2] [HIT  2x] where_clause:filtered_out — target_schema = $1 AND migration_status_type_id = $2
---   [ 3] [HIT  1x] where_predicate:true      — target_schema = $1
---   [ 4] [HIT  2x] where_predicate:false     — target_schema = $1
---   [ 5] [HIT  1x] where_predicate:true      — migration_status_type_id = $1
---   [ 6] [MISS 0x] where_predicate:false     — migration_status_type_id = $1                         (always true)
---
--- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
-SELECT ARRAY[
-  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS TRUE) > 0, -- [ 1] HIT
-  count(*) FILTER (WHERE (target_schema = $1 AND migration_status_type_id = $2) IS NOT TRUE) > 0, -- [ 2] HIT
-  count(*) FILTER (WHERE (target_schema = $3) IS TRUE) > 0, -- [ 3] HIT
-  count(*) FILTER (WHERE (target_schema = $3) IS FALSE) > 0, -- [ 4] HIT
-  count(*) FILTER (WHERE CASE WHEN (target_schema = $4) IS NOT FALSE THEN (migration_status_type_id = $5) IS TRUE ELSE false END) > 0, -- [ 5] HIT
-  count(*) FILTER (WHERE CASE WHEN (target_schema = $4) IS NOT FALSE THEN (migration_status_type_id = $5) IS FALSE ELSE false END) > 0 -- [ 6] MISS
-]
-FROM _pgdorm.migration_record;
-
--- ══ query 26 · python/pgdorm/migrate/_exec/_ledger.py:255 (_acquire_fast_1rtt) ══
+-- ══ query 26 · python/pgdorm/migrate/_exec/_ledger.py:258 (_acquire_fast_1rtt) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
---   INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+--   INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 --   VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6)
 --
 -- SKIP: unprobeable (volatile_function:currval, ack: uses currval() chained to preceding pipelined migration INSERT in 1 RTT) — excluded from coverable denominator
 
--- ══ query 27 · python/pgdorm/migrate/_exec/_ledger.py:255 (_acquire_fast_1rtt) ══
+-- ══ query 27 · python/pgdorm/migrate/_exec/_ledger.py:258 (_acquire_fast_1rtt) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
---   INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
---   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
---   RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+--   INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
+--   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, pg_backend_pid(), $13, $14, $15)
+--   RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 --
 -- branches: none (branchless query)
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 28 · python/pgdorm/migrate/_exec/_ledger_queries.py:229 (complete_migration) ══
+-- ══ query 28 · python/pgdorm/migrate/_exec/_ledger_queries.py:252 (complete_migration) ══
 -- coverage: 6/8 branches (75.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
---   UPDATE _pgdorm.migration_record
+--   UPDATE _pgdm.migration_record
 --   SET
 --     migration_status_type_id = $1,
 --     finished_at = $2,
@@ -972,7 +973,7 @@ FROM _pgdorm.migration_record;
 --     duration_ms = $5,
 --     after_snapshot_hash = $6
 --   WHERE migration_record_id = $7 AND migration_status_type_id = $8
---   RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+--   RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 --
 -- branches (8 total):
 --   [ 1] [HIT  2x] dml_match:non_zero_rows   — UPDATE migration_record
@@ -993,20 +994,20 @@ SELECT ARRAY[
   count(*) FILTER (WHERE CASE WHEN (migration_record_id = $4) IS NOT FALSE THEN (migration_status_type_id = $5) IS TRUE ELSE false END) > 0, -- [ 7] HIT
   count(*) FILTER (WHERE CASE WHEN (migration_record_id = $4) IS NOT FALSE THEN (migration_status_type_id = $5) IS FALSE ELSE false END) > 0 -- [ 8] MISS
 ]
-FROM _pgdorm.migration_record;
+FROM _pgdm.migration_record;
 
--- ══ query 29 · python/pgdorm/migrate/_exec/_ledger_queries.py:229 (complete_migration) ══
+-- ══ query 29 · python/pgdorm/migrate/_exec/_ledger_queries.py:252 (complete_migration) ══
 -- coverage: 0/0 branches (100.0%) · 3 execs
 --
 -- application SQL:
---   INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+--   INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 --   VALUES ($1, $2, $3, $4, $5)
 --
 -- branches: none (branchless query)
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 30 · python/pgdorm/migrate/_exec/_tx_batch.py:207 (_exec_pipelined_attempt) ══
+-- ══ query 30 · python/pgdorm/migrate/_exec/_tx_batch.py:221 (_exec_pipelined_attempt) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -1014,23 +1015,23 @@ FROM _pgdorm.migration_record;
 --
 -- SKIP: unprobeable (volatile_function:set_config, ack: migration lock/statement timeouts and advisory locks) — excluded from coverable denominator
 
--- ══ query 31 · python/pgdorm/migrate/_exec/_tx_batch.py:207 (_exec_pipelined_attempt) ══
+-- ══ query 31 · python/pgdorm/migrate/_exec/_tx_batch.py:221 (_exec_pipelined_attempt) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
---   INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+--   INSERT INTO _pgdm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
 --   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 --
 -- branches: none (branchless query)
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 32 · python/pgdorm/migrate/_exec/_upgrade.py:214 (_fetch_history_and_live_fks) ══
+-- ══ query 32 · python/pgdorm/migrate/_exec/_upgrade.py:228 (_fetch_history_and_live_fks) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
---   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
---   FROM _pgdorm.migration_record
+--   SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+--   FROM _pgdm.migration_record
 --   WHERE target_schema = $1
 --   ORDER BY migration_record_id ASC
 --
@@ -1043,4 +1044,4 @@ SELECT ARRAY[
   count(*) FILTER (WHERE (target_schema = $1) IS TRUE) > 0, -- [ 1] HIT
   count(*) FILTER (WHERE (target_schema = $1) IS FALSE) > 0 -- [ 2] HIT
 ]
-FROM _pgdorm.migration_record;
+FROM _pgdm.migration_record;
