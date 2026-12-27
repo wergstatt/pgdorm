@@ -289,16 +289,20 @@ def test_prepare_compiled_and_compile_wrappers() -> None:
     with pytest.raises(QueryBuildError, match=r"JsonMode\.SERVER requires \.into"):
         cq_inc.wrap_server_json(single=False)
 
-    # CompiledQuery coverage hooks: unregistered -> RuntimeError, registered -> delegates
+    # CompiledQuery hooks: unregistered -> RuntimeError, registered -> delegates
     orig_inspect = _compiled_mod._INSPECT_HOOK
     orig_attach = _compiled_mod._ATTACH_HOOK
+    orig_json = _compiled_mod._SERVER_JSON_HOOK
     try:
         _compiled_mod._INSPECT_HOOK = None
         _compiled_mod._ATTACH_HOOK = None
+        _compiled_mod._SERVER_JSON_HOOK = None
         with pytest.raises(RuntimeError, match="inspect hook is not registered"):
             cq_tag.inspect_coverage(None)
         with pytest.raises(RuntimeError, match="probe hook is not registered"):
             cq_tag.attach_coverage_probe(None)
+        with pytest.raises(RuntimeError, match="Server JSON compiler hook is not registered"):
+            cq_tag.wrap_server_json(False)
         _compiled_mod.register_coverage_hooks(
             lambda q, s: ("inspected", q.sql, s),
             lambda q, s: (q, ("attached", s)),
@@ -308,6 +312,7 @@ def test_prepare_compiled_and_compile_wrappers() -> None:
     finally:
         _compiled_mod._INSPECT_HOOK = orig_inspect
         _compiled_mod._ATTACH_HOOK = orig_attach
+        _compiled_mod._SERVER_JSON_HOOK = orig_json
 
 
 def test_row_extract_unset_generated_and_plain_param_binder() -> None:

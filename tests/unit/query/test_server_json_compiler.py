@@ -1,5 +1,6 @@
 """Unit tests for the decorrelated CTE Server JSON compiler (`_compile_json`)."""
 
+import importlib
 import inspect
 from dataclasses import dataclass
 from typing import ClassVar
@@ -10,9 +11,6 @@ from pydantic import BaseModel, Field
 import pgdorm as pgd
 import pgdorm.typing as pgt
 from pgdorm.enums import JsonMode, LateralJoinKind
-from pgdorm.query._clauses import NestedIntoPlan
-from pgdorm.query._compile import _compile_json as _cj
-from pgdorm.query._compile import _compile_json_obj as _cjo
 from tests.test_support.dorm import (
     BankTransfer,
     Booking,
@@ -24,6 +22,11 @@ from tests.test_support.dorm import (
     RoomCategoryType,
 )
 from tests.test_support.model_fixtures import ScheduleBooking, ScheduleSlot
+
+_clauses = importlib.import_module("pgdorm.query._clauses")
+_cj = importlib.import_module("pgdorm.query._compile._compile_json")
+_cjo = importlib.import_module("pgdorm.query._compile._compile_json_obj")
+NestedIntoPlan = _clauses.NestedIntoPlan
 
 pytestmark = pytest.mark.unit
 

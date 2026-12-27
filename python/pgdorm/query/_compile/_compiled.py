@@ -9,6 +9,7 @@ from pgdorm.query._compile._ddl import CompiledDdl
 
 _INSPECT_HOOK: Callable[..., object] | None = None
 _ATTACH_HOOK: Callable[..., object] | None = None
+_SERVER_JSON_HOOK: Callable[..., CompiledQuery] | None = None
 
 
 def register_coverage_hooks(
@@ -19,6 +20,12 @@ def register_coverage_hooks(
     global _INSPECT_HOOK, _ATTACH_HOOK  # noqa: PLW0603
     _INSPECT_HOOK = inspect_fn
     _ATTACH_HOOK = attach_fn
+
+
+def register_server_json_compiler(fn: Callable[..., CompiledQuery]) -> None:
+    """Register the server-side JSON compiler hook without import cycles."""
+    global _SERVER_JSON_HOOK  # noqa: PLW0603
+    _SERVER_JSON_HOOK = fn
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -44,9 +51,9 @@ class CompiledQuery:
 
     def wrap_server_json(self, single: bool, *, include_secrets: bool = False) -> CompiledQuery:
         """Wrap a SELECT or RETURNING DML in 1-RTT PostgreSQL server-side JSON."""
-        from pgdorm.query._compile._compile_json import compile_server_json  # noqa: PLC0415
-
-        return compile_server_json(self, single=single, include_secrets=include_secrets)
+        if _SERVER_JSON_HOOK is None:
+            raise RuntimeError("Server JSON compiler hook is not registered")
+        return _SERVER_JSON_HOOK(self, single=single, include_secrets=include_secrets)
 
     def inspect_coverage(self, spec: object) -> object:
         """Delegate static SQL AST branch coverage inspection to `@sql-cov`'s analyzer."""

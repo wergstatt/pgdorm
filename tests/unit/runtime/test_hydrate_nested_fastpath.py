@@ -1,5 +1,6 @@
 """Unit tests for pre-bound slot setters and trusted BaseModel nested hydration fast paths."""
 
+import importlib
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -9,12 +10,6 @@ from typing import ClassVar, NamedTuple
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, RootModel, field_validator
 
-from pgdorm.runtime._primitives import _codecs_oids as _oids
-from pgdorm.runtime._primitives import _hydrate as _hyd
-from pgdorm.runtime._primitives import _hydrate_json as _hj
-from pgdorm.runtime._primitives import _hydrate_nested as _hn
-from pgdorm.runtime._primitives import _hydrate_targets as _ht
-from pgdorm.runtime._primitives._wire_types import ColumnDesc
 from tests.test_support.dorm import (
     BankTransfer,
     CardPayment,
@@ -23,6 +18,13 @@ from tests.test_support.dorm import (
     PaymentMethod,
     Region,
 )
+
+_oids = importlib.import_module("pgdorm.runtime._primitives._codecs_oids")
+_hyd = importlib.import_module("pgdorm.runtime._primitives._hydrate")
+_hj = importlib.import_module("pgdorm.runtime._primitives._hydrate_json")
+_hn = importlib.import_module("pgdorm.runtime._primitives._hydrate_nested")
+_ht = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
+ColumnDesc = importlib.import_module("pgdorm.runtime._primitives._wire_types").ColumnDesc
 
 pytestmark = pytest.mark.unit
 
@@ -127,7 +129,7 @@ class _DuckModelFields:
 
 
 class _UnhashableDec:
-    __hash__ = None  # type: ignore[assignment]
+    __hash__ = None
 
     def process_result_value(self, value: object) -> object:
         return f"dec:{value}"

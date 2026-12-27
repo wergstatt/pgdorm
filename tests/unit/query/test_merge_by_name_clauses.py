@@ -28,7 +28,9 @@ def test_merge_expr_values_and_on_validation() -> None:
     assert "VALUES (s.email, upper(s.first_name), s.last_name)" in sql
 
     # 1b. Target.col on .to(...) RHS preserves target alias `t.` while kwargs bind source `s.`
-    sub_src = pgd.select(Guest).columns(Guest.email, (Guest.peanut_points + 10).alias("peanut_points"))
+    sub_src = pgd.select(Guest).columns(
+        Guest.email, (Guest.peanut_points + 10).alias("peanut_points")
+    )
     target_rhs_sql = pgd.compile(
         pgd.merge(Guest)
         .using(sub_src)

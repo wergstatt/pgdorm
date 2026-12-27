@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from pgdorm.model import QueryBuildError
 from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_fk_constraint
 from pgdorm.query._compile._ddl_rbac import sql_grant
 from pgdorm.query._compile._ddl_validate import qual_ident, quote_ident
@@ -40,7 +41,7 @@ def sql_create_database(
     else:
         strat_sql = _CREATE_DB_STRATEGIES.get(strategy)
         if strat_sql is None:
-            raise ValueError(
+            raise QueryBuildError(
                 f"create_database() strategy must be 'wal_log', 'file_copy', or None, "
                 f"got {strategy!r}"
             )

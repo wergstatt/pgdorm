@@ -10,11 +10,13 @@ from pgdorm.query._compile._compile import (
     hydration_target,
     target_table_of,
 )
+from pgdorm.query._compile._compile_json import compile_server_json
 from pgdorm.query._compile._compiled import (
     CompiledQuery,
     CopyInPayload,
     KeyedFixpointPlan,
     register_coverage_hooks,
+    register_server_json_compiler,
 )
 from pgdorm.query._compile._cov_meta import (
     extract_coverage_cols,
@@ -58,6 +60,7 @@ from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 register_policy_subquery_compiler(compile_policy_subquery)
 register_coverage_hooks(inspect_compiled_coverage, attach_compiled_probe)
+register_server_json_compiler(compile_server_json)
 
 __all__ = [
     "BoundQuery",

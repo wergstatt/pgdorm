@@ -220,7 +220,9 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
             else None
         )
         kw_override = {k for k, v in kwargs.items() if not isinstance(v, UnsetType)}
-        target_refs = frozenset(a.col.name for a in assigns) - kw_override
+        target_refs = (
+            frozenset(a.col.name for a in assigns if isinstance(a.col, ColBase)) - kw_override
+        )
         clause = MergeWhenClause(
             match_kind="matched",
             action="update",
