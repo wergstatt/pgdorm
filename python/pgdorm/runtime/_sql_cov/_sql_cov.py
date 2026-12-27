@@ -3,6 +3,7 @@
 import fnmatch
 import importlib.machinery
 import importlib.util
+import threading
 from collections import OrderedDict
 from collections.abc import Awaitable, Sequence
 from contextvars import ContextVar
@@ -34,6 +35,7 @@ class _HasPoolId(Protocol):
 
 _MAX_CACHED_POOLS = 64
 
+_POOL_SAFE_FUNCS_LOCK = threading.Lock()
 _POOL_SAFE_FUNCS: OrderedDict[tuple[int, str | None], tuple[tuple[str, str], ...]] = OrderedDict()
 
 _PROKIND_MAP: dict[str, str] = {
@@ -44,7 +46,8 @@ _PROKIND_MAP: dict[str, str] = {
 
 
 def clear_safe_function_cache() -> None:
-    _POOL_SAFE_FUNCS.clear()
+    with _POOL_SAFE_FUNCS_LOCK:
+        _POOL_SAFE_FUNCS.clear()
 
 
 def _classify_proc_row(
@@ -95,13 +98,14 @@ def _needs_catalog_lookup(compiled: object) -> bool:
 
 
 def _cache_put(key: tuple[int, str | None], value: tuple[tuple[str, str], ...]) -> None:
-    if key in _POOL_SAFE_FUNCS:
-        _POOL_SAFE_FUNCS.move_to_end(key)
+    with _POOL_SAFE_FUNCS_LOCK:
+        if key in _POOL_SAFE_FUNCS:
+            _POOL_SAFE_FUNCS.move_to_end(key)
+            _POOL_SAFE_FUNCS[key] = value
+            return
+        if len(_POOL_SAFE_FUNCS) >= _MAX_CACHED_POOLS:
+            _POOL_SAFE_FUNCS.popitem(last=False)
         _POOL_SAFE_FUNCS[key] = value
-        return
-    if len(_POOL_SAFE_FUNCS) >= _MAX_CACHED_POOLS:
-        _POOL_SAFE_FUNCS.popitem(last=False)
-    _POOL_SAFE_FUNCS[key] = value
 
 
 async def ensure_safe_functions(
@@ -114,9 +118,10 @@ async def ensure_safe_functions(
         return ()
     pool_id = int(engine.pool_id) if isinstance(engine, _HasPoolId) else id(engine)
     key = (pool_id, search_path)
-    if key in _POOL_SAFE_FUNCS:
-        _POOL_SAFE_FUNCS.move_to_end(key)
-        return _POOL_SAFE_FUNCS[key]
+    with _POOL_SAFE_FUNCS_LOCK:
+        if key in _POOL_SAFE_FUNCS:
+            _POOL_SAFE_FUNCS.move_to_end(key)
+            return _POOL_SAFE_FUNCS[key]
 
     try:
         rows, _ = await engine.execute_compiled_silent(compiled)

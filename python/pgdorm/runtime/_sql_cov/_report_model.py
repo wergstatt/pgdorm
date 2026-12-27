@@ -2,7 +2,7 @@
 
 import json
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Protocol
@@ -319,12 +319,10 @@ class SqlReportTargets:
         _write_paths(self.probes_paths, lambda: report.to_probes_sql(base_dir=base_dir))
 
 
-def _write_paths(paths: tuple[Path, ...], render: object) -> None:
+def _write_paths(paths: tuple[Path, ...], render: Callable[[], str]) -> None:
     if not paths:
         return
-    if not callable(render):  # pragma: no cover
-        return
-    content = str(render())
+    content = render()
     for path in paths:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")

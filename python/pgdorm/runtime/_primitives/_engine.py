@@ -20,7 +20,7 @@ from pgdorm.runtime._primitives._errors import (
     PoolTimeoutError,
     TooManyRequestsError,
     WireTransportError,
-    translate_wire_error,
+    reraise_wire_error,
 )
 from pgdorm.runtime._primitives._options import (
     PoolConfig,
@@ -49,6 +49,14 @@ class LoopBucket:
         self.idle: deque[PgConnection] = deque()
         self.in_use: set[PgConnection] = set()
         self.waiters = 0
+
+
+def _wake_closed_bucket(bucket: LoopBucket, waiters: int) -> None:
+    if waiters <= 0 or bucket.loop.is_closed():
+        return
+    for _ in range(waiters):
+        with contextlib.suppress(RuntimeError):
+            bucket.loop.call_soon_threadsafe(bucket.sem.release)
 
 
 @runtime_checkable
@@ -255,7 +263,9 @@ class PoolEngine:
         engine._after_connect_adapter = after_connect_adapter
         conn = await engine._open_connection()
         engine._record_handshake_meta(conn)
-        engine._get_loop_bucket().idle.append(conn)
+        bucket = engine._get_loop_bucket()
+        with engine._lock:
+            bucket.idle.append(conn)
         return engine
 
     def _prune_stale_buckets_locked(self, active_key: int) -> None:
@@ -264,21 +274,37 @@ class PoolEngine:
                 continue
             if b.loop.is_closed() or (not b.loop.is_running() and not b.in_use):
                 while b.idle:
-                    self._close_conn(b.idle.popleft())
+                    self._close_conn_locked(b.idle.popleft())
                 if b.loop.is_closed():
                     self._buckets.pop(k, None)
 
-    def _get_loop_bucket(self) -> LoopBucket:
-        loop = asyncio.get_running_loop()
+    def _get_loop_bucket_locked(self, loop: asyncio.AbstractEventLoop) -> LoopBucket:
         key = id(loop)
         bucket = self._buckets.get(key)
-        if bucket is not None:
-            return bucket
-        with self._lock:
+        if bucket is None:
             self._prune_stale_buckets_locked(key)
             bucket = LoopBucket(loop, self._max_size)
             self._buckets[key] = bucket
-            return bucket
+        return bucket
+
+    def _get_loop_bucket(self) -> LoopBucket:
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            return self._get_loop_bucket_locked(loop)
+
+    def _enter_acquire_wait(self) -> tuple[LoopBucket, float | None]:
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            if self._closed:
+                raise WireTransportError("Pool is closed")
+            bucket = self._get_loop_bucket_locked(loop)
+            max_wait = self._config.max_waiting
+            if max_wait is not None and bucket.sem.locked() and bucket.waiters >= max_wait:
+                raise TooManyRequestsError(
+                    f"Pool wait queue full (max_waiting={max_wait}, max_size={self._max_size})"
+                )
+            bucket.waiters += 1
+        return bucket, duration_to_seconds(self._config.acquire_timeout)
 
     @property
     def dsn(self) -> str:
@@ -317,7 +343,8 @@ class PoolEngine:
 
     async def _open_connection(self) -> PgConnection:
         conn = await self._open_raw_connection()
-        self._conns_opened += 1
+        with self._lock:
+            self._conns_opened += 1
         try:
             if self._pool_mode is not PoolMode.TRANSACTION and self._search_path_sql is not None:
                 await conn.execute_batch(
@@ -336,19 +363,26 @@ class PoolEngine:
             raise
         return conn
 
-    def _close_conn(self, conn: PgConnection) -> None:
+    def _close_conn_locked(self, conn: PgConnection) -> None:
+        if conn._closed:
+            return
         conn.close()
         self._conns_closed += 1
 
-    def _is_conn_expired(self, conn: PgConnection, now: float) -> bool:
+    def _close_conn(self, conn: PgConnection) -> None:
+        with self._lock:
+            self._close_conn_locked(conn)
+
+    def _is_conn_expired(self, conn: PgConnection, now: float, *, check_idle: bool = True) -> bool:
         if conn.is_closed or conn.poisoned or conn._in_flight or conn.tx_status != b"I":
             return True
         max_life = duration_to_seconds(self._config.max_lifetime)
         if max_life is not None and (now - conn.created_at) >= max_life:
             return True
-        idle_to = duration_to_seconds(self._config.idle_timeout)
-        if idle_to is not None and (now - conn.last_used_at) >= idle_to:
-            return True
+        if check_idle:
+            idle_to = duration_to_seconds(self._config.idle_timeout)
+            if idle_to is not None and (now - conn.last_used_at) >= idle_to:
+                return True
         max_q = self._config.max_queries
         return max_q is not None and conn.queries_run >= max_q
 
@@ -362,17 +396,8 @@ class PoolEngine:
 
     async def acquire(self) -> PgConnection:
         self._check_fork_guard()
-        if self._closed:
-            raise WireTransportError("Pool is closed")
-        bucket = self._get_loop_bucket()
-        max_wait = self._config.max_waiting
-        if max_wait is not None and bucket.sem.locked() and bucket.waiters >= max_wait:
-            raise TooManyRequestsError(
-                f"Pool wait queue full (max_waiting={max_wait}, max_size={self._max_size})"
-            )
-        bucket.waiters += 1
+        bucket, timeout = self._enter_acquire_wait()
         try:
-            timeout = duration_to_seconds(self._config.acquire_timeout)
             if timeout is not None:
                 try:
                     await asyncio.wait_for(bucket.sem.acquire(), timeout=timeout)
@@ -383,21 +408,34 @@ class PoolEngine:
             else:
                 await bucket.sem.acquire()
         finally:
-            bucket.waiters -= 1
+            with self._lock:
+                bucket.waiters -= 1
+
+        if self._closed:
+            bucket.sem.release()
+            raise WireTransportError("Pool is closed")
 
         try:
             conn = await self._checkout_healthy_conn(bucket)
         except BaseException:
             bucket.sem.release()
             raise
-        bucket.in_use.add(conn)
-        self._conn_bucket[id(conn)] = bucket
+        with self._lock:
+            if self._closed:
+                self._close_conn_locked(conn)
+                bucket.sem.release()
+                raise WireTransportError("Pool is closed")
+            bucket.in_use.add(conn)
+            self._conn_bucket[id(conn)] = bucket
         return conn
+
+    def _pop_idle_conn(self, bucket: LoopBucket) -> PgConnection | None:
+        with self._lock:
+            return bucket.idle.popleft() if bucket.idle else None
 
     async def _checkout_healthy_conn(self, bucket: LoopBucket) -> PgConnection:
         now = time.monotonic()
-        while bucket.idle:
-            conn = bucket.idle.popleft()
+        while (conn := self._pop_idle_conn(bucket)) is not None:
             if self._is_conn_expired(conn, now):
                 self._close_conn(conn)
                 continue
@@ -415,15 +453,16 @@ class PoolEngine:
         return True
 
     def release(self, conn: PgConnection) -> None:
-        bucket = self._conn_bucket.pop(id(conn), None)
-        if bucket is not None:
-            bucket.in_use.discard(conn)
         now = time.monotonic()
-        if self._closed or bucket is None or self._is_conn_expired(conn, now):
-            self._close_conn(conn)
-        else:
-            conn.touch()
-            bucket.idle.append(conn)
+        with self._lock:
+            bucket = self._conn_bucket.pop(id(conn), None)
+            if bucket is not None:
+                bucket.in_use.discard(conn)
+            if self._closed or bucket is None or self._is_conn_expired(conn, now, check_idle=False):
+                self._close_conn_locked(conn)
+            else:
+                conn.touch()
+                bucket.idle.append(conn)
         if bucket is not None:
             bucket.sem.release()
 
@@ -471,11 +510,18 @@ class PoolEngine:
                 wall_us_total=self._wall_us_total,
             )
 
+    def _drain_locked(self) -> None:
+        for b in self._buckets.values():
+            while b.idle:
+                self._close_conn_locked(b.idle.popleft())
+
     def drain(self) -> None:
         with self._lock:
-            for b in self._buckets.values():
-                while b.idle:
-                    self._close_conn(b.idle.popleft())
+            self._drain_locked()
+
+    def _discard_listener(self, listener: RawListener) -> None:
+        with self._lock:
+            self._listeners.discard(listener)
 
     async def open_listener(
         self, channels: list[str], *, auto_reconnect: bool = False
@@ -489,9 +535,10 @@ class PoolEngine:
             channels,
             connect_fn=self._open_raw_connection,
             auto_reconnect=auto_reconnect,
-            on_close=self._listeners.discard,
+            on_close=self._discard_listener,
         )
-        self._listeners.add(listener)
+        with self._lock:
+            self._listeners.add(listener)
         try:
             await listener.subscribe_initial()
         except BaseException:
@@ -523,8 +570,8 @@ class PoolEngine:
         conn = await self.acquire()
         try:
             return await conn.execute_batch(make_silent_wire_stmts(stmts))
-        except BaseException as exc:
-            raise translate_wire_error(exc) from exc
+        except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
+            reraise_wire_error(exc)
         finally:
             self.release(conn)
 
@@ -540,16 +587,20 @@ class PoolEngine:
         return rows, res_list[0].rows_affected
 
     async def close(self) -> None:
-        self._closed = True
-        for listener in list(self._listeners):
-            with contextlib.suppress(OSError):
-                listener.force_close()
-        self._listeners.clear()
-        self.drain()
         with self._lock:
-            for b in self._buckets.values():
+            self._closed = True
+            listeners = list(self._listeners)
+            self._listeners.clear()
+            self._drain_locked()
+            buckets = [(b, b.waiters) for b in self._buckets.values()]
+            for b, _ in buckets:
                 for conn in list(b.in_use):
                     with contextlib.suppress(OSError):
-                        conn.close()
+                        self._close_conn_locked(conn)
             self._buckets.clear()
             self._conn_bucket.clear()
+        for listener in listeners:
+            with contextlib.suppress(OSError):
+                listener.force_close()
+        for b, waiters in buckets:
+            _wake_closed_bucket(b, waiters)

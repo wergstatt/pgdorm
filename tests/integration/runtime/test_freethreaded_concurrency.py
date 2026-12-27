@@ -311,3 +311,42 @@ async def test_multithreaded_live_pg_hydration_jsonb_and_telemetry(
                 MemberProfile.prefs.json_text("theme").like(f"ft-{run_id}-%")
             )
         )
+
+
+async def test_shared_pool_across_multiple_threads_and_event_loops(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    shared_pool = await pgd.Pool.connect(
+        dorm_db.dsn,
+        max_size=2,
+        pool_mode=pg_info.pool_mode,
+    )
+    thread_count = 4
+    barrier = threading.Barrier(thread_count)
+
+    async def _worker_async(tid: int) -> int:
+        barrier.wait(timeout=30.0)
+        total = 0
+        for idx in range(5):
+            val = await shared_pool.scalar(pgd.select_expr(pgd.lit(tid * 10 + idx)))
+            assert val == tid * 10 + idx
+            st = shared_pool.stats()
+            assert st.connections_opened >= 1
+            if idx == 2:
+                shared_pool.drain()
+            total += 1
+        return total
+
+    def _thread_entry(tid: int) -> int:
+        return asyncio.run(_worker_async(tid))
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=thread_count) as executor:
+            futures = [executor.submit(_thread_entry, tid) for tid in range(thread_count)]
+            assert [f.result() for f in futures] == [5] * thread_count
+    finally:
+        await shared_pool.close()
+    final_stats = shared_pool.stats()
+    assert final_stats.connections_open == 0
+    assert final_stats.connections_closed == final_stats.connections_opened

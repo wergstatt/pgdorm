@@ -54,19 +54,6 @@ _PLUMBING_DIRS = (
     _PGDORM_PKG_ROOT / "model",
 )
 
-_PLUMBING_FILES = frozenset(
-    {
-        "_keyed.py",
-        "_read_executor.py",
-        "_write_executor.py",
-        "_pipeline.py",
-        "_tx.py",
-        "_pool.py",
-        "_probe_runner.py",
-        "_recorder.py",
-    }
-)
-
 _TESTING_PLUMBING_FILES = frozenset(
     {
         "__init__.py",
@@ -661,7 +648,6 @@ class SqlCoverageRecorder:
 
 __all__ = [
     "_PGDORM_PKG_ROOT",
-    "_PLUMBING_FILES",
     "CoverageSchemaSpec",
     "SqlCoverageRecorder",
     "_EntryMeta",
