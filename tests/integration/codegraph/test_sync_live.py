@@ -429,3 +429,54 @@ async def test_schema_v4_constraints_sparse_jsonb_and_virtual_columns_live(pg_db
     for tbl_cls, bad_row in invalid_rows:
         with pytest.raises(pgd.CheckViolationError):
             await pool.execute(pgd.insert(tbl_cls).values(bad_row))
+
+
+async def test_base_tombstone_row_filtered_by_overlay_and_seed(pg_db: TestDB) -> None:
+    pool = pg_db
+    await cg.init_codegraph(pool)
+    await cg.sync_extraction(
+        pool, repo_key="r", root_path="/repo", workspace="main", result=_base_extraction()
+    )
+    (main_ws_id,) = await pool.one(
+        pgd.select(cg.CodeWorkspace)
+        .columns(cg.CodeWorkspace.code_workspace_id)
+        .where(cg.CodeWorkspace.name == "main")
+    )
+    await pool.execute(
+        pgd.insert(cg.GraphFile).values(
+            cg.GraphFile(
+                code_workspace_id=int(main_ws_id),
+                file_path="__tomb__.py",
+                language_type_id=cg.LanguageType.PYTHON,
+                content_hash="",
+                size_bytes=0,
+                mtime_ns=0,
+                is_tombstone=True,
+                source_text="",
+            )
+        )
+    )
+    await cg.sync_extraction(
+        pool, repo_key="r", root_path="/repo", workspace="feat-tomb", result=_base_extraction()
+    )
+    sync_mod: Any = importlib.import_module("pgdorm.codegraph._sync._sync")
+    seed = await sync_mod.load_effective_seed(pool, repo_key="r", workspace="feat-tomb")
+    assert seed is not None
+    assert "__tomb__.py" not in seed[0]
+    await pool.execute(
+        pgd.insert(cg.SymbolNode).values(
+            cg.SymbolNode(
+                code_workspace_id=int(main_ws_id),
+                file_path="a.py",
+                symbol_key="py:a.py:null_cc",
+                node_kind_type_id=cg.NodeKindType.FUNCTION,
+                language_type_id=cg.LanguageType.PYTHON,
+                name="null_cc",
+                qualified_name="a.null_cc",
+                start_line=1,
+                end_line=2,
+                cognitive_complexity=None,
+            )
+        )
+    )
+    assert await cg.ingest_churn_hotspots(pool, {"a.py": 3}, repo_key="r") >= 1

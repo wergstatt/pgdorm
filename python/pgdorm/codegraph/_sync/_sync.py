@@ -125,17 +125,16 @@ async def init_codegraph(pool: Pool, *, reset: bool = False) -> None:
 async def drop_workspace(pool: Pool, *, repo_key: str, workspace: str) -> bool:
     if workspace == BASE_WORKSPACE:
         raise ValueError(f"Cannot drop base workspace {BASE_WORKSPACE!r}")
-    row = await pool.one_or_none(
-        select(CodeWorkspace)
-        .columns(CodeWorkspace.code_workspace_id)
-        .join(CodeRepo)
-        .where((CodeRepo.repo_key == repo_key) & (CodeWorkspace.name == workspace))
+    deleted = await pool.execute(
+        delete(CodeWorkspace)
+        .using(CodeRepo)
+        .where(
+            (CodeWorkspace.code_repo_id == CodeRepo.code_repo_id)
+            & (CodeRepo.repo_key == repo_key)
+            & (CodeWorkspace.name == workspace)
+        )
     )
-    if row is None:
-        return False
-    ws_id = int(row[0])
-    await pool.execute(delete(CodeWorkspace).where(CodeWorkspace.code_workspace_id == ws_id))
-    return True
+    return deleted > 0
 
 
 async def _load_ws_and_base_rows(

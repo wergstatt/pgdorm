@@ -29,6 +29,7 @@ from pgdorm.codegraph._sync._telemetry_parse import (
     load_sql_coverage_payload,
     parse_churn_output,
 )
+from pgdorm.model import coalesce, lit
 from pgdorm.query import delete, insert_many, select, update
 from pgdorm.runtime import Pool
 
@@ -295,35 +296,24 @@ async def ingest_churn_hotspots(
     if resolved is None:
         return 0
     ws_id, _ = resolved
-    rows = await pool.all(
-        select(SymbolNode)
-        .columns(
-            SymbolNode.symbol_node_id,
-            SymbolNode.file_path,
-            SymbolNode.cognitive_complexity,
-        )
-        .where(
-            (SymbolNode.code_workspace_id == ws_id)
-            & SymbolNode.file_path.in_any(tuple(positive))
-            & SymbolNode.node_kind_type_id.in_any(
-                (NodeKindType.FUNCTION, NodeKindType.METHOD, NodeKindType.ENTRYPOINT)
-            )
-        )
-    )
-    if not rows:
-        return 0
-    updated = 0
-    async with pool.transaction() as tx:
-        for node_id, fp, comp in rows:
-            c_val = positive.get(str(fp), 0)
-            score = (int(comp) + 1 if comp is not None else 1) * c_val
-            await tx.execute(
+    kinds = (NodeKindType.FUNCTION, NodeKindType.METHOD, NodeKindType.ENTRYPOINT)
+    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        handles = [
+            pipe.add(
                 update(SymbolNode)
-                .set(hotspot_score=score)
-                .where(SymbolNode.symbol_node_id == int(node_id))
+                .set(
+                    hotspot_score=(coalesce(SymbolNode.cognitive_complexity, lit(0)) + lit(1))
+                    * lit(c_val)
+                )
+                .where(
+                    (SymbolNode.code_workspace_id == ws_id)
+                    & (SymbolNode.file_path == fp)
+                    & SymbolNode.node_kind_type_id.in_any(kinds)
+                )
             )
-            updated += 1
-    return updated
+            for fp, c_val in positive.items()
+        ]
+    return sum(int(h.rows_affected) for h in handles)
 
 
 __all__ = [

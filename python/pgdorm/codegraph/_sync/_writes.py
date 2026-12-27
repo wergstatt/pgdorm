@@ -133,18 +133,7 @@ def _build_file_upsert_stmts(ws_id: int, files: Sequence[FileRecordProto]) -> li
         for f in files
     ]
     return [
-        insert_many(GraphFile, rows[start : start + _CHUNK_SIZE]).on_conflict_do_update(
-            GraphFile.code_workspace_id,
-            GraphFile.file_path,
-            update_cols=(
-                GraphFile.language_type_id,
-                GraphFile.content_hash,
-                GraphFile.size_bytes,
-                GraphFile.mtime_ns,
-                GraphFile.is_tombstone,
-                GraphFile.source_text,
-            ),
-        )
+        insert_many(GraphFile, rows[start : start + _CHUNK_SIZE])
         for start in range(0, len(rows), _CHUNK_SIZE)
     ]
 
@@ -165,17 +154,7 @@ def _build_tombstone_stmt(ws_id: int, paths: Sequence[str]) -> object | None:
         )
         for fp in paths
     ]
-    return insert_many(GraphFile, rows).on_conflict_do_update(
-        GraphFile.code_workspace_id,
-        GraphFile.file_path,
-        update_cols=(
-            GraphFile.content_hash,
-            GraphFile.size_bytes,
-            GraphFile.mtime_ns,
-            GraphFile.is_tombstone,
-            GraphFile.source_text,
-        ),
-    )
+    return insert_many(GraphFile, rows)
 
 
 def _build_symbol_stmts(
