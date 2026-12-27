@@ -33,14 +33,13 @@ from pgdorm.codegraph._sync._diff import (
     resolve_dsn,
 )
 from pgdorm.codegraph._sync._writes import (
+    WriteBatch,
     apply_writes,
     delete_workspace_files,
     ensure_repo_and_workspace,
     load_effective_seed,
 )
 from pgdorm.migrate import (
-    CreateExtension,
-    CreateSchema,
     SchemaSnapshot,
     apply_ddl,
     diff_snapshots,
@@ -119,11 +118,7 @@ async def init_codegraph(pool: Pool, *, reset: bool = False) -> None:
         if drop_first:
             await pool.drop_schema(CODEGRAPH_SCHEMA, if_exists=True, cascade=True)
     target_snap = snapshot_from_tables(CODEGRAPH_REGISTRY, schema=CODEGRAPH_SCHEMA)
-    ops = (
-        CreateSchema(schema=CODEGRAPH_SCHEMA),
-        CreateExtension(name="pg_trgm"),
-        *diff_snapshots(SchemaSnapshot(schema=CODEGRAPH_SCHEMA), target_snap),
-    )
+    ops = diff_snapshots(SchemaSnapshot(schema=CODEGRAPH_SCHEMA), target_snap)
     await apply_ddl(pool, *ops, schema=CODEGRAPH_SCHEMA)
 
 
@@ -143,24 +138,33 @@ async def drop_workspace(pool: Pool, *, repo_key: str, workspace: str) -> bool:
     return True
 
 
-async def _load_base_hashes(tx: Transaction, base_ws_id: int | None) -> dict[str, str]:
-    if base_ws_id is None:
-        return {}
-    rows = await tx.all(
-        select(GraphFile)
-        .columns(GraphFile.file_path, GraphFile.content_hash)
-        .where((GraphFile.code_workspace_id == base_ws_id) & GraphFile.is_tombstone.is_false())
-    )
-    return {str(r[0]): str(r[1]) for r in rows}
-
-
-async def _load_ws_file_rows(tx: Transaction, ws_id: int) -> list[tuple[str, str, bool]]:
-    rows = await tx.all(
+async def _load_ws_and_base_rows(
+    tx: Transaction,
+    ws_id: int,
+    base_ws_id: int | None,
+    *,
+    is_base: bool,
+) -> tuple[list[tuple[str, str, bool]], dict[str, str]]:
+    ws_q = (
         select(GraphFile)
         .columns(GraphFile.file_path, GraphFile.content_hash, GraphFile.is_tombstone)
         .where(GraphFile.code_workspace_id == ws_id)
     )
-    return [(str(r[0]), str(r[1]), bool(r[2])) for r in rows]
+    if is_base or base_ws_id is None:
+        rows = await tx.all(ws_q)
+        return [(str(r[0]), str(r[1]), bool(r[2])) for r in rows], {}
+    base_q = (
+        select(GraphFile)
+        .columns(GraphFile.file_path, GraphFile.content_hash)
+        .where((GraphFile.code_workspace_id == base_ws_id) & GraphFile.is_tombstone.is_false())
+    )
+    async with tx.pipeline() as pipe:
+        h_ws = pipe.add(ws_q)
+        h_base = pipe.add(base_q)
+    return (
+        [(str(r[0]), str(r[1]), bool(r[2])) for r in h_ws.all()],
+        {str(r[0]): str(r[1]) for r in h_base.all()},
+    )
 
 
 async def sync_extraction(
@@ -175,18 +179,23 @@ async def sync_extraction(
         _, ws_id, base_ws_id, is_base = await ensure_repo_and_workspace(
             tx, repo_key=repo_key, root_path=root_path, workspace=workspace
         )
-        ws_rows = await _load_ws_file_rows(tx, ws_id)
+        ws_rows, base_hashes = await _load_ws_and_base_rows(tx, ws_id, base_ws_id, is_base=is_base)
+        existing_paths = frozenset(fp for fp, _, _ in ws_rows)
         if is_base:
             existing = {fp: h for fp, h, tomb in ws_rows if not tomb}
             diff = compute_base_diff(existing, result.files)
             syms_n, edges_n = await apply_writes(
                 tx,
                 ws_id,
-                upsert_files=diff.upsert_files,
-                tombstones=(),
-                delete_files=diff.delete_files,
-                symbols=result.symbols,
-                edges=result.edges,
+                WriteBatch(
+                    upsert_files=diff.upsert_files,
+                    tombstones=(),
+                    delete_files=diff.delete_files,
+                    symbols=result.symbols,
+                    edges=result.edges,
+                ),
+                existing_paths=existing_paths,
+                commit=True,
             )
             return SyncStats(
                 workspace=workspace,
@@ -198,17 +207,20 @@ async def sync_extraction(
                 symbols_written=syms_n,
                 edges_written=edges_n,
             )
-        base_hashes = await _load_base_hashes(tx, base_ws_id)
         ov_rows = {fp: (h, tomb) for fp, h, tomb in ws_rows}
         odiff = compute_overlay_diff(base_hashes, ov_rows, result.files)
         syms_n, edges_n = await apply_writes(
             tx,
             ws_id,
-            upsert_files=odiff.upsert_files,
-            tombstones=odiff.tombstone_files,
-            delete_files=odiff.delete_overlay_files,
-            symbols=result.symbols,
-            edges=result.edges,
+            WriteBatch(
+                upsert_files=odiff.upsert_files,
+                tombstones=odiff.tombstone_files,
+                delete_files=odiff.delete_overlay_files,
+                symbols=result.symbols,
+                edges=result.edges,
+            ),
+            existing_paths=existing_paths,
+            commit=True,
         )
         return SyncStats(
             workspace=workspace,
@@ -235,18 +247,23 @@ async def sync_delta_extraction(
         _, ws_id, base_ws_id, is_base = await ensure_repo_and_workspace(
             tx, repo_key=repo_key, root_path=root_path, workspace=workspace
         )
-        ws_rows = await _load_ws_file_rows(tx, ws_id)
+        ws_rows, base_hashes = await _load_ws_and_base_rows(tx, ws_id, base_ws_id, is_base=is_base)
+        existing_paths = frozenset(fp for fp, _, _ in ws_rows)
         if is_base:
             existing = {fp: h for fp, h, tomb in ws_rows if not tomb}
             diff = compute_base_delta_diff(existing, delta.present_paths, delta.changed_files)
             syms_n, edges_n = await apply_writes(
                 tx,
                 ws_id,
-                upsert_files=diff.upsert_files,
-                tombstones=(),
-                delete_files=diff.delete_files,
-                symbols=delta.symbols,
-                edges=delta.edges,
+                WriteBatch(
+                    upsert_files=diff.upsert_files,
+                    tombstones=(),
+                    delete_files=diff.delete_files,
+                    symbols=delta.symbols,
+                    edges=delta.edges,
+                ),
+                existing_paths=existing_paths,
+                commit=True,
             )
             return SyncStats(
                 workspace=workspace,
@@ -258,7 +275,6 @@ async def sync_delta_extraction(
                 symbols_written=syms_n,
                 edges_written=edges_n,
             )
-        base_hashes = await _load_base_hashes(tx, base_ws_id)
         ov_rows = {fp: (h, tomb) for fp, h, tomb in ws_rows}
         odiff = compute_overlay_delta_diff(
             base_hashes, ov_rows, delta.present_paths, delta.changed_files
@@ -266,11 +282,15 @@ async def sync_delta_extraction(
         syms_n, edges_n = await apply_writes(
             tx,
             ws_id,
-            upsert_files=odiff.upsert_files,
-            tombstones=odiff.tombstone_files,
-            delete_files=odiff.delete_overlay_files,
-            symbols=delta.symbols,
-            edges=delta.edges,
+            WriteBatch(
+                upsert_files=odiff.upsert_files,
+                tombstones=odiff.tombstone_files,
+                delete_files=odiff.delete_overlay_files,
+                symbols=delta.symbols,
+                edges=delta.edges,
+            ),
+            existing_paths=existing_paths,
+            commit=True,
         )
         return SyncStats(
             workspace=workspace,

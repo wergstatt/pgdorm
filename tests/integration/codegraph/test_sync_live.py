@@ -279,6 +279,7 @@ async def test_sync_conflict_update_and_absent_delete_live(pg_db: TestDB) -> Non
                 )
             )[0]
         )
+        await sync_mod._delete_workspace_files(tx, ws_id, ())
         await sync_mod._delete_workspace_files(tx, ws_id, ("absent.py",))
 
 

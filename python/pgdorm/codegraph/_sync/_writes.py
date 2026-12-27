@@ -1,6 +1,7 @@
 """Low-level PostgreSQL transactional write and effective-seed loaders for CodeGraph sync."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from pgdorm.codegraph._extract import ExistingFileMeta, SeedSymbol
 from pgdorm.codegraph._schema import (
@@ -18,10 +19,19 @@ from pgdorm.codegraph._schema import (
     symbol_meta_from_raw,
 )
 from pgdorm.codegraph._sync._diff import EdgeRecordProto, FileRecordProto, SymbolRecordProto
-from pgdorm.query import delete, insert, insert_many, select, update
+from pgdorm.query import delete, insert, insert_many, select
 from pgdorm.runtime import Pool, Transaction
 
 _CHUNK_SIZE = 500
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WriteBatch:
+    upsert_files: Sequence[FileRecordProto]
+    tombstones: Sequence[str]
+    delete_files: Sequence[str]
+    symbols: Sequence[SymbolRecordProto]
+    edges: Sequence[EdgeRecordProto]
 
 
 async def ensure_repo_and_workspace(
@@ -32,53 +42,66 @@ async def ensure_repo_and_workspace(
     workspace: str,
 ) -> tuple[int, int, int | None, bool]:
     is_base = workspace == BASE_WORKSPACE
-    repo_row = await tx.one_or_none(
-        select(CodeRepo).columns(CodeRepo.code_repo_id).where(CodeRepo.repo_key == repo_key)
-    )
-    if repo_row is None:
-        inserted = await tx.one(
-            insert(CodeRepo)
-            .values(
-                CodeRepo(
-                    repo_key=repo_key,
-                    root_path=root_path,
-                    schema_version=CODEGRAPH_SCHEMA_VERSION,
-                )
+    repo_row = await tx.one(
+        insert(CodeRepo)
+        .values(
+            CodeRepo(
+                repo_key=repo_key,
+                root_path=root_path,
+                schema_version=CODEGRAPH_SCHEMA_VERSION,
             )
-            .returning(CodeRepo.code_repo_id)
         )
-        repo_id = int(inserted[0])
-    else:
-        repo_id = int(repo_row[0])
-        if is_base:
-            await tx.execute(
-                update(CodeRepo).set(root_path=root_path).where(CodeRepo.code_repo_id == repo_id)
-            )
-
-    ws_row = await tx.one_or_none(
-        select(CodeWorkspace)
-        .columns(CodeWorkspace.code_workspace_id)
-        .where((CodeWorkspace.code_repo_id == repo_id) & (CodeWorkspace.name == workspace))
+        .on_conflict_do_update(
+            CodeRepo.repo_key,
+            update_cols=(CodeRepo.root_path,) if is_base else (CodeRepo.schema_version,),
+        )
+        .returning(CodeRepo.code_repo_id)
     )
-    if ws_row is None:
-        ws_ins = await tx.one(
+    repo_id = int(repo_row[0])
+
+    async with tx.pipeline() as pipe:
+        h_ws = pipe.add(
             insert(CodeWorkspace)
             .values(CodeWorkspace(code_repo_id=repo_id, name=workspace, is_base=is_base))
+            .on_conflict_do_update(
+                CodeWorkspace.code_repo_id,
+                CodeWorkspace.name,
+                update_cols=(CodeWorkspace.is_base,),
+            )
             .returning(CodeWorkspace.code_workspace_id)
         )
-        ws_id = int(ws_ins[0])
-    else:
-        ws_id = int(ws_row[0])
-
-    base_ws_id: int | None = ws_id
-    if not is_base:
-        base_row = await tx.one_or_none(
-            select(CodeWorkspace)
-            .columns(CodeWorkspace.code_workspace_id)
-            .where((CodeWorkspace.code_repo_id == repo_id) & CodeWorkspace.is_base.is_true())
+        h_base = (
+            pipe.add(
+                select(CodeWorkspace)
+                .columns(CodeWorkspace.code_workspace_id)
+                .where((CodeWorkspace.code_repo_id == repo_id) & CodeWorkspace.is_base.is_true())
+            )
+            if not is_base
+            else None
         )
+    ws_id = int(h_ws.one()[0])
+    if is_base:
+        base_ws_id: int | None = ws_id
+    else:
+        assert h_base is not None
+        base_row = h_base.one_or_none()
         base_ws_id = int(base_row[0]) if base_row is not None else None
     return repo_id, ws_id, base_ws_id, is_base
+
+
+def _delete_stmts(ws_id: int, file_paths: Sequence[str]) -> tuple[object, object, object]:
+    paths = tuple(file_paths)
+    return (
+        delete(SymbolEdge).where(
+            (SymbolEdge.code_workspace_id == ws_id) & SymbolEdge.file_path.in_any(paths)
+        ),
+        delete(SymbolNode).where(
+            (SymbolNode.code_workspace_id == ws_id) & SymbolNode.file_path.in_any(paths)
+        ),
+        delete(GraphFile).where(
+            (GraphFile.code_workspace_id == ws_id) & GraphFile.file_path.in_any(paths)
+        ),
+    )
 
 
 async def delete_workspace_files(
@@ -88,27 +111,14 @@ async def delete_workspace_files(
 ) -> None:
     if not file_paths:
         return
-    paths = tuple(file_paths)
-    await tx.execute(
-        delete(SymbolEdge).where(
-            (SymbolEdge.code_workspace_id == ws_id) & SymbolEdge.file_path.in_any(paths)
-        )
-    )
-    await tx.execute(
-        delete(SymbolNode).where(
-            (SymbolNode.code_workspace_id == ws_id) & SymbolNode.file_path.in_any(paths)
-        )
-    )
-    await tx.execute(
-        delete(GraphFile).where(
-            (GraphFile.code_workspace_id == ws_id) & GraphFile.file_path.in_any(paths)
-        )
-    )
+    async with tx.pipeline() as pipe:
+        for stmt in _delete_stmts(ws_id, file_paths):
+            pipe.add(stmt)  # ty: ignore[invalid-argument-type]
 
 
-async def _upsert_files(tx: Transaction, ws_id: int, files: Sequence[FileRecordProto]) -> None:
+def _build_file_upsert_stmts(ws_id: int, files: Sequence[FileRecordProto]) -> list[object]:
     if not files:
-        return
+        return []
     rows = [
         GraphFile(
             code_workspace_id=ws_id,
@@ -122,27 +132,26 @@ async def _upsert_files(tx: Transaction, ws_id: int, files: Sequence[FileRecordP
         )
         for f in files
     ]
-    for start in range(0, len(rows), _CHUNK_SIZE):
-        batch = rows[start : start + _CHUNK_SIZE]
-        await tx.execute(
-            insert_many(GraphFile, batch).on_conflict_do_update(
-                GraphFile.code_workspace_id,
-                GraphFile.file_path,
-                update_cols=(
-                    GraphFile.language_type_id,
-                    GraphFile.content_hash,
-                    GraphFile.size_bytes,
-                    GraphFile.mtime_ns,
-                    GraphFile.is_tombstone,
-                    GraphFile.source_text,
-                ),
-            )
+    return [
+        insert_many(GraphFile, rows[start : start + _CHUNK_SIZE]).on_conflict_do_update(
+            GraphFile.code_workspace_id,
+            GraphFile.file_path,
+            update_cols=(
+                GraphFile.language_type_id,
+                GraphFile.content_hash,
+                GraphFile.size_bytes,
+                GraphFile.mtime_ns,
+                GraphFile.is_tombstone,
+                GraphFile.source_text,
+            ),
         )
+        for start in range(0, len(rows), _CHUNK_SIZE)
+    ]
 
 
-async def _upsert_tombstones(tx: Transaction, ws_id: int, paths: Sequence[str]) -> None:
+def _build_tombstone_stmt(ws_id: int, paths: Sequence[str]) -> object | None:
     if not paths:
-        return
+        return None
     rows = [
         GraphFile(
             code_workspace_id=ws_id,
@@ -156,30 +165,27 @@ async def _upsert_tombstones(tx: Transaction, ws_id: int, paths: Sequence[str]) 
         )
         for fp in paths
     ]
-    await tx.execute(
-        insert_many(GraphFile, rows).on_conflict_do_update(
-            GraphFile.code_workspace_id,
-            GraphFile.file_path,
-            update_cols=(
-                GraphFile.content_hash,
-                GraphFile.size_bytes,
-                GraphFile.mtime_ns,
-                GraphFile.is_tombstone,
-                GraphFile.source_text,
-            ),
-        )
+    return insert_many(GraphFile, rows).on_conflict_do_update(
+        GraphFile.code_workspace_id,
+        GraphFile.file_path,
+        update_cols=(
+            GraphFile.content_hash,
+            GraphFile.size_bytes,
+            GraphFile.mtime_ns,
+            GraphFile.is_tombstone,
+            GraphFile.source_text,
+        ),
     )
 
 
-async def _write_symbols(
-    tx: Transaction,
+def _build_symbol_stmts(
     ws_id: int,
     dirty_paths: set[str],
     symbols: Sequence[SymbolRecordProto],
-) -> int:
+) -> tuple[list[object], int]:
     dedup = {sym.symbol_key: sym for sym in symbols if sym.file_path in dirty_paths}
     if not dedup:
-        return 0
+        return [], 0
     rows: list[SymbolNode] = []
     for sym in dedup.values():
         meta_obj = symbol_meta_from_raw(dict(sym.metadata)) if sym.metadata else None
@@ -202,37 +208,35 @@ async def _write_symbols(
                 param_count=sym.param_count,
             )
         )
-    for start in range(0, len(rows), _CHUNK_SIZE):
-        batch = rows[start : start + _CHUNK_SIZE]
-        await tx.execute(
-            insert_many(SymbolNode, batch).on_conflict_do_update(
-                SymbolNode.code_workspace_id,
-                SymbolNode.symbol_key,
-                update_cols=(
-                    SymbolNode.file_path,
-                    SymbolNode.node_kind_type_id,
-                    SymbolNode.language_type_id,
-                    SymbolNode.name,
-                    SymbolNode.qualified_name,
-                    SymbolNode.signature,
-                    SymbolNode.start_line,
-                    SymbolNode.end_line,
-                    SymbolNode.is_exported,
-                    SymbolNode.metadata_json,
-                    SymbolNode.cognitive_complexity,
-                    SymbolNode.param_count,
-                ),
-            )
+    stmts: list[object] = [
+        insert_many(SymbolNode, rows[start : start + _CHUNK_SIZE]).on_conflict_do_update(
+            SymbolNode.code_workspace_id,
+            SymbolNode.symbol_key,
+            update_cols=(
+                SymbolNode.file_path,
+                SymbolNode.node_kind_type_id,
+                SymbolNode.language_type_id,
+                SymbolNode.name,
+                SymbolNode.qualified_name,
+                SymbolNode.signature,
+                SymbolNode.start_line,
+                SymbolNode.end_line,
+                SymbolNode.is_exported,
+                SymbolNode.metadata_json,
+                SymbolNode.cognitive_complexity,
+                SymbolNode.param_count,
+            ),
         )
-    return len(rows)
+        for start in range(0, len(rows), _CHUNK_SIZE)
+    ]
+    return stmts, len(rows)
 
 
-async def _write_edges(
-    tx: Transaction,
+def _build_edge_stmts(
     ws_id: int,
     dirty_paths: set[str],
     edges: Sequence[EdgeRecordProto],
-) -> int:
+) -> tuple[list[object], int]:
     rows = [
         SymbolEdge(
             code_workspace_id=ws_id,
@@ -248,28 +252,39 @@ async def _write_edges(
         for e in edges
         if e.file_path in dirty_paths
     ]
-    for start in range(0, len(rows), _CHUNK_SIZE):
-        await tx.execute(insert_many(SymbolEdge, rows[start : start + _CHUNK_SIZE]))
-    return len(rows)
+    stmts: list[object] = [
+        insert_many(SymbolEdge, rows[start : start + _CHUNK_SIZE])
+        for start in range(0, len(rows), _CHUNK_SIZE)
+    ]
+    return stmts, len(rows)
 
 
 async def apply_writes(
     tx: Transaction,
     ws_id: int,
+    batch: WriteBatch,
     *,
-    upsert_files: Sequence[FileRecordProto],
-    tombstones: Sequence[str],
-    delete_files: Sequence[str],
-    symbols: Sequence[SymbolRecordProto],
-    edges: Sequence[EdgeRecordProto],
+    existing_paths: frozenset[str] | None = None,
+    commit: bool = False,
 ) -> tuple[int, int]:
-    dirty_paths = {f.file_path for f in upsert_files}
-    purge = sorted(set(delete_files) | set(tombstones) | dirty_paths)
-    await delete_workspace_files(tx, ws_id, purge)
-    await _upsert_files(tx, ws_id, upsert_files)
-    await _upsert_tombstones(tx, ws_id, tombstones)
-    sym_count = await _write_symbols(tx, ws_id, dirty_paths, symbols)
-    edge_count = await _write_edges(tx, ws_id, dirty_paths, edges)
+    dirty_paths = {f.file_path for f in batch.upsert_files}
+    raw_purge = set(batch.delete_files) | set(batch.tombstones) | dirty_paths
+    purge = sorted(raw_purge & existing_paths) if existing_paths is not None else sorted(raw_purge)
+    stmts: list[object] = []
+    if purge:
+        stmts.extend(_delete_stmts(ws_id, purge))
+    stmts.extend(_build_file_upsert_stmts(ws_id, batch.upsert_files))
+    tomb_stmt = _build_tombstone_stmt(ws_id, batch.tombstones)
+    if tomb_stmt is not None:
+        stmts.append(tomb_stmt)
+    sym_stmts, sym_count = _build_symbol_stmts(ws_id, dirty_paths, batch.symbols)
+    edge_stmts, edge_count = _build_edge_stmts(ws_id, dirty_paths, batch.edges)
+    stmts.extend(sym_stmts)
+    stmts.extend(edge_stmts)
+    if stmts:
+        async with tx.pipeline(commit=commit) as pipe:
+            for stmt in stmts:
+                pipe.add(stmt)  # ty: ignore[invalid-argument-type]
     return sym_count, edge_count
 
 
