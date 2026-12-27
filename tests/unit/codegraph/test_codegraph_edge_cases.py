@@ -26,7 +26,6 @@ _md_extract = importlib.import_module("pgdorm.codegraph._extract._md_extract")
 _meta = importlib.import_module("pgdorm.codegraph._schema._meta")
 _models = importlib.import_module("pgdorm.codegraph._query._models")
 _overlay = importlib.import_module("pgdorm.codegraph._query._overlay")
-_parse = importlib.import_module("pgdorm.codegraph._cli._parse")
 _py_extract = importlib.import_module("pgdorm.codegraph._extract._py_extract")
 _spans = importlib.import_module("pgdorm.codegraph._query._spans")
 _tele_parse = importlib.import_module("pgdorm.codegraph._sync._telemetry_parse")
@@ -40,18 +39,10 @@ def _write_exec_shim(path: Path, content: str) -> None:
 
 
 def test_cli_main_help_exits_zero() -> None:
-    with pytest.raises(SystemExit) as exc_info:
-        _cli.main(["--help"])
-    assert exc_info.value.code == 0
+    assert _cli.main(["--help"]) == 0
 
 
-async def test_cli_parse_format_and_mcp_edge_cases() -> None:
-    assert _cli._coerce_direction("forward") == "forward"
-    assert _cli._coerce_direction("reverse") == "reverse"
-    assert _cli._coerce_direction("both") == "both"
-    with pytest.raises(ValueError, match="Invalid direction"):
-        _cli._coerce_direction("diagonal")
-
+async def test_cli_parse_format_and_mcp_edge_cases(tmp_path: Path) -> None:
     empty_schema = cg.SchemaInspectResult(
         repo_key="demo",
         workspace="main",
@@ -79,21 +70,18 @@ async def test_cli_parse_format_and_mcp_edge_cases() -> None:
 
     assert _mcp_exec.opt_int_arg({"limit": 7}, "limit", 10) == 7
 
-    with pytest.raises(ValueError, match="Missing value for --limit"):
-        _parse.parse_cli_args(["explore", "--limit"])
-    with pytest.raises(ValueError, match="Unknown option: --bogus"):
-        _parse.parse_cli_args(["explore", "--bogus"])
+    # Offline `test` command catches diff-runner runtime failure cleanly (exit 1).
+    import io
 
-    trace_one = _parse.parse_cli_args(["trace", "only_src"])
-    assert trace_one is not None
-    assert trace_one.source == "only_src"
-    assert trace_one.target is None
-
-    audit_extra = _parse.parse_cli_args(["audit", "ignored_pos"])
-    assert audit_extra is not None
-    assert audit_extra.name == "audit"
-
-    assert _parse.parse_cli_args(["explore", "--help"]) is None
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    bad_root = tmp_path / "missing_repo_dir"
+    rc_err = await _cli.run_cli(
+        ["test", "--stack", "--root", str(bad_root)],
+        out_stream=out_buf,
+        err_stream=err_buf,
+    )
+    assert rc_err == 1
+    assert "Error:" in err_buf.getvalue()
 
 
 def test_discover_and_linker_edge_cases(tmp_path: Path) -> None:

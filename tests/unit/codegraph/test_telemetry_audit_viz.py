@@ -2,7 +2,6 @@
 
 import importlib
 import json
-import os
 import stat
 import sys
 from pathlib import Path
@@ -385,27 +384,6 @@ def test_schema_audit_telemetry_formatters_and_cli_parsing() -> None:
         top_hotspots=(),
     )
     assert "untransacted_writes=0" in _fmt_audit.format_audit_report(clean_audit)
-
-    # CLI parser smoke for new commands & flags.
-    p_sync = _cli._parse_cli_args(["sync", "--with-metrics", "--sql-cov", "cov.json"])
-    assert p_sync.name == "sync"
-    assert p_sync.with_metrics is True
-    assert p_sync.sql_cov == Path("cov.json")
-    p_tel = _cli._parse_cli_args(["ingest-telemetry", "--sql-cov", "cov.json"])
-    assert p_tel.name == "ingest-telemetry"
-    assert p_tel.sql_cov == Path("cov.json")
-    p_sch = _cli._parse_cli_args(["schema", "Guest"])
-    assert p_sch.name == "schema"
-    assert p_sch.target == "Guest"
-    p_aud = _cli._parse_cli_args(["audit"])
-    assert p_aud.name == "audit"
-    p_viz = _cli._parse_cli_args(
-        ["viz", "--mode", "schema", "--target", "Guest", "--format", "dot"]
-    )
-    assert p_viz.name == "viz"
-    assert p_viz.viz_mode == "schema"
-    assert p_viz.viz_format == "dot"
-    assert os.fspath(p_sync.sql_cov) == "cov.json"
 
     # Snake-case table filter matches PascalCase table name in schema inspection.
     _audit_mod = importlib.import_module("pgdorm.codegraph._query._audit")

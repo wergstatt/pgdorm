@@ -15,7 +15,6 @@ _fmt: Any = importlib.import_module("pgdorm.codegraph._cli._format")
 _fmt_graph: Any = importlib.import_module("pgdorm.codegraph._cli._format_graph")
 _mcp: Any = importlib.import_module("pgdorm.codegraph._cli._mcp")
 _mcp_exec: Any = importlib.import_module("pgdorm.codegraph._cli._mcp_exec")
-_parse: Any = importlib.import_module("pgdorm.codegraph._cli._parse")
 _cli: Any = importlib.import_module("pgdorm.codegraph._cli._app")
 
 GraphStatus = cg.GraphStatus
@@ -402,30 +401,6 @@ async def test_mcp_protocol_and_error_handling() -> None:
     assert "pgdorm_cg_explore" in init_resp["result"]["instructions"]
     assert init_resp["result"]["serverInfo"]["version"] == "2"
 
-    # CLI parser covers new flags (stats, --no-sync, --scope, --show-snippets, --include-*).
-    st_cmd = _parse.parse_cli_args(["stats", "--days", "14"])
-    assert st_cmd is not None
-    assert st_cmd.name == "stats"
-    assert st_cmd.days == 14
-    exp_cmd = _parse.parse_cli_args(
-        ["explore", "Pool", "--include-docs", "--include-tests", "--no-sync"]
-    )
-    assert exp_cmd is not None
-    assert exp_cmd.include_docs is True
-    assert exp_cmd.include_tests is True
-    assert exp_cmd.no_sync is True
-    c_cmd = _parse.parse_cli_args(["callers", "Pool", "--scope", "code", "--show-snippets"])
-    assert c_cmd is not None
-    assert c_cmd.caller_scope == "code"
-    assert c_cmd.show_snippets is True
-    ce_cmd = _parse.parse_cli_args(["callees", "Pool", "--show-snippets"])
-    assert ce_cmd is not None
-    assert ce_cmd.show_snippets is True
-    aff_cmd = _parse.parse_cli_args(["affected"])
-    assert aff_cmd is not None
-    assert aff_cmd.name == "affected"
-    assert aff_cmd.files == ()
-
     assert (
         await _mcp.dispatch_mcp_message(
             {"jsonrpc": "2.0", "method": "notifications/initialized"}, pool=None, repo_key="demo"
@@ -479,12 +454,70 @@ async def test_mcp_protocol_and_error_handling() -> None:
     assert replies[2]["result"] == {}
 
 
-async def test_cli_help_and_missing_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_codegraph_lazy_import_boundary() -> None:
+    import os
+    import subprocess
+    import sys
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_", "COVERAGE_"))}
+    lazy_res = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys, pgdorm.codegraph; "
+                "assert 'typer' not in sys.modules; "
+                "assert 'rich' not in sys.modules"
+            ),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert lazy_res.returncode == 0, lazy_res.stderr
+
+
+async def test_cli_help_validation_and_missing_dsn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from typer.testing import CliRunner
+
     main_mod = importlib.import_module("pgdorm.codegraph.__main__")
     assert callable(main_mod.main)
     monkeypatch.delenv("PGDORM_CODEGRAPH_DSN", raising=False)
     out = io.StringIO()
     err = io.StringIO()
     assert await _cli.run_cli(["--help"], out_stream=out, err_stream=err) == 0
+    assert await _cli.run_cli([], out_stream=out, err_stream=err) == 0
     assert await _cli.run_cli(["init"], out_stream=out, err_stream=err) == 1
     assert "PGDORM_CODEGRAPH_DSN" in err.getvalue()
+
+    typer_mod: Any = importlib.import_module("pgdorm.codegraph._cli._typer_app")
+    assert typer_mod.APP.pretty_exceptions_show_locals is False
+    runner = CliRunner()
+    for ok_argv in (
+        ["--help"],
+        ["-h"],
+        ["explore", "--help"],
+        ["callers", "--help"],
+        ["test", "--help"],
+        ["viz", "--help"],
+        ["audit"],
+    ):
+        res = runner.invoke(typer_mod.APP, ok_argv)
+        assert res.exit_code == 0, f"{ok_argv}: {res.output}"
+
+    for bad_argv in (
+        ["explore", "--limit"],
+        ["explore", "--bogus"],
+        ["audit", "unexpected_pos"],
+        ["callers", "Pool", "--scope", "invalid"],
+        ["trace", "a", "b", "--direction", "diagonal"],
+        ["test", "--tier", "bogus"],
+        ["viz", "--mode", "nope"],
+        ["viz", "--format", "png"],
+        ["bogus-cmd"],
+    ):
+        res_bad = runner.invoke(typer_mod.APP, bad_argv)
+        assert res_bad.exit_code == 2, f"{bad_argv}: expected exit 2, got {res_bad.exit_code}"

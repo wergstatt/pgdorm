@@ -443,10 +443,10 @@ async def test_cli_commands_and_mcp_tools_live(pg_db: TestDB, tmp_path: Path) ->
     assert "tests/unit/test_service.py" in payload["unit_tests"]
     assert "tests/integration/test_live.py" in payload["integration_tests"]
 
-    # Invalid tier in CLI test subcommand prints Error and exits 1.
+    # Invalid tier in CLI test subcommand fails fast via Typer validation (exit 2).
     rc_bad, _, err_bad = await run(["test", "--tier", "bogus", "--root", str(repo)])
-    assert rc_bad == 1
-    assert "Invalid --tier" in err_bad
+    assert rc_bad == 2
+    assert "--tier" in err_bad
 
     # Query failure against unreachable DSN falls back gracefully to None.
     assert (

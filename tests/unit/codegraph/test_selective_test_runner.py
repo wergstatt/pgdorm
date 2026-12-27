@@ -15,7 +15,6 @@ import pgdorm.codegraph as cg
 _diff_parse: Any = importlib.import_module("pgdorm.codegraph._cli._diff_parse")
 _discover: Any = importlib.import_module("pgdorm.codegraph._extract._discover")
 _offline: Any = importlib.import_module("pgdorm.codegraph._query._offline")
-_parse: Any = importlib.import_module("pgdorm.codegraph._cli._parse")
 _spans: Any = importlib.import_module("pgdorm.codegraph._query._spans")
 _test_cmd: Any = importlib.import_module("pgdorm.codegraph._cli._test_cmd")
 _viz: Any = importlib.import_module("pgdorm.codegraph._query._viz")
@@ -201,18 +200,12 @@ async def test_cli_test_command_offline_tiers_json_dry_run_and_exec(
 
     # Dry-run with --node-ids and --tier unit.
     out = io.StringIO()
-    cmd = _parse.parse_cli_args(
-        [
-            "test",
-            "python/app/models.py",
-            "--tier",
-            "unit",
-            "--node-ids",
-            "--dry-run",
-            "--no-sync",
-            "--root",
-            str(repo),
-        ]
+    cmd = _test_cmd.TestCmdOptions(
+        files=("python/app/models.py",),
+        tier="unit",
+        node_ids=True,
+        dry_run=True,
+        no_sync=True,
     )
     scope = cg.WorkspaceScope(repo_key="cli_repo")
     rc = await _test_cmd.run_test_command(
@@ -227,9 +220,7 @@ async def test_cli_test_command_offline_tiers_json_dry_run_and_exec(
     # --json output with --tier all + --diff using fake VCS runner.
     out_json = io.StringIO()
     (repo / ".jj").mkdir()
-    cmd_json = _parse.parse_cli_args(
-        ["test", "--stack", "--tier", "all", "--json", "--dry-run", "--root", str(repo)]
-    )
+    cmd_json = _test_cmd.TestCmdOptions(stack=True, tier="all", as_json=True, dry_run=True)
     rc_j = await _test_cmd.run_test_command(
         cmd_json,
         scope=scope,
@@ -256,16 +247,8 @@ async def test_cli_test_command_offline_tiers_json_dry_run_and_exec(
         seen_cmds.append(list(argv))
         return 0
 
-    cmd_exec = _parse.parse_cli_args(
-        [
-            "test",
-            "python/app/models.py",
-            "examples/widget_tour.py",
-            "--tier",
-            "all",
-            "--root",
-            str(repo),
-        ]
+    cmd_exec = _test_cmd.TestCmdOptions(
+        files=("python/app/models.py", "examples/widget_tour.py"), tier="all"
     )
     out_exec = io.StringIO()
     rc_e = await _test_cmd.run_test_command(
@@ -282,18 +265,8 @@ async def test_cli_test_command_offline_tiers_json_dry_run_and_exec(
 
     # Text summary with diff_range and unreachable DSN fallback to offline.
     out_diff_txt = io.StringIO()
-    cmd_diff_txt = _parse.parse_cli_args(
-        [
-            "test",
-            "--stack",
-            "--tier",
-            "unit",
-            "--dry-run",
-            "--dsn",
-            "postgresql://127.0.0.1:1/bad",
-            "--root",
-            str(repo),
-        ]
+    cmd_diff_txt = _test_cmd.TestCmdOptions(
+        stack=True, tier="unit", dry_run=True, dsn="postgresql://127.0.0.1:1/bad"
     )
     rc_dt = await _test_cmd.run_test_command(
         cmd_diff_txt,
@@ -310,7 +283,7 @@ async def test_cli_test_command_offline_tiers_json_dry_run_and_exec(
 
     # Empty selection returns 0 without running pytest.
     out_empty = io.StringIO()
-    cmd_empty = _parse.parse_cli_args(["test", "README.md", "--tier", "unit", "--root", str(repo)])
+    cmd_empty = _test_cmd.TestCmdOptions(files=("README.md",), tier="unit")
     rc_empty = await _test_cmd.run_test_command(
         cmd_empty,
         scope=scope,
@@ -341,7 +314,7 @@ async def test_cli_test_command_offline_tiers_json_dry_run_and_exec(
     # Invalid tier raises ValueError.
     with pytest.raises(ValueError, match="Invalid --tier"):
         await _test_cmd.run_test_command(
-            _parse.parse_cli_args(["test", "--tier", "bogus"]),
+            _test_cmd.TestCmdOptions(tier="bogus"),
             scope=scope,
             root=repo,
             out=io.StringIO(),

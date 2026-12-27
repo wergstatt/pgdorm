@@ -23,7 +23,7 @@ async def test_codegraph_live_edge_cases(pg_db: TestDB, tmp_path: Path) -> None:
     pool = pg_db
     await cg.init_codegraph(pool)
 
-    # 1. CLI unknown command inside connected dispatch + top-level exception handler.
+    # 1. Unknown command fails fast at Typer parse time (exit 2); connected error exits 1.
     out_buf = io.StringIO()
     err_buf = io.StringIO()
     rc = await _cli.run_cli(
@@ -31,8 +31,27 @@ async def test_codegraph_live_edge_cases(pg_db: TestDB, tmp_path: Path) -> None:
         out_stream=out_buf,
         err_stream=err_buf,
     )
-    assert rc == 1
-    assert "Unknown command: 'bogus-cmd'" in err_buf.getvalue()
+    assert rc == 2
+    assert "No such command" in err_buf.getvalue()
+
+    err_rt = io.StringIO()
+    rc_rt = await _cli.run_cli(
+        [
+            "affected",
+            "--diff",
+            "--root",
+            str(tmp_path / "nonexistent_diff_root"),
+            "--dsn",
+            pool.dsn,
+            "--repo-key",
+            "edge_cli",
+            "--no-sync",
+        ],
+        out_stream=io.StringIO(),
+        err_stream=err_rt,
+    )
+    assert rc_rt == 1
+    assert "Error:" in err_rt.getvalue()
 
     # 2. Repo with ensure_fresh_sync(stat_cache=None) on cold sync and incremental sync.
     repo = tmp_path / "edge_repo"

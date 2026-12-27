@@ -7,11 +7,11 @@ import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
 from pgdorm.codegraph._cli._diff_parse import collect_diff_result
-from pgdorm.codegraph._cli._parse import ParsedCommand
 from pgdorm.codegraph._query import (
     TestSelectionResult,
     WorkspaceScope,
@@ -25,6 +25,24 @@ from pgdorm.codegraph._schema import ENV_DSN_VAR
 from pgdorm.runtime import Pool, PoolConfig
 
 _VALID_TIERS: frozenset[str] = frozenset({"unit", "integration", "docs", "all"})
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TestCmdOptions:
+    """Typed options for `pgdorm-codegraph test` selective test execution."""
+
+    dsn: str | None = None
+    files: tuple[str, ...] = ()
+    rev: str | None = None
+    from_rev: str | None = None
+    to_rev: str | None = None
+    stack: bool = False
+    tier: str = "all"
+    node_ids: bool = False
+    dry_run: bool = False
+    as_json: bool = False
+    max_depth: int = 4
+    no_sync: bool = False
 
 
 def _resolve_optional_dsn(explicit_dsn: str | None) -> str:
@@ -186,7 +204,7 @@ def _format_text_summary(
 
 
 async def run_test_command(
-    cmd: ParsedCommand,
+    cmd: TestCmdOptions,
     *,
     scope: WorkspaceScope,
     root: Path,
