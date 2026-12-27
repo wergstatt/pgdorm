@@ -161,7 +161,7 @@ def test_ci_uses_locked_uv_sync_and_no_rust_toolchain() -> None:
         assert "cargo " not in line, f".gitlab-ci.yml:{lineno} still references cargo"
         assert "docker:28-dind" not in line, f".gitlab-ci.yml:{lineno} still references DinD"
         assert "cyclopts" not in line, f".gitlab-ci.yml:{lineno} still references cyclopts"
-    assert 'PGDORM_CI_RUNNER_TAG: "saas-linux-small-amd64"' in ci_text
+    assert 'PGDORM_CI_RUNNER_TAG: "macos-arm64"' in ci_text
     assert "${PGDORM_CI_RUNNER_TAG}" in ci_text
     lint_body = ci_text.split("\npython-lint:\n", 1)[1].split("\n\n", 1)[0]
     assert "GIT_DEPTH: 0" in lint_body

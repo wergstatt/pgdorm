@@ -255,9 +255,10 @@ def test_cli_main_and_module_entrypoint(capsys: pytest.CaptureFixture[str]) -> N
 
     prev_argv = sys.argv[:]
     try:
+        importlib.import_module("pgdorm.migrate.__main__")
         sys.argv = ["pgdorm", "--help"]
         with pytest.raises(SystemExit) as exc_mod:
-            runpy.run_module("pgdorm.migrate", run_name="__main__")
+            runpy.run_path(str(Path(pgdm.__file__).with_name("__main__.py")), run_name="__main__")
         assert exc_mod.value.code == 0
     finally:
         sys.argv = prev_argv

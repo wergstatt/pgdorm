@@ -1,4 +1,4 @@
-<!-- archmap source sha256=81fa41c749daec1c30dfa1db70d33210ceb8a05eec95cbd4a342f6caa96b2afa -->
+<!-- archmap source sha256=28c866f93ed8ea81bd38ffa8052f96be9f7b503125a9c90f3d1cca00e09205c1 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 810" role="img" aria-label="pgdorm Pure-Python Architectural Constellation" style="max-width:1440px;margin-inline:auto">
 <style>
 .dorm-constellation{--dc-bg:#fffdf8;--dc-panel:#f5f0e6;--dc-ink:#1e1915;--dc-muted:#61564c;--dc-line:#d4cab8;--dc-c-cg:#7b4b94;--dc-c-test:#b37412;--dc-c-fac:#475569;--dc-c-mig:#146352;--dc-c-rt:#1e508c;--dc-c-qry:#24608d;--dc-c-mod:#2f649c;--dc-c-enum:#163b68;--dc-c-cmp:#334155;--dc-t-cg:#f3edf8;--dc-t-test:#fbf1d9;--dc-t-fac:#f1f5f9;--dc-t-mig:#e3f2ed;--dc-t-rt:#e6eef8;--dc-t-qry:#e8f0f6;--dc-t-mod:#eaf1f8;--dc-t-enum:#e3ebf5;--dc-t-cmp:#edf2f7;--dc-d0:0.42;--dc-d1:0.62;--dc-d2:0.82;--dc-d3:1.00;font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -97,7 +97,7 @@
   <rect class="bar-py-pgdorm" x="536.0" y="98.0" width="4.5" height="174.0" rx="2.2"/>
   <text x="548.0" y="116.0" class="card-hdr">pgdorm / typing</text>
   <text x="698.0" y="116.0" text-anchor="end" class="card-cnt">2f</text>
-  <rect class="hull-py-testing" x="732.0" y="98.0" width="206.0" height="174.0" rx="10"><title>pgdorm.testing: 18 files, 637 symbols</title></rect>
+  <rect class="hull-py-testing" x="732.0" y="98.0" width="206.0" height="174.0" rx="10"><title>pgdorm.testing: 18 files, 638 symbols</title></rect>
   <rect class="bar-py-testing" x="732.0" y="98.0" width="4.5" height="174.0" rx="2.2"/>
   <text x="744.0" y="116.0" class="card-hdr">pgdorm.testing</text>
   <text x="928.0" y="116.0" text-anchor="end" class="card-cnt">18f</text>
@@ -611,7 +611,7 @@
   <circle class="dot dot-py-testing d2" cx="801.7" cy="189.7" r="3.8"><title>python/pgdorm/testing/_factory_values.py (47 symbols)</title></circle>
   <circle class="dot dot-py-testing d2" cx="856.9" cy="160.1" r="3.2"><title>python/pgdorm/testing/_fixtures.py (23 symbols)</title></circle>
   <circle class="dot dot-py-testing d2" cx="837.2" cy="175.8" r="4.1"><title>python/pgdorm/testing/_matchers.py (64 symbols)</title></circle>
-  <circle class="dot dot-py-testing d2" cx="866.5" cy="179.5" r="3.7"><title>python/pgdorm/testing/_native_pg.py (42 symbols)</title></circle>
+  <circle class="dot dot-py-testing d2" cx="866.5" cy="179.5" r="3.7"><title>python/pgdorm/testing/_native_pg.py (43 symbols)</title></circle>
   <circle class="dot dot-py-testing d2" cx="892.2" cy="184.9" r="2.9"><title>python/pgdorm/testing/_providers.py (13 symbols)</title></circle>
   <circle class="dot dot-py-testing d2" cx="814.9" cy="166.0" r="3.6"><title>python/pgdorm/testing/_pytest_plugin.py (36 symbols)</title></circle>
   <circle class="dot dot-py-testing d2" cx="826.9" cy="148.9" r="2.6"><title>python/pgdorm/testing/_rls_cov.py (7 symbols)</title></circle>

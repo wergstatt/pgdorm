@@ -270,6 +270,11 @@ def _marker_is_current(
     )
 
 
+def _postgres_env() -> dict[str, str]:
+    """Return an env with `LC_ALL` set so macOS postmaster stays single-threaded."""
+    return {**os.environ, "LC_ALL": os.environ.get("LC_ALL") or "C"}
+
+
 def _bootstrap_stage_cluster(bins: PgBinaries, stage_dir: Path, password: str) -> None:
     if bins.psql is None:
         raise RuntimeError(f"Native PostgreSQL {bins.major} bin dir {bins.bin_dir} lacks `psql`.")
@@ -301,6 +306,7 @@ def _bootstrap_stage_cluster(bins: PgBinaries, stage_dir: Path, password: str) -
                 ],
                 stdout=log_f,
                 stderr=log_f,
+                env=_postgres_env(),
                 start_new_session=True,
             )
             try:
@@ -442,6 +448,7 @@ class NativePgCluster:
                 ],
                 stdout=log_file,
                 stderr=log_file,
+                env=_postgres_env(),
                 start_new_session=True,
             )  # fmt: skip
             _wait_for_ready(self._proc, log_path)
