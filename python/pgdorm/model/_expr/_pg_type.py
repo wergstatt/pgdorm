@@ -47,6 +47,7 @@ _PG_OID_SQL: dict[str, tuple[str, int, int]] = {
     "int8range": ("INT8RANGE", 3926, 3927),
     "jsonpath": ("JSONPATH", 4072, 4073),
     "xid8": ("XID8", 5069, 271),
+    "oid8": ("OID8", 6437, 6438),
 }
 
 _PG_ALIAS_TO_CANON: dict[str, str] = {
@@ -69,9 +70,15 @@ _PG_ALIAS_TO_CANON: dict[str, str] = {
 
 _VARCHAR_RE = re.compile(r"^(?:varchar|character varying)\((\d+)\)$")
 _NUMERIC_RE = re.compile(r"^(?:numeric|decimal)\((\d+)(?:,\s*(\d+))?\)$")
+_MALFORMED_BUILTIN_PREFIXES: tuple[str, ...] = (
+    "varchar(",
+    "character varying(",
+    "numeric(",
+    "decimal(",
+)
+_IDENT_PART = r'(?:[a-zA-Z_][a-zA-Z0-9_]*|"(?:[^"\x00]|"")+")'
 _CUSTOM_TYPE_RE = re.compile(
-    r"^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?"
-    r"(?:\([a-zA-Z0-9_,\s.\-]+\))?(?:\[\])*$"
+    rf"^{_IDENT_PART}(?:\.{_IDENT_PART})?(?:\([a-zA-Z0-9_,\s.\-]+\))?(?:\[\])*$"
 )
 _JSON_BASE_TYPES = frozenset({"json", "jsonb", "jsonpath"})
 
@@ -122,7 +129,7 @@ def _make_pg_type(sql_b: str, canon_b: str, oid_pair: tuple[int, int], dims: int
         canonical=f"{norm_canon}{suffix}",
         oid=arr_oid if dims > 0 else scalar_oid,
         is_array=dims > 0,
-        elem_type=norm_canon if dims > 0 else None,
+        elem_type=f"{norm_canon}{'[]' * (dims - 1)}" if dims > 0 else None,
     )
 
 
@@ -146,13 +153,15 @@ def _parse_builtin_pg_type(base: str, dims: int, raw: str) -> PgType:
         sql_mod = f"({m.group(1)}, {m.group(2)})" if m.group(2) is not None else f"({m.group(1)})"
         can_mod = f"({m.group(1)},{m.group(2)})" if m.group(2) is not None else f"({m.group(1)})"
         return _make_pg_type(f"NUMERIC{sql_mod}", f"numeric{can_mod}", (1700, 1231), dims)
+    if low.startswith(_MALFORMED_BUILTIN_PREFIXES):
+        raise TypeError(f"Invalid PostgreSQL type modifier: {raw!r}")
     canon = _PG_ALIAS_TO_CANON.get(low, low)
     if canon in _PG_OID_SQL:
         sql_b, s_oid, a_oid = _PG_OID_SQL[canon]
         return _make_pg_type(sql_b, canon, (s_oid, a_oid), dims)
     if _CUSTOM_TYPE_RE.match(base):
         return _make_pg_type(base, base, (0, 0), dims)
-    raise ValueError(f"Unsupported PostgreSQL type: {raw!r}")
+    raise TypeError(f"Unsupported PostgreSQL type: {raw!r}")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
