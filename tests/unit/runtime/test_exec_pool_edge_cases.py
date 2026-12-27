@@ -424,6 +424,7 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
         op_tag = None
         shape_hash = 1
         cacheable = True
+        requires_pg19 = False
 
     w = _exec_cw.compiled_to_wire(_FakeCompiled())
     assert w.result_formats == ()
@@ -461,17 +462,17 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
     assert eng_tx.released[-1].poisoned is True
 
     # Non-tx DDL error branch + standalone DDL error branch
-    class _BadDdl:
-        sql = "VACUUM FAIL_ME"
+    with pytest.raises(PostgresError):
+        await _exec_cw.execute_standalone_ddl(
+            eng_tx, _exec_cw.CompiledDdl(sql="VACUUM FAIL_ME"), allow_tx_search_path=True
+        )
 
     with pytest.raises(PostgresError):
-        await _exec_cw.execute_standalone_ddl(eng_tx, _BadDdl(), allow_tx_search_path=True)  # ty: ignore[invalid-argument-type]
-
-    class _BadTxDdl:
-        sql = "CREATE TABLE FAIL_ME (id int)"
-
-    with pytest.raises(PostgresError):
-        await _exec_cw.execute_standalone_ddl(eng_tx, _BadTxDdl(), allow_tx_search_path=True)  # ty: ignore[invalid-argument-type]
+        await _exec_cw.execute_standalone_ddl(
+            eng_tx,
+            _exec_cw.CompiledDdl(sql="CREATE TABLE FAIL_ME (id int)"),
+            allow_tx_search_path=True,
+        )
 
     # _run_with_stale_retry: 0A000 retry then non-PgWireError + rollback failure
     attempts = 0

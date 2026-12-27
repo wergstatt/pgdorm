@@ -89,7 +89,7 @@ async def _stream_from_pool_gen(
                 local_settings=local_settings,
             )
         wire = compiled_to_wire(compiled)
-        timeout_ms: int | None = getattr(compiled, "timeout_ms", None)
+        timeout_ms = compiled.timeout_ms
         prefix: list[WireStmt] = []
         suffix: list[WireStmt] = []
         sp_prefix = make_search_path_prefix(engine)
@@ -181,7 +181,7 @@ async def stream_from_tx(
             in_tx=True,
             local_settings=local_settings,
         )
-    timeout_ms: int | None = getattr(compiled, "timeout_ms", None)
+    timeout_ms = compiled.timeout_ms
     if timeout_ms is not None:
         prefix.extend(
             (

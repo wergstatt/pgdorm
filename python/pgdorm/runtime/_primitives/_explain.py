@@ -1,10 +1,10 @@
 """PostgreSQL EXPLAIN (FORMAT JSON) plan tree (`PlanNode`, `ExplainPlan`) and policy checks."""
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from pgdorm.model import Table
+from pgdorm.model import Table, TableInfo
 from pgdorm.runtime._primitives._options import ExplainPolicy
 
 
@@ -112,8 +112,8 @@ def _iter_nodes(node: PlanNode) -> list[PlanNode]:
     return out
 
 
-def _sum_opt_int(nodes: list[PlanNode], attr: str) -> int | None:
-    vals = [getattr(n, attr) for n in nodes if getattr(n, attr) is not None]
+def _sum_opt_int(nodes: list[PlanNode], getter: Callable[[PlanNode], int | None]) -> int | None:
+    vals = [v for n in nodes if (v := getter(n)) is not None]
     if not vals:
         return None
     return sum(vals)
@@ -154,10 +154,16 @@ def _append_structure_lines(node: PlanNode, depth: int, lines: list[str]) -> Non
         sub = "  "
     if node.sort_key:
         lines.append(f"{sub}sort_key: {', '.join(node.sort_key)}")
-    for attr in ("index_cond", "recheck_cond", "hash_cond", "merge_cond", "join_filter", "filter"):
-        val = getattr(node, attr)
+    for label, val in (
+        ("index_cond", node.index_cond),
+        ("recheck_cond", node.recheck_cond),
+        ("hash_cond", node.hash_cond),
+        ("merge_cond", node.merge_cond),
+        ("join_filter", node.join_filter),
+        ("filter", node.filter),
+    ):
         if val:
-            lines.append(f"{sub}{attr}: {val}")
+            lines.append(f"{sub}{label}: {val}")
     for child in node.plans:
         _append_structure_lines(child, depth + 1, lines)
 
@@ -165,9 +171,8 @@ def _append_structure_lines(node: PlanNode, depth: int, lines: list[str]) -> Non
 def _except_table_names(except_tables: Iterable[type[Table]]) -> set[str]:
     names: set[str] = set()
     for tbl in except_tables:
-        name = getattr(tbl, "__pg_table__", None)
-        if isinstance(name, str):
-            names.add(name)
+        if isinstance(tbl, type) and (meta := TableInfo.try_of(tbl)) is not None and meta.table:
+            names.add(meta.table)
         elif isinstance(tbl, str):
             names.add(tbl)
     return names
@@ -253,19 +258,19 @@ class ExplainPlan:
 
     @property
     def shared_hit_blocks(self) -> int | None:
-        return _sum_opt_int(self._all_nodes, "shared_hit_blocks")
+        return _sum_opt_int(self._all_nodes, lambda n: n.shared_hit_blocks)
 
     @property
     def shared_read_blocks(self) -> int | None:
-        return _sum_opt_int(self._all_nodes, "shared_read_blocks")
+        return _sum_opt_int(self._all_nodes, lambda n: n.shared_read_blocks)
 
     @property
     def temp_read_blocks(self) -> int | None:
-        return _sum_opt_int(self._all_nodes, "temp_read_blocks")
+        return _sum_opt_int(self._all_nodes, lambda n: n.temp_read_blocks)
 
     @property
     def temp_written_blocks(self) -> int | None:
-        return _sum_opt_int(self._all_nodes, "temp_written_blocks")
+        return _sum_opt_int(self._all_nodes, lambda n: n.temp_written_blocks)
 
     def summary(self) -> str:
         return " -> ".join(_format_node_summary(n) for n in self._all_nodes)

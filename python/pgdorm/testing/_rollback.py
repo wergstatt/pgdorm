@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal, Never, overload
+from typing import Literal, Never, Protocol, overload, runtime_checkable
 from uuid import UUID
 
 from pgdorm.testing._root import pgd
@@ -69,10 +69,14 @@ def _guard_sql_text(sql: str) -> None:
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
 
 
+@runtime_checkable
+class _HasSqlText(Protocol):
+    sql: object
+
+
 def _guard_rollback_stmt(stmt: object) -> None:
-    raw_sql = getattr(stmt, "sql", None)
-    if isinstance(raw_sql, str):
-        _guard_sql_text(raw_sql)
+    if isinstance(stmt, _HasSqlText) and isinstance(stmt.sql, str):
+        _guard_sql_text(stmt.sql)
         return
     try:
         compiled = pgd.compile(stmt)

@@ -27,6 +27,7 @@ from pgdorm.model import (
     OldNewNode,
     ParamNode,
     SubqueryNode,
+    TableInfo,
     TupleNode,
     UnaryOpNode,
 )
@@ -125,15 +126,17 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
 
     # 3. NULLS NOT DISTINCT constraint & index helpers + ON CONFLICT DO NOTHING
     fake_nnd_uq = SimpleNamespace(
-        __pg_resolved_uniques__=(SimpleNamespace(columns=("code",), nulls_not_distinct=True),),
-        __pg_resolved_indexes__=(),
+        __pg_meta__=TableInfo(
+            resolved_uniques=(SimpleNamespace(columns=("code",), nulls_not_distinct=True),),  # ty: ignore[invalid-argument-type]
+        ),
     )
     assert _has_nulls_not_distinct(fake_nnd_uq, ("code",)) is True
     assert _has_nulls_not_distinct(fake_nnd_uq, ("missing_col",)) is False
     fake_nnd_ix = SimpleNamespace(
-        __pg_resolved_uniques__=(),
-        __pg_resolved_indexes__=(
-            SimpleNamespace(unique=True, columns=("tag",), nulls_not_distinct=True),
+        __pg_meta__=TableInfo(
+            resolved_indexes=(
+                SimpleNamespace(unique=True, columns=("tag",), nulls_not_distinct=True),  # ty: ignore[invalid-argument-type]
+            ),
         ),
     )
     assert _has_nulls_not_distinct(fake_nnd_ix, ("tag",)) is True
@@ -144,14 +147,13 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
         "NndFake",
         (),
         {
-            "__pg_schema__": "desk",
-            "__pg_table__": "guest",
-            "__pg_pk_order__": ("guest_id",),
-            "__pg_columns__": Guest.__pg_columns__,
-            "__pg_resolved_uniques__": (
-                SimpleNamespace(columns=("email",), nulls_not_distinct=True),
+            "__pg_meta__": TableInfo(
+                schema="desk",
+                table="guest",
+                pk_order=("guest_id",),
+                columns=Guest.__pg_columns__,
+                resolved_uniques=(SimpleNamespace(columns=("email",), nulls_not_distinct=True),),  # ty: ignore[invalid-argument-type]
             ),
-            "__pg_resolved_indexes__": (),
         },
     )
     assert len(_target_conflict_cols(nnd_tbl, ())) >= 2
@@ -614,11 +616,11 @@ def test_remaining_compiler_branch_edge_cases() -> None:
         "NoKeyTbl",
         (),
         {
-            "__pg_schema__": "s",
-            "__pg_table__": "no_key",
-            "__pg_pk_order__": (),
-            "__pg_columns__": {},
-            "__pg_resolved_uniques__": (SimpleNamespace(columns=()),),
+            "__pg_meta__": TableInfo(
+                schema="s",
+                table="no_key",
+                resolved_uniques=(SimpleNamespace(columns=()),),  # ty: ignore[invalid-argument-type]
+            ),
         },
     )
     assert _target_conflict_cols(no_key_tbl, ()) == []

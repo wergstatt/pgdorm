@@ -3,14 +3,39 @@
 import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
-from pgdorm.model import MultipleResultsError, NoResultError, Table
+from pgdorm.model import MultipleResultsError, NoResultError, Table, TableAlias
+from pgdorm.query import (
+    BoundQuery,
+    CompiledQuery,
+    Delete,
+    Insert,
+    InsertMany,
+    Merge,
+    PreparedQuery,
+    Returning,
+    Select,
+    Update,
+    UpdateMany,
+    WithQuery,
+    WriteWithQuery,
+)
 from pgdorm.runtime._exec._compile_wire import make_set_config_stmt
-from pgdorm.runtime._primitives import OnCommitError, PgConnection, WireStmt
+from pgdorm.runtime._primitives import ExplainOptions, OnCommitError, PgConnection, WireStmt
 
 type MissingErrorArg = type[BaseException] | Callable[[], BaseException] | None
 type OnCommitCb = Callable[[], object | Awaitable[object]]
+
+
+@runtime_checkable
+class _HasOpTag(Protocol):
+    op_tag: str | None
+
+
+@runtime_checkable
+class _HasAclose(Protocol):
+    def aclose(self) -> Awaitable[object]: ...
 
 
 async def run_on_commit_callbacks(cbs: list[OnCommitCb]) -> None:
@@ -36,45 +61,45 @@ class QueryErrorContext:
 
 
 def _pg_table_name(candidate: object) -> str | None:
+    if isinstance(candidate, TableAlias):
+        candidate = candidate.__pg_meta__.table_cls
     if isinstance(candidate, type) and issubclass(candidate, Table):
-        name = getattr(candidate, "__pg_table__", None)
-        return name if isinstance(name, str) else None
+        return candidate.__pg_meta__.table or None
     return None
 
 
 def _table_name_of(obj: object) -> str | None:
-    src = getattr(obj, "source", None)
-    for cand in (
-        obj,
-        getattr(obj, "table", None),
-        getattr(obj, "_table", None),
-        src,
-        getattr(src, "table", None),
-    ):
-        name = _pg_table_name(cand)
-        if name is not None:
-            return name
-    return None
+    if isinstance(obj, Select):
+        return _pg_table_name(obj.source)
+    if isinstance(obj, (Insert, InsertMany, Update, UpdateMany, Delete, Merge)):
+        return _pg_table_name(obj.table)
+    return _pg_table_name(obj)
+
+
+def _unwrap_step(cur: object) -> object:
+    if isinstance(cur, BoundQuery):
+        return cur.prepared
+    if isinstance(cur, PreparedQuery):
+        return cur._stmt
+    if isinstance(cur, (WithQuery, WriteWithQuery)):
+        return cur.query
+    if isinstance(cur, Returning):
+        return cur.stmt
+    return cur
 
 
 def _unwrap_stmt_for_context(stmt: object) -> tuple[object, str | None]:
     cur = stmt
-    tag: str | None = getattr(cur, "op_tag", None) or getattr(cur, "_op_tag", None)
+    tag: str | None = cur.op_tag if isinstance(cur, _HasOpTag) else None
     for _ in range(6):
-        if tag is None:
-            tag = getattr(cur, "op_tag", None) or getattr(cur, "_op_tag", None)
-        nxt = (
-            getattr(cur, "dml", None)
-            or getattr(cur, "query", None)
-            or getattr(cur, "stmt", None)
-            or getattr(cur, "prepared", None)
-            or getattr(cur, "_stmt", None)
-        )
-        if nxt is None or nxt is cur:
+        if tag is None and isinstance(cur, _HasOpTag):
+            tag = cur.op_tag
+        nxt = _unwrap_step(cur)
+        if nxt is cur:
             break
         cur = nxt
-    if tag is None:
-        tag = getattr(cur, "op_tag", None) or getattr(cur, "_op_tag", None)
+    if tag is None and isinstance(cur, _HasOpTag):
+        tag = cur.op_tag
     return cur, tag
 
 
@@ -197,19 +222,19 @@ class _PipelineOpProto(Protocol):
     def wire(self) -> WireStmt: ...
 
     @property
-    def compiled(self) -> object: ...
+    def compiled(self) -> CompiledQuery: ...
 
 
 def expand_pipeline_ops(ops: Sequence[_PipelineOpProto]) -> tuple[list[WireStmt], list[int], bool]:
     """Expand pipeline ops with optional per-op timeout save/set/restore brackets."""
-    has_timeout = any(getattr(op.compiled, "timeout_ms", None) is not None for op in ops)
+    has_timeout = any(op.compiled.timeout_ms is not None for op in ops)
     if not has_timeout:
         return [op.wire for op in ops], list(range(len(ops))), False
     wires: list[WireStmt] = []
     indices: list[int] = []
     for op in ops:
         wire = op.wire
-        timeout_ms: int | None = getattr(op.compiled, "timeout_ms", None)
+        timeout_ms = op.compiled.timeout_ms
         if timeout_ms is None:
             indices.append(len(wires))
             wires.append(wire)
@@ -225,20 +250,15 @@ def expand_pipeline_ops(ops: Sequence[_PipelineOpProto]) -> tuple[list[WireStmt]
 def validate_tx_explain_options(options: object) -> None:
     if options is None:
         return
-    if type(options).__name__ != "ExplainOptions":
+    if not isinstance(options, ExplainOptions):
         raise TypeError(f"options must be an ExplainOptions instance, got {type(options).__name__}")
-    if (
-        getattr(options, "role", None) is not None
-        or getattr(options, "local_settings", None) is not None
-    ):
+    if options.role is not None or options.local_settings is not None:
         raise ValueError("tx.explain() inherits the active transaction's role and local_settings")
 
 
 async def close_active_stream(stream: object) -> None:
-    if stream is not None:
-        aclose = getattr(stream, "aclose", None)
-        if callable(aclose):
-            await aclose()
+    if isinstance(stream, _HasAclose):
+        await stream.aclose()
 
 
 async def rollback_if_in_tx(conn: PgConnection) -> None:

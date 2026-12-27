@@ -10,6 +10,9 @@ from pathlib import Path
 from pgdorm.codegraph._extract import (
     EdgeKind,
     ExistingFileMeta,
+    ExtractedEdge,
+    ExtractedFile,
+    ExtractedSymbol,
     NodeKind,
     SeedSymbol,
     discover_source_stats,
@@ -175,27 +178,27 @@ def _existing_meta_and_seeds(
 
 
 def _serialize_delta_entries(
-    inc_files: Sequence[object],
-    inc_syms: Sequence[object],
-    inc_edges: Sequence[object],
+    inc_files: Sequence[ExtractedFile],
+    inc_syms: Sequence[ExtractedSymbol],
+    inc_edges: Sequence[ExtractedEdge],
 ) -> dict[str, dict[str, object]]:
     syms_by_fp: dict[str, list[list[object]]] = {}
     col_keys: set[str] = set()
     pg_col_kind = int(NodeKind.PG_COLUMN)
     for sym in inc_syms:
-        meta = dict(getattr(sym, "metadata", ()))
-        fp = str(getattr(sym, "file_path", ""))
-        skey = str(getattr(sym, "symbol_key", ""))
-        kind_id = int(getattr(sym, "kind_id", 0))
+        meta = dict(sym.metadata)
+        fp = sym.file_path
+        skey = sym.symbol_key
+        kind_id = sym.kind_id
         if kind_id == pg_col_kind:
             col_keys.add(skey)
         row: list[object] = [
             skey,
             kind_id,
-            str(getattr(sym, "name", "")),
-            str(getattr(sym, "qualified_name", "")),
-            int(getattr(sym, "start_line", 1)),
-            int(getattr(sym, "end_line", 1)),
+            sym.name,
+            sym.qualified_name,
+            sym.start_line,
+            sym.end_line,
         ]
         schema_name = str(meta.get("schema_name", ""))
         is_abs = bool(meta.get("is_abstract_table", False))
@@ -207,24 +210,24 @@ def _serialize_delta_entries(
     seen_edges: set[tuple[str, str, str]] = set()
     contains_kind = int(EdgeKind.CONTAINS)
     for edge in inc_edges:
-        kind_id = int(getattr(edge, "kind_id", 0))
-        tgt = str(getattr(edge, "target_key", ""))
+        kind_id = edge.kind_id
+        tgt = edge.target_key
         if kind_id in _SKIP_OFFLINE_EDGES and not (kind_id == contains_kind and tgt in col_keys):
             continue
-        fp = str(getattr(edge, "file_path", ""))
-        src = str(getattr(edge, "source_key", ""))
+        fp = edge.file_path
+        src = edge.source_key
         ek = (fp, src, tgt)
         if ek not in seen_edges:
             seen_edges.add(ek)
             edges_by_fp.setdefault(fp, []).append([src, tgt])
     out: dict[str, dict[str, object]] = {}
     for f in inc_files:
-        fp = str(getattr(f, "file_path", ""))
+        fp = f.file_path
         out[fp] = {
-            "h": str(getattr(f, "content_hash", "")),
-            "sz": int(getattr(f, "size_bytes", 0)),
-            "mt": int(getattr(f, "mtime_ns", 0)),
-            "lang": int(getattr(f, "language_id", 1)),
+            "h": f.content_hash,
+            "sz": f.size_bytes,
+            "mt": f.mtime_ns,
+            "lang": f.language_id,
             "syms": syms_by_fp.get(fp, []),
             "edges": edges_by_fp.get(fp, []),
         }

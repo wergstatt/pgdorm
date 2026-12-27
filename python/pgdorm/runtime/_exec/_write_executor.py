@@ -4,6 +4,10 @@ from collections.abc import Sequence
 
 from pgdorm.enums import JsonMode, OnCommit, PoolMode
 from pgdorm.model import (
+    BoolCombineNode,
+    ColNode,
+    CompareNode,
+    ExprBase,
     MultipleResultsError,
     NoResultError,
     QueryBuildError,
@@ -17,10 +21,12 @@ from pgdorm.query import (
     Insert,
     InsertMany,
     Merge,
+    PreparedQuery,
     Returning,
     Update,
     UpdateMany,
     WithQuery,
+    WriteWithQuery,
 )
 from pgdorm.query._internal import (
     compile_statement,
@@ -60,37 +66,32 @@ from pgdorm.runtime._primitives import (
 def _collect_and_terms(exprs: Sequence[object]) -> list[object]:
     terms: list[object] = []
     for item in exprs:
-        node = getattr(item, "node", item)
-        if getattr(node, "op", None) == "AND":
-            sub_items = getattr(node, "items", None)
-            if isinstance(sub_items, tuple):
-                terms.extend(_collect_and_terms(sub_items))
-                continue
+        node = item._as_expr_node() if isinstance(item, ExprBase) else item
+        if isinstance(node, BoolCombineNode) and node.op == "AND":
+            terms.extend(_collect_and_terms(node.items))
+            continue
         terms.append(node)
     return terms
 
 
 def _single_unique_col_names(tbl: type[Table]) -> set[str]:
+    meta = tbl.__pg_meta__
     names: set[str] = set()
-    pk_cols: tuple[str, ...] = getattr(tbl, "__pg_pk_order__", ())
-    if len(pk_cols) == 1:
-        names.add(pk_cols[0])
-    for cname, col in getattr(tbl, "__pg_columns__", {}).items():
-        if getattr(col, "unique", False):
+    if len(meta.pk_order) == 1:
+        names.add(meta.pk_order[0])
+    for cname, col in meta.columns.items():
+        if col.unique:
             names.add(cname)
-    for uq in getattr(tbl, "__pg_resolved_uniques__", ()):
-        cols: tuple[str, ...] = getattr(uq, "columns", ())
-        if len(cols) == 1:
-            names.add(cols[0])
+    for uq in meta.resolved_uniques:
+        if len(uq.columns) == 1:
+            names.add(uq.columns[0])
     return names
 
 
 def _extract_raw_where_preds(stmt: object) -> Sequence[object]:
-    where_preds = getattr(stmt, "where_preds", None)
-    if isinstance(where_preds, tuple):
-        return where_preds
-    single = getattr(stmt, "_where", None) or getattr(stmt, "where_expr", None)
-    return () if single is None else (single,)
+    if isinstance(stmt, (Update, Delete)):
+        return stmt.where_preds
+    return ()
 
 
 def _is_single_pk_predicate(stmt: object, tbl: type[Table] | None) -> bool:
@@ -101,27 +102,25 @@ def _is_single_pk_predicate(stmt: object, tbl: type[Table] | None) -> bool:
     if not unique_cols or not raw_preds:
         return False
     for node in _collect_and_terms(raw_preds):
-        if getattr(node, "op", None) != "=":
-            continue
-        left = getattr(node, "left", None)
-        lname = getattr(left, "name", None) or getattr(left, "col_name", None)
-        if isinstance(lname, str) and lname in unique_cols:
+        if (
+            isinstance(node, CompareNode)
+            and node.op == "="
+            and isinstance(node.left, ColNode)
+            and node.left.name in unique_cols
+        ):
             return True
     return False
 
 
 def _unwrap_dml_stmt(stmt: object) -> object:
     if isinstance(stmt, BoundQuery):
-        stmt = (
-            getattr(stmt, "query", None)
-            or getattr(stmt, "_stmt", None)
-            or getattr(stmt, "prepared", stmt)
-        )
-        stmt = getattr(stmt, "statement", None) or getattr(stmt, "_stmt", stmt)
-    if isinstance(stmt, WithQuery) or (hasattr(stmt, "ctes") and hasattr(stmt, "query")):
-        stmt = getattr(stmt, "query", stmt)
+        stmt = stmt.prepared._stmt
+    elif isinstance(stmt, PreparedQuery):
+        stmt = stmt._stmt
+    if isinstance(stmt, (WithQuery, WriteWithQuery)):
+        stmt = stmt.query
     if isinstance(stmt, Returning):
-        stmt = getattr(stmt, "stmt", None) or getattr(stmt, "dml", stmt)
+        stmt = stmt.stmt
     return stmt
 
 
@@ -131,20 +130,16 @@ def _is_multi_row_capable_dml(stmt: object) -> bool:
     if isinstance(stmt, (InsertMany, UpdateMany, Merge)):
         return True
     if isinstance(stmt, Insert):
-        return (
-            getattr(stmt, "_from_select", None) is not None
-            or getattr(stmt, "from_select_query", None) is not None
-        )
-    if isinstance(stmt, (Update, Delete)):
-        if getattr(stmt, "from_sources", None) or getattr(stmt, "using_sources", None):
-            return True
-        tbl = getattr(stmt, "table", None) or getattr(stmt, "_table", None)
-        return not _is_single_pk_predicate(stmt, tbl)
+        return stmt.from_select_query is not None
+    if isinstance(stmt, Update):
+        return bool(stmt.from_sources) or not _is_single_pk_predicate(stmt, stmt.table)
+    if isinstance(stmt, Delete):
+        return bool(stmt.using_sources) or not _is_single_pk_predicate(stmt, stmt.table)
     return False
 
 
 def reject_temp_drop_copy_outside_tx(table: type[Table]) -> None:
-    if getattr(table, "__pg_temp_mode__", None) is OnCommit.DROP:
+    if table.__pg_meta__.temp_mode is OnCommit.DROP:
         raise QueryBuildError(
             f"copy_in() on temp=OnCommit.DROP table {table.__name__} requires an active "
             "pool.transaction() block"
@@ -152,10 +147,7 @@ def reject_temp_drop_copy_outside_tx(table: type[Table]) -> None:
 
 
 def reject_temp_delete_rows_in_tx_pooler(table: type[Table], pool_mode: PoolMode) -> None:
-    if (
-        pool_mode is PoolMode.TRANSACTION
-        and getattr(table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS
-    ):
+    if pool_mode is PoolMode.TRANSACTION and table.__pg_meta__.temp_mode is OnCommit.DELETE_ROWS:
         raise QueryBuildError(
             f"temp=OnCommit.DELETE_ROWS table {table.__name__} is incompatible with "
             "pool_mode=PoolMode.TRANSACTION; use temp=OnCommit.DROP instead"

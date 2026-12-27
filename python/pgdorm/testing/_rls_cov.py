@@ -20,13 +20,12 @@ from pgdorm.typing import (
 
 
 def _table_key(table: type[Table]) -> str:
-    schema = getattr(table, "__pg_schema__", None)
-    name = str(table.__pg_table__)
-    return f"{schema}.{name}" if schema else name
+    meta = table.__pg_meta__
+    return f"{meta.schema}.{meta.table}" if meta.schema else meta.table
 
 
-def _table_callsite(table: type[object]) -> tuple[SqlCallsite, ...]:
-    loc = getattr(table, "__pg_source_location__", None)
+def _table_callsite(table: type[Table]) -> tuple[SqlCallsite, ...]:
+    loc: object = table.__pg_meta__.source_location
     if not isinstance(loc, tuple) or len(loc) not in (2, 3):
         return ()
     file_path = loc[0]
@@ -37,11 +36,10 @@ def _table_callsite(table: type[object]) -> tuple[SqlCallsite, ...]:
     return ()
 
 
-def _policy_applies_to_role(pol: object, role_name: str) -> bool:
-    roles: tuple[str, ...] = getattr(pol, "roles", ())
-    if not roles:
+def _policy_applies_to_role(pol: ResolvedPolicy, role_name: str) -> bool:
+    if not pol.roles:
         return True
-    return role_name in roles or "PUBLIC" in roles
+    return role_name in pol.roles or "PUBLIC" in pol.roles
 
 
 def _matching_using_policies(
@@ -49,10 +47,9 @@ def _matching_using_policies(
     role: Role,
     policies: Sequence[str] | None,
 ) -> list[ResolvedPolicy]:
-    resolved: Sequence[ResolvedPolicy] = getattr(table, "__pg_resolved_policies__", ())
     wanted = set(policies) if policies is not None else None
     matched: list[ResolvedPolicy] = []
-    for pol in resolved:
+    for pol in table.__pg_meta__.resolved_policies:
         if pol.using_expr is None:
             continue
         if wanted is not None and pol.name not in wanted:
@@ -69,8 +66,8 @@ def _build_policy_coverage(
     allowed_cnt: int,
     filtered_cnt: int,
 ) -> tuple[SqlQueryCoverage, list[str]]:
-    pol_name = str(getattr(pol, "name", ""))
-    sql_frag = str(getattr(pol, "using_sql", None) or pol_name)
+    pol_name = pol.name
+    sql_frag = pol.using_sql or pol_name
     tag = f"schema_policy_using:{tbl_key}:{pol_name}"
     shape_hash = hashlib.sha256(tag.encode("utf-8")).hexdigest()[:16]
     branches = (

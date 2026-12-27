@@ -10,6 +10,7 @@ from typing import ClassVar, NamedTuple
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, RootModel, field_validator
 
+from pgdorm.model import TableInfo
 from tests.test_support.dorm import (
     BankTransfer,
     CardPayment,
@@ -265,6 +266,10 @@ def test_slotted_dc_dict_dc_namedtuple_plain_and_table_fastpaths() -> None:
         __slots__ = ()
         __pg_columns__: ClassVar[dict[str, object]] = {"c": _BareCol()}
         __pg_col_bits__: ClassVar[dict[str, int]] = {"c": 1}
+        __pg_meta__: ClassVar[TableInfo] = TableInfo(
+            columns={"c": _BareCol()},  # ty: ignore[invalid-argument-type]
+            col_bits={"c": 1},
+        )
 
     bare_plan = (_BareTbl, "table", False, (), None, (("xmin", 0), ("c", 1), ("ignored", 2)))
     bare_out = _ht.hydrate_nested_into(bare_plan, [(7, "v", "x")])
@@ -300,6 +305,10 @@ def test_sti_table_and_unhashable_decorator_plan_cache_fallback() -> None:
         _col_kind: object
         __pg_columns__: ClassVar[dict[str, object]] = {"kind": _DiscCol()}
         __pg_col_bits__: ClassVar[dict[str, int]] = {"kind": 1}
+        __pg_meta__: ClassVar[TableInfo] = TableInfo(
+            columns={"kind": _DiscCol()},  # ty: ignore[invalid-argument-type]
+            col_bits={"kind": 1},
+        )
 
     class _EnumStiRoot:
         __slots__ = ("_col_kind",)
@@ -307,6 +316,11 @@ def test_sti_table_and_unhashable_decorator_plan_cache_fallback() -> None:
         __pg_columns__: ClassVar[dict[str, object]] = {"kind": _DiscCol()}
         __pg_col_bits__: ClassVar[dict[str, int]] = {"kind": 1}
         __pg_variants__: ClassVar[dict[object, type[object]]] = {_KindEnum.ALPHA: _EnumStiVariant}
+        __pg_meta__: ClassVar[TableInfo] = TableInfo(
+            columns={"kind": _DiscCol()},  # ty: ignore[invalid-argument-type]
+            col_bits={"kind": 1},
+            variants={_KindEnum.ALPHA: _EnumStiVariant},
+        )
 
     enum_sti_plan = (_EnumStiRoot, "table", False, (0,), None, (("kind", 0),))
     enum_sti_rows = _ht.hydrate_nested_into(enum_sti_plan, [("alpha",)])
@@ -645,6 +659,7 @@ async def test_runtime_client_json_none_readonly_ddl_probe_error_and_scram_error
     # 2. _extensions.py:37: validate_create_all_targets rejects read_only=True Table
     class _RoTable:
         __pg_read_only__ = True
+        __pg_meta__ = TableInfo(read_only=True)
 
     with pytest.raises(pgd.SchemaLintError, match="read_only=True"):
         _exec_ext.validate_create_all_targets(PoolMode.DIRECT, [_RoTable])

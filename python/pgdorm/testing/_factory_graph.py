@@ -33,20 +33,21 @@ def _all_live_tables() -> list[type[Table]]:
 
 
 def _table_key(tbl: type[Table]) -> tuple[str | None, str]:
-    return (getattr(tbl, "__pg_schema__", None), str(tbl.__pg_table__))
+    meta = tbl.__pg_meta__
+    return (meta.schema, meta.table)
 
 
 def resolve_parent_table(child: type[Table], ref_schema: str | None, ref_table: str) -> type[Table]:
-    child_schema = getattr(child, "__pg_schema__", None)
+    child_schema = child.__pg_meta__.schema
     eff_schema = ref_schema if ref_schema is not None else child_schema
     candidates: list[type[Table]] = []
     for cls in _all_live_tables():
-        if getattr(cls, "__pg_abstract__", False):
+        meta = cls.__pg_meta__
+        if meta.abstract:
             continue
-        if getattr(cls, "__pg_sti_root__", None) not in (None, cls):
+        if meta.sti_root not in (None, cls):
             continue
-        c_schema, c_table = _table_key(cls)
-        if c_table == ref_table and (c_schema == eff_schema or ref_schema is None):
+        if meta.table == ref_table and (meta.schema == eff_schema or ref_schema is None):
             candidates.append(cls)
     if not candidates:
         raise ValueError(
@@ -62,27 +63,26 @@ def resolve_parent_table(child: type[Table], ref_schema: str | None, ref_table: 
 
 
 def is_sti_root_table(cls: type[Table]) -> bool:
-    if getattr(cls, "__pg_sti_root__", None) is not None:
+    meta = cls.__pg_meta__
+    if meta.sti_root is not None:
         return False
-    if getattr(cls, "__pg_variants__", None):
+    if meta.variants:
         return True
-    cols: dict[str, object] = getattr(cls, "__pg_columns__", {})
-    return any(
-        getattr(c, "is_discriminator", False) or getattr(c, "discriminator", False)
-        for c in cols.values()
-    )
+    return any(c.is_discriminator for c in meta.columns.values())
 
 
 def concrete_sti_target(parent: type[Table]) -> type[Table]:
     if not is_sti_root_table(parent):
         return parent
-    variants: dict[object, type[Table]] = getattr(parent, "__pg_variants__", None) or {}
+    variants = parent.__pg_meta__.variants
     if not variants:
         raise ValueError(
             f"STI root table {parent.__name__!r} has no concrete STI variants registered; "
             "no concrete STI variants are registered."
         )
-    return next(iter(variants.values()))
+    first = next(iter(variants.values()))
+    assert issubclass(first, Table)
+    return first
 
 
 def _pick_fk_alias(
@@ -104,16 +104,17 @@ def _pick_fk_alias(
 
 def _unique_col_sets(tbl: type[Table]) -> list[frozenset[str]]:
     sets: list[frozenset[str]] = []
-    cols: dict[str, object] = getattr(tbl, "__pg_columns__", {})
-    pk_cols = frozenset(name for name, c in cols.items() if getattr(c, "primary_key", False))
+    meta = tbl.__pg_meta__
+    cols = meta.columns
+    pk_cols = frozenset(name for name, c in cols.items() if c.primary_key)
     if pk_cols:
         sets.append(pk_cols)
     for name, c in cols.items():
-        if getattr(c, "unique", False):
+        if c.unique:
             sets.append(frozenset((name,)))
-    for uq in getattr(tbl, "__pg_resolved_uniques__", ()):
-        if ucols := getattr(uq, "columns", ()):
-            sets.append(frozenset(ucols))
+    for uq in meta.resolved_uniques:
+        if uq.columns:
+            sets.append(frozenset(uq.columns))
     return sets
 
 
@@ -125,16 +126,14 @@ def _is_fk_unique(fk_cols: tuple[str, ...], uq_sets: list[frozenset[str]]) -> bo
 def _all_live_type_tables() -> set[tuple[str | None, str]]:
     found: set[tuple[str | None, str]] = set()
     for cls in _walk_subclasses(pgd.TypeTable):
-        tbl_name = getattr(cls, "__pg_table__", None)
-        if isinstance(tbl_name, str) and tbl_name:
-            found.add((getattr(cls, "__pg_schema__", None), tbl_name))
+        meta = cls.__pg_meta__
+        if meta.table:
+            found.add((meta.schema, meta.table))
     return found
 
 
-def _is_type_table_fk(child: type[Table], fk: object) -> bool:
-    ref_table = str(getattr(fk, "ref_table", ""))
-    ref_schema = getattr(fk, "ref_schema", None)
-    eff_schema = ref_schema if ref_schema is not None else getattr(child, "__pg_schema__", None)
+def _is_type_table_fk(child: type[Table], ref_schema: str | None, ref_table: str) -> bool:
+    eff_schema = ref_schema if ref_schema is not None else child.__pg_meta__.schema
     live_tt = _all_live_type_tables()
     return (eff_schema, ref_table) in live_tt or (
         ref_schema is None and any(t == ref_table for _, t in live_tt)
@@ -145,32 +144,21 @@ def _raw_fk_entries(
     tbl: type[Table],
 ) -> list[tuple[tuple[str, ...], str | None, str, tuple[str, ...]]]:
     entries: list[tuple[tuple[str, ...], str | None, str, tuple[str, ...]]] = []
-    for fk in getattr(tbl, "__pg_resolved_fks__", ()):
-        if _is_type_table_fk(tbl, fk):
+    meta = tbl.__pg_meta__
+    for fk in meta.resolved_fks:
+        if _is_type_table_fk(tbl, fk.ref_schema, fk.ref_table):
             continue
-        entries.append(
-            (
-                tuple(fk.columns),
-                getattr(fk, "ref_schema", None),
-                str(fk.ref_table),
-                tuple(fk.ref_columns),
-            )
-        )
-    for tfk in getattr(tbl, "__pg_resolved_temporal__", ()):
-        if getattr(tfk, "kind", None) == "fk" or hasattr(tfk, "ref_table"):
+        entries.append((tuple(fk.columns), fk.ref_schema, fk.ref_table, tuple(fk.ref_columns)))
+    for tfk in meta.resolved_temporal:
+        if tfk.kind == "fk" and tfk.ref_table is not None:
             entries.append(
-                (
-                    tuple(tfk.columns),
-                    getattr(tfk, "ref_schema", None),
-                    str(tfk.ref_table),
-                    tuple(tfk.ref_columns),
-                )
+                (tuple(tfk.columns), tfk.ref_schema, tfk.ref_table, tuple(tfk.ref_columns))
             )
     return entries
 
 
 def extract_fk_slots(tbl: type[Table]) -> tuple[FkSlot, ...]:
-    cols: dict[str, object] = getattr(tbl, "__pg_columns__", {})
+    cols = tbl.__pg_meta__.columns
     col_names_set = set(cols)
     uq_sets = _unique_col_sets(tbl)
     self_key = _table_key(tbl)
@@ -185,7 +173,7 @@ def extract_fk_slots(tbl: type[Table]) -> tuple[FkSlot, ...]:
         seen_sigs.add(sig)
         eff_ref_schema = ref_schema if ref_schema is not None else self_key[0]
         is_self = (eff_ref_schema, ref_table) == self_key
-        required = all(not getattr(cols[c], "nullable", True) for c in fk_cols if c in cols)
+        required = all(not cols[c].nullable for c in fk_cols if c in cols)
         alias = _pick_fk_alias(fk_cols, ref_table, col_names_set, used_aliases)
         used_aliases.add(alias)
         slots.append(

@@ -4,6 +4,7 @@ import struct
 from collections.abc import Callable
 from decimal import Decimal
 
+from pgdorm.model import Range
 from pgdorm.runtime._primitives import _codecs_oids as oids
 
 _I32 = struct.Struct("!i")
@@ -98,27 +99,26 @@ def encode_numeric(val: object) -> bytes:
 
 
 def encode_range(val: object, subtype_oid: int, encode_elem: _ElemEncoder) -> bytes:
-    if getattr(val, "empty", False):
+    assert isinstance(val, Range)
+    if val.empty:
         return b"\x01"
-    lower = getattr(val, "lower", None)
-    upper = getattr(val, "upper", None)
     flags = 0
     out = bytearray(1)
-    if lower is None:
+    if val.lower is None:
         flags |= 0x08
     else:
-        if getattr(val, "lower_inc", True):
+        if val.lower_inc:
             flags |= 0x02
-        lb = encode_elem(lower, subtype_oid)
+        lb = encode_elem(val.lower, subtype_oid)
         assert lb is not None
         out.extend(_I32.pack(len(lb)))
         out.extend(lb)
-    if upper is None:
+    if val.upper is None:
         flags |= 0x10
     else:
-        if getattr(val, "upper_inc", False):
+        if val.upper_inc:
             flags |= 0x04
-        ub = encode_elem(upper, subtype_oid)
+        ub = encode_elem(val.upper, subtype_oid)
         assert ub is not None
         out.extend(_I32.pack(len(ub)))
         out.extend(ub)

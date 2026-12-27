@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import fields as dc_fields
 from dataclasses import is_dataclass
+from typing import Protocol, runtime_checkable
 
 from pgdorm.model import (
     BoolPredicate,
@@ -107,36 +108,45 @@ _GET_CACHE: dict[
 _EXISTS_CACHE: dict[tuple[type[Table], str, str | None], PreparedQuery[object]] = {}
 
 
+@runtime_checkable
+class _HasNamedTupleFields(Protocol):
+    _fields: tuple[str, ...]
+
+
+@runtime_checkable
+class _HasModelFields(Protocol):
+    model_fields: dict[str, object]
+
+
 def _require_concrete_table(tbl: object, verb: str) -> type[Table]:
     if not (isinstance(tbl, type) and issubclass(tbl, Table)) or issubclass(tbl, TypeTable):
         raise QueryBuildError(f"{verb}() requires a concrete pg.Table class, got {tbl!r}")
-    if getattr(tbl, "__pg_read_only__", False) and verb in ("update", "delete"):
+    meta = tbl.__pg_meta__
+    if meta.read_only and verb in ("update", "delete"):
         raise QueryBuildError(f"{verb}() cannot mutate read_only table {tbl.__name__}")
-    if getattr(tbl, "__pg_abstract__", False) or not getattr(tbl, "__pg_table__", ""):
+    if meta.abstract or not meta.table:
         raise QueryBuildError(f"{verb}() requires a concrete pg.Table class, got {tbl!r}")
     return tbl
 
 
 def _single_pk_col(tbl: type[Table], verb: str) -> ColBase:
-    pk_cols: tuple[str, ...] = getattr(tbl, "__pg_pk_order__", ())
-    if len(pk_cols) != 1:
+    meta = tbl.__pg_meta__
+    if len(meta.pk_order) != 1:
         raise QueryBuildError(
-            f"{verb}() requires a single-column primary key on {tbl.__name__}, found {pk_cols!r}"
+            f"{verb}() requires a single-column primary key on {tbl.__name__}, "
+            f"found {meta.pk_order!r}"
         )
-    return getattr(tbl, pk_cols[0])
+    return meta.columns[meta.pk_order[0]]
 
 
 def _is_single_unique_col(tbl: type[Table], col_name: str) -> bool:
-    pk_cols: tuple[str, ...] = getattr(tbl, "__pg_pk_order__", ())
-    if pk_cols == (col_name,):
+    meta = tbl.__pg_meta__
+    if meta.pk_order == (col_name,):
         return True
-    col_obj = getattr(tbl, "__pg_columns__", {}).get(col_name)
-    if col_obj is not None and getattr(col_obj, "unique", False):
+    col_obj = meta.columns.get(col_name)
+    if col_obj is not None and col_obj.unique:
         return True
-    for uq in getattr(tbl, "__pg_resolved_uniques__", ()):
-        if getattr(uq, "columns", ()) == (col_name,) and getattr(uq, "where", None) is None:
-            return True
-    return False
+    return any(uq.columns == (col_name,) for uq in meta.resolved_uniques)
 
 
 def _validate_bound_col(
@@ -145,12 +155,12 @@ def _validate_bound_col(
     *,
     require_unique: bool,
 ) -> tuple[type[Table], str]:
-    if getattr(col, "table_alias", None) is not None:
+    if col.table_alias is not None:
         raise QueryBuildError(f"{verb}() does not accept aliased columns: {col!r}")
-    owner = getattr(col, "owner", None)
+    owner = col.owner
     if not (isinstance(owner, type) and issubclass(owner, Table)) or issubclass(owner, TypeTable):
         raise QueryBuildError(f"{verb}() requires a concrete pg.Table column, got {col!r}")
-    if not getattr(owner, "__pg_table__", ""):
+    if not owner.__pg_meta__.table:
         raise QueryBuildError(f"{verb}() requires a concrete pg.Table column, got {col!r}")
     col_name: str = col.name
     if require_unique and not _is_single_unique_col(owner, col_name):
@@ -246,12 +256,13 @@ def _apply_returning(
     fnames: tuple[str, ...] = ()
     if is_dataclass(into):
         fnames = tuple(f.name for f in dc_fields(into))
-    elif isinstance(raw_fields := getattr(into, "_fields", None), (tuple, list)):
-        fnames = tuple(str(x) for x in raw_fields)
-    elif isinstance(model_fields := getattr(into, "model_fields", None), dict):
-        fnames = tuple(str(x) for x in model_fields)
-    if fnames and all(hasattr(tbl, fn) for fn in fnames):
-        return stmt.returning(*(getattr(tbl, fn) for fn in fnames)).into(into)  # ty: ignore[invalid-argument-type]
+    elif isinstance(into, _HasNamedTupleFields):
+        fnames = tuple(str(x) for x in into._fields)
+    elif isinstance(into, _HasModelFields):
+        fnames = tuple(str(x) for x in into.model_fields)
+    tbl_cols = tbl.__pg_meta__.columns
+    if fnames and all(fn in tbl_cols for fn in fnames):
+        return stmt.returning(*(tbl_cols[fn] for fn in fnames)).into(into)  # ty: ignore[invalid-argument-type]
     return stmt.returning(tbl).into(into)  # ty: ignore[invalid-argument-type]
 
 
@@ -303,17 +314,17 @@ def build_insert_many_stmt(
 
 def _pk_predicates_for_instance(instance: Table, verb: str) -> list[BoolPredicate]:
     tbl = type(instance)
-    pk_cols: tuple[str, ...] = getattr(tbl, "__pg_pk_order__", ())
-    if not pk_cols:
+    meta = tbl.__pg_meta__
+    if not meta.pk_order:
         raise QueryBuildError(f"{verb}(): table {tbl.__name__} has no primary key")
     preds: list[BoolPredicate] = []
-    for col_name in pk_cols:
+    for col_name in meta.pk_order:
         val = getattr(instance, col_name, None)
         if val is None:
             raise QueryBuildError(
                 f"{verb}(): instance of {tbl.__name__} has unset primary key {col_name!r}"
             )
-        preds.append(getattr(tbl, col_name) == val)
+        preds.append(meta.columns[col_name] == val)
     return preds
 
 
@@ -334,9 +345,9 @@ def _update_key_preds(tbl: type[Table], target: object, by: object) -> list[Bool
 
 def _optimistic_lock_version(instance: Table, *, verb: str) -> int | None:
     tbl = type(instance)
-    if not getattr(tbl, "__pg_optimistic_lock__", False):
+    if not tbl.__pg_meta__.optimistic_lock:
         return None
-    cur_ver: object = getattr(instance, "_pg_xmin", None)
+    cur_ver = instance._pg_xmin
     if not isinstance(cur_ver, int):
         raise OptimisticLockError(f"Cannot call {verb}() on {tbl.__name__} without a hydrated xmin")
     return cur_ver
@@ -344,8 +355,8 @@ def _optimistic_lock_version(instance: Table, *, verb: str) -> int | None:
 
 def optimistic_lock_conflict_msg(target: object, *, action: str) -> str | None:
     """Return an optimistic-lock conflict message if `target` is a locked Table instance."""
-    if isinstance(target, Table) and getattr(type(target), "__pg_optimistic_lock__", False):
-        cur_ver = getattr(target, "_pg_xmin", None)
+    if isinstance(target, Table) and type(target).__pg_meta__.optimistic_lock:
+        cur_ver = target._pg_xmin
         return (
             f"Concurrent modification (optimistic lock conflict) {action} "
             f"{type(target).__name__} at version {cur_ver}"
@@ -436,9 +447,9 @@ def build_versioned_update_stmt[T: Table](
     tag: str | None = None,
 ) -> tuple[Returning[object], object]:
     tbl = type(instance)
-    if not getattr(tbl, "__pg_optimistic_lock__", False):
+    if not tbl.__pg_meta__.optimistic_lock:
         raise SchemaLintError(f"Table {tbl.__name__} does not declare optimistic_lock=True")
-    cur_ver = getattr(instance, "_pg_xmin", None)
+    cur_ver = instance._pg_xmin
     if cur_ver is None:
         raise OptimisticLockError(
             f"Cannot call update_versioned() on {tbl.__name__} without a hydrated xmin"
@@ -455,9 +466,9 @@ def build_versioned_delete_stmt[T: Table](
     tag: str | None = None,
 ) -> tuple[Delete[T], object]:
     tbl = type(instance)
-    if not getattr(tbl, "__pg_optimistic_lock__", False):
+    if not tbl.__pg_meta__.optimistic_lock:
         raise SchemaLintError(f"Table {tbl.__name__} does not declare optimistic_lock=True")
-    cur_ver = getattr(instance, "_pg_xmin", None)
+    cur_ver = instance._pg_xmin
     if cur_ver is None:
         raise OptimisticLockError(
             f"Cannot call delete_versioned() on {tbl.__name__} without a hydrated xmin"

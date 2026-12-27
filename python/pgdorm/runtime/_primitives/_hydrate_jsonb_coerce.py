@@ -6,13 +6,54 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from functools import lru_cache
 from ipaddress import IPv4Interface, IPv6Interface, ip_address, ip_interface, ip_network
-from typing import get_args, get_origin, is_typeddict
+from typing import Protocol, get_args, get_origin, is_typeddict, runtime_checkable
 from uuid import UUID
 
 from pydantic import BaseModel, TypeAdapter
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Box, Point, Range
+
+
+@runtime_checkable
+class _HasTypeDecorator(Protocol):
+    type_decorator: object
+
+
+@runtime_checkable
+class _HasProcessResult(Protocol):
+    def process_result_value(self, value: object) -> object: ...
+
+
+@runtime_checkable
+class _HasPgType(Protocol):
+    pg_type: object
+
+
+@runtime_checkable
+class _HasPyType(Protocol):
+    py_type: object
+
+
+@runtime_checkable
+class _HasDescriptorSet(Protocol):
+    def __set__(self, instance: object, value: object) -> None: ...
+
+
+def find_slot_setter(cls: type[object], name: str) -> Callable[[object, object], None] | None:
+    """Return the bound `__set__` method of a class/slot descriptor on `cls.__mro__`, or None."""
+    for base in cls.__mro__:
+        desc = vars(base).get(name)
+        if isinstance(desc, _HasDescriptorSet):
+            return desc.__set__
+    return None
+
+
+def require_slot_setter(cls: type[object], name: str) -> Callable[[object, object], None]:
+    """Return the bound `__set__` method of a required slot descriptor on `cls.__mro__`."""
+    setter = find_slot_setter(cls, name)
+    assert setter is not None, f"{cls.__name__} missing slot descriptor {name!r}"
+    return setter
 
 
 def _parse_inf(raw: str) -> PgInfinity | None:
@@ -197,15 +238,16 @@ def coerce_jsonb_table_value(val: object, col_obj: object) -> object:
     """Coerce a JSONB-decoded field value into the expected Python type for `col_obj`."""
     if val is None or col_obj is None:
         return val
-    pg_type = str(getattr(col_obj, "pg_type", "")).lower().split("(")[0].strip()
+    raw_pg = col_obj.pg_type if isinstance(col_obj, _HasPgType) else ""
+    pg_type = str(raw_pg or "").lower().split("(")[0].strip()
+    py_type = col_obj.py_type if isinstance(col_obj, _HasPyType) else None
     if pg_type == "inet":
-        return _coerce_inet(val, getattr(col_obj, "py_type", None))
+        return _coerce_inet(val, py_type)
     if pg_type in ("json", "jsonb"):
-        td = getattr(col_obj, "type_decorator", None)
-        proc = getattr(td, "process_result_value", None) if td is not None else None
-        if callable(proc):
-            return proc(val)
-        return _coerce_typed_json(val, getattr(col_obj, "py_type", None))
+        td = col_obj.type_decorator if isinstance(col_obj, _HasTypeDecorator) else None
+        if isinstance(td, _HasProcessResult):
+            return td.process_result_value(val)
+        return _coerce_typed_json(val, py_type)
     if pg_type in _RANGE_SUB_PARSERS:
         return _coerce_range(val, pg_type)
     fn = _PG_TYPE_COERCERS.get(pg_type)

@@ -18,7 +18,7 @@ from pgdorm import (
     TxOptions,
 )
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import PartitionBounds
+from pgdorm.model import BoolCombineNode, PartitionBounds, TableInfo
 from tests.test_support.dorm import (
     Dormitory,
     FrontDeskNote,
@@ -103,6 +103,7 @@ async def test_ddl_ops_and_rbac_edge_cases() -> None:
     class _NoSchemaTbl:
         __pg_table__ = "bare_tbl"
         __pg_schema__ = None
+        __pg_meta__ = TableInfo(table="bare_tbl", schema=None)
 
     def _scale_err(stmts: list[object]) -> list[object]:
         if [getattr(s, "sql", "") for s in stmts] == ["ROLLBACK"]:
@@ -204,6 +205,11 @@ async def test_ddl_ops_and_rbac_edge_cases() -> None:
         __pg_temp_mode__ = None
         __pg_read_only__ = False
         __pg_resolved_policies__ = (_FakePol(),)
+        __pg_meta__ = TableInfo(
+            schema="core",
+            table="pol_t",
+            resolved_policies=(_FakePol(),),  # ty: ignore[invalid-argument-type]
+        )
 
     def _rbac_handler(stmts: list[object]) -> list[object]:
         sql = getattr(stmts[0], "sql", "").lower()
@@ -282,15 +288,14 @@ async def test_read_and_write_executor_edge_cases() -> None:
     await _exec_re._cleanup_failed_explain(_FakeConn(tx_status=b"T"), in_tx=False)
 
     # _write_executor: nested AND, unique cols, _is_multi_row_capable_dml
-    class _AndNode:
-        def __init__(self, items: tuple[object, ...]) -> None:
-            self.op = "AND"
-            self.items = items
-
     class _Leaf:
         op = "="
 
-    assert len(_exec_we._collect_and_terms([_AndNode((_Leaf(), _AndNode((_Leaf(),))))])) == 2
+    nested_and = BoolCombineNode(
+        op="AND",
+        items=(_Leaf(), BoolCombineNode(op="AND", items=(_Leaf(),))),  # ty: ignore[invalid-argument-type]
+    )
+    assert len(_exec_we._collect_and_terms([nested_and])) == 2
     assert "code" in _exec_we._single_unique_col_names(Dormitory)
     assert _exec_we._is_single_pk_predicate(object(), None) is False
     upd_pk = pg.update(Dormitory).set(name="A").where(Dormitory.dormitory_id == 1)
@@ -666,7 +671,15 @@ async def test_probe_helpers_edge_cases() -> None:
     # _active_role_from_settings, _has_bool_generated_cols, _probe_post_dml_schema non-Table
     assert _exec_ps._active_role_from_settings([("app.a", "1"), ("ROLE", "r1")]) == "r1"
     col_gen = type("_Col", (), {"generated": "always", "pg_type": "boolean"})()
-    tbl_gen = type("_T", (), {"__pg_generated__": (), "__pg_columns__": {"flag": col_gen}})
+    tbl_gen = type(
+        "_T",
+        (),
+        {
+            "__pg_generated__": (),
+            "__pg_columns__": {"flag": col_gen},
+            "__pg_meta__": TableInfo(columns={"flag": col_gen}),  # ty: ignore[invalid-argument-type]
+        },
+    )
     assert _exec_ps._has_bool_generated_cols(tbl_gen) is True
     await _exec_ps._probe_post_dml_schema(
         c_idle,
@@ -682,6 +695,7 @@ async def test_probe_helpers_edge_cases() -> None:
     class _EmptyTbl:
         __pg_schema__ = "core"
         __pg_table__ = ""
+        __pg_meta__ = TableInfo(schema="core", table="")
 
     class _FakeRec:
         def match_schema_table(self, _tbl: object, _verb: object) -> bool:

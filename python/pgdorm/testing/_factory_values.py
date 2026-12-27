@@ -4,16 +4,43 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import IntEnum
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.testing._root import pgd
+from pgdorm.typing import ColBase, Table
 
 
-def _max_len_of(col: object) -> int | None:
-    max_len = getattr(col, "max_length", None)
+@runtime_checkable
+class _HasColName(Protocol):
+    name: object
+
+
+@runtime_checkable
+class _HasLitValue(Protocol):
+    value: object
+
+
+@runtime_checkable
+class _BetweenNodeProto(Protocol):
+    negated: bool
+    expr: object
+    low: object
+    high: object
+
+
+@runtime_checkable
+class _CompareNodeProto(Protocol):
+    left: object
+    right: object
+    op: object
+
+
+def _max_len_of(col: ColBase) -> int | None:
+    max_len = col.max_length
     if isinstance(max_len, int) and max_len > 0:
         return max_len
-    pg_type = str(getattr(col, "pg_type", "")).lower()
+    pg_type = col.pg_type.lower()
     if pg_type.startswith(("varchar(", "character varying(", "char(", "character(")):
         inside = pg_type.split("(", 1)[1].rstrip(")")
         if inside.isdigit():
@@ -94,15 +121,14 @@ def _synth_network_or_geom(pg_type: str, seq: int) -> object:
     return None
 
 
-def _synth_interval(col: object, seq: int) -> object:
-    py_type = getattr(col, "py_type", None)
-    if py_type is pgd.Interval:
+def _synth_interval(col: ColBase, seq: int) -> object:
+    if col.py_type is pgd.Interval:
         return pgd.Interval(days=seq)
     return timedelta(seconds=seq)
 
 
-def _synth_enum_or_type_table(col: object) -> object | None:
-    py_type = getattr(col, "py_type", None)
+def _synth_enum_or_type_table(col: ColBase) -> object | None:
+    py_type = col.py_type
     if isinstance(py_type, type) and issubclass(py_type, IntEnum):
         return next(iter(py_type), None)
     return None
@@ -114,35 +140,36 @@ def _as_plain_int(val: object) -> int | None:
 
 def _expr_int_bounds(expr: object, col_name: str) -> tuple[int | None, int | None]:
     if (
-        getattr(expr, "negated", None) is False
-        and getattr(getattr(expr, "expr", None), "name", None) == col_name
+        isinstance(expr, _BetweenNodeProto)
+        and expr.negated is False
+        and isinstance(expr.expr, _HasColName)
+        and expr.expr.name == col_name
     ):
-        return (
-            _as_plain_int(getattr(getattr(expr, "low", None), "value", None)),
-            _as_plain_int(getattr(getattr(expr, "high", None), "value", None)),
-        )
-    rhs = (
-        _as_plain_int(getattr(getattr(expr, "right", None), "value", None))
-        if getattr(getattr(expr, "left", None), "name", None) == col_name
-        else None
-    )
-    if rhs is None:
+        lo_val = expr.low.value if isinstance(expr.low, _HasLitValue) else None
+        hi_val = expr.high.value if isinstance(expr.high, _HasLitValue) else None
+        return _as_plain_int(lo_val), _as_plain_int(hi_val)
+    if not (
+        isinstance(expr, _CompareNodeProto)
+        and isinstance(expr.left, _HasColName)
+        and expr.left.name == col_name
+        and isinstance(expr.right, _HasLitValue)
+        and (rhs := _as_plain_int(expr.right.value)) is not None
+    ):
         return None, None
-    op = getattr(expr, "op", None)
     bounds_map: dict[object, tuple[int | None, int | None]] = {
         ">=": (rhs, None),
         ">": (rhs + 1, None),
         "<=": (None, rhs),
         "<": (None, rhs - 1),
     }
-    return bounds_map.get(op, (None, None))
+    return bounds_map.get(expr.op, (None, None))
 
 
-def _int_bounds_from_checks(table: type[object], col_name: str) -> tuple[int | None, int | None]:
+def _int_bounds_from_checks(table: type[Table], col_name: str) -> tuple[int | None, int | None]:
     lo: int | None = None
     hi: int | None = None
-    for rc in getattr(table, "__pg_resolved_checks__", ()):
-        c_lo, c_hi = _expr_int_bounds(getattr(rc, "expr", None), col_name)
+    for rc in table.__pg_meta__.resolved_checks:
+        c_lo, c_hi = _expr_int_bounds(rc.expr, col_name)
         if c_lo is not None:
             lo = c_lo if lo is None else max(lo, c_lo)
         if c_hi is not None:
@@ -150,7 +177,7 @@ def _int_bounds_from_checks(table: type[object], col_name: str) -> tuple[int | N
     return lo, hi
 
 
-def _clamp_int_seq(table: type[object], col_name: str, seq: int) -> int:
+def _clamp_int_seq(table: type[Table], col_name: str, seq: int) -> int:
     lo, hi = _int_bounds_from_checks(table, col_name)
     if lo is not None and hi is not None and lo <= hi:
         return lo + ((seq - 1) % (hi - lo + 1))
@@ -161,8 +188,8 @@ def _clamp_int_seq(table: type[object], col_name: str, seq: int) -> int:
     return seq
 
 
-def _synth_by_pg_type(table: type[object], col: object, pg_type: str, seq: int) -> object:
-    col_name = str(getattr(col, "name", "col"))
+def _synth_by_pg_type(table: type[Table], col: ColBase, pg_type: str, seq: int) -> object:
+    col_name = col.name or "col"
     val: object = _UNSUPPORTED
     if pg_type.endswith("[]"):
         val = []
@@ -194,22 +221,22 @@ def _synth_by_pg_type(table: type[object], col: object, pg_type: str, seq: int) 
 _UNSUPPORTED = object()
 
 
-def synthesize_column_value(table: type[object], col: object, seq: int) -> object:
+def synthesize_column_value(table: type[Table], col: ColBase, seq: int) -> object:
     enum_val = _synth_enum_or_type_table(col)
     if enum_val is not None:
         return enum_val
-    py_type = getattr(col, "py_type", None)
+    py_type = col.py_type
     if py_type is IPv6Address:
         return IPv6Address(f"2001:db8::{seq}")
     if py_type is IPv6Network:
         return IPv6Network(f"2001:db8:{seq}::/48")
-    pg_type = str(getattr(col, "pg_type", "")).lower().strip().removeprefix("custom:")
+    pg_type = col.pg_type.lower().strip().removeprefix("custom:")
     val = _synth_by_pg_type(table, col, pg_type, seq)
     if val is not _UNSUPPORTED:
         return val
     raise TypeError(
-        f"Cannot synthesize default for {getattr(table, '__pg_table__', table.__name__)}."
-        f"{getattr(col, 'name', '?')} "
+        f"Cannot synthesize default for {table.__pg_meta__.table or table.__name__}."
+        f"{col.name or '?'} "
         f"(pg_type={pg_type!r}); pass an explicit override or factory default."
     )
 

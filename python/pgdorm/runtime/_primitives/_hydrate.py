@@ -5,8 +5,15 @@ import importlib
 import struct
 from collections.abc import Callable
 from functools import lru_cache
+from typing import Protocol, runtime_checkable
 
-from pgdorm.query._internal import compile_pydantic_list_validator
+from pgdorm.model import ColBase, Table, TableInfo
+from pgdorm.query._internal import (
+    FlatIntoTarget,
+    NestedIntoTarget,
+    TuplePostTarget,
+    compile_pydantic_list_validator,
+)
 from pgdorm.runtime._primitives._codecs_dec import (
     decode_text_value,
     get_binary_decoder,
@@ -17,6 +24,7 @@ from pgdorm.runtime._primitives._hydrate_json import (
     serialize_decoded_rows_to_json,
     serialize_rows_to_json,
 )
+from pgdorm.runtime._primitives._hydrate_nested import find_slot_setter, require_slot_setter
 from pgdorm.runtime._primitives._hydrate_targets import (
     decode_sti_table_rows,
     hydrate_flat_into,
@@ -24,6 +32,42 @@ from pgdorm.runtime._primitives._hydrate_targets import (
     hydrate_tuple_post,
 )
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
+
+
+@runtime_checkable
+class _HasSlotName(Protocol):
+    _slot_name: str | None
+
+
+@runtime_checkable
+class _HasAttrName(Protocol):
+    attr_name: str
+
+
+@runtime_checkable
+class _HasPgType(Protocol):
+    pg_type: object
+
+
+@runtime_checkable
+class _HasTypeDecorator(Protocol):
+    type_decorator: object
+
+
+@runtime_checkable
+class _HasEnumType(Protocol):
+    enum_type: type[object] | None
+
+
+@runtime_checkable
+class _HasProcessResult(Protocol):
+    def process_result_value(self, value: object) -> object: ...
+
+
+@runtime_checkable
+class _HasNestedPlan(Protocol):
+    __pg_nested_plan__: tuple[object, ...]
+
 
 _I32 = struct.Struct("!i")
 _MODEL_CTORS_READY = False
@@ -119,16 +163,15 @@ def _wrap_decoder_with_enum(
 def _resolve_slot_setter(
     table_cls: type[object], col_name: str, col_obj: object
 ) -> Callable[[object, object], None]:
-    if col_name == "xmin":
-        desc = getattr(table_cls, "_pg_xmin", None)
-        if desc is not None and hasattr(desc, "__set__"):
-            return desc.__set__
-    slot_name = getattr(col_obj, "_slot_name", None) or f"_col_{col_name}"
-    desc = getattr(table_cls, slot_name, None)
-    if desc is not None and hasattr(desc, "__set__"):
-        return desc.__set__
-    attr_name = getattr(col_obj, "attr_name", col_name)
-    return getattr(table_cls, attr_name).__set__
+    if col_name == "xmin" and (xmin_setter := find_slot_setter(table_cls, "_pg_xmin")) is not None:
+        return xmin_setter
+    slot_name = (
+        col_obj._slot_name if isinstance(col_obj, _HasSlotName) else None
+    ) or f"_col_{col_name}"
+    if (slot_setter := find_slot_setter(table_cls, slot_name)) is not None:
+        return slot_setter
+    attr_name = col_obj.attr_name if isinstance(col_obj, _HasAttrName) else col_name
+    return require_slot_setter(table_cls, attr_name)
 
 
 _COMPATIBLE_OID_GROUPS: tuple[frozenset[int], ...] = (
@@ -155,9 +198,9 @@ def _oids_compatible(expected_oid: int, live_oid: int) -> bool:
 def _check_column_oid_drift(table_cls: type[object], col_desc: ColumnDesc, col_obj: object) -> None:
     if col_obj is None:
         return
-    if getattr(col_obj, "type_decorator", None) is not None:
+    if isinstance(col_obj, _HasTypeDecorator) and col_obj.type_decorator is not None:
         return
-    pg_type = getattr(col_obj, "pg_type", None)
+    pg_type = col_obj.pg_type if isinstance(col_obj, _HasPgType) else None
     if not isinstance(pg_type, str) or not pg_type:
         return
     expected_oid = oid_for_pg_type_name(pg_type)
@@ -177,21 +220,32 @@ type _TupleSlotOp = tuple[
 type _MetaInit = tuple[Callable[[object, object], None], object]
 
 
+def _build_col_decoder(col_desc: ColumnDesc, col_obj: object) -> Callable[[_Buf, int, int], object]:
+    td = col_obj.type_decorator if isinstance(col_obj, _HasTypeDecorator) else None
+    proc = td.process_result_value if isinstance(td, _HasProcessResult) else None
+    enum_cls = col_obj.enum_type if isinstance(col_obj, _HasEnumType) else None
+    base_dec = (
+        get_binary_decoder(col_desc.type_oid)
+        if col_desc.format_code == 1
+        else _make_text_decoder(col_desc.type_oid)
+    )
+    return _wrap_decoder_with_enum(_wrap_decoder_with_proc(base_dec, proc), enum_cls)
+
+
 def _build_table_meta_inits(
     table_cls: type[object], supplied_mask: int, *, has_xmin: bool
 ) -> tuple[_MetaInit, ...]:
-    col_bits: dict[str, int] = getattr(table_cls, "__pg_col_bits__", {})
+    meta = TableInfo.try_of(table_cls)
+    col_bits: dict[str, int] = dict(meta.col_bits) if meta is not None else {}
     all_mask = sum(col_bits.values())
     meta_inits: list[_MetaInit] = []
-    set_supplied = getattr(table_cls, "_pg_supplied_mask", None)
-    if set_supplied is not None:
-        meta_inits.append((set_supplied.__set__, supplied_mask))
-    set_omitted = getattr(table_cls, "_pg_omitted_mask", None)
-    if set_omitted is not None:
-        meta_inits.append((set_omitted.__set__, all_mask ^ supplied_mask))
-    set_xmin = getattr(table_cls, "_pg_xmin", None)
-    if set_xmin is not None and not has_xmin:
-        meta_inits.append((set_xmin.__set__, None))
+    if issubclass(table_cls, Table):
+        meta_inits.append((require_slot_setter(table_cls, "_pg_supplied_mask"), supplied_mask))
+        meta_inits.append(
+            (require_slot_setter(table_cls, "_pg_omitted_mask"), all_mask ^ supplied_mask)
+        )
+        if not has_xmin:
+            meta_inits.append((require_slot_setter(table_cls, "_pg_xmin"), None))
     return tuple(meta_inits)
 
 
@@ -199,8 +253,9 @@ def _build_table_meta_inits(
 def _build_table_slot_plan(
     table_cls: type[object], columns: tuple[ColumnDesc, ...]
 ) -> tuple[tuple[_ColPair, ...], tuple[_MetaInit, ...]]:
-    pg_cols: dict[str, object] = getattr(table_cls, "__pg_columns__", {})
-    col_bits: dict[str, int] = getattr(table_cls, "__pg_col_bits__", {})
+    meta = TableInfo.try_of(table_cls)
+    pg_cols: dict[str, ColBase[object]] = dict(meta.columns) if meta is not None else {}
+    col_bits: dict[str, int] = dict(meta.col_bits) if meta is not None else {}
     supplied_mask = 0
     has_xmin = False
     col_pairs: list[_ColPair] = []
@@ -211,16 +266,7 @@ def _build_table_slot_plan(
             has_xmin = True
         supplied_mask |= col_bits.get(col_desc.name, 0)
         setter = _resolve_slot_setter(table_cls, col_desc.name, col_obj)
-        td = getattr(col_obj, "type_decorator", None)
-        proc = td.process_result_value if td is not None else None
-        enum_cls = getattr(col_obj, "enum_type", None)
-        base_dec = (
-            get_binary_decoder(col_desc.type_oid)
-            if col_desc.format_code == 1
-            else _make_text_decoder(col_desc.type_oid)
-        )
-        dec = _wrap_decoder_with_enum(_wrap_decoder_with_proc(base_dec, proc), enum_cls)
-        col_pairs.append((setter, dec))
+        col_pairs.append((setter, _build_col_decoder(col_desc, col_obj)))
     return tuple(col_pairs), _build_table_meta_inits(table_cls, supplied_mask, has_xmin=has_xmin)
 
 
@@ -228,8 +274,9 @@ def _build_table_slot_plan(
 def _build_table_tuple_plan(
     table_cls: type[object], columns: tuple[ColumnDesc, ...]
 ) -> tuple[tuple[_TupleSlotOp, ...], tuple[_MetaInit, ...]]:
-    pg_cols: dict[str, object] = getattr(table_cls, "__pg_columns__", {})
-    col_bits: dict[str, int] = getattr(table_cls, "__pg_col_bits__", {})
+    meta = TableInfo.try_of(table_cls)
+    pg_cols: dict[str, ColBase[object]] = dict(meta.columns) if meta is not None else {}
+    col_bits: dict[str, int] = dict(meta.col_bits) if meta is not None else {}
     supplied_mask = 0
     has_xmin = False
     slot_ops: list[_TupleSlotOp] = []
@@ -240,9 +287,9 @@ def _build_table_tuple_plan(
             has_xmin = True
         supplied_mask |= col_bits.get(col_desc.name, 0)
         setter = _resolve_slot_setter(table_cls, col_desc.name, col_obj)
-        td = getattr(col_obj, "type_decorator", None)
-        proc = td.process_result_value if td is not None else None
-        enum_cls = getattr(col_obj, "enum_type", None)
+        td = col_obj.type_decorator if isinstance(col_obj, _HasTypeDecorator) else None
+        proc = td.process_result_value if isinstance(td, _HasProcessResult) else None
+        enum_cls = col_obj.enum_type if isinstance(col_obj, _HasEnumType) else None
         slot_ops.append((setter, proc, enum_cls))
     return tuple(slot_ops), _build_table_meta_inits(table_cls, supplied_mask, has_xmin=has_xmin)
 
@@ -328,13 +375,12 @@ def _hydrate_table_slots(
 
 
 def _is_table_cls(target: object) -> bool:
-    return isinstance(target, type) and hasattr(target, "__pg_columns__")
+    return isinstance(target, type) and TableInfo.try_of(target) is not None
 
 
 def _needs_polymorphic_or_type_table_path(target: type[object]) -> bool:
-    return bool(getattr(target, "__pg_variants__", None)) or bool(
-        getattr(target, "__pg_is_type_table__", False)
-    )
+    meta = TableInfo.try_of(target)
+    return meta is not None and (bool(meta.variants) or meta.is_type_table)
 
 
 def _hydrate_decoded_rows(
@@ -344,15 +390,12 @@ def _hydrate_decoded_rows(
 ) -> list[object]:
     if target is None:
         return list(rows)
-    into_plan = getattr(target, "__pg_into_plan__", None)
-    if into_plan is not None:
-        return hydrate_flat_into(into_plan, rows, columns)
-    tuple_post = getattr(target, "__pg_tuple_post__", None)
-    if tuple_post is not None:
-        return hydrate_tuple_post(tuple_post, rows)
-    nested_plan = getattr(target, "__pg_nested_plan__", None)
-    if nested_plan is not None:
-        return hydrate_nested_into(nested_plan, rows, columns)
+    if isinstance(target, FlatIntoTarget):
+        return hydrate_flat_into(target.__pg_into_plan__, rows, columns)
+    if isinstance(target, TuplePostTarget):
+        return hydrate_tuple_post(target.__pg_tuple_post__, rows)
+    if isinstance(target, (NestedIntoTarget, _HasNestedPlan)):
+        return hydrate_nested_into(target.__pg_nested_plan__, rows, columns)
     if callable(target) and not isinstance(target, type):
         return [target(r) for r in rows]
     return _hydrate_model_rows(target, rows, columns)

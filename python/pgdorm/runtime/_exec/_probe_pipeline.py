@@ -38,12 +38,11 @@ async def run_stream_probe_before_portal(
 ) -> None:
     """Run a silent coverage probe before opening a streaming portal so break/aclose is safe."""
     safe_fns = await lookup_safe_functions(conn, engine, compiled, in_tx=in_tx)
-    _, pending = prepare_query_probe(stmt, compiled, safe_functions=safe_fns)  # ty: ignore[invalid-argument-type]
+    _, pending = prepare_query_probe(stmt, compiled, safe_functions=safe_fns)
     if pending is None:
         return
     probe = pending.probe
-    probe_sql: str | None = getattr(probe, "probe_sql", None) if probe is not None else None
-    if probe_sql is None:
+    if probe is None or probe.probe_sql is None:
         finish_probe(pending, hits=None, rows_affected=None)
         return
     probe_stmt = _encode_probe_wire(probe)
@@ -86,22 +85,22 @@ async def _run_single_probed_op(
     stmt = op.stmt
     compiled = op.compiled
     wire = op.wire
-    if stmt is None or getattr(compiled, "op_tag", None) == "ddl":
+    if stmt is None or compiled.op_tag == "ddl":
         return (
             await conn.execute_batch(
                 [wire], on_flush=flushes.append, stmt_offset=-(stmt_offset + idx)
             )
         )[0]
     safe_fns = await lookup_safe_functions(conn, engine, compiled, in_tx=True)
-    _, pending = prepare_query_probe(stmt, compiled, safe_functions=safe_fns)  # ty: ignore[invalid-argument-type]
+    _, pending = prepare_query_probe(stmt, compiled, safe_functions=safe_fns)
     probe = pending.probe if pending is not None else None
-    probe_sql: str | None = getattr(probe, "probe_sql", None) if probe is not None else None
-    before_main = str(getattr(probe, "probe_timing", "read_only")) == "before_main"
+    probe_sql = probe.probe_sql if probe is not None else None
+    before_main = probe is not None and probe.probe_timing == "before_main"
     hits: list[bool] | None = None
     probe_err: str | None = None
-    if probe_sql is not None and before_main:
+    if probe is not None and probe_sql is not None and before_main:
         hits, probe_err = await _exec_silent_probe_savepoint(conn, _encode_probe_wire(probe))
-    main_batch, main_idx = wrap_tx_timeout_batch(wire, getattr(compiled, "timeout_ms", None))
+    main_batch, main_idx = wrap_tx_timeout_batch(wire, compiled.timeout_ms)
     try:
         res = (
             await conn.execute_batch(
@@ -126,7 +125,7 @@ async def _run_single_probed_op(
             search_path=compiled.search_path,
         )
         raise
-    if probe_sql is not None and not before_main:
+    if probe is not None and probe_sql is not None and not before_main:
         hits, probe_err = await _exec_silent_probe_savepoint(conn, _encode_probe_wire(probe))
     finish_probe(pending, hits=hits, rows_affected=res.rows_affected, probe_error=probe_err)
     await record_schema_cov_after_dml(

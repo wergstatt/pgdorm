@@ -25,21 +25,23 @@ def _flatten_reset_items(items: Sequence[_ResetItem]) -> tuple[_AnyTable, ...]:
 
 
 def _physical_root(tbl: _AnyTable) -> _AnyTable:
-    root = getattr(tbl, "__pg_sti_root__", None)
-    return root if isinstance(root, type) and issubclass(root, Table) else tbl
+    if isinstance(tbl, type) and issubclass(tbl, Table):
+        root = tbl.__pg_meta__.sti_root
+        return root if isinstance(root, type) and issubclass(root, Table) else tbl
+    return tbl
 
 
 def _table_schema_key(tbl: _AnyTable, default_schema: str) -> tuple[str, str]:
-    schema = getattr(tbl, "__pg_schema__", None) or default_schema
-    return (str(schema), str(getattr(tbl, "__pg_table__", "")))
+    assert isinstance(tbl, type) and issubclass(tbl, (Table, pgd.TypeTable))
+    meta = tbl.__pg_meta__
+    return (str(meta.schema or default_schema), str(meta.table))
 
 
 def _is_resettable_table(tbl: _AnyTable) -> bool:
     if not (isinstance(tbl, type) and issubclass(tbl, Table)):
         return False
-    if getattr(tbl, "__pg_abstract__", False):
-        return False
-    return not getattr(tbl, "__pg_read_only__", False)
+    meta = tbl.__pg_meta__
+    return not meta.abstract and not meta.read_only
 
 
 def _dedup_resettable(
@@ -67,8 +69,8 @@ def _build_delete_graph(
     dependents: dict[tuple[str, str], list[tuple[str, str]]] = {k: [] for k in by_key}
     in_degree: dict[tuple[str, str], int] = dict.fromkeys(by_key, 0)
     for child_key, tbl in by_key.items():
-        for fk in getattr(tbl, "__pg_resolved_fks__", ()):
-            ref_schema = getattr(fk, "ref_schema", None) or default_schema
+        for fk in tbl.__pg_meta__.resolved_fks:
+            ref_schema = fk.ref_schema or default_schema
             parent_key = (str(ref_schema), str(fk.ref_table))
             if (
                 parent_key != child_key
@@ -111,20 +113,17 @@ def _order_tables_for_reset(
 
 
 def _nullable_self_fk_cols(tbl: type[Table], default_schema: str) -> tuple[str, ...]:
-    self_key = _table_schema_key(tbl, default_schema)
-    cols_map: dict[str, object] = getattr(tbl, "__pg_columns__", {})
+    meta = tbl.__pg_meta__
+    self_key = (str(meta.schema or default_schema), str(meta.table))
+    cols_map = meta.columns
     nullable_cols: list[str] = []
-    for fk in getattr(tbl, "__pg_resolved_fks__", ()):
-        ref_schema = getattr(fk, "ref_schema", None) or default_schema
+    for fk in meta.resolved_fks:
+        ref_schema = fk.ref_schema or default_schema
         if (str(ref_schema), str(fk.ref_table)) != self_key:
             continue
         for col_name in fk.columns:
             col = cols_map.get(col_name)
-            if (
-                col is not None
-                and getattr(col, "nullable", False)
-                and col_name not in nullable_cols
-            ):
+            if col is not None and col.nullable and col_name not in nullable_cols:
                 nullable_cols.append(col_name)
     return tuple(nullable_cols)
 
@@ -134,7 +133,7 @@ async def reset_tables(
     *tables: _ResetItem,
     exclude: Sequence[_ResetItem] = (),
 ) -> list[str]:
-    default_schema = getattr(pool, "search_path", None) or "public"
+    default_schema = pool.search_path or "public"
     ordered = _order_tables_for_reset(tables, exclude, default_schema=default_schema)
     if not ordered:
         return []

@@ -16,6 +16,7 @@ from ipaddress import (
 from uuid import UUID
 
 from pgdorm.enums import PgInfinity
+from pgdorm.model import Box, Interval, Point
 from pgdorm.runtime._primitives import _codecs_oids as oids
 from pgdorm.runtime._primitives._codecs_enc_compound import (
     encode_array_with_elem,
@@ -142,11 +143,8 @@ def _encode_interval(val: object) -> bytes:
         return _PG_IV_NEG_INF
     if isinstance(val, timedelta):
         return _INTERVAL.pack(val.seconds * 1_000_000 + val.microseconds, val.days, 0)
-    months = getattr(val, "months", None)
-    days = getattr(val, "days", None)
-    microseconds = getattr(val, "microseconds", None)
-    if isinstance(months, int) and isinstance(days, int) and isinstance(microseconds, int):
-        return _INTERVAL.pack(microseconds, days, months)
+    if isinstance(val, Interval):
+        return _INTERVAL.pack(val.microseconds, val.days, val.months)
     raise TypeError(f"Expected timedelta or Interval, got {type(val).__name__}")
 
 
@@ -221,10 +219,8 @@ def _encode_jsonb(val: object) -> bytes:
 
 
 def _encode_point(val: object) -> bytes:
-    x = getattr(val, "x", None)
-    y = getattr(val, "y", None)
-    if isinstance(x, (int, float)) and isinstance(y, (int, float)):
-        return _POINT.pack(float(x), float(y))
+    if isinstance(val, Point):
+        return _POINT.pack(float(val.x), float(val.y))
     if isinstance(val, str):
         parts = val.strip().lstrip("(").rstrip(")").split(",")
         if len(parts) == 2:
@@ -233,10 +229,8 @@ def _encode_point(val: object) -> bytes:
 
 
 def _encode_box(val: object) -> bytes:
-    hi = getattr(val, "high", None)
-    lo = getattr(val, "low", None)
-    if hi is not None and lo is not None:
-        return _BOX.pack(float(hi.x), float(hi.y), float(lo.x), float(lo.y))
+    if isinstance(val, Box):
+        return _BOX.pack(float(val.high.x), float(val.high.y), float(val.low.x), float(val.low.y))
     if isinstance(val, str):
         cleaned = val.replace("(", "").replace(")", "")
         parts = cleaned.split(",")

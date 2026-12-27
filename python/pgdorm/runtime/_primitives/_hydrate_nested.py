@@ -4,14 +4,19 @@ import dataclasses
 from collections.abc import Callable
 from enum import Enum
 from functools import lru_cache
+from typing import Protocol, runtime_checkable
 
-from pgdorm.model import Table, TypeTable
+from pgdorm.model import Table, TableInfo, TypeTable
 from pgdorm.query._internal import (
     compile_pydantic_dict_validator,
     compile_pydantic_list_validator,
     is_pydantic_row_model,
 )
-from pgdorm.runtime._primitives._hydrate_jsonb_coerce import coerce_jsonb_table_value
+from pgdorm.runtime._primitives._hydrate_jsonb_coerce import (
+    coerce_jsonb_table_value,
+    find_slot_setter,
+    require_slot_setter,
+)
 
 type _Row = tuple[object, ...]
 type _PostSpec = tuple[type[Enum] | None, object | None, bool, bool, str | None, str]
@@ -24,6 +29,21 @@ type _UnpackFn = Callable[
     [tuple[object, ...]],
     tuple[type[object], str, bool, tuple[int, ...], tuple[tuple[str, object], ...]],
 ]
+
+
+@runtime_checkable
+class _HasNamedTupleFields(Protocol):
+    _fields: tuple[str, ...]
+
+
+@runtime_checkable
+class _IncludeSlotProto(Protocol):
+    col_indices: tuple[int, ...]
+    as_tuple: bool
+    col_names: tuple[str, ...]
+    elem_cls: type[object]
+    post_specs: tuple[_PostSpec | None, ...]
+    is_jsonb_rows: bool
 
 
 def _build_slotted_dc_ctor(
@@ -40,10 +60,10 @@ def _build_slotted_dc_ctor(
         return None
     setters: list[_SetterFn] = []
     for fn in field_names:
-        desc = getattr(model_cls, fn, None)
-        if not hasattr(desc, "__set__"):
+        setter = find_slot_setter(model_cls, fn)
+        if setter is None:
             return None
-        setters.append(desc.__set__)
+        setters.append(setter)
     _new = model_cls.__new__
     setters_t = tuple(setters)
 
@@ -59,39 +79,42 @@ def _build_slotted_dc_ctor(
 def _collect_table_slot_ops(
     actual_cls: type[object], field_names: tuple[str, ...]
 ) -> tuple[tuple[tuple[int, _SetterFn, type[object] | None], ...], int, bool]:
-    pg_cols: dict[str, object] = getattr(actual_cls, "__pg_columns__", {})
-    col_bits: dict[str, int] = getattr(actual_cls, "__pg_col_bits__", {})
+    meta = TableInfo.try_of(actual_cls)
+    pg_cols = meta.columns if meta is not None else {}
+    col_bits = meta.col_bits if meta is not None else {}
     supplied = 0
     has_xmin = False
     slot_ops: list[tuple[int, _SetterFn, type[object] | None]] = []
     for idx, cname in enumerate(field_names):
         if cname == "xmin":
             has_xmin = True
-            if (x_desc := getattr(actual_cls, "_pg_xmin", None)) is not None:
-                slot_ops.append((idx, x_desc.__set__, None))
+            if issubclass(actual_cls, Table):
+                slot_ops.append((idx, require_slot_setter(actual_cls, "_pg_xmin"), None))
             continue
         col_obj = pg_cols.get(cname)
         if col_obj is None:
             continue
         supplied |= col_bits.get(cname, 0)
-        slot_name = getattr(col_obj, "_slot_name", None) or f"_col_{cname}"
-        if (desc := getattr(actual_cls, slot_name, None)) is not None:
-            slot_ops.append((idx, desc.__set__, getattr(col_obj, "enum_type", None)))
+        slot_name = col_obj._slot_name or f"_col_{cname}"
+        setter = find_slot_setter(actual_cls, slot_name)
+        if setter is not None:
+            slot_ops.append((idx, setter, col_obj.enum_type))
     return tuple(slot_ops), supplied, has_xmin
 
 
 def _collect_table_meta_inits(
     actual_cls: type[object], supplied: int, has_xmin: bool
 ) -> tuple[tuple[_SetterFn, object], ...]:
-    col_bits: dict[str, int] = getattr(actual_cls, "__pg_col_bits__", {})
-    all_mask = sum(col_bits.values())
-    meta_inits: list[tuple[_SetterFn, object]] = []
-    if (s_desc := getattr(actual_cls, "_pg_supplied_mask", None)) is not None:
-        meta_inits.append((s_desc.__set__, supplied))
-    if (o_desc := getattr(actual_cls, "_pg_omitted_mask", None)) is not None:
-        meta_inits.append((o_desc.__set__, all_mask ^ supplied))
-    if not has_xmin and (x_desc := getattr(actual_cls, "_pg_xmin", None)) is not None:
-        meta_inits.append((x_desc.__set__, None))
+    if not issubclass(actual_cls, Table):
+        return ()
+    meta = TableInfo.try_of(actual_cls)
+    all_mask = sum(meta.col_bits.values()) if meta is not None else 0
+    meta_inits: list[tuple[_SetterFn, object]] = [
+        (require_slot_setter(actual_cls, "_pg_supplied_mask"), supplied),
+        (require_slot_setter(actual_cls, "_pg_omitted_mask"), all_mask ^ supplied),
+    ]
+    if not has_xmin:
+        meta_inits.append((require_slot_setter(actual_cls, "_pg_xmin"), None))
     return tuple(meta_inits)
 
 
@@ -117,20 +140,22 @@ def _build_single_table_ctor(actual_cls: type[object], field_names: tuple[str, .
 def _find_sti_discriminator(
     table_cls: type[object], field_names: tuple[str, ...]
 ) -> tuple[int, type[object] | None] | None:
-    pg_cols: dict[str, object] = getattr(table_cls, "__pg_columns__", {})
+    meta = TableInfo.try_of(table_cls)
+    pg_cols = meta.columns if meta is not None else {}
     for idx, cname in enumerate(field_names):
         col_obj = pg_cols.get(cname)
-        if col_obj is not None and getattr(col_obj, "is_discriminator", False):
-            return idx, getattr(col_obj, "enum_type", None)
+        if col_obj is not None and col_obj.is_discriminator:
+            return idx, col_obj.enum_type
     return None
 
 
 def _build_table_ctor(table_cls: type[object], field_names: tuple[str, ...]) -> _ItemCtor:
+    meta = TableInfo.try_of(table_cls)
     if issubclass(table_cls, TypeTable):
-        pk_cols: tuple[str, ...] = getattr(table_cls, "__pg_pk_order__", ())
+        pk_cols = meta.pk_order if meta is not None else ()
         pk_idx = field_names.index(pk_cols[0]) if pk_cols and pk_cols[0] in field_names else 0
         return lambda vals: table_cls(vals[pk_idx])
-    variants: dict[object, type[object]] = getattr(table_cls, "__pg_variants__", {})
+    variants = meta.variants if meta is not None else {}
     if not variants:
         return _build_single_table_ctor(table_cls, field_names)
     disc_info = _find_sti_discriminator(table_cls, field_names)
@@ -159,9 +184,8 @@ def _build_non_table_ctor(
         return slotted
     if dataclasses.is_dataclass(model_cls):
         return lambda vals: model_cls(**dict(zip(field_names, vals, strict=True)))
-    nt_fields: tuple[str, ...] | None = getattr(model_cls, "_fields", None)
-    if nt_fields is not None:
-        order = tuple(field_names.index(f) for f in nt_fields)
+    if isinstance(model_cls, _HasNamedTupleFields):
+        order = tuple(field_names.index(f) for f in model_cls._fields)
         return lambda vals: model_cls(*(vals[i] for i in order))
     if as_pydantic_dict and is_pydantic_row_model(model_cls):
         return lambda vals: dict(zip(field_names, vals, strict=True))
@@ -194,7 +218,8 @@ def _compile_jsonb_include(
     *,
     as_pydantic_dict: bool = False,
 ) -> _EvalFn:
-    pg_cols: dict[str, object] = getattr(elem_cls, "__pg_columns__", {})
+    meta = TableInfo.try_of(elem_cls)
+    pg_cols = meta.columns if meta is not None else {}
     col_objs = tuple(pg_cols.get(cn) for cn in col_names)
     posts = tuple(post_specs[i] if i < len(post_specs) else None for i in range(len(col_names)))
     ctor = _build_model_ctor(elem_cls, col_names, as_pydantic_dict=as_pydantic_dict)
@@ -315,14 +340,15 @@ def compile_include_eval(
     inc: object, apply_post: _PostFn, *, as_pydantic_dict: bool = False
 ) -> _EvalFn:
     """Compile a pre-bound evaluator for a single `NestedIncludeSlot`."""
-    col_indices: tuple[int, ...] = getattr(inc, "col_indices", ())
-    as_tuple = bool(getattr(inc, "as_tuple", False))
+    assert isinstance(inc, _IncludeSlotProto)
+    col_indices = inc.col_indices
+    as_tuple = bool(inc.as_tuple)
     if not col_indices:
         return (lambda _row: ()) if as_tuple else (lambda _row: [])
-    col_names: tuple[str, ...] = getattr(inc, "col_names", ())
-    elem_cls: type[object] = getattr(inc, "elem_cls", object)
-    post_specs: tuple[_PostSpec | None, ...] = getattr(inc, "post_specs", ())
-    if bool(getattr(inc, "is_jsonb_rows", False)):
+    col_names = inc.col_names
+    elem_cls = inc.elem_cls
+    post_specs = inc.post_specs
+    if inc.is_jsonb_rows:
         return _compile_jsonb_include(
             col_indices[0],
             col_names,

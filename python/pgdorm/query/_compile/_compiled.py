@@ -5,16 +5,17 @@ from dataclasses import dataclass, field
 
 from pgdorm.model import SlotBinder, Table
 from pgdorm.query._ast import Executable
+from pgdorm.query._compile._coverage_types import PreparedProbe
 from pgdorm.query._compile._ddl import CompiledDdl
 
-_INSPECT_HOOK: Callable[..., object] | None = None
-_ATTACH_HOOK: Callable[..., object] | None = None
+_INSPECT_HOOK: Callable[..., PreparedProbe] | None = None
+_ATTACH_HOOK: Callable[..., tuple[CompiledQuery, PreparedProbe]] | None = None
 _SERVER_JSON_HOOK: Callable[..., CompiledQuery] | None = None
 
 
 def register_coverage_hooks(
-    inspect_fn: Callable[..., object],
-    attach_fn: Callable[..., object],
+    inspect_fn: Callable[..., PreparedProbe],
+    attach_fn: Callable[..., tuple[CompiledQuery, PreparedProbe]],
 ) -> None:
     """Register `@sql-cov` coverage inspection and probe hooks without import cycles."""
     global _INSPECT_HOOK, _ATTACH_HOOK  # noqa: PLW0603
@@ -55,17 +56,17 @@ class CompiledQuery:
             raise RuntimeError("Server JSON compiler hook is not registered")
         return _SERVER_JSON_HOOK(self, single=single, include_secrets=include_secrets)
 
-    def inspect_coverage(self, spec: object) -> object:
+    def inspect_coverage(self, spec: object) -> PreparedProbe:
         """Delegate static SQL AST branch coverage inspection to `@sql-cov`'s analyzer."""
         if _INSPECT_HOOK is None:
             raise RuntimeError("SQL coverage inspect hook is not registered")
         return _INSPECT_HOOK(self, spec)
 
-    def attach_coverage_probe(self, spec: object) -> tuple[CompiledQuery, object]:
+    def attach_coverage_probe(self, spec: object) -> tuple[CompiledQuery, PreparedProbe]:
         """Delegate shadow-probe SQL compilation to `@sql-cov`'s probe emitter."""
         if _ATTACH_HOOK is None:
             raise RuntimeError("SQL coverage probe hook is not registered")
-        return _ATTACH_HOOK(self, spec)  # ty: ignore[invalid-explicit-return]
+        return _ATTACH_HOOK(self, spec)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

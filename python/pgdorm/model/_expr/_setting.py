@@ -227,6 +227,7 @@ class SettingBase:
     """Marker base class for `Setting[T]` so expression guards avoid circular imports."""
 
     __slots__ = ()
+    name: str
 
 
 __all__ = [

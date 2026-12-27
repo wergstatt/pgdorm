@@ -155,12 +155,11 @@ class TxOptions:
             raise ValueError(
                 "deferrable=True requires isolation=IsolationLevel.SERIALIZABLE and read_only=True"
             )
-        for field_name in (
-            "statement_timeout",
-            "lock_timeout",
-            "idle_in_transaction_session_timeout",
+        for field_name, val in (
+            ("statement_timeout", self.statement_timeout),
+            ("lock_timeout", self.lock_timeout),
+            ("idle_in_transaction_session_timeout", self.idle_in_transaction_session_timeout),
         ):
-            val = getattr(self, field_name)
             if val is not None:
                 if not isinstance(val, timedelta):
                     raise TypeError(

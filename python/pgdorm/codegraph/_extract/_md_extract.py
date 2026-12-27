@@ -102,20 +102,19 @@ def _extract_fenced_python_refs(
         return
     pgd_aliases = _collect_pgd_aliases(tree)
     for node in ast.walk(tree):
-        line_no = start_line + getattr(node, "lineno", 1) - 1
         if (
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
             and node.value.id in pgd_aliases
             and not node.attr.startswith("_")
         ):
-            _emit_doc_edge(st, source_key, f"doc_ref:{node.attr}", line_no)
+            _emit_doc_edge(st, source_key, f"doc_ref:{node.attr}", start_line + node.lineno - 1)
         elif (
             isinstance(node, ast.Name)
             and _BARE_PASCAL_RE.match(node.id)
             and node.id not in _IGNORED_BARE
         ):
-            _emit_doc_edge(st, source_key, f"doc_bare:{node.id}", line_no)
+            _emit_doc_edge(st, source_key, f"doc_bare:{node.id}", start_line + node.lineno - 1)
 
 
 def _close_open_headings(st: _MdState, level: int, end_line: int) -> None:

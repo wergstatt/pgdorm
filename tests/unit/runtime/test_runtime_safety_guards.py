@@ -127,6 +127,7 @@ def test_multi_row_capable_dml_classification() -> None:
     assert _is_multi_row_capable_dml(upd_pk) is False
     assert _is_multi_row_capable_dml(del_pk) is False
     assert _is_multi_row_capable_dml(prep_pk_upd) is False
+    assert _is_multi_row_capable_dml(pgd.prepare(upd_pk)) is False
     assert _is_multi_row_capable_dml(pgd.select(Guest)) is False
     assert _is_multi_row_capable_dml(prep_sel) is False
 

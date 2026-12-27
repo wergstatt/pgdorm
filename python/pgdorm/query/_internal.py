@@ -9,6 +9,7 @@ from pgdorm.query._clauses import (
     is_pydantic_row_model,
 )
 from pgdorm.query._compile import (
+    BranchSpec,
     CollationDdlOptions,
     CompiledDdl,
     CopyInPayload,
@@ -17,6 +18,7 @@ from pgdorm.query._compile import (
     Ident,
     IndexDdlOptions,
     KeyedFixpointPlan,
+    PreparedProbe,
     QualIdent,
     Sql,
     SqlJoin,
@@ -54,6 +56,7 @@ from pgdorm.query._compile import (
 )
 
 __all__ = [
+    "BranchSpec",
     "CollationDdlOptions",
     "CompiledDdl",
     "CopyInPayload",
@@ -64,6 +67,7 @@ __all__ = [
     "IndexDdlOptions",
     "KeyedFixpointPlan",
     "NestedIntoTarget",
+    "PreparedProbe",
     "QualIdent",
     "Sql",
     "SqlJoin",

@@ -30,6 +30,7 @@ from pgdorm.query._compile._coverage_extract import (
     attach_compiled_probe,
     inspect_compiled_coverage,
 )
+from pgdorm.query._compile._coverage_types import BranchSpec, PreparedProbe
 from pgdorm.query._compile._ddl import CompiledDdl
 from pgdorm.query._compile._ddl_alter import CollationDdlOptions, FkDdlOptions, IndexDdlOptions
 from pgdorm.query._compile._ddl_table_ops import FkAddTarget
@@ -80,6 +81,7 @@ register_server_json_compiler(compile_server_json)
 
 __all__ = [
     "BoundQuery",
+    "BranchSpec",
     "CollationDdlOptions",
     "CompiledDdl",
     "CompiledQuery",
@@ -89,6 +91,7 @@ __all__ = [
     "Ident",
     "IndexDdlOptions",
     "KeyedFixpointPlan",
+    "PreparedProbe",
     "PreparedQuery",
     "QualIdent",
     "ReadBoundQuery",

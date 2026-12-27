@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from pgdorm.enums import PoolMode
 from pgdorm.query import CompiledQuery
+from pgdorm.query._internal import PreparedProbe
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
     compiled_to_wire,
@@ -181,17 +182,16 @@ async def _run_probed_impl(
     *,
     wire_compiled: CompiledQuery | None = None,
 ) -> WireStmtResult:
-    if getattr(compiled, "requires_pg19", False) and 0 < engine.server_version_num < 190000:
+    if compiled.requires_pg19 and 0 < engine.server_version_num < 190000:
         raise RuntimeError(
             f"Statement requires PostgreSQL 19+ (connected server is {engine.server_version})"
         )
     safe_fns = await lookup_safe_functions(conn, engine, compiled, in_tx=ctx.in_tx)
-    probed_compiled, pending = prepare_query_probe(stmt, compiled, safe_functions=safe_fns)  # ty: ignore[invalid-argument-type]
+    probed_compiled, pending = prepare_query_probe(stmt, compiled, safe_functions=safe_fns)
     probe = pending.probe if pending is not None else None
-    probe_sql: str | None = getattr(probe, "probe_sql", None) if probe is not None else None
     exec_compiled = wire_compiled if wire_compiled is not None else probed_compiled
 
-    if probe_sql is None:
+    if probe is None or probe.probe_sql is None:
         return await _run_unprobed_with_pending(conn, engine, exec_compiled, pending, ctx)
     return await _run_with_savepoint_probe(conn, engine, exec_compiled, pending, probe, ctx)
 
@@ -201,7 +201,7 @@ def _build_unprobed_batch(
     compiled: CompiledQuery,
     ctx: _ProbeContext,
 ) -> tuple[list[WireStmt], int]:
-    timeout_ms: int | None = getattr(compiled, "timeout_ms", None)
+    timeout_ms = compiled.timeout_ms
     main = compiled_to_wire(compiled, silent=ctx.silent_main)
     if ctx.in_tx:
         tx_batch, tx_idx = wrap_tx_timeout_batch(main, timeout_ms)
@@ -351,13 +351,13 @@ async def _run_with_savepoint_probe(
     engine: PoolEngine,
     compiled: CompiledQuery,
     pending: _PendingProbe | None,
-    probe: object,
+    probe: PreparedProbe,
     ctx: _ProbeContext,
 ) -> WireStmtResult:
-    before_main = str(getattr(probe, "probe_timing", "read_only")) == "before_main"
+    before_main = probe.probe_timing == "before_main"
     probe_stmt = _encode_probe_wire(probe)
     main_stmt = compiled_to_wire(compiled, silent=ctx.silent_main)
-    timeout_ms: int | None = getattr(compiled, "timeout_ms", None)
+    timeout_ms = compiled.timeout_ms
     wrap_tx = not ctx.in_tx and _needs_standalone_tx(
         engine, read_only=ctx.read_only, local_settings=ctx.local_settings, timeout_ms=timeout_ms
     )

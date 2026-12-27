@@ -19,11 +19,16 @@ class _ScopedSettingsView:
         return self.entries
 
 
-_TIMEOUT_FIELDS: tuple[tuple[str, str], ...] = (
-    ("statement_timeout", "statement_timeout"),
-    ("lock_timeout", "lock_timeout"),
-    ("idle_in_transaction_session_timeout", "idle_in_transaction_session_timeout"),
-)
+def _tx_option_timeouts(options: TxOptions) -> tuple[tuple[str, str, timedelta | None], ...]:
+    return (
+        ("statement_timeout", "statement_timeout", options.statement_timeout),
+        ("lock_timeout", "lock_timeout", options.lock_timeout),
+        (
+            "idle_in_transaction_session_timeout",
+            "idle_in_transaction_session_timeout",
+            options.idle_in_transaction_session_timeout,
+        ),
+    )
 
 
 def _format_timeout_ms(td: timedelta) -> str:
@@ -76,12 +81,7 @@ def prepare_tx_settings(
         if has_role_key:
             raise ValueError("Cannot combine role= with 'role' in local_settings")
         provided_keys = {k for k, _ in norm}
-        required = getattr(valid_role, "required_settings", ())
-        missing = [
-            getattr(s, "name", str(s))
-            for s in required
-            if getattr(s, "name", str(s)) not in provided_keys
-        ]
+        missing = [s.name for s in valid_role.required_settings if s.name not in provided_keys]
         if missing:
             raise ValueError(
                 f"Role {valid_role.name!r} requires local_settings for: {', '.join(missing)}"
@@ -139,8 +139,7 @@ def materialize_tx_local_settings(options: TxOptions) -> list[tuple[str, str]]:
         prepared = prepare_tx_settings(options.local_settings, role=options.role)
         pairs = list(prepared.items()) if prepared is not None else []
     existing_lower = {k.lower() for k, _ in pairs}
-    for field_name, guc_name in _TIMEOUT_FIELDS:
-        td: timedelta | None = getattr(options, field_name)
+    for field_name, guc_name, td in _tx_option_timeouts(options):
         if td is not None:
             if guc_name in existing_lower:
                 raise ValueError(
@@ -164,14 +163,14 @@ def prepare_scoped_tx_options(
         raise ValueError("Cannot override 'role' inside a ScopedPool/ScopedReadPool transaction")
     extra_norm = _normalize_local_settings(base.local_settings) or []
     extra_lower = {k.lower() for k, _ in extra_norm}
-    for field_name, guc_name in _TIMEOUT_FIELDS:
-        if getattr(base, field_name) is not None and guc_name in extra_lower:
+    timeouts = _tx_option_timeouts(base)
+    for field_name, guc_name, td in timeouts:
+        if td is not None and guc_name in extra_lower:
             raise ValueError(
                 f"Cannot combine TxOptions.{field_name} with '{guc_name}' in local_settings"
             )
     merged_map = dict(merge_scoped_settings(base_settings, base.local_settings).items())
-    for field_name, guc_name in _TIMEOUT_FIELDS:
-        td: timedelta | None = getattr(base, field_name)
+    for _, guc_name, td in timeouts:
         if td is not None:
             merged_map[guc_name] = _format_timeout_ms(td)
     eff_ro = True if force_read_only else base.read_only

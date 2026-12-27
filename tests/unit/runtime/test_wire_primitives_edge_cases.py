@@ -731,4 +731,13 @@ def test_wire_cancel_stream_no_data_batch_reader_and_pg19_gating() -> None:
         _, planned_b, _ = conn.plan_batch_frames([wt.WireStmt(sql="SELECT 42")])
         assert planned_b == [(None, False, True)]
 
+        # connection_lost wakes both pending data and notification waiters
+        loop = asyncio.get_running_loop()
+        dw, nw = loop.create_future(), loop.create_future()
+        proto._data_waiter, proto._notify_waiter = dw, nw
+        proto.connection_lost(ConnectionResetError("boom"))
+        for waiter in (dw, nw):
+            with pytest.raises(ConnectionResetError, match="boom"):
+                waiter.result()
+
     asyncio.run(_run())

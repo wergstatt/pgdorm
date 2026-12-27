@@ -2,7 +2,6 @@
 
 import itertools
 from collections.abc import Callable, Mapping, Sequence
-from typing import Protocol
 from weakref import WeakKeyDictionary
 
 from pgdorm.testing._factory_graph import (
@@ -14,6 +13,8 @@ from pgdorm.testing._factory_graph import (
 )
 from pgdorm.testing._factory_validate import (
     _BatchSpec,
+    _HasTransaction,
+    _InsertExecutor,
     apply_fk_alias_override,
     apply_use_parents,
     extract_parent_fk_vals,
@@ -32,11 +33,6 @@ type _FactoryDefaults = Mapping[str, object] | Callable[[int], Mapping[str, obje
 
 _GLOBAL_SEQ: WeakKeyDictionary[type[Table], itertools.count[int]] = WeakKeyDictionary()
 _ONE_SHOT_FACTORIES: WeakKeyDictionary[type[Table], Factory[Table]] = WeakKeyDictionary()
-
-
-class _InsertExecutor(Protocol):
-    async def insert[R: Table](self, row: R) -> R: ...
-    async def insert_many[R: Table](self, rows: Sequence[R]) -> list[R]: ...
 
 
 def _next_global_seq(table: type[Table]) -> int:
@@ -108,7 +104,7 @@ class Factory[T: Table](_FactoryBase):
         return merged
 
     def _validate_override_keys(self, overrides: Mapping[str, object]) -> None:
-        cols: dict[str, object] = getattr(self._table, "__pg_columns__", {})
+        cols = self._table.__pg_meta__.columns
         for key in overrides:
             if key not in cols and key not in self._slot_by_alias:
                 hint = (
@@ -159,15 +155,13 @@ class Factory[T: Table](_FactoryBase):
         return assigned, nested_dicts
 
     def _synthesize_row(self, assigned: dict[str, object], seq: int) -> T:
-        cols: dict[str, object] = getattr(self._table, "__pg_columns__", {})
-        variant_val: object = getattr(self._table, "__pg_variant__", None)
+        meta = self._table.__pg_meta__
+        variant_val = meta.variant
         kwargs: dict[str, object] = {}
-        for name, col in cols.items():
+        for name, col in meta.columns.items():
             if name in assigned:
                 kwargs[name] = assigned[name]
-            elif variant_val is not None and (
-                getattr(col, "is_discriminator", False) or getattr(col, "discriminator", False)
-            ):
+            elif variant_val is not None and col.is_discriminator:
                 kwargs[name] = variant_val
             elif not should_skip_auto_col(col):
                 kwargs[name] = synthesize_column_value(self._table, col, seq)
@@ -286,7 +280,7 @@ class Factory[T: Table](_FactoryBase):
         for key, val in combined.items():
             if key in self._slot_by_alias and isinstance(val, pgd.Table):
                 effective_use[type(val)] = val
-                sti_root = getattr(type(val), "__pg_sti_root__", None)
+                sti_root = type(val).__pg_meta__.sti_root
                 if isinstance(sti_root, type) and issubclass(sti_root, pgd.Table):
                     effective_use[sti_root] = val
         assigned, nested_dicts = self._apply_scalar_and_fk_overrides(
@@ -329,10 +323,11 @@ class Factory[T: Table](_FactoryBase):
             use_map,
             allow_nested_dicts=True,
         )
-        tx_fn = getattr(pool, "transaction", None)
         with SqlCoverageRecorder.pause():
-            if self._needs_parent_creation(assigned_peek, nested_peek) and callable(tx_fn):
-                async with tx_fn() as tx:
+            if self._needs_parent_creation(assigned_peek, nested_peek) and isinstance(
+                pool, _HasTransaction
+            ):
+                async with pool.transaction() as tx:
                     return await self._create_one_with_cache(
                         tx, use_map, overrides, {}, frozenset({self._table})
                     )
@@ -404,10 +399,9 @@ class Factory[T: Table](_FactoryBase):
                     shared_cache.setdefault(k, v)
             return await exec_conn.insert_many(built)
 
-        tx_fn = getattr(pool, "transaction", None)
         with SqlCoverageRecorder.pause():
-            if callable(tx_fn):
-                async with tx_fn() as tx:
+            if isinstance(pool, _HasTransaction):
+                async with pool.transaction() as tx:
                     return await _run(tx)
             return await _run(pool)
 

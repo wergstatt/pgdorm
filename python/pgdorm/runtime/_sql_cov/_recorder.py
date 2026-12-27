@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Self
 
 from pgdorm.enums import SqlBranchKind
-from pgdorm.query._internal import registered_prepared_queries
+from pgdorm.query._internal import BranchSpec, PreparedProbe, registered_prepared_queries
 from pgdorm.runtime._sql_cov._recorder_entry import (
     _PGDORM_PKG_ROOT,
     _PLUMBING_FILES,
@@ -84,14 +84,14 @@ def _filter_non_strict(
 
 
 def _strip_rollup_branches(
-    probe: object,
+    probe: PreparedProbe,
     branches: tuple[SqlBranch, ...],
     hits: Sequence[bool] | None,
 ) -> tuple[tuple[SqlBranch, ...], Sequence[bool] | None]:
-    raw_specs = sorted(getattr(probe, "branches", ()), key=lambda b: b.index)
-    if not any(getattr(sp, "rollup_key", None) for sp in raw_specs):
+    raw_specs = sorted(probe.branches, key=lambda b: b.index)
+    if not any(sp.rollup_key for sp in raw_specs):
         return branches, hits
-    rollup_ids = {str(sp.branch_id) for sp in raw_specs if getattr(sp, "rollup_key", None)}
+    rollup_ids = {str(sp.branch_id) for sp in raw_specs if sp.rollup_key}
     keep_idx = [i for i, b in enumerate(branches) if b.branch_id not in rollup_ids]
     filt_branches = tuple(branches[i] for i in keep_idx)
     if hits is None:
@@ -99,10 +99,10 @@ def _strip_rollup_branches(
     return filt_branches, [bool(hits[i]) if i < len(hits) else False for i in keep_idx]
 
 
-def _collect_rollup_groups(probe: object) -> dict[str, list[object]]:
-    rollup_groups: dict[str, list[object]] = {}
-    for sp in getattr(probe, "branches", ()):
-        rkey = getattr(sp, "rollup_key", None)
+def _collect_rollup_groups(probe: PreparedProbe) -> dict[str, list[BranchSpec]]:
+    rollup_groups: dict[str, list[BranchSpec]] = {}
+    for sp in probe.branches:
+        rkey = sp.rollup_key
         if isinstance(rkey, str) and rkey:
             rollup_groups.setdefault(rkey, []).append(sp)
     return rollup_groups
@@ -244,7 +244,7 @@ class SqlCoverageRecorder:
     def _record_rollup_groups(
         self,
         pending: _PendingProbe,
-        groups: dict[str, list[object]],
+        groups: dict[str, list[BranchSpec]],
         callsites: tuple[SqlCallsite, ...],
         hits: Sequence[bool] | None,
     ) -> None:
@@ -305,17 +305,9 @@ class SqlCoverageRecorder:
             branches, hits = _strip_rollup_branches(probe, branches, hits)
         if not self._strict and branches:
             branches, hits = _filter_non_strict(branches, hits)
-        unp_reason = getattr(probe, "unprobeable_reason", None) if probe is not None else None
-        probe_sql = (
-            getattr(probe, "probe_sql", None)
-            if self._capture_probe_sql and probe is not None
-            else None
-        )
-        probe_timing = (
-            getattr(probe, "probe_timing", None)
-            if self._capture_probe_sql and probe is not None
-            else None
-        )
+        unp_reason = probe.unprobeable_reason if probe is not None else None
+        probe_sql = probe.probe_sql if self._capture_probe_sql and probe is not None else None
+        probe_timing = probe.probe_timing if self._capture_probe_sql and probe is not None else None
         entry = self._entries.get(pending.shape_hash)
         if entry is None:
             entry = _MutableQueryEntry(
@@ -342,7 +334,7 @@ class SqlCoverageRecorder:
             probe_timing=probe_timing,
         )
         self._track_prepared_exec(pending)
-        if rollup_groups := _collect_rollup_groups(probe):
+        if probe is not None and (rollup_groups := _collect_rollup_groups(probe)):
             self._record_rollup_groups(pending, rollup_groups, callsites, raw_hits)
 
     def _collect_unexecuted_prepared(self) -> list[SqlQueryCoverage]:
@@ -351,7 +343,7 @@ class SqlCoverageRecorder:
         out: list[SqlQueryCoverage] = []
         seen_hashes = set(self._entries)
         for pq in registered_prepared_queries():
-            raw_cs = getattr(pq, "_cov_def_callsite", None)
+            raw_cs = pq._cov_def_callsite
             if not isinstance(raw_cs, tuple) or len(raw_cs) != 3:
                 continue
             def_cs = SqlCallsite(
@@ -362,7 +354,7 @@ class SqlCoverageRecorder:
             )
             if not self._matches_callsite(def_cs):
                 continue
-            pnames = tuple(getattr(pq, "param_names", ()))
+            pnames = tuple(pq.param_names)
             if (def_cs.file, def_cs.line, def_cs.function, pnames) in self._executed_prepared:
                 continue
             inspected = inspect_coverage(pq, strict=self._strict)

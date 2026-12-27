@@ -11,6 +11,7 @@ from pgdorm.model import (
     Registry,
     SchemaLintError,
     Table,
+    TableInfo,
     TypeTable,
 )
 
@@ -33,12 +34,12 @@ def validate_create_all_targets(
     pool_mode: object, targets: Sequence[object]
 ) -> tuple[AnyTable, ...]:
     for raw in targets:
-        if isinstance(raw, type) and getattr(raw, "__pg_read_only__", False):
+        if isinstance(raw, type) and (meta := TableInfo.try_of(raw)) is not None and meta.read_only:
             raise SchemaLintError(f"Cannot generate DDL for read_only=True table {raw.__name__!r}")
     tables = unpack_schema_targets(targets, method_name="create_all")
     if pool_mode is PoolMode.TRANSACTION:
         for tbl in tables:
-            if getattr(tbl, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS:
+            if tbl.__pg_meta__.temp_mode is OnCommit.DELETE_ROWS:
                 raise QueryBuildError(
                     f"temp=OnCommit.DELETE_ROWS table {tbl.__name__} is incompatible with "
                     "pool_mode=PoolMode.TRANSACTION; use temp=OnCommit.DROP instead"
@@ -68,7 +69,7 @@ def extract_registry_extensions(targets: Sequence[object]) -> tuple[Extension, .
     for item in targets:
         if not isinstance(item, (Registry, FrozenRegistry)):
             continue
-        for ext in getattr(item, "extensions", ()):
+        for ext in item.extensions:
             existing = by_name.get(ext.name)
             if existing is None:
                 by_name[ext.name] = ext

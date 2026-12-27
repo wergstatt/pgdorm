@@ -1,6 +1,7 @@
 """Typed constraint/column matcher for `PostgresError.matches(...)`."""
 
 from collections.abc import Callable, Sequence
+from typing import Protocol
 
 from pgdorm.model import (
     Check,
@@ -20,18 +21,24 @@ from pgdorm.model import (
 )
 
 
-def _owner_matches(err: object, owner: type[Table] | None) -> bool:
+class _PgErrorProto(Protocol):
+    schema_name: str | None
+    table_name: str | None
+    column_name: str | None
+    constraint_name: str | None
+
+
+def _owner_matches(err: _PgErrorProto, owner: type[Table] | None) -> bool:
     if owner is None:
         return True
-    err_schema: str | None = getattr(err, "schema_name", None)
-    err_table: str | None = getattr(err, "table_name", None)
-    if err_schema is not None and err_schema != owner.__pg_schema__:
+    meta = owner.__pg_meta__
+    if err.schema_name is not None and err.schema_name != meta.schema:
         return False
-    return not (err_table is not None and err_table != owner.__pg_table__)
+    return not (err.table_name is not None and err.table_name != meta.table)
 
 
-def _col_owner(col: object) -> type[Table] | None:
-    owner = getattr(col, "owner", None)
+def _col_owner(col: ColBase) -> type[Table] | None:
+    owner = col.owner
     return owner if isinstance(owner, type) and issubclass(owner, Table) else None
 
 
@@ -48,16 +55,17 @@ def _resolve_col_names(cols: Sequence[object]) -> tuple[type[Table] | None, tupl
     return owner, tuple(names)
 
 
-def _match_column_error(err: object, col: ColBase, kind: str) -> bool:
+def _match_column_error(err: _PgErrorProto, col: ColBase, kind: str) -> bool:
     owner = _col_owner(col)
     if not _owner_matches(err, owner):
         return False
     if kind == "not_null":
-        return getattr(err, "column_name", None) == col.name
-    cname: str | None = getattr(err, "constraint_name", None)
+        return err.column_name == col.name
+    cname = err.constraint_name
     if not cname or owner is None:
         return False
-    tname = owner.__pg_table__
+    meta = owner.__pg_meta__
+    tname = meta.table
     if kind == "unique":
         candidates = {
             auto_uq_ident(tname, (col.name,)),
@@ -65,20 +73,17 @@ def _match_column_error(err: object, col: ColBase, kind: str) -> bool:
             f"uq__{tname}__{col.name}",
             f"{tname}_{col.name}_key",
         }
-        for uq in getattr(owner, "__pg_resolved_uniques__", ()):
-            if getattr(uq, "columns", ()) == (col.name,) and getattr(uq, "name", None):
+        for uq in meta.resolved_uniques:
+            if uq.columns == (col.name,) and uq.name:
                 candidates.add(uq.name)
         return cname in candidates
     if kind == "fk":
-        return any(
-            getattr(fk, "columns", ()) == (col.name,) and getattr(fk, "name", None) == cname
-            for fk in getattr(owner, "__pg_resolved_fks__", ())
-        )
+        return any(fk.columns == (col.name,) and fk.name == cname for fk in meta.resolved_fks)
     return False
 
 
-def _match_unique_obj(err: object, target: Unique) -> bool:
-    cname: str | None = getattr(err, "constraint_name", None)
+def _match_unique_obj(err: _PgErrorProto, target: Unique) -> bool:
+    cname = err.constraint_name
     if not cname:
         return False
     owner, col_names = _resolve_col_names(target.col_refs)
@@ -86,7 +91,7 @@ def _match_unique_obj(err: object, target: Unique) -> bool:
         return False
     if target.name is not None:
         return cname == target.name
-    tname = owner.__pg_table__
+    tname = owner.__pg_meta__.table
     joined = "_".join(col_names)
     return cname in {
         auto_uq_ident(tname, col_names),
@@ -95,21 +100,20 @@ def _match_unique_obj(err: object, target: Unique) -> bool:
     }
 
 
-def _match_check_obj(err: object, target: Check) -> bool:
-    cname: str | None = getattr(err, "constraint_name", None)
+def _match_check_obj(err: _PgErrorProto, target: Check) -> bool:
+    cname = err.constraint_name
     if not cname:
         return False
     if target.name is not None:
         return cname == target.name
-    tname: str | None = getattr(err, "table_name", None)
+    tname = err.table_name
     if not tname:
         return False
-    expr_sql = getattr(target, "expr_sql", None) or str(getattr(target, "expr", ""))
-    return cname == auto_ck_ident(tname, expr_sql)
+    return cname == auto_ck_ident(tname, target.expr_sql)
 
 
-def _match_temporal_unique(err: object, target: TemporalUnique) -> bool:
-    cname: str | None = getattr(err, "constraint_name", None)
+def _match_temporal_unique(err: _PgErrorProto, target: TemporalUnique) -> bool:
+    cname = err.constraint_name
     if not cname:
         return False
     refs = target.col_refs
@@ -120,13 +124,13 @@ def _match_temporal_unique(err: object, target: TemporalUnique) -> bool:
         return False
     eq_cols, range_name = all_names[:-1], all_names[-1]
     expected = target.name or auto_temporal_ident(
-        owner.__pg_table__, eq_cols, range_name, is_pk=False
+        owner.__pg_meta__.table, eq_cols, range_name, is_pk=False
     )
     return cname == expected
 
 
-def _match_exclude_obj(err: object, target: Exclude) -> bool:
-    cname: str | None = getattr(err, "constraint_name", None)
+def _match_exclude_obj(err: _PgErrorProto, target: Exclude) -> bool:
+    cname = err.constraint_name
     if not cname:
         return False
     owner: type[Table] | None = None
@@ -141,41 +145,34 @@ def _match_exclude_obj(err: object, target: Exclude) -> bool:
     if not _owner_matches(err, owner) or owner is None:
         return False
     using_val = str(target.using)
-    expected = target.name or auto_ex_ident(owner.__pg_table__, using_val, pairs)
+    expected = target.name or auto_ex_ident(owner.__pg_meta__.table, using_val, pairs)
     return cname == expected
 
 
-def _match_fk_obj(err: object, target: ForeignKey | TemporalForeignKey) -> bool:
-    cname: str | None = getattr(err, "constraint_name", None)
+def _match_fk_obj(err: _PgErrorProto, target: ForeignKey | TemporalForeignKey) -> bool:
+    cname = err.constraint_name
     if not cname:
         return False
-    raw_cols = getattr(target, "local_refs", ()) or getattr(target, "columns", ())
-    raw_refs = getattr(target, "ref_cols", ()) or getattr(target, "ref_columns", ())
-    owner, col_names = _resolve_col_names(raw_cols)
-    ref_owner, ref_names = _resolve_col_names(raw_refs)
+    owner, col_names = _resolve_col_names(target.local_refs)
+    ref_owner, ref_names = _resolve_col_names(target.ref_cols)
     if not _owner_matches(err, owner) or owner is None:
         return False
-    if getattr(target, "name", None):
+    if target.name:
         return cname == target.name
+    meta = owner.__pg_meta__
     if ref_owner is not None:
-        expected = auto_fk_ident(owner.__pg_table__, col_names, ref_owner.__pg_table__, ref_names)
+        expected = auto_fk_ident(meta.table, col_names, ref_owner.__pg_meta__.table, ref_names)
         if cname == expected:
             return True
-    return any(
-        getattr(fk, "columns", ()) == col_names and getattr(fk, "name", None) == cname
-        for fk in getattr(owner, "__pg_resolved_fks__", ())
-    )
+    return any(fk.columns == col_names and fk.name == cname for fk in meta.resolved_fks)
 
 
-def match_pg_error_target(err: object, target: object, *, kind: str) -> bool:
+def match_pg_error_target(err: _PgErrorProto, target: object, *, kind: str) -> bool:
     """Match a PostgresError against a constraint name, column, or constraint descriptor."""
     if isinstance(target, str):
         if kind == "not_null":
-            return (
-                getattr(err, "column_name", None) == target
-                or getattr(err, "constraint_name", None) == target
-            )
-        return getattr(err, "constraint_name", None) == target
+            return target in (err.column_name, err.constraint_name)
+        return err.constraint_name == target
     if isinstance(target, ColBase):
         return _match_column_error(err, target, kind)
     matchers: tuple[tuple[type[object], Callable[..., bool]], ...] = (

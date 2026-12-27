@@ -93,7 +93,7 @@ def make_search_path_prefix(engine: PoolEngine) -> list[WireStmt]:
 def compiled_to_wire(compiled: CompiledQuery, *, silent: bool = False) -> WireStmt:
     params_in = compiled.params
     param_types = compiled.param_types
-    param_oids_raw = getattr(compiled, "param_oids", ())
+    param_oids_raw = compiled.param_oids
     encoded_params: list[bytes | None] = []
     formats: list[int] = []
     oids: list[int] = []
@@ -107,7 +107,7 @@ def compiled_to_wire(compiled: CompiledQuery, *, silent: bool = False) -> WireSt
         formats.append(fmt)
         oids.append(oid)
 
-    raw_rf = tuple(getattr(compiled, "result_formats", ()))
+    raw_rf: tuple[int, ...] = tuple(compiled.result_formats)
     if len(raw_rf) > 1 and (
         compiled.sql.startswith("SELECT row_to_json(_pgdorm_j)")
         or compiled.sql.startswith("SELECT coalesce(json_agg(row_to_json(_pgdorm_j))")
@@ -124,7 +124,7 @@ def compiled_to_wire(compiled: CompiledQuery, *, silent: bool = False) -> WireSt
         shape_hash=compiled.shape_hash,
         cacheable=bool(compiled.cacheable) and not silent,
         silent=silent,
-        requires_pg19=bool(getattr(compiled, "requires_pg19", False)),
+        requires_pg19=compiled.requires_pg19,
     )
 
 
@@ -170,7 +170,7 @@ def ddl_to_wire(ddl: CompiledDdl, *, silent: bool = False) -> WireStmt:
         result_binary=False,
         cacheable=False,
         silent=silent,
-        requires_pg19=bool(getattr(ddl, "requires_pg19", False)),
+        requires_pg19=ddl.requires_pg19,
     )
 
 
@@ -188,7 +188,7 @@ async def execute_standalone_compiled(
     local_settings: Sequence[tuple[str, str]] = (),
 ) -> WireStmtResult:
     """Execute a single CompiledQuery on PoolEngine in 1 RTT with stale-plan retry."""
-    timeout_ms: int | None = getattr(compiled, "timeout_ms", None)
+    timeout_ms = compiled.timeout_ms
     main_stmt = compiled_to_wire(compiled)
     wrap_tx = read_only or bool(local_settings) or _needs_tx_envelope(engine, timeout_ms)
 

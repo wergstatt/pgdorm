@@ -1,10 +1,10 @@
 """Schema-side SQL coverage rollups for `Check`, `Exclude`, `Policy`, and `Generated`."""
 
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import PolicyCmd, SqlBranchKind
-from pgdorm.model import ColBase, Expr, ExprNode, Table
+from pgdorm.model import ColBase, Expr, ExprNode, Table, TableInfo
 from pgdorm.query import count, select
 from pgdorm.query._internal import compile_statement
 from pgdorm.runtime._sql_cov._report_model import SqlBranch
@@ -18,6 +18,16 @@ class _SilentSchemaEngine(Protocol):
     ) -> Awaitable[tuple[Sequence[object], int | None]]: ...
 
 
+@runtime_checkable
+class _HasConstraintName(Protocol):
+    constraint_name: str | None
+
+
+@runtime_checkable
+class _HasSqlstate(Protocol):
+    sqlstate: str | None
+
+
 def cols_for_tables[T: type[object]](
     tables: Sequence[T],
     getter: Callable[[T], tuple[str, ...]],
@@ -25,12 +35,12 @@ def cols_for_tables[T: type[object]](
     out: dict[str, tuple[str, ...]] = {}
     for tbl in tables:
         cols = getter(tbl)
-        name = str(getattr(tbl, "__pg_table__", ""))
-        schema = getattr(tbl, "__pg_schema__", None)
-        if name:
-            out[name] = cols
-            if schema:
-                out[f"{schema}.{name}"] = cols
+        meta = TableInfo.try_of(tbl)
+        if meta is None or not meta.table:
+            continue
+        out[meta.table] = cols
+        if meta.schema:
+            out[f"{meta.schema}.{meta.table}"] = cols
     return tuple(sorted(out.items()))
 
 
@@ -50,12 +60,13 @@ def _record_check_outcomes(
     exc: object,
     record_rollup: _RollupCallback,
 ) -> None:
-    violated_name = getattr(exc, "constraint_name", None) if exc is not None else None
-    for chk in getattr(tbl, "__pg_resolved_checks__", ()):
-        if not getattr(chk, "enforced", True) or getattr(chk, "expr", None) is None:
+    meta = TableInfo.of(tbl)
+    violated_name = exc.constraint_name if isinstance(exc, _HasConstraintName) else None
+    for chk in meta.resolved_checks:
+        if not chk.enforced or chk.expr is None:
             continue
         rkey = f"schema_check:{tbl_key}:{chk.name}"
-        frag = str(getattr(chk, "expr_sql", chk.name))
+        frag = str(chk.expr_sql or chk.name)
         branches = (
             SqlBranch(
                 branch_id=f"ck:{chk.name}:passed",
@@ -86,16 +97,15 @@ def _record_exclude_violation(
     exc: object,
     record_rollup: _RollupCallback,
 ) -> None:
-    violated_name = getattr(exc, "constraint_name", None)
-    if not violated_name:
+    violated_name = exc.constraint_name if isinstance(exc, _HasConstraintName) else None
+    meta = TableInfo.try_of(tbl)
+    if not violated_name or meta is None:
         return
-    for ex in getattr(tbl, "__pg_resolved_excludes__", ()):
-        if getattr(ex, "name", None) != violated_name:
-            continue
-        if getattr(ex, "where_expr", None) is None:
+    for ex in meta.resolved_excludes:
+        if ex.name != violated_name or ex.where_expr is None:
             continue
         rkey = f"schema_exclude:{tbl_key}:{ex.name}"
-        frag = str(getattr(ex, "where_sql", None) or ex.name)
+        frag = str(ex.where_sql or ex.name)
         branches = _exclude_branches(ex.name, frag)
         record_rollup(tbl, rkey, branches, [False, False, True])
 
@@ -136,10 +146,10 @@ async def _probe_exclude_predicates(
     search_path: str | None,
     record_rollup: _RollupCallback,
 ) -> None:
-    schema = getattr(tbl, "__pg_schema__", None)
-    tbl_key = f"{schema}.{tbl.__pg_table__}" if schema else str(tbl.__pg_table__)
-    for ex in getattr(tbl, "__pg_resolved_excludes__", ()):
-        pred = getattr(ex, "where_expr", None)
+    meta = tbl.__pg_meta__
+    tbl_key = f"{meta.schema}.{meta.table}" if meta.schema else meta.table
+    for ex in meta.resolved_excludes:
+        pred = ex.where_expr
         if pred is None:
             continue
         pred_expr = Expr(pred) if isinstance(pred, ExprNode) else pred
@@ -151,7 +161,7 @@ async def _probe_exclude_predicates(
         checked_hit = bool(rows[0][0])
         exempt_hit = bool(rows[0][1])
         rkey = f"schema_exclude:{tbl_key}:{ex.name}"
-        frag = str(getattr(ex, "where_sql", None) or ex.name)
+        frag = str(ex.where_sql or ex.name)
         record_rollup(tbl, rkey, _exclude_branches(ex.name, frag), [checked_hit, exempt_hit, False])
 
 
@@ -171,19 +181,18 @@ def _record_policy_with_check(
     exc: object,
     record_rollup: _RollupCallback,
 ) -> None:
-    if active_role is None:
+    meta = TableInfo.try_of(tbl)
+    if active_role is None or meta is None:
         return
-    is_rls_violation = getattr(exc, "sqlstate", None) == "42501"
-    for pol in getattr(tbl, "__pg_resolved_policies__", ()):
-        if getattr(pol, "with_check_expr", None) is None:
+    is_rls_violation = isinstance(exc, _HasSqlstate) and exc.sqlstate == "42501"
+    for pol in meta.resolved_policies:
+        if pol.with_check_expr is None or not _policy_matches_verb(pol.cmd, dml_verb):
             continue
-        if not _policy_matches_verb(pol.cmd, dml_verb):
-            continue
-        roles = getattr(pol, "roles", ())
+        roles = pol.roles
         if roles and active_role not in roles and "PUBLIC" not in roles:
             continue
         rkey = f"schema_policy_with_check:{tbl_key}:{pol.name}"
-        frag = str(getattr(pol, "with_check_sql", None) or pol.name)
+        frag = str(pol.with_check_sql or pol.name)
         branches = (
             SqlBranch(
                 branch_id=f"pwc:{pol.name}:passed",
@@ -209,14 +218,12 @@ def _record_policy_with_check(
 
 
 def _bool_generated_cols(tbl: type[object]) -> list[tuple[ColBase, str]]:
+    meta = TableInfo.of(tbl)
     out: list[tuple[ColBase, str]] = []
-    for gen in getattr(tbl, "__pg_generated__", ()):
-        col = getattr(gen, "col", None)
-        if isinstance(col, ColBase) and str(getattr(col, "pg_type", "")).lower() in (
-            "bool",
-            "boolean",
-        ):
-            out.append((col, str(getattr(gen, "expr_sql", col.name))))
+    for gen in meta.generated:
+        col = gen.col
+        if isinstance(col, ColBase) and col.pg_type.lower() in ("bool", "boolean"):
+            out.append((col, str(gen.expr_sql or col.name)))
     return out
 
 
@@ -227,8 +234,8 @@ async def _probe_generated_columns(
     search_path: str | None,
     record_rollup: _RollupCallback,
 ) -> None:
-    schema = getattr(tbl, "__pg_schema__", None)
-    tbl_key = f"{schema}.{tbl.__pg_table__}" if schema else str(tbl.__pg_table__)
+    meta = tbl.__pg_meta__
+    tbl_key = f"{meta.schema}.{meta.table}" if meta.schema else meta.table
     for col, frag in _bool_generated_cols(tbl):
         col_name = str(col.name)
         q = select(tbl).columns(count().filter(col.is_true()), count().filter(col.is_false()))

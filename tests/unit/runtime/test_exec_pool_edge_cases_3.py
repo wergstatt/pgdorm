@@ -18,7 +18,8 @@ from pgdorm import (
     TxOptions,
 )
 from pgdorm.enums import JsonMode, OnCommit, PoolMode
-from pgdorm.model import PartitionBounds
+from pgdorm.model import PartitionBounds, ResolvedUnique, TableInfo
+from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime import ReadPool
 from schema.core import StageRegionDepth, StageRegionDepthSession
 from tests.test_support.dorm import Dormitory, Region, Room, RoomAssignment
@@ -211,10 +212,9 @@ async def test_ddl_compile_wire_helpers_extensions_and_pipeline_branches() -> No
     c_p = _FakeConn(_poison_on_ddl)
     eng_p = _FakeEngine(lambda: c_p, pool_mode=PoolMode.TRANSACTION, search_path_sql="core")
 
-    class _VacDdl:
-        sql = "VACUUM core.dormitory"
-
-    await _exec_cw.execute_standalone_ddl(eng_p, _VacDdl(), allow_tx_search_path=True)  # ty: ignore[invalid-argument-type]
+    await _exec_cw.execute_standalone_ddl(
+        eng_p, CompiledDdl(sql="VACUUM core.dormitory"), allow_tx_search_path=True
+    )
 
     # _exec_helpers.rollback_if_in_tx exception path -> conn.poisoned = True
     c_rb = _FakeConn(lambda _s: (_ for _ in ()).throw(RuntimeError("rb")), tx_status=b"E")
@@ -229,7 +229,7 @@ async def test_ddl_compile_wire_helpers_extensions_and_pipeline_branches() -> No
 
     # _pipeline.py:200 standalone _record_stage_temp with OnCommit.DELETE_ROWS
     pipe = _exec_pipe.Pipeline(_FakeEngine(), search_path=None, pool_mode=PoolMode.DIRECT)
-    fake_del = type("_TmpDel", (), {"__pg_temp_mode__": OnCommit.DELETE_ROWS})
+    fake_del = type("_TmpDel", (), {"__pg_meta__": TableInfo(temp_mode=OnCommit.DELETE_ROWS)})
     pipe._record_stage_temp(fake_del, "pg_temp.tmp_del", create_ddl=True)  # ty: ignore[invalid-argument-type]
     assert "pg_temp.tmp_del" in pipe._standalone_temps
 
@@ -252,6 +252,7 @@ async def test_ddl_compile_wire_helpers_extensions_and_pipeline_branches() -> No
     class _EmptyTT(metaclass=_EmptyTTMeta):
         __pg_schema__ = None
         __pg_table__ = "empty_tt"
+        __pg_meta__ = TableInfo(table="empty_tt")
 
     assert _exec_ddl._build_type_table_seed_wire(_EmptyTT, search_path=None) is None
 
@@ -403,21 +404,21 @@ async def test_read_write_executor_and_pool_branches() -> None:
 
     assert len(_exec_we._collect_and_terms([_BadAnd()])) == 1
 
-    class _Uq:
-        def __init__(self, cols: tuple[str, ...]) -> None:
-            self.columns = cols
-
     fake_tbl = type(
         "_FT",
         (),
         {
-            "__pg_pk_order__": (),
-            "__pg_columns__": {},
-            "__pg_resolved_uniques__": (_Uq(("a",)), _Uq(("b", "c"))),
+            "__pg_meta__": TableInfo(
+                resolved_uniques=(
+                    ResolvedUnique(name="uq_a", columns=("a",)),
+                    ResolvedUnique(name="uq_bc", columns=("b", "c")),
+                ),
+            ),
         },
     )
     assert _exec_we._single_unique_col_names(fake_tbl) == {"a"}
-    assert _exec_we._extract_raw_where_preds(type("_W", (), {"_where": "x"})()) == ("x",)
+    upd_w = pg.update(Dormitory).set(name="A").where(Dormitory.dormitory_id == 1)
+    assert len(_exec_we._extract_raw_where_preds(upd_w)) == 1
     assert _exec_we._extract_raw_where_preds(object()) == ()
     assert (
         _exec_we._is_single_pk_predicate(

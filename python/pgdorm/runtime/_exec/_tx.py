@@ -358,15 +358,13 @@ class Transaction(ReadTransaction):
     ) -> None:
         self._require_open()
         await self._drain_active_stream()
-        if (
-            self._pool_mode is PoolMode.TRANSACTION
-            and getattr(table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS
-        ):
+        meta = table.__pg_meta__
+        if self._pool_mode is PoolMode.TRANSACTION and meta.temp_mode is OnCommit.DELETE_ROWS:
             raise ValueError(
                 f"stage() on {table.__name__} requires temp=OnCommit.DROP under "
                 "pool_mode=PoolMode.TRANSACTION"
             )
-        key = f"{getattr(table, '__pg_schema__', 'pg_temp')}.{table.__pg_table__}"
+        key = f"{meta.schema or 'pg_temp'}.{meta.table}"
         create_ddl = ensure_temp_table_initialized(self._conn, table) and (
             key not in self._tx_temp_tables
         )
@@ -386,7 +384,7 @@ class Transaction(ReadTransaction):
         if not create_ddl and compiled_batch:
             compiled_batch = compiled_batch[1:]
         self._tx_temp_tables.add(key)
-        if create_ddl and getattr(table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS:
+        if create_ddl and meta.temp_mode is OnCommit.DELETE_ROWS:
             self._pending_temp_tables.add(key)
         await self._ensure_begun_and_exec([compiled_to_wire(q) for q in compiled_batch])
 

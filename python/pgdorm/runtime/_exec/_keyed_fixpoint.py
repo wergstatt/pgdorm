@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from pgdorm.enums import OnCommit, PoolMode
-from pgdorm.model import QueryBuildError, Table
+from pgdorm.model import QueryBuildError, Table, TableInfo
 from pgdorm.query import CompiledQuery, count, select
 from pgdorm.query._internal import KeyedFixpointPlan, build_keyed_fixpoint_plan
 from pgdorm.runtime._exec._compile_wire import compiled_to_wire, ddl_to_wire
@@ -122,9 +122,8 @@ async def run_iterate_keyed[T: Table](
         raise QueryBuildError(
             f"iterate_keyed() max_rounds must be a positive int, got {max_rounds!r}"
         )
-    tname = getattr(state_table, "__pg_table__", None)
-    tschema = getattr(state_table, "__pg_schema__", "pg_temp")
-    key = f"{tschema}.{tname}" if isinstance(tname, str) else ""
+    meta = TableInfo.try_of(state_table) if isinstance(state_table, type) else None
+    key = f"{meta.schema or 'pg_temp'}.{meta.table}" if meta is not None and meta.table else ""
     already_in_tx = bool(key and key in tx._tx_temp_tables)
     create_ddl = (
         not already_in_tx
@@ -141,7 +140,7 @@ async def run_iterate_keyed[T: Table](
         pool_mode=tx._pool_mode,
     )
     tx._tx_temp_tables.add(key)
-    if create_ddl and getattr(state_table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS:
+    if create_ddl and meta is not None and meta.temp_mode is OnCommit.DELETE_ROWS:
         tx._pending_temp_tables.add(key)
 
     prep_ops: list[_KeyedOp] = [

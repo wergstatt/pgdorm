@@ -5,8 +5,9 @@ import pytest
 
 import pgdorm as pgd
 from pgdorm.enums import SqlBranchKind
+from pgdorm.model import TableInfo
 from pgdorm.query import prepare
-from pgdorm.query._internal import compile_statement
+from pgdorm.query._internal import BranchSpec, compile_statement
 from pgdorm.runtime import SqlCoverageRecorder
 from pgdorm.testing import SqlCoverageConfig, discover_queries, sql_coverage
 from tests.test_support.dorm import (
@@ -36,7 +37,11 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     # 1. _sql_cov helper edges: _table_def_callsite, _rollup_table_from_key,
     #    _normalize_rollup_specs, _fold_rollup_hits, _collect_unexecuted_prepared dedup,
     #    _record_saturated_exec missing entry, _record_rollup_groups empty, finish_probe.
-    loc_cls = type("LocTbl", (), {"__pg_source_location__": ("src/t.py", 7, "LocTbl")})
+    loc_cls = type(
+        "LocTbl",
+        (),
+        {"__pg_meta__": TableInfo(source_location=("src/t.py", 7, "LocTbl"))},  # ty: ignore[invalid-argument-type]
+    )
     loc_cs = rec_mod._table_def_callsite(loc_cls)
     assert loc_cs is not None
     assert loc_cs.line == 7
@@ -44,9 +49,9 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
         "DynTbl",
         (),
         {
-            "__pg_resolved_checks__": (SimpleNamespace(enforced=True, expr="x > 0"),),
-            "__pg_resolved_excludes__": (),
-            "__pg_resolved_policies__": (),
+            "__pg_meta__": TableInfo(
+                resolved_checks=(SimpleNamespace(enforced=True, expr="x > 0"),),  # ty: ignore[invalid-argument-type]
+            ),
         },
     )
     assert rec_mod._table_def_callsite(dyn_cls) is None
@@ -54,16 +59,18 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     assert cov_mod._rollup_table_from_key("nocolon", {}) is None
 
     fake_specs = [
-        SimpleNamespace(
+        BranchSpec(
             index=0,
+            branch_id="b0",
             kind="where_clause",
             outcome="kept",
             sql_fragment="x = 1",
             description="wc",
             decision_id=0,
         ),
-        SimpleNamespace(
+        BranchSpec(
             index=1,
+            branch_id="b1",
             kind="join_predicate",
             outcome="true",
             sql_fragment="t.k = 1",
@@ -216,22 +223,26 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     # 3. _sql_cov_schema edges: unenforced check, non-partial exclude, mismatched exclusion,
     #    and non-writing policy outcomes.
     fake_tbl = SimpleNamespace(
-        __pg_schema__="public",
-        __pg_table__="fake",
-        __pg_resolved_checks__=(
-            SimpleNamespace(enforced=False, expr=None, name="ck", expr_sql="x"),
-        ),
-        __pg_resolved_excludes__=(
-            SimpleNamespace(where_expr=None, where_sql=None, name="ex_full"),
-            SimpleNamespace(where_expr=Guest.peanut_points > 0, where_sql="x > 0", name="ex_part"),
-        ),
-        __pg_resolved_policies__=(
-            SimpleNamespace(
-                name="pol_ins",
-                cmd=pgd.enums.PolicyCmd.INSERT,
-                roles=("app",),
-                with_check_expr=Guest.peanut_points > 0,
-                with_check_sql="x > 0",
+        __pg_meta__=TableInfo(
+            schema="public",
+            table="fake",
+            resolved_checks=(
+                SimpleNamespace(enforced=False, expr=None, name="ck", expr_sql="x"),  # ty: ignore[invalid-argument-type]
+            ),
+            resolved_excludes=(
+                SimpleNamespace(where_expr=None, where_sql=None, name="ex_full"),  # ty: ignore[invalid-argument-type]
+                SimpleNamespace(
+                    where_expr=Guest.peanut_points > 0, where_sql="x > 0", name="ex_part"
+                ),  # ty: ignore[invalid-argument-type]
+            ),
+            resolved_policies=(
+                SimpleNamespace(
+                    name="pol_ins",
+                    cmd=pgd.enums.PolicyCmd.INSERT,
+                    roles=("app",),
+                    with_check_expr=Guest.peanut_points > 0,
+                    with_check_sql="x > 0",
+                ),  # ty: ignore[invalid-argument-type]
             ),
         ),
     )

@@ -536,7 +536,24 @@ def test_copy_binary_fast_packers_and_numeric_roundtrip_edge_cases() -> None:
         False,
         (),
         None,
-        (("r", child_node), ("raw_id", 0), ("inc", ("include", SimpleNamespace()))),
+        (
+            ("r", child_node),
+            ("raw_id", 0),
+            (
+                "inc",
+                (
+                    "include",
+                    SimpleNamespace(
+                        col_indices=(),
+                        as_tuple=False,
+                        col_names=(),
+                        elem_cls=object,
+                        post_specs=(),
+                        is_jsonb_rows=False,
+                    ),
+                ),
+            ),
+        ),
     )
     assert _targets.hydrate_nested_into(parent_node, [], cols) == []
     res = _targets.hydrate_nested_into(parent_node, [(1, "EU")], cols)

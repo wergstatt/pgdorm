@@ -1,12 +1,24 @@
 """Input validation and override-resolution helpers for `pgdorm.testing.Factory`."""
 
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
+from typing import Protocol, runtime_checkable
 
 from pgdorm.testing._factory_graph import FkSlot, is_sti_root_table, resolve_parent_table
 from pgdorm.testing._root import pgd
-from pgdorm.typing import Table
+from pgdorm.typing import ColBase, Table
 
 type _BatchSpec = int | Sequence[Mapping[str, object]]
+
+
+class _InsertExecutor(Protocol):
+    async def insert[R: Table](self, row: R) -> R: ...
+    async def insert_many[R: Table](self, rows: Sequence[R]) -> list[R]: ...
+
+
+@runtime_checkable
+class _HasTransaction(Protocol):
+    def transaction(self) -> AbstractAsyncContextManager[_InsertExecutor]: ...
 
 
 def validate_target_table(table: object) -> type[Table]:
@@ -17,10 +29,10 @@ def validate_target_table(table: object) -> type[Table]:
         )
     if not (isinstance(table, type) and issubclass(table, pgd.Table) and table is not pgd.Table):
         raise TypeError(f"make_factory() expects a concrete pg.Table subclass, got {table!r}")
-    if getattr(table, "__pg_abstract__", False):
+    if table.__pg_meta__.abstract:
         raise TypeError(f"make_factory() cannot target abstract table {table.__name__!r}.")
     if is_sti_root_table(table):
-        variants: dict[object, type[Table]] = getattr(table, "__pg_variants__", None) or {}
+        variants = table.__pg_meta__.variants
         names = ", ".join(sorted(c.__name__ for c in variants.values()))
         hint = f" (try a concrete variant: {names})" if names else ""
         raise TypeError(f"make_factory() cannot target STI root table {table.__name__!r}{hint}.")
@@ -44,7 +56,7 @@ def validate_use_arg(use: Table | Sequence[Table]) -> dict[type[Table], Table]:
         if cls in by_table:
             raise ValueError(f"Duplicate parent table {cls.__name__!r} in use=.")
         by_table[cls] = entry
-        sti_root = getattr(cls, "__pg_sti_root__", None)
+        sti_root = cls.__pg_meta__.sti_root
         if isinstance(sti_root, type) and issubclass(sti_root, pgd.Table):
             by_table[sti_root] = entry
     return by_table
@@ -74,7 +86,7 @@ def validate_batch_spec(count_or_rows: _BatchSpec) -> list[dict[str, object]]:
 def extract_parent_fk_vals(table: type[Table], slot: FkSlot, parent: Table) -> dict[str, object]:
     p_cls = type(parent)
     expected = resolve_parent_table(table, slot.ref_schema, slot.ref_table)
-    p_root = getattr(p_cls, "__pg_sti_root__", None)
+    p_root = p_cls.__pg_meta__.sti_root
     if p_cls is not expected and p_root is not expected:
         raise TypeError(
             f"{slot.alias}= expects a {slot.ref_table!r} Table instance, got {p_cls.__name__}."
@@ -105,10 +117,10 @@ def assign_col(
 def _clear_nullable_fk_cols(table: type[Table], slot: FkSlot, assigned: dict[str, object]) -> None:
     if slot.required:
         raise ValueError(f"{table.__name__}.{slot.alias} is non-nullable and cannot be None.")
-    cols: Mapping[str, object] = getattr(table, "__pg_columns__", {})
+    cols = table.__pg_meta__.columns
     for col in slot.columns:
         col_obj = cols.get(col)
-        if col_obj is None or getattr(col_obj, "nullable", True):
+        if col_obj is None or col_obj.nullable:
             assigned[col] = None
 
 
@@ -162,16 +174,16 @@ def apply_use_parents(
             assigned.setdefault(col, fval)
 
 
-def should_skip_auto_col(col: object) -> bool:
+def should_skip_auto_col(col: ColBase) -> bool:
     return (
-        getattr(col, "generated", None) is not None
-        or (getattr(col, "primary_key", False) and getattr(col, "identity", False))
-        or getattr(col, "default", pgd.UNSET) is not pgd.UNSET
-        or getattr(col, "default_factory", None) is not None
-        or getattr(col, "default_sql", None) is not None
-        or bool(getattr(col, "server_managed", False))
-        or bool(getattr(col, "is_public_id", False))
-        or bool(getattr(col, "nullable", False))
+        col.generated is not None
+        or (col.primary_key and col.identity)
+        or col.default is not pgd.UNSET
+        or col.default_factory is not None
+        or col.default_sql is not None
+        or bool(col.server_managed)
+        or bool(col.is_public_id)
+        or bool(col.nullable)
     )
 
 
@@ -192,6 +204,8 @@ def validate_factories_arg[F](
 
 __all__ = [
     "_BatchSpec",
+    "_HasTransaction",
+    "_InsertExecutor",
     "apply_fk_alias_override",
     "apply_use_parents",
     "assign_col",

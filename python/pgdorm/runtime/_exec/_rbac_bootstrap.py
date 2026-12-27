@@ -4,14 +4,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.enums import DefaultPrivilegeObject, Privilege
-from pgdorm.model import FrozenRegistry, Registry, Role, SchemaLintError, Table, TypeTable
+from pgdorm.model import FrozenRegistry, Grant, Registry, Role, SchemaLintError, Table, TypeTable
 from pgdorm.query import current_user, select_expr
 from pgdorm.query._internal import CompiledDdl, compile_statement
 from pgdorm.runtime._exec._compile_wire import (
     execute_standalone_compiled,
     execute_standalone_ddl,
 )
-from pgdorm.runtime._primitives import PoolEngine, WireStmt, decode_data_row
+from pgdorm.runtime._primitives import PoolEngine, PostgresError, WireStmt, decode_data_row
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -39,7 +39,7 @@ def extract_registry_roles(targets: Sequence[object]) -> tuple[Role, ...]:
     for item in targets:
         if not isinstance(item, (Registry, FrozenRegistry)):
             continue
-        for role in getattr(item, "roles", ()):
+        for role in item.roles:
             prev = by_name.get(role.name)
             if prev is None:
                 by_name[role.name] = role
@@ -54,10 +54,7 @@ def needs_rbac_bootstrap(tables: Sequence[type[Table | TypeTable]], roles: Seque
     """Return True if any roles or RLS/policies need to be bootstrapped during create_all."""
     if roles:
         return True
-    return any(
-        getattr(tbl, "__pg_rls_enabled__", False) or getattr(tbl, "__pg_resolved_policies__", ())
-        for tbl in tables
-    )
+    return any(tbl.__pg_meta__.rls_enabled or tbl.__pg_meta__.resolved_policies for tbl in tables)
 
 
 def is_role_exists_race(
@@ -66,16 +63,15 @@ def is_role_exists_race(
     role_sqls: set[str] | frozenset[str] | None = None,
 ) -> bool:
     """Return True if a PostgresError reflects a concurrent CREATE ROLE race."""
-    sqlstate = getattr(exc, "sqlstate", "")
-    message = str(getattr(exc, "message", ""))
-    if sqlstate == "23505":
-        cname = getattr(exc, "constraint_name", None)
-        return cname == "pg_authid_rolname_index" or "pg_authid_rolname_index" in message
-    if sqlstate == "42710":
-        sql = getattr(exc, "sql", None)
-        if role_sqls is not None and sql is not None:
-            return sql in role_sqls
-        return "already exists" in message.lower() and "role" in message.lower()
+    if isinstance(exc, PostgresError) and exc.sqlstate == "23505":
+        return (
+            exc.constraint_name == "pg_authid_rolname_index"
+            or "pg_authid_rolname_index" in exc.message
+        )
+    if isinstance(exc, PostgresError) and exc.sqlstate == "42710":
+        if role_sqls is not None and exc.sql is not None:
+            return exc.sql in role_sqls
+        return "already exists" in exc.message.lower() and "role" in exc.message.lower()
     return False
 
 
@@ -95,30 +91,28 @@ def _plan_role_grants(
     out: list[CompiledDdl],
     seen: set[str],
 ) -> None:
-    eligible_pairs = {(t.__pg_schema__, t.__pg_table__) for t in eligible_tables}
-    for grant in getattr(role, "grants", ()):
-        kind = str(getattr(grant, "kind", ""))
-        schema: str = getattr(grant, "schema_name", None) or "public"
-        privs = _priv_strs(getattr(grant, "privileges", ()))
-        if kind == "schema":
+    eligible_pairs = {(t.__pg_meta__.schema, t.__pg_meta__.table) for t in eligible_tables}
+    for grant in role.grants:
+        schema = grant.schema_name or "public"
+        privs = _priv_strs(grant.privileges)
+        if grant.kind == "schema":
             _append_unique(out, seen, CompiledDdl.grant_schema(schema, role.name, ("USAGE",)))
-            if getattr(grant, "include_sequences", False):
+            if grant.include_sequences:
                 _append_unique(
                     out,
                     seen,
                     CompiledDdl.grant_schema_sequences(schema, role.name, ("USAGE", "SELECT")),
                 )
-        elif kind == "table":
-            tname: str | None = getattr(grant, "table_name", None)
-            if tname is not None and (schema, tname) in eligible_pairs:
+        elif grant.kind == "table":
+            if grant.table_name is not None and (schema, grant.table_name) in eligible_pairs:
                 _append_unique(
                     out,
                     seen,
-                    CompiledDdl.grant_table(schema, tname, role.name, privs),
+                    CompiledDdl.grant_table(schema, grant.table_name, role.name, privs),
                 )
-        elif kind == "tables":
+        elif grant.kind == "tables":
             _plan_schema_tables_grant(role.name, grant, eligible_tables, out, seen)
-        elif kind == "sequences":
+        elif grant.kind == "sequences":
             _append_unique(
                 out,
                 seen,
@@ -128,29 +122,30 @@ def _plan_role_grants(
 
 def _plan_schema_tables_grant(
     role_name: str,
-    grant: object,
+    grant: Grant,
     eligible_tables: Sequence[type[Table | TypeTable]],
     out: list[CompiledDdl],
     seen: set[str],
 ) -> None:
-    schema: str = getattr(grant, "schema_name", None) or "public"
-    privs = _priv_strs(getattr(grant, "privileges", ()))
-    if getattr(grant, "include_schema", False):
+    schema = grant.schema_name or "public"
+    privs = _priv_strs(grant.privileges)
+    if grant.include_schema:
         _append_unique(out, seen, CompiledDdl.grant_schema(schema, role_name, ("USAGE",)))
     for tbl in eligible_tables:
-        if tbl.__pg_schema__ == schema:
+        meta = tbl.__pg_meta__
+        if meta.schema == schema:
             _append_unique(
                 out,
                 seen,
-                CompiledDdl.grant_table(schema, tbl.__pg_table__, role_name, privs),
+                CompiledDdl.grant_table(schema, meta.table, role_name, privs),
             )
-    if getattr(grant, "include_sequences", False):
+    if grant.include_sequences:
         _append_unique(
             out,
             seen,
             CompiledDdl.grant_schema_sequences(schema, role_name, ("USAGE", "SELECT")),
         )
-    if getattr(grant, "default_privileges", False):
+    if grant.default_privileges:
         _append_unique(
             out,
             seen,
@@ -158,7 +153,7 @@ def _plan_schema_tables_grant(
                 schema, role_name, str(DefaultPrivilegeObject.TABLES), privs
             ),
         )
-        if getattr(grant, "include_sequences", False):
+        if grant.include_sequences:
             _append_unique(
                 out,
                 seen,
@@ -179,10 +174,7 @@ def plan_rbac_bootstrap_ddls(
 ) -> RbacBootstrapPlan:
     """Build deterministic RBAC & RLS DDL plan for create_all."""
     eligible = [
-        t
-        for t in tables
-        if getattr(t, "__pg_temp_mode__", None) is None
-        and not getattr(t, "__pg_read_only__", False)
+        t for t in tables if t.__pg_meta__.temp_mode is None and not t.__pg_meta__.read_only
     ]
     role_ddls = tuple(CompiledDdl.create_role(r.name) for r in roles)
     grant_and_rls: list[CompiledDdl] = []
@@ -194,30 +186,30 @@ def plan_rbac_bootstrap_ddls(
 
     policy_ddls: list[CompiledDdl] = []
     for tbl in eligible:
-        policies = getattr(tbl, "__pg_resolved_policies__", ())
-        rls_on = bool(getattr(tbl, "__pg_rls_enabled__", False) or policies)
-        force_rls = bool(getattr(tbl, "__pg_rls_forced__", False))
+        meta = tbl.__pg_meta__
+        policies = meta.resolved_policies
+        rls_on = bool(meta.rls_enabled or policies)
         if rls_on:
             _append_unique(
                 grant_and_rls,
                 seen,
-                CompiledDdl.enable_rls(tbl.__pg_schema__, tbl.__pg_table__, force=False),
+                CompiledDdl.enable_rls(meta.schema, meta.table, force=False),
             )
-            if force_rls:
+            if meta.rls_forced:
                 _append_unique(
                     grant_and_rls,
                     seen,
-                    CompiledDdl.enable_rls(tbl.__pg_schema__, tbl.__pg_table__, force=True),
+                    CompiledDdl.enable_rls(meta.schema, meta.table, force=True),
                 )
         for pol in policies:
             policy_ddls.append(
                 CompiledDdl.create_policy(
-                    tbl.__pg_schema__,
-                    tbl.__pg_table__,
+                    meta.schema,
+                    meta.table,
                     pol.name,
                     cmd=str(pol.cmd),
-                    permissive=bool(pol.permissive),
-                    roles=tuple(pol.roles),
+                    permissive=pol.permissive,
+                    roles=pol.roles,
                     using_sql=pol.using_sql,
                     with_check_sql=pol.with_check_sql,
                 )
@@ -233,10 +225,8 @@ async def _exec_ddl_if_absent(engine: PoolEngine, ddl: CompiledDdl) -> bool:
     """Execute a CREATE ROLE/POLICY DDL, returning False on duplicate object (42710/23505 race)."""
     try:
         await execute_standalone_ddl(engine, ddl)
-    except Exception as exc:
-        if getattr(exc, "sqlstate", None) == "42710" or is_role_exists_race(
-            exc, role_sqls={ddl.sql}
-        ):
+    except PostgresError as exc:
+        if exc.sqlstate == "42710" or is_role_exists_race(exc, role_sqls={ddl.sql}):
             return False
         raise
     return True
@@ -255,8 +245,8 @@ def validate_policy_roles(tables: Sequence[type[Table | TypeTable]], roles: Sequ
     """Reject policies targeting named roles not declared in the create_all Registry."""
     declared = {r.name for r in roles}
     for tbl in tables:
-        for pol in getattr(tbl, "__pg_resolved_policies__", ()):
-            for rname in getattr(pol, "roles", ()):
+        for pol in tbl.__pg_meta__.resolved_policies:
+            for rname in pol.roles:
                 if rname.upper() != "PUBLIC" and rname not in declared:
                     raise SchemaLintError(
                         f"Policy '{pol.name}' on {tbl.__name__} targets undeclared role '{rname}'; "
@@ -304,10 +294,7 @@ async def prepare_rbac_bootstrap_ddls(
 ) -> tuple[CompiledDdl, ...]:
     """Plan full RBAC/RLS DDL tuple against live current_user, skipping existing policies."""
     eligible = [
-        t
-        for t in tables
-        if getattr(t, "__pg_temp_mode__", None) is None
-        and not getattr(t, "__pg_read_only__", False)
+        t for t in tables if t.__pg_meta__.temp_mode is None and not t.__pg_meta__.read_only
     ]
     if not needs_rbac_bootstrap(eligible, roles):
         return ()
@@ -317,9 +304,10 @@ async def prepare_rbac_bootstrap_ddls(
     filtered_policies: list[CompiledDdl] = []
     pol_idx = 0
     for tbl in eligible:
-        for pol in getattr(tbl, "__pg_resolved_policies__", ()):
+        meta = tbl.__pg_meta__
+        for pol in meta.resolved_policies:
             ddl = plan.policy_ddls[pol_idx]
             pol_idx += 1
-            if (tbl.__pg_schema__, tbl.__pg_table__, pol.name) not in existing:
+            if (meta.schema, meta.table, pol.name) not in existing:
                 filtered_policies.append(ddl)
     return (*plan.role_ddls, *plan.grant_and_rls_ddls, *filtered_policies)

@@ -231,10 +231,10 @@ class PgWireProtocol(asyncio.Protocol):
         self._eof = True
         self.closed_exc = exc
         err = exc or ConnectionError("PostgreSQL connection closed")
-        for attr in ("_data_waiter", "_notify_waiter"):
-            w = getattr(self, attr)
+        dw, self._data_waiter = self._data_waiter, None
+        nw, self._notify_waiter = self._notify_waiter, None
+        for w in (dw, nw):
             if w is not None and not w.done():
-                setattr(self, attr, None)
                 w.set_exception(err)
 
     def send(self, data: bytes | bytearray) -> None:

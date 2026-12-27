@@ -4,11 +4,13 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from types import FrameType
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import SqlBranchKind
-from pgdorm.model import Table, TypeTable
+from pgdorm.model import Table, TableAlias, TableInfo, TypeTable, TypeTableAlias
+from pgdorm.query import BoundQuery, PreparedQuery, Select, WithQuery, WriteWithQuery
 from pgdorm.query._internal import (
+    PreparedProbe,
     extract_coverage_cols,
     extract_unprobeable_ack_reason,
     table_not_null_cols,
@@ -34,11 +36,26 @@ from pgdorm.runtime._sql_cov._sql_cov_schema import cols_for_tables
 
 
 class _CompiledProbeTarget(Protocol):
-    sql: str
-    op_tag: str | None
-    shape_hash: int
+    @property
+    def sql(self) -> str: ...
 
-    def attach_coverage_probe(self, spec: object) -> tuple[object, object]: ...
+    @property
+    def op_tag(self) -> str | None: ...
+
+    @property
+    def shape_hash(self) -> int: ...
+
+    def attach_coverage_probe(self, spec: object) -> tuple[object, PreparedProbe]: ...
+
+
+@runtime_checkable
+class _HasDefCallsite(Protocol):
+    _cov_def_callsite: object
+
+
+@runtime_checkable
+class _HasParamNames(Protocol):
+    param_names: object
 
 
 def _active_recorders() -> tuple[SqlCoverageRecorder, ...]:
@@ -73,7 +90,7 @@ def _match_schema_targets(
 
 
 def _extract_def_callsite(stmt: object) -> SqlCallsite | None:
-    raw = getattr(stmt, "_cov_def_callsite", None)
+    raw = stmt._cov_def_callsite if isinstance(stmt, _HasDefCallsite) else None
     if not isinstance(raw, tuple) or len(raw) != 3:
         return None
     file_path, lineno, fn = raw
@@ -86,7 +103,7 @@ def _extract_def_callsite(stmt: object) -> SqlCallsite | None:
 
 
 def _extract_param_names(stmt: object) -> tuple[str, ...] | None:
-    names = getattr(stmt, "_bound_param_names", None) or getattr(stmt, "param_names", None)
+    names = stmt.param_names if isinstance(stmt, _HasParamNames) else None
     if isinstance(names, (tuple, list)):
         return tuple(str(x) for x in names)
     return None
@@ -96,12 +113,12 @@ def _register_rollup_tables(
     rollup_tables: dict[str, type[object]], tables: Sequence[type[object]]
 ) -> None:
     for tbl in tables:
-        name = str(getattr(tbl, "__pg_table__", ""))
-        schema = getattr(tbl, "__pg_schema__", None)
-        if name:
-            rollup_tables[name] = tbl
-            if schema:
-                rollup_tables[f"{schema}.{name}"] = tbl
+        meta = TableInfo.try_of(tbl)
+        if meta is None or not meta.table:
+            continue
+        rollup_tables[meta.table] = tbl
+        if meta.schema:
+            rollup_tables[f"{meta.schema}.{meta.table}"] = tbl
 
 
 def _is_shortcut_dml_call() -> bool:
@@ -118,18 +135,21 @@ def _is_shortcut_dml_call() -> bool:
 
 
 def _select_tables_of(stmt: object) -> list[type[object]]:
-    cur = stmt
-    if hasattr(cur, "prepared") and hasattr(cur.prepared, "_stmt"):
+    cur: object = stmt
+    if isinstance(cur, BoundQuery):
         cur = cur.prepared._stmt
-    elif hasattr(cur, "_stmt"):
+    elif isinstance(cur, PreparedQuery):
         cur = cur._stmt
-    if hasattr(cur, "query") and hasattr(cur, "ctes"):
+    if isinstance(cur, (WithQuery, WriteWithQuery)):
         cur = cur.query
+    if not isinstance(cur, Select):
+        return []
     out: list[type[object]] = []
-    src = getattr(cur, "source", None)
-    for item in (src, *(getattr(j, "target", None) for j in getattr(cur, "joins", ()))):
-        tbl = getattr(item, "_table", item)
-        if isinstance(tbl, type) and hasattr(tbl, "__pg_table__"):
+    for item in (cur.source, *(j.target for j in cur.joins)):
+        tbl: object = (
+            item.__pg_meta__.table_cls if isinstance(item, (TableAlias, TypeTableAlias)) else item
+        )
+        if isinstance(tbl, type) and TableInfo.try_of(tbl) is not None:
             out.append(tbl)
     return out
 
@@ -285,11 +305,11 @@ def _dml_match_hit(outcome: str, rows_affected: int | None) -> bool:
 
 
 def _merge_dml_result_hits(
-    probe: object,
+    probe: PreparedProbe,
     probe_hits: Sequence[bool] | None,
     rows_affected: int | None,
 ) -> list[bool] | None:
-    branches = sorted(getattr(probe, "branches", ()), key=lambda b: b.index)
+    branches = sorted(probe.branches, key=lambda b: b.index)
     if not branches:
         return []
     out: list[bool] = [False] * len(branches)
@@ -331,12 +351,12 @@ def finish_probe(
     if (
         exec_error is not None
         and probe is not None
-        and (getattr(probe, "probe_timing", None) != "before_main" or hits is None)
+        and (probe.probe_timing != "before_main" or hits is None)
     ):
         return
     merged_hits = (
         _merge_dml_result_hits(probe, hits, rows_affected)
-        if probe is not None and getattr(probe, "unprobeable_reason", None) is None
+        if probe is not None and probe.unprobeable_reason is None
         else None
     )
     for rec, cs in pending.targets:

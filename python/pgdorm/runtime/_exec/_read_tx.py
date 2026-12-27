@@ -198,8 +198,7 @@ class ReadTransaction:
                 self._conn.poisoned = True
                 raise
         exec_q = wire_compiled if wire_compiled is not None else compiled
-        timeout_ms: int | None = getattr(exec_q, "timeout_ms", None)
-        batch, res_idx = wrap_tx_timeout_batch(compiled_to_wire(exec_q), timeout_ms)
+        batch, res_idx = wrap_tx_timeout_batch(compiled_to_wire(exec_q), exec_q.timeout_ms)
         return (await self._ensure_begun_and_exec(batch))[res_idx]
 
     async def _execute_ddl(self, ddl: CompiledDdl) -> None:

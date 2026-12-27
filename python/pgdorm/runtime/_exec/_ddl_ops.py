@@ -47,6 +47,7 @@ from pgdorm.runtime._primitives import (
     PoolEngine,
     PostgresError,
     WireStmt,
+    WireStmtResult,
     decode_data_row,
     encode_param,
     translate_wire_error,
@@ -85,7 +86,7 @@ def _collect_create_all_ddls(
             ddls.append(CompiledDdl.create_schema(eff_schema, if_not_exists=True))
         ddls.append(CompiledDdl.create_extension(ext.name, schema=eff_schema))
     for tbl in ordered:
-        sc = getattr(tbl, "__pg_schema__", "public")
+        sc = tbl.__pg_meta__.schema
         if sc and sc not in emitted_schemas:
             emitted_schemas.add(sc)
             ddls.append(CompiledDdl.create_schema(sc, if_not_exists=True))
@@ -170,14 +171,13 @@ async def execute_create_all(
     *,
     search_path: str | None = None,
 ) -> list[str]:
-    tables = validate_create_all_targets(getattr(engine, "pool_mode", None), targets)
+    tables = validate_create_all_targets(engine.pool_mode, targets)
     explicit_exts = extract_registry_extensions(targets)
     roles = extract_registry_roles(targets)
     permanent = [
         t
         for t in tables
-        if getattr(t, "__pg_temp_mode__", None) is not OnCommit.DROP
-        and not getattr(t, "__pg_read_only__", False)
+        if t.__pg_meta__.temp_mode is not OnCommit.DROP and not t.__pg_meta__.read_only
     ]
     validate_schema_set(permanent)
     ordered, _deferred_fks = order_tables_for_ddl(permanent)
@@ -232,19 +232,20 @@ async def execute_drop_all(
     permanent = [
         t
         for t in tables
-        if getattr(t, "__pg_temp_mode__", None) is not OnCommit.DROP
-        and not getattr(t, "__pg_read_only__", False)
+        if t.__pg_meta__.temp_mode is not OnCommit.DROP and not t.__pg_meta__.read_only
     ]
     ordered, _ = order_tables_for_ddl(permanent)
     ddls = [
-        CompiledDdl.drop_table(tbl.__pg_schema__, tbl.__pg_table__, if_exists=True, cascade=cascade)
+        CompiledDdl.drop_table(
+            tbl.__pg_meta__.schema, tbl.__pg_meta__.table, if_exists=True, cascade=cascade
+        )
         for tbl in reversed(ordered)
     ]
     await _exec_tx_batch(engine, [ddl_to_wire(d) for d in ddls])
     temp_keys = {
-        f"{tbl.__pg_schema__}.{tbl.__pg_table__}"
+        f"{tbl.__pg_meta__.schema or 'pg_temp'}.{tbl.__pg_meta__.table}"
         for tbl in ordered
-        if getattr(tbl, "__pg_temp_mode__", None) is not None
+        if tbl.__pg_meta__.temp_mode is not None
     }
     if temp_keys:
         engine.clear_temp_table_cache(temp_keys)
@@ -262,8 +263,8 @@ async def execute_simulate_scale(
         raise ValueError(f"relpages must be a non-negative int, got {relpages!r}")
     if isinstance(reltuples, bool) or not isinstance(reltuples, (int, float)) or reltuples < 0:
         raise ValueError(f"reltuples must be a non-negative float, got {reltuples!r}")
-    schema = getattr(table, "__pg_schema__", None)
-    relname = table.__pg_table__
+    schema = table.__pg_meta__.schema
+    relname = table.__pg_meta__.table
     p2, f2 = encode_param(relname, 25)
     p3, f3 = encode_param(relpages, 23)
     p4, f4 = encode_param(float(reltuples), 700)
@@ -324,6 +325,42 @@ async def execute_attach_partition(
     return ddl.sql
 
 
+def _build_partition_verify_stmt(schema: str, names: list[str]) -> WireStmt:
+    check_sql = (
+        "SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname "
+        "FROM pg_catalog.pg_class c "
+        "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+        "LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid "
+        "LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent "
+        "LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace "
+        "WHERE n.nspname = $1 AND c.relname = ANY($2)"
+    )
+    p1, f1 = encode_param(schema, 25)
+    p2, f2 = encode_param(names, 1009)
+    return WireStmt(
+        sql=check_sql,
+        params=(p1, p2),
+        param_formats=(f1, f2),
+        param_oids=(25, 1009),
+        result_binary=True,
+        cacheable=True,
+    )
+
+
+async def _exec_partition_batch(
+    engine: PoolEngine, batch: list[WireStmt], conn: PgConnection | None
+) -> list[WireStmtResult]:
+    if conn is not None:
+        return await conn.execute_batch(batch, on_flush=engine.record_flush)
+    c = await engine.acquire()
+    try:
+        return await c.execute_batch(batch, on_flush=engine.record_flush)
+    except PgWireError as exc:
+        raise translate_wire_error(exc) from exc
+    finally:
+        engine.release(c)
+
+
 async def execute_create_partitions(
     engine: PoolEngine,
     parent: type[Table],
@@ -346,38 +383,11 @@ async def execute_create_partitions(
                 await execute_standalone_ddl(engine, ddl)
         return [d.sql for d in ddls]
 
-    names = [n for n, _ in specs]
-    schema = getattr(parent, "__pg_schema__", "public")
-    check_sql = (
-        "SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname "
-        "FROM pg_catalog.pg_class c "
-        "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-        "LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid "
-        "LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent "
-        "LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace "
-        "WHERE n.nspname = $1 AND c.relname = ANY($2)"
+    schema = parent.__pg_meta__.schema or "public"
+    verify_stmt = _build_partition_verify_stmt(schema, [n for n, _ in specs])
+    results = await _exec_partition_batch(
+        engine, [*(ddl_to_wire(d) for d in ddls), verify_stmt], conn
     )
-    p1, f1 = encode_param(schema, 25)
-    p2, f2 = encode_param(names, 1009)
-    verify_stmt = WireStmt(
-        sql=check_sql,
-        params=(p1, p2),
-        param_formats=(f1, f2),
-        param_oids=(25, 1009),
-        result_binary=True,
-        cacheable=True,
-    )
-    batch = [*(ddl_to_wire(d) for d in ddls), verify_stmt]
-    if conn is not None:
-        results = await conn.execute_batch(batch, on_flush=engine.record_flush)
-    else:
-        c = await engine.acquire()
-        try:
-            results = await c.execute_batch(batch, on_flush=engine.record_flush)
-        except PgWireError as exc:
-            raise translate_wire_error(exc) from exc
-        finally:
-            engine.release(c)
     ver_res = results[-1]
     col_oids = tuple(c.type_oid for c in ver_res.columns)
     col_fmts = tuple(c.format_code for c in ver_res.columns)
@@ -408,12 +418,8 @@ async def execute_detach_partition(
     ddl = compile_detach_partition(parent, name, concurrently=concurrently, finalize=finalize)
     try:
         await execute_standalone_ddl(engine, ddl, allow_tx_search_path=not concurrently)
-    except Exception as exc:
-        if (
-            concurrently
-            and getattr(exc, "sqlstate", None) == "55000"
-            and "pending detach" in str(exc).lower()
-        ):
+    except PostgresError as exc:
+        if concurrently and exc.sqlstate == "55000" and "pending detach" in str(exc).lower():
             fin_ddl = compile_detach_partition(parent, name, concurrently=False, finalize=True)
             await execute_standalone_ddl(engine, fin_ddl, allow_tx_search_path=True)
             return fin_ddl.sql
@@ -423,7 +429,8 @@ async def execute_detach_partition(
 
 def ensure_temp_table_initialized(conn: PgConnection, table: type[Table]) -> bool:
     """Return True if CREATE TEMP TABLE DDL should be emitted on `conn`."""
-    if getattr(table, "__pg_temp_mode__", None) is OnCommit.DROP:
+    meta = table.__pg_meta__
+    if meta.temp_mode is OnCommit.DROP:
         return True
-    key = f"{getattr(table, '__pg_schema__', 'pg_temp')}.{table.__pg_table__}"
+    key = f"{meta.schema or 'pg_temp'}.{meta.table}"
     return key not in conn.initialized_temps

@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pgdorm.model import PartitionBounds, SchemaLintError
+from pgdorm.model import PartitionBounds, SchemaLintError, TableInfo
 
 
 def _consume_quoted_csv(text: str, i: int, buf: list[str]) -> int:
@@ -184,8 +184,9 @@ def verify_partition_rows(
     live_rows: Sequence[tuple[str, str | None, str | None, str | None, str]],
 ) -> None:
     """Validate existing PG partition metadata against expected parent table and bounds."""
-    expected_parent_schema = getattr(parent_table, "__pg_schema__", "public")
-    expected_parent_name = getattr(parent_table, "__pg_table__", "")
+    meta = TableInfo.try_of(parent_table)
+    expected_parent_schema = (meta.schema if meta is not None else None) or "public"
+    expected_parent_name = meta.table if meta is not None else ""
     bounds_by_name = dict(specs)
     for part_name, parent_schema, parent_name, bound_expr, _part_schema in live_rows:
         expected = bounds_by_name.get(part_name)

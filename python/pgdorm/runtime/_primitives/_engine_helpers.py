@@ -3,6 +3,8 @@
 import asyncio
 import inspect
 from collections import deque
+from collections.abc import Sequence
+from typing import Protocol, runtime_checkable
 
 from pgdorm.runtime._primitives._codecs_enc import encode_param
 from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
@@ -27,11 +29,31 @@ class LoopBucket:
         self.waiters = 0
 
 
+@runtime_checkable
+class _CompiledSqlProto(Protocol):
+    sql: str
+
+
+@runtime_checkable
+class _HasParamsProto(Protocol):
+    params: Sequence[object]
+
+
+@runtime_checkable
+class _HasParamTypesProto(Protocol):
+    param_types: Sequence[str]
+
+
+@runtime_checkable
+class _HasParamOidsProto(Protocol):
+    param_oids: Sequence[int]
+
+
 def compiled_to_silent_wire(compiled: object) -> WireStmt:
-    sql: str = getattr(compiled, "sql", "")
-    params_in: tuple[object, ...] = getattr(compiled, "params", ())
-    param_types: tuple[str, ...] = getattr(compiled, "param_types", ())
-    param_oids_raw: tuple[int, ...] = getattr(compiled, "param_oids", ())
+    sql = compiled.sql if isinstance(compiled, _CompiledSqlProto) else ""
+    params_in = compiled.params if isinstance(compiled, _HasParamsProto) else ()
+    param_types = compiled.param_types if isinstance(compiled, _HasParamTypesProto) else ()
+    param_oids_raw = compiled.param_oids if isinstance(compiled, _HasParamOidsProto) else ()
     enc_params: list[bytes | None] = []
     fmts: list[int] = []
     oids: list[int] = []

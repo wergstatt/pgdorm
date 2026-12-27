@@ -11,6 +11,7 @@ from typing import Self
 import pytest
 
 import pgdorm as pgd
+from pgdorm.model import TableInfo
 from pgdorm.runtime import ExplainPlan, SqlCallsite, Trace
 from pgdorm.testing import Factory, TestDB, VetReport, vet_plans
 from pgdorm.typing import PoolMode, Select
@@ -163,34 +164,37 @@ def test_factory_graph_and_validate_edge_cases() -> None:
     alias = _pick_fk_alias(("item_id",), "item", {"item", "item_rel"}, {"item_rel_2"})
     assert alias == "item_rel_3"
 
+    fake_cols = {
+        "a_id": SimpleNamespace(primary_key=False, unique=False, nullable=False),
+        "b_id": SimpleNamespace(primary_key=False, unique=False, nullable=False),
+    }
     fake_tbl = SimpleNamespace(
-        __pg_schema__="s",
-        __pg_table__="child",
-        __pg_columns__={
-            "a_id": SimpleNamespace(primary_key=False, unique=False, nullable=False),
-            "b_id": SimpleNamespace(primary_key=False, unique=False, nullable=False),
-        },
-        __pg_resolved_uniques__=(
-            SimpleNamespace(columns=()),
-            SimpleNamespace(columns=("a_id", "b_id")),
-        ),
-        __pg_resolved_fks__=(
-            SimpleNamespace(
-                columns=("a_id",), ref_schema="s", ref_table="parent_a", ref_columns=("id",)
+        __pg_meta__=TableInfo(
+            schema="s",
+            table="child",
+            columns=fake_cols,  # ty: ignore[invalid-argument-type]
+            resolved_uniques=(
+                SimpleNamespace(columns=()),  # ty: ignore[invalid-argument-type]
+                SimpleNamespace(columns=("a_id", "b_id")),  # ty: ignore[invalid-argument-type]
             ),
-            SimpleNamespace(
-                columns=("a_id",), ref_schema="s", ref_table="parent_a", ref_columns=("id",)
+            resolved_fks=(
+                SimpleNamespace(
+                    columns=("a_id",), ref_schema="s", ref_table="parent_a", ref_columns=("id",)
+                ),  # ty: ignore[invalid-argument-type]
+                SimpleNamespace(
+                    columns=("a_id",), ref_schema="s", ref_table="parent_a", ref_columns=("id",)
+                ),  # ty: ignore[invalid-argument-type]
             ),
-        ),
-        __pg_resolved_temporal__=(
-            SimpleNamespace(
-                kind="fk",
-                columns=("b_id",),
-                ref_schema="s",
-                ref_table="parent_b",
-                ref_columns=("id",),
+            resolved_temporal=(
+                SimpleNamespace(
+                    kind="fk",
+                    columns=("b_id",),
+                    ref_schema="s",
+                    ref_table="parent_b",
+                    ref_columns=("id",),
+                ),  # ty: ignore[invalid-argument-type]
+                SimpleNamespace(kind="pk", columns=("a_id",), ref_table=None),  # ty: ignore[invalid-argument-type]
             ),
-            SimpleNamespace(kind="pk", columns=("a_id",)),
         ),
     )
     assert _unique_col_sets(fake_tbl) == [frozenset({"a_id", "b_id"})]
@@ -200,8 +204,10 @@ def test_factory_graph_and_validate_edge_cases() -> None:
     assert len(combo) == 2
     # Duplicate FK column mapping to the same slot in composite unique
     same_slot_tbl = SimpleNamespace(
-        __pg_columns__=fake_tbl.__pg_columns__,
-        __pg_resolved_uniques__=(SimpleNamespace(columns=("a_id", "b_id")),),
+        __pg_meta__=TableInfo(
+            columns=fake_cols,  # ty: ignore[invalid-argument-type]
+            resolved_uniques=(SimpleNamespace(columns=("a_id", "b_id")),),  # ty: ignore[invalid-argument-type]
+        ),
     )
     multi_col_slot = SimpleNamespace(columns=("a_id", "b_id"))
     assert len(is_all_fk_unique_combo(same_slot_tbl, (multi_col_slot,))) == 1
@@ -239,8 +245,12 @@ def test_factory_values_edge_cases() -> None:
     assert _expr_int_bounds(le_expr, "score") == (None, 5)
     assert _expr_int_bounds(lt_expr, "score") == (None, 4)
 
-    lo_tbl = SimpleNamespace(__pg_resolved_checks__=(SimpleNamespace(expr=ge_expr),))
-    hi_tbl = SimpleNamespace(__pg_resolved_checks__=(SimpleNamespace(expr=le_expr),))
+    lo_tbl = SimpleNamespace(
+        __pg_meta__=TableInfo(resolved_checks=(SimpleNamespace(expr=ge_expr),))  # ty: ignore[invalid-argument-type]
+    )
+    hi_tbl = SimpleNamespace(
+        __pg_meta__=TableInfo(resolved_checks=(SimpleNamespace(expr=le_expr),))  # ty: ignore[invalid-argument-type]
+    )
     assert _clamp_int_seq(lo_tbl, "score", 1) == 10
     assert _clamp_int_seq(hi_tbl, "score", 9) == -3
 
@@ -380,32 +390,40 @@ async def test_fixtures_reset_and_rls_cov_edge_cases(monkeypatch: pytest.MonkeyP
 
     # Self-FK with non-nullable + nullable columns (using synthetic metadata, 0 local tables)
     fake_self = SimpleNamespace(
-        __pg_schema__="edge_reset",
-        __pg_table__="self_node",
-        __pg_resolved_fks__=(
-            SimpleNamespace(
-                columns=("parent_self_node_id", "opt_self_node_id"),
-                ref_schema="edge_reset",
-                ref_table="self_node",
+        __pg_meta__=TableInfo(
+            schema="edge_reset",
+            table="self_node",
+            resolved_fks=(
+                SimpleNamespace(
+                    columns=("parent_self_node_id", "opt_self_node_id"),
+                    ref_schema="edge_reset",
+                    ref_table="self_node",
+                ),  # ty: ignore[invalid-argument-type]
             ),
+            columns={
+                "parent_self_node_id": SimpleNamespace(nullable=False),
+                "opt_self_node_id": SimpleNamespace(nullable=True),
+            },  # ty: ignore[invalid-argument-type]
         ),
-        __pg_columns__={
-            "parent_self_node_id": SimpleNamespace(nullable=False),
-            "opt_self_node_id": SimpleNamespace(nullable=True),
-        },
     )
     assert _nullable_self_fk_cols(fake_self, "edge_reset") == ("opt_self_node_id",)
 
     # _rls_cov helpers: 2-tuple, 3-tuple, invalid tuple, empty roles, missing allowed
-    cls_2 = SimpleNamespace(__name__="T2", __pg_source_location__=("app.py", 12))
+    cls_2 = SimpleNamespace(__name__="T2", __pg_meta__=TableInfo(source_location=("app.py", 12)))
     assert _table_callsite(cls_2) == (
         SqlCallsite(file="app.py", line=12, function="T2", is_definition=True),
     )
-    cls_3 = SimpleNamespace(__name__="T3", __pg_source_location__=("app.py", 15, "cls_fn"))
+    cls_3 = SimpleNamespace(
+        __name__="T3",
+        __pg_meta__=TableInfo(source_location=("app.py", 15, "cls_fn")),  # ty: ignore[invalid-argument-type]
+    )
     assert _table_callsite(cls_3) == (
         SqlCallsite(file="app.py", line=15, function="cls_fn", is_definition=True),
     )
-    cls_bad = SimpleNamespace(__name__="TB", __pg_source_location__=(123, "bad"))
+    cls_bad = SimpleNamespace(
+        __name__="TB",
+        __pg_meta__=TableInfo(source_location=(123, "bad")),  # ty: ignore[invalid-argument-type]
+    )
     assert _table_callsite(cls_bad) == ()
     assert _policy_applies_to_role(SimpleNamespace(roles=()), "any_role") is True
     _, missing = _build_policy_coverage(
@@ -474,7 +492,7 @@ async def test_additional_testing_helper_branches(monkeypatch: pytest.MonkeyPatc
     assert _is_zero_arg_sync_builder(_async_builder) is False
 
     # 4. Abstract TypeTable (empty __pg_table__) skipped in _all_live_type_tables
-    abs_tt = type("AbsTypeTable", (), {"__pg_table__": ""})
+    abs_tt = type("AbsTypeTable", (), {"__pg_meta__": TableInfo(table="")})
     with monkeypatch.context() as mp:
         mp.setattr(_fg_mod, "_walk_subclasses", lambda _root: [Species, abs_tt])
         assert (Species.__pg_schema__, Species.__pg_table__) in _all_live_type_tables()

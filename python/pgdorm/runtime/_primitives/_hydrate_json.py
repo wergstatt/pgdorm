@@ -21,8 +21,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic_core import SchemaSerializer, core_schema
 
-from pgdorm.model import Box, Point, Range
-from pgdorm.query._internal import is_pydantic_row_model
+from pgdorm.model import Box, ColBase, Point, Range, TableInfo
+from pgdorm.query._internal import FlatIntoTarget, NestedIntoTarget, is_pydantic_row_model
 from pgdorm.runtime._primitives._codecs_dec import (
     decode_text_value,
     format_pg_date_days_iso,
@@ -77,13 +77,13 @@ def _json_encode_default(obj: object) -> object:
     return _json_encode_structured(obj)
 
 
-def _table_to_json_dict(obj: object, cols: Mapping[object, object]) -> dict[str, object]:
+def _table_to_json_dict(obj: object, cols: Mapping[str, ColBase]) -> dict[str, object]:
     out: dict[str, object] = {}
     for name, col in cols.items():
-        val = getattr(obj, getattr(col, "attr_name", str(name)))
-        if getattr(col, "secret", False) and val is not None:
+        val = getattr(obj, name)
+        if col.secret and val is not None:
             val = "<redacted>"
-        out[str(name)] = val
+        out[name] = val
     return out
 
 
@@ -106,9 +106,9 @@ def _format_range_json(val: Range[object]) -> str:
 def _json_encode_structured(obj: object) -> object:
     if isinstance(obj, Range):
         return _format_range_json(obj)
-    cols = getattr(obj, "__pg_columns__", None)
-    if isinstance(cols, Mapping):
-        return _table_to_json_dict(obj, cols)
+    meta = TableInfo.try_of(type(obj))
+    if meta is not None and meta.columns:
+        return _table_to_json_dict(obj, meta.columns)
     if isinstance(obj, BaseModel):
         return obj.model_dump(mode="json")
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
@@ -117,9 +117,9 @@ def _json_encode_structured(obj: object) -> object:
 
 
 def _row_to_json_obj(row: object, col_names: tuple[str, ...]) -> object:
-    cols = getattr(row, "__pg_columns__", None)
-    if isinstance(cols, Mapping):
-        return _table_to_json_dict(row, cols)
+    meta = TableInfo.try_of(type(row))
+    if meta is not None and meta.columns:
+        return _table_to_json_dict(row, meta.columns)
     if dataclasses.is_dataclass(row) and not isinstance(row, type):
         return {f.name: getattr(row, f.name) for f in dataclasses.fields(row)}
     if isinstance(row, BaseModel):
@@ -184,12 +184,12 @@ def _decode_raw_rows_for_json(
 
 
 def _extract_dto_model_cls(target: object) -> type[object] | None:
-    into_plan = getattr(target, "__pg_into_plan__", None)
-    if isinstance(into_plan, tuple) and into_plan:
-        cls: object = into_plan[0]
+    if isinstance(target, FlatIntoTarget):
+        cls: object = target.__pg_into_plan__[0]
+    elif isinstance(target, NestedIntoTarget):
+        cls = target.__pg_nested_plan__[0]
     else:
-        nested_plan = getattr(target, "__pg_nested_plan__", None)
-        cls = nested_plan[0] if isinstance(nested_plan, tuple) and nested_plan else target
+        cls = target
     if isinstance(cls, type) and (is_pydantic_row_model(cls) or dataclasses.is_dataclass(cls)):
         return cls
     return None
@@ -207,22 +207,22 @@ def _get_dto_json_serializer(model_cls: type[object], *, single: bool) -> Callab
 
 
 def _is_plain_table_target(target: object) -> bool:
+    if not isinstance(target, type):
+        return False
+    meta = TableInfo.try_of(target)
     return (
-        isinstance(target, type)
-        and hasattr(target, "__pg_columns__")
-        and not target.__dict__.get("__pg_variants__")
-        and not getattr(target, "__pg_is_type_table__", False)
+        meta is not None and not meta.is_type_table and not target.__dict__.get("__pg_variants__")
     )
 
 
-def _table_json_cell_fn(col_obj: object) -> Callable[[object], object] | None:
+def _table_json_cell_fn(col_obj: ColBase[object] | None) -> Callable[[object], object] | None:
     if col_obj is None:
         return None
-    if getattr(col_obj, "secret", False):
+    if col_obj.secret:
         return lambda _v: "<redacted>"
-    td = getattr(col_obj, "type_decorator", None)
+    td = col_obj.type_decorator
     proc = td.process_result_value if td is not None else None
-    enum_cls = getattr(col_obj, "enum_type", None)
+    enum_cls = col_obj.enum_type
     if proc is None and enum_cls is None:
         return None
 
@@ -241,7 +241,8 @@ def _decoded_table_rows_to_dicts(
     rows: list[tuple[object, ...]],
     columns: tuple[ColumnDesc, ...],
 ) -> list[dict[str, object]]:
-    pg_cols: Mapping[str, object] = getattr(table_cls, "__pg_columns__", {})
+    meta = TableInfo.try_of(table_cls)
+    pg_cols: Mapping[str, ColBase[object]] = meta.columns if meta is not None else {}
     names = tuple(c.name for c in columns)
     transforms = tuple(_table_json_cell_fn(pg_cols.get(cn)) for cn in names)
     if not any(transforms):

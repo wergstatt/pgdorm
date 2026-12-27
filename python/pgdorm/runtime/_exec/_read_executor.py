@@ -31,6 +31,7 @@ from pgdorm.runtime._primitives import (
     ExplainPolicy,
     PgConnection,
     PoolEngine,
+    PostgresError,
     WireStmt,
     WireStmtResult,
     decode_data_row,
@@ -115,7 +116,11 @@ async def run_pool_query(
             )
         except BaseException as exc:
             err = translate_wire_error(exc)
-            if attempt < 2 and getattr(err, "sqlstate", None) in ("0A000", "26000"):
+            if (
+                attempt < 2
+                and isinstance(err, PostgresError)
+                and err.sqlstate in ("0A000", "26000")
+            ):
                 conn.clear_prepared_cache()
                 attempt += 1
                 continue

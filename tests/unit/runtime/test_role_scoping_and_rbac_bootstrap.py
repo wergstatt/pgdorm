@@ -1,6 +1,7 @@
 """Unit tests for typed transaction `role=`, scoped pool views, and RBAC bootstrap planning."""
 
 import importlib
+from types import SimpleNamespace
 
 import pytest
 
@@ -309,7 +310,7 @@ async def test_create_all_rejects_undeclared_policy_role_before_io() -> None:
     tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
     raw_pool = _stub_pool(
         pool_mod.Pool,
-        object(),
+        SimpleNamespace(pool_mode=PoolMode.DIRECT),
         search_path=None,
         pool_mode=PoolMode.DIRECT,
     )

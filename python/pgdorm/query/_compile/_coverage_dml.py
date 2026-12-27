@@ -368,7 +368,7 @@ def _emit_on_conflict_part(
     if not valid_sets:
         return
     t_ref = writer.format_table_ref(stmt.table)
-    t_ident = quote_ident(str(stmt.table.__pg_table__))
+    t_ident = quote_ident(str(stmt.table.__pg_meta__.table))
     dup_exprs, exist_exprs = _build_conflict_checks(stmt.table, t_ref, valid_sets)
     parts.append(
         ProbeCtePart(
@@ -437,7 +437,7 @@ def emit_insert_probes(
         return
     src_sql, src_cols = _insert_source_cte_sql(stmt, writer, render_subq)
     parts.append(ProbeCtePart(name="_cov_msrc_0", sql=src_sql, branch_indices=[]))
-    tbl_name = str(stmt.table.__pg_table__)
+    tbl_name = str(stmt.table.__pg_meta__.table)
     ins_ctx = ctx.with_overrides(default_table=tbl_name, excluded_table=tbl_name)
     _emit_on_conflict_part(stmt, src_cols, state, writer, ins_ctx, parts)
 

@@ -7,7 +7,10 @@ from pathlib import Path
 from types import FrameType
 
 from pgdorm.enums import SqlBranchKind
+from pgdorm.model import TableInfo
+from pgdorm.query import PreparedQuery
 from pgdorm.query._internal import (
+    PreparedProbe,
     compile_statement,
     extract_coverage_cols,
     extract_unprobeable_ack_reason,
@@ -176,12 +179,13 @@ class _MutableQueryEntry:
 
 
 def _table_def_callsite(tbl_cls: type[object]) -> SqlCallsite | None:
-    loc = getattr(tbl_cls, "__pg_source_location__", None)
+    meta = TableInfo.try_of(tbl_cls)
+    loc = meta.source_location if meta is not None else None
     if not isinstance(loc, tuple):
         return None
     if len(loc) == 2:
         file_path, lineno = loc
-        fn = getattr(tbl_cls, "__name__", "<table_def>")
+        fn: object = tbl_cls.__name__
     elif len(loc) == 3:
         file_path, lineno, fn = loc
     else:
@@ -226,8 +230,8 @@ def capture_callsite() -> SqlCallsite | None:
     return fallback
 
 
-def _probe_specs_to_branches(probe: object) -> tuple[SqlBranch, ...]:
-    ordered = sorted(getattr(probe, "branches", ()), key=lambda b: b.index)
+def _probe_specs_to_branches(probe: PreparedProbe) -> tuple[SqlBranch, ...]:
+    ordered = sorted(probe.branches, key=lambda b: b.index)
     return tuple(
         SqlBranch(
             branch_id=str(b.branch_id),
@@ -235,7 +239,7 @@ def _probe_specs_to_branches(probe: object) -> tuple[SqlBranch, ...]:
             outcome=str(b.outcome),
             sql_fragment=str(b.sql_fragment),
             description=str(b.description),
-            decision_id=int(getattr(b, "decision_id", 0)),
+            decision_id=int(b.decision_id),
         )
         for b in ordered
     )
@@ -248,11 +252,9 @@ def inspect_coverage(
     safe_functions: Sequence[str] = (),
     strict: bool = False,
 ) -> SqlQueryCoverage:
-    param_names: tuple[str, ...] | None = None
-    tpl_fn = getattr(stmt, "_template", None)
-    if callable(tpl_fn):
-        pnames = getattr(stmt, "param_names", None)
-        param_names = tuple(pnames) if pnames is not None else None
+    param_names: tuple[str, ...] | None = (
+        tuple(stmt.param_names) if isinstance(stmt, PreparedQuery) else None
+    )
     compiled = compile_statement(stmt, search_path=search_path)  # ty: ignore[invalid-argument-type]
     not_null, range_cols = extract_coverage_cols(stmt)
     safe_pairs = tuple((fn.lower(), "scalar") for fn in safe_functions)
@@ -273,10 +275,10 @@ def inspect_coverage(
         hit_mask=0,
         hit_counts=(0,) * len(branches),
         executions=0,
-        unprobeable_reason=getattr(prepared, "unprobeable_reason", None),
+        unprobeable_reason=prepared.unprobeable_reason,
         unprobeable_ack_reason=ack,
-        probe_sql=getattr(prepared, "probe_sql", None),
-        probe_timing=getattr(prepared, "probe_timing", None),
+        probe_sql=prepared.probe_sql,
+        probe_timing=prepared.probe_timing,
         param_names=param_names,
     )
 

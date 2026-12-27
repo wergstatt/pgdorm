@@ -1,12 +1,13 @@
 """Hydration engine for `.into(...)` flat/nested DTOs, tuple post-processors, and STI tables."""
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from enum import Enum
+from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import PgInfinity
-from pgdorm.model import Interval, Table, TypeTable
+from pgdorm.model import Interval, Table, TableInfo, TypeTable
 from pgdorm.query._internal import (
     compile_pydantic_dict_validator,
     compile_pydantic_list_validator,
@@ -16,10 +17,41 @@ from pgdorm.runtime._primitives._hydrate_nested import (
     compile_field_eval,
     compile_include_eval,
     compile_nested_batch_hydrator,
+    require_slot_setter,
 )
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
 
 type _PostSpec = tuple[type[Enum] | None, object | None, bool, bool, str | None, str]
+
+
+@runtime_checkable
+class _HasProcessResult(Protocol):
+    def process_result_value(self, value: object) -> object: ...
+
+
+@runtime_checkable
+class _HasNamedTupleFields(Protocol):
+    _fields: tuple[str, ...]
+
+
+@runtime_checkable
+class _HasEnumType(Protocol):
+    enum_type: type[object] | None
+
+
+@runtime_checkable
+class _HasSlotName(Protocol):
+    _slot_name: str | None
+
+
+@runtime_checkable
+class _HasTypeDecorator(Protocol):
+    type_decorator: object
+
+
+@runtime_checkable
+class _HasPgType(Protocol):
+    pg_type: object
 
 
 def _coerce_interval_post(val: object, interval_kind: str | None, label: str) -> object:
@@ -52,9 +84,8 @@ def apply_field_post(val: object, spec: _PostSpec | None) -> object:
             )
         return val
     val = _coerce_interval_post(val, interval_kind, label)
-    proc = getattr(type_dec, "process_result_value", None) if type_dec is not None else None
-    if callable(proc):
-        val = proc(val)
+    if isinstance(type_dec, _HasProcessResult):
+        val = type_dec.process_result_value(val)
     if enum_cls is not None and not isinstance(val, enum_cls):
         return enum_cls(val)
     return val
@@ -64,9 +95,8 @@ def instantiate_row_model(model_cls: type[object], values: dict[str, object]) ->
     """Instantiate a dataclass, NamedTuple, or Pydantic BaseModel from field dict."""
     if dataclasses.is_dataclass(model_cls):
         return model_cls(**values)
-    fields = getattr(model_cls, "_fields", None)
-    if fields is not None:
-        return model_cls(*(values[f] for f in fields))
+    if isinstance(model_cls, _HasNamedTupleFields):
+        return model_cls(*(values[f] for f in model_cls._fields))
     validator = compile_pydantic_dict_validator(model_cls)
     if validator is not None:
         return validator.validate_python(values, by_alias=True, by_name=True)
@@ -76,33 +106,33 @@ def instantiate_row_model(model_cls: type[object], values: dict[str, object]) ->
 def _set_table_col_slot(
     actual_cls: type[object], obj: object, cname: str, val: object, col_obj: object
 ) -> None:
-    enum_cls = getattr(col_obj, "enum_type", None)
+    enum_cls = col_obj.enum_type if isinstance(col_obj, _HasEnumType) else None
     if val is not None and enum_cls is not None and not isinstance(val, enum_cls):
         val = enum_cls(val)
-    slot_name = getattr(col_obj, "_slot_name", None) or f"_col_{cname}"
-    desc = getattr(actual_cls, slot_name, None)
-    if desc is not None:
-        desc.__set__(obj, val)
+    slot_name = (
+        col_obj._slot_name if isinstance(col_obj, _HasSlotName) else None
+    ) or f"_col_{cname}"
+    require_slot_setter(actual_cls, slot_name)(obj, val)
 
 
 def instantiate_table_from_dict(table_cls: type[object], values: dict[str, object]) -> object:
     """Hydrate a Table, STI variant, or TypeTable instance from a column-value dict."""
     if isinstance(table_cls, type) and issubclass(table_cls, TypeTable):
-        pk_cols: tuple[str, ...] = getattr(table_cls, "__pg_pk_order__", ())
+        pk_cols = table_cls.__pg_meta__.pk_order
         pk_val = (
             values[pk_cols[0]] if pk_cols and pk_cols[0] in values else next(iter(values.values()))
         )
         return table_cls(pk_val)
     actual_cls = resolve_sti_class(table_cls, values)
     obj = object.__new__(actual_cls)
-    pg_cols: dict[str, object] = getattr(actual_cls, "__pg_columns__", {})
-    col_bits: dict[str, int] = getattr(actual_cls, "__pg_col_bits__", {})
+    meta = TableInfo.try_of(actual_cls)
+    pg_cols = meta.columns if meta is not None else {}
+    col_bits = meta.col_bits if meta is not None else {}
     supplied = 0
     for cname, val in values.items():
         if cname == "xmin":
-            desc = getattr(actual_cls, "_pg_xmin", None)
-            if desc is not None:
-                desc.__set__(obj, val)
+            if issubclass(actual_cls, Table):
+                require_slot_setter(actual_cls, "_pg_xmin")(obj, val)
             continue
         col_obj = pg_cols.get(cname)
         if col_obj is None:
@@ -116,20 +146,16 @@ def instantiate_table_from_dict(table_cls: type[object], values: dict[str, objec
 def _set_table_masks(
     cls: type[object], obj: object, supplied: int, omitted: int, has_xmin: bool
 ) -> None:
-    s_desc = getattr(cls, "_pg_supplied_mask", None)
-    if s_desc is not None:
-        s_desc.__set__(obj, supplied)
-    o_desc = getattr(cls, "_pg_omitted_mask", None)
-    if o_desc is not None:
-        o_desc.__set__(obj, omitted)
+    if not issubclass(cls, Table):
+        return
+    require_slot_setter(cls, "_pg_supplied_mask")(obj, supplied)
+    require_slot_setter(cls, "_pg_omitted_mask")(obj, omitted)
     if not has_xmin:
-        x_desc = getattr(cls, "_pg_xmin", None)
-        if x_desc is not None:
-            x_desc.__set__(obj, None)
+        require_slot_setter(cls, "_pg_xmin")(obj, None)
 
 
 def _match_variant(
-    variants: dict[object, type[object]], disc_val: object, enum_cls: type[object] | None
+    variants: Mapping[object, type[object]], disc_val: object, enum_cls: type[object] | None
 ) -> type[object] | None:
     if disc_val in variants:
         return variants[disc_val]
@@ -140,14 +166,13 @@ def _match_variant(
 
 def resolve_sti_class(table_cls: type[object], values: dict[str, object]) -> type[object]:
     """Resolve concrete STI variant subclass when hydrating a polymorphic Table root."""
-    variants: dict[object, type[object]] = getattr(table_cls, "__pg_variants__", {})
-    if not variants:
+    meta = TableInfo.try_of(table_cls)
+    if meta is None or not meta.variants:
         return table_cls
-    pg_cols: dict[str, object] = getattr(table_cls, "__pg_columns__", {})
-    for cname, col_obj in pg_cols.items():
-        if not getattr(col_obj, "is_discriminator", False) or cname not in values:
+    for cname, col_obj in meta.columns.items():
+        if not col_obj.is_discriminator or cname not in values:
             continue
-        matched = _match_variant(variants, values[cname], getattr(col_obj, "enum_type", None))
+        matched = _match_variant(meta.variants, values[cname], col_obj.enum_type)
         if matched is not None:
             return matched
     return table_cls
@@ -218,9 +243,11 @@ def _nested_oids_ok(expected_oid: int, live_oid: int) -> bool:
 def _check_nested_col_oid(
     model_cls: type[object], fname: str, col_obj: object, live_oid: int
 ) -> None:
-    if col_obj is None or getattr(col_obj, "type_decorator", None) is not None:
+    if col_obj is None or (
+        isinstance(col_obj, _HasTypeDecorator) and col_obj.type_decorator is not None
+    ):
         return
-    pg_type = getattr(col_obj, "pg_type", None)
+    pg_type = col_obj.pg_type if isinstance(col_obj, _HasPgType) else None
     if not isinstance(pg_type, str) or not pg_type:
         return
     exp = oid_for_pg_type_name(pg_type)
@@ -263,7 +290,8 @@ def _check_nested_node_oids(
         idxs = presence_indices or tuple(s for _, s in fields if isinstance(s, int))
         _check_nested_typetable_oids(model_cls, idxs, columns)
         return
-    pg_cols: dict[str, object] = getattr(model_cls, "__pg_columns__", {})
+    meta = TableInfo.try_of(model_cls)
+    pg_cols = meta.columns if meta is not None else {}
     for fname, spec in fields:
         idx = _field_col_idx(spec)
         if idx is not None and idx < len(columns):

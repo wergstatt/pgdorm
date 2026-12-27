@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import overload
+from typing import Protocol, overload, runtime_checkable
 
 from pgdorm.testing._root import pgd
 from pgdorm.typing import (
@@ -57,12 +57,19 @@ class VetReport:
             raise AssertionError(self.format_report())
 
 
+@runtime_checkable
+class _HasOpTag(Protocol):
+    op_tag: object
+
+
+@runtime_checkable
+class _HasAllowSeqScan(Protocol):
+    allow_seq_scan_reason: object
+
+
 def _extract_stmt_meta(stmt: object) -> tuple[str | None, bool]:
-    op_tag = getattr(stmt, "op_tag", None) or getattr(stmt, "_op_tag", None)
-    allow_seq = bool(
-        getattr(stmt, "allow_seq_scan_reason", None)
-        or getattr(stmt, "_allow_seq_scan_reason", None)
-    )
+    op_tag: object = stmt.op_tag if isinstance(stmt, _HasOpTag) else None
+    allow_seq = isinstance(stmt, _HasAllowSeqScan) and bool(stmt.allow_seq_scan_reason)
     return (op_tag if isinstance(op_tag, str) else None), allow_seq
 
 

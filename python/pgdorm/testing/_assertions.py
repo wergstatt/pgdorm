@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from enum import Enum
 from functools import singledispatch
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.testing._root import pgd
@@ -15,11 +16,22 @@ from pgdorm.typing import (
     CompiledQuery,
     Executable,
     ExplainPlan,
+    PlanNode,
     SqlCoverageReport,
     SqlQueryCoverage,
     Table,
     Trace,
 )
+
+
+@runtime_checkable
+class _RangeProto(Protocol):
+    empty: bool
+    lower_inc: bool
+    upper_inc: bool
+    lower: object
+    upper: object
+
 
 type _SnapshotAtom = object
 type SnapshotValue = _SnapshotAtom | Sequence[SnapshotValue]
@@ -177,12 +189,12 @@ def _format_datetime(val: datetime) -> str:
     return f"<datetime({val.tzname()})>"
 
 
-def _format_range(val: object) -> str:
-    if getattr(val, "empty", False):
+def _format_range(val: _RangeProto) -> str:
+    if val.empty:
         return "Range(empty)"
-    lb = "[" if getattr(val, "lower_inc", True) else "("
-    ub = "]" if getattr(val, "upper_inc", False) else ")"
-    return f"Range({lb}{getattr(val, 'lower', None)!r}, {getattr(val, 'upper', None)!r}{ub})"
+    lb = "[" if val.lower_inc else "("
+    ub = "]" if val.upper_inc else ")"
+    return f"Range({lb}{val.lower!r}, {val.upper!r}{ub})"
 
 
 def _format_list_field(name: str, items: list[object], indent: str) -> str:
@@ -194,9 +206,9 @@ def _format_list_field(name: str, items: list[object], indent: str) -> str:
     return f"{name}: {type_hint} = [{rendered}]"
 
 
-def _serialize_table(row: object, indent: str = "") -> str:
+def _serialize_table(row: Table, indent: str = "") -> str:
     cls = type(row)
-    cols = getattr(cls, "__pg_columns__", {})
+    cols = cls.__pg_meta__.columns
     inner = indent + "  "
     lines = [f"{cls.__name__}("]
     for name in cols:
@@ -235,24 +247,24 @@ def _serialize_list(items: list[object], indent: str) -> str:
     return "[" + ", ".join(rendered) + "]"
 
 
-def _format_plan_header(node: object) -> str:
-    parts = [str(getattr(node, "node_type", ""))]
-    if op := getattr(node, "operation", None):
+def _format_plan_header(node: PlanNode) -> str:
+    parts = [node.node_type]
+    if op := node.operation:
         parts.append(f"({op})")
-    if jt := getattr(node, "join_type", None):
+    if jt := node.join_type:
         parts.append(f"({jt})")
-    if idx := getattr(node, "index_name", None):
+    if idx := node.index_name:
         parts.append(f"using {idx}")
-    if rel := getattr(node, "relation_name", None):
+    if rel := node.relation_name:
         parts.append(f"on {rel}")
-    if (sd := getattr(node, "scan_direction", None)) and sd != "Forward":
+    if (sd := node.scan_direction) and sd != "Forward":
         parts.append(f"[{sd}]")
     return " ".join(parts)
 
 
-def _append_plan_node(node: object, depth: int, base: str, lines: list[str]) -> None:
+def _append_plan_node(node: PlanNode, depth: int, base: str, lines: list[str]) -> None:
     prefix = f"{base}{'  ' * depth}"
-    rel = getattr(node, "parent_relationship", None)
+    rel = node.parent_relationship
     if depth == 0:
         lines.append(f"{prefix}{_format_plan_header(node)}")
         attr_indent = f"{prefix}  "
@@ -260,12 +272,19 @@ def _append_plan_node(node: object, depth: int, base: str, lines: list[str]) -> 
         tag = f"[{rel}] " if rel else ""
         lines.append(f"{prefix}-> {tag}{_format_plan_header(node)}")
         attr_indent = f"{prefix}     "
-    if sort_key := getattr(node, "sort_key", None):
+    if sort_key := node.sort_key:
         lines.append(f"{attr_indent}sort_key: [{', '.join(sort_key)}]")
-    for attr in ("index_cond", "recheck_cond", "hash_cond", "merge_cond", "join_filter", "filter"):
-        if val := getattr(node, attr, None):
+    for attr, val in (
+        ("index_cond", node.index_cond),
+        ("recheck_cond", node.recheck_cond),
+        ("hash_cond", node.hash_cond),
+        ("merge_cond", node.merge_cond),
+        ("join_filter", node.join_filter),
+        ("filter", node.filter),
+    ):
+        if val:
             lines.append(f"{attr_indent}{attr}: {normalize_sql_for_docs(str(val))}")
-    for child in getattr(node, "plans", ()):
+    for child in node.plans:
         _append_plan_node(child, depth + 1, base, lines)
 
 

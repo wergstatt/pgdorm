@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from pgdorm.enums import SqlBranchKind
+from pgdorm.query._internal import BranchSpec, PreparedProbe
 from pgdorm.runtime._sql_cov._report_model import SqlBranch, SqlCallsite
 
 
@@ -95,7 +96,7 @@ class _PendingProbe:
     def __init__(
         self,
         *,
-        probe: object | None,
+        probe: PreparedProbe | None,
         shape_hash: str,
         sql: str,
         op_tag: str | None,
@@ -103,7 +104,7 @@ class _PendingProbe:
         unprobeable_ack_reason: str | None = None,
         extras: _PendingExtras = _EMPTY_EXTRAS,
     ) -> None:
-        self.probe = probe
+        self.probe: PreparedProbe | None = probe
         self.shape_hash = shape_hash
         self.sql = sql
         self.op_tag = op_tag
@@ -217,12 +218,12 @@ def _rollup_table_from_key(
 
 
 def _normalize_rollup_specs(
-    specs: Sequence[object], *, is_table_filter: bool
+    specs: Sequence[BranchSpec], *, is_table_filter: bool
 ) -> tuple[tuple[SqlBranch, ...], list[int]]:
     branches: list[SqlBranch] = []
     kept_indices: list[int] = []
     for sp in specs:
-        raw_kind = getattr(sp, "kind", None)
+        raw_kind = sp.kind
         kind = raw_kind if isinstance(raw_kind, SqlBranchKind) else SqlBranchKind(str(raw_kind))
         if is_table_filter and kind is SqlBranchKind.WHERE_CLAUSE:
             continue
@@ -235,13 +236,13 @@ def _normalize_rollup_specs(
             SqlBranch(
                 branch_id=f"r{len(branches)}",
                 kind=norm_kind,
-                outcome=str(getattr(sp, "outcome", "")),
-                sql_fragment=str(getattr(sp, "sql_fragment", "")),
-                description=str(getattr(sp, "description", "")),
-                decision_id=int(getattr(sp, "decision_id", 0)),
+                outcome=str(sp.outcome),
+                sql_fragment=str(sp.sql_fragment),
+                description=str(sp.description),
+                decision_id=int(sp.decision_id),
             )
         )
-        kept_indices.append(int(getattr(sp, "index", 0)))
+        kept_indices.append(int(sp.index))
     return tuple(branches), kept_indices
 
 

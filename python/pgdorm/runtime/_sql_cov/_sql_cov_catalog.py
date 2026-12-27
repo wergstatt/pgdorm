@@ -2,7 +2,7 @@
 
 from collections import OrderedDict
 from collections.abc import Awaitable, Sequence
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from pgdorm.model import deceptive_stable_builtins
 
@@ -11,6 +11,16 @@ class _SilentCatalogEngine(Protocol):
     def execute_compiled_silent(
         self, compiled: object
     ) -> Awaitable[tuple[Sequence[object], int | None]]: ...
+
+
+@runtime_checkable
+class _HasUnknownFunctions(Protocol):
+    def has_unknown_functions(self) -> bool: ...
+
+
+@runtime_checkable
+class _HasPoolId(Protocol):
+    pool_id: int
 
 
 _MAX_CACHED_POOLS = 64
@@ -69,9 +79,8 @@ def classify_safe_functions(
 
 
 def _needs_catalog_lookup(compiled: object) -> bool:
-    checker = getattr(compiled, "has_unknown_functions", None)
-    if callable(checker):
-        return bool(checker())
+    if isinstance(compiled, _HasUnknownFunctions):
+        return bool(compiled.has_unknown_functions())
     return True
 
 
@@ -93,7 +102,7 @@ async def ensure_safe_functions(
 ) -> tuple[tuple[str, str], ...]:
     if not _needs_catalog_lookup(compiled):
         return ()
-    pool_id = int(getattr(engine, "pool_id", id(engine)))
+    pool_id = int(engine.pool_id) if isinstance(engine, _HasPoolId) else id(engine)
     key = (pool_id, search_path)
     if key in _POOL_SAFE_FUNCS:
         _POOL_SAFE_FUNCS.move_to_end(key)

@@ -1,9 +1,11 @@
 """Silent schema-side SQL coverage hooks (CHECK, EXCLUDE, RLS WITH CHECK, GENERATED, pg_proc)."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Protocol, runtime_checkable
 
-from pgdorm.model import Table
+from pgdorm.model import Table, TableInfo
 from pgdorm.query import CompiledQuery
+from pgdorm.query._internal import PreparedProbe
 from pgdorm.runtime._exec._compile_wire import compiled_to_wire
 from pgdorm.runtime._primitives import (
     BatchFlushSummary,
@@ -18,6 +20,8 @@ from pgdorm.runtime._primitives import (
 )
 from pgdorm.runtime._sql_cov import (
     SqlBranch,
+    SqlCallsite,
+    SqlCoverageRecorder,
     _active_recorders,
     _match_schema_targets,
     _PendingProbe,
@@ -29,6 +33,14 @@ from pgdorm.runtime._sql_cov import (
     ensure_safe_functions,
 )
 
+type _RollupCallback = Callable[[type[object], str, tuple[SqlBranch, ...], list[bool]], None]
+
+
+@runtime_checkable
+class _HasSqlstate(Protocol):
+    sqlstate: str | None
+
+
 _PG_PROC_SQL = (
     "SELECT n.nspname, p.proname, p.provolatile::text, p.proretset, p.prokind::text "
     "FROM pg_catalog.pg_proc p "
@@ -37,11 +49,11 @@ _PG_PROC_SQL = (
 )
 
 
-def encode_probe_wire(probe: object) -> WireStmt:
-    probe_sql: str = str(getattr(probe, "probe_sql", ""))
-    params_in: Sequence[object] = getattr(probe, "probe_params", ())
-    param_types: Sequence[str] = getattr(probe, "probe_param_types", ())
-    param_oids_raw: Sequence[int] = getattr(probe, "probe_param_oids", ())
+def encode_probe_wire(probe: PreparedProbe) -> WireStmt:
+    probe_sql = probe.probe_sql or ""
+    params_in = probe.probe_params
+    param_types = probe.probe_param_types
+    param_oids_raw = probe.probe_param_oids
     enc_params: list[bytes | None] = []
     fmts: list[int] = []
     oids: list[int] = []
@@ -198,8 +210,8 @@ def _active_role_from_settings(local_settings: Sequence[tuple[str, str]]) -> str
 
 
 def _make_rollup_cb(
-    matched: Sequence[tuple[object, tuple[object, ...]]],
-) -> object:
+    matched: Sequence[tuple[SqlCoverageRecorder, tuple[SqlCallsite, ...]]],
+) -> _RollupCallback:
     def _record(
         _tbl: type[object],
         rkey: str,
@@ -207,7 +219,7 @@ def _make_rollup_cb(
         hits: list[bool],
     ) -> None:
         for rec, cs_tuple in matched:
-            rec.record_rollup_direct(  # ty: ignore[missing-attribute]
+            rec.record_rollup_direct(
                 rollup_key=rkey,
                 branches=branches,
                 callsites=cs_tuple,
@@ -218,14 +230,12 @@ def _make_rollup_cb(
 
 
 def _has_bool_generated_cols(tbl: type[object]) -> bool:
-    for gen in getattr(tbl, "__pg_generated__", ()):
-        col = getattr(gen, "col", None)
-        if str(getattr(col, "pg_type", "")).lower() in ("bool", "boolean"):
+    meta = TableInfo.of(tbl)
+    for gen in meta.generated:
+        if gen.col.pg_type.lower() in ("bool", "boolean"):
             return True
-    for col in getattr(tbl, "__pg_columns__", {}).values():
-        if getattr(col, "generated", None) is not None and str(
-            getattr(col, "pg_type", "")
-        ).lower() in ("bool", "boolean"):
+    for col in meta.columns.values():
+        if col.generated is not None and col.pg_type.lower() in ("bool", "boolean"):
             return True
     return False
 
@@ -237,14 +247,14 @@ async def _probe_post_dml_schema(
     *,
     in_tx: bool,
     search_path: str | None,
-    cb: object,
+    cb: _RollupCallback,
     probe_excludes: bool,
 ) -> None:
     if not (isinstance(tbl, type) and issubclass(tbl, Table)):
         return
+    meta = tbl.__pg_meta__
     has_excludes = probe_excludes and any(
-        getattr(ex, "where_expr", None) is not None
-        for ex in getattr(tbl, "__pg_resolved_excludes__", ())
+        ex.where_expr is not None for ex in meta.resolved_excludes
     )
     has_bool_gen = _has_bool_generated_cols(tbl)
     if not (has_excludes or has_bool_gen):
@@ -255,14 +265,14 @@ async def _probe_post_dml_schema(
             adapter,
             tbl,
             search_path=search_path,
-            record_rollup=cb,  # ty: ignore[invalid-argument-type]
+            record_rollup=cb,
         )
     if has_bool_gen:
         await _probe_generated_columns(
             adapter,
             tbl,
             search_path=search_path,
-            record_rollup=cb,  # ty: ignore[invalid-argument-type]
+            record_rollup=cb,
         )
 
 
@@ -298,8 +308,9 @@ async def record_schema_cov_after_dml(
                 probe_excludes=False,
             )
         return
-    schema = getattr(tbl, "__pg_schema__", None)
-    tname = str(getattr(tbl, "__pg_table__", ""))
+    meta = TableInfo.try_of(tbl)
+    schema = meta.schema if meta is not None else None
+    tname = meta.table if meta is not None else ""
     tbl_key = f"{schema}.{tname}" if schema else tname
     wrote_rows = (rows_affected or 0) > 0
 
@@ -309,7 +320,7 @@ async def record_schema_cov_after_dml(
             tbl_key,
             wrote_rows=wrote_rows,
             exc=exec_error,
-            record_rollup=cb,  # ty: ignore[invalid-argument-type]
+            record_rollup=cb,
         )
         _record_policy_with_check(
             tbl,
@@ -318,10 +329,10 @@ async def record_schema_cov_after_dml(
             active_role=_active_role_from_settings(local_settings),
             wrote_rows=wrote_rows,
             exc=exec_error,
-            record_rollup=cb,  # ty: ignore[invalid-argument-type]
+            record_rollup=cb,
         )
-    if exec_error is not None and getattr(exec_error, "sqlstate", None) == "23P01":
-        _record_exclude_violation(tbl, tbl_key, exec_error, cb)  # ty: ignore[invalid-argument-type]
+    if isinstance(exec_error, _HasSqlstate) and exec_error.sqlstate == "23P01":
+        _record_exclude_violation(tbl, tbl_key, exec_error, cb)
     if exec_error is None and wrote_rows:
         await _probe_post_dml_schema(
             conn,

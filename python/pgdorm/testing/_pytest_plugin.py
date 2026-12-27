@@ -102,21 +102,28 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     importlib.import_module("_pgdorm_pytest").pytest_addoption(parser)
 
 
+_TRUTHY_COV_OPTS: tuple[str, ...] = (
+    "pgdorm_sql_cov",
+    "pgdorm_sql_cov_source",
+    "pgdorm_sql_cov_omit",
+    "pgdorm_sql_cov_fail_on_probe_error",
+    "pgdorm_sql_cov_fail_on_unprobeable",
+    "pgdorm_sql_cov_fail_on_stale_ack",
+    "pgdorm_sql_cov_strict",
+    "pgdorm_sql_cov_exact_counts",
+    "pgdorm_sql_cov_fail_on_regression",
+    "pgdorm_sql_cov_report",
+)
+_NON_NONE_COV_OPTS: tuple[str, ...] = (
+    "pgdorm_sql_cov_fail_under",
+    "pgdorm_sql_cov_baseline",
+)
+
+
 def _is_enabled(config: pytest.Config) -> bool:
     opt = config.option
-    return bool(
-        getattr(opt, "pgdorm_sql_cov", False)
-        or getattr(opt, "pgdorm_sql_cov_source", None)
-        or getattr(opt, "pgdorm_sql_cov_omit", None)
-        or getattr(opt, "pgdorm_sql_cov_fail_under", None) is not None
-        or getattr(opt, "pgdorm_sql_cov_fail_on_probe_error", False)
-        or getattr(opt, "pgdorm_sql_cov_fail_on_unprobeable", False)
-        or getattr(opt, "pgdorm_sql_cov_fail_on_stale_ack", False)
-        or getattr(opt, "pgdorm_sql_cov_strict", False)
-        or getattr(opt, "pgdorm_sql_cov_exact_counts", False)
-        or getattr(opt, "pgdorm_sql_cov_baseline", None) is not None
-        or getattr(opt, "pgdorm_sql_cov_fail_on_regression", False)
-        or getattr(opt, "pgdorm_sql_cov_report", None)
+    return any(getattr(opt, name, False) for name in _TRUTHY_COV_OPTS) or any(
+        getattr(opt, name, None) is not None for name in _NON_NONE_COV_OPTS
     )
 
 

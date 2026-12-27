@@ -68,16 +68,14 @@ async def test_create_all_bootstraps_rbac_rls_and_is_idempotent(pg_db: TestDB) -
     from pgdorm.query._internal import CompiledDdl
 
     bad_policy = CompiledDdl.create_policy(
-        boot._PolicyDdlSpec(
-            schema="workspace",
-            table="nonexistent_table",
-            name="bad_pol",
-            using_sql="true",
-            with_check_sql=None,
-            cmd="SELECT",
-            permissive=True,
-            roles=(),
-        )
+        "workspace",
+        "nonexistent_table",
+        "bad_pol",
+        using_sql="true",
+        with_check_sql=None,
+        cmd="SELECT",
+        permissive=True,
+        roles=(),
     )
     with pytest.raises(pgd.PostgresError) as err_info:
         await boot._exec_ddl_if_absent(pg_db._engine, bad_policy)

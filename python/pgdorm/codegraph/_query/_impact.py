@@ -18,6 +18,7 @@ from pgdorm.codegraph._query._overlay import (
     resolve_workspace,
 )
 from pgdorm.codegraph._query._spans import (
+    FileSpan,
     build_suggested_commands,
     is_dead_candidate,
     merge_file_specs,
@@ -268,7 +269,7 @@ async def compute_impact(
 
 def _select_seeds_for_spans(
     nodes: Mapping[str, SymbolMatch],
-    spans: Sequence[object],
+    spans: Sequence[FileSpan],
 ) -> tuple[list[str], list[SymbolMatch]]:
     by_file: dict[str, list[tuple[str, str, int, int]]] = {}
     for sym in nodes.values():
@@ -278,8 +279,7 @@ def _select_seeds_for_spans(
     seed_keys: list[str] = []
     seen: set[str] = set()
     for span in spans:
-        fp = getattr(span, "file_path", "")
-        for key in select_span_seeds(by_file.get(fp, ()), span):  # ty: ignore[invalid-argument-type]
+        for key in select_span_seeds(by_file.get(span.file_path, ()), span):
             if key not in seen:
                 seen.add(key)
                 seed_keys.append(key)

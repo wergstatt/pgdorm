@@ -10,7 +10,9 @@ import pytest
 
 import pgdorm as pgd
 from pgdorm.enums import PolicyCmd, SqlBranchKind
+from pgdorm.model import TableInfo
 from pgdorm.runtime import SqlBranch, SqlCallsite, SqlCoverageConfig, SqlCoverageRecorder
+from tests.test_support.dorm import Dormitory
 
 _codec = importlib.import_module("pgdorm.runtime._sql_cov._payload_codec")
 _runner = importlib.import_module("pgdorm.runtime._sql_cov._probe_runner")
@@ -120,7 +122,7 @@ async def test_sql_cov_catalog_edge_cases() -> None:
 
 def test_sql_cov_schema_edge_cases() -> None:
     # cols_for_tables skips nameless table
-    nameless = type("Nameless", (), {"__pg_table__": ""})
+    nameless = type("Nameless", (), {"__pg_meta__": TableInfo(table="")})
     assert cols_for_tables([nameless], lambda _t: ("a",)) == ()
 
     # _record_exclude_violation: no constraint_name, and exclude without where_expr
@@ -135,8 +137,10 @@ def test_sql_cov_schema_edge_cases() -> None:
         "ExTbl",
         (),
         {
-            "__pg_resolved_excludes__": (
-                SimpleNamespace(name="ex_no_where", where_expr=None, where_sql=None),
+            "__pg_meta__": TableInfo(
+                resolved_excludes=(
+                    SimpleNamespace(name="ex_no_where", where_expr=None, where_sql=None),  # ty: ignore[invalid-argument-type]
+                )
             )
         },
     )
@@ -151,14 +155,16 @@ def test_sql_cov_schema_edge_cases() -> None:
         "PolTbl",
         (),
         {
-            "__pg_resolved_policies__": (
-                SimpleNamespace(
-                    name="p_other_role",
-                    cmd=PolicyCmd.INSERT,
-                    roles=("other_role",),
-                    with_check_expr=object(),
-                    with_check_sql="true",
-                ),
+            "__pg_meta__": TableInfo(
+                resolved_policies=(
+                    SimpleNamespace(
+                        name="p_other_role",
+                        cmd=PolicyCmd.INSERT,
+                        roles=("other_role",),
+                        with_check_expr=object(),
+                        with_check_sql="true",
+                    ),  # ty: ignore[invalid-argument-type]
+                )
             )
         },
     )
@@ -177,7 +183,11 @@ def test_sql_cov_schema_edge_cases() -> None:
     non_bool_tbl = type(
         "GenTbl",
         (),
-        {"__pg_generated__": (SimpleNamespace(col=SimpleNamespace(pg_type="text", name="x")),)},
+        {
+            "__pg_meta__": TableInfo(
+                generated=(SimpleNamespace(col=SimpleNamespace(pg_type="text", name="x")),)  # ty: ignore[invalid-argument-type]
+            )
+        },
     )
     assert _bool_generated_cols(non_bool_tbl) == []
 
@@ -189,14 +199,13 @@ def test_probe_runner_and_recorder_edge_cases() -> None:
     assert _extract_param_names(SimpleNamespace(param_names=["a", "b"])) == ("a", "b")
     # _register_rollup_tables skips nameless table
     rt: dict[str, type[object]] = {}
-    _register_rollup_tables(rt, [type("NoName", (), {"__pg_table__": ""})])
+    _register_rollup_tables(rt, [type("NoName", (), {"__pg_meta__": TableInfo(table="")})])
     assert rt == {}
     # _is_shortcut_dml_call from test frame returns False cleanly
     assert _is_shortcut_dml_call() is False
-    # _select_tables_of with ._stmt wrapper
-    tbl_cls = type("SelTbl", (), {"__pg_table__": "t"})
-    wrapped = SimpleNamespace(_stmt=SimpleNamespace(source=tbl_cls, joins=()))
-    assert _select_tables_of(wrapped) == [tbl_cls]
+    # _select_tables_of with PreparedQuery wrapper
+    wrapped = pgd.prepare(lambda: pgd.select(Dormitory))
+    assert _select_tables_of(wrapped) == [Dormitory]
     # _dml_match_hit unknown outcome
     assert _dml_match_hit("unknown_outcome", 1) is False
 
@@ -271,15 +280,28 @@ def test_probe_runner_and_recorder_edge_cases() -> None:
 
     # _recorder_entry helpers: _table_def_callsite 2-tuple & 3-tuple & bad, plumbing/attributable
     assert (
-        _table_def_callsite(SimpleNamespace(__name__="T", __pg_source_location__=("a.py", 3)))
+        _table_def_callsite(
+            SimpleNamespace(__name__="T", __pg_meta__=TableInfo(source_location=("a.py", 3)))
+        )
         is not None
     )
     assert (
-        _table_def_callsite(SimpleNamespace(__name__="T", __pg_source_location__=("a.py", 3, "fn")))
+        _table_def_callsite(
+            SimpleNamespace(
+                __name__="T",
+                __pg_meta__=TableInfo(source_location=("a.py", 3, "fn")),  # ty: ignore[invalid-argument-type]
+            )
+        )
         is not None
     )
     assert (
-        _table_def_callsite(SimpleNamespace(__name__="T", __pg_source_location__=(1, "x"))) is None
+        _table_def_callsite(
+            SimpleNamespace(
+                __name__="T",
+                __pg_meta__=TableInfo(source_location=(1, "x")),  # ty: ignore[invalid-argument-type]
+            )
+        )
+        is None
     )
     pkg_dir = Path(pgd.__file__).resolve().parent
     assert _is_plumbing_frame(pkg_dir / "testing" / "_assertions.py") is True
@@ -369,7 +391,12 @@ def test_recorder_and_callsite_fallback_branches(monkeypatch: pytest.MonkeyPatch
 
     # 6. _table_def_callsite wrong tuple length & capture_callsite fallback path
     assert (
-        _table_def_callsite(SimpleNamespace(__name__="T", __pg_source_location__=("only_one",)))
+        _table_def_callsite(
+            SimpleNamespace(
+                __name__="T",
+                __pg_meta__=TableInfo(source_location=("only_one",)),  # ty: ignore[invalid-argument-type]
+            )
+        )
         is None
     )
     pkg_root = Path(pgd.__file__).parent

@@ -29,6 +29,7 @@ from pgdorm.runtime._primitives import (
     PgWireError,
     PipeHandle,
     PoolEngine,
+    PostgresError,
     WireStmt,
     WireStmtResult,
     hydrate_rows,
@@ -300,7 +301,11 @@ class ReadPipeline:
             except BaseException as exc:
                 await rollback_if_in_tx(conn)
                 err = translate_wire_error(exc)
-                if attempt == 0 and getattr(err, "sqlstate", None) in ("0A000", "26000"):
+                if (
+                    attempt == 0
+                    and isinstance(err, PostgresError)
+                    and err.sqlstate in ("0A000", "26000")
+                ):
                     conn.clear_prepared_cache()
                     attempt += 1
                     continue
