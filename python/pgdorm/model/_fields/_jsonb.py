@@ -1,9 +1,10 @@
 """Typed JSONB column resolution (`pg.jsonb()`) backed by Pydantic v2 `TypeAdapter`."""
 
 import dataclasses
+import operator
 import types
 from collections.abc import Callable, Mapping
-from typing import Annotated, Union, get_args, get_origin, is_typeddict
+from typing import Annotated, Protocol, Union, get_args, get_origin, is_typeddict, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, RootModel, TypeAdapter
 
@@ -70,15 +71,23 @@ def _is_valid_jsonb_arm(arm: object) -> bool:
     return dataclasses.is_dataclass(arm) or is_typeddict(arm) or issubclass(arm, BaseModel)
 
 
+@runtime_checkable
+class _SupportsBitOr(Protocol):
+    def __or__(self, other: object, /) -> object: ...
+
+
 def _strip_none_from_target(raw: object) -> object:
-    cur = strip_ann(raw)
-    origin = get_origin(cur)
+    unwrapped = unwrap_type_aliases(raw)
+    origin = get_origin(unwrapped)
+    if origin is Annotated:
+        args = get_args(unwrapped)
+        inner = _strip_none_from_target(args[0])
+        return operator.getitem(Annotated, (inner, *args[1:]))
     if origin is Union or origin is types.UnionType:
-        rest = [a for a in get_args(cur) if a is not type(None)]
-        if len(rest) == 1:
-            return rest[0]
+        rest = [_strip_none_from_target(a) for a in get_args(unwrapped) if a is not type(None)]
         acc = rest[0]
         for nxt in rest[1:]:
+            assert isinstance(acc, _SupportsBitOr)
             acc = acc | nxt
         return acc
     return raw

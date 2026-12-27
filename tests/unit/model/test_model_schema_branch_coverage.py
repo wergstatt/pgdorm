@@ -235,9 +235,11 @@ def test_remaining_model_branches() -> None:
             disc_col="d",
             disc_val=1,
             new_root_cols={},
+            fk_updates=[],
             new_fks=[],
             new_logical_fks=[],
             new_indexes=[],
+            new_extensions=[],
         ),
         "x",
         col_no_bind,
@@ -257,7 +259,7 @@ def test_remaining_model_branches() -> None:
                 ),
             )
 
-    _, _, vfks = sti_m._collect_variant_constraints(_FakeVariant, Booking, "d", 1)
+    _, _, vfks, _ = sti_m._collect_variant_constraints(_FakeVariant, Booking, "d", 1)
     assert len(vfks) == 1
 
     class _BadVariant:
@@ -270,7 +272,6 @@ def test_remaining_model_branches() -> None:
 
     sp_a = Species.alias("sp_b")
     assert sp_a.species_type_id.table_alias == "sp_b"
-    assert tt_m.type_table_pk_node(Species).table == "species_type"
     assert tt_m._compute_member_codes(Species, None, {1: "c1", "FOREST": "c2"})[1] == "c1"
     with pytest.raises(SchemaLintError):
 
@@ -370,7 +371,7 @@ def test_remaining_model_branches() -> None:
         def __constraints__(cls) -> tuple[object, ...]:
             return (pgd.TableConstraint(),)
 
-    assert sti_m._collect_variant_constraints(_BareConVariant, Booking, "d", 1) == ([], [], [])
+    assert sti_m._collect_variant_constraints(_BareConVariant, Booking, "d", 1) == ([], [], [], [])
     dup_ix = ir_m.ResolvedIndex(name="ix_dup", columns=("email",))
     assert len(sti_m._merge_unique_indexes((dup_ix,), [dup_ix])) == 1
     assert len(sti_m._merge_unique_fks((fake_fk,), [fake_fk])) == 1
@@ -388,7 +389,190 @@ def test_remaining_model_branches() -> None:
     )
     with pytest.raises(SchemaLintError, match="collides with reserved attribute"):
         tt_m._build_member_lookup(Species, [type("_M", (), {"name": "code", "value": 1})()])
-    assert tt_m._resolve_tt_class_options((object, _AbsTt, _AbsTt), {})[0] == "public"
+    assert tt_m._resolve_tt_class_options("T", (object, _AbsTt, _AbsTt), {})[0] == "public"
+
+
+@pytest.mark.negative_guardrail
+def test_schema_rls_nullable_unique_typetable_sti_and_registry_guardrails() -> None:
+    from typing import Annotated
+
+    from pydantic import Field, ValidationError
+
+    from pgdorm.enums import IndexOrder
+    from tests.test_support.model_fixtures import ClickPayload, ViewPayload
+
+    # 1. rls=False combined with force_rls=True must raise SchemaLintError
+    with pytest.raises(SchemaLintError, match=r"force_rls=True.*requires.*rls=True"):
+
+        class BadForceRls(pgd.Table, schema="core", rls=False, force_rls=True):
+            bad_force_rls_id: pgd.Col[int] = pgd.pk()
+
+    # 2. Nullable UNIQUE partial-index guard must inspect AST, not substring match
+    with pytest.raises(SchemaLintError, match="UNIQUE on nullable column"):
+
+        class SubstringUniqueTrap(pgd.Table, schema="core"):
+            substring_unique_trap_id: pgd.Col[int] = pgd.pk()
+            email: pgd.Col[str | None] = pgd.col(default=None)
+            backup_email: pgd.Col[str | None] = pgd.col(default=None)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Index(cls.email, unique=True, where=cls.backup_email.is_not_null()),)
+
+    class ConjunctionUniqueOk(pgd.Table, schema="core"):
+        conjunction_unique_ok_id: pgd.Col[int] = pgd.pk()
+        email: pgd.Col[str | None] = pgd.col(default=None)
+        active: pgd.Col[bool] = pgd.col(default=True)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (
+                pgd.Index(
+                    cls.email,
+                    unique=True,
+                    where=cls.email.is_not_null() & cls.active.is_true(),
+                ),
+            )
+
+    assert len(ConjunctionUniqueOk.__pg_meta__.resolved_indexes) == 1
+
+    # 3. TypeTable rejects unknown kwargs and wrong option types
+    with pytest.raises(TypeError, match="unexpected TypeTable keyword"):
+
+        class BadKwType(pgd.TypeTable, schema="core", bogus=True):
+            A = 1
+
+    with pytest.raises(TypeError, match="`schema=` must be a str"):
+
+        class BadSchemaType(pgd.TypeTable, schema=123):
+            A = 1
+
+    with pytest.raises(TypeError, match="`code_fn=` must be callable"):
+
+        class BadCodeFnType(pgd.TypeTable, schema="core", code_fn=123):
+            A = 1
+
+    with pytest.raises(TypeError, match="`codes=` must be a Mapping"):
+
+        class BadCodesType(pgd.TypeTable, schema="core", codes=123):
+            A = 1
+
+    with pytest.raises(TypeError, match="comment must be str or None"):
+
+        class BadCommentType(pgd.TypeTable, schema="core", comment=123):
+            A = 1
+
+    # 4. Nullable Annotated discriminated union preserves Field(discriminator=...) in pg.jsonb()
+    type _NullableEvent = Annotated[ClickPayload | ViewPayload | None, Field(discriminator="kind")]
+    res_disc = pgd.model.resolve_jsonb_type(pgd.Col[_NullableEvent], col_origin=pgd.Col)
+    assert res_disc.nullable is True
+    dec: Any = res_disc.type_decorator
+    assert isinstance(dec.validate_value({"kind": "click", "target": "btn"}), ClickPayload)
+    with pytest.raises(ValidationError):
+        dec.validate_value({"kind": "unknown"})
+
+    # 5. STI rollback safety (no existing.fk leak on failed variant) + constraint metadata
+    class StiKindType(pgd.TypeTable, schema="core"):
+        ONE = 1
+        TWO = 2
+        THREE = 3
+
+    class StiRoot(pgd.Table, schema="core"):
+        sti_root_id: pgd.Col[int] = pgd.pk()
+        sti_kind_type_id: pgd.Col[StiKindType] = pgd.discriminator(StiKindType)
+
+    am_ext = pgd.Extension("pg_trgm")
+    custom_am = pgd.IndexAccessMethod("custom_trgm", extension=am_ext)
+    plain_am = pgd.IndexAccessMethod("plain_am")
+
+    class StiVarOne(StiRoot, variant=StiKindType.ONE):
+        guest_id: pgd.Col[int | None] = pgd.col(default=None)
+        code: pgd.Col[str | None] = pgd.col(default=None)
+        inline_code: pgd.Col[str | None] = pgd.col(
+            default=None, unique=pgd.enums.UniqueNulls.NOT_DISTINCT
+        )
+        handle: pgd.Col[
+            Annotated[str, pgd.CustomType("citext", extension=pgd.Extension("citext"))] | None
+        ] = pgd.col(default=None)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (
+                pgd.Check(cls.sti_root_id > 0, enforced=False, name="ck_var_one_pos"),
+                pgd.Unique(cls.code, nulls=pgd.enums.UniqueNulls.NOT_DISTINCT, name="uq_svar_code"),
+                pgd.Index(
+                    cls.code,
+                    unique=pgd.enums.UniqueNulls.NOT_DISTINCT,
+                    name="ix_svar_code",
+                ),
+                pgd.Index(cls.code, using=custom_am, name="ix_svar_am"),
+                pgd.Index(cls.code, using=plain_am, name="ix_svar_plain_am"),
+                pgd.Index(
+                    pgd.Index.desc(cls.guest_id),
+                    pgd.func("abs", cls.sti_root_id),
+                    name="ix_var_one_guest",
+                ),
+            )
+
+    assert any(
+        c.name == "ck_var_one_pos" and not c.enforced for c in StiRoot.__pg_meta__.resolved_checks
+    )
+    ix_by_name = {ix.name: ix for ix in StiRoot.__pg_meta__.resolved_indexes}
+    var_ix = ix_by_name["ix_var_one_guest"]
+    assert var_ix.columns == ("guest_id", "abs(sti_root_id)")
+    assert var_ix.column_orders == (IndexOrder.DESC, IndexOrder.ASC)
+    assert var_ix.exprs == (None, "abs(sti_root_id)")
+    assert ix_by_name["uq_svar_code"].nulls_not_distinct is True
+    assert ix_by_name["ix_svar_code"].nulls_not_distinct is True
+    assert ix_by_name["ix_svar_am"].using == "custom_trgm"
+    assert ix_by_name["ix_svar_plain_am"].using == "plain_am"
+    inline_uq = next(
+        ix for ix in StiRoot.__pg_meta__.resolved_indexes if ix.columns == ("inline_code",)
+    )
+    assert inline_uq.nulls_not_distinct is True
+    assert {e.name for e in StiRoot.__pg_meta__.extensions} == {"citext", "pg_trgm"}
+    assert StiVarOne.__pg_meta__.extensions == StiRoot.__pg_meta__.extensions
+    assert StiRoot.__pg_meta__.columns["guest_id"].fk is None
+
+    with pytest.raises(SchemaLintError, match="cannot declare Exclude"):
+
+        class StiVarTwoBad(StiRoot, variant=StiKindType.TWO):
+            guest_id: pgd.Col[int] = pgd.fk(Guest, on_delete=OnDelete.CASCADE)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Exclude((cls.guest_id, "=")),)
+
+    assert StiRoot.__pg_meta__.columns["guest_id"].fk is None
+
+    class StiVarThree(StiRoot, variant=StiKindType.THREE):
+        guest_id: pgd.Col[int] = pgd.fk(Guest, on_delete=OnDelete.CASCADE)
+
+    assert StiRoot.__pg_meta__.columns["guest_id"].fk is not None
+    assert StiVarThree.__pg_meta__.extensions == StiRoot.__pg_meta__.extensions
+
+    # 6. FrozenRegistry.get(name) without schema= rejects cross-schema ambiguity & schemas() dedups
+    def _mk_shared(sch: str) -> type[pgd.Table]:
+        class SharedTbl(pgd.Table, schema=sch):
+            shared_tbl_id: pgd.Col[int] = pgd.pk()
+
+        return SharedTbl
+
+    class OtherAlpha(pgd.Table, schema="alpha"):
+        other_alpha_id: pgd.Col[int] = pgd.pk()
+
+    dup_a = _mk_shared("alpha")
+    dup_b = _mk_shared("beta")
+    reg_amb = Registry(dup_a, OtherAlpha, dup_b)
+    assert reg_amb.schemas() == ("alpha", "beta")
+    assert Registry().schemas() == ()
+    assert Registry().schemas(default_schema="app") == ("app",)
+    freg_amb = reg_amb.freeze()
+    assert freg_amb.schemas() == ("alpha", "beta")
+    assert freg_amb.get("shared_tbl", schema="alpha") is dup_a
+    assert freg_amb.get("shared_tbl", schema="beta") is dup_b
+    with pytest.raises(ValueError, match="Ambiguous table name"):
+        freg_amb.get("shared_tbl")
 
 
 def test_model_range_decorator_builtins_and_truncation_guards() -> None:

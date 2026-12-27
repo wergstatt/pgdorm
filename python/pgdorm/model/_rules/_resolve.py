@@ -204,7 +204,7 @@ def _resolve_index_item(
     inc_names = _validate_resolved_include(cls, item.include_refs, cols, set(parts.cols))
     nnd = False
     if item.unique and len(parts.col_objs) == len(parts.cols) and parts.col_objs:
-        nnd = check_nullable_unique(cls, parts.col_objs, item.nulls, where_sql=item.where_sql)
+        nnd = check_nullable_unique(cls, parts.col_objs, item.nulls, where_expr=item.where_expr)
     has_orders = any(o is not IndexOrder.ASC for o in parts.orders)
     has_ops = any(o is not None for o in parts.opclasses)
     has_exprs = any(e is not None for e in parts.exprs)
@@ -457,9 +457,9 @@ def _apply_inline_partition_strategies(
     bag: _ResolveBag,
 ) -> None:
     inline = [
-        (cname, cols[cname].partition_strategy)
+        (cname, strat)
         for cname in col_order
-        if cols[cname].partition_strategy is not None
+        if (strat := cols[cname].partition_strategy) is not None
     ]
     if not inline:
         return
@@ -469,7 +469,6 @@ def _apply_inline_partition_strategies(
             "are forbidden; use pg.PartitionBy(...) in __constraints__() for composite keys."
         )
     cname, strat = inline[0]
-    assert strat is not None
     if bag.part_by is not None or bag.ext_part is not None:
         raise SchemaLintError(
             f"{cls.__name__}: cannot combine inline pg.partition_key(strategy=...) "

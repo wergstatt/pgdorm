@@ -40,11 +40,6 @@ class Check(TableConstraint):
         enforced: bool = True,
         name: str | None = None,
     ) -> None:
-        if not isinstance(expr, ExprBase):
-            raise TypeError(
-                f"pg.Check(...) requires a typed pg.Expr[bool] or pg.Col[bool], "
-                f"got {type(expr).__name__}"
-            )
         pred = coerce_bool_predicate(expr, context="pg.Check(...)")
         self.expr = pred._as_expr_node()
         self.expr_sql = to_ddl_sql(self.expr)
@@ -192,11 +187,6 @@ class Index(TableConstraint):
         w_node: ExprNode | None = None
         w_sql: str | None = None
         if where is not None:
-            if not isinstance(where, ExprBase):
-                raise TypeError(
-                    f"pg.Index(..., where=...) requires a typed pg.Expr[bool] or pg.Col[bool], "
-                    f"got {type(where).__name__}"
-                )
             w_node = coerce_bool_predicate(
                 where, context="pg.Index(..., where=...)"
             )._as_expr_node()

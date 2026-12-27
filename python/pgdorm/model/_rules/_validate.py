@@ -248,6 +248,21 @@ def _build_fk_dep_graph[T](
     return deps, fk_edges
 
 
+def _collect_deferred_cycle_fks[T](
+    nxt: T,
+    deduped: list[T],
+    missing: set[int],
+    fk_edges: dict[tuple[int, int], list[ResolvedForeignKey]],
+) -> list[tuple[T, ResolvedForeignKey]]:
+    out: list[tuple[T, ResolvedForeignKey]] = []
+    nxt_id = id(nxt)
+    for parent in deduped:
+        p_id = id(parent)
+        if p_id in missing:
+            out.extend((nxt, fk) for fk in fk_edges.get((nxt_id, p_id), ()))
+    return out
+
+
 def order_tables_for_ddl[T](
     tables: Sequence[T],
     *,
@@ -277,8 +292,9 @@ def order_tables_for_ddl[T](
             nxt = ready[0]
         else:
             nxt = remaining[0]
-            for missing_p in sorted(deps[id(nxt)] - placed_ids):
-                deferred.extend((nxt, fk) for fk in fk_edges.get((id(nxt), missing_p), ()))
+            deferred.extend(
+                _collect_deferred_cycle_fks(nxt, deduped, deps[id(nxt)] - placed_ids, fk_edges)
+            )
         remaining.remove(nxt)
         placed.append(nxt)
         placed_ids.add(id(nxt))

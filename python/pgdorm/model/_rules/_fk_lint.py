@@ -4,8 +4,11 @@ from collections.abc import Iterable, Sequence
 
 from pgdorm.enums import DeferMode, GeneratedMode, IndexMethod, OnDelete, UniqueNulls
 from pgdorm.model._expr import (
+    BoolCombineNode,
+    ColNode,
     ExprNode,
     Extension,
+    IsNullNode,
     SchemaLintError,
     auto_fk_ident,
     auto_ix_ident,
@@ -113,12 +116,25 @@ def resolve_target_owner_and_col(target: object) -> tuple[type[object], ColBase,
     return target, meta.columns[meta.pk_order[0]], True
 
 
+def _not_null_guarded_cols(node: ExprNode | None) -> frozenset[str]:
+    if node is None:
+        return frozenset()
+    if isinstance(node, BoolCombineNode) and node.op == "AND":
+        out: set[str] = set()
+        for item in node.items:
+            out.update(_not_null_guarded_cols(item))
+        return frozenset(out)
+    if isinstance(node, IsNullNode) and node.negated and isinstance(node.expr, ColNode):
+        return frozenset({node.expr.name})
+    return frozenset()
+
+
 def check_nullable_unique(
     cls: type[object],
     col_objs: Sequence[ColBase],
     nulls: UniqueNulls | None,
     *,
-    where_sql: str | None = None,
+    where_expr: ExprNode | None = None,
 ) -> bool:
     if table_info(cls).read_only:
         return nulls is UniqueNulls.NOT_DISTINCT
@@ -131,9 +147,8 @@ def check_nullable_unique(
         return False
     if nulls is not None:
         return nulls is UniqueNulls.NOT_DISTINCT
-    if where_sql is not None and all(
-        (not c.nullable) or (f"{c.name} IS NOT NULL" in where_sql) for c in col_objs
-    ):
+    guarded = _not_null_guarded_cols(where_expr)
+    if guarded and all((not c.nullable) or (c.name in guarded) for c in col_objs):
         return False
     names = ", ".join(c.name for c in col_objs if c.nullable)
     raise SchemaLintError(

@@ -1,7 +1,7 @@
 """Declarative PostgreSQL RBAC (`Role`, `Grant`) and RLS (`Policy`, `policy_of`) primitives."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from pgdorm.enums import PolicyCmd, Privilege
 from pgdorm.model._expr import (
@@ -94,6 +94,7 @@ class Grant:
         if self.kind == "table":
             if not self.table_name:
                 raise SchemaLintError("Grant(kind='table') requires a non-empty table_name.")
+            validate_snake_ident(self.table_name, kind="table name")
         elif self.table_name is not None:
             raise SchemaLintError(f"Grant(kind={self.kind!r}) cannot specify `table_name=`.")
 
@@ -422,10 +423,6 @@ class ResolvedPolicy:
     subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
 
 
-def replace_policy(pol: ResolvedPolicy, **kwargs: object) -> ResolvedPolicy:
-    return replace(pol, **kwargs)
-
-
 __all__ = [
     "Grant",
     "Policy",
@@ -433,5 +430,4 @@ __all__ = [
     "ResolvedPolicy",
     "Role",
     "policy_of",
-    "replace_policy",
 ]

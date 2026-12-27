@@ -127,6 +127,12 @@ class FrozenRegistry:
         matches = [t for (_, n), t in self._by_key.items() if n == table_name]
         if not matches:
             raise KeyError(f"Table {table_name!r} not found in FrozenRegistry.")
+        if len(matches) > 1:
+            schemas = sorted(s or "" for (s, n) in self._by_key if n == table_name)
+            raise ValueError(
+                f"Ambiguous table name {table_name!r} in FrozenRegistry (schemas: {schemas}); "
+                "pass explicit `schema=`."
+            )
         return matches[0]
 
     def replace(self, *items: RegistryItem) -> Registry:

@@ -15,7 +15,6 @@ from pgdorm.enums import (
     ExtractField,
     LexemeWeight,
     OnDelete,
-    PolicyCmd,
 )
 from pgdorm.model import (
     Box,
@@ -526,9 +525,13 @@ def test_fields_rules_and_schema_edge_cases() -> None:
             type("_NoSchema", (), {"__pg_schema__": None, "__pg_table__": "x"}),
             privileges=(pgd.enums.Privilege.SELECT,),
         )
-    rbac_m = _mod("_rules._rbac")
-    pol_rep = rbac_m.ResolvedPolicy(name="p", cmd=PolicyCmd.SELECT)
-    assert rbac_m.replace_policy(pol_rep, name="p2").name == "p2"
+    with pytest.raises(SchemaLintError, match="lowercase snake_case"):
+        pgd.Grant(
+            kind="table",
+            schema_name="core",
+            table_name="Bad; DROP TABLE x",
+            privileges=(pgd.enums.Privilege.SELECT,),
+        )
 
     # _schema: TypeTableAlias, TableAlias, Registry, Create/Patch, _dto_cache, _pydantic, _erd
     sp_a = Species.alias("sp_a")

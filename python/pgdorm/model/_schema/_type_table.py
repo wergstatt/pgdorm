@@ -7,7 +7,6 @@ from enum import EnumType, IntEnum, _EnumDict
 from typing import ClassVar, Self, overload
 
 from pgdorm.model._expr import (
-    ColNode,
     ResolvedType,
     SchemaLintError,
     _FieldSpec,
@@ -84,6 +83,17 @@ def _extract_tt_anns(classdict: Mapping[str, object]) -> Mapping[str, object]:
     return extract_own_annotations(classdict, annotationlib.Format.FORWARDREF)
 
 
+def _check_tt_unknown_kwargs(name: str, kwargs: dict[str, object]) -> None:
+    if "name" in kwargs:
+        raise SchemaLintError(
+            f"{name}: explicit `name=` table overrides are forbidden; rename the Python class."
+        )
+    if "enum" in kwargs:
+        raise SchemaLintError(f"{name}: pg.TypeTable subclasses IntEnum directly; remove `enum=`.")
+    if kwargs:
+        raise TypeError(f"{name}: unexpected TypeTable keyword argument(s): {sorted(kwargs)}")
+
+
 def _check_type_table_class_body(
     name: str,
     classdict: Mapping[str, object],
@@ -94,12 +104,7 @@ def _check_type_table_class_body(
     kwargs: dict[str, object],
     allow_reserved: bool = False,
 ) -> None:
-    if "name" in kwargs:
-        raise SchemaLintError(
-            f"{name}: explicit `name=` table overrides are forbidden; rename the Python class."
-        )
-    if "enum" in kwargs:
-        raise SchemaLintError(f"{name}: pg.TypeTable subclasses IntEnum directly; remove `enum=`.")
+    _check_tt_unknown_kwargs(name, kwargs)
     if any(not k.startswith("_") for k in _extract_tt_anns(classdict)):
         raise SchemaLintError(
             f"{name}: pg.TypeTable cannot declare additional columns; use `@property`, "
@@ -183,19 +188,32 @@ def _compute_member_codes(
     return resolved
 
 
-def _resolve_tt_class_options(
-    bases: tuple[type, ...],
+def _parse_tt_opt_types(
+    cls_name: str,
     class_kwargs: dict[str, object],
 ) -> tuple[str | None, bool, Callable[..., object] | None, Mapping[object, str] | None, str | None]:
     schema_raw = class_kwargs.pop("schema", None)
-    schema = schema_raw if isinstance(schema_raw, str) else None
+    if schema_raw is not None and not isinstance(schema_raw, str):
+        raise TypeError(f"{cls_name}: `schema=` must be a str, got {type(schema_raw).__name__}")
     abstract = bool(class_kwargs.pop("abstract", False))
     code_fn_raw = class_kwargs.pop("code_fn", None)
-    code_fn: Callable[..., object] | None = code_fn_raw if callable(code_fn_raw) else None
+    if code_fn_raw is not None and not callable(code_fn_raw):
+        raise TypeError(
+            f"{cls_name}: `code_fn=` must be callable, got {type(code_fn_raw).__name__}"
+        )
     codes_raw = class_kwargs.pop("codes", None)
-    codes: Mapping[object, str] | None = codes_raw if isinstance(codes_raw, Mapping) else None
+    if codes_raw is not None and not isinstance(codes_raw, Mapping):
+        raise TypeError(f"{cls_name}: `codes=` must be a Mapping, got {type(codes_raw).__name__}")
     comment_raw = class_kwargs.pop("comment", None)
-    comment = comment_raw if isinstance(comment_raw, str) else None
+    return schema_raw, abstract, code_fn_raw, codes_raw, validate_comment(comment_raw)
+
+
+def _resolve_tt_class_options(
+    cls_name: str,
+    bases: tuple[type, ...],
+    class_kwargs: dict[str, object],
+) -> tuple[str | None, bool, Callable[..., object] | None, Mapping[object, str] | None, str | None]:
+    schema, abstract, code_fn, codes, comment = _parse_tt_opt_types(cls_name, class_kwargs)
     inherited_schema: str | None = None
     inherited_code_fn: Callable[..., object] | None = None
     for b in bases:
@@ -211,7 +229,7 @@ def _resolve_tt_class_options(
         abstract,
         code_fn if code_fn is not None else inherited_code_fn,
         codes,
-        validate_comment(comment),
+        comment,
     )
 
 
@@ -249,7 +267,7 @@ class TypeTableMeta(EnumType):
             return obj
 
         eff_schema, abstract, eff_code_fn, codes, eff_comment = _resolve_tt_class_options(
-            bases, class_kwargs
+            cls_name, bases, class_kwargs
         )
         cd_map: Mapping[str, object] = classdict
         mod_name = str(cd_map.get("__module__", ""))
@@ -312,8 +330,6 @@ class TypeTableMeta(EnumType):
             (*TYPE_TABLE_BASE_SYNC_FIELDS, "table", "pk_order", "codes", "columns", "column_order"),
         )
         type.__setattr__(tt_obj, pk_name, pk_col)
-        type.__setattr__(tt_obj, "_pk_col", pk_col)
-        type.__setattr__(tt_obj, "_code_col", code_col)
         return tt_obj
 
     def __setattr__(cls, name: str, value: object) -> None:
@@ -392,7 +408,7 @@ class TypeTable(IntEnum, metaclass=TypeTableMeta):
 
     @_CodeProp
     def code(self) -> str:
-        return type(self).__pg_codes__[int(self.value)]
+        return type(self).__pg_meta__.codes[int(self.value)]
 
     @classmethod
     def alias(cls, name: str) -> TypeTableAlias:
@@ -414,12 +430,13 @@ class TypeTable(IntEnum, metaclass=TypeTableMeta):
 
     @classmethod
     def _to_ir_spec(cls) -> TableIrSpec:
-        if cls.__pg_abstract__:
+        meta = cls.__pg_meta__
+        if meta.abstract:
             raise TypeError(f"Cannot build IR spec for abstract TypeTable {cls.__name__}.")
-        pk_col_name = cls.__pg_pk_order__[0]
-        tbl_name = cls.__pg_table__
+        pk_col_name = meta.pk_order[0]
+        tbl_name = meta.table
         return TableIrSpec(
-            schema=cls.__pg_schema__,
+            schema=meta.schema,
             name=tbl_name,
             columns=(
                 ColumnIrSpec(name=pk_col_name, pg_type="int4", nullable=False, primary_key=True),
@@ -433,14 +450,8 @@ class TypeTable(IntEnum, metaclass=TypeTableMeta):
             ),
             pk_order=(pk_col_name,),
             pk_name=auto_pk_ident(tbl_name, (pk_col_name,)),
-            comment=cls.__pg_comment__,
+            comment=meta.comment,
         )
 
 
-def type_table_pk_node(tt: type[TypeTable]) -> ColNode:
-    return ColNode(
-        table=tt.__pg_table__, schema=tt.__pg_schema__, name=tt.__pg_pk_order__[0], pg_type="int4"
-    )
-
-
-__all__ = ["TypeTable", "TypeTableAlias", "TypeTableMeta", "auto_pk_ident", "type_table_pk_node"]
+__all__ = ["TypeTable", "TypeTableAlias", "TypeTableMeta"]

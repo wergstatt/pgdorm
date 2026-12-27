@@ -4,21 +4,25 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import Enum
 
-from pgdorm.enums import IndexMethod, OnDelete
+from pgdorm.enums import IndexMethod, IndexOrder, OnDelete, UniqueNulls
 from pgdorm.model._expr import (
+    Extension,
+    IndexAccessMethod,
     SchemaLintError,
     auto_ck_ident,
     auto_fk_ident,
     auto_ix_ident,
     quote_ident,
+    to_ddl_sql,
 )
-from pgdorm.model._fields import ColBase
+from pgdorm.model._fields import ColBase, FkRef, SetNull
 from pgdorm.model._rules import (
     Check,
     Exclude,
     ExternalPartition,
     ForeignKey,
     Index,
+    IndexCol,
     PartitionBy,
     ResolvedCheck,
     ResolvedForeignKey,
@@ -27,6 +31,7 @@ from pgdorm.model._rules import (
     TemporalForeignKey,
     TemporalUnique,
     Unique,
+    _merge_extensions,
     _resolve_target_owner_and_col,
     _validate_fk_col_type,
     set_table_meta,
@@ -40,9 +45,11 @@ class _VariantMergeAcc:
     disc_col: str
     disc_val: int
     new_root_cols: dict[str, ColBase]
+    fk_updates: list[tuple[ColBase, FkRef]]
     new_fks: list[ResolvedForeignKey]
     new_logical_fks: list[ResolvedForeignKey]
     new_indexes: list[ResolvedIndex]
+    new_extensions: list[Extension]
 
 
 def _build_single_variant_check(
@@ -168,7 +175,7 @@ def _validate_existing_variant_col(
                 f"{cls_name}.{cname}: conflicting foreign key target across STI variants."
             )
     elif existing.fk is None and vcol.fk is not None:
-        existing.fk = vcol.fk
+        acc.fk_updates.append((existing, vcol.fk))
         _append_variant_fk(acc, cname, vcol)
 
 
@@ -185,13 +192,21 @@ def _merge_variant_col_onto_root(
     root_col.nullable = True
     root_col.unique = False
     acc.new_root_cols[cname] = root_col
+    if vcol.extension is not None:
+        acc.new_extensions.append(vcol.extension)
     if vcol.fk is not None:
         _append_variant_fk(acc, cname, vcol)
     if vcol.unique:
         where_sql = f"{acc.disc_col} = {acc.disc_val}"
         ix_name = auto_ix_ident(acc.tbl_name, (cname,), where_sql=where_sql, unique=True)
         acc.new_indexes.append(
-            ResolvedIndex(name=ix_name, columns=(cname,), unique=True, where_sql=where_sql)
+            ResolvedIndex(
+                name=ix_name,
+                columns=(cname,),
+                unique=True,
+                nulls_not_distinct=vcol.nulls is UniqueNulls.NOT_DISTINCT,
+                where_sql=where_sql,
+            )
         )
     if vcol.index:
         ix_name = auto_ix_ident(acc.tbl_name, (cname,))
@@ -234,20 +249,64 @@ def _append_variant_fk(acc: _VariantMergeAcc, cname: str, vcol: ColBase) -> None
     )
 
 
+def _extract_variant_index_parts(
+    item: Index,
+) -> tuple[tuple[str, ...], tuple[IndexOrder, ...], tuple[str | None, ...], tuple[str | None, ...]]:
+    cnames: list[str] = []
+    orders: list[IndexOrder] = []
+    opclasses: list[str | None] = []
+    exprs: list[str | None] = []
+    for ref in item.col_refs:
+        target = ref.target if isinstance(ref, IndexCol) else ref
+        orders.append(ref.order if isinstance(ref, IndexCol) else IndexOrder.ASC)
+        opclasses.append(ref.opclass if isinstance(ref, IndexCol) else None)
+        if isinstance(target, ColBase):
+            cnames.append(target.name)
+            exprs.append(None)
+        else:
+            expr_sql = to_ddl_sql(target._as_expr_node())
+            cnames.append(expr_sql)
+            exprs.append(expr_sql)
+    return tuple(cnames), tuple(orders), tuple(opclasses), tuple(exprs)
+
+
 def _resolve_variant_index(
     tbl_name: str, item: Index, disc_col: str, disc_val: int
 ) -> ResolvedIndex:
-    cnames = tuple(c.name for c in item.col_refs if isinstance(c, ColBase))
+    cnames, orders, opclasses, exprs = _extract_variant_index_parts(item)
+    inc_names = tuple(c.name for c in item.include_refs)
     where_sql = item.where_sql
     if item.unique:
         disc_pred = f"{disc_col} = {disc_val}"
         where_sql = f"({disc_pred}) AND ({where_sql})" if where_sql else disc_pred
-    ix_name = auto_ix_ident(
-        tbl_name, cnames, where_sql=where_sql, unique=item.unique, using=str(item.using)
+    has_orders = any(o is not IndexOrder.ASC for o in orders)
+    has_ops = any(o is not None for o in opclasses)
+    has_exprs = any(e is not None for e in exprs)
+    using: IndexMethod | str = (
+        item.using.name if isinstance(item.using, IndexAccessMethod) else item.using
     )
-    using = item.using if isinstance(item.using, IndexMethod) else str(item.using)
+    ix_name = item.name or auto_ix_ident(
+        tbl_name,
+        cnames,
+        where_sql=where_sql,
+        unique=item.unique,
+        using=str(using),
+        opclasses=opclasses if has_ops else (),
+        include=inc_names,
+        column_orders=tuple(o.value for o in orders) if has_orders else (),
+    )
     return ResolvedIndex(
-        name=ix_name, columns=cnames, unique=item.unique, using=using, where_sql=where_sql
+        name=ix_name,
+        columns=cnames,
+        unique=item.unique,
+        nulls_not_distinct=item.nulls is UniqueNulls.NOT_DISTINCT,
+        using=using,
+        where_sql=where_sql,
+        column_orders=orders if has_orders else (),
+        opclasses=opclasses if has_ops else (),
+        exprs=exprs if has_exprs else (),
+        include=inc_names,
+        storage_params=item.storage_params,
     )
 
 
@@ -256,14 +315,21 @@ def _resolve_variant_fk(tbl_name: str, item: ForeignKey) -> ResolvedForeignKey:
     ref_meta = table_info(ref_owner)
     lcols = tuple(c.name for c in item.local_refs)
     rcols = tuple(c.name for c in item.ref_cols)
-    on_del = item.on_delete if isinstance(item.on_delete, OnDelete) else OnDelete.SET_NULL
+    on_del = OnDelete.SET_NULL if isinstance(item.on_delete, SetNull) else item.on_delete
+    on_del_cols = (
+        tuple(c.name for c in item.on_delete.columns) if isinstance(item.on_delete, SetNull) else ()
+    )
     return ResolvedForeignKey(
-        name=auto_fk_ident(tbl_name, lcols, ref_meta.table, rcols, ref_schema=ref_meta.schema),
+        name=item.name
+        or auto_fk_ident(tbl_name, lcols, ref_meta.table, rcols, ref_schema=ref_meta.schema),
         columns=lcols,
         ref_schema=ref_meta.schema,
         ref_table=ref_meta.table,
         ref_columns=rcols,
         on_delete=on_del,
+        on_delete_columns=on_del_cols,
+        deferrable=item.defer.is_deferrable,
+        initially_deferred=item.defer.is_initially_deferred,
         auto_index=item.auto_index,
         enforced=item.enforced,
     )
@@ -277,23 +343,38 @@ class _VariantConstraintBag:
     checks: list[ResolvedCheck]
     indexes: list[ResolvedIndex]
     fks: list[ResolvedForeignKey]
+    extensions: list[Extension]
 
 
 def _collect_variant_check(item: Check, bag: _VariantConstraintBag) -> None:
     sql = f"{bag.disc_col} <> {bag.disc_val} OR ({item.expr_sql})"
-    bag.checks.append(ResolvedCheck(name=auto_ck_ident(bag.tbl_name, sql), expr_sql=sql))
+    bag.checks.append(
+        ResolvedCheck(
+            name=item.name or auto_ck_ident(bag.tbl_name, sql),
+            expr_sql=sql,
+            enforced=item.enforced,
+        )
+    )
 
 
 def _collect_variant_unique(item: Unique, bag: _VariantConstraintBag) -> None:
     cnames = tuple(c.name for c in item.col_refs)
     where_sql = f"{bag.disc_col} = {bag.disc_val}"
-    ix_name = auto_ix_ident(bag.tbl_name, cnames, where_sql=where_sql, unique=True)
+    ix_name = item.name or auto_ix_ident(bag.tbl_name, cnames, where_sql=where_sql, unique=True)
     bag.indexes.append(
-        ResolvedIndex(name=ix_name, columns=cnames, unique=True, where_sql=where_sql)
+        ResolvedIndex(
+            name=ix_name,
+            columns=cnames,
+            unique=True,
+            nulls_not_distinct=item.nulls is UniqueNulls.NOT_DISTINCT,
+            where_sql=where_sql,
+        )
     )
 
 
 def _collect_variant_index(item: Index, bag: _VariantConstraintBag) -> None:
+    if isinstance(item.using, IndexAccessMethod) and item.using.extension is not None:
+        bag.extensions.append(item.using.extension)
     bag.indexes.append(_resolve_variant_index(bag.tbl_name, item, bag.disc_col, bag.disc_val))
 
 
@@ -316,7 +397,7 @@ _VARIANT_CONSTRAINT_HANDLERS: dict[type[object], Callable[..., None]] = {
 
 def _collect_variant_constraints(
     vcls: type[object], root: type[object], disc_col: str, disc_val: int
-) -> tuple[list[ResolvedCheck], list[ResolvedIndex], list[ResolvedForeignKey]]:
+) -> tuple[list[ResolvedCheck], list[ResolvedIndex], list[ResolvedForeignKey], list[Extension]]:
     bag = _VariantConstraintBag(
         tbl_name=table_info(root).table,
         disc_col=disc_col,
@@ -324,6 +405,7 @@ def _collect_variant_constraints(
         checks=[],
         indexes=[],
         fks=[],
+        extensions=[],
     )
     constraints_fn = getattr(vcls, "__constraints__", None)
     raw_constraints = constraints_fn() if callable(constraints_fn) else ()
@@ -338,7 +420,7 @@ def _collect_variant_constraints(
             handler(item, bag)
         elif not isinstance(item, TableConstraint):
             raise TypeError(f"Unsupported constraint {item!r} on STI variant {vcls.__name__}")
-    return bag.checks, bag.indexes, bag.fks
+    return bag.checks, bag.indexes, bag.fks, bag.extensions
 
 
 def _merge_unique_fks(
@@ -383,9 +465,11 @@ def commit_sti_variant(
         disc_col=inh.discriminator_col,
         disc_val=disc_val,
         new_root_cols={},
+        fk_updates=[],
         new_fks=[],
         new_logical_fks=[],
         new_indexes=[],
+        new_extensions=[],
     )
     for cname, vcol in own_cols.items():
         if vcol.fk is not None and vcol.fk.ref_owner is not None:
@@ -394,11 +478,15 @@ def commit_sti_variant(
             _validate_fk_col_type(root, vcol, ref_owner, ref_col, is_logical=vcol.is_logical_fk)
         _merge_variant_col_onto_root(vcls.__name__, root, cname, vcol, acc)
 
-    v_checks, v_indexes, v_fks = _collect_variant_constraints(
+    v_checks, v_indexes, v_fks, v_exts = _collect_variant_constraints(
         vcls, root, acc.disc_col, acc.disc_val
     )
     acc.new_fks.extend(v_fks)
     acc.new_indexes.extend(v_indexes)
+    acc.new_extensions.extend(v_exts)
+
+    for existing_col, new_fk in acc.fk_updates:
+        existing_col.fk = new_fk
 
     root_cols = dict(root_meta.columns)
     root_order = list(root_meta.column_order)
@@ -430,6 +518,7 @@ def commit_sti_variant(
             logical_fks=_merge_unique_fks(root_meta.logical_fks, acc.new_logical_fks),
             resolved_indexes=_merge_unique_indexes(root_meta.resolved_indexes, acc.new_indexes),
             resolved_checks=(*root_meta.resolved_checks, *v_checks),
+            extensions=_merge_extensions((*root_meta.extensions, *acc.new_extensions)),
             variants=variants_map,
             variant_own_cols=own_map,
             variant_required_cols=req_map,
@@ -442,6 +531,7 @@ def commit_sti_variant(
             "logical_fks",
             "resolved_indexes",
             "resolved_checks",
+            "extensions",
             "variants",
             "variant_own_cols",
             "variant_required_cols",

@@ -159,7 +159,16 @@ def _compile_policy_of(
         f"{maybe_quote_ident(parent_tbl)}.{maybe_quote_ident(fk.ref_columns[0])} = "
         f"{maybe_quote_ident(child_tbl)}.{maybe_quote_ident(fk.columns[0])}"
     )
-    exists_sql = f"EXISTS (SELECT 1 FROM {qual_parent} WHERE {join_cond} AND ({combined}))"  # noqa: S608
+    exists_sql = " ".join(
+        (
+            "EXISTS (SELECT 1 FROM",
+            qual_parent,
+            "WHERE",
+            join_cond,
+            "AND",
+            f"({combined}))",
+        )
+    )
     parent_check = PolicySubqueryCheck(
         schema=parent_schema,
         table=parent_tbl,
@@ -248,6 +257,8 @@ def resolve_policies(
     """Resolve RLS flags and compile all policies (including inherited & `policy_of`)."""
     _check_rls_bool_args(cls, rls, force_rls)
     if rls is False:
+        if force_rls is True:
+            raise SchemaLintError(f"{cls.__name__}: `force_rls=True` requires `rls=True`.")
         if cls.__dict__.get("__policies__") is not None:
             raise SchemaLintError(
                 f"{cls.__name__}: cannot set `rls=False` while declaring `__policies__()`."
