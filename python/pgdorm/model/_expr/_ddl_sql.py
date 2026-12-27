@@ -300,6 +300,8 @@ _EMITTERS: dict[type[ExprNode], Callable[..., str]] = {
 
 def _emit_node(node: ExprNode, *, policy: bool, parent_prec: int = 0) -> str:
     nt = type(node)
+    if nt is ParamNode and policy:
+        raise ValueError("parameter slots ($N) are not valid in RLS policy expressions")
     if nt in _FORBIDDEN_NODE_MSG:
         raise ValueError(_FORBIDDEN_NODE_MSG[nt])
     emitter = _EMITTERS.get(nt)
